@@ -1,4 +1,4 @@
-import { Ride } from '../app/api/ride.models';
+import { Landmark, Ride } from '../app/api/ride.models';
 import { Position } from '../app/api/zone.models';
 import {
   PlacedPoints,
@@ -46,6 +46,63 @@ export function ride(overrides: Partial<Ride> = {}): Ride {
   };
 }
 
+/**
+ * Course anonymisée (ADR 0063, contrat 3.12.0) : `anonymizedAt` renseigné, `pickup` absent (clé non
+ * écrite), `dropoff`, nom, numéro et langue du client à `null`, motif d'annulation absent. Les
+ * identifiants du compte passager, du chauffeur et de l'auteur de l'annulation sont gardés.
+ */
+export function anonymizedRide(overrides: Partial<Ride> = {}): Ride {
+  const anonymized = ride({
+    passenger: { id: '0193f0c2-0000-7000-8000-0000000000a1', displayName: null, phoneNumber: null },
+    dropoff: null,
+    customerLanguage: null,
+    anonymizedAt: '2027-11-02T03:00:00Z',
+    ...overrides,
+  });
+  // Clé non écrite, comme la sert le cœur (et non `pickup: null`).
+  delete anonymized.pickup;
+  return anonymized;
+}
+
+/**
+ * Repère conforme au schéma `Landmark` du contrat. Les noms, quartiers et points des repères de
+ * test sont ceux, publics, de `docs/cartographie/reperes-initiaux.csv` (© les contributeurs
+ * d'OpenStreetMap, ODbL) ; les identifiants sont fictifs.
+ */
+export function landmark(overrides: Partial<Landmark> = {}): Landmark {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000001a1',
+    name: 'Marché Saint-Maur',
+    neighborhood: 'Boucotte Est',
+    point: { lat: 12.574136, lng: -16.275688 },
+    ...overrides,
+  };
+}
+
+/** Quatre repères, dans l'ordre alphabétique français que sert le cœur. */
+export const LANDMARKS: readonly Landmark[] = [
+  landmark({
+    id: '0193f0c2-0000-7000-8000-0000000001a2',
+    name: 'Aéroport de Ziguinchor',
+    neighborhood: 'Kansahoudi',
+    point: { lat: 12.556528, lng: -16.283219 },
+  }),
+  landmark({
+    id: '0193f0c2-0000-7000-8000-0000000001a3',
+    name: 'Gare routière de Ziguinchor',
+    neighborhood: 'Goumel',
+    point: { lat: 12.583667, lng: -16.26192 },
+  }),
+  landmark(),
+  landmark({
+    id: '0193f0c2-0000-7000-8000-0000000001a4',
+    name: 'Rond-point Aline Sitoé Diatta',
+    // Quartier retiré pour le cas d'un repère sans quartier (Santhiaba dans le CSV).
+    neighborhood: null,
+    point: { lat: 12.581655, lng: -16.264089 },
+  }),
+];
+
 /** Carte des lieux simulée : garde les repères affichés, sans WebGL. */
 export class FakePlaceMap implements PlaceMapView {
   options!: PlaceMapOptions;
@@ -59,6 +116,13 @@ export class FakePlaceMap implements PlaceMapView {
 
   center(): Position {
     return this.mapCenter;
+  }
+
+  /** Lieux cadrés à chaque appel de `reveal`. */
+  revealed: PlacedPoints[] = [];
+
+  reveal(points: PlacedPoints): void {
+    this.revealed.push(points);
   }
 
   destroy(): void {

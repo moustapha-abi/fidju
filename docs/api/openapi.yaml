@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.0.0
+  version: 3.17.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -32,35 +32,138 @@ info:
     `FLEET_MANAGER`, `SUPPORT`, `ADMIN` et `TABLET`. Une liste vide signifie une route publique (sans
     jeton), protégée autrement (limitation de débit, signature du fournisseur ou jeton de partage).
 
-    `TABLET` n'est pas un utilisateur : c'est l'identité propre de chaque tablette embarquée, un compte
-    de service Keycloak provisionné par la gestion des tablettes (MDM), qui sert uniquement à envoyer
-    les positions hors service et à lire la configuration d'envoi, quand aucun chauffeur n'est
-    connecté (ADR 0011). Le mécanisme exact d'authentification de l'appareil est une question ouverte.
+    **Opérations ouvertes aussi sans compte** (ADR 0061, décision 3) : `createPriceEstimate` et
+    `listLandmarks`. Elles déclarent `security: [{}, {bearerAuth: []}]` : l'appel sans jeton est
+    admis, et `x-roles` liste les rôles admis **quand un jeton est présenté**. Règles communes :
 
-    **Tablette appelante** (ADR 0003, ADR 0034 point 4). La prise de service (`openShift`) et l'envoi
-    des positions (`submitPositions`) ne s'appuient jamais sur un véhicule, un service ou une source
-    déclarés par le client pour désigner ce qui leur est rattaché. Le serveur les déduit de
+    - **Sans en-tête `Authorization`**, l'appel est anonyme : le cœur ne cherche aucun identifiant
+      d'appelant (ni compte, ni appareil, ni numéro) et ne rattache rien à un compte.
+    - **Avec un jeton**, le jeton est contrôlé comme sur toute autre route : jeton invalide ou expiré,
+      `401 UNAUTHENTICATED`, jamais un repli sur l'appel anonyme ; rôle absent de `x-roles`,
+      `403 FORBIDDEN` (`TABLET` compris, refus par défaut ci-dessous) ; contrôles de la tablette pour
+      `DRIVER`.
+    - **Limite de débit des appels anonymes** : par adresse IP de l'appelant et globale (tous les
+      appels anonymes de l'opération), `429 RATE_LIMITED` avec `Retry-After`. L'adresse IP est celle
+      que voit le proxy inverse de confiance de la plateforme, jamais un en-tête fourni par le client.
+      Dans le cœur, elle ne sert qu'au compteur de la limite, en mémoire, le temps de la fenêtre.
+      Elle n'est ni enregistrée avec la réponse, ni journalisée avec les points demandés. Le journal
+      d'accès du frontal la garde avec la route et l'heure, sans le corps de la requête (journaux
+      techniques, registre T9). Seuils et fenêtres sont
+      des paramètres de configuration serveur, sans valeur dans le contrat (question 51 de
+      `docs/api/README.md`) ; les appels avec jeton n'entrent pas dans ces limites.
+
+    `TABLET` n'est pas un utilisateur : c'est l'identité propre de chaque tablette embarquée, le
+    compte de service de son client Keycloak, qui sert uniquement à envoyer les positions hors
+    service et à lire la configuration d'envoi, quand aucun chauffeur n'est connecté (ADR 0011,
+    ADR 0040).
+
+    **Identité de la tablette** (ADR 0040, points 1 à 5). Chaque tablette de la flotte a son propre
+    client Keycloak confidentiel, nommé `fidju-tablette-<tabletId>`, où `<tabletId>` est
+    l'identifiant (`Tablet.id`, UUID en forme canonique) de sa fiche. La tablette s'authentifie
+    auprès de Keycloak avec une clé propre à l'appareil ; le cœur n'en voit rien. Le même client
+    sert à deux flux :
+
+    - hors service, le flux client credentials donne un jeton du **compte de service** de la
+      tablette, seul admis à faire valoir le rôle `TABLET` ;
+    - la connexion du chauffeur (flux code d'autorisation) donne un **jeton d'utilisateur**, seul
+      admis à faire valoir le rôle `DRIVER`. Les chauffeurs ne se connectent que par le client de
+      leur tablette : aucun autre client ne délivre un jeton `DRIVER` admis par le cœur.
+
+    Le cœur lit le client émetteur du jeton (revendication `azp`), en déduit l'identifiant de la
+    fiche `Tablet` et la résout dans la flotte. Aucune donnée envoyée par l'app (en-tête, corps,
+    identifiant d'appareil) n'entre dans cette résolution. Contrôles faits sur toute requête dont le
+    jeton fait valoir `DRIVER` ou `TABLET`, quelle que soit l'opération, dans cet ordre :
+
+    1. **Rôle selon le flux** : un jeton qui porte à la fois `DRIVER` et `TABLET`, quel que soit son
+       client, un rôle `TABLET` porté par un jeton d'utilisateur ou un rôle `DRIVER` porté par le
+       jeton d'un compte de service sont refusés (`403 FORBIDDEN`). Un jeton est celui du compte de
+       service de son client quand son sujet (`sub`) est égal à l'identifiant du compte de service
+       de ce client dans Keycloak, ou d'après une revendication équivalente posée par Keycloak
+       lui-même ; tout autre jeton est un jeton d'utilisateur. Le critère n'est jamais un nom
+       d'utilisateur (`preferred_username`), ni le préfixe `service-account-`.
+    2. **Tablette identifiée** : un jeton émis par un client qui n'est pas un client de tablette, ou
+       par le client d'une tablette sans fiche dans la flotte, est refusé
+       (`403 TABLET_IDENTITY_REQUIRED`). Un compte chauffeur connecté depuis un autre appareil ou un
+       autre client n'accède donc à aucune route.
+    3. **Tablette non révoquée** : un jeton émis par le client d'une tablette révoquée
+       (`Tablet.revokedAt` renseigné, `revokeTablet`) est refusé (`403 TABLET_REVOKED`), y compris
+       un jeton d'accès émis avant la révocation et pas encore expiré. Le refus est immédiat : la
+       fiche est relue à chaque requête, sans cache qui le retarderait.
+    4. **Rôle de l'opération** (`x-roles`) : `403 FORBIDDEN` si le rôle admis n'y figure pas.
+
+    Ces contrôles d'accès se font avant la lecture de la clé `Idempotency-Key` ; leurs refus ne sont
+    jamais mémorisés. Ils suivent le contrôle du compte désactivé (`403 ACCOUNT_DISABLED`).
+
+    **Refus par défaut du rôle `TABLET`** (ADR 0040, point 5 ; C11). Le rôle `TABLET` n'est autorisé
+    que par `submitPositions` et `getTabletReportingConfig`. Toute autre opération le refuse
+    (`403 FORBIDDEN`), y compris une opération ajoutée plus tard qui ne le déclare pas dans
+    `x-roles`, et il n'ouvre aucune session WebSocket (`websocket.md`). Ajouter `TABLET` aux rôles
+    d'une autre opération demande une nouvelle décision.
+
+    **Tablette appelante** (ADR 0003, ADR 0034 point 4, ADR 0038 point 4, ADR 0040 point 5). Aucune
+    opération appelée avec le rôle `DRIVER` ou `TABLET` ne s'appuie sur un véhicule, un service ou une
+    source déclarés par le client pour désigner ce qui lui est rattaché. Le serveur les déduit de
     l'identité portée par le jeton d'accès :
 
     - **chauffeur appelant** : l'utilisateur du jeton (rôle `DRIVER`) ;
-    - **tablette appelante** : la tablette enregistrée dans la flotte (`Tablet`) que le jeton
-      identifie, que ce jeton soit celui de la tablette seule (rôle `TABLET`) ou celui d'un chauffeur
-      connecté sur elle (rôle `DRIVER`) ;
+    - **tablette appelante** : la fiche `Tablet` résolue d'après le client émetteur du jeton (voir
+      ci-dessus), que ce jeton soit celui du compte de service de la tablette (rôle `TABLET`) ou celui
+      d'un chauffeur connecté sur elle (rôle `DRIVER`) ;
     - **véhicule de la tablette** : le véhicule auquel la tablette appelante est associée au moment
       de la réception (`assignTabletToVehicle`).
 
-    Un jeton qui n'identifie aucune tablette, ou une tablette inconnue de la flotte, est refusé sur
-    ces deux opérations (`403 TABLET_IDENTITY_REQUIRED`) : un compte chauffeur connecté depuis un
-    autre appareil ne peut ni ouvrir de service ni envoyer de positions. Ce contrôle d'accès se fait
-    avant la lecture de la clé `Idempotency-Key`, comme celui du rôle ; son refus n'est pas mémorisé.
-    La façon dont le jeton identifie la tablette (attribut du jeton, client Keycloak propre à chaque
-    tablette, clé de l'appareil) est fixée par ADR ; le contrat ne dépend que du résultat, une
-    tablette et, le cas échéant, un chauffeur identifiés par le jeton (questions ouvertes de
-    `docs/api/README.md`).
+    La règle vaut pour **toutes les opérations qui admettent `DRIVER`**, et pas seulement pour
+    `openShift` et `submitPositions` : fin de service (`closeShift`, avec son kilométrage), courses
+    hélées et transitions de course, propositions d'attribution, encaissements, lectures du
+    chauffeur, ainsi que la connexion STOMP (`websocket.md`). Une opération qui agit sur un service
+    du chauffeur, ou sur une course ou une proposition rattachée à un service, n'est admise que si ce
+    service est sur le véhicule de la tablette appelante ; sinon la ressource désignée est traitée
+    comme inconnue (`404 RESOURCE_NOT_FOUND`), et une opération qui exige un service ouvert sans en
+    désigner un répond `409 NO_OPEN_SHIFT`. Les opérations `openShift` et `submitPositions`
+    détaillent leurs propres contrôles.
 
     Quand un rôle n'accède qu'à ses propres données (passager, chauffeur), la description de
     l'opération le précise ; l'accès à une ressource d'autrui renvoie `404 RESOURCE_NOT_FOUND`
     pour ne pas révéler son existence.
+
+    **Vue du chauffeur : identifiant du compte passager masqué** (ADR 0069, décision 3 ; depuis
+    3.15.0). Aucune réponse ni aucun message destiné au rôle `DRIVER` ne porte l'identifiant du
+    compte d'un passager. Le prénom reste visible (registre des traitements, T2), avec les autres
+    règles de minimisation de chaque vue. La règle porte sur les champs, sans schéma propre au
+    chauffeur :
+
+    - `PassengerSummary.id` (champ facultatif) : **absent** (clé non écrite), quels que soient le
+      statut et l'origine de la course ;
+    - `Actor.userId` (champ facultatif) d'un auteur de rôle `PASSENGER` : **absent** ; `role` reste
+      `PASSENGER`. Un auteur d'un autre rôle (chauffeur, back-office, système) n'est pas touché ;
+    - `Rating.targetUserId` (champ requis, nullable) quand la personne notée est le passager :
+      `null`.
+
+    Un champ masqué n'est donc jamais remplacé par une autre valeur, et aucun type ne change. Le
+    client du chauffeur traite un identifiant absent ou `null` comme inconnu, ce qu'il fait déjà
+    pour un client sans compte (`PassengerSummary.id`) ou une action du système (`Actor.userId`).
+
+    Endroits concernés, relevés dans le contrat 3.15.0 :
+
+    - objet `Ride` (`passenger.id`, et `cancellation.cancelledBy.userId` d'une annulation par le
+      passager) rendu au chauffeur par `getRide`, `listRides`, `markRideArrived`, `startRide`,
+      `setRideDropoff`, `completeRide`, `cancelRide` et `acceptDispatchOffer` ;
+    - `RideEvent.actor.userId` des événements dont l'auteur est le passager (`listRideEvents`) ;
+    - `Alert.passenger.id` (et `Alert.raisedBy.userId` d'un auteur passager) dans la réponse de
+      `triggerSafetyAlert` appelée par le chauffeur ;
+    - `Payment.recordedBy.userId` d'un auteur passager (`getPayment`, `listRidePayments`) ;
+    - `Rating.targetUserId` dans la réponse de `rateRide` appelée par le chauffeur ;
+    - messages WebSocket reçus par le chauffeur : `data.ride`, `data.actor` et `data.payment` des
+      messages de `/topic/rides/{rideId}/status`, `data.ride` de `RIDE_ASSIGNED`
+      (`/user/queue/dispatch/offers`) ; filtrage décrit dans `websocket.md`, section 3.4.
+
+    La liste n'est pas limitative : tout champ ajouté plus tard qui porte l'identifiant d'un compte
+    passager suit la même règle dans les vues du chauffeur. **Réponses rejouées** : une réponse
+    rejouée au chauffeur avec une clé d'idempotence (section « Idempotence », y compris le rejeu
+    de `acceptDispatchOffer`, rendu dans l'état actuel de la course) est masquée de la même façon,
+    y compris une réponse mémorisée avant 3.15.0 : le masquage est appliqué à la restitution, pas
+    au corps stocké (exception au point 2 de la section « Idempotence »). Les vues du passager (son propre compte) et du
+    back-office ne changent pas.
 
     Un compte désactivé (chauffeur ou back-office) est refusé par l'API (`403 ACCOUNT_DISABLED`)
     même si son jeton n'a pas encore expiré.
@@ -73,7 +176,9 @@ info:
     opérations appelées depuis les apps mobiles et la tablette (rôles `PASSENGER`, `DRIVER` ou
     `TABLET`), ainsi que sur la route publique `requestOtp`, et facultatif mais recommandé ailleurs.
     Seule exception : `verifyOtp`, qui ne porte pas cet en-tête (voir la règle sur les secrets
-    ci-dessous).
+    ci-dessous). Un appel **anonyme** de `createPriceEstimate` (section « Sécurité et rôles ») n'a
+    pas d'appelant auquel rattacher la clé : l'en-tête y est facultatif, ignoré s'il est envoyé, et
+    rien n'est mémorisé.
 
     **Aucun secret mémorisé.** Une réponse qui contient des jetons (accès, renouvellement,
     identité) ou un autre secret d'authentification (code, mot de passe, clé) n'est **jamais**
@@ -83,7 +188,8 @@ info:
     `verifyOtp`, qui renvoie les jetons Keycloak : son rejeu est rendu sans effet par le caractère
     à usage unique du code (voir l'opération).
 
-    **Tablette appelante et idempotence** (`openShift`, `submitPositions`). Pour ces deux opérations,
+    **Tablette appelante et idempotence** (`openShift`, `submitPositions`, `acceptDispatchOffer`,
+    `declineDispatchOffer`). Pour ces opérations,
     l'identifiant de la tablette appelante (règle « Tablette appelante » de la section « Sécurité et
     rôles ») entre dans l'empreinte mémorisée avec la clé, au même titre que le corps de la requête.
     La même clé rejouée par le même appelant depuis une autre tablette est donc traitée comme une
@@ -102,6 +208,13 @@ info:
        (`OTP_LOCKED`, `OTP_RESEND_TOO_SOON`, `RATE_LIMITED`), sur toutes les routes, ne sont jamais
        mémorisées : le client peut renvoyer avec la même clé, et la requête est alors traitée de
        nouveau (un `Retry-After` n'est donc jamais rejoué périmé).
+       **Exceptions au « même corps »** : le rejeu d'une acceptation réussie de
+       `acceptDispatchOffer` (course rendue dans son état actuel, numéro du client selon l'ADR 0019)
+       et le masquage de la vue du chauffeur (section « Vue du chauffeur : identifiant du compte
+       passager masqué », ADR 0069). Ce masquage s'applique à la restitution de la réponse, sans se
+       fier au corps stocké : les réponses mémorisées des modules `ride` et `safety` peuvent garder
+       l'identifiant du compte passager jusqu'à leur purge, et le cœur le retire à chaque rejeu
+       destiné au rôle `DRIVER`.
     3. **Rejeu pendant le traitement initial** : `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` ; le client
        réessaie plus tard avec la même clé.
     4. **Même clé, corps différent** : `422 IDEMPOTENCY_KEY_REUSED` ; rien n'est traité.
@@ -200,25 +313,29 @@ tags:
       **Flux de connexion du chauffeur sur la tablette** (ADR 0010)
 
       1. Le chauffeur saisit son identifiant (son matricule, `driverProfile.employeeNumber`, qui est
-         son nom d'utilisateur Keycloak) et son mot de passe dans l'app chauffeur. L'app
-         s'authentifie directement auprès de Keycloak (flux OIDC standard, client public de l'app
-         chauffeur) et obtient des jetons portant le rôle `DRIVER`. Le cœur n'expose aucune route de
-         connexion pour les chauffeurs et ne voit jamais leur mot de passe. Pas de code SMS. Pour
-         `openShift` et `submitPositions`, ce jeton doit aussi identifier la tablette sur laquelle le
-         chauffeur est connecté (règle « Tablette appelante » de la section « Sécurité et rôles » ;
-         mécanisme fixé par ADR, question ouverte).
+         son nom d'utilisateur Keycloak) et son mot de passe sur la page de connexion de Keycloak,
+         ouverte par l'app chauffeur. L'app obtient les jetons par le flux code d'autorisation avec
+         PKCE, au nom du client Keycloak de sa tablette (`fidju-tablette-<tabletId>`, ADR 0040) ;
+         ils portent le rôle `DRIVER` et identifient la tablette par leur client émetteur (section
+         « Sécurité et rôles »). Le cœur n'expose aucune route de connexion pour les chauffeurs et
+         ne voit jamais leur mot de passe. Pas de code SMS. Un jeton `DRIVER` émis par un autre
+         client est refusé sur toutes les routes (`403 TABLET_IDENTITY_REQUIRED`).
       2. Le compte et le mot de passe sont créés par l'administrateur dans Keycloak (`createUser`
          crée le compte ; la remise du mot de passe initial est une question ouverte).
       3. **Fin de service** : la déconnexion est obligatoire, la tablette étant partagée entre les
          chauffeurs d'un même tricycle. Après `closeShift`, l'app met fin à la session par le point
          de fin de session Keycloak et revient à l'écran de connexion.
       4. **Expiration de session** : une session laissée ouverte expire selon la durée maximale et
-         la durée d'inactivité réglées dans Keycloak sur le client de l'app chauffeur (valeurs à
-         fixer, question ouverte). Le renouvellement devient alors impossible ; l'API répond
-         `401 UNAUTHENTICATED` et l'app revient à l'écran de connexion. L'expiration ne ferme pas
-         le service : le chauffeur le retrouve par `getCurrentShift` après sa reconnexion.
+         la durée d'inactivité réglées dans Keycloak sur le client de chaque tablette (valeurs de
+         l'ADR 0021, réglées par client selon l'ADR 0040, point 6). Le renouvellement devient alors
+         impossible ; l'API répond `401 UNAUTHENTICATED` et l'app revient à l'écran de connexion.
+         L'expiration ne ferme pas le service : le chauffeur le retrouve par `getCurrentShift` après
+         sa reconnexion.
       5. Un chauffeur désactivé (`deactivateUser`) voit ses sessions révoquées et ses jetons refusés
          (`403 ACCOUNT_DISABLED`).
+      6. **Tablette révoquée** (`revokeTablet`, ADR 0040, point 9) : tous les jetons émis par son
+         client, `DRIVER` comme `TABLET`, sont refusés (`403 TABLET_REVOKED`). L'app affiche le refus
+         et ne réessaie pas en boucle.
 
       **Back-office** : comptes créés par l'administrateur (`/api/v1/admin/users`), authentification
       directe auprès de Keycloak (flux OIDC standard) par mot de passe et double facteur.
@@ -230,6 +347,15 @@ tags:
       un véhicule sorti de la flotte passe au statut `RETIRED`. Un véhicule en entretien passe au
       statut `MAINTENANCE` : aucun service ne peut s'ouvrir dessus et il n'est plus proposé au
       dispatch. Le module crée les alertes `MAINTENANCE_DUE` (entretien dû).
+
+      **Tablettes et identité** (ADR 0040) : la fiche `Tablet` est créée au back-office
+      (`createTablet`) avant le client Keycloak de la tablette, que le technicien d'ABI crée ensuite
+      sous le nom `fidju-tablette-<tabletId>` ; le contrat n'a aucune route d'enrôlement. Le module
+      résout la tablette appelante d'après le client émetteur du jeton (section « Sécurité et
+      rôles »). En cas de vol, le gestionnaire de flotte ou l'administrateur révoque la tablette
+      (`revokeTablet`, ADR 0041, point 1) : le cœur refuse aussitôt tous ses jetons. Une tablette
+      révoquée ne peut plus être associée à un véhicule ; elle peut en être dissociée (ADR 0041,
+      point 4). Aucune route ne lève une révocation (ADR 0041, point 2).
   - name: driver
     description: |
       Chauffeurs salariés, services (prise et fin), récapitulatif de service, remises de caisse
@@ -243,17 +369,25 @@ tags:
       zones (polygones GeoJSON) et alertes à traiter au back-office. Les alertes créées par les
       modules `safety` (alerte de sécurité), `driver` et `fleet` apparaissent dans la même liste.
 
-      **Positions en service et hors service** (ADR 0011)
+      **Positions en service et hors service** (ADR 0011, ADR 0061 décision 5)
 
       - Pendant un service, la tablette envoie ses positions aux cadences `idleSeconds` et
         `onRideSeconds`, sous l'identité du chauffeur (`DRIVER`), dont le jeton identifie aussi la
-        tablette (règle « Tablette appelante » de la section « Sécurité et rôles »).
+        tablette (règle « Tablette appelante » de la section « Sécurité et rôles »). **Le service
+        ouvert prime sur les heures d'ouverture** (ADR 0061, décision 5) : tant que le service est
+        ouvert, la tablette envoie ses positions à toute heure, y compris en dehors de
+        `operatingHours`, et le serveur les accepte.
       - Hors service mais pendant les heures d'ouverture (`operatingHours`), elle envoie une position
         espacée, à la cadence `offDutySeconds`, sous sa propre identité (`TABLET`). Dans les deux
         cas, le véhicule des points est celui de la tablette appelante, jamais un véhicule déclaré
         par le client.
-      - En dehors des heures d'ouverture, elle n'envoie rien ; un point hors service mesuré en dehors
-        des heures d'ouverture est rejeté.
+      - Hors service et en dehors des heures d'ouverture, elle n'envoie rien ; un point hors service
+        mesuré en dehors des heures d'ouverture est rejeté. Les heures d'ouverture ne limitent que
+        l'envoi hors service.
+      - Conséquence reconnue par l'ADR 0061 (décision 5) : la seule borne de la géolocalisation en
+        service est la fermeture du service. La fermeture automatique ou forcée d'un service oublié
+        (issue #24) n'existe pas encore dans le contrat ; elle est une condition avant toute donnée
+        réelle.
       - Les positions hors service ne sont ni diffusées en direct ni renvoyées par les routes de
         dernière position : elles servent uniquement à détecter la circulation hors service.
       - L'alerte `OFF_DUTY_MOVEMENT` et sa position ne sont visibles que du gestionnaire de flotte
@@ -295,6 +429,13 @@ tags:
         au paiement mobile, attendu à l'encaissement en espèces et compté dans la caisse attendue.
       - L'usage est enregistré à la création de la course (journal `listPromoCodeRedemptions`) et
         libéré si la course est annulée. Pas de code sur une course hélée.
+
+      **Prix vu sans compte** (ADR 0061, décision 3) : le passager voit le prix avant de se
+      connecter ; la connexion s'ouvre quand il touche « Commander ». `createPriceEstimate` admet
+      donc l'appel sans jeton, sans code promotionnel, et cette estimation anonyme n'est pas
+      enregistrée ; après la connexion, l'app demande une estimation avec le jeton du passager pour
+      les mêmes points, puis commande (`createPassengerRide`), sans ressaisie. Règles détaillées dans
+      l'opération.
   - name: ride
     description: |
       Courses : création (app passager, opérateur, course hélée), consultation, transitions,
@@ -347,7 +488,8 @@ tags:
          (`amountDueXof`) et, pour un mode mobile, l'échéance du délai d'attente
          (`mobilePaymentDeadlineAt` = heure de fin de course + `mobilePaymentTimeoutSeconds`). Le
          message `PAYMENT_AWAITED` part vers l'app passager et la tablette, qui affiche « Paiement
-         Wave en attente » avec le bouton « Encaisser en espèces ».
+         Wave en attente » avec le bouton « Encaisser en espèces ». Tant que le délai n'a jamais
+         été saisi, la course n'a pas d'échéance (voir « Délai d'attente jamais saisi » ci-dessous).
       3. **Paiement mobile** : le passager valide le paiement (`initiateMobileMoneyPayment`,
          uniquement sur une course `TERMINEE`) ; la notification serveur du fournisseur le passe
          `SUCCEEDED` et la course `PAYEE` (message `PAYMENT_RECEIVED`).
@@ -356,12 +498,87 @@ tags:
          (`recordCashPayment`). L'encaissement reste possible à tout moment pendant l'attente ; il
          annule le paiement mobile encore `PENDING`.
       5. **Course non payée** : une course terminée sans paiement réussi reste `TERMINEE` et figure
-         dans la liste « Courses non payées » du back-office (`listUnpaidRides`).
+         dans la liste « Courses non payées » du back-office (`listUnpaidRides`) pendant
+         `unpaidRideListingDays` jours après sa fin, valeur décidée 90 jours (ADR 0061, décision 9).
+         Passé ce délai, elle sort de la liste mais reste dans l'historique des courses.
       6. **Après paiement** : reçu (`getRideReceipt`, `sendRideReceiptSms`, L1-PAY-04) et, si
          besoin, remboursement par le support ou l'administrateur (`createRefund`, L1-PAY-03).
 
       Si le montant dû est nul (réduction égale au prix annoncé), la course passe directement de
       `TERMINEE` à `PAYEE` à la fin de la course, sans paiement.
+
+      **Paiement Wave en attente** (ADR 0061, décision 6). Une course a un paiement Wave en attente
+      quand toutes ces conditions sont réunies, à l'heure du serveur :
+
+      - la course est `TERMINEE` et son mode de paiement prévu (`paymentMethod`) est `WAVE` ;
+      - le délai d'attente court depuis la fin de la course (point 2 ci-dessus) et n'est pas écoulé
+        (heure du serveur antérieure à `mobilePaymentDeadlineAt`) ; l'attente commence à la fin de
+        la course, même si le passager n'a pas encore lancé le paiement ;
+      - le paiement n'est ni confirmé (`SUCCEEDED`), ni refusé (`FAILED`), ni abandonné
+        (`CANCELLED` ou `EXPIRED`), ni remplacé par un encaissement en espèces
+        (`recordCashPayment`, point 4), ni relancé en Orange Money (dernier paiement mobile
+        `ORANGE_MONEY`, voir « Relance en Orange Money » ci-dessous, depuis 3.8.1).
+
+      **Nouvelle tentative de paiement** (question 45, tranchée le 16 novembre 2026 par le product
+      owner, option B ; `docs/api/README.md`) : pendant l'attente (avant `mobilePaymentDeadlineAt`),
+      la fermeture du service est refusée (`409 WAVE_PAYMENT_PENDING`) tant que le **dernier**
+      paiement mobile de la course est un paiement Wave (`Payment.method` = `WAVE`) `PENDING`, même
+      si un paiement antérieur de la même course a été refusé ou abandonné. `FAILED` vaut paiement
+      refusé ; `CANCELLED` et `EXPIRED` (session du fournisseur expirée) valent paiement abandonné.
+      Un dernier paiement dans l'un de ces trois statuts n'est plus en attente. Tant qu'aucun
+      paiement mobile n'a été lancé pour la course, l'attente court (ADR 0061, décision 6) et la
+      fermeture reste refusée jusqu'à l'échéance.
+
+      **Relance en Orange Money** (arbitrage écrit du product owner titulaire du 16 novembre 2026,
+      depuis 3.8.1 ; Orange Money relève du lot 2, voir `initiateMobileMoneyPayment`) : un dernier
+      paiement mobile Orange Money (`Payment.method` = `ORANGE_MONEY`) `PENDING` ne bloque pas la
+      fermeture du service. Le refus `409 WAVE_PAYMENT_PENDING` ne vise que le paiement Wave en
+      attente défini ci-dessus. Ce paiement Orange Money reste valable après la fermeture : la
+      fermeture ne l'annule ni ne le rejette, et il suit son cours chez le fournisseur. S'il passe
+      `SUCCEEDED`, la course passe `PAYEE` comme pour tout paiement mobile réussi (point 3) ; s'il
+      échoue ou est abandonné, la course reste `TERMINEE` et figure dans « Courses non payées »
+      (point 5). Il n'entre jamais dans la remise de caisse du service fermé (ADR 0012), qui ne
+      compte que les espèces réellement encaissées. Un encaissement en espèces enregistré après la
+      fermeture (`recordCashPayment`, y compris une demande mise en file et rejouée) annule ce
+      paiement Orange Money comme pendant le service ; la course entre alors dans la caisse attendue
+      du service fermé tant que la remise n'est pas validée (`CashHandover.expectedAmountXof`,
+      recalculé tant que la remise est `PENDING_VALIDATION`). Un succès reçu ensuite est traité
+      comme un succès reçu pour un paiement annulé : rapprochement par le support, remboursement
+      possible (`createRefund`), selon `receiveWaveWebhook` et `receiveOrangeMoneyWebhook`.
+
+      Une fois le paiement refusé, abandonné ou le délai écoulé, il n'est plus en attente : la
+      course reste `TERMINEE` et entre dans « Courses non payées » (point 5). Pendant l'attente, la
+      fermeture du service est refusée (`closeShift`, `409 WAVE_PAYMENT_PENDING`) ; l'encaissement
+      en espèces reste permis à tout moment et lève ce refus. Aucun encaissement n'est jamais
+      déclaré à la place du chauffeur.
+
+      **Délai d'attente jamais saisi** (depuis 3.14.0). Le délai d'attente du paiement mobile
+      (`PaymentSettings.mobilePaymentTimeoutSeconds`) n'a aucune valeur par défaut (ADR 0009,
+      ADR 0061 : valeur à fixer par le titulaire). Tant qu'aucun `updatePaymentSettings` n'a
+      réussi, `getPaymentSettings` répond `200` avec `mobilePaymentTimeoutSeconds` à `null`, et :
+
+      - une course en mode mobile qui passe `TERMINEE` n'a pas d'échéance
+        (`Ride.mobilePaymentDeadlineAt` à `null`, `deadlineAt` à `null` dans `PAYMENT_AWAITED`) ;
+        le délai ne s'applique qu'aux courses qui passent `TERMINEE` après sa saisie
+        (`updatePaymentSettings`), si bien qu'une course terminée avant la première saisie reste
+        sans échéance ;
+      - une course sans échéance n'est pas comptée en retard dans `listUnpaidRides`
+        (`UnpaidRide.overdue` à `false`), d'après la lecture de `UnpaidRide.overdue` en 3.13.1, le
+        comportement du cœur fusionné (`PaymentRules.isOverdue`) et la note de l'issue #268, et ne
+        reçoit jamais `PAYMENT_TIMEOUT` ;
+      - l'encaissement en espèces (`recordCashPayment`) reste permis comme pour toute course
+        `TERMINEE` ;
+      - **fermeture du service** (`closeShift`) avec une course Wave sans échéance non réglée :
+        **à décider** (question ouverte 58 du README du contrat). Le contrat ne fixe pas si une
+        telle course a un paiement Wave « en attente » au sens ci-dessus, ni donc si la fermeture
+        est refusée (`409 WAVE_PAYMENT_PENDING`) ; aucune règle n'est fixée d'ici la décision ;
+      - **initiation d'un paiement mobile** (`initiateMobileMoneyPayment`) sur une course sans
+        échéance : **à décider** (question ouverte 59 du README du contrat) ; aucune règle n'est
+        fixée d'ici la décision.
+
+      Ces deux cas ne se présentent que pour une course en mode mobile terminée avant la première
+      saisie du délai. Ils sont à trancher par le product owner avant que le cœur serve le refus
+      `409 WAVE_PAYMENT_PENDING` de `closeShift` et `initiateMobileMoneyPayment`.
   - name: safety
     description: Alerte de sécurité pendant une course (passager ou chauffeur), notation mutuelle et signalement après la course.
   - name: notification
@@ -537,7 +754,14 @@ paths:
       tags: [account]
       operationId: listUsers
       summary: Lister les comptes chauffeurs et back-office
-      description: Tri par date de création décroissante. Les passagers ne sont pas listés ici.
+      description: |
+        Tri par date de création décroissante. Les passagers ne sont pas listés ici.
+
+        **Liste résumée** (ADR 0041, point 8) : chaque élément (`UserSummary`) ne porte que ce que
+        l'écran « Comptes » du back-office affiche ou utilise pour ouvrir le détail : identifiant,
+        prénom, nom, rôles, état et, pour un chauffeur, son matricule. Le téléphone, le courriel, la
+        langue, le numéro de permis et la date de création ne figurent pas dans la liste ; ils se
+        lisent compte par compte avec `getUser`, dont la consultation est journalisée.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -611,6 +835,17 @@ paths:
       tags: [account]
       operationId: getUser
       summary: Consulter un compte chauffeur ou back-office
+      description: |
+        Rend le compte complet (`User`) : téléphone, courriel, langue et, pour un chauffeur, profil
+        chauffeur avec le numéro de permis.
+
+        **Consultation journalisée** (ADR 0041, point 7 ; dossier de conception, section 8) : chaque
+        réponse `200` est journalisée par le cœur avec l'auteur de la consultation, le compte
+        consulté et l'heure (UTC). L'auteur et le compte consulté y figurent par leur identifiant
+        technique seul (`sub` du jeton de l'auteur, `userId` du compte consulté), jamais par leur
+        nom, matricule, téléphone ou courriel. Le journal ne contient aucune des valeurs consultées
+        (ni téléphone, ni courriel, ni numéro de permis). Sa durée de conservation n'est pas fixée
+        (question ouverte de l'ADR 0041).
       x-roles: [ADMIN]
       responses:
         '200':
@@ -949,6 +1184,14 @@ paths:
         autre véhicule, `409 TABLET_ALREADY_ASSOCIATED` (la dissocier d'abord). Associer au véhicule
         déjà associé est sans effet. Refusé pendant un service ouvert sur l'un des véhicules concernés
         (`409 VEHICLE_IN_SHIFT`).
+
+        **Tablette révoquée** (`Tablet.revokedAt` renseigné, ADR 0041, point 4) : l'association est
+        refusée par `409 TABLET_REVOKED_NOT_ASSIGNABLE`, quel que soit le véhicule demandé, y compris
+        le véhicule auquel elle est encore associée. Ce contrôle passe avant ceux de
+        `TABLET_ALREADY_ASSOCIATED` et de `VEHICLE_IN_SHIFT`. Aucun véhicule ne reste ainsi associé
+        à une tablette dont les jetons sont refusés. La dissociation reste admise
+        (`unassignTabletFromVehicle`), pour poser la tablette de rechange. À ne pas confondre avec
+        `403 TABLET_REVOKED`, qui refuse les jetons émis par le client de la tablette révoquée.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -979,7 +1222,9 @@ paths:
       tags: [fleet]
       operationId: unassignTabletFromVehicle
       summary: Dissocier la tablette de son véhicule
-      description: Refusé pendant un service ouvert sur le véhicule (`409 VEHICLE_IN_SHIFT`).
+      description: |
+        Refusé pendant un service ouvert sur le véhicule (`409 VEHICLE_IN_SHIFT`). Admis pour une
+        tablette révoquée, pour poser la tablette de rechange (ADR 0041, point 4).
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -998,6 +1243,55 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/v1/tablets/{tabletId}/revoke:
+    parameters:
+      - $ref: '#/components/parameters/TabletId'
+    post:
+      tags: [fleet]
+      operationId: revokeTablet
+      summary: Révoquer une tablette (vol)
+      description: |
+        Blocage immédiat d'une tablette volée, déclenché depuis le back-office par le gestionnaire
+        de flotte ou par l'administrateur, comme les autres routes de gestion des tablettes, pour
+        qu'un vol signalé en l'absence du gestionnaire soit bloqué sans attendre (ADR 0040, point 9 ;
+        ADR 0041, point 1). La fiche est marquée révoquée (`revokedAt`, heure du cœur)
+        et le cœur refuse aussitôt tous les jetons émis par le client de la tablette, `TABLET` comme
+        `DRIVER`, y compris les jetons d'accès déjà émis et pas encore expirés
+        (`403 TABLET_REVOKED`, section « Sécurité et rôles ») ; les sessions WebSocket ouvertes
+        avec ces jetons sont fermées (`websocket.md`).
+
+        - **Aucun corps.** La révocation est admise à tout moment, y compris pendant un service
+          ouvert sur le véhicule de la tablette : elle ne modifie ni l'association au véhicule, ni
+          le service, ni les autres champs de la fiche. Le service ouvert est fermé selon l'ADR 0021
+          (ADR 0041, point 3). Une fois révoquée, la tablette ne peut plus être associée à un
+          véhicule (`assignTabletToVehicle`, `409 TABLET_REVOKED_NOT_ASSIGNABLE`) ; elle peut en
+          être dissociée (ADR 0041, point 4).
+        - **Idempotente** : révoquer une tablette déjà révoquée est sans effet et renvoie la fiche
+          telle quelle, avec la date de la première révocation.
+        - **Action journalisée** : auteur, heure, tablette. Le journal ne contient aucune donnée
+          personnelle du chauffeur.
+        - **Gestes complémentaires**, hors du cœur et hors du contrat : désactivation du client
+          Keycloak de la tablette par le technicien d'ABI, effacement à distance par la gestion des
+          tablettes (MDM).
+        - **Aucune levée** (ADR 0041, point 2) : le contrat ne prévoit aucune route pour lever une
+          révocation ; une tablette révoquée le reste. Les règles d'une levée, pour une tablette
+          retrouvée, seront proposées par une nouvelle ADR.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      responses:
+        '200':
+          description: Tablette révoquée (ou déjà révoquée).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tablet'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/vehicles/{vehicleId}/odometer-readings:
     parameters:
       - $ref: '#/components/parameters/VehicleId'
@@ -1403,8 +1697,9 @@ paths:
         Contrôles, dans cet ordre :
 
         1. `403 TABLET_IDENTITY_REQUIRED` : le jeton n'identifie aucune tablette, ou une tablette
-           inconnue de la flotte (appel depuis un autre appareil). Contrôle d'accès fait avant la
-           lecture de la clé `Idempotency-Key`, jamais mémorisé.
+           inconnue de la flotte (appel depuis un autre appareil) ; `403 TABLET_REVOKED` : tablette
+           révoquée. Contrôles d'accès communs à toutes les opérations (section « Sécurité et
+           rôles »), faits avant la lecture de la clé `Idempotency-Key`, jamais mémorisés.
         2. `409 TABLET_NOT_ASSOCIATED` : la tablette appelante n'est associée à aucun véhicule.
         3. Erreurs métier, sur le véhicule de la tablette : `SHIFT_ALREADY_OPEN` (le chauffeur a déjà
            un service ouvert), `VEHICLE_IN_SHIFT` (véhicule déjà en service), `VEHICLE_NOT_AVAILABLE`
@@ -1413,8 +1708,8 @@ paths:
            invalidé par `correctOdometerReading` ; un relevé erroné se corrige au back-office par le
            gestionnaire, pas depuis la tablette).
 
-        Les refus des points 2 et 3 sont des erreurs métier, mémorisées avec la clé d'idempotence ; le
-        refus du point 1 ne l'est jamais. L'empreinte mémorisée comprend l'identifiant de la tablette
+        Les refus des points 2 et 3 sont des erreurs métier, mémorisées avec la clé d'idempotence ;
+        les refus du point 1 ne le sont jamais. L'empreinte mémorisée comprend l'identifiant de la tablette
         appelante : la même clé rejouée depuis une autre tablette reçoit `422 IDEMPOTENCY_KEY_REUSED`
         (section « Idempotence »). L'app n'envoie pas le véhicule : elle lit celui du service ouvert dans la réponse
         (`Shift.vehicle`).
@@ -1482,8 +1777,66 @@ paths:
       description: |
         Enregistre l'heure et le kilométrage de fin (relevé de kilométrage), passe le chauffeur
         `OFF_DUTY` et renvoie le récapitulatif. Refusé si une course est en cours
-        (`409 RIDE_IN_PROGRESS`, statuts `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`). Le chauffeur ne
-        ferme que son propre service.
+        (`409 RIDE_IN_PROGRESS`, statuts `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`).
+
+        **Paiement Wave en attente** (ADR 0061, décision 6) : refusé aussi tant qu'une course du
+        service a un paiement Wave en attente, au sens défini dans la description du tag `payment`
+        (course `TERMINEE` avec le mode `WAVE`, délai d'attente compté depuis la fin de la course et
+        non écoulé, paiement ni confirmé, ni refusé, ni abandonné, ni remplacé par un encaissement en
+        espèces, ni relancé en Orange Money) : `409 WAVE_PAYMENT_PENDING`. Rien n'est enregistré : le service reste ouvert,
+        aucune remise de caisse n'est créée, le chauffeur reste connecté. Le chauffeur peut encaisser
+        en espèces à tout moment pendant l'attente (`recordCashPayment`) ; la course passe alors
+        `PAYEE` et la fermeture est permise, sans attendre la fin du délai. Elle est permise aussi
+        dès que le paiement est confirmé, refusé ou abandonné, ou que le délai est écoulé ; la course
+        alors non réglée reste `TERMINEE` et entre dans « Courses non payées ». Aucun encaissement
+        n'est déclaré à la place du chauffeur : la remise de caisse (ADR 0012) ne compte que les
+        espèces réellement encaissées. Le contrôle est fait à la réception de la demande, sur l'état
+        des paiements à cet instant (un paiement confirmé juste avant la fermeture ne la bloque pas).
+
+        **Nouvelle tentative de paiement** (question 45, tranchée le 16 novembre 2026 par le product
+        owner, option B ; `docs/api/README.md`) : pendant l'attente (avant `mobilePaymentDeadlineAt`),
+        la fermeture du service est refusée (`409 WAVE_PAYMENT_PENDING`) tant que le **dernier**
+        paiement mobile de la course est un paiement Wave (`Payment.method` = `WAVE`) `PENDING`,
+        même si un paiement antérieur de la même course a été refusé ou abandonné. `FAILED` vaut
+        paiement refusé ; `CANCELLED` et `EXPIRED` (session du fournisseur expirée) valent paiement
+        abandonné. Un dernier paiement dans l'un de ces trois statuts n'est plus en attente. Tant
+        qu'aucun paiement mobile n'a été lancé pour la course, l'attente court et la fermeture reste
+        refusée jusqu'à l'échéance (ADR 0061, décision 6).
+
+        **Course Wave sans échéance** (délai d'attente jamais saisi, depuis 3.14.0) : une course
+        `TERMINEE` en mode `WAVE` terminée avant la première saisie de
+        `mobilePaymentTimeoutSeconds` n'a pas d'échéance (`mobilePaymentDeadlineAt` à `null`). Le
+        refus ou l'acceptation de la fermeture pour une telle course non réglée est **à décider**
+        (question ouverte 58 du README du contrat) ; aucune règle n'est fixée d'ici la décision.
+        Voir « Délai d'attente jamais saisi » dans la description du tag `payment`.
+
+        **Relance en Orange Money** (arbitrage écrit du product owner titulaire du 16 novembre 2026,
+        depuis 3.8.1 ; Orange Money relève du lot 2) : un dernier paiement mobile Orange Money
+        (`Payment.method` = `ORANGE_MONEY`) `PENDING` ne bloque pas la fermeture : pas de
+        `409 WAVE_PAYMENT_PENDING` pour lui. La fermeture ne l'annule ni ne le rejette ; il reste
+        valable et suit son cours chez le fournisseur. S'il passe `SUCCEEDED`, la course passe
+        `PAYEE` normalement ; sinon elle reste `TERMINEE` et figure dans « Courses non payées ». Il
+        ne compte pas dans la remise de caisse du service fermé, qui ne compte que les espèces
+        réellement encaissées (ADR 0012). Un encaissement en espèces enregistré après la fermeture
+        (`recordCashPayment`, y compris une demande mise en file et rejouée) annule ce paiement
+        Orange Money comme pendant le service ; la course entre alors dans la caisse attendue du
+        service fermé tant que la remise n'est pas validée. Un succès reçu ensuite est traité comme
+        un succès reçu pour un paiement annulé : rapprochement par le support, remboursement
+        possible (`createRefund`), selon `receiveWaveWebhook` et `receiveOrangeMoneyWebhook`.
+
+        `409 WAVE_PAYMENT_PENDING` est une erreur métier, mémorisée avec la clé d'idempotence comme
+        `RIDE_IN_PROGRESS` : un rejeu avec la même clé reçoit le même refus. Une nouvelle demande de
+        fermeture, après l'encaissement ou la fin de l'attente, est une nouvelle action, avec une
+        nouvelle clé. **Fermeture mise en file pendant une coupure** (L1-DRV-01) : les actions mises
+        en file avant elle (encaissements, fin de course) sont rejouées d'abord, dans l'ordre ; si la
+        fermeture rejouée reçoit `409 WAVE_PAYMENT_PENDING`, l'app garde le service ouvert, affiche
+        le refus et propose « Encaisser en espèces » ; aucune fermeture n'est simulée sur l'appareil.
+
+        Le chauffeur ne
+        ferme que son propre service, et seulement depuis la tablette du véhicule de ce service
+        (règle « Tablette appelante », ADR 0038 point 4) : un service d'un autre chauffeur ou d'un
+        autre véhicule que celui de la tablette appelante est traité comme inconnu
+        (`404 RESOURCE_NOT_FOUND`).
 
         **Remise de caisse** (ADR 0012) : la fermeture crée automatiquement la remise de caisse du
         service, au statut `PENDING_VALIDATION`, même si aucune course n'a été payée en espèces. Son
@@ -1630,6 +1983,13 @@ paths:
       tags: [driver]
       operationId: getCashHandover
       summary: Consulter une remise de caisse
+      description: |
+        Remise d'un service, avec son chauffeur (`driverId`), son véhicule (`vehicle`, depuis 3.4.0)
+        et ses montants. Le chauffeur ne voit que ses propres remises. Pour l'écran de validation
+        (L1-DRV-02, critère 3), le back-office complète la remise par le service
+        (`getShiftSummary` sur `shiftId` : heures de début et de fin, kilométrage) et par les
+        encaissements en espèces qu'elle compte, avec les écarts déclarés et leur motif
+        (`listCashHandoverPayments`, réservée au gestionnaire de flotte et à l'administrateur).
       x-roles: [DRIVER, FLEET_MANAGER, ADMIN]
       responses:
         '200':
@@ -1638,6 +1998,79 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CashHandover'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/cash-handovers/{cashHandoverId}/cash-payments:
+    parameters:
+      - $ref: '#/components/parameters/CashHandoverId'
+    get:
+      tags: [driver]
+      operationId: listCashHandoverPayments
+      summary: Lister les encaissements en espèces d'une remise de caisse
+      description: |
+        Encaissements en espèces comptés dans la remise (L1-DRV-02, critère 3 ; L1-PAY-01) : un
+        élément par course du service payée en espèces, avec le montant dû, le montant déclaré par
+        le chauffeur à l'encaissement (`recordCashPayment`), l'écart et son motif. Tri par heure
+        d'encaissement croissante, puis par identifiant de paiement.
+
+        **Cohérence avec la remise.** La liste contient exactement les paiements qui forment les
+        montants de la remise : son nombre total d'éléments vaut `CashHandover.cashRideCount`, la
+        somme des `amountDueXof` vaut `CashHandover.expectedAmountXof` et la somme des `amountXof`
+        vaut `CashHandover.declaredAmountXof`. Tant que la remise est `PENDING_VALIDATION`, un
+        encaissement rejoué après une coupure y entre comme dans le montant attendu (ADR 0012) ; une
+        fois la remise `VALIDATED`, la liste ne change plus.
+
+        **Minimisation.** Réservée au gestionnaire de flotte, qui valide la remise, et à
+        l'administrateur, qui la consulte (ADR 0012). Le motif d'écart (`discrepancyReason`), texte
+        libre saisi par le chauffeur, n'est rendu dans la vue de caisse que par cette opération.
+        Hors de la vue de caisse, `Payment.discrepancyReason` n'est rendu qu'au chauffeur auteur de
+        l'encaissement, au gestionnaire de flotte et à l'administrateur, et jamais dans les messages
+        du sujet de la course (arbitrage du 6 novembre 2026, question 40, depuis 3.5.0). Aucune donnée du passager (nom, numéro de téléphone, points de départ ou d'arrivée) n'y
+        figure : la course n'est désignée que par son identifiant. Le chauffeur, l'opérateur et le
+        support n'y ont pas accès (`403 FORBIDDEN`) ; le chauffeur suit sa caisse par
+        `getShiftSummary` et `getCashHandover`.
+
+        **Trace d'accès** (décisions écrites du product owner titulaire du 6 novembre 2026, issue
+        #208 ; depuis 3.5.1) : chaque consultation par le gestionnaire de flotte ou l'administrateur
+        laisse une trace, écrite par le cœur dans la base.
+        - **Contenu, limité aux identifiants** : qui a consulté (identifiant technique de
+          l'utilisateur, `sub` du jeton, jamais son nom, matricule, téléphone ou courriel), quelle
+          remise (`cashHandoverId`) et quand (horodatage UTC du cœur), comme la trace de `getUser`
+          (ADR 0041, point 7). La trace ne recopie **jamais**
+          le motif d'écart, ni aucun montant, ni les identifiants des paiements ou des courses
+          rendus, ni le curseur (minimisation).
+        - **Une ligne par réponse `200`** (décidé, ADR 0048, Q43 = A) : chaque page lue, y compris
+          une page suivante demandée par `cursor`, produit sa ligne ; aucun regroupement par
+          consultation. Une requête refusée
+          (`400`, `401`, `403`, `404`) ne sert aucun encaissement et ne produit pas de ligne.
+        - **Conservation** : 3 mois (`P3M`) après l'horodatage de la consultation, puis purge
+          automatique.
+        - **Lecture** : aucune route du contrat ne rend la trace au lot 1.
+        - **Échec d'écriture de la trace** (décidé, ADR 0048, Q42 = A) : la lecture échoue par une
+          erreur serveur (5xx) et ne rend aucun encaissement, plutôt que de servir les motifs sans
+          trace.
+
+        Le motif d'écart n'est jamais écrit dans les journaux applicatifs ni dans les traces
+        d'erreur ; seuls les identifiants de la remise et de l'appelant peuvent y figurer.
+
+        Remise inconnue : `404 RESOURCE_NOT_FOUND`.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page d'encaissements en espèces de la remise.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashHandoverPaymentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1925,10 +2358,21 @@ paths:
       operationId: createPlannedShift
       summary: Planifier un service
       description: |
-        Planifie un créneau pour un chauffeur sur un véhicule. Un chauffeur ou un véhicule ne peut
+        Planifie un créneau pour un chauffeur sur un véhicule. Un créneau ne se crée que dans le
+        futur (ADR 0038, point 1) : `startsAt` doit être postérieur à l'heure du cœur au moment du
+        traitement, sinon `422 PLANNED_SHIFT_START_IN_PAST`. Un chauffeur ou un véhicule ne peut
         pas avoir deux créneaux qui se chevauchent (`409 PLANNED_SHIFT_CONFLICT`). Chauffeur
         désactivé ou véhicule `RETIRED` : `409 DRIVER_NOT_AVAILABLE` ou `409 VEHICLE_NOT_AVAILABLE`.
-        Le chauffeur voit le créneau dans son planning (`listMyPlannedShifts`). Action journalisée.
+        `driverId` qui n'est pas celui d'un compte chauffeur (rôle `DRIVER` avec son profil
+        chauffeur) : `404 RESOURCE_NOT_FOUND`, sans distinguer un identifiant inconnu, un passager,
+        un compte du back-office ou un compte `DRIVER` sans profil chauffeur.
+        Le chauffeur voit le créneau dans son planning (`listMyPlannedShifts`).
+
+        Action journalisée (journal des créneaux, ADR 0038, point 3) : une ligne par création,
+        modification ou annulation, avec qui (compte et rôle), quand (heure du cœur), l'état du
+        créneau avant et après. Le journal n'enregistre jamais le texte de la note : une
+        modification qui change la note y est marquée par l'indicateur « note modifiée ». Chaque
+        ligne est conservée 12 mois après l'action. Le journal n'est exposé par aucune route.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1955,6 +2399,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/planned-shifts/{plannedShiftId}:
     parameters:
       - $ref: '#/components/parameters/PlannedShiftId'
@@ -1981,9 +2427,24 @@ paths:
       operationId: updatePlannedShift
       summary: Modifier un créneau planifié
       description: |
-        Seuls les champs présents sont modifiés. Créneau annulé ou déjà rattaché à un service
-        ouvert : `409 PLANNED_SHIFT_NOT_EDITABLE` ; chevauchement : `409 PLANNED_SHIFT_CONFLICT`.
-        Action journalisée.
+        Seuls les champs présents sont modifiés. Seul un créneau à venir se modifie (ADR 0038,
+        point 1) : statut `PLANNED` et `startsAt` encore postérieur à l'heure du cœur au moment du
+        traitement. Créneau dont le début est atteint (commencé, ou passé et exposé `MISSED`),
+        rattaché à un service (`STARTED`) ou annulé (`CANCELLED`) : `409 PLANNED_SHIFT_NOT_EDITABLE`,
+        contrôlé avant le corps de la requête. Nouveau `startsAt` qui n'est pas postérieur à l'heure
+        du cœur : `422 PLANNED_SHIFT_START_IN_PAST`. Chevauchement : `409 PLANNED_SHIFT_CONFLICT`.
+
+        Chauffeur qui change (`driverId` différent du chauffeur du créneau) : contrôlé comme à la
+        création. `driverId` qui n'est pas celui d'un compte chauffeur (rôle `DRIVER` avec son
+        profil chauffeur) : `404 RESOURCE_NOT_FOUND`, sans distinguer un identifiant inconnu, un
+        passager, un compte du back-office ou un compte `DRIVER` sans profil chauffeur ; compte
+        chauffeur désactivé : `409 DRIVER_NOT_AVAILABLE`. Le contrat ne fixe pas encore de règle
+        pour un créneau dont le chauffeur, inchangé, a été désactivé depuis la planification : ce
+        cas est en attente d'arbitrage du product owner (question 44 de `docs/api/README.md`).
+
+        Action journalisée, selon les règles du journal des créneaux décrites dans
+        `createPlannedShift` : le texte de la note n'est jamais enregistré, seulement l'indicateur
+        « note modifiée » quand la modification change la note ; conservation de 12 mois.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -2010,6 +2471,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/planned-shifts/{plannedShiftId}/cancel:
     parameters:
       - $ref: '#/components/parameters/PlannedShiftId'
@@ -2018,8 +2481,15 @@ paths:
       operationId: cancelPlannedShift
       summary: Annuler un créneau planifié
       description: |
-        Le créneau passe `CANCELLED`. Créneau déjà rattaché à un service :
-        `409 PLANNED_SHIFT_NOT_EDITABLE`. Action journalisée.
+        Le créneau passe `CANCELLED`. Seul un créneau à venir s'annule (ADR 0038, point 1) : statut
+        `PLANNED` et `startsAt` encore postérieur à l'heure du cœur au moment du traitement.
+        Créneau dont le début est atteint (commencé, ou passé et exposé `MISSED`) ou rattaché à un
+        service (`STARTED`) : `409 PLANNED_SHIFT_NOT_EDITABLE`. Créneau déjà annulé : une deuxième
+        annulation est refusée par `409 PLANNED_SHIFT_NOT_EDITABLE`, jamais acceptée sans effet
+        (ADR 0038, point 2).
+
+        Action journalisée, selon les règles du journal des créneaux décrites dans
+        `createPlannedShift` (conservation de 12 mois, jamais le texte de la note).
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -2127,29 +2597,41 @@ paths:
         Contrôles du lot, dans cet ordre, pour les deux rôles :
 
         1. `403 TABLET_IDENTITY_REQUIRED` : le jeton n'identifie aucune tablette, ou une tablette
-           inconnue de la flotte (appel depuis un autre appareil). Contrôle d'accès fait avant la
-           lecture de la clé `Idempotency-Key`, jamais mémorisé.
+           inconnue de la flotte (appel depuis un autre appareil) ; `403 TABLET_REVOKED` : tablette
+           révoquée. Contrôles d'accès communs à toutes les opérations (section « Sécurité et
+           rôles »), faits avant la lecture de la clé `Idempotency-Key`, jamais mémorisés.
         2. `409 TABLET_NOT_ASSOCIATED` : la tablette appelante n'est associée à aucun véhicule.
         3. `422 POSITION_BATCH_TOO_LARGE`, puis le service `shiftId` selon le rôle (ci-dessous).
 
         Les refus des points 2 et 3 (`409 TABLET_NOT_ASSOCIATED`, `422 POSITION_BATCH_TOO_LARGE`,
         `404 RESOURCE_NOT_FOUND` sur `shiftId`) sont des erreurs métier, mémorisées avec la clé
-        d'idempotence ; le refus `403 TABLET_IDENTITY_REQUIRED` ne l'est jamais. L'empreinte
-        mémorisée comprend l'identifiant de la tablette appelante (section « Idempotence »).
+        d'idempotence ; les refus du point 1 ne le sont jamais. L'empreinte mémorisée comprend
+        l'identifiant de la tablette appelante (section « Idempotence »).
 
         - **En service**, sous l'identité du chauffeur (`DRIVER`) : `shiftId` est obligatoire. Il doit
           désigner un service du chauffeur appelant sur le véhicule de la tablette appelante ;
           sinon (service inconnu, d'un autre chauffeur ou d'un autre véhicule)
-          `404 RESOURCE_NOT_FOUND`, sans révéler lequel des cas s'applique. Le service peut être
+          `404 RESOURCE_NOT_FOUND`, sans révéler lequel des cas s'applique, sauf pour un lot
+          entièrement antérieur à l'association en cours (ci-dessous). Le service peut être
           fermé depuis, pour les points renvoyés après une coupure. Les points hors de la période de
           ce service sont rejetés individuellement (`OUTSIDE_SHIFT_PERIOD`).
         - **Hors service**, sous l'identité de la tablette (`TABLET`, ADR 0011) : `shiftId` est
           facultatif ; s'il est fourni, il doit désigner un service du véhicule de la tablette
-          appelante (`404 RESOURCE_NOT_FOUND` sinon). Le serveur classe chaque point : un
+          appelante (`404 RESOURCE_NOT_FOUND` sinon, sauf pour un lot entièrement antérieur à
+          l'association en cours, ci-dessous). Le serveur classe chaque point : un
           point mesuré pendant un service du véhicule est rattaché à ce service ; un autre point
           mesuré pendant les heures d'ouverture est enregistré comme position hors service ; un point
           hors service mesuré en dehors des heures d'ouverture est rejeté
           (`OUTSIDE_OPERATING_HOURS`) et n'est pas conservé.
+
+        **Heures d'ouverture et service ouvert** (ADR 0061, décision 5) : le service ouvert prime.
+        Un point mesuré pendant un service ouvert est accepté à toute heure, y compris en dehors des
+        heures d'ouverture, avec l'un ou l'autre rôle ; il n'est jamais rejeté ni supprimé sur le
+        critère des heures d'ouverture. Seuls les points hors service (aucun service du véhicule à
+        l'heure du point) mesurés en dehors des heures d'ouverture sont rejetés
+        (`OUTSIDE_OPERATING_HOURS`). La fermeture automatique ou forcée d'un service oublié, seule
+        borne prévue à l'envoi des positions en service (issue #24), reste à faire : elle n'est pas
+        dans ce contrat.
 
         Le véhicule retenu est celui de la tablette au moment de la réception. Une tablette ne change
         pas de véhicule pendant un service (`assignTabletToVehicle` refusé, `409 VEHICLE_IN_SHIFT`).
@@ -2158,8 +2640,19 @@ paths:
         deux rôles : un point dont `recordedAt` est antérieur à `Tablet.associatedAt` de l'association
         en cours de la tablette appelante est rejeté individuellement (`BEFORE_TABLET_ASSOCIATION`) et
         n'est pas conservé. Il n'est jamais rattaché au véhicule actuel de la tablette, ni à un service
-        ou une position hors service de ce véhicule. Règle prudente en attendant l'ADR sur
-        l'identité de la tablette, qui pourra l'assouplir (question 22 de `docs/api/README.md`).
+        ou une position hors service de ce véhicule, ni à un autre véhicule : aucun historique des
+        associations n'est tenu (ADR 0040, point 11).
+
+        **Lot envoyé après un changement de véhicule** (ADR 0040, point 11). Les points gardés sur la
+        tablette avant son changement de véhicule peuvent porter le `shiftId` d'un service de
+        l'ancien véhicule. Si `shiftId` ne remplit pas les conditions du rôle (ci-dessus) et que
+        **tous** les points du lot ont un `recordedAt` antérieur à `Tablet.associatedAt` de
+        l'association en cours, le lot n'est pas refusé en entier : réponse `200`, chaque point
+        rejeté individuellement (`BEFORE_TABLET_ASSOCIATION`), rien n'est conservé, et l'app peut
+        retirer ces points de sa file. Ce cas ne dépend que de l'heure des points et de
+        `associatedAt`, jamais de l'existence ni du propriétaire du service désigné, qui restent
+        donc tus. Si au moins un point est mesuré à partir de `associatedAt`, le lot reste refusé
+        (`404 RESOURCE_NOT_FOUND`).
 
         Les positions hors service ne sont pas diffusées en direct ; elles alimentent la détection
         de la circulation hors service (règle dans la description du tag `tracking`). La taille
@@ -2197,12 +2690,31 @@ paths:
     get:
       tags: [tracking]
       operationId: getTabletReportingConfig
-      summary: Configuration d'envoi des positions pour la tablette
+      summary: Configuration de la tablette (envoi des positions, véhicule associé)
       description: |
         Cadences d'envoi (en service, en course, hors service), heures d'ouverture et taille maximale
         d'un lot. La tablette la lit au démarrage, à chaque connexion d'un chauffeur et
-        périodiquement, pour savoir quand envoyer et quand se taire, même en dehors des heures
-        d'ouverture. Avec le rôle `TABLET`, `vehicleId` est le véhicule associé à la tablette.
+        périodiquement, pour savoir quand envoyer et quand se taire. Les heures d'ouverture ne
+        règlent que l'envoi hors service : avec un service ouvert, la tablette envoie ses positions
+        à toute heure (ADR 0061, décision 5 ; règle dans `submitPositions`). Rien dans cette
+        configuration ne fait rejeter ou supprimer un point mesuré pendant un service ouvert. Avec le
+        rôle `TABLET`, `vehicleId` est le véhicule associé à la tablette.
+
+        **Véhicule de la tablette** (`vehicle`, depuis 3.8.0) : immatriculation et numéro de parc du
+        véhicule auquel la tablette appelante est associée, pour l'afficher avant l'ouverture du
+        service, y compris sur l'écran de connexion du chauffeur, où seule l'identité `TABLET`
+        existe (ADR 0055, décision 3, point 1). Rendu aux deux rôles ; `null` si la tablette n'est associée à
+        aucun véhicule. Aucune route n'est ajoutée pour le rôle `TABLET`, limité à `submitPositions`
+        et à cette opération (ADR 0040, point 5). Le service s'ouvre toujours sur ce véhicule,
+        déduit du jeton (`openShift`).
+
+        **Dernier relevé kilométrique** (`lastOdometerKm`, depuis 3.8.0, ADR 0060 décision 2) :
+        rendu au seul rôle `DRIVER`, **absent** avec le rôle `TABLET`. Valeur du dernier relevé
+        valide du véhicule de la tablette au moment de la réponse (même définition que pour
+        `ODOMETER_INVALID` dans `openShift`). L'app la relit avant la saisie du kilométrage de
+        début et de fin de service, pour rappeler le dernier relevé et avertir quand le relevé saisi
+        le dépasse de plus de 300 km. Seul le kilométrage est rendu : ni la date, ni l'auteur, ni
+        l'origine du relevé.
       x-roles: [DRIVER, TABLET]
       responses:
         '200':
@@ -2280,6 +2792,10 @@ paths:
           planning) touchent au contrôle de l'activité des chauffeurs salariés : `FLEET_MANAGER`
           seulement. L'ADR 0011 adresse l'alerte de circulation hors service au gestionnaire, et
           le parcours 4 du dossier lui signale la prise de service hors planning.
+
+        Une alerte `MAINTENANCE_DUE` porte le véhicule, le plan (`maintenancePlanId`), la nature
+        de l'entretien (`maintenancePlanLabel`) et l'échéance (`dueOdometerKm`, `dueDate`), pour
+        tous les rôles qui la voient (L1-FLT-02).
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -2365,7 +2881,9 @@ paths:
         Fermetures automatiques (`RESOLVED`) : `TABLET_SILENT` au retour des positions ;
         `OFF_DUTY_MOVEMENT` à l'ouverture d'un service sur le véhicule ; `MAINTENANCE_DUE` à
         l'enregistrement de l'entretien ou à la désactivation du plan ; `DRIVER_LICENSE_EXPIRING` à
-        l'enregistrement d'un permis dont l'expiration sort du préavis.
+        l'enregistrement d'un permis dont l'expiration sort du préavis. `OUT_OF_ZONE` n'est jamais
+        fermée automatiquement : seul l'accusé de réception la ferme, et il permet une nouvelle
+        alerte à la prochaine sortie du service (ADR 0063, décisions 2 et 4 ; voir `AlertType`).
       x-roles: [OPERATOR, FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -2599,9 +3117,50 @@ paths:
         Erreurs : `422 PROMO_CODE_INVALID` (inconnu, inactif ou hors période),
         `422 PROMO_CODE_EXHAUSTED`, `422 PROMO_CODE_PASSENGER_LIMIT_REACHED`. Le chauffeur (course
         hélée) ne peut pas saisir de code. Sans code, `discountXof` vaut 0.
+
+        **Conservation** (ADR 0035, point 3 ; issue #121) : une estimation enregistrée est supprimée
+        24 heures après `expiresAt`, et sa réponse mémorisée avec la clé d'idempotence 24 heures
+        après sa création.
+
+        **Appel sans compte** (ADR 0061, décision 3, précisée par l'ADR 0063, décisions 9 et 10 ;
+        règles communes dans la section « Sécurité et rôles ») : sans en-tête `Authorization`,
+        l'estimation est calculée pour l'affichage du prix
+        avant la connexion.
+
+        - **Ce que l'appelant anonyme envoie** : `pickup` et `dropoff` seulement. `promoCode` ou
+          `customerPhone` dans un appel anonyme : `401 UNAUTHENTICATED`, rien n'est calculé (le code
+          promotionnel se vérifie contre les usages d'un passager, ADR 0013, et le numéro du client
+          est réservé à l'opérateur).
+        - **Ce qu'il reçoit** : le même schéma `PriceEstimate` qu'avec un jeton, avec le contrôle de
+          zone (`422 OUTSIDE_SERVICE_AREA`), le tarif en vigueur, `discountXof` à 0, `amountDueXof`
+          égal à `priceXof`, `promoCode` à `null`, les points envoyés, et la distance, la durée et le
+          tracé quand ils sont calculables. Aucune donnée d'un compte ni d'un tiers : la réponse ne
+          contient que les points envoyés par l'appelant et des données publiques du tarif.
+        - **Rien n'est enregistré** : ni l'estimation, ni ses points, ni la réponse (aucune
+          mémorisation avec une clé d'idempotence, l'en-tête `Idempotency-Key` étant ignoré). `id`
+          est généré pour respecter le schéma mais ne désigne aucune estimation : repris dans
+          `createPassengerRide` ou `createOperatorRide`, il est traité comme une estimation inconnue
+          (`404 RESOURCE_NOT_FOUND`). Le cœur ne journalise aucun appel anonyme avec ses points ni avec
+          l'adresse IP de l'appelant (journal d'accès du frontal : section « Sécurité et rôles »).
+        - **Commande** : après la connexion, l'app demande une nouvelle estimation avec le jeton du
+          passager, pour les mêmes points et avec le code promotionnel éventuel, puis commande avec
+          l'identifiant de cette estimation. Si le prix ou le montant dû diffère de celui affiché
+          sans compte (tarif modifié entre-temps, réduction du code), l'app affiche le nouveau
+          montant avant d'envoyer la commande.
+        - **Limite de débit** : `429 RATE_LIMITED` avec `Retry-After`, par adresse IP et globale,
+          seuils et fenêtres en configuration serveur (question 51 de `docs/api/README.md`). Tout
+          appel anonyme compte, quelle que soit sa réponse.
+
+        **Avec un jeton** (`PASSENGER`, `OPERATOR`, `DRIVER`) : comportement inchangé.
+        `Idempotency-Key` y reste obligatoire (absent : `400 IDEMPOTENCY_KEY_MISSING`), l'estimation
+        est enregistrée, rattachée au compte appelant, et seule une estimation de ce compte est
+        reprise à la création de sa course.
+      security:
+        - {}
+        - bearerAuth: []
       x-roles: [PASSENGER, OPERATOR, DRIVER]
       parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
       requestBody:
         required: true
         content:
@@ -2625,6 +3184,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /api/v1/admin/pricing/fare:
     put:
       tags: [pricing]
@@ -2851,7 +3412,20 @@ paths:
       tags: [ride]
       operationId: listLandmarks
       summary: Lister les repères locaux
-      description: Repères proposés en raccourcis et dans la recherche (liste issue de la story L0-06). Tri par nom.
+      description: |
+        Repères proposés en raccourcis et dans la recherche (liste issue de la story L0-06). Tri par nom.
+
+        **Appel sans compte** (ADR 0061, décision 3 ; règles communes dans la section « Sécurité et
+        rôles ») : sans en-tête `Authorization`, la liste est servie au passager qui choisit sa
+        destination avant de se connecter. Elle est identique avec ou sans jeton : nom, quartier et
+        point de lieux publics de Ziguinchor, aucune donnée personnelle. Rien n'est enregistré ni
+        rattaché à un appelant. Limite de débit des appels anonymes : `429 RATE_LIMITED` avec
+        `Retry-After`, par adresse IP et globale, seuils et fenêtres en configuration serveur
+        (question 51 de `docs/api/README.md`). Avec un jeton (`PASSENGER`, `DRIVER`, `OPERATOR`) :
+        comportement inchangé.
+      security:
+        - {}
+        - bearerAuth: []
       x-roles: [PASSENGER, DRIVER, OPERATOR]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -2869,12 +3443,19 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /api/v1/places/search:
     get:
       tags: [ride]
       operationId: searchPlaces
       summary: Rechercher un lieu (quartier, repère, adresse)
-      description: Combine les repères locaux et le géocodeur auto-hébergé (Nominatim ou Photon). Résultats triés par pertinence.
+      description: |
+        Combine les repères locaux et le géocodeur auto-hébergé (Nominatim ou Photon). Résultats triés par pertinence.
+
+        Réservée aux comptes (ADR 0063, décision 8) : aucun appel sans jeton, contrairement à
+        `createPriceEstimate` et `listLandmarks`. Sans compte, le visiteur choisit un repère
+        (`listLandmarks`) ou pose l'épingle sur la carte.
       x-roles: [PASSENGER, DRIVER, OPERATOR]
       parameters:
         - name: q
@@ -2916,6 +3497,14 @@ paths:
         Tri par date de création décroissante. Le passager ne voit que ses courses (« Mes courses ») ;
         le chauffeur que celles qu'il a assurées ; le back-office toutes. L'accès du support aux
         trajets d'un passager est journalisé.
+
+        **Course anonymisée** (ADR 0063, depuis 3.12.0) : une course anonymisée 12 mois après sa
+        création reste dans la liste, pour tous les rôles qui la voyaient, sous la forme décrite
+        dans `Ride` (« Course anonymisée ») : `anonymizedAt` renseigné, `pickup` absent, `dropoff`
+        à `null`, motif d'annulation absent, nom, numéro et langue du client à `null`. Les filtres
+        `status`, `origin`, `driverId`, `vehicleId`, `shiftId`, `from` et `to` la trouvent comme
+        avant ; `customerPhone` ne la trouve plus. Supprimée à l'échéance légale (décision 17),
+        elle disparaît de la liste.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -2955,7 +3544,7 @@ paths:
         - name: customerPhone
           in: query
           required: false
-          description: Numéro du client (back-office uniquement).
+          description: Numéro du client (back-office uniquement). Ne trouve aucune course anonymisée, dont le numéro est effacé (ADR 0063).
           schema:
             $ref: '#/components/schemas/PhoneNumber'
         - $ref: '#/components/parameters/From'
@@ -2984,7 +3573,76 @@ paths:
         alors enregistré, après une nouvelle vérification de ses usages restants. Le mode de
         paiement est une intention : rien n'est débité à la commande, le paiement mobile se fait
         après la course (ADR 0009). Erreurs : `ESTIMATE_EXPIRED`, `PAYMENT_PROVIDER_NOT_AVAILABLE`
-        (Orange Money au lot 1), `PROMO_CODE_EXHAUSTED`, `PROMO_CODE_PASSENGER_LIMIT_REACHED`.
+        (Orange Money au lot 1), `PROMO_CODE_EXHAUSTED`, `PROMO_CODE_PASSENGER_LIMIT_REACHED`,
+        `OUTSIDE_SERVICE_AREA` et `PASSENGER_RIDE_ALREADY_OPEN` (ci-dessous).
+
+        **Estimation reprise** : seule une estimation demandée avec le jeton du passager appelant est
+        reprise. L'identifiant d'une estimation anonyme (`createPriceEstimate` sans jeton, ADR 0061,
+        décision 3), qui n'est pas enregistrée, ou d'une estimation d'un autre compte reçoit
+        `404 RESOURCE_NOT_FOUND`.
+
+        **Destination hors zone** (ADR 0061, décision 4) : le cœur contrôle lui-même la destination
+        (`dropoff.point`) contre la zone de service à la création, sans se fier au contrôle de l'app
+        ni à celui de l'estimation (le corps porte ses propres lieux, qui ne sont pas liés aux points
+        de l'estimation). Destination hors de la zone de service : `422 OUTSIDE_SERVICE_AREA`, aucune
+        course n'est créée, aucun usage de code promotionnel n'est enregistré. Ce refus est une
+        erreur métier, mémorisée avec la clé d'idempotence. L'app refuse déjà l'épingle hors zone
+        avant l'envoi (L1-RID-01) ; le refus du cœur en est la garantie. Cette règle ne vaut que pour
+        la course commandée depuis l'app passager : l'ADR 0061 ne tranche ni la course saisie par
+        l'opérateur (`createOperatorRide`, L1-RID-02), ni la course hélée (`createHailedRide`,
+        `setRideDropoff`, L1-RID-03), dont les descriptions ne sont pas modifiées par cette décision.
+
+        **Une seule course ouverte par passager** (ADR 0069, décisions 1 et 2 ; depuis 3.15.0). Une
+        « course ouverte » est, pour cette règle seulement, une course rattachée au compte du
+        passager appelant (`passenger.id`) dont le statut est `DEMANDEE`, `RECHERCHE`,
+        `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE`. Une course
+        `TERMINEE`, terminée mais pas encore payée, est ouverte (réponse du product owner
+        titulaire du 27 novembre 2026 à la question 62 du README du contrat, option B, qui
+        complète la liste de l'ADR 0069, décision 2) : le passager ne commande pas de nouvelle
+        course tant que la précédente n'est pas payée. Seuls `PAYEE` et `ANNULEE` ne sont pas
+        ouverts. Le terme est distinct de la « course active » de `triggerSafetyAlert`
+        (`ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`), dont le sens ne change pas.
+
+        Conséquences, d'après le cycle du paiement (description du tag `payment`) : une course
+        payée en espèces reste `TERMINEE`, donc ouverte, jusqu'à l'encaissement saisi par le
+        chauffeur (`recordCashPayment`) ; une course en mode mobile non réglée (paiement refusé,
+        abandonné ou délai dépassé, liste « Courses non payées ») reste `TERMINEE` et bloque le
+        passager sans limite de durée tant qu'elle n'est pas payée, y compris après sa sortie de
+        la liste « Courses non payées » (`unpaidRideListingDays`) et après l'anonymisation à 12 mois,
+        qui garde son statut et son rattachement au compte (ADR 0063) ; une course dont le montant dû
+        est nul passe `PAYEE` dès la fin de la course et ne bloque pas. Aucune opération ne lève
+        le blocage d'une course `TERMINEE` autrement que par son paiement ; la levée du blocage
+        d'une course restée impayée est **à décider** (question ouverte 68 du README du contrat),
+        aucune règle n'est fixée d'ici la décision.
+
+        - Le passager a déjà une course ouverte : `409 PASSENGER_RIDE_ALREADY_OPEN`. Aucune course
+          n'est créée, aucune attribution ne démarre, aucun usage de code promotionnel n'est
+          enregistré. Ce refus est une erreur métier, mémorisée avec la clé d'idempotence comme
+          `OUTSIDE_SERVICE_AREA` : une nouvelle commande, après le paiement ou l'annulation de la
+          course ouverte, part
+          avec une nouvelle clé.
+        - Le corps d'erreur (`Problem`) ne porte que le code et un `detail` au texte fixe : ni
+          identifiant de course ou de compte, ni lieu, ni statut, ni donnée du chauffeur. Le
+          `detail` ne reprend jamais le message de la base de données (qui contient l'identifiant
+          du compte passager) ; les journaux du cœur suivent la même règle. L'app retrouve la course ouverte
+          du passager par `listRides` (filtre `status`), qui ne rend que ses propres courses, et
+          voit son statut (`TERMINEE` : course à payer).
+        - Ce code est distinct de `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` (requête de même clé en
+          cours de traitement, à renvoyer plus tard avec la même clé).
+        - **Requête rejouée avec la même `Idempotency-Key`** : la réponse mémorisée est rendue
+          (section « Idempotence », point 2), sans nouveau contrôle de la course ouverte. Le rejeu
+          d'une commande réussie rend donc son `201` d'origine, et non un `409`, alors que la
+          course créée est elle-même ouverte.
+        - **Deux commandes simultanées** avec des clés différentes : une seule course est créée ;
+          l'autre requête reçoit `409 PASSENGER_RIDE_ALREADY_OPEN`, mémorisé avec sa clé comme le
+          refus ci-dessus (la course est insérée dans un point de sauvegarde de la transaction,
+          annulé sur la violation de l'index ; le refus est enregistré dans la transaction
+          externe). La garantie est tenue par la
+          base de données, pas seulement par une lecture préalable (dossier de conception,
+          section 5, « Une seule course ouverte par passager »).
+        - Seules les courses rattachées au compte du passager sont comptées : une course saisie
+          par l'opérateur (`createOperatorRide`) ou hélée n'a pas de compte passager et n'entre
+          pas dans la règle, même pour le même numéro de téléphone.
       x-roles: [PASSENGER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -3103,7 +3761,23 @@ paths:
         Minimisation : le numéro du passager n'est visible du chauffeur que de `ACCEPTEE` à
         `TERMINEE` ; le numéro de contact du chauffeur n'est visible du passager que pendant la même
         période. La note moyenne du chauffeur (`driver.averageRating`, ADR 0033) n'est renseignée
-        que pour le passager, de `ACCEPTEE` à `EN_COURSE`.
+        que pour le passager, de `ACCEPTEE` à `EN_COURSE`. Pour le chauffeur, `passenger.id` est
+        absent, comme `cancellation.cancelledBy.userId` d'une annulation par le passager (ADR 0069,
+        section « Vue du chauffeur : identifiant du compte passager masqué ») ; il en va de même de
+        l'objet `Ride` rendu au chauffeur par toutes les autres opérations et par les messages
+        WebSocket.
+
+        **Course anonymisée** (ADR 0063, depuis 3.12.0) : `200` avec la course sous la forme décrite
+        dans `Ride` (« Course anonymisée »), pour les mêmes rôles et avec les mêmes règles d'accès :
+        `anonymizedAt` renseigné, `pickup` absent, `dropoff` à `null`, `cancellation.reason`
+        absent, `passenger.displayName`, `passenger.phoneNumber` et `customerLanguage` à `null`.
+        Les autres opérations qui rendent un `Ride` (transitions de statut, `setRideDropoff`,
+        `changeRidePaymentMethod`, `assignRideManually`, `acceptDispatchOffer`,
+        `listUnassignedRides`) le rendent sous la même forme quand la course est anonymisée, si
+        l'opération réussit (règle à fixer, question 56 de `docs/api/README.md` ; en aucun cas une
+        écriture ne réintroduit une donnée effacée), de même que l'objet `Ride` des messages
+        WebSocket (`docs/api/websocket.md`). Course supprimée
+        à l'échéance légale (décision 17) : `404 RESOURCE_NOT_FOUND`.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
       responses:
         '200':
@@ -3237,7 +3911,11 @@ paths:
         `EN_COURSE` → `TERMINEE`. Pour une course hélée sans destination, `dropoff` est obligatoire
         (`422 DROPOFF_REQUIRED`) ; le prix annoncé reste celui fixé à la création. Le paiement
         s'ouvre alors (ADR 0009) : pour un mode mobile, `mobilePaymentDeadlineAt` est fixé et le
-        message `PAYMENT_AWAITED` part vers l'app passager et la tablette. Si le montant dû est nul,
+        message `PAYMENT_AWAITED` part vers l'app passager et la tablette. Si le délai d'attente n'a
+        jamais été saisi (`PaymentSettings.mobilePaymentTimeoutSeconds` à `null`), la course en mode
+        mobile n'a pas d'échéance : `mobilePaymentDeadlineAt` reste `null` et `PAYMENT_AWAITED` part
+        avec `deadlineAt` à `null` (depuis 3.14.0 ; voir « Délai d'attente jamais saisi » dans la
+        description du tag `payment`). Si le montant dû est nul,
         la course passe aussitôt à `PAYEE`.
       x-roles: [DRIVER]
       parameters:
@@ -3354,7 +4032,16 @@ paths:
       tags: [ride]
       operationId: listRideEvents
       summary: Historique des événements de la course
-      description: Journal des transitions, par ordre chronologique croissant (`sequence`).
+      description: |
+        Journal des transitions, par ordre chronologique croissant (`sequence`).
+
+        Pour le chauffeur, `actor.userId` est absent dans les événements dont l'auteur est le
+        passager (`actor.role` `PASSENGER`) ; `role` reste rendu (ADR 0069, section « Vue du
+        chauffeur : identifiant du compte passager masqué »).
+
+        **Course anonymisée** (ADR 0063, décisions 12 et 15 ; depuis 3.12.0) : les événements
+        restent tous rendus, avec leurs statuts, auteurs et heures ; `position` et `reason` valent
+        `null` dans chacun. L'anonymisation n'ajoute aucun événement.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -3477,8 +4164,46 @@ paths:
       summary: Accepter la proposition de course
       description: |
         Dans le délai de réponse : la course passe `RECHERCHE` → `ACCEPTEE` et est attribuée au
-        chauffeur et à son véhicule. Après le délai : `409 OFFER_EXPIRED` ; proposition déjà
-        traitée : `409 OFFER_ALREADY_ANSWERED`.
+        chauffeur, à son véhicule et à son service ouvert (transition journalisée, auteur le
+        chauffeur) ; la proposition est close.
+
+        Une proposition n'est visible et répondable que par son chauffeur, depuis la tablette du
+        véhicule de la proposition (règle « Tablette appelante »). Refus :
+
+        - proposition inconnue, d'un autre chauffeur ou d'un autre véhicule que celui de la tablette
+          appelante : `404 RESOURCE_NOT_FOUND`, sans révéler son existence ;
+        - échéance (`expiresAt`) atteinte, que la proposition soit déjà close par l'expiration ou
+          non : `409 OFFER_EXPIRED` ; rien n'est attribué ;
+        - proposition déjà acceptée, refusée ou retirée : `409 OFFER_ALREADY_ANSWERED` ;
+        - course plus en `RECHERCHE` (par exemple annulée, attribuée à la main ou passée chez
+          l'opérateur entre-temps) : la proposition est retirée et la réponse est
+          `409 OFFER_ALREADY_ANSWERED` ;
+        - chauffeur plus disponible (service fermé, autre service ou autre véhicule que ceux de la
+          proposition, véhicule indisponible, c'est-à-dire pas `ACTIVE`, ou course déjà en cours) :
+          `409 DRIVER_NOT_AVAILABLE` ; la proposition reste en attente jusqu'à son échéance, puis
+          expire.
+
+        Ces refus sont des erreurs métier, mémorisées avec la clé d'idempotence. Idempotence commune
+        (section « Idempotence ») : `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` si une requête de même clé
+        est en cours de traitement, `422 IDEMPOTENCY_KEY_REUSED` si la clé a déjà servi pour une autre
+        requête. L'identifiant de la tablette appelante entre dans l'empreinte mémorisée avec la clé
+        (paragraphe « Tablette appelante et idempotence ») : la même clé envoyée depuis une autre
+        tablette reçoit `422 IDEMPOTENCY_KEY_REUSED`.
+
+        **Rejeu d'une acceptation réussie** (exception au point 2 de la section « Idempotence ») :
+        seul l'identifiant de la course est mémorisé avec la clé. Rejouée avec la même clé, la
+        requête n'est pas retraitée ; la course est rendue dans son état actuel, telle que ce
+        chauffeur la voit depuis cette tablette (numéro du client seulement tant que la course est
+        `ACCEPTEE` ou `SUR_PLACE`, ADR 0019 ; sans `passenger.id`, ADR 0069), avec l'en-tête
+        `Idempotent-Replayed: true`. Si la course
+        n'est plus la sienne sur ce véhicule : `404 RESOURCE_NOT_FOUND`, non mémorisé. Un refus
+        mémorisé est, lui, rejoué à l'identique.
+
+        Corps facultatif. La position (`position`) est contrôlée (`400 VALIDATION_ERROR` si elle est
+        invalide) mais n'est pas conservée : ni colonne, ni journal ; elle n'entre que dans
+        l'empreinte de la requête mémorisée avec la clé d'idempotence, dont seul un hachage est
+        gardé. L'heure du geste (`occurredAt`) n'est contrôlée que dans son format ; sa valeur ne
+        provoque jamais de refus.
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -3505,6 +4230,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/dispatch/offers/{offerId}/decline:
     parameters:
       - $ref: '#/components/parameters/OfferId'
@@ -3515,7 +4242,30 @@ paths:
       description: |
         La proposition est close et la course est proposée au candidat suivant, ou passe en
         `DISPATCH_OPERATEUR` si les candidats ou les tentatives sont épuisés. Le statut de la course
-        ne change pas sur un refus.
+        ne change pas sur un refus. Le chauffeur qui refuse n'est plus proposé pour cette course.
+
+        Mêmes règles de visibilité et mêmes refus que `acceptDispatchOffer` pour la proposition :
+
+        - proposition inconnue, d'un autre chauffeur ou d'un autre véhicule que celui de la tablette
+          appelante : `404 RESOURCE_NOT_FOUND`, sans révéler son existence ;
+        - échéance (`expiresAt`) atteinte : `409 OFFER_EXPIRED` ; une proposition encore en attente
+          est laissée à l'expiration, qui propose la course au candidat suivant ;
+        - proposition déjà acceptée, refusée ou retirée : `409 OFFER_ALREADY_ANSWERED`.
+
+        Ces refus sont des erreurs métier, mémorisées avec la clé d'idempotence. Idempotence commune
+        (section « Idempotence ») : `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` si une requête de même clé
+        est en cours de traitement, `422 IDEMPOTENCY_KEY_REUSED` si la clé a déjà servi pour une autre
+        requête. L'identifiant de la tablette appelante entre dans l'empreinte mémorisée avec la clé
+        (paragraphe « Tablette appelante et idempotence ») : la même clé envoyée depuis une autre
+        tablette reçoit `422 IDEMPOTENCY_KEY_REUSED`. La réponse `200` d'un refus (la proposition
+        refusée, avec le départ et l'arrivée de la course, sans nom ni numéro du client) est
+        mémorisée avec la clé et gardée jusqu'à la purge des réponses mémorisées.
+
+        Corps facultatif. Le motif (`reason`, texte libre) est contrôlé (500 caractères au plus,
+        sinon `400 VALIDATION_ERROR` ; un motif vide vaut un motif absent) mais n'est pas conservé :
+        ni colonne, ni journal ; il n'entre que dans l'empreinte de la requête mémorisée avec la clé
+        d'idempotence, dont seul un hachage est gardé. L'heure du geste (`occurredAt`) n'est
+        contrôlée que dans son format ; sa valeur ne provoque jamais de refus.
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -3542,6 +4292,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/dispatch/unassigned-rides:
     get:
       tags: [dispatch]
@@ -3607,6 +4359,21 @@ paths:
       tags: [dispatch]
       operationId: getDispatchSettings
       summary: Consulter les paramètres d'attribution
+      description: |
+        Rend les paramètres d'attribution en vigueur : ceux du dernier `updateDispatchSettings`
+        réussi.
+
+        **Paramètres jamais saisis** (depuis 3.11.0) : tant qu'aucun `updateDispatchSettings` n'a
+        réussi, la réponse est `404 DISPATCH_SETTINGS_NOT_SET`. Le contrat ne fixe aucune valeur
+        par défaut (dossier, section 6 : paramètres calibrés pendant le pilote) ; une réponse `200`
+        porterait des valeurs que personne n'a décidées, et rendre les champs nullables romprait
+        le schéma `DispatchSettings`.
+
+        **Comportement du cœur sans paramètres** : tant que L1-DSP-01 n'est pas livrée, l'ADR 0039
+        (point 2) s'applique : toute course qui entre en `RECHERCHE` passe aussitôt en
+        `DISPATCH_OPERATEUR`. Ce que fait le cœur après cette livraison si les paramètres n'ont
+        toujours jamais été saisis n'est pas décidé (question ouverte 11 du README du contrat) ;
+        le contrat ne le fixe pas.
       x-roles: [OPERATOR, ADMIN]
       responses:
         '200':
@@ -3619,11 +4386,18 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
     put:
       tags: [dispatch]
       operationId: updateDispatchSettings
       summary: Modifier les paramètres d'attribution
-      description: Rayon de recherche, délai de réponse et nombre de tentatives, calibrés pendant le pilote. S'appliquent aux nouvelles propositions. Action journalisée.
+      description: |
+        Rayon de recherche, délai de réponse et nombre de tentatives, calibrés pendant le pilote.
+        Les trois valeurs sont toujours envoyées ensemble et remplacent l'ensemble des paramètres
+        en vigueur ; aucune mise à jour partielle. Les nouvelles valeurs s'appliquent aux nouvelles
+        propositions ; une proposition en cours garde le délai de réponse avec lequel elle a été
+        faite. Action journalisée.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -3664,6 +4438,10 @@ paths:
         annulé ; un paiement déjà réussi : `409 PAYMENT_ALREADY_COMPLETED`. Encaissement rejoué
         après la validation de la remise de caisse du service : `409 CASH_HANDOVER_ALREADY_VALIDATED`
         (la course reste dans la liste des courses non payées).
+
+        La réponse rend au chauffeur, auteur de l'encaissement, le motif qu'il a saisi
+        (`Payment.discrepancyReason`). Le message `PAYMENT_RECEIVED` publié sur le sujet de la course
+        ne le porte pas (question 40, depuis 3.5.0).
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -3705,7 +4483,10 @@ paths:
         renvoie `checkoutUrl`, que l'app ouvre ; le résultat arrive par la notification serveur du
         fournisseur, puis par WebSocket (`PAYMENT_STATUS_CHANGED`, `PAYMENT_RECEIVED`) et
         `getPayment`. L'initiation reste possible après l'échéance du délai d'attente tant que la
-        course est `TERMINEE`. `ORANGE_MONEY` est modélisé mais relève du lot 2 : au lot 1 il renvoie
+        course est `TERMINEE`. Course sans échéance (délai d'attente jamais saisi au passage à
+        `TERMINEE`, `mobilePaymentDeadlineAt` à `null`, depuis 3.14.0) : acceptation ou refus de
+        l'initiation **à décider** (question ouverte 59 du README du contrat) ; aucune règle n'est
+        fixée d'ici la décision. `ORANGE_MONEY` est modélisé mais relève du lot 2 : au lot 1 il renvoie
         `422 PAYMENT_PROVIDER_NOT_AVAILABLE`. Erreurs : `PAYMENT_NOT_ALLOWED_IN_STATUS`,
         `PAYMENT_IN_PROGRESS`, `PAYMENT_ALREADY_COMPLETED`, `502 PAYMENT_PROVIDER_ERROR`.
       x-roles: [PASSENGER]
@@ -3745,7 +4526,22 @@ paths:
       tags: [payment]
       operationId: getPayment
       summary: Consulter le statut d'un paiement
-      description: Le passager et le chauffeur ne voient que les paiements de leurs courses.
+      description: |
+        Le passager et le chauffeur ne voient que les paiements de leurs courses.
+
+        **Motif d'écart** (`discrepancyReason`, question 40, depuis 3.5.0) : renseigné seulement
+        pour le chauffeur auteur de l'encaissement (`recordedBy`), le gestionnaire de flotte
+        (`FLEET_MANAGER`) et l'administrateur (`ADMIN`). Pour le passager (`PASSENGER`),
+        l'opérateur (`OPERATOR`), le support (`SUPPORT`) et tout autre chauffeur, le champ est
+        absent. Voir `Payment.discrepancyReason`.
+
+        **Trace des lectures du motif d'écart** (ADR 0063, décision 18 ; depuis 3.12.0) : une
+        réponse `200` rendue au gestionnaire de flotte (`FLEET_MANAGER`) ou à l'administrateur
+        (`ADMIN`) qui contient au moins un `discrepancyReason` non nul laisse une ligne de trace,
+        avec les identifiants des paiements dont le motif est rendu, jamais le motif. Si la trace
+        ne s'écrit pas, la lecture échoue en erreur serveur (5xx) et rien n'est rendu (ADR 0048,
+        Q42). La lecture par le chauffeur auteur de l'encaissement n'est pas tracée. Règles
+        complètes : `Payment.discrepancyReason`.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       responses:
         '200':
@@ -3767,7 +4563,22 @@ paths:
       tags: [payment]
       operationId: listRidePayments
       summary: Lister les paiements d'une course
-      description: Tentatives successives (échouées, annulées, réussie), par date de création croissante.
+      description: |
+        Tentatives successives (échouées, annulées, réussie), par date de création croissante.
+
+        **Motif d'écart** (`discrepancyReason`, question 40, depuis 3.5.0) : dans chaque élément,
+        renseigné seulement pour le chauffeur auteur de l'encaissement (`recordedBy`), le
+        gestionnaire de flotte (`FLEET_MANAGER`) et l'administrateur (`ADMIN`). Pour le passager
+        (`PASSENGER`), l'opérateur (`OPERATOR`), le support (`SUPPORT`) et tout autre chauffeur, le
+        champ est absent de chaque élément. Voir `Payment.discrepancyReason`.
+
+        **Trace des lectures du motif d'écart** (ADR 0063, décision 18 ; depuis 3.12.0) : une
+        réponse `200` (chaque page, y compris une page suivante demandée par `cursor`) rendue au gestionnaire de flotte (`FLEET_MANAGER`) ou à l'administrateur
+        (`ADMIN`) qui contient au moins un `discrepancyReason` non nul laisse une ligne de trace,
+        avec les identifiants des paiements dont le motif est rendu, jamais le motif. Si la trace
+        ne s'écrit pas, la lecture échoue en erreur serveur (5xx) et rien n'est rendu (ADR 0048,
+        Q42). La lecture par le chauffeur auteur de l'encaissement n'est pas tracée. Règles
+        complètes : `Payment.discrepancyReason`.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -3862,7 +4673,33 @@ paths:
         Liste « Courses non payées » du back-office (ADR 0009) : courses `TERMINEE` sans paiement
         réussi, avec leur dernière tentative de paiement et l'état du délai d'attente. Tri par
         heure de fin de course croissante (les plus anciennes d'abord). Une course en sort dès
-        qu'elle passe `PAYEE`.
+        qu'elle passe `PAYEE`. Dans `lastPayment`, le motif d'écart (`discrepancyReason`) suit la
+        règle de `Payment.discrepancyReason` : absent pour l'opérateur et le support.
+
+        **Trace des lectures du motif d'écart** (ADR 0063, décision 18 ; depuis 3.12.0) : une
+        réponse `200` (chaque page, y compris une page suivante demandée par `cursor`) rendue au gestionnaire de flotte (`FLEET_MANAGER`) ou à l'administrateur
+        (`ADMIN`) qui contient au moins un `lastPayment.discrepancyReason` non nul laisse une ligne de trace,
+        avec les identifiants des paiements dont le motif est rendu, jamais le motif. Si la trace
+        ne s'écrit pas, la lecture échoue en erreur serveur (5xx) et rien n'est rendu (ADR 0048,
+        Q42). La lecture par le chauffeur auteur de l'encaissement n'est pas tracée. Règles
+        complètes : `Payment.discrepancyReason`.
+
+        **Course anonymisée** (ADR 0063) : avec la durée de séjour décidée (90 jours), une course
+        sort de la liste bien avant son anonymisation, 12 mois après sa création. Si une course
+        anonymisée y figure encore (durée de séjour réglée près de son maximum et course terminée
+        longtemps après sa création), `ride` est rendu sous la forme décrite dans `Ride`
+        (« Course anonymisée ») ; `lastPayment`, et son motif d'écart, ne sont pas touchés par
+        l'anonymisation (décision 19).
+
+        **Durée de séjour dans la liste** (ADR 0061, décision 9) : la liste ne rend que les courses
+        terminées depuis au plus `unpaidRideListingDays` jours (`getPaymentSettings`), valeur
+        décidée 90 jours : une course y figure tant que l'heure du serveur ne dépasse pas
+        `ride.completedAt` plus `unpaidRideListingDays` fois 24 heures. Passé ce délai, une course
+        toujours impayée sort de la liste et n'est plus relancée ; elle reste dans l'historique des
+        courses (`listRides`, `getRide`) et y est anonymisée 12 mois après sa création (ADR 0063,
+        décision 11 ; voir « Course anonymisée » dans `Ride`). La borne s'applique avant les autres filtres (`overdue`, `driverId`,
+        `shiftId`, `paymentMethod`, `from`, `to`) : aucun filtre ne fait réapparaître une course
+        sortie. Elle est évaluée à chaque requête avec la valeur en vigueur.
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -3870,7 +4707,7 @@ paths:
         - name: overdue
           in: query
           required: false
-          description: '`true` : seulement les courses dont le délai d''attente du paiement est dépassé ; `false` : seulement celles encore dans le délai.'
+          description: '`true` : seulement les courses dont le délai d''attente du paiement est dépassé ; `false` : seulement celles qui ne le sont pas (encore dans le délai, ou en mode mobile sans échéance parce que le délai n''avait jamais été saisi à leur fin, voir `UnpaidRide.overdue`).'
           schema:
             type: boolean
         - name: driverId
@@ -3911,6 +4748,21 @@ paths:
       tags: [payment]
       operationId: getPaymentSettings
       summary: Consulter les paramètres de paiement
+      description: |
+        Rend les paramètres de paiement en vigueur. Toujours `200`, y compris avant toute saisie
+        (depuis 3.14.0) :
+
+        - `unpaidRideListingDays` est toujours présent : valeur décidée de 90 jours (ADR 0061,
+          décision 9) tant qu'aucun `updatePaymentSettings` ne l'a changée ;
+        - `mobilePaymentTimeoutSeconds` vaut `null` tant qu'aucun `updatePaymentSettings` n'a
+          réussi : le délai d'attente n'a aucune valeur par défaut (ADR 0009 ; ADR 0061, « Ce qui
+          reste ouvert », valeur à fixer par le titulaire). Une fois saisi, il n'est plus jamais
+          `null` (aucune requête ne l'efface).
+
+        Pas de `404` ici, à la différence de `getDispatchSettings` (`404 DISPATCH_SETTINGS_NOT_SET`) :
+        la durée de séjour dans « Courses non payées » a une valeur décidée, appliquée dès
+        aujourd'hui par `listUnpaidRides`, et doit rester lisible au back-office. Effets d'un délai
+        jamais saisi : « Délai d'attente jamais saisi » dans la description du tag `payment`.
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       responses:
         '200':
@@ -3928,8 +4780,28 @@ paths:
       operationId: updatePaymentSettings
       summary: Modifier les paramètres de paiement
       description: |
-        Délai d'attente du paiement mobile après la fin de la course (ADR 0009). S'applique aux
-        courses qui passent `TERMINEE` après la modification. Action journalisée.
+        Délai d'attente du paiement mobile après la fin de la course (ADR 0009,
+        `mobilePaymentTimeoutSeconds`) : **obligatoire à chaque requête, première saisie comprise**
+        (entier, au moins 1 seconde ; absent, `null` ou hors bornes : `400 VALIDATION_ERROR`). Le
+        contrat ne fixe aucune valeur : elle est choisie par le titulaire (ADR 0061). Le délai
+        s'applique aux courses qui passent `TERMINEE` après l'enregistrement ; une course déjà
+        `TERMINEE` garde son échéance, ou son absence d'échéance si elle s'est terminée avant la
+        première saisie (voir « Délai d'attente jamais saisi » dans la description du tag
+        `payment`). Le délai ne peut pas être effacé : aucune requête ne le remet à `null`.
+
+        Durée de séjour d'une course impayée dans `listUnpaidRides` (`unpaidRideListingDays`,
+        ADR 0061 décision 9, valeur décidée 90 jours, toujours inférieure à 12 mois) : facultative
+        en entrée, une valeur absente laisse la valeur en vigueur inchangée ; `null` ou hors bornes
+        (de 1 à 364) : `400 VALIDATION_ERROR`. Elle s'applique dès l'enregistrement, à toutes les
+        courses. Toute autre valeur que 90 impose de mettre à jour la politique de confidentialité
+        et le registre des traitements avant de l'enregistrer (ADR 0061, conséquences pour
+        l'architecte). Le délai étant obligatoire, la durée de séjour ne se modifie qu'avec un délai
+        saisi dans la même requête.
+
+        Une requête refusée (`400`) n'enregistre rien : les deux valeurs en vigueur restent
+        inchangées. Action journalisée, comme `updateFare` : auteur, heure, anciennes et nouvelles
+        valeurs (à la première saisie, l'ancien délai est noté absent). La réponse `200` rend les
+        paramètres en vigueur après l'enregistrement, délai toujours renseigné.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -3938,7 +4810,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PaymentSettings'
+              $ref: '#/components/schemas/PaymentSettingsUpdate'
       responses:
         '200':
           description: Paramètres enregistrés.
@@ -4170,6 +5042,22 @@ paths:
         poussée immédiatement au back-office avec la course, les personnes et la position. Sans accusé
         de réception dans le délai paramétré (`getSafetySettings`), un SMS part vers les numéros
         d'escalade. Course non active : `409 RIDE_NOT_ACTIVE`.
+
+        **Escalade par SMS** (depuis 3.17.0, réponses du product owner titulaire du 26 novembre
+        2026 aux questions 65 et 67 du README du contrat) :
+        - l'échéance du SMS est fixée à la création de l'alerte, avec le délai
+          (`acknowledgementTimeoutSeconds`) alors en vigueur, compté à l'heure du serveur
+          (ADR 0015) ; une modification ultérieure du délai ne la déplace pas ;
+        - les destinataires sont les numéros (`escalationPhoneNumbers`) en vigueur au moment de
+          l'envoi, et non ceux de la création de l'alerte ;
+        - tant que les paramètres n'ont jamais été saisis (`404 SAFETY_SETTINGS_NOT_SET`), aucun
+          SMS d'escalade n'est envoyé ; l'alerte est créée et poussée au back-office
+          (`ALERT_RAISED`) de la même façon. Une alerte créée dans cet état n'a pas d'échéance, et la
+          première saisie ne lui en donne pas après coup.
+
+        Réponse au chauffeur (y compris rejouée) : `passenger.id` absent, le prénom restant rendu
+        (ADR 0069, section « Vue du chauffeur : identifiant du compte passager masqué »). La vue du
+        back-office (`listAlerts`, `getAlert`, `/topic/alerts`) n'est pas touchée.
       x-roles: [PASSENGER, DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -4204,7 +5092,9 @@ paths:
       description: |
         Note de 1 à 5 et commentaire facultatif, après une course `TERMINEE` ou `PAYEE`. Le passager
         note le chauffeur, le chauffeur note le passager ; une note par personne et par course
-        (`409 RATING_ALREADY_SUBMITTED`). Course non terminée : `409 RIDE_NOT_FINISHED`.
+        (`409 RATING_ALREADY_SUBMITTED`). Course non terminée : `409 RIDE_NOT_FINISHED`. Réponse au
+        chauffeur qui note le passager (y compris rejouée) : `targetUserId` à `null` (ADR 0069,
+        section « Vue du chauffeur : identifiant du compte passager masqué »).
       x-roles: [PASSENGER, DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -4271,6 +5161,20 @@ paths:
       tags: [safety]
       operationId: getSafetySettings
       summary: Consulter les paramètres d'escalade des alertes
+      description: |
+        Rend les paramètres d'escalade en vigueur : ceux du dernier `updateSafetySettings` réussi.
+
+        **Paramètres jamais saisis** (depuis 3.16.0) : tant qu'aucun `updateSafetySettings` n'a
+        réussi, la réponse est `404 SAFETY_SETTINGS_NOT_SET`. Le contrat ne fixe aucune valeur par
+        défaut (question ouverte 13 du README du contrat : délai et numéros à fixer par le product
+        owner titulaire) ; une réponse `200` porterait des valeurs que personne n'a décidées, et
+        rendre les champs nullables romprait le schéma `SafetySettings`.
+
+        **Comportement du cœur sans paramètres** (depuis 3.17.0, réponse A du product owner
+        titulaire du 26 novembre 2026 à la question 65 du README du contrat) : tant que les
+        paramètres n'ont jamais été saisis, aucun SMS d'escalade n'est envoyé. L'alerte est créée et
+        poussée au back-office (`ALERT_RAISED`, `triggerSafetyAlert`) de la même façon : ni sa
+        création ni sa diffusion ne dépendent de ces paramètres.
       x-roles: [OPERATOR, ADMIN]
       responses:
         '200':
@@ -4283,11 +5187,42 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
     put:
       tags: [safety]
       operationId: updateSafetySettings
       summary: Modifier les paramètres d'escalade des alertes
-      description: Action journalisée.
+      description: |
+        Délai sans accusé de réception et numéros destinataires du SMS d'escalade. Les deux valeurs
+        sont toujours envoyées ensemble et remplacent l'ensemble des paramètres en vigueur ; aucune
+        mise à jour partielle. Le premier appel réussi met fin à la réponse
+        `404 SAFETY_SETTINGS_NOT_SET` de `getSafetySettings`.
+
+        Contrôles portés par le schéma `SafetySettings`, refusés en `400 VALIDATION_ERROR` : champ
+        absent, délai inférieur à 1 seconde, liste de numéros vide, liste de plus de 3 numéros,
+        numéro présent deux fois dans la liste, numéro hors du format `PhoneNumber` (`+221` suivi
+        de 9 chiffres). Le plafond de 3 numéros et le refus des doublons datent de 3.17.0 (réponse A
+        du product owner titulaire du 26 novembre 2026 à la question 66 du README du contrat). Rien
+        n'est enregistré sur un refus. `422 IDEMPOTENCY_KEY_REUSED` : même clé, corps différent
+        (section « Idempotence »). La validité fine d'un numéro au-delà du format
+        (`422 INVALID_PHONE_NUMBER`, schéma `PhoneNumber`) n'est pas définie par le contrat à ce
+        jour ; un numéro au bon format est enregistré. Le contrat ne fixe aucune borne haute du
+        délai (question ouverte 69 du README du contrat).
+
+        Action journalisée : auteur (`sub` du jeton, jamais son nom ni son téléphone), heure (UTC),
+        ancien et nouveau délai, nombre de numéros avant et après, et numéros sous forme masquée
+        seulement (par exemple `+22177*****67`). Aucun numéro d'escalade n'apparaît en clair dans
+        le journal, ni dans les journaux techniques, ni dans un message d'erreur : le corps de la
+        requête et la réponse ne sont jamais journalisés, et un `400 VALIDATION_ERROR` ne recopie
+        pas la valeur refusée (ni le numéro en double, ni la liste trop longue). Le journal n'est exposé par aucune route ; sa durée de conservation
+        n'est pas fixée.
+
+        Alerte en attente d'accusé quand les paramètres changent (depuis 3.17.0, réponse A du
+        product owner titulaire du 26 novembre 2026 à la question 67 du README du contrat) : son
+        échéance reste celle fixée à sa création avec le délai alors en vigueur (heure du serveur,
+        ADR 0015) ; le SMS part vers les numéros en vigueur au moment de l'envoi. Un numéro retiré
+        avant l'échéance ne reçoit pas le SMS, un numéro ajouté le reçoit.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -4306,6 +5241,8 @@ paths:
                 $ref: '#/components/schemas/SafetySettings'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -4327,8 +5264,29 @@ paths:
       summary: Enregistrer ou renouveler le jeton push de l'appareil
       description: |
         Rattache le jeton FCM de l'installation à l'utilisateur connecté. À rappeler à chaque
-        renouvellement du jeton et après chaque connexion. Une installation rattachée à un autre
-        utilisateur lui est réattribuée.
+        renouvellement du jeton et après chaque connexion. Une seule installation par
+        `installationId`.
+
+        **App du rôle.** `app` doit correspondre à un rôle de l'appelant : `PASSENGER` exige le
+        rôle `PASSENGER`, `DRIVER` le rôle `DRIVER`. Sinon `400 VALIDATION_ERROR` sur le champ `app`.
+
+        **Installation déjà rattachée.** Installation rattachée au compte connecté : le jeton, la
+        plateforme, l'app et la version sont renouvelés. Installation rattachée à un autre compte :
+        elle n'est réattribuée au compte connecté que si le `pushToken` reçu est celui déjà
+        enregistré pour cette installation (même appareil, par exemple le téléphone partagé des
+        chauffeurs, ADR 0056) ; l'ancien rattachement disparaît. Sinon (autre compte et autre
+        jeton), `409 PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT` et l'installation reste inchangée
+        (registre des traitements T6, mesure R4). L'app génère alors un nouvel identifiant
+        d'installation et rappelle l'opération avec ce nouvel identifiant et une nouvelle clé
+        d'idempotence : ce refus est une erreur métier mémorisée avec la clé (section
+        « Idempotence »), un renvoi avec la même clé le rend de nouveau.
+
+        **Réponses `409`** : `IDEMPOTENCY_REQUEST_IN_PROGRESS` (requête de même clé en cours de
+        traitement) ou `PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT`. Le corps est contrôlé avant la clé
+        d'idempotence : un `400` n'est pas mémorisé.
+
+        Le jeton push n'est jamais renvoyé (schéma `PushDevice`), ni dans la réponse ni dans une
+        réponse mémorisée.
       x-roles: [PASSENGER, DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -4353,22 +5311,36 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
     delete:
       tags: [notification]
       operationId: unregisterPushDevice
       summary: Retirer le jeton push de l'appareil (déconnexion)
+      description: |
+        Retire l'installation du compte connecté, et d'elle seule. Une installation absente, ou
+        rattachée à un autre compte, donne `204` sans effet : elle n'est pas touchée, et la réponse
+        ne révèle pas son existence.
+
+        Idempotence commune (section « Idempotence ») : `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` si une
+        requête de même clé est en cours de traitement, `422 IDEMPOTENCY_KEY_REUSED` si la clé a
+        déjà servi pour une autre requête (autre installation ou autre opération).
       x-roles: [PASSENGER, DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
       responses:
         '204':
-          description: Appareil retiré (ou déjà absent).
+          description: Appareil retiré, ou déjà absent, ou rattaché à un autre compte (sans effet).
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/notifications/preferences:
     get:
       tags: [notification]
@@ -4630,13 +5602,13 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Forbidden:
-      description: Rôle non autorisé (`FORBIDDEN`) ou compte désactivé (`ACCOUNT_DISABLED`).
+      description: Rôle non autorisé (`FORBIDDEN`), compte désactivé (`ACCOUNT_DISABLED`), ou, pour un jeton `DRIVER` ou `TABLET`, tablette non identifiée (`TABLET_IDENTITY_REQUIRED`) ou révoquée (`TABLET_REVOKED`).
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
     NotFound:
-      description: Ressource inconnue ou hors du périmètre de l'appelant (`RESOURCE_NOT_FOUND`, `SHARE_LINK_NOT_FOUND`).
+      description: Ressource inconnue ou hors du périmètre de l'appelant (`RESOURCE_NOT_FOUND`, `SHARE_LINK_NOT_FOUND`), ou paramètres d'attribution ou d'escalade jamais saisis (`DISPATCH_SETTINGS_NOT_SET`, `SAFETY_SETTINGS_NOT_SET`).
       content:
         application/problem+json:
           schema:
@@ -4663,7 +5635,7 @@ components:
       description: Trop de requêtes (`RATE_LIMITED`, `OTP_LOCKED`, `OTP_RESEND_TOO_SOON`).
       headers:
         Retry-After:
-          description: Nombre de secondes avant de réessayer (pour `OTP_LOCKED`, temps restant du blocage du numéro). Toujours présent sur les réponses `429` de `requestOtp` et `verifyOtp`.
+          description: Nombre de secondes avant de réessayer (pour `OTP_LOCKED`, temps restant du blocage du numéro). Toujours présent sur les réponses `429` de `requestOtp`, `verifyOtp`, `createPriceEstimate` et `listLandmarks`.
           schema:
             type: integer
             format: int32
@@ -4735,11 +5707,14 @@ components:
         | `WEBHOOK_PAYLOAD_INVALID` | 400 | Corps de notification illisible |
         | `UNAUTHENTICATED` | 401 | Jeton absent, invalide ou expiré |
         | `WEBHOOK_SIGNATURE_INVALID` | 401 | Signature du fournisseur invalide |
-        | `FORBIDDEN` | 403 | Rôle non autorisé |
+        | `FORBIDDEN` | 403 | Rôle non autorisé, y compris le rôle `TABLET` hors de `submitPositions` et `getTabletReportingConfig`, ou rôle non admis selon le flux du jeton (jeton portant `DRIVER` et `TABLET`, `TABLET` d'un jeton d'utilisateur, `DRIVER` d'un compte de service) |
         | `ACCOUNT_DISABLED` | 403 | Compte désactivé |
-        | `TABLET_IDENTITY_REQUIRED` | 403 | Opération réservée à la tablette du véhicule : le jeton n'identifie aucune tablette, ou une tablette inconnue de la flotte (`openShift`, `submitPositions`, règle « Tablette appelante ») |
+        | `TABLET_IDENTITY_REQUIRED` | 403 | Jeton `DRIVER` ou `TABLET` qui n'identifie aucune tablette de la flotte : client émetteur qui n'est pas un client de tablette, ou client d'une tablette sans fiche (toutes les opérations, section « Sécurité et rôles », ADR 0040) |
+        | `TABLET_REVOKED` | 403 | Jeton émis par le client d'une tablette révoquée (`revokeTablet`), même émis avant la révocation et pas encore expiré (toutes les opérations, ADR 0040, point 9) |
         | `RESOURCE_NOT_FOUND` | 404 | Ressource inconnue ou hors périmètre |
         | `SHARE_LINK_NOT_FOUND` | 404 | Lien de partage inconnu ou expiré |
+        | `DISPATCH_SETTINGS_NOT_SET` | 404 | Paramètres d'attribution jamais saisis : aucun `updateDispatchSettings` n'a réussi (`getDispatchSettings`) |
+        | `SAFETY_SETTINGS_NOT_SET` | 404 | Paramètres d'escalade des alertes jamais saisis : aucun `updateSafetySettings` n'a réussi (`getSafetySettings`) |
         | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | 409 | Requête de même clé en cours de traitement |
         | `IDEMPOTENCY_KEY_REUSED` | 422 | Même clé, corps différent |
         | `INVALID_PHONE_NUMBER` | 422 | Numéro non sénégalais ou invalide |
@@ -4753,6 +5728,7 @@ components:
         | `VEHICLE_PLATE_ALREADY_EXISTS` | 409 | Immatriculation déjà enregistrée |
         | `TABLET_IMEI_ALREADY_EXISTS` | 409 | IMEI déjà enregistré |
         | `TABLET_ALREADY_ASSOCIATED` | 409 | Tablette déjà associée à un autre véhicule |
+        | `TABLET_REVOKED_NOT_ASSIGNABLE` | 409 | Tablette révoquée (`revokeTablet`) : elle ne peut plus être associée à un véhicule. Renvoyé par `assignTabletToVehicle` ; la dissociation (`unassignTabletFromVehicle`) reste admise (ADR 0041, point 4) |
         | `TABLET_NOT_ASSOCIATED` | 409 | Tablette (appelante pour `openShift` et `submitPositions`) associée à aucun véhicule |
         | `VEHICLE_IN_SHIFT` | 409 | Véhicule en service |
         | `VEHICLE_NOT_AVAILABLE` | 409 | Véhicule non `ACTIVE` (en entretien ou sorti de la flotte) |
@@ -4762,12 +5738,15 @@ components:
         | `ODOMETER_INVALID` | 422 | Kilométrage inférieur au dernier relevé valide, ou valeur corrigée hors de l'intervalle des relevés valides voisins |
         | `ODOMETER_READING_ALREADY_INVALIDATED` | 409 | Relevé de kilométrage déjà invalidé par une correction |
         | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
+        | `PASSENGER_RIDE_ALREADY_OPEN` | 409 | Le passager a déjà une course ouverte (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE`, course terminée pas encore payée comprise) : nouvelle commande refusée, aucune course créée (`createPassengerRide`, ADR 0069). Distinct de `IDEMPOTENCY_REQUEST_IN_PROGRESS` |
+        | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`) ; l'encaissement en espèces reste permis et lève le refus (`closeShift`, ADR 0061, décision 6) |
         | `CASH_HANDOVER_ALREADY_VALIDATED` | 409 | Remise déjà validée |
         | `DISCREPANCY_COMMENT_REQUIRED` | 422 | Écart de caisse non nul sans commentaire |
         | `DOCUMENT_FILE_INVALID` | 422 | Fichier de pièce d'un format non accepté ou trop volumineux |
         | `DOCUMENT_EXPIRY_REQUIRED` | 422 | Permis sans date d'expiration |
         | `PLANNED_SHIFT_CONFLICT` | 409 | Créneau qui chevauche un autre créneau du chauffeur ou du véhicule |
-        | `PLANNED_SHIFT_NOT_EDITABLE` | 409 | Créneau annulé ou déjà rattaché à un service |
+        | `PLANNED_SHIFT_NOT_EDITABLE` | 409 | Créneau qui n'est plus à venir : début atteint (commencé ou passé), rattaché à un service ou annulé, y compris pour une deuxième annulation |
+        | `PLANNED_SHIFT_START_IN_PAST` | 422 | Début de créneau, à la création ou à la modification, qui n'est pas postérieur à l'heure du cœur |
         | `POSITION_BATCH_TOO_LARGE` | 422 | Lot de positions au-delà de la taille paramétrée |
         | `ALERT_ALREADY_ACKNOWLEDGED` | 409 | Alerte déjà accusée |
         | `ZONE_GEOMETRY_INVALID` | 422 | Polygone invalide |
@@ -4787,7 +5766,7 @@ components:
         | `OFFER_EXPIRED` | 409 | Délai de réponse dépassé |
         | `OFFER_ALREADY_ANSWERED` | 409 | Proposition déjà traitée |
         | `RIDE_NOT_AWAITING_OPERATOR` | 409 | Course pas au statut `DISPATCH_OPERATEUR` |
-        | `DRIVER_NOT_AVAILABLE` | 409 | Chauffeur hors service ou occupé |
+        | `DRIVER_NOT_AVAILABLE` | 409 | Chauffeur hors service, occupé ou désactivé |
         | `PAYMENT_ALREADY_COMPLETED` | 409 | Course déjà payée |
         | `PAYMENT_IN_PROGRESS` | 409 | Paiement mobile en attente pour cette course |
         | `PAYMENT_NOT_ALLOWED_IN_STATUS` | 409 | Statut de course qui n'autorise pas ce paiement |
@@ -4803,6 +5782,7 @@ components:
         | `REFUND_PROVIDER_NOT_SUPPORTED` | 422 | Remboursement par le fournisseur indisponible pour ce paiement |
         | `REFUND_DETAILS_REQUIRED` | 422 | Remboursement manuel sans description de l'opération |
         | `RATING_ALREADY_SUBMITTED` | 409 | Note déjà donnée |
+        | `PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT` | 409 | Installation push rattachée à un autre compte, avec un autre jeton que celui reçu : installation inchangée (`registerPushDevice`) |
         | `RATE_LIMITED` | 429 | Trop de requêtes (limite par utilisateur, par numéro, par adresse IP ou globale selon l'opération) |
       enum:
         - VALIDATION_ERROR
@@ -4813,8 +5793,11 @@ components:
         - FORBIDDEN
         - ACCOUNT_DISABLED
         - TABLET_IDENTITY_REQUIRED
+        - TABLET_REVOKED
         - RESOURCE_NOT_FOUND
         - SHARE_LINK_NOT_FOUND
+        - DISPATCH_SETTINGS_NOT_SET
+        - SAFETY_SETTINGS_NOT_SET
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - IDEMPOTENCY_KEY_REUSED
         - INVALID_PHONE_NUMBER
@@ -4828,6 +5811,7 @@ components:
         - VEHICLE_PLATE_ALREADY_EXISTS
         - TABLET_IMEI_ALREADY_EXISTS
         - TABLET_ALREADY_ASSOCIATED
+        - TABLET_REVOKED_NOT_ASSIGNABLE
         - TABLET_NOT_ASSOCIATED
         - VEHICLE_IN_SHIFT
         - VEHICLE_NOT_AVAILABLE
@@ -4837,12 +5821,15 @@ components:
         - ODOMETER_INVALID
         - ODOMETER_READING_ALREADY_INVALIDATED
         - RIDE_IN_PROGRESS
+        - PASSENGER_RIDE_ALREADY_OPEN
+        - WAVE_PAYMENT_PENDING
         - CASH_HANDOVER_ALREADY_VALIDATED
         - DISCREPANCY_COMMENT_REQUIRED
         - DOCUMENT_FILE_INVALID
         - DOCUMENT_EXPIRY_REQUIRED
         - PLANNED_SHIFT_CONFLICT
         - PLANNED_SHIFT_NOT_EDITABLE
+        - PLANNED_SHIFT_START_IN_PAST
         - POSITION_BATCH_TOO_LARGE
         - ALERT_ALREADY_ACKNOWLEDGED
         - ZONE_GEOMETRY_INVALID
@@ -4878,6 +5865,7 @@ components:
         - REFUND_PROVIDER_NOT_SUPPORTED
         - REFUND_DETAILS_REQUIRED
         - RATING_ALREADY_SUBMITTED
+        - PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT
         - RATE_LIMITED
     Point:
       type: object
@@ -4978,7 +5966,11 @@ components:
         userId:
           type: [string, 'null']
           format: uuid
-          description: Absent pour une action du système.
+          description: |
+            Absent pour une action du système. Absent aussi, dans les vues du chauffeur (rôle
+            `DRIVER`), quand l'auteur est un passager (`role` `PASSENGER`) : ADR 0069, depuis 3.15.0
+            (section « Vue du chauffeur : identifiant du compte passager masqué » de la description
+            générale).
         role:
           type: string
           enum: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, SYSTEM]
@@ -5209,6 +6201,42 @@ components:
             $ref: '#/components/schemas/StaffRole'
         driverProfile:
           $ref: '#/components/schemas/DriverProfile'
+    UserSummary:
+      type: object
+      description: |
+        Compte chauffeur ou back-office dans la liste `listUsers` (ADR 0041, point 8) : seulement
+        ce que l'écran « Comptes » du back-office affiche. Les noms et le sens des champs sont ceux
+        de `User` ; le compte complet se lit avec `getUser`.
+      required: [id, firstName, lastName, roles, enabled]
+      properties:
+        id:
+          type: string
+          format: uuid
+        firstName:
+          type: string
+        lastName:
+          type: string
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffRole'
+        enabled:
+          type: boolean
+        driverProfile:
+          oneOf:
+            - $ref: '#/components/schemas/DriverProfileSummary'
+            - type: 'null'
+    DriverProfileSummary:
+      type: object
+      description: |
+        Profil chauffeur dans la liste `listUsers` : le matricule seul, sans le numéro de permis
+        (ADR 0041, point 8). `null` ou absent pour un compte sans rôle `DRIVER`.
+      required: [employeeNumber]
+      properties:
+        employeeNumber:
+          type: string
+          maxLength: 50
+          description: Matricule du salarié, identifiant de connexion du chauffeur (ADR 0010).
     UserPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -5218,7 +6246,7 @@ components:
             items:
               type: array
               items:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/UserSummary'
 
     # ------------------------------------------------------------ fleet
     VehicleStatus:
@@ -5356,6 +6384,14 @@ components:
         associatedAt:
           type: [string, 'null']
           format: date-time
+        revokedAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Heure de la révocation (`revokeTablet`, ADR 0040, point 9), en UTC. `null` ou absent :
+            tablette non révoquée. Une fois renseigné, le champ ne change plus ; tous les jetons émis
+            par le client de la tablette sont refusés (`403 TABLET_REVOKED`). L'auteur de la
+            révocation figure au journal, pas sur la fiche.
         createdAt:
           type: string
           format: date-time
@@ -5896,6 +6932,14 @@ components:
           type: integer
           format: int32
           minimum: 0
+          description: |
+            Courses `ANNULEE` rattachées au service, quel que soit l'auteur de l'annulation (`cancelRide`).
+            Une course n'est rattachée à un service qu'à son attribution à un chauffeur ; une course
+            annulée avant toute attribution (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`) n'a pas de
+            service et n'est comptée dans aucun récapitulatif. Une course n'étant annulable que jusqu'à
+            `SUR_PLACE`, seules comptent les annulations faites depuis `ACCEPTEE` ou `SUR_PLACE` ; une
+            course hélée, créée `EN_COURSE`, n'y entre jamais. Une course annulée n'entre ni dans
+            `rideCount` ni dans `unpaidRideCount`.
         cashCollectedXof:
           type: integer
           format: int64
@@ -5907,12 +6951,19 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Paiements mobiles réussis des courses du service (information, rien à remettre).
+          description: |
+            Paiements mobiles réussis des courses du service (information, rien à remettre). Peut
+            augmenter après la fermeture quand un paiement mobile réussit tard (par exemple un
+            paiement Orange Money relancé, description du tag `payment`), sans effet sur
+            `cashCollectedXof` ni sur la remise de caisse (depuis 3.8.1).
         unpaidRideCount:
           type: integer
           format: int32
           minimum: 0
-          description: Courses `TERMINEE` sans paiement réussi (elles figurent dans `listUnpaidRides`).
+          description: |
+            Courses `TERMINEE` sans paiement réussi (elles figurent dans `listUnpaidRides`). Peut
+            diminuer après la fermeture quand un paiement mobile réussit tard, sans effet sur
+            `cashCollectedXof` ni sur la remise de caisse (depuis 3.8.1).
         cashHandoverId:
           type: [string, 'null']
           format: uuid
@@ -5933,7 +6984,7 @@ components:
     CashHandover:
       type: object
       description: Remise de caisse d'un service, créée par le système à la fermeture du service (ADR 0012). Une par service fermé.
-      required: [id, shiftId, driverId, status, cashRideCount, expectedAmountXof, declaredAmountXof, createdAt]
+      required: [id, shiftId, driverId, vehicle, status, cashRideCount, expectedAmountXof, declaredAmountXof, createdAt]
       properties:
         id:
           type: string
@@ -5944,6 +6995,14 @@ components:
         driverId:
           type: string
           format: uuid
+        vehicle:
+          allOf:
+            - $ref: '#/components/schemas/VehicleSummary'
+          description: |
+            Véhicule du service (`Shift.vehicle` du service `shiftId`), depuis 3.4.0 : identifiant,
+            immatriculation et numéro de parc. Toujours présent, pour tous les rôles de la remise,
+            qui voient déjà ce véhicule dans `Shift.vehicle` (`getShiftSummary`) ; il évite au back-office de relire chaque service pour afficher la liste
+            des remises.
         status:
           $ref: '#/components/schemas/CashHandoverStatus'
         cashRideCount:
@@ -5963,7 +7022,7 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Somme des montants déclarés par le chauffeur à chaque encaissement (`recordCashPayment`), pour information ; l'écart avec le montant attendu vient des motifs d'écart saisis.
+          description: Somme des montants déclarés par le chauffeur à chaque encaissement (`recordCashPayment`), pour information ; l'écart avec le montant attendu vient des motifs d'écart saisis, détaillés encaissement par encaissement par `listCashHandoverPayments`.
         receivedAmountXof:
           type: [integer, 'null']
           format: int64
@@ -6007,6 +7066,62 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/CashHandover'
+    CashHandoverPayment:
+      type: object
+      description: |
+        Encaissement en espèces compté dans une remise de caisse (`listCashHandoverPayments`).
+        Vue de caisse réservée à `FLEET_MANAGER` et `ADMIN` : aucune donnée du passager, la course
+        n'est désignée que par son identifiant.
+      required: [paymentId, rideId, collectedAt, amountDueXof, amountXof, discrepancyXof, discrepancyReason]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+          description: Paiement en espèces réussi (`Payment.id`, méthode `CASH`).
+        rideId:
+          type: string
+          format: uuid
+          description: Course du service payée en espèces.
+        collectedAt:
+          type: string
+          format: date-time
+          description: Heure d'enregistrement de l'encaissement par le serveur (`Payment.completedAt`).
+        amountDueXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Montant dû de la course (prix annoncé moins la réduction), compté dans `CashHandover.expectedAmountXof`.
+        amountXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Montant déclaré par le chauffeur à l'encaissement (`CashPaymentCreate.amountXof`), compté dans `CashHandover.declaredAmountXof`.
+        discrepancyXof:
+          type: integer
+          format: int64
+          description: '`amountXof - amountDueXof`, calculé par le serveur ; négatif si le chauffeur a déclaré moins que le montant dû, 0 sans écart.'
+        discrepancyReason:
+          type: [string, 'null']
+          maxLength: 500
+          description: |
+            Motif d'écart saisi par le chauffeur à l'encaissement (`CashPaymentCreate.discrepancyReason`),
+            tel quel. Toujours renseigné quand `discrepancyXof` est non nul
+            (`422 CASH_DISCREPANCY_REASON_REQUIRED` à l'encaissement) ; `null` si le chauffeur n'en a
+            saisi aucun. Dans la vue de caisse, rendu seulement aux rôles de
+            `listCashHandoverPayments` (`FLEET_MANAGER`, `ADMIN`). Hors de la vue de caisse, le
+            même motif (`Payment.discrepancyReason`) n'est rendu qu'au chauffeur auteur de
+            l'encaissement, au gestionnaire de flotte et à l'administrateur, jamais dans les
+            messages du sujet de la course (question 40, depuis 3.5.0).
+    CashHandoverPaymentPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CashHandoverPayment'
     DriverDocumentType:
       type: string
       description: '`ID_CARD` : pièce d''identité ; `DRIVING_LICENSE` : permis de conduire (date d''expiration obligatoire) ; `PHOTO` : photo du chauffeur.'
@@ -6098,7 +7213,7 @@ components:
                 $ref: '#/components/schemas/DriverDocument'
     PlannedShiftStatus:
       type: string
-      description: '`PLANNED` : à venir ou en cours sans service ouvert ; `STARTED` : un service y est rattaché ; `CANCELLED` : annulé ; `MISSED` : créneau passé sans service rattaché.'
+      description: '`PLANNED` : à venir ou en cours sans service ouvert ; `STARTED` : un service y est rattaché ; `CANCELLED` : annulé ; `MISSED` : créneau passé sans service rattaché. Seul un créneau `PLANNED` dont le début n''est pas atteint se modifie ou s''annule (ADR 0038).'
       enum: [PLANNED, STARTED, CANCELLED, MISSED]
     PlannedShift:
       type: object
@@ -6150,6 +7265,7 @@ components:
         startsAt:
           type: string
           format: date-time
+          description: Postérieur à l'heure du cœur au moment du traitement (`422 PLANNED_SHIFT_START_IN_PAST` sinon).
         endsAt:
           type: string
           format: date-time
@@ -6170,6 +7286,7 @@ components:
         startsAt:
           type: string
           format: date-time
+          description: Nouveau début, postérieur à l'heure du cœur au moment du traitement (`422 PLANNED_SHIFT_START_IN_PAST` sinon).
         endsAt:
           type: string
           format: date-time
@@ -6255,8 +7372,10 @@ components:
             `TABLET` : service du véhicule de la tablette appelante ; sans lui, le serveur rattache
             chaque point à un service du véhicule ou le classe hors service selon son heure de
             mesure (ADR 0011). Un service qui ne remplit pas ces conditions est traité comme inconnu
-            (`404 RESOURCE_NOT_FOUND`) : `shiftId` ne désigne jamais à lui seul le véhicule ni le
-            chauffeur des points.
+            (`404 RESOURCE_NOT_FOUND`), sauf si tous les points du lot sont antérieurs à l'association
+            en cours de la tablette : chacun est alors rejeté (`BEFORE_TABLET_ASSOCIATION`, voir
+            `submitPositions`). `shiftId` ne désigne jamais à lui seul le véhicule ni le chauffeur
+            des points.
         points:
           type: array
           minItems: 1
@@ -6366,6 +7485,27 @@ components:
           type: [string, 'null']
           format: uuid
           description: Véhicule associé à la tablette (rôle `TABLET`) ou au service ouvert du chauffeur.
+        vehicle:
+          description: |
+            Véhicule auquel la tablette appelante est associée (identifiant, immatriculation, numéro
+            de parc), rendu aux rôles `DRIVER` et `TABLET` pour l'afficher avant l'ouverture du
+            service ; `null` si la tablette n'est associée à aucun véhicule (depuis 3.8.0). Un client
+            lit une clé absente comme `null`.
+          oneOf:
+            - $ref: '#/components/schemas/VehicleSummary'
+            - type: 'null'
+        lastOdometerKm:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: |
+            Dernier relevé valide du véhicule de la tablette (le plus récent relevé non invalidé par
+            `correctOdometerReading`), en kilomètres, au moment de la réponse (depuis 3.8.0,
+            ADR 0060). Rendu au seul rôle `DRIVER` ; absent avec le rôle `TABLET`. `null` si la
+            tablette n'est associée à aucun véhicule ou si le véhicule n'a aucun relevé valide. Sert
+            au rappel du dernier relevé et à l'avertissement au-delà de 300 km d'écart, contrôle de
+            l'app seule : le cœur ne refuse pas un relevé élevé et ne reçoit aucune confirmation
+            (le refus d'un relevé inférieur, `ODOMETER_INVALID`, ne change pas).
         reportingIntervals:
           $ref: '#/components/schemas/ReportingIntervals'
         operatingHours:
@@ -6405,25 +7545,40 @@ components:
         vehicle:
           $ref: '#/components/schemas/VehicleSummary'
         driver:
+          description: |
+            Chauffeur du service ouvert du véhicule. `null` sans service ouvert (`OFF_DUTY`), ou si
+            le compte du chauffeur est introuvable dans l'annuaire des comptes.
           oneOf:
             - $ref: '#/components/schemas/DriverSummary'
             - type: 'null'
         shiftId:
           type: [string, 'null']
           format: uuid
+          description: Service ouvert du véhicule ; `null` sans service ouvert (`OFF_DUTY`).
         availability:
           $ref: '#/components/schemas/DriverAvailability'
         currentRideId:
           type: [string, 'null']
           format: uuid
+          description: |
+            Course `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE` du chauffeur du service ouvert, renseignée
+            seulement avec `ON_RIDE` ; `null` avec `AVAILABLE` et `OFF_DUTY`.
         lastPosition:
+          description: |
+            Dernière position en service (ADR 0011) ; `null` si le véhicule n'en a aucune. Un
+            tricycle sans service ouvert (`OFF_DUTY`) garde la dernière position de son dernier
+            service (ADR 0043, point 1).
+            `speedMetersPerSecond`, `headingDegrees` et `accuracyMeters` y valent `null` quand la
+            tablette ne les a pas envoyés. `source` est toujours renseignée.
           oneOf:
             - $ref: '#/components/schemas/PositionPoint'
             - type: 'null'
         receivedAt:
           type: [string, 'null']
           format: date-time
-          description: Heure de réception de la dernière position par le serveur.
+          description: |
+            Heure de réception de la dernière position par le serveur ; `null` si et seulement si
+            `lastPosition` vaut `null`.
         silent:
           type: boolean
           description: Vrai si une alerte « tablette silencieuse » est ouverte pour ce véhicule.
@@ -6443,7 +7598,7 @@ components:
         | Type | Signification | Module |
         | --- | --- | --- |
         | `TABLET_SILENT` | Tablette sans position pendant un service | `tracking` |
-        | `OUT_OF_ZONE` | Sortie de la zone de service pendant un service | `tracking` |
+        | `OUT_OF_ZONE` | Sortie de la zone de service pendant un service (L1-TRK-03 ; ADR 0063, décisions 1 à 4, depuis 3.12.0). Le premier point d'un service, s'il est hors zone, vaut sortie et déclenche l'alerte. Une seule alerte `OUT_OF_ZONE` est ouverte par service tant qu'elle n'est pas accusée : aucune nouvelle alerte n'est créée pour ce service tant que la précédente est `OPEN` (bruit le long de la limite, lot de positions renvoyé après une coupure). Après l'accusé, une nouvelle alerte n'est créée qu'à une nouvelle sortie (un point dans la zone, puis un point hors zone), jamais pour les points suivants d'une même excursion. L'alerte garde le premier point de sortie et n'est pas complétée par les points suivants. Aucune zone tracée : aucune alerte. Fermeture par `acknowledgeAlert` seulement, jamais automatique (pas de `RESOLVED` au retour dans la zone) | `tracking` |
         | `OFF_DUTY_MOVEMENT` | Circulation hors service pendant les heures d'ouverture, détectée sur les positions hors service (règle dans la description du tag `tracking`, ADR 0011) ; visible de `FLEET_MANAGER` seulement | `tracking` |
         | `SAFETY` | Alerte de sécurité déclenchée par un passager ou un chauffeur | `safety` |
         | `MAINTENANCE_DUE` | Entretien dû : échéance d'un plan d'entretien atteinte ou dans son préavis | `fleet` |
@@ -6483,7 +7638,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Point'
             - type: 'null'
-          description: Position au déclenchement, dernière position connue pour une tablette silencieuse, ou dernière position hors service reçue pour une circulation hors service (alerte visible de `FLEET_MANAGER` seulement).
+          description: Position au déclenchement, dernière position connue pour une tablette silencieuse, ou dernière position hors service reçue pour une circulation hors service (alerte visible de `FLEET_MANAGER` seulement). Pour `OUT_OF_ZONE`, premier point de sortie du service, jamais complété ni remplacé par les points suivants (ADR 0063, décisions 1 et 2).
         positionRecordedAt:
           type: [string, 'null']
           format: date-time
@@ -6496,7 +7651,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/PassengerSummary'
             - type: 'null'
-          description: Passager de la course, pour une alerte `SAFETY`.
+          description: Passager de la course, pour une alerte `SAFETY`. Sans `id` dans la réponse de `triggerSafetyAlert` rendue au chauffeur (ADR 0069, depuis 3.15.0).
         createdAt:
           type: string
           format: date-time
@@ -6520,6 +7675,19 @@ components:
           type: [string, 'null']
           format: uuid
           description: Plan d'entretien concerné, pour une alerte `MAINTENANCE_DUE`.
+        maintenancePlanLabel:
+          type: [string, 'null']
+          maxLength: 100
+          description: |
+            Nature de l'entretien dû (`MaintenancePlan.label`, par exemple vidange, freins), pour une
+            alerte `MAINTENANCE_DUE` : toujours renseignée pour ce type, `null` pour tous les autres.
+            Valeur actuelle du plan `maintenancePlanId` au moment de la réponse ou du message, et non
+            copie faite à l'ouverture de l'alerte comme l'échéance (`dueOdometerKm`, `dueDate`) : un
+            libellé corrigé par `updateMaintenancePlan` apparaît à la lecture suivante, sans message
+            `ALERT_UPDATED`. Rendue à tous les rôles qui voient l'alerte (`OPERATOR`,
+            `FLEET_MANAGER`, `SUPPORT`, `ADMIN`), y compris ceux qui ne lisent pas les plans
+            d'entretien (`OPERATOR`, `SUPPORT`). Aucune donnée personnelle : nature d'un entretien
+            de véhicule, saisie par le gestionnaire (contrat 3.6.0, L1-FLT-02).
         driverDocumentId:
           type: [string, 'null']
           format: uuid
@@ -6682,7 +7850,7 @@ components:
         id:
           type: string
           format: uuid
-          description: Identifiant à reprendre à la création de la course.
+          description: Identifiant à reprendre à la création de la course. Pour une estimation anonyme (appel sans jeton), identifiant généré mais non enregistré, refusé à la création d'une course (`404 RESOURCE_NOT_FOUND`).
         priceXof:
           type: integer
           format: int64
@@ -7003,13 +8171,19 @@ components:
         id:
           type: [string, 'null']
           format: uuid
-          description: Absent pour un client sans compte (course opérateur) ou une course hélée.
+          description: |
+            Identifiant du compte passager. Absent pour un client sans compte (course opérateur) ou
+            une course hélée. Toujours absent dans les vues du chauffeur (rôle `DRIVER`), réponses
+            rejouées et messages WebSocket compris (ADR 0069, depuis 3.15.0 ; section « Vue du
+            chauffeur : identifiant du compte passager masqué » de la description générale).
         displayName:
           type: [string, 'null']
+          description: '`null` pour toute course anonymisée, commandée depuis l''app comme saisie par l''opérateur (ADR 0063).'
         phoneNumber:
           oneOf:
             - $ref: '#/components/schemas/PhoneNumber'
             - type: 'null'
+          description: '`null` pour toute course anonymisée, commandée depuis l''app comme saisie par l''opérateur (ADR 0063).'
     DriverSummary:
       type: object
       description: |
@@ -7059,12 +8233,16 @@ components:
             `Ride.revision`. Ajouté en 2.2.0.
     RideCancellationInfo:
       type: object
-      required: [cancelledBy, reason, cancelledAt]
+      required: [cancelledBy, cancelledAt]
       properties:
         cancelledBy:
           $ref: '#/components/schemas/Actor'
         reason:
           type: string
+          description: |
+            Motif d'annulation saisi à l'annulation (`RideCancellation.reason`). Toujours présent,
+            sauf pour une course anonymisée : **absent** (ADR 0063, décision 15 ; depuis 3.12.0,
+            `reason` n'est plus dans `required`). Le client traite un champ absent comme `null`.
         fromStatus:
           $ref: '#/components/schemas/RideStatus'
         cancelledAt:
@@ -7072,7 +8250,55 @@ components:
           format: date-time
     Ride:
       type: object
-      required: [id, origin, status, version, revision, pickup, announcedPriceXof, discountXof, amountDueXof, paymentMethod, createdAt]
+      description: |
+        Course, telle que la rendent `getRide`, `listRides` et les autres opérations des modules
+        `ride` et `dispatch`, ainsi que `ride` dans `listUnpaidRides` et l'objet `Ride` des messages
+        WebSocket. Les champs renseignés dépendent de la vue (minimisation) : voir chaque opération.
+        Dans toute vue du chauffeur (rôle `DRIVER`), `passenger.id` est absent, ainsi que
+        `cancellation.cancelledBy.userId` d'une annulation par le passager (ADR 0069, depuis
+        3.15.0 ; section « Vue du chauffeur : identifiant du compte passager masqué » de la
+        description générale).
+
+        **Course anonymisée** (ADR 0063, décisions 11 à 17 ; ADR 0061, décision 8 ; depuis 3.12.0).
+        Une course est anonymisée une seule fois, 12 mois après sa création (`createdAt`), quel que
+        soit son statut, y compris une course restée dans un statut non terminal. L'anonymisation
+        est une mise à jour en place, faite par le cœur, jamais une suppression de la course :
+        elle renseigne `anonymizedAt` et fait avancer `revision` une fois ; `version` ne change pas
+        (ce n'est pas une transition de statut, aucun événement de course n'est écrit) et aucun
+        message WebSocket n'est publié. Elle est irréversible.
+
+        Forme retenue pour les champs effacés : **un champ qui n'était pas nullable devient
+        absent** (clé non écrite), **un champ déjà nullable vaut `null`**. Aucun type ne change.
+        - `pickup` : **absent** (départ supprimé : point, libellé et repère).
+        - `dropoff` : `null` (arrivée supprimée : point, libellé et repère).
+        - `cancellation.reason` : **absent** (motif d'annulation effacé) ; `cancellation` garde
+          `cancelledBy`, `fromStatus` et `cancelledAt`.
+        - `passenger.displayName` et `passenger.phoneNumber` : `null` pour toute course
+          anonymisée, commandée depuis l'app comme saisie par l'opérateur ; `passenger.id` est
+          gardé (et reste absent des vues du chauffeur, ADR 0069).
+        - `customerLanguage` : `null`.
+        - Positions des événements de course (`RideEvent.position`, `listRideEvents`) et motif
+          repris dans l'événement d'annulation (`RideEvent.reason`) : `null`.
+        - Lien de partage (`SharedRideView`) : `pickup` et `dropoff` à `null`.
+        - L'indication pour le chauffeur (`OperatorRideCreate.note`), qui n'est rendue par aucun
+          champ de `Ride`, est effacée de la même façon.
+
+        Tout le reste est gardé tel quel : identifiants (chauffeur, véhicule, service, compte
+        passager, auteur de l'annulation), statuts, montants, mode et statut de paiement,
+        horodatages. La course anonymisée reste donc **pseudonymisée** : c'est une donnée
+        personnelle jusqu'à sa suppression. Aucune statistique de lieu n'est tirée des courses
+        anonymisées (décision 13). Le motif d'écart d'un encaissement (`Payment.discrepancyReason`)
+        n'est pas touché par l'anonymisation (décision 19).
+
+        **Suppression** (décision 17) : la course anonymisée est conservée pendant la durée légale
+        de conservation des pièces comptables, paramètre du cœur sans valeur fixée dans le contrat
+        (à faire préciser par un juriste), puis supprimée ; elle n'est alors plus rendue par
+        aucune opération (`404 RESOURCE_NOT_FOUND` sur `getRide`).
+
+        Le client affiche une course anonymisée sans erreur (`pickup` absent, `dropoff` et motif
+        d'annulation sans valeur) ; `anonymizedAt` lui permet de distinguer une course anonymisée
+        d'une course dont ces champs n'ont jamais été renseignés.
+      required: [id, origin, status, version, revision, announcedPriceXof, discountXof, amountDueXof, paymentMethod, createdAt]
       properties:
         id:
           type: string
@@ -7111,7 +8337,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Language'
             - type: 'null'
-          description: Langue des SMS d'une course saisie par l'opérateur.
+          description: Langue des SMS d'une course saisie par l'opérateur. `null` pour une course anonymisée.
         driver:
           oneOf:
             - $ref: '#/components/schemas/DriverSummary'
@@ -7125,11 +8351,17 @@ components:
           format: uuid
         pickup:
           $ref: '#/components/schemas/Place'
+          description: |
+            Départ. Toujours présent, sauf pour une course anonymisée : **absent** (clé non écrite)
+            dès que `anonymizedAt` est renseigné (ADR 0063, décision 12 ; depuis 3.12.0, `pickup`
+            n'est plus dans `required`). Le client traite un champ absent comme `null`.
         dropoff:
           oneOf:
             - $ref: '#/components/schemas/Place'
             - type: 'null'
-          description: Absente pour une course hélée tant que la destination n'est pas saisie.
+          description: |
+            Absente pour une course hélée tant que la destination n'est pas saisie. `null` pour une
+            course anonymisée (ADR 0063, décision 12).
         priceEstimateId:
           type: [string, 'null']
           format: uuid
@@ -7171,6 +8403,9 @@ components:
             Échéance du délai d'attente du paiement mobile : heure de fin de course plus
             `mobilePaymentTimeoutSeconds` (`getPaymentSettings`). Renseignée au passage à `TERMINEE`
             pour un mode mobile ; `null` sinon. Au-delà, la tablette invite à encaisser en espèces.
+            `null` aussi pour un mode mobile quand le délai n'avait jamais été saisi au passage à
+            `TERMINEE` (depuis 3.14.0) ; elle n'est pas fixée après coup par la première saisie. Voir
+            « Délai d'attente jamais saisi » dans la description du tag `payment`.
         pickupEtaSeconds:
           type: [integer, 'null']
           format: int32
@@ -7201,6 +8436,14 @@ components:
         cancelledAt:
           type: [string, 'null']
           format: date-time
+        anonymizedAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Heure de l'anonymisation de la course (UTC), 12 mois après `createdAt` (ADR 0063,
+            décisions 11 et 14). Absent ou `null` tant que la course n'est pas anonymisée ; une fois
+            renseigné, il ne change plus. Voir « Course anonymisée » dans la description de `Ride`
+            pour les champs effacés. Rendu à tous les rôles qui lisent la course. Ajouté en 3.12.0.
     RidePage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -7218,7 +8461,7 @@ components:
         priceEstimateId:
           type: string
           format: uuid
-          description: Estimation valide ; le prix annoncé, le code promotionnel, la réduction et le montant dû en sont repris.
+          description: Estimation valide, demandée avec le jeton du passager appelant ; le prix annoncé, le code promotionnel, la réduction et le montant dû en sont repris. L'identifiant d'une estimation anonyme n'est pas accepté (`404 RESOURCE_NOT_FOUND`).
         pickup:
           $ref: '#/components/schemas/Place'
         dropoff:
@@ -7339,9 +8582,12 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Point'
             - type: 'null'
+          description: |
+            Position envoyée avec la transition (`RideTransition.position`, `RideCompletion.position`,
+            `RideCancellation.position`). `null` pour une course anonymisée (ADR 0063, décision 12).
         reason:
           type: [string, 'null']
-          description: Motif (annulation).
+          description: Motif (annulation). `null` pour une course anonymisée (ADR 0063, décision 15).
         occurredAt:
           type: string
           format: date-time
@@ -7396,10 +8642,12 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Place'
             - type: 'null'
+          description: '`null` pour une course anonymisée (ADR 0063, décision 12).'
         dropoff:
           oneOf:
             - $ref: '#/components/schemas/Place'
             - type: 'null'
+          description: '`null` pour une course anonymisée (ADR 0063, décision 12).'
         lastPosition:
           oneOf:
             - $ref: '#/components/schemas/Point'
@@ -7472,6 +8720,9 @@ components:
         reason:
           type: string
           maxLength: 500
+          description: |
+            Motif du refus, texte libre facultatif. Contrôlé mais jamais conservé (ni colonne, ni
+            journal) ; voir `declineDispatchOffer`.
         occurredAt:
           type: string
           format: date-time
@@ -7484,7 +8735,10 @@ components:
           format: uuid
     DispatchSettings:
       type: object
-      description: Paramètres calibrés pendant le pilote ; aucune valeur par défaut n'est fixée par le contrat.
+      description: |
+        Paramètres calibrés pendant le pilote ; aucune valeur par défaut n'est fixée par le contrat.
+        Tant qu'ils n'ont jamais été saisis, `getDispatchSettings` répond
+        `404 DISPATCH_SETTINGS_NOT_SET`.
       required: [searchRadiusMeters, offerTimeoutSeconds, maxAttempts]
       properties:
         searchRadiusMeters:
@@ -7588,7 +8842,49 @@ components:
             demande qui le dépasse est refusée (`createRefund`).
         discrepancyReason:
           type: [string, 'null']
-          description: Motif d'écart (espèces).
+          maxLength: 500
+          description: |
+            Motif d'écart d'un encaissement en espèces, saisi par le chauffeur
+            (`CashPaymentCreate.discrepancyReason`), tel quel ; `null` sans motif et pour un
+            paiement mobile. Aucune opération ne le modifie après l'encaissement.
+
+            **Rôles** (arbitrage du product owner titulaire du 6 novembre 2026, question 40, issue
+            #208, depuis 3.5.0) : renseigné seulement pour le chauffeur auteur de l'encaissement
+            (celui de `recordedBy`), le gestionnaire de flotte (`FLEET_MANAGER`) et
+            l'administrateur (`ADMIN`), quelle que soit l'opération qui rend le paiement
+            (`recordCashPayment`, `getPayment`, `listRidePayments`, `lastPayment` de
+            `listUnpaidRides`). Absent pour le passager (`PASSENGER`), l'opérateur (`OPERATOR`), le
+            support (`SUPPORT`) et tout autre chauffeur. Absent aussi de l'objet `data.payment` des
+            messages du sujet de la course (`/topic/rides/{rideId}/status` :
+            `PAYMENT_RECEIVED`, `PAYMENT_STATUS_CHANGED`), quel que soit l'abonné
+            (`docs/api/websocket.md`). Le client traite un champ absent comme `null` ; l'absence du
+            motif dans un message n'efface pas celui qu'il a reçu par REST pour le même paiement.
+            Dans la vue de caisse, le motif est rendu par `listCashHandoverPayments`
+            (`CashHandoverPayment.discrepancyReason`).
+
+            **Trace des lectures hors de la vue de caisse** (ADR 0063, décision 18 ; depuis
+            3.12.0). Les lectures du motif par `getPayment`, `listRidePayments` et `lastPayment`
+            de `listUnpaidRides` sont tracées comme la vue de caisse (`listCashHandoverPayments`,
+            ADR 0046 et 0048) :
+            - **Qui est tracé** : le gestionnaire de flotte (`FLEET_MANAGER`) et l'administrateur
+              (`ADMIN`). La lecture par le chauffeur auteur de l'encaissement (`recordedBy`) n'est
+              pas tracée : c'est sa propre donnée. Les autres rôles ne reçoivent pas le motif.
+            - **Grain** : une ligne par réponse `200` qui rend au moins un motif non nul (chaque
+              page d'une liste, y compris une page suivante demandée par `cursor`, ADR 0048, Q43).
+              Une réponse `200` sans aucun motif non nul ne produit pas de ligne ; une requête
+              refusée (`400`, `401`, `403`, `404`) non plus.
+            - **Contenu, limité aux identifiants** : qui a lu (identifiant technique de
+              l'utilisateur, `sub` du jeton), quand (horodatage UTC du cœur) et les identifiants
+              des paiements dont un motif non nul est rendu. La trace ne recopie **jamais** le
+              motif.
+            - **Échec d'écriture de la trace** (ADR 0048, Q42) : la lecture échoue par une erreur
+              serveur (5xx) et ne rend rien, plutôt que de servir un motif sans trace.
+            - **Conservation** : 3 mois après la lecture, puis purge automatique (ADR 0046).
+              Aucune route du contrat ne rend la trace au lot 1.
+
+            Ce motif n'est pas touché par l'anonymisation des courses : il est conservé avec les
+            pièces comptables jusqu'à la fin de leur durée légale, puis supprimé avec elles
+            (ADR 0063, décision 19).
         providerReference:
           type: [string, 'null']
           description: Référence de transaction du fournisseur ; seule donnée de paiement conservée.
@@ -7668,7 +8964,47 @@ components:
           description: Vrai si l'événement avait déjà été traité.
     PaymentSettings:
       type: object
-      description: Paramètres de paiement (ADR 0009) ; aucune valeur par défaut n'est fixée par le contrat.
+      description: |
+        Paramètres de paiement en vigueur (ADR 0009, ADR 0061), réponse de `getPaymentSettings` et
+        de `updatePaymentSettings`. Le contrat ne fixe aucune valeur par défaut, sauf
+        `unpaidRideListingDays`, dont la valeur de 90 jours est décidée par l'ADR 0061
+        (décision 9). Corps de `updatePaymentSettings` : `PaymentSettingsUpdate` (depuis 3.14.0).
+      required: [mobilePaymentTimeoutSeconds, unpaidRideListingDays]
+      properties:
+        mobilePaymentTimeoutSeconds:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+          description: |
+            Délai d'attente du paiement mobile, compté à partir du passage de la course à `TERMINEE`.
+            Au-delà, sans paiement réussi, le message `PAYMENT_TIMEOUT` invite le chauffeur à
+            encaisser en espèces et la course est signalée en retard dans `listUnpaidRides`.
+            Pendant ce délai, un paiement Wave non réglé est « en attente » et bloque la fermeture
+            du service (`closeShift`, `409 WAVE_PAYMENT_PENDING`, ADR 0061 décision 6). Valeur à
+            fixer par le titulaire (ADR 0061, « Ce qui reste ouvert »).
+
+            `null` tant qu'aucun `updatePaymentSettings` n'a réussi (délai jamais saisi, depuis
+            3.14.0) ; jamais `null` ensuite. Effets d'un délai jamais saisi : « Délai d'attente
+            jamais saisi » dans la description du tag `payment`.
+        unpaidRideListingDays:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 364
+          description: |
+            Durée de séjour, en jours de 24 heures comptés depuis la fin de la course
+            (`Ride.completedAt`), d'une course impayée dans `listUnpaidRides` (ADR 0061,
+            décision 9). Valeur décidée : 90, en vigueur avant toute saisie. Toujours inférieure à
+            12 mois (au plus 364 jours), durée de conservation de la course avant anonymisation
+            (issue #322). Toujours présente (depuis 3.8.0 ; déclarée dans `required` depuis 3.14.0).
+            Toute autre valeur que 90 impose de mettre à jour la politique de confidentialité et le
+            registre des traitements (depuis 3.8.0).
+    PaymentSettingsUpdate:
+      type: object
+      description: |
+        Corps de `updatePaymentSettings` (depuis 3.14.0 ; mêmes champs et mêmes bornes que
+        `PaymentSettings` en 3.13.1). Le délai d'attente est obligatoire à chaque requête,
+        première saisie comprise ; la durée de séjour est facultative.
       required: [mobilePaymentTimeoutSeconds]
       properties:
         mobilePaymentTimeoutSeconds:
@@ -7676,9 +9012,19 @@ components:
           format: int32
           minimum: 1
           description: |
-            Délai d'attente du paiement mobile, compté à partir du passage de la course à `TERMINEE`.
-            Au-delà, sans paiement réussi, le message `PAYMENT_TIMEOUT` invite le chauffeur à
-            encaisser en espèces et la course est signalée en retard dans `listUnpaidRides`.
+            Délai d'attente du paiement mobile, en secondes (voir `PaymentSettings`). Obligatoire ;
+            absent, `null` ou inférieur à 1 : `400 VALIDATION_ERROR`. Aucune valeur n'est fixée par
+            le contrat (ADR 0061, « Ce qui reste ouvert »).
+        unpaidRideListingDays:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 364
+          description: |
+            Durée de séjour dans `listUnpaidRides` (voir `PaymentSettings`). Facultative : absente,
+            la valeur en vigueur reste inchangée ; `null` ou hors de 1 à 364 :
+            `400 VALIDATION_ERROR`. Toute autre valeur que 90 impose de mettre à jour la politique
+            de confidentialité et le registre des traitements avant de l'enregistrer.
     UnpaidRide:
       type: object
       description: Course terminée sans paiement réussi.
@@ -7693,7 +9039,13 @@ components:
           description: Dernière tentative de paiement, s'il y en a une.
         overdue:
           type: boolean
-          description: Vrai si le délai d'attente du paiement est dépassé (`ride.mobilePaymentDeadlineAt` passée), ou pour une course en espèces non encaissée à la fermeture du service.
+          description: |
+            Vrai si le délai d'attente du paiement est dépassé (`ride.mobilePaymentDeadlineAt`
+            passée), ou pour une course en espèces non encaissée à la fermeture du service. Une
+            course en mode mobile sans échéance (`ride.mobilePaymentDeadlineAt` à `null`, délai
+            d'attente jamais saisi à sa fin) n'est pas en retard (depuis 3.14.0), d'après la
+            lecture de ce champ en 3.13.1, le comportement du cœur fusionné
+            (`PaymentRules.isOverdue`) et la note de l'issue #268.
     UnpaidRidePage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -7814,10 +9166,10 @@ components:
           format: date-time
         pickupLabel:
           type: [string, 'null']
-          description: Départ.
+          description: Départ ; `null` pour une course anonymisée (ADR 0063, décision 12).
         dropoffLabel:
           type: [string, 'null']
-          description: Arrivée.
+          description: Arrivée ; `null` pour une course anonymisée (ADR 0063, décision 12).
         announcedPriceXof:
           type: integer
           format: int64
@@ -7900,18 +9252,30 @@ components:
           format: date-time
     SafetySettings:
       type: object
-      description: Paramètres d'escalade ; aucune valeur par défaut n'est fixée par le contrat.
+      description: |
+        Paramètres d'escalade ; aucune valeur par défaut n'est fixée par le contrat. Tant qu'ils
+        n'ont jamais été saisis, `getSafetySettings` répond `404 SAFETY_SETTINGS_NOT_SET` et aucun
+        SMS d'escalade n'est envoyé (`triggerSafetyAlert`).
       required: [acknowledgementTimeoutSeconds, escalationPhoneNumbers]
       properties:
         acknowledgementTimeoutSeconds:
           type: integer
           format: int32
           minimum: 1
-          description: Délai sans accusé de réception au-delà duquel le SMS d'escalade part.
+          description: |
+            Délai sans accusé de réception au-delà duquel le SMS d'escalade part. Appliqué aux
+            alertes créées après son enregistrement : l'échéance d'une alerte est fixée à sa
+            création (depuis 3.17.0). Aucune borne haute (question ouverte 69 du README du contrat).
         escalationPhoneNumbers:
           type: array
           minItems: 1
-          description: Destinataires du SMS d'escalade.
+          maxItems: 3
+          uniqueItems: true
+          description: |
+            Destinataires du SMS d'escalade : de 1 à 3 numéros, sans doublon (depuis 3.17.0). Une
+            liste plus longue ou qui contient deux fois le même numéro est refusée en
+            `400 VALIDATION_ERROR`, sans recopier la valeur refusée. Le SMS part vers les numéros en
+            vigueur au moment de l'envoi.
           items:
             $ref: '#/components/schemas/PhoneNumber'
     RatingCreate:
@@ -7944,7 +9308,9 @@ components:
         targetUserId:
           type: [string, 'null']
           format: uuid
-          description: Personne notée ; absente pour un client sans compte.
+          description: |
+            Personne notée ; `null` pour un client sans compte. `null` aussi dans la vue du chauffeur
+            (rôle `DRIVER`) quand la personne notée est le passager (ADR 0069, depuis 3.15.0).
         score:
           type: integer
           format: int32

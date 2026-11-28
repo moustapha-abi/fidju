@@ -1,0 +1,204 @@
+/* Détail : reçoit le focus par programme seulement (tabindex="-1"), sans contour propre. */
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.detail:focus {
+  outline: none;
+}
+
+/* Montant attendu en tête (charte §5, récapitulatif) : chiffre en noir 800 sur jaune clair. */
+.headline {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+.headline-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.headline-label {
+  margin: 0;
+  color: var(--fj-on-yellow-light);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.headline-amount {
+  margin: 0;
+  color: var(--fj-text);
+  font-size: 1.75rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+/* Récapitulatif (charte §5) : libellé à gauche, valeur en gras à droite. */
+.recap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+}
+
+.recap-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.recap dt {
+  flex: 0 0 auto;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.recap dd {
+  min-width: 0;
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.recap-sub {
+  display: block;
+  color: var(--fj-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* Écart non nul, déclaré à l'encaissement ou constaté à la validation : texte de l'avertissement de la charte (#6E5200 sur #F4F5F0). */
+.recap dd.gap-flag {
+  color: var(--fj-on-yellow-light);
+}
+
+.note {
+  margin: 0;
+  color: var(--fj-text-muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+/* Avertissement (charte §8) : jaune clair, contour jaune, texte foncé. */
+.notice-warning {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+  color: var(--fj-text);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+/* Information (charte §8) : fond neutre, contour gris. */
+.notice-info {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--fj-surface);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+  color: var(--fj-text);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.comment-label {
+  margin: 4px 0 0;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+/* Commentaire libre : retours à la ligne gardés, coupure n'importe où, jamais de défilement. */
+.comment {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-PENDING_VALIDATION {
+  background: var(--fj-yellow);
+  color: var(--fj-black);
+  box-shadow: inset 0 0 0 1px var(--fj-black);
+}
+
+.status-VALIDATED {
+  background: var(--fj-green);
+  color: var(--fj-on-green);
+}
+
+.status-unknown {
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+}
+
+.state p {
+  margin: 0;
+}
+
+.detail-error,
+.shift-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.shift-error .field-error {
+  margin: 0;
+}

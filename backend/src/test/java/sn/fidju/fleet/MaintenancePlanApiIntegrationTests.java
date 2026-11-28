@@ -51,7 +51,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestMaintenanceDueAlerts;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -94,6 +97,7 @@ class MaintenancePlanApiIntegrationTests {
     void emptyTables() {
         clock.set(NOW);
         deleteAll();
+        TestTablets.ensureRoleTablet(jdbc);
     }
 
     /** Les autres classes de test vident {@code vehicles} : aucun plan ne doit rester derrière. */
@@ -103,13 +107,18 @@ class MaintenancePlanApiIntegrationTests {
     }
 
     private void deleteAll() {
+        // Alertes « entretien dû » créées après la validation par le module tracking (V26) : supprimées d'abord.
+        TestMaintenanceDueAlerts.awaitDeliveriesAndClear(jdbc);
         // Les services (module driver) référencent aussi les véhicules (shifts_vehicle_fk) : supprimés d'abord.
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
+        jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.vehicles");
     }
 
@@ -598,13 +607,7 @@ class MaintenancePlanApiIntegrationTests {
     // ---------------------------------------------------------------- outils
 
     private static String bearer(String role) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-        return TestTokens.token(client, role).bearer();
+        return TestTokens.tokenFor(role).bearer();
     }
 
     private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {

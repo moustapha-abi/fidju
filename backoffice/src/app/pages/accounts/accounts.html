@@ -1,0 +1,251 @@
+<header class="page-header">
+  <div class="page-head-row">
+    <h1 class="page-title">{{ 'nav.accounts' | translate }}</h1>
+    @if (canCreate()) {
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-testid="accounts-create"
+        (click)="openCreate()"
+      >
+        {{ 'accounts.create.open' | translate }}
+      </button>
+    }
+  </div>
+  <p class="page-intro">{{ 'accounts.intro' | translate }}</p>
+</header>
+
+<div class="notice-zone" role="status" aria-live="polite" data-testid="accounts-notice">
+  @if (notice(); as key) {
+    <div class="alert alert-success">{{ key | translate }}</div>
+  }
+</div>
+
+<section class="block" aria-labelledby="accounts-title">
+  <div class="block-head">
+    <h2 id="accounts-title" class="block-title">{{ 'accounts.title' | translate }}</h2>
+    <div class="refresh">
+      <p class="count" data-testid="accounts-summary">
+        @if (accounts().kind === 'loaded') {
+          {{ countKey(accounts().items.length) | translate: { count: accounts().items.length } }}
+        }
+      </p>
+      <!-- Jamais désactivé : le focus reste sur le bouton ; un nouveau clic relance la lecture. -->
+      <button
+        type="button"
+        class="btn btn-secondary"
+        data-testid="accounts-refresh"
+        (click)="loadAccounts()"
+      >
+        {{ 'accounts.refresh' | translate }}
+      </button>
+    </div>
+  </div>
+
+  <!-- Seule zone annoncée du bloc : chargement, puis nombre de comptes affichés. -->
+  <p class="visually-hidden" role="status" aria-live="polite" data-testid="accounts-announce">
+    @if (announcement.current(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
+
+  <form
+    class="filters"
+    [formGroup]="filters"
+    (ngSubmit)="applyFilters()"
+    novalidate
+    [attr.aria-label]="'accounts.filters.label' | translate"
+  >
+    <div class="field">
+      <label class="field-label" for="account-role">{{
+        'accounts.filters.role' | translate
+      }}</label>
+      <select id="account-role" class="field-input" formControlName="role">
+        <option value="">{{ 'accounts.filters.allRoles' | translate }}</option>
+        @for (role of roles; track role) {
+          <option [value]="role">{{ roleKey(role) | translate }}</option>
+        }
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="account-state">{{
+        'accounts.filters.enabled' | translate
+      }}</label>
+      <select id="account-state" class="field-input" formControlName="enabled">
+        <option value="">{{ 'accounts.filters.allStates' | translate }}</option>
+        <option value="true">{{ 'accounts.filters.enabledOnly' | translate }}</option>
+        <option value="false">{{ 'accounts.filters.disabledOnly' | translate }}</option>
+      </select>
+    </div>
+
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-dark">{{ 'accounts.filters.apply' | translate }}</button>
+      <button type="button" class="btn btn-secondary" (click)="resetFilters()">
+        {{ 'accounts.filters.reset' | translate }}
+      </button>
+    </div>
+  </form>
+
+  @if (accounts().kind === 'loading') {
+    <!-- Annoncé par la zone d'annonce du bloc. -->
+    <div class="state state-loading" data-testid="accounts-loading">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'accounts.loading' | translate }}</p>
+    </div>
+  } @else if (accounts().kind === 'error' && accounts().error; as failure) {
+    <div class="state state-error" role="alert" data-testid="accounts-error">
+      <p>{{ errorKey(failure) | translate }}</p>
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (failure.status !== 403) {
+        <button type="button" class="btn btn-secondary" (click)="loadAccounts()">
+          {{ 'common.retry' | translate }}
+        </button>
+      } @else {
+        <fj-back-home />
+      }
+    </div>
+  } @else if (accounts().items.length === 0) {
+    <div class="state state-empty" data-testid="accounts-empty">
+      <p>{{ (filtered() ? 'accounts.emptyFiltered' : 'accounts.empty') | translate }}</p>
+    </div>
+  } @else {
+    <div
+      class="table-scroll"
+      tabindex="0"
+      role="region"
+      [attr.aria-label]="'accounts.title' | translate"
+    >
+      <table class="table">
+        <caption class="visually-hidden">
+          {{
+            'accounts.caption' | translate
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">{{ 'accounts.table.name' | translate }}</th>
+            <th scope="col">{{ 'accounts.table.roles' | translate }}</th>
+            <th scope="col">{{ 'accounts.table.employeeNumber' | translate }}</th>
+            <th scope="col">{{ 'accounts.table.state' | translate }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of accounts().items; track item.id) {
+            <tr>
+              <!-- Le nom ouvre le détail du compte (zone de 48 px). Texte reçu du serveur : rendu
+                   par interpolation seule, jamais innerHTML. -->
+              <th scope="row" class="name-cell">
+                <button
+                  type="button"
+                  class="btn btn-link detail-link"
+                  [attr.data-account-detail]="item.id"
+                  [attr.aria-label]="
+                    'accounts.detail.actionLabel' | translate: { name: name(item) }
+                  "
+                  (click)="openDetail(item)"
+                  data-testid="account-name"
+                >
+                  {{ name(item) }}
+                </button>
+              </th>
+              <td data-testid="account-roles">
+                @if (item.roles.length > 0) {
+                  <ul class="role-list">
+                    @for (role of item.roles; track role) {
+                      <li class="badge role-badge">{{ roleKey(role) | translate }}</li>
+                    }
+                  </ul>
+                } @else {
+                  <span class="muted">{{ 'accounts.noRole' | translate }}</span>
+                }
+              </td>
+              <td class="mono" data-testid="account-employee-number">
+                @if (employeeNumber(item); as number) {
+                  {{ number }}
+                } @else {
+                  <span class="muted">{{ 'accounts.table.noEmployeeNumber' | translate }}</span>
+                }
+              </td>
+              <td data-testid="account-state">
+                <span class="badge" [class]="item.enabled ? 'account-enabled' : 'account-disabled'">
+                  {{
+                    (item.enabled ? 'accounts.state.enabled' : 'accounts.state.disabled')
+                      | translate
+                  }}
+                </span>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (accounts().error; as failure) {
+      <div class="more-error">
+        <fj-error-alert [error]="withoutFieldMessages(failure)" />
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else if (failure.status !== 403) {
+          <button type="button" class="btn btn-secondary btn-small" (click)="retryAccounts()">
+            {{ 'common.retry' | translate }}
+          </button>
+        } @else {
+          <fj-back-home [small]="true" />
+        }
+      </div>
+    }
+
+    @if (accounts().nextCursor) {
+      <div class="more">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [disabled]="accounts().loadingMore"
+          (click)="loadMore()"
+        >
+          {{ (accounts().loadingMore ? 'accounts.loadingMore' : 'accounts.more') | translate }}
+        </button>
+      </div>
+    }
+  }
+</section>
+
+@if (detailing(); as target) {
+  <fj-drawer
+    [title]="'accounts.detail.title' | translate"
+    [subtitle]="name(target)"
+    [busy]="savingStatus()"
+    [doneAnnouncement]="statusDone()"
+    (closed)="closeDetail()"
+  >
+    <fj-account-detail
+      [userId]="target.id"
+      (accessLost)="accessLost($event)"
+      (changed)="accountChanged($event)"
+      (busy)="statusBusy($event)"
+      (listOutdated)="reloadAfterDetail = true"
+    />
+  </fj-drawer>
+}
+
+@if (creating()) {
+  <fj-drawer
+    [title]="'accounts.create.title' | translate"
+    [subtitle]="'accounts.create.subtitle' | translate"
+    [busy]="savingAccount()"
+    (closed)="closeCreate()"
+  >
+    <fj-account-form
+      (saved)="accountCreated()"
+      (cancelled)="closeCreate()"
+      (busy)="savingAccount.set($event)"
+      (uncertain)="outcomeUnknown = true"
+    />
+  </fj-drawer>
+}

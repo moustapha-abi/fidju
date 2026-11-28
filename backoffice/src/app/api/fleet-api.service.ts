@@ -7,6 +7,14 @@ import {
   MaintenancePlanCreate,
   MaintenancePlanPage,
   MaintenancePlanUpdate,
+  MaintenanceRecord,
+  MaintenanceRecordCreate,
+  MaintenanceRecordPage,
+  OdometerReading,
+  OdometerReadingCorrection,
+  OdometerReadingCorrectionCreate,
+  OdometerReadingCreate,
+  OdometerReadingPage,
   Tablet,
   TabletCreate,
   TabletPage,
@@ -46,12 +54,29 @@ export interface MaintenancePlanListQuery {
   active?: boolean;
 }
 
+export interface MaintenanceRecordListQuery {
+  cursor?: string;
+  limit?: number;
+  vehicleId?: Uuid;
+  maintenancePlanId?: Uuid;
+}
+
+export interface OdometerReadingListQuery {
+  cursor?: string;
+  limit?: number;
+  /** Borne basse incluse (`date-time`, UTC). */
+  from?: string;
+  /** Borne haute exclue (`date-time`, UTC). */
+  to?: string;
+}
+
 /**
  * Client du tag `fleet` de `docs/api/openapi.yaml`. Rôles (`x-roles`) :
  * - lecture des véhicules : OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN ;
  * - lecture des tablettes : FLEET_MANAGER, SUPPORT, ADMIN ;
- * - écriture (création, modification, association, dissociation) : FLEET_MANAGER, ADMIN ;
- * - plans d'entretien, lecture et écriture : FLEET_MANAGER, ADMIN.
+ * - écriture (création, modification, association, dissociation, révocation) : FLEET_MANAGER, ADMIN ;
+ * - plans d'entretien et entretiens réalisés, lecture et écriture : FLEET_MANAGER, ADMIN ;
+ * - relevés de kilométrage, lecture et saisie : FLEET_MANAGER, ADMIN ; correction : FLEET_MANAGER.
  */
 @Injectable({ providedIn: 'root' })
 export class FleetApi {
@@ -128,8 +153,10 @@ export class FleetApi {
   }
 
   /**
-   * `assignTabletToVehicle`. Une tablette déjà associée à un autre véhicule est refusée
-   * (`409 TABLET_ALREADY_ASSOCIATED`) ; pendant un service ouvert, `409 VEHICLE_IN_SHIFT`.
+   * `assignTabletToVehicle`. Une tablette révoquée est refusée
+   * (`409 TABLET_REVOKED_NOT_ASSIGNABLE`, avant tout autre contrôle) ; une tablette déjà associée
+   * à un autre véhicule aussi (`409 TABLET_ALREADY_ASSOCIATED`) ; pendant un service ouvert,
+   * `409 VEHICLE_IN_SHIFT`.
    */
   assignTablet(tabletId: Uuid, vehicleId: Uuid, idempotencyKey?: string): Observable<Tablet> {
     const body: TabletVehicleAssignment = { vehicleId };
@@ -138,11 +165,34 @@ export class FleetApi {
     });
   }
 
-  /** `unassignTabletFromVehicle`. Refusé pendant un service ouvert (`409 VEHICLE_IN_SHIFT`). */
+  /**
+   * `unassignTabletFromVehicle`. Refusé pendant un service ouvert (`409 VEHICLE_IN_SHIFT`).
+   * Admis pour une tablette révoquée, pour poser la tablette de rechange (ADR 0041, point 4).
+   */
   unassignTablet(tabletId: Uuid, idempotencyKey?: string): Observable<Tablet> {
     return this.http.delete<Tablet>(`${tabletUrl(tabletId)}/vehicle`, {
       headers: idempotencyHeaders(idempotencyKey),
     });
+  }
+
+  /**
+   * `revokeTablet` (contrat 3.3.0, ADR 0040 point 9, ADR 0041 points 1 et 2) : blocage définitif
+   * d'une tablette volée, sans corps. Idempotente : une tablette déjà révoquée est renvoyée telle
+   * quelle, avec la date de la première révocation. Aucune route ne lève une révocation.
+   */
+  revokeTablet(tabletId: Uuid, idempotencyKey?: string): Observable<Tablet> {
+    return this.http.post<Tablet>(`${tabletUrl(tabletId)}/revoke`, null, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
+  }
+
+  /** Toutes les pages de `listMaintenancePlans`, en suivant `nextCursor`. */
+  listAllMaintenancePlans(
+    query: Omit<MaintenancePlanListQuery, 'cursor' | 'limit'> = {},
+  ): Observable<MaintenancePlan[]> {
+    return collectPages((cursor) =>
+      this.listMaintenancePlans({ ...query, cursor, limit: MAX_PAGE_SIZE }),
+    );
   }
 
   /** `listMaintenancePlans` : une page, échéance la plus proche d'abord. */
@@ -174,13 +224,82 @@ export class FleetApi {
       { headers: idempotencyHeaders(idempotencyKey) },
     );
   }
+
+  /** `listMaintenanceRecords` : une page, date de réalisation la plus récente d'abord. */
+  listMaintenanceRecords(
+    query: MaintenanceRecordListQuery = {},
+  ): Observable<MaintenanceRecordPage> {
+    return this.http.get<MaintenanceRecordPage>(`${API_BASE}/maintenance-records`, {
+      params: toParams(query),
+    });
+  }
+
+  /**
+   * `recordMaintenance`. Kilométrage inférieur au dernier relevé valide : `422 ODOMETER_INVALID` ;
+   * plan inactif, terminé ou d'un autre véhicule : `409 MAINTENANCE_PLAN_NOT_APPLICABLE`. Le statut
+   * du véhicule ne change pas : il se repasse `ACTIVE` par `updateVehicle`.
+   */
+  recordMaintenance(
+    body: MaintenanceRecordCreate,
+    idempotencyKey?: string,
+  ): Observable<MaintenanceRecord> {
+    return this.http.post<MaintenanceRecord>(`${API_BASE}/maintenance-records`, body, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
+  }
+
+  /** `listOdometerReadings` : une page des relevés d'un véhicule, date de relevé décroissante. */
+  listOdometerReadings(
+    vehicleId: Uuid,
+    query: OdometerReadingListQuery = {},
+  ): Observable<OdometerReadingPage> {
+    return this.http.get<OdometerReadingPage>(odometerUrl(vehicleId), { params: toParams(query) });
+  }
+
+  /**
+   * `recordOdometerReading` : relevé manuel. Kilométrage inférieur au dernier relevé valide :
+   * `422 ODOMETER_INVALID` ; un relevé erroné se corrige par `correctOdometerReading`.
+   */
+  recordOdometerReading(
+    vehicleId: Uuid,
+    body: OdometerReadingCreate,
+    idempotencyKey?: string,
+  ): Observable<OdometerReading> {
+    return this.http.post<OdometerReading>(odometerUrl(vehicleId), body, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
+  }
+
+  /**
+   * `correctOdometerReading` (gestionnaire de flotte seul) : le relevé visé passe `INVALIDATED`
+   * et un relevé de remplacement (`CORRECTION`) est créé. Relevé déjà invalidé :
+   * `409 ODOMETER_READING_ALREADY_INVALIDATED` ; valeur hors de l'intervalle des relevés valides
+   * voisins : `422 ODOMETER_INVALID`.
+   */
+  correctOdometerReading(
+    vehicleId: Uuid,
+    odometerReadingId: Uuid,
+    body: OdometerReadingCorrectionCreate,
+    idempotencyKey?: string,
+  ): Observable<OdometerReadingCorrection> {
+    return this.http.post<OdometerReadingCorrection>(
+      `${odometerUrl(vehicleId)}/${encodeURIComponent(odometerReadingId)}/correction`,
+      body,
+      { headers: idempotencyHeaders(idempotencyKey) },
+    );
+  }
+}
+
+function odometerUrl(vehicleId: Uuid): string {
+  return `${API_BASE}/vehicles/${encodeURIComponent(vehicleId)}/odometer-readings`;
 }
 
 function tabletUrl(tabletId: Uuid): string {
   return `${API_BASE}/tablets/${encodeURIComponent(tabletId)}`;
 }
 
-function collectPages<T>(
+/** Toutes les pages d'une liste paginée par curseur (`nextCursor`), dans la limite `MAX_PAGES`. */
+export function collectPages<T>(
   fetchPage: (cursor?: string) => Observable<{ items: T[]; nextCursor: string | null }>,
 ): Observable<T[]> {
   let pages = 0;

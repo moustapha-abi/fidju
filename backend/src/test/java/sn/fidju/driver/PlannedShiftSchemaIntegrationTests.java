@@ -56,9 +56,12 @@ class PlannedShiftSchemaIntegrationTests {
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
         jdbc.update("DELETE FROM fidju.driver_idempotent_requests");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
+        jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.vehicles");
     }
 
@@ -114,6 +117,7 @@ class PlannedShiftSchemaIntegrationTests {
                         "after_state:jsonb",
                         "before_state:jsonb",
                         "id:uuid",
+                        "note_changed:boolean",
                         "occurred_at:timestamp with time zone",
                         "planned_shift_id:uuid");
         assertThat(jdbc.queryForObject(
@@ -238,6 +242,19 @@ class PlannedShiftSchemaIntegrationTests {
         assertThatCode(() -> insertChange(plannedShift, "CANCELLED", "{}")).doesNotThrowAnyException();
     }
 
+    /** V18 : indicateur « note modifiée » toujours renseigné, et porté seulement par une modification. */
+    @Test
+    void onlyAnUpdateMayBeMarkedNoteChanged() {
+        UUID plannedShift = insertPlannedShift(DRIVER, "2026-11-10T08:00:00Z", "2026-11-10T12:00:00Z", "PLANNED");
+
+        assertThatCode(() -> insertChange(plannedShift, "UPDATED", "{}", true)).doesNotThrowAnyException();
+        assertViolates(() -> insertChange(plannedShift, "CREATED", null, true), "planned_shift_changes_note_changed_ck");
+        assertViolates(() -> insertChange(plannedShift, "CANCELLED", "{}", true), "planned_shift_changes_note_changed_ck");
+        assertThatThrownBy(() -> insertChange(plannedShift, "UPDATED", "{}", null))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("note_changed");
+    }
+
     // ---------------------------------------------------------------- outils
 
     private UUID insertPlannedShift(UUID driver, String startsAt, String endsAt, String status) {
@@ -257,15 +274,20 @@ class PlannedShiftSchemaIntegrationTests {
     }
 
     private void insertChange(UUID plannedShift, String action, String beforeState) {
+        insertChange(plannedShift, action, beforeState, false);
+    }
+
+    private void insertChange(UUID plannedShift, String action, String beforeState, Boolean noteChanged) {
         jdbc.update(
                 "INSERT INTO fidju.planned_shift_changes (id, planned_shift_id, action, actor_id, actor_role,"
-                        + " occurred_at, before_state, after_state)"
-                        + " VALUES (?, ?, ?, ?, 'FLEET_MANAGER', now(), ?::jsonb, '{}'::jsonb)",
+                        + " occurred_at, before_state, after_state, note_changed)"
+                        + " VALUES (?, ?, ?, ?, 'FLEET_MANAGER', now(), ?::jsonb, '{}'::jsonb, ?)",
                 UUID.randomUUID(),
                 plannedShift,
                 action,
                 AUTHOR,
-                beforeState);
+                beforeState,
+                noteChanged);
     }
 
     private void assertJournalPrivileges() {

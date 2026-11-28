@@ -24,6 +24,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 
 /**
@@ -50,9 +51,12 @@ class FleetServiceIntegrationTests {
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
+        jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.vehicles");
     }
 

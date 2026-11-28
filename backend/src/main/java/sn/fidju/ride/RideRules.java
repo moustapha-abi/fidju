@@ -3,6 +3,7 @@ package sn.fidju.ride;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import sn.fidju.account.Role;
 import sn.fidju.ride.HailedRideRequest.PlaceBody;
@@ -12,8 +13,10 @@ import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
 /**
- * Règles de {@code createHailedRide}, {@code createOperatorRide}, {@code listRides} et {@code cancelRide} reprises du
- * contrat (opérations, schémas {@code HailedRideCreate}, {@code OperatorRideCreate}, {@code RideCancellation},
+ * Règles de {@code createHailedRide}, {@code createOperatorRide}, {@code listRides}, {@code cancelRide},
+ * {@code markRideArrived}, {@code startRide} et {@code completeRide} reprises du contrat (opérations, schémas
+ * {@code HailedRideCreate}, {@code OperatorRideCreate}, {@code RideCancellation}, {@code RideTransition},
+ * {@code RideCompletion},
  * {@code Place}, {@code Point}, {@code Ride}) et de l'ADR 0015. Aucun prix, délai, tolérance ni zone n'est fixé ici :
  * le prix vient du module Tarification, la zone de service du module Suivi.
  *
@@ -186,6 +189,48 @@ final class RideRules {
     }
 
     /**
+     * Corps {@code PassengerRideCreate} : {@code priceEstimateId}, {@code pickup}, {@code dropoff} et
+     * {@code paymentMethod} obligatoires (le contrat n'en fixe aucune valeur par défaut) ; {@code paymentMethod} parmi
+     * les valeurs du contrat ; libellés d'au plus 200 caractères. Les messages ne recopient jamais la valeur reçue.
+     *
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur le premier champ en cause
+     */
+    static PassengerRideOrder passengerOrder(PassengerRideRequest body) {
+        if (body == null) {
+            throw RideException.invalid(null, "Corps de requête absent : un objet JSON est attendu.");
+        }
+        if (body.priceEstimateId() == null) {
+            throw RideException.invalid("priceEstimateId", "Le champ priceEstimateId est obligatoire.");
+        }
+        Place pickup = place("pickup", body.pickup());
+        Place dropoff = place("dropoff", body.dropoff());
+        if (body.paymentMethod() == null) {
+            throw RideException.invalid("paymentMethod", "Le champ paymentMethod est obligatoire.");
+        }
+        PaymentMethod paymentMethod;
+        try {
+            paymentMethod = PaymentMethod.valueOf(body.paymentMethod());
+        } catch (IllegalArgumentException e) {
+            throw RideException.invalid(
+                    "paymentMethod", "Le mode de paiement est attendu : CASH, WAVE ou ORANGE_MONEY.");
+        }
+        return new PassengerRideOrder(body.priceEstimateId(), pickup, dropoff, paymentMethod);
+    }
+
+    /**
+     * Forme canonique d'un corps {@code PassengerRideCreate} contrôlé, pour l'idempotence. Seule son empreinte SHA-256
+     * est conservée, jamais cette forme.
+     */
+    static String fingerprint(PassengerRideOrder order) {
+        return new StringBuilder()
+                .append("priceEstimateId=").append(order.priceEstimateId())
+                .append("|pickup=").append(canonical(order.pickup()))
+                .append("|dropoff=").append(canonical(order.dropoff()))
+                .append("|paymentMethod=").append(order.paymentMethod())
+                .toString();
+    }
+
+    /**
      * Forme canonique de la requête de {@code createHailedRide} pour l'idempotence : deux requêtes de même forme sont la
      * même. Seule son empreinte SHA-256 est conservée, jamais cette forme.
      */
@@ -268,8 +313,10 @@ final class RideRules {
 
     /**
      * Rôle sous lequel l'appelant peut annuler la course, selon {@code cancelRide} : l'opérateur annule toutes les
-     * courses, le chauffeur celles qui lui sont attribuées, le passager les siennes. Aucune course n'a encore de compte
-     * passager (L1-RID-01 non réalisée) : un passager n'en annule aucune. Si l'appelant porte plusieurs rôles,
+     * courses, le chauffeur celles qui lui sont attribuées sur le véhicule de la tablette appelante (règle « Tablette
+     * appelante »), le passager les siennes. L'annulation par le passager
+     * n'est pas encore réalisée (suite de L1-RID-01, après {@code createPassengerRide}) : un passager n'en annule
+     * aucune. Si l'appelant porte plusieurs rôles,
      * {@code OPERATOR} l'emporte.
      *
      * @return le rôle retenu pour l'auteur de l'annulation, ou vide si la course est hors du périmètre de l'appelant
@@ -279,7 +326,9 @@ final class RideRules {
         if (reader.roles().contains(Role.OPERATOR)) {
             return Optional.of(Role.OPERATOR);
         }
-        if (reader.roles().contains(Role.DRIVER) && reader.userId().equals(ride.driverId())) {
+        if (reader.roles().contains(Role.DRIVER)
+                && reader.userId().equals(ride.driverId())
+                && reader.isOnCallingVehicle(ride)) {
             return Optional.of(Role.DRIVER);
         }
         return Optional.empty();
@@ -328,6 +377,251 @@ final class RideRules {
                 .append("|position=").append(position == null ? "-" : position.lat() + "," + position.lng())
                 .append("|occurredAt=").append(order.occurredAt() == null ? "-" : order.occurredAt())
                 .toString();
+    }
+
+    /**
+     * Vrai si le chauffeur peut signaler son arrivée au point de prise en charge ({@code markRideArrived}) : depuis
+     * {@code ACCEPTEE} seulement (contrat ; section 6 du dossier : « {@code ACCEPTEE --> SUR_PLACE} ») ; tout autre
+     * statut reçoit {@code 409 INVALID_RIDE_TRANSITION}.
+     */
+    static boolean mayMarkArrived(RideStatus status) {
+        return status == RideStatus.ACCEPTEE;
+    }
+
+    /**
+     * Vrai si le chauffeur peut démarrer la course ({@code startRide}) : depuis {@code SUR_PLACE} seulement (contrat ;
+     * section 6 du dossier : « {@code SUR_PLACE --> EN_COURSE} ») ; tout autre statut reçoit
+     * {@code 409 INVALID_RIDE_TRANSITION}.
+     */
+    static boolean mayStart(RideStatus status) {
+        return status == RideStatus.SUR_PLACE;
+    }
+
+    /**
+     * Vrai si l'appelant est le chauffeur attribué à la course et appelle depuis la tablette de son véhicule (règle
+     * « Tablette appelante », ADR 0040 point 5 : le véhicule vient de la tablette appelante, jamais du corps) ; sinon la
+     * course est rendue comme inconnue ({@code 404 RESOURCE_NOT_FOUND}) par {@code markRideArrived} et
+     * {@code startRide}, qui ne révèlent pas son existence.
+     */
+    static boolean isAssignedDriverOnCallingVehicle(RideReader reader, StoredRide ride) {
+        return reader.roles().contains(Role.DRIVER)
+                && reader.userId().equals(ride.driverId())
+                && reader.isOnCallingVehicle(ride);
+    }
+
+    /**
+     * Corps {@code RideTransition}, facultatif : {@code position} facultative au format {@code Point} ;
+     * {@code occurredAt} facultatif, contrôlé dans son seul format à la lecture du corps. Un corps absent vaut un corps
+     * vide.
+     *
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur {@code position}
+     */
+    static RideTransitionOrder transition(RideTransitionRequest body) {
+        if (body == null) {
+            return RideTransitionOrder.EMPTY;
+        }
+        GeoPoint position = body.position() == null ? null : point("position", body.position());
+        return new RideTransitionOrder(position, truncated(body.occurredAt()));
+    }
+
+    /**
+     * Forme canonique d'une transition du chauffeur pour l'idempotence : la course visée, la tablette appelante, la
+     * position et l'heure du geste (l'opération est ajoutée par {@link RideIdempotency}). La tablette en fait partie,
+     * comme pour {@code submitPositions} : la même clé envoyée depuis une autre tablette est une autre requête,
+     * refusée ({@code 422 IDEMPOTENCY_KEY_REUSED}) au lieu de rejouer une réponse que cette tablette ne doit pas voir
+     * (règle « Tablette appelante », ADR 0040 point 5). Un corps absent et un corps vide sont la même requête. Seule son
+     * empreinte SHA-256 est conservée, jamais cette forme.
+     *
+     * @param tabletId tablette appelante, ou {@code null} si aucune n'est résolue
+     */
+    static String fingerprint(UUID rideId, UUID tabletId, RideTransitionOrder order) {
+        GeoPoint position = order.position();
+        return new StringBuilder()
+                .append("rideId=").append(rideId)
+                .append("|tabletId=").append(tabletId == null ? "-" : tabletId)
+                .append("|position=").append(position == null ? "-" : position.lat() + "," + position.lng())
+                .append("|occurredAt=").append(order.occurredAt() == null ? "-" : order.occurredAt())
+                .toString();
+    }
+
+    /**
+     * Vrai si le chauffeur peut terminer la course ({@code completeRide}) : depuis {@code EN_COURSE} seulement (contrat,
+     * tableau des transitions du tag {@code ride} ; section 6 du dossier : « {@code EN_COURSE --> TERMINEE} ») ; tout
+     * autre statut reçoit {@code 409 INVALID_RIDE_TRANSITION}.
+     */
+    static boolean mayComplete(RideStatus status) {
+        return status == RideStatus.EN_COURSE;
+    }
+
+    /**
+     * Vrai si le chauffeur peut renseigner ou remplacer la destination ({@code setRideDropoff}) : course hélée au
+     * statut {@code EN_COURSE} seulement (contrat : « Pour une course {@code HELEE} au statut {@code EN_COURSE} » ;
+     * « Peut être rappelée tant que la course est {@code EN_COURSE} » ; « Autre origine : {@code 409
+     * DROPOFF_NOT_EDITABLE} »). Le contrat ne dit pas le code d'une course hélée hors {@code EN_COURSE} : même refus,
+     * le plus proche (question ouverte, voir le compte rendu de L1-RID-03).
+     */
+    static boolean mayEditDropoff(StoredRide ride) {
+        return ride.origin() == RideOrigin.HELEE && ride.status() == RideStatus.EN_COURSE;
+    }
+
+    /**
+     * Corps {@code RideDropoffUpdate}, obligatoire : {@code dropoff} obligatoire au format {@code Place} (point
+     * obligatoire, libellé d'au plus 200 caractères) ; {@code occurredAt} facultatif, contrôlé dans son seul format à
+     * la lecture du corps.
+     *
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur le premier champ en cause
+     */
+    static RideDropoffOrder dropoffUpdate(RideDropoffRequest body) {
+        if (body == null) {
+            throw RideException.invalid("dropoff", "Le champ dropoff est obligatoire.");
+        }
+        return new RideDropoffOrder(place("dropoff", body.dropoff()), truncated(body.occurredAt()));
+    }
+
+    /**
+     * Forme canonique d'une destination donnée pour l'idempotence : la course visée, la tablette appelante (comme
+     * {@link #fingerprint(UUID, UUID, RideTransitionOrder)}, ADR 0040 point 5), la destination et l'heure du geste.
+     * Seule son empreinte SHA-256 est conservée, jamais cette forme.
+     *
+     * @param tabletId tablette appelante, ou {@code null} si aucune n'est résolue
+     */
+    static String fingerprint(UUID rideId, UUID tabletId, RideDropoffOrder order) {
+        return new StringBuilder()
+                .append("rideId=").append(rideId)
+                .append("|tabletId=").append(tabletId == null ? "-" : tabletId)
+                .append("|dropoff=").append(canonical(order.dropoff()))
+                .append("|occurredAt=").append(order.occurredAt() == null ? "-" : order.occurredAt())
+                .toString();
+    }
+
+    /**
+     * Vrai si la fin de course exige une destination dans le corps ({@code completeRide} : « Pour une course hélée sans
+     * destination, {@code dropoff} est obligatoire », {@code 422 DROPOFF_REQUIRED}) : course hélée sans destination
+     * enregistrée, corps sans destination.
+     */
+    static boolean completionNeedsDropoff(StoredRide ride, RideCompletionOrder order) {
+        return ride.origin() == RideOrigin.HELEE && ride.dropoff() == null && order.dropoff() == null;
+    }
+
+    /**
+     * Vrai si la course terminée passe aussitôt à {@code PAYEE}, sans paiement : montant dû nul (contrat, tag
+     * {@code payment} et opération {@code completeRide} : « Si le montant dû est nul, la course passe aussitôt à
+     * {@code PAYEE} »). Le montant dû est le prix annoncé moins la réduction, fixés à la création de la course
+     * (contrainte rides_amounts_ck, V10) ; aucune valeur n'est fixée ici.
+     */
+    static boolean isSettledAtCompletion(StoredRide ride) {
+        return ride.amountDueXof() == 0L;
+    }
+
+    /** Vrai pour un mode de paiement mobile : {@code WAVE}, ou {@code ORANGE_MONEY} (lot 2, modélisé). */
+    static boolean isMobilePayment(PaymentMethod method) {
+        return method == PaymentMethod.WAVE || method == PaymentMethod.ORANGE_MONEY;
+    }
+
+    /**
+     * Échéance du paiement mobile d'une course qui passe à {@code TERMINEE} (contrat, opération {@code completeRide} et
+     * description du tag {@code payment}, « Délai d'attente jamais saisi » ; ADR 0009 et 0061) : heure de fin de
+     * course + délai d'attente en vigueur à cet instant, si, et seulement si, le mode de paiement prévu est mobile, le
+     * montant dû n'est pas nul (course réglée d'office, {@link #isSettledAtCompletion}) et un délai a été saisi.
+     * Aucune valeur par défaut : sans délai, {@code null}. Calculée une seule fois, à la fin de course ; un
+     * changement ultérieur du délai ne la modifie pas, et la première saisie ne la pose pas après coup.
+     *
+     * @param ride course avant sa fin ({@code EN_COURSE}) : mode de paiement prévu et montant dû, fixés à la création
+     * @param timeoutSeconds délai d'attente en vigueur à l'instant de la fin de course, vide s'il n'a jamais été saisi
+     * @param completedAt heure du serveur de la fin de course
+     * @return l'échéance, ou {@code null} si la course n'en a pas
+     */
+    static Instant mobilePaymentDeadline(StoredRide ride, OptionalInt timeoutSeconds, Instant completedAt) {
+        if (!isMobilePayment(ride.paymentMethod()) || isSettledAtCompletion(ride) || timeoutSeconds.isEmpty()) {
+            return null;
+        }
+        return completedAt.plusSeconds(timeoutSeconds.getAsInt());
+    }
+
+    /**
+     * Corps {@code RideCompletion}, facultatif : {@code dropoff} facultatif au format {@code Place} (point obligatoire
+     * s'il est donné, libellé d'au plus 200 caractères) ; {@code position} facultative au format {@code Point} ;
+     * {@code occurredAt} facultatif, contrôlé dans son seul format à la lecture du corps. Un corps absent vaut un corps
+     * vide.
+     *
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur le premier champ en cause
+     */
+    static RideCompletionOrder completion(RideCompletionRequest body) {
+        if (body == null) {
+            return RideCompletionOrder.EMPTY;
+        }
+        Place dropoff = dropoff(body.dropoff());
+        GeoPoint position = body.position() == null ? null : point("position", body.position());
+        return new RideCompletionOrder(dropoff, position, truncated(body.occurredAt()));
+    }
+
+    /**
+     * Forme canonique d'une fin de course pour l'idempotence : la course visée, la tablette appelante (comme
+     * {@link #fingerprint(UUID, UUID, RideTransitionOrder)}, ADR 0040 point 5), la destination, la position et l'heure
+     * du geste (l'opération est ajoutée par {@link RideIdempotency}). Un corps absent et un corps vide sont la même
+     * requête. Seule son empreinte SHA-256 est conservée, jamais cette forme.
+     *
+     * @param tabletId tablette appelante, ou {@code null} si aucune n'est résolue
+     */
+    static String fingerprint(UUID rideId, UUID tabletId, RideCompletionOrder order) {
+        GeoPoint position = order.position();
+        return new StringBuilder()
+                .append("rideId=").append(rideId)
+                .append("|tabletId=").append(tabletId == null ? "-" : tabletId)
+                .append("|dropoff=").append(order.dropoff() == null ? "-" : canonical(order.dropoff()))
+                .append("|position=").append(position == null ? "-" : position.lat() + "," + position.lng())
+                .append("|occurredAt=").append(order.occurredAt() == null ? "-" : order.occurredAt())
+                .toString();
+    }
+
+    /**
+     * Vrai si une course au statut donné peut basculer chez l'opérateur : depuis {@code RECHERCHE} seulement (section 6
+     * du dossier : « {@code RECHERCHE --> DISPATCH_OPERATEUR} »). Une course déjà attribuée, annulée ou déjà chez
+     * l'opérateur ne bascule pas.
+     */
+    static boolean mayHandOverToOperator(RideStatus status) {
+        return status == RideStatus.RECHERCHE;
+    }
+
+    /**
+     * Vrai si une course au statut donné peut être acceptée par le chauffeur à qui elle est proposée (attribution
+     * automatique, L1-DSP-01) : depuis {@code RECHERCHE} seulement (section 6 du dossier : « {@code RECHERCHE -->
+     * ACCEPTEE} »).
+     */
+    static boolean mayBeAcceptedByDriver(RideStatus status) {
+        return status == RideStatus.RECHERCHE;
+    }
+
+    /**
+     * Vrai si une course au statut donné attend une attribution par l'opérateur ({@code assignRideManually}) :
+     * {@code DISPATCH_OPERATEUR} seulement ; tout autre statut reçoit {@code 409 RIDE_NOT_AWAITING_OPERATOR}.
+     */
+    static boolean isAwaitingOperator(RideStatus status) {
+        return status == RideStatus.DISPATCH_OPERATEUR;
+    }
+
+    /**
+     * Corps {@code ManualAssignment} : {@code driverId} obligatoire (UUID, contrôlé à la lecture du corps).
+     *
+     * @return le chauffeur choisi
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur le corps ou sur {@code driverId}
+     */
+    static UUID manualAssignment(ManualAssignmentRequest body) {
+        if (body == null) {
+            throw RideException.invalid(null, "Corps de requête absent : un objet JSON est attendu.");
+        }
+        if (body.driverId() == null) {
+            throw RideException.invalid("driverId", "Le champ driverId est obligatoire.");
+        }
+        return body.driverId();
+    }
+
+    /**
+     * Forme canonique d'une attribution manuelle pour l'idempotence : la course visée et le chauffeur choisi. Seule son
+     * empreinte SHA-256 est conservée.
+     */
+    static String assignmentFingerprint(UUID rideId, UUID driverId) {
+        return "rideId=" + rideId + "|driverId=" + driverId;
     }
 
     /**

@@ -17,7 +17,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -34,6 +36,7 @@ import sn.fidju.account.security.TestTokens;
 class PositionWithoutBatchSizeIntegrationTests {
 
     private static final UUID VEHICLE = UUID.fromString("0190d0a0-0000-7000-8000-000000000be1");
+    private static final UUID TABLET = UUID.fromString("0190d0a0-0000-7000-8000-000000000bf1");
 
     @Autowired
     private MockMvc mvc;
@@ -48,7 +51,11 @@ class PositionWithoutBatchSizeIntegrationTests {
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
+        jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
+        jdbc.update("DELETE FROM fidju.tablets WHERE id = ?", TABLET);
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings WHERE vehicle_id = ?", VEHICLE);
         jdbc.update("DELETE FROM fidju.vehicles WHERE id = ?", VEHICLE);
     }
 
@@ -58,6 +65,7 @@ class PositionWithoutBatchSizeIntegrationTests {
         UUID shift = UUID.randomUUID();
         jdbc.update("INSERT INTO fidju.vehicles (id, plate_number, model, seat_capacity, odometer_km, status,"
                 + " created_at) VALUES (?, 'ZG-TRK-9', 'Bajaj RE', 3, 0, 'ACTIVE', now())", VEHICLE);
+        TestTablets.insert(jdbc, TABLET, VEHICLE);
         jdbc.update("INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km)"
                 + " VALUES (?, ?, ?, 'OPEN', now() - interval '1 hour', 0)", shift, driver, VEHICLE);
         Instant recordedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).minusSeconds(60);
@@ -66,7 +74,7 @@ class PositionWithoutBatchSizeIntegrationTests {
 
         assertThatThrownBy(() -> mvc.perform(post("/api/v1/tracking/positions")
                         .header(HttpHeaders.AUTHORIZATION,
-                                TestTokens.token("fidju-driver-app", "DRIVER").subject(driver.toString()).bearer())
+                                TestTokens.driverOn(TABLET).subject(driver.toString()).bearer())
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body)))

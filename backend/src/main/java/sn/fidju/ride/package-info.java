@@ -2,26 +2,81 @@
  * Module Courses : courses, cycle de statuts, événements de course.
  *
  * <p>Réalisé : course hélée ({@code POST /api/v1/driver/hailed-rides}, L1-RID-03, partie 1), course saisie par
- * l'opérateur ({@code POST /api/v1/operator/rides}, L1-RID-02, partie 2), annulation avec motif
- * ({@code POST /api/v1/rides/{rideId}/cancel}, L1-RID-04, partie 1), consultation d'une course
- * ({@code GET /api/v1/rides/{rideId}}) et liste des courses ({@code GET /api/v1/rides}). Chaque transition de statut,
- * création comprise, écrit une ligne du journal des événements de course (table {@code ride_events}, en ajout seul) et
- * publie {@link sn.fidju.ride.RideStatusChanged}.
+ * l'opérateur ({@code POST /api/v1/operator/rides}, L1-RID-02, partie 2), course commandée depuis l'app passager
+ * ({@code POST /api/v1/rides}, {@code createPassengerRide}, L1-RID-01, partie « cœur » : compte du passager sur la
+ * course, migration V39), annulation avec motif
+ * ({@code POST /api/v1/rides/{rideId}/cancel}, L1-RID-04, partie 1), arrivée au point de prise en charge et démarrage
+ * de la course par le chauffeur ({@code POST /api/v1/rides/{rideId}/arrive} et {@code POST /api/v1/rides/{rideId}/start},
+ * L1-RID-04, partie 3a), fin de course par le chauffeur ({@code POST /api/v1/rides/{rideId}/complete}, L1-RID-04,
+ * partie 3b : passage aussitôt à {@code PAYEE} si le montant dû est nul), consultation d'une course
+ * ({@code GET /api/v1/rides/{rideId}}), journal de ses transitions ({@code GET /api/v1/rides/{rideId}/events}) et liste des
+ * courses ({@code GET /api/v1/rides}), y compris en rôle {@code PASSENGER} (L1-RID-01, partie « lecture » : le passager
+ * ne lit que les courses de son compte, en vue minimisée, et reçoit {@code 404} pour toute autre) ; bascule en dispatch
+ * opérateur, file des demandes sans chauffeur ({@code GET /api/v1/dispatch/unassigned-rides}) et attribution manuelle
+ * ({@code PUT /api/v1/dispatch/rides/{rideId}/assignment}) (L1-DSP-02, partie 1) ; liste des repères locaux
+ * ({@code GET /api/v1/places/landmarks}, L1-RID-02, partie 4a : table {@code landmarks} en lecture seule, remplie par
+ * la migration V20). Chaque transition de statut,
+ * création comprise, écrit une ligne du journal des événements de course (table {@code ride_events}, en ajout seul),
+ * publie {@link sn.fidju.ride.RideStatusChanged} et, après validation de la transaction, le message
+ * {@code RIDE_STATUS_CHANGED} sur {@code /topic/fleet/rides} (L1-RID-04, {@code docs/api/websocket.md}, section 3.2 ;
+ * {@link sn.fidju.ride.RideRealtimeMessages}). La destination d'une course hélée en cours ({@code setRideDropoff},
+ * L1-RID-03) n'est pas une transition : ni ligne de journal ni {@link sn.fidju.ride.RideStatusChanged}, mais
+ * {@code revision} avance et le message {@code RIDE_UPDATED} ({@code changes = ["dropoff"]}) part sur le même sujet.
  *
  * <p>API publique : l'événement {@link sn.fidju.ride.RideStatusChanged} et ses types ({@link sn.fidju.ride.RideStatus},
- * {@link sn.fidju.ride.RideOrigin}), selon {@code docs/conception/evenements-modules.md}, section 3.6. Dépôt, service,
- * contrôleur, règles, idempotence et corps de requête et de réponse restent en visibilité package.
+ * {@link sn.fidju.ride.RideOrigin}), selon {@code docs/conception/evenements-modules.md}, section 3.6 ; la bascule en
+ * dispatch opérateur ({@link sn.fidju.ride.RideAssignment#handOverToOperator}) et l'attribution au chauffeur qui accepte une
+ * proposition ({@link sn.fidju.ride.RideAssignment#assign}, {@code RECHERCHE} → {@code ACCEPTEE}, auteur le chauffeur,
+ * L1-DSP-01, partie 4b), appelées par le module {@code dispatch} ;
+ * la course à payer, verrouillée, et le passage à {@code PAYEE} sur un paiement réussi
+ * ({@link sn.fidju.ride.RidePaymentUpdates}), appelés par le module {@code payment} dans sa transaction (L1-PAY-01,
+ * partie 1 : prix final, heure du paiement et dernier paiement, colonnes de la migration V21) ; les courses
+ * {@code TERMINEE} sans paiement réussi ({@link sn.fidju.ride.RideQueries#findUnpaidRides}), lues par le module
+ * {@code payment} pour la liste « Courses non payées » ({@code listUnpaidRides}, L1-PAY-02, partie 1), dans la vue
+ * {@code Ride} de {@code getRide} ; le statut et le départ d'une course
+ * ({@link sn.fidju.ride.RideQueries#findSearch}, lus par le module {@code dispatch} pour chercher un chauffeur, L1-DSP-01,
+ * partie 4a) ; ce qu'une proposition montre au chauffeur ({@link sn.fidju.ride.RideQueries#findOffered}) et la course
+ * vue par son chauffeur ({@link sn.fidju.ride.RideQueries#findForDriver}, pour le rejeu d'une acceptation, partie 4b) ;
+ * le statut et les personnes d'une course
+ * ({@link sn.fidju.ride.RideQueries#findParties}, identifiants seulement), lus par le module {@code safety}
+ * ({@code triggerSafetyAlert}, L1-SAF-01, partie 1 ; le compte passager y vaut {@code null} pour une course hélée ou
+ * saisie par l'opérateur).
+ * Implémente les SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur) et
+ * {@link sn.fidju.driver.ShiftRideStatistics} (courses d'un service pour son récapitulatif : terminées ou payées par
+ * origine, annulées, terminées sans paiement réussi) du module Chauffeurs.
+ * Implémente aussi la SPI {@link sn.fidju.tracking.VehiclePositionObserver} du module Suivi : {@code DRIVER_POSITION}
+ * sur {@code /topic/rides/{rideId}/driver-position} (L1-RID-04, partie position du chauffeur), pour la course
+ * {@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE} du service qui envoie la position, avec le temps d'arrivée
+ * estimé au départ ({@code pickupEtaSeconds}, {@link sn.fidju.tracking.RoutingService}) de {@code ACCEPTEE} à
+ * {@code SUR_PLACE} seulement, {@code null} si l'itinéraire n'est pas calculable ; ni vitesse, ni précision, ni
+ * identifiant du service ; rien avant l'acceptation, rien après la fin. Implémente enfin la SPI
+ * {@link sn.fidju.account.RideRealtimeAccess} du module Comptes : autorisation de cet abonnement STOMP (le passager de
+ * la course seulement, de {@code ACCEPTEE} à {@code EN_COURSE} ; le personnel du back-office pour toute course
+ * existante).
+ * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *
- * <p>Pas encore : commande depuis l'app passager ({@code createPassengerRide}, L1-RID-01) et lien d'une course à un
- * compte passager, destination et fin de course ({@code setRideDropoff}, {@code completeRide}), attribution
- * (L1-DSP-01 : une course saisie par l'opérateur reste en {@code RECHERCHE}), SMS au client (L1-NOT-01), messages
- * WebSocket, information du passager et du chauffeur à l'annulation, autres transitions, codes promotionnels (L1-PRC-02,
- * dont la libération à l'annulation), API publique {@code RideQueries}.
+ * <p>Échéance du paiement mobile (L1-PAY-02, partie 4, migration V43) : à {@code completeRide}, une course dont le mode
+ * prévu est mobile ({@code WAVE}, {@code ORANGE_MONEY}) et dont le montant dû n'est pas nul reçoit
+ * {@code mobilePaymentDeadlineAt} = heure de fin de course + délai d'attente en vigueur à cet instant
+ * ({@link sn.fidju.ride.RideRules#mobilePaymentDeadline}) ; sans délai saisi, elle reste {@code null}, et la première
+ * saisie ne la pose jamais après coup. Le délai est lu par la SPI {@link sn.fidju.ride.MobilePaymentTimeouts}, que le
+ * module {@code payment} implémente : {@code payment} dépend déjà de {@code ride}, la dépendance inverse est interdite,
+ * donc l'interface vit dans {@code ride} (comme les SPI de {@code driver}) et aucun cycle n'apparaît.
+ *
+ * <p>Pas encore : annulation de la course par le passager ({@code cancelRide} en rôle {@code PASSENGER},
+ * suite de L1-RID-01), échéance du paiement mobile à la
+ * message {@code PAYMENT_AWAITED} à la fin de course (L1-PAY-02), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
+ * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_TIMEOUT}, destination
+ * {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
+ * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), autres
+ * lectures de l'API publique {@code RideQueries} (données du reçu, contact du client), recherche
+ * de lieux ({@code searchPlaces}, qui attend le géocodeur auto-hébergé), contrôle du
+ * {@code landmarkId} d'un lieu de course.
  *
  * <p>Dépend, par leur API publique, des modules Comptes (rôles du contrat), Chauffeurs ({@code ShiftQueries} : service
- * ouvert, verrouillé), Flotte (résumé du véhicule), Tarification (tarif en vigueur, ADR 0007 ; contrôle d'une
- * estimation, {@code PriceEstimates}) et Suivi (zone de service), et du paquet technique partagé
- * ({@code docs/conception/evenements-modules.md}, section 2).
+ * ouvert, verrouillé ; {@code DriverAvailability} : chauffeur disponible, verrouillé), Flotte (résumé du véhicule),
+ * Tarification (tarif en vigueur, ADR 0007 ; contrôle d'une estimation, {@code PriceEstimates}) et Suivi (zone de
+ * service), et du paquet technique partagé ({@code docs/conception/evenements-modules.md}, section 2).
  */
 @ApplicationModule(
         displayName = "Courses",

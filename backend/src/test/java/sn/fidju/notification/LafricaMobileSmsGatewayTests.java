@@ -1,0 +1,311 @@
+package sn.fidju.notification;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.LoggerContext;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import sn.fidju.account.LoginCode;
+import sn.fidju.shared.Language;
+import sn.fidju.shared.PhoneNumber;
+
+/**
+ * Adaptateur LAfricaMobile contre un faux serveur HTTP local (serveur du JDK) : corps JSON envoyé, réponses, échecs, et
+ * absence du code, du numéro en clair et du mot de passe dans les journaux (même en {@code DEBUG}) et dans les
+ * exceptions. Sans contexte Spring, sans appel réseau réel.
+ */
+@ExtendWith(OutputCaptureExtension.class)
+class LafricaMobileSmsGatewayTests {
+
+    private static final String ACCOUNT = "compte-factice";
+    private static final String PASSWORD = "mot-de-passe-factice-7731";
+    private static final String CODE = "90817263";
+    private static final String NUMBER = "+221770000301";
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private final List<Received> received = new CopyOnWriteArrayList<>();
+    private final AtomicInteger status = new AtomicInteger(200);
+    private volatile String responseBody = "12345666";
+    private volatile long delayMillis = 0;
+
+    private HttpServer server;
+    private Level rootLevel;
+
+    private record Received(String method, String contentType, String body) {}
+
+    @BeforeEach
+    void startServer() throws Exception {
+        LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+        rootLevel = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).getLevel();
+        context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).setLevel(Level.DEBUG);
+
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/api", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            received.add(new Received(
+                    exchange.getRequestMethod(), exchange.getRequestHeaders().getFirst("Content-Type"), body));
+            if (delayMillis > 0) {
+                try {
+                    Thread.sleep(delayMillis);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            byte[] bytes = responseBody.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/plain");
+            exchange.sendResponseHeaders(status.get(), bytes.length == 0 ? -1 : bytes.length);
+            if (bytes.length > 0) {
+                exchange.getResponseBody().write(bytes);
+            }
+            exchange.close();
+        });
+        server.start();
+    }
+
+    @AfterEach
+    void stopServer() {
+        server.stop(0);
+        ((LoggerContext) LoggerFactory.getILoggerFactory())
+                .getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)
+                .setLevel(rootLevel);
+    }
+
+    private String apiUrl() {
+        return "http://127.0.0.1:" + server.getAddress().getPort() + "/api";
+    }
+
+    private static LafricaMobileProperties properties(String apiUrl, Duration readTimeout) {
+        return new LafricaMobileProperties(apiUrl, ACCOUNT, PASSWORD, "Fidju", Duration.ofSeconds(2), readTimeout);
+    }
+
+    private LafricaMobileSmsGateway gateway(String apiUrl, Duration readTimeout) {
+        LafricaMobileProperties properties = properties(apiUrl, readTimeout);
+        return new LafricaMobileSmsGateway(
+                LafricaMobileSmsConfiguration.restClient(properties), URI.create(apiUrl), properties);
+    }
+
+    private LafricaMobileSmsGateway gateway() {
+        return gateway(apiUrl(), Duration.ofSeconds(5));
+    }
+
+    private void send(LafricaMobileSmsGateway gateway) {
+        gateway.sendLoginCode(PhoneNumber.of(NUMBER), new LoginCode(CODE), Language.FR);
+    }
+
+    @Test
+    void sendsTheExpectedJsonBody() throws Exception {
+        send(gateway());
+
+        assertThat(received).hasSize(1);
+        Received request = received.get(0);
+        assertThat(request.method()).isEqualTo("POST");
+        assertThat(request.contentType()).startsWith("application/json");
+        Map<String, String> body = JSON.readValue(request.body(), new TypeReference<>() {});
+        // Exactement ces cinq champs : ni ret_url ni ret_id (pas d'accusé de réception dans cette version).
+        assertThat(body)
+                .containsOnlyKeys("accountid", "password", "sender", "text", "to")
+                .containsEntry("accountid", ACCOUNT)
+                .containsEntry("password", PASSWORD)
+                .containsEntry("sender", "Fidju")
+                .containsEntry("to", NUMBER)
+                .containsEntry("text", "Votre code FIDJU : " + CODE + ". Ne le donnez a personne.");
+        assertThat(SmsAlphabet.isSendable(body.get("text"))).isTrue();
+    }
+
+    @Test
+    void senderComesFromTheProperties() throws Exception {
+        LafricaMobileProperties properties = new LafricaMobileProperties(
+                apiUrl(), ACCOUNT, PASSWORD, "Autre", Duration.ofSeconds(2), Duration.ofSeconds(5));
+        new LafricaMobileSmsGateway(
+                        LafricaMobileSmsConfiguration.restClient(properties), URI.create(apiUrl()), properties)
+                .sendLoginCode(PhoneNumber.of(NUMBER), new LoginCode(CODE), null);
+
+        Map<String, String> body = JSON.readValue(received.get(0).body(), new TypeReference<>() {});
+        assertThat(body).containsEntry("sender", "Autre");
+    }
+
+    @Test
+    void numericIdentifierIsASuccessAndOnlyTheMaskedNumberAndTheIdentifierAreLogged(CapturedOutput output) {
+        responseBody = "12345666\n";
+
+        assertThatCode(() -> send(gateway())).doesNotThrowAnyException();
+
+        assertThat(output.getAll()).contains("12345666").contains("+22177*****01");
+        assertNothingSensitive(output.getAll());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 403, 404, 429, 500, 502, 503, 301, 302})
+    void anyNon2xxStatusIsAFailure(int httpStatus, CapturedOutput output) {
+        status.set(httpStatus);
+
+        assertFailure(() -> send(gateway()), output);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "OK", "ERROR", "-12", "12.5", "123abc", "{\"id\": 12345}", "12345 12345"})
+    void aBodyWithoutANumericIdentifierIsAFailure(String body, CapturedOutput output) {
+        responseBody = body;
+
+        assertFailure(() -> send(gateway()), output);
+    }
+
+    @Test
+    void aVeryLongBodyIsAFailureAndIsNotRepeated(CapturedOutput output) {
+        responseBody = "1".repeat(10_000);
+
+        assertFailure(() -> send(gateway()), output);
+        assertThat(output.getAll()).doesNotContain("1".repeat(100));
+    }
+
+    @Test
+    void aResponseBodyThatEchoesSecretsDoesNotLeak(CapturedOutput output) {
+        status.set(500);
+        responseBody = "erreur pour " + NUMBER + " code " + CODE + " mot de passe " + PASSWORD;
+
+        assertFailure(() -> send(gateway()), output);
+        assertThat(output.getAll()).doesNotContain("erreur pour");
+    }
+
+    @Test
+    void aSlowServerIsAFailure(CapturedOutput output) {
+        delayMillis = 1_500;
+
+        assertFailure(() -> send(gateway(apiUrl(), Duration.ofMillis(300))), output);
+    }
+
+    @Test
+    void aRefusedConnectionIsAFailure(CapturedOutput output) {
+        String url = apiUrl();
+        server.stop(0);
+
+        assertFailure(() -> send(gateway(url, Duration.ofSeconds(2))), output);
+    }
+
+    @Test
+    void springClientDebugLogsNeverShowTheBodySecrets(CapturedOutput output) {
+        LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+        context.getLogger("org.springframework.web.client").setLevel(Level.TRACE);
+        context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).setLevel(Level.TRACE);
+        try {
+            send(gateway());
+        } finally {
+            context.getLogger("org.springframework.web.client").setLevel(null);
+        }
+
+        // Preuve positive : le journal DEBUG du client (DefaultRestClient, « Writing [corps] as ... ») est écrit, et
+        // le corps y figure sous sa forme masquée.
+        assertThat(output.getAll()).contains("Payload[masqué]");
+        assertNothingSensitive(output.getAll());
+        assertThat(output.getAll()).doesNotContain(ACCOUNT).doesNotContain("Ne le donnez a personne");
+    }
+
+    @Test
+    void propertiesToStringNeverShowsThePasswordNorTheAccount() {
+        String text = properties("https://exemple.invalid/api", Duration.ofSeconds(5)).toString();
+
+        assertThat(text).doesNotContain(PASSWORD).doesNotContain(ACCOUNT).contains("password=***").contains("Fidju");
+        assertThat(new LafricaMobileProperties(null, null, null, null, null, null).toString())
+                .contains("password=absent");
+    }
+
+    // --- SMS de course (L1-NOT-01, partie 3)
+
+    private static final String RIDE_TEXT = "Course acceptee. Votre chauffeur est en route.";
+
+    private void sendRideStep(LafricaMobileSmsGateway gateway) {
+        gateway.sendRideStep(PhoneNumber.of(NUMBER), RIDE_TEXT);
+    }
+
+    private static void assertNoNumberNoText(String text) {
+        assertThat(text).doesNotContain(NUMBER).doesNotContain("770000301").doesNotContain(RIDE_TEXT).doesNotContain(PASSWORD);
+    }
+
+    @Test
+    void rideStepSendsTheTextAndTheNumberAndLogsNeitherInClear(CapturedOutput output) throws Exception {
+        sendRideStep(gateway());
+
+        assertThat(received).hasSize(1);
+        Map<String, String> body = JSON.readValue(received.get(0).body(), new TypeReference<>() {});
+        assertThat(body)
+                .containsOnlyKeys("accountid", "password", "sender", "text", "to")
+                .containsEntry("sender", "Fidju")
+                .containsEntry("to", NUMBER)
+                .containsEntry("text", RIDE_TEXT);
+        assertThat(output.getAll()).contains("+22177*****01").contains("12345666");
+        assertNoNumberNoText(output.getAll());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 500, 503, 302})
+    void rideStepNon2xxIsAFailureWithoutNumberNorText(int httpStatus, CapturedOutput output) {
+        status.set(httpStatus);
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> sendRideStep(gateway()));
+
+        assertThat(thrown).isInstanceOf(SmsDeliveryException.class).hasMessage(SmsDeliveryException.MESSAGE);
+        assertThat(thrown.getCause()).isNull();
+        assertNoNumberNoText(output.getAll());
+    }
+
+    @Test
+    void rideStepSlowServerIsAFailureWithoutNumberNorText(CapturedOutput output) {
+        delayMillis = 1_500;
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> sendRideStep(gateway(apiUrl(), Duration.ofMillis(300))));
+
+        assertThat(thrown).isInstanceOf(SmsDeliveryException.class).hasMessage(SmsDeliveryException.MESSAGE);
+        assertNoNumberNoText(output.getAll());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Course acceptée.", "Votre tricycle est là", "Prix 100 €", "x[y]"})
+    void rideStepTextOutsideTheAlphabetIsRefusedBeforeAnyHttpCall(String text, CapturedOutput output) {
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> gateway().sendRideStep(PhoneNumber.of(NUMBER), text));
+
+        assertThat(thrown).isInstanceOf(IllegalStateException.class);
+        assertThat(received).isEmpty();
+        assertThat(output.getAll()).doesNotContain(text).doesNotContain(NUMBER);
+    }
+
+    private void assertFailure(Runnable call, CapturedOutput output) {
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(call::run);
+
+        assertThat(thrown).isInstanceOf(SmsDeliveryException.class).hasMessage(SmsDeliveryException.MESSAGE);
+        assertThat(thrown.getCause()).isNull();
+        StringWriter trace = new StringWriter();
+        thrown.printStackTrace(new PrintWriter(trace));
+        assertNothingSensitive(trace.toString());
+        assertNothingSensitive(output.getAll());
+    }
+
+    private static void assertNothingSensitive(String text) {
+        assertThat(text).doesNotContain(CODE).doesNotContain(NUMBER).doesNotContain(PASSWORD);
+    }
+}

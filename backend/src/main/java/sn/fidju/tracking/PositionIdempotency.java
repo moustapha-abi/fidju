@@ -38,8 +38,8 @@ import sn.fidju.tracking.TrackingIdempotentRequestRepository.StoredResponse;
  *
  * <p>Les refus {@code IDEMPOTENCY_REQUEST_IN_PROGRESS} et {@code IDEMPOTENCY_KEY_REUSED} ne sont pas mémorisés. La
  * réponse mémorisée ne contient aucune coordonnée (seulement des compteurs, des rangs et des motifs) et aucun secret ;
- * l'empreinte du corps est un SHA-256, pas le corps. Durée de conservation des clés : question ouverte du contrat, aucune
- * purge.
+ * l'empreinte du corps est un SHA-256, pas le corps. Conservation : 30 jours après la création, puis
+ * suppression (ADR 0047, point 6), par {@link TrackingIdempotentResponsePurge}.
  */
 @Component
 class PositionIdempotency {

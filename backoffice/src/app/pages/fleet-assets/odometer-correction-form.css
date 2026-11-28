@@ -1,0 +1,86 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Récapitulatif du relevé (charte §5) : libellé à gauche, valeur en gras à droite. */
+.recap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+}
+
+.recap-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.recap dt {
+  flex: 0 0 auto;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.recap dd {
+  min-width: 0;
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+/* Ancienne valeur, qui sera invalidée : barrée, en texte secondaire (6,0:1 sur #F4F5F0). */
+.recap dd.old-value {
+  color: var(--fj-text-secondary);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+
+.km-input {
+  max-width: 220px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.confirm-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+/* Titre qui reçoit le focus au passage à la confirmation, pour l'annoncer ; pas un contrôle. */
+.confirm-title:focus {
+  outline: none;
+}
+
+.reason-label {
+  margin: 0;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+/* Motif libre : retours à la ligne gardés, coupure n'importe où. */
+.reason-text {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.form .alert {
+  margin: 0;
+}

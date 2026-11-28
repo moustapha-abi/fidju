@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.lang.reflect.RecordComponent;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.Period;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
@@ -15,8 +18,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.access.AccessDeniedException;
+import sn.fidju.account.DirectoryUser;
+import sn.fidju.account.Role;
 import sn.fidju.fleet.Vehicle;
 import sn.fidju.fleet.VehicleStatus;
+import sn.fidju.shared.PhoneNumber;
 
 /** Règles du planning, curseur, rôle de l'auteur et entité, sans base ni contexte Spring. */
 class PlannedShiftRulesTests {
@@ -81,15 +87,87 @@ class PlannedShiftRulesTests {
     }
 
     @Test
-    void onlyAPlannedSlotIsEditable() {
-        assertThatCode(() -> PlannedShiftRules.requireEditable(PlannedShiftStatus.PLANNED)).doesNotThrowAnyException();
+    void onlyAPlannedSlotWhoseStartIsNotReachedIsEditable() {
+        // ADR 0038, point 1 : PLANNED et début encore postérieur à l'heure du cœur.
+        assertThatCode(() -> PlannedShiftRules.requireUpcoming(PlannedShiftStatus.PLANNED, TEN, NINE))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> PlannedShiftRules.requireUpcoming(PlannedShiftStatus.PLANNED, TEN, TEN.minusMillis(1)))
+                .doesNotThrowAnyException();
+        // Début atteint à la milliseconde près, commencé, ou passé (exposé MISSED).
+        for (Instant now : List.of(TEN, TEN.plusMillis(1), TEN.plusSeconds(86_400))) {
+            assertThatThrownBy(() -> PlannedShiftRules.requireUpcoming(PlannedShiftStatus.PLANNED, TEN, now))
+                    .isInstanceOfSatisfying(DriverException.class, e -> {
+                        assertThat(e.code()).isEqualTo(DriverErrorCode.PLANNED_SHIFT_NOT_EDITABLE);
+                        assertThat(e.code().httpStatus()).isEqualTo(409);
+                        assertThat(e.getMessage()).contains("début de ce créneau est atteint");
+                    });
+        }
+        // Annulé (deuxième annulation comprise, ADR 0038, point 2) ou rattaché à un service, même à venir.
         for (PlannedShiftStatus status : Set.of(PlannedShiftStatus.CANCELLED, PlannedShiftStatus.STARTED)) {
-            assertThatThrownBy(() -> PlannedShiftRules.requireEditable(status))
+            assertThatThrownBy(() -> PlannedShiftRules.requireUpcoming(status, TEN, NINE))
                     .isInstanceOfSatisfying(DriverException.class, e -> {
                         assertThat(e.code()).isEqualTo(DriverErrorCode.PLANNED_SHIFT_NOT_EDITABLE);
                         assertThat(e.code().httpStatus()).isEqualTo(409);
                     });
         }
+    }
+
+    @Test
+    void aStartThatIsNotAfterTheCoreTimeIsInThePast() {
+        assertThatCode(() -> PlannedShiftRules.requireStartInFuture(TEN, NINE)).doesNotThrowAnyException();
+        assertThatCode(() -> PlannedShiftRules.requireStartInFuture(TEN, TEN.minusMillis(1)))
+                .doesNotThrowAnyException();
+        // À l'heure exacte du cœur, puis avant.
+        for (Instant now : List.of(TEN, TEN.plusMillis(1))) {
+            assertThatThrownBy(() -> PlannedShiftRules.requireStartInFuture(TEN, now))
+                    .isInstanceOfSatisfying(DriverException.class, e -> {
+                        assertThat(e.code()).isEqualTo(DriverErrorCode.PLANNED_SHIFT_START_IN_PAST);
+                        assertThat(e.code().httpStatus()).isEqualTo(422);
+                        assertThat(e.field()).isNull();
+                    });
+        }
+    }
+
+    @Test
+    void onlyAnUpdateThatChangesTheNoteIsMarkedNoteChanged() {
+        PlannedShiftEntity.Snapshot withNote = snapshot("Marché");
+        PlannedShiftEntity.Snapshot otherNote = snapshot("Gare");
+        PlannedShiftEntity.Snapshot withoutNote = snapshot(null);
+        assertThat(PlannedShiftJournal.noteChanged(PlannedShiftJournal.Action.UPDATED, withNote, otherNote)).isTrue();
+        assertThat(PlannedShiftJournal.noteChanged(PlannedShiftJournal.Action.UPDATED, withNote, withoutNote)).isTrue();
+        assertThat(PlannedShiftJournal.noteChanged(PlannedShiftJournal.Action.UPDATED, withoutNote, withNote)).isTrue();
+        assertThat(PlannedShiftJournal.noteChanged(PlannedShiftJournal.Action.UPDATED, withNote, snapshot("Marché")))
+                .isFalse();
+        assertThat(PlannedShiftJournal.noteChanged(PlannedShiftJournal.Action.CANCELLED, withNote, withNote)).isFalse();
+    }
+
+    @Test
+    void theJournalStateCarriesEveryFieldButTheNote() {
+        PlannedShiftJournal.JournalState state = PlannedShiftJournal.JournalState.of(snapshot("Marché"));
+        assertThat(state).isEqualTo(new PlannedShiftJournal.JournalState(
+                DRIVER, VEHICLE, NINE, TEN, PlannedShiftStatus.PLANNED, null));
+        assertThat(Arrays.stream(PlannedShiftJournal.JournalState.class.getRecordComponents())
+                        .map(RecordComponent::getName)
+                        .toList())
+                .containsExactly("driverId", "vehicleId", "startsAt", "endsAt", "status", "shiftId");
+    }
+
+    @Test
+    void theJournalIsKeptTwelveMonthsByDefaultAndAnyPositivePeriodIsAccepted() {
+        PlannedShiftJournalProperties twelveMonths = new PlannedShiftJournalProperties(Period.ofMonths(12));
+        PlannedShiftJournalPurge purge = new PlannedShiftJournalPurge(null, twelveMonths, null);
+        assertThat(purge.cutoff(Instant.parse("2026-11-10T06:00:00Z"))).isEqualTo(Instant.parse("2025-11-10T06:00:00Z"));
+        // Mois calendaires en UTC : du 29 février au 28 février de l'année précédente.
+        assertThat(purge.cutoff(Instant.parse("2028-02-29T00:00:00Z"))).isEqualTo(Instant.parse("2027-02-28T00:00:00Z"));
+        for (Period invalid : new Period[] {null, Period.ZERO, Period.ofMonths(-12)}) {
+            assertThatThrownBy(() -> new PlannedShiftJournalProperties(invalid))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("fidju.driver.planned-shift-journal.retention");
+        }
+    }
+
+    private static PlannedShiftEntity.Snapshot snapshot(String note) {
+        return new PlannedShiftEntity.Snapshot(DRIVER, VEHICLE, NINE, TEN, PlannedShiftStatus.PLANNED, null, note);
     }
 
     @Test
@@ -211,6 +289,84 @@ class PlannedShiftRulesTests {
         assertThatThrownBy(() -> PlannedShiftEntity.create(
                         UUID.randomUUID(), DRIVER, VEHICLE, TEN, TEN, null, UUID.randomUUID(), role, NINE))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // ---------------------------------------------------------------- chauffeur (issue #149)
+
+    @Test
+    void aSlotNeedsADriverAccountThatIsEnabled() {
+        assertThatThrownBy(() -> PlannedShiftRules.requirePlannableDriver(null))
+                .isInstanceOfSatisfying(DriverException.class, e -> {
+                    assertThat(e.code()).isEqualTo(DriverErrorCode.RESOURCE_NOT_FOUND);
+                    assertThat(e.code().httpStatus()).isEqualTo(404);
+                    assertThat(e.getMessage()).isEqualTo("Chauffeur inconnu.");
+                });
+        assertThatThrownBy(() -> PlannedShiftRules.requirePlannableDriver(driver("Ibrahima", "Manga", false)))
+                .isInstanceOfSatisfying(DriverException.class, e -> {
+                    assertThat(e.code()).isEqualTo(DriverErrorCode.DRIVER_NOT_AVAILABLE);
+                    assertThat(e.code().httpStatus()).isEqualTo(409);
+                    assertThat(e.code().title()).isEqualTo("Chauffeur non disponible");
+                    // Le détail ne reprend aucune donnée du compte.
+                    assertThat(e.getMessage()).doesNotContain("Ibrahima", "Manga", "MAT-R001", "+221");
+                });
+        assertThatCode(() -> PlannedShiftRules.requirePlannableDriver(driver("Lamine", "Sagna", true)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void theDisplayNameIsTheFirstNameThenTheLastName() {
+        assertThat(PlannedShiftRules.displayName(driver("Lamine", "Sagna", true))).isEqualTo("Lamine Sagna");
+        assertThat(PlannedShiftRules.displayName(driver("Marie-Louise", "Diédhiou Sané", false)))
+                .isEqualTo("Marie-Louise Diédhiou Sané");
+    }
+
+    /** Revue de conformité C6 : nom du chauffeur pour un compte DRIVER seulement, nom de l'auteur pour le personnel. */
+    @Test
+    void namesAreGivenOnlyForTheMatchingKindOfAccount() {
+        assertThat(PlannedShiftRules.driverName(account(Set.of(Role.DRIVER)))).isEqualTo("Awa Diatta");
+        assertThat(PlannedShiftRules.driverName(account(Set.of(Role.DRIVER, Role.PASSENGER)))).isEqualTo("Awa Diatta");
+        assertThat(PlannedShiftRules.driverName(account(Set.of(Role.PASSENGER)))).isNull();
+        assertThat(PlannedShiftRules.driverName(account(Set.of(Role.FLEET_MANAGER)))).isNull();
+        assertThat(PlannedShiftRules.driverName(account(Set.of()))).isNull();
+
+        for (Role staff : List.of(Role.FLEET_MANAGER, Role.ADMIN, Role.OPERATOR, Role.SUPPORT, Role.DRIVER)) {
+            assertThat(PlannedShiftRules.authorName(account(Set.of(staff)))).as("%s", staff).isEqualTo("Awa Diatta");
+        }
+        assertThat(PlannedShiftRules.authorName(account(Set.of(Role.PASSENGER, Role.ADMIN)))).isEqualTo("Awa Diatta");
+        assertThat(PlannedShiftRules.authorName(account(Set.of(Role.PASSENGER)))).isNull();
+        assertThat(PlannedShiftRules.authorName(account(Set.of()))).isNull();
+    }
+
+    @Test
+    void theNamesOfAResponseDoNotPrintThemselves() {
+        PlannedShiftViews.Names names = new PlannedShiftViews.Names(
+                java.util.Map.of(DRIVER, "Lamine Sagna"), java.util.Map.of(VEHICLE, "Awa Diatta"));
+        assertThat(names.toString()).doesNotContain("Lamine", "Sagna", "Awa", "Diatta");
+        assertThat(PlannedShiftViews.Names.NONE.drivers()).isEmpty();
+        assertThat(PlannedShiftViews.Names.NONE.authors()).isEmpty();
+    }
+
+    private static DirectoryUser account(Set<Role> roles) {
+        return new DirectoryUser(
+                DRIVER, PhoneNumber.of("+221770000003"), "Awa", "Diatta", null, roles, true, null);
+    }
+
+    @Test
+    void theViewsDoNotPrintNames() {
+        PlannedShiftViews.Actor actor = new PlannedShiftViews.Actor(DRIVER, "FLEET_MANAGER", "Awa Diatta");
+        assertThat(actor.toString()).doesNotContain("Awa", "Diatta").contains(DRIVER.toString());
+    }
+
+    private static DirectoryUser driver(String firstName, String lastName, boolean enabled) {
+        return new DirectoryUser(
+                DRIVER,
+                PhoneNumber.of("+221770000002"),
+                firstName,
+                lastName,
+                null,
+                Set.of(Role.DRIVER),
+                enabled,
+                "MAT-R001");
     }
 
     private static Vehicle vehicle(VehicleStatus status) {

@@ -11,6 +11,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import sn.fidju.account.Role;
+import sn.fidju.shared.CallingTablet;
 
 /**
  * Appelant d'une route du module : le {@code sub} du jeton d'accès, identifiant technique du compte Keycloak (un UUID),
@@ -52,6 +53,11 @@ final class RideCaller {
         Set<Role> roles = Arrays.stream(Role.values())
                 .filter(role -> authorities.contains(role.authority()))
                 .collect(Collectors.toUnmodifiableSet());
-        return new RideReader(userId, roles);
+        // Véhicule de la tablette appelante, pour le seul rôle DRIVER (règle « Tablette appelante ») ; un chauffeur sans
+        // tablette résolue ne voit aucune course.
+        UUID callingVehicle = roles.contains(Role.DRIVER)
+                ? CallingTablet.current().map(CallingTablet::vehicleId).orElse(null)
+                : null;
+        return new RideReader(userId, roles, callingVehicle);
     }
 }

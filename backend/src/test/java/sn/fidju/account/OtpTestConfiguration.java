@@ -19,7 +19,7 @@ class OtpTestConfiguration {
 
     @Bean
     @Primary
-    CapturingSmsGateway capturingSmsGateway() {
-        return new CapturingSmsGateway();
+    CapturingOtpSender capturingOtpSender() {
+        return new CapturingOtpSender();
     }
 }

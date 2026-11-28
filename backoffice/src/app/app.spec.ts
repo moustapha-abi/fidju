@@ -1,15 +1,22 @@
 import { Location } from '@angular/common';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
 import { provideRouter, Router, TitleStrategy, withComponentInputBinding } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../testing/fake-auth';
+import { FakeRealtimeService } from '../testing/fake-realtime';
+import { FakeFleetMap } from '../testing/tracking-fixtures';
 import { App } from './app';
 import { routes } from './app.routes';
 import { BackofficeRole } from './auth/roles';
 import { provideI18n } from './i18n/i18n';
 import { TranslatedTitleStrategy } from './i18n/translated-title-strategy';
 import { NAVIGATION } from './layout/navigation';
+import { FLEET_MAP_FACTORY } from './pages/live-fleet/fleet-map-adapter';
+import { KnownRides } from './pages/rides/ride-feed';
+import { RealtimeService } from './realtime/realtime.service';
 
 describe('App', () => {
   let auth: FakeAuthService;
@@ -23,6 +30,12 @@ describe('App', () => {
         { provide: TitleStrategy, useExisting: TranslatedTitleStrategy },
         provideI18n(),
         provideFakeAuth(auth),
+        // « Flotte en direct », page d'accueil, lit l'API, s'abonne aux positions et ouvre une
+        // carte : ni réseau, ni WebSocket, ni WebGL.
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: FLEET_MAP_FACTORY, useValue: new FakeFleetMap().factory() },
+        { provide: RealtimeService, useValue: new FakeRealtimeService() },
       ],
     }).compileComponents();
   });
@@ -41,17 +54,22 @@ describe('App', () => {
     );
   }
 
-  it('affiche les sept entrées du menu de la maquette 5 à un compte qui a tous les rôles', async () => {
+  it('affiche les sept entrées du menu de la maquette 5, plus « Demandes sans chauffeur » et « Comptes », à un compte qui a tous les rôles', async () => {
     const root = await render('/');
 
     expect(navLabels(root)).toEqual([
       'Flotte en direct',
+      'Demandes sans chauffeur',
       'Courses',
       'Chauffeurs et services',
       'Caisse',
       'Véhicules et tablettes',
       'Tarifs et zones',
+      "Réglages d'attribution",
+      'Paramètres de paiement',
+      "Paramètres d'escalade des alertes",
       'Support',
+      'Comptes',
     ]);
     expect(root.querySelector('nav')?.getAttribute('aria-label')).toBe('Menu principal');
   });
@@ -61,10 +79,14 @@ describe('App', () => {
       'OPERATOR',
       [
         'Flotte en direct',
+        'Demandes sans chauffeur',
         'Courses',
         'Chauffeurs et services',
         'Véhicules et tablettes',
         'Tarifs et zones',
+        "Réglages d'attribution",
+        'Paramètres de paiement',
+        "Paramètres d'escalade des alertes",
       ],
     ],
     [
@@ -76,11 +98,19 @@ describe('App', () => {
         'Caisse',
         'Véhicules et tablettes',
         'Tarifs et zones',
+        'Paramètres de paiement',
       ],
     ],
     [
       'SUPPORT',
-      ['Flotte en direct', 'Courses', 'Véhicules et tablettes', 'Tarifs et zones', 'Support'],
+      [
+        'Flotte en direct',
+        'Courses',
+        'Véhicules et tablettes',
+        'Tarifs et zones',
+        'Paramètres de paiement',
+        'Support',
+      ],
     ],
     [
       'ADMIN',
@@ -90,7 +120,11 @@ describe('App', () => {
         'Caisse',
         'Véhicules et tablettes',
         'Tarifs et zones',
+        "Réglages d'attribution",
+        'Paramètres de paiement',
+        "Paramètres d'escalade des alertes",
         'Support',
+        'Comptes',
       ],
     ],
   ])('n’affiche au rôle %s que ses entrées', async (role, expected) => {
@@ -148,11 +182,11 @@ describe('App', () => {
   });
 
   it('affiche une page « à venir » et met à jour le titre de l’onglet', async () => {
-    const root = await render('/caisse');
+    const root = await render('/support');
 
-    expect(root.querySelector('main h1')?.textContent?.trim()).toBe('Caisse');
+    expect(root.querySelector('main h1')?.textContent?.trim()).toBe('Support');
     expect(root.querySelector('.badge')?.textContent?.trim()).toBe('À venir');
-    expect(TestBed.inject(Title).getTitle()).toBe('Caisse · FIDJU');
+    expect(TestBed.inject(Title).getTitle()).toBe('Support · FIDJU');
   });
 
   it('renvoie une adresse inconnue vers la flotte en direct', async () => {
@@ -233,6 +267,49 @@ describe('App', () => {
     (root.querySelector('.status-card button') as HTMLButtonElement).click();
     expect(auth.login).toHaveBeenCalledWith('/flotte');
   });
+
+  it('affiche « Compte désactivé » sans redirection, et ne se reconnecte qu’au clic', async () => {
+    const fixture = TestBed.createComponent(App);
+    await TestBed.inject(Router).navigateByUrl('/flotte');
+    await fixture.whenStable();
+
+    auth.status.set('disabled');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('nav')).toBeNull();
+    expect(root.querySelector('h1')?.textContent?.trim()).toBe('Compte désactivé');
+    expect(root.querySelector('.status-text')?.textContent?.trim()).toBe(
+      'Votre compte est désactivé. Prévenez un administrateur de FIDJU.',
+    );
+    expect(auth.login).not.toHaveBeenCalled();
+    (root.querySelector('.status-card button') as HTMLButtonElement).click();
+    expect(auth.login).toHaveBeenCalledWith('/flotte');
+  });
+
+  for (const status of ['expired', 'signingOut', 'unauthenticated'] as const) {
+    it(`ferme la page « Courses » et vide sa mémoire des courses (statut ${status})`, async () => {
+      TestBed.overrideProvider(RealtimeService, { useValue: new FakeRealtimeService() });
+      const clear = vi.spyOn(KnownRides.prototype, 'clear');
+      const fixture = TestBed.createComponent(App);
+      await TestBed.inject(Router).navigateByUrl('/courses');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      expect(root.querySelector('fj-rides')).not.toBeNull();
+      TestBed.inject(HttpTestingController)
+        .expectOne((r) => r.url === '/api/v1/rides')
+        .flush({ items: [], nextCursor: null });
+
+      // Expiration de la session, ou déconnexion (départ vers Keycloak, ou fin locale).
+      auth.status.set(status);
+      fixture.detectChanges();
+
+      expect(root.querySelector('fj-rides')).toBeNull();
+      expect(clear).toHaveBeenCalledOnce();
+      clear.mockRestore();
+    });
+  }
 
   it('donne une route et des rôles à chaque entrée du menu', () => {
     const children = routes[0].children ?? [];

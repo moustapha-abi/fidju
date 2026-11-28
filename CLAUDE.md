@@ -5,8 +5,8 @@ Ce fichier est lu au début de chaque session de travail. Il s'impose à tous le
 ## Le projet en bref
 
 - FIDJU : transport de passagers en tricycle à petit prix, à Ziguinchor (Sénégal). Plateforme réalisée par Africa Blue Interaction (ABI) pour M. THIAM Christian.
-- Pilote : 3 tricycles, chauffeurs salariés, Ziguinchor ville. Chaque tricycle porte une tablette Android fixe avec carte SIM, qui fait tourner l'app chauffeur et sert de tracker GPS.
-- Applications : app passager Flutter (Android et iOS), app chauffeur Flutter (tablette Android), back-office Angular, cœur Spring Boot 3.
+- Pilote : 8 tricycles (ADR 0061, qui remplace les 3 tricycles de l'ADR 0002), chauffeurs salariés, Ziguinchor ville. Chaque tricycle porte un téléphone Android fixe avec carte SIM, qui fait tourner l'app chauffeur en portrait et sert de tracker GPS (ADR 0056). Dans le code et les documents, cet appareil garde son nom technique : « tablette ». Les textes affichés au chauffeur disent « téléphone » (ADR 0058).
+- Applications : app passager Flutter (Android et iOS), app chauffeur Flutter (téléphone Android, ADR 0056), back-office Angular, cœur Spring Boot 3.
 - Hébergement : serveur cloud OVHcloud en Europe.
 - Product owner : Moustapha (UX/CX, arbitrages produit). Les décisions de périmètre lui reviennent.
 
@@ -38,7 +38,7 @@ Une ressource encore attendue est notée dans l'issue concernée avec la personn
 | --- | --- | --- |
 | `backend/` | Cœur Spring Boot 3, Spring Modulith, migrations Flyway | `backend` |
 | `mobile/passager/` | App passager Flutter, Android et iOS | `mobile` |
-| `mobile/chauffeur/` | App chauffeur Flutter, tablette Android en mode kiosque | `mobile` |
+| `mobile/chauffeur/` | App chauffeur Flutter, téléphone Android en portrait et en mode kiosque (ADR 0056) | `mobile` |
 | `backoffice/` | Back-office Angular, carte MapLibre | `backoffice` |
 | `infra/` | Docker, docker compose, CI, déploiement OVHcloud, supervision | `devops` |
 | `docs/` | Conception, décisions, backlog, API, rapports | `product-owner`, `architecte` |
@@ -99,17 +99,27 @@ Codex relit les pull requests du dépôt (bot `chatgpt-codex-connector`, consign
 4. **Relancer** `@codex review` après les corrections. Trois tours au plus : au-delà, ou en cas de désaccord persistant, l'écrire dans la pull request et laisser trancher le product owner.
 5. **Fin de boucle** : la pull request est prête à fusionner quand aucune remarque P0 ou P1 n'est ouverte et que chaque fil a une réponse. Si Codex ne répond pas, l'indiquer dans la pull request et ne pas attendre.
 
-Les agents ne demandent pas à Codex de modifier la pull request (`@codex address that feedback` ou équivalent) : la correction reste à l'agent responsable du dossier. Une revue Codex ne remplace ni la revue de l'agent `conformite`, ni l'accord du product owner titulaire sur une pull request `validation-humaine`.
+Les agents ne demandent pas à Codex de modifier la pull request d'un agent (`@codex address that feedback` ou équivalent) : la correction reste à l'agent responsable du dossier. Exception (ADR 0050) : une pull request ouverte par Codex lui-même, dont l'agent du dossier concerné peut lui demander de corriger ses remarques. Une revue Codex ne remplace ni la revue de l'agent `conformite`, ni l'accord du product owner titulaire sur une pull request `validation-humaine`.
+
+## Codex implémente des tâches sur mission (ADR 0050 et 0054)
+
+Codex peut ouvrir des pull requests sur une issue qui lui est confiée par une mission écrite (`docs/codex/missions.md`) : tests, traductions et typographie, fichiers `.env.example`, refactorings mécaniques, code dont le contrat est déjà dans `docs/api/openapi.yaml`, et, depuis l'ADR 0054, les stories `validation-humaine` (apps mobiles comprises). Une pull request `validation-humaine` écrite par Codex n'est fusionnée qu'après la relecture complète du diff par l'agent du dossier, l'avis de l'agent `conformite` sur le dernier état, une revue `@codex review` par une autre session Codex, la relecture `design` si un écran est touché, et l'accord du product owner titulaire (ADR 0049). Jamais sur `docs/decisions/`, le contrat d'API ou le modèle de données, les workflows, les secrets. Mêmes règles que les agents : une issue, une branche, une pull request, grille cochée, CI verte. Seul l'agent `product-owner` poste les missions et fusionne.
+
+## Économie de contexte
+
+- Ne jamais lire `docs/api/openapi.yaml` en entier (340 Ko) : chercher la route avec `grep`, puis lire la plage de lignes utile.
+- Pour `docs/conception/dossier-conception.md` et `docs/conception/evenements-modules.md`, lire seulement la section utile à la story.
+- Chaque fichier de `.claude/agents/` fixe son modèle : `opus` pour `architecte` et `conformite`, `sonnet` pour les autres.
 
 ## Fusion et actions humaines (ADR 0008)
 
 - **Fusion dans `main`** : seul l'agent `product-owner` fusionne, quand la revue Codex est faite sur le dernier commit sans remarque P0 ou P1 ouverte, que chaque fil a une réponse, que la CI est verte et que la grille est cochée. Les autres agents ne fusionnent pas.
-- **Pull requests `validation-humaine`** : fusion seulement après la revue de l'agent `conformite` et l'accord écrit du product owner titulaire.
+- **Pull requests `validation-humaine`** : fusion seulement après la revue de l'agent `conformite` et l'accord écrit du product owner titulaire. Cet accord est donné d'avance (ADR 0049) quand toutes les conditions de fusion sont réunies ; il n'est demandé que si la pull request porte un choix ouvert entre deux options ou plus.
 - **Actions humaines du backlog** : l'agent `product-owner` les pilote. Il prépare options, recommandation, messages et dossiers ; le product owner titulaire choisit ou fait le seul geste qu'aucun agent ne peut faire.
 
 ## Points de contrôle humains : ce qu'aucun agent ne fait
 
-- Fusionner une pull request `validation-humaine` sans l'accord écrit du product owner titulaire.
+- Fusionner une pull request `validation-humaine` sans l'accord écrit du product owner titulaire (accord permanent de l'ADR 0049, sauf choix ouvert).
 - Payer, signer, accepter des conditions ou prouver une identité (comptes des stores, contrats des opérateurs de paiement, commande de serveur, CDP, commune). Les agents préparent jusqu'au dernier geste.
 - Créer, lire ou committer des secrets réels : clés API de paiement, mots de passe, jetons, certificats de production. Les secrets vivent hors du dépôt ; le dépôt ne contient que des fichiers `.env.example`.
 - Déployer en production, publier sur Google Play ou l'App Store, envoyer des SMS ou des notifications à de vrais utilisateurs.
@@ -131,7 +141,7 @@ Toute pull request qui touche au **paiement**, à l'**authentification**, aux **
 
 ## Conventions techniques
 
-- **Langue** : identifiants de code en anglais ; documentation, messages de commit, libellés d'interface en français. Textes d'interface toujours dans les fichiers de traduction, jamais en dur : `fr` et `wo` pour les apps passager et chauffeur, `fr` seul pour le back-office (ADR 0016).
+- **Langue** : identifiants de code en anglais ; documentation, messages de commit, libellés d'interface en français. Textes d'interface toujours dans les fichiers de traduction, jamais en dur. Français seul partout : apps passager et chauffeur, back-office, SMS et notifications (ADR 0057). Aucune bascule de langue.
 - **Back-end** : Java 21, Spring Boot 3, Spring Modulith. Package racine `sn.fidju`. Un module par domaine : `account`, `pricing`, `ride`, `dispatch`, `tracking`, `payment`, `driver`, `fleet`, `safety`, `notification`. Les modules communiquent par événements ou par leur API publique, jamais par leurs classes internes.
 - **API** : REST sous `/api/v1`, contrat OpenAPI d'abord. Temps réel par WebSocket STOMP sous `/ws`.
 - **Base de données** : PostgreSQL avec PostGIS et TimescaleDB. Migrations Flyway uniquement, jamais de modification de schéma à la main. Coordonnées en `geography(Point, 4326)`.

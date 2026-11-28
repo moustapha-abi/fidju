@@ -1,10 +1,10 @@
 # Charte des applications FIDJU
 
-Version du 31 octobre 2026 · équipe design ABI · story L0-05, logo ajouté pour la story L0-08, version vectorielle du logo (issue #81) · à valider par le product owner
+Version du 22 novembre 2026 · équipe design ABI · story L0-05, logo ajouté pour la story L0-08, version vectorielle du logo (issue #81), téléphone du chauffeur en portrait (ADR 0056, issue #301), wolof retiré (ADR 0057) · à valider par le product owner
 
-Cette charte prolonge la direction visuelle validée le 21 octobre 2026 (`docs/conception/maquettes.md`). Elle s'applique à l'app passager (téléphone), à l'app chauffeur (tablette fixée au tricycle), au back-office et au site public `fidju.sn`. Le prototype `docs/design/prototype/` l'applique écran par écran ; ses jetons sont définis en tête de `prototype/style.css`.
+Cette charte prolonge la direction visuelle validée le 21 octobre 2026 (`docs/conception/maquettes.md`). Elle s'applique à l'app passager (téléphone), à l'app chauffeur (téléphone fixé au tricycle, en portrait depuis l'ADR 0056 ; le mot « tablette » reste le nom technique de l'appareil), au back-office et au site public `fidju.sn`. Le prototype `docs/design/prototype/` l'applique écran par écran ; ses jetons sont définis en tête de `prototype/style.css`.
 
-Le logo officiel de FIDJU, fourni par le client, est rangé dans `docs/design/logo/` (section 0). Le site public l'utilise depuis le 30 octobre 2026. Le prototype affiche encore le nom « FIDJU » en texte à la place du logo ; les apps l'intégreront à partir des fichiers de la section 0.
+Le logo officiel de FIDJU, fourni par le client, est rangé dans `docs/design/logo/` (section 0). Le site public l'utilise depuis le 30 octobre 2026. Le prototype affiche encore le nom « FIDJU » en texte à la place du logo, sauf sur l'écran de connexion du chauffeur, qui utilise le logo vectoriel ; les apps l'intégreront à partir des fichiers de la section 0.
 
 ## 0. Logo et slogan
 
@@ -69,7 +69,7 @@ L'icône est la lettre F du logo, recadrée telle quelle sur un carré blanc (ma
 
 ### Le slogan
 
-« Petit prix, grand confort ! » est un élément de la marque. Il s'écrit tel quel, avec une espace insécable avant le point d'exclamation, et ne se reformule pas. Il figure dans le logo complet ; il peut aussi être écrit en texte (titre, store, message), en noir sur fond clair. Une version wolof reste à proposer au client et à faire relire par un locuteur natif.
+« Petit prix, grand confort ! » est un élément de la marque. Il s'écrit tel quel, avec une espace insécable avant le point d'exclamation, et ne se reformule pas. Il figure dans le logo complet ; il peut aussi être écrit en texte (titre, store, message), en noir sur fond clair. Il n'existe pas de version wolof : les apps sont en français seul (ADR 0057).
 
 ## 1. Principes
 
@@ -136,7 +136,7 @@ Rapports calculés avec la formule de luminance relative de WCAG 2.1. Seuils AA 
 | `#D9DBD3` | Noir `#141414` | 13,18 | AA et AAA | Texte courant tablette |
 | Blanc | `#262626` | 15,13 | AA et AAA | Cartes du panneau tablette |
 | `#FF8A7A` | `#262626` | 6,61 | AA | Écart négatif, erreur sur fond noir |
-| `#6E5200` | Jaune clair `#FEF3CD` | 6,59 | AA | Badge « À valider », note wolof |
+| `#6E5200` | Jaune clair `#FEF3CD` | 6,59 | AA | Badge « À valider » |
 | Noir `#141414` | Jaune clair `#FEF3CD` | 16,59 | AA et AAA | Encart prix |
 
 **Associations interdites pour du texte**
@@ -172,6 +172,41 @@ Rapports calculés avec la formule de luminance relative de WCAG 2.1. Seuils AA 
 - **Rayons** : 12 px (champs et petits boutons du back-office), 14 à 16 px (champs, raccourcis, cartes compactes), 18 px (boutons principaux, cartes), 22 à 24 px (cartes de course, dialogues), 28 px (volet bas du téléphone), cercle pour les avatars, marqueurs et pastilles.
 - **Zones tactiles** : 48 dp au minimum partout ; sur la tablette, 64 dp au minimum, 72 dp pour les actions principales et 96 dp pour les gestes clés (course hélée, terminer la course, encaisser).
 - **Hauteur des boutons principaux** : 60 px sur téléphone, 72 px sur tablette (96 px pour les gestes clés), 48 px dans le back-office.
+
+### Téléphone du chauffeur (portrait, 360 × 800 dp)
+
+Depuis l'ADR 0056 (12 novembre 2026), l'app chauffeur tourne sur un téléphone Android fixé au tricycle, en portrait, en mode kiosque. Cette section vaut pour les écrans de l'app chauffeur redessinés en portrait ; le prototype les migre écran par écran (issue #301), et les autres restent en paysage 1180 × 820 tant qu'ils ne sont pas migrés. Écrans migrés : `c_connexion` (première pull request), puis les écrans de prise de service et de disponibilité : `c_planning`, `c_controle`, `c_km_debut`, `c_hors_planning`, `c_dispo`, `c_km_fin`, `c_ferme` (deuxième pull request).
+
+- **Format de référence** : 360 × 800 dp, portrait. Barre d'état de 32 dp ; hauteur utile 768 dp. Marges latérales de 16 dp, largeur utile de 328 dp. Aucune barre de navigation (kiosque).
+- **Un geste principal par écran** : un seul bouton jaune plein par écran, en bas de la zone utile, à la hauteur de l'action (72 dp, ou 96 dp pour un geste clé). Les autres actions sont secondaires (bouton blanc à contour, lien) et ne se confondent jamais avec lui. Un écran porte une seule question ou une seule décision ; l'information qui n'aide pas ce geste est repliée ou retirée.
+- **Sans défilement pour l'action principale** : à 360 × 800 dp, taille de texte par défaut, le bouton principal et le texte qui l'explique sont visibles sans défiler, dans tous les états (nominal, erreur, hors ligne). À 130 % de taille de texte, la colonne défile ; le bouton reste atteignable.
+- **Tailles retenues** (les valeurs de la section 4 pour l'appareil fixe sont conservées, confirmées par le product owner) :
+
+| Élément | Taille |
+| --- | --- |
+| Action principale | 72 dp de haut, pleine largeur (328 dp), texte 21 px, 700 |
+| Geste clé (course hélée, terminer la course, encaisser) | 96 dp de haut, pleine largeur |
+| Champ de saisie, action ordinaire | 64 dp de haut au moins |
+| Action mineure (lien « Afficher ») | 48 × 48 dp au moins ; jamais sur un geste de la course |
+| Titre d'écran | 24 px, 800 |
+| Heure, écran de connexion | 36 px, 800 |
+| Texte courant, texte secondaire, rappels | 14 px au moins, 15,5 px pour un message |
+| Espace entre deux zones tactiles | 8 dp au moins |
+
+- **Écran de connexion** (modèle des écrans à zone intégrée) : une colonne. En haut, la partie native sur fond noir : plaque blanche portant le logo sans slogan (32 dp de haut, zone de protection comprise dans la plaque), à côté l'heure et la date, puis le tricycle et appareil, rappels (déconnexion en fin de service, position hors service). En bas, une zone blanche à coins supérieurs arrondis de 24 dp : c'est la page de connexion de Keycloak intégrée (ADR 0055, décision 3), avec le titre, « Matricule », « Mot de passe », « Se connecter », le message d'échec neutre et « trop d'essais ». Le thème Keycloak (issue #294) reprend cette zone à l'identique. Sans réseau, la page n'est pas chargée : la zone blanche porte un message natif et un bouton « Réessayer ». À l'ouverture du clavier, la partie native se replie sur la ligne logo, heure et date.
+- **Gabarit « formulaire »** (planning, contrôle avant service, kilométrage, hors planning, service fermé) : même construction que la connexion. Partie haute noire de 130 dp environ : plaque blanche avec le logo sans slogan à gauche, nom du chauffeur et tricycle à droite, bandeau « Hors réseau » sous la plaque quand le téléphone n'a plus de réseau (fond `#262626`, filet jaune à gauche, icône jaune, texte blanc 14,5 px). Puis une feuille blanche à coins supérieurs arrondis de 24 dp : titre de 24 px, texte d'aide de 15,5 px, contenu. Les actions sont collées en bas de la feuille : bouton principal jaune de 72 dp, puis, s'il y en a un, bouton secondaire blanc à contour noir de 64 dp, 8 dp plus bas. L'espace entre le contenu et les actions reste vide : le pouce atteint le geste sans viser.
+- **Pavé numérique** (kilométrage) : affichage en gros chiffres (52 px, 800, 80 dp de haut minimum, unité « km » à droite), cerclé de rouge en cas d'erreur ; message d'erreur rouge clair juste dessous, qui dit la règle et la valeur de référence (« Inférieur au dernier relevé (12 480 km). Vérifiez le compteur. ») ; consigne « Touchez les chiffres du compteur » tant que rien n'est saisi. Touches en grille de 3 colonnes, 64 dp de haut, 8 dp d'écart, chiffres de 30 px à 700, fond `#EEF0E6` à contour `#D6D9CF` ; dernière ligne : case vide, 0, « Effacer » (icône et libellé). Le pavé est collé au-dessus du bouton « Valider le kilométrage » (72 dp) : il tient sans défiler, message d'erreur et bandeau hors réseau compris. Un relevé inférieur au dernier est refusé (L1-FLT-02) ; un relevé vide aussi.
+- **Gabarit « course » (écran Disponible)** : carte en haut, plein cadre, qui occupe ce que le panneau laisse (environ 320 dp) ; panneau noir à coins supérieurs arrondis de 24 dp, chevauchant la carte. Dans le panneau, de haut en bas : le chauffeur (avatar, nom, tricycle et début du service), l'état en grand bloc vert (« Disponible » en 36 px à 800, blanc sur `#1B7A2E`, 5,43), les deux compteurs (courses du jour, espèces à remettre), le geste clé « Course hélée » en 96 dp (icône, libellé de 26 px, sous-titre « Démarrer la course »), puis « Fermer mon service » en bouton blanc à contour de 64 dp : une action de fin de journée ne se confond pas avec le geste clé. Sans réseau, le bloc d'état passe en gris foncé `#3A3A3A` avec l'icône jaune « hors réseau » et dit la conséquence (« Pas de réseau : aucune nouvelle course pour le moment. La course hélée reste possible. ») ; le bandeau « Hors réseau » se pose sur la carte.
+- **Bouton inactif avec sa raison** : un bouton principal inactif (fond `#E2E4DB`, texte `#4A4D45`, contour gris de 2 px) est toujours précédé, juste au-dessus, d'une ligne qui dit pourquoi et où on en est (icône et texte de 16,5 px à 600 : « Touchez les quatre points pour continuer (2 sur 4). »). Quand la condition est remplie, la ligne passe au vert avec une coche et le bouton devient jaune. Exemple : contrôle avant service (choix du product owner, ADR 0060).
+- **Écran d'avertissement à deux actions** : quand une valeur est probablement fausse mais pas interdite (relevé élevé), un écran dédié reprend les valeurs à comparer (lignes de 24 px à 800, l'écart en jaune clair), une phrase qui n'invoque aucune règle chiffrée, puis deux actions : « Corriger » en principal jaune de 72 dp, « C'est bien ça » en secondaire à contour de 64 dp. Le principal est l'action la moins risquée ; la confirmation reste un geste volontaire.
+- **Cases de contrôle** (contrôle avant service) : lignes de 64 dp, case de 32 dp à contour gris foncé ; cochée, la ligne passe en vert clair `#E6F2E8` cerclée de vert `#1B7A2E`, case verte à coche blanche.
+- **Messages d'état** : rouge clair pour un échec ou un blocage (texte `#B42318`, 5,62), noir à icône jaune pour l'absence de réseau, vert sur noir `#4CC26A` pour le succès sur la partie noire (8,10). Un bouton désactivé dit pourquoi, juste au-dessus de lui.
+- **Contrastes vérifiés** sur l'écran de connexion et sur les écrans de service (19 états, dont le plus faible est blanc sur vert `#1B7A2E`, 5,43), par script (`docs/design/apercus/capturer-chauffeur.js`) : tous les textes visibles sont à 4,5 au moins, sauf le libellé du bouton désactivé (`#6A6D64` sur `#E2E4DB`, 4,10 ; élément désactivé, hors exigence de contraste de WCAG 2.1, texte gras de 21 px donc au-dessus du seuil de 3).
+- **Champs et bouton « Afficher »** : en production, les deux champs sont vides à chaque affichage (jamais préremplis ni mémorisés) ; les valeurs du prototype sont fictives. Le bouton « Afficher » est gardé (décision du product owner du 12 novembre 2026, ADR 0059), avec les règles de l'avis de conformité : mot de passe masqué par défaut à chaque chargement ; retour automatique au masquage après 5 secondes au plus, à la sortie du champ et à l'envoi ; bascule faite par la page Keycloak elle-même, sans interface JavaScript de l'app ; bouton désactivé en « trop d'essais ». Exigences pour le thème Keycloak (#294) et la mission 9.
+- **Rappel hors service** : texte complet de la note d'information des chauffeurs, adapté au mot « téléphone » (décision du product owner du 12 novembre 2026, ADR 0059), en 14 px sur la partie noire. « Détails : note d'information remise par FIDJU. » n'est pas affichée : la phrase ne tient pas dans l'état « trop d'essais » sans défilement ; elle reste dans la note remise au chauffeur.
+- **Vocabulaire** : dans les textes affichés au chauffeur, on écrit « téléphone » (« le téléphone envoie une position espacée »). « Tablette » reste le nom technique de l'appareil dans le code, le contrat d'API, le royaume Keycloak, le back-office et les identifiants (`DEMO-TAB-02`). Libellé du premier champ de connexion : « Matricule ».
+- **Décision du product owner** (12 novembre 2026, ADR 0058, issue #311) : les tailles de la section sont confirmées, 64, 72 et 96 dp, à revalider au soleil sur le Galaxy A07 pendant l'essai.
+- **À éprouver sur l'appareil d'essai** (Galaxy A07, ADR 0056) : lisibilité au soleil, taille des zones tactiles avec des mains de chauffeur, saisie du matricule avec le clavier ouvert. 
 
 ## 5. Composants
 
@@ -213,7 +248,7 @@ Hauteur 56 px (téléphone), 64 px (tablette), 48 px (back-office). Icône à ga
 ### Navigation
 
 - **Téléphone** : barre basse de 84 px, quatre onglets Accueil, Mes courses, Paiement, Compte ; icône et libellé, onglet actif sur pastille jaune.
-- **Tablette** : pas de navigation par onglets (mode kiosque) ; en-tête du panneau avec avatar, nom, tricycle, bascule FR · WO ; pastille de statut ; bouton « Fermer mon service ».
+- **Tablette** : pas de navigation par onglets (mode kiosque) ; en-tête du panneau avec avatar, nom, tricycle ; pastille de statut ; bouton « Fermer mon service ».
 - **Back-office** : menu latéral noir de 232 px (Flotte en direct, Courses, Chauffeurs et services, Caisse, Véhicules et tablettes, Tarifs et zones, Support), élément actif jaune, compteur en pastille (rouge si urgent). Les détails s'ouvrent dans un volet latéral de 460 px.
 
 ### Pastilles de statut (tablette)
@@ -231,7 +266,7 @@ Côté passager, les étapes Acceptée, Sur place et En course forment un indica
 
 ### Autres composants
 
-- **Bascule de langue FR · WO** : deux boutons de 48 × 48 px chacun (zone tactile entière, rectangulaire), dans une pastille de 48 px de haut ; la langue active est marquée par une pastille intérieure de 40 px, noire sur fond clair (jaune sur fond noir). Présente sur l'app passager et l'app chauffeur.
+- **Bascule de langue FR · WO** : abandonnée (ADR 0057, français seul). Aucune bascule n'est affichée dans les apps ; le composant n'est pas à développer. Le prototype passager la montre encore, jusqu'au retrait de ses écrans.
 - **Dialogue de confirmation** : voile noir à 55 %, carte blanche, icône dans un cercle, titre, conséquence en une phrase, action confirmée en couleur, « Annuler » en secondaire. Obligatoire avant une alerte.
 - **Message éphémère** : pastille noire, texte blanc, 2,5 s, au-dessus de la barre de navigation.
 - **Pavé numérique** (tablette) : touches de 52 px minimum sur fond `#262626`, chiffres de 28 px, touche d'effacement.
@@ -269,7 +304,8 @@ Jeu utilisé dans le prototype (`prototype/js/icones.js`) : recherche, repère, 
 
 - Phrases courtes, au présent, qui disent quoi faire : « Payez 500 FCFA en espèces au chauffeur. »
 - Vouvoiement dans l'app passager ; formulation directe sur la tablette (« Je suis arrivé », « Je suis disponible »).
-- Les textes d'interface vivent dans les fichiers de traduction `fr` et `wo` ; les textes wolof du prototype sont des propositions à relire par un locuteur natif (`docs/design/textes-wolof.md`).
+- Typographie française (ADR 0051) : espace insécable U+00A0 devant « : ; ! ? », à l'intérieur des guillemets « » et entre un nombre et son unité de mesure, y compris en toutes lettres (« 10 minutes », « 5 jours », « 500 FCFA »). Pas d'espace insécable exigée entre un nombre et un nom compté (« 15 chiffres », « 3 courses »). Ne pas utiliser U+202F ni U+2011, non vérifiés dans la police Outfit embarquée.
+- Les textes d'interface vivent dans le seul fichier de traduction `fr` (ADR 0057). Aucune bascule de langue. Une autre langue ne pourrait venir que par un nouveau fichier, sur nouvelle décision. Les textes wolof proposés pour le prototype sont archivés dans `docs/design/textes-wolof.md`, qui n'est plus tenu.
 
 ## 10. Points de la charte à valider
 

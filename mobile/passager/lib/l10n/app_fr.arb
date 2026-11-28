@@ -12,8 +12,60 @@
   "@homeStatus": {
     "description": "Pastille d'état de l'écran d'accueil provisoire, avant les fonctions du lot 1."
   },
-  "currentLanguage": "Langue : français",
+  "currentLanguage": "Langue : français",
   "@currentLanguage": {
     "description": "Rappel de la langue affichée."
+  },
+  "destinationTitle": "Où allez-vous ?",
+  "@destinationTitle": {
+    "description": "Titre de l'écran de choix de la destination."
+  },
+  "destinationFieldLabel": "Quartier ou repère",
+  "@destinationFieldLabel": {
+    "description": "Libellé du champ de recherche d'un repère."
+  },
+  "destinationFieldHint": "Marché, gare, hôpital…",
+  "@destinationFieldHint": {
+    "description": "Texte indicatif du champ de recherche de la destination."
+  },
+  "destinationOfflineBanner": "Hors connexion. Seuls les repères enregistrés sont proposés.",
+  "@destinationOfflineBanner": {
+    "description": "Bandeau affiché quand la liste vient de la copie locale faute de réseau."
+  },
+  "destinationNoMatch": "Aucun repère ne correspond.",
+  "@destinationNoMatch": {
+    "description": "Message quand la recherche ne trouve aucun repère."
+  },
+  "destinationNoMatchHint": "Essayez un autre quartier ou effacez votre recherche.",
+  "@destinationNoMatchHint": {
+    "description": "Issue proposée sous le message « aucun repère ne correspond »."
+  },
+  "destinationLoading": "Chargement des repères…",
+  "@destinationLoading": {
+    "description": "Texte du chargement de la liste, au premier lancement."
+  },
+  "destinationLoadError": "Impossible de charger les repères. Vérifiez votre connexion, puis réessayez.",
+  "@destinationLoadError": {
+    "description": "Erreur de la première récupération de la liste, sans copie locale ni réseau."
+  },
+  "destinationRetry": "Réessayer",
+  "@destinationRetry": {
+    "description": "Bouton qui relance le chargement de la liste."
+  },
+  "destinationBack": "Retour",
+  "@destinationBack": {
+    "description": "Bouton de retour à l'écran précédent."
+  },
+  "destinationLandmarkLabel": "{name}, quartier {neighborhood}",
+  "@destinationLandmarkLabel": {
+    "description": "Libellé lu par le lecteur d'écran pour un repère qui a un quartier.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "neighborhood": {
+        "type": "String"
+      }
+    }
   }
 }

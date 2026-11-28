@@ -8,14 +8,13 @@ import {
 } from 'maplibre-gl';
 
 import { Position, Zone } from '../../../api/zone.models';
-import { prepareMapLibre, watchBasemap } from './maplibre-setup';
+import { followMapSize, mapViewOptions, prepareMapLibre, watchBasemap } from './maplibre-setup';
 import { PolygonDraft } from './polygon-draft';
 import { ZoneMapOptions, ZoneMapView } from './zone-map-adapter';
 import {
   attributionHtml,
   DRAFT_SOURCE,
   draftFeatures,
-  MAP_VIEW,
   zoneFeatures,
   zoneMapStyle,
   ZONES_SOURCE,
@@ -34,11 +33,7 @@ export async function createMapLibreZoneMap(options: ZoneMapOptions): Promise<Zo
   const map = new MapLibreMap({
     container,
     style: zoneMapStyle(origin),
-    center: [...MAP_VIEW.center],
-    zoom: MAP_VIEW.zoom,
-    minZoom: MAP_VIEW.minZoom,
-    maxZoom: MAP_VIEW.maxZoom,
-    maxBounds: [[...MAP_VIEW.maxBounds[0]], [...MAP_VIEW.maxBounds[1]]],
+    ...mapViewOptions(container),
     // Carte à plat, nord en haut : rotation et inclinaison inutiles pour tracer une zone.
     dragRotate: false,
     pitchWithRotate: false,
@@ -65,6 +60,7 @@ export async function createMapLibreZoneMap(options: ZoneMapOptions): Promise<Zo
   );
 
   watchBasemap(map, () => events.basemapFailed());
+  followMapSize(map);
 
   await new Promise<void>((resolve) => map.once('load', () => resolve()));
 

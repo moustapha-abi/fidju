@@ -18,6 +18,7 @@ import com.jayway.jsonpath.JsonPath;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -51,6 +52,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -89,6 +91,10 @@ class PositionApiIntegrationTests {
     private static final UUID V1 = UUID.fromString("0190d0a0-0000-7000-8000-000000000ae1");
     private static final UUID V2 = UUID.fromString("0190d0a0-0000-7000-8000-000000000ae2");
 
+    /** Tablettes des véhicules V1 et V2 (ADR 0040 : le véhicule des points est celui de la tablette appelante). */
+    private static final UUID T1 = UUID.fromString("0190d0a0-0000-7000-8000-000000000af1");
+    private static final UUID T2 = UUID.fromString("0190d0a0-0000-7000-8000-000000000af2");
+
     /** Coordonnées fictives ; leurs décimales ne doivent apparaître ni dans un journal ni dans une réponse. */
     private static final String LAT = "1.2345678";
     private static final String LNG = "2.3456789";
@@ -114,9 +120,12 @@ class PositionApiIntegrationTests {
         emptyTables();
         insertVehicle(V1, "ZG-TRK-1");
         insertVehicle(V2, "ZG-TRK-2");
+        TestTablets.insert(jdbc, T1, V1);
+        TestTablets.insert(jdbc, T2, V2);
         driverA = UUID.randomUUID();
         driverB = UUID.randomUUID();
         now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        TestTablets.ensureRoleTablet(jdbc);
     }
 
     @BeforeEach
@@ -131,6 +140,11 @@ class PositionApiIntegrationTests {
 
     @AfterEach
     void emptyTables() {
+        // Les alertes référencent véhicules et services (alerts_shift_fk) : supprimées avant les services.
+        jdbc.update("DELETE FROM fidju.alerts");
+        // Une zone de service laissée par une autre classe ferait naître des alertes OUT_OF_ZONE (L1-TRK-03) :
+        // ce test n'en suppose aucune.
+        jdbc.update("DELETE FROM fidju.zones");
         // Les positions référencent véhicules et services : supprimées d'abord, pour les tests des autres modules.
         jdbc.update("DELETE FROM fidju.vehicle_positions");
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
@@ -138,9 +152,12 @@ class PositionApiIntegrationTests {
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
+        jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.vehicles");
     }
 
@@ -159,7 +176,10 @@ class PositionApiIntegrationTests {
     @ValueSource(strings = {"PASSENGER", "DRIVER", "OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN", "TABLET"})
     void onlyTheDriverRoleCanSubmitPositions(String role) throws Exception {
         String shift = insertShift(driverA, V1, now.minusSeconds(3600), null);
-        String bearer = TestTokens.token(client(role), role).subject(driverA.toString()).bearer();
+        // DRIVER : chauffeur connecté sur la tablette de V1 ; TABLET : compte de service d'une tablette de la flotte.
+        String bearer = ("DRIVER".equals(role) ? TestTokens.driverOn(T1) : TestTokens.tokenFor(role))
+                .subject(driverA.toString())
+                .bearer();
 
         var response = mvc.perform(post(POSITIONS).header(HttpHeaders.AUTHORIZATION, bearer)
                         .header(KEY, UUID.randomUUID().toString())
@@ -179,16 +199,23 @@ class PositionApiIntegrationTests {
 
     @Test
     void theTabletIsRefusedByTheFilterBeforeTheBodyIsRead() throws Exception {
-        String bearer = TestTokens.token("fidju-tablette-zg-001", "TABLET").bearer();
-        mvc.perform(post(POSITIONS).header(HttpHeaders.AUTHORIZATION, bearer).header(KEY, "pas-un-uuid")
-                        .contentType(MediaType.APPLICATION_JSON).content("{illisible"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        // Compte de service d'une tablette de la flotte : contrôles d'entrée passés, envoi hors service pas réalisé.
+        // TABLET d'un jeton d'utilisateur (sans la revendication du compte de service) : rôle non admis selon le flux.
+        for (String bearer : List.of(
+                TestTokens.tabletAccount(T1).bearer(),
+                TestTokens.token(TestTokens.tabletClient(T1), "TABLET").bearer(),
+                TestTokens.token("fidju-tablette-zg-001", "TABLET").bearer())) {
+            mvc.perform(post(POSITIONS).header(HttpHeaders.AUTHORIZATION, bearer).header(KEY, "pas-un-uuid")
+                            .contentType(MediaType.APPLICATION_JSON).content("{illisible"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
+        assertStoredResponseCount(0);
     }
 
     @Test
     void aDriverWhoseSubjectIsNotAnAccountIdentifierIsRefused(CapturedOutput output) throws Exception {
-        String bearer = TestTokens.token("fidju-driver-app", "DRIVER").subject("chauffeur-42").bearer();
+        String bearer = TestTokens.driverOn(T1).subject("chauffeur-42").bearer();
         mvc.perform(post(POSITIONS).header(HttpHeaders.AUTHORIZATION, bearer).header(KEY, UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON).content(batch(UUID.randomUUID(), point(now))))
                 .andExpect(status().isForbidden())
@@ -245,8 +272,8 @@ class PositionApiIntegrationTests {
 
         // Journal : identifiants et compteurs ; jamais une coordonnée, même en DEBUG (Spring MVC et JDBC compris).
         assertThat(output.getAll())
-                .contains("Positions du service " + shift + " (chauffeur " + driverA + ", véhicule " + V1
-                        + ") : 2 enregistrées, 0 doublons, 0 rejetées.")
+                .contains("Positions du service " + shift + " (chauffeur " + driverA + ", tablette " + T1 + ", véhicule "
+                        + V1 + ") : 2 enregistrées, 0 doublons, 0 rejetées.")
                 .doesNotContain(LAT)
                 .doesNotContain(LNG)
                 .doesNotContain("271.5");
@@ -492,6 +519,118 @@ class PositionApiIntegrationTests {
                 .andExpect(jsonPath("$.acceptedCount").value(1));
     }
 
+    // ---------------------------------------------------------------- tablette appelante (ADR 0040, contrat 3.2.0)
+
+    @Test
+    void theShiftMustBeOnTheVehicleOfTheCallingTablet() throws Exception {
+        String shift = insertShift(driverA, V1, now.minusSeconds(3600), null);
+
+        // Le service du chauffeur est sur V1 : depuis la tablette de V2, il est inconnu.
+        expectProblem(submitFrom(T2, driverA, UUID.randomUUID(), batch(UUID.fromString(shift), point(now))), 404,
+                "RESOURCE_NOT_FOUND");
+        assertPositionCount(0);
+
+        submitFrom(T1, driverA, UUID.randomUUID(), batch(UUID.fromString(shift), point(now)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acceptedCount").value(1));
+        assertThat(jdbc.queryForObject("SELECT vehicle_id FROM fidju.vehicle_positions", UUID.class)).isEqualTo(V1);
+    }
+
+    @Test
+    void aTabletWithoutVehicleIsRefusedAndTheRefusalIsReplayed() throws Exception {
+        String shift = insertShift(driverA, V1, now.minusSeconds(3600), null);
+        UUID free = TestTablets.insertFree(jdbc);
+        UUID key = UUID.randomUUID();
+        String body = batch(UUID.fromString(shift), point(now));
+
+        expectProblem(submitFrom(free, driverA, key, body), 409, "TABLET_NOT_ASSOCIATED");
+        expectProblem(submitFrom(free, driverA, key, body), 409, "TABLET_NOT_ASSOCIATED")
+                .andExpect(header().string(PositionIdempotency.REPLAYED_HEADER, "true"));
+        assertPositionCount(0);
+        assertStoredResponseCount(1);
+    }
+
+    @Test
+    void pointsMeasuredBeforeTheCurrentAssociationAreRejectedOneByOne() throws Exception {
+        String shift = insertShift(driverA, V1, now.minusSeconds(3600), null);
+        Instant associatedAt = now.minusSeconds(1800);
+        jdbc.update("UPDATE fidju.tablets SET associated_at = ? WHERE id = ?", Timestamp.from(associatedAt), T1);
+
+        submit(driverA, UUID.randomUUID(), batch(UUID.fromString(shift),
+                        point(associatedAt.minusMillis(1)), point(associatedAt), point(now.minusSeconds(60))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acceptedCount").value(2))
+                .andExpect(jsonPath("$.rejected", hasSize(1)))
+                .andExpect(jsonPath("$.rejected[0].index").value(0))
+                .andExpect(jsonPath("$.rejected[0].reason").value("BEFORE_TABLET_ASSOCIATION"));
+        assertPositionCount(2);
+    }
+
+    @Test
+    void aBatchOfTheFormerVehicleEntirelyBeforeTheAssociationIsAnsweredPointByPoint() throws Exception {
+        // Ancien service du chauffeur sur V2 ; la tablette de V1 a été associée ensuite (tablette changée de véhicule).
+        String former = insertShift(driverA, V2, now.minusSeconds(7200), now.minusSeconds(3600));
+        Instant associatedAt = now.minusSeconds(1800);
+        jdbc.update("UPDATE fidju.tablets SET associated_at = ? WHERE id = ?", Timestamp.from(associatedAt), T1);
+
+        submitFrom(T1, driverA, UUID.randomUUID(), batch(UUID.fromString(former),
+                        point(now.minusSeconds(5000)), point(now.minusSeconds(4000))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acceptedCount").value(0))
+                .andExpect(jsonPath("$.duplicateCount").value(0))
+                .andExpect(jsonPath("$.rejected", hasSize(2)))
+                .andExpect(jsonPath("$.rejected[0].reason").value("BEFORE_TABLET_ASSOCIATION"))
+                .andExpect(jsonPath("$.rejected[1].reason").value("BEFORE_TABLET_ASSOCIATION"));
+        // Même réponse pour un service inconnu : elle ne dépend que de l'heure des points.
+        submitFrom(T1, driverA, UUID.randomUUID(), batch(UUID.randomUUID(), point(now.minusSeconds(5000))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rejected[0].reason").value("BEFORE_TABLET_ASSOCIATION"));
+        // Un point mesuré depuis l'association : le lot reste refusé.
+        expectProblem(submitFrom(T1, driverA, UUID.randomUUID(), batch(UUID.fromString(former),
+                        point(now.minusSeconds(5000)), point(associatedAt))), 404, "RESOURCE_NOT_FOUND");
+        assertPositionCount(0);
+    }
+
+    @Test
+    void theSameKeyFromAnotherTabletIsAReusedKey() throws Exception {
+        String shift = insertShift(driverA, V1, now.minusSeconds(3600), null);
+        UUID key = UUID.randomUUID();
+        String body = batch(UUID.fromString(shift), point(now.minusSeconds(30)));
+        submitFrom(T1, driverA, key, body).andExpect(status().isOk());
+
+        expectProblem(submitFrom(T2, driverA, key, body), 422, "IDEMPOTENCY_KEY_REUSED")
+                .andExpect(header().doesNotExist(PositionIdempotency.REPLAYED_HEADER));
+        assertPositionCount(1);
+    }
+
+    @Test
+    void aRevokedTabletIsRefusedEvenWithAStoredKeyAndNothingLeaksToTheLogs(CapturedOutput output) throws Exception {
+        String shift = insertShift(driverA, V1, now.minusSeconds(3600), null);
+        UUID key = UUID.randomUUID();
+        String body = batch(UUID.fromString(shift), point(now.minusSeconds(30)));
+        String bearer = TestTokens.driverOn(T1).subject(driverA.toString()).bearer();
+        mvc.perform(post(POSITIONS).header(HttpHeaders.AUTHORIZATION, bearer).header(KEY, key.toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+
+        TestTablets.revoke(jdbc, T1);
+
+        // Même jeton, encore valide, et même clé : refus, sans la réponse mémorisée.
+        expectProblem(mvc.perform(post(POSITIONS).header(HttpHeaders.AUTHORIZATION, bearer)
+                        .header(KEY, key.toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(body)), 403, "TABLET_REVOKED")
+                .andExpect(header().doesNotExist(PositionIdempotency.REPLAYED_HEADER));
+        // Le jeton du compte de service de la tablette révoquée aussi.
+        expectProblem(mvc.perform(post(POSITIONS).header(HttpHeaders.AUTHORIZATION,
+                                TestTokens.tabletAccount(T1).bearer())
+                        .header(KEY, UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(body)), 403, "TABLET_REVOKED");
+        assertPositionCount(1);
+        assertStoredResponseCount(1);
+        // Le jeton n'est écrit dans aucun journal, même en DEBUG.
+        assertThat(output.getAll()).doesNotContain(bearer.substring("Bearer ".length()));
+    }
+
     // ---------------------------------------------------------------- outils
 
     /** Point valide, aux coordonnées fictives reconnaissables. */
@@ -503,22 +642,28 @@ class PositionApiIntegrationTests {
         return "{\"shiftId\":\"" + shiftId + "\",\"points\":[" + String.join(",", Stream.of(points).toList()) + "]}";
     }
 
-    private static String client(String role) {
-        return switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
+
+    /** Chauffeur connecté sur la tablette du véhicule de son service le plus récent (celle de V1 sans service). */
+    private String driverBearer(UUID driver) {
+        return TestTokens.driverOn(tabletOfDriver(driver)).subject(driver.toString()).bearer();
     }
 
-    private static String driverBearer(UUID driver) {
-        return TestTokens.token("fidju-driver-app", "DRIVER").subject(driver.toString()).bearer();
+    private UUID tabletOfDriver(UUID driver) {
+        List<UUID> vehicles = jdbc.query(
+                "SELECT vehicle_id FROM fidju.shifts WHERE driver_id = ? ORDER BY started_at DESC",
+                (row, index) -> row.getObject(1, UUID.class),
+                driver);
+        return !vehicles.isEmpty() && V2.equals(vehicles.get(0)) ? T2 : T1;
     }
 
     private ResultActions submit(UUID driver, UUID key, String body) throws Exception {
+        return submitFrom(tabletOfDriver(driver), driver, key, body);
+    }
+
+    /** Envoi du chauffeur depuis la tablette désignée. */
+    private ResultActions submitFrom(UUID tablet, UUID driver, UUID key, String body) throws Exception {
         MockHttpServletRequestBuilder request = post(POSITIONS)
-                .header(HttpHeaders.AUTHORIZATION, driverBearer(driver))
+                .header(HttpHeaders.AUTHORIZATION, TestTokens.driverOn(tablet).subject(driver.toString()).bearer())
                 .header(KEY, key.toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body);

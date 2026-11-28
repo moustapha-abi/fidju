@@ -13,7 +13,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,7 +21,10 @@ import sn.fidju.driver.ShiftViews.ShiftPage;
 import sn.fidju.driver.ShiftViews.ShiftSummary;
 import sn.fidju.driver.ShiftViews.VehicleSummary;
 import sn.fidju.fleet.FleetService;
+import sn.fidju.fleet.OdometerReadingService;
+import sn.fidju.fleet.OdometerReadingSource;
 import sn.fidju.fleet.Vehicle;
+import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.IdGenerator;
 
 /**
@@ -33,13 +35,23 @@ import sn.fidju.shared.IdGenerator;
  * ({@link DriverException}) ne marque pas la transaction comme à annuler : le refus est mémorisé dans la même
  * transaction.
  *
- * <p>Ouverture ({@code openShift}), dans cet ordre : véhicule verrouillé par le module Flotte (inconnu :
- * {@code 404 RESOURCE_NOT_FOUND}) ; service déjà ouvert du chauffeur ({@code SHIFT_ALREADY_OPEN}) ; service ouvert sur
+ * <p>Ouverture ({@code openShift}), sur le véhicule de la tablette appelante, dans cet ordre : tablette associée à
+ * aucun véhicule ({@code 409 TABLET_NOT_ASSOCIATED}) ; véhicule verrouillé par le module Flotte (inconnu :
+ * {@code 404 RESOURCE_NOT_FOUND}), puis association relue sous ce verrou (tablette dissociée entre-temps :
+ * {@code 409 TABLET_NOT_ASSOCIATED}) ; service déjà ouvert du chauffeur ({@code SHIFT_ALREADY_OPEN}) ; service ouvert sur
  * le véhicule ({@code VEHICLE_IN_SHIFT}) ; véhicule non {@code ACTIVE} ({@code VEHICLE_NOT_AVAILABLE}) ; kilométrage
- * inférieur au dernier kilométrage connu ({@code ODOMETER_INVALID}, voir {@link ShiftRules#lastKnownOdometerKm}).
+ * inférieur au dernier relevé valide du véhicule ({@code ODOMETER_INVALID}).
  *
- * <p>Fermeture ({@code closeShift}) : service inconnu ou d'un autre chauffeur ({@code 404 RESOURCE_NOT_FOUND}) ;
- * service déjà fermé ({@code NO_OPEN_SHIFT}) ; kilométrage de fin inférieur au début ({@code ODOMETER_INVALID}).
+ * <p>Fermeture ({@code closeShift}) : service inconnu, d'un autre chauffeur ou d'un autre véhicule que celui de la
+ * tablette appelante ({@code 404 RESOURCE_NOT_FOUND}, règle « Tablette appelante ») ;
+ * service déjà fermé ({@code NO_OPEN_SHIFT}) ; kilométrage de fin inférieur au dernier relevé valide du véhicule
+ * ({@code ODOMETER_INVALID} : le début du service, ou un relevé plus récent saisi ou corrigé au back-office). Le
+ * service fermé, sa remise de caisse est créée dans la même transaction (L1-DRV-02, ADR 0012).
+ *
+ * <p>Kilométrage (L1-FLT-02) : les relevés de prise et de fin de service sont enregistrés dans le module Flotte
+ * ({@link OdometerReadingService#recordShiftReading}), dans la même transaction, et deviennent le kilométrage du
+ * véhicule ; le « dernier relevé valide » est lu là-bas, sous le verrou du véhicule. L'ouverture et la fermeture
+ * verrouillent le véhicule avant le service : même ordre que la correction d'un relevé ({@link ShiftOdometerCorrector}).
  *
  * <p>Journaux : identifiants du service, du chauffeur ({@code sub} du compte) et du véhicule ; jamais un nom, un
  * matricule ni un numéro.
@@ -52,33 +64,51 @@ class ShiftService {
     private final ShiftRepository shifts;
     private final ShiftInsertion insertion;
     private final FleetService fleet;
+    private final OdometerReadingService odometer;
     private final IdGenerator ids;
     private final Clock clock;
     private final ApplicationEventPublisher events;
     private final EntityManager entityManager;
+    private final CashHandoverService cashHandovers;
+    private final ShiftSummaries summaries;
 
     ShiftService(
             ShiftRepository shifts,
             ShiftInsertion insertion,
             FleetService fleet,
+            OdometerReadingService odometer,
             IdGenerator ids,
             Clock clock,
             ApplicationEventPublisher events,
-            EntityManager entityManager) {
+            EntityManager entityManager,
+            CashHandoverService cashHandovers,
+            ShiftSummaries summaries) {
         this.shifts = shifts;
         this.insertion = insertion;
         this.fleet = fleet;
+        this.odometer = odometer;
         this.ids = ids;
         this.clock = clock;
         this.events = events;
         this.entityManager = entityManager;
+        this.cashHandovers = cashHandovers;
+        this.summaries = summaries;
     }
 
     /** Ouverture du service du chauffeur sur le véhicule ; publie {@link ShiftOpened}. */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = DriverException.class)
-    public Shift open(UUID driverId, UUID vehicleId, long startOdometerKm, Instant occurredAt) {
+    public Shift open(UUID driverId, CallingTablet tablet, long startOdometerKm, Instant occurredAt) {
+        if (!tablet.isAssociated()) {
+            throw tabletNotAssociated();
+        }
+        UUID vehicleId = tablet.vehicleId();
         Vehicle vehicle = fleet.lockVehicle(vehicleId)
                 .orElseThrow(() -> new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Véhicule inconnu."));
+        // L'association se change sous le même verrou du véhicule (FleetService.assignTablet) : relue ici, elle ne
+        // bouge plus jusqu'à la fin de la transaction.
+        if (!tablet.tabletId().equals(vehicle.tabletId())) {
+            throw tabletNotAssociated();
+        }
         if (shifts.existsByDriverIdAndStatus(driverId, ShiftStatus.OPEN)) {
             throw alreadyOpen();
         }
@@ -86,10 +116,7 @@ class ShiftService {
             throw vehicleInShift();
         }
         ShiftRules.requireAvailable(vehicle);
-        ShiftEntity lastShift = shifts.findLatestOfVehicle(vehicleId, PageRequest.of(0, 1)).stream()
-                .findFirst()
-                .orElse(null);
-        ShiftRules.requireStartNotBelow(startOdometerKm, ShiftRules.lastKnownOdometerKm(vehicle, lastShift));
+        ShiftRules.requireNotBelowLastReading(startOdometerKm, lastValidOdometerKm(vehicleId));
 
         UUID shiftId = ids.newId();
         Instant startedAt = now();
@@ -100,32 +127,58 @@ class ShiftService {
             throw shifts.existsByDriverIdAndStatus(driverId, ShiftStatus.OPEN) ? alreadyOpen() : vehicleInShift();
         }
         ShiftEntity shift = shifts.findById(shiftId).orElseThrow();
+        odometer.recordShiftReading(
+                vehicleId, shiftId, OdometerReadingSource.SHIFT_START, startOdometerKm, driverId, startedAt);
         log.info("Service {} ouvert par le chauffeur {} sur le véhicule {}.", shiftId, driverId, vehicleId);
         events.publishEvent(new ShiftOpened(shiftId, driverId, vehicleId, null, false, startedAt));
         return Shift.of(shift, VehicleSummary.of(vehicle));
     }
 
-    /** Fermeture du service du chauffeur ; récapitulatif sans courses tant que les modules ride et payment manquent. */
+    /**
+     * Fermeture du service du chauffeur ; crée sa remise de caisse dans la même transaction, sous le verrou du service
+     * (ADR 0012, {@link CashHandoverService#createAtClose}). Le récapitulatif ({@link ShiftSummaries#summaryOf}) donne
+     * l'identifiant de la remise, les espèces à remettre (son montant attendu), les compteurs de courses et les paiements
+     * mobiles du service, lus dans la même transaction.
+     */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = DriverException.class)
-    public ShiftSummary close(UUID driverId, UUID shiftId, long endOdometerKm, Instant occurredAt) {
+    public ShiftSummary close(
+            UUID driverId, CallingTablet tablet, UUID shiftId, long endOdometerKm, Instant occurredAt) {
+        // Véhicule verrouillé avant le service (ordre de la correction d'un relevé) : le véhicule d'un service ne
+        // change pas, il se lit sans verrou.
+        UUID vehicleId = shifts.findVehicleIdById(shiftId).orElseThrow(ShiftService::shiftNotFound);
+        if (fleet.lockVehicle(vehicleId).isEmpty()) {
+            throw shiftNotFound();
+        }
         ShiftEntity shift = shifts.findByIdForUpdate(shiftId)
                 .filter(found -> found.belongsTo(driverId))
+                .filter(found -> tablet.isOn(found.vehicleId()))
                 .orElseThrow(ShiftService::shiftNotFound);
         if (!shift.isOpen()) {
             throw new DriverException(DriverErrorCode.NO_OPEN_SHIFT, "Ce service est déjà fermé.");
         }
-        ShiftRules.requireEndNotBelowStart(endOdometerKm, shift.startOdometerKm());
+        ShiftRules.requireNotBelowLastReading(endOdometerKm, lastValidOdometerKm(vehicleId));
+        // Le dernier relevé valide peut être inférieur au début du service : un relevé daté dans le futur reste le
+        // dernier dans l'ordre de l'historique. La fin est donc aussi contrôlée contre le début du service.
+        ShiftRules.requireNotBelowShiftStart(endOdometerKm, shift.startOdometerKm());
 
-        shift.close(now(), endOdometerKm, ShiftRules.truncated(occurredAt));
+        Instant receivedAt = now();
+        shift.close(receivedAt, endOdometerKm, ShiftRules.truncated(occurredAt));
         shifts.saveAndFlush(shift);
+        odometer.recordShiftReading(
+                vehicleId, shiftId, OdometerReadingSource.SHIFT_END, endOdometerKm, driverId, shift.endedAt());
+        CashHandoverEntity handover = cashHandovers.createAtClose(shift, receivedAt);
         log.info("Service {} fermé par le chauffeur {} sur le véhicule {}.", shiftId, driverId, shift.vehicleId());
-        return ShiftSummary.withoutRides(Shift.of(shift, vehicleSummary(shift.vehicleId())));
+        return summaries.summaryOf(shift, handover);
     }
 
-    /** Service ouvert du chauffeur ({@code getCurrentShift}). */
+    /**
+     * Service ouvert du chauffeur sur le véhicule de la tablette appelante ({@code getCurrentShift}, règle « Tablette
+     * appelante ») : un service ouvert sur un autre véhicule n'est pas rendu (même réponse que sans service).
+     */
     @Transactional(readOnly = true)
-    public Optional<Shift> current(UUID driverId) {
+    public Optional<Shift> current(UUID driverId, CallingTablet tablet) {
         return shifts.findByDriverIdAndStatus(driverId, ShiftStatus.OPEN)
+                .filter(shift -> tablet.isOn(shift.vehicleId()))
                 .map(shift -> Shift.of(shift, vehicleSummary(shift.vehicleId())));
     }
 
@@ -197,6 +250,12 @@ class ShiftService {
         return new ShiftPage(views, next);
     }
 
+    /** Dernier relevé valide du véhicule, déjà verrouillé par cette transaction. */
+    private long lastValidOdometerKm(UUID vehicleId) {
+        return odometer.lastValidOdometerKm(vehicleId)
+                .orElseThrow(() -> new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Véhicule inconnu."));
+    }
+
     private VehicleSummary vehicleSummary(UUID vehicleId) {
         // Le véhicule existe toujours : clé étrangère shifts_vehicle_fk, et la flotte ne supprime aucun véhicule.
         return VehicleSummary.of(fleet.getVehicle(vehicleId));
@@ -212,6 +271,11 @@ class ShiftService {
 
     private static DriverException vehicleInShift() {
         return new DriverException(DriverErrorCode.VEHICLE_IN_SHIFT, "Un service est déjà ouvert sur ce véhicule.");
+    }
+
+    private static DriverException tabletNotAssociated() {
+        return new DriverException(
+                DriverErrorCode.TABLET_NOT_ASSOCIATED, "Cette tablette n'est associée à aucun véhicule.");
     }
 
     private static DriverException shiftNotFound() {

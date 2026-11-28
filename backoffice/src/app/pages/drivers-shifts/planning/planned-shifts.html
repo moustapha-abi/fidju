@@ -1,0 +1,383 @@
+<section class="block" aria-labelledby="planning-title" data-testid="planning">
+  <div class="block-head">
+    <div>
+      <h2 id="planning-title" class="block-title">{{ 'plannedShifts.title' | translate }}</h2>
+      <p class="block-intro">{{ 'plannedShifts.intro' | translate }}</p>
+    </div>
+    <button
+      type="button"
+      class="btn btn-primary create-button"
+      data-testid="planning-create"
+      (click)="openCreate()"
+    >
+      {{ 'plannedShifts.create' | translate }}
+    </button>
+  </div>
+
+  <div class="notice-zone" role="status" aria-live="polite">
+    @if (notice(); as key) {
+      <div class="alert alert-success">{{ key | translate }}</div>
+    }
+  </div>
+
+  <form
+    class="filters"
+    [formGroup]="filters"
+    (ngSubmit)="applyFilters()"
+    novalidate
+    [attr.aria-label]="'plannedShifts.filters.label' | translate"
+  >
+    <div class="field field-wide">
+      <label class="field-label" for="planning-driver">{{
+        'plannedShifts.field.driver' | translate
+      }}</label>
+      <select
+        id="planning-driver"
+        class="field-input"
+        formControlName="driverId"
+        [attr.aria-describedby]="drivers().kind === 'error' ? 'planning-driver-error' : null"
+      >
+        <option value="">{{ 'plannedShifts.filters.allDrivers' | translate }}</option>
+        @for (driver of driverItems(); track driver.id) {
+          <option [value]="driver.id">
+            {{
+              'plannedShifts.form.driverOption'
+                | translate
+                  : {
+                      firstName: driver.firstName,
+                      lastName: driver.lastName,
+                      employeeNumber: driver.employeeNumber,
+                    }
+            }}
+          </option>
+        }
+      </select>
+      @if (drivers().kind === 'error') {
+        <div class="list-error">
+          <p class="field-error" id="planning-driver-error">
+            {{ 'plannedShifts.filters.driversError' | translate }}
+          </p>
+          <button type="button" class="btn btn-secondary btn-small" (click)="loadDrivers()">
+            {{ 'common.retry' | translate }}
+          </button>
+        </div>
+      }
+    </div>
+
+    <div class="field field-wide">
+      <label class="field-label" for="planning-vehicle">{{
+        'plannedShifts.field.vehicle' | translate
+      }}</label>
+      <select
+        id="planning-vehicle"
+        class="field-input"
+        formControlName="vehicleId"
+        [attr.aria-describedby]="vehiclesFailed() ? 'planning-vehicle-error' : null"
+      >
+        <option value="">{{ 'plannedShifts.filters.allVehicles' | translate }}</option>
+        @for (vehicle of vehicles(); track vehicle.id) {
+          <option [value]="vehicle.id">
+            {{
+              (vehicle.fleetNumber
+                ? 'plannedShifts.form.vehicleOption'
+                : 'plannedShifts.form.vehicleOptionNoFleet'
+              ) | translate: { plate: vehicle.plateNumber, fleet: vehicle.fleetNumber }
+            }}
+          </option>
+        }
+      </select>
+      @if (vehiclesFailed()) {
+        <div class="list-error">
+          <p class="field-error" id="planning-vehicle-error">
+            {{ 'plannedShifts.filters.vehiclesError' | translate }}
+          </p>
+          <button type="button" class="btn btn-secondary btn-small" (click)="reloadVehicles.emit()">
+            {{ 'common.retry' | translate }}
+          </button>
+        </div>
+      }
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="planning-status">{{
+        'plannedShifts.field.status' | translate
+      }}</label>
+      <select id="planning-status" class="field-input" formControlName="status">
+        <option value="">{{ 'plannedShifts.filters.allStatuses' | translate }}</option>
+        @for (status of statuses; track status) {
+          <option [value]="status">{{ statusKey(status) | translate }}</option>
+        }
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="planning-from">{{
+        'plannedShifts.filters.from' | translate
+      }}</label>
+      <input
+        id="planning-from"
+        class="field-input"
+        type="date"
+        formControlName="from"
+        [attr.aria-invalid]="periodError() === 'invalidFrom' || periodError() === 'toBeforeFrom'"
+        aria-describedby="planning-period-help planning-period-error"
+      />
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="planning-to">{{
+        'plannedShifts.filters.to' | translate
+      }}</label>
+      <input
+        id="planning-to"
+        class="field-input"
+        type="date"
+        formControlName="to"
+        [attr.aria-invalid]="periodError() === 'invalidTo' || periodError() === 'toBeforeFrom'"
+        aria-describedby="planning-period-help planning-period-error"
+      />
+    </div>
+
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-dark">
+        {{ 'plannedShifts.filters.apply' | translate }}
+      </button>
+      <button type="button" class="btn btn-secondary" (click)="resetFilters()">
+        {{ 'plannedShifts.filters.reset' | translate }}
+      </button>
+    </div>
+
+    <p class="field-help period-help" id="planning-period-help">
+      {{ 'plannedShifts.filters.periodHelp' | translate }}
+    </p>
+    <div id="planning-period-error" class="period-error" role="alert">
+      @if (periodError(); as failure) {
+        <p class="field-error">{{ 'shifts.filters.' + failure | translate }}</p>
+      }
+    </div>
+  </form>
+
+  @if (planning().kind === 'loading') {
+    <div class="state state-loading" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'plannedShifts.loading' | translate }}</p>
+    </div>
+  } @else if (planning().kind === 'error' && planning().error; as failure) {
+    <div class="state state-error" role="alert">
+      <p>{{ errorKey(failure) | translate }}</p>
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (failure.status !== 403) {
+        <button type="button" class="btn btn-secondary" (click)="loadPlanning()">
+          {{ 'common.retry' | translate }}
+        </button>
+      } @else {
+        <fj-back-home />
+      }
+    </div>
+  } @else if (planning().items.length === 0) {
+    <div class="state state-empty" role="status">
+      <p>{{ (filtered() ? 'plannedShifts.emptyFiltered' : 'plannedShifts.empty') | translate }}</p>
+    </div>
+  } @else {
+    <div
+      class="table-scroll"
+      tabindex="0"
+      role="region"
+      [attr.aria-label]="'plannedShifts.title' | translate"
+    >
+      <table class="table">
+        <caption class="visually-hidden">
+          {{
+            'plannedShifts.caption' | translate
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">{{ 'plannedShifts.table.slot' | translate }}</th>
+            <th scope="col">{{ 'plannedShifts.field.driver' | translate }}</th>
+            <th scope="col">{{ 'plannedShifts.field.vehicle' | translate }}</th>
+            <th scope="col">{{ 'plannedShifts.field.status' | translate }}</th>
+            <th scope="col">{{ 'plannedShifts.field.note' | translate }}</th>
+            <th scope="col">{{ 'common.actions' | translate }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of planning().items; track item.id) {
+            <tr>
+              <!-- Début et fin dans une seule colonne : le tableau tient dans 1280 px. -->
+              <th scope="row" tabindex="-1" [attr.data-planned-shift-row]="item.id">
+                <span class="strong">{{ item.startsAt | fjDateTime }}</span>
+                <span class="sub">{{
+                  'plannedShifts.table.until' | translate: { at: (item.endsAt | fjDateTime) }
+                }}</span>
+              </th>
+              <td>
+                @if (driverName(item); as name) {
+                  <span class="strong">{{ name }}</span>
+                } @else {
+                  <span class="driver-id">{{ item.driverId }}</span>
+                }
+              </td>
+              <td>
+                <span class="strong">{{ item.vehicle.plateNumber }}</span>
+                @if (item.vehicle.fleetNumber) {
+                  <span class="sub">{{
+                    'shifts.table.fleetNumber' | translate: { fleet: item.vehicle.fleetNumber }
+                  }}</span>
+                }
+              </td>
+              <td>
+                <span class="badge" [class]="'planned-' + item.status">
+                  {{ statusKey(item.status) | translate }}
+                </span>
+              </td>
+              <td class="note-cell">
+                @if (item.note) {
+                  {{ item.note }}
+                } @else {
+                  <span class="muted">{{ 'shifts.table.noValue' | translate }}</span>
+                }
+              </td>
+              <td>
+                @if (changeable(item)) {
+                  <div class="row-actions">
+                    <button
+                      type="button"
+                      class="btn btn-link"
+                      [attr.data-edit-planned-shift]="item.id"
+                      [attr.aria-label]="
+                        'plannedShifts.edit.actionLabel'
+                          | translate
+                            : {
+                                at: (item.startsAt | fjDateTime),
+                                driver: driverName(item) ?? item.driverId,
+                              }
+                      "
+                      (click)="openEdit(item)"
+                    >
+                      {{ 'plannedShifts.edit.action' | translate }}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-link"
+                      [attr.data-cancel-planned-shift]="item.id"
+                      [attr.aria-label]="
+                        'plannedShifts.cancel.actionLabel'
+                          | translate
+                            : {
+                                at: (item.startsAt | fjDateTime),
+                                driver: driverName(item) ?? item.driverId,
+                              }
+                      "
+                      (click)="openCancel(item)"
+                    >
+                      {{ 'plannedShifts.cancel.action' | translate }}
+                    </button>
+                  </div>
+                } @else {
+                  <span class="muted">{{ 'shifts.table.noValue' | translate }}</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (planning().error; as failure) {
+      <div class="more-error">
+        <fj-error-alert [error]="withoutFieldMessages(failure)" />
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else {
+          <button type="button" class="btn btn-secondary btn-small" (click)="retryPlanning()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
+      </div>
+    }
+
+    @if (planning().nextCursor) {
+      <div class="more">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [disabled]="planning().loadingMore"
+          (click)="loadMore()"
+        >
+          {{ (planning().loadingMore ? 'shifts.loadingMore' : 'shifts.more') | translate }}
+        </button>
+      </div>
+    }
+  }
+</section>
+
+@if (creating()) {
+  <fj-drawer
+    [title]="'plannedShifts.form.title' | translate"
+    [subtitle]="'plannedShifts.form.subtitle' | translate"
+    [busy]="savingCreate()"
+    (closed)="closeCreate()"
+  >
+    <fj-planned-shift-form
+      [drivers]="driverItems()"
+      [driversFailed]="drivers().kind === 'error'"
+      [vehicles]="vehicles()"
+      [vehiclesFailed]="vehiclesFailed()"
+      (saved)="created()"
+      (cancelled)="closeCreate()"
+      (busy)="savingCreate.set($event)"
+      (uncertain)="createUncertain()"
+      (staleDrivers)="loadDrivers()"
+      (staleVehicles)="reloadVehicles.emit()"
+    />
+  </fj-drawer>
+}
+
+@if (editing(); as target) {
+  <fj-drawer
+    [title]="'plannedShifts.edit.title' | translate"
+    [subtitle]="'plannedShifts.edit.subtitle' | translate"
+    [busy]="savingEdit()"
+    (closed)="closeEdit()"
+  >
+    <fj-planned-shift-form
+      [plannedShift]="target"
+      [drivers]="driverItems()"
+      [driversFailed]="drivers().kind === 'error'"
+      [vehicles]="vehicles()"
+      [vehiclesFailed]="vehiclesFailed()"
+      (saved)="edited($event)"
+      (cancelled)="closeEdit()"
+      (busy)="savingEdit.set($event)"
+      (uncertain)="editUncertain()"
+      (staleDrivers)="loadDrivers()"
+      (staleVehicles)="reloadVehicles.emit()"
+      (refreshed)="editRefreshed($event)"
+    />
+  </fj-drawer>
+}
+
+@if (cancelView(); as target) {
+  <fj-drawer
+    [title]="'plannedShifts.cancel.title' | translate"
+    [subtitle]="'plannedShifts.cancel.subtitle' | translate"
+    [busy]="savingCancel()"
+    (closed)="closeCancel()"
+  >
+    <fj-cancel-planned-shift-form
+      [plannedShift]="target"
+      [driverName]="driverName(target)"
+      (saved)="cancelled($event)"
+      (dismissed)="closeCancel()"
+      (busy)="savingCancel.set($event)"
+      (uncertain)="cancelUncertain()"
+      (refreshed)="refreshed($event)"
+    />
+  </fj-drawer>
+}

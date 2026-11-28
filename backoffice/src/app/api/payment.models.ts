@@ -1,0 +1,101 @@
+/**
+ * Types des paiements (tag `payment` de `docs/api/openapi.yaml`), réduits aux champs que lit le
+ * back-office et recopiés tels quels : mêmes noms, mêmes champs obligatoires, `null` là où le
+ * contrat déclare `[type, 'null']`. Le contrat fait foi : toute évolution s'y fait d'abord, puis
+ * ici.
+ *
+ * `discrepancyReason` (motif d'écart d'un encaissement en espèces, texte libre saisi par le
+ * chauffeur) n'est servi qu'au gestionnaire de flotte et à l'administrateur ; il est absent pour
+ * l'opérateur et le support, et traité comme `null` quand il manque. Seul le détail d'une course
+ * l'affiche ; la liste « Courses non payées » ne le montre à aucun rôle, par minimisation.
+ *
+ * Volontairement absents de `Payment` : `checkoutUrl`, `providerReference`, `failureReason`,
+ * `recordedBy` (acteur, avec son identifiant de compte), `expiresAt` et `pendingRefundAmountXof`,
+ * inutiles au suivi des paiements d'une course.
+ */
+import { DateTimeUtc, PageInfo, Uuid } from './fleet.models';
+import { PaymentMethod, Ride } from './ride.models';
+
+/** `components.schemas.PaymentStatus`. */
+export type PaymentStatus = 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
+
+export const PAYMENT_STATUSES: readonly PaymentStatus[] = [
+  'PENDING',
+  'SUCCEEDED',
+  'FAILED',
+  'CANCELLED',
+  'EXPIRED',
+];
+
+/** `components.schemas.Payment`, réduit aux champs lus par le back-office (voir l'en-tête). */
+export interface Payment {
+  id: Uuid;
+  rideId: Uuid;
+  method: PaymentMethod;
+  status: PaymentStatus;
+  revision: number;
+  /** Montant payé ou demandé, en francs CFA entiers (`int64`). */
+  amountXof: number;
+  /** Montant dû de la course (prix annoncé moins la réduction), pour comparaison. */
+  amountDueXof?: number | null;
+  refundedAmountXof: number;
+  /** Motif d'écart saisi par le chauffeur ; absent pour l'opérateur et le support. */
+  discrepancyReason?: string | null;
+  createdAt: DateTimeUtc;
+  completedAt?: DateTimeUtc | null;
+}
+
+/** `components.schemas.UnpaidRide` : course `TERMINEE` sans paiement réussi. */
+export interface UnpaidRide {
+  ride: Ride;
+  /** Dernière tentative de paiement, `null` (ou absente) s'il n'y en a aucune. */
+  lastPayment?: Payment | null;
+  /**
+   * Délai d'attente du paiement dépassé (`ride.mobilePaymentDeadlineAt` passée), ou course en
+   * espèces non encaissée à la fermeture du service. Calculé par le serveur seul.
+   */
+  overdue: boolean;
+}
+
+/** `components.schemas.PaymentPage`. */
+export interface PaymentPage extends PageInfo {
+  items: Payment[];
+}
+
+/** `components.schemas.UnpaidRidePage`. */
+export interface UnpaidRidePage extends PageInfo {
+  items: UnpaidRide[];
+}
+
+/**
+ * `components.schemas.PaymentSettings` : paramètres de paiement en vigueur (ADR 0009, ADR 0061).
+ * `getPaymentSettings` répond toujours `200`.
+ */
+export interface PaymentSettings {
+  /**
+   * Délai d'attente du paiement mobile, en secondes (`int32`, minimum 1). `null` tant qu'aucun
+   * `updatePaymentSettings` n'a réussi : le contrat ne fixe aucune valeur par défaut ; jamais
+   * `null` ensuite.
+   */
+  mobilePaymentTimeoutSeconds: number | null;
+  /** Durée de séjour dans « Courses non payées », en jours (de 1 à 364). Toujours présente. */
+  unpaidRideListingDays: number;
+}
+
+/**
+ * `components.schemas.PaymentSettingsUpdate` : le délai d'attente est obligatoire à chaque
+ * requête, première saisie comprise ; la durée de séjour est facultative (absente, la valeur en
+ * vigueur reste inchangée).
+ */
+export interface PaymentSettingsUpdate {
+  mobilePaymentTimeoutSeconds: number;
+  unpaidRideListingDays?: number;
+}
+
+/** Bornes du contrat, seules appliquées par le back-office (aucun plafond métier). */
+export const PAYMENT_SETTINGS_LIMITS = {
+  /** `PaymentSettingsUpdate.mobilePaymentTimeoutSeconds` : `minimum: 1`, `format: int32`. */
+  timeout: { min: 1, max: 2_147_483_647 },
+  /** `PaymentSettingsUpdate.unpaidRideListingDays` : de 1 à 364. */
+  listingDays: { min: 1, max: 364 },
+} as const;

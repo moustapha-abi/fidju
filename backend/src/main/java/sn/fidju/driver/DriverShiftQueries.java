@@ -1,5 +1,6 @@
 package sn.fidju.driver;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -23,9 +24,21 @@ class DriverShiftQueries implements ShiftQueries {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<ShiftPeriod> openShifts() {
+        return shifts.findByStatus(ShiftStatus.OPEN).stream().map(DriverShiftQueries::period).toList();
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<OpenShift> lockOpenShiftOfDriver(UUID driverId) {
         return shifts.findByDriverIdAndStatusForUpdate(driverId, ShiftStatus.OPEN).map(DriverShiftQueries::openShift);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<ShiftPeriod> lockShift(UUID shiftId) {
+        return shifts.findByIdForUpdate(shiftId).map(DriverShiftQueries::period);
     }
 
     static ShiftPeriod period(ShiftEntity shift) {

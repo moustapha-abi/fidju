@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -29,8 +30,9 @@ import sn.fidju.shared.IdGenerator;
  * l'échéance d'un plan périodique ou termine un plan ponctuel ({@code COMPLETED}). Une modification d'un plan terminé
  * ne le rouvre pas (aucune règle écrite à ce sujet).
  *
- * <p>Pas encore : alerte {@code MAINTENANCE_DUE} et événement {@code MaintenanceDueChanged} (parties suivantes de
- * L1-FLT-02).
+ * <p>Alerte {@code MAINTENANCE_DUE} : un plan créé ou modifié (désactivation comprise) est réévalué à la validation de
+ * la transaction ({@link MaintenanceDueReevaluation}, événement {@link MaintenanceDueChanged}) ; le module
+ * {@code tracking} ouvre ou ferme son alerte.
  *
  * <p>Journaux : chaque création et modification est journalisée avec les identifiants du plan et du véhicule, le
  * {@code sub} du compte ({@link FleetActor}) et, pour une modification, les noms des champs modifiés ; jamais une valeur
@@ -57,18 +59,21 @@ public class MaintenancePlanService {
     private final IdGenerator ids;
     private final Clock clock;
     private final BusinessZone businessZone;
+    private final MaintenanceDueReevaluation maintenanceDue;
 
     MaintenancePlanService(
             MaintenancePlanRepository plans,
             VehicleRepository vehicles,
             IdGenerator ids,
             Clock clock,
-            BusinessZone businessZone) {
+            BusinessZone businessZone,
+            MaintenanceDueReevaluation maintenanceDue) {
         this.plans = plans;
         this.vehicles = vehicles;
         this.ids = ids;
         this.clock = clock;
         this.businessZone = businessZone;
+        this.maintenanceDue = maintenanceDue;
     }
 
     /**
@@ -85,6 +90,7 @@ public class MaintenancePlanService {
                     "Le véhicule est sorti de la flotte : aucun entretien à planifier.");
         }
         plans.saveAndFlush(plan);
+        maintenanceDue.planChanged(plan.getId());
         log.info("Plan d'entretien {} créé pour le véhicule {} par le compte {}.", plan.getId(), plan.vehicleId(),
                 FleetActor.current());
         return plan.toView(vehicle.odometerKm(), today());
@@ -94,6 +100,24 @@ public class MaintenancePlanService {
     public MaintenancePlan getPlan(UUID planId) {
         MaintenancePlanEntity plan = plans.findById(planId).orElseThrow(MaintenancePlanService::planNotFound);
         return plan.toView(odometerOf(plan.vehicleId()), today());
+    }
+
+    /**
+     * Nature de l'entretien ({@code label}) des plans demandés, lue en une seule requête, actifs, désactivés ou terminés
+     * compris. Sert au module {@code tracking} pour rendre {@code Alert.maintenancePlanLabel} (contrat 3.6.0,
+     * L1-FLT-02) : valeur actuelle du plan à chaque lecture, sans copie dans l'alerte. Un identifiant inconnu est absent
+     * de la table rendue. Rien n'est journalisé (la nature est une valeur saisie).
+     *
+     * @param planIds identifiants des plans ; vide : table vide, sans requête
+     * @return libellé de chaque plan connu, par identifiant
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, String> planLabels(Collection<UUID> planIds) {
+        if (planIds == null || planIds.isEmpty()) {
+            return Map.of();
+        }
+        return plans.findAllById(Set.copyOf(planIds)).stream()
+                .collect(Collectors.toUnmodifiableMap(MaintenancePlanEntity::getId, MaintenancePlanEntity::label));
     }
 
     /**
@@ -154,6 +178,7 @@ public class MaintenancePlanService {
         List<String> changed = plan.apply(changes);
         plans.saveAndFlush(plan);
         if (!changed.isEmpty()) {
+            maintenanceDue.planChanged(planId);
             // Noms des champs seulement, jamais leurs valeurs (C59).
             log.info("Plan d'entretien {} du véhicule {} modifié par le compte {} : {}.", planId, plan.vehicleId(),
                     FleetActor.current(), changed);

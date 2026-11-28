@@ -1,6 +1,7 @@
-import { addProtocol, Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
+import { addProtocol, LngLat, Map as MapLibreMap, MapOptions, setWorkerUrl } from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
 
+import { constrainView, fitZoom, MAP_VIEW, MapSize } from './map-view';
 import { BASEMAP_SOURCE } from './zone-map-style';
 
 /**
@@ -44,6 +45,37 @@ let pmtilesRegistered = false;
 
 /** Image vide donnée aux icônes du style Protomaps : aucune icône n'est servie (pas de sprite). */
 const EMPTY_IMAGE = { width: 1, height: 1, data: new Uint8Array(4) };
+
+function containerSize(container: HTMLElement): MapSize {
+  return { width: container.clientWidth, height: container.clientHeight };
+}
+
+/**
+ * Options de vue communes (`MAP_VIEW`) : ouverture sur Ziguinchor ville, déplacement dans
+ * l'emprise du fond de carte et dézoom jusqu'au département entier, selon la taille de la carte
+ * (`constrainView`, qui remplace la contrainte de `maxBounds` de MapLibre).
+ */
+export function mapViewOptions(container: HTMLElement): Partial<MapOptions> {
+  return {
+    center: [...MAP_VIEW.center],
+    zoom: MAP_VIEW.zoom,
+    minZoom: fitZoom(containerSize(container)),
+    maxZoom: MAP_VIEW.maxZoom,
+    maxBounds: [[...MAP_VIEW.maxBounds[0]], [...MAP_VIEW.maxBounds[1]]],
+    transformConstrain: (lngLat, zoom) => {
+      const view = constrainView([lngLat.lng, lngLat.lat], zoom, containerSize(container));
+      return { center: new LngLat(view.center[0], view.center[1]), zoom: view.zoom };
+    },
+  };
+}
+
+/**
+ * Zoom minimal suivi quand la carte change de taille : le bouton « Dézoomer » se désactive au
+ * zoom où le département entier est visible.
+ */
+export function followMapSize(map: MapLibreMap): void {
+  map.on('resize', () => map.setMinZoom(fitZoom(containerSize(map.getContainer()))));
+}
 
 /** Feuille de style, fil de calcul et protocole `pmtiles://`, avant toute création de carte. */
 export async function prepareMapLibre(origin: string): Promise<void> {

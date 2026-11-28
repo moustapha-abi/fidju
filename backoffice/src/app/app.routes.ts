@@ -5,12 +5,23 @@ import { HOME_PATH, NAVIGATION } from './layout/navigation';
 
 /** Écrans livrés ; les autres entrées du menu ouvrent la page « À venir ». */
 const SCREENS: Record<string, Routes[number]['loadComponent']> = {
-  courses: () => import('./pages/rides/rides').then((m) => m.Rides),
+  flotte: () => import('./pages/live-fleet/live-fleet').then((m) => m.LiveFleet),
+  'demandes-sans-chauffeur': () =>
+    import('./pages/unassigned-rides/unassigned-rides').then((m) => m.UnassignedRides),
+  courses: () => import('./pages/rides/rides-page').then((m) => m.RidesPage),
   'chauffeurs-services': () =>
     import('./pages/drivers-shifts/drivers-shifts').then((m) => m.DriversShifts),
+  caisse: () => import('./pages/cash-handovers/cash-handovers').then((m) => m.CashHandovers),
   'vehicules-tablettes': () =>
     import('./pages/fleet-assets/fleet-assets').then((m) => m.FleetAssets),
   'tarifs-zones': () => import('./pages/pricing-zones/pricing-zones').then((m) => m.PricingZones),
+  'reglages-attribution': () =>
+    import('./pages/dispatch-settings/dispatch-settings').then((m) => m.DispatchSettingsPage),
+  'parametres-paiement': () =>
+    import('./pages/payment-settings/payment-settings').then((m) => m.PaymentSettingsPage),
+  'parametres-escalade': () =>
+    import('./pages/safety-settings/safety-settings').then((m) => m.SafetySettingsPage),
+  comptes: () => import('./pages/accounts/accounts').then((m) => m.Accounts),
 };
 
 const comingSoon: Routes[number]['loadComponent'] = () =>

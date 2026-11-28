@@ -8,6 +8,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -17,9 +18,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import sn.fidju.account.DirectoryUser;
+import sn.fidju.account.UserDirectory;
 import sn.fidju.driver.PlannedShiftEntity.Snapshot;
 import sn.fidju.driver.PlannedShiftJournal.Action;
 import sn.fidju.driver.PlannedShiftJournal.Author;
+import sn.fidju.driver.PlannedShiftViews.Names;
 import sn.fidju.driver.PlannedShiftViews.PlannedShift;
 import sn.fidju.driver.PlannedShiftViews.PlannedShiftPage;
 import sn.fidju.driver.ShiftViews.VehicleSummary;
@@ -35,25 +39,42 @@ import sn.fidju.shared.IdGenerator;
  * {@code Idempotency-Key}, et en ouvrent une sinon. Elles font tous leurs contrôles avant d'écrire ; un refus
  * ({@link DriverException}) ne marque pas la transaction comme à annuler, pour être mémorisé avec la clé.
  *
- * <p>Création ({@code createPlannedShift}), dans cet ordre : véhicule verrouillé par le module Flotte (inconnu :
+ * <p>Seul un créneau à venir se crée, se modifie ou s'annule (ADR 0038, points 1 et 2), par rapport à l'heure du cœur
+ * ({@link Clock}) au moment du traitement.
+ *
+ * <p>Création ({@code createPlannedShift}), dans cet ordre : début qui n'est pas postérieur à l'heure du cœur
+ * ({@code 422 PLANNED_SHIFT_START_IN_PAST}) ; chauffeur lu dans l'annuaire du module {@code account}
+ * ({@link UserDirectory}) : pas un compte chauffeur, {@code 404 RESOURCE_NOT_FOUND}, compte désactivé,
+ * {@code 409 DRIVER_NOT_AVAILABLE} ; véhicule verrouillé par le module Flotte (inconnu :
  * {@code 404 RESOURCE_NOT_FOUND}) ; véhicule {@code RETIRED} ({@code 409 VEHICLE_NOT_AVAILABLE}) ; verrous du chauffeur
  * et du véhicule ({@link PlannedShiftLocks}) ; chevauchement avec un créneau actif du chauffeur, puis du véhicule
  * ({@code 409 PLANNED_SHIFT_CONFLICT}).
  *
- * <p>Modification ({@code updatePlannedShift}) : créneau verrouillé (inconnu : {@code 404}) ; annulé ou rattaché à un
- * service ({@code 409 PLANNED_SHIFT_NOT_EDITABLE}) ; période résultante ({@code 400 VALIDATION_ERROR}) ; véhicule
- * résultant verrouillé (inconnu : {@code 404}), refusé s'il change pour un véhicule {@code RETIRED} ; puis verrous et
+ * <p>Modification ({@code updatePlannedShift}) : créneau verrouillé (inconnu : {@code 404}) ; annulé, rattaché à un
+ * service ou dont le début est atteint ({@code 409 PLANNED_SHIFT_NOT_EDITABLE}, contrôlé aussi avant le corps de la
+ * requête, voir {@link #requireUpcoming(UUID)}) ; nouveau début qui n'est pas postérieur à l'heure du cœur
+ * ({@code 422 PLANNED_SHIFT_START_IN_PAST}) ; période résultante ({@code 400 VALIDATION_ERROR}) ; nouveau chauffeur,
+ * contrôlé comme à la création ({@code 404} ou {@code 409 DRIVER_NOT_AVAILABLE}), le chauffeur inchangé ne l'étant
+ * pas ; véhicule résultant
+ * verrouillé (inconnu : {@code 404}), refusé s'il change pour un véhicule {@code RETIRED} ; puis verrous et
  * chevauchements comme à la création, le créneau lui-même exclu. Une modification qui ne change rien n'écrit rien.
  *
- * <p>Annulation ({@code cancelPlannedShift}) : créneau verrouillé (inconnu : {@code 404}) ; déjà annulé ou rattaché à
- * un service ({@code 409 PLANNED_SHIFT_NOT_EDITABLE}).
+ * <p>Annulation ({@code cancelPlannedShift}) : créneau verrouillé (inconnu : {@code 404}) ; déjà annulé (deuxième
+ * annulation), rattaché à un service ou dont le début est atteint ({@code 409 PLANNED_SHIFT_NOT_EDITABLE}).
  *
- * <p>Créneau actif : {@code PLANNED} (y compris passé, exposé {@code MISSED}) ou {@code STARTED}. Les périodes sont des
- * intervalles {@code [début, fin[} : deux créneaux qui se suivent ne se chevauchent pas.
+ * <p>Créneau actif (pour les chevauchements) : {@code PLANNED} (y compris passé, exposé {@code MISSED}) ou
+ * {@code STARTED}. Les périodes sont des intervalles {@code [début, fin[} : deux créneaux qui se suivent ne se
+ * chevauchent pas.
  *
  * <p>Journal : chaque écriture ajoute une ligne à {@link PlannedShiftJournal} (qui, quand, avant, après) dans la même
- * transaction. Journal applicatif : identifiants du créneau, de l'auteur, du chauffeur et du véhicule ; jamais la note,
- * un nom ni un numéro.
+ * transaction, sans le texte de la note (ADR 0038, point 3). Journal applicatif : identifiants du créneau, de l'auteur,
+ * du chauffeur et du véhicule ; jamais la note, un nom ni un numéro.
+ *
+ * <p>Noms : les vues du back-office (écritures, {@code getPlannedShift}, {@code listPlannedShifts}) portent
+ * {@code driverName} et {@code createdBy.displayName} (prénom et nom), lus par {@link UserDirectory#findAllById} en une
+ * requête par réponse, page comprise ; {@code driverName} seulement pour un compte au rôle {@code DRIVER},
+ * {@code createdBy.displayName} seulement pour un compte du personnel (revue de conformité C6). La vue de la tablette ({@code listMyPlannedShifts}) les laisse à {@code null}.
+ * Ni numéro de téléphone ni matricule ne sont exposés.
  */
 @Service
 class PlannedShiftService {
@@ -67,6 +88,7 @@ class PlannedShiftService {
     private final PlannedShiftLocks locks;
     private final PlannedShiftJournal journal;
     private final FleetService fleet;
+    private final UserDirectory directory;
     private final IdGenerator ids;
     private final Clock clock;
     private final EntityManager entityManager;
@@ -76,6 +98,7 @@ class PlannedShiftService {
             PlannedShiftLocks locks,
             PlannedShiftJournal journal,
             FleetService fleet,
+            UserDirectory directory,
             IdGenerator ids,
             Clock clock,
             EntityManager entityManager) {
@@ -83,6 +106,7 @@ class PlannedShiftService {
         this.locks = locks;
         this.journal = journal;
         this.fleet = fleet;
+        this.directory = directory;
         this.ids = ids;
         this.clock = clock;
         this.entityManager = entityManager;
@@ -112,6 +136,9 @@ class PlannedShiftService {
     /** {@code createPlannedShift}. */
     @Transactional(noRollbackFor = DriverException.class)
     public PlannedShift create(NewPlannedShift request, Author author) {
+        Instant now = now();
+        PlannedShiftRules.requireStartInFuture(request.startsAt(), now);
+        requirePlannableDriver(request.driverId());
         Vehicle vehicle = fleet.lockVehicle(request.vehicleId()).orElseThrow(PlannedShiftService::vehicleNotFound);
         PlannedShiftRules.requireNotRetired(vehicle);
         locks.lock(request.driverId(), request.vehicleId());
@@ -119,7 +146,6 @@ class PlannedShiftService {
         requireNoOverlap(
                 plannedShiftId, request.driverId(), request.vehicleId(), request.startsAt(), request.endsAt());
 
-        Instant now = now();
         PlannedShiftEntity plannedShift = PlannedShiftEntity.create(
                 plannedShiftId,
                 request.driverId(),
@@ -138,7 +164,7 @@ class PlannedShiftService {
                 author.userId(),
                 request.driverId(),
                 request.vehicleId());
-        return PlannedShift.of(plannedShift, VehicleSummary.of(vehicle), now);
+        return view(plannedShift, VehicleSummary.of(vehicle), now);
     }
 
     /** {@code updatePlannedShift} : seuls les champs présents sont modifiés. */
@@ -146,7 +172,11 @@ class PlannedShiftService {
     public PlannedShift update(UUID plannedShiftId, PlannedShiftChanges changes, Author author) {
         PlannedShiftEntity plannedShift =
                 plannedShifts.findByIdForUpdate(plannedShiftId).orElseThrow(PlannedShiftService::notFound);
-        PlannedShiftRules.requireEditable(plannedShift.storedStatus());
+        Instant now = now();
+        PlannedShiftRules.requireUpcoming(plannedShift.storedStatus(), plannedShift.startsAt(), now);
+        if (changes.startsAt() != null) {
+            PlannedShiftRules.requireStartInFuture(changes.startsAt(), now);
+        }
 
         UUID driverId = changes.driverId() != null ? changes.driverId() : plannedShift.driverId();
         UUID vehicleId = changes.vehicleId() != null ? changes.vehicleId() : plannedShift.vehicleId();
@@ -155,13 +185,17 @@ class PlannedShiftService {
         String note = changes.noteSent() ? changes.note() : plannedShift.note();
         PlannedShiftRules.requirePeriod(startsAt, endsAt, changes.endsAt() != null ? "endsAt" : "startsAt");
 
+        // Comme pour le véhicule : seul un nouveau chauffeur est contrôlé. Le contrat ne dit rien d'un créneau dont le
+        // chauffeur, inchangé, a été désactivé depuis (question ouverte de l'issue #149) : la modification reste admise.
+        if (!driverId.equals(plannedShift.driverId())) {
+            requirePlannableDriver(driverId);
+        }
         boolean vehicleChanged = !vehicleId.equals(plannedShift.vehicleId());
         Vehicle vehicle = fleet.lockVehicle(vehicleId).orElseThrow(PlannedShiftService::vehicleNotFound);
         if (vehicleChanged) {
             PlannedShiftRules.requireNotRetired(vehicle);
         }
 
-        Instant now = now();
         Snapshot before = plannedShift.snapshot();
         boolean unchanged = driverId.equals(before.driverId())
                 && !vehicleChanged
@@ -169,7 +203,7 @@ class PlannedShiftService {
                 && endsAt.equals(before.endsAt())
                 && Objects.equals(note, before.note());
         if (unchanged) {
-            return PlannedShift.of(plannedShift, VehicleSummary.of(vehicle), now);
+            return view(plannedShift, VehicleSummary.of(vehicle), now);
         }
 
         locks.lock(driverId, vehicleId);
@@ -183,7 +217,19 @@ class PlannedShiftService {
                 author.userId(),
                 driverId,
                 vehicleId);
-        return PlannedShift.of(plannedShift, VehicleSummary.of(vehicle), now);
+        return view(plannedShift, VehicleSummary.of(vehicle), now);
+    }
+
+    /**
+     * Contrôle de {@code updatePlannedShift} fait avant le corps de la requête : appelé quand le corps est refusé, il
+     * fait passer {@code 409 PLANNED_SHIFT_NOT_EDITABLE} avant {@code 400 VALIDATION_ERROR}. Un créneau inconnu ne
+     * change rien : le refus du corps reste rendu. Lecture sans verrou ni écriture.
+     */
+    @Transactional(readOnly = true)
+    public void requireUpcoming(UUID plannedShiftId) {
+        Instant now = now();
+        plannedShifts.findById(plannedShiftId).ifPresent(plannedShift -> PlannedShiftRules.requireUpcoming(
+                plannedShift.storedStatus(), plannedShift.startsAt(), now));
     }
 
     /** {@code cancelPlannedShift} : le créneau passe {@code CANCELLED}. */
@@ -191,15 +237,15 @@ class PlannedShiftService {
     public PlannedShift cancel(UUID plannedShiftId, Author author) {
         PlannedShiftEntity plannedShift =
                 plannedShifts.findByIdForUpdate(plannedShiftId).orElseThrow(PlannedShiftService::notFound);
-        PlannedShiftRules.requireEditable(plannedShift.storedStatus());
-
         Instant now = now();
+        PlannedShiftRules.requireUpcoming(plannedShift.storedStatus(), plannedShift.startsAt(), now);
+
         Snapshot before = plannedShift.snapshot();
         plannedShift.cancel();
         plannedShifts.saveAndFlush(plannedShift);
         journal.record(plannedShiftId, Action.CANCELLED, author, now, before, plannedShift.snapshot());
         log.info("Créneau {} annulé par le compte {}.", plannedShiftId, author.userId());
-        return PlannedShift.of(plannedShift, vehicleSummary(plannedShift.vehicleId()), now);
+        return view(plannedShift, vehicleSummary(plannedShift.vehicleId()), now);
     }
 
     /** {@code getPlannedShift}. */
@@ -207,7 +253,7 @@ class PlannedShiftService {
     public PlannedShift get(UUID plannedShiftId) {
         PlannedShiftEntity plannedShift =
                 plannedShifts.findById(plannedShiftId).orElseThrow(PlannedShiftService::notFound);
-        return PlannedShift.of(plannedShift, vehicleSummary(plannedShift.vehicleId()), now());
+        return view(plannedShift, vehicleSummary(plannedShift.vehicleId()), now());
     }
 
     /**
@@ -236,7 +282,7 @@ class PlannedShiftService {
         } else if (filter.status() != null) {
             query.and("p.status = :status", "status", filter.status());
         }
-        return page(query, filter.from(), filter.to(), cursor, limit, now);
+        return page(query, filter.from(), filter.to(), cursor, limit, now, true);
     }
 
     /**
@@ -249,10 +295,13 @@ class PlannedShiftService {
         Query query = new Query();
         query.and("p.driverId = :driverId", "driverId", driverId);
         query.and("p.status <> :cancelled", "cancelled", PlannedShiftStatus.CANCELLED);
-        return page(query, from != null ? from : now, to, cursor, limit, now);
+        // Sans noms : le contrat ne précise pas la vue de la tablette, et la tâche ne remplit que les vues du back-office
+        // (question ouverte de l'issue #149).
+        return page(query, from != null ? from : now, to, cursor, limit, now, false);
     }
 
-    private PlannedShiftPage page(Query query, Instant from, Instant to, String cursor, Integer limit, Instant now) {
+    private PlannedShiftPage page(
+            Query query, Instant from, Instant to, String cursor, Integer limit, Instant now, boolean withNames) {
         int size = ShiftRules.pageLimit(limit);
         PlannedShiftCursor.Key after = PlannedShiftCursor.read(cursor);
         if (from != null) {
@@ -275,9 +324,13 @@ class PlannedShiftService {
         boolean more = found.size() > size;
         List<PlannedShiftEntity> items = more ? found.subList(0, size) : found;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();
+        Names names = withNames ? displayNames(items) : Names.NONE;
         List<PlannedShift> views = items.stream()
                 .map(plannedShift -> PlannedShift.of(
-                        plannedShift, vehicles.computeIfAbsent(plannedShift.vehicleId(), this::vehicleSummary), now))
+                        plannedShift,
+                        vehicles.computeIfAbsent(plannedShift.vehicleId(), this::vehicleSummary),
+                        names,
+                        now))
                 .toList();
         String next = null;
         if (more) {
@@ -306,6 +359,54 @@ class PlannedShiftService {
         if (plannedShifts.countVehicleOverlaps(vehicleId, plannedShiftId, ACTIVE, startsAt, endsAt) > 0) {
             throw PlannedShiftRules.vehicleConflict();
         }
+    }
+
+    /**
+     * Chauffeur à planifier : lu dans l'annuaire seulement s'il s'agit d'un compte chauffeur, si bien que le nom d'un
+     * autre compte n'est jamais lu ; sinon {@code 404}, désactivé {@code 409} ({@link
+     * PlannedShiftRules#requirePlannableDriver}).
+     */
+    private void requirePlannableDriver(UUID driverId) {
+        DirectoryUser driver =
+                directory.isDriverAccount(driverId) ? directory.findById(driverId).orElse(null) : null;
+        PlannedShiftRules.requirePlannableDriver(driver);
+    }
+
+    /** Vue d'un créneau du back-office, avec les noms du chauffeur et de l'auteur. */
+    private PlannedShift view(PlannedShiftEntity plannedShift, VehicleSummary vehicle, Instant now) {
+        return PlannedShift.of(plannedShift, vehicle, displayNames(List.of(plannedShift)), now);
+    }
+
+    /**
+     * Noms affichés des chauffeurs et des auteurs de ces créneaux, lus dans l'annuaire en une seule requête. Un compte
+     * absent de l'annuaire n'a pas de nom ({@code null} dans la vue).
+     */
+    private Names displayNames(List<PlannedShiftEntity> items) {
+        Set<UUID> driverIds = new HashSet<>();
+        Set<UUID> authorIds = new HashSet<>();
+        for (PlannedShiftEntity plannedShift : items) {
+            driverIds.add(plannedShift.driverId());
+            authorIds.add(plannedShift.createdById());
+        }
+        if (items.isEmpty()) {
+            return Names.NONE;
+        }
+        Set<UUID> userIds = new HashSet<>(driverIds);
+        userIds.addAll(authorIds);
+        Map<UUID, String> drivers = new HashMap<>();
+        Map<UUID, String> authors = new HashMap<>();
+        for (DirectoryUser user : directory.findAllById(userIds)) {
+            // Nom retenu seulement pour l'usage qui convient au compte (revue de conformité C6).
+            String driverName = PlannedShiftRules.driverName(user);
+            if (driverIds.contains(user.id()) && driverName != null) {
+                drivers.put(user.id(), driverName);
+            }
+            String authorName = PlannedShiftRules.authorName(user);
+            if (authorIds.contains(user.id()) && authorName != null) {
+                authors.put(user.id(), authorName);
+            }
+        }
+        return new Names(drivers, authors);
     }
 
     private VehicleSummary vehicleSummary(UUID vehicleId) {

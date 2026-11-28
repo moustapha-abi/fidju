@@ -1,0 +1,317 @@
+<!-- Détail toujours présent : il reçoit le focus à l'ouverture et après « Réessayer ». -->
+<div
+  #panel
+  class="detail"
+  tabindex="-1"
+  role="group"
+  [attr.aria-label]="'cash.detail.label' | translate"
+  data-testid="cash-detail"
+>
+  <p class="visually-hidden" role="status" aria-live="polite" data-testid="cash-detail-announce">
+    @if (announcement.current(); as key) {
+      {{ key | translate }}
+    }
+  </p>
+
+  @switch (state().kind) {
+    @case ('loading') {
+      <!-- Annoncé par la zone d'annonce du volet. -->
+      <div class="state" data-testid="cash-detail-loading">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{{ 'cash.detail.loading' | translate }}</p>
+      </div>
+    }
+    @case ('error') {
+      @let failed = state();
+      @if (failed.kind === 'error') {
+        <div class="detail-error" data-testid="cash-detail-error">
+          <fj-error-alert [error]="failed.error" [messageOverride]="errorOverride(failed.error)" />
+          @if (failed.error.status === 401) {
+            <button type="button" class="btn btn-secondary" (click)="reconnect()">
+              {{ 'auth.expired.reconnect' | translate }}
+            </button>
+          } @else if (canRetry(failed.error)) {
+            <button type="button" class="btn btn-secondary" (click)="retry()">
+              {{ 'common.retry' | translate }}
+            </button>
+          }
+        </div>
+      }
+    }
+    @case ('loaded') {
+      @let loaded = state();
+      @if (loaded.kind === 'loaded') {
+        @let current = loaded.handover;
+        @let expected = amount(current.expectedAmountXof);
+        @let declared = amount(current.declaredAmountXof);
+        @let declaredDiff = declaredGap(current.declaredAmountXof, current.expectedAmountXof);
+
+        <!-- Montant attendu : chiffre principal de la remise. -->
+        <section class="headline" aria-labelledby="cash-detail-expected">
+          <div class="headline-text">
+            <p class="headline-label" id="cash-detail-expected">
+              {{ 'cash.detail.expected' | translate }}
+            </p>
+            <p class="headline-amount" data-testid="cash-detail-expected">
+              @if (expected !== null) {
+                {{ 'cash.amount' | translate: { amount: (expected | fjInteger) } }}
+              } @else {
+                {{ 'cash.amountUnavailable' | translate }}
+              }
+            </p>
+          </div>
+          <span
+            class="badge"
+            [class]="statusClass(current.status)"
+            data-testid="cash-detail-status"
+          >
+            {{ statusKey(current.status) | translate }}
+          </span>
+        </section>
+
+        <section class="section" aria-labelledby="cash-detail-cash">
+          <h3 class="section-title" id="cash-detail-cash">
+            {{ 'cash.detail.cashTitle' | translate }}
+          </h3>
+          <dl class="recap" data-testid="cash-detail-amounts">
+            <div class="recap-item">
+              <dt>{{ 'cash.detail.cashRides' | translate }}</dt>
+              <dd data-testid="cash-detail-rides">{{ current.cashRideCount | fjInteger }}</dd>
+            </div>
+            <div class="recap-item">
+              <dt>{{ 'cash.detail.expected' | translate }}</dt>
+              <dd>
+                @if (expected !== null) {
+                  {{ 'cash.amount' | translate: { amount: (expected | fjInteger) } }}
+                } @else {
+                  {{ 'cash.amountUnavailable' | translate }}
+                }
+              </dd>
+            </div>
+            <div class="recap-item">
+              <dt>{{ 'cash.detail.declared' | translate }}</dt>
+              <dd data-testid="cash-detail-declared">
+                @if (declared !== null) {
+                  {{ 'cash.amount' | translate: { amount: (declared | fjInteger) } }}
+                } @else {
+                  {{ 'cash.amountUnavailable' | translate }}
+                }
+              </dd>
+            </div>
+            <div class="recap-item">
+              <dt>{{ 'cash.detail.declaredGap' | translate }}</dt>
+              <dd
+                data-testid="cash-detail-declared-gap"
+                [class.gap-flag]="declaredDiff !== null && declaredDiff.amount !== 0"
+              >
+                @if (declaredDiff; as diff) {
+                  {{ diff.key | translate: { amount: (diff.amount | fjInteger) } }}
+                } @else {
+                  {{ 'cash.amountUnavailable' | translate }}
+                }
+              </dd>
+            </div>
+          </dl>
+          <p class="note">{{ 'cash.detail.cashNote' | translate }}</p>
+          @if (declaredDiff !== null && declaredDiff.amount !== 0) {
+            <p class="notice-warning" data-testid="cash-detail-declared-note">
+              {{ 'cash.detail.declaredGapNote' | translate }}
+            </p>
+          }
+        </section>
+
+        @if (canReadPayments()) {
+          <fj-cash-handover-payments [handover]="current" />
+        }
+
+        @if (current.status === 'VALIDATED') {
+          @if (outcome(); as done) {
+            @if (done.kind === 'validated') {
+              <p
+                #successNotice
+                class="alert alert-success"
+                tabindex="-1"
+                data-testid="cash-validate-success"
+              >
+                {{ 'cash.validate.success' | translate }}
+              </p>
+            } @else {
+              <div data-testid="cash-validate-superseded">
+                <fj-error-alert
+                  [error]="done.error"
+                  messageOverride="cash.validate.alreadyValidated"
+                />
+              </div>
+            }
+          }
+          @let received = amount(current.receivedAmountXof);
+          @let receivedDiff = gap(current.discrepancyXof);
+          <section
+            class="section"
+            aria-labelledby="cash-detail-validation"
+            data-testid="cash-detail-validation"
+          >
+            <h3 class="section-title" id="cash-detail-validation">
+              {{ 'cash.detail.validationTitle' | translate }}
+            </h3>
+            <dl class="recap">
+              <div class="recap-item">
+                <dt>{{ 'cash.detail.received' | translate }}</dt>
+                <dd data-testid="cash-detail-received">
+                  @if (received !== null) {
+                    {{ 'cash.amount' | translate: { amount: (received | fjInteger) } }}
+                  } @else {
+                    {{ 'cash.amountUnavailable' | translate }}
+                  }
+                </dd>
+              </div>
+              <div class="recap-item">
+                <dt>{{ 'cash.detail.discrepancy' | translate }}</dt>
+                <dd
+                  data-testid="cash-detail-discrepancy"
+                  [class.gap-flag]="receivedDiff !== null && receivedDiff.amount !== 0"
+                >
+                  @if (receivedDiff; as diff) {
+                    {{ diff.key | translate: { amount: (diff.amount | fjInteger) } }}
+                  } @else {
+                    {{ 'cash.amountUnavailable' | translate }}
+                  }
+                </dd>
+              </div>
+              @if (current.validatedBy; as actor) {
+                @let validator = validatorKey(actor);
+                <div class="recap-item">
+                  <dt>{{ 'cash.detail.validatedBy' | translate }}</dt>
+                  <dd data-testid="cash-detail-validated-by">
+                    {{ validator.key | translate: validator.params }}
+                  </dd>
+                </div>
+              }
+              @if (current.validatedAt) {
+                <div class="recap-item">
+                  <dt>{{ 'cash.detail.validatedAt' | translate }}</dt>
+                  <dd>{{ current.validatedAt | fjDateTime }}</dd>
+                </div>
+              }
+            </dl>
+            @if (current.comment?.trim()) {
+              <p class="comment-label">{{ 'cash.detail.comment' | translate }}</p>
+              <!-- Texte libre : interpolation seule, jamais innerHTML. -->
+              <p class="comment" data-testid="cash-detail-comment">{{ current.comment }}</p>
+            }
+          </section>
+        } @else if (current.status === 'PENDING_VALIDATION') {
+          @if (canValidate()) {
+            <fj-cash-handover-validation-form
+              [handover]="current"
+              (validated)="onValidated($event)"
+              (superseded)="onSuperseded($event)"
+              (refreshed)="onRefreshed($event)"
+              (busy)="busy.emit($event)"
+              (uncertain)="uncertain.emit()"
+            />
+          } @else {
+            <p class="notice-info" data-testid="cash-detail-pending">
+              {{ 'cash.detail.pendingNote' | translate }}
+            </p>
+          }
+        }
+
+        <section class="section" aria-labelledby="cash-detail-shift">
+          <h3 class="section-title" id="cash-detail-shift">
+            {{ 'cash.detail.shiftTitle' | translate }}
+          </h3>
+          <dl class="recap" data-testid="cash-detail-shift">
+            <div class="recap-item">
+              <dt>{{ 'cash.detail.driver' | translate }}</dt>
+              <dd data-testid="cash-detail-driver">
+                @if (driver(); as known) {
+                  {{ nameOf(known) }}
+                  <span class="recap-sub">{{ known.employeeNumber }}</span>
+                } @else {
+                  {{ 'cash.table.unknownDriver' | translate }}
+                }
+              </dd>
+            </div>
+            <!-- Véhicule porté par la remise : affiché sans attendre le récapitulatif du service. -->
+            <div class="recap-item">
+              <dt>{{ 'cash.detail.vehicle' | translate }}</dt>
+              <dd data-testid="cash-detail-vehicle">
+                @if (vehicleOf(current); as vehicle) {
+                  {{ vehicle.plateNumber }}
+                  @if (vehicle.fleetNumber) {
+                    <span class="recap-sub">{{
+                      'cash.table.fleetNumber' | translate: { fleet: vehicle.fleetNumber }
+                    }}</span>
+                  }
+                } @else {
+                  {{ 'cash.table.vehicleUnavailable' | translate }}
+                }
+              </dd>
+            </div>
+            @switch (shift().kind) {
+              @case ('loaded') {
+                @let info = shift();
+                @if (info.kind === 'loaded') {
+                  @let service = info.summary.shift;
+                  <div class="recap-item">
+                    <dt>{{ 'cash.detail.startedAt' | translate }}</dt>
+                    <dd>{{ service.startedAt | fjDateTime }}</dd>
+                  </div>
+                  <div class="recap-item">
+                    <dt>{{ 'cash.detail.endedAt' | translate }}</dt>
+                    <dd data-testid="cash-detail-ended-at">
+                      @if (service.endedAt) {
+                        {{ service.endedAt | fjDateTime }}
+                      } @else {
+                        {{ 'cash.detail.notEnded' | translate }}
+                      }
+                    </dd>
+                  </div>
+                  @if (duration(service); as length) {
+                    <div class="recap-item">
+                      <dt>{{ 'cash.detail.duration' | translate }}</dt>
+                      <dd>{{ 'cash.detail.durationValue' | translate: length }}</dd>
+                    </div>
+                  }
+                  <div class="recap-item">
+                    <dt>{{ 'cash.detail.rideCount' | translate }}</dt>
+                    <dd data-testid="cash-detail-ride-count">
+                      {{ info.summary.rideCount | fjInteger }}
+                    </dd>
+                  </div>
+                  <div class="recap-item">
+                    <dt>{{ 'cash.detail.unpaidRides' | translate }}</dt>
+                    <dd data-testid="cash-detail-unpaid">
+                      {{ info.summary.unpaidRideCount | fjInteger }}
+                    </dd>
+                  </div>
+                }
+              }
+              @case ('error') {
+                <div class="recap-item">
+                  <dt>{{ 'cash.detail.startedAt' | translate }}</dt>
+                  <dd>{{ 'cash.table.vehicleUnavailable' | translate }}</dd>
+                </div>
+              }
+              @default {
+                <div class="recap-item">
+                  <dt>{{ 'cash.detail.startedAt' | translate }}</dt>
+                  <dd>{{ 'cash.table.loadingValue' | translate }}</dd>
+                </div>
+              }
+            }
+          </dl>
+          @if (shift().kind === 'error') {
+            <div class="shift-error" data-testid="cash-detail-shift-error">
+              <p class="field-error">{{ 'cash.detail.shiftError' | translate }}</p>
+              <button type="button" class="btn btn-secondary btn-small" (click)="retryShift()">
+                {{ 'common.retry' | translate }}
+              </button>
+            </div>
+          }
+        </section>
+      }
+    }
+  }
+</div>

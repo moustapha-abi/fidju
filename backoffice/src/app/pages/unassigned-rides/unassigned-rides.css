@@ -1,0 +1,27 @@
+/* Complète rides.css (tableau, badges, états, résumé de lecture), repris tel quel. */
+
+.page-header .page-title {
+  margin: 0;
+}
+
+.table tbody th {
+  font-weight: 400;
+  text-align: left;
+}
+
+.waiting {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Actions côte à côte : « Attribuer » en jaune (action principale), « Annuler » en lien. */
+.table .actions {
+  white-space: nowrap;
+}
+
+.actions .btn + .btn {
+  margin-left: 4px;
+}
+
+.table .place {
+  max-width: 260px;
+}

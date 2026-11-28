@@ -31,7 +31,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
             VehicleController.class,
             TabletController.class,
             MaintenancePlanController.class,
-            MaintenanceRecordController.class
+            MaintenanceRecordController.class,
+            OdometerReadingController.class
         })
 class FleetProblemHandler {
 
@@ -100,9 +101,11 @@ class FleetProblemHandler {
             case VEHICLE_PLATE_ALREADY_EXISTS -> "Immatriculation déjà enregistrée";
             case TABLET_IMEI_ALREADY_EXISTS -> "IMEI déjà enregistré";
             case TABLET_ALREADY_ASSOCIATED -> "Tablette déjà associée";
+            case TABLET_REVOKED_NOT_ASSIGNABLE -> "Tablette révoquée";
             case VEHICLE_IN_SHIFT -> "Véhicule en service";
             case VEHICLE_NOT_AVAILABLE -> "Véhicule non disponible";
             case MAINTENANCE_PLAN_NOT_APPLICABLE -> "Plan d'entretien non applicable";
+            case ODOMETER_READING_ALREADY_INVALIDATED -> "Relevé déjà invalidé";
             case ODOMETER_INVALID -> "Kilométrage invalide";
         };
     }

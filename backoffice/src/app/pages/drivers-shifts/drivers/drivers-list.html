@@ -1,0 +1,229 @@
+<section class="block" aria-labelledby="drivers-title" data-testid="drivers-list">
+  <div class="block-head">
+    <h2 id="drivers-title" class="block-title">{{ 'shifts.drivers.title' | translate }}</h2>
+    <div class="refresh">
+      <div class="read-at" data-testid="drivers-summary">
+        @if (drivers().kind === 'loaded' && readAt()) {
+          <p>
+            {{
+              readAtKey(drivers().items.length)
+                | translate: { count: drivers().items.length, at: readAtText() }
+            }}
+          </p>
+        }
+      </div>
+      <!-- Jamais désactivé : le focus reste sur le bouton ; un nouveau clic relance la lecture. -->
+      <button
+        type="button"
+        class="btn btn-secondary"
+        data-testid="drivers-refresh"
+        [attr.aria-label]="'shifts.drivers.refreshLabel' | translate"
+        (click)="load()"
+      >
+        {{ 'shifts.drivers.refresh' | translate }}
+      </button>
+    </div>
+  </div>
+  <p class="block-intro">{{ 'shifts.drivers.intro' | translate }}</p>
+  @if (showRating()) {
+    <p class="block-intro" data-testid="drivers-rating-intro">
+      {{ 'shifts.drivers.ratingIntro' | translate }}
+    </p>
+  }
+
+  <!-- Seule zone annoncée du bloc : chargement, puis nombre de chauffeurs affichés. -->
+  <p class="visually-hidden" role="status" aria-live="polite" data-testid="drivers-announce">
+    @if (announcement.current(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
+
+  <form
+    class="filters"
+    [formGroup]="filters"
+    (ngSubmit)="applyFilters()"
+    novalidate
+    [attr.aria-label]="'shifts.drivers.filters.label' | translate"
+  >
+    <div class="field">
+      <label class="field-label" for="driver-availability">{{
+        'shifts.drivers.filters.availability' | translate
+      }}</label>
+      <select id="driver-availability" class="field-input" formControlName="availability">
+        <option value="">{{ 'shifts.drivers.filters.all' | translate }}</option>
+        @for (availability of availabilities; track availability) {
+          <option [value]="availability">{{ availabilityKey(availability) | translate }}</option>
+        }
+      </select>
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-dark">
+        {{ 'shifts.drivers.filters.apply' | translate }}
+      </button>
+      <button type="button" class="btn btn-secondary" (click)="resetFilters()">
+        {{ 'shifts.drivers.filters.reset' | translate }}
+      </button>
+    </div>
+  </form>
+
+  @if (drivers().kind === 'loading') {
+    <div class="state state-loading">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'shifts.drivers.loading' | translate }}</p>
+    </div>
+  } @else if (drivers().kind === 'error' && drivers().error; as failure) {
+    <div class="state state-error" role="alert">
+      <p>{{ errorKey(failure) | translate }}</p>
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (failure.status !== 403) {
+        <button type="button" class="btn btn-secondary" (click)="load()">
+          {{ 'common.retry' | translate }}
+        </button>
+      } @else {
+        <fj-back-home />
+      }
+    </div>
+  } @else if (drivers().items.length === 0) {
+    <div class="state state-empty">
+      <p>
+        {{ (filtered() ? 'shifts.drivers.emptyFiltered' : 'shifts.drivers.empty') | translate }}
+      </p>
+      @if (filtered()) {
+        <button type="button" class="btn btn-secondary" (click)="resetFilters()">
+          {{ 'shifts.drivers.filters.reset' | translate }}
+        </button>
+      }
+    </div>
+  } @else {
+    <div
+      class="table-scroll"
+      tabindex="0"
+      role="region"
+      [attr.aria-label]="'shifts.drivers.title' | translate"
+    >
+      <table class="table">
+        <caption class="visually-hidden">
+          {{
+            'shifts.drivers.caption' | translate
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">{{ 'shifts.drivers.table.name' | translate }}</th>
+            <th scope="col">{{ 'shifts.drivers.table.employeeNumber' | translate }}</th>
+            <th scope="col">{{ 'shifts.drivers.table.availability' | translate }}</th>
+            <th scope="col">{{ 'shifts.drivers.table.vehicle' | translate }}</th>
+            <th scope="col">{{ 'shifts.drivers.table.account' | translate }}</th>
+            @if (showRating()) {
+              <th scope="col" class="num" data-testid="drivers-rating-col">
+                {{ 'shifts.drivers.table.rating' | translate }}
+              </th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of drivers().items; track row.id) {
+            <tr [attr.data-driver]="row.id">
+              <th scope="row" class="strong">
+                {{
+                  'shifts.drivers.table.nameValue'
+                    | translate: { firstName: row.firstName, lastName: row.lastName }
+                }}
+              </th>
+              <td class="mono">{{ row.employeeNumber }}</td>
+              <td>
+                <span class="badge" [class]="availabilityClass(row.availability)">
+                  {{ availabilityKey(row.availability) | translate }}
+                </span>
+              </td>
+              <td>
+                @if (row.currentVehicle; as vehicle) {
+                  <span class="strong">{{ vehicle.plateNumber }}</span>
+                  @if (vehicle.fleetNumber) {
+                    <span class="sub">{{
+                      'shifts.drivers.table.fleetNumber' | translate: { fleet: vehicle.fleetNumber }
+                    }}</span>
+                  }
+                } @else {
+                  <span class="muted">{{ 'shifts.drivers.table.noVehicle' | translate }}</span>
+                }
+              </td>
+              <td>
+                @if (row.enabled) {
+                  {{ 'shifts.drivers.table.enabled' | translate }}
+                } @else {
+                  <span class="badge account-disabled">{{
+                    'shifts.drivers.table.disabled' | translate
+                  }}</span>
+                }
+              </td>
+              @if (showRating()) {
+                <td class="num" data-testid="drivers-rating">
+                  @if (rating(row); as value) {
+                    <span class="rating" aria-hidden="true"
+                      >{{ value }}
+                      <svg
+                        class="star"
+                        viewBox="0 0 24 24"
+                        width="16"
+                        height="16"
+                        focusable="false"
+                      >
+                        <path
+                          d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9z"
+                        /></svg
+                    ></span>
+                    <span class="visually-hidden">{{
+                      'shifts.drivers.table.ratingLabel' | translate: { rating: value }
+                    }}</span>
+                  } @else {
+                    <span class="muted" aria-hidden="true">{{
+                      'shifts.drivers.table.noRating' | translate
+                    }}</span>
+                    <span class="visually-hidden">{{
+                      'shifts.drivers.table.noRatingLabel' | translate
+                    }}</span>
+                  }
+                </td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (drivers().error; as failure) {
+      <div class="more-error">
+        <fj-error-alert [error]="withoutFieldMessages(failure)" />
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else {
+          <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
+      </div>
+    }
+
+    @if (drivers().nextCursor) {
+      <div class="more">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [disabled]="drivers().loadingMore"
+          (click)="loadMore()"
+        >
+          {{
+            (drivers().loadingMore ? 'shifts.drivers.loadingMore' : 'shifts.drivers.more')
+              | translate
+          }}
+        </button>
+      </div>
+    }
+  }
+</section>

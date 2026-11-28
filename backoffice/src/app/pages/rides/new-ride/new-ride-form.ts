@@ -12,23 +12,21 @@ import {
   viewChild,
 } from '@angular/core';
 import {
-  AbstractControl,
   FormControl,
   NonNullableFormBuilder,
   ReactiveFormsModule,
-  ValidationErrors,
   Validators,
 } from '@angular/forms';
-import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
 import { IdempotencyKey } from '../../../api/idempotency';
 import { PricingApi } from '../../../api/pricing-api.service';
 import { PriceEstimate, PriceEstimateRequest } from '../../../api/pricing.models';
-import { ApiError, toApiError } from '../../../api/problem';
+import { ApiError, isAccessDenied, toApiError } from '../../../api/problem';
 import { RideApi } from '../../../api/ride-api.service';
 import {
+  Landmark,
   OPERATOR_RIDE_LIMITS,
   OperatorRideCreate,
   Place,
@@ -36,32 +34,20 @@ import {
   Ride,
 } from '../../../api/ride.models';
 import { Position } from '../../../api/zone.models';
-import { AuthService } from '../../../auth/auth.service';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
+import { focusErrorAlertIn } from '../../../shared/error-focus';
 import { FieldMessage } from '../../../shared/field-message';
+import { phoneDigits, phoneValidator, SENEGAL_PREFIX } from '../../../shared/phone';
 import { DakarDateTimePipe, IntegerPipe } from '../../../shared/format.pipes';
 import { exactXof } from '../ride-format';
+import { LandmarkCatalog } from './landmark-catalog';
+import { LandmarkPicker } from './landmark-picker';
 import { PlaceRole } from './place-map-adapter';
 import { PlaceMap } from './place-map';
 
-/** Indicatif du Sénégal : le contrat n'admet que `^\+221[0-9]{9}$` (`PhoneNumber`). */
-export const SENEGAL_PREFIX = '+221';
-
-/** Chiffres saisis après l'indicatif : espaces ignorés, `+221` collé en tête accepté. */
-export function phoneDigits(value: string): string {
-  const compact = value.replace(/\s+/g, '');
-  return compact.startsWith(SENEGAL_PREFIX) ? compact.slice(SENEGAL_PREFIX.length) : compact;
-}
-
-/** Forme du contrat seulement ; la validité fine reste au serveur (`INVALID_PHONE_NUMBER`). */
-function phoneValidator(control: AbstractControl): ValidationErrors | null {
-  const value: unknown = control.value;
-  if (typeof value !== 'string' || value.trim() === '') {
-    return null;
-  }
-  return /^[0-9]{9}$/.test(phoneDigits(value)) ? null : { phone: true };
-}
+/** Repris par les tests et par les écrans qui saisissent un numéro (`shared/phone`). */
+export { phoneDigits, SENEGAL_PREFIX };
 
 /** Coordonnées arrondies au millionième de degré (une dizaine de centimètres). */
 function toPoint([lng, lat]: Position): Point {
@@ -86,10 +72,15 @@ interface Announcement {
 }
 
 /**
- * « Nouvelle course » (L1-RID-02, partie 3) : course saisie par l'opérateur pour un client qui
- * appelle. Deux temps : « Afficher le tarif » demande une estimation (`createPriceEstimate`) pour
- * le départ et la destination placés sur la carte, puis « Créer la course » envoie
- * `createOperatorRide` avec l'identifiant de cette estimation. Déplacer un point efface le tarif.
+ * « Nouvelle course » (L1-RID-02, parties 3 et 4b) : course saisie par l'opérateur pour un client
+ * qui appelle. Deux temps : « Afficher le tarif » demande une estimation (`createPriceEstimate`)
+ * pour le départ et la destination, puis « Créer la course » envoie `createOperatorRide` avec
+ * l'identifiant de cette estimation. Déplacer un point efface le tarif.
+ *
+ * Chaque lieu se place sur la carte, ou se choisit parmi les repères locaux (`listLandmarks`,
+ * partie 4b) : le repère choisi place le point sur la carte, remplit le libellé avec son nom et
+ * son identifiant part dans `landmarkId` (schéma `Place`). Un clic sur la carte pour ce lieu
+ * retire le repère ; modifier le libellé le garde (le point reste celui du repère).
  *
  * Chaque requête porte une `Idempotency-Key` (constat 10 de la conformité) : la même à chaque
  * renvoi du même corps après une coupure, une nouvelle dès que la saisie change.
@@ -109,7 +100,9 @@ interface Announcement {
     IntegerPipe,
     DakarDateTimePipe,
     PlaceMap,
+    LandmarkPicker,
   ],
+  providers: [LandmarkCatalog],
   templateUrl: './new-ride-form.html',
   styleUrl: './new-ride-form.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -121,11 +114,14 @@ export class NewRideForm {
   readonly busy = output<boolean>();
   /** Échec dont l'issue est inconnue : la course a pu être créée ; le parent relit la liste. */
   readonly uncertain = output<void>();
+  /**
+   * Refus d'accès (401 ou 403) d'une requête du volet : le parent ferme le volet et efface les
+   * données de l'écran ; la saisie n'est jamais renvoyée.
+   */
+  readonly denied = output<ApiError>();
 
   private readonly pricingApi = inject(PricingApi);
   private readonly rideApi = inject(RideApi);
-  private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly estimateKey = new IdempotencyKey();
   private readonly rideKey = new IdempotencyKey();
@@ -150,6 +146,14 @@ export class NewRideForm {
     pickup: null,
     dropoff: null,
   });
+
+  /** Repère choisi pour chaque lieu, `null` si le point a été placé sur la carte. */
+  protected readonly landmarks = signal<{ pickup: Landmark | null; dropoff: Landmark | null }>({
+    pickup: null,
+    dropoff: null,
+  });
+  /** Liste des repères ouverte (une seule à la fois). */
+  protected readonly landmarkPanel = signal<PlaceRole | null>(null);
 
   protected readonly estimate = signal<PriceEstimate | null>(null);
   protected readonly estimating = signal(false);
@@ -214,18 +218,21 @@ export class NewRideForm {
 
   /** Clic sur la carte : le lieu choisi (départ ou destination) y est placé. */
   protected placeAt(position: Position): void {
-    const role = this.target();
-    const hadEstimate = this.estimate() !== null;
-    this.points.update((points) => ({ ...points, [role]: position }));
-    this.pointControl(role).setValue(position);
-    this.pointControl(role).markAsTouched();
-    this.announcement.set({
-      key: `rides.new.announce.${role}Placed${hadEstimate ? 'Cleared' : ''}`,
-    });
-    // Après le départ, la destination reste à placer : elle devient le lieu choisi.
-    if (role === 'pickup' && this.points().dropoff === null) {
-      this.target.set('dropoff');
-    }
+    this.setPoint(this.target(), position, null);
+  }
+
+  /**
+   * Repère choisi dans la liste : point placé (et montré sur la carte), libellé rempli avec le nom
+   * du repère, identifiant gardé pour `landmarkId`.
+   */
+  protected chooseLandmark(role: PlaceRole, landmark: Landmark): void {
+    const position: Position = [landmark.point.lng, landmark.point.lat];
+    const label =
+      role === 'pickup' ? this.form.controls.pickupLabel : this.form.controls.dropoffLabel;
+    label.setValue(landmark.name.slice(0, OPERATOR_RIDE_LIMITS.placeLabelMax));
+    label.markAsTouched();
+    this.setPoint(role, position, landmark);
+    this.map()?.reveal(this.points());
   }
 
   /** Placement au clavier : le lieu choisi va au centre de la carte (repère en croix). */
@@ -233,6 +240,24 @@ export class NewRideForm {
     const center = this.map()?.center();
     if (center) {
       this.placeAt(center);
+    }
+  }
+
+  private setPoint(role: PlaceRole, position: Position, landmark: Landmark | null): void {
+    const hadEstimate = this.estimate() !== null;
+    this.points.update((points) => ({ ...points, [role]: position }));
+    this.landmarks.update((landmarks) => ({ ...landmarks, [role]: landmark }));
+    this.pointControl(role).setValue(position);
+    this.pointControl(role).markAsTouched();
+    const cleared = hadEstimate ? 'Cleared' : '';
+    this.announcement.set(
+      landmark
+        ? { key: `rides.new.announce.${role}Landmark${cleared}`, params: { name: landmark.name } }
+        : { key: `rides.new.announce.${role}Placed${cleared}` },
+    );
+    // Après le départ, la destination reste à placer : elle devient le lieu choisi.
+    if (role === 'pickup' && this.points().dropoff === null) {
+      this.target.set('dropoff');
     }
   }
 
@@ -251,10 +276,6 @@ export class NewRideForm {
     } else {
       this.requestEstimate();
     }
-  }
-
-  protected reconnect(): void {
-    this.auth.login(this.router.url);
   }
 
   private requestEstimate(): void {
@@ -291,6 +312,10 @@ export class NewRideForm {
           this.estimateKey.afterFailure(error);
           this.estimating.set(false);
           this.announcement.set(null);
+          if (isAccessDenied(error)) {
+            this.denied.emit(error);
+            return;
+          }
           this.showError(error);
           // Le volet n'est pas « occupé » pendant l'estimation : le focus va ici au message.
           this.focusErrorAlert();
@@ -319,6 +344,10 @@ export class NewRideForm {
         this.rideKey.afterFailure(error);
         this.saving.set(false);
         this.busy.emit(false);
+        if (isAccessDenied(error)) {
+          this.denied.emit(error);
+          return;
+        }
         if (isOutcomeUnknown(error)) {
           this.uncertain.emit();
         }
@@ -351,15 +380,22 @@ export class NewRideForm {
       priceEstimateId: estimate.id,
       customerPhone: `${SENEGAL_PREFIX}${phoneDigits(value.customerPhone)}`,
       ...(name ? { customerName: name } : {}),
-      pickup: this.place(estimate.pickup, value.pickupLabel),
-      dropoff: this.place(estimate.dropoff, value.dropoffLabel),
+      pickup: this.place(estimate.pickup, value.pickupLabel, this.landmarks().pickup),
+      dropoff: this.place(estimate.dropoff, value.dropoffLabel, this.landmarks().dropoff),
     };
   }
 
-  /** Point de l'estimation (celui contrôlé par le serveur) et libellé saisi, s'il y en a un. */
-  private place(point: Point, label: string): Place {
+  /**
+   * Point de l'estimation (celui contrôlé par le serveur), libellé saisi s'il y en a un, et
+   * identifiant du repère choisi, s'il y en a un (`Place.landmarkId`).
+   */
+  private place(point: Point, label: string, landmark: Landmark | null): Place {
     const text = label.trim();
-    return text ? { point, label: text } : { point };
+    return {
+      point,
+      ...(text ? { label: text } : {}),
+      ...(landmark ? { landmarkId: landmark.id } : {}),
+    };
   }
 
   private clearEstimate(): void {
@@ -411,10 +447,13 @@ export class NewRideForm {
     );
   }
 
+  /**
+   * Focus sur le message de l'échec, qui porte seul son annonce. Le message des repères en échec
+   * (`role="alert"`, déjà annoncé) n'est jamais visé : le focus le relirait (anomalie #128).
+   */
   private focusErrorAlert(): void {
-    afterNextRender(
-      () => this.host.nativeElement.querySelector<HTMLElement>('[data-fj-error-alert]')?.focus(),
-      { injector: this.injector },
-    );
+    afterNextRender(() => focusErrorAlertIn(this.host.nativeElement)?.focus(), {
+      injector: this.injector,
+    });
   }
 }

@@ -1,0 +1,193 @@
+<form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <p class="form-text">{{ 'maintenanceRecords.form.intro' | translate }}</p>
+
+  <div class="field">
+    <label class="field-label" for="record-vehicle">{{
+      'maintenanceRecords.record.vehicle' | translate
+    }}</label>
+    <select
+      id="record-vehicle"
+      class="field-input"
+      formControlName="vehicleId"
+      [attr.aria-invalid]="form.controls.vehicleId.invalid && form.controls.vehicleId.touched"
+      aria-describedby="record-vehicle-help record-vehicle-error"
+    >
+      <option value="">{{ 'maintenance.form.chooseVehicle' | translate }}</option>
+      @for (vehicle of vehicles(); track vehicle.id) {
+        <option [value]="vehicle.id">
+          @if (vehicle.fleetNumber) {
+            {{
+              'maintenance.vehicleOption'
+                | translate: { plate: vehicle.plateNumber, fleet: vehicle.fleetNumber }
+            }}
+          } @else {
+            {{ vehicle.plateNumber }}
+          }
+        </option>
+      }
+    </select>
+    <p class="field-help" id="record-vehicle-help">
+      @if (selectedVehicle(); as vehicle) {
+        {{
+          'maintenanceRecords.form.vehicleStatus'
+            | translate: { status: ('fleet.status.' + vehicle.status | translate) }
+        }}
+      } @else {
+        {{ 'maintenanceRecords.form.vehicleHelp' | translate }}
+      }
+    </p>
+    <fj-field-message messageId="record-vehicle-error" [control]="form.controls.vehicleId" />
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="record-performed-at">{{
+      'maintenanceRecords.record.performedAt' | translate
+    }}</label>
+    <input
+      id="record-performed-at"
+      class="field-input"
+      type="datetime-local"
+      formControlName="performedAt"
+      [attr.aria-invalid]="form.controls.performedAt.invalid && form.controls.performedAt.touched"
+      aria-describedby="record-performed-at-help record-performed-at-error"
+    />
+    <p class="field-help" id="record-performed-at-help">
+      {{ 'maintenanceRecords.form.performedAtHelp' | translate }}
+    </p>
+    <fj-field-message messageId="record-performed-at-error" [control]="form.controls.performedAt" />
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="record-odometer">{{
+      'maintenanceRecords.record.odometerKm' | translate
+    }}</label>
+    <input
+      id="record-odometer"
+      class="field-input"
+      type="number"
+      inputmode="numeric"
+      formControlName="odometerKm"
+      [attr.min]="limits.odometerKmMin"
+      step="1"
+      [attr.aria-invalid]="
+        odometerRefused() || (form.controls.odometerKm.invalid && form.controls.odometerKm.touched)
+      "
+      aria-describedby="record-odometer-help record-odometer-error"
+    />
+    <p class="field-help" id="record-odometer-help">
+      @if (selectedVehicle(); as vehicle) {
+        {{
+          'maintenanceRecords.form.currentOdometer'
+            | translate: { km: (vehicle.odometerKm | fjInteger) }
+        }}
+      }
+      {{ 'maintenanceRecords.form.odometerHelp' | translate }}
+    </p>
+    <fj-field-message
+      messageId="record-odometer-error"
+      [control]="form.controls.odometerKm"
+      [serverKey]="odometerRefused() ? 'errors.odometerInvalid' : null"
+    />
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="record-description">{{
+      'maintenanceRecords.record.description' | translate
+    }}</label>
+    <textarea
+      id="record-description"
+      class="field-input field-textarea"
+      formControlName="description"
+      rows="4"
+      [attr.maxlength]="limits.maintenanceDescriptionMax"
+      [attr.aria-invalid]="form.controls.description.invalid && form.controls.description.touched"
+      aria-describedby="record-description-help record-description-error"
+    ></textarea>
+    <p class="field-help" id="record-description-help">
+      {{ 'maintenanceRecords.form.descriptionHelp' | translate }}
+    </p>
+    <fj-field-message messageId="record-description-error" [control]="form.controls.description" />
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="record-plan">
+      {{ 'maintenanceRecords.record.plan' | translate }}
+      <span class="field-optional">{{ 'form.optional' | translate }}</span>
+    </label>
+    <select
+      id="record-plan"
+      class="field-input"
+      formControlName="maintenancePlanId"
+      [attr.aria-invalid]="planRefused()"
+      aria-describedby="record-plan-help record-plan-error"
+    >
+      <option value="">{{ 'maintenanceRecords.form.noPlan' | translate }}</option>
+      @if (plans(); as state) {
+        @if (state.kind === 'loaded') {
+          @for (plan of state.items; track plan.id) {
+            <option [value]="plan.id">{{ plan.label }}</option>
+          }
+        }
+      }
+    </select>
+    <p class="field-help" id="record-plan-help">
+      @switch (plans().kind) {
+        @case ('none') {
+          {{ 'maintenanceRecords.form.planChooseVehicle' | translate }}
+        }
+        @case ('loading') {
+          {{ 'maintenanceRecords.form.planLoading' | translate }}
+        }
+        @case ('error') {
+          {{ 'maintenanceRecords.form.planError' | translate }}
+        }
+        @default {
+          {{ 'maintenanceRecords.form.planHelp' | translate }}
+        }
+      }
+    </p>
+    @if (plans().kind === 'error') {
+      <div>
+        <button type="button" class="btn btn-secondary btn-small" (click)="retryPlans()">
+          {{ 'maintenanceRecords.form.planRetry' | translate }}
+        </button>
+      </div>
+    }
+    <fj-field-message
+      messageId="record-plan-error"
+      [control]="form.controls.maintenancePlanId"
+      [serverKey]="planRefused() ? 'errors.maintenancePlanNotApplicable' : null"
+    />
+  </div>
+
+  <p class="form-text">{{ 'maintenanceRecords.form.statusUnchanged' | translate }}</p>
+
+  @if (error(); as failure) {
+    @if (!odometerRefused() && !planRefused()) {
+      <fj-error-alert
+        [error]="failure"
+        [fieldLabels]="{
+          vehicleId: 'maintenanceRecords.record.vehicle',
+          maintenancePlanId: 'maintenanceRecords.record.plan',
+          performedAt: 'maintenanceRecords.record.performedAt',
+          odometerKm: 'maintenanceRecords.record.odometerKm',
+          description: 'maintenanceRecords.record.description',
+        }"
+      />
+    }
+  }
+
+  <div class="form-actions">
+    <button
+      type="button"
+      class="btn btn-secondary"
+      [disabled]="saving()"
+      (click)="cancelled.emit()"
+    >
+      {{ 'common.cancel' | translate }}
+    </button>
+    <button type="submit" class="btn btn-primary" [fjBusy]="saving()">
+      {{ (saving() ? 'common.saving' : 'common.save') | translate }}
+    </button>
+  </div>
+</form>

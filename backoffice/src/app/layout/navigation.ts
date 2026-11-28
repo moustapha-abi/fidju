@@ -17,10 +17,15 @@ export interface NavigationItem {
 export const NAVIGATION: readonly NavigationItem[] = [
   // listLatestVehiclePositions, listAlerts.
   { path: 'flotte', labelKey: 'nav.fleet', roles: BACKOFFICE_ROLES },
+  // listUnassignedRides, assignRideManually : l'opérateur seul (L1-DSP-02). La maquette 5 place
+  // ces demandes dans « Flotte en direct » ; tant que cet écran ne les montre pas, elles ont leur
+  // entrée.
+  { path: 'demandes-sans-chauffeur', labelKey: 'nav.unassignedRides', roles: ['OPERATOR'] },
   // listRides : sans ADMIN.
   { path: 'courses', labelKey: 'nav.rides', roles: ['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'] },
-  // listShifts : sans SUPPORT. À revoir avec la liste des chauffeurs (listDrivers, lue aussi
-  // par SUPPORT) quand son écran arrivera.
+  // listShifts : sans SUPPORT. SUPPORT exclu volontairement de « Chauffeurs et services » au
+  // lot 1 (pas de besoin démontré), bien que listDrivers lui soit ouverte : question posée au
+  // product owner titulaire.
   {
     path: 'chauffeurs-services',
     labelKey: 'nav.driversShifts',
@@ -32,8 +37,30 @@ export const NAVIGATION: readonly NavigationItem[] = [
   { path: 'vehicules-tablettes', labelKey: 'nav.vehiclesTablets', roles: BACKOFFICE_ROLES },
   // getCurrentFare, listZones.
   { path: 'tarifs-zones', labelKey: 'nav.pricingZones', roles: BACKOFFICE_ROLES },
+  // getDispatchSettings : OPERATOR et ADMIN ; updateDispatchSettings : ADMIN seul (L1-DSP-01,
+  // partie 3). Hors de la maquette 5 : entrée propre.
+  {
+    path: 'reglages-attribution',
+    labelKey: 'nav.dispatchSettings',
+    roles: ['OPERATOR', 'ADMIN'],
+  },
+  // getPaymentSettings : OPERATOR, FLEET_MANAGER, SUPPORT et ADMIN ; updatePaymentSettings : ADMIN
+  // seul (L1-PAY-02). Hors de la maquette 5 : entrée propre.
+  { path: 'parametres-paiement', labelKey: 'nav.paymentSettings', roles: BACKOFFICE_ROLES },
+  // getSafetySettings : OPERATOR et ADMIN, numéros d'astreinte en clair (décision du product owner
+  // titulaire, issue #291) ; updateSafetySettings : ADMIN seul (L1-SAF-01, partie 3b). L'opérateur
+  // voit l'écran en lecture seule.
+  {
+    path: 'parametres-escalade',
+    labelKey: 'nav.safetySettings',
+    roles: ['OPERATOR', 'ADMIN'],
+  },
   // listRefunds.
   { path: 'support', labelKey: 'nav.support', roles: ['SUPPORT', 'ADMIN'] },
+  // listUsers, getUser : l'administrateur seul (L1-ACC-02, partie 2b). Hors de la maquette 5 :
+  // l'annuaire couvre les chauffeurs et les comptes du back-office, et n'est ouvert qu'à ADMIN,
+  // d'où une entrée propre en fin de menu plutôt qu'un bloc de « Chauffeurs et services ».
+  { path: 'comptes', labelKey: 'nav.accounts', roles: ['ADMIN'] },
 ];
 
 export const HOME_PATH = NAVIGATION[0].path;

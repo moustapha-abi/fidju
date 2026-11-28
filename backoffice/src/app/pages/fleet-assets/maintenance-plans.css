@@ -1,0 +1,41 @@
+/* Plans d'entretien (L1-FLT-02) : cibles de « Voir le plan d'entretien » (partie 6c). */
+
+/* Titre qui reçoit le focus quand le plan n'est pas sur la première page ; pas un contrôle. */
+.heading-target:focus {
+  outline: none;
+}
+
+.heading-target:focus-visible {
+  outline: 3px solid var(--fj-black);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+/*
+ * Ligne du plan ciblé : contour noir de la charte porté par chaque cellule (ombre intérieure),
+ * pour entourer toute la ligne, colonne d'actions comprise, comme les relevés de kilométrage.
+ */
+.plan-row:focus {
+  outline: none;
+}
+
+.plan-row:focus > th,
+.plan-row:focus > td {
+  box-shadow:
+    inset 0 3px 0 var(--fj-black),
+    inset 0 -3px 0 var(--fj-black);
+}
+
+.plan-row:focus > :first-child {
+  box-shadow:
+    inset 3px 0 0 var(--fj-black),
+    inset 0 3px 0 var(--fj-black),
+    inset 0 -3px 0 var(--fj-black);
+}
+
+.plan-row:focus > :last-child {
+  box-shadow:
+    inset -3px 0 0 var(--fj-black),
+    inset 0 3px 0 var(--fj-black),
+    inset 0 -3px 0 var(--fj-black);
+}

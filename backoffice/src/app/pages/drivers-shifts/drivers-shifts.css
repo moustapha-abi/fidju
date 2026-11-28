@@ -41,6 +41,13 @@
   font-weight: 800;
 }
 
+.block-intro {
+  margin: -4px 0 12px;
+  max-width: 720px;
+  color: var(--fj-text-muted);
+  line-height: 1.5;
+}
+
 .state {
   display: flex;
   flex-direction: column;
@@ -116,24 +123,6 @@
   font-size: 0.8rem;
   font-weight: 700;
   white-space: nowrap;
-}
-
-.badge-soon {
-  background: var(--fj-green);
-  color: var(--fj-on-green);
-  font-size: 0.875rem;
-}
-
-.block-soon {
-  border: 1px dashed var(--fj-border-strong);
-  box-shadow: none;
-}
-
-.soon-text {
-  margin: 0;
-  max-width: 720px;
-  color: var(--fj-text-muted);
-  line-height: 1.5;
 }
 
 .state-empty {

@@ -54,7 +54,7 @@ class OtpSmsFailureIntegrationTests {
     private MutableClock clock;
 
     @Autowired
-    private CapturingSmsGateway sms;
+    private CapturingOtpSender sms;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -90,6 +90,31 @@ class OtpSmsFailureIntegrationTests {
 
         // Le proxy transactionnel enveloppe l'exception contrôlée que la méthode ne déclare pas.
         assertThat(thrown).isInstanceOf(UndeclaredThrowableException.class).cause().isSameAs(failure);
+    }
+
+    /**
+     * Refus de la politique d'envoi (liste fermée, plafond) : demandé avant la création du code, il ne laisse aucune
+     * ligne, ne change pas l'état du numéro et lève l'exception unique de la SPI ({@link OtpSendException}).
+     */
+    @Test
+    void sendPolicyRefusalCreatesNoCodeAndRaisesTheSingleSendError(CapturedOutput output) {
+        OtpRequestCreated previous = otp.request(PHONE, Language.FR);
+        String previousCode = sms.lastCode();
+        clock.advance(Duration.ofSeconds(60));
+        List<String> requestsBefore = requestRows();
+        String stateBefore = phoneStateRow(PHONE);
+        sms.refuseNextAuthorization();
+
+        Throwable thrown = catchThrowable(() -> otp.request(PHONE, Language.WO));
+
+        assertThat(thrown).isInstanceOf(OtpSendException.class).hasMessage(OtpSendException.MESSAGE);
+        assertThat(sms.sent()).hasSize(1);
+        assertThat(sms.failedCodes()).isEmpty();
+        assertThat(requestRows()).isEqualTo(requestsBefore);
+        assertThat(phoneStateRow(PHONE)).isEqualTo(stateBefore);
+        assertThat(otp.verify(previous.otpRequestId(), PHONE, previousCode).otpRequestId())
+                .isEqualTo(previous.otpRequestId());
+        assertThat(output.getAll()).doesNotContain(previousCode).doesNotContain(PHONE);
     }
 
     @Test

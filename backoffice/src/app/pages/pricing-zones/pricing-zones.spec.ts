@@ -16,6 +16,7 @@ import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { PricingZones } from './pricing-zones';
 import { ZonesSection } from './zones/zones-section';
+import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
 
 /** Partie « zones » remplacée : elle a ses propres tests (`zones-section.spec.ts`). */
 @Component({ selector: 'fj-zones-section', template: '<section>Zones (simulées)</section>' })
@@ -247,6 +248,7 @@ describe('Tarifs et zones', () => {
 
       expect(root.textContent).toContain("Votre compte n'a pas le droit");
       expect(hasButton('Réessayer')).toBe(false);
+      expectBackHome(root);
     });
 
     it('propose de se reconnecter sur un 401', async () => {
@@ -259,6 +261,7 @@ describe('Tarifs et zones', () => {
 
       button('Se reconnecter').click();
       expect(auth.login).toHaveBeenCalled();
+      expectNoBackHome(root);
     });
 
     it('place le focus sur le champ du montant à l’ouverture du volet', async () => {
@@ -497,7 +500,7 @@ describe('Tarifs et zones', () => {
 
       expect(root.querySelector('dialog')).toBeNull();
       expect(root.querySelector('[role="status"]')?.textContent).toContain(
-        'Nouveau tarif enregistré : 600 FCFA',
+        'Nouveau tarif enregistré\u00a0: 600\u00a0FCFA',
       );
       expectFare().flush(saved);
       expectHistory().flush({
@@ -532,7 +535,7 @@ describe('Tarifs et zones', () => {
       const first = expectUpdate();
       first.error(new ProgressEvent('error'), { status: 0, statusText: '' });
       await settle();
-      expect(drawer().querySelector('[role="alert"]')?.textContent).toContain(
+      expect(drawer().querySelector('[data-fj-error-alert]')?.textContent).toContain(
         'Le serveur ne répond pas',
       );
 
@@ -590,7 +593,7 @@ describe('Tarifs et zones', () => {
       expectUpdate().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
       await settle();
 
-      expect(drawer().querySelector('[role="alert"]')?.textContent).toContain(
+      expect(drawer().querySelector('[data-fj-error-alert]')?.textContent).toContain(
         "Votre compte n'a pas le droit",
       );
       expect(text(drawer().querySelector('.compare-new'))).toBe('600 FCFA');
@@ -607,7 +610,7 @@ describe('Tarifs et zones', () => {
       });
       await settle();
 
-      expect(drawer().querySelector('[role="alert"]')?.textContent).toContain(
+      expect(drawer().querySelector('[data-fj-error-alert]')?.textContent).toContain(
         "Cette action est en conflit avec l'état actuel",
       );
       expect(drawer().textContent).not.toContain('texte du serveur');
@@ -644,11 +647,11 @@ describe('Tarifs et zones', () => {
       });
       await settle();
 
-      expect(drawer().querySelector('[role="alert"]')?.textContent).toContain(
+      expect(drawer().querySelector('[data-fj-error-alert]')?.textContent).toContain(
         'Le serveur a refusé',
       );
       // Focus sur le message (anomalie #125), seule annonce de l'échec (anomalie #128).
-      expect(document.activeElement).toBe(drawer().querySelector('[role="alert"]'));
+      expect(document.activeElement).toBe(drawer().querySelector('[data-fj-error-alert]'));
       expect(drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim()).toBe('');
     });
 
@@ -839,7 +842,7 @@ describe('Tarifs et zones', () => {
       update.flush(decoded<FareRecord>(JSON.stringify(saved)));
       await settle();
       expect(root.querySelector('.notice-zone')?.textContent).toContain(
-        'Nouveau tarif enregistré : 600 FCFA',
+        'Nouveau tarif enregistré\u00a0: 600\u00a0FCFA',
       );
       expectFare().flush(saved);
       expectHistory().flush({ items: [saved], nextCursor: null });

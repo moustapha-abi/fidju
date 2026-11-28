@@ -85,6 +85,34 @@ class IssuerConfigurationTests {
         }
     }
 
+    // ---------------------------------------------------------------- revendication du compte de service (ADR 0040)
+
+    /** Une revendication hors de la liste fermée empêche le démarrage (revue de conformité, constat 1). */
+    @ParameterizedTest
+    @ValueSource(strings = {"azp", "preferred_username"})
+    void aForbiddenServiceAccountClaimPreventsStartup(String claim) {
+        assertThatThrownBy(() -> {
+                    try (ConfigurableApplicationContext context = runDefaultProfile(
+                            "--fidju.security.oidc.issuer-uri=https://auth.fidju.test/auth/realms/fidju",
+                            "--fidju.security.service-account-client-claim=" + claim)) {
+                        // Ne doit pas démarrer.
+                    }
+                })
+                .rootCause()
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("fidju.security.service-account-client-claim");
+    }
+
+    @Test
+    void theKeycloakServiceAccountClaimStarts() {
+        try (ConfigurableApplicationContext context = runDefaultProfile(
+                "--fidju.security.oidc.issuer-uri=https://auth.fidju.test/auth/realms/fidju",
+                "--fidju.security.service-account-client-claim=client_id")) {
+            assertThat(context.isActive()).isTrue();
+            assertThat(context.getBean(FidjuSecurityProperties.class).serviceAccountClientClaim()).isEqualTo("client_id");
+        }
+    }
+
     /**
      * Démarre le cœur dans le profil par défaut, sur la base de test ({@link TestDatabase}). Les réglages passent en
      * arguments de ligne de commande : des propriétés par défaut ({@code SpringApplicationBuilder.properties}) seraient

@@ -42,7 +42,7 @@ class OtpConfiguredParametersIntegrationTests {
     private MutableClock clock;
 
     @Autowired
-    private CapturingSmsGateway sms;
+    private CapturingOtpSender sms;
 
     @Autowired
     private JdbcTemplate jdbc;

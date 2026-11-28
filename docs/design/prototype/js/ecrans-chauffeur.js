@@ -1,5 +1,6 @@
-/* FIDJU — prototype L0-05 : écrans de l'app chauffeur (tablette paysage 1180 × 820).
-   Actions principales d'au moins 72 px de haut, lisibles en plein soleil. */
+/* FIDJU — prototype L0-05 : écrans de l'app chauffeur. Téléphone portrait 360 × 800 (ADR 0056) pour la connexion et les écrans de service
+   (planning, contrôle, kilométrage, hors planning, disponible, service fermé) ; les autres écrans restent en tablette paysage 1180 × 820
+   tant qu'ils ne sont pas migrés (issue #301). Actions principales d'au moins 72 px de haut, lisibles en plein soleil. */
 (function () {
   var E = window.ECRANS = window.ECRANS || {};
   var W = window.carte.W;
@@ -50,25 +51,70 @@
     return '<div class="nav-carte"><span class="nav-carte-ic">' + ic('navigation', 30) + '</span><div><b>' + txt + '</b><span>' + sous + '</span></div></div>';
   }
 
-  /* Connexion chauffeur par identifiant (matricule) et mot de passe — ADR 0010 */
+  /* Connexion chauffeur par identifiant (matricule) et mot de passe — ADR 0010.
+     Téléphone en portrait, 360 × 800, une colonne (ADR 0056). Selon l'ADR 0055 (décision 3), la zone
+     des champs est la page de connexion de Keycloak, intégrée dans une vue web ; le reste est natif :
+     logo, heure, tricycle, rappels, message « sans réseau » (la page n'est alors pas chargée). */
   E.c_connexion = function (c, d) {
-    var msg = '';
-    if (!c.online) msg = '<p class="msg msg-hl grand">' + ic('horsreseau', 24) + '<span>' + c.t('d.cnx.hl') + '</span></p>';
-    else if (d.loginErreur) msg = '<p class="msg msg-err grand" role="alert">' + ic('info', 24) + '<span>' + c.t('d.cnx.erreur') + '</span></p>';
-    else if (d.deconnecte) msg = '<p class="msg msg-ok grand" role="status">' + ic('valide', 24) + '<span>' + c.t('d.cnx.deconnecte') + '</span></p>';
-    return ui.barreTab(c) + '<div class="tab-cnx">' +
-      '<div class="cnx-g"><span class="marque marque-jaune">FIDJU</span>' +
-      '<div class="cnx-heure"><b>' + (c.heure || '07:02') + '</b><span>' + c.t('d.cnx.date') + '</span></div>' +
-      '<div class="cnx-vehicule">' + ic('tricycle', 30) + '<div><b>' + c.t('d.cnx.tricycle', { n: d.tri || '02' }) + '</b><span>DEMO-ZG-' + (d.tri || '02') + ' · ' + c.t('d.cnx.tablette') + ' DEMO-TAB-' + (d.tri || '02') + '</span></div></div>' +
-      '<div class="cnx-hs">' + ic('info', 22) + '<span>' + c.t('d.cnx.horsService') + '</span></div></div>' +
-      '<div class="cnx-d"><div class="cnx-d-tete">' + ui.langue(c) + '</div>' +
-      '<h1>' + c.t('d.cnx.titre') + '</h1><p class="texte">' + c.t('d.cnx.sous') + '</p>' +
-      '<label class="lbl" for="ident">' + c.t('d.cnx.ident') + '</label><label class="champ tab' + (d.loginErreur ? ' err' : '') + '">' + ic('compte', 24) + '<input id="ident" type="text" value="DEMO-002" autocomplete="off"></label>' +
-      '<label class="lbl" for="mdp">' + c.t('d.cnx.mdp') + '</label><label class="champ tab' + (d.loginErreur ? ' err' : '') + '">' + ic('cadenas', 24) + '<input id="mdp" type="password" value="exemple-fictif"><button type="button" class="lien" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.cnx.afficher') + '</button></label>' +
-      msg +
-      '<button type="button" class="btn btn-p tab-btn" ' + (c.online ? 'data-act="connexion" data-go="planning"' : 'disabled') + '>' + c.t('d.cnx.btn') + '</button>' +
-      '<p class="aide">' + c.t('d.cnx.oubli') + '</p></div></div>';
+    var lien = '../logo/vectoriel/logo-fidju-sans-slogan.svg';
+    var nat = '<div class="chf-nat">' +
+      '<div class="chf-haut"><span class="chf-logo"><img src="' + lien + '" alt="FIDJU" height="32"></span>' +
+      '<div class="chf-horloge"><b>' + (c.heure || '07:02') + '</b><span>' + c.t('d.cnx.date') + '</span></div></div>' +
+      '<div class="chf-vehicule">' + ic('tricycle', 28) + '<div><b>' + c.t('d.cnx.tricycle', { n: d.tri || '02' }) + '</b><span>DEMO-ZG-' + (d.tri || '02') + ' · ' + c.t('d.cnx.tablette') + ' DEMO-TAB-' + (d.tri || '02') + '</span></div></div>' +
+      '<div class="chf-rappels">' +
+      (d.deconnecte ? '<p class="chf-ok" role="status">' + ic('valide', 22) + '<span>' + c.t('d.cnx.deconnecte') + '</span></p>' : '<p>' + ic('horloge', 22) + '<span>' + c.t('d.cnx.sous') + '</span></p>') +
+      '<p>' + ic('info', 22) + '<span>' + c.t('d.cnx.horsService') + '</span></p></div></div>';
+
+    var zone;
+    if (!c.online) {
+      /* Sans réseau : la page Keycloak n'est pas chargée, l'app affiche son propre message */
+      zone = '<div class="chf-sans-reseau"><span class="icone-ronde jaune">' + ic('horsreseau', 34) + '</span>' +
+        '<p class="chf-hl-txt" role="status">' + c.t('d.cnx.hl') + '</p>' +
+        '<button type="button" class="btn btn-p tab-btn" data-toast="' + ui.esc(c.t('d.cnx.toujours')) + '">' + ic('actualiser', 26) + c.t('d.cnx.reessayer') + '</button></div>';
+    } else {
+      var trop = !!d.loginTrop, err = !trop && d.loginErreur;
+      var msg = trop ? '<p class="msg msg-err grand" role="alert">' + ic('info', 24) + '<span>' + c.t('d.cnx.trop') + '</span></p>'
+        : (err ? '<p class="msg msg-err grand" role="alert">' + ic('info', 24) + '<span>' + c.t('d.cnx.erreur') + '</span></p>' : '');
+      var off = trop ? ' disabled' : '';
+      zone = '<div class="chf-kc' + (d.zoneKc ? ' zone-kc' : '') + '">' +
+        (d.zoneKc ? '<span class="chf-kc-tag" lang="fr">Page Keycloak intégrée</span>' : '') +
+        '<h1>' + c.t('d.cnx.titre') + '</h1>' +
+        '<label class="lbl" for="ident">' + c.t('d.cnx.ident') + '</label><label class="champ tab' + (err ? ' err' : '') + (trop ? ' off' : '') + '">' + ic('compte', 24) + '<input id="ident" type="text" value="DEMO-002" autocomplete="off"' + off + '></label>' +
+        '<label class="lbl" for="mdp">' + c.t('d.cnx.mdp') + '</label><label class="champ tab' + (err ? ' err' : '') + (trop ? ' off' : '') + '">' + ic('cadenas', 24) + '<input id="mdp" type="password" value="exemple-fictif"' + off + '><button type="button" class="lien" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"' + off + '>' + c.t('d.cnx.afficher') + '</button></label>' +
+        msg +
+        '<button type="button" class="btn btn-p tab-btn" ' + (trop ? 'disabled' : 'data-act="connexion" data-go="planning"') + '>' + c.t('d.cnx.btn') + '</button>' +
+        '<p class="aide">' + c.t('d.cnx.oubli') + '</p></div>';
+    }
+    return ui.barreChf(c) + '<div class="chf-cnx">' + nat + '<div class="chf-bas">' + zone + '</div></div>';
   };
+
+  /* ------------------------------------------------------------------------------------------------
+     Écrans de service en téléphone portrait, 360 × 800 dp (ADR 0056) : planning, contrôle avant
+     service, kilométrage de début et de fin, prise de service hors planning, service fermé, et
+     l'écran « Disponible ». Un geste principal par écran, actions principales visibles sans défiler.
+     Français seul (ADR 0057), « téléphone » dans les textes du chauffeur (ADR 0058).
+     Deux gabarits :
+       - formulaire (planning, contrôle, kilométrage, hors planning, fermeture) : partie haute noire
+         (logo, chauffeur, tricycle, bandeau hors réseau) puis feuille blanche, même gabarit que la connexion ;
+       - course (Disponible) : carte en haut, panneau noir en bas avec l'état, les compteurs et les gestes.
+     ------------------------------------------------------------------------------------------------ */
+  var LOGO = '../logo/vectoriel/logo-fidju-sans-slogan.svg';
+
+  /* Partie haute des écrans formulaire : logo, nom du chauffeur et tricycle, bandeau hors réseau */
+  function enteteChf(c, d) {
+    var file = d.file || 0;
+    return '<div class="chf-nat">' +
+      '<div class="chf-haut"><span class="chf-logo"><img src="' + LOGO + '" alt="FIDJU" height="32"></span>' +
+      '<div class="chf-qui"><b>Modou DÉMO</b><span>' + c.t('d.cnx.tricycle', { n: '02' }) + '</span></div></div>' +
+      (c.online ? '' : '<p class="chf-hl" role="status">' + ic('horsreseau', 22) + '<span><b>' + c.t('d.hl.titre') + '</b>' +
+        (file ? c.t('d.hl.file', { n: file }) : c.t('d.hl.rien')) + '</span></p>') + '</div>';
+  }
+
+  /* Écran formulaire : corps en haut de la feuille, actions collées en bas */
+  function ecranChf(c, d, corps, actions) {
+    return ui.barreChf(c) + '<div class="chf-cnx chf-serv">' + enteteChf(c, d) +
+      '<div class="chf-bas"><div class="chf-corps">' + corps + '</div><div class="chf-actions">' + actions + '</div></div></div>';
+  }
 
   /* Planning du chauffeur — L1-DRV-04 */
   E.c_planning = function (c, d) {
@@ -77,74 +123,122 @@
       ['d.pl.dem', '07:00 – 15:00', 'd.pl.ceTricycle', false],
       ['d.pl.sam', '', 'd.pl.repos', false]
     ];
-    var corps = '<h2 class="tab-h2">' + c.t('d.pl.titre') + '</h2>' +
-      (c.online ? '' : '<p class="msg msg-hl sombre">' + ic('horloge', 20) + '<span>' + c.t('d.pl.hl') + '</span></p>') +
-      '<ul class="planning">' + lignes.map(function (l) {
-        return '<li class="' + (l[3] ? 'on' : '') + '"><span class="pl-j">' + c.t(l[0]) + '</span><b>' + (l[1] || '—') + '</b><span>' + c.t(l[2], { n: '02' }) + '</span></li>';
-      }).join('') + '</ul>' +
-      '<button type="button" class="btn btn-p tab-btn" data-go="controle">' + c.t('d.pl.commencer') + '</button>' +
-      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="connexion">' + c.t('d.pl.pasMoi') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02' }], reperes: ['marche'] }),
-      panneau(c, d, { statut: statut(c, 'd.st.horsService', 'gris'), corps: corps, sansCompteurs: true, avantService: true }),
-      '<div class="carte-legende">' + ic('repere', 22) + '<span>' + c.t('d.pl.position') + '</span></div>');
+    var corps = '<h1 class="chf-h1">' + c.t('d.pl.titre') + '</h1>' +
+      (c.online ? '' : '<p class="chf-sous">' + c.t('d.pl.hl') + '</p>') +
+      '<ul class="chf-pl">' + lignes.map(function (l) {
+        return '<li class="' + (l[3] ? 'on' : '') + (l[1] ? '' : ' repos') + '"><div><small>' + c.t(l[0]) + '</small><b>' + (l[1] || c.t(l[2])) + '</b></div>' + (l[1] ? '<span>' + c.t(l[2], { n: '02' }) + '</span>' : '') + '</li>';
+      }).join('') + '</ul>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-go="controle">' + c.t('d.pl.commencer') + '</button>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-go="connexion">' + c.t('d.pl.pasMoi') + '</button>';
+    return ecranChf(c, d, corps, actions);
   };
 
-  /* Contrôle rapide du véhicule (parcours 4) */
+  /* Contrôle rapide du véhicule avant service (parcours 4) */
   E.c_controle = function (c, d) {
     var items = ['d.ctl.pneus', 'd.ctl.feux', 'd.ctl.proprete', 'd.ctl.tablette'];
     d.checks = d.checks || {};
-    var corps = '<h2 class="tab-h2">' + c.t('d.ctl.titre') + '</h2><p class="texte clair">' + c.t('d.ctl.sous') + '</p>' +
+    var n = items.filter(function (k, i) { return d.checks[i]; }).length, tout = n === items.length;
+    var corps = '<h1 class="chf-h1">' + c.t('d.ctl.titre') + '</h1><p class="chf-sous">' + c.t('d.ctl.sous') + '</p>' +
       '<ul class="controles">' + items.map(function (k, i) {
         var on = !!d.checks[i];
         return '<li><button type="button" class="ctl' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + on + '" data-act="check" data-v="' + i + '"><span class="ctl-case">' + (on ? ic('valide', 22) : '') + '</span>' + c.t(k) + '</button></li>';
-      }).join('') + '</ul>' +
-      '<button type="button" class="btn btn-p tab-btn" data-act="checkTout" data-go="km-debut">' + c.t('d.ctl.ok') + '</button>' +
-      '<button type="button" class="lien clair centre-bloc" data-toast="' + ui.esc(c.t('d.ctl.signalToast')) + '">' + c.t('d.ctl.signaler') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02' }], reperes: ['marche'] }),
-      panneau(c, d, { statut: statut(c, 'd.st.horsService', 'gris'), corps: corps, sansCompteurs: true, avantService: true }));
+      }).join('') + '</ul>';
+    /* Le bouton reste inactif tant que les quatre points ne sont pas touchés ; la raison est écrite juste au-dessus */
+    var actions = '<p class="chf-raison' + (tout ? ' ok' : '') + '" role="status">' + ic(tout ? 'valide' : 'info', 22) + '<span>' + c.t(tout ? 'd.ctl.complet' : 'd.ctl.raison', { n: n }) + '</span></p>' +
+      '<button type="button" class="btn btn-p tab-btn" ' + (tout ? 'data-go="km-debut"' : 'disabled aria-disabled="true"') + '>' + c.t('d.ctl.ok') + '</button>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-toast="' + ui.esc(c.t('d.ctl.signalToast')) + '">' + c.t('d.ctl.signaler') + '</button>';
+    return ecranChf(c, d, corps, actions);
   };
 
-  /* Relevé du kilométrage (prise et fin de service) — L1-FLT-02 */
-  function clavier(cible) {
-    var t = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'eff', '0', 'ok'];
-    return '<div class="clavier">' + t.map(function (k) {
-      if (k === 'ok') return '<span></span>';
-      return '<button type="button" data-act="km" data-v="' + k + '" aria-label="' + (k === 'eff' ? 'Effacer' : k) + '">' + (k === 'eff' ? ic('retour', 26) : k) + '</button>';
+  /* Relevé du kilométrage (prise et fin de service) — L1-FLT-02. Pavé numérique à grosses touches (64 dp). */
+  function clavier(c) {
+    var t = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'eff'];
+    return '<div class="chf-clavier">' + t.map(function (k) {
+      if (k === '') return '<span aria-hidden="true"></span>';
+      if (k === 'eff') return '<button type="button" class="eff" data-act="km" data-v="eff">' + ic('retour', 24) + '<span>' + c.t('d.km.effacer') + '</span></button>';
+      return '<button type="button" data-act="km" data-v="' + k + '">' + k + '</button>';
     }).join('') + '</div>';
   }
   function ecranKm(c, d, fin) {
     var val = fin ? (d.kmFin || '') : (d.km || '');
-    var dernier = fin ? '12 486' : '12 480';
-    var err = d.kmErreur ? '<p class="msg msg-err sombre" role="alert">' + ic('info', 22) + '<span>' + c.t('d.km.erreur', { km: dernier }) + '</span></p>' : '';
-    var corps = '<h2 class="tab-h2">' + c.t(fin ? 'd.km.titreFin' : 'd.km.titre') + '</h2>' +
-      '<p class="texte clair">' + c.t('d.km.dernier', { km: dernier }) + '</p>' +
-      '<div class="km-aff' + (d.kmErreur ? ' err' : '') + '"><b>' + (val ? Number(val).toLocaleString('fr-FR').replace(/[\s\u202f]/g, '\u00a0') : '<span class="ph">0</span>') + '</b><span>km</span></div>' + err +
-      clavier() +
-      '<button type="button" class="btn btn-p tab-btn" data-act="' + (fin ? 'kmFinValider' : 'kmValider') + '">' + c.t('d.km.valider') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02' }], reperes: ['marche'] }),
-      panneau(c, d, { statut: statut(c, fin ? 'd.st.fin' : 'd.st.horsService', 'gris'), corps: corps, sansCompteurs: true, avantService: !fin }),
-      '<div class="carte-legende">' + ic('compteur', 22) + '<span>' + c.t('d.km.aide') + '</span></div>');
+    var nb = function (n) { return Number(n).toLocaleString('fr-FR').replace(/[\s\u202f]/g, '\u00a0'); };
+    var ref = fin ? 12486 : 12480, dernier = nb(ref);
+    var actionKm = fin ? 'kmFinValider' : 'kmValider';
+    /* Relevé élevé : avertissement avant d'enregistrer, sans refus. « Corriger » est l'action principale :
+       une faute de frappe est le cas le plus probable, et un relevé enregistré à tort ne se corrige qu'au back-office. */
+    if (d.kmAvert && val) {
+      var corpsA = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('info', 36) + '</span>' +
+        '<h1 class="chf-h1">' + c.t('d.km.avertTitre') + '</h1></div>' +
+        '<dl class="chf-ecart"><div><dt>' + c.t('d.km.avertDernier') + '</dt><dd>' + dernier + '\u00a0km</dd></div>' +
+        '<div><dt>' + c.t('d.km.avertSaisi') + '</dt><dd>' + nb(val) + '\u00a0km</dd></div>' +
+        '<div class="ec"><dt>' + c.t('d.km.avertEcart') + '</dt><dd>+\u00a0' + nb(parseInt(val, 10) - ref) + '\u00a0km</dd></div></dl>' +
+        '<p class="chf-texte">' + c.t('d.km.avertTexte') + '</p>';
+      var actionsA = '<button type="button" class="btn btn-p tab-btn" data-act="kmCorriger">' + c.t('d.km.corriger') + '</button>' +
+        '<button type="button" class="btn btn-s tab-btn2" data-act="kmConfirmer">' + c.t('d.km.confirmer') + '</button>';
+      return ecranChf(c, d, corpsA, actionsA);
+    }
+    var err = d.kmErreur ? '<p class="msg msg-err" role="alert">' + ic('info', 22) + '<span>' + c.t(d.kmErreur === 'vide' ? 'd.km.vide' : 'd.km.erreur', { km: dernier }) + '</span></p>' : '';
+    var aff = val ? nb(val) : '';
+    var corps = '<h1 class="chf-h1">' + c.t(fin ? 'd.km.titreFin' : 'd.km.titre') + '</h1>' +
+      '<p class="chf-sous">' + c.t('d.km.dernier', { km: dernier }) + '</p>' +
+      '<div class="chf-km' + (d.kmErreur ? ' err' : '') + '" role="status" aria-label="' + c.t(fin ? 'd.km.titreFin' : 'd.km.titre') + '">' + (aff ? '<b>' + aff + '</b><span>km</span>' : '<span class="ph">' + c.t('d.km.ph') + '</span>') + '</div>' +
+      err + clavier(c);
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="' + actionKm + '">' + c.t('d.km.valider') + '</button>';
+    return ecranChf(c, d, corps, actions);
   }
   E.c_km_debut = function (c, d) { return ecranKm(c, d, false); };
   E.c_km_fin = function (c, d) { return ecranKm(c, d, true); };
 
   /* Prise de service hors planning — signalée au gestionnaire */
   E.c_hors_planning = function (c, d) {
-    var corps = '<div class="carte-avert"><span class="icone-ronde jaune">' + ic('calendrier', 30) + '</span>' +
-      '<h2 class="tab-h2">' + c.t('d.hp.titre') + '</h2><p class="texte clair">' + c.t('d.hp.texte') + '</p></div>' +
-      '<button type="button" class="btn btn-p tab-btn" data-go="dispo">' + c.t('d.hp.ouvrir') + '</button>' +
-      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="planning">' + c.t('commun.annuler') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02' }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.horsService', 'gris'), corps: corps, sansCompteurs: true, avantService: true }));
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('calendrier', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t('d.hp.titre') + '</h1><p class="chf-texte">' + c.t('d.hp.texte') + '</p></div>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-go="dispo">' + c.t('d.hp.ouvrir') + '</button>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-go="planning">' + c.t('commun.annuler') + '</button>';
+    return ecranChf(c, d, corps, actions);
   };
 
-  /* Écran 4 (repos) — Disponible, en attente d'une course */
+  /* Service fermé. En ligne : le serveur a accepté la fermeture, créé la remise (ADR 0012) et déconnecte le
+     chauffeur (ADR 0014, point 4). Sans réseau, le téléphone ne peut rien affirmer de cela : la fermeture est
+     seulement enregistrée sur le téléphone, mise en file, et le service reste ouvert tant que l'envoi n'est pas fait. */
+  E.c_ferme = function (c, d) {
+    var t = ui.totaux(d), corps, actions;
+    if (c.online) {
+      corps = '<div class="chf-centre"><span class="icone-ronde vert">' + ic('valide', 36) + '</span>' +
+        '<h1 class="chf-h1">' + c.t('d.ferme.titre', { h: '15:02' }) + '</h1>' +
+        '<p class="chf-texte">' + c.t('d.ferme.remise', { id: 'REM-DEMO-0042' }) + '</p></div>' +
+        '<div class="chf-remise"><small>' + c.t('d.cpt.especes') + '</small><b>' + ui.fcfa(t.attendu) + '</b>' +
+        (t.declare !== t.attendu ? '<span>' + c.t('d.rec.declare', { m: ui.fcfa(t.declare) }) + '</span>' : '') +
+        '<p>' + c.t('d.ferme.remettre') + '</p></div>' +
+        '<div class="chf-deco">' + ui.spinner(28) + '<span>' + c.t('d.ferme.deconnexion') + '</span></div>';
+      actions = '<button type="button" class="btn btn-p tab-btn" data-act="deconnecter" data-go="connexion">' + c.t('d.ferme.ok') + '</button>';
+    } else {
+      corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('attente', 36) + '</span>' +
+        '<h1 class="chf-h1">' + c.t('d.ferme.hlTitre') + '</h1>' +
+        '<p class="chf-texte">' + c.t('d.ferme.hlTexte') + '</p></div>' +
+        '<div class="chf-remise indicatif"><small>' + c.t('d.ferme.hlMontant') + '</small><b>' + ui.fcfa(t.attendu) + '</b>' +
+        '<p>' + c.t('d.ferme.hlConfirme') + '</p></div>' +
+        '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.ferme.hlConsigne') + '</span></p>';
+      actions = '<button type="button" class="btn btn-p tab-btn" data-toast="' + ui.esc(c.t('d.cnx.toujours')) + '">' + ic('actualiser', 26) + c.t('d.ferme.hlEnvoyer') + '</button>';
+    }
+    return ecranChf(c, d, corps, actions);
+  };
+
+  /* Écran 4 (repos) — Disponible, en attente d'une course. Écran le plus vu : carte en haut, état en gros,
+     geste clé « Course hélée » en 96 dp, fermeture du service en action secondaire. */
   E.c_dispo = function (c, d) {
-    var corps = (d.serviceOuvert ? '<p class="msg msg-ok sombre">' + ic('valide', 22) + '<span>' + c.t('d.dispo.ouvert', { h: d.debut || '07:04' }) + '</span></p>' : '') +
-      '<div class="attente-radar"><span class="radar"></span><div><b>' + c.t('d.dispo.attente') + '</b><span>' + c.t('d.dispo.sous') + '</span></div></div>' +
-      '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="helee" data-go="helee">' + ic('tricycle', 34) + c.t('d.helee.btn') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02', grand: true }], reperes: ['marche', 'hopital'] }),
-      panneau(c, d, { statut: statut(c, 'd.st.dispo', 'vert'), corps: corps, menu: 'km-fin' }));
+    var vue = window.carte.centre(560, 470, 1.15, 360, 340, 180, 150);
+    var etat = c.online
+      ? '<div class="chf-etat" role="status"><span class="chf-etat-pt">' + '</span><div><b>' + c.t('d.st.dispo') + '</b><span>' + c.t('d.dispo.attente') + '</span><span>' + c.t('d.dispo.sous') + '</span></div></div>'
+      : '<div class="chf-etat hl" role="status"><span class="chf-etat-ic">' + ic('horsreseau', 30) + '</span><div><b>' + c.t('d.st.dispo') + '</b><span>' + c.t('d.dispo.horsReseau') + '</span></div></div>';
+    return ui.barreChf(c) + '<div class="chf-dispo"><div class="chf-carte">' +
+      carte({ w: 360, h: 340, vue: vue, tricycles: [{ x: 560, y: 470, n: '02', grand: true }], reperes: ['marche<'] }) + hl(c, d) + '</div>' +
+      '<div class="chf-pan">' +
+      '<div class="chf-ident"><span class="avatar">MD</span><div><b>Modou DÉMO</b><span>' + c.t('d.tete.service', { n: '02', h: d.debut || '07:04' }) + '</span></div></div>' +
+      etat + compteurs(c, d) +
+      '<button type="button" class="btn btn-p tres-grand" data-act="helee" data-go="helee">' + ic('tricycle', 36) + '<span class="chf-helee"><b>' + c.t('d.dispo.helee') + '</b><span>' + c.t('d.dispo.heleeSous') + '</span></span></button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="km-fin">' + ic('deconnexion', 24) + c.t('d.fermerService') + '</button>' +
+      '</div></div>';
   };
 
   /* Écran 4 — Course proposée */
@@ -356,14 +450,4 @@
       panneau(c, d, { statut: statut(c, 'd.st.fin', 'gris'), corps: corps, sansCompteurs: true }));
   };
 
-  E.c_ferme = function (c, d) {
-    var corps = '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.ferme.titre', { h: '15:02' }) + '</b></div>' +
-      '<p>' + c.t('d.ferme.remise', { id: 'REM-DEMO-0042' }) + '</p>' +
-      attendu(c, ui.totaux(d)) +
-      '<p>' + c.t('d.ferme.remettre') + '</p></div>' +
-      '<div class="attente-ligne clair">' + ui.spinner(30, true) + '<span>' + c.t('d.ferme.deconnexion') + '</span></div>' +
-      '<button type="button" class="btn btn-p tab-btn" data-act="deconnecter" data-go="connexion">' + c.t('d.ferme.ok') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.horsService', 'gris'), corps: corps, sansCompteurs: true, teteCle: 'd.tete.ferme' }));
-  };
 })();

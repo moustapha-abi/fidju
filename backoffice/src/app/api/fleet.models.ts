@@ -1,5 +1,5 @@
 /**
- * Types du tag `fleet` de `docs/api/openapi.yaml` (version 2.1.0), recopiés champ pour champ :
+ * Types du tag `fleet` de `docs/api/openapi.yaml` (version 3.3.0), recopiés champ pour champ :
  * mêmes noms, mêmes champs obligatoires, `null` là où le contrat déclare `[type, 'null']`.
  * Le contrat fait foi : toute évolution s'y fait d'abord, puis ici.
  */
@@ -81,7 +81,17 @@ export interface Tablet {
   /** Véhicule associé, au plus un. */
   vehicleId?: Uuid | null;
   associatedAt?: DateTimeUtc | null;
+  /**
+   * Heure de la révocation (`revokeTablet`, ADR 0040 point 9, ADR 0041). `null` ou absent :
+   * tablette non révoquée. Une fois renseigné, le champ ne change plus : aucune levée.
+   */
+  revokedAt?: DateTimeUtc | null;
   createdAt: DateTimeUtc;
+}
+
+/** Tablette révoquée : `revokedAt` renseigné (contrat 3.3.0). */
+export function isRevoked(tablet: Pick<Tablet, 'revokedAt'>): boolean {
+  return !!tablet.revokedAt;
 }
 
 /** `components.schemas.TabletCreate`. */
@@ -191,6 +201,137 @@ export interface MaintenancePlanPage extends PageInfo {
   items: MaintenancePlan[];
 }
 
+/** `components.schemas.Actor` : auteur d'une action. */
+export interface Actor {
+  /** Absent pour une action du système. */
+  userId?: Uuid | null;
+  role: 'PASSENGER' | 'DRIVER' | 'OPERATOR' | 'FLEET_MANAGER' | 'SUPPORT' | 'ADMIN' | 'SYSTEM';
+  displayName?: string | null;
+}
+
+/** `components.schemas.MaintenanceRecord` : entretien réalisé. */
+export interface MaintenanceRecord {
+  id: Uuid;
+  vehicleId: Uuid;
+  /** Plan d'entretien concerné ; absent pour un entretien non planifié (réparation). */
+  maintenancePlanId?: Uuid | null;
+  performedAt: DateTimeUtc;
+  odometerKm: number;
+  description: string;
+  recordedBy: Actor;
+  createdAt: DateTimeUtc;
+}
+
+/**
+ * `components.schemas.MaintenanceRecordCreate`. Le kilométrage devient un relevé du véhicule :
+ * jamais inférieur au dernier relevé valide (`422 ODOMETER_INVALID`). Le statut du véhicule ne
+ * change pas.
+ */
+export interface MaintenanceRecordCreate {
+  vehicleId: Uuid;
+  maintenancePlanId?: Uuid;
+  performedAt: DateTimeUtc;
+  /** Au moins 0. */
+  odometerKm: number;
+  /** 1 à 2 000 caractères. */
+  description: string;
+}
+
+/** `components.schemas.MaintenanceRecordPage`. */
+export interface MaintenanceRecordPage extends PageInfo {
+  items: MaintenanceRecord[];
+}
+
+/**
+ * `components.schemas.OdometerReadingSource` : `SHIFT_START` et `SHIFT_END`, relevés de prise et
+ * de fin de service ; `MAINTENANCE`, relevé d'un entretien réalisé ; `MANUAL`, saisie du
+ * gestionnaire ; `CORRECTION`, relevé de remplacement créé par `correctOdometerReading`.
+ */
+export type OdometerReadingSource =
+  'SHIFT_START' | 'SHIFT_END' | 'MAINTENANCE' | 'MANUAL' | 'CORRECTION';
+
+export const ODOMETER_READING_SOURCES: readonly OdometerReadingSource[] = [
+  'SHIFT_START',
+  'SHIFT_END',
+  'MAINTENANCE',
+  'MANUAL',
+  'CORRECTION',
+];
+
+/**
+ * `components.schemas.OdometerReadingStatus` : `VALID`, relevé pris en compte ; `INVALIDATED`,
+ * relevé erroné invalidé par une correction, gardé dans l'historique mais ignoré des contrôles.
+ */
+export type OdometerReadingStatus = 'VALID' | 'INVALIDATED';
+
+/** `components.schemas.OdometerReadingInvalidation` : correction qui a invalidé le relevé. */
+export interface OdometerReadingInvalidation {
+  /** Motif saisi par le gestionnaire. */
+  reason: string;
+  invalidatedBy: Actor;
+  invalidatedAt: DateTimeUtc;
+  /** Relevé de remplacement, d'origine `CORRECTION`. */
+  replacementReadingId: Uuid;
+}
+
+/** `components.schemas.OdometerReading` : relevé de kilométrage d'un véhicule. */
+export interface OdometerReading {
+  id: Uuid;
+  vehicleId: Uuid;
+  /** Au moins 0. */
+  odometerKm: number;
+  source: OdometerReadingSource;
+  status: OdometerReadingStatus;
+  /** Service d'origine, pour `SHIFT_START` et `SHIFT_END`, ou pour le remplacement d'un tel relevé. */
+  shiftId?: Uuid | null;
+  /** Entretien d'origine, pour `MAINTENANCE`, ou pour le remplacement d'un tel relevé. */
+  maintenanceRecordId?: Uuid | null;
+  /** Relevé invalidé que ce relevé remplace, pour `CORRECTION`. */
+  correctsReadingId?: Uuid | null;
+  /** Renseigné quand le relevé est `INVALIDATED`. */
+  invalidation?: OdometerReadingInvalidation | null;
+  note?: string | null;
+  recordedBy?: Actor | null;
+  recordedAt: DateTimeUtc;
+}
+
+/**
+ * `components.schemas.OdometerReadingCreate` : relevé manuel. Jamais inférieur au dernier relevé
+ * valide du véhicule (`422 ODOMETER_INVALID`).
+ */
+export interface OdometerReadingCreate {
+  /** Au moins 0. */
+  odometerKm: number;
+  /** 500 caractères au plus. */
+  note?: string;
+  /** Heure du relevé ; par défaut, l'heure de réception. */
+  recordedAt?: DateTimeUtc;
+}
+
+/**
+ * `components.schemas.OdometerReadingCorrectionCreate` : kilométrage correct, compris entre le
+ * relevé valide qui précède et celui qui suit le relevé corrigé (`422 ODOMETER_INVALID`), et motif.
+ */
+export interface OdometerReadingCorrectionCreate {
+  /** Au moins 0. */
+  odometerKm: number;
+  /** 1 à 500 caractères. */
+  reason: string;
+}
+
+/** `components.schemas.OdometerReadingCorrection` : résultat d'une correction. */
+export interface OdometerReadingCorrection {
+  invalidatedReading: OdometerReading;
+  replacementReading: OdometerReading;
+  /** Kilométrage du véhicule après la correction (dernier relevé valide). */
+  vehicleOdometerKm: number;
+}
+
+/** `components.schemas.OdometerReadingPage`. */
+export interface OdometerReadingPage extends PageInfo {
+  items: OdometerReading[];
+}
+
 /** Contraintes des schémas, reprises par les formulaires. */
 export const FLEET_LIMITS = {
   plateNumberMax: 20,
@@ -208,6 +349,12 @@ export const FLEET_LIMITS = {
   maintenanceIntervalMin: 1,
   /** `noticeDays` : au moins 0. */
   maintenanceNoticeDaysMin: 0,
+  /** `MaintenanceRecordCreate.description` : 2 000 caractères au plus. */
+  maintenanceDescriptionMax: 2000,
+  /** `OdometerReadingCreate.note` : 500 caractères au plus. */
+  odometerNoteMax: 500,
+  /** `OdometerReadingCorrectionCreate.reason` : 1 à 500 caractères. */
+  odometerReasonMax: 500,
   /** Plus grand entier `format: int32` (`intervalDays`, `noticeDays`). */
   int32Max: 2_147_483_647,
 } as const;

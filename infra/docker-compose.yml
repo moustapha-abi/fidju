@@ -26,7 +26,11 @@ services:
       POSTGRES_DB: fidju
       # Réglages déterministes en développement : pas d'ajustement automatique à la mémoire du poste.
       NO_TS_TUNE: "true"
-    command: ["postgres", "-c", "timescaledb.telemetry_level=off"]
+    # log_error_verbosity=terse au niveau du serveur (L1-RID-05, docs/conception/anonymisation-courses.md
+    # §2.4) : retire du journal les lignes DETAIL, dont « Failing row contains (…) » (valeurs de la
+    # ligne refusée : numéro, nom, coordonnées). Vaut pour toutes les sessions : cœur, Flyway, Keycloak.
+    # Éprouvé par infra/scripts/verifier-journal-postgres.sh.
+    command: ["postgres", "-c", "timescaledb.telemetry_level=off", "-c", "log_error_verbosity=terse"]
     ports:
       - "127.0.0.1:${FIDJU_POSTGRES_PORT:-5432}:5432"
     volumes:

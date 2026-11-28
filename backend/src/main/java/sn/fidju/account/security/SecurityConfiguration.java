@@ -2,8 +2,10 @@ package sn.fidju.account.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -18,11 +20,15 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -36,8 +42,14 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import sn.fidju.account.Role;
+import sn.fidju.account.UserDirectory;
+import sn.fidju.fleet.TabletDirectory;
 
 /**
  * Serveur de ressources OAuth2 : vérification des jetons Keycloak et des rôles sur l'API (L1-ACC-02, issue #50).
@@ -50,22 +62,95 @@ import sn.fidju.account.Role;
  *       (C57) ;
  *   <li>{@code /api/v1/maintenance-plans/**} et {@code /api/v1/maintenance-records/**} : en plus, l'un des rôles
  *       {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
- *   <li>{@code /api/v1/admin/pricing/**} : en plus, le rôle {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/admin/pricing/**} et {@code /api/v1/admin/users/**} : en plus, le rôle {@code ADMIN}, vérifié par
+ *       le filtre de la même façon ;
  *   <li>{@code /api/v1/pricing/estimates/**} : en plus, l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou
- *       {@code DRIVER}, vérifié par le filtre de la même façon ;
+ *       {@code DRIVER}, vérifié par le filtre de la même façon ; {@code POST /api/v1/pricing/estimates}
+ *       ({@code createPriceEstimate}) et {@code GET /api/v1/places/landmarks} ({@code listLandmarks}) sont en plus
+ *       ouverts <strong>sans jeton</strong> (ADR 0061, décision 3), à ces seuls chemins exacts, sous la limite de débit
+ *       de {@link AnonymousAccessFilter} ; une autre route reste refusée sans jeton (ADR 0063, décision 8) ;
  *   <li>{@code /api/v1/zones/**} : en plus, en {@code GET}, l'un des rôles de lecture des zones (tous sauf
  *       {@code TABLET}) ; avec toute autre méthode, {@code FLEET_MANAGER} ou {@code ADMIN} ; vérifiés par le filtre de la
  *       même façon ;
  *   <li>{@code /api/v1/tracking/positions/**} : en plus, le rôle {@code DRIVER}, vérifié par le filtre de la même façon
- *       ({@code TABLET}, prévu par le contrat, n'est pas encore réalisé) ;
+ *       ({@code TABLET}, prévu par le contrat, n'est pas encore réalisé : l'envoi hors service viendra avec la suite de
+ *       L1-TRK-01) ;
+ *   <li>{@code /api/v1/tracking/vehicles/**} (vue « Flotte en direct ») : en plus, l'un des rôles {@code OPERATOR},
+ *       {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/alerts/**} (alertes) : en plus, quelle que soit la méthode, l'un des rôles {@code OPERATOR},
+ *       {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/driver/hailed-rides/**} : en plus, le rôle {@code DRIVER} ; {@code /api/v1/operator/rides/**} :
- *       en plus, le rôle {@code OPERATOR} ; {@code GET /api/v1/rides} et {@code GET /api/v1/rides/{rideId}} : en plus,
- *       l'un des rôles {@code PASSENGER}, {@code DRIVER}, {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
+ *       en plus, le rôle {@code OPERATOR} ; {@code POST /api/v1/rides} : en plus, le rôle {@code PASSENGER} ;
+ *       {@code GET /api/v1/rides}, {@code GET /api/v1/rides/{rideId}} et
+ *       {@code GET /api/v1/rides/{rideId}/events} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER},
+ *       {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
  *       {@code POST /api/v1/rides/{rideId}/cancel} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER} ou
- *       {@code OPERATOR} ; vérifiés par le filtre de la même façon ;
+ *       {@code OPERATOR} ; {@code POST /api/v1/rides/{rideId}/arrive}, {@code POST /api/v1/rides/{rideId}/start} et
+ *       {@code POST /api/v1/rides/{rideId}/complete} et {@code PUT /api/v1/rides/{rideId}/dropoff} : en plus, le rôle
+ *       {@code DRIVER} ; vérifiés par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/dispatch/offers/current}, {@code POST /api/v1/dispatch/offers/{offerId}/accept} et
+ *       {@code POST /api/v1/dispatch/offers/{offerId}/decline} : en plus, le rôle {@code DRIVER}, vérifié par le filtre
+ *       de la même façon ;
+ *   <li>{@code GET /api/v1/dispatch/unassigned-rides} et {@code PUT /api/v1/dispatch/rides/{rideId}/assignment} : en
+ *       plus, le rôle {@code OPERATOR}, vérifié par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/admin/dispatch/settings} : en plus, l'un des rôles {@code OPERATOR} ou {@code ADMIN} ;
+ *       toute autre méthode sur ce chemin ({@code updateDispatchSettings}) : le rôle {@code ADMIN} ; vérifiés par le
+ *       filtre de la même façon ;
+ *   <li>{@code GET /api/v1/admin/safety/settings} ({@code getSafetySettings}, tag {@code safety}, L1-SAF-01) : en
+ *       plus, l'un des rôles {@code OPERATOR} ou {@code ADMIN} ; toute autre méthode sur ce chemin
+ *       ({@code updateSafetySettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/admin/payment/settings} ({@code getPaymentSettings}, tag {@code payment}, L1-PAY-02) : en
+ *       plus, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN} ; toute autre
+ *       méthode sur ce chemin ({@code updatePaymentSettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la
+ *       même façon ;
+ *   <li>{@code /api/v1/places/landmarks} : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER},
+ *       {@code DRIVER} ou {@code OPERATOR}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/safety/alerts} ({@code triggerSafetyAlert}, tag {@code safety}, L1-SAF-01) : en plus, quelle que
+ *       soit la méthode, l'un des rôles {@code PASSENGER} ou {@code DRIVER}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/safety/ratings} ({@code rateRide}, tag {@code safety}, L1-SAF-02) : même règle que le bouton
+ *       d'alerte ;
+ *   <li>{@code /api/v1/notifications/devices/**} ({@code registerPushDevice} et {@code unregisterPushDevice}, tag
+ *       {@code notification}, L1-NOT-01) : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER} ou
+ *       {@code DRIVER}, vérifié par le filtre de la même façon ; {@code /api/v1/notifications/preferences} n'en relève
+ *       pas ;
+ *   <li>{@code /api/v1/drivers} ({@code listDrivers}, tag {@code driver}, L1-DSP-02) : en plus, quelle que soit la
+ *       méthode, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par
+ *       le filtre de la même façon ; les sous-chemins ({@code /api/v1/drivers/{driverId}/...}) n'en relèvent pas ;
+ *   <li>{@code /api/v1/payments/cash} ({@code recordCashPayment}, tag {@code payment}, L1-PAY-01) : en plus, quelle que
+ *       soit la méthode, le rôle {@code DRIVER}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/payments/unpaid-rides} ({@code listUnpaidRides}, tag {@code payment}, L1-PAY-02) : en plus,
+ *       quelle que soit la méthode, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou
+ *       {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/payments/{paymentId}} ({@code getPayment}) et {@code GET /api/v1/rides/{rideId}/payments}
+ *       ({@code listRidePayments}, tag {@code payment}, L1-PAY-01) : en plus, l'un des rôles {@code PASSENGER},
+ *       {@code DRIVER}, {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de
+ *       la même façon ({@code TABLET} refusé) ;
+ *   <li>{@code /api/v1/cash-handovers/**} ({@code listCashHandovers}, {@code getCashHandover},
+ *       {@code listCashHandoverPayments} et {@code validateCashHandover}, tag {@code driver}, L1-DRV-02) : en plus, quelle
+ *       que soit la méthode, l'un des rôles {@code DRIVER}, {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre
+ *       de la même façon ; {@code FLEET_MANAGER} ou {@code ADMIN} seulement sous
+ *       {@code /api/v1/cash-handovers/*}{@code /cash-payments}, {@code FLEET_MANAGER} seul sous
+ *       {@code /api/v1/cash-handovers/*}{@code /validate} ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
+ *   <li>{@code GET /ws} : public, poignée de main du point de connexion STOMP, jamais authentifiée (un en-tête
+ *       {@code Authorization} y est ignoré) ; le jeton est vérifié à la trame {@code CONNECT} par
+ *       {@link StompAccessInterceptor} ({@code docs/api/websocket.md}, section 1) ;
  *   <li>tout le reste : refusé.
  * </ul>
+ *
+ * <p><strong>Compte désactivé</strong> ({@code deactivateUser}) : juste après l'authentification du jeton,
+ * {@link DisabledAccountFilter} refuse le jeton d'un compte inactif dans l'annuaire du module
+ * ({@code 403 ACCOUNT_DISABLED}), même si le jeton n'a pas expiré.
+ *
+ * <p><strong>Jetons {@code DRIVER} et {@code TABLET}</strong> (contrat 3.2.0, section « Sécurité et rôles » ; ADR
+ * 0040) : avant le contrôle des rôles de la route, {@link CallingTabletFilter} vérifie le rôle selon le flux, la
+ * tablette identifiée par le client émetteur et sa révocation, et pose la tablette appelante sur la requête.
+ *
+ * <p><strong>Refus par défaut de {@code TABLET}</strong> (ADR 0040, point 5 ; C11) : la règle générale de
+ * {@code /api/**} ne l'admet pas. Seules {@code submitPositions} et {@code getTabletReportingConfig} peuvent l'admettre,
+ * par une règle explicite ; aujourd'hui aucune ne l'admet ({@code submitPositions} n'est réalisée que pour
+ * {@code DRIVER}, {@code getTabletReportingConfig} n'est pas réalisée). Une route ajoutée plus tard le refuse donc
+ * d'elle-même ; l'ajouter à une autre route demande une nouvelle décision.
  *
  * <p>Sans état : aucune session HTTP, CSRF désactivé (l'API n'accepte que des jetons Bearer, jamais de cookie).
  *
@@ -76,7 +161,7 @@ import sn.fidju.account.Role;
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties(FidjuSecurityProperties.class)
+@EnableConfigurationProperties({FidjuSecurityProperties.class, AnonymousAccessProperties.class})
 class SecurityConfiguration {
 
     static final String DEV_PROFILE = "dev";
@@ -85,6 +170,9 @@ class SecurityConfiguration {
     static final String TOKEN_TYPE_CLAIM = "typ";
 
     static final String ACCESS_TOKEN_TYPE = "Bearer";
+
+    /** Point de connexion STOMP ({@code docs/api/websocket.md}, section 1). */
+    static final String WEBSOCKET_ENDPOINT = "/ws";
 
     private static final String KEYCLOAK_CERTS_PATH = "/protocol/openid-connect/certs";
 
@@ -113,6 +201,12 @@ class SecurityConfiguration {
     /** Routes d'administration du tag {@code pricing} : {@code x-roles: [ADMIN]} pour chacune. */
     static final String[] PRICING_ADMIN_PATHS = {"/api/v1/admin/pricing", "/api/v1/admin/pricing/**"};
 
+    /**
+     * Comptes chauffeurs et back-office (tag {@code account}, L1-ACC-02) : {@code listUsers}, {@code createUser},
+     * {@code getUser} et les opérations à venir sous ce chemin, {@code x-roles: [ADMIN]} pour chacune.
+     */
+    static final String[] USER_ADMIN_PATHS = {"/api/v1/admin/users", "/api/v1/admin/users/**"};
+
     /** Estimation du prix (tag {@code pricing}) : {@code createPriceEstimate}. */
     static final String[] PRICE_ESTIMATE_PATHS = {"/api/v1/pricing/estimates", "/api/v1/pricing/estimates/**"};
 
@@ -136,10 +230,41 @@ class SecurityConfiguration {
 
     /**
      * Rôles réalisés de {@code submitPositions} : {@code DRIVER} seulement. Le contrat ouvre aussi la route à
-     * {@code TABLET} (positions hors service, ADR 0011), qui attend la décision sur l'authentification de la tablette :
-     * refusé en 403 tant qu'il n'est pas réalisé.
+     * {@code TABLET} (positions hors service, ADR 0011, ADR 0040) ; l'identité de la tablette est réalisée
+     * ({@link CallingTabletFilter}), mais l'envoi hors service ne l'est pas encore : {@code TABLET} reste refusé en
+     * {@code 403 FORBIDDEN} jusqu'à la suite de L1-TRK-01, après les contrôles d'entrée.
      */
     static final String[] POSITION_SUBMIT_ROLES = {Role.DRIVER.name()};
+
+    /**
+     * Vue « Flotte en direct » (tag {@code tracking}, L1-TRK-01, partie 2a) : {@code listLatestVehiclePositions}
+     * ({@code /api/v1/tracking/vehicles/positions/latest}) et {@code getLatestVehiclePosition}
+     * ({@code /api/v1/tracking/vehicles/{vehicleId}/positions/latest}), seules routes sous ce chemin.
+     */
+    static final String[] VEHICLE_LIVE_STATUS_PATHS = {"/api/v1/tracking/vehicles", "/api/v1/tracking/vehicles/**"};
+
+    /** {@code x-roles} des deux opérations de la vue « Flotte en direct » : rôles du back-office. */
+    static final String[] VEHICLE_LIVE_STATUS_ROLES = {
+        Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
+    /**
+     * Alertes (tag {@code tracking}, L1-TRK-02) : {@code listAlerts} ({@code /api/v1/alerts}) et {@code getAlert}
+     * ({@code /api/v1/alerts/{alertId}}). L'accusé de réception a sa propre règle ({@link #ALERT_ACKNOWLEDGE_PATH}),
+     * placée avant celle-ci.
+     */
+    static final String[] ALERT_PATHS = {"/api/v1/alerts", "/api/v1/alerts/**"};
+
+    /** {@code x-roles} de {@code listAlerts} et {@code getAlert} : rôles du back-office. */
+    static final String[] ALERT_READ_ROLES = {
+        Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
+    /** Accusé de réception d'une alerte ({@code acknowledgeAlert}, L1-TRK-02) : un seul segment pour l'alerte. */
+    static final String ALERT_ACKNOWLEDGE_PATH = "/api/v1/alerts/*/acknowledge";
+
+    /** {@code x-roles} de {@code acknowledgeAlert} : rôles du back-office sauf {@code SUPPORT}. */
+    static final String[] ALERT_ACKNOWLEDGE_ROLES = {Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
 
     /** Course hélée ({@code createHailedRide}, tag {@code ride}, L1-RID-03) : {@code x-roles: [DRIVER]}. */
     static final String[] HAILED_RIDE_PATHS = {"/api/v1/driver/hailed-rides", "/api/v1/driver/hailed-rides/**"};
@@ -150,14 +275,71 @@ class SecurityConfiguration {
     /** Consultation d'une course ({@code getRide}) : un seul segment après {@code /api/v1/rides/}. */
     static final String RIDE_PATH = "/api/v1/rides/*";
 
+    /** Journal des transitions d'une course ({@code listRideEvents}, L1-RID-04) : mêmes {@code x-roles} que getRide. */
+    static final String RIDE_EVENTS_PATH = "/api/v1/rides/*/events";
+
     /** Liste des courses ({@code listRides}). */
     static final String RIDES_PATH = "/api/v1/rides";
 
     /** Annulation d'une course ({@code cancelRide}). */
     static final String RIDE_CANCEL_PATH = "/api/v1/rides/*/cancel";
 
+    /**
+     * Transitions du chauffeur ({@code markRideArrived}, {@code startRide} et {@code completeRide}, L1-RID-04) :
+     * {@code x-roles: [DRIVER]}.
+     */
+    static final String[] RIDE_DRIVER_TRANSITION_PATHS = {
+        "/api/v1/rides/*/arrive", "/api/v1/rides/*/start", "/api/v1/rides/*/complete"
+    };
+
+    /**
+     * Propositions de course au chauffeur ({@code getCurrentDispatchOffer}, {@code acceptDispatchOffer} et
+     * {@code declineDispatchOffer}, tag {@code dispatch}, L1-DSP-01, partie 4b) : {@code x-roles: [DRIVER]}.
+     */
+    static final String[] DISPATCH_OFFER_PATHS = {
+        "/api/v1/dispatch/offers/current", "/api/v1/dispatch/offers/*/accept", "/api/v1/dispatch/offers/*/decline"
+    };
+
+    /** Destination d'une course hélée ({@code setRideDropoff}, L1-RID-03) : {@code x-roles: [DRIVER]}. */
+    static final String RIDE_DROPOFF_PATH = "/api/v1/rides/*/dropoff";
+
     /** {@code x-roles} de {@code cancelRide}. */
     static final String[] RIDE_CANCEL_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name()};
+
+    /** File des demandes sans chauffeur ({@code listUnassignedRides}, tag {@code dispatch}, L1-DSP-02). */
+    static final String UNASSIGNED_RIDES_PATH = "/api/v1/dispatch/unassigned-rides";
+
+    /** Attribution manuelle d'une course ({@code assignRideManually}, tag {@code dispatch}, L1-DSP-02). */
+    static final String RIDE_ASSIGNMENT_PATH = "/api/v1/dispatch/rides/*/assignment";
+
+    /** Paramètres d'attribution ({@code getDispatchSettings} et {@code updateDispatchSettings}, L1-DSP-01). */
+    static final String DISPATCH_SETTINGS_PATH = "/api/v1/admin/dispatch/settings";
+
+    /** {@code x-roles} de {@code getDispatchSettings} ; {@code updateDispatchSettings} est réservée à {@code ADMIN}. */
+    static final String[] DISPATCH_SETTINGS_READ_ROLES = {Role.OPERATOR.name(), Role.ADMIN.name()};
+
+    /** Paramètres d'escalade des alertes ({@code getSafetySettings} et {@code updateSafetySettings}, L1-SAF-01). */
+    static final String SAFETY_SETTINGS_PATH = "/api/v1/admin/safety/settings";
+
+    /** {@code x-roles} de {@code getSafetySettings} ; {@code updateSafetySettings} est réservée à {@code ADMIN}. */
+    static final String[] SAFETY_SETTINGS_READ_ROLES = {Role.OPERATOR.name(), Role.ADMIN.name()};
+
+    /** Paramètres de paiement ({@code getPaymentSettings} et {@code updatePaymentSettings}, L1-PAY-02). */
+    static final String PAYMENT_SETTINGS_PATH = "/api/v1/admin/payment/settings";
+
+    /** {@code x-roles} de {@code getPaymentSettings} ; {@code updatePaymentSettings} est réservée à {@code ADMIN}. */
+    static final String[] PAYMENT_SETTINGS_READ_ROLES = {
+        Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
+    /** Repères locaux ({@code listLandmarks}, tag {@code ride}, L1-RID-02) : seule route sous ce chemin. */
+    static final String[] LANDMARK_PATHS = {"/api/v1/places/landmarks", "/api/v1/places/landmarks/**"};
+
+    /**
+     * {@code x-roles} de {@code listLandmarks} : ni {@code FLEET_MANAGER}, ni {@code SUPPORT}, ni {@code ADMIN}, ni
+     * {@code TABLET}.
+     */
+    static final String[] LANDMARK_READ_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name()};
 
     /** {@code x-roles} de {@code getRide} et de {@code listRides} : ni {@code ADMIN} ni {@code TABLET}. */
     static final String[] RIDE_READ_ROLES = {
@@ -165,24 +347,153 @@ class SecurityConfiguration {
         Role.SUPPORT.name()
     };
 
+    /**
+     * Jetons push ({@code registerPushDevice} et {@code unregisterPushDevice}, tag {@code notification}, L1-NOT-01) :
+     * {@code /api/v1/notifications/devices/{installationId}}. Les autres routes du tag
+     * ({@code /api/v1/notifications/preferences}) ont leurs propres rôles et ne sont pas couvertes ici.
+     */
+    static final String[] PUSH_DEVICE_PATHS = {"/api/v1/notifications/devices", "/api/v1/notifications/devices/**"};
+
+    /** {@code x-roles} de {@code registerPushDevice} et {@code unregisterPushDevice} : ni le back-office, ni {@code TABLET}. */
+    static final String[] PUSH_DEVICE_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name()};
+
+    /**
+     * Bouton d'alerte ({@code triggerSafetyAlert}, tag {@code safety}, L1-SAF-01) : seule route sous ce chemin. Les
+     * autres routes du tag ({@code /api/v1/safety/ratings}, {@code /api/v1/safety/settings}…) ont leurs propres rôles et
+     * ne sont pas couvertes ici.
+     */
+    static final String[] SAFETY_ALERT_PATHS = {"/api/v1/safety/alerts", "/api/v1/safety/alerts/**"};
+
+    /** {@code x-roles} de {@code triggerSafetyAlert} : ni le back-office, ni {@code TABLET}. */
+    static final String[] SAFETY_ALERT_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name()};
+
+    /** Notation d'une course ({@code rateRide}, tag {@code safety}, L1-SAF-02) : chemin exact, seule opération dessus. */
+    static final String[] SAFETY_RATING_PATHS = {"/api/v1/safety/ratings", "/api/v1/safety/ratings/**"};
+
+    /** {@code x-roles} de {@code rateRide} : ni le back-office, ni {@code TABLET}. */
+    static final String[] SAFETY_RATING_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name()};
+
+    /**
+     * Liste des chauffeurs ({@code listDrivers}, tag {@code driver}, L1-DSP-02) : chemin exact, seule opération sur ce
+     * chemin. Les sous-chemins du dossier chauffeur ({@code /api/v1/drivers/{driverId}/documents}) ont leurs propres
+     * rôles et ne sont pas couverts ici.
+     */
+    static final String DRIVER_LIST_PATH = "/api/v1/drivers";
+
+    /**
+     * {@code x-roles} de {@code listDrivers} : rôles du back-office ; ni {@code DRIVER}, ni {@code TABLET}, ni
+     * {@code PASSENGER}.
+     */
+    static final String[] DRIVER_LIST_ROLES = {
+        Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
+    /**
+     * Encaissement en espèces ({@code recordCashPayment}, tag {@code payment}, L1-PAY-01) : {@code x-roles: [DRIVER]}.
+     * Les autres routes du tag ({@code /api/v1/payments/{paymentId}}, {@code /api/v1/payments/mobile-money}…) ont leurs
+     * propres rôles et ne sont pas couvertes ici.
+     */
+    static final String[] CASH_PAYMENT_PATHS = {"/api/v1/payments/cash", "/api/v1/payments/cash/**"};
+
+    /** Courses non payées ({@code listUnpaidRides}, tag {@code payment}, L1-PAY-02) : seule route sous ce chemin. */
+    static final String[] UNPAID_RIDES_PATHS = {"/api/v1/payments/unpaid-rides", "/api/v1/payments/unpaid-rides/**"};
+
+    /**
+     * {@code x-roles} de {@code listUnpaidRides} : rôles du back-office ; ni {@code DRIVER}, ni {@code TABLET}, ni
+     * {@code PASSENGER}.
+     */
+    static final String[] UNPAID_RIDES_ROLES = {
+        Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
+    /**
+     * Consultation d'un paiement ({@code getPayment}, tag {@code payment}, L1-PAY-01) : un seul segment après
+     * {@code /api/v1/payments/}, en {@code GET}. Les chemins littéraux ({@code cash}, {@code unpaid-rides}) sont
+     * déclarés avant ; les autres routes du tag sont en {@code POST} ou sur plus d'un segment.
+     */
+    static final String PAYMENT_PATH = "/api/v1/payments/*";
+
+    /** Paiements d'une course ({@code listRidePayments}, tag {@code payment}, L1-PAY-01) : mêmes {@code x-roles}. */
+    static final String RIDE_PAYMENTS_PATH = "/api/v1/rides/*/payments";
+
+    /** {@code x-roles} de {@code getPayment} et de {@code listRidePayments} : tous les rôles du contrat sauf {@code TABLET}. */
+    static final String[] PAYMENT_READ_ROLES = {
+        Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name(), Role.FLEET_MANAGER.name(),
+        Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
+    /**
+     * Remises de caisse (tag {@code driver}, L1-DRV-02) : {@code listCashHandovers}, {@code getCashHandover},
+     * {@code listCashHandoverPayments} et {@code validateCashHandover}, seules routes sous ce chemin.
+     */
+    static final String[] CASH_HANDOVER_PATHS = {"/api/v1/cash-handovers", "/api/v1/cash-handovers/**"};
+
+    /**
+     * Validation d'une remise de caisse ({@code validateCashHandover}, L1-DRV-02, partie 2) : {@code x-roles:
+     * [FLEET_MANAGER]}, plus étroit que {@link #CASH_HANDOVER_ROLES}. Placé avant {@link #CASH_HANDOVER_PATHS}.
+     */
+    static final String[] CASH_HANDOVER_VALIDATE_PATHS = {
+        "/api/v1/cash-handovers/*/validate", "/api/v1/cash-handovers/*/validate/**"
+    };
+
+    /**
+     * Encaissements en espèces d'une remise de caisse ({@code listCashHandoverPayments}, L1-DRV-02, partie 4a) :
+     * {@code x-roles: [FLEET_MANAGER, ADMIN]}, plus étroit que {@link #CASH_HANDOVER_ROLES} (le chauffeur n'y a pas
+     * accès). Placé avant {@link #CASH_HANDOVER_PATHS}.
+     */
+    static final String[] CASH_HANDOVER_PAYMENTS_PATHS = {
+        "/api/v1/cash-handovers/*/cash-payments", "/api/v1/cash-handovers/*/cash-payments/**"
+    };
+
+    /** {@code x-roles} de {@code listCashHandoverPayments}. */
+    static final String[] CASH_HANDOVER_PAYMENTS_ROLES = {Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
+
+    /**
+     * Union des {@code x-roles} des routes de {@link #CASH_HANDOVER_PATHS} dans le contrat : {@code [DRIVER,
+     * FLEET_MANAGER, ADMIN]} pour les lectures, {@code [FLEET_MANAGER, ADMIN]} pour les encaissements d'une remise,
+     * {@code [FLEET_MANAGER]} pour la validation ; ni {@code PASSENGER}, ni
+     * {@code OPERATOR}, ni {@code SUPPORT}, ni {@code TABLET}.
+     */
+    static final String[] CASH_HANDOVER_ROLES = {Role.DRIVER.name(), Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
+
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
 
     @Bean
     SecurityFilterChain apiSecurityFilterChain(
-            HttpSecurity http, ProblemResponses problemResponses, ClientRolePolicy policy) throws Exception {
-        String[] contractRoles = Arrays.stream(Role.values()).map(Role::name).toArray(String[]::new);
+            HttpSecurity http,
+            ProblemResponses problemResponses,
+            ClientRolePolicy policy,
+            TabletEntryControls tabletEntryControls,
+            UserDirectory userDirectory,
+            AnonymousAccess anonymousAccess)
+            throws Exception {
+        // Refus par défaut de TABLET : la règle générale de /api/** ne l'admet pas (voir la classe).
+        String[] contractRolesExceptTablet = Arrays.stream(Role.values())
+                .filter(role -> role != Role.TABLET)
+                .map(Role::name)
+                .toArray(String[]::new);
         http.authorizeHttpRequests(authorize -> authorize
                         // Une erreur déjà décidée par un filtre ou un contrôleur garde son statut.
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        // Poignée de main du point de connexion STOMP : le jeton est vérifié à la trame CONNECT
+                        // (StompAccessInterceptor), un navigateur ne pouvant pas poser l'en-tête Authorization ici.
+                        .requestMatchers(HttpMethod.GET, WEBSOCKET_ENDPOINT).permitAll()
                         // Flotte (C57) : refus au filtre, avant toute lecture du corps ou des paramètres, pour les
                         // rôles qui n'ont aucune route sous ces chemins ; @PreAuthorize précise ensuite chaque route.
                         .requestMatchers(FLEET_PATHS).hasAnyRole(FLEET_ROLES)
                         .requestMatchers(MAINTENANCE_PLAN_PATHS).hasAnyRole(MAINTENANCE_PLAN_ROLES)
                         .requestMatchers(MAINTENANCE_RECORD_PATHS).hasAnyRole(MAINTENANCE_PLAN_ROLES)
                         .requestMatchers(PRICING_ADMIN_PATHS).hasRole(Role.ADMIN.name())
+                        // Comptes : refus au filtre, avant toute lecture de l'en-tête Idempotency-Key ou du corps
+                        // (même principe que C57).
+                        .requestMatchers(USER_ADMIN_PATHS).hasRole(Role.ADMIN.name())
                         // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps (même principe que C57).
+                        // createPriceEstimate (ADR 0061, décision 3) : aussi sans jeton, au chemin exact seulement,
+                        // sous la limite de débit de AnonymousAccessFilter ; avec un jeton, mêmes rôles qu'avant.
+                        .requestMatchers(HttpMethod.POST, AnonymousOperation.PRICE_ESTIMATE.path())
+                        .access(anonymousOrRoles(PRICE_ESTIMATE_ROLES))
                         .requestMatchers(PRICE_ESTIMATE_PATHS).hasAnyRole(PRICE_ESTIMATE_ROLES)
                         // Zones : lecture ouverte à tous les rôles sauf TABLET ; toute autre méthode réservée aux rôles
                         // d'écriture, avant toute lecture du corps (même principe que C57).
@@ -191,22 +502,115 @@ class SecurityConfiguration {
                         // Positions : refus au filtre, avant toute lecture du corps, pour tout rôle sauf DRIVER (même
                         // principe que C57) ; TABLET n'est pas encore réalisé.
                         .requestMatchers(POSITION_SUBMIT_PATHS).hasAnyRole(POSITION_SUBMIT_ROLES)
+                        // Flotte en direct : refus au filtre des rôles hors x-roles (DRIVER, TABLET, PASSENGER), avant
+                        // toute lecture des paramètres (même principe que C57).
+                        .requestMatchers(VEHICLE_LIVE_STATUS_PATHS).hasAnyRole(VEHICLE_LIVE_STATUS_ROLES)
+                        // Alertes : refus au filtre des rôles hors x-roles (DRIVER, TABLET, PASSENGER), avant toute
+                        // lecture des paramètres (même principe que C57). L'accusé de réception d'abord : SUPPORT en
+                        // est exclu, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(ALERT_ACKNOWLEDGE_PATH).hasAnyRole(ALERT_ACKNOWLEDGE_ROLES)
+                        .requestMatchers(ALERT_PATHS).hasAnyRole(ALERT_READ_ROLES)
                         // Courses : refus au filtre, avant toute lecture du corps, pour les rôles qui n'ont pas accès
                         // à la route (même principe que C57) ; TABLET n'a accès à aucune course (ADR 0011).
                         .requestMatchers(HAILED_RIDE_PATHS).hasRole(Role.DRIVER.name())
                         .requestMatchers(OPERATOR_RIDE_PATHS).hasRole(Role.OPERATOR.name())
+                        .requestMatchers(HttpMethod.POST, RIDES_PATH).hasRole(Role.PASSENGER.name())
                         .requestMatchers(HttpMethod.GET, RIDE_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.GET, RIDES_PATH).hasAnyRole(RIDE_READ_ROLES)
+                        .requestMatchers(HttpMethod.GET, RIDE_EVENTS_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.POST, RIDE_CANCEL_PATH).hasAnyRole(RIDE_CANCEL_ROLES)
-                        .requestMatchers("/api/**").hasAnyRole(contractRoles)
+                        .requestMatchers(HttpMethod.POST, RIDE_DRIVER_TRANSITION_PATHS).hasRole(Role.DRIVER.name())
+                        .requestMatchers(HttpMethod.PUT, RIDE_DROPOFF_PATH).hasRole(Role.DRIVER.name())
+                        // Propositions de course au chauffeur (x-roles [DRIVER]) : refus au filtre des autres rôles, avant
+                        // toute lecture de l'en-tête Idempotency-Key ou du corps (même principe que C57).
+                        .requestMatchers(DISPATCH_OFFER_PATHS).hasRole(Role.DRIVER.name())
+                        // listUnassignedRides et assignRideManually : x-roles [OPERATOR].
+                        .requestMatchers(HttpMethod.GET, UNASSIGNED_RIDES_PATH).hasRole(Role.OPERATOR.name())
+                        .requestMatchers(HttpMethod.PUT, RIDE_ASSIGNMENT_PATH).hasRole(Role.OPERATOR.name())
+                        // Paramètres d'attribution (x-roles [OPERATOR, ADMIN] en lecture, [ADMIN] en écriture) : refus
+                        // au filtre des autres rôles, avant toute lecture de l'en-tête Idempotency-Key ou du corps
+                        // (même principe que C57).
+                        .requestMatchers(HttpMethod.GET, DISPATCH_SETTINGS_PATH).hasAnyRole(DISPATCH_SETTINGS_READ_ROLES)
+                        .requestMatchers(DISPATCH_SETTINGS_PATH).hasRole(Role.ADMIN.name())
+                        // Paramètres d'escalade des alertes (x-roles [OPERATOR, ADMIN] en lecture, [ADMIN] en
+                        // écriture) : même principe, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(HttpMethod.GET, SAFETY_SETTINGS_PATH).hasAnyRole(SAFETY_SETTINGS_READ_ROLES)
+                        .requestMatchers(SAFETY_SETTINGS_PATH).hasRole(Role.ADMIN.name())
+                        // Paramètres de paiement (x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN] en lecture, [ADMIN]
+                        // en écriture) : même principe, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(HttpMethod.GET, PAYMENT_SETTINGS_PATH).hasAnyRole(PAYMENT_SETTINGS_READ_ROLES)
+                        .requestMatchers(PAYMENT_SETTINGS_PATH).hasRole(Role.ADMIN.name())
+                        // Repères locaux (listLandmarks, x-roles [PASSENGER, DRIVER, OPERATOR]) : refus au filtre des
+                        // autres rôles, TABLET compris, avant toute lecture des paramètres et quelle que soit la
+                        // méthode (même principe que C57).
+                        // listLandmarks (ADR 0061, décision 3) : aussi sans jeton, en GET au chemin exact seulement,
+                        // sous la limite de débit de AnonymousAccessFilter ; toute autre méthode ou sous-chemin
+                        // reste refusé sans jeton.
+                        .requestMatchers(HttpMethod.GET, AnonymousOperation.LANDMARKS.path())
+                        .access(anonymousOrRoles(LANDMARK_READ_ROLES))
+                        .requestMatchers(LANDMARK_PATHS).hasAnyRole(LANDMARK_READ_ROLES)
+                        // Bouton d'alerte (triggerSafetyAlert, x-roles [PASSENGER, DRIVER]) : refus au filtre des rôles
+                        // du back-office et de TABLET, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(SAFETY_ALERT_PATHS).hasAnyRole(SAFETY_ALERT_ROLES)
+                        // Notation d'une course (rateRide, x-roles [PASSENGER, DRIVER]) : même refus au filtre, avant
+                        // toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(SAFETY_RATING_PATHS).hasAnyRole(SAFETY_RATING_ROLES)
+                        // Jetons push (registerPushDevice et unregisterPushDevice, x-roles [PASSENGER, DRIVER]) : refus
+                        // au filtre des rôles du back-office et de TABLET, avant toute lecture de l'en-tête
+                        // Idempotency-Key ou du corps, quelle que soit la méthode (même principe que C57).
+                        .requestMatchers(PUSH_DEVICE_PATHS).hasAnyRole(PUSH_DEVICE_ROLES)
+                        // Liste des chauffeurs (listDrivers, x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) : refus
+                        // au filtre de DRIVER, TABLET et PASSENGER, avant toute lecture des paramètres et quelle que
+                        // soit la méthode (même principe que C57).
+                        .requestMatchers(DRIVER_LIST_PATH).hasAnyRole(DRIVER_LIST_ROLES)
+                        // Encaissement en espèces (recordCashPayment, x-roles [DRIVER]) : refus au filtre des autres
+                        // rôles, TABLET compris, avant toute lecture de l'en-tête Idempotency-Key ou du corps (même
+                        // principe que C57).
+                        .requestMatchers(CASH_PAYMENT_PATHS).hasRole(Role.DRIVER.name())
+                        // Courses non payées (listUnpaidRides, x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) :
+                        // refus au filtre de DRIVER, TABLET et PASSENGER, avant toute lecture des paramètres et quelle
+                        // que soit la méthode (même principe que C57).
+                        .requestMatchers(UNPAID_RIDES_PATHS).hasAnyRole(UNPAID_RIDES_ROLES)
+                        // Consultation des paiements (getPayment et listRidePayments, x-roles [PASSENGER, DRIVER,
+                        // OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) : refus au filtre de TABLET, avant toute lecture
+                        // des paramètres ; placé après les chemins littéraux du tag.
+                        .requestMatchers(HttpMethod.GET, PAYMENT_PATH).hasAnyRole(PAYMENT_READ_ROLES)
+                        .requestMatchers(HttpMethod.GET, RIDE_PAYMENTS_PATH).hasAnyRole(PAYMENT_READ_ROLES)
+                        // Remises de caisse (x-roles [DRIVER, FLEET_MANAGER, ADMIN], [FLEET_MANAGER] pour la
+                        // validation) : refus au filtre de PASSENGER, OPERATOR, SUPPORT et TABLET, avant toute lecture
+                        // des paramètres et quelle que soit la méthode (même principe que C57) ; @PreAuthorize précise
+                        // ensuite chaque route. Validation (validateCashHandover, x-roles [FLEET_MANAGER]) : DRIVER et
+                        // ADMIN aussi refusés au filtre, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(CASH_HANDOVER_VALIDATE_PATHS).hasRole(Role.FLEET_MANAGER.name())
+                        .requestMatchers(CASH_HANDOVER_PAYMENTS_PATHS).hasAnyRole(CASH_HANDOVER_PAYMENTS_ROLES)
+                        .requestMatchers(CASH_HANDOVER_PATHS).hasAnyRole(CASH_HANDOVER_ROLES)
+                        .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2
+                        // La poignée de main de /ws n'est jamais authentifiée, même si elle porte un en-tête
+                        // Authorization : seule la trame CONNECT authentifie une session STOMP.
+                        .bearerTokenResolver(bearerTokenResolverIgnoringWebSocketHandshake())
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter(policy)))
                         .authenticationEntryPoint(problemResponses)
                         .accessDeniedHandler(problemResponses))
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(problemResponses)
                         .accessDeniedHandler(problemResponses))
+                // Contrôles d'entrée des jetons DRIVER et TABLET, après l'authentification du jeton et avant les rôles de
+                // la route. Construit ici, pas déclaré comme bean : il ne doit pas être enregistré une seconde fois
+                // comme filtre de servlet hors de la chaîne de sécurité.
+                // Compte désactivé (403 ACCOUNT_DISABLED) d'abord, juste après l'authentification du jeton : les
+                // contrôles d'accès « suivent le contrôle du compte désactivé » (contrat, « Sécurité et rôles »).
+                .addFilterAfter(
+                        new DisabledAccountFilter(userDirectory, problemResponses),
+                        BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(
+                        new CallingTabletFilter(tabletEntryControls, problemResponses),
+                        DisabledAccountFilter.class)
+                // Appels sans compte à createPriceEstimate et listLandmarks : après tous les contrôles d'un jeton, car
+                // il ne s'applique qu'à une requête restée sans authentification.
+                .addFilterAfter(
+                        new AnonymousAccessFilter(anonymousAccess, problemResponses), CallingTabletFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -215,6 +619,40 @@ class SecurityConfiguration {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .anonymous(anonymous -> {});
         return http.build();
+    }
+
+    /**
+     * Contrôles d'entrée des jetons {@code DRIVER} et {@code TABLET}, communs à l'API REST ({@link CallingTabletFilter})
+     * et à la connexion STOMP ({@link StompAccessInterceptor}).
+     */
+    @Bean
+    TabletEntryControls tabletEntryControls(TabletDirectory tabletDirectory, FidjuSecurityProperties properties) {
+        return new TabletEntryControls(
+                tabletDirectory, new ServiceAccountTokens(properties.serviceAccountClientClaim()));
+    }
+
+    /** Limite de débit des appels sans compte ({@link AnonymousAccessProperties}) ; vide, l'accès reste fermé. */
+    @Bean
+    AnonymousAccess anonymousAccess(AnonymousAccessProperties properties, Clock clock) {
+        return new AnonymousAccess(properties, clock);
+    }
+
+    /**
+     * Règle d'une opération ouverte sans compte : un appel sans authentification n'est admis que si
+     * {@link AnonymousAccessFilter} l'a admis (limite de débit comprise) ; un appel authentifié doit porter l'un des
+     * {@code roles} ({@code 403} sinon). Un appel sans authentification refusé reçoit {@code 401}.
+     */
+    static AuthorizationManager<RequestAuthorizationContext> anonymousOrRoles(String... roles) {
+        List<String> authorities = Arrays.stream(roles).map(role -> "ROLE_" + role).toList();
+        return (authentication, context) -> {
+            Authentication current = authentication.get();
+            if (current == null || current instanceof AnonymousAuthenticationToken) {
+                return new AuthorizationDecision(
+                        Boolean.TRUE.equals(context.getRequest().getAttribute(AnonymousAccessFilter.ADMITTED)));
+            }
+            return new AuthorizationDecision(current.isAuthenticated()
+                    && current.getAuthorities().stream().anyMatch(a -> authorities.contains(a.getAuthority())));
+        };
     }
 
     @Bean
@@ -302,6 +740,25 @@ class SecurityConfiguration {
         } catch (URISyntaxException e) {
             return false;
         }
+    }
+
+    /**
+     * Lecture du jeton {@code Authorization: Bearer} de l'API REST, sauf sur la poignée de main de {@code /ws} : aucun
+     * jeton n'y est lu, la requête reste anonyme, et aucun principal HTTP n'est attaché à la session WebSocket. La
+     * session STOMP n'est authentifiée que par sa trame {@code CONNECT} ({@link StompAccessInterceptor}).
+     */
+    static BearerTokenResolver bearerTokenResolverIgnoringWebSocketHandshake() {
+        DefaultBearerTokenResolver standard = new DefaultBearerTokenResolver();
+        return request -> isWebSocketHandshake(request) ? null : standard.resolve(request);
+    }
+
+    static boolean isWebSocketHandshake(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        String contextPath = request.getContextPath();
+        String path = contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)
+                ? uri.substring(contextPath.length())
+                : uri;
+        return WEBSOCKET_ENDPOINT.equals(path) || (WEBSOCKET_ENDPOINT + "/").equals(path);
     }
 
     static JwtAuthenticationConverter jwtAuthenticationConverter(ClientRolePolicy policy) {

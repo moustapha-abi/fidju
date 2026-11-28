@@ -16,6 +16,8 @@ import {
 import { DOCUMENT } from '@angular/common';
 import { TranslatePipe } from '@ngx-translate/core';
 
+import { focusErrorAlertIn } from './error-focus';
+
 let nextId = 0;
 
 /**
@@ -31,12 +33,15 @@ let nextId = 0;
  * - une zone `aria-live="polite"`, présente dès l'ouverture, annonce l'enregistrement en cours
  *   avec le libellé du bouton occupé (`common.saving`, un seul texte pour un même état,
  *   anomalie #128) ; un succès ferme le volet, et la page l'annonce dans sa propre zone de
- *   message ; si le volet reste ouvert sans refus, elle annonce la fin de l'enregistrement ;
+ *   message ; si le volet reste ouvert sans refus, elle annonce la fin de l'enregistrement, ou
+ *   le message que le contenu affiche alors (`doneAnnouncement`, un seul texte annoncé) ;
  * - le bouton qui lance l'enregistrement garde le focus (directive `fjBusy`, sans `disabled`) ;
  * - après un échec, le focus va au message d'erreur (`fj-error-alert`), ou au premier champ
  *   refusé s'il n'y a pas de message général, sauf si le formulaire l'a déjà placé sur un champ
- *   refusé ; le refus est annoncé par ce message (`role="alert"`) ou par le champ qui reçoit le
- *   focus, et la zone d'annonce est vidée : une seule annonce de l'échec (anomalie #128) ;
+ *   refusé ; le refus est annoncé par ce focus seul : le message d'un volet n'est pas une zone
+ *   d'alerte (`role="group"`, voir `ErrorAlert`), et la zone d'annonce est vidée. Une seule
+ *   annonce de l'échec (anomalie #128) ; le message d'une liste annexe en échec (encaissements,
+ *   repères, suite des chauffeurs : `role="alert"`, déjà annoncé) n'est jamais visé ;
  * - à la fermeture, le focus revient à l'élément qui a ouvert le volet.
  */
 @Component({
@@ -84,6 +89,11 @@ export class Drawer implements OnDestroy {
   readonly subtitle = input<string>('');
   /** Enregistrement en cours : aucune fermeture possible. */
   readonly busy = input(false);
+  /**
+   * Clé du message affiché par le contenu quand un enregistrement réussit sans fermer le volet
+   * (compte désactivé, par exemple) ; annoncé à la place de « Enregistrement terminé ».
+   */
+  readonly doneAnnouncement = input<string | null>(null);
   readonly closed = output<void>();
 
   protected readonly titleId = `fj-drawer-title-${++nextId}`;
@@ -147,11 +157,12 @@ export class Drawer implements OnDestroy {
       return;
     }
     const body = this.body().nativeElement;
+    // Seul un message annoncé par le focus convient : un message `role="alert"` (liste annexe en
+    // échec) s'est déjà annoncé seul, et le focus le relirait (anomalie #128).
     const target =
-      body.querySelector<HTMLElement>('[data-fj-error-alert]') ??
-      body.querySelector<HTMLElement>('[aria-invalid="true"]');
+      focusErrorAlertIn(body) ?? body.querySelector<HTMLElement>('[aria-invalid="true"]');
     if (!target) {
-      this.announcement.set('drawer.announce.done');
+      this.announcement.set(this.doneAnnouncement() ?? 'drawer.announce.done');
       return;
     }
     this.announcement.set(null);

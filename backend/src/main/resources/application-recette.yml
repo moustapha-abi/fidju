@@ -3,9 +3,37 @@
 # Base : rien ici. Le service `coeur` fournit SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME (fidju_app) et
 # SPRING_FLYWAY_USER (fidju_migration) ; les mots de passe arrivent par SPRING_CONFIG_IMPORT=configtree:/run/secrets/,
 # fichiers spring.datasource.password et spring.flyway.password (secrets Docker).
+server:
+  # Le frontal Caddy (infra/recette/caddy/Caddyfile, reverse_proxy coeur:8080) termine TLS et transmet en HTTP, avec
+  # X-Forwarded-For, X-Forwarded-Proto et X-Forwarded-Host (réglage par défaut de reverse_proxy, qui ne reprend pas
+  # ceux du client). « native » : la valve RemoteIpValve de Tomcat ne lit ces en-têtes que d'une adresse de proxy
+  # interne (réseau privé ou boucle locale, liste par défaut server.tomcat.remoteip.internal-proxies), ici le réseau
+  # Docker. La requête est alors vue en https://<domaine> : le contrôle « même origine » de la poignée de main /ws
+  # admet le back-office servi sur ce domaine (RealtimeConfiguration).
+  forward-headers-strategy: native
+# Journaux du temps réel (issue #243, constat 8) : en DEBUG ou TRACE, ces catégories écrivent les en-têtes natifs de la
+# trame STOMP CONNECT, dont le jeton du back-office (en-tête Authorization). Écrites ici aussi, et pas seulement dans
+# application.yml, pour que la recette ne dépende d'aucun réglage commun. Jamais sous INFO en recette : contrôle par
+# sn.fidju.shared.RealtimeLogLevelsTests. Une variable LOGGING_LEVEL_… du service coeur ne doit pas les descendre.
+logging:
+  level:
+    org.springframework.messaging: INFO
+    org.springframework.messaging.simp: INFO
+    org.springframework.web.socket: INFO
+    org.springframework.web.socket.messaging: INFO
+    # Journal de repli de StompDecoder et des canaux du courtier (SimpLogging), enfant de org.springframework.web.
+    org.springframework.web.SimpLogging: INFO
+    # Client HTTP de Spring (RestClient) : à DEBUG, il écrit le corps des requêtes sortantes (adaptateur SMS : masqué).
+    org.springframework.web.client: INFO
 fidju:
   security:
     oidc:
       # Pas de valeur par défaut : sans FIDJU_OIDC_ISSUER_URI, le cœur démarre mais refuse tous les jetons.
       # Valeur attendue : https://<domaine>/auth/realms/fidju (KC_HOSTNAME de Keycloak en recette).
       issuer-uri: ${FIDJU_OIDC_ISSUER_URI:}
+  account:
+    keycloak-admin:
+      # Faux fournisseur en mémoire, écrit explicitement en attendant le client fidju-backend et son secret en recette
+      # (C22, issue #52) : aucun compte n'est créé dans Keycloak, un avertissement est journalisé au démarrage. Passer à
+      # « keycloak » (FIDJU_KC_ADMIN_PROVIDER) avec FIDJU_KC_ADMIN_SERVER_URL et le secret une fois le client créé.
+      provider: ${FIDJU_KC_ADMIN_PROVIDER:fake}

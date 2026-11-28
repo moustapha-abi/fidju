@@ -1,12 +1,8 @@
-# Textes wolof à relire
+# Textes wolof (abandonnés)
 
-> **À relire par un locuteur natif.** Les textes wolof ci-dessous sont des propositions de l'équipe design pour le prototype L0-05. Ils ne doivent pas être repris dans les apps avant relecture et validation, idéalement par une personne de Ziguinchor. Le besoin en diola ou en mandinka reste à vérifier sur le terrain (section 9 du dossier de conception).
+> **Document abandonné, conservé pour mémoire.** Le wolof est retiré des apps et des messages (ADR 0057, 12 novembre 2026) : les interfaces sont en français seul. Ce fichier n'est plus tenu et ne doit pas être repris dans les apps. Les textes wolof ci-dessous n'ont jamais été relus par un locuteur natif ; les cases « Relu » restent vides.
 
-Source unique : `prototype/js/i18n.js`. Ce tableau en est extrait ; en cas de correction, modifier `i18n.js` puis régénérer ce fichier. Les variables entre accolades (`{n}`, `{m}`, `{h}`…) sont remplacées à l'affichage et ne se traduisent pas. Les noms propres (Marché Saint-Maur, quartiers) et les marques (Wave, Orange Money, FIDJU) restent tels quels.
-
-Points de relecture signalés : emprunts au français (« tricycle », « code promo », « matricule », « gestionnaire », « remise », « planning », « rezo »), formules de politesse, tutoiement ou vouvoiement, et longueur des libellés de bouton.
-
-Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR #54 (montant attendu de la remise ; appels sans affichage du numéro, ADR 0019 ; note du chauffeur « 4,8 ★ » et « Nouveau chauffeur », ADR 0033) l'issue #60 (montant payé sur le reçu, écart rappelé sur la tablette) et la revue de conformité de la PR #67 (position annoncée à l'envoi d'une alerte sans réseau), à relire en priorité par un locuteur natif.
+Ce tableau a été extrait de `prototype/js/i18n.js` à la date de l'abandon ; il n'est plus régénéré. Les variables entre accolades (`{n}`, `{m}`, `{h}`…) sont remplacées à l'affichage et ne se traduisent pas. Les noms propres (Marché Saint-Maur, quartiers) et les marques (Wave, Orange Money, FIDJU) restent tels quels.
 
 ## Commun aux deux apps (8 textes)
 

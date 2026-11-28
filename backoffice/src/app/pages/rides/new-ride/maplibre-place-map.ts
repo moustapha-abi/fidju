@@ -1,5 +1,6 @@
 import {
   AttributionControl,
+  LngLatBounds,
   Map as MapLibreMap,
   MapMouseEvent,
   Marker,
@@ -7,8 +8,13 @@ import {
 } from 'maplibre-gl';
 
 import { Position } from '../../../api/zone.models';
-import { prepareMapLibre, watchBasemap } from '../../pricing-zones/zones/maplibre-setup';
-import { attributionHtml, MAP_VIEW, zoneMapStyle } from '../../pricing-zones/zones/zone-map-style';
+import {
+  followMapSize,
+  mapViewOptions,
+  prepareMapLibre,
+  watchBasemap,
+} from '../../pricing-zones/zones/maplibre-setup';
+import { attributionHtml, zoneMapStyle } from '../../pricing-zones/zones/zone-map-style';
 import { PlacedPoints, PlaceMapOptions, PlaceMapView, PlaceRole } from './place-map-adapter';
 
 const ROLES: readonly PlaceRole[] = ['pickup', 'dropoff'];
@@ -25,11 +31,7 @@ export async function createMapLibrePlaceMap(options: PlaceMapOptions): Promise<
   const map = new MapLibreMap({
     container,
     style: zoneMapStyle(origin),
-    center: [...MAP_VIEW.center],
-    zoom: MAP_VIEW.zoom,
-    minZoom: MAP_VIEW.minZoom,
-    maxZoom: MAP_VIEW.maxZoom,
-    maxBounds: [[...MAP_VIEW.maxBounds[0]], [...MAP_VIEW.maxBounds[1]]],
+    ...mapViewOptions(container),
     dragRotate: false,
     pitchWithRotate: false,
     touchPitch: false,
@@ -53,6 +55,7 @@ export async function createMapLibrePlaceMap(options: PlaceMapOptions): Promise<
     'bottom-right',
   );
   watchBasemap(map, () => events.basemapFailed());
+  followMapSize(map);
 
   await new Promise<void>((resolve) => map.once('load', () => resolve()));
   map.getCanvas().style.cursor = 'crosshair';
@@ -93,6 +96,19 @@ export async function createMapLibrePlaceMap(options: PlaceMapOptions): Promise<
     center(): Position {
       const { lng, lat } = map.getCenter();
       return [lng, lat];
+    },
+    reveal(points: PlacedPoints): void {
+      const { pickup, dropoff } = points;
+      if (pickup && dropoff) {
+        // Les deux lieux cadrés, sans zoomer au-delà de la vue actuelle.
+        const bounds = new LngLatBounds([...pickup], [...pickup]).extend([...dropoff]);
+        map.fitBounds(bounds, { padding: 64, maxZoom: map.getZoom(), duration: 300 });
+        return;
+      }
+      const position = pickup ?? dropoff;
+      if (position && !map.getBounds().contains([...position])) {
+        map.easeTo({ center: [...position] });
+      }
     },
     destroy(): void {
       markers.forEach((marker) => marker.remove());

@@ -55,10 +55,14 @@ class RideCancellationRulesTests {
     @Test
     void theDriverCancelsOnlyTheRidesAssignedToHim() {
         StoredRide ride = ride(RideStatus.ACCEPTEE);
-        assertThat(RideRules.cancellationRole(new RideReader(DRIVER, Set.of(Role.DRIVER)), ride))
+        assertThat(RideRules.cancellationRole(new RideReader(DRIVER, Set.of(Role.DRIVER), VEHICLE), ride))
                 .contains(Role.DRIVER);
-        assertThat(RideRules.cancellationRole(new RideReader(UUID.randomUUID(), Set.of(Role.DRIVER)), ride))
+        assertThat(RideRules.cancellationRole(new RideReader(UUID.randomUUID(), Set.of(Role.DRIVER), VEHICLE), ride))
                 .isEmpty();
+        // Règle « Tablette appelante » : depuis la tablette d'un autre véhicule, ou sans véhicule, rien.
+        assertThat(RideRules.cancellationRole(new RideReader(DRIVER, Set.of(Role.DRIVER), UUID.randomUUID()), ride))
+                .isEmpty();
+        assertThat(RideRules.cancellationRole(new RideReader(DRIVER, Set.of(Role.DRIVER)), ride)).isEmpty();
         // Course sans chauffeur (RECHERCHE) : aucun chauffeur ne l'annule.
         assertThat(RideRules.cancellationRole(new RideReader(DRIVER, Set.of(Role.DRIVER)), unassigned()))
                 .isEmpty();
@@ -209,7 +213,9 @@ class RideCancellationRulesTests {
     void everyReaderOfTheRideSeesTheCancellation(Role role) {
         UUID operator = UUID.randomUUID();
         StoredRide cancelled = ride(RideStatus.SUR_PLACE).cancelled(operator, Role.OPERATOR, REASON, NOW);
-        RideReader reader = new RideReader(role == Role.DRIVER ? DRIVER : UUID.randomUUID(), Set.of(role));
+        RideReader reader = role == Role.DRIVER
+                ? new RideReader(DRIVER, Set.of(role), VEHICLE)
+                : new RideReader(UUID.randomUUID(), Set.of(role));
         assertThat(reader.canRead(cancelled)).isTrue();
 
         RideView view = RideView.of(cancelled, null, reader);
@@ -274,7 +280,7 @@ class RideCancellationRulesTests {
         return new StoredRide(
                 ride.id(), RideOrigin.OPERATEUR, RideStatus.RECHERCHE, 2L, 2L, null, null, null, ride.pickup(),
                 ride.dropoff(), ride.fareId(), ride.announcedPriceXof(), ride.discountXof(), ride.amountDueXof(),
-                ride.paymentMethod(), null, null, null, ride.createdAt(), null, null);
+                ride.paymentMethod(), null, null, null, ride.createdAt(), null, null, null, null, null);
     }
 
     private static StoredRide withStatus(StoredRide ride, RideStatus status, StoredRide.Cancellation cancellation) {
@@ -282,7 +288,8 @@ class RideCancellationRulesTests {
                 ride.id(), ride.origin(), status, 3L, 4L, ride.driverId(), ride.vehicleId(), ride.shiftId(),
                 ride.pickup(), ride.dropoff(), ride.fareId(), ride.announcedPriceXof(), ride.discountXof(),
                 ride.amountDueXof(), ride.paymentMethod(), ride.customer(), ride.priceEstimateId(), ride.driverNote(),
-                ride.createdAt(), ride.startedAt(), cancellation);
+                ride.createdAt(), ride.acceptedAt(), ride.arrivedAt(), ride.startedAt(), ride.completedAt(),
+                cancellation);
     }
 
     private static void assertRefusedOn(RideCancellationRequest request, String field) {

@@ -1,0 +1,216 @@
+package sn.fidju.payment;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import sn.fidju.driver.ShiftCollections;
+import sn.fidju.ride.RideStatus;
+
+/**
+ * Règles de l'encaissement en espèces ({@code recordCashPayment}), reprises du contrat ({@code CashPaymentCreate}) et de
+ * l'ADR 0009, et encaissements en espèces d'un service (ADR 0012). Aucune règle de montant n'est ajoutée au contrat : ni
+ * plafond, ni refus d'un trop-perçu (question ouverte de L1-PAY-01) ; tout écart avec le montant dû est accepté avec un
+ * motif.
+ */
+final class PaymentRules {
+
+    static final String AMOUNT_FIELD = "amountXof";
+    static final String REASON_FIELD = "discrepancyReason";
+
+    /** {@code CashPaymentCreate.discrepancyReason} : de 1 à 500 caractères. */
+    static final int DISCREPANCY_REASON_MAX_LENGTH = 500;
+
+    private PaymentRules() {}
+
+    /**
+     * Corps {@code CashPaymentCreate} contrôlé : {@code rideId} obligatoire ; {@code amountXof} obligatoire, entier JSON
+     * qui tient dans un {@code long}, au moins 0 (un décimal, même {@code 500.0}, un texte, un booléen ou {@code null}
+     * sont refusés) ; {@code discrepancyReason} facultatif, de 1 à 500 caractères, sans caractère de contrôle autre
+     * que la tabulation et les fins de ligne (même règle que le motif d'annulation d'une course) ;
+     * {@code occurredAt} facultatif, contrôlé dans son seul format à la lecture du corps, tronqué à la milliseconde.
+     * Les messages ne recopient jamais la valeur reçue.
+     *
+     * @throws PaymentException {@code 400 VALIDATION_ERROR} sur le premier champ en cause
+     */
+    static CashPaymentOrder cashPayment(CashPaymentRequest body) {
+        if (body == null) {
+            throw PaymentException.invalid(null, "Corps de requête absent : un objet JSON est attendu.");
+        }
+        if (body.rideId() == null) {
+            throw PaymentException.invalid("rideId", "La course est obligatoire.");
+        }
+        long amount = amountXof(body.amountXof());
+        String reason = body.discrepancyReason();
+        if (reason != null) {
+            if (reason.isEmpty()) {
+                throw PaymentException.invalid(REASON_FIELD, "Le motif d'écart, s'il est donné, ne peut pas être vide.");
+            }
+            if (reason.codePointCount(0, reason.length()) > DISCREPANCY_REASON_MAX_LENGTH) {
+                throw PaymentException.invalid(
+                        REASON_FIELD,
+                        "Le motif d'écart ne doit pas dépasser " + DISCREPANCY_REASON_MAX_LENGTH + " caractères.");
+            }
+            if (hasForbiddenControl(reason)) {
+                throw PaymentException.invalid(
+                        REASON_FIELD, "Le motif d'écart contient un caractère de contrôle non autorisé.");
+            }
+        }
+        return new CashPaymentOrder(body.rideId(), amount, reason, truncated(body.occurredAt()));
+    }
+
+    /**
+     * Montant encaissé lu tel qu'il est écrit dans le corps JSON.
+     *
+     * @throws PaymentException {@code 400 VALIDATION_ERROR} sur {@code amountXof}
+     */
+    static long amountXof(JsonNode value) {
+        if (value == null || value.isNull() || value.isMissingNode()) {
+            throw PaymentException.invalid(AMOUNT_FIELD, "Le montant encaissé est obligatoire.");
+        }
+        if (!value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() < 0) {
+            throw PaymentException.invalid(
+                    AMOUNT_FIELD, "Le montant encaissé doit être un nombre entier de francs CFA, au moins 0.");
+        }
+        return value.longValue();
+    }
+
+    /**
+     * Vrai si le montant encaissé diffère du montant dû et qu'aucun motif n'est donné :
+     * {@code 422 CASH_DISCREPANCY_REASON_REQUIRED}. Un écart en dessous comme au-dessus du montant dû est accepté avec un
+     * motif (contrat ; le trop-perçu reste une question ouverte de L1-PAY-01, non tranchée ici).
+     */
+    static boolean discrepancyReasonMissing(long amountXof, long amountDueXof, String discrepancyReason) {
+        return amountXof != amountDueXof && discrepancyReason == null;
+    }
+
+    /** Vrai si une course au statut donné peut être encaissée : {@code TERMINEE} seulement (ADR 0009). */
+    static boolean isPayable(RideStatus status) {
+        return status == RideStatus.TERMINEE;
+    }
+
+    /**
+     * Forme canonique d'un encaissement contrôlé, pour l'idempotence : la course, le montant, le motif et l'heure du
+     * geste. Seule son empreinte SHA-256 est conservée, jamais cette forme.
+     */
+    static String fingerprint(CashPaymentOrder order) {
+        return new StringBuilder()
+                .append("rideId=").append(order.rideId())
+                .append("|amountXof=").append(order.amountXof())
+                .append("|discrepancyReason=").append(sized(order.discrepancyReason()))
+                .append("|occurredAt=").append(order.occurredAt() == null ? "-" : order.occurredAt())
+                .toString();
+    }
+
+    /**
+     * Encaissements en espèces d'un service (ADR 0012, L1-DRV-02) : parmi les paiements des courses du service, ceux en
+     * espèces réussis ({@code CASH}, {@code SUCCEEDED}). Une course terminée et non payée n'a aucun paiement réussi, et
+     * un paiement mobile n'est pas en espèces : ni l'une ni l'autre n'entre dans le montant attendu. Chaque course compte
+     * pour son montant dû ({@code amountDueXof} : prix annoncé moins la réduction) ; le montant déclaré est la somme des
+     * montants encaissés confirmés par le chauffeur. L'index unique {@code payments_cash_succeeded_uq} (V21) garantit au
+     * plus un encaissement en espèces réussi par course.
+     *
+     * @throws ArithmeticException si une somme dépasse un {@code long} (jamais d'arrondi ni de troncature)
+     */
+    static ShiftCollections.CashCollection cashCollection(List<ShiftPaymentLine> payments) {
+        int count = 0;
+        long expected = 0L;
+        long declared = 0L;
+        for (ShiftPaymentLine payment : payments) {
+            if (payment.method() == PaymentMethod.CASH && payment.status() == PaymentStatus.SUCCEEDED) {
+                count = Math.addExact(count, 1);
+                expected = Math.addExact(expected, payment.amountDueXof());
+                declared = Math.addExact(declared, payment.amountXof());
+            }
+        }
+        return new ShiftCollections.CashCollection(count, expected, declared);
+    }
+
+    /**
+     * Paiements mobiles réussis d'un service ({@code ShiftSummary.mobileMoneyCollectedXof}) : parmi les paiements des
+     * courses du service, somme des montants des paiements réussis ({@code SUCCEEDED}) d'un moyen autre que
+     * {@code CASH}. Un paiement en attente, échoué, annulé ou expiré n'y entre pas.
+     *
+     * @throws ArithmeticException si la somme dépasse un {@code long} (jamais d'arrondi ni de troncature)
+     */
+    static long mobileMoneyCollected(List<ShiftPaymentLine> payments) {
+        long total = 0L;
+        for (ShiftPaymentLine payment : payments) {
+            if (payment.method() != PaymentMethod.CASH && payment.status() == PaymentStatus.SUCCEEDED) {
+                total = Math.addExact(total, payment.amountXof());
+            }
+        }
+        return total;
+    }
+
+    /** Taille de page par défaut et maximale (paramètre {@code Limit} du contrat). */
+    static final int PAGE_LIMIT_DEFAULT = 20;
+
+    static final int PAGE_LIMIT_MAX = 100;
+
+    /**
+     * Taille de page demandée ({@code limit}), {@value #PAGE_LIMIT_DEFAULT} si elle est absente.
+     *
+     * @throws PaymentException {@code 400 VALIDATION_ERROR} sur {@code limit} hors de 1 à {@value #PAGE_LIMIT_MAX}
+     */
+    static int pageLimit(Integer value) {
+        if (value == null) {
+            return PAGE_LIMIT_DEFAULT;
+        }
+        if (value < 1 || value > PAGE_LIMIT_MAX) {
+            throw PaymentException.invalid(
+                    "limit", "La taille de page doit être comprise entre 1 et " + PAGE_LIMIT_MAX + ".");
+        }
+        return value;
+    }
+
+    /**
+     * Filtre {@code overdue} de {@code listUnpaidRides} (booléen du contrat) : {@code true} ou {@code false} ;
+     * {@code null} s'il est absent ou vide (« overdue= » n'est pas un filtre). Les autres écritures acceptées par
+     * Spring ({@code yes}, {@code 1}, {@code on}…) sont refusées.
+     *
+     * @throws PaymentException {@code 400 VALIDATION_ERROR} sur {@code overdue}
+     */
+    static Boolean overdueFilter(String value) {
+        if (value == null || value.isEmpty()) {
+            return null;
+        }
+        return switch (value) {
+            case "true" -> Boolean.TRUE;
+            case "false" -> Boolean.FALSE;
+            default -> throw PaymentException.invalid("overdue", "Le paramètre overdue vaut true ou false.");
+        };
+    }
+
+    /**
+     * Délai d'attente du paiement dépassé ({@code UnpaidRide.overdue}) pour une course non payée : son échéance de
+     * paiement mobile ({@code Ride.mobilePaymentDeadlineAt}) est atteinte, ou, prévue en espèces, elle n'a pas été
+     * encaissée à la fermeture de son service (service fermé). Aucun délai n'est supposé : une course en paiement
+     * mobile sans échéance n'est pas en retard, même si son service est fermé.
+     *
+     * @param plannedMethod mode de paiement prévu de la course
+     * @param mobilePaymentDeadlineAt échéance du paiement mobile, ou {@code null}
+     * @param shiftClosed vrai si le service de la course est fermé
+     */
+    static boolean isOverdue(
+            PaymentMethod plannedMethod, Instant mobilePaymentDeadlineAt, boolean shiftClosed, Instant now) {
+        if (mobilePaymentDeadlineAt != null && !now.isBefore(mobilePaymentDeadlineAt)) {
+            return true;
+        }
+        return plannedMethod == PaymentMethod.CASH && shiftClosed;
+    }
+
+    static Instant truncated(Instant value) {
+        return value == null ? null : value.truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    /** Caractère de contrôle autre que la tabulation, le saut de ligne et le retour chariot. */
+    static boolean hasForbiddenControl(String text) {
+        return text.codePoints().anyMatch(c -> Character.isISOControl(c) && c != '\t' && c != '\n' && c != '\r');
+    }
+
+    /** Texte précédé de sa longueur, pour qu'aucun texte ne puisse imiter un autre champ ; {@code -} pour absent. */
+    private static String sized(String text) {
+        return text == null ? "-" : text.length() + ":" + text;
+    }
+}

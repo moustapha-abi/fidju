@@ -188,6 +188,37 @@
   box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
 }
 
+/*
+ * Tablette révoquée (ADR 0041) : texte noir sur gris clair, contour noir (contraste 17,3:1), pour
+ * un état définitif ; ni rouge (réservé aux alertes et aux erreurs, charte §2) ni jaune
+ * (avertissement). Le badge tient sur une ligne.
+ */
+.revoked-badge {
+  background: var(--fj-field-bg);
+  color: var(--fj-black);
+  box-shadow: inset 0 0 0 1.5px var(--fj-black);
+}
+
+/*
+ * Sous l'IMEI : badge, puis heure de la révocation en dessous, pour que la colonne garde la
+ * largeur de l'IMEI. Le badge et l'heure tiennent chacun sur une ligne.
+ */
+.revocation {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin-top: 4px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.revoked-on {
+  color: var(--fj-text-secondary);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
 .status-RETIRED {
   background: var(--fj-field-bg);
   color: var(--fj-text-secondary);
@@ -260,4 +291,28 @@
   background: var(--fj-field-bg);
   color: var(--fj-text-secondary);
   box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
+
+/* Entretiens réalisés (L1-FLT-02, partie 4). */
+
+/* Description et plan passent à la ligne : le tableau tient dans 1280 px. */
+.table .description {
+  min-width: 200px;
+  max-width: 300px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.table .plan-cell {
+  min-width: 110px;
+  max-width: 160px;
+  white-space: normal;
+}
+
+.alert-text + .alert-text {
+  margin-top: 4px;
+}
+
+.notice-action {
+  margin: -8px 0 16px;
 }

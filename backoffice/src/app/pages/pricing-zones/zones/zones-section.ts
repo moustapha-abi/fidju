@@ -20,6 +20,7 @@ import { DakarDateTimePipe } from '../../../shared/format.pipes';
 import { draftFromPolygon, PolygonEditor } from './polygon-draft';
 import { CenterRequest, ZoneEditor } from './zone-editor';
 import { ZoneMap } from './zone-map';
+import { BackHome } from '../../../shared/back-home';
 
 /** Rôles du contrat (`x-roles`) de `createZone` et de `updateZone`. */
 export const ZONE_WRITE_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER', 'ADMIN'];
@@ -42,7 +43,7 @@ interface Editing {
  */
 @Component({
   selector: 'fj-zones-section',
-  imports: [TranslatePipe, DakarDateTimePipe, ZoneMap, ZoneEditor],
+  imports: [BackHome, TranslatePipe, DakarDateTimePipe, ZoneMap, ZoneEditor],
   templateUrl: './zones-section.html',
   styleUrl: './zones-section.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -198,6 +199,11 @@ export class ZonesSection implements OnInit {
       this.polygon.move(selected, center);
       this.editor()?.vertexMoved(selected);
     }
+  }
+
+  /** Contour importé dans le tracé : la carte se cadre sur lui. */
+  protected contourImported(vertices: readonly Position[]): void {
+    this.map().fitPositions(vertices);
   }
 
   protected vertexFocused(position: Position): void {

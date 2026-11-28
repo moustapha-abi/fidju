@@ -9,7 +9,7 @@
  * est typé comme dans le contrat, mais aucune coordonnée brute n'est affichée.
  */
 import { VehicleSummary } from './driver.models';
-import { DateTimeUtc, PageInfo, Uuid } from './fleet.models';
+import { Actor, DateTimeUtc, PageInfo, Uuid } from './fleet.models';
 
 /** `components.schemas.RideStatus` : cycle de la section 6 du dossier de conception. */
 export type RideStatus =
@@ -35,6 +35,24 @@ export const RIDE_STATUSES: readonly RideStatus[] = [
   'ANNULEE',
 ];
 
+/**
+ * Statuts depuis lesquels `cancelRide` passe la course à `ANNULEE` (contrat ; L1-RID-04 :
+ * annulation possible jusqu'à la prise en charge). Ailleurs, le serveur répond
+ * `409 RIDE_NOT_CANCELLABLE`.
+ */
+export const CANCELLABLE_RIDE_STATUSES: readonly RideStatus[] = [
+  'DEMANDEE',
+  'RECHERCHE',
+  'DISPATCH_OPERATEUR',
+  'ACCEPTEE',
+  'SUR_PLACE',
+];
+
+/** Course encore annulable d'après son statut connu du client (le serveur reste seul juge). */
+export function isCancellable(status: string): boolean {
+  return (CANCELLABLE_RIDE_STATUSES as readonly string[]).includes(status);
+}
+
 /** `components.schemas.RideOrigin`. */
 export type RideOrigin = 'APP' | 'OPERATEUR' | 'HELEE';
 
@@ -43,10 +61,30 @@ export const RIDE_ORIGINS: readonly RideOrigin[] = ['HELEE', 'OPERATEUR', 'APP']
 /** `components.schemas.PaymentMethod`. */
 export type PaymentMethod = 'CASH' | 'WAVE' | 'ORANGE_MONEY';
 
+export const PAYMENT_METHODS: readonly PaymentMethod[] = ['CASH', 'WAVE', 'ORANGE_MONEY'];
+
 /** `components.schemas.Point` (WGS 84). */
 export interface Point {
   lat: number;
   lng: number;
+}
+
+/**
+ * `components.schemas.Landmark` (`listLandmarks`) : repère local de Ziguinchor. Données :
+ * © les contributeurs d'OpenStreetMap, licence ODbL 1.0 (attribution obligatoire partout où les
+ * repères sont proposés).
+ */
+export interface Landmark {
+  id: Uuid;
+  name: string;
+  /** Quartier, `null` s'il est inconnu. */
+  neighborhood?: string | null;
+  point: Point;
+}
+
+/** `components.schemas.LandmarkPage`. */
+export interface LandmarkPage extends PageInfo {
+  items: Landmark[];
 }
 
 /** `components.schemas.Place` : le back-office n'en affiche que le libellé. */
@@ -74,7 +112,22 @@ export interface DriverSummary {
   lastName?: string | null;
 }
 
-/** `components.schemas.Ride` (champs lus par la liste des courses). */
+/**
+ * `components.schemas.RideCancellationInfo` : annulation d'une course `ANNULEE`. Le motif est un
+ * texte libre saisi par l'auteur : il n'est rendu que par l'interpolation d'Angular (jamais
+ * `innerHTML`) et n'est jamais journalisé.
+ */
+export interface RideCancellationInfo {
+  /** Auteur ; le back-office n'en affiche que le rôle. */
+  cancelledBy: Actor;
+  /** Absent pour une course anonymisée (ADR 0063, décision 15) : le client le traite comme `null`. */
+  reason?: string | null;
+  /** Statut de la course au moment de l'annulation (facultatif dans le contrat). */
+  fromStatus?: RideStatus | null;
+  cancelledAt: DateTimeUtc;
+}
+
+/** `components.schemas.Ride` (champs lus par la liste et par le détail d'une course). */
 export interface Ride {
   id: Uuid;
   origin: RideOrigin;
@@ -85,8 +138,12 @@ export interface Ride {
   driver?: DriverSummary | null;
   vehicle?: VehicleSummary | null;
   shiftId?: Uuid | null;
-  pickup: Place;
-  /** Absente pour une course hélée tant que la destination n'est pas saisie. */
+  /** Absent pour une course anonymisée (`anonymizedAt` renseigné, contrat 3.12.0) : traité comme `null`. */
+  pickup?: Place | null;
+  /**
+   * `null` ou absente pour une course hélée tant que la destination n'est pas saisie, et `null`
+   * pour une course anonymisée : seul `anonymizedAt` distingue les deux cas.
+   */
   dropoff?: Place | null;
   /** Prix annoncé en francs CFA entiers (`int64`). */
   announcedPriceXof: number;
@@ -94,7 +151,23 @@ export interface Ride {
   /** `announcedPriceXof - discountXof`. */
   amountDueXof: number;
   paymentMethod: PaymentMethod;
+  /** Renseignée pour une course `ANNULEE`. */
+  cancellation?: RideCancellationInfo | null;
+  /** Langue des SMS d'une course saisie par l'opérateur ; `null` pour une course anonymisée. */
+  customerLanguage?: Language | null;
+  /**
+   * Date de l'anonymisation (12 mois après `createdAt`, ADR 0063) ; `null` ou absente sinon. La
+   * course reste pseudonymisée : c'est encore une donnée personnelle.
+   */
+  anonymizedAt?: DateTimeUtc | null;
   createdAt: DateTimeUtc;
+  /** Horodatages des étapes, `null` tant que l'étape n'est pas atteinte. */
+  acceptedAt?: DateTimeUtc | null;
+  arrivedAt?: DateTimeUtc | null;
+  startedAt?: DateTimeUtc | null;
+  completedAt?: DateTimeUtc | null;
+  paidAt?: DateTimeUtc | null;
+  cancelledAt?: DateTimeUtc | null;
 }
 
 /** `components.schemas.Language` : langue des SMS envoyés au client. */
@@ -125,7 +198,52 @@ export const OPERATOR_RIDE_LIMITS = {
   placeLabelMax: 200,
 } as const;
 
+/**
+ * `components.schemas.RideCancellation` (`cancelRide`) : motif obligatoire. `position` et
+ * `occurredAt` servent aux appareils qui rejouent une action hors ligne ; le back-office ne les
+ * envoie pas (le serveur horodate l'annulation à sa réception).
+ */
+export interface RideCancellation {
+  /** De 1 à 500 caractères. Texte libre : jamais journalisé ni affiché autrement qu'en texte. */
+  reason: string;
+}
+
+/** Bornes de `RideCancellation.reason` dans le contrat. */
+export const RIDE_CANCELLATION_LIMITS = {
+  reasonMax: 500,
+} as const;
+
 /** `components.schemas.RidePage`. */
 export interface RidePage extends PageInfo {
   items: Ride[];
+}
+
+/**
+ * `components.schemas.RideEvent` (`listRideEvents`) : une transition de la course, journalisée par
+ * le cœur. Recopié du contrat, mais l'historique du back-office n'affiche que l'ordre
+ * (`sequence`), `fromStatus`, `toStatus`, `occurredAt` et l'auteur (nom affiché ou rôle) : ni
+ * `position` (position GPS), ni `actor.userId`, ni `recordedAt`, ni `reason` (le motif d'une
+ * annulation reste dans le bloc « Annulation » du détail).
+ */
+export interface RideEvent {
+  id: Uuid;
+  rideId: Uuid;
+  /** Rang de l'événement dans la course (à partir de 1) ; égal à `Ride.version` après lui. */
+  sequence: number;
+  /** Absent (ou `null`) pour l'événement de création. */
+  fromStatus?: RideStatus | null;
+  toStatus: RideStatus;
+  actor: Actor;
+  position?: Point | null;
+  /** Motif (annulation). Texte libre : jamais affiché dans l'historique. */
+  reason?: string | null;
+  /** Heure de l'action (heure de l'appareil si fournie). */
+  occurredAt: DateTimeUtc;
+  /** Heure d'enregistrement par le serveur. */
+  recordedAt: DateTimeUtc;
+}
+
+/** `components.schemas.RideEventPage` : ordre chronologique croissant (`sequence`). */
+export interface RideEventPage extends PageInfo {
+  items: RideEvent[];
 }

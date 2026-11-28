@@ -12,6 +12,13 @@ name: Mobile — captures d'écran
 
 on:
   workflow_dispatch:
+  # Appelé par mobile-outillage.yml, qui passe le commit de la branche à capturer.
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit à capturer (vide : celui de l'événement)"
+        type: string
+        default: ""
   pull_request:
     paths:
       - ".github/workflows/mobile-captures.yml"
@@ -21,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-captures-${{ github.ref }}
+  group: mobile-captures-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -41,6 +48,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
 
       # Les APK, le NDK et l'image système de l'émulateur ne tiennent pas dans
       # l'espace libre par défaut de la machine (« No space left on device » à
@@ -113,16 +121,16 @@ jobs:
           disable-animations: true
           script: bash mobile/scripts/captures-android.sh sn.fidju.passager apk/passager.apk captures/passager-android.png portrait
 
-      - name: Capture chauffeur (émulateur tablette, paysage)
+      - name: Capture chauffeur (émulateur téléphone, portrait)
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ env.ANDROID_API_LEVEL }}
           target: google_apis
           arch: x86_64
-          profile: pixel_c
-          avd-name: fidju-tablette
+          profile: pixel_6
+          avd-name: fidju-telephone-chauffeur
           disable-animations: true
-          script: bash mobile/scripts/captures-android.sh sn.fidju.chauffeur apk/chauffeur.apk captures/chauffeur-android.png paysage
+          script: bash mobile/scripts/captures-android.sh sn.fidju.chauffeur apk/chauffeur.apk captures/chauffeur-android.png portrait
 
       - name: Publier les captures Android (artefact intermédiaire)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -144,6 +152,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
 
       - name: Installer Flutter ${{ env.FLUTTER_VERSION }}
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0

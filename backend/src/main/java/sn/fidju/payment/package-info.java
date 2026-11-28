@@ -1,9 +1,84 @@
 /**
  * Module Paiement : espèces, Wave, Orange Money, webhooks.
  *
- * <p>Squelette du lot 0 : aucune fonction métier pour l'instant.
+ * <p>L1-PAY-01, partie 1 : encaissement en espèces d'une course {@code TERMINEE} par le chauffeur attribué
+ * ({@code POST /api/v1/payments/cash}, {@code recordCashPayment}). Le paiement est écrit au statut {@code SUCCEEDED}
+ * (table {@code payments}, migration V21) et la course passe à {@code PAYEE} dans la même transaction, par l'API
+ * publique du module Courses ({@link sn.fidju.ride.RidePaymentUpdates}), conformément à
+ * {@code docs/conception/evenements-modules.md}, section 3.8. Contrôleur, service, dépôt, règles, idempotence et corps
+ * de requête et de réponse restent en visibilité package.
+ *
+ * <p>L1-DRV-02, partie 1 : implémente la SPI {@link sn.fidju.driver.ShiftCollections} du module Chauffeurs
+ * ({@code PaymentShiftCollections}) : nombre de courses d'un service payées en espèces, somme de leurs montants dus et
+ * somme des montants déclarés à l'encaissement, base de la remise de caisse créée à la fermeture du service (ADR 0012,
+ * {@code evenements-modules.md}, section 3.3) ; et, pour le récapitulatif d'un service (L1-DRV-01,
+ * {@code getShiftSummary}), le total de ses paiements mobiles réussis ({@code PaymentRules.mobileMoneyCollected}).
+ *
+ * <p>L1-DRV-02, partie 2 : à l'encaissement en espèces, appel de l'API publique {@link sn.fidju.driver.CashHandovers} du
+ * module Chauffeurs dans la même transaction : verrou du service de la course, refus si sa remise de caisse est validée
+ * ({@code 409 CASH_HANDOVER_ALREADY_VALIDATED}, la course reste non payée), recalcul de la remise si elle attend sa
+ * validation (ADR 0012, {@code evenements-modules.md}, section 3.8).
+ *
+ * <p>L1-DRV-02, question 40 (arbitrage du product owner titulaire du 6 novembre 2026, contrat 3.5.0) : le motif d'écart
+ * ({@code Payment.discrepancyReason}) n'est rendu par une réponse REST qu'au chauffeur auteur de l'encaissement, au
+ * gestionnaire de flotte et à l'administrateur ({@code PaymentReader}) ; la clé est absente pour tout autre lecteur.
+ * La forme des messages du sujet de la course ({@code PaymentView.forRideTopic}) ne le porte jamais, pas plus que
+ * {@code checkoutUrl} ({@code docs/api/websocket.md}, section 3.4), et le paiement
+ * transmis au module Courses ({@link sn.fidju.ride.RidePaymentUpdates.SucceededPayment}) ne le contient pas. Toute
+ * opération qui rend un {@code Payment} passe par {@code PaymentView.of(StoredPayment, PaymentReader)}.
+ *
+ * <p>L1-PAY-02, partie 1 : liste « Courses non payées » du back-office ({@code GET /api/v1/payments/unpaid-rides},
+ * {@code listUnpaidRides}, ADR 0009) : courses {@code TERMINEE} sans paiement réussi, lues par l'API publique
+ * {@link sn.fidju.ride.RideQueries} du module Courses (vue {@code Ride} de {@code getRide}), avec leur dernière
+ * tentative de paiement ({@code PaymentView.of(StoredPayment, PaymentReader)}, motif d'écart selon le lecteur) et l'état
+ * du délai d'attente ({@code PaymentRules.isOverdue} : échéance du paiement mobile atteinte, ou course en espèces dont
+ * le service est fermé, lu par {@link sn.fidju.driver.ShiftQueries}). Aucune migration.
+ *
+ * <p>L1-PAY-01, partie 3 (sert L1-PAY-02) : consultation des paiements ({@code GET /api/v1/payments/{paymentId}},
+ * {@code getPayment}, et {@code GET /api/v1/rides/{rideId}/payments}, {@code listRidePayments}), pour tous les rôles
+ * du contrat sauf {@code TABLET}. Le périmètre est celui de la course, lue par l'API publique
+ * {@link sn.fidju.ride.RideQueries#findParties} ({@code PaymentConsultationService}, {@code PaymentReader#canSeePaymentsOf}) :
+ * le back-office voit tout ; le chauffeur, les paiements des courses qui lui sont attribuées depuis la tablette du
+ * véhicule de la course ; le passager, ceux de sa course (le compte passager n'existe que pour une course commandée
+ * depuis l'app, L1-RID-01 : une course hélée ou saisie par l'opérateur ne lui est pas visible). Hors périmètre ou inconnu : {@code 404 RESOURCE_NOT_FOUND}, comme {@code getRide}. Les
+ * tentatives d'une course sont rendues par date de création croissante, en pages à curseur ({@code PaymentCursor}) ;
+ * chaque paiement passe par {@code PaymentView.of(StoredPayment, PaymentReader)} (motif d'écart selon le lecteur).
+ * L'accès du support est journalisé, identifiants seulement. Aucune migration.
+ *
+ * <p>L1-PAY-02, partie 3b : paramètres de paiement ({@code GET} et {@code PUT /api/v1/admin/payment/settings},
+ * {@code getPaymentSettings} et {@code updatePaymentSettings}, contrat 3.14.0 ; {@code PaymentSettingsController},
+ * {@code PaymentSettingsAdministration}, {@code PaymentSettingsStore}, migration V41). Délai d'attente du paiement
+ * mobile sans valeur par défaut (absent, {@code null}, tant qu'aucune saisie n'a réussi, jamais remis à {@code null}
+ * ensuite) et durée de séjour de {@code listUnpaidRides} (90 jours tant que rien n'est saisi, ADR 0061, décision 9),
+ * lue à chaque requête par {@code UnpaidRideService} : la propriété {@code fidju.payment.unpaid-ride-listing-days} est
+ * supprimée. Modification réservée à {@code ADMIN}, journalisée ({@code payment_settings_changes}), idempotence
+ * facultative par {@link PaymentIdempotency}. Le délai saisi sert, depuis la partie 4, à poser l'échéance
+ * {@code Ride.mobilePaymentDeadlineAt} à la fin d'une course en mode mobile : le module {@code payment} implémente la
+ * SPI {@link sn.fidju.ride.MobilePaymentTimeouts} du module Courses ({@code PaymentMobileTimeout}), qui rend le délai en
+ * vigueur à l'instant de {@code completeRide} (vide s'il n'a jamais été saisi) ; {@code ride} calcule l'échéance
+ * ({@code RideRules.mobilePaymentDeadline}), l'écrit avec la transition et ne la modifie plus. La liste « Courses non
+ * payées » la lit ({@code PaymentRules.isOverdue}) : une course dont l'échéance est atteinte est en retard.
+ *
+ * <p>Pas encore : annulation du paiement mobile
+ * {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile n'existe encore), paiement Wave, webhooks,
+ * remboursements, reçus, messages WebSocket.
+ *
+ * <p>L1-PAY-01, ADR 0063 (décision 18) : les lectures du motif d'écart hors de la vue de caisse ({@code getPayment},
+ * {@code listRidePayments}, {@code lastPayment} de {@code listUnpaidRides}) par le gestionnaire de flotte ou
+ * l'administrateur laissent une ligne dans {@code payment_discrepancy_read_traces} (migration V36,
+ * {@code PaymentDiscrepancyReadTrace}) : une ligne par réponse {@code 200} qui rend au moins un motif non nul, dans la
+ * transaction de la lecture, avec identifiants seuls (lecteur, heure, opération, paiements), jamais le motif ; échec
+ * d'écriture : lecture en erreur serveur ; purge à 3 mois ({@code PaymentDiscrepancyReadTracePurge}).
+ *
+ * <p>Dépend du module Courses par son API publique ({@link sn.fidju.ride.RidePaymentUpdates},
+ * {@link sn.fidju.ride.RideQueries}, {@link sn.fidju.ride.RideStatus}), du module Chauffeurs par la SPI qu'il implémente
+ * ({@link sn.fidju.driver.ShiftCollections}) et par son API publique ({@link sn.fidju.driver.CashHandovers},
+ * {@link sn.fidju.driver.ShiftQueries} ;
+ * dépendance prévue par {@code evenements-modules.md}, section 2, sans
+ * cycle : {@code driver} ne dépend pas de {@code payment}) et du paquet technique partagé
+ * ({@link sn.fidju.shared.CallingTablet}, {@link sn.fidju.shared.IdGenerator}).
  */
-@ApplicationModule(displayName = "Paiement")
+@ApplicationModule(displayName = "Paiement", allowedDependencies = {"shared", "ride", "driver"})
 package sn.fidju.payment;
 
 import org.springframework.modulith.ApplicationModule;

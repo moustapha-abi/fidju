@@ -13,6 +13,7 @@ import { MaintenancePlan } from '../../api/fleet.models';
 import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { MaintenancePlans } from './maintenance-plans';
+import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
 
 const V1 = vehicle({ id: 'v1', plateNumber: 'DEMO-ZG-01', fleetNumber: '01', odometerKm: 12450 });
 const V2 = vehicle({ id: 'v2', plateNumber: 'DEMO-ZG-02', fleetNumber: null, odometerKm: 9870 });
@@ -301,6 +302,7 @@ describe('Plans d’entretien', () => {
       const error = root.querySelector('.state-error') as HTMLElement;
       expect(error.textContent).toContain("n'a pas le droit");
       expect(error.querySelector('button')).toBeNull();
+      expectBackHome(root);
     });
 
     it('propose de se reconnecter sur un 401', async () => {
@@ -313,6 +315,7 @@ describe('Plans d’entretien', () => {
 
       button('Se reconnecter').click();
       expect(auth.login).toHaveBeenCalledOnce();
+      expectNoBackHome(root);
     });
   });
 
@@ -497,7 +500,7 @@ describe('Plans d’entretien', () => {
       );
       await settle();
 
-      const alert = text(drawer().querySelector('[role="alert"].alert-error'));
+      const alert = text(drawer().querySelector('[data-fj-error-alert]'));
       expect(alert).toContain('Le serveur a refusé un ou plusieurs champs.');
       expect(alert).toContain("Nature de l'entretien : Texte refusé.");
     });
@@ -723,6 +726,85 @@ describe('Plans d’entretien', () => {
       await settle();
 
       expect(text(drawer())).toContain('Cette action est en conflit avec l');
+    });
+  });
+
+  describe('Accès depuis une alerte « entretien dû » (partie 6c)', () => {
+    function filter(): HTMLSelectElement {
+      return root.querySelector('#maintenance-vehicle-filter') as HTMLSelectElement;
+    }
+
+    it('filtre sur le véhicule, relit la liste et place le focus sur la ligne du plan', async () => {
+      await render(['FLEET_MANAGER']);
+      await load();
+
+      fixture.componentInstance.showPlan('v2', 'p2');
+      await settle();
+      const request = expectList();
+      expect(request.request.params.get('vehicleId')).toBe('v2');
+      request.flush({ items: [P2], nextCursor: null });
+      await settle();
+      await fixture.whenStable();
+
+      expect(filter().value).toBe('v2');
+      const row = rows()[0] as HTMLElement;
+      expect(row.dataset['maintenancePlan']).toBe('p2');
+      expect(row.getAttribute('tabindex')).toBe('-1');
+      expect(document.activeElement).toBe(row);
+    });
+
+    it('place le focus sur le titre si le plan n’est pas sur la première page', async () => {
+      await render(['ADMIN']);
+      await load();
+
+      fixture.componentInstance.showPlan('v1', 'absent');
+      await settle();
+      expectList().flush({ items: [P1], nextCursor: 'c2' });
+      await settle();
+      await fixture.whenStable();
+
+      expect(document.activeElement?.id).toBe('maintenance-title');
+    });
+
+    it('place le focus sur le titre si la lecture échoue', async () => {
+      await render(['FLEET_MANAGER']);
+      await load();
+
+      fixture.componentInstance.showPlan('v1', 'p1');
+      await settle();
+      expectList().error(new ProgressEvent('error'), { status: 0, statusText: '' });
+      await settle();
+      await fixture.whenStable();
+
+      expect(document.activeElement?.id).toBe('maintenance-title');
+    });
+
+    it.each<[BackofficeRole]>([['OPERATOR'], ['SUPPORT']])(
+      'ne fait rien pour un rôle sans accès aux plans (%s)',
+      async (role) => {
+        await render([role]);
+        fixture.componentInstance.showPlan('v1', 'p1');
+        await settle();
+        http.expectNone((r) => r.url === '/api/v1/maintenance-plans');
+      },
+    );
+
+    it('signale à la page un plan créé ou modifié', async () => {
+      await render(['FLEET_MANAGER']);
+      await load();
+      let changed = 0;
+      fixture.componentInstance.changed.subscribe(() => changed++);
+
+      await openEdit('Entretien A');
+      type('#plan-label', 'Entretien A2');
+      await submit();
+      http
+        .expectOne({ method: 'PATCH', url: '/api/v1/maintenance-plans/p1' })
+        .flush({ ...P1, label: 'Entretien A2' });
+      await settle();
+      await load([{ ...P1, label: 'Entretien A2' }]);
+
+      expect(changed).toBe(1);
     });
   });
 });

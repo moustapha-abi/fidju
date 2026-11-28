@@ -57,6 +57,12 @@
       (c.online ? '<b>4G</b>' : '<b>' + c.t('commun.sansReseau') + '</b>') + batterie(true) + '<b>100 %</b></span></div>';
   };
 
+  /* Barre d'état du téléphone Android du chauffeur (portrait 360 × 800) : heure à gauche, caméra au centre */
+  ui.barreChf = function (c) {
+    return '<div class="barre-chf"><span>' + (c.heure || '07:02') + '</span><span class="camera"></span><span class="ind">' + signal(true, c.online) +
+      (c.online ? '<b>4G</b>' : '<b>' + c.t('commun.sansReseau') + '</b>') + batterie(true) + '</span></div>';
+  };
+
   /* Bascule de langue : chaque bouton fait 48 × 48 px (zone tactile minimale) */
   ui.langue = function (c, sombre) {
     return '<div class="langue' + (sombre ? ' sombre' : '') + '" role="group" aria-label="' + c.t('commun.langue') + '">' +

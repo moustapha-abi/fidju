@@ -134,19 +134,20 @@ class ApiSecurityTests {
                 .andExpect(content().json("[\"ROLE_ADMIN\"]", true));
     }
 
+    /**
+     * Le client public de l'app chauffeur n'identifie aucune tablette : son jeton DRIVER est refusé (ADR 0040, point 4 ;
+     * contrat 3.2.0). Les jetons des clients de tablette sont éprouvés par {@code CallingTabletSecurityTests}.
+     */
     @Test
-    void driverThroughDriverAppIsAccepted() throws Exception {
-        call("/api/test/driver", TestTokens.token("fidju-driver-app", "DRIVER").bearer())
-                .andExpect(status().isOk())
-                .andExpect(content().json("[\"ROLE_DRIVER\"]", true));
+    void driverThroughDriverAppIdentifiesNoTablet() throws Exception {
+        expectTabletIdentityRequired(call("/api/test/driver", TestTokens.token("fidju-driver-app", "DRIVER").bearer()));
     }
 
+    /** Jeton d'utilisateur d'un client de tablette portant TABLET : rôle non admis selon le flux. */
     @Test
-    void tabletClientGetsTabletRoleOnly() throws Exception {
-        call("/api/test/tablet", TestTokens.token("fidju-tablette-dev-1", "default-roles-fidju", "TABLET", "ADMIN")
-                        .bearer())
-                .andExpect(status().isOk())
-                .andExpect(content().json("[\"ROLE_TABLET\"]", true));
+    void tabletRoleFromAUserTokenIsForbidden() throws Exception {
+        expectForbidden(call("/api/test/tablet", TestTokens.token("fidju-tablette-dev-1", "default-roles-fidju", "TABLET",
+                        "ADMIN").bearer()));
     }
 
     @Test
@@ -157,12 +158,11 @@ class ApiSecurityTests {
 
     @Test
     void adminRoleObtainedThroughDriverAppIsRemoved() throws Exception {
+        // ADMIN retiré par le client ; il reste DRIVER, refusé faute de tablette identifiée, avant les rôles de la route.
         String token = TestTokens.token("fidju-driver-app", "DRIVER", "ADMIN").bearer();
 
-        expectForbidden(call("/api/test/admin", token));
-        call("/api/test/driver", token)
-                .andExpect(status().isOk())
-                .andExpect(content().json("[\"ROLE_DRIVER\"]", true));
+        expectTabletIdentityRequired(call("/api/test/admin", token));
+        expectTabletIdentityRequired(call("/api/test/driver", token));
     }
 
     @Test
@@ -221,6 +221,14 @@ class ApiSecurityTests {
                 .andExpect(jsonPath("$.title").isString())
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    private static ResultActions expectTabletIdentityRequired(ResultActions actions) throws Exception {
+        return actions.andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.code").value("TABLET_IDENTITY_REQUIRED"))
+                .andExpect(jsonPath("$.type").value("https://fidju.sn/problems/tablet-identity-required"));
     }
 
     private static ResultActions expectForbidden(ResultActions actions) throws Exception {

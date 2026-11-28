@@ -1,0 +1,43 @@
+/* Tableau des véhicules de la page (L1-FLT-02, partie 5b). */
+
+/*
+ * Lien « Relevés » sous le kilométrage d'un véhicule (L1-FLT-02) : aligné à droite comme la
+ * valeur, zone cliquable de 48 px de haut, sans marge intérieure à droite pour tomber sous les
+ * chiffres.
+ */
+.readings-link {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -6px;
+  margin-bottom: -10px;
+}
+
+.readings-link .btn-link {
+  padding-right: 0;
+}
+
+/*
+ * « Places passagers » sur deux lignes : la colonne ne contient qu'un chiffre, et le tableau des
+ * véhicules tient ainsi en entier à 1280 px, IMEI de la tablette compris, sans passer sous la
+ * colonne d'actions.
+ */
+.table thead th.head-wrap {
+  min-width: 72px;
+  white-space: normal;
+}
+
+/*
+ * Badge « Entretien dû » (L1-FLT-02, partie 6c) sous le statut du véhicule : style des badges
+ * d'alerte (« À traiter », « Tablette silencieuse ») : fond blanc, texte #6E5200 (7,32:1), contour
+ * jaune. Distinct du statut « En entretien » (fond jaune clair), sans élargir la colonne.
+ */
+.due-flag {
+  display: block;
+  margin-top: 4px;
+}
+
+.due-badge {
+  background: #ffffff;
+  color: var(--fj-on-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}

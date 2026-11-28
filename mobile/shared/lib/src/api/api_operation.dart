@@ -1,0 +1,44 @@
+/// Descripteur d'une opération du contrat `docs/api/openapi.yaml`.
+///
+/// Chaque appel écrit à la main déclare le sien ; un test de conformité lit le
+/// contrat et échoue si [operationId], [method] ou [path] n'y figurent pas
+/// ensemble (ADR 0055, décision 2).
+class ApiOperation {
+  const ApiOperation({
+    required this.operationId,
+    required this.method,
+    required this.path,
+  });
+
+  /// `operationId` du contrat.
+  final String operationId;
+
+  /// Méthode HTTP en majuscules : `GET`, `POST`, `PUT`, `PATCH` ou `DELETE`.
+  final String method;
+
+  /// Chemin tel qu'écrit sous `paths` du contrat, par exemple `/api/v1/me`.
+  final String path;
+
+  /// Vrai pour les méthodes de modification, qui portent `Idempotency-Key`.
+  bool get isModification => method != 'GET';
+
+  static const ApiOperation getMyProfile = ApiOperation(
+    operationId: 'getMyProfile',
+    method: 'GET',
+    path: '/api/v1/me',
+  );
+
+  static const ApiOperation listLandmarks = ApiOperation(
+    operationId: 'listLandmarks',
+    method: 'GET',
+    path: '/api/v1/places/landmarks',
+  );
+
+  /// Toutes les opérations déclarées par le client. Chaque partie suivante du
+  /// socle et chaque écran y ajoute les siennes ; le test de conformité les
+  /// vérifie toutes.
+  static const List<ApiOperation> declared = <ApiOperation>[getMyProfile, listLandmarks];
+
+  @override
+  String toString() => '$operationId ($method $path)';
+}

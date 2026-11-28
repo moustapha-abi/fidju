@@ -21,6 +21,11 @@ export interface PlaceMapView {
   showPoints(points: PlacedPoints): void;
   /** Centre actuel de la carte (repère en croix, pour placer un point au clavier). */
   center(): Position;
+  /**
+   * Lieu choisi dans la liste des repères : les deux lieux placés sont cadrés ensemble (sans
+   * zoomer davantage) ; un seul lieu placé est ramené dans la vue s'il en est sorti.
+   */
+  reveal(points: PlacedPoints): void;
   destroy(): void;
 }
 

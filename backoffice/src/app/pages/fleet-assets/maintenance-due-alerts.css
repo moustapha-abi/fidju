@@ -1,0 +1,152 @@
+/* Entretiens dus (L1-FLT-02, partie 6c) : mêmes cartes que les tablettes silencieuses. */
+
+.refresh {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.read-at {
+  margin: 0;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Trois tricycles au pilote : les cartes tiennent sur une rangée à 1280 px, sans défilement. */
+.due-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/*
+ * Carte d'alerte : fond jaune clair et contour jaune (avertissement de la charte, comme les
+ * tablettes silencieuses), texte noir (16,6:1 sur #FEF3CD). Jamais le rouge, réservé aux alertes
+ * de sécurité et aux erreurs.
+ */
+.due {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px 14px;
+  border-radius: 14px;
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+  color: var(--fj-text);
+}
+
+.due-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.due-vehicle {
+  display: flex;
+  flex-direction: column;
+}
+
+.plate {
+  font-weight: 800;
+}
+
+/* #6E5200 sur #FEF3CD : 6,59:1. */
+.fleet-number,
+.muted {
+  color: var(--fj-on-yellow-light);
+}
+
+.fleet-number {
+  font-size: 0.8125rem;
+}
+
+/* À traiter : badge blanc à contour jaune (7,3:1). */
+.badge-open {
+  background: #ffffff;
+  color: var(--fj-on-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+/* Prise en charge : neutre, texte noir sur blanc. */
+.badge-neutral {
+  background: #ffffff;
+  color: var(--fj-text);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
+
+.due-line {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.due-nature {
+  font-weight: 700;
+  font-size: 0.9375rem;
+}
+
+/* Nature non indiquée : même ligne, sans graisse, en #6E5200 (6,59:1 sur #FEF3CD). */
+.due-nature .muted {
+  font-weight: 400;
+}
+
+.due-time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Titre et carte ciblables (focus rendu après la fermeture du volet de prise en charge). */
+.block-title:focus,
+.due:focus {
+  outline: none;
+}
+
+.due:focus-visible {
+  outline: 3px solid var(--fj-black);
+  outline-offset: 2px;
+}
+
+/* Prise en charge : rôle et heure en gras, comme dans « Flotte en direct ». */
+.ack-line {
+  font-weight: 600;
+}
+
+/* Commentaire libre : fond blanc (texte noir 18,4:1), retours à la ligne gardés, coupure partout. */
+.ack-comment-block {
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--fj-surface);
+}
+
+/* #5A5D55 sur blanc (6,7:1), comme le libellé du commentaire de « Flotte en direct ». */
+.ack-comment-label {
+  margin: 0 0 2px;
+  color: var(--fj-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.ack-comment {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Boutons « Prendre en charge » (sombre, 48 px) et « Voir le plan d'entretien » en bas de chaque
+ * carte de la rangée ; ils passent l'un sous l'autre si la carte est étroite.
+ */
+.due-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+}

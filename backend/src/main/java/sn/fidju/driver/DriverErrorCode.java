@@ -14,16 +14,29 @@ enum DriverErrorCode {
     VEHICLE_IN_SHIFT(409, "Véhicule en service"),
     /** 409 : véhicule non {@code ACTIVE}. */
     VEHICLE_NOT_AVAILABLE(409, "Véhicule non disponible"),
+    /** 409 : la tablette appelante n'est associée à aucun véhicule ({@code openShift}). */
+    TABLET_NOT_ASSOCIATED(409, "Tablette non associée"),
     /** 409 : le chauffeur a déjà un service ouvert. */
     SHIFT_ALREADY_OPEN(409, "Service déjà ouvert"),
     /** 409 : action qui exige un service ouvert. */
     NO_OPEN_SHIFT(409, "Aucun service ouvert"),
+    /**
+     * 409 : compte chauffeur désactivé, qui ne peut pas recevoir de créneau : chauffeur d'un créneau créé
+     * ({@code createPlannedShift}) ou nouveau chauffeur d'un créneau modifié ({@code updatePlannedShift}).
+     */
+    DRIVER_NOT_AVAILABLE(409, "Chauffeur non disponible"),
     /** 409 : créneau qui chevauche un autre créneau du chauffeur ou du véhicule. */
     PLANNED_SHIFT_CONFLICT(409, "Créneau en conflit avec le planning"),
-    /** 409 : créneau annulé ou déjà rattaché à un service. */
+    /** 409 : créneau qui n'est plus à venir (début atteint), rattaché à un service ou annulé. */
     PLANNED_SHIFT_NOT_EDITABLE(409, "Créneau non modifiable"),
+    /** 409 : remise de caisse déjà validée ({@code validateCashHandover}). */
+    CASH_HANDOVER_ALREADY_VALIDATED(409, "Remise déjà validée"),
+    /** 422 : écart de caisse non nul sans commentaire ({@code validateCashHandover}). */
+    DISCREPANCY_COMMENT_REQUIRED(422, "Commentaire d'écart obligatoire"),
     /** 422 : même clé d'idempotence, requête différente. */
     IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
+    /** 422 : début de créneau, à la création ou à la modification, qui n'est pas postérieur à l'heure du cœur. */
+    PLANNED_SHIFT_START_IN_PAST(422, "Début de créneau dans le passé"),
     /** 422 : kilométrage inférieur au dernier kilométrage connu. */
     ODOMETER_INVALID(422, "Kilométrage invalide");
 

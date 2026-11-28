@@ -17,9 +17,25 @@ interface MaintenancePlanRepository extends JpaRepository<MaintenancePlanEntity,
     @Query("select p from MaintenancePlanEntity p where p.id = :id")
     Optional<MaintenancePlanEntity> findByIdForUpdate(@Param("id") UUID id);
 
+    /**
+     * Plans dont le dernier entretien est {@code recordId}, verrouillés jusqu'à la fin de la transaction, pour le
+     * recalcul de leur échéance après la correction du kilométrage de cet entretien.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from MaintenancePlanEntity p where p.lastMaintenanceRecordId = :recordId order by p.id")
+    List<MaintenancePlanEntity> findByLastMaintenanceRecordIdForUpdate(@Param("recordId") UUID recordId);
+
     List<MaintenancePlanEntity> findByVehicleId(UUID vehicleId);
 
     List<MaintenancePlanEntity> findByActive(boolean active);
 
     List<MaintenancePlanEntity> findByVehicleIdAndActive(UUID vehicleId, boolean active);
+
+    /**
+     * Plans actifs, non terminés, avec une échéance par date : candidats de la réévaluation quotidienne
+     * ({@link MaintenanceDueByDateReevaluation}).
+     */
+    @Query("select p from MaintenancePlanEntity p where p.active = true and p.completedAt is null"
+            + " and p.dueDate is not null order by p.id")
+    List<MaintenancePlanEntity> findActiveNotCompletedWithDueDate();
 }

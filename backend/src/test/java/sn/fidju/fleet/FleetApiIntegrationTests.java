@@ -50,7 +50,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -104,9 +106,12 @@ class FleetApiIntegrationTests {
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
+        jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.vehicles");
     }
 
@@ -148,7 +153,8 @@ class FleetApiIntegrationTests {
                 new Route("assignTabletToVehicle", HttpMethod.PUT, TABLETS + "/" + tabletId + "/vehicle",
                         "{\"vehicleId\":\"" + vehicleId + "\"}", WRITERS),
                 new Route("unassignTabletFromVehicle", HttpMethod.DELETE, TABLETS + "/" + tabletId + "/vehicle", null,
-                        WRITERS));
+                        WRITERS),
+                new Route("revokeTablet", HttpMethod.POST, TABLETS + "/" + tabletId + "/revoke", null, WRITERS));
     }
 
     static Stream<Arguments> routesAndRoles() {
@@ -167,6 +173,8 @@ class FleetApiIntegrationTests {
     @ParameterizedTest(name = "{0} en {1}")
     @MethodSource("routesAndRoles")
     void everyRouteAcceptsExactlyTheRolesOfTheContract(Route route, String role) throws Exception {
+        // Tablette des jetons DRIVER et TABLET posée ici seulement : les autres tests comptent les tablettes.
+        TestTablets.ensureRoleTablet(jdbc);
         var response = mvc.perform(route.toRequest().header(HttpHeaders.AUTHORIZATION, bearer(role)))
                 .andReturn()
                 .getResponse();
@@ -498,6 +506,215 @@ class FleetApiIntegrationTests {
                 409, "TABLET_IMEI_ALREADY_EXISTS");
     }
 
+    /** {@code revokedAt} (contrat 3.2.0, ADR 0040, point 9) : lu sur la fiche, jamais modifié par {@code TabletUpdate}. */
+    @Test
+    void theRevocationIsReadOnTheTabletAndNeverChangedByAnUpdate() throws Exception {
+        String tablet = createTablet(IMEI);
+        as("SUPPORT", get(TABLETS + "/" + tablet))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("\"revokedAt\":null")));
+
+        as("FLEET_MANAGER", patch(TABLETS + "/" + tablet).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"model\":\"Galaxy Tab A9+\",\"revokedAt\":\"2026-11-01T10:00:00Z\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revokedAt").value(nullValue()));
+        assertThat(jdbc.queryForObject(
+                        "SELECT revoked_at IS NULL FROM fidju.tablets WHERE id = ?::uuid", Boolean.class, tablet))
+                .isTrue();
+
+        // Révocation posée en base à une date choisie : lue telle quelle, jamais réécrite par une modification.
+        jdbc.update("UPDATE fidju.tablets SET revoked_at = '2026-11-02T08:30:00Z' WHERE id = ?::uuid", tablet);
+        as("FLEET_MANAGER", get(TABLETS + "/" + tablet))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revokedAt").value("2026-11-02T08:30:00Z"));
+        as("FLEET_MANAGER", patch(TABLETS + "/" + tablet).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"appVersion\":\"1.2.0\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revokedAt").value("2026-11-02T08:30:00Z"));
+    }
+
+    // ---------------------------------------------------------------- révocation (revokeTablet, ADR 0040 point 9, ADR 0041)
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"FLEET_MANAGER", "ADMIN"})
+    void revocationMarksTheTabletAndChangesNothingElse(String role) throws Exception {
+        String vehicle = createVehicle("ZG-001");
+        String tablet = createTablet(IMEI);
+        assign(tablet, vehicle).andExpect(status().isOk());
+        String before = as("ADMIN", get(TABLETS + "/" + tablet)).andReturn().getResponse().getContentAsString();
+        // Service ouvert sur le véhicule : la révocation reste admise et ne le touche pas (ADR 0041, point 3).
+        shiftGuard.vehiclesInShift.add(UUID.fromString(vehicle));
+
+        java.time.Instant start = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        String revoked = as(role, post(TABLETS + "/" + tablet + "/revoke")
+                        .header("Idempotency-Key", UUID.randomUUID().toString()))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.id").value(tablet))
+                .andExpect(jsonPath("$.vehicleId").value(vehicle))
+                .andExpect(jsonPath("$.revokedAt").value(notNullValue()))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        java.time.Instant revokedAt = java.time.Instant.parse(JsonPath.read(revoked, "$.revokedAt"));
+        assertThat(revokedAt).isBetween(start, java.time.Instant.now());
+        for (String field : List.of("$.imei", "$.model", "$.simNumber", "$.appVersion", "$.vehicleId",
+                "$.associatedAt", "$.createdAt")) {
+            assertThat((Object) JsonPath.read(revoked, field)).as(field).isEqualTo(JsonPath.read(before, field));
+        }
+        assertThat(jdbc.queryForObject("SELECT revoked_at FROM fidju.tablets WHERE id = ?::uuid",
+                        java.sql.Timestamp.class, tablet).toInstant())
+                .isEqualTo(revokedAt);
+        as("SUPPORT", get(TABLETS + "/" + tablet))
+                .andExpect(jsonPath("$.revokedAt").value(revokedAt.toString()));
+        assertThat(shiftGuard.vehiclesInShift).contains(UUID.fromString(vehicle));
+    }
+
+    @Test
+    void revokingTwiceKeepsTheDateOfTheFirstRevocation() throws Exception {
+        String tablet = createTablet(IMEI);
+        String first = JsonPath.read(as("FLEET_MANAGER", post(TABLETS + "/" + tablet + "/revoke"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.revokedAt");
+
+        Thread.sleep(5);
+        as("ADMIN", post(TABLETS + "/" + tablet + "/revoke"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revokedAt").value(first));
+    }
+
+    @Test
+    void concurrentRevocationsKeepASingleDate() throws Exception {
+        String tablet = createTablet(IMEI);
+        int calls = 6;
+        var ready = new java.util.concurrent.CountDownLatch(calls);
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(calls);
+        try {
+            List<java.util.concurrent.Future<String>> results = new java.util.ArrayList<>();
+            for (int i = 0; i < calls; i++) {
+                results.add(executor.submit(() -> {
+                    ready.countDown();
+                    ready.await();
+                    var response = as("FLEET_MANAGER", post(TABLETS + "/" + tablet + "/revoke"))
+                            .andReturn().getResponse();
+                    assertThat(response.getStatus()).isEqualTo(200);
+                    return (String) JsonPath.read(response.getContentAsString(), "$.revokedAt");
+                }));
+            }
+            Set<String> dates = new java.util.HashSet<>();
+            for (var result : results) {
+                dates.add(result.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            assertThat(dates).hasSize(1);
+            assertThat(jdbc.queryForObject("SELECT revoked_at FROM fidju.tablets WHERE id = ?::uuid",
+                            java.sql.Timestamp.class, tablet).toInstant().toString())
+                    .isEqualTo(dates.iterator().next());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void revokingAnUnknownTabletIsNotFound() throws Exception {
+        expectProblem(as("FLEET_MANAGER", post(TABLETS + "/" + UUID.randomUUID() + "/revoke")), 404,
+                "RESOURCE_NOT_FOUND");
+        expectProblem(as("ADMIN", post(TABLETS + "/pas-un-uuid/revoke")), 404, "RESOURCE_NOT_FOUND");
+        expectValidationError(as("ADMIN", post(TABLETS + "/" + createTablet(IMEI) + "/revoke")
+                        .header("Idempotency-Key", "pas-un-uuid")),
+                "Idempotency-Key");
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.tablets WHERE revoked_at IS NOT NULL", Integer.class))
+                .isZero();
+    }
+
+    /** Journal (contrat, {@code revokeTablet}) : auteur, heure, tablette ; aucune donnée du chauffeur ni de la fiche. */
+    @Test
+    void revocationIsLoggedWithTheAuthorTheTimeAndTheTabletOnly(CapturedOutput output) throws Exception {
+        String sub = UUID.randomUUID().toString();
+        String token = TestTokens.token("fidju-backoffice", "ADMIN").subject(sub).bearer();
+        String vehicle = createVehicle("ZG-001");
+        String tablet = createTablet(IMEI);
+        assign(tablet, vehicle).andExpect(status().isOk());
+
+        String revokedAt = JsonPath.read(mvc.perform(post(TABLETS + "/" + tablet + "/revoke")
+                        .header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.revokedAt");
+        mvc.perform(post(TABLETS + "/" + tablet + "/revoke").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk());
+
+        assertThat(output.getAll())
+                .contains("Tablette " + tablet + " révoquée le " + revokedAt + " par le compte " + sub)
+                .contains("Tablette " + tablet + " déjà révoquée le " + revokedAt + " : demande du compte " + sub
+                        + " sans effet")
+                .doesNotContain(IMEI)
+                .doesNotContain(SIM);
+    }
+
+    @Test
+    void aRevokedTabletCannotBeAssociatedButCanBeUnassigned() throws Exception {
+        String vehicle = createVehicle("ZG-001");
+        String other = createVehicle("ZG-002");
+        String tablet = createTablet(IMEI);
+        String free = createTablet(OTHER_IMEI);
+        assign(tablet, vehicle).andExpect(status().isOk());
+        as("FLEET_MANAGER", post(TABLETS + "/" + tablet + "/revoke")).andExpect(status().isOk());
+        as("FLEET_MANAGER", post(TABLETS + "/" + free + "/revoke")).andExpect(status().isOk());
+
+        // Quel que soit le véhicule, y compris le sien, et avant VEHICLE_IN_SHIFT et TABLET_ALREADY_ASSOCIATED.
+        shiftGuard.vehiclesInShift.add(UUID.fromString(other));
+        expectProblem(assign(tablet, vehicle), 409, "TABLET_REVOKED_NOT_ASSIGNABLE");
+        expectProblem(assign(tablet, other), 409, "TABLET_REVOKED_NOT_ASSIGNABLE");
+        expectProblem(assign(free, other), 409, "TABLET_REVOKED_NOT_ASSIGNABLE");
+        // Véhicule inconnu : 409 avant le 404.
+        expectProblem(assign(free, UUID.randomUUID().toString()), 409, "TABLET_REVOKED_NOT_ASSIGNABLE");
+        shiftGuard.vehiclesInShift.clear();
+        expectProblem(as("ADMIN", put(TABLETS + "/" + free + "/vehicle").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"vehicleId\":\"" + other + "\"}")),
+                409, "TABLET_REVOKED_NOT_ASSIGNABLE");
+
+        // Dissociation admise, pour poser la tablette de rechange (ADR 0041, point 4).
+        as("ADMIN", delete(TABLETS + "/" + tablet + "/vehicle"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vehicleId").value(nullValue()))
+                .andExpect(jsonPath("$.revokedAt").value(notNullValue()));
+        String spare = createTablet(THIRD_IMEI);
+        assign(spare, vehicle).andExpect(status().isOk());
+        expectProblem(assign(tablet, other), 409, "TABLET_REVOKED_NOT_ASSIGNABLE");
+    }
+
+    /**
+     * Effet immédiat (ADR 0040, point 9) : les jetons {@code DRIVER} et {@code TABLET} déjà émis par le client de la
+     * tablette, encore valides, sont refusés dès la requête qui suit la révocation par la route.
+     */
+    @Test
+    void tokensOfTheTabletAreRefusedRightAfterTheRevocation() throws Exception {
+        String vehicle = createVehicle("ZG-001");
+        String tablet = createTablet(IMEI);
+        assign(tablet, vehicle).andExpect(status().isOk());
+        String driver = TestTokens.driverOn(UUID.fromString(tablet)).bearer();
+        String account = TestTokens.tabletAccount(UUID.fromString(tablet)).bearer();
+        String currentShift = "/api/v1/driver/shifts/current";
+
+        int admitted = mvc.perform(get(currentShift).header(HttpHeaders.AUTHORIZATION, driver))
+                .andReturn().getResponse().getStatus();
+        assertThat(admitted).isNotIn(401, 403);
+        // Compte de service : passe les contrôles d'entrée, refusé ensuite par le rôle de la route.
+        expectForbidden(mvc.perform(get(currentShift).header(HttpHeaders.AUTHORIZATION, account)));
+
+        as("FLEET_MANAGER", post(TABLETS + "/" + tablet + "/revoke")).andExpect(status().isOk());
+
+        for (String token : List.of(driver, account)) {
+            mvc.perform(get(currentShift).header(HttpHeaders.AUTHORIZATION, token))
+                    .andExpect(status().isForbidden())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(jsonPath("$.code").value("TABLET_REVOKED"));
+        }
+        // Les jetons du back-office ne sont pas touchés.
+        as("FLEET_MANAGER", get(TABLETS + "/" + tablet)).andExpect(status().isOk());
+    }
+
     @Test
     void tabletUpdateChangesOnlyThePresentFieldsAndNeverTheImei() throws Exception {
         String tablet = createTablet(IMEI);
@@ -691,6 +908,7 @@ class FleetApiIntegrationTests {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"PASSENGER", "DRIVER", "TABLET"})
     void rolesWithoutAnyFleetRouteAreRefusedBeforeTheRequestIsRead(String role) throws Exception {
+        TestTablets.ensureRoleTablet(jdbc);
         expectForbidden(as(role, post(VEHICLES).contentType(MediaType.APPLICATION_JSON).content("{")));
         expectForbidden(as(role, post(TABLETS).contentType(MediaType.TEXT_PLAIN).content("imei")));
         expectForbidden(as(role, get(VEHICLES + "/pas-un-uuid")));
@@ -700,6 +918,7 @@ class FleetApiIntegrationTests {
         expectForbidden(as(role, put(TABLETS + "/pas-un-uuid/vehicle").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"vehicleId\":\"pas-un-uuid\"}")));
         expectForbidden(as(role, delete(TABLETS + "/pas-un-uuid/vehicle")));
+        expectForbidden(as(role, post(TABLETS + "/pas-un-uuid/revoke").header("Idempotency-Key", "pas-un-uuid")));
         expectForbidden(as(role, get(VEHICLES).param("limit", "dix").param("cursor", "pas un curseur !")));
         expectForbidden(as(role, get(TABLETS).param("associated", "peut-etre")));
         // Chemin sans route sous le préfixe de la flotte : refusé lui aussi par le filtre.
@@ -749,13 +968,7 @@ class FleetApiIntegrationTests {
     // ---------------------------------------------------------------- outils
 
     private static String bearer(String role) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-        return TestTokens.token(client, role).bearer();
+        return TestTokens.tokenFor(role).bearer();
     }
 
     private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {

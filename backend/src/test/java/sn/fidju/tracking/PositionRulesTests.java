@@ -26,6 +26,8 @@ class PositionRulesTests {
     private static final Instant START = Instant.parse("2026-10-30T08:00:00Z");
     private static final Instant END = Instant.parse("2026-10-30T12:00:00Z");
     private static final Instant NOW = Instant.parse("2026-10-30T13:00:00Z");
+    /** Association en cours de la tablette appelante, bien avant le service. */
+    private static final Instant ASSOCIATED = Instant.parse("2026-10-01T00:00:00Z");
 
     /** Coordonnées fictives aux décimales reconnaissables, pour vérifier qu'elles ne sortent jamais. */
     private static final double LAT = 1.2345678;
@@ -56,54 +58,86 @@ class PositionRulesTests {
 
     @Test
     void aWellFormedPointInsideTheShiftIsAccepted() {
-        assertThat(PositionRules.rejection(point(START.plusSeconds(60)), CLOSED, NOW)).isNull();
-        assertThat(PositionRules.rejection(point(NOW), OPEN, NOW)).isNull();
+        assertThat(PositionRules.rejection(point(START.plusSeconds(60)), ASSOCIATED, CLOSED, NOW)).isNull();
+        assertThat(PositionRules.rejection(point(NOW), ASSOCIATED, OPEN, NOW)).isNull();
     }
 
     @Test
     void theShiftBoundsBelongToThePeriod() {
-        assertThat(PositionRules.rejection(point(START), CLOSED, NOW)).isNull();
-        assertThat(PositionRules.rejection(point(END), CLOSED, NOW)).isNull();
+        assertThat(PositionRules.rejection(point(START), ASSOCIATED, CLOSED, NOW)).isNull();
+        assertThat(PositionRules.rejection(point(END), ASSOCIATED, CLOSED, NOW)).isNull();
     }
 
     @Test
     void optionalFieldsMayBeAbsentOrAtTheirBounds() {
         Instant at = START.plusSeconds(1);
-        assertThat(PositionRules.rejection(full(at, 0.0, 0.0, 0.0), CLOSED, NOW)).isNull();
-        assertThat(PositionRules.rejection(full(at, 12.5, 359.999, 4.0), CLOSED, NOW)).isNull();
-        assertThat(PositionRules.rejection(full(at, null, null, null), CLOSED, NOW)).isNull();
+        assertThat(PositionRules.rejection(full(at, 0.0, 0.0, 0.0), ASSOCIATED, CLOSED, NOW)).isNull();
+        assertThat(PositionRules.rejection(full(at, 12.5, 359.999, 4.0), ASSOCIATED, CLOSED, NOW)).isNull();
+        assertThat(PositionRules.rejection(full(at, null, null, null), ASSOCIATED, CLOSED, NOW)).isNull();
     }
 
     @Test
     void extremeCoordinatesAreValid() {
         Instant at = START.plusSeconds(1);
-        assertThat(PositionRules.rejection(at(at, 90.0, 180.0), CLOSED, NOW)).isNull();
-        assertThat(PositionRules.rejection(at(at, -90.0, -180.0), CLOSED, NOW)).isNull();
+        assertThat(PositionRules.rejection(at(at, 90.0, 180.0), ASSOCIATED, CLOSED, NOW)).isNull();
+        assertThat(PositionRules.rejection(at(at, -90.0, -180.0), ASSOCIATED, CLOSED, NOW)).isNull();
     }
 
     // ---------------------------------------------------------------- motifs de rejet
 
     @Test
     void aPointBeforeTheShiftOrAfterItsEndIsOutsideTheShiftPeriod() {
-        assertThat(PositionRules.rejection(point(START.minusMillis(1)), CLOSED, NOW))
+        assertThat(PositionRules.rejection(point(START.minusMillis(1)), ASSOCIATED, CLOSED, NOW))
                 .isEqualTo(RejectionReason.OUTSIDE_SHIFT_PERIOD);
-        assertThat(PositionRules.rejection(point(END.plusMillis(1)), CLOSED, NOW))
+        assertThat(PositionRules.rejection(point(END.plusMillis(1)), ASSOCIATED, CLOSED, NOW))
                 .isEqualTo(RejectionReason.OUTSIDE_SHIFT_PERIOD);
-        assertThat(PositionRules.rejection(point(START.minusSeconds(1)), OPEN, NOW))
+        assertThat(PositionRules.rejection(point(START.minusSeconds(1)), ASSOCIATED, OPEN, NOW))
                 .isEqualTo(RejectionReason.OUTSIDE_SHIFT_PERIOD);
     }
 
     @Test
     void aPointDatedAfterTheServerClockIsInTheFuture() {
-        assertThat(PositionRules.rejection(point(NOW.plusMillis(1)), OPEN, NOW))
+        assertThat(PositionRules.rejection(point(NOW.plusMillis(1)), ASSOCIATED, OPEN, NOW))
                 .isEqualTo(RejectionReason.TIMESTAMP_IN_FUTURE);
+    }
+
+    @Test
+    void aPointMeasuredBeforeTheCurrentAssociationIsRejected() {
+        // Association en cours après le début du service : le point mesuré avant elle est rejeté pour ce motif, qui
+        // passe avant la période du service (ADR 0040, point 11).
+        Instant associated = START.plusSeconds(600);
+        assertThat(PositionRules.rejection(point(associated.minusMillis(1)), associated, CLOSED, NOW))
+                .isEqualTo(RejectionReason.BEFORE_TABLET_ASSOCIATION);
+        assertThat(PositionRules.rejection(point(START.minusSeconds(1)), associated, CLOSED, NOW))
+                .isEqualTo(RejectionReason.BEFORE_TABLET_ASSOCIATION);
+        assertThat(PositionRules.rejection(point(associated), associated, CLOSED, NOW)).isNull();
+        // Les motifs précédents l'emportent.
+        assertThat(PositionRules.rejection(point(NOW.plusMillis(1)), NOW.plusSeconds(60), OPEN, NOW))
+                .isEqualTo(RejectionReason.TIMESTAMP_IN_FUTURE);
+    }
+
+    @Test
+    void aBatchIsEntirelyBeforeTheAssociationOnlyIfEveryPointIs() {
+        Instant associated = START;
+        assertThat(PositionRules.allBeforeAssociation(
+                        List.of(point(START.minusSeconds(2)), point(START.minusMillis(1))), associated))
+                .isTrue();
+        assertThat(PositionRules.allBeforeAssociation(
+                        List.of(point(START.minusSeconds(2)), point(START)), associated))
+                .isFalse();
+        assertThat(PositionRules.allBeforeAssociation(
+                        List.of(new SubmittedPoint(0, null, LAT, LNG, PositionSource.TABLET, null, null, null)),
+                        associated))
+                .isFalse();
+        assertThat(PositionRules.allBeforeAssociation(List.of(), associated)).isFalse();
     }
 
     @Test
     void onlyTheTabletSourceIsAllowed() {
         SubmittedPoint device = new SubmittedPoint(
                 0, START.plusSeconds(1), LAT, LNG, PositionSource.GPS_DEVICE, null, null, null);
-        assertThat(PositionRules.rejection(device, CLOSED, NOW)).isEqualTo(RejectionReason.SOURCE_NOT_ALLOWED);
+        assertThat(PositionRules.rejection(device, ASSOCIATED, CLOSED, NOW))
+                .isEqualTo(RejectionReason.SOURCE_NOT_ALLOWED);
     }
 
     @Test
@@ -264,7 +298,7 @@ class PositionRulesTests {
     // ---------------------------------------------------------------- outils
 
     private static RejectionReason reason(SubmittedPoint point) {
-        return PositionRules.rejection(point, CLOSED, NOW);
+        return PositionRules.rejection(point, ASSOCIATED, CLOSED, NOW);
     }
 
     private static SubmittedPoint point(Instant recordedAt) {

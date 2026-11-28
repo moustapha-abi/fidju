@@ -1,0 +1,126 @@
+<form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  @let current = ride();
+  <!-- Course concernée : de quoi la reconnaître avec le client, sans coordonnées ni note. -->
+  <dl class="recap" data-testid="cancel-ride-recap">
+    <div class="recap-item">
+      <dt>{{ 'rides.table.createdAt' | translate }}</dt>
+      <dd>{{ current.createdAt | fjDateTime }}</dd>
+    </div>
+    @if (anonymized(current)) {
+      <div class="recap-item">
+        <dt>{{ 'rides.anonymized.label' | translate }}</dt>
+        <dd data-testid="recap-anonymized">
+          {{ current.anonymizedAt | fjDateTime }}
+        </dd>
+      </div>
+    }
+    <div class="recap-item">
+      <dt>{{ 'rides.table.status' | translate }}</dt>
+      <dd>{{ statusKey(current.status) | translate }}</dd>
+    </div>
+    <div class="recap-item">
+      <dt>{{ 'rides.table.trip' | translate }}</dt>
+      <dd>
+        @if (anonymized(current)) {
+          <span class="recap-line" data-testid="recap-erased-trip">{{
+            'rides.anonymized.erased' | translate
+          }}</span>
+        } @else {
+          <span class="recap-line">
+            <span class="visually-hidden">{{ 'rides.table.pickup' | translate }}</span>
+            {{ placeLabel(current.pickup) || ('rides.table.noPlaceLabel' | translate) }}
+          </span>
+          <span class="recap-line">
+            <span class="visually-hidden">{{ 'rides.table.dropoff' | translate }}</span>
+            <span aria-hidden="true">→</span>
+            @if (!current.dropoff) {
+              {{ 'rides.table.noDropoff' | translate }}
+            } @else {
+              {{ placeLabel(current.dropoff) || ('rides.table.noPlaceLabel' | translate) }}
+            }
+          </span>
+        }
+      </dd>
+    </div>
+    <div class="recap-item">
+      <dt>{{ 'rides.table.driverVehicle' | translate }}</dt>
+      <dd>
+        @if (driverName(current) || current.vehicle) {
+          @if (driverName(current); as name) {
+            <span class="recap-line">{{ name }}</span>
+          }
+          @if (current.vehicle; as vehicle) {
+            <span class="recap-line">{{ vehicle.plateNumber }}</span>
+          }
+        } @else {
+          {{ 'rides.table.unassigned' | translate }}
+        }
+      </dd>
+    </div>
+  </dl>
+
+  <!-- Après un refus définitif, conséquence et aide sont retirées : le message d'erreur et
+       « Fermer » restent visibles sans défiler, à 800 px de haut. -->
+  @if (!closedOut()) {
+    <p class="alert alert-info">{{ 'rides.cancel.effect' | translate }}</p>
+  }
+
+  <div class="field">
+    <label class="field-label" for="cancel-ride-reason">
+      {{ 'rides.cancel.reason' | translate }}
+    </label>
+    <textarea
+      #reasonInput
+      id="cancel-ride-reason"
+      class="field-input reason-input"
+      rows="4"
+      autocomplete="off"
+      formControlName="reason"
+      aria-required="true"
+      [attr.maxlength]="limits.reasonMax"
+      [attr.aria-invalid]="
+        reasonRefused() || (form.controls.reason.invalid && form.controls.reason.touched)
+      "
+      [attr.aria-describedby]="
+        closedOut()
+          ? 'cancel-ride-reason-error'
+          : 'cancel-ride-reason-help cancel-ride-reason-error'
+      "
+      [readOnly]="closedOut()"
+    ></textarea>
+    @if (!closedOut()) {
+      <p class="field-help" id="cancel-ride-reason-help">
+        {{ 'rides.cancel.reasonHelp' | translate: { max: limits.reasonMax } }}
+      </p>
+    }
+    <fj-field-message
+      messageId="cancel-ride-reason-error"
+      [control]="form.controls.reason"
+      [serverKey]="reasonRefused() ? 'rides.cancel.reasonRefused' : null"
+    />
+  </div>
+
+  @if (error(); as failure) {
+    <fj-error-alert [error]="failure" [messageOverride]="errorMessage()" />
+  }
+
+  <div class="form-actions">
+    @if (closedOut()) {
+      <button type="button" class="btn btn-secondary" (click)="dismissed.emit()">
+        {{ 'common.close' | translate }}
+      </button>
+    } @else {
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="saving()"
+        (click)="dismissed.emit()"
+      >
+        {{ 'rides.cancel.keep' | translate }}
+      </button>
+      <button type="submit" class="btn btn-dark" [fjBusy]="saving()">
+        {{ submitKey() | translate }}
+      </button>
+    }
+  </div>
+</form>

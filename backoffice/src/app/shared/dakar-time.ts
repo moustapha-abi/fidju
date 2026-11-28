@@ -65,6 +65,57 @@ export function dakarDayStartUtc(day: string, offsetDays = 0): string | null {
   return new Date(instant).toISOString();
 }
 
+/** Jour civil `AAAA-MM-JJ` d'un instant dans le fuseau `Africa/Dakar` (valeur d'un champ date). */
+export function dakarDay(instant: number): string {
+  const parts = Object.fromEntries(
+    ZONE_PARTS.formatToParts(new Date(instant)).map((part) => [part.type, part.value]),
+  ) as Record<string, string>;
+  return `${parts['year']}-${parts['month']}-${parts['day']}`;
+}
+
+/** Date et heure saisies dans un champ `type="datetime-local"` : `AAAA-MM-JJTHH:MM`. */
+const LOCAL_DATE_TIME = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/;
+
+/**
+ * Instant UTC (RFC 3339) d'une date et d'une heure saisies à l'heure de Dakar (champ
+ * `datetime-local`), quel que soit le fuseau du poste. `null` pour une saisie illisible.
+ */
+export function dakarDateTimeUtc(value: string): string | null {
+  const match = LOCAL_DATE_TIME.exec(value);
+  if (!match) {
+    return null;
+  }
+  const [hours, minutes] = [Number(match[2]), Number(match[3])];
+  if (hours > 23 || minutes > 59) {
+    return null;
+  }
+  const parsed = parseDay(match[1]);
+  if (!parsed) {
+    return null;
+  }
+  const wallClock = Date.UTC(parsed[0], parsed[1] - 1, parsed[2], hours, minutes);
+  let instant = wallClock - zoneOffsetMs(wallClock);
+  // Second passage : décalage relu à l'instant trouvé (changement d'heure éventuel du fuseau).
+  instant = wallClock - zoneOffsetMs(instant);
+  return new Date(instant).toISOString();
+}
+
+/**
+ * Valeur d'un champ `datetime-local` (`AAAA-MM-JJTHH:MM`, heure de Dakar) pour un instant UTC reçu
+ * du serveur, quel que soit le fuseau du poste ; les secondes sont ignorées. `''` pour un instant
+ * illisible. Réciproque de `dakarDateTimeUtc` à la minute près.
+ */
+export function dakarDateTimeLocal(instant: string): string {
+  const time = Date.parse(instant);
+  if (Number.isNaN(time)) {
+    return '';
+  }
+  const parts = Object.fromEntries(
+    ZONE_PARTS.formatToParts(new Date(time)).map((part) => [part.type, part.value]),
+  ) as Record<string, string>;
+  return `${parts['year']}-${parts['month']}-${parts['day']}T${parts['hour']}:${parts['minute']}`;
+}
+
 /** Durée entre deux instants, en heures et minutes entières ; `null` si illisible ou négative. */
 export function durationParts(
   start: string | null | undefined,

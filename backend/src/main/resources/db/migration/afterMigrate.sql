@@ -85,9 +85,250 @@ REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".planned_shift_changes
 -- constats C78 et R104). Un entretien est écrit une fois et jamais modifié : le cœur n'écrit jamais deux fois un
 -- entretien. fidju_app garde SELECT, INSERT et DELETE, perd UPDATE et TRUNCATE. Même avec les identifiants de
 -- fidju_app, le véhicule, le plan, la date, le kilométrage, l'auteur ou la description d'un entretien ne se
--- réécrivent pas. Si la correction du kilométrage (correctOdometerReading) doit un jour modifier une ligne, elle
--- recevra ici un droit de colonne explicite, comme effective_until sur fares.
+-- réécrivent pas. Seule exception : la correction du relevé de kilométrage d'un entretien (correctOdometerReading,
+-- L1-FLT-02, partie 5a, V25) met à jour son kilométrage ; fidju_app ne reçoit que UPDATE de la colonne odometer_km,
+-- comme effective_until sur fares. L'ancienne valeur reste dans le relevé invalidé (odometer_readings).
 --
 -- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V14 ; une migration qui supprimerait ou
 -- renommerait maintenance_records adapte ces lignes dans la même pull request.
 REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".maintenance_records FROM fidju_app;
+GRANT UPDATE (odometer_km) ON TABLE "${flyway:defaultSchema}".maintenance_records TO fidju_app;
+
+-- Journal d'audit des appels d'administration Keycloak (L1-ACC-02, partie 2a, V17 ; constat C22, issue #52 ; même
+-- règle que ride_events et planned_shift_changes). Un appel est écrit une fois et jamais modifié : fidju_app garde
+-- SELECT, INSERT et DELETE (purge future, durée de conservation à fixer), perd UPDATE et TRUNCATE. Même avec les
+-- identifiants de fidju_app, l'auteur, l'action, le compte visé, le résultat ou l'heure d'un appel ne se réécrivent pas.
+--
+-- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V17 ; une migration qui supprimerait ou
+-- renommerait keycloak_admin_calls adapte ces lignes dans la même pull request.
+REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".keycloak_admin_calls FROM fidju_app;
+
+-- Repères locaux (L1-RID-02, partie 4a, V20). Leur contenu ne change que par migration : fidju_app garde SELECT seul,
+-- perd INSERT, UPDATE, DELETE et TRUNCATE. Même avec les identifiants de fidju_app, aucun repère ne s'ajoute, ne se
+-- réécrit (nom, quartier, point) ni ne s'efface.
+--
+-- Contrairement aux tables ci-dessus, le retrait dépend de l'existence de la table : une base migrée jusqu'à une
+-- version antérieure à V20 (test de migration arrêté à une version cible, comme celui de V18) n'a pas encore la table,
+-- et rien n'y est alors à protéger. Une migration qui renommerait landmarks adapte ces lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".landmarks') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".landmarks FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Remises de caisse (L1-DRV-02, partie 1, V23 ; défense en profondeur sur le modèle de fares et otp_requests). Le cœur
+-- crée une remise à la fermeture du service ; ensuite, il ne modifie que son calcul (recalcul du montant attendu tant
+-- qu'elle attend sa validation) et sa validation par le gestionnaire (partie 2). fidju_app garde SELECT, INSERT et
+-- DELETE (la durée de conservation des remises n'est pas fixée), perd UPDATE et TRUNCATE sur la table, et ne reçoit que
+-- UPDATE de ces colonnes : même avec les identifiants de fidju_app, le service, le chauffeur, l'identifiant ou l'heure
+-- de création d'une remise ne se réécrivent pas.
+--
+-- Même règle que pour landmarks : le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une
+-- version antérieure à V23 (test de migration arrêté à une version cible). Une migration qui renommerait
+-- cash_handovers ou l'une de ces colonnes adapte ces lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".cash_handovers') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".cash_handovers FROM fidju_app;
+        GRANT UPDATE (status, cash_ride_count, expected_amount_xof, declared_amount_xof, received_amount_xof,
+            discrepancy_xof, comment, validated_by_user_id, validated_by_role, validated_at)
+            ON TABLE "${flyway:defaultSchema}".cash_handovers TO fidju_app;
+    END IF;
+END
+$$;
+
+-- Journal des validations des remises de caisse (L1-DRV-02, partie 2, V24 ; même règle que ride_events et
+-- planned_shift_changes). Une validation est écrite une fois et jamais modifiée ni supprimée : fidju_app garde SELECT et
+-- INSERT, perd UPDATE, DELETE et TRUNCATE (constat 9 de la revue conformité de #215, issue #216). DELETE n'est pas gardé :
+-- la durée de conservation des remises n'est pas fixée et aucune purge n'existe ; la purge, quand sa durée sera décidée,
+-- rendra DELETE dans la même pull request. Même avec les identifiants de fidju_app, le valideur, l'heure, les montants ou
+-- le commentaire d'une validation ne se réécrivent pas et aucune ligne ne s'efface.
+-- La remise elle-même ne se modifie plus une fois validée (déclencheur cash_handovers_validated_guard, V24, qui vaut
+-- pour tous les rôles).
+--
+-- Même règle que pour cash_handovers : le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à
+-- une version antérieure à V24 (test de migration arrêté à une version cible). Une migration qui renommerait
+-- cash_handover_validations adapte ces lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".cash_handover_validations') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".cash_handover_validations FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Relevés de kilométrage (L1-FLT-02, partie 5a, V25 ; défense en profondeur sur le modèle de cash_handovers). Un relevé
+-- est écrit une fois ; la seule modification admise est son invalidation par une correction, et aucun relevé ne se
+-- supprime. fidju_app garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE sur la table (DELETE : constat 9 de la
+-- revue conformité de #215, issue #216 ; la durée de conservation n'est pas fixée et aucune purge n'existe, la purge,
+-- quand sa durée sera décidée, rendra DELETE dans la même pull request), et ne reçoit que UPDATE des colonnes de
+-- l'invalidation : même avec les identifiants de fidju_app, le véhicule, le kilométrage, l'origine, l'auteur ou l'heure
+-- d'un relevé ne se réécrivent pas et aucune ligne ne s'efface. Le déclencheur odometer_readings_guard (V25) refuse en plus, à tous les rôles, toute autre
+-- modification et une seconde invalidation.
+--
+-- Même règle que pour cash_handovers : le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à
+-- une version antérieure à V25. Une migration qui renommerait odometer_readings ou l'une de ces colonnes adapte ces
+-- lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".odometer_readings') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".odometer_readings FROM fidju_app;
+        GRANT UPDATE (status, invalidation_reason, invalidated_by_user_id, invalidated_by_role, invalidated_at,
+            replacement_reading_id)
+            ON TABLE "${flyway:defaultSchema}".odometer_readings TO fidju_app;
+    END IF;
+END
+$$;
+
+-- Trace d'accès aux encaissements d'une remise de caisse (L1-DRV-02, partie 6, V27 ; même règle que
+-- planned_shift_changes). Une consultation est écrite une fois et jamais modifiée : fidju_app garde SELECT, INSERT et
+-- DELETE, perd UPDATE et TRUNCATE. DELETE est gardé parce que la purge des lignes de plus de 3 mois (ADR 0046, point 6 ;
+-- CashHandoverAccessTracePurge) est faite par le cœur, sous fidju_app, comme celle du journal des créneaux. Même avec
+-- les identifiants de fidju_app, l'appelant, la remise ou l'heure d'une consultation ne se réécrivent pas.
+--
+-- Même règle que pour cash_handovers : le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à
+-- une version antérieure à V27 (test de migration arrêté à une version cible). Une migration qui renommerait
+-- cash_handover_access_traces adapte ces lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".cash_handover_access_traces') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".cash_handover_access_traces FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Journal des consultations d'un compte (getUser, L1-ACC-02, V28 ; ADR 0041, point 7). Une consultation est écrite une
+-- fois et jamais modifiée ni supprimée : fidju_app garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE. DELETE
+-- n'est pas gardé, contrairement à cash_handover_access_traces : la durée de conservation n'est pas fixée (question
+-- ouverte de l'ADR 0041) et aucune purge n'existe. Même avec les identifiants de fidju_app, le compte consulté,
+-- l'auteur ou l'heure d'une consultation ne se réécrivent pas et aucune ligne ne s'efface. La purge, quand sa durée sera
+-- décidée, rendra DELETE dans la même pull request.
+--
+-- Même règle que pour cash_handovers : le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à
+-- une version antérieure à V28 (test de migration arrêté à une version cible). Une migration qui renommerait
+-- staff_user_access_traces adapte ces lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".staff_user_access_traces') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".staff_user_access_traces FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Journal des modifications d'un compte (updateUser, L1-ACC-02, V30). Même règle que staff_user_access_traces : une
+-- modification est écrite une fois et jamais modifiée ni supprimée ; fidju_app garde SELECT et INSERT, perd UPDATE,
+-- DELETE et TRUNCATE. La durée de conservation n'est pas fixée (question ouverte de l'ADR 0041) et aucune purge
+-- n'existe ; la purge, quand sa durée sera décidée, rendra DELETE dans la même pull request.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V30 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait staff_user_changes adapte ces lignes dans la
+-- même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".staff_user_changes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".staff_user_changes FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Journal des paramètres d'attribution (updateDispatchSettings, L1-DSP-01, V32). Même règle que staff_user_changes : une
+-- modification est écrite une fois et jamais modifiée ni supprimée ; fidju_app garde SELECT et INSERT, perd UPDATE,
+-- DELETE et TRUNCATE. La durée de conservation n'est pas fixée et aucune purge n'existe. dispatch_settings, elle, reste
+-- modifiable par fidju_app : le cœur y remplace l'ensemble des paramètres en vigueur.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V32 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait dispatch_settings_changes adapte ces lignes dans
+-- la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".dispatch_settings_changes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".dispatch_settings_changes FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Journal des paramètres de paiement (updatePaymentSettings, L1-PAY-02, V41). Même règle que dispatch_settings_changes :
+-- une modification est écrite une fois et jamais modifiée ni supprimée ; fidju_app garde SELECT et INSERT, perd UPDATE,
+-- DELETE et TRUNCATE. La durée de conservation n'est pas fixée et aucune purge n'existe. payment_settings, elle, reste
+-- modifiable par fidju_app : le cœur y remplace l'ensemble des paramètres en vigueur.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V41 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait payment_settings_changes adapte ces lignes dans
+-- la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".payment_settings_changes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_settings_changes FROM fidju_app;
+    END IF;
+    -- La ligne des paramètres : fidju_app garde SELECT, INSERT et UPDATE, perd DELETE et TRUNCATE. Supprimer la ligne
+    -- remettrait le délai d'attente à null sans trace au journal.
+    IF to_regclass('"${flyway:defaultSchema}".payment_settings') IS NOT NULL THEN
+        REVOKE DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_settings FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Trace des lectures du motif d'écart hors de la vue de caisse (L1-PAY-01, V36 ; ADR 0063, décision 18). Même règle que
+-- cash_handover_access_traces : une ligne est écrite une fois et jamais modifiée ; fidju_app garde SELECT, INSERT et
+-- DELETE (purge à 3 mois), perd UPDATE et TRUNCATE.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V36 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait payment_discrepancy_read_traces adapte ces
+-- lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".payment_discrepancy_read_traces') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_discrepancy_read_traces FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Notes de course (L1-SAF-02, V42). Une note est écrite une fois et jamais modifiée : fidju_app garde SELECT, INSERT et
+-- DELETE (purge à 12 mois), perd UPDATE et TRUNCATE. Même avec les identifiants de fidju_app, la note, son auteur, sa
+-- cible, son commentaire ou son horodatage ne se réécrivent pas : la fenêtre de la note du chauffeur ne peut pas être
+-- falsifiée en rajeunissant une note.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V42 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait ratings adapte ces lignes dans la même pull
+-- request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".ratings') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ratings FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Journal des paramètres d'escalade des alertes de sécurité (updateSafetySettings, L1-SAF-01, V46). Même règle que
+-- payment_settings_changes : une modification est écrite une fois et jamais modifiée ni supprimée ; fidju_app garde
+-- SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE. La durée de conservation n'est pas fixée et aucune purge n'existe.
+-- safety_escalation_settings, elle, reste modifiable par fidju_app (le cœur y remplace l'ensemble des paramètres), sans
+-- DELETE ni TRUNCATE : supprimer la ligne rendrait le 404 SAFETY_SETTINGS_NOT_SET sans trace au journal.
+--
+-- Le retrait dépend de l'existence des tables, absentes d'une base migrée jusqu'à une version antérieure à V46 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait ces tables adapte ces lignes dans la même pull
+-- request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".safety_escalation_settings_changes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".safety_escalation_settings_changes FROM fidju_app;
+    END IF;
+    IF to_regclass('"${flyway:defaultSchema}".safety_escalation_settings') IS NOT NULL THEN
+        REVOKE DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".safety_escalation_settings FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Échéance d'escalade des alertes de sécurité (safety_alert_escalations, L1-SAF-01 partie 2b-2a, V47) : écrite une seule
+-- fois à la création de l'alerte et jamais déplacée. fidju_app garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE ;
+-- la suppression en cascade depuis alerts (clé étrangère) reste possible, elle s'exécute avec les droits du propriétaire.
+-- Le retrait dépend de l'existence de la table (base migrée jusqu'à une version antérieure à V47).
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".safety_alert_escalations') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".safety_alert_escalations FROM fidju_app;
+    END IF;
+END
+$$;

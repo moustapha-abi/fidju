@@ -1,0 +1,35 @@
+/* Numéro : indicatif fixe, puis les 9 chiffres (même présentation que « Nouvelle course »). */
+.phone-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.phone-prefix {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-input,
+.mono-input {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rôles : deux colonnes de cases de 48 px de haut, libellés sur deux lignes si besoin. */
+.role-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+.role-option {
+  font-weight: 600;
+}
+
+.session-note-line {
+  margin: 0;
+}
+
+.session-note-line + .session-note-line {
+  margin-top: 0.5rem;
+}

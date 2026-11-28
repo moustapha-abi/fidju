@@ -16,6 +16,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.shared.IdGenerator;
 
@@ -52,7 +53,10 @@ class FleetRepositoryIntegrationTests {
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         entityManager.createNativeQuery("DELETE FROM fidju.planned_shift_changes").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM fidju.planned_shifts").executeUpdate();
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
+        entityManager.createNativeQuery("DELETE FROM fidju.cash_handovers").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM fidju.shifts").executeUpdate();
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         plans.deleteAllInBatch();
         tablets.deleteAllInBatch();
         vehicles.deleteAllInBatch();

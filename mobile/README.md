@@ -3,12 +3,12 @@
 | Dossier | Contenu | Plateformes |
 | --- | --- | --- |
 | `passager/` | App passager : commande, prix, paiement, suivi, notation | Android 8+, iOS 15+ |
-| `chauffeur/` | App chauffeur : service, courses, course hélée, encaissement, envoi des positions | Tablette Android 10+, paysage, mode kiosque |
-| `shared/` | Paquet `fidju_shared` : charte graphique (couleurs, thème, police) et repli des textes du framework en wolof | Commun aux deux apps |
+| `chauffeur/` | App chauffeur : service, courses, course hélée, encaissement, envoi des positions | Téléphone Android 10+ (tablette dans le code), portrait, mode kiosque |
+| `shared/` | Paquet `fidju_shared` : charte graphique (couleurs, thème, police), client d'API et navigation | Commun aux deux apps |
 
 Règles : `CLAUDE.md` à la racine et `.claude/agents/mobile.md`. Écrans de référence : `docs/conception/maquettes.md`.
 
-État actuel (story L0-04) : squelettes sans fonction métier, un écran d'accueil à la charte, textes `fr` et `wo`, un test de widget par app, dossiers de plateforme et `pubspec.lock` committés, CI `.github/workflows/mobile.yml`.
+État actuel (story L0-04 et socle L1-MOB-00) : squelettes sans fonction métier, un écran d'accueil à la charte, routeur et Riverpod en place, textes `fr` seul (ADR 0057), des tests de widget par app, dossiers de plateforme et `pubspec.lock` committés, CI `.github/workflows/mobile.yml`.
 
 ## Prérequis
 
@@ -25,10 +25,13 @@ Les dossiers `android/` (deux apps) et `ios/` (passager) sont dans le dépôt, a
 | --- | --- | --- |
 | passager | `minSdk` (`android/app/build.gradle.kts`) | 26 (Android 8) |
 | chauffeur | `minSdk` (`android/app/build.gradle.kts`) | 29 (Android 10) |
+| les deux | `android/app/src/main/AndroidManifest.xml` | permission `INTERNET`, `networkSecurityConfig` ; fichier `res/xml/network_security_config.xml` (trafic en clair interdit) |
 | passager | iOS minimum (`IPHONEOS_DEPLOYMENT_TARGET`) | 15.0, valeur du modèle de Flutter 3.47.7 (vérifiée par le script) |
-| passager | `ios/Runner/Info.plist` | `CFBundleLocalizations` = `fr`, `wo` ; `CFBundleDevelopmentRegion` = `fr` |
+| les deux | `android/app/src/main/AndroidManifest.xml` | `flutter_deeplinking_enabled` = `false` (liens profonds du système fermés) |
+| passager | `ios/Runner/Info.plist` | `FlutterDeepLinkingEnabled` = `NO` |
+| passager | `ios/Runner/Info.plist` | `CFBundleLocalizations` = `fr` ; `CFBundleDevelopmentRegion` = `fr` |
 
-Ces réglages sont appliqués par `scripts/appliquer-reglages-plateforme.sh`, seule liste des écarts admis au modèle de Flutter. Identifiants : `sn.fidju.passager` et `sn.fidju.chauffeur`. Libellés affichés sous l'icône : ceux de `flutter create` (`passager` et `chauffeur` sous Android, `Passager` sous iOS), en attendant un nom arrêté par la charte. Orientation paysage dans le manifeste et mode kiosque du chauffeur : lot 1.
+Ces réglages sont appliqués par `scripts/appliquer-reglages-plateforme.sh`, seule liste des écarts admis au modèle de Flutter. Identifiants : `sn.fidju.passager` et `sn.fidju.chauffeur`. Libellés affichés sous l'icône : ceux de `flutter create` (`passager` et `chauffeur` sous Android, `Passager` sous iOS), en attendant un nom arrêté par la charte. Mode kiosque du chauffeur : lot 1 (l'orientation portrait est demandée au démarrage par `main.dart`).
 
 Les fichiers exclus par les `.gitignore` générés ne sont pas suivis : wrapper Gradle (`gradlew`, `gradle-wrapper.jar`), `local.properties`, `ios/Flutter/Generated.xcconfig`, `flutter_export_environment.sh`, fichiers `.iml`, `.idea/`. Flutter les recrée au premier `flutter run` ou `flutter build`.
 
@@ -87,7 +90,7 @@ flutter emulators --launch <identifiant>  # démarre l'un d'eux
 flutter run                               # compile et installe sur l'émulateur
 ```
 
-Pour l'app chauffeur, prendre un profil de tablette (par exemple « Pixel Tablet ») et la tourner en paysage ; l'app demande l'orientation paysage au démarrage.
+Pour l'app chauffeur, prendre un profil de téléphone (par exemple « Pixel 6 ») ; l'app demande l'orientation portrait au démarrage (gabarit de référence 360 × 800 dp).
 
 **Simulateur iOS** (app passager, sur Mac)
 
@@ -96,7 +99,60 @@ open -a Simulator
 flutter run -d ios
 ```
 
-Pour forcer une langue en essai, passer `locale: Locale('wo')` à `PassagerApp` ou `ChauffeurApp` dans `lib/main.dart`, sans committer ce changement.
+Les apps s'affichent toujours en français (ADR 0057) : la langue de l'appareil n'est pas suivie et aucune bascule n'est proposée.
+
+## État et navigation (ADR 0014 et ADR 0055)
+
+Une seule convention pour les deux apps. Les widgets lisent l'état et appellent les méthodes des notifiers ; ils ne font **aucun appel réseau**.
+
+**Couches**, dans chaque app (`lib/`) et dans `mobile/shared/` pour ce qui est commun :
+
+| Couche | Contenu | Exemple |
+| --- | --- | --- |
+| `data` | Client d'API écrit à la main (`ApiClient`, appels typés d'après `docs/api/openapi.yaml`), client STOMP, base locale | `ApiClient` de `mobile/shared/lib/src/api/` |
+| `domain` | Notifiers (un par état métier) et règles de fusion | `@riverpod class …` |
+| `ui` | Écrans : `ConsumerWidget`, lecture par `ref.watch`, actions par `ref.read(….notifier)` | `lib/home/home_screen.dart` |
+
+Les providers sont la seule colle entre couches.
+
+**Règles**
+
+1. Un `Notifier` ou `AsyncNotifier` **généré** (`@riverpod`) par état métier : course suivie, service ouvert, proposition en cours, file locale. Les fichiers `*.g.dart` sont committés et jamais modifiés à la main (voir « Fichiers générés »).
+2. Les dépendances techniques (client d'API, client STOMP, base locale, horloge, source de jeton) sont des providers simples, remplaçables en test par `overrides`.
+3. Aucun autre gestionnaire d'état (Bloc, GetX, MobX…) ni aucun autre paquet de navigation (`auto_route`, `beamer`…) : refusés en revue.
+4. Tests : la logique se teste avec un `ProviderContainer` et des `overrides`, sans widget ; les widgets avec `ProviderScope(overrides: …)` ou `UncontrolledProviderScope`.
+5. Les règles `riverpod_lint` (paquets `custom_lint` et `riverpod_lint`, en développement) se lancent par `dart run custom_lint` dans le dossier du paquet. Elles ne sont pas dans `flutter analyze` : le système de plugins hérité de l'analyseur est obsolète et son entrée dans `analysis_options.yaml` fait échouer l'analyse. La CI ne lance pas encore `dart run custom_lint` (à demander à `devops`).
+
+**Navigation.** `go_router`, par la fabrique `createFidjuRouter` de `mobile/shared/` (`lib/src/navigation/`) :
+
+- chaque app déclare ses routes dans un provider généré `appRouter` (`lib/app_router.dart`) ; seules ces adresses existent, toute autre ramène à l'accueil ;
+- les redirections (session absente, service ouvert, appareil révoqué) sont des gardes `RouteGuard` : `String? Function(Ref ref, GoRouterState state)`, qui lisent l'état Riverpod et renvoient l'adresse de redirection ou `null`. `refreshOn` liste les providers dont un changement relance les gardes. Les gardes ne servent qu'à l'affichage : l'autorisation reste au cœur ;
+- les liens profonds du système sont ignorés (`acceptPlatformLinks: false`). L'app chauffeur le garde ; l'app passager ne l'active que lorsqu'elle déclare des liens, qui passent alors par les mêmes gardes.
+
+- aucun lien profond du système n'est ouvert tant qu'aucun n'est déclaré : `flutter_deeplinking_enabled` vaut `false` dans les deux manifestes Android et `FlutterDeepLinkingEnabled` vaut `NO` dans l'`Info.plist` de l'app passager (à passer à `true` avec la première story de liens) ;
+- un écran protégé n'existe que sous forme de `GoRoute` : jamais de `Navigator.push(MaterialPageRoute(…))` direct, qui contourne les gardes ;
+- une garde compare `state.matchedLocation` (pas l'adresse complète avec ses paramètres) et renvoie `null` sur sa propre destination, sans quoi elle boucle jusqu'à la limite de `go_router` ;
+- aucune donnée personnelle dans les chemins ni les paramètres de route (ni numéro, ni nom, ni position) : un identifiant opaque (`/course/:id`) suffit ;
+- avec la première garde métier, ajouter les tests « déconnexion pendant un écran protégé » (bascule seule vers la connexion, sans appel à `go`, grâce à `refreshOn`) et le même contrôle avec `push`.
+
+**Exemple complet : l'écran d'accueil.** `main.dart` pose le `ProviderScope` ; `app.dart` (`ConsumerWidget`) lit `appRouterProvider` et le passe à `MaterialApp.router` ; `app_router.dart` déclare la route `/` vers `HomeScreen`, qui lit ses textes dans `AppLocalizations`. L'accueil n'a pas encore d'état métier. Modèle d'un état métier, à copier pour la première histoire qui en a un :
+
+```dart
+part 'ride_tracking.g.dart';
+
+@riverpod
+class RideTracking extends _$RideTracking {
+  @override
+  Future<Ride> build(String rideId) => ref.watch(rideRepositoryProvider).load(rideId);
+
+  Future<void> cancel() async {
+    await ref.read(rideRepositoryProvider).cancel(state.requireValue.id);
+    ref.invalidateSelf();
+  }
+}
+```
+
+L'écran correspondant lit `ref.watch(rideTrackingProvider(id))` (un `AsyncValue` : chargement, erreur, donnée) et appelle `ref.read(rideTrackingProvider(id).notifier).cancel()`.
 
 ## Vérifier avant une pull request
 
@@ -105,11 +161,18 @@ Dans `mobile/shared`, `mobile/passager` et `mobile/chauffeur` :
 ```sh
 flutter pub get --enforce-lockfile   # échoue si pubspec.lock n'est plus à jour
 flutter gen-l10n                     # apps seulement
+dart run build_runner build --delete-conflicting-outputs   # si le paquet déclare build_runner
 flutter analyze
 flutter test
 ```
 
 Puis, pour une app : `flutter build apk --debug` ; pour le passager, sur Mac : `flutter build ios --debug --no-codesign`.
+
+### Fichiers générés
+
+Les fichiers produits par `build_runner` (Riverpod, drift : `*.g.dart`) sont **committés** et jamais modifiés à la main. C'est la règle des missions Codex (`docs/codex/missions.md`, vague 2, préalable 4 et consigne 2) ; l'ADR 0014 ne tranche pas ce point, il demande seulement que `dart run build_runner build` fasse partie de la CI. Les traductions de `flutter gen-l10n` (`lib/l10n/generated/`) restent ignorées par git.
+
+La CI (`.github/workflows/mobile.yml`, étape « Génération de code (build_runner) et fichiers générés à jour ») lance `dart run build_runner build --delete-conflicting-outputs` dans `shared`, `passager` et `chauffeur`, après `flutter gen-l10n` et avant l'analyse et les tests. Elle échoue si la génération modifie ou crée un fichier suivi par git : relancer la commande en local et committer le résultat. Tant qu'un paquet ne déclare pas `build_runner` dans son `pubspec.yaml`, l'étape le dit dans le journal et passe sans rien faire ; elle s'active d'elle-même dès la déclaration.
 
 Une modification de `pubspec.yaml` s'accompagne du `pubspec.lock` mis à jour par `flutter pub get`, committé dans la même pull request.
 
@@ -120,7 +183,7 @@ Le workflow `.github/workflows/mobile-captures.yml` capture l'écran d'accueil d
 | Fichier | App | Appareil |
 | --- | --- | --- |
 | `passager-android.png` | passager | émulateur Android 14, téléphone (`pixel_6`), portrait |
-| `chauffeur-android.png` | chauffeur | émulateur Android 14, tablette (`pixel_c`), paysage |
+| `chauffeur-android.png` | chauffeur | émulateur Android 14, téléphone (`pixel_6`), portrait |
 | `passager-ios.png` | passager | simulateur iPhone du runtime iOS le plus récent de la machine macOS |
 
 - **Lancer** : onglet *Actions* du dépôt, workflow « Mobile — captures d'écran », bouton *Run workflow*, puis choisir la branche. Avec `gh` : `gh workflow run mobile-captures.yml --ref <branche>`. Il se lance aussi seul sur une pull request qui modifie ce workflow ou `mobile/scripts/captures*`, et pas sur les autres pull requests mobiles (la tâche macOS compte 10 fois sur le quota de minutes).
@@ -128,12 +191,106 @@ Le workflow `.github/workflows/mobile-captures.yml` capture l'écran d'accueil d
 - **Langue** : français (langue de l'app sous Android, langue du simulateur sous iOS). Barre d'état figée à 12:00 quand l'appareil le permet.
 - La logique est dans `scripts/captures-android.sh` et `scripts/captures-ios.sh`, utilisables en local avec un émulateur ou un simulateur ouvert (usage en tête de chaque script). Les PNG sont contrôlés : non vides, signature PNG, orientation attendue.
 
+## Outillage (sans Flutter en local)
+
+Le workflow `.github/workflows/mobile-outillage.yml` fait à la place d'un poste équipé de Flutter ce qui ne peut pas se faire dans un conteneur sans Flutter, sans accès à pub.dev ni aux artefacts GitHub Actions. Il se lance à la main sur une branche de travail et committe le résultat sur cette branche.
+
+| Action | Ce que fait le workflow | Résultat sur la branche |
+| --- | --- | --- |
+| `dependances` | `flutter pub get` dans `shared`, `passager` et `chauffeur`, puis `dart run build_runner build --delete-conflicting-outputs` dans chaque paquet qui déclare `build_runner` | commit `chore(mobile): régénérer lock et code généré` : les `pubspec.lock` et les fichiers `*.g.dart` (`*.freezed.dart`, `*.drift.dart`) qui ont changé |
+| `captures` | mêmes captures que `mobile-captures.yml` (Android sur Linux, iOS sur macOS) | commit `docs(design): captures d'accueil …` : `docs/design/captures/<date>-<branche>/` (`/` de la branche remplacé par `-`) |
+
+Lancer, depuis n'importe quel poste avec `gh` (la branche cible est une entrée, le workflow lui-même vient toujours de `main`) :
+
+```sh
+gh workflow run mobile-outillage.yml -f branche=lot1/mobile-file-locale -f action=dependances
+gh workflow run mobile-outillage.yml -f branche=lot1/mobile-file-locale -f action=captures
+gh run list --workflow mobile-outillage.yml --limit 3     # suivre l'exécution
+git pull                                                  # récupérer le commit
+```
+
+Règles :
+
+- **Branches acceptées** : `lot*/…` et `tmp/…` seulement. `main`, toute branche protégée ou couverte par une règle de branche, et toute autre forme de nom sont refusées. Pas de poussée forcée : si la branche a avancé pendant l'exécution, la poussée est refusée, relancer.
+- **Un passage à la fois par branche** (file d'attente) ; ne pousse que si quelque chose a changé (sinon le résumé de l'exécution le dit).
+- **`dependances`** ne committe que `pubspec.lock` et les fichiers générés ; toute autre modification (par exemple de `pubspec.yaml`) fait échouer l'étape sans rien committer. Le `pubspec.yaml` modifié doit donc être poussé **avant** de lancer l'action.
+- **`captures`** : la tâche macOS (iOS) est la seule qui coûte cher (minutes macOS décomptées 10 fois sur le budget Actions) ; ne lancer qu'une fois les écrans prêts. Si la capture iOS échoue, les captures Android sont quand même committées.
+- Le commit est signé du nom `Moustapha <moustapha@africa.blue-interaction.com>`. Aucun secret n'est utilisé ; seule la permission `contents: write` est donnée, aux deux tâches qui poussent.
+- **La CI de la pull request ne se relance pas toute seule** : une poussée faite avec le jeton du workflow ne déclenche pas les autres workflows (règle de GitHub). Après le commit, relancer la CI par une poussée (`git commit --allow-empty -m "chore: relancer la CI" && git push`) ou par `gh workflow run mobile.yml --ref <branche>`, puis demander `@codex review` sur le nouveau commit de tête.
+- Le workflow n'est déclenchable qu'une fois présent sur `main` : GitHub n'ouvre `workflow_dispatch` que pour les fichiers de la branche par défaut. Les modifications de ce fichier se testent donc après fusion.
+
+## Client d'API (`mobile/shared/lib/src/api/`)
+
+- **https obligatoire.** Hors mode debug, `ApiConfig.fromEnvironment()` refuse au
+  démarrage une `FIDJU_API_BASE_URL` absente ou qui n'est pas en `https`
+  (`ApiConfigException`, sans repli). En debug, `http` n'est admis que vers
+  `10.0.2.2`, `localhost` ou `127.0.0.1`. `ApiClient` ne joint `Authorization:
+  Bearer` que dans ces cas, et ne suit aucune redirection.
+- **Clés d'idempotence.** Une clé fournie par l'appelant doit venir de
+  `IdempotencyKey.generate()` (UUID v4) : jamais composée d'un numéro ou d'un
+  identifiant. `verifyOtp` n'en porte pas et ne passe jamais par la file locale ;
+  la file ne conserve ni code OTP ni jeton.
+- **Journaux.** Ne jamais journaliser ni envoyer à un outil de rapport de
+  plantage `detail`, `title` ni `errors[].message` (texte du serveur) : l'écran
+  affiche le texte traduit qui correspond au `code`.
+- **Adresses.** Aucune donnée personnelle (numéro, position) dans les paramètres
+  d'adresse : elle va dans le corps de la requête.
+- **Android.** `INTERNET` est déclarée dans le manifeste principal des deux apps,
+  avec une `network_security_config` qui interdit le trafic en clair (défense
+  complémentaire : elle ne couvre pas `dart:io`).
+## Session et jetons (`mobile/shared/lib/src/session/`)
+
+Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
+`SessionController` et du stockage sécurisé.
+
+- **Stockage** : `SecureTokenStore` sur `flutter_secure_storage` (Android
+  Keystore, trousseau iOS, accessible après le premier déverrouillage et sans
+  sauvegarde). Deux entrées seulement : les jetons (avec leurs heures d'expiration
+  et l'identifiant `sub` de l'utilisateur) et le dernier utilisateur connu ; les écritures passent par une file (un effacement demandé pendant une écriture passe après elle). Jamais
+  dans drift, `shared_preferences` ni un fichier (un test lit les sources pour le
+  vérifier).
+- **Contrôleur** : `sessionControllerProvider` (`AsyncNotifier<SessionState>`,
+  écrit à la main : `shared` ne déclare pas `riverpod_generator`). États
+  `SessionSignedOut`, `SessionSignedIn` (utilisateur, expiration, aucun jeton),
+  `SessionExpired(reason)` ; la session est relue au démarrage. `signIn(SessionGrant)`
+  est appelée par les connexions (passager : code SMS ; chauffeur : Keycloak) ;
+  `signOut()` efface les jetons de l'appareil d'abord, appelle ensuite la fin de
+  session de Keycloak (au mieux, jamais mise en file), puis prévient les écouteurs.
+  Les transitions (connexion, déconnexion, fin de session) passent l'une après
+  l'autre : une connexion lancée pendant une déconnexion attend la fin de son
+  nettoyage (un Keycloak qui ne répond pas la retarde de 5 s au plus).
+- **Écouteurs** : `UserScopeListener` (`onUserChanged`, `onSessionExpired`),
+  fournis par `userScopeListenersProvider` ; la file locale (mission 4) s'y inscrit.
+  Au changement de compte, `onUserChanged` est appelé **avant** l'ouverture de la
+  session ; s'il échoue, la connexion échoue. À l'expiration, seul `onSessionExpired`
+  est appelé : rien n'est purgé.
+- **Renouvellement** : interface `TokenRefresher`, que chaque app branche par
+  `tokenRefresherProvider`. `PublicClientTokenRefresher` (app passager) poste
+  `grant_type=refresh_token` sur le point de jeton de l'émetteur
+  `--dart-define=FIDJU_KEYCLOAK_ISSUER=<adresse du royaume>` (https obligatoire hors
+  debug, comme `FIDJU_API_BASE_URL`). L'app chauffeur n'en reçoit pas ici (client
+  confidentiel de la tablette, ADR 0040). Un seul renouvellement à la fois ; le
+  jeton d'accès est renouvelé quand il expire dans moins de `SessionConfig.refreshMargin`
+  (60 s par défaut) ; le nouveau jeton de renouvellement remplace l'ancien. Refus
+  (`invalid_grant`) : session expirée ; panne passagère : session gardée.
+- **Requêtes** : `SessionAccessTokenSource` (à passer à `ApiClient(tokens: …)`) et
+  `SessionRequestRunner.run(() => api…)` : sur `401`, un renouvellement puis un seul
+  nouvel essai (même clé d'idempotence) ; un second `401` efface les jetons et
+  demande la reconnexion ; `403 ACCOUNT_DISABLED`, `TABLET_REVOKED` ou
+  `TABLET_IDENTITY_REQUIRED` effacent les jetons sans attendre. Une requête n'est jamais
+  rejouée, ni continuée, sous la session d'un autre utilisateur : l'enveloppe relève
+  l'époque de la session (`sessionEpoch`) et `SessionAccessTokenSource` refuse de
+  joindre un jeton d'une autre époque (`SessionChanged`). Les routes
+  d'authentification (`requestOtp`, `verifyOtp`) ne passent pas par cette enveloppe.
+- **Garde** : `SessionGuard(signInLocation: '/connexion', isProtected: …).call`
+  dans `guards`, `refreshOn: sessionRefresh`, puis `guard.followSession(ref, router)` (go_router ne relance pas les gardes sur un écran ouvert par `push` : cet appel ramène à la connexion, par `go`, quand la session est perdue). Elle n'agit que sur les routes que
+  l'app désigne par `isProtected` (ADR 0061, point 3 : l'app passager n'en désigne
+  aucune avant « Commander » ; l'app chauffeur protège tout sauf « /connexion »).
+
 ## Traductions
 
-- Fichiers ARB dans `lib/l10n/` de chaque app : `app_fr.arb` (modèle) et `app_wo.arb`. Configuration dans `l10n.yaml`.
+- Français seul (ADR 0057) : un seul fichier ARB dans `lib/l10n/` de chaque app, `app_fr.arb` (modèle). Configuration dans `l10n.yaml`. Aucun fichier `wo`, aucune bascule de langue.
 - Aucun texte d'interface en dur : toujours une clé ARB, lue par `AppLocalizations.of(context)`.
-- Tout texte wolof porte la mention « À relire par un locuteur natif » dans sa description ARB, tant qu'il n'a pas été relu.
-- Flutter ne traduit pas ses propres textes (boutons système, accessibilité) en wolof : `fidju_shared` fournit des délégués qui reprennent alors les textes français du framework.
 
 ## Police
 

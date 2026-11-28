@@ -22,7 +22,13 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * <p>Le champ {@code detail} est un texte fixe du module, jamais le message d'une exception technique. Les refus
  * d'accès (401, 403) sont rendus par la sécurité du cœur ({@code sn.fidju.account.security}).
  */
-@RestControllerAdvice(assignableTypes = {ShiftController.class, PlannedShiftController.class})
+@RestControllerAdvice(
+        assignableTypes = {
+            ShiftController.class,
+            PlannedShiftController.class,
+            DriverListController.class,
+            CashHandoverController.class
+        })
 class DriverProblemHandler {
 
     @ExceptionHandler(DriverException.class)

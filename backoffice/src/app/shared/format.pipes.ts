@@ -41,11 +41,16 @@ export class DakarDateTimePipe implements PipeTransform {
   }
 }
 
+/** Entier avec séparateur des milliers à la française ; chaîne vide pour une valeur absente. */
+export function formatInteger(value: number | null | undefined): string {
+  return value === null || value === undefined ? '' : INTEGER.format(value);
+}
+
 /** Entier avec séparateur des milliers à la française (espace insécable fine). */
 @Pipe({ name: 'fjInteger' })
 export class IntegerPipe implements PipeTransform {
   transform(value: number | null | undefined): string {
-    return value === null || value === undefined ? '' : INTEGER.format(value);
+    return formatInteger(value);
   }
 }
 

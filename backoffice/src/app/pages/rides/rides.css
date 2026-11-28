@@ -19,7 +19,14 @@
   font-weight: 700;
 }
 
-.page-intro {
+/* Introduction, puis mode des mises à jour (mêmes marges et couleur). Mode : badge de la liste
+   (`.badge`), « En direct » aux couleurs de « Payée » (blanc sur vert, 5,4:1), « Relecture
+   toutes les 30 s » à celles de la demande sans chauffeur (#6E5200 sur jaune clair, 6,6:1),
+   « Connexion au direct… » à celles de « Terminée » (noir sur blanc, contour noir) ; disposition et
+   couleurs du mode dans `styles.css` (`.page-mode`, `.mode-*`), communes avec « Flotte en
+   direct ». */
+.page-intro,
+.page-mode {
   margin: 8px 0 0;
   max-width: 720px;
   color: var(--fj-text-muted);
@@ -136,7 +143,7 @@
   font-weight: 600;
 }
 
-/* Résumé de la dernière lecture et bouton « Actualiser » : pas de mise à jour en direct. */
+/* Résumé de la dernière lecture et bouton « Actualiser » (relecture toutes les 30 s). */
 .refresh {
   display: flex;
   align-items: center;
@@ -148,6 +155,33 @@
   color: var(--fj-text-secondary);
   font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.read-at p {
+  margin: 0;
+}
+
+/* Relecture automatique suspendue, ou échouée. La place de la note (deux lignes, la longueur
+   des deux textes à 1280 px) est réservée même sans note : l'en-tête du bloc garde la même
+   hauteur, et les filtres et le tableau ne bougent pas quand elle apparaît ou disparaît. Une
+   note plus longue (police agrandie) agrandit la zone au lieu d'être coupée. */
+.read-at-note-slot {
+  min-height: 2lh;
+  margin-top: 2px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.read-at-note {
+  max-width: 420px;
+  margin-left: auto;
+}
+
+/* Avertissement : liste peut-être dépassée (texte #6E5200 sur fond clair, AA). */
+.read-at-warning {
+  color: var(--fj-on-yellow-light);
+  font-weight: 600;
 }
 
 .filters {
@@ -186,10 +220,11 @@
 }
 
 /* Trajet sur deux lignes (départ, puis destination), pour garder le tableau dans 1280 px :
-   176 px laissent la place à une course « Opérateur » avec nom et numéro du client, sans
-   couper le prix (« 500 FCFA »). */
+   148 px laissent la place au statut sur une ligne (« Recherche d'un chauffeur ») et à une
+   course « Opérateur » avec nom et numéro du client, sans couper le prix (« 500 FCFA »). Un
+   lieu plus long passe à la ligne. */
 .table .place {
-  min-width: 176px;
+  min-width: 148px;
   max-width: 200px;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -212,19 +247,9 @@
   color: var(--fj-text-secondary);
 }
 
-/* Statut : un libellé long (« Recherche d'un chauffeur ») passe sur deux lignes, pour laisser
-   la largeur au trajet à 1280 px. */
-.table .status-cell {
-  min-width: 124px;
-  max-width: 140px;
-  white-space: normal;
-}
-
-.status-cell .badge {
-  border-radius: 12px;
-  line-height: 1.3;
-  white-space: normal;
-}
+/* Statut (`.status-cell`) : le badge tient sur une ligne, même le plus long (« Recherche d'un
+   chauffeur ») à 1280 px ; la colonne prend la largeur du badge. La cellule est sans retour à la
+   ligne par la règle commune `.table td` (`white-space: nowrap`), sans règle propre. */
 
 /* Statuts de course : couleurs de la charte (pastilles de statut), contrastes AA vérifiés. */
 .status-DEMANDEE,
@@ -290,4 +315,32 @@
   display: flex;
   justify-content: center;
   margin-top: 14px;
+}
+
+/* « Annuler la course » sous le statut (charte §5, lien) : zone de 48 px, alignée à gauche. */
+.cancel-link {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 2px;
+  padding: 0;
+  white-space: nowrap;
+}
+
+/* En-tête de ligne qui reçoit le focus après une annulation : contour visible. */
+.table th[tabindex='-1']:focus {
+  outline: 3px solid var(--fj-black);
+  outline-offset: -3px;
+}
+
+/* Date de la course, qui ouvre son détail (charte §5, lien) : zone de 48 px, alignée à gauche. */
+.detail-link {
+  justify-content: flex-start;
+  padding: 0;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Mention d'anonymisation sous la date : style secondaire, malgré l'en-tête de ligne en gras. */
+.anonymized-since {
+  font-weight: 400;
 }

@@ -21,6 +21,10 @@ import { BackofficeRole } from '../../auth/roles';
 import { dakarDayStartUtc, durationParts } from '../../shared/dakar-time';
 import { ErrorAlert } from '../../shared/error-alert';
 import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
+import { DriversList } from './drivers/drivers-list';
+import { PlannedShifts } from './planning/planned-shifts';
+import { PLANNED_SHIFT_ROLES } from './planning/planning-format';
+import { BackHome } from '../../shared/back-home';
 
 /** Rôles du contrat (`x-roles`) de `listShifts`. */
 export const SHIFT_READ_ROLES: readonly BackofficeRole[] = ['OPERATOR', 'FLEET_MANAGER', 'ADMIN'];
@@ -64,10 +68,25 @@ type PeriodError = 'invalidFrom' | 'invalidTo' | 'toBeforeFrom';
  * « Chauffeurs et services », partie services (L1-DRV-01, partie 2) : liste des services ouverts
  * et fermés, filtrée par statut, véhicule et période, page par page. Lecture seule. Le chauffeur
  * est désigné par son identifiant (`driverId`, seul champ de `Shift` sur le chauffeur).
+ *
+ * Au-dessus, le planning des services (L1-DRV-04), montré au seul gestionnaire de flotte et à
+ * l'administrateur (`x-roles` des créneaux planifiés) : l'opérateur ne voit que les services.
+ *
+ * En dessous, la liste des chauffeurs et de leur disponibilité (`DriversList`, L1-DSP-02), note
+ * moyenne comprise pour le gestionnaire de flotte et l'administrateur seulement.
  */
 @Component({
   selector: 'fj-drivers-shifts',
-  imports: [TranslatePipe, ReactiveFormsModule, DakarDateTimePipe, IntegerPipe, ErrorAlert],
+  imports: [
+    BackHome,
+    TranslatePipe,
+    ReactiveFormsModule,
+    DakarDateTimePipe,
+    IntegerPipe,
+    ErrorAlert,
+    PlannedShifts,
+    DriversList,
+  ],
   templateUrl: './drivers-shifts.html',
   styleUrl: './drivers-shifts.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -103,6 +122,9 @@ export class DriversShifts implements OnInit {
   });
 
   protected readonly errorKey = errorMessageKey;
+
+  /** Planning des services : gestionnaire de flotte et administrateur seulement. */
+  protected readonly canPlan = computed(() => this.auth.hasAnyRole(PLANNED_SHIFT_ROLES));
 
   ngOnInit(): void {
     this.loadVehicles();

@@ -9,7 +9,6 @@
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>fr</string>
-		<string>wo</string>
 	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Passager</string>
@@ -19,6 +18,8 @@
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>CFBundleName</key>
 	<string>passager</string>
 	<key>CFBundlePackageType</key>

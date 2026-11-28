@@ -44,7 +44,8 @@ final class KeycloakRoleConverter implements Converter<Jwt, Collection<GrantedAu
                 .toList();
     }
 
-    private static List<String> realmRoles(Jwt jwt) {
+    /** Rôles de royaume portés par le jeton, avant tout filtrage par le client émetteur. */
+    static List<String> realmRoles(Jwt jwt) {
         Object realmAccess = jwt.getClaims().get(REALM_ACCESS_CLAIM);
         if (!(realmAccess instanceof Map<?, ?> map) || !(map.get(ROLES_KEY) instanceof Collection<?> roles)) {
             return List.of();

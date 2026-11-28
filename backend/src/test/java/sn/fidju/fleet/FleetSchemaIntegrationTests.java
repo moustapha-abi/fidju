@@ -42,9 +42,12 @@ class FleetSchemaIntegrationTests {
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
+        jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.vehicles");
     }
 
@@ -80,6 +83,28 @@ class FleetSchemaIntegrationTests {
                 .hasMessageContaining("permission denied");
         assertThatThrownBy(() -> jdbc.execute("ALTER TABLE fidju.vehicles ADD COLUMN intrus integer"))
                 .isInstanceOf(DataAccessException.class);
+    }
+
+    /** V19 (ADR 0040, point 9) : une révocation se pose une fois, puis ne s'efface ni ne se réécrit, même en SQL. */
+    @Test
+    void aRevocationIsFinalEvenForTheAppRole() {
+        insertTablet(T1, "350000000000001");
+        assertThat(jdbc.queryForObject("SELECT revoked_at FROM fidju.tablets WHERE id = ?", Timestamp.class, T1))
+                .isNull();
+
+        jdbc.update("UPDATE fidju.tablets SET revoked_at = '2026-11-02T08:30:00Z' WHERE id = ?", T1);
+        // Les autres colonnes restent modifiables.
+        jdbc.update("UPDATE fidju.tablets SET app_version = '1.2.0' WHERE id = ?", T1);
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE fidju.tablets SET revoked_at = NULL WHERE id = ?", T1))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("UPDATE fidju.tablets SET revoked_at = now() WHERE id = ?", T1))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(jdbc.queryForObject("SELECT revoked_at FROM fidju.tablets WHERE id = ?", Timestamp.class, T1)
+                        .toInstant())
+                .isEqualTo(Instant.parse("2026-11-02T08:30:00Z"));
+        // Une ligne révoquée reste supprimable (aucune route ne le fait ; les tests vident la table).
+        jdbc.update("DELETE FROM fidju.tablets WHERE id = ?", T1);
     }
 
     @Test

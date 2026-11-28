@@ -1,9 +1,53 @@
 /**
  * Module Sécurité : bouton d'alerte, notation, signalements.
  *
- * <p>Squelette du lot 0 : aucune fonction métier pour l'instant.
+ * <p>Réalisé : déclenchement d'une alerte de sécurité par le passager ou le chauffeur d'une course active
+ * ({@code POST /api/v1/safety/alerts}, {@code triggerSafetyAlert}, L1-SAF-01, partie 1, issue #291). Le module porte la
+ * route et la règle (course {@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE}, appelant passager de la course ou
+ * chauffeur attribué), l'idempotence ({@code safety_idempotent_requests}, migration V31, conservation de 30 jours) ; il
+ * ne tient pas le registre des alertes : l'alerte {@code SAFETY} est créée dans le module Suivi, qui la publie sur
+ * {@code /topic/alerts}, la sert à {@code listAlerts} et {@code getAlert} et reçoit son accusé de réception.
+ *
+ * <p>Réalisé aussi : notation d'une course par son passager et par son chauffeur ({@code POST /api/v1/safety/ratings},
+ * {@code rateRide}, L1-SAF-02, partie 1, issue #421 ; table {@code ratings}, migration V42). Le passager note le chauffeur
+ * attribué, le chauffeur attribué note le passager, une fois par auteur et par course, une fois la course {@code TERMINEE}
+ * ou {@code PAYEE} ; l'idempotence réutilise {@code safety_idempotent_requests} ; l'heure est celle du serveur. Le module
+ * implémente la SPI {@link sn.fidju.driver.DriverRatingProvider} du module Chauffeurs ({@code DriverRatingTotals}) : pour
+ * un chauffeur et une fenêtre, le nombre et la somme des notes reçues des passagers, rien d'autre ; la fenêtre, le seuil
+ * et l'arrondi (ADR 0033) sont appliqués par le module Chauffeurs. Durée de conservation des notes :
+ * {@code fidju.safety.ratings.retention} (12 mois), comparée à la fenêtre au démarrage ({@code SafetyRatingRetention}).
+ *
+ * <p>Dépend, par leur API publique seulement ({@code docs/conception/evenements-modules.md}, section 2), du module Courses
+ * ({@link sn.fidju.ride.RideQueries#findParties} : statut, passager, chauffeur, véhicule de la course), du module Suivi
+ * ({@link sn.fidju.tracking.AlertRegistry#openSafetyAlert}) et du module Comptes (rôles du contrat), du module Chauffeurs
+ * (SPI {@link sn.fidju.driver.DriverRatingProvider} et règle {@link sn.fidju.driver.DriverRatingPolicy}) ; du paquet technique
+ * partagé (tablette appelante, identifiants). Contrôleur, service, règles, idempotence et corps de requête restent en
+ * visibilité package.
+ *
+ * <p>Minimisation (issue #59, constat C25) : l'alerte ne porte que des identifiants de compte et le prénom du passager,
+ * relu dans l'annuaire à chaque lecture ; aucun nom de famille, aucun numéro ; la position est celle que l'appareil
+ * envoie au déclenchement (la position suivie ensuite est celle de la tablette) ; les journaux ne montrent ni position,
+ * ni nom, ni numéro.
+ *
+ * <p>Réalisé aussi : paramètres d'escalade des alertes ({@code GET} et {@code PUT /api/v1/admin/safety/settings},
+ * {@code getSafetySettings}, {@code updateSafetySettings}, L1-SAF-01, partie 2b-1 ; tables
+ * {@code safety_escalation_settings} et {@code safety_escalation_settings_changes}, migration V46). Délai sans accusé
+ * de réception et de 1 à 3 numéros destinataires, sans doublon, remplacés ensemble ; {@code 404 SAFETY_SETTINGS_NOT_SET}
+ * tant que rien n'est saisi, aucune valeur par défaut ; lecture pour {@code OPERATOR} et {@code ADMIN}, modification
+ * pour {@code ADMIN} seul ; journal de chaque modification (auteur, heure UTC, délais, nombres de numéros, numéros
+ * masqués seulement), exposé par aucune route ; idempotence facultative par {@code Idempotency-Key}. Les numéros sont
+ * une donnée personnelle : jamais en clair dans un journal, un message d'erreur ou le journal des modifications. Le
+ * module en offre la lecture à la suite, {@link sn.fidju.safety.SafetyEscalationSettingsService#current()}, que rien
+ * n'utilise encore.
+ *
+ * <p>Pas encore (parties suivantes de L1-SAF-01 et questions ouvertes de l'issue #291) : SMS d'escalade en l'absence
+ * d'accusé de réception (partie 2b-2 : échéance, planification, envoi), compte rendu structuré de l'alerte, durée de
+ * conservation des alertes {@code SAFETY} ;
+ * signalement ({@code reportRideIssue}) ; purge nocturne des notes à 12 mois ; {@code PassengerRatingProvider}.
  */
-@ApplicationModule(displayName = "Sécurité")
+@ApplicationModule(
+        displayName = "Sécurité",
+        allowedDependencies = {"shared", "account", "driver", "ride", "tracking"})
 package sn.fidju.safety;
 
 import org.springframework.modulith.ApplicationModule;

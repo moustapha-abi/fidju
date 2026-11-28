@@ -48,6 +48,71 @@ final class ProblemResponses implements AuthenticationEntryPoint, AccessDeniedHa
                 "Le rôle de l'appelant ne permet pas cette opération.");
     }
 
+    /**
+     * Refus {@code 403} d'un contrôle d'entrée d'un jeton {@code DRIVER} ou {@code TABLET} ({@link CallingTabletFilter}),
+     * au même format, avec le code du contrat. Le détail est fixe pour chaque code : il ne recopie rien du jeton.
+     */
+    void tabletRefusal(HttpServletRequest request, HttpServletResponse response, TabletRefusal refusal)
+            throws IOException {
+        write(request, response, HttpStatus.FORBIDDEN, refusal.slug(), refusal.title(), refusal.name(),
+                refusal.detail());
+    }
+
+    /**
+     * Refus {@code 429 RATE_LIMITED} d'un appel sans compte qui dépasse la limite de débit ({@link AnonymousAccessFilter}),
+     * avec l'en-tête {@code Retry-After} en secondes. Le détail est fixe : il ne dit ni l'adresse ni le compteur en cause.
+     */
+    void rateLimited(HttpServletRequest request, HttpServletResponse response, long retryAfterSeconds)
+            throws IOException {
+        if (response.isCommitted()) {
+            return;
+        }
+        response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(retryAfterSeconds));
+        write(request, response, HttpStatus.TOO_MANY_REQUESTS, "rate-limited", "Trop de requêtes", "RATE_LIMITED",
+                "Trop de requêtes sans compte : réessayer après le délai indiqué par Retry-After.");
+    }
+
+    /** Refus {@code 403 ACCOUNT_DISABLED} du jeton d'un compte désactivé ({@link DisabledAccountFilter}). */
+    void accountDisabled(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        write(request, response, HttpStatus.FORBIDDEN, "account-disabled", "Compte désactivé", "ACCOUNT_DISABLED",
+                "Ce compte est désactivé.");
+    }
+
+    /** Refus des contrôles d'entrée des jetons {@code DRIVER} et {@code TABLET} (contrat 3.2.0, codes d'erreur). */
+    enum TabletRefusal {
+        /** Rôle non admis selon le flux du jeton (point 1 des contrôles). */
+        FORBIDDEN("forbidden", "Accès refusé", "Le rôle de l'appelant ne permet pas cette opération."),
+        /** Jeton qui n'identifie aucune tablette de la flotte (point 2). */
+        TABLET_IDENTITY_REQUIRED(
+                "tablet-identity-required",
+                "Tablette non identifiée",
+                "Le jeton n'identifie aucune tablette de la flotte."),
+        /** Jeton émis par le client d'une tablette révoquée (point 3). */
+        TABLET_REVOKED("tablet-revoked", "Tablette révoquée", "Cette tablette est révoquée.");
+
+        private final String slug;
+        private final String title;
+        private final String detail;
+
+        TabletRefusal(String slug, String title, String detail) {
+            this.slug = slug;
+            this.title = title;
+            this.detail = detail;
+        }
+
+        String slug() {
+            return slug;
+        }
+
+        String title() {
+            return title;
+        }
+
+        String detail() {
+            return detail;
+        }
+    }
+
     private void write(
             HttpServletRequest request,
             HttpServletResponse response,

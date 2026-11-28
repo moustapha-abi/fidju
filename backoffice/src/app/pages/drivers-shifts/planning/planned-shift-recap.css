@@ -1,0 +1,43 @@
+/*
+ * Récapitulatif d'un créneau (charte §5), dans les volets d'annulation et de modification :
+ * libellé à gauche, valeur en gras à droite.
+ */
+.recap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+}
+
+.recap-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.recap dt {
+  flex: 0 0 auto;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.recap dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+/* Note libre : texte courant, sur plusieurs lignes. */
+.recap-note dd {
+  font-weight: 400;
+  white-space: pre-line;
+}
+
+.recap-id {
+  font-size: 0.8rem;
+}

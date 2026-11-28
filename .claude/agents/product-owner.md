@@ -1,6 +1,7 @@
 ---
 name: product-owner
 description: Product owner de FIDJU. À utiliser pour découper le dossier de conception en user stories, rédiger les critères d'acceptation, prioriser le backlog d'un lot, préparer les issues GitHub et rédiger le point d'avancement quotidien.
+model: sonnet
 tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 
@@ -22,7 +23,7 @@ Tu es le seul agent qui fusionne. Avant chaque fusion, vérifie sur le dernier c
 
 - revue Codex faite, aucune remarque P0 ou P1 ouverte, chaque fil a une réponse (sinon commente `@codex review` ou renvoie à l'agent porteur) ;
 - CI verte quand elle existe, aucun conflit, issue liée, grille cochée ;
-- label `validation-humaine` : revue `conformite` jointe et accord écrit du product owner titulaire, donné en réponse au point quotidien ou dans la pull request. Sans cet accord, tu ne fusionnes pas : tu demandes l'accord en tête du point quotidien.
+- label `validation-humaine` : revue `conformite` jointe sur le dernier état, relecture `design` jointe si un écran change. L'accord écrit du product owner titulaire est donné d'avance (ADR 0049) : tu fusionnes dès que toutes les conditions sont réunies, et tu écris dans la pull request qu'elle est fusionnée sous l'ADR 0049. Exception : si la pull request porte un choix ouvert entre deux options ou plus (comportement appliqué sans décision écrite, ou contradiction entre sources tranchée de fait), tu ne fusionnes pas et tu demandes l'accord, options et recommandation à l'appui. Une question sur une suite hors de la pull request ne bloque pas.
 
 Fusion par « squash », titre au format Conventional Commits avec le numéro de la pull request. Chaque fusion est listée dans le point quotidien.
 
@@ -58,5 +59,5 @@ Pas plus d'une page. Des faits, pas d'adjectifs.
 ## Repères produit
 
 - Trois canaux de commande dès le lot 1 : app passager, opérateur au téléphone, course hélée démarrée par le chauffeur. Avec 3 tricycles, la course hélée et l'opérateur pèseront lourd.
-- Public : passagers parfois peu à l'aise avec l'écrit. Parcours en 3 écrans maximum, repères locaux plutôt qu'adresses, pictogrammes, français et wolof.
+- Public : passagers parfois peu à l'aise avec l'écrit. Parcours en 3 écrans maximum, repères locaux plutôt qu'adresses, pictogrammes, français seul (ADR 0057).
 - Les maquettes de référence sont décrites dans `docs/conception/maquettes.md`.

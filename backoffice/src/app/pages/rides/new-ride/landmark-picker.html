@@ -1,0 +1,115 @@
+@let id = ids();
+<button
+  #toggleButton
+  type="button"
+  class="btn btn-secondary btn-small landmark-toggle"
+  [attr.aria-expanded]="expanded()"
+  [attr.aria-controls]="expanded() ? id.panel : null"
+  [attr.data-testid]="role() + '-landmarks-toggle'"
+  (click)="toggle()"
+>
+  {{
+    (expanded() ? 'rides.new.landmarks.close' : 'rides.new.landmarks.open.' + role()) | translate
+  }}
+</button>
+
+@if (expanded()) {
+  <div
+    class="landmark-panel"
+    role="group"
+    [id]="id.panel"
+    [attr.aria-label]="'rides.new.landmarks.panel.' + role() | translate"
+    [attr.data-testid]="role() + '-landmarks'"
+    (keydown)="onPanelKeydown($event)"
+  >
+    <div class="field">
+      <label class="field-label" [for]="id.search">
+        {{ 'rides.new.landmarks.search' | translate }}
+      </label>
+      <input
+        #search
+        type="search"
+        class="field-input"
+        autocomplete="off"
+        spellcheck="false"
+        [id]="id.search"
+        [value]="query()"
+        [attr.aria-describedby]="catalog.state() === 'ready' ? id.help + ' ' + id.count : id.help"
+        (input)="onQuery($event)"
+        (keydown)="onSearchKeydown($event)"
+      />
+      <p class="field-help" [id]="id.help">{{ 'rides.new.landmarks.searchHelp' | translate }}</p>
+    </div>
+
+    @switch (catalog.state()) {
+      @case ('ready') {
+        <p class="landmark-count" role="status" [id]="id.count">
+          {{ countKey() | translate: { count: filtered().length, query: query().trim() } }}
+        </p>
+        @if (filtered().length > 0) {
+          <ul
+            class="landmark-list"
+            [id]="id.list"
+            [attr.aria-label]="'rides.new.landmarks.list.' + role() | translate"
+          >
+            @for (landmark of filtered(); track landmark.id; let i = $index) {
+              <li>
+                <button
+                  #option
+                  type="button"
+                  class="landmark-option"
+                  [attr.tabindex]="i === active() ? 0 : -1"
+                  (click)="choose(landmark)"
+                  (keydown)="onOptionKeydown($event, i)"
+                  (focus)="active.set(i)"
+                >
+                  <span class="landmark-name">{{ landmark.name }}</span>
+                  @if (landmark.neighborhood) {
+                    <span class="visually-hidden">, </span>
+                    <span class="landmark-neighborhood">{{ landmark.neighborhood }}</span>
+                  }
+                </button>
+              </li>
+            }
+          </ul>
+        }
+        @if (!catalog.complete()) {
+          <p class="field-help" data-testid="landmarks-incomplete">
+            {{
+              (catalog.stoppedBy() === 'cursor'
+                ? 'rides.new.landmarks.incompleteCursor'
+                : 'rides.new.landmarks.incomplete'
+              ) | translate
+            }}
+          </p>
+        }
+      }
+      @case ('failed') {
+        @if (catalog.error(); as failure) {
+          <fj-error-alert
+            [error]="failure"
+            [focusTarget]="false"
+            messageOverride="rides.new.landmarks.loadFailed"
+          />
+          <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
+      }
+      @default {
+        <div class="landmark-loading" role="status">
+          <span class="spinner landmark-spinner" aria-hidden="true"></span>
+          <p>{{ 'rides.new.landmarks.loading' | translate }}</p>
+        </div>
+      }
+    }
+
+    <p class="landmark-attribution" data-testid="landmarks-attribution">
+      {{ 'rides.new.landmarks.source' | translate }}
+      <a [href]="copyrightUrl" target="_blank" rel="noopener noreferrer"
+        >{{ 'zones.map.attribution' | translate
+        }}<span class="visually-hidden">{{ 'common.newTab' | translate }}</span></a
+      >
+    </p>
+  </div>
+}

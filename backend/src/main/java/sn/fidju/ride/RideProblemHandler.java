@@ -16,13 +16,15 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 /**
  * Erreurs des routes du module au format Problem Details (RFC 9457), type {@code application/problem+json}, avec le
  * champ {@code code} du contrat. Les refus métier de {@code createHailedRide} sont rendus (et mémorisés) par
- * {@link RideIdempotency} ; ici, les erreurs de lecture de la requête et les refus de {@code getRide}.
+ * {@link RideIdempotency} ; ici, les erreurs de lecture de la requête et les refus de {@code getRide}, des listes et de
+ * {@code listLandmarks} ({@link LandmarkController}).
  *
  * <p>Le champ {@code detail} est un texte fixe du module, jamais le message d'une exception technique, qui pourrait
  * recopier une coordonnée reçue. Les refus d'accès (401, 403) sont rendus par la sécurité du cœur
  * ({@code sn.fidju.account.security}).
  */
-@RestControllerAdvice(assignableTypes = RideController.class)
+@RestControllerAdvice(
+        assignableTypes = {RideController.class, OperatorDispatchController.class, LandmarkController.class})
 class RideProblemHandler {
 
     @ExceptionHandler(RideException.class)

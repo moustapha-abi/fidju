@@ -10,12 +10,17 @@
   "nav": {
     "label": "Menu principal",
     "fleet": "Flotte en direct",
+    "unassignedRides": "Demandes sans chauffeur",
     "rides": "Courses",
     "driversShifts": "Chauffeurs et services",
     "cash": "Caisse",
     "vehiclesTablets": "Véhicules et tablettes",
     "pricingZones": "Tarifs et zones",
-    "support": "Support"
+    "dispatchSettings": "Réglages d'attribution",
+    "paymentSettings": "Paramètres de paiement",
+    "safetySettings": "Paramètres d'escalade des alertes",
+    "support": "Support",
+    "accounts": "Comptes"
   },
   "roles": {
     "OPERATOR": "Opérateur d'exploitation",
@@ -33,12 +38,16 @@
     "rolesLabel": "Vos rôles",
     "error": {
       "title": "La connexion n'a pas abouti",
-      "message": "La page de connexion n'a pas validé votre connexion, ou sa réponse n'a pas pu être vérifiée. Réessayez ; si le problème continue, prévenez l'administrateur.",
+      "message": "La page de connexion n'a pas validé votre connexion, ou sa réponse n'a pas pu être vérifiée. Réessayez\u00a0; si le problème continue, prévenez l'administrateur.",
       "retry": "Réessayer la connexion"
     },
     "signedOut": {
       "title": "Vous êtes déconnecté",
       "message": "La session du back-office est fermée sur ce navigateur."
+    },
+    "disabled": {
+      "title": "Compte désactivé",
+      "reconnect": "Se reconnecter"
     },
     "expired": {
       "title": "Votre session a expiré",
@@ -49,7 +58,6 @@
   "accessDenied": {
     "title": "Accès refusé",
     "pageMessage": "Votre compte n'a pas accès à cet écran.",
-    "backHome": "Retour à la flotte en direct",
     "noRoleMessage": "Votre compte est bien connecté, mais il n'a aucun rôle du back-office (opérateur d'exploitation, gestionnaire de flotte, support client ou administrateur).",
     "noRoleHelp": "Demandez à un administrateur de FIDJU de vous attribuer le rôle prévu, puis reconnectez-vous."
   },
@@ -59,8 +67,10 @@
     "save": "Enregistrer",
     "saving": "Enregistrement en cours…",
     "retry": "Réessayer",
+    "backHome": "Retour à l'accueil",
     "edit": "Modifier",
-    "actions": "Actions"
+    "actions": "Actions",
+    "newTab": " (nouvel onglet)"
   },
   "drawer": {
     "announce": {
@@ -75,11 +85,16 @@
     "imei": "L'IMEI compte exactement 15 chiffres.",
     "invalid": "Valeur invalide.",
     "optional": "(facultatif)",
+    "optionalFeminine": "(facultative)",
     "unchanged": "Aucune modification à enregistrer.",
     "chooseVehicle": "Choisissez un véhicule.",
     "tooLarge": "Ce nombre est trop grand.",
     "day": "Saisissez une date valide.",
-    "phone": "Saisissez les 9 chiffres du numéro, sans l'indicatif +221."
+    "dateTime": "Saisissez une date et une heure valides.",
+    "phone": "Saisissez les 9 chiffres du numéro, sans l'indicatif +221.",
+    "endBeforeStart": "La fin doit être après le début.",
+    "email": "Saisissez une adresse de courriel valide, avec une arobase et sans espace.",
+    "edgeSpaces": "Retirez les espaces au début et à la fin."
   },
   "errors": {
     "network": "Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.",
@@ -91,23 +106,35 @@
     "conflict": "Cette action est en conflit avec l'état actuel. Rechargez la page, puis réessayez.",
     "requestInProgress": "La demande précédente est encore en cours de traitement. Réessayez dans un instant.",
     "rateLimited": "Trop de demandes en peu de temps. Patientez un instant, puis réessayez.",
-    "server": "Le serveur a rencontré une erreur. Réessayez ; si le problème continue, prévenez l'administrateur.",
+    "server": "Le serveur a rencontré une erreur. Réessayez\u00a0; si le problème continue, prévenez l'administrateur.",
     "plateAlreadyExists": "Cette immatriculation est déjà enregistrée.",
     "imeiAlreadyExists": "Cet IMEI est déjà enregistré.",
-    "tabletAlreadyAssociated": "Cette tablette est déjà associée à un autre véhicule : dissociez-la d'abord.",
+    "tabletAlreadyAssociated": "Cette tablette est déjà associée à un autre véhicule\u00a0: dissociez-la d'abord.",
     "tabletNotAssociated": "Cette tablette n'est associée à aucun véhicule.",
-    "vehicleInShift": "Ce véhicule est en service : la modification est refusée jusqu'à la fermeture du service.",
-    "trace": "Référence pour le support : {{traceId}}",
-    "fieldError": "{{field}} : {{message}}",
+    "tabletRevokedNotAssignable": "Cette tablette a été révoquée\u00a0: elle ne peut plus être associée à aucun véhicule. Fermez ce volet et associez une autre tablette.",
+    "vehicleInShift": "Ce véhicule est en service\u00a0: la modification est refusée jusqu'à la fermeture du service.",
+    "trace": "Référence pour le support\u00a0: {{traceId}}",
+    "fieldError": "{{field}}\u00a0: {{message}}",
     "vehicleNotAvailable": "Ce véhicule n'est pas disponible pour cette action. Rechargez la page pour voir son statut.",
-    "zoneGeometryInvalid": "Le serveur a refusé ce contour : il se croise, un côté en touche un autre ou il n'a pas de surface. Corrigez le tracé, puis réessayez.",
-    "invalidPhoneNumber": "Le serveur a refusé ce numéro : ce n'est pas un numéro sénégalais valide. Vérifiez-le avec le client.",
+    "zoneGeometryInvalid": "Le serveur a refusé ce contour\u00a0: il se croise, un côté en touche un autre ou il n'a pas de surface. Corrigez le tracé, puis réessayez.",
+    "invalidPhoneNumber": "Le serveur a refusé ce numéro\u00a0: ce n'est pas un numéro sénégalais valide. Vérifiez-le avec le client.",
     "outsideServiceArea": "Le départ ou la destination est hors de la zone de service. Placez les deux lieux dans la zone, puis réessayez.",
-    "estimateExpired": "Le tarif affiché n'est plus valable (délai dépassé ou tarif modifié). Affichez à nouveau le tarif, annoncez-le au client, puis créez la course."
+    "estimateExpired": "Le tarif affiché n'est plus valable (délai dépassé ou tarif modifié). Affichez à nouveau le tarif, annoncez-le au client, puis créez la course.",
+    "odometerInvalid": "Ce kilométrage est inférieur au dernier relevé du véhicule. Vérifiez le compteur, puis corrigez la saisie.",
+    "odometerReadingAlreadyInvalidated": "Ce relevé de kilométrage a déjà été invalidé par une correction.",
+    "maintenancePlanNotApplicable": "Ce plan ne s'applique plus à cet entretien\u00a0: il est désactivé, déjà réalisé ou d'un autre véhicule. Choisissez un autre plan ou aucun.",
+    "rideNotCancellable": "Cette course ne peut plus être annulée\u00a0: elle a déjà été prise en charge, terminée ou annulée. Son statut à jour est affiché ci-dessus.",
+    "rideNotAwaitingOperator": "Cette course n'attend plus d'attribution\u00a0: elle a déjà été attribuée, annulée ou modifiée entre-temps. Actualisez la liste.",
+    "driverNotAvailable": "Ce chauffeur n'est pas disponible pour cette action\u00a0: il est hors service, occupé ou désactivé.",
+    "plannedShiftConflict": "Ce créneau chevauche un autre créneau du même chauffeur ou du même véhicule. Fermez le volet pour consulter le planning, puis changez l'horaire, le chauffeur ou le véhicule.",
+    "plannedShiftNotEditable": "Ce créneau ne peut plus être annulé ni modifié\u00a0: il a commencé, un service y est rattaché ou il est déjà annulé. Son statut à jour est affiché ci-dessus.",
+    "plannedShiftStartInPast": "Le début du créneau est déjà passé à l'heure du serveur. Choisissez un début à venir.",
+    "cashHandoverAlreadyValidated": "Cette remise de caisse a déjà été validée\u00a0: une remise ne se valide qu'une fois.",
+    "discrepancyCommentRequired": "Le serveur constate un écart entre le montant remis et le montant attendu\u00a0: un commentaire est obligatoire. Vérifiez le montant attendu, ajoutez un commentaire, puis réessayez."
   },
   "fleet": {
     "intro": "Les tricycles du pilote et la tablette fixée sur chacun. Une tablette n'est associée qu'à un seul véhicule à la fois.",
-    "readOnly": "Lecture seule : seuls le gestionnaire de flotte et l'administrateur enregistrent ou modifient les véhicules et les tablettes.",
+    "readOnly": "Lecture seule\u00a0: seuls le gestionnaire de flotte et l'administrateur enregistrent ou modifient les véhicules et les tablettes.",
     "status": {
       "ACTIVE": "Actif",
       "MAINTENANCE": "En entretien",
@@ -118,7 +145,7 @@
       "add": "Ajouter un véhicule",
       "loading": "Chargement des véhicules…",
       "empty": "Aucun véhicule enregistré pour l'instant.",
-      "emptyHelp": "Ajoutez les tricycles du pilote avec « Ajouter un véhicule ».",
+      "emptyHelp": "Ajoutez les tricycles du pilote avec «\u00a0Ajouter un véhicule\u00a0».",
       "caption": "Véhicules de la flotte, triés par immatriculation",
       "editLabel": "Modifier le véhicule {{plate}}",
       "addTitle": "Ajouter un véhicule",
@@ -133,7 +160,7 @@
       "model": "Modèle",
       "seatCapacity": "Places passagers",
       "odometerKm": "Kilométrage",
-      "km": "{{km}} km",
+      "km": "{{km}}\u00a0km",
       "odometerHelp": "Kilométrage au compteur à l'enregistrement. Ensuite, il est relevé à chaque prise et fin de service.",
       "status": "Statut",
       "statusHelp": "Le passage en entretien ou la sortie de la flotte est refusé pendant un service ouvert sur ce véhicule.",
@@ -147,13 +174,15 @@
       "loading": "Chargement des tablettes…",
       "restricted": "La liste des tablettes est réservée au gestionnaire de flotte, au support client et à l'administrateur.",
       "empty": "Aucune tablette enregistrée pour l'instant.",
-      "emptyHelp": "Ajoutez chaque tablette avec « Ajouter une tablette », puis associez-la à son tricycle.",
+      "emptyHelp": "Ajoutez chaque tablette avec «\u00a0Ajouter une tablette\u00a0», puis associez-la à son tricycle.",
       "caption": "Tablettes embarquées, des plus récentes aux plus anciennes",
       "editLabel": "Modifier la tablette {{imei}}",
       "assign": "Associer",
       "assignLabel": "Associer la tablette {{imei}} à un véhicule",
       "unassign": "Dissocier",
       "unassignLabel": "Dissocier la tablette {{imei}} de son véhicule",
+      "revoke": "Révoquer",
+      "revokeLabel": "Révoquer la tablette {{imei}}",
       "addTitle": "Ajouter une tablette",
       "editTitle": "Modifier la tablette",
       "imeiSubtitle": "IMEI {{imei}}"
@@ -169,7 +198,22 @@
       "noVehicle": "Aucun",
       "vehicleAssociated": "Associée",
       "since": "depuis le {{date}}",
-      "createdAt": "Enregistrée le"
+      "createdAt": "Enregistrée le",
+      "revoked": "Révoquée",
+      "revokedOn": "le {{date}}"
+    },
+    "revocation": {
+      "title": "Révoquer la tablette",
+      "effect": "La révocation est définitive\u00a0: le serveur FIDJU refuse aussitôt toutes les connexions de cette tablette, et elle ne pourra plus être associée à un véhicule.",
+      "after": "L'appareil et ses données restent accessibles à qui le détient jusqu'à son effacement\u00a0: prévenez dès maintenant le technicien d'ABI pour qu'il désactive son accès et l'efface à distance.",
+      "afterAssociated": "La tablette reste associée au véhicule {{plate}}\u00a0: dissociez-la ensuite. L'appareil et ses données restent accessibles à qui le détient jusqu'à son effacement\u00a0: prévenez dès maintenant le technicien d'ABI pour qu'il désactive son accès, l'efface à distance et enrôle la tablette de rechange.",
+      "afterAssociatedUnknown": "La tablette reste associée à son véhicule\u00a0: dissociez-la ensuite. L'appareil et ses données restent accessibles à qui le détient jusqu'à son effacement\u00a0: prévenez dès maintenant le technicien d'ABI pour qu'il désactive son accès, l'efface à distance et enrôle la tablette de rechange.",
+      "keep": "Ne pas révoquer",
+      "confirm": "Révoquer définitivement",
+      "forbidden": "Votre compte n'a pas le droit de révoquer une tablette\u00a0: seuls le gestionnaire de flotte et l'administrateur le peuvent.",
+      "notFound": "Cette tablette n'existe plus dans la flotte\u00a0: la liste des tablettes est relue.",
+      "uncertain": "La révocation n'est peut-être pas enregistrée. Réessayez\u00a0; un nouvel essai ne révoque pas la tablette deux fois.",
+      "network": "Le serveur ne répond pas\u00a0: la révocation n'est peut-être pas enregistrée. Vérifiez la connexion, puis réessayez\u00a0; un nouvel essai ne révoque pas la tablette deux fois."
     },
     "association": {
       "assignTitle": "Associer à un véhicule",
@@ -178,13 +222,14 @@
       "choose": "Choisir un véhicule",
       "option": "{{plate}} · {{fleetNumber}} · {{status}}",
       "optionEquipped": "{{plate}} · {{fleetNumber}} · a déjà une tablette",
-      "help": "Un véhicule ne porte qu'une tablette : ceux qui en ont déjà une ne sont pas proposés.",
-      "noFreeVehicle": "Tous les véhicules ont déjà une tablette : dissociez d'abord celle du véhicule voulu.",
+      "help": "Un véhicule ne porte qu'une tablette\u00a0: ceux qui en ont déjà une ne sont pas proposés.",
+      "noFreeVehicle": "Tous les véhicules ont déjà une tablette\u00a0: dissociez d'abord celle du véhicule voulu.",
       "assignConfirm": "Associer",
-      "unassignQuestion": "Dissocier la tablette {{imei}} du véhicule {{plate}} ?",
-      "unassignQuestionUnknown": "Dissocier la tablette {{imei}} de son véhicule ?",
+      "unassignQuestion": "Dissocier la tablette {{imei}} du véhicule {{plate}}\u00a0?",
+      "unassignQuestionUnknown": "Dissocier la tablette {{imei}} de son véhicule\u00a0?",
       "unassignEffect": "La tablette restera enregistrée, sans véhicule, jusqu'à une nouvelle association. La dissociation est refusée pendant un service ouvert.",
-      "unassignConfirm": "Dissocier"
+      "unassignConfirm": "Dissocier",
+      "revoked": "Cette tablette est révoquée\u00a0: elle ne peut plus être associée à un véhicule."
     },
     "notice": {
       "vehicleCreated": "Véhicule {{plate}} enregistré.",
@@ -192,7 +237,8 @@
       "tabletCreated": "Tablette {{imei}} enregistrée. Associez-la maintenant à son tricycle.",
       "tabletUpdated": "Tablette {{imei}} modifiée.",
       "tabletAssigned": "Tablette {{imei}} associée au véhicule {{plate}}.",
-      "tabletUnassigned": "Tablette {{imei}} dissociée de son véhicule."
+      "tabletUnassigned": "Tablette {{imei}} dissociée de son véhicule.",
+      "tabletRevoked": "Tablette {{imei}} révoquée\u00a0: le serveur refuse ses connexions dès maintenant. Demandez son effacement à distance au technicien d'ABI."
     }
   },
   "maintenance": {
@@ -206,11 +252,11 @@
     "loading": "Chargement des plans d'entretien…",
     "empty": "Aucun entretien planifié pour l'instant.",
     "emptyFiltered": "Aucun entretien planifié pour ce véhicule.",
-    "emptyHelp": "Planifiez un entretien avec « Planifier un entretien » : nature, puis échéance par kilométrage, par date, ou les deux.",
+    "emptyHelp": "Planifiez un entretien avec «\u00a0Planifier un entretien\u00a0»\u00a0: nature, puis échéance par kilométrage, par date, ou les deux.",
     "caption": "Plans d'entretien, de l'échéance la plus proche à la plus lointaine",
     "more": "Afficher plus",
     "loadingMore": "Chargement…",
-    "km": "{{km}} km",
+    "km": "{{km}}\u00a0km",
     "fleetNumber": "n° {{fleet}}",
     "vehicleOption": "{{plate}} · n° {{fleet}}",
     "unknownVehicle": "Véhicule non trouvé dans la liste",
@@ -227,12 +273,12 @@
       "interval": "Périodicité",
       "notice": "Préavis",
       "none": "Aucune",
-      "remainingKm": "encore {{km}} km",
+      "remainingKm": "encore {{km}}\u00a0km",
       "reachedKm": "échéance atteinte",
-      "overdueKm": "dépassée de {{km}} km",
-      "everyKm": "tous les {{km}} km",
-      "everyDays": "tous les {{days}} jours",
-      "days": "{{days}} jours",
+      "overdueKm": "dépassée de {{km}}\u00a0km",
+      "everyKm": "tous les {{km}}\u00a0km",
+      "everyDays": "tous les {{days}}\u00a0jours",
+      "days": "{{days}}\u00a0jours",
       "oneOff": "Ponctuel",
       "noNotice": "Aucun"
     },
@@ -247,32 +293,232 @@
     "form": {
       "chooseVehicle": "Choisir un véhicule",
       "vehicleHelp": "Les véhicules sortis de la flotte ne sont pas proposés.",
-      "vehicleFixed": "Le véhicule d'un plan ne change pas : pour un autre véhicule, planifiez un nouvel entretien.",
-      "vehicleRetired": "Ce véhicule est sorti de la flotte : aucun entretien ne peut y être planifié.",
+      "vehicleFixed": "Le véhicule d'un plan ne change pas\u00a0: pour un autre véhicule, planifiez un nouvel entretien.",
+      "vehicleRetired": "Ce véhicule est sorti de la flotte\u00a0: aucun entretien ne peut y être planifié.",
       "labelHelp": "Saisie libre, 100 caractères au plus.",
       "due": "Échéance",
-      "dueHelp": "Par kilométrage, par date, ou les deux : la première échéance atteinte compte.",
-      "currentOdometer": "Kilométrage actuel du véhicule : {{km}} km.",
-      "dueRequired": "Saisissez au moins une échéance : un kilométrage ou une date.",
+      "dueHelp": "Par kilométrage, par date, ou les deux\u00a0: la première échéance atteinte compte.",
+      "currentOdometer": "Kilométrage actuel du véhicule\u00a0: {{km}}\u00a0km.",
+      "dueRequired": "Saisissez au moins une échéance\u00a0: un kilométrage ou une date.",
       "interval": "Périodicité",
       "intervalHelp": "Pour un entretien qui revient. Laissez vide pour un entretien ponctuel.",
       "intervalKm": "Tous les … km",
       "intervalDays": "Tous les … jours",
       "notice": "Préavis",
-      "noticeHelp": "Écart avant l'échéance à partir duquel l'entretien passe à « Bientôt dû ». Sans préavis, il est signalé à l'échéance.",
+      "noticeHelp": "Écart avant l'échéance à partir duquel l'entretien passe à «\u00a0Bientôt dû\u00a0». Sans préavis, il est signalé à l'échéance.",
       "noticeKm": "Km avant l'échéance",
       "noticeDays": "Jours avant l'échéance",
       "active": "Plan actif",
-      "activeHelp": "Décochez pour désactiver le plan : il reste dans la liste à l'état « Désactivé ». Recochez pour le réactiver."
+      "activeHelp": "Décochez pour désactiver le plan\u00a0: il reste dans la liste à l'état «\u00a0Désactivé\u00a0». Recochez pour le réactiver."
     },
     "notice": {
-      "created": "Entretien « {{label}} » planifié.",
-      "updated": "Plan d'entretien « {{label}} » modifié."
+      "created": "Entretien «\u00a0{{label}}\u00a0» planifié.",
+      "updated": "Plan d'entretien «\u00a0{{label}}\u00a0» modifié."
+    }
+  },
+  "maintenanceDue": {
+    "title": "Entretiens dus",
+    "intro": "Alertes «\u00a0entretien dû\u00a0» ouvertes automatiquement quand l'échéance d'un plan d'entretien est atteinte ou entre dans son préavis. Elles se ferment d'elles-mêmes à l'enregistrement de l'entretien ou à la désactivation du plan.",
+    "timezone": "Les heures sont celles de Dakar.",
+    "mode": {
+      "live": "Chaque alerte ouverte, prise en charge ou fermée s'affiche dès qu'elle change, et «\u00a0Actualiser\u00a0» relit la liste à tout moment.",
+      "fallback": "La liste est lue à l'ouverture de la page, après un changement d'entretien ou de kilométrage, et à la demande avec «\u00a0Actualiser\u00a0»."
+    },
+    "loading": "Chargement des entretiens dus…",
+    "loadFailed": "Les entretiens dus n'ont pas pu être lus.",
+    "empty": "Aucun entretien dû pour l'instant.",
+    "readAt": "Liste lue le {{at}}",
+    "readAtLive": "Liste à jour en direct · relue le {{at}}",
+    "refresh": "Actualiser",
+    "refreshLabel": "Actualiser la liste des entretiens dus",
+    "reading": "Lecture…",
+    "listLabel": "Alertes «\u00a0entretien dû\u00a0», de la plus récente à la plus ancienne",
+    "unknownVehicle": "Véhicule inconnu",
+    "natureLabel": "Nature de l'entretien\u00a0:",
+    "natureUnknown": "Nature de l'entretien non indiquée",
+    "dueKm": "Échéance au compteur\u00a0: {{km}}\u00a0km",
+    "dueDate": "Échéance à la date du {{date}}",
+    "dueUnknown": "Échéance non indiquée",
+    "since": "Alerte depuis le {{at}}",
+    "showPlan": "Voir le plan d'entretien",
+    "showPlanLabel": "Voir le plan d'entretien de {{plate}}",
+    "acknowledge": "Prendre en charge",
+    "acknowledgeLabel": "Prendre en charge l'entretien dû de {{plate}}",
+    "acknowledgeLabelNature": "Prendre en charge l'entretien dû de {{plate}}\u00a0: {{nature}}",
+    "acknowledgeSubtitle": "{{plate}} · entretien dû depuis le {{at}}",
+    "acknowledgeSubtitleNature": "{{plate}} · {{nature}} · entretien dû depuis le {{at}}",
+    "ackAtBy": "Prise en charge le {{at}} · {{role}}",
+    "ackAt": "Prise en charge le {{at}}",
+    "ackBy": "Prise en charge · {{role}}",
+    "ackNoTime": "Prise en charge, heure non indiquée",
+    "ackComment": "Commentaire de la prise en charge",
+    "vehicleBadge": "Entretien dû",
+    "status": {
+      "OPEN": "À traiter",
+      "ACKNOWLEDGED": "Prise en charge",
+      "unknown": "Statut inconnu"
+    },
+    "announce": {
+      "none": "Aucun entretien dû.",
+      "one": "1 entretien dû.",
+      "many": "{{count}} entretiens dus.",
+      "acknowledged": "Entretien dû de {{plate}} pris en charge.",
+      "changed": "Entretiens dus mis à jour\u00a0: {{changes}}.",
+      "raised": "{{plate}}\u00a0: entretien dû",
+      "closed": "{{plate}}\u00a0: entretien dû fermé"
+    }
+  },
+  "maintenanceRecords": {
+    "title": "Entretiens réalisés",
+    "intro": "L'historique des entretiens des tricycles, du plus récent au plus ancien. Dates et heures de Dakar.",
+    "restricted": "Les entretiens réalisés sont réservés au gestionnaire de flotte et à l'administrateur.",
+    "add": "Enregistrer un entretien",
+    "addTitle": "Enregistrer un entretien réalisé",
+    "loading": "Chargement des entretiens réalisés…",
+    "empty": "Aucun entretien enregistré pour l'instant.",
+    "emptyFiltered": "Aucun entretien enregistré pour ce véhicule.",
+    "emptyHelp": "Après un entretien, enregistrez-le avec «\u00a0Enregistrer un entretien\u00a0»\u00a0: date, kilométrage et description.",
+    "caption": "Entretiens réalisés, du plus récent au plus ancien",
+    "record": {
+      "performedAt": "Date de réalisation",
+      "vehicle": "Véhicule",
+      "odometerKm": "Kilométrage",
+      "description": "Description",
+      "plan": "Plan d'entretien",
+      "recordedBy": "Enregistré par",
+      "recordedAt": "le {{date}}",
+      "unplanned": "Non planifié",
+      "planned": "Plan d'entretien",
+      "system": "Système",
+      "otherRole": "Autre compte"
+    },
+    "form": {
+      "intro": "Saisissez l'entretien tel qu'il a été fait. Le kilométrage saisi devient le dernier relevé du véhicule.",
+      "vehicleHelp": "Choisissez le tricycle entretenu.",
+      "vehicleStatus": "Statut actuel du véhicule\u00a0: {{status}}.",
+      "performedAtHelp": "Heure de Dakar.",
+      "currentOdometer": "Dernier kilométrage connu\u00a0: {{km}}\u00a0km.",
+      "odometerHelp": "Le kilométrage ne peut pas être inférieur au dernier relevé du véhicule.",
+      "descriptionHelp": "Nature de l'entretien et commentaire technique, 2\u00a0000 caractères au plus. N'y inscrivez ni nom, ni numéro de téléphone, ni information sur une personne.",
+      "noPlan": "Aucun plan (entretien non planifié)",
+      "planChooseVehicle": "Choisissez d'abord le véhicule pour voir ses plans d'entretien.",
+      "planLoading": "Chargement des plans du véhicule…",
+      "planError": "Les plans du véhicule n'ont pas pu être chargés. Vous pouvez enregistrer l'entretien sans plan, ou réessayer.",
+      "planRetry": "Recharger les plans",
+      "planHelp": "Liez l'entretien à son plan\u00a0: l'échéance suivante est recalculée, ou le plan est marqué réalisé.",
+      "statusUnchanged": "L'enregistrement ne change pas le statut du véhicule. Pour remettre un véhicule «\u00a0En entretien\u00a0» au statut «\u00a0Actif\u00a0», utilisez «\u00a0Modifier\u00a0» dans la liste des véhicules."
+    },
+    "notice": {
+      "recorded": "Entretien du {{date}} enregistré pour {{plate}}.",
+      "recordedNoPlate": "Entretien du {{date}} enregistré.",
+      "stillInMaintenance": "{{plate}} est toujours au statut «\u00a0En entretien\u00a0»\u00a0: passez-le à «\u00a0Actif\u00a0» quand il peut rouler.",
+      "editVehicle": "Modifier le véhicule",
+      "editVehicleLabel": "Modifier le véhicule {{plate}}"
+    }
+  },
+  "odometer": {
+    "title": "Relevés de kilométrage",
+    "intro": "Les relevés du compteur du tricycle choisi, du plus récent au plus ancien\u00a0: prises et fins de service, entretiens, saisies et corrections. Dates et heures de Dakar. Un relevé erroné n'est jamais supprimé\u00a0: une correction l'invalide, il reste dans l'historique, barré, avec le motif et le relevé qui le remplace.",
+    "correctRestricted": "Seul le gestionnaire de flotte peut corriger un relevé.",
+    "restricted": "Les relevés de kilométrage sont réservés au gestionnaire de flotte et à l'administrateur.",
+    "noVehicle": "Aucun véhicule enregistré\u00a0: les relevés apparaîtront ici après l'ajout d'un véhicule.",
+    "vehicle": "Véhicule",
+    "currentKm": "Kilométrage actuel du véhicule\u00a0: {{km}}\u00a0km",
+    "show": "Relevés",
+    "showLabel": "Relevés de kilométrage de {{plate}}",
+    "add": "Saisir un relevé",
+    "addTitle": "Saisir un relevé de kilométrage",
+    "loading": "Chargement des relevés…",
+    "empty": "Aucun relevé de kilométrage pour ce véhicule.",
+    "emptyHelp": "Un relevé est pris à chaque prise et fin de service sur la tablette, et à chaque entretien enregistré.",
+    "caption": "Relevés de kilométrage du véhicule {{plate}}, du plus récent au plus ancien",
+    "correct": "Corriger",
+    "correctLabel": "Corriger le relevé de {{km}}\u00a0km du {{date}}",
+    "column": {
+      "recordedAt": "Date du relevé",
+      "odometerKm": "Kilométrage",
+      "source": "Origine",
+      "status": "Statut",
+      "correction": "Correction"
+    },
+    "source": {
+      "SHIFT_START": "Prise de service",
+      "SHIFT_END": "Fin de service",
+      "MAINTENANCE": "Entretien",
+      "MANUAL": "Saisie manuelle",
+      "CORRECTION": "Correction",
+      "unknown": "Origine inconnue"
+    },
+    "status": {
+      "VALID": "Valide",
+      "INVALIDATED": "Invalidé",
+      "unknown": "Statut inconnu"
+    },
+    "reading": {
+      "invalidatedAt": "Corrigé le {{date}}",
+      "byNamed": "Par\u00a0: {{name}}, {{role}}",
+      "by": "Par\u00a0: {{role}}",
+      "reason": "Motif\u00a0:",
+      "showReplacement": "Voir le relevé de remplacement ({{km}}\u00a0km)",
+      "replacementElsewhere": "Relevé de remplacement plus loin dans la liste.",
+      "replaces": "Remplace un relevé invalidé de {{km}}\u00a0km",
+      "showCorrected": "Voir le relevé invalidé",
+      "replacesElsewhere": "Remplace un relevé invalidé, plus loin dans la liste.",
+      "noCorrection": "Aucune correction",
+      "role": {
+        "OPERATOR": "opérateur d'exploitation",
+        "FLEET_MANAGER": "gestionnaire de flotte",
+        "SUPPORT": "support client",
+        "ADMIN": "administrateur",
+        "system": "système",
+        "otherRole": "autre compte"
+      }
+    },
+    "notice": {
+      "recorded": "Relevé de {{km}}\u00a0km enregistré pour {{plate}}.",
+      "corrected": "Relevé du {{date}} corrigé pour {{plate}}\u00a0: {{old}}\u00a0km remplacé par {{new}}\u00a0km. Kilométrage du véhicule\u00a0: {{vehicleKm}}\u00a0km."
+    },
+    "record": {
+      "intro": "Relevé de contrôle ou relevé oublié. Le kilométrage ne peut pas être inférieur au dernier relevé valide du véhicule.",
+      "odometerKm": "Kilométrage relevé",
+      "currentKm": "Dernier kilométrage connu\u00a0: {{km}}\u00a0km.",
+      "odometerHelp": "Kilométrage lu au compteur, en kilomètres entiers.",
+      "recordedAt": "Date et heure du relevé",
+      "recordedAtHelp": "Heure de Dakar. Laissez vide pour l'heure de l'enregistrement.",
+      "note": "Note",
+      "noteHelp": "500 caractères au plus. N'y inscrivez ni nom, ni numéro de téléphone, ni information sur une personne.",
+      "odometerInvalid": "Ce kilométrage est inférieur au dernier relevé valide du véhicule. Vérifiez le compteur. Si c'est le dernier relevé qui est faux (trop élevé), une saisie ne le rattrape pas\u00a0: le gestionnaire de flotte le corrige avec «\u00a0Corriger\u00a0» dans la liste des relevés."
+    },
+    "correction": {
+      "title": "Corriger un relevé de kilométrage",
+      "recordedAt": "Relevé du",
+      "source": "Origine",
+      "currentValue": "Valeur enregistrée",
+      "intro": "Le relevé erroné n'est pas supprimé\u00a0: il est invalidé et reste dans l'historique avec votre motif. Un relevé de remplacement est créé à la même heure.",
+      "rule": "La nouvelle valeur doit rester comprise entre le relevé valide qui précède et celui qui suit le relevé corrigé. Plusieurs relevés erronés successifs se corrigent du plus ancien au plus récent.",
+      "newValue": "Kilométrage correct",
+      "newValueShort": "Nouvelle valeur",
+      "newValueHelp": "Kilométrage lu au compteur, en kilomètres entiers.",
+      "oldValue": "Ancienne valeur",
+      "reason": "Motif de la correction",
+      "reasonRequired": "(obligatoire)",
+      "reasonHelp": "500 caractères au plus. Expliquez l'erreur, par exemple un chiffre en trop. N'y inscrivez ni nom, ni numéro de téléphone, ni information sur une personne.",
+      "review": "Vérifier la correction",
+      "confirmTitle": "Confirmer la correction",
+      "effect": "Le relevé de {{old}}\u00a0km sera invalidé et remplacé par un relevé de {{new}}\u00a0km. Le kilométrage du véhicule et les échéances d'entretien seront recalculés. La correction est enregistrée à votre nom, avec l'heure, l'ancienne et la nouvelle valeur et le motif.",
+      "back": "Modifier la saisie",
+      "confirm": "Corriger le relevé",
+      "odometerInvalid": "Valeur refusée\u00a0: elle doit rester comprise entre le relevé valide qui précède et celui qui suit le relevé corrigé.",
+      "odometerInvalidSummary": "Le serveur a refusé ce kilométrage\u00a0: il sort de l'intervalle des relevés valides voisins. La liste des relevés a été rechargée\u00a0; vérifiez les relevés voisins. Si plusieurs relevés se suivent avec une erreur, corrigez d'abord le plus ancien.",
+      "alreadyInvalidated": "Ce relevé a déjà été corrigé, depuis un autre poste ou par un envoi précédent\u00a0: il ne peut plus l'être. La liste des relevés a été rechargée\u00a0; fermez ce volet pour voir la correction enregistrée.",
+      "notFound": "Ce relevé n'existe plus pour ce véhicule. La liste des relevés a été rechargée.",
+      "forbidden": "Seul le gestionnaire de flotte peut corriger un relevé de kilométrage.",
+      "fieldRefused": "Le serveur a refusé ce champ. Corrigez-le, puis réessayez."
     }
   },
   "pricing": {
     "intro": "Le tarif unique d'une course FIDJU, identique pour tous les passagers, et les zones de service.",
-    "amount": "{{amount}} FCFA",
+    "amount": "{{amount}}\u00a0FCFA",
     "amountUnavailable": "Montant non affichable",
     "currency": "FCFA",
     "fare": {
@@ -287,11 +533,11 @@
     },
     "form": {
       "title": "Modifier le tarif",
-      "current": "Tarif en vigueur : {{amount}}.",
+      "current": "Tarif en vigueur\u00a0: {{amount}}.",
       "amount": "Nouveau prix d'une course, en FCFA",
       "amountHelp": "Montant en francs CFA entiers, sans décimale ni espace, au moins 1.",
       "review": "Vérifier la modification",
-      "unchanged": "Ce montant est déjà le tarif en vigueur : rien n'est enregistré.",
+      "unchanged": "Ce montant est déjà le tarif en vigueur\u00a0: rien n'est enregistré.",
       "serverRefused": "Le serveur a refusé ce montant. Vérifiez-le, puis réessayez."
     },
     "confirm": {
@@ -326,8 +572,147 @@
       "unknown": "Auteur inconnu"
     },
     "notice": {
-      "updated": "Nouveau tarif enregistré : {{amount}} FCFA par course, pour les courses créées à partir de maintenant.",
+      "updated": "Nouveau tarif enregistré\u00a0: {{amount}}\u00a0FCFA par course, pour les courses créées à partir de maintenant.",
       "updatedUnavailable": "Nouveau tarif enregistré, pour les courses créées à partir de maintenant. Le montant renvoyé par le serveur ne peut pas être affiché exactement."
+    }
+  },
+  "dispatchSettings": {
+    "intro": "Les trois réglages de la recherche automatique d'un chauffeur pour une course demandée. Seul l'administrateur les saisit ; aucune valeur n'est fixée d'avance.",
+    "loading": "Chargement des réglages…",
+    "current": {
+      "title": "Réglages en vigueur",
+      "searchRadius": "Rayon de recherche",
+      "offerTimeout": "Délai de réponse du chauffeur",
+      "maxAttempts": "Nombre de tentatives",
+      "meters": "{{value}} m",
+      "seconds": "{{value}} s",
+      "attempts": "{{value}}"
+    },
+    "notSet": {
+      "title": "Réglages jamais saisis",
+      "text": "Aucun réglage d'attribution n'a encore été saisi. Tant qu'ils ne le sont pas, toute course demandée passe aussitôt en dispatch opérateur : l'opérateur l'attribue à la main depuis « Demandes sans chauffeur ».",
+      "readOnly": "Seul l'administrateur saisit ces réglages."
+    },
+    "readOnly": "Lecture seule : seul l'administrateur modifie ces réglages.",
+    "form": {
+      "titleFirst": "Saisir les réglages",
+      "title": "Modifier les réglages",
+      "searchRadius": "Rayon de recherche, en mètres",
+      "searchRadiusHelp": "Distance autour du point de départ dans laquelle les chauffeurs sont recherchés.",
+      "offerTimeout": "Délai de réponse, en secondes",
+      "offerTimeoutHelp": "Temps laissé à un chauffeur pour répondre à une proposition.",
+      "maxAttempts": "Nombre de tentatives",
+      "maxAttemptsHelp": "Nombre maximal de propositions avant que la course soit confiée à l'opérateur.",
+      "format": "Nombre entier, sans décimale ni espace, de 1 à 2 147 483 647. Les trois valeurs sont enregistrées ensemble.",
+      "effect": "Les nouvelles valeurs s'appliquent aux nouvelles propositions ; une proposition en cours garde le délai de réponse avec lequel elle a été faite.",
+      "submit": "Enregistrer les réglages",
+      "emptyHint": "Renseignez les trois valeurs pour pouvoir enregistrer.",
+      "unchangedHint": "Modifiez au moins une valeur pour pouvoir enregistrer.",
+      "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez."
+    },
+    "notice": {
+      "saved": "Réglages enregistrés. Ils s'appliquent aux nouvelles propositions.",
+      "replayed": "Cette saisie avait déjà été enregistrée. Les réglages en vigueur ont été relus : vérifiez-les ci-dessous."
+    },
+    "errors": {
+      "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
+    }
+  },
+  "safetySettings": {
+    "intro": "Délai sans accusé de réception et numéros qui reçoivent le SMS d'escalade quand une alerte du bouton d'alerte n'est pas prise en compte. Seul l'administrateur les saisit ; aucune valeur n'est fixée d'avance.",
+    "loading": "Chargement des paramètres…",
+    "readOnly": "Lecture seule\u00a0: seul l'administrateur modifie ces paramètres.",
+    "current": {
+      "title": "Paramètres en vigueur",
+      "timeout": "Délai sans accusé de réception",
+      "phones": "Numéros destinataires du SMS",
+      "seconds": "{{value}} s"
+    },
+    "notSet": {
+      "title": "Paramètres jamais saisis",
+      "text": "Aucun paramètre d'escalade n'a encore été saisi. Tant qu'ils ne le sont pas, aucun SMS d'escalade n'est envoyé : l'alerte est créée et affichée au back-office comme d'habitude, mais personne n'est prévenu par SMS si elle reste sans accusé de réception."
+    },
+    "form": {
+      "titleFirst": "Saisir les paramètres",
+      "title": "Modifier les paramètres",
+      "format": "Délai : nombre entier de secondes, au moins 1, sans décimale ni espace. Numéros : de 1 à 3, sans doublon, chacun avec l'indicatif +221 suivi de 9 chiffres. Le délai et les numéros sont enregistrés ensemble.",
+      "timeout": "Délai sans accusé de réception, en secondes",
+      "timeoutHelp": "Temps écoulé sans accusé de réception au bout duquel le SMS d'escalade part.",
+      "phones": "Numéros destinataires du SMS d'escalade",
+      "phonesHelp": "De 1 à 3 numéros, sans doublon. Saisissez les 9 chiffres, sans l'indicatif {{prefix}}.",
+      "phoneN": "Numéro {{n}}",
+      "removePhone": "Retirer",
+      "removePhoneN": "Retirer le numéro {{n}}",
+      "addPhone": "Ajouter un numéro",
+      "maxPhones": "3 numéros au plus : retirez-en un pour en ajouter un autre.",
+      "duplicate": "Ce numéro figure déjà plus haut dans la liste. Chaque numéro n'y figure qu'une fois.",
+      "effect": "Le nouveau délai s'applique aux alertes créées après l'enregistrement : l'échéance d'une alerte est fixée à sa création. Le SMS part vers les numéros en vigueur au moment de l'envoi : un numéro retiré avant l'échéance ne le reçoit pas, un numéro ajouté le reçoit.",
+      "submit": "Enregistrer les paramètres",
+      "emptyHint": "Renseignez le délai et au moins un numéro valide pour pouvoir enregistrer.",
+      "unchangedHint": "Modifiez le délai ou les numéros pour pouvoir enregistrer.",
+      "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez.",
+      "serverRefusedPhones": "Le serveur a refusé la liste de numéros. Vérifiez-la, puis réessayez."
+    },
+    "notice": {
+      "saved": "Paramètres enregistrés. Le nouveau délai s'applique aux alertes créées à partir de maintenant ; les alertes déjà créées gardent leur échéance. Le SMS part vers les numéros en vigueur au moment de l'envoi.",
+      "replayed": "Cette saisie avait déjà été enregistrée. Les paramètres en vigueur ont été relus : vérifiez-les ci-dessous."
+    },
+    "errors": {
+      "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
+    }
+  },
+  "paymentSettings": {
+    "intro": "Le délai d'attente du paiement mobile après la fin d'une course, et la durée pendant laquelle une course impayée reste dans «\u00a0Courses non payées\u00a0». Seul l'administrateur les modifie.",
+    "loading": "Chargement des paramètres…",
+    "current": {
+      "title": "Paramètres en vigueur",
+      "timeout": "Délai d'attente du paiement mobile",
+      "listingDays": "Durée de séjour dans «\u00a0Courses non payées\u00a0»",
+      "notEntered": "Non saisi",
+      "seconds": "{{value}}\u00a0s",
+      "days": "{{value}}\u00a0jours",
+      "day": "{{value}}\u00a0jour",
+      "differs": "Durée différente de celle annoncée par la politique de confidentialité publiée ({{published}}\u00a0jours)."
+    },
+    "notSet": {
+      "title": "Délai d'attente jamais saisi",
+      "text": "Tant qu'il n'est pas saisi, une course payée en mobile n'a pas d'échéance de paiement\u00a0: elle n'est jamais comptée en retard dans «\u00a0Courses non payées\u00a0» et le chauffeur ne reçoit pas l'invitation à encaisser en espèces. Le délai ne s'applique qu'aux courses terminées après sa saisie, et une fois saisi il ne peut plus être effacé."
+    },
+    "readOnly": "Lecture seule\u00a0: seul l'administrateur modifie ces paramètres.",
+    "form": {
+      "titleFirst": "Saisir le délai d'attente",
+      "title": "Modifier les paramètres",
+      "timeout": "Délai d'attente du paiement mobile, en secondes",
+      "timeoutHelpFirst": "Obligatoire. Aucune valeur n'est proposée\u00a0: elle est choisie par le titulaire.",
+      "timeoutHelp": "Obligatoire à chaque enregistrement. Compté à partir de la fin de la course.",
+      "listingDays": "Durée de séjour, en jours",
+      "listingDaysHelp": "De 1 à {{max}}\u00a0jours, comptés depuis la fin de la course. La politique de confidentialité publiée annonce {{published}}\u00a0jours.",
+      "format": "Nombres entiers, sans décimale ni espace. Les deux valeurs sont enregistrées ensemble.",
+      "effect": "Le délai s'applique aux courses qui passent à «\u00a0terminée\u00a0» après l'enregistrement\u00a0; la durée de séjour s'applique dès l'enregistrement, à toutes les courses impayées.",
+      "submit": "Enregistrer les paramètres",
+      "emptyHint": "Renseignez les deux valeurs pour pouvoir enregistrer.",
+      "unchangedHint": "Modifiez au moins une valeur pour pouvoir enregistrer.",
+      "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez."
+    },
+    "confirm": {
+      "title": "Confirmer une durée de séjour de {{days}}\u00a0jours",
+      "published": "La politique de confidentialité publiée annonce {{published}}\u00a0jours.",
+      "longer": "La durée en vigueur passe de {{current}} à {{days}}\u00a0jours\u00a0: des courses déjà sorties de la liste «\u00a0Courses non payées\u00a0» y réapparaissent dès l'enregistrement. Leurs points de départ et d'arrivée précis et le numéro du client redeviennent visibles de l'opérateur, du gestionnaire de flotte, du support et de l'administrateur.",
+      "shorter": "La durée en vigueur passe de {{current}} à {{days}}\u00a0jours\u00a0: des courses encore dans la liste «\u00a0Courses non payées\u00a0» en sortent dès l'enregistrement.",
+      "policy": "Ne confirmez que si la politique de confidentialité et le registre des traitements ont déjà été mis à jour pour {{days}}\u00a0jours.",
+      "titleOne": "Confirmer une durée de séjour de {{days}}\u00a0jour",
+      "longerOne": "La durée en vigueur passe de {{current}} à {{days}}\u00a0jour\u00a0: des courses déjà sorties de la liste «\u00a0Courses non payées\u00a0» y réapparaissent dès l'enregistrement. Leurs points de départ et d'arrivée précis et le numéro du client redeviennent visibles de l'opérateur, du gestionnaire de flotte, du support et de l'administrateur.",
+      "shorterOne": "La durée en vigueur passe de {{current}} à {{days}}\u00a0jour\u00a0: des courses encore dans la liste «\u00a0Courses non payées\u00a0» en sortent dès l'enregistrement.",
+      "policyOne": "Ne confirmez que si la politique de confidentialité et le registre des traitements ont déjà été mis à jour pour {{days}}\u00a0jour.",
+      "back": "Revenir à la saisie",
+      "submit": "Confirmer et enregistrer"
+    },
+    "notice": {
+      "saved": "Paramètres enregistrés.",
+      "replayed": "Cette saisie avait déjà été enregistrée. Les paramètres en vigueur ont été relus\u00a0: vérifiez-les ci-dessus."
+    },
+    "errors": {
+      "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
     }
   },
   "zones": {
@@ -335,36 +720,36 @@
     "intro": "La zone de service délimite les départs et arrivées des courses et sert à l'alerte de sortie de zone. Les zones interdites sont enregistrées, sans traitement pour le moment.",
     "create": "Nouvelle zone",
     "loading": "Chargement des zones…",
-    "emptyWriter": "Aucune zone n'est encore tracée. Choisissez « Nouvelle zone » pour tracer la zone de service sur la carte.",
+    "emptyWriter": "Aucune zone n'est encore tracée. Choisissez «\u00a0Nouvelle zone\u00a0» pour tracer la zone de service sur la carte.",
     "emptyReader": "Aucune zone n'est encore tracée. Le gestionnaire de flotte ou l'administrateur la trace sur la carte.",
     "listLabel": "Zones enregistrées",
     "meta": "{{count}} sommets · modifiée le {{date}}",
     "showOnMap": "Voir sur la carte",
-    "showOnMapNamed": "Voir la zone « {{name}} » sur la carte",
-    "editNamed": "Modifier la zone « {{name}} »",
+    "showOnMapNamed": "Voir la zone «\u00a0{{name}}\u00a0» sur la carte",
+    "editNamed": "Modifier la zone «\u00a0{{name}}\u00a0»",
     "readOnly": "Seuls le gestionnaire de flotte et l'administrateur créent ou modifient une zone.",
     "type": {
       "SERVICE": "Zone de service",
       "FORBIDDEN": "Zone interdite"
     },
     "typeHelp": {
-      "SERVICE": "Les courses partent et arrivent à l'intérieur ; une sortie pendant un service crée une alerte.",
-      "FORBIDDEN": "Enregistrée seulement : aucun traitement pour le moment."
+      "SERVICE": "Les courses partent et arrivent à l'intérieur\u00a0; une sortie pendant un service crée une alerte.",
+      "FORBIDDEN": "Enregistrée seulement\u00a0: aucun traitement pour le moment."
     },
     "legend": {
       "title": "Légende de la carte",
-      "service": "Zone de service : contour vert en pointillé",
-      "forbidden": "Zone interdite : contour noir continu",
-      "draft": "Tracé en cours : jaune bordé de noir, sommets numérotés"
+      "service": "Zone de service\u00a0: contour vert en pointillé",
+      "forbidden": "Zone interdite\u00a0: contour noir continu",
+      "draft": "Tracé en cours\u00a0: jaune bordé de noir, sommets numérotés"
     },
     "notice": {
-      "saved": "Zone « {{name}} » enregistrée."
+      "saved": "Zone «\u00a0{{name}}\u00a0» enregistrée."
     },
     "map": {
       "label": "Carte des zones de Ziguinchor",
       "loading": "Chargement de la carte…",
       "failed": "La carte ne peut pas s'afficher sur ce poste (navigateur sans WebGL, ou fichier de la carte non chargé). La liste des zones reste disponible.",
-      "basemapFailed": "Le fond de carte de Ziguinchor n'a pas pu être chargé : les zones restent dessinées, sans les rues. Rechargez la page ; si le problème continue, prévenez le support technique.",
+      "basemapFailed": "Le fond de carte de Ziguinchor n'a pas pu être chargé\u00a0: les zones restent dessinées, sans les rues. Rechargez la page\u00a0; si le problème continue, prévenez le support technique.",
       "attribution": "© les contributeurs d'OpenStreetMap",
       "zoomIn": "Zoomer",
       "zoomOut": "Dézoomer",
@@ -373,8 +758,8 @@
     },
     "editor": {
       "createTitle": "Nouvelle zone",
-      "editTitle": "Modifier la zone « {{name}} »",
-      "help": "Cliquez sur la carte pour poser les sommets dans l'ordre du contour ; un nouveau sommet se place après le sommet choisi. Faites glisser un sommet pour le déplacer.",
+      "editTitle": "Modifier la zone «\u00a0{{name}}\u00a0»",
+      "help": "Cliquez sur la carte pour poser les sommets dans l'ordre du contour\u00a0; un nouveau sommet se place après le sommet choisi. Faites glisser un sommet pour le déplacer.",
       "name": "Nom de la zone",
       "nameRefused": "Le serveur a refusé ce nom. Vérifiez-le, puis réessayez.",
       "type": "Type de zone",
@@ -386,21 +771,21 @@
       "moveToCenterNone": "Placer le sommet choisi au centre",
       "undo": "Annuler la dernière action",
       "nothingToUndo": "Rien à annuler.",
-      "keyboardHelp": "Au clavier : placez le focus sur la carte, déplacez-la avec les flèches et zoomez avec + et −, puis ajoutez un sommet à la croix du centre.",
+      "keyboardHelp": "Au clavier\u00a0: placez le focus sur la carte, déplacez-la avec les flèches et zoomez avec + et −, puis ajoutez un sommet à la croix du centre.",
       "vertexLabel": "Sommet {{index}}",
       "coordinates": "lat. {{lat}} · long. {{lng}}",
       "remove": "Retirer",
       "removeVertex": "Retirer le sommet {{index}}",
       "issue": {
         "tooFewVertices": "Posez au moins {{min}} sommets distincts ({{count}} posés).",
-        "duplicateVertex": "Deux sommets sont au même endroit : déplacez ou retirez l'un d'eux.",
-        "flat": "Les sommets sont alignés : le contour n'a pas de surface.",
-        "selfIntersection": "Le contour se croise ou un côté en touche un autre : déplacez ou retirez un sommet."
+        "duplicateVertex": "Deux sommets sont au même endroit\u00a0: déplacez ou retirez l'un d'eux.",
+        "flat": "Les sommets sont alignés\u00a0: le contour n'a pas de surface.",
+        "selfIntersection": "Le contour se croise ou un côté en touche un autre\u00a0: déplacez ou retirez un sommet."
       },
       "holesKept": "Cette zone comporte des enclaves exclues ({{count}}), conservées telles quelles.",
       "geometryRefused": "Le serveur a refusé ce contour. Corrigez le tracé, puis réessayez.",
       "save": "Enregistrer la zone",
-      "discardQuestion": "Abandonner le tracé ? Les modifications non enregistrées seront perdues.",
+      "discardQuestion": "Abandonner le tracé\u00a0? Les modifications non enregistrées seront perdues.",
       "keepEditing": "Continuer le tracé",
       "discard": "Abandonner",
       "announce": {
@@ -408,11 +793,47 @@
         "moved": "Sommet {{index}} déplacé.",
         "removed": "Sommet {{index}} retiré.",
         "undone": "Dernière action annulée."
+      },
+      "import": {
+        "button": "Importer un contour",
+        "reading": "Lecture du fichier…",
+        "help": "Fichier GeoJSON (.geojson ou .json) contenant un seul polygone\u00a0: il remplace le tracé en cours. Le fichier est lu sur ce poste, sans être envoyé ni conservé.",
+        "done": "Contour «\u00a0{{file}}\u00a0» importé\u00a0: {{count}} sommets. Vérifiez-le sur la carte, puis enregistrez la zone\u00a0; «\u00a0Annuler la dernière action\u00a0» rétablit le tracé précédent.",
+        "simplifyQuestion": "Le contour «\u00a0{{file}}\u00a0» compte {{original}} sommets, plus de {{threshold}}\u00a0: le simplifier avant de l'importer\u00a0?",
+        "simplifyDetail": "Contour simplifié\u00a0: {{count}} sommets, à {{deviation}}\u00a0m au plus du contour d'origine (écart permis\u00a0: {{tolerance}}\u00a0m). Il remplacera le tracé en cours\u00a0; rien n'est enregistré avant «\u00a0Enregistrer la zone\u00a0».",
+        "accept": "Importer le contour simplifié",
+        "decline": "Renoncer à l'import",
+        "declined": "Import abandonné\u00a0: le tracé en cours est inchangé.",
+        "simplifiedDone": "Contour «\u00a0{{file}}\u00a0» simplifié et importé\u00a0: {{count}} sommets, écart maximal {{deviation}}\u00a0m. Vérifiez-le sur la carte, puis enregistrez la zone\u00a0; «\u00a0Annuler la dernière action\u00a0» rétablit le tracé précédent.",
+        "refused": {
+          "unreadable": "Import refusé\u00a0: le fichier «\u00a0{{file}}\u00a0» n'a pas pu être lu. Le tracé en cours est inchangé.",
+          "tooLarge": "Import refusé\u00a0: le fichier «\u00a0{{file}}\u00a0» dépasse {{size}}\u00a0Mo. Ce n'est pas un contour de zone. Le tracé en cours est inchangé.",
+          "notGeoJson": "Import refusé\u00a0: «\u00a0{{file}}\u00a0» n'est pas un fichier GeoJSON lisible. Le tracé en cours est inchangé.",
+          "noPolygon": "Import refusé\u00a0: «\u00a0{{file}}\u00a0» ne contient aucun polygone (Polygon). Le tracé en cours est inchangé.",
+          "multiPolygon": "Import refusé\u00a0: «\u00a0{{file}}\u00a0» contient un multipolygone (MultiPolygon). Exportez un seul polygone, puis réessayez. Le tracé en cours est inchangé.",
+          "severalPolygons": "Import refusé\u00a0: «\u00a0{{file}}\u00a0» contient plusieurs polygones. Gardez-en un seul, puis réessayez. Le tracé en cours est inchangé.",
+          "holes": "Import refusé\u00a0: le polygone de «\u00a0{{file}}\u00a0» comporte des enclaves (trous). Seul un contour sans enclave peut être importé. Le tracé en cours est inchangé.",
+          "badCoordinates": "Import refusé\u00a0: des coordonnées de «\u00a0{{file}}\u00a0» sont illisibles (longitude puis latitude, en degrés, attendues). Le tracé en cours est inchangé.",
+          "outOfBounds": "Import refusé\u00a0: un sommet au moins de «\u00a0{{file}}\u00a0» sort de la carte (département de Ziguinchor et ses abords). Le tracé en cours est inchangé.",
+          "ring": {
+            "tooFewVertices": "Import refusé\u00a0: le contour de «\u00a0{{file}}\u00a0» compte moins de {{min}} sommets distincts. Le tracé en cours est inchangé.",
+            "duplicateVertex": "Import refusé\u00a0: deux sommets du contour de «\u00a0{{file}}\u00a0» sont au même endroit. Le tracé en cours est inchangé.",
+            "flat": "Import refusé\u00a0: les sommets du contour de «\u00a0{{file}}\u00a0» sont alignés, sans surface. Le tracé en cours est inchangé.",
+            "selfIntersection": "Import refusé\u00a0: le contour de «\u00a0{{file}}\u00a0» se croise ou un côté en touche un autre. Le tracé en cours est inchangé."
+          },
+          "simplified": {
+            "tooFewVertices": "Import refusé\u00a0: une fois simplifié à {{tolerance}}\u00a0m, le contour de «\u00a0{{file}}\u00a0» compte moins de {{min}} sommets distincts. Le tracé en cours est inchangé.",
+            "duplicateVertex": "Import refusé\u00a0: une fois simplifié à {{tolerance}}\u00a0m, deux sommets du contour de «\u00a0{{file}}\u00a0» sont au même endroit. Le tracé en cours est inchangé.",
+            "flat": "Import refusé\u00a0: une fois simplifié à {{tolerance}}\u00a0m, les sommets du contour de «\u00a0{{file}}\u00a0» sont alignés, sans surface. Le tracé en cours est inchangé.",
+            "selfIntersection": "Import refusé\u00a0: une fois simplifié à {{tolerance}}\u00a0m, le contour de «\u00a0{{file}}\u00a0» se croise ou un côté en touche un autre. Le tracé en cours est inchangé."
+          }
+        }
       }
     }
   },
   "shifts": {
-    "intro": "Les services ouverts et fermés par les chauffeurs sur la tablette, du plus récent au plus ancien. Les heures sont celles de Dakar.",
+    "intro": "Le planning des services prévus, puis les services ouverts et fermés par les chauffeurs sur la tablette. Les heures sont celles de Dakar.",
+    "servicesIntro": "Services ouverts et fermés sur la tablette, du plus récent au plus ancien.",
     "title": "Services",
     "caption": "Services des chauffeurs, du plus récemment ouvert au plus ancien",
     "loading": "Chargement des services…",
@@ -442,15 +863,15 @@
       "startedAt": "Ouverture",
       "driver": "Chauffeur (identifiant)",
       "vehicle": "Véhicule",
-      "fleetNumber": "N° {{fleet}}",
+      "fleetNumber": "N°\u00a0{{fleet}}",
       "status": "Statut",
       "endedAt": "Fin",
       "notEnded": "En cours",
       "duration": "Durée",
-      "durationValue": "{{hours}} h {{minutes}}",
+      "durationValue": "{{hours}}\u00a0h\u00a0{{minutes}}",
       "startOdometer": "Km au début",
       "endOdometer": "Km à la fin",
-      "km": "{{km}} km",
+      "km": "{{km}}\u00a0km",
       "noValue": "—"
     },
     "status": {
@@ -459,18 +880,178 @@
       "unknown": "Statut inconnu"
     },
     "drivers": {
-      "title": "Chauffeurs et planning",
-      "message": "La liste des chauffeurs et le planning des services arriveront dans une prochaine version du back-office."
+      "title": "Chauffeurs",
+      "intro": "Tous les chauffeurs par ordre alphabétique, avec leur disponibilité et le tricycle de leur service en cours. La liste est lue à l'ouverture de la page, puis à la demande avec «\u00a0Actualiser\u00a0».",
+      "ratingIntro": "Note moyenne\u00a0: notes données par les passagers sur les 12\u00a0derniers mois. La note ne sert pas à l'attribution des courses.",
+      "caption": "Chauffeurs, par ordre alphabétique",
+      "loading": "Chargement des chauffeurs…",
+      "readAtNone": "Aucun chauffeur affiché\u00a0· liste lue le {{at}}",
+      "readAtOne": "1 chauffeur affiché\u00a0· liste lue le {{at}}",
+      "readAtMany": "{{count}} chauffeurs affichés\u00a0· liste lue le {{at}}",
+      "refresh": "Actualiser",
+      "refreshLabel": "Actualiser la liste des chauffeurs",
+      "empty": "Aucun chauffeur enregistré pour le moment.",
+      "emptyFiltered": "Aucun chauffeur ne correspond à ce filtre.",
+      "more": "Afficher plus",
+      "loadingMore": "Chargement…",
+      "filters": {
+        "label": "Filtrer les chauffeurs",
+        "availability": "Disponibilité",
+        "all": "Toutes les disponibilités",
+        "apply": "Filtrer",
+        "reset": "Effacer le filtre"
+      },
+      "availability": {
+        "AVAILABLE": "Disponible",
+        "ON_RIDE": "En course",
+        "OFF_DUTY": "Hors service",
+        "unknown": "Disponibilité inconnue"
+      },
+      "table": {
+        "name": "Chauffeur",
+        "nameValue": "{{firstName}} {{lastName}}",
+        "employeeNumber": "Matricule",
+        "availability": "Disponibilité",
+        "vehicle": "Véhicule actuel",
+        "fleetNumber": "N°\u00a0{{fleet}}",
+        "noVehicle": "Aucun véhicule",
+        "account": "Compte",
+        "enabled": "Actif",
+        "disabled": "Désactivé",
+        "rating": "Note moyenne",
+        "ratingLabel": "Note moyenne {{rating}} sur 5",
+        "noRating": "Moins de 5\u00a0notes",
+        "noRatingLabel": "Pas de note moyenne\u00a0: moins de 5\u00a0notes sur les 12\u00a0derniers mois"
+      }
+    }
+  },
+  "plannedShifts": {
+    "title": "Planning des services",
+    "intro": "Les créneaux prévus pour chaque chauffeur et chaque tricycle, du plus proche au plus lointain. Par défaut, à partir d'aujourd'hui. Les heures sont celles de Dakar.",
+    "caption": "Créneaux planifiés, par début croissant",
+    "create": "Planifier un créneau",
+    "loading": "Chargement du planning…",
+    "empty": "Aucun créneau planifié à partir d'aujourd'hui.",
+    "emptyFiltered": "Aucun créneau ne correspond à ces filtres.",
+    "field": {
+      "driver": "Chauffeur",
+      "vehicle": "Véhicule",
+      "startsAt": "Début",
+      "endsAt": "Fin",
+      "status": "Statut",
+      "note": "Note"
+    },
+    "table": {
+      "slot": "Créneau",
+      "until": "jusqu'au {{at}}"
+    },
+    "status": {
+      "PLANNED": "Prévu",
+      "STARTED": "Service ouvert",
+      "CANCELLED": "Annulé",
+      "MISSED": "Manqué",
+      "unknown": "Statut inconnu"
+    },
+    "filters": {
+      "label": "Filtrer le planning",
+      "allDrivers": "Tous les chauffeurs",
+      "allVehicles": "Tous les véhicules",
+      "allStatuses": "Tous les statuts",
+      "driversError": "La liste des chauffeurs n'a pas pu être chargée.",
+      "vehiclesError": "La liste des véhicules n'a pas pu être chargée.",
+      "from": "Du",
+      "to": "Au",
+      "periodHelp": "Créneaux qui commencent dans la période, en jours, heure de Dakar, dernier jour compris. Par défaut\u00a0: à partir d'aujourd'hui.",
+      "apply": "Filtrer",
+      "reset": "Revenir à aujourd'hui"
+    },
+    "form": {
+      "title": "Planifier un créneau",
+      "subtitle": "Chauffeur, tricycle et horaire du service prévu",
+      "intro": "Le créneau apparaît dans le planning du chauffeur sur la tablette. Un chauffeur ou un tricycle ne peut pas avoir deux créneaux qui se chevauchent.",
+      "chooseDriver": "Choisissez un chauffeur",
+      "driverOption": "{{firstName}} {{lastName}} · {{employeeNumber}}",
+      "driverHelp": "Chauffeurs dont le compte est actif.",
+      "driversError": "La liste des chauffeurs n'a pas pu être chargée. Fermez le volet, puis réessayez.",
+      "chooseVehicle": "Choisissez un véhicule",
+      "vehicleOption": "{{plate}} · n° {{fleet}}",
+      "vehicleOptionNoFleet": "{{plate}}",
+      "vehicleInMaintenance": "(en entretien)",
+      "vehicleHelp": "Véhicules de la flotte, hors véhicules sortis de la flotte.",
+      "vehiclesError": "La liste des véhicules n'a pas pu être chargée. Fermez le volet, puis réessayez.",
+      "startsAtHelp": "Date et heure de Dakar. Le début doit être à venir.",
+      "endsAtHelp": "Date et heure de Dakar, après le début.",
+      "noteHelp": "Facultative, {{max}} caractères au plus. Le chauffeur la lit dans son planning\u00a0: notez seulement une consigne pratique (lieu de relève, horaire). N'y mettez ni numéro de téléphone, ni motif d'absence, ni information de santé ou de discipline, ni information sur un autre chauffeur.",
+      "submit": "Planifier le créneau",
+      "startInPast": "Ce début est déjà passé à l'heure du serveur. Choisissez un début à venir.",
+      "endRefused": "Le serveur a refusé cette fin\u00a0: elle doit être après le début.",
+      "fieldRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez.",
+      "driverNotAvailable": "Ce chauffeur ne peut pas être planifié\u00a0: son compte est désactivé. La liste des chauffeurs est relue.",
+      "vehicleNotAvailable": "Ce véhicule ne peut pas être planifié\u00a0: il est sorti de la flotte. La liste des véhicules est relue."
+    },
+    "edit": {
+      "action": "Modifier",
+      "actionLabel": "Modifier le créneau du {{at}} ({{driver}})",
+      "title": "Modifier le créneau",
+      "subtitle": "Possible tant que le créneau n'a pas commencé",
+      "intro": "Un chauffeur ou un tricycle ne peut pas avoir deux créneaux qui se chevauchent. Le chauffeur verra le créneau modifié sur sa tablette, mais il n'est pas prévenu automatiquement\u00a0: prévenez-le vous-même.",
+      "submit": "Enregistrer les modifications",
+      "dismiss": "Fermer sans enregistrer",
+      "driverDisabled": "(compte désactivé)",
+      "vehicleRetired": "(sorti de la flotte)",
+      "unchanged": "Aucune modification à enregistrer. Changez au moins un champ, ou fermez le volet.",
+      "notEditableUnread": "Ce créneau ne peut plus être modifié\u00a0: il a commencé, un service y est rattaché ou il est annulé. Actualisez la liste pour voir son statut.",
+      "uncertainPending": "Votre enregistrement précédent n'a pas encore été confirmé par le serveur\u00a0: vos nouvelles modifications n'ont pas été envoyées et restent dans le formulaire. Vérifiez la connexion, puis cliquez de nouveau sur «\u00a0Enregistrer les modifications\u00a0» dans un instant."
+    },
+    "cancel": {
+      "action": "Annuler le créneau",
+      "actionLabel": "Annuler le créneau du {{at}} ({{driver}})",
+      "title": "Annuler le créneau",
+      "subtitle": "Possible tant que le créneau n'a pas commencé",
+      "effect": "Le créneau passera au statut «\u00a0Annulé\u00a0» et restera visible dans le planning. L'annulation ne peut pas être défaite. Le chauffeur n'est pas prévenu automatiquement\u00a0: prévenez-le vous-même.",
+      "keep": "Garder le créneau",
+      "confirm": "Annuler le créneau",
+      "notEditableUnread": "Ce créneau ne peut plus être annulé\u00a0: il a commencé, un service y est rattaché ou il est déjà annulé. Actualisez la liste pour voir son statut."
+    },
+    "notice": {
+      "created": "Créneau planifié. Le planning est mis à jour à partir d'aujourd'hui.",
+      "cancelled": "Créneau annulé. Il reste dans le planning avec le statut «\u00a0Annulé\u00a0». Pensez à prévenir le chauffeur.",
+      "updated": "Créneau modifié. Le planning est à jour. Pensez à prévenir le chauffeur."
     }
   },
   "rides": {
-    "intro": "Toutes les courses, de la plus récente à la plus ancienne : commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Les heures sont celles de Dakar. La liste ne se met pas à jour toute seule : utilisez « Actualiser ».",
+    "intro": "Toutes les courses, de la plus récente à la plus ancienne\u00a0: commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Ouvrez une course par sa date pour voir son détail et, pour une course annulée, le motif. Les heures sont celles de Dakar.",
+    "mode": {
+      "liveLabel": "En direct",
+      "live": "Chaque changement de course s'affiche dès qu'il a lieu. «\u00a0Actualiser\u00a0» relit la liste à tout moment. Si la connexion est coupée, la liste est relue toutes les {{seconds}}\u00a0secondes.",
+      "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
+      "pendingLabel": "Connexion au direct…",
+      "pausedLabel": "Relecture automatique suspendue",
+      "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
+      "fallback": "Le direct est indisponible\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
+      "announceLive": "Mises à jour en direct rétablies\u00a0: chaque changement de course s'affiche dès qu'il a lieu.",
+      "announceFallback": "Mises à jour en direct interrompues\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes."
+    },
     "title": "Liste des courses",
     "caption": "Courses, de la plus récemment créée à la plus ancienne",
     "loading": "Chargement des courses…",
     "readAtNone": "Aucune course affichée · liste lue le {{at}}",
     "readAtOne": "1 course affichée · liste lue le {{at}}",
     "readAtMany": "{{count}} courses affichées · liste lue le {{at}}",
+    "autoPaused": "Relecture automatique suspendue tant que plusieurs pages sont affichées\u00a0: utilisez «\u00a0Actualiser\u00a0».",
+    "autoFailed": "La dernière relecture automatique a échoué\u00a0: les courses affichées peuvent ne plus être à jour.",
+    "announce": {
+      "changedNone": "Liste relue\u00a0: plus aucune course affichée.",
+      "changedOne": "Liste relue\u00a0: la page a changé, 1 course affichée.",
+      "changedMany": "Liste relue\u00a0: la page a changé, {{count}} courses affichées.",
+      "pushedNone": "Liste mise à jour en direct\u00a0: plus aucune course affichée.",
+      "pushedOne": "Liste mise à jour en direct\u00a0: 1 course affichée.",
+      "pushedMany": "Liste mise à jour en direct\u00a0: {{count}} courses affichées.",
+      "firstPageNone": "Liste resynchronisée avec le direct\u00a0: retour à la première page, plus aucune course affichée.",
+      "firstPageOne": "Liste resynchronisée avec le direct\u00a0: retour à la première page, 1 course affichée.",
+      "firstPageMany": "Liste resynchronisée avec le direct\u00a0: retour à la première page, {{count}} courses affichées.",
+      "morePaused": "Page suivante affichée. Relecture automatique suspendue tant que plusieurs pages sont affichées\u00a0: utilisez «\u00a0Actualiser\u00a0»."
+    },
     "refresh": "Actualiser",
     "empty": "Aucune course enregistrée pour le moment.",
     "emptyFiltered": "Aucune course ne correspond à ce filtre.",
@@ -485,21 +1066,27 @@
       "apply": "Filtrer",
       "reset": "Effacer le filtre"
     },
+    "anonymized": {
+      "label": "Anonymisation",
+      "since": "Course anonymisée le {{at}}",
+      "erased": "Effacé (course anonymisée)",
+      "note": "Le nom, le numéro et la langue du client, l'indication pour le chauffeur, le départ, la destination et le motif d'annulation ont été effacés. La course reste rattachée à des comptes et à des horaires\u00a0: c'est encore une donnée personnelle (pseudonymisée)."
+    },
     "table": {
       "createdAt": "Créée le",
       "status": "Statut",
       "origin": "Origine",
       "trip": "Trajet",
-      "pickup": "Départ :",
-      "dropoff": "Destination :",
-      "noDropoff": "Destination non saisie",
+      "pickup": "Départ\u00a0:",
+      "dropoff": "Destination\u00a0:",
+      "noDropoff": "Destination non\u00a0saisie",
       "noPlaceLabel": "Lieu sans libellé",
       "customer": "Client",
       "driverVehicle": "Chauffeur et véhicule",
-      "fleetNumber": "N° {{fleet}}",
+      "fleetNumber": "N°\u00a0{{fleet}}",
       "unassigned": "Non attribuée",
       "price": "Prix annoncé",
-      "amountDue": "Dû : {{amount}}\u00a0FCFA",
+      "amountDue": "Dû\u00a0: {{amount}}\u00a0FCFA",
       "noValue": "—"
     },
     "status": {
@@ -521,16 +1108,141 @@
       "unknown": "Origine inconnue"
     },
     "create": "Créer une course pour un client",
+    "tabs": {
+      "label": "Vues des courses",
+      "all": "Toutes les courses",
+      "unpaid": "Non payées"
+    },
     "notice": {
-      "created": "Course créée. Elle apparaît en tête de la liste, sans filtre."
+      "created": "Course créée. Elle apparaît en tête de la liste, sans filtre.",
+      "cancelled": "Course annulée. Elle reste dans la liste avec le statut «\u00a0Annulée\u00a0». Pensez à prévenir le client, et le chauffeur s'il y en avait un."
+    },
+    "cancel": {
+      "action": "Annuler la course",
+      "actionLabel": "Annuler la course créée le {{at}}",
+      "title": "Annuler la course",
+      "subtitle": "Possible jusqu'à la prise en charge du client",
+      "effect": "La course passera au statut «\u00a0Annulée\u00a0». Rien à rembourser\u00a0: le paiement se fait après la course. Les messages automatiques ne sont pas encore en place\u00a0: prévenez vous-même le client, et le chauffeur s'il y en a un.",
+      "reason": "Motif de l'annulation",
+      "reasonHelp": "Obligatoire, {{max}} caractères au plus (exemple\u00a0: client injoignable, demande en double). Le motif est enregistré avec la course\u00a0: n'y mettez ni numéro de téléphone ni autre donnée personnelle.",
+      "reasonRefused": "Le serveur a refusé ce motif. Vérifiez-le, puis réessayez.",
+      "notCancellableUnread": "Cette course ne peut plus être annulée\u00a0: elle a déjà été prise en charge, terminée ou annulée. Actualisez la liste pour voir son statut.",
+      "keep": "Garder la course",
+      "confirm": "Annuler la course"
+    },
+    "detail": {
+      "actionLabel": "Voir le détail de la course créée le {{at}}",
+      "title": "Détail de la course",
+      "subtitle": "Course créée le {{at}}",
+      "label": "Détail de la course",
+      "loading": "Chargement de la course…",
+      "loaded": "Détail de la course affiché.",
+      "notFound": "Cette course est introuvable. Fermez le volet, puis actualisez la liste.",
+      "cancellation": "Annulation",
+      "reason": "Motif",
+      "cancelledBy": "Annulée par",
+      "fromStatus": "Statut au moment de l'annulation",
+      "cancelledAt": "Annulée le",
+      "cancellationMissing": "Le motif et l'auteur de l'annulation ne sont pas disponibles pour cette course.",
+      "cancelledByRole": {
+        "PASSENGER": "Passager",
+        "DRIVER": "Chauffeur",
+        "OPERATOR": "Opérateur d'exploitation",
+        "FLEET_MANAGER": "Gestionnaire de flotte",
+        "SUPPORT": "Support client",
+        "ADMIN": "Administrateur",
+        "SYSTEM": "Système (automatique)",
+        "unknown": "Auteur inconnu"
+      },
+      "ride": "Course",
+      "pickup": "Départ",
+      "dropoff": "Destination",
+      "assignment": "Attribution",
+      "driver": "Chauffeur",
+      "noDriver": "Non attribué",
+      "vehicle": "Véhicule",
+      "noVehicle": "Non attribué",
+      "payment": "Paiement",
+      "discount": "Réduction",
+      "noDiscount": "Aucune",
+      "amountDue": "Montant dû",
+      "paymentMethod": "Mode de paiement prévu",
+      "payments": {
+        "title": "Paiements",
+        "listLabel": "Paiements de la course, du plus ancien au plus récent",
+        "loading": "Chargement des paiements…",
+        "loadingMore": "Chargement…",
+        "more": "Afficher plus de paiements",
+        "empty": "Aucun paiement enregistré pour cette course.",
+        "notFound": "Les paiements de cette course ne sont pas disponibles.",
+        "countOne": "1 paiement affiché.",
+        "countMany": "{{count}} paiements affichés.",
+        "amount": "Montant",
+        "due": "Montant dû",
+        "gap": "Écart",
+        "refunded": "Remboursé",
+        "createdAt": "Lancé le",
+        "completedAt": "Terminé le",
+        "reason": "Motif d'écart saisi par le chauffeur",
+        "status": {
+          "PENDING": "En attente",
+          "SUCCEEDED": "Réussi",
+          "FAILED": "Refusé",
+          "CANCELLED": "Abandonné",
+          "EXPIRED": "Expiré",
+          "unknown": "État inconnu"
+        }
+      },
+      "stepsTitle": "Étapes",
+      "steps": {
+        "createdAt": "Créée le",
+        "acceptedAt": "Acceptée le",
+        "arrivedAt": "Chauffeur sur place le",
+        "startedAt": "Client pris en charge le",
+        "completedAt": "Terminée le",
+        "paidAt": "Payée le",
+        "cancelledAt": "Annulée le"
+      },
+      "history": {
+        "title": "Historique",
+        "listLabel": "Changements de statut de la course, du plus ancien au plus récent",
+        "loading": "Chargement de l'historique…",
+        "loadingMore": "Chargement…",
+        "more": "Afficher plus",
+        "empty": "Aucun changement de statut enregistré pour cette course.",
+        "notFound": "L'historique de cette course n'est pas disponible.",
+        "countOne": "1 changement de statut affiché.",
+        "countMany": "{{count}} changements de statut affichés.",
+        "created": "Course créée\u00a0: {{status}}",
+        "arrow": "→",
+        "transitionSpoken": "De «\u00a0{{from}}\u00a0» à «\u00a0{{to}}\u00a0»",
+        "author": "Auteur\u00a0: {{author}}",
+        "authorWithRole": "Auteur\u00a0: {{name}} ({{role}})",
+        "actorRole": {
+          "PASSENGER": "Passager",
+          "DRIVER": "Chauffeur",
+          "OPERATOR": "Opérateur d'exploitation",
+          "FLEET_MANAGER": "Gestionnaire de flotte",
+          "SUPPORT": "Support client",
+          "ADMIN": "Administrateur",
+          "SYSTEM": "Système",
+          "unknown": "Auteur inconnu"
+        }
+      }
+    },
+    "paymentMethod": {
+      "CASH": "Espèces",
+      "WAVE": "Wave",
+      "ORANGE_MONEY": "Orange Money",
+      "unknown": "Mode inconnu"
     },
     "new": {
       "title": "Nouvelle course",
       "subtitle": "Pour un client qui appelle",
-      "intro": "Saisissez le numéro du client, placez le départ et la destination sur la carte, puis affichez le tarif et annoncez-le au client avant de créer la course. Prévenez le client : son numéro sert à lui envoyer par SMS les étapes de la course et son reçu.",
+      "intro": "Saisissez le numéro du client, choisissez le départ et la destination parmi les repères ou placez-les sur la carte, puis affichez le tarif et annoncez-le au client avant de créer la course. Prévenez le client\u00a0: son numéro sert à lui envoyer par SMS les étapes de la course et son reçu.",
       "customer": "Client",
       "phone": "Téléphone du client",
-      "phoneHelp": "Les 9 chiffres du numéro, sans l'indicatif\u00a0{{prefix}} (exemple : 77\u00a0000\u00a000\u00a000).",
+      "phoneHelp": "Les 9 chiffres du numéro, sans l'indicatif\u00a0{{prefix}} (exemple\u00a0: 77\u00a0000\u00a000\u00a000).",
       "phoneRefused": "Le serveur a refusé ce numéro. Vérifiez-le avec le client.",
       "name": "Nom du client",
       "nameHelp": "Facultatif. Prénom ou nom d'appel, montré au chauffeur.",
@@ -541,10 +1253,39 @@
       "labelHelp": "Repère ou quartier donné par le client, affiché avec la course. Pas de nom ni de numéro dans le repère.",
       "pointPlaced": "Placé sur la carte",
       "pointMissing": "À placer sur la carte",
+      "pointLandmark": "Placé sur la carte au repère «\u00a0{{name}}\u00a0»",
       "pickupPointRequired": "Placez le départ sur la carte.",
       "dropoffPointRequired": "Placez la destination sur la carte.",
+      "landmarks": {
+        "open": {
+          "pickup": "Choisir le départ parmi les repères",
+          "dropoff": "Choisir la destination parmi les repères"
+        },
+        "close": "Fermer la liste des repères",
+        "panel": {
+          "pickup": "Repères pour le départ",
+          "dropoff": "Repères pour la destination"
+        },
+        "list": {
+          "pickup": "Repères proposés pour le départ",
+          "dropoff": "Repères proposés pour la destination"
+        },
+        "search": "Rechercher un repère",
+        "searchHelp": "Nom du repère ou quartier. Flèche bas pour parcourir la liste, Entrée pour choisir, Échap pour la fermer.",
+        "loading": "Chargement des repères…",
+        "loadFailed": "La liste des repères n'a pas pu être chargée. Réessayez, ou placez le lieu sur la carte.",
+        "empty": "Aucun repère n'est disponible pour l'instant. Placez le lieu sur la carte.",
+        "noMatch": "Aucun repère ne correspond à «\u00a0{{query}}\u00a0». Essayez un autre nom ou un quartier, ou placez le lieu sur la carte.",
+        "countOne": "1 repère proposé",
+        "countMany": "{{count}} repères proposés",
+        "matchOne": "1 repère correspond à «\u00a0{{query}}\u00a0»",
+        "matchMany": "{{count}} repères correspondent à «\u00a0{{query}}\u00a0»",
+        "incomplete": "Liste limitée aux 1\u00a0000 premiers repères\u00a0: si le lieu n'y est pas, placez-le sur la carte.",
+        "incompleteCursor": "La liste des repères est incomplète\u00a0: si le lieu n'y est pas, placez-le sur la carte.",
+        "source": "Repères\u00a0:"
+      },
       "mapLegend": "Placer sur la carte",
-      "mapHelp": "Choisissez le lieu à placer, puis cliquez sur la carte. Au clavier : déplacez la carte avec les flèches pour amener le lieu sous la croix, puis utilisez le bouton « Placer … au centre ».",
+      "mapHelp": "Choisissez le lieu à placer, puis cliquez sur la carte. Au clavier\u00a0: déplacez la carte avec les flèches pour amener le lieu sous la croix, puis utilisez le bouton «\u00a0Placer … au centre\u00a0».",
       "targetPickup": "Départ",
       "targetDropoff": "Destination",
       "placePickup": "Placer le départ au centre de la carte",
@@ -552,25 +1293,688 @@
       "showPrice": "Afficher le tarif",
       "create": "Créer la course",
       "priceLabel": "Tarif unique en vigueur · prix fixé avant le départ",
-      "amountDue": "Montant dû : {{amount}}\u00a0FCFA",
+      "amountDue": "Montant dû\u00a0: {{amount}}\u00a0FCFA",
       "priceValidity": "Tarif valable jusqu'au {{at}}. Déplacer un lieu l'efface.",
       "map": {
-        "label": "Carte de Ziguinchor : départ et destination de la course",
+        "label": "Carte de Ziguinchor\u00a0: départ et destination de la course",
         "loading": "Chargement de la carte…",
-        "failed": "La carte ne peut pas s'afficher sur ce poste (navigateur sans WebGL, ou fichier de la carte non chargé) : la course ne peut pas être créée ici. Rechargez la page ou utilisez un autre poste.",
-        "basemapFailed": "Le fond de carte de Ziguinchor n'a pas pu être chargé : les rues ne sont pas affichées. Rechargez la page ; si le problème continue, prévenez le support technique.",
+        "failed": "La carte ne peut pas s'afficher sur ce poste (navigateur sans WebGL, ou fichier de la carte non chargé)\u00a0: la course ne peut pas être créée ici. Rechargez la page ou utilisez un autre poste.",
+        "basemapFailed": "Le fond de carte de Ziguinchor n'a pas pu être chargé\u00a0: les rues ne sont pas affichées. Rechargez la page\u00a0; si le problème continue, prévenez le support technique.",
         "pickupLetter": "D",
         "dropoffLetter": "A"
       },
       "announce": {
         "pickupPlaced": "Départ placé sur la carte.",
         "dropoffPlaced": "Destination placée sur la carte.",
-        "pickupPlacedCleared": "Départ déplacé : le tarif est effacé, affichez-le à nouveau.",
-        "dropoffPlacedCleared": "Destination déplacée : le tarif est effacé, affichez-le à nouveau.",
+        "pickupPlacedCleared": "Départ déplacé\u00a0: le tarif est effacé, affichez-le à nouveau.",
+        "dropoffPlacedCleared": "Destination déplacée\u00a0: le tarif est effacé, affichez-le à nouveau.",
+        "pickupLandmark": "Départ placé sur la carte au repère «\u00a0{{name}}\u00a0».",
+        "dropoffLandmark": "Destination placée sur la carte au repère «\u00a0{{name}}\u00a0».",
+        "pickupLandmarkCleared": "Départ déplacé au repère «\u00a0{{name}}\u00a0»\u00a0: le tarif est effacé, affichez-le à nouveau.",
+        "dropoffLandmarkCleared": "Destination déplacée au repère «\u00a0{{name}}\u00a0»\u00a0: le tarif est effacé, affichez-le à nouveau.",
         "estimating": "Calcul du tarif en cours…",
-        "estimate": "Tarif : {{amount}}\u00a0FCFA. Annoncez-le au client, puis créez la course.",
-        "estimateUnavailable": "Tarif reçu, mais son montant ne peut pas être affiché. Ne créez pas la course ; prévenez l'administrateur."
+        "estimate": "Tarif\u00a0: {{amount}}\u00a0FCFA. Annoncez-le au client, puis créez la course.",
+        "estimateUnavailable": "Tarif reçu, mais son montant ne peut pas être affiché. Ne créez pas la course\u00a0; prévenez l'administrateur."
       }
+    }
+  },
+  "unassigned": {
+    "intro": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente\u00a0: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar. La liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0».",
+    "introPaused": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente\u00a0: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar.",
+    "mode": {
+      "pausedLabel": "Relecture automatique suspendue",
+      "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé."
+    },
+    "title": "Demandes en attente",
+    "caption": "Demandes sans chauffeur, de la plus ancienne à la plus récente",
+    "loading": "Chargement des demandes…",
+    "readAtNone": "Aucune demande en attente · liste lue le {{at}}",
+    "readAtOne": "1 demande en attente · liste lue le {{at}}",
+    "readAtMany": "{{count}} demandes en attente · liste lue le {{at}}",
+    "autoPaused": "Relecture automatique suspendue tant que plusieurs pages sont affichées\u00a0: utilisez «\u00a0Actualiser\u00a0».",
+    "autoFailed": "La dernière relecture automatique a échoué\u00a0: les demandes affichées peuvent ne plus être à jour.",
+    "refresh": "Actualiser",
+    "empty": "Aucune demande sans chauffeur. Les nouvelles demandes apparaîtront ici.",
+    "table": {
+      "requestedAt": "Demandée le",
+      "waiting": "Attente\u00a0: {{duration}}",
+      "amountDue": "Montant dû"
+    },
+    "waiting": {
+      "lessThanMinute": "moins d'1\u00a0min",
+      "minutes": "{{minutes}}\u00a0min",
+      "hours": "{{hours}}\u00a0h\u00a0{{minutes}}\u00a0min"
+    },
+    "actions": {
+      "assign": "Attribuer",
+      "assignLabel": "Attribuer la course demandée le {{at}} au départ de {{pickup}}",
+      "cancel": "Annuler",
+      "cancelLabel": "Annuler la course demandée le {{at}} au départ de {{pickup}}",
+      "assignLabelAnonymized": "Attribuer la course anonymisée demandée le {{at}}",
+      "cancelLabelAnonymized": "Annuler la course anonymisée demandée le {{at}}"
+    },
+    "announce": {
+      "changedNone": "Liste relue\u00a0: plus aucune demande en attente.",
+      "changedOne": "Liste relue\u00a0: 1 demande en attente.",
+      "changedMany": "Liste relue\u00a0: {{count}} demandes en attente.",
+      "morePaused": "Page suivante affichée. Relecture automatique suspendue tant que plusieurs pages sont affichées\u00a0: utilisez «\u00a0Actualiser\u00a0»."
+    },
+    "notice": {
+      "assigned": "Course attribuée à {{driver}}. Appelez le chauffeur pour lui donner la course, puis prévenez le client. Elle apparaît dans «\u00a0Courses\u00a0» avec le statut «\u00a0Acceptée\u00a0».",
+      "cancelled": "Course annulée. Elle a quitté la liste des demandes. Si ce n'est pas déjà fait, prévenez le client."
+    },
+    "assign": {
+      "title": "Attribuer la course",
+      "subtitle": "À un chauffeur en service et sans course",
+      "effect": "La course passera au statut «\u00a0Acceptée\u00a0» avec le chauffeur choisi et son tricycle. Les messages automatiques ne sont pas encore en place\u00a0: appelez vous-même le chauffeur pour lui donner la course, puis prévenez le client.",
+      "drivers": "Chauffeurs disponibles",
+      "driversHelp": "Chauffeurs en service et sans course, par ordre alphabétique.",
+      "driversLoading": "Chargement des chauffeurs disponibles…",
+      "driversEmpty": "Aucun chauffeur disponible pour le moment. Actualisez la liste dans un instant, ou rappelez le client.",
+      "driversRefresh": "Actualiser les chauffeurs",
+      "driversMore": "Afficher plus de chauffeurs",
+      "employeeNumber": "Matricule {{number}}",
+      "noVehicle": "Tricycle non renseigné",
+      "chooseDriver": "Choisissez un chauffeur.",
+      "back": "Revenir à la liste",
+      "confirm": "Attribuer la course",
+      "rideGone": "Cette course n'attend plus d'attribution\u00a0: elle a déjà été attribuée, annulée ou modifiée entre-temps. La liste des demandes a été relue.",
+      "rideNotFound": "Cette course n'existe plus. La liste des demandes a été relue.",
+      "driverGone": "Ce chauffeur n'est plus disponible\u00a0: il a pris une course ou fermé son service. La liste des chauffeurs disponibles a été relue\u00a0: choisissez-en un autre."
+    }
+  },
+  "unpaidRides": {
+    "intro": "Courses terminées sans paiement réussi, de la plus ancienne fin de course à la plus récente. Une course sort de la liste dès qu'elle est payée. Le délai est dépassé quand l'attente du paiement mobile a expiré, ou quand une course en espèces n'est pas encaissée à la fermeture du service. Les heures sont celles de Dakar.",
+    "title": "Courses terminées non payées",
+    "caption": "Courses terminées non payées, de la plus ancienne fin de course à la plus récente",
+    "loading": "Chargement des courses non payées…",
+    "readAtNone": "Aucune course affichée · liste lue le {{at}}",
+    "readAtOne": "1 course affichée · liste lue le {{at}}",
+    "readAtMany": "{{count}} courses affichées · liste lue le {{at}}",
+    "moreAvailable": "D'autres courses non payées restent à afficher.",
+    "empty": "Aucune course terminée non payée.",
+    "emptyFiltered": "Aucune course non payée ne correspond à ces filtres.",
+    "notServed": "Non renseigné",
+    "noPayment": "Aucune tentative",
+    "lastPaymentAt": "{{method}} · {{at}}",
+    "overdueYes": "Délai dépassé",
+    "overdueNo": "Dans le délai",
+    "detailLabel": "Voir le détail de la course terminée le {{at}}",
+    "filters": {
+      "label": "Filtrer les courses non payées",
+      "overdue": "Délai",
+      "overdueAll": "Tous les délais",
+      "overdueTrue": "Délai dépassé",
+      "overdueFalse": "Dans le délai",
+      "method": "Mode choisi",
+      "methodAll": "Tous les modes"
+    },
+    "table": {
+      "completedAt": "Terminée le",
+      "vehicle": "Véhicule",
+      "driver": "Chauffeur",
+      "amountDue": "Montant dû",
+      "method": "Mode choisi",
+      "lastPayment": "Dernier paiement",
+      "overdue": "Délai"
+    },
+    "paymentStatus": {
+      "PENDING": "En attente",
+      "SUCCEEDED": "Réussi",
+      "FAILED": "Refusé",
+      "CANCELLED": "Abandonné",
+      "EXPIRED": "Expiré",
+      "unknown": "État inconnu"
+    }
+  },
+  "accounts": {
+    "intro": "Les comptes des chauffeurs et des utilisateurs du back-office, du plus récemment créé au plus ancien. Filtrez par rôle ou par état, ouvrez un compte par son nom pour voir son détail, ou créez un compte.",
+    "title": "Liste des comptes",
+    "caption": "Comptes chauffeurs et back-office, du plus récemment créé au plus ancien",
+    "loading": "Chargement des comptes…",
+    "countNone": "Aucun compte affiché",
+    "countOne": "1 compte affiché",
+    "countMany": "{{count}} comptes affichés",
+    "refresh": "Actualiser",
+    "empty": "Aucun compte chauffeur ou back-office enregistré pour le moment.",
+    "emptyFiltered": "Aucun compte ne correspond à ces filtres.",
+    "more": "Afficher plus",
+    "loadingMore": "Chargement…",
+    "noRole": "Aucun rôle",
+    "filters": {
+      "label": "Filtrer les comptes",
+      "role": "Rôle",
+      "allRoles": "Tous les rôles",
+      "enabled": "État",
+      "allStates": "Tous les états",
+      "enabledOnly": "Actifs",
+      "disabledOnly": "Désactivés",
+      "apply": "Filtrer",
+      "reset": "Effacer les filtres"
+    },
+    "table": {
+      "name": "Nom",
+      "roles": "Rôles",
+      "employeeNumber": "Matricule",
+      "noEmployeeNumber": "—",
+      "state": "État"
+    },
+    "state": {
+      "enabled": "Actif",
+      "disabled": "Désactivé"
+    },
+    "role": {
+      "DRIVER": "Chauffeur",
+      "OPERATOR": "Opérateur d'exploitation",
+      "FLEET_MANAGER": "Gestionnaire de flotte",
+      "SUPPORT": "Support client",
+      "ADMIN": "Administrateur",
+      "unknown": "Rôle inconnu"
+    },
+    "language": {
+      "fr": "Français",
+      "unknown": "Non renseignée"
+    },
+    "detail": {
+      "actionLabel": "Voir le détail du compte de {{name}}",
+      "title": "Détail du compte",
+      "label": "Détail du compte",
+      "loading": "Chargement du compte…",
+      "loaded": "Détail du compte affiché.",
+      "notFound": "Ce compte est introuvable. Fermez le volet, puis actualisez la liste.",
+      "identity": "Compte",
+      "firstName": "Prénom",
+      "lastName": "Nom",
+      "roles": "Rôles",
+      "state": "État",
+      "createdAt": "Créé le",
+      "driverProfile": "Profil chauffeur",
+      "employeeNumber": "Matricule",
+      "licenseNumber": "Numéro de permis",
+      "employeeNumberHelp": "Le matricule est aussi l'identifiant de connexion du chauffeur à la tablette.",
+      "contact": "Coordonnées",
+      "phoneNumber": "Téléphone",
+      "email": "Courriel",
+      "language": "Langue",
+      "notProvided": "Non renseigné"
+    },
+    "notice": {
+      "created": "Compte créé. Il apparaît en tête de la liste, sans filtre."
+    },
+    "create": {
+      "open": "Créer un compte",
+      "title": "Nouveau compte",
+      "subtitle": "Chauffeur ou utilisateur du back-office",
+      "intro": "Saisissez l'identité, les coordonnées et les rôles de la personne. Pour un chauffeur, ajoutez son matricule et son numéro de permis.",
+      "identity": "Identité",
+      "firstName": "Prénom",
+      "lastName": "Nom",
+      "contact": "Coordonnées",
+      "phoneNumber": "Téléphone",
+      "phoneHelp": "Les 9 chiffres du numéro, sans l'indicatif {{prefix}} (exemple\u00a0: 77\u00a0000\u00a000\u00a000).",
+      "email": "Courriel",
+      "emailHelp": "Utile surtout pour un compte du back-office, pour lui remettre ses identifiants.",
+      "roles": "Rôles",
+      "rolesHelp": "Cochez au moins un rôle. Le rôle Administrateur ne s'attribue pas depuis cet écran.",
+      "rolesRequired": "Cochez au moins un rôle.",
+      "driverProfile": "Profil chauffeur",
+      "employeeNumber": "Matricule",
+      "employeeNumberHelp": "Le matricule devient l'identifiant de connexion du chauffeur à la tablette. Il est enregistré tel que saisi.",
+      "licenseNumber": "Numéro de permis",
+      "passwordHelp": "Aucun mot de passe n'est saisi ici\u00a0: le mot de passe initial se définit dans Keycloak, en dehors du back-office.",
+      "submit": "Créer le compte",
+      "fieldRefused": "Le serveur a refusé ce champ. Vérifiez-le, puis réessayez.",
+      "phoneRefused": "Le serveur a refusé ce numéro\u00a0: ce n'est pas un numéro sénégalais valide.",
+      "alreadyUsed": "Ce numéro ou ce courriel est déjà utilisé par un autre compte.",
+      "employeeNumberTaken": "Ce matricule est déjà l'identifiant d'un autre chauffeur. Saisissez-en un autre.",
+      "errors": {
+        "userAlreadyExists": "Un autre compte utilise déjà ce numéro de téléphone ou ce courriel. Vérifiez-les dans la liste des comptes, ou saisissez-en d'autres.",
+        "invalidPhoneNumber": "Le serveur a refusé ce numéro\u00a0: ce n'est pas un numéro sénégalais valide. Vérifiez-le, puis réessayez.",
+        "driverProfileRequired": "Le rôle Chauffeur exige un matricule et un numéro de permis. Complétez le profil chauffeur, puis réessayez.",
+        "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
+      }
+    },
+    "edit": {
+      "open": "Modifier le compte",
+      "title": "Modifier le compte",
+      "intro": "Corrigez l'identité, les coordonnées ou les rôles du compte. Seuls les champs modifiés sont enregistrés.",
+      "emailHelp": "Videz le champ pour effacer le courriel du compte.",
+      "rolesHelpAdmin": "Ce compte garde son rôle Administrateur, qui ne se modifie pas depuis cet écran.",
+      "sessionNote": "Ajouter ou retirer un rôle ferme les sessions de ce compte à l'enregistrement\u00a0: ses connexions en cours s'arrêtent au plus tard 5\u00a0minutes après, et un rôle retiré reste actif jusque-là.",
+      "sessionNoteDriver": "Un chauffeur est déconnecté de sa tablette dans ce délai\u00a0: changez ses rôles hors service.",
+      "sessionNoteSelf": "Si c'est votre compte, vous serez déconnecté de la même façon et vous vous reconnecterez avec le double facteur.",
+      "employeeNumberHelp": "Le matricule est l'identifiant de connexion du chauffeur à la tablette\u00a0: le modifier change cet identifiant. Il est enregistré tel que saisi.",
+      "submit": "Enregistrer les modifications",
+      "back": "Retour au détail",
+      "saved": "Compte modifié.",
+      "savedRoles": "Compte modifié. Les rôles ont changé\u00a0: les sessions de ce compte ont été fermées\u00a0; les connexions en cours s'arrêtent au plus tard dans 5\u00a0minutes.",
+      "errors": {
+        "forbidden": "Votre compte n'a pas le droit de modifier un compte\u00a0: seul l'administrateur le peut.",
+        "notFound": "Ce compte est introuvable. Fermez le volet\u00a0: la liste des comptes sera relue.",
+        "uncertain": "La modification n'est peut-être pas enregistrée. Réessayez\u00a0; un nouvel essai ne l'enregistre pas deux fois.",
+        "network": "La modification n'est peut-être pas enregistrée\u00a0: vérifiez la connexion, puis réessayez. Un nouvel essai ne l'enregistre pas deux fois."
+      }
+    },
+    "status": {
+      "section": "Accès au compte",
+      "currentEnabled": "Ce compte peut se connecter.",
+      "currentDisabled": "Ce compte est désactivé\u00a0: toute connexion est refusée.",
+      "deactivate": {
+        "open": "Désactiver le compte",
+        "title": "Désactiver le compte «\u00a0{{name}}\u00a0»\u00a0?",
+        "effect": "La désactivation ferme aussitôt toutes les sessions ouvertes de ce compte, et toute nouvelle connexion est refusée jusqu'à sa réactivation.",
+        "driverNote": "La connexion à la tablette est refusée elle aussi. Un chauffeur en course ne peut pas être désactivé\u00a0: attendez la fin de sa course.",
+        "keep": "Ne pas désactiver",
+        "confirm": "Désactiver le compte",
+        "uncertain": "La désactivation n'est peut-être pas enregistrée. Réessayez\u00a0; un nouvel essai ne désactive pas le compte deux fois.",
+        "network": "La désactivation n'est peut-être pas enregistrée\u00a0: vérifiez la connexion, puis réessayez. Un nouvel essai ne désactive pas le compte deux fois."
+      },
+      "activate": {
+        "open": "Réactiver le compte",
+        "title": "Réactiver le compte «\u00a0{{name}}\u00a0»\u00a0?",
+        "effect": "Le compte pourra de nouveau se connecter avec ses identifiants habituels. Ses rôles ne changent pas.",
+        "keep": "Ne pas réactiver",
+        "confirm": "Réactiver le compte",
+        "uncertain": "La réactivation n'est peut-être pas enregistrée. Réessayez\u00a0; un nouvel essai ne réactive pas le compte deux fois.",
+        "network": "La réactivation n'est peut-être pas enregistrée\u00a0: vérifiez la connexion, puis réessayez. Un nouvel essai ne réactive pas le compte deux fois."
+      },
+      "deactivated": "Compte désactivé\u00a0: ses sessions sont fermées et toute nouvelle connexion est refusée.",
+      "activated": "Compte réactivé\u00a0: il peut de nouveau se connecter.",
+      "rideInProgress": "Ce chauffeur est en course\u00a0: son compte ne peut pas être désactivé pendant la course. Réessayez après la fin de la course.",
+      "forbidden": "Votre compte n'a pas le droit de désactiver ou de réactiver un compte\u00a0: seul l'administrateur le peut.",
+      "notFound": "Ce compte est introuvable. Fermez le volet\u00a0: la liste des comptes sera relue.",
+      "back": "Retour au détail"
+    }
+  },
+  "liveFleet": {
+    "intro": "Position et état de chaque tricycle. Choisissez un véhicule pour centrer la carte sur lui.",
+    "unassigned": {
+      "title": "Demandes sans chauffeur",
+      "loading": "Chargement des demandes…",
+      "empty": "Aucune demande en attente",
+      "countOne": "1 demande en attente",
+      "countMany": "{{count}} demandes en attente",
+      "countMore": "{{count}} demandes en attente ou plus",
+      "oldest": "La plus ancienne attend depuis {{duration}}",
+      "open": "Ouvrir les demandes sans chauffeur",
+      "paused": "La relecture des demandes est suspendue tant que l'accès à cette liste est refusé.",
+      "announce": {
+        "changedNone": "Plus aucune demande sans chauffeur en attente.",
+        "changedOne": "1 demande sans chauffeur en attente.",
+        "changedMany": "{{count}} demandes sans chauffeur en attente.",
+        "changedMore": "{{count}} demandes sans chauffeur en attente ou plus."
+      }
+    },
+    "mode": {
+      "liveLabel": "En direct",
+      "live": "Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active, chaque sortie de zone et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes.",
+      "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
+      "pendingLabel": "Connexion au direct…",
+      "pausedLabel": "Relecture automatique suspendue",
+      "paused": "La flotte n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
+      "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relus toutes les {{seconds}}\u00a0secondes.",
+      "announceLive": "Direct rétabli\u00a0: les positions, les tablettes silencieuses, les sorties de zone et les alertes de sécurité s'affichent dès leur réception.",
+      "announceFallback": "Direct interrompu\u00a0: la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes."
+    },
+    "title": "Véhicules",
+    "loading": "Chargement de la flotte…",
+    "readAtNone": "Aucun véhicule · liste lue à {{at}}",
+    "readAtOne": "1\u00a0véhicule · positions lues à {{at}}",
+    "readAtMany": "{{count}}\u00a0véhicules · positions lues à {{at}}",
+    "autoFailed": "La dernière relecture a échoué\u00a0: les positions affichées peuvent ne plus être à jour.",
+    "empty": "Aucun véhicule dans la flotte pour le moment.",
+    "noneLocated": "Aucun véhicule n'a encore envoyé de position\u00a0: la carte n'en montre aucun.",
+    "zonesFailed": "La zone de service n'a pas pu être chargée\u00a0: la carte montre les tricycles sans elle. Rechargez la page pour réessayer.",
+    "centerHint": "Centre la carte sur ce véhicule.",
+    "fleetNumber": "N°\u00a0{{fleet}}",
+    "driverLabel": "Chauffeur\u00a0:",
+    "noDriver": "Aucun chauffeur en service",
+    "positionAt": "Dernière position\u00a0: {{at}}",
+    "noPosition": "Aucune position reçue",
+    "silent": "Tablette silencieuse",
+    "state": {
+      "ON_RIDE": "En course",
+      "AVAILABLE": "Disponible",
+      "OFF_DUTY": "Hors service",
+      "UNKNOWN": "État inconnu"
+    },
+    "age": {
+      "now": "à l'instant",
+      "seconds": "il y a {{seconds}}\u00a0s",
+      "minutes": "il y a {{minutes}}\u00a0min",
+      "hours": "il y a {{hours}}\u00a0h {{minutes}}\u00a0min",
+      "days": "il y a {{days}}\u00a0j"
+    },
+    "legend": {
+      "dimmed": "Grisé\u00a0: tablette silencieuse, ou hors service à sa dernière position de service (les positions hors service ne sont jamais affichées)",
+      "zone": "Zone de service",
+      "zoneNamed": "Zone de service\u00a0: {{names}}",
+      "silent": "Cercle en pointillé\u00a0: dernière position connue d'une tablette silencieuse",
+      "zoneExit": "Cercle plein jaune foncé\u00a0: premier point hors zone d'une sortie de zone",
+      "safety": "Cercle rouge\u00a0: position d'une alerte de sécurité"
+    },
+    "map": {
+      "title": "Carte de la flotte",
+      "label": "Carte de la flotte à Ziguinchor",
+      "loading": "Chargement de la carte…",
+      "failed": "La carte ne peut pas s'afficher sur ce poste (navigateur sans WebGL, ou fichier de la carte non chargé). La liste des véhicules reste disponible.",
+      "basemapFailed": "Le fond de carte de Ziguinchor n'a pas pu être chargé\u00a0: la zone de service et les tricycles restent dessinés, sans les rues. Rechargez la page\u00a0; si le problème continue, prévenez le support technique.",
+      "attribution": "© les contributeurs d'OpenStreetMap",
+      "zoomIn": "Zoomer",
+      "zoomOut": "Dézoomer",
+      "resetBearing": "Remettre le nord en haut",
+      "toggleAttribution": "Afficher ou masquer les sources de la carte",
+      "markerTitle": "{{plate}} · {{state}} · position de {{at}}"
+    },
+    "announce": {
+      "changed": "Flotte mise à jour\u00a0: {{changes}}.",
+      "vehicle": "{{plate}}\u00a0: {{change}}",
+      "state": {
+        "ON_RIDE": "en course",
+        "AVAILABLE": "disponible",
+        "OFF_DUTY": "hors service",
+        "UNKNOWN": "état inconnu"
+      },
+      "countNone": "plus aucun véhicule suivi",
+      "countOne": "1\u00a0véhicule suivi",
+      "countMany": "{{count}}\u00a0véhicules suivis",
+      "recovered": "Relecture rétablie\u00a0: positions de nouveau à jour."
+    },
+    "alerts": {
+      "title": "Tablettes silencieuses",
+      "loading": "Chargement des tablettes silencieuses…",
+      "loadFailed": "Les tablettes silencieuses n'ont pas pu être lues.",
+      "readAtNone": "Liste lue à {{at}}",
+      "readAtOne": "1\u00a0alerte · liste lue à {{at}}",
+      "readAtMany": "{{count}}\u00a0alertes · liste lue à {{at}}",
+      "liveNone": "Liste à jour en direct",
+      "liveOne": "1\u00a0alerte · à jour en direct",
+      "liveMany": "{{count}}\u00a0alertes · à jour en direct",
+      "autoFailed": "La dernière relecture des alertes a échoué\u00a0: la liste affichée peut ne plus être à jour.",
+      "empty": "Aucune tablette silencieuse",
+      "centerHint": "Centre la carte sur la dernière position connue.",
+      "unknownVehicle": "Véhicule inconnu",
+      "noDriver": "Aucun chauffeur indiqué",
+      "since": "Alerte depuis {{at}}",
+      "positionAt": "Dernière position connue\u00a0: {{at}}",
+      "positionTimeUnknown": "Dernière position connue\u00a0: heure inconnue",
+      "noPosition": "Dernière position inconnue",
+      "status": {
+        "OPEN": "À traiter",
+        "ACKNOWLEDGED": "Prise en charge",
+        "unknown": "Statut inconnu"
+      },
+      "map": {
+        "label": "Dernière position connue",
+        "title": "{{plate}} · tablette silencieuse · dernière position connue à {{at}}",
+        "titleNoTime": "{{plate}} · tablette silencieuse · dernière position connue"
+      },
+      "announce": {
+        "none": "Aucune tablette silencieuse.",
+        "one": "1\u00a0tablette silencieuse.",
+        "many": "{{count}}\u00a0tablettes silencieuses.",
+        "changed": "Tablettes silencieuses mises à jour\u00a0: {{changes}}.",
+        "raised": "{{plate}}\u00a0: tablette silencieuse",
+        "closed": "{{plate}}\u00a0: alerte close",
+        "recovered": "Relecture des alertes rétablie\u00a0: liste de nouveau à jour.",
+        "acknowledged": "Alerte de {{plate}} prise en charge."
+      },
+      "acknowledge": "Prendre en charge",
+      "acknowledgeLabel": "Prendre en charge l'alerte de {{plate}}",
+      "acknowledgeSubtitle": "{{plate}} · tablette silencieuse depuis {{at}}",
+      "ackAtBy": "Prise en charge à {{at}} · {{role}}",
+      "ackAt": "Prise en charge à {{at}}",
+      "ackBy": "Prise en charge · {{role}}",
+      "ackNoTime": "Prise en charge, heure non indiquée",
+      "ackComment": "Commentaire de la prise en charge"
+    },
+    "zone": {
+      "title": "Sorties de zone",
+      "loading": "Chargement des sorties de zone…",
+      "loadFailed": "Les sorties de zone n'ont pas pu être lues.",
+      "empty": "Aucune sortie de zone en cours",
+      "centerHint": "Centre la carte sur le premier point hors zone.",
+      "exitAt": "Sortie de la zone de service à {{at}}",
+      "noPosition": "Point de sortie inconnu",
+      "map": {
+        "label": "Sortie de zone",
+        "title": "{{plate}} · sortie de zone · premier point hors zone relevé à {{at}}",
+        "titleNoTime": "{{plate}} · sortie de zone · premier point hors zone relevé"
+      },
+      "announce": {
+        "none": "Aucune sortie de zone.",
+        "one": "1\u00a0sortie de zone.",
+        "many": "{{count}}\u00a0sorties de zone.",
+        "changed": "Sorties de zone mises à jour\u00a0: {{changes}}.",
+        "raised": "{{plate}}\u00a0: sortie de zone",
+        "closed": "{{plate}}\u00a0: alerte close",
+        "handled": "{{plate}}\u00a0: sortie de zone prise en charge",
+        "acknowledged": "Sortie de zone de {{plate}} prise en charge."
+      },
+      "acknowledgeLabel": "Prendre en charge la sortie de zone de {{plate}}",
+      "acknowledgeSubtitle": "{{plate}} · sortie de zone à {{at}}"
+    },
+    "safety": {
+      "title": "Alertes de sécurité",
+      "cardLabel": "Alerte de sécurité de {{plate}}",
+      "summaryNone": "Toutes les alertes de sécurité ont fait l'objet d'un accusé de réception.",
+      "summaryOne": "1 alerte à accuser",
+      "summaryMany": "{{count}} alertes à accuser",
+      "status": {
+        "OPEN": "À accuser",
+        "ACKNOWLEDGED": "Réception accusée"
+      },
+      "since": "Déclenchée à {{at}}",
+      "raisedBy": "Déclenchée par",
+      "passenger": "Passager",
+      "driver": "Chauffeur",
+      "unknown": "Non indiqué",
+      "positionAt": "Position relevée à {{at}}",
+      "positionTimeUnknown": "Position relevée, heure inconnue",
+      "noPosition": "Position inconnue",
+      "escalatedAt": "SMS d'escalade envoyé à {{at}}",
+      "ackAtBy": "Réception accusée à {{at}} · {{role}}",
+      "ackAt": "Réception accusée à {{at}}",
+      "ackBy": "Réception accusée · {{role}}",
+      "ackNoTime": "Réception accusée, heure non indiquée",
+      "ackComment": "Commentaire de l'accusé de réception",
+      "acknowledge": "Accuser réception",
+      "acknowledgeLabel": "Accuser réception de l'alerte de sécurité de {{plate}}",
+      "acknowledgeSubtitle": "{{plate}} · alerte de sécurité depuis {{at}}",
+      "locate": "Voir sur la carte",
+      "locateLabel": "Voir sur la carte la position de l'alerte de sécurité de {{plate}}",
+      "ride": "Voir la course",
+      "rideLabel": "Voir la course de l'alerte de sécurité de {{plate}}",
+      "rideSubtitle": "Alerte de sécurité déclenchée à {{at}}",
+      "map": {
+        "label": "Alerte de sécurité",
+        "title": "{{plate}} · alerte de sécurité · position relevée à {{at}}",
+        "titleNoTime": "{{plate}} · alerte de sécurité · position relevée"
+      },
+      "announce": {
+        "changed": "Alertes de sécurité\u00a0: {{changes}}.",
+        "pendingOne": "Alertes de sécurité\u00a0: 1\u00a0alerte à accuser.",
+        "pendingMany": "Alertes de sécurité\u00a0: {{count}}\u00a0alertes à accuser.",
+        "raised": "alerte de sécurité de {{plate}}",
+        "raisedByPassenger": "alerte de sécurité de {{plate}}, déclenchée par le passager",
+        "raisedByDriver": "alerte de sécurité de {{plate}}, déclenchée par le chauffeur",
+        "closed": "alerte de sécurité de {{plate}} close",
+        "acknowledged": "Alerte de sécurité de {{plate}}\u00a0: réception accusée."
+      }
+    }
+  },
+  "alertAck": {
+    "title": "Prendre en charge l'alerte",
+    "intro": {
+      "TABLET_SILENT": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, au retour des positions de la tablette.",
+      "MAINTENANCE_DUE": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, à l'enregistrement de l'entretien ou à la désactivation du plan d'entretien.",
+      "OUT_OF_ZONE": "La prise en charge est enregistrée avec votre compte et l'heure. Elle ferme cette alerte et la retire de la flotte en direct. Une nouvelle alerte n'est ouverte qu'à une nouvelle sortie de zone.",
+      "other": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure.",
+      "SAFETY": "L'accusé de réception arrête l'escalade par SMS. Il est enregistré avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure."
+    },
+    "comment": "Commentaire",
+    "commentHelp": "Notez seulement ce qui est utile au suivi de l'alerte. N'y écrivez ni numéro de téléphone ni autre donnée personnelle non nécessaire\u00a0: le commentaire est visible des autres comptes du back-office qui voient l'alerte. Laissé vide, aucun commentaire n'est enregistré.",
+    "count": "{{count}} / {{max}} caractères",
+    "commentTooLong": "Le commentaire dépasse {{max}} caractères\u00a0: raccourcissez-le.",
+    "commentControlCharacter": "Le commentaire contient un caractère invisible non autorisé, souvent collé depuis un autre logiciel\u00a0: retirez-le, puis réessayez.",
+    "commentRefused": "Le serveur a refusé ce commentaire. Vérifiez-le, puis réessayez.",
+    "refused": "La prise en charge n'a pas été enregistrée\u00a0: le serveur a refusé le commentaire.",
+    "submit": "Prendre en charge",
+    "alreadyHandled": "Cette alerte n'est plus à traiter\u00a0: elle a déjà été prise en charge, peut-être depuis un autre poste, ou elle s'est fermée automatiquement. Votre saisie n'a pas été enregistrée. La liste des alertes est relue.",
+    "notFound": "Cette alerte est introuvable\u00a0: elle n'existe plus, ou votre compte ne peut pas la prendre en charge. Rien n'a été enregistré. La liste des alertes est relue.",
+    "uncertain": "La prise en charge n'est peut-être pas enregistrée\u00a0: le serveur n'a pas répondu ou a rencontré une erreur. Réessayez\u00a0: un nouvel essai ne l'enregistre pas deux fois.",
+    "actorRole": {
+      "PASSENGER": "Passager",
+      "DRIVER": "Chauffeur",
+      "OPERATOR": "Opérateur d'exploitation",
+      "FLEET_MANAGER": "Gestionnaire de flotte",
+      "SUPPORT": "Support client",
+      "ADMIN": "Administrateur",
+      "SYSTEM": "Système",
+      "unknown": "Auteur inconnu"
+    },
+    "titleSafety": "Accuser réception de l'alerte de sécurité",
+    "medicalHelp": "Ne notez aucun détail médical.",
+    "submitSafety": "Accuser réception"
+  },
+  "cash": {
+    "intro": "Remises de caisse créées par le système à la fermeture de chaque service. Le gestionnaire de flotte compare les espèces remises par le chauffeur au montant attendu.",
+    "title": "Remises de caisse",
+    "listIntro": "Par défaut, les remises à valider, de la plus récente à la plus ancienne. Montants en francs CFA, heures de Ziguinchor. Ouvrez une remise par sa date pour voir son détail.",
+    "caption": "Remises de caisse, de la plus récente à la plus ancienne",
+    "loading": "Chargement des remises de caisse…",
+    "readAtNone": "Aucune remise affichée · liste lue le {{at}}",
+    "readAtOne": "1 remise affichée · liste lue le {{at}}",
+    "readAtMany": "{{count}} remises affichées · liste lue le {{at}}",
+    "refresh": "Actualiser",
+    "refreshLabel": "Actualiser la liste des remises de caisse",
+    "emptyPending": "Aucune remise à valider. Une remise apparaît ici à la fermeture de chaque service.",
+    "empty": "Aucune remise de caisse pour le moment.",
+    "emptyFiltered": "Aucune remise ne correspond à ces filtres.",
+    "more": "Afficher plus",
+    "loadingMore": "Chargement…",
+    "amount": "{{amount}}\u00a0FCFA",
+    "amountUnavailable": "Montant non affichable",
+    "status": {
+      "PENDING_VALIDATION": "À valider",
+      "VALIDATED": "Validée",
+      "unknown": "Statut inconnu"
+    },
+    "gap": {
+      "none": "Aucun écart",
+      "surplus": "Excédent de {{amount}}\u00a0FCFA",
+      "shortfall": "Manque de {{amount}}\u00a0FCFA"
+    },
+    "filters": {
+      "label": "Filtrer les remises de caisse",
+      "status": "Statut",
+      "statusOption": {
+        "PENDING_VALIDATION": "À valider",
+        "VALIDATED": "Validées"
+      },
+      "allStatuses": "Tous les statuts",
+      "driver": "Chauffeur",
+      "allDrivers": "Tous les chauffeurs",
+      "driverOption": "{{name}} · {{employeeNumber}}",
+      "driversLoading": "Chargement des chauffeurs…",
+      "driversError": "La liste des chauffeurs n'a pas pu être lue\u00a0: le filtre par chauffeur et les noms ne sont pas disponibles.",
+      "apply": "Filtrer",
+      "reset": "Revenir aux remises à valider"
+    },
+    "table": {
+      "closedAt": "Service fermé le",
+      "driver": "Chauffeur",
+      "vehicle": "Véhicule",
+      "fleetNumber": "N°\u00a0{{fleet}}",
+      "cashRides": "Courses en espèces",
+      "expected": "Montant attendu",
+      "status": "Statut",
+      "loadingValue": "Chargement…",
+      "unknownDriver": "Chauffeur non trouvé",
+      "vehicleUnavailable": "Non disponible"
+    },
+    "detail": {
+      "actionLabel": "Voir la remise de caisse du service fermé le {{at}}",
+      "title": "Remise de caisse",
+      "subtitle": "Service fermé le {{at}}",
+      "label": "Détail de la remise de caisse",
+      "loading": "Chargement de la remise de caisse…",
+      "loaded": "Détail de la remise de caisse affiché.",
+      "notFound": "Cette remise de caisse est introuvable. Fermez le volet, puis actualisez la liste.",
+      "expected": "Montant attendu",
+      "cashTitle": "Espèces du service",
+      "cashRides": "Courses payées en espèces",
+      "declared": "Montant déclaré par le chauffeur",
+      "declaredGap": "Écart déclaré à l'encaissement",
+      "cashNote": "Le montant attendu est calculé par le serveur\u00a0: somme des montants dus des courses payées en espèces. Le montant déclaré additionne les montants confirmés par le chauffeur à chaque encaissement.",
+      "declaredGapNote": "Le chauffeur a encaissé un montant différent du montant dû sur au moins une course, avec un motif saisi sur la tablette. Comptez les espèces remises avant de valider.",
+      "pendingNote": "Remise en attente de validation par le gestionnaire de flotte.",
+      "validationTitle": "Validation",
+      "received": "Montant remis",
+      "discrepancy": "Écart avec le montant attendu",
+      "validatedBy": "Validée par",
+      "validatedByName": "{{name}}",
+      "validatedByUnknown": "Auteur non précisé",
+      "validatedAt": "Validée le",
+      "comment": "Commentaire",
+      "shiftTitle": "Service",
+      "driver": "Chauffeur",
+      "vehicle": "Véhicule",
+      "startedAt": "Début du service",
+      "endedAt": "Fin du service",
+      "notEnded": "En cours",
+      "duration": "Durée",
+      "durationValue": "{{hours}}\u00a0h {{minutes}}",
+      "rideCount": "Courses réalisées",
+      "unpaidRides": "Courses non payées",
+      "shiftError": "Le récapitulatif du service n'a pas pu être lu."
+    },
+    "payments": {
+      "title": "Encaissements en espèces",
+      "intro": "Une carte par course du service payée en espèces\u00a0: montant dû, montant déclaré par le chauffeur à l'encaissement, écart et motif saisi sur la tablette. Heures de Ziguinchor.",
+      "listLabel": "Encaissements en espèces de la remise, du plus ancien au plus récent",
+      "loading": "Chargement des encaissements en espèces…",
+      "loadingMore": "Chargement…",
+      "more": "Afficher plus d'encaissements",
+      "empty": "Aucune course de ce service n'a été payée en espèces.",
+      "countOne": "1 encaissement affiché sur {{total}}",
+      "countMany": "{{count}} encaissements affichés sur {{total}}",
+      "countOneNoTotal": "1 encaissement affiché",
+      "countManyNoTotal": "{{count}} encaissements affichés",
+      "collectedAt": "Encaissé le",
+      "due": "Montant dû",
+      "declared": "Montant déclaré",
+      "gap": "Écart",
+      "reason": "Motif",
+      "noReason": "Aucun motif saisi",
+      "notFound": "Les encaissements de cette remise sont introuvables. Fermez le volet, puis actualisez la liste."
+    },
+    "validate": {
+      "title": "Valider la remise",
+      "intro": "Comptez les espèces remises par le chauffeur, puis saisissez le montant. L'écart avec le montant attendu s'affiche au fil de la saisie.",
+      "amount": "Montant remis, en FCFA",
+      "currency": "FCFA",
+      "amountHelp": "Francs CFA entiers, sans décimale ni espace\u00a0; 0 si rien n'est remis.",
+      "amountRefused": "Le serveur a refusé ce montant. Vérifiez-le, puis réessayez.",
+      "gapPending": "Saisissez le montant remis",
+      "gapUnavailable": "Non calculable",
+      "comment": "Commentaire",
+      "commentRequired": "(obligatoire\u00a0: écart constaté)",
+      "commentHelp": "Décrivez les faits constatés sur l'écart\u00a0: monnaie manquante, erreur de rendu… Pas d'information sensible. Ce commentaire est enregistré à votre nom et visible du chauffeur concerné. {{max}} caractères au plus.",
+      "commentNotice": "N'écrivez ni le nom ni le numéro du client.",
+      "commentMissing": "Un écart est constaté\u00a0: ajoutez un commentaire qui l'explique.",
+      "commentRefused": "Le serveur constate un écart avec le montant attendu\u00a0: un commentaire est obligatoire.",
+      "review": "Valider la remise",
+      "blockedAmount": "Saisissez le montant remis pour valider la remise.",
+      "blockedComment": "Ajoutez un commentaire pour valider la remise.",
+      "confirmTitle": "Confirmer la validation",
+      "effect": "Une remise validée ne peut plus être modifiée. La validation est enregistrée à votre nom, avec l'heure, le montant attendu, le montant remis, l'écart et le commentaire.",
+      "back": "Modifier la saisie",
+      "confirm": "Confirmer la validation",
+      "success": "Remise validée. La validation enregistrée est affichée ci-dessous.",
+      "alreadyValidated": "Cette remise avait déjà été validée, depuis un autre poste ou par un envoi précédent\u00a0: votre saisie n'a pas été enregistrée. La validation enregistrée est affichée ci-dessous.",
+      "alreadyValidatedUnread": "Cette remise a déjà été validée, mais elle n'a pas pu être relue. Fermez le volet, puis actualisez la liste.",
+      "notFound": "Cette remise de caisse est introuvable\u00a0: elle n'a pas été validée. Fermez le volet, puis actualisez la liste."
     }
   },
   "comingSoon": {

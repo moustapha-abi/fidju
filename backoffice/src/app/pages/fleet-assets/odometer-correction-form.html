@@ -1,0 +1,175 @@
+@let current = reading();
+<dl class="recap" data-testid="odometer-correction-recap">
+  <div class="recap-item">
+    <dt>{{ 'odometer.correction.recordedAt' | translate }}</dt>
+    <dd>{{ current.recordedAt | fjDateTime }}</dd>
+  </div>
+  <div class="recap-item">
+    <dt>{{ 'odometer.correction.source' | translate }}</dt>
+    <dd>{{ sourceKey() | translate }}</dd>
+  </div>
+  <div class="recap-item">
+    <dt>{{ 'odometer.correction.currentValue' | translate }}</dt>
+    <dd data-testid="odometer-correction-old">
+      {{ 'maintenance.km' | translate: { km: (current.odometerKm | fjInteger) } }}
+    </dd>
+  </div>
+</dl>
+
+@if (step() === 'edit') {
+  <form class="form" [formGroup]="form" (ngSubmit)="review()" novalidate>
+    <p class="form-text">{{ 'odometer.correction.intro' | translate }}</p>
+    <p class="form-text">{{ 'odometer.correction.rule' | translate }}</p>
+
+    <div class="field">
+      <label class="field-label" for="odometer-correction-km">{{
+        'odometer.correction.newValue' | translate
+      }}</label>
+      <input
+        #kmInput
+        id="odometer-correction-km"
+        class="field-input km-input"
+        type="number"
+        inputmode="numeric"
+        autocomplete="off"
+        formControlName="odometerKm"
+        [attr.min]="limits.odometerKmMin"
+        step="1"
+        aria-required="true"
+        [attr.aria-invalid]="
+          !!kmRefused() || (form.controls.odometerKm.invalid && form.controls.odometerKm.touched)
+        "
+        aria-describedby="odometer-correction-km-help odometer-correction-km-error"
+        [readOnly]="closedOut()"
+      />
+      <p class="field-help" id="odometer-correction-km-help">
+        {{ 'odometer.correction.newValueHelp' | translate }}
+      </p>
+      <fj-field-message
+        messageId="odometer-correction-km-error"
+        [control]="form.controls.odometerKm"
+        [serverKey]="kmRefused()"
+      />
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="odometer-correction-reason">
+        {{ 'odometer.correction.reason' | translate }}
+        <span class="field-optional">{{ 'odometer.correction.reasonRequired' | translate }}</span>
+      </label>
+      <textarea
+        #reasonInput
+        id="odometer-correction-reason"
+        class="field-input field-textarea"
+        rows="4"
+        autocomplete="off"
+        formControlName="reason"
+        [attr.maxlength]="limits.odometerReasonMax"
+        aria-required="true"
+        [attr.aria-invalid]="
+          reasonRefused() || (form.controls.reason.invalid && form.controls.reason.touched)
+        "
+        aria-describedby="odometer-correction-reason-help odometer-correction-reason-error"
+        [readOnly]="closedOut()"
+      ></textarea>
+      <p class="field-help" id="odometer-correction-reason-help">
+        {{ 'odometer.correction.reasonHelp' | translate }}
+      </p>
+      <fj-field-message
+        messageId="odometer-correction-reason-error"
+        [control]="form.controls.reason"
+        [serverKey]="reasonRefused() ? 'odometer.correction.fieldRefused' : null"
+      />
+    </div>
+
+    @if (error(); as failure) {
+      <fj-error-alert [error]="failure" [messageOverride]="errorMessage()" />
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      }
+    }
+
+    <div class="form-actions">
+      @if (closedOut()) {
+        <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">
+          {{ 'common.close' | translate }}
+        </button>
+      } @else {
+        <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">
+          {{ 'common.cancel' | translate }}
+        </button>
+        <button type="submit" class="btn btn-primary" data-testid="odometer-correction-review">
+          {{ 'odometer.correction.review' | translate }}
+        </button>
+      }
+    </div>
+  </form>
+} @else {
+  <div class="form">
+    <h3 #confirmHeading class="confirm-title" tabindex="-1">
+      {{ 'odometer.correction.confirmTitle' | translate }}
+    </h3>
+
+    <dl class="recap" data-testid="odometer-correction-confirm">
+      <div class="recap-item">
+        <dt>{{ 'odometer.correction.oldValue' | translate }}</dt>
+        <dd class="old-value">
+          {{ 'maintenance.km' | translate: { km: (current.odometerKm | fjInteger) } }}
+        </dd>
+      </div>
+      <div class="recap-item">
+        <dt>{{ 'odometer.correction.newValueShort' | translate }}</dt>
+        <dd data-testid="odometer-correction-new">
+          {{ 'maintenance.km' | translate: { km: (newKm() ?? 0 | fjInteger) } }}
+        </dd>
+      </div>
+    </dl>
+    <p class="reason-label">{{ 'odometer.correction.reason' | translate }}</p>
+    <!-- Motif libre : interpolation seule, jamais innerHTML. -->
+    <p class="reason-text" data-testid="odometer-correction-confirm-reason">
+      {{ trimmedReason() }}
+    </p>
+
+    @if (!closedOut()) {
+      <p class="alert alert-info" id="odometer-correction-effect">
+        {{
+          'odometer.correction.effect'
+            | translate: { old: (current.odometerKm | fjInteger), new: (newKm() ?? 0 | fjInteger) }
+        }}
+      </p>
+    }
+
+    @if (error(); as failure) {
+      <fj-error-alert [error]="failure" [messageOverride]="errorMessage()" />
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      }
+    }
+
+    <div class="form-actions">
+      @if (closedOut()) {
+        <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">
+          {{ 'common.close' | translate }}
+        </button>
+      } @else {
+        <button type="button" class="btn btn-secondary" [disabled]="saving()" (click)="back()">
+          {{ 'odometer.correction.back' | translate }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          data-testid="odometer-correction-confirm-button"
+          aria-describedby="odometer-correction-effect"
+          [fjBusy]="saving()"
+          (click)="confirm()"
+        >
+          {{ submitKey() | translate }}
+        </button>
+      }
+    </div>
+  </div>
+}

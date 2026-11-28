@@ -83,9 +83,40 @@ jobs:
       - name: Dépendances
         run: flutter pub get --enforce-lockfile
 
-      - name: Génération des traductions (fr, wo)
+      - name: Génération des traductions (fr)
         if: matrix.l10n
         run: flutter gen-l10n
+
+      # ADR 0014 : génération de code (Riverpod, drift) puis contrôle que les
+      # fichiers générés committés sont à jour. Sans effet, et verte, tant que
+      # le paquet ne déclare pas build_runner (dependencies ou dev_dependencies) ;
+      # s'active d'elle-même dès qu'il est déclaré. La génération qui modifie ou
+      # crée un fichier suivi par git fait échouer l'étape : committer la sortie
+      # de `dart run build_runner build --delete-conflicting-outputs`.
+      - name: Génération de code (build_runner) et fichiers générés à jour
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          if [ ! -f pubspec.yaml ]; then
+            echo "mobile/$PACKAGE n'a pas de pubspec.yaml : génération de code ignorée."
+            exit 0
+          fi
+          if ! grep -Eq '^[[:space:]]+build_runner[[:space:]]*:' pubspec.yaml; then
+            echo "mobile/$PACKAGE ne déclare pas build_runner : génération de code ignorée (ADR 0014, à activer avec le socle Riverpod)."
+            exit 0
+          fi
+          avant="$(git status --porcelain --untracked-files=all -- .)"
+          dart run build_runner build --delete-conflicting-outputs
+          apres="$(git status --porcelain --untracked-files=all -- .)"
+          if [ "$avant" = "$apres" ] && git diff --exit-code --quiet -- .; then
+            echo "Fichiers générés à jour pour mobile/$PACKAGE."
+            exit 0
+          fi
+          echo "::error::Fichiers générés de mobile/$PACKAGE périmés : build_runner a modifié ou créé des fichiers. Lancer 'dart run build_runner build --delete-conflicting-outputs' dans mobile/$PACKAGE et committer le résultat."
+          git status --porcelain --untracked-files=all -- .
+          git diff --stat -- .
+          git diff -- . | head -n 200
+          exit 1
 
       - name: Analyse
         run: flutter analyze
@@ -218,7 +249,7 @@ jobs:
       - name: Dépendances
         run: flutter pub get --enforce-lockfile
 
-      - name: Génération des traductions (fr, wo)
+      - name: Génération des traductions (fr)
         run: flutter gen-l10n
 
       - name: Compilation iOS de débogage, sans signature

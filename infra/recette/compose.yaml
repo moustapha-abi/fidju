@@ -62,10 +62,6 @@ services:
       - /config
       - /data
     cap_drop: [ALL]
-    # Le binaire Caddy de l'image officielle porte la capacité de fichier cap_net_bind_service :
-    # sans elle dans l'ensemble autorisé, no-new-privileges fait échouer son lancement
-    # (« exec /usr/bin/caddy: operation not permitted »). Même réglage que le service backoffice.
-    cap_add: [NET_BIND_SERVICE]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 64m
     healthcheck:
@@ -86,7 +82,6 @@ services:
       - /config
       - /data
     cap_drop: [ALL]
-    cap_add: [NET_BIND_SERVICE]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 128m
     healthcheck:
@@ -224,7 +219,11 @@ services:
       POSTGRES_DB: fidju
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       NO_TS_TUNE: "true"
-    command: ["postgres", "-c", "timescaledb.telemetry_level=off", "-c", "shared_buffers=256MB"]
+    # log_error_verbosity=terse au niveau du serveur (L1-RID-05, docs/conception/anonymisation-courses.md
+    # §2.4) : retire du journal les lignes DETAIL, dont « Failing row contains (…) » (valeurs de la
+    # ligne refusée : numéro, nom, coordonnées). Vaut pour toutes les sessions : cœur, Flyway, Keycloak.
+    # Éprouvé par infra/scripts/verifier-journal-postgres.sh.
+    command: ["postgres", "-c", "timescaledb.telemetry_level=off", "-c", "shared_buffers=256MB", "-c", "log_error_verbosity=terse"]
     secrets:
       - postgres_password
       - keycloak_db_password

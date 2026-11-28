@@ -36,7 +36,9 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -62,6 +64,10 @@ class RideListApiIntegrationTests {
 
     private static final UUID V1 = UUID.fromString("0190d0a0-0000-7000-8000-0000000003e1");
     private static final UUID V2 = UUID.fromString("0190d0a0-0000-7000-8000-0000000003e2");
+
+    /** Tablettes des véhicules V1 et V2 (ADR 0040). */
+    private static final UUID T1 = UUID.fromString("0190d0a0-0000-7000-8000-0000000003f1");
+    private static final UUID T2 = UUID.fromString("0190d0a0-0000-7000-8000-0000000003f2");
 
     private static final String PHONE = "+221700000003";
     private static final String OTHER_PHONE = "+221700000004";
@@ -91,16 +97,22 @@ class RideListApiIntegrationTests {
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
+        jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.vehicles");
         insertVehicle(V1, "ZG-501");
         insertVehicle(V2, "ZG-502");
+        TestTablets.insert(jdbc, T1, V1);
+        TestTablets.insert(jdbc, T2, V2);
         driverA = UUID.randomUUID();
         driverB = UUID.randomUUID();
         shiftA = insertOpenShift(driverA, V1);
         shiftB = insertOpenShift(driverB, V2);
+        TestTablets.ensureRoleTablet(jdbc);
     }
 
     @AfterEach
@@ -200,9 +212,56 @@ class RideListApiIntegrationTests {
         assertThat(ids(others)).isEmpty();
     }
 
-    /** Aucune course n'a encore de compte passager (L1-RID-01 non réalisée) : page vide, même avec des courses. */
+    /**
+     * Règle « Tablette appelante » (contrat 3.2.0, ADR 0038 point 4) : le chauffeur ne voit que ses courses du véhicule
+     * de la tablette d'où il appelle ; une tablette libre n'en montre aucune.
+     */
     @Test
-    void aPassengerGetsAnEmptyPageWhileNoRideIsLinkedToAPassengerAccount() throws Exception {
+    void aDriverSeesOnlyHisRidesOfTheVehicleOfTheCallingTablet() throws Exception {
+        UUID earlierShift = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km, ended_at,"
+                        + " end_odometer_km) VALUES (?, ?, ?, 'CLOSED', '2026-10-29T06:00:00Z', 1000,"
+                        + " '2026-10-29T18:00:00Z', 1010)",
+                earlierShift,
+                driverA,
+                V2);
+        UUID onV1 = insertHailed(driverA, V1, shiftA, "TERMINEE", "2026-10-30T08:00:00Z");
+        UUID onV2 = insertHailed(driverA, V2, earlierShift, "TERMINEE", "2026-10-29T08:00:00Z");
+
+        String fromV1 = mvc.perform(get(RIDES).header(HttpHeaders.AUTHORIZATION,
+                        TestTokens.driverOn(T1).subject(driverA.toString()).bearer()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(ids(fromV1)).containsExactly(onV1.toString());
+
+        String fromV2 = mvc.perform(get(RIDES).header(HttpHeaders.AUTHORIZATION,
+                        TestTokens.driverOn(T2).subject(driverA.toString()).bearer()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(ids(fromV2)).containsExactly(onV2.toString());
+
+        // Un filtre sur un autre véhicule ne sort pas du périmètre de la tablette.
+        String filtered = mvc.perform(get(RIDES).param("vehicleId", V2.toString()).header(HttpHeaders.AUTHORIZATION,
+                        TestTokens.driverOn(T1).subject(driverA.toString()).bearer()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(ids(filtered)).isEmpty();
+
+        String fromFreeTablet = mvc.perform(get(RIDES).header(HttpHeaders.AUTHORIZATION,
+                        TestTokens.driverOn(TestTokens.ROLE_TABLET).subject(driverA.toString()).bearer()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(ids(fromFreeTablet)).isEmpty();
+    }
+
+    /**
+     * Les courses hélées et saisies par l'opérateur n'ont pas de compte passager : un passager ne les voit jamais (page
+     * vide, comme avant ; sa lecture de ses propres courses est éprouvée par
+     * {@code PassengerRideReadApiIntegrationTests}).
+     */
+    @Test
+    void aPassengerNeverSeesRidesWithoutAPassengerAccount() throws Exception {
         insertHailed(driverA, V1, shiftA, "TERMINEE", "2026-10-30T08:00:00Z");
         insertOperatorRide(null, null, null, "RECHERCHE", PHONE, "2026-10-30T09:00:00Z");
 
@@ -370,14 +429,12 @@ class RideListApiIntegrationTests {
         return JsonPath.read(page, "$.items[*].id");
     }
 
-    private static String bearer(UUID subject, String role) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-        return TestTokens.token(client, role).subject(subject.toString()).bearer();
+    /** Jeton du rôle ; un chauffeur appelle depuis la tablette du véhicule de son service ({@link #tabletOfDriver}). */
+    private String bearer(UUID subject, String role) {
+        TestTokens.Builder token = role.equals("DRIVER")
+                ? TestTokens.driverOn(tabletOfDriver(subject))
+                : TestTokens.tokenFor(role);
+        return token.subject(subject.toString()).bearer();
     }
 
     private ResultActions as(UUID subject, String role, MockHttpServletRequestBuilder request) throws Exception {
@@ -457,5 +514,17 @@ class RideListApiIntegrationTests {
                 phone == null ? null : UUID.randomUUID(),
                 createdAt,
                 started ? createdAt : null);
+    }
+
+    /**
+     * Tablette du véhicule du service le plus récent du chauffeur, celle de V1 s'il n'en a pas : le chauffeur appelle
+     * depuis la tablette de son véhicule (règle « Tablette appelante », ADR 0040).
+     */
+    private UUID tabletOfDriver(UUID driver) {
+        List<UUID> vehicles = jdbc.query(
+                "SELECT vehicle_id FROM fidju.shifts WHERE driver_id = ? ORDER BY started_at DESC",
+                (row, index) -> row.getObject(1, UUID.class),
+                driver);
+        return !vehicles.isEmpty() && V2.equals(vehicles.get(0)) ? T2 : T1;
     }
 }

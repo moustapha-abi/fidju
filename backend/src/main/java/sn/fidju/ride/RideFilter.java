@@ -26,6 +26,11 @@ record RideFilter(
         statuses = statuses == null ? Set.of() : Set.copyOf(statuses);
     }
 
+    /** Mêmes filtres, limités au véhicule {@code vehicle}. */
+    RideFilter withVehicle(UUID vehicle) {
+        return new RideFilter(statuses, origin, driverId, vehicle, shiftId, customerPhone, from, to);
+    }
+
     static RideFilter none() {
         return new RideFilter(Set.of(), null, null, null, null, null, null, null);
     }

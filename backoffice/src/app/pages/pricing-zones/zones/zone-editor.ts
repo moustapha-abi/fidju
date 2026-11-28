@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   ElementRef,
   inject,
   Injector,
@@ -31,8 +32,16 @@ import {
 } from '../../../api/zone.models';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
+import { focusErrorAlertIn } from '../../../shared/error-focus';
 import { FieldMessage } from '../../../shared/field-message';
 import { trimmed } from '../../../shared/form-helpers';
+import {
+  ContourImport,
+  IMPORT_MAX_FILE_BYTES,
+  IMPORT_SIMPLIFY_ABOVE_VERTICES,
+  IMPORT_SIMPLIFY_TOLERANCE_M,
+  readContourFile,
+} from './contour-import';
 import { MIN_VERTICES, PolygonEditor } from './polygon-draft';
 
 /** Échec après lequel le serveur a pu enregistrer la zone (ou le fait encore). */
@@ -52,6 +61,29 @@ export type CenterRequest = 'add' | 'move';
 interface Announcement {
   readonly key: string;
   readonly params?: Record<string, unknown>;
+}
+
+/** Message affiché après un import de contour. */
+interface ImportMessage extends Announcement {
+  readonly kind: 'success' | 'error' | 'info';
+}
+
+/** Simplification proposée d'un contour de plus de `IMPORT_SIMPLIFY_ABOVE_VERTICES` sommets. */
+interface ImportProposal {
+  readonly fileName: string;
+  readonly originalCount: number;
+  readonly vertices: readonly Position[];
+  readonly maxDeviationM: number;
+}
+
+/** Nombre affiché à la française, séparateur de milliers insécable U+00A0 (#177). */
+function formatNumber(value: number, fractionDigits = 0): string {
+  return value
+    .toLocaleString('fr-FR', {
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    })
+    .replace(/[\u202f\u00a0 ]/g, '\u00a0');
 }
 
 /**
@@ -81,10 +113,18 @@ export class ZoneEditor implements OnInit {
   readonly busy = output<boolean>();
   /** Échec d'issue inconnue : la liste des zones est relue à la fermeture. */
   readonly uncertain = output<void>();
+  /** Contour importé dans le tracé : la carte se cadre sur lui. */
+  readonly contourImported = output<readonly Position[]>();
 
   private readonly api = inject(ZoneApi);
   private readonly injector = inject(Injector);
   private readonly key = new IdempotencyKey();
+  /**
+   * Volet fermé : une lecture de fichier encore en cours est ignorée à son terme. Le tracé
+   * (`PolygonEditor`) est partagé par l'écran d'un volet à l'autre ; sans ce garde, le contour lu
+   * remplacerait celui de la zone ouverte ensuite.
+   */
+  private closed = false;
 
   protected readonly types = ZONE_TYPES;
   protected readonly maxLength = ZONE_NAME_MAX_LENGTH;
@@ -103,6 +143,10 @@ export class ZoneEditor implements OnInit {
   protected readonly geometryRefused = signal(false);
   protected readonly confirmingCancel = signal(false);
   protected readonly announcement = signal<Announcement | null>(null);
+  /** Lecture d'un fichier de contour en cours. */
+  protected readonly importing = signal(false);
+  protected readonly importMessage = signal<ImportMessage | null>(null);
+  protected readonly importProposal = signal<ImportProposal | null>(null);
 
   protected readonly draft = computed(() => this.polygon().draft());
   protected readonly issue = computed(() => this.polygon().issues()[0] ?? null);
@@ -111,11 +155,15 @@ export class ZoneEditor implements OnInit {
   private readonly typeGroup = viewChild<ElementRef<HTMLElement>>('typeGroup');
   private readonly vertexHeading = viewChild<ElementRef<HTMLElement>>('vertexHeading');
   private readonly cancelConfirm = viewChild<ElementRef<HTMLElement>>('cancelConfirm');
+  private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>('fileInput');
+  private readonly importButton = viewChild<ElementRef<HTMLElement>>('importButton');
+  private readonly importConfirm = viewChild<ElementRef<HTMLElement>>('importConfirm');
   private readonly errorAlert = viewChild<ErrorAlert, ElementRef<HTMLElement>>(ErrorAlert, {
     read: ElementRef,
   });
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => (this.closed = true));
     this.form.controls.name.valueChanges.subscribe(() => this.nameRefused.set(false));
     this.focus(this.nameInput);
   }
@@ -134,13 +182,13 @@ export class ZoneEditor implements OnInit {
 
   /** Clic sur la carte : relayé par l'écran. */
   vertexAdded(): void {
-    this.geometryRefused.set(false);
+    this.drawn();
     this.announce('zones.editor.announce.added', { index: (this.draft().selected ?? 0) + 1 });
   }
 
   /** Sommet déplacé sur la carte : relayé par l'écran. */
   vertexMoved(index: number): void {
-    this.geometryRefused.set(false);
+    this.drawn();
     this.announce('zones.editor.announce.moved', { index: index + 1 });
   }
 
@@ -152,7 +200,7 @@ export class ZoneEditor implements OnInit {
 
   protected removeVertex(index: number): void {
     this.polygon().remove(index);
-    this.geometryRefused.set(false);
+    this.drawn();
     this.announce('zones.editor.announce.removed', { index: index + 1 });
     // Le bouton retiré disparaît : le focus revient au titre de la liste.
     this.focus(this.vertexHeading);
@@ -160,8 +208,124 @@ export class ZoneEditor implements OnInit {
 
   protected undo(): void {
     this.polygon().undo();
-    this.geometryRefused.set(false);
+    this.drawn();
     this.announce('zones.editor.announce.undone');
+  }
+
+  /** Le tracé a changé à la main : les messages du dernier import et du serveur ne valent plus. */
+  private drawn(): void {
+    this.geometryRefused.set(false);
+    this.importMessage.set(null);
+  }
+
+  // Import d'un contour GeoJSON (L1-TRK-04) : lu dans le navigateur, ni envoyé ni conservé.
+
+  protected chooseContourFile(): void {
+    this.fileInput()?.nativeElement.click();
+  }
+
+  protected async contourFileChosen(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    // Vidé tout de suite : le même fichier peut être choisi de nouveau, rien n'est gardé.
+    input.value = '';
+    if (!file || this.saving() || this.importing()) {
+      return;
+    }
+    this.importing.set(true);
+    this.importProposal.set(null);
+    this.importMessage.set(null);
+    const result = await readContourFile(file);
+    if (this.closed) {
+      return;
+    }
+    this.importing.set(false);
+    this.contourRead(file.name, result);
+  }
+
+  private contourRead(fileName: string, result: ContourImport): void {
+    if (this.saving()) {
+      return;
+    }
+    switch (result.kind) {
+      case 'refused':
+        this.showImportMessage({
+          kind: 'error',
+          key: `zones.editor.import.refused.${result.reason}`,
+          params: {
+            file: fileName,
+            min: MIN_VERTICES,
+            tolerance: formatNumber(IMPORT_SIMPLIFY_TOLERANCE_M),
+            size: formatNumber(IMPORT_MAX_FILE_BYTES / (1024 * 1024)),
+          },
+        });
+        return;
+      case 'ready':
+        this.applyContour(result.vertices, {
+          kind: 'success',
+          key: 'zones.editor.import.done',
+          params: { file: fileName, count: formatNumber(result.vertices.length) },
+        });
+        return;
+      case 'simplify':
+        this.importProposal.set({
+          fileName,
+          originalCount: result.originalCount,
+          vertices: result.vertices,
+          maxDeviationM: result.maxDeviationM,
+        });
+        // La proposition reçoit le focus et porte seule l'annonce (comme « Abandonner le tracé ? »).
+        this.announcement.set(null);
+        this.focus(this.importConfirm);
+        return;
+    }
+  }
+
+  protected proposalParams(proposal: ImportProposal): Record<string, unknown> {
+    return {
+      file: proposal.fileName,
+      original: formatNumber(proposal.originalCount),
+      threshold: formatNumber(IMPORT_SIMPLIFY_ABOVE_VERTICES),
+      tolerance: formatNumber(IMPORT_SIMPLIFY_TOLERANCE_M),
+      count: formatNumber(proposal.vertices.length),
+      deviation: formatNumber(proposal.maxDeviationM, 1),
+    };
+  }
+
+  protected acceptSimplified(): void {
+    const proposal = this.importProposal();
+    if (!proposal || this.saving()) {
+      return;
+    }
+    this.importProposal.set(null);
+    this.applyContour(proposal.vertices, {
+      kind: 'success',
+      key: 'zones.editor.import.simplifiedDone',
+      params: this.proposalParams(proposal),
+    });
+    this.focus(this.importButton);
+  }
+
+  protected declineImport(): void {
+    if (!this.importProposal()) {
+      return;
+    }
+    this.importProposal.set(null);
+    this.showImportMessage({ kind: 'info', key: 'zones.editor.import.declined' });
+    this.focus(this.importButton);
+  }
+
+  /** Le contour remplace le tracé en cours ; rien n'est envoyé avant « Enregistrer la zone ». */
+  private applyContour(vertices: readonly Position[], message: ImportMessage): void {
+    this.polygon().replace(vertices);
+    this.geometryRefused.set(false);
+    this.contourImported.emit(vertices);
+    this.showImportMessage(message);
+  }
+
+  private showImportMessage(message: ImportMessage): void {
+    this.importMessage.set(message);
+    this.announce(message.key, message.params);
   }
 
   protected requestCenter(request: CenterRequest): void {
@@ -258,14 +422,15 @@ export class ZoneEditor implements OnInit {
     this.nameRefused.set(onName);
     this.geometryRefused.set(onGeometry);
     this.error.set({ ...error, fieldErrors: [] });
-    // Le message d'erreur reçoit le focus (`tabindex="-1"` de `fj-error-alert`) et porte seul
-    // l'annonce du refus : la zone d'annonce est vidée (anomalie #128).
+    // Le message d'erreur reçoit le focus (`tabindex="-1"` de `fj-error-alert`, sans
+    // `role="alert"` grâce à `focusTarget`) et porte seul l'annonce du refus : la zone
+    // d'annonce est vidée (anomalie #128).
     this.announcement.set(null);
     afterNextRender(
-      () =>
-        this.errorAlert()
-          ?.nativeElement.querySelector<HTMLElement>('[data-fj-error-alert]')
-          ?.focus(),
+      () => {
+        const host = this.errorAlert()?.nativeElement;
+        (host ? focusErrorAlertIn(host) : null)?.focus();
+      },
       { injector: this.injector },
     );
   }

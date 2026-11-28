@@ -19,4 +19,14 @@ public enum RideStatus {
     public boolean isActive() {
         return this == ACCEPTEE || this == SUR_PLACE || this == EN_COURSE;
     }
+
+    /**
+     * Vrai pour une course ouverte au sens de la règle « une seule course ouverte par passager » (ADR 0069, contrat
+     * 3.15.0, {@code createPassengerRide} ; index {@code rides_open_passenger_uk}, V45) : tout statut sauf {@code PAYEE}
+     * et {@code ANNULEE}, {@code TERMINEE} comprise (course terminée pas encore payée). Sens propre à cette règle, distinct
+     * de {@link #isActive()}.
+     */
+    public boolean isOpenForPassengerOrder() {
+        return this != PAYEE && this != ANNULEE;
+    }
 }

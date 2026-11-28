@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -14,6 +15,7 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -34,8 +36,17 @@ import sn.fidju.shared.IdGenerator;
  *   <li>un véhicule n'a qu'une tablette ({@code Vehicle.tabletId}) : véhicule qui a déjà une autre tablette, même
  *       code ;
  *   <li>associer au véhicule déjà associé, ou dissocier une tablette libre, est sans effet ;
- *   <li>refusé pendant un service ouvert sur l'un des véhicules concernés ({@code VEHICLE_IN_SHIFT}).
+ *   <li>refusé pendant un service ouvert sur l'un des véhicules concernés ({@code VEHICLE_IN_SHIFT}) ;
+ *   <li>une tablette révoquée ne peut plus être associée, quel que soit le véhicule demandé, y compris celui auquel
+ *       elle est encore associée ({@code TABLET_REVOKED_NOT_ASSIGNABLE}, contrôlé avant tous les autres refus ; ADR
+ *       0041, point 4) ; elle peut toujours être dissociée.
  * </ul>
+ *
+ * <p>Révocation ({@code revokeTablet}, ADR 0040, point 9 ; ADR 0041, points 1 à 3) : seule l'heure de révocation est
+ * posée, une fois pour toutes ; l'association et le service ouvert ne sont pas touchés. Les jetons de la tablette sont
+ * refusés dès la requête suivante par la sécurité du cœur, qui relit la fiche à chaque requête
+ * ({@link TabletDirectory}). L'événement {@link TabletRevoked} est publié à la première révocation ; le module
+ * {@code account} ferme alors, après la validation, les sessions STOMP de la tablette.
  *
  * <p>Journaux : chaque modification est journalisée avec les identifiants concernés, le {@code sub} du compte qui l'a
  * faite ({@link FleetActor}) et, pour une mise à jour, les noms des champs modifiés ; jamais une valeur saisie.
@@ -58,18 +69,21 @@ public class FleetService {
     private final IdGenerator ids;
     private final Clock clock;
     private final ObjectProvider<VehicleShiftGuard> shiftGuards;
+    private final ApplicationEventPublisher events;
 
     FleetService(
             VehicleRepository vehicles,
             TabletRepository tablets,
             IdGenerator ids,
             Clock clock,
-            ObjectProvider<VehicleShiftGuard> shiftGuards) {
+            ObjectProvider<VehicleShiftGuard> shiftGuards,
+            ApplicationEventPublisher events) {
         this.vehicles = vehicles;
         this.tablets = tablets;
         this.ids = ids;
         this.clock = clock;
         this.shiftGuards = shiftGuards;
+        this.events = events;
     }
 
     // ---------------------------------------------------------------- véhicules
@@ -109,14 +123,43 @@ public class FleetService {
      */
     @Transactional(readOnly = true)
     public FleetPage<Vehicle> listVehicles(VehicleStatus status, String cursor, Integer limit) {
+        return vehiclePage(cursor, limit, (plate, id, onePlus) -> status == null
+                ? vehicles.findPageAfter(plate, id, onePlus)
+                : vehicles.findPageByStatusAfter(status, plate, id, onePlus));
+    }
+
+    /**
+     * Page de véhicules triés par immatriculation, pour les seuls statuts donnés : même ordre, même curseur et mêmes
+     * contrôles que {@link #listVehicles(VehicleStatus, String, Integer)}. Sert à la vue « Flotte en direct » du module
+     * {@code tracking} ({@code listLatestVehiclePositions}), qui écarte les véhicules retirés.
+     *
+     * @param statuses statuts retenus, au moins un
+     * @param cursor {@code nextCursor} de la page précédente ; {@code null} ou vide pour la première page
+     * @param limit taille de la page, de 1 à 100 ; {@code null} : 20
+     * @throws FleetException {@code VALIDATION_ERROR} sur {@code cursor} ou {@code limit} invalide
+     */
+    @Transactional(readOnly = true)
+    public FleetPage<Vehicle> listVehiclesWithStatusIn(Set<VehicleStatus> statuses, String cursor, Integer limit) {
+        if (statuses == null || statuses.isEmpty()) {
+            throw new IllegalArgumentException("Au moins un statut de véhicule est attendu.");
+        }
+        Set<VehicleStatus> retained = Set.copyOf(statuses);
+        return vehiclePage(
+                cursor, limit, (plate, id, onePlus) -> vehicles.findPageByStatusInAfter(retained, plate, id, onePlus));
+    }
+
+    /** Lecture d'une page de véhicules après la clé (immatriculation, identifiant). */
+    @FunctionalInterface
+    private interface VehiclePageQuery {
+        List<VehicleEntity> after(String plate, UUID id, Pageable onePlus);
+    }
+
+    private FleetPage<Vehicle> vehiclePage(String cursor, Integer limit, VehiclePageQuery query) {
         int size = FleetRules.pageLimit(limit);
         FleetCursor.VehicleKey after = FleetCursor.readVehicle(cursor);
         String plate = after == null ? FleetCursor.FIRST_PLATE : after.plateNumber();
         UUID id = after == null ? FleetCursor.MIN_ID : after.id();
-        Pageable onePlus = PageRequest.of(0, size + 1);
-        List<VehicleEntity> found = status == null
-                ? vehicles.findPageAfter(plate, id, onePlus)
-                : vehicles.findPageByStatusAfter(status, plate, id, onePlus);
+        List<VehicleEntity> found = query.after(plate, id, PageRequest.of(0, size + 1));
         if (found.size() <= size) {
             return new FleetPage<>(withTablets(found), null);
         }
@@ -267,6 +310,10 @@ public class FleetService {
     /** Associe la tablette au véhicule (règles : voir la description de la classe). */
     public Tablet assignTablet(UUID tabletId, UUID vehicleId) {
         TabletEntity tablet = tablets.findByIdForUpdate(tabletId).orElseThrow(() -> notFound("Tablette inconnue."));
+        // Quel que soit le véhicule demandé, avant tout autre contrôle (ADR 0041, point 4).
+        if (tablet.isRevoked()) {
+            throw TabletEntity.revokedNotAssignable();
+        }
         vehicles.findByIdForUpdate(vehicleId).orElseThrow(() -> notFound("Véhicule inconnu."));
 
         if (vehicleId.equals(tablet.vehicleId())) {
@@ -306,6 +353,33 @@ public class FleetService {
         tablet.unassign();
         saveAndFlush(() -> tablets.saveAndFlush(tablet));
         log.info("Tablette {} dissociée du véhicule {} par le compte {}.", tabletId, vehicleId, FleetActor.current());
+        return tablet.toView();
+    }
+
+    // ---------------------------------------------------------------- révocation
+
+    /**
+     * Révoque la tablette ({@code revokeTablet}) : heure du cœur, association et autres champs inchangés, service
+     * ouvert non touché (ADR 0041, point 3). Idempotente : une tablette déjà révoquée est rendue telle quelle, avec la
+     * date de la première révocation. La ligne est verrouillée ({@code SELECT ... FOR UPDATE}) : de deux demandes
+     * concurrentes, la seconde lit la révocation de la première et n'écrit rien ; le déclencheur
+     * {@code tablets_revocation_guard} (V19) refuse en plus toute réécriture de la date.
+     *
+     * <p>Journal : tablette, compte auteur ({@code sub}, {@link FleetActor}) et heure ; aucune donnée du chauffeur.
+     *
+     * @throws FleetException {@code RESOURCE_NOT_FOUND} si la tablette est inconnue
+     */
+    public Tablet revokeTablet(UUID tabletId) {
+        TabletEntity tablet = tablets.findByIdForUpdate(tabletId).orElseThrow(() -> notFound("Tablette inconnue."));
+        Instant at = now();
+        if (!tablet.revoke(at)) {
+            log.info("Tablette {} déjà révoquée le {} : demande du compte {} sans effet.", tabletId,
+                    tablet.revokedAt(), FleetActor.current());
+            return tablet.toView();
+        }
+        saveAndFlush(() -> tablets.saveAndFlush(tablet));
+        events.publishEvent(new TabletRevoked(tabletId, at));
+        log.info("Tablette {} révoquée le {} par le compte {}.", tabletId, at, FleetActor.current());
         return tablet.toView();
     }
 

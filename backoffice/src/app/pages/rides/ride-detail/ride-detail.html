@@ -1,0 +1,253 @@
+<!-- Détail toujours présent : il reçoit le focus à l'ouverture et après « Réessayer ». -->
+<div
+  #panel
+  class="detail"
+  tabindex="-1"
+  role="group"
+  [attr.aria-label]="'rides.detail.label' | translate"
+  data-testid="ride-detail"
+>
+  <p class="visually-hidden" role="status" aria-live="polite" data-testid="ride-detail-announce">
+    @if (announcement.current(); as key) {
+      {{ key | translate }}
+    }
+  </p>
+
+  @switch (state().kind) {
+    @case ('loading') {
+      <!-- Annoncé par la zone d'annonce du volet. -->
+      <div class="state state-loading" data-testid="ride-detail-loading">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{{ 'rides.detail.loading' | translate }}</p>
+      </div>
+    }
+    @case ('error') {
+      @let failed = state();
+      @if (failed.kind === 'error') {
+        <div class="detail-error">
+          <fj-error-alert [error]="failed.error" [messageOverride]="errorOverride(failed.error)" />
+          @if (failed.error.status === 401) {
+            <button type="button" class="btn btn-secondary" (click)="reconnect()">
+              {{ 'auth.expired.reconnect' | translate }}
+            </button>
+          } @else if (canRetry(failed.error)) {
+            <button type="button" class="btn btn-secondary" (click)="retry()">
+              {{ 'common.retry' | translate }}
+            </button>
+          }
+        </div>
+      }
+    }
+    @case ('loaded') {
+      @let loaded = state();
+      @if (loaded.kind === 'loaded') {
+        @let current = loaded.ride;
+
+        @if (anonymized(current)) {
+          <p class="alert alert-info anonymized-note" data-testid="ride-detail-anonymized">
+            <strong>{{
+              'rides.anonymized.since' | translate: { at: (current.anonymizedAt | fjDateTime) }
+            }}</strong>
+            <span class="anonymized-text">{{ 'rides.anonymized.note' | translate }}</span>
+          </p>
+        }
+
+        @if (current.status === 'ANNULEE') {
+          <section
+            class="section cancellation"
+            aria-labelledby="ride-detail-cancellation"
+            data-testid="ride-detail-cancellation"
+          >
+            <h3 class="section-title" id="ride-detail-cancellation">
+              {{ 'rides.detail.cancellation' | translate }}
+            </h3>
+            @if (current.cancellation; as info) {
+              <p class="reason-label">{{ 'rides.detail.reason' | translate }}</p>
+              @if (anonymized(current)) {
+                <p class="reason muted" data-testid="ride-detail-reason">
+                  {{ 'rides.anonymized.erased' | translate }}
+                </p>
+              } @else {
+                <!-- Texte libre : interpolation seule, jamais innerHTML. -->
+                <p class="reason" data-testid="ride-detail-reason">{{ info.reason }}</p>
+              }
+              <dl class="recap">
+                <div class="recap-item">
+                  <dt>{{ 'rides.detail.cancelledBy' | translate }}</dt>
+                  <dd data-testid="ride-detail-cancelled-by">
+                    {{ cancelledByKey(info.cancelledBy.role) | translate }}
+                  </dd>
+                </div>
+                @if (info.fromStatus) {
+                  <div class="recap-item">
+                    <dt>{{ 'rides.detail.fromStatus' | translate }}</dt>
+                    <dd data-testid="ride-detail-from-status">
+                      {{ statusKey(info.fromStatus) | translate }}
+                    </dd>
+                  </div>
+                }
+                <div class="recap-item">
+                  <dt>{{ 'rides.detail.cancelledAt' | translate }}</dt>
+                  <dd data-testid="ride-detail-cancelled-at">
+                    {{ info.cancelledAt | fjDateTime }}
+                  </dd>
+                </div>
+              </dl>
+            } @else {
+              <p class="note">{{ 'rides.detail.cancellationMissing' | translate }}</p>
+            }
+          </section>
+        }
+
+        <section class="section" aria-labelledby="ride-detail-ride">
+          <h3 class="section-title" id="ride-detail-ride">
+            {{ 'rides.detail.ride' | translate }}
+          </h3>
+          <dl class="recap">
+            <div class="recap-item">
+              <dt>{{ 'rides.table.status' | translate }}</dt>
+              <dd data-testid="ride-detail-status">{{ statusKey(current.status) | translate }}</dd>
+            </div>
+            <div class="recap-item">
+              <dt>{{ 'rides.table.origin' | translate }}</dt>
+              <dd data-testid="ride-detail-origin">{{ originKey(current.origin) | translate }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="section" aria-labelledby="ride-detail-trip">
+          <h3 class="section-title" id="ride-detail-trip">
+            {{ 'rides.table.trip' | translate }}
+          </h3>
+          <dl class="recap">
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.pickup' | translate }}</dt>
+              <dd data-testid="ride-detail-pickup">
+                @if (anonymized(current)) {
+                  {{ 'rides.anonymized.erased' | translate }}
+                } @else {
+                  {{ placeLabel(current.pickup) || ('rides.table.noPlaceLabel' | translate) }}
+                }
+              </dd>
+            </div>
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.dropoff' | translate }}</dt>
+              <dd data-testid="ride-detail-dropoff">
+                @if (anonymized(current)) {
+                  {{ 'rides.anonymized.erased' | translate }}
+                } @else if (!current.dropoff) {
+                  {{ 'rides.table.noDropoff' | translate }}
+                } @else {
+                  {{ placeLabel(current.dropoff) || ('rides.table.noPlaceLabel' | translate) }}
+                }
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="section" aria-labelledby="ride-detail-assignment">
+          <h3 class="section-title" id="ride-detail-assignment">
+            {{ 'rides.table.driverVehicle' | translate }}
+          </h3>
+          <dl class="recap" data-testid="ride-detail-assignment">
+            @if (driverName(current) || current.vehicle) {
+              <div class="recap-item">
+                <dt>{{ 'rides.detail.driver' | translate }}</dt>
+                <dd>{{ driverName(current) || ('rides.detail.noDriver' | translate) }}</dd>
+              </div>
+              <div class="recap-item">
+                <dt>{{ 'rides.detail.vehicle' | translate }}</dt>
+                <dd>
+                  @if (current.vehicle; as vehicle) {
+                    {{ vehicle.plateNumber }}
+                    @if (vehicle.fleetNumber) {
+                      <span class="recap-sub">{{
+                        'rides.table.fleetNumber' | translate: { fleet: vehicle.fleetNumber }
+                      }}</span>
+                    }
+                  } @else {
+                    {{ 'rides.detail.noVehicle' | translate }}
+                  }
+                </dd>
+              </div>
+            } @else {
+              <div class="recap-item">
+                <dt>{{ 'rides.detail.assignment' | translate }}</dt>
+                <dd>{{ 'rides.table.unassigned' | translate }}</dd>
+              </div>
+            }
+          </dl>
+        </section>
+
+        <section class="section" aria-labelledby="ride-detail-payment">
+          <h3 class="section-title" id="ride-detail-payment">
+            {{ 'rides.detail.payment' | translate }}
+          </h3>
+          <dl class="recap" data-testid="ride-detail-amounts">
+            <div class="recap-item">
+              <dt>{{ 'rides.table.price' | translate }}</dt>
+              <dd>
+                @let price = xof(current.announcedPriceXof);
+                @if (price !== null) {
+                  {{ 'rides.amount' | translate: { amount: (price | fjInteger) } }}
+                } @else {
+                  {{ 'rides.amountUnavailable' | translate }}
+                }
+              </dd>
+            </div>
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.discount' | translate }}</dt>
+              <dd>
+                @let discount = xof(current.discountXof);
+                @if (discount === 0) {
+                  {{ 'rides.detail.noDiscount' | translate }}
+                } @else if (discount !== null) {
+                  {{ 'rides.amount' | translate: { amount: (discount | fjInteger) } }}
+                } @else {
+                  {{ 'rides.amountUnavailable' | translate }}
+                }
+              </dd>
+            </div>
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.amountDue' | translate }}</dt>
+              <dd>
+                @let due = xof(current.amountDueXof);
+                @if (due !== null) {
+                  {{ 'rides.amount' | translate: { amount: (due | fjInteger) } }}
+                } @else {
+                  {{ 'rides.amountUnavailable' | translate }}
+                }
+              </dd>
+            </div>
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.paymentMethod' | translate }}</dt>
+              <dd>{{ paymentMethodKey(current.paymentMethod) | translate }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <!-- Lus après la course : un échec des paiements reste dans sa section. -->
+        <fj-ride-payments [rideId]="rideId()" />
+
+        <section class="section" aria-labelledby="ride-detail-steps">
+          <h3 class="section-title" id="ride-detail-steps">
+            {{ 'rides.detail.stepsTitle' | translate }}
+          </h3>
+          <dl class="recap" data-testid="ride-detail-steps">
+            @for (step of steps; track step.field) {
+              @if (current[step.field]; as at) {
+                <div class="recap-item">
+                  <dt>{{ step.key | translate }}</dt>
+                  <dd>{{ at | fjDateTime }}</dd>
+                </div>
+              }
+            }
+          </dl>
+        </section>
+
+        <!-- Lu après la course : un échec de l'historique reste dans sa section. -->
+        <fj-ride-history [rideId]="rideId()" />
+      }
+    }
+  }
+</div>

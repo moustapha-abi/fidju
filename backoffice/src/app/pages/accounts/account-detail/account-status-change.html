@@ -1,0 +1,64 @@
+<!-- Confirmation dans le détail : reçoit le focus à l'ouverture, nommée par sa question. -->
+<form
+  #group
+  class="form confirm"
+  tabindex="-1"
+  role="group"
+  aria-labelledby="account-status-title"
+  [attr.aria-describedby]="closedOut() ? null : 'account-status-effect'"
+  (submit)="submit($event)"
+  novalidate
+  data-testid="account-status-confirm"
+>
+  <!-- Nom reçu du serveur : interpolation seule, jamais innerHTML. -->
+  <h4 class="confirm-title" id="account-status-title">
+    {{ textKeys().title | translate: { name: name() } }}
+  </h4>
+
+  @if (!closedOut()) {
+    <p class="alert alert-info" id="account-status-effect" data-testid="account-status-effect">
+      {{ textKeys().effect | translate }}
+    </p>
+    <!-- Note masquée quand le refus « chauffeur en course » la remplace. -->
+    @if (driverNote() && !rideInProgress()) {
+      <p class="form-text" data-testid="account-status-driver-note">
+        {{ 'accounts.status.deactivate.driverNote' | translate }}
+      </p>
+    }
+  }
+
+  @if (error(); as failure) {
+    <fj-error-alert [error]="failure" [messageOverride]="messageKey(failure)" />
+    @if (failure.status === 401) {
+      <button type="button" class="btn btn-secondary" (click)="reconnect()">
+        {{ 'auth.expired.reconnect' | translate }}
+      </button>
+    }
+  }
+
+  <div class="form-actions">
+    @if (closedOut()) {
+      <button type="button" class="btn btn-secondary" (click)="dismissed.emit()">
+        {{ 'accounts.status.back' | translate }}
+      </button>
+    } @else {
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="saving()"
+        (click)="dismissed.emit()"
+      >
+        {{ textKeys().keep | translate }}
+      </button>
+      <button
+        type="submit"
+        class="btn btn-dark"
+        aria-describedby="account-status-effect"
+        [fjBusy]="saving()"
+        data-testid="account-status-submit"
+      >
+        {{ submitKey() | translate }}
+      </button>
+    }
+  </div>
+</form>

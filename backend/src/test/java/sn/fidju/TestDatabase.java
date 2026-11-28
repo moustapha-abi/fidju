@@ -5,6 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -59,6 +61,16 @@ public final class TestDatabase {
             container = started;
         }
         return container;
+    }
+
+    /**
+     * Accès sous le rôle propriétaire {@code fidju_migration}, pour vider les tables de journal dont {@code fidju_app}
+     * n'a plus le droit {@code DELETE} (relevés de kilométrage, validations de remise : afterMigrate.sql, issue #216).
+     * Réservé au nettoyage des tests.
+     */
+    public static JdbcTemplate owner() {
+        return new JdbcTemplate(new DriverManagerDataSource(
+                container().getJdbcUrl(), MIGRATION_USER, MIGRATION_PASSWORD));
     }
 
     /**
