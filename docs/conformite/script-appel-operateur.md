@@ -87,8 +87,9 @@ Pas encore autorisée : lisez toujours le texte complet (question 3).
 
 - un code reçu par SMS, un mot de passe, un code secret Wave ou Orange Money, un numéro de carte bancaire. FIDJU ne demande jamais ces informations : ne les demandez pas, et si le client commence à les dire, arrêtez-le ;
 - l'état de santé du client, sa religion, sa situation de famille, sa pièce d'identité ;
-- le nom complet, si le client ne donne que son prénom. N'insistez jamais pour avoir un nom ;
-- dans le repère de départ ou d'arrivée : un lieu public ou visible (boutique, carrefour, école), jamais un détail sur une personne (« chez la malade », « la maison du policier »).
+- le nom complet, si le client ne donne que son prénom. N'insistez jamais pour avoir un nom.
+
+**Le repère de départ ou d'arrivée** : notez un lieu public ou visible, par exemple une boutique, un carrefour ou une école. Ne notez jamais un détail sur une personne (« chez la malade », « la maison du policier »).
 
 **Ce que vous ne promettez pas** :
 
