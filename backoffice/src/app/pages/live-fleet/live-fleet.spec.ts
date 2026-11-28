@@ -5,6 +5,7 @@ import {
   TestRequest,
 } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Observable } from 'rxjs';
 import {
   ActivatedRouteSnapshot,
   provideRouter,
@@ -124,6 +125,9 @@ describe('Flotte en direct', () => {
   let auth: FakeAuthService;
   let map: FakeFleetMap;
   let realtime: FakeRealtimeService;
+  /** Écouteurs encore actifs sur `/topic/fleet/positions` (messages) et sur le suivi de ses sessions. */
+  let positionListeners = 0;
+  let positionSessionListeners = 0;
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
@@ -143,6 +147,7 @@ describe('Flotte en direct', () => {
     auth = new FakeAuthService(roles);
     map = new FakeFleetMap();
     realtime = new FakeRealtimeService();
+    countPositionListeners(realtime);
     TestBed.configureTestingModule({
       imports: [LiveFleet],
       providers: [
@@ -159,6 +164,39 @@ describe('Flotte en direct', () => {
     fixture = TestBed.createComponent(LiveFleet);
     root = fixture.nativeElement as HTMLElement;
     await settle();
+  }
+
+  /**
+   * Compte les écouteurs de `/topic/fleet/positions` seuls (le panneau des alertes garde les siens
+   * sur `/topic/alerts`), sans toucher au faux service partagé.
+   */
+  function countPositionListeners(service: FakeRealtimeService): void {
+    positionListeners = 0;
+    positionSessionListeners = 0;
+    const watch = service.watch.bind(service);
+    const connectedTo = service.connectedTo.bind(service);
+    service.watch = (destination) =>
+      destination !== FLEET_POSITIONS_TOPIC
+        ? watch(destination)
+        : new Observable((subscriber) => {
+            positionListeners += 1;
+            const subscription = watch(destination).subscribe(subscriber);
+            return () => {
+              positionListeners -= 1;
+              subscription.unsubscribe();
+            };
+          });
+    service.connectedTo = (destination) =>
+      destination !== FLEET_POSITIONS_TOPIC
+        ? connectedTo(destination)
+        : new Observable<void>((subscriber) => {
+            positionSessionListeners += 1;
+            const subscription = connectedTo(destination).subscribe(subscriber);
+            return () => {
+              positionSessionListeners -= 1;
+              subscription.unsubscribe();
+            };
+          });
   }
 
   async function settle() {
@@ -2103,6 +2141,172 @@ describe('Flotte en direct', () => {
 
       await tick();
       http.expectNone((r) => r.url === POSITIONS_URL);
+    });
+
+    describe('direct fermé à tout refus 401 ou 403 (#463)', () => {
+      function refusal(status: number) {
+        return [
+          problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'),
+          { status, statusText: status === 401 ? 'Unauthorized' : 'Forbidden' },
+        ] as const;
+      }
+
+      function refusePositions(status: number): void {
+        const [body, options] = refusal(status);
+        expectPositions().flush(body, options);
+      }
+
+      /** Positions gardées par la page : dernier état connu et positions en attente. */
+      function kept(): { known: number; received: number } {
+        const page = fixture.componentInstance as unknown as {
+          known: { size: number };
+          received: Map<string, unknown>;
+        };
+        return { known: page.known.size, received: page.received.size };
+      }
+
+      function expectLiveClosed(): void {
+        expect(positionListeners).toBe(0);
+        expect(positionSessionListeners).toBe(0);
+        expect(kept()).toEqual({ known: 0, received: 0 });
+      }
+
+      /** Rien ne revient à l'écran : ni position poussée, ni session rouverte, ni requête. */
+      async function expectNothingComesBack(): Promise<void> {
+        await push(positionOf(ON_RIDE, '2026-11-05T10:42:30Z'));
+        await push(positionOf(AVAILABLE, '2026-11-05T10:42:31Z', { availability: 'OFF_DUTY' }));
+        realtime.open();
+        await settle();
+        http.expectNone((r) => r.url === POSITIONS_URL);
+        expect(rows()).toHaveLength(0);
+        expect(map.markers).toEqual([]);
+        expect(kept()).toEqual({ known: 0, received: 0 });
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      }
+
+      it.each([401, 403])('lecture initiale refusée (%i) : abonnement fermé', async (status) => {
+        await render();
+        expectZones().flush({ items: [], nextCursor: null });
+        expect(positionListeners).toBe(1);
+        expect(positionSessionListeners).toBe(1);
+        refusePositions(status);
+        await settle();
+
+        expectLiveClosed();
+        await expectNothingComesBack();
+      });
+
+      it.each([401, 403])(
+        'relecture automatique refusée (%i) : abonnement fermé',
+        async (status) => {
+          await load();
+          expect(positionListeners).toBe(1);
+          await tick();
+          refusePositions(status);
+          await settle();
+
+          expectLiveClosed();
+          await expectNothingComesBack();
+        },
+      );
+
+      it.each([401, 403])('resynchronisation refusée (%i) : abonnement fermé', async (status) => {
+        await load();
+        await goLive();
+        await push(positionOf(ON_RIDE, '2026-11-05T10:42:03Z'));
+        realtime.open();
+        await settle();
+        refusePositions(status);
+        await settle();
+
+        expectLiveClosed();
+        await expectNothingComesBack();
+      });
+
+      it.each([401, 403])(
+        'resynchronisation lancée par un message OFF_DUTY refusée (%i) : abonnement fermé',
+        async (status) => {
+          await load();
+          await goLive();
+          await push(positionOf(AVAILABLE, '2026-11-05T10:42:06Z', { availability: 'OFF_DUTY' }));
+          refusePositions(status);
+          await settle();
+
+          expectLiveClosed();
+          await expectNothingComesBack();
+        },
+      );
+
+      it.each([401, 403])(
+        'lecture complète réussie après un refus %i : abonnement rouvert une seule fois',
+        async (status) => {
+          await load();
+          await goLive();
+          realtime.open();
+          await settle();
+          refusePositions(status);
+          await settle();
+          expectLiveClosed();
+
+          const page = fixture.componentInstance as unknown as { load(): void };
+          page.load();
+          await settle();
+          expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+          await settle();
+          expect(positionListeners).toBe(1);
+          expect(positionSessionListeners).toBe(1);
+          expect(rows()).toHaveLength(2);
+
+          // Une lecture réussie de plus ne double pas l'abonnement.
+          page.load();
+          await settle();
+          expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+          await settle();
+          expect(positionListeners).toBe(1);
+          expect(positionSessionListeners).toBe(1);
+
+          // Le direct fonctionne de nouveau.
+          await push(positionOf(ON_RIDE, '2026-11-05T10:42:40Z'));
+          expect(marker('v-1')?.position).toEqual([MOVED.lng, MOVED.lat]);
+        },
+      );
+
+      it('relecture refusée : aucun abonnement rouvert par le minuteur', async () => {
+        await load();
+        await tick();
+        refusePositions(403);
+        await settle();
+        expectLiveClosed();
+        expect(rows()).toHaveLength(0);
+      });
+
+      it.each([500, 0])('erreur %i sans refus : liste et abonnement conservés', async (status) => {
+        await load();
+        await goLive();
+        await push(positionOf(AVAILABLE, '2026-11-05T10:42:03Z'));
+        realtime.drop();
+        await settle();
+        await tick();
+        expectPositions().flush(null, { status, statusText: 'Erreur' });
+        await settle();
+
+        expect(rows()).toHaveLength(3);
+        expect(positionListeners).toBe(1);
+        expect(positionSessionListeners).toBe(1);
+        expect(kept().known).toBe(1);
+        await push(positionOf(ON_RIDE, '2026-11-05T10:42:40Z'));
+        expect(marker('v-1')?.position).toEqual([MOVED.lng, MOVED.lat]);
+      });
+
+      it('première lecture en erreur 500 : abonnement conservé', async () => {
+        await render();
+        expectZones().flush({ items: [], nextCursor: null });
+        expectPositions().flush(null, { status: 500, statusText: 'Erreur' });
+        await settle();
+
+        expect(positionListeners).toBe(1);
+        expect(positionSessionListeners).toBe(1);
+      });
     });
   });
 
