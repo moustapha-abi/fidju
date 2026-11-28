@@ -23,9 +23,13 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *     (variable {@code FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_SENDER}, valeur attendue « Fidju » : ADR 0062, décision 1)
  * @param connectTimeout délai de connexion (valeur technique, pas une règle métier) ; 2 secondes : un serveur qui ne
  *     répond pas à l'ouverture de la connexion ne se rétablit pas pendant l'attente de l'utilisateur
- * @param readTimeout délai de réponse (valeur technique) ; 10 secondes. L'envoi a lieu pendant la demande de code, dans
- *     sa transaction (une panne l'annule) : l'attente reste courte, et un SMS dont la réponse se perd est traité comme
- *     un échec
+ * @param readTimeout échéance de l'échange entier (valeur technique, pas une règle métier) : connexion, envoi, en-têtes
+ *     et corps de la réponse, mesurés ensemble ({@link BoundedHttp}) ; 8 secondes. L'envoi a lieu dans la transaction
+ *     de l'appelant (demande de code, SMS de course) et, pour l'escalade d'une alerte de sécurité, pendant que le
+ *     verrou de ligne de l'alerte est tenu : la valeur par défaut reste inférieure au budget d'envoi de l'escalade
+ *     ({@code fidju.safety.escalation.send-budget}, 10 secondes par défaut), dont le pire cas est le budget plus un
+ *     seul appel en cours. Un SMS dont la réponse se perd est traité comme un échec. Le nom de la propriété et de la
+ *     variable ({@code FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_READ_TIMEOUT}) est conservé ; seule sa portée change
  */
 @ConfigurationProperties("fidju.notification.sms.lafricamobile")
 record LafricaMobileProperties(
@@ -34,7 +38,7 @@ record LafricaMobileProperties(
         String password,
         String sender,
         @DefaultValue("2s") Duration connectTimeout,
-        @DefaultValue("10s") Duration readTimeout) {
+        @DefaultValue("8s") Duration readTimeout) {
 
     /** Sans le compte ni le mot de passe, dont seule la présence est indiquée. */
     @Override

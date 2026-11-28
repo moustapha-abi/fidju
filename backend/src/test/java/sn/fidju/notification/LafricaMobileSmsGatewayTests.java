@@ -51,6 +51,9 @@ class LafricaMobileSmsGatewayTests {
     private final AtomicInteger status = new AtomicInteger(200);
     private volatile String responseBody = "12345666";
     private volatile long delayMillis = 0;
+    /** Au compte-gouttes : nombre d'octets du corps envoyés un à un, et pause entre deux octets. */
+    private volatile int dripBytes = 0;
+    private volatile long dripPauseMillis = 0;
 
     private HttpServer server;
     private Level rootLevel;
@@ -74,6 +77,23 @@ class LafricaMobileSmsGatewayTests {
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
+            }
+            if (dripBytes > 0) {
+                // En-têtes tout de suite, puis un octet à la fois, sans jamais dépasser le délai entre deux lectures.
+                exchange.getResponseHeaders().add("Content-Type", "text/plain");
+                exchange.sendResponseHeaders(200, dripBytes);
+                try {
+                    for (int i = 0; i < dripBytes; i++) {
+                        exchange.getResponseBody().write('1');
+                        exchange.getResponseBody().flush();
+                        Thread.sleep(dripPauseMillis);
+                    }
+                } catch (java.io.IOException | InterruptedException e) {
+                    // Le client a abandonné : fin normale du test.
+                } finally {
+                    exchange.close();
+                }
+                return;
             }
             byte[] bytes = responseBody.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "text/plain");
@@ -105,7 +125,7 @@ class LafricaMobileSmsGatewayTests {
     private LafricaMobileSmsGateway gateway(String apiUrl, Duration readTimeout) {
         LafricaMobileProperties properties = properties(apiUrl, readTimeout);
         return new LafricaMobileSmsGateway(
-                LafricaMobileSmsConfiguration.restClient(properties), URI.create(apiUrl), properties);
+                LafricaMobileSmsConfiguration.httpClient(properties), URI.create(apiUrl), properties);
     }
 
     private LafricaMobileSmsGateway gateway() {
@@ -141,7 +161,7 @@ class LafricaMobileSmsGatewayTests {
         LafricaMobileProperties properties = new LafricaMobileProperties(
                 apiUrl(), ACCOUNT, PASSWORD, "Autre", Duration.ofSeconds(2), Duration.ofSeconds(5));
         new LafricaMobileSmsGateway(
-                        LafricaMobileSmsConfiguration.restClient(properties), URI.create(apiUrl()), properties)
+                        LafricaMobileSmsConfiguration.httpClient(properties), URI.create(apiUrl()), properties)
                 .sendLoginCode(PhoneNumber.of(NUMBER), new LoginCode(CODE), null);
 
         Map<String, String> body = JSON.readValue(received.get(0).body(), new TypeReference<>() {});
@@ -207,21 +227,53 @@ class LafricaMobileSmsGatewayTests {
     }
 
     @Test
-    void springClientDebugLogsNeverShowTheBodySecrets(CapturedOutput output) {
+    void debugAndTraceLogsNeverShowTheBodySecrets(CapturedOutput output) {
         LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
-        context.getLogger("org.springframework.web.client").setLevel(Level.TRACE);
         context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).setLevel(Level.TRACE);
-        try {
-            send(gateway());
-        } finally {
-            context.getLogger("org.springframework.web.client").setLevel(null);
-        }
 
-        // Preuve positive : le journal DEBUG du client (DefaultRestClient, « Writing [corps] as ... ») est écrit, et
-        // le corps y figure sous sa forme masquée.
-        assertThat(output.getAll()).contains("Payload[masqué]");
+        send(gateway());
+
+        // Preuve positive : l'envoi a bien eu lieu et a été journalisé (numéro masqué, identifiant d'envoi).
+        assertThat(output.getAll()).contains("+22177*****01").contains("12345666");
         assertNothingSensitive(output.getAll());
         assertThat(output.getAll()).doesNotContain(ACCOUNT).doesNotContain("Ne le donnez a personne");
+    }
+
+    @Test
+    void aBodyDrippedByteByByteIsCutAtTheOverallDeadline(CapturedOutput output) {
+        // 40 octets, un toutes les 100 ms : jamais plus de 100 ms entre deux lectures (sous le délai), mais 4 s au
+        // total, contre une échéance de 1 s.
+        dripBytes = 40;
+        dripPauseMillis = 100;
+
+        long start = System.nanoTime();
+        assertFailure(() -> send(gateway(apiUrl(), Duration.ofSeconds(1))), output);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(2_500));
+    }
+
+    @Test
+    void headersArrivingLateAreCutAtTheOverallDeadline(CapturedOutput output) {
+        delayMillis = 3_000;
+
+        long start = System.nanoTime();
+        assertFailure(() -> send(gateway(apiUrl(), Duration.ofMillis(500))), output);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(2_000));
+    }
+
+    @Test
+    void aSafetyEscalationDrippedByteByByteIsCutAtTheOverallDeadline(CapturedOutput output) {
+        dripBytes = 40;
+        dripPauseMillis = 100;
+
+        long start = System.nanoTime();
+        assertFailure(
+                () -> gateway(apiUrl(), Duration.ofSeconds(1))
+                        .sendSafetyEscalation(PhoneNumber.of(NUMBER), ESCALATION_TEXT),
+                output);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(2_500));
     }
 
     @Test

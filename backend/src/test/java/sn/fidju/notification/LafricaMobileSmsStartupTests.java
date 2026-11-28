@@ -198,7 +198,7 @@ class LafricaMobileSmsStartupTests {
         runner().withPropertyValues(valid()).run(context -> {
             LafricaMobileProperties properties = context.getBean(LafricaMobileProperties.class);
             assertThat(properties.connectTimeout()).hasSeconds(2);
-            assertThat(properties.readTimeout()).hasSeconds(10);
+            assertThat(properties.readTimeout()).hasSeconds(8);
         });
     }
 
