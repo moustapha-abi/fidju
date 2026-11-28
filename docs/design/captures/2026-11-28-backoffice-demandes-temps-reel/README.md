@@ -7,6 +7,7 @@ Stories L1-DSP-02 (issue #154) et L1-RID-04 (issue #151) : la file passe aux mis
 | `01-demandes-en-direct-1280.png` | Badge « En direct » (blanc sur vert) et sa phrase. Trois messages `RIDE_STATUS_CHANGED` viennent d'être appliqués sans relecture : deux demandes sont entrées à leur place par heure de création (10:27 puis 10:35), et celle de 09:58 est sortie (attribuée depuis un autre poste) |
 | `02-demandes-repli-relecture-30s-1280.png` | Connexion coupée puis refusée depuis plus de 5 s : badge « Relecture toutes les 30 s » et phrase du repli ; le changement de mode est annoncé une fois par la zone polie |
 | `03-demandes-volet-course-attribuee-ailleurs-1280.png` | Volet « Attribuer la course » ouvert sur la demande de 10:21, qui vient d'être attribuée ailleurs : message clair, plus de choix de chauffeur ni de « Attribuer la course », seul « Fermer » ; le focus est sur le message. La ligne reste derrière le volet, la liste est relue à sa fermeture |
+| `04-demandes-volet-annulation-course-attribuee-ailleurs-1280.png` | Volet « Annuler la course » ouvert sur la demande de 10:21, passée à « Acceptée » (attribuée) depuis un autre poste : note « Cette course n'attend plus d'attribution : son statut est maintenant « Acceptée ». Vérifiez le récapitulatif avant d'annuler. », récapitulatif au nouveau statut avec le chauffeur ; le serveur décide si la course est encore annulable |
 
 ## Méthode
 

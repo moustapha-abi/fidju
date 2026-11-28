@@ -187,6 +187,8 @@ export class UnassignedRides implements OnInit {
    */
   private resyncDue = false;
   private pushAnnounceTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Abonnements aux mises à jour poussées, `undefined` s'ils sont fermés (refus d'accès). */
+  private liveSubscriptions: Subscription | undefined;
   /** Compte admis à la file (`x-roles`) : sans lui, aucun abonnement n'est demandé. */
   private readonly admitted = this.auth.hasAnyRole(UNASSIGNED_RIDE_ROLES);
 
@@ -277,22 +279,7 @@ export class UnassignedRides implements OnInit {
 
   constructor() {
     const timer = setInterval(() => this.tick(), UNASSIGNED_REFRESH_SECONDS * 1000);
-    const sessions = this.admitted
-      ? this.realtime.connectedTo(FLEET_RIDES_TOPIC).subscribe(() => {
-          this.resyncDue = true;
-          this.resync();
-        })
-      : undefined;
-    const pushed = this.admitted
-      ? this.realtime.watch(FLEET_RIDES_TOPIC).subscribe((message) => {
-          const ride = rideFromFleetMessage(message);
-          // Plus ancien ou identique au dernier état connu, même d'une course qui n'est plus affichée.
-          if (ride && this.known.accept(ride)) {
-            this.received.set(ride.id, newerRide(this.received.get(ride.id), ride));
-            this.applyReceived();
-          }
-        })
-      : undefined;
+    this.openLive();
     // Changement de mode annoncé une fois, sans annoncer le premier mode établi à l'ouverture de
     // la page (la ligne du mode le dit déjà).
     effect(() => {
@@ -325,8 +312,7 @@ export class UnassignedRides implements OnInit {
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
       clearTimeout(this.pushAnnounceTimer);
-      sessions?.unsubscribe();
-      pushed?.unsubscribe();
+      this.closeLive();
       this.announcement.cancel();
       this.modeAnnouncement.cancel();
       this.request?.unsubscribe();
@@ -378,14 +364,60 @@ export class UnassignedRides implements OnInit {
         const items = this.reconcile(page.items, shown);
         this.firstPageRead(items, page.nextCursor, newestQueueKey(page.items));
         this.announce(this.summary(items.length));
+        this.openLive();
         this.readDone();
       },
       error: (failure: unknown) => {
-        this.state.set({ ...INITIAL_STATE, kind: 'error', error: toApiError(failure) });
+        const error = toApiError(failure);
+        if (isAccessRefusal(error)) {
+          this.closeLive();
+        }
+        this.state.set({ ...INITIAL_STATE, kind: 'error', error });
         this.announce(null);
         this.readDone();
       },
     });
+  }
+
+  /**
+   * Abonnement aux mises à jour poussées (sans effet s'il est déjà ouvert ou si le compte n'est
+   * pas admis). Ouvert à l'ouverture de la page, et de nouveau quand une lecture complète
+   * réussit après un refus d'accès (« Réessayer »).
+   */
+  private openLive(): void {
+    if (!this.admitted || this.liveSubscriptions) {
+      return;
+    }
+    const subscriptions = new Subscription();
+    subscriptions.add(
+      this.realtime.connectedTo(FLEET_RIDES_TOPIC).subscribe(() => {
+        this.resyncDue = true;
+        this.resync();
+      }),
+    );
+    subscriptions.add(
+      this.realtime.watch(FLEET_RIDES_TOPIC).subscribe((message) => {
+        const ride = rideFromFleetMessage(message);
+        // Plus ancien ou identique au dernier état connu, même d'une course qui n'est plus affichée.
+        if (ride && this.known.accept(ride)) {
+          this.received.set(ride.id, newerRide(this.received.get(ride.id), ride));
+          this.applyReceived();
+        }
+      }),
+    );
+    this.liveSubscriptions = subscriptions;
+  }
+
+  /**
+   * Refus d'accès (401 ou 403) : désabonnement, dernier état connu et messages en attente vidés.
+   * Plus aucun message ne parvient à la page ; « Réessayer » rouvre l'abonnement quand la lecture
+   * complète réussit.
+   */
+  private closeLive(): void {
+    this.liveSubscriptions?.unsubscribe();
+    this.liveSubscriptions = undefined;
+    this.known.clear();
+    this.received.clear();
   }
 
   /** Page suivante (curseur `nextCursor`), ajoutée sous la liste. */
@@ -654,8 +686,7 @@ export class UnassignedRides implements OnInit {
     clearTimeout(this.pushAnnounceTimer);
     this.pushAnnounceTimer = undefined;
     this.resyncAfterDrawer = false;
-    this.received.clear();
-    this.known.clear();
+    this.closeLive();
     this.request?.unsubscribe();
     this.request = undefined;
     this.state.set({ ...INITIAL_STATE, kind: 'error', error });
@@ -718,6 +749,7 @@ export class UnassignedRides implements OnInit {
         if (isAccessRefusal(error)) {
           // Rôle retiré ou session close pendant que la page est ouverte : comme une lecture de
           // l'opérateur en échec, la liste est effacée et l'erreur affichée (#175).
+          this.closeLive();
           this.state.set({ ...INITIAL_STATE, kind: 'error', error });
           this.announce(null);
           this.readDone();

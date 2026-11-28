@@ -329,6 +329,42 @@ describe('Demandes sans chauffeur : mises à jour poussées (/topic/fleet/rides)
     );
   });
 
+  describe('refus d’accès', () => {
+    it.each([401, 403])(
+      'après un refus %i, l’abonnement est fermé, et « Réessayer » le rouvre quand la lecture réussit',
+      async (status) => {
+        await load([A, B]);
+        await goLive([A, B]);
+        expect(realtime.listeners).toBe(1);
+
+        realtime.open();
+        await settle();
+        expectQueue().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
+        expect(ids()).toEqual([]);
+        expect(realtime.listeners).toBe(0);
+
+        // Un message poussé n'atteint plus la page : ni ligne, ni dernier état connu.
+        await push(waiting('r-9', '2026-11-28T10:30:00Z', { revision: 1 }));
+        expect(ids()).toEqual([]);
+
+        // Lecture complète réussie : l'abonnement est rouvert, et les messages s'appliquent.
+        (
+          root.querySelector('[data-testid="unassigned-refresh"]') as HTMLButtonElement | null
+        )?.click();
+        await settle();
+        expectQueue().flush({ items: [A, B], nextCursor: null });
+        await settle();
+        expect(realtime.listeners).toBe(1);
+        await push(newer(A, { status: 'ACCEPTEE' }));
+        expect(ids()).toEqual(['r-2']);
+      },
+    );
+  });
+
   describe('file', () => {
     it('ne relit plus toutes les 30 s en direct, et reprend pendant une coupure', async () => {
       await load([A, B]);
