@@ -11,8 +11,8 @@ import sn.fidju.shared.GeoPoint;
  * Registre des alertes, API publique du module Suivi ({@code docs/conception/evenements-modules.md}, section 3.4 :
  * {@code AlertRegistry}) : le module {@code tracking} tient le registre de toutes les alertes, y compris celles dont la
  * règle appartient à un autre module. Pour l'instant, la création de l'alerte {@code SAFETY} par le module
- * {@code safety} ({@code triggerSafetyAlert}, L1-SAF-01, partie 1). Le statut d'une alerte à l'échéance du délai
- * d'escalade et l'enregistrement de l'escalade par SMS viendront avec la partie 2 de la story.
+ * {@code safety} ({@code triggerSafetyAlert}, L1-SAF-01, partie 1). L'escalade par SMS d'une alerte non accusée (statut à l'échéance,
+ * heure d'envoi) passe par {@link AlertEscalations}.
  *
  * <p>Ce n'est pas un événement : {@code safety} appelle l'interface dans sa propre transaction, l'alerte est écrite dans
  * cette transaction et publiée sur {@code /topic/alerts} ({@code ALERT_RAISED}) après sa validation, par

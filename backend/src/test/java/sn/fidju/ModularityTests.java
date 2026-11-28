@@ -98,4 +98,26 @@ class ModularityTests {
                         .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
                 .contains("ride");
     }
+
+    /**
+     * L1-SAF-01, partie 2b-2b : {@code safety} envoie le SMS d'escalade par l'API publique de {@code notification}
+     * ({@code SafetyEscalationSms}) et lit puis marque l'alerte par celle de {@code tracking} ({@code AlertEscalations}) ;
+     * ni {@code notification} ni {@code tracking} ne dépendent de {@code safety}.
+     */
+    @Test
+    void safetySendsTheEscalationSmsThroughNotificationAndTrackingButTheyDoNotDependOnSafety() {
+        ApplicationModule safety = MODULES.getModuleByName("safety").orElseThrow();
+        ApplicationModule notification = MODULES.getModuleByName("notification").orElseThrow();
+        ApplicationModule tracking = MODULES.getModuleByName("tracking").orElseThrow();
+
+        assertThat(safety.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .contains("notification", "tracking");
+        assertThat(notification.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .doesNotContain("safety");
+        assertThat(tracking.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .doesNotContain("safety");
+    }
 }

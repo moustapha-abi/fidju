@@ -67,9 +67,9 @@ class AlertService {
      *
      * <p>Alertes de sécurité ({@code SAFETY}) : elles sont produites par {@code triggerSafetyAlert} (module {@code safety},
      * L1-SAF-01, partie 1) et s'accusent comme les autres alertes visibles du back-office. L'escalade par SMS, que
-     * l'accusé de réception arrête selon le contrat, n'existe pas encore : elle viendra avec la partie 2 de L1-SAF-01
-     * (délai d'accusé, destinataires), et c'est elle qui lira alors le statut de l'alerte ; aucun SMS ne part aujourd'hui,
-     * accusée ou non.
+     * l'accusé de réception arrête selon le contrat, est faite par le module {@code safety} (L1-SAF-01, partie 2b-2b) :
+     * elle verrouille la ligne de l'alerte et lit son statut ({@link AlertEscalations#claim}) ; un accusé validé avant
+     * ce verrou supprime le SMS, un accusé concurrent attend la fin de l'envoi.
      *
      * <p>Ne fait rien en cas de refus : aucune écriture n'a lieu avant le dernier contrôle, d'où {@code noRollbackFor},
      * pour que le refus, mémorisé avec une clé d'idempotence dans la même transaction, ne l'annule pas.

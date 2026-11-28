@@ -16,7 +16,7 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  * {@code maintenancePlanId}, {@code dueOdometerKm} et {@code dueDate}, L1-FLT-02, partie 6a, et
  * {@code maintenancePlanLabel}, contrat 3.6.0 ; {@code SAFETY} avec {@code raisedBy} et {@code passenger},
  * L1-SAF-01, partie 1) ; les champs propres aux
- * autres types ({@code escalatedBySmsAt} : escalade par SMS, L1-SAF-01, partie 2 ; {@code driverDocumentId}), facultatifs,
+ * autres types ({@code driverDocumentId}), facultatifs,
  * viendront avec leurs stories.
  *
  * <p>Données personnelles et positions : {@link #toString()} ne montre ni le nom du chauffeur, ni une coordonnée, ni le
@@ -30,6 +30,8 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  * @param acknowledgedBy auteur de l'accusé de réception ({@code acknowledgeAlert}) : identifiant du compte et rôle qui
  *     l'y autorise, {@code null} tant qu'il n'y en a pas
  * @param acknowledgementComment commentaire facultatif de l'accusé de réception, texte libre jamais journalisé
+ * @param escalatedBySmsAt heure d'envoi du SMS d'escalade (heure du serveur, UTC), pour une alerte {@code SAFETY}
+ *     non accusée à temps ; {@code null} tant qu'il n'est pas parti et pour les autres types (L1-SAF-01, partie 2b-2b)
  * @param maintenancePlanId plan d'entretien concerné, pour une alerte {@code MAINTENANCE_DUE}
  * @param maintenancePlanLabel nature de l'entretien dû (libellé actuel du plan {@code maintenancePlanId}, lu au moment
  *     de la réponse, jamais recopié dans l'alerte ; contrat 3.6.0), pour une alerte {@code MAINTENANCE_DUE} ;
@@ -57,6 +59,7 @@ record Alert(
         ActorView acknowledgedBy,
         String acknowledgementComment,
         Instant resolvedAt,
+        Instant escalatedBySmsAt,
         UUID maintenancePlanId,
         String maintenancePlanLabel,
         Long dueOdometerKm,
