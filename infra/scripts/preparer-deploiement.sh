@@ -10,7 +10,9 @@
 #   1. compte `deploy` : sans mot de passe, sans sudo, membre du seul groupe docker ;
 #   2. commande imposée de la clé : fidju-deploiement.sh copié dans
 #      /usr/local/sbin/fidju-deploiement (root, 0755). Il n'accepte que « recevoir » (archive de
-#      la pile) et « deployer <compte> » (revue PR #75, C34) ;
+#      la pile), « deployer <compte> » (revue PR #75, C34) et « publier-apk <id> » (APK de
+#      recette, L1-OPS-02a partie 2) : le relancer après chaque changement de ce script, car un
+#      redéploiement de la recette ne le met pas à jour ;
 #      clé publique de déploiement dans ~deploy/.ssh/authorized_keys, avec cette commande imposée
 #      et l'option `restrict` (ni redirection de ports, ni transfert d'agent, ni terminal). Le
 #      fichier ne contient que cette clé : relancer le script avec une nouvelle clé remplace
