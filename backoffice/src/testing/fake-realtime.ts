@@ -40,6 +40,8 @@ export class FakeRealtimeService {
   readonly watched: string[] = [];
   /** Abonnés encore actifs (la page se désabonne à sa destruction). */
   listeners = 0;
+  /** Abonnés encore actifs au suivi des sessions (`connectedTo`). */
+  sessionListeners = 0;
   private sequence = 0;
 
   watch(destination: string): Observable<RealtimeEnvelope> {
@@ -66,7 +68,16 @@ export class FakeRealtimeService {
 
   /** Abonnement à la destination dans chaque session ouverte, sauf si elle a été refusée. */
   connectedTo(destination: string): Observable<void> {
-    return this.sessions.pipe(filter(() => !this.refused().has(destination)));
+    return new Observable<void>((subscriber) => {
+      this.sessionListeners += 1;
+      const subscription = this.sessions
+        .pipe(filter(() => !this.refused().has(destination)))
+        .subscribe(() => subscriber.next());
+      return () => {
+        this.sessionListeners -= 1;
+        subscription.unsubscribe();
+      };
+    });
   }
 
   /** Session ouverte et abonnée : mode `live`, puis signal de resynchronisation. */
