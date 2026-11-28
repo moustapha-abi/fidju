@@ -183,7 +183,7 @@ case "${mots[0]}:${#mots[@]}" in
         confirme=0
         for _ in 1 2 3 4 5 6 7 8 9 10; do
           if (cd "$racine/infra/recette" && docker compose logs --no-color --since "$depuis" frontal 2>/dev/null |
-            grep -q 'successfully reloaded config'); then
+            grep -qF '"msg":"successfully reloaded config from file"'); then
             confirme=1
             break
           fi

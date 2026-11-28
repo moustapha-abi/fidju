@@ -89,7 +89,14 @@ Firebase App Distribution est écarté : il ajoute un compte et une clé de serv
 
 ### Changer ou retirer le mot de passe
 
-Au départ d'un testeur, ou si le mot de passe a fuité : refaire les étapes 3 et 4 (nouvelle empreinte, nouveau secret) puis relancer une publication (étape 5). La publication écrit la nouvelle empreinte et recharge le frontal : l'ancien mot de passe cesse de marcher. Pour changer ou couper l'accès sans publier de version, un administrateur lance sur le serveur `infra/recette/apk/changer-mot-de-passe.sh` (empreinte sur la première ligne de l'entrée standard, ancien mot de passe sur la seconde pour vérifier qu'il reçoit 401 ; pour couper, passer le contenu de `infra/recette/apk/acces-verrouille.hash`). Le script réécrit le fichier `/opt/fidju/secrets/apk_basic_auth_hash` **sur place** : le secret est monté comme fichier dans le frontal, donc remplacer le fichier par `install`, `mv` ou `cp` vers un nouveau nom laisserait Caddy lire l'ancien mot de passe. Il envoie ensuite `SIGUSR1` au frontal, attend la confirmation du rechargement au journal, puis contrôle le 401. L'opération `publier-apk` écrit aussi sur place (essai : même inode avant et après), et la CI éprouve le changement sur la pile de recette (ancien mot de passe 401, nouveau 200).
+Au départ d'un testeur, ou si le mot de passe a fuité : refaire les étapes 3 et 4 (nouvelle empreinte, nouveau secret) puis relancer une publication (étape 5). La publication écrit la nouvelle empreinte et recharge le frontal : l'ancien mot de passe cesse de marcher, mais le workflow ne le vérifie pas : **contrôle à la main après chaque changement par publication** : ouvrir `/apk/` avec l'ancien mot de passe doit donner un refus (401), le nouveau doit ouvrir la page. Pour changer ou couper l'accès sans publier de version, un administrateur lance sur le serveur `infra/recette/apk/changer-mot-de-passe.sh` (empreinte sur la première ligne de l'entrée standard, **ancien mot de passe obligatoire sur la seconde** : le script refuse de tourner sans lui, car c'est ce qui prouve que l'ancien reçoit 401 ; pour couper, passer le contenu de `infra/recette/apk/acces-verrouille.hash`). Commande (le script est déployé avec la pile), par le compte d'administration (le dossier des secrets est en 0700, propriété de `deploy`, qui n'a pas de shell de connexion mais est membre du groupe docker) :
+
+```sh
+printf '%s\n%s\n' "$NOUVELLE_EMPREINTE" "$ANCIEN_MOT_DE_PASSE" |
+  sudo -u deploy bash /opt/fidju/infra/recette/apk/changer-mot-de-passe.sh https://recette.fidju.sn
+```
+
+Le script réécrit le fichier `/opt/fidju/secrets/apk_basic_auth_hash` **sur place** : le secret est monté comme fichier dans le frontal, donc remplacer le fichier par `install`, `mv` ou `cp` vers un nouveau nom laisserait Caddy lire l'ancien mot de passe. Il envoie ensuite `SIGUSR1` au frontal, attend la confirmation du rechargement au journal, puis contrôle le 401. L'opération `publier-apk` écrit aussi sur place (essai : même inode avant et après), et la CI éprouve le changement sur la pile de recette (ancien mot de passe 401, nouveau 200).
 
 ## Données personnelles et revue `conformite`
 

@@ -4,8 +4,8 @@
 # Usage (sur le serveur, compte d'administration ou `deploy`) :
 #   printf '%s\n%s\n' "$NOUVELLE_EMPREINTE" "$ANCIEN_MOT_DE_PASSE" |
 #     infra/recette/apk/changer-mot-de-passe.sh https://recette.fidju.sn [--insecure]
-# Entrée standard : ligne 1, nouvelle empreinte bcrypt (sortie de caddy hash-password) ; ligne 2
-# facultative, ancien mot de passe, dont le script vérifie qu'il reçoit désormais 401.
+# Entrée standard : ligne 1, nouvelle empreinte bcrypt (sortie de caddy hash-password) ; ligne 2,
+# OBLIGATOIRE, ancien mot de passe, dont le script vérifie qu'il reçoit désormais 401.
 # Pour couper l'accès (départ d'un testeur, fuite) sans nouveau mot de passe : passer le contenu de
 # infra/recette/apk/acces-verrouille.hash.
 #
@@ -28,6 +28,7 @@ projet="${FIDJU_PROJET:-/opt/fidju/infra/recette}"
 IFS= read -r empreinte || true
 IFS= read -r ancien || true
 [[ "$empreinte" =~ ^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || { echo "empreinte bcrypt attendue sur la première ligne de l'entrée standard." >&2; exit 2; }
+[ -n "$ancien" ] || { echo "ancien mot de passe attendu sur la seconde ligne (le 401 doit être vérifié)." >&2; exit 2; }
 [ -e "$secret" ] || { echo "secret introuvable : $secret" >&2; exit 1; }
 
 depuis="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -41,7 +42,7 @@ echo "empreinte écrite sur place."
 (cd "$projet" && docker compose kill --signal SIGUSR1 frontal >/dev/null)
 confirme=0
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  if (cd "$projet" && docker compose logs --no-color --since "$depuis" frontal 2>/dev/null | grep -q 'successfully reloaded config'); then
+  if (cd "$projet" && docker compose logs --no-color --since "$depuis" frontal 2>/dev/null | grep -qF '"msg":"successfully reloaded config from file"'); then
     confirme=1
     break
   fi
