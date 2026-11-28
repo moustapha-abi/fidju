@@ -15,8 +15,8 @@
  * implémente la SPI {@link sn.fidju.driver.DriverRatingProvider} du module Chauffeurs ({@code DriverRatingTotals}) : pour
  * un chauffeur et une fenêtre, le nombre et la somme des notes reçues des passagers, rien d'autre ; la fenêtre, le seuil
  * et l'arrondi (ADR 0033) sont appliqués par le module Chauffeurs. Durée de conservation des notes :
- * {@code fidju.safety.ratings.retention} (12 mois), comparée à la fenêtre au démarrage ({@code SafetyRatingRetention}). Purge des notes et de leurs commentaires 12 mois après leur enregistrement, une fois
- * par heure, limite à minuit UTC ({@code SafetyRatingPurge}, L1-SAF-02, partie 3).
+ * {@code fidju.safety.ratings.retention} (12 mois), comparée à la fenêtre au démarrage ({@code SafetyRatingRetention}). Purge des notes et de leurs commentaires 12 mois après leur enregistrement, par une passe
+ * chaque nuit à minuit dans le fuseau métier ({@code SafetyRatingPurge}, L1-SAF-02, partie 3 ; ADR 0033).
  *
  * <p>Dépend, par leur API publique seulement ({@code docs/conception/evenements-modules.md}, section 2), du module Courses
  * ({@link sn.fidju.ride.RideQueries#findParties} : statut, passager, chauffeur, véhicule de la course), du module Suivi
