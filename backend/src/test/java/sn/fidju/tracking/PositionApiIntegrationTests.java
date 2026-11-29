@@ -53,6 +53,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
+import sn.fidju.TestTrackingSettings;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -70,8 +71,7 @@ import sn.fidju.account.security.TestTokens;
  * de test fictives, aux décimales reconnaissables.
  */
 @SpringBootTest(properties = {
-    "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
-    "fidju.tracking.max-batch-size=" + PositionApiIntegrationTests.MAX_BATCH
+    "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER
 })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
@@ -118,6 +118,7 @@ class PositionApiIntegrationTests {
     @BeforeEach
     void twoVehicles() {
         emptyTables();
+        TestTrackingSettings.set(MAX_BATCH);
         insertVehicle(V1, "ZG-TRK-1");
         insertVehicle(V2, "ZG-TRK-2");
         TestTablets.insert(jdbc, T1, V1);
@@ -140,6 +141,7 @@ class PositionApiIntegrationTests {
 
     @AfterEach
     void emptyTables() {
+        TestTrackingSettings.clear();
         // Les alertes référencent véhicules et services (alerts_shift_fk) : supprimées avant les services.
         jdbc.update("DELETE FROM fidju.alerts");
         // Une zone de service laissée par une autre classe ferait naître des alertes OUT_OF_ZONE (L1-TRK-03) :
@@ -245,9 +247,14 @@ class PositionApiIntegrationTests {
                 .andExpect(jsonPath("$.offDutyCount").value(0))
                 .andExpect(jsonPath("$.duplicateCount").value(0))
                 .andExpect(jsonPath("$.rejected", hasSize(0)))
-                // Écart au contrat, noté : paramètres d'administration pas encore réalisés.
-                .andExpect(jsonPath("$.reportingIntervals").doesNotExist())
-                .andExpect(jsonPath("$.operatingHours").doesNotExist())
+                // Paramètres de suivi saisis (TestTrackingSettings), rappelés dans la réponse.
+                .andExpect(jsonPath("$.reportingIntervals.idleSeconds").value(11))
+                .andExpect(jsonPath("$.reportingIntervals.onRideSeconds").value(12))
+                .andExpect(jsonPath("$.reportingIntervals.offDutySeconds").value(13))
+                .andExpect(jsonPath("$.operatingHours.timeZone").value("Africa/Dakar"))
+                .andExpect(jsonPath("$.operatingHours.slots[0].daysOfWeek[0]").value("MONDAY"))
+                .andExpect(jsonPath("$.operatingHours.slots[0].opensAt").value("06:00"))
+                .andExpect(jsonPath("$.operatingHours.slots[0].closesAt").value("20:00"))
                 .andExpect(content().string(not(containsString(LAT))))
                 .andExpect(content().string(not(containsString(LNG))));
 
@@ -427,6 +434,39 @@ class PositionApiIntegrationTests {
                 .andExpect(header().string(PositionIdempotency.REPLAYED_HEADER, "true"));
         assertPositionCount(0);
         assertStoredResponseCount(1);
+    }
+
+    /**
+     * La taille maximale d'un lot vient des paramètres saisis, lus à chaque lot : une nouvelle valeur vaut pour le lot
+     * suivant (L1-TRK-01, partie 2). Égale à la taille : acceptée ; au-delà : {@code 422}.
+     */
+    @Test
+    void theBatchSizeLimitIsTheEnteredOneAndAChangeAppliesToTheNextBatch() throws Exception {
+        String shift = insertShift(driverA, V1, now.minusSeconds(3600), null);
+        String[] five = new String[5];
+        for (int i = 0; i < five.length; i++) {
+            five[i] = point(now.minusSeconds(100 - i));
+        }
+        String[] four = java.util.Arrays.copyOf(five, 4);
+
+        // Taille saisie à MAX_BATCH (4) : quatre points passent, cinq sont refusés.
+        submit(driverA, UUID.randomUUID(), batch(UUID.fromString(shift), four))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acceptedCount").value(4));
+        expectProblem(submit(driverA, UUID.randomUUID(), batch(UUID.fromString(shift), five)),
+                422, "POSITION_BATCH_TOO_LARGE");
+
+        // Nouvelle valeur 5 : le même lot de cinq points (dont quatre déjà reçus) passe au lot suivant.
+        TestTrackingSettings.set(5);
+        submit(driverA, UUID.randomUUID(), batch(UUID.fromString(shift), five))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acceptedCount").value(1))
+                .andExpect(jsonPath("$.duplicateCount").value(4));
+
+        // Valeur ramenée à 3 : quatre points sont désormais trop nombreux.
+        TestTrackingSettings.set(3);
+        expectProblem(submit(driverA, UUID.randomUUID(), batch(UUID.fromString(shift), four)),
+                422, "POSITION_BATCH_TOO_LARGE");
     }
 
     // ---------------------------------------------------------------- idempotence

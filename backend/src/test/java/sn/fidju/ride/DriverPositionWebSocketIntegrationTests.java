@@ -55,6 +55,7 @@ import org.springframework.web.socket.messaging.WebSocketStompClient;
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
+import sn.fidju.TestTrackingSettings;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -85,9 +86,7 @@ import sn.fidju.account.security.TestTokens;
 @SpringBootTest(
         webEnvironment = WebEnvironment.RANDOM_PORT,
         properties = {
-            "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
-            // Valeur de test, pas une valeur décidée (comme PositionApiIntegrationTests).
-            "fidju.tracking.max-batch-size=10"
+            "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER
         })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
@@ -146,6 +145,7 @@ class DriverPositionWebSocketIntegrationTests {
     @BeforeEach
     void anAcceptedRideOfAPassenger() {
         emptyTables();
+        TestTrackingSettings.set(10);
         now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         acceptedAt = now.minusSeconds(600);
         jdbc.update("INSERT INTO fidju.vehicles (id, plate_number, fleet_number, model, seat_capacity, odometer_km,"
@@ -206,6 +206,7 @@ class DriverPositionWebSocketIntegrationTests {
     }
 
     private void emptyTables() {
+        TestTrackingSettings.clear();
         // Courses et positions référencent véhicules et services : supprimées d'abord, pour les tests des autres modules.
         jdbc.update("DELETE FROM fidju.ride_events");
         jdbc.update("DELETE FROM fidju.rides");

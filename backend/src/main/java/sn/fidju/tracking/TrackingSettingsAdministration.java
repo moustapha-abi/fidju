@@ -12,9 +12,11 @@ import sn.fidju.shared.IdGenerator;
 
 /**
  * Administration des paramètres de suivi (L1-TRK-01, partie 1) pour les routes du module : consultation et
- * remplacement. Interne au module ; le cœur ne lit pas encore ces valeurs pour traiter les lots, détecter la tablette
- * silencieuse ou renseigner les cadences rendues aux tablettes (partie 2 : il lit encore {@code fidju.tracking.*},
- * voir {@code backend/README.md}).
+ * remplacement. Interne au module. Les valeurs enregistrées sont appliquées dès l'enregistrement : la taille maximale
+ * d'un lot ({@link PositionService}), le délai de la tablette silencieuse ({@link SilentTabletAlerts},
+ * {@link PositionQueriesImpl}) et les cadences et heures rappelées par {@link PositionBatchResult} les relisent à chaque
+ * lot ou vérification, sans configuration de repli ({@code getTabletReportingConfig} n'est pas encore servie, voir
+ * {@code backend/README.md}).
  *
  * <p>Un remplacement prend le verrou de saisie, relit les paramètres en vigueur, écrit les cinq valeurs ensemble
  * (première saisie : création de l'unique ligne) et inscrit au journal {@code tracking_settings_changes} qui, quand,

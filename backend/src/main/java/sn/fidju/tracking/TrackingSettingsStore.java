@@ -3,10 +3,13 @@ package sn.fidju.tracking;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Types;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -40,6 +43,12 @@ class TrackingSettingsStore {
     private static final String SELECT = "SELECT idle_seconds, on_ride_seconds, off_duty_seconds,"
             + " operating_hours::text AS operating_hours, off_duty_movement_threshold_meters,"
             + " silent_tablet_threshold_seconds, max_batch_size FROM fidju.tracking_settings WHERE id = :id";
+
+    private static final String SELECT_MAX_BATCH_SIZE =
+            "SELECT max_batch_size FROM fidju.tracking_settings WHERE id = :id";
+
+    private static final String SELECT_SILENT_THRESHOLD =
+            "SELECT silent_tablet_threshold_seconds FROM fidju.tracking_settings WHERE id = :id";
 
     private static final String INSERT = "INSERT INTO fidju.tracking_settings"
             + " (id, idle_seconds, on_ride_seconds, off_duty_seconds, operating_hours,"
@@ -79,6 +88,25 @@ class TrackingSettingsStore {
                         rs.getInt("max_batch_size")))
                 .stream()
                 .findFirst();
+    }
+
+    /**
+     * Taille maximale d'un lot en vigueur, vide si les paramètres n'ont jamais été saisis. Lue à chaque appel : une
+     * nouvelle valeur vaut dès le lot suivant.
+     */
+    OptionalInt maxBatchSize() {
+        List<Integer> values = jdbc.queryForList(SELECT_MAX_BATCH_SIZE, Map.of("id", ROW_ID), Integer.class);
+        return values.isEmpty() ? OptionalInt.empty() : OptionalInt.of(values.get(0));
+    }
+
+    /**
+     * Délai de la tablette silencieuse en vigueur, vide si les paramètres n'ont jamais été saisis (aucune alerte, aucun
+     * filtre d'ancienneté). Lu à chaque appel : une nouvelle valeur vaut dès la vérification suivante.
+     */
+    Optional<Duration> silentTabletThreshold() {
+        return jdbc.queryForList(SELECT_SILENT_THRESHOLD, Map.of("id", ROW_ID), Integer.class).stream()
+                .findFirst()
+                .map(Duration::ofSeconds);
     }
 
     /** Verrou consultatif de transaction, bloquant, libéré à la fin de la transaction en cours. */

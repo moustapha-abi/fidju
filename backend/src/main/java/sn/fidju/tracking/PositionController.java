@@ -50,7 +50,7 @@ class PositionController {
         this.idempotency = idempotency;
     }
 
-    /** {@code submitPositions} : 200 et le bilan du lot (schéma {@code PositionBatchResult}, voir l'écart noté). */
+    /** {@code submitPositions} : 200 et le bilan du lot (schéma {@code PositionBatchResult}). */
     @PostMapping("/api/v1/tracking/positions")
     @PreAuthorize(SUBMIT_ROLES)
     public ResponseEntity<JsonNode> submitPositions(
