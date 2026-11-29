@@ -1,0 +1,407 @@
+<header class="page-header">
+  <h1 class="page-title">{{ 'nav.trackingSettings' | translate }}</h1>
+  <p class="page-intro">{{ 'trackingSettings.intro' | translate }}</p>
+  <p class="pilot-note" data-testid="pilot-note">{{ 'trackingSettings.pilotNote' | translate }}</p>
+</header>
+
+@if (canRead()) {
+  @if (isAdmin()) {
+    <div class="notice-zone" role="status" aria-live="polite">
+      @if (notice(); as current) {
+        <div class="alert alert-success" data-testid="notice">
+          {{ 'trackingSettings.notice.' + current | translate }}
+        </div>
+      }
+    </div>
+  }
+
+  @if (state().kind === 'loading') {
+    <div class="state state-loading" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'trackingSettings.loading' | translate }}</p>
+    </div>
+  } @else if (loadError(); as failure) {
+    <div class="state state-error" role="alert">
+      <p>{{ errorKey(failure) | translate }}</p>
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (failure.status !== 403) {
+        <button type="button" class="btn btn-secondary" (click)="retry()">
+          {{ 'common.retry' | translate }}
+        </button>
+      } @else {
+        <fj-back-home />
+      }
+    </div>
+  } @else {
+    @if (state().kind === 'notSet') {
+      <section class="block" aria-labelledby="not-set-title">
+        <h2 id="not-set-title" class="block-title">
+          {{ 'trackingSettings.notSet.title' | translate }}
+        </h2>
+        <p class="alert alert-info" data-testid="not-set">
+          {{ 'trackingSettings.notSet.text' | translate }}
+        </p>
+        <ul class="effects" data-testid="not-set-effects">
+          <li>{{ 'trackingSettings.notSet.effectCadence' | translate }}</li>
+          <li>{{ 'trackingSettings.notSet.effectBatch' | translate }}</li>
+          <li>{{ 'trackingSettings.notSet.effectSilent' | translate }}</li>
+        </ul>
+      </section>
+    } @else if (current(); as settings) {
+      <section class="block" aria-labelledby="current-title">
+        <h2 id="current-title" class="block-title">
+          {{ 'trackingSettings.current.title' | translate }}
+        </h2>
+        <dl class="values" data-testid="current-values">
+          <div class="value-card">
+            <dt class="value-label">{{ 'trackingSettings.fields.idle.label' | translate }}</dt>
+            <dd class="value-amount" data-testid="value-idle">
+              {{
+                'trackingSettings.fields.idle.display'
+                  | translate: { value: settings.reportingIntervals.idleSeconds | fjInteger }
+              }}
+            </dd>
+          </div>
+          <div class="value-card">
+            <dt class="value-label">{{ 'trackingSettings.fields.onRide.label' | translate }}</dt>
+            <dd class="value-amount" data-testid="value-onRide">
+              {{
+                'trackingSettings.fields.onRide.display'
+                  | translate: { value: settings.reportingIntervals.onRideSeconds | fjInteger }
+              }}
+            </dd>
+          </div>
+          <div class="value-card">
+            <dt class="value-label">{{ 'trackingSettings.fields.offDuty.label' | translate }}</dt>
+            <dd class="value-amount" data-testid="value-offDuty">
+              {{
+                'trackingSettings.fields.offDuty.display'
+                  | translate: { value: settings.reportingIntervals.offDutySeconds | fjInteger }
+              }}
+            </dd>
+            <dd class="value-note">{{ 'trackingSettings.noEffectShort' | translate }}</dd>
+          </div>
+          <div class="value-card">
+            <dt class="value-label">{{ 'trackingSettings.fields.silent.label' | translate }}</dt>
+            <dd class="value-amount" data-testid="value-silent">
+              {{
+                'trackingSettings.fields.silent.display'
+                  | translate: { value: settings.silentTabletThresholdSeconds | fjInteger }
+              }}
+            </dd>
+          </div>
+          <div class="value-card">
+            <dt class="value-label">{{ 'trackingSettings.fields.batch.label' | translate }}</dt>
+            <dd class="value-amount" data-testid="value-batch">
+              {{
+                'trackingSettings.fields.batch.display'
+                  | translate: { value: settings.maxBatchSize | fjInteger }
+              }}
+            </dd>
+          </div>
+          <div class="value-card">
+            <dt class="value-label">{{ 'trackingSettings.fields.movement.label' | translate }}</dt>
+            <dd class="value-amount" data-testid="value-movement">
+              {{
+                'trackingSettings.fields.movement.display'
+                  | translate: { value: settings.offDutyMovementThresholdMeters | fjInteger }
+              }}
+            </dd>
+            <dd class="value-note">{{ 'trackingSettings.noEffectShort' | translate }}</dd>
+          </div>
+          <div class="value-card value-card-wide">
+            <dt class="value-label">
+              {{ 'trackingSettings.hours.title' | translate }}
+              <span class="value-zone">{{
+                'trackingSettings.hours.zone'
+                  | translate: { zone: settings.operatingHours.timeZone }
+              }}</span>
+            </dt>
+            <dd class="value-hours">
+              <ul class="value-list" data-testid="value-hours">
+                @for (slot of settings.operatingHours.slots; track $index) {
+                  <li>
+                    <span class="slot-days">
+                      @for (day of slot.daysOfWeek; track day; let last = $last) {
+                        {{ 'trackingSettings.days.' + day + '.short' | translate
+                        }}{{ last ? '' : ' ' }}
+                      }
+                    </span>
+                    <span class="slot-time">{{
+                      'trackingSettings.hours.range'
+                        | translate: { opens: slot.opensAt, closes: slot.closesAt }
+                    }}</span>
+                  </li>
+                }
+              </ul>
+            </dd>
+            <dd class="value-note">{{ 'trackingSettings.noEffectShort' | translate }}</dd>
+          </div>
+        </dl>
+      </section>
+    }
+
+    @if (!isAdmin()) {
+      <p class="read-only-note" data-testid="read-only">
+        {{ 'trackingSettings.readOnly' | translate }}
+      </p>
+    } @else {
+      <section class="block" aria-labelledby="form-title">
+        <h2 id="form-title" class="block-title">
+          {{
+            (state().kind === 'notSet'
+              ? 'trackingSettings.form.titleFirst'
+              : 'trackingSettings.form.title'
+            ) | translate
+          }}
+        </h2>
+        <form class="form settings-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
+          <p class="form-text">{{ 'trackingSettings.form.format' | translate }}</p>
+
+          <fieldset class="group">
+            <legend class="group-title">{{ 'trackingSettings.cadences.title' | translate }}</legend>
+            <p class="field-help">{{ 'trackingSettings.cadences.help' | translate }}</p>
+            <div class="fields">
+              @for (field of cadenceFields; track field.name) {
+                <div class="field">
+                  <label class="field-label" [for]="'tracking-' + field.name">{{
+                    'trackingSettings.fields.' + field.key + '.label' | translate
+                  }}</label>
+                  <div class="input-unit">
+                    <input
+                      class="field-input"
+                      type="text"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      [id]="'tracking-' + field.name"
+                      [formControlName]="field.name"
+                      [attr.aria-invalid]="
+                        isRefused(field.path) ||
+                        (control(field.name).invalid && control(field.name).touched)
+                      "
+                      [attr.aria-describedby]="
+                        'tracking-' + field.name + '-help tracking-' + field.name + '-error'
+                      "
+                    />
+                    <span class="unit">{{
+                      'trackingSettings.fields.' + field.key + '.unit' | translate
+                    }}</span>
+                  </div>
+                  <p class="field-help" [id]="'tracking-' + field.name + '-help'">
+                    {{ 'trackingSettings.fields.' + field.key + '.help' | translate }}
+                    @if (field.noEffect) {
+                      <span class="no-effect">{{ 'trackingSettings.noEffect' | translate }}</span>
+                    }
+                  </p>
+                  <fj-field-message
+                    [messageId]="'tracking-' + field.name + '-error'"
+                    [control]="control(field.name)"
+                    [serverKey]="
+                      isRefused(field.path) ? 'trackingSettings.form.serverRefused' : null
+                    "
+                  />
+                </div>
+              }
+            </div>
+          </fieldset>
+
+          <fieldset class="group" aria-describedby="tracking-hours-help tracking-hours-error">
+            <legend class="group-title">{{ 'trackingSettings.hours.title' | translate }}</legend>
+            <p class="field-help" id="tracking-hours-help">
+              {{ 'trackingSettings.hours.help' | translate }}
+              <span class="no-effect">{{ 'trackingSettings.noEffect' | translate }}</span>
+            </p>
+            <p class="zone-fixed" data-testid="time-zone">
+              {{ 'trackingSettings.hours.zoneFixed' | translate: { zone: timeZone } }}
+            </p>
+            <ul class="slot-rows" formArrayName="slots">
+              @for (slot of slots.controls; track slot; let i = $index) {
+                <li class="slot-row" data-testid="slot-row" [formGroupName]="i">
+                  <fieldset class="slot-days-set">
+                    <legend class="field-label slot-legend">
+                      {{ 'trackingSettings.hours.slotN' | translate: { n: i + 1 } }}
+                    </legend>
+                    <div class="day-list" role="group">
+                      @for (day of days; track day; let d = $index) {
+                        <label class="day-option">
+                          <input
+                            type="checkbox"
+                            [id]="'tracking-slot-' + i + '-day-' + d"
+                            [checked]="hasDay(slot, day)"
+                            [attr.aria-describedby]="'tracking-slot-' + i + '-error'"
+                            (change)="toggleDay(slot, day, $any($event.target).checked)"
+                          />
+                          <span>{{ 'trackingSettings.days.' + day + '.long' | translate }}</span>
+                        </label>
+                      }
+                    </div>
+                  </fieldset>
+                  <div class="slot-times">
+                    <div class="field">
+                      <label class="field-label" [for]="'tracking-slot-' + i + '-opens'">{{
+                        'trackingSettings.hours.opensAt' | translate
+                      }}</label>
+                      <input
+                        class="field-input time-input"
+                        type="text"
+                        inputmode="numeric"
+                        autocomplete="off"
+                        maxlength="5"
+                        [id]="'tracking-slot-' + i + '-opens'"
+                        formControlName="opensAt"
+                        [attr.aria-invalid]="
+                          slot.controls.opensAt.invalid && slot.controls.opensAt.touched
+                        "
+                        [attr.aria-describedby]="'tracking-slot-' + i + '-opens-error'"
+                      />
+                      <fj-field-message
+                        [messageId]="'tracking-slot-' + i + '-opens-error'"
+                        [control]="slot.controls.opensAt"
+                      />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" [for]="'tracking-slot-' + i + '-closes'">{{
+                        'trackingSettings.hours.closesAt' | translate
+                      }}</label>
+                      <input
+                        class="field-input time-input"
+                        type="text"
+                        inputmode="numeric"
+                        autocomplete="off"
+                        maxlength="5"
+                        [id]="'tracking-slot-' + i + '-closes'"
+                        formControlName="closesAt"
+                        [attr.aria-invalid]="
+                          slot.controls.closesAt.invalid && slot.controls.closesAt.touched
+                        "
+                        [attr.aria-describedby]="'tracking-slot-' + i + '-closes-error'"
+                      />
+                      <fj-field-message
+                        [messageId]="'tracking-slot-' + i + '-closes-error'"
+                        [control]="slot.controls.closesAt"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn-secondary remove-slot"
+                      [disabled]="!canRemoveSlot()"
+                      [attr.aria-label]="
+                        'trackingSettings.hours.removeSlotN' | translate: { n: i + 1 }
+                      "
+                      (click)="removeSlot(i)"
+                    >
+                      {{ 'trackingSettings.hours.removeSlot' | translate }}
+                    </button>
+                  </div>
+                  <div class="slot-message" [id]="'tracking-slot-' + i + '-error'">
+                    @if (slot.controls.days.invalid && slot.controls.days.touched) {
+                      <p class="field-error">
+                        {{ 'trackingSettings.hours.daysRequired' | translate }}
+                      </p>
+                    }
+                  </div>
+                </li>
+              }
+            </ul>
+            <div id="tracking-hours-error">
+              @if (slotsRefused()) {
+                <p class="field-error">
+                  {{ 'trackingSettings.form.serverRefusedHours' | translate }}
+                </p>
+              }
+            </div>
+            <button type="button" class="btn btn-secondary add-slot" (click)="addSlot()">
+              {{ 'trackingSettings.hours.addSlot' | translate }}
+            </button>
+            <p class="field-help">{{ 'trackingSettings.hours.midnight' | translate }}</p>
+          </fieldset>
+
+          <fieldset class="group">
+            <legend class="group-title">
+              {{ 'trackingSettings.thresholds.title' | translate }}
+            </legend>
+            <div class="fields">
+              @for (field of thresholdFields; track field.name) {
+                <div class="field">
+                  <label class="field-label" [for]="'tracking-' + field.name">{{
+                    'trackingSettings.fields.' + field.key + '.label' | translate
+                  }}</label>
+                  <div class="input-unit">
+                    <input
+                      class="field-input"
+                      type="text"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      [id]="'tracking-' + field.name"
+                      [formControlName]="field.name"
+                      [attr.aria-invalid]="
+                        isRefused(field.path) ||
+                        (control(field.name).invalid && control(field.name).touched)
+                      "
+                      [attr.aria-describedby]="
+                        'tracking-' + field.name + '-help tracking-' + field.name + '-error'
+                      "
+                    />
+                    <span class="unit">{{
+                      'trackingSettings.fields.' + field.key + '.unit' | translate
+                    }}</span>
+                  </div>
+                  <p class="field-help" [id]="'tracking-' + field.name + '-help'">
+                    {{ 'trackingSettings.fields.' + field.key + '.help' | translate }}
+                    @if (field.noEffect) {
+                      <span class="no-effect">{{ 'trackingSettings.noEffect' | translate }}</span>
+                    }
+                  </p>
+                  <fj-field-message
+                    [messageId]="'tracking-' + field.name + '-error'"
+                    [control]="control(field.name)"
+                    [serverKey]="
+                      isRefused(field.path) ? 'trackingSettings.form.serverRefused' : null
+                    "
+                  />
+                </div>
+              }
+            </div>
+          </fieldset>
+
+          <p class="form-text">{{ 'trackingSettings.form.effect' | translate }}</p>
+
+          @if (saveError(); as failure) {
+            <fj-error-alert
+              [error]="failure"
+              [focusTarget]="true"
+              [fieldLabels]="fieldLabels"
+              [messageOverride]="saveErrorOverride(failure)"
+            />
+          }
+
+          <div class="form-actions">
+            @if (incomplete()) {
+              <p class="field-help action-hint" id="tracking-empty">
+                {{ 'trackingSettings.form.emptyHint' | translate }}
+              </p>
+            } @else if (unchanged()) {
+              <p class="field-help action-hint" id="tracking-unchanged">
+                {{ 'trackingSettings.form.unchangedHint' | translate }}
+              </p>
+            }
+            <button
+              type="submit"
+              class="btn btn-primary"
+              [disabled]="!changed() || refreshing()"
+              [fjBusy]="busy()"
+              [attr.aria-describedby]="
+                incomplete() ? 'tracking-empty' : unchanged() ? 'tracking-unchanged' : null
+              "
+            >
+              {{ (busy() ? 'common.saving' : 'trackingSettings.form.submit') | translate }}
+            </button>
+          </div>
+        </form>
+      </section>
+    }
+  }
+}

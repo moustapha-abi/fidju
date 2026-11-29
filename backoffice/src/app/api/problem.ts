@@ -55,7 +55,8 @@ export type FleetErrorCode =
   | 'CASH_HANDOVER_ALREADY_VALIDATED'
   | 'DISCREPANCY_COMMENT_REQUIRED'
   | 'DISPATCH_SETTINGS_NOT_SET'
-  | 'SAFETY_SETTINGS_NOT_SET';
+  | 'SAFETY_SETTINGS_NOT_SET'
+  | 'TRACKING_SETTINGS_NOT_SET';
 
 /** Erreur d'appel à l'API, réduite à ce dont l'interface a besoin. */
 export interface ApiError {
