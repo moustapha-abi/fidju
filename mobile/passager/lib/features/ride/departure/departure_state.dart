@@ -145,28 +145,38 @@ const double positionZoom = 16;
 class DepartureNotifier extends Notifier<DepartureState> {
   int _read = 0;
 
+  // Nombre de départs placés par le passager (geste sur la carte ou « Valider ce
+  // départ »). Une demande de position le relève à son début : si le compteur a
+  // bougé à la réponse, le passager a ajusté pendant l'attente et cela l'emporte.
+  int _manualEdits = 0;
+
   @override
   DepartureState build() => const DepartureState();
 
   LocationReader get _reader => ref.read(locationReaderProvider);
 
-  /// À l'ouverture de l'écran : lit la position si l'autorisation est déjà
-  /// accordée, sinon prépare l'explication. N'agit qu'une fois.
+  /// À chaque ouverture de l'écran : réévalue l'autorisation et relit la position
+  /// (lecture ponctuelle, ADR 0068, point 2), car l'état survit à l'écran et une
+  /// autorisation ou une position ont pu changer entre deux visites. Un départ
+  /// placé à la main par le passager est conservé. Sans effet pendant une lecture.
   Future<void> start() async {
-    if (state.phase != LocationPhase.initial) return;
-    await _checkThen(onGranted: () => _readPosition(force: false));
+    if (state.phase == LocationPhase.reading) return;
+    final int edits = _manualEdits;
+    await _checkThen(onGranted: () => _readPosition(force: false, editsAtRequest: edits));
   }
 
   /// Bouton « Ma position » : relit la position et remet le départ dessus,
-  /// même si le passager avait placé un autre point.
+  /// sauf si le passager place un autre point pendant l'attente.
   Future<void> useMyPosition() async {
     if (state.phase == LocationPhase.reading) return;
-    await _checkThen(onGranted: () => _readPosition(force: true));
+    final int edits = _manualEdits;
+    await _checkThen(onGranted: () => _readPosition(force: true, editsAtRequest: edits));
   }
 
   /// « Utiliser ma position » sur l'explication : demande l'autorisation au système.
   Future<void> acceptConsent() async {
     if (state.phase != LocationPhase.askConsent) return;
+    final int edits = _manualEdits;
     state = state.copyWith(phase: LocationPhase.reading);
     final int token = ++_read;
     LocationAccess access;
@@ -178,18 +188,18 @@ class DepartureNotifier extends Notifier<DepartureState> {
     if (!ref.mounted || token != _read) return;
     switch (access) {
       case LocationAccess.granted:
-        await _readPosition(force: true);
+        await _readPosition(force: true, editsAtRequest: edits);
       case LocationAccess.notGranted:
-        state = state.copyWith(phase: LocationPhase.denied);
+        state = _withoutPhoneFix(LocationPhase.denied);
       case LocationAccess.deniedForever:
-        state = state.copyWith(phase: LocationPhase.deniedForever);
+        state = _withoutPhoneFix(LocationPhase.deniedForever);
     }
   }
 
   /// « Placer le départ moi-même » sur l'explication : aucune demande au système.
   void declineConsent() {
     if (state.phase != LocationPhase.askConsent) return;
-    state = state.copyWith(phase: LocationPhase.denied);
+    state = _withoutPhoneFix(LocationPhase.denied);
   }
 
   /// La carte a fini de bouger. [byUser] vrai pour un geste du passager : le
@@ -197,6 +207,7 @@ class DepartureNotifier extends Notifier<DepartureState> {
   void mapCameraSettled(GeoPoint center, {required bool byUser}) {
     if (byUser) {
       // Un geste du passager l'emporte sur une lecture encore en cours.
+      _manualEdits++;
       state = state.copyWith(mapCenter: center, departure: center, origin: DepartureOrigin.manual);
     } else {
       state = state.copyWith(mapCenter: center);
@@ -205,6 +216,7 @@ class DepartureNotifier extends Notifier<DepartureState> {
 
   /// « Valider ce départ » : retient le point sous le viseur.
   void confirmMapCenter() {
+    _manualEdits++;
     state = state.copyWith(
       departure: state.mapCenter ?? ziguinchorCenter,
       origin: DepartureOrigin.manual,
@@ -229,7 +241,7 @@ class DepartureNotifier extends Notifier<DepartureState> {
     try {
       access = await _reader.checkAccess();
     } catch (_) {
-      if (ref.mounted) state = state.copyWith(phase: LocationPhase.failed);
+      if (ref.mounted) state = _withoutPhoneFix(LocationPhase.failed);
       return;
     }
     if (!ref.mounted) return;
@@ -237,25 +249,43 @@ class DepartureNotifier extends Notifier<DepartureState> {
       case LocationAccess.granted:
         await onGranted();
       case LocationAccess.notGranted:
-        state = state.copyWith(phase: LocationPhase.askConsent);
+        state = _withoutPhoneFix(LocationPhase.askConsent);
       case LocationAccess.deniedForever:
-        state = state.copyWith(phase: LocationPhase.deniedForever);
+        state = _withoutPhoneFix(LocationPhase.deniedForever);
     }
   }
 
-  Future<void> _readPosition({required bool force}) async {
+  /// Passe à [phase] sans position du téléphone : une ancienne lecture ne reste pas
+  /// affichée quand la nouvelle échoue. Un départ placé à la main est conservé ; un
+  /// départ issu de l'ancienne position est retiré avec elle.
+  DepartureState _withoutPhoneFix(LocationPhase phase) {
+    final bool fromPhone = state.origin == DepartureOrigin.phone;
+    return DepartureState(
+      phase: phase,
+      departure: fromPhone ? null : state.departure,
+      origin: fromPhone ? DepartureOrigin.none : state.origin,
+      mapCenter: state.mapCenter,
+      target: state.target,
+    );
+  }
+
+  Future<void> _readPosition({required bool force, required int editsAtRequest}) async {
     final int token = ++_read;
     state = state.copyWith(phase: LocationPhase.reading);
     try {
       final LocationFix fix = await _reader.read(timeLimit: ref.read(locationTimeLimitProvider));
       if (!ref.mounted || token != _read) return;
       if (!_valid(fix)) {
-        state = state.copyWith(phase: LocationPhase.failed);
+        state = _withoutPhoneFix(LocationPhase.failed);
         return;
       }
       final GeoPoint point = GeoPoint(lat: fix.latitude, lng: fix.longitude);
-      // Une lecture automatique tardive ne déplace pas un départ déjà placé à la main.
-      final bool takeDeparture = force || state.origin != DepartureOrigin.manual;
+      // Une lecture automatique ne déplace pas un départ placé à la main. Le bouton
+      // peut remplacer un départ antérieur à sa demande, pas un ajustement fait
+      // pendant l'attente.
+      final bool takeDeparture = force
+          ? _manualEdits == editsAtRequest
+          : state.origin != DepartureOrigin.manual;
       state = state.copyWith(
         phase: LocationPhase.ready,
         userPosition: point,
@@ -266,16 +296,14 @@ class DepartureNotifier extends Notifier<DepartureState> {
       );
     } on LocationReadException catch (e) {
       if (!ref.mounted || token != _read) return;
-      state = state.copyWith(
-        phase: switch (e.failure) {
-          LocationFailure.denied => LocationPhase.denied,
-          LocationFailure.serviceDisabled => LocationPhase.serviceDisabled,
-          LocationFailure.timeout || LocationFailure.unknown => LocationPhase.failed,
-        },
-      );
+      state = _withoutPhoneFix(switch (e.failure) {
+        LocationFailure.denied => LocationPhase.denied,
+        LocationFailure.serviceDisabled => LocationPhase.serviceDisabled,
+        LocationFailure.timeout || LocationFailure.unknown => LocationPhase.failed,
+      });
     } catch (_) {
       if (!ref.mounted || token != _read) return;
-      state = state.copyWith(phase: LocationPhase.failed);
+      state = _withoutPhoneFix(LocationPhase.failed);
     }
   }
 

@@ -57,15 +57,95 @@ void main() {
       expect(byDefault.lastTimeLimit, const Duration(seconds: 10));
     });
 
-    test('start n\'agit qu\'une fois', () async {
-      final FakeLocationReader reader = FakeLocationReader();
+    test('start pendant une lecture en cours : sans effet', () async {
+      final FakeLocationReader reader = FakeLocationReader()
+        ..pendingRead = Completer<LocationFix>();
       final ProviderContainer container = containerWith(reader);
 
+      final Future<void> first = notifierOf(container).start();
+      await Future<void>.delayed(Duration.zero);
       await notifierOf(container).start();
-      await notifierOf(container).start();
+      reader.pendingRead!.complete(sampleFix);
+      await first;
 
       expect(reader.reads, 1);
       expect(reader.checks, 1);
+    });
+
+    test('chaque ouverture réévalue l\'autorisation et relit la position', () async {
+      final FakeLocationReader reader = FakeLocationReader();
+      final ProviderContainer container = containerWith(reader);
+      await notifierOf(container).start();
+
+      reader.fix = const LocationFix(latitude: 12.60, longitude: -16.25);
+      await notifierOf(container).start();
+
+      expect(reader.checks, 2);
+      expect(reader.reads, 2);
+      expect(stateOf(container).userPosition, const GeoPoint(lat: 12.60, lng: -16.25));
+      expect(stateOf(container).departure, const GeoPoint(lat: 12.60, lng: -16.25));
+    });
+
+    test('réouverture après retrait de l\'autorisation : plus de position périmée', () async {
+      final FakeLocationReader reader = FakeLocationReader();
+      final ProviderContainer container = containerWith(reader);
+      await notifierOf(container).start();
+      expect(stateOf(container).userPosition, phonePoint);
+
+      reader.access = LocationAccess.deniedForever;
+      await notifierOf(container).start();
+
+      expect(stateOf(container).phase, LocationPhase.deniedForever);
+      expect(stateOf(container).userPosition, isNull);
+      expect(stateOf(container).departure, isNull);
+      expect(stateOf(container).origin, DepartureOrigin.none);
+      expect(reader.reads, 1);
+    });
+
+    test('réouverture après un échec : la lecture est retentée', () async {
+      final FakeLocationReader reader = FakeLocationReader(failure: LocationFailure.timeout);
+      final ProviderContainer container = containerWith(reader);
+      await notifierOf(container).start();
+      expect(stateOf(container).phase, LocationPhase.failed);
+
+      reader.failure = null;
+      await notifierOf(container).start();
+
+      expect(stateOf(container).phase, LocationPhase.ready);
+      expect(stateOf(container).departure, phonePoint);
+    });
+
+    test('réouverture : un départ placé à la main est conservé', () async {
+      final FakeLocationReader reader = FakeLocationReader();
+      final ProviderContainer container = containerWith(reader);
+      await notifierOf(container).start();
+      const GeoPoint placed = GeoPoint(lat: 12.55, lng: -16.30);
+      notifierOf(container).mapCameraSettled(placed, byUser: true);
+      final MapTarget before = stateOf(container).target!;
+
+      await notifierOf(container).start();
+
+      expect(stateOf(container).departure, placed);
+      expect(stateOf(container).origin, DepartureOrigin.manual);
+      expect(stateOf(container).userPosition, phonePoint);
+      expect(stateOf(container).target, same(before), reason: 'pas de recentrage de force');
+      expect(reader.reads, 2);
+    });
+
+    test('réouverture avec échec : le départ placé à la main reste, la position périmée part', () async {
+      final FakeLocationReader reader = FakeLocationReader();
+      final ProviderContainer container = containerWith(reader);
+      await notifierOf(container).start();
+      const GeoPoint placed = GeoPoint(lat: 12.55, lng: -16.30);
+      notifierOf(container).mapCameraSettled(placed, byUser: true);
+
+      reader.failure = LocationFailure.serviceDisabled;
+      await notifierOf(container).start();
+
+      expect(stateOf(container).phase, LocationPhase.serviceDisabled);
+      expect(stateOf(container).departure, placed);
+      expect(stateOf(container).origin, DepartureOrigin.manual);
+      expect(stateOf(container).userPosition, isNull);
     });
 
     test('position approximative : acceptée, signalée, le passager ajuste', () async {
@@ -343,6 +423,67 @@ void main() {
       expect(stateOf(container).origin, DepartureOrigin.phone);
       expect(stateOf(container).target, isNot(same(first)), reason: 'nouvelle demande de recentrage, même point');
       expect(stateOf(container).target!.point, phonePoint);
+    });
+
+    test('« Ma position » : un ajustement fait pendant la lecture l\'emporte', () async {
+      final FakeLocationReader reader = FakeLocationReader();
+      final ProviderContainer container = containerWith(reader);
+      await notifierOf(container).start();
+      final MapTarget first = stateOf(container).target!;
+      reader.pendingRead = Completer<LocationFix>();
+
+      final Future<void> pressing = notifierOf(container).useMyPosition();
+      await Future<void>.delayed(Duration.zero);
+      expect(stateOf(container).phase, LocationPhase.reading);
+      const GeoPoint adjusted = GeoPoint(lat: 12.55, lng: -16.30);
+      notifierOf(container).mapCameraSettled(adjusted, byUser: true);
+      reader.pendingRead!.complete(sampleFix);
+      await pressing;
+
+      expect(stateOf(container).departure, adjusted);
+      expect(stateOf(container).origin, DepartureOrigin.manual);
+      expect(stateOf(container).target, same(first), reason: 'la carte ne recentre pas');
+      expect(stateOf(container).userPosition, phonePoint);
+      expect(stateOf(container).phase, LocationPhase.ready);
+    });
+
+    test('« Utiliser ma position » : un ajustement fait pendant l\'attente l\'emporte', () async {
+      final FakeLocationReader reader = FakeLocationReader(
+        access: LocationAccess.notGranted,
+        accessAfterRequest: LocationAccess.granted,
+      )..pendingRead = Completer<LocationFix>();
+      final ProviderContainer container = containerWith(reader);
+      await notifierOf(container).start();
+
+      final Future<void> accepting = notifierOf(container).acceptConsent();
+      await Future<void>.delayed(Duration.zero);
+      const GeoPoint adjusted = GeoPoint(lat: 12.55, lng: -16.30);
+      notifierOf(container).mapCameraSettled(adjusted, byUser: true);
+      reader.pendingRead!.complete(sampleFix);
+      await accepting;
+
+      expect(stateOf(container).departure, adjusted);
+      expect(stateOf(container).origin, DepartureOrigin.manual);
+      expect(stateOf(container).target, isNull);
+      expect(stateOf(container).userPosition, phonePoint);
+    });
+
+    test('« Valider ce départ » pendant la lecture compte aussi comme un ajustement', () async {
+      final FakeLocationReader reader = FakeLocationReader();
+      final ProviderContainer container = containerWith(reader);
+      await notifierOf(container).start();
+      reader.pendingRead = Completer<LocationFix>();
+
+      final Future<void> pressing = notifierOf(container).useMyPosition();
+      await Future<void>.delayed(Duration.zero);
+      const GeoPoint center = GeoPoint(lat: 12.575, lng: -16.265);
+      notifierOf(container).mapCameraSettled(center, byUser: false);
+      notifierOf(container).confirmMapCenter();
+      reader.pendingRead!.complete(sampleFix);
+      await pressing;
+
+      expect(stateOf(container).departure, center);
+      expect(stateOf(container).origin, DepartureOrigin.manual);
     });
 
     test('« Ma position » pendant une lecture : une seule lecture', () async {
