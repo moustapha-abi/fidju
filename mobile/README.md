@@ -199,12 +199,14 @@ Le workflow `.github/workflows/mobile-outillage.yml` fait à la place d'un poste
 | --- | --- | --- |
 | `dependances` | `flutter pub get` dans `shared`, `passager` et `chauffeur`, puis `dart run build_runner build --delete-conflicting-outputs` dans chaque paquet qui déclare `build_runner` | commit `chore(mobile): régénérer lock et code généré` : les `pubspec.lock` et les fichiers `*.g.dart` (`*.freezed.dart`, `*.drift.dart`) qui ont changé |
 | `captures` | mêmes captures que `mobile-captures.yml` (Android sur Linux, iOS sur macOS) | commit `docs(design): captures d'accueil …` : `docs/design/captures/<date>-<branche>/` (`/` de la branche remplacé par `-`) |
+| `captures-tests` | `scripts/captures-tests.sh` : dans `shared`, `passager` et `chauffeur`, `flutter pub get --enforce-lockfile`, `flutter gen-l10n`, puis `flutter test --dart-define=FIDJU_CAPTURE=true --update-goldens` sur chaque `test/**/*_captures_test.dart` | commit `docs(design): captures des golden tests pour <branche>` : les PNG modifiés ou nouveaux sous `docs/design/captures/` (le dossier est celui écrit par le test) |
 
 Lancer, depuis n'importe quel poste avec `gh` (la branche cible est une entrée, le workflow lui-même vient toujours de `main`) :
 
 ```sh
 gh workflow run mobile-outillage.yml -f branche=lot1/mobile-file-locale -f action=dependances
 gh workflow run mobile-outillage.yml -f branche=lot1/mobile-file-locale -f action=captures
+gh workflow run mobile-outillage.yml -f branche=lot1/mobile-file-locale -f action=captures-tests
 gh run list --workflow mobile-outillage.yml --limit 3     # suivre l'exécution
 git pull                                                  # récupérer le commit
 ```
@@ -215,7 +217,8 @@ Règles :
 - **Un passage à la fois par branche** (file d'attente) ; ne pousse que si quelque chose a changé (sinon le résumé de l'exécution le dit).
 - **`dependances`** ne committe que `pubspec.lock` et les fichiers générés ; toute autre modification (par exemple de `pubspec.yaml`) fait échouer l'étape sans rien committer. Le `pubspec.yaml` modifié doit donc être poussé **avant** de lancer l'action.
 - **`captures`** : la tâche macOS (iOS) est la seule qui coûte cher (minutes macOS décomptées 10 fois sur le budget Actions) ; ne lancer qu'une fois les écrans prêts. Si la capture iOS échoue, les captures Android sont quand même committées.
-- Le commit est signé du nom `Moustapha <moustapha@africa.blue-interaction.com>`. Aucun secret n'est utilisé ; seule la permission `contents: write` est donnée, aux deux tâches qui poussent.
+- **`captures-tests`** : pour les écrans réels (golden tests, vraies polices et icônes), sans émulateur ; c'est l'action à utiliser quand l'écran n'est pas l'accueil `/`. Aucun fichier `*_captures_test.dart` : l'action réussit et le dit, sans rien committer. Un test en échec fait échouer l'action sans rien committer. Tout fichier modifié hors de `docs/design/captures/**/*.png` (un test qui écrit ailleurs, par exemple) fait aussi échouer l'étape sans rien committer. Un test de capture écrit donc son PNG sous `docs/design/captures/` (chemin relatif dans le test) et s'exécute sans option (`FIDJU_CAPTURE` absent) comme simple test de rendu dans la CI normale.
+- Le commit est signé du nom `Moustapha <moustapha@africa.blue-interaction.com>`. Aucun secret n'est utilisé ; seule la permission `contents: write` est donnée, aux tâches qui poussent.
 - **La CI de la pull request ne se relance pas toute seule** : une poussée faite avec le jeton du workflow ne déclenche pas les autres workflows (règle de GitHub). Après le commit, relancer la CI par une poussée (`git commit --allow-empty -m "chore: relancer la CI" && git push`) ou par `gh workflow run mobile.yml --ref <branche>`, puis demander `@codex review` sur le nouveau commit de tête.
 - Le workflow n'est déclenchable qu'une fois présent sur `main` : GitHub n'ouvre `workflow_dispatch` que pour les fichiers de la branche par défaut. Les modifications de ce fichier se testent donc après fusion.
 
