@@ -96,25 +96,31 @@ export class FakeRealtimeService {
     this.refused.set(new Set([...this.refused(), destination]));
   }
 
-  /** Message `RIDE_STATUS_CHANGED` de `/topic/fleet/rides` portant `ride` (fictive). */
-  pushRide(ride: Ride, type = 'RIDE_STATUS_CHANGED'): void {
+  /**
+   * Message `RIDE_STATUS_CHANGED` portant `ride` (fictive), reçu sur `destination` (par défaut sur
+   * toutes les destinations suivies ; `rideStatusTopic(ride.id)` pour `/topic/rides/{rideId}/status`).
+   */
+  pushRide(ride: Ride, type = 'RIDE_STATUS_CHANGED', destination = ''): void {
     this.sequence += 1;
-    this.push({
-      type,
-      messageId: `message-test-${this.sequence}`,
-      sentAt: '2026-10-31T10:30:00Z',
-      data: {
-        rideId: ride.id,
-        version: ride.version,
-        revision: ride.revision,
-        origin: ride.origin,
-        fromStatus: null,
-        toStatus: ride.status,
-        actor: { userId: null, role: 'SYSTEM' },
-        occurredAt: '2026-10-31T10:30:00Z',
-        ride,
+    this.push(
+      {
+        type,
+        messageId: `message-test-${this.sequence}`,
+        sentAt: '2026-10-31T10:30:00Z',
+        data: {
+          rideId: ride.id,
+          version: ride.version,
+          revision: ride.revision,
+          origin: ride.origin,
+          fromStatus: null,
+          toStatus: ride.status,
+          actor: { userId: null, role: 'SYSTEM' },
+          occurredAt: '2026-10-31T10:30:00Z',
+          ride,
+        },
       },
-    });
+      destination,
+    );
   }
 
   /** Message `VEHICLE_POSITION` de `/topic/fleet/positions` (position de test, fictive). */

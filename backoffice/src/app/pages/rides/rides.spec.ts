@@ -1663,7 +1663,8 @@ describe('Courses : liste', () => {
             .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}/events`)
             .flush({ items: [], nextCursor: null });
           await settle();
-          expect(realtime.listeners).toBe(1);
+          // La page et le volet ouvert (`/topic/rides/{rideId}/status`) sont abonnés.
+          expect(realtime.listeners).toBe(2);
 
           vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
           await settle();

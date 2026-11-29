@@ -131,3 +131,20 @@
 .muted {
   color: var(--fj-text-secondary);
 }
+
+/* Mode des mises à jour (ligne et badges communs, dans `styles.css`) : à la taille du volet. */
+.detail-mode {
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+/* Relecture en échec : la course affichée peut être dépassée (#6E5200 sur fond clair, AA). */
+.refresh-warning {
+  margin: 0;
+  color: var(--fj-on-yellow-light);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
