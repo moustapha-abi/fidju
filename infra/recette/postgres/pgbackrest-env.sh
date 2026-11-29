@@ -47,6 +47,12 @@ fidju_backup_env() {
     return 1
   fi
   type="${FIDJU_BACKUP_REPO_TYPE:-posix}"
+  # La phrase publique du développement (pgbackrest.env.example) ne protège rien : refusée dès qu'un
+  # dépôt s3 ou un fichier secret est configuré, c'est-à-dire hors du développement.
+  if [[ "$phrase" == dev-fidju-* ]] && { [ "$type" = s3 ] || [ -n "${FIDJU_BACKUP_CIPHER_PASS_FILE:-}" ]; }; then
+    echo "pgbackrest : phrase de chiffrement de développement refusée avec un dépôt s3 ou un fichier secret." >&2
+    return 1
+  fi
 
   export PGBACKREST_STANZA="${FIDJU_BACKUP_STANZA:-fidju}"
   if [ -n "${FIDJU_BACKUP_PGDATA:-${PGDATA:-}}" ]; then

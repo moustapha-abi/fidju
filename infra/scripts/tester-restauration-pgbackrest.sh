@@ -14,7 +14,9 @@
 #   6. restauration À T dans un conteneur jetable (service `postgres-restauration`) : A et C présents,
 #      B absent, `flyway_schema_history` présente, extensions postgis et timescaledb présentes ;
 #   7. contrôle inverse : restauration du dernier état, B présent ;
-#   8. nettoyage : base jetable supprimée, conteneur de restauration supprimé (`--rm`).
+#   8. restauration SUR PLACE à T (service `postgres-reprise`) : arrêt de postgres, reprise, redémarrage,
+#      mêmes témoins. ATTENTION : la base de la pile revient à son état de T ;
+#   9. nettoyage : base jetable supprimée, conteneur de restauration supprimé (`--rm`).
 # Le test laisse dans le dépôt de sauvegarde ses deux sauvegardes (fictives) ; elles expirent avec la
 # durée de conservation, et partent avec le volume (`docker compose down -v`).
 #
@@ -159,6 +161,30 @@ sortie="$(restaurer "" 2>"${requetes}.err")" || {
 }
 rm -f "${requetes}.err"
 attendu "témoin B (présent au dernier état)" 1 "$(valeur temoin_B "$sortie")"
+
+etape "Restauration sur place à l'instant ${cible}"
+# Remplace la base de la pile par son état de T (la base jetable comprise), puis redémarre postgres :
+# la récupération passe par la restore_command imposée, donc par pgbackrest.sh qui lit la phrase.
+docker compose stop postgres >/dev/null 2>&1 || fatal "arrêt de postgres impossible."
+docker compose run --rm --no-deps -T postgres-reprise en-place --cible "$cible" >/dev/null 2>"${requetes}.err" || {
+  tail -n 20 "${requetes}.err"
+  fatal "restauration sur place en échec."
+}
+ok "base restaurée sur place"
+docker compose up -d --wait postgres >/dev/null 2>&1 || fatal "postgres ne redémarre pas après la restauration sur place."
+fini=0
+for _ in $(seq 1 120); do
+  [ "$(su_psql -d postgres -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" = f ] && { fini=1; break; }
+  sleep 1
+done
+if [ "$fini" -ne 1 ]; then
+  docker compose logs --no-color --tail 20 postgres
+  fatal "la récupération sur place n'est pas terminée après 120 s."
+fi
+ok "récupération terminée, postgres promu"
+for t in A:1 C:1 B:0; do
+  attendu "témoin ${t%%:*} sur place" "${t##*:}" "$(su_psql -d "$base" -c "SELECT count(*) FROM temoin WHERE etiquette = '${t%%:*}'" 2>/dev/null)"
+done
 
 etape "Nettoyage"
 nettoyer

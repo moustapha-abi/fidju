@@ -94,6 +94,7 @@ services:
     image: timescale/timescaledb-ha:pg17.11-ts2.30.2
     <<: *env-sauvegarde
     profiles: ["restauration"]
+    network_mode: none
     user: postgres
     entrypoint: ["/bin/bash", "/opt/fidju/pgbackrest/restaurer-pgbackrest.sh"]
     volumes:
@@ -109,6 +110,7 @@ services:
     image: timescale/timescaledb-ha:pg17.11-ts2.30.2
     <<: *env-sauvegarde
     profiles: ["reprise"]
+    network_mode: none
     user: postgres
     entrypoint: ["/bin/bash", "/opt/fidju/pgbackrest/restaurer-pgbackrest.sh"]
     volumes:

@@ -272,6 +272,13 @@ jobs:
           ports='[.services[] | (.ports // []) | length] | add'
           test "$(docker compose -f compose.yaml config --format json | jq "$ports")" = \
             "$(docker compose "${sauvegarde[@]}" config --format json | jq "$ports")"
+          # Sans S3, les conteneurs de restauration (qui déchiffrent une copie de la base) n'ont aucun réseau ;
+          # avec S3, ils rejoignent `sortant` seulement.
+          docker compose "${sauvegarde[@]}" --profile '*' config --format json |
+            jq -e '[.services["postgres-restauration"], .services["postgres-reprise"]] | all(.network_mode == "none" and (.networks // {} | length == 0))' >/dev/null
+          FIDJU_BACKUP_S3_ENDPOINT=essai.invalide FIDJU_BACKUP_S3_REGION=essai FIDJU_BACKUP_S3_BUCKET=essai \
+            docker compose "${sauvegarde[@]}" -f compose.sauvegarde-s3.yaml --profile '*' config --format json |
+            jq -e '[.services["postgres-restauration"], .services["postgres-reprise"]] | all(.network_mode == null and ((.networks // {}) | keys) == ["sortant"])' >/dev/null
           if grep -E '^\s+image:' compose.sauvegarde.yaml | grep -v '@sha256:'; then
             echo "Image sans empreinte dans compose.sauvegarde.yaml." >&2
             exit 1

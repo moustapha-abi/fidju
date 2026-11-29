@@ -7,7 +7,9 @@
 # Le choix entre les deux est une question ouverte (docs/backlog/actions/L0-H6-serveur-ovh.md, section 5).
 #
 # Variables, lues dans .env pour l'interpolation seulement :
-#   FIDJU_BACKUP_RETENTION_DAYS   obligatoire, jours de conservation (30 : politique publiée, M6 à confirmer)
+#   FIDJU_BACKUP_RETENTION_DAYS   obligatoire, jours de conservation, aucune valeur fixée ici : décision du
+#                                 product owner titulaire (durée effective : N jours + intervalle entre
+#                                 deux complètes, runbook section 10, point 2)
 # Secret Docker (fichier du dossier FIDJU_SECRETS_DIR, créé par un humain, jamais dans le dépôt) :
 #   pgbackrest_cipher_pass        phrase de chiffrement, aussi rangée hors du serveur
 #
@@ -60,6 +62,8 @@ services:
   postgres-restauration:
     image: timescale/timescaledb-ha:pg17.11-ts2.30.2@sha256:b286f9a93a551db170f79af2c7f8e1db5e49e200337322f92c9443810e173cc3
     profiles: ["restauration"]
+    # Aucun réseau : ce conteneur déchiffre une copie de la base (la variante S3 le remet sur `sortant`).
+    network_mode: none
     user: postgres
     entrypoint: ["/bin/bash", "/opt/fidju/pgbackrest/restaurer-pgbackrest.sh"]
     environment:
@@ -79,6 +83,7 @@ services:
   postgres-reprise:
     image: timescale/timescaledb-ha:pg17.11-ts2.30.2@sha256:b286f9a93a551db170f79af2c7f8e1db5e49e200337322f92c9443810e173cc3
     profiles: ["reprise"]
+    network_mode: none
     user: postgres
     entrypoint: ["/bin/bash", "/opt/fidju/pgbackrest/restaurer-pgbackrest.sh"]
     environment:

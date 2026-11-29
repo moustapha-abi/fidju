@@ -34,11 +34,13 @@ services:
     networks:
       - sortant
 
+  # network_mode: none (compose.sauvegarde.yaml) est remis à zéro : le dépôt S3 est sur Internet.
   postgres-restauration:
     environment: *s3-environnement
     secrets:
       - pgbackrest_s3_key
       - pgbackrest_s3_key_secret
+    network_mode: !reset null
     networks:
       - sortant
 
@@ -47,6 +49,7 @@ services:
     secrets:
       - pgbackrest_s3_key
       - pgbackrest_s3_key_secret
+    network_mode: !reset null
     networks:
       - sortant
 

@@ -12,7 +12,7 @@ Fiche de la story L1-OPS-01, partie 1 (issue #469). Source : dossier de concepti
 - **Chiffrement** : `repo1-cipher-type=aes-256-cbc`. Sans la phrase de chiffrement, le dépôt est illisible, y compris pour OVHcloud.
 - **Conservation** : en jours, par `repo1-retention-full-type=time` ; les sauvegardes différentielles, incrémentales et les WAL expirent avec leur sauvegarde complète.
 - **Dépôt** : `posix` (volume local) ou `s3` (OVHcloud Object Storage), au choix de la configuration.
-- **Aucun fichier `pgbackrest.conf`** : les variables `FIDJU_BACKUP_*` sont traduites en options pgBackRest par `infra/recette/postgres/pgbackrest-env.sh`. Aucun secret n'est écrit sur disque ni affiché. La même traduction sert à l'archivage, aux sauvegardes et au serveur restauré (sa `restore_command`).
+- **Aucun fichier `pgbackrest.conf`** : les variables `FIDJU_BACKUP_*` sont traduites en options pgBackRest par `infra/recette/postgres/pgbackrest-env.sh`. Aucun secret n'est écrit sur disque ni affiché. La même traduction sert à l'archivage, aux sauvegardes et aux restaurations. pgBackRest ne recopie pas la phrase dans la `restore_command` qu'il écrit : en mode `essai`, le serveur jetable hérite de l'environnement du script ; en mode `en-place`, la `restore_command` est imposée (`--recovery-option`) sur `bash /opt/fidju/pgbackrest/pgbackrest.sh archive-get`, que le conteneur `postgres` redémarré exécute avec ses propres variables `FIDJU_BACKUP_*`.
 - **Version de pgBackRest** : celle de l'image PostgreSQL, elle-même épinglée (`timescale/timescaledb-ha:pg17.11-ts2.30.2`, et par empreinte en recette). `infra/recette/postgres/sauvegarde.sh version` l'affiche ; le test automatique l'écrit dans son compte rendu. Changer d'image change pgBackRest : relire ce document et relancer le test.
 
 ## 2. Fichiers
@@ -37,7 +37,7 @@ Aucune valeur de ce tableau n'est écrite dans les scripts. Le développement li
 
 | Variable | Obligatoire | Rôle |
 | --- | --- | --- |
-| `FIDJU_BACKUP_RETENTION_DAYS` | oui | Jours de conservation, traduits en `repo1-retention-full-type=time` et `repo1-retention-full=<jours>`. Valeur documentée : **30 jours glissants** (politique de confidentialité publiée, « Sauvegardes : 30 jours glissants » ; décision M6 à confirmer). Entier d'au moins 1, sinon le script refuse de tourner. |
+| `FIDJU_BACKUP_RETENTION_DAYS` | oui | Jours de conservation, traduits en `repo1-retention-full-type=time` et `repo1-retention-full=<jours>`. Aucune valeur n'est fixée ici : la durée est une décision du product owner titulaire (section 10, point 2). Durée effective maximale d'une donnée dans le dépôt : **N jours + intervalle entre deux sauvegardes complètes**. Seule la valeur d'essai du développement (`pgbackrest.env.example`) est écrite quelque part ; elle ne préjuge pas de cette décision. Entier d'au moins 1, sinon le script refuse de tourner. |
 | `FIDJU_BACKUP_CIPHER_PASS` ou `FIDJU_BACKUP_CIPHER_PASS_FILE` | l'une des deux | Phrase de chiffrement. En recette et en production : le fichier, jamais la variable. |
 | `FIDJU_BACKUP_REPO_TYPE` | non (`posix`) | `posix` ou `s3`. |
 | `FIDJU_BACKUP_REPO_PATH` | non (`/var/lib/pgbackrest`) | Dossier du dépôt (posix, point de montage du volume) ou préfixe dans le conteneur (s3). |
@@ -71,7 +71,8 @@ Un volume de développement antérieur à cette story n'a pas de stanza : `initi
 4. contrôle l'archivage du dernier WAL, puis que le dépôt est chiffré et contient les deux sauvegardes ;
 5. restaure **à T** dans un conteneur jetable : A (dans l'incrémentale) et C (rejoué depuis les WAL) présents, **B absent**, `flyway_schema_history` présente, extensions `postgis` et `timescaledb` présentes ;
 6. contrôle inverse : le dernier état contient B ;
-7. supprime la base jetable. Code de retour non nul au moindre constat d'échec. Aucun mot de passe n'est affiché.
+7. restauration **sur place** : arrête `postgres`, restaure la base de développement à T avec `postgres-reprise`, redémarre, vérifie A et C présents et B absent (la `restore_command` passe par `pgbackrest.sh`, donc reçoit la phrase). **Ce passage remplace la base de développement par son état de T** : sans conséquence en CI, à savoir sur un poste ;
+8. supprime la base jetable. Code de retour non nul au moindre constat d'échec. Aucun mot de passe n'est affiché.
 
 ## 5. Sauvegarde manuelle (recette ou serveur)
 
@@ -132,9 +133,12 @@ Activation : `systemctl daemon-reload && systemctl enable --now fidju-sauvegarde
    Sans `--cible` : dernier état archivé. `--delta` ne remplace que ce qui diffère du dossier de données.
 4. **Démarrer** : `docker compose up -d postgres`. La récupération des WAL jusqu'à l'instant visé se fait au démarrage, puis le serveur est promu. Suivre : `docker compose logs -f postgres`, attendre « database system is ready to accept connections ».
 5. **Contrôler** : tables attendues, dont `flyway_schema_history`, données à l'instant visé.
-6. **Redémarrer les autres services** : `docker compose up -d`.
-7. **Sauvegarde complète tout de suite** (`sauvegarde.sh complete`) : la restauration ouvre une nouvelle ligne de temps ; les sauvegardes d'avant restent lisibles, mais la prochaine doit partir de l'état restauré.
-8. **Rejouer les suppressions et purges** intervenues depuis l'instant restauré (registre T10 : une donnée supprimée ou purgée après la sauvegarde réapparaît après restauration). Les purges automatiques du cœur repassent d'elles-mêmes ; les effacements demandés par une personne se rejouent à la main, à partir du journal.
+6. **Le cœur reste fermé au public** (arrêté, ou non rouvert) tant que l'étape 7 n'est pas finie : une donnée supprimée, purgée ou anonymisée après l'instant restauré réapparaît (registre T10). Seuls postgres et, si besoin, Keycloak sont démarrés pour les contrôles.
+7. **Rejouer, avant toute réouverture** :
+   - les **purges et l'anonymisation** du cœur : démarrer le cœur sans l'ouvrir au public et attendre un passage complet de chaque purge (propositions de course : toutes les heures ; notes et signalements : chaque nuit à minuit, `Africa/Dakar` ; positions : politique de rétention TimescaleDB), ou les lancer à la main ;
+   - les **effacements demandés par des personnes** depuis l'instant restauré. **Manque constaté** : aucun journal des demandes d'effacement n'existe aujourd'hui dans le dépôt ni dans la documentation. Tant qu'il n'existe pas, la seule source est la boîte `contact@fidju.sn` et les tickets d'assistance, relus à la main sur la période, et chaque effacement est refait. À combler avec `conformite` avant la production (journal horodaté, hors de la base restaurée).
+8. **Redémarrer les autres services** : `docker compose up -d`.
+9. **Sauvegarde complète tout de suite** (`sauvegarde.sh complete`) : la restauration ouvre une nouvelle ligne de temps ; les sauvegardes d'avant restent lisibles, mais la prochaine doit partir de l'état restauré.
 
 Restauration d'essai sans toucher à la base (conteneur jetable, serveur sans réseau ni archivage) :
 
@@ -181,7 +185,7 @@ Aucun agent ne crée de compte, de ressource facturée ni de secret réel.
 ## 10. Questions ouvertes
 
 1. **Dépôt de la recette : A ou B ?** (L0-H6 section 5.) **A** : dépôt local sur le serveur de recette (volume `pgbackrest-repo`), sans compte ni coût en plus, mais le dépôt vit sur le même serveur que la base : il teste la mécanique, pas la protection contre la perte du serveur. **B** : petit conteneur Object Storage de recette dans la région de sauvegarde, même chaîne qu'en production (S3, clés, réseau sortant), au prix d'un geste humain et d'une facturation à l'usage. Les deux sont prêts ; ce document ne tranche pas.
-2. **Durée de conservation : 30 jours.** Valeur de la politique publiée, décision M6 à confirmer. Avec la conservation par durée, pgBackRest supprime une sauvegarde complète entière quand elle dépasse la durée, et peut garder la complète qui précède la fenêtre pour que tout instant des 30 jours reste restaurable : **une donnée supprimée peut donc rester dans le dépôt un peu plus de 30 jours** (au plus l'écart entre deux complètes). À faire relire par `conformite` avant de maintenir « 30 jours glissants » dans la politique ; à vérifier sur un dépôt réel avec `sauvegarde.sh info`.
+2. **Durée de conservation : à trancher par le product owner titulaire** (la politique de confidentialité publiée annonce « 30 jours glissants » ; décision M6 non confirmée, aucune valeur n'est fixée par ce document). La durée effective maximale est **N jours + intervalle entre deux sauvegardes complètes**. Avec la conservation par durée, pgBackRest supprime une sauvegarde complète entière quand elle dépasse la durée, et peut garder la complète qui précède la fenêtre pour que tout instant des 30 jours reste restaurable : **une donnée supprimée peut donc rester dans le dépôt un peu plus de 30 jours** (au plus l'écart entre deux complètes). À faire relire par `conformite` avant de maintenir « 30 jours glissants » dans la politique ; à vérifier sur un dépôt réel avec `sauvegarde.sh info`.
 3. **Nature de la sauvegarde quotidienne** : complète chaque jour (simple, volume proportionnel à la durée de conservation) ou complète moins souvent avec différentielle ou incrémentale entre deux. Le dossier ne le fixe pas ; à décider quand le volume de la base est connu. Les trois types sont prêts.
 4. **Perte de données maximale acceptée (RPO)** : non fixée. Sans `archive_timeout`, un segment de WAL n'est archivé qu'une fois plein ou fermé par une sauvegarde : un trafic faible laisse des écritures récentes hors du dépôt pendant un temps. Régler `archive_timeout` demande ce chiffre (décision produit).
 5. **Sauvegarde de Keycloak et des fichiers du dossier chauffeur** (registre T10) : la base `keycloak` est dans la même instance, donc dans la sauvegarde. Les fichiers du dossier chauffeur ne sont pas concernés tant que L1-DRV-03 est reportée (ADR 0064).

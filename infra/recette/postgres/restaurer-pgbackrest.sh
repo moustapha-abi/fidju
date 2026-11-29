@@ -64,7 +64,11 @@ case "$mode" in
       echo "restauration : postmaster.pid présent, le serveur PostgreSQL n'est pas arrêté." >&2
       exit 1
     fi
-    pgbackrest restore --delta "${options_cible[@]}"
+    # pgBackRest ne recopie pas la phrase de chiffrement dans la restore_command qu'il écrit : le
+    # conteneur postgres redémarré la relirait sans phrase. On impose donc la commande de FIDJU, qui
+    # lit FIDJU_BACKUP_* dans l'environnement de ce conteneur.
+    pgbackrest restore --delta "${options_cible[@]}" \
+      '--recovery-option=restore_command=bash /opt/fidju/pgbackrest/pgbackrest.sh archive-get %f "%p"'
     echo "Restauration faite dans $PGBACKREST_PG1_PATH. Démarrer postgres : la récupération des WAL se fait au démarrage."
     ;;
   essai)
