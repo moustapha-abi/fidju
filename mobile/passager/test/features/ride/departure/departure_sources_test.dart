@@ -98,6 +98,56 @@ void main() {
       );
     });
 
+    test('Android : le manifeste déclare les règles de sauvegarde (cache de la carte exclu)', () {
+      expect(manifest, contains('android:allowBackup="false"'));
+      expect(manifest, contains('android:dataExtractionRules="@xml/data_extraction_rules"'));
+      expect(manifest, contains('android:fullBackupContent="@xml/backup_rules"'));
+    });
+
+    test('Android : les règles excluent tout, pour cloud-backup et device-transfer', () {
+      final String rules = File(
+        'android/app/src/main/res/xml/data_extraction_rules.xml',
+      ).readAsStringSync();
+      for (final String section in <String>['cloud-backup', 'device-transfer']) {
+        final RegExpMatch? match = RegExp('<$section>([\\s\\S]*?)</$section>').firstMatch(rules);
+        expect(match, isNotNull, reason: 'section $section absente');
+        final String body = match!.group(1)!;
+        for (final String domain in <String>['root', 'file', 'database', 'sharedpref', 'external']) {
+          expect(
+            RegExp('<exclude\\s+domain="$domain"\\s+path="\\."\\s*/>').hasMatch(body),
+            isTrue,
+            reason: '$section : domaine $domain non exclu',
+          );
+        }
+        expect(body, isNot(contains('<include')));
+      }
+
+      final String legacy = File('android/app/src/main/res/xml/backup_rules.xml').readAsStringSync();
+      expect(legacy, contains('<full-backup-content>'));
+      for (final String domain in <String>['root', 'file', 'database', 'sharedpref', 'external']) {
+        expect(
+          RegExp('<exclude\\s+domain="$domain"\\s+path="\\."\\s*/>').hasMatch(legacy),
+          isTrue,
+          reason: 'backup_rules : domaine $domain non exclu',
+        );
+      }
+      expect(legacy, isNot(contains('<include')));
+    });
+
+    test('iOS : le dossier Application Support (cache de la carte) est exclu des sauvegardes au lancement', () {
+      final String delegate = File('ios/Runner/AppDelegate.swift').readAsStringSync();
+      expect(delegate, contains('.applicationSupportDirectory'));
+      expect(delegate, contains('values.isExcludedFromBackup = true'));
+      expect(delegate, contains('setResourceValues'));
+      // L'exclusion est posée avant que super ne démarre le moteur Flutter (et la carte).
+      expect(
+        RegExp(
+          r'excludeApplicationSupportFromBackup\(\)\s*return super\.application\(application, didFinishLaunchingWithOptions',
+        ).hasMatch(delegate),
+        isTrue,
+      );
+    });
+
     test('iOS : texte d\'usage en français, aucune clé de position permanente ni de tâche de fond', () {
       expect(plist, contains('<key>NSLocationWhenInUseUsageDescription</key>'));
       expect(
