@@ -58,13 +58,18 @@
     </div>
   </dl>
 
-  @if (!closedOut()) {
+  @if (noLongerAwaiting() && unavailable()) {
+    <!-- Course prise ailleurs (message poussé) : dit clairement qu'elle n'est plus à attribuer. -->
+    <p class="alert alert-info" role="status" tabindex="-1" data-testid="assign-no-longer-awaiting">
+      {{ 'unassigned.assign.noLongerAwaiting' | translate }}
+    </p>
+  } @else if (!unavailable()) {
     <p class="alert alert-info">{{ 'unassigned.assign.effect' | translate }}</p>
   }
 
   <!-- Après un refus définitif, le choix du chauffeur disparaît : récapitulatif, message et
        « Fermer » seulement. -->
-  @if (!closedOut()) {
+  @if (!unavailable()) {
     <fieldset
       class="form-fieldset"
       data-testid="assign-drivers-group"
@@ -166,7 +171,7 @@
   }
 
   <div class="form-actions">
-    @if (closedOut()) {
+    @if (unavailable()) {
       <button type="button" class="btn btn-secondary" (click)="dismissed.emit()">
         {{ 'common.close' | translate }}
       </button>

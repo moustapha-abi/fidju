@@ -1320,11 +1320,17 @@
     }
   },
   "unassigned": {
-    "intro": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente\u00a0: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar. La liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0».",
-    "introPaused": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente\u00a0: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar.",
+    "intro": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente\u00a0: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar.",
     "mode": {
+      "liveLabel": "En direct",
+      "live": "Chaque nouvelle demande s'affiche dès qu'elle arrive, et une demande attribuée ou annulée quitte la liste aussitôt. «\u00a0Actualiser\u00a0» relit la liste à tout moment. Si la connexion est coupée, la liste est relue toutes les {{seconds}}\u00a0secondes.",
+      "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
+      "pendingLabel": "Connexion au direct…",
+      "fallback": "Le direct est indisponible\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
       "pausedLabel": "Relecture automatique suspendue",
-      "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé."
+      "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
+      "announceLive": "Mises à jour en direct rétablies\u00a0: chaque changement de demande s'affiche dès qu'il a lieu.",
+      "announceFallback": "Mises à jour en direct interrompues\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes."
     },
     "title": "Demandes en attente",
     "caption": "Demandes sans chauffeur, de la plus ancienne à la plus récente",
@@ -1358,11 +1364,20 @@
       "changedNone": "Liste relue\u00a0: plus aucune demande en attente.",
       "changedOne": "Liste relue\u00a0: 1 demande en attente.",
       "changedMany": "Liste relue\u00a0: {{count}} demandes en attente.",
+      "pushedNone": "Liste mise à jour en direct\u00a0: plus aucune demande en attente.",
+      "pushedOne": "Liste mise à jour en direct\u00a0: 1 demande en attente.",
+      "pushedMany": "Liste mise à jour en direct\u00a0: {{count}} demandes en attente.",
+      "firstPageNone": "Liste resynchronisée avec le direct\u00a0: retour à la première page, plus aucune demande en attente.",
+      "firstPageOne": "Liste resynchronisée avec le direct\u00a0: retour à la première page, 1 demande en attente.",
+      "firstPageMany": "Liste resynchronisée avec le direct\u00a0: retour à la première page, {{count}} demandes en attente.",
       "morePaused": "Page suivante affichée. Relecture automatique suspendue tant que plusieurs pages sont affichées\u00a0: utilisez «\u00a0Actualiser\u00a0»."
     },
     "notice": {
       "assigned": "Course attribuée à {{driver}}. Appelez le chauffeur pour lui donner la course, puis prévenez le client. Elle apparaît dans «\u00a0Courses\u00a0» avec le statut «\u00a0Acceptée\u00a0».",
       "cancelled": "Course annulée. Elle a quitté la liste des demandes. Si ce n'est pas déjà fait, prévenez le client."
+    },
+    "cancel": {
+      "noLongerAwaiting": "Cette course n'attend plus d'attribution\u00a0: son statut est maintenant «\u00a0{{status}}\u00a0». Vérifiez le récapitulatif avant d'annuler."
     },
     "assign": {
       "title": "Attribuer la course",
@@ -1381,6 +1396,7 @@
       "confirm": "Attribuer la course",
       "rideGone": "Cette course n'attend plus d'attribution\u00a0: elle a déjà été attribuée, annulée ou modifiée entre-temps. La liste des demandes a été relue.",
       "rideNotFound": "Cette course n'existe plus. La liste des demandes a été relue.",
+      "noLongerAwaiting": "Cette course n'attend plus d'attribution\u00a0: elle vient d'être attribuée, annulée ou modifiée depuis un autre poste. Fermez ce volet\u00a0: la liste des demandes est à jour.",
       "driverGone": "Ce chauffeur n'est plus disponible\u00a0: il a pris une course ou fermé son service. La liste des chauffeurs disponibles a été relue\u00a0: choisissez-en un autre."
     }
   },
