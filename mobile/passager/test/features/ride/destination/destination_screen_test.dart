@@ -286,7 +286,7 @@ void main() {
         scrollable: find.descendant(
           of: find.byKey(const ValueKey<String>('destination-list')),
           matching: find.byType(Scrollable),
-        ),
+        ).first, // la liste elle-même ; le champ de recherche a aussi son Scrollable
       );
       expect(tile('marche-saint-maur'), findsOneWidget);
       for (final Element row in rows().evaluate()) {
