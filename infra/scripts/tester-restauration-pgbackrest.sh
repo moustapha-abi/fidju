@@ -25,10 +25,13 @@
 # Outils sur le poste : docker (avec compose), jq.
 set -uo pipefail
 
+# Dossier absolu du script, résolu avant tout changement de dossier (appel par un chemin relatif).
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 if [ -z "${COMPOSE_FILE:-}" ]; then
-  cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
+  cd "$script_dir/.." || exit 1
 fi
-sauvegarde="$(cd "$(dirname "${BASH_SOURCE[0]}")/../recette/postgres" && pwd)/sauvegarde.sh"
+sauvegarde="$script_dir/../recette/postgres/sauvegarde.sh"
+[ -f "$sauvegarde" ] || { echo "sauvegarde.sh introuvable : $sauvegarde" >&2; exit 1; }
 
 base=fidju_restauration_essai
 failures=0
