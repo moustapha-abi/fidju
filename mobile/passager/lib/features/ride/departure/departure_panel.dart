@@ -21,9 +21,17 @@ final Provider<Future<bool> Function(Uri)> externalLinkOpenerProvider =
 /// l'attribution OpenStreetMap, toujours visible (ADR 0068, décision 3).
 ///
 /// Le point sous le viseur est le départ : le passager déplace la carte, pas le viseur.
+///
+/// [bottomOverlap] est la bande du bas recouverte par le volet (charte, section 4).
+/// Le panneau mesure la zone visible plus cette bande ; le viseur, les boutons et
+/// l'attribution restent dans la zone visible, et la carte est agrandie de la même
+/// bande en haut et en bas pour que son centre (le point lu) soit celui de la zone visible.
 class DepartureMapPanel extends ConsumerStatefulWidget {
   /// Crée le panneau.
-  const DepartureMapPanel({super.key});
+  const DepartureMapPanel({super.key, this.bottomOverlap = 0});
+
+  /// Hauteur recouverte par le volet, en dp.
+  final double bottomOverlap;
 
   @override
   ConsumerState<DepartureMapPanel> createState() => _DepartureMapPanelState();
@@ -75,36 +83,59 @@ class _DepartureMapPanelState extends ConsumerState<DepartureMapPanel> {
       target: state.target,
       onCameraSettled: _initial.onCameraSettled,
     );
+    final double overlap = widget.bottomOverlap;
+    // En lecture, le bouton garde sa hauteur : la raison est dite par la ligne « Départ »
+    // du volet (zone vivante) et par l'indication du bouton, jamais écrite sur la carte.
+    final bool reading = state.phase == LocationPhase.reading;
     return ClipRect(
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          Semantics(
-            label: l10n.mapSemantics,
-            container: true,
-            child: buildMap(context, params),
+          Positioned(
+            key: const ValueKey<String>('departure-map-area'),
+            left: 0,
+            right: 0,
+            top: -overlap,
+            bottom: 0,
+            child: Semantics(
+              label: l10n.mapSemantics,
+              container: true,
+              child: buildMap(context, params),
+            ),
           ),
-          const _Crosshair(),
+          Padding(
+            key: const ValueKey<String>('departure-visible-area'),
+            padding: EdgeInsets.only(bottom: overlap),
+            child: const _Crosshair(),
+          ),
           Positioned(
             right: FidjuSpacing.md,
-            bottom: FidjuSpacing.md + _attributionHeight,
+            bottom: overlap + FidjuSpacing.md + _attributionHeight,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 220),
-              child: FidjuButton(
-                key: const ValueKey<String>('departure-my-position'),
-                label: l10n.departureMyPosition,
-                icon: Icons.my_location,
-                variant: FidjuButtonVariant.secondary,
-                onPressed: state.phase == LocationPhase.reading
-                    ? null
-                    : () => unawaited(ref.read(departureProvider.notifier).useMyPosition()),
-                disabledReason: l10n.departureReading,
+              child: Semantics(
+                container: true,
+                enabled: !reading,
+                hint: reading ? l10n.departureReading : null,
+                child: Opacity(
+                  opacity: reading ? 0.6 : 1,
+                  child: FidjuButton(
+                    key: const ValueKey<String>('departure-my-position'),
+                    label: l10n.departureMyPosition,
+                    icon: Icons.my_location,
+                    variant: FidjuButtonVariant.secondary,
+                    // Pendant la lecture, l'appui ne fait rien (le notifier l'ignore aussi).
+                    onPressed: () {
+                      if (!reading) unawaited(ref.read(departureProvider.notifier).useMyPosition());
+                    },
+                  ),
+                ),
               ),
             ),
           ),
           Positioned(
             left: FidjuSpacing.sm,
-            bottom: FidjuSpacing.sm,
+            bottom: overlap + FidjuSpacing.sm,
             child: _Attribution(onTap: _openCopyright),
           ),
         ],

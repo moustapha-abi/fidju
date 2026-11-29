@@ -173,19 +173,48 @@ class _DestinationScreenState extends ConsumerState<DestinationScreen>
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             final double mapHeight = (constraints.maxHeight * 0.42).clamp(200.0, 320.0).toDouble();
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            final double overlap = FidjuRadii.bottomSheet;
+            // Clavier ouvert : le volet monte en haut, la carte reste en mémoire sans être vue.
+            final double sheetTop = keyboardOpen ? 0 : mapHeight;
+            return Stack(
               children: <Widget>[
-                Offstage(
-                  offstage: keyboardOpen,
-                  child: SizedBox(height: mapHeight, child: const DepartureMapPanel()),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: mapHeight + overlap,
+                  child: Offstage(
+                    offstage: keyboardOpen,
+                    child: DepartureMapPanel(bottomOverlap: overlap),
+                  ),
                 ),
-                Expanded(
-                  child: ListView(
-                    key: const ValueKey<String>('destination-list'),
-                    padding: const EdgeInsets.all(FidjuSpacing.lg),
-                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                    children: body,
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: sheetTop,
+                  bottom: 0,
+                  child: DecoratedBox(
+                    key: const ValueKey<String>('destination-sheet'),
+                    decoration: const BoxDecoration(
+                      color: FidjuColors.white,
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(FidjuRadii.bottomSheet),
+                      ),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(color: Color(0x26141414), blurRadius: 12, offset: Offset(0, -2)),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(FidjuRadii.bottomSheet),
+                      ),
+                      child: ListView(
+                        key: const ValueKey<String>('destination-list'),
+                        padding: const EdgeInsets.all(FidjuSpacing.lg),
+                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                        children: body,
+                      ),
+                    ),
                   ),
                 ),
               ],

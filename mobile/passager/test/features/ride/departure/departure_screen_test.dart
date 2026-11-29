@@ -4,6 +4,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:passager/features/ride/departure/departure_panel.dart';
 import 'package:passager/features/ride/departure/departure_state.dart';
 import 'package:passager/features/ride/destination/destination_providers.dart';
 import 'package:passager/features/ride/destination/landmark.dart';
@@ -129,7 +130,7 @@ void main() {
       expect(find.text(fr.departureApproximate), findsOneWidget);
     });
 
-    testWidgets('lecture en cours : libellé, et « Ma position » désactivé avec sa raison', (
+    testWidgets('lecture en cours : libellé dans le volet seulement, bouton de hauteur stable', (
       WidgetTester tester,
     ) async {
       final FakeLocationReader reader = FakeLocationReader()..pendingRead = Completer<LocationFix>();
@@ -137,15 +138,57 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.text(fr.departureReading), findsWidgets);
-      final TextButton button = tester.widget<TextButton>(
-        find.descendant(of: byKey('departure-my-position'), matching: find.byType(TextButton)),
+      // La phrase n'est plus posée sur la carte : seule la ligne « Départ » du volet la porte.
+      expect(find.text(fr.departureReading), findsOneWidget);
+      expect(
+        find.descendant(of: byKey('departure-line'), matching: find.text(fr.departureReading)),
+        findsOneWidget,
       );
-      expect(button.onPressed, isNull);
+      final double readingHeight = tester.getSize(byKey('departure-my-position')).height;
+      final int readsBefore = reader.reads;
+      await tester.tap(byKey('departure-my-position'));
+      await tester.pump();
+      expect(reader.reads, readsBefore, reason: 'appui sans effet pendant la lecture');
 
       reader.pendingRead!.complete(sampleFix);
       await tester.pumpAndSettle();
       expect(find.text(fr.departureFromPhone), findsOneWidget);
+      expect(tester.getSize(byKey('departure-my-position')).height, readingHeight);
+    });
+
+    testWidgets('volet : coins du haut à 28 dp, qui recouvre la carte de 28 dp', (
+      WidgetTester tester,
+    ) async {
+      await pump(tester);
+
+      final DecoratedBox sheet = tester.widget<DecoratedBox>(byKey('destination-sheet'));
+      final BoxDecoration decoration = sheet.decoration as BoxDecoration;
+      expect(
+        decoration.borderRadius,
+        const BorderRadius.vertical(top: Radius.circular(FidjuRadii.bottomSheet)),
+      );
+      expect(FidjuRadii.bottomSheet, 28);
+      expect(decoration.color, FidjuColors.white);
+      final Rect panel = tester.getRect(find.byType(DepartureMapPanel));
+      expect(tester.getRect(byKey('destination-sheet')).top, panel.bottom - 28);
+    });
+
+    testWidgets('viseur centré sur la zone visible : le point lu est celui qui est affiché', (
+      WidgetTester tester,
+    ) async {
+      await pump(tester);
+
+      final Rect panel = tester.getRect(find.byType(DepartureMapPanel));
+      final Rect sheet = tester.getRect(byKey('destination-sheet'));
+      final Rect mapArea = tester.getRect(byKey('departure-map-area'));
+      final Rect crosshair = tester.getRect(byKey('departure-crosshair'));
+      final double visibleCenter = (panel.top + sheet.top) / 2;
+      // La pointe du viseur (bas de la colonne) est au centre de la carte et de la zone visible.
+      expect(crosshair.bottom, closeTo(visibleCenter, 0.5));
+      expect(mapArea.center.dy, closeTo(visibleCenter, 0.5));
+      // Boutons et attribution restent au-dessus du volet.
+      expect(tester.getRect(byKey('departure-my-position')).bottom, lessThanOrEqualTo(sheet.top));
+      expect(tester.getRect(byKey('map-attribution')).bottom, lessThanOrEqualTo(sheet.top));
     });
 
     testWidgets('« Ma position » relit la position et reprend le départ', (WidgetTester tester) async {
