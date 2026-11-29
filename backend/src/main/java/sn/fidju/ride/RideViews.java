@@ -1,5 +1,6 @@
 package sn.fidju.ride;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -63,6 +64,11 @@ final class RideViews {
          */
         static PassengerSummary of(StoredRide ride, RideReader reader) {
             Customer customer = ride.customer();
+            if (customer == null && ride.isAnonymized() && ride.origin() == RideOrigin.OPERATEUR) {
+                // Client saisi par l'opérateur, effacé à l'anonymisation (V38) : l'objet reste, nom et numéro à null
+                // (contrat, PassengerSummary). Aucun compte passager sur ce type de course.
+                return new PassengerSummary(null, null, null);
+            }
             if (customer == null) {
                 // Course commandée depuis l'app : le compte du passager seulement. Nom et numéro restent nuls tant que
                 // le profil du passager n'existe pas (module account) : rien n'est déduit ni inventé. Gardé tel quel
@@ -94,10 +100,15 @@ final class RideViews {
     /**
      * Schéma {@code RideCancellationInfo}. Servi à tout lecteur de la course (back-office, chauffeur attribué,
      * passager) : le contrat ne restreint pas ce champ selon le rôle, hors {@code cancelledBy.userId}, que le passager
-     * ne reçoit pas (contrat muet : lecture la plus restrictive). Le motif est un texte libre : {@link #toString()} ne le montre
+     * ne reçoit pas (contrat muet : lecture la plus restrictive). Le motif est <b>absent</b> (clé non écrite) pour une
+     * course anonymisée, dont il est effacé (V38, contrat 3.12.0). Le motif est un texte libre : {@link #toString()} ne le montre
      * pas.
      */
-    record CancellationView(ActorView cancelledBy, String reason, RideStatus fromStatus, Instant cancelledAt) {
+    record CancellationView(
+            ActorView cancelledBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String reason,
+            RideStatus fromStatus,
+            Instant cancelledAt) {
 
         static CancellationView of(StoredRide.Cancellation cancellation, RideReader reader) {
             if (cancellation == null) {
@@ -152,6 +163,11 @@ final class RideViews {
      *   <li>{@code pickupEtaSeconds} et les horodatages des étapes non encore réalisées.
      * </ul>
      *
+     * <p>Course anonymisée (V38, contrat 3.12.0 ; ADR 0063) : {@code anonymizedAt} renseigné (rendu à tout lecteur de la
+     * course), {@code pickup} <b>absent</b> (clé non écrite), {@code dropoff} et {@code customerLanguage} à {@code null},
+     * {@code cancellation.reason} absent, nom et numéro du client à {@code null}. Montants, statuts, paiement,
+     * identifiants et horodatages inchangés. La lecture ne modifie rien : aucune ligne de journal, aucun message.
+     *
      * <p>L'indication pour le chauffeur saisie par l'opérateur ({@code OperatorRideCreate.note}) est conservée mais
      * n'a pas de champ dans le schéma {@code Ride} : elle n'est pas servie.
      */
@@ -166,7 +182,7 @@ final class RideViews {
             Object driver,
             VehicleSummary vehicle,
             UUID shiftId,
-            PlaceView pickup,
+            @JsonInclude(JsonInclude.Include.NON_NULL) PlaceView pickup,
             PlaceView dropoff,
             UUID priceEstimateId,
             long announcedPriceXof,
@@ -185,7 +201,8 @@ final class RideViews {
             Instant startedAt,
             Instant completedAt,
             Instant paidAt,
-            Instant cancelledAt) {
+            Instant cancelledAt,
+            Instant anonymizedAt) {
 
         /** Course vue par {@code reader} (minimisation selon le rôle et le statut). */
         static RideView of(StoredRide ride, VehicleSummary vehicle, RideReader reader) {
@@ -222,7 +239,8 @@ final class RideViews {
                     ride.startedAt(),
                     ride.completedAt(),
                     paid == null ? null : paid.at(),
-                    cancellation == null ? null : cancellation.at());
+                    cancellation == null ? null : cancellation.at(),
+                    ride.anonymizedAt());
         }
 
         @Override
