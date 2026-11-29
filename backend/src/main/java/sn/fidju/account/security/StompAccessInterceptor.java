@@ -142,11 +142,13 @@ final class StompAccessInterceptor implements ChannelInterceptor {
             "/topic/rides/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/driver-position");
 
     /**
-     * Statut d'une course ({@code websocket.md}, section 3.4). Correspondance exacte, identifiant en UUID. Servie pour
-     * le seul back-office dans cette partie : voir {@link #subscribeToRideStatus}.
+     * Statut d'une course ({@code websocket.md}, section 3.4). Correspondance exacte, identifiant en UUID minuscule
+     * (forme rendue par {@code getRide}) : une forme en majuscules est refusée, car le courtier ne la rattacherait pas
+     * à la destination publiée. Servie pour le seul back-office dans cette partie : voir
+     * {@link #subscribeToRideStatus}.
      */
     private static final Pattern RIDE_STATUS = Pattern.compile(
-            "/topic/rides/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/status");
+            "/topic/rides/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/status");
 
     /** Rôles du back-office qui suivent toute course sur les destinations de course (section 4). */
     private static final Set<Role> DRIVER_POSITION_STAFF =

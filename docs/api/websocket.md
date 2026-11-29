@@ -262,7 +262,7 @@ Les valeurs des exemples (positions, heures) sont fictives.
 
   Mise en œuvre conseillée au cœur (sans effet sur les échanges) : la catégorie est gardée dans les attributs de la session STOMP à l'abonnement ; un intercepteur du canal sortant ne laisse passer, pour chaque session, que la vue de sa catégorie, marquée par un en-tête interne retiré avant l'envoi.
 
-  **État de la mise en œuvre au cœur (L1-RID-04, partie statut de la course).** Seule la vue du back-office est servie : `OPERATOR`, `FLEET_MANAGER` et `SUPPORT` s'abonnent à toute course existante, et reçoivent `RIDE_STATUS_CHANGED` et `RIDE_UPDATED` (hors statut déjà publié sur `/topic/fleet/rides`) dans le même message que sur `/topic/fleet/rides` (mêmes `type`, `messageId`, `revision` et `data`). `PASSENGER`, `DRIVER` et `ADMIN` sont refusés (`FORBIDDEN`) tant que les vues du passager et du chauffeur ne sont pas construites ; les messages `PAYMENT_*` et le temps d'arrivée estimé (`pickupEtaSeconds`) ne sont pas encore publiés sur cette destination.
+  **État de la mise en œuvre au cœur (L1-RID-04, partie statut de la course).** Seule la vue du back-office est servie : `OPERATOR`, `FLEET_MANAGER` et `SUPPORT` s'abonnent à toute course existante, et reçoivent `RIDE_STATUS_CHANGED` et `RIDE_UPDATED` (changements hors statut), dans le même message que sur `/topic/fleet/rides` (mêmes `type`, `messageId`, `revision` et `data`). `PASSENGER`, `DRIVER` et `ADMIN` sont refusés (`FORBIDDEN`) tant que les vues du passager et du chauffeur ne sont pas construites ; les messages `PAYMENT_*` et le temps d'arrivée estimé (`pickupEtaSeconds`) ne sont pas encore publiés sur cette destination.
 
 Exemple `RIDE_STATUS_CHANGED` reçu par le passager :
 

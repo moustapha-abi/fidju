@@ -161,6 +161,9 @@ class StompAccessInterceptorRideStatusTests {
         "/topic/rides/0192b6f0-7777-7000-8000-000000000007/statuses",
         "/topic/rides/0192b6f0-7777-7000-8000-000000000007/status*",
         "/topic/rides/*/status",
+        "/topic/rides/{rideId}/status",
+        // UUID en majuscules : seule la forme minuscule de getRide est servie.
+        "/topic/rides/0192B6F0-7777-7000-8000-000000000007/status",
         "/topic/rides/0192b6f0-7777-7000-8000-000000000007"
     })
     void aMalformedOrNeighbouringRideDestinationIsRefused(String destination) {
