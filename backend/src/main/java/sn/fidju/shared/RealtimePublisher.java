@@ -2,6 +2,7 @@ package sn.fidju.shared;
 
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,14 +59,43 @@ public class RealtimePublisher {
         });
     }
 
+    /**
+     * Publie le même message ({@code type}, {@code messageId}, {@code sentAt} et {@code data} identiques) sur chacune
+     * des {@code destinations}, après validation de la transaction en cours, ou aussitôt hors transaction : un client
+     * abonné à plusieurs de ces destinations reconnaît le doublon à son {@code messageId} ({@code websocket.md},
+     * section 2). Un échec d'envoi sur une destination n'empêche pas l'envoi sur les autres.
+     */
+    public void publishAfterCommit(List<String> destinations, String type, Object data) {
+        Objects.requireNonNull(destinations, "destinations");
+        Objects.requireNonNull(type, "type");
+        Objects.requireNonNull(data, "data");
+        List<String> targets = List.copyOf(destinations);
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            send(targets, type, data);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                send(targets, type, data);
+            }
+        });
+    }
+
     private void send(String destination, String type, Object data) {
+        send(List.of(destination), type, data);
+    }
+
+    private void send(List<String> destinations, String type, Object data) {
         RealtimeMessage message =
                 new RealtimeMessage(type, ids.newId(), clock.instant().truncatedTo(ChronoUnit.MILLIS), data);
-        try {
-            messaging.convertAndSend(destination, message);
-        } catch (RuntimeException e) {
-            LOG.warn("Message {} {} non publié sur {} : {}.", type, message.messageId(), destination,
-                    e.getClass().getSimpleName());
+        for (String destination : destinations) {
+            try {
+                messaging.convertAndSend(destination, message);
+            } catch (RuntimeException e) {
+                LOG.warn("Message {} {} non publié sur {} : {}.", type, message.messageId(), destination,
+                        e.getClass().getSimpleName());
+            }
         }
     }
 }

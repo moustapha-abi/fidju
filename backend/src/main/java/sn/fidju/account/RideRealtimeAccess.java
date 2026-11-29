@@ -13,7 +13,10 @@ import java.util.UUID;
  */
 public interface RideRealtimeAccess {
 
-    /** Vrai si la course existe (abonnement du personnel du back-office, qui voit toute course). */
+    /**
+     * Vrai si la course existe (abonnement du personnel du back-office, qui voit toute course, à
+     * {@code /topic/rides/{rideId}/driver-position} et à {@code /topic/rides/{rideId}/status}).
+     */
     boolean rideExists(UUID rideId);
 
     /**

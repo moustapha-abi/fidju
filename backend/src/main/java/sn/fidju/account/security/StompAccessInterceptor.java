@@ -87,6 +87,11 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * {@code SUPPORT} : toute course existante ; {@code DRIVER} et {@code ADMIN} : jamais. Course inconnue, identifiant mal
  * formé, course d'autrui ou hors statut : le même refus {@code FORBIDDEN}, qui ne dit rien de l'existence de la course.
  *
+ * <p>Destination {@code /topic/rides/{rideId}/status} (section 3.4), vue du back-office seule : {@code OPERATOR},
+ * {@code FLEET_MANAGER} et {@code SUPPORT} sur toute course existante ; {@code PASSENGER}, {@code DRIVER} (leurs vues
+ * filtrées ne sont pas encore construites) et {@code ADMIN} : jamais. Course inconnue ou identifiant mal formé :
+ * {@code FORBIDDEN}. L'abonnement du support est journalisé (compte et course).
+ *
  * <p><strong>{@code SEND}</strong> et toute autre trame d'un client ({@code ACK}, {@code NACK}, transactions) :
  * {@code FORBIDDEN}. {@code UNSUBSCRIBE}, {@code DISCONNECT} et battements de cœur passent.
  *
@@ -136,7 +141,14 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     private static final Pattern DRIVER_POSITION = Pattern.compile(
             "/topic/rides/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/driver-position");
 
-    /** Rôles du back-office qui suivent toute course sur la destination de position du chauffeur (section 4). */
+    /**
+     * Statut d'une course ({@code websocket.md}, section 3.4). Correspondance exacte, identifiant en UUID. Servie pour
+     * le seul back-office dans cette partie : voir {@link #subscribeToRideStatus}.
+     */
+    private static final Pattern RIDE_STATUS = Pattern.compile(
+            "/topic/rides/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/status");
+
+    /** Rôles du back-office qui suivent toute course sur les destinations de course (section 4). */
     private static final Set<Role> DRIVER_POSITION_STAFF =
             EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT);
 
@@ -349,6 +361,11 @@ final class StompAccessInterceptor implements ChannelInterceptor {
             subscribeToDriverPosition(headers, userId, roles, UUID.fromString(driverPosition.group(1)));
             return;
         }
+        Matcher rideStatus = destination == null ? null : RIDE_STATUS.matcher(destination);
+        if (rideStatus != null && rideStatus.matches()) {
+            subscribeToRideStatus(headers, userId, roles, UUID.fromString(rideStatus.group(1)));
+            return;
+        }
         Set<Role> allowed = destination == null ? null : SUBSCRIBERS.get(destination);
         if (allowed == null || roles.stream().noneMatch(allowed::contains)) {
             throw refusal(Code.FORBIDDEN, "abonnement non autorisé", headers, userId);
@@ -373,6 +390,26 @@ final class StompAccessInterceptor implements ChannelInterceptor {
         if (roles.contains(Role.SUPPORT)) {
             // Accès du support aux trajets des passagers, journalisé y compris par abonnement (section 4).
             LOG.info("Abonnement du support {} à la position du chauffeur de la course {}.", userId, rideId);
+        }
+    }
+
+    /**
+     * Abonnement à {@code /topic/rides/{rideId}/status} ({@code websocket.md}, sections 3.4 et 4), vue du back-office
+     * seule dans cette partie : {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT}, pour toute course
+     * existante. {@code ADMIN} n'y est jamais admis (il ne lit pas {@code getRide}, ADR 0048). {@code PASSENGER} et
+     * {@code DRIVER} sont refusés <strong>pour l'instant</strong> : leurs vues filtrées (minimisation de la section
+     * 3.4, identifiant du compte passager masqué au chauffeur, ADR 0069) viendront avec le premier écran mobile qui
+     * les consomme ; tant qu'elles n'existent pas, aucun message n'est remis à une session passager ou chauffeur.
+     * Course inconnue et identifiant mal formé : le même refus {@code FORBIDDEN}.
+     */
+    private void subscribeToRideStatus(MessageHeaders headers, UUID userId, Set<Role> roles, UUID rideId) {
+        boolean staff = roles.stream().anyMatch(DRIVER_POSITION_STAFF::contains) && rides.rideExists(rideId);
+        if (!staff) {
+            throw refusal(Code.FORBIDDEN, "abonnement non autorisé", headers, userId);
+        }
+        if (roles.contains(Role.SUPPORT)) {
+            // Accès du support aux trajets des passagers, journalisé y compris par abonnement (section 4).
+            LOG.info("Abonnement du support {} au statut de la course {}.", userId, rideId);
         }
     }
 

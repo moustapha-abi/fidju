@@ -404,7 +404,7 @@ class FleetRidesWebSocketIntegrationTests {
     @ParameterizedTest
     @ValueSource(strings = {
         "/topic/inconnue",
-        // Destinations du contrat pas encore servies dans cette partie.
+        // Destinations du contrat pas encore servies dans cette partie ; course inexistante pour la suivante.
         "/topic/alerts/driver-records",
         "/topic/rides/0190d0a0-0000-7000-8000-000000000001/status",
         "/user/queue/dispatch/offers"
@@ -540,6 +540,119 @@ class FleetRidesWebSocketIntegrationTests {
                 .isEmpty();
     }
 
+    // ---------------------------------------------------------------- /topic/rides/{rideId}/status (vue du back-office)
+
+    @ParameterizedTest
+    @ValueSource(strings = {"OPERATOR", "FLEET_MANAGER", "SUPPORT"})
+    void theBackOfficeRolesSubscribeToTheStatusOfAnExistingRide(String role) throws Exception {
+        UUID ride = insertAcceptedOperatorRide();
+        Connection connection = connect(TestTokens.tokenFor(role).bearer());
+        StompSession session = connection.session();
+
+        Inbox inbox = new Inbox();
+        session.subscribe(statusOf(ride), inbox);
+
+        awaitSubscribed(inbox, statusOf(ride));
+        assertThat(connection.errors).isEmpty();
+        assertThat(session.isConnected()).isTrue();
+    }
+
+    /**
+     * Vues du passager et du chauffeur pas encore servies, {@code ADMIN} exclu (ADR 0048) : refus sur une course
+     * existante. Même schéma que les autres refus : trame {@code ERROR} attendue par {@link Connection#nextError()}, qui
+     * rend la cause visible si elle manque (issue #328), puis fermeture de la session.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"PASSENGER", "DRIVER", "ADMIN"})
+    void theOtherRolesCannotSubscribeToTheStatusOfAnExistingRide(String role) throws Exception {
+        UUID ride = insertAcceptedOperatorRide();
+        Connection connection = connect(TestTokens.tokenFor(role).bearer());
+        StompSession session = connection.session();
+
+        session.subscribe(statusOf(ride), new Inbox());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(session);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"OPERATOR", "FLEET_MANAGER", "SUPPORT"})
+    void theStatusOfAnUnknownRideIsRefused(String role) throws Exception {
+        Connection connection = connect(TestTokens.tokenFor(role).bearer());
+        StompSession session = connection.session();
+
+        session.subscribe(statusOf(UUID.randomUUID()), new Inbox());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(session);
+    }
+
+    /**
+     * Une transition est poussée sur {@code /topic/rides/{rideId}/status} dans le même message que sur
+     * {@code /topic/fleet/rides} : mêmes {@code messageId}, {@code type}, {@code revision} et {@code data}.
+     */
+    @Test
+    void aTransitionIsPushedOnTheRideStatusWithTheSameMessageAsOnTheFleet() throws Exception {
+        UUID ride = insertAcceptedOperatorRide();
+        Inbox onFleet = subscribedInbox("OPERATOR");
+        Inbox onStatus = subscribedInbox("SUPPORT", statusOf(ride));
+
+        as(operator, "OPERATOR", post("/api/v1/rides/" + ride + "/cancel")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + REASON + "\"}"))
+                .andExpect(status().isOk());
+
+        JsonNode fleet = JSON.readTree(onFleet.next("RIDE_STATUS_CHANGED").body());
+        JsonNode status = JSON.readTree(onStatus.next("RIDE_STATUS_CHANGED").body());
+        assertThat(status).isEqualTo(fleet);
+        assertThat(status.get("messageId").asText()).isEqualTo(fleet.get("messageId").asText());
+        JsonNode data = status.get("data");
+        assertThat(data.get("rideId").asText()).isEqualTo(ride.toString());
+        assertThat(data.get("revision").asLong()).isEqualTo(data.get("ride").get("revision").asLong());
+        assertThat(data.get("fromStatus").asText()).isEqualTo("ACCEPTEE");
+        assertThat(data.get("toStatus").asText()).isEqualTo("ANNULEE");
+        assertThat(data.get("actor").get("userId").asText()).isEqualTo(operator.toString());
+        assertThat(data.get("ride").get("status").asText()).isEqualTo("ANNULEE");
+    }
+
+    @Test
+    void aChangeOutsideTheStatusIsPushedOnTheRideStatusWithTheSameMessageAsOnTheFleet() throws Exception {
+        UUID ride = insertHailedRideInProgress();
+        Inbox onFleet = subscribedInbox("OPERATOR");
+        Inbox onStatus = subscribedInbox("FLEET_MANAGER", statusOf(ride));
+
+        mvc.perform(put("/api/v1/rides/" + ride + "/dropoff")
+                        .header(HttpHeaders.AUTHORIZATION,
+                                TestTokens.driverOn(T1).subject(driver.toString()).bearer())
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dropoff\":{\"point\":{\"lat\":0.3,\"lng\":0.6},\"label\":\"Lieu fictif\"}}"))
+                .andExpect(status().isOk());
+
+        JsonNode fleet = JSON.readTree(onFleet.next("RIDE_UPDATED").body());
+        JsonNode status = JSON.readTree(onStatus.next("RIDE_UPDATED").body());
+        assertThat(status).isEqualTo(fleet);
+        assertThat(status.get("data").get("changes").get(0).asText()).isEqualTo("dropoff");
+        assertThat(status.get("data").get("revision").asLong()).isEqualTo(2);
+    }
+
+    /** Personne n'est abonné au statut : la transition réussit, sans erreur. */
+    @Test
+    void aTransitionWithNoSubscriberOnTheRideStatusSucceeds() throws Exception {
+        UUID ride = insertAcceptedOperatorRide();
+
+        as(operator, "OPERATOR", post("/api/v1/rides/" + ride + "/cancel")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + REASON + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    private static String statusOf(UUID ride) {
+        return "/topic/rides/" + ride + "/status";
+    }
+
     // ---------------------------------------------------------------- outils
 
     private static void assertEnvelope(JsonNode message) {
@@ -636,17 +749,26 @@ class FleetRidesWebSocketIntegrationTests {
 
     /** Session du rôle abonnée à {@code /topic/fleet/rides}, abonnement effectif au courtier. */
     private Inbox subscribedInbox(String role) throws Exception {
+        return subscribedInbox(role, FLEET_RIDES);
+    }
+
+    /** Session du rôle abonnée à {@code destination}, abonnement effectif au courtier. */
+    private Inbox subscribedInbox(String role, String destination) throws Exception {
         StompSession session = connect(TestTokens.tokenFor(role).bearer()).session();
         Inbox inbox = new Inbox();
-        session.subscribe(FLEET_RIDES, inbox);
-        awaitSubscribed(inbox);
+        session.subscribe(destination, inbox);
+        awaitSubscribed(inbox, destination);
         return inbox;
     }
 
     /** Publie un message témoin sur la destination jusqu'à sa réception : l'abonnement est alors effectif. */
     private void awaitSubscribed(Inbox inbox) {
+        awaitSubscribed(inbox, FLEET_RIDES);
+    }
+
+    private void awaitSubscribed(Inbox inbox, String destination) {
         await().atMost(WAIT).pollInterval(Duration.ofMillis(200)).until(() -> {
-            broker.convertAndSend(FLEET_RIDES, Map.of("type", PROBE));
+            broker.convertAndSend(destination, Map.of("type", PROBE));
             Frame frame = inbox.frames.poll(100, TimeUnit.MILLISECONDS);
             return frame != null && frame.body().contains(PROBE);
         });

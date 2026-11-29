@@ -52,7 +52,10 @@
  * identifiant du service ; rien avant l'acceptation, rien après la fin. Implémente enfin la SPI
  * {@link sn.fidju.account.RideRealtimeAccess} du module Comptes : autorisation de cet abonnement STOMP (le passager de
  * la course seulement, de {@code ACCEPTEE} à {@code EN_COURSE} ; le personnel du back-office pour toute course
- * existante).
+ * existante). Publie enfin {@code RIDE_STATUS_CHANGED} et {@code RIDE_UPDATED} sur
+ * {@code /topic/rides/{rideId}/status} (L1-RID-04, partie statut de la course), en même temps et dans le même message
+ * que sur {@code /topic/fleet/rides} (même {@code messageId}), vue du back-office seule ; l'abonnement y est réservé à
+ * {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT}.
  * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *
  * <p>Échéance du paiement mobile (L1-PAY-02, partie 4, migration V43) : à {@code completeRide}, une course dont le mode
@@ -66,8 +69,8 @@
  * <p>Pas encore : annulation de la course par le passager ({@code cancelRide} en rôle {@code PASSENGER},
  * suite de L1-RID-01), échéance du paiement mobile à la
  * message {@code PAYMENT_AWAITED} à la fin de course (L1-PAY-02), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
- * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_TIMEOUT}, destination
- * {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
+ * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_*}, vues du passager et du chauffeur
+ * sur {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
  * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), autres
  * lectures de l'API publique {@code RideQueries} (données du reçu, contact du client), recherche
  * de lieux ({@code searchPlaces}, qui attend le géocodeur auto-hébergé), contrôle du
