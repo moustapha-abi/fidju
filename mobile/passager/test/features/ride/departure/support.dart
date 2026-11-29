@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:passager/features/ride/departure/departure_map.dart';
 import 'package:passager/features/ride/departure/departure_panel.dart';
 import 'package:passager/features/ride/departure/departure_state.dart';
+import 'package:passager/features/ride/destination/landmark.dart';
 
 /// Position de test : Ziguinchor, près du centre-ville.
 const LocationFix sampleFix = LocationFix(latitude: 12.5800, longitude: -16.2700);
