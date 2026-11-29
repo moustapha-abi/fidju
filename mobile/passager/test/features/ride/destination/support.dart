@@ -10,6 +10,8 @@ import 'package:passager/features/ride/destination/landmark_api.dart';
 import 'package:passager/features/ride/destination/landmark_store.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
+import '../departure/support.dart';
+
 /// Repère de test.
 Landmark landmark(String name, {String? neighborhood, String? id, double lat = 12.58}) => Landmark(
   id: id ?? 'id-${name.hashCode}',
@@ -103,15 +105,20 @@ const ValueKey<String> captureFrameKey = ValueKey<String>('capture');
 
 final DateTime fixedNow = DateTime.utc(2026, 11, 22, 9);
 
-/// Surcharges de providers : client, copie et horloge.
+/// Surcharges de providers : client, copie et horloge, plus la position du
+/// téléphone (accordée par défaut), la carte (double) et le navigateur simulés.
 List<Override> overridesFor(
   FakeApiClient client, {
   LandmarkStore? store,
   DateTime Function()? clock,
+  FakeLocationReader? reader,
+  MapDouble? map,
+  OpenedLinks? links,
 }) => <Override>[
   landmarkApiProvider.overrideWithValue(LandmarkApi(client)),
   landmarkStoreProvider.overrideWithValue(store ?? MemoryStore()),
   landmarkClockProvider.overrideWithValue(clock ?? () => fixedNow),
+  ...departureOverrides(reader: reader, map: map, links: links),
 ];
 
 /// Téléphone passager 390 × 844.

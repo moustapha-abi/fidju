@@ -24,6 +24,16 @@ MemoryStore staleCopy() => MemoryStore(
 
 Finder tile(String id) => find.byKey(ValueKey<String>(id));
 
+/// Zones tactiles des lignes de repères seulement : la carte et le départ ont leurs propres boutons.
+Finder rows() => find.descendant(
+  of: find.byWidgetPredicate((Widget w) => w.runtimeType.toString() == '_LandmarkTile'),
+  matching: find.byType(InkWell),
+);
+
+/// Boutons de la liste (hors carte).
+Finder listButtons(Type type) =>
+    find.descendant(of: find.byKey(const ValueKey<String>('destination-list')), matching: find.byType(type));
+
 Future<void> type(WidgetTester tester, String text) async {
   await tester.enterText(find.byType(TextField), text);
   await tester.pump();
@@ -79,7 +89,7 @@ void main() {
 
       await type(tester, 'hopital');
       expect(tile('hopital'), findsOneWidget);
-      expect(find.byType(InkWell), findsOneWidget);
+      expect(rows(), findsOneWidget);
 
       await type(tester, 'escale');
       expect(tile('gare'), findsOneWidget);
@@ -93,7 +103,7 @@ void main() {
         height: 2400,
       );
       await type(tester, 'z');
-      expect(find.byType(InkWell), findsNWidgets(sampleLandmarks.length));
+      expect(rows(), findsNWidgets(sampleLandmarks.length));
     });
 
     testWidgets('aucune correspondance : message, aucun bouton mort', (WidgetTester tester) async {
@@ -105,9 +115,9 @@ void main() {
       expect(fr.destinationNoMatch, 'Aucun repère ne correspond.');
       expect(find.text(fr.destinationNoMatchHint), findsOneWidget);
       expect(fr.destinationNoMatchHint, 'Essayez un autre quartier ou effacez votre recherche.');
-      expect(find.byType(InkWell), findsNothing);
-      expect(find.byType(FidjuButton), findsNothing);
-      expect(find.byType(ElevatedButton), findsNothing);
+      expect(rows(), findsNothing);
+      expect(listButtons(FidjuButton), findsNothing);
+      expect(listButtons(ElevatedButton), findsNothing);
     });
 
     testWidgets('searchPlaces n\'est jamais appelée : tout appel autre que listLandmarks échoue', (
@@ -119,7 +129,7 @@ void main() {
       for (final String query in <String>['ma', 'xyz', 'rue 12 de la paix', 'ho', '']) {
         await type(tester, query);
       }
-      await tester.tap(find.byType(InkWell).first);
+      await tester.tap(rows().first);
       await tester.pump();
 
       expect(tester.takeException(), isNull);
@@ -184,7 +194,7 @@ void main() {
       final FakeApiClient client = clientReturning(sampleLandmarks);
       await pumpDestination(tester, overrides: overridesFor(client), height: 2400);
 
-      expect(find.byType(InkWell), findsNWidgets(sampleLandmarks.length));
+      expect(rows(), findsNWidgets(sampleLandmarks.length));
       expect(client.calls.single.authenticated, isFalse);
     });
 
@@ -199,7 +209,7 @@ void main() {
         find.text('Hors connexion. Seuls les repères enregistrés sont proposés.'),
         findsOneWidget,
       );
-      expect(find.byType(InkWell), findsNWidgets(sampleLandmarks.length));
+      expect(rows(), findsNWidgets(sampleLandmarks.length));
       expect(find.text(fr.destinationLoadError), findsNothing);
 
       await type(tester, 'port');
@@ -229,7 +239,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(fr.destinationLoadError), findsNothing);
-      expect(find.byType(InkWell), findsNWidgets(sampleLandmarks.length));
+      expect(rows(), findsNWidgets(sampleLandmarks.length));
     });
   });
 
@@ -269,8 +279,17 @@ void main() {
 
       await type(tester, 'marche');
       expect(tester.takeException(), isNull);
+      // À 130 %, la carte et le départ repoussent les résultats sous le pli : la liste défile jusqu'à eux.
+      await tester.scrollUntilVisible(
+        tile('marche-saint-maur'),
+        100,
+        scrollable: find.descendant(
+          of: find.byKey(const ValueKey<String>('destination-list')),
+          matching: find.byType(Scrollable),
+        ).first, // la liste elle-même ; le champ de recherche a aussi son Scrollable
+      );
       expect(tile('marche-saint-maur'), findsOneWidget);
-      for (final Element row in find.byType(InkWell).evaluate()) {
+      for (final Element row in rows().evaluate()) {
         expect(tester.getSize(find.byWidget(row.widget)).height, greaterThanOrEqualTo(48));
       }
 

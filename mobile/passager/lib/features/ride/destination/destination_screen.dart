@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
+import '../departure/departure_panel.dart';
+import '../departure/departure_state.dart';
 import 'destination_providers.dart';
 import 'landmark.dart';
 import 'landmark_search.dart';
@@ -16,6 +18,11 @@ const String destinationRoutePath = '/destination';
 /// Écran « Où allez-vous ? » : le passager choisit sa destination parmi les
 /// repères de la liste validée, par une recherche locale (ni adresse postale,
 /// ni service tiers). Le choix est publié par [destinationSelectionProvider].
+///
+/// Premier écran du parcours (destination, prix et paiement, suivi) : la carte du
+/// départ est en haut, le volet « Où allez-vous ? » dessous, comme l'accueil de
+/// la maquette. Le départ (position du téléphone, ou point placé sous le viseur)
+/// est publié par [departureProvider] pour l'écran du prix.
 class DestinationScreen extends ConsumerStatefulWidget {
   /// Crée l'écran.
   const DestinationScreen({super.key});
@@ -35,6 +42,12 @@ class _DestinationScreenState extends ConsumerState<DestinationScreen>
     WidgetsBinding.instance.addObserver(this);
     // Le catalogue survit à l'écran : sa fraîcheur est réévaluée à chaque ouverture.
     Future<void>.microtask(_revalidate);
+    // Position du téléphone : lue si l'autorisation est déjà accordée, sinon expliquée d'abord.
+    Future<void>.microtask(_startDeparture);
+  }
+
+  void _startDeparture() {
+    if (mounted) unawaited(ref.read(departureProvider.notifier).start());
   }
 
   @override
@@ -81,6 +94,8 @@ class _DestinationScreenState extends ConsumerState<DestinationScreen>
         header: true,
         child: Text(l10n.destinationTitle, style: text.headlineLarge),
       ),
+      const SizedBox(height: FidjuSpacing.md),
+      const DepartureSection(),
       const SizedBox(height: FidjuSpacing.lg),
     ];
 
@@ -151,12 +166,60 @@ class _DestinationScreenState extends ConsumerState<DestinationScreen>
         ];
       },
     );
+    // Clavier ouvert : la carte se met de côté (elle reste en mémoire) pour laisser la place aux résultats.
+    final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(FidjuSpacing.lg),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          children: body,
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double mapHeight = (constraints.maxHeight * 0.42).clamp(200.0, 320.0).toDouble();
+            final double overlap = FidjuRadii.bottomSheet;
+            // Clavier ouvert : le volet monte en haut, la carte reste en mémoire sans être vue.
+            final double sheetTop = keyboardOpen ? 0 : mapHeight;
+            return Stack(
+              children: <Widget>[
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: mapHeight + overlap,
+                  child: Offstage(
+                    offstage: keyboardOpen,
+                    child: DepartureMapPanel(bottomOverlap: overlap),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: sheetTop,
+                  bottom: 0,
+                  child: DecoratedBox(
+                    key: const ValueKey<String>('destination-sheet'),
+                    decoration: const BoxDecoration(
+                      color: FidjuColors.white,
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(FidjuRadii.bottomSheet),
+                      ),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(color: Color(0x26141414), blurRadius: 12, offset: Offset(0, -2)),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(FidjuRadii.bottomSheet),
+                      ),
+                      child: ListView(
+                        key: const ValueKey<String>('destination-list'),
+                        padding: const EdgeInsets.all(FidjuSpacing.lg),
+                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                        children: body,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
