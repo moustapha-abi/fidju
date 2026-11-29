@@ -503,6 +503,9 @@ class RideAnonymizedReadApiIntegrationTests {
     @ValueSource(strings = {"ACCEPTEE", "SUR_PLACE"})
     void aDriverNeverSeesTheNumberOrNameOfAnAnonymizedOperatorRideEvenWhereHeNormallyWould(String status)
             throws Exception {
+        // Un chauffeur n'a qu'une course active (rides_active_driver_uk) : la course hélée en cours de la préparation
+        // commune est terminée avant de semer la course attribuée.
+        jdbc.update("UPDATE fidju.rides SET status = 'TERMINEE' WHERE id = ?", hailedNoDestination);
         UUID id = seed("OPERATEUR", status, null, true, true, false, true, false);
         assertThat(task().anonymize().rides()).isEqualTo(1);
 
@@ -522,23 +525,35 @@ class RideAnonymizedReadApiIntegrationTests {
         assertThat(listed.path("passenger").path("displayName").isNull()).isTrue();
     }
 
+    /** Journal conforme : création (séquence 1, sans statut de départ), puis annulation (séquence 2). */
     private void insertCancellationEvent(UUID rideId) {
+        UUID actor = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO fidju.ride_events (id, ride_id, sequence, from_status, to_status, actor_user_id,"
-                        + " actor_role, occurred_at, recorded_at) VALUES (?, ?, 1, 'RECHERCHE', 'ANNULEE', ?, 'OPERATOR',"
+                        + " actor_role, occurred_at, recorded_at) VALUES (?, ?, 1, NULL, 'RECHERCHE', ?, 'OPERATOR',"
                         + " ?::timestamptz, ?::timestamptz)",
                 UUID.randomUUID(),
                 rideId,
+                actor,
+                "2025-10-30T08:00:00Z",
+                "2025-10-30T08:00:00Z");
+        jdbc.update(
+                "INSERT INTO fidju.ride_events (id, ride_id, sequence, from_status, to_status, actor_user_id,"
+                        + " actor_role, occurred_at, recorded_at) VALUES (?, ?, 2, 'RECHERCHE', 'ANNULEE', ?, 'OPERATOR',"
+                        + " ?::timestamptz, ?::timestamptz)",
                 UUID.randomUUID(),
+                rideId,
+                actor,
                 "2025-10-30T08:05:00Z",
                 "2025-10-30T08:05:00Z");
     }
 
     private static void assertCancellationEvent(JsonNode page) {
-        List<JsonNode> events = items(page);
-        assertThat(events).hasSize(1);
-        JsonNode event = events.get(0);
-        assertThat(event.path("toStatus").asText()).isEqualTo("ANNULEE");
+        List<JsonNode> cancellations = items(page).stream()
+                .filter(item -> item.path("toStatus").asText().equals("ANNULEE"))
+                .collect(Collectors.toList());
+        assertThat(cancellations).hasSize(1);
+        JsonNode event = cancellations.get(0);
         assertThat(event.has("reason") && event.path("reason").isNull()).as("reason null").isTrue();
         assertThat(event.has("position") && event.path("position").isNull()).as("position null").isTrue();
         assertThat(event.toString()).doesNotContain(REASON);
