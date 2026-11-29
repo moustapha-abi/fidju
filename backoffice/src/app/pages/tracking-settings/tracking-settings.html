@@ -231,6 +231,7 @@
                             type="checkbox"
                             [id]="'tracking-slot-' + i + '-day-' + d"
                             [checked]="hasDay(slot, day)"
+                            [disabled]="saving()"
                             [attr.aria-describedby]="'tracking-slot-' + i + '-error'"
                             (change)="toggleDay(slot, day, $any($event.target).checked)"
                           />
@@ -287,7 +288,7 @@
                     <button
                       type="button"
                       class="btn btn-secondary remove-slot"
-                      [disabled]="!canRemoveSlot()"
+                      [disabled]="saving() || !canRemoveSlot()"
                       [attr.aria-label]="
                         'trackingSettings.hours.removeSlotN' | translate: { n: i + 1 }
                       "
@@ -313,7 +314,12 @@
                 </p>
               }
             </div>
-            <button type="button" class="btn btn-secondary add-slot" (click)="addSlot()">
+            <button
+              type="button"
+              class="btn btn-secondary add-slot"
+              [disabled]="saving()"
+              (click)="addSlot()"
+            >
               {{ 'trackingSettings.hours.addSlot' | translate }}
             </button>
             <p class="field-help">{{ 'trackingSettings.hours.midnight' | translate }}</p>

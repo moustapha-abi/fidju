@@ -598,6 +598,76 @@ describe('Paramètres de suivi', () => {
       request.flush(ONE_SLOT_BODY);
     });
 
+    describe('pendant l’enregistrement', () => {
+      function controls(): (HTMLInputElement | HTMLButtonElement)[] {
+        return Array.from(
+          root.querySelectorAll<HTMLInputElement | HTMLButtonElement>(
+            '.settings-form input, .add-slot, .remove-slot',
+          ),
+        );
+      }
+
+      async function sending(): Promise<TestRequest> {
+        await loadedAdmin();
+        await setDay(0, 0, true);
+        await type(NUMBER_IDS.idle, '1234');
+        submit().click();
+        await settle();
+        return expectPut();
+      }
+
+      it('désactive tous les contrôles (champs, jours, créneaux) et refuse toute modification', async () => {
+        const request = await sending();
+
+        expect(controls().length).toBeGreaterThan(10);
+        expect(controls().every((control) => control.disabled)).toBe(true);
+
+        // Un champ désactivé ne reçoit aucune frappe : l'état du formulaire reste celui de l'envoi.
+        const page = fixture.componentInstance as unknown as {
+          addSlot(): void;
+          removeSlot(index: number): void;
+          toggleDay(slot: unknown, day: string, checked: boolean): void;
+          slots: { controls: unknown[] };
+        };
+        const rows = slotRows().length;
+        const days = input('tracking-slot-0-day-1').checked;
+        page.addSlot();
+        page.removeSlot(0);
+        page.toggleDay(page.slots.controls[0], 'TUESDAY', !days);
+        await settle();
+
+        expect(slotRows().length).toBe(rows);
+        expect(input('tracking-slot-0-day-1').checked).toBe(days);
+        expect(input(NUMBER_IDS.idle).value).toBe('1234');
+        request.flush(ONE_SLOT_BODY);
+      });
+
+      it('réactive les contrôles après un succès', async () => {
+        const request = await sending();
+        request.flush(ONE_SLOT_BODY);
+        await settle();
+
+        expect(
+          controls().every((control) => !control.disabled || control.matches('.remove-slot')),
+        ).toBe(true);
+        expect(input(NUMBER_IDS.idle).disabled).toBe(false);
+        expect(root.querySelector<HTMLButtonElement>('.add-slot')?.disabled).toBe(false);
+      });
+
+      it('réactive les contrôles après une erreur, saisie conservée', async () => {
+        const request = await sending();
+        request.error(new ProgressEvent('error'));
+        await settle();
+
+        expect(
+          controls().every((control) => !control.disabled || control.matches('.remove-slot')),
+        ).toBe(true);
+        expect(input(NUMBER_IDS.idle).value).toBe('1234');
+        await type(NUMBER_IDS.idle, '4321');
+        expect(input(NUMBER_IDS.idle).value).toBe('4321');
+      });
+    });
+
     it('reprend la même clé pour un renvoi après une coupure, une nouvelle si les valeurs changent', async () => {
       await notSetAdmin();
       await fillAll();

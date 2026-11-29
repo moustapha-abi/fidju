@@ -333,12 +333,15 @@ export class TrackingSettingsPage implements OnInit {
   }
 
   protected addSlot(): void {
+    if (this.saving()) {
+      return;
+    }
     this.slots.push(this.newSlot());
     afterNextRender(() => this.focusSlot(this.slots.length - 1), { injector: this.injector });
   }
 
   protected removeSlot(index: number): void {
-    if (!this.canRemoveSlot()) {
+    if (this.saving() || !this.canRemoveSlot()) {
       return;
     }
     this.slots.removeAt(index);
@@ -352,6 +355,9 @@ export class TrackingSettingsPage implements OnInit {
   }
 
   protected toggleDay(slot: SlotGroup, day: DayOfWeek, checked: boolean): void {
+    if (this.saving()) {
+      return;
+    }
     const days = slot.controls.days;
     const without = days.value.filter((item) => item !== day);
     days.setValue(checked ? sortedDays([...without, day]) : without);
@@ -382,13 +388,16 @@ export class TrackingSettingsPage implements OnInit {
       return;
     }
     this.saving.set(true);
+    // Tout le formulaire est verrouillé pendant l'envoi : une saisie faite entre-temps serait
+    // écrasée par la réponse. `emitEvent: false` : ni relecture des valeurs ni effacement d'erreur.
+    this.form.disable({ emitEvent: false });
     this.saveError.set(null);
     this.notice.set(null);
     this.refusedFields.set(new Set());
     this.api.updateTrackingSettings(body, this.key.for(body)).subscribe({
       next: ({ settings, replayed }) => {
         this.key.reset();
-        this.saving.set(false);
+        this.unlock();
         if (replayed) {
           // La réponse rejouée rend les valeurs de la requête d'origine, pas celles en vigueur :
           // elles ne sont jamais affichées, les paramètres sont relus.
@@ -406,7 +415,7 @@ export class TrackingSettingsPage implements OnInit {
 
   private failed(error: ApiError): void {
     this.key.afterFailure(error);
-    this.saving.set(false);
+    this.unlock();
     if (isAccessDenied(error)) {
       this.clearForm();
       this.state.set({ kind: 'error', error });
@@ -430,6 +439,12 @@ export class TrackingSettingsPage implements OnInit {
       opensAt: [opensAt, [localTimeValidator]],
       closesAt: [closesAt, [localTimeValidator]],
     });
+  }
+
+  /** Fin de l'envoi (succès ou erreur) : le formulaire redevient modifiable avant toute mise à jour des valeurs. */
+  private unlock(): void {
+    this.form.enable({ emitEvent: false });
+    this.saving.set(false);
   }
 
   private fill(settings: TrackingSettings): void {
