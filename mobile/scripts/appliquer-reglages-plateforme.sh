@@ -112,3 +112,44 @@ if ! grep -q 'flutter_deeplinking_enabled' "$manifeste_liens"; then
     '${1}            <meta-data\n                android:name="flutter_deeplinking_enabled"\n                android:value="false" />\n${2}' \
     'android:name="flutter_deeplinking_enabled"'
 fi
+
+# Localisation de l'app passager (ADR 0068, décision 2 et « Conséquences »). Lecture ponctuelle
+# de la position, au premier plan seulement : ni ACCESS_BACKGROUND_LOCATION, ni
+# FOREGROUND_SERVICE_LOCATION, ni clé NSLocationAlways…, ni UIBackgroundModes. Les contrôles
+# correspondants sont dans mobile/passager/test/features/ride/departure/departure_sources_test.dart.
+if [ "$app" = passager ]; then
+  # Android : permissions de localisation précise et approximative, demandées ensemble.
+  if ! grep -q 'android.permission.ACCESS_FINE_LOCATION' "$manifeste"; then
+    # ${1} est le groupe capturé par perl, pas une variable du shell.
+    # shellcheck disable=SC2016
+    remplacer "$manifeste" \
+      '(    <uses-permission android:name="android\.permission\.INTERNET"/>\n)' \
+      '${1}    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n' \
+      '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>'
+  fi
+  # Android : retire du manifeste fusionné le service de premier plan de type « location » que le
+  # plugin geolocator déclare : l'app passager n'en démarre aucun.
+  if ! grep -q 'GeolocatorLocationService' "$manifeste"; then
+    # ${1} est le groupe capturé par perl, pas une variable du shell.
+    # shellcheck disable=SC2016
+    remplacer "$manifeste" \
+      '(<manifest xmlns:android="http://schemas\.android\.com/apk/res/android")>' \
+      '${1}\n    xmlns:tools="http://schemas.android.com/tools">' \
+      'xmlns:tools="http://schemas.android.com/tools">'
+    # shellcheck disable=SC2016
+    remplacer "$manifeste" \
+      '(        </activity>\n)' \
+      '${1}        <service\n            android:name="com.baseflow.geolocator.GeolocatorLocationService"\n            tools:node="remove" />\n' \
+      'tools:node="remove" />'
+  fi
+
+  # iOS : texte d'usage de la position pendant l'utilisation, en français (avis conformite).
+  if ! grep -q 'NSLocationWhenInUseUsageDescription' "$dir/ios/Runner/Info.plist"; then
+    # ${1} est le groupe capturé par perl, pas une variable du shell.
+    # shellcheck disable=SC2016
+    remplacer "$dir/ios/Runner/Info.plist" \
+      '(\t<key>LSRequiresIPhoneOS</key>)' \
+      '\t<key>NSLocationWhenInUseUsageDescription</key>\n\t<string>FIDJU utilise votre position pour proposer votre point de départ et calculer le prix de votre course.</string>\n${1}' \
+      '<key>NSLocationWhenInUseUsageDescription</key>\n\t<string>FIDJU utilise votre position'
+  fi
+fi

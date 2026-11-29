@@ -287,6 +287,17 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
   l'app désigne par `isProtected` (ADR 0061, point 3 : l'app passager n'en désigne
   aucune avant « Commander » ; l'app chauffeur protège tout sauf « /connexion »).
 
+## Carte et localisation (ADR 0068)
+
+App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pour le départ, `destination/` pour la destination). Le départ est la position du téléphone, modifiable en déplaçant la carte sous un viseur fixe ; sans position (refus, localisation coupée, délai dépassé), la carte s'ouvre sur le centre-ville et le passager place le départ lui-même. Le départ est gardé en mémoire par `departureProvider`, pour l'écran du prix.
+
+- **Carte** : paquet `maplibre` 0.4 (MapLibre Native), fond de tuiles PMTiles auto-hébergé `ziguinchor.pmtiles` lu par plages HTTP, glyphes auto-hébergés, aucun service tiers ni clé. Style versionné dans `shared/assets/map/fidju-carte.json` (sans adresse en dur ni sprite), produit par `scripts/generer-style-carte.mjs` (à lancer depuis `backoffice/` après `npm ci`). Attribution « © les contributeurs d'OpenStreetMap » toujours visible, lien vers `openstreetmap.org/copyright` ouvert dans le navigateur.
+- **Origine des tuiles** : `--dart-define=FIDJU_MAP_BASE_URL=<adresse>` facultative ; sans elle, l'adresse de l'API suivie de `/carte`. Mêmes règles que `FIDJU_API_BASE_URL` : https obligatoire hors debug (`http` admis en debug vers un hôte local seulement), refus au démarrage sinon (`MapConfig`). En développement, pour voir la carte avec un cœur lancé seul : `--dart-define=FIDJU_MAP_BASE_URL=https://recette.fidju.sn/carte`.
+- **Localisation** : paquet `geolocator` derrière l'interface `LocationReader` de `shared/`. Lecture ponctuelle (ouverture de l'écran, bouton « Ma position »), jamais de flux ni de lecture en arrière-plan. L'autorisation n'est demandée au système qu'après l'explication en français. Réglages natifs dans `scripts/appliquer-reglages-plateforme.sh` : `ACCESS_FINE_LOCATION` et `ACCESS_COARSE_LOCATION`, service de premier plan du plugin retiré (Android) ; `NSLocationWhenInUseUsageDescription` seule (iOS).
+- **Construction iOS** : passer `BYPASS_PERMISSION_LOCATION_ALWAYS=1` dans l'environnement (`BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ios …`), sans quoi l'appel `requestAlwaysAuthorization` du plugin reste compilé (ADR 0068). Les workflows `mobile.yml`, `mobile-captures.yml` et `mobile-outillage.yml` restent à adapter par `devops`.
+- **Position** : en mémoire seulement ; jamais journalisée, jamais écrite sur l'appareil, envoyée nulle part tant que l'écran du prix n'existe pas. Aucune coordonnée dans une adresse ni un paramètre de route.
+- **Tests** : la logique se teste avec un faux `LocationReader` et un faux widget de carte (`departureMapBuilderProvider`), sans carte native ni GPS.
+
 ## Traductions
 
 - Français seul (ADR 0057) : un seul fichier ARB dans `lib/l10n/` de chaque app, `app_fr.arb` (modèle). Configuration dans `l10n.yaml`. Aucun fichier `wo`, aucune bascule de langue.

@@ -67,5 +67,105 @@
         "type": "String"
       }
     }
+  },
+  "departureSectionLabel": "Départ",
+  "@departureSectionLabel": {
+    "description": "Libellé de la ligne du départ et du repère posé au centre de la carte."
+  },
+  "departureReading": "Recherche de votre position…",
+  "@departureReading": {
+    "description": "Ligne du départ pendant la lecture de la position du téléphone."
+  },
+  "departureFromPhone": "Position du téléphone",
+  "@departureFromPhone": {
+    "description": "Ligne du départ quand il vient de la position du téléphone."
+  },
+  "departureFromMap": "Point placé sur la carte",
+  "@departureFromMap": {
+    "description": "Ligne du départ quand le passager l'a placé en déplaçant la carte."
+  },
+  "departureUnset": "Placez le viseur sur votre point de départ.",
+  "@departureUnset": {
+    "description": "Ligne du départ tant qu'aucun départ n'est choisi."
+  },
+  "departureApproximate": "Position approximative. Déplacez la carte pour ajuster votre départ.",
+  "@departureApproximate": {
+    "description": "Indication quand le téléphone ne donne qu'une position approximative."
+  },
+  "departureConfirmHere": "Valider ce départ",
+  "@departureConfirmHere": {
+    "description": "Bouton qui retient le point sous le viseur comme départ."
+  },
+  "departureMyPosition": "Ma position",
+  "@departureMyPosition": {
+    "description": "Bouton qui relit la position du téléphone et recentre la carte."
+  },
+  "departureCrosshairSemantics": "Viseur de départ. Déplacez la carte pour placer le départ.",
+  "@departureCrosshairSemantics": {
+    "description": "Texte lu par le lecteur d'écran pour le viseur fixe."
+  },
+  "departureConsentTitle": "Utiliser votre position ?",
+  "@departureConsentTitle": {
+    "description": "Titre de l'explication affichée avant la demande d'autorisation du système."
+  },
+  "departureConsentBody": "FIDJU utilise votre position pour proposer votre point de départ et calculer le prix de votre course.",
+  "@departureConsentBody": {
+    "description": "Explication de l'usage de la position, avant la demande d'autorisation du système."
+  },
+  "departureConsentAccept": "Utiliser ma position",
+  "@departureConsentAccept": {
+    "description": "Bouton qui lance la demande d'autorisation du système."
+  },
+  "departureConsentDecline": "Placer le départ moi-même",
+  "@departureConsentDecline": {
+    "description": "Bouton qui refuse la position : le passager place le départ sur la carte."
+  },
+  "departureDeniedMessage": "La position n'est pas utilisée. Placez le viseur sur votre point de départ, ou touchez « Ma position » pour l'autoriser.",
+  "@departureDeniedMessage": {
+    "description": "Message quand le passager n'a pas autorisé la position."
+  },
+  "departureBlockedMessage": "La position est bloquée pour FIDJU. Placez le viseur sur votre point de départ, ou autorisez la position dans les réglages du téléphone.",
+  "@departureBlockedMessage": {
+    "description": "Message quand l'autorisation est refusée pour de bon."
+  },
+  "departureOpenSettings": "Ouvrir les réglages",
+  "@departureOpenSettings": {
+    "description": "Bouton qui ouvre les réglages de l'app."
+  },
+  "departureServiceOffMessage": "La localisation du téléphone est coupée. Placez le viseur sur votre point de départ, ou activez-la dans les réglages.",
+  "@departureServiceOffMessage": {
+    "description": "Message quand la localisation de l'appareil est coupée."
+  },
+  "departureOpenLocationSettings": "Activer la localisation",
+  "@departureOpenLocationSettings": {
+    "description": "Bouton qui ouvre les réglages de localisation du téléphone."
+  },
+  "departureFailedMessage": "Votre position n'a pas pu être lue. Placez le viseur sur votre point de départ, ou touchez « Ma position » pour réessayer.",
+  "@departureFailedMessage": {
+    "description": "Message quand la lecture de la position échoue (délai dépassé ou autre cause)."
+  },
+  "mapSemantics": "Carte de Ziguinchor",
+  "@mapSemantics": {
+    "description": "Texte lu par le lecteur d'écran pour la carte."
+  },
+  "mapAttribution": "© les contributeurs d'OpenStreetMap",
+  "@mapAttribution": {
+    "description": "Attribution des données de la carte (licence ODbL), toujours visible sur la carte."
+  },
+  "mapAttributionSemantics": "© les contributeurs d'OpenStreetMap. Ouvre la page des droits de la carte dans le navigateur.",
+  "@mapAttributionSemantics": {
+    "description": "Texte lu par le lecteur d'écran pour le lien d'attribution."
+  },
+  "mapAttributionOpenError": "Impossible d'ouvrir la page des droits de la carte.",
+  "@mapAttributionOpenError": {
+    "description": "Message quand le navigateur ne s'ouvre pas."
+  },
+  "mapUnavailable": "La carte ne peut pas s'afficher pour le moment. Vous pouvez quand même choisir un repère dans la liste.",
+  "@mapUnavailable": {
+    "description": "Message quand la carte ne peut pas démarrer (configuration ou style)."
+  },
+  "mapPartial": "Une partie de la carte ne s'affiche pas. Vérifiez votre connexion.",
+  "@mapPartial": {
+    "description": "Message quand des tuiles de la carte ne se chargent pas (hors connexion, zone jamais vue)."
   }
 }

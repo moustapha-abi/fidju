@@ -12,10 +12,13 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   flutter_riverpod: ^3.0.3
+  geolocator: ^14.0.0
   go_router: ">=14.0.0 <20.0.0"
   intl: any
+  maplibre: ^0.4.0
   path_provider: ^2.1.5
   riverpod_annotation: ^3.0.3
+  url_launcher: ^6.3.0
   fidju_shared:
     path: ../shared
 
