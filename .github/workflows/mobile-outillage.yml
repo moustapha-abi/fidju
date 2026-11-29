@@ -1,13 +1,16 @@
 name: Mobile — outillage
 
 # Lancé à la main (workflow_dispatch) pour les contributeurs qui n'ont ni Flutter
-# ni accès à pub.dev ni aux artefacts GitHub Actions. Deux actions sur une
+# ni accès à pub.dev ni aux artefacts GitHub Actions. Trois actions sur une
 # branche lot*/ ou tmp/ :
 #   dependances : flutter pub get dans mobile/shared, passager et chauffeur, puis
 #                 build_runner là où il est déclaré ; commit des pubspec.lock et
 #                 des fichiers générés.
 #   captures    : captures d'écran de mobile-captures.yml, commitées dans
 #                 docs/design/captures/<date>-<branche>/.
+#   captures-tests : flutter test --update-goldens sur les test/**/*_captures_test.dart
+#                 (mobile/scripts/captures-tests.sh) ; commit des PNG modifiés,
+#                 et d'eux seuls, sous docs/design/captures/.
 # Usage : mobile/README.md, section « Outillage ». Ne signe rien, ne publie rien,
 # n'utilise aucun secret. Le workflow doit être sur main pour être déclenchable.
 
@@ -19,11 +22,12 @@ on:
         type: string
         required: true
       action:
-        description: "dependances : pubspec.lock et code généré ; captures : captures d'écran"
+        description: "dependances : pubspec.lock et code généré ; captures : captures d'émulateur ; captures-tests : PNG des golden tests"
         type: choice
         options:
           - dependances
           - captures
+          - captures-tests
         required: true
 
 permissions: {}
@@ -245,6 +249,72 @@ jobs:
             push origin "HEAD:refs/heads/${BRANCHE}"
           {
             echo "Commit $(git rev-parse --short HEAD) poussé sur ${BRANCHE} : ${dossier}/ (${copiees} capture(s))."
+            echo
+            echo "Une poussée faite par ce workflow ne lance pas la CI de la pull request : voir mobile/README.md, section « Outillage »."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Captures des golden tests (vraies polices, vrais écrans) : les PNG sont
+  # produits par flutter test, sans émulateur.
+  captures-tests:
+    name: captures des golden tests
+    needs: controle
+    if: inputs.action == 'captures-tests'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Récupérer la branche
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.controle.outputs.sha }}
+
+      - name: Installer Flutter ${{ env.FLUTTER_VERSION }}
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+          pub-cache: true
+
+      # Un test en échec fait échouer l'étape : l'étape de commit ne tourne
+      # pas, rien n'est committé.
+      - name: Lancer les tests de capture
+        run: mobile/scripts/captures-tests.sh
+
+      # Ne committe que des PNG sous docs/design/captures/ ; toute autre
+      # modification fait échouer l'étape sans rien committer.
+      - name: Committer et pousser si quelque chose a changé
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCHE: ${{ inputs.branche }}
+        run: |
+          set -euo pipefail
+          changes="$(git status --porcelain --untracked-files=all | cut -c4-)"
+          if [ -z "$changes" ]; then
+            echo "Rien à changer : captures déjà à jour (ou aucun fichier *_captures_test.dart)." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          inattendus="$(printf '%s\n' "$changes" | grep -Ev '^docs/design/captures/([A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\.png$' || true)"
+          if [ -n "$inattendus" ]; then
+            echo "::error::Fichiers modifiés hors des PNG de docs/design/captures/, rien n'est committé :"
+            printf '%s\n' "$inattendus"
+            exit 1
+          fi
+          printf '%s\n' "$changes" | xargs -d '\n' git add -A --
+          git config user.name 'Moustapha'
+          git config user.email 'moustapha@africa.blue-interaction.com'
+          git commit -m "docs(design): captures des golden tests pour ${BRANCHE}"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${auth}"
+          # Pas de force : si la branche a avancé depuis le contrôle, la poussée
+          # est refusée et il faut relancer.
+          git -c http.https://github.com/.extraheader="AUTHORIZATION: basic ${auth}" \
+            push origin "HEAD:refs/heads/${BRANCHE}"
+          {
+            echo "Commit $(git rev-parse --short HEAD) poussé sur ${BRANCHE} :"
+            printf '%s\n' "$changes" | sed 's/^/- /'
             echo
             echo "Une poussée faite par ce workflow ne lance pas la CI de la pull request : voir mobile/README.md, section « Outillage »."
           } | tee -a "$GITHUB_STEP_SUMMARY"
