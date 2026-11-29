@@ -105,7 +105,7 @@ class RideRepository {
             + " AND e.to_status = 'TERMINEE' ORDER BY e.sequence DESC LIMIT 1) AS completed_at, cancelled_at,"
             + " cancelled_by_user_id, cancelled_by_role,"
             + " cancellation_reason, cancelled_from_status, final_price_xof, paid_at, last_payment_id,"
-            + " mobile_payment_deadline_at"
+            + " mobile_payment_deadline_at, anonymized_at"
             + " FROM fidju.rides";
 
     private static final String SELECT_RIDE = RIDE_COLUMNS + " WHERE id = :id";
@@ -695,7 +695,8 @@ class RideRepository {
                 cancellation(rs),
                 paid(rs),
                 rs.getObject("passenger_id", UUID.class),
-                instant(rs, "mobile_payment_deadline_at"));
+                instant(rs, "mobile_payment_deadline_at"),
+                instant(rs, "anonymized_at"));
     }
 
     /**

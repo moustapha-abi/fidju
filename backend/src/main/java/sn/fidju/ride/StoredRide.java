@@ -42,6 +42,9 @@ import sn.fidju.shared.GeoPoint;
  *     ou saisie par l'opérateur. Une course d'origine {@code APP} en a toujours un (contrainte
  *     {@code rides_passenger_app_ck}, garantie à la création par {@link #requestedByPassenger}). Jamais effacé par
  *     l'anonymisation
+ * @param anonymizedAt heure de l'anonymisation de la course (migration V37), {@code null} tant qu'elle n'est pas
+ *     anonymisée ; une fois renseignée, elle ne change plus. Une course anonymisée n'a plus de départ, d'arrivée, de
+ *     client ni de motif d'annulation (V38) ; elle garde ses montants, ses statuts et ses identifiants
  */
 record StoredRide(
         UUID id,
@@ -70,7 +73,8 @@ record StoredRide(
         Cancellation cancellation,
         Paid paid,
         UUID passengerId,
-        Instant mobilePaymentDeadlineAt) {
+        Instant mobilePaymentDeadlineAt,
+        Instant anonymizedAt) {
 
     StoredRide {
         Objects.requireNonNull(id, "id");
@@ -92,6 +96,71 @@ record StoredRide(
             throw new IllegalArgumentException(
                     "Échéance du paiement mobile réservée à une course terminée, prévue en paiement mobile, à montant dû non nul.");
         }
+    }
+
+    /** Course non anonymisée ({@code anonymizedAt} à {@code null}). */
+    StoredRide(
+            UUID id,
+            RideOrigin origin,
+            RideStatus status,
+            long version,
+            long revision,
+            UUID driverId,
+            UUID vehicleId,
+            UUID shiftId,
+            Place pickup,
+            Place dropoff,
+            UUID fareId,
+            long announcedPriceXof,
+            long discountXof,
+            long amountDueXof,
+            PaymentMethod paymentMethod,
+            Customer customer,
+            UUID priceEstimateId,
+            String driverNote,
+            Instant createdAt,
+            Instant acceptedAt,
+            Instant arrivedAt,
+            Instant startedAt,
+            Instant completedAt,
+            Cancellation cancellation,
+            Paid paid,
+            UUID passengerId,
+            Instant mobilePaymentDeadlineAt) {
+        this(
+                id,
+                origin,
+                status,
+                version,
+                revision,
+                driverId,
+                vehicleId,
+                shiftId,
+                pickup,
+                dropoff,
+                fareId,
+                announcedPriceXof,
+                discountXof,
+                amountDueXof,
+                paymentMethod,
+                customer,
+                priceEstimateId,
+                driverNote,
+                createdAt,
+                acceptedAt,
+                arrivedAt,
+                startedAt,
+                completedAt,
+                cancellation,
+                paid,
+                passengerId,
+                mobilePaymentDeadlineAt,
+                null);
+    }
+
+    /** Course anonymisée (V37) : sans départ, arrivée, client ni motif d'annulation. */
+    boolean isAnonymized() {
+        return anonymizedAt != null;
     }
 
     /** Course sans échéance du paiement mobile ({@code mobilePaymentDeadlineAt} à {@code null}). */
@@ -149,6 +218,7 @@ record StoredRide(
                 cancellation,
                 paid,
                 passengerId,
+                null,
                 null);
     }
 
@@ -517,7 +587,8 @@ record StoredRide(
                 null,
                 null,
                 passengerId,
-                mobilePaymentDeadlineAt);
+                mobilePaymentDeadlineAt,
+                anonymizedAt);
     }
 
     /**
@@ -608,7 +679,8 @@ record StoredRide(
                 null,
                 null,
                 passengerId,
-                mobilePaymentDeadlineAt);
+                mobilePaymentDeadlineAt,
+                anonymizedAt);
     }
 
     /**
@@ -651,7 +723,8 @@ record StoredRide(
                 cancellation,
                 paid,
                 passengerId,
-                mobilePaymentDeadlineAt);
+                mobilePaymentDeadlineAt,
+                anonymizedAt);
     }
 
     /**
@@ -695,7 +768,8 @@ record StoredRide(
                 kept,
                 paid,
                 passengerId,
-                mobilePaymentDeadlineAt);
+                mobilePaymentDeadlineAt,
+                anonymizedAt);
     }
 
     /**
@@ -739,7 +813,8 @@ record StoredRide(
                 null,
                 new Paid(null, 0L, now),
                 passengerId,
-                mobilePaymentDeadlineAt);
+                mobilePaymentDeadlineAt,
+                anonymizedAt);
     }
 
     /**
@@ -782,7 +857,8 @@ record StoredRide(
                 null,
                 new Paid(paymentId, finalPriceXof, now),
                 passengerId,
-                mobilePaymentDeadlineAt);
+                mobilePaymentDeadlineAt,
+                anonymizedAt);
     }
 
     private StoredRide moved(RideStatus status, Cancellation cancellation) {
@@ -817,7 +893,8 @@ record StoredRide(
                 cancellation,
                 paid,
                 passengerId,
-                mobilePaymentDeadlineAt);
+                mobilePaymentDeadlineAt,
+                anonymizedAt);
     }
 
     @Override
