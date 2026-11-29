@@ -96,10 +96,11 @@ ok "WAL courant archivé"
 etape "Dépôt"
 info="$("$sauvegarde" info --output=json 2>/dev/null)" || fatal "pgbackrest info en échec."
 types="$(jq -r '[.[0].backup[].type] | join(",")' <<<"$info" 2>/dev/null || true)"
-case ",$types," in
-  *,full,*,incr,* | *,incr,*,full,*) ok "sauvegardes présentes : ${types}" ;;
-  *) ko "sauvegardes attendues : full et incr (trouvé : ${types:-rien})" ;;
-esac
+if [[ ",$types," == *,full,* && ",$types," == *,incr,* ]]; then
+  ok "sauvegardes présentes : ${types}"
+else
+  ko "sauvegardes attendues : full et incr (trouvé : ${types:-rien})"
+fi
 if jq -e '[.. | objects | .cipher? // empty] | length > 0 and all(. == "aes-256-cbc")' <<<"$info" >/dev/null 2>&1; then
   ok "dépôt chiffré : aes-256-cbc"
 else
