@@ -193,7 +193,7 @@ describe('Paramètres de suivi', () => {
       expect(note).toContain('cadence hors service');
       expect(note).toContain('seuil de déplacement hors service');
       expect(note).toContain('obligatoires, mais sans effet pendant le pilote');
-      expect(note).toContain('collecte hors service est suspendue');
+      expect(note).toContain("n'envoient aucune position hors service");
     });
 
     it('jamais saisi (404 TRACKING_SETTINGS_NOT_SET) : état explicite, formulaire vide, aucune valeur préremplie', async () => {

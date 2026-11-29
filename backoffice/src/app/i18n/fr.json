@@ -665,11 +665,11 @@
     }
   },
   "trackingSettings": {
-    "intro": "Cadences d'envoi des positions par les téléphones des tricycles, heures d'ouverture, seuil de déplacement hors service, délai de la tablette silencieuse et taille maximale d'un lot. Le gestionnaire de flotte les consulte\u00a0; seul l'administrateur les saisit. Aucune valeur n'est fixée d'avance.",
-    "pilotNote": "Les heures d'ouverture, la cadence hors service et le seuil de déplacement hors service sont obligatoires, mais sans effet pendant le pilote : la collecte hors service est suspendue.",
+    "intro": "Cadences d'envoi des positions par les téléphones des tricycles, heures d'ouverture, seuil de déplacement hors service, délai de la tablette silencieuse et taille maximale d'un envoi de positions. Le gestionnaire de flotte les consulte\u00a0; seul l'administrateur les saisit.",
+    "pilotNote": "Les heures d'ouverture, la cadence hors service et le seuil de déplacement hors service sont obligatoires, mais sans effet pendant le pilote : les téléphones n'envoient aucune position hors service.",
     "loading": "Chargement des paramètres…",
     "readOnly": "Lecture seule : seul l'administrateur modifie ces paramètres.",
-    "noEffect": "Obligatoire, sans effet pendant le pilote.",
+    "noEffect": "Sans effet pendant le pilote.",
     "noEffectShort": "Sans effet pendant le pilote",
     "current": {
       "title": "Paramètres en vigueur"
@@ -678,7 +678,7 @@
       "title": "Paramètres jamais saisis",
       "text": "Aucun paramètre de suivi n'a encore été saisi, et aucune valeur n'est fixée d'avance. Tant qu'ils ne le sont pas :",
       "effectCadence": "sans cadence en service, l'application du chauffeur ne mesure ni n'envoie aucune position, même pendant un service ouvert ; les véhicules n'ont pas de nouvelle position dans « Flotte en direct » ;",
-      "effectBatch": "sans taille maximale d'un lot, le serveur n'accepte pas l'envoi des positions ; les téléphones gardent leurs points et les renvoient après la saisie ;",
+      "effectBatch": "sans taille maximale d'un envoi, le serveur n'accepte pas l'envoi des positions ; les téléphones gardent leurs positions et les renvoient après la saisie ;",
       "effectSilent": "sans délai de la tablette silencieuse, aucune alerte « tablette silencieuse » n'est créée."
     },
     "cadences": {
@@ -709,19 +709,19 @@
       },
       "silent": {
         "label": "Délai de la tablette silencieuse",
-        "help": "Durée sans position pendant un service, au-delà de laquelle l'alerte « tablette silencieuse » est créée.",
+        "help": "Durée sans position reçue de la tablette (le téléphone du tricycle) pendant un service, au-delà de laquelle l'alerte « tablette silencieuse » est créée.",
         "unit": "secondes",
         "display": "{{value}} s"
       },
       "batch": {
         "label": "Taille maximale d'un lot",
-        "help": "Nombre maximal de points de position acceptés dans un seul envoi.",
+        "help": "Nombre maximal de positions que le serveur accepte en un seul envoi.",
         "unit": "points",
         "display": "{{value}} points"
       },
       "movement": {
         "label": "Seuil de déplacement hors service",
-        "help": "Déplacement, par rapport au point de référence, au-delà duquel l'alerte de circulation hors service est créée.",
+        "help": "Distance au-delà de laquelle un tricycle hors service qui bouge déclenche une alerte.",
         "unit": "mètres",
         "display": "{{value}} m"
       }
@@ -753,8 +753,8 @@
     "form": {
       "titleFirst": "Saisir les paramètres",
       "title": "Modifier les paramètres",
-      "format": "Chaque valeur est un nombre entier d'au moins 1, sans décimale ni espace ; le contrat ne fixe aucune valeur maximale ni aucun ordre entre les cadences. Les heures s'écrivent sur 24\u00a0heures, avec deux chiffres pour les heures et pour les minutes (de 00:00 à 23:59). Les cinq réglages (cadences, heures d'ouverture, seuil hors service, délai de la tablette silencieuse, taille d'un lot) sont enregistrés ensemble.",
-      "effect": "Les nouvelles valeurs s'appliquent aux téléphones dès leur prochain envoi ou leur prochaine lecture de la configuration, sans réinstallation, et au serveur dès l'enregistrement. L'enregistrement est journalisé à votre nom.",
+      "format": "Saisissez des nombres entiers, au moins égaux à 1, sans ordre imposé entre les cadences. Les heures s'écrivent sur 24 h, par exemple 06:30.",
+      "effect": "Les cinq réglages sont enregistrés ensemble. Les nouvelles valeurs s'appliquent aux téléphones dès leur prochain envoi ou leur prochaine mise à jour de la configuration, sans réinstallation, et au serveur dès l'enregistrement. L'enregistrement est journalisé à votre nom.",
       "submit": "Enregistrer les paramètres",
       "emptyHint": "Renseignez toutes les valeurs et au moins un créneau complet pour pouvoir enregistrer.",
       "unchangedHint": "Modifiez une valeur pour pouvoir enregistrer.",
@@ -762,7 +762,7 @@
       "serverRefusedHours": "Le serveur a refusé les heures d'ouverture. Vérifiez-les, puis réessayez."
     },
     "notice": {
-      "saved": "Paramètres enregistrés. Ils s'appliquent aux téléphones dès leur prochain envoi ou leur prochaine lecture de la configuration.",
+      "saved": "Paramètres enregistrés. Ils s'appliquent aux téléphones dès leur prochain envoi ou leur prochaine mise à jour de la configuration.",
       "replayed": "Cette saisie avait déjà été enregistrée. Les paramètres en vigueur ont été relus : vérifiez-les ci-dessous."
     },
     "errors": {
