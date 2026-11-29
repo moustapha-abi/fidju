@@ -1,0 +1,57 @@
+# Variante Object Storage de l'extension de sauvegarde : le dépôt pgBackRest est un conteneur S3
+# (OVHcloud Object Storage) au lieu du volume local. À charger APRÈS compose.sauvegarde.yaml :
+#   -f compose.yaml -f compose.sauvegarde.yaml -f compose.sauvegarde-s3.yaml
+# PRÉPARÉ, PAS ACTIVÉ, et sans valeur réelle : le conteneur, l'utilisateur S3 et ses clés sont des gestes
+# humains (docs/backlog/actions/L0-H6-serveur-ovh.md, section 5). Le choix du dépôt de la recette
+# (local ou Object Storage) est une question ouverte.
+#
+# Variables (.env, sans secret) : FIDJU_BACKUP_S3_ENDPOINT, FIDJU_BACKUP_S3_REGION, FIDJU_BACKUP_S3_BUCKET
+# obligatoires ; FIDJU_BACKUP_S3_URI_STYLE (host ou path) facultative.
+# Secrets Docker (fichiers de FIDJU_SECRETS_DIR, créés par un humain) :
+#   pgbackrest_s3_key, pgbackrest_s3_key_secret
+#
+# Conséquence à faire relire par l'agent `conformite` : le réseau `donnees` n'a pas d'accès à Internet ;
+# la base et la restauration rejoignent `sortant` pour joindre Object Storage. La phrase de chiffrement
+# garde les données illisibles pour le fournisseur, mais la base peut désormais sortir sur Internet.
+
+x-s3-environnement: &s3-environnement
+  FIDJU_BACKUP_REPO_TYPE: s3
+  FIDJU_BACKUP_S3_ENDPOINT: ${FIDJU_BACKUP_S3_ENDPOINT:?FIDJU_BACKUP_S3_ENDPOINT manquant (point d'accès Object Storage)}
+  FIDJU_BACKUP_S3_REGION: ${FIDJU_BACKUP_S3_REGION:?FIDJU_BACKUP_S3_REGION manquant}
+  FIDJU_BACKUP_S3_BUCKET: ${FIDJU_BACKUP_S3_BUCKET:?FIDJU_BACKUP_S3_BUCKET manquant}
+  FIDJU_BACKUP_S3_URI_STYLE: ${FIDJU_BACKUP_S3_URI_STYLE:-}
+  FIDJU_BACKUP_S3_KEY_FILE: /run/secrets/pgbackrest_s3_key
+  FIDJU_BACKUP_S3_KEY_SECRET_FILE: /run/secrets/pgbackrest_s3_key_secret
+
+name: fidju-recette
+
+services:
+  postgres:
+    environment: *s3-environnement
+    secrets:
+      - pgbackrest_s3_key
+      - pgbackrest_s3_key_secret
+    networks:
+      - sortant
+
+  postgres-restauration:
+    environment: *s3-environnement
+    secrets:
+      - pgbackrest_s3_key
+      - pgbackrest_s3_key_secret
+    networks:
+      - sortant
+
+  postgres-reprise:
+    environment: *s3-environnement
+    secrets:
+      - pgbackrest_s3_key
+      - pgbackrest_s3_key_secret
+    networks:
+      - sortant
+
+secrets:
+  pgbackrest_s3_key:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/pgbackrest_s3_key
+  pgbackrest_s3_key_secret:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/pgbackrest_s3_key_secret

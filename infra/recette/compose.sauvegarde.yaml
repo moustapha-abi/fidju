@@ -1,0 +1,103 @@
+# Extension de la pile de recette : sauvegardes PostgreSQL par pgBackRest (L1-OPS-01).
+#
+# PRÉPARÉE, PAS ACTIVÉE : deployer.sh et le workflow « Recette » ne chargent que compose.yaml. Ce fichier
+# s'ajoute par un geste humain (-f compose.yaml -f compose.sauvegarde.yaml, ou COMPOSE_FILE) une fois
+# les secrets posés ; la marche à suivre est dans infra/runbooks/sauvegarde-restauration.md.
+# Dépôt local (posix) par défaut ; le dépôt Object Storage s'ajoute avec compose.sauvegarde-s3.yaml.
+# Le choix entre les deux est une question ouverte (docs/backlog/actions/L0-H6-serveur-ovh.md, section 5).
+#
+# Variables, lues dans .env pour l'interpolation seulement :
+#   FIDJU_BACKUP_RETENTION_DAYS   obligatoire, jours de conservation (30 : politique publiée, M6 à confirmer)
+# Secret Docker (fichier du dossier FIDJU_SECRETS_DIR, créé par un humain, jamais dans le dépôt) :
+#   pgbackrest_cipher_pass        phrase de chiffrement, aussi rangée hors du serveur
+#
+# Le bloc `command` répète celui de compose.yaml (une liste de `command` ne se fusionne pas) : toute
+# modification de l'un se reporte dans l'autre.
+
+name: fidju-recette
+
+services:
+  # Le volume du dépôt est créé par root : remis à l'utilisateur postgres avant le démarrage de la base.
+  postgres-depot:
+    image: timescale/timescaledb-ha:pg17.11-ts2.30.2@sha256:b286f9a93a551db170f79af2c7f8e1db5e49e200337322f92c9443810e173cc3
+    user: root
+    entrypoint: ["/bin/bash", "-c", "chown postgres:postgres /var/lib/pgbackrest && chmod 0750 /var/lib/pgbackrest"]
+    network_mode: none
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - pgbackrest-repo:/var/lib/pgbackrest
+
+  postgres:
+    command:
+      - postgres
+      - -c
+      - timescaledb.telemetry_level=off
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=bash /opt/fidju/pgbackrest/pgbackrest.sh archive-push %p
+    environment:
+      FIDJU_BACKUP_RETENTION_DAYS: ${FIDJU_BACKUP_RETENTION_DAYS:?FIDJU_BACKUP_RETENTION_DAYS manquant (jours de conservation des sauvegardes)}
+      FIDJU_BACKUP_CIPHER_PASS_FILE: /run/secrets/pgbackrest_cipher_pass
+      FIDJU_BACKUP_REPO_TYPE: posix
+      FIDJU_BACKUP_STANZA: fidju
+    secrets:
+      - pgbackrest_cipher_pass
+    depends_on:
+      postgres-depot:
+        condition: service_completed_successfully
+    volumes:
+      - pgbackrest-repo:/var/lib/pgbackrest
+      - ./postgres/initdb/200-pgbackrest.sh:/docker-entrypoint-initdb.d/200-pgbackrest.sh:ro
+      - ./postgres/pgbackrest-env.sh:/opt/fidju/pgbackrest/pgbackrest-env.sh:ro
+      - ./postgres/pgbackrest.sh:/opt/fidju/pgbackrest/pgbackrest.sh:ro
+
+  # Restauration d'essai (profil `restauration`) : voir infra/runbooks/sauvegarde-restauration.md.
+  postgres-restauration:
+    image: timescale/timescaledb-ha:pg17.11-ts2.30.2@sha256:b286f9a93a551db170f79af2c7f8e1db5e49e200337322f92c9443810e173cc3
+    profiles: ["restauration"]
+    user: postgres
+    entrypoint: ["/bin/bash", "/opt/fidju/pgbackrest/restaurer-pgbackrest.sh"]
+    environment:
+      FIDJU_BACKUP_RETENTION_DAYS: ${FIDJU_BACKUP_RETENTION_DAYS:?FIDJU_BACKUP_RETENTION_DAYS manquant}
+      FIDJU_BACKUP_CIPHER_PASS_FILE: /run/secrets/pgbackrest_cipher_pass
+      FIDJU_BACKUP_REPO_TYPE: posix
+      FIDJU_BACKUP_STANZA: fidju
+    secrets:
+      - pgbackrest_cipher_pass
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - pgbackrest-repo:/var/lib/pgbackrest:ro
+      - ./postgres/pgbackrest-env.sh:/opt/fidju/pgbackrest/pgbackrest-env.sh:ro
+      - ./postgres/restaurer-pgbackrest.sh:/opt/fidju/pgbackrest/restaurer-pgbackrest.sh:ro
+
+  # Restauration sur place du volume de la base, la base arrêtée (profil `reprise`).
+  postgres-reprise:
+    image: timescale/timescaledb-ha:pg17.11-ts2.30.2@sha256:b286f9a93a551db170f79af2c7f8e1db5e49e200337322f92c9443810e173cc3
+    profiles: ["reprise"]
+    user: postgres
+    entrypoint: ["/bin/bash", "/opt/fidju/pgbackrest/restaurer-pgbackrest.sh"]
+    environment:
+      FIDJU_BACKUP_RETENTION_DAYS: ${FIDJU_BACKUP_RETENTION_DAYS:?FIDJU_BACKUP_RETENTION_DAYS manquant}
+      FIDJU_BACKUP_CIPHER_PASS_FILE: /run/secrets/pgbackrest_cipher_pass
+      FIDJU_BACKUP_REPO_TYPE: posix
+      FIDJU_BACKUP_STANZA: fidju
+    secrets:
+      - pgbackrest_cipher_pass
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - postgres-data:/home/postgres/pgdata
+      - pgbackrest-repo:/var/lib/pgbackrest:ro
+      - ./postgres/pgbackrest-env.sh:/opt/fidju/pgbackrest/pgbackrest-env.sh:ro
+      - ./postgres/restaurer-pgbackrest.sh:/opt/fidju/pgbackrest/restaurer-pgbackrest.sh:ro
+
+volumes:
+  pgbackrest-repo:
+
+secrets:
+  pgbackrest_cipher_pass:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/pgbackrest_cipher_pass
