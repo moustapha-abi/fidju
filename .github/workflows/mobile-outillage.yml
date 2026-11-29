@@ -278,10 +278,24 @@ jobs:
           cache: true
           pub-cache: true
 
+      # Le script vient de main (comme le workflow), pas de la branche cible,
+      # qui peut ne pas encore le contenir. Copié hors du dépôt : il ne peut
+      # pas apparaître dans le commit.
+      - name: Récupérer le script depuis main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw' \
+            "repos/${REPO}/contents/mobile/scripts/captures-tests.sh?ref=${GITHUB_SHA}" \
+            > "$RUNNER_TEMP/captures-tests.sh"
+          chmod +x "$RUNNER_TEMP/captures-tests.sh"
+
       # Un test en échec fait échouer l'étape : l'étape de commit ne tourne
       # pas, rien n'est committé.
       - name: Lancer les tests de capture
-        run: mobile/scripts/captures-tests.sh
+        run: '"$RUNNER_TEMP/captures-tests.sh"'
 
       # Ne committe que des PNG sous docs/design/captures/ ; toute autre
       # modification fait échouer l'étape sans rien committer.
