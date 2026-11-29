@@ -54,6 +54,13 @@ fidju_backup_env() {
     return 1
   fi
 
+  # L'image timescaledb-ha fixe PGBACKREST_CONFIG vers son propre fichier
+  # (/home/postgres/pgdata/backup/pgbackrest.conf), absent ici : pgBackRest refuse alors toute
+  # commande (erreur 055). Aucun fichier de configuration n'est lu : seules les variables ci-dessous
+  # comptent, sans réglage hérité de l'image.
+  unset PGBACKREST_CONFIG_PATH PGBACKREST_CONFIG_INCLUDE_PATH
+  export PGBACKREST_CONFIG=/dev/null
+
   export PGBACKREST_STANZA="${FIDJU_BACKUP_STANZA:-fidju}"
   if [ -n "${FIDJU_BACKUP_PGDATA:-${PGDATA:-}}" ]; then
     export PGBACKREST_PG1_PATH="${FIDJU_BACKUP_PGDATA:-$PGDATA}"
