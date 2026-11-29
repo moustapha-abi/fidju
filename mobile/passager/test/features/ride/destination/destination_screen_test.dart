@@ -279,8 +279,17 @@ void main() {
 
       await type(tester, 'marche');
       expect(tester.takeException(), isNull);
+      // À 130 %, la carte et le départ repoussent les résultats sous le pli : la liste défile jusqu'à eux.
+      await tester.scrollUntilVisible(
+        tile('marche-saint-maur'),
+        100,
+        scrollable: find.descendant(
+          of: find.byKey(const ValueKey<String>('destination-list')),
+          matching: find.byType(Scrollable),
+        ),
+      );
       expect(tile('marche-saint-maur'), findsOneWidget);
-      for (final Element row in find.byType(InkWell).evaluate()) {
+      for (final Element row in rows().evaluate()) {
         expect(tester.getSize(find.byWidget(row.widget)).height, greaterThanOrEqualTo(48));
       }
 
