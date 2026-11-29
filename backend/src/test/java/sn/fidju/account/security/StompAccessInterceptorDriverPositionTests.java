@@ -169,7 +169,6 @@ class StompAccessInterceptorDriverPositionTests {
         "/topic/rides/0192b6f0-7777-7000-8000-000000000007/driver-position/autre",
         "/topic/rides/0192b6f0-7777-7000-8000-000000000007/driver-positions",
         "/topic/rides/0192b6f0-7777-7000-8000-000000000007/driver-position*",
-        "/topic/rides/0192b6f0-7777-7000-8000-000000000007/status",
         "/topic/rides/*/driver-position",
         "/topic/rides/0192b6f0-7777-7000-8000-000000000007"
     })

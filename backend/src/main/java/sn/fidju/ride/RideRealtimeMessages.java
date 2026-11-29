@@ -33,8 +33,16 @@ import sn.fidju.shared.RealtimePublisher;
  * course hélée ({@code setRideDropoff}, {@code changes = ["dropoff"]}). Il fait avancer {@code revision}, pas
  * {@code version}.
  *
- * <p>Pas encore : {@code PAYMENT_TIMEOUT} (échéance du paiement mobile, L1-PAY-02) ; destination {@code /topic/rides/{rideId}/status}
- * et ses vues par abonné.
+ * <p>Les deux types sont aussi publiés sur {@code /topic/rides/{rideId}/status} ({@code websocket.md}, section 3.4),
+ * dans la <strong>vue du back-office seule</strong> : même message que sur {@code /topic/fleet/rides} (mêmes
+ * {@code type}, {@code messageId}, {@code revision} et {@code data}), envoyé une fois sur les deux destinations. Seuls
+ * {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} peuvent s'y abonner (contrôle d'accès STOMP) : aucun
+ * message n'est donc remis à une session passager ou chauffeur. Les vues du passager et du chauffeur (minimisation de
+ * la section 3.4, ADR 0069), le filtrage par catégorie de session et les messages {@code PAYMENT_*} viendront avec le
+ * premier écran mobile qui les consomme.
+ *
+ * <p>Pas encore : {@code PAYMENT_TIMEOUT} (échéance du paiement mobile, L1-PAY-02) ; {@code pickupEtaSeconds} en
+ * {@code RIDE_UPDATED}.
  */
 @Component
 class RideRealtimeMessages {
@@ -46,6 +54,9 @@ class RideRealtimeMessages {
 
     static final String RIDE_UPDATED = "RIDE_UPDATED";
 
+    /** Statut de la course, vue du back-office seule pour l'instant ({@code websocket.md}, section 3.4). */
+    private static final String RIDE_STATUS = "/topic/rides/%s/status";
+
     private static final String SYSTEM_ROLE = "SYSTEM";
 
     private final RealtimePublisher publisher;
@@ -54,6 +65,19 @@ class RideRealtimeMessages {
     RideRealtimeMessages(RealtimePublisher publisher, FleetService fleet) {
         this.publisher = publisher;
         this.fleet = fleet;
+    }
+
+    /** Destination STOMP du statut de la course {@code rideId}. */
+    static String statusDestination(UUID rideId) {
+        return RIDE_STATUS.formatted(rideId);
+    }
+
+    /**
+     * Destinations d'un message de course : les courses en direct du back-office et le statut de la course. Un seul
+     * message (même {@code messageId}) est envoyé sur les deux, avec la vue du back-office.
+     */
+    private static List<String> destinations(UUID rideId) {
+        return List.of(FLEET_RIDES, statusDestination(rideId));
     }
 
     /**
@@ -77,7 +101,7 @@ class RideRealtimeMessages {
                         : new ActorView(event.actor().userId(), event.actor().role().name(), null),
                 event.occurredAt(),
                 view);
-        publisher.publishAfterCommit(FLEET_RIDES, RIDE_STATUS_CHANGED, data);
+        publisher.publishAfterCommit(destinations(event.rideId()), RIDE_STATUS_CHANGED, data);
     }
 
     /**
@@ -91,7 +115,7 @@ class RideRealtimeMessages {
                 ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
         RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
         publisher.publishAfterCommit(
-                FLEET_RIDES,
+                destinations(ride.id()),
                 RIDE_UPDATED,
                 new RideUpdatedData(ride.id(), ride.version(), ride.revision(), changes, view));
     }
