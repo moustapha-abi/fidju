@@ -40,7 +40,7 @@ Conséquence : le dossier Wave doit partir **au plus tard le vendredi 4 décembr
 
 ## 4. Gestes regroupés en un seul message à M. THIAM
 
-Un seul message remplace ceux des fiches du 13 novembre (section 4) et du 19 novembre (section 6). Il couvre Wave (urgent) et Orange Money (lot 2, sans échéance avant le 22 décembre).
+Un seul message remplace ceux des fiches du 13 novembre (section 4) et du 19 novembre (section 6). Il couvre Wave (dossier au plus tard le 4 décembre) et Orange Money. L'intégration Orange Money est au lot 2, mais la demande part dès maintenant pour couvrir le délai d'activation (ADR 0032, décision ; option A de la fiche du 19 novembre).
 
 > Bonjour Christian,
 >
@@ -51,7 +51,7 @@ Un seul message remplace ceux des fiches du 13 novembre (section 4) et du 19 nov
 > - Sur le portail Wave Business : extrait RCCM de moins de 3 mois, NINEA, statuts, ta pièce d'identité, justificatif du siège et RIB de la société. Scans en couleur, pages entières, même nom « KANUUREN SUARL » partout : Wave refuse surtout les dossiers illisibles.
 > - Une fois le compte validé : n'ajoute aucune adresse IP dans la section développeur et ne crée aucune clé d'API sans nous. Wave ne permet pas de revenir en arrière sur ces deux réglages. Ne communique aucun code ni mot de passe, ni à nous ni par téléphone.
 >
-> **2. Orange Money, sans urgence (après les fêtes).** L'abonnement se fait en boutique Orange : lors d'un passage à la boutique de Ziguinchor, avec les mêmes pièces, demande l'ouverture d'un compte marchand Orange Money et l'offre « Web Payment / M Payment ». Je t'enverrai les questions à leur poser.
+> **2. Orange Money, dès que possible, le même jour si tu peux.** L'abonnement se fait en boutique Orange : passe à la boutique de Ziguinchor avec les mêmes pièces et demande l'ouverture d'un compte marchand Orange Money au nom de Kanuuren SUARL, puis l'offre « Web Payment / M Payment ». L'activation prend plusieurs semaines : il faut la lancer maintenant pour que les accès soient prêts au début de l'intégration. Je t'envoie les questions à leur poser ; ne saisis aucun code ni mot de passe reçu ailleurs que dans le portail qu'ils t'indiqueront.
 >
 > Dis-moi simplement « dossier Wave déposé » avec la date quand c'est fait.
 >
