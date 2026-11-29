@@ -477,6 +477,73 @@ class RideAnonymizedReadApiIntegrationTests {
         assertAnonymizedForm(ride);
     }
 
+    // ---------------------------------------------------------------- journal et cas limite du chauffeur
+
+    @Test
+    void theCancellationEventOfAnAnonymizedRideHasNoReasonNorPositionForBackOfficePassengerAndDriver() throws Exception {
+        UUID assignedCancelled = seed("OPERATEUR", "ANNULEE", null, true, true, true, true, true);
+        assertThat(task().anonymize().rides()).isEqualTo(1);
+        for (UUID id : List.of(appCancelled, operatorCancelled, assignedCancelled)) {
+            insertCancellationEvent(id);
+        }
+
+        for (String role : List.of("OPERATOR", "FLEET_MANAGER", "SUPPORT")) {
+            for (UUID id : List.of(appCancelled, operatorCancelled, assignedCancelled)) {
+                assertCancellationEvent(
+                        body(as(UUID.randomUUID(), role, get(RIDES + "/" + id + "/events")).andExpect(status().isOk())));
+            }
+        }
+        assertCancellationEvent(
+                body(as(passenger, "PASSENGER", get(RIDES + "/" + appCancelled + "/events")).andExpect(status().isOk())));
+        assertCancellationEvent(
+                body(as(driver, "DRIVER", get(RIDES + "/" + assignedCancelled + "/events")).andExpect(status().isOk())));
+    }
+
+    @ParameterizedTest(name = "course opérateur anonymisée {0}, attribuée au chauffeur")
+    @ValueSource(strings = {"ACCEPTEE", "SUR_PLACE"})
+    void aDriverNeverSeesTheNumberOrNameOfAnAnonymizedOperatorRideEvenWhereHeNormallyWould(String status)
+            throws Exception {
+        UUID id = seed("OPERATEUR", status, null, true, true, false, true, false);
+        assertThat(task().anonymize().rides()).isEqualTo(1);
+
+        JsonNode ride = body(as(driver, "DRIVER", get(RIDES + "/" + id)).andExpect(status().isOk()));
+        assertAnonymizedForm(ride);
+        assertThat(ride.path("status").asText()).isEqualTo(status);
+        assertThat(ride.path("passenger").path("phoneNumber").isNull()).isTrue();
+        assertThat(ride.path("passenger").path("displayName").isNull()).isTrue();
+
+        JsonNode listed = items(body(as(driver, "DRIVER", get(RIDES).param("limit", "50")).andExpect(status().isOk())))
+                .stream()
+                .filter(item -> item.path("id").asText().equals(id.toString()))
+                .findFirst()
+                .orElseThrow();
+        assertAnonymizedForm(listed);
+        assertThat(listed.path("passenger").path("phoneNumber").isNull()).isTrue();
+        assertThat(listed.path("passenger").path("displayName").isNull()).isTrue();
+    }
+
+    private void insertCancellationEvent(UUID rideId) {
+        jdbc.update(
+                "INSERT INTO fidju.ride_events (id, ride_id, sequence, from_status, to_status, actor_user_id,"
+                        + " actor_role, occurred_at, recorded_at) VALUES (?, ?, 1, 'RECHERCHE', 'ANNULEE', ?, 'OPERATOR',"
+                        + " ?::timestamptz, ?::timestamptz)",
+                UUID.randomUUID(),
+                rideId,
+                UUID.randomUUID(),
+                "2025-10-30T08:05:00Z",
+                "2025-10-30T08:05:00Z");
+    }
+
+    private static void assertCancellationEvent(JsonNode page) {
+        List<JsonNode> events = items(page);
+        assertThat(events).hasSize(1);
+        JsonNode event = events.get(0);
+        assertThat(event.path("toStatus").asText()).isEqualTo("ANNULEE");
+        assertThat(event.has("reason") && event.path("reason").isNull()).as("reason null").isTrue();
+        assertThat(event.has("position") && event.path("position").isNull()).as("position null").isTrue();
+        assertThat(event.toString()).doesNotContain(REASON);
+    }
+
     // ---------------------------------------------------------------- outils
 
     /** Forme d'une course anonymisée (contrat 3.12.0, schéma {@code Ride}, « Course anonymisée »). */
