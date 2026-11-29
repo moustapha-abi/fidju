@@ -25,6 +25,12 @@ class PositionException extends RuntimeException {
         return new PositionException(PositionErrorCode.VALIDATION_ERROR, field, detail);
     }
 
+    /** Aucun {@code updateTrackingSettings} n'a jamais réussi. */
+    static PositionException settingsNotSet() {
+        return new PositionException(
+                PositionErrorCode.TRACKING_SETTINGS_NOT_SET, "Les paramètres de suivi n'ont jamais été saisis.");
+    }
+
     PositionErrorCode code() {
         return code;
     }
