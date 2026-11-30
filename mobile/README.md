@@ -293,6 +293,29 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
   l'app désigne par `isProtected` (ADR 0061, point 3 : l'app passager n'en désigne
   aucune avant « Commander » ; l'app chauffeur protège tout sauf « /connexion »).
 
+### Connexion du passager (L1-ACC-01, partie 4)
+
+- Écran `/connexion` (`mobile/passager/lib/features/auth/`) : numéro (+221 fixe, 9
+  chiffres), puis code SMS, sur une seule route à deux étapes. Il s'ouvre par
+  `requireSession(context, ref, returnTo: …)`, que « Commander » appellera : sans
+  session, l'écran s'ouvre et ramène à la route d'origine après la connexion.
+  Aucun écran actuel n'y mène (ADR 0061 : destination et prix sans compte).
+- Le numéro et le code ne sont jamais journalisés ni gardés : la clé d'idempotence de
+  `requestOtp` reste en mémoire le temps d'une tentative ; `verifyOtp` n'en porte pas.
+  Aucune de ces deux routes n'entre dans la file locale (ADR 0014).
+- Sous le champ du numéro : le texte d'information et le lien « Politique de confidentialité »
+  (`https://fidju.sn/confidentialite`, ouvert dans le navigateur du système), ADR 0067.
+  Pendant un blocage du numéro, le code saisi est effacé et « Renvoyer le code » n'est pas
+  proposé : un nouveau code ne lève pas le blocage (contrat, `requestOtp`).
+- Au démarrage, l'app affiche un écran d'attente neutre, sans contenu local, tant que
+  `sessionControllerProvider` lit le stockage sécurisé.
+- La configuration Keycloak est lue dans `main()` (`KeycloakConfig.fromEnvironment`,
+  client `fidju-passenger-app`) ; `tokenRefresherProvider` et `sessionEnderProvider`
+  sont branchés dans `passengerSessionOverrides`.
+- Règle pour les prochaines missions : tout appel authentifié passe par
+  `SessionRequestRunner.run`, avec `apiClientProvider` (qui lit le jeton par
+  `SessionAccessTokenSource`). Aucun appel authentifié n'existe encore côté passager.
+
 ## Carte et localisation (ADR 0068)
 
 App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pour le départ, `destination/` pour la destination). Le départ est la position du téléphone, modifiable en déplaçant la carte sous un viseur fixe ; sans position (refus, localisation coupée, délai dépassé), la carte s'ouvre sur le centre-ville et le passager place le départ lui-même. Le départ est gardé en mémoire par `departureProvider`, pour l'écran du prix.

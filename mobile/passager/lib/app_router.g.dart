@@ -13,7 +13,8 @@ part of 'app_router.dart';
 /// Seules les routes déclarées ici existent : toute autre adresse ramène à
 /// l'accueil. Les liens profonds du système sont ignorés
 /// (`acceptPlatformLinks` reste à faux, voir [createFidjuRouter]). Les gardes
-/// de session sont ajoutées par la partie « session et jetons » du socle.
+/// de session ne protègent aucune route avant « Commander » (ADR 0061, point 3) :
+/// la connexion (`/connexion`) s'ouvre par `requireSession`.
 
 @ProviderFor(appRouter)
 const appRouterProvider = AppRouterProvider._();
@@ -23,7 +24,8 @@ const appRouterProvider = AppRouterProvider._();
 /// Seules les routes déclarées ici existent : toute autre adresse ramène à
 /// l'accueil. Les liens profonds du système sont ignorés
 /// (`acceptPlatformLinks` reste à faux, voir [createFidjuRouter]). Les gardes
-/// de session sont ajoutées par la partie « session et jetons » du socle.
+/// de session ne protègent aucune route avant « Commander » (ADR 0061, point 3) :
+/// la connexion (`/connexion`) s'ouvre par `requireSession`.
 
 final class AppRouterProvider
     extends $FunctionalProvider<GoRouter, GoRouter, GoRouter>
@@ -33,7 +35,8 @@ final class AppRouterProvider
   /// Seules les routes déclarées ici existent : toute autre adresse ramène à
   /// l'accueil. Les liens profonds du système sont ignorés
   /// (`acceptPlatformLinks` reste à faux, voir [createFidjuRouter]). Les gardes
-  /// de session sont ajoutées par la partie « session et jetons » du socle.
+  /// de session ne protègent aucune route avant « Commander » (ADR 0061, point 3) :
+  /// la connexion (`/connexion`) s'ouvre par `requireSession`.
   const AppRouterProvider._()
     : super(
         from: null,
@@ -67,4 +70,4 @@ final class AppRouterProvider
   }
 }
 
-String _$appRouterHash() => r'265608f81e59766522e407295bdc78452244b68c';
+String _$appRouterHash() => r'0496deaf36791e6ad929f7f4a283a0f8f730c87c';

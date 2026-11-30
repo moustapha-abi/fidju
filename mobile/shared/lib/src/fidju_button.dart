@@ -20,6 +20,7 @@ class FidjuButton extends StatelessWidget {
     this.variant = FidjuButtonVariant.primary,
     this.icon,
     this.disabledReason,
+    this.busy = false,
   }) : assert(label != ''),
        assert(onPressed != null || (disabledReason != null && disabledReason != ''));
 
@@ -28,6 +29,10 @@ class FidjuButton extends StatelessWidget {
   final FidjuButtonVariant variant;
   final IconData? icon;
   final String? disabledReason;
+
+  /// Action en cours : le bouton est désactivé et un anneau jaune (charte, section 8)
+  /// précède la raison, qui dit ce qui se passe. Ignoré si [onPressed] n'est pas nul.
+  final bool busy;
 
   static const Color _transparent = Color(0x00000000);
 
@@ -91,7 +96,26 @@ class FidjuButton extends StatelessWidget {
         ),
         if (disabled) ...[
           const SizedBox(height: FidjuSpacing.sm),
-          Text(disabledReason!, style: FidjuTypography.of(context).bodySmall),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (busy) ...[
+                // Disque noir : garde l'anneau jaune identifiable (contraste > 3).
+                ExcludeSemantics(child: Container(
+                  padding: const EdgeInsets.all(FidjuSpacing.xs),
+                  decoration: const BoxDecoration(color: FidjuColors.black, shape: BoxShape.circle),
+                  child: const SizedBox.square(dimension: 20, child: CircularProgressIndicator(
+                    color: FidjuColors.yellow, backgroundColor: FidjuColors.black, strokeWidth: 3,
+                  )),
+                )),
+                const SizedBox(width: FidjuSpacing.sm),
+              ],
+              Flexible(child: Text(
+                disabledReason!, textAlign: TextAlign.center,
+                style: FidjuTypography.of(context).bodySmall,
+              )),
+            ],
+          ),
         ],
       ],
     );

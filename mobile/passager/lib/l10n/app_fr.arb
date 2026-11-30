@@ -168,6 +168,224 @@
   "@mapPartial": {
     "description": "Message quand des tuiles de la carte ne se chargent pas (hors connexion, zone jamais vue)."
   },
+  "loginPhoneTitle": "Votre numéro",
+  "@loginPhoneTitle": {
+    "description": "Titre de l’écran de saisie du numéro de téléphone (connexion du passager)."
+  },
+  "loginPhoneIntro": "Nous vous envoyons un code par SMS pour vous connecter. Le SMS arrive de « Fidju ».",
+  "@loginPhoneIntro": {
+    "description": "Phrase sous le titre de l’écran du numéro."
+  },
+  "loginPhoneLabel": "Numéro de téléphone",
+  "@loginPhoneLabel": {
+    "description": "Libellé du champ du numéro, au-dessus du champ."
+  },
+  "loginPhoneHint": "77 123 45 67",
+  "@loginPhoneHint": {
+    "description": "Exemple de numéro dans le champ vide (9 chiffres, sans le préfixe +221 déjà affiché)."
+  },
+  "loginSendCode": "Recevoir le code",
+  "@loginSendCode": {
+    "description": "Bouton principal de l’écran du numéro."
+  },
+  "loginSending": "Envoi en cours…",
+  "@loginSending": {
+    "description": "Raison affichée sous le bouton désactivé pendant l’envoi de la demande de code."
+  },
+  "loginCodeTitle": "Votre code",
+  "@loginCodeTitle": {
+    "description": "Titre de l’écran de saisie du code reçu par SMS."
+  },
+  "loginCodeSentTo": "Code envoyé au {phone}",
+  "@loginCodeSentTo": {
+    "description": "Rappel du numéro (masqué sauf les deux derniers chiffres) sous le titre de l’écran du code.",
+    "placeholders": {
+      "phone": {
+        "type": "String",
+        "example": "+221 •• ••• •• 67"
+      }
+    }
+  },
+  "loginCodeSentToSemantics": "Code envoyé au numéro se terminant par {digits}",
+  "@loginCodeSentToSemantics": {
+    "description": "Version lue par les lecteurs d’écran du rappel du numéro masqué.",
+    "placeholders": {
+      "digits": {
+        "type": "String",
+        "example": "67"
+      }
+    }
+  },
+  "loginCodeLabel": "Code reçu par SMS",
+  "@loginCodeLabel": {
+    "description": "Libellé du champ du code."
+  },
+  "loginCodeHint": "Saisissez le code",
+  "@loginCodeHint": {
+    "description": "Texte du champ du code quand il est vide."
+  },
+  "loginSubmit": "Se connecter",
+  "@loginSubmit": {
+    "description": "Bouton principal de l’écran du code."
+  },
+  "loginVerifying": "Vérification en cours…",
+  "@loginVerifying": {
+    "description": "Raison affichée sous le bouton désactivé pendant la vérification du code."
+  },
+  "loginResend": "Renvoyer le code",
+  "@loginResend": {
+    "description": "Lien pour demander un nouveau code, actif à l’heure de renvoi."
+  },
+  "loginResendIn": "Vous pourrez demander un nouveau code dans {time}.",
+  "@loginResendIn": {
+    "description": "Raison affichée sous le lien « Renvoyer le code » tant que le délai n’est pas écoulé.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "0 min 42 s"
+      }
+    }
+  },
+  "loginChangeNumber": "Changer de numéro",
+  "@loginChangeNumber": {
+    "description": "Lien pour revenir à la saisie du numéro."
+  },
+  "loginAskNewCode": "Demander un nouveau code",
+  "@loginAskNewCode": {
+    "description": "Bouton affiché quand le code a expiré."
+  },
+  "loginErrorInvalidPhone": "Ce numéro n’est pas valide. Saisissez 9 chiffres, par exemple 77 123 45 67.",
+  "@loginErrorInvalidPhone": {
+    "description": "Erreur sous le champ du numéro."
+  },
+  "loginErrorOtpInvalid": "Ce code est incorrect. Saisissez-le de nouveau.",
+  "@loginErrorOtpInvalid": {
+    "description": "Erreur sous le champ du code (code incorrect)."
+  },
+  "loginErrorOtpExpired": "Ce code a expiré. Demandez un nouveau code.",
+  "@loginErrorOtpExpired": {
+    "description": "Erreur quand le code n’est plus valable."
+  },
+  "loginErrorOtpLocked": "Trop d’essais. La saisie est bloquée, réessayez dans {time}.",
+  "@loginErrorOtpLocked": {
+    "description": "Erreur quand le numéro est bloqué, avec le temps restant.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "4 min"
+      }
+    }
+  },
+  "loginErrorOtpLockedUnknown": "Trop d’essais. La saisie est bloquée, réessayez plus tard.",
+  "@loginErrorOtpLockedUnknown": {
+    "description": "Erreur quand le numéro est bloqué, durée inconnue."
+  },
+  "loginErrorRateLimited": "Trop de demandes. Réessayez dans {time}.",
+  "@loginErrorRateLimited": {
+    "description": "Erreur quand une limite de demandes est atteinte, avec le temps restant.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "1 min"
+      }
+    }
+  },
+  "loginErrorRateLimitedUnknown": "Trop de demandes. Réessayez dans quelques instants.",
+  "@loginErrorRateLimitedUnknown": {
+    "description": "Erreur quand une limite de demandes est atteinte, durée inconnue."
+  },
+  "loginErrorResendTooSoon": "Un code vient d’être envoyé. Attendez {time} avant d’en demander un nouveau.",
+  "@loginErrorResendTooSoon": {
+    "description": "Erreur d’un renvoi trop tôt, avec le temps restant.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "30 s"
+      }
+    }
+  },
+  "loginErrorResendTooSoonUnknown": "Un code vient d’être envoyé. Attendez un peu avant d’en demander un nouveau.",
+  "@loginErrorResendTooSoonUnknown": {
+    "description": "Erreur d’un renvoi trop tôt, durée inconnue."
+  },
+  "loginErrorAccountDisabled": "Ce compte est désactivé. Contactez le support FIDJU.",
+  "@loginErrorAccountDisabled": {
+    "description": "Erreur d’un compte désactivé."
+  },
+  "loginErrorServiceUnavailable": "Le service est momentanément indisponible. Réessayez dans un instant.",
+  "@loginErrorServiceUnavailable": {
+    "description": "Erreur d’un fournisseur SMS ou d’un serveur en panne ; ne dit rien sur le numéro."
+  },
+  "loginErrorOffline": "Vérifiez votre réseau, puis réessayez.",
+  "@loginErrorOffline": {
+    "description": "Erreur quand aucun réseau n’est disponible ; rien n’est mis en file."
+  },
+  "loginOfflineBanner": "Pas de réseau. Le code ne peut pas être envoyé.",
+  "@loginOfflineBanner": {
+    "description": "Bandeau affiché quand aucun réseau n’est disponible au moment de demander le code."
+  },
+  "loginErrorSessionFailed": "La session n’a pas pu être ouverte sur ce téléphone. Réessayez.",
+  "@loginErrorSessionFailed": {
+    "description": "Erreur quand les jetons reçus ne peuvent pas être gardés sur l’appareil."
+  },
+  "loginErrorGeneric": "Une erreur est survenue. Réessayez.",
+  "@loginErrorGeneric": {
+    "description": "Erreur sans cause connue."
+  },
+  "startupLoading": "Chargement…",
+  "@startupLoading": {
+    "description": "Texte de l’écran d’attente neutre affiché pendant la lecture de la session au démarrage, avant tout contenu."
+  },
+  "loginOfflineBannerVerify": "Pas de réseau. Le code ne peut pas être vérifié.",
+  "@loginOfflineBannerVerify": {
+    "description": "Bandeau affiché quand aucun réseau n’est disponible au moment de vérifier le code."
+  },
+  "loginPhoneSemanticsLabel": "Numéro de téléphone, 9 chiffres après +221",
+  "@loginPhoneSemanticsLabel": {
+    "description": "Libellé lu par le lecteur d’écran pour le champ du numéro : le préfixe +221 est fixe."
+  },
+  "durationSeconds": "{seconds, plural, =1{{seconds} seconde} other{{seconds} secondes}}",
+  "@durationSeconds": {
+    "description": "Durée en secondes, espace insécable entre le nombre et l’unité.",
+    "placeholders": {
+      "seconds": {
+        "type": "int",
+        "example": "42"
+      }
+    }
+  },
+  "durationMinutes": "{minutes, plural, =1{{minutes} minute} other{{minutes} minutes}}",
+  "@durationMinutes": {
+    "description": "Durée en minutes, espace insécable entre le nombre et l’unité.",
+    "placeholders": {
+      "minutes": {
+        "type": "int",
+        "example": "15"
+      }
+    }
+  },
+  "durationJoin": "{minutes} et {seconds}",
+  "@durationJoin": {
+    "description": "Réunit les minutes et les secondes d’une durée.",
+    "placeholders": {
+      "minutes": {
+        "type": "String",
+        "example": "1 minute"
+      },
+      "seconds": {
+        "type": "String",
+        "example": "30 secondes"
+      }
+    }
+  },
+  "loginPrivacyNotice": "Votre numéro sert à vous connecter et à suivre vos courses. Kanuuren SUARL, exploitant de FIDJU, en est responsable.",
+  "@loginPrivacyNotice": {
+    "description": "Information du passager sous le champ du numéro, au moment de la collecte (T1) ; texte décidé par le titulaire le 22 novembre 2026."
+  },
+  "loginPrivacyLink": "Politique de confidentialité",
+  "@loginPrivacyLink": {
+    "description": "Lien vers la politique de confidentialité, ouvert dans le navigateur du système."
+  },
   "priceTitle": "Prix et paiement",
   "@priceTitle": {
     "description": "Titre de l'écran du prix et du paiement."
