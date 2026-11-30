@@ -37,11 +37,14 @@ class PriceScreen extends ConsumerWidget {
     final List<Widget> content = <Widget>[
       Align(
         alignment: AlignmentDirectional.centerStart,
-        child: FidjuButton(
-          label: l10n.destinationBack,
-          icon: Icons.arrow_back,
-          variant: FidjuButtonVariant.link,
-          onPressed: () => _backToDestination(context),
+        // Largeur du contenu seulement : le bouton se cale à gauche au lieu de remplir la ligne.
+        child: IntrinsicWidth(
+          child: FidjuButton(
+            label: l10n.destinationBack,
+            icon: Icons.arrow_back,
+            variant: FidjuButtonVariant.link,
+            onPressed: () => _backToDestination(context),
+          ),
         ),
       ),
       Semantics(
@@ -457,7 +460,8 @@ class _FailureView extends StatelessWidget {
 
 /// Bouton « Commander le tricycle », inactif dans cette partie : l'envoi de la
 /// commande vient dans la suite de L1-RID-01. [reason] dit ce qui manque quand
-/// c'est le passager qui peut y remédier (prix, mode de paiement).
+/// c'est le passager qui peut y remédier (prix, mode de paiement) ; elle est
+/// écrite au corps de texte de la charte (15 sp, adaptable à la taille du système).
 class _OrderButton extends StatelessWidget {
   const _OrderButton({required this.label, required this.reason});
 
@@ -466,32 +470,41 @@ class _OrderButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final TextTheme text = FidjuTypography.of(context);
     final String? why = reason;
-    if (why != null) {
-      return FidjuButton(label: label, onPressed: null, disabledReason: why);
-    }
-    // Rien que le passager puisse faire : bouton inactif, sans raison à afficher.
-    return Semantics(
-      button: true,
-      enabled: false,
-      label: label,
-      excludeSemantics: true,
-      child: Container(
-        constraints: BoxConstraints(minHeight: FidjuMetrics.buttonHeight(context)),
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(
-          horizontal: FidjuSpacing.xl,
-          vertical: FidjuSpacing.md,
-        ),
-        decoration: BoxDecoration(
-          color: FidjuColors.gray200,
-          borderRadius: BorderRadius.circular(FidjuRadii.button),
-        ),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: FidjuTypography.of(context).labelLarge!.copyWith(color: FidjuColors.gray600),
-        ),
+    return MergeSemantics(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Semantics(
+            button: true,
+            enabled: false,
+            label: label,
+            excludeSemantics: true,
+            child: Container(
+              constraints: BoxConstraints(minHeight: FidjuMetrics.buttonHeight(context)),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(
+                horizontal: FidjuSpacing.xl,
+                vertical: FidjuSpacing.md,
+              ),
+              decoration: BoxDecoration(
+                color: FidjuColors.gray200,
+                borderRadius: BorderRadius.circular(FidjuRadii.button),
+              ),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: text.labelLarge!.copyWith(color: FidjuColors.gray600),
+              ),
+            ),
+          ),
+          if (why != null) ...<Widget>[
+            const SizedBox(height: FidjuSpacing.sm),
+            Text(why, style: text.bodyMedium),
+          ],
+        ],
       ),
     );
   }

@@ -205,7 +205,7 @@
   "@priceLoading": {
     "description": "Texte du chargement de l'estimation."
   },
-  "priceOfflineMessage": "Vous n'avez pas de réseau. Le prix ne peut pas être calculé sans connexion : réessayez dès que le réseau revient.",
+  "priceOfflineMessage": "Vous n'avez pas de réseau. Le prix ne peut pas être calculé sans connexion : réessayez dès que le réseau revient.",
   "@priceOfflineMessage": {
     "description": "Message quand l'appareil n'atteint pas le serveur."
   },

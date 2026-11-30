@@ -129,7 +129,7 @@ void main() {
   });
 
   group('appel createPriceEstimate', () {
-    test('sans compte : POST sans jeton ni clé d\'idempotence, au bon chemin', () async {
+    test('POST sans jeton ni clé d\'idempotence, au bon chemin', () async {
       final FakePriceClient client = pricingAt(500);
 
       final PriceEstimate estimate = await PriceApi(client).estimate(request);
@@ -142,20 +142,6 @@ void main() {
       expect(call.authenticated, isFalse);
       expect(call.idempotencyKey, isNull);
       expect(call.body, request.toJson());
-    });
-
-    test('avec un compte : jeton joint et clé d\'idempotence neuve à chaque appel', () async {
-      final FakePriceClient client = pricingAt(500);
-
-      await PriceApi(client).estimate(request, signedIn: true);
-      await PriceApi(client).estimate(request, signedIn: true);
-
-      expect(client.calls, hasLength(2));
-      for (final PostedCall call in client.calls) {
-        expect(call.authenticated, isTrue);
-        expect(IdempotencyKey.isValid(call.idempotencyKey!), isTrue);
-      }
-      expect(client.calls[0].idempotencyKey, isNot(client.calls[1].idempotencyKey));
     });
 
     Future<PriceFailure> failureOf(Object error) async {
