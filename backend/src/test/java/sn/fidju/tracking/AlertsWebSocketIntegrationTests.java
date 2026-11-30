@@ -61,6 +61,7 @@ import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestMaintenanceDueAlerts;
 import sn.fidju.TestTablets;
+import sn.fidju.TestTrackingSettings;
 import sn.fidju.account.Role;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
@@ -97,10 +98,7 @@ import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
 @SpringBootTest(
         webEnvironment = WebEnvironment.RANDOM_PORT,
         properties = {
-            "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
-            // Valeurs de test, pas des valeurs décidées (comme SilentTabletIntegrationTests).
-            "fidju.tracking.max-batch-size=10",
-            "fidju.tracking.silent-tablet-threshold-seconds=300"
+            "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER
         })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
@@ -176,6 +174,7 @@ class AlertsWebSocketIntegrationTests {
     @BeforeEach
     void aSilentVehicle() {
         emptyTables();
+        TestTrackingSettings.set(10, 300);
         now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         jdbc.update("INSERT INTO fidju.vehicles (id, plate_number, fleet_number, model, seat_capacity, odometer_km,"
                 + " status, created_at) VALUES (?, 'ZG-RT-ALR', '4', 'Modèle fictif', 3, 1000, 'ACTIVE', now())", V1);
@@ -228,6 +227,7 @@ class AlertsWebSocketIntegrationTests {
     }
 
     private void emptyTables() {
+        TestTrackingSettings.clear();
         TestMaintenanceDueAlerts.awaitDeliveries(jdbc);
         jdbc.update("DELETE FROM fidju.alerts WHERE vehicle_id = ? OR driver_id = ?", V1, DRIVER);
         // Une zone de service laissée par une autre classe ferait naître des alertes OUT_OF_ZONE (L1-TRK-03) :

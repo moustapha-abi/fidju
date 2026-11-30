@@ -355,3 +355,21 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Journal des paramètres de suivi (updateTrackingSettings, L1-TRK-01, V50). Même règle que
+-- safety_escalation_settings_changes : une modification est écrite une fois et jamais modifiée ni supprimée ; fidju_app
+-- garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE. La durée de conservation n'est pas fixée et aucune purge
+-- n'existe. tracking_settings, elle, reste modifiable par fidju_app (le cœur y remplace l'ensemble des paramètres), sans
+-- DELETE ni TRUNCATE : supprimer la ligne rendrait le 404 TRACKING_SETTINGS_NOT_SET sans trace au journal.
+--
+-- Le retrait dépend de l'existence des tables, absentes d'une base migrée jusqu'à une version antérieure à V50.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".tracking_settings_changes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".tracking_settings_changes FROM fidju_app;
+    END IF;
+    IF to_regclass('"${flyway:defaultSchema}".tracking_settings') IS NOT NULL THEN
+        REVOKE DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".tracking_settings FROM fidju_app;
+    END IF;
+END
+$$;

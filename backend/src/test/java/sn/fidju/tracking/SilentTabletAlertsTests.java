@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -50,14 +51,22 @@ class SilentTabletAlertsTests {
     private final IdGenerator ids = mock(IdGenerator.class);
     private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     private final AlertMessages messages = mock(AlertMessages.class);
+    private final TrackingSettingsStore settings = mock(TrackingSettingsStore.class);
+
+    /** Délai saisi dans les paramètres de suivi ({@code null} : jamais saisis). */
+    private void thresholdEntered(Integer thresholdSeconds) {
+        when(settings.silentTabletThreshold())
+                .thenReturn(Optional.ofNullable(thresholdSeconds).map(Duration::ofSeconds));
+    }
 
     private SilentTabletAlerts detector(Integer thresholdSeconds) {
+        thresholdEntered(thresholdSeconds);
         when(ids.newId()).thenReturn(ALERT);
         return new SilentTabletAlerts(
                 shifts,
                 positions,
                 alerts,
-                new TrackingProperties(null, thresholdSeconds),
+                settings,
                 ids,
                 Clock.fixed(NOW, ZoneOffset.UTC),
                 transactionManager,
@@ -231,6 +240,40 @@ class SilentTabletAlertsTests {
         assertThat(detector(120).detect()).isZero();
 
         verify(alerts, never()).insertTabletSilent(any());
+    }
+
+    /** Paramètres jamais saisis : aucune alerte, même pour un service ouvert sans aucune position depuis des jours. */
+    @Test
+    void withoutEnteredSettingsASilentShiftRaisesNoAlert() {
+        openShiftStartedSecondsAgo(10 * 24 * 3600);
+        SilentTabletAlerts detector = detector(null);
+
+        assertThat(detector.detect()).isZero();
+
+        verify(alerts, never()).insertTabletSilent(any());
+    }
+
+    /** Délai saisi : l'alerte naît au-delà de ce délai ; une nouvelle valeur vaut dès la vérification suivante. */
+    @Test
+    void theEnteredThresholdDecidesAndAChangeAppliesFromTheNextCheck() {
+        openShiftStartedSecondsAgo(3600);
+        Instant lastReceived = NOW.minusSeconds(200);
+        when(positions.lastReceivedOfShift(VEHICLE, SHIFT, NOW.minusSeconds(3600)))
+                .thenReturn(Optional.of(lastReceived));
+        when(positions.findLatestOfShift(any(), any(), any())).thenReturn(Optional.empty());
+        when(alerts.insertTabletSilent(any())).thenReturn(true);
+        SilentTabletAlerts detector = detector(null);
+
+        // Jamais saisis : rien.
+        assertThat(detector.detect()).isZero();
+        // Délai saisi à 300 s : 200 s de silence ne suffisent pas.
+        thresholdEntered(300);
+        assertThat(detector.detect()).isZero();
+        // Délai ramené à 120 s : 200 s de silence dépassent le délai, dès la vérification suivante.
+        thresholdEntered(120);
+        assertThat(detector.detect()).isEqualTo(1);
+
+        verify(alerts, times(1)).insertTabletSilent(any());
     }
 
     @Test

@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import sn.fidju.shared.GeoPoint;
@@ -36,8 +37,12 @@ class PositionQueriesImplTests {
     private final PositionRepository repository = mock(PositionRepository.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
+    private final TrackingSettingsStore settings = mock(TrackingSettingsStore.class);
+
     private PositionQueriesImpl queries(Integer thresholdSeconds) {
-        return new PositionQueriesImpl(repository, new TrackingProperties(10, thresholdSeconds), clock);
+        when(settings.silentTabletThreshold())
+                .thenReturn(Optional.ofNullable(thresholdSeconds).map(Duration::ofSeconds));
+        return new PositionQueriesImpl(repository, settings, clock);
     }
 
     @Test

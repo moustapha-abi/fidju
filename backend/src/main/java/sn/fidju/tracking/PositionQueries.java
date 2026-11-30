@@ -28,7 +28,7 @@ public interface PositionQueries {
      * jamais retenue. L'ordre n'est pas défini. Lu dans la transaction de l'appelant s'il y en a une.
      *
      * <p><strong>Ancienneté</strong> (décision du product owner titulaire du 21 novembre 2026, option B) : quand le
-     * délai « tablette silencieuse » est fixé ({@code fidju.tracking.silent-tablet-threshold-seconds}), un service dont
+     * délai « tablette silencieuse » est fixé ({@code silentTabletThresholdSeconds} des paramètres de suivi), un service dont
      * la dernière position en service a été <strong>reçue</strong> par le serveur il y a plus que ce délai est absent du
      * résultat. Même seuil, même horloge et même borne que l'alerte « tablette silencieuse » (ADR 0015, point 6), mais
      * pas la même référence : l'alerte prend le maximum des heures de réception du service, le filtre prend l'heure de

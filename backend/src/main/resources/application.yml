@@ -245,16 +245,8 @@ fidju:
       global-limit: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_LIMIT:}
       global-window: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_WINDOW:}
   tracking:
-    # Nombre maximal de points par lot de positions (submitPositions, maxBatchSize du contrat, L1-TRK-01). Pas de valeur
-    # par défaut : la valeur reste à fixer par le product owner. Vide, le cœur démarre (avertissement) mais tout envoi
-    # de positions échoue en erreur serveur, sans rien écrire. Entier d'au moins 1. Seul le profil dev fixe une valeur
-    # d'essai.
-    max-batch-size: ${FIDJU_TRACKING_MAX_BATCH_SIZE:}
-    # Délai sans position reçue pendant un service, en secondes, au-delà duquel l'alerte « tablette silencieuse » est
-    # créée (TrackingSettings.silentTabletThresholdSeconds du contrat, L1-TRK-02). Pas de valeur par défaut : la valeur
-    # reste à fixer par le product owner (issue #202, question 1). Vide, le cœur démarre (avertissement) mais aucune
-    # alerte n'est créée. Entier d'au moins 1. Seul le profil dev fixe une valeur d'essai.
-    silent-tablet-threshold-seconds: ${FIDJU_TRACKING_SILENT_TABLET_THRESHOLD_SECONDS:}
+    # La taille maximale d'un lot et le délai de la tablette silencieuse ne sont plus configurés ici : ils viennent des
+    # paramètres de suivi saisis par un administrateur (updateTrackingSettings, table tracking_settings), sans valeur de repli.
     # Conservation des points bruts en service (table vehicle_positions, on_duty = true ;
     # sn.fidju.tracking.InServicePositionPurge) : 3 mois après la mesure, fixé par l'ADR 0022 (option A), valeur par
     # défaut dans InServicePositionRetentionProperties. Limite calculée en UTC, comme l'anonymisation des courses.

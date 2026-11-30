@@ -3,6 +3,8 @@ package sn.fidju.tracking;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -20,17 +22,16 @@ import org.springframework.test.web.servlet.MockMvc;
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
+import sn.fidju.TestTrackingSettings;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
 /**
- * Sans taille maximale de lot configurée (aucune valeur par défaut hors du profil {@code dev}) : le cœur démarre, mais un
- * envoi de positions échoue en erreur serveur, sans rien écrire ni mémoriser ; aucune valeur n'est inventée.
+ * Sans paramètres de suivi saisis (aucune valeur par défaut, aucune configuration de repli) : un envoi de positions
+ * échoue en erreur serveur, sans rien écrire ni mémoriser ; aucune valeur n'est inventée. Une fois les paramètres
+ * saisis, le même lot, rejoué avec la même clé d'idempotence (rien n'ayant été mémorisé), est accepté.
  */
-@SpringBootTest(properties = {
-    "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
-    "fidju.tracking.max-batch-size="
-})
+@SpringBootTest(properties = "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER)
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
 class PositionWithoutBatchSizeIntegrationTests {
@@ -46,6 +47,7 @@ class PositionWithoutBatchSizeIntegrationTests {
 
     @AfterEach
     void emptyTables() {
+        TestTrackingSettings.clear();
         jdbc.update("DELETE FROM fidju.vehicle_positions");
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
@@ -60,7 +62,7 @@ class PositionWithoutBatchSizeIntegrationTests {
     }
 
     @Test
-    void submittingPositionsFailsWithoutWritingAnything() {
+    void submittingPositionsFailsWithoutWritingAnythingThenSucceedsOnceSettingsAreEntered() throws Exception {
         UUID driver = UUID.randomUUID();
         UUID shift = UUID.randomUUID();
         jdbc.update("INSERT INTO fidju.vehicles (id, plate_number, model, seat_capacity, odometer_km, status,"
@@ -72,18 +74,32 @@ class PositionWithoutBatchSizeIntegrationTests {
         String body = "{\"shiftId\":\"" + shift + "\",\"points\":[{\"recordedAt\":\"" + recordedAt
                 + "\",\"point\":{\"lat\":1,\"lng\":2},\"source\":\"TABLET\"}]}";
 
+        TestTrackingSettings.clear();
+        String key = UUID.randomUUID().toString();
         assertThatThrownBy(() -> mvc.perform(post("/api/v1/tracking/positions")
                         .header(HttpHeaders.AUTHORIZATION,
                                 TestTokens.driverOn(TABLET).subject(driver.toString()).bearer())
-                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body)))
                 .rootCause()
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("fidju.tracking.max-batch-size");
+                .hasMessageContaining("Paramètres de suivi jamais saisis");
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.vehicle_positions", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.tracking_idempotent_requests", Integer.class))
                 .isZero();
+
+        // Paramètres saisis : le lot que la tablette garde et renvoie (même clé) est accepté.
+        TestTrackingSettings.set(5);
+        mvc.perform(post("/api/v1/tracking/positions")
+                        .header(HttpHeaders.AUTHORIZATION,
+                                TestTokens.driverOn(TABLET).subject(driver.toString()).bearer())
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acceptedCount").value(1))
+                .andExpect(jsonPath("$.reportingIntervals.idleSeconds").value(11));
     }
 }

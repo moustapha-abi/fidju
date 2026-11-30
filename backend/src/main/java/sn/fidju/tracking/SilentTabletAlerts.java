@@ -31,7 +31,7 @@ import sn.fidju.tracking.PositionRepository.LatestPosition;
  * le serveur</strong> d'une position de ce service ({@code received_at}, ADR 0015, point 6 : l'heure de réception fait
  * foi pour ce délai, pas l'heure de mesure de l'appareil) ; s'il n'y a encore aucune position de ce service, c'est
  * l'<strong>ouverture du service</strong> ({@code startedAt}, heure de réception du serveur). Quand l'heure du cœur
- * ({@link Clock}) dépasse strictement cette référence de plus de {@code fidju.tracking.silent-tablet-threshold-seconds},
+ * ({@link Clock}) dépasse strictement cette référence de plus de {@code silentTabletThresholdSeconds} des paramètres de suivi saisis,
  * une alerte {@link AlertType#TABLET_SILENT} {@link AlertStatus#OPEN} est créée, avec le véhicule, le chauffeur et le
  * service, et la dernière position <strong>du service en cours</strong> ({@link PositionRepository#findLatestOfShift} :
  * position en service rattachée à ce service ; ADR 0011 : jamais une position hors service). Décision du product owner
@@ -135,7 +135,7 @@ class SilentTabletAlerts {
     private final ShiftQueries shifts;
     private final PositionRepository positions;
     private final AlertRepository alerts;
-    private final TrackingProperties properties;
+    private final TrackingSettingsStore settings;
     private final IdGenerator ids;
     private final Clock clock;
     private final TransactionTemplate transaction;
@@ -145,7 +145,7 @@ class SilentTabletAlerts {
             ShiftQueries shifts,
             PositionRepository positions,
             AlertRepository alerts,
-            TrackingProperties properties,
+            TrackingSettingsStore settings,
             IdGenerator ids,
             Clock clock,
             PlatformTransactionManager transactionManager,
@@ -153,7 +153,7 @@ class SilentTabletAlerts {
         this.shifts = shifts;
         this.positions = positions;
         this.alerts = alerts;
-        this.properties = properties;
+        this.settings = settings;
         this.ids = ids;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
@@ -172,7 +172,7 @@ class SilentTabletAlerts {
      * @return nombre d'alertes créées
      */
     int detect() {
-        Optional<Duration> threshold = properties.silentTabletThreshold();
+        Optional<Duration> threshold = settings.silentTabletThreshold();
         if (threshold.isEmpty()) {
             return 0;
         }

@@ -15,27 +15,27 @@ import sn.fidju.shared.GeoPoint;
  * Implémentation de l'API publique {@link PositionQueries}, sur le dépôt interne des positions.
  *
  * <p><strong>Ancienneté</strong> (décision du product owner titulaire du 21 novembre 2026, question Q2 de la PR #364,
- * option B) : quand {@code fidju.tracking.silent-tablet-threshold-seconds} est fixé, un service dont la dernière position
+ * option B) : quand le délai de la tablette silencieuse est saisi ({@code silentTabletThresholdSeconds} des paramètres de suivi), un service dont la dernière position
  * en service a été reçue par le serveur il y a <strong>plus</strong> que ce délai est écarté (strictement plus que le
  * délai, comme {@link SilentTabletAlerts#isSilent} ; exactement le délai reste retenu). La référence diffère pourtant
  * de celle de l'alerte : l'alerte prend le maximum de {@code received_at} du service, le filtre le {@code received_at}
  * de la dernière position <em>mesurée</em>. Le filtre n'est jamais plus permissif que l'alerte (même seuil, même
  * horloge, même borne) et il est plus strict quand la dernière position mesurée est arrivée avant une position plus
- * ancienne. Même source de seuil ({@link TrackingProperties#silentTabletThreshold()}),
+ * ancienne. Même source de seuil ({@link TrackingSettingsStore#silentTabletThreshold()}, lu à chaque appel),
  * même horloge du cœur et même heure, la <strong>réception</strong> ({@code received_at}, ADR 0015, point 6), pas
- * l'heure de mesure de l'appareil, qui peut être fausse ou en retard après une coupure. Sans seuil fixé, aucun filtre
+ * l'heure de mesure de l'appareil, qui peut être fausse ou en retard après une coupure. Sans seuil saisi, aucun filtre
  * et aucune valeur par défaut n'est inventée.
  */
 @Component
 class PositionQueriesImpl implements PositionQueries {
 
     private final PositionRepository positions;
-    private final TrackingProperties properties;
+    private final TrackingSettingsStore settings;
     private final Clock clock;
 
-    PositionQueriesImpl(PositionRepository positions, TrackingProperties properties, Clock clock) {
+    PositionQueriesImpl(PositionRepository positions, TrackingSettingsStore settings, Clock clock) {
         this.positions = positions;
-        this.properties = properties;
+        this.settings = settings;
         this.clock = clock;
     }
 
@@ -52,7 +52,7 @@ class PositionQueriesImpl implements PositionQueries {
 
     /** Réception la plus ancienne encore acceptée ; nulle sans seuil fixé (aucun filtre). */
     private Instant receivedNotBefore() {
-        return properties.silentTabletThreshold()
+        return settings.silentTabletThreshold()
                 .map(threshold -> receivedNotBefore(clock.instant().truncatedTo(ChronoUnit.MILLIS), threshold))
                 .orElse(null);
     }
