@@ -11,6 +11,7 @@ import {
   REALTIME_TIMING,
   RealtimeEnvelope,
   RealtimeService,
+  RIDE_REFUSALS_LIMIT,
   rideStatusTopic,
 } from './realtime.service';
 import {
@@ -667,6 +668,200 @@ describe('RealtimeService', () => {
       last().connected();
       expect(Array.from(last().subscriptions.keys())).toEqual([FLEET_RIDES_TOPIC]);
       expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+    });
+
+    describe('refus tardif, après le délai d’essai de 3 s (réseau lent)', () => {
+      function keys(): string[] {
+        return Array.from(last().subscriptions.keys());
+      }
+
+      it('seule la course est écartée : la session reprend, la liste reste en direct', () => {
+        setup();
+        watch(FLEET_RIDES_TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        watch(TOPIC);
+        vi.advanceTimersByTime(3_000);
+
+        last().refuse('FORBIDDEN');
+
+        expect(service.modeOf(TOPIC)()).toBe('fallback');
+        expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+        vi.advanceTimersByTime(1_000);
+        expect(clients).toHaveLength(2);
+        last().connected();
+        expect(keys()).toEqual([FLEET_RIDES_TOPIC]);
+        expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+        vi.advanceTimersByTime(60_000);
+        expect(clients).toHaveLength(2);
+      });
+
+      it('refus d’une destination qui n’est pas une course : fermeture globale inchangée', () => {
+        setup();
+        watch(TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        watch(FLEET_RIDES_TOPIC);
+        vi.advanceTimersByTime(3_000);
+
+        last().refuse('FORBIDDEN');
+
+        expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('fallback');
+        expect(service.modeOf(TOPIC)()).toBe('fallback');
+        vi.advanceTimersByTime(120_000);
+        expect(clients).toHaveLength(1);
+      });
+
+      it('un nouvel essai a pris le relais : le refus est celui de la nouvelle course, pas de la précédente', () => {
+        setup();
+        const other = rideStatusTopic('r-2');
+        watch(TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        watch(other);
+
+        last().refuse('FORBIDDEN');
+
+        expect(service.modeOf(other)()).toBe('fallback');
+        expect(service.modeOf(TOPIC)()).toBe('live');
+        vi.advanceTimersByTime(1_000);
+        last().connected();
+        expect(keys()).toEqual([TOPIC]);
+      });
+
+      it('plafond atteint : au-delà, retour à la fermeture globale', () => {
+        setup();
+        watch(FLEET_RIDES_TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        for (let index = 1; index <= RIDE_REFUSALS_LIMIT; index += 1) {
+          watch(rideStatusTopic(`c-${index}`));
+          vi.advanceTimersByTime(3_000);
+          last().refuse('FORBIDDEN');
+          vi.advanceTimersByTime(1_000);
+          expect(clients).toHaveLength(index + 1);
+          last().connected();
+          vi.advanceTimersByTime(3_000);
+          expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+        }
+
+        const over = rideStatusTopic('c-over');
+        watch(over);
+        vi.advanceTimersByTime(3_000);
+        last().refuse('FORBIDDEN');
+
+        expect(service.modeOf(over)()).toBe('fallback');
+        expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('fallback');
+        vi.advanceTimersByTime(120_000);
+        expect(clients).toHaveLength(RIDE_REFUSALS_LIMIT + 1);
+      });
+
+      it('(a) un autre abonnement est parti après l’acceptation : refus non attribuable, fermeture globale', () => {
+        setup();
+        watch(FLEET_RIDES_TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        watch(TOPIC);
+        vi.advanceTimersByTime(3_000);
+        // Une nouvelle destination est abonnée à l'essai, puis quittée avant la fin du délai.
+        const positions = watch(FLEET_POSITIONS_TOPIC);
+        expect(keys()).toContain(FLEET_POSITIONS_TOPIC);
+        positions.unsubscribe();
+
+        last().refuse('FORBIDDEN');
+
+        expect(service.modeOf(TOPIC)()).toBe('fallback');
+        expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('fallback');
+        vi.advanceTimersByTime(120_000);
+        expect(clients).toHaveLength(1);
+      });
+
+      it('(b) la reconnexion reçoit FORBIDDEN au CONNECT : direct fermé, plus de client ni de tentative', () => {
+        setup();
+        watch(FLEET_RIDES_TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        watch(TOPIC);
+        vi.advanceTimersByTime(3_000);
+        last().refuse('FORBIDDEN');
+        vi.advanceTimersByTime(1_000);
+        expect(clients).toHaveLength(2);
+
+        last().refuse('FORBIDDEN');
+
+        expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('fallback');
+        expect(service.modeOf(TOPIC)()).toBe('fallback');
+        vi.advanceTimersByTime(120_000);
+        expect(clients).toHaveLength(2);
+      });
+
+      it('(c) aucun message n’est livré à l’abonné de la course refusée après le refus', () => {
+        setup();
+        watch(FLEET_RIDES_TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        watch(TOPIC);
+        vi.advanceTimersByTime(3_000);
+        last().message(TOPIC, envelope('m-avant'));
+        expect(received.map((message) => message.messageId)).toEqual(['m-avant']);
+
+        const refused = last();
+        refused.refuse('FORBIDDEN');
+        expect(refused.deactivated).toBe(1);
+        vi.advanceTimersByTime(1_000);
+        last().connected();
+        last().message(TOPIC, envelope('m-reconnecte'));
+        last().message(FLEET_RIDES_TOPIC, envelope('m-liste'));
+
+        expect(received.map((message) => message.messageId)).toEqual(['m-avant', 'm-liste']);
+      });
+
+      it('(d) un refus reçu pendant l’essai compte dans le plafond', () => {
+        setup();
+        watch(FLEET_RIDES_TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        // Première course : refus pendant l'essai (avant 3 s).
+        watch(rideStatusTopic('essai'));
+        last().refuse('FORBIDDEN');
+        vi.advanceTimersByTime(1_000);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        // Les suivantes : refus tardifs, jusqu'au plafond.
+        for (let index = 1; index < RIDE_REFUSALS_LIMIT; index += 1) {
+          watch(rideStatusTopic(`t-${index}`));
+          vi.advanceTimersByTime(3_000);
+          last().refuse('FORBIDDEN');
+          vi.advanceTimersByTime(1_000);
+          last().connected();
+          vi.advanceTimersByTime(3_000);
+          expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+        }
+
+        watch(rideStatusTopic('en-trop'));
+        vi.advanceTimersByTime(3_000);
+        last().refuse('FORBIDDEN');
+
+        expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('fallback');
+        vi.advanceTimersByTime(120_000);
+        expect(clients).toHaveLength(RIDE_REFUSALS_LIMIT + 1);
+      });
+
+      it('refus de session (TABLET_REVOKED) : fermeture globale inchangée', () => {
+        setup();
+        watch(FLEET_RIDES_TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        watch(TOPIC);
+        vi.advanceTimersByTime(3_000);
+
+        last().refuse('TABLET_REVOKED');
+
+        expect(service.modeOf(TOPIC)()).toBe('fallback');
+        expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('fallback');
+        vi.advanceTimersByTime(120_000);
+        expect(clients).toHaveLength(1);
+      });
     });
 
     it('le même événement, de même messageId, parvient à la liste et à la course (doublon écarté par destination)', () => {
