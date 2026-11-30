@@ -485,9 +485,12 @@ tags:
       manuelle par l'opérateur, paramètres d'attribution. Seuls les chauffeurs en service sur un
       véhicule au statut `ACTIVE` sont candidats ; un véhicule `MAINTENANCE` ou `RETIRED` n'est
       jamais proposé (L1-FLT-02). Un chauffeur n'est candidat que sur la dernière position en
-      service de son service ouvert, dans le rayon d'attribution ; quand le délai de la tablette
-      silencieuse est saisi, une position reçue depuis plus longtemps que ce délai l'écarte (règle
-      dans `TrackingSettings.silentTabletThresholdSeconds`).
+      service de son service ouvert (la plus récente par heure de mesure, `recordedAt`), dans le
+      rayon d'attribution ; quand le délai de la tablette silencieuse est saisi, cette position,
+      reçue par le serveur depuis plus longtemps que ce délai, l'écarte. Ce filtre peut écarter un
+      chauffeur que l'alerte `TABLET_SILENT` ne signale pas, l'alerte partant de la plus récente
+      heure de réception du service (règle et écart dans
+      `TrackingSettings.silentTabletThresholdSeconds`).
   - name: payment
     description: |
       Encaissement espèces par le chauffeur, paiement Wave depuis l'app passager, notifications
@@ -7716,11 +7719,18 @@ components:
             alerte `TABLET_SILENT` n'est créée (valeur à fixer, issue #202, question 1).
 
             Sert aussi de seuil d'ancienneté à l'attribution automatique (décision du product owner
-            titulaire du 21 novembre 2026, PR #364, question Q2, option B) : un chauffeur dont la
-            dernière position en service de son service ouvert a été reçue par le serveur il y a
-            strictement plus que ce délai n'est pas candidat. Référence : l'heure de réception
-            (ADR 0015, point 6), pas l'heure de mesure. Jamais saisi : aucun filtre d'ancienneté
-            (effet de l'absence dans `getTrackingSettings`).
+            titulaire du 21 novembre 2026, PR #364, question Q2, option B). La position retenue pour
+            un chauffeur est la plus récente de son service ouvert par heure de mesure
+            (`recordedAt`) ; si le serveur l'a reçue il y a strictement plus que ce délai, le
+            chauffeur n'est pas candidat. Le délai se compare à l'heure de réception (ADR 0015,
+            point 6), pas à l'heure de mesure. Jamais saisi : aucun filtre d'ancienneté (effet de
+            l'absence dans `getTrackingSettings`).
+
+            Écart avec l'alerte `TABLET_SILENT` : même délai, même horloge, même borne, mais l'alerte
+            part de la plus récente heure de réception du service (à défaut, de son ouverture), quelle
+            que soit l'heure de mesure du point. Quand un point mesuré plus tôt arrive après le
+            dernier point mesuré (renvoi après une coupure), le filtre peut écarter un chauffeur que
+            l'alerte ne signale pas. Le filtre n'est jamais plus permissif que l'alerte.
         maxBatchSize:
           type: integer
           format: int32
