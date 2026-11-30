@@ -3726,8 +3726,11 @@ paths:
         qui garde son statut et son rattachement au compte (ADR 0063) ; une course dont le montant dû
         est nul passe `PAYEE` dès la fin de la course et ne bloque pas. Aucune opération ne lève
         le blocage d'une course `TERMINEE` autrement que par son paiement ; la levée du blocage
-        d'une course restée impayée est **à décider** (question ouverte 68 du README du contrat),
-        aucune règle n'est fixée d'ici la décision.
+        d'une course restée impayée est décidée dans son principe (question 68 du README du
+        contrat ; ADR 0072, décision 3 : action du back-office, avec un motif journalisé), mais
+        aucune opération de levée n'existe encore : rôle, effet sur la course et forme du motif
+        sont **à décider** (questions ouvertes 73 à 78 du README du contrat), aucune règle n'est
+        fixée d'ici la décision.
 
         - Le passager a déjà une course ouverte : `409 PASSENGER_RIDE_ALREADY_OPEN`. Aucune course
           n'est créée, aucune attribution ne démarre, aucun usage de code promotionnel n'est
