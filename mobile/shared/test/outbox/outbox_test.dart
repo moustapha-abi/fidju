@@ -300,6 +300,28 @@ void main() {
   });
 
   group('session expirée (ADR 0014, arbitrage 3)', () {
+    test('expiration pendant un enregistrement : l’action est isolée, jamais ajoutée après le nettoyage', () async {
+      final Future<EnqueueResult> pending = h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      await h.repository.onSessionExpired('chauffeur-a');
+      await pending;
+
+      final List<OutboxEntry> stored = await rows();
+      expect(stored, hasLength(1));
+      expect(stored.single.isolated, isTrue, reason: 'conservée pour son auteur, non envoyée sous un autre compte');
+      h.users.userId = 'chauffeur-b';
+      await h.repository.onUserChanged('chauffeur-b');
+      expect(await rows(), hasLength(1), reason: 'isolée : la connexion de B ne la purge pas');
+    });
+
+    test('enregistrement après l’expiration de la session : refusé', () async {
+      await h.repository.onSessionExpired('chauffeur-a');
+      await expectLater(
+        h.repository.enqueue(operation: collectPayment, body: <String, Object?>{}),
+        throwsA(isA<OutboxRefusedException>()),
+      );
+      expect(await rows(), isEmpty);
+    });
+
     Future<void> twoPaymentsQueuedThenExpired() async {
       await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 1});
       await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 2});

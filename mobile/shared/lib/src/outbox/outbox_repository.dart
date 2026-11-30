@@ -54,13 +54,6 @@ class OutboxRepository {
   }) async {
     final String target = path ?? operation.path;
     _refuseIfForbidden(operation, target);
-    final String? userId = await _users.currentUserId();
-    if (userId == null) {
-      throw const OutboxRefusedException('aucune session ouverte');
-    }
-    // Avant toute nouvelle action, la file d'un autre compte est purgée.
-    await _store.purgeNotIsolatedExcept(userId);
-
     final String key = IdempotencyKey.generate();
     // Le résultat est suivi par clé, quel que soit le cycle qui traite l'action
     // (celui-ci, un autre appel concurrent ou le lanceur).
@@ -69,32 +62,55 @@ class OutboxRepository {
       if (outcome.idempotencyKey == key && !settled.isCompleted) settled.complete(outcome.result);
     });
     try {
-      return await _insertAndSend(key, userId, operation, target, body, occurredAt, settled);
+      // Lecture du compte, purge et insertion forment un bloc que les transitions
+      // de session (changement de compte, expiration) ne peuvent pas couper : une
+      // action n'est jamais ajoutée après leur nettoyage sans être refusée.
+      await _serialized(() async {
+        final String? userId = await _users.currentUserId();
+        if (userId == null) {
+          throw const OutboxRefusedException('aucune session ouverte');
+        }
+        if (_expiredUsers.contains(userId)) {
+          throw const OutboxRefusedException('session expirée');
+        }
+        // Avant toute nouvelle action, la file d'un autre compte est purgée.
+        await _store.purgeNotIsolatedExcept(userId);
+        await _store.insert(
+          OutboxActionsCompanion.insert(
+            idempotencyKey: key,
+            userId: userId,
+            method: operation.method,
+            path: target,
+            body: Value<String?>(body == null ? null : jsonEncode(body)),
+            createdAt: _now().toUtc(),
+            occurredAt: Value<DateTime?>(occurredAt?.toUtc()),
+          ),
+        );
+      });
+      return await _send(settled);
     } finally {
       await watch.cancel();
     }
   }
 
-  Future<EnqueueResult> _insertAndSend(
-    String key,
-    String userId,
-    ApiOperation operation,
-    String target,
-    Object? body,
-    DateTime? occurredAt,
-    Completer<EnqueueResult> settled,
-  ) async {
-    await _store.insert(
-      OutboxActionsCompanion.insert(
-        idempotencyKey: key,
-        userId: userId,
-        method: operation.method,
-        path: target,
-        body: Value<String?>(body == null ? null : jsonEncode(body)),
-        createdAt: _now().toUtc(),
-        occurredAt: Value<DateTime?>(occurredAt?.toUtc()),
-      ),
-    );
+  /// Utilisateurs dont la session a expiré depuis leur dernière connexion : rien
+  /// n'est enregistré pour eux tant qu'ils ne se reconnectent pas.
+  final Set<String> _expiredUsers = <String>{};
+  Future<void> _tail = Future<void>.value();
+
+  Future<T> _serialized<T>(Future<T> Function() block) {
+    final Completer<T> done = Completer<T>();
+    _tail = _tail.then((_) async {
+      try {
+        done.complete(await block());
+      } on Object catch (error, stack) {
+        done.completeError(error, stack);
+      }
+    });
+    return done.future;
+  }
+
+  Future<EnqueueResult> _send(Completer<EnqueueResult> settled) async {
     await _processor.process();
     // Laisse arriver l'événement d'un cycle voisin qui aurait traité l'action.
     await Future<void>.delayed(Duration.zero);
@@ -108,16 +124,20 @@ class OutboxRepository {
   /// purge la file du compte précédent avant toute nouvelle action. Les actions
   /// isolées ne sont jamais purgées ici ; celles de [newUserId] redeviennent
   /// envoyables (reconnexion de leur auteur).
-  Future<void> onUserChanged(String? newUserId) async {
+  Future<void> onUserChanged(String? newUserId) => _serialized(() async {
+    if (newUserId != null) _expiredUsers.remove(newUserId);
     await _store.purgeNotIsolatedExcept(newUserId);
     if (newUserId != null) await _store.release(newUserId);
     _processor.resume();
-  }
+  });
 
   /// Expiration de la session de [userId] (renouvellement refusé) : aucune
   /// purge. Ses actions sont isolées : gardées sans être envoyées ni affichées,
   /// jusqu'à sa reconnexion ou l'âge maximal.
-  Future<void> onSessionExpired(String userId) => _store.isolate(userId);
+  Future<void> onSessionExpired(String userId) => _serialized(() async {
+    _expiredUsers.add(userId);
+    await _store.isolate(userId);
+  });
 
   static void _refuseIfForbidden(ApiOperation operation, String path) {
     if (!operation.isModification) {
