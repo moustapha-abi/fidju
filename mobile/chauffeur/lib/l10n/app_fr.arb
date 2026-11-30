@@ -20,6 +20,10 @@
   "@startupLoading": {
     "description": "Écran d'attente neutre pendant la lecture de la session au démarrage, sans aucun contenu du chauffeur (réserve R2 de l'avis de conformité de la PR #392)."
   },
+  "configurationMissing": "Ce téléphone n'est pas encore configuré. Appelez le gestionnaire de flotte.",
+  "@configurationMissing": {
+    "description": "Affiché à la place de l'app quand la configuration de connexion est absente ou invalide."
+  },
   "loginTitle": "Connexion chauffeur",
   "@loginTitle": {
     "description": "Titre accessible de l'écran de connexion (la page de Keycloak porte son propre titre)."
