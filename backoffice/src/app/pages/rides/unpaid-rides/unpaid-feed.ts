@@ -43,6 +43,9 @@ export function paymentTimeoutFromMessage(message: RealtimeEnvelope): PaymentTim
   };
 }
 
+/** Ce que la page garde d'un `PAYMENT_TIMEOUT` : la course et sa révision, rien d'autre. */
+export type PaymentTimeoutKey = Pick<PaymentTimeout, 'rideId' | 'revision'>;
+
 /** Contexte de la liste affichée au moment du message. */
 export interface UnpaidContext {
   /** Curseur de la page suivante : `null` si toutes les courses non payées sont affichées. */
@@ -127,7 +130,7 @@ export function applyPushedToUnpaid(
  */
 export function applyPaymentTimeout(
   items: readonly UnpaidRide[],
-  timeout: PaymentTimeout,
+  timeout: PaymentTimeoutKey,
   context: Pick<UnpaidContext, 'filtered'>,
 ): UnpaidOutcome {
   const index = items.findIndex((item) => item.ride.id === timeout.rideId);

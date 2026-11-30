@@ -27,6 +27,7 @@ import { PAYMENT_METHODS, PaymentMethod, Ride } from '../../../api/ride.models';
 import { AuthService } from '../../../auth/auth.service';
 import {
   FLEET_RIDES_TOPIC,
+  REALTIME_DESTINATION_ROLES,
   RealtimeMode,
   RealtimeService,
 } from '../../../realtime/realtime.service';
@@ -44,7 +45,7 @@ import {
   applyPaymentTimeout,
   applyPushedToUnpaid,
   isUnpaidStatus,
-  PaymentTimeout,
+  PaymentTimeoutKey,
   paymentTimeoutFromMessage,
 } from './unpaid-feed';
 
@@ -69,6 +70,9 @@ export const UNPAID_REFRESH_SECONDS = RIDES_REFRESH_SECONDS;
  * retraits ou retards de suite donnent une seule annonce, avec les nombres finaux.
  */
 export const UNPAID_PUSH_ANNOUNCE_MS = 2_000;
+
+/** Rôles admis à `/topic/fleet/rides` (`RealtimeService`, `websocket.md` section 4). */
+const FLEET_RIDES_ROLES = REALTIME_DESTINATION_ROLES[FLEET_RIDES_TOPIC];
 
 /** Refus d'accès du serveur : session close (401) ou rôle retiré (403). */
 function isAccessRefusal(error: ApiError | null): boolean {
@@ -181,8 +185,11 @@ export class UnpaidRides implements OnInit {
   private silentRequest = false;
   /** Courses reçues pendant une lecture, appliquées à sa réponse (la plus récente par course). */
   private readonly received = new Map<string, Ride>();
-  /** Retards reçus pendant une lecture, appliqués à sa réponse (le plus récent par course). */
-  private readonly timeouts = new Map<string, PaymentTimeout>();
+  /**
+   * Retards reçus pendant une lecture, appliqués à sa réponse : identifiant et révision de la
+   * course seulement (le plus récent par course), jamais l'objet `Ride` du message.
+   */
+  private readonly timeouts = new Map<string, PaymentTimeoutKey>();
   /** Dernier état connu de chaque course, affichée ou non (règle de fusion, section 2). */
   private readonly known = new KnownRides();
   /** Liste à relire à la fermeture du volet (course retenue par le volet, ou lecture abandonnée). */
@@ -332,7 +339,8 @@ export class UnpaidRides implements OnInit {
         error: (failure: unknown) => {
           const error = toApiError(failure);
           if (isAccessRefusal(error)) {
-            this.closeLive();
+            this.accessRefused(error);
+            return;
           }
           this.state.set({ ...INITIAL, kind: 'error', error });
           this.announcement.set(null);
@@ -381,7 +389,10 @@ export class UnpaidRides implements OnInit {
         error: (failure: unknown) => {
           const error = toApiError(failure);
           if (isAccessRefusal(error)) {
-            this.closeLive();
+            // Refus de la page suivante : comme tout refus d'accès, abonnement fermé, liste et
+            // données effacées.
+            this.accessRefused(error);
+            return;
           }
           this.state.set({
             ...this.state(),
@@ -456,21 +467,33 @@ export class UnpaidRides implements OnInit {
           if (!isAccessRefusal(error) || this.detailing()?.id !== target.id) {
             return;
           }
-          this.stopAccessCheck();
-          this.detailing.set(null);
-          this.silentRequest = false;
-          this.resyncAfterDrawer = false;
-          clearTimeout(this.pushAnnounceTimer);
-          this.pushAnnounceTimer = undefined;
-          this.closeLive();
-          this.request?.unsubscribe();
-          this.state.set({ ...INITIAL, kind: 'error', error });
-          this.readAt.set(null);
-          this.announcement.set(null);
+          this.accessRefused(error);
           this.focusError();
         },
       }),
     );
+  }
+
+  /**
+   * Refus d'accès (401 ou 403) venu d'une lecture, de la page suivante ou du contrôle du volet : le
+   * volet est fermé, le contrôle d'accès arrêté, l'abonnement fermé, le dernier état connu, les
+   * messages en attente et l'annonce groupée vidés, la liste effacée de l'écran et de l'état, et
+   * l'erreur affichée (« Se reconnecter » pour 401, « Retour à l'accueil » pour 403).
+   */
+  private accessRefused(error: ApiError): void {
+    this.stopAccessCheck();
+    this.detailing.set(null);
+    this.silentRequest = false;
+    this.resyncAfterRead = false;
+    this.resyncAfterDrawer = false;
+    clearTimeout(this.pushAnnounceTimer);
+    this.pushAnnounceTimer = undefined;
+    this.closeLive();
+    this.request?.unsubscribe();
+    this.request = undefined;
+    this.state.set({ ...INITIAL, kind: 'error', error });
+    this.readAt.set(null);
+    this.announcement.set(null);
   }
 
   /** Volet fermé par un refus : le focus passe au message d'erreur (`role="alert"`), pas à `body`. */
@@ -530,7 +553,9 @@ export class UnpaidRides implements OnInit {
    * relecture.
    */
   private openLive(): void {
-    if (this.liveSubscriptions) {
+    // Confort : le cœur reste la seule garantie. Sans rôle admis à la destination (ADMIN), aucun
+    // abonnement : la page reste en relecture.
+    if (this.liveSubscriptions || !this.auth.hasAnyRole(FLEET_RIDES_ROLES)) {
       return;
     }
     const subscriptions = new Subscription();
@@ -553,7 +578,10 @@ export class UnpaidRides implements OnInit {
         if (timeout) {
           const held = this.timeouts.get(timeout.rideId);
           if (!held || held.revision < timeout.revision) {
-            this.timeouts.set(timeout.rideId, timeout);
+            this.timeouts.set(timeout.rideId, {
+              rideId: timeout.rideId,
+              revision: timeout.revision,
+            });
           }
           touched = true;
         }
@@ -664,11 +692,7 @@ export class UnpaidRides implements OnInit {
           if (isAccessRefusal(error)) {
             // Rôle retiré ou session close pendant que la page est ouverte : comme une lecture de
             // l'opérateur en échec, la liste est effacée et l'erreur affichée.
-            this.closeLive();
-            this.state.set({ ...INITIAL, kind: 'error', error });
-            this.readAt.set(null);
-            this.announcement.set(null);
-            this.readDone();
+            this.accessRefused(error);
             return;
           }
           // La liste affichée reste. Le premier échec après une relecture réussie est annoncé une

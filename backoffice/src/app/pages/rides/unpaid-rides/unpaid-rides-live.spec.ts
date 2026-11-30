@@ -170,6 +170,10 @@ describe('Courses non payées : mises à jour poussées (/topic/fleet/rides)', (
     );
   }
 
+  function rows(): number {
+    return root.querySelectorAll('tbody tr').length;
+  }
+
   function rowOf(id: string): HTMLElement {
     return root.querySelector(`[data-unpaid-detail="${id}"]`)?.closest('tr') as HTMLElement;
   }
@@ -731,6 +735,65 @@ describe('Courses non payées : mises à jour poussées (/topic/fleet/rides)', (
         expect(ids()).toEqual([]);
       },
     );
+
+    it.each([401, 403])(
+      'refus %i de « Afficher plus » : liste effacée, abonnement fermé',
+      async (status) => {
+        await load([A, B], 'p2');
+        await goLive([A, B], 'p2');
+        (root.querySelector('.more button') as HTMLButtonElement).click();
+        await settle();
+        http
+          .expectOne((r) => r.url === UNPAID_URL && r.params.get('cursor') === 'p2')
+          .flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+            status,
+            statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+          });
+        await settle();
+
+        expect(ids()).toEqual([]);
+        expect(root.querySelector('[data-testid="unpaid-error"]')).not.toBeNull();
+        expect(realtime.listeners).toBe(0);
+        expect(modeOf()).toBe('paused');
+        await push(newer(C, {}));
+        await tick();
+        noUnpaidRead();
+        expect(ids()).toEqual([]);
+      },
+    );
+
+    it('aucune annonce groupée ne part après un refus', async () => {
+      await load([A, B]);
+      await goLive([A, B]);
+      // Retrait en attente d'annonce (regroupée sur 2 s), puis refus d'une relecture.
+      await push(newer(B, { status: 'PAYEE' }));
+      realtime.open();
+      await settle();
+      expectUnpaid().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      expect(await pushAnnounced()).toBe('');
+      expect(ids()).toEqual([]);
+    });
+
+    it('sans rôle admis à /topic/fleet/rides (ADMIN) : aucun abonnement, aucun message appliqué', async () => {
+      await render(['ADMIN']);
+      expectUnpaid().flush({ items: [A, B], nextCursor: null });
+      await settle();
+
+      expect(realtime.watched).toEqual([]);
+      expect(realtime.listeners).toBe(0);
+      expect(realtime.sessionListeners).toBe(0);
+      await push(newer(B, { status: 'PAYEE' }));
+      await pushTimeout(A.ride);
+      expect(rows()).toBe(2);
+      expect(root.querySelector('.overdue-yes')).toBeNull();
+      // Relecture périodique, comme avant le direct.
+      await tick();
+      expectUnpaid().flush({ items: [A], nextCursor: null });
+      await settle();
+      expect(rows()).toBe(1);
+    });
 
     it('« Réessayer » après un refus rouvre l’abonnement', async () => {
       await load([A, B]);
