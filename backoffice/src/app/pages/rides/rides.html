@@ -18,13 +18,13 @@
       @switch (mode()) {
         @case ('live') {
           <span class="badge mode-badge mode-live">{{ 'rides.mode.liveLabel' | translate }}</span>
-          &ngsp;<span>{{ 'rides.mode.live' | translate: { seconds: refreshSeconds } }}</span>
+          &ngsp;<span>{{ 'rides.mode.live' | translate }}</span>
         }
         @case ('pending') {
           <span class="badge mode-badge mode-pending">{{
             'rides.mode.pendingLabel' | translate
           }}</span>
-          &ngsp;<span>{{ 'rides.mode.fallback' | translate: { seconds: refreshSeconds } }}</span>
+          &ngsp;<span>{{ 'rides.mode.pending' | translate }}</span>
         }
         @default {
           <span class="badge mode-badge mode-fallback">{{

@@ -1131,12 +1131,13 @@
     "intro": "Toutes les courses, de la plus récente à la plus ancienne\u00a0: commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Ouvrez une course par sa date pour voir son détail et, pour une course annulée, le motif. Les heures sont celles de Dakar.",
     "mode": {
       "liveLabel": "En direct",
-      "live": "Chaque changement de course s'affiche dès qu'il a lieu. «\u00a0Actualiser\u00a0» relit la liste à tout moment. Si la connexion est coupée, la liste est relue toutes les {{seconds}}\u00a0secondes.",
+      "live": "Chaque changement de course s'affiche dès qu'il a lieu. «\u00a0Actualiser\u00a0» relit la liste à tout moment.",
+      "pending": "«\u00a0Actualiser\u00a0» relit la liste à tout moment.",
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
       "pausedLabel": "Relecture automatique suspendue",
       "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
-      "fallback": "Le direct est indisponible\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
+      "fallback": "Le direct est indisponible\u00a0: «\u00a0Actualiser\u00a0» relit la liste à tout moment. La relecture automatique s'arrête pendant qu'un volet est ouvert ou que plusieurs pages sont affichées.",
       "announceLive": "Mises à jour en direct rétablies\u00a0: chaque changement de course s'affiche dès qu'il a lieu.",
       "announceFallback": "Mises à jour en direct interrompues\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes."
     },
@@ -1247,12 +1248,12 @@
       "loaded": "Détail de la course affiché.",
       "mode": {
         "liveLabel": "En direct",
-        "live": "Le statut, le chauffeur, le véhicule et l'historique se mettent à jour dès qu'ils changent. Si la connexion est coupée, la course est relue toutes les {{seconds}} secondes.",
+        "live": "Le statut, le chauffeur, le véhicule et l'historique se mettent à jour dès qu'ils changent.",
         "pendingLabel": "Connexion au direct…",
-        "fallbackLabel": "Relecture toutes les {{seconds}} s",
-        "fallback": "Le direct est indisponible : la course est relue toutes les {{seconds}} secondes.",
-        "announceLive": "Mises à jour en direct rétablies : la course se met à jour dès qu'elle change.",
-        "announceFallback": "Mises à jour en direct interrompues : la course est relue toutes les {{seconds}} secondes."
+        "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
+        "fallback": "Le direct est indisponible\u00a0: la course est relue automatiquement.",
+        "announceLive": "Mises à jour en direct rétablies\u00a0: la course se met à jour dès qu'elle change.",
+        "announceFallback": "Mises à jour en direct interrompues\u00a0: la course est relue toutes les {{seconds}}\u00a0secondes."
       },
       "announce": {
         "status": "Statut de la course modifié : {{status}}."
@@ -1443,10 +1444,11 @@
     "intro": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente\u00a0: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar.",
     "mode": {
       "liveLabel": "En direct",
-      "live": "Chaque nouvelle demande s'affiche dès qu'elle arrive, et une demande attribuée ou annulée quitte la liste aussitôt. «\u00a0Actualiser\u00a0» relit la liste à tout moment. Si la connexion est coupée, la liste est relue toutes les {{seconds}}\u00a0secondes.",
+      "live": "Chaque nouvelle demande s'affiche dès qu'elle arrive, et une demande attribuée ou annulée quitte la liste aussitôt. «\u00a0Actualiser\u00a0» relit la liste à tout moment.",
+      "pending": "«\u00a0Actualiser\u00a0» relit la liste à tout moment.",
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
-      "fallback": "Le direct est indisponible\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
+      "fallback": "Le direct est indisponible\u00a0: «\u00a0Actualiser\u00a0» relit la liste à tout moment. La relecture automatique s'arrête pendant qu'un volet est ouvert ou que plusieurs pages sont affichées.",
       "pausedLabel": "Relecture automatique suspendue",
       "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
       "announceLive": "Mises à jour en direct rétablies\u00a0: chaque changement de demande s'affiche dès qu'il a lieu.",
@@ -1744,12 +1746,12 @@
     },
     "mode": {
       "liveLabel": "En direct",
-      "live": "Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active, chaque sortie de zone et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes.",
+      "live": "Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active, chaque sortie de zone et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes.",
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
       "pausedLabel": "Relecture automatique suspendue",
       "paused": "La flotte n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
-      "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relus toutes les {{seconds}}\u00a0secondes.",
+      "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relus automatiquement.",
       "announceLive": "Direct rétabli\u00a0: les positions, les tablettes silencieuses, les sorties de zone et les alertes de sécurité s'affichent dès leur réception.",
       "announceFallback": "Direct interrompu\u00a0: la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes."
     },
