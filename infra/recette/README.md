@@ -189,6 +189,14 @@ Sur le seul bloc du back-office, jamais sur `/auth/*` où Keycloak pose sa propr
 
 Pour reprendre une nouvelle version du fichier du royaume en recette (données fictives), supprimer le royaume depuis la console, puis redéployer. Les comptes créés à la main sont alors perdus.
 
+### Connexion du chauffeur (issue #294, ADR 0055 et 0065)
+
+- **Thème et politique CSP** : `keycloak/themes/fidju/login/` est monté dans Keycloak ; `keycloak/demarrer.sh` règle à chaque démarrage `loginTheme` et `browserSecurityHeaders` du royaume `fidju` (fonction `csp_connexion`). La politique limite les sous-ressources à `https://<domaine>/auth/resources/` et `form-action` au royaume et au schéma privé `sn.fidju.chauffeur:` : sans lui, Chrome refuserait le retour vers l'app après l'envoi du formulaire.
+- **Clients de tablette** : un client `fidju-tablette-<identifiant>` par tablette, créé par un technicien avec `infra/scripts/enroler-tablette.sh` (voir `infra/README.md`) : jeton signé ES256 (ADR 0040), code d'autorisation avec PKCE S256, retour `sn.fidju.chauffeur:/retour` exact, ni connexion directe ni flux implicite, **compte de service non activé** (ADR 0065), portée limitée au rôle `DRIVER`. Le royaume importé ne contient aucun client de tablette.
+- **Contrôles** : `infra/scripts/controler-royaume-recette.sh` (fichier du royaume), `verifier.sh` (en-têtes de la page de connexion, thème, ressources) et, en CI seulement, `infra/scripts/essayer-connexion-chauffeur.sh`. Contre le serveur de recette en ligne, seul `verifier.sh` se lance : l'autre crée des comptes d'essai.
+- **Reste à vérifier sur le serveur de recette** par un humain, après la mise en ligne : l'en-tête CSP réellement servi (`curl -sI` sur la page de connexion), puis une connexion sur une vraie vue web Android (retour vers l'app, aucun refus de `form-action` dans la console).
+- **Durées de session** : celles de l'ADR 0021 ne sont pas réglées ici (le royaume reste plafonné à 10 h).
+
 ## PostgreSQL (R16)
 
 - Base `keycloak`, propriété du rôle `keycloak`, fermée aux autres rôles : `REVOKE ALL ON DATABASE keycloak FROM PUBLIC`.
