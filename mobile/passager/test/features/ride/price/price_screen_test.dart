@@ -18,7 +18,7 @@ import 'package:passager/l10n/generated/app_localizations.dart';
 
 import '../departure/support.dart';
 import '../destination/support.dart';
-import '../../../support/auth_fakes.dart';
+import '../../../support/auth_fakes.dart' show MemoryTokenStore;
 import 'support.dart';
 
 final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
