@@ -140,6 +140,16 @@
   font-size: 0.875rem;
 }
 
+/* Badge du mode : mêmes dimensions que celui de la liste (`rides.css`) ; couleurs dans `styles.css`. */
+.mode-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 /* Relecture en échec : la course affichée peut être dépassée (#6E5200 sur fond clair, AA). */
 .refresh-warning {
   margin: 0;
