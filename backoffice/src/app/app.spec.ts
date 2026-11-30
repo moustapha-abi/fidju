@@ -68,6 +68,7 @@ describe('App', () => {
       "Réglages d'attribution",
       'Paramètres de paiement',
       "Paramètres d'escalade des alertes",
+      'Paramètres de suivi',
       'Support',
       'Comptes',
     ]);
@@ -99,6 +100,7 @@ describe('App', () => {
         'Véhicules et tablettes',
         'Tarifs et zones',
         'Paramètres de paiement',
+        'Paramètres de suivi',
       ],
     ],
     [
@@ -123,6 +125,7 @@ describe('App', () => {
         "Réglages d'attribution",
         'Paramètres de paiement',
         "Paramètres d'escalade des alertes",
+        'Paramètres de suivi',
         'Support',
         'Comptes',
       ],
