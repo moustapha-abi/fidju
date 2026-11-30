@@ -736,7 +736,9 @@ describe('Paramètres de suivi', () => {
         await setDay(0, 0, !checked);
         expect(slotRows().length).toBe(rows);
         expect(input('tracking-slot-0-day-0').disabled).toBe(true);
-        expect(text(root.querySelector('[data-testid="notice"]'))).toContain('déjà été enregistrée');
+        expect(text(root.querySelector('[data-testid="notice"]'))).toContain(
+          'déjà été enregistrée',
+        );
         get.flush(SAMPLE);
       });
 
@@ -747,7 +749,9 @@ describe('Paramètres de suivi', () => {
 
         expect(input(NUMBER_IDS.idle).disabled).toBe(false);
         expect(input('tracking-slot-0-day-0').disabled).toBe(false);
-        expect(text(root.querySelector('[data-testid="notice"]'))).toContain('déjà été enregistrée');
+        expect(text(root.querySelector('[data-testid="notice"]'))).toContain(
+          'déjà été enregistrée',
+        );
         const rows = slotRows().length;
         await click('Ajouter un créneau');
         expect(slotRows().length).toBe(rows + 1);
@@ -762,7 +766,9 @@ describe('Paramètres de suivi', () => {
         await settle();
 
         // L'échec affiche l'état d'erreur, sans formulaire : on relit pour vérifier le déverrouillage.
-        expect(text(root.querySelector('[data-testid="notice"]'))).toContain('déjà été enregistrée');
+        expect(text(root.querySelector('[data-testid="notice"]'))).toContain(
+          'déjà été enregistrée',
+        );
         const retry = root.querySelector<HTMLButtonElement>('.state-error button');
         expect(text(retry)).toBe('Réessayer');
         retry?.click();
