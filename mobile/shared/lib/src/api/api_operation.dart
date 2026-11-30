@@ -34,10 +34,20 @@ class ApiOperation {
     path: '/api/v1/places/landmarks',
   );
 
+  static const ApiOperation createPriceEstimate = ApiOperation(
+    operationId: 'createPriceEstimate',
+    method: 'POST',
+    path: '/api/v1/pricing/estimates',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
-  static const List<ApiOperation> declared = <ApiOperation>[getMyProfile, listLandmarks];
+  static const List<ApiOperation> declared = <ApiOperation>[
+    getMyProfile,
+    listLandmarks,
+    createPriceEstimate,
+  ];
 
   @override
   String toString() => '$operationId ($method $path)';

@@ -51,6 +51,8 @@ void main() {
     expect(ApiOperation.getMyProfile.method, 'GET');
     expect(ApiOperation.getMyProfile.path, '/api/v1/me');
     expect(ApiOperation.listLandmarks.path, '/api/v1/places/landmarks');
+    expect(ApiOperation.createPriceEstimate.method, 'POST');
+    expect(ApiOperation.createPriceEstimate.path, '/api/v1/pricing/estimates');
     expect(ApiOperation.declared, containsAll(<ApiOperation>[
       ApiOperation.getMyProfile, ApiOperation.listLandmarks,
     ]));

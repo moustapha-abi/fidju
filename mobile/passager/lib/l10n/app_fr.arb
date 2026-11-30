@@ -167,5 +167,123 @@
   "mapPartial": "Une partie de la carte ne s'affiche pas. Vérifiez votre connexion.",
   "@mapPartial": {
     "description": "Message quand des tuiles de la carte ne se chargent pas (hors connexion, zone jamais vue)."
+  },
+  "priceTitle": "Prix et paiement",
+  "@priceTitle": {
+    "description": "Titre de l'écran du prix et du paiement."
+  },
+  "priceArrivalLabel": "Arrivée",
+  "@priceArrivalLabel": {
+    "description": "Libellé de la ligne de l'arrivée, sous le départ."
+  },
+  "priceChangeDestination": "Modifier la destination",
+  "@priceChangeDestination": {
+    "description": "Bouton qui ramène à l'écran de choix de la destination."
+  },
+  "priceOfferTitle": "Tricycle FIDJU",
+  "@priceOfferTitle": {
+    "description": "Nom de l'offre dans l'encart du prix."
+  },
+  "priceOfferSeats": "3 places",
+  "@priceOfferSeats": {
+    "description": "Nombre de places du tricycle, dans l'encart du prix."
+  },
+  "priceOfferFixed": "Prix fixé avant le départ",
+  "@priceOfferFixed": {
+    "description": "Rappel que le prix est connu avant la course."
+  },
+  "priceAmount": "{amount} FCFA",
+  "@priceAmount": {
+    "description": "Montant en francs CFA entiers ; {amount} est déjà groupé par trois chiffres avec des espaces insécables.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "priceLoading": "Calcul du prix…",
+  "@priceLoading": {
+    "description": "Texte du chargement de l'estimation."
+  },
+  "priceOfflineMessage": "Vous n'avez pas de réseau. Le prix ne peut pas être calculé sans connexion : réessayez dès que le réseau revient.",
+  "@priceOfflineMessage": {
+    "description": "Message quand l'appareil n'atteint pas le serveur."
+  },
+  "priceFailedMessage": "Le prix n'a pas pu être calculé. Vérifiez votre connexion, puis réessayez.",
+  "@priceFailedMessage": {
+    "description": "Message d'une erreur réseau ou serveur lors de l'estimation."
+  },
+  "priceRetry": "Réessayer",
+  "@priceRetry": {
+    "description": "Bouton qui redemande le prix."
+  },
+  "priceOutsideMessage": "Ce trajet est en dehors de la zone de service de FIDJU. Choisissez une autre destination, ou déplacez votre départ.",
+  "@priceOutsideMessage": {
+    "description": "Message de refus quand le départ ou la destination est hors de la zone de service."
+  },
+  "priceRateLimitedMessage": "Trop de demandes pour le moment. Patientez un instant, puis réessayez.",
+  "@priceRateLimitedMessage": {
+    "description": "Message quand la limite de demandes est dépassée et que le délai n'est pas connu."
+  },
+  "priceRateLimitedWait": "Trop de demandes pour le moment. Réessayez dans {seconds, plural, =1{1 seconde} other{{seconds} secondes}}.",
+  "@priceRateLimitedWait": {
+    "description": "Message quand la limite de demandes est dépassée et que le délai est connu.",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "priceIncompleteMessage": "Choisissez d'abord votre départ et votre destination pour voir le prix.",
+  "@priceIncompleteMessage": {
+    "description": "Message quand l'écran du prix s'ouvre sans départ ou sans destination."
+  },
+  "priceChooseDestination": "Choisir ma destination",
+  "@priceChooseDestination": {
+    "description": "Bouton qui ramène au choix de la destination quand le trajet est incomplet."
+  },
+  "pricePaymentTitle": "Paiement après la course",
+  "@pricePaymentTitle": {
+    "description": "Titre de la section du choix du mode de paiement."
+  },
+  "pricePaymentWave": "Wave",
+  "@pricePaymentWave": {
+    "description": "Mode de paiement Wave."
+  },
+  "pricePaymentCash": "Espèces",
+  "@pricePaymentCash": {
+    "description": "Mode de paiement en espèces."
+  },
+  "pricePaymentOrangeMoney": "Orange Money",
+  "@pricePaymentOrangeMoney": {
+    "description": "Mode de paiement Orange Money, affiché grisé et non sélectionnable au lot 1 (ADR 0009)."
+  },
+  "pricePaymentSoon": "Bientôt",
+  "@pricePaymentSoon": {
+    "description": "Mention écrite sur la ligne Orange Money grisée : le mode n'est pas encore disponible."
+  },
+  "pricePaymentOrangeMoneySoonSemantics": "Orange Money, bientôt disponible",
+  "@pricePaymentOrangeMoneySoonSemantics": {
+    "description": "Libellé accessible de la ligne Orange Money grisée, annoncée comme désactivée."
+  },
+  "pricePaymentIntent": "Rien n'est débité maintenant : vous payez à l'arrivée.",
+  "@pricePaymentIntent": {
+    "description": "Rappel que le mode de paiement est une intention (ADR 0009)."
+  },
+  "priceOrder": "Commander le tricycle",
+  "@priceOrder": {
+    "description": "Bouton de commande."
+  },
+  "priceOrderNeedsPrice": "Le prix doit s'afficher avant de commander.",
+  "@priceOrderNeedsPrice": {
+    "description": "Raison affichée sous le bouton de commande tant que le prix manque."
+  },
+  "priceOrderNeedsPayment": "Choisissez un mode de paiement pour commander.",
+  "@priceOrderNeedsPayment": {
+    "description": "Raison affichée sous le bouton de commande tant qu'aucun mode de paiement n'est choisi."
+  },
+  "destinationNeedsDeparture": "Choisissez d'abord votre point de départ, puis touchez de nouveau votre destination.",
+  "@destinationNeedsDeparture": {
+    "description": "Message quand le passager touche un repère avant d'avoir choisi son départ."
   }
 }

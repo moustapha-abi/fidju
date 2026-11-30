@@ -1,0 +1,44 @@
+import 'package:fidju_shared/fidju_shared.dart';
+
+import 'price_estimate.dart';
+
+/// Appel `createPriceEstimate` du contrat : le prix d'une course avant commande.
+///
+/// L'appel part **sans compte** (ADR 0061 décision 3, ADR 0063 décision 10) :
+/// sans en-tête `Authorization` et sans `Idempotency-Key` (ignorée par le
+/// cœur). Le cœur n'enregistre rien, et l'estimation n'est gardée nulle part sur
+/// l'appareil (ADR 0068, point 6). L'appel avec jeton viendra avec la commande.
+///
+/// Ne lève que des [PriceFailure].
+class PriceApi {
+  /// Crée l'appel au-dessus du client d'API commun.
+  const PriceApi(this._client);
+
+  final ApiClient _client;
+
+  /// Demande le prix de la course [request].
+  Future<PriceEstimate> estimate(PriceRequest request) async {
+    try {
+      final ApiResponse response = await _client.post(
+        ApiOperation.createPriceEstimate.path,
+        body: request.toJson(),
+        authenticated: false,
+      );
+      return PriceEstimate.fromJson(response.json);
+    } on NetworkUnavailable catch (e) {
+      throw PriceFailure(
+        e.reason == NetworkFailure.unreachable ? PriceFailureKind.offline : PriceFailureKind.failed,
+      );
+    } on ApiProblem catch (e) {
+      if (e.status == 422 && e.code == 'OUTSIDE_SERVICE_AREA') {
+        throw const PriceFailure(PriceFailureKind.outsideZone);
+      }
+      if (e.status == 429) {
+        throw PriceFailure(PriceFailureKind.rateLimited, retryAfter: e.retryAfter);
+      }
+      throw const PriceFailure(PriceFailureKind.failed);
+    } on FormatException {
+      throw const PriceFailure(PriceFailureKind.failed);
+    }
+  }
+}
