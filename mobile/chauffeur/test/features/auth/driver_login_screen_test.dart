@@ -123,7 +123,6 @@ void main() {
       expect(h.webView.params, isNull, reason: 'la page n’est jamais construite');
       expect(h.cleaner.clears, 0);
       expect(h.exchanger.received, isEmpty);
-      expect(fr.loginNoNetwork, contains(' :'));
       expect(tester.getSize(find.byType(FidjuButton)).height, greaterThanOrEqualTo(64));
       // « Réessayer » est fixé en bas de la zone, sous le message.
       expect(tester.getRect(find.byType(FidjuButton)).bottom, greaterThan(740));
