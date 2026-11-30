@@ -293,6 +293,29 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
   l'app désigne par `isProtected` (ADR 0061, point 3 : l'app passager n'en désigne
   aucune avant « Commander » ; l'app chauffeur protège tout sauf « /connexion »).
 
+### Connexion du passager (L1-ACC-01, partie 4)
+
+- Écran `/connexion` (`mobile/passager/lib/features/auth/`) : numéro (+221 fixe, 9
+  chiffres), puis code SMS, sur une seule route à deux étapes. Il s'ouvre par
+  `requireSession(context, ref, returnTo: …)`, que « Commander » appellera : sans
+  session, l'écran s'ouvre et ramène à la route d'origine après la connexion.
+  Aucun écran actuel n'y mène (ADR 0061 : destination et prix sans compte).
+- Le numéro et le code ne sont jamais journalisés ni gardés : la clé d'idempotence de
+  `requestOtp` reste en mémoire le temps d'une tentative ; `verifyOtp` n'en porte pas.
+  Aucune de ces deux routes n'entre dans la file locale (ADR 0014).
+- Sous le champ du numéro : le texte d'information et le lien « Politique de confidentialité »
+  (`https://fidju.sn/confidentialite`, ouvert dans le navigateur du système), ADR 0067.
+  Pendant un blocage du numéro, le code saisi est effacé et « Renvoyer le code » n'est pas
+  proposé : un nouveau code ne lève pas le blocage (contrat, `requestOtp`).
+- Au démarrage, l'app affiche un écran d'attente neutre, sans contenu local, tant que
+  `sessionControllerProvider` lit le stockage sécurisé.
+- La configuration Keycloak est lue dans `main()` (`KeycloakConfig.fromEnvironment`,
+  client `fidju-passenger-app`) ; `tokenRefresherProvider` et `sessionEnderProvider`
+  sont branchés dans `passengerSessionOverrides`.
+- Règle pour les prochaines missions : tout appel authentifié passe par
+  `SessionRequestRunner.run`, avec `apiClientProvider` (qui lit le jeton par
+  `SessionAccessTokenSource`). Aucun appel authentifié n'existe encore côté passager.
+
 ## Carte et localisation (ADR 0068)
 
 App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pour le départ, `destination/` pour la destination). Le départ est la position du téléphone, modifiable en déplaçant la carte sous un viseur fixe ; sans position (refus, localisation coupée, délai dépassé), la carte s'ouvre sur le centre-ville et le passager place le départ lui-même. Le départ est gardé en mémoire par `departureProvider`, pour l'écran du prix.
@@ -305,25 +328,6 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 - **Cache de la carte** : le moteur (MapLibre Native) garde dans son cache ambiant les tuiles déjà vues, donc les zones regardées, dans `maplibre_native.db` du dossier de support de l'app (`getApplicationSupportDirectory` de `path_provider`, vérifié dans le code du paquet `maplibre` 0.4.0 ; le fichier lui-même n'a pas été observé sur un appareil). Ces données sont publiques mais révèlent les lieux regardés : le cache est exclu des sauvegardes. Android : `allowBackup="false"`, `data_extraction_rules.xml` (cloud-backup et device-transfer) et `backup_rules.xml` (Android 8 à 11) excluent toutes les données de l'app, jetons du stockage sécurisé compris (ADR 0014, point 7) ; iOS : `AppDelegate.swift` pose `isExcludedFromBackup` sur le dossier Application Support à chaque lancement, avant la carte (le dossier entier, faute de pouvoir confirmer l'emplacement du fichier sans exécution ; il contient aussi les repères enregistrés, eux aussi à ne pas sauvegarder). Réglages dans `scripts/appliquer-reglages-plateforme.sh`.
 - **Taille du cache : écart à trancher.** L'ADR 0068 (décision 4) demande un cache « borné », mais aucune taille maximale n'est fixée et aucune mesure n'a pu être faite (ADR 0068, option 4 A : « fixée par l'agent `mobile` après mesure de l'essai »). Le paquet l'expose : `(await OfflineManager.createInstance()).setMaximumAmbientCacheSize(bytes: …)` (`maplibre_platform_interface`, présent dans `maplibre` 0.4.0). Il n'est pas appelé : `departure_map.dart` laisse la limite par défaut du moteur, sans valeur choisie ici. Question au product owner : quelle taille maximale, ou valide-t-il une valeur proposée après mesure de l'essai sur appareil ?
 - **Tests** : la logique se teste avec un faux `LocationReader` et un faux widget de carte (`departureMapBuilderProvider`), sans carte native ni GPS.
-
-### Connexion du passager (L1-ACC-01, partie 4)
-
-- Écran `/connexion` (`mobile/passager/lib/features/auth/`) : numéro (+221 fixe, 9
-  chiffres), puis code SMS, sur une seule route à deux étapes. Il s'ouvre par
-  `requireSession(context, ref, returnTo: …)`, que « Commander » appellera : sans
-  session, l'écran s'ouvre et ramène à la route d'origine après la connexion.
-  Aucun écran actuel n'y mène (ADR 0061 : destination et prix sans compte).
-- Le numéro et le code ne sont jamais journalisés ni gardés : la clé d'idempotence de
-  `requestOtp` reste en mémoire le temps d'une tentative ; `verifyOtp` n'en porte pas.
-  Aucune de ces deux routes n'entre dans la file locale (ADR 0014).
-- Au démarrage, l'app affiche un écran d'attente neutre, sans contenu local, tant que
-  `sessionControllerProvider` lit le stockage sécurisé.
-- La configuration Keycloak est lue dans `main()` (`KeycloakConfig.fromEnvironment`,
-  client `fidju-passenger-app`) ; `tokenRefresherProvider` et `sessionEnderProvider`
-  sont branchés dans `passengerSessionOverrides`.
-- Règle pour les prochaines missions : tout appel authentifié passe par
-  `SessionRequestRunner.run`, avec `apiClientProvider` (qui lit le jeton par
-  `SessionAccessTokenSource`). Aucun appel authentifié n'existe encore côté passager.
 
 ## Traductions
 
