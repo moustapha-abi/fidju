@@ -154,7 +154,9 @@ class _LoginWebViewState extends State<LoginWebView> {
         ),
       );
     // La page ne demande ni position, ni caméra, ni micro : toute demande est refusée.
-    unawaited(controller.setOnPlatformPermissionRequest((PlatformWebViewPermissionRequest request) => request.deny()));
+    unawaited(controller.platform.setOnPlatformPermissionRequest(
+      (PlatformWebViewPermissionRequest request) => request.deny(),
+    ));
     final Object platform = controller.platform;
     if (platform is AndroidWebViewController) {
       unawaited(AndroidWebViewController.enableDebugging(settings.debuggingEnabled));
