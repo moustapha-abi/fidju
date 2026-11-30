@@ -16,7 +16,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -54,13 +57,13 @@ class PaymentTimeoutEmissionTests {
     @Test
     void aDueRideIsMarkedThenPushedOnBothDestinationsAfterTheCommit() {
         StoredRide ride = terminated(PaymentMethod.WAVE, DEADLINE);
-        when(rides.lockNextMobilePaymentTimeout(NOW)).thenReturn(Optional.of(ride.id()));
+        when(rides.lockNextMobilePaymentTimeout(eq(NOW), any())).thenReturn(Optional.of(ride.id()));
         when(rides.findById(ride.id())).thenReturn(Optional.of(ride));
         when(rides.markPaymentTimeoutEmitted(ride.id(), NOW)).thenReturn(true);
         when(lastStatuses.lastStatus(ride.id())).thenReturn(Optional.of("FAILED"));
         TransactionSynchronizationManager.initSynchronization();
         try {
-            assertThat(emission.emitNext()).isTrue();
+            assertThat(emission.emitNext(Set.of())).isTrue();
             verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
             complete(true);
         } finally {
@@ -89,13 +92,13 @@ class PaymentTimeoutEmissionTests {
     @Test
     void nothingInitiatedGivesANullLastPaymentStatus() {
         StoredRide ride = terminated(PaymentMethod.ORANGE_MONEY, DEADLINE);
-        when(rides.lockNextMobilePaymentTimeout(NOW)).thenReturn(Optional.of(ride.id()));
+        when(rides.lockNextMobilePaymentTimeout(eq(NOW), any())).thenReturn(Optional.of(ride.id()));
         when(rides.findById(ride.id())).thenReturn(Optional.of(ride));
         when(rides.markPaymentTimeoutEmitted(ride.id(), NOW)).thenReturn(true);
         when(lastStatuses.lastStatus(ride.id())).thenReturn(Optional.empty());
         TransactionSynchronizationManager.initSynchronization();
         try {
-            emission.emitNext();
+            emission.emitNext(Set.of());
             complete(true);
         } finally {
             clearSynchronization();
@@ -111,9 +114,9 @@ class PaymentTimeoutEmissionTests {
 
     @Test
     void nothingDueDoesNothing() {
-        when(rides.lockNextMobilePaymentTimeout(NOW)).thenReturn(Optional.empty());
+        when(rides.lockNextMobilePaymentTimeout(eq(NOW), any())).thenReturn(Optional.empty());
 
-        assertThat(emission.emitNext()).isFalse();
+        assertThat(emission.emitNext(Set.of())).isFalse();
 
         verify(rides, never()).markPaymentTimeoutEmitted(any(), any());
         verifyNoInteractions(messaging, lastStatuses);
@@ -123,12 +126,12 @@ class PaymentTimeoutEmissionTests {
     @Test
     void aMarkerAlreadyPlacedByAnotherInstanceEmitsNothing() {
         StoredRide ride = terminated(PaymentMethod.WAVE, DEADLINE);
-        when(rides.lockNextMobilePaymentTimeout(NOW)).thenReturn(Optional.of(ride.id()));
+        when(rides.lockNextMobilePaymentTimeout(eq(NOW), any())).thenReturn(Optional.of(ride.id()));
         when(rides.findById(ride.id())).thenReturn(Optional.of(ride));
         when(rides.markPaymentTimeoutEmitted(ride.id(), NOW)).thenReturn(false);
         TransactionSynchronizationManager.initSynchronization();
         try {
-            assertThat(emission.emitNext()).isTrue();
+            assertThat(emission.emitNext(Set.of())).isTrue();
             complete(true);
         } finally {
             clearSynchronization();
@@ -141,10 +144,10 @@ class PaymentTimeoutEmissionTests {
     @Test
     void aRideNoLongerTimedOutOnReadEmitsNothingAndEndsThePass() {
         StoredRide notYet = terminated(PaymentMethod.WAVE, NOW.plusSeconds(60));
-        when(rides.lockNextMobilePaymentTimeout(NOW)).thenReturn(Optional.of(notYet.id()));
+        when(rides.lockNextMobilePaymentTimeout(eq(NOW), any())).thenReturn(Optional.of(notYet.id()));
         when(rides.findById(notYet.id())).thenReturn(Optional.of(notYet));
 
-        assertThat(emission.emitNext()).isFalse();
+        assertThat(emission.emitNext(Set.of())).isFalse();
 
         verify(rides, never()).markPaymentTimeoutEmitted(any(), any());
         verifyNoInteractions(messaging);
@@ -153,13 +156,13 @@ class PaymentTimeoutEmissionTests {
     @Test
     void aRolledBackTransactionPushesNothing() {
         StoredRide ride = terminated(PaymentMethod.WAVE, DEADLINE);
-        when(rides.lockNextMobilePaymentTimeout(NOW)).thenReturn(Optional.of(ride.id()));
+        when(rides.lockNextMobilePaymentTimeout(eq(NOW), any())).thenReturn(Optional.of(ride.id()));
         when(rides.findById(ride.id())).thenReturn(Optional.of(ride));
         when(rides.markPaymentTimeoutEmitted(ride.id(), NOW)).thenReturn(true);
         when(lastStatuses.lastStatus(any())).thenReturn(Optional.empty());
         TransactionSynchronizationManager.initSynchronization();
         try {
-            emission.emitNext();
+            emission.emitNext(Set.of());
             complete(false);
         } finally {
             clearSynchronization();
@@ -203,7 +206,7 @@ class PaymentTimeoutEmissionTests {
     void theScheduleHandlesEveryDueRideEachInItsOwnTransactionUntilNoneIsLeft() {
         PaymentTimeoutEmission emissions = mock(PaymentTimeoutEmission.class);
         PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
-        when(emissions.emitNext()).thenReturn(true, true, false);
+        when(emissions.emitNext(any())).thenReturn(true, true, false);
 
         int handled = schedule(emissions, transactions).emitDue();
 
@@ -215,13 +218,50 @@ class PaymentTimeoutEmissionTests {
     void aFailureStopsThePassAndRollsBackOnlyItsOwnTransaction() {
         PaymentTimeoutEmission emissions = mock(PaymentTimeoutEmission.class);
         PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
-        when(emissions.emitNext()).thenReturn(true).thenThrow(new IllegalStateException("panne"));
+        when(emissions.emitNext(any())).thenReturn(true).thenThrow(new IllegalStateException("panne"));
 
         int handled = schedule(emissions, transactions).emitDue();
 
         assertThat(handled).isEqualTo(1);
         verify(transactions, times(1)).commit(any());
         verify(transactions, times(1)).rollback(any());
+    }
+
+    /** Une course dont le traitement échoue toujours est écartée pour la passe : les suivantes sont traitées. */
+    @Test
+    void aRideWhoseProcessingAlwaysFailsIsSetAsideAndDoesNotBlockTheNextOnes() {
+        UUID poison = UUID.randomUUID();
+        List<Set<UUID>> excludedAtEachCall = new ArrayList<>();
+        PaymentTimeoutEmission emissions = mock(PaymentTimeoutEmission.class);
+        PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+        when(emissions.emitNext(any())).thenAnswer(call -> {
+            Set<UUID> excluded = Set.copyOf(call.<Set<UUID>>getArgument(0));
+            excludedAtEachCall.add(excluded);
+            if (excluded.isEmpty()) {
+                throw new PaymentTimeoutEmission.EmissionFailed(poison, new IllegalStateException("panne"));
+            }
+            return excludedAtEachCall.size() < 3;
+        });
+
+        int handled = schedule(emissions, transactions).emitDue();
+
+        assertThat(handled).isEqualTo(1);
+        assertThat(excludedAtEachCall).containsExactly(Set.of(), Set.of(poison), Set.of(poison));
+        verify(transactions, times(1)).rollback(any());
+        verify(transactions, times(2)).commit(any());
+    }
+
+    @Test
+    void anEmissionFailureCarriesTheRideIdentifier() {
+        StoredRide stored = terminated(PaymentMethod.WAVE, DEADLINE);
+        when(rides.lockNextMobilePaymentTimeout(eq(NOW), any())).thenReturn(Optional.of(stored.id()));
+        when(rides.findById(stored.id())).thenThrow(new IllegalStateException("panne"));
+
+        assertThatThrownBy(() -> emission.emitNext(Set.of()))
+                .isInstanceOfSatisfying(PaymentTimeoutEmission.EmissionFailed.class, failure -> {
+                    assertThat(failure.rideId()).isEqualTo(stored.id());
+                    assertThat(failure.getCause()).isInstanceOf(IllegalStateException.class);
+                });
     }
 
     @Test

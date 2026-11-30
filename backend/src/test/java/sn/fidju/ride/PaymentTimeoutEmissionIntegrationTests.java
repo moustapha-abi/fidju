@@ -275,6 +275,24 @@ class PaymentTimeoutEmissionIntegrationTests {
         assertThat(markers(missed)).isEqualTo(1);
     }
 
+    /** Défense en profondeur (afterMigrate.sql) : le rôle d'exécution lit et écrit un marqueur, jamais plus. */
+    @Test
+    void theRuntimeRoleMayOnlyReadAndInsertMarkers() {
+        for (String kept : new String[] {"SELECT", "INSERT"}) {
+            assertThat(jdbc.queryForObject(
+                            "SELECT has_table_privilege('fidju.ride_payment_timeouts', ?)", Boolean.class, kept))
+                    .as(kept)
+                    .isTrue();
+        }
+        for (String revoked : new String[] {"UPDATE", "DELETE", "TRUNCATE"}) {
+            assertThat(jdbc.queryForObject(
+                            "SELECT has_table_privilege('fidju.ride_payment_timeouts', ?)", Boolean.class, revoked))
+                    .as(revoked)
+                    .isFalse();
+        }
+    }
+
+    /** La suppression de la course supprime le marqueur sans droit DELETE : la clé étrangère s'exécute sous le propriétaire. */
     @Test
     void theMarkerFollowsTheRide() {
         UUID ride = insert("WAVE", "TERMINEE", "-1 minute");

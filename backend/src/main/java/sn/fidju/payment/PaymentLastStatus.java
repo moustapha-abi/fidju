@@ -24,7 +24,7 @@ class PaymentLastStatus implements LastPaymentStatuses {
     }
 
     @Override
-    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    @Transactional(propagation = Propagation.MANDATORY)
     public Optional<String> lastStatus(UUID rideId) {
         return Optional.ofNullable(payments.findLastOfRides(List.of(rideId)).get(rideId))
                 .map(payment -> payment.status().name());

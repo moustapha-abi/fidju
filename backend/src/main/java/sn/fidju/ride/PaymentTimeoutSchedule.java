@@ -1,6 +1,9 @@
 package sn.fidju.ride;
 
 import java.time.Duration;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -18,8 +21,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * leur message, une fois ({@link PaymentTimeoutEmission}). Modèle : {@code dispatch.OfferExpiry}.
  *
  * <p>Chaque course est traitée dans sa propre transaction : l'échec de l'une n'annule pas les autres déjà traitées, et
- * la course en échec est reprise à la passe suivante (sans marqueur, sans message). L'échec est journalisé par sa
- * classe seulement. Plusieurs instances du cœur peuvent tourner : le verrouillage de la ligne ({@code FOR UPDATE SKIP
+ * la course en échec est écartée pour le reste de la passe, pour ne pas bloquer les suivantes, et reprise à la passe
+ * suivante (sans marqueur, sans message). Le journal ne porte que son identifiant et la classe de l'erreur. Plusieurs instances du cœur peuvent tourner : le verrouillage de la ligne ({@code FOR UPDATE SKIP
  * LOCKED}) et la clé primaire du marqueur ({@code ride_payment_timeouts}) empêchent toute double émission. Après un
  * redémarrage, la première passe émet pour les échéances atteintes pendant l'arrêt et pas encore marquées.
  */
@@ -55,13 +58,24 @@ class PaymentTimeoutSchedule implements SchedulingConfigurer {
      */
     int emitDue() {
         int handled = 0;
-        try {
-            while (Boolean.TRUE.equals(transaction.execute(status -> emission.emitNext()))) {
+        // Courses dont le traitement a échoué dans cette passe : écartées pour la suite de la passe, reprises à la suivante.
+        Set<UUID> failed = new HashSet<>();
+        while (true) {
+            try {
+                if (!Boolean.TRUE.equals(transaction.execute(status -> emission.emitNext(failed)))) {
+                    break;
+                }
                 handled++;
+            } catch (PaymentTimeoutEmission.EmissionFailed e) {
+                // Identifiant de course seulement, jamais d'autre donnée ; la cause n'est journalisée que par sa classe.
+                log.warn("PAYMENT_TIMEOUT de la course {} non émis, course écartée pour cette passe : {}.", e.rideId(),
+                        e.getCause().getClass().getSimpleName());
+                failed.add(e.rideId());
+            } catch (RuntimeException e) {
+                log.warn("Émission des PAYMENT_TIMEOUT interrompue après {} course(s) : {}.", handled,
+                        e.getClass().getSimpleName());
+                break;
             }
-        } catch (RuntimeException e) {
-            log.warn("Émission des PAYMENT_TIMEOUT interrompue après {} course(s) : {}.", handled,
-                    e.getClass().getSimpleName());
         }
         return handled;
     }

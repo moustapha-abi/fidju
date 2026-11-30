@@ -598,17 +598,27 @@ class RideRepository {
      * transaction en cours : une course déjà verrouillée (par un paiement, ou par une autre instance du cœur) est
      * sautée. Par échéance croissante puis identifiant (index {@code rides_mobile_payment_due_idx}, V51). Même critère
      * « non payée » que {@link #findUnpaidPage}.
+     *
+     * @param excluded courses jamais sélectionnées (échec de leur traitement dans la passe en cours), éventuellement vide
      */
-    Optional<UUID> lockNextMobilePaymentTimeout(Instant now) {
+    Optional<UUID> lockNextMobilePaymentTimeout(Instant now, java.util.Set<UUID> excluded) {
+        MapSqlParameterSource parameters =
+                new MapSqlParameterSource().addValue("now", utc(now), Types.TIMESTAMP_WITH_TIMEZONE);
+        String exclusion = "";
+        if (!excluded.isEmpty()) {
+            exclusion = " AND r.id NOT IN (:excluded)";
+            parameters.addValue("excluded", List.copyOf(excluded));
+        }
         return jdbc
                 .queryForList(
                         "SELECT r.id FROM fidju.rides r WHERE r.status = 'TERMINEE'"
                                 + " AND r.mobile_payment_deadline_at IS NOT NULL"
                                 + " AND r.mobile_payment_deadline_at <= :now"
                                 + " AND r.payment_status IS DISTINCT FROM '" + PAYMENT_SUCCEEDED + "'"
+                                + exclusion
                                 + " AND NOT EXISTS (SELECT 1 FROM fidju.ride_payment_timeouts t WHERE t.ride_id = r.id)"
                                 + " ORDER BY r.mobile_payment_deadline_at, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED",
-                        new MapSqlParameterSource().addValue("now", utc(now), Types.TIMESTAMP_WITH_TIMEZONE),
+                        parameters,
                         UUID.class)
                 .stream()
                 .findFirst();

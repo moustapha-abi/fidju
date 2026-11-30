@@ -2,7 +2,9 @@
 -- 3.2 et 3.4) à l'échéance du paiement mobile d'une course (rides.mobile_payment_deadline_at, V43).
 --
 -- Exécutée par Flyway sous le rôle fidju_migration, propriétaire du schéma fidju. Les droits de fidju_app viennent des
--- droits par défaut posés par infra/recette/postgres/roles-coeur.sh : aucun GRANT ici.
+-- droits par défaut posés par infra/recette/postgres/roles-coeur.sh : aucun GRANT ici. Les droits plus étroits sur
+-- ride_payment_timeouts (SELECT et INSERT seulement : un marqueur ne se modifie ni ne s'efface) sont posés par le rappel
+-- afterMigrate.sql.
 --
 -- Une ligne par course dont le message PAYMENT_TIMEOUT a été émis : la clé primaire garantit l'émission unique, même
 -- après un redémarrage du cœur et avec plusieurs instances (l'insertion qui échoue sur la clé n'émet rien). Le dépassement

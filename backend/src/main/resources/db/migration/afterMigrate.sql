@@ -373,3 +373,19 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Marqueurs d'émission de PAYMENT_TIMEOUT (L1-PAY-02, partie 5, V51 ; défense en profondeur sur le modèle de
+-- cash_handover_validations et odometer_readings, issue #216). Un marqueur est écrit une fois et ne change plus : fidju_app
+-- garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE sur la table ; même avec ses identifiants, un marqueur ne se
+-- réécrit pas, ne s'efface pas, et l'émission d'un message ne se rejoue donc pas. Aucune purge n'existe : une purge
+-- éventuelle rendra DELETE dans sa propre pull request. La suppression d'une course supprime son marqueur par la clé
+-- étrangère ON DELETE CASCADE, exécutée sous le propriétaire de la table, sans droit DELETE de fidju_app.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V51.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".ride_payment_timeouts') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ride_payment_timeouts FROM fidju_app;
+    END IF;
+END
+$$;

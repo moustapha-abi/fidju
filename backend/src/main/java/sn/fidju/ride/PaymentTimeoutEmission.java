@@ -3,6 +3,7 @@ package sn.fidju.ride;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -53,28 +54,55 @@ class PaymentTimeoutEmission {
     /**
      * Traite la prochaine course dont le délai est atteint, dans la transaction en cours ou dans une nouvelle.
      *
+     * @param excluded courses écartées pour le reste de la passe (échec de leur traitement), jamais sélectionnées
      * @return vrai s'il y avait une course à traiter (émise, ou déjà émise par une autre instance) : l'appelant
      *     recommence ; faux s'il n'en reste aucune
      */
     @Transactional(propagation = Propagation.REQUIRED)
-    public boolean emitNext() {
+    public boolean emitNext(Set<UUID> excluded) {
         Instant now = clock.instant();
-        Optional<UUID> due = rides.lockNextMobilePaymentTimeout(now);
+        Optional<UUID> due = rides.lockNextMobilePaymentTimeout(now, excluded);
         if (due.isEmpty()) {
             return false;
         }
-        // Relue après le verrou, par une requête distincte (voir RideRepository#lockById).
-        Optional<StoredRide> locked = rides.findById(due.get());
-        if (locked.isEmpty() || !RideRules.isMobilePaymentTimedOut(locked.get(), now)) {
-            // Impossible tant que la ligne est verrouillée (mêmes conditions que la sélection) : la passe s'arrête plutôt
-            // que de boucler sur la même course.
-            return false;
-        }
-        if (!rides.markPaymentTimeoutEmitted(due.get(), now)) {
-            // Marqueur déjà posé par une autre instance validée entre la sélection et le verrou : rien à émettre.
+        UUID rideId = due.get();
+        try {
+            // Relue après le verrou, par une requête distincte (voir RideRepository#lockById).
+            Optional<StoredRide> locked = rides.findById(rideId);
+            if (locked.isEmpty() || !RideRules.isMobilePaymentTimedOut(locked.get(), now)) {
+                // Impossible tant que la ligne est verrouillée (mêmes conditions que la sélection) : la passe s'arrête
+                // plutôt que de boucler sur la même course.
+                return false;
+            }
+            if (!rides.markPaymentTimeoutEmitted(rideId, now)) {
+                // Marqueur déjà posé par une autre instance validée entre la sélection et le verrou : rien à émettre.
+                return true;
+            }
+            messages.paymentTimeout(locked.get(), lastPaymentStatuses.lastStatus(rideId).orElse(null));
             return true;
+        } catch (RuntimeException e) {
+            throw new EmissionFailed(rideId, e);
         }
-        messages.paymentTimeout(locked.get(), lastPaymentStatuses.lastStatus(due.get()).orElse(null));
-        return true;
+    }
+
+    /**
+     * Échec du traitement d'une course identifiée : la transaction est annulée (ni marqueur, ni message) et la tâche
+     * écarte cette course pour le reste de la passe, pour qu'elle ne bloque pas les suivantes. Elle est reprise à la
+     * passe suivante. Ne porte que l'identifiant de la course, plus la cause (dont seule la classe est journalisée).
+     */
+    static final class EmissionFailed extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final transient UUID rideId;
+
+        EmissionFailed(UUID rideId, RuntimeException cause) {
+            super("Émission de PAYMENT_TIMEOUT en échec.", cause);
+            this.rideId = rideId;
+        }
+
+        UUID rideId() {
+            return rideId;
+        }
     }
 }

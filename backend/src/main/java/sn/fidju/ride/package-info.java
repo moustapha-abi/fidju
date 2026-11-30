@@ -77,7 +77,7 @@
  * {@code MobilePaymentTimeouts}). Une course sans échéance n'émet rien.
  *
  * <p>Pas encore : annulation de la course par le passager ({@code cancelRide} en rôle {@code PASSENGER},
- * suite de L1-RID-01), message {@code PAYMENT_AWAITED} à la fin de course (L1-PAY-02),messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
+ * suite de L1-RID-01), message {@code PAYMENT_AWAITED} à la fin de course (L1-PAY-02), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_AWAITED}, {@code PAYMENT_STATUS_CHANGED}, {@code PAYMENT_RECEIVED}, vues du passager et du chauffeur
  * sur {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
  * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), autres
