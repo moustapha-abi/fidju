@@ -36,6 +36,8 @@
 # Aucune valeur secrète ou jetable ne passe en argument d'une commande (visible dans `ps`) : comme
 # infra/scripts/essayer-connexion-backoffice.sh, elles vont dans des fichiers d'un dossier privé.
 # Outils : curl, jq, openssl, python3 (et node + Chrome pour --navigateur).
+# `A && ok … || ko …` : ok() réussit toujours, ko n'est donc appelé que si A échoue.
+# shellcheck disable=SC2015
 set -uo pipefail
 
 racine="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -303,7 +305,7 @@ else
   ko "page : adresse hors de l'origine de Keycloak ($externes)"
 fi
 # Ressources du thème : servies, avec leur type, sous /resources/ ; la feuille de style ne charge que du local.
-for ressource in $(grep -E '^(href|src) .*/(css|js|img)/' "$dossier/ressources.txt" | cut -d' ' -f2 | sort -u); do
+while IFS= read -r ressource; do
   c="$(pub --output "$dossier/ressource" --dump-header "$dossier/entetes-r" --write-out '%{http_code}' "$ressource")"
   type="$(sed -n 's/^[Cc]ontent-[Tt]ype: *//p' "$dossier/entetes-r" | tr -d '\r' | cut -d';' -f1)"
   case "$ressource" in
@@ -317,13 +319,13 @@ for ressource in $(grep -E '^(href|src) .*/(css|js|img)/' "$dossier/ressources.t
   if [[ "$ressource" == *.css ]]; then
     cp "$dossier/ressource" "$dossier/theme.css"
     if grep -Eq '@import|url\(["'"'"']?(https?:|//|data:text)' "$dossier/theme.css"; then ko "feuille de style : @import ou adresse externe"; else ok "feuille de style : aucun @import ni adresse externe"; fi
-    for sous in $(grep -o -E "url\(['\"]?[^)'\"]+" "$dossier/theme.css" | sed -E "s/url\(['\"]?//" | sort -u); do
+    while IFS= read -r sous; do
       cible="$(python3 -I -c 'import sys; from urllib.parse import urljoin; print(urljoin(sys.argv[1], sys.argv[2]))' "$ressource" "$sous")"
       c="$(pub --output /dev/null --write-out '%{http_code}' "$cible")"
       if [ "$c" = 200 ]; then ok "ressource de la feuille de style : ${cible#"$origine"}"; else ko "ressource de la feuille de style ${cible#"$origine"} : $c"; fi
-    done
+    done < <(grep -o -E "url\(['\"]?[^)'\"]+" "$dossier/theme.css" | sed -E "s/url\(['\"]?//" | sort -u)
   fi
-done
+done < <(grep -E '^(href|src) .*/(css|js|img)/' "$dossier/ressources.txt" | cut -d' ' -f2 | sort -u)
 case "$(texte_de "$page")" in
   "Connexion chauffeur Matricule Mot de passe Afficher Trop d'essais."*"Se connecter"*) ok "libellés : « Connexion chauffeur », « Matricule », « Mot de passe », « Afficher », « Se connecter » (ADR 0058) ; texte « Trop d'essais » présent mais masqué" ;;
   *) ko "libellés inattendus ($(texte_de "$page"))" ;;
