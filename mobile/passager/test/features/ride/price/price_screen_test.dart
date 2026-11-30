@@ -10,6 +10,7 @@ import 'package:passager/app_router.dart';
 import 'package:passager/features/ride/departure/departure_state.dart';
 import 'package:passager/features/ride/destination/destination_providers.dart';
 import 'package:passager/features/ride/destination/destination_screen.dart';
+import 'package:passager/features/ride/destination/landmark.dart';
 import 'package:passager/features/ride/price/price_providers.dart';
 import 'package:passager/features/ride/price/price_route.dart';
 import 'package:passager/features/ride/price/price_screen.dart';
