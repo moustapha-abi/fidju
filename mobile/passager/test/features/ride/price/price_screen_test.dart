@@ -177,7 +177,7 @@ void main() {
       WidgetTester tester,
     ) async {
       final SemanticsHandle handle = tester.ensureSemantics();
-      await pumpPrice(tester, client: pricingAt(500));
+      await pumpPrice(tester, client: pricingAt(500), height: 1400);
       await tester.tap(find.byKey(const ValueKey<String>('payment-cash')));
       await tester.pump();
 

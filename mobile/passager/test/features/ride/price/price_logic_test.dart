@@ -280,6 +280,7 @@ void main() {
 
       final Landmark port = sampleLandmarks.firstWhere((Landmark l) => l.id == 'port');
       container.read(destinationSelectionProvider.notifier).select(port);
+      await container.pump();
       await container.read(priceEstimateProvider.future);
 
       expect(client.calls, hasLength(2));
