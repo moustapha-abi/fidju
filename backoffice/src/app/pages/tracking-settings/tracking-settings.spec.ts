@@ -761,8 +761,20 @@ describe('Paramètres de suivi', () => {
         });
         await settle();
 
-        expect(input(NUMBER_IDS.idle)?.disabled ?? false).toBe(false);
+        // L'échec affiche l'état d'erreur, sans formulaire : on relit pour vérifier le déverrouillage.
         expect(text(root.querySelector('[data-testid="notice"]'))).toContain('déjà été enregistrée');
+        const retry = root.querySelector<HTMLButtonElement>('.state-error button');
+        expect(text(retry)).toBe('Réessayer');
+        retry?.click();
+        await settle();
+        expectGet().flush(SAMPLE);
+        await settle();
+
+        expect(input(NUMBER_IDS.idle).disabled).toBe(false);
+        expect(input('tracking-slot-0-day-0').disabled).toBe(false);
+        const rows = slotRows().length;
+        await click('Ajouter un créneau');
+        expect(slotRows().length).toBe(rows + 1);
       });
     });
 
