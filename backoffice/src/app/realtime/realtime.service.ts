@@ -132,6 +132,15 @@ const SEEN_MESSAGES_LIMIT = 500;
  */
 const FINAL_REFUSALS = new Set(['FORBIDDEN', 'TABLET_IDENTITY_REQUIRED', 'TABLET_REVOKED']);
 
+/**
+ * Nombre de destinations de course distinctes dont un refus peut être traité à part pendant une
+ * session ; au-delà, un `FORBIDDEN` retrouve le comportement global (direct fermé).
+ * Valeur technique provisoire, à confirmer : aucune source du dépôt ne la fixe (`websocket.md`,
+ * section 5, étape 8, parle d'un « nombre plafonné » en « valeur de configuration des applications »
+ * sans le chiffrer). Ce n'est pas une règle métier.
+ */
+export const RIDE_REFUSALS_LIMIT = 5;
+
 /** Refus `UNAUTHENTICATED` consécutifs, jeton relu à chaque fois, avant d'abandonner. */
 const UNAUTHENTICATED_LIMIT = 2;
 
@@ -148,8 +157,11 @@ type Listener = (message: RealtimeEnvelope) => void;
  *   attend que `subscribeSettleMs` soit passé sans refus. Un `FORBIDDEN` reçu pendant cet essai
  *   désigne donc cette destination : elle n'est plus abonnée tant qu'elle reste suivie (son mode,
  *   `modeOf`, passe à `fallback` et la page reste en relecture), et la session reprend pour les
- *   autres, avec le délai croissant. Un `FORBIDDEN` sans abonnement à l'essai (refus du `CONNECT`,
- *   ou refus arrivé après le délai) reste un refus définitif pour toute la session.
+ *   autres, avec le délai croissant. Un `FORBIDDEN` arrivé après le délai (réseau lent) est attribué
+ *   à une destination de course seulement si elle est la dernière abonnée, sans autre abonnement
+ *   depuis, et si `RIDE_REFUSALS_LIMIT` destinations de course n'ont pas déjà été refusées. Tout
+ *   autre `FORBIDDEN` (refus du `CONNECT`, destination de flotte ou d'alertes, refus non
+ *   attribuable, plafond atteint) reste un refus définitif pour toute la session.
  * - **Adresse** : `/ws` sur l'origine de la page (`wss://` en HTTPS), WebSocket natif, STOMP 1.2,
  *   battements de cœur 10 s / 10 s.
  * - **Jeton** : jeton d'accès du service d'authentification, relu à chaque tentative et posé dans
@@ -206,6 +218,14 @@ export class RealtimeService {
   private readonly accepted = new Set<string>();
   /** Destination abonnée à l'essai dans la session en cours (une seule à la fois). */
   private probing: string | null = null;
+  /**
+   * Destination de course tenue pour acceptée au délai (`subscribeSettleMs`) et seule abonnée
+   * depuis : un `FORBIDDEN` tardif (réseau lent) ne peut venir que d'elle. Effacée dès qu'un autre
+   * abonnement part, le refus n'étant plus attribuable.
+   */
+  private lastSettledRide: string | null = null;
+  /** Destinations de course dont l'abonnement a été refusé pendant la session (plafond). */
+  private readonly refusedRides = new Set<string>();
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   /** Relu par les modes des destinations : avance à chaque changement des ensembles ci-dessus. */
   private readonly destinationsChanged = signal(0);
@@ -318,6 +338,9 @@ export class RealtimeService {
     this.liveDestinations.delete(destination);
     this.blocked.delete(destination);
     this.accepted.delete(destination);
+    if (this.lastSettledRide === destination) {
+      this.lastSettledRide = null;
+    }
     if (RIDE_STATUS_TOPIC.test(destination)) {
       // Une destination par course ouverte : son mode et ses sessions ne sont pas gardés.
       this.destinationModes.delete(destination);
@@ -444,6 +467,7 @@ export class RealtimeService {
     this.subscriptions.clear();
     this.liveDestinations.clear();
     this.probing = null;
+    this.lastSettledRide = null;
     this.clearSettle();
     this.clearGrace();
     this.modeState.set('live');
@@ -474,6 +498,7 @@ export class RealtimeService {
       this.probing = destination;
       this.startSettle();
     }
+    this.lastSettledRide = null;
     this.subscriptions.set(
       destination,
       this.client.subscribe(destination, (body) => this.deliver(destination, body)),
@@ -489,6 +514,7 @@ export class RealtimeService {
       this.settleTimer = undefined;
       if (this.probing !== null) {
         this.accepted.add(this.probing);
+        this.lastSettledRide = RIDE_STATUS_TOPIC.test(this.probing) ? this.probing : null;
         this.probing = null;
       }
       this.subscribeWanted();
@@ -525,7 +551,22 @@ export class RealtimeService {
 
   /** WebSocket fermé : nouvelle tentative selon le code reçu dans la trame `ERROR`. */
   private closed(code: string | null): void {
-    const refusedProbe = code === 'FORBIDDEN' && this.session ? this.probing : null;
+    let refusedProbe = code === 'FORBIDDEN' && this.session ? this.probing : null;
+    if (
+      refusedProbe === null &&
+      code === 'FORBIDDEN' &&
+      this.session &&
+      this.lastSettledRide !== null &&
+      this.refusedRides.size < RIDE_REFUSALS_LIMIT
+    ) {
+      // Refus tardif (réseau lent) de la dernière destination de course abonnée : elle seule est
+      // écartée, dans la limite du plafond ; sinon le refus reste définitif pour la session.
+      refusedProbe = this.lastSettledRide;
+    }
+    this.lastSettledRide = null;
+    if (refusedProbe !== null && RIDE_STATUS_TOPIC.test(refusedProbe)) {
+      this.refusedRides.add(refusedProbe);
+    }
     this.session = false;
     this.client?.deactivate();
     this.client = null;
@@ -650,6 +691,8 @@ export class RealtimeService {
     this.liveDestinations.clear();
     this.blocked.clear();
     this.accepted.clear();
+    this.refusedRides.clear();
+    this.lastSettledRide = null;
     this.probing = null;
     this.clearSettle();
     this.clearRetry();

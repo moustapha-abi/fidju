@@ -11,6 +11,7 @@ import {
   REALTIME_TIMING,
   RealtimeEnvelope,
   RealtimeService,
+  RIDE_REFUSALS_LIMIT,
   rideStatusTopic,
 } from './realtime.service';
 import {
@@ -667,6 +668,109 @@ describe('RealtimeService', () => {
       last().connected();
       expect(Array.from(last().subscriptions.keys())).toEqual([FLEET_RIDES_TOPIC]);
       expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+    });
+
+    describe('refus tardif, après le délai d’essai de 3 s (réseau lent)', () => {
+      function keys(): string[] {
+        return Array.from(last().subscriptions.keys());
+      }
+
+      it('seule la course est écartée : la session reprend, la liste reste en direct', () => {
+        setup();
+        watch(FLEET_RIDES_TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        watch(TOPIC);
+        vi.advanceTimersByTime(3_000);
+
+        last().refuse('FORBIDDEN');
+
+        expect(service.modeOf(TOPIC)()).toBe('fallback');
+        expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+        vi.advanceTimersByTime(1_000);
+        expect(clients).toHaveLength(2);
+        last().connected();
+        expect(keys()).toEqual([FLEET_RIDES_TOPIC]);
+        expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+        vi.advanceTimersByTime(60_000);
+        expect(clients).toHaveLength(2);
+      });
+
+      it('refus d’une destination qui n’est pas une course : fermeture globale inchangée', () => {
+        setup();
+        watch(TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        watch(FLEET_RIDES_TOPIC);
+        vi.advanceTimersByTime(3_000);
+
+        last().refuse('FORBIDDEN');
+
+        expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('fallback');
+        expect(service.modeOf(TOPIC)()).toBe('fallback');
+        vi.advanceTimersByTime(120_000);
+        expect(clients).toHaveLength(1);
+      });
+
+      it('un nouvel essai a pris le relais : le refus est celui de la nouvelle course, pas de la précédente', () => {
+        setup();
+        const other = rideStatusTopic('r-2');
+        watch(TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        watch(other);
+
+        last().refuse('FORBIDDEN');
+
+        expect(service.modeOf(other)()).toBe('fallback');
+        expect(service.modeOf(TOPIC)()).toBe('live');
+        vi.advanceTimersByTime(1_000);
+        last().connected();
+        expect(keys()).toEqual([TOPIC]);
+      });
+
+      it('plafond atteint : au-delà, retour à la fermeture globale', () => {
+        setup();
+        watch(FLEET_RIDES_TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        for (let index = 1; index <= RIDE_REFUSALS_LIMIT; index += 1) {
+          watch(rideStatusTopic(`c-${index}`));
+          vi.advanceTimersByTime(3_000);
+          last().refuse('FORBIDDEN');
+          vi.advanceTimersByTime(1_000);
+          expect(clients).toHaveLength(index + 1);
+          last().connected();
+          vi.advanceTimersByTime(3_000);
+          expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+        }
+
+        const over = rideStatusTopic('c-over');
+        watch(over);
+        vi.advanceTimersByTime(3_000);
+        last().refuse('FORBIDDEN');
+
+        expect(service.modeOf(over)()).toBe('fallback');
+        expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('fallback');
+        vi.advanceTimersByTime(120_000);
+        expect(clients).toHaveLength(RIDE_REFUSALS_LIMIT + 1);
+      });
+
+      it('refus de session (TABLET_REVOKED) : fermeture globale inchangée', () => {
+        setup();
+        watch(FLEET_RIDES_TOPIC);
+        last().connected();
+        vi.advanceTimersByTime(3_000);
+        watch(TOPIC);
+        vi.advanceTimersByTime(3_000);
+
+        last().refuse('TABLET_REVOKED');
+
+        expect(service.modeOf(TOPIC)()).toBe('fallback');
+        expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('fallback');
+        vi.advanceTimersByTime(120_000);
+        expect(clients).toHaveLength(1);
+      });
     });
 
     it('le même événement, de même messageId, parvient à la liste et à la course (doublon écarté par destination)', () => {
