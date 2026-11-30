@@ -292,7 +292,8 @@ export class TrackingSettingsPage implements OnInit {
     }
   }
 
-  protected load(): void {
+  /** `onSettled` : appelé à la fin de la lecture, succès comme erreur (déverrouillage après un rejeu). */
+  protected load(onSettled?: () => void): void {
     if (this.state().kind !== 'loaded') {
       this.state.set({ kind: 'loading' });
       this.refreshing.set(false);
@@ -307,6 +308,7 @@ export class TrackingSettingsPage implements OnInit {
         if (this.isAdmin()) {
           this.fill(settings);
         }
+        onSettled?.();
       },
       error: (failure: unknown) => {
         this.refreshing.set(false);
@@ -319,6 +321,7 @@ export class TrackingSettingsPage implements OnInit {
         } else {
           this.state.set({ kind: 'error', error });
         }
+        onSettled?.();
       },
     });
   }
@@ -397,14 +400,15 @@ export class TrackingSettingsPage implements OnInit {
     this.api.updateTrackingSettings(body, this.key.for(body)).subscribe({
       next: ({ settings, replayed }) => {
         this.key.reset();
-        this.unlock();
         if (replayed) {
           // La réponse rejouée rend les valeurs de la requête d'origine, pas celles en vigueur :
-          // elles ne sont jamais affichées, les paramètres sont relus.
+          // elles ne sont jamais affichées, les paramètres sont relus. Le formulaire reste verrouillé
+          // (`saving` vrai) jusqu'à la fin de la relecture, sinon `fill` effacerait une saisie faite entre-temps.
           this.notice.set('replayed');
-          this.load();
+          this.load(() => this.unlock());
           return;
         }
+        this.unlock();
         this.state.set({ kind: 'loaded', settings });
         this.fill(settings);
         this.notice.set('saved');

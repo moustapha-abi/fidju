@@ -714,6 +714,58 @@ describe('Paramètres de suivi', () => {
       expect(input(NUMBER_IDS.idle).value).toBe('1500');
     });
 
+    describe('verrouillage pendant la relecture après un rejeu', () => {
+      async function replayedPut() {
+        await loadedAdmin();
+        await type(NUMBER_IDS.idle, '1112');
+        submit().click();
+        await settle();
+        expectPut().flush(SAMPLE, { headers: { 'Idempotent-Replayed': 'true' } });
+        await settle();
+      }
+
+      it('garde le formulaire verrouillé et sans effet tant que la relecture n’a pas répondu', async () => {
+        await replayedPut();
+        const get = expectGet();
+
+        expect(input(NUMBER_IDS.idle).disabled).toBe(true);
+        expect(input('tracking-slot-0-day-0').disabled).toBe(true);
+        const rows = slotRows().length;
+        const checked = input('tracking-slot-0-day-0').checked;
+        await click('Ajouter un créneau');
+        await setDay(0, 0, !checked);
+        expect(slotRows().length).toBe(rows);
+        expect(input('tracking-slot-0-day-0').disabled).toBe(true);
+        expect(text(root.querySelector('[data-testid="notice"]'))).toContain('déjà été enregistrée');
+        get.flush(SAMPLE);
+      });
+
+      it('réactive le formulaire après la réponse de la relecture', async () => {
+        await replayedPut();
+        expectGet().flush(SAMPLE);
+        await settle();
+
+        expect(input(NUMBER_IDS.idle).disabled).toBe(false);
+        expect(input('tracking-slot-0-day-0').disabled).toBe(false);
+        expect(text(root.querySelector('[data-testid="notice"]'))).toContain('déjà été enregistrée');
+        const rows = slotRows().length;
+        await click('Ajouter un créneau');
+        expect(slotRows().length).toBe(rows + 1);
+      });
+
+      it('réactive le formulaire si la relecture échoue', async () => {
+        await replayedPut();
+        expectGet().flush(problem(500, 'INTERNAL_ERROR'), {
+          status: 500,
+          statusText: 'Server Error',
+        });
+        await settle();
+
+        expect(input(NUMBER_IDS.idle)?.disabled ?? false).toBe(false);
+        expect(text(root.querySelector('[data-testid="notice"]'))).toContain('déjà été enregistrée');
+      });
+    });
+
     it('400 : message en clair et champs refusés signalés', async () => {
       await notSetAdmin();
       await fillAll();
