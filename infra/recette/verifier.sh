@@ -24,7 +24,7 @@
 #     infra/scripts/essayer-connexion-backoffice.sh ;
 #   - page de connexion (issue #294, ADR 0055) : thème FIDJU appliqué, CSP du royaume exacte (sous-
 #     ressources limitées à /auth/resources/, form-action avec le schéma privé du chauffeur),
-#     X-Frame-Options, Referrer-Policy, aucune adresse hors de /auth/, ressources du thème servies ;
+#     X-Frame-Options, X-Content-Type-Options, aucune adresse hors de /auth/, ressources du thème servies ;
 #   - en-têtes du back-office (C65, revue de la PR #99) : CSP, Permissions-Policy et
 #     Cross-Origin-Opener-Policy attendues sur le back-office, absentes des pages de Keycloak ;
 #   - fond de carte (L1-TRK-03) : /carte/ziguinchor.pmtiles lu par plage (206, en-tête PMTiles,
@@ -240,11 +240,11 @@ if [ "$(entete content-security-policy "$entetes")" = "$csp_connexion_attendue" 
 else
   ko "page de connexion : CSP absente ou différente ($(entete content-security-policy "$entetes"))"
 fi
-if [ "$(entete x-frame-options "$entetes")" = DENY ] && [ "$(entete referrer-policy "$entetes")" = no-referrer ] &&
-  [ "$(entete x-content-type-options "$entetes")" = nosniff ]; then
-  ok "page de connexion : X-Frame-Options, Referrer-Policy et X-Content-Type-Options attendus"
+# Referrer-Policy n'est pas contrôlé : le frontal impose sa valeur à toutes les réponses, /auth/* compris.
+if [ "$(entete x-frame-options "$entetes")" = DENY ] && [ "$(entete x-content-type-options "$entetes")" = nosniff ]; then
+  ok "page de connexion : X-Frame-Options et X-Content-Type-Options attendus"
 else
-  ko "page de connexion : en-têtes de sécurité absents ou différents"
+  ko "page de connexion : X-Frame-Options ou X-Content-Type-Options absent ou différent ($(entete x-frame-options "$entetes") / $(entete x-content-type-options "$entetes"))"
 fi
 if grep -q 'fj-page' "$page_html" && grep -q '/auth/resources/[^"]*/login/fidju/css/fidju.css' "$page_html"; then
   ok "page de connexion : thème FIDJU appliqué"
