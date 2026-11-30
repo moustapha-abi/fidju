@@ -11,6 +11,7 @@ import {
   REALTIME_TIMING,
   RealtimeEnvelope,
   RealtimeService,
+  rideStatusTopic,
 } from './realtime.service';
 import {
   realtimeUrl,
@@ -591,6 +592,115 @@ describe('RealtimeService', () => {
       expect(service.modeOf(FLEET_POSITIONS_TOPIC)()).toBe('fallback');
       vi.advanceTimersByTime(120_000);
       expect(clients).toHaveLength(1);
+    });
+  });
+
+  describe('statut d’une course (/topic/rides/{rideId}/status, L1-RID-04)', () => {
+    const TOPIC = rideStatusTopic('r-1');
+
+    it('construit la destination de la course', () => {
+      expect(TOPIC).toBe('/topic/rides/r-1/status');
+      expect(rideStatusTopic('a/b')).toBe('/topic/rides/a%2Fb/status');
+    });
+
+    it.each<BackofficeRole>(['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'])(
+      'ouvre la destination pour le rôle %s : abonnée, en direct, messages transmis',
+      (role) => {
+        setup([role]);
+        watch(TOPIC);
+        last().connected();
+
+        expect(Array.from(last().subscriptions.keys())).toEqual([TOPIC]);
+        expect(service.modeOf(TOPIC)()).toBe('live');
+        last().message(TOPIC, envelope('m-1'));
+        expect(received.map((message) => message.messageId)).toEqual(['m-1']);
+      },
+    );
+
+    it('n’ouvre aucune connexion pour l’administrateur seul : repli tout de suite', () => {
+      setup(['ADMIN']);
+      watch(TOPIC);
+
+      expect(clients).toHaveLength(0);
+      expect(auth.accessToken).not.toHaveBeenCalled();
+      expect(service.modeOf(TOPIC)()).toBe('fallback');
+    });
+
+    it('n’admet que le chemin exact d’une course : un autre chemin n’est pas abonné', () => {
+      setup();
+      watch('/topic/rides/r-1/status/extra');
+      watch('/topic/rides//status');
+      watch('/topic/rides/r-1/driver-position');
+
+      expect(clients).toHaveLength(0);
+    });
+
+    it('se désabonne à la fermeture du volet et oublie la destination', () => {
+      setup();
+      watch(FLEET_RIDES_TOPIC);
+      const ride = watch(TOPIC);
+      last().connected();
+      vi.advanceTimersByTime(3_000);
+      expect(Array.from(last().subscriptions.keys())).toEqual([FLEET_RIDES_TOPIC, TOPIC]);
+
+      ride.unsubscribe();
+
+      expect(last().unsubscribed).toEqual([TOPIC]);
+      // La session reste ouverte pour les autres pages.
+      expect(last().deactivated).toBe(0);
+      expect(service.mode()).toBe('live');
+    });
+
+    it('un refus (ERROR FORBIDDEN) ne désigne que la course : repli de la course, session reprise pour la liste', () => {
+      setup();
+      watch(FLEET_RIDES_TOPIC);
+      last().connected();
+      vi.advanceTimersByTime(3_000);
+      watch(TOPIC);
+      expect(Array.from(last().subscriptions.keys())).toEqual([FLEET_RIDES_TOPIC, TOPIC]);
+      expect(service.modeOf(TOPIC)()).toBe('live');
+
+      last().refuse('FORBIDDEN');
+
+      expect(service.modeOf(TOPIC)()).toBe('fallback');
+      vi.advanceTimersByTime(1_000);
+      last().connected();
+      expect(Array.from(last().subscriptions.keys())).toEqual([FLEET_RIDES_TOPIC]);
+      expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+    });
+
+    it('le même événement, de même messageId, parvient à la liste et à la course (doublon écarté par destination)', () => {
+      setup();
+      const fleet: RealtimeEnvelope[] = [];
+      subscriptions.push(
+        service.watch(FLEET_RIDES_TOPIC).subscribe((message) => fleet.push(message)),
+      );
+      watch(TOPIC);
+      last().connected();
+      vi.advanceTimersByTime(3_000);
+
+      last().message(FLEET_RIDES_TOPIC, envelope('m-1'));
+      last().message(TOPIC, envelope('m-1'));
+      // Un doublon sur la même destination reste écarté.
+      last().message(TOPIC, envelope('m-1'));
+      last().message(FLEET_RIDES_TOPIC, envelope('m-1'));
+
+      expect(fleet.map((message) => message.messageId)).toEqual(['m-1']);
+      expect(received.map((message) => message.messageId)).toEqual(['m-1']);
+    });
+
+    it('émet à chaque abonnement de la course, y compris après une reconnexion', () => {
+      setup();
+      let rideSessions = 0;
+      subscriptions.push(service.connectedTo(TOPIC).subscribe(() => (rideSessions += 1)));
+      watch(TOPIC);
+      last().connected();
+      expect(rideSessions).toBe(1);
+
+      last().lost();
+      vi.advanceTimersByTime(1_000);
+      last().connected();
+      expect(rideSessions).toBe(2);
     });
   });
 

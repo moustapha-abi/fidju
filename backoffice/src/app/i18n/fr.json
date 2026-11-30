@@ -1245,6 +1245,19 @@
       "label": "Détail de la course",
       "loading": "Chargement de la course…",
       "loaded": "Détail de la course affiché.",
+      "mode": {
+        "liveLabel": "En direct",
+        "live": "Le statut, le chauffeur, le véhicule et l'historique se mettent à jour dès qu'ils changent. Si la connexion est coupée, la course est relue toutes les {{seconds}} secondes.",
+        "pendingLabel": "Connexion au direct…",
+        "fallbackLabel": "Relecture toutes les {{seconds}} s",
+        "fallback": "Le direct est indisponible : la course est relue toutes les {{seconds}} secondes.",
+        "announceLive": "Mises à jour en direct rétablies : la course se met à jour dès qu'elle change.",
+        "announceFallback": "Mises à jour en direct interrompues : la course est relue toutes les {{seconds}} secondes."
+      },
+      "announce": {
+        "status": "Statut de la course modifié : {{status}}."
+      },
+      "refreshFailed": "La dernière relecture a échoué : la course affichée peut ne plus être à jour.",
       "notFound": "Cette course est introuvable. Fermez le volet, puis actualisez la liste.",
       "cancellation": "Annulation",
       "reason": "Motif",

@@ -56,6 +56,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
+import sn.fidju.TestTrackingSettings;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 import sn.fidju.tracking.AlertTestClockConfiguration.SettableClock;
@@ -82,9 +83,7 @@ import sn.fidju.tracking.AlertTestClockConfiguration.SettableClock;
  * fictifs.
  */
 @SpringBootTest(properties = {
-    "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
-    "fidju.tracking.max-batch-size=10",
-    "fidju.tracking.silent-tablet-threshold-seconds=300"
+    "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER
 })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class, AlertTestClockConfiguration.class})
@@ -132,6 +131,7 @@ class AlertApiIntegrationTests {
     @BeforeEach
     void alerts() {
         emptyTables();
+        TestTrackingSettings.set(10, 300);
         t0 = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         clock.set(t0);
         jdbc.update("INSERT INTO fidju.vehicles (id, plate_number, fleet_number, model, seat_capacity, odometer_km,"
@@ -163,6 +163,7 @@ class AlertApiIntegrationTests {
 
     @AfterEach
     void emptyTables() {
+        TestTrackingSettings.clear();
         jdbc.update("DELETE FROM fidju.alerts");
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
         jdbc.update("DELETE FROM fidju.planned_shift_changes");

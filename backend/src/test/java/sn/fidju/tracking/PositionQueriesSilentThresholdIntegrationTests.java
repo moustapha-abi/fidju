@@ -17,18 +17,19 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTrackingSettings;
 import sn.fidju.shared.GeoPoint;
 import sn.fidju.tracking.PositionQueries.ShiftOnVehicle;
 import sn.fidju.tracking.PositionQueries.VehiclePosition;
 
 /**
  * Filtre d'ancienneté de {@link PositionQueries#findOnDutyWithin} sur la vraie base, avec le délai « tablette
- * silencieuse » fixé à 120 secondes (décision du 21 novembre 2026, option B) : la dernière position du service ouvert
+ * silencieuse » saisi à 120 secondes dans les paramètres de suivi (décision du 21 novembre 2026, option B) : la dernière position du service ouvert
  * reçue il y a plus de 120 secondes écarte le véhicule ; plus récente, elle le retient ; l'heure comparée est celle de
  * la réception par le serveur, pas l'heure de mesure. Sans délai fixé, aucun filtre : voir
  * {@code PositionQueriesIntegrationTests} (contexte sans délai) et {@code PositionQueriesImplTests}.
  */
-@SpringBootTest(properties = "fidju.tracking.silent-tablet-threshold-seconds=120")
+@SpringBootTest
 @Import(TestDatabaseConfiguration.class)
 class PositionQueriesSilentThresholdIntegrationTests {
 
@@ -53,6 +54,7 @@ class PositionQueriesSilentThresholdIntegrationTests {
 
     @BeforeEach
     void data() {
+        TestTrackingSettings.set(10, 120);
         int index = 0;
         for (UUID vehicle : vehicles) {
             index++;
@@ -79,6 +81,7 @@ class PositionQueriesSilentThresholdIntegrationTests {
 
     @AfterEach
     void clean() {
+        TestTrackingSettings.clear();
         for (UUID vehicle : vehicles) {
             jdbc.update("DELETE FROM fidju.vehicle_positions WHERE vehicle_id = ?", vehicle);
             jdbc.update("DELETE FROM fidju.shifts WHERE id = ?", shiftOf.get(vehicle));

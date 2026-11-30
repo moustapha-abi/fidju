@@ -17,7 +17,10 @@
  * les autres ; escalade par SMS d'une alerte {@code SAFETY} non accusée (L1-SAF-01, partie 2b-2b) : le module
  * {@code safety} verrouille l'alerte et lit son statut, puis y fait poser l'heure d'envoi du SMS
  * ({@code escalatedBySmsAt}, colonne de la migration V48) par {@link sn.fidju.tracking.AlertEscalations}, qui publie
- * {@code ALERT_UPDATED}. Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes.
+ * {@code ALERT_UPDATED} ; paramètres de suivi ({@code getTrackingSettings} et {@code updateTrackingSettings},
+ * {@code /api/v1/admin/tracking/settings}, L1-TRK-01, partie 1 : saisie et journal des modifications seulement ;
+ * le cœur lit encore {@code fidju.tracking.*} pour la taille des lots et le délai de la tablette silencieuse, jusqu'à la
+ * partie 2). Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes.
  *
  * <p>API publique : {@link sn.fidju.tracking.ServiceZones} (appartenance d'un point à la zone de service), pour
  * l'estimation du prix ({@code pricing}) et la commande ({@code ride}) ; {@link sn.fidju.tracking.AlertRegistry}

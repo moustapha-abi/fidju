@@ -104,7 +104,10 @@ describe('Courses : historique d’une course', () => {
     fixture.detectChanges();
   }
 
-  async function create(roles: readonly BackofficeRole[] = ['OPERATOR']) {
+  async function create(
+    roles: readonly BackofficeRole[] = ['OPERATOR'],
+    version: number | null = null,
+  ) {
     auth = new FakeAuthService(roles);
     TestBed.configureTestingModule({
       imports: [RideHistory],
@@ -119,6 +122,7 @@ describe('Courses : historique d’une course', () => {
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(RideHistory);
     fixture.componentRef.setInput('rideId', RIDE_ID);
+    fixture.componentRef.setInput('version', version);
     root = fixture.nativeElement as HTMLElement;
     await settle();
   }
@@ -541,6 +545,141 @@ describe('Courses : historique d’une course', () => {
       expect(button('Réessayer')).toBeUndefined();
       button('Se reconnecter')?.click();
       expect(auth.login).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('relecture quand la version de la course avance (détail en direct)', () => {
+    async function setVersion(version: number | null) {
+      fixture.componentRef.setInput('version', version);
+      await settle();
+    }
+
+    function titles(): string[] {
+      return rows().map((row) => row.getAttribute('data-ride-event') ?? '');
+    }
+
+    it('ne relit rien à l’ouverture, ni quand la version reste la même ou est absente', async () => {
+      await create(['OPERATOR'], 4);
+      expectEvents().flush({ items: [CREATED, SEARCH, TO_OPERATOR, ACCEPTED], nextCursor: null });
+      await settle();
+
+      await setVersion(4);
+      await setVersion(null);
+
+      http.expectNone((r) => r.url.includes('/events'));
+      expect(titles()).toEqual(['1', '2', '3', '4']);
+    });
+
+    it('relit la première page sans effacer l’historique ni l’annoncer, et ajoute le nouvel événement', async () => {
+      await create(['OPERATOR'], 4);
+      expectEvents().flush({ items: [CREATED, SEARCH, TO_OPERATOR, ACCEPTED], nextCursor: null });
+      await settle();
+      expect(await announced()).toBe('4 changements de statut affichés.');
+
+      await setVersion(5);
+
+      expect(root.querySelector('[data-testid="ride-history-loading"]')).toBeNull();
+      expect(titles()).toEqual(['1', '2', '3', '4']);
+      expectEvents().flush({ items: ALL, nextCursor: null });
+      await settle();
+      expect(titles()).toEqual(['1', '2', '3', '4', '5']);
+      // Relecture silencieuse : le changement de statut est annoncé par le détail, pas ici.
+      expect(await announced()).toBe('4 changements de statut affichés.');
+    });
+
+    it('sans doublon quand un événement est déjà affiché', async () => {
+      await render([CREATED, SEARCH]);
+      await setVersion(3);
+      expectEvents().flush({ items: [CREATED, SEARCH, TO_OPERATOR], nextCursor: null });
+      await settle();
+
+      expect(titles()).toEqual(['1', '2', '3']);
+    });
+
+    it('version avancée pendant la première lecture : relecture dès qu’elle est terminée', async () => {
+      await create(['OPERATOR'], 4);
+      const first = expectEvents();
+      await setVersion(5);
+      http.expectNone((r) => r.url.includes('/events'));
+
+      first.flush({ items: [CREATED, SEARCH, TO_OPERATOR, ACCEPTED], nextCursor: null });
+      await settle();
+      expectEvents().flush({ items: ALL, nextCursor: null });
+      await settle();
+
+      expect(titles()).toEqual(['1', '2', '3', '4', '5']);
+    });
+
+    it('plus d’une page affichée : le curseur d’« Afficher plus » est conservé', async () => {
+      const first = Array.from({ length: RIDE_HISTORY_PAGE_SIZE }, (_, index) =>
+        event({ sequence: index + 1, id: `e-${index + 1}` }),
+      );
+      const second = event({ sequence: RIDE_HISTORY_PAGE_SIZE + 1, id: 'e-21' });
+      await create(['OPERATOR'], 21);
+      expectEvents().flush({ items: first, nextCursor: 'curseur-2' });
+      await settle();
+      button('Afficher plus')?.click();
+      await settle();
+      expectEvents().flush({ items: [second], nextCursor: null });
+      await settle();
+      expect(button('Afficher plus')).toBeUndefined();
+
+      await setVersion(22);
+      // Plus d'événements que la première page : « Afficher plus » relit la suite.
+      expectEvents().flush({ items: first, nextCursor: 'curseur-2' });
+      await settle();
+
+      expect(rows()).toHaveLength(RIDE_HISTORY_PAGE_SIZE + 1);
+      expect(button('Afficher plus')).toBeDefined();
+    });
+
+    it('relecture en erreur 500 : historique gardé, sans message', async () => {
+      await create(['OPERATOR'], 4);
+      expectEvents().flush({ items: [CREATED, SEARCH, TO_OPERATOR, ACCEPTED], nextCursor: null });
+      await settle();
+
+      await setVersion(5);
+      expectEvents().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Erreur',
+      });
+      await settle();
+
+      expect(titles()).toEqual(['1', '2', '3', '4']);
+      expect(root.querySelector('[data-fj-error-alert]')).toBeNull();
+    });
+
+    it.each([401, 403])(
+      'relecture refusée (%i) : l’historique est remplacé par le message, « Retour à l’accueil » après un 403',
+      async (code) => {
+        await create(['OPERATOR'], 4);
+        expectEvents().flush({ items: [CREATED, SEARCH, TO_OPERATOR, ACCEPTED], nextCursor: null });
+        await settle();
+
+        await setVersion(5);
+        expectEvents().flush(problem(code, code === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'), {
+          status: code,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('[data-testid="ride-history-error"]')).not.toBeNull();
+        if (code === 403) {
+          expectBackHome(root);
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
+
+    it('sans droit de lecture (administrateur) : aucune relecture', async () => {
+      await create(['ADMIN'], 3);
+
+      await setVersion(4);
+      await setVersion(5);
+
+      http.expectNone((r) => r.url.includes('/events'));
     });
   });
 });

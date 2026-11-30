@@ -99,6 +99,9 @@ import sn.fidju.fleet.TabletDirectory;
  *   <li>{@code GET /api/v1/admin/safety/settings} ({@code getSafetySettings}, tag {@code safety}, L1-SAF-01) : en
  *       plus, l'un des rôles {@code OPERATOR} ou {@code ADMIN} ; toute autre méthode sur ce chemin
  *       ({@code updateSafetySettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/admin/tracking/settings} ({@code getTrackingSettings}, tag {@code tracking}, L1-TRK-01) : en
+ *       plus, l'un des rôles {@code FLEET_MANAGER} ou {@code ADMIN} ; toute autre méthode sur ce chemin
+ *       ({@code updateTrackingSettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la même façon ;
  *   <li>{@code GET /api/v1/admin/payment/settings} ({@code getPaymentSettings}, tag {@code payment}, L1-PAY-02) : en
  *       plus, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN} ; toute autre
  *       méthode sur ce chemin ({@code updatePaymentSettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la
@@ -325,6 +328,12 @@ class SecurityConfiguration {
     /** {@code x-roles} de {@code getSafetySettings} ; {@code updateSafetySettings} est réservée à {@code ADMIN}. */
     static final String[] SAFETY_SETTINGS_READ_ROLES = {Role.OPERATOR.name(), Role.ADMIN.name()};
 
+    /** Paramètres de suivi ({@code getTrackingSettings} et {@code updateTrackingSettings}, L1-TRK-01). */
+    static final String TRACKING_SETTINGS_PATH = "/api/v1/admin/tracking/settings";
+
+    /** {@code x-roles} de {@code getTrackingSettings} ; {@code updateTrackingSettings} est réservée à {@code ADMIN}. */
+    static final String[] TRACKING_SETTINGS_READ_ROLES = {Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
+
     /** Paramètres de paiement ({@code getPaymentSettings} et {@code updatePaymentSettings}, L1-PAY-02). */
     static final String PAYMENT_SETTINGS_PATH = "/api/v1/admin/payment/settings";
 
@@ -543,6 +552,10 @@ class SecurityConfiguration {
                         // écriture) : même principe, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
                         .requestMatchers(HttpMethod.GET, SAFETY_SETTINGS_PATH).hasAnyRole(SAFETY_SETTINGS_READ_ROLES)
                         .requestMatchers(SAFETY_SETTINGS_PATH).hasRole(Role.ADMIN.name())
+                        // Paramètres de suivi (x-roles [FLEET_MANAGER, ADMIN] en lecture, [ADMIN] en écriture) : même
+                        // principe, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(HttpMethod.GET, TRACKING_SETTINGS_PATH).hasAnyRole(TRACKING_SETTINGS_READ_ROLES)
+                        .requestMatchers(TRACKING_SETTINGS_PATH).hasRole(Role.ADMIN.name())
                         // Paramètres de paiement (x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN] en lecture, [ADMIN]
                         // en écriture) : même principe, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
                         .requestMatchers(HttpMethod.GET, PAYMENT_SETTINGS_PATH).hasAnyRole(PAYMENT_SETTINGS_READ_ROLES)

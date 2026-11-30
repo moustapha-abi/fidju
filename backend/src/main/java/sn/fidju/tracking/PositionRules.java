@@ -10,7 +10,7 @@ import sn.fidju.shared.GeoPoint;
 /**
  * Règles de {@code submitPositions} reprises du contrat (opération, schémas {@code PositionBatch} et
  * {@code PositionPoint}) et de l'ADR 0015. Aucune cadence, aucune heure d'ouverture, aucune tolérance ni taille de lot
- * n'est fixée ici : la taille maximale vient de la configuration ({@link TrackingProperties}).
+ * n'est fixée ici : la taille maximale vient des paramètres de suivi saisis ({@link TrackingSettings}).
  *
  * <p>Contrôle d'un point, dans cet ordre ; le premier motif trouvé est renvoyé :
  *
