@@ -11,7 +11,7 @@ import 'package:passager/features/ride/price/price_providers.dart';
 import 'package:passager/features/ride/price/xof_format.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
-import '../destination/support.dart' show sampleLandmarks;
+import '../destination/support.dart' show landmark, sampleLandmarks;
 import 'support.dart';
 
 final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
@@ -278,7 +278,8 @@ void main() {
       container.listen(priceEstimateProvider, (_, _) {});
       await container.read(priceEstimateProvider.future);
 
-      final Landmark port = sampleLandmarks.firstWhere((Landmark l) => l.id == 'port');
+      // Les repères de test partagent leurs coordonnées : un point distinct force un nouveau trajet.
+      final Landmark port = landmark('Port de Ziguinchor', id: 'port', lat: 12.55);
       container.read(destinationSelectionProvider.notifier).select(port);
       await container.pump();
       await container.read(priceEstimateProvider.future);
