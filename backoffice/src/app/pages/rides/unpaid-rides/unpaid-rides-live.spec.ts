@@ -375,6 +375,36 @@ describe('Courses non payées : mises à jour poussées (/topic/fleet/rides)', (
       expect(ids()).toEqual(['r-1', 'r-2']);
     });
 
+    it('retard : filtre « Délai dépassé », un PAYMENT_TIMEOUT d’une course connue mais absente relit la liste', async () => {
+      await load([A, B]);
+      await goLive([A, B]);
+      const select = root.querySelector('#unpaid-overdue') as HTMLSelectElement;
+      select.value = 'true';
+      select.dispatchEvent(new Event('change'));
+      root.querySelector('form')?.dispatchEvent(new Event('submit'));
+      await settle();
+      const filtered = expectUnpaid();
+      expect(filtered.request.params.get('overdue')).toBe('true');
+      filtered.flush({ items: [], nextCursor: null });
+      await settle();
+
+      // La course se termine : elle est connue de la page, mais pas encore en retard, donc hors filtre.
+      const ended = newer(C);
+      await push(ended);
+      expectUnpaid().flush({ items: [], nextCursor: null });
+      await settle();
+      expect(ids()).toEqual([]);
+
+      // Son délai est dépassé, même révision : seule la relecture filtrée la fait entrer.
+      await pushTimeout(ended);
+      const late = expectUnpaid();
+      expect(late.request.params.get('overdue')).toBe('true');
+      late.flush({ items: [{ ...C, ride: ended, overdue: true }], nextCursor: null });
+      await settle();
+
+      expect(ids()).toEqual(['r-3']);
+    });
+
     it('retard : un PAYMENT_TIMEOUT d’une course absente et déjà connue plus récente est ignoré', async () => {
       await load([A, B]);
       await goLive([A, B]);

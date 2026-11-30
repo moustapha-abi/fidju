@@ -124,9 +124,11 @@ export function applyPushedToUnpaid(
 
 /**
  * Marque en retard la course affichée dont le délai d'attente est dépassé (`PAYMENT_TIMEOUT`).
- * Message ignoré si la ligne est absente, ou si sa `revision` est plus récente que celle du
- * message (un état plus récent a déjà été reçu, le retard se lit alors sur la relecture). Un
- * filtre appliqué demande la relecture : la ligne ne change de liste (filtre de délai) qu'à elle.
+ * Message ignoré si sa `revision` est plus ancienne que celle de la ligne (un état plus récent a
+ * déjà été reçu, le retard se lit alors sur la relecture). Un filtre appliqué demande la
+ * relecture, ligne affichée ou non : le retard peut faire entrer une course dans le filtre
+ * « Délai dépassé » (ou l'en faire sortir), et seule la relecture le dit (`websocket.md`, 3.2 et
+ * 3.4). Sans filtre, une ligne absente est ignorée.
  */
 export function applyPaymentTimeout(
   items: readonly UnpaidRide[],
@@ -134,7 +136,10 @@ export function applyPaymentTimeout(
   context: Pick<UnpaidContext, 'filtered'>,
 ): UnpaidOutcome {
   const index = items.findIndex((item) => item.ride.id === timeout.rideId);
-  if (index < 0 || items[index].ride.revision > timeout.revision) {
+  if (index < 0) {
+    return { items, change: 'none', resync: context.filtered };
+  }
+  if (items[index].ride.revision > timeout.revision) {
     return IGNORED(items);
   }
   const shown = items[index];

@@ -138,5 +138,18 @@ describe('Courses non payées : flux poussé', () => {
     it('demande la relecture quand un filtre est appliqué', () => {
       expect(applyPaymentTimeout([A], timeout, { filtered: true }).resync).toBe(true);
     });
+
+    it('filtre appliqué : demande la relecture pour une course absente de la liste', () => {
+      // Filtre « Délai dépassé » : la course terminée, connue mais pas encore en retard, n'est pas
+      // dans la réponse ; son retard peut l'y faire entrer.
+      const outcome = applyPaymentTimeout([B], timeout, { filtered: true });
+      expect(outcome.change).toBe('none');
+      expect(outcome.items).toEqual([B]);
+      expect(outcome.resync).toBe(true);
+    });
+
+    it('sans filtre : une course absente ne demande pas de relecture', () => {
+      expect(applyPaymentTimeout([B], timeout, CONTEXT).resync).toBe(false);
+    });
   });
 });
