@@ -240,7 +240,7 @@ describe('Demandes sans chauffeur : mises à jour poussées (/topic/fleet/rides)
         root.querySelector('[data-testid="unassigned-mode"] .mode-badge')?.classList,
       ).toContain('mode-pending');
       expect(modeText()).toBe(
-        `Connexion au direct… Le direct est indisponible${NBSP}: la liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
+        `Connexion au direct… «${NBSP}Actualiser${NBSP}» relit la liste à tout moment.`,
       );
       // L'introduction ne promet plus une relecture périodique.
       expect(typed(root.querySelector('[data-testid="unassigned-intro"]'))).not.toContain(
@@ -254,7 +254,7 @@ describe('Demandes sans chauffeur : mises à jour poussées (/topic/fleet/rides)
         root.querySelector('[data-testid="unassigned-mode"] .mode-badge')?.classList,
       ).toContain('mode-live');
       expect(modeText()).toBe(
-        `En direct Chaque nouvelle demande s'affiche dès qu'elle arrive, et une demande attribuée ou annulée quitte la liste aussitôt. «${NBSP}Actualiser${NBSP}» relit la liste à tout moment. Si la connexion est coupée, la liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes.`,
+        `En direct Chaque nouvelle demande s'affiche dès qu'elle arrive, et une demande attribuée ou annulée quitte la liste aussitôt. «${NBSP}Actualiser${NBSP}» relit la liste à tout moment.`,
       );
       expect(await modeAnnounced()).toBe('');
 

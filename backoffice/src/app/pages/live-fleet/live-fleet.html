@@ -21,16 +21,11 @@
           <span class="badge mode-badge mode-live">{{
             'liveFleet.mode.liveLabel' | translate
           }}</span>
-          &ngsp;<span>{{
-            'liveFleet.mode.live' | translate: { seconds: refreshSeconds, check: checkSeconds }
-          }}</span>
+          &ngsp;<span>{{ 'liveFleet.mode.live' | translate: { check: checkSeconds } }}</span>
         }
         @case ('pending') {
           <span class="badge mode-badge mode-pending">{{
             'liveFleet.mode.pendingLabel' | translate
-          }}</span>
-          &ngsp;<span>{{
-            'liveFleet.mode.fallback' | translate: { seconds: refreshSeconds }
           }}</span>
         }
         @default {

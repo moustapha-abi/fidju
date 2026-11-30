@@ -67,25 +67,18 @@
               <span class="badge mode-badge mode-live">{{
                 'rides.detail.mode.liveLabel' | translate
               }}</span>
-              &ngsp;<span>{{
-                'rides.detail.mode.live' | translate: { seconds: refreshSeconds }
-              }}</span>
+              &ngsp;<span>{{ 'rides.detail.mode.live' | translate }}</span>
             }
             @case ('pending') {
               <span class="badge mode-badge mode-pending">{{
                 'rides.detail.mode.pendingLabel' | translate
-              }}</span>
-              &ngsp;<span>{{
-                'rides.detail.mode.fallback' | translate: { seconds: refreshSeconds }
               }}</span>
             }
             @default {
               <span class="badge mode-badge mode-fallback">{{
                 'rides.detail.mode.fallbackLabel' | translate: { seconds: refreshSeconds }
               }}</span>
-              &ngsp;<span>{{
-                'rides.detail.mode.fallback' | translate: { seconds: refreshSeconds }
-              }}</span>
+              &ngsp;<span>{{ 'rides.detail.mode.fallback' | translate }}</span>
             }
           }
         </p>
