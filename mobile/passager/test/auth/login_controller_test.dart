@@ -150,6 +150,17 @@ void main() {
   group('vérification du code', () {
     setUp(() async => h.controller.submitPhone('771234567'));
 
+    test('le succès d’une vérification remplacée n’ouvre pas la session', () async {
+      h.api.verifyGate = Completer<void>();
+      final Future<void> slow = h.controller.verify('123456');
+      h.controller.changeNumber();
+      h.api.verifyGate!.complete();
+      await slow;
+      expect(await h.session(), isA<SessionSignedOut>());
+      expect(h.state.signedIn, isFalse);
+      expect(h.state.step, LoginStep.phone);
+    });
+
     test('code correct : session ouverte avec les jetons, route d’accueil demandée', () async {
       await h.controller.verify('123456');
 

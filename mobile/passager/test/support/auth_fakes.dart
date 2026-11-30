@@ -56,6 +56,7 @@ class FakeAuthApi implements PassengerAuthApi {
   /// Rend un jeton d'accès sans revendication `sub` (la session le refuse).
   bool opaqueToken = false;
   Completer<void>? requestGate;
+  Completer<void>? verifyGate;
   DateTime resendAt = DateTime.utc(2026, 11, 22, 10, 1);
 
   @override
@@ -81,6 +82,7 @@ class FakeAuthApi implements PassengerAuthApi {
     required String code,
   }) async {
     verifications.add((id: otpRequestId, phone: phoneNumber, code: code));
+    await verifyGate?.future;
     final Object? failure = verifyFailure;
     if (failure != null) throw failure;
     return SessionGrant(

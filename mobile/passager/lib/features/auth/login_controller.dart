@@ -195,6 +195,10 @@ class LoginController extends Notifier<LoginState> {
       if (ref.mounted && attempt == _attempt) _fail(error);
       return;
     }
+    // Tentative remplacée (« Changer de numéro » pendant l'appel) : ses jetons ne
+    // doivent pas ouvrir la session. Une simple fermeture de l'écran ne change pas
+    // la tentative : la session, elle, reçoit les jetons obtenus.
+    if (attempt != _attempt) return;
     bool opened = true;
     try {
       await session.signIn(grant);
@@ -207,6 +211,7 @@ class LoginController extends Notifier<LoginState> {
       state = state.copyWith(busy: false, error: () => LoginError.sessionFailed);
       return;
     }
+    if (attempt != _attempt) return;
     _requestKey = null;
     _requestPhone = null;
     state = const LoginState(signedIn: true);
