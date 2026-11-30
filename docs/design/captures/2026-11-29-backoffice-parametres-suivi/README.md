@@ -11,7 +11,7 @@ Issue #123 (L1-TRK-01), partie « écran Paramètres de suivi du back-office ».
 
 ## Limites
 
-- **Valeurs d'exemple de démonstration** (1111, 2222, 3333, 4444, 5555, 666 ; créneaux 01:11 – 02:22 et 03:33 – 00:44) : ce ne sont pas des valeurs décidées ni recommandées, le contrat n'en fixe aucune. Nom de session « (démo) ».
+- **Valeurs d'exemple de démonstration** (1111, 2222, 3333, 4444, 5555, 666 ; créneaux 01:11 – 02:22 et 03:33 – 00:44) : ce ne sont pas des valeurs décidées ni recommandées, le contrat n'en fixe aucune. Nom de session « Démo ».
 - Les captures 02 montrent des saisies volontairement invalides.
 
 ## Méthode
