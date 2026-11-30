@@ -119,10 +119,10 @@ void main() {
       expect(current().phase, DriverLoginPhase.idle);
     });
 
-    test('state erroné ou absent : refusé, aucun échange, aucune session', () async {
+    test('state erroné ou absent : échec du serveur, aucun échange, aucune session', () async {
       await controller().begin();
       await controller().handleReturn(returnUrl(state: 'autre-state'));
-      expect(current().failure, DriverLoginFailure.refused);
+      expect(current().failure, DriverLoginFailure.serverError);
       expect(h.exchanger.received, isEmpty);
       expect(h.session.signedIn, isEmpty);
     });
@@ -135,10 +135,10 @@ void main() {
       expect(h.exchanger.received, hasLength(1));
     });
 
-    test('code absent : refusé', () async {
+    test('code absent : échec du serveur', () async {
       await controller().begin();
       await controller().handleReturn(returnUrl(code: null));
-      expect(current().failure, DriverLoginFailure.refused);
+      expect(current().failure, DriverLoginFailure.serverError);
     });
 
     test('erreur renvoyée par Keycloak : annulée (access_denied) ou refusée', () async {
@@ -147,7 +147,7 @@ void main() {
       expect(current().failure, DriverLoginFailure.cancelled);
       await controller().begin();
       await controller().handleReturn(returnUrl(code: null, extra: <String, String>{'error': 'invalid_request'}));
-      expect(current().failure, DriverLoginFailure.refused);
+      expect(current().failure, DriverLoginFailure.serverError);
     });
 
     test('retour sans demande en cours : ignoré', () async {

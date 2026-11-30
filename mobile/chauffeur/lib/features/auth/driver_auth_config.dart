@@ -63,11 +63,13 @@ class DriverAuthConfig {
     final Uri? redirect = Uri.tryParse(redirectUri);
     if (redirect == null ||
         redirect.scheme.isEmpty ||
+        redirect.scheme == 'http' ||
+        redirect.scheme == 'https' ||
         redirect.hasQuery ||
         redirect.hasFragment ||
         redirect.userInfo.isNotEmpty) {
       throw const DriverAuthConfigException(
-        'L\'adresse de retour doit être exacte, sans paramètre ni fragment.',
+        'L\'adresse de retour doit être exacte, sans paramètre ni fragment, et d\'un schéma privé de l\'app (jamais http ni https).',
       );
     }
     return DriverAuthConfig._(

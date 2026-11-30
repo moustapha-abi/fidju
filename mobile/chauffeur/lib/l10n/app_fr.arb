@@ -28,9 +28,9 @@
   "@loginSignOutReminder": {
     "description": "Rappel sur la partie noire de l'écran de connexion (clé d.cnx.sous du prototype)."
   },
-  "loginOffDutyReminder": "Hors service, pendant les heures d'ouverture, le téléphone envoie sa position de temps en temps pour repérer un déplacement du tricycle. Seul le gestionnaire de flotte est averti, en cas de déplacement. En dehors des heures d'ouverture, rien n'est envoyé.",
+  "loginOffDutyReminder": "Hors service, le téléphone n'envoie pas sa position à FIDJU.",
   "@loginOffDutyReminder": {
-    "description": "Rappel « Hors service » complet (ADR 0059, point 2 ; clé d.cnx.horsService du prototype). Doit rester entier à l'écran."
+    "description": "Rappel « Hors service » complet (ADR 0065, point 2, qui remplace le point 2 de l'ADR 0059). Texte identique à la note d'information des chauffeurs. Doit rester entier à l'écran."
   },
   "loginWebViewLabel": "Page de connexion",
   "@loginWebViewLabel": {
@@ -59,6 +59,10 @@
   "loginRefused": "Matricule ou mot de passe incorrect. Vérifiez et réessayez.",
   "@loginRefused": {
     "description": "Échec neutre : ne dit pas lequel des deux est faux (clé d.cnx.erreur du prototype)."
+  },
+  "loginInsecure": "Connexion non sûre. Appelez le gestionnaire de flotte.",
+  "@loginInsecure": {
+    "description": "Erreur de certificat de la page de connexion : peut signaler une interception du réseau. Ne demande pas de ressaisir le mot de passe."
   },
   "loginCancelled": "Connexion annulée. Appuyez sur « Réessayer ».",
   "@loginCancelled": {

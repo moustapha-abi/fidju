@@ -235,6 +235,7 @@ class _FailureView extends StatelessWidget {
       DriverLoginFailure.noNetwork =>
         login.failureCount > 1 ? l10n.loginStillNoNetwork : l10n.loginNoNetwork,
       DriverLoginFailure.refused => l10n.loginRefused,
+      DriverLoginFailure.insecureConnection => l10n.loginInsecure,
       DriverLoginFailure.cancelled => l10n.loginCancelled,
       DriverLoginFailure.serverError => l10n.loginServerError,
       DriverLoginFailure.invalidToken => l10n.loginInvalidToken,

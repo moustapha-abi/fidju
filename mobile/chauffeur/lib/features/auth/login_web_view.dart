@@ -71,15 +71,15 @@ class LoginWebViewGate {
   }
 
   /// Erreur de certificat : le chargement est annulé, jamais ignoré.
-  void sslError() => onFailure(DriverLoginFailure.refused);
+  void sslError() => onFailure(DriverLoginFailure.insecureConnection);
 
-  /// Réponse HTTP d'erreur (400 et plus) à [requestUri]. Seules comptent celles
+  /// Réponse HTTP d'erreur du serveur (500 et plus) à [requestUri]. Seules comptent celles
   /// d'une adresse du document principal (page de Keycloak) : l'erreur d'une
   /// sous-ressource (feuille de style, script, image) n'est pas un échec de
   /// connexion. Sans cela, une panne 500, 502 ou 503 laisserait la page d'erreur
   /// du serveur sans le bouton natif « Réessayer ».
   void httpError({required Uri? requestUri, required int? status}) {
-    if (requestUri == null || status == null || status < 400) return;
+    if (requestUri == null || status == null || status < 500) return;
     if (policy.decideMainFrame(requestUri) != MainFrameDecision.allow) return;
     onFailure(DriverLoginFailure.serverError);
   }
@@ -153,8 +153,19 @@ class _LoginWebViewState extends State<LoginWebView> {
               _gate.loadError(isMainFrame: error.isForMainFrame ?? true),
         ),
       );
-    if (controller.platform is AndroidWebViewController) {
+    // La page ne demande ni position, ni caméra, ni micro : toute demande est refusée.
+    unawaited(controller.setOnPlatformPermissionRequest((PlatformWebViewPermissionRequest request) => request.deny()));
+    final Object platform = controller.platform;
+    if (platform is AndroidWebViewController) {
       unawaited(AndroidWebViewController.enableDebugging(settings.debuggingEnabled));
+      // Ni fichiers locaux, ni fournisseurs de contenu (content://) : la page de
+      // connexion n'en a pas besoin (règle 4 b). Géolocalisation refusée.
+      unawaited(platform.setAllowFileAccess(false));
+      unawaited(platform.setAllowContentAccess(false));
+      unawaited(platform.setGeolocationPermissionsPromptCallbacks(
+        onShowPrompt: (GeolocationPermissionsRequestParams _) async =>
+            const GeolocationPermissionsResponse(allow: false, retain: false),
+      ));
     }
     _controller = controller;
     unawaited(controller.loadRequest(widget.params.initialUrl));

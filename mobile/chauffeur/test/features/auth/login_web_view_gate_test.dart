@@ -55,7 +55,7 @@ void main() {
 
   test('erreur de certificat : le chargement est annulé et signalé, jamais ignoré', () {
     gate.sslError();
-    expect(failures, <DriverLoginFailure>[DriverLoginFailure.refused]);
+    expect(failures, <DriverLoginFailure>[DriverLoginFailure.insecureConnection]);
   });
 
   test('erreur de chargement : signalée pour le document principal seulement', () {
@@ -85,7 +85,7 @@ void main() {
   });
 
   group('réponse HTTP en erreur', () {
-    test('document principal en 500, 502 ou 503 : échec du serveur, bouton « Réessayer » possible', () {
+    test('document principal en 500, 502 ou 503 : échec du serveur, bouton « Réessayer » possible (pas les 4xx : page d'échec ou « trop d'essais » de Keycloak)', () {
       for (final int status in <int>[500, 502, 503]) {
         failures.clear();
         gate.httpError(requestUri: Uri.parse(inside), status: status);
@@ -104,6 +104,8 @@ void main() {
 
     test('réponse réussie, redirection ou données absentes : sans effet', () {
       gate.httpError(requestUri: Uri.parse(inside), status: 200);
+      gate.httpError(requestUri: Uri.parse(inside), status: 400);
+      gate.httpError(requestUri: Uri.parse(inside), status: 429);
       gate.httpError(requestUri: Uri.parse(inside), status: 302);
       gate.httpError(requestUri: null, status: 500);
       gate.httpError(requestUri: Uri.parse(inside), status: null);

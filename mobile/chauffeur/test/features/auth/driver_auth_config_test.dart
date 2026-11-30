@@ -36,6 +36,9 @@ void main() {
     expect(() => parse(redirect: 'sn.fidju.chauffeur:/retour?x=1'), throwsA(isA<DriverAuthConfigException>()));
     expect(() => parse(redirect: 'sn.fidju.chauffeur:/retour#x'), throwsA(isA<DriverAuthConfigException>()));
     expect(() => parse(redirect: ''), throwsA(isA<DriverAuthConfigException>()));
+    // Seul un schéma privé de l'app est admis comme retour : jamais http ni https.
+    expect(() => parse(redirect: 'https://keycloak.exemple.test/retour'), throwsA(isA<DriverAuthConfigException>()));
+    expect(() => parse(redirect: 'http://exemple.test/retour'), throwsA(isA<DriverAuthConfigException>()));
   });
 
   test('les messages d’erreur ne reprennent aucune valeur', () {

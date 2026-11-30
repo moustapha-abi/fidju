@@ -131,14 +131,15 @@ class DriverLoginController extends AsyncNotifier<DriverLoginState> {
     _forget(); // une demande ne sert qu'une fois
     final Map<String, String> params = returnUrl.queryParameters;
     if (expectedState == null || pkce == null || params['state'] != expectedState) {
-      return _fail(DriverLoginFailure.refused);
+      // Retour qui ne correspond à aucune demande : jamais un mot de passe faux.
+      return _fail(DriverLoginFailure.serverError);
     }
     final String? error = params['error'];
     if (error != null) {
-      return _fail(error == 'access_denied' ? DriverLoginFailure.cancelled : DriverLoginFailure.refused);
+      return _fail(error == 'access_denied' ? DriverLoginFailure.cancelled : DriverLoginFailure.serverError);
     }
     final String? code = params['code'];
-    if (code == null || code.isEmpty) return _fail(DriverLoginFailure.refused);
+    if (code == null || code.isEmpty) return _fail(DriverLoginFailure.serverError);
 
     state = const AsyncData<DriverLoginState>(DriverLoginState.exchanging());
     final DriverAuthConfig config = ref.read(driverAuthConfigProvider);

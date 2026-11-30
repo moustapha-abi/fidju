@@ -73,8 +73,7 @@ void main() {
       expect(find.text(fr.loginOffDutyReminder), findsOneWidget);
       expect(fr.loginOffDutyReminder, contains('téléphone'));
       expect(fr.loginOffDutyReminder, isNot(contains('tablette')));
-      expect(fr.loginOffDutyReminder, contains('Seul le gestionnaire de flotte est averti'));
-      expect(fr.loginOffDutyReminder, endsWith('rien n\'est envoyé.'));
+      expect(fr.loginOffDutyReminder, 'Hors service, le téléphone n\'envoie pas sa position à FIDJU.');
       // Le texte n'est pas coupé : aucune troncature, aucun débordement.
       final Text widget = tester.widget<Text>(find.text(fr.loginOffDutyReminder));
       expect(widget.maxLines, isNull);
@@ -146,7 +145,7 @@ void main() {
   });
 
   group('échecs en natif', () {
-    testWidgets('refusé : message neutre qui ne dit pas lequel des deux champs est faux', (tester) async {
+    testWidgets('retour sans demande correspondante : échec du serveur, jamais « mot de passe incorrect »', (tester) async {
       usePhone(tester);
       final AuthHarness h = AuthHarness();
       final ProviderContainer c = await pumpApp(tester, h);
@@ -154,9 +153,9 @@ void main() {
       h.webView.params!.onReturn(goodReturn(c, state: 'autre-state'));
       await tester.pumpAndSettle();
 
-      expect(find.text(fr.loginRefused), findsOneWidget);
+      expect(find.text(fr.loginServerError), findsOneWidget);
+      expect(find.text(fr.loginRefused), findsNothing);
       expect(find.byKey(const ValueKey('vue-web-remplacee')), findsNothing);
-      expect(fr.loginRefused, contains('Matricule ou mot de passe'));
       expect(find.text(fr.loginRetry), findsOneWidget);
     });
 
@@ -173,14 +172,15 @@ void main() {
       expect(h.session.signedIn, isEmpty);
     });
 
-    testWidgets('erreur de certificat : la page est remplacée par l’échec', (tester) async {
+    testWidgets('erreur de certificat : message de connexion non sûre, jamais « mot de passe incorrect »', (tester) async {
       usePhone(tester);
       final AuthHarness h = AuthHarness();
       await pumpApp(tester, h);
 
-      h.webView.params!.onFailure(DriverLoginFailure.refused);
+      h.webView.params!.onFailure(DriverLoginFailure.insecureConnection);
       await tester.pumpAndSettle();
-      expect(find.text(fr.loginRefused), findsOneWidget);
+      expect(find.text(fr.loginInsecure), findsOneWidget);
+      expect(find.text(fr.loginRefused), findsNothing);
     });
   });
 
