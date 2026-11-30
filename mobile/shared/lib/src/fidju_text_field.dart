@@ -60,6 +60,13 @@ class FidjuTextField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool hasError = errorText != null;
+    // Le contour est dessiné autour du contenu : pour qu'il fasse la hauteur de la
+    // charte (56 dp, 64 dp sur tablette) et non seulement la zone de saisie, le
+    // remplissage vertical complète la hauteur d'une ligne de texte.
+    final double fieldHeight = FidjuMetrics.fieldHeight(context);
+    final TextStyle bodyStyle = FidjuTypography.of(context).bodyLarge!;
+    final double lineHeight = (bodyStyle.fontSize ?? 16.5) * (bodyStyle.height ?? 1.35);
+    final double verticalPadding = ((fieldHeight - lineHeight) / 2).clamp(FidjuSpacing.md, 64.0);
     OutlineInputBorder border(Color color) => OutlineInputBorder(
       borderRadius: BorderRadius.circular(FidjuRadii.field),
       borderSide: BorderSide(color: color, width: 2),
@@ -86,10 +93,10 @@ class FidjuTextField extends StatelessWidget {
             enableSuggestions: !(obscureText || privateInput),
             style: FidjuTypography.of(context).bodyLarge,
             decoration: InputDecoration(
-              constraints: BoxConstraints(minHeight: FidjuMetrics.fieldHeight(context)),
+              constraints: BoxConstraints(minHeight: fieldHeight),
               isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                vertical: FidjuSpacing.md, horizontal: FidjuSpacing.lg,
+              contentPadding: EdgeInsets.symmetric(
+                vertical: verticalPadding, horizontal: FidjuSpacing.lg,
               ),
               hintText: hintText,
               hintMaxLines: 2,
