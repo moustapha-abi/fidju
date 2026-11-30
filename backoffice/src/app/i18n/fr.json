@@ -686,7 +686,7 @@
       "help": "Intervalle entre deux envois de position par le téléphone d'un tricycle."
     },
     "thresholds": {
-      "title": "Seuils et lots"
+      "title": "Seuils et envois"
     },
     "fields": {
       "idle": {
@@ -714,7 +714,7 @@
         "display": "{{value}} s"
       },
       "batch": {
-        "label": "Taille maximale d'un lot",
+        "label": "Taille maximale d'un envoi de positions",
         "help": "Nombre maximal de positions que le serveur accepte en un seul envoi.",
         "unit": "points",
         "display": "{{value}} points"
