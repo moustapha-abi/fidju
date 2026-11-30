@@ -57,7 +57,10 @@
  * SPI {@link sn.fidju.ride.MobilePaymentTimeouts} du module Courses ({@code PaymentMobileTimeout}), qui rend le délai en
  * vigueur à l'instant de {@code completeRide} (vide s'il n'a jamais été saisi) ; {@code ride} calcule l'échéance
  * ({@code RideRules.mobilePaymentDeadline}), l'écrit avec la transition et ne la modifie plus. La liste « Courses non
- * payées » la lit ({@code PaymentRules.isOverdue}) : une course dont l'échéance est atteinte est en retard.
+ * payées » la lit ({@code PaymentRules.isOverdue}) : une course dont l'échéance est atteinte est en retard. Partie 5 :
+ * à cette échéance, le module {@code ride} émet {@code PAYMENT_TIMEOUT} (back-office seul) ; il y lit le statut de la
+ * dernière tentative par la SPI {@link sn.fidju.ride.LastPaymentStatuses}, implémentée ici par {@code PaymentLastStatus}
+ * (table {@code payments}).
  *
  * <p>Pas encore : annulation du paiement mobile
  * {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile n'existe encore), paiement Wave, webhooks,

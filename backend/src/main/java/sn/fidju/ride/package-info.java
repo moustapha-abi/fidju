@@ -66,10 +66,19 @@
  * module {@code payment} implémente : {@code payment} dépend déjà de {@code ride}, la dépendance inverse est interdite,
  * donc l'interface vit dans {@code ride} (comme les SPI de {@code driver}) et aucun cycle n'apparaît.
  *
+ * <p>Message {@code PAYMENT_TIMEOUT} (L1-PAY-02, partie 5, migration V51) : à l'échéance {@code mobilePaymentDeadlineAt}
+ * d'une course {@code TERMINEE} sans paiement réussi, la tâche {@code PaymentTimeoutSchedule} (pause technique
+ * {@code fidju.ride.payment-timeout.interval}, 5 s par défaut) fait émettre par {@code PaymentTimeoutEmission} un
+ * message {@code PAYMENT_TIMEOUT} sur {@code /topic/fleet/rides} et {@code /topic/rides/{rideId}/status} (vue du
+ * back-office seule), une seule fois par course : marqueur {@code ride_payment_timeouts} (clé primaire), course
+ * verrouillée en {@code FOR UPDATE SKIP LOCKED}. La course n'est pas modifiée ({@code version} et {@code revision}
+ * inchangées). Le statut de la dernière tentative de paiement ({@code lastPaymentStatus}) est lu par la SPI
+ * {@link sn.fidju.ride.LastPaymentStatuses}, que {@code payment} implémente (même raison que
+ * {@code MobilePaymentTimeouts}). Une course sans échéance n'émet rien.
+ *
  * <p>Pas encore : annulation de la course par le passager ({@code cancelRide} en rôle {@code PASSENGER},
- * suite de L1-RID-01), échéance du paiement mobile à la
- * message {@code PAYMENT_AWAITED} à la fin de course (L1-PAY-02), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
- * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_*}, vues du passager et du chauffeur
+ * suite de L1-RID-01), message {@code PAYMENT_AWAITED} à la fin de course (L1-PAY-02),messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
+ * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_AWAITED}, {@code PAYMENT_STATUS_CHANGED}, {@code PAYMENT_RECEIVED}, vues du passager et du chauffeur
  * sur {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
  * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), autres
  * lectures de l'API publique {@code RideQueries} (données du reçu, contact du client), recherche

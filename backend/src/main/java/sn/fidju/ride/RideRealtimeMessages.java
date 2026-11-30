@@ -41,8 +41,15 @@ import sn.fidju.shared.RealtimePublisher;
  * la section 3.4, ADR 0069), le filtrage par catégorie de session et les messages {@code PAYMENT_*} viendront avec le
  * premier écran mobile qui les consomme.
  *
- * <p>Pas encore : {@code PAYMENT_TIMEOUT} (échéance du paiement mobile, L1-PAY-02) ; {@code pickupEtaSeconds} en
- * {@code RIDE_UPDATED}.
+ * <p>{@code PAYMENT_TIMEOUT} (L1-PAY-02, partie 5 ; {@code websocket.md}, sections 3.2 et 3.4) : émis une seule fois, à
+ * l'échéance du paiement mobile d'une course {@code TERMINEE} non payée ({@link #paymentTimeout}, appelé par {@link
+ * PaymentTimeoutEmission}), sur les deux mêmes destinations et dans la même vue du back-office. Il ne modifie pas la
+ * course : {@code data.revision} est sa révision courante, {@code data.ride} son état courant. Comme les deux types
+ * précédents, il n'est remis qu'au back-office ; les vues passager et chauffeur de ce message viendront avec les écrans
+ * mobiles qui le consomment.
+ *
+ * <p>Pas encore : {@code PAYMENT_AWAITED}, {@code PAYMENT_STATUS_CHANGED} et {@code PAYMENT_RECEIVED} ;
+ * {@code pickupEtaSeconds} en {@code RIDE_UPDATED}.
  */
 @Component
 class RideRealtimeMessages {
@@ -53,6 +60,8 @@ class RideRealtimeMessages {
     static final String RIDE_STATUS_CHANGED = "RIDE_STATUS_CHANGED";
 
     static final String RIDE_UPDATED = "RIDE_UPDATED";
+
+    static final String PAYMENT_TIMEOUT = "PAYMENT_TIMEOUT";
 
     /** Statut de la course, vue du back-office seule pour l'instant ({@code websocket.md}, section 3.4). */
     private static final String RIDE_STATUS = "/topic/rides/%s/status";
@@ -118,6 +127,52 @@ class RideRealtimeMessages {
                 destinations(ride.id()),
                 RIDE_UPDATED,
                 new RideUpdatedData(ride.id(), ride.version(), ride.revision(), changes, view));
+    }
+
+    /**
+     * {@code PAYMENT_TIMEOUT} de la course {@code ride} ({@code websocket.md}, section 3.4) : le délai d'attente de son
+     * paiement mobile est atteint sans paiement réussi. La course n'est pas modifiée ; {@code data.revision} est sa
+     * révision courante. À appeler dans la transaction qui a posé le marqueur d'émission ; envoyé après validation de
+     * la transaction, une seule fois (un seul message sur les deux destinations).
+     *
+     * @param lastPaymentStatus statut de la dernière tentative de paiement, {@code null} si rien n'a été initié
+     */
+    void paymentTimeout(StoredRide ride, String lastPaymentStatus) {
+        VehicleSummary vehicle =
+                ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
+        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
+        publisher.publishAfterCommit(
+                destinations(ride.id()),
+                PAYMENT_TIMEOUT,
+                new PaymentTimeoutData(
+                        ride.id(),
+                        ride.revision(),
+                        ride.paymentMethod().name(),
+                        ride.amountDueXof(),
+                        ride.mobilePaymentDeadlineAt(),
+                        lastPaymentStatus,
+                        view));
+    }
+
+    /**
+     * Contenu ({@code data}) de {@code PAYMENT_TIMEOUT} ({@code websocket.md}, section 3.4) ; {@code revision} est
+     * celle de {@code ride}. Montant en francs CFA entiers, dates en UTC.
+     */
+    record PaymentTimeoutData(
+            UUID rideId,
+            long revision,
+            String paymentMethod,
+            long amountDueXof,
+            Instant deadlineAt,
+            String lastPaymentStatus,
+            RideView ride) {
+
+        /** Ni lieux, ni client : identifiants, montant et statut seulement. */
+        @Override
+        public String toString() {
+            return "PaymentTimeoutData[rideId=" + rideId + ", revision=" + revision + ", amountDueXof=" + amountDueXof
+                    + ", lastPaymentStatus=" + lastPaymentStatus + "]";
+        }
     }
 
     /** Contenu ({@code data}) de {@code RIDE_UPDATED} ; {@code revision} est celle de {@code ride}. */
