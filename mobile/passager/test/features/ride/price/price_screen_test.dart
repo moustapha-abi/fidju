@@ -18,6 +18,7 @@ import 'package:passager/l10n/generated/app_localizations.dart';
 
 import '../departure/support.dart';
 import '../destination/support.dart';
+import '../../../support/auth_fakes.dart';
 import 'support.dart';
 
 final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
@@ -416,6 +417,8 @@ void main() {
           overrides: <Override>[
             ...overridesFor(clientReturning(sampleLandmarks), reader: reader),
             ...priceOverrides(client),
+            // Jetons lus au démarrage (écran d'attente neutre) : faux stockage.
+            tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
           ],
           child: const PassagerApp(),
         ),
