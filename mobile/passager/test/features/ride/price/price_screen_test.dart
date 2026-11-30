@@ -61,17 +61,9 @@ void main() {
 
     testWidgets('départ à la position du téléphone', (WidgetTester tester) async {
       usePhoneSurface(tester);
-      final ProviderContainer container = ProviderContainer(
-        overrides: <Override>[...priceOverrides(pricingAt(500)), ...departureOverrides()],
-      );
-      addTearDown(container.dispose);
-      // Démonte l'arbre avant la libération des providers (les teardowns s'exécutent en sens inverse).
-      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-      await tester.runAsync(() => container.read(departureProvider.notifier).start());
-      container.read(destinationSelectionProvider.notifier).select(gare);
       await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
+        ProviderScope(
+          overrides: <Override>[...priceOverrides(pricingAt(500)), ...departureOverrides()],
           child: MaterialApp(
             theme: FidjuTheme.light(),
             locale: const Locale('fr'),
@@ -81,6 +73,12 @@ void main() {
           ),
         ),
       );
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(PriceScreen)),
+        listen: false,
+      );
+      await tester.runAsync(() => container.read(departureProvider.notifier).start());
+      container.read(destinationSelectionProvider.notifier).select(gare);
       await tester.pumpAndSettle();
 
       expect(find.text(fr.departureFromPhone), findsOneWidget);
@@ -373,19 +371,20 @@ void main() {
       FakeLocationReader? reader,
     }) async {
       usePhoneSurface(tester, height: 2400);
-      final ProviderContainer container = ProviderContainer(
-        overrides: <Override>[
-          ...overridesFor(clientReturning(sampleLandmarks), reader: reader),
-          ...priceOverrides(client),
-        ],
-      );
-      addTearDown(container.dispose);
-      // Démonte l'arbre avant la libération des providers (les teardowns s'exécutent en sens inverse).
-      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
       await tester.pumpWidget(
-        UncontrolledProviderScope(container: container, child: const PassagerApp()),
+        ProviderScope(
+          overrides: <Override>[
+            ...overridesFor(clientReturning(sampleLandmarks), reader: reader),
+            ...priceOverrides(client),
+          ],
+          child: const PassagerApp(),
+        ),
       );
       await tester.pumpAndSettle();
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(PassagerApp)),
+        listen: false,
+      );
       container.read(appRouterProvider).go('/destination');
       await tester.pumpAndSettle();
       return container;

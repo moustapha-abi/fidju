@@ -114,14 +114,10 @@ Future<ProviderContainer> pumpPrice(
   double height = 844,
 }) async {
   usePhoneSurface(tester, height: height);
-  final ProviderContainer container = ProviderContainer(overrides: priceOverrides(client));
-  addTearDown(container.dispose);
-  // Démonte l'arbre avant la libération des providers (les teardowns s'exécutent en sens inverse).
-  addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-  if (withTrip) chooseTrip(container);
+  // Le ProviderScope possède le conteneur : il le libère quand l'arbre est démonté.
   await tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
+    ProviderScope(
+      overrides: priceOverrides(client),
       child: MaterialApp(
         theme: FidjuTheme.light(),
         locale: const Locale('fr'),
@@ -135,6 +131,11 @@ Future<ProviderContainer> pumpPrice(
       ),
     ),
   );
+  final ProviderContainer container = ProviderScope.containerOf(
+    tester.element(find.byType(PriceScreen)),
+    listen: false,
+  );
+  if (withTrip) chooseTrip(container);
   if (settle) {
     await tester.pumpAndSettle();
   } else {
