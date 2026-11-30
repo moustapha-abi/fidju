@@ -11,7 +11,7 @@ import 'package:passager/features/ride/price/price_providers.dart';
 import 'package:passager/features/ride/price/xof_format.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
-import '../destination/support.dart' show landmark, sampleLandmarks;
+import '../destination/support.dart' show landmark;
 import 'support.dart';
 
 final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
