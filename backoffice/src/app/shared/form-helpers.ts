@@ -103,6 +103,7 @@ export function validationMessage(control: AbstractControl): ValidationMessage |
   if (errors['day']) return { key: 'form.day' };
   if (errors['dateTime']) return { key: 'form.dateTime' };
   if (errors['endBeforeStart']) return { key: 'form.endBeforeStart' };
+  if (errors['time']) return { key: 'form.time' };
   if (errors['phone']) return { key: 'form.phone' };
   if (errors['email']) return { key: 'form.email' };
   if (errors['edgeSpaces']) return { key: 'form.edgeSpaces' };

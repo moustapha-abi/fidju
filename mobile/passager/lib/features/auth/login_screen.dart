@@ -172,11 +172,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         ),
         const SizedBox(height: FidjuSpacing.md),
         Text(l10n.loginPrivacyNotice, style: FidjuTypography.of(context).bodyMedium),
-        FidjuButton(
-          label: l10n.loginPrivacyLink,
-          icon: Icons.open_in_new,
-          variant: FidjuButtonVariant.link,
-          onPressed: () => ref.read(privacyLinkOpenerProvider)(privacyPolicyUri),
+        // Aligné à gauche sous le texte ; le décalage reprend le remplissage du lien
+        // pour que l'icône tombe sur le bord du texte (la zone tactile reste de 48 dp).
+        Align(
+          alignment: Alignment.centerLeft,
+          child: IntrinsicWidth(
+            child: Transform.translate(
+              offset: const Offset(-FidjuSpacing.md, 0),
+              child: FidjuButton(
+                label: l10n.loginPrivacyLink,
+                icon: Icons.open_in_new,
+                variant: FidjuButtonVariant.link,
+                onPressed: () => ref.read(privacyLinkOpenerProvider)(privacyPolicyUri),
+              ),
+            ),
+          ),
         ),
         const SizedBox(height: FidjuSpacing.lg),
         FidjuButton(

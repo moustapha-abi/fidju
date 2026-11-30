@@ -403,6 +403,27 @@ describe('Détail d’une course : mises à jour poussées (/topic/rides/{rideId
       expect(text(modeNode())).toContain("Le statut, le chauffeur, le véhicule et l'historique");
     });
 
+    it("l'introduction du direct ne parle pas de relecture, celle de la relecture le fait", async () => {
+      await render();
+      await goLive();
+
+      const sentence = () => text(modeNode()?.querySelector('.mode-badge + span') ?? null);
+      expect(sentence()).toBe(
+        "Le statut, le chauffeur, le véhicule et l'historique se mettent à jour dès qu'ils changent.",
+      );
+      expect(sentence()).not.toMatch(/relu|relecture|secondes/i);
+
+      realtime.drop();
+      await settle();
+
+      expect(text(modeNode()?.querySelector('.mode-badge') ?? null)).toBe(
+        'Relecture toutes les 30 s',
+      );
+      expect(sentence()).toBe('Le direct est indisponible : la course est relue automatiquement.');
+      // La cadence n'est dite qu'une fois : par le badge.
+      expect(sentence()).not.toMatch(/30/);
+    });
+
     it('relecture toutes les 30 s sans direct, annoncée une fois au changement de mode', async () => {
       await render();
       await goLive();

@@ -488,3 +488,53 @@ L'adresse reprend celle validée le 2 novembre et envoyée à D&B (« Lot No 51 
 - [ ] Numéro trouvé ou relance envoyée à D&B
 
 — Équipe FIDJU (agent product-owner)
+
+## 17. Point du 30 novembre 2026 : D-U-N-S reçu
+
+Le product owner titulaire a reçu le 30 novembre au matin le courriel de clôture de l'équipe D&B iResearch.
+
+### Faits relevés
+
+| Élément | Valeur |
+| --- | --- |
+| Dossier D&B | 11216207 (identifiant de suivi 11157422), clos le 29 novembre 2026 à 09 h 54 UTC |
+| Résultat | « D-U-N-S Number created », vérifié auprès du registre national (« Verified through national registry ») |
+| Numéro D-U-N-S | **387993996** |
+| Profil D&B | « KANUUREN SUARL », « Quartier Santhiaba, Lot No 51, Ziguinchor » |
+| Consultation du numéro | « Kindly check after 2-4 business days » : du **mercredi 2 au vendredi 4 décembre** |
+| Transmission à Apple | jusqu'à 2 jours ouvrés de plus (section 7) |
+
+Le numéro n'est pas secret (section 2) ; il est aussi noté dans #11. Le délai réel, 30 jours, correspond à celui annoncé par Google (section 10).
+
+### Conséquences
+
+- La relance de D&B prévue le 30 novembre (section 16) est **sans objet** : elle ne part pas.
+- Le nom et l'adresse du profil correspondent à ceux envoyés le 2 novembre. Pour la Play Console comme pour l'inscription Apple, recopier le profil D&B mot pour mot, « Lot No 51 » compris (section 10).
+- La séance avec M. THIAM reste fixée **du 7 au 11 décembre** (section 16). Elle se confirme dès que l'outil d'Apple trouve le numéro.
+- iOS : la réserve « compte Apple » de l'ADR 0070 reste en vigueur pour le jalon du 22 décembre, faute de délai de validation garanti par Apple (section 14). Android : la Play Console devient possible dès la séance.
+
+### Message à M. THIAM, prêt à envoyer (tutoiement)
+
+> Bonjour Christian,
+>
+> Bonne nouvelle : Kanuuren SUARL a reçu son numéro D-U-N-S. Il nous faut maintenant une heure ensemble pour ouvrir les comptes Google Play et Apple au nom de Kanuuren. C'est toi qui fais les gestes, les plateformes l'exigent du gérant.
+>
+> Peux-tu bloquer une heure entre le lundi 7 et le vendredi 11 décembre ?
+>
+> Ce qu'il faudra ce jour-là : ta pièce d'identité, ton téléphone, un compte Apple à tes nom et prénom exacts, les copies des statuts et du RCCM, et le nouveau mandat que nous signerons tous les deux.
+>
+> Moustapha
+
+### Gestes du titulaire
+
+1. Dès maintenant : envoyer le message ci-dessus à M. THIAM.
+2. À partir du mercredi 2 décembre : rechercher « KANUUREN SUARL », Sénégal, dans l'[outil d'Apple](https://developer.apple.com/enroll/duns-lookup/). Vérifier le nom, l'adresse et une forme juridique de société, et non « sole proprietorship » (section 7). Sans résultat le 4 décembre, attendre 2 jours ouvrés de plus avant toute démarche auprès de D&B.
+3. Noter dans #11 la date de chaque geste.
+
+### Cases de l'issue #11 concernées
+
+- [x] Numéro D-U-N-S reçu (387993996, dossier D&B clos le 29 novembre)
+- [ ] Nom, adresse et forme juridique vérifiés dans l'outil d'Apple (à partir du 2 décembre)
+- [ ] Créneau réservé avec M. THIAM (7 au 11 décembre)
+
+— Équipe FIDJU (agent product-owner)

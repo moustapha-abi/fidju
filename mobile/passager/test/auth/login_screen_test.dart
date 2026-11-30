@@ -60,7 +60,7 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 50));
 }
 
-Future<void> _snap(WidgetTester tester, String name) async {
+Future<void> _snap(WidgetTester tester, String name, {int steps = 4}) async {
   if (!_capture) return;
   await tester.runAsync(() async {
     final BuildContext context = tester.element(find.byType(LoginScreen));
@@ -70,7 +70,7 @@ Future<void> _snap(WidgetTester tester, String name) async {
     );
   });
   // Animations terminées (contour du champ, tache du bouton) avant la capture.
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < steps; i++) {
     await tester.pump(const Duration(milliseconds: 300));
   }
   await expectLater(
@@ -231,7 +231,8 @@ void main() {
     expect(find.text(_l10n.loginSending), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(_enabled(tester, _l10n.loginSendCode), isFalse);
-    await _snap(tester, '07-envoi-en-cours');
+    // Anneau en cours de rotation : quelques centaines de millisecondes d'animation.
+    await _snap(tester, '07-envoi-en-cours', steps: 1);
 
     h.api.requestGate!.complete();
     await _settle(tester);
