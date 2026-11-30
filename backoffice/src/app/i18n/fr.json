@@ -1539,6 +1539,31 @@
     "overdueYes": "Délai dépassé",
     "overdueNo": "Dans le délai",
     "detailLabel": "Voir le détail de la course terminée le {{at}}",
+    "autoFailed": "La dernière relecture automatique a échoué : les courses affichées peuvent ne plus être à jour.",
+    "mode": {
+      "liveLabel": "En direct",
+      "live": "Une course terminée s'affiche dès qu'elle est terminée, passe en « Délai dépassé » à l'échéance du paiement mobile, et quitte la liste dès qu'elle est payée. « Actualiser » relit la liste à tout moment.",
+      "pending": "« Actualiser » relit la liste à tout moment.",
+      "fallbackLabel": "Relecture toutes les {{seconds}} s",
+      "pendingLabel": "Connexion au direct…",
+      "fallback": "Le direct est indisponible : « Actualiser » relit la liste à tout moment. La relecture automatique s'arrête pendant qu'un volet est ouvert ou que plusieurs pages sont affichées.",
+      "pausedLabel": "Relecture automatique suspendue",
+      "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
+      "announceLive": "Mises à jour en direct rétablies : chaque changement de course s'affiche dès qu'il a lieu.",
+      "announceFallback": "Mises à jour en direct interrompues : la liste est relue toutes les {{seconds}} secondes."
+    },
+    "announce": {
+      "changedNone": "Liste relue : plus aucune course non payée.",
+      "changedOne": "Liste relue : 1 course non payée.",
+      "changedMany": "Liste relue : {{count}} courses non payées.",
+      "pushedNone": "Liste mise à jour en direct : plus aucune course non payée.",
+      "pushedOne": "Liste mise à jour en direct : 1 course non payée, dont {{late}} avec délai dépassé.",
+      "pushedMany": "Liste mise à jour en direct : {{count}} courses non payées, dont {{late}} avec délai dépassé.",
+      "firstPageNone": "Liste resynchronisée avec le direct : retour à la première page, plus aucune course non payée.",
+      "firstPageOne": "Liste resynchronisée avec le direct : retour à la première page, 1 course non payée.",
+      "firstPageMany": "Liste resynchronisée avec le direct : retour à la première page, {{count}} courses non payées.",
+      "morePaused": "Page suivante affichée. Relecture automatique suspendue tant que plusieurs pages sont affichées : utilisez « Actualiser »."
+    },
     "filters": {
       "label": "Filtrer les courses non payées",
       "overdue": "Délai",

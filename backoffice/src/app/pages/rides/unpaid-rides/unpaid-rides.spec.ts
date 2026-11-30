@@ -102,6 +102,7 @@ describe('Courses non payées', () => {
         provideRouter([]),
         provideI18n(),
         provideFakeAuth(auth),
+        provideFakeRealtime(new FakeRealtimeService()),
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -368,27 +369,30 @@ describe('Courses non payées', () => {
       [403, false],
       [401, true],
       [500, true],
-    ])('« Afficher plus » refusé (%i) : « Afficher plus » visible = %s', async (status, visible) => {
-      await render();
-      expectUnpaid().flush({ items: [WAVE_OVERDUE], nextCursor: 'curseur-2' });
-      await settle();
+    ])(
+      '« Afficher plus » refusé (%i) : « Afficher plus » visible = %s',
+      async (status, visible) => {
+        await render();
+        expectUnpaid().flush({ items: [WAVE_OVERDUE], nextCursor: 'curseur-2' });
+        await settle();
 
-      button('Afficher plus').click();
-      await settle();
-      expectUnpaid().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
-        status,
-        statusText: 'Refus',
-      });
-      await settle();
+        button('Afficher plus').click();
+        await settle();
+        expectUnpaid().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
 
-      expect(root.querySelectorAll('tbody tr')).toHaveLength(1);
-      expect(hasButton('Afficher plus')).toBe(visible);
-      if (status === 403) {
-        expectBackHome(root.querySelector('.more-error') as HTMLElement);
-      } else {
-        expectNoBackHome(root);
-      }
-    });
+        expect(root.querySelectorAll('tbody tr')).toHaveLength(1);
+        expect(hasButton('Afficher plus')).toBe(visible);
+        if (status === 403) {
+          expectBackHome(root.querySelector('.more-error') as HTMLElement);
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
 
     it('un échec d’« Afficher plus » garde la liste et « Réessayer » relance la page suivante', async () => {
       await render();
@@ -475,11 +479,13 @@ describe('Courses non payées', () => {
       http.expectNone((r) => r.url === UNPAID_URL);
     });
 
-    it('aucun contrôle volet fermé', async () => {
+    it('aucun contrôle volet fermé : la liste seule est relue (repli)', async () => {
       await load();
-      vi.advanceTimersByTime(TICK * 3);
+      vi.advanceTimersByTime(TICK);
       await settle();
       http.expectNone((r) => r.url.startsWith(RIDES_URL));
+      expectUnpaid().flush({ items: [WAVE_OVERDUE], nextCursor: null });
+      await settle();
     });
 
     it('aucun contrôle onglet masqué, reprise au tour suivant', async () => {
@@ -576,6 +582,8 @@ describe('Courses non payées', () => {
       vi.advanceTimersByTime(TICK * 3);
       await settle();
       http.expectNone((r) => r.url === RIDE_URL);
+      // Volet fermé, la liste est relue en repli (une lecture à la fois, sans réponse entre-temps).
+      expectUnpaid().flush({ items: [WAVE_OVERDUE, CASH_NO_DRIVER], nextCursor: null });
     });
 
     it('destruction de la page : minuteur arrêté et contrôle abandonné', async () => {
