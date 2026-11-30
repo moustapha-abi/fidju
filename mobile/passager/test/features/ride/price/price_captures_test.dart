@@ -17,6 +17,7 @@ import 'support.dart';
 ///     flutter test --dart-define=FIDJU_CAPTURE=true --update-goldens \
 ///       test/features/ride/price/price_captures_test.dart
 const bool _capture = bool.fromEnvironment('FIDJU_CAPTURE');
+const double _tallHeight = 980;
 const String _folder = '../../../../../../docs/design/captures/2026-11-30-mobile-prix-paiement';
 
 Future<void> _loadFonts() async {
@@ -35,9 +36,10 @@ Future<void> _shoot(
   String name, {
   required FakePriceClient client,
   bool settle = true,
+  double height = 844,
   Future<void> Function(WidgetTester tester)? before,
 }) async {
-  await pumpPrice(tester, client: client, settle: settle);
+  await pumpPrice(tester, client: client, settle: settle, height: height);
   if (before != null) await before(tester);
   expect(tester.takeException(), isNull);
   if (_capture) {
@@ -51,7 +53,8 @@ void main() {
   });
 
   testWidgets('capture : prix affiché, aucun mode choisi', (WidgetTester tester) async {
-    await _shoot(tester, '01-prix', client: pricingAt(500));
+    // Plus haut qu'un téléphone courant : les trois modes de paiement tiennent à l'image.
+    await _shoot(tester, '01-prix', client: pricingAt(500), height: _tallHeight);
   });
 
   testWidgets('capture : prix affiché, Wave choisi', (WidgetTester tester) async {
@@ -59,8 +62,9 @@ void main() {
       tester,
       '02-prix-wave',
       client: pricingAt(500),
+      height: _tallHeight,
       before: (WidgetTester t) async {
-        await t.tap(find.byKey(const ValueKey<String>('payment-wave')));
+        await tapVisible(t, find.byKey(const ValueKey<String>('payment-wave')));
         await t.pumpAndSettle();
       },
     );

@@ -103,6 +103,14 @@ void chooseTrip(ProviderContainer container) {
   container.read(destinationSelectionProvider.notifier).select(gare);
 }
 
+/// Fait défiler l'écran jusqu'à [finder] (les trois modes de paiement dépassent
+/// la hauteur utile d'un téléphone), puis le touche.
+Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+}
+
 /// Monte l'écran du prix dans l'application de test, au thème de la charte.
 /// [withTrip] faux : ni départ ni destination (écran ouvert sans trajet).
 Future<ProviderContainer> pumpPrice(

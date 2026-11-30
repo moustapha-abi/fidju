@@ -139,12 +139,12 @@ void main() {
       expect(container.read(paymentChoiceProvider), isNull);
       expect(find.byIcon(Icons.check_circle), findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey<String>('payment-wave')));
+      await tapVisible(tester, find.byKey(const ValueKey<String>('payment-wave')));
       await tester.pump();
       expect(container.read(paymentChoiceProvider), PassengerPaymentMethod.wave);
       expect(find.byIcon(Icons.check_circle), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey<String>('payment-cash')));
+      await tapVisible(tester, find.byKey(const ValueKey<String>('payment-cash')));
       await tester.pump();
       expect(container.read(paymentChoiceProvider), PassengerPaymentMethod.cash);
       expect(find.byIcon(Icons.check_circle), findsOneWidget, reason: 'un seul mode à la fois');
@@ -155,14 +155,14 @@ void main() {
       final ProviderContainer container = await pumpPrice(tester, client: pricingAt(500));
       const Key orange = ValueKey<String>('payment-orange-money');
 
-      await tester.tap(find.byKey(orange));
+      await tapVisible(tester, find.byKey(orange));
       await tester.pump();
       expect(container.read(paymentChoiceProvider), isNull);
       expect(find.byIcon(Icons.check_circle), findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey<String>('payment-cash')));
+      await tapVisible(tester, find.byKey(const ValueKey<String>('payment-cash')));
       await tester.pump();
-      await tester.tap(find.byKey(orange));
+      await tapVisible(tester, find.byKey(orange));
       await tester.pump();
       expect(container.read(paymentChoiceProvider), PassengerPaymentMethod.cash);
       expect(find.text(fr.priceOrderNeedsPayment), findsNothing);
@@ -173,10 +173,12 @@ void main() {
     ) async {
       final SemanticsHandle handle = tester.ensureSemantics();
       await pumpPrice(tester, client: pricingAt(500));
+      await tester.ensureVisible(find.byKey(const ValueKey<String>('payment-orange-money')));
+      await tester.pumpAndSettle();
 
       expect(fr.pricePaymentOrangeMoneySoonSemantics, 'Orange Money, bientôt disponible');
       expect(
-        tester.getSemantics(find.byKey(const ValueKey<String>('payment-orange-money'))),
+        tester.getSemantics(find.bySemanticsLabel('Orange Money, bientôt disponible')),
         matchesSemantics(
           label: 'Orange Money, bientôt disponible',
           isButton: true,
@@ -216,7 +218,7 @@ void main() {
     ) async {
       final SemanticsHandle handle = tester.ensureSemantics();
       await pumpPrice(tester, client: pricingAt(500), height: 1400);
-      await tester.tap(find.byKey(const ValueKey<String>('payment-cash')));
+      await tapVisible(tester, find.byKey(const ValueKey<String>('payment-cash')));
       await tester.pump();
 
       expect(orderLabel(), findsOneWidget);
@@ -230,7 +232,7 @@ void main() {
     testWidgets('toucher le bouton inactif ne lance aucun appel de plus', (WidgetTester tester) async {
       final FakePriceClient client = pricingAt(500);
       await pumpPrice(tester, client: client);
-      await tester.tap(find.byKey(const ValueKey<String>('payment-wave')));
+      await tapVisible(tester, find.byKey(const ValueKey<String>('payment-wave')));
       await tester.pump();
 
       await tester.tap(orderLabel(), warnIfMissed: false);
@@ -460,7 +462,7 @@ void main() {
       await pumpApp(tester, client: pricingAt(500));
       await tester.tap(find.byKey(const ValueKey<String>('gare')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey<String>('payment-cash')));
+      await tapVisible(tester, find.byKey(const ValueKey<String>('payment-cash')));
       await tester.pump();
       await tester.tap(find.text(fr.destinationBack));
       await tester.pumpAndSettle();
