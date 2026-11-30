@@ -37,12 +37,12 @@ jobs:
           jq empty keycloak/realm-fidju.json
           shellcheck -x scripts/*.sh osrm/*.sh postgres/initdb/*.sh
           # Royaume de développement, connexion du chauffeur (issue #294, ADR 0055) : thème FIDJU,
-          # politique CSP de même origine avec le schéma privé dans form-action, clients de tablette
+          # politique CSP de même origine avec, dans form-action, le back-office de développement et le schéma privé, clients de tablette
           # sans connexion directe ni flux implicite, PKCE, retour limité au schéma privé.
           jq -e '.loginTheme == "fidju"
             and (.browserSecurityHeaders.contentSecurityPolicy | test("^default-src .none.;"))
-            and (.browserSecurityHeaders.contentSecurityPolicy | test("form-action .self. sn\\.fidju\\.chauffeur:;"))
-            and (.browserSecurityHeaders.contentSecurityPolicy | test("unsafe-|\\*|https?:") | not)
+            and (.browserSecurityHeaders.contentSecurityPolicy | test("form-action .self. http://localhost:4200 sn\\.fidju\\.chauffeur:;"))
+            and (.browserSecurityHeaders.contentSecurityPolicy | gsub("http://localhost:4200"; "") | test("unsafe-|\\*|https?:") | not)
             and ([.clients[] | select(.clientId | startswith("fidju-tablette-"))] | length > 0)
             and ([.clients[] | select(.clientId | startswith("fidju-tablette-"))]
               | all(.directAccessGrantsEnabled == false and .implicitFlowEnabled == false and .standardFlowEnabled == true
