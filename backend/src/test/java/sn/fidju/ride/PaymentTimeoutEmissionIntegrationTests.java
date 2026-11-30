@@ -249,8 +249,11 @@ class PaymentTimeoutEmissionIntegrationTests {
         UUID ride = insert("WAVE", "TERMINEE", "-1 minute");
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
-        assertThat(transaction.execute(status -> rides.markPaymentTimeoutEmitted(ride, Instant.now()))).isTrue();
-        assertThat(transaction.execute(status -> rides.markPaymentTimeoutEmitted(ride, Instant.now()))).isFalse();
+        Boolean first = transaction.execute(status -> rides.markPaymentTimeoutEmitted(ride, Instant.now()));
+        Boolean second = transaction.execute(status -> rides.markPaymentTimeoutEmitted(ride, Instant.now()));
+
+        assertThat(first).isTrue();
+        assertThat(second).isFalse();
         assertThat(markers(ride)).isEqualTo(1);
     }
 
