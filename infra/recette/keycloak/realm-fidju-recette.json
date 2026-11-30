@@ -25,6 +25,7 @@
   "otpPolicyDigits": 6,
   "otpPolicyPeriod": 30,
   "otpPolicyLookAheadWindow": 1,
+  "loginTheme": "fidju",
   "eventsEnabled": true,
   "eventsExpiration": 7776000,
   "eventsListeners": ["jboss-logging"],

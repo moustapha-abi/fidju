@@ -32,6 +32,9 @@ regle "aucun client de développement (-dev)" '[(.clients // [])[] | select(.cli
 regle "aucune connexion directe par mot de passe" '[(.clients // [])[] | select(.directAccessGrantsEnabled == true)] | length == 0'
 regle "aucun flux implicite" '[(.clients // [])[] | select(.implicitFlowEnabled == true)] | length == 0'
 regle "rôles restreints par client (fullScopeAllowed: false)" '[(.clients // [])[] | select(.fullScopeAllowed != false)] | length == 0'
+regle "clients de tablette (fidju-tablette-*) : jamais de compte de service, ni de flux hors code avec PKCE (ADR 0065, #294)" \
+  '[(.clients // [])[] | select(.clientId | test("^fidju-tablette-")) |
+    select(.serviceAccountsEnabled == true or .implicitFlowEnabled == true or .directAccessGrantsEnabled == true)] | length == 0'
 regle "aucun secret écrit en clair dans un client" '[(.clients // [])[] | select(.secret != null and (.secret | startswith("${") | not))] | length == 0'
 regle "inscription libre, réinitialisation par courriel, « se souvenir de moi » fermés" \
   '.registrationAllowed == false and .resetPasswordAllowed == false and .rememberMe == false'
@@ -46,6 +49,7 @@ regle "rôle par défaut déclaré (default-roles-fidju), sans offline_access ni
    ([.roles.realm[] | select(.name == "default-roles-fidju")] as $d | ($d | length == 1) and
    ([$d[] | (.composites // {}) | .. | strings
      | select(. == "offline_access" or . == "manage-account" or . == "manage-account-links")] | length == 0))'
+regle "thème de connexion FIDJU (#294)" '.loginTheme == "fidju"'
 regle "journaux de connexion activés, avec durée de conservation (R18)" '.eventsEnabled == true and (.eventsExpiration // 0) > 0'
 regle "journaux d'administration activés, avec durée de conservation (R18)" \
   '.adminEventsEnabled == true and ((.attributes.adminEventsExpiration // "0") | tonumber) > 0'
