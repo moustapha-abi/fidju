@@ -124,13 +124,17 @@ class _NativeHeader extends ConsumerWidget {
           ),
           if (!collapsed) ...<Widget>[
             const SizedBox(height: FidjuSpacing.md),
-            Text(
-              l10n.loginSignOutReminder,
+            _Reminder(
+              icon: Icons.schedule,
+              text: l10n.loginSignOutReminder,
               style: text.bodyLarge?.copyWith(color: FidjuColors.white, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: FidjuSpacing.sm),
-            Text(
-              l10n.loginOffDutyReminder,
+            Divider(height: 1, thickness: 1, color: FidjuColors.white.withValues(alpha: 0.2)),
+            const SizedBox(height: FidjuSpacing.sm),
+            _Reminder(
+              icon: Icons.info_outline,
+              text: l10n.loginOffDutyReminder,
               style: text.bodySmall?.copyWith(color: FidjuColors.gray200, fontWeight: FontWeight.w500),
             ),
           ],
@@ -138,6 +142,26 @@ class _NativeHeader extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Rappel de la partie haute : pictogramme décoratif (le texte est le libellé)
+/// suivi du texte, qui reste entier à l'écran.
+class _Reminder extends StatelessWidget {
+  const _Reminder({required this.icon, required this.text, required this.style});
+
+  final IconData icon;
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: <Widget>[
+      ExcludeSemantics(child: Icon(icon, size: 24, color: FidjuColors.yellow)),
+      const SizedBox(width: FidjuSpacing.sm),
+      Expanded(child: Text(text, style: style)),
+    ],
+  );
 }
 
 /// Heure et date de Dakar, mises à jour à la minute.
@@ -240,28 +264,38 @@ class _FailureView extends StatelessWidget {
       DriverLoginFailure.serverError => l10n.loginServerError,
       DriverLoginFailure.invalidToken => l10n.loginInvalidToken,
     };
-    return SingleChildScrollView(
+    return Padding(
       padding: const EdgeInsets.all(FidjuSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          if (offline)
-            Semantics(
-              header: true,
-              child: Text(l10n.loginNoNetworkTitle, style: text.headlineLarge),
-            ),
-          if (offline) const SizedBox(height: FidjuSpacing.sm),
-          Semantics(
-            liveRegion: true,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: offline ? FidjuColors.gray50 : FidjuColors.redLight,
-                border: Border.all(color: offline ? FidjuColors.gray200 : FidjuColors.red),
-                borderRadius: BorderRadius.circular(FidjuRadii.card),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(FidjuSpacing.lg),
-                child: Text(message, style: text.bodyLarge),
+          // Le message défile si besoin ; « Réessayer » reste fixé en bas de la zone.
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  if (offline)
+                    Semantics(
+                      header: true,
+                      child: Text(l10n.loginNoNetworkTitle, style: text.headlineLarge),
+                    ),
+                  if (offline) const SizedBox(height: FidjuSpacing.sm),
+                  Semantics(
+                    liveRegion: true,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: offline ? FidjuColors.gray50 : FidjuColors.redLight,
+                        border: Border.all(color: offline ? FidjuColors.gray200 : FidjuColors.red),
+                        borderRadius: BorderRadius.circular(FidjuRadii.card),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(FidjuSpacing.lg),
+                        child: Text(message, style: text.bodyLarge),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

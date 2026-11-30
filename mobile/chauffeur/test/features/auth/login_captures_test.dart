@@ -18,7 +18,7 @@ import 'auth_fakes.dart';
 /// ignorées. La page de Keycloak n'existe pas dans un test : la zone blanche
 /// reste vide à la place de la vue web, ce qui est annoncé dans la pull request.
 const bool capture = bool.fromEnvironment('FIDJU_CAPTURE');
-const String folder = '../../../docs/design/captures/2026-11-22-mobile-connexion-chauffeur';
+const String folder = '../../../../../docs/design/captures/2026-11-22-mobile-connexion-chauffeur';
 
 Future<void> loadFonts() async {
   final FontLoader loader = FontLoader(FidjuTheme.fontFamily);

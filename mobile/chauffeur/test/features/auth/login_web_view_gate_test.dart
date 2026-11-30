@@ -85,7 +85,7 @@ void main() {
   });
 
   group('réponse HTTP en erreur', () {
-    test('document principal en 500, 502 ou 503 : échec du serveur, bouton « Réessayer » possible (pas les 4xx : page d'échec ou « trop d'essais » de Keycloak)', () {
+    test('document principal en 500, 502 ou 503 : échec du serveur, bouton « Réessayer » possible (pas les 4xx : pages d’échec ou « trop d’essais » de Keycloak)', () {
       for (final int status in <int>[500, 502, 503]) {
         failures.clear();
         gate.httpError(requestUri: Uri.parse(inside), status: status);

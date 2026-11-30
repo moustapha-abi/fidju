@@ -44,11 +44,11 @@
   "@loginNoNetworkTitle": {
     "description": "Titre du message affiché sans réseau, à la place de la page de connexion."
   },
-  "loginNoNetwork": "Pas de réseau : la connexion demande le réseau. Réessayez dans un instant.",
+  "loginNoNetwork": "La connexion a besoin du réseau. Réessayez dans un instant.",
   "@loginNoNetwork": {
     "description": "Message sans réseau (clé d.cnx.hl du prototype). Aucune mise en file."
   },
-  "loginStillNoNetwork": "Toujours pas de réseau.",
+  "loginStillNoNetwork": "Le réseau n'est pas encore revenu. Réessayez dans un instant.",
   "@loginStillNoNetwork": {
     "description": "Message après un deuxième essai sans réseau (clé d.cnx.toujours du prototype)."
   },
@@ -64,7 +64,7 @@
   "@loginInsecure": {
     "description": "Erreur de certificat de la page de connexion : peut signaler une interception du réseau. Ne demande pas de ressaisir le mot de passe."
   },
-  "loginCancelled": "Connexion annulée. Appuyez sur « Réessayer ».",
+  "loginCancelled": "Connexion annulée. Touchez «\u00a0Réessayer\u00a0».",
   "@loginCancelled": {
     "description": "Le chauffeur ou Keycloak a annulé la demande. Texte à relire par le design (absent du prototype)."
   },

@@ -60,6 +60,8 @@ void main() {
       expect(find.text('10:42'), findsOneWidget);
       expect(find.text('Dimanche 22 novembre'), findsOneWidget);
       expect(find.text(fr.loginSignOutReminder), findsOneWidget);
+      expect(find.byIcon(Icons.schedule), findsOneWidget);
+      expect(find.byIcon(Icons.info_outline), findsOneWidget);
       expect(find.bySemanticsLabel(fr.logoLabel), findsOneWidget);
       expect(h.secure.calls, <bool>[true]);
       expect(h.webView.params!.initialUrl.queryParameters['prompt'], 'login');
@@ -123,6 +125,8 @@ void main() {
       expect(h.exchanger.received, isEmpty);
       expect(fr.loginNoNetwork, contains(' :'));
       expect(tester.getSize(find.byType(FidjuButton)).height, greaterThanOrEqualTo(64));
+      // « Réessayer » est fixé en bas de la zone, sous le message.
+      expect(tester.getRect(find.byType(FidjuButton)).bottom, greaterThan(740));
     });
 
     testWidgets('« Réessayer » : toujours pas de réseau, puis la page quand il revient', (tester) async {
