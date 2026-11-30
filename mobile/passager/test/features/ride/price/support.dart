@@ -116,6 +116,8 @@ Future<ProviderContainer> pumpPrice(
   usePhoneSurface(tester, height: height);
   final ProviderContainer container = ProviderContainer(overrides: priceOverrides(client));
   addTearDown(container.dispose);
+  // Démonte l'arbre avant la libération des providers (les teardowns s'exécutent en sens inverse).
+  addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
   if (withTrip) chooseTrip(container);
   await tester.pumpWidget(
     UncontrolledProviderScope(

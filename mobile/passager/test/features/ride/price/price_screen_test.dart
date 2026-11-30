@@ -65,6 +65,8 @@ void main() {
         overrides: <Override>[...priceOverrides(pricingAt(500)), ...departureOverrides()],
       );
       addTearDown(container.dispose);
+      // Démonte l'arbre avant la libération des providers (les teardowns s'exécutent en sens inverse).
+      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
       await tester.runAsync(() => container.read(departureProvider.notifier).start());
       container.read(destinationSelectionProvider.notifier).select(gare);
       await tester.pumpWidget(
@@ -378,6 +380,8 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      // Démonte l'arbre avant la libération des providers (les teardowns s'exécutent en sens inverse).
+      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
       await tester.pumpWidget(
         UncontrolledProviderScope(container: container, child: const PassagerApp()),
       );
