@@ -254,6 +254,18 @@
   "@pricePaymentCash": {
     "description": "Mode de paiement en espèces."
   },
+  "pricePaymentOrangeMoney": "Orange Money",
+  "@pricePaymentOrangeMoney": {
+    "description": "Mode de paiement Orange Money, affiché grisé et non sélectionnable au lot 1 (ADR 0009)."
+  },
+  "pricePaymentSoon": "Bientôt",
+  "@pricePaymentSoon": {
+    "description": "Mention écrite sur la ligne Orange Money grisée : le mode n'est pas encore disponible."
+  },
+  "pricePaymentOrangeMoneySoonSemantics": "Orange Money, bientôt disponible",
+  "@pricePaymentOrangeMoneySoonSemantics": {
+    "description": "Libellé accessible de la ligne Orange Money grisée, annoncée comme désactivée."
+  },
   "pricePaymentIntent": "Rien n'est débité maintenant : vous payez à l'arrivée.",
   "@pricePaymentIntent": {
     "description": "Rappel que le mode de paiement est une intention (ADR 0009)."

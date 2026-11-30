@@ -52,7 +52,8 @@ final priceEstimateProvider = AsyncNotifierProvider.autoDispose<PriceEstimateNot
 
 /// Modes de paiement que le passager peut choisir à la commande.
 ///
-/// Orange Money n'y figure pas : `createPassengerRide` le refuse au lot 1
+/// Orange Money n'y figure pas : l'écran l'affiche grisé « Bientôt », sans le
+/// proposer, car `createPassengerRide` le refuse au lot 1
 /// (`PAYMENT_PROVIDER_NOT_AVAILABLE`, ADR 0009).
 enum PassengerPaymentMethod {
   /// Wave : payé depuis l'app après la course.

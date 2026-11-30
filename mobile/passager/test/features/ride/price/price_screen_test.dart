@@ -117,7 +117,7 @@ void main() {
   });
 
   group('mode de paiement : une intention', () {
-    testWidgets('Wave et espèces ; Orange Money absent ; rien n\'est débité', (
+    testWidgets('Wave, Orange Money grisé « Bientôt » et espèces ; rien n\'est débité', (
       WidgetTester tester,
     ) async {
       await pumpPrice(tester, client: pricingAt(500));
@@ -125,7 +125,8 @@ void main() {
       expect(find.text(fr.pricePaymentTitle), findsOneWidget);
       expect(find.text('Wave'), findsOneWidget);
       expect(find.text('Espèces'), findsOneWidget);
-      expect(find.textContaining('Orange'), findsNothing);
+      expect(find.text('Orange Money'), findsOneWidget);
+      expect(find.text('Bientôt'), findsOneWidget);
       expect(find.text(fr.pricePaymentIntent), findsOneWidget);
       expect(fr.pricePaymentIntent, "Rien n'est débité maintenant$nbsp: vous payez à l'arrivée.");
     });
@@ -150,10 +151,47 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('Orange Money : toucher la ligne ne change aucun choix', (WidgetTester tester) async {
+      final ProviderContainer container = await pumpPrice(tester, client: pricingAt(500));
+      const Key orange = ValueKey<String>('payment-orange-money');
+
+      await tester.tap(find.byKey(orange));
+      await tester.pump();
+      expect(container.read(paymentChoiceProvider), isNull);
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey<String>('payment-cash')));
+      await tester.pump();
+      await tester.tap(find.byKey(orange));
+      await tester.pump();
+      expect(container.read(paymentChoiceProvider), PassengerPaymentMethod.cash);
+      expect(find.text(fr.priceOrderNeedsPayment), findsNothing);
+    });
+
+    testWidgets('Orange Money : annoncé « bientôt disponible », désactivé', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await pumpPrice(tester, client: pricingAt(500));
+
+      expect(fr.pricePaymentOrangeMoneySoonSemantics, 'Orange Money, bientôt disponible');
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey<String>('payment-orange-money'))),
+        matchesSemantics(
+          label: 'Orange Money, bientôt disponible',
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          hasTapAction: false,
+        ),
+      );
+      handle.dispose();
+    });
+
     testWidgets('zones tactiles d\'au moins 48 dp (64 dp pour les modes)', (WidgetTester tester) async {
       await pumpPrice(tester, client: pricingAt(500));
 
-      for (final String key in <String>['payment-wave', 'payment-cash']) {
+      for (final String key in <String>['payment-wave', 'payment-orange-money', 'payment-cash']) {
         final Size size = tester.getSize(find.byKey(ValueKey<String>(key)));
         expect(size.height, greaterThanOrEqualTo(48), reason: key);
         expect(size.width, greaterThanOrEqualTo(48), reason: key);

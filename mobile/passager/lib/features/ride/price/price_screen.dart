@@ -296,8 +296,9 @@ class _OfferCard extends StatelessWidget {
   }
 }
 
-/// Choix du mode de paiement : Wave ou espèces. Une intention, rien n'est
-/// débité (ADR 0009).
+/// Choix du mode de paiement : Wave ou espèces, avec Orange Money affiché grisé
+/// « Bientôt » (décision du product owner du 30 novembre 2026, ADR 0009). Une
+/// intention, rien n'est débité.
 class _PaymentChoice extends StatelessWidget {
   const _PaymentChoice({required this.selected, required this.onChoose});
 
@@ -323,6 +324,8 @@ class _PaymentChoice extends StatelessWidget {
           selected: selected == PassengerPaymentMethod.wave,
           onTap: () => onChoose(PassengerPaymentMethod.wave),
         ),
+        // Orange Money : ligne inerte, jamais un choix possible au lot 1 (ordre du prototype).
+        const _SoonPaymentTile(key: ValueKey<String>('payment-orange-money')),
         _PaymentTile(
           key: const ValueKey<String>('payment-cash'),
           icon: Icons.payments_outlined,
@@ -401,6 +404,57 @@ class _PaymentTile extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Ligne Orange Money, grisée et non sélectionnable : aucun geste, aucun état
+/// choisi. Le contrat refuse ce mode au lot 1 (`PAYMENT_PROVIDER_NOT_AVAILABLE`).
+/// « Bientôt » est écrit, pas seulement suggéré par la couleur ; texte gris
+/// 600 sur gris 50 (contraste AA).
+class _SoonPaymentTile extends StatelessWidget {
+  const _SoonPaymentTile({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final TextTheme text = FidjuTypography.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: FidjuSpacing.sm),
+      child: Semantics(
+        button: true,
+        enabled: false,
+        label: l10n.pricePaymentOrangeMoneySoonSemantics,
+        excludeSemantics: true,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 64),
+          padding: const EdgeInsets.symmetric(
+            horizontal: FidjuSpacing.md,
+            vertical: FidjuSpacing.sm,
+          ),
+          decoration: BoxDecoration(
+            color: FidjuColors.gray50,
+            borderRadius: BorderRadius.circular(FidjuRadii.card),
+            border: Border.all(color: FidjuColors.gray200, width: 2),
+          ),
+          child: Row(
+            children: <Widget>[
+              const Icon(Icons.smartphone_outlined, color: FidjuColors.gray600),
+              const SizedBox(width: FidjuSpacing.md),
+              Expanded(
+                child: Text(
+                  l10n.pricePaymentOrangeMoney,
+                  style: text.labelLarge!.copyWith(color: FidjuColors.gray600),
+                ),
+              ),
+              Text(
+                l10n.pricePaymentSoon,
+                style: text.bodyMedium!.copyWith(color: FidjuColors.gray600),
+              ),
+            ],
           ),
         ),
       ),
