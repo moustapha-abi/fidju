@@ -675,7 +675,7 @@ describe('Courses : liste', () => {
         `Relecture toutes les ${RIDES_REFRESH_SECONDS}${NBSP}s`,
       );
       expect(typed(mode?.querySelector('.mode-badge + span'))).toBe(
-        `Le direct est indisponible${NBSP}: «${NBSP}Actualiser${NBSP}» relit la liste à tout moment. La relecture automatique s'interrompt pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
+        `Le direct est indisponible${NBSP}: «${NBSP}Actualiser${NBSP}» relit la liste à tout moment. La relecture automatique s'arrête pendant qu'un volet est ouvert ou que plusieurs pages sont affichées.`,
       );
     });
 

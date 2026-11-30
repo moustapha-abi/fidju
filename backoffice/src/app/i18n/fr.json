@@ -1137,7 +1137,7 @@
       "pendingLabel": "Connexion au direct…",
       "pausedLabel": "Relecture automatique suspendue",
       "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
-      "fallback": "Le direct est indisponible\u00a0: «\u00a0Actualiser\u00a0» relit la liste à tout moment. La relecture automatique s'interrompt pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
+      "fallback": "Le direct est indisponible\u00a0: «\u00a0Actualiser\u00a0» relit la liste à tout moment. La relecture automatique s'arrête pendant qu'un volet est ouvert ou que plusieurs pages sont affichées.",
       "announceLive": "Mises à jour en direct rétablies\u00a0: chaque changement de course s'affiche dès qu'il a lieu.",
       "announceFallback": "Mises à jour en direct interrompues\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes."
     },
@@ -1448,7 +1448,7 @@
       "pending": "«\u00a0Actualiser\u00a0» relit la liste à tout moment.",
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
-      "fallback": "Le direct est indisponible\u00a0: «\u00a0Actualiser\u00a0» relit la liste à tout moment. La relecture automatique s'interrompt pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
+      "fallback": "Le direct est indisponible\u00a0: «\u00a0Actualiser\u00a0» relit la liste à tout moment. La relecture automatique s'arrête pendant qu'un volet est ouvert ou que plusieurs pages sont affichées.",
       "pausedLabel": "Relecture automatique suspendue",
       "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
       "announceLive": "Mises à jour en direct rétablies\u00a0: chaque changement de demande s'affiche dès qu'il a lieu.",
