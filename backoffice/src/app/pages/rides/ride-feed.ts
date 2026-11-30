@@ -2,9 +2,10 @@ import { Ride, RIDE_STATUSES, RideStatus } from '../../api/ride.models';
 import { RealtimeEnvelope } from '../../realtime/realtime.service';
 
 /**
- * Types de `/topic/fleet/rides` qui portent l'état complet d'une course (`data.ride`) et sa
- * `revision` (`docs/api/websocket.md`, sections 2 et 3.2). `RIDE_UPDATED` n'est pas encore publié
- * par le cœur ; il se fusionne de la même façon. Les autres types (`PAYMENT_TIMEOUT`) sont ignorés.
+ * Types de `/topic/fleet/rides` et de `/topic/rides/{rideId}/status` qui portent l'état complet
+ * d'une course (`data.ride`) et sa `revision` (`docs/api/websocket.md`, sections 2, 3.2 et 3.4).
+ * `RIDE_UPDATED` se fusionne comme `RIDE_STATUS_CHANGED`. Les autres types (`PAYMENT_*`, pas
+ * encore publiés sur la destination d'une course) sont ignorés.
  */
 const RIDE_STATE_TYPES = new Set(['RIDE_STATUS_CHANGED', 'RIDE_UPDATED']);
 

@@ -5,6 +5,13 @@ import { PAYMENT_METHODS, Place, Ride, RIDE_ORIGINS, RIDE_STATUSES } from '../..
 import { BackofficeRole } from '../../auth/roles';
 
 /**
+ * Relecture du détail d'une course quand le direct est indisponible, en secondes : le rythme de
+ * « Courses » (`RIDES_REFRESH_SECONDS`, décision du product owner titulaire du 2 novembre 2026),
+ * dont le détail est un volet. Une constante propre au détail : `rides.ts` importe le détail.
+ */
+export const RIDE_DETAIL_REFRESH_SECONDS = 30;
+
+/**
  * Rôles du back-office qui lisent l'historique d'une course (`x-roles` de `listRideEvents` réduits
  * au back-office ; accès identique à `getRide`, ADMIN refusé).
  */

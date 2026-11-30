@@ -1,14 +1,19 @@
+import { DOCUMENT } from '@angular/common';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   Injector,
   input,
   OnInit,
+  Signal,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { Router } from '@angular/router';
@@ -19,12 +24,16 @@ import { ApiError, toApiError } from '../../../api/problem';
 import { RideApi } from '../../../api/ride-api.service';
 import { Ride } from '../../../api/ride.models';
 import { AuthService } from '../../../auth/auth.service';
+import { RealtimeMode, RealtimeService, rideStatusTopic } from '../../../realtime/realtime.service';
+import { BackHome } from '../../../shared/back-home';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { focusErrorAlertIn } from '../../../shared/error-focus';
 import { DakarDateTimePipe, IntegerPipe } from '../../../shared/format.pipes';
 import { LiveMessage } from '../../../shared/live-message';
+import { newerRide, rideFromFleetMessage } from '../ride-feed';
 import {
   exactXof,
+  RIDE_DETAIL_REFRESH_SECONDS,
   rideCancelledByKey,
   rideDriverName,
   rideOriginKey,
@@ -40,6 +49,19 @@ type DetailState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'loaded'; readonly ride: Ride }
   | { readonly kind: 'error'; readonly error: ApiError };
+
+/** Annonce du volet : clé de traduction, paramètres et, pour un changement de statut, son libellé. */
+interface Notice {
+  readonly key: string;
+  readonly params?: Record<string, string>;
+  /** Clé du libellé du statut atteint, traduit à l'affichage (paramètre `status`). */
+  readonly statusKey?: string;
+}
+
+/** Refus d'accès : le direct est fermé et la course effacée de l'écran (comme « Courses »). */
+function isAccessRefusal(error: ApiError): boolean {
+  return error.status === 401 || error.status === 403;
+}
 
 /** Étapes de la course, dans l'ordre du cycle, avec leur horodatage dans le schéma `Ride`. */
 const STEPS = [
@@ -67,30 +89,72 @@ const STEPS = [
  * n'est rendu que par l'interpolation d'Angular (jamais `innerHTML`) et n'est jamais journalisé.
  *
  * Erreurs : message choisi par le statut, sans texte reçu du serveur ; réessai sauf refus 403 ou
- * course introuvable (404), reconnexion après un 401. Le volet se ferme toujours par « Fermer ».
+ * course introuvable (404), reconnexion après un 401, « Retour à l'accueil » après un 403. Le volet
+ * se ferme toujours par « Fermer ».
  *
  * Sous le récapitulatif du paiement, la section « Paiements » (`RidePayments`) liste les tentatives
  * de paiement de la course (`listRidePayments`) ; son échec reste dans sa section.
  *
  * Sous les étapes, la section « Historique » (`RideHistory`) liste les transitions de la course
- * (`listRideEvents`), lues une fois la course affichée ; son échec reste dans sa section.
+ * (`listRideEvents`), lues une fois la course affichée ; son échec reste dans sa section. Elle est
+ * relue quand la `version` de la course avance.
+ *
+ * En direct (L1-RID-04) : tant que le volet est ouvert, il suit `/topic/rides/{rideId}/status`
+ * (`RIDE_STATUS_CHANGED` et `RIDE_UPDATED`, `docs/api/websocket.md`, section 3.4). Le statut, le
+ * chauffeur, le véhicule, le motif d'annulation et l'historique se mettent à jour sans action de
+ * l'opérateur, et un changement de statut est annoncé (zone `aria-live` polie). Règle de fusion de
+ * la section 2 : l'état reçu ne remplace l'état affiché que si sa `revision` est strictement
+ * supérieure ; une réponse de `getRide` suit la même règle. Un message reçu pendant la première
+ * lecture l'attend, et les messages de paiement (`PAYMENT_*`) ne sont pas lus. À chaque
+ * abonnement (ouverture, puis chaque reconnexion), la course est relue par `getRide` pour rattraper
+ * ce qui a pu être perdu (section 5). Sans direct (connexion en cours au-delà du délai toléré,
+ * abonnement refusé, rôle non admis), la course est relue toutes les 30 secondes, comme « Courses »,
+ * et la ligne de mode le dit. Un refus 401 ou 403, de la lecture ou de la relecture, ferme le
+ * direct et efface la course de l'écran. Aucune donnée de la course n'est écrite dans la console ni
+ * gardée après la fermeture du volet.
  */
 @Component({
   selector: 'fj-ride-detail',
-  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe, IntegerPipe, RidePayments, RideHistory],
+  imports: [
+    BackHome,
+    TranslatePipe,
+    ErrorAlert,
+    DakarDateTimePipe,
+    IntegerPipe,
+    RidePayments,
+    RideHistory,
+  ],
   templateUrl: './ride-detail.html',
   styleUrl: './ride-detail.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RideDetail implements OnInit {
-  /** Identifiant de la course ouverte depuis la liste. */
+  /** Identifiant de la course ouverte depuis la liste (lu à l'ouverture : un volet, une course). */
   readonly rideId = input.required<string>();
 
   private readonly rideApi = inject(RideApi);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
+  private readonly realtime = inject(RealtimeService);
+  private readonly document = inject(DOCUMENT);
+  /** Première lecture (aussi « Réessayer »). */
   private request?: Subscription;
+  /** Relecture sans effacer la course : rattrapage d'une session, ou repli sans direct. */
+  private silentRequest?: Subscription;
+  /** Une session s'est ouverte pendant la relecture en cours : une autre la suit. */
+  private rereadAfter = false;
+  /** Sessions ouvertes depuis l'ouverture du volet (`connectedTo`). */
+  private sessions = 0;
+  /**
+   * Rattrapage dû : posé à chaque abonnement, levé par une relecture réussie commencée après le
+   * dernier. Tant qu'il est dû, le minuteur le réessaie en direct (rien n'est rejoué).
+   */
+  private resyncDue = false;
+  /** Dernier état reçu pendant la première lecture, appliqué à sa réponse. */
+  private received: Ride | null = null;
+  /** Abonnement au direct (messages et sessions) : `undefined` tant qu'il est fermé. */
+  private liveSubscriptions: Subscription | undefined;
 
   protected readonly steps = STEPS;
   protected readonly statusKey = rideStatusKey;
@@ -101,23 +165,79 @@ export class RideDetail implements OnInit {
   protected readonly anonymized = isRideAnonymized;
   protected readonly driverName = rideDriverName;
   protected readonly xof = exactXof;
+  protected readonly refreshSeconds = RIDE_DETAIL_REFRESH_SECONDS;
 
   protected readonly state = signal<DetailState>({ kind: 'loading' });
-  /** Zone d'annonce du volet : chargement, puis détail affiché. */
-  protected readonly announcement = new LiveMessage<string>();
+  /** Zone d'annonce du volet : chargement, détail affiché, changement de statut. */
+  protected readonly announcement = new LiveMessage<Notice>();
+  /** Annonce d'un changement de mode (zone `aria-live` polie de la ligne de mode). */
+  protected readonly modeAnnouncement = new LiveMessage<Notice>();
+  /** La dernière relecture a échoué : la course affichée peut ne plus être à jour. */
+  protected readonly refreshFailed = signal(false);
+
+  /**
+   * Mode affiché : connexion en cours (`pending`), en direct (`live`) ou relecture (`fallback`),
+   * celui de la destination de la course (un abonnement refusé ailleurs ne le touche pas).
+   */
+  protected readonly mode = computed<RealtimeMode>(() => this.modeSource()?.() ?? 'pending');
+  /**
+   * Signal du service, lu une seule fois à l'ouverture (`ngOnInit`) : le relire après la fermeture
+   * du direct recréerait, dans le service, une entrée de mode que plus rien ne supprimerait.
+   */
+  private readonly modeSource = signal<Signal<RealtimeMode> | null>(null);
+  private readonly live = computed(() => this.mode() === 'live');
+  /** Dernier mode établi, `null` tant que la première connexion n'a pas abouti ni échoué. */
+  private settledLive: boolean | null = null;
 
   private readonly panel = viewChild.required<ElementRef<HTMLElement>>('panel');
 
   constructor() {
     // À l'ouverture, le focus va au détail, qui reste en place quel que soit l'état.
     afterNextRender(() => this.panel().nativeElement.focus());
+    const timer = setInterval(() => this.tick(), RIDE_DETAIL_REFRESH_SECONDS * 1000);
+    // Changement de mode annoncé une fois, sans annoncer le premier mode établi à l'ouverture
+    // (la ligne de mode le dit déjà).
+    effect(() => {
+      const live = this.live();
+      const settled = this.mode() !== 'pending';
+      untracked(() => {
+        if (this.settledLive === null) {
+          if (settled) {
+            this.settledLive = live;
+          }
+          return;
+        }
+        if (live !== this.settledLive) {
+          this.settledLive = live;
+          if (this.state().kind !== 'loaded') {
+            return;
+          }
+          this.modeAnnouncement.set(
+            live
+              ? { key: 'rides.detail.mode.announceLive' }
+              : {
+                  key: 'rides.detail.mode.announceFallback',
+                  params: { seconds: String(RIDE_DETAIL_REFRESH_SECONDS) },
+                },
+          );
+        }
+      });
+    });
     inject(DestroyRef).onDestroy(() => {
+      clearInterval(timer);
+      this.closeLive();
       this.announcement.cancel();
+      this.modeAnnouncement.cancel();
       this.request?.unsubscribe();
+      this.silentRequest?.unsubscribe();
     });
   }
 
   ngOnInit(): void {
+    // Abonné avant la lecture : rien de ce qui change ensuite n'est manqué (la fusion par
+    // `revision` écarte ce que la lecture a déjà).
+    this.modeSource.set(this.realtime.modeOf(rideStatusTopic(this.rideId())));
+    this.openLive();
     this.load();
   }
 
@@ -141,24 +261,186 @@ export class RideDetail implements OnInit {
     return error.status !== 401 && error.status !== 403 && error.status !== 404;
   }
 
+  /**
+   * Abonnement à `/topic/rides/{rideId}/status` (messages et sessions), sans effet s'il est déjà
+   * ouvert. Sans rôle admis, le service n'ouvre aucune connexion et le mode est `fallback`.
+   */
+  private openLive(): void {
+    if (this.liveSubscriptions) {
+      return;
+    }
+    const topic = rideStatusTopic(this.rideId());
+    const subscriptions = new Subscription();
+    subscriptions.add(
+      this.realtime.connectedTo(topic).subscribe(() => {
+        this.sessions += 1;
+        this.resyncDue = true;
+        this.refresh();
+      }),
+    );
+    subscriptions.add(
+      this.realtime.watch(topic).subscribe((message) => {
+        const ride = rideFromFleetMessage(message);
+        if (ride && ride.id === this.rideId()) {
+          this.applyPushed(ride);
+        }
+      }),
+    );
+    this.liveSubscriptions = subscriptions;
+  }
+
+  /**
+   * Refus d'accès (401 ou 403) ou fermeture du volet : désabonnement, et l'état reçu en attente
+   * est oublié. Plus aucun message de la course ne parvient au volet.
+   */
+  private closeLive(): void {
+    this.liveSubscriptions?.unsubscribe();
+    this.liveSubscriptions = undefined;
+    this.received = null;
+  }
+
+  /**
+   * Message reçu : appliqué par la règle de fusion (`revision` strictement supérieure). Pendant la
+   * première lecture, il attend sa réponse ; en échec, il est ignoré (« Réessayer » relit tout).
+   */
+  private applyPushed(ride: Ride): void {
+    const current = this.state();
+    if (current.kind === 'loading') {
+      this.received = newerRide(this.received ?? undefined, ride);
+    } else if (current.kind === 'loaded') {
+      this.show(current.ride, ride);
+    }
+  }
+
+  /**
+   * Remplace la course affichée par `incoming` si sa `revision` est strictement supérieure ; un
+   * changement de statut est annoncé.
+   */
+  private show(shown: Ride, incoming: Ride): void {
+    if (newerRide(shown, incoming) !== incoming) {
+      return;
+    }
+    this.state.set({ kind: 'loaded', ride: incoming });
+    if (incoming.status !== shown.status) {
+      this.announcement.set({
+        key: 'rides.detail.announce.status',
+        statusKey: rideStatusKey(incoming.status),
+      });
+    }
+  }
+
   private load(): void {
     this.request?.unsubscribe();
+    this.silentRequest?.unsubscribe();
+    this.silentRequest = undefined;
+    this.rereadAfter = false;
+    this.refreshFailed.set(false);
     this.state.set({ kind: 'loading' });
-    this.announcement.set('rides.detail.loading');
+    this.announcement.set({ key: 'rides.detail.loading' });
+    const startedAt = this.sessions;
     this.request = this.rideApi.getRide(this.rideId()).subscribe({
       next: (ride) => {
-        this.state.set({ kind: 'loaded', ride });
-        this.announcement.set('rides.detail.loaded');
+        // Un message reçu pendant la lecture, plus récent que la réponse, la remplace.
+        const received = this.received;
+        this.received = null;
+        const shown = received !== null && received.revision > ride.revision ? received : ride;
+        this.state.set({ kind: 'loaded', ride: shown });
+        this.announcement.set({ key: 'rides.detail.loaded' });
+        if (startedAt === this.sessions) {
+          this.resyncDue = false;
+        } else {
+          // Une session s'est ouverte pendant la lecture : ce qu'elle a pu manquer est relu.
+          this.refresh();
+        }
       },
       error: (failure: unknown) => {
         // Les messages reçus du serveur ne sont jamais affichés tels quels.
-        this.state.set({ kind: 'error', error: { ...toApiError(failure), fieldErrors: [] } });
-        // Le message d'erreur porte seul l'annonce, par le focus (`ErrorAlert` dans un volet).
-        this.announcement.set(null);
-        afterNextRender(() => focusErrorAlertIn(this.panel().nativeElement)?.focus(), {
-          injector: this.injector,
-        });
+        this.showError({ ...toApiError(failure), fieldErrors: [] });
       },
     });
+  }
+
+  /** Erreur affichée à la place de la course ; un refus d'accès ferme aussi le direct. */
+  private showError(error: ApiError): void {
+    if (isAccessRefusal(error)) {
+      this.closeLive();
+    }
+    this.state.set({ kind: 'error', error });
+    // Le message d'erreur porte seul l'annonce, par le focus (`ErrorAlert` dans un volet).
+    this.announcement.set(null);
+    this.modeAnnouncement.set(null);
+    afterNextRender(() => focusErrorAlertIn(this.panel().nativeElement)?.focus(), {
+      injector: this.injector,
+    });
+  }
+
+  /**
+   * Relecture de la course sans l'effacer : rattrapage après un abonnement (section 5, étape 5) ou
+   * repli sans direct. La réponse suit la règle de fusion ; un refus 401 ou 403 efface la course
+   * et ferme le direct, toute autre erreur laisse la course affichée avec une note.
+   */
+  private refresh(): void {
+    if (this.state().kind !== 'loaded') {
+      // Première lecture en cours (elle relit si une session s'ouvre pendant ce temps) ou en échec.
+      return;
+    }
+    if (this.silentRequest) {
+      this.rereadAfter = true;
+      return;
+    }
+    const startedAt = this.sessions;
+    this.silentRequest = this.rideApi.getRide(this.rideId()).subscribe({
+      next: (ride) => {
+        this.silentRequest = undefined;
+        if (startedAt === this.sessions) {
+          this.resyncDue = false;
+        }
+        this.refreshFailed.set(false);
+        const current = this.state();
+        if (current.kind === 'loaded') {
+          this.show(current.ride, ride);
+        }
+        this.readDone();
+      },
+      error: (failure: unknown) => {
+        this.silentRequest = undefined;
+        const error: ApiError = { ...toApiError(failure), fieldErrors: [] };
+        if (isAccessRefusal(error)) {
+          this.showError(error);
+          return;
+        }
+        // La course affichée reste ; le premier échec après une lecture réussie est annoncé une fois.
+        if (!this.refreshFailed()) {
+          this.refreshFailed.set(true);
+          this.announcement.set({ key: 'rides.detail.refreshFailed' });
+        }
+        this.readDone();
+      },
+    });
+  }
+
+  private readDone(): void {
+    if (this.rereadAfter) {
+      this.rereadAfter = false;
+      this.refresh();
+    }
+  }
+
+  /**
+   * Tour du minuteur : sans direct, la course est relue ; en direct, seul un rattrapage encore dû
+   * (relecture d'abonnement en échec) est réessayé. Rien pendant une lecture ou onglet masqué.
+   */
+  private tick(): void {
+    if (
+      this.state().kind !== 'loaded' ||
+      this.silentRequest ||
+      this.document.visibilityState === 'hidden'
+    ) {
+      return;
+    }
+    // Connexion en cours (au plus le délai toléré d'une coupure) : la course vient d'être lue.
+    if (this.mode() === 'fallback' || (this.live() && this.resyncDue)) {
+      this.refresh();
+    }
   }
 }

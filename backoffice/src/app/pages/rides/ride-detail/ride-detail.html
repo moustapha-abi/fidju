@@ -8,8 +8,23 @@
   data-testid="ride-detail"
 >
   <p class="visually-hidden" role="status" aria-live="polite" data-testid="ride-detail-announce">
-    @if (announcement.current(); as key) {
-      {{ key | translate }}
+    @if (announcement.current(); as notice) {
+      @if (notice.statusKey; as statusKey) {
+        {{ notice.key | translate: { status: (statusKey | translate) } }}
+      } @else {
+        {{ notice.key | translate: notice.params }}
+      }
+    }
+  </p>
+  <!-- Changement de mode (direct rétabli ou interrompu), annoncé une fois. -->
+  <p
+    class="visually-hidden"
+    role="status"
+    aria-live="polite"
+    data-testid="ride-detail-mode-announce"
+  >
+    @if (modeAnnouncement.current(); as notice) {
+      {{ notice.key | translate: notice.params }}
     }
   </p>
 
@@ -34,6 +49,8 @@
             <button type="button" class="btn btn-secondary" (click)="retry()">
               {{ 'common.retry' | translate }}
             </button>
+          } @else if (failed.error.status === 403) {
+            <fj-back-home [small]="true" />
           }
         </div>
       }
@@ -42,6 +59,41 @@
       @let loaded = state();
       @if (loaded.kind === 'loaded') {
         @let current = loaded.ride;
+
+        <!-- Mode des mises à jour : en direct, connexion en cours, ou relecture sans direct. -->
+        <p class="page-mode detail-mode" data-testid="ride-detail-mode" [attr.data-mode]="mode()">
+          @switch (mode()) {
+            @case ('live') {
+              <span class="badge mode-badge mode-live">{{
+                'rides.detail.mode.liveLabel' | translate
+              }}</span>
+              &ngsp;<span>{{
+                'rides.detail.mode.live' | translate: { seconds: refreshSeconds }
+              }}</span>
+            }
+            @case ('pending') {
+              <span class="badge mode-badge mode-pending">{{
+                'rides.detail.mode.pendingLabel' | translate
+              }}</span>
+              &ngsp;<span>{{
+                'rides.detail.mode.fallback' | translate: { seconds: refreshSeconds }
+              }}</span>
+            }
+            @default {
+              <span class="badge mode-badge mode-fallback">{{
+                'rides.detail.mode.fallbackLabel' | translate: { seconds: refreshSeconds }
+              }}</span>
+              &ngsp;<span>{{
+                'rides.detail.mode.fallback' | translate: { seconds: refreshSeconds }
+              }}</span>
+            }
+          }
+        </p>
+        @if (refreshFailed()) {
+          <p class="refresh-warning" data-testid="ride-detail-refresh-failed">
+            {{ 'rides.detail.refreshFailed' | translate }}
+          </p>
+        }
 
         @if (anonymized(current)) {
           <p class="alert alert-info anonymized-note" data-testid="ride-detail-anonymized">
@@ -246,7 +298,7 @@
         </section>
 
         <!-- Lu après la course : un échec de l'historique reste dans sa section. -->
-        <fj-ride-history [rideId]="rideId()" />
+        <fj-ride-history [rideId]="rideId()" [version]="current.version" />
       }
     }
   }
