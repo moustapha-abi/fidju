@@ -11,6 +11,7 @@ import {
   Injector,
   input,
   OnInit,
+  Signal,
   signal,
   untracked,
   viewChild,
@@ -23,7 +24,7 @@ import { ApiError, toApiError } from '../../../api/problem';
 import { RideApi } from '../../../api/ride-api.service';
 import { Ride } from '../../../api/ride.models';
 import { AuthService } from '../../../auth/auth.service';
-import { RealtimeService, rideStatusTopic } from '../../../realtime/realtime.service';
+import { RealtimeMode, RealtimeService, rideStatusTopic } from '../../../realtime/realtime.service';
 import { BackHome } from '../../../shared/back-home';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { focusErrorAlertIn } from '../../../shared/error-focus';
@@ -178,7 +179,12 @@ export class RideDetail implements OnInit {
    * Mode affiché : connexion en cours (`pending`), en direct (`live`) ou relecture (`fallback`),
    * celui de la destination de la course (un abonnement refusé ailleurs ne le touche pas).
    */
-  protected readonly mode = computed(() => this.realtime.modeOf(rideStatusTopic(this.rideId()))());
+  protected readonly mode = computed<RealtimeMode>(() => this.modeSource()?.() ?? 'pending');
+  /**
+   * Signal du service, lu une seule fois à l'ouverture (`ngOnInit`) : le relire après la fermeture
+   * du direct recréerait, dans le service, une entrée de mode que plus rien ne supprimerait.
+   */
+  private readonly modeSource = signal<Signal<RealtimeMode> | null>(null);
   private readonly live = computed(() => this.mode() === 'live');
   /** Dernier mode établi, `null` tant que la première connexion n'a pas abouti ni échoué. */
   private settledLive: boolean | null = null;
@@ -230,6 +236,7 @@ export class RideDetail implements OnInit {
   ngOnInit(): void {
     // Abonné avant la lecture : rien de ce qui change ensuite n'est manqué (la fusion par
     // `revision` écarte ce que la lecture a déjà).
+    this.modeSource.set(this.realtime.modeOf(rideStatusTopic(this.rideId())));
     this.openLive();
     this.load();
   }

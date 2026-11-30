@@ -729,6 +729,64 @@ describe('Détail d’une course : direct selon le rôle (service réel)', () =>
     },
   );
 
+  /** Entrées par destination gardées par le service (état interne, vérifié pour les fuites). */
+  function kept(): { modes: number; sessions: number } {
+    const internal = TestBed.inject(RealtimeService) as unknown as {
+      destinationModes: Map<string, unknown>;
+      destinationSessions: Map<string, unknown>;
+    };
+    return { modes: internal.destinationModes.size, sessions: internal.destinationSessions.size };
+  }
+
+  it('fermeture normale : aucune entrée de destination ne reste dans le service', async () => {
+    const fixture = await open('OPERATOR');
+    expect(kept()).toEqual({ modes: 1, sessions: 1 });
+
+    fixture.destroy();
+
+    expect(kept()).toEqual({ modes: 0, sessions: 0 });
+  });
+
+  it('refus 403 : le volet reste ouvert en erreur, sans entrée recréée dans le service', async () => {
+    created = [];
+    TestBed.configureTestingModule({
+      imports: [RideDetail],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        provideI18n(),
+        provideFakeAuth(new FakeAuthService(['OPERATOR'])),
+        {
+          provide: APP_LOCATION,
+          useValue: { origin: 'https://recette.example', search: '', assign: vi.fn() },
+        },
+        {
+          provide: STOMP_CLIENT_FACTORY,
+          useValue: () => ({ activate: vi.fn(), deactivate: vi.fn(), subscribe: vi.fn() }),
+        },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(RideDetail);
+    fixture.componentRef.setInput('rideId', RIDE_ID);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(kept()).toEqual({ modes: 1, sessions: 1 });
+
+    http
+      .expectOne((r) => r.url === RIDE_URL)
+      .flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Refus' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('[role="alert"]')).not.toBeNull();
+    expect(kept()).toEqual({ modes: 0, sessions: 0 });
+    fixture.destroy();
+    expect(kept()).toEqual({ modes: 0, sessions: 0 });
+  });
+
   it('rôle ADMIN : aucune connexion, repli sur la relecture', async () => {
     const fixture = await open('ADMIN');
 
