@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'features/ride/destination/destination_screen.dart';
+import 'features/ride/price/price_route.dart';
+import 'features/ride/price/price_screen.dart';
 import 'home/home_screen.dart';
 
 part 'app_router.g.dart';
@@ -25,6 +27,11 @@ GoRouter appRouter(Ref ref) => createFidjuRouter(
     GoRoute(
       path: destinationRoutePath,
       builder: (context, state) => const DestinationScreen(),
+    ),
+    // Le prix aussi se voit sans session (ADR 0061, décision 3).
+    GoRoute(
+      path: priceRoutePath,
+      builder: (context, state) => const PriceScreen(),
     ),
   ],
 );
