@@ -62,6 +62,20 @@ for v in FIDJU_CORE_IMAGE FIDJU_BACKOFFICE_IMAGE FIDJU_CARTE_IMAGE; do
   [[ "$(valeur_env "$v")" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] ||
     die "$v doit désigner une image GHCR par empreinte (…@sha256:…)."
 done
+
+# Page des APK de test (L1-OPS-02a, partie 2) : le frontal monte /opt/fidju/apk et le secret
+# apk_basic_auth_hash. Créés ici s'ils manquent (premier déploiement après cette version), sans
+# quoi Docker créerait le dossier au nom de root. Le secret commence verrouillé : empreinte d'un
+# mot de passe que personne ne connaît (apk/acces-verrouille.hash), donc /apk/ refuse tout le
+# monde jusqu'à la première publication (opération « publier-apk »), qui écrit la vraie empreinte.
+apk_dir="$(valeur_env FIDJU_APK_DIR)"
+[ "$apk_dir" = /opt/fidju/apk ] || die "FIDJU_APK_DIR doit valoir /opt/fidju/apk dans .env."
+mkdir -p "$apk_dir/versions"
+chmod 0755 "$apk_dir" "$apk_dir/versions"  # lisible par le frontal (sans CAP_DAC_OVERRIDE)
+if [ ! -s "$secrets_dir/apk_basic_auth_hash" ]; then
+  install -m 0444 "$nouveau/recette/apk/acces-verrouille.hash" "$secrets_dir/apk_basic_auth_hash"
+  log "   secret apk_basic_auth_hash créé, verrouillé (aucun mot de passe valable)"
+fi
 compose_nouveau=(docker compose --project-directory "$nouveau/recette" -f "$nouveau/recette/compose.yaml")
 "${compose_nouveau[@]}" config --quiet
 

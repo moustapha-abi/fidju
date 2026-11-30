@@ -20,6 +20,7 @@ import { PaymentApi } from '../../../api/payment-api.service';
 import { Payment } from '../../../api/payment.models';
 import { ApiError, toApiError } from '../../../api/problem';
 import { AuthService } from '../../../auth/auth.service';
+import { BackHome } from '../../../shared/back-home';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { DakarDateTimePipe, IntegerPipe } from '../../../shared/format.pipes';
@@ -85,7 +86,7 @@ interface Notice {
  */
 @Component({
   selector: 'fj-ride-payments',
-  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe, IntegerPipe, BusyButton],
+  imports: [BackHome, TranslatePipe, ErrorAlert, DakarDateTimePipe, IntegerPipe, BusyButton],
   templateUrl: './ride-payments.html',
   // Sections, titres, récapitulatifs et états communs avec le détail de la course.
   styleUrls: ['./ride-detail.css', './ride-payments.css'],

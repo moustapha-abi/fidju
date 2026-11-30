@@ -31,7 +31,7 @@ class AlertRepository {
             + " ST_Y(position::geometry) AS lat, ST_X(position::geometry) AS lng, position_recorded_at, created_at,"
             + " acknowledged_at, acknowledged_by_id, acknowledged_by_role, acknowledgement_comment, resolved_at,"
             + " maintenance_plan_id, due_odometer_km, due_date, last_maintenance_record_id,"
-            + " raised_by_id, raised_by_role, passenger_id";
+            + " raised_by_id, raised_by_role, passenger_id, escalated_by_sms_at";
 
     /**
      * Alerte « entretien dû » ouverte, sauf si une alerte de ce type non résolue existe déjà pour le plan (index unique
@@ -160,12 +160,19 @@ class AlertRepository {
      * @param raisedById compte qui a déclenché l'alerte
      * @param raisedByRole son rôle, {@code PASSENGER} ou {@code DRIVER}
      * @param passengerId compte du passager de la course, {@code null} sans compte passager
+     * @param escalatedBySmsAt heure d'envoi du SMS d'escalade (heure du serveur), {@code null} tant qu'il n'est pas parti
+     *     (L1-SAF-01, partie 2b-2b ; V48)
      */
-    record Safety(UUID raisedById, String raisedByRole, UUID passengerId) {
+    record Safety(UUID raisedById, String raisedByRole, UUID passengerId, Instant escalatedBySmsAt) {
 
         Safety {
             Objects.requireNonNull(raisedById, "raisedById");
             Objects.requireNonNull(raisedByRole, "raisedByRole");
+        }
+
+        /** Alerte {@code SAFETY} à la création : le SMS d'escalade n'est pas encore parti. */
+        Safety(UUID raisedById, String raisedByRole, UUID passengerId) {
+            this(raisedById, raisedByRole, passengerId, null);
         }
     }
 
@@ -336,6 +343,55 @@ class AlertRepository {
                                 .addValue("acknowledgedById", acknowledgedById)
                                 .addValue("acknowledgedByRole", acknowledgedByRole)
                                 .addValue("comment", comment, java.sql.Types.VARCHAR))
+                == 1;
+    }
+
+    /**
+     * État d'une alerte {@code SAFETY} lu sous verrou pour l'escalade par SMS.
+     *
+     * @param status statut de l'alerte
+     * @param escalatedBySmsAt heure d'envoi du SMS d'escalade, {@code null} s'il n'est pas parti
+     */
+    record EscalationState(AlertStatus status, Instant escalatedBySmsAt) {}
+
+    /**
+     * Verrouille la ligne de l'alerte {@code SAFETY} jusqu'à la fin de la transaction en cours et en lit l'état
+     * ({@code FOR UPDATE SKIP LOCKED}) : une ligne déjà verrouillée par une autre transaction (autre instance du cœur,
+     * accusé de réception en cours) n'est pas attendue, la méthode rend alors un résultat vide, comme pour une alerte
+     * inconnue ou d'un autre type. Exige une transaction.
+     */
+    Optional<EscalationState> lockSafetyForEscalation(UUID alertId) {
+        return jdbc
+                .query(
+                        "SELECT status, escalated_by_sms_at FROM alerts WHERE id = :id AND type = 'SAFETY'"
+                                + " FOR UPDATE SKIP LOCKED",
+                        new MapSqlParameterSource("id", alertId),
+                        (rs, row) -> new EscalationState(
+                                AlertStatus.valueOf(rs.getString("status")), instant(rs, "escalated_by_sms_at")))
+                .stream()
+                .findFirst();
+    }
+
+    /** Véhicule de l'alerte {@code SAFETY} ; vide si l'alerte est inconnue, d'un autre type ou sans véhicule. */
+    Optional<UUID> findSafetyVehicleId(UUID alertId) {
+        List<UUID> ids = jdbc.query(
+                "SELECT vehicle_id FROM alerts WHERE id = :id AND type = 'SAFETY'",
+                new MapSqlParameterSource("id", alertId),
+                (rs, row) -> rs.getObject("vehicle_id", UUID.class));
+        return ids.isEmpty() ? Optional.empty() : Optional.ofNullable(ids.get(0));
+    }
+
+    /**
+     * Pose l'heure d'envoi du SMS d'escalade, une seule fois : sans effet si elle est déjà posée. L'heure n'est jamais
+     * antérieure à la création (contrainte {@code alerts_escalated_by_sms_ck}).
+     *
+     * @return vrai si l'heure a été posée par cet appel
+     */
+    boolean markEscalatedBySms(UUID alertId, Instant at) {
+        return jdbc.update(
+                        "UPDATE alerts SET escalated_by_sms_at = GREATEST(CAST(:at AS timestamptz), created_at)"
+                                + " WHERE id = :id AND type = 'SAFETY' AND escalated_by_sms_at IS NULL",
+                        new MapSqlParameterSource().addValue("id", alertId).addValue("at", utc(at)))
                 == 1;
     }
 
@@ -634,7 +690,11 @@ class AlertRepository {
         if (raisedById == null) {
             return null;
         }
-        return new Safety(raisedById, rs.getString("raised_by_role"), rs.getObject("passenger_id", UUID.class));
+        return new Safety(
+                raisedById,
+                rs.getString("raised_by_role"),
+                rs.getObject("passenger_id", UUID.class),
+                instant(rs, "escalated_by_sms_at"));
     }
 
     /** Plan, échéance et cycle d'une alerte {@code MAINTENANCE_DUE}, {@code null} pour une alerte sans plan. */

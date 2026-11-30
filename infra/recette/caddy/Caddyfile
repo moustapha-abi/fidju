@@ -7,6 +7,7 @@
 # - Routage : /auth/* vers Keycloak, /api/* et /ws vers le cœur, /actuator/health vers le cœur
 #   (contrôle de santé du déploiement), /carte/* vers le fond de carte (service carte), tout le
 #   reste vers le back-office.
+# - /apk/* : versions de test des apps Android, protégées par mot de passe (bloc plus bas).
 # - Console d'administration Keycloak, royaume master et console de compte jamais publics.
 # - Connexion au back-office (L1-ACC-02) : même origine pour le back-office, /auth/realms/fidju
 #   (autorisation, pages de connexion et d'enrôlement OTP, jeton, déconnexion) et /api/v1.
@@ -77,6 +78,42 @@
 		@ferme path /auth/admin /auth/admin/* /auth/realms/master /auth/realms/master/* /auth/realms/fidju/account /auth/realms/fidju/account/*
 		respond @ferme 404
 		reverse_proxy keycloak:8080
+	}
+
+	# APK de test (L1-OPS-02a, partie 2 ; ADR 0072, décision 4) : https://{$FIDJU_DOMAIN}/apk/, un
+	# lien fixe par app (fidju-passager-recette.apk, fidju-chauffeur-recette.apk) servi depuis
+	# /srv/apk/courant, lien symbolique que l'opération « publier-apk » de la commande imposée
+	# (infra/scripts/fidju-deploiement.sh) bascule en une seule opération. Montage en lecture seule.
+	#   - authentification de base, compte « testeur », empreinte bcrypt lue dans le secret Docker
+	#     apk_basic_auth_hash (secret APK_BASIC_AUTH_HASH de l'environnement GitHub recette, jamais
+	#     dans le dépôt) ; HTTPS seul (le site redirige déjà HTTP vers HTTPS) ;
+	#   - lecture seule (GET et HEAD), aucun listage de dossier (file_server sans « browse ») ;
+	#   - l'en-tête Authorization est masqué par Caddy dans le journal d'accès (REDACTED), vérifié
+	#     par infra/recette/apk/verifier-apk.sh ;
+	#   - `route` impose l'ordre : méthode, authentification, puis fichiers.
+	@apk path /apk /apk/*
+	handle @apk {
+		route {
+			@pas_lecture not method GET HEAD
+			respond @pas_lecture 405
+			basic_auth bcrypt "FIDJU recette, versions de test" {
+				testeur {file./run/secrets/apk_basic_auth_hash}
+			}
+			redir /apk /apk/ 308
+			header {
+				Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+				X-Frame-Options "DENY"
+				Cache-Control "no-cache"
+				X-Robots-Tag "noindex, nofollow"
+				Cross-Origin-Resource-Policy "same-origin"
+			}
+			@apk_fichier path *.apk
+			header @apk_fichier Content-Type "application/vnd.android.package-archive"
+			header @apk_fichier Content-Disposition "attachment"
+			uri strip_prefix /apk
+			root * /srv/apk/courant
+			file_server
+		}
 	}
 
 	@coeur path /api/* /ws /ws/* /actuator/health /actuator/health/liveness /actuator/health/readiness

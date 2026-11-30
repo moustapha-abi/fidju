@@ -3,6 +3,7 @@ package sn.fidju.safety;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -11,6 +12,8 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Optional;
 import java.util.Set;
@@ -20,6 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import sn.fidju.account.Role;
@@ -47,13 +51,16 @@ class SafetyAlertServiceTests {
     private static final UUID SHIFT = UUID.fromString("0190d0a0-0000-7000-8000-00000000b005");
     private static final UUID STRANGER = UUID.fromString("0190d0a0-0000-7000-8000-00000000b006");
     private static final UUID ALERT = UUID.fromString("0190d0a0-0000-7000-8000-00000000b007");
+    private static final Instant CREATED_AT = Instant.parse("2026-11-27T10:00:00.123Z");
     private static final GeoPoint POINT = new GeoPoint(0.4848484, 0.5959595);
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final RideQueries rides = mock(RideQueries.class);
     private final AlertRegistry registry = mock(AlertRegistry.class);
-    private final SafetyAlertService service = new SafetyAlertService(rides, registry);
+    private final SafetySettingsStore settings = mock(SafetySettingsStore.class);
+    private final SafetyEscalationDeadlines deadlines = mock(SafetyEscalationDeadlines.class);
+    private final SafetyAlertService service = new SafetyAlertService(rides, registry, settings, deadlines);
 
     // ---------------------------------------------------------------- déclenchement
 
@@ -74,6 +81,23 @@ class SafetyAlertServiceTests {
         assertThat(opening.raisedByRole()).isEqualTo(Role.DRIVER);
         assertThat(opening.position()).isEqualTo(POINT);
         assertThat(alert.get("type").asText()).isEqualTo("SAFETY");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})
+    void aDriverCumulatingABackOfficeRoleGetsTheAlertWithoutThePassengerAccount(Role backOffice) {
+        when(rides.findParties(RIDE))
+                .thenReturn(Optional.of(new RideParties(RIDE, RideStatus.EN_COURSE, PASSENGER, DRIVER, VEHICLE, SHIFT)));
+        ObjectNode stored = JSON.createObjectNode().put("type", "SAFETY");
+        stored.putObject("passenger").put("id", PASSENGER.toString());
+        when(registry.openSafetyAlert(any(SafetyAlertOpening.class)))
+                .thenReturn(new OpenedSafetyAlert(ALERT, CREATED_AT, stored));
+
+        SafetyCaller cumulated = new SafetyCaller(DRIVER, Set.of(Role.DRIVER, backOffice), VEHICLE);
+
+        JsonNode alert = service.trigger(cumulated, order(POINT));
+
+        assertThat(alert.path("passenger").has("id")).isFalse();
     }
 
     @ParameterizedTest
@@ -107,7 +131,7 @@ class SafetyAlertServiceTests {
         when(rides.findParties(RIDE))
                 .thenReturn(Optional.of(new RideParties(RIDE, RideStatus.EN_COURSE, null, DRIVER, VEHICLE, SHIFT)));
         when(registry.openSafetyAlert(any(SafetyAlertOpening.class)))
-                .thenReturn(new OpenedSafetyAlert(ALERT, JSON.createObjectNode().put("type", "SAFETY")));
+                .thenReturn(new OpenedSafetyAlert(ALERT, CREATED_AT, JSON.createObjectNode().put("type", "SAFETY")));
 
         service.trigger(driver(), order(null));
 
@@ -185,14 +209,106 @@ class SafetyAlertServiceTests {
         assertThat(messageOfRefusal(passenger())).isEqualTo(ofSomeoneElse);
     }
 
+    // ---------------------------------------------------------------- échéance d'escalade (partie 2b-2a)
+
+    @Test
+    void theDeadlineIsTheCreationTimeOfTheAlertPlusTheTimeoutInForce() {
+        ride(RideStatus.EN_COURSE);
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.of(90));
+
+        service.trigger(driver(), order(POINT));
+
+        verify(deadlines).record(ALERT, CREATED_AT.plusSeconds(90));
+    }
+
+    @Test
+    void withoutSettingsNoDeadlineIsWrittenAndTheAlertIsStillReturned() {
+        ride(RideStatus.EN_COURSE);
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.empty());
+
+        JsonNode alert = service.trigger(driver(), order(POINT));
+
+        verifyNoInteractions(deadlines);
+        assertThat(alert.get("type").asText()).isEqualTo("SAFETY");
+        assertThat(opened().rideId()).isEqualTo(RIDE);
+    }
+
+    /** La réponse est celle du registre, telle quelle, avec ou sans paramètres. */
+    @Test
+    void theAnswerIsTheRegistryViewWhateverTheSettings() {
+        ride(RideStatus.EN_COURSE);
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.empty());
+        JsonNode without = service.trigger(driver(), order(POINT));
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.of(45));
+
+        JsonNode with = service.trigger(driver(), order(POINT));
+
+        assertThat(with).isEqualTo(without).isEqualTo(JSON.createObjectNode().put("type", "SAFETY"));
+    }
+
+    @Test
+    void theTimeoutInForceAtCreationIsUsedEachTime() {
+        ride(RideStatus.EN_COURSE);
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.of(90), Optional.of(600));
+
+        service.trigger(driver(), order(POINT));
+        service.trigger(driver(), order(POINT));
+
+        verify(deadlines).record(ALERT, CREATED_AT.plusSeconds(90));
+        verify(deadlines).record(ALERT, CREATED_AT.plusSeconds(600));
+    }
+
+    /** Le déclenchement ne lit que le délai : les numéros ne sont jamais chargés. */
+    @Test
+    void theTriggerNeverLoadsThePhoneNumbers() {
+        ride(RideStatus.EN_COURSE);
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.of(90));
+
+        service.trigger(driver(), order(POINT));
+
+        verify(settings, never()).find();
+    }
+
+    /**
+     * Le délai est lu sous le verrou partagé des paramètres, avant la création de l'alerte : une saisie concurrente ne
+     * peut pas s'intercaler entre la lecture et l'heure de création (revue de la PR #436).
+     */
+    @Test
+    void theTimeoutIsReadUnderTheSharedLockBeforeTheAlertIsCreated() {
+        ride(RideStatus.EN_COURSE);
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.of(90));
+
+        service.trigger(driver(), order(POINT));
+
+        InOrder sequence = inOrder(settings, registry, deadlines);
+        sequence.verify(settings).lockShared();
+        sequence.verify(settings).findAcknowledgementTimeout();
+        sequence.verify(registry).openSafetyAlert(any(SafetyAlertOpening.class));
+        sequence.verify(deadlines).record(ALERT, CREATED_AT.plusSeconds(90));
+        verify(settings, never()).lock();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RideStatus.class, names = {"DEMANDEE", "TERMINEE", "ANNULEE"})
+    void aRefusedTriggerReadsNoSettingsAndWritesNoDeadline(RideStatus status) {
+        when(rides.findParties(RIDE))
+                .thenReturn(Optional.of(new RideParties(RIDE, status, PASSENGER, DRIVER, VEHICLE, SHIFT)));
+
+        assertThatThrownBy(() -> service.trigger(driver(), order(POINT))).isInstanceOf(SafetyException.class);
+
+        verifyNoInteractions(settings, deadlines);
+    }
+
     // ---------------------------------------------------------------- journaux
 
     @Test
     void theLogsCarryIdentifiersOnlyNeverPositionNameNorNumber(CapturedOutput output) throws Exception {
         ride(RideStatus.EN_COURSE);
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.of(90));
 
         service.trigger(driver(), order(POINT));
 
+        assertThat(output.getAll()).doesNotContain("+221770000001", "770000001");
         assertThat(output.getAll()).contains(ALERT.toString(), RIDE.toString(), DRIVER.toString(), "DRIVER");
         assertThat(output.getAll()).doesNotContain("4848484", "5959595", "+221");
     }
@@ -203,7 +319,7 @@ class SafetyAlertServiceTests {
         when(rides.findParties(RIDE))
                 .thenReturn(Optional.of(new RideParties(RIDE, status, PASSENGER, DRIVER, VEHICLE, SHIFT)));
         when(registry.openSafetyAlert(any(SafetyAlertOpening.class)))
-                .thenReturn(new OpenedSafetyAlert(ALERT, JSON.createObjectNode().put("type", "SAFETY")));
+                .thenReturn(new OpenedSafetyAlert(ALERT, CREATED_AT, JSON.createObjectNode().put("type", "SAFETY")));
     }
 
     private SafetyAlertOpening opened() {

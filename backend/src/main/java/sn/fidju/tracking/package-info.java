@@ -14,13 +14,20 @@
  * ({@code triggerSafetyAlert}, L1-SAF-01, partie 1) par {@link sn.fidju.tracking.AlertRegistry} : écrite au registre dans
  * la transaction de l'appelant, avec l'auteur du déclenchement et le compte du passager (colonnes de la migration V31,
  * identifiants seulement), publiée sur {@code /topic/alerts} après validation, lue, filtrée par rôle et accusée comme
- * les autres. Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes, escalade par SMS des
- * alertes {@code SAFETY} (L1-SAF-01, partie 2 : statut lu par {@code safety}, escalade enregistrée).
+ * les autres ; escalade par SMS d'une alerte {@code SAFETY} non accusée (L1-SAF-01, partie 2b-2b) : le module
+ * {@code safety} verrouille l'alerte et lit son statut, puis y fait poser l'heure d'envoi du SMS
+ * ({@code escalatedBySmsAt}, colonne de la migration V48) par {@link sn.fidju.tracking.AlertEscalations}, qui publie
+ * {@code ALERT_UPDATED} ; paramètres de suivi ({@code getTrackingSettings} et {@code updateTrackingSettings},
+ * {@code /api/v1/admin/tracking/settings}, L1-TRK-01, partie 1 : saisie et journal des modifications seulement ;
+ * le cœur lit encore {@code fidju.tracking.*} pour la taille des lots et le délai de la tablette silencieuse, jusqu'à la
+ * partie 2). Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes.
  *
  * <p>API publique : {@link sn.fidju.tracking.ServiceZones} (appartenance d'un point à la zone de service), pour
  * l'estimation du prix ({@code pricing}) et la commande ({@code ride}) ; {@link sn.fidju.tracking.AlertRegistry}
  * (création de l'alerte {@code SAFETY}), pour le module {@code safety}, avec ses types
- * {@link sn.fidju.tracking.AlertRegistry.SafetyAlertOpening} et {@link sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert}.
+ * {@link sn.fidju.tracking.AlertRegistry.SafetyAlertOpening} et {@link sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert} ;
+ * {@link sn.fidju.tracking.AlertEscalations} (verrou et statut d'une alerte {@code SAFETY} à l'échéance de son escalade,
+ * pose de l'heure d'envoi du SMS), pour le module {@code safety}.
  * Service, dépôts, contrôleurs des routes
  * {@code /api/v1/zones}, {@code /api/v1/tracking/positions} et {@code /api/v1/tracking/vehicles/...}, idempotence,
  * règles de saisie et corps de requête et de réponse restent en visibilité package.
@@ -34,9 +41,29 @@
  * OSRM auto-hébergé ({@code fidju.routing.provider=osrm}, adresse {@code FIDJU_ROUTING_OSRM_BASE_URL}) et faux
  * fournisseur actif par défaut ({@code fake}), sans aucune journalisation de coordonnée.
  *
+ * <p>SPI {@link sn.fidju.tracking.VehiclePositionObserver} (L1-RID-04, position du chauffeur) : à chaque lot qui apporte
+ * un point en service plus récent que le dernier connu du véhicule (même règle que {@code VEHICLE_POSITION}), les
+ * observateurs reçoivent une {@link sn.fidju.tracking.VehiclePositionUpdate} (véhicule, service du lot, heure de mesure,
+ * point, cap ; ni vitesse ni précision), après la validation de la transaction du lot, hors transaction, hors registre
+ * de publications et <strong>hors du fil de la requête</strong> ({@code VehiclePositionNotifier} : exécuteur borné,
+ * {@code PerVehicleSerialExecutor}, une tâche à la fois par véhicule, la position la plus récente en attente remplace
+ * l'ancienne, position abandonnée et journalisée sans coordonnée si l'exécuteur est saturé ; réglages
+ * {@code fidju.tracking.position-observers.threads} et {@code queue-capacity}). Un observateur en échec n'affecte ni le
+ * lot ni les autres. Le module
+ * {@code ride} l'implémente pour {@code DRIVER_POSITION} ({@code /topic/rides/{rideId}/driver-position}).
+ *
+ * <p>Conservation des positions (L1-TRK-01, partie 2, ADR 0022) : deux purges horaires indépendantes de {@code vehicle_positions},
+ * en {@code DELETE} borné (jamais {@code drop_chunks}), sans API publique. Les positions hors service sont supprimées
+ * après 7 jours, sauf celles que protège une alerte {@code OFF_DUTY_MOVEMENT} ({@code OffDutyPositionPurge},
+ * {@code fidju.tracking.off-duty-positions}). Les points bruts en service sont supprimés 3 mois après leur mesure
+ * ({@code InServicePositionPurge}, {@code fidju.tracking.in-service-positions.retention}, {@link java.time.Period}
+ * {@code P3M}, limite calculée en UTC comme l'anonymisation des courses), par lots, sans toucher aux points hors
+ * service ; le journal ne donne que des nombres, jamais un identifiant ni une coordonnée. Aucun agrégat n'est produit
+ * (ADR 0073, qui remplace sur ce point l'ADR 0022), et le dernier point de chaque véhicule n'est pas conservé au-delà
+ * des 3 mois (question ouverte).
+ *
  * <p>Pas encore : positions hors service et classement par heures d'ouverture (rôle {@code TABLET}, authentification de
- * la tablette non tranchée), SPI {@code VehiclePositionObserver}
- * ({@code DRIVER_POSITION} du module Courses), purge par catégorie (partie 2), alertes de sortie de zone et de
+ * la tablette non tranchée), alertes de sortie de zone et de
  * circulation hors service (parties suivantes de L1-TRK-03), destinations réservées des alertes
  * {@code /topic/alerts/driver-records} et {@code /topic/alerts/driver-activity} ({@code websocket.md}, sections 3.7 et
  * 3.8).

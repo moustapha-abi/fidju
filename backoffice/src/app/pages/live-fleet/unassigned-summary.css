@@ -1,0 +1,85 @@
+:host {
+  display: block;
+}
+
+/* Même cadre que les autres blocs de la colonne de droite. */
+.summary-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 16px 18px;
+  border-radius: 18px;
+  background: var(--fj-surface);
+  box-shadow: 0 0 0 1px var(--fj-border);
+}
+
+.summary-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.block-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.summary-mode {
+  margin: 0;
+}
+
+.count {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.oldest {
+  margin: -6px 0 0;
+  color: var(--fj-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+}
+
+.state p {
+  margin: 0;
+}
+
+.state-loading {
+  flex-direction: row;
+  align-items: center;
+}
+
+.state-error {
+  background: var(--fj-red-light);
+  color: var(--fj-red);
+  font-weight: 600;
+}
+
+/* Lien d'action : bouton de 48 px de haut, sur toute la largeur du bloc. */
+.open-link {
+  align-self: stretch;
+}
+
+/* Pastille « Relecture automatique suspendue » : mêmes mesures que `.badge` de la page. */
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}

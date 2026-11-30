@@ -31,8 +31,9 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  *
  * <ol>
  *   <li>tablette appelante associée à aucun véhicule : {@code 409 TABLET_NOT_ASSOCIATED} ;
- *   <li>taille du lot au-delà de {@code fidju.tracking.max-batch-size} : {@code 422 POSITION_BATCH_TOO_LARGE} (taille non
- *       configurée : erreur serveur, rien n'est écrit ni mémorisé) ;
+ *   <li>taille du lot au-delà de {@code maxBatchSize} des paramètres de suivi saisis ({@link TrackingSettingsStore}, lus à
+ *       chaque lot) : {@code 422 POSITION_BATCH_TOO_LARGE} (paramètres jamais saisis : erreur serveur, rien n'est écrit
+ *       ni mémorisé) ;
  *   <li>service inconnu, d'un autre chauffeur ou d'un autre véhicule que celui de la tablette appelante :
  *       {@code 404 RESOURCE_NOT_FOUND} (règles « Tablette appelante » et des ressources d'autrui), lu par l'API publique
  *       du module {@code driver} ({@link ShiftQueries}) ; sauf si tous les points du lot sont antérieurs à l'association
@@ -51,7 +52,9 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  *   <li>si le point en service le plus récent du lot est enregistré et plus récent que la dernière position en service
  *       connue du véhicule avant le lot, le message {@code VEHICLE_POSITION} est préparé pour
  *       {@code /topic/fleet/positions} ({@link FleetPositionMessages}), puis envoyé après la validation de la
- *       transaction. Un lot de points anciens renvoyés après une coupure est stocké sans être diffusé.
+ *       transaction. Un lot de points anciens renvoyés après une coupure est stocké sans être diffusé ;
+ *   <li>pour ce même point, les {@link VehiclePositionObserver} (SPI, {@code DRIVER_POSITION} du module {@code ride}) sont
+ *       appelés après la validation de la transaction ({@link VehiclePositionNotifier}), avec le service du lot.
  * </ol>
  *
  * <p>Le service peut être fermé : les points mesurés pendant sa période et renvoyés après une coupure sont acceptés.
@@ -66,26 +69,29 @@ class PositionService {
 
     private final ShiftQueries shifts;
     private final PositionRepository positions;
-    private final TrackingProperties properties;
+    private final TrackingSettingsStore settings;
     private final SilentTabletAlerts silentTablets;
     private final OutOfZoneAlerts outOfZone;
     private final FleetPositionMessages fleetPositions;
+    private final VehiclePositionNotifier observers;
     private final Clock clock;
 
     PositionService(
             ShiftQueries shifts,
             PositionRepository positions,
-            TrackingProperties properties,
+            TrackingSettingsStore settings,
             SilentTabletAlerts silentTablets,
             OutOfZoneAlerts outOfZone,
             FleetPositionMessages fleetPositions,
+            VehiclePositionNotifier observers,
             Clock clock) {
         this.shifts = shifts;
         this.positions = positions;
-        this.properties = properties;
+        this.settings = settings;
         this.silentTablets = silentTablets;
         this.outOfZone = outOfZone;
         this.fleetPositions = fleetPositions;
+        this.observers = observers;
         this.clock = clock;
     }
 
@@ -99,7 +105,11 @@ class PositionService {
             throw new PositionException(
                     PositionErrorCode.TABLET_NOT_ASSOCIATED, "Cette tablette n'est associée à aucun véhicule.");
         }
-        PositionRules.requireBatchSize(batch.points().size(), properties.requiredMaxBatchSize());
+        // Paramètres de suivi saisis, lus à chaque lot : une nouvelle valeur vaut dès le lot suivant. Jamais saisis :
+        // erreur serveur, rien n'est écrit ni mémorisé (contrat, getTrackingSettings) ; aucune valeur n'est inventée.
+        TrackingSettings current = settings.find().orElseThrow(() -> new IllegalStateException(
+                "Paramètres de suivi jamais saisis (updateTrackingSettings) : envoi de positions impossible."));
+        PositionRules.requireBatchSize(batch.points().size(), current.maxBatchSize());
         // Heure de réception lue avant le service : une fermeture concurrente porte alors une fin au moins égale,
         // et aucun point postérieur à la fin réelle ne passe pour mesuré pendant un service encore ouvert.
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
@@ -116,7 +126,7 @@ class PositionService {
                         .toList();
                 log.info("Lot de la tablette {} antérieur à son association : {} points rejetés.",
                         tablet.tabletId(), rejected.size());
-                return new PositionBatchResult(0, 0, 0, rejected);
+                return PositionBatchResult.of(0, 0, 0, rejected, current);
             }
             throw new PositionException(PositionErrorCode.RESOURCE_NOT_FOUND, "Service inconnu.");
         }
@@ -164,12 +174,16 @@ class PositionService {
             LatestPosition live = FleetPositionMessages.livePosition(before, latestOnDuty(vehicleId), newestOnDuty);
             if (live != null) {
                 fleetPositions.vehiclePosition(vehicleId, live);
+                // Même point que VEHICLE_POSITION : les observateurs (DRIVER_POSITION du module Courses) sont appelés
+                // après la validation de la transaction.
+                observers.notifyAfterCommit(new VehiclePositionUpdate(
+                        vehicleId, shift.shiftId(), live.recordedAt(), live.point(), live.headingDegrees()));
             }
         }
         log.info("Positions du service {} (chauffeur {}, tablette {}, véhicule {}) : {} enregistrées, {} doublons,"
                         + " {} rejetées.",
                 shift.shiftId(), driverId, tablet.tabletId(), shift.vehicleId(), stored, duplicates, rejected.size());
-        return new PositionBatchResult(stored, 0, duplicates, rejected);
+        return PositionBatchResult.of(stored, 0, duplicates, rejected, current);
     }
 
     private LatestPosition latestOnDuty(UUID vehicleId) {

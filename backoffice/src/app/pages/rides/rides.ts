@@ -203,6 +203,8 @@ export class Rides implements OnInit {
    */
   private resyncDue = false;
   private pushAnnounceTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Abonnement au direct (messages et sessions) : `undefined` tant qu'il est fermé. */
+  private liveSubscriptions: Subscription | undefined;
 
   /**
    * Relecture automatique suspendue par un refus d'accès (401 ou 403) : la liste est en erreur et
@@ -297,18 +299,7 @@ export class Rides implements OnInit {
 
   constructor() {
     const timer = setInterval(() => this.tick(), RIDES_REFRESH_SECONDS * 1000);
-    const sessions = this.realtime.connectedTo(FLEET_RIDES_TOPIC).subscribe(() => {
-      this.resyncDue = true;
-      this.resync();
-    });
-    const pushed = this.realtime.watch(FLEET_RIDES_TOPIC).subscribe((message) => {
-      const ride = rideFromFleetMessage(message);
-      // Plus ancien ou identique au dernier état connu, même d'une course qui n'est plus affichée.
-      if (ride && this.known.accept(ride)) {
-        this.received.set(ride.id, newerRide(this.received.get(ride.id), ride));
-        this.applyReceived();
-      }
-    });
+    this.openLive();
     // Changement de mode annoncé une fois, sans annoncer le premier mode établi à l'ouverture de
     // la page (il est déjà dans l'introduction).
     effect(() => {
@@ -341,16 +332,56 @@ export class Rides implements OnInit {
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
       clearTimeout(this.pushAnnounceTimer);
-      sessions.unsubscribe();
-      pushed.unsubscribe();
+      this.closeLive();
       this.announcement.cancel();
       this.modeAnnouncement.cancel();
       this.ridesRequest?.unsubscribe();
       this.accessProbe?.unsubscribe();
-      // Mémoire de la page vidée : ni dernier état connu, ni message en attente ne lui survivent.
-      this.known.clear();
-      this.received.clear();
+      // Mémoire de la page vidée (`closeLive`) : ni dernier état connu, ni message en attente ne lui
+      // survivent.
     });
+  }
+
+  /**
+   * Abonnement aux mises à jour poussées de `/topic/fleet/rides` (messages et suivi des sessions),
+   * sans effet s'il est déjà ouvert. Ouvert à la création de la page, et de nouveau quand une
+   * lecture complète réussit après un refus d'accès (`firstPageRead`).
+   */
+  private openLive(): void {
+    if (this.liveSubscriptions) {
+      return;
+    }
+    const subscriptions = new Subscription();
+    subscriptions.add(
+      this.realtime.connectedTo(FLEET_RIDES_TOPIC).subscribe(() => {
+        this.resyncDue = true;
+        this.resync();
+      }),
+    );
+    subscriptions.add(
+      this.realtime.watch(FLEET_RIDES_TOPIC).subscribe((message) => {
+        const ride = rideFromFleetMessage(message);
+        // Plus ancien ou identique au dernier état connu, même d'une course qui n'est plus affichée.
+        if (ride && this.known.accept(ride)) {
+          this.received.set(ride.id, newerRide(this.received.get(ride.id), ride));
+          this.applyReceived();
+        }
+      }),
+    );
+    this.liveSubscriptions = subscriptions;
+  }
+
+  /**
+   * Refus d'accès (401 ou 403) ou destruction de la page : désabonnement, dernier état connu et
+   * messages en attente vidés. Plus aucun message ne parvient à la page, et aucune course (nom et
+   * numéro du client) ne peut s'y ajouter ; `firstPageRead` rouvre l'abonnement quand une lecture
+   * complète réussit.
+   */
+  private closeLive(): void {
+    this.liveSubscriptions?.unsubscribe();
+    this.liveSubscriptions = undefined;
+    this.known.clear();
+    this.received.clear();
   }
 
   ngOnInit(): void {
@@ -388,7 +419,12 @@ export class Rides implements OnInit {
           this.readDone();
         },
         error: (failure: unknown) => {
-          this.rides.set({ ...INITIAL_RIDES, kind: 'error', error: toApiError(failure) });
+          const error = toApiError(failure);
+          if (isAccessRefusal(error)) {
+            this.accessRefused(error);
+            return;
+          }
+          this.rides.set({ ...INITIAL_RIDES, kind: 'error', error });
           this.announce(null);
           this.readDone();
         },
@@ -428,9 +464,16 @@ export class Rides implements OnInit {
           this.readDone();
         },
         error: (failure: unknown) => {
+          const error = toApiError(failure);
+          if (isAccessRefusal(error)) {
+            // Refus 401 ou 403 de la page suivante : comme tout refus d'accès, la liste et les
+            // données du client sont effacées et le direct est fermé.
+            this.accessRefused(error);
+            return;
+          }
           this.rides.set({
             ...this.rides(),
-            error: toApiError(failure),
+            error,
             retry: 'more',
             loadingMore: false,
           });
@@ -728,10 +771,10 @@ export class Rides implements OnInit {
     clearTimeout(this.pushAnnounceTimer);
     this.pushAnnounceTimer = undefined;
     this.resyncAfterDrawer = false;
-    this.received.clear();
-    this.known.clear();
+    this.closeLive();
     this.ridesRequest?.unsubscribe();
     this.ridesRequest = undefined;
+    this.silentRequest = false;
     this.rides.set({ ...INITIAL_RIDES, kind: 'error', error });
     this.announce(null);
     this.readDone();
@@ -811,10 +854,8 @@ export class Rides implements OnInit {
           const error = toApiError(failure);
           if (isAccessRefusal(error)) {
             // Rôle retiré ou session close pendant que la page est ouverte : comme une lecture de
-            // l'opérateur en échec, la liste est effacée et l'erreur affichée (#175).
-            this.rides.set({ ...INITIAL_RIDES, kind: 'error', error });
-            this.announce(null);
-            this.readDone();
+            // l'opérateur en échec, la liste est effacée, l'erreur affichée (#175) et le direct fermé.
+            this.accessRefused(error);
             return;
           }
           // La liste affichée reste. Le premier échec après une relecture réussie est annoncé une
@@ -989,6 +1030,8 @@ export class Rides implements OnInit {
   ): void {
     this.readAt.set(new Date());
     this.rides.set({ ...INITIAL_RIDES, kind: 'loaded', items, nextCursor, pageBound });
+    // Lecture complète réussie : le direct, fermé par un refus d'accès, est rouvert (une seule fois).
+    this.openLive();
   }
 
   /**

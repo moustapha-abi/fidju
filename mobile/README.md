@@ -199,12 +199,14 @@ Le workflow `.github/workflows/mobile-outillage.yml` fait à la place d'un poste
 | --- | --- | --- |
 | `dependances` | `flutter pub get` dans `shared`, `passager` et `chauffeur`, puis `dart run build_runner build --delete-conflicting-outputs` dans chaque paquet qui déclare `build_runner` | commit `chore(mobile): régénérer lock et code généré` : les `pubspec.lock` et les fichiers `*.g.dart` (`*.freezed.dart`, `*.drift.dart`) qui ont changé |
 | `captures` | mêmes captures que `mobile-captures.yml` (Android sur Linux, iOS sur macOS) | commit `docs(design): captures d'accueil …` : `docs/design/captures/<date>-<branche>/` (`/` de la branche remplacé par `-`) |
+| `captures-tests` | `scripts/captures-tests.sh` : dans `shared`, `passager` et `chauffeur`, `flutter pub get --enforce-lockfile`, `flutter gen-l10n`, puis `flutter test --dart-define=FIDJU_CAPTURE=true --update-goldens` sur chaque `test/**/*_captures_test.dart` | commit `docs(design): captures des golden tests pour <branche>` : les PNG modifiés ou nouveaux sous `docs/design/captures/` (le dossier est celui écrit par le test) |
 
 Lancer, depuis n'importe quel poste avec `gh` (la branche cible est une entrée, le workflow lui-même vient toujours de `main`) :
 
 ```sh
 gh workflow run mobile-outillage.yml -f branche=lot1/mobile-file-locale -f action=dependances
 gh workflow run mobile-outillage.yml -f branche=lot1/mobile-file-locale -f action=captures
+gh workflow run mobile-outillage.yml -f branche=lot1/mobile-file-locale -f action=captures-tests
 gh run list --workflow mobile-outillage.yml --limit 3     # suivre l'exécution
 git pull                                                  # récupérer le commit
 ```
@@ -215,7 +217,8 @@ Règles :
 - **Un passage à la fois par branche** (file d'attente) ; ne pousse que si quelque chose a changé (sinon le résumé de l'exécution le dit).
 - **`dependances`** ne committe que `pubspec.lock` et les fichiers générés ; toute autre modification (par exemple de `pubspec.yaml`) fait échouer l'étape sans rien committer. Le `pubspec.yaml` modifié doit donc être poussé **avant** de lancer l'action.
 - **`captures`** : la tâche macOS (iOS) est la seule qui coûte cher (minutes macOS décomptées 10 fois sur le budget Actions) ; ne lancer qu'une fois les écrans prêts. Si la capture iOS échoue, les captures Android sont quand même committées.
-- Le commit est signé du nom `Moustapha <moustapha@africa.blue-interaction.com>`. Aucun secret n'est utilisé ; seule la permission `contents: write` est donnée, aux deux tâches qui poussent.
+- **`captures-tests`** : pour les écrans réels (golden tests, vraies polices et icônes), sans émulateur ; c'est l'action à utiliser quand l'écran n'est pas l'accueil `/`. Aucun fichier `*_captures_test.dart` : l'action réussit et le dit, sans rien committer. Un test en échec fait échouer l'action sans rien committer. Tout fichier modifié hors de `docs/design/captures/**/*.png` (un test qui écrit ailleurs, par exemple) fait aussi échouer l'étape sans rien committer. Un test de capture écrit donc son PNG sous `docs/design/captures/` (chemin relatif dans le test) et s'exécute sans option (`FIDJU_CAPTURE` absent) comme simple test de rendu dans la CI normale.
+- Le commit est signé du nom `Moustapha <moustapha@africa.blue-interaction.com>`. Aucun secret n'est utilisé ; seule la permission `contents: write` est donnée, aux tâches qui poussent.
 - **La CI de la pull request ne se relance pas toute seule** : une poussée faite avec le jeton du workflow ne déclenche pas les autres workflows (règle de GitHub). Après le commit, relancer la CI par une poussée (`git commit --allow-empty -m "chore: relancer la CI" && git push`) ou par `gh workflow run mobile.yml --ref <branche>`, puis demander `@codex review` sur le nouveau commit de tête.
 - Le workflow n'est déclenchable qu'une fois présent sur `main` : GitHub n'ouvre `workflow_dispatch` que pour les fichiers de la branche par défaut. Les modifications de ce fichier se testent donc après fusion.
 
@@ -233,6 +236,9 @@ Règles :
 - **Journaux.** Ne jamais journaliser ni envoyer à un outil de rapport de
   plantage `detail`, `title` ni `errors[].message` (texte du serveur) : l'écran
   affiche le texte traduit qui correspond au `code`.
+  Aucune position ni coordonnée non plus (départ, destination, repère, centre de
+  la carte) dans un journal, un rapport de plantage ou un outil de mesure (ADR 0068,
+  « Conséquences »).
 - **Adresses.** Aucune donnée personnelle (numéro, position) dans les paramètres
   d'adresse : elle va dans le corps de la requête.
 - **Android.** `INTERNET` est déclarée dans le manifeste principal des deux apps,
@@ -286,6 +292,19 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
   dans `guards`, `refreshOn: sessionRefresh`, puis `guard.followSession(ref, router)` (go_router ne relance pas les gardes sur un écran ouvert par `push` : cet appel ramène à la connexion, par `go`, quand la session est perdue). Elle n'agit que sur les routes que
   l'app désigne par `isProtected` (ADR 0061, point 3 : l'app passager n'en désigne
   aucune avant « Commander » ; l'app chauffeur protège tout sauf « /connexion »).
+
+## Carte et localisation (ADR 0068)
+
+App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pour le départ, `destination/` pour la destination). Le départ est la position du téléphone, modifiable en déplaçant la carte sous un viseur fixe ; sans position (refus, localisation coupée, délai dépassé), la carte s'ouvre sur le centre-ville et le passager place le départ lui-même. Le départ est gardé en mémoire par `departureProvider`, pour l'écran du prix.
+
+- **Carte** : paquet `maplibre` 0.4 (MapLibre Native), fond de tuiles PMTiles auto-hébergé `ziguinchor.pmtiles` lu par plages HTTP, glyphes auto-hébergés, aucun service tiers ni clé. Style versionné dans `shared/assets/map/fidju-carte.json` (sans adresse en dur ni sprite), produit par `scripts/generer-style-carte.mjs` (à lancer depuis `backoffice/` après `npm ci`). Attribution « © les contributeurs d'OpenStreetMap » toujours visible, lien vers `openstreetmap.org/copyright` ouvert dans le navigateur.
+- **Origine des tuiles** : `--dart-define=FIDJU_MAP_BASE_URL=<adresse>` facultative ; sans elle, l'adresse de l'API suivie de `/carte`. Mêmes règles que `FIDJU_API_BASE_URL` : https obligatoire hors debug (`http` admis en debug vers un hôte local seulement), refus au démarrage sinon (`MapConfig`). En développement, pour voir la carte avec un cœur lancé seul : `--dart-define=FIDJU_MAP_BASE_URL=https://recette.fidju.sn/carte`.
+- **Localisation** : paquet `geolocator` derrière l'interface `LocationReader` de `shared/`. Lecture ponctuelle (ouverture de l'écran, bouton « Ma position »), jamais de flux ni de lecture en arrière-plan. L'autorisation n'est demandée au système qu'après l'explication en français. Réglages natifs dans `scripts/appliquer-reglages-plateforme.sh` : `ACCESS_FINE_LOCATION` et `ACCESS_COARSE_LOCATION`, service de premier plan du plugin retiré (Android) ; `NSLocationWhenInUseUsageDescription` seule (iOS).
+- **Construction iOS** : passer `BYPASS_PERMISSION_LOCATION_ALWAYS=1` dans l'environnement (`BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ios …`), sans quoi l'appel `requestAlwaysAuthorization` du plugin reste compilé (ADR 0068). Les workflows `mobile.yml`, `mobile-captures.yml` et `mobile-outillage.yml` restent à adapter par `devops`.
+- **Position** : en mémoire seulement ; jamais journalisée, jamais écrite sur l'appareil par l'app, envoyée nulle part tant que l'écran du prix n'existe pas. Aucune coordonnée dans une adresse ni un paramètre de route.
+- **Cache de la carte** : le moteur (MapLibre Native) garde dans son cache ambiant les tuiles déjà vues, donc les zones regardées, dans `maplibre_native.db` du dossier de support de l'app (`getApplicationSupportDirectory` de `path_provider`, vérifié dans le code du paquet `maplibre` 0.4.0 ; le fichier lui-même n'a pas été observé sur un appareil). Ces données sont publiques mais révèlent les lieux regardés : le cache est exclu des sauvegardes. Android : `allowBackup="false"`, `data_extraction_rules.xml` (cloud-backup et device-transfer) et `backup_rules.xml` (Android 8 à 11) excluent toutes les données de l'app, jetons du stockage sécurisé compris (ADR 0014, point 7) ; iOS : `AppDelegate.swift` pose `isExcludedFromBackup` sur le dossier Application Support à chaque lancement, avant la carte (le dossier entier, faute de pouvoir confirmer l'emplacement du fichier sans exécution ; il contient aussi les repères enregistrés, eux aussi à ne pas sauvegarder). Réglages dans `scripts/appliquer-reglages-plateforme.sh`.
+- **Taille du cache : écart à trancher.** L'ADR 0068 (décision 4) demande un cache « borné », mais aucune taille maximale n'est fixée et aucune mesure n'a pu être faite (ADR 0068, option 4 A : « fixée par l'agent `mobile` après mesure de l'essai »). Le paquet l'expose : `(await OfflineManager.createInstance()).setMaximumAmbientCacheSize(bytes: …)` (`maplibre_platform_interface`, présent dans `maplibre` 0.4.0). Il n'est pas appelé : `departure_map.dart` laisse la limite par défaut du moteur, sans valeur choisie ici. Question au product owner : quelle taille maximale, ou valide-t-il une valeur proposée après mesure de l'essai sur appareil ?
+- **Tests** : la logique se teste avec un faux `LocationReader` et un faux widget de carte (`departureMapBuilderProvider`), sans carte native ni GPS.
 
 ## Traductions
 

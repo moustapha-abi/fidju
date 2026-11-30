@@ -47,8 +47,11 @@ record PaymentView(
         Instant createdAt,
         Instant completedAt) {
 
-    /** Schéma {@code Actor} : auteur d'une action. */
-    record ActorView(UUID userId, String role, String displayName) {}
+    /**
+     * Schéma {@code Actor} : auteur d'une action. {@code userId} est absent (clé non écrite) pour un auteur passager vu
+     * du chauffeur (ADR 0069).
+     */
+    record ActorView(@JsonInclude(JsonInclude.Include.NON_NULL) UUID userId, String role, String displayName) {}
 
     /**
      * Motif d'écart rendu au lecteur : la clé {@code discrepancyReason} est toujours écrite, à {@code null} sans motif.
@@ -72,7 +75,7 @@ record PaymentView(
      * pour tout autre lecteur.
      */
     static PaymentView of(StoredPayment payment, PaymentReader reader) {
-        return of(payment, reader.seesDiscrepancyReason(payment));
+        return of(payment, reader.seesDiscrepancyReason(payment), true, reader.hidesPassengerAccount());
     }
 
     /**
@@ -85,11 +88,16 @@ record PaymentView(
         return of(payment, false, false);
     }
 
-    private static PaymentView of(StoredPayment payment, boolean withReason) {
-        return of(payment, withReason, true);
+    private static PaymentView of(StoredPayment payment, boolean withReason, boolean withCheckout) {
+        return of(payment, withReason, withCheckout, false);
     }
 
-    private static PaymentView of(StoredPayment payment, boolean withReason, boolean withCheckout) {
+    /**
+     * @param hidePassengerAccount vue du chauffeur : le compte d'un auteur de rôle {@code PASSENGER} est masqué, clé
+     *     {@code recordedBy.userId} absente (ADR 0069, décision 3)
+     */
+    private static PaymentView of(
+            StoredPayment payment, boolean withReason, boolean withCheckout, boolean hidePassengerAccount) {
         return new PaymentView(
                 payment.id(),
                 payment.rideId(),
@@ -108,7 +116,12 @@ record PaymentView(
                 null,
                 payment.recordedByRole() == null
                         ? null
-                        : new ActorView(payment.recordedByUserId(), payment.recordedByRole(), null),
+                        : new ActorView(
+                                hidePassengerAccount && PaymentReader.PASSENGER_ROLE.equals(payment.recordedByRole())
+                                        ? null
+                                        : payment.recordedByUserId(),
+                                payment.recordedByRole(),
+                                null),
                 payment.createdAt(),
                 payment.completedAt());
     }

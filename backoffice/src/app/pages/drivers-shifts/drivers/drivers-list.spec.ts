@@ -383,6 +383,33 @@ describe('Chauffeurs et services : liste des chauffeurs', () => {
       expect(hasButton('Afficher plus')).toBe(false);
     });
 
+    it.each([
+      [403, false, true],
+      [401, true, false],
+      [500, true, false],
+    ])(
+      'un refus de la page suivante des chauffeurs (%i) : « Afficher plus » visible = %s, « Retour à l’accueil » = %s',
+      async (status, moreVisible, backHome) => {
+        await load(['OPERATOR'], [AWA], 'curseur-2');
+        button('Afficher plus').click();
+        await settle();
+        expectDrivers().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(rows()).toHaveLength(1);
+        expect(root.textContent?.includes('Afficher plus')).toBe(moreVisible);
+        if (backHome) {
+          expectBackHome(root);
+          expect(root.textContent).not.toContain('Réessayer');
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
+
     it('garde la liste après l’échec de la page suivante et réessaie la même page', async () => {
       await load(['OPERATOR'], [AWA], 'curseur-2');
 
@@ -511,6 +538,14 @@ describe('Chauffeurs et services : liste des chauffeurs', () => {
         expect(cells(0)).toHaveLength(5);
       },
     );
+
+    it('affiche la note maximale au format « 5,0 » avec son libellé accessible', async () => {
+      await load(['ADMIN'], [wire({ averageRating: 5 })]);
+
+      const rating = root.querySelector('[data-testid="drivers-rating"]');
+      expect(text(rating?.querySelector('.rating'))).toBe('5,0');
+      expect(text(rating?.querySelector('.visually-hidden'))).toBe('Note moyenne 5,0 sur 5');
+    });
 
     it('n’arrondit jamais : une note qui n’est pas au dixième est hors contrat', async () => {
       await load(

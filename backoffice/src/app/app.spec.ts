@@ -66,6 +66,8 @@ describe('App', () => {
       'Véhicules et tablettes',
       'Tarifs et zones',
       "Réglages d'attribution",
+      'Paramètres de paiement',
+      "Paramètres d'escalade des alertes",
       'Support',
       'Comptes',
     ]);
@@ -83,6 +85,8 @@ describe('App', () => {
         'Véhicules et tablettes',
         'Tarifs et zones',
         "Réglages d'attribution",
+        'Paramètres de paiement',
+        "Paramètres d'escalade des alertes",
       ],
     ],
     [
@@ -94,11 +98,19 @@ describe('App', () => {
         'Caisse',
         'Véhicules et tablettes',
         'Tarifs et zones',
+        'Paramètres de paiement',
       ],
     ],
     [
       'SUPPORT',
-      ['Flotte en direct', 'Courses', 'Véhicules et tablettes', 'Tarifs et zones', 'Support'],
+      [
+        'Flotte en direct',
+        'Courses',
+        'Véhicules et tablettes',
+        'Tarifs et zones',
+        'Paramètres de paiement',
+        'Support',
+      ],
     ],
     [
       'ADMIN',
@@ -109,6 +121,8 @@ describe('App', () => {
         'Véhicules et tablettes',
         'Tarifs et zones',
         "Réglages d'attribution",
+        'Paramètres de paiement',
+        "Paramètres d'escalade des alertes",
         'Support',
         'Comptes',
       ],
@@ -227,6 +241,23 @@ describe('App', () => {
     expect(root.querySelector('h1')?.textContent?.trim()).toBe('Vous êtes déconnecté');
     (root.querySelector('.status-card button') as HTMLButtonElement).click();
     expect(auth.login).toHaveBeenCalledOnce();
+  });
+
+  it('dit que la déconnexion vient de l’inactivité, sur le même écran « déconnecté »', async () => {
+    auth.status.set('unauthenticated');
+    auth.signedOutForInactivity.set(true);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('h1')?.textContent?.trim()).toBe('Vous êtes déconnecté');
+    expect(root.querySelector('.status-text')?.textContent).toContain(
+      'après 30 minutes sans activité',
+    );
+    expect(root.querySelector('.status-text')?.textContent).toContain(
+      "saisies en cours n'ont pas été conservées",
+    );
+    expect(root.querySelector('nav')).toBeNull();
   });
 
   it('propose de réessayer après un échec de connexion', async () => {

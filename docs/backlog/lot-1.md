@@ -34,6 +34,10 @@ Décisions du product owner titulaire du 22 novembre 2026 : ADR 0065. **Pendant 
 
 Décision du product owner titulaire du 22 novembre 2026 : ADR 0066. **Story L1-ACC-04 ajoutée au lot 1 (P0)** : la session de l'app passager est effacée au premier lancement après une installation sur iOS, avant toute diffusion iOS à de vrais passagers.
 
+Décision du product owner titulaire du 22 novembre 2026 : ADR 0067. Information du passager et lien vers la politique de confidentialité sur l'écran du numéro (critère ajouté à L1-ACC-01).
+
+Décisions du product owner titulaire du 23 novembre 2026 : ADR 0069. Une seule course active par passager ; identifiant du compte passager masqué dans les vues du chauffeur (critères ajoutés à L1-RID-01, issue #413).
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -66,6 +70,7 @@ Précisions du 8 novembre 2026 (D5) et du 11 novembre 2026
 - Étant donné une connexion ouverte depuis « Commander », quand le code est validé, alors la commande reprend avec la destination, le départ et le mode de paiement déjà choisis, sans ressaisie ; le parcours de commande garde 3 écrans au plus, l'écran de connexion s'intercalant sans compter comme l'un d'eux.
 - Étant donné un passager qui abandonne la connexion, alors aucune course n'est créée et il revient à l'écran du prix avec ses choix gardés.
 - Étant donné un prix vu sans compte, quand la connexion aboutit et que la commande reprend, alors le prix est recalculé pour le compte connecté ; l'estimation anonyme n'est pas reprise ; le cœur ne l'enregistre pas, ni ses points, ni l'adresse IP (celle-ci ne figure que dans le compteur en mémoire de la limite de débit et dans le journal d'accès du frontal, T9) (ADR 0063, décision 10).
+- Étant donné l'écran où le passager saisit son numéro, alors il affiche sous le champ le texte « Votre numéro sert à vous connecter et à suivre vos courses. Kanuuren SUARL, exploitant de FIDJU, en est responsable. », suivi d'un lien « Politique de confidentialité » qui ouvre https://fidju.sn/confidentialite dans le navigateur du téléphone (ADR 0067).
 
 Questions ouvertes
 - Durée de validité du code et nombre de tentatives : à fixer avec la conformité (fixés par l'ADR 0031 : 6 chiffres, 5 minutes, 5 essais, blocage de 15 minutes, 3 demandes par heure).
@@ -308,6 +313,8 @@ Questions ouvertes
 - Tranchée le 13 novembre 2026 (ADR 0061, point 5) : service ouvert en dehors des heures d'ouverture : la tablette envoie ses positions de service ; le service ouvert prime (critère ajouté ci-dessus).
 - Authentification de la tablette pour l'envoi hors service, quand aucun chauffeur n'est connecté : suspendue avec la collecte hors service (ADR 0065) ; le compte de service des téléphones n'est pas activé.
 
+Note de contrat (3.18.0, issue #123) : tant que les paramètres de suivi n'ont jamais été saisis, `getTrackingSettings` répond `404 TRACKING_SETTINGS_NOT_SET`, et `getTabletReportingConfig` rend cadences, heures d'ouverture et taille maximale absents ou `null` ; sans cadence, l'app chauffeur ne mesure ni n'envoie de position, même en service (question ouverte 71 de `docs/api/README.md`). Heures d'ouverture, cadence hors service et seuil de déplacement hors service sont saisis mais sans effet pendant le pilote (question 70) ; classement de la version : question 72.
+
 ### L1-TRK-02 — Alerte tablette silencieuse
 
 - Module : tracking
@@ -320,6 +327,8 @@ En tant que gestionnaire, je veux être alerté quand une tablette n'émet plus 
 Critères d'acceptation
 - Étant donné un service ouvert, quand aucune position n'arrive pendant le délai paramétré, alors une alerte apparaît au back-office avec la dernière position connue.
 - L'alerte se ferme automatiquement au retour des positions.
+
+Note de contrat (3.18.0, issue #123) : tant que le délai n'a jamais été saisi (`getTrackingSettings` à `404 TRACKING_SETTINGS_NOT_SET`), aucune alerte « tablette silencieuse » n'est créée ; valeur à fixer par le product owner (issue #202, question 1).
 
 ### L1-TRK-03 — Géofence et circulation hors service
 
@@ -445,8 +454,13 @@ Critères d'acceptation
 - Étant donné une app sans réseau, quand le passager pose une épingle, alors le contrôle de zone se fait sur la zone gardée en cache ; sans zone en cache, la commande attend le réseau.
 - Estimation et repères sans compte (ADR 0063, décisions 7 à 10 ; contrat à faire évoluer par l'architecte) : étant donné un visiteur sans compte, alors il voit les repères et le prix d'une estimation ; la recherche de lieu (`searchPlaces`) lui est refusée et l'app lui propose un repère ou l'épingle ; l'estimation anonyme n'est pas enregistrée par le cœur (ni l'estimation, ni ses points, ni l'adresse IP, sauf compteur en mémoire de la limite de débit et journal d'accès du frontal, T9) et n'est pas reprise à la commande ; la limite de débit des routes ouvertes est un paramètre (valeurs proposées par l'équipe, soumises au titulaire, question 51) ; un visiteur qui dépasse la limite reçoit un message en français et peut réessayer plus tard.
 - Étant donné un passager non connecté, quand il touche « Commander » après avoir vu le prix, alors la connexion s'ouvre (L1-ACC-01, ADR 0061, point 3), puis la commande part avec la même `Idempotency-Key`, une seule fois.
+- Une seule course active par passager (ADR 0069, issue #413) : étant donné un passager qui a une course active (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE` ; `TERMINEE` comprise par la réponse B du titulaire du 27 novembre 2026), quand il commande de nouveau avec une autre `Idempotency-Key`, alors `createPassengerRide` répond 409 et aucune course n'est créée (contrat d'API 3.15.0 : code `PASSENGER_RIDE_ALREADY_OPEN`, « course ouverte » ; garantie en base : dossier de conception, section 5).
+- Étant donné une commande déjà créée, quand l'app la renvoie avec la même `Idempotency-Key`, alors la réponse d'origine est rejouée, sans 409 (ADR 0069).
+- Étant donné un passager qui n'a aucune course active (ses courses sont `PAYEE` ou `ANNULEE`), quand il commande, alors la course est créée. Étant donné un passager dont la dernière course est `TERMINEE`, pas encore payée (espèces non encore saisies par le chauffeur, ou paiement mobile non réglé), quand il commande, alors `createPassengerRide` répond 409 et aucune course n'est créée, sans limite de durée tant que la course n'est pas payée ; une course à montant dû nul passe `PAYEE` dès la fin et ne bloque pas (réponse B du titulaire, 27 novembre 2026, qui remplace le critère de l'issue #413 sur ce point).
+- Étant donné une course attribuée à un chauffeur, quand le chauffeur lit la course, reçoit une réponse de transition, une réponse rejouée ou un message WebSocket de la course, ou lit son journal (`listRideEvents`), alors ni `passenger.id` ni l'identifiant du compte passager (`actor.userId`) n'apparaissent ; le prénom reste visible comme le prévoit le registre T2 (ADR 0069 ; contrat d'API 3.15.0, section « Vue du chauffeur : identifiant du compte passager masqué », et `websocket.md`, section 3.4).
 
 Questions ouvertes
+- Une course `TERMINEE` non encore payée bloque-t-elle une nouvelle commande ? Réponse du titulaire, 27 novembre 2026 : B, oui ; elle compte comme course ouverte (ADR 0069 ; contrat d'API 3.15.0, question 62). Reste ouvert : la levée du blocage d'une course restée impayée (contrat d'API, question 68).
 - Tranchée le 13 novembre 2026 (ADR 0061, point 4) : épingle posée hors de la zone de service : refus (voir les critères ci-dessus). Reste ouvert : la règle de l'opérateur (L1-RID-02) et du chauffeur (course hélée, L1-RID-03) pour une destination hors zone.
 
 ### L1-RID-02 — Commande saisie par l'opérateur
@@ -529,6 +543,7 @@ Critères d'acceptation
 - Libellé accessible : le lecteur d'écran annonce « Note moyenne 4,8 sur 5 » (l'étoile seule n'est pas lue), ou « Nouveau chauffeur » ; textes dans le fichier de traduction `fr` (ADR 0057).
 - Étant donné une course qui passe à `TERMINEE`, alors le passager et le chauffeur voient le montant dû (prix annoncé moins la réduction éventuelle, L1-PRC-02) ; la course passe à `PAYEE` à l'encaissement en espèces (L1-PAY-01) ou à la confirmation du paiement mobile (L1-PAY-02).
 - Une course terminée et non payée reste au statut `TERMINEE` (ADR 0009).
+- Masquage de l'identifiant du compte passager dans les vues du chauffeur : voir L1-RID-01 et l'ADR 0069.
 - Back-office, liste « Courses » (décision du product owner titulaire du 2 novembre 2026) : étant donné la liste ouverte, alors elle est relue automatiquement toutes les 30 secondes, comme « Demandes sans chauffeur », et à tout moment avec « Actualiser » ; la relecture est suspendue tant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées, et l'introduction de la page le dit. Quand le cœur publiera `/topic/fleet/rides` (`docs/api/websocket.md`, section 3.2), la liste passera aux mises à jour poussées, la relecture toutes les 30 secondes restant le repli pendant une coupure.
 - Back-office, motif d'annulation (ADR 0046, décisions du product owner titulaire des 2 et 3 novembre 2026) : étant donné une course `ANNULEE`, quand l'opérateur, le gestionnaire de flotte ou le support ouvre sa vue de détail, alors le motif d'annulation (`Ride.cancellation.reason`) y est affiché. Comme sur l'écran de la PR #179 (`backoffice/README.md`), il est accompagné du rôle de l'auteur, du statut au moment de l'annulation (`fromStatus`, s'il est servi, ce champ n'étant pas requis au contrat) et de l'heure. Le motif est lu par `getRide`, dont les rôles au back-office sont l'opérateur (`OPERATOR`), le gestionnaire de flotte (`FLEET_MANAGER`) et le support (`SUPPORT`) ; le gestionnaire de flotte voit le motif (option A du 3 novembre 2026).
 
@@ -770,6 +785,8 @@ Critères d'acceptation
 - Le passager peut déclencher l'alerte dans les états `ACCEPTEE`, `SUR_PLACE` et `EN_COURSE` (ADR 0024). Le chauffeur peut la déclencher pendant la course.
 - L'alerte demande une confirmation pour éviter les déclenchements accidentels.
 - L'opérateur la reçoit immédiatement avec la course, les personnes et la position ; un SMS part si le back-office n'accuse pas réception.
+
+Note de contrat (3.16.0, issue #291) : tant que les paramètres d'escalade n'ont jamais été saisis, `getSafetySettings` répond `404 SAFETY_SETTINGS_NOT_SET` ; la règle d'envoi du SMS dans ce cas reste à décider par le product owner titulaire (question ouverte 65 de `docs/api/README.md`), comme le plafond du nombre de numéros (question 66) et le sort d'une alerte en attente quand les paramètres changent (question 67).
 
 ### L1-SAF-02 — Notation mutuelle
 

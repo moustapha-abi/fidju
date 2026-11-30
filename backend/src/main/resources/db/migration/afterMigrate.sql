@@ -249,6 +249,27 @@ BEGIN
 END
 $$;
 
+-- Journal des paramètres de paiement (updatePaymentSettings, L1-PAY-02, V41). Même règle que dispatch_settings_changes :
+-- une modification est écrite une fois et jamais modifiée ni supprimée ; fidju_app garde SELECT et INSERT, perd UPDATE,
+-- DELETE et TRUNCATE. La durée de conservation n'est pas fixée et aucune purge n'existe. payment_settings, elle, reste
+-- modifiable par fidju_app : le cœur y remplace l'ensemble des paramètres en vigueur.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V41 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait payment_settings_changes adapte ces lignes dans
+-- la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".payment_settings_changes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_settings_changes FROM fidju_app;
+    END IF;
+    -- La ligne des paramètres : fidju_app garde SELECT, INSERT et UPDATE, perd DELETE et TRUNCATE. Supprimer la ligne
+    -- remettrait le délai d'attente à null sans trace au journal.
+    IF to_regclass('"${flyway:defaultSchema}".payment_settings') IS NOT NULL THEN
+        REVOKE DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_settings FROM fidju_app;
+    END IF;
+END
+$$;
+
 -- Trace des lectures du motif d'écart hors de la vue de caisse (L1-PAY-01, V36 ; ADR 0063, décision 18). Même règle que
 -- cash_handover_access_traces : une ligne est écrite une fois et jamais modifiée ; fidju_app garde SELECT, INSERT et
 -- DELETE (purge à 3 mois), perd UPDATE et TRUNCATE.
@@ -260,6 +281,95 @@ DO $$
 BEGIN
     IF to_regclass('"${flyway:defaultSchema}".payment_discrepancy_read_traces') IS NOT NULL THEN
         REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_discrepancy_read_traces FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Notes de course (L1-SAF-02, V42). Une note est écrite une fois et jamais modifiée : fidju_app garde SELECT, INSERT et
+-- DELETE (purge à 12 mois), perd UPDATE et TRUNCATE. Même avec les identifiants de fidju_app, la note, son auteur, sa
+-- cible, son commentaire ou son horodatage ne se réécrivent pas : la fenêtre de la note du chauffeur ne peut pas être
+-- falsifiée en rajeunissant une note.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V42 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait ratings adapte ces lignes dans la même pull
+-- request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".ratings') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ratings FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Signalements après la course (L1-SAF-02, V49). Même règle que ratings : un signalement est écrit une fois et jamais
+-- modifié ; fidju_app garde SELECT, INSERT et DELETE (purge à 12 mois), perd UPDATE et TRUNCATE. Le retrait dépend de
+-- l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V49.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".ride_reports') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ride_reports FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Journal des paramètres d'escalade des alertes de sécurité (updateSafetySettings, L1-SAF-01, V46). Même règle que
+-- payment_settings_changes : une modification est écrite une fois et jamais modifiée ni supprimée ; fidju_app garde
+-- SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE. La durée de conservation n'est pas fixée et aucune purge n'existe.
+-- safety_escalation_settings, elle, reste modifiable par fidju_app (le cœur y remplace l'ensemble des paramètres), sans
+-- DELETE ni TRUNCATE : supprimer la ligne rendrait le 404 SAFETY_SETTINGS_NOT_SET sans trace au journal.
+--
+-- Le retrait dépend de l'existence des tables, absentes d'une base migrée jusqu'à une version antérieure à V46 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait ces tables adapte ces lignes dans la même pull
+-- request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".safety_escalation_settings_changes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".safety_escalation_settings_changes FROM fidju_app;
+    END IF;
+    IF to_regclass('"${flyway:defaultSchema}".safety_escalation_settings') IS NOT NULL THEN
+        REVOKE DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".safety_escalation_settings FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Échéance d'escalade des alertes de sécurité (safety_alert_escalations, L1-SAF-01 partie 2b-2a, V47) : écrite une seule
+-- fois à la création de l'alerte et jamais déplacée. fidju_app garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE ;
+-- la suppression en cascade depuis alerts (clé étrangère) reste possible, elle s'exécute avec les droits du propriétaire.
+-- Le retrait dépend de l'existence de la table (base migrée jusqu'à une version antérieure à V47).
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".safety_alert_escalations') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".safety_alert_escalations FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Issue de l'échéance d'escalade des alertes de sécurité (safety_alert_escalation_outcomes, L1-SAF-01 partie 2b-2b, V48) :
+-- écrite une seule fois par la tâche d'envoi du SMS. fidju_app garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE ;
+-- la suppression en cascade depuis safety_alert_escalations reste possible, elle s'exécute avec les droits du
+-- propriétaire. Le retrait dépend de l'existence de la table (base migrée jusqu'à une version antérieure à V48).
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".safety_alert_escalation_outcomes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".safety_alert_escalation_outcomes FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Journal des paramètres de suivi (updateTrackingSettings, L1-TRK-01, V50). Même règle que
+-- safety_escalation_settings_changes : une modification est écrite une fois et jamais modifiée ni supprimée ; fidju_app
+-- garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE. La durée de conservation n'est pas fixée et aucune purge
+-- n'existe. tracking_settings, elle, reste modifiable par fidju_app (le cœur y remplace l'ensemble des paramètres), sans
+-- DELETE ni TRUNCATE : supprimer la ligne rendrait le 404 TRACKING_SETTINGS_NOT_SET sans trace au journal.
+--
+-- Le retrait dépend de l'existence des tables, absentes d'une base migrée jusqu'à une version antérieure à V50.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".tracking_settings_changes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".tracking_settings_changes FROM fidju_app;
+    END IF;
+    IF to_regclass('"${flyway:defaultSchema}".tracking_settings') IS NOT NULL THEN
+        REVOKE DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".tracking_settings FROM fidju_app;
     END IF;
 END
 $$;

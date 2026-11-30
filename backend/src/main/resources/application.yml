@@ -70,8 +70,8 @@ logging:
     # Journal de repli de Spring (SimpLogging) : StompDecoder et les canaux du courtier y écrivent quand leur propre
     # journal n'est pas actif. Sans niveau explicite, il hériterait de org.springframework.web (groupe « web », trace).
     org.springframework.web.SimpLogging: INFO
-    # Client HTTP de Spring (RestClient) : à DEBUG, il écrit « Writing [<corps>] » ; l'adaptateur SMS en masque le
-    # corps, mais la catégorie reste fixée à INFO (corps de requêtes vers les fournisseurs : SMS, Keycloak).
+    # Client HTTP de Spring (RestClient) : à DEBUG, il écrit « Writing [<corps>] » ; les clients Keycloak et OSRM
+    # l'utilisent, la catégorie reste donc fixée à INFO (l'adaptateur SMS passe par le client du JDK).
     org.springframework.web.client: INFO
 
 management:
@@ -194,12 +194,9 @@ fidju:
   #   # PaymentDiscrepancyReadTraceProperties. Purge une fois par heure.
   #   discrepancy-read-trace:
   #     retention: P3M
-  #   # Durée de séjour d'une course impayée dans listUnpaidRides, en jours de 24 heures depuis la fin de la course
-  #   # (ADR 0061, décision 9 ; PaymentSettings.unpaidRideListingDays du contrat). Défaut 90, de 1 à 364 : une autre
-  #   # valeur empêche le cœur de démarrer. Toute autre valeur que 90 impose de mettre à jour au préalable la politique
-  #   # de confidentialité et le registre des traitements (avis de l'agent conformité) ; un avertissement est journalisé
-  #   # au démarrage. Remplacée par la table des paramètres d'administration quand elle existera.
-  #   unpaid-ride-listing-days: 90
+  #   # La durée de séjour d'une course impayée dans listUnpaidRides n'est plus une propriété : elle est lue dans les
+  #   # paramètres de paiement (updatePaymentSettings, table payment_settings), 90 jours tant que rien n'est saisi
+  #   # (ADR 0061, décision 9).
   # pricing:
   #   idempotent-responses:
   #     retention: 24h
@@ -221,6 +218,12 @@ fidju:
     # reste à fixer par le product owner (issue #117). Vide, le cœur démarre (avertissement) mais toute estimation
     # échoue en erreur serveur. Format Spring des durées (ex. : 10m, 600s). Seul le profil dev fixe une valeur d'essai.
     estimate-validity: ${FIDJU_PRICING_ESTIMATE_VALIDITY:}
+    # Conservation des estimations échues (table price_estimates ; sn.fidju.pricing.PriceEstimatePurge) : 24 heures après
+    # l'échéance (expires_at), fixé par l'ADR 0035 (point 3), décision du product owner titulaire du 31 octobre 2026.
+    # Valeur par défaut dans PriceEstimateRetentionProperties. Purge une fois par heure. Une estimation encore valable
+    # n'est jamais supprimée. Une valeur nulle ou négative empêche le cœur de démarrer.
+    estimates:
+      retention: 24h
   anonymous-access:
     # Limite de débit des appels SANS compte à createPriceEstimate (price-estimate) et listLandmarks (landmarks) (ADR 0061,
     # décision 3 ; ADR 0063, décision 7 ; question 51 du contrat). Pour chaque opération : un compteur par adresse IP
@@ -242,16 +245,15 @@ fidju:
       global-limit: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_LIMIT:}
       global-window: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_WINDOW:}
   tracking:
-    # Nombre maximal de points par lot de positions (submitPositions, maxBatchSize du contrat, L1-TRK-01). Pas de valeur
-    # par défaut : la valeur reste à fixer par le product owner. Vide, le cœur démarre (avertissement) mais tout envoi
-    # de positions échoue en erreur serveur, sans rien écrire. Entier d'au moins 1. Seul le profil dev fixe une valeur
-    # d'essai.
-    max-batch-size: ${FIDJU_TRACKING_MAX_BATCH_SIZE:}
-    # Délai sans position reçue pendant un service, en secondes, au-delà duquel l'alerte « tablette silencieuse » est
-    # créée (TrackingSettings.silentTabletThresholdSeconds du contrat, L1-TRK-02). Pas de valeur par défaut : la valeur
-    # reste à fixer par le product owner (issue #202, question 1). Vide, le cœur démarre (avertissement) mais aucune
-    # alerte n'est créée. Entier d'au moins 1. Seul le profil dev fixe une valeur d'essai.
-    silent-tablet-threshold-seconds: ${FIDJU_TRACKING_SILENT_TABLET_THRESHOLD_SECONDS:}
+    # La taille maximale d'un lot et le délai de la tablette silencieuse ne sont plus configurés ici : ils viennent des
+    # paramètres de suivi saisis par un administrateur (updateTrackingSettings, table tracking_settings), sans valeur de repli.
+    # Conservation des points bruts en service (table vehicle_positions, on_duty = true ;
+    # sn.fidju.tracking.InServicePositionPurge) : 3 mois après la mesure, fixé par l'ADR 0022 (option A), valeur par
+    # défaut dans InServicePositionRetentionProperties. Limite calculée en UTC, comme l'anonymisation des courses.
+    # Purge une fois par heure, par lots de batch-size lignes (5000 par défaut). Une période nulle, négative ou supérieure
+    # à 3 mois (politique de confidentialité, section 7) empêche le cœur de démarrer. Les positions hors service ont leur propre purge (off-duty-positions, 7 jours par défaut).
+    in-service-positions:
+      retention: P3M
   routing:
     # Service d'itinéraires (temps d'arrivée et distance, RoutingService du module tracking) : « fake » (aucun appel,
     # distance à vol d'oiseau et vitesse arbitraire de test ; valeur par défaut, tous profils) ou « osrm » (serveur OSRM
@@ -274,6 +276,17 @@ fidju:
       # est close au plus tard un intervalle après son échéance.
       interval: ${FIDJU_DISPATCH_OFFER_EXPIRY_INTERVAL:5s}
   notification:
+    # Notifications push des étapes d'une course (L1-NOT-01, partie 2). Détail : backend/README.md, « Notifications push
+    # des étapes ». Fournisseur : « fake » (faux fournisseur, aucun envoi, admis dans le seul profil dev ; hors dev il se replie sur aucun envoi),
+    # « fcm » (FCM HTTP v1 ; project-id et credentials-file obligatoires, sinon aucun envoi et un avertissement, jamais un
+    # échec du démarrage) ; vide ou autre valeur : aucun envoi, une ligne de journal au démarrage (valeur par défaut).
+    # Le fichier du compte de service reste hors du dépôt ; seul son chemin est un paramètre. https obligatoire hors dev.
+    push:
+      provider: ${FIDJU_NOTIFICATION_PUSH_PROVIDER:}
+      fcm:
+        project-id: ${FIDJU_NOTIFICATION_PUSH_FCM_PROJECT_ID:}
+        credentials-file: ${FIDJU_NOTIFICATION_PUSH_FCM_CREDENTIALS_FILE:}
+        api-base-url: ${FIDJU_NOTIFICATION_PUSH_FCM_API_BASE_URL:https://fcm.googleapis.com}
     sms:
       # Fournisseur SMS : « fake » (n'envoie rien, ne journalise jamais le code ; valeur par défaut) ou
       # « lafricamobile » (adaptateur réel, paramètres fidju.notification.sms.lafricamobile.*, variables
@@ -291,8 +304,10 @@ fidju:
         sender: ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_SENDER:}
         # Délais : valeurs par défaut de LafricaMobileProperties répétées ici, pour ne pas dépendre de la façon dont
         # une chaîne vide se lie à une durée ; LafricaMobileSmsEnvironmentTests les vérifie.
+        # read-timeout : échéance de l'échange entier (connexion, en-têtes, corps), inférieure au budget d'envoi de
+        # l'escalade (fidju.safety.escalation.send-budget, 10 s).
         connect-timeout: ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_CONNECT_TIMEOUT:2s}
-        read-timeout: ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_READ_TIMEOUT:10s}
+        read-timeout: ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_READ_TIMEOUT:8s}
       # Liste fermée des numéros autorisés à recevoir un SMS réel (ADR 0062, décision 4), séparés par des virgules, au
       # format +221 suivi de 9 chiffres. Valeurs hors du dépôt (secret de recette). Vide : aucun envoi réel (refus par
       # défaut). Sans effet avec le faux fournisseur. Une entrée mal formée empêche le démarrage.

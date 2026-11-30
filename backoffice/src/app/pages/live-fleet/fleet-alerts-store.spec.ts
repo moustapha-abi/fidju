@@ -5,6 +5,7 @@ import {
   TestRequest,
 } from '@angular/common/http/testing';
 import { Injector } from '@angular/core';
+import { Observable } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 
 import { FakeRealtimeService, provideFakeRealtime } from '../../../testing/fake-realtime';
@@ -39,9 +40,22 @@ describe('FleetAlertsStore : /topic/alerts', () => {
   let realtime: FakeRealtimeService;
   let store: FleetAlertsStore;
   let injector: Injector;
+  /** Écouteurs encore actifs sur le suivi des sessions de `/topic/alerts`. */
+  let sessionListeners = 0;
 
   beforeEach(() => {
     realtime = new FakeRealtimeService();
+    sessionListeners = 0;
+    const connectedTo = realtime.connectedTo.bind(realtime);
+    realtime.connectedTo = (destination) =>
+      new Observable<void>((subscriber) => {
+        sessionListeners += 1;
+        const subscription = connectedTo(destination).subscribe(subscriber);
+        return () => {
+          sessionListeners -= 1;
+          subscription.unsubscribe();
+        };
+      });
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
@@ -81,6 +95,7 @@ describe('FleetAlertsStore : /topic/alerts', () => {
   it('s’abonne à /topic/alerts à sa création', () => {
     expect(realtime.watched).toEqual([ALERTS_TOPIC]);
     expect(realtime.listeners).toBe(1);
+    expect(sessionListeners).toBe(1);
   });
 
   it('ALERT_RAISED : une nouvelle alerte apparaît à sa place, sans relecture', () => {
@@ -279,6 +294,119 @@ describe('FleetAlertsStore : /topic/alerts', () => {
     loadLive([OPEN]);
     TestBed.resetTestingModule();
     expect(realtime.listeners).toBe(0);
+  });
+
+  describe('direct fermé à tout refus 401 ou 403 (#465)', () => {
+    const SAFETY = safetyAlert({ id: 's-1', createdAt: '2026-11-05T10:39:00Z' });
+
+    function refuse(status: number): void {
+      expectList().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+        status,
+        statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+      });
+    }
+
+    /** Alertes reçues gardées par le magasin (identifiants et rangs de `AlertFeed`). */
+    function remembered(): number {
+      return (store as unknown as { feed: { ranks: Map<string, number> } }).feed.ranks.size;
+    }
+
+    function expectLiveClosed(): void {
+      expect(realtime.listeners).toBe(0);
+      expect(sessionListeners).toBe(0);
+      expect(remembered()).toBe(0);
+    }
+
+    /** Rien ne revient : ni alerte poussée, ni session rouverte, ni requête. */
+    function expectNothingComesBack(): void {
+      realtime.pushAlert(OPEN);
+      realtime.pushAlert(SAFETY);
+      realtime.open();
+      expect(store.state().kind).toBe('error');
+      expect(ids()).toEqual([]);
+      expect(remembered()).toBe(0);
+      http.expectNone((r) => r.url === ALERTS_URL);
+    }
+
+    it.each([401, 403])('lecture initiale refusée (%i) : abonnement fermé', (status) => {
+      store.load();
+      realtime.pushAlert(OPEN);
+      expect(remembered()).toBe(1);
+      refuse(status);
+
+      expectLiveClosed();
+      expectNothingComesBack();
+    });
+
+    it.each([401, 403])('relecture automatique refusée (%i) : abonnement fermé', (status) => {
+      store.load();
+      expectList().flush({ items: [OPEN], nextCursor: null });
+      realtime.pushAlert(OTHER);
+      expect(remembered()).toBeGreaterThan(0);
+      store.refresh();
+      refuse(status);
+
+      expectLiveClosed();
+      expectNothingComesBack();
+    });
+
+    it.each([401, 403])('resynchronisation refusée (%i) : abonnement fermé', (status) => {
+      store.load();
+      expectList().flush({ items: [OPEN], nextCursor: null });
+      realtime.open();
+      refuse(status);
+
+      expectLiveClosed();
+      expectNothingComesBack();
+    });
+
+    it.each([401, 403])(
+      'lecture complète réussie après un refus %i : abonnement rouvert une seule fois',
+      (status) => {
+        loadLive([OPEN]);
+        store.refresh();
+        refuse(status);
+        expectLiveClosed();
+
+        store.load();
+        expectList().flush({ items: [OPEN], nextCursor: null });
+        expect(realtime.listeners).toBe(1);
+        expect(sessionListeners).toBe(1);
+        expect(ids()).toEqual(['a-1']);
+
+        // Une lecture réussie de plus ne double pas l'abonnement.
+        store.load();
+        expectList().flush({ items: [OPEN], nextCursor: null });
+        expect(realtime.listeners).toBe(1);
+        expect(sessionListeners).toBe(1);
+
+        // Le direct fonctionne de nouveau.
+        realtime.pushAlert(OTHER);
+        expect(ids()).toEqual(['a-2', 'a-1']);
+      },
+    );
+
+    it.each([500, 0])('erreur %i sans refus : liste et abonnement conservés', (status) => {
+      loadLive([OPEN]);
+      store.refresh();
+      expectList().flush(null, { status, statusText: 'Erreur' });
+
+      expect(ids()).toEqual(['a-1']);
+      expect(realtime.listeners).toBe(1);
+      expect(sessionListeners).toBe(1);
+      expect(remembered()).toBeGreaterThan(0);
+      realtime.pushAlert(OTHER);
+      expect(ids()).toEqual(['a-2', 'a-1']);
+    });
+
+    it('première lecture en erreur 500 : abonnement conservé', () => {
+      store.load();
+      expectList().flush(null, { status: 500, statusText: 'Erreur' });
+
+      expect(store.state().kind).toBe('error');
+      expect(realtime.listeners).toBe(1);
+      expect(sessionListeners).toBe(1);
+    });
   });
 
   describe('sorties de zone (OUT_OF_ZONE)', () => {

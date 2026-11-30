@@ -47,6 +47,34 @@ export const REALTIME_DESTINATION_ROLES: Readonly<Record<string, readonly Backof
 };
 
 /**
+ * Statut d'une course, pour le back-office (`docs/api/websocket.md`, sections 3.4 et 4) :
+ * `RIDE_STATUS_CHANGED` et `RIDE_UPDATED`, dans le même message que sur `/topic/fleet/rides`. Une
+ * destination par course, suivie seulement tant que son détail est ouvert.
+ */
+export function rideStatusTopic(rideId: string): string {
+  return `/topic/rides/${encodeURIComponent(rideId)}/status`;
+}
+
+const RIDE_STATUS_TOPIC = /^\/topic\/rides\/[^/]+\/status$/;
+
+/**
+ * Rôles admis sur `/topic/rides/{rideId}/status` au back-office (section 4) : comme `getRide`,
+ * `ADMIN` est refusé (`FORBIDDEN`, puis fermeture de la session).
+ */
+export const RIDE_STATUS_ROLES: readonly BackofficeRole[] = [
+  'OPERATOR',
+  'FLEET_MANAGER',
+  'SUPPORT',
+];
+
+function rolesOf(destination: string): readonly BackofficeRole[] {
+  if (RIDE_STATUS_TOPIC.test(destination)) {
+    return RIDE_STATUS_ROLES;
+  }
+  return REALTIME_DESTINATION_ROLES[destination] ?? [];
+}
+
+/**
  * Mode des mises à jour, vu des pages :
  * - `pending` : première connexion en cours (la page garde son repli tant qu'il n'y a pas mieux) ;
  * - `live` : session ouverte et abonnée, les changements sont poussés ;
@@ -102,11 +130,7 @@ const SEEN_MESSAGES_LIMIT = 500;
  * reçoit le même refus (`websocket.md`, sections 1, 4 et 5). La page reste en repli.
  * `ACCOUNT_DISABLED` a son propre traitement (jetons effacés, écran « compte désactivé »).
  */
-const FINAL_REFUSALS = new Set([
-  'FORBIDDEN',
-  'TABLET_IDENTITY_REQUIRED',
-  'TABLET_REVOKED',
-]);
+const FINAL_REFUSALS = new Set(['FORBIDDEN', 'TABLET_IDENTITY_REQUIRED', 'TABLET_REVOKED']);
 
 /** Refus `UNAUTHENTICATED` consécutifs, jeton relu à chaque fois, avant d'abandonner. */
 const UNAUTHENTICATED_LIMIT = 2;
@@ -140,7 +164,7 @@ type Listener = (message: RealtimeEnvelope) => void;
  *   aucune reconnexion ni redirection automatique : la connexion ne repart qu'au clic.
  * - **Autres refus** : `UNAUTHENTICATED` deux fois de suite, `FORBIDDEN`, `TABLET_REVOKED`,
  *   `TABLET_IDENTITY_REQUIRED` : plus de tentative tant que la page reste ouverte.
- * - **Messages** : enveloppe vérifiée, doublons écartés par `messageId` ; un corps illisible est
+ * - **Messages** : enveloppe vérifiée, doublons écartés par destination et `messageId` ; un corps illisible est
  *   ignoré. Rien n'est écrit dans la console : ni jeton, ni trame, ni contenu.
  */
 @Injectable({ providedIn: 'root' })
@@ -294,6 +318,11 @@ export class RealtimeService {
     this.liveDestinations.delete(destination);
     this.blocked.delete(destination);
     this.accepted.delete(destination);
+    if (RIDE_STATUS_TOPIC.test(destination)) {
+      // Une destination par course ouverte : son mode et ses sessions ne sont pas gardés.
+      this.destinationModes.delete(destination);
+      this.destinationSessions.delete(destination);
+    }
     if (this.probing === destination) {
       // L'essai abandonné laisse la place à la destination suivante en attente.
       this.probing = null;
@@ -304,7 +333,7 @@ export class RealtimeService {
   }
 
   private allowed(destination: string): boolean {
-    return this.auth.hasAnyRole(REALTIME_DESTINATION_ROLES[destination] ?? []);
+    return this.auth.hasAnyRole(rolesOf(destination));
   }
 
   /** Destinations suivies, admises pour le rôle et non refusées par le serveur. */
@@ -475,10 +504,14 @@ export class RealtimeService {
 
   private deliver(destination: string, body: string): void {
     const message = parseEnvelope(body);
-    if (!message || this.seen.has(message.messageId)) {
+    // Doublon écarté par destination : le même événement porte le même `messageId` sur
+    // `/topic/fleet/rides` et sur `/topic/rides/{rideId}/status` (section 3.4), et chaque page
+    // suivie doit le recevoir.
+    const key = `${destination}\n${message?.messageId ?? ''}`;
+    if (!message || this.seen.has(key)) {
       return;
     }
-    this.seen.add(message.messageId);
+    this.seen.add(key);
     if (this.seen.size > SEEN_MESSAGES_LIMIT) {
       const oldest = this.seen.values().next().value;
       if (oldest !== undefined) {

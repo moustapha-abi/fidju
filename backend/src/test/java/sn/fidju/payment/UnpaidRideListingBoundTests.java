@@ -1,13 +1,9 @@
 package sn.fidju.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.time.Clock;
@@ -23,11 +19,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
-import org.springframework.boot.context.properties.bind.BindException;
-import org.springframework.boot.context.properties.bind.Bindable;
-import org.springframework.boot.context.properties.bind.Binder;
-import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import sn.fidju.driver.OpenShift;
 import sn.fidju.driver.ShiftPeriod;
 import sn.fidju.driver.ShiftQueries;
@@ -37,40 +28,20 @@ import sn.fidju.ride.RideQueries;
 import sn.fidju.ride.RideQueries.UnpaidRide;
 import sn.fidju.ride.RideQueries.UnpaidRideCriteria;
 import sn.fidju.ride.RideQueries.UnpaidRidePosition;
+import sn.fidju.shared.PhoneNumber;
 
 /**
  * Borne de séjour de {@code listUnpaidRides} (ADR 0061, décision 9) : une course est listée tant que l'heure du serveur
- * ne dépasse pas {@code fin de course + unpaidRideListingDays × 24 h}, avant les filtres et la pagination ; propriété
- * {@code fidju.payment.unpaid-ride-listing-days}. Courses simulées, sans base.
+ * ne dépasse pas {@code fin de course + unpaidRideListingDays × 24 h}, avant les filtres et la pagination ; valeur en vigueur des paramètres de paiement. Courses simulées, sans base.
  */
 class UnpaidRideListingBoundTests {
 
-    private static final String PROPERTY = "fidju.payment.unpaid-ride-listing-days";
     private static final Instant NOW = Instant.parse("2026-11-16T12:00:00Z");
     private static final PaymentReader OPERATOR = new PaymentReader(UUID.randomUUID(), Set.of("ROLE_OPERATOR"));
     private static final UUID DRIVER = UUID.randomUUID();
     private static final UUID OTHER_DRIVER = UUID.randomUUID();
     private static final UUID CLOSED_SHIFT = UUID.randomUUID();
     private static final UUID OPEN_SHIFT = UUID.randomUUID();
-
-    @Test
-    void theDefaultIsNinetyDays() {
-        assertThat(bind(Map.of()).unpaidRideListingDays()).isEqualTo(90);
-        assertThat(bind(Map.of(PROPERTY, "30")).unpaidRideListingDays()).isEqualTo(30);
-    }
-
-    @Test
-    void aValueOutsideOneToThreeHundredSixtyFourStopsTheCoreWithThePropertyName() {
-        for (String value : new String[] {"0", "-1", "365", "1000"}) {
-            assertThatThrownBy(() -> bind(Map.of(PROPERTY, value)))
-                    .as(value)
-                    .isInstanceOf(BindException.class)
-                    .rootCause()
-                    .hasMessageContaining(PROPERTY);
-        }
-        assertThat(bind(Map.of(PROPERTY, "1")).unpaidRideListingDays()).isEqualTo(1);
-        assertThat(bind(Map.of(PROPERTY, "364")).unpaidRideListingDays()).isEqualTo(364);
-    }
 
     @Test
     void aRideEndedEightyNineDaysTwentyThreeHoursAgoIsListedAndOneEndedNinetyDaysAndOneSecondAgoIsNot() {
@@ -156,7 +127,7 @@ class UnpaidRideListingBoundTests {
                         return this;
                     }
                 },
-                new UnpaidRideListingProperties(90),
+                UnpaidRideListingBoundTests.listingDays(90),
                 mock(PaymentDiscrepancyReadTrace.class));
 
         UnpaidRidePage page = service.list(OPERATOR, filter(null, null, null, null), null, 1);
@@ -181,36 +152,40 @@ class UnpaidRideListingBoundTests {
     }
 
     @Test
-    void aValueOtherThanNinetyIsWarnedAtStartupWithThePrivacyReminder() {
-        assertThat(UnpaidRideListingProperties.warningFor(90)).isNull();
-        String warning = UnpaidRideListingProperties.warningFor(30);
-        assertThat(warning)
-                .contains("fidju.payment.unpaid-ride-listing-days")
+    void aValueOtherThanNinetyCarriesThePrivacyReminder() {
+        assertThat(PaymentSettingsRules.warningFor(90)).isNull();
+        assertThat(PaymentSettingsRules.warningFor(30))
                 .contains("30 jours")
                 .contains("politique de confidentialité")
                 .contains("registre des traitements");
+    }
 
-        Logger logger = (Logger) LoggerFactory.getLogger(UnpaidRideService.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
-        try {
-            service(90);
-            assertThat(appender.list).isEmpty();
-            service(30);
-            assertThat(appender.list).hasSize(1);
-            assertThat(appender.list.get(0).getLevel()).isEqualTo(Level.WARN);
-            assertThat(appender.list.get(0).getFormattedMessage()).isEqualTo(warning);
-        } finally {
-            logger.detachAppender(appender);
-        }
+    /** La valeur est relue à chaque requête : une saisie faite entre deux pages s'applique à la page suivante. */
+    @Test
+    void theValueInForceIsReadAtEachRequest() {
+        UnpaidRide sixtyDaysOld = ride(NOW.minus(Duration.ofDays(60)), DRIVER, OPEN_SHIFT);
+        PaymentSettingsStore settings = mock(PaymentSettingsStore.class);
+        when(settings.unpaidRideListingDays()).thenReturn(90, 30);
+        UnpaidRideService service = new UnpaidRideService(
+                new FakeRides(List.of(sixtyDaysOld)),
+                new FakeShifts(),
+                noPayment(),
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                settings,
+                mock(PaymentDiscrepancyReadTrace.class));
+        UnpaidRideFilter none = filter(null, null, null, null);
+
+        assertThat(ids(service.list(OPERATOR, none, null, 20))).containsExactly(sixtyDaysOld.rideId());
+        assertThat(ids(service.list(OPERATOR, none, null, 20))).isEmpty();
     }
 
     // ---------------------------------------------------------------- outils
 
-    private static UnpaidRideListingProperties bind(Map<String, String> values) {
-        return new Binder(new MapConfigurationPropertySource(values))
-                .bindOrCreate("fidju.payment", Bindable.of(UnpaidRideListingProperties.class));
+    /** Magasin des paramètres simulé : durée de séjour en vigueur de {@code days} jours. */
+    static PaymentSettingsStore listingDays(int days) {
+        PaymentSettingsStore settings = mock(PaymentSettingsStore.class);
+        when(settings.unpaidRideListingDays()).thenReturn(days);
+        return settings;
     }
 
     private static UnpaidRideService service(int days, UnpaidRide... rides) {
@@ -219,7 +194,7 @@ class UnpaidRideListingBoundTests {
                 new FakeShifts(),
                 noPayment(),
                 Clock.fixed(NOW, ZoneOffset.UTC),
-                new UnpaidRideListingProperties(days),
+                listingDays(days),
                 mock(PaymentDiscrepancyReadTrace.class));
     }
 
@@ -271,6 +246,11 @@ class UnpaidRideListingBoundTests {
 
         @Override
         public Optional<RideParties> findParties(UUID rideId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<PhoneNumber> findOperatorCustomerPhone(UUID rideId) {
             throw new UnsupportedOperationException();
         }
 

@@ -4,7 +4,7 @@ Environnement de développement (docker compose), CI GitHub Actions, déploiemen
 
 Règles : voir `CLAUDE.md` à la racine et `.claude/agents/devops.md`. Aucun secret dans ce dossier : uniquement des fichiers `.env.example`.
 
-Ce dossier contient pour l'instant l'environnement de développement (story L0-03) et le script de préparation du serveur de recette (action L0-H6, voir [Serveur de recette](#serveur-de-recette)). Le back-end s'y ajoutera avec son squelette (story L0-04) ; le déploiement de la recette, les sauvegardes et la supervision viendront avec leurs stories.
+Ce dossier contient pour l'instant l'environnement de développement (story L0-03) et le script de préparation du serveur de recette (action L0-H6, voir [Serveur de recette](#serveur-de-recette)). Le back-end s'y ajoutera avec son squelette (story L0-04) ; le déploiement de la recette est livré (voir [Recette](#recette)), les sauvegardes PostgreSQL par pgBackRest sont en cours (L1-OPS-01, voir [Sauvegardes PostgreSQL](#sauvegardes-postgresql-pgbackrest)) et la supervision viendra avec sa story.
 
 > **Configuration de développement, à ne pas reprendre en recette ni en production.** Le `docker-compose.yml`, le royaume `keycloak/realm-fidju.json` et `.env.example` sont réglés pour un poste de développeur : Keycloak en mode `start-dev` sans TLS, valeurs publiques chargées d'office, comptes et clients de test (dont `fidju-dev-cli`), rôles non restreints par client, double facteur facultatif, journaux Keycloak désactivés. Ce qui doit changer avant la recette est listé dans le tableau « Risque de reprise en recette ou en production » de la revue de conformité, `docs/conformite/revue-pr-48-environnement-dev.md`. La recette aura son propre royaume, dans un fichier distinct.
 
@@ -68,10 +68,24 @@ Les ports sont publiés sur `127.0.0.1` seulement. Ils se changent par `FIDJU_PO
 | --- | --- | --- | --- |
 | `postgres` | `timescale/timescaledb-ha:pg17.11-ts2.30.2` : PostgreSQL 17.11, TimescaleDB 2.30.2, PostGIS 3 | `localhost:5432` | `postgres:5432` |
 | `postgres-roles` | même image | service ponctuel : rôles du cœur (voir [PostgreSQL](#postgresql)) | |
+| `postgres-depot` | même image | service ponctuel : droits du volume du dépôt de sauvegarde (voir [Sauvegardes PostgreSQL](#sauvegardes-postgresql-pgbackrest)) | |
+| `postgres-restauration`, `postgres-reprise` | même image | conteneurs jetables, hors démarrage normal (profils `restauration` et `reprise`) | |
 | `keycloak` | `quay.io/keycloak/keycloak:26.7.5` | http://localhost:8180 (console : `/admin`) | `http://keycloak:8080` |
 | `osrm-download` | `curlimages/curl:8.22.0` | service ponctuel | |
 | `osrm-prepare` | `ghcr.io/project-osrm/osrm-backend:v6.0.0` | service ponctuel | |
 | `osrm` | `ghcr.io/project-osrm/osrm-backend:v6.0.0` | http://localhost:5000 | `http://osrm:5000` |
+
+### Sauvegardes PostgreSQL (pgBackRest)
+
+L1-OPS-01, partie 1 (issue #469). La base de développement archive ses WAL en continu vers un dépôt pgBackRest chiffré (`aes-256-cbc`), sur le volume `pgbackrest-repo`. pgBackRest vient de l'image PostgreSQL, dont la version exacte est épinglée ci-dessus : `infra/recette/postgres/sauvegarde.sh version` affiche celle de pgBackRest. Réglages : variables `FIDJU_BACKUP_*` de `infra/recette/postgres/pgbackrest.env.example` (valeurs de développement publiques, dont la durée de conservation obligatoire) ; aucun fichier `pgbackrest.conf`.
+
+```sh
+infra/recette/postgres/sauvegarde.sh initialiser   # stanza (déjà créée sur un volume neuf) et contrôle de l'archivage
+infra/recette/postgres/sauvegarde.sh complete      # puis differentielle ou incrementale
+infra/scripts/tester-restauration-pgbackrest.sh    # test de bout en bout : sauvegardes, instant visé, restauration jetable
+```
+
+Le test tourne en CI sur chaque pull request qui touche `infra/` (job « Sauvegarde et restauration pgBackRest »). Principe, restauration à un instant donné, test mensuel et gestes humains : `infra/runbooks/sauvegarde-restauration.md`. Pour la recette : `infra/recette/compose.sauvegarde.yaml`, préparé et non activé.
 
 ### PostgreSQL
 
@@ -98,6 +112,8 @@ Les deux rôles cherchent dans `fidju`, puis `public` (`search_path` réglé par
 Les extensions `postgis` et `timescaledb` sont créées dans `fidju` par le script `postgres/initdb/100-fidju.sh`, au premier démarrage sur un volume vide : elles exigent un superutilisateur, que les rôles du cœur ne sont pas. Le schéma (tables, hypertables, index) reste l'affaire des migrations Flyway du cœur ; un `CREATE EXTENSION IF NOT EXISTS` dans une migration est sans effet ici.
 
 Les rôles, le schéma `fidju` et les droits sont posés par le service ponctuel `postgres-roles`, à chaque `docker compose up`, une fois PostgreSQL en bonne santé. Il lance `recette/postgres/roles-coeur.sh`, le même script qu'en recette, idempotent : rôles créés s'ils manquent, mots de passe remis à jour, droits réappliqués. Les tables que Flyway créera sont ouvertes d'office à `fidju_app` (`ALTER DEFAULT PRIVILEGES FOR ROLE fidju_migration`). Un volume créé avant ces rôles est donc mis à niveau au démarrage suivant ; l'ancien rôle `fidju` y reste, inutilisé (`docker compose down -v` repart d'une base neuve).
+
+**Journal du serveur (L1-RID-05).** Le serveur démarre avec `-c log_error_verbosity=terse` (commande du service `postgres`, `docker-compose.yml`, comme en recette), pour le cœur, Flyway et Keycloak : une violation de contrainte de vérification n'écrit plus au journal la ligne `DETAIL: Failing row contains (…)`, qui recopie toutes les valeurs de la ligne refusée (numéro, nom, coordonnées du client). Raison : `docs/conception/anonymisation-courses.md` §2.4. Limite : une valeur écrite en littéral dans l'instruction (protocole simple) reste dans la ligne `STATEMENT` ; le cœur (JDBC) lie ses valeurs en paramètres. Conservation : le journal est celui du conteneur (`docker compose logs postgres`), gardé par le pilote `json-file` du démon Docker de votre poste, sans durée garantie ; `docker compose down` le supprime avec le conteneur. Aucune donnée réelle n'entre en développement. Vérifier : `infra/scripts/verifier-journal-postgres.sh` (aussi lancé par `infra/scripts/check-stack.sh`), qui provoque une violation avec une valeur témoin sur une base jetable et contrôle qu'elle n'est pas au journal. Pour la recette et l'écart sur la durée de 30 jours : `infra/recette/README.md`, « PostgreSQL ».
 
 ### Keycloak
 

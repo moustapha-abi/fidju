@@ -8,8 +8,14 @@ enum SafetyErrorCode {
     IDEMPOTENCY_KEY_MISSING(400, "Clé d'idempotence absente"),
     /** 404 : course inconnue, ou dont l'appelant n'est ni le passager ni le chauffeur attribué. */
     RESOURCE_NOT_FOUND(404, "Ressource introuvable"),
+    /** 404 : paramètres d'escalade jamais saisis ({@code getSafetySettings}). */
+    SAFETY_SETTINGS_NOT_SET(404, "Paramètres d'escalade non saisis"),
     /** 409 : course close ou pas encore attribuée ({@code triggerSafetyAlert}). */
     RIDE_NOT_ACTIVE(409, "Course non active"),
+    /** 409 : course pas encore terminée ({@code rateRide}). */
+    RIDE_NOT_FINISHED(409, "Course non terminée"),
+    /** 409 : note déjà donnée par cet auteur pour cette course ({@code rateRide}). */
+    RATING_ALREADY_SUBMITTED(409, "Note déjà donnée"),
     /** 409 : requête de même clé en cours de traitement. */
     IDEMPOTENCY_REQUEST_IN_PROGRESS(409, "Requête en cours de traitement"),
     /** 422 : même clé d'idempotence, requête différente. */

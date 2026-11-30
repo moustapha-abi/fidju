@@ -31,4 +31,14 @@ class FakeSmsGateway implements SmsGateway {
                 recipient.masked(),
                 language == null ? "non précisée" : language.code());
     }
+
+    @Override
+    public void sendRideStep(PhoneNumber recipient, String text) {
+        log.info("Faux fournisseur SMS : SMS de course non envoyé à {}.", recipient.masked());
+    }
+
+    @Override
+    public void sendSafetyEscalation(PhoneNumber recipient, String text) {
+        log.info("Faux fournisseur SMS : SMS d'escalade non envoyé à {}.", recipient.masked());
+    }
 }

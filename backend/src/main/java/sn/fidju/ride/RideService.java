@@ -43,6 +43,7 @@ import sn.fidju.tracking.ServiceZones;
 
 /**
  * Courses : création d'une course hélée (L1-RID-03), création d'une course saisie par l'opérateur (L1-RID-02),
+ * création d'une course commandée depuis l'app passager ({@code createPassengerRide}, L1-RID-01, partie « cœur »),
  * arrivée au point de prise en charge, démarrage et fin de la course par le chauffeur (L1-RID-04, parties 3a et 3b),
  * annulation avec motif (L1-RID-04, partie 1), destination d'une course hélée en cours ({@code setRideDropoff}, L1-RID-03), consultation d'une course, de son journal des transitions (L1-RID-04)
  * et liste des courses ; bascule en dispatch opérateur, file des demandes sans chauffeur et attribution manuelle (L1-DSP-02, partie 1) ; passage à {@code PAYEE}
@@ -101,6 +102,10 @@ class RideService implements RideAssignment, RidePaymentUpdates {
 
     private static final Logger log = LoggerFactory.getLogger(RideService.class);
 
+    /** Texte fixe du refus {@code PASSENGER_RIDE_ALREADY_OPEN} : aucune course, aucun compte, lieu ni statut. */
+    static final String ALREADY_OPEN_DETAIL =
+            "Une course est déjà ouverte : attendre sa fin, son paiement ou l'annuler avant d'en commander une autre.";
+
     private final RideRepository rides;
     private final ShiftQueries shifts;
     private final DriverAvailability availability;
@@ -113,6 +118,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     private final ApplicationEventPublisher events;
     private final RideRealtimeMessages realtime;
     private final ObjectMapper mapper;
+    private final MobilePaymentTimeouts mobilePaymentTimeouts;
 
     RideService(
             RideRepository rides,
@@ -126,7 +132,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             Clock clock,
             ApplicationEventPublisher events,
             RideRealtimeMessages realtime,
-            ObjectMapper mapper) {
+            ObjectMapper mapper,
+            MobilePaymentTimeouts mobilePaymentTimeouts) {
         this.rides = rides;
         this.shifts = shifts;
         this.availability = availability;
@@ -139,6 +146,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         this.events = events;
         this.realtime = realtime;
         this.mapper = mapper;
+        this.mobilePaymentTimeouts = mobilePaymentTimeouts;
     }
 
     /**
@@ -235,6 +243,95 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     }
 
     /**
+     * Course commandée depuis l'app passager ({@code createPassengerRide}, L1-RID-01, partie « cœur »), dans cet ordre :
+     *
+     * <ol>
+     *   <li>mode de paiement {@code ORANGE_MONEY} : {@code 422 PAYMENT_PROVIDER_NOT_AVAILABLE} (lot 2), comme côté
+     *       opérateur ;
+     *   <li>estimation contrôlée par le module Tarification ({@link PriceEstimates#check}, sans numéro de client), qui
+     *       verrouille en partage la version du tarif en vigueur jusqu'à la fin de la transaction : inconnue, anonyme
+     *       (non enregistrée) ou demandée par un autre compte, {@code 404 RESOURCE_NOT_FOUND} ; expirée ou antérieure
+     *       à une modification du tarif, {@code 422 ESTIMATE_EXPIRED} ;
+     *   <li>arrivée hors de la zone de service : {@code 422 OUTSIDE_SERVICE_AREA}, aucune course créée (ADR 0061,
+     *       décision 4 ; le contrat ne lie pas les lieux du corps aux points de l'estimation). Aucun contrôle de zone
+     *       sur le départ : le contrat ne l'impose pas ;
+     *   <li>passager qui a déjà une course ouverte ({@link RideStatus#isOpenForPassengerOrder}) : {@code 409
+     *       PASSENGER_RIDE_ALREADY_OPEN} (ADR 0069), aucune course créée, texte fixe, refus mémorisé avec la clé. Lecture
+     *       préalable, puis insertion dans un point de sauvegarde que la violation de l'index
+     *       {@code rides_open_passenger_uk} (V45) annule : deux commandes simultanées ne créent qu'une course ;
+     *   <li>course écrite au statut {@code DEMANDEE}, d'origine {@code APP}, avec le compte du passager, sans chauffeur,
+     *       avec le prix annoncé, la réduction et le montant dû de l'estimation ; mode de paiement : une intention, rien
+     *       n'est débité (ADR 0009) ; puis passage à {@code RECHERCHE}, action du système. Chaque transition est écrite
+     *       dans le journal des événements de course (auteur : le passager pour la création, {@code SYSTEM} pour
+     *       {@code RECHERCHE}) et publiée ({@link RideStatusChanged}). Après validation, le module {@code dispatch}
+     *       prend le relais sur l'événement vers {@code RECHERCHE} (ADR 0039, ADR 0063, décision 5), sans changement
+     *       ici. La réponse, et la réponse mémorisée avec la clé d'idempotence, donnent la course au statut
+     *       {@code RECHERCHE}.
+     * </ol>
+     *
+     * <p>Hors de cette partie : code promotionnel (L1-PRC-02), contrôle du repère ({@code landmarkId}), lecture de la
+     * course par le passager, SMS et notifications (L1-NOT-01).
+     *
+     * @param passenger passager auteur ({@code sub} du jeton), qui doit avoir demandé l'estimation
+     * @param reader lecteur de la réponse (le passager et ses rôles)
+     * @param order corps déjà contrôlé
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RideException.class)
+    public RideView createPassengerRide(UUID passenger, RideReader reader, PassengerRideOrder order) {
+        if (order.paymentMethod() == PaymentMethod.ORANGE_MONEY) {
+            throw new RideException(
+                    RideErrorCode.PAYMENT_PROVIDER_NOT_AVAILABLE,
+                    "Le paiement par Orange Money n'est pas encore ouvert : choisir les espèces ou Wave.");
+        }
+        EstimateCheck check = estimates.check(order.priceEstimateId(), passenger, null);
+        EstimateCheck.Valid estimate = switch (check) {
+            case EstimateCheck.Valid valid -> valid;
+            case EstimateCheck.Unknown unknown -> throw new RideException(
+                    RideErrorCode.RESOURCE_NOT_FOUND, "Estimation de prix inconnue.");
+            case EstimateCheck.Expired expired -> throw new RideException(
+                    RideErrorCode.ESTIMATE_EXPIRED,
+                    "L'estimation de prix a expiré ou le tarif a changé : demander une nouvelle estimation.");
+            // Une estimation du passager n'a jamais de numéro de client : cas non atteignable, rendu comme inconnue.
+            case EstimateCheck.CustomerPhoneMismatch mismatch -> throw new RideException(
+                    RideErrorCode.RESOURCE_NOT_FOUND, "Estimation de prix inconnue.");
+        };
+        if (!serviceZones.isInServiceArea(order.dropoff().point())) {
+            throw new RideException(
+                    RideErrorCode.OUTSIDE_SERVICE_AREA, "L'arrivée est en dehors de la zone de service.");
+        }
+
+        Instant now = now();
+        RideStatusChanged.Actor actor = new RideStatusChanged.Actor(passenger, Role.PASSENGER);
+        StoredRide requested = StoredRide.requestedByPassenger(ids.newId(), passenger, order, estimate, now);
+        // Une seule course ouverte par passager (ADR 0069). La lecture évite d'écrire pour un refus évident ; la
+        // garantie est l'index rides_open_passenger_uk (V45) : deux commandes simultanées passent la lecture, la seconde
+        // insertion le viole. L'insertion se fait dans un point de sauvegarde, annulé sur cette violation : la
+        // transaction reste utilisable et le refus est mémorisé avec la clé, comme tout refus métier. Aucun code
+        // promotionnel n'est enregistré avant ce point (L1-PRC-02 non réalisée) ; son usage s'écrira après l'insertion.
+        if (rides.hasOpenRide(passenger) || !rides.insertUnlessPassengerHasOpenRide(requested)) {
+            // Ni l'identifiant du compte ni le message de la base, ni dans ce journal ni dans le corps.
+            log.info("Commande d'un passager refusée : une course est déjà ouverte.");
+            throw new RideException(RideErrorCode.PASSENGER_RIDE_ALREADY_OPEN, ALREADY_OPEN_DETAIL);
+        }
+        recordTransition(null, requested, actor, null, now);
+
+        // Passage aussitôt à RECHERCHE, action du système : le module dispatch prend le relais sur l'événement.
+        StoredRide searching = requested.movedTo(RideStatus.RECHERCHE);
+        rides.updateStatus(requested, searching);
+        recordTransition(requested, searching, null, null, now);
+
+        log.info(
+                "Course {} commandée par le passager {} sur l'estimation {} : statut {}, version {}, révision {}.",
+                searching.id(),
+                passenger,
+                estimate.estimateId(),
+                searching.status(),
+                searching.version(),
+                searching.revision());
+        return view(searching, reader, new HashMap<>());
+    }
+
+    /**
      * Annulation d'une course avec motif ({@code cancelRide}, L1-RID-04, partie 1), dans cet ordre :
      *
      * <ol>
@@ -271,8 +368,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         }
 
         Instant now = now();
-        StoredRide cancelled = ride.cancelled(reader.userId(), role, order.reason(), now);
-        rides.updateStatus(ride, cancelled);
+        StoredRide cancelled = rides.updateStatus(ride, ride.cancelled(reader.userId(), role, order.reason(), now));
         recordTransition(ride, cancelled, new RideStatusChanged.Actor(reader.userId(), role), order.occurredAt(), now);
         log.info(
                 "Course {} annulée par {} ({}) depuis le statut {} : version {}, révision {}.",
@@ -333,9 +429,15 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      *       payée (ADR 0009).
      * </ol>
      *
-     * <p>Hors de cette partie (L1-PAY-02, paramètres non fixés) : échéance du paiement mobile
-     * ({@code mobilePaymentDeadlineAt}, toujours nulle) et message {@code PAYMENT_AWAITED} ; une course en mode mobile
-     * se termine comme une autre. Pas encore : messages WebSocket, push et SMS (l'événement suffit à leurs futurs
+     * <p>Échéance du paiement mobile (L1-PAY-02, partie 4) : pour une course dont le mode prévu est mobile
+     * ({@code WAVE}, {@code ORANGE_MONEY}) et dont le montant dû n'est pas nul, {@code mobilePaymentDeadlineAt} est posée
+     * à la fin de course : heure de fin de course + {@code mobilePaymentTimeoutSeconds} en vigueur à cet instant, lu par
+     * la SPI {@link MobilePaymentTimeouts} ({@link RideRules#mobilePaymentDeadline}). Jamais de valeur par défaut :
+     * sans délai saisi, l'échéance reste {@code null} et la première saisie ne la pose pas après coup. Course en
+     * espèces ou à montant dû nul : pas d'échéance. Elle est écrite avec la transition et ne change plus.
+     *
+     * <p>Hors de cette partie (questions 58 et 59 ouvertes) : message {@code PAYMENT_AWAITED}, paiement mobile et refus
+     * de fermeture du service ({@code WAVE_PAYMENT_PENDING}). Pas encore : messages WebSocket, push et SMS (l'événement suffit à leurs futurs
      * consommateurs). Aucune règle de distance, de durée ni de zone pour la destination : ni le contrat ni le dossier
      * n'en fixent pour la fin de course.
      *
@@ -359,8 +461,9 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         }
 
         Instant now = now();
-        StoredRide completed = ride.completed(order.dropoff(), now);
-        rides.updateStatus(ride, completed);
+        // Échéance du paiement mobile : posée ici, une fois, avec le délai en vigueur à cet instant ; vide sans délai saisi.
+        Instant deadline = RideRules.mobilePaymentDeadline(ride, mobilePaymentTimeouts.currentSeconds(), now);
+        StoredRide completed = rides.updateStatus(ride, ride.completed(order.dropoff(), now, deadline));
         RideStatusChanged.Actor driver = new RideStatusChanged.Actor(reader.userId(), Role.DRIVER);
         recordTransition(ride, completed, driver, order.occurredAt(), now);
         log.info(
@@ -424,8 +527,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
                     RideErrorCode.OUTSIDE_SERVICE_AREA, "L'arrivée est hors de la zone de service.");
         }
 
-        StoredRide updated = ride.withDropoff(order.dropoff());
-        rides.updateStatus(ride, updated);
+        StoredRide updated = rides.updateStatus(ride, ride.withDropoff(order.dropoff()));
         realtime.updated(updated, List.of("dropoff"));
         log.info(
                 "Destination de la course {} renseignée par le chauffeur {} (véhicule {}) : révision {}.",
@@ -742,7 +844,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
 
     /**
      * Course vue par le lecteur ({@code getRide}) : vide si elle est inconnue ou hors de son périmètre
-     * ({@link RideReader#canRead}), pour que les deux cas reçoivent la même réponse.
+     * ({@link RideReader#canRead}), pour que les deux cas reçoivent la même réponse. Le passager ne reçoit que ses
+     * courses, dans la vue minimisée ({@link RideViews.RideView#of}) ; aucun journal applicatif.
      */
     @Transactional(readOnly = true)
     public Optional<RideView> find(UUID rideId, RideReader reader) {
@@ -784,9 +887,10 @@ class RideService implements RideAssignment, RidePaymentUpdates {
 
     /**
      * Page de {@code listRides}, triée par création décroissante. Périmètre : toutes les courses pour le back-office,
-     * celles du chauffeur sur le véhicule de la tablette appelante pour {@code DRIVER} ; pour {@code PASSENGER}, aucune
-     * course n'a encore de compte passager
-     * (L1-RID-01 non réalisée) : page vide. Le filtre {@code customerPhone} est réservé au back-office. L'accès du
+     * celles du chauffeur sur le véhicule de la tablette appelante pour {@code DRIVER} ; celles dont le compte passager
+     * est le sien pour {@code PASSENGER} (« Mes courses » : jamais une course hélée ni saisie par l'opérateur), avec la
+     * vue minimisée du passager ({@link RideReader#isPassengerOnly}). Le filtre {@code customerPhone} est réservé au
+     * back-office, refusé en 400 au passager comme au chauffeur. L'accès du
      * support est journalisé (compte, nombre de courses servies, identifiants des courses, présence d'un filtre par
      * numéro, jamais le numéro).
      *
@@ -800,11 +904,12 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             throw RideException.invalid(
                     "customerPhone", "Le filtre par numéro du client est réservé au back-office.");
         }
-        if (!reader.isBackOffice() && !reader.isDriverOnly()) {
+        if (!reader.isBackOffice() && !reader.isDriverOnly() && !reader.isPassengerOnly()) {
             return RidePage.empty();
         }
 
         UUID onlyDriver = reader.isDriverOnly() ? reader.userId() : null;
+        UUID onlyPassenger = reader.isPassengerOnly() ? reader.userId() : null;
         RideFilter scoped = filter;
         if (reader.isDriverOnly()) {
             // Règle « Tablette appelante » : seulement les courses du véhicule de la tablette d'où le chauffeur appelle.
@@ -814,7 +919,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             }
             scoped = filter.withVehicle(vehicle);
         }
-        List<StoredRide> found = rides.findPage(scoped, onlyDriver, after, size + 1);
+        List<StoredRide> found = rides.findPage(scoped, onlyDriver, onlyPassenger, after, size + 1);
         boolean more = found.size() > size;
         List<StoredRide> served = more ? found.subList(0, size) : found;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();
@@ -868,7 +973,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
                 fromStatus,
                 to.status(),
                 actor,
-                null,
+                to.passengerId(),
                 to.driverId(),
                 to.vehicleId(),
                 to.shiftId(),

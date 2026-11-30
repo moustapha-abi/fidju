@@ -140,6 +140,8 @@ class UnpaidRidesApiIntegrationTests {
 
     private void emptyTables() {
         jdbc.update("DELETE FROM fidju.payment_idempotent_requests");
+        TestDatabase.owner().update("DELETE FROM fidju.payment_settings");
+        TestDatabase.owner().update("DELETE FROM fidju.payment_settings_changes");
         jdbc.update("DELETE FROM fidju.payments");
         jdbc.update("DELETE FROM fidju.ride_events");
         jdbc.update("DELETE FROM fidju.rides");
@@ -318,6 +320,52 @@ class UnpaidRidesApiIntegrationTests {
                 .andExpect(jsonPath("$.items[1].ride.id").value(waveClosed.toString()));
     }
 
+    /**
+     * Course mobile avec échéance (L1-PAY-02, partie 4) : en retard dès que l'heure du serveur atteint l'échéance, pas
+     * avant, et servie avec elle ({@code ride.mobilePaymentDeadlineAt}) ; une course mobile sans échéance sur un
+     * service fermé n'est pas en retard (aucun délai inventé).
+     */
+    @Test
+    void aMobileRideIsOverdueOnceItsDeadlineIsReached() throws Exception {
+        Instant deadline = T0.plusSeconds(300);
+        UUID waiting = insertUnpaid("OPERATEUR", "WAVE", driverA, V1, openShift, T0);
+        setDeadline(waiting, deadline.plusSeconds(600));
+        UUID late = insertUnpaid("OPERATEUR", "WAVE", driverA, V1, openShift, T0.plusSeconds(60));
+        setDeadline(late, deadline);
+        UUID withoutDeadline = insertUnpaid("OPERATEUR", "WAVE", driverB, V2, closedShift, T0.plusSeconds(120));
+
+        clock.set(deadline.minusSeconds(1));
+        list("OPERATOR", "overdue=true").andExpect(jsonPath("$.items.length()").value(0));
+
+        clock.set(deadline);
+        list("OPERATOR", "")
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].ride.id").value(waiting.toString()))
+                .andExpect(jsonPath("$.items[0].overdue").value(false))
+                .andExpect(jsonPath("$.items[0].ride.mobilePaymentDeadlineAt")
+                        .value(deadline.plusSeconds(600).toString()))
+                .andExpect(jsonPath("$.items[1].ride.id").value(late.toString()))
+                .andExpect(jsonPath("$.items[1].overdue").value(true))
+                .andExpect(jsonPath("$.items[1].ride.mobilePaymentDeadlineAt").value(deadline.toString()))
+                .andExpect(jsonPath("$.items[2].ride.id").value(withoutDeadline.toString()))
+                .andExpect(jsonPath("$.items[2].overdue").value(false))
+                .andExpect(jsonPath("$.items[2].ride.mobilePaymentDeadlineAt").value(nullValue()));
+        list("OPERATOR", "overdue=true")
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].ride.id").value(late.toString()));
+
+        clock.set(deadline.plusSeconds(600));
+        list("OPERATOR", "overdue=true").andExpect(jsonPath("$.items.length()").value(2));
+    }
+
+    /** Échéance posée directement, comme le fait {@code completeRide} à la fin de course (V43). */
+    private void setDeadline(UUID ride, Instant deadline) {
+        jdbc.update(
+                "UPDATE fidju.rides SET mobile_payment_deadline_at = ? WHERE id = ?",
+                deadline.atOffset(ZoneOffset.UTC),
+                ride);
+    }
+
     /** Le filtre overdue écarte des courses après leur lecture : la pagination reste continue et sans doublon. */
     @Test
     void theOverdueFilterPaginatesWithoutGapNorDuplicate() throws Exception {
@@ -410,6 +458,39 @@ class UnpaidRidesApiIntegrationTests {
         // Le temps passe : la borne est évaluée à chaque requête.
         clock.set(now.plusSeconds(1));
         assertThat(allIds("", 20)).containsExactly(inside);
+    }
+
+    /**
+     * Durée de séjour saisie par {@code updatePaymentSettings} (L1-PAY-02, partie 3b) : appliquée dès l'enregistrement,
+     * à toutes les courses, dans les deux sens ; sans saisie, 90 jours.
+     */
+    @Test
+    void theListingDurationSavedBySettingsIsApplied() throws Exception {
+        Instant now = Instant.parse("2026-11-16T12:00:00Z");
+        clock.set(now);
+        UUID fortyDaysOld = insertUnpaid("HELEE", "CASH", driverA, V1, openShift, now.minus(Duration.ofDays(40)));
+        UUID eightyDaysOld = insertUnpaid("HELEE", "CASH", driverA, V1, openShift, now.minus(Duration.ofDays(80)));
+        UUID hundredDaysOld = insertUnpaid("HELEE", "CASH", driverA, V1, openShift, now.minus(Duration.ofDays(100)));
+
+        assertThat(allIds("", 20)).containsExactly(eightyDaysOld, fortyDaysOld);
+
+        saveSettings("{\"mobilePaymentTimeoutSeconds\":30,\"unpaidRideListingDays\":45}");
+        assertThat(allIds("", 20)).containsExactly(fortyDaysOld);
+
+        saveSettings("{\"mobilePaymentTimeoutSeconds\":30,\"unpaidRideListingDays\":364}");
+        assertThat(allIds("", 20)).containsExactly(hundredDaysOld, eightyDaysOld, fortyDaysOld);
+
+        // Une saisie sans durée de séjour laisse la valeur en vigueur.
+        saveSettings("{\"mobilePaymentTimeoutSeconds\":60}");
+        assertThat(allIds("", 20)).containsExactly(hundredDaysOld, eightyDaysOld, fortyDaysOld);
+    }
+
+    private void saveSettings(String body) throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/admin/payment/settings")
+                        .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk());
     }
 
     /** Aucun filtre ni aucune page ne fait réapparaître une course sortie. */

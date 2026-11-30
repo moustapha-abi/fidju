@@ -77,7 +77,9 @@ final class RegistryTestRides {
     List<Map<String, Object>> publications(UUID ride) {
         return jdbc.queryForList(
                 "SELECT listener_id, event_type, serialized_event, publication_date, completion_date"
-                        + " FROM fidju.event_publication WHERE serialized_event LIKE ?",
+                        + " FROM fidju.event_publication WHERE serialized_event LIKE ?"
+                        // Livraisons de l'écouteur de dispatch seulement : le module notification écoute aussi l'événement.
+                        + " AND listener_id LIKE 'sn.fidju.dispatch.%'",
                 "%" + ride + "%");
     }
 

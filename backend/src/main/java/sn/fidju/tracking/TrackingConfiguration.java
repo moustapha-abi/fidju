@@ -1,29 +1,13 @@
 package sn.fidju.tracking;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Paramètres du module ({@link TrackingProperties}) ; avertissement au démarrage si la taille de lot ou le délai de la
- * tablette silencieuse manque.
+ * Réglages techniques du module ({@link VehiclePositionObserverProperties}). La taille maximale d'un lot et le délai de
+ * la tablette silencieuse ne sont plus des propriétés : ils viennent des paramètres de suivi saisis par un
+ * administrateur ({@link TrackingSettingsStore}), sans valeur de repli.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(TrackingProperties.class)
-class TrackingConfiguration {
-
-    private static final Logger log = LoggerFactory.getLogger(TrackingConfiguration.class);
-
-    TrackingConfiguration(TrackingProperties properties) {
-        if (!properties.hasMaxBatchSize()) {
-            log.warn("{} n'est pas configurée (FIDJU_TRACKING_MAX_BATCH_SIZE) : tout envoi de positions échouera.",
-                    TrackingProperties.MAX_BATCH_SIZE);
-        }
-        if (properties.silentTabletThreshold().isEmpty()) {
-            log.warn("{} n'est pas configuré (FIDJU_TRACKING_SILENT_TABLET_THRESHOLD_SECONDS) : aucune alerte"
-                            + " « tablette silencieuse » ne sera créée.",
-                    TrackingProperties.SILENT_TABLET_THRESHOLD);
-        }
-    }
-}
+@EnableConfigurationProperties(VehiclePositionObserverProperties.class)
+class TrackingConfiguration {}

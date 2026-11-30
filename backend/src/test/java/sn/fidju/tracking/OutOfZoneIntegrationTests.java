@@ -42,6 +42,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
+import sn.fidju.TestTrackingSettings;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 import sn.fidju.shared.RealtimeMessage;
@@ -56,8 +57,7 @@ import sn.fidju.tracking.AlertMessages.AlertData;
  * <p>Zone de test : le carré de -1 à 1 degré de latitude et de longitude.
  */
 @SpringBootTest(properties = {
-    "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
-    "fidju.tracking.max-batch-size=10"
+    "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER
 })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
@@ -109,6 +109,7 @@ class OutOfZoneIntegrationTests {
     @BeforeEach
     void anOpenShiftInsideAServiceZone() {
         emptyTables();
+        TestTrackingSettings.set(10);
         t0 = Instant.now().truncatedTo(ChronoUnit.MILLIS).minusSeconds(3600);
         jdbc.update("INSERT INTO fidju.vehicles (id, plate_number, model, seat_capacity, odometer_km, status,"
                 + " created_at) VALUES (?, 'ZG-OOZ-1', 'Bajaj RE', 3, 0, 'ACTIVE', now())", V1);
@@ -128,6 +129,7 @@ class OutOfZoneIntegrationTests {
 
     @AfterEach
     void emptyTables() {
+        TestTrackingSettings.clear();
         DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, null));
         jdbc.update("DELETE FROM fidju.alerts");
         jdbc.update("DELETE FROM fidju.zones");

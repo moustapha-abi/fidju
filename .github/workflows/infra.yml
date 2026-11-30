@@ -88,6 +88,53 @@ jobs:
         if: always()
         run: docker compose down -v --remove-orphans
 
+  # Sauvegarde et restauration à un instant donné par pgBackRest (L1-OPS-01) sur la pile de
+  # développement, avec des données fictives : sauvegarde complète et incrémentale, WAL, restauration
+  # à un instant visé dans un conteneur jetable (infra/scripts/tester-restauration-pgbackrest.sh).
+  # Seul PostgreSQL démarre.
+  sauvegarde-pgbackrest:
+    name: Sauvegarde et restauration pgBackRest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: infra
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Contrôler les scripts
+        run: shellcheck -x recette/postgres/*.sh recette/postgres/initdb/*.sh scripts/tester-restauration-pgbackrest.sh
+
+      - name: Tirer l'image PostgreSQL
+        timeout-minutes: 10
+        run: docker compose pull --quiet postgres
+
+      # Phrase de chiffrement jetable, propre à cette exécution, dans infra/.env (ignoré par git) :
+      # elle prime sur la valeur de développement publique de pgbackrest.env.example.
+      - name: Phrase de chiffrement d'essai
+        run: |
+          phrase="$(openssl rand -hex 32)"
+          echo "::add-mask::$phrase"
+          printf 'FIDJU_BACKUP_CIPHER_PASS=%s\n' "$phrase" > .env
+
+      - name: Tester la sauvegarde et la restauration
+        timeout-minutes: 15
+        run: scripts/tester-restauration-pgbackrest.sh
+
+      - name: Journaux de PostgreSQL
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --timestamps --tail 200 postgres postgres-depot
+
+      - name: Arrêter la pile
+        if: always()
+        run: docker compose down -v --remove-orphans
+
   # Pile de recette (infra/recette) : fichiers, royaume, épinglage des images, puis démarrage du
   # frontal, du back-office, du cœur, de Keycloak et de PostgreSQL avec des secrets jetables.
   # FIDJU_DOMAIN=localhost : certificat de l'autorité interne de Caddy, aucun appel à Let's Encrypt.
@@ -117,7 +164,9 @@ jobs:
       - name: Contrôler les fichiers
         run: |
           shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh \
-            infra/recette/images/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh
+            infra/recette/images/*.sh infra/recette/apk/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh
+          # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 10 ou 14 (le mot de passe d'origine est détruit).
+          grep -Eq '^\$2a\$(10|14)\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
           infra/scripts/controler-royaume-recette.sh
           # Commande imposée de la clé de déploiement : opérations acceptées et refusées (C34).
           infra/scripts/tester-fidju-deploiement.sh
@@ -170,6 +219,24 @@ jobs:
           done
           echo "FIDJU_SECRETS_DIR=${secrets_dir}" >> "$GITHUB_ENV"
           export FIDJU_SECRETS_DIR="$secrets_dir"
+          # Page des APK de recette (L1-OPS-02a, partie 2) : fausse version publiée (deux « APK »
+          # factices, index et empreintes par generer-index.sh), lien « courant » comme sur le
+          # serveur, et mot de passe d'essai jetable dont l'empreinte bcrypt est faite par Caddy.
+          apk_dir="${RUNNER_TEMP}/apk"
+          mkdir -p "$apk_dir/versions/1-000000000000"
+          for app in passager chauffeur; do
+            { printf 'PK\003\004'; head -c 300000 /dev/urandom; } > "$apk_dir/versions/1-000000000000/fidju-${app}-recette.apk"
+          done
+          infra/recette/apk/generer-index.sh "$apk_dir/versions/1-000000000000" "$GITHUB_SHA" 2026-11-28T09:00:00Z 1
+          ln -s versions/1-000000000000 "$apk_dir/courant"
+          echo "FIDJU_APK_DIR=${apk_dir}" >> "$GITHUB_ENV"
+          export FIDJU_APK_DIR="$apk_dir"
+          mot_de_passe_apk="$(openssl rand -hex 24)"
+          echo "::add-mask::$mot_de_passe_apk"
+          printf '%s' "$mot_de_passe_apk" > "${RUNNER_TEMP}/apk-mot-de-passe"
+          image_caddy="$(docker compose config --images | grep '^caddy:')"
+          docker run --rm "$image_caddy" caddy hash-password --algorithm bcrypt --bcrypt-cost 10 --plaintext "$mot_de_passe_apk" | tr -d '\n' > "$secrets_dir/apk_basic_auth_hash"
+          chmod 0444 "$secrets_dir/apk_basic_auth_hash"
           docker compose config --quiet
           # Variables obligatoires sans valeur par défaut (R14) : sans elles, configuration refusée.
           if env -u FIDJU_CORE_IMAGE docker compose config --quiet 2>/dev/null; then
@@ -181,6 +248,41 @@ jobs:
             jq -e '[.services | to_entries[] | .key as $s | (.value.ports // [])[]
                     | select(.host_ip != "127.0.0.1" and ($s != "frontal" or ((.published | tostring) | IN("80", "443") | not)))]
                    | length == 0'
+
+      # Extension de sauvegarde pgBackRest (L1-OPS-01), préparée mais non activée : les fichiers
+      # s'assemblent, la durée de conservation est obligatoire, la variante S3 exige ses réglages,
+      # l'extension ne publie aucun port et ses images portent une empreinte. Valeurs d'essai sans
+      # secret : les fichiers secrets ne sont lus qu'au démarrage, ce que ce contrôle ne fait pas.
+      - name: Valider l'extension de sauvegarde (pgBackRest)
+        run: |
+          cd infra/recette
+          sauvegarde=(-f compose.yaml -f compose.sauvegarde.yaml)
+          if env -u FIDJU_BACKUP_RETENTION_DAYS docker compose "${sauvegarde[@]}" config --quiet 2>/dev/null; then
+            echo "FIDJU_BACKUP_RETENTION_DAYS devrait être obligatoire." >&2
+            exit 1
+          fi
+          export FIDJU_BACKUP_RETENTION_DAYS=30
+          docker compose "${sauvegarde[@]}" config --quiet
+          if docker compose "${sauvegarde[@]}" -f compose.sauvegarde-s3.yaml config --quiet 2>/dev/null; then
+            echo "Les réglages S3 devraient être obligatoires avec compose.sauvegarde-s3.yaml." >&2
+            exit 1
+          fi
+          FIDJU_BACKUP_S3_ENDPOINT=essai.invalide FIDJU_BACKUP_S3_REGION=essai FIDJU_BACKUP_S3_BUCKET=essai \
+            docker compose "${sauvegarde[@]}" -f compose.sauvegarde-s3.yaml config --quiet
+          ports='[.services[] | (.ports // []) | length] | add'
+          test "$(docker compose -f compose.yaml config --format json | jq "$ports")" = \
+            "$(docker compose "${sauvegarde[@]}" config --format json | jq "$ports")"
+          # Sans S3, les conteneurs de restauration (qui déchiffrent une copie de la base) n'ont aucun réseau ;
+          # avec S3, ils rejoignent `sortant` seulement.
+          docker compose "${sauvegarde[@]}" --profile '*' config --format json |
+            jq -e '[.services["postgres-restauration"], .services["postgres-reprise"]] | all(.network_mode == "none" and (.networks // {} | length == 0))' >/dev/null
+          FIDJU_BACKUP_S3_ENDPOINT=essai.invalide FIDJU_BACKUP_S3_REGION=essai FIDJU_BACKUP_S3_BUCKET=essai \
+            docker compose "${sauvegarde[@]}" -f compose.sauvegarde-s3.yaml --profile '*' config --format json |
+            jq -e '[.services["postgres-restauration"], .services["postgres-reprise"]] | all(.network_mode == null and ((.networks // {}) | keys) == ["sortant"])' >/dev/null
+          if grep -E '^\s+image:' compose.sauvegarde.yaml | grep -v '@sha256:'; then
+            echo "Image sans empreinte dans compose.sauvegarde.yaml." >&2
+            exit 1
+          fi
 
       - name: Construire les images du cœur et du back-office
         run: |
@@ -237,6 +339,22 @@ jobs:
           # (C68, revue de la PR #101 ; remarque Codex) : attendus avant tout contrôle du client.
           infra/scripts/attendre-reglages-keycloak.sh | tee "$RUNNER_TEMP/controles/reglages-1.log"
           infra/recette/verifier.sh https://localhost --insecure --journal-compose | tee "$RUNNER_TEMP/controles/verifier-1.log"
+          # Page protégée des APK de recette : 401 sans mot de passe, fichiers, type, empreintes,
+          # lecture seule, pas de listage, Authorization masqué dans le journal.
+          infra/recette/apk/verifier-apk.sh https://localhost --insecure --journal-compose < "$RUNNER_TEMP/apk-mot-de-passe" |
+            tee "$RUNNER_TEMP/controles/verifier-apk.log"
+          # Changement du mot de passe sur la pile démarrée : seconde empreinte écrite sur place,
+          # SIGUSR1 au frontal (confirmé au journal), ancien mot de passe 401, nouveau 200.
+          nouveau_mdp="$(openssl rand -hex 24)"
+          echo "::add-mask::$nouveau_mdp"
+          nouvelle_empreinte="$(docker run --rm "$(docker compose config --images | grep '^caddy:')" caddy hash-password --algorithm bcrypt --bcrypt-cost 10 --plaintext "$nouveau_mdp" | tr -d '\n')"
+          printf '%s\n%s\n' "$nouvelle_empreinte" "$(cat "$RUNNER_TEMP/apk-mot-de-passe")" |
+            FIDJU_SECRET_APK="$FIDJU_SECRETS_DIR/apk_basic_auth_hash" FIDJU_PROJET="$PWD/infra/recette" \
+              infra/recette/apk/changer-mot-de-passe.sh https://localhost --insecure | tee "$RUNNER_TEMP/controles/changer-mot-de-passe.log"
+          printf 'user = "testeur:%s"\n' "$nouveau_mdp" > "$RUNNER_TEMP/apk-nouveau.curl"
+          code="$(curl --silent --insecure --output /dev/null --write-out '%{http_code}' --config "$RUNNER_TEMP/apk-nouveau.curl" https://localhost/apk/)"
+          [ "$code" = 200 ] || { echo "Nouveau mot de passe : $code (200 attendu)." >&2; exit 1; }
+          echo "Nouveau mot de passe : 200."
           # Console d'administration Keycloak par 127.0.0.1:8180 (adresse du tunnel SSH) : connexion
           # de bout en bout avec le compte d'amorçage (flux PKCE de la console, OTP exigé et enrôlé,
           # jeton, API), puis réglages du royaume master : OTP requis dans les flux, blocage après
@@ -247,6 +365,11 @@ jobs:
           # existant (redéploiement) sans erreur.
           test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq postgres-roles)")" = 0
           docker compose run --rm --no-deps postgres-roles
+          # Journal du serveur PostgreSQL (L1-RID-05) : log_error_verbosity = terse, aucune ligne
+          # DETAIL ni valeur d'une ligne refusée. Lancé deux fois sur le même conteneur : le second
+          # passage ne doit pas être gêné par les lignes du premier.
+          infra/scripts/verifier-journal-postgres.sh | tee "$RUNNER_TEMP/controles/journal-postgres-1.log"
+          infra/scripts/verifier-journal-postgres.sh | tee "$RUNNER_TEMP/controles/journal-postgres-2.log"
 
       # Client fidju-backoffice et double facteur du royaume fidju (L1-ACC-02, ADR 0020), réglés par
       # keycloak/demarrer.sh à chaque démarrage. Trois démarrages : base neuve (étape précédente),

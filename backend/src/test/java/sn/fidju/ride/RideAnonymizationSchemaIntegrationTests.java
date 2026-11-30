@@ -17,7 +17,8 @@ import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 
 /**
- * Migration V37 (marqueur et garde de l'anonymisation des courses, L1-RID-05 partie 1) : contraintes et déclencheur
+ * Migration V37 (marqueur et garde de l'anonymisation des courses, L1-RID-05 partie 1, et leur forme complète par V38,
+ * partie 3, voir {@link RideAnonymizationPlacesSchemaIntegrationTests}) : contraintes et déclencheur
  * de la table {@code rides}, éprouvés en SQL sous le rôle d'exécution {@code fidju_app} et sous le propriétaire du
  * schéma {@code fidju_migration}, sans passer par le service.
  *
@@ -173,7 +174,8 @@ class RideAnonymizationSchemaIntegrationTests {
         UUID id = insert(RideRow.operator());
         assertThat(jdbc.update(
                         "UPDATE fidju.rides SET customer_phone = NULL, customer_name = NULL, customer_language = NULL,"
-                                + " driver_note = NULL, anonymized_at = now(), revision = revision + 1 WHERE id = ?",
+                                + " driver_note = NULL, pickup_point = NULL, dropoff_point = NULL, anonymized_at = now(),"
+                                + " revision = revision + 1 WHERE id = ?",
                         id))
                 .isEqualTo(1);
         // Un second effacement identique (mêmes valeurs, même marqueur) ne change rien et n'est pas refusé.
@@ -205,11 +207,12 @@ class RideAnonymizationSchemaIntegrationTests {
                         + " customer_name, customer_language, price_estimate_id, driver_note, pickup_landmark_id,"
                         + " dropoff_landmark_id, created_at, anonymized_at)"
                         + " VALUES (?, 'OPERATEUR', 'TERMINEE', 2, 2,"
-                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
+                        + " CASE WHEN ? THEN ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography END,"
                         + " CASE WHEN ? THEN ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography END, ?, 500, 0, 500,"
                         + " 'CASH', ?, ?, ?, ?, ?, ?, ?, now() - interval '1 day',"
                         + " CASE ? WHEN 1 THEN now() WHEN 2 THEN now() - interval '2 days' END)",
                 id,
+                ride.pickup,
                 ride.dropoff,
                 fare,
                 ride.phone,
@@ -232,6 +235,7 @@ class RideAnonymizationSchemaIntegrationTests {
         UUID pickupLandmark;
         UUID dropoffLandmark;
         boolean estimate = true;
+        boolean pickup = true;
         boolean dropoff = true;
         /** 0 : non anonymisée, 1 : anonymisée après la création, 2 : anonymisée avant la création. */
         int anonymization;
@@ -280,13 +284,18 @@ class RideAnonymizationSchemaIntegrationTests {
             return this;
         }
 
+        /** Course anonymisée après sa création : départ et arrivée déjà effacés (V38), le reste au choix du test. */
         RideRow anonymized() {
             anonymization = 1;
+            pickup = false;
+            dropoff = false;
             return this;
         }
 
         RideRow anonymizedBeforeCreation() {
             anonymization = 2;
+            pickup = false;
+            dropoff = false;
             return this;
         }
     }

@@ -88,7 +88,7 @@ class LafricaMobileSmsEnvironmentTests {
             assertThat(properties.password()).isEqualTo(PASSWORD);
             assertThat(properties.sender()).isEqualTo("Fidju");
             assertThat(properties.connectTimeout()).isEqualTo(Duration.ofSeconds(3));
-            assertThat(properties.readTimeout()).isEqualTo(Duration.ofSeconds(10));
+            assertThat(properties.readTimeout()).isEqualTo(Duration.ofSeconds(8));
         });
     }
 
@@ -98,7 +98,7 @@ class LafricaMobileSmsEnvironmentTests {
             assertThat(context).hasNotFailed();
             LafricaMobileProperties properties = context.getBean(LafricaMobileProperties.class);
             assertThat(properties.connectTimeout()).isEqualTo(Duration.ofSeconds(2));
-            assertThat(properties.readTimeout()).isEqualTo(Duration.ofSeconds(10));
+            assertThat(properties.readTimeout()).isEqualTo(Duration.ofSeconds(8));
         });
     }
 

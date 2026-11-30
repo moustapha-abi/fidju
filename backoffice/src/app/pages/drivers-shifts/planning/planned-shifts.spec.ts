@@ -9,6 +9,7 @@ import { provideRouter } from '@angular/router';
 
 import { driver, plannedShift } from '../../../../testing/driver-fixtures';
 import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth';
+import { expectBackHome, expectNoBackHome } from '../../../../testing/back-home';
 import { problem, vehicle } from '../../../../testing/fleet-fixtures';
 import { PlannedShift } from '../../../api/driver.models';
 import { BackofficeRole } from '../../../auth/roles';
@@ -367,6 +368,33 @@ describe('Planning des services', () => {
       expect(rows()).toHaveLength(2);
       expect(root.querySelector('.more')).toBeNull();
     });
+
+    it.each([
+      [403, false, true],
+      [401, true, false],
+      [500, true, false],
+    ])(
+      'un refus de la page suivante du planning (%i) : « Afficher plus » visible = %s, « Retour à l’accueil » = %s',
+      async (status, moreVisible, backHome) => {
+        await render([UPCOMING], 'curseur-2');
+        button('Afficher plus').click();
+        await settle();
+        expectList().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(rows()).toHaveLength(1);
+        expect(root.textContent?.includes('Afficher plus')).toBe(moreVisible);
+        if (backHome) {
+          expectBackHome(root);
+          expect(root.textContent).not.toContain('Réessayer');
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
 
     it('signale un échec de lecture et permet de réessayer', async () => {
       auth = new FakeAuthService(['ADMIN']);

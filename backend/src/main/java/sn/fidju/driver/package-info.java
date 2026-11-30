@@ -16,6 +16,11 @@
  * module Comptes (compte chauffeur, sinon {@code 404} ; désactivé, {@code 409 DRIVER_NOT_AVAILABLE}), qui fournit aussi
  * les noms du chauffeur et de l'auteur des vues du back-office (issue #149).
  *
+ * <p>L1-SAF-02, partie 1 : note moyenne du chauffeur ({@code Driver.averageRating} de {@code listDrivers}, ADR 0033).
+ * Le module applique la fenêtre (12 mois glissants), le seuil (5 notes) et l'arrondi entier ({@code DriverRatingRules})
+ * au nombre et à la somme des notes que lui rend la SPI {@link sn.fidju.driver.DriverRatingProvider}, implémentée par
+ * le module {@code safety}. Fenêtre et seuil : {@code fidju.driver.rating.*} ({@link sn.fidju.driver.DriverRatingPolicy}).
+ *
  * <p>L1-DRV-02, partie 1 : remise de caisse créée par le système à la fermeture du service, dans la transaction de
  * {@code closeShift} et sous le verrou du service, une par service, même sans course payée en espèces (ADR 0012 ; table
  * {@code cash_handovers}, migration V23) ; son identifiant est renvoyé dans {@code ShiftSummary.cashHandoverId}.

@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +29,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import sn.fidju.account.DirectoryUser;
+import sn.fidju.account.RideRealtimeAccess;
 import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
 import sn.fidju.account.security.ProblemResponses.TabletRefusal;
@@ -78,6 +80,18 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * compris celles du document pas encore servies, est refusée ({@code FORBIDDEN}). L'abonnement du support est
  * journalisé (section 4).
  *
+ * <p>Destination d'une course, {@code /topic/rides/{rideId}/driver-position} (section 3.5) : l'autorisation dépend de
+ * la course en base, lue à chaque {@code SUBSCRIBE} par la SPI {@link RideRealtimeAccess} (module {@code ride}, jamais
+ * ses classes internes). {@code PASSENGER} : seulement le passager de la course, et seulement tant qu'elle est
+ * {@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE} ; {@code OPERATOR}, {@code FLEET_MANAGER} et
+ * {@code SUPPORT} : toute course existante ; {@code DRIVER} et {@code ADMIN} : jamais. Course inconnue, identifiant mal
+ * formé, course d'autrui ou hors statut : le même refus {@code FORBIDDEN}, qui ne dit rien de l'existence de la course.
+ *
+ * <p>Destination {@code /topic/rides/{rideId}/status} (section 3.4), vue du back-office seule : {@code OPERATOR},
+ * {@code FLEET_MANAGER} et {@code SUPPORT} sur toute course existante ; {@code PASSENGER}, {@code DRIVER} (leurs vues
+ * filtrées ne sont pas encore construites) et {@code ADMIN} : jamais. Course inconnue ou identifiant mal formé :
+ * {@code FORBIDDEN}. L'abonnement du support est journalisé (compte et course).
+ *
  * <p><strong>{@code SEND}</strong> et toute autre trame d'un client ({@code ACK}, {@code NACK}, transactions) :
  * {@code FORBIDDEN}. {@code UNSUBSCRIBE}, {@code DISCONNECT} et battements de cœur passent.
  *
@@ -120,6 +134,26 @@ final class StompAccessInterceptor implements ChannelInterceptor {
             FLEET_POSITIONS, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN),
             ALERTS, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN));
 
+    /**
+     * Position du chauffeur d'une course pour le passager et le back-office ({@code websocket.md}, section 3.5) : seule
+     * destination dont l'autorisation dépend du statut de la course. Correspondance exacte, identifiant en UUID.
+     */
+    private static final Pattern DRIVER_POSITION = Pattern.compile(
+            "/topic/rides/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/driver-position");
+
+    /**
+     * Statut d'une course ({@code websocket.md}, section 3.4). Correspondance exacte, identifiant en UUID minuscule
+     * (forme rendue par {@code getRide}) : une forme en majuscules est refusée, car le courtier ne la rattacherait pas
+     * à la destination publiée. Servie pour le seul back-office dans cette partie : voir
+     * {@link #subscribeToRideStatus}.
+     */
+    private static final Pattern RIDE_STATUS = Pattern.compile(
+            "/topic/rides/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/status");
+
+    /** Rôles du back-office qui suivent toute course sur les destinations de course (section 4). */
+    private static final Set<Role> DRIVER_POSITION_STAFF =
+            EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT);
+
     /** Attribut de session posé au {@code CONNECT} admis : l'authentification du jeton. */
     static final String AUTHENTICATION_ATTRIBUTE = StompAccessInterceptor.class.getName() + ".authentication";
 
@@ -134,6 +168,7 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     private final UserDirectory users;
     private final Clock clock;
     private final StompSessions sessions;
+    private final RideRealtimeAccess rides;
 
     StompAccessInterceptor(
             JwtDecoder decoder,
@@ -141,13 +176,15 @@ final class StompAccessInterceptor implements ChannelInterceptor {
             TabletEntryControls tablets,
             UserDirectory users,
             Clock clock,
-            StompSessions sessions) {
+            StompSessions sessions,
+            RideRealtimeAccess rides) {
         this.decoder = decoder;
         this.authentications = authentications;
         this.tablets = tablets;
         this.users = users;
         this.clock = clock;
         this.sessions = sessions;
+        this.rides = rides;
     }
 
     @Override
@@ -320,14 +357,61 @@ final class StompAccessInterceptor implements ChannelInterceptor {
             throw refusal(Code.ACCOUNT_DISABLED, "compte désactivé", headers, userId);
         }
         String destination = SimpMessageHeaderAccessor.getDestination(headers);
-        Set<Role> allowed = destination == null ? null : SUBSCRIBERS.get(destination);
         Set<Role> roles = roles(authentication);
+        Matcher driverPosition = destination == null ? null : DRIVER_POSITION.matcher(destination);
+        if (driverPosition != null && driverPosition.matches()) {
+            subscribeToDriverPosition(headers, userId, roles, UUID.fromString(driverPosition.group(1)));
+            return;
+        }
+        Matcher rideStatus = destination == null ? null : RIDE_STATUS.matcher(destination);
+        if (rideStatus != null && rideStatus.matches()) {
+            subscribeToRideStatus(headers, userId, roles, UUID.fromString(rideStatus.group(1)));
+            return;
+        }
+        Set<Role> allowed = destination == null ? null : SUBSCRIBERS.get(destination);
         if (allowed == null || roles.stream().noneMatch(allowed::contains)) {
             throw refusal(Code.FORBIDDEN, "abonnement non autorisé", headers, userId);
         }
         if (roles.contains(Role.SUPPORT)) {
             // Accès du support aux trajets des passagers, journalisé y compris par abonnement (section 4).
             LOG.info("Abonnement du support {} à {}.", userId, destination);
+        }
+    }
+
+    /**
+     * Abonnement à {@code /topic/rides/{rideId}/driver-position} : l'état de la course est relu en base à chaque
+     * trame. Le passager n'est admis que pour sa course et dans les statuts {@code ACCEPTEE}, {@code SUR_PLACE} et
+     * {@code EN_COURSE} ; le personnel du back-office, pour toute course existante ; les autres rôles, jamais.
+     */
+    private void subscribeToDriverPosition(MessageHeaders headers, UUID userId, Set<Role> roles, UUID rideId) {
+        boolean passenger = roles.contains(Role.PASSENGER) && rides.passengerMayFollowDriver(userId, rideId);
+        boolean staff = roles.stream().anyMatch(DRIVER_POSITION_STAFF::contains) && rides.rideExists(rideId);
+        if (!passenger && !staff) {
+            throw refusal(Code.FORBIDDEN, "abonnement non autorisé", headers, userId);
+        }
+        if (roles.contains(Role.SUPPORT)) {
+            // Accès du support aux trajets des passagers, journalisé y compris par abonnement (section 4).
+            LOG.info("Abonnement du support {} à la position du chauffeur de la course {}.", userId, rideId);
+        }
+    }
+
+    /**
+     * Abonnement à {@code /topic/rides/{rideId}/status} ({@code websocket.md}, sections 3.4 et 4), vue du back-office
+     * seule dans cette partie : {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT}, pour toute course
+     * existante. {@code ADMIN} n'y est jamais admis (il ne lit pas {@code getRide}, ADR 0048). {@code PASSENGER} et
+     * {@code DRIVER} sont refusés <strong>pour l'instant</strong> : leurs vues filtrées (minimisation de la section
+     * 3.4, identifiant du compte passager masqué au chauffeur, ADR 0069) viendront avec le premier écran mobile qui
+     * les consomme ; tant qu'elles n'existent pas, aucun message n'est remis à une session passager ou chauffeur.
+     * Course inconnue et identifiant mal formé : le même refus {@code FORBIDDEN}.
+     */
+    private void subscribeToRideStatus(MessageHeaders headers, UUID userId, Set<Role> roles, UUID rideId) {
+        boolean staff = roles.stream().anyMatch(DRIVER_POSITION_STAFF::contains) && rides.rideExists(rideId);
+        if (!staff) {
+            throw refusal(Code.FORBIDDEN, "abonnement non autorisé", headers, userId);
+        }
+        if (roles.contains(Role.SUPPORT)) {
+            // Accès du support aux trajets des passagers, journalisé y compris par abonnement (section 4).
+            LOG.info("Abonnement du support {} au statut de la course {}.", userId, rideId);
         }
     }
 

@@ -17,6 +17,8 @@
     "vehiclesTablets": "Véhicules et tablettes",
     "pricingZones": "Tarifs et zones",
     "dispatchSettings": "Réglages d'attribution",
+    "paymentSettings": "Paramètres de paiement",
+    "safetySettings": "Paramètres d'escalade des alertes",
     "support": "Support",
     "accounts": "Comptes"
   },
@@ -41,7 +43,8 @@
     },
     "signedOut": {
       "title": "Vous êtes déconnecté",
-      "message": "La session du back-office est fermée sur ce navigateur."
+      "message": "La session du back-office est fermée sur ce navigateur.",
+      "idleMessage": "Vous avez été déconnecté après 30 minutes sans activité. Les saisies en cours n'ont pas été conservées. Reconnectez-vous pour continuer."
     },
     "disabled": {
       "title": "Compte désactivé",
@@ -616,6 +619,103 @@
       "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
     }
   },
+  "safetySettings": {
+    "intro": "Délai sans accusé de réception et numéros qui reçoivent le SMS d'escalade quand une alerte du bouton d'alerte n'est pas prise en compte. Seul l'administrateur les saisit ; aucune valeur n'est fixée d'avance.",
+    "loading": "Chargement des paramètres…",
+    "readOnly": "Lecture seule\u00a0: seul l'administrateur modifie ces paramètres.",
+    "current": {
+      "title": "Paramètres en vigueur",
+      "timeout": "Délai sans accusé de réception",
+      "phones": "Numéros destinataires du SMS",
+      "seconds": "{{value}} s"
+    },
+    "notSet": {
+      "title": "Paramètres jamais saisis",
+      "text": "Aucun paramètre d'escalade n'a encore été saisi. Tant qu'ils ne le sont pas, aucun SMS d'escalade n'est envoyé : l'alerte est créée et affichée au back-office comme d'habitude, mais personne n'est prévenu par SMS si elle reste sans accusé de réception."
+    },
+    "form": {
+      "titleFirst": "Saisir les paramètres",
+      "title": "Modifier les paramètres",
+      "format": "Délai : nombre entier de secondes, au moins 1, sans décimale ni espace. Numéros : de 1 à 3, sans doublon, chacun avec l'indicatif +221 suivi de 9 chiffres. Le délai et les numéros sont enregistrés ensemble.",
+      "timeout": "Délai sans accusé de réception, en secondes",
+      "timeoutHelp": "Temps écoulé sans accusé de réception au bout duquel le SMS d'escalade part.",
+      "phones": "Numéros destinataires du SMS d'escalade",
+      "phonesHelp": "De 1 à 3 numéros, sans doublon. Saisissez les 9 chiffres, sans l'indicatif {{prefix}}.",
+      "phoneN": "Numéro {{n}}",
+      "removePhone": "Retirer",
+      "removePhoneN": "Retirer le numéro {{n}}",
+      "addPhone": "Ajouter un numéro",
+      "maxPhones": "3 numéros au plus : retirez-en un pour en ajouter un autre.",
+      "duplicate": "Ce numéro figure déjà plus haut dans la liste. Chaque numéro n'y figure qu'une fois.",
+      "effect": "Le nouveau délai s'applique aux alertes créées après l'enregistrement : l'échéance d'une alerte est fixée à sa création. Le SMS part vers les numéros en vigueur au moment de l'envoi : un numéro retiré avant l'échéance ne le reçoit pas, un numéro ajouté le reçoit.",
+      "submit": "Enregistrer les paramètres",
+      "emptyHint": "Renseignez le délai et au moins un numéro valide pour pouvoir enregistrer.",
+      "unchangedHint": "Modifiez le délai ou les numéros pour pouvoir enregistrer.",
+      "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez.",
+      "serverRefusedPhones": "Le serveur a refusé la liste de numéros. Vérifiez-la, puis réessayez."
+    },
+    "notice": {
+      "saved": "Paramètres enregistrés. Le nouveau délai s'applique aux alertes créées à partir de maintenant ; les alertes déjà créées gardent leur échéance. Le SMS part vers les numéros en vigueur au moment de l'envoi.",
+      "replayed": "Cette saisie avait déjà été enregistrée. Les paramètres en vigueur ont été relus : vérifiez-les ci-dessous."
+    },
+    "errors": {
+      "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
+    }
+  },
+  "paymentSettings": {
+    "intro": "Le délai d'attente du paiement mobile après la fin d'une course, et la durée pendant laquelle une course impayée reste dans «\u00a0Courses non payées\u00a0». Seul l'administrateur les modifie.",
+    "loading": "Chargement des paramètres…",
+    "current": {
+      "title": "Paramètres en vigueur",
+      "timeout": "Délai d'attente du paiement mobile",
+      "listingDays": "Durée de séjour dans «\u00a0Courses non payées\u00a0»",
+      "notEntered": "Non saisi",
+      "seconds": "{{value}}\u00a0s",
+      "days": "{{value}}\u00a0jours",
+      "day": "{{value}}\u00a0jour",
+      "differs": "Durée différente de celle annoncée par la politique de confidentialité publiée ({{published}}\u00a0jours)."
+    },
+    "notSet": {
+      "title": "Délai d'attente jamais saisi",
+      "text": "Tant qu'il n'est pas saisi, une course payée en mobile n'a pas d'échéance de paiement\u00a0: elle n'est jamais comptée en retard dans «\u00a0Courses non payées\u00a0» et le chauffeur ne reçoit pas l'invitation à encaisser en espèces. Le délai ne s'applique qu'aux courses terminées après sa saisie, et une fois saisi il ne peut plus être effacé."
+    },
+    "readOnly": "Lecture seule\u00a0: seul l'administrateur modifie ces paramètres.",
+    "form": {
+      "titleFirst": "Saisir le délai d'attente",
+      "title": "Modifier les paramètres",
+      "timeout": "Délai d'attente du paiement mobile, en secondes",
+      "timeoutHelpFirst": "Obligatoire. Aucune valeur n'est proposée\u00a0: elle est choisie par le titulaire.",
+      "timeoutHelp": "Obligatoire à chaque enregistrement. Compté à partir de la fin de la course.",
+      "listingDays": "Durée de séjour, en jours",
+      "listingDaysHelp": "De 1 à {{max}}\u00a0jours, comptés depuis la fin de la course. La politique de confidentialité publiée annonce {{published}}\u00a0jours.",
+      "format": "Nombres entiers, sans décimale ni espace. Les deux valeurs sont enregistrées ensemble.",
+      "effect": "Le délai s'applique aux courses qui passent à «\u00a0terminée\u00a0» après l'enregistrement\u00a0; la durée de séjour s'applique dès l'enregistrement, à toutes les courses impayées.",
+      "submit": "Enregistrer les paramètres",
+      "emptyHint": "Renseignez les deux valeurs pour pouvoir enregistrer.",
+      "unchangedHint": "Modifiez au moins une valeur pour pouvoir enregistrer.",
+      "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez."
+    },
+    "confirm": {
+      "title": "Confirmer une durée de séjour de {{days}}\u00a0jours",
+      "published": "La politique de confidentialité publiée annonce {{published}}\u00a0jours.",
+      "longer": "La durée en vigueur passe de {{current}} à {{days}}\u00a0jours\u00a0: des courses déjà sorties de la liste «\u00a0Courses non payées\u00a0» y réapparaissent dès l'enregistrement. Leurs points de départ et d'arrivée précis et le numéro du client redeviennent visibles de l'opérateur, du gestionnaire de flotte, du support et de l'administrateur.",
+      "shorter": "La durée en vigueur passe de {{current}} à {{days}}\u00a0jours\u00a0: des courses encore dans la liste «\u00a0Courses non payées\u00a0» en sortent dès l'enregistrement.",
+      "policy": "Ne confirmez que si la politique de confidentialité et le registre des traitements ont déjà été mis à jour pour {{days}}\u00a0jours.",
+      "titleOne": "Confirmer une durée de séjour de {{days}}\u00a0jour",
+      "longerOne": "La durée en vigueur passe de {{current}} à {{days}}\u00a0jour\u00a0: des courses déjà sorties de la liste «\u00a0Courses non payées\u00a0» y réapparaissent dès l'enregistrement. Leurs points de départ et d'arrivée précis et le numéro du client redeviennent visibles de l'opérateur, du gestionnaire de flotte, du support et de l'administrateur.",
+      "shorterOne": "La durée en vigueur passe de {{current}} à {{days}}\u00a0jour\u00a0: des courses encore dans la liste «\u00a0Courses non payées\u00a0» en sortent dès l'enregistrement.",
+      "policyOne": "Ne confirmez que si la politique de confidentialité et le registre des traitements ont déjà été mis à jour pour {{days}}\u00a0jour.",
+      "back": "Revenir à la saisie",
+      "submit": "Confirmer et enregistrer"
+    },
+    "notice": {
+      "saved": "Paramètres enregistrés.",
+      "replayed": "Cette saisie avait déjà été enregistrée. Les paramètres en vigueur ont été relus\u00a0: vérifiez-les ci-dessus."
+    },
+    "errors": {
+      "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
+    }
+  },
   "zones": {
     "title": "Zones",
     "intro": "La zone de service délimite les départs et arrivées des courses et sert à l'alerte de sortie de zone. Les zones interdites sont enregistrées, sans traitement pour le moment.",
@@ -1038,6 +1138,19 @@
       "label": "Détail de la course",
       "loading": "Chargement de la course…",
       "loaded": "Détail de la course affiché.",
+      "mode": {
+        "liveLabel": "En direct",
+        "live": "Le statut, le chauffeur, le véhicule et l'historique se mettent à jour dès qu'ils changent. Si la connexion est coupée, la course est relue toutes les {{seconds}} secondes.",
+        "pendingLabel": "Connexion au direct…",
+        "fallbackLabel": "Relecture toutes les {{seconds}} s",
+        "fallback": "Le direct est indisponible : la course est relue toutes les {{seconds}} secondes.",
+        "announceLive": "Mises à jour en direct rétablies : la course se met à jour dès qu'elle change.",
+        "announceFallback": "Mises à jour en direct interrompues : la course est relue toutes les {{seconds}} secondes."
+      },
+      "announce": {
+        "status": "Statut de la course modifié : {{status}}."
+      },
+      "refreshFailed": "La dernière relecture a échoué : la course affichée peut ne plus être à jour.",
       "notFound": "Cette course est introuvable. Fermez le volet, puis actualisez la liste.",
       "cancellation": "Annulation",
       "reason": "Motif",
@@ -1220,11 +1333,17 @@
     }
   },
   "unassigned": {
-    "intro": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente\u00a0: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar. La liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0».",
-    "introPaused": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente\u00a0: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar.",
+    "intro": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente\u00a0: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar.",
     "mode": {
+      "liveLabel": "En direct",
+      "live": "Chaque nouvelle demande s'affiche dès qu'elle arrive, et une demande attribuée ou annulée quitte la liste aussitôt. «\u00a0Actualiser\u00a0» relit la liste à tout moment. Si la connexion est coupée, la liste est relue toutes les {{seconds}}\u00a0secondes.",
+      "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
+      "pendingLabel": "Connexion au direct…",
+      "fallback": "Le direct est indisponible\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
       "pausedLabel": "Relecture automatique suspendue",
-      "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé."
+      "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
+      "announceLive": "Mises à jour en direct rétablies\u00a0: chaque changement de demande s'affiche dès qu'il a lieu.",
+      "announceFallback": "Mises à jour en direct interrompues\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes."
     },
     "title": "Demandes en attente",
     "caption": "Demandes sans chauffeur, de la plus ancienne à la plus récente",
@@ -1258,11 +1377,20 @@
       "changedNone": "Liste relue\u00a0: plus aucune demande en attente.",
       "changedOne": "Liste relue\u00a0: 1 demande en attente.",
       "changedMany": "Liste relue\u00a0: {{count}} demandes en attente.",
+      "pushedNone": "Liste mise à jour en direct\u00a0: plus aucune demande en attente.",
+      "pushedOne": "Liste mise à jour en direct\u00a0: 1 demande en attente.",
+      "pushedMany": "Liste mise à jour en direct\u00a0: {{count}} demandes en attente.",
+      "firstPageNone": "Liste resynchronisée avec le direct\u00a0: retour à la première page, plus aucune demande en attente.",
+      "firstPageOne": "Liste resynchronisée avec le direct\u00a0: retour à la première page, 1 demande en attente.",
+      "firstPageMany": "Liste resynchronisée avec le direct\u00a0: retour à la première page, {{count}} demandes en attente.",
       "morePaused": "Page suivante affichée. Relecture automatique suspendue tant que plusieurs pages sont affichées\u00a0: utilisez «\u00a0Actualiser\u00a0»."
     },
     "notice": {
       "assigned": "Course attribuée à {{driver}}. Appelez le chauffeur pour lui donner la course, puis prévenez le client. Elle apparaît dans «\u00a0Courses\u00a0» avec le statut «\u00a0Acceptée\u00a0».",
       "cancelled": "Course annulée. Elle a quitté la liste des demandes. Si ce n'est pas déjà fait, prévenez le client."
+    },
+    "cancel": {
+      "noLongerAwaiting": "Cette course n'attend plus d'attribution\u00a0: son statut est maintenant «\u00a0{{status}}\u00a0». Vérifiez le récapitulatif avant d'annuler."
     },
     "assign": {
       "title": "Attribuer la course",
@@ -1281,6 +1409,7 @@
       "confirm": "Attribuer la course",
       "rideGone": "Cette course n'attend plus d'attribution\u00a0: elle a déjà été attribuée, annulée ou modifiée entre-temps. La liste des demandes a été relue.",
       "rideNotFound": "Cette course n'existe plus. La liste des demandes a été relue.",
+      "noLongerAwaiting": "Cette course n'attend plus d'attribution\u00a0: elle vient d'être attribuée, annulée ou modifiée depuis un autre poste. Fermez ce volet\u00a0: la liste des demandes est à jour.",
       "driverGone": "Ce chauffeur n'est plus disponible\u00a0: il a pris une course ou fermé son service. La liste des chauffeurs disponibles a été relue\u00a0: choisissez-en un autre."
     }
   },
@@ -1489,6 +1618,23 @@
   },
   "liveFleet": {
     "intro": "Position et état de chaque tricycle. Choisissez un véhicule pour centrer la carte sur lui.",
+    "unassigned": {
+      "title": "Demandes sans chauffeur",
+      "loading": "Chargement des demandes…",
+      "empty": "Aucune demande en attente",
+      "countOne": "1 demande en attente",
+      "countMany": "{{count}} demandes en attente",
+      "countMore": "{{count}} demandes en attente ou plus",
+      "oldest": "La plus ancienne attend depuis {{duration}}",
+      "open": "Ouvrir les demandes sans chauffeur",
+      "paused": "La relecture des demandes est suspendue tant que l'accès à cette liste est refusé.",
+      "announce": {
+        "changedNone": "Plus aucune demande sans chauffeur en attente.",
+        "changedOne": "1 demande sans chauffeur en attente.",
+        "changedMany": "{{count}} demandes sans chauffeur en attente.",
+        "changedMore": "{{count}} demandes sans chauffeur en attente ou plus."
+      }
+    },
     "mode": {
       "liveLabel": "En direct",
       "live": "Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active, chaque sortie de zone et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes.",

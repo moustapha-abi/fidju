@@ -2,6 +2,7 @@ package sn.fidju.notification;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Locale;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -10,8 +11,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
-import org.springframework.web.client.RestClient;
 
 /**
  * Adaptateur LAfricaMobile de la passerelle SMS, actif avec {@code fidju.notification.sms.provider=lafricamobile}.
@@ -20,9 +19,10 @@ import org.springframework.web.client.RestClient;
  *
  * <p>Appels sortants (ADR 0062) : {@code https} obligatoire hors du profil {@code dev} ({@code http} refusé),
  * certificat vérifié par le magasin de confiance du JDK, aucun repli. Le client HTTP, propre à cet adaptateur, n'écrit
- * lui-même aucun journal ; celui de Spring ({@code org.springframework.web.client}, niveau {@code DEBUG}) écrit le
- * corps par son {@code toString()}, que l'adaptateur masque ({@code Payload}), et la catégorie est fixée à {@code INFO}
- * dans {@code application.yml} et {@code application-recette.yml}.
+ * lui-même aucun journal applicatif, sauf si l'on pose les propriétés JVM de débogage {@code
+ * jdk.httpclient.HttpClient.log}, {@code jdk.internal.httpclient.debug} ou {@code
+ * jdk.internal.httpclient.disableHostnameVerification}, à ne jamais poser hors du poste de développement ; le corps
+ * de la requête reste masqué par {@code Payload.toString()} par précaution.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "fidju.notification.sms", name = "provider", havingValue = "lafricamobile")
@@ -37,7 +37,7 @@ class LafricaMobileSmsConfiguration {
     SmsGateway lafricaMobileSmsGateway(LafricaMobileProperties properties, Environment environment) {
         boolean dev = environment.acceptsProfiles(Profiles.of(DEV_PROFILE));
         URI apiUri = validate(properties, dev);
-        return new LafricaMobileSmsGateway(restClient(properties), apiUri, properties);
+        return new LafricaMobileSmsGateway(httpClient(properties), apiUri, properties);
     }
 
     /**
@@ -94,13 +94,14 @@ class LafricaMobileSmsConfiguration {
     }
 
     /**
-     * Client HTTP propre à cet adaptateur, avec ses délais. Pas de redirection suivie sur un {@code POST}, aucune
-     * confiance supplémentaire accordée aux certificats.
+     * Client HTTP du JDK propre à cet adaptateur : délai de connexion borné, pas de redirection suivie sur un {@code
+     * POST}, aucune confiance supplémentaire accordée aux certificats. L'échéance de l'échange entier est tenue par
+     * {@link BoundedHttp}, non par le client.
      */
-    static RestClient restClient(LafricaMobileProperties properties) {
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout((int) properties.connectTimeout().toMillis());
-        requestFactory.setReadTimeout((int) properties.readTimeout().toMillis());
-        return RestClient.builder().requestFactory(requestFactory).build();
+    static HttpClient httpClient(LafricaMobileProperties properties) {
+        return HttpClient.newBuilder()
+                .connectTimeout(properties.connectTimeout())
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
     }
 }

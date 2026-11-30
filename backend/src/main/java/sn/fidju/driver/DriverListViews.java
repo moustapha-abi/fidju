@@ -50,8 +50,8 @@ final class DriverListViews {
 
     /**
      * Schéma {@code Driver} avec {@code averageRating} : vue du gestionnaire de flotte et de l'administrateur. La note
-     * vaut {@code null} tant que le calcul n'est pas livré (L1-SAF-02 : aucune notation n'existe, règle « {@code null}
-     * sous 5 notes » du contrat).
+     * est la moyenne des 12 mois glissants, à une décimale ({@link DriverRatings}, ADR 0033) ; {@code null} sous 5
+     * notes.
      */
     @JsonPropertyOrder({
         "id", "firstName", "lastName", "phoneNumber", "employeeNumber", "availability", "currentShiftId",

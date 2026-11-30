@@ -28,6 +28,7 @@ import sn.fidju.ride.RideQueries;
 import sn.fidju.ride.RideQueries.UnpaidRide;
 import sn.fidju.ride.RideQueries.UnpaidRideCriteria;
 import sn.fidju.ride.RideQueries.UnpaidRidePosition;
+import sn.fidju.shared.PhoneNumber;
 
 /**
  * Pagination de {@code listUnpaidRides} quand le filtre {@code overdue} écarte des courses après leur lecture : lectures
@@ -72,7 +73,7 @@ class UnpaidRideServiceTests {
                 shifts,
                 noPayment,
                 CLOCK,
-                new UnpaidRideListingProperties(90),
+                UnpaidRideListingBoundTests.listingDays(90),
                 mock(PaymentDiscrepancyReadTrace.class));
     }
 
@@ -179,6 +180,11 @@ class UnpaidRideServiceTests {
 
         @Override
         public Optional<RideParties> findParties(UUID rideId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<PhoneNumber> findOperatorCustomerPhone(UUID rideId) {
             throw new UnsupportedOperationException();
         }
 

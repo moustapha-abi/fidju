@@ -1,6 +1,7 @@
 package sn.fidju.ride;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
@@ -20,14 +21,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import sn.fidju.ride.RideViews.RideEventPage;
-import sn.fidju.ride.RideViews.RidePage;
-import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.GeoPoint;
+import sn.fidju.shared.PassengerAccountMask;
 
 /**
- * Routes des courses (tag {@code ride} du contrat) réalisées : {@code createHailedRide}, {@code createOperatorRide},
+ * Routes des courses (tag {@code ride} du contrat) réalisées : {@code createHailedRide}, {@code createPassengerRide},
+ * {@code createOperatorRide},
  * {@code cancelRide}, {@code markRideArrived}, {@code startRide}, {@code setRideDropoff}, {@code completeRide}, {@code getRide},
  * {@code listRideEvents} et {@code listRides}. Les rôles reprennent l'extension {@code x-roles} de chaque opération ;
  * ils sont aussi vérifiés par le filtre de sécurité, avant toute lecture de la requête
@@ -35,7 +35,7 @@ import sn.fidju.shared.GeoPoint;
  * l'annulation et des transitions du chauffeur sont rendues, et mémorisées avec la clé d'idempotence quand elle est
  * fournie, par {@link RideIdempotency}.
  *
- * <p>{@code Idempotency-Key} est obligatoire sur {@code createHailedRide}, {@code markRideArrived},
+ * <p>{@code Idempotency-Key} est obligatoire sur {@code createHailedRide}, {@code createPassengerRide}, {@code markRideArrived},
  * {@code startRide}, {@code setRideDropoff} et {@code completeRide} (rôle {@code DRIVER}) et sur {@code cancelRide} (paramètre
  * {@code IdempotencyKeyRequired} du contrat, quel que soit le rôle) : absent, {@code 400 IDEMPOTENCY_KEY_MISSING}. Il
  * est facultatif sur {@code createOperatorRide} (rôle {@code OPERATOR}) : absent, la requête est traitée sans rien
@@ -57,6 +57,9 @@ class RideController {
      */
     static final String DRIVER_ROLE = "hasRole('DRIVER')";
 
+    /** {@code x-roles} de {@code createPassengerRide}. */
+    static final String PASSENGER_ROLE = "hasRole('PASSENGER')";
+
     /** {@code x-roles} de {@code createOperatorRide}. */
     static final String OPERATOR_ROLE = "hasRole('OPERATOR')";
 
@@ -68,10 +71,22 @@ class RideController {
 
     private final RideService rides;
     private final RideIdempotency idempotency;
+    private final ObjectMapper mapper;
 
-    RideController(RideService rides, RideIdempotency idempotency) {
+    RideController(RideService rides, RideIdempotency idempotency, ObjectMapper mapper) {
         this.rides = rides;
         this.idempotency = idempotency;
+        this.mapper = mapper;
+    }
+
+    /**
+     * Vue de l'appelant : pour le chauffeur, la réponse sans l'identifiant du compte passager (clés absentes, ADR 0069,
+     * décision 3 ; contrat 3.15.0) ; inchangée pour le passager et le back-office. Les vues construites par
+     * {@link RideViews} ne portent déjà pas ces identifiants pour le chauffeur : ce passage retire les clés, que le
+     * format de réponse écrirait sinon à {@code null}.
+     */
+    private Object viewFor(RideReader reader, Object view) {
+        return reader.hidesPassengerAccount() ? PassengerAccountMask.applyTo(mapper.valueToTree(view)) : view;
     }
 
     /** {@code createHailedRide} : 201 et la course créée au statut {@code EN_COURSE} (schéma {@code Ride}). */
@@ -96,6 +111,31 @@ class RideController {
                         HttpStatus.CREATED.value(),
                         http.getRequestURI()),
                 () -> rides.createHailedRide(driverId, tablet, pickup, dropoff, occurredAt));
+    }
+
+    /**
+     * {@code createPassengerRide} : 201 et la course d'origine {@code APP}, passée aussitôt de {@code DEMANDEE} à
+     * {@code RECHERCHE} (schéma {@code Ride}). Le corps est contrôlé avant la clé d'idempotence, comme pour les autres
+     * créations ; l'en-tête {@code Idempotency-Key} est obligatoire (paramètre {@code IdempotencyKeyRequired}). Un refus
+     * métier, destination hors zone comprise (ADR 0061, décision 4), est mémorisé avec la clé.
+     */
+    @PostMapping("/api/v1/rides")
+    @PreAuthorize(PASSENGER_ROLE)
+    public ResponseEntity<JsonNode> createPassengerRide(
+            @RequestHeader(name = IDEMPOTENCY_KEY) UUID idempotencyKey,
+            @RequestBody PassengerRideRequest request,
+            HttpServletRequest http) {
+        RideReader reader = RideCaller.reader();
+        PassengerRideOrder order = RideRules.passengerOrder(request);
+        return idempotency.execute(
+                new RideIdempotency.Call(
+                        reader.userId(),
+                        idempotencyKey,
+                        "createPassengerRide",
+                        RideRules.fingerprint(order),
+                        HttpStatus.CREATED.value(),
+                        http.getRequestURI()),
+                () -> rides.createPassengerRide(reader.userId(), reader, order));
     }
 
     /**
@@ -149,8 +189,9 @@ class RideController {
                         "cancelRide",
                         RideRules.fingerprint(rideId, order),
                         HttpStatus.OK.value(),
-                        http.getRequestURI()),
-                () -> rides.cancel(rideId, reader, order));
+                        http.getRequestURI(),
+                        replayed -> reader.hidesPassengerAccount() ? PassengerAccountMask.applyTo(replayed) : replayed),
+                () -> viewFor(reader, rides.cancel(rideId, reader, order)));
     }
 
     /**
@@ -171,7 +212,7 @@ class RideController {
         return idempotency.execute(
                 driverTransitionCall(
                         reader, idempotencyKey, "markRideArrived", rideId, transitionFingerprint(rideId, order), http),
-                () -> rides.markArrived(rideId, reader, order));
+                () -> viewFor(reader, rides.markArrived(rideId, reader, order)));
     }
 
     /**
@@ -190,7 +231,7 @@ class RideController {
         return idempotency.execute(
                 driverTransitionCall(
                         reader, idempotencyKey, "startRide", rideId, transitionFingerprint(rideId, order), http),
-                () -> rides.start(rideId, reader, order));
+                () -> viewFor(reader, rides.start(rideId, reader, order)));
     }
 
     /**
@@ -212,7 +253,7 @@ class RideController {
         String fingerprint = RideRules.fingerprint(rideId, callingTabletId(), order);
         return idempotency.execute(
                 driverTransitionCall(reader, idempotencyKey, "completeRide", rideId, fingerprint, http),
-                () -> rides.complete(rideId, reader, order));
+                () -> viewFor(reader, rides.complete(rideId, reader, order)));
     }
 
     /**
@@ -236,7 +277,7 @@ class RideController {
         String fingerprint = RideRules.fingerprint(rideId, callingTabletId(), order);
         return idempotency.execute(
                 driverTransitionCall(reader, idempotencyKey, "setRideDropoff", rideId, fingerprint, http),
-                () -> rides.setDropoff(rideId, reader, order));
+                () -> viewFor(reader, rides.setDropoff(rideId, reader, order)));
     }
 
     /** Empreinte d'un corps {@code RideTransition}, tablette appelante comprise. */
@@ -290,6 +331,11 @@ class RideController {
      */
     private JsonNode withoutStaleCustomerPhone(UUID rideId, RideReader reader, JsonNode replayed) {
         RideStatus current = rides.currentStatusFor(rideId, reader).orElseThrow(RideException::notFound);
+        // Vue du chauffeur : l'identifiant du compte passager est retiré à la restitution, y compris d'une réponse
+        // mémorisée avant le contrat 3.15.0 (ADR 0069, décision 3), selon la même règle que la première réponse.
+        if (reader.hidesPassengerAccount()) {
+            PassengerAccountMask.applyTo(replayed);
+        }
         if (!RideRules.driverSeesCustomerPhone(current)
                 && replayed.path("passenger") instanceof ObjectNode passenger
                 && passenger.has(PHONE_NUMBER)) {
@@ -304,9 +350,9 @@ class RideController {
      */
     @GetMapping("/api/v1/rides/{rideId}")
     @PreAuthorize(READ_ROLES)
-    public RideView getRide(@PathVariable("rideId") UUID rideId) {
+    public Object getRide(@PathVariable("rideId") UUID rideId) {
         RideReader reader = RideCaller.reader();
-        return rides.find(rideId, reader).orElseThrow(RideException::notFound);
+        return viewFor(reader, rides.find(rideId, reader).orElseThrow(RideException::notFound));
     }
 
     /**
@@ -317,18 +363,18 @@ class RideController {
      */
     @GetMapping("/api/v1/rides/{rideId}/events")
     @PreAuthorize(READ_ROLES)
-    public RideEventPage listRideEvents(
+    public Object listRideEvents(
             @PathVariable("rideId") UUID rideId,
             @RequestParam(name = "cursor", required = false) String cursor,
             @RequestParam(name = "limit", required = false) Integer limit) {
         RideReader reader = RideCaller.reader();
-        return rides.listEvents(rideId, reader, cursor, limit).orElseThrow(RideException::notFound);
+        return viewFor(reader, rides.listEvents(rideId, reader, cursor, limit).orElseThrow(RideException::notFound));
     }
 
     /** {@code listRides} : 200 et une page de courses (schéma {@code RidePage}), par création décroissante. */
     @GetMapping("/api/v1/rides")
     @PreAuthorize(READ_ROLES)
-    public RidePage listRides(
+    public Object listRides(
             @RequestParam(name = "cursor", required = false) String cursor,
             @RequestParam(name = "limit", required = false) Integer limit,
             @RequestParam(name = "status", required = false) List<RideStatus> status,
@@ -352,6 +398,6 @@ class RideController {
                 RideRules.customerPhoneFilter(customerPhone),
                 RideRules.truncated(from),
                 RideRules.truncated(to));
-        return rides.list(reader, filter, cursor, limit);
+        return viewFor(reader, rides.list(reader, filter, cursor, limit));
     }
 }

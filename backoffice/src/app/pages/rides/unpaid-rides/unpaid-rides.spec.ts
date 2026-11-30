@@ -28,7 +28,7 @@ import {
   UNPAID_PAGE_SIZE,
   UnpaidRides,
 } from './unpaid-rides';
-import { expectBackHome } from '../../../../testing/back-home';
+import { expectBackHome, expectNoBackHome } from '../../../../testing/back-home';
 
 const UNPAID_URL = '/api/v1/payments/unpaid-rides';
 const RIDES_URL = '/api/v1/rides';
@@ -362,6 +362,32 @@ describe('Courses non payées', () => {
 
       expect(root.querySelectorAll('tbody tr')).toHaveLength(2);
       expect(hasButton('Afficher plus')).toBe(false);
+    });
+
+    it.each([
+      [403, false],
+      [401, true],
+      [500, true],
+    ])('« Afficher plus » refusé (%i) : « Afficher plus » visible = %s', async (status, visible) => {
+      await render();
+      expectUnpaid().flush({ items: [WAVE_OVERDUE], nextCursor: 'curseur-2' });
+      await settle();
+
+      button('Afficher plus').click();
+      await settle();
+      expectUnpaid().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+        status,
+        statusText: 'Refus',
+      });
+      await settle();
+
+      expect(root.querySelectorAll('tbody tr')).toHaveLength(1);
+      expect(hasButton('Afficher plus')).toBe(visible);
+      if (status === 403) {
+        expectBackHome(root.querySelector('.more-error') as HTMLElement);
+      } else {
+        expectNoBackHome(root);
+      }
     });
 
     it('un échec d’« Afficher plus » garde la liste et « Réessayer » relance la page suivante', async () => {

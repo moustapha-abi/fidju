@@ -10,6 +10,11 @@ enum RideErrorCode {
     RESOURCE_NOT_FOUND(404, "Ressource introuvable"),
     /** 409 : requête de même clé en cours de traitement. */
     IDEMPOTENCY_REQUEST_IN_PROGRESS(409, "Requête en cours de traitement"),
+    /**
+     * 409 : le passager a déjà une course ouverte ({@code createPassengerRide}, ADR 0069). Distinct de
+     * {@code IDEMPOTENCY_REQUEST_IN_PROGRESS}.
+     */
+    PASSENGER_RIDE_ALREADY_OPEN(409, "Course déjà ouverte"),
     /** 409 : action qui exige un service ouvert. */
     NO_OPEN_SHIFT(409, "Aucun service ouvert"),
     /** 409 : une course est en cours. */

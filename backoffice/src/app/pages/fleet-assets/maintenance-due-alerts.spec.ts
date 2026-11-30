@@ -5,6 +5,7 @@ import {
   TestRequest,
 } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Observable } from 'rxjs';
 import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
@@ -45,10 +46,23 @@ describe('Entretiens dus', () => {
   let auth: FakeAuthService;
   let requested: MaintenancePlanTarget[];
   let realtime: FakeRealtimeService;
+  /** Écouteurs encore actifs sur le suivi des sessions de `/topic/alerts`. */
+  let sessionListeners = 0;
 
   async function render(roles: readonly BackofficeRole[]) {
     auth = new FakeAuthService(roles);
     realtime = new FakeRealtimeService();
+    sessionListeners = 0;
+    const connectedTo = realtime.connectedTo.bind(realtime);
+    realtime.connectedTo = (destination) =>
+      new Observable<void>((subscriber) => {
+        sessionListeners += 1;
+        const subscription = connectedTo(destination).subscribe(subscriber);
+        return () => {
+          sessionListeners -= 1;
+          subscription.unsubscribe();
+        };
+      });
     TestBed.configureTestingModule({
       imports: [MaintenanceDueAlerts],
       providers: [
@@ -1168,6 +1182,150 @@ describe('Entretiens dus', () => {
       expect(
         Array.from(actions?.querySelectorAll('button') ?? []).map((item) => text(item)),
       ).toEqual(['Prendre en charge', "Voir le plan d'entretien"]);
+    });
+  });
+
+  describe('direct fermé à tout refus 401 ou 403 (#465)', () => {
+    const OTHER = maintenanceDueAlert({
+      id: 'a5',
+      vehicle: { id: 'v3', plateNumber: 'DEMO-ZG-03', fleetNumber: '03' },
+      createdAt: '2026-11-07T08:00:00Z',
+    });
+
+    function refuse(status: number): void {
+      expectAlerts().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+        status,
+        statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+      });
+    }
+
+    /** Alertes reçues gardées par la section (identifiants et rangs de `AlertFeed`). */
+    function remembered(): number {
+      return (fixture.componentInstance as unknown as { feed: { ranks: Map<string, number> } }).feed
+        .ranks.size;
+    }
+
+    function expectLiveClosed(): void {
+      expect(realtime.listeners).toBe(0);
+      expect(sessionListeners).toBe(0);
+      expect(remembered()).toBe(0);
+    }
+
+    /** Rien ne revient : ni alerte poussée, ni session rouverte, ni requête. */
+    async function expectNothingComesBack(): Promise<void> {
+      realtime.pushAlert(A1);
+      realtime.pushAlert(OTHER);
+      realtime.open();
+      await settle();
+      http.expectNone((r) => r.url === '/api/v1/alerts');
+      expect(cards()).toHaveLength(0);
+      expect(root.querySelectorAll('[data-testid="maintenance-due-error"]')).toHaveLength(1);
+      expect(remembered()).toBe(0);
+    }
+
+    function reload(): void {
+      (fixture.componentInstance as unknown as { reload(): void }).reload();
+    }
+
+    it.each([401, 403])('lecture initiale refusée (%i) : abonnement fermé', async (status) => {
+      await render(['FLEET_MANAGER']);
+      expect(realtime.listeners).toBe(1);
+      expect(sessionListeners).toBe(1);
+      realtime.pushAlert(A1);
+      expect(remembered()).toBe(1);
+      refuse(status);
+      await settle();
+
+      expectLiveClosed();
+      await expectNothingComesBack();
+    });
+
+    it.each([401, 403])(
+      'relecture demandée par la page refusée (%i) : abonnement fermé',
+      async (status) => {
+        await render(['FLEET_MANAGER']);
+        await load();
+        realtime.pushAlert(OTHER);
+        expect(remembered()).toBeGreaterThan(0);
+        fixture.componentInstance.refresh();
+        refuse(status);
+        await settle();
+
+        expectLiveClosed();
+        await expectNothingComesBack();
+      },
+    );
+
+    it.each([401, 403])('resynchronisation refusée (%i) : abonnement fermé', async (status) => {
+      await render(['FLEET_MANAGER']);
+      await load();
+      realtime.open();
+      await settle();
+      refuse(status);
+      await settle();
+
+      expectLiveClosed();
+      await expectNothingComesBack();
+    });
+
+    it.each([401, 403])(
+      'lecture complète réussie après un refus %i : abonnement rouvert une seule fois',
+      async (status) => {
+        await render(['FLEET_MANAGER']);
+        await load();
+        fixture.componentInstance.refresh();
+        refuse(status);
+        await settle();
+        expectLiveClosed();
+
+        reload();
+        await settle();
+        await load([A1, A2]);
+        expect(realtime.listeners).toBe(1);
+        expect(sessionListeners).toBe(1);
+        expect(cards()).toHaveLength(2);
+
+        // Une lecture réussie de plus ne double pas l'abonnement.
+        reload();
+        await settle();
+        await load([A1, A2]);
+        expect(realtime.listeners).toBe(1);
+        expect(sessionListeners).toBe(1);
+
+        // Le direct fonctionne de nouveau.
+        realtime.pushAlert(OTHER);
+        await settle();
+        expect(cards()).toHaveLength(3);
+      },
+    );
+
+    it.each([500, 0])('erreur %i sans refus : abonnement conservé', async (status) => {
+      await render(['FLEET_MANAGER']);
+      await load();
+      fixture.componentInstance.refresh();
+      expectAlerts().flush(null, { status, statusText: 'Erreur' });
+      await settle();
+
+      expect(realtime.listeners).toBe(1);
+      expect(sessionListeners).toBe(1);
+      expect(remembered()).toBeGreaterThan(0);
+
+      // Le direct reste ouvert : une relecture réussie rend la liste, sans second abonnement.
+      reload();
+      await settle();
+      await load([A1, A2]);
+      expect(cards()).toHaveLength(2);
+      expect(realtime.listeners).toBe(1);
+      expect(sessionListeners).toBe(1);
+      realtime.pushAlert(OTHER);
+      await settle();
+      expect(cards()).toHaveLength(3);
+    });
+
+    it('compte sans rôle de lecture : aucun abonnement, jamais rouvert', async () => {
+      await render([]);
+      expect(realtime.listeners).toBe(0);
+      expect(sessionListeners).toBe(0);
     });
   });
 });

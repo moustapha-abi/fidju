@@ -8,6 +8,7 @@ import { BackofficeRole } from '../app/auth/roles';
 export class FakeAuthService {
   readonly status = signal<AuthStatus>('authenticated');
   readonly session = signal<UserSession | null>(null);
+  readonly signedOutForInactivity = signal(false);
   readonly roles = computed(() => this.session()?.roles ?? []);
   readonly hasBackofficeRole = computed(() => this.roles().length > 0);
 

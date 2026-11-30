@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -41,12 +43,12 @@ class RideRepository {
             + " (id, origin, status, version, revision, driver_id, vehicle_id, shift_id, pickup_point, pickup_label,"
             + " pickup_landmark_id, dropoff_point, dropoff_label, dropoff_landmark_id, fare_id, announced_price_xof,"
             + " discount_xof, amount_due_xof, payment_method, customer_phone, customer_name, customer_language,"
-            + " price_estimate_id, driver_note, created_at, started_at)"
+            + " price_estimate_id, driver_note, created_at, started_at, passenger_id)"
             + " VALUES (:id, :origin, :status, :version, :revision, :driverId, :vehicleId, :shiftId, "
             + POINT.formatted("pickup") + ", :pickupLabel, :pickupLandmarkId, " + POINT.formatted("dropoff") + ","
             + " :dropoffLabel, :dropoffLandmarkId, :fareId, :announcedPriceXof, :discountXof, :amountDueXof,"
             + " :paymentMethod, :customerPhone, :customerName, :customerLanguage, :priceEstimateId, :driverNote,"
-            + " :createdAt, :startedAt)";
+            + " :createdAt, :startedAt, :passengerId)";
 
     /**
      * Transition de statut d'une course : nouveau statut, {@code version}, {@code revision}, attribution (chauffeur,
@@ -54,21 +56,31 @@ class RideRepository {
      * prise en charge (renseignée vers {@code EN_COURSE} et reprise telle quelle sinon), annulation (renseignée seulement
      * vers {@code ANNULEE}) et paiement réussi (prix final, heure, statut et identifiant du dernier paiement, renseignés
      * seulement vers {@code PAYEE}), à condition que la course soit encore dans l'état lu (statut et révision), pour
-     * qu'aucune autre modification ne soit écrasée. L'heure d'arrivée ({@code SUR_PLACE}) n'a pas de colonne : elle est
+     * qu'aucune autre modification ne soit écrasée. Le motif d'annulation n'est écrit que si la course n'est pas anonymisée
+     * (V38) : une colonne effacée n'est jamais réécrite, et la garde {@code rides_anonymized_guard} reste stricte.
+     * L'heure d'arrivée ({@code SUR_PLACE}) n'a pas de colonne : elle est
      * relue dans le journal ({@link #RIDE_COLUMNS}).
      */
     private static final String UPDATE_STATUS = "UPDATE fidju.rides SET status = :status, version = :version,"
             + " revision = :revision, driver_id = :driverId, vehicle_id = :vehicleId, shift_id = :shiftId,"
             + " accepted_at = :acceptedAt, started_at = :startedAt, cancelled_at = :cancelledAt,"
             + " cancelled_by_user_id = :cancelledByUserId,"
-            + " cancelled_by_role = :cancelledByRole, cancellation_reason = :cancellationReason,"
+            + " cancelled_by_role = :cancelledByRole, cancellation_reason = CASE WHEN anonymized_at IS NULL"
+            + " THEN CAST(:cancellationReason AS varchar) END,"
             + " cancelled_from_status = :cancelledFromStatus, final_price_xof = :finalPriceXof, paid_at = :paidAt,"
-            + " payment_status = :paymentStatus, last_payment_id = :lastPaymentId"
+            + " payment_status = :paymentStatus, last_payment_id = :lastPaymentId,"
+            + " mobile_payment_deadline_at = :mobilePaymentDeadlineAt"
             + " WHERE id = :id AND status = :fromStatus AND revision = :fromRevision";
 
-    /** Destination d'une course (point, libellé et repère), remplacée à la fin d'une course hélée. */
-    private static final String UPDATE_DROPOFF = "UPDATE fidju.rides SET dropoff_point = " + POINT.formatted("dropoff")
-            + ", dropoff_label = :dropoffLabel, dropoff_landmark_id = :dropoffLandmarkId WHERE id = :id";
+    /**
+     * Destination d'une course (point, libellé et repère), remplacée à la fin d'une course hélée. Sur une course
+     * anonymisée (V38), la destination effacée n'est pas réécrite : les trois colonnes restent nulles.
+     */
+    private static final String UPDATE_DROPOFF = "UPDATE fidju.rides SET"
+            + " dropoff_point = CASE WHEN anonymized_at IS NULL THEN " + POINT.formatted("dropoff") + " END,"
+            + " dropoff_label = CASE WHEN anonymized_at IS NULL THEN CAST(:dropoffLabel AS varchar) END,"
+            + " dropoff_landmark_id = CASE WHEN anonymized_at IS NULL THEN CAST(:dropoffLandmarkId AS uuid) END"
+            + " WHERE id = :id";
 
     private static final String INSERT_EVENT = "INSERT INTO fidju.ride_events"
             + " (id, ride_id, sequence, from_status, to_status, actor_user_id, actor_role, occurred_at, recorded_at)"
@@ -87,12 +99,13 @@ class RideRepository {
             + " ST_Y(dropoff_point::geometry) AS dropoff_lat, ST_X(dropoff_point::geometry) AS dropoff_lng,"
             + " dropoff_label, dropoff_landmark_id, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
             + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id, driver_note,"
-            + " created_at, accepted_at, (SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
+            + " passenger_id, created_at, accepted_at, (SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
             + " AND e.to_status = 'SUR_PLACE' ORDER BY e.sequence DESC LIMIT 1) AS arrived_at, started_at,"
             + " (SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
             + " AND e.to_status = 'TERMINEE' ORDER BY e.sequence DESC LIMIT 1) AS completed_at, cancelled_at,"
             + " cancelled_by_user_id, cancelled_by_role,"
-            + " cancellation_reason, cancelled_from_status, final_price_xof, paid_at, last_payment_id"
+            + " cancellation_reason, cancelled_from_status, final_price_xof, paid_at, last_payment_id,"
+            + " mobile_payment_deadline_at, anonymized_at"
             + " FROM fidju.rides";
 
     private static final String SELECT_RIDE = RIDE_COLUMNS + " WHERE id = :id";
@@ -120,6 +133,14 @@ class RideRepository {
 
     private static final String ACTIVE_RIDES_OF_DRIVERS = "SELECT driver_id, id FROM fidju.rides"
             + " WHERE driver_id IN (:driverIds) AND status IN ('ACCEPTEE', 'SUR_PLACE', 'EN_COURSE')";
+
+    /**
+     * Course {@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE} rattachée à un service (index
+     * {@code rides_shift_idx}) ; au plus une, le chauffeur du service n'ayant qu'une course active
+     * ({@code rides_active_driver_uk}).
+     */
+    private static final String SELECT_ACTIVE_OF_SHIFT =
+            RIDE_COLUMNS + " WHERE shift_id = :shiftId AND status IN ('ACCEPTEE', 'SUR_PLACE', 'EN_COURSE')";
 
     /**
      * Courses d'un service (index {@code rides_shift_idx}), réduites à l'origine, au statut et au statut du dernier
@@ -188,6 +209,16 @@ class RideRepository {
         return Map.copyOf(rideByDriver);
     }
 
+    /** Course active du service (voir {@link #SELECT_ACTIVE_OF_SHIFT}), vide s'il n'en a pas. */
+    Optional<StoredRide> findActiveOfShift(UUID shiftId) {
+        return jdbc.query(
+                        SELECT_ACTIVE_OF_SHIFT,
+                        new MapSqlParameterSource().addValue("shiftId", shiftId, Types.OTHER),
+                        RideRepository::ride)
+                .stream()
+                .findFirst();
+    }
+
     /** Courses du service, réduites à l'origine, au statut et au statut du dernier paiement ; aucune donnée du client. */
     List<ShiftRideLine> findLinesOfShift(UUID shiftId) {
         return jdbc.query(
@@ -197,6 +228,85 @@ class RideRepository {
                         RideOrigin.valueOf(row.getString("origin")),
                         RideStatus.valueOf(row.getString("status")),
                         row.getString("payment_status")));
+    }
+
+    /** Nom de l'index unique partiel « une seule course ouverte par passager » (migration V45, ADR 0069). */
+    static final String OPEN_PASSENGER_INDEX = "rides_open_passenger_uk";
+
+    /** Nom du point de sauvegarde de {@link #insertUnlessPassengerHasOpenRide}. */
+    private static final String OPEN_PASSENGER_SAVEPOINT = "passenger_ride_insert";
+
+    /** Statuts d'une course ouverte pour la règle de commande, repris de {@link RideStatus#isOpenForPassengerOrder}. */
+    static final List<String> OPEN_STATUSES = java.util.Arrays.stream(RideStatus.values())
+            .filter(RideStatus::isOpenForPassengerOrder)
+            .map(RideStatus::name)
+            .toList();
+
+    private static final String EXISTS_OPEN_RIDE = "SELECT EXISTS (SELECT 1 FROM fidju.rides WHERE passenger_id = :passengerId"
+            + " AND status IN ("
+            + OPEN_STATUSES.stream().map(status -> "'" + status + "'").collect(Collectors.joining(", "))
+            + "))";
+
+    /**
+     * Vrai si le compte passager a une course ouverte ({@link RideStatus#isOpenForPassengerOrder}). Lecture préalable
+     * qui évite d'écrire pour un refus évident ; la garantie reste l'index {@value #OPEN_PASSENGER_INDEX}.
+     */
+    boolean hasOpenRide(UUID passengerId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                EXISTS_OPEN_RIDE, new MapSqlParameterSource("passengerId", passengerId), Boolean.class));
+    }
+
+    /**
+     * Écrit la course d'un passager dans un point de sauvegarde de la transaction en cours : si l'insertion viole l'index
+     * {@value #OPEN_PASSENGER_INDEX} (une autre commande du même compte a gagné la course de vitesse), la transaction
+     * revient au point de sauvegarde, reste utilisable, et la méthode rend {@code false}. Toute autre violation est
+     * relancée telle quelle. Le message de la base, qui contient l'identifiant du compte, n'est ni journalisé ni propagé
+     * pour la violation reconnue.
+     *
+     * @return {@code true} si la course est écrite, {@code false} si le passager a déjà une course ouverte
+     */
+    boolean insertUnlessPassengerHasOpenRide(StoredRide ride) {
+        jdbc.getJdbcOperations().execute("SAVEPOINT " + OPEN_PASSENGER_SAVEPOINT);
+        try {
+            insert(ride);
+        } catch (DataIntegrityViolationException e) {
+            if (!violatesOpenPassengerIndex(e)) {
+                throw e;
+            }
+            jdbc.getJdbcOperations().execute("ROLLBACK TO SAVEPOINT " + OPEN_PASSENGER_SAVEPOINT);
+            return false;
+        }
+        jdbc.getJdbcOperations().execute("RELEASE SAVEPOINT " + OPEN_PASSENGER_SAVEPOINT);
+        return true;
+    }
+
+    /**
+     * Violation d'unicité (SQLSTATE 23505) de l'index des courses ouvertes, reconnue par le nom de la contrainte que le
+     * serveur indique ({@code PSQLException.getServerErrorMessage().getConstraint()}), jamais par le texte du message,
+     * qui dépend de {@code lc_messages}. Le pilote n'existe qu'à l'exécution : il est lu par réflexion.
+     */
+    static boolean violatesOpenPassengerIndex(Throwable failure) {
+        Throwable cause = failure;
+        for (int depth = 0; cause != null && depth < 10; depth++, cause = cause.getCause()) {
+            if (cause instanceof SQLException sql
+                    && "23505".equals(sql.getSQLState())
+                    && OPEN_PASSENGER_INDEX.equalsIgnoreCase(constraintName(sql))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String constraintName(SQLException sql) {
+        try {
+            Object message = sql.getClass().getMethod("getServerErrorMessage").invoke(sql);
+            if (message == null) {
+                return null;
+            }
+            return message.getClass().getMethod("getConstraint").invoke(message) instanceof String name ? name : null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
     }
 
     void insert(StoredRide ride) {
@@ -234,17 +344,21 @@ class RideRepository {
                 .addValue("priceEstimateId", ride.priceEstimateId(), Types.OTHER)
                 .addValue("driverNote", ride.driverNote(), Types.VARCHAR)
                 .addValue("createdAt", utc(ride.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE)
-                .addValue("startedAt", utc(ride.startedAt()), Types.TIMESTAMP_WITH_TIMEZONE);
+                .addValue("startedAt", utc(ride.startedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("passengerId", ride.passengerId(), Types.OTHER);
         jdbc.update(INSERT_RIDE, parameters);
     }
 
     /**
      * Écrit la transition de {@code from} vers {@code to} (statut, {@code version}, {@code revision}).
      *
+     * @return la course telle qu'elle est enregistrée : {@code to}, sans destination ni motif d'annulation si la course
+     *     est anonymisée (V38), dont ces colonnes ne sont pas réécrites. Réponse, réponse mémorisée et message temps réel
+     *     partent de cet objet, jamais de {@code to}
      * @throws IllegalStateException si la course n'est plus dans l'état {@code from} : modification concurrente, la
      *     transaction est annulée
      */
-    void updateStatus(StoredRide from, StoredRide to) {
+    StoredRide updateStatus(StoredRide from, StoredRide to) {
         StoredRide.Cancellation cancellation = to.cancellation();
         StoredRide.Paid paid = to.paid();
         int updated = jdbc.update(UPDATE_STATUS, new MapSqlParameterSource()
@@ -275,6 +389,10 @@ class RideRepository {
                 // à PAYEE sans paiement n'a ni dernier paiement ni statut de paiement.
                 .addValue("paymentStatus", paymentStatus(paid), Types.VARCHAR)
                 .addValue("lastPaymentId", paid == null ? null : paid.paymentId(), Types.OTHER)
+                .addValue(
+                        "mobilePaymentDeadlineAt",
+                        utc(to.mobilePaymentDeadlineAt()),
+                        Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("fromStatus", from.status().name())
                 .addValue("fromRevision", from.revision()));
         if (updated != 1) {
@@ -283,6 +401,20 @@ class RideRepository {
         if (!Objects.equals(from.dropoff(), to.dropoff())) {
             updateDropoff(to.id(), to.dropoff());
         }
+        boolean carriesErasable =
+                to.dropoff() != null || (cancellation != null && cancellation.reason() != null);
+        if (carriesErasable && isAnonymized(to.id())) {
+            return to.withoutErasedPlaces();
+        }
+        return to;
+    }
+
+    /** Course anonymisée (V38) ; lue dans la transaction de l'écriture, course déjà verrouillée. */
+    private boolean isAnonymized(UUID id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT anonymized_at IS NOT NULL FROM fidju.rides WHERE id = :id",
+                new MapSqlParameterSource("id", id),
+                Boolean.class));
     }
 
     /**
@@ -349,14 +481,21 @@ class RideRepository {
      * identifiant décroissant, strictement après {@code after} s'il est donné.
      *
      * @param onlyDriverId périmètre du chauffeur (ses courses seulement), ou {@code null} pour toutes les courses
+     * @param onlyPassengerId périmètre du passager (les courses de son compte seulement, index partiel de V39), ou
+     *     {@code null}
      * @param size nombre maximal de courses lues
      */
-    List<StoredRide> findPage(RideFilter filter, UUID onlyDriverId, RideCursor.Key after, int size) {
+    List<StoredRide> findPage(
+            RideFilter filter, UUID onlyDriverId, UUID onlyPassengerId, RideCursor.Key after, int size) {
         StringBuilder sql = new StringBuilder(RIDE_COLUMNS).append(" WHERE TRUE");
         MapSqlParameterSource parameters = new MapSqlParameterSource();
         if (onlyDriverId != null) {
             sql.append(" AND driver_id = :onlyDriverId");
             parameters.addValue("onlyDriverId", onlyDriverId);
+        }
+        if (onlyPassengerId != null) {
+            sql.append(" AND passenger_id = :onlyPassengerId");
+            parameters.addValue("onlyPassengerId", onlyPassengerId);
         }
         if (!filter.statuses().isEmpty()) {
             sql.append(" AND status IN (:statuses)");
@@ -512,10 +651,15 @@ class RideRepository {
                         new GeoPoint(dropoffLat, dropoffLng),
                         rs.getString("dropoff_label"),
                         rs.getObject("dropoff_landmark_id", UUID.class));
-        Place pickup = new Place(
-                new GeoPoint(rs.getDouble("pickup_lat"), rs.getDouble("pickup_lng")),
-                rs.getString("pickup_label"),
-                rs.getObject("pickup_landmark_id", UUID.class));
+        // Départ absent d'une course anonymisée (V38) : jamais un point par défaut.
+        Double pickupLat = rs.getObject("pickup_lat", Double.class);
+        Double pickupLng = rs.getObject("pickup_lng", Double.class);
+        Place pickup = pickupLat == null || pickupLng == null
+                ? null
+                : new Place(
+                        new GeoPoint(pickupLat, pickupLng),
+                        rs.getString("pickup_label"),
+                        rs.getObject("pickup_landmark_id", UUID.class));
         String phone = rs.getString("customer_phone");
         String language = rs.getString("customer_language");
         Customer customer = phone == null
@@ -549,7 +693,10 @@ class RideRepository {
                 instant(rs, "started_at"),
                 instant(rs, "completed_at"),
                 cancellation(rs),
-                paid(rs));
+                paid(rs),
+                rs.getObject("passenger_id", UUID.class),
+                instant(rs, "mobile_payment_deadline_at"),
+                instant(rs, "anonymized_at"));
     }
 
     /**

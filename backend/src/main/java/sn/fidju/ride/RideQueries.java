@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import sn.fidju.shared.GeoPoint;
+import sn.fidju.shared.PhoneNumber;
 
 /**
  * Lecture des courses par les autres modules ({@code docs/conception/evenements-modules.md}, section 3.6 :
@@ -63,11 +64,19 @@ public interface RideQueries {
      * active, passager et chauffeur attribué, véhicule). Course inconnue : vide. Lu dans la transaction de l'appelant
      * s'il y en a une, sans verrou.
      *
-     * <p>Aucune course n'a encore de compte passager (la commande depuis l'app, L1-RID-01, n'est pas réalisée) :
-     * {@link RideParties#passengerId()} vaut toujours {@code null} aujourd'hui, et l'appartenance d'un passager à une
-     * course ne peut donc pas être établie.
+     * <p>{@link RideParties#passengerId()} est le compte du passager qui a commandé la course depuis l'app
+     * ({@code createPassengerRide}, L1-RID-01) ; {@code null} pour une course hélée ou saisie par l'opérateur.
      */
     Optional<RideParties> findParties(UUID rideId);
+
+    /**
+     * Numéro du client d'une course d'origine {@code OPERATEUR}, saisi par l'opérateur, pour le module
+     * {@code notification} (SMS des étapes Acceptée et Sur place, L1-RID-02 et L1-NOT-01). Vide si la course est
+     * inconnue, d'une autre origine, sans numéro ou anonymisée. Donnée personnelle : le numéro ne passe jamais par
+     * l'événement {@link RideStatusChanged}, et l'appelant ne le journalise pas ({@link PhoneNumber#toString()} le
+     * masque). Lu dans la transaction de l'appelant s'il y en a une, sans verrou.
+     */
+    Optional<PhoneNumber> findOperatorCustomerPhone(UUID rideId);
 
     /**
      * Statut et départ d'une course, pour la recherche d'un chauffeur. Le départ est une position : le
@@ -94,7 +103,7 @@ public interface RideQueries {
      *
      * @param status statut courant
      * @param passengerId compte du passager, {@code null} pour une course sans compte passager (course hélée, course
-     *     saisie par l'opérateur, et toute course tant que L1-RID-01 n'est pas réalisée)
+     *     saisie par l'opérateur)
      * @param driverId chauffeur attribué, {@code null} avant l'attribution
      * @param vehicleId véhicule de la course, {@code null} avant l'attribution
      * @param shiftId service de la course, {@code null} avant l'attribution
@@ -145,9 +154,10 @@ public interface RideQueries {
      * @param endedAt heure de fin de course ({@code Ride.completedAt}), clé du tri ; l'heure de création si la course
      *     n'a pas d'événement vers {@code TERMINEE} dans son journal (cas qui ne se produit pas : chaque transition est
      *     journalisée)
-     * @param mobilePaymentDeadlineAt échéance du paiement mobile ({@code Ride.mobilePaymentDeadlineAt}), toujours
-     *     {@code null} tant qu'elle n'est pas fixée à la fin de course (L1-PAY-02, paramètre
-     *     {@code mobilePaymentTimeoutSeconds} non fixé, ADR 0009)
+     * @param mobilePaymentDeadlineAt échéance du paiement mobile ({@code Ride.mobilePaymentDeadlineAt}), posée à
+     *     la fin de course d'une course en mode mobile à montant dû non nul quand un délai d'attente était saisi
+     *     (L1-PAY-02, partie 4, {@link RideRules#mobilePaymentDeadline}) ; {@code null} sinon (espèces, aucun délai
+     *     saisi à la fin de la course : ADR 0009 et 0061)
      * @param ride vue {@code Ride} du contrat, la même pour tous les rôles de {@code listUnpaidRides} : celle que
      *     {@code getRide} sert au back-office ({@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT}), numéro du
      *     client compris, y compris pour {@code ADMIN} (décision du product owner titulaire du 12 novembre 2026)

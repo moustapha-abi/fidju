@@ -18,6 +18,10 @@
  * {@code /api/v1/pricing/estimates}, paramètres ({@code fidju.pricing}), corps de requête et de réponse restent en
  * visibilité package.
  *
+ * <p>Conservation : les estimations ({@code price_estimates}) sont supprimées 24 heures après leur échéance
+ * ({@code PriceEstimatePurge}, {@code fidju.pricing.estimates.retention} ; ADR 0035, point 3), les réponses mémorisées
+ * 24 heures après leur création ({@code PricingIdempotentResponsePurge}).
+ *
  * <p>Pas encore : codes promotionnels (L1-PRC-02 : tout code saisi est refusé, {@code PROMO_CODE_INVALID}), distance,
  * durée et tracé du trajet (OSRM) dans l'estimation.
  *

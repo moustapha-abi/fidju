@@ -1,9 +1,14 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import { map, Observable } from 'rxjs';
 
-import { API_BASE, toParams } from './http-options';
-import { PaymentPage, UnpaidRidePage } from './payment.models';
+import { API_BASE, idempotencyHeaders, toParams } from './http-options';
+import {
+  PaymentPage,
+  PaymentSettings,
+  PaymentSettingsUpdate,
+  UnpaidRidePage,
+} from './payment.models';
 import { Uuid } from './fleet.models';
 import { PaymentMethod } from './ride.models';
 
@@ -29,6 +34,16 @@ export interface RidePaymentQuery {
   cursor?: string;
   /** De 1 à 100 ; 20 par défaut côté serveur. */
   limit?: number;
+}
+
+/** Réponse de `updatePaymentSettings` et indication d'un rejeu de la réponse mémorisée. */
+export interface PaymentSettingsSaved {
+  readonly settings: PaymentSettings;
+  /**
+   * En-tête `Idempotent-Replayed: true` : réponse mémorisée de la requête d'origine. Elle rend les
+   * valeurs de cette requête, pas forcément celles en vigueur : l'écran les relit par `GET`.
+   */
+  readonly replayed: boolean;
 }
 
 /**
@@ -61,5 +76,37 @@ export class PaymentApi {
     return this.http.get<UnpaidRidePage>(`${API_BASE}/payments/unpaid-rides`, {
       params: toParams(query),
     });
+  }
+
+  /**
+   * `getPaymentSettings` : paramètres de paiement en vigueur, toujours `200` (pas de `404`).
+   * Lu par OPERATOR, FLEET_MANAGER, SUPPORT et ADMIN (`x-roles`). `mobilePaymentTimeoutSeconds`
+   * vaut `null` tant qu'aucune saisie n'a réussi.
+   */
+  getPaymentSettings(): Observable<PaymentSettings> {
+    return this.http.get<PaymentSettings>(`${API_BASE}/admin/payment/settings`);
+  }
+
+  /**
+   * `updatePaymentSettings` : réservé à ADMIN (`x-roles`). Le délai d'attente est obligatoire à
+   * chaque requête. `Idempotency-Key` facultatif dans le contrat, toujours envoyé par l'écran.
+   * Refus : `400 VALIDATION_ERROR`, `401`, `403`, `422 IDEMPOTENCY_KEY_REUSED`,
+   * `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`.
+   */
+  updatePaymentSettings(
+    body: PaymentSettingsUpdate,
+    idempotencyKey?: string,
+  ): Observable<PaymentSettingsSaved> {
+    return this.http
+      .put<PaymentSettings>(`${API_BASE}/admin/payment/settings`, body, {
+        headers: idempotencyHeaders(idempotencyKey),
+        observe: 'response',
+      })
+      .pipe(
+        map((response) => ({
+          settings: response.body as PaymentSettings,
+          replayed: response.headers.get('Idempotent-Replayed') === 'true',
+        })),
+      );
   }
 }

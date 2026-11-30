@@ -1,6 +1,7 @@
 package sn.fidju.safety;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -8,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.account.Role;
 import sn.fidju.ride.RideQueries;
 import sn.fidju.ride.RideQueries.RideParties;
+import sn.fidju.shared.PassengerAccountMask;
 import sn.fidju.tracking.AlertRegistry;
 import sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert;
 import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
@@ -35,8 +37,15 @@ import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
  * personne et laisse à l'opérateur le soin de la constater.
  *
  * <p>Aucune position, aucun nom, aucun numéro dans les journaux : la course, l'alerte, le compte de l'auteur et son rôle
- * seulement. L'escalade par SMS (délai d'accusé de réception, destinataires, compte rendu) n'existe pas encore : elle
- * viendra avec la partie 2 de la story.
+ * seulement. L'escalade par SMS se prépare ici (partie 2b-2a) : si les
+ * paramètres d'escalade ({@link SafetySettingsStore}) ont déjà été saisis, l'échéance du SMS est enregistrée avec
+ * l'alerte, dans la même transaction ({@link SafetyEscalationDeadlines}, table propre au module, migration V47) :
+ * heure de création de l'alerte (heure du serveur) + délai d'accusé de réception en vigueur à cet instant. Elle n'est
+ * jamais déplacée par une modification ultérieure du délai ; si les paramètres n'ont jamais été saisis, l'alerte n'a
+ * pas d'échéance et la première saisie ne lui en donne pas. Les destinataires ne sont pas figés : aucun numéro n'est
+ * stocké avec l'alerte, ils sont lus au moment de l'envoi. La création, la diffusion ({@code ALERT_RAISED}) et la
+ * réponse ne dépendent pas des paramètres. L'envoi du SMS à l'échéance des alertes non accusées est fait par
+ * {@link SafetyEscalationRunner} (partie 2b-2b).
  */
 @Service
 class SafetyAlertService {
@@ -45,10 +54,18 @@ class SafetyAlertService {
 
     private final RideQueries rides;
     private final AlertRegistry alerts;
+    private final SafetySettingsStore settings;
+    private final SafetyEscalationDeadlines deadlines;
 
-    SafetyAlertService(RideQueries rides, AlertRegistry alerts) {
+    SafetyAlertService(
+            RideQueries rides,
+            AlertRegistry alerts,
+            SafetySettingsStore settings,
+            SafetyEscalationDeadlines deadlines) {
         this.rides = rides;
         this.alerts = alerts;
+        this.settings = settings;
+        this.deadlines = deadlines;
     }
 
     /**
@@ -64,6 +81,12 @@ class SafetyAlertService {
         if (!ride.status().isActive()) {
             throw SafetyException.rideNotActive();
         }
+        // Délai lu AVANT la création de l'alerte, sous le verrou partagé des paramètres : une saisie concurrente
+        // (updateSafetySettings, verrou exclusif) ne peut pas s'intercaler entre cette lecture et l'heure de création.
+        // L'alerte reçoit donc le délai en vigueur à sa création, et aucune échéance si les paramètres n'existaient pas
+        // encore (y compris pendant une première saisie concurrente).
+        settings.lockShared();
+        Optional<Integer> timeout = settings.findAcknowledgementTimeout();
         OpenedSafetyAlert opened = alerts.openSafetyAlert(new SafetyAlertOpening(
                 ride.rideId(),
                 ride.vehicleId(),
@@ -73,12 +96,26 @@ class SafetyAlertService {
                 caller.userId(),
                 role,
                 order.position()));
+        recordEscalationDeadline(opened, timeout);
         log.info(
                 "Alerte de sécurité {} ouverte pour la course {} par le compte {} ({}).",
                 opened.id(),
                 ride.rideId(),
                 caller.userId(),
                 role.name());
-        return opened.alert();
+        // Alerte déclenchée par le chauffeur : sans passenger.id (ADR 0069, décision 3). La route est réservée à
+        // PASSENGER et DRIVER (aucun accès au titre du back-office) : le rôle effectif de l'auteur décide, même si son
+        // jeton porte aussi un rôle du back-office.
+        return role == Role.DRIVER ? PassengerAccountMask.applyTo(opened.alert()) : opened.alert();
+    }
+
+    /**
+     * Pose l'échéance d'escalade : heure de création de l'alerte + délai d'accusé de réception lu juste avant la
+     * création, sous le verrou partagé des paramètres. Sans paramètres saisis, aucune échéance n'est écrite. Seul le
+     * délai est lu : les numéros ne sont ni chargés ni validés. Écrite dans la transaction de la création : jamais sans
+     * l'alerte, et annulée avec elle.
+     */
+    private void recordEscalationDeadline(OpenedSafetyAlert opened, Optional<Integer> timeout) {
+        timeout.ifPresent(seconds -> deadlines.record(opened.id(), opened.createdAt().plusSeconds(seconds)));
     }
 }

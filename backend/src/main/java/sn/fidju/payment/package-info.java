@@ -39,11 +39,25 @@
  * du contrat sauf {@code TABLET}. Le périmètre est celui de la course, lue par l'API publique
  * {@link sn.fidju.ride.RideQueries#findParties} ({@code PaymentConsultationService}, {@code PaymentReader#canSeePaymentsOf}) :
  * le back-office voit tout ; le chauffeur, les paiements des courses qui lui sont attribuées depuis la tablette du
- * véhicule de la course ; le passager, ceux de sa course (aucune course n'a encore de compte passager, L1-RID-01 : il
- * ne voit rien pour l'instant). Hors périmètre ou inconnu : {@code 404 RESOURCE_NOT_FOUND}, comme {@code getRide}. Les
+ * véhicule de la course ; le passager, ceux de sa course (le compte passager n'existe que pour une course commandée
+ * depuis l'app, L1-RID-01 : une course hélée ou saisie par l'opérateur ne lui est pas visible). Hors périmètre ou inconnu : {@code 404 RESOURCE_NOT_FOUND}, comme {@code getRide}. Les
  * tentatives d'une course sont rendues par date de création croissante, en pages à curseur ({@code PaymentCursor}) ;
  * chaque paiement passe par {@code PaymentView.of(StoredPayment, PaymentReader)} (motif d'écart selon le lecteur).
  * L'accès du support est journalisé, identifiants seulement. Aucune migration.
+ *
+ * <p>L1-PAY-02, partie 3b : paramètres de paiement ({@code GET} et {@code PUT /api/v1/admin/payment/settings},
+ * {@code getPaymentSettings} et {@code updatePaymentSettings}, contrat 3.14.0 ; {@code PaymentSettingsController},
+ * {@code PaymentSettingsAdministration}, {@code PaymentSettingsStore}, migration V41). Délai d'attente du paiement
+ * mobile sans valeur par défaut (absent, {@code null}, tant qu'aucune saisie n'a réussi, jamais remis à {@code null}
+ * ensuite) et durée de séjour de {@code listUnpaidRides} (90 jours tant que rien n'est saisi, ADR 0061, décision 9),
+ * lue à chaque requête par {@code UnpaidRideService} : la propriété {@code fidju.payment.unpaid-ride-listing-days} est
+ * supprimée. Modification réservée à {@code ADMIN}, journalisée ({@code payment_settings_changes}), idempotence
+ * facultative par {@link PaymentIdempotency}. Le délai saisi sert, depuis la partie 4, à poser l'échéance
+ * {@code Ride.mobilePaymentDeadlineAt} à la fin d'une course en mode mobile : le module {@code payment} implémente la
+ * SPI {@link sn.fidju.ride.MobilePaymentTimeouts} du module Courses ({@code PaymentMobileTimeout}), qui rend le délai en
+ * vigueur à l'instant de {@code completeRide} (vide s'il n'a jamais été saisi) ; {@code ride} calcule l'échéance
+ * ({@code RideRules.mobilePaymentDeadline}), l'écrit avec la transition et ne la modifie plus. La liste « Courses non
+ * payées » la lit ({@code PaymentRules.isOverdue}) : une course dont l'échéance est atteinte est en retard.
  *
  * <p>Pas encore : annulation du paiement mobile
  * {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile n'existe encore), paiement Wave, webhooks,

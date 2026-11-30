@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   afterNextRender,
   inject,
@@ -10,6 +11,7 @@ import {
   input,
   OnInit,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { Router } from '@angular/router';
@@ -20,6 +22,7 @@ import { ApiError, toApiError } from '../../../api/problem';
 import { RideApi } from '../../../api/ride-api.service';
 import { RideEvent } from '../../../api/ride.models';
 import { AuthService } from '../../../auth/auth.service';
+import { BackHome } from '../../../shared/back-home';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { DakarDateTimePipe } from '../../../shared/format.pipes';
@@ -79,7 +82,7 @@ interface Notice {
  */
 @Component({
   selector: 'fj-ride-history',
-  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe, BusyButton],
+  imports: [BackHome, TranslatePipe, ErrorAlert, DakarDateTimePipe, BusyButton],
   templateUrl: './ride-history.html',
   // Sections, titres et états communs avec le détail de la course.
   styleUrls: ['./ride-detail.css', './ride-history.css'],
@@ -88,6 +91,12 @@ interface Notice {
 export class RideHistory implements OnInit {
   /** Course affichée dans le volet. */
   readonly rideId = input.required<string>();
+  /**
+   * `version` de la course affichée : elle avance à chaque transition de statut, c'est-à-dire à
+   * chaque événement du journal (`RideEvent.sequence`). Quand elle change, l'historique est relu
+   * sans être effacé ; `null` : l'historique n'est lu qu'à l'ouverture.
+   */
+  readonly version = input<number | null>(null);
 
   private readonly rideApi = inject(RideApi);
   private readonly auth = inject(AuthService);
@@ -95,6 +104,12 @@ export class RideHistory implements OnInit {
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private request?: Subscription;
+  /** Relecture de la première page sans effacer l'historique (`version` avancée). */
+  private silentRequest?: Subscription;
+  /** La `version` a changé pendant une lecture : une relecture la suit. */
+  private stale = false;
+  /** Dernière `version` vue, `undefined` avant la première. */
+  private lastVersion: number | null | undefined;
 
   protected readonly state = signal<HistoryState>(INITIAL);
   /** Zone d'annonce de la section : chargement, puis nombre de changements affichés. */
@@ -110,8 +125,22 @@ export class RideHistory implements OnInit {
   private readonly moreButton = viewChild<ElementRef<HTMLButtonElement>>('moreButton');
 
   constructor() {
+    // Première valeur : l'historique est lu à l'ouverture (`ngOnInit`). Une `version` plus
+    // récente le fait relire.
+    effect(() => {
+      const version = this.version();
+      untracked(() => {
+        const first = this.lastVersion === undefined;
+        const changed = version !== null && version !== this.lastVersion;
+        this.lastVersion = version;
+        if (!first && changed) {
+          this.refresh();
+        }
+      });
+    });
     inject(DestroyRef).onDestroy(() => {
       this.request?.unsubscribe();
+      this.silentRequest?.unsubscribe();
       this.announcement.cancel();
     });
   }
@@ -127,6 +156,9 @@ export class RideHistory implements OnInit {
   /** Première page (aussi « Réessayer » après l'échec de la première page). */
   protected load(): void {
     this.request?.unsubscribe();
+    this.silentRequest?.unsubscribe();
+    this.silentRequest = undefined;
+    this.stale = false;
     if (!this.allowed()) {
       return;
     }
@@ -139,6 +171,7 @@ export class RideHistory implements OnInit {
           const items = merge([], page.items);
           this.state.set({ ...INITIAL, kind: 'loaded', items, nextCursor: page.nextCursor });
           this.announcement.set(this.summary(items.length));
+          this.refreshIfStale();
         },
         error: (failure: unknown) => {
           // Les messages reçus du serveur ne sont jamais affichés tels quels.
@@ -159,6 +192,12 @@ export class RideHistory implements OnInit {
     const firstNew = state.items.length;
     this.state.set({ ...state, error: null, loadingMore: true });
     this.announcement.set({ key: 'rides.detail.history.loadingMore' });
+    // Une relecture en cours est abandonnée : elle est refaite après « Afficher plus ».
+    if (this.silentRequest) {
+      this.silentRequest.unsubscribe();
+      this.silentRequest = undefined;
+      this.stale = true;
+    }
     this.request?.unsubscribe();
     this.request = this.rideApi
       .listRideEvents(this.rideId(), { cursor, limit: RIDE_HISTORY_PAGE_SIZE })
@@ -173,6 +212,7 @@ export class RideHistory implements OnInit {
           if (buttonHadFocus && !page.nextCursor) {
             this.focusItem(firstNew);
           }
+          this.refreshIfStale();
         },
         error: (failure: unknown) => {
           this.state.set({
@@ -184,6 +224,62 @@ export class RideHistory implements OnInit {
           this.announcement.set(null);
         },
       });
+  }
+
+  /**
+   * Relecture de la première page après un changement de `version`, sans effacer l'historique ni
+   * l'annoncer (le changement de statut l'est déjà par le détail). Les événements reçus sont
+   * fusionnés sans doublon (même `id`). Pendant une lecture, elle attend la fin de celle-ci. Un
+   * refus 401 ou 403 remplace l'historique par le message d'erreur ; toute autre erreur laisse
+   * l'historique affiché, la `version` suivante le relira.
+   */
+  private refresh(): void {
+    const current = this.state();
+    if (!this.allowed() || current.kind === 'error') {
+      return;
+    }
+    if (current.kind === 'loading' || current.loadingMore || this.silentRequest) {
+      this.stale = true;
+      return;
+    }
+    this.silentRequest = this.rideApi
+      .listRideEvents(this.rideId(), { limit: RIDE_HISTORY_PAGE_SIZE })
+      .subscribe({
+        next: (page) => {
+          this.silentRequest = undefined;
+          const latest = this.state();
+          if (latest.kind === 'loaded') {
+            const items = merge(latest.items, page.items);
+            // Plus d'une page déjà affichée : le curseur de « Afficher plus » reste celui de la
+            // dernière page lue ; sinon celui de la première page, qui peut avoir une suite.
+            const keepCursor =
+              latest.nextCursor !== null && latest.items.length > page.items.length;
+            this.state.set({
+              ...latest,
+              items,
+              nextCursor: keepCursor ? latest.nextCursor : page.nextCursor,
+            });
+          }
+          this.refreshIfStale();
+        },
+        error: (failure: unknown) => {
+          this.silentRequest = undefined;
+          const error = cleaned(failure);
+          if (error.status === 401 || error.status === 403) {
+            this.state.set({ ...INITIAL, kind: 'error', error });
+            this.announcement.set(null);
+            return;
+          }
+          this.refreshIfStale();
+        },
+      });
+  }
+
+  private refreshIfStale(): void {
+    if (this.stale) {
+      this.stale = false;
+      this.refresh();
+    }
   }
 
   protected retry(): void {

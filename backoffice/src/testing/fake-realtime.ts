@@ -40,6 +40,8 @@ export class FakeRealtimeService {
   readonly watched: string[] = [];
   /** Abonnés encore actifs (la page se désabonne à sa destruction). */
   listeners = 0;
+  /** Abonnés encore actifs au suivi des sessions (`connectedTo`). */
+  sessionListeners = 0;
   private sequence = 0;
 
   watch(destination: string): Observable<RealtimeEnvelope> {
@@ -66,7 +68,16 @@ export class FakeRealtimeService {
 
   /** Abonnement à la destination dans chaque session ouverte, sauf si elle a été refusée. */
   connectedTo(destination: string): Observable<void> {
-    return this.sessions.pipe(filter(() => !this.refused().has(destination)));
+    return new Observable<void>((subscriber) => {
+      this.sessionListeners += 1;
+      const subscription = this.sessions
+        .pipe(filter(() => !this.refused().has(destination)))
+        .subscribe(() => subscriber.next());
+      return () => {
+        this.sessionListeners -= 1;
+        subscription.unsubscribe();
+      };
+    });
   }
 
   /** Session ouverte et abonnée : mode `live`, puis signal de resynchronisation. */
@@ -85,25 +96,31 @@ export class FakeRealtimeService {
     this.refused.set(new Set([...this.refused(), destination]));
   }
 
-  /** Message `RIDE_STATUS_CHANGED` de `/topic/fleet/rides` portant `ride` (fictive). */
-  pushRide(ride: Ride, type = 'RIDE_STATUS_CHANGED'): void {
+  /**
+   * Message `RIDE_STATUS_CHANGED` portant `ride` (fictive), reçu sur `destination` (par défaut sur
+   * toutes les destinations suivies ; `rideStatusTopic(ride.id)` pour `/topic/rides/{rideId}/status`).
+   */
+  pushRide(ride: Ride, type = 'RIDE_STATUS_CHANGED', destination = ''): void {
     this.sequence += 1;
-    this.push({
-      type,
-      messageId: `message-test-${this.sequence}`,
-      sentAt: '2026-10-31T10:30:00Z',
-      data: {
-        rideId: ride.id,
-        version: ride.version,
-        revision: ride.revision,
-        origin: ride.origin,
-        fromStatus: null,
-        toStatus: ride.status,
-        actor: { userId: null, role: 'SYSTEM' },
-        occurredAt: '2026-10-31T10:30:00Z',
-        ride,
+    this.push(
+      {
+        type,
+        messageId: `message-test-${this.sequence}`,
+        sentAt: '2026-10-31T10:30:00Z',
+        data: {
+          rideId: ride.id,
+          version: ride.version,
+          revision: ride.revision,
+          origin: ride.origin,
+          fromStatus: null,
+          toStatus: ride.status,
+          actor: { userId: null, role: 'SYSTEM' },
+          occurredAt: '2026-10-31T10:30:00Z',
+          ride,
+        },
       },
-    });
+      destination,
+    );
   }
 
   /** Message `VEHICLE_POSITION` de `/topic/fleet/positions` (position de test, fictive). */

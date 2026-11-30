@@ -194,6 +194,7 @@ jobs:
             echo "FIDJU_BACKOFFICE_IMAGE=${FIDJU_BACKOFFICE_IMAGE}"
             echo "FIDJU_CARTE_IMAGE=${FIDJU_CARTE_IMAGE}"
             echo "FIDJU_SECRETS_DIR=/opt/fidju/secrets"
+            echo "FIDJU_APK_DIR=/opt/fidju/apk"
             echo "FIDJU_OSRM_EXTRACT_URL=${FIDJU_OSRM_EXTRACT_URL}"
           } > "$paquet/recette/.env"
           cat "$paquet/recette/.env"

@@ -17,6 +17,10 @@ const SCREENS: Record<string, Routes[number]['loadComponent']> = {
   'tarifs-zones': () => import('./pages/pricing-zones/pricing-zones').then((m) => m.PricingZones),
   'reglages-attribution': () =>
     import('./pages/dispatch-settings/dispatch-settings').then((m) => m.DispatchSettingsPage),
+  'parametres-paiement': () =>
+    import('./pages/payment-settings/payment-settings').then((m) => m.PaymentSettingsPage),
+  'parametres-escalade': () =>
+    import('./pages/safety-settings/safety-settings').then((m) => m.SafetySettingsPage),
   comptes: () => import('./pages/accounts/accounts').then((m) => m.Accounts),
 };
 

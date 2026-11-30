@@ -80,7 +80,8 @@ import sn.fidju.fleet.TabletDirectory;
  *   <li>{@code /api/v1/alerts/**} (alertes) : en plus, quelle que soit la méthode, l'un des rôles {@code OPERATOR},
  *       {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/driver/hailed-rides/**} : en plus, le rôle {@code DRIVER} ; {@code /api/v1/operator/rides/**} :
- *       en plus, le rôle {@code OPERATOR} ; {@code GET /api/v1/rides}, {@code GET /api/v1/rides/{rideId}} et
+ *       en plus, le rôle {@code OPERATOR} ; {@code POST /api/v1/rides} : en plus, le rôle {@code PASSENGER} ;
+ *       {@code GET /api/v1/rides}, {@code GET /api/v1/rides/{rideId}} et
  *       {@code GET /api/v1/rides/{rideId}/events} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER},
  *       {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
  *       {@code POST /api/v1/rides/{rideId}/cancel} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER} ou
@@ -95,10 +96,23 @@ import sn.fidju.fleet.TabletDirectory;
  *   <li>{@code GET /api/v1/admin/dispatch/settings} : en plus, l'un des rôles {@code OPERATOR} ou {@code ADMIN} ;
  *       toute autre méthode sur ce chemin ({@code updateDispatchSettings}) : le rôle {@code ADMIN} ; vérifiés par le
  *       filtre de la même façon ;
+ *   <li>{@code GET /api/v1/admin/safety/settings} ({@code getSafetySettings}, tag {@code safety}, L1-SAF-01) : en
+ *       plus, l'un des rôles {@code OPERATOR} ou {@code ADMIN} ; toute autre méthode sur ce chemin
+ *       ({@code updateSafetySettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/admin/tracking/settings} ({@code getTrackingSettings}, tag {@code tracking}, L1-TRK-01) : en
+ *       plus, l'un des rôles {@code FLEET_MANAGER} ou {@code ADMIN} ; toute autre méthode sur ce chemin
+ *       ({@code updateTrackingSettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/admin/payment/settings} ({@code getPaymentSettings}, tag {@code payment}, L1-PAY-02) : en
+ *       plus, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN} ; toute autre
+ *       méthode sur ce chemin ({@code updatePaymentSettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la
+ *       même façon ;
  *   <li>{@code /api/v1/places/landmarks} : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER},
  *       {@code DRIVER} ou {@code OPERATOR}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/safety/alerts} ({@code triggerSafetyAlert}, tag {@code safety}, L1-SAF-01) : en plus, quelle que
  *       soit la méthode, l'un des rôles {@code PASSENGER} ou {@code DRIVER}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/safety/ratings} ({@code rateRide}, tag {@code safety}, L1-SAF-02) : même règle que le bouton
+ *       d'alerte ;
+ *   <li>{@code /api/v1/safety/reports} ({@code reportRideIssue}, tag {@code safety}, L1-SAF-02) : même règle ;
  *   <li>{@code /api/v1/notifications/devices/**} ({@code registerPushDevice} et {@code unregisterPushDevice}, tag
  *       {@code notification}, L1-NOT-01) : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER} ou
  *       {@code DRIVER}, vérifié par le filtre de la même façon ; {@code /api/v1/notifications/preferences} n'en relève
@@ -308,6 +322,26 @@ class SecurityConfiguration {
     /** {@code x-roles} de {@code getDispatchSettings} ; {@code updateDispatchSettings} est réservée à {@code ADMIN}. */
     static final String[] DISPATCH_SETTINGS_READ_ROLES = {Role.OPERATOR.name(), Role.ADMIN.name()};
 
+    /** Paramètres d'escalade des alertes ({@code getSafetySettings} et {@code updateSafetySettings}, L1-SAF-01). */
+    static final String SAFETY_SETTINGS_PATH = "/api/v1/admin/safety/settings";
+
+    /** {@code x-roles} de {@code getSafetySettings} ; {@code updateSafetySettings} est réservée à {@code ADMIN}. */
+    static final String[] SAFETY_SETTINGS_READ_ROLES = {Role.OPERATOR.name(), Role.ADMIN.name()};
+
+    /** Paramètres de suivi ({@code getTrackingSettings} et {@code updateTrackingSettings}, L1-TRK-01). */
+    static final String TRACKING_SETTINGS_PATH = "/api/v1/admin/tracking/settings";
+
+    /** {@code x-roles} de {@code getTrackingSettings} ; {@code updateTrackingSettings} est réservée à {@code ADMIN}. */
+    static final String[] TRACKING_SETTINGS_READ_ROLES = {Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
+
+    /** Paramètres de paiement ({@code getPaymentSettings} et {@code updatePaymentSettings}, L1-PAY-02). */
+    static final String PAYMENT_SETTINGS_PATH = "/api/v1/admin/payment/settings";
+
+    /** {@code x-roles} de {@code getPaymentSettings} ; {@code updatePaymentSettings} est réservée à {@code ADMIN}. */
+    static final String[] PAYMENT_SETTINGS_READ_ROLES = {
+        Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
     /** Repères locaux ({@code listLandmarks}, tag {@code ride}, L1-RID-02) : seule route sous ce chemin. */
     static final String[] LANDMARK_PATHS = {"/api/v1/places/landmarks", "/api/v1/places/landmarks/**"};
 
@@ -342,6 +376,18 @@ class SecurityConfiguration {
 
     /** {@code x-roles} de {@code triggerSafetyAlert} : ni le back-office, ni {@code TABLET}. */
     static final String[] SAFETY_ALERT_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name()};
+
+    /** Notation d'une course ({@code rateRide}, tag {@code safety}, L1-SAF-02) : chemin exact, seule opération dessus. */
+    static final String[] SAFETY_RATING_PATHS = {"/api/v1/safety/ratings", "/api/v1/safety/ratings/**"};
+
+    /** {@code x-roles} de {@code rateRide} : ni le back-office, ni {@code TABLET}. */
+    static final String[] SAFETY_RATING_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name()};
+
+    /** Signalement après la course ({@code reportRideIssue}, tag {@code safety}, L1-SAF-02) : chemin exact. */
+    static final String[] SAFETY_REPORT_PATHS = {"/api/v1/safety/reports", "/api/v1/safety/reports/**"};
+
+    /** {@code x-roles} de {@code reportRideIssue} : ni le back-office, ni {@code TABLET}. */
+    static final String[] SAFETY_REPORT_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name()};
 
     /**
      * Liste des chauffeurs ({@code listDrivers}, tag {@code driver}, L1-DSP-02) : chemin exact, seule opération sur ce
@@ -484,6 +530,7 @@ class SecurityConfiguration {
                         // à la route (même principe que C57) ; TABLET n'a accès à aucune course (ADR 0011).
                         .requestMatchers(HAILED_RIDE_PATHS).hasRole(Role.DRIVER.name())
                         .requestMatchers(OPERATOR_RIDE_PATHS).hasRole(Role.OPERATOR.name())
+                        .requestMatchers(HttpMethod.POST, RIDES_PATH).hasRole(Role.PASSENGER.name())
                         .requestMatchers(HttpMethod.GET, RIDE_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.GET, RIDES_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.GET, RIDE_EVENTS_PATH).hasAnyRole(RIDE_READ_ROLES)
@@ -501,6 +548,18 @@ class SecurityConfiguration {
                         // (même principe que C57).
                         .requestMatchers(HttpMethod.GET, DISPATCH_SETTINGS_PATH).hasAnyRole(DISPATCH_SETTINGS_READ_ROLES)
                         .requestMatchers(DISPATCH_SETTINGS_PATH).hasRole(Role.ADMIN.name())
+                        // Paramètres d'escalade des alertes (x-roles [OPERATOR, ADMIN] en lecture, [ADMIN] en
+                        // écriture) : même principe, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(HttpMethod.GET, SAFETY_SETTINGS_PATH).hasAnyRole(SAFETY_SETTINGS_READ_ROLES)
+                        .requestMatchers(SAFETY_SETTINGS_PATH).hasRole(Role.ADMIN.name())
+                        // Paramètres de suivi (x-roles [FLEET_MANAGER, ADMIN] en lecture, [ADMIN] en écriture) : même
+                        // principe, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(HttpMethod.GET, TRACKING_SETTINGS_PATH).hasAnyRole(TRACKING_SETTINGS_READ_ROLES)
+                        .requestMatchers(TRACKING_SETTINGS_PATH).hasRole(Role.ADMIN.name())
+                        // Paramètres de paiement (x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN] en lecture, [ADMIN]
+                        // en écriture) : même principe, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(HttpMethod.GET, PAYMENT_SETTINGS_PATH).hasAnyRole(PAYMENT_SETTINGS_READ_ROLES)
+                        .requestMatchers(PAYMENT_SETTINGS_PATH).hasRole(Role.ADMIN.name())
                         // Repères locaux (listLandmarks, x-roles [PASSENGER, DRIVER, OPERATOR]) : refus au filtre des
                         // autres rôles, TABLET compris, avant toute lecture des paramètres et quelle que soit la
                         // méthode (même principe que C57).
@@ -513,6 +572,12 @@ class SecurityConfiguration {
                         // Bouton d'alerte (triggerSafetyAlert, x-roles [PASSENGER, DRIVER]) : refus au filtre des rôles
                         // du back-office et de TABLET, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
                         .requestMatchers(SAFETY_ALERT_PATHS).hasAnyRole(SAFETY_ALERT_ROLES)
+                        // Notation d'une course (rateRide, x-roles [PASSENGER, DRIVER]) : même refus au filtre, avant
+                        // toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(SAFETY_RATING_PATHS).hasAnyRole(SAFETY_RATING_ROLES)
+                        // Signalement après la course (reportRideIssue, x-roles [PASSENGER, DRIVER]) : même refus au
+                        // filtre, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(SAFETY_REPORT_PATHS).hasAnyRole(SAFETY_REPORT_ROLES)
                         // Jetons push (registerPushDevice et unregisterPushDevice, x-roles [PASSENGER, DRIVER]) : refus
                         // au filtre des rôles du back-office et de TABLET, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps, quelle que soit la méthode (même principe que C57).

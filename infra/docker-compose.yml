@@ -16,22 +16,56 @@ x-env-files: &env-files
     - path: .env
       required: false
 
+# Variables de la sauvegarde pgBackRest (L1-OPS-01) : en plus du fichier ci-dessus, valeurs de
+# développement publiques de recette/postgres/pgbackrest.env.example ; .env prime sur les deux.
+x-env-sauvegarde: &env-sauvegarde
+  env_file:
+    - path: .env.example
+      required: true
+    - path: recette/postgres/pgbackrest.env.example
+      required: true
+    - path: .env
+      required: false
+
 services:
   # PostgreSQL 17 avec TimescaleDB 2.30.2 et PostGIS 3 (image timescaledb-ha, qui contient les deux).
   postgres:
     image: timescale/timescaledb-ha:pg17.11-ts2.30.2
-    <<: *env-files
+    <<: *env-sauvegarde
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: fidju
       # Réglages déterministes en développement : pas d'ajustement automatique à la mémoire du poste.
       NO_TS_TUNE: "true"
-    command: ["postgres", "-c", "timescaledb.telemetry_level=off"]
+    # log_error_verbosity=terse au niveau du serveur (L1-RID-05, docs/conception/anonymisation-courses.md
+    # §2.4) : retire du journal les lignes DETAIL, dont « Failing row contains (…) » (valeurs de la
+    # ligne refusée : numéro, nom, coordonnées). Vaut pour toutes les sessions : cœur, Flyway, Keycloak.
+    # Éprouvé par infra/scripts/verifier-journal-postgres.sh.
+    # Archivage continu des WAL vers le dépôt pgBackRest (L1-OPS-01) : archive_mode et archive_command
+    # sont des réglages du serveur ; le script lit FIDJU_BACKUP_* (recette/postgres/pgbackrest-env.sh).
+    # Sauvegardes, restauration et test : infra/runbooks/sauvegarde-restauration.md.
+    command:
+      - postgres
+      - -c
+      - timescaledb.telemetry_level=off
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=bash /opt/fidju/pgbackrest/pgbackrest.sh archive-push %p
     ports:
       - "127.0.0.1:${FIDJU_POSTGRES_PORT:-5432}:5432"
+    depends_on:
+      postgres-depot:
+        condition: service_completed_successfully
     volumes:
       - postgres-data:/home/postgres/pgdata
+      - pgbackrest-repo:/var/lib/pgbackrest
       - ./postgres/initdb/100-fidju.sh:/docker-entrypoint-initdb.d/100-fidju.sh:ro
+      - ./recette/postgres/initdb/200-pgbackrest.sh:/docker-entrypoint-initdb.d/200-pgbackrest.sh:ro
+      - ./recette/postgres/pgbackrest-env.sh:/opt/fidju/pgbackrest/pgbackrest-env.sh:ro
+      - ./recette/postgres/pgbackrest.sh:/opt/fidju/pgbackrest/pgbackrest.sh:ro
     healthcheck:
       # -h 127.0.0.1 : n'est vrai qu'une fois le serveur définitif démarré (le serveur temporaire
       # de l'initialisation n'écoute que sur le socket local).
@@ -41,6 +75,49 @@ services:
       retries: 30
       start_period: 30s
     restart: unless-stopped
+
+  # Dépôt de sauvegarde pgBackRest (posix) : le volume neuf appartient à root ; ce service ponctuel
+  # le remet à l'utilisateur postgres avant le démarrage de la base.
+  postgres-depot:
+    image: timescale/timescaledb-ha:pg17.11-ts2.30.2
+    user: root
+    entrypoint: ["/bin/bash", "-c", "chown postgres:postgres /var/lib/pgbackrest && chmod 0750 /var/lib/pgbackrest"]
+    network_mode: none
+    volumes:
+      - pgbackrest-repo:/var/lib/pgbackrest
+
+  # Restauration d'essai : conteneur jetable, hors démarrage normal (profil `restauration`).
+  # Lancé par infra/scripts/tester-restauration-pgbackrest.sh :
+  #   docker compose run --rm --no-deps -T postgres-restauration essai [--cible "…"] < requetes.sql
+  # Dépôt en lecture seule ; le serveur restauré, dans le conteneur, n'écoute pas le réseau et n'archive rien.
+  postgres-restauration:
+    image: timescale/timescaledb-ha:pg17.11-ts2.30.2
+    <<: *env-sauvegarde
+    profiles: ["restauration"]
+    network_mode: none
+    user: postgres
+    entrypoint: ["/bin/bash", "/opt/fidju/pgbackrest/restaurer-pgbackrest.sh"]
+    volumes:
+      - pgbackrest-repo:/var/lib/pgbackrest:ro
+      - ./recette/postgres/pgbackrest-env.sh:/opt/fidju/pgbackrest/pgbackrest-env.sh:ro
+      - ./recette/postgres/restaurer-pgbackrest.sh:/opt/fidju/pgbackrest/restaurer-pgbackrest.sh:ro
+
+  # Restauration sur place du volume de la base (profil `reprise`), la base ARRÊTÉE :
+  #   docker compose stop postgres
+  #   docker compose run --rm --no-deps postgres-reprise en-place [--cible "…"]
+  #   docker compose up -d postgres
+  postgres-reprise:
+    image: timescale/timescaledb-ha:pg17.11-ts2.30.2
+    <<: *env-sauvegarde
+    profiles: ["reprise"]
+    network_mode: none
+    user: postgres
+    entrypoint: ["/bin/bash", "/opt/fidju/pgbackrest/restaurer-pgbackrest.sh"]
+    volumes:
+      - postgres-data:/home/postgres/pgdata
+      - pgbackrest-repo:/var/lib/pgbackrest:ro
+      - ./recette/postgres/pgbackrest-env.sh:/opt/fidju/pgbackrest/pgbackrest-env.sh:ro
+      - ./recette/postgres/restaurer-pgbackrest.sh:/opt/fidju/pgbackrest/restaurer-pgbackrest.sh:ro
 
   # Rôles du cœur dans la base `fidju` : fidju_migration (migrations Flyway, propriétaire du schéma
   # `fidju`) et fidju_app (exécution du cœur, données seulement). Même script que la recette,
@@ -146,4 +223,5 @@ services:
 
 volumes:
   postgres-data:
+  pgbackrest-repo:
   osrm-data:

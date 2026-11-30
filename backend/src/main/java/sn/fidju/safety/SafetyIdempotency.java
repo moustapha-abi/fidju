@@ -14,6 +14,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -45,7 +46,10 @@ import sn.fidju.shared.IdGenerator;
  *
  * <p>Seule l'empreinte SHA-256 de la requête est conservée : ni la course, ni la position ne sont lisibles dans la
  * table. La réponse mémorisée est l'alerte rendue à son auteur, qui contient la position du déclenchement, le prénom du
- * chauffeur et celui du passager. Conservation : 30 jours après la création, puis suppression (ADR 0047, point 6), par
+ * chauffeur et celui du passager. La réponse mémorisée de {@code reportRideIssue} contient la description du signalement
+ * (texte libre sur une personne) EN CLAIR pendant la même durée de 30 jours, comme celle de {@code rateRide} pour le
+ * commentaire. La réponse mémorisée de {@code updateSafetySettings} contient les numéros d'astreinte
+ * (destinataires du SMS d'escalade) EN CLAIR pendant toute la durée de conservation. Conservation : 30 jours après la création, puis suppression (ADR 0047, point 6), par
  * {@link SafetyIdempotentResponsePurge}.
  */
 @Component
@@ -88,8 +92,22 @@ class SafetyIdempotency {
      * @param fingerprint forme canonique de la requête ; deux requêtes de même forme sont la même
      * @param successStatus code HTTP de la réponse de succès
      * @param instance chemin de la requête, pour le champ {@code instance} d'une erreur
+     * @param onReplay appliqué au corps d'une réponse de succès mémorisée avant de la rejouer (vue du chauffeur : identifiant
+     *     du compte passager retiré à la restitution, ADR 0069) ; identité par défaut
      */
-    record Call(UUID callerId, UUID key, String operation, String fingerprint, int successStatus, String instance) {
+    record Call(
+            UUID callerId,
+            UUID key,
+            String operation,
+            String fingerprint,
+            int successStatus,
+            String instance,
+            UnaryOperator<JsonNode> onReplay) {
+
+        /** Requête dont la réponse mémorisée est rejouée telle quelle. */
+        Call(UUID callerId, UUID key, String operation, String fingerprint, int successStatus, String instance) {
+            this(callerId, key, operation, fingerprint, successStatus, instance, UnaryOperator.identity());
+        }
 
         @Override
         public String toString() {
@@ -171,6 +189,9 @@ class SafetyIdempotency {
             body = mapper.readTree(stored.responseBody());
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Réponse mémorisée illisible.", e);
+        }
+        if (stored.responseStatus() < 400) {
+            body = call.onReplay().apply(body);
         }
         return ResponseEntity.status(stored.responseStatus())
                 .contentType(SafetyProblems.contentType(stored.responseStatus()))

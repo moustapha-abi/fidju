@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -84,6 +85,44 @@ class RealtimePublisherTests {
         publisher.publishAfterCommit(DESTINATION, "VEHICLE_POSITION", Map.of("vehicleId", "v"));
 
         verify(messaging).convertAndSend(eq(DESTINATION), any(Object.class));
+    }
+
+    /** Plusieurs destinations : un seul message (même identifiant, même contenu), envoyé sur chacune, après la validation. */
+    @Test
+    void oneMessageIsSentOnEveryDestinationWithTheSameIdAfterTheCommit() {
+        TransactionSynchronizationManager.initSynchronization();
+
+        publisher.publishAfterCommit(List.of(DESTINATION, "/topic/autre"), "RIDE_UPDATED", Map.of("rideId", "r"));
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+        complete(true);
+
+        ArgumentCaptor<Object> first = ArgumentCaptor.forClass(Object.class);
+        ArgumentCaptor<Object> second = ArgumentCaptor.forClass(Object.class);
+        verify(messaging).convertAndSend(eq(DESTINATION), first.capture());
+        verify(messaging).convertAndSend(eq("/topic/autre"), second.capture());
+        assertThat(first.getValue()).isEqualTo(second.getValue());
+        assertThat(((RealtimeMessage) first.getValue()).type()).isEqualTo("RIDE_UPDATED");
+    }
+
+    @Test
+    void nothingIsSentOnAnyDestinationWhenTheTransactionIsRolledBack() {
+        TransactionSynchronizationManager.initSynchronization();
+
+        publisher.publishAfterCommit(List.of(DESTINATION, "/topic/autre"), "RIDE_UPDATED", Map.of("rideId", "r"));
+        complete(false);
+
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+    }
+
+    /** Un échec du courtier sur la première destination n'empêche pas l'envoi sur la suivante. */
+    @Test
+    void aBrokerFailureOnOneDestinationDoesNotStopTheOthers() {
+        doThrow(new IllegalStateException("courtier arrêté"))
+                .when(messaging).convertAndSend(eq(DESTINATION), any(Object.class));
+
+        publisher.publishAfterCommit(List.of(DESTINATION, "/topic/autre"), "RIDE_UPDATED", Map.of("rideId", "r"));
+
+        verify(messaging).convertAndSend(eq("/topic/autre"), any(Object.class));
     }
 
     /** Fin de transaction telle que la joue le gestionnaire : {@code afterCommit} seulement si elle est validée. */

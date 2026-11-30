@@ -16,6 +16,7 @@ import sn.fidju.account.Role;
 import sn.fidju.fleet.FleetService;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.ride.RideViews.VehicleSummary;
+import sn.fidju.shared.PhoneNumber;
 
 /**
  * Implémentation de l'API publique {@link RideQueries} : statut et personnes d'une course ({@link #findParties},
@@ -41,14 +42,19 @@ class RideUnpaidQueries implements RideQueries {
     @Transactional(readOnly = true)
     public Optional<RideSearch> findSearch(UUID rideId) {
         Objects.requireNonNull(rideId, "rideId");
-        return rides.findById(rideId).map(ride -> new RideSearch(ride.id(), ride.status(), ride.pickup().point()));
+        // Une course anonymisée (V38) n'a plus de départ : elle n'est plus cherchée.
+        return rides.findById(rideId)
+                .filter(ride -> ride.pickup() != null)
+                .map(ride -> new RideSearch(ride.id(), ride.status(), ride.pickup().point()));
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<OfferedRide> findOffered(UUID rideId) {
         Objects.requireNonNull(rideId, "rideId");
+        // Une course anonymisée (V38) n'a plus de départ : elle n'est plus proposée.
         return rides.findById(rideId)
+                .filter(ride -> ride.pickup() != null)
                 .map(ride -> new OfferedRide(
                         ride.id(),
                         ride.status(),
@@ -80,10 +86,27 @@ class RideUnpaidQueries implements RideQueries {
     @Transactional(readOnly = true)
     public Optional<RideParties> findParties(UUID rideId) {
         Objects.requireNonNull(rideId, "rideId");
-        // Aucune colonne ne lie encore une course à un compte passager (L1-RID-01) : passengerId reste nul.
+        // passengerId : compte du passager d'une course commandée depuis l'app (migration V39), nul pour une course
+        // hélée ou saisie par l'opérateur.
         return rides.findById(rideId)
                 .map(ride -> new RideParties(
-                        ride.id(), ride.status(), null, ride.driverId(), ride.vehicleId(), ride.shiftId()));
+                        ride.id(),
+                        ride.status(),
+                        ride.passengerId(),
+                        ride.driverId(),
+                        ride.vehicleId(),
+                        ride.shiftId()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PhoneNumber> findOperatorCustomerPhone(UUID rideId) {
+        Objects.requireNonNull(rideId, "rideId");
+        // Le numéro n'existe que pour une course saisie par l'opérateur ; il est effacé à l'anonymisation (V38).
+        return rides.findById(rideId)
+                .filter(ride -> ride.origin() == RideOrigin.OPERATEUR)
+                .map(StoredRide::customer)
+                .map(Customer::phone);
     }
 
     @Override

@@ -8,6 +8,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth';
+import { expectBackHome, expectNoBackHome } from '../../../../testing/back-home';
 import { problem } from '../../../../testing/fleet-fixtures';
 import { RideEvent } from '../../../api/ride.models';
 import { BackofficeRole } from '../../../auth/roles';
@@ -103,7 +104,10 @@ describe('Courses : historique d’une course', () => {
     fixture.detectChanges();
   }
 
-  async function create(roles: readonly BackofficeRole[] = ['OPERATOR']) {
+  async function create(
+    roles: readonly BackofficeRole[] = ['OPERATOR'],
+    version: number | null = null,
+  ) {
     auth = new FakeAuthService(roles);
     TestBed.configureTestingModule({
       imports: [RideHistory],
@@ -118,6 +122,7 @@ describe('Courses : historique d’une course', () => {
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(RideHistory);
     fixture.componentRef.setInput('rideId', RIDE_ID);
+    fixture.componentRef.setInput('version', version);
     root = fixture.nativeElement as HTMLElement;
     await settle();
   }
@@ -142,8 +147,7 @@ describe('Courses : historique d’une course', () => {
   /** Texte visible d'une ligne (sans la phrase réservée au lecteur d'écran). */
   function visible(row: Element | undefined, testId: string): string {
     const node = row?.querySelector(`[data-testid="${testId}"]`)?.cloneNode(true) as
-      | HTMLElement
-      | undefined;
+      HTMLElement | undefined;
     node?.querySelectorAll('.visually-hidden').forEach((hidden) => hidden.remove());
     return text(node);
   }
@@ -151,8 +155,7 @@ describe('Courses : historique d’une course', () => {
   /** Phrase lue par le lecteur d'écran (sans ce qui est masqué par `aria-hidden`). */
   function spoken(row: Element | undefined, testId: string): string {
     const node = row?.querySelector(`[data-testid="${testId}"]`)?.cloneNode(true) as
-      | HTMLElement
-      | undefined;
+      HTMLElement | undefined;
     node?.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove());
     return text(node);
   }
@@ -238,9 +241,7 @@ describe('Courses : historique d’une course', () => {
       const [created, search, toOperator, accepted, cancelled] = rows();
       expect(visible(created, 'ride-event-time')).toBe('31/10/2026 · 09:40');
       expect(visible(cancelled, 'ride-event-time')).toBe('31/10/2026 · 09:52');
-      expect(visible(search, 'ride-event-transition')).toBe(
-        "Demandée → Recherche d'un chauffeur",
-      );
+      expect(visible(search, 'ride-event-transition')).toBe("Demandée → Recherche d'un chauffeur");
       expect(visible(toOperator, 'ride-event-transition')).toBe(
         "Recherche d'un chauffeur → À attribuer",
       );
@@ -419,6 +420,33 @@ describe('Courses : historique d’une course', () => {
       expect(document.activeElement).toBe(rows()[1]);
     });
 
+    it.each([
+      [403, false, true],
+      [401, true, false],
+      [500, true, false],
+    ])(
+      'un refus de la page suivante de l’historique (%i) : « Afficher plus » visible = %s, « Retour à l’accueil » = %s',
+      async (status, moreVisible, backHome) => {
+        await render([CREATED], { nextCursor: 'curseur-2' });
+        button('Afficher plus')?.click();
+        await settle();
+        expectEvents().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(rows()).toHaveLength(1);
+        expect(root.textContent?.includes('Afficher plus')).toBe(moreVisible);
+        if (backHome) {
+          expectBackHome(root);
+          expect(root.textContent).not.toContain('Réessayer');
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
+
     it('en échec, garde les lignes affichées et propose « Réessayer », qui relit la même page', async () => {
       await render([CREATED], { nextCursor: 'curseur-2' });
       button('Afficher plus')?.click();
@@ -517,6 +545,141 @@ describe('Courses : historique d’une course', () => {
       expect(button('Réessayer')).toBeUndefined();
       button('Se reconnecter')?.click();
       expect(auth.login).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('relecture quand la version de la course avance (détail en direct)', () => {
+    async function setVersion(version: number | null) {
+      fixture.componentRef.setInput('version', version);
+      await settle();
+    }
+
+    function titles(): string[] {
+      return rows().map((row) => row.getAttribute('data-ride-event') ?? '');
+    }
+
+    it('ne relit rien à l’ouverture, ni quand la version reste la même ou est absente', async () => {
+      await create(['OPERATOR'], 4);
+      expectEvents().flush({ items: [CREATED, SEARCH, TO_OPERATOR, ACCEPTED], nextCursor: null });
+      await settle();
+
+      await setVersion(4);
+      await setVersion(null);
+
+      http.expectNone((r) => r.url.includes('/events'));
+      expect(titles()).toEqual(['1', '2', '3', '4']);
+    });
+
+    it('relit la première page sans effacer l’historique ni l’annoncer, et ajoute le nouvel événement', async () => {
+      await create(['OPERATOR'], 4);
+      expectEvents().flush({ items: [CREATED, SEARCH, TO_OPERATOR, ACCEPTED], nextCursor: null });
+      await settle();
+      expect(await announced()).toBe('4 changements de statut affichés.');
+
+      await setVersion(5);
+
+      expect(root.querySelector('[data-testid="ride-history-loading"]')).toBeNull();
+      expect(titles()).toEqual(['1', '2', '3', '4']);
+      expectEvents().flush({ items: ALL, nextCursor: null });
+      await settle();
+      expect(titles()).toEqual(['1', '2', '3', '4', '5']);
+      // Relecture silencieuse : le changement de statut est annoncé par le détail, pas ici.
+      expect(await announced()).toBe('4 changements de statut affichés.');
+    });
+
+    it('sans doublon quand un événement est déjà affiché', async () => {
+      await render([CREATED, SEARCH]);
+      await setVersion(3);
+      expectEvents().flush({ items: [CREATED, SEARCH, TO_OPERATOR], nextCursor: null });
+      await settle();
+
+      expect(titles()).toEqual(['1', '2', '3']);
+    });
+
+    it('version avancée pendant la première lecture : relecture dès qu’elle est terminée', async () => {
+      await create(['OPERATOR'], 4);
+      const first = expectEvents();
+      await setVersion(5);
+      http.expectNone((r) => r.url.includes('/events'));
+
+      first.flush({ items: [CREATED, SEARCH, TO_OPERATOR, ACCEPTED], nextCursor: null });
+      await settle();
+      expectEvents().flush({ items: ALL, nextCursor: null });
+      await settle();
+
+      expect(titles()).toEqual(['1', '2', '3', '4', '5']);
+    });
+
+    it('plus d’une page affichée : le curseur d’« Afficher plus » est conservé', async () => {
+      const first = Array.from({ length: RIDE_HISTORY_PAGE_SIZE }, (_, index) =>
+        event({ sequence: index + 1, id: `e-${index + 1}` }),
+      );
+      const second = event({ sequence: RIDE_HISTORY_PAGE_SIZE + 1, id: 'e-21' });
+      await create(['OPERATOR'], 21);
+      expectEvents().flush({ items: first, nextCursor: 'curseur-2' });
+      await settle();
+      button('Afficher plus')?.click();
+      await settle();
+      expectEvents().flush({ items: [second], nextCursor: null });
+      await settle();
+      expect(button('Afficher plus')).toBeUndefined();
+
+      await setVersion(22);
+      // Plus d'événements que la première page : « Afficher plus » relit la suite.
+      expectEvents().flush({ items: first, nextCursor: 'curseur-2' });
+      await settle();
+
+      expect(rows()).toHaveLength(RIDE_HISTORY_PAGE_SIZE + 1);
+      expect(button('Afficher plus')).toBeDefined();
+    });
+
+    it('relecture en erreur 500 : historique gardé, sans message', async () => {
+      await create(['OPERATOR'], 4);
+      expectEvents().flush({ items: [CREATED, SEARCH, TO_OPERATOR, ACCEPTED], nextCursor: null });
+      await settle();
+
+      await setVersion(5);
+      expectEvents().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Erreur',
+      });
+      await settle();
+
+      expect(titles()).toEqual(['1', '2', '3', '4']);
+      expect(root.querySelector('[data-fj-error-alert]')).toBeNull();
+    });
+
+    it.each([401, 403])(
+      'relecture refusée (%i) : l’historique est remplacé par le message, « Retour à l’accueil » après un 403',
+      async (code) => {
+        await create(['OPERATOR'], 4);
+        expectEvents().flush({ items: [CREATED, SEARCH, TO_OPERATOR, ACCEPTED], nextCursor: null });
+        await settle();
+
+        await setVersion(5);
+        expectEvents().flush(problem(code, code === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'), {
+          status: code,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('[data-testid="ride-history-error"]')).not.toBeNull();
+        if (code === 403) {
+          expectBackHome(root);
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
+
+    it('sans droit de lecture (administrateur) : aucune relecture', async () => {
+      await create(['ADMIN'], 3);
+
+      await setVersion(4);
+      await setVersion(5);
+
+      http.expectNone((r) => r.url.includes('/events'));
     });
   });
 });

@@ -1,20 +1,56 @@
 <header class="page-header">
   <h1 class="page-title">{{ 'nav.unassignedRides' | translate }}</h1>
-  @if (refreshPaused()) {
-    <p class="page-intro" data-testid="unassigned-intro">
-      {{ 'unassigned.introPaused' | translate }}
-    </p>
-    <p class="page-mode" data-testid="unassigned-mode" data-mode="paused">
+  <p class="page-intro" data-testid="unassigned-intro">{{ 'unassigned.intro' | translate }}</p>
+  <!-- Mode actif (connexion en cours, mises à jour en direct ou relecture toutes les 30 s) ; son
+       changement est annoncé une fois par la zone polie ci-dessous, jamais à chaque message reçu.
+       Après un refus d'accès, la relecture n'a plus lieu : la ligne le dit, sans autre mode. -->
+  <p
+    class="page-mode"
+    data-testid="unassigned-mode"
+    [attr.data-mode]="refreshPaused() ? 'paused' : mode()"
+  >
+    @if (refreshPaused()) {
       <span class="badge mode-badge mode-fallback">{{
         'unassigned.mode.pausedLabel' | translate
       }}</span>
       &ngsp;<span>{{ 'unassigned.mode.paused' | translate }}</span>
-    </p>
-  } @else {
-    <p class="page-intro" data-testid="unassigned-intro">
-      {{ 'unassigned.intro' | translate: { seconds: refreshSeconds } }}
-    </p>
-  }
+    } @else {
+      @switch (mode()) {
+        @case ('live') {
+          <span class="badge mode-badge mode-live">{{
+            'unassigned.mode.liveLabel' | translate
+          }}</span>
+          &ngsp;<span>{{ 'unassigned.mode.live' | translate: { seconds: refreshSeconds } }}</span>
+        }
+        @case ('pending') {
+          <span class="badge mode-badge mode-pending">{{
+            'unassigned.mode.pendingLabel' | translate
+          }}</span>
+          &ngsp;<span>{{
+            'unassigned.mode.fallback' | translate: { seconds: refreshSeconds }
+          }}</span>
+        }
+        @default {
+          <span class="badge mode-badge mode-fallback">{{
+            'unassigned.mode.fallbackLabel' | translate: { seconds: refreshSeconds }
+          }}</span>
+          &ngsp;<span>{{
+            'unassigned.mode.fallback' | translate: { seconds: refreshSeconds }
+          }}</span>
+        }
+      }
+    }
+  </p>
+  <p
+    class="visually-hidden"
+    role="status"
+    aria-live="polite"
+    data-testid="unassigned-mode-announce"
+  >
+    @if (modeAnnouncement.current(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
 </header>
 
 <div class="notice-zone" role="status" aria-live="polite">
@@ -42,7 +78,7 @@
              l'en-tête du bloc garde sa hauteur, et le tableau ne bouge pas. -->
         <div class="read-at-note-slot" data-testid="unassigned-note-slot">
           @if (state().kind === 'loaded' && readAt()) {
-            @if (state().extraPages) {
+            @if (state().extraPages && !live()) {
               <p class="read-at-note">{{ 'unassigned.autoPaused' | translate }}</p>
             } @else if (autoFailed()) {
               <p class="read-at-note read-at-warning">{{ 'unassigned.autoFailed' | translate }}</p>
@@ -240,15 +276,17 @@
           <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
             {{ 'auth.expired.reconnect' | translate }}
           </button>
-        } @else {
+        } @else if (failure.status !== 403) {
           <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
             {{ 'common.retry' | translate }}
           </button>
+        } @else {
+          <fj-back-home [small]="true" />
         }
       </div>
     }
 
-    @if (state().nextCursor) {
+    @if (state().nextCursor && state().error?.status !== 403) {
       <div class="more">
         <button
           type="button"
@@ -263,7 +301,7 @@
   }
 </section>
 
-@if (assigning(); as target) {
+@if (assignView(); as target) {
   <fj-drawer
     [title]="'unassigned.assign.title' | translate"
     [subtitle]="'unassigned.assign.subtitle' | translate"
@@ -272,6 +310,7 @@
   >
     <fj-assign-ride-form
       [ride]="target"
+      [awaiting]="assignAwaiting()"
       (saved)="rideAssigned($event)"
       (dismissed)="closeAssign()"
       (busy)="savingAssign.set($event)"
@@ -289,6 +328,16 @@
     [busy]="savingCancel()"
     (closed)="closeCancel()"
   >
+    @if (!cancelAwaiting()) {
+      <!-- Course prise ailleurs pendant que le volet est ouvert : le statut du récapitulatif est
+           celui du dernier état poussé ; le serveur décide si elle est encore annulable. -->
+      <p class="alert alert-info" role="status" data-testid="cancel-no-longer-awaiting">
+        {{
+          'unassigned.cancel.noLongerAwaiting'
+            | translate: { status: (statusKey(target.status) | translate) }
+        }}
+      </p>
+    }
     <fj-cancel-ride-form
       [ride]="target"
       (saved)="rideCancelled($event)"

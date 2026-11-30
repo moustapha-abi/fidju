@@ -8,6 +8,8 @@ enum PositionErrorCode {
     IDEMPOTENCY_KEY_MISSING(400, "Clé d'idempotence absente"),
     /** 404 : service inconnu, d'un autre chauffeur ou d'un autre véhicule que celui de la tablette appelante. */
     RESOURCE_NOT_FOUND(404, "Ressource introuvable"),
+    /** 404 : paramètres de suivi jamais saisis ({@code getTrackingSettings}). */
+    TRACKING_SETTINGS_NOT_SET(404, "Paramètres de suivi non saisis"),
     /** 409 : la tablette appelante n'est associée à aucun véhicule. */
     TABLET_NOT_ASSOCIATED(409, "Tablette non associée"),
     /** 409 : requête de même clé en cours de traitement. */

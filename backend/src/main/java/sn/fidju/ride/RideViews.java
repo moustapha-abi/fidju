@@ -1,5 +1,6 @@
 package sn.fidju.ride;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -50,7 +51,8 @@ final class RideViews {
 
     /**
      * Schéma {@code PassengerSummary}. Pour une course saisie par l'opérateur : pas de compte ({@code id} nul), nom et
-     * numéro saisis par l'opérateur.
+     * numéro saisis par l'opérateur. Pour une course commandée depuis l'app : le compte du passager, sans nom ni numéro
+     * (pas encore de profil passager).
      */
     record PassengerSummary(UUID id, String displayName, String phoneNumber) {
 
@@ -62,10 +64,24 @@ final class RideViews {
          */
         static PassengerSummary of(StoredRide ride, RideReader reader) {
             Customer customer = ride.customer();
-            if (customer == null) {
-                return null;
+            if (customer == null && ride.isAnonymized() && ride.origin() == RideOrigin.OPERATEUR) {
+                // Client saisi par l'opérateur, effacé à l'anonymisation (V38) : l'objet reste, nom et numéro à null
+                // (contrat, PassengerSummary). Aucun compte passager sur ce type de course.
+                return new PassengerSummary(null, null, null);
             }
-            boolean phoneVisible = reader.isBackOffice() || RideRules.driverSeesCustomerPhone(ride.status());
+            if (customer == null) {
+                // Course commandée depuis l'app : le compte du passager seulement. Nom et numéro restent nuls tant que
+                // le profil du passager n'existe pas (module account) : rien n'est déduit ni inventé. Gardé tel quel
+                // par l'anonymisation (contrat, schéma Ride : « passenger.id est gardé »).
+                // Vue du chauffeur : identifiant du compte masqué, clé absente (ADR 0069, décision 3).
+                return ride.passengerId() == null
+                        ? null
+                        : new PassengerSummary(reader.hidesPassengerAccount() ? null : ride.passengerId(), null, null);
+            }
+            // Le passager ne lit que des courses de son compte, sans client saisi : s'il en allait autrement, il ne
+            // verrait jamais le numéro d'un tiers.
+            boolean phoneVisible = !reader.isPassengerOnly()
+                    && (reader.isBackOffice() || RideRules.driverSeesCustomerPhone(ride.status()));
             return new PassengerSummary(null, customer.name(), phoneVisible ? customer.phone().value() : null);
         }
 
@@ -82,18 +98,30 @@ final class RideViews {
     record ActorView(UUID userId, String role, String displayName) {}
 
     /**
-     * Schéma {@code RideCancellationInfo}. Servi à tout lecteur de la course (back-office, chauffeur attribué) : le
-     * contrat ne restreint pas ce champ selon le rôle. Le motif est un texte libre : {@link #toString()} ne le montre
+     * Schéma {@code RideCancellationInfo}. Servi à tout lecteur de la course (back-office, chauffeur attribué,
+     * passager) : le contrat ne restreint pas ce champ selon le rôle, hors {@code cancelledBy.userId}, que le passager
+     * ne reçoit pas (contrat muet : lecture la plus restrictive). Le motif est <b>absent</b> (clé non écrite) pour une
+     * course anonymisée, dont il est effacé (V38, contrat 3.12.0). Le motif est un texte libre : {@link #toString()} ne le montre
      * pas.
      */
-    record CancellationView(ActorView cancelledBy, String reason, RideStatus fromStatus, Instant cancelledAt) {
+    record CancellationView(
+            ActorView cancelledBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String reason,
+            RideStatus fromStatus,
+            Instant cancelledAt) {
 
-        static CancellationView of(StoredRide.Cancellation cancellation) {
+        static CancellationView of(StoredRide.Cancellation cancellation, RideReader reader) {
             if (cancellation == null) {
                 return null;
             }
+            // Le contrat ne dit rien du compte auteur pour le passager (il peut être celui du chauffeur ou d'un
+            // opérateur) : seul le rôle lui est servi, comme dans le journal des événements.
+            // Vue du chauffeur : le compte d'un passager auteur est masqué, clé absente (ADR 0069, décision 3).
+            UUID byUserId = reader.isPassengerOnly() || reader.hidesAccountOf(cancellation.byRole().name())
+                    ? null
+                    : cancellation.byUserId();
             return new CancellationView(
-                    new ActorView(cancellation.byUserId(), cancellation.byRole().name(), null),
+                    new ActorView(byUserId, cancellation.byRole().name(), null),
                     cancellation.reason(),
                     cancellation.fromStatus(),
                     cancellation.at());
@@ -111,20 +139,34 @@ final class RideViews {
      *
      * <ul>
      *   <li>{@code passenger} d'une course hélée : ni compte passager ni client saisi ;
+     *   <li>{@code shiftId} : {@code null} pour le passager (avis de la conformité : identifiant du service du
+     *       chauffeur, sans usage pour lui) ; servi aux autres lecteurs ;
      *   <li>{@code driver} : {@code DriverSummary} exige le prénom du chauffeur, que le cœur ne connaît pas encore
      *       (annuaire des utilisateurs du module {@code account}) ; le chauffeur se retrouve par {@code shiftId}. La note
      *       du chauffeur ({@code driver.averageRating}, ADR 0033) n'est donc jamais servie, ni dans les autres vues, ni
      *       dans la file des demandes sans chauffeur et l'attribution manuelle (L1-DSP-02) ;
      *   <li>{@code promoCode} : codes promotionnels non réalisés (L1-PRC-02) ;
-     *   <li>{@code mobilePaymentDeadlineAt} : paiement mobile non réalisé (L1-PAY-02) ; même une course en mode mobile
-     *       terminée ({@code completeRide}) n'a pas d'échéance, faute du paramètre {@code mobilePaymentTimeoutSeconds}
-     *       (valeur non fixée, ADR 0009). {@code finalPriceXof}, {@code paidAt} et {@code paymentStatus}
+     * </ul>
+     *
+     * <p>Échéance du paiement mobile ({@code mobilePaymentDeadlineAt}, L1-PAY-02, partie 4) : servie telle qu'elle a été
+     * posée à la fin de course ({@link RideRules#mobilePaymentDeadline}, migration V43), à tout lecteur de la course ;
+     * {@code null} pour une course en espèces, à montant dû nul, non terminée, ou terminée sans délai saisi.
+     *
+     * <p>Autres champs sans source ou partiels :
+     *
+     * <ul>
+     *   <li>{@code finalPriceXof}, {@code paidAt} et {@code paymentStatus}
      *       ({@code SUCCEEDED}) ne sont renseignés que sur une course payée par un encaissement en espèces (L1-PAY-01,
      *       partie 1) ; une course à montant dû nul passée à {@code PAYEE} à la fin de course a un prix final nul et
      *       {@code paidAt}, sans {@code paymentStatus} (aucun paiement) ; aucun paiement n'existe avant
      *       {@code TERMINEE} (ADR 0009) ;
      *   <li>{@code pickupEtaSeconds} et les horodatages des étapes non encore réalisées.
      * </ul>
+     *
+     * <p>Course anonymisée (V38, contrat 3.12.0 ; ADR 0063) : {@code anonymizedAt} renseigné (rendu à tout lecteur de la
+     * course), {@code pickup} <b>absent</b> (clé non écrite), {@code dropoff} et {@code customerLanguage} à {@code null},
+     * {@code cancellation.reason} absent, nom et numéro du client à {@code null}. Montants, statuts, paiement,
+     * identifiants et horodatages inchangés. La lecture ne modifie rien : aucune ligne de journal, aucun message.
      *
      * <p>L'indication pour le chauffeur saisie par l'opérateur ({@code OperatorRideCreate.note}) est conservée mais
      * n'a pas de champ dans le schéma {@code Ride} : elle n'est pas servie.
@@ -140,7 +182,7 @@ final class RideViews {
             Object driver,
             VehicleSummary vehicle,
             UUID shiftId,
-            PlaceView pickup,
+            @JsonInclude(JsonInclude.Include.NON_NULL) PlaceView pickup,
             PlaceView dropoff,
             UUID priceEstimateId,
             long announcedPriceXof,
@@ -159,7 +201,8 @@ final class RideViews {
             Instant startedAt,
             Instant completedAt,
             Instant paidAt,
-            Instant cancelledAt) {
+            Instant cancelledAt,
+            Instant anonymizedAt) {
 
         /** Course vue par {@code reader} (minimisation selon le rôle et le statut). */
         static RideView of(StoredRide ride, VehicleSummary vehicle, RideReader reader) {
@@ -176,7 +219,7 @@ final class RideViews {
                     customer == null || customer.language() == null ? null : customer.language().code(),
                     null,
                     vehicle,
-                    ride.shiftId(),
+                    reader.isPassengerOnly() ? null : ride.shiftId(),
                     PlaceView.of(ride.pickup()),
                     PlaceView.of(ride.dropoff()),
                     ride.priceEstimateId(),
@@ -187,16 +230,17 @@ final class RideViews {
                     paid == null ? null : paid.finalPriceXof(),
                     ride.paymentMethod(),
                     RideRepository.paymentStatus(paid),
+                    ride.mobilePaymentDeadlineAt(),
                     null,
-                    null,
-                    CancellationView.of(cancellation),
+                    CancellationView.of(cancellation, reader),
                     ride.createdAt(),
                     ride.acceptedAt(),
                     ride.arrivedAt(),
                     ride.startedAt(),
                     ride.completedAt(),
                     paid == null ? null : paid.at(),
-                    cancellation == null ? null : cancellation.at());
+                    cancellation == null ? null : cancellation.at(),
+                    ride.anonymizedAt());
         }
 
         @Override
@@ -240,7 +284,9 @@ final class RideViews {
             String reason = event.toStatus() == RideStatus.ANNULEE && cancellation != null
                     ? cancellation.reason()
                     : null;
-            UUID actorUserId = reader.seesActorAccounts() ? event.actorUserId() : null;
+            UUID actorUserId = reader.seesActorAccounts() && !reader.hidesAccountOf(event.actorRole())
+                    ? event.actorUserId()
+                    : null;
             return new RideEventView(
                     event.id(),
                     event.rideId(),

@@ -42,6 +42,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
+import sn.fidju.TestTrackingSettings;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 import sn.fidju.driver.OpenShift;
@@ -61,9 +62,7 @@ import sn.fidju.tracking.AlertTestClockConfiguration.SettableClock;
  * Coordonnées et noms fictifs, reconnaissables.
  */
 @SpringBootTest(properties = {
-    "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
-    "fidju.tracking.max-batch-size=10",
-    "fidju.tracking.silent-tablet-threshold-seconds=300"
+    "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER
 })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class, AlertTestClockConfiguration.class})
@@ -126,7 +125,7 @@ class SilentTabletIntegrationTests {
     private AlertRepository alertRepository;
 
     @Autowired
-    private TrackingProperties trackingProperties;
+    private TrackingSettingsStore trackingSettings;
 
     @Autowired
     private IdGenerator ids;
@@ -139,6 +138,7 @@ class SilentTabletIntegrationTests {
     @BeforeEach
     void fleet() {
         emptyTables();
+        TestTrackingSettings.set(10, THRESHOLD_SECONDS);
         t0 = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         clock.set(t0);
         insertVehicle(V1, "ZG-SIL-1");
@@ -154,6 +154,7 @@ class SilentTabletIntegrationTests {
 
     @AfterEach
     void emptyTables() {
+        TestTrackingSettings.clear();
         DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, null));
         jdbc.update("DELETE FROM fidju.alerts");
         // Une zone de service laissée par une autre classe ferait naître des alertes OUT_OF_ZONE (L1-TRK-03) :
@@ -239,6 +240,31 @@ class SilentTabletIntegrationTests {
         assertThat(silentTablets.detect()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT position IS NULL AND position_recorded_at IS NULL FROM fidju.alerts",
                 Boolean.class)).isTrue();
+    }
+
+    /**
+     * Le délai vient des paramètres de suivi saisis, lus à chaque vérification (L1-TRK-01, partie 2) : jamais saisis,
+     * aucune alerte même après des jours de silence ; saisi, l'alerte naît au-delà du délai ; une nouvelle valeur vaut
+     * dès la vérification suivante.
+     */
+    @Test
+    void theEnteredThresholdDecidesAndAChangeAppliesFromTheNextCheck() {
+        insertShift(AWA, V1, t0.minusSeconds(3600), null);
+        clock.advance(Duration.ofDays(3));
+
+        TestTrackingSettings.clear();
+        assertThat(silentTablets.detect()).isZero();
+        assertThat(count()).isZero();
+
+        // Délai saisi à plus de 3 jours : le silence ne l'atteint pas.
+        TestTrackingSettings.set(10, 4 * 24 * 3600);
+        assertThat(silentTablets.detect()).isZero();
+        assertThat(count()).isZero();
+
+        // Délai ramené à THRESHOLD_SECONDS : l'alerte naît à la vérification suivante.
+        TestTrackingSettings.set(10, THRESHOLD_SECONDS);
+        assertThat(silentTablets.detect()).isEqualTo(1);
+        assertThat(count()).isEqualTo(1);
     }
 
     /**
@@ -677,7 +703,7 @@ class SilentTabletIntegrationTests {
             }
         };
         return new SilentTabletAlerts(
-                stale, positionRepository, alertRepository, trackingProperties, ids, clock, transactionManager,
+                stale, positionRepository, alertRepository, trackingSettings, ids, clock, transactionManager,
                 alertMessages);
     }
 

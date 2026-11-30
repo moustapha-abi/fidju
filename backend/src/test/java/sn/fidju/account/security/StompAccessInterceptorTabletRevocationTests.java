@@ -27,6 +27,7 @@ import org.springframework.scheduling.TaskScheduler;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import sn.fidju.account.RideRealtimeAccess;
 import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
 import sn.fidju.account.security.AccountSessions.Closure;
@@ -54,7 +55,8 @@ class StompAccessInterceptorTabletRevocationTests {
             new TabletEntryControls(directory, new ServiceAccountTokens("client_id")),
             mock(UserDirectory.class),
             Clock.fixed(NOW, ZoneOffset.UTC),
-            sessions);
+            sessions,
+            mock(RideRealtimeAccess.class));
 
     @Test
     void theConnectedDriverSessionIsRegisteredAgainstItsTablet() {

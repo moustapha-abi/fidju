@@ -3,11 +3,14 @@ package sn.fidju.ride;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import sn.fidju.account.Role;
+import sn.fidju.shared.PassengerAccountMask;
 
 /**
- * Appelant de {@code getRide} et {@code listRides}, et règle d'accès du contrat : le passager ne voit que ses courses,
- * le chauffeur que celles qui lui sont attribuées ; {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} voient
+ * Appelant de {@code getRide}, {@code listRides} et {@code listRideEvents}, et règle d'accès du contrat : le passager
+ * ne voit que ses courses (celles dont {@code rides.passenger_id} est son compte : jamais une course hélée ni saisie par
+ * l'opérateur, qui n'ont pas de compte passager), le chauffeur que celles qui lui sont attribuées ; {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} voient
  * toutes les courses. Une course hors du périmètre de l'appelant est rendue comme une course inconnue
  * ({@code 404 RESOURCE_NOT_FOUND}) et n'entre dans aucune page de la liste.
  *
@@ -59,6 +62,15 @@ record RideReader(UUID userId, Set<Role> roles, UUID callingVehicleId) {
     }
 
     /**
+     * Vrai si l'appelant ne lit que ses courses de passager : rôle {@code PASSENGER} sans rôle du back-office ni
+     * {@code DRIVER} (comme pour {@link #isDriverOnly}, le chauffeur l'emporte sur un jeton de développement qui porte
+     * les deux). C'est le lecteur de la vue minimisée du passager.
+     */
+    boolean isPassengerOnly() {
+        return !isBackOffice() && !roles.contains(Role.DRIVER) && roles.contains(Role.PASSENGER);
+    }
+
+    /**
      * Vrai si l'appelant porte le rôle {@code SUPPORT} : son accès aux trajets des passagers est journalisé (contrat,
      * {@code listRides}), même s'il porte aussi un autre rôle du back-office.
      */
@@ -70,19 +82,40 @@ record RideReader(UUID userId, Set<Role> roles, UUID callingVehicleId) {
      * Vrai si l'appelant reçoit l'identifiant du compte auteur ({@code Actor.userId}) des événements du journal d'une
      * course ({@code listRideEvents}) : le back-office et le chauffeur, comme l'auteur d'une annulation
      * ({@code Ride.cancellation.cancelledBy.userId}) que {@code getRide} leur sert. Le contrat ne dit rien pour le
-     * passager : lecture la plus restrictive, aucun identifiant (question ouverte, voir le README du cœur).
+     * passager : lecture la plus restrictive, aucun identifiant de compte auteur, ni dans le journal ni dans
+     * {@code cancelledBy} (le compte auteur peut être celui du chauffeur ou d'un opérateur ; question ouverte, voir le
+     * README du cœur).
      */
     boolean seesActorAccounts() {
         return isBackOffice() || roles.contains(Role.DRIVER);
     }
 
     /**
-     * Vrai si l'appelant peut voir la course. Rôle {@code PASSENGER} : aucune course n'a encore de compte passager (la
-     * commande depuis l'app, L1-RID-01, n'est pas réalisée), aucune ne lui est donc visible.
+     * Vrai si l'appelant ne doit pas recevoir l'identifiant du compte d'un auteur de rôle {@code authorRole} : le
+     * chauffeur ne reçoit jamais celui d'un passager (ADR 0069, décision 3 ; contrat 3.15.0). Le back-office et le
+     * passager ne sont pas concernés ici.
+     */
+    boolean hidesAccountOf(String authorRole) {
+        return hidesPassengerAccount() && Role.PASSENGER.name().equals(authorRole);
+    }
+
+    /** Vrai si la vue de l'appelant est celle du chauffeur ({@link PassengerAccountMask#appliesTo}, règle unique). */
+    boolean hidesPassengerAccount() {
+        return PassengerAccountMask.appliesTo(
+                roles.stream().map(Role::name).collect(Collectors.toUnmodifiableSet()));
+    }
+
+    /**
+     * Vrai si l'appelant peut voir la course. Rôle {@code PASSENGER} : seulement une course dont le compte passager est
+     * le sien ({@code rides.passenger_id} égal au {@code sub} du jeton) ; une course sans compte passager (hélée, saisie
+     * par l'opérateur) ou d'un autre passager est hors de son périmètre, rendue comme une course inconnue.
      */
     boolean canRead(StoredRide ride) {
         if (isBackOffice()) {
             return true;
+        }
+        if (isPassengerOnly()) {
+            return userId.equals(ride.passengerId());
         }
         return roles.contains(Role.DRIVER) && userId.equals(ride.driverId()) && isOnCallingVehicle(ride);
     }

@@ -45,6 +45,8 @@ import {
 import { OutOfZoneAlerts } from './out-of-zone-alerts';
 import { SafetyAlerts } from './safety-alerts';
 import { SilentTabletAlerts } from './silent-tablet-alerts';
+import { UnassignedSummary } from './unassigned-summary';
+import { UNASSIGNED_RIDE_ROLES } from '../unassigned-rides/unassigned-rides';
 import { FleetAlertsStore } from './fleet-alerts-store';
 import { BackHome } from '../../shared/back-home';
 
@@ -147,12 +149,25 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * par le même `FleetAlertsStore` (mêmes messages de `/topic/alerts`, même lecture), position de
  * chaque alerte dessinée sur la carte par un repère rouge distinct, au-dessus des tricycles.
  *
- * Hors de cet écran pour le moment (maquette 5) : « Créer une course pour un client », demandes
- * sans chauffeur, remises de caisse, autres alertes et bouton « Appeler ».
+ * Demandes sans chauffeur (L1-DSP-02, maquette 5) : résumé `UnassignedSummary` en tête de la colonne
+ * de droite, pour l'opérateur seul (`UNASSIGNED_RIDE_ROLES`) : nombre de demandes en attente,
+ * attente de la plus ancienne et lien vers l'écran « Demandes sans chauffeur », qui garde le détail
+ * et l'attribution. Les autres rôles ne voient pas le résumé et n'appellent pas l'API.
+ *
+ * Hors de cet écran pour le moment (maquette 5) : « Créer une course pour un client », remises de
+ * caisse, autres alertes et bouton « Appeler ».
  */
 @Component({
   selector: 'fj-live-fleet',
-  imports: [BackHome, TranslatePipe, FleetMap, OutOfZoneAlerts, SafetyAlerts, SilentTabletAlerts],
+  imports: [
+    BackHome,
+    TranslatePipe,
+    FleetMap,
+    OutOfZoneAlerts,
+    SafetyAlerts,
+    SilentTabletAlerts,
+    UnassignedSummary,
+  ],
   providers: [FleetAlertsStore],
   templateUrl: './live-fleet.html',
   styleUrl: './live-fleet.css',
@@ -180,6 +195,8 @@ export class LiveFleet implements OnInit {
    * récente par véhicule).
    */
   private readonly received = new Map<string, VehiclePositionUpdate>();
+  /** Abonnement au direct (messages et sessions) : `undefined` tant qu'il est fermé. */
+  private liveSubscriptions: Subscription | undefined;
   /**
    * Resynchronisation due : posée à chaque abonnement et à chaque message qui demande une relecture
    * (véhicule inconnu, autre chauffeur), levée seulement par une lecture réussie commencée après
@@ -204,6 +221,8 @@ export class LiveFleet implements OnInit {
   protected readonly mode = this.realtime.modeOf(FLEET_POSITIONS_TOPIC);
   /** Positions poussées actives : la relecture toutes les 5 secondes est arrêtée. */
   protected readonly live = computed(() => this.mode() === 'live');
+  /** Résumé des demandes sans chauffeur : rôles de `listUnassignedRides` seulement. */
+  protected readonly canSeeUnassigned = computed(() => this.auth.hasAnyRole(UNASSIGNED_RIDE_ROLES));
   /** Accès refusé (401 ou 403) : la relecture est arrêtée, la ligne du mode ne l'annonce plus. */
   protected readonly refreshPaused = computed(() => isAccessRefusal(this.fleet().error));
   /** Annonce d'un changement de mode (zone `aria-live` polie de l'introduction). */
@@ -279,32 +298,7 @@ export class LiveFleet implements OnInit {
       }
     };
     this.document.addEventListener('visibilitychange', onVisibility);
-    // Abonnement ouvert (première connexion, reconnexion) : liste relue et fusionnée, après
-    // l'abonnement pour ne rien manquer entre les deux (section 5).
-    const sessions = this.realtime.connectedTo(FLEET_POSITIONS_TOPIC).subscribe(() => {
-      this.resyncDue = true;
-      this.resync();
-    });
-    const pushed = this.realtime.watch(FLEET_POSITIONS_TOPIC).subscribe((message) => {
-      const update = positionFromFleetMessage(message);
-      if (!update) {
-        return;
-      }
-      if (update.availability === 'OFF_DUTY') {
-        // Jamais publié (section 3.1) : rien n'est affiché ni gardé, l'état est relu par REST.
-        this.resyncDue = true;
-        this.resync();
-        return;
-      }
-      // Plus ancien ou identique à la dernière position reçue pour ce véhicule : ignoré.
-      if (this.known.accept(update)) {
-        this.received.set(
-          update.vehicleId,
-          newerUpdate(this.received.get(update.vehicleId), update),
-        );
-        this.applyReceived();
-      }
-    });
+    this.openLive();
     // Changement de mode annoncé une fois, sans annoncer le premier mode établi à l'ouverture de
     // la page (il est déjà dans l'introduction), comme « Courses ».
     effect(() => {
@@ -359,16 +353,68 @@ export class LiveFleet implements OnInit {
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
       this.document.removeEventListener('visibilitychange', onVisibility);
-      sessions.unsubscribe();
-      pushed.unsubscribe();
+      // Mémoire de la page vidée (`closeLive`) : aucune position reçue ne lui survit.
+      this.closeLive();
       this.announcement.cancel();
       this.modeAnnouncement.cancel();
       this.request?.unsubscribe();
       this.zonesRequest?.unsubscribe();
-      // Mémoire de la page vidée : aucune position reçue ne lui survit.
-      this.known.clear();
-      this.received.clear();
     });
+  }
+
+  /**
+   * Abonnement aux positions poussées de `/topic/fleet/positions` (messages et suivi des sessions),
+   * sans effet s'il est déjà ouvert. Ouvert à la création de la page, et de nouveau quand une
+   * lecture réussit après un refus d'accès (`read`).
+   */
+  private openLive(): void {
+    if (this.liveSubscriptions) {
+      return;
+    }
+    const subscriptions = new Subscription();
+    // Abonnement ouvert (première connexion, reconnexion) : liste relue et fusionnée, après
+    // l'abonnement pour ne rien manquer entre les deux (section 5).
+    subscriptions.add(
+      this.realtime.connectedTo(FLEET_POSITIONS_TOPIC).subscribe(() => {
+        this.resyncDue = true;
+        this.resync();
+      }),
+    );
+    subscriptions.add(
+      this.realtime.watch(FLEET_POSITIONS_TOPIC).subscribe((message) => {
+        const update = positionFromFleetMessage(message);
+        if (!update) {
+          return;
+        }
+        if (update.availability === 'OFF_DUTY') {
+          // Jamais publié (section 3.1) : rien n'est affiché ni gardé, l'état est relu par REST.
+          this.resyncDue = true;
+          this.resync();
+          return;
+        }
+        // Plus ancien ou identique à la dernière position reçue pour ce véhicule : ignoré.
+        if (this.known.accept(update)) {
+          this.received.set(
+            update.vehicleId,
+            newerUpdate(this.received.get(update.vehicleId), update),
+          );
+          this.applyReceived();
+        }
+      }),
+    );
+    this.liveSubscriptions = subscriptions;
+  }
+
+  /**
+   * Refus d'accès (401 ou 403) ou destruction de la page : désabonnement, dernières positions
+   * connues et positions en attente vidées. Plus aucun message ne parvient à la page et aucune
+   * session ouverte ne relance de requête ; `read` rouvre l'abonnement quand une lecture réussit.
+   */
+  private closeLive(): void {
+    this.liveSubscriptions?.unsubscribe();
+    this.liveSubscriptions = undefined;
+    this.known.clear();
+    this.received.clear();
   }
 
   ngOnInit(): void {
@@ -645,6 +691,8 @@ export class LiveFleet implements OnInit {
     this.readAt.set(at);
     this.now.set(at);
     this.fleet.set({ kind: 'loaded', items, error: null });
+    // Lecture réussie : le direct, fermé par un refus d'accès, est rouvert (une seule fois).
+    this.openLive();
     const selected = this.selectedId();
     if (selected && !items.some((item) => item.vehicle.id === selected && item.lastPosition)) {
       this.selectedId.set(null);
@@ -652,7 +700,8 @@ export class LiveFleet implements OnInit {
   }
 
   /**
-   * Échec affiché en erreur : liste et choix effacés. Le message d'erreur (`role="alert"`) s'annonce
+   * Échec affiché en erreur : liste et choix effacés, et direct fermé si l'accès est refusé (401,
+   * 403, #463). Le message d'erreur (`role="alert"`) s'annonce
    * de lui-même : la zone d'annonce est vidée, pour une seule annonce par échec.
    */
   private fail(error: ApiError): void {
@@ -660,6 +709,10 @@ export class LiveFleet implements OnInit {
     this.selectedId.set(null);
     this.fleet.set({ kind: 'error', items: [], error });
     this.announce(null);
+    if (isAccessRefusal(error)) {
+      // Plus aucune position ne doit être reçue ni gardée, ni aucune requête relancée par le direct.
+      this.closeLive();
+    }
   }
 
   private loadZones(): void {

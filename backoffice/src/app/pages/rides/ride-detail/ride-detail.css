@@ -131,3 +131,30 @@
 .muted {
   color: var(--fj-text-secondary);
 }
+
+/* Mode des mises à jour (ligne et badges communs, dans `styles.css`) : à la taille du volet. */
+.detail-mode {
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+/* Badge du mode : mêmes dimensions que celui de la liste (`rides.css`) ; couleurs dans `styles.css`. */
+.mode-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Relecture en échec : la course affichée peut être dépassée (#6E5200 sur fond clair, AA). */
+.refresh-warning {
+  margin: 0;
+  color: var(--fj-on-yellow-light);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+}

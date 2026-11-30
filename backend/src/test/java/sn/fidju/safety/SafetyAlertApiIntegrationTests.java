@@ -127,6 +127,7 @@ class SafetyAlertApiIntegrationTests {
         jdbc.update("DELETE FROM fidju.ride_events");
         jdbc.update("DELETE FROM fidju.rides");
         jdbc.update("DELETE FROM fidju.safety_idempotent_requests");
+        TestDatabase.owner().update("DELETE FROM fidju.safety_escalation_settings");
     }
 
     // ---------------------------------------------------------------- rôles (x-roles du contrat)
@@ -216,6 +217,73 @@ class SafetyAlertApiIntegrationTests {
                 .andExpect(jsonPath("$.vehicle.id").value(V1.toString()))
                 .andExpect(jsonPath("$.passenger.phoneNumber").doesNotExist());
         assertThat(alertCount()).isEqualTo(1);
+    }
+
+    /**
+     * Vraie course d'origine APP ({@code rides.passenger_id}, L1-RID-01), sans lecture des parties remplacée : le
+     * passager A déclenche l'alerte sur sa course {@code ACCEPTEE} (201), le passager B reçoit 404 ; aucune réponse ne
+     * porte de numéro de client.
+     */
+    @Test
+    void thePassengerOfARealAppRideRaisesTheAlertAndAnotherPassengerIsNotFound() throws Exception {
+        UUID passengerA = UUID.randomUUID();
+        UUID ride = insertAppRide("ACCEPTEE", passengerA);
+
+        String created = trigger(passengerA, "PASSENGER", UUID.randomUUID(), body(ride))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("SAFETY"))
+                .andExpect(jsonPath("$.raisedBy.userId").value(passengerA.toString()))
+                .andExpect(jsonPath("$.raisedBy.role").value("PASSENGER"))
+                .andExpect(jsonPath("$.passenger.id").value(passengerA.toString()))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(alertCount()).isEqualTo(1);
+
+        String refused = trigger(UUID.randomUUID(), "PASSENGER", UUID.randomUUID(), body(ride))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(alertCount()).isEqualTo(1);
+
+        for (String response : new String[] {created, refused}) {
+            assertThat(response).doesNotContain("+221").doesNotContain(PHONE).doesNotContain("\"phoneNumber\":\"");
+        }
+    }
+
+    /**
+     * ADR 0069, décision 3 : l'alerte rendue au chauffeur, à la création comme au rejeu, ne porte pas l'identifiant du
+     * compte du passager ; le passager de la même course reçoit le sien.
+     */
+    @Test
+    void theAlertRaisedByTheDriverNeverCarriesThePassengerAccountEvenOnReplay() throws Exception {
+        UUID passengerA = UUID.randomUUID();
+        UUID ride = insertAppRide("ACCEPTEE", passengerA);
+        UUID key = UUID.randomUUID();
+
+        String created = trigger(driver, "DRIVER", key, body(ride))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.raisedBy.userId").value(driver.toString()))
+                .andExpect(jsonPath("$.raisedBy.role").value("DRIVER"))
+                .andExpect(jsonPath("$.passenger.id").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(created).doesNotContain(passengerA.toString());
+
+        // Réponse mémorisée avant le contrat 3.15.0 : elle portait l'identifiant. Le masquage est fait à la restitution.
+        jdbc.update(
+                "UPDATE fidju.safety_idempotent_requests SET response_body = jsonb_set(response_body::jsonb,"
+                        + " '{passenger}', jsonb_build_object('id', ?::text))::text WHERE idempotency_key = ?",
+                passengerA.toString(),
+                key);
+        String replay = trigger(driver, "DRIVER", key, body(ride))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.passenger.id").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(replay).doesNotContain(passengerA.toString());
+
+        trigger(passengerA, "PASSENGER", UUID.randomUUID(), body(ride))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.passenger.id").value(passengerA.toString()))
+                .andExpect(jsonPath("$.raisedBy.userId").value(passengerA.toString()));
     }
 
     // ---------------------------------------------------------------- refus
@@ -400,6 +468,184 @@ class SafetyAlertApiIntegrationTests {
         assertThat(output.getAll()).doesNotContain("4848484", "5959595", PHONE);
     }
 
+    // ---------------------------------------------------------------- échéance d'escalade (partie 2b-2a)
+
+    /** Paramètres saisis : échéance = heure de création de l'alerte + délai en vigueur, une ligne, aucun numéro stocké. */
+    @Test
+    void theDeadlineIsTheCreationTimePlusTheTimeoutInForce() throws Exception {
+        settingsInForce(90);
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+
+        String response = trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        UUID alert = UUID.fromString(JsonPath.read(response, "$.id"));
+        assertThat(deadlineRows()).isEqualTo(1);
+        assertThat(secondsBetweenCreationAndDeadline(alert)).isEqualTo(90L);
+        // Aucun numéro ni aucune position dans la table de l'échéance.
+        assertThat(jdbc.queryForList(
+                                "SELECT column_name FROM information_schema.columns"
+                                        + " WHERE table_schema = 'fidju' AND table_name = 'safety_alert_escalations'"
+                                        + " ORDER BY column_name",
+                                String.class))
+                .containsExactly("alert_id", "escalation_due_at");
+    }
+
+    @Test
+    void withoutSettingsTheAlertHasNoDeadlineAndTheAnswerIsTheSame() throws Exception {
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+
+        trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("SAFETY"))
+                .andExpect(jsonPath("$.status").value("OPEN"));
+
+        assertThat(alertCount()).isEqualTo(1);
+        assertThat(deadlineRows()).isZero();
+    }
+
+    /** La réponse de l'API ne porte aucun champ d'échéance : avec ou sans paramètres, les mêmes champs. */
+    @Test
+    void theAnswerIsTheSameWithAndWithoutSettingsAndExposesNoDeadline() throws Exception {
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+        String without = trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG))
+                .andReturn().getResponse().getContentAsString();
+        clean();
+        settingsInForce(90);
+        ride = insertRide("EN_COURSE", driver, V1, shift);
+        String with = trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG))
+                .andReturn().getResponse().getContentAsString();
+
+        Set<String> fieldsWithout = new java.util.HashSet<>();
+        new com.fasterxml.jackson.databind.ObjectMapper().readTree(without).fieldNames().forEachRemaining(fieldsWithout::add);
+        Set<String> fieldsWith = new java.util.HashSet<>();
+        new com.fasterxml.jackson.databind.ObjectMapper().readTree(with).fieldNames().forEachRemaining(fieldsWith::add);
+        assertThat(fieldsWith).isEqualTo(fieldsWithout);
+        assertThat(with).doesNotContainIgnoringCase("escalation").doesNotContainIgnoringCase("deadline");
+    }
+
+    @Test
+    void aLaterChangeOfTheTimeoutDoesNotMoveTheDeadline() throws Exception {
+        settingsInForce(90);
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+        UUID alert = UUID.fromString(JsonPath.read(
+                trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG))
+                        .andReturn().getResponse().getContentAsString(),
+                "$.id"));
+
+        settingsInForce(600);
+
+        assertThat(secondsBetweenCreationAndDeadline(alert)).isEqualTo(90L);
+        // Une alerte créée ensuite (sur la même course : un chauffeur n'a qu'une course active) prend le nouveau délai.
+        UUID second = UUID.fromString(JsonPath.read(
+                trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG))
+                        .andReturn().getResponse().getContentAsString(),
+                "$.id"));
+        assertThat(secondsBetweenCreationAndDeadline(second)).isEqualTo(600L);
+        assertThat(secondsBetweenCreationAndDeadline(alert)).isEqualTo(90L);
+    }
+
+    @Test
+    void theFirstEntryAfterAnAlertWithoutDeadlineGivesItNone() throws Exception {
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+        trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG)).andExpect(status().isCreated());
+
+        settingsInForce(90);
+
+        assertThat(alertCount()).isEqualTo(1);
+        assertThat(deadlineRows()).isZero();
+    }
+
+    @Test
+    void replayingTheSameRequestWritesTheDeadlineOnce() throws Exception {
+        settingsInForce(90);
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+        UUID key = UUID.randomUUID();
+
+        String first = trigger(driver, "DRIVER", key, body(ride, LAT, LNG))
+                .andReturn().getResponse().getContentAsString();
+        // Le délai change entre l'original et le rejeu : le rejeu ne réécrit rien.
+        settingsInForce(600);
+        String second = trigger(driver, "DRIVER", key, body(ride, LAT, LNG))
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(second).isEqualTo(first);
+        assertThat(alertCount()).isEqualTo(1);
+        assertThat(deadlineRows()).isEqualTo(1);
+        assertThat(secondsBetweenCreationAndDeadline(UUID.fromString(JsonPath.read(first, "$.id"))))
+                .isEqualTo(90L);
+    }
+
+    @Test
+    void aRefusedTriggerWritesNoDeadline() throws Exception {
+        settingsInForce(90);
+        // Course terminée vue par le chauffeur attribué (comme le test des états non actifs) : 409, pas 404.
+        UUID ride = UUID.randomUUID();
+        doReturn(Optional.of(new RideParties(ride, RideStatus.TERMINEE, null, driver, V1, shift)))
+                .when(rideQueries)
+                .findParties(ride);
+
+        expectProblem(trigger(driver, "DRIVER", UUID.randomUUID(), body(ride)), 409, "RIDE_NOT_ACTIVE");
+
+        assertThat(alertCount()).isZero();
+        assertThat(deadlineRows()).isZero();
+    }
+
+    @Test
+    void theDeadlineDisappearsWithItsAlert() throws Exception {
+        settingsInForce(90);
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+        trigger(driver, "DRIVER", UUID.randomUUID(), body(ride)).andExpect(status().isCreated());
+        assertThat(deadlineRows()).isEqualTo(1);
+
+        jdbc.update("DELETE FROM fidju.alerts");
+
+        assertThat(deadlineRows()).isZero();
+    }
+
+    /** {@code fidju_app} : SELECT et INSERT seuls sur l'échéance ; la cascade depuis les alertes reste possible. */
+    @Test
+    void theAppRoleCanOnlyReadAndInsertTheDeadline() {
+        for (String kept : new String[] {"SELECT", "INSERT"}) {
+            assertThat(jdbc.queryForObject(
+                            "SELECT has_table_privilege('fidju.safety_alert_escalations', ?)", Boolean.class, kept))
+                    .as(kept)
+                    .isTrue();
+        }
+        for (String revoked : new String[] {"UPDATE", "DELETE", "TRUNCATE"}) {
+            assertThat(jdbc.queryForObject(
+                            "SELECT has_table_privilege('fidju.safety_alert_escalations', ?)", Boolean.class, revoked))
+                    .as(revoked)
+                    .isFalse();
+        }
+    }
+
+    private void settingsInForce(int timeoutSeconds) {
+        TestDatabase.owner().update("DELETE FROM fidju.safety_escalation_settings");
+        TestDatabase.owner()
+                .update("INSERT INTO fidju.safety_escalation_settings (id, acknowledgement_timeout_seconds,"
+                        + " escalation_phone_numbers, updated_by_user_id, updated_at)"
+                        + " VALUES (1, ?, ARRAY['+221770000001'], ?, now())",
+                        timeoutSeconds,
+                        UUID.randomUUID());
+    }
+
+    private int deadlineRows() {
+        return jdbc.queryForObject("SELECT count(*) FROM fidju.safety_alert_escalations", Integer.class);
+    }
+
+    /** Écart exact, en secondes, entre {@code alerts.created_at} et l'échéance. */
+    private long secondsBetweenCreationAndDeadline(UUID alert) {
+        return jdbc.queryForObject(
+                "SELECT EXTRACT(EPOCH FROM (e.escalation_due_at - a.created_at))::bigint"
+                        + " FROM fidju.safety_alert_escalations e JOIN fidju.alerts a ON a.id = e.alert_id"
+                        + " WHERE e.alert_id = ?",
+                Long.class,
+                alert);
+    }
+
     // ---------------------------------------------------------------- outils
 
     private static String body(UUID ride) {
@@ -493,6 +739,29 @@ class SafetyAlertApiIntegrationTests {
     }
 
     /** Course opérateur écrite directement ; chauffeur, véhicule et service seulement pour les états actifs. */
+    /** Course d'origine {@code APP} du passager, attribuée au chauffeur du test, sans client saisi. */
+    private UUID insertAppRide(String status, UUID passenger) {
+        UUID id = UUID.randomUUID();
+        UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
+        jdbc.update(
+                "INSERT INTO fidju.rides (id, origin, status, version, revision, driver_id, vehicle_id, shift_id,"
+                        + " pickup_point, dropoff_point, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
+                        + " payment_method, price_estimate_id, passenger_id, created_at)"
+                        + " VALUES (?, 'APP', ?, 1, 1, ?, ?, ?,"
+                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
+                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, 0, 500, 'CASH', ?, ?,"
+                        + " now())",
+                id,
+                status,
+                driver,
+                V1,
+                shift,
+                fare,
+                UUID.randomUUID(),
+                passenger);
+        return id;
+    }
+
     private UUID insertRide(String status, UUID rideDriver, UUID vehicle, UUID rideShift) {
         UUID id = UUID.randomUUID();
         UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);

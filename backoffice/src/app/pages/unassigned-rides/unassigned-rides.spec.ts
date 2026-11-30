@@ -13,6 +13,7 @@ import {
 } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
+import { FakeRealtimeService, provideFakeRealtime } from '../../../testing/fake-realtime';
 import { problem } from '../../../testing/fleet-fixtures';
 import { anonymizedRide, ride } from '../../../testing/ride-fixtures';
 import { Ride, RideStatus } from '../../api/ride.models';
@@ -123,6 +124,7 @@ describe('Demandes sans chauffeur : liste', () => {
   let http: HttpTestingController;
   let root: HTMLElement;
   let auth: FakeAuthService;
+  let realtime: FakeRealtimeService;
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
@@ -136,6 +138,7 @@ describe('Demandes sans chauffeur : liste', () => {
 
   async function render(roles: readonly BackofficeRole[] = ['OPERATOR']) {
     auth = new FakeAuthService(roles);
+    realtime = new FakeRealtimeService();
     TestBed.configureTestingModule({
       imports: [UnassignedRides],
       providers: [
@@ -144,6 +147,7 @@ describe('Demandes sans chauffeur : liste', () => {
         provideRouter([]),
         provideI18n(),
         provideFakeAuth(auth),
+        provideFakeRealtime(realtime),
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -509,6 +513,43 @@ describe('Demandes sans chauffeur : liste', () => {
     });
   });
 
+  describe('« Afficher plus » refusé', () => {
+    async function refuseMore(status: number, code: string) {
+      await load([OLDEST], 'curseur-2');
+      button('Afficher plus').click();
+      await settle();
+      expectQueue().flush(problem(status, code), { status, statusText: 'Refus' });
+      await settle();
+    }
+
+    it('403 : efface la liste, propose « Retour à l’accueil » et non « Réessayer »', async () => {
+      await refuseMore(403, 'FORBIDDEN');
+
+      expect(rows()).toHaveLength(0);
+      expect(root.querySelector('tbody')).toBeNull();
+      expectBackHome(root);
+      expect(buttons().includes('Réessayer')).toBe(false);
+      expect(buttons().includes('Afficher plus')).toBe(false);
+    });
+
+    it('401 : efface la liste, « Se reconnecter », sans « Retour à l’accueil »', async () => {
+      await refuseMore(401, 'UNAUTHENTICATED');
+
+      expect(rows()).toHaveLength(0);
+      expectNoBackHome(root);
+      expect(buttons().includes('Se reconnecter')).toBe(true);
+      expect(buttons().includes('Afficher plus')).toBe(false);
+    });
+
+    it('5xx : « Réessayer », sans « Retour à l’accueil »', async () => {
+      await refuseMore(500, 'INTERNAL_ERROR');
+
+      expectNoBackHome(root);
+      expect(buttons().includes('Réessayer')).toBe(true);
+      expect(buttons().includes('Afficher plus')).toBe(true);
+    });
+  });
+
   describe('actualisation', () => {
     it('relit la première page avec « Actualiser » et annonce le résumé', async () => {
       await load([OLDEST, MIDDLE], 'curseur-2');
@@ -646,7 +687,7 @@ describe('Demandes sans chauffeur : liste', () => {
       },
     );
 
-    const PAUSED_INTRO = `Courses qui attendent un chauffeur, de la plus ancienne à la plus récente${NBSP}: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar.`;
+    const INTRO = `Courses qui attendent un chauffeur, de la plus ancienne à la plus récente${NBSP}: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar.`;
     const PAUSED_LABEL = 'Relecture automatique suspendue';
     const PAUSED_TEXT =
       "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.";
@@ -655,10 +696,10 @@ describe('Demandes sans chauffeur : liste', () => {
       'remplace l’indication de la relecture par « Relecture automatique suspendue » après un refus %i',
       async (status) => {
         await load([OLDEST, MIDDLE]);
-        expect(root.querySelector('[data-testid="unassigned-mode"]')).toBeNull();
-        expect(typed(root.querySelector('[data-testid="unassigned-intro"]'))).toContain(
-          `La liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes`,
+        expect(typed(root.querySelector('[data-testid="unassigned-mode"]'))).toContain(
+          `la liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes`,
         );
+        expect(typed(root.querySelector('[data-testid="unassigned-intro"]'))).toBe(INTRO);
 
         await tick();
         expectQueue().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
@@ -667,10 +708,11 @@ describe('Demandes sans chauffeur : liste', () => {
         });
         await settle();
 
-        expect(typed(root.querySelector('[data-testid="unassigned-intro"]'))).toBe(PAUSED_INTRO);
+        expect(typed(root.querySelector('[data-testid="unassigned-intro"]'))).toBe(INTRO);
         const mode = root.querySelector('[data-testid="unassigned-mode"]');
         expect(typed(mode?.querySelector('.mode-badge'))).toBe(PAUSED_LABEL);
         expect(typed(mode?.querySelector('.mode-badge + span'))).toBe(PAUSED_TEXT);
+        expect(mode?.getAttribute('data-mode')).toBe('paused');
         expect(typed(root)).not.toContain('est relue toutes les');
       },
     );
@@ -687,7 +729,8 @@ describe('Demandes sans chauffeur : liste', () => {
         expect(typed(root.querySelector('[data-testid="unassigned-mode"] .mode-badge'))).toBe(
           PAUSED_LABEL,
         );
-        expect(typed(root.querySelector('[data-testid="unassigned-intro"]'))).toBe(PAUSED_INTRO);
+        expect(typed(root.querySelector('[data-testid="unassigned-intro"]'))).toBe(INTRO);
+        expect(typed(root)).not.toContain('est relue toutes les');
       },
     );
 
@@ -696,9 +739,11 @@ describe('Demandes sans chauffeur : liste', () => {
       await tick();
       expectQueue().flush(problem(500, 'INTERNAL_ERROR'), { status: 500, statusText: 'Erreur' });
       await settle();
-      expect(root.querySelector('[data-testid="unassigned-mode"]')).toBeNull();
-      expect(typed(root.querySelector('[data-testid="unassigned-intro"]'))).toContain(
-        `La liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes`,
+      expect(root.querySelector('[data-testid="unassigned-mode"]')?.getAttribute('data-mode')).toBe(
+        'pending',
+      );
+      expect(typed(root.querySelector('[data-testid="unassigned-mode"]'))).toContain(
+        `la liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes`,
       );
     });
 
@@ -757,8 +802,8 @@ describe('Demandes sans chauffeur : liste', () => {
       expect(typed(root.querySelector('[data-testid="unassigned-summary"] .read-at-note'))).toBe(
         `Relecture automatique suspendue tant que plusieurs pages sont affichées${NBSP}: utilisez «${NBSP}Actualiser${NBSP}».`,
       );
-      expect(typed(root.querySelector('.page-intro'))).toBe(
-        `Courses qui attendent un chauffeur, de la plus ancienne à la plus récente${NBSP}: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar. La liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}».`,
+      expect(typed(root.querySelector('[data-testid="unassigned-mode"]'))).toBe(
+        `Connexion au direct… Le direct est indisponible${NBSP}: la liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
       );
     });
 
@@ -1055,6 +1100,7 @@ describe('Demandes sans chauffeur : annulation', () => {
         provideRouter([]),
         provideI18n(),
         provideFakeAuth(new FakeAuthService(['OPERATOR'])),
+        provideFakeRealtime(new FakeRealtimeService()),
       ],
     });
     http = TestBed.inject(HttpTestingController);

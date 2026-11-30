@@ -12,6 +12,7 @@ import {
   UrlTree,
 } from '@angular/router';
 
+import { expectBackHome } from '../../../testing/back-home';
 import { user } from '../../../testing/account-fixtures';
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
 import { problem } from '../../../testing/fleet-fixtures';
@@ -440,6 +441,7 @@ describe('Comptes : liste', () => {
       );
       expect(hasButton('Réessayer')).toBe(false);
       expect(hasButton('Se reconnecter')).toBe(false);
+      expectBackHome(root);
       expect(hasButton('Afficher plus')).toBe(false);
       expect(root.textContent).not.toContain('Missing role');
     });

@@ -21,6 +21,7 @@ import { DriverApi } from '../../../api/driver-api.service';
 import { CashHandover, CashPaymentLine } from '../../../api/driver.models';
 import { ApiError, toApiError } from '../../../api/problem';
 import { AuthService } from '../../../auth/auth.service';
+import { BackHome } from '../../../shared/back-home';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { DakarDateTimePipe, IntegerPipe } from '../../../shared/format.pipes';
@@ -75,7 +76,7 @@ interface Notice {
  */
 @Component({
   selector: 'fj-cash-handover-payments',
-  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe, IntegerPipe, BusyButton],
+  imports: [BackHome, TranslatePipe, ErrorAlert, DakarDateTimePipe, IntegerPipe, BusyButton],
   templateUrl: './cash-handover-payments.html',
   // Sections, récapitulatifs, états et avertissements communs avec le détail de la remise.
   styleUrls: ['../cash-handover-detail/cash-handover-detail.css', './cash-handover-payments.css'],

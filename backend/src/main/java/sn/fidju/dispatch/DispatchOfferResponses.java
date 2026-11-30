@@ -15,6 +15,7 @@ import sn.fidju.ride.RideAssignment;
 import sn.fidju.ride.RideAssignment.DriverAssignment;
 import sn.fidju.ride.RideQueries;
 import sn.fidju.ride.RideQueries.OfferedRide;
+import sn.fidju.shared.PassengerAccountMask;
 
 /**
  * Réponses du chauffeur à une proposition de course (L1-DSP-01, partie 4b) : consultation de la proposition en attente
@@ -110,7 +111,8 @@ class DispatchOfferResponses {
             case ASSIGNED -> {
                 closeOrFail(offerId, OfferStatus.ACCEPTED, now);
                 log.info("Proposition {} acceptée : course {}, rang {}.", offerId, offer.rideId(), offer.attempt());
-                return assigned.ride();
+                // Vue du chauffeur : l'identifiant du compte passager est masqué (ADR 0069, décision 3).
+                return PassengerAccountMask.applyTo(assigned.ride());
             }
             case RIDE_NOT_SEARCHING -> {
                 closeOrFail(offerId, OfferStatus.WITHDRAWN, now);
@@ -162,6 +164,7 @@ class DispatchOfferResponses {
                 .flatMap(offer -> callingVehicleId == null
                         ? Optional.<JsonNode>empty()
                         : rideQueries.findForDriver(offer.rideId(), driverId, callingVehicleId))
+                .map(PassengerAccountMask::applyTo)
                 .orElseThrow(DispatchException::offerNotFound);
     }
 

@@ -527,6 +527,49 @@ describe('Courses : liste', () => {
     });
   });
 
+  describe('« Afficher plus » refusé', () => {
+    async function refuseMore(status: number, code: string) {
+      await load([HAILED], 'curseur-2');
+      button('Afficher plus').click();
+      await settle();
+      expectRides().flush(problem(status, code), { status, statusText: 'Refus' });
+      await settle();
+    }
+
+    it('403 : traité comme tout refus d’accès (#461) : liste vidée, « Retour à l’accueil », ni « Réessayer » ni « Afficher plus »', async () => {
+      await refuseMore(403, 'FORBIDDEN');
+
+      expect(rows()).toHaveLength(0);
+      expect(root.querySelector('tbody')).toBeNull();
+      expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      expectBackHome(root);
+      expect(hasButton('Réessayer')).toBe(false);
+      expect(hasButton('Afficher plus')).toBe(false);
+      expect(root.querySelector('.more-error')).toBeNull();
+    });
+
+    it('401 (#461) : liste vidée, « Se reconnecter », sans « Retour à l’accueil » ni « Afficher plus »', async () => {
+      await refuseMore(401, 'UNAUTHENTICATED');
+
+      expect(rows()).toHaveLength(0);
+      expectNoBackHome(root);
+      expect(hasButton('Se reconnecter')).toBe(true);
+      expect(hasButton('Afficher plus')).toBe(false);
+    });
+
+    it('5xx : « Réessayer », sans « Retour à l’accueil »', async () => {
+      await refuseMore(500, 'INTERNAL_ERROR');
+
+      expectNoBackHome(root);
+      expect(hasButton('Réessayer')).toBe(true);
+      expect(hasButton('Afficher plus')).toBe(true);
+      // Autre erreur : liste et direct conservés (#461).
+      expect(rows()).toHaveLength(1);
+      expect(realtime.listeners).toBe(1);
+      expect(realtime.sessionListeners).toBe(1);
+    });
+  });
+
   describe('relecture automatique', () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
@@ -1522,6 +1565,173 @@ describe('Courses : liste', () => {
       },
     );
 
+    describe('direct fermé à tout refus 401 ou 403 (#461)', () => {
+      function expectLiveClosed(): void {
+        expect(realtime.listeners).toBe(0);
+        expect(realtime.sessionListeners).toBe(0);
+      }
+
+      /** Rien ne revient à l'écran : ni message poussé, ni session rouverte, ni relecture. */
+      async function expectNothingComesBack(): Promise<void> {
+        await push(newer(HAILED, { status: 'TERMINEE' }));
+        await push(
+          ride({
+            id: 'r-9',
+            status: 'DEMANDEE',
+            createdAt: '2026-10-31T11:00:00Z',
+            passenger: { id: null, displayName: 'Client TARDIF', phoneNumber: '+221770000009' },
+          }),
+        );
+        realtime.open();
+        await settle();
+        http.expectNone((r) => r.url === RIDES_URL);
+        expect(rows()).toHaveLength(0);
+        expect(text(root)).not.toContain('Client TARDIF');
+        expect(text(root)).not.toContain(formatPhoneNumber('+221770000009'));
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      }
+
+      it.each([401, 403])('lecture initiale refusée (%i) : abonnement fermé', async (status) => {
+        await render();
+        expect(realtime.listeners).toBe(1);
+        expect(realtime.sessionListeners).toBe(1);
+        refuse(status);
+        await settle();
+
+        expectLiveClosed();
+        await expectNothingComesBack();
+      });
+
+      it.each([401, 403])(
+        'relecture automatique refusée (%i) : abonnement fermé',
+        async (status) => {
+          await load([HAILED, OPERATOR]);
+          vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+          await settle();
+          refuse(status);
+          await settle();
+
+          expectLiveClosed();
+          await expectNothingComesBack();
+        },
+      );
+
+      it.each([401, 403])('resynchronisation refusée (%i) : abonnement fermé', async (status) => {
+        await load([HAILED, OPERATOR]);
+        await goLive([HAILED, OPERATOR]);
+        realtime.open();
+        await settle();
+        refuse(status);
+        await settle();
+
+        expectLiveClosed();
+        await expectNothingComesBack();
+      });
+
+      it.each([401, 403])('« Afficher plus » refusé (%i) : abonnement fermé', async (status) => {
+        await load([HAILED], 'curseur-2');
+        await goLive([HAILED], 'curseur-2');
+        button('Afficher plus').click();
+        await settle();
+        refuse(status);
+        await settle();
+
+        expectLiveClosed();
+        expect(rows()).toHaveLength(0);
+        expect(hasButton('Afficher plus')).toBe(false);
+        if (status === 403) {
+          expectBackHome(root);
+        } else {
+          expectNoBackHome(root);
+          expect(hasButton('Se reconnecter')).toBe(true);
+        }
+        await expectNothingComesBack();
+      });
+
+      it.each([401, 403])(
+        'contrôle d’accès du volet refusé (%i) : abonnement fermé',
+        async (status) => {
+          await load([HAILED, OPERATOR]);
+          await goLive([HAILED, OPERATOR]);
+          root.querySelector<HTMLElement>(`[data-ride-detail="${OPERATOR.id}"]`)?.click();
+          await settle();
+          http
+            .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
+            .flush(OPERATOR);
+          await settle();
+          http
+            .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}/events`)
+            .flush({ items: [], nextCursor: null });
+          await settle();
+          // La page et le volet ouvert (`/topic/rides/{rideId}/status`) sont abonnés.
+          expect(realtime.listeners).toBe(2);
+
+          vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+          await settle();
+          http
+            .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
+            .flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+              status,
+              statusText: 'Refus',
+            });
+          await settle();
+
+          expect(root.querySelector('dialog')).toBeNull();
+          expectLiveClosed();
+          await expectNothingComesBack();
+        },
+      );
+
+      it.each([401, 403])(
+        'lecture complète réussie après un refus %i : abonnement rouvert une seule fois',
+        async (status) => {
+          await load([HAILED, OPERATOR]);
+          await goLive([HAILED, OPERATOR]);
+          realtime.open();
+          await settle();
+          refuse(status);
+          await settle();
+          expectLiveClosed();
+
+          button('Actualiser').click();
+          await settle();
+          expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: null });
+          await settle();
+          expect(realtime.listeners).toBe(1);
+          expect(realtime.sessionListeners).toBe(1);
+          expect(rows()).toHaveLength(2);
+
+          // Une relecture réussie de plus ne double pas l'abonnement.
+          button('Actualiser').click();
+          await settle();
+          expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: null });
+          await settle();
+          expect(realtime.listeners).toBe(1);
+          expect(realtime.sessionListeners).toBe(1);
+
+          // Le direct fonctionne de nouveau.
+          await push(newer(OPERATOR, { status: 'ACCEPTEE' }));
+          expect(cell(1, 'ride-status')).toBe('Acceptée');
+        },
+      );
+
+      it('lecture refusée puis encore refusée : jamais d’abonnement rouvert', async () => {
+        await load([HAILED, OPERATOR]);
+        refuse403Via('Actualiser');
+        await settle();
+        expectLiveClosed();
+        refuse403Via('Actualiser');
+        await settle();
+        expectLiveClosed();
+      });
+
+      function refuse403Via(label: string): void {
+        button(label).click();
+        fixture.detectChanges();
+        refuse(403);
+      }
+    });
+
     function modeText(): string {
       return typed(root.querySelector('[data-testid="rides-mode"]'));
     }
@@ -2465,7 +2675,7 @@ describe('Courses : liste', () => {
       expect(root.textContent).not.toContain('Le serveur ne répond pas');
     });
 
-    it('propose de se reconnecter sur un 401 de la page suivante et garde la liste', async () => {
+    it('propose de se reconnecter sur un 401 de la page suivante et vide la liste (#461)', async () => {
       await load([HAILED, OPERATOR], 'curseur-2');
 
       button('Afficher plus').click();
@@ -2476,8 +2686,9 @@ describe('Courses : liste', () => {
       });
       await settle();
 
-      expect(rows()).toHaveLength(2);
+      expect(rows()).toHaveLength(0);
       expect(hasButton('Réessayer')).toBe(false);
+      expect(hasButton('Afficher plus')).toBe(false);
       button('Se reconnecter').click();
       expect(auth.login).toHaveBeenCalledOnce();
       expectNoBackHome(root);
