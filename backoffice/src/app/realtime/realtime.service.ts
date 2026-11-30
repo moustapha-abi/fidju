@@ -133,11 +133,14 @@ const SEEN_MESSAGES_LIMIT = 500;
 const FINAL_REFUSALS = new Set(['FORBIDDEN', 'TABLET_IDENTITY_REQUIRED', 'TABLET_REVOKED']);
 
 /**
- * Nombre de destinations de course distinctes dont un refus peut être traité à part pendant une
- * session ; au-delà, un `FORBIDDEN` retrouve le comportement global (direct fermé).
- * Valeur technique provisoire, à confirmer : aucune source du dépôt ne la fixe (`websocket.md`,
- * section 5, étape 8, parle d'un « nombre plafonné » en « valeur de configuration des applications »
- * sans le chiffrer). Ce n'est pas une règle métier.
+ * Plafond de courses distinctes dont le refus d'abonnement est traité à part, jusqu'à l'arrêt du
+ * service ; au-delà, un `FORBIDDEN` retrouve le comportement global (direct fermé). Côté
+ * back-office, une course est bloquée dès son premier refus (cohérent avec `websocket.md`, section 4) :
+ * ce plafond compte des courses refusées, pas des refus consécutifs d'une même destination, qui
+ * relèvent du plafond de la section 5, étape 8. Les refus reçus pendant l'essai de 3 s entrent aussi
+ * dans le compte. Valeur technique provisoire, à confirmer : aucune source du dépôt ne la fixe
+ * (`websocket.md`, section 5, étape 8, parle d'un « nombre plafonné » en « valeur de configuration
+ * des applications » sans le chiffrer). Ce n'est pas une règle métier.
  */
 export const RIDE_REFUSALS_LIMIT = 5;
 
@@ -224,7 +227,10 @@ export class RealtimeService {
    * abonnement part, le refus n'étant plus attribuable.
    */
   private lastSettledRide: string | null = null;
-  /** Destinations de course dont l'abonnement a été refusé pendant la session (plafond). */
+  /**
+   * Courses distinctes dont l'abonnement a été refusé, essai de 3 s compris, jusqu'à l'arrêt du
+   * service (vidée au seul `shutdown`) : base du plafond `RIDE_REFUSALS_LIMIT`.
+   */
   private readonly refusedRides = new Set<string>();
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   /** Relu par les modes des destinations : avance à chaque changement des ensembles ci-dessus. */
