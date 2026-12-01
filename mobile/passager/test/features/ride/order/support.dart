@@ -219,6 +219,7 @@ class OrderHarness {
     required this.backend,
     required this.generatedKeys,
     required this.loginReturns,
+    required this.estimateGenerated,
   });
 
   final ProviderContainer container;
@@ -231,6 +232,9 @@ class OrderHarness {
 
   /// Routes de retour reçues par la connexion factice, à chaque ouverture.
   final List<String?> loginReturns;
+
+  /// Clés produites pour l'estimation avec jeton, dans l'ordre.
+  final List<String> estimateGenerated;
 
   /// Adresse courante du routeur.
   String get location => router.routerDelegate.currentConfiguration.uri.toString();
@@ -317,6 +321,7 @@ Future<OrderHarness> pumpOrderApp(
     backend: backend,
     generatedKeys: generated,
     loginReturns: loginReturns,
+    estimateGenerated: estimateGenerated,
   );
 }
 

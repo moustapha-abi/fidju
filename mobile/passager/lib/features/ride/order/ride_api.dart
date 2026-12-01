@@ -15,13 +15,13 @@ import 'order_models.dart';
 /// Ne lève que des [OrderFailure].
 class RideApi {
   /// Crée l'appel au-dessus du client d'API commun.
-  const RideApi(this._client, {SessionRequestRunner? runner}) : _runner = runner;
+  const RideApi(this._client, {this.runner});
 
   final ApiClient _client;
 
   /// Sur `401` : un renouvellement des jetons, puis un seul nouvel essai avec la
   /// même clé. Fin de session sur `401` définitif et `403 ACCOUNT_DISABLED`.
-  final SessionRequestRunner? _runner;
+  final SessionRequestRunner? runner;
 
   /// Commande la course. [priceEstimateId] est celui d'une estimation demandée
   /// avec le jeton du passager.
@@ -47,7 +47,7 @@ class RideApi {
           'paymentMethod': paymentMethod.apiValue,
         },
       );
-      final SessionRequestRunner? runner = _runner;
+      final SessionRequestRunner? runner = this.runner;
       final ApiResponse response = runner != null ? await runner.run(send) : await send();
       return PlacedRide.fromJson(response.json, destinationName: destination.name);
     } on NetworkUnavailable catch (e) {

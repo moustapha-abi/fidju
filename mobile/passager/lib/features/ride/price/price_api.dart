@@ -12,12 +12,12 @@ import 'price_estimate.dart';
 /// Ne lève que des [PriceFailure].
 class PriceApi {
   /// Crée l'appel au-dessus du client d'API commun.
-  const PriceApi(this._client, {SessionRequestRunner? runner}) : _runner = runner;
+  const PriceApi(this._client, {this.runner});
 
   final ApiClient _client;
 
   /// Renouvellement des jetons sur `401` pour l'appel avec jeton (voir [SessionRequestRunner]).
-  final SessionRequestRunner? _runner;
+  final SessionRequestRunner? runner;
 
   /// Demande le prix de la course [request]. Par défaut sans compte ; avec
   /// [authenticated], le jeton du passager est joint : seule une estimation ainsi
@@ -37,7 +37,7 @@ class PriceApi {
         authenticated: authenticated,
         idempotencyKey: authenticated ? idempotencyKey : null,
       );
-      final SessionRequestRunner? runner = _runner;
+      final SessionRequestRunner? runner = this.runner;
       final ApiResponse response = authenticated && runner != null
           ? await runner.run(send)
           : await send();

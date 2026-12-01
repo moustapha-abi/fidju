@@ -1,15 +1,11 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/ride/destination/destination_providers.dart';
 import 'package:passager/features/ride/order/order_controller.dart';
 import 'package:passager/features/ride/order/order_models.dart';
-import 'package:passager/features/ride/order/ride_api.dart';
-import 'package:passager/features/ride/price/price_api.dart';
 import 'package:passager/features/ride/price/price_providers.dart';
 
-import '../../../support/auth_fakes.dart' show MemoryTokenStore;
 import '../destination/support.dart' show sampleLandmarks;
 import '../price/support.dart';
 import 'support.dart';
