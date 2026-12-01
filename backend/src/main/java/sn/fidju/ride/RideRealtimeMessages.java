@@ -48,8 +48,17 @@ import sn.fidju.shared.RealtimePublisher;
  * précédents, il n'est remis qu'au back-office ; les vues passager et chauffeur de ce message viendront avec les écrans
  * mobiles qui le consomment.
  *
- * <p>Pas encore : {@code PAYMENT_AWAITED}, {@code PAYMENT_STATUS_CHANGED} et {@code PAYMENT_RECEIVED} ;
- * {@code pickupEtaSeconds} en {@code RIDE_UPDATED}.
+ * <p>{@code PAYMENT_AWAITED} (L1-PAY-02 ; {@code websocket.md}, section 3.4 ; {@code evenements-modules.md}, section 4) :
+ * émis à la fin de course ({@link #paymentAwaited}, appelé par {@code RideService#complete}), après le {@code
+ * RIDE_STATUS_CHANGED} vers {@code TERMINEE} dont il porte la même {@code revision}. Il part sur {@code
+ * /topic/rides/{rideId}/status} <strong>seulement</strong> : les tableaux des sections 2 et 3.2 de {@code websocket.md}
+ * ne le listent pas sur {@code /topic/fleet/rides}. Même vue du back-office que les autres messages ; aucun message pour
+ * une course à montant dû nul, qui passe directement à {@code PAYEE}.
+ *
+ * <p>Pas encore : {@code PAYMENT_STATUS_CHANGED} (aucun paiement mobile n'existe, donc aucun changement de statut d'une
+ * tentative) et {@code PAYMENT_RECEIVED} (le contrat décrit une course {@code TERMINEE} à {@code paymentStatus}
+ * {@code SUCCEEDED}, puis un passage à {@code PAYEE} de révision supérieure, alors que le cœur écrit les deux en une
+ * seule transition : question ouverte à l'architecte) ; {@code pickupEtaSeconds} en {@code RIDE_UPDATED}.
  */
 @Component
 class RideRealtimeMessages {
@@ -62,6 +71,8 @@ class RideRealtimeMessages {
     static final String RIDE_UPDATED = "RIDE_UPDATED";
 
     static final String PAYMENT_TIMEOUT = "PAYMENT_TIMEOUT";
+
+    static final String PAYMENT_AWAITED = "PAYMENT_AWAITED";
 
     /** Statut de la course, vue du back-office seule pour l'instant ({@code websocket.md}, section 3.4). */
     private static final String RIDE_STATUS = "/topic/rides/%s/status";
@@ -152,6 +163,54 @@ class RideRealtimeMessages {
                         ride.mobilePaymentDeadlineAt(),
                         lastPaymentStatus,
                         view));
+    }
+
+    /**
+     * {@code PAYMENT_AWAITED} de la course {@code ride}, dans son état après la transition vers {@code TERMINEE}
+     * ({@code websocket.md}, section 3.4) : {@code data.revision} est celle de {@code ride}, donc celle du {@code
+     * RIDE_STATUS_CHANGED} qui précède. {@code deadlineAt} reprend {@code mobilePaymentDeadlineAt} ({@code null} en
+     * espèces, ou sans délai saisi). À appeler dans la transaction de la fin de course, après {@link #statusChanged},
+     * pour une course dont le montant dû n'est pas nul ; envoyé après validation de la transaction, sur le statut de la
+     * course seulement.
+     */
+    void paymentAwaited(StoredRide ride) {
+        VehicleSummary vehicle =
+                ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
+        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
+        publisher.publishAfterCommit(
+                List.of(statusDestination(ride.id())),
+                PAYMENT_AWAITED,
+                new PaymentAwaitedData(
+                        ride.id(),
+                        ride.revision(),
+                        ride.paymentMethod().name(),
+                        ride.announcedPriceXof(),
+                        ride.discountXof(),
+                        ride.amountDueXof(),
+                        ride.mobilePaymentDeadlineAt(),
+                        view));
+    }
+
+    /**
+     * Contenu ({@code data}) de {@code PAYMENT_AWAITED} ({@code websocket.md}, section 3.4) ; {@code revision} est celle
+     * de {@code ride}. Montants en francs CFA entiers, dates en UTC.
+     */
+    record PaymentAwaitedData(
+            UUID rideId,
+            long revision,
+            String paymentMethod,
+            long announcedPriceXof,
+            long discountXof,
+            long amountDueXof,
+            Instant deadlineAt,
+            RideView ride) {
+
+        /** Ni lieux, ni client : identifiants et montant seulement. */
+        @Override
+        public String toString() {
+            return "PaymentAwaitedData[rideId=" + rideId + ", revision=" + revision + ", amountDueXof=" + amountDueXof
+                    + "]";
+        }
     }
 
     /**

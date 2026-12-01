@@ -649,6 +649,94 @@ class FleetRidesWebSocketIntegrationTests {
                 .andExpect(status().isOk());
     }
 
+    // ---------------------------------------------------------------- PAYMENT_AWAITED (L1-PAY-02)
+
+    /**
+     * Fin de course d'une course en espèces : {@code RIDE_STATUS_CHANGED} vers {@code TERMINEE}, puis
+     * {@code PAYMENT_AWAITED} sur le statut de la course seulement, même {@code revision}, {@code deadlineAt} nul,
+     * aucun {@code PAYMENT_TIMEOUT} (websocket.md, section 3.4).
+     */
+    @Test
+    void aCashRideCompletionIsFollowedByAPaymentAwaitedOnTheRideStatusOnly() throws Exception {
+        UUID ride = insertHailedRideInProgress("CASH", 500);
+        Inbox onFleet = subscribedInbox("OPERATOR");
+        Inbox onStatus = subscribedInbox("SUPPORT", statusOf(ride));
+
+        completeHailedRide(ride).andExpect(status().isOk());
+
+        JsonNode terminated = JSON.readTree(onStatus.next("RIDE_STATUS_CHANGED").body());
+        assertThat(terminated.get("data").get("toStatus").asText()).isEqualTo("TERMINEE");
+        JsonNode awaited = JSON.readTree(onStatus.next("PAYMENT_AWAITED").body());
+        assertThat(UUID.fromString(awaited.get("messageId").asText()).version()).isEqualTo(7);
+        assertThat(awaited.get("sentAt").asText()).matches(UTC_INSTANT);
+        JsonNode data = awaited.get("data");
+        assertThat(data.get("rideId").asText()).isEqualTo(ride.toString());
+        assertThat(data.get("revision").asLong()).isEqualTo(terminated.get("data").get("revision").asLong());
+        assertThat(data.get("paymentMethod").asText()).isEqualTo("CASH");
+        assertThat(data.get("announcedPriceXof").asLong()).isEqualTo(500);
+        assertThat(data.get("discountXof").asLong()).isZero();
+        assertThat(data.get("amountDueXof").asLong()).isEqualTo(500);
+        assertThat(data.get("deadlineAt").isNull()).isTrue();
+        assertThat(data.get("ride").get("status").asText()).isEqualTo("TERMINEE");
+        assertThat(data.get("ride").get("revision").asLong()).isEqualTo(data.get("revision").asLong());
+        assertThat(data.get("ride")).isEqualTo(getRide(ride));
+
+        onFleet.next("RIDE_STATUS_CHANGED");
+        assertThat(onFleet.frames.stream().map(Frame::body)).noneMatch(body -> body.contains("PAYMENT_"));
+        assertThat(onStatus.frames.stream().map(Frame::body)).noneMatch(body -> body.contains("PAYMENT_TIMEOUT"));
+    }
+
+    /** Course en mode mobile : {@code deadlineAt} reprend {@code mobilePaymentDeadlineAt} (fin de course + délai). */
+    @Test
+    void aMobileRideCompletionCarriesTheDeadlineInItsPaymentAwaited() throws Exception {
+        TestDatabase.owner().update("DELETE FROM fidju.payment_settings");
+        TestDatabase.owner()
+                .update("INSERT INTO fidju.payment_settings (id, mobile_payment_timeout_seconds,"
+                                + " unpaid_ride_listing_days, updated_by_user_id, updated_at)"
+                                + " VALUES (1, 300, 90, ?, now())",
+                        UUID.randomUUID());
+        try {
+            UUID ride = insertHailedRideInProgress("WAVE", 500);
+            Inbox onStatus = subscribedInbox("OPERATOR", statusOf(ride));
+
+            completeHailedRide(ride).andExpect(status().isOk());
+
+            JsonNode data = JSON.readTree(onStatus.next("PAYMENT_AWAITED").body()).get("data");
+            assertThat(data.get("paymentMethod").asText()).isEqualTo("WAVE");
+            Instant completedAt = Instant.parse(data.get("ride").get("completedAt").asText());
+            assertThat(Instant.parse(data.get("deadlineAt").asText())).isEqualTo(completedAt.plusSeconds(300));
+            assertThat(data.get("ride").get("mobilePaymentDeadlineAt").asText())
+                    .isEqualTo(data.get("deadlineAt").asText());
+        } finally {
+            TestDatabase.owner().update("DELETE FROM fidju.payment_settings");
+        }
+    }
+
+    /** Montant dû nul : la course passe à {@code PAYEE} sans message de paiement. */
+    @Test
+    void aZeroAmountDueCompletionPushesNoPaymentMessage() throws Exception {
+        UUID ride = insertHailedRideInProgress("CASH", 0);
+        Inbox onStatus = subscribedInbox("OPERATOR", statusOf(ride));
+
+        completeHailedRide(ride).andExpect(status().isOk());
+
+        await().atMost(WAIT).until(() -> onStatus.frames.stream()
+                        .map(Frame::body)
+                        .filter(body -> body.contains("RIDE_STATUS_CHANGED"))
+                        .count()
+                >= 2);
+        assertThat(onStatus.frames.stream().map(Frame::body)).noneMatch(body -> body.contains("PAYMENT_"));
+    }
+
+    private ResultActions completeHailedRide(UUID ride) throws Exception {
+        return mvc.perform(post("/api/v1/rides/" + ride + "/complete")
+                .header(HttpHeaders.AUTHORIZATION,
+                        TestTokens.driverOn(T1).subject(driver.toString()).bearer())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"dropoff\":{\"point\":{\"lat\":0.3,\"lng\":0.6},\"label\":\"Lieu fictif\"}}"));
+    }
+
     private static String statusOf(UUID ride) {
         return "/topic/rides/" + ride + "/status";
     }
@@ -664,18 +752,26 @@ class FleetRidesWebSocketIntegrationTests {
 
     /** Course hélée en cours du chauffeur sur V1, sans destination, prix annoncé 500, version 1 et révision 1. */
     private UUID insertHailedRideInProgress() {
+        return insertHailedRideInProgress("CASH", 500);
+    }
+
+    /** Comme {@link #insertHailedRideInProgress()}, avec le mode de paiement et le montant dû (prix annoncé 500). */
+    private UUID insertHailedRideInProgress(String paymentMethod, long amountDueXof) {
         UUID id = UUID.randomUUID();
         UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
         jdbc.update(
                 "INSERT INTO fidju.rides (id, origin, status, version, revision, driver_id, vehicle_id, shift_id,"
                         + " pickup_point, fare_id, announced_price_xof, discount_xof, amount_due_xof, payment_method,"
                         + " created_at, started_at) VALUES (?, 'HELEE', 'EN_COURSE', 1, 1, ?, ?, ?,"
-                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography, ?, 500, 0, 500, 'CASH', now(), now())",
+                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography, ?, 500, ?, ?, ?, now(), now())",
                 id,
                 driver,
                 V1,
                 shift,
-                fare);
+                fare,
+                500 - amountDueXof,
+                amountDueXof,
+                paymentMethod);
         return id;
     }
 

@@ -436,9 +436,12 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      * sans délai saisi, l'échéance reste {@code null} et la première saisie ne la pose pas après coup. Course en
      * espèces ou à montant dû nul : pas d'échéance. Elle est écrite avec la transition et ne change plus.
      *
-     * <p>Hors de cette partie (questions 58 et 59 ouvertes) : message {@code PAYMENT_AWAITED}, paiement mobile et refus
-     * de fermeture du service ({@code WAVE_PAYMENT_PENDING}). Pas encore : messages WebSocket, push et SMS (l'événement suffit à leurs futurs
-     * consommateurs). Aucune règle de distance, de durée ni de zone pour la destination : ni le contrat ni le dossier
+     * <p>Message {@code PAYMENT_AWAITED} ({@link RideRealtimeMessages#paymentAwaited}) : publié après le {@code
+     * RIDE_STATUS_CHANGED} vers {@code TERMINEE}, pour toute course dont le montant dû n'est pas nul (espèces
+     * comprises) ; aucun message de paiement quand la course passe aussitôt à {@code PAYEE}.
+     *
+     * <p>Hors de cette partie (questions 58 et 59 ouvertes) : paiement mobile et refus de fermeture du service
+     * ({@code WAVE_PAYMENT_PENDING}). Pas encore : push et SMS (l'événement suffit à leurs futurs consommateurs). Aucune règle de distance, de durée ni de zone pour la destination : ni le contrat ni le dossier
      * n'en fixent pour la fin de course.
      *
      * <p>Minimisation : la position facultative du corps n'a ni colonne ni journal ; la destination n'est jamais
@@ -476,6 +479,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
                 completed.version(),
                 completed.revision());
         if (!RideRules.isSettledAtCompletion(completed)) {
+            // Après le RIDE_STATUS_CHANGED vers TERMINEE (recordTransition), même révision (websocket.md, 3.4).
+            realtime.paymentAwaited(completed);
             return view(completed, reader, new HashMap<>());
         }
 
