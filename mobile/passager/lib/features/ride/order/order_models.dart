@@ -34,6 +34,9 @@ enum OrderFailureKind {
   /// `401` : session absente ou refusée, reconnexion nécessaire.
   sessionExpired,
 
+  /// `403 ACCOUNT_DISABLED` : compte désactivé, la session est déjà fermée.
+  accountDisabled,
+
   /// Toute autre réponse refusée par le cœur (`400`, `403`, autre `422`).
   rejected,
 }

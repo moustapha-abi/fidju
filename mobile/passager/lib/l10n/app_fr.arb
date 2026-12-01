@@ -524,7 +524,7 @@
   "@orderErrorOffline": {
     "description": "Commande sans réseau ; rien n'est mis en file."
   },
-  "orderErrorFailed": "La commande n'a pas pu être envoyée. Réessayez sans changer votre trajet : elle ne sera enregistrée qu'une seule fois.",
+  "orderErrorFailed": "La commande n'a pas pu être envoyée. Réessayez sans rien changer : elle ne sera enregistrée qu'une seule fois.",
   "@orderErrorFailed": {
     "description": "Délai dépassé ou erreur du serveur à la commande ; le renvoi réutilise la même clé d'idempotence."
   },

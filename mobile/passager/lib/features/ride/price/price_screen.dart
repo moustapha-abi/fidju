@@ -495,6 +495,10 @@ class _FailureView extends StatelessWidget {
         message: _rateLimitedMessage(l10n, failure.retryAfter),
         variant: StatusBannerVariant.warning,
       ),
+      PriceFailureKind.accountDisabled => StatusBanner(
+        message: l10n.loginErrorAccountDisabled,
+        variant: StatusBannerVariant.error,
+      ),
       PriceFailureKind.failed || PriceFailureKind.unauthorized => StatusBanner(
         message: l10n.priceFailedMessage,
         variant: StatusBannerVariant.error,

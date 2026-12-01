@@ -107,6 +107,9 @@ enum PriceFailureKind {
   /// Estimation demandée avec le jeton, refusée (`401`) : la session n'est plus valable.
   unauthorized,
 
+  /// Estimation demandée avec le jeton, compte désactivé (`403 ACCOUNT_DISABLED`).
+  accountDisabled,
+
   /// Toute autre cause : délai dépassé, erreur du serveur, réponse hors contrat.
   failed,
 }

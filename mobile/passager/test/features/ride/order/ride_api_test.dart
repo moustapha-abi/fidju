@@ -78,6 +78,7 @@ void main() {
       expect(await failureOf(problem(404, code: 'RESOURCE_NOT_FOUND')), OrderFailureKind.estimateExpired);
       expect(await failureOf(problem(422, code: 'PAYMENT_PROVIDER_NOT_AVAILABLE')), OrderFailureKind.paymentUnavailable);
       expect(await failureOf(problem(401)), OrderFailureKind.sessionExpired);
+      expect(await failureOf(problem(403, code: 'ACCOUNT_DISABLED')), OrderFailureKind.accountDisabled);
       expect(await failureOf(problem(403, code: 'FORBIDDEN')), OrderFailureKind.rejected);
       expect(await failureOf(problem(400, code: 'VALIDATION_FAILED')), OrderFailureKind.rejected);
       expect(await failureOf(problem(422, code: 'IDEMPOTENCY_KEY_REUSED')), OrderFailureKind.rejected);

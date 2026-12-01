@@ -551,7 +551,7 @@ void main() {
       final OrderHarness h = await failWith(
         tester,
         problem(403, code: 'ACCOUNT_DISABLED'),
-        message: fr.orderErrorRejected,
+        message: fr.loginErrorAccountDisabled,
         button: fr.priceOrder,
       );
 

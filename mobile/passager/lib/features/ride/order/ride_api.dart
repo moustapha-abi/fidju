@@ -73,6 +73,8 @@ class RideApi {
         return OrderFailureKind.estimateExpired;
       case 'PAYMENT_PROVIDER_NOT_AVAILABLE':
         return OrderFailureKind.paymentUnavailable;
+      case 'ACCOUNT_DISABLED':
+        return OrderFailureKind.accountDisabled;
     }
     return switch (problem.kind) {
       ApiErrorKind.authRequired => OrderFailureKind.sessionExpired,

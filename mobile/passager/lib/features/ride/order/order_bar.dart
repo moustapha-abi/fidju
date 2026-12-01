@@ -190,6 +190,10 @@ class _OrderFailureBanner extends StatelessWidget {
         message: l10n.orderErrorSession,
         variant: StatusBannerVariant.warning,
       ),
+      OrderFailureKind.accountDisabled => StatusBanner(
+        message: l10n.loginErrorAccountDisabled,
+        variant: StatusBannerVariant.error,
+      ),
       OrderFailureKind.rejected => StatusBanner(
         message: l10n.orderErrorRejected,
         variant: StatusBannerVariant.error,

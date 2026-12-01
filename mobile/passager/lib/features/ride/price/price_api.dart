@@ -51,6 +51,9 @@ class PriceApi {
         throw const PriceFailure(PriceFailureKind.outsideZone);
       }
       if (e.status == 401 && authenticated) throw const PriceFailure(PriceFailureKind.unauthorized);
+      if (e.status == 403 && e.code == 'ACCOUNT_DISABLED' && authenticated) {
+        throw const PriceFailure(PriceFailureKind.accountDisabled);
+      }
       if (e.status == 429) {
         throw PriceFailure(PriceFailureKind.rateLimited, retryAfter: e.retryAfter);
       }

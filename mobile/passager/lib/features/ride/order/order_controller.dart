@@ -237,6 +237,7 @@ class OrderController extends Notifier<OrderState> {
         PriceFailureKind.outsideZone => OrderFailureKind.outsideZone,
         PriceFailureKind.rateLimited => OrderFailureKind.busy,
         PriceFailureKind.unauthorized => OrderFailureKind.sessionExpired,
+        PriceFailureKind.accountDisabled => OrderFailureKind.accountDisabled,
         PriceFailureKind.failed => OrderFailureKind.failed,
       });
     }

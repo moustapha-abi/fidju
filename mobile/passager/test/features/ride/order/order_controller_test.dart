@@ -230,6 +230,7 @@ void main() {
         problem(422, code: 'OUTSIDE_SERVICE_AREA'): OrderFailureKind.outsideZone,
         problem(429): OrderFailureKind.busy,
         problem(401): OrderFailureKind.sessionExpired,
+        problem(403, code: 'ACCOUNT_DISABLED'): OrderFailureKind.accountDisabled,
         problem(500): OrderFailureKind.failed,
         const NetworkUnavailable(NetworkFailure.unreachable): OrderFailureKind.offline,
       };
