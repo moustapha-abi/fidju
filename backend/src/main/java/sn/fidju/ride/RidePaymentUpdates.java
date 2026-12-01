@@ -83,6 +83,12 @@ public interface RidePaymentUpdates {
                 throw new IllegalArgumentException("Montant payé négatif.");
             }
         }
+
+        /** Identifiant, montant et message restreint seulement. */
+        @Override
+        public String toString() {
+            return "SucceededPayment[paymentId=" + paymentId + ", amountXof=" + amountXof + ", message=" + message + "]";
+        }
     }
 
     /**
@@ -119,7 +125,21 @@ public interface RidePaymentUpdates {
             Objects.requireNonNull(rideId, "rideId");
         }
 
+        /** Identifiants, méthode, statut, révision et montant seulement : ni référence fournisseur, ni auteur. */
+        @Override
+        public String toString() {
+            return "PaymentMessage[id=" + id + ", rideId=" + rideId + ", method=" + method + ", status=" + status
+                    + ", revision=" + revision + ", amountXof=" + amountXof + "]";
+        }
+
         /** Schéma {@code Actor} : {@code displayName} est {@code null} (le cœur ne connaît pas les noms). */
-        public record Author(UUID userId, String role, String displayName) {}
+        public record Author(UUID userId, String role, String displayName) {
+
+            /** Rôle seulement : ni compte, ni nom. */
+            @Override
+            public String toString() {
+                return "Author[role=" + role + "]";
+            }
+        }
     }
 }

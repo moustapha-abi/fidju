@@ -244,6 +244,31 @@ class RideRealtimeMessagesTests {
     }
 
     @Test
+    void thePaymentHandedToTheRideModuleLogsNoProviderReferenceFailureReasonOrAccount() {
+        StoredRide ride = paid(PaymentMethod.CASH);
+        RidePaymentUpdates.PaymentMessage full = new RidePaymentUpdates.PaymentMessage(
+                UUID.fromString("0190d0a0-0000-7000-8000-0000000007d3"), ride.id(), "WAVE", "SUCCEEDED", 2L, 500L,
+                500L, 500L, 0L, 0L, "REF-FICTIVE-FOURNISSEUR", null, "RAISON-FICTIVE-ECHEC",
+                new RidePaymentUpdates.PaymentMessage.Author(ACTOR, "DRIVER", "NOM-FICTIF"), NOW, NOW);
+        RidePaymentUpdates.SucceededPayment succeeded =
+                new RidePaymentUpdates.SucceededPayment(full.id(), 500L, ACTOR, NOW, full);
+
+        String logged = full + " " + full.recordedBy() + " " + succeeded;
+
+        assertThat(logged)
+                .contains("amountXof=500")
+                .contains("revision=2")
+                .contains("role=DRIVER")
+                .doesNotContain("providerReference")
+                .doesNotContain("REF-FICTIVE-FOURNISSEUR")
+                .doesNotContain("failureReason")
+                .doesNotContain("RAISON-FICTIVE-ECHEC")
+                .doesNotContain("userId")
+                .doesNotContain(ACTOR.toString())
+                .doesNotContain("NOM-FICTIF");
+    }
+
+    @Test
     void thePaymentReceivedLogsNeitherPlacesNorCustomer() {
         StoredRide ride = paid(PaymentMethod.CASH);
         TransactionSynchronizationManager.initSynchronization();
