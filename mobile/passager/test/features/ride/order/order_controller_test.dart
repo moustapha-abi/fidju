@@ -267,4 +267,100 @@ void main() {
       expect(r.state.ride, isNull);
     });
   });
+
+  group('course ouverte retrouvée', () {
+    test('409 course déjà ouverte : la course existante est reprise, sans message d\'erreur', () async {
+      final Rig r = await start();
+      r.backend.rideScript.add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
+      r.backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'ACCEPTEE')]));
+
+      await r.controller.order(signedIn: true);
+
+      expect(r.state.phase, OrderPhase.placed);
+      expect(r.state.failure, isNull);
+      expect(r.state.ride!.status, 'ACCEPTEE');
+      expect(r.backend.rides, hasLength(1), reason: 'aucune seconde commande');
+      expect(r.backend.listCalls, hasLength(1));
+      expect(r.container.read(paymentChoiceProvider), isNull);
+    });
+
+    test('409 sans course retrouvée (lecture en échec) : le message reste', () async {
+      final Rig r = await start();
+      r.backend.rideScript.add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
+      r.backend.listScript.add(const NetworkUnavailable(NetworkFailure.unreachable));
+
+      await r.controller.order(signedIn: true);
+
+      expect(r.state.phase, OrderPhase.failed);
+      expect(r.state.failure, OrderFailureKind.rideAlreadyOpen);
+    });
+
+    test('409 avec seulement une course TERMINEE : le message reste', () async {
+      final Rig r = await start();
+      r.backend.rideScript.add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
+      r.backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'TERMINEE')]));
+
+      await r.controller.order(signedIn: true);
+
+      expect(r.state.phase, OrderPhase.failed);
+      expect(r.state.failure, OrderFailureKind.rideAlreadyOpen);
+    });
+
+    test('un autre échec ne relit pas les courses', () async {
+      final Rig r = await start();
+      r.backend.rideScript.add(problem(422, code: 'OUTSIDE_SERVICE_AREA'));
+
+      await r.controller.order(signedIn: true);
+
+      expect(r.state.failure, OrderFailureKind.outsideZone);
+      expect(r.backend.listCalls, isEmpty);
+    });
+
+    test('au lancement : une course ouverte passe en suivi', () async {
+      final Rig r = await start();
+      r.backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'EN_COURSE')]));
+
+      expect(await r.controller.recoverOpenRide(), isTrue);
+
+      expect(r.state.phase, OrderPhase.placed);
+      expect(r.state.ride!.status, 'EN_COURSE');
+    });
+
+    test('au lancement : aucune course ouverte, rien ne change', () async {
+      final Rig r = await start();
+      r.backend.listScript.add(ridePage(<Map<String, Object?>>[
+        listedRide(status: 'PAYEE'),
+        listedRide(status: 'ANNULEE'),
+      ]));
+
+      expect(await r.controller.recoverOpenRide(), isFalse);
+
+      expect(r.state.phase, OrderPhase.idle);
+    });
+
+    test('au lancement : sans réseau ou erreur du cœur, rien ne change et rien ne plante', () async {
+      for (final Object error in <Object>[
+        const NetworkUnavailable(NetworkFailure.unreachable),
+        problem(500),
+        problem(401),
+      ]) {
+        final Rig r = await start();
+        r.backend.listScript.add(error);
+
+        expect(await r.controller.recoverOpenRide(), isFalse, reason: '$error');
+
+        expect(r.state.phase, OrderPhase.idle);
+      }
+    });
+
+    test('au lancement : une commande déjà en cours n\'est pas écrasée, aucune lecture', () async {
+      final Rig r = await start();
+      await r.controller.order(signedIn: true);
+      expect(r.state.phase, OrderPhase.placed);
+
+      expect(await r.controller.recoverOpenRide(), isFalse);
+
+      expect(r.backend.listCalls, isEmpty);
+    });
+  });
 }

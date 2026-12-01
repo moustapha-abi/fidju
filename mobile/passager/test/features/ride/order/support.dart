@@ -52,6 +52,36 @@ ApiResponse rideResponse({String method = 'WAVE', int due = 500}) => ApiResponse
   },
 );
 
+/// Course du contrat telle que `listRides` la rend, au [status] donné.
+Map<String, Object?> listedRide({
+  String status = 'RECHERCHE',
+  String method = 'WAVE',
+  int due = 500,
+  String? label = 'Gare routière',
+}) => <String, Object?>{
+  'id': rideId,
+  'origin': 'APP',
+  'status': status,
+  'version': 1,
+  'revision': 1,
+  'announcedPriceXof': due,
+  'discountXof': 0,
+  'amountDueXof': due,
+  'paymentMethod': method,
+  'dropoff': <String, Object?>{
+    'point': <String, Object?>{'lat': 12.59, 'lng': -16.26},
+    'label': label,
+  },
+  'createdAt': '2026-12-01T10:00:00Z',
+};
+
+/// Réponse `200` de `listRides` : page de courses, de la plus récente à la plus ancienne.
+ApiResponse ridePage(List<Map<String, Object?>> items) => ApiResponse(
+  status: 200,
+  headers: const <String, String>{},
+  json: <String, Object?>{'items': items, 'nextCursor': null},
+);
+
 /// Faux cœur : rend l'estimation (anonyme ou avec jeton) et rejoue un script de
 /// réponses pour `createPassengerRide` (une réponse, une erreur à lever, ou un
 /// `Completer` pour retenir la réponse). Sans script, la course est créée.
@@ -90,7 +120,23 @@ class OrderBackend {
   List<PostedCall> get anonymousEstimates =>
       estimates.where((PostedCall c) => !c.authenticated).toList();
 
-  late final FakePriceClient client = FakePriceClient(_handle);
+  /// Réponses successives de `listRides` : une page, ou une erreur à lever. Sans
+  /// script, `GET /api/v1/rides` est interdit (comme avant), ce qui revient à une
+  /// lecture en échec. Le dernier élément se répète.
+  final List<Object> listScript = <Object>[];
+
+  /// Appels `listRides` reçus.
+  List<GotCall> get listCalls => client.gets;
+
+  late final FakePriceClient client = FakePriceClient(
+    _handle,
+    getHandler: (GotCall call) async {
+      if (listScript.isEmpty) throw StateError('Appel interdit : GET ${call.path}');
+      final Object next = listScript.length > 1 ? listScript.removeAt(0) : listScript.first;
+      if (next is ApiResponse) return next;
+      throw next;
+    },
+  );
 
   Future<ApiResponse> _handle(PostedCall call) async {
     if (call.path == ApiOperation.createPassengerRide.path) {

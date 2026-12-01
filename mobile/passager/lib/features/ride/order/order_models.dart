@@ -60,7 +60,7 @@ class OrderFailure implements Exception {
   String toString() => 'OrderFailure(${kind.name})';
 }
 
-/// Course créée par le cœur (schéma `Ride`), réduite à ce que le premier état du
+/// Course créée ou retrouvée (schéma `Ride`), réduite à ce que le premier état du
 /// suivi affiche. Les montants sont des francs CFA entiers (XOF).
 class PlacedRide {
   /// Crée une course.
@@ -69,12 +69,16 @@ class PlacedRide {
     required this.status,
     required this.amountDueXof,
     required this.paymentMethod,
-    required this.destinationName,
+    this.destinationName,
   });
 
   /// Lit la réponse `201` de `createPassengerRide`. Lève une [FormatException] si
   /// un champ requis manque ou n'a pas le bon type.
-  factory PlacedRide.fromJson(Object? json, {required String destinationName}) {
+  ///
+  /// Sans [destinationName] (course relue par `listRides`), le nom de l'arrivée
+  /// est le libellé de `dropoff` ; absent ou vide (course hélée, anonymisée), il
+  /// reste `null`.
+  factory PlacedRide.fromJson(Object? json, {String? destinationName}) {
     if (json is! Map<String, Object?>) throw const FormatException('course invalide');
     final Object? id = json['id'];
     final Object? status = json['status'];
@@ -89,8 +93,14 @@ class PlacedRide {
       status: status,
       amountDueXof: due,
       paymentMethod: payment,
-      destinationName: destinationName,
+      destinationName: destinationName ?? _dropoffLabel(json['dropoff']),
     );
+  }
+
+  static String? _dropoffLabel(Object? dropoff) {
+    if (dropoff is! Map<String, Object?>) return null;
+    final Object? label = dropoff['label'];
+    return label is String && label.isNotEmpty ? label : null;
   }
 
   /// Identifiant de la course.
@@ -105,8 +115,9 @@ class PlacedRide {
   /// Mode de paiement annoncé (une intention : rien n'est débité).
   final PassengerPaymentMethod paymentMethod;
 
-  /// Nom de l'arrivée choisie, pour le rappel à l'écran.
-  final String destinationName;
+  /// Nom de l'arrivée choisie, pour le rappel à l'écran ; `null` quand le cœur
+  /// n'en rend pas (course relue sans libellé d'arrivée).
+  final String? destinationName;
 
   @override
   String toString() => 'PlacedRide($status)';

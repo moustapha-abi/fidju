@@ -616,4 +616,40 @@ void main() {
       expect(h.location, '/');
     });
   });
+
+  group('course déjà ouverte', () {
+    testWidgets('409 : le suivi s\'ouvre sur la course existante, sans message d\'erreur', (
+      WidgetTester tester,
+    ) async {
+      final OrderBackend backend = OrderBackend();
+      backend.rideScript.add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
+      backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'ACCEPTEE')]));
+      final OrderHarness h = await pumpOrderApp(tester, backend: backend);
+
+      await tapOrder(tester);
+      await pumpFrames(tester);
+
+      expect(h.location, trackingRoutePath);
+      expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
+      expect(find.text(fr.orderErrorAlreadyOpen), findsNothing);
+      expect(backend.rides, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('409 sans course retrouvée : on reste sur le prix, avec le message', (
+      WidgetTester tester,
+    ) async {
+      final OrderBackend backend = OrderBackend();
+      backend.rideScript.add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
+      backend.listScript.add(const NetworkUnavailable(NetworkFailure.unreachable));
+      final OrderHarness h = await pumpOrderApp(tester, backend: backend);
+
+      await tapOrder(tester);
+      await pumpFrames(tester);
+
+      expect(h.location, priceRoutePath);
+      expect(find.text(fr.orderErrorAlreadyOpen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

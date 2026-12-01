@@ -158,8 +158,11 @@ class _Searching extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Text(ride.destinationName, style: text.labelLarge),
-                        Text(summary, style: text.bodyMedium),
+                        if (ride.destinationName != null) ...<Widget>[
+                          Text(ride.destinationName!, style: text.labelLarge),
+                          Text(summary, style: text.bodyMedium),
+                        ] else
+                          Text(summary, style: text.labelLarge),
                       ],
                     ),
                   ),

@@ -165,6 +165,27 @@ class OrderController extends Notifier<OrderState> {
     if (state.phase == OrderPhase.failed) state = const OrderState();
   }
 
+  /// Au lancement : retrouve la course ouverte du passager (`listRides`) et la
+  /// met en suivi. Vrai si une course a été retrouvée. Sans réseau ou en cas
+  /// d'erreur, rien ne change : l'accueil reste utilisable. Ne fait rien si une
+  /// commande est déjà en cours.
+  Future<bool> recoverOpenRide() async {
+    if (state.phase != OrderPhase.idle) return false;
+    final PlacedRide? ride = await _findOpenRide();
+    if (!ref.mounted || ride == null || state.phase != OrderPhase.idle) return false;
+    state = OrderState(phase: OrderPhase.placed, ride: ride);
+    return true;
+  }
+
+  /// Lit la course ouverte ; toute erreur donne `null` (aucune course reprise).
+  Future<PlacedRide?> _findOpenRide() async {
+    try {
+      return await ref.read(rideApiProvider).findOpenRide();
+    } on Object {
+      return null;
+    }
+  }
+
   /// Quitte le suivi : la prochaine commande repart de zéro.
   void finish() {
     _attempt = null;
@@ -206,6 +227,18 @@ class OrderController extends Notifier<OrderState> {
       if (!ref.mounted) return;
       // Réponse définitive : la tentative est close, la suivante aura une nouvelle clé.
       if (!failure.keepsKey) _attempt = null;
+      if (failure.kind == OrderFailureKind.rideAlreadyOpen) {
+        // `409 PASSENGER_RIDE_ALREADY_OPEN` : la course existe déjà, on la rejoint
+        // au lieu d'un message sans issue. Si elle n'est pas retrouvée (réseau,
+        // course `TERMINEE` non payée), le message reste affiché.
+        final PlacedRide? existing = await _findOpenRide();
+        if (!ref.mounted) return;
+        if (existing != null) {
+          ref.read(paymentChoiceProvider.notifier).reset();
+          state = OrderState(phase: OrderPhase.placed, ride: existing);
+          return;
+        }
+      }
       state = OrderState(phase: OrderPhase.failed, failure: failure.kind);
     } on SessionChanged {
       // La session a changé pendant l'envoi : on ne rejoue pas sous un autre compte.
