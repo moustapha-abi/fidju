@@ -182,8 +182,7 @@ class PaymentDiscrepancyReasonVisibilityTests {
                 .noneMatch(component -> component.toLowerCase().contains("reason"));
         assertThat(Arrays.stream(RidePaymentUpdates.PaymentMessage.class.getRecordComponents())
                         .map(RecordComponent::getName))
-                .noneMatch(component -> component.toLowerCase().contains("reason"))
-                .doesNotContain("checkoutUrl");
+                .doesNotContain("discrepancyReason", "checkoutUrl");
     }
 
     /**

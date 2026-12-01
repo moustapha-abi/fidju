@@ -214,6 +214,8 @@ class FleetRidesWebSocketIntegrationTests {
     }
 
     private void emptyRideTables() {
+        jdbc.update("DELETE FROM fidju.payment_idempotent_requests");
+        jdbc.update("DELETE FROM fidju.payments");
         jdbc.update("DELETE FROM fidju.ride_events");
         jdbc.update("DELETE FROM fidju.rides");
         jdbc.update("DELETE FROM fidju.ride_idempotent_requests");
@@ -755,7 +757,7 @@ class FleetRidesWebSocketIntegrationTests {
         completeHailedRide(ride).andExpect(status().isOk());
         Inbox onStatus = subscribedInbox(role, statusOf(ride));
 
-        cashPay(ride, 450, "Motif fictif d'écart temps réel").andExpect(status().isOk());
+        cashPay(ride, 450, "Motif fictif d'écart temps réel").andExpect(status().isCreated());
 
         JsonNode received = JSON.readTree(onStatus.next("PAYMENT_RECEIVED").body());
         assertThat(UUID.fromString(received.get("messageId").asText()).version()).isEqualTo(7);
@@ -796,7 +798,7 @@ class FleetRidesWebSocketIntegrationTests {
         UUID ride = insertHailedRideInProgress("CASH", 500);
         completeHailedRide(ride).andExpect(status().isOk());
         Inbox onStatus = subscribedInbox("OPERATOR", statusOf(ride));
-        cashPay(ride, 500, null).andExpect(status().isOk());
+        cashPay(ride, 500, null).andExpect(status().isCreated());
         onStatus.next("PAYMENT_RECEIVED");
         onStatus.next("RIDE_STATUS_CHANGED");
 
@@ -823,7 +825,7 @@ class FleetRidesWebSocketIntegrationTests {
     void aRefusedCashPaymentPushesNothing() throws Exception {
         UUID ride = insertHailedRideInProgress("CASH", 500);
         completeHailedRide(ride).andExpect(status().isOk());
-        cashPay(ride, 500, null).andExpect(status().isOk());
+        cashPay(ride, 500, null).andExpect(status().isCreated());
         Inbox onStatus = subscribedInbox("OPERATOR", statusOf(ride));
 
         cashPay(ride, 500, null).andExpect(status().isConflict());
