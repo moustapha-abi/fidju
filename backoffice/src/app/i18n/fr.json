@@ -1248,7 +1248,7 @@
       "loaded": "Détail de la course affiché.",
       "mode": {
         "liveLabel": "En direct",
-        "live": "Le statut, le chauffeur, le véhicule et l'historique se mettent à jour dès qu'ils changent.",
+        "live": "Le statut, le chauffeur, le véhicule, les paiements et l'historique se mettent à jour dès qu'ils changent.",
         "pendingLabel": "Connexion au direct…",
         "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
         "fallback": "Le direct est indisponible\u00a0: la course est relue automatiquement.",
@@ -1256,7 +1256,8 @@
         "announceFallback": "Mises à jour en direct interrompues\u00a0: la course est relue toutes les {{seconds}}\u00a0secondes."
       },
       "announce": {
-        "status": "Statut de la course modifié : {{status}}."
+        "status": "Statut de la course modifié : {{status}}.",
+        "paymentStatus": "Paiement de la course modifié : {{status}}."
       },
       "refreshFailed": "La dernière relecture a échoué : la course affichée peut ne plus être à jour.",
       "notFound": "Cette course est introuvable. Fermez le volet, puis actualisez la liste.",
@@ -1289,6 +1290,11 @@
       "noDiscount": "Aucune",
       "amountDue": "Montant dû",
       "paymentMethod": "Mode de paiement prévu",
+      "paymentState": "État du paiement",
+      "paymentNone": "Aucun paiement",
+      "paymentRecapLabel": "État et échéance du paiement",
+      "paymentDeadline": "Échéance du paiement",
+      "paymentOverdue": "Délai dépassé",
       "payments": {
         "title": "Paiements",
         "listLabel": "Paiements de la course, du plus ancien au plus récent",
