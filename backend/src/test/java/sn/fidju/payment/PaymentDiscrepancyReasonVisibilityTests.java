@@ -18,6 +18,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import sn.fidju.account.Role;
+import sn.fidju.ride.RidePaymentUpdates;
 import sn.fidju.ride.RidePaymentUpdates.PayableRide;
 import sn.fidju.ride.RidePaymentUpdates.SucceededPayment;
 import sn.fidju.ride.RideStatus;
@@ -177,8 +178,35 @@ class PaymentDiscrepancyReasonVisibilityTests {
     @Test
     void theRideModuleNeverReceivesTheReason() {
         assertThat(Arrays.stream(SucceededPayment.class.getRecordComponents()).map(RecordComponent::getName))
-                .containsExactly("paymentId", "amountXof", "recordedByDriverId", "occurredAt")
+                .containsExactly("paymentId", "amountXof", "recordedByDriverId", "occurredAt", "message")
                 .noneMatch(component -> component.toLowerCase().contains("reason"));
+        assertThat(Arrays.stream(RidePaymentUpdates.PaymentMessage.class.getRecordComponents())
+                        .map(RecordComponent::getName))
+                .noneMatch(component -> component.toLowerCase().contains("reason"))
+                .doesNotContain("checkoutUrl");
+    }
+
+    /**
+     * Le paiement transmis pour {@code PAYMENT_RECEIVED} s'écrit comme {@code data.payment} de la forme du sujet de la
+     * course : mêmes clés, mêmes valeurs, ni motif d'écart ni lien de paiement, nulls écrits.
+     */
+    @Test
+    void theMessageHandedToTheRideModuleIsWrittenLikeThePaymentOfTheRideTopic() throws Exception {
+        StoredPayment payment = cashPaymentBy(AUTHOR, REASON);
+
+        JsonNode topic = JSON.readTree(JSON.writeValueAsString(PaymentView.forRideTopic(payment)));
+        JsonNode message = JSON.readTree(JSON.writeValueAsString(PaymentView.forRideTopic(payment).toMessage()));
+
+        assertThat(message).isEqualTo(topic);
+        assertThat(message.has(KEY)).isFalse();
+        assertThat(message.has("checkoutUrl")).isFalse();
+        assertThat(message.toString()).doesNotContain(REASON);
+        assertThat(message.get("method").asText()).isEqualTo("CASH");
+        assertThat(message.get("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(message.get("revision").asLong()).isEqualTo(1L);
+        assertThat(message.get("providerReference").isNull()).isTrue();
+        assertThat(message.get("recordedBy").get("userId").asText()).isEqualTo(AUTHOR.toString());
+        assertThat(message.get("recordedBy").get("role").asText()).isEqualTo("DRIVER");
     }
 
     // ---------------------------------------------------------------- outils

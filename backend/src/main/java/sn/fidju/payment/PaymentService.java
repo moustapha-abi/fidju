@@ -125,7 +125,12 @@ class PaymentService {
         payments.insert(payment);
         boolean paid = rides.applySucceededPayment(
                 ride.rideId(),
-                new SucceededPayment(payment.id(), payment.amountXof(), driverId, order.occurredAt()));
+                new SucceededPayment(
+                        payment.id(),
+                        payment.amountXof(),
+                        driverId,
+                        order.occurredAt(),
+                        PaymentView.forRideTopic(payment).toMessage()));
         if (!paid) {
             // Impossible tant que la course reste verrouillée par cette transaction : tout est annulé.
             throw new IllegalStateException("Course " + ride.rideId() + " non passée à PAYEE après l'encaissement.");

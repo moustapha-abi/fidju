@@ -41,6 +41,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.stomp.StompCommand;
@@ -124,6 +126,12 @@ class FleetRidesWebSocketIntegrationTests {
 
     @Autowired
     private SimpMessagingTemplate broker;
+
+    @Autowired
+    private RidePaymentUpdates payments;
+
+    @Autowired
+    private PlatformTransactionManager transactions;
 
     private ThreadPoolTaskScheduler clientScheduler;
     private WebSocketStompClient client;
@@ -730,6 +738,108 @@ class FleetRidesWebSocketIntegrationTests {
                         .count()
                 >= 2);
         assertThat(onStatus.frames.stream().map(Frame::body)).noneMatch(body -> body.contains("PAYMENT_"));
+    }
+
+    // ---------------------------------------------------------------- PAYMENT_RECEIVED (L1-PAY-02)
+
+    /**
+     * Encaissement en espèces d'une course {@code TERMINEE} : {@code PAYMENT_RECEIVED} puis {@code RIDE_STATUS_CHANGED}
+     * vers {@code PAYEE}, à la même révision de course, sur le statut de la course, pour chaque rôle du back-office ;
+     * {@code data.payment} sans motif d'écart ni lien de paiement ; aucun {@code PAYMENT_STATUS_CHANGED} pour
+     * l'encaissement lui-même (websocket.md, section 3.4).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"OPERATOR", "FLEET_MANAGER", "SUPPORT"})
+    void aCashPaymentIsPushedAsAPaymentReceivedBeforeTheTransitionToPayee(String role) throws Exception {
+        UUID ride = insertHailedRideInProgress("CASH", 500);
+        completeHailedRide(ride).andExpect(status().isOk());
+        Inbox onStatus = subscribedInbox(role, statusOf(ride));
+
+        cashPay(ride, 450, "Motif fictif d'écart temps réel").andExpect(status().isOk());
+
+        JsonNode received = JSON.readTree(onStatus.next("PAYMENT_RECEIVED").body());
+        assertThat(UUID.fromString(received.get("messageId").asText()).version()).isEqualTo(7);
+        assertThat(received.get("sentAt").asText()).matches(UTC_INSTANT);
+        JsonNode data = received.get("data");
+        assertThat(data.get("rideId").asText()).isEqualTo(ride.toString());
+        assertThat(data.get("receiptAvailable").asBoolean()).isTrue();
+        JsonNode payment = data.get("payment");
+        assertThat(payment.get("rideId").asText()).isEqualTo(ride.toString());
+        assertThat(payment.get("method").asText()).isEqualTo("CASH");
+        assertThat(payment.get("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(payment.get("revision").asLong()).isEqualTo(1);
+        assertThat(payment.get("amountXof").asLong()).isEqualTo(450);
+        assertThat(payment.has("discrepancyReason")).isFalse();
+        assertThat(payment.has("checkoutUrl")).isFalse();
+        assertThat(received.toString()).doesNotContain("Motif fictif");
+        JsonNode paidRide = data.get("ride");
+        assertThat(paidRide.get("status").asText()).isEqualTo("PAYEE");
+        assertThat(paidRide.get("paymentStatus").asText()).isEqualTo("SUCCEEDED");
+        assertThat(paidRide.get("finalPriceXof").asLong()).isEqualTo(450);
+        assertThat(paidRide.get("paidAt").isNull()).isFalse();
+        assertThat(paidRide.get("revision").asLong()).isEqualTo(data.get("revision").asLong());
+        assertThat(paidRide).isEqualTo(getRide(ride));
+
+        JsonNode changed = JSON.readTree(onStatus.next("RIDE_STATUS_CHANGED").body());
+        assertThat(changed.get("data").get("toStatus").asText()).isEqualTo("PAYEE");
+        assertThat(changed.get("data").get("revision").asLong()).isEqualTo(data.get("revision").asLong());
+        assertThat(onStatus.frames.stream().map(Frame::body))
+                .noneMatch(body -> body.contains("PAYMENT_STATUS_CHANGED"));
+    }
+
+    /**
+     * Une confirmation de paiement sur une course déjà {@code PAYEE} (confirmation tardive) n'est pas appliquée et
+     * n'émet pas de second {@code PAYMENT_RECEIVED}.
+     */
+    @Test
+    void aLatePaymentOnAnAlreadyPaidRideEmitsNoPaymentReceived() throws Exception {
+        UUID ride = insertHailedRideInProgress("CASH", 500);
+        completeHailedRide(ride).andExpect(status().isOk());
+        Inbox onStatus = subscribedInbox("OPERATOR", statusOf(ride));
+        cashPay(ride, 500, null).andExpect(status().isOk());
+        onStatus.next("PAYMENT_RECEIVED");
+        onStatus.next("RIDE_STATUS_CHANGED");
+
+        UUID latePayment = UUID.randomUUID();
+        Instant now = Instant.now();
+        Boolean applied = new TransactionTemplate(transactions).execute(tx -> payments.applySucceededPayment(
+                ride,
+                new RidePaymentUpdates.SucceededPayment(
+                        latePayment,
+                        500,
+                        null,
+                        null,
+                        new RidePaymentUpdates.PaymentMessage(
+                                latePayment, ride, "WAVE", "SUCCEEDED", 2L, 500L, 500L, 500L, 0L, 0L, null, null,
+                                null, null, now, now))));
+
+        assertThat(applied).isFalse();
+        // Le message est envoyé après validation de la transaction, de façon synchrone : rien n'est en route.
+        assertThat(onStatus.frames.stream().map(Frame::body)).noneMatch(body -> body.contains("PAYMENT_"));
+    }
+
+    /** Un encaissement refusé (course déjà payée, {@code 409}) n'émet aucun message de paiement. */
+    @Test
+    void aRefusedCashPaymentPushesNothing() throws Exception {
+        UUID ride = insertHailedRideInProgress("CASH", 500);
+        completeHailedRide(ride).andExpect(status().isOk());
+        cashPay(ride, 500, null).andExpect(status().isOk());
+        Inbox onStatus = subscribedInbox("OPERATOR", statusOf(ride));
+
+        cashPay(ride, 500, null).andExpect(status().isConflict());
+
+        assertThat(onStatus.frames.stream().map(Frame::body)).noneMatch(body -> body.contains("PAYMENT_"));
+    }
+
+    private ResultActions cashPay(UUID ride, long amountXof, String reason) throws Exception {
+        String body = "{\"rideId\":\"" + ride + "\",\"amountXof\":" + amountXof
+                + (reason == null ? "" : ",\"discrepancyReason\":\"" + reason + "\"") + "}";
+        return mvc.perform(post("/api/v1/payments/cash")
+                .header(HttpHeaders.AUTHORIZATION,
+                        TestTokens.driverOn(T1).subject(driver.toString()).bearer())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
     }
 
     private ResultActions completeHailedRide(UUID ride) throws Exception {

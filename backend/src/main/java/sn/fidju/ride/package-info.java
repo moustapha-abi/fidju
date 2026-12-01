@@ -82,9 +82,16 @@
  * seulement, dans la vue du back-office, pour toute course dont le montant dû n'est pas nul (espèces comprises, avec
  * {@code deadlineAt} à {@code null}) ; rien pour un montant dû nul, qui passe directement à {@code PAYEE}.
  *
+ * <p>L1-PAY-02, {@code PAYMENT_RECEIVED} ({@code websocket.md}, section 3.4) : quand {@code RidePaymentUpdates#applySucceededPayment}
+ * fait passer la course à {@code PAYEE}, {@code RideRealtimeMessages#paymentReceived} publie {@code PAYMENT_RECEIVED} sur
+ * {@code /topic/rides/{rideId}/status} seulement, dans la vue du back-office, avant le {@code RIDE_STATUS_CHANGED} vers
+ * {@code PAYEE} et à la même {@code revision}. Le module {@code payment} transmet le paiement
+ * ({@code RidePaymentUpdates.PaymentMessage}, sans motif d'écart ni lien de paiement). Une course qui n'est pas
+ * {@code TERMINEE} n'émet rien.
+ *
  * <p>Pas encore : annulation de la course par le passager ({@code cancelRide} en rôle {@code PASSENGER},
  * suite de L1-RID-01), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
- * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_STATUS_CHANGED}, {@code PAYMENT_RECEIVED}, vues du passager et du chauffeur
+ * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_STATUS_CHANGED}, vues du passager et du chauffeur
  * sur {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
  * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), autres
  * lectures de l'API publique {@code RideQueries} (données du reçu, contact du client), recherche

@@ -55,10 +55,16 @@ import sn.fidju.shared.RealtimePublisher;
  * ne le listent pas sur {@code /topic/fleet/rides}. Même vue du back-office que les autres messages ; aucun message pour
  * une course à montant dû nul, qui passe directement à {@code PAYEE}.
  *
+ * <p>{@code PAYMENT_RECEIVED} (L1-PAY-02 ; {@code websocket.md}, section 3.4, contrat 3.19.2) : émis ({@link
+ * #paymentReceived}, appelé par {@code RideService#applySucceededPayment}) pour le seul paiement qui fait passer la
+ * course à {@code PAYEE}, avant le {@code RIDE_STATUS_CHANGED} vers {@code PAYEE} dont il porte la même {@code
+ * revision} ; {@code data.ride} est la course {@code PAYEE}. {@code data.payment} est celui que le module {@code
+ * payment} transmet ({@link RidePaymentUpdates.PaymentMessage}), sans motif d'écart ni lien de paiement. Sur le statut
+ * de la course seulement. Une confirmation tardive sur une course déjà {@code PAYEE} n'en émet pas.
+ *
  * <p>Pas encore : {@code PAYMENT_STATUS_CHANGED} (aucun paiement mobile n'existe, donc aucun changement de statut d'une
- * tentative) et {@code PAYMENT_RECEIVED} (le contrat décrit une course {@code TERMINEE} à {@code paymentStatus}
- * {@code SUCCEEDED}, puis un passage à {@code PAYEE} de révision supérieure, alors que le cœur écrit les deux en une
- * seule transition : question ouverte à l'architecte) ; {@code pickupEtaSeconds} en {@code RIDE_UPDATED}.
+ * tentative, ni annulation d'un paiement {@code PENDING} par un encaissement) ; {@code pickupEtaSeconds} en
+ * {@code RIDE_UPDATED}.
  */
 @Component
 class RideRealtimeMessages {
@@ -73,6 +79,8 @@ class RideRealtimeMessages {
     static final String PAYMENT_TIMEOUT = "PAYMENT_TIMEOUT";
 
     static final String PAYMENT_AWAITED = "PAYMENT_AWAITED";
+
+    static final String PAYMENT_RECEIVED = "PAYMENT_RECEIVED";
 
     /** Statut de la course, vue du back-office seule pour l'instant ({@code websocket.md}, section 3.4). */
     private static final String RIDE_STATUS = "/topic/rides/%s/status";
@@ -189,6 +197,43 @@ class RideRealtimeMessages {
                         ride.amountDueXof(),
                         ride.mobilePaymentDeadlineAt(),
                         view));
+    }
+
+    /**
+     * {@code PAYMENT_RECEIVED} du paiement {@code payment} qui fait passer la course à {@code PAYEE} ({@code
+     * websocket.md}, section 3.4) : {@code ride} est la course {@code PAYEE} écrite par ce paiement, {@code
+     * data.revision} sa révision, la même que celle du {@code RIDE_STATUS_CHANGED} vers {@code PAYEE}. À appeler dans
+     * la transaction du paiement, après l'écriture de la course et avant {@link #statusChanged} ; envoyé après
+     * validation de la transaction, sur le statut de la course seulement, dans la vue du back-office. {@code
+     * receiptAvailable} vaut toujours vrai : la course est {@code PAYEE}.
+     */
+    void paymentReceived(StoredRide ride, RidePaymentUpdates.PaymentMessage payment) {
+        VehicleSummary vehicle =
+                ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
+        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
+        publisher.publishAfterCommit(
+                List.of(statusDestination(ride.id())),
+                PAYMENT_RECEIVED,
+                new PaymentReceivedData(ride.id(), ride.revision(), payment, true, view));
+    }
+
+    /**
+     * Contenu ({@code data}) de {@code PAYMENT_RECEIVED} ({@code websocket.md}, section 3.4) ; {@code revision} est celle
+     * de {@code ride}, {@code payment.revision} celle du paiement.
+     */
+    record PaymentReceivedData(
+            UUID rideId,
+            long revision,
+            RidePaymentUpdates.PaymentMessage payment,
+            boolean receiptAvailable,
+            RideView ride) {
+
+        /** Ni lieux, ni client : identifiants et montant seulement. */
+        @Override
+        public String toString() {
+            return "PaymentReceivedData[rideId=" + rideId + ", revision=" + revision + ", paymentId=" + payment.id()
+                    + ", amountXof=" + payment.amountXof() + "]";
+        }
     }
 
     /**
