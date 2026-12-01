@@ -144,7 +144,7 @@
   } @else {
     @if (drivers().kind === 'error') {
       <div class="vehicles-error drivers-error">
-        <p class="field-error" id="shift-drivers-error">
+        <p class="field-error" id="shift-drivers-error" role="status">
           {{ 'shifts.driversError' | translate }}
         </p>
         <button type="button" class="btn btn-secondary btn-small" (click)="loadDrivers()">
