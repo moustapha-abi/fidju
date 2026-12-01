@@ -26,6 +26,24 @@ export function plannedShiftStatusKey(status: string): string {
 }
 
 /**
+ * Nom d'un chauffeur pour un écran : celui déjà reçu avec la ligne (`knownName`, s'il y en a un),
+ * sinon celui de la liste des chauffeurs, sinon `null` (l'écran montre alors l'identifiant).
+ * Format commun au planning et à la liste des services : « prénom nom ».
+ */
+export function driverDisplayName(
+  driverId: string,
+  knownName: string | null | undefined,
+  drivers: readonly Driver[],
+): string | null {
+  const name = knownName?.trim();
+  if (name) {
+    return name;
+  }
+  const found = drivers.find((driver) => driver.id === driverId);
+  return found ? `${found.firstName} ${found.lastName}`.trim() || null : null;
+}
+
+/**
  * Nom du chauffeur d'un créneau : celui renvoyé avec le créneau (`driverName`), sinon celui de la
  * liste des chauffeurs, sinon `null` (l'écran montre alors l'identifiant).
  */
@@ -33,12 +51,7 @@ export function plannedShiftDriverName(
   item: PlannedShift,
   drivers: readonly Driver[],
 ): string | null {
-  const name = item.driverName?.trim();
-  if (name) {
-    return name;
-  }
-  const found = drivers.find((driver) => driver.id === item.driverId);
-  return found ? `${found.firstName} ${found.lastName}`.trim() || null : null;
+  return driverDisplayName(item.driverId, item.driverName, drivers);
 }
 
 /**

@@ -12,7 +12,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
 import { DriverApi, ShiftListQuery } from '../../api/driver-api.service';
-import { Shift, SHIFT_STATUSES, ShiftStatus } from '../../api/driver.models';
+import { Driver, Shift, SHIFT_STATUSES, ShiftStatus } from '../../api/driver.models';
 import { FleetApi } from '../../api/fleet-api.service';
 import { Vehicle } from '../../api/fleet.models';
 import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
@@ -23,7 +23,7 @@ import { ErrorAlert } from '../../shared/error-alert';
 import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
 import { DriversList } from './drivers/drivers-list';
 import { PlannedShifts } from './planning/planned-shifts';
-import { PLANNED_SHIFT_ROLES } from './planning/planning-format';
+import { driverDisplayName, PLANNED_SHIFT_ROLES } from './planning/planning-format';
 import { BackHome } from '../../shared/back-home';
 
 /** Rôles du contrat (`x-roles`) de `listShifts`. */
@@ -61,13 +61,19 @@ type VehiclesState =
   | { readonly kind: 'loaded'; readonly items: readonly Vehicle[] }
   | { readonly kind: 'error'; readonly error: ApiError };
 
+/** Chauffeurs lus pour afficher leur nom ; un échec n'empêche jamais la liste des services. */
+type DriversState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'loaded'; readonly items: readonly Driver[] }
+  | { readonly kind: 'error' };
+
 /** Erreur de saisie de la période, vérifiée avant tout appel à l'API. */
 type PeriodError = 'invalidFrom' | 'invalidTo' | 'toBeforeFrom';
 
 /**
  * « Chauffeurs et services », partie services (L1-DRV-01, partie 2) : liste des services ouverts
  * et fermés, filtrée par statut, véhicule et période, page par page. Lecture seule. Le chauffeur
- * est désigné par son identifiant (`driverId`, seul champ de `Shift` sur le chauffeur).
+ * est désigné par son nom (`listDrivers`), à défaut par son identifiant (`driverId`).
  *
  * Au-dessus, le planning des services (L1-DRV-04), montré au seul gestionnaire de flotte et à
  * l'administrateur (`x-roles` des créneaux planifiés) : l'opérateur ne voit que les services.
@@ -98,6 +104,7 @@ export class DriversShifts implements OnInit {
   private readonly router = inject(Router);
   private shiftsRequest?: Subscription;
   private vehiclesRequest?: Subscription;
+  private driversRequest?: Subscription;
 
   protected readonly statuses = SHIFT_STATUSES;
 
@@ -116,6 +123,12 @@ export class DriversShifts implements OnInit {
   protected readonly shifts = signal<ShiftsState>(INITIAL_SHIFTS);
   protected readonly vehicles = signal<VehiclesState>({ kind: 'loading' });
 
+  protected readonly drivers = signal<DriversState>({ kind: 'loading' });
+  private readonly driverItems = computed(() => {
+    const state = this.drivers();
+    return state.kind === 'loaded' ? state.items : [];
+  });
+
   protected readonly vehicleItems = computed(() => {
     const state = this.vehicles();
     return state.kind === 'loaded' ? state.items : [];
@@ -128,7 +141,23 @@ export class DriversShifts implements OnInit {
 
   ngOnInit(): void {
     this.loadVehicles();
+    this.loadDrivers();
     this.loadShifts();
+  }
+
+  /** Chauffeurs, toutes les pages de `listDrivers` (note moyenne jamais lue), pour les noms. */
+  protected loadDrivers(): void {
+    this.drivers.set({ kind: 'loading' });
+    this.driversRequest?.unsubscribe();
+    this.driversRequest = this.driverApi.listAllDrivers().subscribe({
+      next: (items) => this.drivers.set({ kind: 'loaded', items }),
+      error: () => this.drivers.set({ kind: 'error' }),
+    });
+  }
+
+  /** Nom du chauffeur d'un service, `null` s'il est inconnu (l'écran montre l'identifiant). */
+  protected driverName(shift: Shift): string | null {
+    return driverDisplayName(shift.driverId, null, this.driverItems());
   }
 
   /** Liste des véhicules du filtre (`listVehicles`, toutes les pages). */

@@ -942,6 +942,7 @@
   "shifts": {
     "intro": "Le planning des services prévus, puis les services ouverts et fermés par les chauffeurs sur la tablette. Les heures sont celles de Dakar.",
     "servicesIntro": "Services ouverts et fermés sur la tablette, du plus récent au plus ancien.",
+    "driversError": "Les noms des chauffeurs n'ont pas pu être lus\u00a0: les services montrent l'identifiant du chauffeur.",
     "title": "Services",
     "caption": "Services des chauffeurs, du plus récemment ouvert au plus ancien",
     "loading": "Chargement des services…",
@@ -969,7 +970,7 @@
     },
     "table": {
       "startedAt": "Ouverture",
-      "driver": "Chauffeur (identifiant)",
+      "driver": "Chauffeur",
       "vehicle": "Véhicule",
       "fleetNumber": "N°\u00a0{{fleet}}",
       "status": "Statut",
