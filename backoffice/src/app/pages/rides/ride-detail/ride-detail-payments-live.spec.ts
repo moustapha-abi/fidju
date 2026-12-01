@@ -631,6 +631,30 @@ describe('Détail d’une course : paiements en direct (/topic/rides/{rideId}/st
       },
     );
 
+    it.each([401, 403])(
+      'page suivante des paiements refusée (%i), puis PAYMENT_RECEIVED : rien n’est affiché',
+      async (code) => {
+        await create();
+        rideRequest().flush(AWAITED);
+        await settle();
+        paymentsRequest().flush({ items: [{ ...WAVE_FAILED }], nextCursor: 'suite' });
+        await settle();
+        Array.from(root.querySelectorAll('button'))
+          .find((b) => text(b) === 'Afficher plus de paiements')
+          ?.click();
+        await settle();
+        refuse(paymentsRequest(), code);
+        await settle();
+        expect(cards()).toHaveLength(0);
+
+        await push('PAYMENT_RECEIVED', RECEIVED_RIDE, { ...CASH });
+
+        expect(cards()).toHaveLength(0);
+        expect(text(root)).not.toContain('Espèces');
+        expect(text(root)).not.toContain('Refusé');
+      },
+    );
+
     it('à la fermeture du volet : désabonné, plus rien n’est gardé', async () => {
       await render(PENDING_RIDE, [{ ...WAVE_PENDING }]);
 

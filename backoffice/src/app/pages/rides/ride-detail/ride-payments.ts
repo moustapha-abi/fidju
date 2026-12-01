@@ -85,7 +85,7 @@ interface Notice {
  * message pendant la première lecture est gardé, un paiement inconnu est ajouté à sa place, un état
  * plus ancien est ignoré, et le motif d'écart reçu par REST n'est jamais effacé par un message. Ces
  * changements sont annoncés par le volet (zone `aria-live` du détail), pas par cette section. Un
- * refus 401 ou 403 de la première page ferme le flux : plus aucun paiement n'est gardé ni affiché.
+ * refus 401 ou 403 d'une page (première ou suivante) ferme le flux : plus aucun paiement n'est gardé ni affiché.
  *
  * La section n'existe pas, et la route n'est pas appelée, pour un compte sans l'un des rôles de
  * `listRidePayments`. Un échec reste dans cette section : le reste du volet est déjà affiché. Le
@@ -206,14 +206,13 @@ export class RidePayments implements OnInit {
           }
         },
         error: (failure: unknown) => {
-          // Refus de la page suivante : les paiements déjà lus restent affichés (comportement
-          // inchangé), seule la première page refusée ferme le flux.
-          this.state.set({
-            ...this.state(),
-            error: cleaned(failure),
-            retry: 'more',
-            loadingMore: false,
-          });
+          const error = cleaned(failure);
+          if (this.refuseAccess(error)) {
+            // Refus d'accès : plus aucun paiement n'est gardé ni affiché, comme pour la première page.
+            this.state.set({ ...INITIAL, kind: 'error', error });
+          } else {
+            this.state.set({ ...this.state(), error, retry: 'more', loadingMore: false });
+          }
           this.announcement.set(null);
         },
       });
@@ -266,10 +265,12 @@ export class RidePayments implements OnInit {
   }
 
   /** Refus 401 ou 403 : plus aucun paiement n'est gardé, ni reçu par message ensuite. */
-  private refuseAccess(error: ApiError): void {
-    if (error.status === 401 || error.status === 403) {
+  private refuseAccess(error: ApiError): boolean {
+    const refused = error.status === 401 || error.status === 403;
+    if (refused) {
       this.source().close();
     }
+    return refused;
   }
 
   private summary(count: number): Notice {

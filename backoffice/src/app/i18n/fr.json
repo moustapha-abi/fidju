@@ -1292,6 +1292,7 @@
       "paymentMethod": "Mode de paiement prévu",
       "paymentState": "État du paiement",
       "paymentNone": "Aucun paiement",
+      "paymentRecapLabel": "État et échéance du paiement",
       "paymentDeadline": "Échéance du paiement",
       "paymentOverdue": "Délai dépassé",
       "payments": {

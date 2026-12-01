@@ -270,7 +270,11 @@
             </div>
           </dl>
           <!-- État du paiement de la course (`Ride.paymentStatus`, échéance et retard) : mis à jour par les messages `PAYMENT_*`. -->
-          <dl class="recap" data-testid="ride-detail-payment-recap">
+          <dl
+            class="recap"
+            data-testid="ride-detail-payment-recap"
+            [attr.aria-label]="'rides.detail.paymentRecapLabel' | translate"
+          >
             <div class="recap-item">
               <dt>{{ 'rides.detail.paymentState' | translate }}</dt>
               <dd data-testid="ride-detail-payment-state">

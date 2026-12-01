@@ -437,31 +437,51 @@ describe('Courses : paiements d’une course', () => {
     });
 
     it.each([
-      [403, false, true],
-      [401, true, false],
-      [500, true, false],
+      [403, true],
+      [401, false],
     ])(
-      'un refus de la page suivante des paiements (%i) : « Afficher plus » visible = %s, « Retour à l’accueil » = %s',
-      async (status, moreVisible, backHome) => {
-        await render([WAVE_CANCELLED], { nextCursor: 'suite' });
+      'un refus d’accès de la page suivante des paiements (%i) : liste vidée, flux fermé, « Retour à l’accueil » = %s',
+      async (status, backHome) => {
+        const feed = new RidePaymentsFeed();
+        await create();
+        fixture.componentRef.setInput('feed', feed);
+        await settle();
+        expectPayments().flush({ items: [WAVE_CANCELLED], nextCursor: 'suite' });
+        await settle();
         button('Afficher plus de paiements')?.click();
         await settle();
-        expectPayments().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+        expectPayments().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
           status,
           statusText: 'Refus',
         });
         await settle();
 
-        expect(cards()).toHaveLength(1);
-        expect(button('Afficher plus de paiements') !== undefined).toBe(moreVisible);
+        expect(cards()).toHaveLength(0);
+        expect(feed.items()).toEqual([]);
+        expect(button('Afficher plus de paiements')).toBeUndefined();
         if (backHome) {
           expectBackHome(root);
-          expect(root.textContent).not.toContain('Réessayer');
         } else {
           expectNoBackHome(root);
         }
+        // Un message reçu ensuite n'affiche rien.
+        feed.apply(CASH_SHORT, 'message');
+        await settle();
+        expect(cards()).toHaveLength(0);
       },
     );
+
+    it('un refus 500 de la page suivante garde les paiements et « Afficher plus »', async () => {
+      await render([WAVE_CANCELLED], { nextCursor: 'suite' });
+      button('Afficher plus de paiements')?.click();
+      await settle();
+      expectPayments().flush(problem(500, 'X'), { status: 500, statusText: 'Erreur' });
+      await settle();
+
+      expect(cards()).toHaveLength(1);
+      expect(button('Afficher plus de paiements')).toBeDefined();
+      expectNoBackHome(root);
+    });
 
     it('en cas d’échec de la page suivante, garde les paiements et réessaie cette page', async () => {
       await render([WAVE_CANCELLED], { nextCursor: 'suite' });
