@@ -75,6 +75,10 @@ void main() {
     if (_capture) await loadCaptureFonts();
   });
 
+  // L'app complète montre le ruban « DEBUG » en mode test : masqué pour les captures.
+  setUp(() => WidgetsApp.debugAllowBannerOverride = false);
+  tearDown(() => WidgetsApp.debugAllowBannerOverride = true);
+
   testWidgets('capture : suivi retrouvé au lancement', (WidgetTester tester) async {
     final OrderBackend backend = OrderBackend()
       ..listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'RECHERCHE')]));
