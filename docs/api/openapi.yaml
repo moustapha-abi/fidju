@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.19.0
+  version: 3.19.1
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -4015,8 +4015,11 @@ paths:
       description: |
         Pour une course `HELEE` au statut `EN_COURSE` : enregistre la destination, qui doit être dans
         la zone de service (`422 OUTSIDE_SERVICE_AREA`). Le prix annoncé reste celui fixé à la
-        création de la course. Peut être rappelée tant que la course est `EN_COURSE`. Autre origine :
-        `409 DROPOFF_NOT_EDITABLE`.
+        création de la course. Peut être rappelée tant que la course est `EN_COURSE`. Autre origine,
+        ou course `HELEE` à un autre statut que `EN_COURSE` (par exemple `TERMINEE` ou `PAYEE`) :
+        `409 DROPOFF_NOT_EDITABLE` (précisé en 3.19.1, comportement du cœur). Ce contrôle vient après
+        celui de l'accès (course inconnue, d'un autre chauffeur ou d'un autre véhicule que celui de
+        la tablette appelante : `404 RESOURCE_NOT_FOUND`) et avant celui de la zone de service.
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -4543,6 +4546,16 @@ paths:
         en vigueur ; aucune mise à jour partielle. Les nouvelles valeurs s'appliquent aux nouvelles
         propositions ; une proposition en cours garde le délai de réponse avec lequel elle a été
         faite. Action journalisée.
+
+        **Idempotence** (section « Idempotence »), quand `Idempotency-Key` est envoyée : la clé est
+        rattachée à l'administrateur appelant (`sub` du jeton) ; `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`
+        si une requête de même clé est en cours de traitement (non mémorisé), `422 IDEMPOTENCY_KEY_REUSED`
+        si la même clé accompagne d'autres valeurs (rien n'est traité ni mémorisé) ; même clé et mêmes
+        valeurs : réponse mémorisée rejouée avec `Idempotent-Replayed: true`, même après une autre
+        saisie, sans écriture ni ligne de journal (depuis 3.19.1 au contrat, comportement du cœur). Le
+        corps est contrôlé avant la clé : un `400` n'est pas mémorisé. Sans clé, rien n'est mémorisé,
+        et des valeurs identiques à celles en vigueur ne changent rien (même réponse `200`, aucune
+        ligne de journal).
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -4565,6 +4578,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
 
   # ---------------------------------------------------------------- payment
   /api/v1/payments/cash:
@@ -7050,7 +7067,7 @@ components:
           format: date-time
     ShiftSummary:
       type: object
-      required: [shift, rideCount, ridesByOrigin, cashCollectedXof, mobileMoneyCollectedXof, unpaidRideCount]
+      required: [shift, rideCount, ridesByOrigin, cancelledRideCount, cashCollectedXof, mobileMoneyCollectedXof, unpaidRideCount]
       properties:
         shift:
           $ref: '#/components/schemas/Shift'
