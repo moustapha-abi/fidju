@@ -142,14 +142,20 @@
       <p>{{ (filtered() ? 'shifts.emptyFiltered' : 'shifts.empty') | translate }}</p>
     </div>
   } @else {
-    @if (drivers().kind === 'error') {
+    @if (driversFailure(); as driversFailure) {
       <div class="vehicles-error drivers-error">
         <p class="field-error" id="shift-drivers-error" role="status">
           {{ 'shifts.driversError' | translate }}
         </p>
-        <button type="button" class="btn btn-secondary btn-small" (click)="loadDrivers()">
-          {{ 'common.retry' | translate }}
-        </button>
+        @if (driversFailure.status === 401) {
+          <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else if (driversFailure.status !== 403) {
+          <button type="button" class="btn btn-secondary btn-small" (click)="loadDrivers()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
       </div>
     }
     <div

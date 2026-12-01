@@ -564,11 +564,50 @@ describe('Chauffeurs et services : services', () => {
         expect(cells(0)[1]).toBe('chauffeur-demo-3');
         expect(cells(1)[1]).toBe('chauffeur-demo-1');
         expect(root.querySelector('.state-error')).toBeNull();
-        expect(text(root.querySelector('#shift-drivers-error'))).toContain(
-          "Les noms des chauffeurs n'ont pas pu être lus",
-        );
+        const banner = root.querySelector('#shift-drivers-error');
+        expect(banner?.getAttribute('role')).toBe('status');
+        expect(text(banner)).toContain("Les noms des chauffeurs n'ont pas pu être lus");
       });
     }
+
+    it('propose de se reconnecter, et non de réessayer, si les chauffeurs répondent 401', async () => {
+      await renderWithShifts();
+      nameRequests()[0].flush(problem(401, 'UNAUTHENTICATED'), {
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+      await settle();
+
+      expect(hasButton('Réessayer')).toBe(false);
+      button('Se reconnecter').click();
+      expect(auth.login).toHaveBeenCalledOnce();
+      expect(nameRequests()).toHaveLength(0);
+      expect(rows()).toHaveLength(2);
+    });
+
+    it('ne propose aucun nouvel essai si les chauffeurs répondent 403', async () => {
+      await renderWithShifts();
+      nameRequests()[0].flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      expect(hasButton('Réessayer')).toBe(false);
+      expect(hasButton('Se reconnecter')).toBe(false);
+      expect(rows()).toHaveLength(2);
+    });
+
+    it('propose de réessayer, sans reconnexion, si les chauffeurs répondent 500', async () => {
+      await renderWithShifts();
+      nameRequests()[0].flush(problem(500, 'ERREUR'), {
+        status: 500,
+        statusText: 'Server Error',
+      });
+      await settle();
+
+      expect(hasButton('Se reconnecter')).toBe(false);
+      button('Réessayer').click();
+      await settle();
+      expect(nameRequests()).toHaveLength(1);
+    });
 
     it('garde les identifiants sur une erreur réseau et propose de réessayer', async () => {
       await renderWithShifts();

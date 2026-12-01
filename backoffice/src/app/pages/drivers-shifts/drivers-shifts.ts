@@ -65,7 +65,7 @@ type VehiclesState =
 type DriversState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'loaded'; readonly items: readonly Driver[] }
-  | { readonly kind: 'error' };
+  | { readonly kind: 'error'; readonly error: ApiError };
 
 /** Erreur de saisie de la période, vérifiée avant tout appel à l'API. */
 type PeriodError = 'invalidFrom' | 'invalidTo' | 'toBeforeFrom';
@@ -124,6 +124,11 @@ export class DriversShifts implements OnInit {
   protected readonly vehicles = signal<VehiclesState>({ kind: 'loading' });
 
   protected readonly drivers = signal<DriversState>({ kind: 'loading' });
+  /** Erreur de lecture des chauffeurs, ou `null` tant qu'elle n'a pas échoué. */
+  protected readonly driversFailure = computed<ApiError | null>(() => {
+    const state = this.drivers();
+    return state.kind === 'error' ? state.error : null;
+  });
   private readonly driverItems = computed(() => {
     const state = this.drivers();
     return state.kind === 'loaded' ? state.items : [];
@@ -151,7 +156,7 @@ export class DriversShifts implements OnInit {
     this.driversRequest?.unsubscribe();
     this.driversRequest = this.driverApi.listAllDrivers().subscribe({
       next: (items) => this.drivers.set({ kind: 'loaded', items }),
-      error: () => this.drivers.set({ kind: 'error' }),
+      error: (failure: unknown) => this.drivers.set({ kind: 'error', error: toApiError(failure) }),
     });
   }
 
