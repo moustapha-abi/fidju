@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.18.0
+  version: 3.19.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -484,7 +484,13 @@ tags:
       Proposition de course au chauffeur et réponse, file des demandes sans chauffeur, attribution
       manuelle par l'opérateur, paramètres d'attribution. Seuls les chauffeurs en service sur un
       véhicule au statut `ACTIVE` sont candidats ; un véhicule `MAINTENANCE` ou `RETIRED` n'est
-      jamais proposé (L1-FLT-02).
+      jamais proposé (L1-FLT-02). Un chauffeur n'est candidat que sur la dernière position en
+      service de son service ouvert (la plus récente par heure de mesure, `recordedAt`), dans le
+      rayon d'attribution ; quand le délai de la tablette silencieuse est saisi, cette position,
+      reçue par le serveur depuis plus longtemps que ce délai, l'écarte. Ce filtre peut écarter un
+      chauffeur que l'alerte `TABLET_SILENT` ne signale pas, l'alerte partant de la plus récente
+      heure de réception du service (règle et écart dans
+      `TrackingSettings.silentTabletThresholdSeconds`).
   - name: payment
     description: |
       Encaissement espèces par le chauffeur, paiement Wave depuis l'app passager, notifications
@@ -3098,16 +3104,30 @@ paths:
           la tablette garde ses points et les renvoie après la saisie.
         - `silentTabletThresholdSeconds` : aucune alerte `TABLET_SILENT` n'est créée, et
           `VehicleLiveStatus.silent` vaut `false`. Comportement du cœur à ce jour.
+        - Attribution automatique (module `dispatch`) : sans `silentTabletThresholdSeconds`, aucun
+          filtre d'ancienneté ; un chauffeur est retenu sur la dernière position en service de son
+          service ouvert, quelle que soit l'heure de sa réception (règle dans
+          `TrackingSettings.silentTabletThresholdSeconds`). Comme aucun lot n'est accepté sans
+          `maxBatchSize` (ci-dessus), aucune nouvelle position n'est enregistrée : un chauffeur sans
+          position de son service ouvert dans le rayon d'attribution n'est pas candidat, et la
+          course passe en `DISPATCH_OPERATEUR` faute de candidat. Les paramètres d'attribution
+          (`getDispatchSettings`) sont distincts : jamais saisis, la course passe aussitôt en
+          `DISPATCH_OPERATEUR`, quels que soient les paramètres de suivi.
         - `operatingHours`, `reportingIntervals.offDutySeconds`, `offDutyMovementThresholdMeters` :
           aucun effet, saisis ou non, pendant le pilote (collecte hors service et alerte
           `OFF_DUTY_MOVEMENT` suspendues, ADR 0064 et 0065 ; question ouverte 70). Aucun point hors
           service n'est accepté et aucune alerte `OFF_DUTY_MOVEMENT` n'est créée.
 
-        **Configuration serveur transitoire** : tant que cette opération et `updateTrackingSettings`
-        ne sont pas servies, le cœur lit la taille maximale d'un lot et le délai de la tablette
-        silencieuse dans sa configuration (`fidju.tracking.*`, sans valeur hors du profil `dev` ;
-        écart reconnu dans `backend/README.md`). Une fois ces opérations servies, cette
-        configuration ne sert pas de valeur par défaut : seules les valeurs saisies s'appliquent.
+        **Aucune configuration serveur de repli** (depuis 3.19.0) : le cœur sert cette opération et
+        `updateTrackingSettings`, et relit les valeurs saisies à chaque lot ou vérification : taille
+        maximale d'un lot (`submitPositions`), délai de la tablette silencieuse (alerte
+        `TABLET_SILENT`, `VehicleLiveStatus.silent`, filtre d'ancienneté de l'attribution
+        automatique), cadences et heures d'ouverture rappelées par `PositionBatchResult`. Aucune
+        configuration serveur ne sert de valeur par défaut ni de repli : les propriétés
+        `fidju.tracking.max-batch-size` et `fidju.tracking.silent-tablet-threshold-seconds`,
+        transitoires en 3.18.0, n'existent plus. `getTabletReportingConfig` n'est pas encore servie
+        par le cœur (écart décrit dans `backend/README.md`) : la tablette ne peut pas encore y lire
+        les cadences ni la taille maximale.
 
         **Mise en service** (recommandation de l'architecte, question ouverte 71, non décidée) :
         aucune course réelle tant que les paramètres n'ont pas été saisis et qu'une tablette n'a pas
@@ -3155,8 +3175,14 @@ paths:
         Contrôles portés par le schéma `TrackingSettings`, refusés en `400 VALIDATION_ERROR`, rien
         n'est enregistré : champ absent ou `null`, entier inférieur à 1, liste `slots` vide, jour
         en double dans `daysOfWeek`, heure hors du format `HH:MM`, `timeZone` autre que
-        `Africa/Dakar`. `422 IDEMPOTENCY_KEY_REUSED` : même clé, corps différent (section
-        « Idempotence »). Le contrat ne fixe aucune borne haute, ni d'ordre entre les cadences.
+        `Africa/Dakar`. Le contrat ne fixe aucune borne haute, ni d'ordre entre les cadences.
+
+        **Idempotence** (section « Idempotence »), quand `Idempotency-Key` est envoyée :
+        `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` si une requête de même clé est en cours de traitement
+        (depuis 3.19.0 au contrat, comportement du cœur), `422 IDEMPOTENCY_KEY_REUSED` si la même clé
+        accompagne un corps différent. Le corps est contrôlé avant la clé : un `400` n'est pas
+        mémorisé. Sans clé, rien n'est mémorisé, et des valeurs identiques à celles en vigueur ne
+        changent rien (même réponse `200`, aucune ligne de journal).
 
         Action journalisée : auteur (`sub` du jeton), heure (UTC), anciennes et nouvelles valeurs,
         comme `updateFare`. Les paramètres de suivi ne portent aucune donnée personnelle. Le journal
@@ -3179,12 +3205,14 @@ paths:
                 $ref: '#/components/schemas/TrackingSettings'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
 
   # ---------------------------------------------------------------- pricing
   /api/v1/pricing/fare:
@@ -7689,6 +7717,20 @@ components:
             Délai sans position pendant un service au-delà duquel l'alerte « tablette silencieuse »
             (`TABLET_SILENT`) est créée. Tant que les paramètres n'ont jamais été saisis, aucune
             alerte `TABLET_SILENT` n'est créée (valeur à fixer, issue #202, question 1).
+
+            Sert aussi de seuil d'ancienneté à l'attribution automatique (décision du product owner
+            titulaire du 21 novembre 2026, PR #364, question Q2, option B). La position retenue pour
+            un chauffeur est la plus récente de son service ouvert par heure de mesure
+            (`recordedAt`) ; si le serveur l'a reçue il y a strictement plus que ce délai, le
+            chauffeur n'est pas candidat. Le délai se compare à l'heure de réception (ADR 0015,
+            point 6), pas à l'heure de mesure. Jamais saisi : aucun filtre d'ancienneté (effet de
+            l'absence dans `getTrackingSettings`).
+
+            Écart avec l'alerte `TABLET_SILENT` : même délai, même horloge, même borne, mais l'alerte
+            part de la plus récente heure de réception du service (à défaut, de son ouverture), quelle
+            que soit l'heure de mesure du point. Quand un point mesuré plus tôt arrive après le
+            dernier point mesuré (renvoi après une coupure), le filtre peut écarter un chauffeur que
+            l'alerte ne signale pas. Le filtre n'est jamais plus permissif que l'alerte.
         maxBatchSize:
           type: integer
           format: int32
