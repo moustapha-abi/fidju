@@ -139,7 +139,7 @@ void main() {
       final PlacedRide? ride = await lookup(client);
 
       expect(client.gets.single.path, ApiOperation.listRides.path);
-      expect(client.gets.single.query, <String, String>{'limit': '5'});
+      expect(client.gets.single.query, <String, String>{'limit': '2'});
       expect(ride!.id, rideId);
       expect(ride.status, 'DEMANDEE');
       expect(ride.amountDueXof, 700);

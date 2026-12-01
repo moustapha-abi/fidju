@@ -60,6 +60,7 @@ void main() {
       expect(find.byKey(const ValueKey<String>('tracking-content')), findsOneWidget);
       expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
       expect(find.text('Gare routière'), findsOneWidget);
+      expect(find.byIcon(Icons.flag_outlined), findsOneWidget);
       expect(
         find.text(fr.trackingSummary(formatXofNumber(500), fr.pricePaymentWave)),
         findsOneWidget,
@@ -114,6 +115,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(fr.trackingNoRide), findsNothing);
+      expect(find.byIcon(Icons.flag_outlined), findsNothing);
+      expect(find.byIcon(Icons.payments_outlined), findsOneWidget);
     });
 
     testWidgets("aucune course : l'accueil", (WidgetTester tester) async {

@@ -133,6 +133,7 @@ class OrderBackend {
     getHandler: (GotCall call) async {
       if (listScript.isEmpty) throw StateError('Appel interdit : GET ${call.path}');
       final Object next = listScript.length > 1 ? listScript.removeAt(0) : listScript.first;
+      if (next is Completer<ApiResponse>) return next.future;
       if (next is ApiResponse) return next;
       throw next;
     },
@@ -183,6 +184,9 @@ class FakeSession extends SessionController {
   /// Le renouvellement des jetons après un `401` réussit-il ?
   bool renewalSucceeds = true;
 
+  /// Époque de session simulée : un test l'incrémente pour simuler un changement de session.
+  int epoch = 0;
+
   /// Nombre de renouvellements demandés par l'enveloppe de renvoi.
   int renewals = 0;
 
@@ -190,7 +194,7 @@ class FakeSession extends SessionController {
   final List<SessionEndReason> ended = <SessionEndReason>[];
 
   @override
-  int get sessionEpoch => 0;
+  int get sessionEpoch => epoch;
 
   @override
   int get tokenVersion => 0;

@@ -177,10 +177,14 @@ class OrderController extends Notifier<OrderState> {
     return true;
   }
 
-  /// Lit la course ouverte ; toute erreur donne `null` (aucune course reprise).
+  /// Lit la course à reprendre ; toute erreur donne `null` (aucune course reprise).
+  /// L'époque de la session est relevée avant l'appel : si elle a changé au
+  /// retour (déconnexion, autre compte), la course lue n'est pas reprise.
   Future<PlacedRide?> _findOpenRide() async {
+    final int epoch = ref.read(sessionControllerProvider.notifier).sessionEpoch;
     try {
-      return await ref.read(rideApiProvider).findOpenRide();
+      final PlacedRide? ride = await ref.read(rideApiProvider).findOpenRide();
+      return ref.read(sessionControllerProvider.notifier).sessionEpoch == epoch ? ride : null;
     } on Object {
       return null;
     }
@@ -230,7 +234,8 @@ class OrderController extends Notifier<OrderState> {
       if (failure.kind == OrderFailureKind.rideAlreadyOpen) {
         // `409 PASSENGER_RIDE_ALREADY_OPEN` : la course existe déjà, on la rejoint
         // au lieu d'un message sans issue. Si elle n'est pas retrouvée (réseau,
-        // course `TERMINEE` non payée), le message reste affiché.
+        // erreur de lecture, statut que le suivi ne décrit pas), le message reste
+        // affiché.
         final PlacedRide? existing = await _findOpenRide();
         if (!ref.mounted) return;
         if (existing != null) {

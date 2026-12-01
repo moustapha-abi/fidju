@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -354,6 +356,35 @@ void main() {
 
         expect(r.state.phase, OrderPhase.idle);
       }
+    });
+
+    test('au lancement : session changée pendant la lecture, rien n\'est repris', () async {
+      final Rig r = await start();
+      final Completer<ApiResponse> page = Completer<ApiResponse>();
+      r.backend.listScript.add(page);
+
+      final Future<bool> recovering = r.controller.recoverOpenRide();
+      r.fakeSession.epoch++;
+      page.complete(ridePage(<Map<String, Object?>>[listedRide()]));
+
+      expect(await recovering, isFalse);
+      expect(r.state.phase, OrderPhase.idle);
+    });
+
+    test('409 : session changée pendant la lecture, la course n\'est pas reprise', () async {
+      final Rig r = await start();
+      final Completer<ApiResponse> page = Completer<ApiResponse>();
+      r.backend.rideScript.add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
+      r.backend.listScript.add(page);
+
+      final Future<void> ordering = r.controller.order(signedIn: true);
+      await pumpEventQueue();
+      r.fakeSession.epoch++;
+      page.complete(ridePage(<Map<String, Object?>>[listedRide()]));
+      await ordering;
+
+      expect(r.state.phase, OrderPhase.failed);
+      expect(r.state.failure, OrderFailureKind.rideAlreadyOpen);
     });
 
     test('au lancement : une commande déjà en cours n\'est pas écrasée, aucune lecture', () async {

@@ -152,7 +152,12 @@ class _Searching extends StatelessWidget {
               padding: const EdgeInsets.all(FidjuSpacing.md),
               child: Row(
                 children: <Widget>[
-                  const ExcludeSemantics(child: Icon(Icons.flag_outlined)),
+                  // Sans nom d'arrivée, pas de drapeau : il désignerait une arrivée absente.
+                  ExcludeSemantics(
+                    child: Icon(
+                      ride.destinationName != null ? Icons.flag_outlined : Icons.payments_outlined,
+                    ),
+                  ),
                   const SizedBox(width: FidjuSpacing.md),
                   Expanded(
                     child: Column(

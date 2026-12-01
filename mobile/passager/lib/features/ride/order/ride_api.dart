@@ -70,8 +70,9 @@ class RideApi {
 
   /// Nombre de courses lues par [findOpenRide]. Une seule course est active par
   /// passager (ADR 0069) et la liste est triée de la plus récente à la plus
-  /// ancienne : la course ouverte, s'il y en a une, est dans les premières.
-  static const int openRideLookupLimit = 5;
+  /// ancienne : la course active, s'il y en a une, est la plus récente. Deux
+  /// courses suffisent, sans lire l'historique du passager plus qu'il ne faut.
+  static const int openRideLookupLimit = 2;
 
   /// Appel `listRides` : la course à reprendre du passager (statut de [resumableStatuses]), ou `null`.
   ///
