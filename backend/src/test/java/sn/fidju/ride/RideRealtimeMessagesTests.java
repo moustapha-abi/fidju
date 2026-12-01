@@ -22,6 +22,9 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import sn.fidju.account.Role;
 import sn.fidju.fleet.FleetService;
+import sn.fidju.shared.GeoPoint;
+import sn.fidju.shared.Language;
+import sn.fidju.shared.PhoneNumber;
 import sn.fidju.shared.RealtimeMessage;
 import sn.fidju.shared.TestRealtimePublishers;
 
@@ -35,6 +38,10 @@ class RideRealtimeMessagesTests {
 
     private static final Instant NOW = Instant.parse("2026-11-29T10:00:00Z");
     private static final UUID SHIFT = UUID.fromString("0190d0a0-0000-7000-8000-0000000007b1");
+    private static final String LABEL_PICKUP = "Départ fictif Marché Test";
+    private static final String LABEL_DROPOFF = "Arrivée fictive Hôpital Test";
+    private static final String CUSTOMER_NAME = "Cliente Fictive Awa";
+    private static final String CUSTOMER_PHONE = "+221700000099";
     private static final UUID ACTOR = UUID.fromString("0190d0a0-0000-7000-8000-0000000007c2");
 
     private final SimpMessagingTemplate messaging = mock(SimpMessagingTemplate.class);
@@ -107,6 +114,118 @@ class RideRealtimeMessagesTests {
         RideRealtimeMessages.RideUpdatedData data = (RideRealtimeMessages.RideUpdatedData) status.data();
         assertThat(data.changes()).containsExactly("dropoff");
         assertThat(data.revision()).isEqualTo(ride.revision());
+    }
+
+    @Test
+    void aPaymentAwaitedIsPushedAfterTheCommitOnTheRideStatusOnlyWithTheRideAtTerminee() {
+        Instant deadline = NOW.plusSeconds(600);
+        StoredRide ride = terminated(PaymentMethod.WAVE, 500L, 100L, 400L, deadline);
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.paymentAwaited(ride);
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+        complete(true);
+
+        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
+        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
+        verify(messaging, never()).convertAndSend(eq("/topic/fleet/rides"), any(Object.class));
+        RealtimeMessage message = (RealtimeMessage) onStatus.getValue();
+        assertThat(message.type()).isEqualTo("PAYMENT_AWAITED");
+        RideRealtimeMessages.PaymentAwaitedData data = (RideRealtimeMessages.PaymentAwaitedData) message.data();
+        assertThat(data.rideId()).isEqualTo(ride.id());
+        assertThat(data.revision()).isEqualTo(ride.revision());
+        assertThat(data.paymentMethod()).isEqualTo("WAVE");
+        assertThat(data.announcedPriceXof()).isEqualTo(500L);
+        assertThat(data.discountXof()).isEqualTo(100L);
+        assertThat(data.amountDueXof()).isEqualTo(400L);
+        assertThat(data.deadlineAt()).isEqualTo(deadline);
+        assertThat(data.ride().status()).isEqualTo(RideStatus.TERMINEE);
+        assertThat(data.ride().revision()).isEqualTo(data.revision());
+        assertThat(data.ride().mobilePaymentDeadlineAt()).isEqualTo(deadline);
+    }
+
+    @Test
+    void aCashRideHasNoDeadlineInItsPaymentAwaited() {
+        StoredRide ride = terminated(PaymentMethod.CASH, 500L, 0L, 500L, null);
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.paymentAwaited(ride);
+        complete(true);
+
+        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
+        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
+        RideRealtimeMessages.PaymentAwaitedData data =
+                (RideRealtimeMessages.PaymentAwaitedData) ((RealtimeMessage) onStatus.getValue()).data();
+        assertThat(data.paymentMethod()).isEqualTo("CASH");
+        assertThat(data.deadlineAt()).isNull();
+        assertThat(data.amountDueXof()).isEqualTo(500L);
+    }
+
+    @Test
+    void aMobileRideWithoutDeadlineHasANullDeadlineInItsPaymentAwaited() {
+        StoredRide ride = terminated(PaymentMethod.WAVE, 500L, 0L, 500L, null);
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.paymentAwaited(ride);
+        complete(true);
+
+        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
+        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
+        RideRealtimeMessages.PaymentAwaitedData data =
+                (RideRealtimeMessages.PaymentAwaitedData) ((RealtimeMessage) onStatus.getValue()).data();
+        assertThat(data.deadlineAt()).isNull();
+    }
+
+    @Test
+    void nothingIsPushedForAPaymentAwaitedWhenTheTransactionIsRolledBack() {
+        StoredRide ride = terminated(PaymentMethod.WAVE, 500L, 0L, 500L, NOW.plusSeconds(600));
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.paymentAwaited(ride);
+        complete(false);
+
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+    }
+
+    @Test
+    void thePaymentAwaitedLogsNeitherPlacesNorCustomer() {
+        StoredRide base = terminated(PaymentMethod.WAVE, 500L, 0L, 500L, NOW.plusSeconds(600));
+        StoredRide ride = new StoredRide(
+                base.id(), base.origin(), base.status(), base.version(), base.revision(), base.driverId(),
+                base.vehicleId(), base.shiftId(),
+                new Place(new GeoPoint(12.5600, -16.2700), LABEL_PICKUP, null),
+                new Place(new GeoPoint(12.5750, -16.2800), LABEL_DROPOFF, null), base.fareId(),
+                base.announcedPriceXof(), base.discountXof(), base.amountDueXof(), base.paymentMethod(),
+                new Customer(PhoneNumber.of(CUSTOMER_PHONE), CUSTOMER_NAME, Language.FR), base.priceEstimateId(),
+                base.driverNote(), base.createdAt(), base.acceptedAt(), base.arrivedAt(), base.startedAt(),
+                base.completedAt(), null, null, base.passengerId(), base.mobilePaymentDeadlineAt(), null);
+        TransactionSynchronizationManager.initSynchronization();
+        messages.paymentAwaited(ride);
+        complete(true);
+
+        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
+        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
+        RealtimeMessage message = (RealtimeMessage) onStatus.getValue();
+        String logged = message.data().toString() + " " + message;
+        assertThat(logged).contains("amountDueXof=500");
+        assertThat(logged)
+                .doesNotContain(LABEL_PICKUP)
+                .doesNotContain(LABEL_DROPOFF)
+                .doesNotContain(CUSTOMER_NAME)
+                .doesNotContain(CUSTOMER_PHONE)
+                .doesNotContain("12.56")
+                .doesNotContain("-16.27");
+    }
+
+    /** Course {@code TERMINEE} à l'état où la fin de course l'écrit ({@code RideService#complete}). */
+    private static StoredRide terminated(
+            PaymentMethod method, long announced, long discount, long due, Instant deadline) {
+        StoredRide base = ride(RideStatus.TERMINEE, null, SHIFT, NOW);
+        return new StoredRide(
+                base.id(), base.origin(), RideStatus.TERMINEE, 5L, 6L, base.driverId(), base.vehicleId(),
+                base.shiftId(), base.pickup(), base.dropoff(), base.fareId(), announced, discount, due, method,
+                base.customer(), base.priceEstimateId(), base.driverNote(), base.createdAt(), base.acceptedAt(),
+                base.arrivedAt(), base.startedAt(), NOW, null, null, base.passengerId(), deadline, null);
     }
 
     private static RideStatusChanged transition(StoredRide ride) {
