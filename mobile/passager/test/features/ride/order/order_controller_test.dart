@@ -20,18 +20,7 @@ class Rig {
     : backend = backend ?? OrderBackend(),
       fakeSession = FakeSession(session ?? signedInSession()) {
     container = ProviderContainer(
-      overrides: <Override>[
-        priceApiProvider.overrideWithValue(PriceApi(this.backend.client)),
-        orderPriceApiProvider.overrideWithValue(PriceApi(this.backend.client)),
-        rideApiProvider.overrideWithValue(RideApi(this.backend.client)),
-        orderKeyGeneratorProvider.overrideWithValue(() {
-          final String key = testKeys[generatedKeys.length];
-          generatedKeys.add(key);
-          return key;
-        }),
-        sessionControllerProvider.overrideWith(() => fakeSession),
-        tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
-      ],
+      overrides: orderOverrides(this.backend, fakeSession, generatedKeys, estimateKeys),
     );
     chooseTrip(container);
     container.read(paymentChoiceProvider.notifier).choose(PassengerPaymentMethod.wave);
@@ -40,6 +29,7 @@ class Rig {
   final OrderBackend backend;
   final FakeSession fakeSession;
   final List<String> generatedKeys = <String>[];
+  final List<String> estimateKeys = <String>[];
   late final ProviderContainer container;
 
   OrderController get controller => container.read(orderProvider.notifier);

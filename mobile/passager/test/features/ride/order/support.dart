@@ -70,6 +70,9 @@ class OrderBackend {
   /// Erreur à lever à l'estimation avec jeton (`null` : pas d'erreur).
   Object? estimateFailure;
 
+  /// Vrai : l'erreur de [estimateFailure] n'est levée qu'une fois.
+  bool estimateFailureOnce = false;
+
   /// Réponses successives de `createPassengerRide`.
   final List<Object> rideScript = <Object>[];
 
@@ -99,8 +102,15 @@ class OrderBackend {
       throw next;
     }
     estimates.add(call);
+    // Le cœur exige une clé à l'estimation avec jeton, et n'en veut pas à l'anonyme.
+    if (call.authenticated && call.idempotencyKey == null) {
+      throw ApiProblem(status: 400, code: 'IDEMPOTENCY_KEY_MISSING');
+    }
     final Object? failure = estimateFailure;
-    if (call.authenticated && failure != null) throw failure;
+    if (call.authenticated && failure != null) {
+      if (estimateFailureOnce) estimateFailure = null;
+      throw failure;
+    }
     if (!call.authenticated) return estimateResponse(price: price);
     final ApiResponse response = estimateResponse(
       price: authenticatedPrice ?? price,
@@ -124,6 +134,32 @@ class FakeSession extends SessionController {
   @override
   Future<SessionState> build() async => initial;
 
+  /// Le renouvellement des jetons après un `401` réussit-il ?
+  bool renewalSucceeds = true;
+
+  /// Nombre de renouvellements demandés par l'enveloppe de renvoi.
+  int renewals = 0;
+
+  /// Raisons des fins de session demandées par l'enveloppe de renvoi.
+  final List<SessionEndReason> ended = <SessionEndReason>[];
+
+  @override
+  int get sessionEpoch => 0;
+
+  @override
+  int get tokenVersion => 0;
+
+  @override
+  Future<bool> renewAfterUnauthorized({required int epoch, required int version}) async {
+    renewals++;
+    return renewalSucceeds;
+  }
+
+  @override
+  Future<void> endBecause(SessionEndReason reason, {int? epoch}) async {
+    ended.add(reason);
+  }
+
   int _openings = 0;
 
   /// Ouvre une session (comme la connexion le ferait) : de nouveaux jetons, donc
@@ -137,6 +173,41 @@ class FakeSession extends SessionController {
       ),
     );
   }
+}
+
+/// Clés de l'estimation avec jeton (distinctes de celles des courses).
+const List<String> testEstimateKeys = <String>[
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+];
+
+/// Surcharges communes : faux cœur, session simulée avec le vrai
+/// [SessionRequestRunner], générateurs de clés qui notent leurs clés.
+List<Override> orderOverrides(
+  OrderBackend backend,
+  FakeSession session,
+  List<String> generated,
+  List<String> estimateGenerated,
+) {
+  final SessionRequestRunner runner = SessionRequestRunner(session);
+  return <Override>[
+    priceApiProvider.overrideWithValue(PriceApi(backend.client)),
+    orderPriceApiProvider.overrideWithValue(PriceApi(backend.client, runner: runner)),
+    rideApiProvider.overrideWithValue(RideApi(backend.client, runner: runner)),
+    orderKeyGeneratorProvider.overrideWithValue(() {
+      final String key = testKeys[generated.length];
+      generated.add(key);
+      return key;
+    }),
+    estimateKeyGeneratorProvider.overrideWithValue(() {
+      final String key = testEstimateKeys[estimateGenerated.length];
+      estimateGenerated.add(key);
+      return key;
+    }),
+    sessionControllerProvider.overrideWith(() => session),
+    tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
+  ];
 }
 
 /// Un montage de l'app de test : routeur réduit au parcours, session simulée.
@@ -191,6 +262,7 @@ Future<OrderHarness> pumpOrderApp(
   final FakeSession fakeSession = FakeSession(session ?? signedInSession());
   final List<String> generated = <String>[];
   final List<String?> loginReturns = <String?>[];
+  final List<String> estimateGenerated = <String>[];
   final GoRouter router = GoRouter(
     initialLocation: priceRoutePath,
     routes: <RouteBase>[
@@ -215,16 +287,7 @@ Future<OrderHarness> pumpOrderApp(
   await tester.pumpWidget(
     ProviderScope(
       overrides: <Override>[
-        priceApiProvider.overrideWithValue(PriceApi(backend.client)),
-        orderPriceApiProvider.overrideWithValue(PriceApi(backend.client)),
-        rideApiProvider.overrideWithValue(RideApi(backend.client)),
-        orderKeyGeneratorProvider.overrideWithValue(() {
-          final String key = testKeys[generated.length];
-          generated.add(key);
-          return key;
-        }),
-        sessionControllerProvider.overrideWith(() => fakeSession),
-        tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
+        ...orderOverrides(backend, fakeSession, generated, estimateGenerated),
       ],
       child: MaterialApp.router(
         theme: FidjuTheme.light(),

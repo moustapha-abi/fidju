@@ -94,7 +94,10 @@ void main() {
 
   testWidgets('capture : session expirée, se connecter', (WidgetTester tester) async {
     final OrderBackend backend = OrderBackend();
-    backend.rideScript.add(problem(401));
+    // 401, renouvellement, puis 401 encore : session perdue.
+    backend.rideScript
+      ..add(problem(401))
+      ..add(problem(401));
     await pumpOrderApp(tester, backend: backend, height: _tallHeight);
     await tapOrder(tester);
     await pumpFrames(tester);

@@ -14,9 +14,9 @@ import '../price/xof_format.dart';
 /// `RECHERCHE`). La course vient d'être commandée ; elle est proposée au tricycle
 /// le plus proche.
 ///
-/// Le suivi en direct (chauffeur, étapes, carte) vient avec L1-RID-04, et
-/// l'annulation de la demande avec sa propre story : aucun bouton ne les
-/// promet d'ici là.
+/// Page pleine, sans carte ni volet : la carte et le volet viendront avec
+/// L1-RID-04 (suivi en direct : chauffeur, étapes). L'annulation de la demande
+/// a sa propre story : aucun bouton ne la promet d'ici là.
 class SearchingScreen extends ConsumerWidget {
   /// Crée l'écran.
   const SearchingScreen({super.key});
@@ -28,7 +28,7 @@ class SearchingScreen extends ConsumerWidget {
     final PlacedRide? ride = ref.watch(orderProvider.select((OrderState s) => s.ride));
 
     return Scaffold(
-      backgroundColor: FidjuColors.gray50,
+      backgroundColor: FidjuColors.white,
       body: SafeArea(
         child: Column(
           children: <Widget>[
@@ -39,21 +39,15 @@ class SearchingScreen extends ConsumerWidget {
                 child: FidjuLogo(semanticLabel: l10n.appTitle, width: 140),
               ),
             ),
-            const Spacer(),
-            DecoratedBox(
-              key: const ValueKey<String>('tracking-panel'),
-              decoration: const BoxDecoration(
-                color: FidjuColors.white,
-                borderRadius: BorderRadius.vertical(
-                  top: Radius.circular(FidjuRadii.bottomSheet),
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
+                  key: const ValueKey<String>('tracking-content'),
+                  padding: const EdgeInsets.all(FidjuSpacing.xl),
+                  child: ride == null
+                      ? _NoRide(text: text)
+                      : _Searching(ride: ride, text: text),
                 ),
-                border: Border(top: BorderSide(color: FidjuColors.gray200, width: 2)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(FidjuSpacing.xl),
-                child: ride == null
-                    ? _NoRide(text: text)
-                    : _Searching(ride: ride, text: text),
               ),
             ),
           ],
@@ -121,7 +115,7 @@ class _Searching extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                   child: const SizedBox.square(
-                    dimension: 44,
+                    dimension: 64,
                     child: CircularProgressIndicator(
                       color: FidjuColors.yellow,
                       backgroundColor: FidjuColors.black,

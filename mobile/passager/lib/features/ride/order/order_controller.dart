@@ -15,18 +15,31 @@ import 'ride_api.dart';
 
 /// Appel `createPassengerRide`, avec le jeton du passager.
 final Provider<RideApi> rideApiProvider = Provider<RideApi>(
-  (Ref ref) => RideApi(ref.watch(apiClientProvider)),
+  (Ref ref) => RideApi(
+    ref.watch(apiClientProvider),
+    runner: ref.watch(sessionRequestRunnerProvider),
+  ),
 );
 
 /// Estimation demandée **avec** le jeton du passager au moment de commander :
 /// seule une telle estimation est reprise par `createPassengerRide` (celle que
 /// l'écran affiche avant la connexion est anonyme et n'est pas enregistrée).
 final Provider<PriceApi> orderPriceApiProvider = Provider<PriceApi>(
-  (Ref ref) => PriceApi(ref.watch(apiClientProvider)),
+  (Ref ref) => PriceApi(
+    ref.watch(apiClientProvider),
+    runner: ref.watch(sessionRequestRunnerProvider),
+  ),
 );
 
 /// Générateur des clés d'idempotence, remplaçable en test.
 final Provider<String Function()> orderKeyGeneratorProvider = Provider<String Function()>(
+  (Ref ref) => IdempotencyKey.generate,
+);
+
+/// Générateur des clés de l'estimation avec jeton, remplaçable en test. Le cœur
+/// exige une `Idempotency-Key` à cet appel ; elle est propre à l'estimation,
+/// distincte de celle de la course.
+final Provider<String Function()> estimateKeyGeneratorProvider = Provider<String Function()>(
   (Ref ref) => IdempotencyKey.generate,
 );
 
@@ -76,6 +89,10 @@ class _Attempt {
   /// Estimation demandée avec le jeton, gardée pour que le corps de la requête
   /// reste identique au renvoi (sinon le cœur refuse la clé : `IDEMPOTENCY_KEY_REUSED`).
   PriceEstimate? estimate;
+
+  /// Clé de l'estimation avec jeton, générée au premier appel et reprise à chaque
+  /// renvoi tant que l'estimation n'est pas obtenue.
+  String? estimateKey;
 }
 
 /// Le trajet et le mode choisis : deux commandes qui diffèrent d'un seul champ
@@ -160,7 +177,7 @@ class OrderController extends Notifier<OrderState> {
     try {
       PriceEstimate? estimate = attempt.estimate;
       if (estimate == null) {
-        estimate = await _estimate(attempt.trip);
+        estimate = await _estimate(attempt);
         final int? shown = ref.read(priceEstimateProvider).value?.amountDueXof;
         if (shown != null && shown != estimate.amountDueXof) {
           // Le prix a changé depuis l'affichage : rien n'est envoyé, le passager le revoit.
@@ -203,13 +220,16 @@ class OrderController extends Notifier<OrderState> {
     }
   }
 
-  Future<PriceEstimate> _estimate(_Trip trip) async {
+  Future<PriceEstimate> _estimate(_Attempt attempt) async {
+    final _Trip trip = attempt.trip;
+    final String key = attempt.estimateKey ??= ref.read(estimateKeyGeneratorProvider)();
     try {
       return await ref
           .read(orderPriceApiProvider)
           .estimate(
             PriceRequest(pickup: trip.pickup, dropoff: trip.destination.point),
             authenticated: true,
+            idempotencyKey: key,
           );
     } on PriceFailure catch (failure) {
       throw OrderFailure(switch (failure.kind) {

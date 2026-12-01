@@ -524,7 +524,7 @@
   "@orderErrorOffline": {
     "description": "Commande sans réseau ; rien n'est mis en file."
   },
-  "orderErrorFailed": "La commande n'a pas pu être envoyée. Réessayez : elle ne sera enregistrée qu'une seule fois.",
+  "orderErrorFailed": "La commande n'a pas pu être envoyée. Réessayez sans changer votre trajet : elle ne sera enregistrée qu'une seule fois.",
   "@orderErrorFailed": {
     "description": "Délai dépassé ou erreur du serveur à la commande ; le renvoi réutilise la même clé d'idempotence."
   },
@@ -544,7 +544,7 @@
   "@orderErrorPriceChanged": {
     "description": "Le prix redemandé à la commande diffère de celui affiché ; rien n'a été envoyé."
   },
-  "orderErrorPayment": "Ce mode de paiement n'est pas disponible pour le moment. Choisissez Wave ou espèces.",
+  "orderErrorPayment": "Ce mode de paiement n'est pas disponible pour le moment. Choisissez un autre mode de paiement.",
   "@orderErrorPayment": {
     "description": "422 PAYMENT_PROVIDER_NOT_AVAILABLE."
   },
@@ -576,7 +576,7 @@
   "@trackingBackHome": {
     "description": "Lien vers l'accueil depuis le suivi."
   },
-  "trackingSummary": "{amount} FCFA · {method}",
+  "trackingSummary": "{amount} FCFA · {method}",
   "@trackingSummary": {
     "description": "Montant dû et mode de paiement, sous la destination du rappel.",
     "placeholders": {

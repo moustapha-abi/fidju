@@ -12,21 +12,35 @@ import 'price_estimate.dart';
 /// Ne lève que des [PriceFailure].
 class PriceApi {
   /// Crée l'appel au-dessus du client d'API commun.
-  const PriceApi(this._client);
+  const PriceApi(this._client, {SessionRequestRunner? runner}) : _runner = runner;
 
   final ApiClient _client;
+
+  /// Renouvellement des jetons sur `401` pour l'appel avec jeton (voir [SessionRequestRunner]).
+  final SessionRequestRunner? _runner;
 
   /// Demande le prix de la course [request]. Par défaut sans compte ; avec
   /// [authenticated], le jeton du passager est joint : seule une estimation ainsi
   /// demandée peut être reprise par `createPassengerRide` (contrat, schéma
-  /// `PassengerRideCreate`).
-  Future<PriceEstimate> estimate(PriceRequest request, {bool authenticated = false}) async {
+  /// `PassengerRideCreate`). Avec jeton, le cœur exige une `Idempotency-Key`
+  /// ([idempotencyKey], propre à l'estimation) ; sans jeton, aucune clé n'est jointe.
+  Future<PriceEstimate> estimate(
+    PriceRequest request, {
+    bool authenticated = false,
+    String? idempotencyKey,
+  }) async {
+    assert(!authenticated || idempotencyKey != null, 'Estimation avec jeton : clé requise.');
     try {
-      final ApiResponse response = await _client.post(
+      Future<ApiResponse> send() => _client.post(
         ApiOperation.createPriceEstimate.path,
         body: request.toJson(),
         authenticated: authenticated,
+        idempotencyKey: authenticated ? idempotencyKey : null,
       );
+      final SessionRequestRunner? runner = _runner;
+      final ApiResponse response = authenticated && runner != null
+          ? await runner.run(send)
+          : await send();
       return PriceEstimate.fromJson(response.json);
     } on NetworkUnavailable catch (e) {
       throw PriceFailure(

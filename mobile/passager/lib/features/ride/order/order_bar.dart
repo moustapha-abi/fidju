@@ -10,6 +10,7 @@ import '../../auth/return_location.dart';
 import '../price/price_providers.dart';
 import '../price/price_route.dart';
 import '../tracking/tracking_route.dart';
+import 'busy_order_button.dart';
 import 'order_controller.dart';
 import 'order_models.dart';
 
@@ -86,12 +87,10 @@ class OrderBar extends ConsumerWidget {
     const ValueKey<String> buttonKey = ValueKey<String>('order-button');
     final Widget button;
     if (busy) {
-      button = FidjuButton(
+      button = BusyOrderButton(
         key: buttonKey,
         label: l10n.priceOrder,
-        onPressed: null,
-        busy: true,
-        disabledReason: l10n.priceOrderSending,
+        message: l10n.priceOrderSending,
       );
     } else {
       button = switch (failure) {

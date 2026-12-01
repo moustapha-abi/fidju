@@ -43,6 +43,10 @@ void main() {
       expect(call.authenticated, isTrue);
       expect(call.idempotencyKey, testKeys[0]);
       expect(IdempotencyKey.isValid(call.idempotencyKey!), isTrue);
+      // L'estimation avec jeton porte sa propre clé ; l'estimation anonyme n'en porte aucune.
+      expect(backend.authenticatedEstimates.single.idempotencyKey, testEstimateKeys[0]);
+      expect(backend.authenticatedEstimates.single.idempotencyKey, isNot(call.idempotencyKey));
+      expect(backend.anonymousEstimates.single.idempotencyKey, isNull);
       expect(call.body, <String, Object?>{
         'priceEstimateId': authEstimateId,
         'pickup': <String, Object?>{'point': pickupPoint.toJson()},
@@ -246,6 +250,56 @@ void main() {
 
       expect(backend.rides.single.idempotencyKey, testKeys[0]);
       expect(h.generatedKeys, hasLength(1));
+      expect(backend.authenticatedEstimates, hasLength(2));
+      expect(
+        backend.authenticatedEstimates.map((PostedCall c) => c.idempotencyKey).toSet(),
+        <String?>{testEstimateKeys[0]},
+        reason: 'la clé de l\'estimation est reprise au renvoi',
+      );
+      expect(h.estimateGenerated, hasLength(1));
+    });
+
+    testWidgets('échec ambigu (délai) puis changement de mode : nouvelle commande, nouvelle clé', (
+      WidgetTester tester,
+    ) async {
+      // Comportement voulu et documenté : après un échec ambigu, le texte demande de ne
+      // pas changer le trajet. Si le passager change quand même de mode, c'est une autre
+      // commande (autre clé, autre estimation) : le cœur a pu créer la première, et
+      // `PASSENGER_RIDE_ALREADY_OPEN` protège alors d'une seconde course.
+      final OrderBackend backend = OrderBackend();
+      backend.rideScript
+        ..add(const NetworkUnavailable(NetworkFailure.timeout))
+        ..add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
+      final OrderHarness h = await pumpOrderApp(tester, backend: backend, height: 1400);
+
+      await tapOrder(tester);
+      await pumpFrames(tester);
+      expect(find.text(fr.orderErrorFailed), findsOneWidget);
+
+      await tapVisible(tester, find.byKey(const ValueKey<String>('payment-cash')));
+      await tester.pump();
+      await tapOrder(tester);
+      await pumpFrames(tester);
+
+      expect(backend.rides[1].idempotencyKey, testKeys[1]);
+      expect(h.estimateGenerated, <String>[testEstimateKeys[0], testEstimateKeys[1]]);
+      expect(find.text(fr.orderErrorAlreadyOpen), findsOneWidget);
+    });
+
+    testWidgets('un prix demandé alors qu\'une course vient d\'être commandée mène au suivi, pas à « Commander »', (
+      WidgetTester tester,
+    ) async {
+      final OrderHarness h = await pumpOrderApp(tester, backend: OrderBackend());
+      await tapOrder(tester);
+      await pumpFrames(tester);
+      expect(h.location, trackingRoutePath);
+
+      h.router.go(priceRoutePath);
+      await pumpFrames(tester);
+
+      expect(h.location, trackingRoutePath);
+      expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
+      expect(h.backend.rides, hasLength(1));
     });
 
     testWidgets('changer le mode après l\'échec : autre commande, autre clé', (
@@ -281,9 +335,12 @@ void main() {
       Object error, {
       required String message,
       required String button,
+      List<Object> then = const <Object>[],
     }) async {
       final OrderBackend backend = OrderBackend();
-      backend.rideScript.add(error);
+      backend.rideScript
+        ..add(error)
+        ..addAll(then);
       final OrderHarness h = await pumpOrderApp(tester, backend: backend);
       await tapOrder(tester);
       await pumpFrames(tester);
@@ -419,27 +476,88 @@ void main() {
       );
     });
 
-    testWidgets('401 : message, « Se connecter » rouvre la connexion puis la commande repart', (
+    testWidgets('401 définitif (renouvellement puis 401 encore) : message, « Se connecter », la commande repart', (
       WidgetTester tester,
     ) async {
       final OrderHarness h = await failWith(
         tester,
         problem(401),
+        then: <Object>[problem(401)],
         message: fr.orderErrorSession,
         button: fr.priceOrderLogin,
       );
+      expect(h.session.renewals, 1);
+      expect(h.session.ended, <SessionEndReason>[SessionEndReason.unauthorized]);
+      expect(h.backend.rides, hasLength(2), reason: 'un seul nouvel essai');
+      expect(h.backend.rides[1].idempotencyKey, testKeys[0]);
 
       await tapOrder(tester);
       await pumpFrames(tester);
       expect(fakeLoginShown(), findsOneWidget);
-      expect(h.backend.rides, hasLength(1));
+      expect(h.backend.rides, hasLength(2));
 
       await tester.tap(fakeLoginShown());
       await pumpFrames(tester);
 
-      expect(h.backend.rides, hasLength(2));
-      expect(h.backend.rides[1].idempotencyKey, testKeys[1], reason: 'le 401 clôt la tentative');
+      expect(h.backend.rides, hasLength(3));
+      expect(h.backend.rides[2].idempotencyKey, testKeys[1], reason: 'le 401 clôt la tentative');
       expect(h.location, trackingRoutePath);
+    });
+
+    testWidgets('401 puis renouvellement réussi : une seule course, même clé', (
+      WidgetTester tester,
+    ) async {
+      final OrderBackend backend = OrderBackend();
+      backend.rideScript.add(problem(401));
+      final OrderHarness h = await pumpOrderApp(tester, backend: backend);
+
+      await tapOrder(tester);
+      await pumpFrames(tester);
+
+      expect(h.session.renewals, 1);
+      expect(h.session.ended, isEmpty);
+      expect(backend.rides, hasLength(2));
+      expect(backend.rides[0].idempotencyKey, testKeys[0]);
+      expect(backend.rides[1].idempotencyKey, testKeys[0]);
+      expect(backend.rides[1].body, backend.rides[0].body);
+      expect(h.container.read(orderProvider).phase, OrderPhase.placed);
+      expect(h.generatedKeys, hasLength(1));
+      expect(h.location, trackingRoutePath);
+    });
+
+    testWidgets('401 à l\'estimation avec jeton : renouvellement, même clé d\'estimation', (
+      WidgetTester tester,
+    ) async {
+      final OrderBackend backend = OrderBackend();
+      final OrderHarness h = await pumpOrderApp(tester, backend: backend);
+      backend.estimateFailure = problem(401);
+      backend.estimateFailureOnce = true;
+
+      await tapOrder(tester);
+      await pumpFrames(tester);
+
+      expect(h.session.renewals, 1);
+      expect(backend.authenticatedEstimates, hasLength(2));
+      expect(
+        backend.authenticatedEstimates.map((PostedCall c) => c.idempotencyKey).toSet(),
+        <String?>{testEstimateKeys[0]},
+      );
+      expect(h.location, trackingRoutePath);
+    });
+
+    testWidgets('403 ACCOUNT_DISABLED : session terminée, pas de nouvel essai', (
+      WidgetTester tester,
+    ) async {
+      final OrderHarness h = await failWith(
+        tester,
+        problem(403, code: 'ACCOUNT_DISABLED'),
+        message: fr.orderErrorRejected,
+        button: fr.priceOrder,
+      );
+
+      expect(h.session.ended, <SessionEndReason>[SessionEndReason.accountDisabled]);
+      expect(h.session.renewals, 0);
+      expect(h.backend.rides, hasLength(1));
     });
 
     testWidgets('autre refus : message général', (WidgetTester tester) async {
