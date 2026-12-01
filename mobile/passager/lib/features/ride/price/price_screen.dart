@@ -10,6 +10,8 @@ import '../departure/departure_state.dart';
 import '../destination/destination_providers.dart';
 import '../destination/destination_screen.dart';
 import '../destination/landmark.dart';
+import '../order/order_bar.dart';
+import '../order/order_controller.dart';
 import 'price_estimate.dart';
 import 'price_providers.dart';
 import 'xof_format.dart';
@@ -19,10 +21,10 @@ import 'xof_format.dart';
 ///
 /// Il montre le trajet, le prix estimé par le cœur (francs CFA entiers) et le
 /// choix du mode de paiement, qui est une intention : rien n'est débité
-/// (ADR 0009). Le bouton « Commander le tricycle » n'a pas encore d'effet :
-/// l'envoi de la commande, avec la connexion demandée à ce moment-là
-/// (ADR 0061, décision 3), vient dans la partie suivante de L1-RID-01. Tant
-/// qu'il ne peut rien faire, il reste inactif.
+/// (ADR 0009). « Commander le tricycle » envoie la commande
+/// (`createPassengerRide`, voir `OrderController`) : la connexion n'est
+/// demandée qu'à ce moment-là (ADR 0061, décision 3), la commande part d'elle-même
+/// au retour, puis l'écran passe au suivi.
 class PriceScreen extends ConsumerWidget {
   /// Crée l'écran.
   const PriceScreen({super.key});
@@ -97,8 +99,11 @@ class PriceScreen extends ConsumerWidget {
               const SizedBox(height: FidjuSpacing.xxl),
               _PaymentChoice(
                 selected: payment,
-                onChoose: (PassengerPaymentMethod method) =>
-                    ref.read(paymentChoiceProvider.notifier).choose(method),
+                onChoose: (PassengerPaymentMethod method) {
+                  ref.read(paymentChoiceProvider.notifier).choose(method);
+                  // Un autre mode, c'est une autre commande : l'échec affiché ne la concerne plus.
+                  ref.read(orderProvider.notifier).clearFailure();
+                },
               ),
             ];
           },
@@ -106,7 +111,7 @@ class PriceScreen extends ConsumerWidget {
       );
     }
 
-    return Scaffold(
+    final Widget scaffold = Scaffold(
       body: SafeArea(
         child: Column(
           children: <Widget>[
@@ -126,13 +131,16 @@ class PriceScreen extends ConsumerWidget {
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(FidjuSpacing.lg),
-                  child: _OrderButton(label: l10n.priceOrder, reason: orderReason),
+                  child: orderReason == null
+                      ? OrderBar(onChangeDestination: () => _backToDestination(context))
+                      : _OrderButton(label: l10n.priceOrder, reason: orderReason),
                 ),
               ),
           ],
         ),
       ),
     );
+    return OrderFlowListener(child: scaffold);
   }
 }
 
@@ -487,7 +495,11 @@ class _FailureView extends StatelessWidget {
         message: _rateLimitedMessage(l10n, failure.retryAfter),
         variant: StatusBannerVariant.warning,
       ),
-      PriceFailureKind.failed => StatusBanner(
+      PriceFailureKind.accountDisabled => StatusBanner(
+        message: l10n.loginErrorAccountDisabled,
+        variant: StatusBannerVariant.error,
+      ),
+      PriceFailureKind.failed || PriceFailureKind.unauthorized => StatusBanner(
         message: l10n.priceFailedMessage,
         variant: StatusBannerVariant.error,
       ),
@@ -512,10 +524,9 @@ class _FailureView extends StatelessWidget {
   }
 }
 
-/// Bouton « Commander le tricycle », inactif dans cette partie : l'envoi de la
-/// commande vient dans la suite de L1-RID-01. [reason] dit ce qui manque quand
-/// c'est le passager qui peut y remédier (prix, mode de paiement) ; elle est
-/// écrite au corps de texte de la charte (15 sp, adaptable à la taille du système).
+/// Bouton « Commander le tricycle » inactif : [reason] dit ce qui manque (prix,
+/// mode de paiement) ; elle est écrite au corps de texte de la charte (15 sp,
+/// adaptable à la taille du système).
 class _OrderButton extends StatelessWidget {
   const _OrderButton({required this.label, required this.reason});
 

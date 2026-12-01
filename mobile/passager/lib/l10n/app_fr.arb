@@ -503,5 +503,89 @@
   "destinationNeedsDeparture": "Choisissez d'abord votre point de départ, puis touchez de nouveau votre destination.",
   "@destinationNeedsDeparture": {
     "description": "Message quand le passager touche un repère avant d'avoir choisi son départ."
+  },
+  "priceOrderSending": "Envoi de votre commande…",
+  "@priceOrderSending": {
+    "description": "Message sous le bouton de commande pendant l'envoi ; le bouton est occupé."
+  },
+  "priceOrderRetry": "Réessayer la commande",
+  "@priceOrderRetry": {
+    "description": "Bouton de commande après un échec que l'on peut renvoyer : la même commande repart avec la même clé, sans créer de seconde course."
+  },
+  "priceOrderLogin": "Se connecter",
+  "@priceOrderLogin": {
+    "description": "Bouton qui rouvre la connexion quand la session n'est plus valable."
+  },
+  "priceRecalculate": "Recalculer le prix",
+  "@priceRecalculate": {
+    "description": "Bouton qui redemande le prix quand il n'est plus valable."
+  },
+  "orderErrorOffline": "Pas de connexion. Votre commande n'est pas partie : vérifiez votre réseau, puis réessayez.",
+  "@orderErrorOffline": {
+    "description": "Commande sans réseau ; rien n'est mis en file."
+  },
+  "orderErrorFailed": "La commande n'a pas pu être envoyée. Réessayez sans rien changer : elle ne sera enregistrée qu'une seule fois.",
+  "@orderErrorFailed": {
+    "description": "Délai dépassé ou erreur du serveur à la commande ; le renvoi réutilise la même clé d'idempotence."
+  },
+  "orderErrorBusy": "Le service est très sollicité ou votre commande est déjà en cours de traitement. Réessayez dans un instant.",
+  "@orderErrorBusy": {
+    "description": "429 ou commande identique en cours de traitement."
+  },
+  "orderErrorAlreadyOpen": "Vous avez déjà une course en cours. Terminez-la, et payez-la si elle est à payer, avant d'en commander une autre.",
+  "@orderErrorAlreadyOpen": {
+    "description": "409 PASSENGER_RIDE_ALREADY_OPEN (ADR 0069)."
+  },
+  "orderErrorExpired": "Le prix affiché n'est plus valable. Recalculez-le pour commander.",
+  "@orderErrorExpired": {
+    "description": "422 ESTIMATE_EXPIRED à la commande."
+  },
+  "orderErrorPriceChanged": "Le prix a changé. Le nouveau prix est affiché : vérifiez-le, puis commandez de nouveau.",
+  "@orderErrorPriceChanged": {
+    "description": "Le prix redemandé à la commande diffère de celui affiché ; rien n'a été envoyé."
+  },
+  "orderErrorPayment": "Ce mode de paiement n'est pas disponible pour le moment. Choisissez un autre mode de paiement.",
+  "@orderErrorPayment": {
+    "description": "422 PAYMENT_PROVIDER_NOT_AVAILABLE."
+  },
+  "orderErrorSession": "Votre session a expiré. Connectez-vous de nouveau pour commander.",
+  "@orderErrorSession": {
+    "description": "401 à la commande."
+  },
+  "orderErrorRejected": "Votre commande n'a pas pu être enregistrée. Vérifiez votre trajet, puis réessayez.",
+  "@orderErrorRejected": {
+    "description": "Autre refus du cœur à la commande."
+  },
+  "trackingSearchingTitle": "Recherche d'un chauffeur…",
+  "@trackingSearchingTitle": {
+    "description": "Titre du premier état du suivi, juste après la commande (statut RECHERCHE)."
+  },
+  "trackingSearchingText": "Votre course est proposée au tricycle le plus proche.",
+  "@trackingSearchingText": {
+    "description": "Texte du premier état du suivi."
+  },
+  "trackingSummaryLabel": "Votre course",
+  "@trackingSummaryLabel": {
+    "description": "Libellé d'accessibilité du rappel de la destination, du montant et du mode de paiement."
+  },
+  "trackingNoRide": "Aucune course en cours.",
+  "@trackingNoRide": {
+    "description": "Écran du suivi ouvert sans course commandée."
+  },
+  "trackingBackHome": "Retour à l'accueil",
+  "@trackingBackHome": {
+    "description": "Lien vers l'accueil depuis le suivi."
+  },
+  "trackingSummary": "{amount} FCFA · {method}",
+  "@trackingSummary": {
+    "description": "Montant dû et mode de paiement, sous la destination du rappel.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "method": {
+        "type": "String"
+      }
+    }
   }
 }

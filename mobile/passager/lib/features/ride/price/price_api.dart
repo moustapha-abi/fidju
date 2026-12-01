@@ -12,18 +12,35 @@ import 'price_estimate.dart';
 /// Ne lève que des [PriceFailure].
 class PriceApi {
   /// Crée l'appel au-dessus du client d'API commun.
-  const PriceApi(this._client);
+  const PriceApi(this._client, {this.runner});
 
   final ApiClient _client;
 
-  /// Demande le prix de la course [request].
-  Future<PriceEstimate> estimate(PriceRequest request) async {
+  /// Renouvellement des jetons sur `401` pour l'appel avec jeton (voir [SessionRequestRunner]).
+  final SessionRequestRunner? runner;
+
+  /// Demande le prix de la course [request]. Par défaut sans compte ; avec
+  /// [authenticated], le jeton du passager est joint : seule une estimation ainsi
+  /// demandée peut être reprise par `createPassengerRide` (contrat, schéma
+  /// `PassengerRideCreate`). Avec jeton, le cœur exige une `Idempotency-Key`
+  /// ([idempotencyKey], propre à l'estimation) ; sans jeton, aucune clé n'est jointe.
+  Future<PriceEstimate> estimate(
+    PriceRequest request, {
+    bool authenticated = false,
+    String? idempotencyKey,
+  }) async {
+    assert(!authenticated || idempotencyKey != null, 'Estimation avec jeton : clé requise.');
     try {
-      final ApiResponse response = await _client.post(
+      Future<ApiResponse> send() => _client.post(
         ApiOperation.createPriceEstimate.path,
         body: request.toJson(),
-        authenticated: false,
+        authenticated: authenticated,
+        idempotencyKey: authenticated ? idempotencyKey : null,
       );
+      final SessionRequestRunner? runner = this.runner;
+      final ApiResponse response = authenticated && runner != null
+          ? await runner.run(send)
+          : await send();
       return PriceEstimate.fromJson(response.json);
     } on NetworkUnavailable catch (e) {
       throw PriceFailure(
@@ -32,6 +49,10 @@ class PriceApi {
     } on ApiProblem catch (e) {
       if (e.status == 422 && e.code == 'OUTSIDE_SERVICE_AREA') {
         throw const PriceFailure(PriceFailureKind.outsideZone);
+      }
+      if (e.status == 401 && authenticated) throw const PriceFailure(PriceFailureKind.unauthorized);
+      if (e.status == 403 && e.code == 'ACCOUNT_DISABLED' && authenticated) {
+        throw const PriceFailure(PriceFailureKind.accountDisabled);
       }
       if (e.status == 429) {
         throw PriceFailure(PriceFailureKind.rateLimited, retryAfter: e.retryAfter);

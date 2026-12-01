@@ -54,6 +54,12 @@ class ApiOperation {
     path: '/api/v1/pricing/estimates',
   );
 
+  static const ApiOperation createPassengerRide = ApiOperation(
+    operationId: 'createPassengerRide',
+    method: 'POST',
+    path: '/api/v1/rides',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -63,6 +69,7 @@ class ApiOperation {
     getMyProfile,
     listLandmarks,
     createPriceEstimate,
+    createPassengerRide,
   ];
 
   @override

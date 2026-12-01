@@ -205,7 +205,7 @@ void main() {
     });
   });
 
-  group('« Commander » : inactif dans cette partie', () {
+  group('« Commander » : actif quand le prix et le mode sont là', () {
     testWidgets('sans mode choisi : inactif, avec la raison', (WidgetTester tester) async {
       await pumpPrice(tester, client: pricingAt(500));
 
@@ -214,9 +214,19 @@ void main() {
       expect(activeOrderButton(), findsNothing);
     });
 
-    testWidgets('avec un mode choisi : toujours inactif, la raison disparaît', (
+    testWidgets('sans mode choisi, toucher le bouton ne lance aucun appel de plus', (
       WidgetTester tester,
     ) async {
+      final FakePriceClient client = pricingAt(500);
+      await pumpPrice(tester, client: client);
+
+      await tester.tap(orderLabel(), warnIfMissed: false);
+      await tester.pumpAndSettle();
+
+      expect(client.calls, hasLength(1), reason: 'seule l\'estimation est demandée');
+    });
+
+    testWidgets('avec un mode choisi : actif, la raison disparaît', (WidgetTester tester) async {
       final SemanticsHandle handle = tester.ensureSemantics();
       await pumpPrice(tester, client: pricingAt(500), height: 1400);
       await tapVisible(tester, find.byKey(const ValueKey<String>('payment-cash')));
@@ -225,21 +235,9 @@ void main() {
       expect(orderLabel(), findsOneWidget);
       expect(find.text(fr.priceOrderNeedsPayment), findsNothing);
       expect(find.text(fr.priceOrderNeedsPrice), findsNothing);
-      expect(activeOrderButton(), findsNothing);
+      expect(activeOrderButton(), findsOneWidget);
       expect(find.bySemanticsLabel(fr.priceOrder), findsOneWidget);
       handle.dispose();
-    });
-
-    testWidgets('toucher le bouton inactif ne lance aucun appel de plus', (WidgetTester tester) async {
-      final FakePriceClient client = pricingAt(500);
-      await pumpPrice(tester, client: client);
-      await tapVisible(tester, find.byKey(const ValueKey<String>('payment-wave')));
-      await tester.pump();
-
-      await tester.tap(orderLabel(), warnIfMissed: false);
-      await tester.pumpAndSettle();
-
-      expect(client.calls, hasLength(1), reason: 'seule l\'estimation est demandée');
     });
   });
 

@@ -31,11 +31,18 @@ String safeReturnLocation(String? raw) {
 /// protégée d'avance : c'est un outil, pas une redirection.
 bool requireSession(BuildContext context, WidgetRef ref, {required String returnTo}) {
   if (ref.read(sessionControllerProvider).value is SessionSignedIn) return true;
+  pushLogin(context, returnTo: returnTo);
+  return false;
+}
+
+/// Ouvre l'écran de connexion, qui ramène à [returnTo] une fois connecté. Sert
+/// aussi quand la session paraît ouverte mais que le cœur a refusé le jeton
+/// (`401`) : le passager se reconnecte alors sans passer par [requireSession].
+void pushLogin(BuildContext context, {required String returnTo}) {
   context.push(
     Uri(
       path: loginLocation,
       queryParameters: <String, String>{loginReturnParameter: safeReturnLocation(returnTo)},
     ).toString(),
   );
-  return false;
 }

@@ -1,0 +1,270 @@
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:passager/features/ride/destination/destination_providers.dart';
+import 'package:passager/features/ride/order/order_controller.dart';
+import 'package:passager/features/ride/order/order_models.dart';
+import 'package:passager/features/ride/price/price_providers.dart';
+
+import '../destination/support.dart' show sampleLandmarks;
+import '../price/support.dart';
+import 'support.dart';
+
+/// Conteneur sans écran : le contrôleur de commande, son faux cœur et sa session.
+class Rig {
+  Rig({SessionState? session, OrderBackend? backend})
+    : backend = backend ?? OrderBackend(),
+      fakeSession = FakeSession(session ?? signedInSession()) {
+    container = ProviderContainer(
+      overrides: orderOverrides(this.backend, fakeSession, generatedKeys, estimateKeys),
+    );
+    chooseTrip(container);
+    container.read(paymentChoiceProvider.notifier).choose(PassengerPaymentMethod.wave);
+  }
+
+  final OrderBackend backend;
+  final FakeSession fakeSession;
+  final List<String> generatedKeys = <String>[];
+  final List<String> estimateKeys = <String>[];
+  late final ProviderContainer container;
+
+  OrderController get controller => container.read(orderProvider.notifier);
+  OrderState get state => container.read(orderProvider);
+
+  /// Laisse la session de test se lire.
+  Future<void> ready() => container.read(sessionControllerProvider.future);
+}
+
+void main() {
+  late Rig rig;
+
+  Future<Rig> start({SessionState? session, OrderBackend? backend}) async {
+    rig = Rig(session: session, backend: backend);
+    addTearDown(rig.container.dispose);
+    await rig.ready();
+    // Le contrôleur écoute la session dès sa création.
+    rig.container.read(orderProvider);
+    return rig;
+  }
+
+  group('une clé par tentative', () {
+    test('la clé est générée une fois et reprise à chaque renvoi tant que la réponse n\'est pas définitive', () async {
+      final Rig r = await start();
+      r.backend.rideScript
+        ..add(const NetworkUnavailable(NetworkFailure.unreachable))
+        ..add(const NetworkUnavailable(NetworkFailure.timeout))
+        ..add(problem(503));
+
+      await r.controller.order(signedIn: true);
+      await r.controller.order(signedIn: true);
+      await r.controller.order(signedIn: true);
+      await r.controller.order(signedIn: true);
+
+      expect(r.backend.rides, hasLength(4));
+      expect(r.backend.rides.map((PostedCall c) => c.idempotencyKey).toSet(), <String>{testKeys[0]});
+      expect(r.generatedKeys, hasLength(1));
+      expect(r.state.phase, OrderPhase.placed);
+      expect(r.backend.authenticatedEstimates, hasLength(1));
+    });
+
+    test('une réponse définitive clôt la tentative : la commande suivante a une nouvelle clé', () async {
+      final Rig r = await start();
+      r.backend.rideScript.add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
+
+      await r.controller.order(signedIn: true);
+      expect(r.state.failure, OrderFailureKind.rideAlreadyOpen);
+      await r.controller.order(signedIn: true);
+
+      expect(r.backend.rides.map((PostedCall c) => c.idempotencyKey), <String>[
+        testKeys[0],
+        testKeys[1],
+      ]);
+    });
+
+    test('après une course créée, la commande suivante repart d\'une nouvelle clé', () async {
+      final Rig r = await start();
+      await r.controller.order(signedIn: true);
+      expect(r.state.phase, OrderPhase.placed);
+
+      r.container.read(paymentChoiceProvider.notifier).choose(PassengerPaymentMethod.cash);
+      await r.controller.order(signedIn: true);
+
+      expect(r.backend.rides.map((PostedCall c) => c.idempotencyKey), <String>[
+        testKeys[0],
+        testKeys[1],
+      ]);
+    });
+
+    test('un autre mode de paiement ou une autre destination change la clé', () async {
+      final Rig r = await start();
+      r.backend.rideScript
+        ..add(const NetworkUnavailable(NetworkFailure.unreachable))
+        ..add(const NetworkUnavailable(NetworkFailure.unreachable))
+        ..add(const NetworkUnavailable(NetworkFailure.unreachable));
+
+      await r.controller.order(signedIn: true);
+      r.container.read(paymentChoiceProvider.notifier).choose(PassengerPaymentMethod.cash);
+      await r.controller.order(signedIn: true);
+      r.container
+          .read(destinationSelectionProvider.notifier)
+          .select(sampleLandmarks.firstWhere((l) => l.id == 'hopital'));
+      await r.controller.order(signedIn: true);
+
+      expect(r.backend.rides.map((PostedCall c) => c.idempotencyKey), <String>[
+        testKeys[0],
+        testKeys[1],
+        testKeys[2],
+      ]);
+    });
+
+    test('au renvoi, l\'estimation avec jeton déjà obtenue est reprise (corps identique)', () async {
+      final Rig r = await start();
+      r.backend.rideScript.add(const NetworkUnavailable(NetworkFailure.unreachable));
+
+      await r.controller.order(signedIn: true);
+      await r.controller.order(signedIn: true);
+
+      expect(r.backend.authenticatedEstimates, hasLength(1));
+      expect(r.backend.rides[1].body, r.backend.rides[0].body);
+    });
+  });
+
+  group('envoi unique', () {
+    test('deux ordres coup sur coup : une seule course', () async {
+      final Rig r = await start();
+
+      final Future<void> first = r.controller.order(signedIn: true);
+      final Future<void> second = r.controller.order(signedIn: true);
+      await Future.wait(<Future<void>>[first, second]);
+
+      expect(r.backend.rides, hasLength(1));
+      expect(r.backend.authenticatedEstimates, hasLength(1));
+    });
+
+    test('l\'état passe par « envoi en cours » avant la réponse', () async {
+      final Rig r = await start();
+      final List<OrderPhase> phases = <OrderPhase>[];
+      r.container.listen<OrderState>(
+        orderProvider,
+        (OrderState? previous, OrderState next) => phases.add(next.phase),
+      );
+
+      await r.controller.order(signedIn: true);
+
+      expect(phases, <OrderPhase>[OrderPhase.sending, OrderPhase.placed]);
+    });
+
+    test('sans trajet ou sans mode choisi : rien n\'est envoyé', () async {
+      final Rig r = await start();
+      r.container.read(paymentChoiceProvider.notifier).reset();
+
+      await r.controller.order(signedIn: true);
+
+      expect(r.backend.rides, isEmpty);
+      expect(r.backend.estimates.where((PostedCall c) => c.authenticated), isEmpty);
+      expect(r.state.phase, OrderPhase.idle);
+    });
+  });
+
+  group('mode de paiement remis à zéro', () {
+    test('après la course créée', () async {
+      final Rig r = await start();
+
+      await r.controller.order(signedIn: true);
+
+      expect(r.container.read(paymentChoiceProvider), isNull);
+      expect(r.state.ride!.destinationName, 'Gare routière');
+      expect(r.state.ride!.paymentMethod, PassengerPaymentMethod.wave);
+    });
+
+    test('pas après un échec : le passager garde son choix pour réessayer', () async {
+      final Rig r = await start();
+      r.backend.rideScript.add(const NetworkUnavailable(NetworkFailure.unreachable));
+
+      await r.controller.order(signedIn: true);
+
+      expect(r.container.read(paymentChoiceProvider), PassengerPaymentMethod.wave);
+    });
+  });
+
+  group('connexion au moment de commander', () {
+    test('sans session : la commande attend, la clé est fixée, rien ne part', () async {
+      final Rig r = await start(session: signedOutSession());
+
+      await r.controller.order(signedIn: false);
+
+      expect(r.state.phase, OrderPhase.awaitingLogin);
+      expect(r.generatedKeys, <String>[testKeys[0]]);
+      expect(r.backend.rides, isEmpty);
+      expect(r.backend.authenticatedEstimates, isEmpty);
+    });
+
+    test('session ouverte : la commande en attente part d\'elle-même, avec la clé déjà fixée', () async {
+      final Rig r = await start(session: signedOutSession());
+      await r.controller.order(signedIn: false);
+
+      r.fakeSession.openSession();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(r.backend.rides, hasLength(1));
+      expect(r.backend.rides.single.idempotencyKey, testKeys[0]);
+      expect(r.generatedKeys, hasLength(1));
+      expect(r.state.phase, OrderPhase.placed);
+    });
+
+    test('une session ouverte sans commande en attente n\'envoie rien', () async {
+      final Rig r = await start(session: signedOutSession());
+
+      r.fakeSession.openSession();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(r.backend.rides, isEmpty);
+      expect(r.state.phase, OrderPhase.idle);
+    });
+  });
+
+  group('échecs de l\'estimation avec jeton', () {
+    test('hors zone, trop de demandes, 401 : classés comme à la commande', () async {
+      final Map<Object, OrderFailureKind> cases = <Object, OrderFailureKind>{
+        problem(422, code: 'OUTSIDE_SERVICE_AREA'): OrderFailureKind.outsideZone,
+        problem(429): OrderFailureKind.busy,
+        problem(401): OrderFailureKind.sessionExpired,
+        problem(403, code: 'ACCOUNT_DISABLED'): OrderFailureKind.accountDisabled,
+        problem(500): OrderFailureKind.failed,
+        const NetworkUnavailable(NetworkFailure.unreachable): OrderFailureKind.offline,
+      };
+      for (final MapEntry<Object, OrderFailureKind> entry in cases.entries) {
+        final OrderBackend backend = OrderBackend()..estimateFailure = entry.key;
+        final Rig r = await start(backend: backend);
+
+        await r.controller.order(signedIn: true);
+
+        expect(r.state.failure, entry.value, reason: '${entry.key}');
+        expect(r.backend.rides, isEmpty);
+      }
+    });
+
+    test('une estimation sans identifiant n\'est jamais envoyée', () async {
+      final OrderBackend backend = OrderBackend()..omitEstimateId = true;
+      final Rig r = await start(backend: backend);
+
+      await r.controller.order(signedIn: true);
+
+      expect(r.state.failure, OrderFailureKind.failed);
+      expect(r.backend.rides, isEmpty);
+    });
+  });
+
+  group('fin du suivi', () {
+    test('finish() remet la commande à zéro et oublie la tentative', () async {
+      final Rig r = await start();
+      await r.controller.order(signedIn: true);
+
+      r.controller.finish();
+
+      expect(r.state.phase, OrderPhase.idle);
+      expect(r.state.ride, isNull);
+    });
+  });
+}

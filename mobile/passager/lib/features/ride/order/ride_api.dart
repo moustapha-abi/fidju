@@ -1,0 +1,86 @@
+import 'package:fidju_shared/fidju_shared.dart';
+
+import '../destination/landmark.dart';
+import '../price/price_providers.dart';
+import 'order_models.dart';
+
+/// Appel `createPassengerRide` du contrat : commander la course.
+///
+/// L'appel porte le jeton du passager et une `Idempotency-Key` choisie par
+/// l'appelant, inchangée à chaque renvoi de la même commande. Le mode de
+/// paiement est une intention : rien n'est débité (ADR 0009). Les points
+/// partent dans le corps seulement : aucun n'est écrit dans un texte, un
+/// journal ou une exception (ADR 0068, point 6).
+///
+/// Ne lève que des [OrderFailure].
+class RideApi {
+  /// Crée l'appel au-dessus du client d'API commun.
+  const RideApi(this._client, {this.runner});
+
+  final ApiClient _client;
+
+  /// Sur `401` : un renouvellement des jetons, puis un seul nouvel essai avec la
+  /// même clé. Fin de session sur `401` définitif et `403 ACCOUNT_DISABLED`.
+  final SessionRequestRunner? runner;
+
+  /// Commande la course. [priceEstimateId] est celui d'une estimation demandée
+  /// avec le jeton du passager.
+  Future<PlacedRide> createPassengerRide({
+    required String idempotencyKey,
+    required String priceEstimateId,
+    required GeoPoint pickup,
+    required DestinationSelection destination,
+    required PassengerPaymentMethod paymentMethod,
+  }) async {
+    try {
+      Future<ApiResponse> send() => _client.post(
+        ApiOperation.createPassengerRide.path,
+        idempotencyKey: idempotencyKey,
+        body: <String, Object?>{
+          'priceEstimateId': priceEstimateId,
+          'pickup': <String, Object?>{'point': pickup.toJson()},
+          'dropoff': <String, Object?>{
+            'point': destination.point.toJson(),
+            'label': destination.name,
+            'landmarkId': destination.id,
+          },
+          'paymentMethod': paymentMethod.apiValue,
+        },
+      );
+      final SessionRequestRunner? runner = this.runner;
+      final ApiResponse response = runner != null ? await runner.run(send) : await send();
+      return PlacedRide.fromJson(response.json, destinationName: destination.name);
+    } on NetworkUnavailable catch (e) {
+      throw OrderFailure(
+        e.reason == NetworkFailure.unreachable ? OrderFailureKind.offline : OrderFailureKind.failed,
+      );
+    } on ApiProblem catch (e) {
+      throw OrderFailure(_classify(e));
+    } on FormatException {
+      // 201 illisible : la course existe peut-être ; le renvoi avec la même clé la rend.
+      throw const OrderFailure(OrderFailureKind.failed);
+    }
+  }
+
+  static OrderFailureKind _classify(ApiProblem problem) {
+    switch (problem.code) {
+      case 'PASSENGER_RIDE_ALREADY_OPEN':
+        return OrderFailureKind.rideAlreadyOpen;
+      case 'OUTSIDE_SERVICE_AREA':
+        return OrderFailureKind.outsideZone;
+      case 'ESTIMATE_EXPIRED':
+      case 'RESOURCE_NOT_FOUND':
+        return OrderFailureKind.estimateExpired;
+      case 'PAYMENT_PROVIDER_NOT_AVAILABLE':
+        return OrderFailureKind.paymentUnavailable;
+      case 'ACCOUNT_DISABLED':
+        return OrderFailureKind.accountDisabled;
+    }
+    return switch (problem.kind) {
+      ApiErrorKind.authRequired => OrderFailureKind.sessionExpired,
+      ApiErrorKind.retryAfter => OrderFailureKind.busy,
+      ApiErrorKind.retryNow || ApiErrorKind.unknown => OrderFailureKind.failed,
+      ApiErrorKind.userFixable || ApiErrorKind.definitive => OrderFailureKind.rejected,
+    };
+  }
+}
