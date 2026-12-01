@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/app.dart';
+import 'package:passager/features/ride/order/order_controller.dart' show rideApiProvider;
 import 'package:passager/features/ride/order/ride_api.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
