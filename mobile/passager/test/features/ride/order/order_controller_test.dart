@@ -272,13 +272,13 @@ void main() {
     test('409 course déjà ouverte : la course existante est reprise, sans message d\'erreur', () async {
       final Rig r = await start();
       r.backend.rideScript.add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
-      r.backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'ACCEPTEE')]));
+      r.backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'RECHERCHE')]));
 
       await r.controller.order(signedIn: true);
 
       expect(r.state.phase, OrderPhase.placed);
       expect(r.state.failure, isNull);
-      expect(r.state.ride!.status, 'ACCEPTEE');
+      expect(r.state.ride!.status, 'RECHERCHE');
       expect(r.backend.rides, hasLength(1), reason: 'aucune seconde commande');
       expect(r.backend.listCalls, hasLength(1));
       expect(r.container.read(paymentChoiceProvider), isNull);
@@ -295,15 +295,17 @@ void main() {
       expect(r.state.failure, OrderFailureKind.rideAlreadyOpen);
     });
 
-    test('409 avec seulement une course TERMINEE : le message reste', () async {
-      final Rig r = await start();
-      r.backend.rideScript.add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
-      r.backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'TERMINEE')]));
+    test('409 avec une course TERMINEE ou à un statut que le suivi ne décrit pas : le message reste', () async {
+      for (final String status in <String>['TERMINEE', 'DISPATCH_OPERATEUR', 'ACCEPTEE', 'SUR_PLACE', 'EN_COURSE']) {
+        final Rig r = await start();
+        r.backend.rideScript.add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
+        r.backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: status)]));
 
-      await r.controller.order(signedIn: true);
+        await r.controller.order(signedIn: true);
 
-      expect(r.state.phase, OrderPhase.failed);
-      expect(r.state.failure, OrderFailureKind.rideAlreadyOpen);
+        expect(r.state.phase, OrderPhase.failed, reason: status);
+        expect(r.state.failure, OrderFailureKind.rideAlreadyOpen, reason: status);
+      }
     });
 
     test('un autre échec ne relit pas les courses', () async {
@@ -318,12 +320,12 @@ void main() {
 
     test('au lancement : une course ouverte passe en suivi', () async {
       final Rig r = await start();
-      r.backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'EN_COURSE')]));
+      r.backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'DEMANDEE')]));
 
       expect(await r.controller.recoverOpenRide(), isTrue);
 
       expect(r.state.phase, OrderPhase.placed);
-      expect(r.state.ride!.status, 'EN_COURSE');
+      expect(r.state.ride!.status, 'DEMANDEE');
     });
 
     test('au lancement : aucune course ouverte, rien ne change', () async {
@@ -331,6 +333,7 @@ void main() {
       r.backend.listScript.add(ridePage(<Map<String, Object?>>[
         listedRide(status: 'PAYEE'),
         listedRide(status: 'ANNULEE'),
+        listedRide(status: 'ACCEPTEE'),
       ]));
 
       expect(await r.controller.recoverOpenRide(), isFalse);

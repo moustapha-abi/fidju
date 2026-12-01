@@ -165,8 +165,8 @@ class OrderController extends Notifier<OrderState> {
     if (state.phase == OrderPhase.failed) state = const OrderState();
   }
 
-  /// Au lancement : retrouve la course ouverte du passager (`listRides`) et la
-  /// met en suivi. Vrai si une course a été retrouvée. Sans réseau ou en cas
+  /// Au lancement : retrouve la course à reprendre du passager (`listRides`,
+  /// statuts `DEMANDEE` et `RECHERCHE`) et la met en suivi. Vrai si une course a été retrouvée. Sans réseau ou en cas
   /// d'erreur, rien ne change : l'accueil reste utilisable. Ne fait rien si une
   /// commande est déjà en cours.
   Future<bool> recoverOpenRide() async {

@@ -53,7 +53,7 @@ void main() {
   group('course en cours retrouvée au lancement', () {
     testWidgets("une course ouverte : l'app s'ouvre sur le suivi", (WidgetTester tester) async {
       final OrderBackend backend = OrderBackend()
-        ..listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'ACCEPTEE')]));
+        ..listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'RECHERCHE')]));
 
       final ProviderContainer container = await launch(tester, backend: backend);
 
@@ -71,8 +71,22 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('chaque statut ouvert ouvre le suivi', (WidgetTester tester) async {
-      for (final String status in RideApi.openStatuses) {
+    testWidgets("DISPATCH_OPERATEUR, ACCEPTEE, SUR_PLACE, EN_COURSE : l'accueil, rien n'est repris", (
+      WidgetTester tester,
+    ) async {
+      for (final String status in <String>['DISPATCH_OPERATEUR', 'ACCEPTEE', 'SUR_PLACE', 'EN_COURSE']) {
+        final OrderBackend backend = OrderBackend()
+          ..listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: status)]));
+
+        await launch(tester, backend: backend);
+
+        expectHome(tester);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('DEMANDEE et RECHERCHE ouvrent le suivi', (WidgetTester tester) async {
+      for (final String status in RideApi.resumableStatuses) {
         final OrderBackend backend = OrderBackend()
           ..listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: status)]));
 

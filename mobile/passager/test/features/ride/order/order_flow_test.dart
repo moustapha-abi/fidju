@@ -623,7 +623,7 @@ void main() {
     ) async {
       final OrderBackend backend = OrderBackend();
       backend.rideScript.add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
-      backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'ACCEPTEE')]));
+      backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'RECHERCHE')]));
       final OrderHarness h = await pumpOrderApp(tester, backend: backend);
 
       await tapOrder(tester);

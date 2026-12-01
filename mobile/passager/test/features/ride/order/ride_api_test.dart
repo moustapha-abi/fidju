@@ -134,25 +134,32 @@ void main() {
     );
 
     test('GET /api/v1/rides avec le jeton, une petite page, et rend la course ouverte', () async {
-      final FakePriceClient client = pageOf(<Map<String, Object?>>[listedRide(status: 'EN_COURSE', method: 'CASH', due: 700)]);
+      final FakePriceClient client = pageOf(<Map<String, Object?>>[listedRide(status: 'DEMANDEE', method: 'CASH', due: 700)]);
 
       final PlacedRide? ride = await lookup(client);
 
       expect(client.gets.single.path, ApiOperation.listRides.path);
       expect(client.gets.single.query, <String, String>{'limit': '5'});
       expect(ride!.id, rideId);
-      expect(ride.status, 'EN_COURSE');
+      expect(ride.status, 'DEMANDEE');
       expect(ride.amountDueXof, 700);
       expect(ride.paymentMethod, PassengerPaymentMethod.cash);
       expect(ride.destinationName, 'Gare routière');
     });
 
-    test('chaque statut ouvert est repris', () async {
-      for (final String status in RideApi.openStatuses) {
+    test('DEMANDEE et RECHERCHE sont reprises, et elles seules', () async {
+      expect(RideApi.resumableStatuses, <String>{'DEMANDEE', 'RECHERCHE'});
+      for (final String status in RideApi.resumableStatuses) {
         final PlacedRide? ride = await lookup(pageOf(<Map<String, Object?>>[listedRide(status: status)]));
         expect(ride?.status, status);
       }
-      expect(RideApi.openStatuses, hasLength(6));
+    });
+
+    test('les statuts que le suivi ne décrit pas ne sont pas repris', () async {
+      for (final String status in <String>['DISPATCH_OPERATEUR', 'ACCEPTEE', 'SUR_PLACE', 'EN_COURSE']) {
+        final PlacedRide? ride = await lookup(pageOf(<Map<String, Object?>>[listedRide(status: status)]));
+        expect(ride, isNull, reason: status);
+      }
     });
 
     test('TERMINEE, PAYEE et ANNULEE ne sont pas reprises', () async {
@@ -167,10 +174,10 @@ void main() {
     test('la course ouverte est retrouvée parmi des courses closes', () async {
       final PlacedRide? ride = await lookup(pageOf(<Map<String, Object?>>[
         listedRide(status: 'ANNULEE'),
-        listedRide(status: 'ACCEPTEE'),
+        listedRide(status: 'RECHERCHE'),
         listedRide(status: 'PAYEE'),
       ]));
-      expect(ride?.status, 'ACCEPTEE');
+      expect(ride?.status, 'RECHERCHE');
     });
 
     test('aucune course : null', () async {
