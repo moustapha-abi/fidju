@@ -50,6 +50,27 @@ describe('paymentFromMessage', () => {
     }
   });
 
+  it('garde le montant dû d’un encaissement en espèces (entier sûr ou null)', () => {
+    const received = (amountDueXof: unknown) =>
+      paymentFromMessage(
+        message({ payment: { ...CASH, amountDueXof } }, 'PAYMENT_RECEIVED'),
+        RIDE_ID,
+      );
+    expect(received(600)?.amountDueXof).toBe(600);
+    expect(received(null)?.amountDueXof).toBeNull();
+  });
+
+  it('omet un montant dû invalide sans rejeter le paiement', () => {
+    for (const invalid of [600.5, 2 ** 53, '600', NaN, {}]) {
+      const result = paymentFromMessage(
+        message({ payment: { ...CASH, amountDueXof: invalid } }, 'PAYMENT_RECEIVED'),
+        RIDE_ID,
+      );
+      expect(result).not.toBeNull();
+      expect(result && 'amountDueXof' in result).toBe(false);
+    }
+  });
+
   it('ignore les autres types, un paiement d’une autre course et un contenu invalide', () => {
     expect(paymentFromMessage(message({ payment: WAVE }, 'PAYMENT_AWAITED'), RIDE_ID)).toBeNull();
     expect(paymentFromMessage(message({ payment: WAVE }, 'RIDE_UPDATED'), RIDE_ID)).toBeNull();
@@ -143,6 +164,15 @@ describe('RidePaymentsFeed (règle 4)', () => {
     expect(feed.apply({ ...CASH, discrepancyReason: 'monnaie' }, 'rest').kind).toBe('none');
 
     expect(feed.items()[0].discrepancyReason).toBe('monnaie');
+  });
+
+  it('une réponse REST de même revision complète le montant dû absent de l’état reçu par message', () => {
+    const feed = new RidePaymentsFeed();
+    feed.apply(CASH, 'message');
+    expect(feed.items()[0].amountDueXof).toBeUndefined();
+
+    expect(feed.apply({ ...CASH, amountDueXof: 600 }, 'rest').kind).toBe('none');
+    expect(feed.items()[0].amountDueXof).toBe(600);
   });
 
   it('close vide la liste et refuse tout état ensuite', () => {

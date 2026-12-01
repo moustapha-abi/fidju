@@ -48,6 +48,7 @@ export function paymentFromMessage(message: RealtimeEnvelope, rideId: string): P
     return null;
   }
   const completedAt = raw['completedAt'];
+  const amountDueXof = raw['amountDueXof'];
   return {
     id,
     rideId,
@@ -61,6 +62,8 @@ export function paymentFromMessage(message: RealtimeEnvelope, rideId: string): P
       typeof completedAt === 'string' && !Number.isNaN(Date.parse(completedAt))
         ? completedAt
         : null,
+    // Champ optionnel : une valeur invalide est omise, sans rejeter le paiement.
+    ...(safeInteger(amountDueXof) || amountDueXof === null ? { amountDueXof } : {}),
   };
 }
 
@@ -123,6 +126,20 @@ export class RidePaymentsFeed {
       // Même état : la réponse REST complète le motif d'écart que les messages ne portent pas.
       this.shown.set(
         current.map((item) => (item === known ? { ...known, ...reasonOf(incoming) } : item)),
+      );
+    }
+    if (
+      source === 'rest' &&
+      incoming.revision === known.revision &&
+      incoming.amountDueXof !== undefined &&
+      known.amountDueXof === undefined
+    ) {
+      // Même état : la réponse REST complète le montant dû absent de l'état connu.
+      const completed = incoming.amountDueXof;
+      this.shown.set(
+        this.shown().map((item) =>
+          item.id === known.id ? { ...item, amountDueXof: completed } : item,
+        ),
       );
     }
     return { ...ignored, from: known.status };
