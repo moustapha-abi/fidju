@@ -653,14 +653,14 @@ class FleetRidesWebSocketIntegrationTests {
 
     /**
      * Fin de course d'une course en espèces : {@code RIDE_STATUS_CHANGED} vers {@code TERMINEE}, puis
-     * {@code PAYMENT_AWAITED} sur le statut de la course seulement, même {@code revision}, {@code deadlineAt} nul,
-     * aucun {@code PAYMENT_TIMEOUT} (websocket.md, section 3.4).
+     * {@code PAYMENT_AWAITED} sur le statut de la course, même {@code revision}, {@code deadlineAt} nul, pour chaque
+     * rôle du back-office (websocket.md, section 3.4).
      */
-    @Test
-    void aCashRideCompletionIsFollowedByAPaymentAwaitedOnTheRideStatusOnly() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"OPERATOR", "FLEET_MANAGER", "SUPPORT"})
+    void aCashRideCompletionIsFollowedByAPaymentAwaitedOnTheRideStatus(String role) throws Exception {
         UUID ride = insertHailedRideInProgress("CASH", 500);
-        Inbox onFleet = subscribedInbox("OPERATOR");
-        Inbox onStatus = subscribedInbox("SUPPORT", statusOf(ride));
+        Inbox onStatus = subscribedInbox(role, statusOf(ride));
 
         completeHailedRide(ride).andExpect(status().isOk());
 
@@ -681,9 +681,9 @@ class FleetRidesWebSocketIntegrationTests {
         assertThat(data.get("ride").get("revision").asLong()).isEqualTo(data.get("revision").asLong());
         assertThat(data.get("ride")).isEqualTo(getRide(ride));
 
-        onFleet.next("RIDE_STATUS_CHANGED");
-        assertThat(onFleet.frames.stream().map(Frame::body)).noneMatch(body -> body.contains("PAYMENT_"));
-        assertThat(onStatus.frames.stream().map(Frame::body)).noneMatch(body -> body.contains("PAYMENT_TIMEOUT"));
+        // L'absence de PAYMENT_AWAITED sur /topic/fleet/rides et de PAYMENT_TIMEOUT en espèces n'est pas vérifiée ici
+        // (une absence immédiate ne prouve rien) : elle est prouvée par RideRealtimeMessagesTests (aucun envoi sur
+        // /topic/fleet/rides) et par PaymentTimeoutEmission (aucune échéance pour une course en espèces).
     }
 
     /** Course en mode mobile : {@code deadlineAt} reprend {@code mobilePaymentDeadlineAt} (fin de course + délai). */
@@ -715,10 +715,14 @@ class FleetRidesWebSocketIntegrationTests {
     /** Montant dû nul : la course passe à {@code PAYEE} sans message de paiement. */
     @Test
     void aZeroAmountDueCompletionPushesNoPaymentMessage() throws Exception {
-        UUID ride = insertHailedRideInProgress("CASH", 0);
+        UUID ride = insertOperatorRideInProgress(0);
         Inbox onStatus = subscribedInbox("OPERATOR", statusOf(ride));
 
-        completeHailedRide(ride).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/rides/" + ride + "/complete")
+                        .header(HttpHeaders.AUTHORIZATION,
+                                TestTokens.driverOn(T1).subject(driver.toString()).bearer())
+                        .header("Idempotency-Key", UUID.randomUUID().toString()))
+                .andExpect(status().isOk());
 
         await().atMost(WAIT).until(() -> onStatus.frames.stream()
                         .map(Frame::body)
@@ -772,6 +776,31 @@ class FleetRidesWebSocketIntegrationTests {
                 500 - amountDueXof,
                 amountDueXof,
                 paymentMethod);
+        return id;
+    }
+
+    /** Course saisie par l'opérateur, en cours, en espèces, prix annoncé 500 et montant dû donné (réduction du reste). */
+    private UUID insertOperatorRideInProgress(long amountDueXof) {
+        UUID id = UUID.randomUUID();
+        UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
+        jdbc.update(
+                "INSERT INTO fidju.rides (id, origin, status, version, revision, driver_id, vehicle_id, shift_id,"
+                        + " pickup_point, dropoff_point, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
+                        + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id,"
+                        + " created_at, started_at) VALUES (?, 'OPERATEUR', 'EN_COURSE', 1, 1, ?, ?, ?,"
+                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
+                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, ?, ?, 'CASH', ?, ?, 'fr', ?,"
+                        + " now(), now())",
+                id,
+                driver,
+                V1,
+                shift,
+                fare,
+                500 - amountDueXof,
+                amountDueXof,
+                PHONE,
+                CUSTOMER_NAME,
+                UUID.randomUUID());
         return id;
     }
 
