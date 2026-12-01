@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:passager/features/auth/return_location.dart';
 import 'package:passager/features/ride/order/order_controller.dart';
 import 'package:passager/features/ride/price/price_providers.dart';
 import 'package:passager/features/ride/price/price_route.dart';
@@ -146,8 +145,8 @@ void main() {
       await tapOrder(tester);
       await pumpFrames(tester);
 
-      expect(Uri.parse(h.location).path, loginLocation);
-      expect(Uri.parse(h.location).queryParameters[loginReturnParameter], priceRoutePath);
+      expect(fakeLoginShown(), findsOneWidget);
+      expect(h.loginReturns, <String?>[priceRoutePath]);
       expect(backend.authenticatedEstimates, isEmpty);
       expect(backend.rides, isEmpty);
       expect(h.generatedKeys, <String>[testKeys[0]]);
@@ -165,7 +164,7 @@ void main() {
       await tapOrder(tester);
       await pumpFrames(tester);
 
-      await tester.tap(find.text('Connexion de test'));
+      await tester.tap(fakeLoginShown());
       await pumpFrames(tester);
 
       expect(backend.rides, hasLength(1), reason: 'une seule course, sans second appui');
@@ -195,7 +194,7 @@ void main() {
 
       await tapOrder(tester);
       await pumpFrames(tester);
-      expect(Uri.parse(h.location).path, loginLocation);
+      expect(fakeLoginShown(), findsOneWidget);
       expect(h.generatedKeys, <String>[testKeys[0]], reason: 'une seule tentative, une seule clé');
     });
   });
@@ -432,10 +431,10 @@ void main() {
 
       await tapOrder(tester);
       await pumpFrames(tester);
-      expect(Uri.parse(h.location).path, loginLocation);
+      expect(fakeLoginShown(), findsOneWidget);
       expect(h.backend.rides, hasLength(1));
 
-      await tester.tap(find.text('Connexion de test'));
+      await tester.tap(fakeLoginShown());
       await pumpFrames(tester);
 
       expect(h.backend.rides, hasLength(2));

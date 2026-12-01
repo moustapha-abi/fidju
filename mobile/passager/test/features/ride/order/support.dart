@@ -138,6 +138,7 @@ class OrderHarness {
     required this.router,
     required this.backend,
     required this.generatedKeys,
+    required this.loginReturns,
   });
 
   final ProviderContainer container;
@@ -148,12 +149,18 @@ class OrderHarness {
   /// Clés produites par le générateur, dans l'ordre.
   final List<String> generatedKeys;
 
+  /// Routes de retour reçues par la connexion factice, à chaque ouverture.
+  final List<String?> loginReturns;
+
   /// Adresse courante du routeur.
   String get location => router.routerDelegate.currentConfiguration.uri.toString();
 }
 
-/// Adresse de la connexion factice du routeur de test.
-const String fakeLoginPath = loginLocation;
+/// Texte du bouton de la connexion factice : sa présence dit que la connexion est ouverte.
+const String fakeLoginLabel = 'Connexion de test';
+
+/// La connexion factice est affichée.
+Finder fakeLoginShown() => find.text(fakeLoginLabel);
 
 SessionState signedOutSession() => const SessionSignedOut();
 
@@ -174,6 +181,7 @@ Future<OrderHarness> pumpOrderApp(
   usePhoneSurface(tester, height: height);
   final FakeSession fakeSession = FakeSession(session ?? signedInSession());
   final List<String> generated = <String>[];
+  final List<String?> loginReturns = <String?>[];
   final GoRouter router = GoRouter(
     initialLocation: priceRoutePath,
     routes: <RouteBase>[
@@ -186,10 +194,11 @@ Future<OrderHarness> pumpOrderApp(
       GoRoute(path: trackingRoutePath, builder: (_, _) => const SearchingScreen()),
       GoRoute(
         path: loginLocation,
-        builder: (BuildContext context, GoRouterState state) => _FakeLogin(
-          session: fakeSession,
-          returnTo: state.uri.queryParameters[loginReturnParameter],
-        ),
+        builder: (BuildContext context, GoRouterState state) {
+          final String? returnTo = state.uri.queryParameters[loginReturnParameter];
+          loginReturns.add(returnTo);
+          return _FakeLogin(session: fakeSession, returnTo: returnTo);
+        },
       ),
     ],
   );
@@ -235,6 +244,7 @@ Future<OrderHarness> pumpOrderApp(
     router: router,
     backend: backend,
     generatedKeys: generated,
+    loginReturns: loginReturns,
   );
 }
 
@@ -254,7 +264,7 @@ class _FakeLogin extends StatelessWidget {
           session.openSession();
           context.go(safeReturnLocation(returnTo));
         },
-        child: const Text('Connexion de test'),
+        child: const Text(fakeLoginLabel),
       ),
     ),
   );
