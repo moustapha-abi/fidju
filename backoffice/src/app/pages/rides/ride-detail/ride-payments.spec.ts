@@ -17,6 +17,7 @@ import { provideI18n } from '../../../i18n/i18n';
 import { ANNOUNCE_DELAY_MS } from '../../../shared/live-message';
 import { RIDE_PAYMENT_REASON_ROLES, RIDE_PAYMENT_ROLES } from '../ride-format';
 import { RIDE_PAYMENTS_PAGE_SIZE, RidePayments } from './ride-payments';
+import { RidePaymentsFeed } from './ride-payments-feed';
 
 const RIDE_ID = '0193f0c2-0000-7000-8000-0000000000d1';
 const PAYMENTS_URL = `/api/v1/rides/${RIDE_ID}/payments`;
@@ -478,6 +479,72 @@ describe('Courses : paiements d’une course', () => {
       button('Réessayer')?.click();
       await settle();
       expect(expectPayments().request.params.get('cursor')).toBe('suite');
+    });
+  });
+
+  describe('flux des paiements reçus par message (règle 4)', () => {
+    async function renderWith(feed: RidePaymentsFeed, items: Payment[]) {
+      await create();
+      fixture.componentRef.setInput('feed', feed);
+      await settle();
+      expectPayments().flush({ items, nextCursor: null });
+      await settle();
+    }
+
+    it('affiche les mises à jour du flux, et un paiement inconnu à sa place', async () => {
+      const feed = new RidePaymentsFeed();
+      await renderWith(feed, [WAVE_CANCELLED]);
+
+      feed.apply({ ...WAVE_CANCELLED, status: 'SUCCEEDED', revision: 2 }, 'message');
+      feed.apply({ ...CASH_SHORT, id: 'p-0', createdAt: '2026-11-08T09:00:00Z' }, 'message');
+      await settle();
+
+      expect(cards().map((card) => card.getAttribute('data-payment-method'))).toEqual([
+        'CASH',
+        'WAVE',
+      ]);
+      expect(field(cards()[1], 'ride-payment-status')).toBe('Réussi');
+    });
+
+    it('un paiement reçu avant la première lecture l’emporte sur une réponse plus ancienne', async () => {
+      const feed = new RidePaymentsFeed();
+      feed.apply({ ...WAVE_PENDING, status: 'FAILED', revision: 2 }, 'message');
+      await create();
+      fixture.componentRef.setInput('feed', feed);
+      await settle();
+      expect(cards()).toHaveLength(0);
+
+      expectPayments().flush({ items: [WAVE_PENDING], nextCursor: null });
+      await settle();
+
+      expect(cards()).toHaveLength(1);
+      expect(field(cards()[0], 'ride-payment-status')).toBe('Refusé');
+    });
+
+    it('la section n’annonce que ses lectures, pas les messages (le volet les annonce)', async () => {
+      const feed = new RidePaymentsFeed();
+      await renderWith(feed, [WAVE_CANCELLED]);
+      expect(await announced()).toBe('1 paiement affiché.');
+
+      feed.apply({ ...WAVE_CANCELLED, status: 'SUCCEEDED', revision: 2 }, 'message');
+      await settle();
+
+      expect(await announced()).toBe('1 paiement affiché.');
+    });
+
+    it('un refus de la première page ferme le flux : rien ne s’affiche ensuite', async () => {
+      const feed = new RidePaymentsFeed();
+      await create();
+      fixture.componentRef.setInput('feed', feed);
+      await settle();
+      expectPayments().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      feed.apply(WAVE_PENDING, 'message');
+      await settle();
+
+      expect(cards()).toHaveLength(0);
+      expect(feed.items()).toEqual([]);
     });
   });
 

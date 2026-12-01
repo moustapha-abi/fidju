@@ -10,6 +10,7 @@
  */
 import { VehicleSummary } from './driver.models';
 import { Actor, DateTimeUtc, PageInfo, Uuid } from './fleet.models';
+import type { PaymentStatus } from './payment.models';
 
 /** `components.schemas.RideStatus` : cycle de la section 6 du dossier de conception. */
 export type RideStatus =
@@ -151,6 +152,13 @@ export interface Ride {
   /** `announcedPriceXof - discountXof`. */
   amountDueXof: number;
   paymentMethod: PaymentMethod;
+  /** Statut du dernier paiement de la course ; `null` ou absent tant qu'aucun n'existe. */
+  paymentStatus?: PaymentStatus | null;
+  /**
+   * Échéance du paiement mobile (fin de course plus le délai d'attente) ; `null` ou absente pour
+   * une course en espèces ou sans délai saisi.
+   */
+  mobilePaymentDeadlineAt?: DateTimeUtc | null;
   /** Renseignée pour une course `ANNULEE`. */
   cancellation?: RideCancellationInfo | null;
   /** Langue des SMS d'une course saisie par l'opérateur ; `null` pour une course anonymisée. */

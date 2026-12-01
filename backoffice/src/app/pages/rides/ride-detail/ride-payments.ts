@@ -34,14 +34,13 @@ import {
   ridePaymentStatusClass,
   ridePaymentStatusKey,
 } from '../ride-format';
+import { RidePaymentsFeed } from './ride-payments-feed';
 
 /** Taille d'une page des paiements (`limit`, de 1 à 100 dans le contrat) : une course en a peu. */
 export const RIDE_PAYMENTS_PAGE_SIZE = 50;
 
 interface PaymentsState {
   readonly kind: 'loading' | 'loaded' | 'error';
-  /** Paiements affichés, par date de création croissante. */
-  readonly items: readonly Payment[];
   readonly nextCursor: string | null;
   /** Échec de la première page ou d'« Afficher plus ». */
   readonly error: ApiError | null;
@@ -53,7 +52,6 @@ interface PaymentsState {
 
 const INITIAL: PaymentsState = {
   kind: 'loading',
-  items: [],
   nextCursor: null,
   error: null,
   retry: 'first',
@@ -80,6 +78,15 @@ interface Notice {
  * Minimisation : ni référence du fournisseur, ni adresse de paiement, ni auteur de l'encaissement,
  * ni identifiant de paiement n'est affiché.
  *
+ * En direct (L1-RID-04, L1-PAY-02) : la liste affichée est celle du flux `RidePaymentsFeed` que le
+ * volet alimente avec les `PAYMENT_STATUS_CHANGED` et `PAYMENT_RECEIVED` de la course
+ * (`docs/api/websocket.md`, section 3.4) et que les réponses de `listRidePayments` alimentent aussi,
+ * selon la même règle de fusion par `payment.revision` (section 2, règle 4) : un paiement reçu par
+ * message pendant la première lecture est gardé, un paiement inconnu est ajouté à sa place, un état
+ * plus ancien est ignoré, et le motif d'écart reçu par REST n'est jamais effacé par un message. Ces
+ * changements sont annoncés par le volet (zone `aria-live` du détail), pas par cette section. Un
+ * refus 401 ou 403 de la première page ferme le flux : plus aucun paiement n'est gardé ni affiché.
+ *
  * La section n'existe pas, et la route n'est pas appelée, pour un compte sans l'un des rôles de
  * `listRidePayments`. Un échec reste dans cette section : le reste du volet est déjà affiché. Le
  * message s'annonce de lui-même (`role="alert"`), sans prendre le focus.
@@ -95,6 +102,11 @@ interface Notice {
 export class RidePayments implements OnInit {
   /** Course affichée dans le volet. */
   readonly rideId = input.required<string>();
+  /**
+   * Flux des paiements de la course, alimenté par le volet avec les messages reçus. Absent : la
+   * section n'a que ses propres lectures.
+   */
+  readonly feed = input<RidePaymentsFeed | undefined>(undefined);
 
   private readonly paymentApi = inject(PaymentApi);
   private readonly auth = inject(AuthService);
@@ -104,6 +116,12 @@ export class RidePayments implements OnInit {
   private request?: Subscription;
 
   protected readonly state = signal<PaymentsState>(INITIAL);
+  private readonly ownFeed = new RidePaymentsFeed();
+  private readonly source = computed(() => this.feed() ?? this.ownFeed);
+  /** Paiements affichés, par date de création croissante, une fois la première page lue. */
+  protected readonly items = computed<readonly Payment[]>(() =>
+    this.state().kind === 'loaded' ? this.source().items() : [],
+  );
   /** Zone d'annonce de la section : chargement, puis nombre de paiements affichés. */
   protected readonly announcement = new LiveMessage<Notice>();
 
@@ -146,13 +164,16 @@ export class RidePayments implements OnInit {
       .listRidePayments(this.rideId(), { limit: RIDE_PAYMENTS_PAGE_SIZE })
       .subscribe({
         next: (page) => {
-          const items = merge([], page.items);
-          this.state.set({ ...INITIAL, kind: 'loaded', items, nextCursor: page.nextCursor });
-          this.announcement.set(this.summary(items.length));
+          // Les paiements déjà reçus par message gardent leur état s'il est plus récent (règle 4).
+          this.absorb(page.items);
+          this.state.set({ ...INITIAL, kind: 'loaded', nextCursor: page.nextCursor });
+          this.announcement.set(this.summary(this.source().items().length));
         },
         error: (failure: unknown) => {
           // Les messages reçus du serveur ne sont jamais affichés tels quels.
-          this.state.set({ ...INITIAL, kind: 'error', error: cleaned(failure) });
+          const error = cleaned(failure);
+          this.refuseAccess(error);
+          this.state.set({ ...INITIAL, kind: 'error', error });
           // Le message d'erreur s'annonce de lui-même (`role="alert"`).
           this.announcement.set(null);
         },
@@ -166,7 +187,7 @@ export class RidePayments implements OnInit {
       return;
     }
     const cursor = state.nextCursor;
-    const firstNew = state.items.length;
+    const firstNew = this.source().items().length;
     this.state.set({ ...state, error: null, loadingMore: true });
     this.announcement.set({ key: 'rides.detail.payments.loadingMore' });
     this.request?.unsubscribe();
@@ -175,16 +196,18 @@ export class RidePayments implements OnInit {
       .subscribe({
         next: (page) => {
           const latest = this.state();
-          const items = merge(latest.items, page.items);
+          this.absorb(page.items);
           const buttonHadFocus = hasFocus(this.moreButton()?.nativeElement);
-          this.state.set({ ...latest, items, nextCursor: page.nextCursor, loadingMore: false });
-          this.announcement.set(this.summary(items.length));
+          this.state.set({ ...latest, nextCursor: page.nextCursor, loadingMore: false });
+          this.announcement.set(this.summary(this.source().items().length));
           // Le bouton a disparu avec la dernière page : le focus va au premier paiement ajouté.
           if (buttonHadFocus && !page.nextCursor) {
             this.focusItem(firstNew);
           }
         },
         error: (failure: unknown) => {
+          // Refus de la page suivante : les paiements déjà lus restent affichés (comportement
+          // inchangé), seule la première page refusée ferme le flux.
           this.state.set({
             ...this.state(),
             error: cleaned(failure),
@@ -235,6 +258,20 @@ export class RidePayments implements OnInit {
       : null;
   }
 
+  /** Réponse REST fusionnée avec ce que les messages ont déjà apporté (règle 4). */
+  private absorb(page: readonly Payment[]): void {
+    for (const payment of page) {
+      this.source().apply(payment, 'rest');
+    }
+  }
+
+  /** Refus 401 ou 403 : plus aucun paiement n'est gardé, ni reçu par message ensuite. */
+  private refuseAccess(error: ApiError): void {
+    if (error.status === 401 || error.status === 403) {
+      this.source().close();
+    }
+  }
+
   private summary(count: number): Notice {
     if (count === 0) {
       return { key: 'rides.detail.payments.empty' };
@@ -257,22 +294,6 @@ export class RidePayments implements OnInit {
 /** Erreur sans les messages de champ reçus du serveur. */
 function cleaned(failure: unknown): ApiError {
   return { ...toApiError(failure), fieldErrors: [] };
-}
-
-/**
- * Paiements déjà affichés et page reçue, sans doublon (même `id`), par date de création
- * croissante : le serveur sert déjà cet ordre, le tri (stable) ne fait que le garantir.
- */
-function merge(shown: readonly Payment[], page: readonly Payment[]): Payment[] {
-  const seen = new Set(shown.map((payment) => payment.id));
-  const merged = [...shown];
-  for (const payment of page) {
-    if (!seen.has(payment.id)) {
-      seen.add(payment.id);
-      merged.push(payment);
-    }
-  }
-  return merged.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || 0);
 }
 
 function hasFocus(element: HTMLElement | undefined): boolean {

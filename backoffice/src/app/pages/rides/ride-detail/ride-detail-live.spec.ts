@@ -223,8 +223,8 @@ describe('Détail d’une course : mises à jour poussées (/topic/rides/{rideId
       const other = { ...ONGOING, id: '0193f0c2-0000-7000-8000-0000000000e2' };
 
       await push(other);
-      await push(ONGOING, 'PAYMENT_STATUS_CHANGED');
-      await push(ONGOING, 'PAYMENT_AWAITED');
+      await push(ONGOING, 'DISPATCH_OFFER');
+      await push(ONGOING, 'TYPE_INCONNU');
       realtime.push(
         {
           type: 'RIDE_STATUS_CHANGED',
@@ -400,7 +400,9 @@ describe('Détail d’une course : mises à jour poussées (/topic/rides/{rideId
 
       expect(modeNode()?.getAttribute('data-mode')).toBe('live');
       expect(text(modeNode())).toContain('En direct');
-      expect(text(modeNode())).toContain("Le statut, le chauffeur, le véhicule et l'historique");
+      expect(text(modeNode())).toContain(
+        "Le statut, le chauffeur, le véhicule, les paiements et l'historique",
+      );
     });
 
     it("l'introduction du direct ne parle pas de relecture, celle de la relecture le fait", async () => {
@@ -409,7 +411,7 @@ describe('Détail d’une course : mises à jour poussées (/topic/rides/{rideId
 
       const sentence = () => text(modeNode()?.querySelector('.mode-badge + span') ?? null);
       expect(sentence()).toBe(
-        "Le statut, le chauffeur, le véhicule et l'historique se mettent à jour dès qu'ils changent.",
+        "Le statut, le chauffeur, le véhicule, les paiements et l'historique se mettent à jour dès qu'ils changent.",
       );
       expect(sentence()).not.toMatch(/relu|relecture|secondes/i);
 

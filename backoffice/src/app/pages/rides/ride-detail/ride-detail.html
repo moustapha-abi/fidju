@@ -269,10 +269,43 @@
               <dd>{{ paymentMethodKey(current.paymentMethod) | translate }}</dd>
             </div>
           </dl>
+          <!-- État du paiement de la course (`Ride.paymentStatus`, échéance et retard) : mis à jour par les messages `PAYMENT_*`. -->
+          <dl class="recap" data-testid="ride-detail-payment-recap">
+            <div class="recap-item">
+              <dt>{{ 'rides.detail.paymentState' | translate }}</dt>
+              <dd data-testid="ride-detail-payment-state">
+                @if (current.paymentStatus; as paymentStatus) {
+                  <span [class]="'badge ' + paymentStatusClass(paymentStatus)">{{
+                    paymentStatusKey(paymentStatus) | translate
+                  }}</span>
+                } @else {
+                  {{ 'rides.detail.paymentNone' | translate }}
+                }
+              </dd>
+            </div>
+            @let overdue = paymentOverdue(current);
+            @if (current.mobilePaymentDeadlineAt || overdue) {
+              <div class="recap-item">
+                <dt>{{ 'rides.detail.paymentDeadline' | translate }}</dt>
+                <dd data-testid="ride-detail-payment-deadline">
+                  @if (current.mobilePaymentDeadlineAt; as deadline) {
+                    {{ deadline | fjDateTime }}
+                  }
+                  @if (overdue) {
+                    &ngsp;<span
+                      class="badge overdue-yes"
+                      data-testid="ride-detail-payment-overdue"
+                      >{{ 'rides.detail.paymentOverdue' | translate }}</span
+                    >
+                  }
+                </dd>
+              </div>
+            }
+          </dl>
         </section>
 
         <!-- Lus après la course : un échec des paiements reste dans sa section. -->
-        <fj-ride-payments [rideId]="rideId()" />
+        <fj-ride-payments [rideId]="rideId()" [feed]="paymentsFeed" />
 
         <section class="section" aria-labelledby="ride-detail-steps">
           <h3 class="section-title" id="ride-detail-steps">
