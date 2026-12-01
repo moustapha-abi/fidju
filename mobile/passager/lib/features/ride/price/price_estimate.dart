@@ -37,6 +37,7 @@ class PriceRequest {
 class PriceEstimate {
   /// Crée une estimation.
   const PriceEstimate({
+    this.id,
     required this.priceXof,
     required this.discountXof,
     required this.amountDueXof,
@@ -54,13 +55,23 @@ class PriceEstimate {
     if (discount > price || due != price - discount) {
       throw const FormatException('montants incohérents');
     }
-    return PriceEstimate(priceXof: price, discountXof: discount, amountDueXof: due);
+    final Object? id = json['id'];
+    return PriceEstimate(
+      id: id is String && id.isNotEmpty ? id : null,
+      priceXof: price,
+      discountXof: discount,
+      amountDueXof: due,
+    );
   }
 
   static int _amount(Object? value, {required int minimum}) {
     if (value is! int || value < minimum) throw const FormatException('montant invalide');
     return value;
   }
+
+  /// Identifiant à reprendre à la création de la course. Pour une estimation
+  /// anonyme, il n'est pas enregistré par le cœur et sera refusé (`404`).
+  final String? id;
 
   /// Tarif unique en vigueur (ADR 0007).
   final int priceXof;
@@ -92,6 +103,9 @@ enum PriceFailureKind {
 
   /// Limite de débit des appels sans compte dépassée (`429 RATE_LIMITED`).
   rateLimited,
+
+  /// Estimation demandée avec le jeton, refusée (`401`) : la session n'est plus valable.
+  unauthorized,
 
   /// Toute autre cause : délai dépassé, erreur du serveur, réponse hors contrat.
   failed,

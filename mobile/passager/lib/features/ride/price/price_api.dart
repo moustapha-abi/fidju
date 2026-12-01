@@ -16,13 +16,16 @@ class PriceApi {
 
   final ApiClient _client;
 
-  /// Demande le prix de la course [request].
-  Future<PriceEstimate> estimate(PriceRequest request) async {
+  /// Demande le prix de la course [request]. Par défaut sans compte ; avec
+  /// [authenticated], le jeton du passager est joint : seule une estimation ainsi
+  /// demandée peut être reprise par `createPassengerRide` (contrat, schéma
+  /// `PassengerRideCreate`).
+  Future<PriceEstimate> estimate(PriceRequest request, {bool authenticated = false}) async {
     try {
       final ApiResponse response = await _client.post(
         ApiOperation.createPriceEstimate.path,
         body: request.toJson(),
-        authenticated: false,
+        authenticated: authenticated,
       );
       return PriceEstimate.fromJson(response.json);
     } on NetworkUnavailable catch (e) {
@@ -33,6 +36,7 @@ class PriceApi {
       if (e.status == 422 && e.code == 'OUTSIDE_SERVICE_AREA') {
         throw const PriceFailure(PriceFailureKind.outsideZone);
       }
+      if (e.status == 401) throw const PriceFailure(PriceFailureKind.unauthorized);
       if (e.status == 429) {
         throw PriceFailure(PriceFailureKind.rateLimited, retryAfter: e.retryAfter);
       }

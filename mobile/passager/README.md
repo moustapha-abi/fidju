@@ -8,12 +8,28 @@ Deuxième écran du parcours (destination, prix et paiement, suivi), à l'adress
 
 | Sujet | Ce qui est fait |
 | --- | --- |
-| Prix | `createPriceEstimate` (`POST /api/v1/pricing/estimates`) appelée sans jeton ni `Idempotency-Key` : le cœur n'enregistre rien (ADR 0063, décision 10). Le prix est celui du cœur (tarif unique, ADR 0007), jamais calculé ni gardé sur l'appareil. Montants en `int`, francs CFA entiers, groupés par trois chiffres avec une espace insécable (`formatXofNumber`, `priceAmount` dans `app_fr.arb`). L'appel avec jeton viendra avec la commande. |
+| Prix | `createPriceEstimate` (`POST /api/v1/pricing/estimates`) appelée sans jeton ni `Idempotency-Key` : le cœur n'enregistre rien (ADR 0063, décision 10). Le prix est celui du cœur (tarif unique, ADR 0007), jamais calculé ni gardé sur l'appareil. Montants en `int`, francs CFA entiers, groupés par trois chiffres avec une espace insécable (`formatXofNumber`, `priceAmount` dans `app_fr.arb`). Au moment de commander, le prix est redemandé avec le jeton (voir plus bas). |
 | États | Chargement ; prix ; sans réseau (aucun prix, « Réessayer ») ; erreur réseau ou serveur (« Réessayer ») ; hors zone (`422 OUTSIDE_SERVICE_AREA`, « Modifier la destination ») ; limite de débit (`429`, délai de `Retry-After` en secondes quand il est connu). |
 | Mode de paiement | Wave ou espèces, aucun choisi d'avance : une intention, rien n'est débité (ADR 0009). Orange Money est affiché grisé « Bientôt », non sélectionnable et jamais envoyé au cœur : `createPassengerRide` le refuse au lot 1 (`PAYMENT_PROVIDER_NOT_AVAILABLE`). |
-| « Commander le tricycle » | **Inactif dans cette partie.** L'envoi de `createPassengerRide`, la connexion demandée à ce moment-là et la reprise sans ressaisie viennent dans la partie suivante de L1-RID-01. Tant que le prix manque ou qu'aucun mode n'est choisi, la raison est affichée sous le bouton. |
+| « Commander le tricycle » | Actif quand le prix et le mode sont là (sinon, la raison est affichée sous le bouton). Envoi décrit dans la section suivante. |
 | Non fait ici | Tracé du trajet sur la carte (le contrat fournit `route`), code promotionnel (L1-PRC-02, reportée), distance et durée. |
 
 Le départ et la destination ne passent jamais par l'adresse de l'écran : ils sont lus dans `departureProvider` et `destinationSelectionProvider`.
 
 Captures des golden tests : `docs/design/captures/2026-11-30-mobile-prix-paiement/`.
+
+## Envoi de la commande (L1-RID-01, partie mobile 4)
+
+« Commander le tricycle » envoie `createPassengerRide` (`POST /api/v1/rides`) ; code dans `lib/features/ride/order/`.
+
+| Sujet | Ce qui est fait |
+| --- | --- |
+| Connexion | Sans session, « Commander » ouvre la connexion existante (`requireSession`, retour à `/prix`) ; la session ouverte, la commande part d'elle-même, sans ressaisie, avec la clé déjà fixée. Si le passager ferme la connexion, le bouton reste actif. |
+| Estimation avec jeton | Le cœur ne reprend que l'estimation demandée avec le jeton du passager (l'identifiant d'une estimation anonyme reçoit `404`). Au moment de commander, `createPriceEstimate` est donc redemandée avec le jeton ; si le montant diffère de celui affiché, rien n'est envoyé et le passager revoit le prix. |
+| Clé d'idempotence | Une `Idempotency-Key` par tentative (`IdempotencyKey.generate`, `mobile/shared`), gardée avec l'estimation obtenue et réutilisée à chaque renvoi tant que le cœur n'a pas répondu définitivement (réseau, délai, 5xx, 429, `IDEMPOTENCY_REQUEST_IN_PROGRESS`). Une réponse définitive (course créée, 401, 409, 422, autre 4xx) clôt la tentative. Changer le trajet ou le mode donne une nouvelle tentative, donc une nouvelle clé. |
+| Double appui | Le bouton est occupé pendant l'envoi (« Envoi de votre commande… ») et le contrôleur refuse un second ordre : jamais deux courses. |
+| Sans réseau | Aucune file locale dans cette partie (la file de #396 n'est pas branchée, voir l'issue). Message « Pas de connexion », bouton « Réessayer la commande » qui renvoie la même commande avec la même clé. |
+| Erreurs | En français, dans `app_fr.arb` : sans réseau ; délai ou serveur ; trop de demandes ; `409 PASSENGER_RIDE_ALREADY_OPEN` ; `422 OUTSIDE_SERVICE_AREA` (« Modifier la destination ») ; `422 ESTIMATE_EXPIRED` ou `404` (« Recalculer le prix ») ; `422 PAYMENT_PROVIDER_NOT_AVAILABLE` ; `401` (« Se connecter ») ; autre refus. |
+| Après succès | Le mode de paiement est remis à zéro et l'app passe au suivi (`/suivi`), dans son premier état « Recherche d'un chauffeur… » (maquette `p_recherche` du prototype). Le suivi en direct (L1-RID-04) et l'annulation de la demande ne sont pas faits : aucun bouton ne les promet. La course n'est pas gardée sur l'appareil. |
+
+Captures des golden tests : `docs/design/captures/2026-12-01-mobile-commande-passager/`.

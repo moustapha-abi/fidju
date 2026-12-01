@@ -7,9 +7,10 @@ import '../destination/landmark.dart';
 import 'price_api.dart';
 import 'price_estimate.dart';
 
-/// Client d'API de l'estimation. Sans jeton : la session passager n'est pas
-/// encore branchée sur le client (partie suivante, avec la connexion à la
-/// commande) ; l'appel est donc anonyme, et le prix est le même (tarif unique).
+/// Client d'API de l'estimation affichée. Sans jeton : le prix se voit avant toute
+/// connexion (ADR 0061, décision 3) et il est le même pour tous (tarif unique).
+/// Au moment de commander, l'estimation est redemandée avec le jeton
+/// (`orderPriceApiProvider`), car seule celle-ci est reprise par le cœur.
 final Provider<PriceApi> priceApiProvider = Provider<PriceApi>((Ref ref) {
   final ApiClient client = ApiClient(config: ApiConfig.fromEnvironment());
   ref.onDispose(client.close);
@@ -66,6 +67,15 @@ enum PassengerPaymentMethod {
 
   /// Valeur du schéma `PaymentMethod` du contrat.
   final String apiValue;
+
+  /// Mode correspondant à la valeur [value] du contrat, ou `null` s'il n'est pas
+  /// proposé au passager (Orange Money, valeur inconnue).
+  static PassengerPaymentMethod? fromApi(Object? value) {
+    for (final PassengerPaymentMethod method in values) {
+      if (method.apiValue == value) return method;
+    }
+    return null;
+  }
 }
 
 /// Mode de paiement choisi : une intention, rien n'est débité (ADR 0009).
@@ -77,6 +87,10 @@ class PaymentChoiceNotifier extends Notifier<PassengerPaymentMethod?> {
 
   /// Retient [method].
   void choose(PassengerPaymentMethod method) => state = method;
+
+  /// Oublie le choix : le mode est remis à zéro une fois la commande passée,
+  /// pour que la course suivante ne parte jamais avec un mode choisi avant.
+  void reset() => state = null;
 }
 
 /// Mode de paiement choisi, `null` tant que le passager n'a pas choisi.

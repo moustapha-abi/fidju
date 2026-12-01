@@ -1,0 +1,228 @@
+import 'dart:async';
+
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/api_providers.dart';
+import '../departure/departure_state.dart';
+import '../destination/destination_providers.dart';
+import '../destination/landmark.dart';
+import '../price/price_api.dart';
+import '../price/price_estimate.dart';
+import '../price/price_providers.dart';
+import 'order_models.dart';
+import 'ride_api.dart';
+
+/// Appel `createPassengerRide`, avec le jeton du passager.
+final Provider<RideApi> rideApiProvider = Provider<RideApi>(
+  (Ref ref) => RideApi(ref.watch(apiClientProvider)),
+);
+
+/// Estimation demandée **avec** le jeton du passager au moment de commander :
+/// seule une telle estimation est reprise par `createPassengerRide` (celle que
+/// l'écran affiche avant la connexion est anonyme et n'est pas enregistrée).
+final Provider<PriceApi> orderPriceApiProvider = Provider<PriceApi>(
+  (Ref ref) => PriceApi(ref.watch(apiClientProvider)),
+);
+
+/// Générateur des clés d'idempotence, remplaçable en test.
+final Provider<String Function()> orderKeyGeneratorProvider = Provider<String Function()>(
+  (Ref ref) => IdempotencyKey.generate,
+);
+
+/// Où en est la commande.
+enum OrderPhase {
+  /// Rien n'est en cours.
+  idle,
+
+  /// « Commander » a été touché sans session : la connexion est ouverte, et la
+  /// commande part dès que la session est ouverte.
+  awaitingLogin,
+
+  /// Envoi en cours : le bouton est occupé, un second appui ne fait rien.
+  sending,
+
+  /// Échec : [OrderState.failure] dit pourquoi.
+  failed,
+
+  /// Course créée : [OrderState.ride].
+  placed,
+}
+
+/// État de la commande, tenu en mémoire seulement.
+class OrderState {
+  /// Crée un état.
+  const OrderState({this.phase = OrderPhase.idle, this.failure, this.ride});
+
+  /// Phase.
+  final OrderPhase phase;
+
+  /// Cause de l'échec, quand [phase] vaut [OrderPhase.failed].
+  final OrderFailureKind? failure;
+
+  /// Course créée, quand [phase] vaut [OrderPhase.placed].
+  final PlacedRide? ride;
+}
+
+/// Une tentative de commande : sa clé d'idempotence, générée une seule fois, et
+/// l'estimation qu'elle a obtenue. Tant qu'aucune réponse définitive n'est
+/// reçue, chaque renvoi de la même commande les réutilise.
+class _Attempt {
+  _Attempt({required this.key, required this.trip});
+
+  final String key;
+  final _Trip trip;
+
+  /// Estimation demandée avec le jeton, gardée pour que le corps de la requête
+  /// reste identique au renvoi (sinon le cœur refuse la clé : `IDEMPOTENCY_KEY_REUSED`).
+  PriceEstimate? estimate;
+}
+
+/// Le trajet et le mode choisis : deux commandes qui diffèrent d'un seul champ
+/// n'ont pas la même clé.
+typedef _Trip = ({
+  GeoPoint pickup,
+  DestinationSelection destination,
+  PassengerPaymentMethod method,
+});
+
+/// Envoi de la commande depuis l'écran « Prix et paiement ».
+///
+/// - La connexion n'est demandée qu'à « Commander » (ADR 0061, décision 3) ; la
+///   commande part d'elle-même dès que la session est ouverte, sans ressaisie.
+/// - Une `Idempotency-Key` par tentative, réutilisée à chaque renvoi tant que
+///   le cœur n'a pas répondu définitivement : jamais deux courses.
+/// - Aucune file locale dans cette partie : sans réseau, la commande n'est pas
+///   gardée, le passager la renvoie lui-même.
+class OrderController extends Notifier<OrderState> {
+  _Attempt? _attempt;
+
+  @override
+  OrderState build() {
+    ref.listen(sessionControllerProvider, (
+      AsyncValue<SessionState>? previous,
+      AsyncValue<SessionState> next,
+    ) {
+      if (state.phase == OrderPhase.awaitingLogin && next.value is SessionSignedIn) {
+        unawaited(resume());
+      }
+    });
+    return const OrderState();
+  }
+
+  _Trip? _currentTrip() {
+    final GeoPoint? pickup = ref.read(departurePointProvider);
+    final DestinationSelection? destination = ref.read(destinationSelectionProvider);
+    final PassengerPaymentMethod? method = ref.read(paymentChoiceProvider);
+    if (pickup == null || destination == null || method == null) return null;
+    return (pickup: pickup, destination: destination, method: method);
+  }
+
+  /// Commande la course. [signedIn] dit si une session est ouverte : sinon, la
+  /// tentative est préparée (sa clé est déjà fixée) et la commande attend la
+  /// connexion.
+  Future<void> order({required bool signedIn}) async {
+    if (state.phase == OrderPhase.sending) return;
+    final _Trip? trip = _currentTrip();
+    if (trip == null) return;
+    final _Attempt? known = _attempt;
+    final _Attempt attempt = known != null && known.trip == trip
+        ? known
+        : _Attempt(key: ref.read(orderKeyGeneratorProvider)(), trip: trip);
+    _attempt = attempt;
+    if (!signedIn) {
+      state = const OrderState(phase: OrderPhase.awaitingLogin);
+      return;
+    }
+    await _send(attempt);
+  }
+
+  /// Reprend la commande en attente de connexion, session ouverte.
+  Future<void> resume() async {
+    if (state.phase != OrderPhase.awaitingLogin) return;
+    await order(signedIn: true);
+  }
+
+  /// Efface l'échec affiché (le passager recalcule le prix ou change de trajet).
+  void clearFailure() {
+    if (state.phase == OrderPhase.failed) state = const OrderState();
+  }
+
+  /// Quitte le suivi : la prochaine commande repart de zéro.
+  void finish() {
+    _attempt = null;
+    state = const OrderState();
+  }
+
+  Future<void> _send(_Attempt attempt) async {
+    // Occupé avant tout `await` : un second appui trouve l'envoi déjà en cours.
+    state = const OrderState(phase: OrderPhase.sending);
+    try {
+      PriceEstimate? estimate = attempt.estimate;
+      if (estimate == null) {
+        estimate = await _estimate(attempt.trip);
+        final int? shown = ref.read(priceEstimateProvider).value?.amountDueXof;
+        if (shown != null && shown != estimate.amountDueXof) {
+          // Le prix a changé depuis l'affichage : rien n'est envoyé, le passager le revoit.
+          ref.invalidate(priceEstimateProvider);
+          throw const OrderFailure(OrderFailureKind.priceChanged);
+        }
+        attempt.estimate = estimate;
+      }
+      final String? estimateId = estimate.id;
+      if (estimateId == null) throw const OrderFailure(OrderFailureKind.failed);
+      final PlacedRide ride = await ref
+          .read(rideApiProvider)
+          .createPassengerRide(
+            idempotencyKey: attempt.key,
+            priceEstimateId: estimateId,
+            pickup: attempt.trip.pickup,
+            destination: attempt.trip.destination,
+            paymentMethod: attempt.trip.method,
+          );
+      if (!ref.mounted) return;
+      _attempt = null;
+      // Le mode est remis à zéro : la course suivante ne repart pas avec lui.
+      ref.read(paymentChoiceProvider.notifier).reset();
+      state = OrderState(phase: OrderPhase.placed, ride: ride);
+    } on OrderFailure catch (failure) {
+      if (!ref.mounted) return;
+      // Réponse définitive : la tentative est close, la suivante aura une nouvelle clé.
+      if (!failure.keepsKey) _attempt = null;
+      state = OrderState(phase: OrderPhase.failed, failure: failure.kind);
+    } on SessionChanged {
+      // La session a changé pendant l'envoi : on ne rejoue pas sous un autre compte.
+      if (!ref.mounted) return;
+      _attempt = null;
+      state = const OrderState(phase: OrderPhase.failed, failure: OrderFailureKind.sessionExpired);
+    } on Object {
+      // Cause imprévue : le bouton ne reste jamais occupé. La tentative est gardée,
+      // le renvoi reprend la même clé (le cœur rend la course déjà créée, s'il y en a une).
+      if (!ref.mounted) return;
+      state = const OrderState(phase: OrderPhase.failed, failure: OrderFailureKind.failed);
+    }
+  }
+
+  Future<PriceEstimate> _estimate(_Trip trip) async {
+    try {
+      return await ref
+          .read(orderPriceApiProvider)
+          .estimate(
+            PriceRequest(pickup: trip.pickup, dropoff: trip.destination.point),
+            authenticated: true,
+          );
+    } on PriceFailure catch (failure) {
+      throw OrderFailure(switch (failure.kind) {
+        PriceFailureKind.offline => OrderFailureKind.offline,
+        PriceFailureKind.outsideZone => OrderFailureKind.outsideZone,
+        PriceFailureKind.rateLimited => OrderFailureKind.busy,
+        PriceFailureKind.unauthorized => OrderFailureKind.sessionExpired,
+        PriceFailureKind.failed => OrderFailureKind.failed,
+      });
+    }
+  }
+}
+
+/// Commande en cours ou terminée.
+final NotifierProvider<OrderController, OrderState> orderProvider =
+    NotifierProvider<OrderController, OrderState>(OrderController.new);

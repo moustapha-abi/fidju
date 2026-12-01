@@ -1,0 +1,277 @@
+import 'dart:async';
+
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:passager/features/auth/return_location.dart';
+import 'package:passager/features/ride/order/order_controller.dart';
+import 'package:passager/features/ride/order/ride_api.dart';
+import 'package:passager/features/ride/price/price_api.dart';
+import 'package:passager/features/ride/price/price_providers.dart';
+import 'package:passager/features/ride/price/price_route.dart';
+import 'package:passager/features/ride/price/price_screen.dart';
+import 'package:passager/features/ride/tracking/searching_screen.dart';
+import 'package:passager/features/ride/tracking/tracking_route.dart';
+import 'package:passager/l10n/generated/app_localizations.dart';
+
+import '../../../support/auth_fakes.dart' show MemoryTokenStore;
+import '../destination/support.dart';
+import '../price/support.dart';
+
+/// Identifiant de l'estimation demandée avec le jeton (différent de l'anonyme).
+const String authEstimateId = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+
+/// Identifiant de la course créée.
+const String rideId = 'c0ffee00-1111-4222-8333-444455556666';
+
+/// Clés d'idempotence successives que l'app génère en test (UUID v4 valides).
+const List<String> testKeys = <String>[
+  '11111111-1111-4111-8111-111111111111',
+  '22222222-2222-4222-8222-222222222222',
+  '33333333-3333-4333-8333-333333333333',
+];
+
+/// Réponse `201` de `createPassengerRide`, au format du contrat.
+ApiResponse rideResponse({String method = 'WAVE', int due = 500}) => ApiResponse(
+  status: 201,
+  headers: const <String, String>{},
+  json: <String, Object?>{
+    'id': rideId,
+    'origin': 'APP',
+    'status': 'RECHERCHE',
+    'version': 1,
+    'revision': 1,
+    'announcedPriceXof': due,
+    'discountXof': 0,
+    'amountDueXof': due,
+    'paymentMethod': method,
+    'createdAt': '2026-12-01T10:00:00Z',
+  },
+);
+
+/// Faux cœur : rend l'estimation (anonyme ou avec jeton) et rejoue un script de
+/// réponses pour `createPassengerRide` (une réponse, une erreur à lever, ou un
+/// `Completer` pour retenir la réponse). Sans script, la course est créée.
+class OrderBackend {
+  OrderBackend({this.price = 500, this.authenticatedPrice});
+
+  /// Prix rendu à l'estimation anonyme.
+  final int price;
+
+  /// Prix rendu à l'estimation avec jeton (celui de [price] par défaut).
+  final int? authenticatedPrice;
+
+  /// Vrai : l'estimation avec jeton est rendue sans identifiant.
+  bool omitEstimateId = false;
+
+  /// Erreur à lever à l'estimation avec jeton (`null` : pas d'erreur).
+  Object? estimateFailure;
+
+  /// Réponses successives de `createPassengerRide`.
+  final List<Object> rideScript = <Object>[];
+
+  /// Appels `createPriceEstimate` reçus.
+  final List<PostedCall> estimates = <PostedCall>[];
+
+  /// Appels `createPassengerRide` reçus.
+  final List<PostedCall> rides = <PostedCall>[];
+
+  /// Estimations avec jeton.
+  List<PostedCall> get authenticatedEstimates =>
+      estimates.where((PostedCall c) => c.authenticated).toList();
+
+  /// Estimations sans jeton.
+  List<PostedCall> get anonymousEstimates =>
+      estimates.where((PostedCall c) => !c.authenticated).toList();
+
+  late final FakePriceClient client = FakePriceClient(_handle);
+
+  Future<ApiResponse> _handle(PostedCall call) async {
+    if (call.path == ApiOperation.createPassengerRide.path) {
+      rides.add(call);
+      if (rideScript.isEmpty) return rideResponse();
+      final Object next = rideScript.removeAt(0);
+      if (next is Completer<ApiResponse>) return next.future;
+      if (next is ApiResponse) return next;
+      throw next;
+    }
+    estimates.add(call);
+    final Object? failure = estimateFailure;
+    if (call.authenticated && failure != null) throw failure;
+    if (!call.authenticated) return estimateResponse(price: price);
+    final ApiResponse response = estimateResponse(
+      price: authenticatedPrice ?? price,
+      id: authEstimateId,
+    );
+    if (!omitEstimateId) return response;
+    return ApiResponse(
+      status: response.status,
+      headers: response.headers,
+      json: <String, Object?>{...(response.json! as Map<String, Object?>)}..remove('id'),
+    );
+  }
+}
+
+/// Session de test : l'état est donné, et le test peut le changer.
+class FakeSession extends SessionController {
+  FakeSession(this.initial);
+
+  final SessionState initial;
+
+  @override
+  Future<SessionState> build() async => initial;
+
+  /// Ouvre une session (comme la connexion le ferait).
+  void signIn() => state = AsyncData<SessionState>(
+    SessionSignedIn(userId: 'u-1', accessTokenExpiresAt: DateTime.utc(2026, 12, 1, 12)),
+  );
+}
+
+/// Un montage de l'app de test : routeur réduit au parcours, session simulée.
+class OrderHarness {
+  OrderHarness({
+    required this.container,
+    required this.session,
+    required this.router,
+    required this.backend,
+    required this.generatedKeys,
+  });
+
+  final ProviderContainer container;
+  final FakeSession session;
+  final GoRouter router;
+  final OrderBackend backend;
+
+  /// Clés produites par le générateur, dans l'ordre.
+  final List<String> generatedKeys;
+
+  /// Adresse courante du routeur.
+  String get location => router.routerDelegate.currentConfiguration.uri.toString();
+}
+
+/// Adresse de la connexion factice du routeur de test.
+const String fakeLoginPath = loginLocation;
+
+SessionState signedOutSession() => const SessionSignedOut();
+
+SessionState signedInSession() =>
+    SessionSignedIn(userId: 'u-1', accessTokenExpiresAt: DateTime.utc(2026, 12, 1, 12));
+
+/// Monte le parcours : prix, connexion factice, suivi. Le trajet est choisi
+/// (départ sur la carte, destination « Gare routière »), avec [method] déjà
+/// choisi si donné.
+Future<OrderHarness> pumpOrderApp(
+  WidgetTester tester, {
+  required OrderBackend backend,
+  SessionState? session,
+  PassengerPaymentMethod? method = PassengerPaymentMethod.wave,
+  double textScale = 1,
+  double height = 844,
+}) async {
+  usePhoneSurface(tester, height: height);
+  final FakeSession fakeSession = FakeSession(session ?? signedInSession());
+  final List<String> generated = <String>[];
+  final GoRouter router = GoRouter(
+    initialLocation: priceRoutePath,
+    routes: <RouteBase>[
+      GoRoute(
+        path: '/',
+        builder: (BuildContext context, GoRouterState state) =>
+            const Scaffold(body: Text('accueil')),
+      ),
+      GoRoute(path: priceRoutePath, builder: (_, _) => const PriceScreen()),
+      GoRoute(path: trackingRoutePath, builder: (_, _) => const SearchingScreen()),
+      GoRoute(
+        path: loginLocation,
+        builder: (BuildContext context, GoRouterState state) => _FakeLogin(
+          session: fakeSession,
+          returnTo: state.uri.queryParameters[loginReturnParameter],
+        ),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: <Override>[
+        priceApiProvider.overrideWithValue(PriceApi(backend.client)),
+        orderPriceApiProvider.overrideWithValue(PriceApi(backend.client)),
+        rideApiProvider.overrideWithValue(RideApi(backend.client)),
+        orderKeyGeneratorProvider.overrideWithValue(() {
+          final String key = testKeys[generated.length];
+          generated.add(key);
+          return key;
+        }),
+        sessionControllerProvider.overrideWith(() => fakeSession),
+        tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
+      ],
+      child: MaterialApp.router(
+        theme: FidjuTheme.light(),
+        locale: const Locale('fr'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        routerConfig: router,
+        builder: (BuildContext context, Widget? child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: RepaintBoundary(key: captureFrameKey, child: child!),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  final ProviderContainer container = ProviderScope.containerOf(
+    tester.element(find.byType(PriceScreen)),
+    listen: false,
+  );
+  chooseTrip(container);
+  if (method != null) container.read(paymentChoiceProvider.notifier).choose(method);
+  await tester.pumpAndSettle();
+  return OrderHarness(
+    container: container,
+    session: fakeSession,
+    router: router,
+    backend: backend,
+    generatedKeys: generated,
+  );
+}
+
+/// Connexion factice : un bouton qui ouvre la session puis revient à la route
+/// d'origine, comme `LoginScreen` (`context.go(safeReturnLocation(...))`).
+class _FakeLogin extends StatelessWidget {
+  const _FakeLogin({required this.session, required this.returnTo});
+
+  final FakeSession session;
+  final String? returnTo;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: TextButton(
+        onPressed: () {
+          session.signIn();
+          context.go(safeReturnLocation(returnTo));
+        },
+        child: const Text('Connexion de test'),
+      ),
+    ),
+  );
+}
+
+/// Touche le bouton de la barre de commande, quel que soit son libellé.
+Future<void> tapOrder(WidgetTester tester) async {
+  await tester.tap(find.descendant(
+    of: find.byKey(const ValueKey<String>('order-button')),
+    matching: find.byType(TextButton),
+  ));
+}
+
+/// Laisse passer les appels simulés et les animations, sans attendre la fin du
+/// cercle de chargement (il tourne sans fin).
+Future<void> pumpFrames(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump(const Duration(milliseconds: 400));
+}

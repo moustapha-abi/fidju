@@ -7,6 +7,8 @@ import 'features/auth/return_location.dart';
 import 'features/ride/destination/destination_screen.dart';
 import 'features/ride/price/price_route.dart';
 import 'features/ride/price/price_screen.dart';
+import 'features/ride/tracking/searching_screen.dart';
+import 'features/ride/tracking/tracking_route.dart';
 import 'home/home_screen.dart';
 
 part 'app_router.g.dart';
@@ -40,6 +42,12 @@ GoRouter appRouter(Ref ref) => createFidjuRouter(
     GoRoute(
       path: priceRoutePath,
       builder: (context, state) => const PriceScreen(),
+    ),
+    // Suivi de la course commandée : la course vient de `orderProvider`, rien
+    // ne passe par l'adresse.
+    GoRoute(
+      path: trackingRoutePath,
+      builder: (context, state) => const SearchingScreen(),
     ),
   ],
 );

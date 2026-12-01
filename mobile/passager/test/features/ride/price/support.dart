@@ -11,6 +11,7 @@ import 'package:passager/features/ride/price/price_providers.dart';
 import 'package:passager/features/ride/price/price_screen.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
+import '../../../support/auth_fakes.dart' show MemoryTokenStore;
 import '../destination/support.dart';
 
 /// Départ de test : un point de Ziguinchor.
@@ -59,12 +60,20 @@ class FakePriceClient extends ApiClient {
   }) => throw StateError('Appel interdit : GET $path');
 }
 
+/// Identifiant de l'estimation rendue par défaut.
+const String estimateId = '5f1d9f4e-6a39-4a54-9a5c-6a2f7e1c0b11';
+
 /// Réponse `201` de `createPriceEstimate`, au format du contrat.
-ApiResponse estimateResponse({int price = 500, int discount = 0, int? due}) => ApiResponse(
+ApiResponse estimateResponse({
+  int price = 500,
+  int discount = 0,
+  int? due,
+  String id = estimateId,
+}) => ApiResponse(
   status: 201,
   headers: const <String, String>{},
   json: <String, Object?>{
-    'id': '5f1d9f4e-6a39-4a54-9a5c-6a2f7e1c0b11',
+    'id': id,
     'priceXof': price,
     'currency': 'XOF',
     'fareId': '0f1e2d3c-4b5a-4968-8776-655443322110',
@@ -125,7 +134,11 @@ Future<ProviderContainer> pumpPrice(
   // Le ProviderScope possède le conteneur : il le libère quand l'arbre est démonté.
   await tester.pumpWidget(
     ProviderScope(
-      overrides: priceOverrides(client),
+      overrides: <Override>[
+        ...priceOverrides(client),
+        // Session lue au premier appui sur « Commander » : faux stockage, sans trousseau.
+        tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
+      ],
       child: MaterialApp(
         theme: FidjuTheme.light(),
         locale: const Locale('fr'),
