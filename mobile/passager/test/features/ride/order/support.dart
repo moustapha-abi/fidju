@@ -124,10 +124,19 @@ class FakeSession extends SessionController {
   @override
   Future<SessionState> build() async => initial;
 
-  /// Ouvre une session (comme la connexion le ferait).
-  void openSession() => state = AsyncData<SessionState>(
-    SessionSignedIn(userId: 'u-1', accessTokenExpiresAt: DateTime.utc(2026, 12, 1, 12)),
-  );
+  int _openings = 0;
+
+  /// Ouvre une session (comme la connexion le ferait) : de nouveaux jetons, donc
+  /// une nouvelle échéance, même si une session était déjà ouverte.
+  void openSession() {
+    _openings++;
+    state = AsyncData<SessionState>(
+      SessionSignedIn(
+        userId: 'u-1',
+        accessTokenExpiresAt: DateTime.utc(2026, 12, 1, 12).add(Duration(minutes: _openings)),
+      ),
+    );
+  }
 }
 
 /// Un montage de l'app de test : routeur réduit au parcours, session simulée.
