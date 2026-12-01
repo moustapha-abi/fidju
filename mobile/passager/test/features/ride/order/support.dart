@@ -125,7 +125,7 @@ class FakeSession extends SessionController {
   Future<SessionState> build() async => initial;
 
   /// Ouvre une session (comme la connexion le ferait).
-  void signIn() => state = AsyncData<SessionState>(
+  void openSession() => state = AsyncData<SessionState>(
     SessionSignedIn(userId: 'u-1', accessTokenExpiresAt: DateTime.utc(2026, 12, 1, 12)),
   );
 }
@@ -251,7 +251,7 @@ class _FakeLogin extends StatelessWidget {
     body: Center(
       child: TextButton(
         onPressed: () {
-          session.signIn();
+          session.openSession();
           context.go(safeReturnLocation(returnTo));
         },
         child: const Text('Connexion de test'),

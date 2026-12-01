@@ -217,7 +217,7 @@ void main() {
       final Rig r = await start(session: signedOutSession());
       await r.controller.order(signedIn: false);
 
-      r.fakeSession.signIn();
+      r.fakeSession.openSession();
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
 
@@ -230,7 +230,7 @@ void main() {
     test('une session ouverte sans commande en attente n\'envoie rien', () async {
       final Rig r = await start(session: signedOutSession());
 
-      r.fakeSession.signIn();
+      r.fakeSession.openSession();
       await Future<void>.delayed(Duration.zero);
 
       expect(r.backend.rides, isEmpty);
