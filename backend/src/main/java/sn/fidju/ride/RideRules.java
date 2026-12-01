@@ -539,6 +539,19 @@ final class RideRules {
     }
 
     /**
+     * Délai d'attente du paiement mobile atteint (message {@code PAYMENT_TIMEOUT}, {@code websocket.md}, section 3.4) :
+     * la course est {@code TERMINEE}, a une échéance ({@code mobilePaymentDeadlineAt}) et {@code now} ne la précède pas.
+     * Même condition que {@code PaymentRules.isOverdue} du module {@code payment} pour une course en paiement mobile
+     * (échéance atteinte), recopiée ici parce que le module Courses ne dépend pas du module {@code payment}. Aucun délai
+     * n'est supposé : une course sans échéance n'est jamais en retard et n'émet rien.
+     */
+    static boolean isMobilePaymentTimedOut(StoredRide ride, Instant now) {
+        return ride.status() == RideStatus.TERMINEE
+                && ride.mobilePaymentDeadlineAt() != null
+                && !now.isBefore(ride.mobilePaymentDeadlineAt());
+    }
+
+    /**
      * Corps {@code RideCompletion}, facultatif : {@code dropoff} facultatif au format {@code Place} (point obligatoire
      * s'il est donné, libellé d'au plus 200 caractères) ; {@code position} facultative au format {@code Point} ;
      * {@code occurredAt} facultatif, contrôlé dans son seul format à la lecture du corps. Un corps absent vaut un corps

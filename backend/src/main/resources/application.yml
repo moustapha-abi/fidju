@@ -275,6 +275,12 @@ fidju:
       # métier : le délai de réponse du chauffeur est le paramètre d'administration offerTimeoutSeconds. Une proposition
       # est close au plus tard un intervalle après son échéance.
       interval: ${FIDJU_DISPATCH_OFFER_EXPIRY_INTERVAL:5s}
+  ride:
+    payment-timeout:
+      # Pause entre deux recherches des échéances de paiement mobile atteintes (L1-PAY-02, message PAYMENT_TIMEOUT).
+      # Valeur technique, pas une règle métier : le délai d'attente du paiement est le paramètre d'administration
+      # mobilePaymentTimeoutSeconds, sans valeur par défaut. Le message part au plus tard un intervalle après l'échéance.
+      interval: ${FIDJU_RIDE_PAYMENT_TIMEOUT_INTERVAL:5s}
   notification:
     # Notifications push des étapes d'une course (L1-NOT-01, partie 2). Détail : backend/README.md, « Notifications push
     # des étapes ». Fournisseur : « fake » (faux fournisseur, aucun envoi, admis dans le seul profil dev ; hors dev il se replie sur aucun envoi),
