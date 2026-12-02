@@ -158,6 +158,24 @@ class RideDriverViewTests {
                 .isNull();
     }
 
+    @Test
+    void anAnonymizedRideKeepsItsDriverInTheBackOfficeView() {
+        knownDriver();
+        StoredRide base = DriverPositionRulesTests.ride(RideStatus.TERMINEE, null, SHIFT, NOW);
+        StoredRide anonymized = new StoredRide(
+                base.id(), base.origin(), base.status(), base.version(), base.revision(), base.driverId(),
+                base.vehicleId(), base.shiftId(), null, null, base.fareId(), base.announcedPriceXof(),
+                base.discountXof(), base.amountDueXof(), base.paymentMethod(), null, base.priceEstimateId(), null,
+                base.createdAt(), base.acceptedAt(), base.arrivedAt(), base.startedAt(), base.completedAt(), null,
+                null, base.passengerId(), null, NOW);
+        RideReader operator = new RideReader(UUID.randomUUID(), Set.of(Role.OPERATOR));
+
+        RideView view = RideView.of(anonymized, null, drivers.of(anonymized, operator, new HashMap<>()), operator);
+
+        assertThat(view.anonymizedAt()).isEqualTo(NOW);
+        assertThat(view.driver()).isEqualTo(new DriverSummary(DRIVER, "Awa", "Fictive"));
+    }
+
     private void knownDriver() {
         when(users.findById(DRIVER))
                 .thenReturn(Optional.of(new DirectoryUser(
