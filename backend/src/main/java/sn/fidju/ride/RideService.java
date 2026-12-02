@@ -31,6 +31,7 @@ import sn.fidju.pricing.EstimateCheck;
 import sn.fidju.pricing.FareService;
 import sn.fidju.pricing.PriceEstimates;
 import sn.fidju.ride.RideRepository.NewRideEvent;
+import sn.fidju.ride.RideViews.DriverSummary;
 import sn.fidju.ride.RideViews.RideEventPage;
 import sn.fidju.ride.RideViews.RideEventView;
 import sn.fidju.ride.RideViews.RidePage;
@@ -119,6 +120,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     private final RideRealtimeMessages realtime;
     private final ObjectMapper mapper;
     private final MobilePaymentTimeouts mobilePaymentTimeouts;
+    private final RideDrivers drivers;
 
     RideService(
             RideRepository rides,
@@ -133,7 +135,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             ApplicationEventPublisher events,
             RideRealtimeMessages realtime,
             ObjectMapper mapper,
-            MobilePaymentTimeouts mobilePaymentTimeouts) {
+            MobilePaymentTimeouts mobilePaymentTimeouts,
+            RideDrivers drivers) {
         this.rides = rides;
         this.shifts = shifts;
         this.availability = availability;
@@ -147,6 +150,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         this.realtime = realtime;
         this.mapper = mapper;
         this.mobilePaymentTimeouts = mobilePaymentTimeouts;
+        this.drivers = drivers;
     }
 
     /**
@@ -778,9 +782,10 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         boolean more = found.size() > size;
         List<StoredRide> served = more ? found.subList(0, size) : found;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();
+        Map<UUID, Optional<DriverSummary>> driverCache = new HashMap<>();
         List<RideView> items = new ArrayList<>(served.size());
         for (StoredRide ride : served) {
-            items.add(view(ride, reader, vehicles));
+            items.add(view(ride, reader, vehicles, driverCache));
         }
         String next = null;
         if (more) {
@@ -931,9 +936,10 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         boolean more = found.size() > size;
         List<StoredRide> served = more ? found.subList(0, size) : found;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();
+        Map<UUID, Optional<DriverSummary>> driverCache = new HashMap<>();
         List<RideView> items = new ArrayList<>(served.size());
         for (StoredRide ride : served) {
-            items.add(view(ride, reader, vehicles));
+            items.add(view(ride, reader, vehicles, driverCache));
         }
         String next = null;
         if (more) {
@@ -1008,11 +1014,19 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     }
 
     private RideView view(StoredRide ride, RideReader reader, Map<UUID, VehicleSummary> vehicles) {
+        return view(ride, reader, vehicles, new HashMap<>());
+    }
+
+    private RideView view(
+            StoredRide ride,
+            RideReader reader,
+            Map<UUID, VehicleSummary> vehicles,
+            Map<UUID, Optional<DriverSummary>> driverCache) {
         // Le véhicule existe toujours : clé étrangère rides_vehicle_fk, et la flotte ne supprime aucun véhicule.
         VehicleSummary vehicle = ride.vehicleId() == null
                 ? null
                 : vehicles.computeIfAbsent(ride.vehicleId(), id -> VehicleSummary.of(fleet.getVehicle(id)));
-        return RideView.of(ride, vehicle, reader);
+        return RideView.of(ride, vehicle, drivers.of(ride, reader, driverCache), reader);
     }
 
     private Instant now() {
