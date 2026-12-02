@@ -366,6 +366,7 @@ jobs:
           # Le service lance la sauvegarde complète avec l'extension.
           grep -qxF 'Environment=COMPOSE_FILE=compose.yaml:compose.sauvegarde.yaml' "$unites/fidju-sauvegarde.service"
           grep -qxF 'ExecStart=/opt/fidju/infra/recette/postgres/sauvegarde.sh complete' "$unites/fidju-sauvegarde.service"
+          grep -qxF 'ConditionFileNotEmpty=/opt/fidju/secrets/pgbackrest_cipher_pass' "$unites/fidju-sauvegarde.service"
           test -x postgres/sauvegarde.sh
 
       - name: Construire les images du cœur et du back-office

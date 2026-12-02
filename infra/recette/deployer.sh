@@ -24,7 +24,7 @@
 #      serveur (geste humain), l'extension compose.sauvegarde.yaml est chargée (conservation de
 #      FIDJU_BACKUP_RETENTION_DAYS jours, archive_timeout de 5 minutes), la stanza pgBackRest est
 #      créée si elle manque (base déjà initialisée : sans effet si elle existe) et l'archivage est
-#      contrôlé. Sans la phrase, la pile reste celle d'avant, sans sauvegarde, avec un avertissement
+#      contrôlé ; l'absence de la minuterie nocturne est signalée (sans échec). Sans la phrase, la pile reste celle d'avant, sans sauvegarde, avec un avertissement
 #      (choisir-fichiers-compose.sh) ; le déploiement n'échoue pas pour autant ;
 #   6. nettoyage des images (nettoyer-images.sh) : celles de la version en service et de
 #      /opt/fidju/infra.precedent restent sur le serveur, comparées par empreinte.
@@ -187,6 +187,13 @@ if [ "$sauvegarde_active" = 1 ]; then
   else
     log "SAUVEGARDE : ATTENTION, stanza ou archivage en échec, la base n'est pas sauvegardée. Cause : « postgres/sauvegarde.sh verifier » (runbook, section 11)."
     echo "::warning title=Sauvegardes de la recette en échec::La stanza pgBackRest n'a pas pu être créée ou l'archivage ne passe pas le contrôle. Voir infra/runbooks/sauvegarde-restauration.md, section 11."
+  fi
+  # Minuterie nocturne (geste humain, runbook section 6) : sans elle, aucune sauvegarde complète n'est
+  # prise, donc la conservation n'est pas appliquée (les anciennes sauvegardes ne sont jamais expirées).
+  # Contrôle sans root ; n'arrête pas la mise en ligne.
+  if ! { systemctl is-enabled --quiet fidju-sauvegarde.timer && systemctl is-active --quiet fidju-sauvegarde.timer; } 2>/dev/null; then
+    log "SAUVEGARDE : minuterie absente, conservation de $(valeur_env FIDJU_BACKUP_RETENTION_DAYS) jours non appliquée"
+    echo "::warning title=Minuterie de sauvegarde absente::fidju-sauvegarde.timer n'est pas activée : aucune sauvegarde nocturne, conservation non appliquée. Voir infra/runbooks/sauvegarde-restauration.md, section 6."
   fi
 fi
 

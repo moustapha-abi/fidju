@@ -6,7 +6,7 @@ Requires=docker.service
 After=docker.service
 # Sans la phrase de chiffrement, la base n'est pas configurée pour sauvegarder : l'unité est ignorée
 # (le déploiement a déjà écrit l'avertissement).
-ConditionPathExists=/opt/fidju/secrets/pgbackrest_cipher_pass
+ConditionFileNotEmpty=/opt/fidju/secrets/pgbackrest_cipher_pass
 
 [Service]
 Type=oneshot
