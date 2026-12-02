@@ -12,7 +12,7 @@ import {
   UrlTree,
 } from '@angular/router';
 
-import { shift } from '../../../testing/driver-fixtures';
+import { driver, shift } from '../../../testing/driver-fixtures';
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
 import { problem, vehicle } from '../../../testing/fleet-fixtures';
 import { routes } from '../../app.routes';
@@ -161,7 +161,9 @@ describe('Chauffeurs et services : services', () => {
         drivers &&
         services.compareDocumentPosition(drivers) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    http.expectOne((r) => r.url === DRIVERS_URL).flush({ items: [], nextCursor: null });
+    http
+      .expectOne((r) => r.url === DRIVERS_URL && r.params.get('limit') === '20')
+      .flush({ items: [], nextCursor: null });
   });
 
   describe('liste', () => {
@@ -476,6 +478,168 @@ describe('Chauffeurs et services : services', () => {
       await settle();
 
       expect(root.querySelectorAll('#shift-vehicle option')).toHaveLength(2);
+    });
+  });
+
+  describe('nom du chauffeur', () => {
+    const MODOU = driver({ id: 'chauffeur-demo-1', firstName: 'Modou', lastName: 'Démo' });
+    const AISSATOU = driver({ id: 'chauffeur-demo-3', firstName: 'Aïssatou', lastName: 'Test' });
+
+    /** Lecture des noms (pages de 100), distincte de la liste des chauffeurs (pages de 20). */
+    function nameRequests(): TestRequest[] {
+      return http.match((r) => r.url === DRIVERS_URL && r.params.get('limit') === '100');
+    }
+
+    async function renderWithShifts() {
+      await render();
+      expectVehicles().flush({ items: [V1, V2], nextCursor: null });
+      expectShifts().flush({ items: [OPEN, CLOSED], nextCursor: null });
+      await settle();
+    }
+
+    it('affiche le nom du chauffeur à la place de l’identifiant', async () => {
+      await renderWithShifts();
+      const [request] = nameRequests();
+      expect(request.request.params.keys()).toEqual(['limit']);
+      request.flush({ items: [MODOU, AISSATOU], nextCursor: null });
+      await settle();
+
+      expect(cells(0)[1]).toBe('Aïssatou Test');
+      expect(cells(1)[1]).toBe('Modou Démo');
+      expect(root.textContent).not.toContain('chauffeur-demo-1');
+      expect(root.textContent).not.toContain('chauffeur-demo-3');
+      expect(root.querySelector('#shift-drivers-error')).toBeNull();
+    });
+
+    it('garde l’identifiant d’un chauffeur absent de la liste', async () => {
+      await renderWithShifts();
+      nameRequests()[0].flush({ items: [MODOU], nextCursor: null });
+      await settle();
+
+      expect(cells(0)[1]).toBe('chauffeur-demo-3');
+      expect(cells(1)[1]).toBe('Modou Démo');
+      expect(root.querySelector('#shift-drivers-error')).toBeNull();
+    });
+
+    it('lit les chauffeurs page par page jusqu’au bout', async () => {
+      await renderWithShifts();
+      nameRequests()[0].flush({ items: [MODOU], nextCursor: 'curseur-chauffeurs-2' });
+      await settle();
+      expect(cells(0)[1]).toBe('chauffeur-demo-3');
+
+      const [second] = nameRequests();
+      expect(second.request.params.get('cursor')).toBe('curseur-chauffeurs-2');
+      second.flush({ items: [AISSATOU], nextCursor: null });
+      await settle();
+
+      expect(cells(0)[1]).toBe('Aïssatou Test');
+      expect(cells(1)[1]).toBe('Modou Démo');
+      expect(nameRequests()).toHaveLength(0);
+    });
+
+    it('ne lit ni n’affiche aucune note moyenne', async () => {
+      await renderWithShifts();
+      nameRequests()[0].flush({
+        items: [{ ...MODOU, averageRating: 4.7 }],
+        nextCursor: null,
+      });
+      await settle();
+
+      expect(cells(1)[1]).toBe('Modou Démo');
+      expect(root.querySelector('tbody')?.textContent).not.toContain('4,7');
+      expect(root.querySelector('tbody')?.textContent).not.toContain('4.7');
+    });
+
+    for (const [status, statusText] of [
+      [401, 'Unauthorized'],
+      [403, 'Forbidden'],
+      [500, 'Server Error'],
+    ] as const) {
+      it(`garde la liste des services et les identifiants si les chauffeurs répondent ${status}`, async () => {
+        await renderWithShifts();
+        nameRequests()[0].flush(problem(status, 'ERREUR'), { status, statusText });
+        await settle();
+
+        expect(rows()).toHaveLength(2);
+        expect(cells(0)[1]).toBe('chauffeur-demo-3');
+        expect(cells(1)[1]).toBe('chauffeur-demo-1');
+        expect(root.querySelector('.state-error')).toBeNull();
+        const banner = root.querySelector('#shift-drivers-error');
+        expect(banner?.getAttribute('role')).toBe('status');
+        expect(text(banner)).toContain("Les noms des chauffeurs n'ont pas pu être lus");
+      });
+    }
+
+    it('propose de se reconnecter, et non de réessayer, si les chauffeurs répondent 401', async () => {
+      await renderWithShifts();
+      nameRequests()[0].flush(problem(401, 'UNAUTHENTICATED'), {
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+      await settle();
+
+      expect(hasButton('Réessayer')).toBe(false);
+      button('Se reconnecter').click();
+      expect(auth.login).toHaveBeenCalledOnce();
+      expect(nameRequests()).toHaveLength(0);
+      expect(rows()).toHaveLength(2);
+    });
+
+    it('ne propose aucun nouvel essai si les chauffeurs répondent 403', async () => {
+      await renderWithShifts();
+      nameRequests()[0].flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      expect(hasButton('Réessayer')).toBe(false);
+      expect(hasButton('Se reconnecter')).toBe(false);
+      expect(rows()).toHaveLength(2);
+    });
+
+    it('propose de réessayer, sans reconnexion, si les chauffeurs répondent 500', async () => {
+      await renderWithShifts();
+      nameRequests()[0].flush(problem(500, 'ERREUR'), {
+        status: 500,
+        statusText: 'Server Error',
+      });
+      await settle();
+
+      expect(hasButton('Se reconnecter')).toBe(false);
+      button('Réessayer').click();
+      await settle();
+      expect(nameRequests()).toHaveLength(1);
+    });
+
+    it('garde les identifiants sur une erreur réseau et propose de réessayer', async () => {
+      await renderWithShifts();
+      nameRequests()[0].error(new ProgressEvent('error'));
+      await settle();
+
+      expect(rows()).toHaveLength(2);
+      expect(cells(1)[1]).toBe('chauffeur-demo-1');
+      expect(root.querySelector('.state-error')).toBeNull();
+
+      button('Réessayer').click();
+      await settle();
+      nameRequests()[0].flush({ items: [MODOU, AISSATOU], nextCursor: null });
+      await settle();
+
+      expect(cells(1)[1]).toBe('Modou Démo');
+      expect(root.querySelector('#shift-drivers-error')).toBeNull();
+    });
+
+    it('garde le nom des chauffeurs en ajoutant la page suivante de services', async () => {
+      await render();
+      expectVehicles().flush({ items: [V1, V2], nextCursor: null });
+      expectShifts().flush({ items: [OPEN], nextCursor: 'curseur-2' });
+      nameRequests()[0].flush({ items: [MODOU, AISSATOU], nextCursor: null });
+      await settle();
+
+      button('Afficher plus').click();
+      await settle();
+      expectShifts().flush({ items: [CLOSED], nextCursor: null });
+      await settle();
+
+      expect([cells(0)[1], cells(1)[1]]).toEqual(['Aïssatou Test', 'Modou Démo']);
     });
   });
 
