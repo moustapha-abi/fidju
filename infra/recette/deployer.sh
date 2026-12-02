@@ -88,7 +88,17 @@ fi
 
 # Fichiers compose : avec l'extension de sauvegarde si la phrase de chiffrement est posée (ADR 0074).
 # Les messages (état, avertissement) vont sur la sortie d'erreur, le choix sur la sortie standard.
-choix="$(bash "$nouveau/recette/choisir-fichiers-compose.sh" "$nouveau/recette" "$secrets_dir")"
+# Les messages du script de choix (état, annotation ::warning) sont réémis sur la sortie standard : le
+# workflow ne garde que celle-ci pour son résumé, et GitHub n'y lit les annotations que là. Ses erreurs
+# (qui arrêtent le déploiement) restent sur la sortie d'erreur.
+messages_choix="$(mktemp)"
+if ! choix="$(bash "$nouveau/recette/choisir-fichiers-compose.sh" "$nouveau/recette" "$secrets_dir" 2>"$messages_choix")"; then
+  cat "$messages_choix" >&2
+  rm -f "$messages_choix"
+  die "choix des fichiers compose impossible."
+fi
+cat "$messages_choix"
+rm -f "$messages_choix"
 sauvegarde_active=0
 [ "$choix" = "compose.yaml:compose.sauvegarde.yaml" ] && sauvegarde_active=1
 # Valeur de COMPOSE_FILE pour un dossier de pile (noms du choix préfixés du dossier).
@@ -176,7 +186,7 @@ if [ "$sauvegarde_active" = 1 ]; then
     log "SAUVEGARDE : stanza en place, archivage contrôlé. Première sauvegarde complète : minuterie nocturne, ou « postgres/sauvegarde.sh complete » (runbook, sections 5 et 6)."
   else
     log "SAUVEGARDE : ATTENTION, stanza ou archivage en échec, la base n'est pas sauvegardée. Cause : « postgres/sauvegarde.sh verifier » (runbook, section 11)."
-    echo "::warning title=Sauvegardes de la recette en échec::La stanza pgBackRest n'a pas pu être créée ou l'archivage ne passe pas le contrôle. Voir infra/runbooks/sauvegarde-restauration.md, section 11." >&2
+    echo "::warning title=Sauvegardes de la recette en échec::La stanza pgBackRest n'a pas pu être créée ou l'archivage ne passe pas le contrôle. Voir infra/runbooks/sauvegarde-restauration.md, section 11."
   fi
 fi
 
