@@ -1,0 +1,17 @@
+# Sauvegarde complète nocturne de la base de recette (ADR 0074, L1-OPS-01). Installée par un humain
+# avec installer-minuterie.sh : infra/runbooks/sauvegarde-restauration.md, section 6.
+[Unit]
+Description=Sauvegarde complète PostgreSQL FIDJU (pgBackRest)
+Requires=docker.service
+After=docker.service
+# Sans la phrase de chiffrement, la base n'est pas configurée pour sauvegarder : l'unité est ignorée
+# (le déploiement a déjà écrit l'avertissement).
+ConditionPathExists=/opt/fidju/secrets/pgbackrest_cipher_pass
+
+[Service]
+Type=oneshot
+User=deploy
+WorkingDirectory=/opt/fidju/infra/recette
+Environment=COMPOSE_FILE=compose.yaml:compose.sauvegarde.yaml
+ExecStart=/opt/fidju/infra/recette/postgres/sauvegarde.sh complete
+TimeoutStartSec=2h

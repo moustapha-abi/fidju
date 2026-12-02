@@ -9,6 +9,7 @@ on:
     paths:
       - 'infra/**'
       - '.github/workflows/infra.yml'
+      - '.github/workflows/recette.yml'
 
 permissions:
   contents: read
@@ -164,7 +165,7 @@ jobs:
       - name: Contrôler les fichiers
         run: |
           shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh \
-            infra/recette/images/*.sh infra/recette/apk/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh
+            infra/recette/images/*.sh infra/recette/apk/*.sh infra/recette/sauvegarde/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh
           # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 10 ou 14 (le mot de passe d'origine est détruit).
           grep -Eq '^\$2a\$(10|14)\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
           infra/scripts/controler-royaume-recette.sh
@@ -249,8 +250,9 @@ jobs:
                     | select(.host_ip != "127.0.0.1" and ($s != "frontal" or ((.published | tostring) | IN("80", "443") | not)))]
                    | length == 0'
 
-      # Extension de sauvegarde pgBackRest (L1-OPS-01), préparée mais non activée : les fichiers
-      # s'assemblent, la durée de conservation est obligatoire, la variante S3 exige ses réglages,
+      # Extension de sauvegarde pgBackRest (L1-OPS-01), activée en recette par le déploiement (ADR 0074) :
+      # les fichiers s'assemblent, la durée de conservation est obligatoire et vaut 29 jours dans le
+      # workflow « Recette », archive_timeout vaut 5 minutes, la variante S3 exige ses réglages,
       # l'extension ne publie aucun port et ses images portent une empreinte. Valeurs d'essai sans
       # secret : les fichiers secrets ne sont lus qu'au démarrage, ce que ce contrôle ne fait pas.
       - name: Valider l'extension de sauvegarde (pgBackRest)
@@ -261,8 +263,21 @@ jobs:
             echo "FIDJU_BACKUP_RETENTION_DAYS devrait être obligatoire." >&2
             exit 1
           fi
-          export FIDJU_BACKUP_RETENTION_DAYS=30
+          export FIDJU_BACKUP_RETENTION_DAYS=29
           docker compose "${sauvegarde[@]}" config --quiet
+          # Valeurs de l'ADR 0074 dans la configuration résolue : 29 jours et archive_timeout de 5 minutes,
+          # archivage des WAL branché sur pgBackRest.
+          docker compose "${sauvegarde[@]}" config --format json | jq -e '
+            .services.postgres as $p
+            | $p.environment.FIDJU_BACKUP_RETENTION_DAYS == "29"
+            and ($p.command | index("archive_timeout=300") != null)
+            and ($p.command | index("archive_mode=on") != null)
+            and ([$p.command[] | select(startswith("archive_command=") and contains("pgbackrest.sh archive-push"))] | length == 1)' >/dev/null
+          # Sans l'extension, la base n'archive pas (pile avant activation, ou phrase de chiffrement absente).
+          docker compose -f compose.yaml config --format json |
+            jq -e '.services.postgres.command | (index("archive_mode=on") == null) and (index("archive_timeout=300") == null)' >/dev/null
+          # La durée de 29 jours est celle que le workflow « Recette » écrit dans .env.
+          grep -Fq 'echo "FIDJU_BACKUP_RETENTION_DAYS=29"' ../../.github/workflows/recette.yml
           if docker compose "${sauvegarde[@]}" -f compose.sauvegarde-s3.yaml config --quiet 2>/dev/null; then
             echo "Les réglages S3 devraient être obligatoires avec compose.sauvegarde-s3.yaml." >&2
             exit 1
@@ -283,6 +298,75 @@ jobs:
             echo "Image sans empreinte dans compose.sauvegarde.yaml." >&2
             exit 1
           fi
+          # nettoyer-images.sh ne lit que compose.yaml : les images de l'extension doivent y figurer
+          # (même empreinte que la base), sinon une image de l'extension serait supprimée par le nettoyage.
+          docker compose -f compose.yaml config --images | sort -u > "$RUNNER_TEMP/images-base"
+          docker compose "${sauvegarde[@]}" --profile '*' config --images | sort -u > "$RUNNER_TEMP/images-extension"
+          diff "$RUNNER_TEMP/images-base" "$RUNNER_TEMP/images-extension"
+
+      # Choix des fichiers compose par le déploiement (choisir-fichiers-compose.sh), les deux issues :
+      # phrase de chiffrement absente (pile sans extension, avertissement visible, déploiement non cassé),
+      # phrase présente (extension chargée, durée de 29 jours exigée). Fichier secret factice, vide
+      # de sens, dans un dossier jetable : aucun secret réel n'est lu ni écrit.
+      - name: Contrôler l'activation des sauvegardes (avec et sans secret)
+        run: |
+          cd infra/recette
+          pile="$RUNNER_TEMP/pile-essai"
+          secrets="$RUNNER_TEMP/secrets-essai"
+          rm -rf "$pile" "$secrets"
+          mkdir -p "$pile" "$secrets"
+          cp compose.yaml compose.sauvegarde.yaml "$pile/"
+          echo 'FIDJU_BACKUP_RETENTION_DAYS=29' > "$pile/.env"
+          export FIDJU_SECRETS_DIR="$secrets" FIDJU_APK_DIR=/opt/fidju/apk
+          export FIDJU_BACKUP_RETENTION_DAYS=29
+
+          # 1. Sans secret : compose.yaml seul, avertissement, code de sortie 0.
+          choix="$(./choisir-fichiers-compose.sh "$pile" "$secrets" 2> "$RUNNER_TEMP/sans-secret.err")"
+          test "$choix" = "compose.yaml"
+          grep -q '^\[deployer\] SAUVEGARDE : NON ACTIVÉE' "$RUNNER_TEMP/sans-secret.err"
+          grep -q '^::warning title=' "$RUNNER_TEMP/sans-secret.err"
+          # Un fichier vide compte pour absent.
+          : > "$secrets/pgbackrest_cipher_pass"
+          test "$(./choisir-fichiers-compose.sh "$pile" "$secrets" 2>/dev/null)" = "compose.yaml"
+          docker compose -f compose.yaml config --quiet
+
+          # 2. Avec secret : extension chargée, état écrit, configuration résolue valide.
+          echo 'phrase-factice-de-ci' > "$secrets/pgbackrest_cipher_pass"
+          choix="$(./choisir-fichiers-compose.sh "$pile" "$secrets" 2> "$RUNNER_TEMP/avec-secret.err")"
+          test "$choix" = "compose.yaml:compose.sauvegarde.yaml"
+          grep -q '^\[deployer\] SAUVEGARDE : activée (conservation 29 jours' "$RUNNER_TEMP/avec-secret.err"
+          if grep -q '^::warning' "$RUNNER_TEMP/avec-secret.err"; then exit 1; fi
+          COMPOSE_FILE="$choix" docker compose config --quiet
+          # Le secret se monte depuis le dossier des secrets, jamais depuis le dépôt.
+          COMPOSE_FILE="$choix" docker compose config --format json |
+            jq -e --arg d "$secrets" '.secrets.pgbackrest_cipher_pass.file == ($d + "/pgbackrest_cipher_pass")' >/dev/null
+
+          # 3. Avec secret mais sans durée valide : le déploiement s'arrête.
+          for valeur in '' 'FIDJU_BACKUP_RETENTION_DAYS=' 'FIDJU_BACKUP_RETENTION_DAYS=0' 'FIDJU_BACKUP_RETENTION_DAYS=abc'; do
+            printf '%s\n' "$valeur" > "$pile/.env"
+            if ./choisir-fichiers-compose.sh "$pile" "$secrets" >/dev/null 2>&1; then
+              echo "La durée « $valeur » aurait dû être refusée." >&2
+              exit 1
+            fi
+          done
+
+          # 4. Minuterie : unités écrites avec l'heure donnée, heure obligatoire et valide, jamais d'heure par défaut.
+          unites="$RUNNER_TEMP/unites-essai"
+          rm -rf "$unites"
+          FIDJU_UNITES="$unites" sauvegarde/installer-minuterie.sh --essai 03:00
+          grep -qxF 'OnCalendar=*-*-* 03:00:00 UTC' "$unites/fidju-sauvegarde.timer"
+          if grep -q '@HEURE@' "$unites/fidju-sauvegarde.timer"; then exit 1; fi
+          systemd-analyze calendar "$(sed -n 's/^OnCalendar=//p' "$unites/fidju-sauvegarde.timer")" >/dev/null
+          for heure in '' '24:00' '3:00' '03:60' 'minuit'; do
+            if FIDJU_UNITES="$unites" sauvegarde/installer-minuterie.sh --essai "$heure" >/dev/null 2>&1; then
+              echo "L'heure « $heure » aurait dû être refusée." >&2
+              exit 1
+            fi
+          done
+          # Le service lance la sauvegarde complète avec l'extension.
+          grep -qxF 'Environment=COMPOSE_FILE=compose.yaml:compose.sauvegarde.yaml' "$unites/fidju-sauvegarde.service"
+          grep -qxF 'ExecStart=/opt/fidju/infra/recette/postgres/sauvegarde.sh complete' "$unites/fidju-sauvegarde.service"
+          test -x postgres/sauvegarde.sh
 
       - name: Construire les images du cœur et du back-office
         run: |
