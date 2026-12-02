@@ -4,9 +4,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -133,10 +134,17 @@ public class RealtimePublisher {
         Instant sentAt = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         for (Delivery delivery : deliveries) {
             RealtimeMessage message = new RealtimeMessage(type, messageId, sentAt, delivery.data());
-            Map<String, Object> headers = Map.of(RealtimeAudience.HEADER, delivery.audience().name());
             for (String destination : delivery.destinations()) {
                 try {
-                    messaging.convertAndSend(destination, message, headers);
+                    // Un accesseur d'en-têtes joint aux en-têtes passés : SimpMessagingTemplate transforme une Map
+                    // simple en en-têtes NATIFS STOMP (écrits dans la trame envoyée au client, et invisibles pour
+                    // message.getHeaders().get(...)). Ici l'en-tête est un en-tête de message (non natif) : le courtier
+                    // le recopie (copyHeadersIfAbsent) dans le message de chaque abonné, et il n'est jamais écrit
+                    // dans la trame. Un accesseur par envoi : il reste modifiable et est complété par le modèle.
+                    SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+                    accessor.setHeader(RealtimeAudience.HEADER, delivery.audience().name());
+                    accessor.setLeaveMutable(true);
+                    messaging.convertAndSend(destination, message, accessor.getMessageHeaders());
                 } catch (RuntimeException e) {
                     LOG.warn("Message {} {} non publié sur {} : {}.", type, messageId, destination,
                             e.getClass().getSimpleName());

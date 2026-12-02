@@ -20,7 +20,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.mockito.invocation.Invocation;
+import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.messaging.support.NativeMessageHeaderAccessor;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -155,9 +157,9 @@ class RealtimePublisherTests {
         assertThat(calls.get(0)[0]).isEqualTo(DESTINATION);
         assertThat(calls.get(1)[0]).isEqualTo("/topic/autre");
         assertThat(calls.get(2)[0]).isEqualTo("/topic/autre");
-        assertThat(calls.get(0)[2]).isEqualTo(Map.of(RealtimeAudience.HEADER, "BACK_OFFICE"));
-        assertThat(calls.get(1)[2]).isEqualTo(Map.of(RealtimeAudience.HEADER, "BACK_OFFICE"));
-        assertThat(calls.get(2)[2]).isEqualTo(Map.of(RealtimeAudience.HEADER, "PASSENGER"));
+        assertCategoryHeader(calls.get(0)[2], "BACK_OFFICE");
+        assertCategoryHeader(calls.get(1)[2], "BACK_OFFICE");
+        assertCategoryHeader(calls.get(2)[2], "PASSENGER");
         RealtimeMessage backOffice = (RealtimeMessage) calls.get(0)[1];
         RealtimeMessage onOther = (RealtimeMessage) calls.get(1)[1];
         RealtimeMessage passenger = (RealtimeMessage) calls.get(2)[1];
@@ -168,6 +170,18 @@ class RealtimePublisherTests {
         assertThat(passenger.sentAt()).isEqualTo(backOffice.sentAt());
         assertThat(backOffice.data()).isEqualTo(Map.of("vue", "bo"));
         assertThat(passenger.data()).isEqualTo(Map.of("vue", "passager"));
+    }
+
+    /**
+     * L'en-tête de catégorie est un en-tête de message Spring, jamais un en-tête natif STOMP : SimpMessagingTemplate
+     * écrit en natif toute Map simple, et l'en-tête serait alors envoyé au client et illisible par le filtre.
+     */
+    private static void assertCategoryHeader(Object headers, String audience) {
+        MessageHeaders messageHeaders = (MessageHeaders) headers;
+        assertThat(messageHeaders.get(RealtimeAudience.HEADER)).isEqualTo(audience);
+        Object nativeHeaders = messageHeaders.get(NativeMessageHeaderAccessor.NATIVE_HEADERS);
+        assertThat(nativeHeaders instanceof Map<?, ?> natives && natives.containsKey(RealtimeAudience.HEADER))
+                .isFalse();
     }
 
     @Test

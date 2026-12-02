@@ -67,6 +67,9 @@ import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
+import org.springframework.messaging.MessageHeaders;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
 import sn.fidju.shared.RealtimeAudience;
 
 /**
@@ -734,6 +737,7 @@ class FleetRidesWebSocketIntegrationTests {
         UUID ride = insertAppRide(passenger, "ACCEPTEE");
         Inbox onBackOffice = subscribedInbox("SUPPORT", statusOf(ride));
         Inbox onPassenger = subscribedPassengerInbox(passenger, statusOf(ride));
+        Inbox onFleet = subscribedInbox("OPERATOR");
 
         as(operator, "OPERATOR", post("/api/v1/rides/" + ride + "/cancel")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -766,6 +770,10 @@ class FleetRidesWebSocketIntegrationTests {
         assertThat(viewed.get("data").get("ride")).isEqualTo(getRideAsPassenger(ride, passenger));
         assertThat(backOffice.get("data").get("ride")).isEqualTo(getRide(ride));
         assertThat(onPassenger.frames.stream().map(Frame::body)).noneMatch(body -> body.contains(shift.toString()));
+        // L'en-tête interne de catégorie n'est jamais écrit dans une trame.
+        assertThat(onPassenger.leaks).isEmpty();
+        assertThat(onBackOffice.leaks).isEmpty();
+        assertThat(onFleet.leaks).isEmpty();
     }
 
     /**
@@ -1024,6 +1032,14 @@ class FleetRidesWebSocketIntegrationTests {
                 .content("{\"dropoff\":{\"point\":{\"lat\":0.3,\"lng\":0.6},\"label\":\"Lieu fictif\"}}"));
     }
 
+    /** En-têtes de message (non natifs) de la catégorie, comme le publieur : une Map simple deviendrait native. */
+    private static MessageHeaders audienceHeaders(RealtimeAudience audience) {
+        SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+        accessor.setHeader(RealtimeAudience.HEADER, audience.name());
+        accessor.setLeaveMutable(true);
+        return accessor.getMessageHeaders();
+    }
+
     private static String statusOf(UUID ride) {
         return "/topic/rides/" + ride + "/status";
     }
@@ -1224,11 +1240,9 @@ class FleetRidesWebSocketIntegrationTests {
     private void awaitSubscribed(Inbox inbox, String destination) {
         // Le statut d'une course ne remet un message qu'à la catégorie de l'abonné (websocket.md, section 3.4) : le
         // témoin part dans chaque vue, celle de la session abonnée le reçoit.
-        Map<String, Object> backOfficeView = Map.of(RealtimeAudience.HEADER, RealtimeAudience.BACK_OFFICE.name());
-        Map<String, Object> passengerView = Map.of(RealtimeAudience.HEADER, RealtimeAudience.PASSENGER.name());
         await().atMost(WAIT).pollInterval(Duration.ofMillis(200)).until(() -> {
-            broker.convertAndSend(destination, Map.of("type", PROBE), backOfficeView);
-            broker.convertAndSend(destination, Map.of("type", PROBE), passengerView);
+            broker.convertAndSend(destination, Map.of("type", PROBE), audienceHeaders(RealtimeAudience.BACK_OFFICE));
+            broker.convertAndSend(destination, Map.of("type", PROBE), audienceHeaders(RealtimeAudience.PASSENGER));
             Frame frame = inbox.frames.poll(100, TimeUnit.MILLISECONDS);
             return frame != null && frame.body().contains(PROBE);
         });
@@ -1357,6 +1371,9 @@ class FleetRidesWebSocketIntegrationTests {
 
         final BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
 
+        /** Destinations des trames reçues qui portaient l'en-tête interne de catégorie (ne doit jamais arriver). */
+        final List<String> leaks = new java.util.concurrent.CopyOnWriteArrayList<>();
+
         @Override
         public Type getPayloadType(StompHeaders headers) {
             return byte[].class;
@@ -1364,6 +1381,9 @@ class FleetRidesWebSocketIntegrationTests {
 
         @Override
         public void handleFrame(StompHeaders headers, Object payload) {
+            if (headers.containsKey(RealtimeAudience.HEADER)) {
+                leaks.add(headers.getDestination());
+            }
             frames.add(new Frame(headers, new String((byte[]) payload, UTF_8)));
         }
 
