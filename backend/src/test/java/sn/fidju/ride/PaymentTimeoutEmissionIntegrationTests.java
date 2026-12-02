@@ -2,6 +2,7 @@ package sn.fidju.ride;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
@@ -149,7 +150,7 @@ class PaymentTimeoutEmissionIntegrationTests {
         UUID ride = insert("WAVE", "TERMINEE", "+1 hour");
 
         assertThat(schedule.emitDue()).isZero();
-        verify(broker, never()).convertAndSend(eq(FLEET_RIDES), any(Object.class));
+        verify(broker, never()).convertAndSend(eq(FLEET_RIDES), any(Object.class), anyMap());
 
         jdbc.update("UPDATE fidju.rides SET mobile_payment_deadline_at = now() - interval '1 second' WHERE id = ?", ride);
         assertThat(schedule.emitDue()).isEqualTo(1);
@@ -163,7 +164,7 @@ class PaymentTimeoutEmissionIntegrationTests {
 
         assertThat(schedule.emitDue()).isZero();
 
-        verify(broker, never()).convertAndSend(eq(FLEET_RIDES), any(Object.class));
+        verify(broker, never()).convertAndSend(eq(FLEET_RIDES), any(Object.class), anyMap());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.ride_payment_timeouts", Integer.class)).isZero();
     }
 
@@ -175,7 +176,7 @@ class PaymentTimeoutEmissionIntegrationTests {
 
         assertThat(schedule.emitDue()).isZero();
 
-        verify(broker, never()).convertAndSend(eq("/topic/rides/" + ride + "/status"), any(Object.class));
+        verify(broker, never()).convertAndSend(eq("/topic/rides/" + ride + "/status"), any(Object.class), anyMap());
         assertThat(markers(ride)).isZero();
     }
 
@@ -241,7 +242,7 @@ class PaymentTimeoutEmissionIntegrationTests {
             single("/topic/rides/" + ride + "/status", ride);
             assertThat(markers(ride)).isEqualTo(1);
         }
-        verify(broker, times(due.size())).convertAndSend(eq(FLEET_RIDES), any(Object.class));
+        verify(broker, times(due.size())).convertAndSend(eq(FLEET_RIDES), any(Object.class), anyMap());
     }
 
     @Test
@@ -273,7 +274,7 @@ class PaymentTimeoutEmissionIntegrationTests {
         assertThat(restarted.emitDue()).isZero();
 
         single(FLEET_RIDES, missed);
-        verify(broker, times(1)).convertAndSend(eq(FLEET_RIDES), any(Object.class));
+        verify(broker, times(1)).convertAndSend(eq(FLEET_RIDES), any(Object.class), anyMap());
         assertThat(markers(emitted)).isEqualTo(1);
         assertThat(markers(missed)).isEqualTo(1);
     }
@@ -324,7 +325,7 @@ class PaymentTimeoutEmissionIntegrationTests {
     /** Le seul message {@code PAYMENT_TIMEOUT} envoyé sur la destination pour la course. */
     private RealtimeMessage single(String destination, UUID ride) {
         ArgumentCaptor<Object> sent = ArgumentCaptor.forClass(Object.class);
-        verify(broker, org.mockito.Mockito.atLeast(0)).convertAndSend(eq(destination), sent.capture());
+        verify(broker, org.mockito.Mockito.atLeast(0)).convertAndSend(eq(destination), sent.capture(), anyMap());
         List<RealtimeMessage> forRide = sent.getAllValues().stream()
                 .map(RealtimeMessage.class::cast)
                 .filter(message -> message.data() instanceof RideRealtimeMessages.PaymentTimeoutData data

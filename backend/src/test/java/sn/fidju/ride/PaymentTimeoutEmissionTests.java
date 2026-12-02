@@ -3,6 +3,7 @@ package sn.fidju.ride;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -64,7 +65,7 @@ class PaymentTimeoutEmissionTests {
         TransactionSynchronizationManager.initSynchronization();
         try {
             assertThat(emission.emitNext(Set.of())).isTrue();
-            verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+            verify(messaging, never()).convertAndSend(anyString(), any(Object.class), anyMap());
             complete(true);
         } finally {
             clearSynchronization();
@@ -72,9 +73,12 @@ class PaymentTimeoutEmissionTests {
 
         ArgumentCaptor<Object> onFleet = ArgumentCaptor.forClass(Object.class);
         ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
-        verify(messaging, times(1)).convertAndSend(eq("/topic/fleet/rides"), onFleet.capture());
-        verify(messaging, times(1)).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
-        RealtimeMessage message = (RealtimeMessage) onStatus.getValue();
+        verify(messaging, times(1)).convertAndSend(eq("/topic/fleet/rides"), onFleet.capture(), anyMap());
+        // Une vue par catégorie sur le statut de la course : back-office d'abord, puis passager (même message).
+        verify(messaging, times(2))
+                .convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture(), anyMap());
+        RealtimeMessage message = (RealtimeMessage) onStatus.getAllValues().get(0);
+        assertThat(((RealtimeMessage) onStatus.getAllValues().get(1)).messageId()).isEqualTo(message.messageId());
         assertThat(message).isEqualTo(onFleet.getValue());
         assertThat(message.type()).isEqualTo("PAYMENT_TIMEOUT");
         RideRealtimeMessages.PaymentTimeoutData data = (RideRealtimeMessages.PaymentTimeoutData) message.data();
@@ -105,7 +109,7 @@ class PaymentTimeoutEmissionTests {
         }
 
         ArgumentCaptor<Object> sent = ArgumentCaptor.forClass(Object.class);
-        verify(messaging).convertAndSend(eq("/topic/fleet/rides"), sent.capture());
+        verify(messaging).convertAndSend(eq("/topic/fleet/rides"), sent.capture(), anyMap());
         RideRealtimeMessages.PaymentTimeoutData data =
                 (RideRealtimeMessages.PaymentTimeoutData) ((RealtimeMessage) sent.getValue()).data();
         assertThat(data.lastPaymentStatus()).isNull();
