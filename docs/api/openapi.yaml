@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.19.2
+  version: 3.19.3
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -7853,7 +7853,8 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Point'
             - type: 'null'
-          description: Position au déclenchement, dernière position connue pour une tablette silencieuse, ou dernière position hors service reçue pour une circulation hors service (alerte visible de `FLEET_MANAGER` seulement). Pour `OUT_OF_ZONE`, premier point de sortie du service, jamais complété ni remplacé par les points suivants (ADR 0063, décisions 1 et 2).
+          description: >-
+            Position au déclenchement, dernière position reçue pendant le service en cours pour une tablette silencieuse, ou dernière position hors service reçue pour une circulation hors service (alerte visible de `FLEET_MANAGER` seulement). Pour `TABLET_SILENT`, position lue à la création de l'alerte : la position en service rattachée à ce service, la plus récente par heure de mesure, avec son heure de mesure dans `positionRecordedAt` ; jamais la position d'un service précédent, qui peut être celle d'un autre chauffeur ; `position` et `positionRecordedAt` valent `null` si le service en cours n'a encore reçu aucune position (décision du product owner titulaire du 6 novembre 2026, ADR 0047, décision 2 ; détail dans `websocket.md`, section 3.3). Pour `OUT_OF_ZONE`, premier point de sortie du service, jamais complété ni remplacé par les points suivants (ADR 0063, décisions 1 et 2).
         positionRecordedAt:
           type: [string, 'null']
           format: date-time

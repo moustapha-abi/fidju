@@ -188,6 +188,100 @@ class RideRealtimeMessagesTests {
     }
 
     @Test
+    void aPaymentReceivedIsPushedAfterTheCommitOnTheRideStatusOnlyWithThePaidRide() {
+        StoredRide ride = paid(PaymentMethod.CASH);
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.paymentReceived(ride, cashPayment(ride));
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+        complete(true);
+
+        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
+        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
+        verify(messaging, never()).convertAndSend(eq("/topic/fleet/rides"), any(Object.class));
+        RealtimeMessage message = (RealtimeMessage) onStatus.getValue();
+        assertThat(message.type()).isEqualTo("PAYMENT_RECEIVED");
+        RideRealtimeMessages.PaymentReceivedData data = (RideRealtimeMessages.PaymentReceivedData) message.data();
+        assertThat(data.rideId()).isEqualTo(ride.id());
+        assertThat(data.revision()).isEqualTo(ride.revision());
+        assertThat(data.receiptAvailable()).isTrue();
+        assertThat(data.payment().method()).isEqualTo("CASH");
+        assertThat(data.payment().status()).isEqualTo("SUCCEEDED");
+        assertThat(data.payment().revision()).isEqualTo(1L);
+        assertThat(data.ride().status()).isEqualTo(RideStatus.PAYEE);
+        assertThat(data.ride().revision()).isEqualTo(data.revision());
+        assertThat(data.ride().paymentStatus()).isEqualTo("SUCCEEDED");
+        assertThat(data.ride().finalPriceXof()).isEqualTo(500L);
+        assertThat(data.ride().paidAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void aPaymentReceivedCarriesNeitherTheDiscrepancyReasonNorACheckoutUrl() throws Exception {
+        StoredRide ride = paid(PaymentMethod.CASH);
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.paymentReceived(ride, cashPayment(ride));
+        complete(true);
+
+        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
+        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
+        String json = new com.fasterxml.jackson.databind.ObjectMapper()
+                .findAndRegisterModules()
+                .writeValueAsString(((RealtimeMessage) onStatus.getValue()).data());
+        assertThat(json).doesNotContain("discrepancyReason").doesNotContain("checkoutUrl");
+        assertThat(json).contains("\"receiptAvailable\":true").contains("\"providerReference\":null");
+    }
+
+    @Test
+    void nothingIsPushedForAPaymentReceivedWhenTheTransactionIsRolledBack() {
+        StoredRide ride = paid(PaymentMethod.WAVE);
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.paymentReceived(ride, cashPayment(ride));
+        complete(false);
+
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+    }
+
+    @Test
+    void thePaymentHandedToTheRideModuleLogsNoProviderReferenceFailureReasonOrAccount() {
+        StoredRide ride = paid(PaymentMethod.CASH);
+        RidePaymentUpdates.PaymentMessage full = new RidePaymentUpdates.PaymentMessage(
+                UUID.fromString("0190d0a0-0000-7000-8000-0000000007d3"), ride.id(), "WAVE", "SUCCEEDED", 2L, 500L,
+                500L, 500L, 0L, 0L, "REF-FICTIVE-FOURNISSEUR", null, "RAISON-FICTIVE-ECHEC",
+                new RidePaymentUpdates.PaymentMessage.Author(ACTOR, "DRIVER", "NOM-FICTIF"), NOW, NOW);
+        RidePaymentUpdates.SucceededPayment succeeded =
+                new RidePaymentUpdates.SucceededPayment(full.id(), 500L, ACTOR, NOW, full);
+
+        String logged = full + " " + full.recordedBy() + " " + succeeded;
+
+        assertThat(logged)
+                .contains("amountXof=500")
+                .contains("revision=2")
+                .contains("role=DRIVER")
+                .doesNotContain("providerReference")
+                .doesNotContain("REF-FICTIVE-FOURNISSEUR")
+                .doesNotContain("failureReason")
+                .doesNotContain("RAISON-FICTIVE-ECHEC")
+                .doesNotContain("userId")
+                .doesNotContain(ACTOR.toString())
+                .doesNotContain("NOM-FICTIF");
+    }
+
+    @Test
+    void thePaymentReceivedLogsNeitherPlacesNorCustomer() {
+        StoredRide ride = paid(PaymentMethod.CASH);
+        TransactionSynchronizationManager.initSynchronization();
+        messages.paymentReceived(ride, cashPayment(ride));
+        complete(true);
+
+        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
+        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
+        String logged = ((RealtimeMessage) onStatus.getValue()).data().toString();
+        assertThat(logged).contains("amountXof=500").doesNotContain(CUSTOMER_PHONE).doesNotContain(CUSTOMER_NAME);
+    }
+
+    @Test
     void thePaymentAwaitedLogsNeitherPlacesNorCustomer() {
         StoredRide base = terminated(PaymentMethod.WAVE, 500L, 0L, 500L, NOW.plusSeconds(600));
         StoredRide ride = new StoredRide(
@@ -226,6 +320,32 @@ class RideRealtimeMessagesTests {
                 base.shiftId(), base.pickup(), base.dropoff(), base.fareId(), announced, discount, due, method,
                 base.customer(), base.priceEstimateId(), base.driverNote(), base.createdAt(), base.acceptedAt(),
                 base.arrivedAt(), base.startedAt(), NOW, null, null, base.passengerId(), deadline, null);
+    }
+
+    /** Course {@code PAYEE} à l'état où {@code RideService#applySucceededPayment} l'écrit. */
+    private static StoredRide paid(PaymentMethod method) {
+        StoredRide finished = terminated(method, 500L, 0L, 500L, null);
+        return finished.paid(UUID.fromString("0190d0a0-0000-7000-8000-0000000007d3"), 500L, NOW);
+    }
+
+    private static RidePaymentUpdates.PaymentMessage cashPayment(StoredRide ride) {
+        return new RidePaymentUpdates.PaymentMessage(
+                UUID.fromString("0190d0a0-0000-7000-8000-0000000007d3"),
+                ride.id(),
+                "CASH",
+                "SUCCEEDED",
+                1L,
+                500L,
+                500L,
+                500L,
+                0L,
+                0L,
+                null,
+                null,
+                null,
+                new RidePaymentUpdates.PaymentMessage.Author(ACTOR, "DRIVER", null),
+                NOW,
+                NOW);
     }
 
     private static RideStatusChanged transition(StoredRide ride) {

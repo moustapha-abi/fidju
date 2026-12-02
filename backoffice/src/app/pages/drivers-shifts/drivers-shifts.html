@@ -142,6 +142,22 @@
       <p>{{ (filtered() ? 'shifts.emptyFiltered' : 'shifts.empty') | translate }}</p>
     </div>
   } @else {
+    @if (driversFailure(); as driversFailure) {
+      <div class="vehicles-error drivers-error">
+        <p class="field-error" id="shift-drivers-error" role="status">
+          {{ 'shifts.driversError' | translate }}
+        </p>
+        @if (driversFailure.status === 401) {
+          <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else if (driversFailure.status !== 403) {
+          <button type="button" class="btn btn-secondary btn-small" (click)="loadDrivers()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
+      </div>
+    }
     <div
       class="table-scroll"
       tabindex="0"
@@ -170,7 +186,13 @@
           @for (shift of shifts().items; track shift.id) {
             <tr>
               <th scope="row" class="strong">{{ shift.startedAt | fjDateTime }}</th>
-              <td class="mono driver-id">{{ shift.driverId }}</td>
+              <td>
+                @if (driverName(shift); as name) {
+                  <span class="strong">{{ name }}</span>
+                } @else {
+                  <span class="mono driver-id">{{ shift.driverId }}</span>
+                }
+              </td>
               <td>
                 <span class="strong">{{ shift.vehicle.plateNumber }}</span>
                 @if (shift.vehicle.fleetNumber) {

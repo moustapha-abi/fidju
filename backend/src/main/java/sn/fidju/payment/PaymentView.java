@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
 import java.util.UUID;
+import sn.fidju.ride.RidePaymentUpdates;
 
 /**
  * Schéma {@code Payment} du contrat. Champs sans source dans cette partie : {@code refundedAmountXof} et
@@ -82,7 +83,7 @@ record PaymentView(
      * Paiement de {@code data.payment} des messages du sujet de la course ({@code /topic/rides/{rideId}/status} :
      * {@code PAYMENT_RECEIVED}, {@code PAYMENT_STATUS_CHANGED}, {@code docs/api/websocket.md}, section 3.4) : jamais de
      * motif d'écart ni lien de paiement (clés {@code discrepancyReason} et {@code checkoutUrl} absentes), quel que soit
-     * l'abonné. Aucun message n'est encore publié ; leur futur émetteur part de cette forme.
+     * l'abonné. {@code PAYMENT_RECEIVED} la publie ({@link #toMessage()}) ; {@code PAYMENT_STATUS_CHANGED} partira de cette forme.
      */
     static PaymentView forRideTopic(StoredPayment payment) {
         return of(payment, false, false);
@@ -124,6 +125,34 @@ record PaymentView(
                                 null),
                 payment.createdAt(),
                 payment.completedAt());
+    }
+
+    /**
+     * Cette vue pour le module Courses ({@link RidePaymentUpdates.PaymentMessage}) : mêmes champs et mêmes valeurs
+     * qu'écrits dans {@code data.payment} ; aucun type de ce module ne traverse la frontière. À appeler sur la forme
+     * {@link #forRideTopic} : le motif d'écart et le lien ne sont jamais copiés.
+     */
+    RidePaymentUpdates.PaymentMessage toMessage() {
+        return new RidePaymentUpdates.PaymentMessage(
+                id,
+                rideId,
+                method.name(),
+                status.name(),
+                revision,
+                amountXof,
+                announcedPriceXof,
+                amountDueXof,
+                refundedAmountXof,
+                pendingRefundAmountXof,
+                providerReference,
+                expiresAt,
+                failureReason,
+                recordedBy == null
+                        ? null
+                        : new RidePaymentUpdates.PaymentMessage.Author(
+                                recordedBy.userId(), recordedBy.role(), recordedBy.displayName()),
+                createdAt,
+                completedAt);
     }
 
     @Override
