@@ -74,11 +74,10 @@ class PaymentTimeoutEmissionTests {
         ArgumentCaptor<Object> onFleet = ArgumentCaptor.forClass(Object.class);
         ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
         verify(messaging, times(1)).convertAndSend(eq("/topic/fleet/rides"), onFleet.capture(), anyMap());
-        // Une vue par catégorie sur le statut de la course : back-office d'abord, puis passager (même message).
-        verify(messaging, times(2))
+        // Course saisie par l'opérateur, sans compte passager : seule la vue du back-office part sur le statut.
+        verify(messaging, times(1))
                 .convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture(), anyMap());
-        RealtimeMessage message = (RealtimeMessage) onStatus.getAllValues().get(0);
-        assertThat(((RealtimeMessage) onStatus.getAllValues().get(1)).messageId()).isEqualTo(message.messageId());
+        RealtimeMessage message = (RealtimeMessage) onStatus.getValue();
         assertThat(message).isEqualTo(onFleet.getValue());
         assertThat(message.type()).isEqualTo("PAYMENT_TIMEOUT");
         RideRealtimeMessages.PaymentTimeoutData data = (RideRealtimeMessages.PaymentTimeoutData) message.data();
