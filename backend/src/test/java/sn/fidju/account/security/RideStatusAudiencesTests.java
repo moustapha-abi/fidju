@@ -99,6 +99,20 @@ class RideStatusAudiencesTests {
         audiences.forget(null);
     }
 
+    /** Même identifiant d'abonnement enregistré deux fois, puis retiré : plus rien n'est remis à cet abonnement. */
+    @Test
+    void aSubscriptionRegisteredTwiceThenUnregisteredReceivesNothing() {
+        audiences.register("a", "0", RealtimeAudience.PASSENGER);
+        audiences.register("a", "0", RealtimeAudience.PASSENGER);
+        assertThat(outbound.preSend(message("a", "0", DESTINATION, "PASSENGER"), CHANNEL)).isNotNull();
+
+        audiences.unregister("a", "0");
+
+        assertThat(outbound.preSend(message("a", "0", DESTINATION, "PASSENGER"), CHANNEL)).isNull();
+        assertThat(outbound.preSend(message("a", "0", DESTINATION, "BACK_OFFICE"), CHANNEL)).isNull();
+        assertThat(audiences.sessionsTracked()).isZero();
+    }
+
     /** Fermeture quelle qu'en soit la cause (perte de connexion comprise) : l'entrée de la session disparaît. */
     @Test
     void aClosedSessionIsForgotten() {

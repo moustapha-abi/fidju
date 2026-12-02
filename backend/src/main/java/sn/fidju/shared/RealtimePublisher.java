@@ -146,7 +146,8 @@ public class RealtimePublisher {
                     accessor.setLeaveMutable(true);
                     messaging.convertAndSend(destination, message, accessor.getMessageHeaders());
                 } catch (RuntimeException e) {
-                    LOG.warn("Message {} {} non publié sur {} : {}.", type, messageId, destination,
+                    // Pas de destination : elle contient l'identifiant de la course.
+                    LOG.warn("Message {} {} non publié (vue {}) : {}.", type, messageId, delivery.audience(),
                             e.getClass().getSimpleName());
                 }
             }
