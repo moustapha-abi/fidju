@@ -729,8 +729,9 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      * l'heure du geste sur la tablette ; événement {@link RideStatusChanged} publié. Une course inconnue ou qui n'est pas
      * {@code TERMINEE} n'est pas modifiée.
      *
-     * <p>Hors de cette partie : messages WebSocket ({@code PAYMENT_RECEIVED}, {@code RIDE_STATUS_CHANGED}), qui
-     * n'existent encore pour aucune transition ; l'événement suffit à leurs futurs émetteurs.
+     * <p>Messages WebSocket, envoyés après validation de la transaction : {@code PAYMENT_RECEIVED} ({@link
+     * RideRealtimeMessages#paymentReceived}), puis {@code RIDE_STATUS_CHANGED} vers {@code PAYEE}, à la même révision
+     * de course. Une course qui n'est pas {@code TERMINEE} n'en émet aucun.
      */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -748,6 +749,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         Instant now = now();
         StoredRide paid = finished.paid(payment.paymentId(), payment.amountXof(), now);
         rides.updateStatus(finished, paid);
+        // PAYMENT_RECEIVED avant RIDE_STATUS_CHANGED vers PAYEE, même révision de course (websocket.md, section 3.4).
+        realtime.paymentReceived(paid, payment.message());
         RideStatusChanged.Actor actor = payment.recordedByDriverId() == null
                 ? null
                 : new RideStatusChanged.Actor(payment.recordedByDriverId(), Role.DRIVER);
