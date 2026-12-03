@@ -29,12 +29,13 @@ abstract interface class FirstLaunchMarker {
 /// lancement ; l'effacement sera refait au lancement suivant (le passager devra
 /// se reconnecter : côté sûr, jamais une session héritée).
 class FirstLaunchTokenStore implements TokenStore {
-  FirstLaunchTokenStore({required TokenStore inner, required FirstLaunchMarker marker})
-    : _inner = inner,
-      _marker = marker;
+  FirstLaunchTokenStore({required this.inner, required this.marker});
 
-  final TokenStore _inner;
-  final FirstLaunchMarker _marker;
+  /// Magasin protégé (stockage sécurisé).
+  final TokenStore inner;
+
+  /// Marqueur de premier lancement.
+  final FirstLaunchMarker marker;
   Future<void>? _ready;
 
   Future<void> _ensureReady() {
@@ -47,11 +48,11 @@ class FirstLaunchTokenStore implements TokenStore {
   }
 
   Future<void> _prepare() async {
-    if (await _marker.isSet()) return;
-    await _inner.clear();
-    await _inner.clearLastUserId();
+    if (await marker.isSet()) return;
+    await inner.clear();
+    await inner.clearLastUserId();
     try {
-      await _marker.set();
+      await marker.set();
     } on Object {
       // Marqueur non posé : l'effacement sera refait au prochain lancement.
     }
@@ -60,30 +61,30 @@ class FirstLaunchTokenStore implements TokenStore {
   @override
   Future<SessionTokens?> read() async {
     await _ensureReady();
-    return _inner.read();
+    return inner.read();
   }
 
   @override
   Future<void> write(SessionTokens tokens) async {
     await _ensureReady();
-    return _inner.write(tokens);
+    return inner.write(tokens);
   }
 
   @override
   Future<void> clear() async {
     await _ensureReady();
-    return _inner.clear();
+    return inner.clear();
   }
 
   @override
   Future<String?> readLastUserId() async {
     await _ensureReady();
-    return _inner.readLastUserId();
+    return inner.readLastUserId();
   }
 
   @override
   Future<void> clearLastUserId() async {
     await _ensureReady();
-    return _inner.clearLastUserId();
+    return inner.clearLastUserId();
   }
 }
