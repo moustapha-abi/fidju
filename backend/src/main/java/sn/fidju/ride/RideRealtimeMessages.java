@@ -1,6 +1,7 @@
 package sn.fidju.ride;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -89,10 +90,18 @@ class RideRealtimeMessages {
 
     private final RealtimePublisher publisher;
     private final FleetService fleet;
+    private final RideDrivers drivers;
 
-    RideRealtimeMessages(RealtimePublisher publisher, FleetService fleet) {
+    RideRealtimeMessages(RealtimePublisher publisher, FleetService fleet, RideDrivers drivers) {
         this.publisher = publisher;
         this.fleet = fleet;
+        this.drivers = drivers;
+    }
+
+    /** Vue du back-office de {@code ride}, chauffeur compris (un seul message pour tous les abonnés du back-office). */
+    private RideView backOfficeView(StoredRide ride, VehicleSummary vehicle) {
+        RideReader audience = RideReader.FLEET_RIDES_AUDIENCE;
+        return RideView.of(ride, vehicle, drivers.of(ride, audience, new HashMap<>()), audience);
     }
 
     /** Destination STOMP du statut de la course {@code rideId}. */
@@ -116,7 +125,7 @@ class RideRealtimeMessages {
         // Le véhicule existe toujours : clé étrangère rides_vehicle_fk, et la flotte ne supprime aucun véhicule.
         VehicleSummary vehicle =
                 ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
-        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
+        RideView view = backOfficeView(ride, vehicle);
         RideStatusChangedData data = new RideStatusChangedData(
                 event.rideId(),
                 event.version(),
@@ -141,7 +150,7 @@ class RideRealtimeMessages {
     void updated(StoredRide ride, List<String> changes) {
         VehicleSummary vehicle =
                 ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
-        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
+        RideView view = backOfficeView(ride, vehicle);
         publisher.publishAfterCommit(
                 destinations(ride.id()),
                 RIDE_UPDATED,
@@ -159,7 +168,7 @@ class RideRealtimeMessages {
     void paymentTimeout(StoredRide ride, String lastPaymentStatus) {
         VehicleSummary vehicle =
                 ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
-        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
+        RideView view = backOfficeView(ride, vehicle);
         publisher.publishAfterCommit(
                 destinations(ride.id()),
                 PAYMENT_TIMEOUT,
@@ -184,7 +193,7 @@ class RideRealtimeMessages {
     void paymentAwaited(StoredRide ride) {
         VehicleSummary vehicle =
                 ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
-        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
+        RideView view = backOfficeView(ride, vehicle);
         publisher.publishAfterCommit(
                 List.of(statusDestination(ride.id())),
                 PAYMENT_AWAITED,
@@ -210,7 +219,7 @@ class RideRealtimeMessages {
     void paymentReceived(StoredRide ride, RidePaymentUpdates.PaymentMessage payment) {
         VehicleSummary vehicle =
                 ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
-        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
+        RideView view = backOfficeView(ride, vehicle);
         publisher.publishAfterCommit(
                 List.of(statusDestination(ride.id())),
                 PAYMENT_RECEIVED,
