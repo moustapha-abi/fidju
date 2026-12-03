@@ -4,10 +4,18 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'api_providers.dart';
+
 /// Nom du fichier marqueur, dans le dossier « Application Support » de l'app :
 /// supprimé avec l'app à la désinstallation, jamais purgé par le système, hors
 /// du trousseau iOS. Le contenu « 1 » est une version de format, sans donnée
 /// personnelle.
+///
+/// Le marqueur dépend de l'exclusion des sauvegardes : ce dossier est exclu de la
+/// sauvegarde iCloud par `ios/Runner/AppDelegate.swift` (`isExcludedFromBackup`)
+/// et, sur Android, par `allowBackup="false"` et les règles d'extraction. Une
+/// restauration ne ramène donc pas le marqueur et demande une reconnexion. Ne pas
+/// retirer ces exclusions sans revoir L1-ACC-04 (ADR 0066).
 const String firstLaunchMarkerFileName = 'fidju_first_launch.v1';
 
 /// [FirstLaunchMarker] sous forme d'un petit fichier (ADR 0066, L1-ACC-04).
@@ -48,4 +56,12 @@ final passengerFirstLaunchOverrides = [
       marker: ref.watch(firstLaunchMarkerProvider),
     ),
   ),
+];
+
+/// Surcharges de la session de l'app passager, sans les configurations lues dans
+/// l'environnement : session Keycloak puis contrôle du premier lancement. Liste
+/// commune à `main.dart` et au test de branchement.
+List<Override> passengerSessionAndFirstLaunchOverrides() => [
+  ...passengerSessionOverrides,
+  ...passengerFirstLaunchOverrides,
 ];

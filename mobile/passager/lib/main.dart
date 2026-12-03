@@ -18,8 +18,7 @@ void main() {
       overrides: [
         apiConfigProvider.overrideWithValue(api),
         keycloakConfigProvider.overrideWithValue(keycloak),
-        ...passengerSessionOverrides,
-        ...passengerFirstLaunchOverrides,
+        ...passengerSessionAndFirstLaunchOverrides(),
       ],
       child: const PassagerApp(),
     ),

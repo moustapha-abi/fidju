@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/core/first_launch.dart';
 
@@ -26,6 +28,22 @@ void main() {
 
     final File file = File('${dir.path}${Platform.pathSeparator}$firstLaunchMarkerFileName');
     expect(file.readAsStringSync(), '1');
+  });
+
+  test('les surcharges de l’app branchent le contrôle du premier lancement', () {
+    final ProviderContainer container = ProviderContainer(
+      overrides: passengerSessionAndFirstLaunchOverrides(),
+    );
+    addTearDown(container.dispose);
+
+    expect(container.read(tokenStoreProvider), isA<FirstLaunchTokenStore>());
+  });
+
+  test('main.dart utilise la liste de surcharges testée', () {
+    expect(
+      File('lib/main.dart').readAsStringSync(),
+      contains('passengerSessionAndFirstLaunchOverrides()'),
+    );
   });
 
   test('pose le marqueur même si le dossier n’existe pas encore', () async {
