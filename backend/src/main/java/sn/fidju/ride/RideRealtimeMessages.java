@@ -2,6 +2,7 @@ package sn.fidju.ride;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.BiFunction;
@@ -97,10 +98,18 @@ class RideRealtimeMessages {
 
     private final RealtimePublisher publisher;
     private final FleetService fleet;
+    private final RideDrivers drivers;
 
-    RideRealtimeMessages(RealtimePublisher publisher, FleetService fleet) {
+    RideRealtimeMessages(RealtimePublisher publisher, FleetService fleet, RideDrivers drivers) {
         this.publisher = publisher;
         this.fleet = fleet;
+        this.drivers = drivers;
+    }
+
+    /** Vue du back-office de {@code ride}, chauffeur compris (un seul message pour tous les abonnés du back-office). */
+    private RideView backOfficeView(StoredRide ride, VehicleSummary vehicle) {
+        RideReader audience = RideReader.FLEET_RIDES_AUDIENCE;
+        return RideView.of(ride, vehicle, drivers.of(ride, audience, new HashMap<>()), audience);
     }
 
     /** Destination STOMP du statut de la course {@code rideId}. */
@@ -136,7 +145,7 @@ class RideRealtimeMessages {
         deliveries.add(new Delivery(
                 RealtimeAudience.BACK_OFFICE,
                 staffDestinations,
-                data.apply(RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE), RealtimeAudience.BACK_OFFICE)));
+                data.apply(backOfficeView(ride, vehicle), RealtimeAudience.BACK_OFFICE)));
         if (ride.passengerId() != null) {
             RideView passengerView = RideView.of(ride, vehicle, RideReader.passengerOf(ride.passengerId()));
             deliveries.add(new Delivery(

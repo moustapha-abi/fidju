@@ -30,7 +30,7 @@ class OperatorCustomerPhoneQueryTests {
     @BeforeEach
     void setUp() {
         repository = mock(RideRepository.class);
-        queries = new RideUnpaidQueries(repository, mock(FleetService.class), new ObjectMapper());
+        queries = new RideUnpaidQueries(repository, mock(FleetService.class), new ObjectMapper(), mock(RideDrivers.class));
     }
 
     @Test

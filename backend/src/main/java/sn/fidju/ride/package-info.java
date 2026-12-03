@@ -90,6 +90,10 @@
  * ({@code RidePaymentUpdates.PaymentMessage}, sans motif d'écart ni lien de paiement). Une course qui n'est pas
  * {@code TERMINEE} n'émet rien.
  *
+ * <p>Chauffeur de la course (L1-RID-04, partie cœur) : {@code Ride.driver} ({@code id}, {@code firstName}, {@code lastName}) est
+ * servi dans les vues du back-office seulement ({@link sn.fidju.account.UserDirectory}, lu par {@code RideDrivers}) ; ni
+ * numéro à appeler ni note ; {@code null} pour le passager, le chauffeur, une course sans chauffeur ou un chauffeur inconnu.
+ *
  * <p>Pas encore : annulation de la course par le passager ({@code cancelRide} en rôle {@code PASSENGER},
  * suite de L1-RID-01), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_STATUS_CHANGED}, vues du passager et du chauffeur

@@ -121,7 +121,7 @@ class OperatorDispatchRulesTests {
         RideView view = RideView.of(accepted, null, new RideReader(UUID.randomUUID(), Set.of(Role.OPERATOR)));
         assertThat(view.acceptedAt()).isEqualTo(NOW);
         assertThat(view.shiftId()).isEqualTo(SHIFT);
-        // Ni chauffeur ni note (ADR 0033) dans la vue servie.
+        // Vue construite sans chauffeur résolu : driver à null (le chauffeur est servi par RideDrivers).
         assertThat(view.driver()).isNull();
     }
 

@@ -51,7 +51,8 @@ class PaymentTimeoutEmissionTests {
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final PaymentTimeoutEmission emission = new PaymentTimeoutEmission(
             rides,
-            new RideRealtimeMessages(TestRealtimePublishers.of(messaging, clock), mock(FleetService.class)),
+            new RideRealtimeMessages(
+                    TestRealtimePublishers.of(messaging, clock), mock(FleetService.class), mock(RideDrivers.class)),
             lastStatuses,
             clock);
 

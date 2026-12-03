@@ -52,7 +52,9 @@ class RideRealtimeMessagesTests {
 
     private final SimpMessagingTemplate messaging = mock(SimpMessagingTemplate.class);
     private final RideRealtimeMessages messages = new RideRealtimeMessages(
-            TestRealtimePublishers.of(messaging, Clock.fixed(NOW, ZoneOffset.UTC)), mock(FleetService.class));
+            TestRealtimePublishers.of(messaging, Clock.fixed(NOW, ZoneOffset.UTC)),
+            mock(FleetService.class),
+            mock(RideDrivers.class));
 
     @AfterEach
     void closeSynchronization() {
