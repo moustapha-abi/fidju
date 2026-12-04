@@ -37,12 +37,18 @@ import sn.fidju.shared.PhoneNumber;
  * {@link OtpSendException}) ne sont jamais mémorisés : la transaction est annulée et un renvoi est traité de nouveau.
  *
  * <p><b>Temps de réponse</b> : un numéro de chauffeur ou du back-office ne reçoit aucun SMS, ce qui rendrait sa réponse
- * plus rapide que celle d'un passager. Si {@link OtpProperties#minResponseTime()} est renseigné, une demande traitée (ou
- * refusée par le fournisseur) dure au moins ce temps, quel que soit le numéro, compté depuis le début de la requête.
+ * plus rapide que celle d'un passager. Si {@link OtpProperties#minResponseTime()} est renseigné, une demande traitée, refusée
+ * par le fournisseur ou refusée pour une raison propre au numéro ({@link OtpException} : {@code OTP_RESEND_TOO_SOON},
+ * {@code OTP_LOCKED}, {@code RATE_LIMITED} par numéro ou global) dure au moins ce temps, quel que soit le numéro, compté
+ * depuis le début de la requête. Sans cela, deux appels concurrents de clés différentes pour un même numéro se
+ * distingueraient : le refus {@code 429 OTP_RESEND_TOO_SOON} arrive aussitôt pour le personnel (transaction déjà validée)
+ * mais après l'attente du verrou de {@code otp_phone_states}, tenu pendant l'envoi du SMS, pour un passager. Cette attente
+ * est bornée par {@code read-timeout} et {@code read-timeout} + 1 s ≤ {@code min-response-time} ({@link
+ * OtpResponseTimeCheck}), donc les deux cas durent {@code min-response-time}. Les refus ne sont toujours pas mémorisés.
  * L'attente a lieu après la validation de la transaction (aucune connexion PostgreSQL tenue), sous un marqueur en
  * mémoire ({@link AccountIdempotency.Hold}) consulté avant la réponse mémorisée : un appel concurrent de même clé reçoit
  * {@code 409 IDEMPOTENCY_REQUEST_IN_PROGRESS} pendant ce temps, passager ou non. Un rejeu servi depuis
- * la mémoire, un {@code 409} et un {@code 429} n'attendent pas. Sans valeur, aucune attente.
+ * la mémoire, un {@code 409} et le {@code 429 RATE_LIMITED} par adresse (filtre, indépendant du rôle) n'attendent pas. Sans valeur, aucune attente.
  *
  * <p>Jamais le code ni le numéro complet dans un journal ou un message d'erreur ; les erreurs sont rendues par
  * {@link AccountProblemHandler}.
@@ -99,7 +105,9 @@ class OtpRequestController {
                     hold.due();
                 }
                 return created;
-            } catch (OtpSendException e) {
+            } catch (OtpSendException | OtpException e) {
+                // Refus du fournisseur ou refus propre au numéro (délai de renvoi, blocage, limites par numéro et
+                // globale) : même attente qu'une réponse servie, mais rien n'est mémorisé.
                 if (hold != null) {
                     hold.due();
                 }
