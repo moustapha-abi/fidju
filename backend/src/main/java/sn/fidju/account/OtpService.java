@@ -55,8 +55,14 @@ import sn.fidju.shared.PhoneNumber;
  *
  * <p><b>Journaux</b> : jamais le code ni son empreinte ; le numéro seulement masqué.
  *
- * <p>Hors de cette partie (partie 3) : création du compte Keycloak et jetons, routes HTTP, idempotence, limites par
- * adresse IP et globale, demande enregistrée sans SMS pour un numéro de chauffeur ou du back-office.
+ * <p><b>Numéro de chauffeur ou du back-office</b> (ADR 0010) : la demande est enregistrée comme une vraie (code
+ * généré et haché, essais, expiration, délai avant renvoi, remplacement, blocage) mais aucun SMS ne part ; la limite
+ * globale de SMS et la politique d'envoi la comptent comme un envoi, pour que rien ne révèle le rôle du numéro.
+ *
+ * <p>Limite globale de SMS : {@link OtpSmsBudget}, paramètres {@code global-sms-*} ({@link OtpProperties}).
+ *
+ * <p>Hors du service : la route {@code requestOtp}, son idempotence et la limite par adresse IP (contrôleur et
+ * sécurité) ; la création du compte Keycloak et les jetons de {@code verifyOtp} (partie 3).
  */
 @Service
 @Transactional(rollbackFor = Exception.class, noRollbackFor = OtpException.class)
@@ -73,6 +79,8 @@ public class OtpService {
     private final Clock clock;
     private final OtpProperties properties;
     private final OtpSender sender;
+    private final StaffUserRepository staff;
+    private final OtpSmsBudget smsBudget;
     private final OtpCodes codes = new OtpCodes(new SecureRandom());
 
     OtpService(
@@ -81,13 +89,25 @@ public class OtpService {
             IdGenerator ids,
             Clock clock,
             OtpProperties properties,
-            OtpSender sender) {
+            OtpSender sender,
+            StaffUserRepository staff,
+            OtpSmsBudget smsBudget) {
         this.requests = requests;
         this.states = states;
         this.ids = ids;
         this.clock = clock;
         this.properties = properties;
         this.sender = sender;
+        this.staff = staff;
+        this.smsBudget = smsBudget;
+    }
+
+    /**
+     * Propriétés de la limite globale de SMS qui manquent (noms complets) ; vide si elle est configurée. La route
+     * {@code requestOtp} reste fermée tant que la liste n'est pas vide.
+     */
+    public List<String> missingLimitSettings() {
+        return properties.missingGlobalSmsSettings();
     }
 
     /**
@@ -111,6 +131,16 @@ public class OtpService {
         rejectIfLocked(state, now);
         rejectIfTooManyRequests(phone, now);
         rejectIfTooSoon(phone, now);
+        // Limite globale de SMS de la plateforme (contrat, tag account) : après les refus propres au numéro. Comptée
+        // aussi pour un numéro de chauffeur ou du back-office, dont aucun SMS ne part : l'épuisement de la limite ne doit
+        // pas révéler le rôle du numéro.
+        smsBudget.tryAcquire().ifPresent(remaining -> {
+            throw OtpException.retryLater(
+                    OtpErrorCode.RATE_LIMITED, "Trop de demandes de code : réessayer plus tard.", remaining);
+        });
+        // Numéro de chauffeur ou du back-office (ADR 0010) : la demande est enregistrée comme une vraie, sans SMS. La
+        // lecture se fait pour tout numéro, au même endroit, pour que le travail ne dépende pas du résultat.
+        boolean smsRecipient = !staff.staffPhoneNumberExists(phone);
         // Politique d'envoi des SMS réels (liste fermée, plafond quotidien : ADR 0062, décision 4) : avant tout code. Un
         // refus lève la même exception qu'un échec du fournisseur et annule la transaction, donc aucun code n'est créé.
         sender.authorize(phone);
@@ -128,8 +158,12 @@ public class OtpService {
                 truncate(now.plus(properties.validity())));
         requests.saveAndFlush(created);
 
-        sender.sendLoginCode(phone, new LoginCode(code), language);
-        log.info("Code de connexion émis pour {} (demande {}).", phone.masked(), created.getId());
+        if (smsRecipient) {
+            sender.sendLoginCode(phone, new LoginCode(code), language);
+            log.info("Code de connexion émis pour {} (demande {}).", phone.masked(), created.getId());
+        } else {
+            log.info("Demande de code enregistrée sans envoi pour {} (demande {}).", phone.masked(), created.getId());
+        }
 
         Instant resendAvailableAt =
                 properties.resendDelay() == null ? now : truncate(now.plus(properties.resendDelay()));

@@ -29,12 +29,21 @@ fidju:
       per-ip-window: ${FIDJU_ANONYMOUS_LANDMARKS_PER_IP_WINDOW:1m}
       global-limit: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_LIMIT:300}
       global-window: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_WINDOW:1m}
+    # requestOtp : mêmes VALEURS D'ESSAI, pas des valeurs décidées (par adresse ; la limite globale de SMS est plus bas).
+    request-otp:
+      per-ip-limit: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT:30}
+      per-ip-window: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW:1m}
   notification:
     push:
       # Faux fournisseur push sur le poste du développeur : aucune notification n'est envoyée. Hors du profil dev, « fake » se
       # replie sur aucun envoi (seule la configuration des tests l'admet par une propriété qui leur est réservée).
       provider: ${FIDJU_NOTIFICATION_PUSH_PROVIDER:fake}
   account:
+    otp:
+      # VALEURS D'ESSAI pour le poste du développeur, pas des valeurs décidées : limite globale de SMS de code (question 10
+      # du contrat). Aucune valeur hors du profil dev : sans elles, requestOtp reste fermée.
+      global-sms-limit: ${FIDJU_ACCOUNT_OTP_GLOBAL_SMS_LIMIT:300}
+      global-sms-window: ${FIDJU_ACCOUNT_OTP_GLOBAL_SMS_WINDOW:1h}
     keycloak-admin:
       # Faux fournisseur en mémoire sur le poste du développeur : aucun compte n'est créé dans Keycloak.
       provider: ${FIDJU_KC_ADMIN_PROVIDER:fake}

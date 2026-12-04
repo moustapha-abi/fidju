@@ -1,6 +1,7 @@
 package sn.fidju.account.security;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -53,6 +54,7 @@ final class AnonymousRateLimiter {
     private final int globalLimit;
     private final long globalWindowMillis;
     private final ConcurrentHashMap<String, Counter> byAddress = new ConcurrentHashMap<>();
+    /** Compteur global ; {@code null} pour un limiteur par adresse seulement ({@link #perAddressOnly}). */
     private final Counter global;
     private final AtomicLong purges = new AtomicLong();
     private long nextPurgeMillis;
@@ -72,10 +74,29 @@ final class AnonymousRateLimiter {
         this.nextPurgeMillis = now + perIpWindowMillis;
     }
 
+    private AnonymousRateLimiter(Clock clock, int perIpLimit, Duration perIpWindow) {
+        this.clock = clock;
+        this.perIpLimit = perIpLimit;
+        this.perIpWindowMillis = perIpWindow.toMillis();
+        this.globalLimit = 0;
+        this.globalWindowMillis = 0;
+        this.global = null;
+        this.nextPurgeMillis = clock.millis() + perIpWindowMillis;
+    }
+
+    /**
+     * Limiteur par adresse seulement, sans compteur global : mêmes règles de table bornée, de purge et de clé d'adresse
+     * que {@link #AnonymousRateLimiter(Clock, AnonymousAccessProperties.Limits)}. Sert à {@code requestOtp}, dont la
+     * limite globale compte les SMS envoyés et non les appels ({@code OtpSmsBudget}).
+     */
+    static AnonymousRateLimiter perAddressOnly(Clock clock, int perIpLimit, Duration perIpWindow) {
+        return new AnonymousRateLimiter(clock, perIpLimit, perIpWindow);
+    }
+
     /** Compte un appel venant de {@code remoteAddress} et dit s'il est admis. */
     Decision tryAcquire(String remoteAddress) {
         long now = clock.millis();
-        long globalRetry = global.peek(now, globalLimit, globalWindowMillis);
+        long globalRetry = global == null ? 0 : global.peek(now, globalLimit, globalWindowMillis);
         if (globalRetry > 0) {
             return Decision.refusedFor(globalRetry);
         }
@@ -95,6 +116,9 @@ final class AnonymousRateLimiter {
         });
         if (retryMillis[0] > 0) {
             return Decision.refusedFor(retryMillis[0]);
+        }
+        if (global == null) {
+            return Decision.ADMITTED;
         }
         globalRetry = global.acquire(now, globalLimit, globalWindowMillis);
         return globalRetry > 0 ? Decision.refusedFor(globalRetry) : Decision.ADMITTED;

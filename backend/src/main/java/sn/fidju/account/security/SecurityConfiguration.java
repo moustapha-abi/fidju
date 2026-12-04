@@ -47,6 +47,7 @@ import org.springframework.security.oauth2.server.resource.web.DefaultBearerToke
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
+import sn.fidju.account.OtpService;
 import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
 import sn.fidju.fleet.TabletDirectory;
@@ -69,6 +70,9 @@ import sn.fidju.fleet.TabletDirectory;
  *       ({@code createPriceEstimate}) et {@code GET /api/v1/places/landmarks} ({@code listLandmarks}) sont en plus
  *       ouverts <strong>sans jeton</strong> (ADR 0061, décision 3), à ces seuls chemins exacts, sous la limite de débit
  *       de {@link AnonymousAccessFilter} ; une autre route reste refusée sans jeton (ADR 0063, décision 8) ;
+ *   <li>{@code POST /api/v1/auth/otp/requests} ({@code requestOtp}, route publique) : ouverte sans jeton, à ce seul
+ *       chemin exact, sous la limite par adresse IP de {@link OtpRequestAccessFilter} ; fermée ({@code 401}) tant que
+ *       cette limite et la limite globale de SMS ne sont pas configurées ; {@code verifyOtp} n'est pas ouverte ;
  *   <li>{@code /api/v1/zones/**} : en plus, en {@code GET}, l'un des rôles de lecture des zones (tous sauf
  *       {@code TABLET}) ; avec toute autre méthode, {@code FLEET_MANAGER} ou {@code ADMIN} ; vérifiés par le filtre de la
  *       même façon ;
@@ -165,7 +169,11 @@ import sn.fidju.fleet.TabletDirectory;
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties({FidjuSecurityProperties.class, AnonymousAccessProperties.class})
+@EnableConfigurationProperties({
+    FidjuSecurityProperties.class,
+    AnonymousAccessProperties.class,
+    OtpRequestAccessProperties.class
+})
 class SecurityConfiguration {
 
     static final String DEV_PROFILE = "dev";
@@ -481,7 +489,8 @@ class SecurityConfiguration {
             ClientRolePolicy policy,
             TabletEntryControls tabletEntryControls,
             UserDirectory userDirectory,
-            AnonymousAccess anonymousAccess)
+            AnonymousAccess anonymousAccess,
+            OtpRequestAccess otpRequestAccess)
             throws Exception {
         // Refus par défaut de TABLET : la règle générale de /api/** ne l'admet pas (voir la classe).
         String[] contractRolesExceptTablet = Arrays.stream(Role.values())
@@ -504,6 +513,10 @@ class SecurityConfiguration {
                         // Comptes : refus au filtre, avant toute lecture de l'en-tête Idempotency-Key ou du corps
                         // (même principe que C57).
                         .requestMatchers(USER_ADMIN_PATHS).hasRole(Role.ADMIN.name())
+                        // requestOtp (x-roles [], security [] : route publique, tag account) : chemin exact et méthode du
+                        // contrat seulement, sous la limite par adresse de OtpRequestAccessFilter (fermée sans valeur
+                        // configurée) ; verifyOtp n'est pas ouverte ici.
+                        .requestMatchers(HttpMethod.POST, OtpRequestAccessFilter.PATH).permitAll()
                         // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps (même principe que C57).
                         // createPriceEstimate (ADR 0061, décision 3) : aussi sans jeton, au chemin exact seulement,
@@ -634,6 +647,9 @@ class SecurityConfiguration {
                 // il ne s'applique qu'à une requête restée sans authentification.
                 .addFilterAfter(
                         new AnonymousAccessFilter(anonymousAccess, problemResponses), CallingTabletFilter.class)
+                // requestOtp : limite par adresse IP, route fermée tant que ses limites ne sont pas configurées.
+                .addFilterAfter(
+                        new OtpRequestAccessFilter(otpRequestAccess, problemResponses), AnonymousAccessFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -658,6 +674,15 @@ class SecurityConfiguration {
     @Bean
     AnonymousAccess anonymousAccess(AnonymousAccessProperties properties, Clock clock) {
         return new AnonymousAccess(properties, clock);
+    }
+
+    /**
+     * Limite par adresse IP de {@code requestOtp} ; la limite globale de SMS est celle du service du code SMS
+     * ({@link OtpService#missingLimitSettings}). Route fermée si l'une des deux n'est pas configurée.
+     */
+    @Bean
+    OtpRequestAccess otpRequestAccess(OtpRequestAccessProperties properties, Clock clock, OtpService otp) {
+        return new OtpRequestAccess(properties, clock, otp::missingLimitSettings);
     }
 
     /**

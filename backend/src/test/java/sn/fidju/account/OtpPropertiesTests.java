@@ -27,6 +27,35 @@ class OtpPropertiesTests {
     }
 
     @Test
+    void globalSmsLimitAndMinimumResponseTimeHaveNoDefaultValue() {
+        OtpProperties properties = bind(Map.of());
+
+        assertThat(properties.globalSmsLimit()).isNull();
+        assertThat(properties.globalSmsWindow()).isNull();
+        assertThat(properties.minResponseTime()).isNull();
+        assertThat(properties.hasGlobalSmsLimit()).isFalse();
+        assertThat(properties.missingGlobalSmsSettings())
+                .containsExactly("fidju.account.otp.global-sms-limit", "fidju.account.otp.global-sms-window");
+    }
+
+    @Test
+    void globalSmsLimitNeedsBothValuesAndNamesTheMissingOne() {
+        OtpProperties onlyLimit = bind(Map.of("fidju.account.otp.global-sms-limit", "50"));
+        assertThat(onlyLimit.hasGlobalSmsLimit()).isFalse();
+        assertThat(onlyLimit.missingGlobalSmsSettings()).containsExactly("fidju.account.otp.global-sms-window");
+
+        OtpProperties both = bind(Map.of(
+                "fidju.account.otp.global-sms-limit", "50",
+                "fidju.account.otp.global-sms-window", "1h",
+                "fidju.account.otp.min-response-time", "300ms"));
+        assertThat(both.hasGlobalSmsLimit()).isTrue();
+        assertThat(both.missingGlobalSmsSettings()).isEmpty();
+        assertThat(both.globalSmsLimit()).isEqualTo(50);
+        assertThat(both.globalSmsWindow()).isEqualTo(Duration.ofHours(1));
+        assertThat(both.minResponseTime()).isEqualTo(Duration.ofMillis(300));
+    }
+
+    @Test
     void everyParameterCanBeSet() {
         OtpProperties properties = bind(Map.of(
                 "fidju.account.otp.code-length", "8",
@@ -57,6 +86,9 @@ class OtpPropertiesTests {
         assertRefused("max-requests-per-window", "0");
         assertRefused("request-window", "0s");
         assertRefused("resend-delay", "0s");
+        assertRefused("global-sms-limit", "0");
+        assertRefused("global-sms-window", "0s");
+        assertRefused("min-response-time", "0s");
     }
 
     private static void assertRefused(String name, String value) {

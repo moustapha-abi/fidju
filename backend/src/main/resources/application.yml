@@ -152,8 +152,18 @@ fidju:
   # request-window 1h. resend-delay : facultatif, sans valeur par défaut (aucune valeur décidée) ; absent, aucun
   # délai minimal entre deux demandes, seule la limite par fenêtre s'applique. Détail : backend/README.md.
   account:
-    # otp:
-    #   resend-delay: 60s
+    # Limite globale des SMS de code (requestOtp, question 10 du contrat) : nombre de SMS (global-sms-limit, au moins 1)
+    # par fenêtre (global-sms-window, format Spring des durées), toutes adresses et tous numéros confondus ; dépassement :
+    # 429 RATE_LIMITED avec Retry-After. Pas de valeur par défaut : à fixer par le product owner. Les deux ou aucune ; sans
+    # elles (ou sans la limite par adresse fidju.anonymous-access.request-otp), la route requestOtp reste FERMÉE
+    # (401 UNAUTHENTICATED) et le cœur démarre avec un avertissement. min-response-time : durée minimale d'une demande
+    # servie, pour que le temps de réponse ne dépende pas du rôle du numéro (aucun SMS n'est envoyé à un chauffeur ou au
+    # back-office) ; facultatif, sans valeur par défaut : absent, aucune attente.
+    otp:
+      global-sms-limit: ${FIDJU_ACCOUNT_OTP_GLOBAL_SMS_LIMIT:}
+      global-sms-window: ${FIDJU_ACCOUNT_OTP_GLOBAL_SMS_WINDOW:}
+      min-response-time: ${FIDJU_ACCOUNT_OTP_MIN_RESPONSE_TIME:}
+      # resend-delay: 60s
     # Administration des comptes Keycloak (L1-ACC-02, createUser ; C22, issue #52). Détail : backend/README.md,
     # « Annuaire des comptes ». Fournisseur sans valeur par défaut : vide ou absent, le cœur ne démarre pas. « fake »
     # (faux fournisseur en mémoire, aucun compte réel, avertissement au démarrage) n'est fixé que par les profils dev et
@@ -244,6 +254,11 @@ fidju:
       per-ip-window: ${FIDJU_ANONYMOUS_LANDMARKS_PER_IP_WINDOW:}
       global-limit: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_LIMIT:}
       global-window: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_WINDOW:}
+    # requestOtp (route publique) : limite par adresse IP seulement, rejeux compris ; la limite globale est celle des SMS
+    # (fidju.account.otp.global-sms-*). Même règle d'ouverture : sans valeur, la route reste fermée (401).
+    request-otp:
+      per-ip-limit: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT:}
+      per-ip-window: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW:}
   tracking:
     # La taille maximale d'un lot et le délai de la tablette silencieuse ne sont plus configurés ici : ils viennent des
     # paramètres de suivi saisis par un administrateur (updateTrackingSettings, table tracking_settings), sans valeur de repli.
