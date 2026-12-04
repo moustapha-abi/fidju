@@ -103,11 +103,11 @@ public class OtpService {
     }
 
     /**
-     * Propriétés de la limite globale de SMS qui manquent (noms complets) ; vide si elle est configurée. La route
-     * {@code requestOtp} reste fermée tant que la liste n'est pas vide.
+     * Propriétés qui manquent à la route {@code requestOtp} (noms complets) : limite globale de SMS et temps de réponse
+     * minimal ; vide si tout est configuré. La route reste fermée tant que la liste n'est pas vide.
      */
     public List<String> missingLimitSettings() {
-        return properties.missingGlobalSmsSettings();
+        return properties.missingRouteSettings();
     }
 
     /**

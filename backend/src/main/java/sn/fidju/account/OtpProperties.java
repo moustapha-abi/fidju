@@ -24,7 +24,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param globalSmsWindow fenêtre de la limite globale de SMS (durée strictement positive)
  * @param minResponseTime durée minimale d'une demande servie ou refusée par le fournisseur SMS, pour que son temps de
  *     réponse ne dépende pas du rôle du numéro (aucun SMS n'est envoyé à un numéro de chauffeur ou du back-office) ;
- *     facultatif et sans valeur par défaut : absent, aucune attente
+ *     sans valeur par défaut, et condition d'ouverture de la route {@code requestOtp} ; avec le fournisseur
+ *     LAfricaMobile, au moins son échéance d'envoi ({@link OtpResponseTimeCheck})
  */
 @ConfigurationProperties("fidju.account.otp")
 record OtpProperties(
@@ -77,6 +78,18 @@ record OtpProperties(
     /** Vrai si la limite globale de SMS est configurée (seuil et fenêtre). */
     boolean hasGlobalSmsLimit() {
         return globalSmsLimit != null && globalSmsWindow != null;
+    }
+
+    /**
+     * Noms complets des propriétés dont l'absence ferme la route {@code requestOtp} : la limite globale de SMS et
+     * {@code min-response-time} (temps de réponse indépendant du rôle du numéro).
+     */
+    List<String> missingRouteSettings() {
+        List<String> names = missingGlobalSmsSettings();
+        if (minResponseTime == null) {
+            names.add(PREFIX + "min-response-time");
+        }
+        return names;
     }
 
     /** Noms complets des propriétés de la limite globale de SMS qui manquent. */

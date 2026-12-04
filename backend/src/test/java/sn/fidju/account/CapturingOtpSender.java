@@ -26,6 +26,12 @@ final class CapturingOtpSender implements OtpSender {
     private final List<String> failedCodes = new CopyOnWriteArrayList<>();
     private final AtomicReference<Throwable> nextFailure = new AtomicReference<>();
     private final AtomicBoolean refuseNext = new AtomicBoolean();
+    private volatile long sendDelayMillis;
+
+    /** Simule un fournisseur lent : chaque envoi attend ce délai ({@code 0} pour le retirer). */
+    void delaySends(long millis) {
+        sendDelayMillis = millis;
+    }
 
     /** Tout numéro est autorisé, sauf si {@link #refuseNextAuthorization} a été appelée (la politique réelle est dans {@code notification}). */
     @Override
@@ -37,6 +43,13 @@ final class CapturingOtpSender implements OtpSender {
 
     @Override
     public void sendLoginCode(PhoneNumber recipient, LoginCode code, Language language) {
+        if (sendDelayMillis > 0) {
+            try {
+                Thread.sleep(sendDelayMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         Throwable failure = nextFailure.getAndSet(null);
         if (failure != null) {
             failedCodes.add(code.digits());
@@ -80,6 +93,7 @@ final class CapturingOtpSender implements OtpSender {
         failedCodes.clear();
         nextFailure.set(null);
         refuseNext.set(false);
+        sendDelayMillis = 0;
     }
 
     @SuppressWarnings("unchecked")

@@ -44,6 +44,9 @@ fidju:
       # du contrat). Aucune valeur hors du profil dev : sans elles, requestOtp reste fermée.
       global-sms-limit: ${FIDJU_ACCOUNT_OTP_GLOBAL_SMS_LIMIT:300}
       global-sms-window: ${FIDJU_ACCOUNT_OTP_GLOBAL_SMS_WINDOW:1h}
+      # VALEUR D'ESSAI, avec le faux fournisseur SMS (aucun appel réseau). Avec LAfricaMobile, elle doit être au moins égale
+      # à fidju.notification.sms.lafricamobile.read-timeout (8s par défaut), sinon le cœur ne démarre pas.
+      min-response-time: ${FIDJU_ACCOUNT_OTP_MIN_RESPONSE_TIME:1s}
     keycloak-admin:
       # Faux fournisseur en mémoire sur le poste du développeur : aucun compte n'est créé dans Keycloak.
       provider: ${FIDJU_KC_ADMIN_PROVIDER:fake}

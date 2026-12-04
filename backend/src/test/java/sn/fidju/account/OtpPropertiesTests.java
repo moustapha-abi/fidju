@@ -56,6 +56,26 @@ class OtpPropertiesTests {
     }
 
     @Test
+    void theRouteNeedsTheGlobalLimitAndTheMinimumResponseTime() {
+        assertThat(bind(Map.of()).missingRouteSettings())
+                .containsExactly(
+                        "fidju.account.otp.global-sms-limit",
+                        "fidju.account.otp.global-sms-window",
+                        "fidju.account.otp.min-response-time");
+        assertThat(bind(Map.of(
+                                "fidju.account.otp.global-sms-limit", "5",
+                                "fidju.account.otp.global-sms-window", "1h"))
+                        .missingRouteSettings())
+                .containsExactly("fidju.account.otp.min-response-time");
+        assertThat(bind(Map.of(
+                                "fidju.account.otp.global-sms-limit", "5",
+                                "fidju.account.otp.global-sms-window", "1h",
+                                "fidju.account.otp.min-response-time", "9s"))
+                        .missingRouteSettings())
+                .isEmpty();
+    }
+
+    @Test
     void everyParameterCanBeSet() {
         OtpProperties properties = bind(Map.of(
                 "fidju.account.otp.code-length", "8",

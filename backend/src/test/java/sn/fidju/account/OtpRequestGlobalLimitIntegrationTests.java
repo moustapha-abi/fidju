@@ -37,7 +37,8 @@ import sn.fidju.account.security.TestTokens;
             "fidju.anonymous-access.request-otp.per-ip-limit=100000",
             "fidju.anonymous-access.request-otp.per-ip-window=1h",
             "fidju.account.otp.global-sms-limit=2",
-            "fidju.account.otp.global-sms-window=1h"
+            "fidju.account.otp.global-sms-window=1h",
+            "fidju.account.otp.min-response-time=10ms"
         })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class, OtpTestConfiguration.class})
