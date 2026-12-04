@@ -8,6 +8,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -76,6 +78,25 @@ class OtpRequestAccessTests {
 
         assertThat(access.isOpen()).isFalse();
         assertThat(call(access, "POST", PATH, "203.0.113.4").getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void aTabletTokenIsForbiddenBeforeTheClosedRouteCheckAndTheBody() throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("tablette", "n/a", "ROLE_TABLET"));
+        try {
+            // route fermée (limites absentes) : 403, pas 401
+            MockHttpServletResponse closed = call(access(null, null, GLOBAL_MISSING), "POST", PATH, "198.51.100.40");
+            assertThat(closed.getStatus()).isEqualTo(403);
+            assertThat(closed.getContentAsString()).contains("\"code\":\"FORBIDDEN\"");
+            // route ouverte : 403 aussi, et la limite par adresse n'est pas consommée
+            OtpRequestAccess open = access(1, Duration.ofMinutes(1), NO_MISSING);
+            assertThat(call(open, "POST", PATH, "198.51.100.41").getStatus()).isEqualTo(403);
+            SecurityContextHolder.clearContext();
+            assertThat(call(open, "POST", PATH, "198.51.100.41").getStatus()).isEqualTo(299);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     @Test

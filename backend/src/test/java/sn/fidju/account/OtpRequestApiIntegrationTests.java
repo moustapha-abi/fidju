@@ -18,6 +18,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -143,11 +146,21 @@ class OtpRequestApiIntegrationTests {
         assertThat(count("otp_requests")).isZero();
     }
 
-    @Test
-    void aValidTokenIsNotNeededButDoesNotGetInTheWay() throws Exception {
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"TABLET", "PASSENGER", "DRIVER", "OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})
+    void aValidTokenOfAnyRoleIsForbiddenBecauseNoRoleIsAdmitted(String role) throws Exception {
+        TestTablets.ensureRoleTablet(jdbc);
+
         mvc.perform(withBody(UNKNOWN_PHONE, "fr", newKey(), "203.0.113.22")
-                        .header(HttpHeaders.AUTHORIZATION, TestTokens.tokenFor("PASSENGER").bearer()))
-                .andExpect(status().isAccepted());
+                        .header(HttpHeaders.AUTHORIZATION, TestTokens.tokenFor(role).bearer()))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        assertThat(sms.sent()).isEmpty();
+        assertThat(count("otp_requests")).isZero();
+        assertThat(count("account_idempotent_requests")).isZero();
     }
 
     @Test

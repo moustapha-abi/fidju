@@ -516,7 +516,7 @@ class SecurityConfiguration {
                         // requestOtp (x-roles [], security [] : route publique, tag account) : chemin exact et méthode du
                         // contrat seulement, sous la limite par adresse de OtpRequestAccessFilter (fermée sans valeur
                         // configurée) ; verifyOtp n'est pas ouverte ici.
-                        .requestMatchers(HttpMethod.POST, OtpRequestAccessFilter.PATH).permitAll()
+                        .requestMatchers(HttpMethod.POST, OtpRequestAccessFilter.PATH).access(anonymousOnly())
                         // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps (même principe que C57).
                         // createPriceEstimate (ADR 0061, décision 3) : aussi sans jeton, au chemin exact seulement,
@@ -700,6 +700,18 @@ class SecurityConfiguration {
             }
             return new AuthorizationDecision(current.isAuthenticated()
                     && current.getAuthorities().stream().anyMatch(a -> authorities.contains(a.getAuthority())));
+        };
+    }
+
+    /**
+     * Règle de {@code requestOtp} ({@code x-roles} vide) : sans authentification, l'appel passe (la limite et la
+     * fermeture sont celles de {@link OtpRequestAccessFilter}) ; un appel authentifié, quel que soit son rôle, est refusé
+     * ({@code 403}), en complément du refus du filtre.
+     */
+    static AuthorizationManager<RequestAuthorizationContext> anonymousOnly() {
+        return (authentication, context) -> {
+            Authentication current = authentication.get();
+            return new AuthorizationDecision(current == null || current instanceof AnonymousAuthenticationToken);
         };
     }
 

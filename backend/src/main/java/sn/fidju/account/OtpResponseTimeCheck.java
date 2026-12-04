@@ -1,6 +1,7 @@
 package sn.fidju.account;
 
 import java.time.Duration;
+import org.springframework.boot.convert.DurationStyle;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
@@ -28,10 +29,11 @@ class OtpResponseTimeCheck {
         if (minimum == null || !"lafricamobile".equals(environment.getProperty(PROVIDER_PROPERTY))) {
             return;
         }
-        Duration readTimeout = environment.getProperty(READ_TIMEOUT_PROPERTY, Duration.class);
-        if (readTimeout == null) {
-            readTimeout = Duration.ofSeconds(8);
-        }
+        // Lue en texte puis analysée comme la liaison Spring Boot (12s, PT12S, 8000 = millisecondes), sans dépendre du
+        // service de conversion de l'environnement.
+        String configured = environment.getProperty(READ_TIMEOUT_PROPERTY);
+        Duration readTimeout = DurationStyle.detectAndParse(
+                configured == null || configured.isBlank() ? DEFAULT_READ_TIMEOUT : configured.trim());
         if (minimum.compareTo(readTimeout) < 0) {
             throw new IllegalStateException(OtpProperties.PREFIX + "min-response-time (" + minimum
                     + ") ne doit pas être inférieur à l'échéance d'envoi du fournisseur SMS, " + READ_TIMEOUT_PROPERTY

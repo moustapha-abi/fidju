@@ -11,10 +11,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -48,6 +50,24 @@ class OtpRequestClosedIntegrationTests {
                         .header("Idempotency-Key", UUID.randomUUID().toString()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+
+        assertThat(sms.sent()).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.otp_requests", Integer.class)).isEqualTo(before);
+    }
+
+    @Test
+    void aTabletTokenIsForbiddenEvenWhileTheRouteIsClosed() throws Exception {
+        TestTablets.ensureRoleTablet(jdbc);
+        int before = jdbc.queryForObject("SELECT count(*) FROM fidju.otp_requests", Integer.class);
+        sms.clear();
+
+        mvc.perform(post("/api/v1/auth/otp/requests")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phoneNumber\":\"+221770000802\"}")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .header(HttpHeaders.AUTHORIZATION, TestTokens.tokenFor("TABLET").bearer()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
         assertThat(sms.sent()).isEmpty();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.otp_requests", Integer.class)).isEqualTo(before);
