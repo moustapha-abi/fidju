@@ -29,8 +29,9 @@ import sn.fidju.account.security.TestTokens;
 /**
  * Deux appels simultanés de même numéro et de même clé, avec un fournisseur SMS lent (300 ms simulées) et un minimum de
  * 3 s (valeur d'essai) : pendant tout le délai minimal, le second appel reçoit le même {@code 409
- * IDEMPOTENCY_REQUEST_IN_PROGRESS} que le numéro soit celui d'un passager (SMS envoyé) ou d'un chauffeur (aucun SMS).
- * La réponse mémorisée n'est pas visible plus tôt pour le personnel : rien ne distingue les deux cas.
+ * IDEMPOTENCY_REQUEST_IN_PROGRESS} que le numéro soit celui d'un passager (SMS envoyé) ou d'un chauffeur (aucun SMS),
+ * alors que la transaction du premier appel est déjà validée et le verrou libéré (l'attente se fait hors transaction,
+ * sous un marqueur en mémoire). Après coup, la réponse mémorisée est rejouée.
  */
 @SpringBootTest(
         properties = {
@@ -107,7 +108,7 @@ class OtpRequestConcurrentResponseTimeIntegrationTests {
             return System.nanoTime() - begin;
         });
         assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
-        awaitIdempotencyLockHeld();
+        awaitFirstCallCommitted(key);
 
         // Le premier appel est en cours (le minimum de 3 s court) : le second reçoit le même refus dans les deux cas.
         MvcResult second = callOtp(phone, key);
@@ -129,17 +130,25 @@ class OtpRequestConcurrentResponseTimeIntegrationTests {
         assertThat(sms.sent()).hasSize(expectedSms);
     }
 
-    /** Attend (au plus 5 s) que le verrou d'idempotence du premier appel soit pris : il est alors en cours de traitement. */
-    private void awaitIdempotencyLockHeld() throws InterruptedException {
+    /**
+     * Attend (au plus 5 s) que la transaction du premier appel soit validée (sa réponse mémorisée est visible depuis une
+     * autre connexion) : il est alors dans son attente minimale, hors transaction, le verrou consultatif libéré. Seul le
+     * marqueur en mémoire fait encore répondre 409 au second appel.
+     */
+    private void awaitFirstCallCommitted(UUID key) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline) {
-            Integer held = jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'", Integer.class);
-            if (held != null && held > 0) {
+            Integer stored = jdbc.queryForObject(
+                    "SELECT count(*) FROM fidju.account_idempotent_requests WHERE idempotency_key = ?",
+                    Integer.class,
+                    key);
+            Integer locks = jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'", Integer.class);
+            if (stored != null && stored > 0 && locks != null && locks == 0) {
                 return;
             }
             Thread.sleep(10);
         }
-        throw new AssertionError("Le premier appel n'a jamais pris le verrou d'idempotence.");
+        throw new AssertionError("Le premier appel n'a jamais validé sa transaction.");
     }
 
     private MvcResult callOtp(String phone, UUID key) throws Exception {

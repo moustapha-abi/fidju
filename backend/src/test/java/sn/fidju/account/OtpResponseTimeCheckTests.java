@@ -24,7 +24,17 @@ class OtpResponseTimeCheckTests {
         assertThatThrownBy(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(5)), lafricamobile()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("fidju.account.otp.min-response-time")
-                .hasMessageContaining("fidju.notification.sms.lafricamobile.read-timeout");
+                .hasMessageContaining("fidju.notification.sms.lafricamobile.read-timeout")
+                .hasMessageContaining("marge technique");
+    }
+
+    @Test
+    void aValueEqualToTheSendTimeoutWithoutTheMarginIsRefused() {
+        assertThatThrownBy(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(8)), lafricamobile()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("PT9S");
+        assertThatThrownBy(() -> new OtpResponseTimeCheck(properties(Duration.ofMillis(8999)), lafricamobile()))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -32,15 +42,15 @@ class OtpResponseTimeCheckTests {
         MockEnvironment env = lafricamobile()
                 .withProperty(OtpResponseTimeCheck.READ_TIMEOUT_PROPERTY, "12s");
 
-        assertThatThrownBy(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(10)), env))
+        assertThatThrownBy(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(12)), env))
                 .isInstanceOf(IllegalStateException.class);
-        assertThatCode(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(12)), env))
+        assertThatCode(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(13)), env))
                 .doesNotThrowAnyException();
     }
 
     @Test
-    void aValueAtLeastTheDefaultSendTimeoutIsAccepted() {
-        assertThatCode(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(8)), lafricamobile()))
+    void aValueAtLeastTheDefaultSendTimeoutPlusTheMarginIsAccepted() {
+        assertThatCode(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(9)), lafricamobile()))
                 .doesNotThrowAnyException();
     }
 

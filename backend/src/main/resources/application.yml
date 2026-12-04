@@ -159,7 +159,7 @@ fidju:
     # requestOtp reste FERMÉE (401 UNAUTHENTICATED) et le cœur démarre avec un avertissement. min-response-time : durée
     # minimale d'une demande servie, pour que le temps de réponse ne dépende pas du rôle du numéro (aucun SMS n'est
     # envoyé à un chauffeur ou au back-office) ; sans valeur par défaut ; avec LAfricaMobile, au moins
-    # fidju.notification.sms.lafricamobile.read-timeout, sinon le cœur ne démarre pas (OtpResponseTimeCheck).
+    # fidju.notification.sms.lafricamobile.read-timeout + 1 s de marge technique, sinon le cœur ne démarre pas (OtpResponseTimeCheck).
     otp:
       global-sms-limit: ${FIDJU_ACCOUNT_OTP_GLOBAL_SMS_LIMIT:}
       global-sms-window: ${FIDJU_ACCOUNT_OTP_GLOBAL_SMS_WINDOW:}

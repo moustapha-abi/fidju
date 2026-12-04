@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -38,8 +39,9 @@ import sn.fidju.shared.PhoneNumber;
  * <p><b>Temps de réponse</b> : un numéro de chauffeur ou du back-office ne reçoit aucun SMS, ce qui rendrait sa réponse
  * plus rapide que celle d'un passager. Si {@link OtpProperties#minResponseTime()} est renseigné, une demande traitée (ou
  * refusée par le fournisseur) dure au moins ce temps, quel que soit le numéro, compté depuis le début de la requête.
- * L'attente a lieu avant que la réponse mémorisée soit visible (sous le verrou d'idempotence) : un appel concurrent de
- * même clé reçoit {@code 409 IDEMPOTENCY_REQUEST_IN_PROGRESS} pendant ce temps, passager ou non. Un rejeu servi depuis
+ * L'attente a lieu après la validation de la transaction (aucune connexion PostgreSQL tenue), sous un marqueur en
+ * mémoire ({@link AccountIdempotency.Hold}) consulté avant la réponse mémorisée : un appel concurrent de même clé reçoit
+ * {@code 409 IDEMPOTENCY_REQUEST_IN_PROGRESS} pendant ce temps, passager ou non. Un rejeu servi depuis
  * la mémoire, un {@code 409} et un {@code 429} n'attendent pas. Sans valeur, aucune attente.
  *
  * <p>Jamais le code ni le numéro complet dans un journal ou un message d'erreur ; les erreurs sont rendues par
@@ -85,19 +87,26 @@ class OtpRequestController {
                 fingerprint(phone, language),
                 HttpStatus.ACCEPTED.value(),
                 http.getRequestURI());
-        // L'attente minimale se fait dans l'opération, sous le verrou d'idempotence : la réponse mémorisée n'est visible
-        // (transaction validée, verrou libéré) qu'après le délai, pour un passager comme pour un numéro du personnel.
-        // Un appel concurrent de même clé reçoit donc le même 409 dans les deux cas pendant tout ce temps.
-        return idempotency.execute(call, () -> {
+        // L'attente minimale se fait APRÈS la transaction (connexion rendue au pool, verrou libéré), sous un marqueur en
+        // mémoire de AccountIdempotency : un appel concurrent de même clé reçoit le même 409 pendant tout ce temps, pour
+        // un passager comme pour un numéro du personnel, sans que l'attente tienne une connexion PostgreSQL.
+        Duration minimum = properties.minResponseTime();
+        AccountIdempotency.Hold hold = minimum == null ? null : new AccountIdempotency.Hold(minimum, startedAt);
+        Supplier<OtpRequestCreated> action = () -> {
             try {
                 OtpRequestCreated created = otp.request(phone.value(), language);
-                awaitMinimumDuration(startedAt);
+                if (hold != null) {
+                    hold.due();
+                }
                 return created;
             } catch (OtpSendException e) {
-                awaitMinimumDuration(startedAt);
+                if (hold != null) {
+                    hold.due();
+                }
                 throw e;
             }
-        });
+        };
+        return hold == null ? idempotency.execute(call, action) : idempotency.execute(call, action, hold);
     }
 
     private static UUID requiredKey(String header) {
@@ -129,22 +138,6 @@ class OtpRequestController {
             return mapper.writeValueAsString(canonical);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Empreinte de la requête non calculable.", e);
-        }
-    }
-
-    private void awaitMinimumDuration(long startedAtNanos) {
-        Duration minimum = properties.minResponseTime();
-        if (minimum == null) {
-            return;
-        }
-        long remainingNanos = minimum.toNanos() - (System.nanoTime() - startedAtNanos);
-        if (remainingNanos <= 0) {
-            return;
-        }
-        try {
-            Thread.sleep(remainingNanos / 1_000_000, (int) (remainingNanos % 1_000_000));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
     }
 
