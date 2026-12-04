@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'core/api_providers.dart';
+import 'core/first_launch.dart';
 
 void main() {
   // Configuration lue avant runApp : https obligatoire hors debug, l'app refuse
@@ -17,7 +18,7 @@ void main() {
       overrides: [
         apiConfigProvider.overrideWithValue(api),
         keycloakConfigProvider.overrideWithValue(keycloak),
-        ...passengerSessionOverrides,
+        ...passengerSessionAndFirstLaunchOverrides(),
       ],
       child: const PassagerApp(),
     ),
