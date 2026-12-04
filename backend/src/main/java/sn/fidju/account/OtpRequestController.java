@@ -1,7 +1,6 @@
 package sn.fidju.account;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
@@ -37,8 +36,11 @@ import sn.fidju.shared.PhoneNumber;
  * {@link OtpSendException}) ne sont jamais mémorisés : la transaction est annulée et un renvoi est traité de nouveau.
  *
  * <p><b>Temps de réponse</b> : un numéro de chauffeur ou du back-office ne reçoit aucun SMS, ce qui rendrait sa réponse
- * plus rapide que celle d'un passager. Si {@link OtpProperties#minResponseTime()} est renseigné, une demande servie (ou
- * refusée par le fournisseur) dure au moins ce temps, quel que soit le numéro. Sans valeur, aucune attente.
+ * plus rapide que celle d'un passager. Si {@link OtpProperties#minResponseTime()} est renseigné, une demande traitée (ou
+ * refusée par le fournisseur) dure au moins ce temps, quel que soit le numéro, compté depuis le début de la requête.
+ * L'attente a lieu avant que la réponse mémorisée soit visible (sous le verrou d'idempotence) : un appel concurrent de
+ * même clé reçoit {@code 409 IDEMPOTENCY_REQUEST_IN_PROGRESS} pendant ce temps, passager ou non. Un rejeu servi depuis
+ * la mémoire, un {@code 409} et un {@code 429} n'attendent pas. Sans valeur, aucune attente.
  *
  * <p>Jamais le code ni le numéro complet dans un journal ou un message d'erreur ; les erreurs sont rendues par
  * {@link AccountProblemHandler}.
@@ -83,18 +85,19 @@ class OtpRequestController {
                 fingerprint(phone, language),
                 HttpStatus.ACCEPTED.value(),
                 http.getRequestURI());
-        ResponseEntity<JsonNode> response;
-        try {
-            response = idempotency.execute(call, () -> otp.request(phone.value(), language));
-        } catch (OtpSendException e) {
-            awaitMinimumDuration(startedAt);
-            throw e;
-        }
-        boolean replayed = response.getHeaders().containsKey(AccountIdempotency.REPLAYED_HEADER);
-        if (!replayed && response.getStatusCode().value() == HttpStatus.ACCEPTED.value()) {
-            awaitMinimumDuration(startedAt);
-        }
-        return response;
+        // L'attente minimale se fait dans l'opération, sous le verrou d'idempotence : la réponse mémorisée n'est visible
+        // (transaction validée, verrou libéré) qu'après le délai, pour un passager comme pour un numéro du personnel.
+        // Un appel concurrent de même clé reçoit donc le même 409 dans les deux cas pendant tout ce temps.
+        return idempotency.execute(call, () -> {
+            try {
+                OtpRequestCreated created = otp.request(phone.value(), language);
+                awaitMinimumDuration(startedAt);
+                return created;
+            } catch (OtpSendException e) {
+                awaitMinimumDuration(startedAt);
+                throw e;
+            }
+        });
     }
 
     private static UUID requiredKey(String header) {
