@@ -26,7 +26,7 @@ Chaque scénario distingue, quand il y a lieu, la **partie API** (cœur, back-of
 | 7. Remise de caisse saisie, rapprochée, validée | G2-7.1 à G2-7.8 | Partie API et back-office : DEV. 7.4 : DÉPEND. Partie téléphone : DÉPEND | Fermeture de service et encaissement de l'app chauffeur (#396) ; Wave (#268) pour 7.4 |
 | 8. Sauvegarde et restauration testées en recette | G2-8.1 à G2-8.4 | 8.1 : DEV (script et job CI existants). 8.2 à 8.4 : RECETTE | Activation de l'extension de sauvegarde en recette, geste humain (#469, ADR 0074) ; suivi #508 |
 
-**Renvois non vérifiables dans le dépôt.** Les numéros #396, #402, #484, #502, #506 et #508 viennent de la consigne de la tâche ; ils n'apparaissent ni dans `docs/`, ni dans les README, ni dans l'historique de `main`, et l'agent `qa` n'a pas accès à GitHub. Ils sont repris tels quels, à confirmer. Les autres numéros ont été relus dans le dépôt.
+**Pull requests ouvertes citées.** #396, #402, #484, #502, #506 et #508 sont des pull requests ouvertes au 4 décembre 2026, non fusionnées dans `main` : un scénario qui en dépend reste « dépend de » jusqu'à leur fusion.
 
 ## 2. Conventions
 
@@ -58,7 +58,7 @@ Chaque scénario distingue, quand il y a lieu, la **partie API** (cœur, back-of
 - **P4 — Zone et repères.** Une zone de service et des repères existent (`listZones`, `listLandmarks`) ; la zone du département et son contour sont ceux de L1-TRK-04 (fait). Les points « hors zone » des scénarios se calculent à partir de la zone lue, pas de coordonnées écrites en dur.
 - **P5 — Écarts de sources à connaître avant d'exécuter** (aucun n'est tranché ici) :
   1. `infra/recette/README.md` dit que la recette n'a que de faux fournisseurs SMS et paiement ; L1-ACC-01, L1-NOT-01 et l'ADR 0062 (point 4) disent que le faux fournisseur SMS n'existe qu'en développement. `backend/README.md` renvoie à l'issue #353. Les scénarios à SMS réel sont donc classés RECETTE.
-  2. `infra/runbooks/sauvegarde-restauration.md` (sections 9 et 10) donne encore comme ouverts le dépôt de la recette, le rythme, la durée de conservation et la perte maximale ; l'ADR 0074 (29 novembre 2026) les a fixés. G2-8.2 suit l'ADR.
+  2. `infra/runbooks/sauvegarde-restauration.md` (sections 9 et 10) donne encore comme ouverts le dépôt de la recette, le rythme, la durée de conservation et la perte maximale ; l'ADR 0074 (29 novembre 2026) les a fixés et #508 met le runbook à jour. G2-8.2 suit l'ADR, sous réserve de l'arbitrage de #469 sur la durée de conservation.
   3. `backend/README.md`, section « Module Attribution », écrit que les routes `getCurrentDispatchOffer`, `acceptDispatchOffer` et `declineDispatchOffer` n'existent pas ; `DispatchOfferController` les sert. Le message `/user/queue/dispatch/offers` n'est, lui, pas publié.
 
 ## 4. Catalogue
@@ -268,7 +268,7 @@ Préalables : P1 à P4 ; un chauffeur en service ; trois courses terminées et e
 
 **G2-8.2 — Première sauvegarde réelle et restauration d'essai en recette.** État : RECETTE (activation de `compose.sauvegarde.yaml` : geste humain, runbook section 9 ; ADR 0074 ; #469, suivi #508).
 - Étapes : 1) la phrase de chiffrement, tirée du coffre hors serveur ; 2) `sauvegarde.sh info` : dernière complète de moins d'un jour, dernier WAL récent ; 3) écrire un témoin fictif dans la base de recette ; 4) restauration d'essai du dernier état, puis d'un instant antérieur (runbook, section 8) ; 5) comparer migrations et extensions à la base en service.
-- Attendu : dépôt local de la recette (ADR 0074, décision 1) ; une sauvegarde complète chaque nuit, archivage continu, perte maximale de 5 minutes, conservation de 29 jours ; restauration d'essai sans toucher la base en service ; même nombre de migrations. Preuve : JRN-CŒUR du script, SQL des requêtes du runbook, ligne ajoutée au tableau du test mensuel. Source : ADR 0074 ; `infra/runbooks/sauvegarde-restauration.md`.
+- Attendu : dépôt local de la recette (ADR 0074, décision 1) ; une sauvegarde complète chaque nuit, archivage continu, perte maximale de 5 minutes, conservation de 29 jours (durée en attente d'arbitrage dans #469 : la durée effective de pgBackRest dépasse la borne de 30 jours de l'ADR 0074, remarque P1 sur #508) ; restauration d'essai sans toucher la base en service ; même nombre de migrations. Preuve : JRN-CŒUR du script, SQL des requêtes du runbook, ligne ajoutée au tableau du test mensuel. Source : ADR 0074 ; `infra/runbooks/sauvegarde-restauration.md`.
 
 **G2-8.3 — Restauration sur place, puis réouverture contrôlée.** État : RECETTE (mêmes conditions que G2-8.2 ; jamais de données réelles).
 - Étapes : suivre les sections 7 (étapes 1 à 9) du runbook sur la recette : arrêt du cœur, restauration à T, démarrage de PostgreSQL seul, contrôles, rejeu des purges et de l'anonymisation avant réouverture, nouvelle sauvegarde complète. Attendu : une donnée purgée après T ne réapparaît pas à la réouverture ; le cœur redémarre sur la base restaurée (migrations cohérentes) et accepte une connexion du back-office. Preuve : JRN-CŒUR, CAP du back-office, SQL. Point ouvert : aucun journal des demandes d'effacement n'existe (runbook, étape 7) ; le scénario le note sans verdict.
