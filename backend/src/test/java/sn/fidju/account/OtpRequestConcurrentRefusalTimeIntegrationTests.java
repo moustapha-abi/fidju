@@ -110,11 +110,13 @@ class OtpRequestConcurrentRefusalTimeIntegrationTests {
         // Laisse K1 atteindre l'envoi (passager : verrou du numéro tenu) ou sa transaction validée (personnel).
         Thread.sleep(400);
 
+        // K2 part pendant que K1 est encore en cours. K1 ayant commencé 400 ms plus tôt, il finit avant K2 :
+        // la concurrence se vérifie au départ de K2, pas à sa réponse.
+        assertThat(first.isDone()).as("K1 encore en cours au départ de K2").isFalse();
         long begin = System.nanoTime();
         MvcResult second = callOtp(phone, UUID.randomUUID());
         Duration elapsed = Duration.ofNanos(System.nanoTime() - begin);
 
-        assertThat(first.isDone()).as("K1 attend encore son délai minimal").isFalse();
         assertThat(second.getResponse().getStatus()).isEqualTo(429);
         assertThat(second.getResponse().getContentAsString()).contains("OTP_RESEND_TOO_SOON");
         assertThat(second.getResponse().getHeader("Idempotent-Replayed")).isNull();
