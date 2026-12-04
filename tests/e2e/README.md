@@ -1,0 +1,288 @@
+# Scénarios de bout en bout — critères de sortie G2 (L1-QA-01)
+
+- Établi le 4 décembre 2026 par l'agent `qa`, partie 1 de L1-QA-01 (issue #510) : **catalogue des scénarios**, sans code de test.
+- État relevé sur `main` au commit `0a15dff2` (contrat d'API 3.19.3).
+- Sources : dossier de conception, section 11 (les 8 critères de sortie du lot 1) ; `docs/backlog/lot-1.md` ; `docs/backlog/planning-lot-1.md` (sections 1 à 3) ; ADR 0009, 0011, 0012, 0039, 0049, 0052, 0056, 0061, 0062, 0063, 0064, 0065, 0066, 0069, 0070, 0071, 0072, 0074, 0075 ; `docs/api/websocket.md` ; `infra/README.md`, `infra/recette/README.md`, `infra/runbooks/sauvegarde-restauration.md` ; `backend/README.md`.
+- Ce catalogue ne fixe aucune règle métier. Une valeur que le titulaire n'a pas arrêtée s'écrit « à saisir par le titulaire », avec sa source.
+
+## 1. Synthèse
+
+Légende des états (au 4 décembre 2026) :
+
+- **DEV** : exécutable sur la pile de développement avec les faux fournisseurs (`infra/docker-compose.yml`, cœur en profil `dev`), sous réserve des préalables de la section 3.
+- **RECETTE** : exécutable en recette seulement (`https://recette.fidju.sn`, ou matériel et fournisseur réels).
+- **DÉPEND** : dépend de l'issue ou de la pull request citée.
+
+Chaque scénario distingue, quand il y a lieu, la **partie API** (cœur, back-office, STOMP : jouée par script sur le contrat) et la **partie appareil** (app passager, app chauffeur sur le téléphone du tricycle).
+
+| Critère G2 | Scénarios | État | Blocage |
+| --- | --- | --- | --- |
+| 1. App passager installable en test (Google Play, TestFlight) | G2-1.1 à G2-1.5 | 1.4 et 1.5 : DEV (simulateur ou appareil, sans serveur). 1.1 : DÉPEND (diffusion des APK de recette). 1.2 et 1.3 : DÉPEND | Comptes des stores, D-U-N-S (#11) ; APK de recette (#433, PR #441 et #450) ; réserve iOS de l'ADR 0070 |
+| 2. Course de l'app attribuée, suivie, encaissée, notée (Android et iOS) | G2-2.1 à G2-2.13 | Partie API : DEV (préalable P2). Partie appareil : DÉPEND | Routes `requestOtp` et `verifyOtp` absentes du cœur ; suivi côté passager (#502, #506) ; app chauffeur absente (#402, #484, #396, #286) ; Wave (#268, L0-H3 #12) ; FCM (#372) ; SMS réel (L0-H9) |
+| 3. Course saisie par l'opérateur, même cycle | G2-3.1 à G2-3.4 | Back-office et cœur : DEV. SMS réels : RECETTE. Cycle côté chauffeur : DÉPEND | App chauffeur (#402, #484) ; SMS réels : écrit de Kanuuren SUARL (L0-H9), secrets LAfricaMobile (fiche de la PR #75) |
+| 4. Course hélée démarrée et encaissée depuis la tablette | G2-4.1 à G2-4.4 | Partie API : DEV. Partie téléphone : DÉPEND | Bouton unique et file locale de l'app chauffeur (#396) ; téléphone d'essai (ADR 0056) |
+| 5. Les 8 tricycles remontent leur position pendant tout le service | G2-5.1 à G2-5.6 | Partie API et carte : DEV. Envoi réel : DÉPEND. Terrain : RECETTE (humain) | Envoi des positions de l'app chauffeur (issue #123, partie 4) ; 8 téléphones posés (L0-H4, L0-H5) ; fermeture du service oublié (#24) |
+| 6. Tablette éteinte ou déconnectée : alerte au gestionnaire | G2-6.1 à G2-6.5 | Partie API : DEV, après saisie du délai. Téléphone réel : DÉPEND | Délai « tablette silencieuse » à saisir par le titulaire (issue #202, question 1) ; envoi des positions de l'app chauffeur |
+| 7. Remise de caisse saisie, rapprochée, validée | G2-7.1 à G2-7.8 | Partie API et back-office : DEV. 7.4 : DÉPEND. Partie téléphone : DÉPEND | Fermeture de service et encaissement de l'app chauffeur (#396) ; Wave (#268) pour 7.4 |
+| 8. Sauvegarde et restauration testées en recette | G2-8.1 à G2-8.4 | 8.1 : DEV (script et job CI existants). 8.2 à 8.4 : RECETTE | Activation de l'extension de sauvegarde en recette, geste humain (#469, ADR 0074) ; suivi #508 |
+
+**Renvois non vérifiables dans le dépôt.** Les numéros #396, #402, #484, #502, #506 et #508 viennent de la consigne de la tâche ; ils n'apparaissent ni dans `docs/`, ni dans les README, ni dans l'historique de `main`, et l'agent `qa` n'a pas accès à GitHub. Ils sont repris tels quels, à confirmer. Les autres numéros ont été relus dans le dépôt.
+
+## 2. Conventions
+
+- **Données fictives seulement.** Numéros de test au format du contrat (`+221` suivi de 9 chiffres, motif `^\+221[0-9]{9}$`), jamais le numéro d'une personne réelle. Ils viendront d'une liste unique tenue dans `tests/e2e/` (partie 2), à faire valider par le titulaire comme n'appartenant à personne. En recette avec SMS réel, seuls les numéros de la liste fermée de l'équipe, tenue hors du dépôt, reçoivent un SMS ; le crédit d'essai est de 80 SMS (ADR 0062) : chaque scénario qui provoque un envoi réel le dit. Aucun compte Wave ni Orange Money réel : paiement Wave sur bouchon, ou environnement de test du fournisseur (ADR 0009, L1-PAY-02).
+- **Comptes de la pile de développement.** `passager-test`, `fdj-0001` (chauffeur), `operateur-test`, `gestionnaire-test`, `support-test`, `admin-test` et les clients de tablette `fidju-tablette-dev-1` à `-3` : voir `infra/README.md`, section « Comptes de test ». Aucun mot de passe ni secret n'est recopié ici ni dans les preuves. En recette, les comptes sont ceux de `infra/recette/README.md`, saisis par le titulaire.
+- **Heure.** Les heures s'écrivent et s'affichent en `Africa/Dakar` ; le serveur garde l'UTC, et une preuve donne les deux quand elles diffèrent (ici elles coïncident, mais la preuve le précise).
+- **Montants.** Francs CFA entiers (XOF), jamais de décimale. Tarif unique : 500 FCFA (ADR 0007), lu par `getCurrentFare` et non codé dans le scénario.
+- **Langue.** Français seul (ADR 0057). Expéditeur des SMS « Fidju », sans préfixe, textes sans accent (ADR 0062).
+- **Preuves.** Une étape n'est « passée » que si sa preuve est jointe au rapport de recette (`docs/rapports/recette/modele-rapport-recette.md`). Types : **JRN-API** (échanges HTTP, en-têtes `Idempotency-Key` et `Idempotent-Replayed`, sans jeton) ; **TRAMES** (trames STOMP reçues : `type`, `messageId`, `revision`) ; **CAP** (capture d'écran avec l'heure de Dakar visible) ; **VID** (vidéo courte d'un appareil) ; **SQL** (lecture d'un témoin sur base jetable de dev ou de recette, jamais de données réelles) ; **JRN-CŒUR** (extrait du journal du cœur : numéros masqués, jamais de code ni de jeton).
+- **Identifiants.** `G2-<critère>.<n>`, stables : on ajoute à la suite, on ne renumérote pas. Un scénario retiré garde son numéro, marqué « retiré ».
+- **Clés d'idempotence.** Tout appel d'écriture porte `Idempotency-Key` (UUID). Un rejeu avec la même clé et le même corps rend la même réponse avec `Idempotent-Replayed: true` ; la même clé avec un autre corps rend `422 IDEMPOTENCY_KEY_REUSED`.
+- **Sujets STOMP** (`/ws`, `docs/api/websocket.md`) : `/topic/fleet/positions` (`VEHICLE_POSITION`), `/topic/fleet/rides` (`RIDE_STATUS_CHANGED`, `RIDE_UPDATED`, `PAYMENT_TIMEOUT` ; l'administrateur n'y est pas admis), `/topic/alerts` (`ALERT_RAISED`, `ALERT_UPDATED`), `/topic/rides/{rideId}/status`, `/topic/rides/{rideId}/driver-position` (`DRIVER_POSITION`), `/user/queue/dispatch/offers`.
+
+## 3. Préalables communs
+
+- **P1 — Pile.** `docker compose -f infra/docker-compose.yml up -d`, `infra/scripts/check-stack.sh`, puis le cœur depuis `backend/` en profil `dev` (`backend/README.md`, « Construire, tester, lancer »). Faux fournisseurs : SMS (`fake`, rien n'est envoyé), push (`fake` ou aucun envoi), itinéraires (`fake` par défaut, `osrm` possible avec le service OSRM de la pile).
+- **P2 — Identités.** Passager, opérateur, gestionnaire, support, administrateur : jeton par le client de développement `fidju-dev-cli` (`infra/README.md`). **Chauffeur : écart à combler.** Le cœur refuse un jeton `DRIVER` qui ne vient pas d'un client `fidju-tablette-<tabletId>` (`403 TABLET_IDENTITY_REQUIRED`, `backend/README.md`, « Tablette appelante ») ; le royaume de développement ne contient que `fidju-tablette-dev-1` à `-3` (flux client, rôle `TABLET`) et `fidju-dev-cli`. Pour jouer le chauffeur par script, la partie 2 devra, pour chaque tablette fictive : créer la fiche (`createTablet`), l'associer à un véhicule (`assignTabletToVehicle`), créer dans Keycloak de développement un client `fidju-tablette-<tabletId>` autorisant la connexion par mot de passe (réglage propre à la pile de développement), et aligner l'identifiant du compte de l'annuaire du cœur sur celui de Keycloak (le provider d'administration par défaut est `fake`, `FIDJU_KC_ADMIN_PROVIDER`). Aucun script du dépôt ne le fait aujourd'hui ; la connexion réelle du chauffeur sur le téléphone relève de #402 et #484.
+- **P3 — Paramètres à saisir.** Aucune valeur par défaut n'existe dans le cœur. Sur la pile de développement, le testeur saisit des valeurs d'essai, consignées dans le rapport et sans valeur de référence. En recette, elles sont saisies par le titulaire :
+
+| Paramètre | Route | Valeur | Source |
+| --- | --- | --- | --- |
+| Heures d'ouverture, cadences en service, délai « tablette silencieuse » (`silentTabletThresholdSeconds`), taille de lot (`maxBatchSize`) | `updateTrackingSettings` | à saisir par le titulaire | L1-TRK-01, L1-TRK-02 ; issue #202, question 1 ; `docs/api/README.md`, questions 70 à 72 |
+| Rayon, délai de proposition, nombre de tentatives | `updateDispatchSettings` | à saisir par le titulaire ; jamais saisis : bascule immédiate chez l'opérateur | L1-DSP-01 ; ADR 0063, décision 5 |
+| Délai d'attente du paiement Wave | `updatePaymentSettings` | à saisir par le titulaire | L1-PAY-02, question ouverte |
+| Expiration de session, tentatives et blocage du chauffeur | (`getDriverSettings`, absent du cœur) | à saisir par le titulaire | L1-ACC-02, questions ouvertes |
+| Liste fermée de numéros de test, plafond quotidien d'envois réels | variables du cœur de recette, hors dépôt | à saisir par le titulaire | ADR 0062 ; `backend/README.md`, « Politique d'envoi des SMS réels » |
+| Liste fermée des motifs de levée du blocage d'une course impayée | (opération non encore au contrat) | à saisir par le titulaire | ADR 0075, « Reste à fixer » |
+
+- **P4 — Zone et repères.** Une zone de service et des repères existent (`listZones`, `listLandmarks`) ; la zone du département et son contour sont ceux de L1-TRK-04 (fait). Les points « hors zone » des scénarios se calculent à partir de la zone lue, pas de coordonnées écrites en dur.
+- **P5 — Écarts de sources à connaître avant d'exécuter** (aucun n'est tranché ici) :
+  1. `infra/recette/README.md` dit que la recette n'a que de faux fournisseurs SMS et paiement ; L1-ACC-01, L1-NOT-01 et l'ADR 0062 (point 4) disent que le faux fournisseur SMS n'existe qu'en développement. `backend/README.md` renvoie à l'issue #353. Les scénarios à SMS réel sont donc classés RECETTE.
+  2. `infra/runbooks/sauvegarde-restauration.md` (sections 9 et 10) donne encore comme ouverts le dépôt de la recette, le rythme, la durée de conservation et la perte maximale ; l'ADR 0074 (29 novembre 2026) les a fixés. G2-8.2 suit l'ADR.
+  3. `backend/README.md`, section « Module Attribution », écrit que les routes `getCurrentDispatchOffer`, `acceptDispatchOffer` et `declineDispatchOffer` n'existent pas ; `DispatchOfferController` les sert. Le message `/user/queue/dispatch/offers` n'est, lui, pas publié.
+
+## 4. Catalogue
+
+### Critère 1 — App passager installable en test (Android, iOS)
+
+**G2-1.1 — Installation Android par l'APK de recette.** État : DÉPEND (#433 ; page `/apk/` prévue par `infra/recette/README.md`, déploiement à confirmer).
+- Rôles et appareils : testeur, un téléphone Android 8 ou plus (`minSdk` 26).
+- Étapes : 1) ouvrir `https://recette.fidju.sn/apk/` avec le compte `testeur` (mot de passe remis par le titulaire) ; 2) comparer l'empreinte du fichier à `SHA256SUMS` ; 3) installer, lancer ; 4) observer le premier écran.
+- Attendu : page protégée (401 sans mot de passe), empreinte identique, app lancée, textes en français (ADR 0072, décision 4 ; `infra/docs/diffusion-apk-recette.md`).
+- Preuve : CAP de la page et de l'écran, sortie de la comparaison d'empreinte. Routes : aucune.
+
+**G2-1.2 — Installation par la piste de test fermée Google Play.** État : DÉPEND (#11 : Play Console, D-U-N-S ; ADR 0070 pour le repli par APK direct).
+- Étapes : invitation du testeur, installation depuis Google Play, lancement. Attendu : app installée par le magasin. Preuve : CAP de la fiche et de l'écran de lancement.
+
+**G2-1.3 — Installation iOS par TestFlight.** État : DÉPEND (#11, compte Apple ; réserve activée par l'ADR 0070). Tant que la réserve court, le parcours se joue sur simulateur et la compilation iOS en CI (`mobile.yml`).
+- Étapes : invitation TestFlight, installation sur un iPhone (iOS 15 ou plus), lancement. Attendu : app installée, textes en français. Preuve : CAP ; levée de la réserve consignée dans #11 (ADR 0070, décision 3).
+
+**G2-1.4 — Session effacée à la réinstallation (iOS).** État : DEV côté app (PR #509 fusionnée) ; contrôle sur appareil ou simulateur.
+- Étapes : 1) installer, se connecter (G2-2.1) ; 2) fermer, relancer : la session est gardée ; 3) désinstaller, réinstaller, lancer : l'écran de numéro s'affiche.
+- Attendu : jetons `fidju.session.tokens` et dernier utilisateur effacés au premier lancement, session gardée aux lancements suivants (L1-ACC-04, ADR 0066). À jouer avant toute diffusion externe iOS.
+- Preuve : VID du parcours. Source : L1-ACC-04.
+
+**G2-1.5 — Écran du numéro : information et lien de confidentialité.** État : DEV côté app (app passager, PR #398).
+- Étapes : ouvrir l'app non connectée, toucher « Commander », lire l'écran du numéro, toucher « Politique de confidentialité ». Attendu : texte d'information de l'ADR 0067, lien ouvert dans le navigateur du téléphone sur `https://fidju.sn/confidentialite` (page servie en HTTPS, `infra/site/verifier-en-ligne.sh`). Preuve : CAP des deux écrans.
+
+### Critère 2 — Course de l'app : attribuée, suivie, encaissée, notée
+
+Préalables communs : P1 à P4 ; au moins un tricycle fictif en service (voir G2-5.1) ; paramètres d'attribution jamais saisis, sauf G2-2.3 et G2-2.4.
+
+**G2-2.1 — Nominal, paiement en espèces, Android.** État : partie API DEV ; partie appareil DÉPEND (connexion par SMS : routes `requestOtp` et `verifyOtp` absentes du cœur, app #398 fusionnée ; suivi passager #502, #506 ; app chauffeur #402, #484, #396).
+- Rôles et appareils : passager (téléphone Android, `passager-test` en API), opérateur (back-office), chauffeur (téléphone du tricycle).
+- Étapes : 1) connexion par numéro et code ; 2) départ à la position, destination par repère, prix affiché, mode « espèces » ; 3) « Commander » ; 4) la course passe `DEMANDEE`, `RECHERCHE`, puis `DISPATCH_OPERATEUR` ; 5) l'opérateur l'attribue à la main ; 6) chauffeur : arrivée, démarrage, fin ; 7) le montant dû s'affiche aux deux ; 8) le chauffeur encaisse en espèces : `PAYEE` ; 9) le passager note la course (G2-2.12).
+- Attendu : prix égal au tarif unique en vigueur, rien débité à la commande (ADR 0009) ; chaque transition journalisée et poussée sur `/topic/fleet/rides` ; `TERMINEE` puis `PAYEE` à l'encaissement (L1-RID-04) ; ni `passenger.id` ni `actor.userId` dans aucune vue ni trame du chauffeur (ADR 0069, décision 3).
+- Preuve : JRN-API de bout en bout (statuts successifs, `revision` croissante), TRAMES de `/topic/fleet/rides`, CAP des écrans passager, chauffeur et back-office, SQL du journal des transitions.
+- Routes : `requestOtp`, `verifyOtp`, `getCurrentFare`, `createPriceEstimate`, `createPassengerRide`, `listUnassignedRides`, `assignRideManually`, `markRideArrived`, `startRide`, `completeRide`, `recordCashPayment`, `getRide`, `listRideEvents`.
+- Sujets : `/topic/fleet/rides` ; côté passager `/topic/rides/{rideId}/status` (non servi au passager à ce jour, #506) et `/topic/rides/{rideId}/driver-position`.
+
+**G2-2.2 — Même cycle sur iOS.** État : DÉPEND (#11 ; simulateur et compilation CI en attendant, ADR 0070).
+- Étapes et attendus : ceux de G2-2.1, côté passager sur iPhone ou simulateur. Preuve : VID et CAP propres à iOS, marquées « simulateur » ou « iPhone » : la réserve de l'ADR 0070 se lit sur cette mention.
+
+**G2-2.3 — Attribution automatique au chauffeur le plus proche.** État : partie API DEV ; partie appareil DÉPEND (proposition sur le téléphone, app chauffeur ; `/user/queue/dispatch/offers` non publié).
+- Préalables : paramètres d'attribution saisis (P3) ; deux chauffeurs en service à des distances différentes du départ.
+- Étapes : 1) le passager commande ; 2) le cœur propose la course au premier du classement OSRM ; 3) ce chauffeur lit la proposition puis l'accepte ; 4) suite du cycle comme G2-2.1.
+- Attendu : classement par temps d'arrivée, une seule proposition en attente par course et par chauffeur ; course `ACCEPTEE` au nom du chauffeur qui accepte (L1-DSP-01). Preuve : JRN-API, SQL de `dispatch_offers` (identifiants et rangs, aucune coordonnée), TRAMES. Routes : `getDispatchSettings`, `updateDispatchSettings`, `getCurrentDispatchOffer`, `acceptDispatchOffer`.
+
+**G2-2.4 — Refus, délai écoulé, aucune réponse : bascule chez l'opérateur.** État : partie API DEV ; partie appareil DÉPEND.
+- Étapes : 1) paramètres saisis ; 2) le premier chauffeur refuse (`declineDispatchOffer`) : proposition au suivant ; 3) le suivant ne répond pas : la proposition expire, la course passe au candidat suivant ; 4) plus de candidat ou nombre de tentatives atteint : `DISPATCH_OPERATEUR` ; 5) la course apparaît dans « Demandes sans chauffeur » ; 6) le passager voit un message d'attente ; 7) l'opérateur attribue ou annule en informant le passager.
+- Attendu : bascule avec l'auteur `SYSTEM`, transition journalisée (L1-DSP-02) ; répondre à une proposition échue : `OFFER_EXPIRED` ; répondre deux fois : `OFFER_ALREADY_ANSWERED` ; panne d'OSRM : bascule chez l'opérateur, sans repli à vol d'oiseau (`backend/README.md`, « Attribution automatique »). Preuve : JRN-API, TRAMES `/topic/fleet/rides`, CAP de la file des demandes. Routes : `declineDispatchOffer`, `listUnassignedRides`, `assignRideManually`, `cancelRide`.
+
+**G2-2.5 — Paramètres d'attribution jamais saisis.** État : DEV.
+- Étapes : commander avec un chauffeur disponible et aucun paramètre saisi. Attendu : la course passe aussitôt en `DISPATCH_OPERATEUR`, auteur `SYSTEM`, visible dans « Demandes sans chauffeur » ; `getDispatchSettings` répond `404 DISPATCH_SETTINGS_NOT_SET` (ADR 0039, point 2 ; ADR 0063, décision 5). Preuve : JRN-API, SQL du journal des transitions.
+
+**G2-2.6 — Paiement Wave après la course.** État : DÉPEND (L1-PAY-02, #268 : adaptateur Wave, `initiateMobileMoneyPayment` et `receiveWaveWebhook` absents du cœur ; Wave réel : L0-H3, #12).
+- Étapes : 1) commander avec « Wave » ; 2) fin de course : le passager voit le montant dû et valide le paiement, la tablette affiche « Paiement Wave en attente » ; 3) notification signée de Wave pour le montant dû ; 4) `PAYEE`, mode Wave, affiché en direct aux deux.
+- Attendu : rien débité à la commande ; notification vérifiée par signature et traitée une fois même reçue plusieurs fois ; montant différent : course non payée, anomalie journalisée ; aucune donnée de compte Wave stockée (L1-PAY-02). Preuve : JRN-API, TRAMES `PAYMENT_AWAITED` puis `PAYMENT_RECEIVED`, SQL de la référence de transaction seule. Routes : `initiateMobileMoneyPayment`, `receiveWaveWebhook`, `getPayment`, `listRidePayments`.
+
+**G2-2.7 — Wave : refus, abandon ou délai écoulé, repli en espèces.** État : partie « délai écoulé puis espèces » DEV (`PAYMENT_TIMEOUT` : PR #490 ; `PAYMENT_AWAITED` : PR #499) ; partie « Wave refusé ou abandonné » DÉPEND (#268).
+- Préalables : délai d'attente saisi par `updatePaymentSettings` (P3).
+- Étapes : 1) course payable par Wave, terminée ; 2) laisser le délai courir ; 3) `PAYMENT_TIMEOUT` ; 4) la course est dans « Courses non payées » ; 5) le chauffeur encaisse en espèces : `PAYEE`.
+- Attendu : le message part une seule fois sur `/topic/fleet/rides` ; l'app invite à payer en espèces ; la fermeture du service est refusée tant que le paiement est en attente (`409 WAVE_PAYMENT_PENDING`, G2-7.4) ; la course sort de la liste à `PAYEE` (L1-PAY-02, ADR 0009). Preuve : TRAMES, JRN-API, CAP de la liste. Routes : `updatePaymentSettings`, `listUnpaidRides`, `recordCashPayment`.
+
+**G2-2.8 — Commande sans compte : connexion à « Commander », reprise sans ressaisie.** État : DÉPEND (routes `requestOtp` et `verifyOtp` absentes du cœur ; app #398 et #498 fusionnées).
+- Étapes : 1) ouvrir l'app sans compte, choisir destination et voir le prix : aucune connexion demandée ; 2) toucher « Commander » : la connexion s'ouvre ; 3) valider le code ; 4) la commande part avec destination, départ et paiement déjà choisis ; 5) abandonner la connexion lors d'un second essai.
+- Attendu : une seule course (même `Idempotency-Key`) ; prix recalculé pour le compte, estimation anonyme non reprise ; abandon : aucune course, retour à l'écran du prix avec les choix gardés (L1-ACC-01, ADR 0061 point 3, ADR 0063 décision 10). Preuve : CAP, JRN-API. Routes : `createPriceEstimate` sans compte, `listLandmarks` sans compte, `createPassengerRide`.
+
+**G2-2.9 — Réseau coupé pendant la commande, aucune course en double.** État : partie API DEV (rejeu de `createPassengerRide`) ; partie appareil DÉPEND (file locale #396, #284 ; chiffrement #286).
+- Étapes : 1) couper le réseau de l'app après le choix d'un repère déjà chargé ; 2) toucher « Commander » : la commande attend le réseau ; 3) rétablir le réseau ; 4) rejouer la même requête avec la même clé.
+- Attendu : repères en cache utilisables hors réseau ; une seule course créée ; le rejeu rend la réponse d'origine avec `Idempotent-Replayed: true`, sans 409 (L1-RID-01, ADR 0069). Preuve : JRN-API (deux appels, un seul `rideId`), SQL du nombre de courses du compte, VID. Route : `createPassengerRide`.
+
+**G2-2.10 — Coupure pendant la course et reprise sans doublon.** État : partie API DEV ; partie appareil DÉPEND (file locale de l'app chauffeur #396, #284 ; chiffrement #286 ; app chauffeur #402, #484).
+- Étapes : 1) course `EN_COURSE`, couper le réseau du téléphone du tricycle ; 2) le chauffeur termine la course et encaisse : les deux actions sont mises en file ; 3) la position continue d'être mesurée ; 4) rétablir le réseau : la file se rejoue dans l'ordre.
+- Attendu : course `TERMINEE` puis `PAYEE` une seule fois ; un encaissement rejoué rend la même réponse (`Idempotent-Replayed: true`), un second encaissement avec une autre clé rend `409 PAYMENT_ALREADY_COMPLETED` ; points de position rejoués comptés dans `duplicateCount`, sans doublon en base (L1-PAY-01, L1-TRK-01). Preuve : JRN-API, SQL (un paiement, positions uniques), TRAMES. Routes : `completeRide`, `recordCashPayment`, `submitPositions`.
+
+**G2-2.11 — Refus : destination hors zone, course déjà ouverte.** État : partie API DEV ; partie appareil : l'app affiche le refus `422 OUTSIDE_SERVICE_AREA` de l'estimation (PR #482) ; le contrôle sur la zone en cache avant tout envoi n'est pas constaté dans `mobile/passager/` : à vérifier à l'exécution.
+- Étapes : 1) poser l'épingle hors de la zone lue (P4) : refus attendu avant tout envoi (L1-RID-01) ; 2) forcer l'appel : refus du cœur ; 3) avec une course ouverte, commander avec une autre clé ; 4) avec une course `TERMINEE` non payée, commander.
+- Attendu : `OUTSIDE_SERVICE_AREA`, aucune course créée (ADR 0061, point 4) ; `409 PASSENGER_RIDE_ALREADY_OPEN` dans les deux cas 3 et 4, `TERMINEE` comprise, sans limite de durée (ADR 0069, ADR 0071 A) ; une course `PAYEE` ou `ANNULEE` ne bloque pas. La levée par l'opérateur ou l'administrateur (ADR 0075) n'est pas rejouable : DÉPEND de la liste des motifs et du contrat. Preuve : JRN-API, CAP du message. Route : `createPassengerRide`.
+
+**G2-2.12 — Notation de la course.** État : partie API DEV (`rateRide`) ; écran de note absent de l'app passager : DÉPEND (L1-SAF-02, partie mobile).
+- Étapes : 1) course terminée ; 2) le passager note de 1 à 5, commentaire facultatif ; 3) rejouer avec la même clé ; 4) noter deux fois avec une autre clé ; 5) chauffeur à moins de 5 notes, puis à 5 notes : lire la note vue au passager.
+- Attendu : note comptée une fois au rejeu ; deuxième note : `409 RATING_ALREADY_SUBMITTED` ; la carte du chauffeur affiche « Nouveau chauffeur » sous 5 notes, la moyenne au format « 4,8 ★ » à partir de 5 (ADR 0033) ; ni nombre de notes ni commentaire envoyés au passager ; note absente pour l'opérateur et le support. Preuve : JRN-API par rôle, CAP. Routes : `rateRide`, `getRide`, `listDrivers`.
+
+**G2-2.13 — Notifications des étapes.** État : push DÉPEND (L1-NOT-01 #372 : côté cœur fait, projet Firebase et clé APNs : gestes humains) ; SMS de secours : DEV pour la logique (faux fournisseur), RECETTE pour l'envoi réel.
+- Étapes : 1) enregistrer l'installation (`registerPushDevice`) ; 2) faire passer la course `ACCEPTEE`, `SUR_PLACE`, `TERMINEE` ; 3) sans installation joignable, vérifier le SMS de secours pour `ACCEPTEE` et `SUR_PLACE` seulement.
+- Attendu : un envoi par course et par étape même si l'événement est rejoué ; SMS sans accent, 160 caractères au plus, expéditeur « Fidju » ; hors liste fermée de numéros : refus journalisé, numéro masqué (ADR 0062). Preuve : JRN-CŒUR, CAP de la notification reçue (recette). Envois réels : 2 SMS au plus par course, à déduire des 80.
+
+### Critère 3 — Course saisie par l'opérateur
+
+Préalables : P1 à P4 ; un tricycle fictif en service ; numéro du client : numéro fictif de la liste (section 2).
+
+**G2-3.1 — Nominal : saisie, attribution, cycle, encaissement.** État : back-office et cœur DEV ; cycle côté chauffeur DÉPEND (#402, #484, #396).
+- Rôles : opérateur (back-office, page « Courses », nouvelle course), chauffeur, client (SMS).
+- Étapes : 1) saisir le numéro du client, le départ et la destination ; le tarif unique s'affiche avant validation ; 2) valider : `RECHERCHE` puis `DISPATCH_OPERATEUR` ; 3) attribuer à un chauffeur ; 4) arrivée, démarrage, fin, encaissement en espèces ; 5) lire les étapes sur `/topic/fleet/rides`.
+- Attendu : la course suit le même cycle que celle de l'app ; le client reçoit un SMS aux étapes « Acceptée » et « Sur place » seulement (ADR 0071, décision 14) ; `PAYEE` en espèces. Preuve : JRN-API, TRAMES, CAP du back-office, JRN-CŒUR (envois masqués). Routes : `createPriceEstimate`, `createOperatorRide`, `listUnassignedRides`, `assignRideManually`, `markRideArrived`, `startRide`, `completeRide`, `recordCashPayment`, `listRides`.
+
+**G2-3.2 — SMS réels vers un numéro de la liste fermée.** État : RECETTE (écrit de Kanuuren SUARL, L0-H9 ; secrets LAfricaMobile, fiche de la PR #75 ; S4 du planning).
+- Étapes : G2-3.1 en recette avec le numéro d'un testeur de la liste fermée. Attendu : SMS reçu de l'expéditeur « Fidju », sans préfixe ni accent. Preuve : CAP du téléphone récepteur, JRN-CŒUR. Consommation : au plus 2 SMS.
+
+**G2-3.3 — Refus : numéro hors liste, plafond atteint, double validation.** État : politique d'envoi RECETTE (elle ne s'applique qu'avec un fournisseur autre que `fake`) ; double validation DEV.
+- Étapes : 1) demander une course pour un numéro hors liste fermée ; 2) atteindre le plafond quotidien ; 3) valider deux fois la saisie (double clic) avec la même clé.
+- Attendu : aucun SMS réel, refus journalisé avec numéro masqué à deux chiffres au plus (ADR 0062, point 4) ; effet du refus sur la création de la course : à relever, sans attendu fixé ; une seule course au rejeu. Preuve : JRN-CŒUR, SQL du nombre de courses. Route : `createOperatorRide`.
+
+**G2-3.4 — Annulation par l'opérateur et accès par rôle.** État : DEV.
+- Étapes : 1) annuler une course en `DISPATCH_OPERATEUR` avec un motif ; 2) la relire au détail ; 3) annuler une course déjà en cours ; 4) ouvrir `/topic/fleet/rides` avec l'administrateur et avec le support.
+- Attendu : course `ANNULEE`, motif, rôle de l'auteur et statut d'origine au détail (ADR 0046) ; après la prise en charge : `RIDE_NOT_CANCELLABLE` ; l'administrateur reçoit `ERROR FORBIDDEN` sur `/topic/fleet/rides`, le support y est admis (`websocket.md`, section 3.2). Preuve : JRN-API, TRAMES. Routes : `cancelRide`, `getRide`.
+
+### Critère 4 — Course hélée
+
+Préalables : P1 à P4 ; un chauffeur en service sur un téléphone associé à un véhicule (P2).
+
+**G2-4.1 — Nominal : un geste, course, encaissement.** État : partie API DEV ; partie téléphone DÉPEND (bouton unique : story L1-RID-03, partie téléphone ; #402, #484, #396 ; téléphone d'essai, ADR 0056).
+- Étapes : 1) le chauffeur touche le bouton : course créée `EN_COURSE`, origine « hélée », départ à la position actuelle ; 2) la course apparaît en direct au back-office ; 3) il saisit la destination en cours de course ou à la fin ; 4) fin de course ; 5) encaissement en espèces.
+- Attendu : prix annoncé égal au tarif unique en vigueur à la création, la destination sans effet sur le prix ; course `PAYEE` en espèces ; une course hélée n'a pas de compte passager, seul le back-office la suit (`backend/README.md`, « Position du chauffeur pour le passager »). Preuve : JRN-API, TRAMES `/topic/fleet/rides`, CAP du back-office et du téléphone. Routes : `createHailedRide`, `setRideDropoff`, `completeRide`, `recordCashPayment`.
+
+**G2-4.2 — Refus : aucun service ouvert, véhicule d'une autre tablette.** État : DEV.
+- Étapes : créer une course hélée sans service ouvert, puis depuis une tablette dont le service est sur un autre véhicule. Attendu : `409 NO_OPEN_SHIFT` ; aucune course créée. Preuve : JRN-API. Source : `backend/README.md`, « Tablette appelante ».
+
+**G2-4.3 — Réseau coupé : création et encaissement en file, sans doublon.** État : partie API DEV ; partie téléphone DÉPEND (#396, #284, #286).
+- Étapes : 1) couper le réseau ; 2) toucher le bouton, terminer, encaisser ; 3) rétablir le réseau ; 4) rejouer chaque appel avec sa clé d'origine.
+- Attendu : une course, un paiement, `Idempotent-Replayed: true` aux rejeux ; départ pris à la position mesurée au geste, pas à celle de la réception. Preuve : JRN-API, SQL. Source : L1-RID-03, L1-PAY-01.
+
+**G2-4.4 — Points non tranchés (aucun attendu fixé).** État : DÉPEND d'une décision du titulaire.
+- Destination hors zone sur une course hélée (règle du chauffeur : question ouverte de L1-RID-01) ; paiement Wave d'une course hélée (ADR 0035 : Wave dès le lot 1, moyen de paiement du passager sans course dans l'app « à définir dans le contrat », L1-PAY-02). Le scénario ne s'écrit qu'après la décision ; la recette note le comportement observé, sans verdict.
+
+### Critère 5 — Les 8 tricycles remontent leur position
+
+Préalables : P1 à P4 ; paramètres de suivi saisis (P3) ; 8 véhicules, 8 tablettes et 8 chauffeurs fictifs (ADR 0061, qui remplace les 3 tricycles de l'ADR 0002). Le planning prévoit, avant les 8 téléphones posés, la tablette d'essai et 7 positions simulées (`planning-lot-1.md`, section 1.3).
+
+**G2-5.1 — Un tricycle : position affichée en moins de 10 secondes.** État : partie API DEV ; envoi réel DÉPEND (app chauffeur, issue #123, partie 4).
+- Étapes : 1) ouvrir le service (`openShift`) ; 2) envoyer des positions (`submitPositions`) ; 3) lire `/topic/fleet/positions` et la carte « Flotte en direct ».
+- Attendu : repère mis à jour avec moins de 10 s de retard réseau disponible (L1-TRK-01) ; `VEHICLE_POSITION` portant le véhicule et le nom du chauffeur ; rôles admis : opérateur, gestionnaire, support, administrateur (ADR 0043 et 0044) ; passager et chauffeur refusés. Preuve : TRAMES horodatées, CAP de la carte, mesure de l'écart entre `recordedAt` et réception. Routes : `openShift`, `submitPositions`, `listLatestVehiclePositions`, `getLatestVehiclePosition`.
+
+**G2-5.2 — Huit tricycles ensemble, pendant tout le service.** État : partie API DEV ; RECETTE avec la tablette d'essai et les positions simulées ; terrain : G2-5.6.
+- Étapes : 1) ouvrir 8 services ; 2) envoyer des positions de chaque tricycle à la cadence en service, plus souvent en course qu'au repos, pendant toute la durée d'un service d'essai (durée choisie par le testeur, consignée) ; 3) compter les repères et leurs mises à jour.
+- Attendu : 8 repères, tous mis à jour, aucun grisé en service ; aucune alerte `TABLET_SILENT` parasite. Preuve : TRAMES (comptage par véhicule), CAP de la carte au début, au milieu et à la fin.
+
+**G2-5.3 — Coupure réseau : positions gardées et renvoyées sans doublon.** État : partie API DEV ; partie téléphone DÉPEND (#396, #284, #286).
+- Étapes : 1) interrompre l'envoi pendant plusieurs mesures ; 2) rétablir ; 3) renvoyer le lot en file, deux fois (même clé, puis clé différente).
+- Attendu : points acceptés une seule fois (`acceptedCount`, `duplicateCount`) ; rejeu à clé identique : `Idempotent-Replayed: true` ; points rejetés avec leur motif (`OUTSIDE_SHIFT_PERIOD`, `TIMESTAMP_IN_FUTURE`) ; lot trop grand : `422 POSITION_BATCH_TOO_LARGE`. Preuve : JRN-API, SQL (unicité par véhicule, source et heure de mesure). Route : `submitPositions`.
+
+**G2-5.4 — Hors service : repère grisé, aucune collecte.** État : DEV pour la carte ; téléphone DÉPEND.
+- Étapes : 1) fermer un service ; 2) lire la carte ; 3) renvoyer, après la fermeture, des points mesurés pendant le service ; 4) tenter d'envoyer un point mesuré hors service.
+- Attendu : repère grisé à la dernière position de son dernier service, aucune position hors service affichée (ADR 0043) ; points de service restés en file acceptés après la fermeture, point hors service refusé ; l'app ne mesure rien sans service ouvert (ADR 0065, décision 1 ; L1-TRK-01). Preuve : CAP, JRN-API.
+
+**G2-5.5 — Paramètres de suivi jamais saisis.** État : DEV.
+- Étapes : sur une base neuve, lire les paramètres, envoyer un lot. Attendu : `getTrackingSettings` répond `404 TRACKING_SETTINGS_NOT_SET`, l'envoi échoue en 5xx sans rien écrire, la tablette garde ses points ; après la saisie, le même lot passe (contrat 3.18.0). Preuve : JRN-API. Routes : `getTrackingSettings`, `updateTrackingSettings`, `submitPositions`.
+
+**G2-5.6 — Terrain : 8 tricycles sur la carte à Ziguinchor.** État : RECETTE (humain, dans les tricycles).
+- La fiche de test terrain (parcours, relevés, durée, critères de réussite) sera rédigée en partie 3. Elle reprend G2-5.2 avec 8 téléphones réels et vérifie la lisibilité de la carte et le délai de 10 secondes en circulation. Aucun attendu n'est fixé avant la fiche.
+
+### Critère 6 — Tablette éteinte ou déconnectée : alerte
+
+Préalables : P1 à P3 ; délai « tablette silencieuse » saisi (sans lui, aucune alerte n'est créée : G2-6.4) ; un gestionnaire connecté au back-office.
+
+**G2-6.1 — Silence pendant un service : alerte avec la dernière position.** État : partie API DEV ; téléphone réel (éteint ou coupé) DÉPEND (envoi des positions de l'app chauffeur).
+- Étapes : 1) ouvrir un service, envoyer quelques positions ; 2) cesser d'envoyer ; 3) attendre le délai saisi, plus la pause de détection (30 s par défaut, valeur technique) ; 4) observer le back-office.
+- Attendu : alerte `TABLET_SILENT` ouverte, avec la dernière position connue, par `ALERT_RAISED` sur `/topic/alerts` ; la référence est la dernière réception, ou l'ouverture du service sans position ; repère signalé « silencieux » sur la carte (L1-TRK-02). Preuve : TRAMES, CAP de l'alerte et de la carte, JRN-API de `listAlerts`. Routes : `listAlerts`, `getAlert`.
+
+**G2-6.2 — Retour des positions : fermeture automatique.** État : partie API DEV.
+- Étapes : à la suite de G2-6.1, reprendre l'envoi. Attendu : l'alerte passe `RESOLVED` dans la transaction du lot (un doublon seul ne la ferme pas), `ALERT_UPDATED` diffusé ; la fermeture du service ne ferme pas l'alerte. Preuve : TRAMES, JRN-API.
+
+**G2-6.3 — Accusé de réception par le gestionnaire ; refus des autres.** État : DEV.
+- Étapes : accuser l'alerte avec un commentaire ; recommencer ; essayer avec le support. Attendu : `OPEN` puis `ACKNOWLEDGED` avec auteur et heure serveur ; second accusé : `409 ALERT_ALREADY_ACKNOWLEDGED` ; le support reçoit `403`. Le gestionnaire reçoit l'alerte sur `/topic/alerts` (admet opérateur, gestionnaire, support, administrateur). Preuve : JRN-API, TRAMES. Route : `acknowledgeAlert`.
+
+**G2-6.4 — Délai jamais saisi : aucune alerte.** État : DEV.
+- Étapes : base neuve, service ouvert, aucune position pendant plusieurs minutes. Attendu : aucune alerte créée, `VehicleLiveStatus.silent` à `false` ; après la saisie du délai, la détection s'applique à la vérification suivante. Preuve : JRN-API. Source : note de contrat 3.18.0 de L1-TRK-02 ; issue #202, question 1.
+
+**G2-6.5 — Téléphone réel éteint, puis mode avion.** État : DÉPEND (app chauffeur avec envoi des positions ; téléphone d'essai).
+- Étapes : service ouvert sur le téléphone d'essai avec envoi actif ; l'éteindre ; observer l'alerte ; le rallumer ; recommencer en mode avion. Attendu : comme G2-6.1 et G2-6.2 ; à la remise en route, la file renvoyée referme l'alerte sans doublon de position. Preuve : VID, CAP, TRAMES.
+
+### Critère 7 — Remise de caisse saisie, rapprochée, validée
+
+Préalables : P1 à P4 ; un chauffeur en service ; trois courses terminées et encaissées en espèces, dont une avec écart et motif (G2-7.2).
+
+**G2-7.1 — Nominal : fermeture, remise créée, validation sans écart.** État : partie API et back-office DEV ; fermeture et encaissement depuis le téléphone DÉPEND (#396).
+- Étapes : 1) trois courses en espèces au prix annoncé ; 2) fermeture du service ; 3) lire le récapitulatif et l'identifiant de la remise ; 4) le gestionnaire ouvre la remise : service, chauffeur, véhicule, courses en espèces, montant attendu, écarts déclarés avec motif ; 5) il saisit le montant remis égal à l'attendu ; 6) il valide.
+- Attendu : remise créée automatiquement `PENDING_VALIDATION`, une par service, même à montant nul (ADR 0012) ; montant attendu = somme des montants dus des courses payées en espèces, les courses non payées exclues ; écart nul, validation sans commentaire ; journal de validation (qui, quand, attendu, remis, écart, commentaire). Preuve : JRN-API, CAP du back-office, SQL de `cash_handover_validations`. Routes : `closeShift`, `getShiftSummary`, `listCashHandovers`, `getCashHandover`, `listCashHandoverPayments`, `validateCashHandover`.
+
+**G2-7.2 — Remise avec écart.** État : DEV côté cœur et back-office.
+- Étapes : 1) un encaissement avec montant différent du montant dû et motif ; 2) sans motif : refus ; 3) à la validation, saisir un montant remis différent de l'attendu sans commentaire, puis avec.
+- Attendu : écart à l'encaissement sans motif : `CASH_DISCREPANCY_REASON_REQUIRED` ; écart à la validation sans commentaire : `DISCREPANCY_COMMENT_REQUIRED` ; avec commentaire, validation et écart (remis moins attendu) calculé et journalisé (L1-PAY-01, L1-DRV-02). Preuve : JRN-API, CAP. Routes : `recordCashPayment`, `validateCashHandover`.
+
+**G2-7.3 — Fermeture avec actions en file, rejouées dans l'ordre.** État : partie API DEV ; partie téléphone DÉPEND (#396, #284).
+- Étapes : 1) sans réseau, terminer une course, encaisser, fermer le service ; 2) rétablir le réseau ; 3) lire la remise.
+- Attendu : tant que le serveur n'a pas accepté la fermeture, le téléphone affiche seulement « enregistrée sur le téléphone », ni numéro de remise ni déconnexion ; la fermeture se rejoue après les encaissements, la remise les inclut (L1-DRV-01). Preuve : JRN-API, SQL, VID.
+
+**G2-7.4 — Fermeture refusée tant qu'un paiement Wave est en attente.** État : DÉPEND (#268 : paiement Wave absent du cœur).
+- Étapes : course Wave terminée, paiement en attente ; fermer ; encaisser en espèces ; fermer ; refaire avec un paiement refusé, abandonné ou au délai écoulé. Attendu : `409 WAVE_PAYMENT_PENDING` et chauffeur resté connecté ; la fermeture passe après l'encaissement en espèces ou à l'issue du paiement ; la course non payée reste `TERMINEE`, hors du montant attendu (ADR 0061, point 6). Preuve : JRN-API, CAP.
+
+**G2-7.5 — Encaissement tardif après validation, double validation.** État : DEV.
+- Étapes : valider la remise ; rejouer un encaissement en file ; valider de nouveau, avec la même clé puis sans. Attendu : encaissement tardif refusé, la course reste dans « Courses non payées » (ADR 0012) ; seconde validation : `409 CASH_HANDOVER_ALREADY_VALIDATED`, rejeu à clé identique : réponse d'origine. Preuve : JRN-API.
+
+**G2-7.6 — Motif d'écart selon le rôle, et trace d'accès.** État : DEV.
+- Étapes : lire le motif avec le chauffeur auteur, le gestionnaire, l'administrateur, puis l'opérateur, le support, le passager, par `listCashHandoverPayments`, `getPayment`, `listRidePayments`, `listUnpaidRides` ; compter les lignes de trace.
+- Attendu : motif rendu au chauffeur auteur, au gestionnaire et à l'administrateur seulement ; une ligne de trace par lecture réussie du gestionnaire ou de l'administrateur, sans le motif ; le chauffeur auteur n'est pas tracé (ADR 0046, 0048, 0063 décision 18). L'échec d'écriture de la trace (lecture refusée en 5xx) se prouve par test du cœur, pas en bout en bout. Preuve : JRN-API par rôle, SQL (identifiants seuls).
+
+**G2-7.7 — Fermeture refusée pendant une course, service déjà fermé.** État : DEV.
+- Étapes : fermer pendant une course en cours ; fermer deux fois. Attendu : refus de la fermeture pendant une course en cours (L1-DRV-01 ; code à relever) ; seconde fermeture : `409 NO_OPEN_SHIFT` ; une seule remise (`cash_handovers_shift_uk`). Preuve : JRN-API, SQL.
+
+**G2-7.8 — Fermeture sur le téléphone, sans réseau puis réseau revenu.** État : DÉPEND (app chauffeur : fermeture de service, issue #107, partie 3b ; #396).
+- Étapes : sur le téléphone d'essai, fermer sans réseau, observer, rétablir. Attendu : voir G2-7.3 pour l'écran ; déconnexion du chauffeur seulement après acceptation par le serveur (L1-DRV-01, ADR 0010). Preuve : VID.
+
+### Critère 8 — Sauvegarde et restauration de la base
+
+**G2-8.1 — Test automatique de bout en bout sur la pile de développement.** État : DEV (`infra/scripts/tester-restauration-pgbackrest.sh`, job CI « Sauvegarde et restauration pgBackRest », PR #470).
+- Étapes : lancer le script ; lire ses constats. Attendu : dépôt chiffré, restauration à un instant visé (témoins A et C présents, B absent), extensions `postgis` et `timescaledb` et `flyway_schema_history` présentes, restauration sur place à T. Code de retour nul. Preuve : sortie du script, lien du job CI (runbook, section 4).
+
+**G2-8.2 — Première sauvegarde réelle et restauration d'essai en recette.** État : RECETTE (activation de `compose.sauvegarde.yaml` : geste humain, runbook section 9 ; ADR 0074 ; #469, suivi #508).
+- Étapes : 1) la phrase de chiffrement, tirée du coffre hors serveur ; 2) `sauvegarde.sh info` : dernière complète de moins d'un jour, dernier WAL récent ; 3) écrire un témoin fictif dans la base de recette ; 4) restauration d'essai du dernier état, puis d'un instant antérieur (runbook, section 8) ; 5) comparer migrations et extensions à la base en service.
+- Attendu : dépôt local de la recette (ADR 0074, décision 1) ; une sauvegarde complète chaque nuit, archivage continu, perte maximale de 5 minutes, conservation de 29 jours ; restauration d'essai sans toucher la base en service ; même nombre de migrations. Preuve : JRN-CŒUR du script, SQL des requêtes du runbook, ligne ajoutée au tableau du test mensuel. Source : ADR 0074 ; `infra/runbooks/sauvegarde-restauration.md`.
+
+**G2-8.3 — Restauration sur place, puis réouverture contrôlée.** État : RECETTE (mêmes conditions que G2-8.2 ; jamais de données réelles).
+- Étapes : suivre les sections 7 (étapes 1 à 9) du runbook sur la recette : arrêt du cœur, restauration à T, démarrage de PostgreSQL seul, contrôles, rejeu des purges et de l'anonymisation avant réouverture, nouvelle sauvegarde complète. Attendu : une donnée purgée après T ne réapparaît pas à la réouverture ; le cœur redémarre sur la base restaurée (migrations cohérentes) et accepte une connexion du back-office. Preuve : JRN-CŒUR, CAP du back-office, SQL. Point ouvert : aucun journal des demandes d'effacement n'existe (runbook, étape 7) ; le scénario le note sans verdict.
+
+**G2-8.4 — Échecs : phrase fausse, archivage en panne.** État : DEV pour la mécanique (la phrase de développement est publique) ; RECETTE pour la phrase du coffre.
+- Étapes : 1) restaurer avec une phrase fausse ; 2) arrêter le dépôt et lire le journal PostgreSQL. Attendu : refus explicite (`unable to … decrypt`), aucune base écrasée ; échec d'archivage visible au journal (`archive command failed`) et par `sauvegarde.sh verifier` (runbook, section 11). Preuve : JRN-CŒUR.
+
+## 5. Suite (proposition, à valider par le product owner délégué)
+
+Cette section ne crée ni workflow ni script. Elle décrit ce que ferait la partie 2.
+
+1. **Premiers scénarios automatisés** sur la pile `infra/docker-compose.yml` plus le cœur en profil `dev`, par l'API et STOMP, dans l'ordre de la valeur de preuve : G2-2.5, G2-4.1, G2-6.1 à G2-6.4, G2-7.1, G2-7.2, G2-7.5, G2-5.1, G2-5.3, G2-2.9 (partie API), G2-8.1 (appel du script existant), puis G2-2.3 et G2-2.4.
+2. **Préalable P2.** Un utilitaire de préparation crée tablettes, véhicules, clients Keycloak `fidju-tablette-<tabletId>` et comptes alignés ; il est à valider avec l'agent `backend` et l'agent `devops` (fichiers hors de `tests/e2e/`, donc par issue).
+3. **Outil proposé :** Playwright Test en TypeScript (client HTTP pour les appels, bibliothèque STOMP pour `/ws`, navigateur pour quelques parcours du back-office). Raisons : une seule pile pour l'API, STOMP et l'interface Angular ; traces et captures intégrées comme preuves ; exécution en conteneur. Les apps Flutter se contrôlent par leurs tests de widget, leurs captures de CI et les scénarios joués à la main sur appareil ; une automatisation sur émulateur n'est pas proposée avant G2.
+4. **Exécution en CI** par l'agent `devops` (workflow à créer par lui) : pile de développement démarrée dans le job, cœur lancé, scénarios DEV joués à chaque pull request qui touche `backend/`, `backoffice/`, `docs/api/` ou `infra/`, traces gardées comme artefacts. Les scénarios RECETTE et appareil restent manuels, avec le modèle de rapport.
+5. **Partie 3 (hors présent catalogue)** : fiche de recette terrain (G2-5.6), puis exécution et rapport de recette du lot, une fois les blocages des scénarios DÉPEND levés. Chaque anomalie ouvre une issue au format de `.github/ISSUE_TEMPLATE/anomalie.md`, affectée à l'agent du dossier concerné.
+6. **Points à demander au product owner délégué :** exposer ou capturer les SMS du faux fournisseur pour les prouver en DEV ; valider la liste de numéros fictifs ; confirmer les numéros #396, #402, #484, #502, #506 et #508.
