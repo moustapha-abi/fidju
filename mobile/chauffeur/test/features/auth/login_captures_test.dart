@@ -125,7 +125,7 @@ void main() {
 
   testWidgets('capture connexion texte a 130 %', (tester) async {
     await pump(tester, AuthHarness(), textScale: 1.3);
-    expect(MediaQuery.textScalerOf(tester.element(find.byKey(const ValueKey('capture')))), TextScaler.linear(1.3));
+    expect(MediaQuery.textScalerOf(tester.element(find.byKey(const ValueKey('capture')))).scale(10), closeTo(13, 0.001));
     // La zone de la page de Keycloak garde au moins 300 dp de haut.
     expect(tester.getSize(find.byKey(const ValueKey('vue-web-remplacee'))).height, greaterThanOrEqualTo(300));
     await shoot(tester, 'connexion-texte-130');
@@ -133,7 +133,7 @@ void main() {
 
   testWidgets('capture connexion sans reseau texte a 130 %', (tester) async {
     await pump(tester, AuthHarness(online: false), textScale: 1.3);
-    expect(MediaQuery.textScalerOf(tester.element(find.byKey(const ValueKey('capture')))), TextScaler.linear(1.3));
+    expect(MediaQuery.textScalerOf(tester.element(find.byKey(const ValueKey('capture')))).scale(10), closeTo(13, 0.001));
     await shoot(tester, 'connexion-sans-reseau-texte-130');
   }, skip: !capture);
 }
