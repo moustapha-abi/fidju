@@ -1,0 +1,124 @@
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+
+import '../../../l10n/generated/app_localizations.dart';
+
+/// Part maximale de la hauteur disponible réservée au bloc d'actions.
+const double _actionsMaxShare = 0.5;
+
+/// Gabarit des écrans de course (maquette du chauffeur en portrait) : le haut de
+/// l'écran porte le logo et, quand le réseau manque, le bandeau « Hors réseau » ;
+/// le panneau noir à coins supérieurs arrondis est collé en bas, avec le contenu
+/// défilant puis les actions.
+///
+/// La carte de la maquette prendra la place libre au-dessus du panneau quand
+/// elle sera livrée (pas de carte dans cette partie, aucune fausse carte).
+class RideScaffold extends StatelessWidget {
+  const RideScaffold({
+    super.key,
+    required this.body,
+    this.actions = const <Widget>[],
+    this.banner,
+  });
+
+  final Widget body;
+
+  /// Boutons, empilés en bas du panneau.
+  final List<Widget> actions;
+
+  /// Bandeau posé sous le logo (hors réseau).
+  final Widget? banner;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return Scaffold(
+      backgroundColor: FidjuColors.black,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                FidjuSpacing.lg,
+                FidjuSpacing.md,
+                FidjuSpacing.lg,
+                FidjuSpacing.lg,
+              ),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FidjuLogo(semanticLabel: l10n.logoLabel, width: 120),
+              ),
+            ),
+          ),
+          if (banner != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(FidjuSpacing.lg, 0, FidjuSpacing.lg, FidjuSpacing.lg),
+              child: banner,
+            ),
+          Expanded(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  color: FidjuColors.black,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(FidjuRadii.dialog)),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: LayoutBuilder(
+                    builder: (BuildContext context, BoxConstraints constraints) {
+                      // Les actions ne prennent jamais plus d'une part de l'espace : au-delà
+                      // (texte agrandi, petit écran) elles défilent à leur tour, et le corps
+                      // garde de quoi défiler au-dessus d'elles sans être recouvert.
+                      final double actionsMaxHeight = constraints.maxHeight * _actionsMaxShare;
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Flexible(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(
+                                FidjuSpacing.lg,
+                                FidjuSpacing.xl,
+                                FidjuSpacing.lg,
+                                FidjuSpacing.sm,
+                              ),
+                              child: body,
+                            ),
+                          ),
+                          if (actions.isNotEmpty)
+                            ConstrainedBox(
+                              constraints: BoxConstraints(maxHeight: actionsMaxHeight),
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(
+                                  FidjuSpacing.lg,
+                                  FidjuSpacing.sm,
+                                  FidjuSpacing.lg,
+                                  FidjuSpacing.lg,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: <Widget>[
+                                    for (int i = 0; i < actions.length; i++) ...<Widget>[
+                                      if (i > 0) const SizedBox(height: FidjuSpacing.sm),
+                                      actions[i],
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

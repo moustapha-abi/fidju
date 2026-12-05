@@ -1,0 +1,153 @@
+import 'dart:async';
+
+import 'package:chauffeur/features/ride/ride_gateway.dart';
+import 'package:chauffeur/features/ride/ride_models.dart';
+import 'package:chauffeur/features/ride/ride_screen.dart';
+import 'package:chauffeur/l10n/generated/app_localizations.dart';
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+
+/// Identifiant de la course fictive.
+const String demoRideId = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+
+/// Instant fixe de l'action sur le téléphone : 10:25 à Dakar (UTC+0 en hiver).
+final DateTime demoNow = DateTime.utc(2026, 12, 5, 10, 25);
+
+/// Course fictive : passagère « Awa », départ « Boucotte, près de la pharmacie »,
+/// arrivée estimée dans 4 minutes (240 s).
+DriverRide demoRide({
+  RideStatus status = RideStatus.accepted,
+  String? name = 'Awa',
+  String? label = 'Boucotte, près de la pharmacie',
+  int? etaSeconds = 240,
+  int revision = 3,
+}) => DriverRide(
+  id: demoRideId,
+  status: status,
+  passengerName: name,
+  pickupLabel: label,
+  pickupEtaSeconds: etaSeconds,
+  revision: revision,
+);
+
+/// Faux accès au cœur : le test décide de chaque réponse.
+class FakeRideGateway implements RideGateway {
+  FakeRideGateway({DriverRide? ride}) : ride = ride ?? demoRide();
+
+  /// Rendue par [loadRide] ; ignorée si [loadError] est posé.
+  DriverRide ride;
+
+  /// Exception levée par [loadRide] (coupure, refus du cœur).
+  Object? loadError;
+
+  /// Si posé, [loadRide] attend ce signal : la lecture est « en cours ».
+  Completer<void>? loadGate;
+
+  /// Si posé, [perform] attend ce signal : l'état « envoi en cours » est visible.
+  Completer<void>? gate;
+
+  /// Réponse de [perform] ; par défaut, le cœur accepte et rend la course au
+  /// statut suivant.
+  RideActionResult Function(RideAction action)? answer;
+
+  /// Exception levée par [perform] (erreur interne).
+  Object? performError;
+
+  final List<String> loaded = <String>[];
+  final List<(String, RideAction, DateTime)> performed = <(String, RideAction, DateTime)>[];
+  final StreamController<(String, RideActionResult)> queued =
+      StreamController<(String, RideActionResult)>.broadcast();
+
+  /// Résultat tardif de l'action de clé [key] (retour du réseau).
+  void emit(String key, RideActionResult result) => queued.add((key, result));
+
+  @override
+  Future<DriverRide> loadRide(String rideId) async {
+    loaded.add(rideId);
+    if (loadGate != null) await loadGate!.future;
+    if (loadError != null) throw loadError!;
+    return ride;
+  }
+
+  @override
+  Future<RideActionResult> perform(
+    String rideId,
+    RideAction action, {
+    required DateTime occurredAt,
+  }) async {
+    performed.add((rideId, action, occurredAt));
+    if (gate != null) await gate!.future;
+    if (performError != null) throw performError!;
+    if (answer != null) return answer!(action);
+    return RideActionDone(
+      demoRide(
+        status: action == RideAction.arrive ? RideStatus.onSite : RideStatus.inProgress,
+        revision: 4,
+      ),
+    );
+  }
+
+  @override
+  Stream<RideActionResult> queuedOutcomes(String idempotencyKey) => queued.stream
+      .where(((String, RideActionResult) e) => e.$1 == idempotencyKey)
+      .map(((String, RideActionResult) e) => e.$2);
+}
+
+/// Conteneur de test : faux accès au cœur, horloge fixe.
+ProviderContainer rideContainer(FakeRideGateway gateway) {
+  final ProviderContainer container = ProviderContainer(
+    overrides: <Override>[
+      rideGatewayProvider.overrideWithValue(gateway),
+      rideClockProvider.overrideWithValue(() => demoNow),
+    ],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
+
+/// Téléphone en portrait au gabarit de référence de la charte (360 × 800 dp).
+void usePhonePortrait(WidgetTester tester) {
+  tester.view.devicePixelRatio = 1.0;
+  tester.view.physicalSize = const Size(360, 800);
+  addTearDown(tester.view.reset);
+}
+
+/// Écran de course seul, sans bandeau de débogage, avec le thème « grandes
+/// tailles » de l'app chauffeur. Rend un état stable : la lecture est terminée.
+Future<ProviderContainer> pumpRide(
+  WidgetTester tester,
+  FakeRideGateway gateway, {
+  double textScale = 1.0,
+  Key? boundaryKey,
+  bool settle = true,
+}) async {
+  usePhonePortrait(tester);
+  final ProviderContainer container = rideContainer(gateway);
+  Widget app = MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: FidjuTheme.light(tablet: true),
+    locale: const Locale('fr'),
+    supportedLocales: AppLocalizations.supportedLocales,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    builder: (BuildContext context, Widget? child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+      child: child!,
+    ),
+    home: const RideScreen(rideId: demoRideId),
+  );
+  if (boundaryKey != null) app = RepaintBoundary(key: boundaryKey, child: app);
+  await tester.pumpWidget(UncontrolledProviderScope(container: container, child: app));
+  // La lecture est lancée après la première construction.
+  await tester.pump();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  return container;
+}
+
+AppLocalizations frTexts() => lookupAppLocalizations(const Locale('fr'));
