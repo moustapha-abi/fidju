@@ -21,7 +21,11 @@ class Rejected extends EnqueueResult {
 /// Gardée dans la file : coupure, panne du serveur, attente, ou action qui en
 /// suit une autre.
 class Queued extends EnqueueResult {
-  const Queued();
+  const Queued({this.idempotencyKey});
+
+  /// Clé de l'action gardée : permet de reconnaître son résultat sur
+  /// `OutboxRepository.outcomes`. `null` seulement pour une valeur de test.
+  final String? idempotencyKey;
 }
 
 /// Résultat définitif d'une action, publié sur le flux de la file.

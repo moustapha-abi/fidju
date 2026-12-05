@@ -66,6 +66,28 @@ class ApiOperation {
     path: '/api/v1/rides',
   );
 
+  /// Lecture d'une course. Le chemin garde `{rideId}`, comme au contrat : l'appelant
+  /// le remplace par l'identifiant. Pour le chauffeur, `passenger.id` est absent (ADR 0069).
+  static const ApiOperation getRide = ApiOperation(
+    operationId: 'getRide',
+    method: 'GET',
+    path: '/api/v1/rides/{rideId}',
+  );
+
+  /// `ACCEPTEE` vers `SUR_PLACE`, chauffeur attribué. Porte `Idempotency-Key`.
+  static const ApiOperation markRideArrived = ApiOperation(
+    operationId: 'markRideArrived',
+    method: 'POST',
+    path: '/api/v1/rides/{rideId}/arrive',
+  );
+
+  /// `SUR_PLACE` vers `EN_COURSE`, chauffeur attribué. Porte `Idempotency-Key`.
+  static const ApiOperation startRide = ApiOperation(
+    operationId: 'startRide',
+    method: 'POST',
+    path: '/api/v1/rides/{rideId}/start',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -77,6 +99,9 @@ class ApiOperation {
     createPriceEstimate,
     createPassengerRide,
     listRides,
+    getRide,
+    markRideArrived,
+    startRide,
   ];
 
   @override

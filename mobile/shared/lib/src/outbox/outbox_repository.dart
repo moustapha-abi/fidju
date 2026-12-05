@@ -87,7 +87,7 @@ class OutboxRepository {
           ),
         );
       });
-      return await _send(settled);
+      return await _send(settled, key);
     } finally {
       await watch.cancel();
     }
@@ -110,11 +110,11 @@ class OutboxRepository {
     return done.future;
   }
 
-  Future<EnqueueResult> _send(Completer<EnqueueResult> settled) async {
+  Future<EnqueueResult> _send(Completer<EnqueueResult> settled, String key) async {
     await _processor.process();
     // Laisse arriver l'événement d'un cycle voisin qui aurait traité l'action.
     await Future<void>.delayed(Duration.zero);
-    return settled.isCompleted ? settled.future : const Queued();
+    return settled.isCompleted ? settled.future : Queued(idempotencyKey: key);
   }
 
   /// Lance un cycle d'envoi ([force] : sans attendre les attentes croissantes).
