@@ -42,7 +42,6 @@ import sn.fidju.shared.Language;
 class OtpSmsAsyncDeliveryIntegrationTests {
 
     private static final String PHONE = "+221770000301";
-    private static final String PHONE_MASKED = "+22177*****01";
     private static final String NEW_PHONE = "+221770000302";
 
     @Autowired
@@ -161,7 +160,7 @@ class OtpSmsAsyncDeliveryIntegrationTests {
                 .doesNotContain(failedCode)
                 .doesNotContain(previousCode)
                 .doesNotContain(PHONE)
-                .contains(PHONE_MASKED);
+                .doesNotContain("+22177");
     }
 
     /** Une exception contrôlée levée sans être déclarée (bibliothèque cliente) est comptée comme un échec, sans effet. */
@@ -193,7 +192,7 @@ class OtpSmsAsyncDeliveryIntegrationTests {
         // La demande est enregistrée comme n'importe quelle autre : rien ne distingue un numéro hors de la liste.
         assertThat(count("otp_requests")).isEqualTo(1);
         assertThat(error(() -> otp.request(PHONE, Language.FR)).code()).isEqualTo(OtpErrorCode.OTP_RESEND_TOO_SOON);
-        assertThat(output.getAll()).doesNotContain(PHONE).contains(PHONE_MASKED);
+        assertThat(output.getAll()).doesNotContain(PHONE).doesNotContain("+22177");
     }
 
     private double outcome(String outcome) {

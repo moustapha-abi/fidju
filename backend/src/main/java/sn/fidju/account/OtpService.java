@@ -169,7 +169,8 @@ public class OtpService {
         // transaction annulée, rien ne part.
         dispatcher.enqueueAfterCommit(
                 new OtpSendDispatcher.Task(created.getId(), phone, new LoginCode(code), language, smsRecipient));
-        log.info("Code de connexion généré pour {} (demande {}) ; envoi demandé.", phone.masked(), created.getId());
+        // Identifiant de la demande seul : un numéro masqué révèle le préfixe d'opérateur (ADR 0062, décision 4).
+        log.info("Code de connexion généré (demande {}) ; envoi demandé.", created.getId());
         return response;
     }
 

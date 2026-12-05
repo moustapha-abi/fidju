@@ -524,7 +524,7 @@ class OtpRequestApiIntegrationTests {
                 .doesNotContain(PASSENGER_PHONE, DRIVER_PHONE, UNKNOWN_PHONE, "0770000602")
                 .doesNotContain("code=" + code)
                 .doesNotContain("\"" + code + "\"");
-        assertThat(output.getAll()).contains("+22177*****02");
+        assertThat(output.getAll()).doesNotContain("+22177");
         for (String body : List.of(tooSoon, invalid, failure)) {
             assertThat(body).doesNotContain(PASSENGER_PHONE, UNKNOWN_PHONE, "0770000602", code);
         }
