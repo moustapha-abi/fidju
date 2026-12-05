@@ -1,10 +1,12 @@
-/* FIDJU — prototype L0-05 : écrans de l'app chauffeur. Téléphone portrait 360 × 800 (ADR 0056) pour la connexion et les écrans de service
-   (planning, contrôle, kilométrage, hors planning, disponible, service fermé), de la course (proposée, refusée, vers le passager,
-   sur place, en course, hélée) et de l'encaissement (paiement, encaissement, course payée, récapitulatif, fermetures refusées) ; les autres écrans restent en tablette paysage 1180 × 820 tant qu'ils ne sont pas migrés (issue #301). Actions principales d'au moins 72 px de haut, lisibles en plein soleil. */
+/* FIDJU — prototype L0-05 : écrans de l'app chauffeur. Tous les écrans sont en téléphone portrait 360 × 800 dp (ADR 0056) :
+   connexion, prise de service et disponibilité (planning, contrôle, kilométrage, hors planning, disponible, service fermé), course
+   (proposée, refusée, vers le passager, sur place, en course, hélée), encaissement (paiement, encaissement, course payée,
+   récapitulatif, fermetures refusées), alerte du chauffeur et états d'exception (position indisponible, session expirée,
+   téléphone désactivé, actions en attente d'envoi). Français seul (ADR 0057), « téléphone » dans les textes du chauffeur (ADR 0058).
+   Actions principales d'au moins 72 dp de haut, lisibles en plein soleil. Plus aucun écran en tablette paysage (issue #301). */
 (function () {
   var E = window.ECRANS = window.ECRANS || {};
   var W = window.carte.W;
-  var MW = 700, MH = 792;
 
   function hl(c, d) {
     if (c.online) return '';
@@ -22,27 +24,6 @@
   }
   function statut(c, cle, ton) {
     return '<span class="statut-pill ' + ton + '"><span class="statut-pt"></span>' + c.t(cle) + '</span>';
-  }
-
-  function panneau(c, d, o) {
-    return '<aside class="tab-panneau">' +
-      '<header class="tab-tete"><span class="avatar grand">MD</span><div class="tab-qui"><b>Modou DÉMO</b><span>' + (o.teteCle ? c.t(o.teteCle, { n: '02' }) : o.avantService ? c.t('d.tete.avant', { n: '02' }) : c.t('d.tete.service', { n: '02', h: d.debut || '07:04' })) + '</span></div>' +
-      '</header>' +
-      '<div class="tab-statut">' + (o.statut || '') + (o.menu ? '<button type="button" class="btn-menu" data-go="' + o.menu + '">' + ic('deconnexion', 22) + '<span>' + c.t('d.fermerService') + '</span></button>' : '') + '</div>' +
-      '<div class="tab-corps">' + o.corps + '</div>' +
-      (o.sansCompteurs ? '' : compteurs(c, d)) + '</aside>';
-  }
-
-  function ecran(c, d, mapHtml, panneauHtml, superpose) {
-    return ui.barreTab(c) + '<div class="tab-grille"><div class="tab-carte">' + mapHtml + hl(c, d) + (superpose || '') + '</div>' + panneauHtml + '</div>';
-  }
-
-  function carteTab(o) { o.w = MW; o.h = MH; return carte(o); }
-  /* Cadrage de la carte de la tablette autour d'un point, zoom lisible */
-  function vt(x, y, z) { return window.carte.centre(x, y, z || 1.3, MW, MH, MW / 2, MH / 2); }
-
-  function navCarte(c, txt, sous) {
-    return '<div class="nav-carte"><span class="nav-carte-ic">' + ic('navigation', 30) + '</span><div><b>' + txt + '</b><span>' + sous + '</span></div></div>';
   }
 
   /* Connexion chauffeur par identifiant (matricule) et mot de passe — ADR 0010.
@@ -95,18 +76,21 @@
   var LOGO = '../logo/vectoriel/logo-fidju-sans-slogan.svg';
 
   /* Partie haute des écrans formulaire : logo, nom du chauffeur et tricycle, bandeau hors réseau */
-  function enteteChf(c, d) {
+  function enteteChf(c, d, sansNom) {
     var file = d.file || 0;
+    /* Sans chauffeur connecté (session expirée, téléphone désactivé) : le tricycle, pas le nom */
+    var qui = sansNom ? '<b>' + c.t('d.cnx.tricycle', { n: d.tri || '02' }) + '</b><span>DEMO-ZG-' + (d.tri || '02') + '</span>'
+      : '<b>Modou DÉMO</b><span>' + c.t('d.cnx.tricycle', { n: '02' }) + '</span>';
     return '<div class="chf-nat">' +
       '<div class="chf-haut"><span class="chf-logo"><img src="' + LOGO + '" alt="FIDJU" height="32"></span>' +
-      '<div class="chf-qui"><b>Modou DÉMO</b><span>' + c.t('d.cnx.tricycle', { n: '02' }) + '</span></div></div>' +
+      '<div class="chf-qui">' + qui + '</div></div>' +
       (c.online ? '' : '<p class="chf-hl" role="status">' + ic('horsreseau', 22) + '<span><b>' + c.t('d.hl.titre') + '</b>' +
         (file ? c.t('d.hl.file', { n: file }) : c.t('d.hl.rien')) + '</span></p>') + '</div>';
   }
 
   /* Écran formulaire : corps en haut de la feuille, actions collées en bas */
-  function ecranChf(c, d, corps, actions) {
-    return ui.barreChf(c) + '<div class="chf-cnx chf-serv">' + enteteChf(c, d) +
+  function ecranChf(c, d, corps, actions, sansNom) {
+    return ui.barreChf(c) + '<div class="chf-cnx chf-serv">' + enteteChf(c, d, sansNom) +
       '<div class="chf-bas"><div class="chf-corps">' + corps + '</div><div class="chf-actions">' + actions + '</div></div></div>';
   }
 
@@ -517,40 +501,105 @@
     return ecranChf(c, d, corps, actions);
   };
 
-  /* Écrans de l'alerte du chauffeur, encore en tablette paysage jusqu'à la migration des alertes (issue #301,
-     pull request suivante) : ils reprennent la course en paysage, d'où ces deux copies à supprimer alors. */
-  function encourseTab(c, d) {
-    var operateur = d.origine === 'operateur';
-    var arrivee = operateur ? c.t('p.rep.hopital') : (E.destNom ? E.destNom(c, d) : 'Marché Saint-Maur');
-    var corps = '<div class="bloc-course"><small>' + c.t('p.arrivee') + '</small><b class="gros">' + arrivee + '</b><span>' + ui.fcfa(operateur ? 500 : ui.du(d)) + '</span></div>' +
-      '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="terminer" data-go="paiement">' + ic('drapeau', 30) + c.t('d.ec.terminer') + '</button>' +
-      '<button type="button" class="btn btn-d tab-btn2" data-go="c-alerte">' + ic('alerte', 26) + c.t('d.ec.alerte') + '</button>';
-    var tr = operateur ? 'gareHopital' : 'moiMarche';
-    return ecran(c, d, carteTab({ vue: operateur ? [380, 200, 480, 543] : [400, 300, 300, 340], trajets: [{ p: tr }], arrivee: { p: operateur ? W.hopital : W.marche }, tricycles: [{ x: operateur ? 700 : 545, y: operateur ? 660 : 468, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.encourse', 'jaune'), corps: corps }));
-  }
-  function heleeTab(c, d) {
-    var corps = '<div class="bloc-course"><small>' + c.t('p.depart') + '</small><b>' + c.t('d.helee.depart') + '</b><span>' + c.t('d.helee.prixFixe', { m: ui.fcfa(500) }) + '</span></div>' +
-      '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="terminer" data-go="paiement">' + ic('drapeau', 30) + c.t('d.ec.terminer') + '</button>' +
-      '<button type="button" class="btn btn-d tab-btn2" data-go="c-alerte">' + ic('alerte', 26) + c.t('d.ec.alerte') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(560, 700), trajets: [{ p: 'helee', ep: 6 }], depart: { p: [560, 640] }, tricycles: [{ x: 560, y: 760, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.encourseHelee', 'jaune'), corps: corps }));
-  }
+  /* ------------------------------------------------------------------------------------------------
+     Alerte du chauffeur (L1-SAF-01) et états d'exception, en téléphone portrait 360 × 800 dp (ADR 0056),
+     français seul (ADR 0057), « téléphone » (ADR 0058). Le chauffeur peut déclencher l'alerte pendant la
+     course ; elle demande une confirmation, puis part avec la position et la course.
+       - alerte : confirmation en gabarit « formulaire » (un seul geste, rouge, 96 dp), puis « alerte envoyée »
+         en gabarit « course » (carte, panneau noir, pastille rouge) ;
+       - états d'exception en gabarit « formulaire » : position indisponible, session expirée, téléphone
+         désactivé, actions en attente d'envoi (la file locale de l'ADR 0014, point 4).
+     La page de changement du mot de passe initial n'est pas dessinée ici : elle est servie par Keycloak, thème
+     FIDJU de l'issue #294 (pull request #484).
+     ------------------------------------------------------------------------------------------------ */
+  /* Étape où ramènent « Annuler » et « Revenir à la course » : fixée par le parcours (alerteRetour), à défaut la course hélée ou en cours */
+  function retourAlerte(d) { return d.alerteRetour || (d.origine === 'helee' ? 'helee' : 'c-encourse'); }
 
-  /* Alerte du chauffeur pendant la course (parcours 6, variante) */
+  /* Confirmation : obligatoire avant toute alerte (charte, dialogue de confirmation). « Envoyer l'alerte » est un geste de
+     sécurité : 96 dp, rouge (bouton Danger, réservé à l'alerte) ; « Annuler » en secondaire, 64 dp. Sans réseau, l'alerte est
+     mise en file : l'écran le dit au-dessus du bouton, qui garde son libellé. */
   E.c_alerte = function (c, d) {
-    var base = d.origine === 'helee' ? heleeTab(c, d) : encourseTab(c, d);
-    return base + '<div class="voile"></div><div class="dialogue tab" role="alertdialog" aria-labelledby="dlg-c">' +
-      '<div class="icone-ronde rouge">' + ic('alerte', 34) + '</div><h2 id="dlg-c">' + c.t('d.al.titre') + '</h2><p>' + c.t('d.al.texte') + '</p>' +
-      '<div class="rangee-btn"><button type="button" class="btn btn-s tab-btn" data-go="' + (d.origine === 'helee' ? 'helee' : 'encourse') + '">' + c.t('commun.annuler') + '</button>' +
-      '<button type="button" class="btn btn-d tab-btn" data-go="c-alerte-envoyee">' + c.t('d.al.oui') + '</button></div></div>';
+    var lignes = [['position', 'd.al.recoit1'], ['courses', 'd.al.recoit2'], ['personnes', 'd.al.recoit3']];
+    var corps = '<div class="chf-centre"><span class="icone-ronde rouge">' + ic('alerte', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t('d.al.titre') + '</h1><p class="chf-texte">' + c.t('d.al.texte') + '</p></div>' +
+      '<ul class="chf-recoit">' + lignes.map(function (l) { return '<li>' + ic(l[0], 24) + '<span>' + c.t(l[1]) + '</span></li>'; }).join('') + '</ul>' +
+      (c.online ? '' : '<p class="chf-raison" role="status">' + ic('horsreseau', 22) + '<span>' + c.t('d.al.cfHl') + '</span></p>');
+    var actions = '<button type="button" class="btn btn-d tab-btn tres-grand" data-go="c-alerte-envoyee">' + ic('alerte', 30) + c.t('d.al.oui') + '</button>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-go="' + retourAlerte(d) + '">' + c.t('commun.annuler') + '</button>';
+    return ecranChf(c, d, corps, actions);
   };
+
+  /* Alerte envoyée, ou en attente d'envoi sans réseau. Sans réseau, l'écran ne dit jamais « envoyée » : l'opérateur n'a rien reçu
+     et le chauffeur doit pouvoir l'appeler tout de suite ; « Appeler l'opérateur » est l'action principale dans les deux états. */
   E.c_alerte_envoyee = function (c, d) {
-    var corps = '<div class="paie-carte refus"><div class="paie-tete">' + ic(c.online ? 'bouclier' : 'horsreseau', 30) + '<b>' + c.t(c.online ? 'd.al.envoyee' : 'd.al.hl') + '</b></div><p>' + c.t(c.online ? 'd.al.envoyeeTexte' : 'd.al.hlTexte') + '</p></div>' +
-      '<button type="button" class="btn btn-blanc tab-btn" data-toast="' + ui.esc(c.t('p.alerte.appelToast')) + '">' + ic('telephone', 26) + c.t('p.alerte.appeler') + '</button>' +
-      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="' + (d.origine === 'helee' ? 'helee' : 'encourse') + '">' + c.t('d.al.retour') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(500, 535), tricycles: [{ x: 500, y: 535, n: '02', grand: true, halo: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.alerte', 'rouge'), corps: corps }));
+    var en = c.online;
+    var corps = ligneStatut(c, en ? 'd.st.alerte' : 'd.st.alerteFile', 'rouge') +
+      '<div class="paie-carte ' + (en ? 'refus' : 'file') + '"><div class="paie-tete">' + ic(en ? 'bouclier' : 'horsreseau', 30) + '<b>' + c.t(en ? 'd.al.envoyee' : 'd.al.hl') + '</b></div>' +
+      '<p>' + c.t(en ? 'd.al.envoyeeTexte' : 'd.al.hlTexte') + '</p></div>' +
+      '<button type="button" class="btn btn-p tab-btn" data-toast="' + ui.esc(c.t('p.alerte.appelToast')) + '">' + ic('telephone', 26) + c.t('d.al.appeler') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="' + retourAlerte(d) + '">' + c.t('d.al.retour') + '</button>';
+    var h = 330;
+    return ecranCourse(c, d, { carte: carteChf({ vue: vueChf(500, 535, 1.3, h), tricycles: [{ x: 500, y: 535, n: '02', grand: true, halo: true }] }, h), corps: corps });
+  };
+
+  /* Position du téléphone indisponible : deux causes, deux écrans. FIDJU ne voit plus le tricycle (aucune position envoyée).
+     Ce que devient le service, et si une course peut être proposée sans position, n'est pas décidé : l'écran ne l'affirme pas. */
+  E.c_gps = function (c, d) {
+    var coupe = d.gps === 'coupe';
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('position', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t(coupe ? 'd.gps.coupeTitre' : 'd.gps.titre') + '</h1>' +
+      '<p class="chf-texte">' + c.t(coupe ? 'd.gps.coupeTexte' : 'd.gps.texte') + '</p></div>' +
+      (coupe ? '' : '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.gps.raison') + '</span></p>');
+    var reessayer = '<button type="button" class="btn ' + (coupe ? 'btn-s tab-btn2' : 'btn-p tab-btn') + '" data-act="gpsOk" data-go="dispo">' + c.t('d.gps.reessayer') + '</button>';
+    var actions = coupe
+      ? '<button type="button" class="btn btn-p tab-btn" data-toast="' + ui.esc(c.t('d.gps.reglagesToast')) + '">' + c.t('d.gps.reglages') + '</button>' + reessayer
+      : reessayer;
+    return ecranChf(c, d, corps, actions);
+  };
+
+  /* Session expirée (ADR 0021) : se reconnecter demande le réseau ; sans réseau, l'écran de connexion donne son propre message.
+     Le sort du service et des actions en file n'est pas affirmé : les sources se contredisent (README, questions ouvertes). */
+  E.c_session = function (c, d) {
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('horloge', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t('d.ses.titre') + '</h1><p class="chf-texte">' + c.t('d.ses.texte') + '</p></div>' +
+      (c.online ? '' : '<p class="chf-raison" role="status">' + ic('horsreseau', 22) + '<span>' + c.t('d.ses.hl') + '</span></p>');
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-go="connexion">' + c.t('d.ses.btn') + '</button>';
+    return ecranChf(c, d, corps, actions, true);
+  };
+
+  /* Téléphone désactivé : refus du serveur après la révocation du téléphone (ADR 0040, point 9 ; code TABLET_REVOKED du contrat).
+     Écran sans action : le téléphone ne réessaie pas en boucle, et la remise en service n'est pas décidée. Il nomme le tricycle et
+     le téléphone pour que le gestionnaire sache lequel c'est. */
+  E.c_desactive = function (c, d) {
+    var n = d.tri || '02';
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('cadenas', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t('d.des.titre') + '</h1><p class="chf-texte">' + c.t('d.des.texte') + '</p></div>' +
+      '<dl class="chf-ecart"><div><dt>' + c.t('d.des.tricycle') + '</dt><dd>' + n + '</dd></div>' +
+      '<div><dt>' + c.t('d.des.telephone') + '</dt><dd>DEMO-TAB-' + n + '</dd></div></dl>' +
+      '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.des.consigne') + '</span></p>';
+    return ecranChf(c, d, corps, '', true);
+  };
+
+  /* Actions en attente d'envoi : la file locale (ADR 0014, point 4), vue depuis le bandeau « Hors réseau ». Sans réseau, les actions
+     sont gardées et partent au retour du réseau ; réseau revenu, l'écran dit que tout est parti. Aucune action ne se supprime ici. */
+  E.c_file = function (c, d) {
+    var en = c.online;
+    var lignes = [['drapeau', 'd.file.a1', 'C-DEMO-1015 · 10:09'], ['especes', 'd.file.a2', ui.fcfa(500) + ' · 10:12']];
+    var dd = {}; for (var k in d) dd[k] = d[k]; dd.file = lignes.length;
+    var corps = '<h1 class="chf-h1">' + c.t(en ? 'd.file.titreOk' : 'd.file.titre') + '</h1>' +
+      '<p class="chf-sous">' + (en ? c.t('d.file.sousOk') : c.t('d.file.sous', { n: lignes.length })) + '</p>' +
+      '<ul class="chf-file">' + lignes.map(function (l) {
+        return '<li><span class="chf-file-ic">' + ic(l[0], 24) + '</span><div><b>' + c.t(l[1]) + '</b><small>' + l[2] + '</small></div>' +
+          '<span class="chf-file-tag ' + (en ? 'ok' : 'att') + '">' + c.t(en ? 'd.file.envoye' : 'd.file.attente') + '</span></li>';
+      }).join('') + '</ul>' +
+      (en ? '' : '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.ferme.hlConsigne') + '</span></p>');
+    /* Retour : l'étape d'origine fixée par le parcours (fileRetour, la course en cours), à défaut le service disponible */
+    var retour = d.fileRetour || 'dispo', libRetour = c.t(d.fileRetour ? 'd.al.retour' : 'd.file.retour');
+    var actions = en
+      ? '<button type="button" class="btn btn-p tab-btn" data-go="' + retour + '">' + libRetour + '</button>'
+      : '<button type="button" class="btn btn-p tab-btn" data-toast="' + ui.esc(c.t('d.cnx.toujours')) + '">' + ic('actualiser', 26) + c.t('d.file.reessayer') + '</button>' +
+        '<button type="button" class="btn btn-s tab-btn2" data-go="' + retour + '">' + libRetour + '</button>';
+    return ecranChf(c, dd, corps, actions);
   };
 
 })();

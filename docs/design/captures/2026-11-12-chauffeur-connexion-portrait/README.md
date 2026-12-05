@@ -17,7 +17,7 @@ Issue #301 (première pull request), ADR 0056 (téléphone en portrait) et ADR 0
 - **Champs vides en production.** En production, les deux champs sont vides à chaque affichage ; matricule ni mémorisé ni prérempli (ADR 0055, décision 3, exigences maintenues). Les valeurs affichées sur les captures (DEMO-002, mot de passe) sont fictives.
 - **Bouton « Afficher »** (gardé, décision du product owner du 12 novembre 2026, ADR 0059 ; règles de l'avis de conformité sur la PR #305) : le mot de passe est masqué par défaut à chaque chargement de la page ; il se masque de nouveau seul après 5 secondes au plus, dès que le champ perd le focus et à l'envoi du formulaire ; la bascule est faite par la page Keycloak elle-même, sans interface JavaScript de l'app (ADR 0055, règle 4 a) ; le bouton est désactivé en « trop d'essais » (capture 03).
 
-- **Rappel hors service** : texte complet de la note d'information des chauffeurs, avec « téléphone » (ADR 0059), sans la phrase « Détails : note d'information remise par FIDJU. » qui ne tient pas sans défilement dans l'état « trop d'essais ». Le bouton « Se connecter » reste entièrement visible sans défiler dans les états nominal, échec et trop d'essais (bas du bouton à 633, 707 et 728 dp sur 800).
+- **Rappel hors service** : « Hors service, le téléphone n’envoie pas sa position à FIDJU. » (ADR 0065, point 2, qui remplace le texte complet de l’ADR 0059 : pendant le pilote, aucune position n’est collectée hors service). Captures 01 à 06 refaites le 5 décembre 2026 avec ce texte ; la capture 07 (clavier ouvert) est inchangée. Le bouton « Se connecter » reste entièrement visible sans défiler dans les états nominal, échec et trop d'essais (bas du bouton à 561, 634 et 656 dp sur 800).
 
 ## Méthode
 

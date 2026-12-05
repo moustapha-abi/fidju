@@ -51,24 +51,10 @@
     return '<div class="barre-tel' + (clair === 'carte' ? ' sur-carte' : (clair ? ' clair' : '')) + '"><span class="heure">' + (c.heure || '10:24') + '</span><span class="encoche"></span><span class="ind">' +
       signal(clair === true, c.online) + (c.online ? '<b class="reseau-txt">4G</b>' : '<b class="reseau-txt">—</b>') + batterie(clair === true) + '</span></div>';
   };
-  /* Barre d'état de la tablette Android */
-  ui.barreTab = function (c) {
-    return '<div class="barre-tab"><span>' + (c.heure || '10:24') + '</span><span class="ind">' + signal(true, c.online) +
-      (c.online ? '<b>4G</b>' : '<b>' + c.t('commun.sansReseau') + '</b>') + batterie(true) + '<b>100 %</b></span></div>';
-  };
-
   /* Barre d'état du téléphone Android du chauffeur (portrait 360 × 800) : heure à gauche, caméra au centre */
   ui.barreChf = function (c) {
     return '<div class="barre-chf"><span>' + (c.heure || '07:02') + '</span><span class="camera"></span><span class="ind">' + signal(true, c.online) +
       (c.online ? '<b>4G</b>' : '<b>' + c.t('commun.sansReseau') + '</b>') + batterie(true) + '</span></div>';
-  };
-
-  /* Bascule de langue : chaque bouton fait 48 × 48 px (zone tactile minimale) */
-  ui.langue = function (c, sombre) {
-    return '<div class="langue' + (sombre ? ' sombre' : '') + '" role="group" aria-label="' + c.t('commun.langue') + '">' +
-      '<button type="button" data-lang="fr" class="' + (c.lang === 'fr' ? 'on' : '') + '" aria-pressed="' + (c.lang === 'fr') + '">FR</button>' +
-      '<span aria-hidden="true">·</span>' +
-      '<button type="button" data-lang="wo" class="' + (c.lang === 'wo' ? 'on' : '') + '" aria-pressed="' + (c.lang === 'wo') + '">WO</button></div>';
   };
 
   /* Bandeau d'état hors ligne (noir, texte blanc, icône jaune) */
