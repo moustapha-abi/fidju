@@ -11,7 +11,6 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.shared.IdGenerator;
@@ -52,10 +51,10 @@ import sn.fidju.shared.PhoneNumber;
  * rollbackFor = Exception.class}) : la demande n'est pas enregistrée et rien n'est envoyé.
  *
  * <p><b>Envoi asynchrone</b> (ADR 0076, décision 1) : le service ne parle jamais au fournisseur SMS. Il enregistre la
- * demande, calcule la réponse ({@link OtpRequestCreated} : horodatages relevés ici, avant tout envoi) et publie un
- * {@link OtpSendRequested}. {@link OtpSendDispatcher} l'écoute <b>après la validation</b> de la transaction (annulée,
- * rien ne part) et l'envoie hors du fil de la requête. L'échec du fournisseur, le refus de la politique d'envoi et un
- * envoi abandonné (file pleine) ne changent donc jamais la réponse ni l'état du numéro : {@code 202} signifie « envoi
+ * demande, calcule la réponse ({@link OtpRequestCreated} : horodatages relevés ici, avant tout envoi) et demande à
+ * {@link OtpSendDispatcher#enqueueAfterCommit} de mettre l'envoi en file <b>après la validation</b> de la transaction
+ * (annulée, rien ne part ; appel direct, pas d'événement). L'échec du fournisseur, le refus de la politique d'envoi et
+ * un envoi abandonné (file pleine) ne changent donc jamais la réponse ni l'état du numéro : {@code 202} signifie « envoi
  * demandé », pour un passager comme pour un numéro du personnel.
  *
  * <p><b>Journaux</b> : jamais le code ni son empreinte ; le numéro seulement masqué.
@@ -83,7 +82,7 @@ public class OtpService {
     private final IdGenerator ids;
     private final Clock clock;
     private final OtpProperties properties;
-    private final ApplicationEventPublisher events;
+    private final OtpSendDispatcher dispatcher;
     private final StaffUserRepository staff;
     private final OtpSmsBudget smsBudget;
     private final OtpCodes codes = new OtpCodes(new SecureRandom());
@@ -94,7 +93,7 @@ public class OtpService {
             IdGenerator ids,
             Clock clock,
             OtpProperties properties,
-            ApplicationEventPublisher events,
+            OtpSendDispatcher dispatcher,
             StaffUserRepository staff,
             OtpSmsBudget smsBudget) {
         this.requests = requests;
@@ -102,7 +101,7 @@ public class OtpService {
         this.ids = ids;
         this.clock = clock;
         this.properties = properties;
-        this.events = events;
+        this.dispatcher = dispatcher;
         this.staff = staff;
         this.smsBudget = smsBudget;
     }
@@ -165,9 +164,11 @@ public class OtpService {
                 properties.resendDelay() == null ? now : truncate(now.plus(properties.resendDelay()));
         OtpRequestCreated response = new OtpRequestCreated(created.getId(), created.expiresAt(), resendAvailableAt);
 
-        // Même chemin pour tout numéro : l'événement est publié aussi pour le personnel (travail vide à l'envoi). Écouté
-        // en AFTER_COMMIT par OtpSendDispatcher : transaction annulée, rien n'est envoyé.
-        events.publishEvent(new OtpSendRequested(created.getId(), phone, new LoginCode(code), language, smsRecipient));
+        // Même chemin pour tout numéro (travail vide à l'envoi pour le personnel). Mise en file après la validation de la
+        // transaction (appel direct, jamais un événement : le code ne doit pas entrer au registre des publications) ;
+        // transaction annulée, rien ne part.
+        dispatcher.enqueueAfterCommit(
+                new OtpSendDispatcher.Task(created.getId(), phone, new LoginCode(code), language, smsRecipient));
         log.info("Code de connexion généré pour {} (demande {}) ; envoi demandé.", phone.masked(), created.getId());
         return response;
     }

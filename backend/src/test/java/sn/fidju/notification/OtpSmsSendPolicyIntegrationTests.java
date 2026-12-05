@@ -91,7 +91,8 @@ class OtpSmsSendPolicyIntegrationTests {
         await().atMost(Duration.ofSeconds(10))
                 .untilAsserted(() -> assertThat(output.getAll()).contains("numéro hors liste"));
         assertThat(sms.sent()).isEmpty();
-        assertThat(output.getAll()).doesNotContain(UNLISTED).doesNotContain("770000499");
+        // ADR 0062, décision 4 : au plus les deux derniers chiffres ; ni le numéro, ni son préfixe masqué.
+        assertThat(output.getAll()).doesNotContain(UNLISTED).doesNotContain("770000499").doesNotContain("+22177");
     }
 
     @Test

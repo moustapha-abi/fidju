@@ -14,20 +14,27 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import java.util.UUID;
+import sn.fidju.shared.Language;
+import sn.fidju.shared.PhoneNumber;
 
 /**
  * Envoi asynchrone du code de connexion (ADR 0076, décision 1 : « envoi demandé » ; ADR 0078).
  *
- * <p><b>Après la validation</b> : l'envoi est demandé par un {@link TransactionalEventListener} en phase {@code
- * AFTER_COMMIT}. Si la transaction de la demande est annulée (échec d'écriture, mémorisation de la réponse
- * impossible), rien n'est envoyé.
+ * <p><b>Après la validation, sans événement</b> : {@link #enqueueAfterCommit} enregistre une {@link
+ * TransactionSynchronization} dont {@code afterCommit()} met l'envoi en file. Si la transaction de la demande est
+ * annulée (échec d'écriture, mémorisation de la réponse impossible), rien n'est envoyé. Le code passe par cet appel
+ * direct, <b>jamais par un événement</b> (SPI {@link OtpSender}, {@code docs/conception/evenements-modules.md}) : un
+ * écouteur d'événement serait inscrit au registre {@code event_publication} de Spring Modulith, avec le code en clair
+ * et le numéro complet. Sans transaction active (cas qui n'existe pas pour {@link OtpService#request}, transactionnel),
+ * la mise en file est immédiate : il n'y a rien à annuler.
  *
  * <p><b>Le fil de la requête n'attend jamais le fournisseur</b> : l'écouteur ne fait qu'une mise en file non bloquante
  * dans un exécuteur borné et dédié (fils {@code otp-sms-*}, file de capacité fixe, {@link
  * OtpProperties#sendThreads()} et {@link OtpProperties#sendQueueCapacity()}). <b>Aucun repli synchrone</b> (pas de
- * {@code CallerRunsPolicy}) : file pleine, l'envoi est <b>abandonné</b>, journalisé (numéro masqué) et compté ({@code
+ * {@code CallerRunsPolicy}) : file pleine, l'envoi est <b>abandonné</b>, journalisé (identifiant de la demande seul) et compté ({@code
  * fidju.account.otp.sms{outcome=abandoned}}), et la réponse de {@code requestOtp} ne change pas. Le passager
  * redemande après le délai de renvoi.
  *
@@ -37,10 +44,10 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * enregistrée (code, délai de renvoi, limite par numéro) comme n'importe quelle autre, pour qu'un numéro hors de la
  * liste fermée ne se distingue ni par la réponse ni par le comportement des demandes suivantes.
  *
- * <p>Un numéro de chauffeur ou du back-office suit le même chemin (événement, mise en file) ; le travail de l'exécuteur
+ * <p>Un numéro de chauffeur ou du back-office suit le même chemin (mise en file) ; le travail de l'exécuteur
  * est vide pour lui.
  *
- * <p>Journaux et métriques : jamais le code ; le numéro seulement masqué ; pour une exception, son seul nom de classe.
+ * <p>Journaux et métriques : jamais le code ni le numéro, même masqué (le préfixe révèle l'opérateur, ADR 0062, décision 4) : l'identifiant de la demande seul ; pour une exception, son seul nom de classe.
  * Le code en attente dans la file n'existe qu'en mémoire ; un arrêt du cœur le perd (le passager redemande).
  */
 @Component
@@ -93,9 +100,35 @@ class OtpSendDispatcher {
                 .register(meters);
     }
 
-    /** Mise en file non bloquante, après la validation de la transaction de la demande. Ne lève jamais. */
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void onRequested(OtpSendRequested request) {
+    /** Envoi demandé : le code (en mémoire seulement), jamais journalisé ni persisté. */
+    record Task(UUID requestId, PhoneNumber recipient, LoginCode code, Language language, boolean smsRecipient) {
+
+        /** Jamais le code ni le numéro. */
+        @Override
+        public String toString() {
+            return "Task[" + requestId + "]";
+        }
+    }
+
+    /**
+     * Met l'envoi en file après la validation de la transaction en cours ; rien si elle est annulée. Sans transaction
+     * active, met en file aussitôt.
+     */
+    void enqueueAfterCommit(Task task) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            enqueue(task);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                enqueue(task);
+            }
+        });
+    }
+
+    /** Mise en file non bloquante. Ne lève jamais. */
+    void enqueue(Task request) {
         pending.incrementAndGet();
         try {
             executor.execute(() -> {
@@ -108,22 +141,18 @@ class OtpSendDispatcher {
         } catch (RejectedExecutionException full) {
             pending.decrementAndGet();
             abandoned.increment();
-            log.warn(
-                    "File d'envoi des codes pleine : envoi abandonné pour {} (demande {}).",
-                    request.recipient().masked(),
-                    request.requestId());
+            log.warn("File d'envoi des codes pleine : envoi abandonné (demande {}).", request.requestId());
         } catch (RuntimeException unexpected) {
             pending.decrementAndGet();
             abandoned.increment();
             log.warn(
-                    "Envoi abandonné pour {} (demande {}) : {}.",
-                    request.recipient().masked(),
+                    "Envoi abandonné (demande {}) : {}.",
                     request.requestId(),
                     unexpected.getClass().getSimpleName());
         }
     }
 
-    private void deliver(OtpSendRequested request) {
+    private void deliver(Task request) {
         if (!request.smsRecipient()) {
             return;
         }
@@ -131,10 +160,7 @@ class OtpSendDispatcher {
             sender.authorize(request.recipient());
         } catch (OtpSendException refusal) {
             refused.increment();
-            log.info(
-                    "Envoi refusé par la politique d'envoi pour {} (demande {}).",
-                    request.recipient().masked(),
-                    request.requestId());
+            log.info("Envoi refusé par la politique d'envoi (demande {}).", request.requestId());
             return;
         } catch (Exception unexpected) {
             failed(request, unexpected);
@@ -143,20 +169,16 @@ class OtpSendDispatcher {
         try {
             sender.sendLoginCode(request.recipient(), request.code(), request.language());
             sent.increment();
-            log.info(
-                    "Code de connexion transmis au fournisseur pour {} (demande {}).",
-                    request.recipient().masked(),
-                    request.requestId());
+            log.info("Code de connexion transmis au fournisseur (demande {}).", request.requestId());
         } catch (Exception failure) {
             failed(request, failure);
         }
     }
 
-    private void failed(OtpSendRequested request, Exception failure) {
+    private void failed(Task request, Exception failure) {
         failed.increment();
         log.warn(
-                "Envoi du code de connexion échoué pour {} (demande {}) : {}.",
-                request.recipient().masked(),
+                "Envoi du code de connexion échoué (demande {}) : {}.",
                 request.requestId(),
                 failure.getClass().getSimpleName());
     }

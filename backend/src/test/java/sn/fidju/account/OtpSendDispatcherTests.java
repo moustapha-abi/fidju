@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
@@ -49,8 +51,8 @@ class OtpSendDispatcherTests {
         }
     }
 
-    private static OtpSendRequested request(boolean smsRecipient) {
-        return new OtpSendRequested(UUID.randomUUID(), PHONE, new LoginCode(CODE), Language.FR, smsRecipient);
+    private static OtpSendDispatcher.Task request(boolean smsRecipient) {
+        return new OtpSendDispatcher.Task(UUID.randomUUID(), PHONE, new LoginCode(CODE), Language.FR, smsRecipient);
     }
 
     private double outcome(String outcome) {
@@ -63,8 +65,8 @@ class OtpSendDispatcherTests {
         sender.blockSends();
 
         long begin = System.nanoTime();
-        dispatcher.onRequested(request(true));
-        dispatcher.onRequested(request(true));
+        dispatcher.enqueue(request(true));
+        dispatcher.enqueue(request(true));
         Duration elapsed = Duration.ofNanos(System.nanoTime() - begin);
 
         // Le fournisseur est bloqué : si le fil de l'appelant l'attendait, l'appel ne rendrait jamais la main.
@@ -82,8 +84,8 @@ class OtpSendDispatcherTests {
         dispatcher(2, 10);
         String caller = Thread.currentThread().getName();
 
-        dispatcher.onRequested(request(true));
-        dispatcher.onRequested(request(true));
+        dispatcher.enqueue(request(true));
+        dispatcher.enqueue(request(true));
         assertThat(dispatcher.awaitIdle(Duration.ofSeconds(5))).isTrue();
 
         assertThat(sender.threads).hasSize(2).doesNotContain(caller).allSatisfy(name -> assertThat(name)
@@ -102,14 +104,14 @@ class OtpSendDispatcherTests {
 
         long begin = System.nanoTime();
         for (int i = 0; i < 5; i++) {
-            dispatcher.onRequested(request(true));
+            dispatcher.enqueue(request(true));
         }
         Duration elapsed = Duration.ofNanos(System.nanoTime() - begin);
 
         // 1 en cours (fil), 1 en file, 3 abandonnés.
         assertThat(elapsed).isLessThan(Duration.ofMillis(500));
         assertThat(outcome("abandoned")).isEqualTo(3.0);
-        assertThat(output.getAll()).contains("envoi abandonné").contains("+22177*****01").doesNotContain(CODE);
+        assertThat(output.getAll()).contains("envoi abandonné").doesNotContain(CODE).doesNotContain("+22177").doesNotContain("*****");
 
         sender.release();
         assertThat(dispatcher.awaitIdle(Duration.ofSeconds(5))).isTrue();
@@ -123,17 +125,17 @@ class OtpSendDispatcherTests {
         dispatcher(1, 10);
         sender.failSends = true;
 
-        dispatcher.onRequested(request(true));
+        dispatcher.enqueue(request(true));
         assertThat(dispatcher.awaitIdle(Duration.ofSeconds(5))).isTrue();
 
         assertThat(outcome("failed")).isEqualTo(1.0);
         assertThat(outcome("sent")).isZero();
-        assertThat(output.getAll()).contains("échoué").contains("+22177*****01").doesNotContain(CODE);
+        assertThat(output.getAll()).contains("échoué").doesNotContain(CODE).doesNotContain("+22177").doesNotContain("*****");
         assertThat(output.getAll()).doesNotContain("+221770000701");
 
         // Le fil survit : l'envoi suivant part.
         sender.failSends = false;
-        dispatcher.onRequested(request(true));
+        dispatcher.enqueue(request(true));
         assertThat(dispatcher.awaitIdle(Duration.ofSeconds(5))).isTrue();
         assertThat(sender.sent).hasSize(1);
     }
@@ -143,7 +145,7 @@ class OtpSendDispatcherTests {
         dispatcher(1, 10);
         sender.refuseAuthorization = true;
 
-        dispatcher.onRequested(request(true));
+        dispatcher.enqueue(request(true));
         assertThat(dispatcher.awaitIdle(Duration.ofSeconds(5))).isTrue();
 
         assertThat(outcome("refused")).isEqualTo(1.0);
@@ -155,7 +157,7 @@ class OtpSendDispatcherTests {
     void aStaffNumberFollowsTheSamePathButNothingIsAuthorizedNorSent() throws Exception {
         dispatcher(1, 10);
 
-        dispatcher.onRequested(request(false));
+        dispatcher.enqueue(request(false));
         assertThat(dispatcher.awaitIdle(Duration.ofSeconds(5))).isTrue();
 
         assertThat(sender.authorized).isEmpty();
@@ -166,10 +168,51 @@ class OtpSendDispatcherTests {
     }
 
     @Test
-    void theEventNeverShowsTheCodeNorTheFullNumber() {
+    void enqueueAfterCommitSendsNothingBeforeCommitAndNothingOnRollback() throws Exception {
+        dispatcher(1, 10);
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            dispatcher.enqueueAfterCommit(request(true));
+            assertThat(dispatcher.awaitIdle(Duration.ofSeconds(1))).isTrue();
+            assertThat(sender.sent).isEmpty();
+            // Annulation : afterCompletion seul, jamais afterCommit.
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+            }
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+        assertThat(dispatcher.awaitIdle(Duration.ofSeconds(1))).isTrue();
+        assertThat(sender.sent).isEmpty();
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            dispatcher.enqueueAfterCommit(request(true));
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCommit();
+            }
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+        assertThat(dispatcher.awaitIdle(Duration.ofSeconds(5))).isTrue();
+        assertThat(sender.sent).hasSize(1);
+    }
+
+    @Test
+    void withoutAnActiveTransactionTheSendIsQueuedAtOnce() throws Exception {
+        dispatcher(1, 10);
+
+        dispatcher.enqueueAfterCommit(request(true));
+
+        assertThat(dispatcher.awaitIdle(Duration.ofSeconds(5))).isTrue();
+        assertThat(sender.sent).hasSize(1);
+    }
+
+    @Test
+    void theTaskNeverShowsTheCodeNorTheFullNumber() {
         String text = request(true).toString();
 
-        assertThat(text).doesNotContain(CODE).doesNotContain("+221770000701").contains("+22177*****01");
+        assertThat(text).doesNotContain(CODE).doesNotContain("+221770000701").doesNotContain("+22177");
     }
 
     /** Double de la SPI : peut bloquer les envois, les refuser ou les faire échouer. */

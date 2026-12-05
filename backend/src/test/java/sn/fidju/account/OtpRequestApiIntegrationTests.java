@@ -438,6 +438,18 @@ class OtpRequestApiIntegrationTests {
      * réponse est celle d'un succès, au mot près hors l'identifiant de la demande ; la demande est enregistrée et sa
      * réponse mémorisée comme une autre (un rejeu la renvoie sans rien envoyer de plus). Aucune réponse 5xx.
      */
+    /** B2 : le code ne passe jamais par un événement, donc rien n'est inscrit au registre des publications. */
+    @Test
+    void aServedRequestAddsNoRowToTheEventPublicationRegistry() throws Exception {
+        int before = count("event_publication");
+
+        request(PASSENGER_PHONE, "fr", newKey(), "203.0.113.46").andExpect(status().isAccepted());
+        request(DRIVER_PHONE, "fr", newKey(), "203.0.113.46").andExpect(status().isAccepted());
+        assertThat(sms.sent()).hasSize(1);
+
+        assertThat(count("event_publication")).isEqualTo(before);
+    }
+
     @Test
     void aProviderFailureAndARefusedNumberGetTheSameResponseAsASuccess() throws Exception {
         String success = request(PASSENGER_PHONE, "fr", newKey(), "203.0.113.44")
