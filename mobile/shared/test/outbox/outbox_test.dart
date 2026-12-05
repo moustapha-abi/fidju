@@ -21,6 +21,8 @@ void main() {
       expect(first, isA<Queued>());
       final List<OutboxEntry> stored = await rows();
       expect(stored, hasLength(1));
+      // L'action gardée rend sa clé : son résultat tardif se reconnaît sur `outcomes`.
+      expect((first as Queued).idempotencyKey, stored.single.idempotencyKey);
       expect(IdempotencyKey.isValid(stored.single.idempotencyKey), isTrue);
       expect(stored.single.userId, 'chauffeur-a');
       expect(h.requests.single.key, stored.single.idempotencyKey);
@@ -259,6 +261,54 @@ void main() {
         h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 2}),
       ]);
       expect(results, everyElement(isA<Rejected>()));
+    });
+  });
+
+  group('action en attente de l’utilisateur courant', () {
+    test('rend la clé de la plus ancienne action en attente de l’opération', () async {
+      final EnqueueResult first = await h.repository.enqueue(operation: closeShift, body: <String, Object?>{});
+      await h.repository.enqueue(operation: closeShift, body: <String, Object?>{});
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+
+      expect(await h.repository.pendingKeyFor(closeShift), (first as Queued).idempotencyKey);
+      expect(await h.repository.pendingKeyFor(collectPayment), isNotNull);
+    });
+
+    test('aucune action de cette opération : null', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+
+      expect(await h.repository.pendingKeyFor(closeShift), isNull);
+    });
+
+    test('action envoyée et supprimée : null', () async {
+      h.online();
+      await h.repository.enqueue(operation: closeShift, body: <String, Object?>{});
+
+      expect(await h.repository.pendingKeyFor(closeShift), isNull);
+    });
+
+    test('l’action d’un autre compte n’est jamais rendue', () async {
+      await h.repository.enqueue(operation: closeShift, body: <String, Object?>{});
+
+      h.users.userId = 'chauffeur-b';
+      expect(await h.repository.pendingKeyFor(closeShift), isNull);
+
+      h.users.userId = 'chauffeur-a';
+      expect(await h.repository.pendingKeyFor(closeShift), isNotNull);
+    });
+
+    test('sans session : null', () async {
+      await h.repository.enqueue(operation: closeShift, body: <String, Object?>{});
+
+      h.users.userId = null;
+      expect(await h.repository.pendingKeyFor(closeShift), isNull);
+    });
+
+    test('action isolée (session expirée) : null', () async {
+      await h.repository.enqueue(operation: closeShift, body: <String, Object?>{});
+      await h.repository.onSessionExpired('chauffeur-a');
+
+      expect(await h.repository.pendingKeyFor(closeShift), isNull);
     });
   });
 

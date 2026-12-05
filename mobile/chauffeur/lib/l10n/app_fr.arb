@@ -16,6 +16,335 @@
   "@homeStatus": {
     "description": "Pastille d'état de l'écran d'accueil provisoire, avant les fonctions du lot 1."
   },
+  "serviceHeaderVehicleFleet": "Tricycle {number}",
+  "@serviceHeaderVehicleFleet": {
+    "description": "En-tête de l'écran de service : tricycle du téléphone, avec son numéro de parc.",
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceLoading": "Lecture de votre service…",
+  "@serviceLoading": {
+    "description": "Message pendant la lecture du service ouvert, du véhicule et du dernier relevé."
+  },
+  "serviceLoadFailedTitle": "Lecture impossible",
+  "@serviceLoadFailedTitle": {
+    "description": "Titre de l'écran quand la lecture du service échoue ou est refusée."
+  },
+  "serviceOffDutyTitle": "Hors service",
+  "@serviceOffDutyTitle": {
+    "description": "Titre de l'accueil du chauffeur sans service ouvert."
+  },
+  "serviceOffDutyPosition": "Hors service, le téléphone n’envoie pas sa position à FIDJU.",
+  "@serviceOffDutyPosition": {
+    "description": "Rappel sur l'accueil hors service (ADR 0065, point 2)."
+  },
+  "serviceOffDutyHint": "Touchez « Prendre mon service » pour contrôler le véhicule et ouvrir votre service.",
+  "@serviceOffDutyHint": {
+    "description": "Consigne de l'accueil hors service."
+  },
+  "serviceStart": "Prendre mon service",
+  "@serviceStart": {
+    "description": "Bouton de l'accueil hors service : ouvre le contrôle avant service."
+  },
+  "serviceStartDisabledNoVehicle": "Aucun véhicule n’est associé à ce téléphone. Prévenez le gestionnaire de flotte.",
+  "@serviceStartDisabledNoVehicle": {
+    "description": "Raison affichée quand « Prendre mon service » est inactif faute de véhicule associé."
+  },
+  "serviceOfflineBanner": "Hors réseau",
+  "@serviceOfflineBanner": {
+    "description": "Bandeau « Hors réseau » (charte), sans phrase : la phrase sur l’envoi différé n’apparaît qu’après la demande d’ouverture."
+  },
+  "serviceChecklistTitle": "Contrôle avant service",
+  "@serviceChecklistTitle": {
+    "description": "Titre du contrôle avant service (ADR 0060, point 1)."
+  },
+  "serviceChecklistHint": "Touchez chaque point vérifié.",
+  "@serviceChecklistHint": {
+    "description": "Consigne du contrôle avant service."
+  },
+  "serviceCheckTiresAndBrakes": "Pneus et freins",
+  "@serviceCheckTiresAndBrakes": {
+    "description": "Point de contrôle. Liste à valider par le titulaire (ADR 0060)."
+  },
+  "serviceCheckLightsAndHorn": "Feux et klaxon",
+  "@serviceCheckLightsAndHorn": {
+    "description": "Point de contrôle. Liste à valider par le titulaire (ADR 0060)."
+  },
+  "serviceCheckCleanCabin": "Cabine propre",
+  "@serviceCheckCleanCabin": {
+    "description": "Point de contrôle. Liste à valider par le titulaire (ADR 0060)."
+  },
+  "serviceCheckPhoneMounted": "Téléphone fixé et alimenté",
+  "@serviceCheckPhoneMounted": {
+    "description": "Point de contrôle. Liste à valider par le titulaire (ADR 0060)."
+  },
+  "serviceChecklistReason": "Touchez les quatre points pour continuer ({count} sur 4).",
+  "@serviceChecklistReason": {
+    "description": "Raison écrite au-dessus du bouton inactif « Tout est en ordre ».",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "serviceChecklistComplete": "Les quatre points sont vérifiés.",
+  "@serviceChecklistComplete": {
+    "description": "Texte au-dessus du bouton « Tout est en ordre » une fois les quatre points touchés."
+  },
+  "serviceChecklistOk": "Tout est en ordre",
+  "@serviceChecklistOk": {
+    "description": "Bouton du contrôle avant service, actif quand les quatre points sont touchés."
+  },
+  "serviceReportProblem": "Signaler un problème",
+  "@serviceReportProblem": {
+    "description": "Bouton du contrôle avant service, toujours actif."
+  },
+  "serviceReportUnavailableTitle": "Signalement indisponible",
+  "@serviceReportUnavailableTitle": {
+    "description": "Titre de la fenêtre ouverte par « Signaler un problème » (aucune route au contrat)."
+  },
+  "serviceReportUnavailableText": "Le signalement n’est pas encore disponible dans l’application. Prévenez le gestionnaire de flotte avant de prendre votre service.",
+  "@serviceReportUnavailableText": {
+    "description": "Texte de la fenêtre ouverte par « Signaler un problème » : ne promet aucun envoi."
+  },
+  "serviceOdometerTitle": "Kilométrage de début",
+  "@serviceOdometerTitle": {
+    "description": "Titre de la saisie du kilométrage de début de service."
+  },
+  "serviceOdometerLast": "Dernier relevé : {km}",
+  "@serviceOdometerLast": {
+    "description": "Rappel du dernier relevé sous le titre de la saisie.",
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceOdometerLastUnknown": "Dernier relevé : inconnu",
+  "@serviceOdometerLastUnknown": {
+    "description": "Rappel quand le dernier relevé n'a pas pu être lu."
+  },
+  "serviceOdometerPlaceholder": "Touchez les chiffres du compteur",
+  "@serviceOdometerPlaceholder": {
+    "description": "Texte du champ du relevé tant que rien n'est saisi."
+  },
+  "serviceOdometerUnit": "km",
+  "@serviceOdometerUnit": {
+    "description": "Unité du relevé."
+  },
+  "serviceOdometerErase": "Effacer",
+  "@serviceOdometerErase": {
+    "description": "Touche du pavé numérique qui efface le dernier chiffre."
+  },
+  "serviceOdometerValidate": "Valider le kilométrage",
+  "@serviceOdometerValidate": {
+    "description": "Bouton de la saisie du kilométrage."
+  },
+  "serviceOdometerValue": "Relevé saisi : {km}",
+  "@serviceOdometerValue": {
+    "description": "Texte accessible du champ du relevé.",
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceWarningTitle": "Vérifiez ce relevé",
+  "@serviceWarningTitle": {
+    "description": "Titre de l'avertissement de relevé élevé (ADR 0060, point 2)."
+  },
+  "serviceWarningLast": "Dernier relevé",
+  "@serviceWarningLast": {
+    "description": "Ligne de l'avertissement : dernier relevé du véhicule."
+  },
+  "serviceWarningEntered": "Relevé saisi",
+  "@serviceWarningEntered": {
+    "description": "Ligne de l'avertissement : relevé saisi par le chauffeur."
+  },
+  "serviceWarningGap": "Écart",
+  "@serviceWarningGap": {
+    "description": "Ligne de l'avertissement : écart entre les deux relevés."
+  },
+  "serviceWarningGapKm": "+ {km}",
+  "@serviceWarningGapKm": {
+    "description": "Valeur de la ligne « Écart » de l'avertissement.",
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceWarningText": "Cet écart paraît élevé. Une faute de frappe est possible : relisez le compteur avant d’enregistrer.",
+  "@serviceWarningText": {
+    "description": "Texte de l'avertissement : ne cite ni seuil ni règle."
+  },
+  "serviceWarningFix": "Corriger",
+  "@serviceWarningFix": {
+    "description": "Action principale de l'avertissement : retour à la saisie."
+  },
+  "serviceWarningConfirm": "C’est bien ça",
+  "@serviceWarningConfirm": {
+    "description": "Action secondaire de l'avertissement : le relevé est confirmé et envoyé."
+  },
+  "serviceSending": "Envoi de l’ouverture du service…",
+  "@serviceSending": {
+    "description": "Texte du bouton et de l'écran pendant l'envoi de l'ouverture."
+  },
+  "serviceQueuedTitle": "Ouverture enregistrée sur le téléphone",
+  "@serviceQueuedTitle": {
+    "description": "Titre quand l'ouverture n'a pas pu être envoyée faute de réseau."
+  },
+  "serviceQueuedText": "Pas de réseau : votre service n’est pas encore ouvert. L’ouverture sera envoyée au retour du réseau.",
+  "@serviceQueuedText": {
+    "description": "Texte quand l'ouverture est en file : ne dit jamais que le service est ouvert."
+  },
+  "serviceQueuedKeepOn": "Gardez le téléphone allumé et restez à portée du réseau.",
+  "@serviceQueuedKeepOn": {
+    "description": "Consigne quand l'ouverture est en file."
+  },
+  "serviceExpiredTitle": "Ouverture non envoyée",
+  "@serviceExpiredTitle": {
+    "description": "Titre quand l'ouverture enregistrée sur le téléphone a quitté la file sans être envoyée."
+  },
+  "serviceExpiredText": "L’ouverture enregistrée sur le téléphone n’a pas été envoyée. Recommencez la prise de service.",
+  "@serviceExpiredText": {
+    "description": "Texte quand l'ouverture gardée trop longtemps hors réseau a été supprimée : n'affirme ni renvoi ni service ouvert."
+  },
+  "serviceRefusedTitle": "Service non ouvert",
+  "@serviceRefusedTitle": {
+    "description": "Titre quand le cœur refuse l'ouverture."
+  },
+  "serviceAvailableTitle": "Disponible",
+  "@serviceAvailableTitle": {
+    "description": "Bloc d'état du chauffeur dont le service est ouvert."
+  },
+  "serviceAvailableWaiting": "En attente d’une course",
+  "@serviceAvailableWaiting": {
+    "description": "Ligne du bloc « Disponible »."
+  },
+  "serviceAvailableHint": "Une nouvelle course s’affichera ici.",
+  "@serviceAvailableHint": {
+    "description": "Ligne du bloc « Disponible »."
+  },
+  "serviceAvailableSince": "{vehicle} · service depuis {time}",
+  "@serviceAvailableSince": {
+    "description": "Ligne sous l'état « Disponible » : véhicule et heure d'ouverture (heure de Dakar).",
+    "placeholders": {
+      "vehicle": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceRetry": "Réessayer",
+  "@serviceRetry": {
+    "description": "Bouton : relancer ou reprendre la saisie."
+  },
+  "serviceRefresh": "Actualiser",
+  "@serviceRefresh": {
+    "description": "Bouton : relire l'état du service."
+  },
+  "serviceClose": "Fermer",
+  "@serviceClose": {
+    "description": "Bouton qui ferme une fenêtre."
+  },
+  "serviceTrace": "Référence pour le support : {traceId}",
+  "@serviceTrace": {
+    "description": "Identifiant de trace du cœur, à donner au support.",
+    "placeholders": {
+      "traceId": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceFailureOdometerMissing": "Saisissez le kilométrage du compteur avant de valider.",
+  "@serviceFailureOdometerMissing": {
+    "description": "Erreur : validation sans chiffre."
+  },
+  "serviceFailureOdometerInvalid": "Inférieur au dernier relevé ({km}). Vérifiez le compteur. Si le compteur est juste, prévenez le gestionnaire.",
+  "@serviceFailureOdometerInvalid": {
+    "description": "Erreur du cœur ODOMETER_INVALID, dernier relevé connu.",
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceFailureOdometerInvalidUnknown": "Inférieur au dernier relevé du véhicule. Vérifiez le compteur. Si le compteur est juste, prévenez le gestionnaire.",
+  "@serviceFailureOdometerInvalidUnknown": {
+    "description": "Erreur du cœur ODOMETER_INVALID, dernier relevé inconnu."
+  },
+  "serviceFailureShiftAlreadyOpen": "Vous avez déjà un service ouvert. Touchez « Actualiser » pour le retrouver.",
+  "@serviceFailureShiftAlreadyOpen": {
+    "description": "Erreur du cœur SHIFT_ALREADY_OPEN."
+  },
+  "serviceFailureVehicleInShift": "Ce véhicule est déjà en service. Prévenez le gestionnaire de flotte.",
+  "@serviceFailureVehicleInShift": {
+    "description": "Erreur du cœur VEHICLE_IN_SHIFT."
+  },
+  "serviceFailureVehicleNotAvailable": "Ce véhicule n’est pas disponible (entretien ou retiré de la flotte). Prévenez le gestionnaire de flotte.",
+  "@serviceFailureVehicleNotAvailable": {
+    "description": "Erreur du cœur VEHICLE_NOT_AVAILABLE."
+  },
+  "serviceFailureTabletNotAssociated": "Aucun véhicule n’est associé à ce téléphone. Prévenez le gestionnaire de flotte.",
+  "@serviceFailureTabletNotAssociated": {
+    "description": "Erreur du cœur TABLET_NOT_ASSOCIATED."
+  },
+  "serviceFailureTabletRefused": "Ce téléphone n’est plus autorisé à ouvrir un service. Prévenez le gestionnaire de flotte.",
+  "@serviceFailureTabletRefused": {
+    "description": "Erreur du cœur TABLET_REVOKED ou TABLET_IDENTITY_REQUIRED."
+  },
+  "serviceFailureAccountDisabled": "Votre compte est désactivé. Prévenez le gestionnaire de flotte.",
+  "@serviceFailureAccountDisabled": {
+    "description": "Erreur du cœur ACCOUNT_DISABLED."
+  },
+  "serviceFailureSessionRequired": "Votre session a pris fin. Reconnectez-vous pour ouvrir votre service.",
+  "@serviceFailureSessionRequired": {
+    "description": "Erreur : jeton refusé ou aucune session."
+  },
+  "serviceFailureRefused": "Le serveur a refusé l’ouverture du service. Réessayez, ou prévenez le gestionnaire de flotte.",
+  "@serviceFailureRefused": {
+    "description": "Autre refus du cœur."
+  },
+  "serviceCheckLabelVerified": "{point}, vérifié",
+  "@serviceCheckLabelVerified": {
+    "description": "Texte accessible d’un point de contrôle touché.",
+    "placeholders": {
+      "point": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceCheckLabelNotVerified": "{point}, pas encore vérifié",
+  "@serviceCheckLabelNotVerified": {
+    "description": "Texte accessible d’un point de contrôle non touché.",
+    "placeholders": {
+      "point": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceLoadFailedText": "Impossible de lire l’état du service. Touchez « Actualiser ».",
+  "@serviceLoadFailedText": {
+    "description": "Échec de la lecture du service au démarrage : ce n’est pas un refus d’ouverture."
+  },
+  "serviceUncertainTitle": "État du service incertain",
+  "@serviceUncertainTitle": {
+    "description": "Titre quand la réponse est illisible ou qu’une erreur interne a eu lieu."
+  },
+  "serviceUncertainText": "Impossible de confirmer l’état du service : l’ouverture a peut-être été envoyée. Touchez « Actualiser ».",
+  "@serviceUncertainText": {
+    "description": "Texte de l’état incertain : n’affirme ni ouvert ni refusé."
+  },
+  "serviceBack": "Retour",
+  "@serviceBack": {
+    "description": "Bouton principal d’un refus définitif : revient à l’accueil, rien n’est envoyé."
+  },
   "startupLoading": "Ouverture de l'application…",
   "@startupLoading": {
     "description": "Écran d'attente neutre pendant la lecture de la session au démarrage, sans aucun contenu du chauffeur (réserve R2 de l'avis de conformité de la PR #392)."
