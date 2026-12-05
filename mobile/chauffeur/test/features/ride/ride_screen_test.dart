@@ -130,11 +130,11 @@ void main() {
       await tester.tap(button(fr.rideArrive));
       await tester.pumpAndSettle();
 
-      gateway.emit('autre', RideActionDone(demoRide(status: RideStatus.onSite)));
+      gateway.emit('autre', RideActionDone(demoRide(status: RideStatus.onSite, revision: 4)));
       await tester.pumpAndSettle();
       expect(find.text(fr.rideStatusOnSite), findsNothing);
 
-      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite)));
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 4)));
       await tester.pumpAndSettle();
       expect(find.text(fr.rideStatusOnSite), findsOneWidget);
       expect(find.text(fr.rideOfflineBanner), findsNothing);

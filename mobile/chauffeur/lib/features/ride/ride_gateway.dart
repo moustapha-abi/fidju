@@ -198,20 +198,21 @@ class ApiRideGateway implements RideGateway {
   }
 
   @override
-  Stream<RideActionResult> queuedOutcomes(String idempotencyKey) async* {
-    await for (final OutboxOutcome outcome in _transport.outcomes) {
-      // Seul le résultat de cette action compte, jamais celui d'une autre.
-      if (outcome.idempotencyKey != idempotencyKey) continue;
-      switch (outcome.result) {
-        case Sent(:final ApiResponse response):
-          yield _done(response);
-        case Rejected(:final ApiProblem problem):
-          yield RideActionRefused(rideFailureFromProblem(problem), traceId: problem.traceId);
-        case Queued():
-          break;
-      }
-    }
-  }
+  Stream<RideActionResult> queuedOutcomes(String idempotencyKey) =>
+      // Pas de générateur `async*` : une annulation pendant son `await for` n'aboutit
+      // qu'au `yield` suivant, et l'attente de `cancel()` pourrait ne jamais finir.
+      _transport.outcomes
+          // Seul le résultat de cette action compte, jamais celui d'une autre.
+          .where((OutboxOutcome outcome) => outcome.idempotencyKey == idempotencyKey)
+          .expand<RideActionResult>(
+            (OutboxOutcome outcome) => switch (outcome.result) {
+              Sent(:final ApiResponse response) => <RideActionResult>[_done(response)],
+              Rejected(:final ApiProblem problem) => <RideActionResult>[
+                RideActionRefused(rideFailureFromProblem(problem), traceId: problem.traceId),
+              ],
+              Queued() => const <RideActionResult>[],
+            },
+          );
 }
 
 /// Accès au cœur des écrans de course. Par défaut, le client d'API et la file
