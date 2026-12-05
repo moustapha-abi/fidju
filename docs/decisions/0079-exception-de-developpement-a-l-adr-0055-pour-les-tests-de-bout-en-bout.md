@@ -7,7 +7,8 @@
 - Déroge, sur la pile de développement seulement :
   - ADR 0055, décision 3, « Mécanisme », point 2 : « La connexion directe par mot de passe reste refusée sur tous les clients » ;
   - ADR 0055, décision 3, paragraphe « Réglages exigés de chaque client de tablette » : connexion directe par mot de passe fermée, code d'autorisation avec PKCE `S256` obligatoire, authentification du client par JWT signé ES256 ;
-  - par voie de conséquence, les points de l'ADR 0040 que l'ADR 0055 maintient : point 1 (client confidentiel, « Connexion directe par mot de passe refusée ») et point 3, règle « Rôles selon le flux », pour la seule parenthèse « flux code d'autorisation ».
+  - par voie de conséquence, les points de l'ADR 0040 que l'ADR 0055 maintient : point 1 (client confidentiel, « Connexion directe par mot de passe refusée ») et point 3, règle « Rôles selon le flux », pour la seule parenthèse « flux code d'autorisation » ;
+  - ADR 0040, point 2 : un client public n'a aucune authentification de client (ni JWT signé ES256, ni secret).
 - Inchangé : ADR 0055 et ADR 0040 en recette et en production, sans exception ; ADR 0010 ; connexion du chauffeur sur le téléphone (ADR 0055, décision 3).
 - Numérotation : 0079 était libre sur `main` et sur les branches distantes le 5 décembre 2026 (dernière ADR : 0078).
 - Issues et pull requests : #521 (préalable P2 des scénarios de bout en bout), PR #522, #523 (contrôle du royaume de recette), #484 (page de connexion du chauffeur).
@@ -25,12 +26,12 @@ La PR #522 crée donc, à l'exécution, un client de tablette de test à connexi
    - connexion directe par mot de passe ouverte ; flux navigateur et flux implicite fermés ; aucun compte de service ;
    - `fullScopeAllowed: false`, **seul le rôle `DRIVER`** mappé au client ;
    - créé à l'exécution par `tests/e2e/outils/keycloak-admin.ts` (préalable P2, issue #521), par l'API d'administration du Keycloak de développement. Il n'est écrit ni dans `infra/keycloak/realm-fidju.json`, ni dans aucun fichier de royaume.
-2. **Périmètre strict.** L'exception ne vaut que sur la pile de développement : `infra/docker-compose.yml`, royaume `fidju` de développement, y compris quand cette pile est démarrée dans un job de CI. Toute reprise de ce client, ou d'un client qui lui ressemble, en recette ou en production est **interdite**. Aucun client `fidju-tablette-*` de la recette ou de la production n'a la connexion directe par mot de passe, ni ne devient public.
+2. **Périmètre strict.** L'exception ne vaut que sur la pile de développement : `infra/docker-compose.yml`, royaume `fidju` de développement, démarrée sur un poste de développeur ou sur un exécuteur de CI éphémère ; jamais sur le serveur de recette ou de production, et jamais dans un job qui déclare l'environnement GitHub `recette`. Toute reprise de ce client, ou d'un client qui lui ressemble, en recette ou en production est **interdite**. Aucun client `fidju-tablette-*` de la recette ou de la production n'a la connexion directe par mot de passe, ni ne devient public.
 3. **Garde-fous exigés de l'outil**, tels que la PR #522 les pose. Tous sont contrôlés **avant toute écriture**, dans le cœur comme dans Keycloak :
    - adresses du cœur et de Keycloak sur un hôte admis (`localhost`, `127.0.0.1`, `[::1]`, `keycloak`), **sans chemin** : `http://localhost:8180/auth`, tunnel vers la console de la recette, est refusé ;
    - royaume `fidju` seulement ;
    - émetteur annoncé par la découverte OIDC du royaume exactement égal à `http://<hôte admis>:8180/realms/fidju` ;
-   - mot de passe administrateur : seulement la valeur publique de développement (`FIDJU_E2E_KC_ADMIN_PASSWORD`, sinon `infra/.env.example`, sinon la valeur documentée dans `infra/README.md`), jamais la variable d'environnement qui porte aussi le secret de recette ;
+   - mot de passe administrateur : `FIDJU_E2E_KC_ADMIN_PASSWORD`, sinon `infra/.env.example`, sinon la valeur documentée dans `infra/README.md`. `FIDJU_E2E_KC_ADMIN_PASSWORD` ne porte que la valeur publique de développement et n'est jamais déclarée comme secret de l'environnement `recette` ; l'outil ne lit jamais `KC_BOOTSTRAP_ADMIN_PASSWORD` de l'environnement ;
    - données fictives seulement.
    Retirer ou affaiblir un de ces garde-fous demande une nouvelle ADR.
 4. **Le cœur ne change pas.** Aucun cas particulier n'y est ajouté pour ce client : il passe par les mêmes contrôles qu'une tablette réelle (`azp`, fiche `Tablet`, révocation).
@@ -38,7 +39,7 @@ La PR #522 crée donc, à l'exécution, un client de tablette de test à connexi
 
 ## Ce qui reste ouvert
 
-- **#523** : contrôle du royaume de recette déployé, selon le paragraphe « Réglages exigés de chaque client de tablette » de l'ADR 0055. Il doit détecter tout client `fidju-tablette-*` public ou à connexion directe par mot de passe.
+- **#523** : contrôle du royaume de recette déployé, selon le paragraphe « Réglages exigés de chaque client de tablette » de l'ADR 0055. Il doit détecter tout client `fidju-tablette-*` public ou à connexion directe par mot de passe, et être en place avant la création du premier client `fidju-tablette-*` en recette (ADR 0040, point 12).
 - **Validation par les agents `backend` et `devops`** du préalable P2, notée comme attendue dans `tests/e2e/README.md`.
 
 ## Conséquences
