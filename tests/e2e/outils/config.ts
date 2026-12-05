@@ -18,6 +18,10 @@ export interface Config {
   testUsersPassword: string | undefined;
   /** Crée une zone de service d'essai si la base n'en contient aucune. */
   createServiceAreaIfMissing: boolean;
+  /** Compte administrateur du royaume `master` de Keycloak de développement (préparation du chauffeur, préalable P2). */
+  kcAdminUser: string;
+  /** Mot de passe de ce compte, ou `undefined` : l'utilitaire le cherche alors dans `infra/.env.example` (valeur publique). */
+  kcAdminPassword: string | undefined;
 }
 
 function sansBarreFinale(valeur: string): string {
@@ -46,5 +50,7 @@ export function lireConfig(env: NodeJS.ProcessEnv = process.env): Config {
     clientId: env['FIDJU_E2E_CLIENT_ID'] ?? 'fidju-dev-cli',
     testUsersPassword: env['FIDJU_KC_TEST_USERS_PASSWORD'],
     createServiceAreaIfMissing: booleen(env['FIDJU_E2E_CREATE_SERVICE_AREA'], true),
+    kcAdminUser: env['FIDJU_E2E_KC_ADMIN_USER'] ?? 'admin',
+    kcAdminPassword: env['FIDJU_E2E_KC_ADMIN_PASSWORD'],
   };
 }

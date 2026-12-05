@@ -31,3 +31,10 @@ export function numeroFictif(): string {
   const index = Math.floor(Math.random() * NUMEROS_FICTIFS.length);
   return NUMEROS_FICTIFS[index] as string;
 }
+
+/**
+ * Numéros fictifs des comptes chauffeurs créés par la préparation du préalable P2 (`outils/chauffeur.ts`). Séparés de
+ * la liste des clients pour qu'aucun numéro de client ne tombe sur celui d'un compte de l'annuaire (le numéro d'un
+ * compte est unique). Même format et mêmes réserves que ci-dessus : à faire valider par le titulaire.
+ */
+export const NUMEROS_CHAUFFEURS_FICTIFS: readonly string[] = ['+221000000101', '+221000000102', '+221000000103'];

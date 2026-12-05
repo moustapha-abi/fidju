@@ -1,14 +1,15 @@
 import { nouvelleCle, type Course } from '../outils/api';
 import { attendreJusqua, pause } from '../outils/attente';
 import { expect, test } from '../outils/fixtures';
+import { type MessageTempsReel } from '../outils/stomp';
 import { numeroFictif } from '../donnees/numeros-fictifs';
 
 /**
  * Critère de sortie G2 n° 3 : course saisie par l'opérateur (catalogue `tests/e2e/README.md`, section 4).
  *
- * Première tranche, par l'API et STOMP, sur la pile de développement. Seules les parties qui n'ont pas besoin du
- * chauffeur sont jouées : le préalable P2 (identité du chauffeur par script) n'existe pas encore. Les parties qui en
- * dépendent sont déclarées en `test.skip` avec leur motif, pour rester visibles dans le rapport.
+ * Par l'API et STOMP, sur la pile de développement. Les parties qui demandent un chauffeur s'appuient sur le préalable
+ * P2 (`outils/chauffeur.ts`) : tablette, véhicule et compte chauffeur fictifs, client Keycloak
+ * `fidju-tablette-<tabletId>` créé à l'exécution, jeton `DRIVER` que le cœur accepte (`scene.chauffeur()`).
  *
  * Chaque test attache ses preuves au rapport : JRN-API (échanges HTTP sans jeton) et TRAMES (trames STOMP reçues).
  */
@@ -108,10 +109,104 @@ test.describe('Critère 3 — course saisie par l\'opérateur', () => {
     });
   });
 
-  test.skip('G2-3.1 (étapes 3 à 5) · attribution, cycle chauffeur, encaissement — dépend de P2 (identité du chauffeur par script, #402, #484, #396) [L1-RID-02, L1-DSP-02]', async () => {
-    // Non joué : `assignRideManually`, `markRideArrived`, `startRide`, `completeRide` et `recordCashPayment` exigent un
-    // jeton `DRIVER` issu d'un client `fidju-tablette-<tabletId>` (catalogue, préalable P2). À écrire quand le
-    // préalable existe.
+  test('G2-3.1 (étapes 3 à 5) · attribution, cycle chauffeur, encaissement en espèces, trames sur /topic/fleet/rides [L1-RID-02, L1-RID-04, L1-PAY-01, P2]', async ({
+    scene,
+  }) => {
+    const { operateur } = scene;
+    const stomp = await scene.ouvrirStomp('operateur-test');
+    await stomp.abonner(FLEET_RIDES);
+
+    // Préalable P2 : chauffeur identifié par le client de sa tablette, service ouvert sur le véhicule de la tablette.
+    const chauffeur = await scene.chauffeur();
+    const { identite, api } = chauffeur;
+
+    const { course } = await scene.creerCourse();
+    await attendreStatut(operateur, course.id, 'DISPATCH_OPERATEUR');
+
+    await test.step('Étape 3 : l\'opérateur attribue la course au chauffeur en service (assignRideManually)', async () => {
+      const cle = nouvelleCle();
+      const attribution = await operateur.attribuerCourse(course.id, identite.driverId, cle);
+      expect(attribution.statut, JSON.stringify(attribution.corps)).toBe(200);
+      expect(attribution.corps.status).toBe('ACCEPTEE');
+      expect(attribution.corps.driver?.id).toBe(identite.driverId);
+      expect(attribution.corps.vehicle?.id).toBe(identite.vehicleId);
+      expect(attribution.corps.shiftId).toBe(chauffeur.service.id);
+
+      // Un renvoi avec la même clé rend la réponse d'origine, sans seconde attribution.
+      const rejeu = await operateur.attribuerCourse(course.id, identite.driverId, cle);
+      expect(rejeu.statut).toBe(200);
+      expect(rejeu.rejouee).toBe(true);
+      expect(rejeu.corps.status).toBe('ACCEPTEE');
+
+      const file = await operateur.listerDemandesSansChauffeur();
+      expect(file.find((c) => c.id === course.id), 'la course attribuée ne doit plus être sans chauffeur').toBeUndefined();
+
+      // Le chauffeur lit sa course depuis la tablette de son véhicule (règle « Tablette appelante »).
+      const vue = await api.lireCourse(course.id);
+      expect(vue.statut, JSON.stringify(vue.corps)).toBe(200);
+      expect(vue.corps.status).toBe('ACCEPTEE');
+    });
+
+    await test.step('Étape 4 : arrivée, démarrage, fin de course, encaissement en espèces (chauffeur)', async () => {
+      const arrivee = await api.signalerArrivee(course.id);
+      expect(arrivee.statut, JSON.stringify(arrivee.corps)).toBe(200);
+      expect(arrivee.corps.status).toBe('SUR_PLACE');
+
+      const depart = await api.demarrerCourse(course.id);
+      expect(depart.statut, JSON.stringify(depart.corps)).toBe(200);
+      expect(depart.corps.status).toBe('EN_COURSE');
+
+      const fin = await api.terminerCourse(course.id);
+      expect(fin.statut, JSON.stringify(fin.corps)).toBe(200);
+      expect(fin.corps.status).toBe('TERMINEE');
+      expect(fin.corps.amountDueXof).toBe(course.amountDueXof);
+
+      const cle = nouvelleCle();
+      const encaissement = await api.encaisserEspeces(course.id, course.amountDueXof, cle);
+      expect(encaissement.statut, JSON.stringify(encaissement.corps)).toBe(201);
+      expect(encaissement.corps.rideId).toBe(course.id);
+      expect(encaissement.corps.amountXof).toBe(course.amountDueXof);
+      expect(encaissement.corps.status).toBe('SUCCEEDED');
+
+      // Rejeu du geste (réseau coupé après l'envoi) : même réponse, aucun second encaissement.
+      const rejeu = await api.encaisserEspeces(course.id, course.amountDueXof, cle);
+      expect(rejeu.statut).toBe(201);
+      expect(rejeu.rejouee).toBe(true);
+      expect(rejeu.corps.id).toBe(encaissement.corps.id);
+
+      const detail = await operateur.lireCourse(course.id);
+      expect(detail.statut).toBe(200);
+      expect(detail.corps.status).toBe('PAYEE');
+      expect(detail.corps.finalPriceXof).toBe(course.amountDueXof);
+    });
+
+    await test.step('Étape 5 : le cycle se lit sur /topic/fleet/rides, révisions croissantes', async () => {
+      const cycle = ['ACCEPTEE', 'SUR_PLACE', 'EN_COURSE', 'TERMINEE', 'PAYEE'];
+      const trames: MessageTempsReel[] = [];
+      for (const statut of cycle) {
+        trames.push(
+          await stomp.attendreMessage(
+            `RIDE_STATUS_CHANGED vers ${statut}`,
+            (m) =>
+              m.type === 'RIDE_STATUS_CHANGED' && m.data['rideId'] === course.id && m.data['toStatus'] === statut,
+          ),
+        );
+      }
+      const precedents = ['DISPATCH_OPERATEUR', ...cycle.slice(0, -1)];
+      trames.forEach((trame, index) => {
+        expect(trame.destination).toBe(FLEET_RIDES);
+        expect(trame.data['fromStatus']).toBe(precedents[index]);
+        const ride = trame.data['ride'] as { id: string; revision: number; status: string };
+        expect(ride.id).toBe(course.id);
+        expect(ride.revision).toBe(trame.data['revision']);
+        expect(ride.status).toBe(cycle[index]);
+        if (index > 0) {
+          expect(trame.data['revision'] as number).toBeGreaterThan((trames[index - 1]?.data['revision'] ?? 0) as number);
+        }
+      });
+      // L'attribution est une action de l'opérateur (ADR 0046, ride_events).
+      expect((trames[0]?.data['actor'] as { role?: string } | undefined)?.role).toBe('OPERATOR');
+    });
   });
 
   test('G2-3.3 (étape 3) · double validation : même clé et même corps, une seule course ; même clé et autre corps, 422 [Idempotence du contrat, ADR 0069]', async ({
@@ -218,10 +313,44 @@ test.describe('Critère 3 — course saisie par l\'opérateur', () => {
     });
   });
 
-  test.skip('G2-3.4 (étape 3) · annuler une course déjà prise en charge : RIDE_NOT_CANCELLABLE — dépend de P2 (attribution à un chauffeur) [ADR 0046]', async () => {
-    // Non joué : une course `EN_COURSE` s'obtient par `assignRideManually` puis `startRide`, donc par un chauffeur
-    // identifié (préalable P2). Le `409 RIDE_NOT_CANCELLABLE` sur une course déjà annulée est couvert ci-dessus, mais il
-    // ne remplace pas le cas « après la prise en charge ».
+  test('G2-3.4 (étape 3) · annuler une course déjà en cours : 409 RIDE_NOT_CANCELLABLE, la course continue [ADR 0046, cancelRide, P2]', async ({
+    scene,
+  }) => {
+    const { operateur } = scene;
+    const chauffeur = await scene.chauffeur();
+    const { api } = chauffeur;
+
+    const { course } = await scene.creerCourse();
+    await attendreStatut(operateur, course.id, 'DISPATCH_OPERATEUR');
+
+    await test.step('Mise en place : attribuée, chauffeur sur place, course démarrée (EN_COURSE)', async () => {
+      const attribution = await operateur.attribuerCourse(course.id, chauffeur.identite.driverId);
+      expect(attribution.statut, JSON.stringify(attribution.corps)).toBe(200);
+      const arrivee = await api.signalerArrivee(course.id);
+      expect(arrivee.statut, JSON.stringify(arrivee.corps)).toBe(200);
+      const depart = await api.demarrerCourse(course.id);
+      expect(depart.statut, JSON.stringify(depart.corps)).toBe(200);
+      expect(depart.corps.status).toBe('EN_COURSE');
+    });
+
+    await test.step('Étape 3 : l\'opérateur annule une course déjà en cours', async () => {
+      const refus = await operateur.annulerCourse(course.id, 'Annulation après la prise en charge (essai e2e)');
+      expect(refus.statut).toBe(409);
+      expect(refus.code).toBe('RIDE_NOT_CANCELLABLE');
+
+      // Le refus ne change rien : la course est toujours en cours, sans trace d'annulation.
+      const detail = await operateur.lireCourse(course.id);
+      expect(detail.statut).toBe(200);
+      expect(detail.corps.status).toBe('EN_COURSE');
+      expect(detail.corps.cancellation ?? null).toBeNull();
+    });
+
+    await test.step('Fin de l\'essai : course terminée et encaissée, pour que le service puisse se fermer', async () => {
+      const fin = await api.terminerCourse(course.id);
+      expect(fin.statut, JSON.stringify(fin.corps)).toBe(200);
+      const encaissement = await api.encaisserEspeces(course.id, course.amountDueXof);
+      expect(encaissement.statut, JSON.stringify(encaissement.corps)).toBe(201);
+    });
   });
 
   test('G2-3.4 (étape 4) · /topic/fleet/rides : refusé à l\'administrateur (ERROR FORBIDDEN), admis au support [websocket.md 3.2, contrat 3.7.0]', async ({
