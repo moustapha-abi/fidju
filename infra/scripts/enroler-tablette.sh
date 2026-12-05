@@ -25,8 +25,8 @@
 #   controler   lit le client sur le royaume déployé et vérifie chaque réglage ci-dessous ; sort en
 #               erreur au moindre écart. Avec --cle-publique, vérifie aussi que la clé est celle donnée.
 #   desactiver  désactive le client (révocation d'une tablette volée, ADR 0040 point 9) : plus aucun
-#               jeton ni renouvellement. Il n'existe aucune action de réactivation : une tablette
-#               retrouvée est réenrôlée par `creer`, après décision du gestionnaire.
+#               jeton ni renouvellement. Il n'existe aucune action de réactivation, et `creer` refuse
+#               un client désactivé : la remise en service d'un client révoqué n'est pas décidée.
 #
 # Réglages posés et contrôlés (ADR 0040 point 1, ADR 0055 décision 3, ADR 0065) :
 #   - client confidentiel, authentifié par JWT signé (`client-jwt`), ES256, clé publique donnée en JWKS ;
@@ -158,6 +158,11 @@ if [ "$action" = creer ]; then
     defaultClientScopes: ["acr","basic","profile","roles","web-origins"], optionalClientScopes: []
   }')"
   id="$(id_client)"
+  # Client révoqué (désactivé) : rien n'est changé, ni la clé ni l'état (ADR 0040, point 9).
+  if [ -n "$id" ] && [ "$(api GET "clients/$id" | jq -r '.enabled')" = false ]; then
+    echo "client $client révoqué : remise en service non décidée (ADR 0040, point 9), rien n'a été changé" >&2
+    exit 1
+  fi
   if [ -z "$id" ]; then
     [ "$(statut POST clients "$corps")" = 201 ] || { echo "création du client $client refusée" >&2; exit 1; }
     id="$(id_client)"
@@ -211,9 +216,9 @@ if [ "$action" = desactiver ]; then
   id="$(id_client)"
   [ -n "$id" ] || { echo "client $client introuvable" >&2; exit 1; }
   [ "$(statut PUT "clients/$id" "$(api GET "clients/$id" | jq -c '.enabled = false')")" = 204 ] || { echo "désactivation refusée" >&2; exit 1; }
-  # Sessions du client fermées : les jetons de renouvellement en cours ne servent plus.
-  statut POST "clients/$id/logout-all" >/dev/null
-  if [ "$(api GET "clients/$id" | jq -r '.enabled')" = false ]; then ok "client $client désactivé, sessions fermées"; exit 0; fi
+  # Un client désactivé n'émet plus de jeton et refuse le renouvellement : Keycloak 26 n'a pas de route
+  # de fermeture des sessions d'un client, et la désactivation suffit (contrôlé par essayer-connexion-chauffeur.sh).
+  if [ "$(api GET "clients/$id" | jq -r '.enabled')" = false ]; then ok "client $client désactivé : plus aucun jeton ni renouvellement"; exit 0; fi
   ko "client $client toujours actif"
   exit 1
 fi

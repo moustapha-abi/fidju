@@ -346,8 +346,9 @@ statut_inconnu="$statut"
 tentative "$m_ok" "$dossier/mdp-faux"
 echec_mdp="$(normaliser "$page")"
 statut_mdp="$statut"
+grep -q 'id="username"[^>]*value=""' <<<"$page" && ok "échec : matricule vide à l'affichage de la page d'échec (ADR 0055, décision 3)" || ko "échec : matricule prérempli après un échec"
 printf '  [info]   statut HTTP d'"'"'un échec d'"'"'authentification : %s (matricule inconnu), %s (mot de passe faux)\n' "$statut_inconnu" "$statut_mdp"
-if [ "$(texte_de "$page")" = "Connexion chauffeur Matricule Mot de passe Afficher Matricule ou mot de passe incorrect. Vérifiez et réessayez. Trop d'essais. Réessayez dans quelques minutes, ou appelez le gestionnaire de flotte. Se connecter Mot de passe oublié ? Adressez-vous au gestionnaire de flotte." ]; then
+if [ "$(texte_de "$page")" = "Connexion chauffeur Matricule Mot de passe Afficher Matricule ou mot de passe incorrect. Vérifiez et réessayez. Trop d'essais. Réessayez dans quelques minutes, ou appelez le gestionnaire de flotte. Se connecter Mot de passe oublié ? Adressez-vous au gestionnaire de flotte." ]; then
   ok "échec : « Matricule ou mot de passe incorrect. Vérifiez et réessayez. » (le texte « Trop d'essais » est présent mais masqué, il ne s'affiche que par la page, après 5 échecs de suite)"
 else
   ko "échec : texte inattendu ($(texte_de "$page"))"
@@ -532,6 +533,14 @@ if "$racine/infra/scripts/enroler-tablette.sh" desactiver "$id_tablette" "$admin
 else
   ko "désactivation : échec"
 fi
+# Un client révoqué n'est pas remis en service par `creer` (ADR 0040, point 9) : refus, et le client reste désactivé.
+if "$racine/infra/scripts/enroler-tablette.sh" creer "$id_tablette" --cle-publique "$dossier/cle-pub.pem" "$admin" "$client_service" <"$dossier/secret" >"$dossier/recreation.log" 2>&1; then
+  ko "client désactivé : creer a été accepté (remise en service non décidée)"
+else
+  ok "client désactivé : creer refusé ($(tail -n 1 "$dossier/recreation.log"))"
+fi
+id_revoque="$(api GET "fidju/clients?clientId=$client" | jq -r '.[0].id // empty')"
+if [ -n "$id_revoque" ] && [ "$(api GET "fidju/clients/$id_revoque" | jq -r '.enabled')" = false ]; then ok "client désactivé : toujours désactivé après le refus de creer"; else ko "client désactivé : réactivé ou introuvable après creer"; fi
 debut jar-revoque
 if ! grep -q 'login-actions/authenticate' <<<"$page" && [ "$statut" = 400 ]; then ok "client désactivé : plus de page de connexion (HTTP $statut)"; else ko "client désactivé : page de connexion encore servie ($statut)"; fi
 assertion "$dossier/cle.pem" >"$dossier/assertion"
