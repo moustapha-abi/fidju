@@ -1,5 +1,18 @@
 import { test as base, expect } from '@playwright/test';
-import { ClientApi, nouvelleCle, type Course, type CorpsCourseOperateur, type Estimation } from './api';
+import {
+  ClientApi,
+  nouvelleCle,
+  type Course,
+  type CorpsCourseOperateur,
+  type Estimation,
+  type Service,
+} from './api';
+import {
+  clientApiChauffeur,
+  preparerChauffeurUneFois,
+  type IdentiteChauffeur,
+  type PreparationChauffeur,
+} from './chauffeur';
 import { lireConfig } from './config';
 import { jetonDe, type CompteTest } from './jetons';
 import { SessionStomp } from './stomp';
@@ -14,6 +27,15 @@ export interface CourseDeTest {
   course: Course;
 }
 
+/** Chauffeur de test en service : identité du préalable P2, client HTTP au nom de sa tablette, service ouvert. */
+export interface SceneChauffeur {
+  identite: IdentiteChauffeur;
+  /** Client HTTP du chauffeur : jeton du client `fidju-tablette-<tabletId>`, journal joint en preuve (JRN-API). */
+  api: ClientApi;
+  /** Service ouvert par `openShift` au début du test, fermé en fin de test. */
+  service: Service;
+}
+
 export interface Scene {
   /** Client HTTP de l'opérateur de test, dont le journal est joint en preuve JRN-API en fin de test. */
   operateur: ClientApi;
@@ -23,6 +45,12 @@ export interface Scene {
   creerCourse: (options?: { note?: string }) => Promise<CourseDeTest>;
   /** Ouvre une session STOMP pour le compte donné ; elle est fermée et ses trames jointes (TRAMES) en fin de test. */
   ouvrirStomp: (compte: CompteTest) => Promise<SessionStomp>;
+  /**
+   * Prépare le chauffeur de test (préalable P2, `outils/chauffeur.ts`, une fois par processus), retrouve un éventuel
+   * service resté ouvert, le ferme, puis ouvre un service neuf sur le véhicule de sa tablette. Le service est fermé en
+   * fin de test.
+   */
+  chauffeur: () => Promise<SceneChauffeur>;
   /** Garde une course pour l'annuler en fin de test (création faite hors de `creerCourse`). */
   suivre: (rideId: string) => void;
 }
@@ -54,6 +82,8 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
     const operateur = new ClientApi('operateur-test', config);
     const courses = new Set<string>();
     const sessions: Array<{ compte: CompteTest; session: SessionStomp }> = [];
+    let chauffeurEnService: SceneChauffeur | undefined;
+    let preparation: PreparationChauffeur | undefined;
 
     const scene: Scene = {
       operateur,
@@ -85,6 +115,30 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         courses.add(reponse.corps.id);
         return { estimation: estimationReponse.corps, corps, cle, course: reponse.corps };
       },
+      chauffeur: async () => {
+        if (chauffeurEnService) {
+          return chauffeurEnService;
+        }
+        preparation = await preparerChauffeurUneFois(config);
+        const { identite } = preparation;
+        const api = clientApiChauffeur(identite, config);
+
+        // Un service resté ouvert par un essai interrompu : on le ferme avant d'en ouvrir un autre.
+        const reste = await api.lireServiceCourant();
+        if (reste.statut === 200 && reste.corps) {
+          const fermeture = await api.fermerService(reste.corps.id, reste.corps.startOdometerKm);
+          expect(fermeture.statut, `closeShift d'un service resté ouvert : ${JSON.stringify(fermeture.corps)}`).toBe(200);
+        }
+
+        // Kilométrage de départ : le dernier relevé du véhicule (`openShift` refuse un kilométrage inférieur).
+        const vehicules = await new ClientApi('gestionnaire-test', config).listerVehicules();
+        const vehicule = vehicules.find((v) => v.id === identite.vehicleId);
+        expect(vehicule, 'le véhicule du chauffeur de test doit exister').toBeDefined();
+        const ouverture = await api.ouvrirService(vehicule?.odometerKm ?? 0);
+        expect(ouverture.statut, `openShift : ${JSON.stringify(ouverture.corps)}`).toBe(201);
+        chauffeurEnService = { identite, api, service: ouverture.corps };
+        return chauffeurEnService;
+      },
       ouvrirStomp: async (compte) => {
         const jeton = await jetonDe(compte, config);
         const session = await SessionStomp.ouvrir(jeton, { wsUrl: config.wsUrl });
@@ -103,6 +157,16 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         // Nettoyage au mieux : une course déjà annulée répond 409, une panne réseau ne doit pas masquer le verdict.
       }
     }
+    if (chauffeurEnService) {
+      try {
+        await chauffeurEnService.api.fermerService(
+          chauffeurEnService.service.id,
+          chauffeurEnService.service.startOdometerKm,
+        );
+      } catch {
+        // Au mieux : un service resté ouvert est fermé au prochain appel de `scene.chauffeur()`.
+      }
+    }
     for (const { session } of sessions) {
       await session.fermer();
     }
@@ -111,6 +175,20 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
       body: JSON.stringify(operateur.journal, null, 2),
       contentType: 'application/json',
     });
+    if (chauffeurEnService && preparation) {
+      await testInfo.attach('JRN-API (chauffeur)', {
+        body: JSON.stringify(chauffeurEnService.api.journal, null, 2),
+        contentType: 'application/json',
+      });
+      await testInfo.attach('PREPARATION-P2', {
+        body: JSON.stringify(
+          { identite: preparation.identite, traces: preparation.traces, journal: preparation.journal },
+          null,
+          2,
+        ),
+        contentType: 'application/json',
+      });
+    }
     await testInfo.attach('TRAMES', {
       body: JSON.stringify(
         sessions.map(({ compte, session }) => ({ compte, messages: session.messages, erreurs: session.erreurs })),

@@ -25,7 +25,7 @@ export function adresseJetons(config: Config): string {
  * Corps de la demande de jeton par mot de passe (client de développement `fidju-dev-cli`). Séparé pour être contrôlé
  * sans serveur ; le mot de passe n'est jamais journalisé.
  */
-export function corpsDemandeJeton(config: Config, compte: string): URLSearchParams {
+export function corpsDemandeJeton(config: Config, compte: string, clientId: string = config.clientId): URLSearchParams {
   if (!config.testUsersPassword) {
     throw new Error(
       'Variable FIDJU_KC_TEST_USERS_PASSWORD absente : exporter le mot de passe de développement des comptes de test ' +
@@ -34,7 +34,7 @@ export function corpsDemandeJeton(config: Config, compte: string): URLSearchPara
   }
   return new URLSearchParams({
     grant_type: 'password',
-    client_id: config.clientId,
+    client_id: clientId,
     username: compte,
     password: config.testUsersPassword,
   });
@@ -45,7 +45,19 @@ export function corpsDemandeJeton(config: Config, compte: string): URLSearchPara
  * peu avant son expiration.
  */
 export async function jetonDe(compte: CompteTest, config: Config = lireConfig()): Promise<string> {
-  const cle = `${config.keycloakUrl}|${config.realm}|${compte}`;
+  return jetonParMotDePasse(compte, config.clientId, config);
+}
+
+/**
+ * Jeton d'accès d'un utilisateur du royaume de développement par connexion directe (mot de passe) auprès d'un client
+ * donné. Sert au chauffeur de test, dont le jeton doit venir d'un client `fidju-tablette-<tabletId>` (préalable P2).
+ */
+export async function jetonParMotDePasse(
+  compte: string,
+  clientId: string,
+  config: Config = lireConfig(),
+): Promise<string> {
+  const cle = `${config.keycloakUrl}|${config.realm}|${clientId}|${compte}`;
   const enCache = cache.get(cle);
   if (enCache && enCache.expireA - Date.now() > MARGE_MS) {
     return enCache.accessToken;
@@ -53,12 +65,12 @@ export async function jetonDe(compte: CompteTest, config: Config = lireConfig())
   const reponse = await fetch(adresseJetons(config), {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: corpsDemandeJeton(config, compte),
+    body: corpsDemandeJeton(config, compte, clientId),
   });
   if (!reponse.ok) {
     // Le corps de l'erreur Keycloak ne contient ni mot de passe ni jeton ; on le garde pour le diagnostic.
     const detail = await reponse.text().catch(() => '');
-    throw new Error(`Jeton refusé pour ${compte} par ${adresseJetons(config)} : HTTP ${reponse.status} ${detail}`);
+    throw new Error(`Jeton refusé pour ${compte} (client ${clientId}) par ${adresseJetons(config)} : HTTP ${reponse.status} ${detail}`);
   }
   const corps = (await reponse.json()) as { access_token?: string; expires_in?: number };
   if (!corps.access_token) {

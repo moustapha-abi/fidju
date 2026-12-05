@@ -20,7 +20,7 @@ Chaque scénario distingue, quand il y a lieu, la **partie API** (cœur, back-of
 | --- | --- | --- | --- |
 | 1. App passager installable en test (Google Play, TestFlight) | G2-1.1 à G2-1.5 | 1.4 et 1.5 : DEV (simulateur ou appareil, sans serveur). 1.1 : DÉPEND (diffusion des APK de recette). 1.2 et 1.3 : DÉPEND | Comptes des stores, D-U-N-S (#11) ; APK de recette (#433, PR #441 et #450) ; réserve iOS de l'ADR 0070 |
 | 2. Course de l'app attribuée, suivie, encaissée, notée (Android et iOS) | G2-2.1 à G2-2.13 | Partie API : DEV (préalable P2). Partie appareil : DÉPEND | Routes `requestOtp` et `verifyOtp` absentes du cœur ; suivi côté passager (#502, #506) ; app chauffeur absente (#402, #484, #396, #286) ; Wave (#268, L0-H3 #12) ; FCM (#372) ; SMS réel (L0-H9) |
-| 3. Course saisie par l'opérateur, même cycle | G2-3.1 à G2-3.4 | Back-office et cœur : DEV. SMS réels : RECETTE. Cycle côté chauffeur : DÉPEND. **Automatisés (API et STOMP, partie 2, tranche 1)** : G2-3.1 étapes 1 et 2, G2-3.3 étape 3, G2-3.4 étapes 1, 2 et 4 (section 6) ; G2-3.1 étapes 3 à 5 et G2-3.4 étape 3 : dépendent de P2 | App chauffeur (#402, #484) ; SMS réels : écrit de Kanuuren SUARL (L0-H9), secrets LAfricaMobile (fiche de la PR #75) |
+| 3. Course saisie par l'opérateur, même cycle | G2-3.1 à G2-3.4 | Back-office et cœur : DEV. SMS réels : RECETTE. Cycle côté chauffeur par l'API : DEV (P2 par script) ; sur l'app chauffeur : DÉPEND. **Automatisés (API et STOMP, partie 2)** : G2-3.1 étapes 1 à 5, G2-3.3 étape 3, G2-3.4 étapes 1 à 4 (section 6) | App chauffeur (#402, #484) ; SMS réels : écrit de Kanuuren SUARL (L0-H9), secrets LAfricaMobile (fiche de la PR #75) |
 | 4. Course hélée démarrée et encaissée depuis la tablette | G2-4.1 à G2-4.4 | Partie API : DEV. Partie téléphone : DÉPEND | Bouton unique et file locale de l'app chauffeur (#396) ; téléphone d'essai (ADR 0056) |
 | 5. Les 8 tricycles remontent leur position pendant tout le service | G2-5.1 à G2-5.6 | Partie API et carte : DEV. Envoi réel : DÉPEND. Terrain : RECETTE (humain) | Envoi des positions de l'app chauffeur (issue #123, partie 4) ; 8 téléphones posés (L0-H4, L0-H5) ; fermeture du service oublié (#24) |
 | 6. Tablette éteinte ou déconnectée : alerte au gestionnaire | G2-6.1 à G2-6.5 | Partie API : DEV, après saisie du délai. Téléphone réel : DÉPEND | Délai « tablette silencieuse » à saisir par le titulaire (issue #202, question 1) ; envoi des positions de l'app chauffeur |
@@ -44,7 +44,7 @@ Chaque scénario distingue, quand il y a lieu, la **partie API** (cœur, back-of
 ## 3. Préalables communs
 
 - **P1 — Pile.** `docker compose -f infra/docker-compose.yml up -d`, `infra/scripts/check-stack.sh`, puis le cœur depuis `backend/` en profil `dev` (`backend/README.md`, « Construire, tester, lancer »). Faux fournisseurs : SMS (`fake`, rien n'est envoyé), push (`fake` ou aucun envoi), itinéraires (`fake` par défaut, `osrm` possible avec le service OSRM de la pile).
-- **P2 — Identités.** Passager, opérateur, gestionnaire, support, administrateur : jeton par le client de développement `fidju-dev-cli` (`infra/README.md`). **Chauffeur : écart à combler.** Le cœur refuse un jeton `DRIVER` qui ne vient pas d'un client `fidju-tablette-<tabletId>` (`403 TABLET_IDENTITY_REQUIRED`, `backend/README.md`, « Tablette appelante ») ; le royaume de développement ne contient que `fidju-tablette-dev-1` à `-3` (flux client, rôle `TABLET`) et `fidju-dev-cli`. Pour jouer le chauffeur par script, la partie 2 devra, pour chaque tablette fictive : créer la fiche (`createTablet`), l'associer à un véhicule (`assignTabletToVehicle`), créer dans Keycloak de développement un client `fidju-tablette-<tabletId>` autorisant la connexion par mot de passe (réglage propre à la pile de développement), et aligner l'identifiant du compte de l'annuaire du cœur sur celui de Keycloak (le provider d'administration par défaut est `fake`, `FIDJU_KC_ADMIN_PROVIDER`). Aucun script du dépôt ne le fait aujourd'hui ; la connexion réelle du chauffeur sur le téléphone relève de #402 et #484.
+- **P2 — Identités.** Passager, opérateur, gestionnaire, support, administrateur : jeton par le client de développement `fidju-dev-cli` (`infra/README.md`). **Chauffeur : fait par script** (`tests/e2e/outils/chauffeur.ts`, section 6.10). Le cœur refuse un jeton `DRIVER` qui ne vient pas d'un client `fidju-tablette-<tabletId>` (`403 TABLET_IDENTITY_REQUIRED`, `backend/README.md`, « Tablette appelante ») ; le royaume de développement ne contient que `fidju-tablette-dev-1` à `-3` (flux client, rôle `TABLET`) et `fidju-dev-cli`. La préparation, rejouable, crée ou retrouve par les routes publiques du cœur une tablette fictive (`createTablet`), un véhicule (`createVehicle`), leur association (`assignTabletToVehicle`) et un compte chauffeur (`createUser`) ; puis, par l'API d'administration du Keycloak de développement, le client public `fidju-tablette-<tabletId>` à connexion directe par mot de passe et un utilisateur dont l'identifiant est celui de l'annuaire du cœur (le fournisseur d'administration par défaut est `fake`, `FIDJU_KC_ADMIN_PROVIDER` : il n'écrit rien dans Keycloak et invente l'identifiant). Rien n'est écrit dans `infra/keycloak/realm-fidju.json` ni dans la recette. La connexion réelle du chauffeur sur le téléphone (code d'autorisation avec PKCE) relève de #402 et #484 et n'est pas jouée ici.
 - **P3 — Paramètres à saisir.** Aucune valeur par défaut n'existe dans le cœur. Sur la pile de développement, le testeur saisit des valeurs d'essai, consignées dans le rapport et sans valeur de référence. En recette, elles sont saisies par le titulaire :
 
 | Paramètre | Route | Valeur | Source |
@@ -282,7 +282,7 @@ Préalables : P1 à P4 ; un chauffeur en service ; trois courses terminées et e
 Cette section ne crée ni workflow ni script. Elle décrit ce que ferait la partie 2.
 
 1. **Premiers scénarios automatisés** sur la pile `infra/docker-compose.yml` plus le cœur en profil `dev`, par l'API et STOMP, dans l'ordre de la valeur de preuve : G2-2.5, G2-4.1, G2-6.1 à G2-6.4, G2-7.1, G2-7.2, G2-7.5, G2-5.1, G2-5.3, G2-2.9 (partie API), G2-8.1 (appel du script existant), puis G2-2.3 et G2-2.4.
-2. **Préalable P2.** Un utilitaire de préparation crée tablettes, véhicules, clients Keycloak `fidju-tablette-<tabletId>` et comptes alignés ; il est à valider avec l'agent `backend` et l'agent `devops` (fichiers hors de `tests/e2e/`, donc par issue).
+2. **Préalable P2.** Fait par la partie 2 (section 6.10) : un utilitaire de préparation, entièrement dans `tests/e2e/`, crée tablette, véhicule, client Keycloak `fidju-tablette-<tabletId>` et compte chauffeur aligné. Aucun fichier hors de `tests/e2e/` n'a été nécessaire ; la validation par l'agent `backend` et l'agent `devops` reste à donner (le réglage « connexion directe » n'existe que sur la pile de développement).
 3. **Outil proposé :** Playwright Test en TypeScript (client HTTP pour les appels, bibliothèque STOMP pour `/ws`, navigateur pour quelques parcours du back-office). Raisons : une seule pile pour l'API, STOMP et l'interface Angular ; traces et captures intégrées comme preuves ; exécution en conteneur. Les apps Flutter se contrôlent par leurs tests de widget, leurs captures de CI et les scénarios joués à la main sur appareil ; une automatisation sur émulateur n'est pas proposée avant G2.
 4. **Exécution en CI** par l'agent `devops` (workflow à créer par lui) : pile de développement démarrée dans le job, cœur lancé, scénarios DEV joués à chaque pull request qui touche `backend/`, `backoffice/`, `docs/api/` ou `infra/`, traces gardées comme artefacts. Les scénarios RECETTE et appareil restent manuels, avec le modèle de rapport.
 5. **Partie 3 (hors présent catalogue)** : fiche de recette terrain (G2-5.6), puis exécution et rapport de recette du lot, une fois les blocages des scénarios DÉPEND levés. Chaque anomalie ouvre une issue au format de `.github/ISSUE_TEMPLATE/anomalie.md`, affectée à l'agent du dossier concerné.
@@ -290,7 +290,7 @@ Cette section ne crée ni workflow ni script. Elle décrit ce que ferait la part
 
 ## 6. Exécution automatisée
 
-Ajoutée par la partie 2 de L1-QA-01 (tranche 1). La section 5 est validée par le product owner délégué avec un ajustement d'ordre : le préalable P2 (identité du chauffeur par script) n'existe pas encore, cette tranche ne joue donc que des scénarios sans chauffeur, en commençant par la commande saisie par l'opérateur (critère 3).
+Ajoutée par la partie 2 de L1-QA-01 (tranche 1). La section 5 est validée par le product owner délégué avec un ajustement d'ordre : la première tranche ne jouait que des scénarios sans chauffeur, en commençant par la commande saisie par l'opérateur (critère 3) ; la tranche suivante ajoute le préalable P2 (identité du chauffeur par script, section 6.10) et les étapes qui en dépendent.
 
 ### 6.1 Outils
 
@@ -303,9 +303,12 @@ Playwright Test en TypeScript, sans navigateur (appels HTTP par `fetch`, WebSock
 | `outils/jetons.ts` | Jeton de `operateur-test`, `support-test`, `admin-test`, `gestionnaire-test` par le client `fidju-dev-cli`. |
 | `outils/api.ts` | Client REST : `Idempotency-Key` UUID sur toute écriture, journal des échanges sans jeton. |
 | `outils/stomp.ts` | Session STOMP sur `/ws` : jeton dans le `CONNECT`, abonnements, messages décodés, trames `ERROR`. |
+| `outils/chauffeur.ts` | Préalable P2 : prépare, de façon rejouable, tablette, véhicule, compte chauffeur, client Keycloak `fidju-tablette-<tabletId>` et utilisateur aligné ; jeton du chauffeur ; client HTTP au nom de sa tablette (section 6.10). |
+| `outils/keycloak-admin.ts` | API d'administration du Keycloak de développement (client et utilisateur du chauffeur de test) ; refuse tout hôte autre que `localhost`, `127.0.0.1`, `[::1]` ou `keycloak`. |
 | `outils/zone.ts` | Lit la zone de service et deux lieux dans la zone ; crée une zone d'essai si la base n'en a aucune. |
-| `outils/fixtures.ts` | Cadre commun : nettoyage (courses annulées en fin de test), preuves jointes. |
-| `donnees/numeros-fictifs.ts` | Numéros fictifs au format `^\+221[0-9]{9}$`, à faire valider par le titulaire (section 5, point 6). |
+| `outils/fixtures.ts` | Cadre commun : nettoyage (courses annulées, service du chauffeur fermé en fin de test), preuves jointes ; `scene.chauffeur()` ouvre le service du chauffeur de test. |
+| `unitaires/chauffeur.spec.ts` | Contrôle de la préparation P2 contre un faux cœur et un faux Keycloak en mémoire : création, idempotence, réalignement des identifiants, garde-fou sur l'hôte. |
+| `donnees/numeros-fictifs.ts` | Numéros fictifs (clients et comptes chauffeurs) au format `^\+221[0-9]{9}$`, à faire valider par le titulaire (section 5, point 6). |
 | `scenarios/g2-3-operateur.spec.ts` | Scénarios du critère 3, un test par identifiant G2 et par groupe d'étapes. |
 | `unitaires/outils.spec.ts` | Contrôle des utilitaires contre un faux serveur HTTP et un faux serveur STOMP locaux. |
 
@@ -313,7 +316,7 @@ Playwright Test en TypeScript, sans navigateur (appels HTTP par `fetch`, WebSock
 
 1. Pile de développement : `docker compose -f infra/docker-compose.yml up -d`, puis `infra/scripts/check-stack.sh` (préalable P1).
 2. Cœur lancé en profil `dev` depuis `backend/` : `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` (`backend/README.md`). Il écoute sur `http://localhost:8080` ; le point STOMP est `ws://localhost:8080/ws`. Faux fournisseurs : SMS `fake` (aucun envoi), push `fake`.
-3. Keycloak de développement sur `http://localhost:8180`, royaume `fidju`, comptes de test et client `fidju-dev-cli` (`infra/README.md`, « Comptes de test »).
+3. Keycloak de développement sur `http://localhost:8180`, royaume `fidju`, comptes de test et client `fidju-dev-cli` (`infra/README.md`, « Comptes de test »). Les scénarios du chauffeur ont en plus besoin de l'accès administrateur au royaume `master` (compte `admin`, valeur de développement publique) : voir `FIDJU_E2E_KC_ADMIN_PASSWORD`.
 4. Node 20 ou plus (essayé avec Node 22).
 5. Aucune zone de service n'est créée par les migrations : sur une base neuve, le cœur refuse toute estimation (`422 OUTSIDE_SERVICE_AREA`). Les scénarios créent alors, par `createZone` avec `gestionnaire-test`, une zone d'essai « Zone d'essai e2e (pile de développement) » (rectangle sur la ville de Ziguinchor). Elle reste en base de développement. Désactivable par `FIDJU_E2E_CREATE_SERVICE_AREA=false` (le scénario échoue alors avec un message qui le dit).
 6. Paramètres d'attribution jamais saisis (P3) : les scénarios supposent la bascule immédiate chez l'opérateur (ADR 0039, point 2). Si une autre session a saisi ces paramètres sur la base, G2-3.1 et G2-3.4 peuvent échouer : repartir d'une base neuve.
@@ -329,6 +332,8 @@ Playwright Test en TypeScript, sans navigateur (appels HTTP par `fetch`, WebSock
 | `FIDJU_E2E_REALM` | `fidju` | Royaume. |
 | `FIDJU_E2E_CLIENT_ID` | `fidju-dev-cli` | Client de connexion directe (développement uniquement). |
 | `FIDJU_E2E_CREATE_SERVICE_AREA` | `true` | Crée une zone d'essai si la base n'en a aucune. |
+| `FIDJU_E2E_KC_ADMIN_USER` | `admin` | Compte administrateur du royaume `master` du Keycloak de développement (préparation du chauffeur, section 6.10). |
+| `FIDJU_E2E_KC_ADMIN_PASSWORD` | `KC_BOOTSTRAP_ADMIN_PASSWORD` de l'environnement, sinon de `infra/.env.example`, sinon la valeur publique de `infra/README.md` | Mot de passe de ce compte (valeur de développement publique). Jamais écrit dans une preuve. |
 
 ### 6.4 Lancement
 
@@ -345,11 +350,11 @@ Sans pile : `npx playwright test --project=unitaires`. Contrôle de types : `npx
 | Identifiant | Étapes | État | Ce qui est vérifié |
 | --- | --- | --- | --- |
 | G2-3.1 | 1 et 2 | Automatisé | Tarif lu par `getCurrentFare`, estimation égale au tarif lu (`createPriceEstimate`), `createOperatorRide` avec numéro fictif : réponse `RECHERCHE`, puis `DISPATCH_OPERATEUR` après validation de la création, présence dans `listUnassignedRides`, trames `RIDE_STATUS_CHANGED` sur `/topic/fleet/rides` (type, `rideId`, `revision` croissante, `fromStatus`, auteur `SYSTEM` de la bascule). |
-| G2-3.1 | 3 à 5 | Non joué : dépend de P2 | Attribution, cycle chauffeur, encaissement : jeton `DRIVER` d'un client `fidju-tablette-<tabletId>` requis (`test.skip` avec motif). |
+| G2-3.1 | 3 à 5 | Automatisé (préalable P2) | Attribution par `assignRideManually` au chauffeur en service (`ACCEPTEE`, chauffeur, véhicule et service de la course, rejeu à clé identique), course absente de `listUnassignedRides`, relue par le chauffeur depuis sa tablette ; `markRideArrived` (`SUR_PLACE`), `startRide` (`EN_COURSE`), `completeRide` (`TERMINEE`, montant dû inchangé), `recordCashPayment` (paiement `SUCCEEDED`, rejeu à clé identique sans second paiement), `getRide` : `PAYEE` et prix final égal au montant dû ; trames `RIDE_STATUS_CHANGED` vers `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`, `TERMINEE`, `PAYEE` (statut d'origine, `revision` croissante, auteur `OPERATOR` de l'attribution). Non joués : SMS « Acceptée » et « Sur place » (section 5, point 6 du catalogue), captures du back-office. |
 | G2-3.3 | 3 | Automatisé | Même `Idempotency-Key`, même corps : une seule course, `Idempotent-Replayed: true` ; même clé, autre corps : `422 IDEMPOTENCY_KEY_REUSED`, aucune seconde course. |
 | G2-3.3 | 1 et 2 | Manuel (RECETTE) | Politique d'envoi des SMS réels : elle ne s'applique qu'avec un fournisseur autre que `fake`. |
 | G2-3.4 | 1 et 2 | Automatisé | Annulation par l'opérateur d'une course `DISPATCH_OPERATEUR` avec motif ; `getRide` : `ANNULEE`, motif, rôle de l'auteur `OPERATOR`, statut d'origine `DISPATCH_OPERATEUR` ; rejeu de l'annulation à clé identique ; trame vers `ANNULEE` ; seconde annulation : `409 RIDE_NOT_CANCELLABLE`. |
-| G2-3.4 | 3 | Non joué : dépend de P2 | Annulation d'une course déjà prise en charge : il faut un chauffeur identifié (`test.skip` avec motif). |
+| G2-3.4 | 3 | Automatisé (préalable P2) | Annulation par l'opérateur d'une course `EN_COURSE` : `409 RIDE_NOT_CANCELLABLE`, la course reste `EN_COURSE` sans trace d'annulation ; la course est ensuite terminée et encaissée pour que le service puisse se fermer. |
 | G2-3.4 | 4 | Automatisé | `/topic/fleet/rides` : trame `ERROR` `FORBIDDEN` pour l'administrateur, aucune erreur pour le support, qui reçoit les trames d'une course créée. |
 | G2-3.2 | toutes | Manuel (RECETTE) | SMS réels, hors pile de développement. |
 
@@ -382,3 +387,34 @@ Workflow `.github/workflows/e2e.yml`, lancé sur les pull requests qui touchent 
 - Ordre de démarrage : service `postgres` et `postgres-roles`, Keycloak (import du royaume `fidju`, `infra/scripts/check-stack.sh`), puis le cœur en profil `dev` ; attendre `GET /actuator/health` du cœur avant de lancer les scénarios.
 - Lancement : `cd tests/e2e && npm ci && npx playwright test`. Code de retour non nul si un test échoue.
 - Artefacts à garder : `tests/e2e/playwright-report/`, `tests/e2e/test-results/` (JUnit, JSON, pièces jointes).
+
+### 6.10 Préalable P2 : chauffeur identifié par script
+
+Issue #521. Tout est dans `tests/e2e/` (`outils/chauffeur.ts`, `outils/keycloak-admin.ts`) ; rien n'est modifié dans `infra/`, `backend/` ni le workflow. Le test qui a besoin du chauffeur appelle `scene.chauffeur()` : la préparation tourne une fois par processus, au premier appel.
+
+**Ce que fait la préparation (rejouable, chaque geste cherche d'abord ce qui existe).**
+
+| Étape | Qui | Route ou API | Clé de recherche |
+| --- | --- | --- | --- |
+| Véhicule fictif `E2E-0001-ZG` (`ACTIVE`, 1000 km) | `gestionnaire-test` | `listVehicles`, `createVehicle` | immatriculation |
+| Tablette fictive (IMEI `000000000000101`) | `gestionnaire-test` | `listTablets`, `createTablet` | IMEI |
+| Association tablette-véhicule | `gestionnaire-test` | `assignTabletToVehicle` (dissociation préalable si la tablette ou le véhicule tient une autre association) | identifiants |
+| Compte chauffeur, matricule `FDJ-E2E-01` | `admin-test` | `listUsers`, `createUser` (`activateUser` s'il est désactivé) | matricule |
+| Client `fidju-tablette-<tabletId>` : public, connexion directe par mot de passe, mappeur d'audience `fidju-backend`, sans flux navigateur | `admin` de `master` | API d'administration Keycloak (`/admin/realms/fidju/clients`) | `clientId` |
+| Utilisateur `fdj-e2e-01`, **identifiant égal à celui de l'annuaire du cœur**, rôle `DRIVER`, mot de passe commun des comptes de test | `admin` de `master` | `partialImport`, `reset-password`, `role-mappings` | nom d'utilisateur |
+
+**Pourquoi l'identifiant de l'annuaire est imposé à Keycloak.** Avec le fournisseur d'administration `fake` (défaut du profil `dev`, `FIDJU_KC_ADMIN_PROVIDER`), `createUser` invente un identifiant et ne crée rien dans Keycloak. Le jeton du chauffeur porte le `sub` de Keycloak, que le cœur cherche dans son annuaire : on crée donc l'utilisateur Keycloak avec l'identifiant rendu par `createUser` (import partiel, qui conserve l'identifiant). Un utilisateur du même nom sous un autre identifiant (base précédente) est supprimé puis recréé. Avec le fournisseur `keycloak`, le compte existe déjà côté Keycloak sous le bon identifiant : la préparation le reconnaît et ne fait que le remettre en état.
+
+**Contrôle de la préparation.** Elle obtient un jeton par le client `fidju-tablette-<tabletId>` et vérifie ses revendications : `azp` égal au client, `sub` égal au compte de l'annuaire, rôle `DRIVER`, audience `fidju-backend`. Un écart arrête le test avec le détail. Ensuite `openShift` (corps `startOdometerKm` seul : le véhicule vient de la tablette du jeton) doit rendre `201`, sans `403 TABLET_IDENTITY_REQUIRED`.
+
+**Preuves jointes** (par test qui utilise le chauffeur) : `JRN-API` (opérateur), `JRN-API (chauffeur)` (échanges du chauffeur, sans jeton), `PREPARATION-P2` (identité, ce qui a été créé ou retrouvé, échanges de la préparation avec le cœur) et `TRAMES`. Aucun mot de passe ni jeton n'y figure.
+
+**Garde-fous.** L'outil refuse tout Keycloak dont l'hôte n'est pas `localhost`, `127.0.0.1`, `[::1]` ou `keycloak` : il ne peut pas viser la recette. Le client créé n'existe que dans la base Keycloak de la pile de développement (pas dans `realm-fidju.json`), et disparaît avec elle (`docker compose down -v`). Données fictives seulement : numéros de `donnees/numeros-fictifs.ts` (liste des comptes chauffeurs distincte de celle des clients, car le numéro d'un compte est unique), courriel en `.invalid`, IMEI et immatriculation fictifs.
+
+**À vérifier à la première exécution en CI (pile réelle non disponible à la rédaction).**
+- `partialImport` de Keycloak 26.7 conserve bien l'`id` de l'utilisateur, ses `credentials` et ses `realmRoles` (la préparation relit l'utilisateur et échoue avec un message précis si l'identifiant n'est pas conservé ; mot de passe et rôles sont de toute façon réappliqués par `reset-password` et `role-mappings`).
+- Le compte `admin` de `master` obtient un jeton par `admin-cli` avec la valeur de `KC_BOOTSTRAP_ADMIN_PASSWORD` de `infra/.env.example` (le message d'erreur nomme `FIDJU_E2E_KC_ADMIN_PASSWORD` sinon).
+- Le client créé par l'API reçoit bien les portées par défaut du royaume (dont `roles`, qui porte `realm_access`) : le contrôle des revendications le vérifie.
+- Rejeu à clé identique de `assignRideManually` et de `recordCashPayment` : réponse d'origine avec `Idempotent-Replayed: true` (contrat, section « Idempotence »). Un écart serait une anomalie du produit ou du contrat, à ouvrir en issue.
+- `completeRide` sans corps pour une course saisie par l'opérateur (la destination reste celle de la commande) et `recordCashPayment` au montant dû, sans motif d'écart.
+- Encaissement : trame `RIDE_STATUS_CHANGED` vers `PAYEE` sur `/topic/fleet/rides` (`RideRealtimeMessages`).

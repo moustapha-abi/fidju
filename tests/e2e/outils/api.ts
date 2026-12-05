@@ -37,6 +37,10 @@ export interface Course {
   discountXof: number;
   amountDueXof: number;
   paymentMethod: string;
+  driver?: { id: string } | null;
+  vehicle?: { id: string } | null;
+  shiftId?: string | null;
+  finalPriceXof?: number | null;
   cancellation?: {
     cancelledBy: { role: string; userId?: string | null };
     reason?: string;
@@ -124,9 +128,15 @@ const METHODES_ECRITURE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 export class ClientApi {
   readonly journal: Echange[] = [];
 
+  /**
+   * @param compte nom du compte, tel qu'il figure au journal (jamais un jeton)
+   * @param fournisseurJeton obtient le jeton ; par défaut, celui du compte de test par `fidju-dev-cli`. Le chauffeur de
+   *     test passe ici son jeton d'un client `fidju-tablette-<tabletId>` (préalable P2).
+   */
   constructor(
-    private readonly compte: CompteTest,
+    private readonly compte: string,
     private readonly config: Config = lireConfig(),
+    private readonly fournisseurJeton: () => Promise<string> = () => jetonDe(compte as CompteTest, config),
   ) {}
 
   async requete<T = unknown>(
@@ -134,7 +144,7 @@ export class ClientApi {
     chemin: string,
     options: { corps?: unknown; cle?: string; requete?: Record<string, string | number> } = {},
   ): Promise<ReponseApi<T>> {
-    const jeton = await jetonDe(this.compte, this.config);
+    const jeton = await this.fournisseurJeton();
     const ecriture = METHODES_ECRITURE.has(methode);
     const cle = options.cle ?? (ecriture ? nouvelleCle() : undefined);
     const enTetes = construireEntetes({ jeton, cle, avecCorps: options.corps !== undefined });
@@ -239,6 +249,93 @@ export class ClientApi {
     return this.parcourirPages<Course>('/api/v1/dispatch/unassigned-rides');
   }
 
+  // --- Flotte, comptes, service et cycle de la course (préalable P2) ---
+
+  /** `listVehicles` */
+  listerVehicules(): Promise<Vehicule[]> {
+    return this.parcourirPages<Vehicule>('/api/v1/vehicles');
+  }
+
+  /** `createVehicle` */
+  creerVehicule(corps: CorpsVehicule): Promise<ReponseApi<Vehicule>> {
+    return this.post<Vehicule>('/api/v1/vehicles', corps);
+  }
+
+  /** `listTablets` */
+  listerTablettes(): Promise<Tablette[]> {
+    return this.parcourirPages<Tablette>('/api/v1/tablets');
+  }
+
+  /** `createTablet` */
+  creerTablette(corps: CorpsTablette): Promise<ReponseApi<Tablette>> {
+    return this.post<Tablette>('/api/v1/tablets', corps);
+  }
+
+  /** `assignTabletToVehicle` */
+  associerTablette(tabletId: string, vehicleId: string): Promise<ReponseApi<Tablette>> {
+    return this.put<Tablette>(`/api/v1/tablets/${tabletId}/vehicle`, { vehicleId });
+  }
+
+  /** `unassignTabletFromVehicle` */
+  dissocierTablette(tabletId: string): Promise<ReponseApi<Tablette>> {
+    return this.requete<Tablette>('DELETE', `/api/v1/tablets/${tabletId}/vehicle`);
+  }
+
+  /** `listUsers` (comptes chauffeurs et back-office) */
+  listerComptes(role: string): Promise<CompteResume[]> {
+    return this.parcourirPages<CompteResume>('/api/v1/admin/users', { role });
+  }
+
+  /** `createUser` */
+  creerCompte(corps: CorpsCompte): Promise<ReponseApi<Compte>> {
+    return this.post<Compte>('/api/v1/admin/users', corps);
+  }
+
+  /** `activateUser` */
+  activerCompte(userId: string): Promise<ReponseApi<unknown>> {
+    return this.post<unknown>(`/api/v1/admin/users/${userId}/activate`, undefined);
+  }
+
+  /** `getCurrentShift` : `corps` est `undefined` (204) quand aucun service n'est ouvert. */
+  lireServiceCourant(): Promise<ReponseApi<Service | undefined>> {
+    return this.get<Service | undefined>('/api/v1/driver/shifts/current');
+  }
+
+  /** `openShift` : le véhicule est celui de la tablette du jeton. */
+  ouvrirService(startOdometerKm: number, cle?: string): Promise<ReponseApi<Service>> {
+    return this.post<Service>('/api/v1/driver/shifts', { startOdometerKm }, cle);
+  }
+
+  /** `closeShift` */
+  fermerService(shiftId: string, endOdometerKm: number, cle?: string): Promise<ReponseApi<unknown>> {
+    return this.post<unknown>(`/api/v1/driver/shifts/${shiftId}/close`, { endOdometerKm }, cle);
+  }
+
+  /** `assignRideManually` (opérateur) : `DISPATCH_OPERATEUR` vers `ACCEPTEE`. */
+  attribuerCourse(rideId: string, driverId: string, cle?: string): Promise<ReponseApi<Course>> {
+    return this.put<Course>(`/api/v1/dispatch/rides/${rideId}/assignment`, { driverId }, cle);
+  }
+
+  /** `markRideArrived` (chauffeur) : `ACCEPTEE` vers `SUR_PLACE`. */
+  signalerArrivee(rideId: string, cle?: string): Promise<ReponseApi<Course>> {
+    return this.post<Course>(`/api/v1/rides/${rideId}/arrive`, {}, cle);
+  }
+
+  /** `startRide` (chauffeur) : `SUR_PLACE` vers `EN_COURSE`. */
+  demarrerCourse(rideId: string, cle?: string): Promise<ReponseApi<Course>> {
+    return this.post<Course>(`/api/v1/rides/${rideId}/start`, {}, cle);
+  }
+
+  /** `completeRide` (chauffeur) : `EN_COURSE` vers `TERMINEE`. */
+  terminerCourse(rideId: string, cle?: string): Promise<ReponseApi<Course>> {
+    return this.post<Course>(`/api/v1/rides/${rideId}/complete`, {}, cle);
+  }
+
+  /** `recordCashPayment` (chauffeur) : `TERMINEE` vers `PAYEE`. */
+  encaisserEspeces(rideId: string, amountXof: number, cle?: string): Promise<ReponseApi<Paiement>> {
+    return this.post<Paiement>('/api/v1/payments/cash', { rideId, amountXof }, cle);
+  }
+
   /** Parcourt une liste paginée par curseur (`items`, `nextCursor`). */
   async parcourirPages<T>(chemin: string, requete: Record<string, string | number> = {}): Promise<T[]> {
     const resultat: T[] = [];
@@ -260,6 +357,85 @@ export class ClientApi {
     }
     throw new Error(`GET ${chemin} : plus de 50 pages, parcours interrompu.`);
   }
+}
+
+/** Extrait du schéma `Vehicle`. */
+export interface Vehicule {
+  id: string;
+  plateNumber: string;
+  odometerKm: number;
+  status: 'ACTIVE' | 'MAINTENANCE' | 'RETIRED';
+  tabletId?: string | null;
+}
+
+/** Corps de `createVehicle` (schéma `VehicleCreate`). */
+export interface CorpsVehicule {
+  plateNumber: string;
+  model: string;
+  seatCapacity: number;
+  odometerKm: number;
+  status?: 'ACTIVE' | 'MAINTENANCE' | 'RETIRED';
+}
+
+/** Extrait du schéma `Tablet`. */
+export interface Tablette {
+  id: string;
+  imei: string;
+  vehicleId?: string | null;
+  revokedAt?: string | null;
+}
+
+/** Corps de `createTablet` (schéma `TabletCreate`). */
+export interface CorpsTablette {
+  imei: string;
+  model: string;
+  simNumber: string;
+  appVersion?: string;
+}
+
+/** Élément de `listUsers` (schéma `UserSummary`). */
+export interface CompteResume {
+  id: string;
+  firstName: string;
+  lastName: string;
+  roles: string[];
+  enabled: boolean;
+  driverProfile?: { employeeNumber: string } | null;
+}
+
+/** Extrait du schéma `User`. */
+export interface Compte {
+  id: string;
+  phoneNumber: string;
+  enabled: boolean;
+}
+
+/** Corps de `createUser` (schéma `UserCreate`), pour un chauffeur. */
+export interface CorpsCompte {
+  phoneNumber: string;
+  firstName: string;
+  lastName: string;
+  language?: 'fr';
+  roles: Array<'DRIVER'>;
+  driverProfile: { employeeNumber: string; licenseNumber: string };
+}
+
+/** Extrait du schéma `Shift`. */
+export interface Service {
+  id: string;
+  driverId: string;
+  vehicle: { id: string };
+  status: string;
+  startOdometerKm: number;
+}
+
+/** Extrait du schéma `Payment`. */
+export interface Paiement {
+  id: string;
+  rideId: string;
+  method: string;
+  status: string;
+  amountXof: number;
 }
 
 /** Corps de `createOperatorRide` (schéma `OperatorRideCreate`). */
