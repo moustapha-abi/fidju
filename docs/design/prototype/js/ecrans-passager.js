@@ -1,5 +1,5 @@
 /* FIDJU — prototype L0-05 : écrans de l'app passager (téléphone 390 × 844).
-   Tous les textes passent par c.t() (fichier i18n.js, français et wolof). */
+   Tous les textes passent par c.t() (fichier i18n.js, français seul, ADR 0057). */
 (function () {
   var E = window.ECRANS = window.ECRANS || {};
   var W = window.carte.W;
@@ -27,7 +27,7 @@
     return '<div class="p-entete">' +
       (opts.retour ? '<button type="button" class="pastille" data-go="' + opts.retour + '">' + ic('retour', 22) + '<span>' + c.t('commun.retour') + '</span></button>'
         : '<span class="marque" aria-label="FIDJU">FIDJU</span>') +
-      '<span class="p-entete-d">' + ui.langue(c) +
+      '<span class="p-entete-d">' +
       (opts.retour ? '' : '<button type="button" class="avatar-btn" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '" aria-label="' + c.t('p.nav.compte') + '">AD</button>') +
       '</span></div>';
   }
@@ -72,7 +72,7 @@
     ];
     return ui.barreTel(c) +
       '<div class="p-plein">' +
-      '<div class="p-entete statique"><button type="button" class="pastille" data-go="accueil">' + ic('retour', 22) + '<span>' + c.t('commun.retour') + '</span></button><span class="p-entete-d">' + ui.langue(c) + '</span></div>' +
+      '<div class="p-entete statique"><button type="button" class="pastille" data-go="accueil">' + ic('retour', 22) + '<span>' + c.t('commun.retour') + '</span></button></div>' +
       ui.horsLigne(c, 'p.hl.recherche') +
       '<h1 class="titre-page">' + c.t('p.accueil.titre') + '</h1>' +
       '<label class="champ actif">' + ic('recherche', 22) + '<input type="text" value="Marché" aria-label="' + c.t('p.accueil.champ') + '"></label>' +
@@ -176,7 +176,7 @@
     var moi = etape === 'encourse' ? null : {};
     return carte({ w: 390, h: 844, vue: vue, moi: moi, tricycles: tri, trajets: trajets, arrivee: etape === 'encourse' ? { p: dest(d).p } : null }) +
       ui.barreTel(c, true) +
-      '<div class="bandeau-noir"><div class="bn-l">' + ic(etape === 'encourse' ? 'navigation' : 'horloge', 26) + '<b>' + titre + '</b></div>' + ui.langue(c, true) + '</div>' +
+      '<div class="bandeau-noir"><div class="bn-l">' + ic(etape === 'encourse' ? 'navigation' : 'horloge', 26) + '<b>' + titre + '</b></div></div>' +
       ui.horsLigne(c, 'p.hl.suiviPos') +
       '<section class="volet volet-suivi">' +
       '<ol class="etapes">' + etapes + '</ol>' +
@@ -298,7 +298,7 @@
     lignes.push([c.t('p.recu.mode'), mode]);
     lignes.push([c.t('p.recu.ref'), ref]);
     return ui.barreTel(c) + '<div class="p-plein recu-page">' +
-      '<div class="p-entete statique"><span class="marque">FIDJU</span><span class="p-entete-d">' + ui.langue(c) + '</span></div>' +
+      '<div class="p-entete statique"><span class="marque">FIDJU</span></div>' +
       ui.horsLigne(c, 'p.hl.recu') +
       '<div class="succes-bandeau">' + ic('valide', 26) + '<div><b>' + c.t('p.recu.titre') + '</b><span>' + c.t('p.recu.sous') + '</span></div></div>' +
       '<div class="recu"><div class="recu-tete"><span>' + c.t('p.recu.recu') + ' · C-DEMO-1024</span><b>' + ui.fcfa(paye) + '</b></div>' +

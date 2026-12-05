@@ -22,6 +22,9 @@
 #     directe par mot de passe. L'attente initiale inclut la page de connexion (réglages finis).
 #     Contrôles sans compte : la connexion complète, avec double facteur, est éprouvée en CI par
 #     infra/scripts/essayer-connexion-backoffice.sh ;
+#   - page de connexion (issue #294, ADR 0055) : thème FIDJU appliqué, CSP du royaume exacte (sous-
+#     ressources limitées à /auth/resources/, form-action avec le schéma privé du chauffeur),
+#     X-Frame-Options, X-Content-Type-Options, aucune adresse hors de /auth/, ressources du thème servies ;
 #   - en-têtes du back-office (C65, revue de la PR #99) : CSP, Permissions-Policy et
 #     Cross-Origin-Opener-Policy attendues sur le back-office, absentes des pages de Keycloak ;
 #   - fond de carte (L1-TRK-03) : /carte/ziguinchor.pmtiles lu par plage (206, en-tête PMTiles,
@@ -223,6 +226,44 @@ if formulaire "$reponse"; then
 else
   ko "back-office : page de connexion absente pour le client fidju-backoffice ($(tail -n 1 <<<"$reponse"))"
 fi
+# Page de connexion : thème FIDJU et politique CSP du royaume (issue #294, ADR 0055 décision 3 ;
+# avis de conformité sur la PR #402, point B2). Valeur exacte, posée par keycloak/demarrer.sh :
+# sous-ressources limitées à /auth/resources/, form-action limité au royaume et au schéma privé
+# de l'app chauffeur (Chrome applique form-action à la redirection qui suit l'envoi du formulaire).
+readonly csp_connexion_attendue="default-src 'none'; script-src $base/auth/resources/; style-src $base/auth/resources/; font-src $base/auth/resources/; img-src $base/auth/resources/ data:; connect-src 'self'; form-action $base/auth/realms/fidju/ sn.fidju.chauffeur:; base-uri 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'"
+page_html="$(mktemp)"
+http --get --dump-header "$entetes" --output "$page_html" "$autorisation" --data-urlencode client_id=fidju-backoffice \
+  --data-urlencode "redirect_uri=$base/" --data-urlencode response_type=code --data-urlencode scope=openid \
+  --data-urlencode "code_challenge=$defi" --data-urlencode code_challenge_method=S256
+if [ "$(entete content-security-policy "$entetes")" = "$csp_connexion_attendue" ]; then
+  ok "page de connexion : CSP du royaume attendue (de même origine, form-action avec le schéma privé du chauffeur)"
+else
+  ko "page de connexion : CSP absente ou différente ($(entete content-security-policy "$entetes"))"
+fi
+# Referrer-Policy n'est pas contrôlé : le frontal impose sa valeur à toutes les réponses, /auth/* compris.
+if [ "$(entete x-frame-options "$entetes")" = DENY ] && [ "$(entete x-content-type-options "$entetes")" = nosniff ]; then
+  ok "page de connexion : X-Frame-Options et X-Content-Type-Options attendus"
+else
+  ko "page de connexion : X-Frame-Options ou X-Content-Type-Options absent ou différent ($(entete x-frame-options "$entetes") / $(entete x-content-type-options "$entetes"))"
+fi
+if grep -q 'fj-page' "$page_html" && grep -q '/auth/resources/[^"]*/login/fidju/css/fidju.css' "$page_html"; then
+  ok "page de connexion : thème FIDJU appliqué"
+else
+  ko "page de connexion : thème FIDJU absent (loginTheme du royaume)"
+fi
+adresses_externes="$(grep -oE '(src|href)="[^"]+"' "$page_html" | sed -E 's/^(src|href)="//; s/"$//; s/&amp;/\&/g' | grep -vE "^(/auth/|$base/auth/)" || true)"
+if [ -z "$adresses_externes" ]; then
+  ok "page de connexion : aucune adresse hors de /auth/"
+else
+  ko "page de connexion : adresses hors de /auth/ ($adresses_externes)"
+fi
+manquantes=0
+while IFS= read -r ressource; do
+  [ -n "$ressource" ] || continue
+  [ "$(code "$base${ressource#"$base"}")" = 200 ] || { manquantes=$((manquantes + 1)); printf '           ressource absente : %s\n' "$ressource"; }
+done < <(grep -oE '(src|href)="[^"]*/auth/resources/[^"]+"' "$page_html" | sed -E 's/^(src|href)="//; s/"$//; s/&amp;/\&/g')
+if [ "$manquantes" = 0 ]; then ok "page de connexion : feuille de style, script et images servis (HTTP 200)"; else ko "page de connexion : $manquantes ressource(s) du thème absente(s)"; fi
+rm -f "$page_html"
 refus "flux sans PKCE" "$(demande "$base/" code)"
 refus "PKCE « plain »" "$(demande "$base/" code --data-urlencode "code_challenge=$defi" --data-urlencode code_challenge_method=plain)"
 refus "retour vers une adresse étrangère" "$(demande "https://exemple.invalid/" code --data-urlencode "code_challenge=$defi" --data-urlencode code_challenge_method=S256)"

@@ -4,29 +4,25 @@
   var APP = {
     tel: { nom: 'App passager · téléphone', w: 390, h: 844 },
     chf: { nom: 'App chauffeur · téléphone portrait', w: 360, h: 800 },
-    tab: { nom: 'App chauffeur · tablette paysage', w: 1180, h: 820 },
     bo: { nom: 'Back-office · navigateur', w: 1280, h: 800 }
   };
   var STATUTS = ['DEMANDEE', 'RECHERCHE', 'DISPATCH_OPERATEUR', 'ACCEPTEE', 'SUR_PLACE', 'EN_COURSE', 'TERMINEE', 'PAYEE', 'ANNULEE'];
-  var S = { pid: null, step: null, hist: [], lang: 'fr', online: true, d: {}, zoom: 'auto', dernier: null };
+  var S = { pid: null, step: null, hist: [], online: true, d: {}, zoom: 'auto', dernier: null };
   var racine = document.getElementById('racine');
 
   function trouve(pid) { return window.PARCOURS.filter(function (p) { return p.id === pid; })[0]; }
   function esc(s) { return ui.esc(s); }
 
-  /* Textes d'interface : fichier i18n.js (fr et wo) */
-  var LANG_FORCEE = null; /* français seul pour les écrans migrés (ADR 0057) */
+  /* Textes d'interface : fichier i18n.js, français seul pour toutes les apps (ADR 0057), aucune bascule de langue. */
   function t(cle, vars) {
-    var dico = window.I18N[LANG_FORCEE || S.lang] || {};
-    var s = dico[cle];
-    if (s == null) s = window.I18N.fr[cle];
+    var s = window.I18N.fr[cle];
     if (s == null) { console.error('Texte manquant : ' + cle); s = cle; }
     if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; });
     return s;
   }
   /* Statut et heure d'une étape : valeur fixe, ou fonction de l'état (alerte ouverte depuis plusieurs étapes) */
   function valeurEtape(v) { return typeof v === 'function' ? v(S.d) : v; }
-  function ctx(etape) { LANG_FORCEE = etape && etape.app === 'chf' ? 'fr' : null; return { t: t, lang: LANG_FORCEE || S.lang, online: S.online, heure: etape && valeurEtape(etape.heure) }; }
+  function ctx(etape) { return { t: t, online: S.online, heure: etape && valeurEtape(etape.heure) }; }
   /* Effet d'une étape, d'un événement ou d'une variante : valeurs à poser, ou fonction qui modifie l'état */
   function assigne(cible, src) {
     if (typeof src === 'function') return src(cible);
@@ -132,10 +128,24 @@
     kmCorriger: function (v, d) { d.kmAvert = false; return false; },
     kmConfirmer: function (v, d) { d.kmAvert = true; return ACTS[S.step === 'km-fin' ? 'kmFinValider' : 'kmValider'](v, d); },
     helee: function (v, d) { d.heleeDest = null; },
+    /* Nouvelle lecture de la position du téléphone : le prototype la réussit */
+    gpsOk: function (v, d) { d.gps = null; },
+    /* Refus d'une proposition : le délai écoulé n'est pas un refus */
+    refuser: function (v, d) { d.expiree = false; },
     heleeDest: function (v, d) { d.heleeDest = v; },
     terminer: function () {},
     /* Encaissement en espèces : la course du service passe à PAYEE, mode espèces, avec le montant
        déclaré ; les compteurs, le récapitulatif et la remise se recalculent à partir du service. */
+    /* Paiement Wave confirmé (notification du serveur de Wave) : la course du service passe à PAYEE,
+       mode Wave, à son montant dû ; elle compte dans les courses du jour, pas dans la remise. */
+    payerWave: function (v, d) {
+      var du = duCourse(d);
+      d.montantPaye = null; d.modeFinal = 'wave';
+      d.service = d.service || [];
+      var r = ui.course(d, d.courseId);
+      if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
+      r.du = du; r.recu = du; r.mode = 'wave'; r.statut = 'PAYEE'; r.motif = null;
+    },
     encaisser: function (v, d) {
       var du = duCourse(d), m = du - (d.ecart ? 100 : 0);
       d.montantPaye = m; d.modeFinal = 'especes';
@@ -148,7 +158,6 @@
     },
     ecart: function (v, d) { d.ecart = true; d.motif = null; return false; },
     motif: function (v, d) { d.motif = +v; return false; },
-    optionB: function (v, d) { d.optionB = true; },
     fermerService: function (v, d) { if (!S.online) d.file = (d.file || 0) + 1; },
     deconnecter: function () {},
     viaDispatch: function (v, d) { d.viaDispatch = true; },
@@ -174,9 +183,8 @@
   };
 
   document.addEventListener('click', function (ev) {
-    var el = ev.target.closest('button, [data-go], [data-act], [data-toast], [data-lang], [data-net]');
+    var el = ev.target.closest('button, [data-go], [data-act], [data-toast], [data-net]');
     if (!el || el.disabled) return;
-    if (el.hasAttribute('data-lang')) { S.lang = el.getAttribute('data-lang'); return rendu(); }
     if (el.hasAttribute('data-net')) { S.online = !S.online; return rendu(); }
     if (el.hasAttribute('data-demarre')) { return demarre(el.getAttribute('data-demarre')); }
     if (el.hasAttribute('data-accueil')) { return accueil(); }
@@ -186,7 +194,8 @@
       var e = trouve(S.pid).etapes[S.step];
       var vr = e.variantes[+el.getAttribute('data-variante')];
       assigne(S.d, vr.set);
-      if (vr.net === false) S.online = false;
+      if (vr.act) ACTS[vr.act](vr.v, S.d);
+      if (vr.net === false) S.online = false; else if (vr.net === true) S.online = true;
       return va(vr.go);
     }
     if (el.hasAttribute('data-evt')) {
@@ -232,7 +241,7 @@
   function pageAccueil() {
     var P = window.PARCOURS;
     var cartes = P.map(function (p) {
-      var apps = p.appareils.map(function (a) { return '<span class="puce-app">' + ic(a === 'tel' ? 'mobile' : (a === 'tab' ? 'tablette' : 'carte'), 16) + { tel: 'Passager', tab: 'Chauffeur', bo: 'Back-office' }[a] + '</span>'; }).join('');
+      var apps = p.appareils.map(function (a) { return '<span class="puce-app">' + ic(a === 'bo' ? 'carte' : 'mobile', 16) + { tel: 'Passager', chf: 'Chauffeur', bo: 'Back-office' }[a] + '</span>'; }).join('');
       return '<article class="carte-parcours"><div class="cp-tete"><span class="cp-num">' + p.num + '</span><div><h3>' + p.titre + '</h3><small>' + p.acteur + '</small></div></div>' +
         '<p>' + p.resume + '</p><div class="cp-apps">' + apps + '</div>' +
         '<div class="cp-err"><b>Cas à tester</b><ul>' + p.erreurs.map(function (e) { return '<li>' + e + '</li>'; }).join('') + '</ul></div>' +
@@ -248,8 +257,8 @@
     return '<div class="page-accueil">' +
       '<header class="pa-tete"><div class="pa-titre"><span class="marque">FIDJU</span><div><h1>Prototype cliquable des parcours</h1><p>Lot 0 · story L0-05 · Africa Blue Interaction · version du 23 octobre 2026</p></div></div>' +
       '<span class="pa-etat">' + ic('info', 18) + 'À valider par écrit par le product owner</span></header>' +
-      '<section class="pa-intro"><p>Les cinq écrans de référence de <code>docs/conception/maquettes.md</code> sont déclinés pour les sept parcours clés de la section 2 du dossier de conception, cas d\'erreur compris. Chaque parcours se joue au clic, dans des cadres aux dimensions réelles : téléphone 390 × 844, tablette paysage 1180 × 820, back-office 1280 × 800. Le panneau de droite donne le statut de course, les événements système à déclencher, les cas d\'erreur et la bascule réseau.</p>' +
-      '<ul class="pa-reperes"><li>' + ic('langue', 18) + 'Bascule FR · WO sur les apps passager et chauffeur ; textes wolof à relire par un locuteur natif</li><li>' + ic('carte', 18) + 'Plan schématique de Ziguinchor, non à l\'échelle</li><li>' + ic('cadenas', 18) + 'Données fictives uniquement (noms « DÉMO », numéros 77 000 00 xx, plaques DEMO-ZG-xx)</li></ul></section>' +
+      '<section class="pa-intro"><p>Les cinq écrans de référence de <code>docs/conception/maquettes.md</code> sont déclinés pour les sept parcours clés de la section 2 du dossier de conception, cas d\'erreur compris. Chaque parcours se joue au clic, dans des cadres aux dimensions réelles : téléphone du passager 390 × 844, téléphone du chauffeur en portrait 360 × 800 (ADR 0056), back-office 1280 × 800. Le panneau de droite donne le statut de course, les événements système à déclencher, les cas d\'erreur et la bascule réseau.</p>' +
+      '<ul class="pa-reperes"><li>' + ic('langue', 18) + 'Textes en français seul (ADR 0057)</li><li>' + ic('carte', 18) + 'Plan schématique de Ziguinchor, non à l\'échelle</li><li>' + ic('cadenas', 18) + 'Données fictives uniquement (noms « DÉMO », numéros 77 000 00 xx, plaques DEMO-ZG-xx)</li></ul></section>' +
       '<h2 class="pa-h2">Les sept parcours clés</h2><div class="grille-parcours">' + cartes + '</div>' +
       '<h2 class="pa-h2">Couverture des cinq écrans de référence</h2>' + matrice +
       '<p class="pa-pied">Les décisions appliquées sont celles de <code>docs/decisions/</code> (0007 tarif unique, 0009 paiement après la course, 0010 connexion du chauffeur, 0011 positions hors service, 0012 remise de caisse automatique, 0013 fonctions ajoutées au lot 1). Les points ouverts sont listés dans <code>docs/design/README.md</code>.</p>' +
@@ -270,7 +279,7 @@
 
     var appareil = '<div class="echelle" id="echelle" data-w="' + app.w + '" data-h="' + app.h + '">' +
       (e.app === 'bo' ? '<div class="navigateur"><span class="nav-pts"><i></i><i></i><i></i></span><span class="nav-url">' + ic('cadenas', 14) + 'backoffice.fidju · prototype</span></div>' : '') +
-      '<div class="appareil app-' + e.app + (S.lang === 'wo' && e.app !== 'bo' && e.app !== 'chf' ? ' wo' : '') + '" lang="' + (e.app === 'bo' || e.app === 'chf' ? 'fr' : S.lang) + '" style="width:' + app.w + 'px;height:' + app.h + 'px">' + html +
+      '<div class="appareil app-' + e.app + '" lang="fr" style="width:' + app.w + 'px;height:' + app.h + 'px">' + html +
       '<div class="toast" role="status" aria-live="polite"></div></div></div>';
 
     var finCarte = fin ? '<div class="fin-voile"><div class="fin-carte">' + '<span class="icone-ronde vert">' + ic('valide', 30) + '</span><h2>Parcours ' + p.num + ' terminé</h2><p>' + p.titre + ' : joué de bout en bout.</p>' +
@@ -304,7 +313,7 @@
       (variantes ? '<div class="pn-bloc"><h3>Cas à tester ici</h3>' + variantes + '</div>' : '') +
       '<div class="pn-bloc pn-reglages"><h3>Simulation</h3>' +
       '<button type="button" class="interrupteur' + (S.online ? ' on' : '') + '" data-net role="switch" aria-checked="' + S.online + '">' + ic(S.online ? 'reseau' : 'horsreseau', 18) + '<span>Réseau mobile : <b>' + (S.online ? 'connecté' : 'coupé') + '</b></span><i></i></button>' +
-      (e.app === 'chf' ? '<p class="pn-aide">Français seul (ADR 0057).</p>' : e.app !== 'bo' ? '<div class="pn-langue"><span>Langue de l\'app</span>' + ui.langue(c) + '</div>' + (S.lang === 'wo' ? '<p class="pn-wo">' + ic('info', 16) + 'Wolof : textes proposés, à relire par un locuteur natif.</p>' : '') : '<p class="pn-aide">Back-office en français uniquement.</p>') +
+      (e.app === 'chf' ? '<p class="pn-aide">Français seul (ADR 0057).</p>' : e.app !== 'bo' ? '<p class="pn-aide">Français seul (ADR 0057).</p>' : '<p class="pn-aide">Back-office en français uniquement.</p>') +
       '</div>' +
       '<div class="pn-bloc"><h3>Chemin principal</h3>' + cheminHtml + '</div>' +
       '</aside>';

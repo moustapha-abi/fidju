@@ -1,0 +1,135 @@
+/* Thème de connexion FIDJU (issue #294) : charte docs/design/charte.md, écran c_connexion du prototype.
+   Une colonne, téléphone en portrait de 360 dp de large (ADR 0056). Aucune ressource externe :
+   police Outfit (licence OFL, fonts/OFL.txt) et icônes sont servies par Keycloak. Jetons repris de
+   docs/design/prototype/style.css. */
+
+@font-face {
+  font-family: 'Outfit';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../fonts/outfit-latin-wght.woff2') format('woff2-variations'),
+       url('../fonts/outfit-latin-wght.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+
+:root {
+  --jaune: #F6C21C;
+  --noir: #141414;
+  --rouge: #B42318;
+  --rouge-clair: #FCE9E7;
+  --blanc: #FFFFFF;
+  --gris-50: #F4F5F0;
+  --gris-100: #EEF0E6;
+  --gris-200: #E2E4DB;
+  --gris-600: #5A5D55;
+  --police: 'Outfit', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --r-m: 16px;
+  --r-btn: 18px;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--police);
+  color: var(--noir);
+  background: var(--blanc);
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+}
+h1, p { margin: 0; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--noir); outline-offset: 2px; }
+
+/* ---------- Page ---------- */
+.fj-page { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; }
+.fj-titre { font-size: 24px; font-weight: 800; line-height: 1.15; }
+.fj-explication { font-size: 16.5px; line-height: 1.4; color: var(--noir); }
+.fj-aide { margin-top: 8px; text-align: center; font-size: 14px; line-height: 1.4; color: var(--gris-600); }
+.fj-lien { color: var(--noir); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; background: none; border: 0; padding: 0; cursor: pointer; }
+
+/* ---------- Formulaire ---------- */
+.fj-formulaire { display: flex; flex-direction: column; gap: 10px; }
+.fj-groupe { display: flex; flex-direction: column; gap: 6px; }
+.fj-etiquette { font-size: 15px; font-weight: 600; }
+
+/* Champ : icône, saisie, bouton « Afficher » ; zones tactiles de 64 dp (ADR 0058) */
+.fj-champ {
+  display: flex; align-items: center; gap: 12px; width: 100%; height: 64px; padding: 0 8px 0 16px;
+  border-radius: var(--r-m); background: var(--gris-50); border: 1.5px solid var(--gris-200);
+  color: var(--gris-600); font-size: 20px;
+}
+.fj-champ:focus-within { border-color: var(--noir); background: var(--blanc); }
+.fj-champ.fj-champ-erreur { border-color: var(--rouge); background: var(--blanc); }
+.fj-entree {
+  flex: 1; min-width: 0; width: 100%; height: 100%; border: 0; background: transparent; outline: none;
+  color: var(--noir); font-size: inherit; text-align: left;
+}
+.fj-champ:has(.fj-entree:disabled) { background: var(--gris-100); border-color: var(--gris-200); }
+.fj-entree:disabled { color: var(--gris-600); }
+
+/* Icônes au trait (img/*.svg), colorées par la couleur du texte */
+.fj-ic {
+  flex: none; display: block; width: 24px; height: 24px; background-color: currentColor;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+}
+.fj-ic-compte { -webkit-mask-image: url('../img/compte.svg'); mask-image: url('../img/compte.svg'); }
+.fj-ic-cadenas { -webkit-mask-image: url('../img/cadenas.svg'); mask-image: url('../img/cadenas.svg'); }
+.fj-ic-info { -webkit-mask-image: url('../img/info.svg'); mask-image: url('../img/info.svg'); }
+
+/* Bouton « Afficher » : 48 dp au moins, désactivé en « trop d'essais » (ADR 0059) */
+.fj-afficher {
+  flex: none; min-width: 48px; min-height: 48px; padding: 0 8px; border: 0; background: none; cursor: pointer;
+  font-size: 15px; font-weight: 600; color: var(--noir); text-decoration: underline; text-underline-offset: 3px;
+}
+.fj-afficher:disabled { color: var(--gris-600); cursor: not-allowed; }
+
+/* Messages : échec neutre et « trop d'essais » en rouge sur rouge clair (contraste AA, charte) */
+.fj-message {
+  display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border-radius: 14px;
+  font-size: 16.5px; font-weight: 500; line-height: 1.4;
+}
+.fj-message .fj-ic { margin-top: 1px; }
+.fj-message-error { background: var(--rouge-clair); color: var(--rouge); }
+.fj-message-warning, .fj-message-info { background: var(--gris-50); color: var(--noir); }
+.fj-message-success { background: #E6F2E8; color: #1B7A2E; }
+
+/* Bouton principal : jaune, 72 dp (tab-btn du prototype) */
+.fj-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+.fj-bouton {
+  display: inline-flex; align-items: center; justify-content: center; width: 100%; height: 72px; padding: 0 20px;
+  border: 0; border-radius: var(--r-btn); font-size: 21px; font-weight: 700; line-height: 1.15; text-align: center;
+  text-decoration: none; cursor: pointer;
+}
+.fj-bouton-primaire { background: var(--jaune); color: var(--noir); }
+.fj-bouton-primaire:hover:not(:disabled) { background: #EDB80F; }
+.fj-bouton-secondaire { background: var(--blanc); color: var(--noir); box-shadow: inset 0 0 0 2px var(--noir); }
+.fj-bouton:disabled { background: var(--gris-200); color: #6A6D64; box-shadow: none; cursor: not-allowed; }
+
+/* ---------- Autres clients du royaume (back-office) : logo, carte centrée ---------- */
+.fj-service { background: var(--gris-50); }
+.fj-service .fj-page { max-width: 440px; margin: 32px auto; padding: 24px; background: var(--blanc); border-radius: 24px; }
+.fj-entete { display: flex; justify-content: center; padding-bottom: 6px; }
+.fj-logo { display: block; height: 48px; width: auto; }
+.fj-service .fj-champ { height: 56px; font-size: 17px; }
+.fj-service .fj-bouton { height: 60px; font-size: 18px; }
+.fj-compte { display: flex; gap: 12px; align-items: center; justify-content: space-between; font-size: 16px; }
+
+/* ---------- Pages héritées du thème `base` (code OTP, déconnexion…) ---------- */
+.fj-saisie {
+  width: 100%; height: 56px; padding: 0 16px; border-radius: var(--r-m); background: var(--gris-50);
+  border: 1.5px solid var(--gris-200); font-size: 17px; color: var(--noir);
+}
+.fj-saisie:focus { border-color: var(--noir); background: var(--blanc); outline: none; }
+.fj-etiquette-bloc, .fj-saisie-bloc { display: block; }
+.fj-erreur-champ { display: block; margin-top: 6px; font-size: 15px; font-weight: 500; color: var(--rouge); }
+.fj-options { display: none; }
+.fj-page ol, .fj-page ul { margin: 0; padding-left: 22px; font-size: 16px; line-height: 1.5; }
+.fj-page img { max-width: 100%; height: auto; }
+.fj-page a { color: var(--noir); }
