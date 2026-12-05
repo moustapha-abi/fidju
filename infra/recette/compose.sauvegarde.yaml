@@ -7,14 +7,14 @@
 # Dépôt local (posix), décision 1 de l'ADR 0074. Le dépôt Object Storage (production) s'ajoute avec
 # compose.sauvegarde-s3.yaml, qui n'est pas chargé en recette.
 #
-# Valeurs de l'ADR 0074 :
+# Valeurs de l'ADR 0074 (durée de conservation : ADR 0076, décision 4) :
 #   - une sauvegarde complète chaque nuit (minuterie installée par un humain, runbook section 6) et
 #     archivage continu des WAL ;
-#   - conservation de 29 jours : FIDJU_BACKUP_RETENTION_DAYS=29, écrit dans .env par le workflow « Recette » ;
+#   - conservation de 28 jours : FIDJU_BACKUP_RETENTION_DAYS=28, écrit dans .env par le workflow « Recette » ;
 #   - perte maximale de 5 minutes : archive_timeout=300 (secondes), ci-dessous.
 #
 # Variables, lues dans .env pour l'interpolation seulement :
-#   FIDJU_BACKUP_RETENTION_DAYS   obligatoire, jours de conservation (29 en recette)
+#   FIDJU_BACKUP_RETENTION_DAYS   obligatoire, jours de conservation (28 en recette)
 # Secret Docker (fichier du dossier FIDJU_SECRETS_DIR, créé par un humain, jamais dans le dépôt) :
 #   pgbackrest_cipher_pass        phrase de chiffrement, aussi rangée hors du serveur
 #

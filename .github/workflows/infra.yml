@@ -251,7 +251,7 @@ jobs:
                    | length == 0'
 
       # Extension de sauvegarde pgBackRest (L1-OPS-01), activée en recette par le déploiement (ADR 0074) :
-      # les fichiers s'assemblent, la durée de conservation est obligatoire et vaut 29 jours dans le
+      # les fichiers s'assemblent, la durée de conservation est obligatoire et vaut 28 jours dans le
       # workflow « Recette », archive_timeout vaut 5 minutes, la variante S3 exige ses réglages,
       # l'extension ne publie aucun port et ses images portent une empreinte. Valeurs d'essai sans
       # secret : les fichiers secrets ne sont lus qu'au démarrage, ce que ce contrôle ne fait pas.
@@ -263,21 +263,21 @@ jobs:
             echo "FIDJU_BACKUP_RETENTION_DAYS devrait être obligatoire." >&2
             exit 1
           fi
-          export FIDJU_BACKUP_RETENTION_DAYS=29
+          export FIDJU_BACKUP_RETENTION_DAYS=28
           docker compose "${sauvegarde[@]}" config --quiet
-          # Valeurs de l'ADR 0074 dans la configuration résolue : 29 jours et archive_timeout de 5 minutes,
+          # Valeurs de l'ADR 0074 dans la configuration résolue : 28 jours et archive_timeout de 5 minutes,
           # archivage des WAL branché sur pgBackRest.
           docker compose "${sauvegarde[@]}" config --format json | jq -e '
             .services.postgres as $p
-            | $p.environment.FIDJU_BACKUP_RETENTION_DAYS == "29"
+            | $p.environment.FIDJU_BACKUP_RETENTION_DAYS == "28"
             and ($p.command | index("archive_timeout=300") != null)
             and ($p.command | index("archive_mode=on") != null)
             and ([$p.command[] | select(startswith("archive_command=") and contains("pgbackrest.sh archive-push"))] | length == 1)' >/dev/null
           # Sans l'extension, la base n'archive pas (pile avant activation, ou phrase de chiffrement absente).
           docker compose -f compose.yaml config --format json |
             jq -e '.services.postgres.command | (index("archive_mode=on") == null) and (index("archive_timeout=300") == null)' >/dev/null
-          # La durée de 29 jours est celle que le workflow « Recette » écrit dans .env.
-          grep -Fq 'echo "FIDJU_BACKUP_RETENTION_DAYS=29"' ../../.github/workflows/recette.yml
+          # La durée de 28 jours est celle que le workflow « Recette » écrit dans .env.
+          grep -Fq 'echo "FIDJU_BACKUP_RETENTION_DAYS=28"' ../../.github/workflows/recette.yml
           if docker compose "${sauvegarde[@]}" -f compose.sauvegarde-s3.yaml config --quiet 2>/dev/null; then
             echo "Les réglages S3 devraient être obligatoires avec compose.sauvegarde-s3.yaml." >&2
             exit 1
@@ -306,7 +306,7 @@ jobs:
 
       # Choix des fichiers compose par le déploiement (choisir-fichiers-compose.sh), les deux issues :
       # phrase de chiffrement absente (pile sans extension, avertissement visible, déploiement non cassé),
-      # phrase présente (extension chargée, durée de 29 jours exigée). Fichier secret factice, vide
+      # phrase présente (extension chargée, durée de 28 jours exigée). Fichier secret factice, vide
       # de sens, dans un dossier jetable : aucun secret réel n'est lu ni écrit.
       - name: Contrôler l'activation des sauvegardes (avec et sans secret)
         run: |
@@ -316,9 +316,9 @@ jobs:
           rm -rf "$pile" "$secrets"
           mkdir -p "$pile" "$secrets"
           cp compose.yaml compose.sauvegarde.yaml "$pile/"
-          echo 'FIDJU_BACKUP_RETENTION_DAYS=29' > "$pile/.env"
+          echo 'FIDJU_BACKUP_RETENTION_DAYS=28' > "$pile/.env"
           export FIDJU_SECRETS_DIR="$secrets" FIDJU_APK_DIR=/opt/fidju/apk
-          export FIDJU_BACKUP_RETENTION_DAYS=29
+          export FIDJU_BACKUP_RETENTION_DAYS=28
 
           # 1. Sans secret : compose.yaml seul, avertissement, code de sortie 0.
           choix="$(./choisir-fichiers-compose.sh "$pile" "$secrets" 2> "$RUNNER_TEMP/sans-secret.err")"
@@ -334,7 +334,7 @@ jobs:
           echo 'phrase-factice-de-ci' > "$secrets/pgbackrest_cipher_pass"
           choix="$(./choisir-fichiers-compose.sh "$pile" "$secrets" 2> "$RUNNER_TEMP/avec-secret.err")"
           test "$choix" = "compose.yaml:compose.sauvegarde.yaml"
-          grep -q '^\[deployer\] SAUVEGARDE : activée (conservation 29 jours' "$RUNNER_TEMP/avec-secret.err"
+          grep -q '^\[deployer\] SAUVEGARDE : activée (conservation 28 jours' "$RUNNER_TEMP/avec-secret.err"
           if grep -q '^::warning' "$RUNNER_TEMP/avec-secret.err"; then exit 1; fi
           COMPOSE_FILE="$choix" docker compose config --quiet
           # Le secret se monte depuis le dossier des secrets, jamais depuis le dépôt.

@@ -35,7 +35,7 @@ fi
 jours=""
 [ ! -f "$pile/.env" ] || jours="$(sed -n 's/^FIDJU_BACKUP_RETENTION_DAYS=//p' "$pile/.env" | tail -n 1)"
 [[ "$jours" =~ ^[1-9][0-9]*$ ]] || {
-  echo "[deployer] ERREUR : FIDJU_BACKUP_RETENTION_DAYS absent ou invalide dans $pile/.env (entier d'au moins 1 attendu, 29 d'après l'ADR 0074)." >&2
+  echo "[deployer] ERREUR : FIDJU_BACKUP_RETENTION_DAYS absent ou invalide dans $pile/.env (entier d'au moins 1 attendu, 28 d'après l'ADR 0076, décision 4)." >&2
   exit 1
 }
 [ -f "$pile/compose.sauvegarde.yaml" ] || {

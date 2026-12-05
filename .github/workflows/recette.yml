@@ -25,7 +25,7 @@ name: Recette
 #   RECETTE_HOST         adresse du serveur (jamais écrite dans le dépôt)
 #   RECETTE_SSH_KEY      clé privée de déploiement, dédiée à ce workflow
 #   RECETTE_KNOWN_HOSTS  empreinte de la clé d'hôte du serveur (ligne de known_hosts)
-# Sauvegardes de la base (ADR 0074) : le déploiement charge l'extension compose.sauvegarde.yaml (29 jours de
+# Sauvegardes de la base (ADR 0074) : le déploiement charge l'extension compose.sauvegarde.yaml (28 jours de
 # conservation, archive_timeout de 5 minutes) quand la phrase de chiffrement pgbackrest_cipher_pass est
 # posée sur le serveur par un humain. Sans elle, la recette se déploie comme avant, sans sauvegarde, et le
 # résumé de l'exécution l'écrit (infra/runbooks/sauvegarde-restauration.md, section 9).
@@ -198,7 +198,7 @@ jobs:
             echo "FIDJU_BACKOFFICE_IMAGE=${FIDJU_BACKOFFICE_IMAGE}"
             echo "FIDJU_CARTE_IMAGE=${FIDJU_CARTE_IMAGE}"
             echo "FIDJU_SECRETS_DIR=/opt/fidju/secrets"
-            echo "FIDJU_BACKUP_RETENTION_DAYS=29"
+            echo "FIDJU_BACKUP_RETENTION_DAYS=28"
             echo "FIDJU_APK_DIR=/opt/fidju/apk"
             echo "FIDJU_OSRM_EXTRACT_URL=${FIDJU_OSRM_EXTRACT_URL}"
           } > "$paquet/recette/.env"
