@@ -520,6 +520,18 @@
   "@rideUncertainStartText": {
     "description": "Texte de l’état incertain après « Démarrer la course »."
   },
+  "rideExpiredTitle": "Action non envoyée",
+  "@rideExpiredTitle": {
+    "description": "Titre quand l’action enregistrée sur le téléphone a quitté la file sans être envoyée."
+  },
+  "rideExpiredArriveText": "L’arrivée enregistrée sur le téléphone n’a pas été envoyée : la course est toujours « Vers le passager ». Touchez « Je suis arrivé » pour la refaire.",
+  "@rideExpiredArriveText": {
+    "description": "Texte quand l’arrivée gardée a été supprimée de la file : n’affirme ni renvoi ni changement de statut."
+  },
+  "rideExpiredStartText": "Le départ enregistré sur le téléphone n’a pas été envoyé : la course n’a pas démarré. Touchez « Démarrer la course » pour le refaire.",
+  "@rideExpiredStartText": {
+    "description": "Texte quand le départ gardé a été supprimé de la file : n’affirme ni renvoi ni changement de statut."
+  },
   "rideRefusedTitle": "Action refusée",
   "@rideRefusedTitle": {
     "description": "Titre quand le cœur refuse l’action : la course n’a pas changé d’étape."

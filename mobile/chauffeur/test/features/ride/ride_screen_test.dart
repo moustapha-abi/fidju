@@ -123,6 +123,29 @@ void main() {
       expectVisibleWithoutScrolling(tester, button(fr.rideRefresh));
     });
 
+    testWidgets('action disparue de la file sans résultat : « non envoyée », le geste est de nouveau possible', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway()
+        ..answer = (RideAction _) => const RideActionQueued('k1');
+      await pumpRide(tester, gateway);
+      await tester.tap(button(fr.rideArrive));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.rideQueuedArriveTitle), findsOneWidget);
+
+      gateway.pending = null;
+      await tester.tap(button(fr.rideRefresh));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideExpiredTitle), findsOneWidget);
+      expect(find.text(fr.rideExpiredArriveText), findsOneWidget);
+      expect(find.text(fr.rideQueuedArriveTitle), findsNothing);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+      // Jamais présenté comme un succès : la course reste « Vers le passager ».
+      expect(find.text(fr.rideStatusToPassenger), findsOneWidget);
+      expect(find.text(fr.rideStatusOnSite), findsNothing);
+      expect(button(fr.rideArrive), findsOneWidget);
+      expectVisibleWithoutScrolling(tester, button(fr.rideArrive));
+    });
+
     testWidgets('résultat tardif de la file : « Sur place » seulement quand le cœur accepte', (tester) async {
       final FakeRideGateway gateway = FakeRideGateway()
         ..answer = (RideAction _) => const RideActionQueued('k1');

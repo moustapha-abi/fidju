@@ -25,6 +25,11 @@ enum RidePhase {
   /// Le cœur a refusé l'action : la course n'a pas changé de statut.
   refused,
 
+  /// L'action enregistrée sur le téléphone a quitté la file sans résultat (refus
+  /// manqué, purge) : elle n'a pas été acceptée, la course garde son statut et le
+  /// geste peut être refait.
+  expired,
+
   /// La course n'est plus à l'une des deux étapes de ces écrans (annulée, déjà
   /// en course, terminée…).
   closed,

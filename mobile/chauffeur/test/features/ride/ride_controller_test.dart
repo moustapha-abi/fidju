@@ -734,6 +734,93 @@ void main() {
       expect(state().phase, RidePhase.closed);
     });
 
+    test('clé disparue entre la lecture de la file et la course (même statut) : attente terminée', () async {
+      await openWith(
+        FakeRideGateway()
+          ..pendingReads.addAll(<PendingRideAction?>[pendingArrive(), null]),
+      );
+
+      expect(state().phase, RidePhase.expired);
+      expect(state().ride!.status, RideStatus.accepted);
+      // Rien n'est affiché comme un succès, et la clé n'est plus suivie.
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 4)));
+      await settle();
+      expect(state().phase, RidePhase.expired);
+
+      // Le chauffeur reprend la main : une nouvelle action est possible.
+      await controller().arrive();
+      expect(gateway.performed, hasLength(1));
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('clé toujours en file : l’attente reste', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().action, RideAction.arrive);
+    });
+
+    test('« Actualiser » pendant l’attente, clé disparue : attente terminée', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+      expect(state().phase, RidePhase.queued);
+
+      gateway.pending = null;
+      gateway.ride = demoRide(revision: 4);
+      await controller().reload();
+
+      expect(state().phase, RidePhase.expired);
+      expect(state().action, RideAction.arrive);
+      expect(state().offline, isFalse);
+    });
+
+    test('clé disparue et course avancée : réglée par la course, pas d’avertissement', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+
+      gateway.pending = null;
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 4);
+      await controller().reload();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('clé disparue mais lecture de la course impossible : attente gardée', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+
+      gateway.pending = null;
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().offline, isTrue);
+    });
+
+    test('file illisible pendant « Actualiser » : attente gardée', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+
+      gateway.pendingError = StateError('base fermée');
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().action, RideAction.arrive);
+    });
+
+    test('départ disparu de la file : attente terminée, « Démarrer la course » de nouveau possible', () async {
+      await openWith(
+        FakeRideGateway(ride: demoRide(status: RideStatus.onSite))
+          ..pending = const PendingRideAction(action: RideAction.start, idempotencyKey: 'k2'),
+      );
+
+      gateway.pending = null;
+      await controller().reload();
+      expect(state().phase, RidePhase.expired);
+
+      await controller().start();
+      expect(gateway.performed.single.$2, RideAction.start);
+    });
+
     test('file illisible : ouverture normale', () async {
       await openWith(FakeRideGateway()..pendingError = StateError('base fermée'));
 

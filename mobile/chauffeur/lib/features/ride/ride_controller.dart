@@ -87,10 +87,17 @@ class RideController extends Notifier<RideState> {
   Future<void> _load(int generation) async {
     final String? rideId = state.rideId;
     if (rideId == null) return;
+    // La file est lue AVANT le cœur : une action déjà partie (donc acceptée) est
+    // alors retrouvée par la lecture de la course, et une action disparue sans
+    // résultat (refus manqué, purge par âge) n'est jamais confondue avec elle.
+    final String? trackedKey = _queuedKey;
+    final bool keyGone = trackedKey != null && await _leftQueue(rideId);
+    if (!_current(generation)) return;
     try {
       final DriverRide ride = await _gateway.loadRide(rideId);
       if (!_current(generation)) return;
       _onFreshRide(ride);
+      if (keyGone && _queuedKey == trackedKey) _expireWaiting();
     } on NetworkUnavailable {
       if (!_current(generation)) return;
       // Course déjà connue : on la garde, l'écran dit seulement que le réseau manque.
@@ -113,6 +120,29 @@ class RideController extends Notifier<RideState> {
         failure: RideFailure.unexpected,
       );
     }
+  }
+
+  /// Vrai si plus aucune action de la course [rideId] n'est en file. File
+  /// illisible : faux, l'attente est gardée.
+  Future<bool> _leftQueue(String rideId) async {
+    try {
+      return await _gateway.pendingAction(rideId) == null;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// L'action suivie a quitté la file sans résultat vu : aucun résultat ne viendra.
+  /// Si la course n'a pas avancé, l'attente se termine sans rien affirmer (ni
+  /// succès, ni renvoi) et le chauffeur peut refaire le geste, avec une nouvelle
+  /// action. Un statut qui a avancé a déjà été réglé par la lecture.
+  void _expireWaiting() {
+    final RideAction? action = state.action;
+    final DriverRide? ride = state.ride;
+    if (state.phase != RidePhase.queued || action == null || ride == null) return;
+    if (ride.status != _statusBefore(action)) return;
+    _stopWatching();
+    state = state.copyWith(phase: RidePhase.expired, offline: false, clearFailure: true);
   }
 
   /// Place de [incoming] par rapport à la course déjà appliquée (`Ride.revision`,
@@ -204,8 +234,9 @@ class RideController extends Notifier<RideState> {
 
   Future<void> _perform(RideAction action, RideStatus expected) async {
     final DriverRide? ride = state.ride;
-    // Sans effet hors de l'écran prêt, au bon statut : jamais deux demandes à la fois.
-    if (state.phase != RidePhase.ready || ride == null || ride.status != expected) return;
+    // Sans effet hors de l'écran prêt (ou de l'action non envoyée, à refaire), au
+    // bon statut : jamais deux demandes à la fois.
+    if ((state.phase != RidePhase.ready && state.phase != RidePhase.expired) || ride == null || ride.status != expected) return;
     final int generation = _generation;
     state = state.copyWith(phase: RidePhase.sending, action: action, clearFailure: true);
     final RideActionResult result;

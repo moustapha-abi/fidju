@@ -141,6 +141,34 @@ class _RideScreenState extends ConsumerState<RideScreen> {
           // « Actualiser » relit la course ; pas de nouvel envoi, qui aurait une autre clé.
           actions: <Widget>[refresh],
         );
+      case RidePhase.expired:
+        if (ride == null) return scaffold(body: const SizedBox.shrink());
+        final bool expiredStart = action == RideAction.start;
+        return scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              _RideBlock(ride: ride, showEta: !state.offline, showCard: false),
+              const SizedBox(height: FidjuSpacing.xl),
+              _Notice(
+                icon: Icons.info_outline,
+                title: l10n.rideExpiredTitle,
+                text: expiredStart ? l10n.rideExpiredStartText : l10n.rideExpiredArriveText,
+              ),
+            ],
+          ),
+          // Le geste est de nouveau possible : une nouvelle action, une nouvelle clé.
+          actions: <Widget>[
+            if (ride.status == RideStatus.onSite)
+              RideButton(
+                label: l10n.rideStart,
+                icon: Icons.navigation_outlined,
+                onPressed: controller.start,
+              )
+            else
+              RideButton(label: l10n.rideArrive, onPressed: controller.arrive),
+          ],
+        );
       case RidePhase.refused:
         return scaffold(
           body: _Notice(

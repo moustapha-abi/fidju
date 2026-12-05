@@ -62,7 +62,11 @@ class FakeRideGateway implements RideGateway {
       StreamController<(String, RideActionResult)>.broadcast();
 
   /// Résultat tardif de l'action de clé [key] (retour du réseau).
-  void emit(String key, RideActionResult result) => queued.add((key, result));
+  void emit(String key, RideActionResult result) {
+    // Un résultat définitif sort l'action de la file du téléphone.
+    if (pending?.idempotencyKey == key) pending = null;
+    queued.add((key, result));
+  }
 
   @override
   Future<DriverRide> loadRide(String rideId) async {
@@ -81,7 +85,14 @@ class FakeRideGateway implements RideGateway {
     performed.add((rideId, action, occurredAt));
     if (gate != null) await gate!.future;
     if (performError != null) throw performError!;
-    if (answer != null) return answer!(action);
+    if (answer != null) {
+      final RideActionResult result = answer!(action);
+      // Une action mise en file reste dans la file du téléphone jusqu'à son résultat.
+      if (result is RideActionQueued && result.idempotencyKey != null) {
+        pending = PendingRideAction(action: action, idempotencyKey: result.idempotencyKey!);
+      }
+      return result;
+    }
     return RideActionDone(
       demoRide(
         status: action == RideAction.arrive ? RideStatus.onSite : RideStatus.inProgress,
@@ -96,9 +107,14 @@ class FakeRideGateway implements RideGateway {
   /// Exception levée par [pendingAction] (file illisible).
   Object? pendingError;
 
+  /// Réponses successives de [pendingAction], consommées avant [pending] : l'état de
+  /// la file change entre deux lectures.
+  final List<PendingRideAction?> pendingReads = <PendingRideAction?>[];
+
   @override
   Future<PendingRideAction?> pendingAction(String rideId) async {
     if (pendingError != null) throw pendingError!;
+    if (pendingReads.isNotEmpty) return pendingReads.removeAt(0);
     return pending;
   }
 
