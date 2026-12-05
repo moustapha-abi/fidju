@@ -173,6 +173,17 @@ class FakeCloseGateway implements CloseGateway {
   /// Exception levée par [readSummary] (coupure, refus du cœur).
   Object? summaryError;
 
+  /// Rendu par [readLastOdometerKm] ; `null` : le cœur ne rend aucun relevé.
+  int? lastKm;
+
+  /// Exception levée par [readLastOdometerKm] (coupure, refus du cœur).
+  Object? lastKmError;
+
+  /// Si posé, [readLastOdometerKm] attend ce signal.
+  Completer<void>? lastKmGate;
+
+  int lastKmReads = 0;
+
   final List<String> closedShiftIds = <String>[];
   final List<int> closedWith = <int>[];
   final List<DateTime> closedAt = <DateTime>[];
@@ -223,6 +234,14 @@ class FakeCloseGateway implements CloseGateway {
     summaryReads++;
     if (summaryError != null) throw summaryError!;
     return summary;
+  }
+
+  @override
+  Future<int?> readLastOdometerKm() async {
+    lastKmReads++;
+    if (lastKmGate != null) await lastKmGate!.future;
+    if (lastKmError != null) throw lastKmError!;
+    return lastKm;
   }
 }
 

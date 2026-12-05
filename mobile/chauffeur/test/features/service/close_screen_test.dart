@@ -85,6 +85,29 @@ void main() {
       expect(close.closedWith, isEmpty);
     });
 
+    testWidgets('dernier relevé relu : l’en-tête le dit, le début du service n’est plus affiché', (tester) async {
+      close.lastKm = 12500;
+      await pumpAvailable(tester);
+
+      await toOdometer(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.closeOdometerLast('12\u00a0500\u00a0km')), findsOneWidget);
+      expect(find.textContaining('Kilométrage de début'), findsNothing);
+    });
+
+    testWidgets('relevé refusé : la borne affichée est le dernier relevé relu', (tester) async {
+      close.lastKm = 12500;
+      close.answer = (int km) => const CloseRefused(CloseFailure.odometerInvalid);
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+      await tester.pumpAndSettle();
+      await validate(tester, '12400');
+
+      expect(find.text(fr.closeFailureOdometerInvalidLast('12\u00a0500\u00a0km')), findsOneWidget);
+      expect(find.text(fr.closeOdometerLast('12\u00a0500\u00a0km')), findsOneWidget);
+    });
+
     testWidgets('« Revenir au service » ramène à « Disponible »', (tester) async {
       await pumpAvailable(tester);
       await toOdometer(tester);

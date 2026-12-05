@@ -128,6 +128,15 @@
       }
     }
   },
+  "closeOdometerLast": "Dernier relevé\u00a0: {km}",
+  "@closeOdometerLast": {
+    "description": "Rappel du dernier relevé du véhicule, relu au cœur, sous le titre de la saisie du kilométrage de fin.",
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
   "closeOdometerStartUnknown": "Kilométrage de début\u00a0: inconnu",
   "@closeOdometerStartUnknown": {
     "description": "Rappel quand le relevé de début n'est pas connu."
@@ -417,6 +426,15 @@
   "closeFailureOdometerInvalid": "Inférieur au kilométrage de début ({km}). Vérifiez le compteur.",
   "@closeFailureOdometerInvalid": {
     "description": "422 ODOMETER_INVALID : le relevé de fin est inférieur au relevé de début.",
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "closeFailureOdometerInvalidLast": "Inférieur au dernier relevé ({km}). Vérifiez le compteur.",
+  "@closeFailureOdometerInvalidLast": {
+    "description": "422 ODOMETER_INVALID : le relevé de fin est inférieur au dernier relevé relu au cœur.",
     "placeholders": {
       "km": {
         "type": "String"

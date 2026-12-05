@@ -49,6 +49,7 @@ class CloseState {
     this.refusedOnReplay = false,
     this.summary,
     this.queuedAside = false,
+    this.lastReadingKm,
   });
 
   final ClosePhase phase;
@@ -77,9 +78,22 @@ class CloseState {
   /// proposée, « Fermer mon service » rouvre l'attente.
   final bool queuedAside;
 
-  /// Relevé de référence : le kilométrage de début du service (le fin ne peut
-  /// lui être inférieur, `422 ODOMETER_INVALID`).
-  int? get referenceKm => shift?.startOdometerKm;
+  /// Dernier relevé valide du véhicule, relu au cœur à l'ouverture de la saisie
+  /// (`lastOdometerKm`, contrat `getTabletReportingConfig`) ; `null` tant qu'il
+  /// n'est pas relu ou si la relecture échoue.
+  final int? lastReadingKm;
+
+  /// Kilométrage de début du service, gardé à part pour le récapitulatif et comme
+  /// repli quand le dernier relevé n'est pas relu.
+  int? get startKm => shift?.startOdometerKm;
+
+  /// Vrai quand la référence vient de la relecture du dernier relevé.
+  bool get referenceIsLastReading => lastReadingKm != null;
+
+  /// Relevé de référence de l'avertissement et de la borne du refus
+  /// `422 ODOMETER_INVALID` : le dernier relevé relu, sinon le kilométrage de
+  /// début du service (repli).
+  int? get referenceKm => lastReadingKm ?? startKm;
 
   /// Relevé saisi, `null` si rien n'est saisi.
   int? get odometerKm => odometerDigits.isEmpty ? null : int.tryParse(odometerDigits);
@@ -104,6 +118,7 @@ class CloseState {
     bool? refusedOnReplay,
     ShiftSummary? summary,
     bool? queuedAside,
+    int? lastReadingKm,
   }) => CloseState(
     phase: phase ?? this.phase,
     shift: shift ?? this.shift,
@@ -113,6 +128,7 @@ class CloseState {
     refusedOnReplay: clearFailure ? false : refusedOnReplay ?? this.refusedOnReplay,
     summary: summary ?? this.summary,
     // Tout changement d'écran de la fermeture met fin au « retour au service ».
+    lastReadingKm: lastReadingKm ?? this.lastReadingKm,
     queuedAside: phase != null && phase != ClosePhase.idle ? false : queuedAside ?? this.queuedAside,
   );
 }

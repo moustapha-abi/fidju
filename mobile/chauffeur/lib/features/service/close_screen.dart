@@ -144,6 +144,9 @@ typedef _ScaffoldBuilder =
 /// Texte du dernier refus ou échec, d'après le fichier de traduction.
 String closeFailureText(AppLocalizations l10n, CloseState state) => switch (state.failure) {
   CloseFailure.odometerMissing => l10n.serviceFailureOdometerMissing,
+  CloseFailure.odometerInvalid when state.referenceIsLastReading => l10n.closeFailureOdometerInvalidLast(
+    formatKmWithUnit(state.referenceKm ?? 0),
+  ),
   CloseFailure.odometerInvalid => l10n.closeFailureOdometerInvalid(
     formatKmWithUnit(state.referenceKm ?? 0),
   ),
@@ -189,6 +192,8 @@ Widget _odometer(
         _OdometerStartLine(
           text: reference == null
               ? l10n.closeOdometerStartUnknown
+              : state.referenceIsLastReading
+              ? l10n.closeOdometerLast(formatKmWithUnit(reference))
               : l10n.closeOdometerStart(formatKmWithUnit(reference)),
           compact: hasError,
         ),

@@ -56,9 +56,45 @@ class CloseController extends Notifier<CloseState> {
       // File illisible : l'écran « Disponible » reste proposé.
       return;
     }
-    if (!ref.mounted || state.phase != ClosePhase.idle || key == null) return;
+    if (!ref.mounted || state.phase != ClosePhase.idle || state.queuedAside) return;
+    if (key == null) {
+      // Aucune clé en file ne prouve pas qu'aucune fermeture n'a eu lieu : la file a
+      // pu rejouer la fermeture (et publier son résultat) avant tout abonnement.
+      await _reconcileClosed(shift);
+      return;
+    }
     state = state.copyWith(phase: ClosePhase.queued, shift: shift, clearFailure: true);
     _watchQueued(key);
+  }
+
+  /// Relit le service quand aucune fermeture n'est en file : si le cœur l'a fermé
+  /// (fermeture rejouée pendant le chargement), même chemin que le succès.
+  Future<void> _reconcileClosed(Shift shift) async {
+    final ShiftSummary? summary;
+    try {
+      summary = await _gateway.readSummary(shift.id);
+    } on Object {
+      // Coupure ou refus : rien de nouveau, l'écran « Disponible » reste proposé.
+      return;
+    }
+    if (!ref.mounted || state.phase != ClosePhase.idle || state.queuedAside) return;
+    if (summary == null || !summary.closed || summary.shiftId != shift.id) return;
+    state = state.copyWith(shift: shift, clearFailure: true);
+    _showClosed(summary);
+  }
+
+  /// Relit le dernier relevé du véhicule pour la saisie de fin. En cas d'échec, le
+  /// kilométrage de début reste la référence et la saisie n'est jamais bloquée.
+  Future<void> _loadLastReading(Shift shift) async {
+    final int? last;
+    try {
+      last = await _gateway.readLastOdometerKm();
+    } on Object {
+      return;
+    }
+    if (!ref.mounted || last == null || state.shift?.id != shift.id) return;
+    if (state.phase != ClosePhase.odometer && state.phase != ClosePhase.odometerWarning) return;
+    state = state.copyWith(lastReadingKm: last);
   }
 
   /// « Fermer mon service » : ouvre la saisie du kilométrage de fin.
@@ -71,6 +107,7 @@ class CloseController extends Notifier<CloseState> {
     }
     _highReadingConfirmed = false;
     state = CloseState(phase: ClosePhase.odometer, shift: shift);
+    unawaited(_loadLastReading(shift));
   }
 
   /// Retour au service (rien n'est envoyé).

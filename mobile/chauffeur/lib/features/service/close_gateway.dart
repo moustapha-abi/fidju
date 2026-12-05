@@ -2,6 +2,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'shift_gateway.dart';
+import 'shift_models.dart';
 import 'shift_summary.dart';
 
 /// Raison d'un refus ou d'un échec de la fermeture, rangée pour l'interface (le
@@ -127,6 +128,12 @@ abstract interface class CloseGateway {
   /// forme du contrat ou concerne un autre service. Lève [NetworkUnavailable] sans réseau et [ApiProblem] si
   /// le cœur refuse.
   Future<ShiftSummary?> readSummary(String shiftId);
+
+  /// Dernier relevé valide du véhicule (`lastOdometerKm` de
+  /// `getTabletReportingConfig`), relu avant la saisie du relevé de fin ; `null`
+  /// si le cœur n'en rend aucun. Lève [NetworkUnavailable] sans réseau et
+  /// [ApiProblem] si le cœur refuse.
+  Future<int?> readLastOdometerKm();
 }
 
 /// Chemin réel de `closeShift` pour le service [shiftId].
@@ -212,6 +219,13 @@ class ApiCloseGateway implements CloseGateway {
     // Le récapitulatif d'un autre service n'est jamais pris pour celui-ci.
     final ShiftSummary? summary = ShiftSummary.tryParse(response.json);
     return summary != null && summary.shiftId == shiftId ? summary : null;
+  }
+
+  @override
+  Future<int?> readLastOdometerKm() async {
+    final ApiResponse response = await _transport.get(ApiOperation.getTabletReportingConfig);
+    if (response.status != 200) return null;
+    return TabletInfo.fromJson(response.json).lastOdometerKm;
   }
 }
 

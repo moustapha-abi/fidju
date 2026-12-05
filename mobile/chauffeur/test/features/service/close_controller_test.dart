@@ -56,6 +56,73 @@ void main() {
       expect(close.closedWith, isEmpty);
     });
 
+    test('le dernier relevé relu devient la référence, le début du service est gardé à part', () async {
+      close.lastKm = 12500;
+      final ProviderContainer c = atOdometer();
+      expect(stateOf(c).referenceKm, 12486, reason: 'repli tant que la relecture n’est pas revenue');
+
+      await pumpEventQueue();
+
+      expect(close.lastKmReads, 1);
+      expect(stateOf(c).lastReadingKm, 12500);
+      expect(stateOf(c).referenceKm, 12500);
+      expect(stateOf(c).startKm, 12486);
+      expect(stateOf(c).referenceIsLastReading, isTrue);
+      enter(c, '12800');
+      expect(stateOf(c).odometerGapKm, 300);
+      expect(stateOf(c).odometerIsHigh, isFalse);
+      controllerOf(c).typeDigit('0');
+      controllerOf(c).eraseDigit();
+      controllerOf(c).eraseDigit();
+      controllerOf(c).typeDigit('1');
+      expect(stateOf(c).odometerKm, 12801);
+      expect(stateOf(c).odometerIsHigh, isTrue, reason: '301 km au-dessus du dernier relevé relu');
+    });
+
+    test('l’avertissement se mesure au dernier relevé relu, pas au début du service', () async {
+      close.lastKm = 12100;
+      final ProviderContainer c = atOdometer();
+      await pumpEventQueue();
+      enter(c, '12486');
+
+      await controllerOf(c).validateOdometer();
+
+      expect(stateOf(c).phase, ClosePhase.odometerWarning, reason: '386 km au-dessus de 12 100');
+      expect(close.closedWith, isEmpty);
+    });
+
+    test('relecture en échec ou sans relevé : le début du service sert de repli, la saisie n’est pas bloquée', () async {
+      close.lastKmError = const NetworkUnavailable(NetworkFailure.unreachable);
+      final ProviderContainer c = atOdometer();
+      await pumpEventQueue();
+
+      expect(stateOf(c).lastReadingKm, isNull);
+      expect(stateOf(c).referenceKm, 12486);
+      expect(stateOf(c).referenceIsLastReading, isFalse);
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+      expect(close.closedWith, <int>[12538]);
+
+      close.lastKmError = null;
+      close.lastKm = null;
+      final ProviderContainer d = atOdometer();
+      await pumpEventQueue();
+      expect(stateOf(d).referenceKm, 12486);
+    });
+
+    test('une relecture tardive, après l’abandon de la saisie, n’est pas gardée', () async {
+      close.lastKm = 12500;
+      close.lastKmGate = Completer<void>();
+      final ProviderContainer c = atOdometer();
+      controllerOf(c).cancel();
+
+      close.lastKmGate!.complete();
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ClosePhase.idle);
+      expect(stateOf(c).lastReadingKm, isNull);
+    });
+
     test('pas de zéro de tête, sept chiffres au plus, effacement du dernier', () {
       final ProviderContainer c = atOdometer();
 
@@ -475,6 +542,59 @@ void main() {
 
       expect(stateOf(c).phase, ClosePhase.odometer);
       expect(stateOf(c).queuedAside, isFalse);
+    });
+
+    test('aucune clé en file mais service fermé par le cœur : récapitulatif et fin de session', () async {
+      // La file a rejoué la fermeture et publié son résultat avant tout abonnement :
+      // la clé est déjà partie, seul le cœur sait que le service est fermé.
+      close.pendingKey = null;
+      close.summary = demoSummary();
+      final ProviderContainer c = started();
+
+      await controllerOf(c).attach(demoShift());
+
+      expect(close.summaryReads, 1);
+      expect(stateOf(c).phase, ClosePhase.closed);
+      expect(stateOf(c).summary?.cashCollectedXof, 4500);
+      expect(signOut.calls, 1);
+      expect(c.read(closedRecapProvider)?.summary.shiftId, demoShift().id);
+      expect(c.read(closedRecapProvider)?.endOdometerKm, 12538);
+    });
+
+    test('aucune clé en file et service resté ouvert : l’écran « Disponible » reste', () async {
+      close.summary = demoOpenSummary();
+      final ProviderContainer c = started();
+
+      await controllerOf(c).attach(demoShift());
+
+      expect(close.summaryReads, 1);
+      expect(stateOf(c).phase, ClosePhase.idle);
+      expect(signOut.calls, 0);
+    });
+
+    test('aucune clé en file, relecture impossible ou récapitulatif d’un autre service : rien ne change', () async {
+      final ProviderContainer c = started();
+      close.summaryError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await controllerOf(c).attach(demoShift());
+      expect(stateOf(c).phase, ClosePhase.idle);
+
+      close.summaryError = null;
+      close.summary = null;
+      await controllerOf(c).attach(demoShift());
+      expect(stateOf(c).phase, ClosePhase.idle);
+      expect(signOut.calls, 0);
+    });
+
+    test('la relecture ne ferme rien si le chauffeur a commencé la saisie entre-temps', () async {
+      close.summary = demoSummary();
+      final ProviderContainer c = started();
+      final Future<void> pending = controllerOf(c).attach(demoShift());
+      controllerOf(c).start(demoShift());
+
+      await pending;
+
+      expect(stateOf(c).phase, ClosePhase.odometer);
+      expect(signOut.calls, 0);
     });
 
     test('sans fermeture en file ou file illisible : l’écran « Disponible » reste', () async {
