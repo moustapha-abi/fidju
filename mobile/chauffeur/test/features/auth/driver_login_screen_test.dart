@@ -157,7 +157,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(fr.loginServerError), findsOneWidget);
-      expect(find.text(fr.loginRefused), findsNothing);
+      expect(find.textContaining('incorrect'), findsNothing);
       expect(find.byKey(const ValueKey('vue-web-remplacee')), findsNothing);
       expect(find.text(fr.loginRetry), findsOneWidget);
     });
@@ -183,7 +183,7 @@ void main() {
       h.webView.params!.onFailure(DriverLoginFailure.insecureConnection);
       await tester.pumpAndSettle();
       expect(find.text(fr.loginInsecure), findsOneWidget);
-      expect(find.text(fr.loginRefused), findsNothing);
+      expect(find.textContaining('incorrect'), findsNothing);
     });
   });
 

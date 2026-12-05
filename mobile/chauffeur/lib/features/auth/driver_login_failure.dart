@@ -9,9 +9,6 @@ enum DriverLoginFailure {
   /// Pas de réseau : la page n'est pas chargée, rien n'est mis en file.
   noNetwork,
 
-  /// Le serveur d'identité a refusé l'échange du code (code invalide ou expiré).
-  refused,
-
   /// Connexion non sûre : erreur de certificat de la page de connexion.
   insecureConnection,
 

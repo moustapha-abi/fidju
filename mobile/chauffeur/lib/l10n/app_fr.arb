@@ -60,10 +60,6 @@
   "@loginRetry": {
     "description": "Bouton qui relance la demande de connexion (clé d.cnx.reessayer du prototype)."
   },
-  "loginRefused": "Matricule ou mot de passe incorrect. Vérifiez et réessayez.",
-  "@loginRefused": {
-    "description": "Échec neutre : ne dit pas lequel des deux est faux (clé d.cnx.erreur du prototype)."
-  },
   "loginInsecure": "Connexion non sûre. Appelez le gestionnaire de flotte.",
   "@loginInsecure": {
     "description": "Erreur de certificat de la page de connexion : peut signaler une interception du réseau. Ne demande pas de ressaisir le mot de passe."

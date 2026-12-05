@@ -176,11 +176,6 @@ void main() {
       expect(h.session.signedIn, isEmpty);
     });
 
-    test('refusé', () async {
-      await failExchange(const DriverLoginException(DriverLoginFailure.refused));
-      expect(current().failure, DriverLoginFailure.refused);
-    });
-
     test('serveur en erreur, y compris une exception inattendue', () async {
       await failExchange(const DriverLoginException(DriverLoginFailure.serverError));
       expect(current().failure, DriverLoginFailure.serverError);
@@ -226,9 +221,9 @@ void main() {
 
     test('une erreur de certificat annule la page', () async {
       await controller().begin();
-      controller().pageFailed(DriverLoginFailure.refused);
+      controller().pageFailed(DriverLoginFailure.insecureConnection);
       expect(current().phase, DriverLoginPhase.failed);
-      expect(current().failure, DriverLoginFailure.refused);
+      expect(current().failure, DriverLoginFailure.insecureConnection);
     });
 
     test('annulation par le chauffeur', () async {
