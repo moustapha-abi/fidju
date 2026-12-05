@@ -1,5 +1,5 @@
 /* FIDJU — prototype L0-05 : écrans du back-office (web, 1280 × 800).
-   Le back-office est en français uniquement (pas de bascule FR · WO prévue). */
+   Le back-office est en français uniquement (ADR 0057, aucune bascule de langue). */
 (function () {
   var E = window.ECRANS = window.ECRANS || {};
   var W = window.carte.W;
