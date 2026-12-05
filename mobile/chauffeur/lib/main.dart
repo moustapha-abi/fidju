@@ -1,8 +1,12 @@
+import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
+import 'features/auth/auth_providers.dart';
+import 'features/auth/configuration_error_app.dart';
+import 'features/auth/driver_auth_config.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -11,5 +15,25 @@ Future<void> main() async {
   await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
     DeviceOrientation.portraitUp,
   ]);
-  runApp(const ProviderScope(child: ChauffeurApp()));
+  await DakarTime.ensureInitialized();
+  // Lue avant runApp : une valeur absente ou invalide empêche toute connexion.
+  final DriverAuthConfig authConfig;
+  try {
+    authConfig = DriverAuthConfig.fromEnvironment();
+  } on DriverAuthConfigException {
+    // Pas de connexion possible : un écran explicite plutôt qu'une fermeture en boucle.
+    runApp(const ConfigurationErrorApp());
+    return;
+  }
+  runApp(
+    ProviderScope(
+      overrides: [
+        driverAuthConfigProvider.overrideWithValue(authConfig),
+        userScopeListenersProvider.overrideWith(
+          (Ref ref) => ref.watch(chauffeurUserScopeListeners),
+        ),
+      ],
+      child: const ChauffeurApp(),
+    ),
+  );
 }
