@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.19.3
+  version: 3.19.4
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -254,8 +254,10 @@ tags:
       **Flux de connexion du passager** (réservé au rôle `PASSENGER`)
 
       1. L'app envoie le numéro à `POST /api/v1/auth/otp/requests`. Le cœur génère un code à usage
-         unique, n'en garde qu'une empreinte et l'envoie par la passerelle SMS. Le code ne figure
-         jamais dans les journaux ni dans une réponse.
+         unique, n'en garde qu'une empreinte, répond `202` (« envoi demandé ») puis en demande
+         l'envoi par la passerelle SMS, de façon asynchrone, après la validation de la demande
+         (ADR 0076, décision 1 ; description de `requestOtp`). Le code ne figure jamais dans les
+         journaux ni dans une réponse.
       2. L'app envoie le code à `POST /api/v1/auth/otp/verifications`. Si le code est correct, le cœur
          crée l'utilisateur dans Keycloak s'il n'existe pas (rôle `PASSENGER`), puis obtient de
          Keycloak, en tant que client confidentiel, les jetons de cet utilisateur et les renvoie à l'app.
@@ -302,13 +304,15 @@ tags:
         l'envoi du SMS diffère, et rien dans les réponses ne révèle le rôle du numéro.
       - **Limites de demandes** (`429 RATE_LIMITED`, en-tête `Retry-After`) : par numéro de
         téléphone ; par adresse IP de l'appelant, sur `requestOtp` comme sur `verifyOtp` ; et une
-        limite **globale** du nombre de SMS de code envoyés par la plateforme, contre l'envoi
-        massif de SMS payants. Le délai minimal avant un nouveau code pour le même numéro reste
+        limite **globale** du nombre d'envois de SMS de code demandés à la plateforme, comptés à la
+        validation de chaque demande servie, pour tout numéro, y compris un numéro de chauffeur ou
+        de back-office (sans SMS), contre l'envoi massif de SMS payants. Le délai minimal avant un nouveau code pour le même numéro reste
         signalé par `429 OTP_RESEND_TOO_SOON`.
       - **Paramètres** : longueur du code, durée de validité, délai avant renvoi, nombre d'essais
         erronés, durée du blocage et chacune des limites (par numéro, par adresse IP, globale) sont
-        des paramètres de configuration serveur ; le contrat n'en fixe aucune valeur (question 10
-        de `docs/api/README.md`).
+        des paramètres de configuration serveur ; le contrat n'en fixe aucune valeur. Les valeurs
+        de la limite par adresse IP et de la limite globale de SMS de code de `requestOtp` sont
+        fixées par l'ADR 0078 ; les autres restent ouvertes (question 10 de `docs/api/README.md`).
 
       **Flux de connexion du chauffeur sur la tablette** (ADR 0010)
 
@@ -612,18 +616,41 @@ paths:
       operationId: requestOtp
       summary: Demander un code de connexion par SMS
       description: |
-        Génère un code à usage unique pour le numéro et l'envoie par SMS. Réservé aux passagers :
-        aucun code n'est envoyé à un numéro rattaché à un compte chauffeur ou back-office (ADR 0010).
-        Réponse identique que le compte existe ou non, et quel que soit son rôle ; son temps de
-        réponse ne dépend pas non plus du compte. Une demande servie rend invalide la demande
-        précédente du même numéro (un seul code actif par numéro, description du tag `account`).
+        Génère un code à usage unique pour le numéro et en demande l'envoi par SMS. Réservé aux
+        passagers : aucun code n'est envoyé à un numéro rattaché à un compte chauffeur ou back-office
+        (ADR 0010). Réponse identique que le compte existe ou non, et quel que soit son rôle ; son
+        temps de réponse ne dépend pas non plus du compte. Une demande servie rend invalide la
+        demande précédente du même numéro (un seul code actif par numéro, description du tag
+        `account`).
+
+        **Envoi asynchrone** (ADR 0076, décision 1) :
+
+        - `202` signifie « envoi demandé », pour un numéro de passager comme pour un numéro
+          inconnu, de chauffeur ou de back-office (pour ces deux derniers, aucun SMS n'est envoyé,
+          ADR 0010). Il ne signifie pas que le SMS est parti ni qu'il a été remis.
+        - Le SMS est envoyé de façon asynchrone, après la validation de la demande (code généré et
+          demande enregistrée). La réponse n'attend pas le fournisseur SMS.
+        - Les horodatages de la réponse (`expiresAt`, `resendAvailableAt`) et le délai
+          `Retry-After` d'une demande suivante refusée (`OTP_RESEND_TOO_SOON`) sont calculés à la
+          validation de la demande, avant l'envoi.
+        - Un échec du fournisseur SMS (erreur, refus, délai dépassé) ne change pas la réponse :
+          la demande reste `202`, avec le même corps ; aucune réponse `5xx` ne décrit un échec
+          d'envoi. Le canal qui rend cet échec visible au passager, la supervision des échecs et
+          le renvoi sans pénalité restent à décider (ADR 0076, « Ce qui reste ouvert »).
+        - La durée minimale de réponse est un paramètre de configuration serveur ; sa valeur est
+          fixée par l'ADR 0078.
+
+        **Refus** :
 
         - **Numéro bloqué** après trop d'essais erronés sur `verifyOtp` : `429 OTP_LOCKED` avec
           `Retry-After`, sans générer de code ni envoyer de SMS. Le blocage suit le numéro : une
           nouvelle demande ne remet pas les essais à zéro (description du tag `account`).
         - **Renvoi trop tôt** pour le même numéro : `429 OTP_RESEND_TOO_SOON` avec `Retry-After`.
-        - **Limites** par numéro, par adresse IP et globale (SMS envoyés par la plateforme) :
-          `429 RATE_LIMITED` avec `Retry-After`.
+        - **Limites** par numéro, par adresse IP et globale (nombre d'envois de SMS de code
+          demandés à la plateforme, comptés à la validation de chaque demande servie, pour tout
+          numéro, y compris un numéro de chauffeur ou de back-office, sans SMS) :
+          `429 RATE_LIMITED` avec `Retry-After`. Valeurs de la limite par adresse IP et de la
+          limite globale : ADR 0078 ; limite par numéro : question 10 de `docs/api/README.md`.
 
         **Idempotence** : la clé est rattachée au numéro de téléphone. La réponse ne contient aucun
         secret (identifiant de la demande et horaires seulement), elle est donc mémorisée selon la
@@ -636,7 +663,8 @@ paths:
         tentative (ADR 0014).
 
         Longueur et durée de validité du code, délai avant renvoi, nombre d'essais, durée du blocage
-        et limites sont des paramètres de configuration serveur (question 10 de `docs/api/README.md`).
+        et limites sont des paramètres de configuration serveur (question 10 de `docs/api/README.md` ;
+        ADR 0078 pour les limites par adresse IP et globale et la durée minimale de réponse).
       security: []
       x-roles: []
       parameters:
@@ -649,7 +677,10 @@ paths:
               $ref: '#/components/schemas/OtpRequestCreate'
       responses:
         '202':
-          description: Code généré et envoi SMS demandé.
+          description: |
+            Demande validée, envoi demandé (ADR 0076, décision 1) : code généré et demande
+            enregistrée ; le SMS part de façon asynchrone. Même réponse quel que soit le rôle du
+            numéro, et même si l'envoi échoue ensuite chez le fournisseur.
           content:
             application/json:
               schema:
@@ -3910,7 +3941,9 @@ paths:
         absent, comme `cancellation.cancelledBy.userId` d'une annulation par le passager (ADR 0069,
         section « Vue du chauffeur : identifiant du compte passager masqué ») ; il en va de même de
         l'objet `Ride` rendu au chauffeur par toutes les autres opérations et par les messages
-        WebSocket.
+        WebSocket. Pour le passager, `cancellation.cancelledBy.userId` vaut `null` quel que soit
+        l'auteur de l'annulation (même règle que l'ADR 0076, décision 3, déjà appliquée par le
+        cœur).
 
         **Course anonymisée** (ADR 0063, depuis 3.12.0) : `200` avec la course sous la forme décrite
         dans `Ride` (« Course anonymisée »), pour les mêmes rôles et avec les mêmes règles d'accès :
@@ -4186,6 +4219,10 @@ paths:
         Pour le chauffeur, `actor.userId` est absent dans les événements dont l'auteur est le
         passager (`actor.role` `PASSENGER`) ; `role` reste rendu (ADR 0069, section « Vue du
         chauffeur : identifiant du compte passager masqué »).
+
+        Pour le passager, `actor.userId` vaut `null` dans tous les événements, quel que soit
+        l'auteur ; `role` reste rendu (même règle que l'ADR 0076, décision 3, déjà appliquée par
+        le cœur).
 
         **Course anonymisée** (ADR 0063, décisions 12 et 15 ; depuis 3.12.0) : les événements
         restent tous rendus, avec leurs statuts, auteurs et heures ; `position` et `reason` valent
@@ -6131,10 +6168,18 @@ components:
           type: [string, 'null']
           format: uuid
           description: |
-            Absent pour une action du système. Absent aussi, dans les vues du chauffeur (rôle
-            `DRIVER`), quand l'auteur est un passager (`role` `PASSENGER`) : ADR 0069, depuis 3.15.0
-            (section « Vue du chauffeur : identifiant du compte passager masqué » de la description
-            générale).
+            Absent ou `null` pour une action du système ; le client traite les deux cas à
+            l'identique. Absent, dans les vues du chauffeur (rôle `DRIVER`), quand l'auteur est un
+            passager (`role` `PASSENGER`) : ADR 0069, depuis 3.15.0 (section « Vue du chauffeur :
+            identifiant du compte passager masqué » de la description générale).
+
+            Dans la vue du passager, écrit à `null` quel que soit le rôle de l'auteur ; `role` reste
+            rendu : `RIDE_STATUS_CHANGED` de `docs/api/websocket.md`, section 3.4 (ADR 0076,
+            décision 3) ; `actor.userId` de `listRideEvents` et `cancellation.cancelledBy.userId` de
+            `getRide` et des autres opérations qui lui rendent l'objet `Ride` (même règle, déjà
+            appliquée par le cœur). `recordedBy.userId` rendu
+            au passager par `getPayment` et `listRidePayments` n'est pas concerné (question ouverte,
+            ADR 0076).
         role:
           type: string
           enum: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, SYSTEM]
