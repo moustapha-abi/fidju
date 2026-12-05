@@ -14,6 +14,7 @@ class ChauffeurApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return MaterialApp.router(
+      debugShowCheckedModeBanner: false,
       onGenerateTitle: (BuildContext context) => AppLocalizations.of(context).appTitle,
       // Profil « grandes tailles » : le téléphone du tricycle se lit à bras tendu
       // (zones tactiles de 64 dp, boutons de 72 dp ; charte, ADR 0056 et 0058).

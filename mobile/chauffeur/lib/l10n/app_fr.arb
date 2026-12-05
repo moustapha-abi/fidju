@@ -344,5 +344,65 @@
   "serviceBack": "Retour",
   "@serviceBack": {
     "description": "Bouton principal d’un refus définitif : revient à l’accueil, rien n’est envoyé."
+  },
+  "startupLoading": "Ouverture de l'application…",
+  "@startupLoading": {
+    "description": "Écran d'attente neutre pendant la lecture de la session au démarrage, sans aucun contenu du chauffeur (réserve R2 de l'avis de conformité de la PR #392)."
+  },
+  "configurationMissing": "Ce téléphone n'est pas encore configuré. Appelez le gestionnaire de flotte.",
+  "@configurationMissing": {
+    "description": "Affiché à la place de l'app quand la configuration de connexion est absente ou invalide."
+  },
+  "loginTitle": "Connexion chauffeur",
+  "@loginTitle": {
+    "description": "Titre accessible de l'écran de connexion (la page de Keycloak porte son propre titre)."
+  },
+  "loginSignOutReminder": "Déconnectez-vous en fin de service.",
+  "@loginSignOutReminder": {
+    "description": "Rappel sur la partie noire de l'écran de connexion (clé d.cnx.sous du prototype)."
+  },
+  "loginOffDutyReminder": "Hors service, le téléphone n'envoie pas sa position à FIDJU.",
+  "@loginOffDutyReminder": {
+    "description": "Rappel « Hors service » complet (ADR 0065, point 2, qui remplace le point 2 de l'ADR 0059). Texte identique à la note d'information des chauffeurs. Doit rester entier à l'écran."
+  },
+  "loginWebViewLabel": "Page de connexion",
+  "@loginWebViewLabel": {
+    "description": "Texte accessible de la zone qui contient la page de connexion de Keycloak."
+  },
+  "loginLoading": "Connexion en cours…",
+  "@loginLoading": {
+    "description": "Message de l'état en cours, sous l'anneau jaune."
+  },
+  "loginNoNetworkTitle": "Pas de réseau",
+  "@loginNoNetworkTitle": {
+    "description": "Titre du message affiché sans réseau, à la place de la page de connexion."
+  },
+  "loginNoNetwork": "La connexion a besoin du réseau. Réessayez dans un instant.",
+  "@loginNoNetwork": {
+    "description": "Message sans réseau (clé d.cnx.hl du prototype). Aucune mise en file."
+  },
+  "loginStillNoNetwork": "Le réseau n'est pas encore revenu. Réessayez dans un instant.",
+  "@loginStillNoNetwork": {
+    "description": "Message après un deuxième essai sans réseau (clé d.cnx.toujours du prototype)."
+  },
+  "loginRetry": "Réessayer",
+  "@loginRetry": {
+    "description": "Bouton qui relance la demande de connexion (clé d.cnx.reessayer du prototype)."
+  },
+  "loginInsecure": "Connexion non sûre. Appelez le gestionnaire de flotte.",
+  "@loginInsecure": {
+    "description": "Erreur de certificat de la page de connexion : peut signaler une interception du réseau. Ne demande pas de ressaisir le mot de passe."
+  },
+  "loginCancelled": "Connexion annulée. Touchez «\u00a0Réessayer\u00a0».",
+  "@loginCancelled": {
+    "description": "Le chauffeur ou Keycloak a annulé la demande. Texte à relire par le design (absent du prototype)."
+  },
+  "loginServerError": "La connexion n'a pas abouti. Réessayez dans un instant, ou appelez le gestionnaire de flotte.",
+  "@loginServerError": {
+    "description": "Panne du serveur ou réponse inutilisable. Texte à relire par le design (absent du prototype)."
+  },
+  "loginInvalidToken": "Ce compte ne peut pas servir sur ce téléphone. Appelez le gestionnaire de flotte.",
+  "@loginInvalidToken": {
+    "description": "Jeton refusé par l'app : sans rôle chauffeur ou émis pour un autre appareil. Texte à relire par le design (absent du prototype)."
   }
 }
