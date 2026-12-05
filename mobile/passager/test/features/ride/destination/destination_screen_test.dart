@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/app.dart';
 import 'package:passager/app_router.dart';
@@ -14,6 +15,7 @@ import 'package:passager/features/ride/destination/landmark_search.dart';
 import 'package:passager/features/ride/destination/landmark_store.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
+import '../../../support/auth_fakes.dart';
 import 'support.dart';
 
 final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
@@ -320,8 +322,13 @@ void main() {
   group('route', () {
     testWidgets('/destination est accessible sans session', (WidgetTester tester) async {
       usePhoneSurface(tester);
+      // Le stockage des jetons est lu au démarrage (écran d'attente neutre) : un faux
+      // le rend sans le trousseau du système.
       final ProviderContainer container = ProviderContainer(
-        overrides: overridesFor(clientReturning(sampleLandmarks)),
+        overrides: <Override>[
+          ...overridesFor(clientReturning(sampleLandmarks)),
+          tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
+        ],
       );
       addTearDown(container.dispose);
       await tester.pumpWidget(

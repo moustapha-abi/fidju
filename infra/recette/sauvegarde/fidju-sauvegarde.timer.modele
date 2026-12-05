@@ -1,0 +1,14 @@
+# Modèle de la minuterie : @HEURE@ est remplacée par installer-minuterie.sh (argument obligatoire, HH:MM
+# en UTC, qui est l'heure de Dakar). Aucune heure par défaut : voir la question ouverte du runbook.
+[Unit]
+Description=Sauvegarde quotidienne PostgreSQL FIDJU
+
+[Timer]
+OnCalendar=*-*-* @HEURE@:00 UTC
+# Un serveur éteint à l'heure dite sauvegarde au redémarrage suivant.
+Persistent=true
+# Étale le départ sur quelques minutes, sans quitter la nuit.
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

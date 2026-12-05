@@ -460,7 +460,7 @@ Critères d'acceptation
 - Étant donné une course attribuée à un chauffeur, quand le chauffeur lit la course, reçoit une réponse de transition, une réponse rejouée ou un message WebSocket de la course, ou lit son journal (`listRideEvents`), alors ni `passenger.id` ni l'identifiant du compte passager (`actor.userId`) n'apparaissent ; le prénom reste visible comme le prévoit le registre T2 (ADR 0069 ; contrat d'API 3.15.0, section « Vue du chauffeur : identifiant du compte passager masqué », et `websocket.md`, section 3.4).
 
 Questions ouvertes
-- Une course `TERMINEE` non encore payée bloque-t-elle une nouvelle commande ? Réponse du titulaire, 27 novembre 2026 : B, oui ; elle compte comme course ouverte (ADR 0069 ; contrat d'API 3.15.0, question 62). Reste ouvert : la levée du blocage d'une course restée impayée (contrat d'API, question 68).
+- Une course `TERMINEE` non encore payée bloque-t-elle une nouvelle commande ? Réponse du titulaire, 27 novembre 2026 : B, oui ; elle compte comme course ouverte (ADR 0069 ; contrat d'API 3.15.0, question 62). Levée du blocage d'une course restée impayée : ADR 0072 (décision 3) et ADR 0075 (réponses 73 à 78 du 30 novembre 2026) : levée par `OPERATOR` ou `ADMIN`, course toujours `TERMINEE` avec une marque de levée, dette gardée, passager non informé pendant le pilote. Reste ouverte : la liste fermée des motifs, à fixer par le titulaire avant le contrat.
 - Tranchée le 13 novembre 2026 (ADR 0061, point 4) : épingle posée hors de la zone de service : refus (voir les critères ci-dessus). Reste ouvert : la règle de l'opérateur (L1-RID-02) et du chauffeur (course hélée, L1-RID-03) pour une destination hors zone.
 
 ### L1-RID-02 — Commande saisie par l'opérateur

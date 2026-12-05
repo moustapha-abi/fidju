@@ -57,7 +57,8 @@ class MapTarget {
 }
 
 /// État du départ, tenu en mémoire seulement (ADR 0068, point 6) : jamais
-/// écrit sur l'appareil, jamais journalisé, envoyé nulle part dans cette partie.
+/// écrit sur l'appareil, jamais journalisé ; il n'est envoyé au cœur que dans le
+/// corps de la demande de prix et de la commande (`createPassengerRide`).
 class DepartureState {
   /// Crée un état.
   const DepartureState({

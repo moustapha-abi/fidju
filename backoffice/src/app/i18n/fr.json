@@ -19,6 +19,7 @@
     "dispatchSettings": "Réglages d'attribution",
     "paymentSettings": "Paramètres de paiement",
     "safetySettings": "Paramètres d'escalade des alertes",
+    "trackingSettings": "Paramètres de suivi",
     "support": "Support",
     "accounts": "Comptes"
   },
@@ -94,6 +95,7 @@
     "dateTime": "Saisissez une date et une heure valides.",
     "phone": "Saisissez les 9 chiffres du numéro, sans l'indicatif +221.",
     "endBeforeStart": "La fin doit être après le début.",
+    "time": "Saisissez une heure valide entre 00:00 et 23:59, avec deux chiffres pour les heures et pour les minutes.",
     "email": "Saisissez une adresse de courriel valide, avec une arobase et sans espace.",
     "edgeSpaces": "Retirez les espaces au début et à la fin."
   },
@@ -662,6 +664,111 @@
       "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
     }
   },
+  "trackingSettings": {
+    "intro": "Cadences d'envoi des positions par les téléphones des tricycles, heures d'ouverture, seuil de déplacement hors service, délai de la tablette silencieuse et taille maximale d'un envoi de positions. Le gestionnaire de flotte les consulte\u00a0; seul l'administrateur les saisit.",
+    "pilotNote": "Les heures d'ouverture, la cadence hors service et le seuil de déplacement hors service sont obligatoires, mais sans effet pendant le pilote : les téléphones n'envoient aucune position hors service.",
+    "loading": "Chargement des paramètres…",
+    "readOnly": "Lecture seule : seul l'administrateur modifie ces paramètres.",
+    "noEffect": "Sans effet pendant le pilote.",
+    "noEffectShort": "Sans effet pendant le pilote",
+    "current": {
+      "title": "Paramètres en vigueur"
+    },
+    "notSet": {
+      "title": "Paramètres jamais saisis",
+      "text": "Aucun paramètre de suivi n'a encore été saisi, et aucune valeur n'est fixée d'avance. Tant qu'ils ne le sont pas :",
+      "effectCadence": "sans cadence en service, l'application du chauffeur ne mesure ni n'envoie aucune position, même pendant un service ouvert ; les véhicules n'ont pas de nouvelle position dans « Flotte en direct » ;",
+      "effectBatch": "sans taille maximale d'un envoi, le serveur n'accepte pas l'envoi des positions ; les téléphones gardent leurs positions et les renvoient après la saisie ;",
+      "effectSilent": "sans délai de la tablette silencieuse, aucune alerte « tablette silencieuse » n'est créée."
+    },
+    "cadences": {
+      "title": "Cadences d'envoi des positions",
+      "help": "Intervalle entre deux envois de position par le téléphone d'un tricycle."
+    },
+    "thresholds": {
+      "title": "Seuils et envois"
+    },
+    "fields": {
+      "idle": {
+        "label": "Cadence en service, au repos",
+        "help": "Pendant un service ouvert, sans course en cours.",
+        "unit": "secondes",
+        "display": "{{value}} s"
+      },
+      "onRide": {
+        "label": "Cadence en course",
+        "help": "Pendant une course.",
+        "unit": "secondes",
+        "display": "{{value}} s"
+      },
+      "offDuty": {
+        "label": "Cadence hors service",
+        "help": "Hors service, pendant les heures d'ouverture.",
+        "unit": "secondes",
+        "display": "{{value}} s"
+      },
+      "silent": {
+        "label": "Délai de la tablette silencieuse",
+        "help": "Durée sans position reçue de la tablette (le téléphone du tricycle) pendant un service, au-delà de laquelle l'alerte « tablette silencieuse » est créée.",
+        "unit": "secondes",
+        "display": "{{value}} s"
+      },
+      "batch": {
+        "label": "Taille maximale d'un envoi de positions",
+        "help": "Nombre maximal de positions que le serveur accepte en un seul envoi.",
+        "unit": "points",
+        "display": "{{value}} points"
+      },
+      "movement": {
+        "label": "Seuil de déplacement hors service",
+        "help": "Distance au-delà de laquelle un tricycle hors service qui bouge déclenche une alerte.",
+        "unit": "mètres",
+        "display": "{{value}} m"
+      }
+    },
+    "hours": {
+      "title": "Heures d'ouverture",
+      "zone": "({{zone}})",
+      "zoneFixed": "Fuseau horaire : {{zone}} (fixe, non modifiable).",
+      "help": "Plages pendant lesquelles un téléphone hors service peut envoyer sa position. Au moins un créneau\u00a0; un créneau regroupe un ou plusieurs jours et une heure d'ouverture et de fermeture.",
+      "slotN": "Créneau {{n}}",
+      "opensAt": "Heure d'ouverture",
+      "closesAt": "Heure de fermeture",
+      "range": "{{opens}} – {{closes}}",
+      "addSlot": "Ajouter un créneau",
+      "removeSlot": "Retirer",
+      "removeSlotN": "Retirer le créneau {{n}}",
+      "midnight": "Une heure de fermeture antérieure à l'heure d'ouverture désigne une plage qui passe minuit, rattachée au jour d'ouverture.",
+      "daysRequired": "Cochez au moins un jour."
+    },
+    "days": {
+      "MONDAY": { "short": "Lun.", "long": "Lundi" },
+      "TUESDAY": { "short": "Mar.", "long": "Mardi" },
+      "WEDNESDAY": { "short": "Mer.", "long": "Mercredi" },
+      "THURSDAY": { "short": "Jeu.", "long": "Jeudi" },
+      "FRIDAY": { "short": "Ven.", "long": "Vendredi" },
+      "SATURDAY": { "short": "Sam.", "long": "Samedi" },
+      "SUNDAY": { "short": "Dim.", "long": "Dimanche" }
+    },
+    "form": {
+      "titleFirst": "Saisir les paramètres",
+      "title": "Modifier les paramètres",
+      "format": "Saisissez des nombres entiers, au moins égaux à 1, sans ordre imposé entre les cadences. Les heures s'écrivent sur 24 h, par exemple 06:30.",
+      "effect": "Les cinq réglages sont enregistrés ensemble. Les nouvelles valeurs s'appliquent aux téléphones dès leur prochain envoi ou leur prochaine mise à jour de la configuration, sans réinstallation, et au serveur dès l'enregistrement. L'enregistrement est journalisé à votre nom.",
+      "submit": "Enregistrer les paramètres",
+      "emptyHint": "Renseignez toutes les valeurs et au moins un créneau complet pour pouvoir enregistrer.",
+      "unchangedHint": "Modifiez une valeur pour pouvoir enregistrer.",
+      "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez.",
+      "serverRefusedHours": "Le serveur a refusé les heures d'ouverture. Vérifiez-les, puis réessayez."
+    },
+    "notice": {
+      "saved": "Paramètres enregistrés. Ils s'appliquent aux téléphones dès leur prochain envoi ou leur prochaine mise à jour de la configuration.",
+      "replayed": "Cette saisie avait déjà été enregistrée. Les paramètres en vigueur ont été relus : vérifiez-les ci-dessous."
+    },
+    "errors": {
+      "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
+    }
+  },
   "paymentSettings": {
     "intro": "Le délai d'attente du paiement mobile après la fin d'une course, et la durée pendant laquelle une course impayée reste dans «\u00a0Courses non payées\u00a0». Seul l'administrateur les modifie.",
     "loading": "Chargement des paramètres…",
@@ -835,6 +942,7 @@
   "shifts": {
     "intro": "Le planning des services prévus, puis les services ouverts et fermés par les chauffeurs sur la tablette. Les heures sont celles de Dakar.",
     "servicesIntro": "Services ouverts et fermés sur la tablette, du plus récent au plus ancien.",
+    "driversError": "Les noms des chauffeurs n'ont pas pu être lus\u00a0: les services montrent l'identifiant du chauffeur.",
     "title": "Services",
     "caption": "Services des chauffeurs, du plus récemment ouvert au plus ancien",
     "loading": "Chargement des services…",
@@ -862,7 +970,7 @@
     },
     "table": {
       "startedAt": "Ouverture",
-      "driver": "Chauffeur (identifiant)",
+      "driver": "Chauffeur",
       "vehicle": "Véhicule",
       "fleetNumber": "N°\u00a0{{fleet}}",
       "status": "Statut",
@@ -1024,12 +1132,13 @@
     "intro": "Toutes les courses, de la plus récente à la plus ancienne\u00a0: commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Ouvrez une course par sa date pour voir son détail et, pour une course annulée, le motif. Les heures sont celles de Dakar.",
     "mode": {
       "liveLabel": "En direct",
-      "live": "Chaque changement de course s'affiche dès qu'il a lieu. «\u00a0Actualiser\u00a0» relit la liste à tout moment. Si la connexion est coupée, la liste est relue toutes les {{seconds}}\u00a0secondes.",
+      "live": "Chaque changement de course s'affiche dès qu'il a lieu. «\u00a0Actualiser\u00a0» relit la liste à tout moment.",
+      "pending": "«\u00a0Actualiser\u00a0» relit la liste à tout moment.",
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
       "pausedLabel": "Relecture automatique suspendue",
       "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
-      "fallback": "Le direct est indisponible\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
+      "fallback": "Le direct est indisponible\u00a0: «\u00a0Actualiser\u00a0» relit la liste à tout moment. La relecture automatique s'arrête pendant qu'un volet est ouvert ou que plusieurs pages sont affichées.",
       "announceLive": "Mises à jour en direct rétablies\u00a0: chaque changement de course s'affiche dès qu'il a lieu.",
       "announceFallback": "Mises à jour en direct interrompues\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes."
     },
@@ -1140,15 +1249,16 @@
       "loaded": "Détail de la course affiché.",
       "mode": {
         "liveLabel": "En direct",
-        "live": "Le statut, le chauffeur, le véhicule et l'historique se mettent à jour dès qu'ils changent. Si la connexion est coupée, la course est relue toutes les {{seconds}} secondes.",
+        "live": "Le statut, le chauffeur, le véhicule, les paiements et l'historique se mettent à jour dès qu'ils changent.",
         "pendingLabel": "Connexion au direct…",
-        "fallbackLabel": "Relecture toutes les {{seconds}} s",
-        "fallback": "Le direct est indisponible : la course est relue toutes les {{seconds}} secondes.",
-        "announceLive": "Mises à jour en direct rétablies : la course se met à jour dès qu'elle change.",
-        "announceFallback": "Mises à jour en direct interrompues : la course est relue toutes les {{seconds}} secondes."
+        "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
+        "fallback": "Le direct est indisponible\u00a0: la course est relue automatiquement.",
+        "announceLive": "Mises à jour en direct rétablies\u00a0: la course se met à jour dès qu'elle change.",
+        "announceFallback": "Mises à jour en direct interrompues\u00a0: la course est relue toutes les {{seconds}}\u00a0secondes."
       },
       "announce": {
-        "status": "Statut de la course modifié : {{status}}."
+        "status": "Statut de la course modifié : {{status}}.",
+        "paymentStatus": "Paiement de la course modifié : {{status}}."
       },
       "refreshFailed": "La dernière relecture a échoué : la course affichée peut ne plus être à jour.",
       "notFound": "Cette course est introuvable. Fermez le volet, puis actualisez la liste.",
@@ -1181,6 +1291,11 @@
       "noDiscount": "Aucune",
       "amountDue": "Montant dû",
       "paymentMethod": "Mode de paiement prévu",
+      "paymentState": "État du paiement",
+      "paymentNone": "Aucun paiement",
+      "paymentRecapLabel": "État et échéance du paiement",
+      "paymentDeadline": "Échéance du paiement",
+      "paymentOverdue": "Délai dépassé",
       "payments": {
         "title": "Paiements",
         "listLabel": "Paiements de la course, du plus ancien au plus récent",
@@ -1336,10 +1451,11 @@
     "intro": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente\u00a0: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar.",
     "mode": {
       "liveLabel": "En direct",
-      "live": "Chaque nouvelle demande s'affiche dès qu'elle arrive, et une demande attribuée ou annulée quitte la liste aussitôt. «\u00a0Actualiser\u00a0» relit la liste à tout moment. Si la connexion est coupée, la liste est relue toutes les {{seconds}}\u00a0secondes.",
+      "live": "Chaque nouvelle demande s'affiche dès qu'elle arrive, et une demande attribuée ou annulée quitte la liste aussitôt. «\u00a0Actualiser\u00a0» relit la liste à tout moment.",
+      "pending": "«\u00a0Actualiser\u00a0» relit la liste à tout moment.",
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
-      "fallback": "Le direct est indisponible\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
+      "fallback": "Le direct est indisponible\u00a0: «\u00a0Actualiser\u00a0» relit la liste à tout moment. La relecture automatique s'arrête pendant qu'un volet est ouvert ou que plusieurs pages sont affichées.",
       "pausedLabel": "Relecture automatique suspendue",
       "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
       "announceLive": "Mises à jour en direct rétablies\u00a0: chaque changement de demande s'affiche dès qu'il a lieu.",
@@ -1430,6 +1546,31 @@
     "overdueYes": "Délai dépassé",
     "overdueNo": "Dans le délai",
     "detailLabel": "Voir le détail de la course terminée le {{at}}",
+    "autoFailed": "La dernière relecture automatique a échoué : les courses affichées peuvent ne plus être à jour.",
+    "mode": {
+      "liveLabel": "En direct",
+      "live": "Une course terminée s'affiche dès qu'elle est terminée, passe en « Délai dépassé » à l'échéance du paiement mobile, et quitte la liste dès qu'elle est payée. « Actualiser » relit la liste à tout moment.",
+      "pending": "« Actualiser » relit la liste à tout moment.",
+      "fallbackLabel": "Relecture toutes les {{seconds}} s",
+      "pendingLabel": "Connexion au direct…",
+      "fallback": "Le direct est indisponible : « Actualiser » relit la liste à tout moment. La relecture automatique s'arrête pendant qu'un volet est ouvert ou que plusieurs pages sont affichées.",
+      "pausedLabel": "Relecture automatique suspendue",
+      "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
+      "announceLive": "Mises à jour en direct rétablies : chaque changement de course s'affiche dès qu'il a lieu.",
+      "announceFallback": "Mises à jour en direct interrompues : la liste est relue toutes les {{seconds}} secondes."
+    },
+    "announce": {
+      "changedNone": "Liste relue : plus aucune course non payée.",
+      "changedOne": "Liste relue : 1 course non payée.",
+      "changedMany": "Liste relue : {{count}} courses non payées.",
+      "pushedNone": "Liste mise à jour en direct : plus aucune course non payée.",
+      "pushedOne": "Liste mise à jour en direct : 1 course non payée, dont {{late}} avec délai dépassé.",
+      "pushedMany": "Liste mise à jour en direct : {{count}} courses non payées, dont {{late}} avec délai dépassé.",
+      "firstPageNone": "Liste resynchronisée avec le direct : retour à la première page, plus aucune course non payée.",
+      "firstPageOne": "Liste resynchronisée avec le direct : retour à la première page, 1 course non payée.",
+      "firstPageMany": "Liste resynchronisée avec le direct : retour à la première page, {{count}} courses non payées.",
+      "morePaused": "Page suivante affichée. Relecture automatique suspendue tant que plusieurs pages sont affichées : utilisez « Actualiser »."
+    },
     "filters": {
       "label": "Filtrer les courses non payées",
       "overdue": "Délai",
@@ -1637,12 +1778,12 @@
     },
     "mode": {
       "liveLabel": "En direct",
-      "live": "Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active, chaque sortie de zone et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes.",
+      "live": "Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active, chaque sortie de zone et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes.",
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
       "pausedLabel": "Relecture automatique suspendue",
       "paused": "La flotte n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
-      "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relus toutes les {{seconds}}\u00a0secondes.",
+      "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relus automatiquement.",
       "announceLive": "Direct rétabli\u00a0: les positions, les tablettes silencieuses, les sorties de zone et les alertes de sécurité s'affichent dès leur réception.",
       "announceFallback": "Direct interrompu\u00a0: la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes."
     },

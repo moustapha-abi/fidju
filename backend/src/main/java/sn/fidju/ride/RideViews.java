@@ -41,6 +41,13 @@ final class RideViews {
         }
     }
 
+    /**
+     * Schéma {@code DriverSummary}, vue du back-office : identifiant, prénom et nom. {@code contactPhoneNumber} (passager
+     * seulement) et {@code averageRating} (jamais servie au back-office) ne sont pas écrits : le contrat les rend
+     * facultatifs.
+     */
+    record DriverSummary(UUID id, String firstName, String lastName) {}
+
     /** Schéma {@code VehicleSummary}. */
     record VehicleSummary(UUID id, String plateNumber, String fleetNumber) {
 
@@ -141,10 +148,12 @@ final class RideViews {
      *   <li>{@code passenger} d'une course hélée : ni compte passager ni client saisi ;
      *   <li>{@code shiftId} : {@code null} pour le passager (avis de la conformité : identifiant du service du
      *       chauffeur, sans usage pour lui) ; servi aux autres lecteurs ;
-     *   <li>{@code driver} : {@code DriverSummary} exige le prénom du chauffeur, que le cœur ne connaît pas encore
-     *       (annuaire des utilisateurs du module {@code account}) ; le chauffeur se retrouve par {@code shiftId}. La note
-     *       du chauffeur ({@code driver.averageRating}, ADR 0033) n'est donc jamais servie, ni dans les autres vues, ni
-     *       dans la file des demandes sans chauffeur et l'attribution manuelle (L1-DSP-02) ;
+     *   <li>{@code driver} : servi au back-office seulement ({@link RideDrivers}) : {@code id}, {@code firstName} et
+     *       {@code lastName} du chauffeur de la course, lus dans l'annuaire des comptes ; {@code null} pour une course
+     *       sans chauffeur et pour un chauffeur inconnu de l'annuaire. Une course anonymisée garde son chauffeur
+     *       (pseudonymisée, ADR 0063). Toujours {@code null} pour le passager et le chauffeur (numéro à appeler et note,
+     *       ADR 0033 : décisions ouvertes). {@code driver.contactPhoneNumber} et {@code driver.averageRating} ne sont
+     *       jamais écrits ;
      *   <li>{@code promoCode} : codes promotionnels non réalisés (L1-PRC-02) ;
      * </ul>
      *
@@ -179,7 +188,7 @@ final class RideViews {
             long revision,
             PassengerSummary passenger,
             String customerLanguage,
-            Object driver,
+            DriverSummary driver,
             VehicleSummary vehicle,
             UUID shiftId,
             @JsonInclude(JsonInclude.Include.NON_NULL) PlaceView pickup,
@@ -204,8 +213,13 @@ final class RideViews {
             Instant cancelledAt,
             Instant anonymizedAt) {
 
-        /** Course vue par {@code reader} (minimisation selon le rôle et le statut). */
+        /** Course vue par {@code reader}, sans chauffeur ({@code driver} à {@code null}). */
         static RideView of(StoredRide ride, VehicleSummary vehicle, RideReader reader) {
+            return of(ride, vehicle, null, reader);
+        }
+
+        /** Course vue par {@code reader} (minimisation selon le rôle et le statut), avec son chauffeur résolu. */
+        static RideView of(StoredRide ride, VehicleSummary vehicle, DriverSummary driver, RideReader reader) {
             Customer customer = ride.customer();
             StoredRide.Cancellation cancellation = ride.cancellation();
             StoredRide.Paid paid = ride.paid();
@@ -217,7 +231,7 @@ final class RideViews {
                     ride.revision(),
                     PassengerSummary.of(ride, reader),
                     customer == null || customer.language() == null ? null : customer.language().code(),
-                    null,
+                    driver,
                     vehicle,
                     reader.isPassengerOnly() ? null : ride.shiftId(),
                     PlaceView.of(ride.pickup()),

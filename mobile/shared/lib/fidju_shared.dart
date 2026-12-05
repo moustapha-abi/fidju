@@ -28,6 +28,7 @@ export 'src/outbox/outbox_state.dart';
 export 'src/outbox/outbox_store.dart';
 export 'src/outbox/outbox_types.dart';
 export 'src/outbox/session_current_user_source.dart';
+export 'src/session/first_launch_token_store.dart';
 export 'src/session/keycloak.dart';
 export 'src/session/session_controller.dart';
 export 'src/session/session_guard.dart';

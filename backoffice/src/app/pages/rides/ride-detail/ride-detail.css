@@ -158,3 +158,41 @@
   font-weight: 600;
   line-height: 1.4;
 }
+
+/* Pastille d'état (mêmes couleurs que « Courses non payées » : attente en avertissement, échec
+   en neutre contour gris, réussi en vert ; contrastes AA). */
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pay-PENDING {
+  background: var(--fj-yellow-light);
+  color: var(--fj-on-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+.pay-FAILED,
+.pay-CANCELLED,
+.pay-EXPIRED,
+.pay-unknown {
+  background: var(--fj-surface);
+  color: var(--fj-text);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
+
+.pay-SUCCEEDED {
+  background: var(--fj-green);
+  color: var(--fj-on-green);
+}
+
+/* Paiement en retard : avertissement, comme « Courses non payées » (#6E5200 sur jaune clair, AA). */
+.overdue-yes {
+  background: var(--fj-yellow-light);
+  color: var(--fj-on-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}

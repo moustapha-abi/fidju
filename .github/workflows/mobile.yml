@@ -147,7 +147,10 @@ jobs:
           name: fidju-${{ matrix.package }}-debug-apk
           path: mobile/${{ matrix.package }}/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
-          retention-days: 7
+          # 2 jours : l'APK de débogage se reconstruit à chaque passage et
+          # remplissait le stockage des artefacts (2 Go inclus), décision du
+          # product owner titulaire du 30 novembre 2026.
+          retention-days: 2
 
       # pubspec.lock fige les versions des dépendances : il doit être dans le
       # dépôt et `flutter pub get` ne doit pas le modifier. En cas d'écart, son

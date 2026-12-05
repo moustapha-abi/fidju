@@ -81,7 +81,8 @@ class StompAccessInterceptorAccountClosureTests {
             users,
             Clock.fixed(NOW, ZoneOffset.UTC),
             sessions,
-            mock(RideRealtimeAccess.class));
+            mock(RideRealtimeAccess.class),
+            new RideStatusAudiences());
 
     private final Logger interceptorLogger = (Logger) LoggerFactory.getLogger(StompAccessInterceptor.class);
     private final Logger sessionsLogger = (Logger) LoggerFactory.getLogger(StompSessions.class);

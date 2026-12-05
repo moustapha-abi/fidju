@@ -3,6 +3,51 @@
     <h1 class="page-title">{{ 'nav.rides' | translate }}</h1>
   </div>
   <p class="page-intro" data-testid="unpaid-intro">{{ 'unpaidRides.intro' | translate }}</p>
+  <!-- Mode actif (connexion en cours, mises à jour en direct ou relecture toutes les 30 s) ; son
+       changement est annoncé une fois par la zone polie ci-dessous, jamais à chaque message reçu.
+       Après un refus d'accès, la relecture n'a plus lieu : la ligne le dit, sans autre mode. -->
+  <p
+    class="page-mode"
+    data-testid="unpaid-mode"
+    [attr.data-mode]="refreshPaused() ? 'paused' : mode()"
+  >
+    @if (!canRead()) {
+      <!-- Sans rôle de lecture, la page n'affiche aucune liste : pas de mode à annoncer. -->
+    } @else if (refreshPaused()) {
+      <span class="badge mode-badge mode-fallback">{{
+        'unpaidRides.mode.pausedLabel' | translate
+      }}</span>
+      &ngsp;<span>{{ 'unpaidRides.mode.paused' | translate }}</span>
+    } @else {
+      @switch (mode()) {
+        @case ('live') {
+          <span class="badge mode-badge mode-live">{{
+            'unpaidRides.mode.liveLabel' | translate
+          }}</span>
+          &ngsp;<span>{{ 'unpaidRides.mode.live' | translate }}</span>
+        }
+        @case ('pending') {
+          <span class="badge mode-badge mode-pending">{{
+            'unpaidRides.mode.pendingLabel' | translate
+          }}</span>
+          &ngsp;<span>{{ 'unpaidRides.mode.pending' | translate }}</span>
+        }
+        @default {
+          <span class="badge mode-badge mode-fallback">{{
+            'unpaidRides.mode.fallbackLabel' | translate: { seconds: refreshSeconds }
+          }}</span>
+          &ngsp;<span>{{
+            'unpaidRides.mode.fallback' | translate: { seconds: refreshSeconds }
+          }}</span>
+        }
+      }
+    }
+  </p>
+  <p class="visually-hidden" role="status" aria-live="polite" data-testid="unpaid-mode-announce">
+    @if (modeAnnouncement.current(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
 </header>
 
 <fj-rides-tabs active="unpaid" />
@@ -36,6 +81,9 @@
             </p>
             @if (state().nextCursor) {
               <p class="read-at-note">{{ 'unpaidRides.moreAvailable' | translate }}</p>
+            }
+            @if (autoFailed()) {
+              <p class="read-at-note read-at-warning">{{ 'unpaidRides.autoFailed' | translate }}</p>
             }
           }
         </div>

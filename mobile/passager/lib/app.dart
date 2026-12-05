@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_router.dart';
+import 'features/ride/tracking/ride_recovery.dart';
 import 'l10n/generated/app_localizations.dart';
 
 /// Application passager FIDJU, en français seul (ADR 0057) : la langue de l'appareil
@@ -13,6 +14,8 @@ class PassagerApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Course en cours retrouvée au lancement : ouvre le suivi (L1-RID-01, L1-RID-04).
+    ref.watch(rideRecoveryProvider);
     return MaterialApp.router(
       onGenerateTitle: (BuildContext context) => AppLocalizations.of(context).appTitle,
       theme: FidjuTheme.light(),
@@ -20,6 +23,17 @@ class PassagerApp extends ConsumerWidget {
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       routerConfig: ref.watch(appRouterProvider),
+      // Pendant la lecture de la session (trousseau) au démarrage : écran
+      // d'attente neutre, sans aucun contenu local (avis conformité, R2).
+      builder: (BuildContext context, Widget? child) {
+        final bool reading = ref.watch(sessionControllerProvider).isLoading;
+        if (reading || child == null) {
+          return Scaffold(
+            body: LoadingState(message: AppLocalizations.of(context).startupLoading),
+          );
+        }
+        return child;
+      },
     );
   }
 }

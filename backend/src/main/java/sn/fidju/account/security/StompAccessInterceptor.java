@@ -35,6 +35,7 @@ import sn.fidju.account.UserDirectory;
 import sn.fidju.account.security.ProblemResponses.TabletRefusal;
 import sn.fidju.fleet.TabletIdentity;
 import sn.fidju.shared.CallingTablet;
+import sn.fidju.shared.RealtimeAudience;
 import sn.fidju.shared.RealtimeRefusal;
 import sn.fidju.shared.RealtimeRefusal.Code;
 
@@ -87,10 +88,12 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * {@code SUPPORT} : toute course existante ; {@code DRIVER} et {@code ADMIN} : jamais. Course inconnue, identifiant mal
  * formé, course d'autrui ou hors statut : le même refus {@code FORBIDDEN}, qui ne dit rien de l'existence de la course.
  *
- * <p>Destination {@code /topic/rides/{rideId}/status} (section 3.4), vue du back-office seule : {@code OPERATOR},
- * {@code FLEET_MANAGER} et {@code SUPPORT} sur toute course existante ; {@code PASSENGER}, {@code DRIVER} (leurs vues
- * filtrées ne sont pas encore construites) et {@code ADMIN} : jamais. Course inconnue ou identifiant mal formé :
- * {@code FORBIDDEN}. L'abonnement du support est journalisé (compte et course).
+ * <p>Destination {@code /topic/rides/{rideId}/status} (section 3.4), vues du back-office et du passager :
+ * {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} sur toute course existante ; {@code PASSENGER} sur sa
+ * course seulement, à tout statut ; {@code DRIVER} (sa vue filtrée n'est pas encore construite) et {@code ADMIN} :
+ * jamais. Course inconnue, course d'un autre passager ou identifiant mal formé : {@code FORBIDDEN}. La catégorie de
+ * l'abonnement (back-office ou passager) est fixée à l'abonnement et gardée par {@link RideStatusAudiences}, qui filtre
+ * le canal sortant. L'abonnement du support est journalisé (compte et course).
  *
  * <p><strong>{@code SEND}</strong> et toute autre trame d'un client ({@code ACK}, {@code NACK}, transactions) :
  * {@code FORBIDDEN}. {@code UNSUBSCRIBE}, {@code DISCONNECT} et battements de cœur passent.
@@ -144,8 +147,7 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     /**
      * Statut d'une course ({@code websocket.md}, section 3.4). Correspondance exacte, identifiant en UUID minuscule
      * (forme rendue par {@code getRide}) : une forme en majuscules est refusée, car le courtier ne la rattacherait pas
-     * à la destination publiée. Servie pour le seul back-office dans cette partie : voir
-     * {@link #subscribeToRideStatus}.
+     * à la destination publiée. Voir {@link #subscribeToRideStatus}.
      */
     private static final Pattern RIDE_STATUS = Pattern.compile(
             "/topic/rides/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/status");
@@ -169,6 +171,7 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     private final Clock clock;
     private final StompSessions sessions;
     private final RideRealtimeAccess rides;
+    private final RideStatusAudiences audiences;
 
     StompAccessInterceptor(
             JwtDecoder decoder,
@@ -177,7 +180,8 @@ final class StompAccessInterceptor implements ChannelInterceptor {
             UserDirectory users,
             Clock clock,
             StompSessions sessions,
-            RideRealtimeAccess rides) {
+            RideRealtimeAccess rides,
+            RideStatusAudiences audiences) {
         this.decoder = decoder;
         this.authentications = authentications;
         this.tablets = tablets;
@@ -185,6 +189,7 @@ final class StompAccessInterceptor implements ChannelInterceptor {
         this.clock = clock;
         this.sessions = sessions;
         this.rides = rides;
+        this.audiences = audiences;
     }
 
     @Override
@@ -199,15 +204,18 @@ final class StompAccessInterceptor implements ChannelInterceptor {
             case HEARTBEAT -> {
                 // Battement de cœur : admis à tout moment.
             }
-            case DISCONNECT -> sessions.forget(SimpMessageHeaderAccessor.getSessionId(headers));
+            case DISCONNECT -> {
+                sessions.forget(SimpMessageHeaderAccessor.getSessionId(headers));
+                audiences.forget(SimpMessageHeaderAccessor.getSessionId(headers));
+            }
             default -> {
                 // Toute autre trame exige une session authentifiée par CONNECT, jamais par la poignée de main HTTP.
                 Authentication authentication = connectedAuthentication(headers);
                 switch (type) {
                     case SUBSCRIBE -> subscribe(headers, authentication);
-                    case UNSUBSCRIBE -> {
-                        // Admis : un client ne fait que s'abonner et se désabonner.
-                    }
+                    case UNSUBSCRIBE -> audiences.unregister(
+                            SimpMessageHeaderAccessor.getSessionId(headers),
+                            SimpMessageHeaderAccessor.getSubscriptionId(headers));
                     default -> throw refusal(
                             Code.FORBIDDEN, "trame " + type + " d'un client", headers, userId(authentication));
                 }
@@ -396,19 +404,37 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     }
 
     /**
-     * Abonnement à {@code /topic/rides/{rideId}/status} ({@code websocket.md}, sections 3.4 et 4), vue du back-office
-     * seule dans cette partie : {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT}, pour toute course
-     * existante. {@code ADMIN} n'y est jamais admis (il ne lit pas {@code getRide}, ADR 0048). {@code PASSENGER} et
-     * {@code DRIVER} sont refusés <strong>pour l'instant</strong> : leurs vues filtrées (minimisation de la section
-     * 3.4, identifiant du compte passager masqué au chauffeur, ADR 0069) viendront avec le premier écran mobile qui
-     * les consomme ; tant qu'elles n'existent pas, aucun message n'est remis à une session passager ou chauffeur.
-     * Course inconnue et identifiant mal formé : le même refus {@code FORBIDDEN}.
+     * Abonnement à {@code /topic/rides/{rideId}/status} ({@code websocket.md}, sections 3.4 et 4). La catégorie de la
+     * session pour cette destination est fixée ici, d'après le jeton et la course en base (relue à chaque trame), et
+     * gardée pour le filtrage du canal sortant ({@link RideStatusAudiences}) :
+     *
+     * <ul>
+     *   <li>{@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} : toute course existante, vue du back-office ;
+     *   <li>{@code PASSENGER} : sa course seulement, à tout statut, vue du passager ; un jeton qui porte aussi
+     *       {@code DRIVER} n'est pas admis comme passager (comme {@code getRide}, le chauffeur l'emporte) ;
+     *   <li>{@code DRIVER} (sa vue filtrée n'est pas encore construite) et {@code ADMIN} (il ne lit pas {@code getRide},
+     *       ADR 0048) : jamais.
+     * </ul>
+     *
+     * Course inconnue, course d'un autre passager et identifiant mal formé : le même refus {@code FORBIDDEN}.
      */
     private void subscribeToRideStatus(MessageHeaders headers, UUID userId, Set<Role> roles, UUID rideId) {
-        boolean staff = roles.stream().anyMatch(DRIVER_POSITION_STAFF::contains) && rides.rideExists(rideId);
-        if (!staff) {
+        String sessionId = SimpMessageHeaderAccessor.getSessionId(headers);
+        String subscriptionId = SimpMessageHeaderAccessor.getSubscriptionId(headers);
+        RealtimeAudience audience = null;
+        if (roles.stream().anyMatch(DRIVER_POSITION_STAFF::contains)) {
+            if (rides.rideExists(rideId)) {
+                audience = RealtimeAudience.BACK_OFFICE;
+            }
+        } else if (roles.contains(Role.PASSENGER)
+                && !roles.contains(Role.DRIVER)
+                && rides.passengerMayFollowStatus(userId, rideId)) {
+            audience = RealtimeAudience.PASSENGER;
+        }
+        if (audience == null || sessionId == null || subscriptionId == null) {
             throw refusal(Code.FORBIDDEN, "abonnement non autorisé", headers, userId);
         }
+        audiences.register(sessionId, subscriptionId, audience);
         if (roles.contains(Role.SUPPORT)) {
             // Accès du support aux trajets des passagers, journalisé y compris par abonnement (section 4).
             LOG.info("Abonnement du support {} au statut de la course {}.", userId, rideId);

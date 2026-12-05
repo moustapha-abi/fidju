@@ -592,6 +592,54 @@ class RideRepository {
                 (rs, row) -> new UnpaidRideRow(ride(rs, row), instant(rs, "ended_at")));
     }
 
+    /**
+     * Prochaine course dont le délai d'attente du paiement mobile est atteint à {@code now} et dont le message
+     * {@code PAYMENT_TIMEOUT} n'a pas été émis, verrouillée ({@code FOR UPDATE SKIP LOCKED}) jusqu'à la fin de la
+     * transaction en cours : une course déjà verrouillée (par un paiement, ou par une autre instance du cœur) est
+     * sautée. Par échéance croissante puis identifiant (index {@code rides_mobile_payment_due_idx}, V51). Même critère
+     * « non payée » que {@link #findUnpaidPage}.
+     *
+     * @param excluded courses jamais sélectionnées (échec de leur traitement dans la passe en cours), éventuellement vide
+     */
+    Optional<UUID> lockNextMobilePaymentTimeout(Instant now, java.util.Set<UUID> excluded) {
+        MapSqlParameterSource parameters =
+                new MapSqlParameterSource().addValue("now", utc(now), Types.TIMESTAMP_WITH_TIMEZONE);
+        String exclusion = "";
+        if (!excluded.isEmpty()) {
+            exclusion = " AND r.id NOT IN (:excluded)";
+            parameters.addValue("excluded", List.copyOf(excluded));
+        }
+        return jdbc
+                .queryForList(
+                        "SELECT r.id FROM fidju.rides r WHERE r.status = 'TERMINEE'"
+                                + " AND r.mobile_payment_deadline_at IS NOT NULL"
+                                + " AND r.mobile_payment_deadline_at <= :now"
+                                + " AND r.payment_status IS DISTINCT FROM '" + PAYMENT_SUCCEEDED + "'"
+                                + exclusion
+                                + " AND NOT EXISTS (SELECT 1 FROM fidju.ride_payment_timeouts t WHERE t.ride_id = r.id)"
+                                + " ORDER BY r.mobile_payment_deadline_at, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED",
+                        parameters,
+                        UUID.class)
+                .stream()
+                .findFirst();
+    }
+
+    /**
+     * Note l'émission de {@code PAYMENT_TIMEOUT} de la course (V51).
+     *
+     * @return vrai si le marqueur vient d'être posé ; faux s'il existait déjà (émission déjà faite, par une autre
+     *     instance ou avant un redémarrage) : l'appelant n'émet rien
+     */
+    boolean markPaymentTimeoutEmitted(UUID rideId, Instant emittedAt) {
+        return jdbc.update(
+                        "INSERT INTO fidju.ride_payment_timeouts (ride_id, emitted_at) VALUES (:rideId, :emittedAt)"
+                                + " ON CONFLICT (ride_id) DO NOTHING",
+                        new MapSqlParameterSource()
+                                .addValue("rideId", rideId)
+                                .addValue("emittedAt", utc(emittedAt), Types.TIMESTAMP_WITH_TIMEZONE))
+                == 1;
+    }
+
     /** Course non payée lue, avec sa clé de tri. */
     record UnpaidRideRow(StoredRide ride, Instant endedAt) {}
 

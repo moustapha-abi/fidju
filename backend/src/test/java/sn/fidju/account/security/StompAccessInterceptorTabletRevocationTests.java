@@ -56,7 +56,8 @@ class StompAccessInterceptorTabletRevocationTests {
             mock(UserDirectory.class),
             Clock.fixed(NOW, ZoneOffset.UTC),
             sessions,
-            mock(RideRealtimeAccess.class));
+            mock(RideRealtimeAccess.class),
+            new RideStatusAudiences());
 
     @Test
     void theConnectedDriverSessionIsRegisteredAgainstItsTablet() {

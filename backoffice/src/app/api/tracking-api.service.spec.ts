@@ -73,4 +73,58 @@ describe('TrackingApi', () => {
 
     await expect(result).rejects.toMatchObject({ status: 503 });
   });
+
+  describe('paramètres de suivi', () => {
+    const SETTINGS_URL = '/api/v1/admin/tracking/settings';
+    const SETTINGS = {
+      reportingIntervals: { idleSeconds: 11, onRideSeconds: 22, offDutySeconds: 33 },
+      operatingHours: {
+        timeZone: 'Africa/Dakar' as const,
+        slots: [{ daysOfWeek: ['MONDAY' as const], opensAt: '01:00', closesAt: '02:00' }],
+      },
+      offDutyMovementThresholdMeters: 44,
+      silentTabletThresholdSeconds: 55,
+      maxBatchSize: 66,
+    };
+
+    it('lit les paramètres en GET (getTrackingSettings)', async () => {
+      const result = firstValueFrom(api.getTrackingSettings());
+
+      const request = http.expectOne(SETTINGS_URL);
+      expect(request.request.method).toBe('GET');
+      request.flush(SETTINGS);
+
+      expect(await result).toEqual(SETTINGS);
+    });
+
+    it('rend le 404 TRACKING_SETTINGS_NOT_SET tel quel', async () => {
+      const result = firstValueFrom(api.getTrackingSettings());
+
+      http
+        .expectOne(SETTINGS_URL)
+        .flush({ code: 'TRACKING_SETTINGS_NOT_SET' }, { status: 404, statusText: 'Not Found' });
+
+      await expect(result).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('envoie les cinq valeurs en PUT avec Idempotency-Key (updateTrackingSettings)', async () => {
+      const result = firstValueFrom(api.updateTrackingSettings(SETTINGS, 'cle-1'));
+
+      const request = http.expectOne(SETTINGS_URL);
+      expect(request.request.method).toBe('PUT');
+      expect(request.request.body).toEqual(SETTINGS);
+      expect(request.request.headers.get('Idempotency-Key')).toBe('cle-1');
+      request.flush(SETTINGS);
+
+      expect(await result).toEqual({ settings: SETTINGS, replayed: false });
+    });
+
+    it('signale une réponse rejouée (Idempotent-Replayed)', async () => {
+      const result = firstValueFrom(api.updateTrackingSettings(SETTINGS, 'cle-1'));
+
+      http.expectOne(SETTINGS_URL).flush(SETTINGS, { headers: { 'Idempotent-Replayed': 'true' } });
+
+      expect((await result).replayed).toBe(true);
+    });
+  });
 });

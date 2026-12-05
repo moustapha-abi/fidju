@@ -24,13 +24,18 @@ import { ApiError, toApiError } from '../../../api/problem';
 import { RideApi } from '../../../api/ride-api.service';
 import { Ride } from '../../../api/ride.models';
 import { AuthService } from '../../../auth/auth.service';
-import { RealtimeMode, RealtimeService, rideStatusTopic } from '../../../realtime/realtime.service';
+import {
+  RealtimeEnvelope,
+  RealtimeMode,
+  RealtimeService,
+  rideStatusTopic,
+} from '../../../realtime/realtime.service';
 import { BackHome } from '../../../shared/back-home';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { focusErrorAlertIn } from '../../../shared/error-focus';
 import { DakarDateTimePipe, IntegerPipe } from '../../../shared/format.pipes';
 import { LiveMessage } from '../../../shared/live-message';
-import { newerRide, rideFromFleetMessage } from '../ride-feed';
+import { newerRide, rideFromRideMessage } from '../ride-feed';
 import {
   exactXof,
   RIDE_DETAIL_REFRESH_SECONDS,
@@ -38,19 +43,26 @@ import {
   rideDriverName,
   rideOriginKey,
   ridePaymentMethodKey,
+  ridePaymentStatusClass,
+  ridePaymentStatusKey,
+  RIDE_PAYMENT_ROLES,
   isRideAnonymized,
   ridePlaceLabel,
   rideStatusKey,
 } from '../ride-format';
 import { RideHistory } from './ride-history';
 import { RidePayments } from './ride-payments';
+import { PaymentChange, paymentFromMessage, RidePaymentsFeed } from './ride-payments-feed';
 
 type DetailState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'loaded'; readonly ride: Ride }
   | { readonly kind: 'error'; readonly error: ApiError };
 
-/** Annonce du volet : clé de traduction, paramètres et, pour un changement de statut, son libellé. */
+/**
+ * Annonce du volet : clé de traduction, paramètres et, pour un changement de statut (de la course
+ * ou de son paiement), son libellé.
+ */
 interface Notice {
   readonly key: string;
   readonly params?: Record<string, string>;
@@ -100,18 +112,24 @@ const STEPS = [
  * relue quand la `version` de la course avance.
  *
  * En direct (L1-RID-04) : tant que le volet est ouvert, il suit `/topic/rides/{rideId}/status`
- * (`RIDE_STATUS_CHANGED` et `RIDE_UPDATED`, `docs/api/websocket.md`, section 3.4). Le statut, le
- * chauffeur, le véhicule, le motif d'annulation et l'historique se mettent à jour sans action de
- * l'opérateur, et un changement de statut est annoncé (zone `aria-live` polie). Règle de fusion de
- * la section 2 : l'état reçu ne remplace l'état affiché que si sa `revision` est strictement
- * supérieure ; une réponse de `getRide` suit la même règle. Un message reçu pendant la première
- * lecture l'attend, et les messages de paiement (`PAYMENT_*`) ne sont pas lus. À chaque
+ * (`RIDE_STATUS_CHANGED`, `RIDE_UPDATED` et les quatre messages du cycle du paiement
+ * `PAYMENT_AWAITED`, `PAYMENT_STATUS_CHANGED`, `PAYMENT_TIMEOUT` et `PAYMENT_RECEIVED`,
+ * `docs/api/websocket.md`, section 3.4). Le statut, le chauffeur, le véhicule, le motif
+ * d'annulation, le récapitulatif du paiement (état, montant dû, échéance et retard), la liste des
+ * paiements et l'historique se mettent à jour sans action de l'opérateur, et un changement de
+ * statut de la course ou de son paiement est annoncé (zone `aria-live` polie, une seule annonce
+ * par message). Règle de fusion de la section 2 : l'état de la course (`data.ride`, tous les
+ * types) ne remplace l'état affiché que si sa `revision` est strictement supérieure ; une réponse
+ * de `getRide` suit la même règle. Chaque paiement (`data.payment` de `PAYMENT_STATUS_CHANGED` et
+ * de `PAYMENT_RECEIVED`) suit la règle 4 par `payment.revision`, indépendamment de la course
+ * (`RidePaymentsFeed`) : un message écarté pour sa course met quand même son paiement à jour. Un
+ * message reçu pendant la première lecture l'attend. À chaque
  * abonnement (ouverture, puis chaque reconnexion), la course est relue par `getRide` pour rattraper
  * ce qui a pu être perdu (section 5). Sans direct (connexion en cours au-delà du délai toléré,
  * abonnement refusé, rôle non admis), la course est relue toutes les 30 secondes, comme « Courses »,
  * et la ligne de mode le dit. Un refus 401 ou 403, de la lecture ou de la relecture, ferme le
- * direct et efface la course de l'écran. Aucune donnée de la course n'est écrite dans la console ni
- * gardée après la fermeture du volet.
+ * direct, vide les paiements gardés et efface la course de l'écran. Aucune donnée de la course ni de
+ * ses paiements n'est écrite dans la console ni gardée après la fermeture du volet.
  */
 @Component({
   selector: 'fj-ride-detail',
@@ -153,6 +171,15 @@ export class RideDetail implements OnInit {
   private resyncDue = false;
   /** Dernier état reçu pendant la première lecture, appliqué à sa réponse. */
   private received: Ride | null = null;
+  /** Paiements de la course reçus par message, fusionnés avec la lecture de la section. */
+  protected readonly paymentsFeed = new RidePaymentsFeed();
+  /**
+   * Un `PAYMENT_TIMEOUT` de la course a été reçu : le délai d'attente du paiement est dépassé,
+   * même si la course affichée est déjà à jour (le message ne la modifie pas, section 3.4).
+   */
+  private readonly timedOut = signal(false);
+  /** Heure de la dernière vérification de l'échéance (minuteur du volet et messages). */
+  private readonly now = signal(Date.now());
   /** Abonnement au direct (messages et sessions) : `undefined` tant qu'il est fermé. */
   private liveSubscriptions: Subscription | undefined;
 
@@ -161,6 +188,8 @@ export class RideDetail implements OnInit {
   protected readonly originKey = rideOriginKey;
   protected readonly paymentMethodKey = ridePaymentMethodKey;
   protected readonly cancelledByKey = rideCancelledByKey;
+  protected readonly paymentStatusKey = ridePaymentStatusKey;
+  protected readonly paymentStatusClass = ridePaymentStatusClass;
   protected readonly placeLabel = ridePlaceLabel;
   protected readonly anonymized = isRideAnonymized;
   protected readonly driverName = rideDriverName;
@@ -278,14 +307,7 @@ export class RideDetail implements OnInit {
         this.refresh();
       }),
     );
-    subscriptions.add(
-      this.realtime.watch(topic).subscribe((message) => {
-        const ride = rideFromFleetMessage(message);
-        if (ride && ride.id === this.rideId()) {
-          this.applyPushed(ride);
-        }
-      }),
-    );
+    subscriptions.add(this.realtime.watch(topic).subscribe((message) => this.onMessage(message)));
     this.liveSubscriptions = subscriptions;
   }
 
@@ -297,36 +319,93 @@ export class RideDetail implements OnInit {
     this.liveSubscriptions?.unsubscribe();
     this.liveSubscriptions = undefined;
     this.received = null;
+    this.paymentsFeed.close();
+    this.timedOut.set(false);
   }
 
   /**
-   * Message reçu : appliqué par la règle de fusion (`revision` strictement supérieure). Pendant la
-   * première lecture, il attend sa réponse ; en échec, il est ignoré (« Réessayer » relit tout).
+   * Message de `/topic/rides/{rideId}/status` : l'état de la course (`data.ride`, règle 3) et le
+   * paiement (`data.payment`, règle 4) s'appliquent chacun selon sa règle, l'un sans l'autre. Un
+   * message d'une autre course, ou dont l'un des deux objets n'est pas celui de cette course, est
+   * ignoré en entier.
    */
-  private applyPushed(ride: Ride): void {
-    const current = this.state();
-    if (current.kind === 'loading') {
-      this.received = newerRide(this.received ?? undefined, ride);
-    } else if (current.kind === 'loaded') {
-      this.show(current.ride, ride);
-    }
-  }
-
-  /**
-   * Remplace la course affichée par `incoming` si sa `revision` est strictement supérieure ; un
-   * changement de statut est annoncé.
-   */
-  private show(shown: Ride, incoming: Ride): void {
-    if (newerRide(shown, incoming) !== incoming) {
+  private onMessage(message: RealtimeEnvelope): void {
+    const rideId = this.rideId();
+    const claimed = message.data['rideId'];
+    if (claimed !== undefined && claimed !== rideId) {
       return;
     }
-    this.state.set({ kind: 'loaded', ride: incoming });
-    if (incoming.status !== shown.status) {
-      this.announcement.set({
-        key: 'rides.detail.announce.status',
-        statusKey: rideStatusKey(incoming.status),
-      });
+    const ride = rideFromRideMessage(message);
+    // Un message de paiement sans état de course valide pour cette course est mal formé : écarté
+    // en entier, paiement compris (une course périmée, elle, reste valide et suit la règle 3).
+    if (ride === null ? message.type.startsWith('PAYMENT_') : ride.id !== rideId) {
+      return;
     }
+    // Sans le rôle de `listRidePayments`, aucun paiement n'est gardé.
+    const payment = this.auth.hasAnyRole(RIDE_PAYMENT_ROLES)
+      ? paymentFromMessage(message, rideId)
+      : null;
+    if (message.type === 'PAYMENT_TIMEOUT') {
+      this.timedOut.set(true);
+    }
+    const change = payment === null ? null : this.paymentsFeed.apply(payment, 'message');
+    const current = this.state();
+    if (current.kind === 'loading') {
+      if (ride !== null) {
+        this.received = newerRide(this.received ?? undefined, ride);
+      }
+    } else if (current.kind === 'loaded') {
+      this.show(current.ride, ride, change);
+    }
+  }
+
+  /**
+   * Remplace la course affichée par `incoming` si sa `revision` est strictement supérieure. Une
+   * seule annonce par changement : le statut de la course, sinon l'état de son paiement (de la
+   * course, sinon du paiement reçu).
+   */
+  private show(shown: Ride, incoming: Ride | null, change: PaymentChange | null = null): void {
+    const applied = incoming !== null && newerRide(shown, incoming) === incoming;
+    if (applied) {
+      this.state.set({ kind: 'loaded', ride: incoming });
+      this.now.set(Date.now());
+      if (incoming.status !== shown.status) {
+        this.announcement.set({
+          key: 'rides.detail.announce.status',
+          statusKey: rideStatusKey(incoming.status),
+        });
+        return;
+      }
+      if (incoming.paymentStatus && incoming.paymentStatus !== shown.paymentStatus) {
+        this.announcePayment(incoming.paymentStatus);
+        return;
+      }
+    }
+    if (change !== null && change.kind !== 'none' && change.from !== change.to) {
+      this.announcePayment(change.to);
+    }
+  }
+
+  private announcePayment(status: string): void {
+    this.announcement.set({
+      key: 'rides.detail.announce.paymentStatus',
+      statusKey: ridePaymentStatusKey(status),
+    });
+  }
+
+  /**
+   * Paiement en retard : course terminée sans paiement réussi dont le délai d'attente est dépassé,
+   * selon l'échéance de la course ou un `PAYMENT_TIMEOUT` reçu.
+   */
+  protected paymentOverdue(ride: Ride): boolean {
+    if (ride.status !== 'TERMINEE' || ride.paymentStatus === 'SUCCEEDED') {
+      return false;
+    }
+    if (this.timedOut()) {
+      return true;
+    }
+    const deadline = ride.mobilePaymentDeadlineAt ? Date.parse(ride.mobilePaymentDeadlineAt) : NaN;
+    return !Number.isNaN(deadline) && this.now() >= deadline;
   }
 
   private load(): void {
@@ -431,6 +510,7 @@ export class RideDetail implements OnInit {
    * (relecture d'abonnement en échec) est réessayé. Rien pendant une lecture ou onglet masqué.
    */
   private tick(): void {
+    this.now.set(Date.now());
     if (
       this.state().kind !== 'loaded' ||
       this.silentRequest ||

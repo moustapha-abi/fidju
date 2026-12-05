@@ -7,6 +7,7 @@ import {
   mergeFirstPage,
   oldestCreatedAt,
   rideFromFleetMessage,
+  rideFromRideMessage,
 } from './ride-feed';
 
 const NEWEST = ride({
@@ -45,6 +46,37 @@ describe('rideFromFleetMessage', () => {
     expect(rideFromFleetMessage(message({ ride: { ...MIDDLE, createdAt: 'hier' } }))).toBeNull();
     expect(rideFromFleetMessage(message({ revision: 3, ride: MIDDLE }))).toBeNull();
     expect(rideFromFleetMessage(message({ rideId: 'autre', ride: MIDDLE }))).toBeNull();
+  });
+});
+
+describe('rideFromRideMessage (/topic/rides/{rideId}/status)', () => {
+  const data = { rideId: MIDDLE.id, revision: MIDDLE.revision, ride: MIDDLE };
+
+  it('rend la course des deux types de statut et des quatre messages du cycle du paiement', () => {
+    for (const type of [
+      'RIDE_STATUS_CHANGED',
+      'RIDE_UPDATED',
+      'PAYMENT_AWAITED',
+      'PAYMENT_STATUS_CHANGED',
+      'PAYMENT_TIMEOUT',
+      'PAYMENT_RECEIVED',
+    ]) {
+      expect(rideFromRideMessage(message(data, type))).toEqual(MIDDLE);
+    }
+  });
+
+  it('ignore un type inconnu et applique les mêmes contrôles de cohérence', () => {
+    expect(rideFromRideMessage(message(data, 'PAYMENT_REFUNDED'))).toBeNull();
+    expect(rideFromRideMessage(message({ ...data, revision: 3 }, 'PAYMENT_TIMEOUT'))).toBeNull();
+    expect(
+      rideFromRideMessage(message({ ...data, rideId: 'autre' }, 'PAYMENT_RECEIVED')),
+    ).toBeNull();
+    expect(rideFromRideMessage(message({ ride: null }, 'PAYMENT_AWAITED'))).toBeNull();
+  });
+
+  it('les listes (/topic/fleet/rides) n’appliquent pas PAYMENT_TIMEOUT : il ne modifie pas la course', () => {
+    expect(rideFromFleetMessage(message(data, 'PAYMENT_TIMEOUT'))).toBeNull();
+    expect(rideFromFleetMessage(message(data, 'PAYMENT_RECEIVED'))).toBeNull();
   });
 });
 

@@ -33,14 +33,15 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 class ApiRoutesDeclareRolesTests {
 
     /**
-     * Routes publiques du contrat ({@code x-roles: []}), dispensées de {@code @PreAuthorize}. Vide aujourd'hui.
+     * Routes publiques du contrat ({@code x-roles: []}), dispensées de {@code @PreAuthorize} : {@code requestOtp}
+     * (ouverte sans jeton, sous la limite par adresse de {@code OtpRequestAccessFilter}).
      *
      * <p>Une entrée est un motif de chemin tel que Spring MVC l'enregistre (par exemple {@code /api/v1/tarifs}). En
      * ajouter une suppose : l'opération correspondante porte {@code x-roles: []} dans le contrat, la route est ouverte
      * explicitement dans {@code SecurityConfiguration} (sinon la règle de {@code /api/**} la ferme quand même), et la
      * pull request porte le label {@code validation-humaine}.
      */
-    static final Set<String> PUBLIC_API_ROUTES = Set.of();
+    static final Set<String> PUBLIC_API_ROUTES = Set.of("/api/v1/auth/otp/requests");
 
     private static final String API_PREFIX = "/api/";
 
@@ -66,8 +67,8 @@ class ApiRoutesDeclareRolesTests {
     }
 
     @Test
-    void publicRoutesListIsEmptyForNow() {
-        assertThat(PUBLIC_API_ROUTES).isEmpty();
+    void publicRoutesListIsRequestOtpOnly() {
+        assertThat(PUBLIC_API_ROUTES).containsExactly("/api/v1/auth/otp/requests");
     }
 
     // ---------------------------------------------------------------- la règle elle-même, sans contexte Spring

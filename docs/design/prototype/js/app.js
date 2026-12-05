@@ -14,8 +14,9 @@
   function trouve(pid) { return window.PARCOURS.filter(function (p) { return p.id === pid; })[0]; }
   function esc(s) { return ui.esc(s); }
 
-  /* Textes d'interface : fichier i18n.js (fr et wo) */
-  var LANG_FORCEE = null; /* français seul pour les écrans migrés (ADR 0057) */
+  /* Textes d'interface : fichier i18n.js. Français seul pour l'app chauffeur et le back-office (ADR 0057) ;
+     le wolof de l'app passager n'est plus tenu et reste à retirer. */
+  var LANG_FORCEE = null;
   function t(cle, vars) {
     var dico = window.I18N[LANG_FORCEE || S.lang] || {};
     var s = dico[cle];
@@ -26,7 +27,7 @@
   }
   /* Statut et heure d'une étape : valeur fixe, ou fonction de l'état (alerte ouverte depuis plusieurs étapes) */
   function valeurEtape(v) { return typeof v === 'function' ? v(S.d) : v; }
-  function ctx(etape) { LANG_FORCEE = etape && etape.app === 'chf' ? 'fr' : null; return { t: t, lang: LANG_FORCEE || S.lang, online: S.online, heure: etape && valeurEtape(etape.heure) }; }
+  function ctx(etape) { LANG_FORCEE = etape && etape.app !== 'tel' ? 'fr' : null; return { t: t, lang: LANG_FORCEE || S.lang, online: S.online, heure: etape && valeurEtape(etape.heure) }; }
   /* Effet d'une étape, d'un événement ou d'une variante : valeurs à poser, ou fonction qui modifie l'état */
   function assigne(cible, src) {
     if (typeof src === 'function') return src(cible);
@@ -132,10 +133,22 @@
     kmCorriger: function (v, d) { d.kmAvert = false; return false; },
     kmConfirmer: function (v, d) { d.kmAvert = true; return ACTS[S.step === 'km-fin' ? 'kmFinValider' : 'kmValider'](v, d); },
     helee: function (v, d) { d.heleeDest = null; },
+    /* Refus d'une proposition : le délai écoulé n'est pas un refus */
+    refuser: function (v, d) { d.expiree = false; },
     heleeDest: function (v, d) { d.heleeDest = v; },
     terminer: function () {},
     /* Encaissement en espèces : la course du service passe à PAYEE, mode espèces, avec le montant
        déclaré ; les compteurs, le récapitulatif et la remise se recalculent à partir du service. */
+    /* Paiement Wave confirmé (notification du serveur de Wave) : la course du service passe à PAYEE,
+       mode Wave, à son montant dû ; elle compte dans les courses du jour, pas dans la remise. */
+    payerWave: function (v, d) {
+      var du = duCourse(d);
+      d.montantPaye = null; d.modeFinal = 'wave';
+      d.service = d.service || [];
+      var r = ui.course(d, d.courseId);
+      if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
+      r.du = du; r.recu = du; r.mode = 'wave'; r.statut = 'PAYEE'; r.motif = null;
+    },
     encaisser: function (v, d) {
       var du = duCourse(d), m = du - (d.ecart ? 100 : 0);
       d.montantPaye = m; d.modeFinal = 'especes';
@@ -148,7 +161,6 @@
     },
     ecart: function (v, d) { d.ecart = true; d.motif = null; return false; },
     motif: function (v, d) { d.motif = +v; return false; },
-    optionB: function (v, d) { d.optionB = true; },
     fermerService: function (v, d) { if (!S.online) d.file = (d.file || 0) + 1; },
     deconnecter: function () {},
     viaDispatch: function (v, d) { d.viaDispatch = true; },
@@ -186,7 +198,8 @@
       var e = trouve(S.pid).etapes[S.step];
       var vr = e.variantes[+el.getAttribute('data-variante')];
       assigne(S.d, vr.set);
-      if (vr.net === false) S.online = false;
+      if (vr.act) ACTS[vr.act](vr.v, S.d);
+      if (vr.net === false) S.online = false; else if (vr.net === true) S.online = true;
       return va(vr.go);
     }
     if (el.hasAttribute('data-evt')) {
@@ -248,8 +261,8 @@
     return '<div class="page-accueil">' +
       '<header class="pa-tete"><div class="pa-titre"><span class="marque">FIDJU</span><div><h1>Prototype cliquable des parcours</h1><p>Lot 0 · story L0-05 · Africa Blue Interaction · version du 23 octobre 2026</p></div></div>' +
       '<span class="pa-etat">' + ic('info', 18) + 'À valider par écrit par le product owner</span></header>' +
-      '<section class="pa-intro"><p>Les cinq écrans de référence de <code>docs/conception/maquettes.md</code> sont déclinés pour les sept parcours clés de la section 2 du dossier de conception, cas d\'erreur compris. Chaque parcours se joue au clic, dans des cadres aux dimensions réelles : téléphone 390 × 844, tablette paysage 1180 × 820, back-office 1280 × 800. Le panneau de droite donne le statut de course, les événements système à déclencher, les cas d\'erreur et la bascule réseau.</p>' +
-      '<ul class="pa-reperes"><li>' + ic('langue', 18) + 'Bascule FR · WO sur les apps passager et chauffeur ; textes wolof à relire par un locuteur natif</li><li>' + ic('carte', 18) + 'Plan schématique de Ziguinchor, non à l\'échelle</li><li>' + ic('cadenas', 18) + 'Données fictives uniquement (noms « DÉMO », numéros 77 000 00 xx, plaques DEMO-ZG-xx)</li></ul></section>' +
+      '<section class="pa-intro"><p>Les cinq écrans de référence de <code>docs/conception/maquettes.md</code> sont déclinés pour les sept parcours clés de la section 2 du dossier de conception, cas d\'erreur compris. Chaque parcours se joue au clic, dans des cadres aux dimensions réelles : téléphone du passager 390 × 844, téléphone du chauffeur en portrait 360 × 800 (les écrans d\'encaissement et d\'alerte sont encore en tablette paysage 1180 × 820), back-office 1280 × 800. Le panneau de droite donne le statut de course, les événements système à déclencher, les cas d\'erreur et la bascule réseau.</p>' +
+      '<ul class="pa-reperes"><li>' + ic('langue', 18) + 'Français seul (ADR 0057) ; le retrait des textes wolof de l\'app passager du prototype reste à faire</li><li>' + ic('carte', 18) + 'Plan schématique de Ziguinchor, non à l\'échelle</li><li>' + ic('cadenas', 18) + 'Données fictives uniquement (noms « DÉMO », numéros 77 000 00 xx, plaques DEMO-ZG-xx)</li></ul></section>' +
       '<h2 class="pa-h2">Les sept parcours clés</h2><div class="grille-parcours">' + cartes + '</div>' +
       '<h2 class="pa-h2">Couverture des cinq écrans de référence</h2>' + matrice +
       '<p class="pa-pied">Les décisions appliquées sont celles de <code>docs/decisions/</code> (0007 tarif unique, 0009 paiement après la course, 0010 connexion du chauffeur, 0011 positions hors service, 0012 remise de caisse automatique, 0013 fonctions ajoutées au lot 1). Les points ouverts sont listés dans <code>docs/design/README.md</code>.</p>' +
@@ -270,7 +283,7 @@
 
     var appareil = '<div class="echelle" id="echelle" data-w="' + app.w + '" data-h="' + app.h + '">' +
       (e.app === 'bo' ? '<div class="navigateur"><span class="nav-pts"><i></i><i></i><i></i></span><span class="nav-url">' + ic('cadenas', 14) + 'backoffice.fidju · prototype</span></div>' : '') +
-      '<div class="appareil app-' + e.app + (S.lang === 'wo' && e.app !== 'bo' && e.app !== 'chf' ? ' wo' : '') + '" lang="' + (e.app === 'bo' || e.app === 'chf' ? 'fr' : S.lang) + '" style="width:' + app.w + 'px;height:' + app.h + 'px">' + html +
+      '<div class="appareil app-' + e.app + (S.lang === 'wo' && e.app === 'tel' ? ' wo' : '') + '" lang="' + (e.app === 'tel' ? S.lang : 'fr') + '" style="width:' + app.w + 'px;height:' + app.h + 'px">' + html +
       '<div class="toast" role="status" aria-live="polite"></div></div></div>';
 
     var finCarte = fin ? '<div class="fin-voile"><div class="fin-carte">' + '<span class="icone-ronde vert">' + ic('valide', 30) + '</span><h2>Parcours ' + p.num + ' terminé</h2><p>' + p.titre + ' : joué de bout en bout.</p>' +
@@ -304,7 +317,7 @@
       (variantes ? '<div class="pn-bloc"><h3>Cas à tester ici</h3>' + variantes + '</div>' : '') +
       '<div class="pn-bloc pn-reglages"><h3>Simulation</h3>' +
       '<button type="button" class="interrupteur' + (S.online ? ' on' : '') + '" data-net role="switch" aria-checked="' + S.online + '">' + ic(S.online ? 'reseau' : 'horsreseau', 18) + '<span>Réseau mobile : <b>' + (S.online ? 'connecté' : 'coupé') + '</b></span><i></i></button>' +
-      (e.app === 'chf' ? '<p class="pn-aide">Français seul (ADR 0057).</p>' : e.app !== 'bo' ? '<div class="pn-langue"><span>Langue de l\'app</span>' + ui.langue(c) + '</div>' + (S.lang === 'wo' ? '<p class="pn-wo">' + ic('info', 16) + 'Wolof : textes proposés, à relire par un locuteur natif.</p>' : '') : '<p class="pn-aide">Back-office en français uniquement.</p>') +
+      (e.app === 'chf' || e.app === 'tab' ? '<p class="pn-aide">Français seul (ADR 0057).</p>' : e.app !== 'bo' ? '<div class="pn-langue"><span>Langue de l\'app</span>' + ui.langue(c) + '</div>' + (S.lang === 'wo' ? '<p class="pn-wo">' + ic('info', 16) + 'Wolof : textes proposés, à relire par un locuteur natif.</p>' : '') : '<p class="pn-aide">Back-office en français uniquement.</p>') +
       '</div>' +
       '<div class="pn-bloc"><h3>Chemin principal</h3>' + cheminHtml + '</div>' +
       '</aside>';
