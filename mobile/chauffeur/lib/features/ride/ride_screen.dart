@@ -108,6 +108,7 @@ class _RideScreenState extends ConsumerState<RideScreen> {
         );
       case RidePhase.queued:
         if (ride == null) return scaffold(body: const SizedBox.shrink());
+        final String? readFailure = queuedReadFailureText(l10n, state.failure);
         // Rien n'a été accepté : le statut reste celui du cœur, le texte dit la suite.
         return scaffold(
           body: Column(
@@ -121,11 +122,11 @@ class _RideScreenState extends ConsumerState<RideScreen> {
                 title: action == RideAction.start ? l10n.rideQueuedStartTitle : l10n.rideQueuedArriveTitle,
                 text: action == RideAction.start ? l10n.rideQueuedStartText : l10n.rideQueuedArriveText,
                 // Une lecture qui a échoué pendant l'attente n'est qu'une indication :
-                // l'attente, elle, reste affichée.
-                extra: state.failure == null
-                    ? l10n.rideQueuedKeepOn
-                    : '${failureText(l10n, state.failure)}\n${l10n.rideQueuedKeepOn}',
-                traceId: state.traceId,
+                // l'attente, elle, reste affichée. Sa référence de support n'est
+                // montrée qu'avec son libellé.
+                failure: readFailure,
+                traceId: readFailure == null ? null : state.traceId,
+                extra: l10n.rideQueuedKeepOn,
               ),
             ],
           ),
@@ -151,7 +152,7 @@ class _RideScreenState extends ConsumerState<RideScreen> {
               _RideBlock(ride: ride, showEta: !state.offline, showCard: false),
               const SizedBox(height: FidjuSpacing.xl),
               _Notice(
-                icon: Icons.info_outline,
+                icon: Icons.error_outline,
                 title: l10n.rideExpiredTitle,
                 text: expiredStart ? l10n.rideExpiredStartText : l10n.rideExpiredArriveText,
               ),
@@ -203,6 +204,21 @@ String failureText(AppLocalizations l10n, RideFailure? failure) => switch (failu
   RideFailure.refused => l10n.rideFailureRefused,
   // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ».
   RideFailure.unexpected || null => l10n.rideFailureUnexpected,
+};
+
+/// Libellé d'un échec de lecture survenu pendant qu'une action attend son envoi,
+/// ou `null` quand il ne doit pas s'afficher.
+///
+/// Seuls `network` et `unexpected` disent la vérité sous « sera envoyée au retour
+/// du réseau » : la course n'a pas pu être relue, rien de plus. Tout autre échec
+/// (transition invalide, introuvable, accès refusé, session…) contredirait ce texte
+/// ou affirmerait un état que l'attente n'a pas tranché ; le choix prudent est de
+/// ne rien afficher de lui : l'attente reste, la clé reste suivie, et « Actualiser »
+/// ou le résultat tardif de l'action tranchera.
+String? queuedReadFailureText(AppLocalizations l10n, RideFailure? failure) => switch (failure) {
+  RideFailure.network => l10n.rideFailureNetworkQueued,
+  RideFailure.unexpected => l10n.rideFailureUnexpected,
+  _ => null,
 };
 
 /// Pastille de statut, puis carte du lieu ou de la consigne.
@@ -350,22 +366,29 @@ class _DarkCard extends StatelessWidget {
   );
 }
 
-/// Message d'état sur le panneau noir : pictogramme, titre, texte, consigne et
-/// référence du support. Texte blanc et pictogramme jaune (contrastes AA sur noir).
+/// Message d'état sur le panneau noir : pictogramme, titre, texte, libellé d'échec
+/// de lecture, référence du support, puis consigne en dernier. Texte blanc et
+/// pictogramme jaune (contrastes AA sur noir).
 class _Notice extends StatelessWidget {
   const _Notice({
     required this.icon,
     required this.title,
     required this.text,
-    this.extra,
+    this.failure,
     this.traceId,
+    this.extra,
   });
 
   final IconData icon;
   final String title;
   final String text;
-  final String? extra;
+
+  /// Libellé d'un échec de lecture, plus appuyé que le texte.
+  final String? failure;
   final String? traceId;
+
+  /// Consigne, toujours en dernier.
+  final String? extra;
 
   @override
   Widget build(BuildContext context) {
@@ -391,12 +414,12 @@ class _Notice extends StatelessWidget {
           textAlign: TextAlign.center,
           style: theme.bodyLarge!.copyWith(color: FidjuColors.white),
         ),
-        if (extra != null) ...<Widget>[
+        if (failure != null) ...<Widget>[
           const SizedBox(height: FidjuSpacing.lg),
           Text(
-            extra!,
+            failure!,
             textAlign: TextAlign.center,
-            style: theme.bodyMedium!.copyWith(color: FidjuColors.gray200, fontWeight: FontWeight.w600),
+            style: theme.bodyMedium!.copyWith(color: FidjuColors.white, fontWeight: FontWeight.w600),
           ),
         ],
         if (traceId != null) ...<Widget>[
@@ -405,6 +428,14 @@ class _Notice extends StatelessWidget {
             l10n.rideTrace(traceId!),
             textAlign: TextAlign.center,
             style: theme.bodySmall!.copyWith(color: FidjuColors.gray200),
+          ),
+        ],
+        if (extra != null) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.lg),
+          Text(
+            extra!,
+            textAlign: TextAlign.center,
+            style: theme.bodyMedium!.copyWith(color: FidjuColors.gray200, fontWeight: FontWeight.w600),
           ),
         ],
       ],

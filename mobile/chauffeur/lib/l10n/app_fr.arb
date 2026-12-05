@@ -520,15 +520,15 @@
   "@rideUncertainStartText": {
     "description": "Texte de l’état incertain après « Démarrer la course »."
   },
-  "rideExpiredTitle": "Action non envoyée",
+  "rideExpiredTitle": "Action non prise en compte",
   "@rideExpiredTitle": {
-    "description": "Titre quand l’action enregistrée sur le téléphone a quitté la file sans être envoyée."
+    "description": "Titre quand l’action enregistrée sur le téléphone a quitté la file sans résultat : elle a pu ne pas partir, ou partir sans réponse vue."
   },
-  "rideExpiredArriveText": "L’arrivée enregistrée sur le téléphone n’a pas été envoyée : la course est toujours « Vers le passager ». Touchez « Je suis arrivé » pour la refaire.",
+  "rideExpiredArriveText": "L’arrivée enregistrée sur le téléphone n’a pas été prise en compte : la course est toujours « Vers le passager ». Touchez « Je suis arrivé » pour la refaire.",
   "@rideExpiredArriveText": {
     "description": "Texte quand l’arrivée gardée a été supprimée de la file : n’affirme ni renvoi ni changement de statut."
   },
-  "rideExpiredStartText": "Le départ enregistré sur le téléphone n’a pas été envoyé : la course n’a pas démarré. Touchez « Démarrer la course » pour le refaire.",
+  "rideExpiredStartText": "Le départ enregistré sur le téléphone n’a pas été pris en compte : la course n’a pas démarré. Touchez « Démarrer la course » pour le refaire.",
   "@rideExpiredStartText": {
     "description": "Texte quand le départ gardé a été supprimé de la file : n’affirme ni renvoi ni changement de statut."
   },
@@ -539,6 +539,10 @@
   "rideFailureNetwork": "Pas de réseau : la course n’a pas pu être lue. Touchez « Actualiser ».",
   "@rideFailureNetwork": {
     "description": "Échec de lecture faute de réseau."
+  },
+  "rideFailureNetworkQueued": "La course n’a pas pu être relue. Touchez « Actualiser ».",
+  "@rideFailureNetworkQueued": {
+    "description": "Échec de lecture faute de réseau pendant qu’une action attend déjà son envoi : ne répète pas « Pas de réseau », déjà dit par le texte de l’attente."
   },
   "rideFailureNotFound": "Cette course est introuvable ou ne vous est pas attribuée.",
   "@rideFailureNotFound": {

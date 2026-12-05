@@ -211,4 +211,54 @@ void main() {
     gateway.loadGate!.complete();
     await tester.pumpAndSettle();
   }, skip: !capture);
+
+  testWidgets('capture arrivee non prise en compte', (tester) async {
+    final FakeRideGateway gateway = queuedGateway();
+    await pumpRide(tester, gateway, boundaryKey: boundary);
+    await tester.tap(button(fr.rideArrive));
+    await tester.pumpAndSettle();
+    // L'action quitte la file sans résultat : « Actualiser » le constate.
+    gateway.pending = null;
+    await tester.tap(button(fr.rideRefresh));
+    await tester.pumpAndSettle();
+    await shoot(tester, '16-arrivee-non-prise-en-compte');
+  }, skip: !capture);
+
+  testWidgets('capture depart non pris en compte', (tester) async {
+    final FakeRideGateway gateway = queuedGateway(status: RideStatus.onSite, key: 'k2');
+    await pumpRide(tester, gateway, boundaryKey: boundary);
+    await tester.tap(button(fr.rideStart));
+    await tester.pumpAndSettle();
+    gateway.pending = null;
+    await tester.tap(button(fr.rideRefresh));
+    await tester.pumpAndSettle();
+    await shoot(tester, '17-depart-non-pris-en-compte');
+  }, skip: !capture);
+
+  testWidgets('capture arrivee en file avec echec de lecture', (tester) async {
+    final FakeRideGateway gateway = queuedGateway();
+    await pumpRide(tester, gateway, boundaryKey: boundary);
+    await tester.tap(button(fr.rideArrive));
+    await tester.pumpAndSettle();
+    // Un premier échec du cœur porte la référence du support ; la relecture
+    // suivante, illisible, garde cette référence avec son libellé « unexpected ».
+    gateway.loadError = const ApiProblem(status: 503, traceId: 'DEMO-TRACE-0042');
+    await tester.tap(button(fr.rideRefresh));
+    await tester.pumpAndSettle();
+    gateway.loadError = StateError('illisible');
+    await tester.tap(button(fr.rideRefresh));
+    await tester.pumpAndSettle();
+    await shoot(tester, '18-arrivee-en-file-echec-de-lecture');
+  }, skip: !capture);
+
+  testWidgets('capture depart en file avec echec de lecture', (tester) async {
+    final FakeRideGateway gateway = queuedGateway(status: RideStatus.onSite, key: 'k2');
+    await pumpRide(tester, gateway, boundaryKey: boundary);
+    await tester.tap(button(fr.rideStart));
+    await tester.pumpAndSettle();
+    gateway.loadError = StateError('illisible');
+    await tester.tap(button(fr.rideRefresh));
+    await tester.pumpAndSettle();
+    await shoot(tester, '19-depart-en-file-echec-de-lecture');
+  }, skip: !capture);
 }

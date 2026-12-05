@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
+import 'package:chauffeur/features/ride/ride_screen.dart';
 import 'package:chauffeur/features/ride/ride_state.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -123,7 +124,7 @@ void main() {
       expectVisibleWithoutScrolling(tester, button(fr.rideRefresh));
     });
 
-    testWidgets('action disparue de la file sans résultat : « non envoyée », le geste est de nouveau possible', (tester) async {
+    testWidgets('action disparue de la file sans résultat : « non prise en compte », le geste est de nouveau possible', (tester) async {
       final FakeRideGateway gateway = FakeRideGateway()
         ..answer = (RideAction _) => const RideActionQueued('k1');
       await pumpRide(tester, gateway);
@@ -137,6 +138,9 @@ void main() {
 
       expect(find.text(fr.rideExpiredTitle), findsOneWidget);
       expect(find.text(fr.rideExpiredArriveText), findsOneWidget);
+      // Pictogramme d'alerte, pas d'information : l'action n'a pas abouti.
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.byIcon(Icons.info_outline), findsNothing);
       expect(find.text(fr.rideQueuedArriveTitle), findsNothing);
       expect(find.text(fr.rideOfflineBanner), findsNothing);
       // Jamais présenté comme un succès : la course reste « Vers le passager ».
@@ -343,18 +347,82 @@ void main() {
       expect(button(fr.rideStart), findsOneWidget);
     });
 
-    testWidgets('lecture refusée par le cœur pendant l’attente : l’attente reste, avec l’indication', (tester) async {
+    testWidgets('lecture refusée par le cœur pendant l’attente : l’attente reste, sans libellé contradictoire', (tester) async {
       final FakeRideGateway gateway = FakeRideGateway()
         ..pending = const PendingRideAction(action: RideAction.arrive, idempotencyKey: 'k1');
       await pumpRide(tester, gateway);
-      gateway.loadError = const ApiProblem(status: 503);
+      gateway.loadError = const ApiProblem(status: 503, traceId: 'T-503');
 
       await tester.tap(button(fr.rideRefresh));
       await tester.pumpAndSettle();
 
       expect(find.text(fr.rideQueuedArriveTitle), findsOneWidget);
-      expect(find.textContaining(fr.rideFailureRefused), findsOneWidget);
+      expect(find.text(fr.rideQueuedKeepOn), findsOneWidget);
+      // Ni libellé d'échec ni sa référence de support sous « sera envoyée au retour ».
+      expect(find.textContaining(fr.rideFailureRefused), findsNothing);
+      expect(find.text(fr.rideTrace('T-503')), findsNothing);
       expect(button(fr.rideArrive), findsNothing);
+    });
+
+    testWidgets('transition invalide ou introuvable pendant l’attente : aucun libellé d’échec', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway()
+        ..pending = const PendingRideAction(action: RideAction.arrive, idempotencyKey: 'k1');
+      await pumpRide(tester, gateway);
+
+      for (final (int status, String code, String label) in <(int, String, String)>[
+        (409, 'INVALID_RIDE_TRANSITION', fr.rideFailureInvalidTransition),
+        (404, 'RESOURCE_NOT_FOUND', fr.rideFailureNotFound),
+        (403, 'FORBIDDEN', fr.rideFailureForbidden),
+        (401, 'UNAUTHENTICATED', fr.rideFailureSessionRequired),
+      ]) {
+        gateway.loadError = ApiProblem(status: status, code: code);
+        await tester.tap(button(fr.rideRefresh));
+        await tester.pumpAndSettle();
+
+        expect(find.text(fr.rideQueuedArriveTitle), findsOneWidget);
+        expect(find.text(label), findsNothing);
+        expect(find.text(fr.rideQueuedKeepOn), findsOneWidget);
+      }
+    });
+
+    testWidgets('lecture illisible pendant l’attente : texte, libellé d’échec, consigne, dans cet ordre', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway()
+        ..pending = const PendingRideAction(action: RideAction.arrive, idempotencyKey: 'k1');
+      await pumpRide(tester, gateway);
+      gateway.loadError = StateError('illisible');
+
+      await tester.tap(button(fr.rideRefresh));
+      await tester.pumpAndSettle();
+
+      final Finder text = find.text(fr.rideQueuedArriveText);
+      final Finder failure = find.text(fr.rideFailureUnexpected);
+      final Finder keepOn = find.text(fr.rideQueuedKeepOn);
+      expect(text, findsOneWidget);
+      expect(failure, findsOneWidget);
+      expect(keepOn, findsOneWidget);
+      expect(tester.getTopLeft(text).dy, lessThan(tester.getTopLeft(failure).dy));
+      expect(tester.getTopLeft(failure).dy, lessThan(tester.getTopLeft(keepOn).dy));
+      // Le libellé est un paragraphe à part : plus appuyé que la consigne.
+      final TextStyle failureStyle = tester.widget<Text>(failure).style!;
+      expect(failureStyle.color, FidjuColors.white);
+      expect(failureStyle.fontWeight, FontWeight.w600);
+    });
+
+    test('libellé d’échec en file : seuls network et unexpected s’affichent', () {
+      for (final RideFailure failure in RideFailure.values) {
+        final String? label = queuedReadFailureText(fr, failure);
+        switch (failure) {
+          case RideFailure.network:
+            expect(label, fr.rideFailureNetworkQueued);
+            // Ne répète pas « Pas de réseau », déjà dit par le texte de l'attente.
+            expect(label, isNot(contains('Pas de réseau')));
+          case RideFailure.unexpected:
+            expect(label, fr.rideFailureUnexpected);
+          default:
+            expect(label, isNull, reason: '$failure');
+        }
+      }
+      expect(queuedReadFailureText(fr, null), isNull);
     });
   });
 }

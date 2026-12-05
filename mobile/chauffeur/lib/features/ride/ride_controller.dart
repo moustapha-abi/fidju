@@ -124,6 +124,13 @@ class RideController extends Notifier<RideState> {
 
   /// Vrai si plus aucune action de la course [rideId] n'est en file. File
   /// illisible : faux, l'attente est gardée.
+  ///
+  /// `pendingKeyFor` (file d'envoi) rend `null` hors session ouverte, exactement
+  /// comme pour une file vide : sans session, la clé paraît donc « partie ». C'est
+  /// sans risque : sans session, la lecture de la course échoue aussi (401, donc
+  /// `RideFailure.sessionRequired`) et [_load] n'atteint jamais [_expireWaiting],
+  /// appelée seulement après une lecture réussie. La phase `expired` ne peut pas
+  /// naître d'une session absente.
   Future<bool> _leftQueue(String rideId) async {
     try {
       return await _gateway.pendingAction(rideId) == null;
@@ -142,6 +149,7 @@ class RideController extends Notifier<RideState> {
     if (state.phase != RidePhase.queued || action == null || ride == null) return;
     if (ride.status != _statusBefore(action)) return;
     _stopWatching();
+    // `offline: false` garde l'état réseau de la dernière lecture : elle vient de réussir.
     state = state.copyWith(phase: RidePhase.expired, offline: false, clearFailure: true);
   }
 

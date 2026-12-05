@@ -775,6 +775,21 @@ void main() {
       expect(state().offline, isFalse);
     });
 
+    test('attente née hors réseau, clé disparue, lecture réussie : « Hors réseau » retiré', () async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));
+      await controller().arrive();
+      expect(state().phase, RidePhase.queued);
+      expect(state().offline, isTrue);
+
+      gateway.pending = null;
+      await controller().reload();
+
+      // La lecture a réussi pour arriver là : le réseau est revenu.
+      expect(state().phase, RidePhase.expired);
+      expect(state().offline, isFalse);
+      expect(state().failure, isNull);
+    });
+
     test('clé disparue et course avancée : réglée par la course, pas d’avertissement', () async {
       await openWith(FakeRideGateway()..pending = pendingArrive());
 
