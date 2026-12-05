@@ -3942,7 +3942,8 @@ paths:
         section « Vue du chauffeur : identifiant du compte passager masqué ») ; il en va de même de
         l'objet `Ride` rendu au chauffeur par toutes les autres opérations et par les messages
         WebSocket. Pour le passager, `cancellation.cancelledBy.userId` vaut `null` quel que soit
-        l'auteur de l'annulation (ADR 0076, décision 3).
+        l'auteur de l'annulation (même règle que l'ADR 0076, décision 3, déjà appliquée par le
+        cœur).
 
         **Course anonymisée** (ADR 0063, depuis 3.12.0) : `200` avec la course sous la forme décrite
         dans `Ride` (« Course anonymisée »), pour les mêmes rôles et avec les mêmes règles d'accès :
@@ -4220,7 +4221,8 @@ paths:
         chauffeur : identifiant du compte passager masqué »).
 
         Pour le passager, `actor.userId` vaut `null` dans tous les événements, quel que soit
-        l'auteur ; `role` reste rendu (ADR 0076, décision 3).
+        l'auteur ; `role` reste rendu (même règle que l'ADR 0076, décision 3, déjà appliquée par
+        le cœur).
 
         **Course anonymisée** (ADR 0063, décisions 12 et 15 ; depuis 3.12.0) : les événements
         restent tous rendus, avec leurs statuts, auteurs et heures ; `position` et `reason` valent
@@ -6171,10 +6173,11 @@ components:
             passager (`role` `PASSENGER`) : ADR 0069, depuis 3.15.0 (section « Vue du chauffeur :
             identifiant du compte passager masqué » de la description générale).
 
-            Dans la vue du passager (`RIDE_STATUS_CHANGED` de `docs/api/websocket.md`, section 3.4,
-            `actor.userId` de `listRideEvents`, `cancellation.cancelledBy.userId` de `getRide` et
-            des autres opérations qui lui rendent l'objet `Ride`), écrit à `null` quel que soit le
-            rôle de l'auteur ; `role` reste rendu (ADR 0076, décision 3). `recordedBy.userId` rendu
+            Dans la vue du passager, écrit à `null` quel que soit le rôle de l'auteur ; `role` reste
+            rendu : `RIDE_STATUS_CHANGED` de `docs/api/websocket.md`, section 3.4 (ADR 0076,
+            décision 3) ; `actor.userId` de `listRideEvents` et `cancellation.cancelledBy.userId` de
+            `getRide` et des autres opérations qui lui rendent l'objet `Ride` (même règle, déjà
+            appliquée par le cœur). `recordedBy.userId` rendu
             au passager par `getPayment` et `listRidePayments` n'est pas concerné (question ouverte,
             ADR 0076).
         role:
