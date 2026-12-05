@@ -158,17 +158,14 @@ void main() {
       await pumpService(tester, FakeShiftGateway());
       await goToChecklist(tester);
 
-      await tester.tap(find.text(fr.serviceCheckTiresAndBrakes));
-      await tester.pump();
+      await tapPoint(tester, fr.serviceCheckTiresAndBrakes);
       expect(find.text(fr.serviceChecklistReason(1)), findsOneWidget);
-      await tester.tap(find.text(fr.serviceCheckLightsAndHorn));
-      await tester.tap(find.text(fr.serviceCheckCleanCabin));
-      await tester.pump();
+      await tapPoint(tester, fr.serviceCheckLightsAndHorn);
+      await tapPoint(tester, fr.serviceCheckCleanCabin);
       expect(find.text(fr.serviceChecklistReason(3)), findsOneWidget);
       expect(textButton(tester, fr.serviceChecklistOk).onPressed, isNull);
 
-      await tester.tap(find.text(fr.serviceCheckPhoneMounted));
-      await tester.pump();
+      await tapPoint(tester, fr.serviceCheckPhoneMounted);
       expect(find.text(fr.serviceChecklistComplete), findsOneWidget);
       expect(textButton(tester, fr.serviceChecklistOk).onPressed, isNotNull);
     });
@@ -211,8 +208,7 @@ void main() {
         find.bySemanticsLabel(fr.serviceCheckLabelNotVerified(fr.serviceCheckCleanCabin)),
         findsOneWidget,
       );
-      await tester.tap(find.text(fr.serviceCheckCleanCabin));
-      await tester.pump();
+      await tapPoint(tester, fr.serviceCheckCleanCabin);
       expect(
         find.bySemanticsLabel(fr.serviceCheckLabelVerified(fr.serviceCheckCleanCabin)),
         findsOneWidget,

@@ -152,6 +152,15 @@ Future<void> typeKm(WidgetTester tester, String digits) async {
   }
 }
 
+/// Fait défiler jusqu'au point [label] du contrôle (le corps défile au-dessus du
+/// bloc d'actions) puis le touche.
+Future<void> tapPoint(WidgetTester tester, String label) async {
+  final Finder tile = find.text(label);
+  await tester.ensureVisible(tile);
+  await tester.tap(tile);
+  await tester.pump();
+}
+
 /// Touche chacun des quatre points du contrôle.
 Future<void> tapAllChecklistPoints(WidgetTester tester, AppLocalizations l10n) async {
   for (final String label in <String>[

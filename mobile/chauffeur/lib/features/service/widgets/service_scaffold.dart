@@ -7,6 +7,9 @@ import '../../../l10n/generated/app_localizations.dart';
 /// noir avec le logo et le véhicule, puis panneau à coins supérieurs arrondis qui
 /// porte le contenu défilant et, collées en bas, les actions.
 ///
+/// Part maximale de la hauteur du panneau réservée au bloc d'actions.
+const double _actionsMaxShare = 0.55;
+
 /// Le contenu défile (texte agrandi, petit écran) ; les actions restent visibles.
 class ServiceScaffold extends StatelessWidget {
   const ServiceScaffold({
@@ -103,39 +106,50 @@ class ServiceScaffold extends StatelessWidget {
               ),
               child: SafeArea(
                 top: false,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(
-                          FidjuSpacing.lg,
-                          FidjuSpacing.xl,
-                          FidjuSpacing.lg,
-                          FidjuSpacing.sm,
+                child: LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints constraints) {
+                    // Les actions ne prennent jamais plus d'une part du panneau : au-delà
+                    // (texte à 200 %, petit écran) elles défilent à leur tour, et le
+                    // corps garde de quoi défiler au-dessus d'elles sans être recouvert.
+                    final double actionsMaxHeight = constraints.maxHeight * _actionsMaxShare;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(
+                              FidjuSpacing.lg,
+                              FidjuSpacing.xl,
+                              FidjuSpacing.lg,
+                              FidjuSpacing.sm,
+                            ),
+                            child: body,
+                          ),
                         ),
-                        child: body,
-                      ),
-                    ),
-                    if (actions.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          FidjuSpacing.lg,
-                          FidjuSpacing.sm,
-                          FidjuSpacing.lg,
-                          FidjuSpacing.lg,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: <Widget>[
-                            for (int i = 0; i < actions.length; i++) ...<Widget>[
-                              if (i > 0) const SizedBox(height: FidjuSpacing.sm),
-                              actions[i],
-                            ],
-                          ],
-                        ),
-                      ),
-                  ],
+                        if (actions.isNotEmpty)
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxHeight: actionsMaxHeight),
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(
+                                FidjuSpacing.lg,
+                                FidjuSpacing.sm,
+                                FidjuSpacing.lg,
+                                FidjuSpacing.lg,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: <Widget>[
+                                  for (int i = 0; i < actions.length; i++) ...<Widget>[
+                                    if (i > 0) const SizedBox(height: FidjuSpacing.sm),
+                                    actions[i],
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
