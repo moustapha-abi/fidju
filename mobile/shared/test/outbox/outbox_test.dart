@@ -112,6 +112,58 @@ void main() {
       expect(outcomes.single.result, isA<Sent>());
     });
 
+    test('panne passagère du renouvellement du jeton pendant enqueue : Queued, une seule action, attente enregistrée', () async {
+      h.users.refreshUnavailable = true;
+      final EnqueueResult result = await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+
+      expect(result, isA<Queued>());
+      final List<OutboxEntry> stored = await rows();
+      expect(stored, hasLength(1));
+      expect(stored.single.attempts, 1);
+      expect(stored.single.lastErrorCode, 'TOKEN_REFRESH_UNAVAILABLE');
+      expect(h.requests, isEmpty, reason: 'rien n’est parti sans jeton');
+      expect(h.processor.isPaused, isFalse, reason: 'ce n’est pas une session expirée');
+
+      // Attente croissante : rien avant 10 s, puis envoi avec la même clé.
+      final String key = stored.single.idempotencyKey;
+      h.now = h.now.add(const Duration(seconds: 5));
+      await h.repository.process();
+      expect(h.requests, isEmpty);
+      h.users.refreshUnavailable = false;
+      h.online();
+      h.now = h.now.add(const Duration(seconds: 6));
+      final List<OutboxOutcome> outcomes = await h.repository.process();
+      expect(outcomes.single.idempotencyKey, key);
+      expect(outcomes.single.result, isA<Sent>());
+      expect(h.requests.single.key, key);
+      expect(await rows(), isEmpty);
+    });
+
+    test('panne passagère du renouvellement pendant un renvoi : action gardée, même clé, attente doublée', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      final String key = (await rows()).single.idempotencyKey;
+
+      h.users.refreshUnavailable = true;
+      h.now = h.now.add(const Duration(seconds: 11));
+      expect(await h.repository.process(), isEmpty);
+      final List<OutboxEntry> stored = await rows();
+      expect(stored, hasLength(1));
+      expect(stored.single.idempotencyKey, key);
+      expect(stored.single.attempts, 2);
+      expect(stored.single.lastErrorCode, 'TOKEN_REFRESH_UNAVAILABLE');
+
+      // Seconde attente : 20 s. À +15 s, pas de nouvelle tentative.
+      h.now = h.now.add(const Duration(seconds: 15));
+      await h.repository.process();
+      expect((await rows()).single.attempts, 2);
+
+      h.users.refreshUnavailable = false;
+      h.online();
+      final List<OutboxOutcome> outcomes = await h.repository.process(force: true);
+      expect(outcomes.single.idempotencyKey, key);
+      expect(outcomes.single.result, isA<Sent>());
+    });
+
     test('401 : pause, action gardée, envoi repris après resume', () async {
       h.reply = (SeenRequest _) => problem(401, 'UNAUTHENTICATED');
       await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});

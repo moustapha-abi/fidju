@@ -44,6 +44,9 @@ class FakeUsers implements CurrentUserSource, AccessTokenSource {
   /// de compte pendant l'acquisition du jeton.
   String? switchOnSend;
 
+  /// Si vrai, le renouvellement du jeton est en panne passagère (Keycloak 503).
+  bool refreshUnavailable = false;
+
   @override
   Future<String?> currentUserId() async => userId;
 
@@ -52,6 +55,7 @@ class FakeUsers implements CurrentUserSource, AccessTokenSource {
   Future<T> runAs<T>(String expected, Future<T> Function() send) async {
     if (switchOnSend != null) userId = switchOnSend;
     if (userId != expected) throw const OutboxUserChanged();
+    if (refreshUnavailable) throw const TokenRefreshUnavailable();
     return send();
   }
 

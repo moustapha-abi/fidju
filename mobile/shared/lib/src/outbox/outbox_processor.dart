@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import '../api/api_client.dart';
 import '../api/api_problem.dart';
+import '../session/keycloak.dart' show TokenRefreshUnavailable;
 import 'outbox_database.dart';
 import 'outbox_store.dart';
 import 'outbox_types.dart';
@@ -139,6 +140,11 @@ class OutboxProcessor {
       }
     } on NetworkUnavailable {
       await _keep(entry, 'NETWORK', _backoff(entry.attempts + 1));
+      return null;
+    } on TokenRefreshUnavailable {
+      // Renouvellement du jeton momentanément impossible (Keycloak 503) : ce
+      // n'est pas un refus de session. Action conservée, attente croissante.
+      await _keep(entry, 'TOKEN_REFRESH_UNAVAILABLE', _backoff(entry.attempts + 1));
       return null;
     } on OutboxUserChanged {
       // Rien n'est parti : l'action reste en file, intacte, et le cycle s'arrête.
