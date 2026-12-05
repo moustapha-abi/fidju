@@ -1,9 +1,10 @@
 package sn.fidju.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.awaitility.Awaitility.await;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -26,7 +27,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.annotation.DirtiesContext.ClassMode;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.account.LoginCode;
-import sn.fidju.account.OtpSendException;
+import sn.fidju.account.OtpRequestCreated;
 import sn.fidju.account.OtpService;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
@@ -34,9 +35,10 @@ import sn.fidju.shared.PhoneNumber;
 /**
  * Adaptateur {@code SmsOtpSender} de la SPI {@code OtpSender} avec le service de codes du module Comptes : politique
  * d'envoi des SMS réels (ADR 0062, décision 4) devant la demande de code. Un fournisseur « réel » (ici une passerelle de
- * test qui garde les codes) est actif, donc la liste fermée et le plafond s'appliquent. Une demande
- * refusée ne crée aucun code, lève la même exception qu'un échec du fournisseur et n'écrit ni le code ni le numéro en
- * clair dans un journal.
+ * test qui garde les codes) est actif, donc la liste fermée et le plafond s'appliquent. L'envoi est asynchrone (ADR 0076,
+ * décision 1) : la politique est demandée à l'envoi, hors du fil de la demande, et son refus ne change rien à ce que
+ * l'appelant reçoit ; la demande est enregistrée comme n'importe quelle autre, rien n'est envoyé, et le refus est
+ * journalisé sans le code ni le numéro en clair.
  *
  * <p>Le compteur du plafond vit dans le bean de la politique : le contexte est recréé après chaque test
  * ({@code @DirtiesContext}) pour que chaque test parte d'un compteur vide, quel que soit leur ordre.
@@ -79,27 +81,25 @@ class OtpSmsSendPolicyIntegrationTests {
     }
 
     @Test
-    void unlistedNumberIsRefusedWithoutAnyCodeAndWithTheProviderFailureError(CapturedOutput output) {
-        Throwable thrown = catchThrowable(() -> otp.request(UNLISTED, Language.FR));
+    void unlistedNumberGetsTheSameReturnAndNothingIsSent(CapturedOutput output) {
+        OtpRequestCreated created = otp.request(UNLISTED, Language.FR);
 
-        // Même exception, même message qu'une panne du fournisseur.
-        assertThat(thrown)
-                .isInstanceOf(OtpSendException.class)
-                .hasMessage(OtpSendException.MESSAGE)
-                .hasCauseInstanceOf(SmsDeliveryException.class);
+        // La demande est enregistrée comme une autre : rien ne distingue un numéro hors de la liste fermée.
+        assertThat(created).isNotNull();
+        assertThat(count("otp_requests", UNLISTED)).isEqualTo(1);
+        assertThat(count("otp_phone_states", UNLISTED)).isEqualTo(1);
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(output.getAll()).contains("numéro hors liste"));
         assertThat(sms.sent()).isEmpty();
-        assertThat(count("otp_requests", UNLISTED)).isZero();
-        assertThat(count("otp_phone_states", UNLISTED)).isZero();
-        assertThat(output.getAll())
-                .contains("numéro hors liste")
-                .doesNotContain(UNLISTED)
-                .doesNotContain("770000499");
+        // ADR 0062, décision 4 : au plus les deux derniers chiffres ; ni le numéro, ni son préfixe masqué.
+        assertThat(output.getAll()).doesNotContain(UNLISTED).doesNotContain("770000499").doesNotContain("+22177");
     }
 
     @Test
     void listedNumberUnderTheCapReceivesACodeAndNoLogShowsTheCodeOrTheNumber(CapturedOutput output) {
         otp.request(LISTED, Language.FR);
 
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(sms.sent()).hasSize(1));
         assertThat(sms.sent()).singleElement().satisfies(sent -> {
             assertThat(sent.recipient().value()).isEqualTo(LISTED);
             assertThat(output.getAll()).doesNotContain(sent.digits()).doesNotContain(LISTED);
@@ -108,35 +108,38 @@ class OtpSmsSendPolicyIntegrationTests {
     }
 
     @Test
-    void capReachedRefusesTheRequestAndKeepsThePreviousCodeActive(CapturedOutput output) {
+    void capReachedSendsNothingMoreAndTheCallerSeesNoDifference(CapturedOutput output) {
         otp.request(LISTED, Language.FR);
         otp.request(OTHER_LISTED, Language.FR);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(sms.sent()).hasSize(2));
         String lastCode = sms.lastCode();
 
-        Throwable thrown = catchThrowable(() -> otp.request(LISTED, Language.FR));
+        OtpRequestCreated created = otp.request(LISTED, Language.FR);
 
-        assertThat(thrown).isInstanceOf(OtpSendException.class);
+        assertThat(created).isNotNull();
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(output.getAll()).contains("plafond quotidien atteint"));
         assertThat(sms.sent()).hasSize(2);
-        // La demande refusée n'a rien remplacé : le code précédent du numéro reste le seul actif.
-        assertThat(jdbc.queryForObject(
-                        "SELECT count(*) FROM fidju.otp_requests WHERE phone_number = ? AND superseded_at IS NULL",
-                        Integer.class,
-                        LISTED))
-                .isEqualTo(1);
-        assertThat(output.getAll()).contains("plafond quotidien atteint").doesNotContain(lastCode);
+        // La demande refusée à l'envoi est enregistrée comme les autres (elle a remplacé la précédente).
+        assertThat(count("otp_requests", LISTED)).isEqualTo(2);
+        assertThat(output.getAll()).doesNotContain(lastCode);
     }
 
     @Test
     void capIsResetAtMidnightInDakar() {
         otp.request(LISTED, Language.FR);
         otp.request(OTHER_LISTED, Language.FR);
-        assertThat(catchThrowable(() -> otp.request(LISTED, Language.FR))).isInstanceOf(OtpSendException.class);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(sms.sent()).hasSize(2));
+        otp.request(LISTED, Language.FR);
+        // Le plafond est atteint : la troisième demande, enregistrée, n'envoie rien.
+        await().during(Duration.ofMillis(300)).atMost(Duration.ofSeconds(5)).untilAsserted(
+                () -> assertThat(sms.sent()).hasSize(2));
 
         // Le lendemain à 00:00:00 en UTC, c'est-à-dire à Dakar (UTC+0) : le compteur repart de zéro.
         clock.set(java.time.Instant.parse("2026-10-31T00:00:00Z"));
         otp.request(LISTED, Language.FR);
 
-        assertThat(sms.sent()).hasSize(3);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(sms.sent()).hasSize(3));
     }
 
     private int count(String table, String phone) {

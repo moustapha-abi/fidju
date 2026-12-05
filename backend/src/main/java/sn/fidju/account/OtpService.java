@@ -47,16 +47,26 @@ import sn.fidju.shared.PhoneNumber;
  * l'acquisition de ce verrou : une attente du verrou ne fait ni accepter un code expiré ni antidater une demande.
  *
  * <p><b>Transactions</b> : un refus ({@link OtpException}) valide quand même la transaction, pour que l'essai
- * erroné et le blocage soient enregistrés. Un échec de la passerelle SMS l'annule, quelle que soit l'exception
- * levée, contrôlée comme non contrôlée ({@code rollbackFor = Exception.class} : par défaut, Spring validerait la
- * transaction sur une exception contrôlée) : la demande n'est pas enregistrée, la précédente reste active et
- * vérifiable, l'état du numéro (essais, blocage) est inchangé, et l'exception de la passerelle remonte à l'appelant
- * (enveloppée dans une {@link java.lang.reflect.UndeclaredThrowableException} par le proxy si elle est contrôlée).
+ * erroné et le blocage soient enregistrés. Toute autre exception l'annule, contrôlée comme non contrôlée ({@code
+ * rollbackFor = Exception.class}) : la demande n'est pas enregistrée et rien n'est envoyé.
+ *
+ * <p><b>Envoi asynchrone</b> (ADR 0076, décision 1) : le service ne parle jamais au fournisseur SMS. Il enregistre la
+ * demande, calcule la réponse ({@link OtpRequestCreated} : horodatages relevés ici, avant tout envoi) et demande à
+ * {@link OtpSendDispatcher#enqueueAfterCommit} de mettre l'envoi en file <b>après la validation</b> de la transaction
+ * (annulée, rien ne part ; appel direct, pas d'événement). L'échec du fournisseur, le refus de la politique d'envoi et
+ * un envoi abandonné (file pleine) ne changent donc jamais la réponse ni l'état du numéro : {@code 202} signifie « envoi
+ * demandé », pour un passager comme pour un numéro du personnel.
  *
  * <p><b>Journaux</b> : jamais le code ni son empreinte ; le numéro seulement masqué.
  *
- * <p>Hors de cette partie (partie 3) : création du compte Keycloak et jetons, routes HTTP, idempotence, limites par
- * adresse IP et globale, demande enregistrée sans SMS pour un numéro de chauffeur ou du back-office.
+ * <p><b>Numéro de chauffeur ou du back-office</b> (ADR 0010) : la demande est enregistrée comme une vraie (code
+ * généré et haché, essais, expiration, délai avant renvoi, remplacement, blocage) mais aucun SMS ne part ; la limite
+ * globale de SMS la compte comme un envoi, pour que rien ne révèle le rôle du numéro.
+ *
+ * <p>Limite globale de SMS : {@link OtpSmsBudget}, paramètres {@code global-sms-*} ({@link OtpProperties}).
+ *
+ * <p>Hors du service : la route {@code requestOtp}, son idempotence et la limite par adresse IP (contrôleur et
+ * sécurité) ; la création du compte Keycloak et les jetons de {@code verifyOtp} (partie 3).
  */
 @Service
 @Transactional(rollbackFor = Exception.class, noRollbackFor = OtpException.class)
@@ -72,7 +82,9 @@ public class OtpService {
     private final IdGenerator ids;
     private final Clock clock;
     private final OtpProperties properties;
-    private final OtpSender sender;
+    private final OtpSendDispatcher dispatcher;
+    private final StaffUserRepository staff;
+    private final OtpSmsBudget smsBudget;
     private final OtpCodes codes = new OtpCodes(new SecureRandom());
 
     OtpService(
@@ -81,24 +93,35 @@ public class OtpService {
             IdGenerator ids,
             Clock clock,
             OtpProperties properties,
-            OtpSender sender) {
+            OtpSendDispatcher dispatcher,
+            StaffUserRepository staff,
+            OtpSmsBudget smsBudget) {
         this.requests = requests;
         this.states = states;
         this.ids = ids;
         this.clock = clock;
         this.properties = properties;
-        this.sender = sender;
+        this.dispatcher = dispatcher;
+        this.staff = staff;
+        this.smsBudget = smsBudget;
     }
 
     /**
-     * Génère un code pour le numéro, en garde l'empreinte et l'envoie par SMS.
+     * Propriétés qui manquent à la route {@code requestOtp} (noms complets) : limite globale de SMS et temps de réponse
+     * minimal ; vide si tout est configuré. La route reste fermée tant que la liste n'est pas vide.
+     */
+    public List<String> missingLimitSettings() {
+        return properties.missingRouteSettings();
+    }
+
+    /**
+     * Génère un code pour le numéro, en garde l'empreinte et demande son envoi par SMS (asynchrone, après la validation
+     * de la transaction : voir la description de la classe).
      *
      * @param phoneNumber numéro au format {@code PhoneNumber} du contrat
      * @param language langue du SMS, {@code null} si l'app ne l'a pas précisée
      * @throws OtpException {@code VALIDATION_ERROR}, {@code OTP_LOCKED}, {@code RATE_LIMITED},
      *     {@code OTP_RESEND_TOO_SOON}
-     * @throws OtpSendException si la politique d'envoi refuse le numéro (liste fermée, plafond quotidien) : aucun
-     *     code n'est créé et l'erreur est celle d'un échec du fournisseur
      */
     public OtpRequestCreated request(String phoneNumber, Language language) {
         PhoneNumber phone = parsePhoneNumber(phoneNumber);
@@ -111,9 +134,16 @@ public class OtpService {
         rejectIfLocked(state, now);
         rejectIfTooManyRequests(phone, now);
         rejectIfTooSoon(phone, now);
-        // Politique d'envoi des SMS réels (liste fermée, plafond quotidien : ADR 0062, décision 4) : avant tout code. Un
-        // refus lève la même exception qu'un échec du fournisseur et annule la transaction, donc aucun code n'est créé.
-        sender.authorize(phone);
+        // Limite globale de SMS de la plateforme (contrat, tag account) : après les refus propres au numéro. Comptée
+        // aussi pour un numéro de chauffeur ou du back-office, dont aucun SMS ne part : l'épuisement de la limite ne doit
+        // pas révéler le rôle du numéro.
+        smsBudget.tryAcquire().ifPresent(remaining -> {
+            throw OtpException.retryLater(
+                    OtpErrorCode.RATE_LIMITED, "Trop de demandes de code : réessayer plus tard.", remaining);
+        });
+        // Numéro de chauffeur ou du back-office (ADR 0010) : la demande est enregistrée comme une vraie, sans SMS. La
+        // lecture se fait pour tout numéro, au même endroit, pour que le travail ne dépende pas du résultat.
+        boolean smsRecipient = !staff.staffPhoneNumberExists(phone);
 
         requests.supersedeActive(phone.value(), now);
         String code = codes.newCode(properties.codeLength());
@@ -128,12 +158,20 @@ public class OtpService {
                 truncate(now.plus(properties.validity())));
         requests.saveAndFlush(created);
 
-        sender.sendLoginCode(phone, new LoginCode(code), language);
-        log.info("Code de connexion émis pour {} (demande {}).", phone.masked(), created.getId());
-
+        // Réponse et horodatages calculés ICI, avant tout envoi : l'envoi (ADR 0076, décision 1) n'a lieu qu'après la
+        // validation de la transaction, hors du fil de la requête, et ne change jamais la réponse.
         Instant resendAvailableAt =
                 properties.resendDelay() == null ? now : truncate(now.plus(properties.resendDelay()));
-        return new OtpRequestCreated(created.getId(), created.expiresAt(), resendAvailableAt);
+        OtpRequestCreated response = new OtpRequestCreated(created.getId(), created.expiresAt(), resendAvailableAt);
+
+        // Même chemin pour tout numéro (travail vide à l'envoi pour le personnel). Mise en file après la validation de la
+        // transaction (appel direct, jamais un événement : le code ne doit pas entrer au registre des publications) ;
+        // transaction annulée, rien ne part.
+        dispatcher.enqueueAfterCommit(
+                new OtpSendDispatcher.Task(created.getId(), phone, new LoginCode(code), language, smsRecipient));
+        // Identifiant de la demande seul : un numéro masqué révèle le préfixe d'opérateur (ADR 0062, décision 4).
+        log.info("Code de connexion généré (demande {}) ; envoi demandé.", created.getId());
+        return response;
     }
 
     /**
