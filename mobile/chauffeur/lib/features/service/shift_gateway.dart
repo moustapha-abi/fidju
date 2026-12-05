@@ -29,7 +29,17 @@ final class ShiftRefused extends OpenShiftResult {
 /// le téléphone et renvoyée avec sa clé d'idempotence. **Le service n'est pas
 /// ouvert** tant que le cœur ne l'a pas accepté.
 final class ShiftQueued extends OpenShiftResult {
-  const ShiftQueued();
+  const ShiftQueued([this.idempotencyKey]);
+
+  /// Clé de l'action gardée : seul son résultat concerne l'ouverture en attente.
+  final String? idempotencyKey;
+}
+
+/// L'état est inconnu : la réponse est illisible ou une erreur interne a eu lieu,
+/// l'ouverture a pu être envoyée ou mise en file. Ni « ouvert » ni « refusé » :
+/// seule une relecture du service tranche.
+final class ShiftUnknown extends OpenShiftResult {
+  const ShiftUnknown();
 }
 
 /// Accès de l'écran de service au cœur. Remplaçable en test
@@ -46,9 +56,9 @@ abstract interface class ShiftGateway {
     required DateTime occurredAt,
   });
 
-  /// Résultats d'une ouverture restée en file, rendus quand le cœur répond
-  /// (retour du réseau).
-  Stream<OpenShiftResult> get queuedOutcomes;
+  /// Résultat de l'ouverture restée en file sous [idempotencyKey], rendu quand
+  /// le cœur répond (retour du réseau). Le résultat d'une autre action est ignoré.
+  Stream<OpenShiftResult> queuedOutcomes(String idempotencyKey);
 }
 
 /// Réponse du cœur qui n'a pas la forme du contrat : l'app n'en déduit rien.
@@ -166,24 +176,24 @@ class ApiShiftGateway implements ShiftGateway {
       Sent(:final ApiResponse response) => _opened(response),
       Rejected(:final ApiProblem problem) =>
         ShiftRefused(failureFromProblem(problem), traceId: problem.traceId),
-      Queued() => const ShiftQueued(),
+      Queued(:final String? idempotencyKey) => ShiftQueued(idempotencyKey),
     };
   }
 
-  /// `201` sans service lisible : on n'affirme pas que le service est ouvert.
+  /// `201` sans service lisible : ni ouvert ni refusé, l'état est inconnu.
   OpenShiftResult _opened(ApiResponse response) {
     final Shift? shift = Shift.tryParse(response.json);
-    return shift == null ? const ShiftRefused(ServiceFailure.unexpected) : ShiftOpened(shift);
+    return shift == null ? const ShiftUnknown() : ShiftOpened(shift);
   }
 
   @override
-  Stream<OpenShiftResult> get queuedOutcomes async* {
+  Stream<OpenShiftResult> queuedOutcomes(String idempotencyKey) async* {
     await for (final OutboxOutcome outcome in _transport.outcomes) {
+      // Seul le résultat de cette ouverture compte, jamais celui d'une autre action.
+      if (outcome.idempotencyKey != idempotencyKey) continue;
       switch (outcome.result) {
         case Sent(:final ApiResponse response):
-          // Seule une réponse qui est un service ouvert nous concerne.
-          final Shift? shift = Shift.tryParse(response.json);
-          if (shift != null) yield ShiftOpened(shift);
+          yield _opened(response);
         case Rejected(:final ApiProblem problem):
           yield ShiftRefused(failureFromProblem(problem), traceId: problem.traceId);
         case Queued():

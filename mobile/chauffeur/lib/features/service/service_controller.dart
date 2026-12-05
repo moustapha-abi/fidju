@@ -22,11 +22,13 @@ class ServiceController extends Notifier<ServiceState> {
   /// Relevé confirmé par « C'est bien ça » : l'avertissement n'est pas reposé.
   bool _highReadingConfirmed = false;
 
+  /// Suit le résultat de l'ouverture restée en file, et d'elle seule.
+  StreamSubscription<OpenShiftResult>? _queuedWatch;
+
   @override
   ServiceState build() {
-    final ShiftGateway gateway = ref.watch(shiftGatewayProvider);
-    final StreamSubscription<OpenShiftResult> queued = gateway.queuedOutcomes.listen(_onQueuedOutcome);
-    ref.onDispose(() => unawaited(queued.cancel()));
+    ref.watch(shiftGatewayProvider);
+    ref.onDispose(() => unawaited(_queuedWatch?.cancel()));
     unawaited(_load());
     return const ServiceState();
   }
@@ -132,6 +134,24 @@ class ServiceController extends Notifier<ServiceState> {
   void confirmChecklist() {
     if (state.phase != ServicePhase.checklist || !state.allChecked) return;
     state = state.copyWith(phase: ServicePhase.odometer, clearFailure: true);
+    unawaited(_refreshReading());
+  }
+
+  /// Relit le dernier relevé à l'entrée de la saisie : il a pu changer depuis le
+  /// démarrage (correction au back-office). Un échec garde la valeur connue.
+  Future<void> _refreshReading() async {
+    try {
+      final ServiceContext fresh = await _gateway.loadContext();
+      if (!ref.mounted) return;
+      final Shift? open = fresh.openShift;
+      if (open != null) {
+        state = state.copyWith(phase: ServicePhase.available, shift: open, context: fresh);
+      } else if (state.phase == ServicePhase.odometer || state.phase == ServicePhase.odometerWarning) {
+        state = state.copyWith(context: fresh, contextUnavailable: false);
+      }
+    } on Object {
+      // Rien de nouveau : le relevé connu au démarrage reste affiché.
+    }
   }
 
   /// Ajoute un chiffre au relevé saisi.
@@ -198,8 +218,8 @@ class ServiceController extends Notifier<ServiceState> {
       result = await _gateway.openShift(startOdometerKm: km, occurredAt: ref.read(serviceClockProvider)());
     } on Object {
       if (!ref.mounted) return;
-      // Erreur interne : on n'affirme ni l'ouverture ni son enregistrement.
-      state = state.copyWith(phase: ServicePhase.refused, failure: ServiceFailure.unexpected);
+      // Erreur interne : l'ouverture a pu être mise en file, on n'affirme rien.
+      state = state.copyWith(phase: ServicePhase.uncertain, clearFailure: true);
       return;
     }
     if (!ref.mounted) return;
@@ -209,6 +229,8 @@ class ServiceController extends Notifier<ServiceState> {
   void _onQueuedOutcome(OpenShiftResult result) {
     // Seule une ouverture restée en file attend un résultat tardif.
     if (state.phase != ServicePhase.queued) return;
+    unawaited(_queuedWatch?.cancel());
+    _queuedWatch = null;
     _apply(result);
   }
 
@@ -216,8 +238,14 @@ class ServiceController extends Notifier<ServiceState> {
     switch (result) {
       case ShiftOpened(:final Shift shift):
         state = state.copyWith(phase: ServicePhase.available, shift: shift, clearFailure: true);
-      case ShiftQueued():
+      case ShiftQueued(:final String? idempotencyKey):
         state = state.copyWith(phase: ServicePhase.queued, clearFailure: true);
+        unawaited(_queuedWatch?.cancel());
+        _queuedWatch = idempotencyKey == null
+            ? null
+            : _gateway.queuedOutcomes(idempotencyKey).listen(_onQueuedOutcome);
+      case ShiftUnknown():
+        state = state.copyWith(phase: ServicePhase.uncertain, clearFailure: true);
       case ShiftRefused(:final ServiceFailure failure, :final String? traceId):
         // Un relevé trop bas se corrige sur la saisie ; les autres refus ont leur écran.
         state = state.copyWith(

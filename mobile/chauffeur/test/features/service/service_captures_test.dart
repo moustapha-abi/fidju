@@ -177,7 +177,7 @@ void main() {
   }, skip: !capture);
 
   testWidgets('capture ouverture en file sans reseau', (tester) async {
-    final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued());
+    final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('k1'));
     await pumpService(tester, gateway, boundaryKey: boundary);
     await toOdometer(tester);
     await typeKm(tester, '12486');
@@ -217,5 +217,20 @@ void main() {
     await toOdometer(tester);
     await typeKm(tester, '12486');
     await shoot(tester, '15-kilometrage-texte-130');
+  }, skip: !capture);
+
+  testWidgets('capture etat incertain', (tester) async {
+    final FakeShiftGateway gateway = FakeShiftGateway()..openError = StateError('panne');
+    await pumpService(tester, gateway, boundaryKey: boundary);
+    await toOdometer(tester);
+    await typeKm(tester, '12486');
+    await tester.tap(button(fr.serviceOdometerValidate));
+    await tester.pumpAndSettle();
+    await shoot(tester, '16-etat-incertain');
+  }, skip: !capture);
+
+  testWidgets('capture lecture impossible', (tester) async {
+    await pumpService(tester, FakeShiftGateway()..loadError = StateError('illisible'), boundaryKey: boundary);
+    await shoot(tester, '17-lecture-impossible');
   }, skip: !capture);
 }

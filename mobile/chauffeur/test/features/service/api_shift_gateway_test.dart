@@ -172,13 +172,12 @@ void main() {
       expect((result as ShiftOpened).shift.vehicle.fleetNumber, '02');
     });
 
-    test('201 sans service lisible : rien n\'est affirmé', () async {
+    test('201 sans service lisible : état inconnu, ni ouvert ni refusé', () async {
       transport.enqueueResult = Sent(ok(201, <String, Object?>{'id': 'x'}));
 
       final OpenShiftResult result = await gateway.openShift(startOdometerKm: 1, occurredAt: at);
 
-      expect(result, isA<ShiftRefused>());
-      expect((result as ShiftRefused).failure, ServiceFailure.unexpected);
+      expect(result, isA<ShiftUnknown>());
     });
 
     test('refus 422 ODOMETER_INVALID : relevé trop bas, avec la trace', () async {
@@ -193,12 +192,13 @@ void main() {
       expect(result.traceId, 'trace-7');
     });
 
-    test('coupure : l\'ouverture est gardée dans la file, jamais ouverte', () async {
-      transport.enqueueResult = const Queued();
+    test('coupure : l\'ouverture est gardée dans la file avec sa clé, jamais ouverte', () async {
+      transport.enqueueResult = const Queued(idempotencyKey: 'k-ouv');
 
       final OpenShiftResult result = await gateway.openShift(startOdometerKm: 12486, occurredAt: at);
 
       expect(result, isA<ShiftQueued>());
+      expect((result as ShiftQueued).idempotencyKey, 'k-ouv');
     });
 
     test('aucune session : rien n\'est enregistré, reconnexion demandée', () async {
@@ -233,23 +233,41 @@ void main() {
   });
 
   group('queuedOutcomes', () {
-    test('une réponse qui est un service ouvert devient « ouvert »', () async {
-      final Future<OpenShiftResult> first = gateway.queuedOutcomes.first;
+    test('la réponse de l\'ouverture (même clé) devient « ouvert »', () async {
+      final Future<OpenShiftResult> first = gateway.queuedOutcomes('k1').first;
       await pumpEventQueue();
       transport.outcomeController.add(OutboxOutcome('k1', Sent(ok(201, shiftJson()))));
 
       expect(await first, isA<ShiftOpened>());
     });
 
-    test('un refus définitif devient un refus ; une autre réponse est ignorée', () async {
-      final Future<List<OpenShiftResult>> results = gateway.queuedOutcomes.take(1).toList();
+    test('le refus de l\'ouverture est retenu', () async {
+      final Future<OpenShiftResult> first = gateway.queuedOutcomes('k1').first;
       await pumpEventQueue();
       transport.outcomeController
-        ..add(OutboxOutcome('k0', Sent(ok(200, <String, Object?>{'autre': true}))))
-        ..add(OutboxOutcome('k2', const Rejected(ApiProblem(status: 409, code: 'VEHICLE_IN_SHIFT'))));
+          .add(OutboxOutcome('k1', const Rejected(ApiProblem(status: 409, code: 'VEHICLE_IN_SHIFT'))));
 
-      final List<OpenShiftResult> received = await results;
-      expect((received.single as ShiftRefused).failure, ServiceFailure.vehicleInShift);
+      expect((await first as ShiftRefused).failure, ServiceFailure.vehicleInShift);
+    });
+
+    test('le refus ou la réponse d\'une autre action est ignoré', () async {
+      final Future<List<OpenShiftResult>> got = gateway.queuedOutcomes('k1').take(1).toList();
+      await pumpEventQueue();
+      transport.outcomeController
+        ..add(OutboxOutcome('k-autre', const Rejected(ApiProblem(status: 422, code: 'ODOMETER_INVALID'))))
+        ..add(OutboxOutcome('k-autre2', Sent(ok(201, shiftJson()))))
+        ..add(OutboxOutcome('k1', const Rejected(ApiProblem(status: 409, code: 'SHIFT_ALREADY_OPEN'))));
+
+      final List<OpenShiftResult> received = await got;
+      expect((received.single as ShiftRefused).failure, ServiceFailure.shiftAlreadyOpen);
+    });
+
+    test('réponse illisible de l\'ouverture : état inconnu', () async {
+      final Future<OpenShiftResult> first = gateway.queuedOutcomes('k1').first;
+      await pumpEventQueue();
+      transport.outcomeController.add(OutboxOutcome('k1', Sent(ok(201, <String, Object?>{'x': 1}))));
+
+      expect(await first, isA<ShiftUnknown>());
     });
   });
 

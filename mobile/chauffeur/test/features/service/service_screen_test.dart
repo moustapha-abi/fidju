@@ -99,9 +99,18 @@ void main() {
       expect(find.text(fr.serviceTrace('trace-42')), findsOneWidget);
 
       gateway.loadError = null;
-      await tester.tap(button(fr.serviceRetry));
+      await tester.tap(button(fr.serviceRefresh));
       await tester.pumpAndSettle();
       expect(find.text(fr.serviceOffDutyTitle), findsOneWidget);
+    });
+
+    testWidgets('échec de lecture générique : texte de lecture, jamais « refusé », « Actualiser » seul', (tester) async {
+      await pumpService(tester, FakeShiftGateway()..loadError = StateError('illisible'));
+
+      expect(find.text(fr.serviceLoadFailedText), findsOneWidget);
+      expect(find.textContaining('refus'), findsNothing);
+      expect(button(fr.serviceRefresh), findsOneWidget);
+      expect(button(fr.serviceRetry), findsNothing);
     });
 
     testWidgets('service déjà ouvert : « Disponible » d\'emblée', (tester) async {
@@ -194,13 +203,13 @@ void main() {
       await goToChecklist(tester);
 
       expect(
-        find.bySemanticsLabel('${fr.serviceCheckCleanCabin}, ${fr.serviceCheckNotVerified}'),
+        find.bySemanticsLabel(fr.serviceCheckLabelNotVerified(fr.serviceCheckCleanCabin)),
         findsOneWidget,
       );
       await tester.tap(find.text(fr.serviceCheckCleanCabin));
       await tester.pump();
       expect(
-        find.bySemanticsLabel('${fr.serviceCheckCleanCabin}, ${fr.serviceCheckVerified}'),
+        find.bySemanticsLabel(fr.serviceCheckLabelVerified(fr.serviceCheckCleanCabin)),
         findsOneWidget,
       );
       handle.dispose();
@@ -344,7 +353,7 @@ void main() {
 
   group('sans réseau et erreurs du cœur', () {
     testWidgets('échec réseau : « enregistrée sur le téléphone », jamais « Disponible »', (tester) async {
-      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued());
+      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('k1'));
       await pumpService(tester, gateway);
       await goToOdometer(tester);
       await typeKm(tester, '12486');
@@ -360,7 +369,7 @@ void main() {
     });
 
     testWidgets('ouverture en file puis acceptée : « Disponible » apparaît seulement alors', (tester) async {
-      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued());
+      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('k1'));
       await pumpService(tester, gateway);
       await goToOdometer(tester);
       await typeKm(tester, '12486');
@@ -368,7 +377,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(fr.serviceAvailableTitle), findsNothing);
 
-      gateway.queued.add(ShiftOpened(demoShift()));
+      gateway.emit('k1', ShiftOpened(demoShift()));
       await tester.pumpAndSettle();
 
       expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
@@ -425,6 +434,29 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(fr.serviceOffDutyTitle), findsOneWidget);
+      expect(gateway.openedWith, hasLength(1));
+    });
+
+    testWidgets('erreur interne à l\'envoi : état incertain, « Actualiser » sans « Réessayer »', (tester) async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..openError = StateError('panne');
+      await pumpService(tester, gateway);
+      await goToOdometer(tester);
+      await typeKm(tester, '12486');
+
+      await tester.tap(button(fr.serviceOdometerValidate));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.serviceUncertainTitle), findsOneWidget);
+      expect(find.text(fr.serviceUncertainText), findsOneWidget);
+      expect(find.text(fr.serviceAvailableTitle), findsNothing);
+      expect(find.text(fr.serviceRefusedTitle), findsNothing);
+      expect(button(fr.serviceRetry), findsNothing);
+
+      gateway.openError = null;
+      gateway.context = ServiceContext(openShift: demoShift());
+      await tester.tap(button(fr.serviceRefresh));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
       expect(gateway.openedWith, hasLength(1));
     });
 

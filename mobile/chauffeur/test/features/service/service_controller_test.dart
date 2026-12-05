@@ -314,7 +314,7 @@ void main() {
     });
 
     test('échec réseau : ouverture seulement enregistrée, jamais « Disponible »', () async {
-      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued());
+      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('k1'));
       final ProviderContainer c = await started(gateway);
       reachOdometer(c);
       await enter(c, '12486');
@@ -326,26 +326,26 @@ void main() {
     });
 
     test('ouverture en file puis acceptée au retour du réseau : « Disponible »', () async {
-      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued());
+      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('k1'));
       final ProviderContainer c = await started(gateway);
       reachOdometer(c);
       await enter(c, '12486');
       await controllerOf(c).validateOdometer();
 
-      gateway.queued.add(ShiftOpened(demoShift()));
+      gateway.emit('k1', ShiftOpened(demoShift()));
       await pumpEventQueue();
 
       expect(stateOf(c).phase, ServicePhase.available);
     });
 
     test('ouverture en file puis refusée : le refus est affiché, pas « Disponible »', () async {
-      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued());
+      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('k1'));
       final ProviderContainer c = await started(gateway);
       reachOdometer(c);
       await enter(c, '12486');
       await controllerOf(c).validateOdometer();
 
-      gateway.queued.add(const ShiftRefused(ServiceFailure.vehicleInShift, traceId: 't-9'));
+      gateway.emit('k1', const ShiftRefused(ServiceFailure.vehicleInShift, traceId: 't-9'));
       await pumpEventQueue();
 
       expect(stateOf(c).phase, ServicePhase.refused);
@@ -357,14 +357,14 @@ void main() {
       final FakeShiftGateway gateway = FakeShiftGateway();
       final ProviderContainer c = await started(gateway);
 
-      gateway.queued.add(ShiftOpened(demoShift()));
+      gateway.emit('k1', ShiftOpened(demoShift()));
       await pumpEventQueue();
 
       expect(stateOf(c).phase, ServicePhase.offDuty);
     });
 
     test('en attente, « Actualiser » retrouve le service si le cœur l\'a ouvert', () async {
-      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued());
+      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('k1'));
       final ProviderContainer c = await started(gateway);
       reachOdometer(c);
       await enter(c, '12486');
@@ -379,7 +379,7 @@ void main() {
     });
 
     test('en attente, une lecture impossible laisse l\'ouverture en attente', () async {
-      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued());
+      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('k1'));
       final ProviderContainer c = await started(gateway);
       reachOdometer(c);
       await enter(c, '12486');
@@ -411,7 +411,7 @@ void main() {
       expect(stateOf(c).failure, isNull);
     });
 
-    test('erreur interne de l\'accès au cœur : rien n\'est affirmé', () async {
+    test('erreur interne de l\'accès au cœur : état incertain, ni ouvert ni refusé', () async {
       final FakeShiftGateway gateway = FakeShiftGateway()..openError = StateError('panne');
       final ProviderContainer c = await started(gateway);
       reachOdometer(c);
@@ -419,8 +419,8 @@ void main() {
 
       await controllerOf(c).validateOdometer();
 
-      expect(stateOf(c).phase, ServicePhase.refused);
-      expect(stateOf(c).failure, ServiceFailure.unexpected);
+      expect(stateOf(c).phase, ServicePhase.uncertain);
+      expect(stateOf(c).failure, isNull);
       expect(stateOf(c).shift, isNull);
     });
 
@@ -437,6 +437,86 @@ void main() {
       expect(stateOf(c).phase, ServicePhase.offDuty);
       expect(stateOf(c).odometerDigits, isEmpty);
       expect(stateOf(c).failure, isNull);
+    });
+  });
+
+  group('résultats tardifs et état incertain', () {
+    Future<(FakeShiftGateway, ProviderContainer)> queuedOpening() async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('cle-ouverture'));
+      final ProviderContainer c = await started(gateway);
+      reachOdometer(c);
+      await enter(c, '12486');
+      await controllerOf(c).validateOdometer();
+      expect(stateOf(c).phase, ServicePhase.queued);
+      return (gateway, c);
+    }
+
+    test('le refus d\'une autre action est ignoré : l\'ouverture reste en attente', () async {
+      final (FakeShiftGateway gateway, ProviderContainer c) = await queuedOpening();
+
+      gateway.emit('cle-autre-action', const ShiftRefused(ServiceFailure.refused));
+      gateway.emit('cle-autre-action', ShiftOpened(demoShift()));
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.queued);
+    });
+
+    test('le refus de l\'ouverture elle-même est retenu', () async {
+      final (FakeShiftGateway gateway, ProviderContainer c) = await queuedOpening();
+
+      gateway.emit('cle-ouverture', const ShiftRefused(ServiceFailure.vehicleInShift));
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.refused);
+    });
+
+    test('réponse illisible : état incertain, « Actualiser » relit le service', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftUnknown());
+      final ProviderContainer c = await started(gateway);
+      reachOdometer(c);
+      await enter(c, '12486');
+
+      await controllerOf(c).validateOdometer();
+      expect(stateOf(c).phase, ServicePhase.uncertain);
+      expect(stateOf(c).shift, isNull);
+
+      gateway.context = ServiceContext(openShift: demoShift());
+      await controllerOf(c).reload();
+      expect(stateOf(c).phase, ServicePhase.available);
+    });
+
+    test('échec de lecture au démarrage : ni refus ni nouvelle ouverture, relecture seulement', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..loadError = StateError('illisible');
+      final ProviderContainer c = await started(gateway);
+
+      expect(stateOf(c).phase, ServicePhase.loadFailed);
+      expect(gateway.openedWith, isEmpty);
+    });
+
+    test('à l\'entrée de la saisie, le dernier relevé est relu', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway();
+      final ProviderContainer c = await started(gateway);
+      gateway.context = const ServiceContext(
+        tablet: TabletInfo(vehicle: demoVehicle, lastOdometerKm: 20000),
+      );
+
+      reachOdometer(c);
+      await pumpEventQueue();
+
+      expect(stateOf(c).context.tablet.lastOdometerKm, 20000);
+      expect(gateway.loadCount, 2);
+    });
+
+    test('relecture impossible à l\'entrée de la saisie : le relevé connu est gardé', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway();
+      final ProviderContainer c = await started(gateway);
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      reachOdometer(c);
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.odometer);
+      expect(stateOf(c).context.tablet.lastOdometerKm, demoLastKm);
     });
   });
 }

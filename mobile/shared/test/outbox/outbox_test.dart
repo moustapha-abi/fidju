@@ -21,6 +21,8 @@ void main() {
       expect(first, isA<Queued>());
       final List<OutboxEntry> stored = await rows();
       expect(stored, hasLength(1));
+      // L'action gardée rend sa clé : son résultat tardif se reconnaît sur `outcomes`.
+      expect((first as Queued).idempotencyKey, stored.single.idempotencyKey);
       expect(IdempotencyKey.isValid(stored.single.idempotencyKey), isTrue);
       expect(stored.single.userId, 'chauffeur-a');
       expect(h.requests.single.key, stored.single.idempotencyKey);

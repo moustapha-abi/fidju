@@ -61,11 +61,25 @@ class ServiceScreen extends ConsumerWidget {
           icon: Icons.error_outline,
           iconColor: FidjuColors.red,
           title: l10n.serviceLoadFailedTitle,
-          text: failureText(l10n, state),
+          text: loadFailureText(l10n, state),
           traceId: state.traceId,
         ),
+        // Relecture seulement : jamais une nouvelle ouverture.
         actions: <Widget>[
-          ServiceButton(label: l10n.serviceRetry, onPressed: controller.reload),
+          ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload),
+        ],
+      ),
+      ServicePhase.uncertain => scaffold(
+        body: _Notice(
+          icon: Icons.help_outline,
+          iconColor: FidjuColors.black,
+          title: l10n.serviceUncertainTitle,
+          text: l10n.serviceUncertainText,
+        ),
+        // « Actualiser » relit le service (getCurrentShift) ; pas de « Réessayer »,
+        // qui lancerait une seconde ouverture avec une nouvelle clé.
+        actions: <Widget>[
+          ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload),
         ],
       ),
       ServicePhase.offDuty => _offDuty(context, state, controller, scaffold),
@@ -146,9 +160,20 @@ String failureText(AppLocalizations l10n, ServiceState state) {
     ServiceFailure.accountDisabled => l10n.serviceFailureAccountDisabled,
     ServiceFailure.sessionRequired => l10n.serviceFailureSessionRequired,
     ServiceFailure.refused => l10n.serviceFailureRefused,
-    ServiceFailure.unexpected || null => l10n.serviceFailureUnexpected,
+    // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ».
+    ServiceFailure.unexpected || null => l10n.serviceUncertainText,
   };
 }
+
+/// Texte d'un échec de lecture au démarrage : jamais « le serveur a refusé
+/// l'ouverture », la lecture n'est pas une ouverture.
+String loadFailureText(AppLocalizations l10n, ServiceState state) => switch (state.failure) {
+  ServiceFailure.tabletRefused => l10n.serviceFailureTabletRefused,
+  ServiceFailure.accountDisabled => l10n.serviceFailureAccountDisabled,
+  ServiceFailure.sessionRequired => l10n.serviceFailureSessionRequired,
+  ServiceFailure.tabletNotAssociated => l10n.serviceFailureTabletNotAssociated,
+  _ => l10n.serviceLoadFailedText,
+};
 
 typedef _ScaffoldBuilder =
     Widget Function({
@@ -483,7 +508,7 @@ class _ChecklistTile extends StatelessWidget {
     final TextTheme text = FidjuTypography.of(context);
     return Semantics(
       checked: checked,
-      label: '$label, ${checked ? l10n.serviceCheckVerified : l10n.serviceCheckNotVerified}',
+      label: checked ? l10n.serviceCheckLabelVerified(label) : l10n.serviceCheckLabelNotVerified(label),
       excludeSemantics: true,
       onTap: onTap,
       child: Material(

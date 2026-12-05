@@ -85,14 +85,6 @@
   "@serviceCheckPhoneMounted": {
     "description": "Point de contrôle. Liste à valider par le titulaire (ADR 0060)."
   },
-  "serviceCheckVerified": "vérifié",
-  "@serviceCheckVerified": {
-    "description": "Texte accessible d'un point de contrôle touché."
-  },
-  "serviceCheckNotVerified": "pas encore vérifié",
-  "@serviceCheckNotVerified": {
-    "description": "Texte accessible d'un point de contrôle non touché."
-  },
   "serviceChecklistReason": "Touchez les quatre points pour continuer ({count} sur 4).",
   "@serviceChecklistReason": {
     "description": "Raison écrite au-dessus du bouton inactif « Tout est en ordre ».",
@@ -328,8 +320,34 @@
   "@serviceFailureRefused": {
     "description": "Autre refus du cœur."
   },
-  "serviceFailureUnexpected": "Une erreur est survenue. Le service n’est pas ouvert. Réessayez.",
-  "@serviceFailureUnexpected": {
-    "description": "Réponse inattendue ou erreur interne."
+  "serviceCheckLabelVerified": "{point}, vérifié",
+  "@serviceCheckLabelVerified": {
+    "description": "Texte accessible d’un point de contrôle touché.",
+    "placeholders": {
+      "point": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceCheckLabelNotVerified": "{point}, pas encore vérifié",
+  "@serviceCheckLabelNotVerified": {
+    "description": "Texte accessible d’un point de contrôle non touché.",
+    "placeholders": {
+      "point": {
+        "type": "String"
+      }
+    }
+  },
+  "serviceLoadFailedText": "Impossible de lire l’état du service. Touchez « Actualiser ».",
+  "@serviceLoadFailedText": {
+    "description": "Échec de la lecture du service au démarrage : ce n’est pas un refus d’ouverture."
+  },
+  "serviceUncertainTitle": "État du service incertain",
+  "@serviceUncertainTitle": {
+    "description": "Titre quand la réponse est illisible ou qu’une erreur interne a eu lieu."
+  },
+  "serviceUncertainText": "Impossible de confirmer l’état du service : l’ouverture a peut-être été envoyée. Touchez « Actualiser ».",
+  "@serviceUncertainText": {
+    "description": "Texte de l’état incertain : n’affirme ni ouvert ni refusé."
   }
 }

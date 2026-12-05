@@ -26,6 +26,10 @@ enum ServicePhase {
   /// Ouverture enregistrée sur le téléphone, pas encore acceptée par le cœur.
   queued,
 
+  /// État inconnu : la réponse est illisible ou une erreur interne est survenue,
+  /// l'ouverture a pu partir. Seule « Actualiser » (relecture du service) tranche.
+  uncertain,
+
   /// Le cœur a refusé l'ouverture (hors relevé trop bas, montré sur la saisie).
   refused,
 

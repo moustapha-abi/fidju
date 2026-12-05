@@ -50,7 +50,11 @@ class FakeShiftGateway implements ShiftGateway {
   final List<int> openedWith = <int>[];
   final List<DateTime> openedAt = <DateTime>[];
   int loadCount = 0;
-  final StreamController<OpenShiftResult> queued = StreamController<OpenShiftResult>.broadcast();
+  final StreamController<(String, OpenShiftResult)> queued =
+      StreamController<(String, OpenShiftResult)>.broadcast();
+
+  /// Résultat tardif de l'action de clé [key] (retour du réseau).
+  void emit(String key, OpenShiftResult result) => queued.add((key, result));
 
   @override
   Future<ServiceContext> loadContext() async {
@@ -69,7 +73,9 @@ class FakeShiftGateway implements ShiftGateway {
   }
 
   @override
-  Stream<OpenShiftResult> get queuedOutcomes => queued.stream;
+  Stream<OpenShiftResult> queuedOutcomes(String idempotencyKey) => queued.stream
+      .where(((String, OpenShiftResult) e) => e.$1 == idempotencyKey)
+      .map(((String, OpenShiftResult) e) => e.$2);
 }
 
 /// Conteneur de test : faux accès au cœur, horloge fixe.
