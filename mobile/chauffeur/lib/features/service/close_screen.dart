@@ -70,14 +70,22 @@ class CloseShiftView extends ConsumerWidget {
           text: l10n.closeQueuedText,
           extra: l10n.serviceQueuedKeepOn,
         ),
+        // « Revenir au service » est le geste principal : la fermeture reste dans la
+        // file du téléphone, rien n'est annulé. « Actualiser » relit le service.
         actions: <Widget>[
-          ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload),
+          ServiceButton(label: l10n.serviceCloseBackToService, onPressed: controller.backToService),
+          ServiceButton(
+            label: l10n.serviceRefresh,
+            kind: ServiceButtonKind.secondary,
+            onPressed: controller.reload,
+          ),
         ],
       ),
       ClosePhase.expired => scaffold(
         body: ServiceNotice(
-          icon: Icons.error_outline,
-          iconColor: FidjuColors.red,
+          // Rien n'est perdu et le service est ouvert : le rouge est réservé aux alertes.
+          icon: Icons.info_outline,
+          iconColor: FidjuColors.black,
           title: l10n.closeExpiredTitle,
           text: l10n.closeExpiredText,
         ),
@@ -168,8 +176,8 @@ Widget _odometer(
         const SizedBox(height: FidjuSpacing.xs),
         Text(
           reference == null
-              ? l10n.serviceOdometerLastUnknown
-              : l10n.serviceOdometerLast(formatKmWithUnit(reference)),
+              ? l10n.closeOdometerStartUnknown
+              : l10n.closeOdometerStart(formatKmWithUnit(reference)),
           style: text.bodyLarge!.copyWith(color: FidjuColors.gray600),
         ),
         const SizedBox(height: FidjuSpacing.md),
@@ -178,8 +186,10 @@ Widget _odometer(
           const SizedBox(height: FidjuSpacing.md),
           StatusBanner(message: closeFailureText(l10n, state), variant: StatusBannerVariant.error),
         ],
-        const SizedBox(height: FidjuSpacing.lg),
-        OdometerKeypad(onDigit: controller.typeDigit, onErase: controller.eraseDigit),
+        SizedBox(height: hasError ? FidjuSpacing.sm : FidjuSpacing.lg),
+        // Avec le message d'erreur, les touches passent à 56 dp : le pavé et les deux
+        // boutons tiennent sans défiler sur un écran de 800 dp (charte, pavé de relevé).
+        OdometerKeypad(onDigit: controller.typeDigit, onErase: controller.eraseDigit, compact: hasError),
       ],
     ),
     actions: <Widget>[
@@ -274,6 +284,9 @@ Widget _refused(
       ? l10n.closeRefusedRideTitle
       : l10n.closeRefusedTitle;
   final String reason = closeFailureText(l10n, state);
+  // Ordre : la cause, la consigne (graisse normale), l'issue en vert, puis la
+  // référence pour le support en petit, tout en bas.
+  final String? traceId = state.traceId;
   return scaffold(
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -283,15 +296,25 @@ Widget _refused(
           iconColor: ride || wave ? FidjuColors.black : FidjuColors.red,
           title: title,
           text: state.refusedOnReplay ? l10n.closeRefusedReplayText : reason,
-          extra: wave ? l10n.closeRefusedWaveHint : null,
-          traceId: state.traceId,
         ),
         if (state.refusedOnReplay) ...<Widget>[
           const SizedBox(height: FidjuSpacing.md),
           Text(reason, textAlign: TextAlign.center, style: text.bodyLarge),
         ],
+        if (wave) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.md),
+          Text(l10n.closeRefusedWaveHint, textAlign: TextAlign.center, style: text.bodyLarge),
+        ],
         const SizedBox(height: FidjuSpacing.lg),
         ReasonLine(done: true, text: l10n.closeRefusedStaysOpen),
+        if (traceId != null) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.lg),
+          Text(
+            l10n.serviceTrace(traceId),
+            textAlign: TextAlign.center,
+            style: text.bodySmall!.copyWith(color: FidjuColors.gray600),
+          ),
+        ],
       ],
     ),
     actions: <Widget>[

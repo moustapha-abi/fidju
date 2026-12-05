@@ -117,8 +117,11 @@ void main() {
     await tester.pumpAndSettle();
   }, skip: !capture);
 
-  testWidgets('capture service ferme avec course non payee', (tester) async {
-    await pumpAvailable(tester, FakeCloseGateway());
+  testWidgets('capture service ferme avec courses non payees', (tester) async {
+    // Deux courses terminées non payées : la ligne « Terminées non payées » est en attention.
+    final FakeCloseGateway close = FakeCloseGateway()
+      ..answer = ((int km) => ShiftClosed(demoSummary(unpaid: 2, endKm: km)));
+    await pumpAvailable(tester, close);
     await toOdometer(tester);
     await validate(tester, '12538');
     await shoot(tester, '07-service-ferme-recapitulatif');
@@ -126,7 +129,7 @@ void main() {
 
   testWidgets('capture service ferme toutes courses payees', (tester) async {
     final FakeCloseGateway close = FakeCloseGateway()
-      ..answer = ((int km) => ShiftClosed(demoSummary(unpaid: 0)));
+      ..answer = ((int km) => ShiftClosed(demoSummary(unpaid: 0, endKm: km)));
     await pumpAvailable(tester, close);
     await toOdometer(tester);
     await validate(tester, '12538');

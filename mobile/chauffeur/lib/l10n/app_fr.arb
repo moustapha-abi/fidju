@@ -119,6 +119,19 @@
   "@serviceOdometerLastUnknown": {
     "description": "Rappel quand le dernier relevé n'a pas pu être lu."
   },
+  "closeOdometerStart": "Kilométrage de début\u00a0: {km}",
+  "@closeOdometerStart": {
+    "description": "Rappel du relevé de début de service sous le titre de la saisie du kilométrage de fin.",
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "closeOdometerStartUnknown": "Kilométrage de début\u00a0: inconnu",
+  "@closeOdometerStartUnknown": {
+    "description": "Rappel quand le relevé de début n'est pas connu."
+  },
   "serviceOdometerPlaceholder": "Touchez les chiffres du compteur",
   "@serviceOdometerPlaceholder": {
     "description": "Texte du champ du relevé tant que rien n'est saisi."
@@ -401,7 +414,7 @@
   "@closeRefusedStaysOpen": {
     "description": "Consigne de tout refus de fermeture (clé d.fin.ouvert du prototype)."
   },
-  "closeFailureOdometerInvalid": "Inférieur au kilométrage de début ({km}). Vérifiez le compteur. Si le compteur est juste, prévenez le gestionnaire.",
+  "closeFailureOdometerInvalid": "Inférieur au kilométrage de début ({km}). Vérifiez le compteur.",
   "@closeFailureOdometerInvalid": {
     "description": "422 ODOMETER_INVALID : le relevé de fin est inférieur au relevé de début.",
     "placeholders": {
@@ -472,33 +485,17 @@
   "@closeRecapHours": {
     "description": "Ligne du récapitulatif : heures d’ouverture et de fermeture."
   },
-  "closeRecapHoursValue": "{start}\u00a0–\u00a0{end}",
-  "@closeRecapHoursValue": {
-    "description": "Heures de début et de fin du service (heure de Dakar).",
-    "placeholders": {
-      "start": {
-        "type": "String"
-      },
-      "end": {
-        "type": "String"
-      }
-    }
-  },
   "closeRecapOdometer": "Kilométrage",
   "@closeRecapOdometer": {
     "description": "Ligne du récapitulatif : relevés de début et de fin."
   },
-  "closeRecapOdometerValue": "{start}\u00a0→\u00a0{end}",
-  "@closeRecapOdometerValue": {
-    "description": "Relevé de début puis relevé de fin, avec l’unité.",
-    "placeholders": {
-      "start": {
-        "type": "String"
-      },
-      "end": {
-        "type": "String"
-      }
-    }
+  "closeRecapStart": "Début",
+  "@closeRecapStart": {
+    "description": "Sous-ligne du récapitulatif : heure ou relevé de début du service."
+  },
+  "closeRecapEnd": "Fin",
+  "@closeRecapEnd": {
+    "description": "Sous-ligne du récapitulatif : heure ou relevé de fin du service."
   },
   "closeRecapRides": "Courses",
   "@closeRecapRides": {
@@ -547,6 +544,26 @@
   "serviceSignOut": "Me déconnecter",
   "@serviceSignOut": {
     "description": "Bouton de la lecture impossible : met fin à la session du chauffeur, qui n’est jamais bloqué sur cet écran."
+  },
+  "serviceSignOutConfirmTitle": "Vous déconnecter\u00a0?",
+  "@serviceSignOutConfirmTitle": {
+    "description": "Titre de la confirmation de « Me déconnecter » sur l'écran de lecture impossible."
+  },
+  "serviceSignOutConfirmText": "Si votre service est ouvert, il reste ouvert\u00a0: prévenez le gestionnaire de flotte.",
+  "@serviceSignOutConfirmText": {
+    "description": "Texte de la confirmation : se déconnecter ne ferme pas le service."
+  },
+  "serviceSignOutCancel": "Annuler",
+  "@serviceSignOutCancel": {
+    "description": "Renonce à se déconnecter."
+  },
+  "serviceSignOutFailedTitle": "Déconnexion impossible",
+  "@serviceSignOutFailedTitle": {
+    "description": "Titre de la fenêtre affichée quand la fin de session demandée depuis l'écran de lecture impossible échoue."
+  },
+  "serviceSignOutFailed": "La déconnexion n’a pas abouti. Réessayez, ou prévenez le gestionnaire de flotte.",
+  "@serviceSignOutFailed": {
+    "description": "Message affiché quand la fin de session demandée depuis l'écran de lecture impossible échoue."
   },
   "startupLoading": "Ouverture de l'application…",
   "@startupLoading": {

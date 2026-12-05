@@ -48,6 +48,7 @@ class CloseState {
     this.traceId,
     this.refusedOnReplay = false,
     this.summary,
+    this.queuedAside = false,
   });
 
   final ClosePhase phase;
@@ -70,6 +71,11 @@ class CloseState {
 
   /// Récapitulatif rendu par le cœur à la fermeture.
   final ShiftSummary? summary;
+
+  /// Vrai quand le chauffeur est revenu à l'écran « Disponible » alors que la
+  /// fermeture reste en file sur le téléphone : aucune seconde fermeture n'est
+  /// proposée, « Fermer mon service » rouvre l'attente.
+  final bool queuedAside;
 
   /// Relevé de référence : le kilométrage de début du service (le fin ne peut
   /// lui être inférieur, `422 ODOMETER_INVALID`).
@@ -97,6 +103,7 @@ class CloseState {
     String? traceId,
     bool? refusedOnReplay,
     ShiftSummary? summary,
+    bool? queuedAside,
   }) => CloseState(
     phase: phase ?? this.phase,
     shift: shift ?? this.shift,
@@ -105,5 +112,7 @@ class CloseState {
     traceId: clearFailure ? null : traceId ?? this.traceId,
     refusedOnReplay: clearFailure ? false : refusedOnReplay ?? this.refusedOnReplay,
     summary: summary ?? this.summary,
+    // Tout changement d'écran de la fermeture met fin au « retour au service ».
+    queuedAside: phase != null && phase != ClosePhase.idle ? false : queuedAside ?? this.queuedAside,
   );
 }

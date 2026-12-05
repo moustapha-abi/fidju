@@ -95,39 +95,9 @@ class ClosedRecapScreen extends ConsumerWidget {
                 style: text.headlineLarge,
               ),
             ),
-            const SizedBox(height: FidjuSpacing.sm),
-            Text(l10n.closeDoneHandover, textAlign: TextAlign.center, style: text.bodyLarge),
-            if (reference != null)
-              Text(
-                l10n.closeDoneReference(reference),
-                textAlign: TextAlign.center,
-                style: text.bodyMedium!.copyWith(color: FidjuColors.gray600),
-              ),
-            const SizedBox(height: FidjuSpacing.lg),
-            Semantics(header: true, child: Text(l10n.closeRecapTitle, style: text.titleLarge)),
-            const SizedBox(height: FidjuSpacing.sm),
-            _RecapLine(
-              label: l10n.closeRecapHours,
-              value: l10n.closeRecapHoursValue(
-                DakarTime.formatTime(summary.startedAt),
-                DakarTime.formatTime(endedAt),
-              ),
-            ),
-            if (startKm != null && endKm != null)
-              _RecapLine(
-                label: l10n.closeRecapOdometer,
-                value: l10n.closeRecapOdometerValue(formatKm(startKm), formatKmWithUnit(endKm)),
-              ),
-            _RecapLine(label: l10n.closeRecapRides, value: '${summary.rideCount}'),
-            _RecapLine(label: l10n.closeRecapHelee, value: '${summary.heleeRideCount}'),
-            _RecapLine(label: l10n.closeRecapCash, value: formatFcfa(summary.cashCollectedXof)),
-            _RecapLine(label: l10n.closeRecapMobile, value: formatFcfa(summary.mobileMoneyCollectedXof)),
-            _RecapLine(
-              label: l10n.closeRecapUnpaid,
-              value: '${summary.unpaidRideCount}',
-              attention: summary.unpaidRideCount > 0,
-            ),
-            const SizedBox(height: FidjuSpacing.sm),
+            const SizedBox(height: FidjuSpacing.md),
+            // Le montant à remettre vient tout de suite après le titre : c'est la seule
+            // chose que le chauffeur doit faire ensuite.
             Container(
               padding: const EdgeInsets.all(FidjuSpacing.lg),
               decoration: BoxDecoration(
@@ -139,23 +109,64 @@ class ClosedRecapScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   Text(l10n.closeDoneCashLabel, style: text.labelMedium),
-                  Text(
-                    formatFcfa(summary.cashCollectedXof),
-                    style: text.displayLarge!.copyWith(fontWeight: FontWeight.w800),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      formatFcfa(summary.cashCollectedXof),
+                      softWrap: false,
+                      style: text.displayLarge!.copyWith(fontWeight: FontWeight.w800),
+                    ),
                   ),
                   Text(l10n.closeDoneCashHint, style: text.bodyMedium),
                 ],
               ),
             ),
             const SizedBox(height: FidjuSpacing.md),
+            // La consigne défile avec le contenu : seul « Terminer » reste fixe.
+            ReasonLine(text: hint, done: recap.signedOut),
+            const SizedBox(height: FidjuSpacing.lg),
+            Semantics(header: true, child: Text(l10n.closeRecapTitle, style: text.titleLarge)),
+            const SizedBox(height: FidjuSpacing.sm),
+            _RecapLine(label: l10n.closeRecapRides, value: '${summary.rideCount}'),
+            _RecapLine(label: l10n.closeRecapHelee, value: '${summary.heleeRideCount}'),
+            _RecapLine(
+              label: l10n.closeRecapUnpaid,
+              value: '${summary.unpaidRideCount}',
+              attention: summary.unpaidRideCount > 0,
+            ),
+            _RecapLine(label: l10n.closeRecapCash, value: formatFcfa(summary.cashCollectedXof)),
+            _RecapLine(label: l10n.closeRecapMobile, value: formatFcfa(summary.mobileMoneyCollectedXof)),
+            _RecapGroup(
+              title: l10n.closeRecapHours,
+              startLabel: l10n.closeRecapStart,
+              endLabel: l10n.closeRecapEnd,
+              start: DakarTime.formatTime(summary.startedAt),
+              end: DakarTime.formatTime(endedAt),
+            ),
+            if (startKm != null && endKm != null)
+              _RecapGroup(
+                title: l10n.closeRecapOdometer,
+                startLabel: l10n.closeRecapStart,
+                endLabel: l10n.closeRecapEnd,
+                start: formatKmWithUnit(startKm),
+                end: formatKmWithUnit(endKm),
+              ),
+            const SizedBox(height: FidjuSpacing.sm),
             Text(
               summary.unpaidRideCount > 0 ? l10n.closeRecapUnpaidNote : l10n.closeRecapHandoverAuto,
               style: text.bodyMedium,
             ),
+            const SizedBox(height: FidjuSpacing.md),
+            Text(l10n.closeDoneHandover, style: text.bodyLarge),
+            if (reference != null)
+              Text(
+                l10n.closeDoneReference(reference),
+                style: text.bodyMedium!.copyWith(color: FidjuColors.gray600),
+              ),
           ],
         ),
         actions: <Widget>[
-          ReasonLine(text: hint, done: recap.signedOut),
           ServiceButton(label: l10n.closeFinish, busy: recap.signingOut, onPressed: onFinish),
         ],
       ),
@@ -188,13 +199,78 @@ class _RecapLine extends StatelessWidget {
         children: <Widget>[
           Expanded(child: Text(label, style: text.labelMedium!.copyWith(color: FidjuColors.black))),
           const SizedBox(width: FidjuSpacing.sm),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: text.titleLarge!.copyWith(fontWeight: FontWeight.w800),
-            ),
-          ),
+          _RecapValue(value),
+        ],
+      ),
+    );
+  }
+}
+
+/// Valeur d'une ligne, alignée à droite : un nombre ne se coupe jamais, il
+/// rétrécit si la place manque.
+class _RecapValue extends StatelessWidget {
+  const _RecapValue(this.value);
+
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Flexible(
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerRight,
+      child: Text(
+        value,
+        softWrap: false,
+        textAlign: TextAlign.end,
+        style: FidjuTypography.of(context).titleLarge!.copyWith(fontWeight: FontWeight.w800),
+      ),
+    ),
+  );
+}
+
+/// Bloc à deux lignes « Début » et « Fin » (horaire, kilométrage), valeurs à droite.
+class _RecapGroup extends StatelessWidget {
+  const _RecapGroup({
+    required this.title,
+    required this.startLabel,
+    required this.endLabel,
+    required this.start,
+    required this.end,
+  });
+
+  final String title;
+  final String startLabel;
+  final String endLabel;
+  final String start;
+  final String end;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = FidjuTypography.of(context);
+    Widget row(String label, String value) => Padding(
+      padding: const EdgeInsets.only(top: FidjuSpacing.xs),
+      child: Row(
+        children: <Widget>[
+          Expanded(child: Text(label, style: text.bodyLarge)),
+          const SizedBox(width: FidjuSpacing.sm),
+          _RecapValue(value),
+        ],
+      ),
+    );
+    return Container(
+      margin: const EdgeInsets.only(bottom: FidjuSpacing.xs),
+      padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.lg, vertical: FidjuSpacing.smPlus),
+      decoration: BoxDecoration(
+        color: FidjuColors.gray50,
+        borderRadius: BorderRadius.circular(FidjuRadii.card),
+        border: Border.all(color: FidjuColors.gray200, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(title, style: text.labelMedium!.copyWith(color: FidjuColors.black)),
+          row(startLabel, start),
+          row(endLabel, end),
         ],
       ),
     );

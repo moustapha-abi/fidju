@@ -47,7 +47,8 @@ class CloseController extends Notifier<CloseState> {
   /// Reprend une fermeture restée en file avant un redémarrage : appelée quand
   /// l'écran « Disponible » s'affiche. Sans effet si une fermeture est en cours.
   Future<void> attach(Shift shift) async {
-    if (state.phase != ClosePhase.idle) return;
+    // Fermeture en file déjà connue : le chauffeur est revenu au service exprès.
+    if (state.phase != ClosePhase.idle || state.queuedAside) return;
     String? key;
     try {
       key = await _gateway.pendingCloseKey(shift.id);
@@ -63,6 +64,11 @@ class CloseController extends Notifier<CloseState> {
   /// « Fermer mon service » : ouvre la saisie du kilométrage de fin.
   void start(Shift shift) {
     if (state.phase != ClosePhase.idle && state.phase != ClosePhase.expired) return;
+    if (state.queuedAside) {
+      // Une fermeture attend déjà dans la file : jamais une seconde, on rouvre l'attente.
+      state = state.copyWith(phase: ClosePhase.queued, clearFailure: true);
+      return;
+    }
     _highReadingConfirmed = false;
     state = CloseState(phase: ClosePhase.odometer, shift: shift);
   }
@@ -77,6 +83,13 @@ class CloseController extends Notifier<CloseState> {
     };
     if (!cancellable.contains(state.phase)) return;
     state = const CloseState();
+  }
+
+  /// « Revenir au service » depuis l'attente : la fermeture reste dans la file du
+  /// téléphone et son résultat est toujours suivi ; rien n'est annulé ni envoyé.
+  void backToService() {
+    if (state.phase != ClosePhase.queued) return;
+    state = state.copyWith(phase: ClosePhase.idle, queuedAside: true);
   }
 
   /// Ajoute un chiffre au relevé saisi.
@@ -167,7 +180,7 @@ class CloseController extends Notifier<CloseState> {
 
   void _onQueuedOutcome(CloseShiftResult result) {
     // Seule une fermeture restée en file attend un résultat tardif.
-    if (state.phase != ClosePhase.queued && state.phase != ClosePhase.uncertain) return;
+    if (!_waiting && !state.queuedAside) return;
     _stopWatch();
     _apply(result, replayed: true);
   }

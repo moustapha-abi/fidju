@@ -424,6 +424,59 @@ void main() {
       expect(stateOf(c).refusedOnReplay, isTrue);
     });
 
+    test('« Revenir au service » : la fermeture reste en file, aucune seconde n’est envoyée', () async {
+      final ProviderContainer c = await queuedClose();
+
+      controllerOf(c).backToService();
+
+      expect(stateOf(c).phase, ClosePhase.idle);
+      expect(stateOf(c).queuedAside, isTrue);
+      expect(close.closedWith, <int>[12538], reason: 'rien de plus n’est envoyé');
+
+      // L'écran « Disponible » qui se réaffiche ne relit pas la file.
+      await controllerOf(c).attach(demoShift());
+      expect(stateOf(c).phase, ClosePhase.idle);
+
+      // « Fermer mon service » rouvre l'attente, jamais une seconde saisie.
+      controllerOf(c).start(demoShift());
+      expect(stateOf(c).phase, ClosePhase.queued);
+      expect(stateOf(c).queuedAside, isFalse);
+      expect(close.closedWith, <int>[12538]);
+    });
+
+    test('« Revenir au service » : le résultat tardif du cœur est toujours suivi', () async {
+      final ProviderContainer c = await queuedClose();
+      controllerOf(c).backToService();
+
+      close.emit('k1', ShiftClosed(demoSummary()));
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ClosePhase.closed);
+      expect(stateOf(c).queuedAside, isFalse);
+      expect(signOut.calls, 1);
+    });
+
+    test('« Revenir au service » : un refus au renvoi s’affiche', () async {
+      final ProviderContainer c = await queuedClose();
+      controllerOf(c).backToService();
+
+      close.emit('k1', const CloseRefused(CloseFailure.wavePaymentPending));
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ClosePhase.refused);
+      expect(stateOf(c).refusedOnReplay, isTrue);
+      expect(signOut.calls, 0);
+    });
+
+    test('« Revenir au service » n’agit que depuis l’attente', () {
+      final ProviderContainer c = atOdometer();
+
+      controllerOf(c).backToService();
+
+      expect(stateOf(c).phase, ClosePhase.odometer);
+      expect(stateOf(c).queuedAside, isFalse);
+    });
+
     test('sans fermeture en file ou file illisible : l’écran « Disponible » reste', () async {
       final ProviderContainer c = started();
       await controllerOf(c).attach(demoShift());

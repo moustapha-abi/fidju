@@ -86,9 +86,9 @@ class ServiceScreen extends ConsumerWidget {
             label: l10n.serviceSignOut,
             kind: ServiceButtonKind.secondary,
             icon: Icons.logout,
-            onPressed: () => unawaited(
-              ref.read(driverSignOutProvider)().catchError((Object _) {}),
-            ),
+            // Confirmation d'abord : se déconnecter ne ferme pas le service ; un échec
+            // de la fin de session est dit, jamais avalé.
+            onPressed: () => unawaited(_confirmSignOut(context, ref)),
           ),
         ],
       ),
@@ -340,6 +340,89 @@ Widget _checklist(
         onPressed: () => _showReportUnavailable(context),
       ),
     ],
+  );
+}
+
+/// « Me déconnecter » sur l'écran de lecture impossible : le chauffeur est prévenu
+/// que son service éventuellement ouvert le reste, puis la session prend fin.
+/// Si elle échoue, une fenêtre le dit.
+Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
+  final bool? confirmed = await _showSignOutConfirmation(context);
+  if (confirmed != true || !context.mounted) return;
+  // Lu avant l'attente : la fin de session invalide d'autres états.
+  final Future<void> Function() signOut = ref.read(driverSignOutProvider);
+  try {
+    await signOut();
+  } on Object {
+    if (!context.mounted) return;
+    await _showSignOutFailed(context);
+  }
+}
+
+Future<bool?> _showSignOutConfirmation(BuildContext context) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final TextTheme text = FidjuTypography.of(context);
+  return showDialog<bool>(
+    context: context,
+    builder: (BuildContext dialogContext) => Dialog(
+      backgroundColor: FidjuColors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.dialog)),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(FidjuSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Semantics(header: true, child: Text(l10n.serviceSignOutConfirmTitle, style: text.titleLarge)),
+            const SizedBox(height: FidjuSpacing.md),
+            Text(l10n.serviceSignOutConfirmText, style: text.bodyLarge),
+            const SizedBox(height: FidjuSpacing.xl),
+            // « Annuler » est le geste principal : c'est le moins risqué.
+            ServiceButton(
+              label: l10n.serviceSignOutCancel,
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+            ),
+            const SizedBox(height: FidjuSpacing.sm),
+            ServiceButton(
+              label: l10n.serviceSignOut,
+              kind: ServiceButtonKind.secondary,
+              icon: Icons.logout,
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+Future<void> _showSignOutFailed(BuildContext context) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final TextTheme text = FidjuTypography.of(context);
+  return showDialog<void>(
+    context: context,
+    builder: (BuildContext dialogContext) => Dialog(
+      backgroundColor: FidjuColors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.dialog)),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(FidjuSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Semantics(header: true, child: Text(l10n.serviceSignOutFailedTitle, style: text.titleLarge)),
+            const SizedBox(height: FidjuSpacing.md),
+            Text(l10n.serviceSignOutFailed, style: text.bodyLarge),
+            const SizedBox(height: FidjuSpacing.xl),
+            ServiceButton(
+              label: l10n.serviceClose,
+              kind: ServiceButtonKind.secondary,
+              onPressed: () => Navigator.of(dialogContext).pop(),
+            ),
+          ],
+        ),
+      ),
+    ),
   );
 }
 

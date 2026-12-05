@@ -63,12 +63,14 @@ class OdometerDisplay extends StatelessWidget {
 }
 
 /// Pavé numérique à grosses touches (64 dp de haut, 8 dp entre deux touches) :
-/// les chiffres de 1 à 9, puis 0 et « Effacer ».
+/// les chiffres de 1 à 9, puis 0 et « Effacer ». [compact] ramène les touches à
+/// 56 dp quand un message d'erreur occupe la place (le pavé reste sans défilement).
 class OdometerKeypad extends StatelessWidget {
-  const OdometerKeypad({super.key, required this.onDigit, required this.onErase});
+  const OdometerKeypad({super.key, required this.onDigit, required this.onErase, this.compact = false});
 
   final ValueChanged<String> onDigit;
   final VoidCallback onErase;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +90,7 @@ class OdometerKeypad extends StatelessWidget {
       key: ValueKey<String>('touche-$d'),
       label: d,
       semanticLabel: d,
+      compact: compact,
       onPressed: () => onDigit(d),
     );
     return Column(
@@ -103,6 +106,7 @@ class OdometerKeypad extends StatelessWidget {
             label: l10n.serviceOdometerErase,
             semanticLabel: l10n.serviceOdometerErase,
             icon: Icons.backspace_outlined,
+            compact: compact,
             onPressed: onErase,
           ),
         ]),
@@ -118,12 +122,14 @@ class _Key extends StatelessWidget {
     required this.semanticLabel,
     required this.onPressed,
     this.icon,
+    this.compact = false,
   });
 
   final String label;
   final String semanticLabel;
   final VoidCallback onPressed;
   final IconData? icon;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -144,7 +150,7 @@ class _Key extends StatelessWidget {
           customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.card)),
           onTap: onPressed,
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: FidjuMetrics.touchTarget(context)),
+            constraints: BoxConstraints(minHeight: compact ? 56 : FidjuMetrics.touchTarget(context)),
             child: Center(
               child: Row(
                 mainAxisSize: MainAxisSize.min,
