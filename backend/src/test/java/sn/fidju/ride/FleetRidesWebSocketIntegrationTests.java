@@ -67,6 +67,10 @@ import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
+import org.springframework.messaging.MessageHeaders;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
+import sn.fidju.shared.RealtimeAudience;
 
 /**
  * Temps réel, première partie (L1-RID-04, issue #151) de bout en bout : vrai serveur sur un port aléatoire, client
@@ -568,8 +572,8 @@ class FleetRidesWebSocketIntegrationTests {
     }
 
     /**
-     * Vues du passager et du chauffeur pas encore servies, {@code ADMIN} exclu (ADR 0048) : refus sur une course
-     * existante. Même schéma que les autres refus : trame {@code ERROR} attendue par {@link Connection#nextError()}, qui
+     * Course saisie par l'opérateur, donc sans compte passager : un passager (n'importe lequel) n'y est pas admis ; vue du
+     * chauffeur pas encore servie ; {@code ADMIN} exclu (ADR 0048) : refus sur une course existante. Même schéma que les autres refus : trame {@code ERROR} attendue par {@link Connection#nextError()}, qui
      * rend la cause visible si elle manque (issue #328), puis fermeture de la session.
      */
     @ParameterizedTest
@@ -657,6 +661,181 @@ class FleetRidesWebSocketIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"" + REASON + "\"}"))
                 .andExpect(status().isOk());
+    }
+
+    // ---------------------------------------------------------------- vue du passager (websocket.md, section 3.4)
+
+    /** Le passager de la course s'abonne au statut de sa course ; l'abonnement est effectif et la session reste ouverte. */
+    @Test
+    void thePassengerOfTheRideSubscribesToTheStatusOfItsRide() throws Exception {
+        UUID passenger = UUID.randomUUID();
+        UUID ride = insertAppRide(passenger, "ACCEPTEE");
+        Connection connection = connect(passengerToken(passenger));
+        StompSession session = connection.session();
+
+        Inbox inbox = new Inbox();
+        session.subscribe(statusOf(ride), inbox);
+
+        awaitSubscribed(inbox, statusOf(ride));
+        assertThat(connection.errors).isEmpty();
+        assertThat(session.isConnected()).isTrue();
+    }
+
+    /** Course d'un autre passager : refus, comme une course inconnue (aucune indication sur son existence). */
+    @Test
+    void aPassengerCannotSubscribeToAnotherPassengersRide() throws Exception {
+        UUID ride = insertAppRide(UUID.randomUUID(), "ACCEPTEE");
+        Connection connection = connect(passengerToken(UUID.randomUUID()));
+        StompSession session = connection.session();
+
+        session.subscribe(statusOf(ride), new Inbox());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(session);
+    }
+
+    @Test
+    void aPassengerCannotSubscribeToAnUnknownRideNorToARideWithoutPassengerAccount() throws Exception {
+        UUID passenger = UUID.randomUUID();
+        Connection unknown = connect(passengerToken(passenger));
+        StompSession unknownSession = unknown.session();
+        unknownSession.subscribe(statusOf(UUID.randomUUID()), new Inbox());
+        assertThat(unknown.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(unknownSession);
+
+        UUID operatorRide = insertAcceptedOperatorRide();
+        Connection hailed = connect(passengerToken(passenger));
+        StompSession hailedSession = hailed.session();
+        hailedSession.subscribe(statusOf(operatorRide), new Inbox());
+        assertThat(hailed.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(hailedSession);
+    }
+
+    /** Ni le chauffeur (sa vue n'existe pas encore) ni l'administrateur ne suivent la course d'un passager. */
+    @ParameterizedTest
+    @ValueSource(strings = {"DRIVER", "ADMIN"})
+    void theDriverAndTheAdminCannotSubscribeToAPassengersRide(String role) throws Exception {
+        UUID ride = insertAppRide(UUID.randomUUID(), "ACCEPTEE");
+        Connection connection = connect(TestTokens.tokenFor(role).bearer());
+        StompSession session = connection.session();
+
+        session.subscribe(statusOf(ride), new Inbox());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(session);
+    }
+
+    /**
+     * Un même événement, deux sessions de catégories différentes : mêmes {@code type}, {@code messageId} et
+     * {@code revision}, mais chacune sa vue. Le passager reçoit la vue que {@code getRide} lui sert (ni compte auteur,
+     * ni identifiant de service), le back-office la sienne ; la session du passager ne reçoit jamais la vue du
+     * back-office.
+     */
+    @Test
+    void aTransitionIsPushedToTheBackOfficeAndToThePassengerEachInItsOwnView() throws Exception {
+        UUID passenger = UUID.randomUUID();
+        UUID ride = insertAppRide(passenger, "ACCEPTEE");
+        Inbox onBackOffice = subscribedInbox("SUPPORT", statusOf(ride));
+        Inbox onPassenger = subscribedPassengerInbox(passenger, statusOf(ride));
+        Inbox onFleet = subscribedInbox("OPERATOR");
+
+        as(operator, "OPERATOR", post("/api/v1/rides/" + ride + "/cancel")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + REASON + "\"}"))
+                .andExpect(status().isOk());
+
+        String backOfficeBody = onBackOffice.next("RIDE_STATUS_CHANGED").body();
+        String passengerBody = onPassenger.next("RIDE_STATUS_CHANGED").body();
+        JsonNode backOffice = JSON.readTree(backOfficeBody);
+        JsonNode viewed = JSON.readTree(passengerBody);
+        assertThat(viewed.get("type").asText()).isEqualTo(backOffice.get("type").asText());
+        assertThat(viewed.get("messageId").asText()).isEqualTo(backOffice.get("messageId").asText());
+        assertThat(viewed.get("sentAt").asText()).isEqualTo(backOffice.get("sentAt").asText());
+        assertThat(viewed.get("data").get("revision").asLong()).isEqualTo(backOffice.get("data").get("revision").asLong());
+        assertThat(viewed.get("data").get("toStatus").asText()).isEqualTo("ANNULEE");
+
+        // Vue du back-office : compte auteur et service. Vue du passager : rôle de l'auteur seulement, pas de service.
+        assertThat(backOffice.get("data").get("actor").get("userId").asText()).isEqualTo(operator.toString());
+        assertThat(backOffice.get("data").get("ride").get("shiftId").asText()).isEqualTo(shift.toString());
+        assertThat(absentOrNull(viewed.get("data").get("actor"), "userId")).isTrue();
+        assertThat(viewed.get("data").get("actor").get("role").asText()).isEqualTo("OPERATOR");
+        assertThat(absentOrNull(viewed.get("data").get("ride"), "shiftId")).isTrue();
+        assertThat(passengerBody).doesNotContain(operator.toString()).doesNotContain(shift.toString());
+        assertThat(viewed.get("data").get("ride").get("passenger").get("id").asText()).isEqualTo(passenger.toString());
+        // Pas de chauffeur dans la vue (comme getRide : le cœur ne connaît pas encore son prénom), donc ni numéro de
+        // contact ni note moyenne.
+        assertThat(absentOrNull(viewed.get("data").get("ride"), "driver")).isTrue();
+        // Chaque vue est celle que getRide sert à sa catégorie.
+        assertThat(viewed.get("data").get("ride")).isEqualTo(getRideAsPassenger(ride, passenger));
+        assertThat(backOffice.get("data").get("ride")).isEqualTo(getRide(ride));
+        assertThat(onPassenger.frames.stream().map(Frame::body)).noneMatch(body -> body.contains(shift.toString()));
+        // L'en-tête interne de catégorie n'est jamais écrit dans une trame.
+        assertThat(onPassenger.leaks).isEmpty();
+        assertThat(onBackOffice.leaks).isEmpty();
+        assertThat(onFleet.leaks).isEmpty();
+    }
+
+    /**
+     * Cycle du paiement : chaque message part dans les deux vues avec le même {@code messageId} ; le passager ne reçoit
+     * pas le compte du chauffeur qui encaisse ({@code data.payment.recordedBy.userId}), le back-office oui.
+     */
+    @Test
+    void thePaymentCycleReachesThePassengerInHisViewWithTheSameMessages() throws Exception {
+        UUID passenger = UUID.randomUUID();
+        UUID ride = insertAppRide(passenger, "EN_COURSE");
+        Inbox onBackOffice = subscribedInbox("OPERATOR", statusOf(ride));
+        Inbox onPassenger = subscribedPassengerInbox(passenger, statusOf(ride));
+
+        completeHailedRide(ride).andExpect(status().isOk());
+        // Le RIDE_STATUS_CHANGED vers TERMINEE précède PAYMENT_AWAITED (même révision).
+        JsonNode terminated = JSON.readTree(onPassenger.next("RIDE_STATUS_CHANGED").body());
+        assertThat(terminated.get("data").get("toStatus").asText()).isEqualTo("TERMINEE");
+        JsonNode awaitedBackOffice = JSON.readTree(onBackOffice.next("PAYMENT_AWAITED").body());
+        JsonNode awaited = JSON.readTree(onPassenger.next("PAYMENT_AWAITED").body());
+        assertThat(awaited.get("messageId").asText()).isEqualTo(awaitedBackOffice.get("messageId").asText());
+        assertThat(awaited.get("data").get("revision").asLong())
+                .isEqualTo(awaitedBackOffice.get("data").get("revision").asLong());
+        assertThat(awaited.get("data").get("amountDueXof").asLong()).isEqualTo(500);
+        assertThat(awaited.get("data").get("ride").get("status").asText()).isEqualTo("TERMINEE");
+        assertThat(absentOrNull(awaited.get("data").get("ride"), "shiftId")).isTrue();
+        assertThat(awaitedBackOffice.get("data").get("ride").get("shiftId").asText()).isEqualTo(shift.toString());
+
+        cashPay(ride, 500, null).andExpect(status().isCreated());
+        JsonNode receivedBackOffice = JSON.readTree(onBackOffice.next("PAYMENT_RECEIVED").body());
+        JsonNode received = JSON.readTree(onPassenger.next("PAYMENT_RECEIVED").body());
+        assertThat(received.get("messageId").asText()).isEqualTo(receivedBackOffice.get("messageId").asText());
+        assertThat(received.get("data").get("revision").asLong())
+                .isEqualTo(receivedBackOffice.get("data").get("revision").asLong());
+        assertThat(received.get("data").get("receiptAvailable").asBoolean()).isTrue();
+        JsonNode recordedByBackOffice = receivedBackOffice.get("data").get("payment").get("recordedBy");
+        JsonNode recordedBy = received.get("data").get("payment").get("recordedBy");
+        assertThat(recordedByBackOffice.get("userId").asText()).isEqualTo(driver.toString());
+        assertThat(recordedBy.get("role").asText()).isEqualTo("DRIVER");
+        assertThat(absentOrNull(recordedBy, "userId")).isTrue();
+        assertThat(received.get("data").get("payment").has("discrepancyReason")).isFalse();
+        assertThat(received.get("data").get("payment").has("checkoutUrl")).isFalse();
+        assertThat(received.get("data").get("ride").get("status").asText()).isEqualTo("PAYEE");
+        JsonNode paid = JSON.readTree(onPassenger.next("RIDE_STATUS_CHANGED").body());
+        assertThat(paid.get("data").get("toStatus").asText()).isEqualTo("PAYEE");
+        assertThat(onPassenger.frames.stream().map(Frame::body))
+                .noneMatch(body -> body.contains(shift.toString()) || body.contains(driver.toString()));
+    }
+
+    /** Course hélée ou saisie par l'opérateur : aucun compte passager, donc aucune vue du passager n'est remise. */
+    @Test
+    void aRideWithoutPassengerAccountStillReachesTheBackOfficeOnly() throws Exception {
+        UUID ride = insertAcceptedOperatorRide();
+        Inbox onBackOffice = subscribedInbox("OPERATOR", statusOf(ride));
+
+        as(operator, "OPERATOR", post("/api/v1/rides/" + ride + "/cancel")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + REASON + "\"}"))
+                .andExpect(status().isOk());
+
+        JsonNode message = JSON.readTree(onBackOffice.next("RIDE_STATUS_CHANGED").body());
+        assertThat(message.get("data").get("ride").get("shiftId").asText()).isEqualTo(shift.toString());
     }
 
     // ---------------------------------------------------------------- PAYMENT_AWAITED (L1-PAY-02)
@@ -853,8 +1032,63 @@ class FleetRidesWebSocketIntegrationTests {
                 .content("{\"dropoff\":{\"point\":{\"lat\":0.3,\"lng\":0.6},\"label\":\"Lieu fictif\"}}"));
     }
 
+    /** En-têtes de message (non natifs) de la catégorie, comme le publieur : une Map simple deviendrait native. */
+    private static MessageHeaders audienceHeaders(RealtimeAudience audience) {
+        SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+        accessor.setHeader(RealtimeAudience.HEADER, audience.name());
+        accessor.setLeaveMutable(true);
+        return accessor.getMessageHeaders();
+    }
+
     private static String statusOf(UUID ride) {
         return "/topic/rides/" + ride + "/status";
+    }
+
+    /** Vrai si la clé est absente de {@code node} ou à {@code null} (le client traite l'absence comme {@code null}). */
+    private static boolean absentOrNull(JsonNode node, String key) {
+        return node.path(key).isMissingNode() || node.path(key).isNull();
+    }
+
+    private static String passengerToken(UUID passenger) {
+        return TestTokens.tokenFor("PASSENGER").subject(passenger.toString()).bearer();
+    }
+
+    /** Session du passager abonnée à {@code destination}, abonnement effectif au courtier. */
+    private Inbox subscribedPassengerInbox(UUID passenger, String destination) throws Exception {
+        StompSession session = connect(passengerToken(passenger)).session();
+        Inbox inbox = new Inbox();
+        session.subscribe(destination, inbox);
+        awaitSubscribed(inbox, destination);
+        return inbox;
+    }
+
+    /** La course telle que {@code getRide} la sert à son passager. */
+    private JsonNode getRideAsPassenger(UUID ride, UUID passenger) throws Exception {
+        String body = mvc.perform(get("/api/v1/rides/" + ride).header(HttpHeaders.AUTHORIZATION, passengerToken(passenger)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return JSON.readTree(body);
+    }
+
+    /** Course de l'app commandée par {@code passenger}, attribuée au chauffeur sur V1, en espèces, prix annoncé 500. */
+    private UUID insertAppRide(UUID passenger, String rideStatus) {
+        UUID id = UUID.randomUUID();
+        UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
+        jdbc.update(
+                "INSERT INTO fidju.rides (id, origin, status, version, revision, driver_id, vehicle_id, shift_id,"
+                        + " pickup_point, fare_id, announced_price_xof, discount_xof, amount_due_xof, payment_method,"
+                        + " created_at, accepted_at, started_at, passenger_id) VALUES (?, 'APP', ?, 2, 2, ?, ?, ?,"
+                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography, ?, 500, 0, 500, 'CASH',"
+                        + " now(), now(), CASE WHEN ?::text = 'EN_COURSE' THEN now() END, ?)",
+                id,
+                rideStatus,
+                driver,
+                V1,
+                shift,
+                fare,
+                rideStatus,
+                passenger);
+        return id;
     }
 
     // ---------------------------------------------------------------- outils
@@ -1004,8 +1238,11 @@ class FleetRidesWebSocketIntegrationTests {
     }
 
     private void awaitSubscribed(Inbox inbox, String destination) {
+        // Le statut d'une course ne remet un message qu'à la catégorie de l'abonné (websocket.md, section 3.4) : le
+        // témoin part dans chaque vue, celle de la session abonnée le reçoit.
         await().atMost(WAIT).pollInterval(Duration.ofMillis(200)).until(() -> {
-            broker.convertAndSend(destination, Map.of("type", PROBE));
+            broker.convertAndSend(destination, Map.of("type", PROBE), audienceHeaders(RealtimeAudience.BACK_OFFICE));
+            broker.convertAndSend(destination, Map.of("type", PROBE), audienceHeaders(RealtimeAudience.PASSENGER));
             Frame frame = inbox.frames.poll(100, TimeUnit.MILLISECONDS);
             return frame != null && frame.body().contains(PROBE);
         });
@@ -1134,6 +1371,9 @@ class FleetRidesWebSocketIntegrationTests {
 
         final BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
 
+        /** Destinations des trames reçues qui portaient l'en-tête interne de catégorie (ne doit jamais arriver). */
+        final List<String> leaks = new java.util.concurrent.CopyOnWriteArrayList<>();
+
         @Override
         public Type getPayloadType(StompHeaders headers) {
             return byte[].class;
@@ -1141,6 +1381,9 @@ class FleetRidesWebSocketIntegrationTests {
 
         @Override
         public void handleFrame(StompHeaders headers, Object payload) {
+            if (headers.containsKey(RealtimeAudience.HEADER)) {
+                leaks.add(headers.getDestination());
+            }
             frames.add(new Frame(headers, new String((byte[]) payload, UTF_8)));
         }
 

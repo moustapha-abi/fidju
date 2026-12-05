@@ -52,10 +52,11 @@
  * identifiant du service ; rien avant l'acceptation, rien après la fin. Implémente enfin la SPI
  * {@link sn.fidju.account.RideRealtimeAccess} du module Comptes : autorisation de cet abonnement STOMP (le passager de
  * la course seulement, de {@code ACCEPTEE} à {@code EN_COURSE} ; le personnel du back-office pour toute course
- * existante). Publie enfin {@code RIDE_STATUS_CHANGED} et {@code RIDE_UPDATED} sur
+ * existante ; pour {@code /topic/rides/{rideId}/status}, le passager de la course à tout statut). Publie enfin {@code RIDE_STATUS_CHANGED} et {@code RIDE_UPDATED} sur
  * {@code /topic/rides/{rideId}/status} (L1-RID-04, partie statut de la course), en même temps et dans le même message
- * que sur {@code /topic/fleet/rides} (même {@code messageId}), vue du back-office seule ; l'abonnement y est réservé à
- * {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT}.
+ * que sur {@code /topic/fleet/rides} (même {@code messageId}), sous deux vues remises chacune aux seules sessions de sa
+ * catégorie (back-office, passager : {@link sn.fidju.ride.RideRealtimeMessages}, section 3.4 de {@code websocket.md}) ; l'abonnement y est ouvert à
+ * {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} (toute course) et au passager de la course (sa course, à tout statut).
  * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *
  * <p>Échéance du paiement mobile (L1-PAY-02, partie 4, migration V43) : à {@code completeRide}, une course dont le mode
@@ -69,8 +70,8 @@
  * <p>Message {@code PAYMENT_TIMEOUT} (L1-PAY-02, partie 5, migration V51) : à l'échéance {@code mobilePaymentDeadlineAt}
  * d'une course {@code TERMINEE} sans paiement réussi, la tâche {@code PaymentTimeoutSchedule} (pause technique
  * {@code fidju.ride.payment-timeout.interval}, 5 s par défaut) fait émettre par {@code PaymentTimeoutEmission} un
- * message {@code PAYMENT_TIMEOUT} sur {@code /topic/fleet/rides} et {@code /topic/rides/{rideId}/status} (vue du
- * back-office seule), une seule fois par course : marqueur {@code ride_payment_timeouts} (clé primaire), course
+ * message {@code PAYMENT_TIMEOUT} sur {@code /topic/fleet/rides} et {@code /topic/rides/{rideId}/status} (sous les deux
+ * vues, back-office et passager), une seule fois par course : marqueur {@code ride_payment_timeouts} (clé primaire), course
  * verrouillée en {@code FOR UPDATE SKIP LOCKED}. La course n'est pas modifiée ({@code version} et {@code revision}
  * inchangées). Le statut de la dernière tentative de paiement ({@code lastPaymentStatus}) est lu par la SPI
  * {@link sn.fidju.ride.LastPaymentStatuses}, que {@code payment} implémente (même raison que

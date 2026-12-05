@@ -54,7 +54,8 @@ class StompAccessInterceptorExpiryTests {
             mock(UserDirectory.class),
             Clock.fixed(NOW, ZoneOffset.UTC),
             new StompSessions(scheduler, outbound),
-            mock(RideRealtimeAccess.class));
+            mock(RideRealtimeAccess.class),
+            new RideStatusAudiences());
 
     /**
      * Jeton expiré entre le contrôle du {@code CONNECT} et la programmation : le planificateur exécute la tâche dans

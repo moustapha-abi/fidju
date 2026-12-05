@@ -2,7 +2,6 @@ package sn.fidju.ride;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -13,8 +12,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -22,7 +23,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
+import org.mockito.invocation.Invocation;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -34,6 +36,7 @@ import sn.fidju.ride.RideViews.DriverSummary;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
+import sn.fidju.shared.RealtimeAudience;
 import sn.fidju.shared.RealtimeMessage;
 import sn.fidju.shared.TestRealtimePublishers;
 
@@ -143,16 +146,18 @@ class RideDriverViewTests {
         TransactionSynchronizationManager.clearSynchronization();
         synchronizations.forEach(TransactionSynchronization::afterCommit);
 
-        ArgumentCaptor<Object> onFleet = ArgumentCaptor.forClass(Object.class);
-        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
-        verify(messaging).convertAndSend(eq("/topic/fleet/rides"), onFleet.capture());
-        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
-        for (Object sent : List.of(onFleet.getValue(), onStatus.getValue())) {
+        String status = "/topic/rides/" + ride.id() + "/status";
+        for (Object sent : List.of(
+                sent(messaging, "/topic/fleet/rides", RealtimeAudience.BACK_OFFICE),
+                sent(messaging, status, RealtimeAudience.BACK_OFFICE))) {
             RideRealtimeMessages.RideUpdatedData data =
                     (RideRealtimeMessages.RideUpdatedData) ((RealtimeMessage) sent).data();
             assertThat(data.ride().driver()).isEqualTo(new DriverSummary(DRIVER, "Awa", "Fictive"));
         }
-        // La vue du passager du même état de course n'a pas de chauffeur.
+        // La vue du passager du même message, sur le statut de la course, n'a pas de chauffeur.
+        RideRealtimeMessages.RideUpdatedData passengerData = (RideRealtimeMessages.RideUpdatedData)
+                ((RealtimeMessage) sent(messaging, status, RealtimeAudience.PASSENGER)).data();
+        assertThat(passengerData.ride().driver()).isNull();
         assertThat(RideView.of(ride, null, new RideReader(UUID.randomUUID(), Set.of(Role.PASSENGER)))
                         .driver())
                 .isNull();
@@ -196,5 +201,22 @@ class RideDriverViewTests {
                 base.dropoff(), base.fareId(), base.announcedPriceXof(), base.discountXof(), base.amountDueXof(),
                 base.paymentMethod(), base.customer(), base.priceEstimateId(), base.driverNote(), base.createdAt(),
                 null, null, null, null, null, null, base.passengerId(), null, null);
+    }
+
+    /** Le seul message envoyé à {@code destination} avec l'en-tête interne de la catégorie {@code audience}. */
+    private static Object sent(SimpMessagingTemplate messaging, String destination, RealtimeAudience audience) {
+        List<Object> found = new ArrayList<>();
+        for (Invocation invocation : Mockito.mockingDetails(messaging).getInvocations()) {
+            Object[] args = invocation.getArguments();
+            if (invocation.getMethod().getName().equals("convertAndSend")
+                    && args.length == 3
+                    && destination.equals(args[0])
+                    && args[2] instanceof Map<?, ?> headers
+                    && audience.name().equals(headers.get(RealtimeAudience.HEADER))) {
+                found.add(args[1]);
+            }
+        }
+        assertThat(found).as(destination + " " + audience).hasSize(1);
+        return found.get(0);
     }
 }
