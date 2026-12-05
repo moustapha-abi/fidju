@@ -1,0 +1,207 @@
+import 'dart:io' show HttpDate;
+
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'offer_models.dart';
+
+/// Résultat d'une réponse du chauffeur (« Accepter » ou « Refuser »).
+///
+/// La réponse part en appel direct, jamais en file locale (ADR 0076, point 5,
+/// réserve R1) : sans réseau, rien n'est gardé sur le téléphone.
+sealed class OfferAnswerResult {
+  const OfferAnswerResult();
+}
+
+/// Le cœur a accepté (`200`, ou réponse mémorisée rejouée) : la course est au chauffeur.
+final class OfferAccepted extends OfferAnswerResult {
+  const OfferAccepted({this.rideId});
+
+  /// Identifiant de la course rendue par le cœur ; `null` si la réponse n'est pas
+  /// lisible (l'appelant retient alors celui de la proposition).
+  final String? rideId;
+}
+
+/// Le cœur a pris le refus en compte (`200`).
+final class OfferDeclined extends OfferAnswerResult {
+  const OfferDeclined();
+}
+
+/// Le cœur a refusé définitivement (4xx) : la clé d'idempotence de ce geste est
+/// épuisée, un nouveau geste en génère une autre.
+final class OfferAnswerRefused extends OfferAnswerResult {
+  const OfferAnswerRefused(this.failure, {this.traceId});
+
+  final OfferFailure failure;
+
+  /// Identifiant de trace du cœur, à donner au support.
+  final String? traceId;
+}
+
+/// La réponse n'a pas abouti et peut être renvoyée avec la MÊME clé : coupure ou
+/// délai dépassé ([offline]), ou panne passagère du cœur. Rien n'est gardé sur le
+/// téléphone : c'est le chauffeur qui touche de nouveau.
+final class OfferAnswerRetry extends OfferAnswerResult {
+  const OfferAnswerRetry({required this.offline, this.traceId});
+
+  /// Vrai si le cœur n'a pas été joint (pas de réseau).
+  final bool offline;
+  final String? traceId;
+}
+
+/// Accès de l'écran de la course proposée au cœur. Remplaçable en test
+/// ([offerGatewayProvider]).
+abstract interface class OfferGateway {
+  /// Lit la proposition en attente (`getCurrentDispatchOffer`) ; `null` sur `204`.
+  /// Lève [NetworkUnavailable] sans réseau, [ApiProblem] si le cœur refuse,
+  /// [UnexpectedOfferResponse] si la réponse n'a pas la forme du contrat.
+  Future<CurrentOffer?> loadCurrent();
+
+  /// Accepte la proposition [offerId]. [idempotencyKey] est générée une fois par
+  /// geste par l'appelant et réutilisée telle quelle au renvoi du même geste. Ne
+  /// lève pas pour une coupure ou un refus : ils sont rendus par [OfferAnswerResult].
+  Future<OfferAnswerResult> accept(String offerId, {required String idempotencyKey});
+
+  /// Refuse la proposition [offerId]. Mêmes règles que [accept]. Le motif n'est
+  /// pas demandé au chauffeur (corps facultatif du contrat, rien n'est envoyé).
+  Future<OfferAnswerResult> decline(String offerId, {required String idempotencyKey});
+}
+
+/// Réponse du cœur qui n'a pas la forme du contrat : l'app n'en déduit rien.
+class UnexpectedOfferResponse implements Exception {
+  const UnexpectedOfferResponse();
+
+  @override
+  String toString() => 'UnexpectedOfferResponse';
+}
+
+/// Appels directs utilisés par [ApiOfferGateway] ; la version réelle
+/// ([ApiOfferTransport]) s'appuie sur le client d'API du socle, les tests
+/// fournissent un faux.
+abstract interface class OfferTransport {
+  /// Lecture directe.
+  Future<ApiResponse> get(String path);
+
+  /// Écriture directe, avec sa clé d'idempotence. Aucune mise en file.
+  Future<ApiResponse> post(String path, {required String idempotencyKey});
+}
+
+/// [OfferTransport] du socle : client d'API de la session.
+class ApiOfferTransport implements OfferTransport {
+  const ApiOfferTransport(this.client);
+
+  final ApiClient client;
+
+  @override
+  Future<ApiResponse> get(String path) => client.get(path);
+
+  @override
+  Future<ApiResponse> post(String path, {required String idempotencyKey}) =>
+      client.post(path, idempotencyKey: idempotencyKey);
+}
+
+/// Codes d'erreur d'`acceptDispatchOffer` et `declineDispatchOffer` rangés pour
+/// l'interface. Un code inconnu de cette version donne [OfferFailure.refused] (les
+/// clients tolèrent un code inconnu, contrat `ErrorCode`).
+OfferFailure offerFailureFromProblem(ApiProblem problem) {
+  switch (problem.code) {
+    case 'OFFER_EXPIRED':
+      return OfferFailure.expired;
+    case 'OFFER_ALREADY_ANSWERED':
+      return OfferFailure.alreadyAnswered;
+    case 'DRIVER_NOT_AVAILABLE':
+      return OfferFailure.driverNotAvailable;
+    case 'RESOURCE_NOT_FOUND':
+      return OfferFailure.notFound;
+    case 'UNAUTHENTICATED':
+    case 'TABLET_IDENTITY_REQUIRED':
+      return OfferFailure.sessionRequired;
+    case 'FORBIDDEN':
+    case 'ACCOUNT_DISABLED':
+    case 'TABLET_REVOKED':
+      return OfferFailure.forbidden;
+  }
+  return switch (problem.status) {
+    401 => OfferFailure.sessionRequired,
+    403 => OfferFailure.forbidden,
+    404 => OfferFailure.notFound,
+    _ => OfferFailure.refused,
+  };
+}
+
+/// Attribution automatique d'après le contrat : `getCurrentDispatchOffer`,
+/// `acceptDispatchOffer` et `declineDispatchOffer` (`docs/api/openapi.yaml`).
+class ApiOfferGateway implements OfferGateway {
+  const ApiOfferGateway(this._transport);
+
+  final OfferTransport _transport;
+
+  /// Chemin concret d'une opération du contrat dont le chemin porte `{offerId}`.
+  static String pathFor(ApiOperation operation, String offerId) =>
+      operation.path.replaceFirst('{offerId}', Uri.encodeComponent(offerId));
+
+  @override
+  Future<CurrentOffer?> loadCurrent() async {
+    final ApiResponse response = await _transport.get(ApiOperation.getCurrentDispatchOffer.path);
+    if (response.status == 204) return null;
+    final DispatchOffer? offer = DispatchOffer.tryParse(response.json);
+    if (offer == null) throw const UnexpectedOfferResponse();
+    return CurrentOffer(offer: offer, serverTime: _serverTime(response.headers));
+  }
+
+  /// Heure du serveur lue dans `Date` (clés en minuscules), `null` si illisible.
+  static DateTime? _serverTime(Map<String, String> headers) {
+    final String? value = headers['date'];
+    if (value == null) return null;
+    try {
+      return HttpDate.parse(value).toUtc();
+    } on Exception {
+      return null;
+    }
+  }
+
+  @override
+  Future<OfferAnswerResult> accept(String offerId, {required String idempotencyKey}) =>
+      _answer(ApiOperation.acceptDispatchOffer, offerId, idempotencyKey);
+
+  @override
+  Future<OfferAnswerResult> decline(String offerId, {required String idempotencyKey}) =>
+      _answer(ApiOperation.declineDispatchOffer, offerId, idempotencyKey);
+
+  Future<OfferAnswerResult> _answer(
+    ApiOperation operation,
+    String offerId,
+    String idempotencyKey,
+  ) async {
+    final ApiResponse response;
+    try {
+      response = await _transport.post(
+        pathFor(operation, offerId),
+        idempotencyKey: idempotencyKey,
+      );
+    } on NetworkUnavailable {
+      return const OfferAnswerRetry(offline: true);
+    } on ApiProblem catch (problem) {
+      if (problem.canRetryWithSameKey) {
+        return OfferAnswerRetry(offline: false, traceId: problem.traceId);
+      }
+      return OfferAnswerRefused(offerFailureFromProblem(problem), traceId: problem.traceId);
+    }
+    if (operation == ApiOperation.declineDispatchOffer) return const OfferDeclined();
+    return OfferAccepted(rideId: _rideId(response.json));
+  }
+
+  /// Identifiant de la course dans le `Ride` rendu, `null` s'il n'est pas lisible.
+  static String? _rideId(Object? json) {
+    if (json is! Map<String, Object?>) return null;
+    final Object? id = json['id'];
+    return id is String && id.isNotEmpty ? id : null;
+  }
+}
+
+/// Accès au cœur de l'écran de la course proposée. Par défaut, le client d'API de
+/// la session (`outboxApiClientProvider`) que l'app fournit ; aucune file locale.
+/// Les tests remplacent ce provider par un faux.
+final Provider<OfferGateway> offerGatewayProvider = Provider<OfferGateway>(
+  (Ref ref) => ApiOfferGateway(ApiOfferTransport(ref.watch(outboxApiClientProvider))),
+);

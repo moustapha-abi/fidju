@@ -89,6 +89,27 @@ class ApiOperation {
     path: '/api/v1/tracking/reporting-config',
   );
 
+  /// Proposition de course en attente de réponse (`200`), ou `204` s'il n'y en a pas.
+  static const ApiOperation getCurrentDispatchOffer = ApiOperation(
+    operationId: 'getCurrentDispatchOffer',
+    method: 'GET',
+    path: '/api/v1/dispatch/offers/current',
+  );
+
+  /// Acceptation d'une proposition de course. Porte `Idempotency-Key`.
+  static const ApiOperation acceptDispatchOffer = ApiOperation(
+    operationId: 'acceptDispatchOffer',
+    method: 'POST',
+    path: '/api/v1/dispatch/offers/{offerId}/accept',
+  );
+
+  /// Refus d'une proposition de course. Porte `Idempotency-Key`.
+  static const ApiOperation declineDispatchOffer = ApiOperation(
+    operationId: 'declineDispatchOffer',
+    method: 'POST',
+    path: '/api/v1/dispatch/offers/{offerId}/decline',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -103,6 +124,9 @@ class ApiOperation {
     openShift,
     getCurrentShift,
     getTabletReportingConfig,
+    getCurrentDispatchOffer,
+    acceptDispatchOffer,
+    declineDispatchOffer,
   ];
 
   @override
