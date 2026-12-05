@@ -1,6 +1,7 @@
 import 'package:chauffeur/app.dart';
 import 'package:chauffeur/app_router.dart';
-import 'package:chauffeur/home/home_screen.dart';
+import 'package:chauffeur/features/auth/session_gate.dart';
+import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
@@ -9,15 +10,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import 'features/auth/auth_fakes.dart';
-
-/// Téléphone en portrait, au gabarit de référence de la charte (360 × 800 dp).
-void usePhonePortrait(WidgetTester tester) {
-  tester.view.devicePixelRatio = 1.0;
-  tester.view.physicalSize = const Size(360, 800);
-  addTearDown(tester.view.reset);
-}
+import 'features/service/service_fakes.dart';
 
 void main() {
+  setUpAll(DakarTime.ensureInitialized);
+
   final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
 
   /// Application complète avec une session ouverte, sans stockage ni réseau réels.
@@ -33,7 +30,7 @@ void main() {
     return container;
   }
 
-  testWidgets("sur un téléphone en portrait, l'accueil s'affiche en français", (
+  testWidgets("sur un téléphone en portrait, la route « / » montre l'écran de service en français", (
     WidgetTester tester,
   ) async {
     usePhonePortrait(tester);
@@ -42,31 +39,20 @@ void main() {
 
     await pumpApp(tester);
 
-    expect(find.text(fr.appTitle), findsOneWidget);
-    expect(find.text(fr.homeTagline), findsOneWidget);
-    expect(find.text(fr.homeStatus), findsOneWidget);
+    expect(find.byType(SessionGate), findsOneWidget);
+    expect(find.byType(ServiceScreen), findsOneWidget);
+    expect(find.text(fr.serviceOffDutyTitle), findsOneWidget);
+    expect(find.text(fr.serviceStart), findsOneWidget);
     expect(find.textContaining('Langue'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets("l'accueil s'affiche sans débordement à 130 % de taille de texte", (
+  testWidgets("l'écran de service s'affiche sans débordement à 130 % de taille de texte", (
     WidgetTester tester,
   ) async {
-    usePhonePortrait(tester);
-    await tester.pumpWidget(MaterialApp(
-      theme: FidjuTheme.light(tablet: true),
-      locale: const Locale('fr'),
-      supportedLocales: AppLocalizations.supportedLocales,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      builder: (BuildContext context, Widget? child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.3)),
-        child: child!,
-      ),
-      home: const HomeScreen(),
-    ));
-    await tester.pumpAndSettle();
+    await pumpService(tester, FakeShiftGateway(), textScale: 1.3);
 
-    expect(find.text(fr.homeStatus), findsOneWidget);
+    expect(find.text(fr.serviceOffDutyTitle), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -76,29 +62,20 @@ void main() {
     usePhonePortrait(tester);
     await pumpApp(tester);
 
-    final BuildContext context = tester.element(find.text(fr.homeStatus));
+    final BuildContext context = tester.element(find.text(fr.serviceOffDutyTitle));
     expect(Theme.of(context).extension<FidjuLayoutProfile>()?.large, isTrue);
     expect(FidjuMetrics.touchTarget(context), 64);
     expect(FidjuMetrics.buttonHeight(context), 72);
   });
 
-  testWidgets('les coins arrondis du panneau noir se détachent sur le jaune', (
-    WidgetTester tester,
-  ) async {
-    usePhonePortrait(tester);
-    await pumpApp(tester);
-
-    expect(tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor, FidjuColors.yellow);
-    final Rect panel = tester.getRect(find.byKey(blackPanelKey));
-    expect(panel.bottom, 800, reason: "le panneau noir va jusqu'en bas de l'écran");
-  });
-
   test('les textes affichés disent « téléphone », jamais « tablette » (ADR 0058)', () {
-    expect(fr.homeTagline.toLowerCase(), contains('téléphone'));
-    expect(fr.homeTagline.toLowerCase(), isNot(contains('tablette')));
+    expect(fr.serviceOffDutyHint.toLowerCase(), isNot(contains('tablette')));
+    expect(fr.closeQueuedText.toLowerCase(), isNot(contains('tablette')));
+    expect(fr.closeSignOutHint.toLowerCase(), contains('téléphone'));
+    expect(fr.closeSigningOut.toLowerCase(), contains('téléphone'));
   });
 
-  testWidgets("sur un appareil en wolof, l'accueil reste en français (ADR 0057)", (
+  testWidgets("sur un appareil en wolof, l'écran de service reste en français (ADR 0057)", (
     WidgetTester tester,
   ) async {
     usePhonePortrait(tester);
@@ -107,18 +84,19 @@ void main() {
 
     await pumpApp(tester);
 
-    expect(find.text(fr.homeTagline), findsOneWidget);
+    expect(find.text(fr.serviceOffDutyTitle), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets("une adresse non déclarée ramène à l'accueil", (WidgetTester tester) async {
+  testWidgets("une adresse non déclarée ramène à l'écran de service", (WidgetTester tester) async {
     usePhonePortrait(tester);
     final ProviderContainer container = await pumpApp(tester);
 
     container.read(appRouterProvider).go('/adresse-inconnue');
     await tester.pumpAndSettle();
 
-    expect(find.text(fr.homeTagline), findsOneWidget);
+    expect(find.byType(ServiceScreen), findsOneWidget);
+    expect(find.text(fr.serviceOffDutyTitle), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

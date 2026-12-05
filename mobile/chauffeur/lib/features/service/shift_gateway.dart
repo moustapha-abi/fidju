@@ -78,12 +78,13 @@ class UnexpectedShiftResponse implements Exception {
 /// un faux.
 abstract interface class ShiftTransport {
   /// Lecture directe (jamais mise en file).
-  Future<ApiResponse> get(ApiOperation operation);
+  Future<ApiResponse> get(ApiOperation operation, {String? path});
 
   /// Enregistre l'action sur le téléphone puis tente l'envoi (file locale,
   /// `Idempotency-Key` générée une fois).
   Future<EnqueueResult> enqueue({
     required ApiOperation operation,
+    String? path,
     Object? body,
     DateTime? occurredAt,
   });
@@ -92,7 +93,7 @@ abstract interface class ShiftTransport {
   Stream<OutboxOutcome> get outcomes;
 
   /// Clé de l'action en attente de [operation] pour l'utilisateur courant.
-  Future<String?> pendingKey(ApiOperation operation);
+  Future<String?> pendingKey(ApiOperation operation, {String? path});
 }
 
 /// [ShiftTransport] du socle : client d'API de la session et file locale.
@@ -103,20 +104,22 @@ class OutboxShiftTransport implements ShiftTransport {
   final OutboxRepository outbox;
 
   @override
-  Future<ApiResponse> get(ApiOperation operation) => client.get(operation.path);
+  Future<ApiResponse> get(ApiOperation operation, {String? path}) => client.get(path ?? operation.path);
 
   @override
   Future<EnqueueResult> enqueue({
     required ApiOperation operation,
+    String? path,
     Object? body,
     DateTime? occurredAt,
-  }) => outbox.enqueue(operation: operation, body: body, occurredAt: occurredAt);
+  }) => outbox.enqueue(operation: operation, path: path, body: body, occurredAt: occurredAt);
 
   @override
   Stream<OutboxOutcome> get outcomes => outbox.outcomes;
 
   @override
-  Future<String?> pendingKey(ApiOperation operation) => outbox.pendingKeyFor(operation);
+  Future<String?> pendingKey(ApiOperation operation, {String? path}) =>
+      outbox.pendingKeyFor(operation, path: path);
 }
 
 /// Codes d'erreur de `openShift` rangés pour l'interface. Un code inconnu de

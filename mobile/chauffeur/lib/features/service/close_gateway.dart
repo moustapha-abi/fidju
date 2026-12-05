@@ -1,0 +1,228 @@
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'shift_gateway.dart';
+import 'shift_summary.dart';
+
+/// Raison d'un refus ou d'un échec de la fermeture, rangée pour l'interface (le
+/// texte vient du fichier de traduction).
+enum CloseFailure {
+  /// Validation sans aucun chiffre saisi (contrôle local, rien n'est envoyé).
+  odometerMissing,
+
+  /// `422 ODOMETER_INVALID` : relevé inférieur au kilométrage de début.
+  odometerInvalid,
+
+  /// `409 RIDE_IN_PROGRESS` : une course est en cours.
+  rideInProgress,
+
+  /// `409 WAVE_PAYMENT_PENDING` : le paiement Wave d'une course du service est
+  /// en attente (ADR 0061, point 6).
+  wavePaymentPending,
+
+  /// `404 RESOURCE_NOT_FOUND` : service inconnu de ce téléphone.
+  shiftNotFound,
+
+  /// `401` ou aucune session ouverte : reconnexion nécessaire.
+  sessionRequired,
+
+  /// `403 TABLET_REVOKED` ou `403 TABLET_IDENTITY_REQUIRED`.
+  tabletRefused,
+
+  /// `403 ACCOUNT_DISABLED`.
+  accountDisabled,
+
+  /// Autre refus du cœur (code inconnu de cette version, validation).
+  refused,
+
+  /// Réponse inattendue ou erreur interne : rien n'est affirmé.
+  unexpected,
+}
+
+/// Résultat d'une demande de fermeture de service.
+sealed class CloseShiftResult {
+  const CloseShiftResult();
+}
+
+/// Le cœur a accepté : le service est fermé et la remise de caisse créée
+/// (`200`, ou réponse mémorisée rejouée).
+final class ShiftClosed extends CloseShiftResult {
+  const ShiftClosed(this.summary);
+
+  final ShiftSummary summary;
+}
+
+/// Le cœur a refusé définitivement (4xx) : le service reste ouvert.
+final class CloseRefused extends CloseShiftResult {
+  const CloseRefused(this.failure, {this.traceId});
+
+  final CloseFailure failure;
+
+  /// Identifiant de trace du cœur, à donner au support.
+  final String? traceId;
+}
+
+/// Pas de réponse du cœur : la demande est gardée sur le téléphone derrière les
+/// actions déjà en file, et renvoyée avec sa clé d'idempotence. **Le service
+/// n'est pas fermé** tant que le cœur ne l'a pas accepté.
+final class CloseQueued extends CloseShiftResult {
+  const CloseQueued([this.idempotencyKey]);
+
+  /// Clé de l'action gardée : seul son résultat concerne la fermeture en attente.
+  final String? idempotencyKey;
+}
+
+/// L'état est inconnu : réponse illisible ou erreur interne, la fermeture a pu
+/// être envoyée ou mise en file. Seule une relecture du service tranche.
+final class CloseUnknown extends CloseShiftResult {
+  const CloseUnknown();
+}
+
+/// Codes d'erreur de `closeShift` rangés pour l'interface. Un code inconnu de
+/// cette version donne [CloseFailure.refused] (les clients tolèrent un code
+/// inconnu, contrat `ErrorCode`).
+CloseFailure closeFailureFromProblem(ApiProblem problem) {
+  switch (problem.code) {
+    case 'RIDE_IN_PROGRESS':
+      return CloseFailure.rideInProgress;
+    case 'WAVE_PAYMENT_PENDING':
+      return CloseFailure.wavePaymentPending;
+    case 'ODOMETER_INVALID':
+      return CloseFailure.odometerInvalid;
+    case 'RESOURCE_NOT_FOUND':
+      return CloseFailure.shiftNotFound;
+    case 'TABLET_REVOKED':
+    case 'TABLET_IDENTITY_REQUIRED':
+      return CloseFailure.tabletRefused;
+    case 'ACCOUNT_DISABLED':
+      return CloseFailure.accountDisabled;
+  }
+  if (problem.status == 404) return CloseFailure.shiftNotFound;
+  if (problem.status == 401) return CloseFailure.sessionRequired;
+  return CloseFailure.refused;
+}
+
+/// Accès de la fermeture du service au cœur. Remplaçable en test
+/// ([closeGatewayProvider]).
+abstract interface class CloseGateway {
+  /// Demande la fermeture du service [shiftId]. Ne lève pas pour une coupure ou
+  /// un refus : ils sont rendus par [CloseShiftResult].
+  Future<CloseShiftResult> closeShift({
+    required String shiftId,
+    required int endOdometerKm,
+    required DateTime occurredAt,
+  });
+
+  /// Résultat de la fermeture restée en file sous [idempotencyKey], rendu quand
+  /// le cœur répond (retour du réseau). Le résultat d'une autre action est ignoré.
+  Stream<CloseShiftResult> queuedOutcomes(String idempotencyKey);
+
+  /// Clé de la fermeture du service [shiftId] encore en file sur le téléphone
+  /// (enregistrée avant un redémarrage), `null` s'il n'y en a pas.
+  Future<String?> pendingCloseKey(String shiftId);
+
+  /// Récapitulatif du service (`getShiftSummary`), `null` si la réponse n'a pas la
+  /// forme du contrat. Lève [NetworkUnavailable] sans réseau et [ApiProblem] si
+  /// le cœur refuse.
+  Future<ShiftSummary?> readSummary(String shiftId);
+}
+
+/// Chemin réel de `closeShift` pour le service [shiftId].
+String closeShiftPath(String shiftId) => '/api/v1/driver/shifts/$shiftId/close';
+
+/// Chemin réel de `getShiftSummary` pour le service [shiftId].
+String shiftSummaryPath(String shiftId) => '/api/v1/shifts/$shiftId/summary';
+
+/// Fermeture du service d'après le contrat : `closeShift` et `getShiftSummary`
+/// (`docs/api/openapi.yaml`).
+class ApiCloseGateway implements CloseGateway {
+  const ApiCloseGateway(this._transport);
+
+  final ShiftTransport _transport;
+
+  @override
+  Future<CloseShiftResult> closeShift({
+    required String shiftId,
+    required int endOdometerKm,
+    required DateTime occurredAt,
+  }) async {
+    final EnqueueResult result;
+    try {
+      result = await _transport.enqueue(
+        operation: ApiOperation.closeShift,
+        path: closeShiftPath(shiftId),
+        body: <String, Object>{
+          'endOdometerKm': endOdometerKm,
+          'occurredAt': occurredAt.toUtc().toIso8601String(),
+        },
+        occurredAt: occurredAt,
+      );
+    } on OutboxRefusedException {
+      // Aucune session ouverte (ou expirée) : rien n'est enregistré ni envoyé.
+      return const CloseRefused(CloseFailure.sessionRequired);
+    }
+    return _map(result);
+  }
+
+  CloseShiftResult _map(EnqueueResult result) => switch (result) {
+    Sent(:final ApiResponse response) => _closed(response),
+    Rejected(:final ApiProblem problem) =>
+      CloseRefused(closeFailureFromProblem(problem), traceId: problem.traceId),
+    Queued(:final String? idempotencyKey) => CloseQueued(idempotencyKey),
+  };
+
+  /// `200` sans récapitulatif lisible, ou récapitulatif d'un service resté
+  /// ouvert : ni fermé ni refusé, l'état est inconnu.
+  CloseShiftResult _closed(ApiResponse response) {
+    final ShiftSummary? summary = ShiftSummary.tryParse(response.json);
+    return summary == null || !summary.closed ? const CloseUnknown() : ShiftClosed(summary);
+  }
+
+  @override
+  Future<String?> pendingCloseKey(String shiftId) =>
+      _transport.pendingKey(ApiOperation.closeShift, path: closeShiftPath(shiftId));
+
+  @override
+  Stream<CloseShiftResult> queuedOutcomes(String idempotencyKey) async* {
+    await for (final OutboxOutcome outcome in _transport.outcomes) {
+      // Seul le résultat de cette fermeture compte, jamais celui d'une autre action
+      // (un encaissement ou une fin de course rejoués avant elle, par exemple).
+      if (outcome.idempotencyKey != idempotencyKey) continue;
+      switch (outcome.result) {
+        case Sent(:final ApiResponse response):
+          yield _closed(response);
+        case Rejected(:final ApiProblem problem):
+          yield CloseRefused(closeFailureFromProblem(problem), traceId: problem.traceId);
+        case Queued():
+          break;
+      }
+    }
+  }
+
+  @override
+  Future<ShiftSummary?> readSummary(String shiftId) async {
+    final ApiResponse response = await _transport.get(
+      ApiOperation.getShiftSummary,
+      path: shiftSummaryPath(shiftId),
+    );
+    if (response.status != 200) return null;
+    return ShiftSummary.tryParse(response.json);
+  }
+}
+
+/// Accès de la fermeture au cœur. Par défaut, le client d'API et la file locale du
+/// socle (comme [shiftGatewayProvider]) ; les tests remplacent ce provider.
+final Provider<CloseGateway> closeGatewayProvider = Provider<CloseGateway>(
+  (Ref ref) => ApiCloseGateway(
+    OutboxShiftTransport(
+      client: ref.watch(outboxApiClientProvider),
+      outbox: ref.watch(outboxRepositoryProvider),
+    ),
+  ),
+);
+
+/// Fin de la session du chauffeur (ADR 0010) : efface les jetons, termine la
+/// session Keycloak. Remplaçable en test.
+final Provider<Future<void> Function()> driverSignOutProvider = Provider<Future<void> Function()>(
+  (Ref ref) => () => ref.read(sessionControllerProvider.notifier).signOut(),
+);

@@ -12,12 +12,14 @@ class FakeTransport implements ShiftTransport {
   EnqueueResult enqueueResult = const Queued();
   Object? enqueueError;
   final List<ApiOperation> read = <ApiOperation>[];
+  final List<String?> readPaths = <String?>[];
   final List<Map<String, Object?>> enqueued = <Map<String, Object?>>[];
   final StreamController<OutboxOutcome> outcomeController = StreamController<OutboxOutcome>.broadcast();
 
   @override
-  Future<ApiResponse> get(ApiOperation operation) async {
+  Future<ApiResponse> get(ApiOperation operation, {String? path}) async {
     read.add(operation);
+    readPaths.add(path);
     if (getError != null) throw getError!;
     final ApiResponse? response = responses[operation.operationId];
     if (response == null) throw StateError('lecture non prévue : ${operation.operationId}');
@@ -27,10 +29,16 @@ class FakeTransport implements ShiftTransport {
   @override
   Future<EnqueueResult> enqueue({
     required ApiOperation operation,
+    String? path,
     Object? body,
     DateTime? occurredAt,
   }) async {
-    enqueued.add(<String, Object?>{'operation': operation, 'body': body, 'occurredAt': occurredAt});
+    enqueued.add(<String, Object?>{
+      'operation': operation,
+      'path': path,
+      'body': body,
+      'occurredAt': occurredAt,
+    });
     if (enqueueError != null) throw enqueueError!;
     return enqueueResult;
   }
@@ -42,7 +50,12 @@ class FakeTransport implements ShiftTransport {
   final Map<String, String> pending = <String, String>{};
 
   @override
-  Future<String?> pendingKey(ApiOperation operation) async => pending[operation.operationId];
+  Future<String?> pendingKey(ApiOperation operation, {String? path}) async {
+    pendingPaths.add(path);
+    return pending[operation.operationId];
+  }
+
+  final List<String?> pendingPaths = <String?>[];
 }
 
 Map<String, Object?> shiftJson({String status = 'OPEN', Object? odometer = 12486}) => <String, Object?>{

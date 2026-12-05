@@ -1,0 +1,463 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/close_screen.dart';
+import 'package:chauffeur/features/service/close_state.dart';
+import 'package:chauffeur/features/service/shift_models.dart';
+import 'package:chauffeur/features/service/widgets/offline_strip.dart';
+import 'package:chauffeur/features/service/widgets/service_button.dart';
+import 'package:chauffeur/l10n/generated/app_localizations.dart';
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'service_fakes.dart';
+
+void main() {
+  setUpAll(DakarTime.ensureInitialized);
+
+  final AppLocalizations fr = frTexts();
+  late FakeCloseGateway close;
+  late FakeSignOut signOut;
+
+  setUp(() {
+    close = FakeCloseGateway();
+    signOut = FakeSignOut();
+  });
+
+  Finder button(String label) => find.widgetWithText(ServiceButton, label);
+
+  TextButton textButton(WidgetTester tester, String label) =>
+      tester.widget<TextButton>(find.descendant(of: button(label), matching: find.byType(TextButton)));
+
+  /// Écran « Disponible » d'un service déjà ouvert.
+  Future<ProviderContainer> pumpAvailable(WidgetTester tester, {double textScale = 1.0}) => pumpService(
+    tester,
+    FakeShiftGateway(context: ServiceContext(openShift: demoShift())),
+    close: close,
+    signOut: signOut,
+    textScale: textScale,
+  );
+
+  Future<void> toOdometer(WidgetTester tester) async {
+    await tester.tap(button(fr.serviceCloseShift));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> validate(WidgetTester tester, String km) async {
+    await typeKm(tester, km);
+    await tester.tap(button(fr.serviceOdometerValidate));
+    await tester.pumpAndSettle();
+  }
+
+  group('écran « Disponible »', () {
+    testWidgets('« Fermer mon service » est proposé en action secondaire, de 64 dp au moins, sans défilement', (
+      tester,
+    ) async {
+      await pumpAvailable(tester);
+
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+      expect(button(fr.serviceCloseShift), findsOneWidget);
+      expect(tester.getSize(button(fr.serviceCloseShift)).height, greaterThanOrEqualTo(64));
+      final Rect rect = tester.getRect(button(fr.serviceCloseShift));
+      expect(rect.bottom, lessThanOrEqualTo(800));
+      expect(textButton(tester, fr.serviceCloseShift).onPressed, isNotNull);
+    });
+
+    testWidgets('le bouton ouvre la saisie du kilométrage de fin, sans rien envoyer', (tester) async {
+      await pumpAvailable(tester);
+
+      await toOdometer(tester);
+
+      expect(find.byType(CloseShiftView), findsOneWidget);
+      expect(find.text(fr.serviceCloseOdometerTitle), findsOneWidget);
+      expect(find.text(fr.serviceOdometerLast('12\u00a0486\u00a0km')), findsOneWidget);
+      expect(find.text('Tricycle 02'), findsOneWidget);
+      expect(close.closedWith, isEmpty);
+    });
+
+    testWidgets('« Revenir au service » ramène à « Disponible »', (tester) async {
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+
+      await tester.tap(button(fr.serviceCloseBackToService));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+      expect(find.byType(CloseShiftView), findsNothing);
+    });
+
+    testWidgets('le geste « retour » recule d’une étape et n’envoie rien', (tester) async {
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+      expect(close.closedWith, isEmpty);
+    });
+  });
+
+  group('kilométrage de fin', () {
+    testWidgets('valider sans chiffre : message, rien n’est envoyé', (tester) async {
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+
+      await tester.tap(button(fr.serviceOdometerValidate));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.serviceFailureOdometerMissing), findsOneWidget);
+      expect(close.closedWith, isEmpty);
+    });
+
+    testWidgets('la saisie s’affiche avec ses espaces insécables et le pavé fait 64 dp', (tester) async {
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+
+      await typeKm(tester, '12538');
+
+      expect(find.text('12\u00a0538'), findsOneWidget);
+      expect(tester.getSize(find.byKey(const ValueKey<String>('touche-5'))).height, greaterThanOrEqualTo(64));
+      expect(tester.getSize(button(fr.serviceOdometerValidate)).height, greaterThanOrEqualTo(72));
+    });
+
+    testWidgets('plus de 300 km : avertissement avec dernier relevé, relevé saisi et écart', (tester) async {
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+
+      await validate(tester, '92486');
+
+      expect(find.text(fr.serviceWarningTitle), findsOneWidget);
+      expect(find.text('12\u00a0486\u00a0km'), findsOneWidget);
+      expect(find.text('92\u00a0486\u00a0km'), findsOneWidget);
+      expect(find.text(fr.serviceWarningGapKm('80\u00a0000\u00a0km')), findsOneWidget);
+      expect(close.closedWith, isEmpty, reason: 'rien n’est envoyé avant le choix du chauffeur');
+    });
+
+    testWidgets('« Corriger » revient à la saisie ; « C’est bien ça » envoie, jamais de refus local', (tester) async {
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+      await validate(tester, '92486');
+
+      await tester.tap(button(fr.serviceWarningFix));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.serviceCloseOdometerTitle), findsOneWidget);
+      expect(find.text('92\u00a0486'), findsOneWidget);
+
+      await tester.tap(button(fr.serviceOdometerValidate));
+      await tester.pumpAndSettle();
+      await tester.tap(button(fr.serviceWarningConfirm));
+      await tester.pumpAndSettle();
+
+      expect(close.closedWith, <int>[92486]);
+      expect(find.textContaining('Service fermé à'), findsOneWidget);
+    });
+
+    testWidgets('relevé inférieur au début : le cœur refuse, le chauffeur corrige sur la saisie', (tester) async {
+      close.answer = (int km) => const CloseRefused(CloseFailure.odometerInvalid);
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+
+      await validate(tester, '12400');
+
+      expect(close.closedWith, <int>[12400]);
+      expect(find.text(fr.serviceCloseOdometerTitle), findsOneWidget);
+      expect(find.text(fr.closeFailureOdometerInvalid('12\u00a0486\u00a0km')), findsOneWidget);
+      expect(find.text('12\u00a0400'), findsOneWidget);
+    });
+
+    testWidgets('envoi en cours : message d’envoi, aucun bouton', (tester) async {
+      close.gate = Completer<void>();
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+      await typeKm(tester, '12538');
+      await tester.tap(button(fr.serviceOdometerValidate));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text(fr.closeSending), findsOneWidget);
+      expect(find.byType(ServiceButton), findsNothing);
+
+      close.gate!.complete();
+      await tester.pumpAndSettle();
+    });
+  });
+
+  group('service fermé par le cœur', () {
+    testWidgets('récapitulatif, remise créée automatiquement, aucun montant à saisir', (tester) async {
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+
+      await validate(tester, '12538');
+
+      expect(find.text(fr.closeDoneTitle('15:02')), findsOneWidget);
+      expect(find.text(fr.closeDoneHandover), findsOneWidget);
+      expect(find.text(fr.closeDoneReference('A1B2C3D4')), findsOneWidget);
+      expect(find.text(fr.closeRecapTitle), findsOneWidget);
+      expect(find.text(fr.closeRecapHoursValue('07:04', '15:02')), findsOneWidget);
+      expect(find.text(fr.closeRecapOdometerValue('12\u00a0486', '12\u00a0538\u00a0km')), findsOneWidget);
+      expect(find.text('12'), findsOneWidget, reason: 'courses');
+      expect(find.text('3'), findsOneWidget, reason: 'dont hélées');
+      expect(find.text(fr.closeDoneCashLabel), findsOneWidget);
+      expect(find.text('4\u00a0500\u00a0FCFA'), findsNWidgets(2), reason: 'ligne et encadré de la remise');
+      expect(find.text('1\u00a0000\u00a0FCFA'), findsOneWidget);
+      expect(find.text(fr.closeRecapUnpaidNote), findsOneWidget);
+      // Le chauffeur ne saisit aucun montant : ni champ de saisie ni pavé.
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byKey(const ValueKey<String>('touche-1')), findsNothing);
+      expect(signOut.calls, 0);
+      expect(button(fr.closeFinish), findsOneWidget);
+    });
+
+    testWidgets('toutes les courses payées : note « remise automatique »', (tester) async {
+      close.answer = (int km) => ShiftClosed(demoSummary(unpaid: 0));
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+
+      await validate(tester, '12538');
+
+      expect(find.text(fr.closeRecapHandoverAuto), findsOneWidget);
+      expect(find.text(fr.closeRecapUnpaidNote), findsNothing);
+    });
+
+    testWidgets('« Terminer » met fin à la session ; pendant ce temps, le bouton est inactif', (tester) async {
+      signOut.gate = Completer<void>();
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+      await validate(tester, '12538');
+
+      await tester.tap(button(fr.closeFinish));
+      await tester.pump();
+
+      expect(signOut.calls, 1);
+      expect(find.text(fr.closeSigningOut), findsOneWidget);
+      expect(textButton(tester, fr.closeFinish).onPressed, isNull);
+
+      // La session se termine : l'anneau d'attente continue de tourner jusqu'à ce que
+      // la garde de session remplace l'écran, donc pas de pumpAndSettle.
+      signOut.gate!.complete();
+      await tester.pump();
+    });
+
+    testWidgets('fin de session en échec : message et nouvel essai possible', (tester) async {
+      signOut.fail = true;
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+      await validate(tester, '12538');
+
+      await tester.tap(button(fr.closeFinish));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.closeSignOutFailed), findsOneWidget);
+      expect(textButton(tester, fr.closeFinish).onPressed, isNotNull);
+    });
+
+    testWidgets('le geste « retour » ne quitte pas le récapitulatif', (tester) async {
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+      await validate(tester, '12538');
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.closeRecapTitle), findsOneWidget);
+    });
+  });
+
+  group('fermeture refusée : service ouvert, chauffeur connecté', () {
+    testWidgets('course en cours : refus en clair, retour à la course', (tester) async {
+      close.answer = (int km) => const CloseRefused(CloseFailure.rideInProgress, traceId: 'DEMO-TRACE-7');
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+
+      await validate(tester, '12538');
+
+      expect(find.text(fr.closeRefusedRideTitle), findsOneWidget);
+      expect(find.text(fr.closeFailureRideInProgress), findsOneWidget);
+      expect(find.text(fr.closeRefusedStaysOpen), findsOneWidget);
+      expect(find.text(fr.serviceTrace('DEMO-TRACE-7')), findsOneWidget);
+      expect(find.textContaining('Service fermé'), findsNothing);
+      expect(signOut.calls, 0);
+
+      await tester.tap(button(fr.closeRefusedRideBack));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+    });
+
+    testWidgets('paiement Wave en attente : refus en clair, aucun « Encaisser en espèces » (écran absent)', (
+      tester,
+    ) async {
+      close.answer = (int km) => const CloseRefused(CloseFailure.wavePaymentPending);
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+
+      await validate(tester, '12538');
+
+      expect(find.text(fr.closeRefusedTitle), findsOneWidget);
+      expect(find.text(fr.closeFailureWavePaymentPending), findsOneWidget);
+      expect(find.text(fr.closeRefusedWaveHint), findsOneWidget);
+      expect(find.text(fr.closeRefusedStaysOpen), findsOneWidget);
+      expect(find.textContaining('Encaisser'), findsNothing);
+      expect(button(fr.serviceCloseBackToService), findsOneWidget);
+      expect(signOut.calls, 0);
+    });
+
+    testWidgets('service introuvable, session finie, téléphone refusé : un texte chacun', (tester) async {
+      for (final (CloseFailure failure, String text) in <(CloseFailure, String)>[
+        (CloseFailure.shiftNotFound, fr.closeFailureShiftNotFound),
+        (CloseFailure.sessionRequired, fr.closeFailureSessionRequired),
+        (CloseFailure.tabletRefused, fr.closeFailureTabletRefused),
+        (CloseFailure.accountDisabled, fr.serviceFailureAccountDisabled),
+        (CloseFailure.refused, fr.closeFailureRefused),
+      ]) {
+        close = FakeCloseGateway()..answer = ((int km) => CloseRefused(failure));
+        await pumpAvailable(tester);
+        await toOdometer(tester);
+        await validate(tester, '12538');
+
+        expect(find.text(fr.closeRefusedTitle), findsOneWidget, reason: failure.name);
+        expect(find.text(text), findsOneWidget, reason: failure.name);
+        expect(find.text(fr.closeRefusedStaysOpen), findsOneWidget, reason: failure.name);
+      }
+    });
+  });
+
+  group('sans réseau', () {
+    Future<void> toQueued(WidgetTester tester) async {
+      close.answer = (int km) => const CloseQueued('k1');
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+      await validate(tester, '12538');
+    }
+
+    testWidgets('seulement « enregistrée sur le téléphone » : ni remise, ni « Service fermé », ni déconnexion', (
+      tester,
+    ) async {
+      await toQueued(tester);
+
+      expect(find.text(fr.closeQueuedTitle), findsOneWidget);
+      expect(find.text(fr.closeQueuedText), findsOneWidget);
+      expect(find.byType(OfflineStrip), findsOneWidget);
+      expect(find.textContaining('Service fermé'), findsNothing);
+      expect(find.textContaining('Remise de caisse'), findsNothing);
+      expect(find.textContaining('Référence'), findsNothing);
+      expect(find.textContaining('FCFA'), findsNothing, reason: 'aucun montant inventé');
+      expect(button(fr.closeFinish), findsNothing);
+      expect(signOut.calls, 0);
+      expect(button(fr.serviceRefresh), findsOneWidget);
+    });
+
+    testWidgets('au retour du réseau, le cœur accepte : récapitulatif', (tester) async {
+      await toQueued(tester);
+
+      close.emit('k1', ShiftClosed(demoSummary()));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.closeDoneTitle('15:02')), findsOneWidget);
+      expect(signOut.calls, 0);
+    });
+
+    testWidgets('rejouée puis refusée (Wave en attente) : service ouvert, refus affiché, rien de simulé', (
+      tester,
+    ) async {
+      await toQueued(tester);
+
+      close.emit('k1', const CloseRefused(CloseFailure.wavePaymentPending));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.closeRefusedReplayTitle), findsOneWidget);
+      expect(find.text(fr.closeRefusedReplayText), findsOneWidget);
+      expect(find.text(fr.closeFailureWavePaymentPending), findsOneWidget);
+      expect(find.text(fr.closeRefusedStaysOpen), findsOneWidget);
+      expect(find.textContaining('Service fermé'), findsNothing);
+      expect(signOut.calls, 0);
+
+      await tester.tap(button(fr.serviceCloseBackToService));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+    });
+
+    testWidgets('« Actualiser » : fermeture acceptée entre-temps, récapitulatif', (tester) async {
+      await toQueued(tester);
+      close
+        ..pendingKey = null
+        ..summary = demoSummary();
+
+      await tester.tap(button(fr.serviceRefresh));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.closeDoneTitle('15:02')), findsOneWidget);
+    });
+
+    testWidgets('état incertain : « Actualiser » seulement, jamais « Réessayer »', (tester) async {
+      close.closeError = StateError('panne');
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+      await validate(tester, '12538');
+
+      expect(find.text(fr.serviceUncertainTitle), findsOneWidget);
+      expect(find.text(fr.closeUncertainText), findsOneWidget);
+      expect(button(fr.serviceRefresh), findsOneWidget);
+      expect(button(fr.serviceRetry), findsNothing);
+      expect(signOut.calls, 0);
+    });
+
+    testWidgets('fermeture restée en file avant un redémarrage : retrouvée sur « Disponible »', (tester) async {
+      close.pendingKey = 'k-avant';
+      await pumpAvailable(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.closeQueuedTitle), findsOneWidget);
+      expect(button(fr.serviceCloseShift), findsNothing, reason: 'pas de seconde fermeture en file');
+    });
+  });
+
+  group('accessibilité et textes', () {
+    for (final double scale in <double>[1.3, 2.0]) {
+      testWidgets('aucun débordement à ${(scale * 100).round()} % de taille de texte', (tester) async {
+        await pumpAvailable(tester, textScale: scale);
+        expect(tester.takeException(), isNull);
+        await tester.tap(button(fr.serviceCloseShift), warnIfMissed: false);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(ServiceButton), findsWidgets);
+      });
+    }
+
+    testWidgets('récapitulatif à 130 % : « Terminer » reste de 72 dp', (tester) async {
+      await pumpAvailable(tester, textScale: 1.3);
+      await tester.tap(button(fr.serviceCloseShift));
+      await tester.pumpAndSettle();
+      await typeKm(tester, '12538');
+      await tester.tap(button(fr.serviceOdometerValidate));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(button(fr.closeFinish)).height, greaterThanOrEqualTo(72));
+      expect(tester.takeException(), isNull);
+    });
+
+    test('les textes de fermeture disent « téléphone », jamais « tablette » (ADR 0058)', () {
+      final Map<String, Object?> arb =
+          jsonDecode(File('lib/l10n/app_fr.arb').readAsStringSync()) as Map<String, Object?>;
+      final Iterable<MapEntry<String, Object?>> texts = arb.entries.where(
+        (MapEntry<String, Object?> e) => (e.key.startsWith('close') || e.key.startsWith('serviceClose')) && e.value is String,
+      );
+      expect(texts, isNotEmpty);
+      for (final MapEntry<String, Object?> entry in texts) {
+        expect((entry.value! as String).toLowerCase(), isNot(contains('tablette')), reason: entry.key);
+      }
+      expect(fr.closeSignOutHint.toLowerCase(), contains('téléphone'));
+    });
+
+    test('chaque raison de refus de fermeture a son texte français', () {
+      for (final CloseFailure failure in CloseFailure.values) {
+        final String text = closeFailureText(fr, CloseState(shift: demoShift()).copyWith(failure: failure));
+        expect(text, isNotEmpty, reason: failure.name);
+        expect(text.toLowerCase(), isNot(contains('tablette')), reason: failure.name);
+      }
+    });
+  });
+}

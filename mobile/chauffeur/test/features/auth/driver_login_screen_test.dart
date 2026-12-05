@@ -5,7 +5,7 @@ import 'package:chauffeur/app_router.dart';
 import 'package:chauffeur/features/auth/driver_login_controller.dart';
 import 'package:chauffeur/features/auth/driver_login_failure.dart';
 import 'package:chauffeur/features/auth/driver_login_screen.dart';
-import 'package:chauffeur/home/home_screen.dart';
+import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
@@ -218,7 +218,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(h.session.signedIn, hasLength(1));
-      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(ServiceScreen), findsOneWidget);
       expect(find.byType(DriverLoginScreen), findsNothing);
       expect(h.secure.calls.last, isFalse, reason: 'FLAG_SECURE retiré en quittant l’écran');
     });
@@ -235,19 +235,18 @@ void main() {
       await tester.pump();
 
       expect(find.text(fr.startupLoading), findsOneWidget);
-      expect(find.byType(HomeScreen), findsNothing);
-      expect(find.text(fr.homeStatus), findsNothing);
-      expect(find.text(fr.homeTagline), findsNothing);
+      expect(find.byType(ServiceScreen), findsNothing);
+      expect(find.text(fr.serviceOffDutyTitle), findsNothing);
 
       gate.complete();
       await tester.pumpAndSettle();
-      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(ServiceScreen), findsOneWidget);
     });
 
     testWidgets('sans session : l’accueil n’est jamais rendu, la connexion s’affiche', (tester) async {
       usePhone(tester);
       await pumpApp(tester, AuthHarness());
-      expect(find.byType(HomeScreen), findsNothing);
+      expect(find.byType(ServiceScreen), findsNothing);
       expect(find.byType(DriverLoginScreen), findsOneWidget);
     });
 
@@ -262,7 +261,7 @@ void main() {
       final ProviderContainer c = await pumpApp(tester, AuthHarness());
       c.read(appRouterProvider).go('/planning');
       await tester.pumpAndSettle();
-      expect(find.byType(HomeScreen), findsNothing);
+      expect(find.byType(ServiceScreen), findsNothing);
     });
   });
 }

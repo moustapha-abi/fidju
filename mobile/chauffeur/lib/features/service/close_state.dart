@@ -1,0 +1,117 @@
+import 'close_gateway.dart';
+import 'service_state.dart';
+import 'shift_models.dart';
+import 'shift_summary.dart';
+
+/// Écran affiché par le parcours de fermeture du service.
+enum ClosePhase {
+  /// Aucune fermeture en cours : l'écran « Disponible » est affiché.
+  idle,
+
+  /// Saisie du kilométrage de fin.
+  odometer,
+
+  /// Avertissement d'un relevé supérieur de plus de 300 km au dernier (ADR 0060, point 2).
+  odometerWarning,
+
+  /// Envoi de la fermeture au cœur.
+  sending,
+
+  /// Fermeture enregistrée sur le téléphone, pas encore acceptée par le cœur :
+  /// le service reste ouvert.
+  queued,
+
+  /// La fermeture enregistrée sur le téléphone a quitté la file sans être envoyée
+  /// (gardée trop longtemps hors réseau) et le service est resté ouvert.
+  expired,
+
+  /// État inconnu : la réponse est illisible ou une erreur interne est survenue,
+  /// la fermeture a pu partir. Seule « Actualiser » (relecture) tranche.
+  uncertain,
+
+  /// Le cœur a refusé la fermeture : le service reste ouvert, le chauffeur reste
+  /// connecté.
+  refused,
+
+  /// Le cœur a fermé le service : récapitulatif affiché, déconnexion à venir.
+  closed,
+
+  /// Fin de la session du chauffeur en cours (ADR 0010).
+  signingOut,
+}
+
+/// État du parcours de fermeture du service.
+class CloseState {
+  const CloseState({
+    this.phase = ClosePhase.idle,
+    this.shift,
+    this.odometerDigits = '',
+    this.failure,
+    this.traceId,
+    this.refusedOnReplay = false,
+    this.summary,
+    this.signOutFailed = false,
+  });
+
+  final ClosePhase phase;
+
+  /// Service ouvert que le chauffeur ferme.
+  final Shift? shift;
+
+  /// Chiffres saisis, sans espace.
+  final String odometerDigits;
+
+  /// Raison du dernier refus ou échec à afficher.
+  final CloseFailure? failure;
+
+  /// Identifiant de trace du dernier refus du cœur.
+  final String? traceId;
+
+  /// Vrai quand le refus est arrivé au renvoi d'une fermeture mise en file (et
+  /// non à la demande directe) : le texte le dit.
+  final bool refusedOnReplay;
+
+  /// Récapitulatif rendu par le cœur à la fermeture.
+  final ShiftSummary? summary;
+
+  /// Vrai quand la fin de session a échoué : le chauffeur peut réessayer.
+  final bool signOutFailed;
+
+  /// Relevé de référence : le kilométrage de début du service (le fin ne peut
+  /// lui être inférieur, `422 ODOMETER_INVALID`).
+  int? get referenceKm => shift?.startOdometerKm;
+
+  /// Relevé saisi, `null` si rien n'est saisi.
+  int? get odometerKm => odometerDigits.isEmpty ? null : int.tryParse(odometerDigits);
+
+  /// Écart avec le relevé de référence, `null` si l'un des deux est inconnu.
+  int? get odometerGapKm {
+    final int? reference = referenceKm;
+    final int? entered = odometerKm;
+    return reference == null || entered == null ? null : entered - reference;
+  }
+
+  /// Vrai si le relevé saisi dépasse de plus de 300 km le dernier relevé.
+  bool get odometerIsHigh => (odometerGapKm ?? 0) > odometerWarningThresholdKm;
+
+  CloseState copyWith({
+    ClosePhase? phase,
+    Shift? shift,
+    String? odometerDigits,
+    CloseFailure? failure,
+    bool clearFailure = false,
+    String? traceId,
+    bool? refusedOnReplay,
+    ShiftSummary? summary,
+    bool? signOutFailed,
+  }) => CloseState(
+    phase: phase ?? this.phase,
+    shift: shift ?? this.shift,
+    odometerDigits: odometerDigits ?? this.odometerDigits,
+    failure: clearFailure ? null : failure ?? this.failure,
+    traceId: clearFailure ? null : traceId ?? this.traceId,
+    refusedOnReplay: clearFailure ? false : refusedOnReplay ?? this.refusedOnReplay,
+    summary: summary ?? this.summary,
+    signOutFailed: signOutFailed ?? this.signOutFailed,
+  );
+}

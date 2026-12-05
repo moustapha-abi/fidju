@@ -274,6 +274,24 @@ void main() {
       expect(await h.repository.pendingKeyFor(collectPayment), isNotNull);
     });
 
+    test('chemin à paramètre : la clé est celle de l’action du même chemin réel', () async {
+      final EnqueueResult first = await h.repository.enqueue(
+        operation: ApiOperation.closeShift,
+        path: '/api/v1/driver/shifts/s-1/close',
+        body: <String, Object?>{},
+      );
+
+      expect(
+        await h.repository.pendingKeyFor(ApiOperation.closeShift, path: '/api/v1/driver/shifts/s-1/close'),
+        (first as Queued).idempotencyKey,
+      );
+      expect(
+        await h.repository.pendingKeyFor(ApiOperation.closeShift, path: '/api/v1/driver/shifts/s-2/close'),
+        isNull,
+      );
+      expect(await h.repository.pendingKeyFor(ApiOperation.closeShift), isNull);
+    });
+
     test('aucune action de cette opération : null', () async {
       await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
 

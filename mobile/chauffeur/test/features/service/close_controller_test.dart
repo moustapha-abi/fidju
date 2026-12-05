@@ -1,0 +1,462 @@
+import 'dart:async';
+
+import 'package:chauffeur/features/service/close_controller.dart';
+import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/close_state.dart';
+import 'package:chauffeur/features/service/service_state.dart';
+import 'package:chauffeur/features/service/shift_summary.dart';
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'service_fakes.dart';
+
+void main() {
+  setUpAll(DakarTime.ensureInitialized);
+
+  late FakeCloseGateway close;
+  late FakeSignOut signOut;
+
+  setUp(() {
+    close = FakeCloseGateway();
+    signOut = FakeSignOut();
+  });
+
+  ProviderContainer started() {
+    final ProviderContainer container = serviceContainer(FakeShiftGateway(), close: close, signOut: signOut);
+    container.read(closeControllerProvider);
+    return container;
+  }
+
+  CloseController controllerOf(ProviderContainer c) => c.read(closeControllerProvider.notifier);
+  CloseState stateOf(ProviderContainer c) => c.read(closeControllerProvider);
+
+  /// Ouvre la saisie du relevé de fin pour le service fictif (début : 12 486 km).
+  ProviderContainer atOdometer() {
+    final ProviderContainer c = started();
+    controllerOf(c).start(demoShift());
+    expect(stateOf(c).phase, ClosePhase.odometer);
+    return c;
+  }
+
+  void enter(ProviderContainer c, String digits) {
+    for (final String d in digits.split('')) {
+      controllerOf(c).typeDigit(d);
+    }
+  }
+
+  group('saisie du kilométrage de fin', () {
+    test('« Fermer mon service » ouvre la saisie, relevé de référence : le début du service', () {
+      final ProviderContainer c = atOdometer();
+
+      expect(stateOf(c).referenceKm, 12486);
+      expect(stateOf(c).odometerKm, isNull);
+      expect(stateOf(c).shift?.id, demoShift().id);
+      expect(close.closedWith, isEmpty);
+    });
+
+    test('pas de zéro de tête, sept chiffres au plus, effacement du dernier', () {
+      final ProviderContainer c = atOdometer();
+
+      enter(c, '0');
+      enter(c, '7');
+      expect(stateOf(c).odometerDigits, '7');
+      enter(c, '1234567');
+      expect(stateOf(c).odometerDigits, hasLength(odometerMaxDigits));
+      controllerOf(c).eraseDigit();
+      expect(stateOf(c).odometerDigits, hasLength(odometerMaxDigits - 1));
+      controllerOf(c).typeDigit('a');
+      controllerOf(c).typeDigit('12');
+      expect(stateOf(c).odometerDigits, hasLength(odometerMaxDigits - 1));
+    });
+
+    test('valider sans chiffre : rien n’est envoyé', () async {
+      final ProviderContainer c = atOdometer();
+
+      await controllerOf(c).validateOdometer();
+
+      expect(stateOf(c).phase, ClosePhase.odometer);
+      expect(stateOf(c).failure, CloseFailure.odometerMissing);
+      expect(close.closedWith, isEmpty);
+    });
+
+    test('« Revenir au service » quitte la saisie sans rien envoyer', () {
+      final ProviderContainer c = atOdometer();
+      enter(c, '12500');
+
+      controllerOf(c).cancel();
+
+      expect(stateOf(c).phase, ClosePhase.idle);
+      expect(stateOf(c).odometerDigits, isEmpty);
+      expect(close.closedWith, isEmpty);
+    });
+  });
+
+  group('relevé élevé (ADR 0060, point 2)', () {
+    test('plus de 300 km au-dessus du début : avertissement, rien n’est envoyé', () async {
+      final ProviderContainer c = atOdometer();
+      enter(c, '12787');
+
+      await controllerOf(c).validateOdometer();
+
+      expect(stateOf(c).phase, ClosePhase.odometerWarning);
+      expect(stateOf(c).odometerGapKm, 301);
+      expect(close.closedWith, isEmpty);
+    });
+
+    test('exactement 300 km : pas d’avertissement, la fermeture est envoyée', () async {
+      final ProviderContainer c = atOdometer();
+      enter(c, '12786');
+
+      await controllerOf(c).validateOdometer();
+
+      expect(close.closedWith, <int>[12786]);
+      expect(stateOf(c).phase, ClosePhase.closed);
+    });
+
+    test('« Corriger » revient à la saisie, relevé conservé', () async {
+      final ProviderContainer c = atOdometer();
+      enter(c, '92486');
+      await controllerOf(c).validateOdometer();
+
+      controllerOf(c).correctOdometer();
+
+      expect(stateOf(c).phase, ClosePhase.odometer);
+      expect(stateOf(c).odometerKm, 92486);
+      expect(close.closedWith, isEmpty);
+    });
+
+    test('« C’est bien ça » envoie le relevé, jamais refusé localement', () async {
+      final ProviderContainer c = atOdometer();
+      enter(c, '92486');
+      await controllerOf(c).validateOdometer();
+
+      await controllerOf(c).confirmHighOdometer();
+
+      expect(close.closedWith, <int>[92486]);
+      expect(stateOf(c).phase, ClosePhase.closed);
+    });
+
+    test('un relevé inférieur au début n’est pas refusé localement : c’est le cœur qui juge', () async {
+      close.answer = (int km) => const CloseRefused(CloseFailure.odometerInvalid, traceId: 'T-1');
+      final ProviderContainer c = atOdometer();
+      enter(c, '12400');
+
+      await controllerOf(c).validateOdometer();
+
+      expect(close.closedWith, <int>[12400]);
+      // Le chauffeur corrige sur la saisie, relevé conservé.
+      expect(stateOf(c).phase, ClosePhase.odometer);
+      expect(stateOf(c).failure, CloseFailure.odometerInvalid);
+      expect(stateOf(c).odometerKm, 12400);
+      expect(signOut.calls, 0);
+    });
+  });
+
+  group('fermeture acceptée', () {
+    test('envoie le service, le relevé et l’heure de l’action ; rend le récapitulatif du cœur', () async {
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+
+      await controllerOf(c).validateOdometer();
+
+      expect(close.closedShiftIds, <String>[demoShift().id]);
+      expect(close.closedWith, <int>[12538]);
+      expect(close.closedAt, <DateTime>[demoNow]);
+      expect(stateOf(c).phase, ClosePhase.closed);
+      final ShiftSummary summary = stateOf(c).summary!;
+      expect(summary.cashCollectedXof, 4500);
+      expect(summary.cashHandoverId, isNotNull);
+      // La déconnexion n’a pas lieu avant le geste du chauffeur.
+      expect(signOut.calls, 0);
+    });
+
+    test('envoi en cours : un second appui n’envoie pas une seconde fermeture', () async {
+      close.gate = Completer<void>();
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+
+      final Future<void> first = controllerOf(c).validateOdometer();
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ClosePhase.sending);
+      await controllerOf(c).validateOdometer();
+      close.gate!.complete();
+      await first;
+
+      expect(close.closedWith, hasLength(1));
+      expect(stateOf(c).phase, ClosePhase.closed);
+    });
+
+    test('« Terminer » met fin à la session (ADR 0010) et passe par la fin de session', () async {
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+
+      await controllerOf(c).finish();
+
+      expect(signOut.calls, 1);
+      expect(stateOf(c).phase, ClosePhase.signingOut);
+    });
+
+    test('fin de session en échec : le chauffeur peut réessayer', () async {
+      signOut.fail = true;
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+
+      await controllerOf(c).finish();
+      expect(stateOf(c).phase, ClosePhase.closed);
+      expect(stateOf(c).signOutFailed, isTrue);
+
+      signOut.fail = false;
+      await controllerOf(c).finish();
+      expect(signOut.calls, 2);
+      expect(stateOf(c).phase, ClosePhase.signingOut);
+      expect(stateOf(c).signOutFailed, isFalse);
+    });
+
+    test('« Terminer » sans fermeture acceptée : aucune déconnexion', () async {
+      close.answer = (int km) => const CloseQueued('k1');
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+
+      await controllerOf(c).finish();
+
+      expect(stateOf(c).phase, ClosePhase.queued);
+      expect(signOut.calls, 0);
+    });
+  });
+
+  group('fermeture refusée : service ouvert, chauffeur connecté', () {
+    for (final (CloseFailure failure, String label) in <(CloseFailure, String)>[
+      (CloseFailure.rideInProgress, 'RIDE_IN_PROGRESS'),
+      (CloseFailure.wavePaymentPending, 'WAVE_PAYMENT_PENDING'),
+      (CloseFailure.shiftNotFound, 'RESOURCE_NOT_FOUND'),
+      (CloseFailure.refused, 'refus inconnu'),
+    ]) {
+      test('$label : refus affiché, ni fermeture simulée ni déconnexion', () async {
+        close.answer = (int km) => CloseRefused(failure, traceId: 'T-7');
+        final ProviderContainer c = atOdometer();
+        enter(c, '12538');
+
+        await controllerOf(c).validateOdometer();
+
+        expect(stateOf(c).phase, ClosePhase.refused);
+        expect(stateOf(c).failure, failure);
+        expect(stateOf(c).traceId, 'T-7');
+        expect(stateOf(c).refusedOnReplay, isFalse);
+        expect(stateOf(c).summary, isNull);
+        expect(signOut.calls, 0);
+      });
+    }
+
+    test('« Revenir au service » après un refus : retour à l’écran « Disponible »', () async {
+      close.answer = (int km) => const CloseRefused(CloseFailure.rideInProgress);
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+
+      controllerOf(c).cancel();
+
+      expect(stateOf(c).phase, ClosePhase.idle);
+    });
+
+    test('une nouvelle fermeture après un refus est une nouvelle demande', () async {
+      close.answer = (int km) => const CloseRefused(CloseFailure.wavePaymentPending);
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+      controllerOf(c).cancel();
+
+      close.answer = null;
+      controllerOf(c).start(demoShift());
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+
+      expect(close.closedWith, <int>[12538, 12538]);
+      expect(stateOf(c).phase, ClosePhase.closed);
+    });
+  });
+
+  group('sans réseau : seulement « enregistrée sur le téléphone »', () {
+    Future<ProviderContainer> queuedClose() async {
+      close.answer = (int km) => const CloseQueued('k1');
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+      return c;
+    }
+
+    test('fermeture mise en file : ni récapitulatif, ni fermé, ni déconnexion', () async {
+      final ProviderContainer c = await queuedClose();
+
+      expect(stateOf(c).phase, ClosePhase.queued);
+      expect(stateOf(c).summary, isNull);
+      expect(stateOf(c).shift, isNotNull, reason: 'le service reste ouvert');
+      expect(signOut.calls, 0);
+    });
+
+    test('résultat tardif : le cœur accepte, le récapitulatif s’affiche', () async {
+      final ProviderContainer c = await queuedClose();
+
+      close.emit('k1', ShiftClosed(demoSummary()));
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ClosePhase.closed);
+      expect(stateOf(c).summary?.cashHandoverId, isNotNull);
+      expect(signOut.calls, 0, reason: 'la déconnexion attend le geste « Terminer »');
+    });
+
+    test('rejouée puis refusée (paiement Wave en attente) : service gardé ouvert, refus affiché', () async {
+      final ProviderContainer c = await queuedClose();
+
+      close.emit('k1', const CloseRefused(CloseFailure.wavePaymentPending, traceId: 'T-9'));
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ClosePhase.refused);
+      expect(stateOf(c).failure, CloseFailure.wavePaymentPending);
+      expect(stateOf(c).refusedOnReplay, isTrue);
+      expect(stateOf(c).traceId, 'T-9');
+      expect(stateOf(c).summary, isNull, reason: 'aucune fermeture simulée');
+      expect(signOut.calls, 0);
+    });
+
+    test('rejouée puis refusée pour un relevé trop bas : refus au renvoi, pas la saisie', () async {
+      final ProviderContainer c = await queuedClose();
+
+      close.emit('k1', const CloseRefused(CloseFailure.odometerInvalid));
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ClosePhase.refused);
+      expect(stateOf(c).refusedOnReplay, isTrue);
+    });
+
+    test('le résultat d’une autre action (autre clé) est ignoré', () async {
+      final ProviderContainer c = await queuedClose();
+
+      close.emit('k-encaissement', ShiftClosed(demoSummary()));
+      close.emit('k-autre', const CloseRefused(CloseFailure.rideInProgress));
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ClosePhase.queued);
+      expect(stateOf(c).summary, isNull);
+    });
+
+    test('un résultat tardif après un refus déjà affiché ne rouvre rien', () async {
+      final ProviderContainer c = await queuedClose();
+      close.emit('k1', const CloseRefused(CloseFailure.wavePaymentPending));
+      await pumpEventQueue();
+
+      close.emit('k1', ShiftClosed(demoSummary()));
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ClosePhase.refused);
+    });
+
+    test('« Actualiser » : la fermeture a été acceptée entre-temps, récapitulatif retrouvé', () async {
+      final ProviderContainer c = await queuedClose();
+      close.pendingKey = null;
+      close.summary = demoSummary();
+
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ClosePhase.closed);
+      expect(stateOf(c).summary?.cashCollectedXof, 4500);
+    });
+
+    test('« Actualiser » : service encore ouvert et fermeture encore en file, l’attente reste', () async {
+      final ProviderContainer c = await queuedClose();
+      close.summary = demoOpenSummary();
+
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ClosePhase.queued);
+      expect(close.summaryReads, 1);
+    });
+
+    test('« Actualiser » : service ouvert et plus rien en file, la fermeture n’a pas été envoyée', () async {
+      final ProviderContainer c = await queuedClose();
+      close.pendingKey = null;
+      close.summary = demoOpenSummary();
+
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ClosePhase.expired);
+      controllerOf(c).start(demoShift());
+      expect(stateOf(c).phase, ClosePhase.odometer);
+    });
+
+    test('« Actualiser » sans réseau : l’attente reste affichée', () async {
+      final ProviderContainer c = await queuedClose();
+      close.summaryError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ClosePhase.queued);
+    });
+
+    test('après un redémarrage, une fermeture restée en file est retrouvée', () async {
+      close.pendingKey = 'k-avant-redemarrage';
+      final ProviderContainer c = started();
+
+      await controllerOf(c).attach(demoShift());
+
+      expect(stateOf(c).phase, ClosePhase.queued);
+      expect(stateOf(c).shift?.id, demoShift().id);
+      close.emit('k-avant-redemarrage', const CloseRefused(CloseFailure.wavePaymentPending));
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ClosePhase.refused);
+      expect(stateOf(c).refusedOnReplay, isTrue);
+    });
+
+    test('sans fermeture en file ou file illisible : l’écran « Disponible » reste', () async {
+      final ProviderContainer c = started();
+      await controllerOf(c).attach(demoShift());
+      expect(stateOf(c).phase, ClosePhase.idle);
+
+      close.pendingError = StateError('illisible');
+      await controllerOf(c).attach(demoShift());
+      expect(stateOf(c).phase, ClosePhase.idle);
+    });
+  });
+
+  group('état incertain', () {
+    test('erreur interne à l’envoi : ni fermé ni refusé', () async {
+      close.closeError = StateError('panne');
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+
+      await controllerOf(c).validateOdometer();
+
+      expect(stateOf(c).phase, ClosePhase.uncertain);
+      expect(stateOf(c).summary, isNull);
+      expect(signOut.calls, 0);
+    });
+
+    test('réponse illisible : incertain, seule « Actualiser » tranche', () async {
+      close.answer = (int km) => const CloseUnknown();
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+      expect(stateOf(c).phase, ClosePhase.uncertain);
+
+      close.summary = demoSummary();
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ClosePhase.closed);
+    });
+
+    test('« Actualiser » montre un service resté ouvert et rien en file : fermeture non envoyée', () async {
+      close.closeError = StateError('panne');
+      final ProviderContainer c = atOdometer();
+      enter(c, '12538');
+      await controllerOf(c).validateOdometer();
+      close.summary = demoOpenSummary();
+
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ClosePhase.expired);
+    });
+  });
+}

@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
+import 'package:chauffeur/features/service/shift_summary.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
@@ -106,11 +108,141 @@ class FakeShiftGateway implements ShiftGateway {
       .map(((String, OpenShiftResult) e) => e.$2);
 }
 
+/// Heure de fermeture fictive : 15:02 à Dakar (UTC+0).
+final DateTime demoClosedAt = DateTime.utc(2026, 12, 5, 15, 2);
+
+/// Récapitulatif fictif d'un service fermé : 12 courses dont 3 hélées, 4 500 FCFA
+/// en espèces, 1 000 FCFA en paiement mobile, une course non payée.
+ShiftSummary demoSummary({
+  int unpaid = 1,
+  int cash = 4500,
+  int endKm = 12538,
+  String? handoverId = 'a1b2c3d4-0000-4000-8000-000000000042',
+}) => ShiftSummary(
+  shiftId: '11111111-2222-4333-8444-555555555555',
+  closed: true,
+  startedAt: demoNow,
+  endedAt: demoClosedAt,
+  startOdometerKm: 12486,
+  endOdometerKm: endKm,
+  rideCount: 12,
+  heleeRideCount: 3,
+  cancelledRideCount: 1,
+  cashCollectedXof: cash,
+  mobileMoneyCollectedXof: 1000,
+  unpaidRideCount: unpaid,
+  cashHandoverId: handoverId,
+);
+
+/// Récapitulatif d'un service encore ouvert (`getShiftSummary` avant la fermeture) :
+/// ni heure de fin ni remise de caisse.
+ShiftSummary demoOpenSummary() => ShiftSummary(
+  shiftId: '11111111-2222-4333-8444-555555555555',
+  closed: false,
+  startedAt: demoNow,
+  startOdometerKm: 12486,
+  rideCount: 2,
+  heleeRideCount: 0,
+  cancelledRideCount: 0,
+  cashCollectedXof: 1000,
+  mobileMoneyCollectedXof: 0,
+  unpaidRideCount: 0,
+);
+
+/// Faux accès à la fermeture : le test décide de chaque réponse.
+class FakeCloseGateway implements CloseGateway {
+  /// Si posé, [closeShift] attend ce signal : l'état « envoi en cours » est visible.
+  Completer<void>? gate;
+
+  /// Réponse de [closeShift] ; par défaut, le service est fermé.
+  CloseShiftResult Function(int km)? answer;
+
+  /// Exception levée par [closeShift] (erreur interne).
+  Object? closeError;
+
+  /// Clé de la fermeture restée en file avant un redémarrage ; `null` : aucune.
+  String? pendingKey;
+
+  /// Exception levée par [pendingCloseKey] (file illisible).
+  Object? pendingError;
+
+  /// Rendu par [readSummary] ; ignoré si [summaryError] est posé.
+  ShiftSummary? summary;
+
+  /// Exception levée par [readSummary] (coupure, refus du cœur).
+  Object? summaryError;
+
+  final List<String> closedShiftIds = <String>[];
+  final List<int> closedWith = <int>[];
+  final List<DateTime> closedAt = <DateTime>[];
+  int summaryReads = 0;
+  final StreamController<(String, CloseShiftResult)> queued =
+      StreamController<(String, CloseShiftResult)>.broadcast();
+
+  /// Résultat tardif de l'action de clé [key] (retour du réseau).
+  void emit(String key, CloseShiftResult result) => queued.add((key, result));
+
+  @override
+  Future<CloseShiftResult> closeShift({
+    required String shiftId,
+    required int endOdometerKm,
+    required DateTime occurredAt,
+  }) async {
+    closedShiftIds.add(shiftId);
+    closedWith.add(endOdometerKm);
+    closedAt.add(occurredAt);
+    if (gate != null) await gate!.future;
+    if (closeError != null) throw closeError!;
+    final CloseShiftResult result =
+        answer == null ? ShiftClosed(demoSummary(endKm: endOdometerKm)) : answer!(endOdometerKm);
+    // Une fermeture mise en file reste dans la file du téléphone jusqu'à son envoi.
+    if (result is CloseQueued && result.idempotencyKey != null) pendingKey = result.idempotencyKey;
+    return result;
+  }
+
+  @override
+  Future<String?> pendingCloseKey(String shiftId) async {
+    if (pendingError != null) throw pendingError!;
+    return pendingKey;
+  }
+
+  @override
+  Stream<CloseShiftResult> queuedOutcomes(String idempotencyKey) => queued.stream
+      .where(((String, CloseShiftResult) e) => e.$1 == idempotencyKey)
+      .map(((String, CloseShiftResult) e) => e.$2);
+
+  @override
+  Future<ShiftSummary?> readSummary(String shiftId) async {
+    summaryReads++;
+    if (summaryError != null) throw summaryError!;
+    return summary;
+  }
+}
+
+/// Fin de session factice : compte les appels, échoue si [fail] est posé.
+class FakeSignOut {
+  int calls = 0;
+  bool fail = false;
+  Completer<void>? gate;
+
+  Future<void> call() async {
+    calls++;
+    if (gate != null) await gate!.future;
+    if (fail) throw StateError('effacement impossible');
+  }
+}
+
 /// Conteneur de test : faux accès au cœur, horloge fixe.
-ProviderContainer serviceContainer(FakeShiftGateway gateway) {
+ProviderContainer serviceContainer(
+  FakeShiftGateway gateway, {
+  FakeCloseGateway? close,
+  FakeSignOut? signOut,
+}) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
       shiftGatewayProvider.overrideWithValue(gateway),
+      closeGatewayProvider.overrideWithValue(close ?? FakeCloseGateway()),
+      driverSignOutProvider.overrideWithValue((signOut ?? FakeSignOut()).call),
       serviceClockProvider.overrideWithValue(() => demoNow),
     ],
   );
@@ -133,9 +265,11 @@ Future<ProviderContainer> pumpService(
   double textScale = 1.0,
   Key? boundaryKey,
   bool settle = true,
+  FakeCloseGateway? close,
+  FakeSignOut? signOut,
 }) async {
   usePhonePortrait(tester);
-  final ProviderContainer container = serviceContainer(gateway);
+  final ProviderContainer container = serviceContainer(gateway, close: close, signOut: signOut);
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: FidjuTheme.light(tablet: true),

@@ -8,14 +8,6 @@
   "@logoLabel": {
     "description": "Texte accessible du logo FIDJU sur l'écran d'accueil."
   },
-  "homeTagline": "Téléphone du tricycle",
-  "@homeTagline": {
-    "description": "Accroche sous le titre de l'écran d'accueil."
-  },
-  "homeStatus": "Application en préparation",
-  "@homeStatus": {
-    "description": "Pastille d'état de l'écran d'accueil provisoire, avant les fonctions du lot 1."
-  },
   "serviceHeaderVehicleFleet": "Tricycle {number}",
   "@serviceHeaderVehicleFleet": {
     "description": "En-tête de l'écran de service : tricycle du téléphone, avec son numéro de parc.",
@@ -344,6 +336,213 @@
   "serviceBack": "Retour",
   "@serviceBack": {
     "description": "Bouton principal d’un refus définitif : revient à l’accueil, rien n’est envoyé."
+  },
+  "serviceCloseShift": "Fermer mon service",
+  "@serviceCloseShift": {
+    "description": "Bouton de l’écran « Disponible » : ouvre la fermeture du service (clé d.fermerService du prototype)."
+  },
+  "serviceCloseOdometerTitle": "Kilométrage de fin",
+  "@serviceCloseOdometerTitle": {
+    "description": "Titre de la saisie du relevé de fin de service (clé d.km.titreFin du prototype)."
+  },
+  "serviceCloseBackToService": "Revenir au service",
+  "@serviceCloseBackToService": {
+    "description": "Bouton secondaire : quitte la fermeture sans rien envoyer, le service reste ouvert (clé d.rec.continuer du prototype)."
+  },
+  "closeSending": "Envoi de la fermeture du service…",
+  "@closeSending": {
+    "description": "Message pendant l’envoi de la fermeture au cœur."
+  },
+  "closeQueuedTitle": "Fermeture enregistrée sur le téléphone",
+  "@closeQueuedTitle": {
+    "description": "Titre sans réseau : la fermeture est seulement mise en file, ni « Service fermé » ni remise (L1-DRV-01 ; clé d.ferme.hlTitre du prototype)."
+  },
+  "closeQueuedText": "Elle sera envoyée au retour du réseau, après vos autres actions en attente. Votre service reste ouvert d’ici là.",
+  "@closeQueuedText": {
+    "description": "Texte sans réseau : le service reste ouvert (clé d.ferme.hlTexte du prototype)."
+  },
+  "closeExpiredTitle": "Fermeture non envoyée",
+  "@closeExpiredTitle": {
+    "description": "Titre quand la fermeture enregistrée a quitté la file sans être envoyée."
+  },
+  "closeExpiredText": "La fermeture enregistrée sur le téléphone n’a pas été envoyée. Votre service est resté ouvert. Recommencez la fermeture.",
+  "@closeExpiredText": {
+    "description": "Texte quand la fermeture enregistrée a quitté la file sans être envoyée."
+  },
+  "closeUncertainText": "Impossible de confirmer l’état du service : la fermeture a peut-être été envoyée. Touchez «\u00a0Actualiser\u00a0».",
+  "@closeUncertainText": {
+    "description": "Texte de l’état incertain de la fermeture : n’affirme ni fermé ni refusé."
+  },
+  "closeRefusedTitle": "Fermeture refusée",
+  "@closeRefusedTitle": {
+    "description": "Titre d’un refus de fermeture (clé d.finw.titre du prototype)."
+  },
+  "closeRefusedReplayTitle": "Fermeture refusée au renvoi",
+  "@closeRefusedReplayTitle": {
+    "description": "Titre du refus d’une fermeture enregistrée sans réseau puis rejouée (clé d.finw.titreRejeu du prototype)."
+  },
+  "closeRefusedReplayText": "Votre fermeture, enregistrée sans réseau, a été refusée.",
+  "@closeRefusedReplayText": {
+    "description": "Refus au renvoi : première phrase, la raison du refus est écrite dessous (clé d.finw.texteRejeu du prototype)."
+  },
+  "closeRefusedRideTitle": "Une course est en cours",
+  "@closeRefusedRideTitle": {
+    "description": "Titre du refus RIDE_IN_PROGRESS (clé d.finr.titre du prototype)."
+  },
+  "closeRefusedRideBack": "Revenir à la course",
+  "@closeRefusedRideBack": {
+    "description": "Bouton du refus RIDE_IN_PROGRESS : revient au service (clé d.finr.retour du prototype)."
+  },
+  "closeRefusedWaveHint": "Encaissez en espèces, ou attendez la fin du délai d’attente du paiement Wave.",
+  "@closeRefusedWaveHint": {
+    "description": "Consigne du refus WAVE_PAYMENT_PENDING (clé d.finw.delai du prototype, sans le paramètre à fixer, L1-PAY-02)."
+  },
+  "closeRefusedStaysOpen": "Votre service reste ouvert. Vous restez connecté.",
+  "@closeRefusedStaysOpen": {
+    "description": "Consigne de tout refus de fermeture (clé d.fin.ouvert du prototype)."
+  },
+  "closeFailureOdometerInvalid": "Inférieur au kilométrage de début ({km}). Vérifiez le compteur. Si le compteur est juste, prévenez le gestionnaire.",
+  "@closeFailureOdometerInvalid": {
+    "description": "422 ODOMETER_INVALID : le relevé de fin est inférieur au relevé de début.",
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "closeFailureRideInProgress": "Terminez la course en cours avant de fermer votre service.",
+  "@closeFailureRideInProgress": {
+    "description": "409 RIDE_IN_PROGRESS (clé d.finr.texte du prototype)."
+  },
+  "closeFailureWavePaymentPending": "Le paiement Wave d’une course est en attente : il n’est pas encore reçu.",
+  "@closeFailureWavePaymentPending": {
+    "description": "409 WAVE_PAYMENT_PENDING (ADR 0061, point 6 ; clé d.finw.texte du prototype, sans l’identifiant de course ni le montant que le refus ne donne pas)."
+  },
+  "closeFailureShiftNotFound": "Ce service n’est pas retrouvé pour ce téléphone. Prévenez le gestionnaire de flotte.",
+  "@closeFailureShiftNotFound": {
+    "description": "404 RESOURCE_NOT_FOUND à la fermeture."
+  },
+  "closeFailureSessionRequired": "Votre session a pris fin. Reconnectez-vous pour fermer votre service.",
+  "@closeFailureSessionRequired": {
+    "description": "401 ou aucune session à la fermeture."
+  },
+  "closeFailureTabletRefused": "Ce téléphone n’est plus autorisé à fermer un service. Prévenez le gestionnaire de flotte.",
+  "@closeFailureTabletRefused": {
+    "description": "403 TABLET_REVOKED ou TABLET_IDENTITY_REQUIRED à la fermeture."
+  },
+  "closeFailureRefused": "Le serveur a refusé la fermeture du service. Réessayez, ou prévenez le gestionnaire de flotte.",
+  "@closeFailureRefused": {
+    "description": "Autre refus du cœur à la fermeture."
+  },
+  "closeDoneTitle": "Service fermé à {time}",
+  "@closeDoneTitle": {
+    "description": "Titre du service fermé par le cœur : heure de fermeture à Dakar (clé d.ferme.titre du prototype).",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "closeDoneHandover": "Remise de caisse créée automatiquement.",
+  "@closeDoneHandover": {
+    "description": "Le cœur a créé la remise de caisse (ADR 0012) ; le chauffeur ne saisit aucun montant (clé d.ferme.remise du prototype)."
+  },
+  "closeDoneReference": "Référence\u00a0: {reference}",
+  "@closeDoneReference": {
+    "description": "Début de l’identifiant de la remise de caisse (cashHandoverId).",
+    "placeholders": {
+      "reference": {
+        "type": "String"
+      }
+    }
+  },
+  "closeDoneCashLabel": "Espèces à remettre",
+  "@closeDoneCashLabel": {
+    "description": "Étiquette du montant de la remise (clé d.cpt.especes du prototype)."
+  },
+  "closeDoneCashHint": "Remettez-les au gestionnaire de flotte.",
+  "@closeDoneCashHint": {
+    "description": "Consigne sous le montant de la remise (clé d.ferme.remettre du prototype)."
+  },
+  "closeRecapTitle": "Récapitulatif du service",
+  "@closeRecapTitle": {
+    "description": "Titre du récapitulatif de fin de service (clé d.rec.titre du prototype)."
+  },
+  "closeRecapHours": "Horaire",
+  "@closeRecapHours": {
+    "description": "Ligne du récapitulatif : heures d’ouverture et de fermeture."
+  },
+  "closeRecapHoursValue": "{start}\u00a0–\u00a0{end}",
+  "@closeRecapHoursValue": {
+    "description": "Heures de début et de fin du service (heure de Dakar).",
+    "placeholders": {
+      "start": {
+        "type": "String"
+      },
+      "end": {
+        "type": "String"
+      }
+    }
+  },
+  "closeRecapOdometer": "Kilométrage",
+  "@closeRecapOdometer": {
+    "description": "Ligne du récapitulatif : relevés de début et de fin."
+  },
+  "closeRecapOdometerValue": "{start}\u00a0→\u00a0{end}",
+  "@closeRecapOdometerValue": {
+    "description": "Relevé de début puis relevé de fin, avec l’unité.",
+    "placeholders": {
+      "start": {
+        "type": "String"
+      },
+      "end": {
+        "type": "String"
+      }
+    }
+  },
+  "closeRecapRides": "Courses",
+  "@closeRecapRides": {
+    "description": "Ligne du récapitulatif : courses terminées ou payées."
+  },
+  "closeRecapHelee": "dont hélées",
+  "@closeRecapHelee": {
+    "description": "Ligne du récapitulatif : courses hélées parmi les courses."
+  },
+  "closeRecapCash": "Payées en espèces",
+  "@closeRecapCash": {
+    "description": "Ligne du récapitulatif : espèces encaissées."
+  },
+  "closeRecapMobile": "Paiements mobiles",
+  "@closeRecapMobile": {
+    "description": "Ligne du récapitulatif : paiements mobiles réussis (information, rien à remettre)."
+  },
+  "closeRecapUnpaid": "Terminées non payées",
+  "@closeRecapUnpaid": {
+    "description": "Ligne du récapitulatif : courses terminées sans paiement réussi."
+  },
+  "closeRecapUnpaidNote": "Une course non payée reste hors de la remise, dans «\u00a0Courses non payées\u00a0» au back-office.",
+  "@closeRecapUnpaidNote": {
+    "description": "Note quand au moins une course est non payée (clé d.rec.nonPayeesNote du prototype)."
+  },
+  "closeRecapHandoverAuto": "La remise de caisse est créée automatiquement à la fermeture. Vous n’avez aucun montant à saisir.",
+  "@closeRecapHandoverAuto": {
+    "description": "Note du récapitulatif quand toutes les courses sont payées (clé d.rec.remiseAuto du prototype)."
+  },
+  "closeFinish": "Terminer",
+  "@closeFinish": {
+    "description": "Bouton de l’écran « Service fermé » : met fin à la session du chauffeur (clé d.ferme.ok du prototype)."
+  },
+  "closeSignOutHint": "Touchez «\u00a0Terminer\u00a0» pour vous déconnecter du téléphone.",
+  "@closeSignOutHint": {
+    "description": "Consigne de l’écran « Service fermé » (ADR 0010)."
+  },
+  "closeSigningOut": "Déconnexion du téléphone…",
+  "@closeSigningOut": {
+    "description": "Message pendant la fin de session (clé d.ferme.deconnexion du prototype)."
+  },
+  "closeSignOutFailed": "La déconnexion n’a pas abouti. Touchez «\u00a0Terminer\u00a0» pour réessayer.",
+  "@closeSignOutFailed": {
+    "description": "Échec de la fin de session après une fermeture acceptée."
   },
   "startupLoading": "Ouverture de l'application…",
   "@startupLoading": {
