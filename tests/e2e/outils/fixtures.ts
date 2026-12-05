@@ -152,6 +152,11 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
     // Nettoyage : annuler les courses encore annulables pour que le scénario soit rejouable (courses d'essai seulement).
     for (const rideId of courses) {
       try {
+        // Une course EN_COURSE (active pour le chauffeur, `hasActiveRide`) n'est pas annulable par l'opérateur : le
+        // chauffeur la termine, puis encaisse les espèces, sinon il resterait indisponible (DRIVER_NOT_AVAILABLE).
+        if (chauffeurEnService) {
+          await sortirDeLEtatActif(chauffeurEnService.api, operateur, rideId);
+        }
         await operateur.annulerCourse(rideId, 'Nettoyage du scénario e2e');
       } catch {
         // Nettoyage au mieux : une course déjà annulée répond 409, une panne réseau ne doit pas masquer le verdict.
@@ -201,3 +206,27 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
 });
 
 export { expect };
+
+/**
+ * Nettoyage au mieux d'une course du scénario encore `EN_COURSE` : le chauffeur la termine (`completeRide`), puis
+ * encaisse les espèces (`recordCashPayment`, `TERMINEE` vers `PAYEE`). Les statuts actifs `ACCEPTEE` et `SUR_PLACE`
+ * restent annulés par l'opérateur ; `TERMINEE` n'est plus active pour le chauffeur. Ne lève jamais d'erreur.
+ */
+async function sortirDeLEtatActif(chauffeur: ClientApi, lecteur: ClientApi, rideId: string): Promise<void> {
+  try {
+    const lue = await lecteur.lireCourse(rideId);
+    if (lue.statut !== 200 || lue.corps.status !== 'EN_COURSE') {
+      return;
+    }
+    const terminee = await chauffeur.terminerCourse(rideId);
+    if (terminee.statut !== 200) {
+      return;
+    }
+    const montant = terminee.corps.amountDueXof;
+    if (terminee.corps.paymentMethod === 'CASH' && montant > 0) {
+      await chauffeur.encaisserEspeces(rideId, montant);
+    }
+  } catch {
+    // Au mieux : le verdict du scénario prime.
+  }
+}
