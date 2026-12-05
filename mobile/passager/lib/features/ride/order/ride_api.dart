@@ -62,6 +62,57 @@ class RideApi {
     }
   }
 
+  /// Statuts d'une course que l'écran de suivi décrit honnêtement : seul son
+  /// premier état, « Recherche d'un chauffeur… », existe. Les autres statuts
+  /// ouverts (`DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) et
+  /// `TERMINEE` ne sont pas repris tant que le suivi ne sait pas les afficher.
+  static const Set<String> resumableStatuses = <String>{'DEMANDEE', 'RECHERCHE'};
+
+  /// Nombre de courses lues par [findOpenRide]. Une seule course est active par
+  /// passager (ADR 0069) et la liste est triée de la plus récente à la plus
+  /// ancienne : la course active, s'il y en a une, est la plus récente. Deux
+  /// courses suffisent, sans lire l'historique du passager plus qu'il ne faut.
+  static const int openRideLookupLimit = 2;
+
+  /// Appel `listRides` : la course à reprendre du passager (statut de [resumableStatuses]), ou `null`.
+  ///
+  /// Le contrat répète le paramètre `status` pour filtrer ; le client d'API ne
+  /// sait pas répéter une clé, la liste est donc lue sans filtre (les plus
+  /// récentes seulement) et les statuts de [resumableStatuses] sont retenus ici. Une course
+  /// illisible (mode de paiement hors WAVE et CASH, champ manquant) est ignorée.
+  ///
+  /// Ne lève que des [OrderFailure].
+  Future<PlacedRide?> findOpenRide() async {
+    try {
+      Future<ApiResponse> send() => _client.get(
+        ApiOperation.listRides.path,
+        query: <String, String>{'limit': '$openRideLookupLimit'},
+      );
+      final SessionRequestRunner? runner = this.runner;
+      final ApiResponse response = runner != null ? await runner.run(send) : await send();
+      final Object? json = response.json;
+      final Object? items = json is Map<String, Object?> ? json['items'] : null;
+      if (items is! List<Object?>) throw const FormatException('page de courses invalide');
+      for (final Object? item in items) {
+        if (item is! Map<String, Object?> || !resumableStatuses.contains(item['status'])) continue;
+        try {
+          return PlacedRide.fromJson(item);
+        } on FormatException {
+          continue;
+        }
+      }
+      return null;
+    } on NetworkUnavailable catch (e) {
+      throw OrderFailure(
+        e.reason == NetworkFailure.unreachable ? OrderFailureKind.offline : OrderFailureKind.failed,
+      );
+    } on ApiProblem catch (e) {
+      throw OrderFailure(_classify(e));
+    } on FormatException {
+      throw const OrderFailure(OrderFailureKind.failed);
+    }
+  }
+
   static OrderFailureKind _classify(ApiProblem problem) {
     switch (problem.code) {
       case 'PASSENGER_RIDE_ALREADY_OPEN':

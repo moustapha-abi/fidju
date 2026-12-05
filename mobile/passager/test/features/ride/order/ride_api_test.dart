@@ -124,4 +124,107 @@ void main() {
       expect(PlacedRide.fromJson(rideResponse().json, destinationName: 'Gare routière').toString(), 'PlacedRide(RECHERCHE)');
     });
   });
+
+  group('findOpenRide (listRides)', () {
+    Future<PlacedRide?> lookup(FakePriceClient client) => RideApi(client).findOpenRide();
+
+    FakePriceClient pageOf(List<Map<String, Object?>> items) => FakePriceClient(
+      (PostedCall c) async => throw StateError('POST interdit'),
+      getHandler: (GotCall c) async => ridePage(items),
+    );
+
+    test('GET /api/v1/rides avec le jeton, une petite page, et rend la course ouverte', () async {
+      final FakePriceClient client = pageOf(<Map<String, Object?>>[listedRide(status: 'DEMANDEE', method: 'CASH', due: 700)]);
+
+      final PlacedRide? ride = await lookup(client);
+
+      expect(client.gets.single.path, ApiOperation.listRides.path);
+      expect(client.gets.single.query, <String, String>{'limit': '2'});
+      expect(ride!.id, rideId);
+      expect(ride.status, 'DEMANDEE');
+      expect(ride.amountDueXof, 700);
+      expect(ride.paymentMethod, PassengerPaymentMethod.cash);
+      expect(ride.destinationName, 'Gare routière');
+    });
+
+    test('DEMANDEE et RECHERCHE sont reprises, et elles seules', () async {
+      expect(RideApi.resumableStatuses, <String>{'DEMANDEE', 'RECHERCHE'});
+      for (final String status in RideApi.resumableStatuses) {
+        final PlacedRide? ride = await lookup(pageOf(<Map<String, Object?>>[listedRide(status: status)]));
+        expect(ride?.status, status);
+      }
+    });
+
+    test('les statuts que le suivi ne décrit pas ne sont pas repris', () async {
+      for (final String status in <String>['DISPATCH_OPERATEUR', 'ACCEPTEE', 'SUR_PLACE', 'EN_COURSE']) {
+        final PlacedRide? ride = await lookup(pageOf(<Map<String, Object?>>[listedRide(status: status)]));
+        expect(ride, isNull, reason: status);
+      }
+    });
+
+    test('TERMINEE, PAYEE et ANNULEE ne sont pas reprises', () async {
+      final PlacedRide? ride = await lookup(pageOf(<Map<String, Object?>>[
+        listedRide(status: 'TERMINEE'),
+        listedRide(status: 'PAYEE'),
+        listedRide(status: 'ANNULEE'),
+      ]));
+      expect(ride, isNull);
+    });
+
+    test('la course ouverte est retrouvée parmi des courses closes', () async {
+      final PlacedRide? ride = await lookup(pageOf(<Map<String, Object?>>[
+        listedRide(status: 'ANNULEE'),
+        listedRide(status: 'RECHERCHE'),
+        listedRide(status: 'PAYEE'),
+      ]));
+      expect(ride?.status, 'RECHERCHE');
+    });
+
+    test('aucune course : null', () async {
+      expect(await lookup(pageOf(<Map<String, Object?>>[])), isNull);
+    });
+
+    test('sans libellé d\'arrivée, le nom reste vide', () async {
+      final PlacedRide? ride = await lookup(pageOf(<Map<String, Object?>>[listedRide(label: null)]));
+      expect(ride, isNotNull);
+      expect(ride!.destinationName, isNull);
+    });
+
+    test('une course ORANGE_MONEY (illisible pour le passager) est ignorée', () async {
+      final PlacedRide? ride = await lookup(pageOf(<Map<String, Object?>>[listedRide(method: 'ORANGE_MONEY')]));
+      expect(ride, isNull);
+    });
+
+    test('erreurs classées en OrderFailure, sans reprendre de donnée', () async {
+      Future<OrderFailureKind> kindOf(Object error) async {
+        final FakePriceClient client = FakePriceClient(
+          (PostedCall c) async => throw StateError('POST interdit'),
+          getHandler: (GotCall c) async => throw error,
+        );
+        try {
+          await lookup(client);
+        } on OrderFailure catch (failure) {
+          return failure.kind;
+        }
+        fail('Une erreur était attendue');
+      }
+
+      expect(await kindOf(const NetworkUnavailable(NetworkFailure.unreachable)), OrderFailureKind.offline);
+      expect(await kindOf(const NetworkUnavailable(NetworkFailure.timeout)), OrderFailureKind.failed);
+      expect(await kindOf(problem(503)), OrderFailureKind.failed);
+      expect(await kindOf(problem(401)), OrderFailureKind.sessionExpired);
+    });
+
+    test('une réponse qui n\'est pas une page de courses : échec, pas de plantage', () async {
+      final FakePriceClient client = FakePriceClient(
+        (PostedCall c) async => throw StateError('POST interdit'),
+        getHandler: (GotCall c) async =>
+            ApiResponse(status: 200, headers: const <String, String>{}, json: const <String, Object?>{'x': 1}),
+      );
+      await expectLater(
+        lookup(client),
+        throwsA(isA<OrderFailure>().having((OrderFailure f) => f.kind, 'kind', OrderFailureKind.failed)),
+      );
+    });
+  });
 }
