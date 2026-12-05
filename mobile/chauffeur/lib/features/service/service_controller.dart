@@ -43,22 +43,35 @@ class ServiceController extends Notifier<ServiceState> {
       final ServiceContext context = await _gateway.loadContext();
       if (!ref.mounted) return;
       final Shift? open = context.openShift;
+      // Pas de service ouvert : une ouverture enregistrée avant un redémarrage
+      // peut encore attendre dans la file du téléphone.
+      final String? pendingKey = open == null ? await _pendingOpeningKey() : null;
+      if (!ref.mounted) return;
       state = state.copyWith(
         context: context,
         contextUnavailable: false,
         clearFailure: true,
         shift: open,
-        phase: open == null ? ServicePhase.offDuty : ServicePhase.available,
+        phase: open != null
+            ? ServicePhase.available
+            : pendingKey != null
+            ? ServicePhase.queued
+            : ServicePhase.offDuty,
       );
+      if (pendingKey != null) _watchQueued(pendingKey);
     } on NetworkUnavailable {
       if (!ref.mounted) return;
       // Sans réseau, le chauffeur peut préparer l'ouverture : elle sera mise en
       // file (véhicule et dernier relevé inconnus, aucun avertissement possible).
+      // Sauf si une ouverture attend déjà : aucune seconde demande n'est proposée.
+      final String? pendingKey = await _pendingOpeningKey();
+      if (!ref.mounted) return;
       state = state.copyWith(
-        phase: ServicePhase.offDuty,
+        phase: pendingKey != null ? ServicePhase.queued : ServicePhase.offDuty,
         contextUnavailable: true,
         clearFailure: true,
       );
+      if (pendingKey != null) _watchQueued(pendingKey);
     } on ApiProblem catch (problem) {
       if (!ref.mounted) return;
       state = state.copyWith(
@@ -70,6 +83,22 @@ class ServiceController extends Notifier<ServiceState> {
       if (!ref.mounted) return;
       state = state.copyWith(phase: ServicePhase.loadFailed, failure: ServiceFailure.unexpected);
     }
+  }
+
+  /// Clé de l'ouverture encore en file pour l'utilisateur courant. Une file
+  /// illisible ne bloque pas l'accueil : `null`.
+  Future<String?> _pendingOpeningKey() async {
+    try {
+      return await _gateway.pendingOpeningKey();
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Suit le résultat de l'ouverture restée en file sous [idempotencyKey].
+  void _watchQueued(String? idempotencyKey) {
+    unawaited(_queuedWatch?.cancel());
+    _queuedWatch = idempotencyKey == null ? null : _gateway.queuedOutcomes(idempotencyKey).listen(_onQueuedOutcome);
   }
 
   /// Relit l'état : après un échec de lecture, ou pour savoir si une ouverture
@@ -240,10 +269,7 @@ class ServiceController extends Notifier<ServiceState> {
         state = state.copyWith(phase: ServicePhase.available, shift: shift, clearFailure: true);
       case ShiftQueued(:final String? idempotencyKey):
         state = state.copyWith(phase: ServicePhase.queued, clearFailure: true);
-        unawaited(_queuedWatch?.cancel());
-        _queuedWatch = idempotencyKey == null
-            ? null
-            : _gateway.queuedOutcomes(idempotencyKey).listen(_onQueuedOutcome);
+        _watchQueued(idempotencyKey);
       case ShiftUnknown():
         state = state.copyWith(phase: ServicePhase.uncertain, clearFailure: true);
       case ShiftRefused(:final ServiceFailure failure, :final String? traceId):

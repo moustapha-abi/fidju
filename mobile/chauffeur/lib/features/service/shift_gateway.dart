@@ -59,6 +59,10 @@ abstract interface class ShiftGateway {
   /// Résultat de l'ouverture restée en file sous [idempotencyKey], rendu quand
   /// le cœur répond (retour du réseau). Le résultat d'une autre action est ignoré.
   Stream<OpenShiftResult> queuedOutcomes(String idempotencyKey);
+
+  /// Clé de l'ouverture du service de l'utilisateur courant encore en file sur
+  /// le téléphone (enregistrée avant un redémarrage), `null` s'il n'y en a pas.
+  Future<String?> pendingOpeningKey();
 }
 
 /// Réponse du cœur qui n'a pas la forme du contrat : l'app n'en déduit rien.
@@ -86,6 +90,9 @@ abstract interface class ShiftTransport {
 
   /// Résultats définitifs des actions de la file.
   Stream<OutboxOutcome> get outcomes;
+
+  /// Clé de l'action en attente de [operation] pour l'utilisateur courant.
+  Future<String?> pendingKey(ApiOperation operation);
 }
 
 /// [ShiftTransport] du socle : client d'API de la session et file locale.
@@ -107,6 +114,9 @@ class OutboxShiftTransport implements ShiftTransport {
 
   @override
   Stream<OutboxOutcome> get outcomes => outbox.outcomes;
+
+  @override
+  Future<String?> pendingKey(ApiOperation operation) => outbox.pendingKeyFor(operation);
 }
 
 /// Codes d'erreur de `openShift` rangés pour l'interface. Un code inconnu de
@@ -185,6 +195,9 @@ class ApiShiftGateway implements ShiftGateway {
     final Shift? shift = Shift.tryParse(response.json);
     return shift == null ? const ShiftUnknown() : ShiftOpened(shift);
   }
+
+  @override
+  Future<String?> pendingOpeningKey() => _transport.pendingKey(ApiOperation.openShift);
 
   @override
   Stream<OpenShiftResult> queuedOutcomes(String idempotencyKey) async* {

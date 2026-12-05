@@ -440,6 +440,85 @@ void main() {
     });
   });
 
+  group('ouverture restée en file avant un redémarrage', () {
+    test('service non ouvert et ouverture en file : « enregistrée sur le téléphone », suivi rétabli', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..pendingKey = 'cle-ouverture';
+      final ProviderContainer c = await started(gateway);
+
+      expect(stateOf(c).phase, ServicePhase.queued);
+      expect(stateOf(c).shift, isNull);
+      expect(gateway.openedWith, isEmpty, reason: 'aucune seconde ouverture envoyée');
+      // Aucune nouvelle demande n'est proposée tant que celle-ci attend.
+      controllerOf(c).startOpening();
+      expect(stateOf(c).phase, ServicePhase.queued);
+    });
+
+    test('sans réseau au démarrage : ouverture en file retrouvée aussi', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()
+        ..loadError = const NetworkUnavailable(NetworkFailure.unreachable)
+        ..pendingKey = 'cle-ouverture';
+      final ProviderContainer c = await started(gateway);
+
+      expect(stateOf(c).phase, ServicePhase.queued);
+      expect(stateOf(c).contextUnavailable, isTrue);
+      controllerOf(c).startOpening();
+      expect(stateOf(c).phase, ServicePhase.queued);
+    });
+
+    test('l\'acceptation tardive de l\'ouverture retrouvée : « Disponible »', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..pendingKey = 'cle-ouverture';
+      final ProviderContainer c = await started(gateway);
+
+      gateway.emit('cle-ouverture', ShiftOpened(demoShift()));
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.available);
+      expect(stateOf(c).shift?.startOdometerKm, 12486);
+    });
+
+    test('le refus tardif de l\'ouverture retrouvée : refus affiché', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..pendingKey = 'cle-ouverture';
+      final ProviderContainer c = await started(gateway);
+
+      gateway.emit('cle-ouverture', const ShiftRefused(ServiceFailure.vehicleInShift, traceId: 't-1'));
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.refused);
+      expect(stateOf(c).failure, ServiceFailure.vehicleInShift);
+      expect(stateOf(c).traceId, 't-1');
+    });
+
+    test('le résultat d\'une autre action est ignoré', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..pendingKey = 'cle-ouverture';
+      final ProviderContainer c = await started(gateway);
+
+      gateway.emit('cle-autre-action', ShiftOpened(demoShift()));
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.queued);
+    });
+
+    test('aucune ouverture en file : « Hors service »', () async {
+      final ProviderContainer c = await started(FakeShiftGateway());
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+    });
+
+    test('service déjà ouvert : la file n\'est pas consultée, « Disponible »', () async {
+      final ProviderContainer c = await started(
+        FakeShiftGateway(context: ServiceContext(openShift: demoShift()))..pendingKey = 'cle-ouverture',
+      );
+
+      expect(stateOf(c).phase, ServicePhase.available);
+    });
+
+    test('file locale illisible : accueil « Hors service », sans échec', () async {
+      final ProviderContainer c = await started(FakeShiftGateway()..pendingError = StateError('base illisible'));
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+    });
+  });
+
   group('résultats tardifs et état incertain', () {
     Future<(FakeShiftGateway, ProviderContainer)> queuedOpening() async {
       final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('cle-ouverture'));

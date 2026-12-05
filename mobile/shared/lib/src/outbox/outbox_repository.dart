@@ -40,6 +40,20 @@ class OutboxRepository {
 
   Stream<int> watchPendingCount() => _store.watchPendingCount();
 
+  /// Clé d'idempotence de la plus ancienne action en attente de [operation]
+  /// (même méthode et même chemin) pour l'utilisateur courant, `null` s'il n'y
+  /// en a pas ou sans session. Les actions d'un autre compte et les actions
+  /// isolées ne sont jamais rendues. Ne donne que la clé, jamais le contenu.
+  Future<String?> pendingKeyFor(ApiOperation operation) async {
+    final String? userId = await _users.currentUserId();
+    if (userId == null) return null;
+    final List<OutboxEntry> entries = await _store.pendingFor(userId);
+    for (final OutboxEntry entry in entries) {
+      if (entry.method == operation.method && entry.path == operation.path) return entry.idempotencyKey;
+    }
+    return null;
+  }
+
   /// Enregistre l'action avec une nouvelle clé d'idempotence, puis tente de
   /// l'envoyer aussitôt. [path] remplace le chemin de [operation] quand celui-ci
   /// a des paramètres (`/api/v1/rides/{id}`).

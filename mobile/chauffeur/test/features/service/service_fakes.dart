@@ -47,6 +47,12 @@ class FakeShiftGateway implements ShiftGateway {
   /// Exception levée par [openShift] (erreur interne).
   Object? openError;
 
+  /// Clé de l'ouverture restée en file avant un redémarrage ; `null` : aucune.
+  String? pendingKey;
+
+  /// Exception levée par [pendingOpeningKey] (file illisible).
+  Object? pendingError;
+
   final List<int> openedWith = <int>[];
   final List<DateTime> openedAt = <DateTime>[];
   int loadCount = 0;
@@ -70,6 +76,12 @@ class FakeShiftGateway implements ShiftGateway {
     if (gate != null) await gate!.future;
     if (openError != null) throw openError!;
     return answer == null ? ShiftOpened(demoShift(km: startOdometerKm)) : answer!(startOdometerKm);
+  }
+
+  @override
+  Future<String?> pendingOpeningKey() async {
+    if (pendingError != null) throw pendingError!;
+    return pendingKey;
   }
 
   @override

@@ -37,6 +37,12 @@ class FakeTransport implements ShiftTransport {
 
   @override
   Stream<OutboxOutcome> get outcomes => outcomeController.stream;
+
+  /// Clé en attente rendue par [pendingKey], par `operationId`.
+  final Map<String, String> pending = <String, String>{};
+
+  @override
+  Future<String?> pendingKey(ApiOperation operation) async => pending[operation.operationId];
 }
 
 Map<String, Object?> shiftJson({String status = 'OPEN', Object? odometer = 12486}) => <String, Object?>{
@@ -229,6 +235,21 @@ void main() {
       expect(of(400, 'VALIDATION_ERROR'), ServiceFailure.refused);
       expect(of(409, 'CODE_DU_FUTUR'), ServiceFailure.refused);
       expect(of(404, null), ServiceFailure.refused);
+    });
+  });
+
+  group('pendingOpeningKey', () {
+    test('rend la clé de l\'ouverture en file, jamais celle d\'une autre action', () async {
+      transport.pending['openShift'] = 'cle-ouverture';
+      transport.pending['autreAction'] = 'cle-autre';
+
+      expect(await gateway.pendingOpeningKey(), 'cle-ouverture');
+    });
+
+    test('aucune ouverture en file : null', () async {
+      transport.pending['autreAction'] = 'cle-autre';
+
+      expect(await gateway.pendingOpeningKey(), isNull);
     });
   });
 
