@@ -83,7 +83,8 @@ class RideScaffold extends StatelessWidget {
                                 FidjuSpacing.lg,
                                 FidjuSpacing.xl,
                                 FidjuSpacing.lg,
-                                FidjuSpacing.sm,
+                                // Sans action sous lui, le corps garde une marge basse franche.
+                                actions.isEmpty ? FidjuSpacing.xl : FidjuSpacing.sm,
                               ),
                               child: body,
                             ),

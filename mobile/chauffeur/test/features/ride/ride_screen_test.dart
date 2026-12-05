@@ -162,6 +162,14 @@ void main() {
       expect(find.byType(RideButton), findsNothing);
     });
 
+    testWidgets('course annulée, sans action : marge basse d’au moins 20 dp sous le texte', (tester) async {
+      await pumpRide(tester, FakeRideGateway(ride: demoRide(status: RideStatus.cancelled)));
+
+      final Rect text = tester.getRect(find.text(fr.rideClosedCancelledText));
+      final Rect scroll = tester.getRect(find.byType(SingleChildScrollView).last);
+      expect(scroll.bottom - text.bottom, greaterThanOrEqualTo(20));
+    });
+
     testWidgets('état incertain : n’affirme ni « arrivé » ni « refusé »', (tester) async {
       final FakeRideGateway gateway = FakeRideGateway()..performError = StateError('panne');
       await pumpRide(tester, gateway);
