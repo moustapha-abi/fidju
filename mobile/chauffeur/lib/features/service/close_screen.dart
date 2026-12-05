@@ -172,21 +172,33 @@ Widget _odometer(
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Semantics(header: true, child: Text(l10n.serviceCloseOdometerTitle, style: text.headlineLarge)),
-        const SizedBox(height: FidjuSpacing.xs),
-        Text(
-          reference == null
+        // Avec le message d'erreur, l'en-tête se resserre : titre et rappel du relevé de
+        // début tiennent chacun sur une ligne (ils rétrécissent plutôt que de passer à
+        // la ligne), le chiffre saisi et le message prennent moins de place.
+        Semantics(
+          header: true,
+          child: hasError
+              ? FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(l10n.serviceCloseOdometerTitle, softWrap: false, style: text.headlineLarge),
+                )
+              : Text(l10n.serviceCloseOdometerTitle, style: text.headlineLarge),
+        ),
+        SizedBox(height: hasError ? 2 : FidjuSpacing.xs),
+        _OdometerStartLine(
+          text: reference == null
               ? l10n.closeOdometerStartUnknown
               : l10n.closeOdometerStart(formatKmWithUnit(reference)),
-          style: text.bodyLarge!.copyWith(color: FidjuColors.gray600),
+          compact: hasError,
         ),
-        const SizedBox(height: FidjuSpacing.md),
-        OdometerDisplay(km: state.odometerKm, hasError: hasError),
+        SizedBox(height: hasError ? FidjuSpacing.sm : FidjuSpacing.md),
+        OdometerDisplay(km: state.odometerKm, hasError: hasError, compact: hasError),
         if (hasError) ...<Widget>[
-          const SizedBox(height: FidjuSpacing.md),
-          StatusBanner(message: closeFailureText(l10n, state), variant: StatusBannerVariant.error),
+          const SizedBox(height: 6),
+          _OdometerError(message: closeFailureText(l10n, state)),
         ],
-        SizedBox(height: hasError ? FidjuSpacing.sm : FidjuSpacing.lg),
+        SizedBox(height: hasError ? 6 : FidjuSpacing.lg),
         // Avec le message d'erreur, les touches passent à 56 dp : le pavé et les deux
         // boutons tiennent sans défiler sur un écran de 800 dp (charte, pavé de relevé).
         OdometerKeypad(onDigit: controller.typeDigit, onErase: controller.eraseDigit, compact: hasError),
@@ -200,6 +212,60 @@ Widget _odometer(
         onPressed: controller.cancel,
       ),
     ],
+  );
+}
+
+/// Rappel du relevé de début sous le titre ; sur une seule ligne qui rétrécit
+/// quand le message d'erreur a besoin de la place.
+class _OdometerStartLine extends StatelessWidget {
+  const _OdometerStartLine({required this.text, required this.compact});
+
+  final String text;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextStyle style = FidjuTypography.of(context).bodyLarge!.copyWith(color: FidjuColors.gray600);
+    if (!compact) return Text(text, style: style);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(text, softWrap: false, style: style),
+    );
+  }
+}
+
+/// Message d'erreur du relevé : bandeau rouge clair resserré (14 px, marges de 8 dp),
+/// deux lignes avec la police de l'app. Le texte dit la règle et la valeur de
+/// référence : la couleur n'est jamais seule.
+class _OdometerError extends StatelessWidget {
+  const _OdometerError({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.md, vertical: FidjuSpacing.sm),
+      decoration: BoxDecoration(
+        color: FidjuColors.redLight,
+        borderRadius: BorderRadius.circular(FidjuRadii.card),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const ExcludeSemantics(child: Icon(Icons.error_outline, color: FidjuColors.red, size: 18)),
+          const SizedBox(width: FidjuSpacing.sm),
+          Expanded(
+            child: Text(
+              message,
+              style: FidjuTypography.of(context).bodyMedium!.copyWith(color: FidjuColors.red, fontSize: 14),
+            ),
+          ),
+        ],
+      ),
+    ),
   );
 }
 

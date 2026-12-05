@@ -9,7 +9,6 @@ import 'shift_gateway.dart';
 import 'shift_models.dart';
 import 'shift_summary.dart';
 import 'widgets/service_button.dart';
-import 'widgets/service_notice.dart';
 import 'widgets/service_scaffold.dart';
 
 /// Pose le récapitulatif du service fermé au-dessus de toute l'app tant qu'il
@@ -79,27 +78,32 @@ class ClosedRecapScreen extends ConsumerWidget {
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            const ServiceRoundIcon(
-              icon: Icons.check_circle_outline,
-              color: FidjuColors.green,
-              background: FidjuColors.greenLight,
-              border: FidjuColors.green,
+            // Titre sur une ligne avec sa coche : le récapitulatif tient au premier écran
+            // (bloc « Espèces à remettre » et lignes de courses visibles sans défiler).
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                const ExcludeSemantics(
+                  child: Icon(Icons.check_circle_outline, size: 32, color: FidjuColors.green),
+                ),
+                const SizedBox(width: FidjuSpacing.sm),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    liveRegion: true,
+                    child: Text(
+                      l10n.closeDoneTitle(DakarTime.formatTime(endedAt)),
+                      style: text.headlineLarge!.copyWith(fontSize: 22),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: FidjuSpacing.md),
-            Semantics(
-              header: true,
-              liveRegion: true,
-              child: Text(
-                l10n.closeDoneTitle(DakarTime.formatTime(endedAt)),
-                textAlign: TextAlign.center,
-                style: text.headlineLarge,
-              ),
-            ),
-            const SizedBox(height: FidjuSpacing.md),
+            const SizedBox(height: FidjuSpacing.sm),
             // Le montant à remettre vient tout de suite après le titre : c'est la seule
             // chose que le chauffeur doit faire ensuite.
             Container(
-              padding: const EdgeInsets.all(FidjuSpacing.lg),
+              padding: const EdgeInsets.all(FidjuSpacing.md),
               decoration: BoxDecoration(
                 color: FidjuColors.yellowLight,
                 borderRadius: BorderRadius.circular(FidjuRadii.card),
@@ -115,7 +119,7 @@ class ClosedRecapScreen extends ConsumerWidget {
                     child: Text(
                       formatFcfa(summary.cashCollectedXof),
                       softWrap: false,
-                      style: text.displayLarge!.copyWith(fontWeight: FontWeight.w800),
+                      style: text.displayLarge!.copyWith(fontWeight: FontWeight.w800, fontSize: 40),
                     ),
                   ),
                   Text(l10n.closeDoneCashHint, style: text.bodyMedium),
@@ -123,11 +127,11 @@ class ClosedRecapScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: FidjuSpacing.md),
-            // La consigne défile avec le contenu : seul « Terminer » reste fixe.
-            ReasonLine(text: hint, done: recap.signedOut),
-            const SizedBox(height: FidjuSpacing.lg),
-            Semantics(header: true, child: Text(l10n.closeRecapTitle, style: text.titleLarge)),
-            const SizedBox(height: FidjuSpacing.sm),
+            Semantics(
+              header: true,
+              child: Text(l10n.closeRecapTitle, style: text.titleLarge!.copyWith(fontSize: 19)),
+            ),
+            const SizedBox(height: FidjuSpacing.xs),
             _RecapLine(label: l10n.closeRecapRides, value: '${summary.rideCount}'),
             _RecapLine(label: l10n.closeRecapHelee, value: '${summary.heleeRideCount}'),
             _RecapLine(
@@ -164,6 +168,10 @@ class ClosedRecapScreen extends ConsumerWidget {
                 l10n.closeDoneReference(reference),
                 style: text.bodyMedium!.copyWith(color: FidjuColors.gray600),
               ),
+            // La consigne de fin de session vient après le récapitulatif : elle défile
+            // avec lui, au-dessus de « Terminer » qui reste fixe.
+            const SizedBox(height: FidjuSpacing.lg),
+            ReasonLine(text: hint, done: recap.signedOut),
           ],
         ),
         actions: <Widget>[
@@ -189,7 +197,7 @@ class _RecapLine extends StatelessWidget {
     final TextTheme text = FidjuTypography.of(context);
     return Container(
       margin: const EdgeInsets.only(bottom: FidjuSpacing.xs),
-      padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.lg, vertical: FidjuSpacing.smPlus),
+      padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.lg, vertical: FidjuSpacing.sm),
       decoration: BoxDecoration(
         color: attention ? FidjuColors.yellowLight : FidjuColors.gray50,
         borderRadius: BorderRadius.circular(FidjuRadii.card),

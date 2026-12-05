@@ -181,7 +181,13 @@ class FakeCloseGateway implements CloseGateway {
       StreamController<(String, CloseShiftResult)>.broadcast();
 
   /// Résultat tardif de l'action de clé [key] (retour du réseau).
-  void emit(String key, CloseShiftResult result) => queued.add((key, result));
+  ///
+  /// Comme la vraie file : l'action est supprimée avant que le résultat ne soit
+  /// émis, [pendingCloseKey] ne la rend donc plus (sauf si elle reste en file).
+  void emit(String key, CloseShiftResult result) {
+    if (result is! CloseQueued && pendingKey == key) pendingKey = null;
+    queued.add((key, result));
+  }
 
   @override
   Future<CloseShiftResult> closeShift({
