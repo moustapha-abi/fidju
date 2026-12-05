@@ -473,6 +473,32 @@ void main() {
       expect(find.text(fr.serviceQueuedText), findsOneWidget);
     });
 
+    testWidgets('ouverture purgée de la file : « Actualiser » mène à un état honnête, puis « Prendre mon service »', (tester) async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('k1'));
+      await pumpService(tester, gateway);
+      await goToOdometer(tester);
+      await typeKm(tester, '12486');
+      await tester.tap(button(fr.serviceOdometerValidate));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.serviceQueuedTitle), findsOneWidget);
+
+      gateway.pendingKey = null;
+      await tester.tap(button(fr.serviceRefresh));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.serviceExpiredTitle), findsOneWidget);
+      expect(find.text(fr.serviceExpiredText), findsOneWidget);
+      expect(find.text(fr.serviceQueuedTitle), findsNothing);
+      expect(find.text(fr.serviceAvailableTitle), findsNothing);
+      expect(fr.serviceExpiredText, contains('téléphone'));
+      expect(fr.serviceExpiredText, isNot(contains('renvoy')));
+      expect(button(fr.serviceRefresh), findsNothing);
+
+      await tester.tap(button(fr.serviceStart));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.serviceChecklistOk), findsOneWidget);
+    });
+
     testWidgets('refus définitif : « Retour » principal au-dessus de « Réessayer » en contour de 64 dp', (tester) async {
       final FakeShiftGateway gateway = FakeShiftGateway()
         ..answer = ((int km) => const ShiftRefused(ServiceFailure.vehicleInShift));

@@ -205,6 +205,14 @@
   "@serviceQueuedKeepOn": {
     "description": "Consigne quand l'ouverture est en file."
   },
+  "serviceExpiredTitle": "Ouverture non envoyée",
+  "@serviceExpiredTitle": {
+    "description": "Titre quand l'ouverture enregistrée sur le téléphone a quitté la file sans être envoyée."
+  },
+  "serviceExpiredText": "L’ouverture enregistrée sur le téléphone n’a pas été envoyée. Recommencez la prise de service.",
+  "@serviceExpiredText": {
+    "description": "Texte quand l'ouverture gardée trop longtemps hors réseau a été supprimée : n'affirme ni renvoi ni service ouvert."
+  },
   "serviceRefusedTitle": "Service non ouvert",
   "@serviceRefusedTitle": {
     "description": "Titre quand le cœur refuse l'ouverture."

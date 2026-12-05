@@ -26,6 +26,10 @@ enum ServicePhase {
   /// Ouverture enregistrée sur le téléphone, pas encore acceptée par le cœur.
   queued,
 
+  /// L'ouverture enregistrée sur le téléphone a quitté la file sans être envoyée
+  /// (gardée trop longtemps hors réseau) et le cœur n'a pas de service ouvert.
+  expired,
+
   /// État inconnu : la réponse est illisible ou une erreur interne est survenue,
   /// l'ouverture a pu partir. Seule « Actualiser » (relecture du service) tranche.
   uncertain,

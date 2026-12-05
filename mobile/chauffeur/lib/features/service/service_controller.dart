@@ -25,6 +25,13 @@ class ServiceController extends Notifier<ServiceState> {
   /// Suit le résultat de l'ouverture restée en file, et d'elle seule.
   StreamSubscription<OpenShiftResult>? _queuedWatch;
 
+  /// Clé de l'ouverture suivie : sert à voir si elle a quitté la file sans résultat.
+  String? _queuedKey;
+
+  /// Relecture du dernier relevé lancée à l'entrée de la saisie. La validation
+  /// l'attend : aucun avertissement n'est calculé sur une valeur en cours de relecture.
+  Future<void>? _readingRefresh;
+
   @override
   ServiceState build() {
     ref.watch(shiftGatewayProvider);
@@ -98,6 +105,7 @@ class ServiceController extends Notifier<ServiceState> {
   /// Suit le résultat de l'ouverture restée en file sous [idempotencyKey].
   void _watchQueued(String? idempotencyKey) {
     unawaited(_queuedWatch?.cancel());
+    _queuedKey = idempotencyKey;
     _queuedWatch = idempotencyKey == null ? null : _gateway.queuedOutcomes(idempotencyKey).listen(_onQueuedOutcome);
   }
 
@@ -105,27 +113,52 @@ class ServiceController extends Notifier<ServiceState> {
   /// restée en file a abouti.
   Future<void> reload() async {
     if (state.phase == ServicePhase.queued) {
-      // Une ouverture est en file : la lecture ne peut qu'afficher « Disponible »
-      // si le cœur l'a acceptée ; sinon on reste sur « enregistrée sur le téléphone ».
-      try {
-        final ServiceContext context = await _gateway.loadContext();
-        if (!ref.mounted || state.phase != ServicePhase.queued) return;
-        final Shift? open = context.openShift;
-        if (open != null) {
-          state = state.copyWith(phase: ServicePhase.available, shift: open, context: context);
-        }
-      } on Object {
-        // Rien de nouveau : l'ouverture reste en attente.
-      }
+      await _reloadQueued();
       return;
     }
     state = state.copyWith(phase: ServicePhase.loading, clearFailure: true);
     await _load();
   }
 
+  /// Relit l'état d'une ouverture en attente. La file est lue avant le cœur : une
+  /// action déjà partie (donc acceptée) est alors retrouvée par la lecture du
+  /// service, et une action disparue sans résultat n'est jamais confondue avec
+  /// elle. Sans réponse du cœur, ou avec une file illisible, l'attente reste affichée.
+  Future<void> _reloadQueued() async {
+    try {
+      final String? pending = await _gateway.pendingOpeningKey();
+      if (!ref.mounted || state.phase != ServicePhase.queued) return;
+      final ServiceContext context = await _gateway.loadContext();
+      if (!ref.mounted || state.phase != ServicePhase.queued) return;
+      final Shift? open = context.openShift;
+      if (open != null) {
+        state = state.copyWith(phase: ServicePhase.available, shift: open, context: context);
+      } else if (pending == null) {
+        // Le cœur n'a pas de service ouvert et l'action n'est plus en file (purgée
+        // après 72 h hors réseau) : aucun résultat ne viendra. On n'affirme pas
+        // qu'elle sera renvoyée.
+        unawaited(_queuedWatch?.cancel());
+        _queuedWatch = null;
+        _queuedKey = null;
+        state = state.copyWith(
+          phase: ServicePhase.expired,
+          context: context,
+          contextUnavailable: false,
+          clearFailure: true,
+        );
+      } else if (pending != _queuedKey) {
+        // Une autre ouverture attend sous une autre clé : c'est elle qu'on suit.
+        _watchQueued(pending);
+      }
+    } on Object {
+      // Rien de nouveau : l'ouverture reste en attente.
+    }
+  }
+
   /// « Prendre mon service » : ouvre le contrôle avant service, tous points à faire.
+  /// Aussi proposé quand l'ouverture enregistrée n'a jamais été envoyée.
   void startOpening() {
-    if (state.phase != ServicePhase.offDuty) return;
+    if (state.phase != ServicePhase.offDuty && state.phase != ServicePhase.expired) return;
     _highReadingConfirmed = false;
     state = state.copyWith(
       phase: ServicePhase.checklist,
@@ -163,11 +196,12 @@ class ServiceController extends Notifier<ServiceState> {
   void confirmChecklist() {
     if (state.phase != ServicePhase.checklist || !state.allChecked) return;
     state = state.copyWith(phase: ServicePhase.odometer, clearFailure: true);
-    unawaited(_refreshReading());
+    _readingRefresh = _refreshReading();
   }
 
   /// Relit le dernier relevé à l'entrée de la saisie : il a pu changer depuis le
-  /// démarrage (correction au back-office). Un échec garde la valeur connue.
+  /// démarrage (correction au back-office). Un échec réseau garde la valeur connue
+  /// du démarrage, sans rien afficher ; ne lève jamais.
   Future<void> _refreshReading() async {
     try {
       final ServiceContext fresh = await _gateway.loadContext();
@@ -210,6 +244,19 @@ class ServiceController extends Notifier<ServiceState> {
     if (state.odometerKm == null) {
       state = state.copyWith(failure: ServiceFailure.odometerMissing);
       return;
+    }
+    // La relecture du dernier relevé finit avant toute décision d'avertir : elle
+    // peut aussi montrer un service déjà ouvert, ou le chauffeur peut avoir quitté
+    // la saisie pendant l'attente.
+    final Future<void>? reading = _readingRefresh;
+    if (reading != null) {
+      await reading;
+      if (!ref.mounted || state.phase != ServicePhase.odometer) return;
+      if (state.odometerKm == null) {
+        // Relevé effacé pendant l'attente.
+        state = state.copyWith(failure: ServiceFailure.odometerMissing);
+        return;
+      }
     }
     if (state.odometerIsHigh && !_highReadingConfirmed) {
       state = state.copyWith(phase: ServicePhase.odometerWarning, clearFailure: true);

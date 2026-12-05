@@ -103,6 +103,18 @@ class ServiceScreen extends ConsumerWidget {
           ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload),
         ],
       ),
+      ServicePhase.expired => scaffold(
+        body: _Notice(
+          icon: Icons.error_outline,
+          iconColor: FidjuColors.red,
+          title: l10n.serviceExpiredTitle,
+          text: l10n.serviceExpiredText,
+        ),
+        // Rien n'est en attente : le geste est de recommencer la prise de service.
+        actions: <Widget>[
+          ServiceButton(label: l10n.serviceStart, onPressed: controller.startOpening),
+        ],
+      ),
       ServicePhase.refused => scaffold(
         body: _Notice(
           icon: Icons.error_outline,

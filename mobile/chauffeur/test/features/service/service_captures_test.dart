@@ -258,4 +258,17 @@ void main() {
     await typeKm(tester, '12486');
     await shoot(tester, '20-kilometrage-hors-reseau');
   }, skip: !capture);
+
+  testWidgets('capture ouverture non envoyee', (tester) async {
+    final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('k1'));
+    await pumpService(tester, gateway, boundaryKey: boundary);
+    await toOdometer(tester);
+    await typeKm(tester, '12486');
+    await tester.tap(button(fr.serviceOdometerValidate));
+    await tester.pumpAndSettle();
+    gateway.pendingKey = null;
+    await tester.tap(button(fr.serviceRefresh));
+    await tester.pumpAndSettle();
+    await shoot(tester, '21-ouverture-non-envoyee');
+  }, skip: !capture);
 }

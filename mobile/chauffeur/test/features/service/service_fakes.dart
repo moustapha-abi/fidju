@@ -41,6 +41,9 @@ class FakeShiftGateway implements ShiftGateway {
   /// Si posé, [openShift] attend ce signal : l'état « envoi en cours » est visible.
   Completer<void>? gate;
 
+  /// Si posé, [loadContext] attend ce signal : la relecture est « en cours ».
+  Completer<void>? loadGate;
+
   /// Réponse de [openShift] ; par défaut, le service est ouvert.
   OpenShiftResult Function(int km)? answer;
 
@@ -65,6 +68,7 @@ class FakeShiftGateway implements ShiftGateway {
   @override
   Future<ServiceContext> loadContext() async {
     loadCount++;
+    if (loadGate != null) await loadGate!.future;
     if (loadError != null) throw loadError!;
     return context;
   }
@@ -75,7 +79,11 @@ class FakeShiftGateway implements ShiftGateway {
     openedAt.add(occurredAt);
     if (gate != null) await gate!.future;
     if (openError != null) throw openError!;
-    return answer == null ? ShiftOpened(demoShift(km: startOdometerKm)) : answer!(startOdometerKm);
+    final OpenShiftResult result =
+        answer == null ? ShiftOpened(demoShift(km: startOdometerKm)) : answer!(startOdometerKm);
+    // Une ouverture mise en file reste dans la file du téléphone jusqu'à son envoi.
+    if (result is ShiftQueued && result.idempotencyKey != null) pendingKey = result.idempotencyKey;
+    return result;
   }
 
   @override

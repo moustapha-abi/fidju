@@ -597,5 +597,194 @@ void main() {
       expect(stateOf(c).phase, ServicePhase.odometer);
       expect(stateOf(c).context.tablet.lastOdometerKm, demoLastKm);
     });
+
+    test('relevé corrigé pendant la relecture : la validation attend, l\'avertissement suit la nouvelle valeur', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway();
+      final ProviderContainer c = await started(gateway);
+      // Le dernier relevé a été corrigé de 12 480 à 10 000 km au back-office.
+      gateway
+        ..loadGate = Completer<void>()
+        ..context = const ServiceContext(tablet: TabletInfo(vehicle: demoVehicle, lastOdometerKm: 10000));
+      reachOdometer(c);
+      await enter(c, '10100');
+
+      final Future<void> validation = controllerOf(c).validateOdometer();
+      await pumpEventQueue();
+      // Relecture en cours : rien n'est décidé, rien n'est envoyé.
+      expect(stateOf(c).phase, ServicePhase.odometer);
+      expect(gateway.openedWith, isEmpty);
+
+      gateway.loadGate!.complete();
+      await validation;
+
+      expect(stateOf(c).context.tablet.lastOdometerKm, 10000);
+      expect(stateOf(c).phase, ServicePhase.available, reason: '10 100 km : 100 km d\'écart, pas d\'avertissement');
+      expect(gateway.openedWith, <int>[10100]);
+    });
+
+    test('relevé abaissé pendant la relecture : un écart devenu élevé avertit avant tout envoi', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway();
+      final ProviderContainer c = await started(gateway);
+      gateway
+        ..loadGate = Completer<void>()
+        ..context = const ServiceContext(tablet: TabletInfo(vehicle: demoVehicle, lastOdometerKm: 10000));
+      reachOdometer(c);
+      await enter(c, '12500');
+
+      final Future<void> validation = controllerOf(c).validateOdometer();
+      await pumpEventQueue();
+      gateway.loadGate!.complete();
+      await validation;
+
+      expect(stateOf(c).phase, ServicePhase.odometerWarning);
+      expect(stateOf(c).odometerGapKm, 2500);
+      expect(gateway.openedWith, isEmpty);
+    });
+
+    test('relevé remonté pendant la relecture : l\'avertissement de l\'ancienne valeur disparaît', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway();
+      final ProviderContainer c = await started(gateway);
+      gateway
+        ..loadGate = Completer<void>()
+        ..context = const ServiceContext(tablet: TabletInfo(vehicle: demoVehicle, lastOdometerKm: 20000));
+      reachOdometer(c);
+      await enter(c, '20100');
+
+      final Future<void> validation = controllerOf(c).validateOdometer();
+      await pumpEventQueue();
+      gateway.loadGate!.complete();
+      await validation;
+
+      expect(stateOf(c).odometerGapKm, 100);
+      expect(stateOf(c).phase, ServicePhase.available);
+    });
+
+    test('relecture en échec : la valeur connue sert à décider, l\'avertissement reste possible', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway();
+      final ProviderContainer c = await started(gateway);
+      gateway.loadGate = Completer<void>();
+      reachOdometer(c);
+      await enter(c, '${demoLastKm + 500}');
+
+      final Future<void> validation = controllerOf(c).validateOdometer();
+      await pumpEventQueue();
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      gateway.loadGate!.complete();
+      await validation;
+
+      expect(stateOf(c).phase, ServicePhase.odometerWarning);
+      expect(stateOf(c).context.tablet.lastOdometerKm, demoLastKm);
+      expect(gateway.openedWith, isEmpty);
+    });
+
+    test('service ouvert découvert pendant la relecture : « Disponible », aucune ouverture envoyée', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway();
+      final ProviderContainer c = await started(gateway);
+      gateway
+        ..loadGate = Completer<void>()
+        ..context = ServiceContext(openShift: demoShift());
+      reachOdometer(c);
+      await enter(c, '12486');
+
+      final Future<void> validation = controllerOf(c).validateOdometer();
+      await pumpEventQueue();
+      gateway.loadGate!.complete();
+      await validation;
+
+      expect(stateOf(c).phase, ServicePhase.available);
+      expect(gateway.openedWith, isEmpty);
+    });
+
+    test('retour à l\'accueil pendant la relecture : la validation en attente ne fait rien', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway();
+      final ProviderContainer c = await started(gateway);
+      gateway.loadGate = Completer<void>();
+      reachOdometer(c);
+      await enter(c, '12486');
+
+      final Future<void> validation = controllerOf(c).validateOdometer();
+      await pumpEventQueue();
+      controllerOf(c).cancelOpening();
+      gateway.loadGate!.complete();
+      await validation;
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(gateway.openedWith, isEmpty);
+    });
+  });
+
+  group('ouverture disparue de la file (purge après 72 h)', () {
+    Future<(FakeShiftGateway, ProviderContainer)> queuedOpening() async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('cle-ouverture'));
+      final ProviderContainer c = await started(gateway);
+      reachOdometer(c);
+      await enter(c, '12486');
+      await controllerOf(c).validateOdometer();
+      expect(stateOf(c).phase, ServicePhase.queued);
+      return (gateway, c);
+    }
+
+    test('« Actualiser » : action encore en file et pas de service ouvert, l\'attente continue', () async {
+      final (_, ProviderContainer c) = await queuedOpening();
+
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ServicePhase.queued);
+    });
+
+    test('« Actualiser » : action purgée et pas de service ouvert, état explicite sans renvoi annoncé', () async {
+      final (FakeShiftGateway gateway, ProviderContainer c) = await queuedOpening();
+      gateway.pendingKey = null;
+
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ServicePhase.expired);
+      expect(stateOf(c).shift, isNull);
+      expect(gateway.openedWith, hasLength(1), reason: 'aucune ouverture renvoyée');
+    });
+
+    test('« Actualiser » : action partie de la file et service ouvert, « Disponible »', () async {
+      final (FakeShiftGateway gateway, ProviderContainer c) = await queuedOpening();
+      gateway.pendingKey = null;
+      gateway.context = ServiceContext(openShift: demoShift());
+
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ServicePhase.available);
+    });
+
+    test('« Actualiser » sans réseau : même sans clé en file, l\'attente reste (rien n\'est tranché)', () async {
+      final (FakeShiftGateway gateway, ProviderContainer c) = await queuedOpening();
+      gateway.pendingKey = null;
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ServicePhase.queued);
+    });
+
+    test('« Actualiser » avec une file illisible : l\'attente reste', () async {
+      final (FakeShiftGateway gateway, ProviderContainer c) = await queuedOpening();
+      gateway.pendingError = StateError('base illisible');
+
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ServicePhase.queued);
+    });
+
+    test('après l\'état « non envoyée », un résultat tardif est ignoré et on peut recommencer', () async {
+      final (FakeShiftGateway gateway, ProviderContainer c) = await queuedOpening();
+      gateway.pendingKey = null;
+      await controllerOf(c).reload();
+      expect(stateOf(c).phase, ServicePhase.expired);
+
+      gateway.emit('cle-ouverture', ShiftOpened(demoShift()));
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ServicePhase.expired);
+
+      controllerOf(c).startOpening();
+      expect(stateOf(c).phase, ServicePhase.checklist);
+      expect(stateOf(c).checked, isEmpty);
+    });
   });
 }
