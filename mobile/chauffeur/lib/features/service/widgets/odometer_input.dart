@@ -1,0 +1,172 @@
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+
+import '../../../l10n/generated/app_localizations.dart';
+import '../service_format.dart';
+
+/// Relevé saisi, en grand : chiffres séparés par milliers et unité, ou le texte
+/// d'aide tant que rien n'est saisi. Cerclé de rouge en cas d'erreur (le message
+/// est écrit sous le champ, la couleur n'est jamais seule).
+class OdometerDisplay extends StatelessWidget {
+  const OdometerDisplay({super.key, required this.km, this.hasError = false});
+
+  /// Relevé saisi, `null` si rien n'est saisi.
+  final int? km;
+  final bool hasError;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final TextTheme text = FidjuTypography.of(context);
+    final int? value = km;
+    return Semantics(
+      liveRegion: true,
+      label: value == null ? l10n.serviceOdometerPlaceholder : l10n.serviceOdometerValue(formatKm(value)),
+      excludeSemantics: true,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 88),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.lg, vertical: FidjuSpacing.md),
+        decoration: BoxDecoration(
+          color: FidjuColors.gray50,
+          borderRadius: BorderRadius.circular(FidjuRadii.field),
+          border: Border.all(
+            color: hasError ? FidjuColors.red : FidjuColors.gray200,
+            width: hasError ? 3 : 2,
+          ),
+        ),
+        child: value == null
+            ? Text(
+                l10n.serviceOdometerPlaceholder,
+                textAlign: TextAlign.center,
+                style: text.bodyLarge!.copyWith(color: FidjuColors.gray600),
+              )
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(formatKm(value), style: text.displayLarge),
+                    ),
+                  ),
+                  const SizedBox(width: FidjuSpacing.sm),
+                  Text(
+                    l10n.serviceOdometerUnit,
+                    style: text.labelLarge!.copyWith(color: FidjuColors.gray600),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+/// Pavé numérique à grosses touches (64 dp de haut, 8 dp entre deux touches) :
+/// les chiffres de 1 à 9, puis 0 et « Effacer ».
+class OdometerKeypad extends StatelessWidget {
+  const OdometerKeypad({super.key, required this.onDigit, required this.onErase});
+
+  final ValueChanged<String> onDigit;
+  final VoidCallback onErase;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    Widget row(List<Widget> keys) => Padding(
+      padding: const EdgeInsets.only(bottom: FidjuSpacing.sm),
+      child: Row(
+        children: <Widget>[
+          for (int i = 0; i < keys.length; i++) ...<Widget>[
+            if (i > 0) const SizedBox(width: FidjuSpacing.sm),
+            Expanded(child: keys[i]),
+          ],
+        ],
+      ),
+    );
+    Widget digit(String d) => _Key(
+      key: ValueKey<String>('touche-$d'),
+      label: d,
+      semanticLabel: d,
+      onPressed: () => onDigit(d),
+    );
+    return Column(
+      children: <Widget>[
+        row(<Widget>[digit('1'), digit('2'), digit('3')]),
+        row(<Widget>[digit('4'), digit('5'), digit('6')]),
+        row(<Widget>[digit('7'), digit('8'), digit('9')]),
+        row(<Widget>[
+          const SizedBox.shrink(),
+          digit('0'),
+          _Key(
+            key: const ValueKey<String>('touche-effacer'),
+            label: l10n.serviceOdometerErase,
+            semanticLabel: l10n.serviceOdometerErase,
+            icon: Icons.backspace_outlined,
+            onPressed: onErase,
+          ),
+        ]),
+      ],
+    );
+  }
+}
+
+class _Key extends StatelessWidget {
+  const _Key({
+    super.key,
+    required this.label,
+    required this.semanticLabel,
+    required this.onPressed,
+    this.icon,
+  });
+
+  final String label;
+  final String semanticLabel;
+  final VoidCallback onPressed;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = FidjuTypography.of(context);
+    final bool isDigit = icon == null;
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: Material(
+        color: FidjuColors.gray50,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(FidjuRadii.card),
+          side: const BorderSide(color: FidjuColors.gray200, width: 2),
+        ),
+        child: InkWell(
+          customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.card)),
+          onTap: onPressed,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: FidjuMetrics.touchTarget(context)),
+            child: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (icon != null) ...<Widget>[
+                    Icon(icon, size: 22),
+                    const SizedBox(width: FidjuSpacing.xs),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: isDigit
+                          ? text.displayLarge!.copyWith(fontSize: 30)
+                          : text.labelMedium!.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
