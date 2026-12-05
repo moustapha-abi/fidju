@@ -256,6 +256,9 @@ void main() {
     test('ne rend que le résultat de la clé suivie, jamais celui d’une autre action', () async {
       final List<RideActionResult> seen = <RideActionResult>[];
       final StreamSubscription<RideActionResult> sub = gateway.queuedOutcomes('k1').listen(seen.add);
+      // Le générateur (`async*`) ne s'abonne à la file qu'après un tour de la boucle
+      // d'événements, et le flux de test est diffusé : un résultat émis avant serait perdu.
+      await Future<void>.delayed(Duration.zero);
 
       transport.outcomeController
         ..add(OutboxOutcome('autre', Sent(okResponse(rideJson(status: 'SUR_PLACE')))))
