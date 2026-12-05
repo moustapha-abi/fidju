@@ -593,10 +593,12 @@
           '<span class="chf-file-tag ' + (en ? 'ok' : 'att') + '">' + c.t(en ? 'd.file.envoye' : 'd.file.attente') + '</span></li>';
       }).join('') + '</ul>' +
       (en ? '' : '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.ferme.hlConsigne') + '</span></p>');
+    /* Retour : l'étape d'origine fixée par le parcours (fileRetour, la course en cours), à défaut le service disponible */
+    var retour = d.fileRetour || 'dispo', libRetour = c.t(d.fileRetour ? 'd.al.retour' : 'd.file.retour');
     var actions = en
-      ? '<button type="button" class="btn btn-p tab-btn" data-go="dispo">' + c.t('d.file.retour') + '</button>'
+      ? '<button type="button" class="btn btn-p tab-btn" data-go="' + retour + '">' + libRetour + '</button>'
       : '<button type="button" class="btn btn-p tab-btn" data-toast="' + ui.esc(c.t('d.cnx.toujours')) + '">' + ic('actualiser', 26) + c.t('d.file.reessayer') + '</button>' +
-        '<button type="button" class="btn btn-s tab-btn2" data-go="dispo">' + c.t('d.file.retour') + '</button>';
+        '<button type="button" class="btn btn-s tab-btn2" data-go="' + retour + '">' + libRetour + '</button>';
     return ecranChf(c, dd, corps, actions);
   };
 

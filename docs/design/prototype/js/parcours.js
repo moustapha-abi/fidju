@@ -210,8 +210,8 @@
         note: 'L\'alerte part avec la position du téléphone et la course. « Appeler l\'opérateur » est l\'action principale. La réception par l\'opérateur au back-office se joue dans le parcours 6. Le téléphone ne dit pas si l\'opérateur a pris l\'alerte en charge : cet accusé n\'est pas prévu pour le chauffeur (question ouverte du README).',
         hl: 'Sans réseau : l\'écran dit « Alerte en attente d\'envoi », jamais « envoyée » ; l\'opérateur n\'a rien reçu et le chauffeur peut l\'appeler tout de suite.',
         variantes: [{ label: 'Alerte sans réseau', net: false, go: 'c-alerte-envoyee', erreur: true }] },
-      'file': { app: 'chf', ecran: 'c_file', titre: 'Actions en attente d\'envoi', heure: '10:16', set: { file: 2 },
-        note: 'La file locale vue depuis le bandeau « Hors réseau » : les actions gardées sur le téléphone et leur état (ADR 0014, point 4). Réseau revenu, l\'écran dit que tout est parti. Aucune action ne se supprime depuis cet écran. Le point d\'entrée (toucher le bandeau) reste à confirmer (README).' },
+      'file': { app: 'chf', ecran: 'c_file', statut: 'EN_COURSE', titre: 'Actions en attente d\'envoi', heure: '10:16', set: { file: 2, fileRetour: 'helee' },
+        note: 'La file locale vue depuis le bandeau « Hors réseau » : les actions gardées sur le téléphone et leur état (ADR 0014, point 4). Réseau revenu, l\'écran dit que tout est parti. Aucune action ne se supprime depuis cet écran. Vue pendant la course, l\'écran ramène à la course et non au service. Le point d\'entrée (toucher le bandeau) reste à confirmer (README).' },
       'dispo-apres': { app: 'chf', ecran: 'c_dispo', ref: 4, titre: 'De nouveau disponible', heure: '10:21', note: 'Retour au statut Disponible, compteurs à jour.' }
     }
   });
