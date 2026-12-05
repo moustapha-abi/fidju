@@ -60,6 +60,14 @@
 #       aux quatre rôles du back-office, sessions de 30 minutes sans activité et de 10 heures au
 #       plus (C62, décision du product owner). Le flux et le rôle technique sont en place avant que le
 #       client existe : aucune connexion au back-office n'est possible sans le second facteur.
+#    e. thème de connexion `fidju` (keycloak/themes/fidju, issue #294, ADR 0055 décision 3) et en-têtes
+#       de sécurité des pages du royaume, dont la politique CSP (conformité, PR #402, point B2) :
+#       sous-ressources (scripts, styles, polices, images) limitées à /auth/resources/ de l'origine
+#       publique, `form-action` borné à /auth/realms/fidju/ et au schéma privé de l'app chauffeur
+#       (Android n'appelle pas shouldOverrideUrlLoading pour l'envoi d'un formulaire, et Chrome
+#       applique form-action à la redirection qui suit : sans le schéma privé, le retour vers l'app
+#       est refusé), `object-src 'none'`, `base-uri 'self'`, aucun cadre ni cadre parent. Le thème
+#       n'a aucun script ni style en ligne : il tient sous cette politique ;
 #    Une ligne `[fidju-keycloak] réglages terminés` marque la fin ; `deployer.sh` l'attend.
 #
 # Variables d'essai hors conteneur (valeurs par défaut : celles de l'image) : KC_HOME,
@@ -88,6 +96,9 @@ readonly session_back_office_inactivite=1800
 readonly session_back_office_maximum=36000
 readonly session_royaume_inactivite=1800
 readonly session_royaume_maximum=36000
+# Schéma privé de retour de l'app chauffeur (adresse exacte posée par infra/scripts/enroler-tablette.sh).
+readonly schema_retour_chauffeur='sn.fidju.chauffeur:'
+readonly theme_connexion=fidju
 # Politique de mot de passe du royaume fidju (C73).
 readonly politique_mot_de_passe='length(12) and notUsername and notEmail and passwordHistory(3)'
 
@@ -173,10 +184,33 @@ regler_master() {
 
 # --- Royaume fidju ---------------------------------------------------------------------------
 
-# a. Royaume : sessions, politique de mot de passe, profil utilisateur.
+# Politique CSP des pages du royaume fidju (#294). Mêmes valeurs que infra/recette/verifier.sh, qui les
+# contrôle sur le serveur. Sources limitées aux chemins de Keycloak : le thème n'a besoin de rien d'autre.
+#   - img-src admet data: pour le code QR de l'enrôlement OTP du back-office (image en ligne) ;
+#   - form-action : pages de connexion et d'action sous /auth/realms/fidju/, plus le schéma privé de
+#     l'app (retour du code d'autorisation). Le chemin d'une source n'est pas contrôlé à la suite d'une
+#     redirection : le retour vers le back-office (https://<domaine>/) reste admis par l'origine.
+csp_connexion() {
+  local ressources="$url_publique/auth/resources/" royaume="$url_publique/auth/realms/fidju/"
+  printf "default-src 'none'; script-src %s; style-src %s; font-src %s; img-src %s data:; connect-src 'self'; form-action %s %s; base-uri 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'" \
+    "$ressources" "$ressources" "$ressources" "$ressources" "$royaume" "$schema_retour_chauffeur"
+}
+
+# a. Royaume : sessions, politique de mot de passe, profil utilisateur, thème et en-têtes de sécurité
+# des pages. Les en-têtes que Keycloak pose par défaut sont redits, pour qu'un changement fait dans
+# la console soit défait au démarrage suivant.
 fidju_royaume() {
   kc update realms/fidju -s "ssoSessionIdleTimeout=$session_royaume_inactivite" \
-    -s "ssoSessionMaxLifespan=$session_royaume_maximum" -s "passwordPolicy=$politique_mot_de_passe" >/dev/null
+    -s "ssoSessionMaxLifespan=$session_royaume_maximum" -s "passwordPolicy=$politique_mot_de_passe" \
+    -s "loginTheme=$theme_connexion" \
+    -s "browserSecurityHeaders.contentSecurityPolicy=$(csp_connexion)" \
+    -s "browserSecurityHeaders.contentSecurityPolicyReportOnly=" \
+    -s "browserSecurityHeaders.xContentTypeOptions=nosniff" \
+    -s "browserSecurityHeaders.xRobotsTag=none" \
+    -s "browserSecurityHeaders.xFrameOptions=DENY" \
+    -s "browserSecurityHeaders.xXSSProtection=1; mode=block" \
+    -s "browserSecurityHeaders.strictTransportSecurity=max-age=31536000; includeSubDomains" \
+    -s "browserSecurityHeaders.referrerPolicy=no-referrer" >/dev/null
 }
 
 # Profil utilisateur (C72, C21) : nom d'utilisateur, prénom, nom et adresse modifiables par
@@ -430,7 +464,7 @@ regler_fidju() {
   fidju_role_double_facteur || { journal "royaume fidju : rôle technique du double facteur non réglé."; return 1; }
   fidju_flux || { journal "royaume fidju : flux de connexion avec double facteur non réglés."; return 1; }
   fidju_client || { journal "royaume fidju : client $client_back_office non réglé."; return 1; }
-  journal "royaume fidju réglé : sessions, mot de passe, profil, rôle par défaut vide, double facteur exigé pour les rôles du back-office, client $client_back_office ($url_publique/)."
+  journal "royaume fidju réglé : sessions, mot de passe, thème $theme_connexion et politique CSP, profil, rôle par défaut vide, double facteur exigé pour les rôles du back-office, client $client_back_office ($url_publique/)."
 }
 
 # Supprime les comptes de service temporaires du royaume master (celui-ci compris, en dernier).

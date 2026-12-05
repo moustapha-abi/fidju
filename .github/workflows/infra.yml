@@ -37,6 +37,20 @@ jobs:
         run: |
           jq empty keycloak/realm-fidju.json
           shellcheck -x scripts/*.sh osrm/*.sh postgres/initdb/*.sh
+          # Royaume de développement, connexion du chauffeur (issue #294, ADR 0055) : thème FIDJU,
+          # politique CSP de même origine avec, dans form-action, le back-office de développement et le schéma privé, clients de tablette
+          # sans connexion directe ni flux implicite, PKCE, retour limité au schéma privé.
+          jq -e '.loginTheme == "fidju"
+            and (.browserSecurityHeaders.contentSecurityPolicy | test("^default-src .none.;"))
+            and (.browserSecurityHeaders.contentSecurityPolicy | test("form-action .self. http://localhost:4200 sn\\.fidju\\.chauffeur:;"))
+            and (.browserSecurityHeaders.contentSecurityPolicy | gsub("http://localhost:4200"; "") | test("unsafe-|\\*|https?:") | not)
+            and ([.clients[] | select(.clientId | startswith("fidju-tablette-"))] | length > 0)
+            and ([.clients[] | select(.clientId | startswith("fidju-tablette-"))]
+              | all(.directAccessGrantsEnabled == false and .implicitFlowEnabled == false and .standardFlowEnabled == true
+                and .redirectUris == ["sn.fidju.chauffeur:/retour"] and .attributes["pkce.code.challenge.method"] == "S256"
+                and .fullScopeAllowed == false))' keycloak/realm-fidju.json >/dev/null
+          test -f recette/keycloak/themes/fidju/login/theme.properties
+          node --check scripts/verifier-connexion-navigateur.mjs
 
       - name: Valider la configuration docker compose
         run: |
@@ -165,7 +179,8 @@ jobs:
       - name: Contrôler les fichiers
         run: |
           shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh \
-            infra/recette/images/*.sh infra/recette/apk/*.sh infra/recette/sauvegarde/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh
+            infra/recette/images/*.sh infra/recette/apk/*.sh infra/recette/sauvegarde/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh \
+            infra/scripts/essayer-connexion-chauffeur.sh infra/scripts/enroler-tablette.sh
           # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 10 ou 14 (le mot de passe d'origine est détruit).
           grep -Eq '^\$2a\$(10|14)\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
           infra/scripts/controler-royaume-recette.sh
@@ -492,6 +507,34 @@ jobs:
           infra/scripts/attendre-reglages-keycloak.sh "$debut" | tee "$RUNNER_TEMP/controles/reglages-3.log"
           infra/recette/verifier.sh https://localhost --insecure --journal-compose | tee "$RUNNER_TEMP/controles/verifier-2.log"
           essai verifier royaume-importe
+
+      # Connexion du chauffeur par la page de Keycloak (issue #294, ADR 0055 et 0065) : enrôlement d'un
+      # client de tablette par infra/scripts/enroler-tablette.sh, page de connexion et politique CSP,
+      # échecs identiques, mot de passe initial, échange du code par assertion JWT ES256, flux fermés,
+      # journal du frontal sans code ni state, puis le même parcours dans Chrome (Afficher, tailles,
+      # retour vers sn.fidju.chauffeur: malgré form-action) et sa contre-épreuve.
+      - name: Installer Node.js 22 (navigateur piloté sans dépendance)
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+
+      - name: Connexion du chauffeur (thème FIDJU, CSP, retour vers l'app)
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          printf '%s' "$(<"$RUNNER_TEMP/essai-ci")" |
+            infra/scripts/essayer-connexion-chauffeur.sh https://localhost/auth http://localhost:8180/auth fidju-essai-ci \
+              --insecure --journal-compose --navigateur --captures "$RUNNER_TEMP/captures-chauffeur" |
+            tee "$RUNNER_TEMP/controles/essai-chauffeur.log"
+
+      - name: Captures de la page de connexion du chauffeur
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: captures-connexion-chauffeur
+          path: ${{ runner.temp }}/captures-chauffeur
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Journaux des services
         if: failure()

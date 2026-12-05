@@ -25,6 +25,17 @@
   "otpPolicyDigits": 6,
   "otpPolicyPeriod": 30,
   "otpPolicyLookAheadWindow": 1,
+  "loginTheme": "fidju",
+  "browserSecurityHeaders": {
+    "contentSecurityPolicy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self' http://localhost:4200 sn.fidju.chauffeur:; base-uri 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'",
+    "contentSecurityPolicyReportOnly": "",
+    "xContentTypeOptions": "nosniff",
+    "xRobotsTag": "none",
+    "xFrameOptions": "DENY",
+    "xXSSProtection": "1; mode=block",
+    "strictTransportSecurity": "max-age=31536000; includeSubDomains",
+    "referrerPolicy": "no-referrer"
+  },
   "roles": {
     "realm": [
       {
@@ -67,6 +78,11 @@
       }
     ]
   },
+  "scopeMappings": [
+    { "client": "fidju-tablette-dev-1", "roles": ["DRIVER", "TABLET"] },
+    { "client": "fidju-tablette-dev-2", "roles": ["DRIVER", "TABLET"] },
+    { "client": "fidju-tablette-dev-3", "roles": ["DRIVER", "TABLET"] }
+  ],
   "clients": [
     {
       "clientId": "fidju-backend",
@@ -191,18 +207,27 @@
     {
       "clientId": "fidju-tablette-dev-1",
       "name": "Tablette de test 1",
-      "description": "Compte de service de la tablette de test 1 (rôle TABLET, flux client credentials). En recette et en production, un compte par tablette, provisionné par la gestion des tablettes (MDM) ; mécanisme définitif à acter (ADR 0011).",
+      "description": "Tablette de test 1 : connexion du chauffeur par code d'autorisation et PKCE S256, retour exact. Compte de service TABLET gardé en développement seulement (ADR 0065).",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
       "secret": "${FIDJU_KC_TABLET_1_SECRET}",
-      "standardFlowEnabled": false,
+      "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
       "frontchannelLogout": false,
-      "fullScopeAllowed": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["acr", "basic", "profile", "roles", "web-origins"],
+      "optionalClientScopes": [],
+      "redirectUris": ["sn.fidju.chauffeur:/retour"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "sn.fidju.chauffeur:/retour",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
       "protocolMappers": [
         {
           "name": "audience-fidju-backend",
@@ -221,18 +246,27 @@
     {
       "clientId": "fidju-tablette-dev-2",
       "name": "Tablette de test 2",
-      "description": "Compte de service de la tablette de test 2 (rôle TABLET, flux client credentials).",
+      "description": "Client de la tablette de test 2, mêmes réglages que la tablette de test 1.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
       "secret": "${FIDJU_KC_TABLET_2_SECRET}",
-      "standardFlowEnabled": false,
+      "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
       "frontchannelLogout": false,
-      "fullScopeAllowed": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["acr", "basic", "profile", "roles", "web-origins"],
+      "optionalClientScopes": [],
+      "redirectUris": ["sn.fidju.chauffeur:/retour"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "sn.fidju.chauffeur:/retour",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
       "protocolMappers": [
         {
           "name": "audience-fidju-backend",
@@ -251,18 +285,27 @@
     {
       "clientId": "fidju-tablette-dev-3",
       "name": "Tablette de test 3",
-      "description": "Compte de service de la tablette de test 3 (rôle TABLET, flux client credentials).",
+      "description": "Client de la tablette de test 3, mêmes réglages que la tablette de test 1.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
       "secret": "${FIDJU_KC_TABLET_3_SECRET}",
-      "standardFlowEnabled": false,
+      "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
       "frontchannelLogout": false,
-      "fullScopeAllowed": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["acr", "basic", "profile", "roles", "web-origins"],
+      "optionalClientScopes": [],
+      "redirectUris": ["sn.fidju.chauffeur:/retour"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "sn.fidju.chauffeur:/retour",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
       "protocolMappers": [
         {
           "name": "audience-fidju-backend",

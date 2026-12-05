@@ -158,6 +158,8 @@ services:
       - "127.0.0.1:${FIDJU_KEYCLOAK_PORT:-8180}:8080"
     volumes:
       - ./keycloak/realm-fidju.json:/opt/keycloak/data/import/realm-fidju.json:ro
+      # Thème de connexion FIDJU (#294), le même qu'en recette ; start-dev ne met pas les thèmes en cache.
+      - ./recette/keycloak/themes/fidju:/opt/keycloak/themes/fidju:ro
     depends_on:
       postgres:
         condition: service_healthy

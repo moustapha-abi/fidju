@@ -153,7 +153,7 @@ Valeurs de développement uniquement, publiques, sans rapport avec la recette ou
 | `fidju-passenger-app` | public | aucun flux de connexion ; renouvellement et déconnexion | Passager par code SMS (contrat d'API, tag `account`). Le cœur vérifie le code puis obtient les jetons du passager auprès de Keycloak. Le mécanisme Keycloak (échange de jeton ou authentificateur dédié) reste à fixer par ADR : **aucun authentificateur SMS n'existe encore dans ce royaume**. En attendant, un développeur obtient un jeton passager par `fidju-dev-cli`. |
 | `fidju-driver-app` | public | code d'autorisation avec PKCE (S256) obligatoire | Chauffeur par matricule et mot de passe, auprès de Keycloak, sans code SMS (ADR 0010). Adresse de retour `sn.fidju.chauffeur:/*`, à aligner sur l'identifiant de l'app chauffeur. |
 | `fidju-backoffice` | public | code d'autorisation avec PKCE (S256) obligatoire | Back-office par mot de passe, double facteur prévu (voir ci-dessous). Adresse de retour `http://localhost:4200/*`. |
-| `fidju-tablette-dev-1` à `-3` | confidentiel | client credentials | Identité propre de chaque tablette, rôle `TABLET` (ADR 0011). En recette et en production, un compte par tablette, provisionné par la gestion des tablettes ; le mécanisme définitif d'authentification de l'appareil reste à acter. |
+| `fidju-tablette-dev-1` à `-3` | confidentiel | code d'autorisation avec PKCE (S256) ; client credentials (développement seulement) | Connexion du chauffeur sur la tablette, par la page de Keycloak (ADR 0055) : adresse de retour exacte `sn.fidju.chauffeur:/retour`, ni connexion directe par mot de passe ni flux implicite, portée limitée au rôle `DRIVER`. Le compte de service (rôle `TABLET`, ADR 0011) reste ouvert en développement pour les essais du cœur ; en recette et en production il est fermé (ADR 0065), voir [Connexion du chauffeur](#connexion-du-chauffeur-thème-fidju). |
 | `fidju-backend` | confidentiel | client credentials | Cœur : gestion des comptes Keycloak. |
 | `fidju-dev-cli` | public | mot de passe (connexion directe) | **Développement uniquement**, ne sera pas repris en recette ni en production : jeton de n'importe quel compte de test en ligne de commande. |
 
@@ -172,6 +172,36 @@ curl -s http://localhost:8180/realms/fidju/protocol/openid-connect/token \
   -d grant_type=client_credentials -d client_id=fidju-tablette-dev-1 \
   -d client_secret=dev-tablette-1-secret | jq -r .access_token
 ```
+
+### Connexion du chauffeur (thème FIDJU)
+
+La page de connexion que la tablette ouvre dans une vue web intégrée (ADR 0055) est le thème `fidju`, dans `recette/keycloak/themes/fidju/login/`, monté en lecture seule dans Keycloak (développement et recette) et réglé comme thème de connexion du royaume. Il suit la charte (`docs/design/charte.md`) et l'écran de référence de la PR #305 : une colonne en portrait, champs de 64 px, bouton « Se connecter » de 72 px, « Matricule » et « Mot de passe », français seul (ADR 0057, 0058).
+
+- **Aucune ressource externe** : Outfit, feuille de style, script et images sont servis par Keycloak (`/resources/…`).
+- **Politique CSP du royaume** (`browserSecurityHeaders`) : `default-src 'none'`, sous-ressources de même origine, aucun script ni style en ligne, `form-action` limité au royaume, au schéma privé `sn.fidju.chauffeur:` et, en développement seulement, au back-office `http://localhost:4200` (autre origine que Keycloak sur 8180). La recette et la production n'ajoutent aucune origine : le back-office y est de même origine que Keycloak. Ce dernier est indispensable : Chrome applique `form-action` à la redirection qui suit l'envoi du formulaire, et refuserait sinon le retour vers l'app (contrôlé par `scripts/verifier-connexion-navigateur.mjs`, avec une contre-épreuve).
+- **Échecs sans fuite** : un matricule inconnu, un mot de passe faux, un compte bloqué par Keycloak après trop d'échecs et un compte désactivé donnent la même page, le même texte et le même statut HTTP (200). La page ne dit jamais qu'un matricule existe.
+- **« Trop d'essais »** (ADR 0059) : après cinq échecs de suite affichés par la page, les champs et le bouton « Afficher » sont désactivés pendant trois minutes. Le compteur est tenu par la page, sans lien avec l'existence du compte ; le blocage réel reste celui de Keycloak.
+- **« Afficher »** : mot de passe masqué par défaut, remasqué après 4 secondes au plus, à la sortie du champ et à l'envoi.
+- **Mot de passe initial** : page « Choisissez votre mot de passe » (deux champs, chacun avec « Afficher »), retour vers l'app ensuite.
+- **Clients de tablette** : en développement, les trois clients `fidju-tablette-dev-*` du royaume. En recette et en production, un client par tablette créé par un technicien avec `scripts/enroler-tablette.sh` (ADR 0040 : jeton signé ES256, sans secret partagé) :
+
+```sh
+# Secret du compte de service d'administration sur l'entrée standard, jamais en argument.
+# creer : crée ou remet à l'état voulu ; controler : vérifie sans rien changer ; desactiver : révoque.
+scripts/enroler-tablette.sh creer <identifiant> --cle-publique cle-pub.pem http://localhost:8180/auth <client de service> < secret
+scripts/enroler-tablette.sh controler <identifiant> http://localhost:8180/auth <client de service> < secret
+```
+
+Le compte de service des clients de tablette n'est pas activé en recette ni en production (ADR 0065) ; `scripts/controler-royaume-recette.sh` et `scripts/enroler-tablette.sh controler` le vérifient.
+
+Essais, sur une pile démarrée (outils : `curl`, `jq`, `openssl`, `python3` ; `node` 22 et Chrome pour `--navigateur`) :
+
+```sh
+printf '%s' "$SECRET_DU_COMPTE_DE_SERVICE" | scripts/essayer-connexion-chauffeur.sh \
+  http://localhost:8180 http://localhost:8180 <client de service> --navigateur --captures /tmp/captures
+```
+
+`--captures` écrit les captures de la page (connexion, échec, « trop d'essais », mot de passe initial) : ce sont celles à joindre à une revue de `design`. La CI rejoue ces essais sur la pile de recette et publie les captures en artefact.
 
 ### Double facteur du back-office
 

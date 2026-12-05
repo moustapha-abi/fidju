@@ -193,6 +193,8 @@ services:
     volumes:
       - ./keycloak/demarrer.sh:/opt/fidju/demarrer.sh:ro
       - ./keycloak/realm-fidju-recette.json:/opt/keycloak/data/import/realm-fidju.json:ro
+      # Thème de connexion FIDJU (#294) : police Outfit et images servies par Keycloak, aucune ressource externe.
+      - ./keycloak/themes/fidju:/opt/keycloak/themes/fidju:ro
     networks:
       - public
       - donnees
