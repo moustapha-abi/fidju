@@ -1,0 +1,680 @@
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../l10n/generated/app_localizations.dart';
+import 'service_controller.dart';
+import 'service_format.dart';
+import 'service_state.dart';
+import 'shift_models.dart';
+import 'widgets/odometer_input.dart';
+import 'widgets/offline_strip.dart';
+import 'widgets/service_button.dart';
+import 'widgets/service_scaffold.dart';
+
+/// Parcours d'ouverture du service de l'app chauffeur : accueil « Hors service »,
+/// contrôle avant service, kilométrage, puis « Disponible » (L1-DRV-01, partie
+/// ouverture). Ne fait aucun appel réseau : tout passe par [ServiceController].
+class ServiceScreen extends ConsumerWidget {
+  const ServiceScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ServiceState state = ref.watch(serviceControllerProvider);
+    final ServiceController controller = ref.read(serviceControllerProvider.notifier);
+    final AppLocalizations l10n = AppLocalizations.of(context);
+
+    final VehicleInfo? vehicle = state.shift?.vehicle ?? state.context.tablet.vehicle;
+    // Jamais de texte de remplacement : sans véhicule lu, le côté droit reste vide.
+    final String? vehicleTitle = vehicle == null
+        ? null
+        : vehicle.fleetNumber != null
+        ? l10n.serviceHeaderVehicleFleet(vehicle.fleetNumber!)
+        : vehicle.plateNumber;
+    final String? vehicleSubtitle = vehicle?.fleetNumber == null ? null : vehicle!.plateNumber;
+
+    Widget scaffold({
+      required Widget body,
+      List<Widget> actions = const <Widget>[],
+      bool dark = false,
+      bool offlineBanner = false,
+    }) => ServiceScaffold(
+      vehicleTitle: vehicleTitle,
+      vehicleSubtitle: vehicleSubtitle,
+      body: body,
+      actions: actions,
+      dark: dark,
+      banner: offlineBanner ? OfflineStrip(message: l10n.serviceOfflineBanner) : null,
+    );
+
+    final Widget screen = switch (state.phase) {
+      ServicePhase.loading || ServicePhase.sending => scaffold(
+        offlineBanner: state.contextUnavailable,
+        body: Padding(
+          padding: const EdgeInsets.only(top: FidjuSpacing.xxxl),
+          child: Center(
+            child: _Busy(
+              message: state.phase == ServicePhase.sending ? l10n.serviceSending : l10n.serviceLoading,
+            ),
+          ),
+        ),
+      ),
+      ServicePhase.loadFailed => scaffold(
+        body: _Notice(
+          icon: Icons.error_outline,
+          iconColor: FidjuColors.red,
+          title: l10n.serviceLoadFailedTitle,
+          text: loadFailureText(l10n, state),
+          traceId: state.traceId,
+        ),
+        // Relecture seulement : jamais une nouvelle ouverture.
+        actions: <Widget>[
+          ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload),
+        ],
+      ),
+      ServicePhase.uncertain => scaffold(
+        body: _Notice(
+          icon: Icons.help_outline,
+          iconColor: FidjuColors.black,
+          title: l10n.serviceUncertainTitle,
+          text: l10n.serviceUncertainText,
+        ),
+        // « Actualiser » relit le service (getCurrentShift) ; pas de « Réessayer »,
+        // qui lancerait une seconde ouverture avec une nouvelle clé.
+        actions: <Widget>[
+          ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload),
+        ],
+      ),
+      ServicePhase.offDuty => _offDuty(context, state, controller, scaffold),
+      ServicePhase.checklist => _checklist(context, state, controller, scaffold),
+      ServicePhase.odometer => _odometer(context, state, controller, scaffold),
+      ServicePhase.odometerWarning => _warning(context, state, controller, scaffold),
+      ServicePhase.queued => scaffold(
+        // Rien n'a été envoyé : le bandeau dit l'état du réseau, le texte dit la suite.
+        offlineBanner: true,
+        body: _Notice(
+          icon: Icons.schedule,
+          iconColor: FidjuColors.black,
+          title: l10n.serviceQueuedTitle,
+          text: l10n.serviceQueuedText,
+          extra: l10n.serviceQueuedKeepOn,
+        ),
+        actions: <Widget>[
+          ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload),
+        ],
+      ),
+      ServicePhase.expired => scaffold(
+        body: _Notice(
+          icon: Icons.error_outline,
+          iconColor: FidjuColors.red,
+          title: l10n.serviceExpiredTitle,
+          text: l10n.serviceExpiredText,
+        ),
+        // Rien n'est en attente : le geste est de recommencer la prise de service.
+        actions: <Widget>[
+          ServiceButton(label: l10n.serviceStart, onPressed: controller.startOpening),
+        ],
+      ),
+      ServicePhase.refused => scaffold(
+        body: _Notice(
+          icon: Icons.error_outline,
+          iconColor: FidjuColors.red,
+          title: l10n.serviceRefusedTitle,
+          text: failureText(l10n, state),
+          traceId: state.traceId,
+        ),
+        // Refus définitif : « Retour » est le geste principal, « Réessayer » reste en
+        // secondaire. Service déjà ouvert : « Actualiser » le retrouve.
+        actions: <Widget>[
+          if (state.failure == ServiceFailure.shiftAlreadyOpen) ...<Widget>[
+            ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload),
+            ServiceButton(
+              label: l10n.serviceBack,
+              kind: ServiceButtonKind.secondary,
+              onPressed: controller.cancelOpening,
+            ),
+          ] else ...<Widget>[
+            ServiceButton(label: l10n.serviceBack, onPressed: controller.cancelOpening),
+            ServiceButton(
+              label: l10n.serviceRetry,
+              kind: ServiceButtonKind.secondary,
+              onPressed: controller.retryAfterRefusal,
+            ),
+          ],
+        ],
+      ),
+      ServicePhase.available => _available(context, state, vehicleTitle ?? '', scaffold),
+    };
+
+    // Le geste « retour » du système recule d'une étape ; il ne ferme jamais
+    // l'app au milieu de l'ouverture et n'envoie rien.
+    final bool inFlow =
+        state.phase == ServicePhase.checklist ||
+        state.phase == ServicePhase.odometer ||
+        state.phase == ServicePhase.odometerWarning ||
+        state.phase == ServicePhase.refused;
+    return PopScope(
+      canPop: !inFlow,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (didPop) return;
+        if (state.phase == ServicePhase.odometerWarning) {
+          controller.correctOdometer();
+        } else {
+          controller.cancelOpening();
+        }
+      },
+      child: screen,
+    );
+  }
+}
+
+/// Texte du dernier refus ou échec, d'après le fichier de traduction.
+String failureText(AppLocalizations l10n, ServiceState state) {
+  final int? last = state.context.tablet.lastOdometerKm;
+  return switch (state.failure) {
+    ServiceFailure.odometerMissing => l10n.serviceFailureOdometerMissing,
+    ServiceFailure.odometerInvalid =>
+      last == null
+          ? l10n.serviceFailureOdometerInvalidUnknown
+          : l10n.serviceFailureOdometerInvalid(formatKmWithUnit(last)),
+    ServiceFailure.shiftAlreadyOpen => l10n.serviceFailureShiftAlreadyOpen,
+    ServiceFailure.vehicleInShift => l10n.serviceFailureVehicleInShift,
+    ServiceFailure.vehicleNotAvailable => l10n.serviceFailureVehicleNotAvailable,
+    ServiceFailure.tabletNotAssociated => l10n.serviceFailureTabletNotAssociated,
+    ServiceFailure.tabletRefused => l10n.serviceFailureTabletRefused,
+    ServiceFailure.accountDisabled => l10n.serviceFailureAccountDisabled,
+    ServiceFailure.sessionRequired => l10n.serviceFailureSessionRequired,
+    ServiceFailure.refused => l10n.serviceFailureRefused,
+    // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ».
+    ServiceFailure.unexpected || null => l10n.serviceUncertainText,
+  };
+}
+
+/// Texte d'un échec de lecture au démarrage : jamais « le serveur a refusé
+/// l'ouverture », la lecture n'est pas une ouverture.
+String loadFailureText(AppLocalizations l10n, ServiceState state) => switch (state.failure) {
+  ServiceFailure.tabletRefused => l10n.serviceFailureTabletRefused,
+  ServiceFailure.accountDisabled => l10n.serviceFailureAccountDisabled,
+  ServiceFailure.sessionRequired => l10n.serviceFailureSessionRequired,
+  ServiceFailure.tabletNotAssociated => l10n.serviceFailureTabletNotAssociated,
+  _ => l10n.serviceLoadFailedText,
+};
+
+typedef _ScaffoldBuilder =
+    Widget Function({
+      required Widget body,
+      List<Widget> actions,
+      bool dark,
+      bool offlineBanner,
+    });
+
+Widget _offDuty(
+  BuildContext context,
+  ServiceState state,
+  ServiceController controller,
+  _ScaffoldBuilder scaffold,
+) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final TextTheme text = FidjuTypography.of(context);
+  // Sans véhicule associé (lecture réussie), le cœur refuserait l'ouverture.
+  final bool noVehicle = !state.contextUnavailable && state.context.tablet.vehicle == null;
+  return scaffold(
+    offlineBanner: state.contextUnavailable,
+    body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Container(
+          padding: const EdgeInsets.all(FidjuSpacing.lg),
+          decoration: BoxDecoration(
+            color: FidjuColors.gray50,
+            borderRadius: BorderRadius.circular(FidjuRadii.card),
+            border: Border.all(color: FidjuColors.gray200, width: 2),
+          ),
+          child: Row(
+            children: <Widget>[
+              const ExcludeSemantics(child: Icon(Icons.power_settings_new, size: 32)),
+              const SizedBox(width: FidjuSpacing.md),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(l10n.serviceOffDutyTitle, style: text.headlineLarge),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: FidjuSpacing.lg),
+        ReasonLine(text: l10n.serviceOffDutyPosition),
+        const SizedBox(height: FidjuSpacing.md),
+        Text(l10n.serviceOffDutyHint, style: text.bodyLarge),
+      ],
+    ),
+    actions: <Widget>[
+      if (noVehicle) ReasonLine(text: l10n.serviceStartDisabledNoVehicle),
+      ServiceButton(
+        label: l10n.serviceStart,
+        onPressed: noVehicle ? null : controller.startOpening,
+      ),
+    ],
+  );
+}
+
+Widget _checklist(
+  BuildContext context,
+  ServiceState state,
+  ServiceController controller,
+  _ScaffoldBuilder scaffold,
+) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final TextTheme text = FidjuTypography.of(context);
+  String label(ChecklistPoint point) => switch (point) {
+    ChecklistPoint.tiresAndBrakes => l10n.serviceCheckTiresAndBrakes,
+    ChecklistPoint.lightsAndHorn => l10n.serviceCheckLightsAndHorn,
+    ChecklistPoint.cleanCabin => l10n.serviceCheckCleanCabin,
+    ChecklistPoint.phoneMountedAndPowered => l10n.serviceCheckPhoneMounted,
+  };
+  return scaffold(
+    offlineBanner: state.contextUnavailable,
+    body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Semantics(header: true, child: Text(l10n.serviceChecklistTitle, style: text.headlineLarge)),
+        const SizedBox(height: FidjuSpacing.xs),
+        Text(l10n.serviceChecklistHint, style: text.bodyLarge!.copyWith(color: FidjuColors.gray600)),
+        const SizedBox(height: FidjuSpacing.lg),
+        for (final ChecklistPoint point in ChecklistPoint.values) ...<Widget>[
+          _ChecklistTile(
+            key: ValueKey<ChecklistPoint>(point),
+            label: label(point),
+            checked: state.checked.contains(point),
+            onTap: () => controller.togglePoint(point),
+          ),
+          const SizedBox(height: FidjuSpacing.smPlus),
+        ],
+      ],
+    ),
+    actions: <Widget>[
+      // La raison est écrite au-dessus du bouton, qui reste inactif tant que le
+      // chauffeur n'a pas touché chaque point (ADR 0060, point 1).
+      ReasonLine(
+        done: state.allChecked,
+        text: state.allChecked
+            ? l10n.serviceChecklistComplete
+            : l10n.serviceChecklistReason(state.checked.length),
+      ),
+      ServiceButton(
+        label: l10n.serviceChecklistOk,
+        onPressed: state.allChecked ? controller.confirmChecklist : null,
+      ),
+      ServiceButton(
+        label: l10n.serviceReportProblem,
+        kind: ServiceButtonKind.secondary,
+        icon: Icons.report_problem_outlined,
+        onPressed: () => _showReportUnavailable(context),
+      ),
+    ],
+  );
+}
+
+/// « Signaler un problème » : le contrat d'API n'a aucune route pour signaler un
+/// problème de véhicule avant le service. La fenêtre le dit, sans promettre
+/// qu'un signalement est parti.
+Future<void> _showReportUnavailable(BuildContext context) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final TextTheme text = FidjuTypography.of(context);
+  return showDialog<void>(
+    context: context,
+    builder: (BuildContext dialogContext) => Dialog(
+      backgroundColor: FidjuColors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.dialog)),
+      child: Padding(
+        padding: const EdgeInsets.all(FidjuSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Semantics(header: true, child: Text(l10n.serviceReportUnavailableTitle, style: text.titleLarge)),
+            const SizedBox(height: FidjuSpacing.md),
+            Text(l10n.serviceReportUnavailableText, style: text.bodyLarge),
+            const SizedBox(height: FidjuSpacing.xl),
+            ServiceButton(
+              label: l10n.serviceClose,
+              kind: ServiceButtonKind.secondary,
+              onPressed: () => Navigator.of(dialogContext).pop(),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+Widget _odometer(
+  BuildContext context,
+  ServiceState state,
+  ServiceController controller,
+  _ScaffoldBuilder scaffold,
+) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final TextTheme text = FidjuTypography.of(context);
+  final int? last = state.context.tablet.lastOdometerKm;
+  final bool hasError = state.failure != null;
+  return scaffold(
+    offlineBanner: state.contextUnavailable,
+    body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Semantics(header: true, child: Text(l10n.serviceOdometerTitle, style: text.headlineLarge)),
+        const SizedBox(height: FidjuSpacing.xs),
+        Text(
+          last == null ? l10n.serviceOdometerLastUnknown : l10n.serviceOdometerLast(formatKmWithUnit(last)),
+          style: text.bodyLarge!.copyWith(color: FidjuColors.gray600),
+        ),
+        const SizedBox(height: FidjuSpacing.md),
+        OdometerDisplay(km: state.odometerKm, hasError: hasError),
+        if (hasError) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.md),
+          StatusBanner(message: failureText(l10n, state), variant: StatusBannerVariant.error),
+        ],
+        const SizedBox(height: FidjuSpacing.lg),
+        OdometerKeypad(onDigit: controller.typeDigit, onErase: controller.eraseDigit),
+      ],
+    ),
+    actions: <Widget>[
+      ServiceButton(label: l10n.serviceOdometerValidate, onPressed: controller.validateOdometer),
+    ],
+  );
+}
+
+Widget _warning(
+  BuildContext context,
+  ServiceState state,
+  ServiceController controller,
+  _ScaffoldBuilder scaffold,
+) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final TextTheme text = FidjuTypography.of(context);
+  final int last = state.context.tablet.lastOdometerKm ?? 0;
+  final int entered = state.odometerKm ?? 0;
+  Widget line(String label, String value, {bool highlight = false}) => Container(
+    margin: const EdgeInsets.only(bottom: FidjuSpacing.sm),
+    padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.lg, vertical: FidjuSpacing.md),
+    decoration: BoxDecoration(
+      color: highlight ? FidjuColors.yellowLight : FidjuColors.gray50,
+      borderRadius: BorderRadius.circular(FidjuRadii.card),
+      border: Border.all(color: highlight ? FidjuColors.yellow : FidjuColors.gray200, width: 2),
+    ),
+    child: Row(
+      children: <Widget>[
+        Expanded(
+          child: Text(
+            label,
+            style: text.labelMedium!.copyWith(color: highlight ? FidjuColors.black : FidjuColors.gray600),
+          ),
+        ),
+        const SizedBox(width: FidjuSpacing.sm),
+        Text(value, style: text.titleLarge!.copyWith(fontWeight: FontWeight.w800)),
+      ],
+    ),
+  );
+  return scaffold(
+    offlineBanner: state.contextUnavailable,
+    body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const _RoundIcon(icon: Icons.info_outline),
+        const SizedBox(height: FidjuSpacing.md),
+        Semantics(
+          header: true,
+          child: Text(l10n.serviceWarningTitle, textAlign: TextAlign.center, style: text.headlineLarge),
+        ),
+        const SizedBox(height: FidjuSpacing.lg),
+        line(l10n.serviceWarningLast, formatKmWithUnit(last)),
+        line(l10n.serviceWarningEntered, formatKmWithUnit(entered)),
+        line(l10n.serviceWarningGap, l10n.serviceWarningGapKm(formatKmWithUnit(entered - last)), highlight: true),
+        const SizedBox(height: FidjuSpacing.sm),
+        Text(l10n.serviceWarningText, style: text.bodyLarge),
+      ],
+    ),
+    // « Corriger » est le geste principal : une faute de frappe est le cas le plus
+    // probable ; confirmer reste un geste volontaire (maquette, ADR 0060).
+    actions: <Widget>[
+      ServiceButton(label: l10n.serviceWarningFix, onPressed: controller.correctOdometer),
+      ServiceButton(
+        label: l10n.serviceWarningConfirm,
+        kind: ServiceButtonKind.secondary,
+        onPressed: controller.confirmHighOdometer,
+      ),
+    ],
+  );
+}
+
+Widget _available(
+  BuildContext context,
+  ServiceState state,
+  String vehicleTitle,
+  _ScaffoldBuilder scaffold,
+) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final TextTheme text = FidjuTypography.of(context);
+  final Shift? shift = state.shift;
+  return scaffold(
+    dark: true,
+    body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (shift != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
+            child: Text(
+              l10n.serviceAvailableSince(vehicleTitle, DakarTime.formatTime(shift.startedAt)),
+              style: text.bodyLarge!.copyWith(color: FidjuColors.gray200),
+            ),
+          ),
+        Semantics(
+          liveRegion: true,
+          container: true,
+          child: Container(
+            padding: const EdgeInsets.all(FidjuSpacing.xl),
+            decoration: BoxDecoration(
+              color: FidjuColors.green,
+              borderRadius: BorderRadius.circular(FidjuRadii.card),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const ExcludeSemantics(
+                  child: Icon(Icons.radio_button_checked, size: 40, color: FidjuColors.white),
+                ),
+                const SizedBox(width: FidjuSpacing.lg),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        l10n.serviceAvailableTitle,
+                        style: text.displayLarge!.copyWith(color: FidjuColors.white, fontSize: 40),
+                      ),
+                      Text(
+                        l10n.serviceAvailableWaiting,
+                        style: text.titleLarge!.copyWith(color: FidjuColors.white),
+                      ),
+                      Text(
+                        l10n.serviceAvailableHint,
+                        style: text.bodyLarge!.copyWith(color: FidjuColors.white),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ChecklistTile extends StatelessWidget {
+  const _ChecklistTile({
+    super.key,
+    required this.label,
+    required this.checked,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool checked;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final TextTheme text = FidjuTypography.of(context);
+    return Semantics(
+      checked: checked,
+      label: checked ? l10n.serviceCheckLabelVerified(label) : l10n.serviceCheckLabelNotVerified(label),
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        color: checked ? FidjuColors.greenLight : FidjuColors.gray50,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(FidjuRadii.card),
+          side: BorderSide(color: checked ? FidjuColors.green : FidjuColors.gray200, width: 2),
+        ),
+        child: InkWell(
+          customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.card)),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: FidjuMetrics.touchTarget(context)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.lg, vertical: FidjuSpacing.md),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: checked ? FidjuColors.green : FidjuColors.white,
+                      borderRadius: BorderRadius.circular(FidjuSpacing.sm),
+                      border: Border.all(color: checked ? FidjuColors.green : FidjuColors.gray600, width: 3),
+                    ),
+                    child: checked ? const Icon(Icons.check, size: 22, color: FidjuColors.white) : null,
+                  ),
+                  const SizedBox(width: FidjuSpacing.lg),
+                  Expanded(child: Text(label, style: text.titleLarge)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RoundIcon extends StatelessWidget {
+  const _RoundIcon({required this.icon, this.color = FidjuColors.black});
+
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: ExcludeSemantics(
+      child: Container(
+        width: 72,
+        height: 72,
+        decoration: BoxDecoration(
+          color: FidjuColors.yellowLight,
+          shape: BoxShape.circle,
+          border: Border.all(color: FidjuColors.yellow, width: 3),
+        ),
+        child: Icon(icon, size: 36, color: color),
+      ),
+    ),
+  );
+}
+
+/// Message centré (échec, ouverture en file, refus) : pictogramme, titre, phrase,
+/// consigne et référence de trace éventuelles.
+class _Notice extends StatelessWidget {
+  const _Notice({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.text,
+    this.extra,
+    this.traceId,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String text;
+  final String? extra;
+  final String? traceId;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final TextTheme theme = FidjuTypography.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _RoundIcon(icon: icon, color: iconColor),
+        const SizedBox(height: FidjuSpacing.md),
+        Semantics(
+          header: true,
+          liveRegion: true,
+          child: Text(title, textAlign: TextAlign.center, style: theme.headlineLarge),
+        ),
+        const SizedBox(height: FidjuSpacing.md),
+        Text(text, textAlign: TextAlign.center, style: theme.bodyLarge),
+        if (extra != null) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.lg),
+          ReasonLine(text: extra!),
+        ],
+        if (traceId != null) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.lg),
+          Text(
+            l10n.serviceTrace(traceId!),
+            textAlign: TextAlign.center,
+            style: theme.bodySmall!.copyWith(color: FidjuColors.gray600),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Indicateur d'envoi ou de lecture : arc noir sur anneau gris clair, 56 dp,
+/// animé ; l'arc reste lisible à l'arrêt (capture) contrairement au jaune sur noir.
+class _Busy extends StatelessWidget {
+  const _Busy({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        const ExcludeSemantics(
+          child: SizedBox.square(
+            dimension: 56,
+            child: CircularProgressIndicator(
+              value: null,
+              color: FidjuColors.black,
+              backgroundColor: FidjuColors.gray200,
+              strokeWidth: 6,
+            ),
+          ),
+        ),
+        const SizedBox(height: FidjuSpacing.lg),
+        Text(message, textAlign: TextAlign.center, style: FidjuTypography.of(context).bodyLarge),
+      ],
+    ),
+  );
+}
