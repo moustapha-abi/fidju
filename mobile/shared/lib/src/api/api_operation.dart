@@ -66,6 +66,29 @@ class ApiOperation {
     path: '/api/v1/rides',
   );
 
+  /// Prise de service du chauffeur (L1-DRV-01). Porte `Idempotency-Key` ; le
+  /// véhicule n'est pas dans le corps, il est déduit du jeton de la tablette.
+  static const ApiOperation openShift = ApiOperation(
+    operationId: 'openShift',
+    method: 'POST',
+    path: '/api/v1/driver/shifts',
+  );
+
+  /// Service ouvert du chauffeur (`200`), ou `204` s'il n'y en a pas.
+  static const ApiOperation getCurrentShift = ApiOperation(
+    operationId: 'getCurrentShift',
+    method: 'GET',
+    path: '/api/v1/driver/shifts/current',
+  );
+
+  /// Configuration de la tablette : véhicule associé et, pour le rôle `DRIVER`,
+  /// dernier relevé kilométrique valide (`lastOdometerKm`).
+  static const ApiOperation getTabletReportingConfig = ApiOperation(
+    operationId: 'getTabletReportingConfig',
+    method: 'GET',
+    path: '/api/v1/tracking/reporting-config',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -77,6 +100,9 @@ class ApiOperation {
     createPriceEstimate,
     createPassengerRide,
     listRides,
+    openShift,
+    getCurrentShift,
+    getTabletReportingConfig,
   ];
 
   @override
