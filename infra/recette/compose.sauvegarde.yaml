@@ -1,15 +1,20 @@
 # Extension de la pile de recette : sauvegardes PostgreSQL par pgBackRest (L1-OPS-01).
 #
-# PRÉPARÉE, PAS ACTIVÉE : deployer.sh et le workflow « Recette » ne chargent que compose.yaml. Ce fichier
-# s'ajoute par un geste humain (-f compose.yaml -f compose.sauvegarde.yaml, ou COMPOSE_FILE) une fois
-# les secrets posés ; la marche à suivre est dans infra/runbooks/sauvegarde-restauration.md.
-# Dépôt local (posix) par défaut ; le dépôt Object Storage s'ajoute avec compose.sauvegarde-s3.yaml.
-# Le choix entre les deux est une question ouverte (docs/backlog/actions/L0-H6-serveur-ovh.md, section 5).
+# ACTIVÉE EN RECETTE (ADR 0074) : deployer.sh charge ce fichier avec compose.yaml dès que le secret
+# pgbackrest_cipher_pass est posé sur le serveur (choisir-fichiers-compose.sh) ; sans lui, la pile reste
+# celle de compose.yaml et le déploiement l'écrit en avertissement. La marche à suivre est dans
+# infra/runbooks/sauvegarde-restauration.md (section 9).
+# Dépôt local (posix), décision 1 de l'ADR 0074. Le dépôt Object Storage (production) s'ajoute avec
+# compose.sauvegarde-s3.yaml, qui n'est pas chargé en recette.
+#
+# Valeurs de l'ADR 0074 (durée de conservation : ADR 0076, décision 4) :
+#   - une sauvegarde complète chaque nuit (minuterie installée par un humain, runbook section 6) et
+#     archivage continu des WAL ;
+#   - conservation de 28 jours : FIDJU_BACKUP_RETENTION_DAYS=28, écrit dans .env par le workflow « Recette » ;
+#   - perte maximale de 5 minutes : archive_timeout=300 (secondes), ci-dessous.
 #
 # Variables, lues dans .env pour l'interpolation seulement :
-#   FIDJU_BACKUP_RETENTION_DAYS   obligatoire, jours de conservation, aucune valeur fixée ici : décision du
-#                                 product owner titulaire (durée effective : N jours + intervalle entre
-#                                 deux complètes, runbook section 10, point 2)
+#   FIDJU_BACKUP_RETENTION_DAYS   obligatoire, jours de conservation (28 en recette)
 # Secret Docker (fichier du dossier FIDJU_SECRETS_DIR, créé par un humain, jamais dans le dépôt) :
 #   pgbackrest_cipher_pass        phrase de chiffrement, aussi rangée hors du serveur
 #
@@ -42,6 +47,8 @@ services:
       - archive_mode=on
       - -c
       - archive_command=bash /opt/fidju/pgbackrest/pgbackrest.sh archive-push %p
+      - -c
+      - archive_timeout=300
     environment:
       FIDJU_BACKUP_RETENTION_DAYS: ${FIDJU_BACKUP_RETENTION_DAYS:?FIDJU_BACKUP_RETENTION_DAYS manquant (jours de conservation des sauvegardes)}
       FIDJU_BACKUP_CIPHER_PASS_FILE: /run/secrets/pgbackrest_cipher_pass
