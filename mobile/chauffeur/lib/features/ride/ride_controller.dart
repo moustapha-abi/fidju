@@ -84,10 +84,59 @@ class RideController extends Notifier<RideState> {
     }
   }
 
-  /// Course relue : elle remplace l'état, sauf si une action en file n'a rien
-  /// changé au statut (l'attente reste affichée).
+  /// Place de [incoming] par rapport à la course déjà appliquée (`Ride.revision`,
+  /// jeton d'ordre du contrat : une révision inférieure ou égale à celle déjà
+  /// appliquée est ignorée).
+  ///
+  /// Sans comparaison possible, on applique : course différente, ou révision
+  /// absente d'un côté (le contrat la sert toujours, son absence est une
+  /// anomalie). Ignorer à tort un état sans révision figerait l'écran, alors
+  /// qu'appliquer garde le comportement d'avant le jeton d'ordre.
+  _Order _orderOf(DriverRide incoming) {
+    final DriverRide? known = state.ride;
+    final int? knownRevision = known?.revision;
+    final int? incomingRevision = incoming.revision;
+    if (known == null ||
+        known.id != incoming.id ||
+        knownRevision == null ||
+        incomingRevision == null) {
+      return _Order.newer;
+    }
+    if (incomingRevision < knownRevision) return _Order.older;
+    if (incomingRevision == knownRevision) return _Order.same;
+    return _Order.newer;
+  }
+
+  /// Une réponse est arrivée : le bandeau « Hors réseau » se retire.
+  void _liftOffline() {
+    if (state.offline) state = state.copyWith(offline: false);
+  }
+
+  /// Course relue : elle remplace l'état, sauf si elle est plus ancienne ou égale à
+  /// celle déjà appliquée, ou si une action en file n'a rien changé au statut
+  /// (l'attente reste affichée).
   void _onFreshRide(DriverRide ride) {
     final DriverRide? known = state.ride;
+    switch (_orderOf(ride)) {
+      case _Order.older:
+        // Lecture dépassée (arrivée après un résultat plus récent) : rien ne change,
+        // la phase en cours, dont l'attente en file, est conservée.
+        _liftOffline();
+        return;
+      case _Order.same:
+        // Même révision : ni statut ni course ne changent. Seule une phase
+        // d'incertitude ou de refus, que « Actualiser » doit trancher, se termine.
+        if (known != null &&
+            (state.phase == RidePhase.uncertain || state.phase == RidePhase.refused)) {
+          _stopWatching();
+          _settle(known);
+        } else {
+          _liftOffline();
+        }
+        return;
+      case _Order.newer:
+        break;
+    }
     if (state.phase == RidePhase.queued && known != null && known.status == ride.status) {
       state = state.copyWith(ride: ride, offline: false);
       return;
@@ -142,7 +191,11 @@ class RideController extends Notifier<RideState> {
     switch (result) {
       case RideActionDone(:final DriverRide ride):
         _stopWatching();
-        _settle(ride);
+        final DriverRide? known = state.ride;
+        // Résultat plus ancien ou égal à la course déjà appliquée (une lecture a
+        // pris les devants) : on garde la course connue, mais l'action est
+        // terminée, donc l'envoi ou l'attente se termine aussi.
+        _settle(known != null && _orderOf(ride) != _Order.newer ? known : ride);
       case RideActionQueued(:final String? idempotencyKey):
         state = state.copyWith(phase: RidePhase.queued, offline: true, clearFailure: true);
         _watch(idempotencyKey);
@@ -164,6 +217,9 @@ class RideController extends Notifier<RideState> {
     _queuedWatch = null;
   }
 }
+
+/// Ordre d'une course reçue par rapport à celle déjà appliquée.
+enum _Order { older, same, newer }
 
 /// État du parcours « Vers le passager » et « Sur place ».
 final NotifierProvider<RideController, RideState> rideControllerProvider =

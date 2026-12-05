@@ -94,7 +94,7 @@ void main() {
       await openWith(FakeRideGateway(ride: demoRide(status: RideStatus.cancelled)));
       expect(state().phase, RidePhase.closed);
 
-      gateway.ride = demoRide(status: RideStatus.inProgress);
+      gateway.ride = demoRide(status: RideStatus.inProgress, revision: 4);
       await controller().reload();
       expect(state().phase, RidePhase.closed);
     });
@@ -238,7 +238,7 @@ void main() {
       );
       await controller().arrive();
 
-      gateway.ride = demoRide(status: RideStatus.cancelled);
+      gateway.ride = demoRide(status: RideStatus.cancelled, revision: 4);
       await controller().reload();
 
       expect(state().phase, RidePhase.closed);
@@ -263,7 +263,7 @@ void main() {
       await controller().arrive();
       expect(state().phase, RidePhase.uncertain);
 
-      gateway.ride = demoRide(status: RideStatus.onSite);
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 4);
       await controller().reload();
       expect(state().phase, RidePhase.ready);
       expect(state().ride!.status, RideStatus.onSite);
@@ -316,7 +316,7 @@ void main() {
 
     test('course déjà sur place côté cœur : l’attente se termine et la clé n’est plus suivie', () async {
       await queueArrival();
-      gateway.ride = demoRide(status: RideStatus.onSite);
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 4);
 
       await controller().reload();
       expect(state().phase, RidePhase.ready);
@@ -398,6 +398,139 @@ void main() {
 
       expect(gateway.performed, isEmpty);
       expect(state().phase, RidePhase.ready);
+    });
+  });
+
+  group('ordre des états (revision)', () {
+    Future<void> queueArrival() async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));
+      await controller().arrive();
+    }
+
+    test('lecture tardive « ACCEPTEE » après l’arrivée confirmée : reste « Sur place »', () async {
+      await queueArrival();
+      gateway.loadGate = Completer<void>();
+      final Completer<void> gate = gateway.loadGate!;
+      final Future<void> reading = controller().reload();
+      await settle();
+
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 5)));
+      await settle();
+      expect(state().ride!.status, RideStatus.onSite);
+
+      gateway.loadGate = null;
+      gateway.ride = demoRide(); // ancienne réponse : ACCEPTEE, révision 3
+      gate.complete();
+      await reading;
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+      expect(state().ride!.revision, 5);
+    });
+
+    test('lecture tardive « SUR_PLACE » après le démarrage confirmé : reste « en course »', () async {
+      await openWith(
+        FakeRideGateway(ride: demoRide(status: RideStatus.onSite))
+          ..answer = (RideAction _) => const RideActionQueued('k2'),
+      );
+      await controller().start();
+      gateway.loadGate = Completer<void>();
+      final Completer<void> gate = gateway.loadGate!;
+      final Future<void> reading = controller().reload();
+      await settle();
+
+      gateway.emit('k2', RideActionDone(demoRide(status: RideStatus.inProgress, revision: 6)));
+      await settle();
+      expect(state().phase, RidePhase.closed);
+
+      gateway.loadGate = null;
+      gateway.ride = demoRide(status: RideStatus.onSite); // révision 3
+      gate.complete();
+      await reading;
+
+      expect(state().phase, RidePhase.closed);
+      expect(state().ride!.status, RideStatus.inProgress);
+    });
+
+    test('lecture plus ancienne pendant l’attente en file : l’attente reste affichée', () async {
+      await queueArrival();
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 2);
+
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().ride!.status, RideStatus.accepted);
+      expect(state().offline, isFalse);
+    });
+
+    test('après une lecture dépassée, « Actualiser » relit normalement', () async {
+      await queueArrival();
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 2);
+      await controller().reload();
+
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 5);
+      await controller().reload();
+
+      expect(gateway.loaded, hasLength(3));
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('résultat de file plus ancien qu’une lecture déjà appliquée : la lecture est gardée', () async {
+      await queueArrival();
+      // Lecture de révision 5, statut inchangé (temps d'arrivée recalculé) : l'attente
+      // reste affichée et la course lue remplace la précédente.
+      gateway.ride = demoRide(etaSeconds: 120, revision: 5);
+      await controller().reload();
+      expect(state().phase, RidePhase.queued);
+      expect(state().ride!.revision, 5);
+
+      // Résultat de file de révision 4, plus ancien que la lecture déjà appliquée.
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 4)));
+      await settle();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.accepted);
+      expect(state().ride!.revision, 5);
+    });
+
+    test('résultat d’envoi plus ancien qu’une lecture : course gardée, plus d’envoi en cours', () async {
+      await openWith(FakeRideGateway()..gate = Completer<void>());
+      final Completer<void> gate = gateway.gate!;
+      final Future<void> arriving = controller().arrive();
+      await settle();
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 5);
+      await controller().reload();
+      expect(state().ride!.revision, 5);
+
+      gate.complete(); // réponse d'envoi : SUR_PLACE, révision 4
+      await arriving;
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+      expect(state().ride!.revision, 5);
+    });
+
+    test('révision égale à la lecture : ni statut ni phase ne changent, « Hors réseau » se retire', () async {
+      await queueArrival();
+      expect(state().offline, isTrue);
+      gateway.ride = demoRide(status: RideStatus.onSite); // même révision (3)
+
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().ride!.status, RideStatus.accepted);
+      expect(state().offline, isFalse);
+    });
+
+    test('résultat de file de révision égale : le statut connu est gardé', () async {
+      await queueArrival();
+
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite)));
+      await settle();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.accepted);
     });
   });
 }

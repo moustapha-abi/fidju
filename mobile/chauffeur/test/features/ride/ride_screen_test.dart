@@ -155,7 +155,7 @@ void main() {
       expectVisibleWithoutScrolling(tester, button(fr.rideRefresh));
 
       // Course annulée entre-temps : « Actualiser » le dit.
-      gateway.ride = demoRide(status: RideStatus.cancelled);
+      gateway.ride = demoRide(status: RideStatus.cancelled, revision: 4);
       await tester.tap(button(fr.rideRefresh));
       await tester.pumpAndSettle();
       expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
