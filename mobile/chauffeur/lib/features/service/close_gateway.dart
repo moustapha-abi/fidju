@@ -113,16 +113,18 @@ abstract interface class CloseGateway {
     required DateTime occurredAt,
   });
 
-  /// Résultat de la fermeture restée en file sous [idempotencyKey], rendu quand
-  /// le cœur répond (retour du réseau). Le résultat d'une autre action est ignoré.
-  Stream<CloseShiftResult> queuedOutcomes(String idempotencyKey);
+  /// Résultat de la fermeture du service [shiftId] restée en file sous
+  /// [idempotencyKey], rendu quand le cœur répond (retour du réseau). Le résultat
+  /// d'une autre action est ignoré ; un récapitulatif d'un autre service donne
+  /// [CloseUnknown].
+  Stream<CloseShiftResult> queuedOutcomes(String idempotencyKey, String shiftId);
 
   /// Clé de la fermeture du service [shiftId] encore en file sur le téléphone
   /// (enregistrée avant un redémarrage), `null` s'il n'y en a pas.
   Future<String?> pendingCloseKey(String shiftId);
 
   /// Récapitulatif du service (`getShiftSummary`), `null` si la réponse n'a pas la
-  /// forme du contrat. Lève [NetworkUnavailable] sans réseau et [ApiProblem] si
+  /// forme du contrat ou concerne un autre service. Lève [NetworkUnavailable] sans réseau et [ApiProblem] si
   /// le cœur refuse.
   Future<ShiftSummary?> readSummary(String shiftId);
 }
@@ -161,21 +163,22 @@ class ApiCloseGateway implements CloseGateway {
       // Aucune session ouverte (ou expirée) : rien n'est enregistré ni envoyé.
       return const CloseRefused(CloseFailure.sessionRequired);
     }
-    return _map(result);
+    return _map(result, shiftId);
   }
 
-  CloseShiftResult _map(EnqueueResult result) => switch (result) {
-    Sent(:final ApiResponse response) => _closed(response),
+  CloseShiftResult _map(EnqueueResult result, String shiftId) => switch (result) {
+    Sent(:final ApiResponse response) => _closed(response, shiftId),
     Rejected(:final ApiProblem problem) =>
       CloseRefused(closeFailureFromProblem(problem), traceId: problem.traceId),
     Queued(:final String? idempotencyKey) => CloseQueued(idempotencyKey),
   };
 
-  /// `200` sans récapitulatif lisible, ou récapitulatif d'un service resté
-  /// ouvert : ni fermé ni refusé, l'état est inconnu.
-  CloseShiftResult _closed(ApiResponse response) {
+  /// `200` sans récapitulatif lisible, récapitulatif d'un service resté ouvert ou
+  /// d'un autre service : ni fermé ni refusé, l'état est inconnu.
+  CloseShiftResult _closed(ApiResponse response, String shiftId) {
     final ShiftSummary? summary = ShiftSummary.tryParse(response.json);
-    return summary == null || !summary.closed ? const CloseUnknown() : ShiftClosed(summary);
+    if (summary == null || !summary.closed || summary.shiftId != shiftId) return const CloseUnknown();
+    return ShiftClosed(summary);
   }
 
   @override
@@ -183,14 +186,14 @@ class ApiCloseGateway implements CloseGateway {
       _transport.pendingKey(ApiOperation.closeShift, path: closeShiftPath(shiftId));
 
   @override
-  Stream<CloseShiftResult> queuedOutcomes(String idempotencyKey) async* {
+  Stream<CloseShiftResult> queuedOutcomes(String idempotencyKey, String shiftId) async* {
     await for (final OutboxOutcome outcome in _transport.outcomes) {
       // Seul le résultat de cette fermeture compte, jamais celui d'une autre action
       // (un encaissement ou une fin de course rejoués avant elle, par exemple).
       if (outcome.idempotencyKey != idempotencyKey) continue;
       switch (outcome.result) {
         case Sent(:final ApiResponse response):
-          yield _closed(response);
+          yield _closed(response, shiftId);
         case Rejected(:final ApiProblem problem):
           yield CloseRefused(closeFailureFromProblem(problem), traceId: problem.traceId);
         case Queued():
@@ -206,7 +209,9 @@ class ApiCloseGateway implements CloseGateway {
       path: shiftSummaryPath(shiftId),
     );
     if (response.status != 200) return null;
-    return ShiftSummary.tryParse(response.json);
+    // Le récapitulatif d'un autre service n'est jamais pris pour celui-ci.
+    final ShiftSummary? summary = ShiftSummary.tryParse(response.json);
+    return summary != null && summary.shiftId == shiftId ? summary : null;
   }
 }
 
@@ -214,10 +219,7 @@ class ApiCloseGateway implements CloseGateway {
 /// socle (comme [shiftGatewayProvider]) ; les tests remplacent ce provider.
 final Provider<CloseGateway> closeGatewayProvider = Provider<CloseGateway>(
   (Ref ref) => ApiCloseGateway(
-    OutboxShiftTransport(
-      client: ref.watch(outboxApiClientProvider),
-      outbox: ref.watch(outboxRepositoryProvider),
-    ),
+    ProviderShiftTransport(ref),
   ),
 );
 

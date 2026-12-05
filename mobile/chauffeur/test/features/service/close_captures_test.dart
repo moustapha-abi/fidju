@@ -136,8 +136,11 @@ void main() {
     final FakeSignOut signOut = FakeSignOut()..gate = Completer<void>();
     await pumpAvailable(tester, FakeCloseGateway(), signOut: signOut);
     await toOdometer(tester);
-    await validate(tester, '12538');
-    await tester.tap(button(fr.closeFinish));
+    await typeKm(tester, '12538');
+    await tester.tap(button(fr.serviceOdometerValidate));
+    // La fin de session part seule dès la réponse du cœur ; la porte la retient
+    // (pas de pumpAndSettle : l'indicateur d'attente ne s'arrête jamais).
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
     await shoot(tester, '09-deconnexion-en-cours');
     signOut.gate!.complete();

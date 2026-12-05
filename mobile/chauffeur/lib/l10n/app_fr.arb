@@ -393,9 +393,9 @@
   "@closeRefusedRideBack": {
     "description": "Bouton du refus RIDE_IN_PROGRESS : revient au service (clé d.finr.retour du prototype)."
   },
-  "closeRefusedWaveHint": "Encaissez en espèces, ou attendez la fin du délai d’attente du paiement Wave.",
+  "closeRefusedWaveHint": "Attendez que le paiement Wave soit reçu ou que son délai d’attente soit écoulé, ou appelez le gestionnaire de flotte.",
   "@closeRefusedWaveHint": {
-    "description": "Consigne du refus WAVE_PAYMENT_PENDING (clé d.finw.delai du prototype, sans le paramètre à fixer, L1-PAY-02)."
+    "description": "Consigne du refus WAVE_PAYMENT_PENDING (clé d.finw.delai du prototype) : aucun geste d’encaissement n’existe encore dans l’app, le texte n’en promet pas ; aucun délai chiffré (L1-PAY-02)."
   },
   "closeRefusedStaysOpen": "Votre service reste ouvert. Vous restez connecté.",
   "@closeRefusedStaysOpen": {
@@ -532,9 +532,9 @@
   "@closeFinish": {
     "description": "Bouton de l’écran « Service fermé » : met fin à la session du chauffeur (clé d.ferme.ok du prototype)."
   },
-  "closeSignOutHint": "Touchez «\u00a0Terminer\u00a0» pour vous déconnecter du téléphone.",
-  "@closeSignOutHint": {
-    "description": "Consigne de l’écran « Service fermé » (ADR 0010)."
+  "closeSignedOutHint": "Vous êtes déconnecté du téléphone. Touchez «\u00a0Terminer\u00a0» pour revenir à la connexion.",
+  "@closeSignedOutHint": {
+    "description": "Consigne du récapitulatif une fois la session terminée (ADR 0010)."
   },
   "closeSigningOut": "Déconnexion du téléphone…",
   "@closeSigningOut": {
@@ -543,6 +543,10 @@
   "closeSignOutFailed": "La déconnexion n’a pas abouti. Touchez «\u00a0Terminer\u00a0» pour réessayer.",
   "@closeSignOutFailed": {
     "description": "Échec de la fin de session après une fermeture acceptée."
+  },
+  "serviceSignOut": "Me déconnecter",
+  "@serviceSignOut": {
+    "description": "Bouton de la lecture impossible : met fin à la session du chauffeur, qui n’est jamais bloqué sur cet écran."
   },
   "startupLoading": "Ouverture de l'application…",
   "@startupLoading": {

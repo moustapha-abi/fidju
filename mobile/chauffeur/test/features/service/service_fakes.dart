@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/closed_recap_screen.dart';
 import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
@@ -207,7 +208,7 @@ class FakeCloseGateway implements CloseGateway {
   }
 
   @override
-  Stream<CloseShiftResult> queuedOutcomes(String idempotencyKey) => queued.stream
+  Stream<CloseShiftResult> queuedOutcomes(String idempotencyKey, String shiftId) => queued.stream
       .where(((String, CloseShiftResult) e) => e.$1 == idempotencyKey)
       .map(((String, CloseShiftResult) e) => e.$2);
 
@@ -278,7 +279,8 @@ Future<ProviderContainer> pumpService(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     builder: (BuildContext context, Widget? child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
-      child: child!,
+      // Comme l'app : le récapitulatif du service fermé passe au-dessus de l'écran.
+      child: ClosedRecapOverlay(child: child!),
     ),
     home: const ServiceScreen(),
   );

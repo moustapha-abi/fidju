@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/service/close_controller.dart';
 import 'package:chauffeur/features/service/close_state.dart';
+import 'package:chauffeur/features/service/closed_recap.dart';
 import 'package:chauffeur/features/service/service_controller.dart';
 import 'package:chauffeur/features/service/service_scope_listener.dart';
 import 'package:chauffeur/features/service/service_state.dart';
@@ -51,6 +54,39 @@ void main() {
     expect(c.read(closeControllerProvider).phase, ClosePhase.idle);
     expect(c.read(serviceControllerProvider).shift, isNull);
     await pumpEventQueue();
+  });
+
+  test('la fin de session ne vide pas le récapitulatif du service fermé', () async {
+    final ProviderContainer c = await withOpenShiftAndClosing();
+    await c.read(closedRecapProvider.notifier).begin(ClosedRecap(summary: demoSummary()));
+
+    await c.read(listenerProvider).onUserChanged();
+    await c.read(listenerProvider).onSessionExpired();
+
+    expect(c.read(closedRecapProvider)?.summary.cashCollectedXof, 4500);
+    expect(c.read(closedRecapProvider)?.signedOut, isTrue);
+    await pumpEventQueue();
+  });
+
+  test('« Terminer » efface le récapitulatif déconnecté ; jamais avant la déconnexion', () async {
+    final ProviderContainer c = serviceContainer(FakeShiftGateway());
+    final FakeSignOut gateSignOut = FakeSignOut()..gate = Completer<void>();
+    final ProviderContainer d = serviceContainer(FakeShiftGateway(), signOut: gateSignOut);
+
+    d.read(closedRecapProvider.notifier).begin(ClosedRecap(summary: demoSummary()));
+    d.read(closedRecapProvider.notifier).dismiss();
+    expect(d.read(closedRecapProvider), isNotNull, reason: 'pas avant la fin de session');
+    d.read(closedRecapProvider.notifier).clearAfterSignOut();
+    expect(d.read(closedRecapProvider), isNotNull);
+
+    gateSignOut.gate!.complete();
+    await pumpEventQueue();
+    d.read(closedRecapProvider.notifier).dismiss();
+    expect(d.read(closedRecapProvider), isNull);
+
+    await c.read(closedRecapProvider.notifier).begin(ClosedRecap(summary: demoSummary()));
+    c.read(closedRecapProvider.notifier).clearAfterSignOut();
+    expect(c.read(closedRecapProvider), isNull, reason: 'nouvelle connexion');
   });
 
   test('l’app chauffeur branche cet écouteur à côté du nettoyage de la session web', () {

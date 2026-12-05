@@ -33,11 +33,9 @@ enum ClosePhase {
   /// connecté.
   refused,
 
-  /// Le cœur a fermé le service : récapitulatif affiché, déconnexion à venir.
+  /// Le cœur a fermé le service : le récapitulatif et la fin de session passent
+  /// par `ClosedRecapController` (la session se termine sans geste du chauffeur).
   closed,
-
-  /// Fin de la session du chauffeur en cours (ADR 0010).
-  signingOut,
 }
 
 /// État du parcours de fermeture du service.
@@ -50,7 +48,6 @@ class CloseState {
     this.traceId,
     this.refusedOnReplay = false,
     this.summary,
-    this.signOutFailed = false,
   });
 
   final ClosePhase phase;
@@ -73,9 +70,6 @@ class CloseState {
 
   /// Récapitulatif rendu par le cœur à la fermeture.
   final ShiftSummary? summary;
-
-  /// Vrai quand la fin de session a échoué : le chauffeur peut réessayer.
-  final bool signOutFailed;
 
   /// Relevé de référence : le kilométrage de début du service (le fin ne peut
   /// lui être inférieur, `422 ODOMETER_INVALID`).
@@ -103,7 +97,6 @@ class CloseState {
     String? traceId,
     bool? refusedOnReplay,
     ShiftSummary? summary,
-    bool? signOutFailed,
   }) => CloseState(
     phase: phase ?? this.phase,
     shift: shift ?? this.shift,
@@ -112,6 +105,5 @@ class CloseState {
     traceId: clearFailure ? null : traceId ?? this.traceId,
     refusedOnReplay: clearFailure ? false : refusedOnReplay ?? this.refusedOnReplay,
     summary: summary ?? this.summary,
-    signOutFailed: signOutFailed ?? this.signOutFailed,
   );
 }

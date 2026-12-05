@@ -3,8 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/close_controller.dart';
 import 'package:chauffeur/features/service/close_screen.dart';
 import 'package:chauffeur/features/service/close_state.dart';
+import 'package:chauffeur/features/service/service_controller.dart';
+import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/widgets/offline_strip.dart';
 import 'package:chauffeur/features/service/widgets/service_button.dart';
@@ -208,7 +211,7 @@ void main() {
       // Le chauffeur ne saisit aucun montant : ni champ de saisie ni pavé.
       expect(find.byType(TextField), findsNothing);
       expect(find.byKey(const ValueKey<String>('touche-1')), findsNothing);
-      expect(signOut.calls, 0);
+      expect(signOut.calls, 1, reason: 'déconnexion dès l’acceptation, sans geste');
       expect(button(fr.closeFinish), findsOneWidget);
     });
 
@@ -223,27 +226,59 @@ void main() {
       expect(find.text(fr.closeRecapUnpaidNote), findsNothing);
     });
 
-    testWidgets('« Terminer » met fin à la session ; pendant ce temps, le bouton est inactif', (tester) async {
+    testWidgets('la session prend fin sans geste ; le récapitulatif reste affiché après la déconnexion', (
+      tester,
+    ) async {
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+
+      await validate(tester, '12538');
+
+      expect(signOut.calls, 1);
+      expect(find.text(fr.closeRecapTitle), findsOneWidget);
+      expect(find.text(fr.closeSignedOutHint), findsOneWidget);
+      expect(textButton(tester, fr.closeFinish).onPressed, isNotNull);
+    });
+
+    testWidgets('pendant la fin de session : message d’attente et bouton inactif', (tester) async {
       signOut.gate = Completer<void>();
       await pumpAvailable(tester);
       await toOdometer(tester);
-      await validate(tester, '12538');
-
-      await tester.tap(button(fr.closeFinish));
+      await typeKm(tester, '12538');
+      await tester.tap(button(fr.serviceOdometerValidate));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
 
       expect(signOut.calls, 1);
       expect(find.text(fr.closeSigningOut), findsOneWidget);
       expect(textButton(tester, fr.closeFinish).onPressed, isNull);
 
-      // La session se termine : l'anneau d'attente continue de tourner jusqu'à ce que
-      // la garde de session remplace l'écran, donc pas de pumpAndSettle.
+      // L'anneau d'attente tourne tant que la session n'est pas terminée : pas de pumpAndSettle.
       signOut.gate!.complete();
       await tester.pump();
+      await tester.pump();
+      expect(find.text(fr.closeSignedOutHint), findsOneWidget);
     });
 
-    testWidgets('fin de session en échec : message et nouvel essai possible', (tester) async {
+    testWidgets('fin de session en échec : message d’échec visible, « Terminer » réessaie', (tester) async {
       signOut.fail = true;
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+      await validate(tester, '12538');
+
+      expect(find.text(fr.closeSignOutFailed), findsOneWidget);
+      expect(find.text(fr.closeRecapTitle), findsOneWidget);
+      expect(textButton(tester, fr.closeFinish).onPressed, isNotNull);
+
+      signOut.fail = false;
+      await tester.tap(button(fr.closeFinish));
+      await tester.pumpAndSettle();
+
+      expect(signOut.calls, 2);
+      expect(find.text(fr.closeSignedOutHint), findsOneWidget);
+    });
+
+    testWidgets('« Terminer » après la déconnexion efface le récapitulatif', (tester) async {
       await pumpAvailable(tester);
       await toOdometer(tester);
       await validate(tester, '12538');
@@ -251,8 +286,22 @@ void main() {
       await tester.tap(button(fr.closeFinish));
       await tester.pumpAndSettle();
 
-      expect(find.text(fr.closeSignOutFailed), findsOneWidget);
-      expect(textButton(tester, fr.closeFinish).onPressed, isNotNull);
+      expect(find.text(fr.closeRecapTitle), findsNothing);
+      expect(find.text(fr.closeDoneHandover), findsNothing);
+    });
+
+    testWidgets('la fin de session vide l’état du service, pas le récapitulatif', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      await toOdometer(tester);
+      await validate(tester, '12538');
+
+      container
+        ..invalidate(serviceControllerProvider)
+        ..invalidate(closeControllerProvider);
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.closeRecapTitle), findsOneWidget);
+      expect(find.text(fr.closeDoneTitle('15:02')), findsOneWidget);
     });
 
     testWidgets('le geste « retour » ne quitte pas le récapitulatif', (tester) async {
@@ -357,7 +406,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(fr.closeDoneTitle('15:02')), findsOneWidget);
-      expect(signOut.calls, 0);
+      expect(signOut.calls, 1, reason: 'la session prend fin dès l’acceptation tardive du cœur');
     });
 
     testWidgets('rejouée puis refusée (Wave en attente) : service ouvert, refus affiché, rien de simulé', (
@@ -415,6 +464,44 @@ void main() {
     });
   });
 
+  group('app sans base locale (mission 6, #286)', () {
+    testWidgets('lecture impossible plutôt qu’une erreur, et « Me déconnecter » reste possible', (tester) async {
+      usePhonePortrait(tester);
+      // Ni file locale ni client d'API fournis, comme dans main.dart aujourd'hui.
+      final ProviderContainer container = ProviderContainer(
+        overrides: [
+          closeGatewayProvider.overrideWithValue(close),
+          driverSignOutProvider.overrideWithValue(signOut.call),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: FidjuTheme.light(tablet: true),
+            locale: const Locale('fr'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: const ServiceScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.serviceLoadFailedTitle), findsOneWidget);
+      expect(button(fr.serviceRefresh), findsOneWidget);
+      expect(tester.getSize(button(fr.serviceSignOut)).height, greaterThanOrEqualTo(64));
+
+      await tester.tap(button(fr.serviceSignOut));
+      await tester.pumpAndSettle();
+
+      expect(signOut.calls, 1);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('accessibilité et textes', () {
     for (final double scale in <double>[1.3, 2.0]) {
       testWidgets('aucun débordement à ${(scale * 100).round()} % de taille de texte', (tester) async {
@@ -449,7 +536,7 @@ void main() {
       for (final MapEntry<String, Object?> entry in texts) {
         expect((entry.value! as String).toLowerCase(), isNot(contains('tablette')), reason: entry.key);
       }
-      expect(fr.closeSignOutHint.toLowerCase(), contains('téléphone'));
+      expect(fr.closeSignedOutHint.toLowerCase(), contains('téléphone'));
     });
 
     test('chaque raison de refus de fermeture a son texte français', () {

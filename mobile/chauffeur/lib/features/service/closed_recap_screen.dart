@@ -1,0 +1,202 @@
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../l10n/generated/app_localizations.dart';
+import 'closed_recap.dart';
+import 'service_format.dart';
+import 'shift_gateway.dart';
+import 'shift_models.dart';
+import 'shift_summary.dart';
+import 'widgets/service_button.dart';
+import 'widgets/service_notice.dart';
+import 'widgets/service_scaffold.dart';
+
+/// Pose le récapitulatif du service fermé au-dessus de toute l'app tant qu'il
+/// existe : la session se termine dès l'acceptation du cœur et l'écran de
+/// connexion ne doit pas le recouvrir avant « Terminer ». À placer dans le
+/// `builder` de l'application.
+class ClosedRecapOverlay extends ConsumerWidget {
+  const ClosedRecapOverlay({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ClosedRecap? recap = ref.watch(closedRecapProvider);
+    if (recap == null) return child;
+    return const ClosedRecapScreen();
+  }
+}
+
+/// Service fermé par le cœur : récapitulatif, remise de caisse créée par le
+/// système (le chauffeur ne saisit aucun montant) et état de la fin de session.
+class ClosedRecapScreen extends ConsumerWidget {
+  const ClosedRecapScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ClosedRecap? recap = ref.watch(closedRecapProvider);
+    if (recap == null) return const SizedBox.shrink();
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final TextTheme text = FidjuTypography.of(context);
+    final ClosedRecapController controller = ref.read(closedRecapProvider.notifier);
+    final ShiftSummary summary = recap.summary;
+    final VehicleInfo? vehicle = recap.vehicle;
+    final String? vehicleTitle = vehicle == null
+        ? null
+        : vehicle.fleetNumber != null
+        ? l10n.serviceHeaderVehicleFleet(vehicle.fleetNumber!)
+        : vehicle.plateNumber;
+    final String? vehicleSubtitle = vehicle?.fleetNumber == null ? null : vehicle!.plateNumber;
+    final DateTime endedAt = summary.endedAt ?? ref.read(serviceClockProvider)();
+    final int? startKm = recap.startOdometerKm;
+    final int? endKm = recap.endOdometerKm;
+    final String? id = summary.cashHandoverId;
+    final String? reference = id == null
+        ? null
+        : id.length > 8
+        ? id.substring(0, 8).toUpperCase()
+        : id.toUpperCase();
+    final String hint = recap.signOutFailed
+        ? l10n.closeSignOutFailed
+        : recap.signedOut
+        ? l10n.closeSignedOutHint
+        : l10n.closeSigningOut;
+    // « Terminer » : revenir à la connexion une fois déconnecté, ou réessayer la
+    // fin de session si elle a échoué ; inactif pendant la fin de session.
+    final VoidCallback? onFinish = recap.signedOut
+        ? controller.dismiss
+        : recap.signOutFailed
+        ? () => controller.retrySignOut()
+        : null;
+    // Le retour du système ne quitte jamais le récapitulatif.
+    return PopScope(
+      canPop: false,
+      child: ServiceScaffold(
+        vehicleTitle: vehicleTitle,
+        vehicleSubtitle: vehicleSubtitle,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const ServiceRoundIcon(
+              icon: Icons.check_circle_outline,
+              color: FidjuColors.green,
+              background: FidjuColors.greenLight,
+              border: FidjuColors.green,
+            ),
+            const SizedBox(height: FidjuSpacing.md),
+            Semantics(
+              header: true,
+              liveRegion: true,
+              child: Text(
+                l10n.closeDoneTitle(DakarTime.formatTime(endedAt)),
+                textAlign: TextAlign.center,
+                style: text.headlineLarge,
+              ),
+            ),
+            const SizedBox(height: FidjuSpacing.sm),
+            Text(l10n.closeDoneHandover, textAlign: TextAlign.center, style: text.bodyLarge),
+            if (reference != null)
+              Text(
+                l10n.closeDoneReference(reference),
+                textAlign: TextAlign.center,
+                style: text.bodyMedium!.copyWith(color: FidjuColors.gray600),
+              ),
+            const SizedBox(height: FidjuSpacing.lg),
+            Semantics(header: true, child: Text(l10n.closeRecapTitle, style: text.titleLarge)),
+            const SizedBox(height: FidjuSpacing.sm),
+            _RecapLine(
+              label: l10n.closeRecapHours,
+              value: l10n.closeRecapHoursValue(
+                DakarTime.formatTime(summary.startedAt),
+                DakarTime.formatTime(endedAt),
+              ),
+            ),
+            if (startKm != null && endKm != null)
+              _RecapLine(
+                label: l10n.closeRecapOdometer,
+                value: l10n.closeRecapOdometerValue(formatKm(startKm), formatKmWithUnit(endKm)),
+              ),
+            _RecapLine(label: l10n.closeRecapRides, value: '${summary.rideCount}'),
+            _RecapLine(label: l10n.closeRecapHelee, value: '${summary.heleeRideCount}'),
+            _RecapLine(label: l10n.closeRecapCash, value: formatFcfa(summary.cashCollectedXof)),
+            _RecapLine(label: l10n.closeRecapMobile, value: formatFcfa(summary.mobileMoneyCollectedXof)),
+            _RecapLine(
+              label: l10n.closeRecapUnpaid,
+              value: '${summary.unpaidRideCount}',
+              attention: summary.unpaidRideCount > 0,
+            ),
+            const SizedBox(height: FidjuSpacing.sm),
+            Container(
+              padding: const EdgeInsets.all(FidjuSpacing.lg),
+              decoration: BoxDecoration(
+                color: FidjuColors.yellowLight,
+                borderRadius: BorderRadius.circular(FidjuRadii.card),
+                border: Border.all(color: FidjuColors.yellow, width: 2),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(l10n.closeDoneCashLabel, style: text.labelMedium),
+                  Text(
+                    formatFcfa(summary.cashCollectedXof),
+                    style: text.displayLarge!.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  Text(l10n.closeDoneCashHint, style: text.bodyMedium),
+                ],
+              ),
+            ),
+            const SizedBox(height: FidjuSpacing.md),
+            Text(
+              summary.unpaidRideCount > 0 ? l10n.closeRecapUnpaidNote : l10n.closeRecapHandoverAuto,
+              style: text.bodyMedium,
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          ReasonLine(text: hint, done: recap.signedOut),
+          ServiceButton(label: l10n.closeFinish, busy: recap.signingOut, onPressed: onFinish),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ligne du récapitulatif : étiquette à gauche, valeur à droite.
+class _RecapLine extends StatelessWidget {
+  const _RecapLine({required this.label, required this.value, this.attention = false});
+
+  final String label;
+  final String value;
+
+  /// Mise en évidence (courses non payées).
+  final bool attention;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = FidjuTypography.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: FidjuSpacing.xs),
+      padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.lg, vertical: FidjuSpacing.smPlus),
+      decoration: BoxDecoration(
+        color: attention ? FidjuColors.yellowLight : FidjuColors.gray50,
+        borderRadius: BorderRadius.circular(FidjuRadii.card),
+        border: Border.all(color: attention ? FidjuColors.yellow : FidjuColors.gray200, width: 2),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(child: Text(label, style: text.labelMedium!.copyWith(color: FidjuColors.black))),
+          const SizedBox(width: FidjuSpacing.sm),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: text.titleLarge!.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

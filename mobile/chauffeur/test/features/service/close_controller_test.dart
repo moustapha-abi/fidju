@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chauffeur/features/service/close_controller.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/close_state.dart';
+import 'package:chauffeur/features/service/closed_recap.dart';
 import 'package:chauffeur/features/service/service_state.dart';
 import 'package:chauffeur/features/service/shift_summary.dart';
 import 'package:fidju_shared/fidju_shared.dart';
@@ -167,8 +168,9 @@ void main() {
       final ShiftSummary summary = stateOf(c).summary!;
       expect(summary.cashCollectedXof, 4500);
       expect(summary.cashHandoverId, isNotNull);
-      // La déconnexion n’a pas lieu avant le geste du chauffeur.
-      expect(signOut.calls, 0);
+      // La session prend fin dès l'acceptation du cœur, sans geste du chauffeur.
+      await pumpEventQueue();
+      expect(signOut.calls, 1);
     });
 
     test('envoi en cours : un second appui n’envoie pas une seconde fermeture', () async {
@@ -187,44 +189,52 @@ void main() {
       expect(stateOf(c).phase, ClosePhase.closed);
     });
 
-    test('« Terminer » met fin à la session (ADR 0010) et passe par la fin de session', () async {
+    test('200 lisible : récapitulatif gardé hors du contrôleur et déconnexion sans geste (ADR 0010)', () async {
       final ProviderContainer c = atOdometer();
       enter(c, '12538');
-      await controllerOf(c).validateOdometer();
 
-      await controllerOf(c).finish();
+      await controllerOf(c).validateOdometer();
+      await pumpEventQueue();
 
       expect(signOut.calls, 1);
-      expect(stateOf(c).phase, ClosePhase.signingOut);
+      final ClosedRecap recap = c.read(closedRecapProvider)!;
+      expect(recap.summary.cashCollectedXof, 4500);
+      expect(recap.vehicle?.plateNumber, 'DEMO-ZG-02');
+      expect(recap.startOdometerKm, 12486);
+      expect(recap.endOdometerKm, 12538);
+      expect(recap.signedOut, isTrue);
+      expect(recap.signOutFailed, isFalse);
     });
 
-    test('fin de session en échec : le chauffeur peut réessayer', () async {
+    test('fin de session en échec : le récapitulatif reste, le message d’échec est visible, nouvel essai possible', () async {
       signOut.fail = true;
       final ProviderContainer c = atOdometer();
       enter(c, '12538');
+
       await controllerOf(c).validateOdometer();
+      await pumpEventQueue();
 
-      await controllerOf(c).finish();
-      expect(stateOf(c).phase, ClosePhase.closed);
-      expect(stateOf(c).signOutFailed, isTrue);
-
+      expect(c.read(closedRecapProvider)?.signOutFailed, isTrue);
+      expect(c.read(closedRecapProvider)?.signedOut, isFalse);
       signOut.fail = false;
-      await controllerOf(c).finish();
+      await c.read(closedRecapProvider.notifier).retrySignOut();
       expect(signOut.calls, 2);
-      expect(stateOf(c).phase, ClosePhase.signingOut);
-      expect(stateOf(c).signOutFailed, isFalse);
+      expect(c.read(closedRecapProvider)?.signedOut, isTrue);
+      expect(c.read(closedRecapProvider)?.signOutFailed, isFalse);
     });
 
-    test('« Terminer » sans fermeture acceptée : aucune déconnexion', () async {
-      close.answer = (int km) => const CloseQueued('k1');
+    test('un récapitulatif d’un autre service n’est jamais pris pour la fermeture de celui-ci', () async {
+      // La passerelle réelle filtre ; ici, le contrôleur ne fait rien d'un résultat inconnu.
+      close.answer = (int km) => const CloseUnknown();
       final ProviderContainer c = atOdometer();
       enter(c, '12538');
+
       await controllerOf(c).validateOdometer();
+      await pumpEventQueue();
 
-      await controllerOf(c).finish();
-
-      expect(stateOf(c).phase, ClosePhase.queued);
+      expect(stateOf(c).phase, ClosePhase.uncertain);
       expect(signOut.calls, 0);
+      expect(c.read(closedRecapProvider), isNull);
     });
   });
 
@@ -305,7 +315,8 @@ void main() {
 
       expect(stateOf(c).phase, ClosePhase.closed);
       expect(stateOf(c).summary?.cashHandoverId, isNotNull);
-      expect(signOut.calls, 0, reason: 'la déconnexion attend le geste « Terminer »');
+      expect(signOut.calls, 1, reason: 'déconnexion dès l’acceptation du cœur, sans geste');
+      expect(c.read(closedRecapProvider)?.summary.cashHandoverId, isNotNull);
     });
 
     test('rejouée puis refusée (paiement Wave en attente) : service gardé ouvert, refus affiché', () async {
@@ -363,6 +374,9 @@ void main() {
 
       expect(stateOf(c).phase, ClosePhase.closed);
       expect(stateOf(c).summary?.cashCollectedXof, 4500);
+      await pumpEventQueue();
+      expect(signOut.calls, 1, reason: 'relecture « fermé » : déconnexion sans geste');
+      expect(c.read(closedRecapProvider)?.summary.cashCollectedXof, 4500);
     });
 
     test('« Actualiser » : service encore ouvert et fermeture encore en file, l’attente reste', () async {
@@ -445,6 +459,8 @@ void main() {
       await controllerOf(c).reload();
 
       expect(stateOf(c).phase, ClosePhase.closed);
+      await pumpEventQueue();
+      expect(signOut.calls, 1);
     });
 
     test('« Actualiser » montre un service resté ouvert et rien en file : fermeture non envoyée', () async {

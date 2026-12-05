@@ -7,9 +7,7 @@ import 'close_controller.dart';
 import 'close_gateway.dart';
 import 'close_state.dart';
 import 'service_format.dart';
-import 'shift_gateway.dart';
 import 'shift_models.dart';
-import 'shift_summary.dart';
 import 'widgets/odometer_input.dart';
 import 'widgets/offline_strip.dart';
 import 'widgets/service_button.dart';
@@ -110,7 +108,9 @@ class CloseShiftView extends ConsumerWidget {
         ],
       ),
       ClosePhase.refused => _refused(context, state, controller, scaffold),
-      ClosePhase.closed || ClosePhase.signingOut => _closed(context, ref, state, controller, scaffold),
+      // Le récapitulatif est affiché par `ClosedRecapOverlay`, au-dessus de l'app : il
+      // reste visible après la fin de session.
+      ClosePhase.closed => const SizedBox.shrink(),
     };
 
     // Le geste « retour » du système recule d'une étape ; il ne ferme jamais l'app
@@ -301,159 +301,4 @@ Widget _refused(
       ),
     ],
   );
-}
-
-/// Service fermé par le cœur : récapitulatif, remise de caisse créée par le
-/// système (le chauffeur ne saisit aucun montant) et fin de session.
-Widget _closed(
-  BuildContext context,
-  WidgetRef ref,
-  CloseState state,
-  CloseController controller,
-  _ScaffoldBuilder scaffold,
-) {
-  final AppLocalizations l10n = AppLocalizations.of(context);
-  final TextTheme text = FidjuTypography.of(context);
-  final ShiftSummary summary = state.summary!;
-  final bool signingOut = state.phase == ClosePhase.signingOut;
-  final DateTime endedAt = summary.endedAt ?? ref.read(serviceClockProvider)();
-  final int? startKm = summary.startOdometerKm ?? state.shift?.startOdometerKm;
-  final int? endKm = summary.endOdometerKm ?? state.odometerKm;
-  final String? reference = summary.cashHandoverId == null
-      ? null
-      : summary.cashHandoverId!.length > 8
-      ? summary.cashHandoverId!.substring(0, 8).toUpperCase()
-      : summary.cashHandoverId!.toUpperCase();
-  return scaffold(
-    body: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        const ServiceRoundIcon(
-          icon: Icons.check_circle_outline,
-          color: FidjuColors.green,
-          background: FidjuColors.greenLight,
-          border: FidjuColors.green,
-        ),
-        const SizedBox(height: FidjuSpacing.md),
-        Semantics(
-          header: true,
-          liveRegion: true,
-          child: Text(
-            l10n.closeDoneTitle(DakarTime.formatTime(endedAt)),
-            textAlign: TextAlign.center,
-            style: text.headlineLarge,
-          ),
-        ),
-        const SizedBox(height: FidjuSpacing.sm),
-        Text(l10n.closeDoneHandover, textAlign: TextAlign.center, style: text.bodyLarge),
-        if (reference != null)
-          Text(
-            l10n.closeDoneReference(reference),
-            textAlign: TextAlign.center,
-            style: text.bodyMedium!.copyWith(color: FidjuColors.gray600),
-          ),
-        const SizedBox(height: FidjuSpacing.lg),
-        Semantics(
-          header: true,
-          child: Text(l10n.closeRecapTitle, style: text.titleLarge),
-        ),
-        const SizedBox(height: FidjuSpacing.sm),
-        _RecapLine(
-          label: l10n.closeRecapHours,
-          value: l10n.closeRecapHoursValue(
-            DakarTime.formatTime(summary.startedAt),
-            DakarTime.formatTime(endedAt),
-          ),
-        ),
-        if (startKm != null && endKm != null)
-          _RecapLine(
-            label: l10n.closeRecapOdometer,
-            value: l10n.closeRecapOdometerValue(formatKm(startKm), formatKmWithUnit(endKm)),
-          ),
-        _RecapLine(label: l10n.closeRecapRides, value: '${summary.rideCount}'),
-        _RecapLine(label: l10n.closeRecapHelee, value: '${summary.heleeRideCount}'),
-        _RecapLine(label: l10n.closeRecapCash, value: formatFcfa(summary.cashCollectedXof)),
-        _RecapLine(label: l10n.closeRecapMobile, value: formatFcfa(summary.mobileMoneyCollectedXof)),
-        _RecapLine(
-          label: l10n.closeRecapUnpaid,
-          value: '${summary.unpaidRideCount}',
-          attention: summary.unpaidRideCount > 0,
-        ),
-        const SizedBox(height: FidjuSpacing.sm),
-        Container(
-          padding: const EdgeInsets.all(FidjuSpacing.lg),
-          decoration: BoxDecoration(
-            color: FidjuColors.yellowLight,
-            borderRadius: BorderRadius.circular(FidjuRadii.card),
-            border: Border.all(color: FidjuColors.yellow, width: 2),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(l10n.closeDoneCashLabel, style: text.labelMedium),
-              Text(
-                formatFcfa(summary.cashCollectedXof),
-                style: text.displayLarge!.copyWith(fontWeight: FontWeight.w800),
-              ),
-              Text(l10n.closeDoneCashHint, style: text.bodyMedium),
-            ],
-          ),
-        ),
-        const SizedBox(height: FidjuSpacing.md),
-        Text(
-          summary.unpaidRideCount > 0 ? l10n.closeRecapUnpaidNote : l10n.closeRecapHandoverAuto,
-          style: text.bodyMedium,
-        ),
-      ],
-    ),
-    actions: <Widget>[
-      if (state.signOutFailed)
-        ReasonLine(text: l10n.closeSignOutFailed)
-      else
-        ReasonLine(text: signingOut ? l10n.closeSigningOut : l10n.closeSignOutHint),
-      ServiceButton(
-        label: l10n.closeFinish,
-        busy: signingOut,
-        onPressed: signingOut ? null : controller.finish,
-      ),
-    ],
-  );
-}
-
-/// Ligne du récapitulatif : étiquette à gauche, valeur à droite.
-class _RecapLine extends StatelessWidget {
-  const _RecapLine({required this.label, required this.value, this.attention = false});
-
-  final String label;
-  final String value;
-
-  /// Mise en évidence (courses non payées).
-  final bool attention;
-
-  @override
-  Widget build(BuildContext context) {
-    final TextTheme text = FidjuTypography.of(context);
-    return Container(
-      margin: const EdgeInsets.only(bottom: FidjuSpacing.xs),
-      padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.lg, vertical: FidjuSpacing.smPlus),
-      decoration: BoxDecoration(
-        color: attention ? FidjuColors.yellowLight : FidjuColors.gray50,
-        borderRadius: BorderRadius.circular(FidjuRadii.card),
-        border: Border.all(color: attention ? FidjuColors.yellow : FidjuColors.gray200, width: 2),
-      ),
-      child: Row(
-        children: <Widget>[
-          Expanded(child: Text(label, style: text.labelMedium!.copyWith(color: FidjuColors.black))),
-          const SizedBox(width: FidjuSpacing.sm),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: text.titleLarge!.copyWith(fontWeight: FontWeight.w800),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

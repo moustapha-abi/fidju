@@ -1,11 +1,14 @@
 import 'package:chauffeur/app.dart';
 import 'package:chauffeur/app_router.dart';
 import 'package:chauffeur/features/auth/session_gate.dart';
+import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/closed_recap.dart';
 import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -71,7 +74,7 @@ void main() {
   test('les textes affichés disent « téléphone », jamais « tablette » (ADR 0058)', () {
     expect(fr.serviceOffDutyHint.toLowerCase(), isNot(contains('tablette')));
     expect(fr.closeQueuedText.toLowerCase(), isNot(contains('tablette')));
-    expect(fr.closeSignOutHint.toLowerCase(), contains('téléphone'));
+    expect(fr.closeSignedOutHint.toLowerCase(), contains('téléphone'));
     expect(fr.closeSigningOut.toLowerCase(), contains('téléphone'));
   });
 
@@ -109,6 +112,33 @@ void main() {
 
     expect(router.routeInformationProvider.value.uri.toString(), '/');
     expect(router.configuration.routes, hasLength(2));
+  });
+
+  testWidgets('le récapitulatif d’un service fermé passe avant la connexion et disparaît à la connexion suivante', (
+    WidgetTester tester,
+  ) async {
+    usePhonePortrait(tester);
+    final AuthHarness harness = AuthHarness();
+    final ProviderContainer container = ProviderContainer(
+      overrides: <Override>[
+        ...harness.overrides,
+        driverSignOutProvider.overrideWithValue(() async {}),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(container: container, child: const ChauffeurApp()));
+    await tester.pumpAndSettle();
+
+    await container.read(closedRecapProvider.notifier).begin(ClosedRecap(summary: demoSummary()));
+    await tester.pumpAndSettle();
+    expect(find.text(fr.closeRecapTitle), findsOneWidget);
+    expect(find.text(fr.closeSignedOutHint), findsOneWidget);
+
+    await container.read(sessionControllerProvider.notifier).signIn(grantFor(driverJwt()));
+    await tester.pumpAndSettle();
+
+    expect(container.read(closedRecapProvider), isNull);
+    expect(find.text(fr.closeRecapTitle), findsNothing);
   });
 
   test('français seul : aucune autre langue déclarée (ADR 0057)', () {

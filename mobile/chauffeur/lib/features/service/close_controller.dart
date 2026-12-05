@@ -4,20 +4,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'close_gateway.dart';
 import 'close_state.dart';
+import 'closed_recap.dart';
 import 'service_state.dart';
 import 'shift_gateway.dart';
 import 'shift_models.dart';
 import 'shift_summary.dart';
 
 /// Parcours de fermeture du service : kilométrage de fin, envoi au cœur, puis
-/// récapitulatif et fin de session (L1-DRV-01, ADR 0010 et 0012).
+/// récapitulatif et fin de session sans geste du chauffeur (L1-DRV-01, ADR 0010
+/// et 0012).
 ///
 /// Règles :
 /// - un relevé supérieur de plus de 300 km au dernier relevé déclenche un
 ///   avertissement, jamais un refus local (ADR 0060, point 2) ;
-/// - « Service fermé », la remise de caisse et la déconnexion n'apparaissent que
-///   sur la réponse du cœur : sans réponse, la fermeture est seulement
-///   enregistrée sur le téléphone, derrière les actions déjà en file ;
+/// - « Service fermé », la remise de caisse et la déconnexion n'ont lieu que sur
+///   la réponse du cœur (200 lisible, ou relecture « fermé ») : sans réponse, la
+///   fermeture est seulement enregistrée sur le téléphone, derrière les actions
+///   déjà en file ;
 /// - un refus du cœur (course en cours, paiement Wave en attente), y compris au
 ///   renvoi d'une fermeture mise en file, laisse le service ouvert et le
 ///   chauffeur connecté : aucune fermeture n'est simulée ;
@@ -153,7 +156,7 @@ class CloseController extends Notifier<CloseState> {
     _queuedKey = idempotencyKey;
     _queuedWatch = idempotencyKey == null
         ? null
-        : _gateway.queuedOutcomes(idempotencyKey).listen(_onQueuedOutcome);
+        : _gateway.queuedOutcomes(idempotencyKey, state.shift?.id ?? '').listen(_onQueuedOutcome);
   }
 
   void _stopWatch() {
@@ -172,8 +175,7 @@ class CloseController extends Notifier<CloseState> {
   void _apply(CloseShiftResult result, {required bool replayed}) {
     switch (result) {
       case ShiftClosed(:final ShiftSummary summary):
-        _stopWatch();
-        state = state.copyWith(phase: ClosePhase.closed, summary: summary, clearFailure: true);
+        _showClosed(summary);
       case CloseQueued(:final String? idempotencyKey):
         state = state.copyWith(phase: ClosePhase.queued, clearFailure: true);
         _watchQueued(idempotencyKey);
@@ -213,8 +215,7 @@ class CloseController extends Notifier<CloseState> {
       final ShiftSummary? summary = await _gateway.readSummary(shift.id);
       if (!ref.mounted || !_waiting || summary == null) return;
       if (summary.closed) {
-        _stopWatch();
-        state = state.copyWith(phase: ClosePhase.closed, summary: summary, clearFailure: true);
+        _showClosed(summary);
       } else if (pending != null) {
         // Toujours ouvert et toujours en file : la fermeture attend son tour.
         state = state.copyWith(phase: ClosePhase.queued, clearFailure: true);
@@ -230,20 +231,30 @@ class CloseController extends Notifier<CloseState> {
     }
   }
 
-  bool get _waiting => state.phase == ClosePhase.queued || state.phase == ClosePhase.uncertain;
-
-  /// « Terminer » : met fin à la session du chauffeur (ADR 0010). Le service est
-  /// déjà fermé par le cœur ; seul un échec de la fin de session laisse l'écran.
-  Future<void> finish() async {
-    if (state.phase != ClosePhase.closed) return;
-    state = state.copyWith(phase: ClosePhase.signingOut, signOutFailed: false);
-    try {
-      await ref.read(driverSignOutProvider)();
-    } on Object {
-      if (!ref.mounted) return;
-      state = state.copyWith(phase: ClosePhase.closed, signOutFailed: true);
-    }
+  /// Le cœur a accepté la fermeture : le récapitulatif est montré et la session du
+  /// chauffeur prend fin tout de suite (contrat `closeShift`, ADR 0010), sans
+  /// attendre un geste. Le récapitulatif vit dans `closedRecapProvider`, que la fin
+  /// de session ne vide pas.
+  void _showClosed(ShiftSummary summary) {
+    _stopWatch();
+    final Shift? shift = state.shift;
+    final int? enteredKm = state.odometerKm;
+    state = state.copyWith(phase: ClosePhase.closed, summary: summary, clearFailure: true);
+    // Le notifier est lu avant la fin de session, qui invalide ce contrôleur.
+    final ClosedRecapController recap = ref.read(closedRecapProvider.notifier);
+    unawaited(
+      recap.begin(
+        ClosedRecap(
+          summary: summary,
+          vehicle: shift?.vehicle,
+          startOdometerKm: summary.startOdometerKm ?? shift?.startOdometerKm,
+          endOdometerKm: summary.endOdometerKm ?? enteredKm,
+        ),
+      ),
+    );
   }
+
+  bool get _waiting => state.phase == ClosePhase.queued || state.phase == ClosePhase.uncertain;
 }
 
 /// État du parcours de fermeture du service.

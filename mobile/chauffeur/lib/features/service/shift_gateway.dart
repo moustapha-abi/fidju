@@ -122,6 +122,39 @@ class OutboxShiftTransport implements ShiftTransport {
       outbox.pendingKeyFor(operation, path: path);
 }
 
+/// [ShiftTransport] qui lit le socle (client d'API, file locale) à chaque appel
+/// plutôt qu'à la création : tant que l'app ne fournit pas la base locale (mission
+/// 6), l'échec se produit dans l'appel, où l'écran le traite (« Lecture impossible »
+/// et déconnexion possible), et non à la construction de l'écran.
+class ProviderShiftTransport implements ShiftTransport {
+  const ProviderShiftTransport(this._ref);
+
+  final Ref _ref;
+
+  OutboxShiftTransport get _real => OutboxShiftTransport(
+    client: _ref.read(outboxApiClientProvider),
+    outbox: _ref.read(outboxRepositoryProvider),
+  );
+
+  @override
+  Future<ApiResponse> get(ApiOperation operation, {String? path}) async => _real.get(operation, path: path);
+
+  @override
+  Future<EnqueueResult> enqueue({
+    required ApiOperation operation,
+    String? path,
+    Object? body,
+    DateTime? occurredAt,
+  }) async => _real.enqueue(operation: operation, path: path, body: body, occurredAt: occurredAt);
+
+  @override
+  Stream<OutboxOutcome> get outcomes => _real.outcomes;
+
+  @override
+  Future<String?> pendingKey(ApiOperation operation, {String? path}) async =>
+      _real.pendingKey(operation, path: path);
+}
+
 /// Codes d'erreur de `openShift` rangés pour l'interface. Un code inconnu de
 /// cette version donne [ServiceFailure.refused] (les clients tolèrent un code
 /// inconnu, contrat `ErrorCode`).
@@ -223,12 +256,7 @@ class ApiShiftGateway implements ShiftGateway {
 /// locale du socle (`outboxApiClientProvider`, `outboxRepositoryProvider`) que
 /// l'app fournit avec la session ; les tests remplacent ce provider par un faux.
 final Provider<ShiftGateway> shiftGatewayProvider = Provider<ShiftGateway>(
-  (Ref ref) => ApiShiftGateway(
-    OutboxShiftTransport(
-      client: ref.watch(outboxApiClientProvider),
-      outbox: ref.watch(outboxRepositoryProvider),
-    ),
-  ),
+  (Ref ref) => ApiShiftGateway(ProviderShiftTransport(ref)),
 );
 
 /// Horloge de l'écran de service (heure de l'action sur le téléphone), remplaçable

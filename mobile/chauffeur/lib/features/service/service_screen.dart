@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import 'close_controller.dart';
+import 'close_gateway.dart';
 import 'close_screen.dart';
 import 'close_state.dart';
 import 'service_controller.dart';
@@ -77,9 +78,18 @@ class ServiceScreen extends ConsumerWidget {
           text: loadFailureText(l10n, state),
           traceId: state.traceId,
         ),
-        // Relecture seulement : jamais une nouvelle ouverture.
+        // Relecture seulement : jamais une nouvelle ouverture. « Me déconnecter » reste
+        // toujours possible : le chauffeur n'est jamais bloqué sur cet écran.
         actions: <Widget>[
           ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload),
+          ServiceButton(
+            label: l10n.serviceSignOut,
+            kind: ServiceButtonKind.secondary,
+            icon: Icons.logout,
+            onPressed: () => unawaited(
+              ref.read(driverSignOutProvider)().catchError((Object _) {}),
+            ),
+          ),
         ],
       ),
       ServicePhase.uncertain => scaffold(

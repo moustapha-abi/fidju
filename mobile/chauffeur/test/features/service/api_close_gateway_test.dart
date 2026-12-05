@@ -108,6 +108,20 @@ void main() {
       );
     });
 
+    test('200 d’un autre service : état inconnu, jamais « fermé »', () async {
+      final Map<String, Object?> other = summaryJson();
+      (other['shift']! as Map<String, Object?>)['id'] = '99999999-2222-4333-8444-555555555555';
+      transport.enqueueResult = Sent(ok(200, other));
+
+      final CloseShiftResult result = await gateway.closeShift(
+        shiftId: shiftId,
+        endOdometerKm: 12538,
+        occurredAt: at,
+      );
+
+      expect(result, isA<CloseUnknown>());
+    });
+
     test('coupure : la fermeture est gardée dans la file avec sa clé, jamais fermée', () async {
       transport.enqueueResult = const Queued(idempotencyKey: 'k-ferm');
 
@@ -188,7 +202,7 @@ void main() {
 
   group('queuedOutcomes', () {
     test('la réponse de la fermeture (même clé) devient « fermé »', () async {
-      final Future<CloseShiftResult> first = gateway.queuedOutcomes('k1').first;
+      final Future<CloseShiftResult> first = gateway.queuedOutcomes('k1', shiftId).first;
       await pumpEventQueue();
       transport.outcomeController.add(OutboxOutcome('k1', Sent(ok(200, summaryJson()))));
 
@@ -196,7 +210,7 @@ void main() {
     });
 
     test('le refus Wave de la fermeture rejouée est retenu', () async {
-      final Future<CloseShiftResult> first = gateway.queuedOutcomes('k1').first;
+      final Future<CloseShiftResult> first = gateway.queuedOutcomes('k1', shiftId).first;
       await pumpEventQueue();
       transport.outcomeController.add(
         OutboxOutcome('k1', const Rejected(ApiProblem(status: 409, code: 'WAVE_PAYMENT_PENDING'))),
@@ -206,7 +220,7 @@ void main() {
     });
 
     test('la réponse ou le refus d’une autre action (autre clé) est ignoré', () async {
-      final Future<List<CloseShiftResult>> got = gateway.queuedOutcomes('k1').take(1).toList();
+      final Future<List<CloseShiftResult>> got = gateway.queuedOutcomes('k1', shiftId).take(1).toList();
       await pumpEventQueue();
       transport.outcomeController
         ..add(OutboxOutcome('k-encaissement', const Rejected(ApiProblem(status: 422, code: 'X'))))
@@ -217,8 +231,18 @@ void main() {
       expect((received.single as CloseRefused).failure, CloseFailure.rideInProgress);
     });
 
+    test('réponse rejouée d’un autre service : état inconnu', () async {
+      final Map<String, Object?> other = summaryJson();
+      (other['shift']! as Map<String, Object?>)['id'] = '99999999-2222-4333-8444-555555555555';
+      final Future<CloseShiftResult> first = gateway.queuedOutcomes('k1', shiftId).first;
+      await pumpEventQueue();
+      transport.outcomeController.add(OutboxOutcome('k1', Sent(ok(200, other))));
+
+      expect(await first, isA<CloseUnknown>());
+    });
+
     test('réponse illisible de la fermeture : état inconnu', () async {
-      final Future<CloseShiftResult> first = gateway.queuedOutcomes('k1').first;
+      final Future<CloseShiftResult> first = gateway.queuedOutcomes('k1', shiftId).first;
       await pumpEventQueue();
       transport.outcomeController.add(OutboxOutcome('k1', Sent(ok(200, <String, Object?>{'x': 1}))));
 
@@ -234,6 +258,14 @@ void main() {
 
       expect(summary?.closed, isTrue);
       expect(transport.readPaths.single, '/api/v1/shifts/$shiftId/summary');
+    });
+
+    test('récapitulatif d’un autre service : null', () async {
+      final Map<String, Object?> other = summaryJson();
+      (other['shift']! as Map<String, Object?>)['id'] = '99999999-2222-4333-8444-555555555555';
+      transport.responses['getShiftSummary'] = ok(200, other);
+
+      expect(await gateway.readSummary(shiftId), isNull);
     });
 
     test('statut inattendu ou corps illisible : null', () async {
