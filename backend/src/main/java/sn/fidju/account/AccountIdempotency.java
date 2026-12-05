@@ -95,7 +95,7 @@ class AccountIdempotency {
     /**
      * Attente minimale d'une demande, comptée depuis {@code startedAtNanos} ({@link System#nanoTime()}), faite après la
      * transaction. Elle n'a lieu que si l'opération a été traitée jusqu'au bout : {@link #due()} est appelée par
-     * l'opération pour une réponse servie, un refus du fournisseur ou un refus propre au numéro ; pas pour un rejeu, la
+     * l'opération pour une réponse servie ou un refus propre au numéro ; pas pour un rejeu, la
      * limite par adresse ou un {@code 409}.
      */
     static final class Hold {

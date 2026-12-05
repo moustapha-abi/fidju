@@ -431,38 +431,52 @@ class OtpRequestApiIntegrationTests {
         assertThat(count("account_idempotent_requests")).isEqualTo(2);
     }
 
-    // ---------------------------------------------------------------- fournisseur SMS
+    // ---------------------------------------------------------------- fournisseur SMS (asynchrone, ADR 0076)
 
+    /**
+     * Échec du fournisseur ou refus de la politique d'envoi (liste fermée de la recette) : l'envoi est asynchrone, donc la
+     * réponse est celle d'un succès, au mot près hors l'identifiant de la demande ; la demande est enregistrée et sa
+     * réponse mémorisée comme une autre (un rejeu la renvoie sans rien envoyer de plus). Aucune réponse 5xx.
+     */
     @Test
-    void aProviderFailureAndARefusedNumberGetTheSameResponseAndLeaveNothingBehind() throws Exception {
+    void aProviderFailureAndARefusedNumberGetTheSameResponseAsASuccess() throws Exception {
+        String success = request(PASSENGER_PHONE, "fr", newKey(), "203.0.113.44")
+                .andExpect(status().isAccepted())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
         String key = newKey();
 
         sms.failNextSend(new OtpSendException());
-        String failure = request(UNKNOWN_PHONE, "fr", key, "203.0.113.44")
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.code").value("SMS_PROVIDER_ERROR"))
+        MockHttpServletResponse failure = request(UNKNOWN_PHONE, "fr", key, "203.0.113.44")
+                .andExpect(status().isAccepted())
+                .andExpect(header().doesNotExist(HttpHeaders.RETRY_AFTER))
                 .andReturn()
-                .getResponse()
-                .getContentAsString();
-        assertThat(count("otp_requests")).isZero();
-        assertThat(count("account_idempotent_requests")).isZero();
+                .getResponse();
+        assertThat(sms.failedCodes()).hasSize(1);
+        assertThat(sms.sent()).hasSize(1);
+        assertThat(count("otp_requests")).isEqualTo(2);
+        assertThat(count("account_idempotent_requests")).isEqualTo(2);
+        assertThat(withoutRequestId(failure.getContentAsString())).isEqualTo(withoutRequestId(success));
 
         // Numéro hors de la liste fermée de la recette (ADR 0062, décision 4) : même réponse, au mot près.
         sms.refuseNextAuthorization();
-        String refused = request(UNKNOWN_PHONE, "fr", key, "203.0.113.44")
-                .andExpect(status().isServiceUnavailable())
+        String refused = request(OTHER_PHONE, "fr", newKey(), "203.0.113.44")
+                .andExpect(status().isAccepted())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
-        assertThat(refused).isEqualTo(failure);
-        assertThat(count("otp_requests")).isZero();
-        assertThat(failure).doesNotContain(UNKNOWN_PHONE);
+        assertThat(withoutRequestId(refused)).isEqualTo(withoutRequestId(success));
+        assertThat(sms.sent()).hasSize(1);
+        assertThat(count("otp_requests")).isEqualTo(3);
+        assertThat(failure.getContentAsString()).doesNotContain(UNKNOWN_PHONE);
 
-        // Jamais mémorisée : la même clé est traitée de nouveau.
+        // La réponse est mémorisée : un rejeu la renvoie, sans nouvel envoi ni nouvelle demande.
         request(UNKNOWN_PHONE, "fr", key, "203.0.113.44")
                 .andExpect(status().isAccepted())
-                .andExpect(header().doesNotExist("Idempotent-Replayed"));
+                .andExpect(header().string("Idempotent-Replayed", "true"));
+        assertThat(sms.sent()).hasSize(1);
+        assertThat(count("otp_requests")).isEqualTo(3);
     }
 
     // ---------------------------------------------------------------- journaux
@@ -487,10 +501,12 @@ class OtpRequestApiIntegrationTests {
         request(DRIVER_PHONE, "fr", newKey(), address).andExpect(status().isAccepted());
         sms.failNextSend(new OtpSendException());
         String failure = request(UNKNOWN_PHONE, "fr", newKey(), address)
-                .andExpect(status().isServiceUnavailable())
+                .andExpect(status().isAccepted())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
+        // Attend la fin de l'envoi asynchrone (échoué) avant de lire les journaux.
+        assertThat(sms.failedCodes()).hasSize(1);
 
         assertThat(output.getAll())
                 .doesNotContain(PASSENGER_PHONE, DRIVER_PHONE, UNKNOWN_PHONE, "0770000602")
@@ -527,6 +543,11 @@ class OtpRequestApiIntegrationTests {
             request.setRemoteAddr(address);
             return request;
         };
+    }
+
+    /** Corps de réponse sans l'identifiant de la demande, seule valeur propre à chaque appel sous horloge figée. */
+    private static String withoutRequestId(String json) {
+        return json.replaceAll("\"otpRequestId\":\"[0-9a-f-]{36}\"", "\"otpRequestId\":\"-\"");
     }
 
     private static String fieldNames(String json) {

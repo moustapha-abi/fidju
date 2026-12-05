@@ -1,5 +1,6 @@
 package sn.fidju.account;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -7,12 +8,15 @@ import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 
-/** Contrôle de {@code min-response-time} face à l'échéance d'envoi du fournisseur SMS, sans Spring. */
+/**
+ * Contrôle de {@code min-response-time} avec le fournisseur réel, sans Spring : au moins 2 secondes (ADR 0078), une
+ * fois l'envoi asynchrone (ADR 0076). L'échéance d'envoi du fournisseur n'entre plus dans le calcul.
+ */
 class OtpResponseTimeCheckTests {
 
     private static OtpProperties properties(Duration minResponseTime) {
         return new OtpProperties(6, Duration.ofMinutes(5), 5, Duration.ofMinutes(15), 3, Duration.ofHours(1), null, 10,
-                Duration.ofHours(1), minResponseTime);
+                Duration.ofHours(1), minResponseTime, 4, 100);
     }
 
     private static MockEnvironment lafricamobile() {
@@ -20,37 +24,34 @@ class OtpResponseTimeCheckTests {
     }
 
     @Test
-    void aValueBelowTheDefaultSendTimeoutIsRefusedWithLafricamobile() {
-        assertThatThrownBy(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(5)), lafricamobile()))
+    void theMinimumIsTwoSeconds() {
+        assertThat(OtpResponseTimeCheck.MINIMUM).isEqualTo(Duration.ofSeconds(2));
+    }
+
+    @Test
+    void aValueBelowTwoSecondsIsRefusedWithLafricamobile() {
+        assertThatThrownBy(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(1)), lafricamobile()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("fidju.account.otp.min-response-time")
-                .hasMessageContaining("fidju.notification.sms.lafricamobile.read-timeout")
-                .hasMessageContaining("marge technique");
-    }
-
-    @Test
-    void aValueEqualToTheSendTimeoutWithoutTheMarginIsRefused() {
-        assertThatThrownBy(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(8)), lafricamobile()))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("PT9S");
-        assertThatThrownBy(() -> new OtpResponseTimeCheck(properties(Duration.ofMillis(8999)), lafricamobile()))
+                .hasMessageContaining("PT2S");
+        assertThatThrownBy(() -> new OtpResponseTimeCheck(properties(Duration.ofMillis(1999)), lafricamobile()))
                 .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
-    void aValueBelowAConfiguredSendTimeoutIsRefused() {
-        MockEnvironment env = lafricamobile()
-                .withProperty(OtpResponseTimeCheck.READ_TIMEOUT_PROPERTY, "12s");
-
-        assertThatThrownBy(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(12)), env))
-                .isInstanceOf(IllegalStateException.class);
-        assertThatCode(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(13)), env))
+    void twoSecondsOrMoreIsAcceptedWithLafricamobile() {
+        assertThatCode(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(2)), lafricamobile()))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(9)), lafricamobile()))
                 .doesNotThrowAnyException();
     }
 
+    /** L'ancienne règle (échéance d'envoi + 1 s) ne s'applique plus : le fournisseur n'est plus dans la requête. */
     @Test
-    void aValueAtLeastTheDefaultSendTimeoutPlusTheMarginIsAccepted() {
-        assertThatCode(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(9)), lafricamobile()))
+    void theProviderSendTimeoutNoLongerRaisesTheMinimum() {
+        MockEnvironment env = lafricamobile().withProperty("fidju.notification.sms.lafricamobile.read-timeout", "12s");
+
+        assertThatCode(() -> new OtpResponseTimeCheck(properties(Duration.ofSeconds(2)), env))
                 .doesNotThrowAnyException();
     }
 

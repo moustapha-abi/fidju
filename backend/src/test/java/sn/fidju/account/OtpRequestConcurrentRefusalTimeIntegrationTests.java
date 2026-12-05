@@ -28,11 +28,11 @@ import sn.fidju.account.security.TestTokens;
 import sn.fidju.shared.PhoneNumber;
 
 /**
- * Deux appels de même numéro mais de clés différentes (K1 puis K2), avec un fournisseur SMS lent (1,5 s simulée), un
- * délai de renvoi et un minimum de 4 s (valeur d'essai). Pendant que K1 est en cours, K2 est refusé en {@code 429
- * OTP_RESEND_TOO_SOON} : tout de suite pour un numéro du personnel (transaction de K1 déjà validée), après l'attente du
- * verrou du numéro, tenu pendant l'envoi du SMS, pour un passager. Dans les deux cas, ce refus attend le minimum depuis
- * le début de K2 : les deux rôles restent indiscernables. Le refus n'est pas mémorisé.
+ * Deux appels de même numéro mais de clés différentes (K1 puis K2), avec un fournisseur SMS lent (1,5 s simulée,
+ * envoyée en asynchrone : ADR 0076, décision 1), un délai de renvoi et un minimum de 4 s (valeur d'essai). Pendant que K1
+ * est en cours, K2 est refusé en {@code 429 OTP_RESEND_TOO_SOON}, passager ou personnel (le verrou du numéro n'est plus
+ * tenu pendant l'envoi). Dans les deux cas, ce refus attend le minimum depuis le début de K2 : les deux rôles restent
+ * indiscernables. Le refus n'est pas mémorisé.
  */
 @SpringBootTest(
         properties = {

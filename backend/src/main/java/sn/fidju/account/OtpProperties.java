@@ -22,10 +22,14 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *     globalSmsWindow}, toutes adresses et tous numéros confondus ; sans valeur par défaut (question 10 du contrat). Elle
  *     va avec {@code globalSmsWindow} : les deux ou aucune. Sans elles, la route {@code requestOtp} reste fermée
  * @param globalSmsWindow fenêtre de la limite globale de SMS (durée strictement positive)
- * @param minResponseTime durée minimale d'une demande servie ou refusée par le fournisseur SMS, pour que son temps de
- *     réponse ne dépende pas du rôle du numéro (aucun SMS n'est envoyé à un numéro de chauffeur ou du back-office) ;
- *     sans valeur par défaut, et condition d'ouverture de la route {@code requestOtp} ; avec le fournisseur
- *     LAfricaMobile, au moins son échéance d'envoi ({@link OtpResponseTimeCheck})
+ * @param minResponseTime durée minimale d'une demande servie ou refusée pour une raison propre au numéro, pour que son
+ *     temps de réponse ne dépende pas du rôle du numéro (aucun SMS n'est envoyé à un numéro de chauffeur ou du
+ *     back-office) ; sans valeur par défaut, et condition d'ouverture de la route {@code requestOtp} ; 2 s décidées par
+ *     l'ADR 0078 pour la recette, une fois l'envoi asynchrone ; avec le fournisseur LAfricaMobile, au moins 2 s
+ *     ({@link OtpResponseTimeCheck})
+ * @param sendThreads fils de l'exécuteur dédié à l'envoi des codes ({@link OtpSendDispatcher}) ; 4
+ * @param sendQueueCapacity codes en attente d'envoi au plus ; file pleine, l'envoi est abandonné, journalisé et compté
+ *     (jamais exécuté dans le fil de la requête) ; 100
  */
 @ConfigurationProperties("fidju.account.otp")
 record OtpProperties(
@@ -38,7 +42,9 @@ record OtpProperties(
         Duration resendDelay,
         Integer globalSmsLimit,
         Duration globalSmsWindow,
-        Duration minResponseTime) {
+        Duration minResponseTime,
+        @DefaultValue("4") int sendThreads,
+        @DefaultValue("100") int sendQueueCapacity) {
 
     static final String PREFIX = "fidju.account.otp.";
     static final int MIN_CODE_LENGTH = 4;
@@ -72,6 +78,14 @@ record OtpProperties(
         }
         if (minResponseTime != null) {
             requirePositive("min-response-time", minResponseTime);
+        }
+        if (sendThreads < 1) {
+            throw new IllegalArgumentException(
+                    PREFIX + "send-threads doit être strictement positif, reçu : " + sendThreads);
+        }
+        if (sendQueueCapacity < 1) {
+            throw new IllegalArgumentException(
+                    PREFIX + "send-queue-capacity doit être strictement positif, reçu : " + sendQueueCapacity);
         }
     }
 

@@ -152,14 +152,17 @@ fidju:
   # request-window 1h. resend-delay : facultatif, sans valeur par défaut (aucune valeur décidée) ; absent, aucun
   # délai minimal entre deux demandes, seule la limite par fenêtre s'applique. Détail : backend/README.md.
   account:
-    # Limite globale des SMS de code (requestOtp, question 10 du contrat) : nombre de SMS (global-sms-limit, au moins 1)
-    # par fenêtre (global-sms-window, format Spring des durées), toutes adresses et tous numéros confondus ; dépassement :
-    # 429 RATE_LIMITED avec Retry-After. Pas de valeur par défaut : à fixer par le product owner. Les deux ou aucune ; sans
+    # Limite globale des SMS de code (requestOtp) : nombre de SMS (global-sms-limit, au moins 1) par fenêtre
+    # (global-sms-window, format Spring des durées), toutes adresses et tous numéros confondus ; dépassement : 429
+    # RATE_LIMITED avec Retry-After. Valeur décidée pour la recette (ADR 0078) : 100 par 1h. Pas de valeur par défaut
+    # dans ce fichier : elle se saisit dans la configuration de l'environnement (agent devops). Les deux ou aucune ; sans
     # elles (ou sans la limite par adresse fidju.anonymous-access.request-otp, ou sans min-response-time), la route
     # requestOtp reste FERMÉE (401 UNAUTHENTICATED) et le cœur démarre avec un avertissement. min-response-time : durée
     # minimale d'une demande servie, pour que le temps de réponse ne dépende pas du rôle du numéro (aucun SMS n'est
-    # envoyé à un chauffeur ou au back-office) ; sans valeur par défaut ; avec LAfricaMobile, au moins
-    # fidju.notification.sms.lafricamobile.read-timeout + 1 s de marge technique, sinon le cœur ne démarre pas (OtpResponseTimeCheck).
+    # envoyé à un chauffeur ou au back-office) ; 2s décidées par l'ADR 0078 (envoi asynchrone, ADR 0076) ; avec
+    # LAfricaMobile, au moins 2s, sinon le cœur ne démarre pas (OtpResponseTimeCheck).
+    # send-threads et send-queue-capacity : exécuteur dédié à l'envoi asynchrone des codes (défauts 4 et 100) ; file
+    # pleine, l'envoi est abandonné, journalisé et compté, sans jamais s'exécuter dans le fil de la requête.
     otp:
       global-sms-limit: ${FIDJU_ACCOUNT_OTP_GLOBAL_SMS_LIMIT:}
       global-sms-window: ${FIDJU_ACCOUNT_OTP_GLOBAL_SMS_WINDOW:}
@@ -256,7 +259,8 @@ fidju:
       global-limit: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_LIMIT:}
       global-window: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_WINDOW:}
     # requestOtp (route publique) : limite par adresse IP seulement, rejeux compris ; la limite globale est celle des SMS
-    # (fidju.account.otp.global-sms-*). Même règle d'ouverture : sans valeur, la route reste fermée (401).
+    # (fidju.account.otp.global-sms-*). Valeur décidée pour la recette (ADR 0078) : 20 par 15m. Même règle d'ouverture :
+    # sans valeur, la route reste fermée (401).
     request-otp:
       per-ip-limit: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT:}
       per-ip-window: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW:}

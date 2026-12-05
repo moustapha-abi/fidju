@@ -24,6 +24,14 @@ class OtpPropertiesTests {
         assertThat(properties.maxRequestsPerWindow()).isEqualTo(3);
         assertThat(properties.requestWindow()).isEqualTo(Duration.ofHours(1));
         assertThat(properties.resendDelay()).isNull();
+        assertThat(properties.sendThreads()).isEqualTo(4);
+        assertThat(properties.sendQueueCapacity()).isEqualTo(100);
+    }
+
+    @Test
+    void theSendExecutorNeedsAtLeastOneThreadAndOneQueueSlot() {
+        assertRefused("send-threads", "0");
+        assertRefused("send-queue-capacity", "0");
     }
 
     @Test

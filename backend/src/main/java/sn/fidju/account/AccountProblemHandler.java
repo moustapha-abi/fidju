@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -57,28 +56,6 @@ class AccountProblemHandler {
                 ResponseEntity.status(e.code().httpStatus()).contentType(MediaType.APPLICATION_PROBLEM_JSON);
         e.retryAfterSeconds().ifPresent(seconds -> response.header(HttpHeaders.RETRY_AFTER, Long.toString(seconds)));
         return response.body(body);
-    }
-
-    /**
-     * Code non envoyé ({@code requestOtp}) : échec ou refus du fournisseur SMS, ou numéro hors de la liste fermée de la
-     * recette (ADR 0062, décision 4). Même réponse dans les deux cas, texte fixe : rien ne dit lequel s'applique, ni si
-     * le numéro est connu. Jamais mémorisée (5xx).
-     *
-     * <p>Écart au contrat 3.17.0 : {@code requestOtp} ne déclare aucune réponse {@code 5xx} et {@code ErrorCode} n'a
-     * aucun code pour cet échec ; {@code 503} et {@code SMS_PROVIDER_ERROR} sont à confirmer par l'architecte.
-     */
-    @ExceptionHandler(OtpSendException.class)
-    public ResponseEntity<Map<String, Object>> otpNotSent(OtpSendException e, HttpServletRequest request) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("type", AccountException.TYPE_BASE + "sms-provider-error");
-        body.put("title", "Envoi du SMS impossible");
-        body.put("status", HttpStatus.SERVICE_UNAVAILABLE.value());
-        body.put("detail", "Le code n'a pas pu être envoyé : réessayer plus tard.");
-        body.put("instance", request.getRequestURI());
-        body.put("code", "SMS_PROVIDER_ERROR");
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(body);
     }
 
     private static String otpTitle(OtpErrorCode code) {

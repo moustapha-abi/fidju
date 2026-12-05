@@ -2,6 +2,7 @@ package sn.fidju.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
@@ -11,11 +12,27 @@ class OtpSmsBudgetTests {
 
     private final MutableClock clock = new MutableClock(Instant.parse("2026-12-01T08:00:00Z"));
 
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
     private OtpSmsBudget budget(Integer limit, Duration window) {
         return new OtpSmsBudget(
                 new OtpProperties(6, Duration.ofMinutes(5), 5, Duration.ofMinutes(15), 3, Duration.ofHours(1), null,
-                        limit, window, null),
-                clock);
+                        limit, window, null, 4, 100),
+                clock,
+                meters);
+    }
+
+    /** N3 : chaque refus de la limite globale est compté ; une demande admise ne l'est pas. */
+    @Test
+    void countsEveryRefusalInTheGlobalLimitReachedMetric() {
+        OtpSmsBudget budget = budget(1, Duration.ofMinutes(10));
+
+        assertThat(budget.tryAcquire()).isEmpty();
+        assertThat(meters.counter(OtpSmsBudget.METER_REACHED).count()).isZero();
+        assertThat(budget.tryAcquire()).isPresent();
+        assertThat(budget.tryAcquire()).isPresent();
+
+        assertThat(meters.counter(OtpSmsBudget.METER_REACHED).count()).isEqualTo(2.0);
     }
 
     @Test

@@ -27,9 +27,10 @@ import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
 /**
- * Deux appels simultanés de même numéro et de même clé, avec un fournisseur SMS lent (300 ms simulées) et un minimum de
- * 3 s (valeur d'essai) : pendant tout le délai minimal, le second appel reçoit le même {@code 409
- * IDEMPOTENCY_REQUEST_IN_PROGRESS} que le numéro soit celui d'un passager (SMS envoyé) ou d'un chauffeur (aucun SMS),
+ * Deux appels simultanés de même numéro et de même clé, avec un fournisseur SMS lent (300 ms simulées, envoyées en
+ * asynchrone : ADR 0076, décision 1) et un minimum de 3 s (valeur d'essai) : pendant tout le délai minimal, le second
+ * appel reçoit le même {@code 409 IDEMPOTENCY_REQUEST_IN_PROGRESS} que le numéro soit celui d'un passager (SMS envoyé)
+ * ou d'un chauffeur (aucun SMS),
  * alors que la transaction du premier appel est déjà validée et le verrou libéré (l'attente se fait hors transaction,
  * sous un marqueur en mémoire). Après coup, la réponse mémorisée est rejouée.
  */

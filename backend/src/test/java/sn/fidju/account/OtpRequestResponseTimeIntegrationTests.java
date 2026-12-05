@@ -21,9 +21,9 @@ import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
 /**
- * Temps de réponse de {@code requestOtp} avec un fournisseur SMS lent (250 ms simulées) et un minimum de 500 ms (valeurs
- * d'essai) : un numéro de passager (SMS envoyé, lent) et un numéro de chauffeur ou du back-office (aucun SMS) durent
- * tous deux au moins le minimum, et leur écart reste borné.
+ * Temps de réponse de {@code requestOtp} avec un fournisseur SMS lent (250 ms simulées, envoyées en asynchrone : ADR 0076,
+ * décision 1) et un minimum de 500 ms (valeurs d'essai) : un numéro de passager (SMS envoyé, lent) et un numéro de
+ * chauffeur ou du back-office (aucun SMS) durent tous deux au moins le minimum, et leur écart reste borné.
  */
 @SpringBootTest(
         properties = {
