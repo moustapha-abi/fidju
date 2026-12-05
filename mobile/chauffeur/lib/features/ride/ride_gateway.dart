@@ -42,6 +42,17 @@ final class RideActionUnknown extends RideActionResult {
   const RideActionUnknown();
 }
 
+/// Action de la course restée dans la file du téléphone (enregistrée, pas encore
+/// acceptée par le cœur), retrouvée à la réouverture de l'écran.
+class PendingRideAction {
+  const PendingRideAction({required this.action, required this.idempotencyKey});
+
+  final RideAction action;
+
+  /// Clé de l'action gardée : seul son résultat concerne l'attente.
+  final String idempotencyKey;
+}
+
 /// Accès des écrans de course au cœur. Remplaçable en test ([rideGatewayProvider]).
 abstract interface class RideGateway {
   /// Lit la course (`getRide`). Lève [NetworkUnavailable] sans réseau,
@@ -56,6 +67,11 @@ abstract interface class RideGateway {
     RideAction action, {
     required DateTime occurredAt,
   });
+
+  /// Action « Je suis arrivé » ou « Démarrer la course » de la course [rideId]
+  /// encore en attente dans la file du téléphone, `null` s'il n'y en a pas (ou
+  /// sans session). Ne regarde que les chemins de CETTE course.
+  Future<PendingRideAction?> pendingAction(String rideId);
 
   /// Résultat de l'action restée en file sous [idempotencyKey], rendu quand le
   /// cœur répond (retour du réseau). Le résultat d'une autre action est ignoré.
@@ -87,6 +103,10 @@ abstract interface class RideTransport {
 
   /// Résultats définitifs des actions de la file.
   Stream<OutboxOutcome> get outcomes;
+
+  /// Clé de l'action en attente de [operation] au chemin concret [path] pour
+  /// l'utilisateur courant, `null` s'il n'y en a pas.
+  Future<String?> pendingKey(ApiOperation operation, {required String path});
 }
 
 /// [RideTransport] du socle : client d'API de la session et file locale.
@@ -109,6 +129,10 @@ class OutboxRideTransport implements RideTransport {
 
   @override
   Stream<OutboxOutcome> get outcomes => outbox.outcomes;
+
+  @override
+  Future<String?> pendingKey(ApiOperation operation, {required String path}) =>
+      outbox.pendingKeyFor(operation, path: path);
 }
 
 /// Codes d'erreur des transitions et de la lecture rangés pour l'interface. Un
@@ -195,6 +219,16 @@ class ApiRideGateway implements RideGateway {
   RideActionResult _done(ApiResponse response) {
     final DriverRide? ride = DriverRide.tryParse(response.json);
     return ride == null ? const RideActionUnknown() : RideActionDone(ride);
+  }
+
+  @override
+  Future<PendingRideAction?> pendingAction(String rideId) async {
+    for (final RideAction action in RideAction.values) {
+      final ApiOperation operation = operationFor(action);
+      final String? key = await _transport.pendingKey(operation, path: pathFor(operation, rideId));
+      if (key != null) return PendingRideAction(action: action, idempotencyKey: key);
+    }
+    return null;
   }
 
   @override

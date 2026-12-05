@@ -67,6 +67,16 @@ class FakeRideTransport implements RideTransport {
 
   @override
   Stream<OutboxOutcome> get outcomes => outcomeController.stream;
+
+  /// Actions en attente de la file, par chemin concret.
+  final Map<String, String> pendingKeys = <String, String>{};
+  final List<(ApiOperation, String)> pendingAsked = <(ApiOperation, String)>[];
+
+  @override
+  Future<String?> pendingKey(ApiOperation operation, {required String path}) async {
+    pendingAsked.add((operation, path));
+    return pendingKeys['${operation.method} $path'];
+  }
 }
 
 void main() {
@@ -249,6 +259,40 @@ void main() {
       );
 
       expect((result as RideActionRefused).failure, RideFailure.sessionRequired);
+    });
+  });
+
+  group('pendingAction', () {
+    final String arrivePath = '/api/v1/rides/$demoRideId/arrive';
+    final String startPath = '/api/v1/rides/$demoRideId/start';
+
+    test('aucune action en attente de cette course : null', () async {
+      expect(await gateway.pendingAction(demoRideId), isNull);
+      expect(transport.pendingAsked.map(((ApiOperation, String) e) => e.$2), <String>[arrivePath, startPath]);
+    });
+
+    test('arrivée en attente : action et clé rendues', () async {
+      transport.pendingKeys['POST $arrivePath'] = 'k-arrive';
+
+      final PendingRideAction? pending = await gateway.pendingAction(demoRideId);
+
+      expect(pending!.action, RideAction.arrive);
+      expect(pending.idempotencyKey, 'k-arrive');
+    });
+
+    test('départ en attente : action et clé rendues', () async {
+      transport.pendingKeys['POST $startPath'] = 'k-start';
+
+      final PendingRideAction? pending = await gateway.pendingAction(demoRideId);
+
+      expect(pending!.action, RideAction.start);
+      expect(pending.idempotencyKey, 'k-start');
+    });
+
+    test('l’action d’une autre course n’est jamais rendue', () async {
+      transport.pendingKeys['POST /api/v1/rides/autre-course/arrive'] = 'k-autre';
+
+      expect(await gateway.pendingAction(demoRideId), isNull);
     });
   });
 

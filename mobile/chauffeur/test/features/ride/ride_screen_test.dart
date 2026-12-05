@@ -300,4 +300,38 @@ void main() {
       expect(find.textContaining(demoRideId), findsNothing);
     });
   });
+
+  group('écran rouvert avec une action en file', () {
+    testWidgets('« enregistrée sur le téléphone », aucun bouton d’action, résultat tardif appliqué', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway()
+        ..pending = const PendingRideAction(action: RideAction.arrive, idempotencyKey: 'k1');
+      await pumpRide(tester, gateway);
+
+      expect(find.text(fr.rideQueuedArriveTitle), findsOneWidget);
+      expect(find.text(fr.rideStatusToPassenger), findsOneWidget);
+      expect(button(fr.rideArrive), findsNothing);
+      expect(button(fr.rideStart), findsNothing);
+      expect(button(fr.rideRefresh), findsOneWidget);
+
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 4)));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideStatusOnSite), findsOneWidget);
+      expect(button(fr.rideStart), findsOneWidget);
+    });
+
+    testWidgets('lecture refusée par le cœur pendant l’attente : l’attente reste, avec l’indication', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway()
+        ..pending = const PendingRideAction(action: RideAction.arrive, idempotencyKey: 'k1');
+      await pumpRide(tester, gateway);
+      gateway.loadError = const ApiProblem(status: 503);
+
+      await tester.tap(button(fr.rideRefresh));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideQueuedArriveTitle), findsOneWidget);
+      expect(find.textContaining(fr.rideFailureRefused), findsOneWidget);
+      expect(button(fr.rideArrive), findsNothing);
+    });
+  });
 }

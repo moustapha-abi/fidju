@@ -22,6 +22,9 @@ class RideController extends Notifier<RideState> {
   /// Suit le résultat de l'action restée en file, et d'elle seule.
   StreamSubscription<RideActionResult>? _queuedWatch;
 
+  /// Clé de l'action suivie par [_queuedWatch], `null` sans attente suivie.
+  String? _queuedKey;
+
   /// Change à chaque ouverture : une réponse arrivée après un changement de course
   /// est ignorée.
   int _generation = 0;
@@ -38,10 +41,27 @@ class RideController extends Notifier<RideState> {
   bool _current(int generation) => ref.mounted && generation == _generation;
 
   /// Ouvre le suivi de la course [rideId] et la lit.
+  ///
+  /// Une arrivée ou un départ de cette course encore dans la file du téléphone
+  /// (écran recréé, application relancée) est retrouvé AVANT la lecture : son
+  /// résultat est suivi par sa clé et les boutons ne sont pas réactivés, la
+  /// phase passe à « en file » dès que la course est lue au même statut.
   Future<void> open(String rideId) async {
     final int generation = ++_generation;
     _stopWatching();
     state = RideState(rideId: rideId);
+    PendingRideAction? pending;
+    try {
+      pending = await _gateway.pendingAction(rideId);
+    } on Object {
+      // File illisible : on ouvre comme sans attente connue.
+      pending = null;
+    }
+    if (!_current(generation)) return;
+    if (pending != null) {
+      state = RideState(rideId: rideId, action: pending.action);
+      _watch(pending.idempotencyKey);
+    }
     await _load(generation);
   }
 
@@ -53,10 +73,16 @@ class RideController extends Notifier<RideState> {
     if (rideId == null) return;
     final int generation = _generation;
     if (state.ride == null || state.phase == RidePhase.loadFailed) {
-      state = RideState(rideId: rideId);
+      // Une action en file n'est jamais effacée : sa clé reste suivie et son
+      // action reste notée, la course relue la remettra « en file ».
+      state = RideState(rideId: rideId, action: _queuedKey == null ? null : state.action);
     }
     await _load(generation);
   }
+
+  /// Une action attend une réponse (envoi ou file) : un échec de lecture ne
+  /// l'efface pas.
+  bool get _waiting => state.phase == RidePhase.queued || state.phase == RidePhase.sending;
 
   Future<void> _load(int generation) async {
     final String? rideId = state.rideId;
@@ -73,14 +99,19 @@ class RideController extends Notifier<RideState> {
           : state.copyWith(offline: true);
     } on ApiProblem catch (problem) {
       if (!_current(generation)) return;
+      // Pendant l'attente d'une action, l'échec de lecture n'est qu'une
+      // indication : phase, course connue et suivi de la clé restent.
       state = state.copyWith(
-        phase: RidePhase.loadFailed,
+        phase: _waiting ? null : RidePhase.loadFailed,
         failure: rideFailureFromProblem(problem),
         traceId: problem.traceId,
       );
     } on Object {
       if (!_current(generation)) return;
-      state = state.copyWith(phase: RidePhase.loadFailed, failure: RideFailure.unexpected);
+      state = state.copyWith(
+        phase: _waiting ? null : RidePhase.loadFailed,
+        failure: RideFailure.unexpected,
+      );
     }
   }
 
@@ -108,8 +139,13 @@ class RideController extends Notifier<RideState> {
   }
 
   /// Une réponse est arrivée : le bandeau « Hors réseau » se retire.
+  /// Pendant une attente, l'indication d'un échec de lecture précédent se retire
+  /// aussi : la lecture vient de réussir.
   void _liftOffline() {
-    if (state.offline) state = state.copyWith(offline: false);
+    final bool staleReadFailure = _waiting && state.failure != null;
+    if (state.offline || staleReadFailure) {
+      state = state.copyWith(offline: false, clearFailure: staleReadFailure);
+    }
   }
 
   /// Course relue : elle remplace l'état, sauf si elle est plus ancienne ou égale à
@@ -137,8 +173,13 @@ class RideController extends Notifier<RideState> {
       case _Order.newer:
         break;
     }
-    if (state.phase == RidePhase.queued && known != null && known.status == ride.status) {
-      state = state.copyWith(ride: ride, offline: false);
+    // L'action en file n'a rien changé au statut : l'attente reste affichée, que
+    // l'écran l'ait lancée (phase en file) ou retrouvée à l'ouverture (clé suivie).
+    final RideAction? waitingAction = state.action;
+    if ((state.phase == RidePhase.queued || _queuedKey != null) &&
+        waitingAction != null &&
+        ride.status == _statusBefore(waitingAction)) {
+      state = state.copyWith(phase: RidePhase.queued, ride: ride, offline: false, clearFailure: true);
       return;
     }
     _stopWatching();
@@ -180,10 +221,26 @@ class RideController extends Notifier<RideState> {
     _apply(result);
   }
 
+  /// Statut de la course avant que [action] soit acceptée par le cœur.
+  static RideStatus _statusBefore(RideAction action) => switch (action) {
+    RideAction.arrive => RideStatus.accepted,
+    RideAction.start => RideStatus.onSite,
+  };
+
   void _onQueuedOutcome(RideActionResult result) {
+    // Action retrouvée à l'ouverture, course pas encore lue : seul un résultat
+    // qui porte la course peut être appliqué.
+    final bool unread = state.ride == null && _queuedKey != null;
     // Seule une action restée en file attend un résultat tardif.
-    if (state.phase != RidePhase.queued) return;
+    if (state.phase != RidePhase.queued && !unread) return;
     _stopWatching();
+    if (unread && result is! RideActionDone) {
+      // Sans course connue, un refus ou un état inconnu ne peut pas s'afficher :
+      // la course est relue, c'est elle qui tranche.
+      state = RideState(rideId: state.rideId);
+      unawaited(_load(_generation));
+      return;
+    }
     _apply(result);
   }
 
@@ -209,12 +266,14 @@ class RideController extends Notifier<RideState> {
   void _watch(String? idempotencyKey) {
     _stopWatching();
     if (idempotencyKey == null) return;
+    _queuedKey = idempotencyKey;
     _queuedWatch = _gateway.queuedOutcomes(idempotencyKey).listen(_onQueuedOutcome);
   }
 
   void _stopWatching() {
     unawaited(_queuedWatch?.cancel());
     _queuedWatch = null;
+    _queuedKey = null;
   }
 }
 

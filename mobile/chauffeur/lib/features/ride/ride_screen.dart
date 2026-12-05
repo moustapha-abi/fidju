@@ -120,7 +120,12 @@ class _RideScreenState extends ConsumerState<RideScreen> {
                 icon: Icons.schedule,
                 title: action == RideAction.start ? l10n.rideQueuedStartTitle : l10n.rideQueuedArriveTitle,
                 text: action == RideAction.start ? l10n.rideQueuedStartText : l10n.rideQueuedArriveText,
-                extra: l10n.rideQueuedKeepOn,
+                // Une lecture qui a échoué pendant l'attente n'est qu'une indication :
+                // l'attente, elle, reste affichée.
+                extra: state.failure == null
+                    ? l10n.rideQueuedKeepOn
+                    : '${failureText(l10n, state.failure)}\n${l10n.rideQueuedKeepOn}',
+                traceId: state.traceId,
               ),
             ],
           ),

@@ -90,6 +90,18 @@ class FakeRideGateway implements RideGateway {
     );
   }
 
+  /// Action de cette course restée dans la file du téléphone (écran recréé).
+  PendingRideAction? pending;
+
+  /// Exception levée par [pendingAction] (file illisible).
+  Object? pendingError;
+
+  @override
+  Future<PendingRideAction?> pendingAction(String rideId) async {
+    if (pendingError != null) throw pendingError!;
+    return pending;
+  }
+
   @override
   Stream<RideActionResult> queuedOutcomes(String idempotencyKey) => queued.stream
       .where(((String, RideActionResult) e) => e.$1 == idempotencyKey)
