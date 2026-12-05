@@ -2,19 +2,44 @@ import { Ride, RIDE_STATUSES, RideStatus } from '../../api/ride.models';
 import { RealtimeEnvelope } from '../../realtime/realtime.service';
 
 /**
- * Types de `/topic/fleet/rides` et de `/topic/rides/{rideId}/status` qui portent l'état complet
- * d'une course (`data.ride`) et sa `revision` (`docs/api/websocket.md`, sections 2, 3.2 et 3.4).
- * `RIDE_UPDATED` se fusionne comme `RIDE_STATUS_CHANGED`. Les autres types (`PAYMENT_*`, pas
- * encore publiés sur la destination d'une course) sont ignorés.
+ * Types de `/topic/fleet/rides` qui portent l'état complet d'une course (`data.ride`) et sa
+ * `revision` et que les listes appliquent (`docs/api/websocket.md`, sections 2 et 3.2).
+ * `RIDE_UPDATED` se fusionne comme `RIDE_STATUS_CHANGED`. `PAYMENT_TIMEOUT` n'est pas appliqué aux
+ * listes : il ne modifie pas la course (« Courses non payées » le lit à part, `unpaid-feed.ts`).
  */
 const RIDE_STATE_TYPES = new Set(['RIDE_STATUS_CHANGED', 'RIDE_UPDATED']);
+
+/**
+ * Types de `/topic/rides/{rideId}/status` qui portent l'état complet de la course (section 3.4) :
+ * les deux précédents et les quatre messages du cycle du paiement, tous fusionnés par la règle 3
+ * de la section 2.
+ */
+const RIDE_TOPIC_STATE_TYPES = new Set([
+  ...RIDE_STATE_TYPES,
+  'PAYMENT_AWAITED',
+  'PAYMENT_STATUS_CHANGED',
+  'PAYMENT_TIMEOUT',
+  'PAYMENT_RECEIVED',
+]);
 
 /**
  * Course portée par un message de `/topic/fleet/rides`, ou `null` : type sans état de course,
  * contenu incomplet, ou `data.revision` / `data.rideId` qui ne correspondent pas à `data.ride`.
  */
 export function rideFromFleetMessage(message: RealtimeEnvelope): Ride | null {
-  if (!RIDE_STATE_TYPES.has(message.type)) {
+  return rideFromTypes(message, RIDE_STATE_TYPES);
+}
+
+/**
+ * Course portée par un message de `/topic/rides/{rideId}/status`, ou `null` : mêmes contrôles que
+ * `rideFromFleetMessage`, avec en plus les messages `PAYMENT_*` qui portent `data.ride`.
+ */
+export function rideFromRideMessage(message: RealtimeEnvelope): Ride | null {
+  return rideFromTypes(message, RIDE_TOPIC_STATE_TYPES);
+}
+
+function rideFromTypes(message: RealtimeEnvelope, types: ReadonlySet<string>): Ride | null {
+  if (!types.has(message.type)) {
     return null;
   }
   const { ride, revision, rideId } = message.data;

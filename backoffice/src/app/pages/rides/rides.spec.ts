@@ -675,7 +675,7 @@ describe('Courses : liste', () => {
         `Relecture toutes les ${RIDES_REFRESH_SECONDS}${NBSP}s`,
       );
       expect(typed(mode?.querySelector('.mode-badge + span'))).toBe(
-        `Le direct est indisponible${NBSP}: la liste est relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
+        `Le direct est indisponible${NBSP}: «${NBSP}Actualiser${NBSP}» relit la liste à tout moment. La relecture automatique s'arrête pendant qu'un volet est ouvert ou que plusieurs pages sont affichées.`,
       );
     });
 
@@ -1785,7 +1785,7 @@ describe('Courses : liste', () => {
       expect(pending?.querySelector('.mode-badge')?.classList).toContain('mode-pending');
       expect(pending?.querySelector('.mode-fallback')).toBeNull();
       expect(modeText()).toBe(
-        `Connexion au direct… Le direct est indisponible${NBSP}: la liste est relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
+        `Connexion au direct… «${NBSP}Actualiser${NBSP}» relit la liste à tout moment.`,
       );
 
       // Premier mode établi à l'ouverture de la page : déjà dit par l'introduction, pas annoncé.
@@ -1794,7 +1794,7 @@ describe('Courses : liste', () => {
         'live',
       );
       expect(modeText()).toBe(
-        `En direct Chaque changement de course s'affiche dès qu'il a lieu. «${NBSP}Actualiser${NBSP}» relit la liste à tout moment. Si la connexion est coupée, la liste est relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes.`,
+        `En direct Chaque changement de course s'affiche dès qu'il a lieu. «${NBSP}Actualiser${NBSP}» relit la liste à tout moment.`,
       );
       expect(await modeAnnounced()).toBe('');
 

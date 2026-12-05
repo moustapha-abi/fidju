@@ -1,8 +1,9 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { EMPTY, expand, Observable, reduce } from 'rxjs';
+import { EMPTY, expand, map, Observable, reduce } from 'rxjs';
 
-import { API_BASE, toParams } from './http-options';
+import { API_BASE, idempotencyHeaders, toParams } from './http-options';
+import { TrackingSettings, TrackingSettingsSaved } from './tracking-settings.models';
 import { VehicleLiveStatus, VehicleLiveStatusPage } from './tracking.models';
 
 export interface VehicleLiveStatusQuery {
@@ -18,7 +19,8 @@ export const VEHICLE_LIVE_STATUS_PAGE_SIZE = 100;
 /**
  * Client de l'état en direct des véhicules (tag `tracking` de `docs/api/openapi.yaml`,
  * L1-TRK-01). Rôles (`x-roles`) de `listLatestVehiclePositions` : OPERATOR, FLEET_MANAGER,
- * SUPPORT, ADMIN.
+ * SUPPORT, ADMIN ; de `getTrackingSettings` : FLEET_MANAGER et ADMIN ; de
+ * `updateTrackingSettings` : ADMIN seul.
  */
 @Injectable({ providedIn: 'root' })
 export class TrackingApi {
@@ -53,5 +55,36 @@ export class TrackingApi {
       }),
       reduce((items, page) => [...items, ...page.items], [] as VehicleLiveStatus[]),
     );
+  }
+
+  /**
+   * `getTrackingSettings` : paramètres en vigueur. Jamais saisis : `404 TRACKING_SETTINGS_NOT_SET`
+   * (le contrat ne fixe aucune valeur par défaut).
+   */
+  getTrackingSettings(): Observable<TrackingSettings> {
+    return this.http.get<TrackingSettings>(`${API_BASE}/admin/tracking/settings`);
+  }
+
+  /**
+   * `updateTrackingSettings` : les cinq valeurs ensemble, qui remplacent l'ensemble des
+   * paramètres. `Idempotency-Key` facultatif dans le contrat, toujours envoyé par l'écran.
+   * Refus : `400 VALIDATION_ERROR`, `422 IDEMPOTENCY_KEY_REUSED`,
+   * `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`.
+   */
+  updateTrackingSettings(
+    body: TrackingSettings,
+    idempotencyKey?: string,
+  ): Observable<TrackingSettingsSaved> {
+    return this.http
+      .put<TrackingSettings>(`${API_BASE}/admin/tracking/settings`, body, {
+        headers: idempotencyHeaders(idempotencyKey),
+        observe: 'response',
+      })
+      .pipe(
+        map((response) => ({
+          settings: response.body as TrackingSettings,
+          replayed: response.headers.get('Idempotent-Replayed') === 'true',
+        })),
+      );
   }
 }

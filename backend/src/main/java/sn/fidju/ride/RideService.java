@@ -31,6 +31,7 @@ import sn.fidju.pricing.EstimateCheck;
 import sn.fidju.pricing.FareService;
 import sn.fidju.pricing.PriceEstimates;
 import sn.fidju.ride.RideRepository.NewRideEvent;
+import sn.fidju.ride.RideViews.DriverSummary;
 import sn.fidju.ride.RideViews.RideEventPage;
 import sn.fidju.ride.RideViews.RideEventView;
 import sn.fidju.ride.RideViews.RidePage;
@@ -119,6 +120,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     private final RideRealtimeMessages realtime;
     private final ObjectMapper mapper;
     private final MobilePaymentTimeouts mobilePaymentTimeouts;
+    private final RideDrivers drivers;
 
     RideService(
             RideRepository rides,
@@ -133,7 +135,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             ApplicationEventPublisher events,
             RideRealtimeMessages realtime,
             ObjectMapper mapper,
-            MobilePaymentTimeouts mobilePaymentTimeouts) {
+            MobilePaymentTimeouts mobilePaymentTimeouts,
+            RideDrivers drivers) {
         this.rides = rides;
         this.shifts = shifts;
         this.availability = availability;
@@ -147,6 +150,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         this.realtime = realtime;
         this.mapper = mapper;
         this.mobilePaymentTimeouts = mobilePaymentTimeouts;
+        this.drivers = drivers;
     }
 
     /**
@@ -436,9 +440,12 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      * sans délai saisi, l'échéance reste {@code null} et la première saisie ne la pose pas après coup. Course en
      * espèces ou à montant dû nul : pas d'échéance. Elle est écrite avec la transition et ne change plus.
      *
-     * <p>Hors de cette partie (questions 58 et 59 ouvertes) : message {@code PAYMENT_AWAITED}, paiement mobile et refus
-     * de fermeture du service ({@code WAVE_PAYMENT_PENDING}). Pas encore : messages WebSocket, push et SMS (l'événement suffit à leurs futurs
-     * consommateurs). Aucune règle de distance, de durée ni de zone pour la destination : ni le contrat ni le dossier
+     * <p>Message {@code PAYMENT_AWAITED} ({@link RideRealtimeMessages#paymentAwaited}) : publié après le {@code
+     * RIDE_STATUS_CHANGED} vers {@code TERMINEE}, pour toute course dont le montant dû n'est pas nul (espèces
+     * comprises) ; aucun message de paiement quand la course passe aussitôt à {@code PAYEE}.
+     *
+     * <p>Hors de cette partie (questions 58 et 59 ouvertes) : paiement mobile et refus de fermeture du service
+     * ({@code WAVE_PAYMENT_PENDING}). Pas encore : push et SMS (l'événement suffit à leurs futurs consommateurs). Aucune règle de distance, de durée ni de zone pour la destination : ni le contrat ni le dossier
      * n'en fixent pour la fin de course.
      *
      * <p>Minimisation : la position facultative du corps n'a ni colonne ni journal ; la destination n'est jamais
@@ -476,6 +483,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
                 completed.version(),
                 completed.revision());
         if (!RideRules.isSettledAtCompletion(completed)) {
+            // Après le RIDE_STATUS_CHANGED vers TERMINEE (recordTransition), même révision (websocket.md, 3.4).
+            realtime.paymentAwaited(completed);
             return view(completed, reader, new HashMap<>());
         }
 
@@ -724,8 +733,9 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      * l'heure du geste sur la tablette ; événement {@link RideStatusChanged} publié. Une course inconnue ou qui n'est pas
      * {@code TERMINEE} n'est pas modifiée.
      *
-     * <p>Hors de cette partie : messages WebSocket ({@code PAYMENT_RECEIVED}, {@code RIDE_STATUS_CHANGED}), qui
-     * n'existent encore pour aucune transition ; l'événement suffit à leurs futurs émetteurs.
+     * <p>Messages WebSocket, envoyés après validation de la transaction : {@code PAYMENT_RECEIVED} ({@link
+     * RideRealtimeMessages#paymentReceived}), puis {@code RIDE_STATUS_CHANGED} vers {@code PAYEE}, à la même révision
+     * de course. Une course qui n'est pas {@code TERMINEE} n'en émet aucun.
      */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -743,6 +753,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         Instant now = now();
         StoredRide paid = finished.paid(payment.paymentId(), payment.amountXof(), now);
         rides.updateStatus(finished, paid);
+        // PAYMENT_RECEIVED avant RIDE_STATUS_CHANGED vers PAYEE, même révision de course (websocket.md, section 3.4).
+        realtime.paymentReceived(paid, payment.message());
         RideStatusChanged.Actor actor = payment.recordedByDriverId() == null
                 ? null
                 : new RideStatusChanged.Actor(payment.recordedByDriverId(), Role.DRIVER);
@@ -770,9 +782,10 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         boolean more = found.size() > size;
         List<StoredRide> served = more ? found.subList(0, size) : found;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();
+        Map<UUID, Optional<DriverSummary>> driverCache = new HashMap<>();
         List<RideView> items = new ArrayList<>(served.size());
         for (StoredRide ride : served) {
-            items.add(view(ride, reader, vehicles));
+            items.add(view(ride, reader, vehicles, driverCache));
         }
         String next = null;
         if (more) {
@@ -923,9 +936,10 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         boolean more = found.size() > size;
         List<StoredRide> served = more ? found.subList(0, size) : found;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();
+        Map<UUID, Optional<DriverSummary>> driverCache = new HashMap<>();
         List<RideView> items = new ArrayList<>(served.size());
         for (StoredRide ride : served) {
-            items.add(view(ride, reader, vehicles));
+            items.add(view(ride, reader, vehicles, driverCache));
         }
         String next = null;
         if (more) {
@@ -1000,11 +1014,19 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     }
 
     private RideView view(StoredRide ride, RideReader reader, Map<UUID, VehicleSummary> vehicles) {
+        return view(ride, reader, vehicles, new HashMap<>());
+    }
+
+    private RideView view(
+            StoredRide ride,
+            RideReader reader,
+            Map<UUID, VehicleSummary> vehicles,
+            Map<UUID, Optional<DriverSummary>> driverCache) {
         // Le véhicule existe toujours : clé étrangère rides_vehicle_fk, et la flotte ne supprime aucun véhicule.
         VehicleSummary vehicle = ride.vehicleId() == null
                 ? null
                 : vehicles.computeIfAbsent(ride.vehicleId(), id -> VehicleSummary.of(fleet.getVehicle(id)));
-        return RideView.of(ride, vehicle, reader);
+        return RideView.of(ride, vehicle, drivers.of(ride, reader, driverCache), reader);
     }
 
     private Instant now() {

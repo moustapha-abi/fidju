@@ -26,8 +26,11 @@ public interface RidePaymentUpdates {
      * Enregistre un paiement réussi sur la course : si elle est {@code TERMINEE}, elle passe à {@code PAYEE}, son prix
      * final prend le montant payé, son dernier paiement et l'heure du paiement sont fixés ; {@code version} et
      * {@code revision} avancent de 1 ; la transition est écrite dans le journal des événements de course avec son auteur
-     * et publiée ({@link RideStatusChanged}). Une course qui n'est pas {@code TERMINEE} ne change pas. Exige une
-     * transaction en cours.
+     * et publiée ({@link RideStatusChanged}). Quand la course passe à {@code PAYEE}, le message {@code PAYMENT_RECEIVED}
+     * du statut de la course ({@code docs/api/websocket.md}, section 3.4) est préparé avec {@link
+     * SucceededPayment#message()}, avant le {@code RIDE_STATUS_CHANGED} vers {@code PAYEE}, à la même révision de
+     * course ; il part après validation de la transaction. Une course qui n'est pas {@code TERMINEE} ne change pas et
+     * n'émet rien (confirmation tardive sur une course déjà {@code PAYEE}). Exige une transaction en cours.
      *
      * @return vrai si la course est passée à {@code PAYEE}
      */
@@ -67,13 +70,102 @@ public interface RidePaymentUpdates {
      *     {@code null} pour une action du système (notification d'un fournisseur, à venir)
      * @param occurredAt heure du geste sur l'appareil, si l'action a été mise en file ; information seulement, jamais un
      *     motif de refus (ADR 0015, point 6)
+     * @param message le paiement dans sa forme du sujet de la course, dont le module Courses construit {@code
+     *     data.payment} de {@code PAYMENT_RECEIVED} ({@code evenements-modules.md}, section 3.6)
      */
-    record SucceededPayment(UUID paymentId, long amountXof, UUID recordedByDriverId, Instant occurredAt) {
+    record SucceededPayment(
+            UUID paymentId, long amountXof, UUID recordedByDriverId, Instant occurredAt, PaymentMessage message) {
 
         public SucceededPayment {
             Objects.requireNonNull(paymentId, "paymentId");
+            Objects.requireNonNull(message, "message");
             if (amountXof < 0) {
                 throw new IllegalArgumentException("Montant payé négatif.");
+            }
+        }
+
+        /** Identifiant, montant et message restreint seulement. */
+        @Override
+        public String toString() {
+            return "SucceededPayment[paymentId=" + paymentId + ", amountXof=" + amountXof + ", message=" + message + "]";
+        }
+    }
+
+    /**
+     * Objet {@code Payment} du contrat ({@code data.payment} de {@code PAYMENT_RECEIVED}), tel que le module {@code
+     * payment} le donne au sujet de la course : jamais de motif d'écart ({@code discrepancyReason}) ni de lien de
+     * paiement ({@code checkoutUrl}), quel que soit l'abonné (arbitrage du 6 novembre 2026, question 40). Les clés
+     * nulles sont écrites.
+     *
+     * @param method {@code CASH}, {@code WAVE} ou {@code ORANGE_MONEY}
+     * @param status statut du contrat ({@code SUCCEEDED})
+     * @param revision révision propre au paiement
+     * @param recordedBy auteur de l'encaissement, {@code null} pour une action du système
+     */
+    record PaymentMessage(
+            UUID id,
+            UUID rideId,
+            String method,
+            String status,
+            long revision,
+            long amountXof,
+            Long announcedPriceXof,
+            Long amountDueXof,
+            long refundedAmountXof,
+            long pendingRefundAmountXof,
+            String providerReference,
+            Instant expiresAt,
+            String failureReason,
+            Author recordedBy,
+            Instant createdAt,
+            Instant completedAt) {
+
+        public PaymentMessage {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(rideId, "rideId");
+        }
+
+        /**
+         * Le même paiement vu par le passager de la course : l'identifiant du compte de l'auteur de l'encaissement (le
+         * chauffeur) en est retiré, le rôle reste ; même minimisation que le journal des événements de la course,
+         * dont le passager ne reçoit aucun identifiant de compte auteur ({@code RideReader#seesActorAccounts}).
+         */
+        PaymentMessage forPassenger() {
+            return recordedBy == null
+                    ? this
+                    : new PaymentMessage(
+                            id,
+                            rideId,
+                            method,
+                            status,
+                            revision,
+                            amountXof,
+                            announcedPriceXof,
+                            amountDueXof,
+                            refundedAmountXof,
+                            pendingRefundAmountXof,
+                            providerReference,
+                            expiresAt,
+                            failureReason,
+                            new Author(null, recordedBy.role(), recordedBy.displayName()),
+                            createdAt,
+                            completedAt);
+        }
+
+        /** Identifiants, méthode, statut, révision et montant seulement : ni référence fournisseur, ni auteur. */
+        @Override
+        public String toString() {
+            return "PaymentMessage[id=" + id + ", rideId=" + rideId + ", method=" + method + ", status=" + status
+                    + ", revision=" + revision + ", amountXof=" + amountXof + "]";
+        }
+
+        /** Schéma {@code Actor} : {@code displayName} est {@code null} (le cœur ne connaît pas les noms). */
+        public record Author(UUID userId, String role, String displayName) {
+
+            /** Rôle seulement : ni compte, ni nom. */
+            @Override
+            public String toString() {
+                return "Author[role=" + role + "]";
             }
         }
     }

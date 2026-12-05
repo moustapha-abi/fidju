@@ -18,6 +18,7 @@ export 'src/map/map_config.dart';
 export 'src/time/dakar_time.dart';
 export 'src/navigation/fidju_router.dart';
 export 'src/navigation/route_guard.dart';
+export 'src/session/first_launch_token_store.dart';
 export 'src/session/keycloak.dart';
 export 'src/session/session_controller.dart';
 export 'src/session/session_guard.dart';

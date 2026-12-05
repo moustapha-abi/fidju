@@ -95,6 +95,15 @@ class StaffUserRepository {
         return exists("SELECT EXISTS (SELECT 1 FROM fidju.users WHERE phone_number = :value)", phoneNumber.value());
     }
 
+    /**
+     * Vrai si le numéro est celui d'un compte chauffeur ou back-office (au moins un rôle attribuable par
+     * l'administrateur), actif ou désactivé. Un numéro de passager ou inconnu donne faux.
+     */
+    boolean staffPhoneNumberExists(PhoneNumber phoneNumber) {
+        return exists("SELECT EXISTS (SELECT 1 FROM fidju.users u WHERE u.phone_number = :value AND " + STAFF_ONLY + ")",
+                phoneNumber.value());
+    }
+
     boolean emailExists(String email) {
         return exists("SELECT EXISTS (SELECT 1 FROM fidju.users WHERE lower(email) = lower(:value))", email);
     }

@@ -55,6 +55,13 @@ export const NAVIGATION: readonly NavigationItem[] = [
     labelKey: 'nav.safetySettings',
     roles: ['OPERATOR', 'ADMIN'],
   },
+  // getTrackingSettings : FLEET_MANAGER et ADMIN ; updateTrackingSettings : ADMIN seul (L1-TRK-01).
+  // Le gestionnaire de flotte voit l'écran en lecture seule.
+  {
+    path: 'parametres-suivi',
+    labelKey: 'nav.trackingSettings',
+    roles: ['FLEET_MANAGER', 'ADMIN'],
+  },
   // listRefunds.
   { path: 'support', labelKey: 'nav.support', roles: ['SUPPORT', 'ADMIN'] },
   // listUsers, getUser : l'administrateur seul (L1-ACC-02, partie 2b). Hors de la maquette 5 :

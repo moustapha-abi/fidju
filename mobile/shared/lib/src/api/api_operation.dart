@@ -22,6 +22,20 @@ class ApiOperation {
   /// Vrai pour les méthodes de modification, qui portent `Idempotency-Key`.
   bool get isModification => method != 'GET';
 
+  static const ApiOperation requestOtp = ApiOperation(
+    operationId: 'requestOtp',
+    method: 'POST',
+    path: '/api/v1/auth/otp/requests',
+  );
+
+  /// Sans `Idempotency-Key`, choix délibéré du contrat (la réponse porte les
+  /// jetons) : malgré `isModification`, aucune clé n'est jointe ni mise en file.
+  static const ApiOperation verifyOtp = ApiOperation(
+    operationId: 'verifyOtp',
+    method: 'POST',
+    path: '/api/v1/auth/otp/verifications',
+  );
+
   static const ApiOperation getMyProfile = ApiOperation(
     operationId: 'getMyProfile',
     method: 'GET',
@@ -34,10 +48,36 @@ class ApiOperation {
     path: '/api/v1/places/landmarks',
   );
 
+  static const ApiOperation createPriceEstimate = ApiOperation(
+    operationId: 'createPriceEstimate',
+    method: 'POST',
+    path: '/api/v1/pricing/estimates',
+  );
+
+  static const ApiOperation createPassengerRide = ApiOperation(
+    operationId: 'createPassengerRide',
+    method: 'POST',
+    path: '/api/v1/rides',
+  );
+
+  static const ApiOperation listRides = ApiOperation(
+    operationId: 'listRides',
+    method: 'GET',
+    path: '/api/v1/rides',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
-  static const List<ApiOperation> declared = <ApiOperation>[getMyProfile, listLandmarks];
+  static const List<ApiOperation> declared = <ApiOperation>[
+    requestOtp,
+    verifyOtp,
+    getMyProfile,
+    listLandmarks,
+    createPriceEstimate,
+    createPassengerRide,
+    listRides,
+  ];
 
   @override
   String toString() => '$operationId ($method $path)';

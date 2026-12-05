@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.18.0
+  version: 3.19.4
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -254,8 +254,10 @@ tags:
       **Flux de connexion du passager** (réservé au rôle `PASSENGER`)
 
       1. L'app envoie le numéro à `POST /api/v1/auth/otp/requests`. Le cœur génère un code à usage
-         unique, n'en garde qu'une empreinte et l'envoie par la passerelle SMS. Le code ne figure
-         jamais dans les journaux ni dans une réponse.
+         unique, n'en garde qu'une empreinte, répond `202` (« envoi demandé ») puis en demande
+         l'envoi par la passerelle SMS, de façon asynchrone, après la validation de la demande
+         (ADR 0076, décision 1 ; description de `requestOtp`). Le code ne figure jamais dans les
+         journaux ni dans une réponse.
       2. L'app envoie le code à `POST /api/v1/auth/otp/verifications`. Si le code est correct, le cœur
          crée l'utilisateur dans Keycloak s'il n'existe pas (rôle `PASSENGER`), puis obtient de
          Keycloak, en tant que client confidentiel, les jetons de cet utilisateur et les renvoie à l'app.
@@ -302,13 +304,15 @@ tags:
         l'envoi du SMS diffère, et rien dans les réponses ne révèle le rôle du numéro.
       - **Limites de demandes** (`429 RATE_LIMITED`, en-tête `Retry-After`) : par numéro de
         téléphone ; par adresse IP de l'appelant, sur `requestOtp` comme sur `verifyOtp` ; et une
-        limite **globale** du nombre de SMS de code envoyés par la plateforme, contre l'envoi
-        massif de SMS payants. Le délai minimal avant un nouveau code pour le même numéro reste
+        limite **globale** du nombre d'envois de SMS de code demandés à la plateforme, comptés à la
+        validation de chaque demande servie, pour tout numéro, y compris un numéro de chauffeur ou
+        de back-office (sans SMS), contre l'envoi massif de SMS payants. Le délai minimal avant un nouveau code pour le même numéro reste
         signalé par `429 OTP_RESEND_TOO_SOON`.
       - **Paramètres** : longueur du code, durée de validité, délai avant renvoi, nombre d'essais
         erronés, durée du blocage et chacune des limites (par numéro, par adresse IP, globale) sont
-        des paramètres de configuration serveur ; le contrat n'en fixe aucune valeur (question 10
-        de `docs/api/README.md`).
+        des paramètres de configuration serveur ; le contrat n'en fixe aucune valeur. Les valeurs
+        de la limite par adresse IP et de la limite globale de SMS de code de `requestOtp` sont
+        fixées par l'ADR 0078 ; les autres restent ouvertes (question 10 de `docs/api/README.md`).
 
       **Flux de connexion du chauffeur sur la tablette** (ADR 0010)
 
@@ -484,7 +488,13 @@ tags:
       Proposition de course au chauffeur et réponse, file des demandes sans chauffeur, attribution
       manuelle par l'opérateur, paramètres d'attribution. Seuls les chauffeurs en service sur un
       véhicule au statut `ACTIVE` sont candidats ; un véhicule `MAINTENANCE` ou `RETIRED` n'est
-      jamais proposé (L1-FLT-02).
+      jamais proposé (L1-FLT-02). Un chauffeur n'est candidat que sur la dernière position en
+      service de son service ouvert (la plus récente par heure de mesure, `recordedAt`), dans le
+      rayon d'attribution ; quand le délai de la tablette silencieuse est saisi, cette position,
+      reçue par le serveur depuis plus longtemps que ce délai, l'écarte. Ce filtre peut écarter un
+      chauffeur que l'alerte `TABLET_SILENT` ne signale pas, l'alerte partant de la plus récente
+      heure de réception du service (règle et écart dans
+      `TrackingSettings.silentTabletThresholdSeconds`).
   - name: payment
     description: |
       Encaissement espèces par le chauffeur, paiement Wave depuis l'app passager, notifications
@@ -606,18 +616,41 @@ paths:
       operationId: requestOtp
       summary: Demander un code de connexion par SMS
       description: |
-        Génère un code à usage unique pour le numéro et l'envoie par SMS. Réservé aux passagers :
-        aucun code n'est envoyé à un numéro rattaché à un compte chauffeur ou back-office (ADR 0010).
-        Réponse identique que le compte existe ou non, et quel que soit son rôle ; son temps de
-        réponse ne dépend pas non plus du compte. Une demande servie rend invalide la demande
-        précédente du même numéro (un seul code actif par numéro, description du tag `account`).
+        Génère un code à usage unique pour le numéro et en demande l'envoi par SMS. Réservé aux
+        passagers : aucun code n'est envoyé à un numéro rattaché à un compte chauffeur ou back-office
+        (ADR 0010). Réponse identique que le compte existe ou non, et quel que soit son rôle ; son
+        temps de réponse ne dépend pas non plus du compte. Une demande servie rend invalide la
+        demande précédente du même numéro (un seul code actif par numéro, description du tag
+        `account`).
+
+        **Envoi asynchrone** (ADR 0076, décision 1) :
+
+        - `202` signifie « envoi demandé », pour un numéro de passager comme pour un numéro
+          inconnu, de chauffeur ou de back-office (pour ces deux derniers, aucun SMS n'est envoyé,
+          ADR 0010). Il ne signifie pas que le SMS est parti ni qu'il a été remis.
+        - Le SMS est envoyé de façon asynchrone, après la validation de la demande (code généré et
+          demande enregistrée). La réponse n'attend pas le fournisseur SMS.
+        - Les horodatages de la réponse (`expiresAt`, `resendAvailableAt`) et le délai
+          `Retry-After` d'une demande suivante refusée (`OTP_RESEND_TOO_SOON`) sont calculés à la
+          validation de la demande, avant l'envoi.
+        - Un échec du fournisseur SMS (erreur, refus, délai dépassé) ne change pas la réponse :
+          la demande reste `202`, avec le même corps ; aucune réponse `5xx` ne décrit un échec
+          d'envoi. Le canal qui rend cet échec visible au passager, la supervision des échecs et
+          le renvoi sans pénalité restent à décider (ADR 0076, « Ce qui reste ouvert »).
+        - La durée minimale de réponse est un paramètre de configuration serveur ; sa valeur est
+          fixée par l'ADR 0078.
+
+        **Refus** :
 
         - **Numéro bloqué** après trop d'essais erronés sur `verifyOtp` : `429 OTP_LOCKED` avec
           `Retry-After`, sans générer de code ni envoyer de SMS. Le blocage suit le numéro : une
           nouvelle demande ne remet pas les essais à zéro (description du tag `account`).
         - **Renvoi trop tôt** pour le même numéro : `429 OTP_RESEND_TOO_SOON` avec `Retry-After`.
-        - **Limites** par numéro, par adresse IP et globale (SMS envoyés par la plateforme) :
-          `429 RATE_LIMITED` avec `Retry-After`.
+        - **Limites** par numéro, par adresse IP et globale (nombre d'envois de SMS de code
+          demandés à la plateforme, comptés à la validation de chaque demande servie, pour tout
+          numéro, y compris un numéro de chauffeur ou de back-office, sans SMS) :
+          `429 RATE_LIMITED` avec `Retry-After`. Valeurs de la limite par adresse IP et de la
+          limite globale : ADR 0078 ; limite par numéro : question 10 de `docs/api/README.md`.
 
         **Idempotence** : la clé est rattachée au numéro de téléphone. La réponse ne contient aucun
         secret (identifiant de la demande et horaires seulement), elle est donc mémorisée selon la
@@ -630,7 +663,8 @@ paths:
         tentative (ADR 0014).
 
         Longueur et durée de validité du code, délai avant renvoi, nombre d'essais, durée du blocage
-        et limites sont des paramètres de configuration serveur (question 10 de `docs/api/README.md`).
+        et limites sont des paramètres de configuration serveur (question 10 de `docs/api/README.md` ;
+        ADR 0078 pour les limites par adresse IP et globale et la durée minimale de réponse).
       security: []
       x-roles: []
       parameters:
@@ -643,7 +677,10 @@ paths:
               $ref: '#/components/schemas/OtpRequestCreate'
       responses:
         '202':
-          description: Code généré et envoi SMS demandé.
+          description: |
+            Demande validée, envoi demandé (ADR 0076, décision 1) : code généré et demande
+            enregistrée ; le SMS part de façon asynchrone. Même réponse quel que soit le rôle du
+            numéro, et même si l'envoi échoue ensuite chez le fournisseur.
           content:
             application/json:
               schema:
@@ -3098,16 +3135,30 @@ paths:
           la tablette garde ses points et les renvoie après la saisie.
         - `silentTabletThresholdSeconds` : aucune alerte `TABLET_SILENT` n'est créée, et
           `VehicleLiveStatus.silent` vaut `false`. Comportement du cœur à ce jour.
+        - Attribution automatique (module `dispatch`) : sans `silentTabletThresholdSeconds`, aucun
+          filtre d'ancienneté ; un chauffeur est retenu sur la dernière position en service de son
+          service ouvert, quelle que soit l'heure de sa réception (règle dans
+          `TrackingSettings.silentTabletThresholdSeconds`). Comme aucun lot n'est accepté sans
+          `maxBatchSize` (ci-dessus), aucune nouvelle position n'est enregistrée : un chauffeur sans
+          position de son service ouvert dans le rayon d'attribution n'est pas candidat, et la
+          course passe en `DISPATCH_OPERATEUR` faute de candidat. Les paramètres d'attribution
+          (`getDispatchSettings`) sont distincts : jamais saisis, la course passe aussitôt en
+          `DISPATCH_OPERATEUR`, quels que soient les paramètres de suivi.
         - `operatingHours`, `reportingIntervals.offDutySeconds`, `offDutyMovementThresholdMeters` :
           aucun effet, saisis ou non, pendant le pilote (collecte hors service et alerte
           `OFF_DUTY_MOVEMENT` suspendues, ADR 0064 et 0065 ; question ouverte 70). Aucun point hors
           service n'est accepté et aucune alerte `OFF_DUTY_MOVEMENT` n'est créée.
 
-        **Configuration serveur transitoire** : tant que cette opération et `updateTrackingSettings`
-        ne sont pas servies, le cœur lit la taille maximale d'un lot et le délai de la tablette
-        silencieuse dans sa configuration (`fidju.tracking.*`, sans valeur hors du profil `dev` ;
-        écart reconnu dans `backend/README.md`). Une fois ces opérations servies, cette
-        configuration ne sert pas de valeur par défaut : seules les valeurs saisies s'appliquent.
+        **Aucune configuration serveur de repli** (depuis 3.19.0) : le cœur sert cette opération et
+        `updateTrackingSettings`, et relit les valeurs saisies à chaque lot ou vérification : taille
+        maximale d'un lot (`submitPositions`), délai de la tablette silencieuse (alerte
+        `TABLET_SILENT`, `VehicleLiveStatus.silent`, filtre d'ancienneté de l'attribution
+        automatique), cadences et heures d'ouverture rappelées par `PositionBatchResult`. Aucune
+        configuration serveur ne sert de valeur par défaut ni de repli : les propriétés
+        `fidju.tracking.max-batch-size` et `fidju.tracking.silent-tablet-threshold-seconds`,
+        transitoires en 3.18.0, n'existent plus. `getTabletReportingConfig` n'est pas encore servie
+        par le cœur (écart décrit dans `backend/README.md`) : la tablette ne peut pas encore y lire
+        les cadences ni la taille maximale.
 
         **Mise en service** (recommandation de l'architecte, question ouverte 71, non décidée) :
         aucune course réelle tant que les paramètres n'ont pas été saisis et qu'une tablette n'a pas
@@ -3155,8 +3206,14 @@ paths:
         Contrôles portés par le schéma `TrackingSettings`, refusés en `400 VALIDATION_ERROR`, rien
         n'est enregistré : champ absent ou `null`, entier inférieur à 1, liste `slots` vide, jour
         en double dans `daysOfWeek`, heure hors du format `HH:MM`, `timeZone` autre que
-        `Africa/Dakar`. `422 IDEMPOTENCY_KEY_REUSED` : même clé, corps différent (section
-        « Idempotence »). Le contrat ne fixe aucune borne haute, ni d'ordre entre les cadences.
+        `Africa/Dakar`. Le contrat ne fixe aucune borne haute, ni d'ordre entre les cadences.
+
+        **Idempotence** (section « Idempotence »), quand `Idempotency-Key` est envoyée :
+        `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` si une requête de même clé est en cours de traitement
+        (depuis 3.19.0 au contrat, comportement du cœur), `422 IDEMPOTENCY_KEY_REUSED` si la même clé
+        accompagne un corps différent. Le corps est contrôlé avant la clé : un `400` n'est pas
+        mémorisé. Sans clé, rien n'est mémorisé, et des valeurs identiques à celles en vigueur ne
+        changent rien (même réponse `200`, aucune ligne de journal).
 
         Action journalisée : auteur (`sub` du jeton), heure (UTC), anciennes et nouvelles valeurs,
         comme `updateFare`. Les paramètres de suivi ne portent aucune donnée personnelle. Le journal
@@ -3179,12 +3236,14 @@ paths:
                 $ref: '#/components/schemas/TrackingSettings'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
 
   # ---------------------------------------------------------------- pricing
   /api/v1/pricing/fare:
@@ -3882,7 +3941,9 @@ paths:
         absent, comme `cancellation.cancelledBy.userId` d'une annulation par le passager (ADR 0069,
         section « Vue du chauffeur : identifiant du compte passager masqué ») ; il en va de même de
         l'objet `Ride` rendu au chauffeur par toutes les autres opérations et par les messages
-        WebSocket.
+        WebSocket. Pour le passager, `cancellation.cancelledBy.userId` vaut `null` quel que soit
+        l'auteur de l'annulation (même règle que l'ADR 0076, décision 3, déjà appliquée par le
+        cœur).
 
         **Course anonymisée** (ADR 0063, depuis 3.12.0) : `200` avec la course sous la forme décrite
         dans `Ride` (« Course anonymisée »), pour les mêmes rôles et avec les mêmes règles d'accès :
@@ -3987,8 +4048,11 @@ paths:
       description: |
         Pour une course `HELEE` au statut `EN_COURSE` : enregistre la destination, qui doit être dans
         la zone de service (`422 OUTSIDE_SERVICE_AREA`). Le prix annoncé reste celui fixé à la
-        création de la course. Peut être rappelée tant que la course est `EN_COURSE`. Autre origine :
-        `409 DROPOFF_NOT_EDITABLE`.
+        création de la course. Peut être rappelée tant que la course est `EN_COURSE`. Autre origine,
+        ou course `HELEE` à un autre statut que `EN_COURSE` (par exemple `TERMINEE` ou `PAYEE`) :
+        `409 DROPOFF_NOT_EDITABLE` (précisé en 3.19.1, comportement du cœur). Ce contrôle vient après
+        celui de l'accès (course inconnue, d'un autre chauffeur ou d'un autre véhicule que celui de
+        la tablette appelante : `404 RESOURCE_NOT_FOUND`) et avant celui de la zone de service.
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -4155,6 +4219,10 @@ paths:
         Pour le chauffeur, `actor.userId` est absent dans les événements dont l'auteur est le
         passager (`actor.role` `PASSENGER`) ; `role` reste rendu (ADR 0069, section « Vue du
         chauffeur : identifiant du compte passager masqué »).
+
+        Pour le passager, `actor.userId` vaut `null` dans tous les événements, quel que soit
+        l'auteur ; `role` reste rendu (même règle que l'ADR 0076, décision 3, déjà appliquée par
+        le cœur).
 
         **Course anonymisée** (ADR 0063, décisions 12 et 15 ; depuis 3.12.0) : les événements
         restent tous rendus, avec leurs statuts, auteurs et heures ; `position` et `reason` valent
@@ -4515,6 +4583,16 @@ paths:
         en vigueur ; aucune mise à jour partielle. Les nouvelles valeurs s'appliquent aux nouvelles
         propositions ; une proposition en cours garde le délai de réponse avec lequel elle a été
         faite. Action journalisée.
+
+        **Idempotence** (section « Idempotence »), quand `Idempotency-Key` est envoyée : la clé est
+        rattachée à l'administrateur appelant (`sub` du jeton) ; `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`
+        si une requête de même clé est en cours de traitement (non mémorisé), `422 IDEMPOTENCY_KEY_REUSED`
+        si la même clé accompagne d'autres valeurs (rien n'est traité ni mémorisé) ; même clé et mêmes
+        valeurs : réponse mémorisée rejouée avec `Idempotent-Replayed: true`, même après une autre
+        saisie, sans écriture ni ligne de journal (depuis 3.19.1 au contrat, comportement du cœur). Le
+        corps est contrôlé avant la clé : un `400` n'est pas mémorisé. Sans clé, rien n'est mémorisé,
+        et des valeurs identiques à celles en vigueur ne changent rien (même réponse `200`, aucune
+        ligne de journal).
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -4537,6 +4615,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
 
   # ---------------------------------------------------------------- payment
   /api/v1/payments/cash:
@@ -6086,10 +6168,18 @@ components:
           type: [string, 'null']
           format: uuid
           description: |
-            Absent pour une action du système. Absent aussi, dans les vues du chauffeur (rôle
-            `DRIVER`), quand l'auteur est un passager (`role` `PASSENGER`) : ADR 0069, depuis 3.15.0
-            (section « Vue du chauffeur : identifiant du compte passager masqué » de la description
-            générale).
+            Absent ou `null` pour une action du système ; le client traite les deux cas à
+            l'identique. Absent, dans les vues du chauffeur (rôle `DRIVER`), quand l'auteur est un
+            passager (`role` `PASSENGER`) : ADR 0069, depuis 3.15.0 (section « Vue du chauffeur :
+            identifiant du compte passager masqué » de la description générale).
+
+            Dans la vue du passager, écrit à `null` quel que soit le rôle de l'auteur ; `role` reste
+            rendu : `RIDE_STATUS_CHANGED` de `docs/api/websocket.md`, section 3.4 (ADR 0076,
+            décision 3) ; `actor.userId` de `listRideEvents` et `cancellation.cancelledBy.userId` de
+            `getRide` et des autres opérations qui lui rendent l'objet `Ride` (même règle, déjà
+            appliquée par le cœur). `recordedBy.userId` rendu
+            au passager par `getPayment` et `listRidePayments` n'est pas concerné (question ouverte,
+            ADR 0076).
         role:
           type: string
           enum: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, SYSTEM]
@@ -7022,7 +7112,7 @@ components:
           format: date-time
     ShiftSummary:
       type: object
-      required: [shift, rideCount, ridesByOrigin, cashCollectedXof, mobileMoneyCollectedXof, unpaidRideCount]
+      required: [shift, rideCount, ridesByOrigin, cancelledRideCount, cashCollectedXof, mobileMoneyCollectedXof, unpaidRideCount]
       properties:
         shift:
           $ref: '#/components/schemas/Shift'
@@ -7689,6 +7779,20 @@ components:
             Délai sans position pendant un service au-delà duquel l'alerte « tablette silencieuse »
             (`TABLET_SILENT`) est créée. Tant que les paramètres n'ont jamais été saisis, aucune
             alerte `TABLET_SILENT` n'est créée (valeur à fixer, issue #202, question 1).
+
+            Sert aussi de seuil d'ancienneté à l'attribution automatique (décision du product owner
+            titulaire du 21 novembre 2026, PR #364, question Q2, option B). La position retenue pour
+            un chauffeur est la plus récente de son service ouvert par heure de mesure
+            (`recordedAt`) ; si le serveur l'a reçue il y a strictement plus que ce délai, le
+            chauffeur n'est pas candidat. Le délai se compare à l'heure de réception (ADR 0015,
+            point 6), pas à l'heure de mesure. Jamais saisi : aucun filtre d'ancienneté (effet de
+            l'absence dans `getTrackingSettings`).
+
+            Écart avec l'alerte `TABLET_SILENT` : même délai, même horloge, même borne, mais l'alerte
+            part de la plus récente heure de réception du service (à défaut, de son ouverture), quelle
+            que soit l'heure de mesure du point. Quand un point mesuré plus tôt arrive après le
+            dernier point mesuré (renvoi après une coupure), le filtre peut écarter un chauffeur que
+            l'alerte ne signale pas. Le filtre n'est jamais plus permissif que l'alerte.
         maxBatchSize:
           type: integer
           format: int32
@@ -7794,7 +7898,8 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Point'
             - type: 'null'
-          description: Position au déclenchement, dernière position connue pour une tablette silencieuse, ou dernière position hors service reçue pour une circulation hors service (alerte visible de `FLEET_MANAGER` seulement). Pour `OUT_OF_ZONE`, premier point de sortie du service, jamais complété ni remplacé par les points suivants (ADR 0063, décisions 1 et 2).
+          description: >-
+            Position au déclenchement, dernière position reçue pendant le service en cours pour une tablette silencieuse, ou dernière position hors service reçue pour une circulation hors service (alerte visible de `FLEET_MANAGER` seulement). Pour `TABLET_SILENT`, position lue à la création de l'alerte : la position en service rattachée à ce service, la plus récente par heure de mesure, avec son heure de mesure dans `positionRecordedAt` ; jamais la position d'un service précédent, qui peut être celle d'un autre chauffeur ; `position` et `positionRecordedAt` valent `null` si le service en cours n'a encore reçu aucune position (décision du product owner titulaire du 6 novembre 2026, ADR 0047, décision 2 ; détail dans `websocket.md`, section 3.3). Pour `OUT_OF_ZONE`, premier point de sortie du service, jamais complété ni remplacé par les points suivants (ADR 0063, décisions 1 et 2).
         positionRecordedAt:
           type: [string, 'null']
           format: date-time

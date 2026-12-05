@@ -1,0 +1,292 @@
+:host {
+  display: block;
+}
+
+.page-header {
+  margin-bottom: 16px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.page-intro {
+  margin: 8px 0 0;
+  max-width: 720px;
+  color: var(--fj-text-muted);
+  line-height: 1.5;
+}
+
+.pilot-note {
+  max-width: 720px;
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+  color: var(--fj-on-yellow-light);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.notice-zone:not(:empty) {
+  max-width: 880px;
+  margin-bottom: 16px;
+}
+
+.block {
+  max-width: 880px;
+  margin-bottom: 24px;
+  padding: 16px 20px 20px;
+  border-radius: 18px;
+  background: var(--fj-surface);
+  box-shadow: 0 0 0 1px var(--fj-border);
+}
+
+.block-title {
+  margin: 0 0 12px;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.effects {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+
+/* Valeurs en vigueur : encarts de la charte, noir sur jaune clair (16,6:1). */
+.values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+}
+
+.value-card {
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+.value-card-wide {
+  grid-column: 1 / -1;
+}
+
+.value-label {
+  color: var(--fj-on-yellow-light);
+  font-weight: 700;
+}
+
+.value-zone {
+  margin-left: 8px;
+  font-weight: 600;
+}
+
+.value-amount {
+  margin: 4px 0 0;
+  color: var(--fj-black);
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.value-note {
+  margin: 6px 0 0;
+  color: var(--fj-on-yellow-light);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.value-hours {
+  margin: 0;
+}
+
+.value-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--fj-black);
+  font-size: 1.125rem;
+  font-weight: 800;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.value-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.slot-time {
+  white-space: nowrap;
+}
+
+.group {
+  min-width: 0;
+  margin: 0 0 20px;
+  padding: 0;
+  border: 0;
+}
+
+.group-title {
+  margin: 0 0 4px;
+  padding: 0;
+  font-size: 1.0625rem;
+  font-weight: 800;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px 20px;
+  margin-top: 8px;
+}
+
+.input-unit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.input-unit .field-input {
+  max-width: 180px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unit {
+  color: var(--fj-text-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.no-effect {
+  display: block;
+  margin-top: 2px;
+  color: var(--fj-text-secondary);
+  font-weight: 600;
+}
+
+.zone-fixed {
+  margin: 8px 0 0;
+  font-weight: 600;
+}
+
+.slot-rows {
+  display: grid;
+  gap: 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slot-row {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+}
+
+.slot-days-set {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.slot-legend {
+  padding: 0;
+  font-weight: 700;
+}
+
+.day-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 4px;
+}
+
+.day-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  cursor: pointer;
+}
+
+.day-option input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--fj-green);
+}
+
+.slot-times {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 20px;
+  margin-top: 8px;
+}
+
+.time-input {
+  width: 110px;
+  font-variant-numeric: tabular-nums;
+}
+
+.remove-slot {
+  align-self: flex-end;
+}
+
+.slot-message:empty {
+  display: none;
+}
+
+.add-slot {
+  margin-top: 12px;
+}
+
+.action-hint {
+  align-self: center;
+  margin-right: auto;
+}
+
+.form-actions {
+  align-items: center;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 880px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+}
+
+.state p {
+  margin: 0;
+}
+
+.state-loading {
+  flex-direction: row;
+  align-items: center;
+}
+
+.state-error {
+  background: var(--fj-red-light);
+  color: var(--fj-red);
+  font-weight: 600;
+}
+
+.read-only-note {
+  margin: 12px 0 0;
+  color: var(--fj-text-secondary);
+}

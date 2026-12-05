@@ -59,7 +59,8 @@ class StompAccessInterceptorSubscribeTests {
             mock(UserDirectory.class),
             Clock.fixed(NOW, ZoneOffset.UTC),
             new StompSessions(mock(TaskScheduler.class), mock(MessageChannel.class)),
-            mock(RideRealtimeAccess.class));
+            mock(RideRealtimeAccess.class),
+            new RideStatusAudiences());
 
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})

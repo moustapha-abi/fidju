@@ -2,7 +2,11 @@ package sn.fidju.account;
 
 import com.fasterxml.jackson.databind.JsonMappingException;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -13,7 +17,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
- * Erreurs des routes {@code /api/v1/admin/users} au format Problem Details (RFC 9457), type
+ * Erreurs des routes {@code /api/v1/admin/users} et de {@code requestOtp} au format Problem Details (RFC 9457), type
  * {@code application/problem+json}, avec le champ {@code code} du contrat. Les refus d'une création portant un en-tête
  * {@code Idempotency-Key} sont rendus (et mémorisés) par {@link AccountIdempotency} ; ici, les erreurs de lecture de la
  * requête et les autres refus.
@@ -23,12 +27,46 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * ({@link KeycloakAdminException}, ou {@link IncompleteOperationException} pour une désactivation inachevée) n'est pas
  * traduit ici : c'est une erreur serveur, jamais mémorisée.
  */
-@RestControllerAdvice(assignableTypes = StaffUserController.class)
+@RestControllerAdvice(assignableTypes = {StaffUserController.class, OtpRequestController.class})
 class AccountProblemHandler {
 
     @ExceptionHandler(AccountException.class)
     public ResponseEntity<Map<String, Object>> accountError(AccountException e, HttpServletRequest request) {
         return problem(e, request);
+    }
+
+    /**
+     * Refus du code SMS ({@code requestOtp}) : {@code 400 VALIDATION_ERROR}, ou {@code 429} ({@code OTP_LOCKED},
+     * {@code OTP_RESEND_TOO_SOON}, {@code RATE_LIMITED}) avec {@code Retry-After}. Le détail est celui de l'exception,
+     * sans code ni numéro.
+     */
+    @ExceptionHandler(OtpException.class)
+    public ResponseEntity<Map<String, Object>> otpError(OtpException e, HttpServletRequest request) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("type", AccountException.TYPE_BASE + e.code().name().toLowerCase(Locale.ROOT).replace('_', '-'));
+        body.put("title", otpTitle(e.code()));
+        body.put("status", e.code().httpStatus());
+        body.put("detail", e.getMessage());
+        body.put("instance", request.getRequestURI());
+        body.put("code", e.code().name());
+        if (e.field() != null) {
+            body.put("errors", List.of(Map.of("field", e.field(), "message", e.getMessage())));
+        }
+        ResponseEntity.BodyBuilder response =
+                ResponseEntity.status(e.code().httpStatus()).contentType(MediaType.APPLICATION_PROBLEM_JSON);
+        e.retryAfterSeconds().ifPresent(seconds -> response.header(HttpHeaders.RETRY_AFTER, Long.toString(seconds)));
+        return response.body(body);
+    }
+
+    private static String otpTitle(OtpErrorCode code) {
+        return switch (code) {
+            case VALIDATION_ERROR -> "Requête invalide";
+            case OTP_INVALID -> "Code incorrect";
+            case OTP_EXPIRED -> "Code expiré";
+            case OTP_LOCKED -> "Numéro bloqué";
+            case OTP_RESEND_TOO_SOON -> "Nouveau code demandé trop tôt";
+            case RATE_LIMITED -> "Trop de requêtes";
+        };
     }
 
     /** Corps absent, JSON mal formé, ou champ d'un type invalide. */

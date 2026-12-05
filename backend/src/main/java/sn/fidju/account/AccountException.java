@@ -19,6 +19,7 @@ class AccountException extends RuntimeException {
     /** Codes {@code ErrorCode} du contrat rendus par les routes {@code /api/v1/admin/users}. */
     enum Code {
         VALIDATION_ERROR(400, "Requête invalide"),
+        IDEMPOTENCY_KEY_MISSING(400, "Clé d'idempotence absente"),
         RESOURCE_NOT_FOUND(404, "Ressource introuvable"),
         IDEMPOTENCY_REQUEST_IN_PROGRESS(409, "Requête en cours de traitement"),
         USER_ALREADY_EXISTS(409, "Compte déjà existant"),

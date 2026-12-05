@@ -58,13 +58,13 @@
         }
       }
       @case ('loaded') {
-        @if (current.items.length === 0) {
+        @if (items().length === 0) {
           <p class="payments-empty" data-testid="ride-payments-empty">
             {{ 'rides.detail.payments.empty' | translate }}
           </p>
         } @else {
           <ul class="payments" [attr.aria-label]="'rides.detail.payments.listLabel' | translate">
-            @for (payment of current.items; track payment.id) {
+            @for (payment of items(); track payment.id) {
               @let amount = xof(payment.amountXof);
               @let due = xof(payment.amountDueXof);
               @let refunded = xof(payment.refundedAmountXof);

@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.account.Role;
 import sn.fidju.fleet.FleetService;
+import sn.fidju.ride.RideViews.DriverSummary;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.ride.RideViews.VehicleSummary;
 import sn.fidju.shared.PhoneNumber;
@@ -31,11 +32,13 @@ class RideUnpaidQueries implements RideQueries {
     private final RideRepository rides;
     private final FleetService fleet;
     private final ObjectMapper mapper;
+    private final RideDrivers drivers;
 
-    RideUnpaidQueries(RideRepository rides, FleetService fleet, ObjectMapper mapper) {
+    RideUnpaidQueries(RideRepository rides, FleetService fleet, ObjectMapper mapper, RideDrivers drivers) {
         this.rides = rides;
         this.fleet = fleet;
         this.mapper = mapper;
+        this.drivers = drivers;
     }
 
     @Override
@@ -120,6 +123,7 @@ class RideUnpaidQueries implements RideQueries {
         // (décision du product owner titulaire du 12 novembre 2026).
         RideReader reader = RideReader.FLEET_RIDES_AUDIENCE;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();
+        Map<UUID, Optional<DriverSummary>> driverCache = new HashMap<>();
         List<UnpaidRide> found = new ArrayList<>();
         for (RideRepository.UnpaidRideRow row : rides.findUnpaidPage(criteria, after, limit)) {
             StoredRide ride = row.ride();
@@ -127,7 +131,7 @@ class RideUnpaidQueries implements RideQueries {
             VehicleSummary vehicle = ride.vehicleId() == null
                     ? null
                     : vehicles.computeIfAbsent(ride.vehicleId(), id -> VehicleSummary.of(fleet.getVehicle(id)));
-            RideView view = RideView.of(ride, vehicle, reader);
+            RideView view = RideView.of(ride, vehicle, drivers.of(ride, reader, driverCache), reader);
             found.add(new UnpaidRide(
                     ride.id(),
                     ride.paymentMethod().name(),

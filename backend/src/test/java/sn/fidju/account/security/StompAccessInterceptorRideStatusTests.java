@@ -12,6 +12,7 @@ import ch.qos.logback.core.read.ListAppender;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
@@ -39,18 +42,20 @@ import sn.fidju.account.RideRealtimeAccess;
 import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
 import sn.fidju.shared.PhoneNumber;
+import sn.fidju.shared.RealtimeAudience;
 import sn.fidju.shared.RealtimeRefusal;
 import sn.fidju.shared.RealtimeRefusal.Code;
 
 /**
  * Autorisation de l'abonnement à {@code /topic/rides/{rideId}/status} ({@code docs/api/websocket.md}, sections 3.4 et 4 ;
- * L1-RID-04), vue du back-office seule, sans serveur : trame {@code SUBSCRIBE} d'une session déjà authentifiée par
- * {@code CONNECT}, existence de la course fournie par un faux de la SPI {@link RideRealtimeAccess}.
+ * L1-RID-04), vues du back-office et du passager, sans serveur : trame {@code SUBSCRIBE} d'une session déjà
+ * authentifiée par {@code CONNECT}, course fournie par un faux de la SPI {@link RideRealtimeAccess}.
  *
- * <p>{@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} : toute course existante ; {@code PASSENGER},
- * {@code DRIVER} (leurs vues filtrées ne sont pas construites), {@code ADMIN} et {@code TABLET} : jamais, même sur une
- * course existante et même pour le passager de la course ; course inconnue, identifiant mal formé et compte désactivé :
- * refus.
+ * <p>{@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} : toute course existante ; {@code PASSENGER} : sa course
+ * seulement, à tout statut ; {@code DRIVER} (sa vue filtrée n'est pas construite), {@code ADMIN} et {@code TABLET} :
+ * jamais, même sur une course existante et même pour le passager de la course ; course inconnue, course d'un autre
+ * passager, identifiant mal formé et compte désactivé : refus. La catégorie de l'abonnement est fixée à
+ * l'abonnement.
  */
 class StompAccessInterceptorRideStatusTests {
 
@@ -62,6 +67,8 @@ class StompAccessInterceptorRideStatusTests {
     private final RideRealtimeAccess rides = mock(RideRealtimeAccess.class);
     private final UserDirectory users = mock(UserDirectory.class);
 
+    private final RideStatusAudiences audiences = new RideStatusAudiences();
+
     private final StompAccessInterceptor interceptor = new StompAccessInterceptor(
             token -> {
                 throw new AssertionError("Aucun CONNECT dans ces tests.");
@@ -71,7 +78,8 @@ class StompAccessInterceptorRideStatusTests {
             users,
             Clock.fixed(NOW, ZoneOffset.UTC),
             new StompSessions(mock(TaskScheduler.class), mock(MessageChannel.class)),
-            rides);
+            rides,
+            audiences);
 
     private final Logger interceptorLogger = (Logger) LoggerFactory.getLogger(StompAccessInterceptor.class);
     private final ListAppender<ILoggingEvent> log = new ListAppender<>();
@@ -106,15 +114,86 @@ class StompAccessInterceptorRideStatusTests {
         assertRefused(role, DESTINATION);
     }
 
-    /** Vues du passager et du chauffeur pas encore servies ; {@code ADMIN} exclu (ADR 0048) ; {@code TABLET} jamais. */
+    /** Vue du chauffeur pas encore servie ; {@code ADMIN} exclu (ADR 0048) ; {@code TABLET} jamais. */
     @ParameterizedTest
-    @EnumSource(value = Role.class, names = {"PASSENGER", "DRIVER", "ADMIN", "TABLET"})
+    @EnumSource(value = Role.class, names = {"DRIVER", "ADMIN", "TABLET"})
     void theOtherRolesAreNeverAdmitted(Role role) {
         when(rides.rideExists(RIDE)).thenReturn(true);
-        // Même le passager de la course, tant que sa vue filtrée n'existe pas.
+        // Même celui qui serait le passager de la course.
+        when(rides.passengerMayFollowStatus(USER, RIDE)).thenReturn(true);
         when(rides.passengerMayFollowDriver(USER, RIDE)).thenReturn(true);
 
         assertRefused(role, DESTINATION);
+    }
+
+    @Test
+    void thePassengerOfTheRideSubscribesAndGetsThePassengerCategory() {
+        when(rides.passengerMayFollowStatus(USER, RIDE)).thenReturn(true);
+        Message<byte[]> subscribe = subscribe(Role.PASSENGER, DESTINATION);
+
+        assertThat(interceptor.preSend(subscribe, mock(MessageChannel.class))).isSameAs(subscribe);
+        assertThat(audiences.sessionsTracked()).isEqualTo(1);
+        assertThat(delivered("session-PASSENGER", RealtimeAudience.PASSENGER)).isTrue();
+        assertThat(delivered("session-PASSENGER", RealtimeAudience.BACK_OFFICE)).isFalse();
+    }
+
+    /** Aucun statut n'est exigé (section 4 : « sa course ») ; la course est relue à chaque abonnement. */
+    @Test
+    void thePassengerRuleIsReadFromTheRideOnEverySubscribe() {
+        when(rides.passengerMayFollowStatus(USER, RIDE)).thenReturn(true, false);
+
+        interceptor.preSend(subscribe(Role.PASSENGER, DESTINATION), mock(MessageChannel.class));
+        assertRefused(Role.PASSENGER, DESTINATION);
+    }
+
+    /** Le faux répond faux pour la course d'un autre passager comme pour une course inconnue. */
+    @Test
+    void aPassengerIsRefusedOnAnotherPassengersOrAnUnknownRide() {
+        when(rides.passengerMayFollowStatus(USER, RIDE)).thenReturn(false);
+        // L'existence de la course ne suffit pas au passager.
+        when(rides.rideExists(RIDE)).thenReturn(true);
+
+        assertRefused(Role.PASSENGER, DESTINATION);
+        assertThat(audiences.sessionsTracked()).isZero();
+    }
+
+    /** Comme {@code getRide} : un jeton passager et chauffeur est un chauffeur, dont la vue n'existe pas encore. */
+    @Test
+    void aTokenCarryingPassengerAndDriverIsNotAdmittedAsAPassenger() {
+        when(rides.passengerMayFollowStatus(USER, RIDE)).thenReturn(true);
+
+        assertThatThrownBy(() -> interceptor.preSend(
+                        subscribe("session-both", DESTINATION, Role.PASSENGER, Role.DRIVER), mock(MessageChannel.class)))
+                .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
+    }
+
+    /** Un jeton passager et back-office suit la course comme le back-office, jamais en vue du passager. */
+    @Test
+    void aTokenCarryingPassengerAndStaffGetsTheBackOfficeCategory() {
+        when(rides.rideExists(RIDE)).thenReturn(true);
+        when(rides.passengerMayFollowStatus(USER, RIDE)).thenReturn(true);
+
+        interceptor.preSend(
+                subscribe("session-mixed", DESTINATION, Role.PASSENGER, Role.OPERATOR), mock(MessageChannel.class));
+
+        assertThat(delivered("session-mixed", RealtimeAudience.BACK_OFFICE)).isTrue();
+        assertThat(delivered("session-mixed", RealtimeAudience.PASSENGER)).isFalse();
+    }
+
+    @Test
+    void anUnsubscribeAndADisconnectForgetTheCategory() {
+        when(rides.rideExists(RIDE)).thenReturn(true);
+        when(rides.passengerMayFollowStatus(USER, RIDE)).thenReturn(true);
+        interceptor.preSend(subscribe(Role.OPERATOR, DESTINATION), mock(MessageChannel.class));
+        interceptor.preSend(subscribe(Role.PASSENGER, DESTINATION), mock(MessageChannel.class));
+        assertThat(delivered("session-OPERATOR", RealtimeAudience.BACK_OFFICE)).isTrue();
+
+        interceptor.preSend(frame(StompCommand.UNSUBSCRIBE, "session-OPERATOR"), mock(MessageChannel.class));
+        interceptor.preSend(frame(StompCommand.DISCONNECT, "session-PASSENGER"), mock(MessageChannel.class));
+
+        assertThat(delivered("session-OPERATOR", RealtimeAudience.BACK_OFFICE)).isFalse();
+        assertThat(delivered("session-PASSENGER", RealtimeAudience.PASSENGER)).isFalse();
+        assertThat(audiences.sessionsTracked()).isZero();
     }
 
     @ParameterizedTest
@@ -184,23 +263,57 @@ class StompAccessInterceptorRideStatusTests {
                 USER, PhoneNumber.of("+221770000003"), "Prénom", "Nom", null, Set.of(Role.OPERATOR), false, null);
     }
 
+    /** Vrai si le canal sortant remet à l'abonnement {@code 0} de la session la vue de {@code audience}. */
+    private boolean delivered(String sessionId, RealtimeAudience audience) {
+        SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+        accessor.setSessionId(sessionId);
+        accessor.setSubscriptionId("0");
+        accessor.setDestination(DESTINATION);
+        accessor.setHeader(RealtimeAudience.HEADER, audience.name());
+        accessor.setLeaveMutable(true);
+        Message<byte[]> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+        return audiences.outbound().preSend(message, mock(MessageChannel.class)) != null;
+    }
+
     private static Message<byte[]> subscribe(Role role, String destination) {
+        return subscribe("session-" + role, destination, role);
+    }
+
+    private static Message<byte[]> subscribe(String sessionId, String destination, Role... roles) {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        accessor.setSessionId(sessionId);
+        accessor.setSessionAttributes(attributes(roles));
+        accessor.setSubscriptionId("0");
+        accessor.setDestination(destination);
+        accessor.setLeaveMutable(true);
+        return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+    }
+
+    /** Trame {@code UNSUBSCRIBE} de l'abonnement {@code 0}, ou {@code DISCONNECT}, d'une session authentifiée. */
+    private static Message<byte[]> frame(StompCommand command, String sessionId) {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(command);
+        accessor.setSessionId(sessionId);
+        accessor.setSessionAttributes(attributes(Role.OPERATOR));
+        if (command == StompCommand.UNSUBSCRIBE) {
+            accessor.setSubscriptionId("0");
+        }
+        accessor.setLeaveMutable(true);
+        return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+    }
+
+    private static Map<String, Object> attributes(Role... roles) {
         Jwt jwt = Jwt.withTokenValue("jeton")
                 .header("alg", "none")
                 .subject(USER.toString())
                 .issuedAt(NOW.minusSeconds(60))
                 .expiresAt(NOW.plusSeconds(600))
                 .build();
-        JwtAuthenticationToken authentication =
-                new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority(role.authority())), jwt.getSubject());
+        JwtAuthenticationToken authentication = new JwtAuthenticationToken(
+                jwt,
+                Arrays.stream(roles).map(role -> new SimpleGrantedAuthority(role.authority())).toList(),
+                jwt.getSubject());
         Map<String, Object> attributes = new HashMap<>();
         attributes.put(StompAccessInterceptor.AUTHENTICATION_ATTRIBUTE, authentication);
-        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
-        accessor.setSessionId("session-" + role);
-        accessor.setSessionAttributes(attributes);
-        accessor.setSubscriptionId("0");
-        accessor.setDestination(destination);
-        accessor.setLeaveMutable(true);
-        return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+        return attributes;
     }
 }
