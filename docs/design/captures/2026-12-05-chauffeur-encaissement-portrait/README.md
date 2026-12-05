@@ -4,7 +4,7 @@ Issue #301 (quatrième pull request), ADR 0056 (téléphone en portrait), ADR 00
 
 | Fichier | Écran et état |
 | --- | --- |
-| `01-paiement-wave-attente-fr.png` | Course terminée, paiement Wave en attente : montant dû, délai d'attente « [paramètre à fixer] », « Encaisser en espèces » (blanc, 72 dp) |
+| `01-paiement-wave-attente-fr.png` | Course terminée, paiement Wave en attente : montant dû, délai d'attente « [paramètre à fixer] », « Encaisser en espèces » (blanc, 96 dp) |
 | `02-paiement-wave-attente-sans-reseau-fr.png` | Idem sans réseau : la confirmation de Wave ne peut pas arriver, l'encaissement en espèces reste possible (mis en file) |
 | `03-paiement-wave-refuse-fr.png` | Paiement Wave refusé : carte rouge clair, « Encaisser 500 FCFA en espèces » (jaune, 96 dp) |
 | `04-paiement-especes-helee-fr.png` | Course hélée : paiement en espèces, « Encaisser 500 FCFA en espèces » (96 dp) |
@@ -32,7 +32,7 @@ Pas de capture « fermeture refusée sans réseau » : seul le serveur refuse. S
 ## Ce qui change par rapport à la tablette en paysage
 
 - **Gabarits** : paiement, encaissement et course payée gardent le gabarit « course » (carte en haut, panneau noir) ; l'écart d'encaissement, le récapitulatif et les fermetures refusées prennent le gabarit « formulaire » (partie haute noire avec le logo FIDJU, feuille blanche).
-- **Un geste principal par écran, en jaune** : « Encaisser » et « Confirmer … encaissés » en 96 dp (geste clé de l'ADR 0058) ; « Fermer et me déconnecter », « Je suis disponible », « Revenir à la course » en 72 dp. Les actions secondaires sont des boutons de 64 dp l'un sous l'autre.
+- **Un geste principal par écran, en jaune** : « Encaisser » (blanc pendant l'attente Wave, jaune sinon) et « Confirmer … encaissés » en 96 dp (geste clé de l'ADR 0058) ; « Fermer et me déconnecter », « Je suis disponible », « Revenir à la course » en 72 dp. Les actions secondaires sont des boutons de 64 dp l'un sous l'autre.
 - **Écart** : trois lignes (dû, reçu, écart) au lieu de trois colonnes, qui ne tiennent pas en 328 dp ; les motifs sont des choix de 64 dp.
 - **Fermeture refusée avec un paiement Wave en attente** : l'option B du prototype d'origine (« Fermer quand même ») est retirée, l'ADR 0061 (point 6) ayant tranché. Une ligne rappelle que le service reste ouvert et que le chauffeur reste connecté.
 - **Ajoutés** : l'état sans réseau du paiement Wave en attente, la fermeture refusée au renvoi, le récapitulatif avec une course non payée, la course payée par Wave, la course payée pendant la fin de service.
@@ -49,4 +49,4 @@ Alerte du chauffeur et alerte envoyée (`c_alerte`, `c_alerte_envoyee`), et les 
 
 ## À éprouver sur l'appareil d'essai
 
-Lisibilité au soleil des cartes blanche, rouge clair et verte sur le panneau noir ; taille de « Encaisser en espèces » (72 dp en attente Wave, 96 dp sinon) avec des mains de chauffeur ; lisibilité du récapitulatif dans le cas le plus chargé (capture 19), qui remplit presque toute la hauteur disponible.
+Lisibilité au soleil des cartes blanche, rouge clair et verte sur le panneau noir ; taille des boutons « Encaisser » (96 dp) avec des mains de chauffeur ; lisibilité du récapitulatif dans le cas le plus chargé (capture 19), qui remplit presque toute la hauteur disponible.

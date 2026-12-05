@@ -410,7 +410,7 @@
         '<p>' + c.t('d.pay.waveTexte') + '</p>' +
         (c.online ? '' : '<p class="chf-hlcarte">' + ic('horsreseau', 20) + '<span>' + c.t('d.pay.waveHl') + '</span></p>') +
         '<p class="petit">' + ic('horloge', 18) + c.t('d.pay.delai') + '</p></div>' +
-        '<button type="button" class="btn btn-blanc tab-btn" data-go="encaisser">' + ic('especes', 28) + c.t('d.pay.encaisserEsp') + '</button>';
+        '<button type="button" class="btn btn-blanc tab-btn tres-grand" data-go="encaisser">' + ic('especes', 28) + c.t('d.pay.encaisserEsp') + '</button>';
       h = 330;
     } else if (d.waveRefuse) {
       corps = st + '<div class="paie-carte refus"><div class="paie-tete">' + ic('fermer', 30) + '<b>' + c.t('d.pay.waveRefuse') + '</b></div>' +
