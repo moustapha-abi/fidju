@@ -79,7 +79,7 @@ class RideScaffold extends StatelessWidget {
                         children: <Widget>[
                           Flexible(
                             child: SingleChildScrollView(
-                              padding: const EdgeInsets.fromLTRB(
+                              padding: EdgeInsets.fromLTRB(
                                 FidjuSpacing.lg,
                                 FidjuSpacing.xl,
                                 FidjuSpacing.lg,
