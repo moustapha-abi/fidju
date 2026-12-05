@@ -24,6 +24,13 @@ fidju:
       # les tests (une passe par an). Les contextes restent en cache et partagent la base : une passe lancée par l'un
       # d'eux escaladerait les alertes d'une autre classe de test. Les tests de l'escalade appellent la passe eux-mêmes.
       poll-interval: P365D
+  ride:
+    payment-timeout:
+      # Message PAYMENT_TIMEOUT (L1-PAY-02, partie 5) : la tâche planifiée ne passe pas pendant les tests (une passe par
+      # an). Les contextes de test restent en cache pendant toute l'exécution et partagent la base : une passe lancée
+      # par l'un d'eux traiterait les courses échues d'une autre classe de test (cause de #511). Les tests de
+      # l'émission appellent emitDue() eux-mêmes.
+      interval: P365D
   fleet:
     maintenance-due-by-date:
       # Réévaluation quotidienne des échéances par date (L1-FLT-02, partie 6b) : ni passe à 00:05 ni passe au démarrage

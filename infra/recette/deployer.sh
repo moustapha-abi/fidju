@@ -20,11 +20,20 @@
 #      du cœur ;
 #   5. attente de la santé de chaque service, puis de la fin des réglages des royaumes Keycloak
 #      (keycloak/demarrer.sh), contrôle local de la console Keycloak (tunnel) ;
+#   5b. sauvegardes (ADR 0074) : si la phrase de chiffrement pgbackrest_cipher_pass est posée sur le
+#      serveur (geste humain), l'extension compose.sauvegarde.yaml est chargée (conservation de
+#      FIDJU_BACKUP_RETENTION_DAYS jours, archive_timeout de 5 minutes), la stanza pgBackRest est
+#      créée si elle manque (base déjà initialisée : sans effet si elle existe) et l'archivage est
+#      contrôlé ; l'absence de la minuterie nocturne est signalée (sans échec). Sans la phrase, la pile reste celle d'avant, sans sauvegarde, avec un avertissement
+#      (choisir-fichiers-compose.sh) ; le déploiement n'échoue pas pour autant ;
 #   6. nettoyage des images (nettoyer-images.sh) : celles de la version en service et de
 #      /opt/fidju/infra.precedent restent sur le serveur, comparées par empreinte.
 #
 # Retour à la version précédente, à la main (compte d'administration), sans téléchargement :
 #   sudo -u deploy bash -c 'cd /opt/fidju/infra.precedent/recette && docker compose up -d --force-recreate'
+# Si les sauvegardes sont activées, ajouter COMPOSE_FILE=compose.yaml:compose.sauvegarde.yaml devant
+# `docker compose` (sans cela, la base repart sans archivage des WAL) ; une version précédente qui n'a pas
+# le fichier compose.sauvegarde.yaml revient sans sauvegarde.
 set -euo pipefail
 
 readonly racine=/opt/fidju
@@ -76,7 +85,29 @@ if [ ! -s "$secrets_dir/apk_basic_auth_hash" ]; then
   install -m 0444 "$nouveau/recette/apk/acces-verrouille.hash" "$secrets_dir/apk_basic_auth_hash"
   log "   secret apk_basic_auth_hash créé, verrouillé (aucun mot de passe valable)"
 fi
-compose_nouveau=(docker compose --project-directory "$nouveau/recette" -f "$nouveau/recette/compose.yaml")
+
+# Fichiers compose : avec l'extension de sauvegarde si la phrase de chiffrement est posée (ADR 0074).
+# Les messages (état, avertissement) vont sur la sortie d'erreur, le choix sur la sortie standard.
+# Les messages du script de choix (état, annotation ::warning) sont réémis sur la sortie standard : le
+# workflow ne garde que celle-ci pour son résumé, et GitHub n'y lit les annotations que là. Ses erreurs
+# (qui arrêtent le déploiement) restent sur la sortie d'erreur.
+messages_choix="$(mktemp)"
+if ! choix="$(bash "$nouveau/recette/choisir-fichiers-compose.sh" "$nouveau/recette" "$secrets_dir" 2>"$messages_choix")"; then
+  cat "$messages_choix" >&2
+  rm -f "$messages_choix"
+  die "choix des fichiers compose impossible."
+fi
+cat "$messages_choix"
+rm -f "$messages_choix"
+sauvegarde_active=0
+[ "$choix" = "compose.yaml:compose.sauvegarde.yaml" ] && sauvegarde_active=1
+# Valeur de COMPOSE_FILE pour un dossier de pile (noms du choix préfixés du dossier).
+fichiers_compose() {
+  printf '%s/%s' "$1" "${choix//:/:$1/}"
+}
+COMPOSE_FILE="$(fichiers_compose "$nouveau/recette")"
+export COMPOSE_FILE
+compose_nouveau=(docker compose --project-directory "$nouveau/recette")
 "${compose_nouveau[@]}" config --quiet
 
 log "2. Téléchargement des images"
@@ -97,6 +128,8 @@ if [ -d "$actuel" ]; then
 fi
 mv "$nouveau" "$actuel"
 cd "$actuel/recette"
+COMPOSE_FILE="$(fichiers_compose "$actuel/recette")"
+export COMPOSE_FILE
 
 log "4. Démarrage de la pile"
 # Début du démarrage, pour ne lire que les journaux de Keycloak de cette mise en ligne (étape 5).
@@ -132,6 +165,37 @@ for service in "${services_sante[@]}"; do
 done
 [ "$(etat frontal)" = running ] || die "le frontal ne tourne pas."
 log "   frontal : en service"
+
+# Sauvegardes (ADR 0074). La base de la recette existait avant les sauvegardes : le script
+# initdb/200-pgbackrest.sh ne tourne qu'à la première initialisation du volume, la stanza se crée
+# donc ici. `initialiser` = stanza-create (sans effet si elle existe) puis check (archivage d'un WAL).
+# Tant que la stanza manque, l'archivage échoue et PostgreSQL garde ses WAL : ils partent dès qu'elle
+# existe. Un échec n'arrête pas la mise en ligne (la pile fonctionne), mais il est écrit et annoncé.
+if [ "$sauvegarde_active" = 1 ]; then
+  log "5b. Sauvegardes : stanza pgBackRest et contrôle de l'archivage"
+  sauvegarde_ok=0
+  for essai in 1 2 3; do
+    if bash postgres/sauvegarde.sh initialiser; then
+      sauvegarde_ok=1
+      break
+    fi
+    log "   essai $essai sur 3 sans succès"
+    sleep 10
+  done
+  if [ "$sauvegarde_ok" = 1 ]; then
+    log "SAUVEGARDE : stanza en place, archivage contrôlé. Première sauvegarde complète : minuterie nocturne, ou « postgres/sauvegarde.sh complete » (runbook, sections 5 et 6)."
+  else
+    log "SAUVEGARDE : ATTENTION, stanza ou archivage en échec, la base n'est pas sauvegardée. Cause : « postgres/sauvegarde.sh verifier » (runbook, section 11)."
+    echo "::warning title=Sauvegardes de la recette en échec::La stanza pgBackRest n'a pas pu être créée ou l'archivage ne passe pas le contrôle. Voir infra/runbooks/sauvegarde-restauration.md, section 11."
+  fi
+  # Minuterie nocturne (geste humain, runbook section 6) : sans elle, aucune sauvegarde complète n'est
+  # prise, donc la conservation n'est pas appliquée (les anciennes sauvegardes ne sont jamais expirées).
+  # Contrôle sans root ; n'arrête pas la mise en ligne.
+  if ! { systemctl is-enabled --quiet fidju-sauvegarde.timer && systemctl is-active --quiet fidju-sauvegarde.timer; } 2>/dev/null; then
+    log "SAUVEGARDE : minuterie absente, conservation de $(valeur_env FIDJU_BACKUP_RETENTION_DAYS) jours non appliquée"
+    echo "::warning title=Minuterie de sauvegarde absente::fidju-sauvegarde.timer n'est pas activée : aucune sauvegarde nocturne, conservation non appliquée. Voir infra/runbooks/sauvegarde-restauration.md, section 6."
+  fi
+fi
 
 # Réglages des royaumes par keycloak/demarrer.sh (fidju : double facteur du back-office et client
 # fidju-backoffice ; puis master), faits en arrière-plan une fois Keycloak prêt. Leur fin est inscrite au
@@ -172,7 +236,7 @@ versions_gardees=("$actuel/recette")
 if [ -d "$precedent" ]; then
   versions_gardees+=("$precedent/recette")
 fi
-bash "$actuel/recette/nettoyer-images.sh" "${versions_gardees[@]}" ||
+env -u COMPOSE_FILE bash "$actuel/recette/nettoyer-images.sh" "${versions_gardees[@]}" ||
   log "   avertissement : nettoyage des images interrompu (sans effet sur la mise en ligne)."
 
 docker compose ps

@@ -2,7 +2,13 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'features/auth/login_screen.dart';
+import 'features/auth/return_location.dart';
 import 'features/ride/destination/destination_screen.dart';
+import 'features/ride/price/price_route.dart';
+import 'features/ride/price/price_screen.dart';
+import 'features/ride/tracking/searching_screen.dart';
+import 'features/ride/tracking/tracking_route.dart';
 import 'home/home_screen.dart';
 
 part 'app_router.g.dart';
@@ -12,7 +18,8 @@ part 'app_router.g.dart';
 /// Seules les routes déclarées ici existent : toute autre adresse ramène à
 /// l'accueil. Les liens profonds du système sont ignorés
 /// (`acceptPlatformLinks` reste à faux, voir [createFidjuRouter]). Les gardes
-/// de session sont ajoutées par la partie « session et jetons » du socle.
+/// de session ne protègent aucune route avant « Commander » (ADR 0061, point 3) :
+/// la connexion (`/connexion`) s'ouvre par `requireSession`.
 @Riverpod(keepAlive: true)
 GoRouter appRouter(Ref ref) => createFidjuRouter(
   ref,
@@ -25,6 +32,22 @@ GoRouter appRouter(Ref ref) => createFidjuRouter(
     GoRoute(
       path: destinationRoutePath,
       builder: (context, state) => const DestinationScreen(),
+    ),
+    GoRoute(
+      path: loginLocation,
+      builder: (context, state) =>
+          LoginScreen(returnTo: state.uri.queryParameters[loginReturnParameter]),
+    ),
+    // Le prix aussi se voit sans session (ADR 0061, décision 3).
+    GoRoute(
+      path: priceRoutePath,
+      builder: (context, state) => const PriceScreen(),
+    ),
+    // Suivi de la course commandée : la course vient de `orderProvider`, rien
+    // ne passe par l'adresse.
+    GoRoute(
+      path: trackingRoutePath,
+      builder: (context, state) => const SearchingScreen(),
     ),
   ],
 );

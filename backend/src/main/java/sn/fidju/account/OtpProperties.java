@@ -1,6 +1,8 @@
 package sn.fidju.account;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
@@ -16,6 +18,18 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param requestWindow durée de la fenêtre glissante ; 1 heure
  * @param resendDelay délai minimal entre deux demandes du même numéro ; facultatif et sans valeur par défaut (aucune
  *     valeur décidée) : absent, aucun délai, seule la limite par fenêtre s'applique
+ * @param globalSmsLimit limite globale : nombre de SMS de code que la plateforme envoie au plus par {@code
+ *     globalSmsWindow}, toutes adresses et tous numéros confondus ; sans valeur par défaut (question 10 du contrat). Elle
+ *     va avec {@code globalSmsWindow} : les deux ou aucune. Sans elles, la route {@code requestOtp} reste fermée
+ * @param globalSmsWindow fenêtre de la limite globale de SMS (durée strictement positive)
+ * @param minResponseTime durée minimale d'une demande servie ou refusée pour une raison propre au numéro, pour que son
+ *     temps de réponse ne dépende pas du rôle du numéro (aucun SMS n'est envoyé à un numéro de chauffeur ou du
+ *     back-office) ; sans valeur par défaut, et condition d'ouverture de la route {@code requestOtp} ; 2 s décidées par
+ *     l'ADR 0078 pour la recette, une fois l'envoi asynchrone ; avec le fournisseur LAfricaMobile, au moins 2 s
+ *     ({@link OtpResponseTimeCheck})
+ * @param sendThreads fils de l'exécuteur dédié à l'envoi des codes ({@link OtpSendDispatcher}) ; 4
+ * @param sendQueueCapacity codes en attente d'envoi au plus ; file pleine, l'envoi est abandonné, journalisé et compté
+ *     (jamais exécuté dans le fil de la requête) ; 100
  */
 @ConfigurationProperties("fidju.account.otp")
 record OtpProperties(
@@ -25,7 +39,12 @@ record OtpProperties(
         @DefaultValue("15m") Duration lockDuration,
         @DefaultValue("3") int maxRequestsPerWindow,
         @DefaultValue("1h") Duration requestWindow,
-        Duration resendDelay) {
+        Duration resendDelay,
+        Integer globalSmsLimit,
+        Duration globalSmsWindow,
+        Duration minResponseTime,
+        @DefaultValue("4") int sendThreads,
+        @DefaultValue("100") int sendQueueCapacity) {
 
     static final String PREFIX = "fidju.account.otp.";
     static final int MIN_CODE_LENGTH = 4;
@@ -50,6 +69,53 @@ record OtpProperties(
         if (resendDelay != null) {
             requirePositive("resend-delay", resendDelay);
         }
+        if (globalSmsLimit != null && globalSmsLimit < 1) {
+            throw new IllegalArgumentException(
+                    PREFIX + "global-sms-limit doit être strictement positif, reçu : " + globalSmsLimit);
+        }
+        if (globalSmsWindow != null) {
+            requirePositive("global-sms-window", globalSmsWindow);
+        }
+        if (minResponseTime != null) {
+            requirePositive("min-response-time", minResponseTime);
+        }
+        if (sendThreads < 1) {
+            throw new IllegalArgumentException(
+                    PREFIX + "send-threads doit être strictement positif, reçu : " + sendThreads);
+        }
+        if (sendQueueCapacity < 1) {
+            throw new IllegalArgumentException(
+                    PREFIX + "send-queue-capacity doit être strictement positif, reçu : " + sendQueueCapacity);
+        }
+    }
+
+    /** Vrai si la limite globale de SMS est configurée (seuil et fenêtre). */
+    boolean hasGlobalSmsLimit() {
+        return globalSmsLimit != null && globalSmsWindow != null;
+    }
+
+    /**
+     * Noms complets des propriétés dont l'absence ferme la route {@code requestOtp} : la limite globale de SMS et
+     * {@code min-response-time} (temps de réponse indépendant du rôle du numéro).
+     */
+    List<String> missingRouteSettings() {
+        List<String> names = missingGlobalSmsSettings();
+        if (minResponseTime == null) {
+            names.add(PREFIX + "min-response-time");
+        }
+        return names;
+    }
+
+    /** Noms complets des propriétés de la limite globale de SMS qui manquent. */
+    List<String> missingGlobalSmsSettings() {
+        List<String> names = new ArrayList<>();
+        if (globalSmsLimit == null) {
+            names.add(PREFIX + "global-sms-limit");
+        }
+        if (globalSmsWindow == null) {
+            names.add(PREFIX + "global-sms-window");
+        }
+        return names;
     }
 
     private static void requirePositive(String name, Duration value) {

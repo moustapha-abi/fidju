@@ -23,7 +23,8 @@ import sn.fidju.shared.PhoneNumber;
  *
  * <p>Échange borné de bout en bout ({@link BoundedHttp}) : une seule échéance, {@code readTimeout}, couvre la
  * connexion, l'envoi, les en-têtes et la réception complète du corps. Un fournisseur qui répond au compte-gouttes ne
- * garde donc pas le fil au-delà. L'envoi a lieu dans la transaction de l'appelant (demande de code, SMS de course) et,
+ * garde donc pas le fil au-delà. L'envoi du code de connexion a lieu hors du fil de la requête (exécuteur asynchrone du module
+ * Comptes, après la validation de la transaction) ; le SMS de course part dans la transaction de son appelant et,
  * pour l'escalade d'une alerte de sécurité, pendant que le verrou de ligne de l'alerte est tenu : la valeur par défaut
  * (8 secondes) reste inférieure au budget d'envoi de l'escalade ({@code fidju.safety.escalation.send-budget}, 10
  * secondes par défaut), dont le pire cas est le budget plus un seul appel en cours.

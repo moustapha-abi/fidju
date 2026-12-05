@@ -577,13 +577,12 @@ describe('Flotte en direct', () => {
   });
 
   describe('relecture automatique', () => {
-    it('relit en moins de 10 s en repli (critère de L1-TRK-01), et l’intervalle est dit sous l’introduction', async () => {
+    it('relit en moins de 10 s en repli (critère de L1-TRK-01) ; l’intervalle est dit par le badge du repli, pas par la phrase', async () => {
       expect(LIVE_FLEET_REFRESH_SECONDS).toBeLessThan(10);
       await load();
 
-      expect(text(root.querySelector('[data-testid="live-fleet-mode"]'))).toContain(
-        `relus toutes les ${LIVE_FLEET_REFRESH_SECONDS}${NBSP}secondes`.replace(/\s+/g, ' '),
-      );
+      // En attendant le direct, aucun intervalle n'est annoncé.
+      expect(text(root.querySelector('[data-testid="live-fleet-mode"]'))).not.toMatch(/toutes les/);
     });
 
     it(`relit toutes les pages toutes les ${LIVE_FLEET_REFRESH_SECONDS} secondes sans effacer la liste`, async () => {
@@ -1631,19 +1630,14 @@ describe('Flotte en direct', () => {
       // Attente de la première connexion : badge neutre, relecture en attendant.
       expect(modeLine()?.getAttribute('data-mode')).toBe('pending');
       expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-pending');
-      expect(text(modeLine())).toBe(
-        `Connexion au direct… Le direct est indisponible${NBSP}: les positions, l'état des véhicules, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relus toutes les 5${NBSP}secondes.`.replace(
-          /\s+/g,
-          ' ',
-        ),
-      );
+      expect(text(modeLine())).toBe(`Connexion au direct…`.replace(/\s+/g, ' '));
 
       // Premier mode établi : déjà dit par la ligne du mode, pas annoncé.
       await goLive();
       expect(modeLine()?.getAttribute('data-mode')).toBe('live');
       expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-live');
       expect(text(modeLine())).toBe(
-        `En direct Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active, chaque sortie de zone et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les 30${NBSP}secondes. Si la connexion est coupée, la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les 5${NBSP}secondes.`.replace(
+        `En direct Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active, chaque sortie de zone et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les 30${NBSP}secondes.`.replace(
           /\s+/g,
           ' ',
         ),
@@ -1654,7 +1648,12 @@ describe('Flotte en direct', () => {
       await settle();
       expect(modeLine()?.getAttribute('data-mode')).toBe('fallback');
       expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-fallback');
-      expect(text(modeLine())).toMatch(/^Relecture toutes les 5 s Le direct est indisponible/);
+      expect(text(modeLine())).toBe(
+        `Relecture toutes les ${LIVE_FLEET_REFRESH_SECONDS}${NBSP}s Le direct est indisponible${NBSP}: les positions, l'état des véhicules, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relus automatiquement.`.replace(
+          /\s+/g,
+          ' ',
+        ),
+      );
       expect(await modeAnnounced()).toBe(
         'Direct interrompu : la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les 5 secondes.',
       );

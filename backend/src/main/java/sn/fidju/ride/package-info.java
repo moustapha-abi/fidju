@@ -52,10 +52,11 @@
  * identifiant du service ; rien avant l'acceptation, rien après la fin. Implémente enfin la SPI
  * {@link sn.fidju.account.RideRealtimeAccess} du module Comptes : autorisation de cet abonnement STOMP (le passager de
  * la course seulement, de {@code ACCEPTEE} à {@code EN_COURSE} ; le personnel du back-office pour toute course
- * existante). Publie enfin {@code RIDE_STATUS_CHANGED} et {@code RIDE_UPDATED} sur
+ * existante ; pour {@code /topic/rides/{rideId}/status}, le passager de la course à tout statut). Publie enfin {@code RIDE_STATUS_CHANGED} et {@code RIDE_UPDATED} sur
  * {@code /topic/rides/{rideId}/status} (L1-RID-04, partie statut de la course), en même temps et dans le même message
- * que sur {@code /topic/fleet/rides} (même {@code messageId}), vue du back-office seule ; l'abonnement y est réservé à
- * {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT}.
+ * que sur {@code /topic/fleet/rides} (même {@code messageId}), sous deux vues remises chacune aux seules sessions de sa
+ * catégorie (back-office, passager : {@link sn.fidju.ride.RideRealtimeMessages}, section 3.4 de {@code websocket.md}) ; l'abonnement y est ouvert à
+ * {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} (toute course) et au passager de la course (sa course, à tout statut).
  * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *
  * <p>Échéance du paiement mobile (L1-PAY-02, partie 4, migration V43) : à {@code completeRide}, une course dont le mode
@@ -66,10 +67,36 @@
  * module {@code payment} implémente : {@code payment} dépend déjà de {@code ride}, la dépendance inverse est interdite,
  * donc l'interface vit dans {@code ride} (comme les SPI de {@code driver}) et aucun cycle n'apparaît.
  *
+ * <p>Message {@code PAYMENT_TIMEOUT} (L1-PAY-02, partie 5, migration V51) : à l'échéance {@code mobilePaymentDeadlineAt}
+ * d'une course {@code TERMINEE} sans paiement réussi, la tâche {@code PaymentTimeoutSchedule} (pause technique
+ * {@code fidju.ride.payment-timeout.interval}, 5 s par défaut) fait émettre par {@code PaymentTimeoutEmission} un
+ * message {@code PAYMENT_TIMEOUT} sur {@code /topic/fleet/rides} et {@code /topic/rides/{rideId}/status} (sous les deux
+ * vues, back-office et passager), une seule fois par course : marqueur {@code ride_payment_timeouts} (clé primaire), course
+ * verrouillée en {@code FOR UPDATE SKIP LOCKED}. La course n'est pas modifiée ({@code version} et {@code revision}
+ * inchangées). Le statut de la dernière tentative de paiement ({@code lastPaymentStatus}) est lu par la SPI
+ * {@link sn.fidju.ride.LastPaymentStatuses}, que {@code payment} implémente (même raison que
+ * {@code MobilePaymentTimeouts}). Une course sans échéance n'émet rien.
+ *
+ * <p>L1-PAY-02, {@code PAYMENT_AWAITED} ({@code websocket.md}, section 3.4) : à la fin de course, après le
+ * {@code RIDE_STATUS_CHANGED} vers {@code TERMINEE} et avec la même {@code revision}, {@code RideService#complete}
+ * publie {@code PAYMENT_AWAITED} ({@code RideRealtimeMessages#paymentAwaited}) sur {@code /topic/rides/{rideId}/status}
+ * seulement, dans la vue du back-office, pour toute course dont le montant dû n'est pas nul (espèces comprises, avec
+ * {@code deadlineAt} à {@code null}) ; rien pour un montant dû nul, qui passe directement à {@code PAYEE}.
+ *
+ * <p>L1-PAY-02, {@code PAYMENT_RECEIVED} ({@code websocket.md}, section 3.4) : quand {@code RidePaymentUpdates#applySucceededPayment}
+ * fait passer la course à {@code PAYEE}, {@code RideRealtimeMessages#paymentReceived} publie {@code PAYMENT_RECEIVED} sur
+ * {@code /topic/rides/{rideId}/status} seulement, dans la vue du back-office, avant le {@code RIDE_STATUS_CHANGED} vers
+ * {@code PAYEE} et à la même {@code revision}. Le module {@code payment} transmet le paiement
+ * ({@code RidePaymentUpdates.PaymentMessage}, sans motif d'écart ni lien de paiement). Une course qui n'est pas
+ * {@code TERMINEE} n'émet rien.
+ *
+ * <p>Chauffeur de la course (L1-RID-04, partie cœur) : {@code Ride.driver} ({@code id}, {@code firstName}, {@code lastName}) est
+ * servi dans les vues du back-office seulement ({@link sn.fidju.account.UserDirectory}, lu par {@code RideDrivers}) ; ni
+ * numéro à appeler ni note ; {@code null} pour le passager, le chauffeur, une course sans chauffeur ou un chauffeur inconnu.
+ *
  * <p>Pas encore : annulation de la course par le passager ({@code cancelRide} en rôle {@code PASSENGER},
- * suite de L1-RID-01), échéance du paiement mobile à la
- * message {@code PAYMENT_AWAITED} à la fin de course (L1-PAY-02), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
- * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_*}, vues du passager et du chauffeur
+ * suite de L1-RID-01), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
+ * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_STATUS_CHANGED}, vues du passager et du chauffeur
  * sur {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
  * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), autres
  * lectures de l'API publique {@code RideQueries} (données du reçu, contact du client), recherche

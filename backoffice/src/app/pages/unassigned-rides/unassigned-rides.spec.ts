@@ -697,7 +697,7 @@ describe('Demandes sans chauffeur : liste', () => {
       async (status) => {
         await load([OLDEST, MIDDLE]);
         expect(typed(root.querySelector('[data-testid="unassigned-mode"]'))).toContain(
-          `la liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes`,
+          `«${NBSP}Actualiser${NBSP}» relit la liste à tout moment.`,
         );
         expect(typed(root.querySelector('[data-testid="unassigned-intro"]'))).toBe(INTRO);
 
@@ -743,7 +743,7 @@ describe('Demandes sans chauffeur : liste', () => {
         'pending',
       );
       expect(typed(root.querySelector('[data-testid="unassigned-mode"]'))).toContain(
-        `la liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes`,
+        `«${NBSP}Actualiser${NBSP}» relit la liste à tout moment.`,
       );
     });
 
@@ -803,7 +803,7 @@ describe('Demandes sans chauffeur : liste', () => {
         `Relecture automatique suspendue tant que plusieurs pages sont affichées${NBSP}: utilisez «${NBSP}Actualiser${NBSP}».`,
       );
       expect(typed(root.querySelector('[data-testid="unassigned-mode"]'))).toBe(
-        `Connexion au direct… Le direct est indisponible${NBSP}: la liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
+        `Connexion au direct… «${NBSP}Actualiser${NBSP}» relit la liste à tout moment.`,
       );
     });
 

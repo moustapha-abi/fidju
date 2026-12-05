@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
 import '../departure/departure_panel.dart';
 import '../departure/departure_state.dart';
+import '../price/price_route.dart';
 import 'destination_providers.dart';
 import 'landmark.dart';
 import 'landmark_search.dart';
@@ -35,6 +37,10 @@ class _DestinationScreenState extends ConsumerState<DestinationScreen>
     with WidgetsBindingObserver {
   final TextEditingController _controller = TextEditingController();
   String _query = '';
+
+  // Vrai quand le passager a touché un repère sans avoir de départ : un message
+  // lui dit de choisir son départ d'abord. Il disparaît dès qu'un départ existe.
+  bool _needsDeparture = false;
 
   @override
   void initState() {
@@ -69,7 +75,18 @@ class _DestinationScreenState extends ConsumerState<DestinationScreen>
   void _choose(Landmark landmark) {
     FocusScope.of(context).unfocus();
     ref.read(destinationSelectionProvider.notifier).select(landmark);
-    if (Navigator.canPop(context)) Navigator.pop(context, DestinationSelection.fromLandmark(landmark));
+    final GoRouter? router = GoRouter.maybeOf(context);
+    if (router == null) {
+      // Écran hors du routeur de l'app : il rend le choix à l'écran qui l'a ouvert.
+      if (Navigator.canPop(context)) Navigator.pop(context, DestinationSelection.fromLandmark(landmark));
+      return;
+    }
+    // Le prix se calcule du départ à l'arrivée : sans départ, l'écran suivant n'a rien à estimer.
+    if (ref.read(departurePointProvider) == null) {
+      setState(() => _needsDeparture = true);
+      return;
+    }
+    router.push(priceRoutePath);
   }
 
   @override
@@ -77,6 +94,7 @@ class _DestinationScreenState extends ConsumerState<DestinationScreen>
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<LandmarkCatalog> catalog = ref.watch(landmarkCatalogProvider);
     final String? selectedId = ref.watch(destinationSelectionProvider)?.id;
+    final bool showNeedsDeparture = _needsDeparture && ref.watch(departurePointProvider) == null;
     final TextTheme text = FidjuTypography.of(context);
 
     final List<Widget> header = <Widget>[
@@ -97,6 +115,10 @@ class _DestinationScreenState extends ConsumerState<DestinationScreen>
       const SizedBox(height: FidjuSpacing.md),
       const DepartureSection(),
       const SizedBox(height: FidjuSpacing.lg),
+      if (showNeedsDeparture) ...<Widget>[
+        StatusBanner(message: l10n.destinationNeedsDeparture, variant: StatusBannerVariant.warning),
+        const SizedBox(height: FidjuSpacing.lg),
+      ],
     ];
 
     final List<Widget> body = catalog.when(

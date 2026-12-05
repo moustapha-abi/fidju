@@ -11,7 +11,10 @@ import java.time.Clock;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.function.Supplier;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -43,6 +46,13 @@ import sn.fidju.shared.IdGenerator;
  *       créé est supprimé. Dans les deux cas, un renvoi avec la même clé est traité de nouveau.
  * </ol>
  *
+ * <p><b>Attente minimale hors transaction</b> ({@link Hold}, {@code requestOtp}) : l'attente se fait après la
+ * validation de la transaction, connexion rendue au pool et verrou consultatif libéré. Pour que rien ne distingue la
+ * demande attendue d'une demande en cours de traitement, un marqueur en mémoire (appelant, clé) est posé avant la
+ * transaction et retiré à la fin de l'attente ; tant qu'il existe, tout autre appel de même clé reçoit {@code 409
+ * IDEMPOTENCY_REQUEST_IN_PROGRESS}, avant la lecture de la réponse mémorisée. Le marqueur est propre à l'instance : le
+ * pilote n'en compte qu'une (à revoir avant d'en exploiter plusieurs).
+ *
  * <p>Les réponses du module ne contiennent aucun secret (ni mot de passe ni jeton). Conservation : 30 jours après la
  * création, puis suppression (ADR 0047, point 6), par {@link AccountIdempotentResponsePurge}.
  */
@@ -57,6 +67,7 @@ class AccountIdempotency {
     private final ObjectMapper mapper;
     private final IdGenerator ids;
     private final Clock clock;
+    private final ConcurrentMap<String, Marker> inFlight = new ConcurrentHashMap<>();
 
     AccountIdempotency(
             NamedParameterJdbcTemplate jdbc,
@@ -81,17 +92,97 @@ class AccountIdempotency {
      */
     record Call(UUID callerId, UUID key, String operation, String fingerprint, int successStatus, String instance) {}
 
+    /**
+     * Attente minimale d'une demande, comptée depuis {@code startedAtNanos} ({@link System#nanoTime()}), faite après la
+     * transaction. Elle n'a lieu que si l'opération a été traitée jusqu'au bout : {@link #due()} est appelée par
+     * l'opération pour une réponse servie ou un refus propre au numéro ; pas pour un rejeu, la
+     * limite par adresse ou un {@code 409}.
+     */
+    static final class Hold {
+        private final Duration minimum;
+        private final long startedAtNanos;
+        private volatile boolean due;
+
+        Hold(Duration minimum, long startedAtNanos) {
+            this.minimum = minimum;
+            this.startedAtNanos = startedAtNanos;
+        }
+
+        void due() {
+            due = true;
+        }
+
+        private long deadline() {
+            return startedAtNanos + minimum.toNanos();
+        }
+    }
+
+    /** Marqueur d'une requête en cours ; sans échéance tant que la transaction n'est pas terminée. */
+    private static final class Marker {
+        private volatile Long deadlineNanos;
+
+        boolean expired() {
+            Long deadline = deadlineNanos;
+            return deadline != null && System.nanoTime() - deadline >= 0;
+        }
+    }
+
     private record Stored(byte[] requestHash, int responseStatus, String responseBody) {}
 
     ResponseEntity<JsonNode> execute(Call call, Supplier<?> action) {
+        return transactional(call, action);
+    }
+
+    /**
+     * Comme {@link #execute(Call, Supplier)}, avec l'attente minimale de {@code hold} faite après la transaction, sous
+     * un marqueur en mémoire (voir la description de la classe).
+     */
+    ResponseEntity<JsonNode> execute(Call call, Supplier<?> action, Hold hold) {
+        String markerKey = call.callerId() + ":" + call.key();
+        Marker mine = new Marker();
+        Marker current = inFlight.compute(markerKey, (k, existing) -> existing != null && !existing.expired() ? existing : mine);
+        if (current != mine) {
+            return problem(inProgress(), call.instance());
+        }
+        try {
+            try {
+                return transactional(call, action);
+            } finally {
+                // Transaction terminée (validée ou annulée), connexion rendue : l'attente ne tient plus rien.
+                if (hold.due) {
+                    mine.deadlineNanos = hold.deadline();
+                    sleepUntil(hold.deadline());
+                }
+            }
+        } finally {
+            inFlight.remove(markerKey, mine);
+        }
+    }
+
+    private static void sleepUntil(long deadlineNanos) {
+        long remaining = deadlineNanos - System.nanoTime();
+        if (remaining <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(remaining / 1_000_000, (int) (remaining % 1_000_000));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static AccountException inProgress() {
+        return new AccountException(
+                AccountException.Code.IDEMPOTENCY_REQUEST_IN_PROGRESS,
+                "Une requête de même clé d'idempotence est en cours de traitement : réessayer plus tard.");
+    }
+
+    private ResponseEntity<JsonNode> transactional(Call call, Supplier<?> action) {
         byte[] hash = sha256(call.operation() + "\n" + call.fingerprint());
         IncompleteOperationException[] incomplete = new IncompleteOperationException[1];
         ResponseEntity<JsonNode> response = transaction.execute(status -> {
             if (!tryLock(call.callerId(), call.key())) {
-                return problem(new AccountException(
-                        AccountException.Code.IDEMPOTENCY_REQUEST_IN_PROGRESS,
-                        "Une requête de même clé d'idempotence est en cours de traitement : réessayer plus tard."),
-                        call.instance());
+                return problem(inProgress(), call.instance());
             }
             List<Stored> stored = jdbc.query(
                     "SELECT request_hash, response_status, response_body FROM fidju.account_idempotent_requests"
