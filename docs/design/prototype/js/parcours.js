@@ -97,7 +97,7 @@
       'paiement': { app: 'chf', ecran: 'c_paiement', ref: 4, statut: 'TERMINEE', titre: 'Téléphone : encaissement', heure: '10:42',
         note: 'Pendant l\'attente Wave, le téléphone affiche « Paiement Wave en attente » et « Encaisser en espèces » (possible à tout moment, ADR 0061 point 6) ; le délai d\'attente est un paramètre d\'administration (L1-PAY-02), à fixer. Après un refus, un abandon ou le délai écoulé, l\'encaissement en espèces est proposé directement.',
         hl: 'Sans réseau : l\'écran garde « Paiement Wave en attente », la confirmation de Wave ne peut pas arriver et l\'encaissement en espèces reste possible, mis en file (L1-PAY-02).',
-        variantes: [{ label: 'Wave confirme le paiement', go: 'paye', set: { modeFinal: 'wave', montantPaye: null }, aide: 'La notification serveur de Wave fait passer la course à PAYEE, mode Wave.' }] },
+        variantes: [{ label: 'Wave confirme le paiement', go: 'paye', act: 'payerWave', aide: 'La notification serveur de Wave fait passer la course à PAYEE, mode Wave.' }] },
       'encaisser': { app: 'chf', ecran: 'c_encaisser', ref: 4, statut: 'TERMINEE', titre: 'Téléphone : confirmer l\'encaissement', heure: '10:42',
         note: 'Le téléphone propose le montant dû, « Encaisser » en 96 dp ; un montant reçu différent ouvre l\'écart et son motif obligatoire (L1-PAY-01). L\'écart de l\'exemple (−100 FCFA) est fixe : la saisie du montant reçu et le trop-perçu restent à trancher. Le montant confirmé est le montant payé repris sur le reçu du passager.',
         hl: 'Sans réseau : l\'encaissement est mis en file et rejoué au retour du réseau, sans doublon (identifiant client unique).',
