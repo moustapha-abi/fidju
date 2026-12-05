@@ -1,7 +1,11 @@
 <#-- Changement du mot de passe initial (action requise UPDATE_PASSWORD) : le mot de passe remis au chauffeur est temporaire. -->
 <#import "template.ftl" as layout>
 <#import "commun.ftl" as fj>
-<@layout.registrationLayout displayMessage=false; section>
+<#-- Messages du gabarit : les informations (rappel du changement obligatoire) sont écartées, car la page porte déjà son explication ;
+     les erreurs de champ (mots de passe différents, champ vide) s'affichent sous leur champ, une seule fois.
+     Le refus de la politique de mot de passe (longueur, etc.) est une erreur globale de Keycloak, rattachée à aucun champ :
+     le gabarit l'affiche, sinon le chauffeur ne verrait aucun refus. -->
+<@layout.registrationLayout displayMessage=(message?has_content && message.type == 'error' && !messagesPerField.existsError('password', 'password-confirm')); section>
     <#if section = "header">
         ${msg("fjTitreMotDePasseInitial")}
     <#elseif section = "form">
