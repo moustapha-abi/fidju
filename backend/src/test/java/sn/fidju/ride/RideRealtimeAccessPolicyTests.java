@@ -47,6 +47,35 @@ class RideRealtimeAccessPolicyTests {
         assertThat(policy.passengerMayFollowDriver(ride.passengerId(), ride.id())).isFalse();
     }
 
+    /** Statut de la course (section 3.4 et 4 : « sa course ») : aucun statut n'est exigé, l'annulation et le paiement comptent. */
+    @ParameterizedTest
+    @EnumSource(value = RideStatus.class, names = "ANNULEE", mode = EnumSource.Mode.EXCLUDE)
+    void thePassengerOfTheRideFollowsItsStatusWhateverTheStatus(RideStatus status) {
+        StoredRide ride = ride(status, VEHICLE, SHIFT, ACCEPTED_AT);
+        when(rides.findById(ride.id())).thenReturn(Optional.of(ride));
+
+        assertThat(policy.passengerMayFollowStatus(ride.passengerId(), ride.id())).isTrue();
+    }
+
+    @Test
+    void thePassengerOfACancelledRideStillFollowsItsStatus() {
+        StoredRide ride = cancelled(VEHICLE, SHIFT, ACCEPTED_AT);
+        when(rides.findById(ride.id())).thenReturn(Optional.of(ride));
+
+        assertThat(policy.passengerMayFollowStatus(ride.passengerId(), ride.id())).isTrue();
+    }
+
+    @Test
+    void anotherPassengerAnUnknownRideAndARideWithoutAccountCannotBeFollowedOnTheStatus() {
+        StoredRide ride = ride(RideStatus.EN_COURSE, VEHICLE, SHIFT, ACCEPTED_AT);
+        when(rides.findById(ride.id())).thenReturn(Optional.of(ride));
+        UUID unknown = UUID.randomUUID();
+        when(rides.findById(unknown)).thenReturn(Optional.empty());
+
+        assertThat(policy.passengerMayFollowStatus(UUID.randomUUID(), ride.id())).isFalse();
+        assertThat(policy.passengerMayFollowStatus(ride.passengerId(), unknown)).isFalse();
+    }
+
     @Test
     void anotherPassengerCannotFollowTheDriver() {
         StoredRide ride = ride(RideStatus.EN_COURSE, VEHICLE, SHIFT, ACCEPTED_AT);

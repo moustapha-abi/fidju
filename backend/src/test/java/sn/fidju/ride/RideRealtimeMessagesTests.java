@@ -2,6 +2,7 @@ package sn.fidju.ride;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -12,11 +13,15 @@ import static sn.fidju.ride.DriverPositionRulesTests.ride;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
+import org.mockito.invocation.Invocation;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -25,6 +30,7 @@ import sn.fidju.fleet.FleetService;
 import sn.fidju.shared.GeoPoint;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
+import sn.fidju.shared.RealtimeAudience;
 import sn.fidju.shared.RealtimeMessage;
 import sn.fidju.shared.TestRealtimePublishers;
 
@@ -63,17 +69,16 @@ class RideRealtimeMessagesTests {
         TransactionSynchronizationManager.initSynchronization();
 
         messages.statusChanged(transition(ride), ride);
-        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class), anyMap());
         complete(true);
 
         String statusDestination = "/topic/rides/" + ride.id() + "/status";
         assertThat(RideRealtimeMessages.statusDestination(ride.id())).isEqualTo(statusDestination);
         ArgumentCaptor<Object> onFleet = ArgumentCaptor.forClass(Object.class);
-        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
-        verify(messaging).convertAndSend(eq("/topic/fleet/rides"), onFleet.capture());
-        verify(messaging).convertAndSend(eq(statusDestination), onStatus.capture());
+        verify(messaging).convertAndSend(eq("/topic/fleet/rides"), onFleet.capture(), anyMap());
+        Object onStatusValue = sent(statusDestination, RealtimeAudience.BACK_OFFICE);
         RealtimeMessage fleet = (RealtimeMessage) onFleet.getValue();
-        RealtimeMessage status = (RealtimeMessage) onStatus.getValue();
+        RealtimeMessage status = (RealtimeMessage) onStatusValue;
         assertThat(status.type()).isEqualTo("RIDE_STATUS_CHANGED");
         assertThat(status).isEqualTo(fleet);
         assertThat(status.messageId()).isEqualTo(fleet.messageId());
@@ -95,7 +100,7 @@ class RideRealtimeMessagesTests {
         messages.updated(ride, List.of("dropoff"));
         complete(false);
 
-        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class), anyMap());
     }
 
     @Test
@@ -107,10 +112,9 @@ class RideRealtimeMessagesTests {
         complete(true);
 
         ArgumentCaptor<Object> onFleet = ArgumentCaptor.forClass(Object.class);
-        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
-        verify(messaging).convertAndSend(eq("/topic/fleet/rides"), onFleet.capture());
-        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
-        RealtimeMessage status = (RealtimeMessage) onStatus.getValue();
+        verify(messaging).convertAndSend(eq("/topic/fleet/rides"), onFleet.capture(), anyMap());
+        Object onStatusValue = sent("/topic/rides/" + ride.id() + "/status", RealtimeAudience.BACK_OFFICE);
+        RealtimeMessage status = (RealtimeMessage) onStatusValue;
         assertThat(status.type()).isEqualTo("RIDE_UPDATED");
         assertThat(status).isEqualTo(onFleet.getValue());
         RideRealtimeMessages.RideUpdatedData data = (RideRealtimeMessages.RideUpdatedData) status.data();
@@ -125,13 +129,12 @@ class RideRealtimeMessagesTests {
         TransactionSynchronizationManager.initSynchronization();
 
         messages.paymentAwaited(ride);
-        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class), anyMap());
         complete(true);
 
-        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
-        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
-        verify(messaging, never()).convertAndSend(eq("/topic/fleet/rides"), any(Object.class));
-        RealtimeMessage message = (RealtimeMessage) onStatus.getValue();
+        Object onStatusValue = sent("/topic/rides/" + ride.id() + "/status", RealtimeAudience.BACK_OFFICE);
+        verify(messaging, never()).convertAndSend(eq("/topic/fleet/rides"), any(Object.class), anyMap());
+        RealtimeMessage message = (RealtimeMessage) onStatusValue;
         assertThat(message.type()).isEqualTo("PAYMENT_AWAITED");
         RideRealtimeMessages.PaymentAwaitedData data = (RideRealtimeMessages.PaymentAwaitedData) message.data();
         assertThat(data.rideId()).isEqualTo(ride.id());
@@ -154,10 +157,9 @@ class RideRealtimeMessagesTests {
         messages.paymentAwaited(ride);
         complete(true);
 
-        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
-        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
+        Object onStatusValue = sent("/topic/rides/" + ride.id() + "/status", RealtimeAudience.BACK_OFFICE);
         RideRealtimeMessages.PaymentAwaitedData data =
-                (RideRealtimeMessages.PaymentAwaitedData) ((RealtimeMessage) onStatus.getValue()).data();
+                (RideRealtimeMessages.PaymentAwaitedData) ((RealtimeMessage) onStatusValue).data();
         assertThat(data.paymentMethod()).isEqualTo("CASH");
         assertThat(data.deadlineAt()).isNull();
         assertThat(data.amountDueXof()).isEqualTo(500L);
@@ -171,10 +173,9 @@ class RideRealtimeMessagesTests {
         messages.paymentAwaited(ride);
         complete(true);
 
-        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
-        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
+        Object onStatusValue = sent("/topic/rides/" + ride.id() + "/status", RealtimeAudience.BACK_OFFICE);
         RideRealtimeMessages.PaymentAwaitedData data =
-                (RideRealtimeMessages.PaymentAwaitedData) ((RealtimeMessage) onStatus.getValue()).data();
+                (RideRealtimeMessages.PaymentAwaitedData) ((RealtimeMessage) onStatusValue).data();
         assertThat(data.deadlineAt()).isNull();
     }
 
@@ -186,7 +187,7 @@ class RideRealtimeMessagesTests {
         messages.paymentAwaited(ride);
         complete(false);
 
-        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class), anyMap());
     }
 
     @Test
@@ -195,13 +196,12 @@ class RideRealtimeMessagesTests {
         TransactionSynchronizationManager.initSynchronization();
 
         messages.paymentReceived(ride, cashPayment(ride));
-        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class), anyMap());
         complete(true);
 
-        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
-        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
-        verify(messaging, never()).convertAndSend(eq("/topic/fleet/rides"), any(Object.class));
-        RealtimeMessage message = (RealtimeMessage) onStatus.getValue();
+        Object onStatusValue = sent("/topic/rides/" + ride.id() + "/status", RealtimeAudience.BACK_OFFICE);
+        verify(messaging, never()).convertAndSend(eq("/topic/fleet/rides"), any(Object.class), anyMap());
+        RealtimeMessage message = (RealtimeMessage) onStatusValue;
         assertThat(message.type()).isEqualTo("PAYMENT_RECEIVED");
         RideRealtimeMessages.PaymentReceivedData data = (RideRealtimeMessages.PaymentReceivedData) message.data();
         assertThat(data.rideId()).isEqualTo(ride.id());
@@ -225,11 +225,10 @@ class RideRealtimeMessagesTests {
         messages.paymentReceived(ride, cashPayment(ride));
         complete(true);
 
-        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
-        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
+        Object onStatusValue = sent("/topic/rides/" + ride.id() + "/status", RealtimeAudience.BACK_OFFICE);
         String json = new com.fasterxml.jackson.databind.ObjectMapper()
                 .findAndRegisterModules()
-                .writeValueAsString(((RealtimeMessage) onStatus.getValue()).data());
+                .writeValueAsString(((RealtimeMessage) onStatusValue).data());
         assertThat(json).doesNotContain("discrepancyReason").doesNotContain("checkoutUrl");
         assertThat(json).contains("\"receiptAvailable\":true").contains("\"providerReference\":null");
     }
@@ -242,7 +241,7 @@ class RideRealtimeMessagesTests {
         messages.paymentReceived(ride, cashPayment(ride));
         complete(false);
 
-        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class), anyMap());
     }
 
     @Test
@@ -277,9 +276,8 @@ class RideRealtimeMessagesTests {
         messages.paymentReceived(ride, cashPayment(ride));
         complete(true);
 
-        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
-        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
-        String logged = ((RealtimeMessage) onStatus.getValue()).data().toString();
+        Object onStatusValue = sent("/topic/rides/" + ride.id() + "/status", RealtimeAudience.BACK_OFFICE);
+        String logged = ((RealtimeMessage) onStatusValue).data().toString();
         assertThat(logged).contains("amountXof=500").doesNotContain(CUSTOMER_PHONE).doesNotContain(CUSTOMER_NAME);
     }
 
@@ -299,9 +297,8 @@ class RideRealtimeMessagesTests {
         messages.paymentAwaited(ride);
         complete(true);
 
-        ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
-        verify(messaging).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
-        RealtimeMessage message = (RealtimeMessage) onStatus.getValue();
+        Object onStatusValue = sent("/topic/rides/" + ride.id() + "/status", RealtimeAudience.BACK_OFFICE);
+        RealtimeMessage message = (RealtimeMessage) onStatusValue;
         String logged = message.data().toString() + " " + message;
         assertThat(logged).contains("amountDueXof=500");
         assertThat(logged)
@@ -311,6 +308,184 @@ class RideRealtimeMessagesTests {
                 .doesNotContain(CUSTOMER_PHONE)
                 .doesNotContain("12.56")
                 .doesNotContain("-16.27");
+    }
+
+    // ------------------------------------------------------------ vue du passager (websocket.md, section 3.4)
+
+    @Test
+    void aTransitionIsPushedToThePassengerOnTheRideStatusOnlyWithTheSameMessageButHisOwnView() {
+        StoredRide ride = ride(RideStatus.EN_COURSE, null, SHIFT, NOW);
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.statusChanged(transition(ride), ride);
+        complete(true);
+
+        String statusDestination = "/topic/rides/" + ride.id() + "/status";
+        RealtimeMessage backOffice = (RealtimeMessage) sent(statusDestination, RealtimeAudience.BACK_OFFICE);
+        RealtimeMessage passenger = (RealtimeMessage) sent(statusDestination, RealtimeAudience.PASSENGER);
+        // Rien sur la destination du back-office pour la vue du passager.
+        assertThat(sentOn("/topic/fleet/rides")).hasSize(1);
+        assertThat(sentOn("/topic/fleet/rides").get(0)).isEqualTo(backOffice);
+
+        assertThat(passenger.type()).isEqualTo(backOffice.type()).isEqualTo("RIDE_STATUS_CHANGED");
+        assertThat(passenger.messageId()).isEqualTo(backOffice.messageId());
+        assertThat(passenger.sentAt()).isEqualTo(backOffice.sentAt());
+        RideRealtimeMessages.RideStatusChangedData boData =
+                (RideRealtimeMessages.RideStatusChangedData) backOffice.data();
+        RideRealtimeMessages.RideStatusChangedData paData =
+                (RideRealtimeMessages.RideStatusChangedData) passenger.data();
+        assertThat(paData.revision()).isEqualTo(boData.revision());
+        assertThat(paData.version()).isEqualTo(boData.version());
+        assertThat(paData.toStatus()).isEqualTo(RideStatus.EN_COURSE);
+        assertThat(paData.ride().revision()).isEqualTo(paData.revision());
+        // Le back-office voit le compte auteur et le service ; le passager, le rôle seulement et pas le service.
+        assertThat(boData.actor().userId()).isEqualTo(ACTOR);
+        assertThat(paData.actor().userId()).isNull();
+        assertThat(paData.actor().role()).isEqualTo("DRIVER");
+        assertThat(boData.ride().shiftId()).isEqualTo(SHIFT);
+        assertThat(paData.ride().shiftId()).isNull();
+        // Son propre compte, jamais de numéro ni de nom d'un tiers, et pas de chauffeur (comme getRide).
+        assertThat(paData.ride().passenger().id()).isEqualTo(ride.passengerId());
+        assertThat(paData.ride().passenger().phoneNumber()).isNull();
+        assertThat(paData.ride().driver()).isNull();
+    }
+
+    /** La vue du passager est la vue que {@code getRide} sert au passager : même construction. */
+    @Test
+    void thePassengerViewIsTheOneGetRideServesToThePassenger() {
+        StoredRide ride = ride(RideStatus.ACCEPTEE, null, SHIFT, NOW);
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.updated(ride, List.of("dropoff"));
+        complete(true);
+
+        RealtimeMessage passenger =
+                (RealtimeMessage) sent("/topic/rides/" + ride.id() + "/status", RealtimeAudience.PASSENGER);
+        RideRealtimeMessages.RideUpdatedData data = (RideRealtimeMessages.RideUpdatedData) passenger.data();
+        assertThat(passenger.type()).isEqualTo("RIDE_UPDATED");
+        assertThat(data.ride()).isEqualTo(RideViews.RideView.of(ride, null, RideReader.passengerOf(ride.passengerId())));
+        assertThat(data.changes()).containsExactly("dropoff");
+    }
+
+    @Test
+    void aRideWithoutPassengerAccountGetsNoPassengerView() {
+        StoredRide base = ride(RideStatus.EN_COURSE, null, SHIFT, NOW);
+        StoredRide hailed = new StoredRide(
+                base.id(), RideOrigin.HELEE, base.status(), base.version(), base.revision(), base.driverId(),
+                base.vehicleId(), base.shiftId(), base.pickup(), base.dropoff(), base.fareId(),
+                base.announcedPriceXof(), base.discountXof(), base.amountDueXof(), base.paymentMethod(),
+                base.customer(), base.priceEstimateId(), base.driverNote(), base.createdAt(), base.acceptedAt(),
+                base.arrivedAt(), base.startedAt(), base.completedAt(), null, null);
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.updated(hailed, List.of("dropoff"));
+        complete(true);
+
+        String statusDestination = "/topic/rides/" + hailed.id() + "/status";
+        assertThat(sentOn(statusDestination)).hasSize(1);
+        sent(statusDestination, RealtimeAudience.BACK_OFFICE);
+    }
+
+    @Test
+    void aPaymentAwaitedAndAPaymentTimeoutAreEachPushedInBothViewsOnTheRideStatusOnly() {
+        StoredRide ride = terminated(PaymentMethod.WAVE, 500L, 0L, 500L, NOW.plusSeconds(600));
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.paymentAwaited(ride);
+        messages.paymentTimeout(ride, "FAILED");
+        complete(true);
+
+        String statusDestination = "/topic/rides/" + ride.id() + "/status";
+        assertThat(sentOn("/topic/fleet/rides")).hasSize(1);
+        for (RealtimeAudience audience : RealtimeAudience.values()) {
+            RealtimeMessage awaited = onStatus(statusDestination, audience, "PAYMENT_AWAITED");
+            RealtimeMessage timeout = onStatus(statusDestination, audience, "PAYMENT_TIMEOUT");
+            assertThat(((RideRealtimeMessages.PaymentAwaitedData) awaited.data()).revision())
+                    .isEqualTo(ride.revision());
+            assertThat(((RideRealtimeMessages.PaymentTimeoutData) timeout.data()).lastPaymentStatus())
+                    .isEqualTo("FAILED");
+        }
+        RealtimeMessage backOfficeAwaited = onStatus(statusDestination, RealtimeAudience.BACK_OFFICE, "PAYMENT_AWAITED");
+        RealtimeMessage passengerAwaited = onStatus(statusDestination, RealtimeAudience.PASSENGER, "PAYMENT_AWAITED");
+        assertThat(passengerAwaited.messageId()).isEqualTo(backOfficeAwaited.messageId());
+        RideRealtimeMessages.PaymentAwaitedData passengerData =
+                (RideRealtimeMessages.PaymentAwaitedData) passengerAwaited.data();
+        assertThat(passengerData.ride().shiftId()).isNull();
+        assertThat(((RideRealtimeMessages.PaymentAwaitedData) backOfficeAwaited.data()).ride().shiftId())
+                .isEqualTo(SHIFT);
+    }
+
+    @Test
+    void aPaymentReceivedHidesTheCashierAccountFromThePassengerOnly() {
+        StoredRide ride = paid(PaymentMethod.CASH);
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.paymentReceived(ride, cashPayment(ride));
+        complete(true);
+
+        String statusDestination = "/topic/rides/" + ride.id() + "/status";
+        RealtimeMessage backOffice = (RealtimeMessage) sent(statusDestination, RealtimeAudience.BACK_OFFICE);
+        RealtimeMessage passenger = (RealtimeMessage) sent(statusDestination, RealtimeAudience.PASSENGER);
+        assertThat(passenger.messageId()).isEqualTo(backOffice.messageId());
+        RideRealtimeMessages.PaymentReceivedData boData = (RideRealtimeMessages.PaymentReceivedData) backOffice.data();
+        RideRealtimeMessages.PaymentReceivedData paData = (RideRealtimeMessages.PaymentReceivedData) passenger.data();
+        assertThat(boData.payment().recordedBy().userId()).isEqualTo(ACTOR);
+        assertThat(paData.payment().recordedBy().userId()).isNull();
+        assertThat(paData.payment().recordedBy().role()).isEqualTo("DRIVER");
+        assertThat(paData.payment().id()).isEqualTo(boData.payment().id());
+        assertThat(paData.payment().revision()).isEqualTo(boData.payment().revision());
+        assertThat(paData.revision()).isEqualTo(boData.revision());
+        assertThat(paData.receiptAvailable()).isTrue();
+        assertThat(paData.ride().status()).isEqualTo(RideStatus.PAYEE);
+        assertThat(paData.ride().finalPriceXof()).isEqualTo(500L);
+    }
+
+    /** Messages envoyés au courtier à {@code destination}, toutes vues confondues. */
+    private List<Object> sentOn(String destination) {
+        List<Object> found = new ArrayList<>();
+        for (Invocation invocation : Mockito.mockingDetails(messaging).getInvocations()) {
+            Object[] args = invocation.getArguments();
+            if (invocation.getMethod().getName().equals("convertAndSend") && destination.equals(args[0])) {
+                found.add(args[1]);
+            }
+        }
+        return found;
+    }
+
+    /** Le seul message envoyé à {@code destination} avec l'en-tête interne de la catégorie {@code audience}. */
+    private Object sent(String destination, RealtimeAudience audience) {
+        List<Object> found = new ArrayList<>();
+        for (Invocation invocation : Mockito.mockingDetails(messaging).getInvocations()) {
+            Object[] args = invocation.getArguments();
+            if (invocation.getMethod().getName().equals("convertAndSend")
+                    && args.length == 3
+                    && destination.equals(args[0])
+                    && args[2] instanceof Map<?, ?> headers
+                    && audience.name().equals(headers.get(RealtimeAudience.HEADER))) {
+                found.add(args[1]);
+            }
+        }
+        assertThat(found).as(destination + " " + audience).hasSize(1);
+        return found.get(0);
+    }
+
+    /** Le message de type {@code type} envoyé à {@code destination} pour la catégorie {@code audience}. */
+    private RealtimeMessage onStatus(String destination, RealtimeAudience audience, String type) {
+        List<RealtimeMessage> found = new ArrayList<>();
+        for (Invocation invocation : Mockito.mockingDetails(messaging).getInvocations()) {
+            Object[] args = invocation.getArguments();
+            if (invocation.getMethod().getName().equals("convertAndSend")
+                    && args.length == 3
+                    && destination.equals(args[0])
+                    && args[2] instanceof Map<?, ?> headers
+                    && audience.name().equals(headers.get(RealtimeAudience.HEADER))
+                    && args[1] instanceof RealtimeMessage message
+                    && message.type().equals(type)) {
+                found.add(message);
+            }
+        }
+        assertThat(found).as(type + " " + audience).hasSize(1);
+        return found.get(0);
     }
 
     /** Course {@code TERMINEE} à l'état où la fin de course l'écrit ({@code RideService#complete}). */

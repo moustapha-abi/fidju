@@ -66,7 +66,8 @@ class StompAccessInterceptorDriverPositionTests {
             mock(UserDirectory.class),
             Clock.fixed(NOW, ZoneOffset.UTC),
             new StompSessions(mock(TaskScheduler.class), mock(MessageChannel.class)),
-            rides);
+            rides,
+            new RideStatusAudiences());
 
     private final Logger interceptorLogger = (Logger) LoggerFactory.getLogger(StompAccessInterceptor.class);
     private final ListAppender<ILoggingEvent> log = new ListAppender<>();

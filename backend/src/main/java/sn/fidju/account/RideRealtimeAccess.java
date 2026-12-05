@@ -25,4 +25,11 @@ public interface RideRealtimeAccess {
      * l'acceptation, ou terminée, payée, annulée).
      */
     boolean passengerMayFollowDriver(UUID passengerId, UUID rideId);
+
+    /**
+     * Vrai si {@code passengerId} est le passager de la course, quel que soit son statut (abonnement à
+     * {@code /topic/rides/{rideId}/status}, {@code docs/api/websocket.md}, sections 3.4 et 4 : « sa course »). Faux pour
+     * une course inconnue, d'un autre passager, ou sans compte passager (course hélée ou saisie par l'opérateur).
+     */
+    boolean passengerMayFollowStatus(UUID passengerId, UUID rideId);
 }
