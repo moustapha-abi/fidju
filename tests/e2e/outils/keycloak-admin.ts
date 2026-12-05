@@ -19,20 +19,95 @@ const HOTES_DE_DEVELOPPEMENT = new Set(['localhost', '127.0.0.1', '[::1]', '::1'
  */
 const MOT_DE_PASSE_ADMIN_DE_DEVELOPPEMENT_DOCUMENTE = 'dev-keycloak-admin';
 
-/** Refuse un Keycloak qui n'est pas celui de la pile de développement. */
-export function exigerKeycloakDeDeveloppement(keycloakUrl: string): void {
-  let hote: string;
+/** Royaume de la pile de développement : le seul où l'outil écrit. */
+export const ROYAUME_DE_DEVELOPPEMENT = 'fidju';
+
+/** Port de Keycloak dans la pile de développement (`infra/docker-compose.yml`, `FIDJU_KEYCLOAK_PORT`). */
+const PORT_KEYCLOAK_DE_DEVELOPPEMENT = '8180';
+
+/**
+ * Refuse une adresse qui n'est pas celle d'un service de la pile de développement : hôte local ou `keycloak`, et AUCUN
+ * chemin. `http://localhost:8180/auth` est le tunnel SSH vers la console Keycloak de la recette
+ * (`infra/recette/README.md`) : un hôte local ne suffit donc pas à prouver qu'on est en développement.
+ */
+export function exigerAdresseDeDeveloppement(adresse: string, nom = 'Keycloak'): void {
+  let url: URL;
   try {
-    hote = new URL(keycloakUrl).hostname.toLowerCase();
+    url = new URL(adresse);
   } catch {
-    throw new Error(`Adresse Keycloak illisible : ${keycloakUrl}`);
+    throw new Error(`Adresse ${nom} illisible : ${adresse}`);
   }
+  const hote = url.hostname.toLowerCase();
   if (!HOTES_DE_DEVELOPPEMENT.has(hote)) {
     throw new Error(
-      `Préparation du chauffeur refusée : ${hote} n'est pas un Keycloak de développement (localhost, 127.0.0.1, ` +
+      `Préparation du chauffeur refusée : ${hote} n'est pas un ${nom} de développement (localhost, 127.0.0.1, ` +
         'keycloak). Cet outil crée un client à connexion directe par mot de passe, réglage interdit en recette.',
     );
   }
+  if (url.pathname !== '' && url.pathname !== '/') {
+    throw new Error(
+      `Préparation du chauffeur refusée : l'adresse ${nom} porte le chemin ${url.pathname}. Un ${nom} de développement ` +
+        "n'en a pas ; un chemin comme /auth désigne la recette (tunnel vers sa console).",
+    );
+  }
+}
+
+/** Refuse un Keycloak qui n'est pas celui de la pile de développement (hôte et chemin). */
+export function exigerKeycloakDeDeveloppement(keycloakUrl: string): void {
+  exigerAdresseDeDeveloppement(keycloakUrl, 'Keycloak');
+}
+
+/** Refuse tout royaume autre que `fidju`. */
+export function exigerRoyaumeDeDeveloppement(realm: string): void {
+  if (realm !== ROYAUME_DE_DEVELOPPEMENT) {
+    throw new Error(
+      `Préparation du chauffeur refusée : royaume ${realm} (FIDJU_E2E_REALM), seul « ${ROYAUME_DE_DEVELOPPEMENT} » est admis.`,
+    );
+  }
+}
+
+/**
+ * Refuse un émetteur OIDC qui n'est pas exactement celui de la pile de développement : hôte autorisé, port 8180, chemin
+ * `/realms/fidju`, sans `/auth`, sans paramètres.
+ */
+export function exigerEmetteurDeDeveloppement(emetteur: unknown): void {
+  let url: URL | undefined;
+  try {
+    url = typeof emetteur === 'string' ? new URL(emetteur) : undefined;
+  } catch {
+    url = undefined;
+  }
+  const conforme =
+    url !== undefined &&
+    url.protocol === 'http:' &&
+    HOTES_DE_DEVELOPPEMENT.has(url.hostname.toLowerCase()) &&
+    url.port === PORT_KEYCLOAK_DE_DEVELOPPEMENT &&
+    url.pathname === `/realms/${ROYAUME_DE_DEVELOPPEMENT}` &&
+    url.search === '' &&
+    url.hash === '';
+  if (!conforme) {
+    throw new Error(
+      `Préparation du chauffeur refusée : l'émetteur OIDC annoncé (${String(emetteur)}) n'est pas celui de la pile de ` +
+        `développement (http://<localhost, 127.0.0.1, [::1] ou keycloak>:${PORT_KEYCLOAK_DE_DEVELOPPEMENT}/realms/${ROYAUME_DE_DEVELOPPEMENT}).`,
+    );
+  }
+}
+
+/**
+ * Contrôle complet, à faire AVANT toute écriture (cœur ou Keycloak) : adresses du cœur et de Keycloak sans chemin, sur
+ * un hôte de développement ; royaume `fidju` ; émetteur annoncé par la découverte OIDC du royaume égal à celui de la
+ * pile de développement.
+ */
+export async function exigerPileDeDeveloppement(config: Pick<Config, 'apiUrl' | 'keycloakUrl' | 'realm'>): Promise<void> {
+  exigerAdresseDeDeveloppement(config.apiUrl, 'cœur');
+  exigerKeycloakDeDeveloppement(config.keycloakUrl);
+  exigerRoyaumeDeDeveloppement(config.realm);
+  const reponse = await fetch(`${config.keycloakUrl}/realms/${config.realm}/.well-known/openid-configuration`);
+  if (!reponse.ok) {
+    throw new Error(`Découverte OIDC du royaume ${config.realm} impossible : HTTP ${reponse.status}.`);
+  }
+  const corps = (await reponse.json()) as { issuer?: unknown };
+  exigerEmetteurDeDeveloppement(corps.issuer);
 }
 
 /** Valeur d'une variable dans le texte d'un fichier `.env` (`NOM=valeur`, guillemets facultatifs, `#` pour un commentaire). */
@@ -59,8 +134,8 @@ export function lireVariableEnv(contenu: string, nom: string): string | undefine
 }
 
 /**
- * Mot de passe du compte `admin` du royaume `master` de la pile de développement : variable d'environnement, sinon
- * `KC_BOOTSTRAP_ADMIN_PASSWORD` de `infra/.env.example` (valeur publique, la même que la pile lit), sinon la valeur
+ * Mot de passe du compte `admin` du royaume `master` de la pile de développement : `FIDJU_E2E_KC_ADMIN_PASSWORD`, sinon
+ * `KC_BOOTSTRAP_ADMIN_PASSWORD` de `infra/.env.example` (jamais celle de l'environnement : ce nom porte aussi le secret de recette) (valeur publique, la même que la pile lit), sinon la valeur
  * documentée dans `infra/README.md`.
  */
 export function motDePasseAdminKeycloak(
@@ -99,7 +174,8 @@ export function representationClientTablette(clientId: string): Record<string, u
     directAccessGrantsEnabled: true,
     serviceAccountsEnabled: false,
     frontchannelLogout: false,
-    fullScopeAllowed: true,
+    // ADR 0055 : portée des rôles restreinte ; le rôle DRIVER est ajouté par un mappage de portée (voir garantirClientTablette).
+    fullScopeAllowed: false,
     protocolMappers: [representationMappeurAudience()],
   };
 }
@@ -255,29 +331,53 @@ export class AdminKeycloak {
    * Garantit le client `fidju-tablette-<tabletId>` : créé s'il n'existe pas, sinon remis en état (public, connexion
    * directe autorisée, mappeur d'audience présent). Idempotent.
    */
-  async garantirClientTablette(clientId: string): Promise<void> {
+  async garantirClientTablette(clientId: string, roles: string[] = ['DRIVER']): Promise<void> {
     const trouves = (await this.appeler('GET', `/clients?clientId=${encodeURIComponent(clientId)}`)).corps as ClientKeycloak[];
-    const existant = trouves.find((client) => client.clientId === clientId);
+    let existant = trouves.find((client) => client.clientId === clientId);
+    let modifie = false;
     if (!existant) {
       await this.appeler('POST', '/clients', representationClientTablette(clientId), [201]);
       this.traces.push(`client ${clientId} : créé`);
-      return;
+      modifie = true;
+      const apres = (await this.appeler('GET', `/clients?clientId=${encodeURIComponent(clientId)}`)).corps as ClientKeycloak[];
+      existant = apres.find((client) => client.clientId === clientId);
+      if (!existant) {
+        throw new Error(`Client ${clientId} introuvable juste après sa création.`);
+      }
     }
     const complet = (await this.appeler('GET', `/clients/${existant.id}`)).corps as ClientKeycloak & Record<string, unknown>;
-    let modifie = false;
-    if (complet.publicClient !== true || complet.directAccessGrantsEnabled !== true || complet.enabled !== true) {
+    if (
+      complet.publicClient !== true ||
+      complet.directAccessGrantsEnabled !== true ||
+      complet.enabled !== true ||
+      complet['fullScopeAllowed'] !== false
+    ) {
       await this.appeler('PUT', `/clients/${existant.id}`, {
         ...complet,
         enabled: true,
         publicClient: true,
         directAccessGrantsEnabled: true,
+        fullScopeAllowed: false,
       });
-      this.traces.push(`client ${clientId} : remis en état (public, connexion directe)`);
+      this.traces.push(`client ${clientId} : remis en état (public, connexion directe, portée restreinte)`);
       modifie = true;
     }
     if (!(complet.protocolMappers ?? []).some((mappeur) => mappeur.name === 'audience-fidju-backend')) {
       await this.appeler('POST', `/clients/${existant.id}/protocol-mappers/models`, representationMappeurAudience(), [201]);
       this.traces.push(`client ${clientId} : mappeur d'audience ajouté`);
+      modifie = true;
+    }
+    // Portée restreinte : seuls les rôles mappés au client peuvent figurer dans ses jetons.
+    const mappes = (await this.appeler('GET', `/clients/${existant.id}/scope-mappings/realm`)).corps as RoleKeycloak[];
+    const manquants: RoleKeycloak[] = [];
+    for (const nom of roles) {
+      if (!mappes.some((role) => role.name === nom)) {
+        manquants.push((await this.appeler('GET', `/roles/${encodeURIComponent(nom)}`)).corps as RoleKeycloak);
+      }
+    }
+    if (manquants.length > 0) {
+      await this.appeler('POST', `/clients/${existant.id}/scope-mappings/realm`, manquants);
+      this.traces.push(`client ${clientId} : rôles de portée ajoutés (${manquants.map((role) => role.name).join(', ')})`);
       modifie = true;
     }
     if (!modifie) {

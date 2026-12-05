@@ -17,7 +17,9 @@ import { lireConfig, type Config } from '../outils/config';
 import { viderCacheJetons } from '../outils/jetons';
 import {
   corpsImportPartielUtilisateur,
+  exigerEmetteurDeDeveloppement,
   exigerKeycloakDeDeveloppement,
+  exigerRoyaumeDeDeveloppement,
   lireVariableEnv,
   motDePasseAdminKeycloak,
   representationClientTablette,
@@ -38,16 +40,18 @@ interface Etat {
   vehicules: Array<{ id: string; plateNumber: string; model: string; odometerKm: number; status: string; tabletId: string | null }>;
   tablettes: Array<{ id: string; imei: string; vehicleId: string | null; revokedAt: string | null }>;
   comptes: Array<{ id: string; firstName: string; lastName: string; roles: string[]; enabled: boolean; driverProfile: { employeeNumber: string } }>;
-  clients: Array<{ id: string; clientId: string; publicClient: boolean; directAccessGrantsEnabled: boolean; enabled: boolean; protocolMappers: Array<{ name: string }> }>;
+  clients: Array<{ id: string; clientId: string; publicClient: boolean; directAccessGrantsEnabled: boolean; enabled: boolean; fullScopeAllowed: boolean; scopeRoles: string[]; protocolMappers: Array<{ name: string }> }>;
   utilisateurs: Array<{ id: string; username: string; password: string; roles: string[]; enabled: boolean }>;
   /** Demandes de jeton reçues : client, compte (jamais le mot de passe). */
   jetons: Array<{ realm: string; clientId: string; username: string }>;
   /** Appels reçus, `METHODE chemin`, pour compter les écritures. */
   appels: string[];
+  /** Émetteur annoncé par la découverte OIDC du faux royaume. */
+  emetteur: string;
 }
 
 function etatVide(): Etat {
-  return { vehicules: [], tablettes: [], comptes: [], clients: [], utilisateurs: [], jetons: [], appels: [] };
+  return { vehicules: [], tablettes: [], comptes: [], clients: [], utilisateurs: [], jetons: [], appels: [], emetteur: 'http://localhost:8180/realms/fidju' };
 }
 
 function jwt(revendications: Record<string, unknown>): string {
@@ -87,6 +91,10 @@ test.describe('préalable P2 : chauffeur identifié par script, contre un faux c
     etat.appels.push(`${methode} ${chemin}`);
     const json = (): Record<string, unknown> => (corpsBrut ? (JSON.parse(corpsBrut) as Record<string, unknown>) : {});
 
+    if (chemin === '/realms/fidju/.well-known/openid-configuration') {
+      return repondre(res, 200, { issuer: etat.emetteur });
+    }
+
     // --- Jetons ---
     const jeton = /^\/realms\/([a-z]+)\/protocol\/openid-connect\/token$/.exec(chemin);
     if (jeton && methode === 'POST') {
@@ -120,7 +128,9 @@ test.describe('préalable P2 : chauffeur identifié par script, contre un faux c
           sub: utilisateur.id,
           azp: clientId,
           aud: client.protocolMappers.some((m) => m.name === 'audience-fidju-backend') ? ['fidju-backend'] : ['account'],
-          realm_access: { roles: utilisateur.roles },
+          realm_access: {
+            roles: client.fullScopeAllowed ? utilisateur.roles : utilisateur.roles.filter((r) => client.scopeRoles.includes(r)),
+          },
         }),
         expires_in: 300,
       });
@@ -215,14 +225,21 @@ test.describe('préalable P2 : chauffeur identifié par script, contre un faux c
         publicClient: corps['publicClient'] === true,
         directAccessGrantsEnabled: corps['directAccessGrantsEnabled'] === true,
         enabled: corps['enabled'] === true,
+        fullScopeAllowed: corps['fullScopeAllowed'] !== false,
+        scopeRoles: [],
         protocolMappers: (corps['protocolMappers'] as Array<{ name: string }> | undefined) ?? [],
       });
       return repondre(res, 201);
     }
-    const client = /^\/admin\/realms\/fidju\/clients\/([^/]+)(\/protocol-mappers\/models)?$/.exec(chemin);
+    const client = /^\/admin\/realms\/fidju\/clients\/([^/]+)(\/protocol-mappers\/models|\/scope-mappings\/realm)?$/.exec(chemin);
     if (client) {
       const existant = etat.clients.find((c) => c.id === client[1]);
       if (!existant) return repondre(res, 404);
+      if (client[2] === '/scope-mappings/realm') {
+        if (methode === 'GET') return repondre(res, 200, existant.scopeRoles.map((name) => ({ id: name, name })));
+        for (const role of JSON.parse(corpsBrut) as Array<{ name: string }>) existant.scopeRoles.push(role.name);
+        return repondre(res, 204);
+      }
       if (client[2] && methode === 'POST') {
         existant.protocolMappers.push({ name: String(json()['name']) });
         return repondre(res, 201);
@@ -322,6 +339,9 @@ test.describe('préalable P2 : chauffeur identifié par script, contre un faux c
     expect(client?.publicClient).toBe(true);
     expect(client?.directAccessGrantsEnabled).toBe(true);
     expect(client?.protocolMappers.map((m) => m.name)).toContain('audience-fidju-backend');
+    // ADR 0055 : portée restreinte, le rôle DRIVER est mappé au client et figure bien dans le jeton.
+    expect(client?.fullScopeAllowed).toBe(false);
+    expect(client?.scopeRoles).toEqual(['DRIVER']);
 
     // L'utilisateur Keycloak porte l'identifiant de l'annuaire du cœur, le rôle DRIVER et le mot de passe de test.
     expect(identite.driverId).toBe(etat.comptes[0]?.id);
@@ -412,6 +432,8 @@ test.describe('préalable P2 : chauffeur identifié par script, contre un faux c
     expect(client).toBeDefined();
     if (client) {
       client.directAccessGrantsEnabled = false;
+      client.fullScopeAllowed = true;
+      client.scopeRoles = [];
       client.protocolMappers = [];
     }
     viderCacheJetons();
@@ -420,6 +442,8 @@ test.describe('préalable P2 : chauffeur identifié par script, contre un faux c
 
     const apres = etat.clients.find((c) => c.clientId === premiere.identite.clientId);
     expect(apres?.directAccessGrantsEnabled).toBe(true);
+    expect(apres?.fullScopeAllowed).toBe(false);
+    expect(apres?.scopeRoles).toEqual(['DRIVER']);
     expect(apres?.protocolMappers.map((m) => m.name)).toContain('audience-fidju-backend');
   });
 
@@ -470,6 +494,36 @@ test.describe('préalable P2 : chauffeur identifié par script, contre un faux c
       /FIDJU_KC_TEST_USERS_PASSWORD/,
     );
     expect(etat.appels).toHaveLength(0);
+  });
+
+  test('garde-fou : chemin /auth (tunnel vers la recette), royaume autre que fidju, émetteur inattendu : refus avant toute requête d\'écriture', async () => {
+    const ecritures = (): string[] => etat.appels.filter((a) => !a.startsWith('GET '));
+
+    // a) Keycloak avec un chemin.
+    await expect(preparerChauffeur(config({ FIDJU_E2E_KEYCLOAK_URL: `http://127.0.0.1:${port}/auth` }))).rejects.toThrow(/chemin/);
+    // c) royaume autre que fidju.
+    await expect(preparerChauffeur(config({ FIDJU_E2E_REALM: 'master' }))).rejects.toThrow(/royaume master/);
+    // b) émetteur annoncé qui n'est pas celui de la pile de développement.
+    for (const emetteur of [
+      'https://recette.fidju.sn/auth/realms/fidju',
+      'http://localhost:8180/auth/realms/fidju',
+      'http://localhost:8180/realms/master',
+      'http://localhost:9999/realms/fidju',
+      'http://recette.fidju.sn:8180/realms/fidju',
+    ]) {
+      etat.emetteur = emetteur;
+      await expect(preparerChauffeur(config()), emetteur).rejects.toThrow(/émetteur OIDC/);
+    }
+    expect(ecritures()).toEqual([]);
+    expect(etat.vehicules).toHaveLength(0);
+    expect(etat.utilisateurs).toHaveLength(0);
+  });
+
+  test('garde-fou : adresse du cœur sur un hôte ou avec un chemin non admis, aucune requête au cœur', async () => {
+    await expect(preparerChauffeur(config({ FIDJU_E2E_API_URL: 'https://recette.fidju.sn' }))).rejects.toThrow(/cœur/);
+    await expect(preparerChauffeur(config({ FIDJU_E2E_API_URL: `http://127.0.0.1:${port}/api` }))).rejects.toThrow(/chemin/);
+    expect(etat.appels.filter((a) => a.includes('/api/v1/'))).toEqual([]);
+    expect(etat.appels).toEqual([]);
   });
 
   test('connexion administrateur refusée : message qui nomme la variable à définir', async () => {
@@ -537,7 +591,7 @@ test.describe('préalable P2 : fonctions pures', () => {
     expect(client['directAccessGrantsEnabled']).toBe(true);
     expect(client['standardFlowEnabled']).toBe(false);
     expect(client['serviceAccountsEnabled']).toBe(false);
-    expect(client['fullScopeAllowed']).toBe(true);
+    expect(client['fullScopeAllowed']).toBe(false);
     const mappeurs = client['protocolMappers'] as Array<{ protocolMapper: string; config: Record<string, string> }>;
     expect(mappeurs[0]?.protocolMapper).toBe('oidc-audience-mapper');
     expect(mappeurs[0]?.config['included.client.audience']).toBe('fidju-backend');
@@ -570,6 +624,17 @@ test.describe('préalable P2 : fonctions pures', () => {
     for (const adresse of ['https://recette.fidju.sn', 'https://auth.recette.fidju.sn:8443', 'http://10.0.0.5:8180', 'pas une adresse']) {
       expect(() => exigerKeycloakDeDeveloppement(adresse), adresse).toThrow();
     }
+  });
+
+  test('garde-fou : chemin, royaume et émetteur', () => {
+    expect(() => exigerKeycloakDeDeveloppement('http://localhost:8180/auth')).toThrow(/chemin/);
+    expect(() => exigerKeycloakDeDeveloppement('http://localhost:8180/')).not.toThrow();
+    expect(() => exigerRoyaumeDeDeveloppement('fidju')).not.toThrow();
+    expect(() => exigerRoyaumeDeDeveloppement('master')).toThrow();
+    expect(() => exigerEmetteurDeDeveloppement('http://localhost:8180/realms/fidju')).not.toThrow();
+    expect(() => exigerEmetteurDeDeveloppement('http://keycloak:8180/realms/fidju')).not.toThrow();
+    expect(() => exigerEmetteurDeDeveloppement('http://localhost:8180/auth/realms/fidju')).toThrow();
+    expect(() => exigerEmetteurDeDeveloppement(undefined)).toThrow();
   });
 
   test('mot de passe administrateur : variable, puis infra/.env.example, puis valeur documentée', () => {

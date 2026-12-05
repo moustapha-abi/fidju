@@ -1,7 +1,7 @@
 import { ClientApi, type CompteResume, type Echange, type Tablette, type Vehicule } from './api';
 import { lireConfig, type Config } from './config';
 import { jetonParMotDePasse } from './jetons';
-import { AdminKeycloak } from './keycloak-admin';
+import { AdminKeycloak, exigerPileDeDeveloppement } from './keycloak-admin';
 import { NUMEROS_CHAUFFEURS_FICTIFS } from '../donnees/numeros-fictifs';
 
 /**
@@ -137,6 +137,8 @@ export async function preparerChauffeur(config: Config = lireConfig()): Promise<
   if (!config.testUsersPassword) {
     throw new Error('Variable FIDJU_KC_TEST_USERS_PASSWORD absente : elle sert aussi de mot de passe au chauffeur de test.');
   }
+  // Avant toute écriture, cœur ou Keycloak : on n'agit que sur la pile de développement.
+  await exigerPileDeDeveloppement(config);
   const gestionnaire = new ClientApi('gestionnaire-test', config);
   const admin = new ClientApi('admin-test', config);
   const traces: string[] = [];

@@ -51,6 +51,6 @@ export function lireConfig(env: NodeJS.ProcessEnv = process.env): Config {
     testUsersPassword: env['FIDJU_KC_TEST_USERS_PASSWORD'],
     createServiceAreaIfMissing: booleen(env['FIDJU_E2E_CREATE_SERVICE_AREA'], true),
     kcAdminUser: env['FIDJU_E2E_KC_ADMIN_USER'] ?? 'admin',
-    kcAdminPassword: env['FIDJU_E2E_KC_ADMIN_PASSWORD'] ?? env['KC_BOOTSTRAP_ADMIN_PASSWORD'],
+    kcAdminPassword: env['FIDJU_E2E_KC_ADMIN_PASSWORD'],
   };
 }
