@@ -240,11 +240,6 @@ void main() {
     await pumpRide(tester, gateway, boundaryKey: boundary);
     await tester.tap(button(fr.rideArrive));
     await tester.pumpAndSettle();
-    // Un premier échec du cœur porte la référence du support ; la relecture
-    // suivante, illisible, garde cette référence avec son libellé « unexpected ».
-    gateway.loadError = const ApiProblem(status: 503, traceId: 'DEMO-TRACE-0042');
-    await tester.tap(button(fr.rideRefresh));
-    await tester.pumpAndSettle();
     gateway.loadError = StateError('illisible');
     await tester.tap(button(fr.rideRefresh));
     await tester.pumpAndSettle();

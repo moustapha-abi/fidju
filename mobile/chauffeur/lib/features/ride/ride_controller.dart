@@ -102,7 +102,11 @@ class RideController extends Notifier<RideState> {
       if (!_current(generation)) return;
       // Course déjà connue : on la garde, l'écran dit seulement que le réseau manque.
       state = state.ride == null
-          ? state.copyWith(phase: RidePhase.loadFailed, failure: RideFailure.network)
+          ? state.copyWith(
+              phase: RidePhase.loadFailed,
+              failure: RideFailure.network,
+              clearTraceId: true,
+            )
           : state.copyWith(offline: true);
     } on ApiProblem catch (problem) {
       if (!_current(generation)) return;
@@ -112,12 +116,14 @@ class RideController extends Notifier<RideState> {
         phase: _waiting ? null : RidePhase.loadFailed,
         failure: rideFailureFromProblem(problem),
         traceId: problem.traceId,
+        clearTraceId: problem.traceId == null,
       );
     } on Object {
       if (!_current(generation)) return;
       state = state.copyWith(
         phase: _waiting ? null : RidePhase.loadFailed,
         failure: RideFailure.unexpected,
+        clearTraceId: true,
       );
     }
   }
@@ -298,7 +304,12 @@ class RideController extends Notifier<RideState> {
       case RideActionUnknown():
         state = state.copyWith(phase: RidePhase.uncertain, clearFailure: true);
       case RideActionRefused(:final RideFailure failure, :final String? traceId):
-        state = state.copyWith(phase: RidePhase.refused, failure: failure, traceId: traceId);
+        state = state.copyWith(
+          phase: RidePhase.refused,
+          failure: failure,
+          traceId: traceId,
+          clearTraceId: traceId == null,
+        );
     }
   }
 

@@ -790,6 +790,21 @@ void main() {
       expect(state().failure, isNull);
     });
 
+    test('503 avec référence puis échec illisible : la référence n’est pas gardée', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+
+      gateway.loadError = const ApiProblem(status: 503, traceId: 'T-503');
+      await controller().reload();
+      expect(state().failure, RideFailure.refused);
+      expect(state().traceId, 'T-503');
+
+      gateway.loadError = StateError('illisible');
+      await controller().reload();
+      expect(state().phase, RidePhase.queued);
+      expect(state().failure, RideFailure.unexpected);
+      expect(state().traceId, isNull);
+    });
+
     test('clé disparue et course avancée : réglée par la course, pas d’avertissement', () async {
       await openWith(FakeRideGateway()..pending = pendingArrive());
 

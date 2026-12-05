@@ -76,6 +76,7 @@ class RideState {
     RideFailure? failure,
     String? traceId,
     bool clearFailure = false,
+    bool clearTraceId = false,
     bool? offline,
   }) => RideState(
     rideId: rideId,
@@ -83,7 +84,9 @@ class RideState {
     ride: ride ?? this.ride,
     action: clearAction ? null : action ?? this.action,
     failure: clearFailure ? null : failure ?? this.failure,
-    traceId: clearFailure ? null : traceId ?? this.traceId,
+    // Une référence n'appartient qu'à son échec : un nouvel échec sans référence
+    // (`clearTraceId`) n'hérite jamais de celle du précédent.
+    traceId: clearFailure || clearTraceId ? null : traceId ?? this.traceId,
     offline: offline ?? this.offline,
   );
 }
