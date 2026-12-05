@@ -230,6 +230,8 @@ Ces valeurs se discutent avec le product owner après les premiers essais terrai
 
 La CI (`.github/workflows/infra.yml`) le lance sur chaque pull request qui touche `infra/**` ou ce workflow, après avoir validé `docker compose config` et vérifié que chaque image a une version exacte. En CI, l'extrait OSM est gardé en cache une semaine (`FIDJU_OSRM_DATA` désigne alors un dossier du poste d'exécution au lieu du volume `osrm-data`) ; les données de routage sont recalculées à chaque exécution.
 
+Le workflow `.github/workflows/e2e.yml` reprend cette pile (PostgreSQL, rôles du cœur, Keycloak, sans OSRM) sur base neuve pour jouer les scénarios de bout en bout de `tests/e2e/` contre le cœur en profil `dev`.
+
 ## Réinitialiser
 
 ```sh

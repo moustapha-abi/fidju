@@ -372,7 +372,11 @@ Aucun écart n'est tranché ici ; chacun est à confirmer par l'architecte ou l'
 - Zone et repères : repères choisis dans la zone lue ; repli sur deux points calculés depuis le contour si moins de deux repères y sont.
 - Le comptage des courses d'un client (`listRides` filtré par `customerPhone`) suppose que le filtre accepte le `+` encodé en `%2B`.
 
-### 6.8 Ce dont le workflow de CI aura besoin (agent `devops`)
+### 6.8 Exécution en CI (agent `devops`)
+
+Workflow `.github/workflows/e2e.yml`, lancé sur les pull requests qui touchent `backend/`, `backoffice/`, `docs/api/`, `infra/`, `tests/e2e/` ou le workflow lui-même, et à la demande (`workflow_dispatch`). Deux jobs : « Utilitaires » (`--project=unitaires`, sans pile) et « Scénarios sur la pile de développement » (base neuve : PostgreSQL, rôles du cœur et Keycloak de `infra/docker-compose.yml`, sans OSRM ; cœur construit puis lancé en profil `dev` ; `--project=scenarios`). Aucun secret GitHub : le mot de passe des comptes de test est lu dans `infra/.env.example`. Artefacts, gardés 7 jours : `rapports-e2e-utilitaires` et `rapports-e2e-scenarios` (`playwright-report/`, `test-results/`, toujours), `journaux-e2e` (journal du cœur et `docker compose logs`, en cas d'échec).
+
+### 6.9 Ce dont le workflow de CI avait besoin (besoins exprimés par `qa`)
 
 - Variables : `FIDJU_KC_TEST_USERS_PASSWORD` (valeur de développement publique de `infra/.env.example`) ; les autres ont des valeurs par défaut qui conviennent à la pile de développement.
 - Ordre de démarrage : service `postgres` et `postgres-roles`, Keycloak (import du royaume `fidju`, `infra/scripts/check-stack.sh`), puis le cœur en profil `dev` ; attendre `GET /actuator/health` du cœur avant de lancer les scénarios.
