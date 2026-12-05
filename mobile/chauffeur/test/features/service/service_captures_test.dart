@@ -233,4 +233,29 @@ void main() {
     await pumpService(tester, FakeShiftGateway()..loadError = StateError('illisible'), boundaryKey: boundary);
     await shoot(tester, '17-lecture-impossible');
   }, skip: !capture);
+
+  testWidgets('capture controle texte a 130 % apres defilement', (tester) async {
+    await pumpService(tester, FakeShiftGateway(), boundaryKey: boundary, textScale: 1.3);
+    await toChecklist(tester);
+    await tapAllChecklistPoints(tester, fr);
+    expect(tester.getSize(button(fr.serviceChecklistOk)).height, greaterThanOrEqualTo(72));
+    await shoot(tester, '18-controle-texte-130-quatre-points');
+  }, skip: !capture);
+
+  testWidgets('capture kilometrage vide', (tester) async {
+    await pumpService(tester, FakeShiftGateway(), boundaryKey: boundary);
+    await toOdometer(tester);
+    await shoot(tester, '19-kilometrage-vide');
+  }, skip: !capture);
+
+  testWidgets('capture kilometrage hors reseau', (tester) async {
+    await pumpService(
+      tester,
+      FakeShiftGateway()..loadError = const NetworkUnavailable(NetworkFailure.unreachable),
+      boundaryKey: boundary,
+    );
+    await toOdometer(tester);
+    await typeKm(tester, '12486');
+    await shoot(tester, '20-kilometrage-hors-reseau');
+  }, skip: !capture);
 }

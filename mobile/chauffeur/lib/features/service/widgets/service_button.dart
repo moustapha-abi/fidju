@@ -72,6 +72,7 @@ class ServiceButton extends StatelessWidget {
         ),
       ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
           if (busy) ...<Widget>[

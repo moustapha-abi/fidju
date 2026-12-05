@@ -8,3 +8,7 @@ String formatKm(int km) {
   }
   return out.toString();
 }
+
+/// Kilométrage avec son unité, séparés par une espace insécable : `12 480 km`
+/// ne se coupe jamais entre le nombre et « km ».
+String formatKmWithUnit(int km) => '${formatKm(km)}\u00a0km';

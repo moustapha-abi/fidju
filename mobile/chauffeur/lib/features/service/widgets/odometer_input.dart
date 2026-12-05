@@ -21,7 +21,7 @@ class OdometerDisplay extends StatelessWidget {
     final int? value = km;
     return Semantics(
       liveRegion: true,
-      label: value == null ? l10n.serviceOdometerPlaceholder : l10n.serviceOdometerValue(formatKm(value)),
+      label: value == null ? l10n.serviceOdometerPlaceholder : l10n.serviceOdometerValue(formatKmWithUnit(value)),
       excludeSemantics: true,
       child: Container(
         constraints: const BoxConstraints(minHeight: 88),
@@ -158,7 +158,7 @@ class _Key extends StatelessWidget {
                       label,
                       style: isDigit
                           ? text.displayLarge!.copyWith(fontSize: 30)
-                          : text.labelMedium!.copyWith(fontWeight: FontWeight.w700),
+                          : text.labelMedium!.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ],

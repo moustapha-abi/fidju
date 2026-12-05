@@ -6,6 +6,7 @@ import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/features/service/service_state.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
+import 'package:chauffeur/features/service/widgets/offline_strip.dart';
 import 'package:chauffeur/features/service/widgets/service_button.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
@@ -47,7 +48,7 @@ void main() {
       expect(find.text('Tricycle 02'), findsOneWidget);
       expect(find.text('DEMO-ZG-02'), findsOneWidget);
       expect(textButton(tester, fr.serviceStart).onPressed, isNotNull);
-      expect(find.byType(OfflineBanner), findsNothing);
+      expect(find.byType(OfflineStrip), findsNothing);
     });
 
     testWidgets('le logo officiel est affiché avec son libellé', (tester) async {
@@ -74,6 +75,10 @@ void main() {
       );
 
       expect(find.text(fr.serviceOfflineBanner), findsOneWidget);
+      expect(fr.serviceOfflineBanner, 'Hors réseau');
+      expect(find.textContaining('envoy'), findsNothing, reason: 'aucune phrase d\'envoi différé avant la demande');
+      expect(find.text('Véhicule inconnu'), findsNothing);
+      expect(find.text('Tricycle 02'), findsNothing, reason: 'côté droit de l\'en-tête vide, rien d\'inventé');
       expect(textButton(tester, fr.serviceStart).onPressed, isNotNull);
     });
 
@@ -223,9 +228,9 @@ void main() {
       await goToOdometer(tester);
 
       expect(find.text(fr.serviceOdometerTitle), findsOneWidget);
-      expect(find.text(fr.serviceOdometerLast('12 480')), findsOneWidget);
+      expect(find.text(fr.serviceOdometerLast('12\u00a0480\u00a0km')), findsOneWidget);
       await typeKm(tester, '12486');
-      expect(find.text('12 486'), findsOneWidget);
+      expect(find.text('12\u00a0486'), findsOneWidget);
 
       await tester.tap(button(fr.serviceOdometerValidate));
       await tester.pumpAndSettle();
@@ -285,8 +290,8 @@ void main() {
       await tester.tap(button(fr.serviceOdometerValidate));
       await tester.pumpAndSettle();
 
-      expect(find.text(fr.serviceFailureOdometerInvalid('12 480')), findsOneWidget);
-      expect(find.text('12 400'), findsOneWidget);
+      expect(find.text(fr.serviceFailureOdometerInvalid('12\u00a0480\u00a0km')), findsOneWidget);
+      expect(find.text('12\u00a0400'), findsOneWidget);
       expect(find.text(fr.serviceAvailableTitle), findsNothing);
     });
   });
@@ -305,9 +310,9 @@ void main() {
       await reachWarning(tester, gateway);
 
       expect(find.text(fr.serviceWarningTitle), findsOneWidget);
-      expect(find.text(fr.serviceWarningKm('12 480')), findsOneWidget);
-      expect(find.text(fr.serviceWarningKm('92 480')), findsOneWidget);
-      expect(find.text(fr.serviceWarningGapKm('80 000')), findsOneWidget);
+      expect(find.text('12\u00a0480\u00a0km'), findsOneWidget);
+      expect(find.text('92\u00a0480\u00a0km'), findsOneWidget);
+      expect(find.text(fr.serviceWarningGapKm('80\u00a0000\u00a0km')), findsOneWidget);
       expect(find.text(fr.serviceWarningText), findsOneWidget);
       expect(textButton(tester, fr.serviceWarningFix).onPressed, isNotNull);
       expect(textButton(tester, fr.serviceWarningConfirm).onPressed, isNotNull);
@@ -322,7 +327,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(fr.serviceOdometerTitle), findsOneWidget);
-      expect(find.text('92 480'), findsOneWidget);
+      expect(find.text('92\u00a0480'), findsOneWidget);
       expect(gateway.openedWith, isEmpty);
     });
 
@@ -401,7 +406,7 @@ void main() {
       await tester.tap(button(fr.serviceRetry));
       await tester.pumpAndSettle();
       expect(find.text(fr.serviceOdometerTitle), findsOneWidget);
-      expect(find.text('12 486'), findsOneWidget);
+      expect(find.text('12\u00a0486'), findsOneWidget);
     });
 
     testWidgets('service déjà ouvert côté cœur : « Actualiser » le retrouve', (tester) async {
@@ -430,7 +435,7 @@ void main() {
       await tester.tap(button(fr.serviceOdometerValidate));
       await tester.pumpAndSettle();
 
-      await tester.tap(button(fr.serviceCancel));
+      await tester.tap(button(fr.serviceBack));
       await tester.pumpAndSettle();
 
       expect(find.text(fr.serviceOffDutyTitle), findsOneWidget);
@@ -458,6 +463,81 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
       expect(gateway.openedWith, hasLength(1));
+    });
+
+    testWidgets('ouverture en file : bandeau « Hors réseau » et phrase d\'envoi différé dans le corps', (tester) async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('k1'));
+      await pumpService(tester, gateway);
+      await goToOdometer(tester);
+      await typeKm(tester, '12486');
+      await tester.tap(button(fr.serviceOdometerValidate));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(OfflineStrip), findsOneWidget);
+      expect(find.text(fr.serviceQueuedText), findsOneWidget);
+    });
+
+    testWidgets('refus définitif : « Retour » principal au-dessus de « Réessayer » en contour de 64 dp', (tester) async {
+      final FakeShiftGateway gateway = FakeShiftGateway()
+        ..answer = ((int km) => const ShiftRefused(ServiceFailure.vehicleInShift));
+      await pumpService(tester, gateway);
+      await goToOdometer(tester);
+      await typeKm(tester, '12486');
+      await tester.tap(button(fr.serviceOdometerValidate));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(button(fr.serviceBack)).height, greaterThanOrEqualTo(72));
+      expect(tester.getSize(button(fr.serviceRetry)).height, inInclusiveRange(64, 71));
+      expect(tester.getTopLeft(button(fr.serviceBack)).dy, lessThan(tester.getTopLeft(button(fr.serviceRetry)).dy));
+    });
+
+    testWidgets('lecture impossible : titre « Lecture impossible », en-tête sans « Véhicule inconnu »', (tester) async {
+      await pumpService(tester, FakeShiftGateway()..loadError = StateError('illisible'));
+
+      expect(find.text('Lecture impossible'), findsOneWidget);
+      expect(find.text(fr.serviceLoadFailedText), findsOneWidget);
+      expect(find.text('Véhicule inconnu'), findsNothing);
+    });
+
+    testWidgets('envoi en cours : arc noir sur anneau gris clair de 48 dp au moins', (tester) async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..gate = Completer<void>();
+      await pumpService(tester, gateway);
+      await goToOdometer(tester);
+      await typeKm(tester, '12486');
+      await tester.tap(button(fr.serviceOdometerValidate));
+      await tester.pump();
+
+      final Finder spinner = find.byType(CircularProgressIndicator);
+      expect(spinner, findsOneWidget);
+      final CircularProgressIndicator indicator = tester.widget(spinner);
+      expect(indicator.color, FidjuColors.black);
+      expect(indicator.backgroundColor, FidjuColors.gray200);
+      expect(indicator.value, isNull, reason: 'animé');
+      expect(tester.getSize(spinner).width, greaterThanOrEqualTo(48));
+      gateway.gate!.complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('à 130 % : défiler et toucher les quatre points rend « Tout est en ordre » actif, à 72 dp', (tester) async {
+      await pumpService(tester, FakeShiftGateway(), textScale: 1.3);
+      await goToChecklist(tester);
+
+      await tapAllChecklistPoints(tester, fr);
+
+      expect(find.text(fr.serviceChecklistComplete), findsOneWidget);
+      expect(textButton(tester, fr.serviceChecklistOk).onPressed, isNotNull);
+      expect(tester.getSize(button(fr.serviceChecklistOk)).height, greaterThanOrEqualTo(72));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('l\'icône de « Signaler un problème » reste groupée avec son libellé sur deux lignes', (tester) async {
+      await pumpService(tester, FakeShiftGateway(), textScale: 2.0);
+      await goToChecklist(tester);
+
+      final Finder icon = find.descendant(of: button(fr.serviceReportProblem), matching: find.byIcon(Icons.report_problem_outlined));
+      final Finder label = find.descendant(of: button(fr.serviceReportProblem), matching: find.text(fr.serviceReportProblem));
+      expect(tester.getTopRight(icon).dx, lessThan(tester.getTopLeft(label).dx + 12));
+      expect(tester.getTopLeft(icon).dx, greaterThan(tester.getTopLeft(button(fr.serviceReportProblem)).dx + 8));
     });
 
     testWidgets('chaque raison de refus a son texte français', (tester) async {

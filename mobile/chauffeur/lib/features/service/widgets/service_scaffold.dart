@@ -11,7 +11,7 @@ import '../../../l10n/generated/app_localizations.dart';
 class ServiceScaffold extends StatelessWidget {
   const ServiceScaffold({
     super.key,
-    required this.vehicleTitle,
+    this.vehicleTitle,
     this.vehicleSubtitle,
     required this.body,
     this.actions = const <Widget>[],
@@ -19,8 +19,9 @@ class ServiceScaffold extends StatelessWidget {
     this.dark = false,
   });
 
-  /// Ligne forte de l'en-tête, par exemple « Tricycle 02 ».
-  final String vehicleTitle;
+  /// Ligne forte de l'en-tête, par exemple « Tricycle 02 ». `null` quand le
+  /// véhicule n'est pas lu : le côté droit reste vide, la hauteur ne change pas.
+  final String? vehicleTitle;
 
   /// Ligne secondaire de l'en-tête, par exemple l'immatriculation.
   final String? vehicleSubtitle;
@@ -59,11 +60,13 @@ class ServiceScaffold extends StatelessWidget {
                   FidjuLogo(semanticLabel: l10n.logoLabel, width: 120),
                   const SizedBox(width: FidjuSpacing.md),
                   Expanded(
-                    child: Column(
+                    child: vehicleTitle == null
+                        ? const SizedBox.shrink()
+                        : Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: <Widget>[
                         Text(
-                          vehicleTitle,
+                          vehicleTitle!,
                           textAlign: TextAlign.end,
                           style: text.titleLarge!.copyWith(color: FidjuColors.white),
                         ),

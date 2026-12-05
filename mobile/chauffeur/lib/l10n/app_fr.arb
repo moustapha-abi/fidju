@@ -25,15 +25,11 @@
       }
     }
   },
-  "serviceHeaderNoVehicle": "Véhicule inconnu",
-  "@serviceHeaderNoVehicle": {
-    "description": "En-tête de l'écran de service quand le véhicule n'a pas pu être lu ou n'est pas associé au téléphone."
-  },
   "serviceLoading": "Lecture de votre service…",
   "@serviceLoading": {
     "description": "Message pendant la lecture du service ouvert, du véhicule et du dernier relevé."
   },
-  "serviceLoadFailedTitle": "Service illisible",
+  "serviceLoadFailedTitle": "Lecture impossible",
   "@serviceLoadFailedTitle": {
     "description": "Titre de l'écran quand la lecture du service échoue ou est refusée."
   },
@@ -57,9 +53,9 @@
   "@serviceStartDisabledNoVehicle": {
     "description": "Raison affichée quand « Prendre mon service » est inactif faute de véhicule associé."
   },
-  "serviceOfflineBanner": "Hors réseau · l’ouverture sera envoyée au retour du réseau",
+  "serviceOfflineBanner": "Hors réseau",
   "@serviceOfflineBanner": {
-    "description": "Bandeau quand le véhicule et le dernier relevé n'ont pas pu être lus faute de réseau."
+    "description": "Bandeau « Hors réseau » (charte), sans phrase : la phrase sur l’envoi différé n’apparaît qu’après la demande d’ouverture."
   },
   "serviceChecklistTitle": "Contrôle avant service",
   "@serviceChecklistTitle": {
@@ -118,7 +114,7 @@
   "@serviceOdometerTitle": {
     "description": "Titre de la saisie du kilométrage de début de service."
   },
-  "serviceOdometerLast": "Dernier relevé : {km} km",
+  "serviceOdometerLast": "Dernier relevé : {km}",
   "@serviceOdometerLast": {
     "description": "Rappel du dernier relevé sous le titre de la saisie.",
     "placeholders": {
@@ -147,7 +143,7 @@
   "@serviceOdometerValidate": {
     "description": "Bouton de la saisie du kilométrage."
   },
-  "serviceOdometerValue": "Relevé saisi : {km} km",
+  "serviceOdometerValue": "Relevé saisi : {km}",
   "@serviceOdometerValue": {
     "description": "Texte accessible du champ du relevé.",
     "placeholders": {
@@ -172,16 +168,7 @@
   "@serviceWarningGap": {
     "description": "Ligne de l'avertissement : écart entre les deux relevés."
   },
-  "serviceWarningKm": "{km} km",
-  "@serviceWarningKm": {
-    "description": "Valeur d'une ligne de l'avertissement.",
-    "placeholders": {
-      "km": {
-        "type": "String"
-      }
-    }
-  },
-  "serviceWarningGapKm": "+ {km} km",
+  "serviceWarningGapKm": "+ {km}",
   "@serviceWarningGapKm": {
     "description": "Valeur de la ligne « Écart » de l'avertissement.",
     "placeholders": {
@@ -254,10 +241,6 @@
   "@serviceRefresh": {
     "description": "Bouton : relire l'état du service."
   },
-  "serviceCancel": "Annuler",
-  "@serviceCancel": {
-    "description": "Bouton : abandonner l'ouverture, rien n'est envoyé."
-  },
   "serviceClose": "Fermer",
   "@serviceClose": {
     "description": "Bouton qui ferme une fenêtre."
@@ -275,7 +258,7 @@
   "@serviceFailureOdometerMissing": {
     "description": "Erreur : validation sans chiffre."
   },
-  "serviceFailureOdometerInvalid": "Inférieur au dernier relevé ({km} km). Vérifiez le compteur. Si le compteur est juste, prévenez le gestionnaire.",
+  "serviceFailureOdometerInvalid": "Inférieur au dernier relevé ({km}). Vérifiez le compteur. Si le compteur est juste, prévenez le gestionnaire.",
   "@serviceFailureOdometerInvalid": {
     "description": "Erreur du cœur ODOMETER_INVALID, dernier relevé connu.",
     "placeholders": {
@@ -349,5 +332,9 @@
   "serviceUncertainText": "Impossible de confirmer l’état du service : l’ouverture a peut-être été envoyée. Touchez « Actualiser ».",
   "@serviceUncertainText": {
     "description": "Texte de l’état incertain : n’affirme ni ouvert ni refusé."
+  },
+  "serviceBack": "Retour",
+  "@serviceBack": {
+    "description": "Bouton principal d’un refus définitif : revient à l’accueil, rien n’est envoyé."
   }
 }

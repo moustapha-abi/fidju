@@ -8,6 +8,7 @@ import 'service_format.dart';
 import 'service_state.dart';
 import 'shift_models.dart';
 import 'widgets/odometer_input.dart';
+import 'widgets/offline_strip.dart';
 import 'widgets/service_button.dart';
 import 'widgets/service_scaffold.dart';
 
@@ -24,8 +25,9 @@ class ServiceScreen extends ConsumerWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
 
     final VehicleInfo? vehicle = state.shift?.vehicle ?? state.context.tablet.vehicle;
-    final String vehicleTitle = vehicle == null
-        ? l10n.serviceHeaderNoVehicle
+    // Jamais de texte de remplacement : sans véhicule lu, le côté droit reste vide.
+    final String? vehicleTitle = vehicle == null
+        ? null
         : vehicle.fleetNumber != null
         ? l10n.serviceHeaderVehicleFleet(vehicle.fleetNumber!)
         : vehicle.plateNumber;
@@ -42,15 +44,16 @@ class ServiceScreen extends ConsumerWidget {
       body: body,
       actions: actions,
       dark: dark,
-      banner: offlineBanner ? OfflineBanner(message: l10n.serviceOfflineBanner) : null,
+      banner: offlineBanner ? OfflineStrip(message: l10n.serviceOfflineBanner) : null,
     );
 
     final Widget screen = switch (state.phase) {
       ServicePhase.loading || ServicePhase.sending => scaffold(
+        offlineBanner: state.contextUnavailable,
         body: Padding(
           padding: const EdgeInsets.only(top: FidjuSpacing.xxxl),
           child: Center(
-            child: LoadingState(
+            child: _Busy(
               message: state.phase == ServicePhase.sending ? l10n.serviceSending : l10n.serviceLoading,
             ),
           ),
@@ -87,6 +90,8 @@ class ServiceScreen extends ConsumerWidget {
       ServicePhase.odometer => _odometer(context, state, controller, scaffold),
       ServicePhase.odometerWarning => _warning(context, state, controller, scaffold),
       ServicePhase.queued => scaffold(
+        // Rien n'a été envoyé : le bandeau dit l'état du réseau, le texte dit la suite.
+        offlineBanner: true,
         body: _Notice(
           icon: Icons.schedule,
           iconColor: FidjuColors.black,
@@ -106,19 +111,27 @@ class ServiceScreen extends ConsumerWidget {
           text: failureText(l10n, state),
           traceId: state.traceId,
         ),
+        // Refus définitif : « Retour » est le geste principal, « Réessayer » reste en
+        // secondaire. Service déjà ouvert : « Actualiser » le retrouve.
         actions: <Widget>[
-          if (state.failure == ServiceFailure.shiftAlreadyOpen)
-            ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload)
-          else
-            ServiceButton(label: l10n.serviceRetry, onPressed: controller.retryAfterRefusal),
-          ServiceButton(
-            label: l10n.serviceCancel,
-            kind: ServiceButtonKind.secondary,
-            onPressed: controller.cancelOpening,
-          ),
+          if (state.failure == ServiceFailure.shiftAlreadyOpen) ...<Widget>[
+            ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload),
+            ServiceButton(
+              label: l10n.serviceBack,
+              kind: ServiceButtonKind.secondary,
+              onPressed: controller.cancelOpening,
+            ),
+          ] else ...<Widget>[
+            ServiceButton(label: l10n.serviceBack, onPressed: controller.cancelOpening),
+            ServiceButton(
+              label: l10n.serviceRetry,
+              kind: ServiceButtonKind.secondary,
+              onPressed: controller.retryAfterRefusal,
+            ),
+          ],
         ],
       ),
-      ServicePhase.available => _available(context, state, vehicleTitle, scaffold),
+      ServicePhase.available => _available(context, state, vehicleTitle ?? '', scaffold),
     };
 
     // Le geste « retour » du système recule d'une étape ; il ne ferme jamais
@@ -151,7 +164,7 @@ String failureText(AppLocalizations l10n, ServiceState state) {
     ServiceFailure.odometerInvalid =>
       last == null
           ? l10n.serviceFailureOdometerInvalidUnknown
-          : l10n.serviceFailureOdometerInvalid(formatKm(last)),
+          : l10n.serviceFailureOdometerInvalid(formatKmWithUnit(last)),
     ServiceFailure.shiftAlreadyOpen => l10n.serviceFailureShiftAlreadyOpen,
     ServiceFailure.vehicleInShift => l10n.serviceFailureVehicleInShift,
     ServiceFailure.vehicleNotAvailable => l10n.serviceFailureVehicleNotAvailable,
@@ -342,7 +355,7 @@ Widget _odometer(
         Semantics(header: true, child: Text(l10n.serviceOdometerTitle, style: text.headlineLarge)),
         const SizedBox(height: FidjuSpacing.xs),
         Text(
-          last == null ? l10n.serviceOdometerLastUnknown : l10n.serviceOdometerLast(formatKm(last)),
+          last == null ? l10n.serviceOdometerLastUnknown : l10n.serviceOdometerLast(formatKmWithUnit(last)),
           style: text.bodyLarge!.copyWith(color: FidjuColors.gray600),
         ),
         const SizedBox(height: FidjuSpacing.md),
@@ -404,9 +417,9 @@ Widget _warning(
           child: Text(l10n.serviceWarningTitle, textAlign: TextAlign.center, style: text.headlineLarge),
         ),
         const SizedBox(height: FidjuSpacing.lg),
-        line(l10n.serviceWarningLast, l10n.serviceWarningKm(formatKm(last))),
-        line(l10n.serviceWarningEntered, l10n.serviceWarningKm(formatKm(entered))),
-        line(l10n.serviceWarningGap, l10n.serviceWarningGapKm(formatKm(entered - last)), highlight: true),
+        line(l10n.serviceWarningLast, formatKmWithUnit(last)),
+        line(l10n.serviceWarningEntered, formatKmWithUnit(entered)),
+        line(l10n.serviceWarningGap, l10n.serviceWarningGapKm(formatKmWithUnit(entered - last)), highlight: true),
         const SizedBox(height: FidjuSpacing.sm),
         Text(l10n.serviceWarningText, style: text.bodyLarge),
       ],
@@ -621,4 +634,35 @@ class _Notice extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Indicateur d'envoi ou de lecture : arc noir sur anneau gris clair, 56 dp,
+/// animé ; l'arc reste lisible à l'arrêt (capture) contrairement au jaune sur noir.
+class _Busy extends StatelessWidget {
+  const _Busy({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        const ExcludeSemantics(
+          child: SizedBox.square(
+            dimension: 56,
+            child: CircularProgressIndicator(
+              value: null,
+              color: FidjuColors.black,
+              backgroundColor: FidjuColors.gray200,
+              strokeWidth: 6,
+            ),
+          ),
+        ),
+        const SizedBox(height: FidjuSpacing.lg),
+        Text(message, textAlign: TextAlign.center, style: FidjuTypography.of(context).bodyLarge),
+      ],
+    ),
+  );
 }
