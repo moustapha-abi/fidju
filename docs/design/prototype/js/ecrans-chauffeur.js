@@ -1,6 +1,6 @@
 /* FIDJU — prototype L0-05 : écrans de l'app chauffeur. Téléphone portrait 360 × 800 (ADR 0056) pour la connexion et les écrans de service
-   (planning, contrôle, kilométrage, hors planning, disponible, service fermé) ; les autres écrans restent en tablette paysage 1180 × 820
-   tant qu'ils ne sont pas migrés (issue #301). Actions principales d'au moins 72 px de haut, lisibles en plein soleil. */
+   (planning, contrôle, kilométrage, hors planning, disponible, service fermé) et de la course (proposée, refusée, vers le passager,
+   sur place, en course, hélée) ; les autres écrans restent en tablette paysage 1180 × 820 tant qu'ils ne sont pas migrés (issue #301). Actions principales d'au moins 72 px de haut, lisibles en plein soleil. */
 (function () {
   var E = window.ECRANS = window.ECRANS || {};
   var W = window.carte.W;
@@ -33,7 +33,7 @@
   function panneau(c, d, o) {
     return '<aside class="tab-panneau">' +
       '<header class="tab-tete"><span class="avatar grand">MD</span><div class="tab-qui"><b>Modou DÉMO</b><span>' + (o.teteCle ? c.t(o.teteCle, { n: '02' }) : o.avantService ? c.t('d.tete.avant', { n: '02' }) : c.t('d.tete.service', { n: '02', h: d.debut || '07:04' })) + '</span></div>' +
-      ui.langue(c, true) + '</header>' +
+      '</header>' +
       '<div class="tab-statut">' + (o.statut || '') + (o.menu ? '<button type="button" class="btn-menu" data-go="' + o.menu + '">' + ic('deconnexion', 22) + '<span>' + c.t('d.fermerService') + '</span></button>' : '') + '</div>' +
       '<div class="tab-corps">' + o.corps + '</div>' +
       (o.sansCompteurs ? '' : compteurs(c, d)) + '</aside>';
@@ -226,114 +226,180 @@
 
   /* Écran 4 (repos) — Disponible, en attente d'une course. Écran le plus vu : carte en haut, état en gros,
      geste clé « Course hélée » en 96 dp, fermeture du service en action secondaire. */
-  E.c_dispo = function (c, d) {
-    var vue = window.carte.centre(560, 470, 1.15, 360, 340, 180, 150);
+  function dispo(c, d, msg) {
+    var h = msg ? 250 : 340;
+    var vue = msg ? window.carte.centre(580, 440, 1.0, 360, h, 180, h / 2) : window.carte.centre(560, 470, 1.15, 360, h, 180, 150);
     var etat = c.online
       ? '<div class="chf-etat" role="status"><span class="chf-etat-pt">' + '</span><div><b>' + c.t('d.st.dispo') + '</b><span>' + c.t('d.dispo.attente') + '</span><span>' + c.t('d.dispo.sous') + '</span></div></div>'
       : '<div class="chf-etat hl" role="status"><span class="chf-etat-ic">' + ic('horsreseau', 30) + '</span><div><b>' + c.t('d.st.dispo') + '</b><span>' + c.t('d.dispo.horsReseau') + '</span></div></div>';
     return ui.barreChf(c) + '<div class="chf-dispo"><div class="chf-carte">' +
-      carte({ w: 360, h: 340, vue: vue, tricycles: [{ x: 560, y: 470, n: '02', grand: true }], reperes: ['marche<'] }) + hl(c, d) + '</div>' +
+      carte({ w: 360, h: h, vue: vue, tricycles: [{ x: 560, y: 470, n: '02', grand: true }], reperes: ['marche<'] }) + hl(c, d) + '</div>' +
       '<div class="chf-pan">' +
       '<div class="chf-ident"><span class="avatar">MD</span><div><b>Modou DÉMO</b><span>' + c.t('d.tete.service', { n: '02', h: d.debut || '07:04' }) + '</span></div></div>' +
+      (msg ? '<p class="msg msg-info sombre" role="status">' + ic('info', 22) + '<span>' + c.t(msg.cle) + '</span></p>' : '') +
       etat + compteurs(c, d) +
       '<button type="button" class="btn btn-p tres-grand" data-act="helee" data-go="helee">' + ic('tricycle', 36) + '<span class="chf-helee"><b>' + c.t('d.dispo.helee') + '</b><span>' + c.t('d.dispo.heleeSous') + '</span></span></button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="km-fin">' + ic('deconnexion', 24) + c.t('d.fermerService') + '</button>' +
       '</div></div>';
-  };
+  }
+  E.c_dispo = function (c, d) { return dispo(c, d, null); };
 
-  /* Écran 4 — Course proposée */
+  /* ------------------------------------------------------------------------------------------------
+     Écrans de la course en téléphone portrait, 360 × 800 dp (ADR 0056) : course proposée, course
+     refusée, vers le passager, sur place, en course, course hélée et sa destination. Gabarit « course »
+     de l'écran Disponible : carte en haut, panneau noir en bas. Un geste principal par écran, jaune,
+     en tête des actions ; les autres actions sont des boutons à contour blanc de 64 dp. Français seul
+     (ADR 0057), « téléphone » dans les textes du chauffeur (ADR 0058).
+     ------------------------------------------------------------------------------------------------ */
+  function carteChf(o, h) { o.w = 360; o.h = h; return carte(o); }
+  /* Cadrage de la carte autour d'un point, zoom s, pour une carte de 360 dp de large et h dp de haut */
+  function vueChf(x, y, s, h) { return window.carte.centre(x, y, s, 360, h, 180, h / 2); }
+
+  /* Gabarit « course » : carte (bandeau hors réseau et repère de distance posés dessus), puis panneau noir */
+  function ecranCourse(c, d, o) {
+    return ui.barreChf(c) + '<div class="chf-dispo"><div class="chf-carte">' + o.carte + (o.sansHl ? '' : hl(c, d)) + '</div>' +
+      '<div class="chf-pan chf-course">' + o.corps + '</div></div>';
+  }
+  /* Distance et temps restants, en dernière ligne du bloc du lieu (valeurs d'exemple ; l'app les lit dans la course).
+     Sans réseau, le temps d'arrivée (calculé par le serveur) n'est plus à jour : l'indication disparaît. */
+  function resteChf(c, km, min) {
+    if (!c.online) return '';
+    return '<span class="chf-reste" aria-label="' + ui.esc(c.t('d.nav.reste', { km: km, min: min })) + '">' + ic('navigation', 22) + '<b>' + c.t('d.nav.reste', { km: km, min: min }) + '</b></span>';
+  }
+  function ligneStatut(c, cle, ton) { return '<div class="chf-st">' + statut(c, cle, ton) + '</div>'; }
+  /* Lieu et libellé, sur une carte sombre du panneau */
+  function lieuChf(libelle, nom, sous, reste) {
+    return '<div class="bloc-course">' + (libelle ? '<small>' + libelle + '</small>' : '') + '<b class="gros">' + nom + '</b>' + (sous ? '<span>' + sous + '</span>' : '') + (reste || '') + '</div>';
+  }
+  /* Montant dû et mode de paiement (ADR 0009 : le paiement se fait après la course) */
+  function prixChf(c, d, operateur) {
+    var mode = operateur || d.paiement === 'especes' ? c.t('p.pay.especes') : 'Wave';
+    var promo = d.promo && !operateur;
+    return '<div class="chf-prix"><div><small>' + c.t('d.offre.prix') + '</small><b>' + ui.fcfa(operateur ? 500 : ui.du(d)) + '</b>' + (promo ? '<span>' + c.t('d.offre.promo') + '</span>' : '') + '</div>' +
+      '<div><small>' + c.t('d.offre.paiement') + '</small><b>' + mode + '</b><span>' + c.t('d.offre.apres') + '</span></div></div>';
+  }
+  function arriveeChf(c, d, operateur) {
+    return operateur ? c.t('p.rep.hopital') : (E.destNom ? E.destNom(c, d) : 'Marché Saint-Maur');
+  }
+  /* Vue de la carte pendant l'approche du chauffeur vers le point de prise en charge */
+  function carteApproche(operateur, h, extra) {
+    var o = { vue: operateur ? vueChf(745, 575, 0.8, h) : vueChf(585, 470, 1.1, h), trajets: [{ p: operateur ? 'approcheGare' : 'approche' }],
+      depart: { p: operateur ? W.gare : W.moi }, tricycles: [{ x: 700, y: 455, n: '02', grand: true }] };
+    for (var k in extra) o[k] = extra[k];
+    return carteChf(o, h);
+  }
+
+  /* Course proposée (maquette « Course proposée » de docs/conception/maquettes.md), statut RECHERCHE.
+     Le délai de réponse est un paramètre d'administration (L1-DSP-01) : l'écran montre la barre de temps
+     restant, sans chiffre. Sans réseau, la réponse ne peut pas partir (acceptDispatchOffer, declineDispatchOffer) :
+     les deux boutons sont inactifs et l'écran dit pourquoi, à la place du bandeau « actions envoyées au retour du réseau ». */
   E.c_offre = function (c, d) {
     var operateur = d.origine === 'operateur';
     var depart = operateur ? c.t('d.lieu.gare') : c.t('p.departLieu');
-    var arrivee = operateur ? c.t('p.rep.hopital') : (E.destNom ? E.destNom(c, d) : 'Marché Saint-Maur');
-    var mode = operateur ? c.t('p.pay.especes') : (d.paiement === 'especes' ? c.t('p.pay.especes') : 'Wave');
-    var corps = '<div class="offre-carte">' +
-      '<div class="offre-tete"><b>' + c.t('d.offre.titre') + '</b><span class="origine">' + c.t(operateur ? 'd.origine.op' : 'd.origine.app') + '</span></div>' +
-      '<div class="minuteur"><span class="minuteur-barre"></span></div><p class="minuteur-txt">' + ic('horloge', 18) + c.t('d.offre.temps', { s: 15 }) + '</p>' +
-      '<div class="trajet tab"><div class="trajet-l"><span class="pt noir"></span><div><small>' + c.t('p.depart') + '</small><b>' + depart + '</b><span>' + c.t('d.offre.dist', { km: operateur ? '1,9' : '1,2', min: operateur ? 6 : 4 }) + '</span></div></div>' +
-      '<div class="trajet-l"><span class="pt vert"></span><div><small>' + c.t('p.arrivee') + '</small><b>' + arrivee + '</b></div></div></div>' +
-      '<div class="offre-pied"><div><small>' + c.t('d.offre.prix') + '</small><b>' + ui.fcfa(operateur ? 500 : ui.du(d)) + '</b>' + (d.promo && !operateur ? '<span>' + c.t('d.offre.promo') + '</span>' : '') + '</div>' +
-      '<div><small>' + c.t('d.offre.paiement') + '</small><b>' + mode + '</b><span>' + c.t('d.offre.apres') + '</span></div></div>' +
-      '<div class="rangee-btn"><button type="button" class="btn btn-s tab-btn" data-go="' + (d.refusVers || 'offre-refusee') + '">' + c.t('d.offre.refuser') + '</button>' +
-      '<button type="button" class="btn btn-p tab-btn" data-go="vers">' + c.t('d.offre.accepter') + '</button></div></div>' +
-      '<button type="button" class="btn btn-contour-blanc tab-btn2" disabled>' + ic('tricycle', 26) + c.t('d.helee.btn') + '</button>';
-    var tr = operateur ? 'approcheGare' : 'approche';
-    var pdep = operateur ? W.gare : W.moi;
-    return ecran(c, d, carteTab({ vue: operateur ? [520, 360, 380, 430] : [380, 300, 400, 452], trajets: [{ p: tr }], depart: { p: pdep }, tricycles: [{ x: 700, y: 455, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.dispo', 'vert'), corps: corps }),
-      '<div class="carte-legende">' + ic('repere', 22) + '<span>' + c.t('d.offre.legende') + '</span></div>');
+    var off = c.online ? '' : ' disabled aria-disabled="true"';
+    var corps = '<div class="chf-offre-tete"><h1>' + c.t('d.offre.titre') + '</h1><span class="chf-origine">' + c.t(operateur ? 'd.origine.op' : 'd.origine.app') + '</span></div>' +
+      '<div class="chf-minuteur" role="timer" aria-label="' + ui.esc(c.t('d.offre.temps')) + '"><div class="minuteur"><span class="minuteur-barre"></span></div>' +
+      '<p class="minuteur-txt">' + ic('horloge', 18) + c.t('d.offre.temps') + '</p></div>' +
+      '<div class="bloc-course chf-trj"><div class="chf-trj-l"><span class="chf-pt dep"></span><div><small>' + c.t('d.vers.prise') + '</small><b>' + depart + '</b>' +
+      '<span>' + c.t('d.offre.dist', { km: operateur ? '1,9' : '1,2', min: operateur ? 6 : 4 }) + '</span></div></div>' +
+      '<div class="chf-trj-l"><span class="chf-pt arr"></span><div><small>' + c.t('p.arrivee') + '</small><b>' + arriveeChf(c, d, operateur) + '</b></div></div></div>' +
+      prixChf(c, d, operateur) +
+      (c.online ? '' : '<p class="chf-raison" role="status">' + ic('horsreseau', 22) + '<span>' + c.t('d.offre.hl') + '</span></p>') +
+      '<button type="button" class="btn btn-p tab-btn" data-go="c-vers"' + off + '>' + c.t('d.offre.accepter') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="refuser" data-go="' + (d.refusVers || 'offre-refusee') + '"' + off + '>' + c.t('d.offre.refuser') + '</button>';
+    return ecranCourse(c, d, { carte: carteApproche(operateur, 236), corps: corps, sansHl: true });
   };
 
+  /* Après un refus, ou quand le délai est écoulé : le chauffeur reste disponible. La course est proposée au
+     candidat suivant, ou passe en DISPATCH_OPERATEUR (declineDispatchOffer) ; le chauffeur qui refuse n'est pas
+     reproposé pour cette course : il n'y a donc pas de « revoir la proposition ». */
   E.c_offre_refusee = function (c, d) {
-    var corps = '<p class="msg msg-info sombre">' + ic('info', 22) + '<span>' + c.t('d.offre.refusee') + '</span></p>' +
-      '<div class="attente-radar"><span class="radar"></span><div><b>' + c.t('d.dispo.attente') + '</b><span>' + c.t('d.dispo.sous') + '</span></div></div>' +
-      '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="c-offre">' + c.t('d.offre.revoir') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 700, y: 455, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.dispo', 'vert'), corps: corps }));
+    return dispo(c, d, { cle: d.expiree ? 'd.offre.expiree' : 'd.offre.refusee' });
   };
 
   /* ACCEPTEE — vers le point de prise en charge */
   E.c_vers = function (c, d) {
     var operateur = d.origine === 'operateur';
-    var corps = '<div class="bloc-course"><small>' + c.t('d.vers.prise') + '</small><b class="gros">' + (operateur ? c.t('d.lieu.gare') : c.t('p.departLieu')) + '</b>' +
-      '<span>' + c.t('d.vers.passager', { p: operateur ? 'Client démo' : 'Awa' }) + '</span></div>' +
+    var corps = ligneStatut(c, 'd.st.vers', 'jaune') +
+      lieuChf(c.t('d.vers.prise'), operateur ? c.t('d.lieu.gare') : c.t('p.departLieu'), c.t('d.vers.passager', { p: operateur ? 'Client démo' : 'Awa' }), resteChf(c, operateur ? '1,9' : '1,2', operateur ? 6 : 4)) +
+      '<button type="button" class="btn btn-p tab-btn" data-go="c-surplace">' + c.t('d.vers.arrive') + '</button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-toast="' + ui.esc(c.t('d.vers.appelToast')) + '">' + ic('telephone', 26) + c.t('d.vers.appeler') + '</button>' +
-      '<button type="button" class="btn btn-p tab-btn" data-go="surplace">' + c.t('d.vers.arrive') + '</button>' +
-      '<button type="button" class="lien clair centre-bloc" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.vers.annuler') + '</button>';
-    var tr = operateur ? 'approcheGare' : 'approche';
-    return ecran(c, d, carteTab({ vue: operateur ? [520, 360, 380, 430] : [380, 300, 400, 452], trajets: [{ p: tr }], depart: { p: operateur ? W.gare : W.moi }, tricycles: [{ x: 700, y: 455, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.vers', 'jaune'), corps: corps }),
-      navCarte(c, c.t('d.nav.instr'), c.t('d.nav.reste', { km: operateur ? '1,9' : '1,2', min: operateur ? 6 : 4 })));
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.vers.annuler') + '</button>';
+    return ecranCourse(c, d, { carte: carteApproche(operateur, 340), corps: corps });
   };
 
   /* SUR_PLACE */
   E.c_surplace = function (c, d) {
     var operateur = d.origine === 'operateur';
-    var corps = '<div class="bloc-course"><small>' + c.t('d.sp.titre') + '</small><b class="gros">' + c.t('d.sp.monte') + '</b><span>' + c.t('d.sp.sous') + '</span></div>' +
-      '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="encourse">' + ic('navigation', 30) + c.t('d.sp.demarrer') + '</button>' +
-      '<button type="button" class="lien clair centre-bloc" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.sp.absent') + '</button>';
     var p = operateur ? W.gare : W.moi;
-    return ecran(c, d, carteTab({ vue: vt(p[0], p[1]), depart: { p: p }, tricycles: [{ x: p[0] + 14, y: p[1] - 4, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.surplace', 'jaune'), corps: corps }));
+    var corps = ligneStatut(c, 'd.st.surplace', 'jaune') +
+      lieuChf(null, c.t('d.sp.monte'), c.t('d.sp.sous')) +
+      '<button type="button" class="btn btn-p tab-btn" data-go="c-encourse">' + ic('navigation', 26) + c.t('d.sp.demarrer') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.sp.absent') + '</button>';
+    return ecranCourse(c, d, { carte: carteChf({ vue: vueChf(p[0], p[1], 1.6, 340), depart: { p: p }, tricycles: [{ x: p[0] + 26, y: p[1] + 6, n: '02', grand: true }] }, 340), corps: corps });
   };
 
-  /* EN_COURSE (app ou opérateur) */
+  /* EN_COURSE (course de l'app ou de l'opérateur) : geste clé « Terminer la course » en 96 dp */
   E.c_encourse = function (c, d) {
     var operateur = d.origine === 'operateur';
-    var arrivee = operateur ? c.t('p.rep.hopital') : (E.destNom ? E.destNom(c, d) : 'Marché Saint-Maur');
-    var corps = '<div class="bloc-course"><small>' + c.t('p.arrivee') + '</small><b class="gros">' + arrivee + '</b><span>' + c.t('d.ec.prix', { m: ui.fcfa(operateur ? 500 : ui.du(d)) }) + '</span></div>' +
+    var corps = ligneStatut(c, 'd.st.encourse', 'jaune') +
+      lieuChf(c.t('p.arrivee'), arriveeChf(c, d, operateur), null, resteChf(c, operateur ? '2,6' : '0,9', operateur ? 8 : 3)) + prixChf(c, d, operateur) +
       '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="terminer" data-go="paiement">' + ic('drapeau', 30) + c.t('d.ec.terminer') + '</button>' +
       '<button type="button" class="btn btn-d tab-btn2" data-go="c-alerte">' + ic('alerte', 26) + c.t('d.ec.alerte') + '</button>';
-    var tr = operateur ? 'gareHopital' : 'moiMarche';
-    return ecran(c, d, carteTab({ vue: operateur ? [380, 200, 480, 543] : [400, 300, 300, 340], trajets: [{ p: tr }], arrivee: { p: operateur ? W.hopital : W.marche }, tricycles: [{ x: operateur ? 700 : 545, y: operateur ? 660 : 468, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.encourse', 'jaune'), corps: corps }),
-      navCarte(c, c.t('d.nav.instr2'), c.t('d.nav.reste', { km: operateur ? '2,6' : '0,9', min: operateur ? 8 : 3 })));
+    var carteEc = operateur
+      ? carteChf({ vue: vueChf(610, 455, 0.5, 335), trajets: [{ p: 'gareHopital' }], arrivee: { p: W.hopital }, tricycles: [{ x: 700, y: 660, n: '02', grand: true }] }, 335)
+      : carteChf({ vue: vueChf(545, 400, 1.4, 335), trajets: [{ p: 'moiMarche' }], arrivee: { p: W.marche }, tricycles: [{ x: 545, y: 468, n: '02', grand: true }] }, 335);
+    return ecranCourse(c, d, { carte: carteEc, corps: corps });
   };
 
-  /* Course hélée : démarrée en un geste, statut EN_COURSE, départ à la position actuelle */
+  /* Course hélée : démarrée en un geste au statut EN_COURSE, départ à la position actuelle, prix du tarif unique
+     (ADR 0007, L1-RID-03) ; la destination est facultative et sans effet sur le prix. */
+  function carteHelee() {
+    return carteChf({ vue: vueChf(560, 688, 1.0, 307), trajets: [{ p: 'helee', ep: 6 }], depart: { p: [560, 640] }, tricycles: [{ x: 560, y: 760, n: '02', grand: true }] }, 307);
+  }
   E.c_helee = function (c, d) {
     var destTxt = d.heleeDest ? c.t('p.rep.' + d.heleeDest) : null;
-    var corps = '<p class="msg msg-ok sombre">' + ic('valide', 22) + '<span>' + c.t('d.helee.demarree', { h: '10:12' }) + '</span></p>' +
-      '<div class="bloc-course"><small>' + c.t('p.depart') + '</small><b>' + c.t('d.helee.depart') + '</b>' +
-      '<small class="esp">' + c.t('p.arrivee') + '</small>' +
-      (destTxt ? '<b>' + destTxt + '</b>' : '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="helee-dest">' + ic('plus', 24) + c.t('d.helee.ajouterDest') + '</button>') +
-      '<span>' + c.t('d.helee.prixFixe', { m: ui.fcfa(500) }) + '</span></div>' +
+    var bloc = '<div class="bloc-course"><small>' + c.t('p.depart') + '</small><b>' + c.t('d.helee.depart') + '</b>' +
+      (destTxt ? '<small class="esp">' + c.t('p.arrivee') + '</small><b>' + destTxt + '</b>' : '') +
+      '<span>' + c.t('d.helee.prixFixe', { m: ui.fcfa(500) }) + '</span></div>';
+    var corps = ligneStatut(c, 'd.st.encourseHelee', 'jaune') +
+      '<p class="msg msg-ok sombre">' + ic('valide', 22) + '<span>' + c.t(c.online ? 'd.helee.demarree' : 'd.helee.demarreeHl', { h: '10:12' }) + '</span></p>' + bloc +
       '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="terminer" data-go="paiement">' + ic('drapeau', 30) + c.t('d.ec.terminer') + '</button>' +
+      (destTxt ? '' : '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="helee-dest">' + ic('plus', 24) + c.t('d.helee.ajouterDest') + '</button>') +
       '<button type="button" class="btn btn-d tab-btn2" data-go="c-alerte">' + ic('alerte', 26) + c.t('d.ec.alerte') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(560, 700), trajets: [{ p: 'helee', ep: 6 }], depart: { p: [560, 640] }, tricycles: [{ x: 560, y: 760, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.encourseHelee', 'jaune'), corps: corps }));
+    return ecranCourse(c, d, { carte: carteHelee(), corps: corps });
   };
 
   E.c_helee_dest = function (c, d) {
     var choix = ['marche', 'gare', 'hopital'].map(function (k) {
-      return '<button type="button" class="ctl" data-act="heleeDest" data-v="' + k + '" data-go="helee">' + ic(k === 'marche' ? 'marche' : (k === 'gare' ? 'gare' : 'hopital'), 24) + c.t('p.rep.' + k) + '</button>';
+      return '<li><button type="button" class="ctl" data-act="heleeDest" data-v="' + k + '" data-go="helee">' + ic(k, 24) + c.t('p.rep.' + k) + '</button></li>';
     }).join('');
-    var corps = '<h2 class="tab-h2">' + c.t('d.helee.destTitre') + '</h2><p class="texte clair">' + c.t('d.helee.destSous') + '</p>' +
-      '<div class="controles">' + choix + '</div>' +
+    var corps = ligneStatut(c, 'd.st.encourseHelee', 'jaune') +
+      '<div class="chf-dest-tete"><h1>' + c.t('d.helee.destTitre') + '</h1><p>' + c.t('d.helee.destSous') + '</p></div>' +
+      '<ul class="controles">' + choix + '</ul>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="helee">' + c.t('d.helee.plusTard') + '</button>';
+    return ecranCourse(c, d, { carte: carteHelee(), corps: corps });
+  };
+
+  /* Écrans de l'alerte du chauffeur, encore en tablette paysage jusqu'à la migration des alertes (issue #301,
+     pull request suivante) : ils reprennent la course en paysage, d'où ces deux copies à supprimer alors. */
+  function encourseTab(c, d) {
+    var operateur = d.origine === 'operateur';
+    var arrivee = operateur ? c.t('p.rep.hopital') : (E.destNom ? E.destNom(c, d) : 'Marché Saint-Maur');
+    var corps = '<div class="bloc-course"><small>' + c.t('p.arrivee') + '</small><b class="gros">' + arrivee + '</b><span>' + ui.fcfa(operateur ? 500 : ui.du(d)) + '</span></div>' +
+      '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="terminer" data-go="paiement">' + ic('drapeau', 30) + c.t('d.ec.terminer') + '</button>' +
+      '<button type="button" class="btn btn-d tab-btn2" data-go="c-alerte">' + ic('alerte', 26) + c.t('d.ec.alerte') + '</button>';
+    var tr = operateur ? 'gareHopital' : 'moiMarche';
+    return ecran(c, d, carteTab({ vue: operateur ? [380, 200, 480, 543] : [400, 300, 300, 340], trajets: [{ p: tr }], arrivee: { p: operateur ? W.hopital : W.marche }, tricycles: [{ x: operateur ? 700 : 545, y: operateur ? 660 : 468, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.encourse', 'jaune'), corps: corps }));
+  }
+  function heleeTab(c, d) {
+    var corps = '<div class="bloc-course"><small>' + c.t('p.depart') + '</small><b>' + c.t('d.helee.depart') + '</b><span>' + c.t('d.helee.prixFixe', { m: ui.fcfa(500) }) + '</span></div>' +
+      '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="terminer" data-go="paiement">' + ic('drapeau', 30) + c.t('d.ec.terminer') + '</button>' +
+      '<button type="button" class="btn btn-d tab-btn2" data-go="c-alerte">' + ic('alerte', 26) + c.t('d.ec.alerte') + '</button>';
     return ecran(c, d, carteTab({ vue: vt(560, 700), trajets: [{ p: 'helee', ep: 6 }], depart: { p: [560, 640] }, tricycles: [{ x: 560, y: 760, n: '02', grand: true }] }),
       panneau(c, d, { statut: statut(c, 'd.st.encourseHelee', 'jaune'), corps: corps }));
-  };
+  }
 
   /* TERMINEE — paiement après la course (ADR 0009) */
   E.c_paiement = function (c, d) {
@@ -399,7 +465,7 @@
 
   /* Alerte du chauffeur pendant la course (parcours 6, variante) */
   E.c_alerte = function (c, d) {
-    var base = d.origine === 'helee' ? E.c_helee(c, d) : E.c_encourse(c, d);
+    var base = d.origine === 'helee' ? heleeTab(c, d) : encourseTab(c, d);
     return base + '<div class="voile"></div><div class="dialogue tab" role="alertdialog" aria-labelledby="dlg-c">' +
       '<div class="icone-ronde rouge">' + ic('alerte', 34) + '</div><h2 id="dlg-c">' + c.t('d.al.titre') + '</h2><p>' + c.t('d.al.texte') + '</p>' +
       '<div class="rangee-btn"><button type="button" class="btn btn-s tab-btn" data-go="' + (d.origine === 'helee' ? 'helee' : 'encourse') + '">' + c.t('commun.annuler') + '</button>' +

@@ -1,11 +1,12 @@
 // Captures des écrans de l'app chauffeur en téléphone portrait (360 × 800), rendues depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|tout] [--sans-outfit]
 //
 // Lots : « connexion » (écran de connexion, PR #305), « service » (planning, contrôle, kilométrage, hors planning,
-// disponible, service fermé : deuxième pull request de l'issue #301). Sans --lot, tous les états sont joués.
-// Les lots suivants (course, encaissement, alertes) s'ajoutent à CAPTURES au fil des migrations.
+// disponible, service fermé : deuxième pull request de l'issue #301), « course » (course proposée, refusée, vers le passager,
+// sur place, en course, course hélée et sa destination : troisième pull request). Sans --lot, tous les états sont joués.
+// Les lots suivants (encaissement, alertes) s'ajoutent à CAPTURES au fil des migrations.
 //
 // Le script ouvre docs/design/prototype/index.html (file://), joue chaque état listé dans CAPTURES, enregistre
 // l'écran du téléphone (360 × 800 dp, densité 2) puis contrôle l'écran : aucun élément ne déborde du cadre,
@@ -64,6 +65,26 @@ const CAPTURES = [
   { lot: 'service', f: '23-km-fin-avertissement-releve-eleve', hash: 'p5/km-fin', variante: 1, clics: ['[data-act="kmFinValider"]'] },
   { lot: 'service', f: '18-service-ferme', hash: 'p5/ferme' },
   { lot: 'service', f: '19-service-ferme-sans-reseau', hash: 'p5/ferme', horsLigne: true },
+
+  { lot: 'course', f: '01-offre-nominal', hash: 'p1/c-offre' },
+  { lot: 'course', f: '02-offre-operateur', hash: 'p2/c-offre' },
+  { lot: 'course', f: '03-offre-sans-reseau', hash: 'p1/c-offre', horsLigne: true },
+  { lot: 'course', f: '04-offre-refusee', hash: 'p1/c-offre', clics: ['[data-act="refuser"]'] },
+  { lot: 'course', f: '05-offre-delai-ecoule', hash: 'p1/c-offre', variante: 0 },
+  { lot: 'course', f: '06-offre-refusee-sans-reseau', hash: 'p1/offre-refusee', horsLigne: true },
+  { lot: 'course', f: '07-vers-le-passager-nominal', hash: 'p1/c-vers' },
+  { lot: 'course', f: '08-vers-le-passager-operateur', hash: 'p2/c-vers' },
+  { lot: 'course', f: '09-vers-le-passager-sans-reseau', hash: 'p1/c-vers', horsLigne: true },
+  { lot: 'course', f: '10-sur-place-nominal', hash: 'p1/c-surplace' },
+  { lot: 'course', f: '11-sur-place-sans-reseau', hash: 'p1/c-surplace', horsLigne: true },
+  { lot: 'course', f: '12-en-course-nominal', hash: 'p1/c-encourse' },
+  { lot: 'course', f: '13-en-course-operateur', hash: 'p2/c-encourse' },
+  { lot: 'course', f: '14-en-course-sans-reseau', hash: 'p1/c-encourse', horsLigne: true },
+  { lot: 'course', f: '15-helee-nominal', hash: 'p3/helee' },
+  { lot: 'course', f: '16-helee-destination-choisie', hash: 'p3/helee-dest', clics: ['[data-act="heleeDest"][data-v="gare"]'] },
+  { lot: 'course', f: '17-helee-sans-reseau', hash: 'p3/helee', horsLigne: true },
+  { lot: 'course', f: '18-helee-destination-choix', hash: 'p3/helee-dest' },
+  { lot: 'course', f: '19-helee-destination-sans-reseau', hash: 'p3/helee-dest', horsLigne: true },
 ];
 
 // Luminance relative et rapport de contraste (WCAG 2.1), exécutés dans la page.
@@ -169,7 +190,8 @@ function controleDansLaPage({ L, H }) {
         await page.evaluate(() => document.fonts.ready);
       }
       // Pas d'ombre ni de cadre autour de l'écran : on capture les 360 × 800 dp du téléphone
-      await page.addStyleTag({ content: '.appareil.app-chf { box-shadow: none !important; border-radius: 0 !important; } .echelle { transform: none !important; }' });
+      // La barre de temps restant de la course proposée est figée à mi-course : l'animation de démonstration finit à zéro
+      await page.addStyleTag({ content: '.appareil.app-chf { box-shadow: none !important; border-radius: 0 !important; } .echelle { transform: none !important; } .minuteur-barre { animation: none !important; width: 62% !important; }' });
       if (cap.horsLigne) await page.click('[data-net]');
       if (cap.variante != null) await page.click('.pn-bloc .var >> nth=' + cap.variante);
       for (const sel of cap.clics || []) await page.click(sel);

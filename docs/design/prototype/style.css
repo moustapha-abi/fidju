@@ -529,6 +529,44 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .chf-helee b { font-size: 26px; font-weight: 800; }
 .chf-helee span { font-size: 16px; font-weight: 600; margin-top: 3px; }
 
+/* Gabarit « course » du téléphone : panneau noir des écrans de la course (proposée, vers le passager, sur place, en course, hélée) */
+.chf-course { gap: 10px; }
+.chf-st { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.chf-course .bloc-course { padding: 12px 16px; gap: 2px; }
+.chf-course .bloc-course small { font-size: 14px; }
+.chf-course .bloc-course b { font-size: 20px; line-height: 1.2; }
+.chf-course .bloc-course b.gros { font-size: 25px; font-weight: 800; }
+.chf-course .bloc-course span { font-size: 16px; }
+.chf-course .msg.sombre { margin: 0; padding: 10px 12px; font-size: 16px; }
+.chf-course .btn:disabled, .chf-pan .btn:disabled { background: var(--noir-2); color: #A9ACA3; box-shadow: inset 0 0 0 2px var(--noir-3); }
+.chf-course .chf-raison { padding: 0 2px; font-size: 16px; color: var(--blanc); align-items: flex-start; }
+.chf-course .chf-raison .ic { color: var(--jaune); margin-top: 1px; }
+.chf-offre-tete { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.chf-offre-tete h1 { font-size: 26px; font-weight: 800; line-height: 1.1; }
+.chf-origine { flex: none; font-size: 14px; font-weight: 700; background: var(--blanc); color: var(--noir); border-radius: 10px; padding: 5px 10px; }
+.chf-minuteur { display: flex; flex-direction: column; gap: 6px; }
+.chf-minuteur .minuteur { margin: 0; background: var(--noir-3); }
+.chf-minuteur .minuteur-txt { margin: 0; color: var(--gris-sur-noir); }
+.chf-trj { gap: 10px !important; }
+.chf-trj-l { display: flex; align-items: flex-start; gap: 12px; }
+.chf-trj-l > div { min-width: 0; }
+.chf-pt { flex: none; width: 14px; height: 14px; margin-top: 22px; border-radius: 50%; }
+.chf-pt.dep { background: var(--blanc); }
+.chf-pt.arr { background: var(--vert-sur-noir); }
+.chf-trj-l small, .chf-trj-l b, .chf-trj-l span { display: block; }
+.chf-prix { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.chf-prix > div { background: var(--noir-2); border-radius: 14px; padding: 8px 14px; }
+.chf-prix small { display: block; font-size: 14px; color: var(--gris-sur-noir); font-weight: 600; }
+.chf-prix b { display: block; font-size: 24px; font-weight: 800; line-height: 1.15; white-space: nowrap; }
+.chf-prix span { display: block; font-size: 14px; color: var(--gris-sur-noir); }
+.chf-reste { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--blanc); }
+.chf-reste .ic { color: var(--jaune); }
+.chf-course .bloc-course .chf-reste b { font-size: 19px; font-weight: 700; white-space: nowrap; }
+.chf-dest-tete h1 { font-size: 24px; font-weight: 800; line-height: 1.15; }
+.chf-dest-tete p { font-size: 16px; color: var(--texte-sur-noir); margin-top: 2px; }
+.chf-course .controles { gap: 8px; }
+.chf-course .ctl { min-height: 64px; box-shadow: inset 0 0 0 1.5px #6F7268; }
+
 .planning { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .planning li { display: flex; align-items: center; gap: 16px; padding: 14px 18px; border-radius: 14px; background: var(--noir-2); font-size: 17px; }
 .pl-j { width: 120px; color: var(--gris-sur-noir); }
