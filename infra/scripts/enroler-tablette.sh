@@ -158,10 +158,20 @@ if [ "$action" = creer ]; then
     defaultClientScopes: ["acr","basic","profile","roles","web-origins"], optionalClientScopes: []
   }')"
   id="$(id_client)"
-  # Client révoqué (désactivé) : rien n'est changé, ni la clé ni l'état (ADR 0040, point 9).
-  if [ -n "$id" ] && [ "$(api GET "clients/$id" | jq -r '.enabled')" = false ]; then
-    echo "client $client révoqué : remise en service non décidée (ADR 0040, point 9), rien n'a été changé" >&2
-    exit 1
+  # Client existant : seul `enabled == true`, lu explicitement, autorise la mise à jour. Un client révoqué
+  # (false) ou dont l'état est illisible (lecture en échec, vide, null, autre valeur) n'est pas touché :
+  # ni la clé ni l'état ne changent (ADR 0040, point 9).
+  if [ -n "$id" ]; then
+    etat_client="$(api GET "clients/$id" | jq -r '.enabled')" || etat_client=""
+    case "$etat_client" in
+      true) ;;
+      false)
+        echo "client $client révoqué : remise en service non décidée (ADR 0040, point 9), rien n'a été changé" >&2
+        exit 1 ;;
+      *)
+        echo "client $client : état illisible (enabled = '${etat_client:-vide}'), impossible de savoir s'il est révoqué, rien n'a été changé" >&2
+        exit 1 ;;
+    esac
   fi
   if [ -z "$id" ]; then
     [ "$(statut POST clients "$corps")" = 201 ] || { echo "création du client $client refusée" >&2; exit 1; }

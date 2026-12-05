@@ -536,8 +536,10 @@ fi
 # Un client révoqué n'est pas remis en service par `creer` (ADR 0040, point 9) : refus, et le client reste désactivé.
 if "$racine/infra/scripts/enroler-tablette.sh" creer "$id_tablette" --cle-publique "$dossier/cle-pub.pem" "$admin" "$client_service" <"$dossier/secret" >"$dossier/recreation.log" 2>&1; then
   ko "client désactivé : creer a été accepté (remise en service non décidée)"
+elif grep -q 'révoqué : remise en service non décidée' "$dossier/recreation.log"; then
+  ok "client désactivé : creer refusé pour client révoqué ($(tail -n 1 "$dossier/recreation.log"))"
 else
-  ok "client désactivé : creer refusé ($(tail -n 1 "$dossier/recreation.log"))"
+  ko "client désactivé : creer refusé, mais sans le motif du client révoqué ($(tail -n 1 "$dossier/recreation.log"))"
 fi
 id_revoque="$(api GET "fidju/clients?clientId=$client" | jq -r '.[0].id // empty')"
 if [ -n "$id_revoque" ] && [ "$(api GET "fidju/clients/$id_revoque" | jq -r '.enabled')" = false ]; then ok "client désactivé : toujours désactivé après le refus de creer"; else ko "client désactivé : réactivé ou introuvable après creer"; fi
