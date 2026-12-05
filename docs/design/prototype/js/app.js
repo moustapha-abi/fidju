@@ -139,6 +139,16 @@
     terminer: function () {},
     /* Encaissement en espèces : la course du service passe à PAYEE, mode espèces, avec le montant
        déclaré ; les compteurs, le récapitulatif et la remise se recalculent à partir du service. */
+    /* Paiement Wave confirmé (notification du serveur de Wave) : la course du service passe à PAYEE,
+       mode Wave, à son montant dû ; elle compte dans les courses du jour, pas dans la remise. */
+    payerWave: function (v, d) {
+      var du = duCourse(d);
+      d.montantPaye = null; d.modeFinal = 'wave';
+      d.service = d.service || [];
+      var r = ui.course(d, d.courseId);
+      if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
+      r.du = du; r.recu = du; r.mode = 'wave'; r.statut = 'PAYEE'; r.motif = null;
+    },
     encaisser: function (v, d) {
       var du = duCourse(d), m = du - (d.ecart ? 100 : 0);
       d.montantPaye = m; d.modeFinal = 'especes';
@@ -151,7 +161,6 @@
     },
     ecart: function (v, d) { d.ecart = true; d.motif = null; return false; },
     motif: function (v, d) { d.motif = +v; return false; },
-    optionB: function (v, d) { d.optionB = true; },
     fermerService: function (v, d) { if (!S.online) d.file = (d.file || 0) + 1; },
     deconnecter: function () {},
     viaDispatch: function (v, d) { d.viaDispatch = true; },
@@ -189,7 +198,8 @@
       var e = trouve(S.pid).etapes[S.step];
       var vr = e.variantes[+el.getAttribute('data-variante')];
       assigne(S.d, vr.set);
-      if (vr.net === false) S.online = false;
+      if (vr.act) ACTS[vr.act](vr.v, S.d);
+      if (vr.net === false) S.online = false; else if (vr.net === true) S.online = true;
       return va(vr.go);
     }
     if (el.hasAttribute('data-evt')) {

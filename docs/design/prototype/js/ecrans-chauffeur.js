@@ -1,6 +1,6 @@
 /* FIDJU — prototype L0-05 : écrans de l'app chauffeur. Téléphone portrait 360 × 800 (ADR 0056) pour la connexion et les écrans de service
-   (planning, contrôle, kilométrage, hors planning, disponible, service fermé) et de la course (proposée, refusée, vers le passager,
-   sur place, en course, hélée) ; les autres écrans restent en tablette paysage 1180 × 820 tant qu'ils ne sont pas migrés (issue #301). Actions principales d'au moins 72 px de haut, lisibles en plein soleil. */
+   (planning, contrôle, kilométrage, hors planning, disponible, service fermé), de la course (proposée, refusée, vers le passager,
+   sur place, en course, hélée) et de l'encaissement (paiement, encaissement, course payée, récapitulatif, fermetures refusées) ; les autres écrans restent en tablette paysage 1180 × 820 tant qu'ils ne sont pas migrés (issue #301). Actions principales d'au moins 72 px de haut, lisibles en plein soleil. */
 (function () {
   var E = window.ECRANS = window.ECRANS || {};
   var W = window.carte.W;
@@ -20,12 +20,6 @@
       '<div><small>' + c.t('d.cpt.courses') + '</small><b>' + t.courses + '</b></div>' +
       '<div><small>' + c.t('d.cpt.especes') + '</small><b>' + ui.fcfa(t.declare) + '</b></div></div>';
   }
-  /* Montant attendu de la remise (ADR 0012), et montant déclaré s'il diffère */
-  function attendu(c, t, classe) {
-    return '<div class="paie-montant ' + (classe || '') + '"><small>' + c.t('d.rec.attendu') + '</small><b>' + ui.fcfa(t.attendu) + '</b>' +
-      (t.declare !== t.attendu ? '<span>' + c.t('d.rec.declare', { m: ui.fcfa(t.declare) }) + '</span>' : '') + '</div>';
-  }
-
   function statut(c, cle, ton) {
     return '<span class="statut-pill ' + ton + '"><span class="statut-pt"></span>' + c.t(cle) + '</span>';
   }
@@ -381,6 +375,148 @@
     return ecranCourse(c, d, { carte: carteHelee(), corps: corps });
   };
 
+  /* ------------------------------------------------------------------------------------------------
+     Encaissement, course payée, récapitulatif de fin de service et fermetures refusées, en téléphone
+     portrait 360 × 800 dp (ADR 0056), français seul (ADR 0057), « téléphone » (ADR 0058).
+       - paiement, encaissement et course payée : gabarit « course » (carte en haut, panneau noir), « Encaisser » en 96 dp ;
+       - saisie de l'écart, récapitulatif, fermetures refusées : gabarit « formulaire » (partie haute noire, feuille blanche).
+     Paiement après la course (ADR 0009), tarif unique de 500 FCFA (ADR 0007), remise de caisse créée par le système
+     à la fermeture (ADR 0012). Le délai d'attente du paiement Wave est un paramètre d'administration (L1-PAY-02) :
+     l'écran le nomme sans le chiffrer.
+     ------------------------------------------------------------------------------------------------ */
+  function duChf(d) { return d.origine === 'app' ? ui.du(d) : 500; }
+
+  /* Carte de l'arrivée de la course (point d'arrivée, tricycle à proximité) */
+  function carteArrivee(d, h) {
+    var p = d.origine === 'operateur' ? W.hopital : (d.origine === 'helee' ? [420, 745] : W.marche);
+    return carteChf({ vue: vueChf(p[0], p[1], 1.3, h), arrivee: { p: p }, tricycles: [{ x: p[0] - 18, y: p[1] + 8, n: '02', grand: true }] }, h);
+  }
+
+  /* Montant dû, en grand sur le panneau noir, avec le rappel du code promotionnel (ADR 0013) */
+  function duGrand(c, d, du, libelle) {
+    var promo = d.promo && d.origine === 'app';
+    return '<div class="chf-du"><small>' + libelle + '</small><b>' + ui.fcfa(du) + '</b>' + (promo ? '<span>' + c.t('d.offre.promo') + '</span>' : '') + '</div>';
+  }
+
+  /* TERMINEE — paiement après la course (ADR 0009). Trois états : paiement Wave en attente (« Encaisser en espèces »
+     reste possible à tout moment, ADR 0061 point 6), paiement Wave refusé, abandonné ou délai écoulé (repli en espèces),
+     et paiement en espèces choisi (ou course hélée). Sans réseau, l'écran garde son état et l'encaissement est mis en file. */
+  E.c_paiement = function (c, d) {
+    var du = duChf(d), corps, h;
+    var st = ligneStatut(c, 'd.st.terminee', 'blanc');
+    if (d.origine === 'app' && d.paiement !== 'especes' && !d.waveRefuse) {
+      corps = st + '<div class="paie-carte attente"><div class="paie-tete">' + ui.spinner(34, true) + '<b>' + c.t('d.pay.waveAttente') + '</b></div>' +
+        '<div class="paie-montant"><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div>' +
+        '<p>' + c.t('d.pay.waveTexte') + '</p>' +
+        (c.online ? '' : '<p class="chf-hlcarte">' + ic('horsreseau', 20) + '<span>' + c.t('d.pay.waveHl') + '</span></p>') +
+        '<p class="petit">' + ic('horloge', 18) + c.t('d.pay.delai') + '</p></div>' +
+        '<button type="button" class="btn btn-blanc tab-btn tres-grand" data-go="encaisser">' + ic('especes', 28) + c.t('d.pay.encaisserEsp') + '</button>';
+      h = 330;
+    } else if (d.waveRefuse) {
+      corps = st + '<div class="paie-carte refus"><div class="paie-tete">' + ic('fermer', 30) + '<b>' + c.t('d.pay.waveRefuse') + '</b></div>' +
+        '<div class="paie-montant"><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div><p>' + c.t('d.pay.refusTexte') + '</p></div>' +
+        '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="encaisser">' + ic('especes', 30) + c.t('d.pay.encaisserMontant', { m: ui.fcfa(du) }) + '</button>';
+      h = 360;
+    } else {
+      corps = st + '<div class="paie-carte"><div class="paie-tete">' + ic('especes', 30) + '<b>' + c.t('d.pay.especesTitre') + '</b></div>' +
+        '<div class="paie-montant"><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div>' +
+        (d.origine === 'helee' ? '<p>' + c.t('d.pay.heleeEsp') + '</p>' : '') + '</div>' +
+        '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="encaisser">' + ic('especes', 30) + c.t('d.pay.encaisserMontant', { m: ui.fcfa(du) }) + '</button>';
+      h = 400;
+    }
+    return ecranCourse(c, d, { carte: carteArrivee(d, h), corps: corps });
+  };
+
+  /* Encaissement en espèces (L1-PAY-01) : le montant dû est proposé ; confirmer l'encaisse au montant dû ; un montant
+     reçu différent ouvre la saisie de l'écart, avec un motif obligatoire. L'écart de l'exemple (−100 FCFA) est fixe :
+     la saisie du montant reçu et le trop-perçu restent à trancher (question ouverte de L1-PAY-01). */
+  E.c_encaisser = function (c, d) {
+    var du = duChf(d);
+    if (!d.ecart) {
+      var corps = ligneStatut(c, 'd.st.terminee', 'blanc') + '<h1 class="chf-h2">' + c.t('d.enc.titre') + '</h1>' +
+        duGrand(c, d, du, c.t('d.enc.propose')) +
+        '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="encaisser" data-go="paye">' + ic('valide', 30) + c.t('d.enc.confirmer', { m: ui.fcfa(du) }) + '</button>' +
+        '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="ecart">' + c.t('d.enc.different') + '</button>';
+      return ecranCourse(c, d, { carte: carteArrivee(d, 330), corps: corps });
+    }
+    var recu = du - 100;
+    var motifs = ['d.enc.m1', 'd.enc.m2', 'd.enc.m3'];
+    var corpsE = '<h1 class="chf-h1">' + c.t('d.enc.titre') + '</h1>' +
+      '<dl class="chf-ecart"><div><dt>' + c.t('d.pay.du') + '</dt><dd>' + ui.fcfa(du) + '</dd></div>' +
+      '<div><dt>' + c.t('d.enc.recu') + '</dt><dd>' + ui.fcfa(recu) + '</dd></div>' +
+      '<div class="neg"><dt>' + c.t('d.enc.ecart') + '</dt><dd>−' + ui.fcfa(100) + '</dd></div></dl>' +
+      '<p class="chf-texte petit-t" id="motif-lbl">' + c.t('d.enc.motifObl') + '</p>' +
+      '<div class="motifs" role="radiogroup" aria-labelledby="motif-lbl">' + motifs.map(function (m, i) {
+        return '<button type="button" class="ctl' + (d.motif === i ? ' on' : '') + '" role="radio" aria-checked="' + (d.motif === i) + '" data-act="motif" data-v="' + i + '"><span class="ctl-case rond">' + (d.motif === i ? ic('valide', 20) : '') + '</span>' + c.t(m) + '</button>';
+      }).join('') + '</div>';
+    var actionsE = '<button type="button" class="btn btn-p tab-btn" ' + (d.motif != null ? 'data-act="encaisser" data-go="paye"' : 'disabled') + '>' + c.t('d.enc.confirmer', { m: ui.fcfa(recu) }) + '</button>';
+    return ecranChf(c, d, corpsE, actionsE);
+  };
+
+  /* PAYEE — le montant affiché est celui que le chauffeur a confirmé ; l'écart avec le montant dû est rappelé.
+     Sans réseau, l'encaissement est mis en file (statut « Payée · en file »). Les compteurs du jour sont à jour. */
+  E.c_paye = function (c, d) {
+    var mode = d.modeFinal === 'wave' ? 'Wave' : c.t('p.pay.especes');
+    var r = ui.course(d, d.courseId);
+    var du = r ? r.du : duChf(d);
+    var paye = r && r.recu != null ? r.recu : (d.montantPaye != null ? d.montantPaye : du);
+    var corps = ligneStatut(c, c.online ? 'd.st.payee' : 'd.st.payeeFile', 'vert') +
+      '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.paye.titre') + '</b></div>' +
+      '<div class="paie-montant"><small>' + mode + '</small><b>' + ui.fcfa(paye) + '</b>' +
+      (paye !== du ? '<span>' + c.t('d.paye.ecart', { du: ui.fcfa(du), e: ui.fcfa(du - paye) }) + '</span>' : '') + '</div>' +
+      (c.online ? '' : '<p>' + c.t('d.paye.file') + '</p>') + '</div>' +
+      compteurs(c, d) +
+      '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.apresPaye || 'fin') + '">' + c.t(d.apresPaye === 'recap' ? 'd.paye.retourFin' : 'd.paye.retour') + '</button>';
+    return ecranCourse(c, d, { carte: carteArrivee(d, 250), corps: corps });
+  };
+
+  /* Fin de service — récapitulatif (L1-DRV-01). La remise de caisse est créée par le système à la fermeture
+     (ADR 0012) : le chauffeur ne saisit aucun montant. Le montant attendu ne compte que les espèces réellement
+     encaissées ; une course restée non payée (paiement Wave refusé, abandonné ou délai écoulé) n'y entre pas. */
+  E.c_recap = function (c, d) {
+    var t = ui.totaux(d);
+    var nb = function (n) { return Number(n).toLocaleString('fr-FR').replace(/[\s ]/g, ' '); };
+    var km = d.kmFin ? nb(d.kmFin) : '12 538';
+    var ligne = function (dt, dd, cls) { return '<div' + (cls ? ' class="' + cls + '"' : '') + '><dt>' + dt + '</dt><dd>' + dd + '</dd></div>'; };
+    var corps = '<h1 class="chf-h1">' + c.t('d.rec.titre') + '</h1>' +
+      '<dl class="chf-recap">' + ligne(c.t('d.rec.horaire'), '07:04 – 15:02') + ligne(c.t('d.rec.km'), '12 480 → ' + km) +
+      ligne(c.t('d.rec.courses'), c.t('d.rec.coursesVal', { n: t.courses, h: t.helees })) +
+      ligne(c.t('d.rec.especes'), c.t('d.rec.especesVal', { n: t.nbEspeces })) + ligne('Wave', t.wave) +
+      ligne(c.t('d.rec.nonPayees'), t.nonPayees, t.nonPayees ? 'att' : '') + '</dl>' +
+      '<div class="chf-remise plein"><small>' + c.t('d.rec.attendu') + '</small><b>' + ui.fcfa(t.attendu) + '</b>' +
+      (t.declare !== t.attendu ? '<span>' + c.t('d.rec.declare', { m: ui.fcfa(t.declare) }) + '</span>' : '') + '</div>' +
+      '<p class="chf-consigne petit-t">' + ic('info', 20) + '<span>' + c.t(t.nonPayees ? 'd.rec.nonPayeesNote' : 'd.rec.remiseAuto', { n: t.nonPayees }) + '</span></p>' +
+      (c.online ? '' : '<p class="chf-raison">' + ic('file', 22) + '<span>' + c.t('d.rec.hl') + '</span></p>');
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="fermerService" data-go="ferme">' + ic('deconnexion', 28) + c.t('d.rec.fermer') + '</button>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-go="dispo">' + c.t('d.rec.continuer') + '</button>';
+    return ecranChf(c, d, corps, actions);
+  };
+
+  /* Fermeture refusée : une course est en cours. Le service reste ouvert, le chauffeur reste connecté. */
+  E.c_fin_refusee = function (c, d) {
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('info', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t('d.finr.titre') + '</h1><p class="chf-texte">' + c.t('d.finr.texte') + '</p></div>' +
+      '<p class="chf-consigne">' + ic('valide', 22) + '<span>' + c.t('d.fin.ouvert') + '</span></p>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-go="dispo">' + c.t('d.finr.retour') + '</button>';
+    return ecranChf(c, d, corps, actions);
+  };
+
+  /* Fermeture refusée : un paiement Wave est en attente (ADR 0061, point 6). Une seule issue pour fermer : encaisser en
+     espèces, sans attendre la fin du délai. Il n'y a pas de « Fermer quand même » : le paiement refusé, abandonné ou le
+     délai écoulé lèvent le refus d'eux-mêmes. Variante « au renvoi » : la fermeture, enregistrée sans réseau (L1-DRV-01),
+     est rejouée au retour du réseau et le serveur la refuse ; le service est resté ouvert, rien n'est simulé. */
+  E.c_fin_wave = function (c, d) {
+    var r = ui.course(d, d.courseId) || { id: d.courseId, du: ui.du(d) };
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('attente', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t(d.rejeu ? 'd.finw.titreRejeu' : 'd.finw.titre') + '</h1>' +
+      '<p class="chf-texte">' + c.t(d.rejeu ? 'd.finw.texteRejeu' : 'd.finw.texte', { id: '<span class="nb">' + r.id + '</span>', m: ui.fcfa(r.du) }) + '</p></div>' +
+      '<p class="chf-consigne">' + ic('horloge', 22) + '<span>' + c.t('d.finw.delai') + '</span></p>' +
+      '<p class="chf-consigne">' + ic('valide', 22) + '<span>' + c.t('d.fin.ouvert') + '</span></p>';
+    var actions = '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="encaisser-fin">' + ic('especes', 30) + c.t('d.pay.encaisserEsp') + '</button>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-go="dispo">' + c.t('d.rec.continuer') + '</button>';
+    return ecranChf(c, d, corps, actions);
+  };
+
   /* Écrans de l'alerte du chauffeur, encore en tablette paysage jusqu'à la migration des alertes (issue #301,
      pull request suivante) : ils reprennent la course en paysage, d'où ces deux copies à supprimer alors. */
   function encourseTab(c, d) {
@@ -401,68 +537,6 @@
       panneau(c, d, { statut: statut(c, 'd.st.encourseHelee', 'jaune'), corps: corps }));
   }
 
-  /* TERMINEE — paiement après la course (ADR 0009) */
-  E.c_paiement = function (c, d) {
-    var du = d.origine === 'app' ? ui.du(d) : 500;
-    var corps;
-    if (d.origine === 'app' && d.paiement !== 'especes' && !d.waveRefuse) {
-      corps = '<div class="paie-carte attente"><div class="paie-tete">' + ui.spinner(36, true) + '<b>' + c.t('d.pay.waveAttente') + '</b></div>' +
-        '<div class="paie-montant"><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div>' +
-        '<p>' + c.t('d.pay.waveTexte') + '</p><p class="petit">' + ic('horloge', 18) + c.t('d.pay.delai') + '</p></div>' +
-        '<button type="button" class="btn btn-blanc tab-btn" data-go="encaisser">' + ic('especes', 28) + c.t('d.pay.encaisserEsp') + '</button>';
-    } else if (d.waveRefuse) {
-      corps = '<div class="paie-carte refus"><div class="paie-tete">' + ic('fermer', 30) + '<b>' + c.t('d.pay.waveRefuse') + '</b></div>' +
-        '<div class="paie-montant"><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div><p>' + c.t('d.pay.refusTexte') + '</p></div>' +
-        '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="encaisser">' + ic('especes', 30) + c.t('d.pay.encaisserMontant', { m: ui.fcfa(du) }) + '</button>';
-    } else {
-      corps = '<div class="paie-carte"><div class="paie-tete">' + ic('especes', 30) + '<b>' + c.t('d.pay.especesTitre') + '</b></div>' +
-        '<div class="paie-montant"><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div>' +
-        (d.origine === 'helee' ? '<p>' + c.t('d.pay.heleeEsp') + '</p>' : '') + '</div>' +
-        '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="encaisser">' + ic('especes', 30) + c.t('d.pay.encaisserMontant', { m: ui.fcfa(du) }) + '</button>';
-    }
-    var p = d.origine === 'operateur' ? W.hopital : (d.origine === 'helee' ? [420, 745] : W.marche);
-    return ecran(c, d, carteTab({ vue: vt(p[0], p[1]), arrivee: { p: p }, tricycles: [{ x: p[0] - 18, y: p[1] + 8, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.terminee', 'blanc'), corps: corps }));
-  };
-
-  /* Encaissement en espèces : montant dû proposé, écart = motif obligatoire (L1-PAY-01) */
-  E.c_encaisser = function (c, d) {
-    var du = d.origine === 'app' ? ui.du(d) : 500;
-    var corps;
-    if (!d.ecart) {
-      corps = '<h2 class="tab-h2">' + c.t('d.enc.titre') + '</h2>' +
-        '<div class="paie-montant grand"><small>' + c.t('d.enc.propose') + '</small><b>' + ui.fcfa(du) + '</b></div>' +
-        '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="encaisser" data-go="paye">' + ic('valide', 30) + c.t('d.enc.confirmer', { m: ui.fcfa(du) }) + '</button>' +
-        '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="ecart">' + c.t('d.enc.different') + '</button>';
-    } else {
-      var motifs = ['d.enc.m1', 'd.enc.m2', 'd.enc.m3'];
-      corps = '<h2 class="tab-h2">' + c.t('d.enc.titre') + '</h2>' +
-        '<div class="ecart-ligne"><div><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div><div><small>' + c.t('d.enc.recu') + '</small><b>' + ui.fcfa(du - 100) + '</b></div><div class="neg"><small>' + c.t('d.enc.ecart') + '</small><b>−' + ui.fcfa(100) + '</b></div></div>' +
-        '<p class="texte clair">' + c.t('d.enc.motifObl') + '</p>' +
-        '<div class="motifs">' + motifs.map(function (m, i) {
-          return '<button type="button" class="ctl' + (d.motif === i ? ' on' : '') + '" role="radio" aria-checked="' + (d.motif === i) + '" data-act="motif" data-v="' + i + '"><span class="ctl-case rond">' + (d.motif === i ? ic('valide', 20) : '') + '</span>' + c.t(m) + '</button>';
-        }).join('') + '</div>' +
-        '<button type="button" class="btn btn-p tab-btn" ' + (d.motif != null ? 'data-act="encaisser" data-go="paye"' : 'disabled') + '>' + c.t('d.enc.confirmer', { m: ui.fcfa(du - 100) }) + '</button>';
-    }
-    return ecran(c, d, carteTab({ vue: vt(600, 470), tricycles: [{ x: 600, y: 470, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.terminee', 'blanc'), corps: corps }));
-  };
-
-  /* PAYEE — montant encaissé tel que confirmé par le chauffeur ; l'écart avec le montant dû est rappelé */
-  E.c_paye = function (c, d) {
-    var mode = d.modeFinal === 'wave' ? 'Wave' : c.t('p.pay.especes');
-    var r = ui.course(d, d.courseId);
-    var du = r ? r.du : (d.origine === 'app' ? ui.du(d) : 500);
-    var paye = r && r.recu != null ? r.recu : (d.montantPaye != null ? d.montantPaye : du);
-    var corps = '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.paye.titre') + '</b></div>' +
-      '<div class="paie-montant"><small>' + mode + '</small><b>' + ui.fcfa(paye) + '</b>' +
-      (paye !== du ? '<span>' + c.t('d.paye.ecart', { du: ui.fcfa(du), e: ui.fcfa(du - paye) }) + '</span>' : '') + '</div>' +
-      (c.online ? '' : '<p>' + c.t('d.paye.file') + '</p>') + '</div>' +
-      '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="' + (d.apresPaye || 'fin') + '">' + c.t('d.paye.retour') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(600, 470), tricycles: [{ x: 600, y: 470, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, c.online ? 'd.st.payee' : 'd.st.payeeFile', 'vert'), corps: corps }));
-  };
-
   /* Alerte du chauffeur pendant la course (parcours 6, variante) */
   E.c_alerte = function (c, d) {
     var base = d.origine === 'helee' ? heleeTab(c, d) : encourseTab(c, d);
@@ -477,43 +551,6 @@
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="' + (d.origine === 'helee' ? 'helee' : 'encourse') + '">' + c.t('d.al.retour') + '</button>';
     return ecran(c, d, carteTab({ vue: vt(500, 535), tricycles: [{ x: 500, y: 535, n: '02', grand: true, halo: true }] }),
       panneau(c, d, { statut: statut(c, 'd.st.alerte', 'rouge'), corps: corps }));
-  };
-
-  /* Fin de service — récapitulatif, remise créée par le système (ADR 0012) */
-  E.c_recap = function (c, d) {
-    var t = ui.totaux(d);
-    var corps = '<h2 class="tab-h2">' + c.t('d.rec.titre') + '</h2>' +
-      '<dl class="recap">' +
-      '<div><dt>' + c.t('d.rec.horaire') + '</dt><dd>07:04 – 15:02</dd></div>' +
-      '<div><dt>' + c.t('d.rec.km') + '</dt><dd>12\u00a0480 → ' + (d.kmFin ? Number(d.kmFin).toLocaleString('fr-FR').replace(/[\s\u202f]/g, '\u00a0') : '12\u00a0538') + '</dd></div>' +
-      '<div><dt>' + c.t('d.rec.courses') + '</dt><dd>' + c.t('d.rec.coursesVal', { n: t.courses, h: t.helees }) + '</dd></div>' +
-      '<div><dt>' + c.t('d.rec.especes') + '</dt><dd>' + c.t('d.rec.especesVal', { n: t.nbEspeces }) + '</dd></div>' +
-      '<div><dt>Wave</dt><dd>' + t.wave + '</dd></div>' +
-      '<div><dt>' + c.t('d.rec.nonPayees') + '</dt><dd>' + t.nonPayees + '</dd></div></dl>' +
-      attendu(c, t, 'grand jaune') +
-      '<p class="texte clair petit">' + ic('info', 18) + c.t('d.rec.remiseAuto') + '</p>' +
-      (c.online ? '' : '<p class="msg msg-hl sombre">' + ic('file', 20) + '<span>' + c.t('d.rec.hl') + '</span></p>') +
-      '<button type="button" class="btn btn-p tab-btn" data-act="fermerService" data-go="ferme">' + ic('deconnexion', 28) + c.t('d.rec.fermer') + '</button>' +
-      '<button type="button" class="lien clair centre-bloc" data-go="dispo">' + c.t('d.rec.continuer') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.fin', 'gris'), corps: corps, sansCompteurs: true }));
-  };
-
-  E.c_fin_refusee = function (c, d) {
-    var corps = '<div class="carte-avert"><span class="icone-ronde jaune">' + ic('info', 30) + '</span><h2 class="tab-h2">' + c.t('d.finr.titre') + '</h2><p class="texte clair">' + c.t('d.finr.texte') + '</p></div>' +
-      '<button type="button" class="btn btn-p tab-btn" data-go="dispo">' + c.t('d.finr.retour') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 545, y: 468, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.encourse', 'jaune'), corps: corps }));
-  };
-
-  /* Fin de service avec paiement Wave en attente : deux options soumises au product owner */
-  E.c_fin_wave = function (c, d) {
-    var r = ui.course(d, d.courseId) || { id: d.courseId, du: ui.du(d) };
-    var corps = '<div class="carte-avert"><span class="icone-ronde jaune">' + ic('attente', 30) + '</span><h2 class="tab-h2">' + c.t('d.finw.titre') + '</h2><p class="texte clair">' + c.t('d.finw.texte', { id: r.id, m: ui.fcfa(r.du) }) + '</p></div>' +
-      '<button type="button" class="btn btn-blanc tab-btn" data-go="encaisser-fin">' + ic('especes', 28) + c.t('d.pay.encaisserEsp') + '</button>' +
-      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="optionB" data-go="recap">' + c.t('d.finw.laisser') + '</button>';
-    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02', grand: true }] }),
-      panneau(c, d, { statut: statut(c, 'd.st.fin', 'gris'), corps: corps, sansCompteurs: true }));
   };
 
 })();
