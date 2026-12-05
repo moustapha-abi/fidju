@@ -2,6 +2,7 @@
 
 - Établi le 4 décembre 2026 par l'agent `qa`, partie 1 de L1-QA-01 (issue #510) : **catalogue des scénarios**, sans code de test.
 - État relevé sur `main` au commit `0a15dff2` (contrat d'API 3.19.3).
+- Partie 2, tranche 1 (5 décembre 2026) : premiers scénarios automatisés du critère 3, par l'API et STOMP. Voir la section 6, « Exécution automatisée ». Le catalogue des sections 1 à 5 est inchangé, à l'exception de l'état du critère 3 dans la synthèse.
 - Sources : dossier de conception, section 11 (les 8 critères de sortie du lot 1) ; `docs/backlog/lot-1.md` ; `docs/backlog/planning-lot-1.md` (sections 1 à 3) ; ADR 0009, 0011, 0012, 0039, 0049, 0052, 0056, 0061, 0062, 0063, 0064, 0065, 0066, 0069, 0070, 0071, 0072, 0074, 0075 ; `docs/api/websocket.md` ; `infra/README.md`, `infra/recette/README.md`, `infra/runbooks/sauvegarde-restauration.md` ; `backend/README.md`.
 - Ce catalogue ne fixe aucune règle métier. Une valeur que le titulaire n'a pas arrêtée s'écrit « à saisir par le titulaire », avec sa source.
 
@@ -19,7 +20,7 @@ Chaque scénario distingue, quand il y a lieu, la **partie API** (cœur, back-of
 | --- | --- | --- | --- |
 | 1. App passager installable en test (Google Play, TestFlight) | G2-1.1 à G2-1.5 | 1.4 et 1.5 : DEV (simulateur ou appareil, sans serveur). 1.1 : DÉPEND (diffusion des APK de recette). 1.2 et 1.3 : DÉPEND | Comptes des stores, D-U-N-S (#11) ; APK de recette (#433, PR #441 et #450) ; réserve iOS de l'ADR 0070 |
 | 2. Course de l'app attribuée, suivie, encaissée, notée (Android et iOS) | G2-2.1 à G2-2.13 | Partie API : DEV (préalable P2). Partie appareil : DÉPEND | Routes `requestOtp` et `verifyOtp` absentes du cœur ; suivi côté passager (#502, #506) ; app chauffeur absente (#402, #484, #396, #286) ; Wave (#268, L0-H3 #12) ; FCM (#372) ; SMS réel (L0-H9) |
-| 3. Course saisie par l'opérateur, même cycle | G2-3.1 à G2-3.4 | Back-office et cœur : DEV. SMS réels : RECETTE. Cycle côté chauffeur : DÉPEND | App chauffeur (#402, #484) ; SMS réels : écrit de Kanuuren SUARL (L0-H9), secrets LAfricaMobile (fiche de la PR #75) |
+| 3. Course saisie par l'opérateur, même cycle | G2-3.1 à G2-3.4 | Back-office et cœur : DEV. SMS réels : RECETTE. Cycle côté chauffeur : DÉPEND. **Automatisés (API et STOMP, partie 2, tranche 1)** : G2-3.1 étapes 1 et 2, G2-3.3 étape 3, G2-3.4 étapes 1, 2 et 4 (section 6) ; G2-3.1 étapes 3 à 5 et G2-3.4 étape 3 : dépendent de P2 | App chauffeur (#402, #484) ; SMS réels : écrit de Kanuuren SUARL (L0-H9), secrets LAfricaMobile (fiche de la PR #75) |
 | 4. Course hélée démarrée et encaissée depuis la tablette | G2-4.1 à G2-4.4 | Partie API : DEV. Partie téléphone : DÉPEND | Bouton unique et file locale de l'app chauffeur (#396) ; téléphone d'essai (ADR 0056) |
 | 5. Les 8 tricycles remontent leur position pendant tout le service | G2-5.1 à G2-5.6 | Partie API et carte : DEV. Envoi réel : DÉPEND. Terrain : RECETTE (humain) | Envoi des positions de l'app chauffeur (issue #123, partie 4) ; 8 téléphones posés (L0-H4, L0-H5) ; fermeture du service oublié (#24) |
 | 6. Tablette éteinte ou déconnectée : alerte au gestionnaire | G2-6.1 à G2-6.5 | Partie API : DEV, après saisie du délai. Téléphone réel : DÉPEND | Délai « tablette silencieuse » à saisir par le titulaire (issue #202, question 1) ; envoi des positions de l'app chauffeur |
@@ -286,3 +287,94 @@ Cette section ne crée ni workflow ni script. Elle décrit ce que ferait la part
 4. **Exécution en CI** par l'agent `devops` (workflow à créer par lui) : pile de développement démarrée dans le job, cœur lancé, scénarios DEV joués à chaque pull request qui touche `backend/`, `backoffice/`, `docs/api/` ou `infra/`, traces gardées comme artefacts. Les scénarios RECETTE et appareil restent manuels, avec le modèle de rapport.
 5. **Partie 3 (hors présent catalogue)** : fiche de recette terrain (G2-5.6), puis exécution et rapport de recette du lot, une fois les blocages des scénarios DÉPEND levés. Chaque anomalie ouvre une issue au format de `.github/ISSUE_TEMPLATE/anomalie.md`, affectée à l'agent du dossier concerné.
 6. **Points à demander au product owner délégué :** exposer ou capturer les SMS du faux fournisseur pour les prouver en DEV ; valider la liste de numéros fictifs ; confirmer les numéros #396, #402, #484, #502, #506 et #508.
+
+## 6. Exécution automatisée
+
+Ajoutée par la partie 2 de L1-QA-01 (tranche 1). La section 5 est validée par le product owner délégué avec un ajustement d'ordre : le préalable P2 (identité du chauffeur par script) n'existe pas encore, cette tranche ne joue donc que des scénarios sans chauffeur, en commençant par la commande saisie par l'opérateur (critère 3).
+
+### 6.1 Outils
+
+Playwright Test en TypeScript, sans navigateur (appels HTTP par `fetch`, WebSocket par `@stomp/stompjs` et `ws`). Versions épinglées dans `package.json` et `package-lock.json`.
+
+| Fichier | Rôle |
+| --- | --- |
+| `playwright.config.ts` | Deux projets : `unitaires` (utilitaires, sans pile) et `scenarios` (pile de développement). Un seul processus. Rapports : `playwright-report/` (HTML), `test-results/junit.xml`, `test-results/rapport.json`. |
+| `outils/config.ts` | Adresses et variables d'environnement. |
+| `outils/jetons.ts` | Jeton de `operateur-test`, `support-test`, `admin-test`, `gestionnaire-test` par le client `fidju-dev-cli`. |
+| `outils/api.ts` | Client REST : `Idempotency-Key` UUID sur toute écriture, journal des échanges sans jeton. |
+| `outils/stomp.ts` | Session STOMP sur `/ws` : jeton dans le `CONNECT`, abonnements, messages décodés, trames `ERROR`. |
+| `outils/zone.ts` | Lit la zone de service et deux lieux dans la zone ; crée une zone d'essai si la base n'en a aucune. |
+| `outils/fixtures.ts` | Cadre commun : nettoyage (courses annulées en fin de test), preuves jointes. |
+| `donnees/numeros-fictifs.ts` | Numéros fictifs au format `^\+221[0-9]{9}$`, à faire valider par le titulaire (section 5, point 6). |
+| `scenarios/g2-3-operateur.spec.ts` | Scénarios du critère 3, un test par identifiant G2 et par groupe d'étapes. |
+| `unitaires/outils.spec.ts` | Contrôle des utilitaires contre un faux serveur HTTP et un faux serveur STOMP locaux. |
+
+### 6.2 Prérequis
+
+1. Pile de développement : `docker compose -f infra/docker-compose.yml up -d`, puis `infra/scripts/check-stack.sh` (préalable P1).
+2. Cœur lancé en profil `dev` depuis `backend/` : `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` (`backend/README.md`). Il écoute sur `http://localhost:8080` ; le point STOMP est `ws://localhost:8080/ws`. Faux fournisseurs : SMS `fake` (aucun envoi), push `fake`.
+3. Keycloak de développement sur `http://localhost:8180`, royaume `fidju`, comptes de test et client `fidju-dev-cli` (`infra/README.md`, « Comptes de test »).
+4. Node 20 ou plus (essayé avec Node 22).
+5. Aucune zone de service n'est créée par les migrations : sur une base neuve, le cœur refuse toute estimation (`422 OUTSIDE_SERVICE_AREA`). Les scénarios créent alors, par `createZone` avec `gestionnaire-test`, une zone d'essai « Zone d'essai e2e (pile de développement) » (rectangle sur la ville de Ziguinchor). Elle reste en base de développement. Désactivable par `FIDJU_E2E_CREATE_SERVICE_AREA=false` (le scénario échoue alors avec un message qui le dit).
+6. Paramètres d'attribution jamais saisis (P3) : les scénarios supposent la bascule immédiate chez l'opérateur (ADR 0039, point 2). Si une autre session a saisi ces paramètres sur la base, G2-3.1 et G2-3.4 peuvent échouer : repartir d'une base neuve.
+
+### 6.3 Variables d'environnement
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `FIDJU_KC_TEST_USERS_PASSWORD` | aucun, obligatoire | Mot de passe commun des comptes de test (valeur de développement publique de `infra/.env.example`). Jamais écrit dans le dépôt ni dans une preuve. |
+| `FIDJU_E2E_API_URL` | `http://localhost:8080` | Adresse du cœur. |
+| `FIDJU_E2E_WS_URL` | adresse du cœur avec `ws` et `/ws` | Point STOMP (WebSocket natif, sans SockJS). |
+| `FIDJU_E2E_KEYCLOAK_URL` | `http://localhost:8180` | Keycloak, sans chemin de royaume. |
+| `FIDJU_E2E_REALM` | `fidju` | Royaume. |
+| `FIDJU_E2E_CLIENT_ID` | `fidju-dev-cli` | Client de connexion directe (développement uniquement). |
+| `FIDJU_E2E_CREATE_SERVICE_AREA` | `true` | Crée une zone d'essai si la base n'en a aucune. |
+
+### 6.4 Lancement
+
+```sh
+cd tests/e2e
+export FIDJU_KC_TEST_USERS_PASSWORD=<valeur de développement de infra/.env.example>
+npm ci && npx playwright test
+```
+
+Sans pile : `npx playwright test --project=unitaires`. Contrôle de types : `npx tsc --noEmit`. Liste : `npx playwright test --list`. Chaque test de scénario joint à son rapport **JRN-API** (échanges HTTP sans jeton, avec `Idempotency-Key` et `Idempotent-Replayed`) et **TRAMES** (trames STOMP reçues, trames `ERROR`) ; ce sont les preuves du catalogue (section 2).
+
+### 6.5 Scénarios automatisés et scénarios laissés
+
+| Identifiant | Étapes | État | Ce qui est vérifié |
+| --- | --- | --- | --- |
+| G2-3.1 | 1 et 2 | Automatisé | Tarif lu par `getCurrentFare`, estimation égale au tarif lu (`createPriceEstimate`), `createOperatorRide` avec numéro fictif : réponse `RECHERCHE`, puis `DISPATCH_OPERATEUR` après validation de la création, présence dans `listUnassignedRides`, trames `RIDE_STATUS_CHANGED` sur `/topic/fleet/rides` (type, `rideId`, `revision` croissante, `fromStatus`, auteur `SYSTEM` de la bascule). |
+| G2-3.1 | 3 à 5 | Non joué : dépend de P2 | Attribution, cycle chauffeur, encaissement : jeton `DRIVER` d'un client `fidju-tablette-<tabletId>` requis (`test.skip` avec motif). |
+| G2-3.3 | 3 | Automatisé | Même `Idempotency-Key`, même corps : une seule course, `Idempotent-Replayed: true` ; même clé, autre corps : `422 IDEMPOTENCY_KEY_REUSED`, aucune seconde course. |
+| G2-3.3 | 1 et 2 | Manuel (RECETTE) | Politique d'envoi des SMS réels : elle ne s'applique qu'avec un fournisseur autre que `fake`. |
+| G2-3.4 | 1 et 2 | Automatisé | Annulation par l'opérateur d'une course `DISPATCH_OPERATEUR` avec motif ; `getRide` : `ANNULEE`, motif, rôle de l'auteur `OPERATOR`, statut d'origine `DISPATCH_OPERATEUR` ; rejeu de l'annulation à clé identique ; trame vers `ANNULEE` ; seconde annulation : `409 RIDE_NOT_CANCELLABLE`. |
+| G2-3.4 | 3 | Non joué : dépend de P2 | Annulation d'une course déjà prise en charge : il faut un chauffeur identifié (`test.skip` avec motif). |
+| G2-3.4 | 4 | Automatisé | `/topic/fleet/rides` : trame `ERROR` `FORBIDDEN` pour l'administrateur, aucune erreur pour le support, qui reçoit les trames d'une course créée. |
+| G2-3.2 | toutes | Manuel (RECETTE) | SMS réels, hors pile de développement. |
+
+Avant de s'appuyer sur ces scénarios, deux limites : (1) le courtier STOMP simple n'accuse pas réception d'un abonnement accepté, les scénarios laissent donc 750 ms au serveur avant d'agir ; (2) ces scénarios n'ont pas encore tourné contre le cœur (pile non joignable depuis l'environnement de rédaction) : leur première exécution en CI peut révéler des écarts d'outil, à corriger ici, ou des anomalies du produit, à ouvrir en issue.
+
+### 6.6 Écarts relevés entre le contrat et le code
+
+Aucun écart n'est tranché ici ; chacun est à confirmer par l'architecte ou l'agent du dossier.
+
+1. **Statut de la réponse de `createOperatorRide`.** Le contrat décrit la course créée sans dire son statut ; le code répond `RECHERCHE` (la bascule en `DISPATCH_OPERATEUR` suit après validation de la transaction, par un écouteur asynchrone du module `dispatch`). Un client qui lit `DISPATCH_OPERATEUR` dans la réponse de création ne le verra jamais ; il lit `getRide` ou la trame. Les scénarios attendent donc `RECHERCHE` à la création, puis `DISPATCH_OPERATEUR`.
+2. **SMS au client d'une course saisie par l'opérateur.** Le contrat (`createOperatorRide`) dit que le client reçoit les étapes clés par SMS ; la documentation du code (`RideService`) dit que les SMS au client ne sont pas réalisés. Non vérifiable en développement (le faux fournisseur n'expose rien, section 5, point 6) : G2-3.1, partie SMS, reste non jouée.
+3. **Zone de service absente d'une base neuve.** Le préalable P4 du catalogue suppose qu'une zone existe ; aucune migration n'en crée (la zone « Commune de Ziguinchor » de L1-TRK-04 a été saisie en recette à la main). Sur la pile de développement neuve, toute estimation répond `422 OUTSIDE_SERVICE_AREA`. Contournement des scénarios : section 6.2, point 5. À décider : un amorçage de la zone dans le script de la pile de développement, par l'agent `devops`.
+4. **`backend/README.md` sur l'estimation.** Il écrit que `promoCode`, `distanceMeters`, `durationSeconds` et `route` valent `null` et qu'aucun appel à OSRM n'est fait ; le contrat dit que distance, durée et tracé sont fournis quand ils sont calculables. Sans effet sur les scénarios, qui ne lisent pas ces champs.
+
+### 6.7 Points à vérifier à la première exécution en CI
+
+- Adresse STOMP : `ws://localhost:8080/ws`, WebSocket natif, sous-protocole `v12.stomp` (lu dans `RealtimeConfiguration` : pas de SockJS). Le jeton est dans l'en-tête `Authorization` du `CONNECT`, comme `StompAccessInterceptor` le lit.
+- Abonnement refusé : le cœur répond par une trame `ERROR` (`message:FORBIDDEN`) puis ferme la session ; le scénario de l'administrateur compte sur cette trame.
+- Statut initial : `RECHERCHE` en réponse, `DISPATCH_OPERATEUR` ensuite (écart 1). Le délai d'attente de la bascule est de 10 secondes.
+- Zone et repères : repères choisis dans la zone lue ; repli sur deux points calculés depuis le contour si moins de deux repères y sont.
+- Le comptage des courses d'un client (`listRides` filtré par `customerPhone`) suppose que le filtre accepte le `+` encodé en `%2B`.
+
+### 6.8 Ce dont le workflow de CI aura besoin (agent `devops`)
+
+- Variables : `FIDJU_KC_TEST_USERS_PASSWORD` (valeur de développement publique de `infra/.env.example`) ; les autres ont des valeurs par défaut qui conviennent à la pile de développement.
+- Ordre de démarrage : service `postgres` et `postgres-roles`, Keycloak (import du royaume `fidju`, `infra/scripts/check-stack.sh`), puis le cœur en profil `dev` ; attendre `GET /actuator/health` du cœur avant de lancer les scénarios.
+- Lancement : `cd tests/e2e && npm ci && npx playwright test`. Code de retour non nul si un test échoue.
+- Artefacts à garder : `tests/e2e/playwright-report/`, `tests/e2e/test-results/` (JUnit, JSON, pièces jointes).

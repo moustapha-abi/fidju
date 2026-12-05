@@ -1,0 +1,25 @@
+{
+  "name": "fidju-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Scénarios de bout en bout FIDJU (API et STOMP) joués sur la pile de développement.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "playwright test",
+    "test:unitaires": "playwright test --project=unitaires",
+    "test:scenarios": "playwright test --project=scenarios"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@stomp/stompjs": "7.5.0",
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "22.20.7",
+    "@types/ws": "8.18.2",
+    "typescript": "5.9.3"
+  }
+}
