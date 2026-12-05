@@ -504,12 +504,88 @@ void main() {
       expect(stateOf(c).phase, ServicePhase.offDuty);
     });
 
-    test('service déjà ouvert : la file n\'est pas consultée, « Disponible »', () async {
+    test('service déjà ouvert : « Disponible », même avec une clé restée en file', () async {
       final ProviderContainer c = await started(
         FakeShiftGateway(context: ServiceContext(openShift: demoShift()))..pendingKey = 'cle-ouverture',
       );
 
       expect(stateOf(c).phase, ServicePhase.available);
+    });
+
+    test('acceptée pendant la lecture du cœur (204 puis ouverture, clé partie de la file) : « Disponible »', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..pendingKey = 'cle-ouverture';
+      gateway.onLoad = (int call) async {
+        // Le cœur a répondu « pas de service », puis l'ouverture est acceptée.
+        gateway.pendingKey = null;
+        gateway.emit('cle-ouverture', ShiftOpened(demoShift()));
+        await Future<void>.delayed(Duration.zero);
+      };
+      final ProviderContainer c = await started(gateway);
+
+      expect(stateOf(c).phase, ServicePhase.available);
+      expect(stateOf(c).shift?.startOdometerKm, 12486);
+      expect(stateOf(c).context.tablet.vehicle?.plateNumber, 'DEMO-ZG-02');
+      expect(gateway.openedWith, isEmpty);
+    });
+
+    test('refusée pendant la lecture du cœur : refus affiché, pas « Hors service »', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..pendingKey = 'cle-ouverture';
+      gateway.onLoad = (int call) async {
+        gateway.pendingKey = null;
+        gateway.emit('cle-ouverture', const ShiftRefused(ServiceFailure.vehicleInShift, traceId: 't-2'));
+        await Future<void>.delayed(Duration.zero);
+      };
+      final ProviderContainer c = await started(gateway);
+
+      expect(stateOf(c).phase, ServicePhase.refused);
+      expect(stateOf(c).failure, ServiceFailure.vehicleInShift);
+    });
+
+    test('clé partie de la file sans résultat vu, service ouvert à la relecture : « Disponible »', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..pendingKey = 'cle-ouverture';
+      gateway.onLoad = (int call) async {
+        if (call != 1) return;
+        gateway.pendingKey = null;
+        gateway.context = ServiceContext(openShift: demoShift());
+      };
+      final ProviderContainer c = await started(gateway);
+
+      expect(stateOf(c).phase, ServicePhase.available);
+      expect(gateway.loadCount, 2, reason: 'une seule relecture du service');
+    });
+
+    test('clé partie de la file sans résultat ni service ouvert : état « non envoyée », pas « Hors service »', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..pendingKey = 'cle-ouverture';
+      gateway.onLoad = (int call) async {
+        if (call == 1) gateway.pendingKey = null;
+      };
+      final ProviderContainer c = await started(gateway);
+
+      expect(stateOf(c).phase, ServicePhase.expired);
+      expect(gateway.loadCount, 2);
+      expect(gateway.openedWith, isEmpty);
+    });
+
+    test('clé partie de la file et relecture impossible : l\'attente reste affichée', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..pendingKey = 'cle-ouverture';
+      gateway.onLoad = (int call) async {
+        if (call == 1) {
+          gateway.pendingKey = null;
+        } else {
+          throw StateError('lecture impossible');
+        }
+      };
+      final ProviderContainer c = await started(gateway);
+
+      expect(stateOf(c).phase, ServicePhase.queued);
+    });
+
+    test('sans clé au départ : une seule lecture, « Hors service » (inchangé)', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway();
+      final ProviderContainer c = await started(gateway);
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(gateway.loadCount, 1);
     });
 
     test('file locale illisible : accueil « Hors service », sans échec', () async {

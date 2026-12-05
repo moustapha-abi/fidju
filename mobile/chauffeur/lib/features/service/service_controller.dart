@@ -32,6 +32,13 @@ class ServiceController extends Notifier<ServiceState> {
   /// l'attend : aucun avertissement n'est calculé sur une valeur en cours de relecture.
   Future<void>? _readingRefresh;
 
+  /// Vrai pendant le chargement du démarrage, tant que le résultat d'une ouverture
+  /// vue en file est suivi : il est alors accepté même hors de la phase d'attente.
+  bool _loadWatching = false;
+
+  /// Un résultat de l'ouverture suivie est arrivé pendant le chargement.
+  bool _outcomeDuringLoad = false;
+
   @override
   ServiceState build() {
     ref.watch(shiftGatewayProvider);
@@ -44,52 +51,148 @@ class ServiceController extends Notifier<ServiceState> {
 
   /// Lit le service ouvert, le véhicule et le dernier relevé.
   Future<void> _load() async {
+    _outcomeDuringLoad = false;
+    _loadWatching = false;
+    try {
+      await _loadBody();
+    } finally {
+      _loadWatching = false;
+    }
+  }
+
+  /// La file est lue AVANT le cœur et le résultat de son ouverture suivi dès cet
+  /// instant : une ouverture acceptée pendant les lectures réseau est alors
+  /// captée, au lieu d'être perdue (la clé quitte la file alors que le cœur lu
+  /// plus tôt répondait « pas de service »).
+  Future<void> _loadBody() async {
+    String? initialKey;
     try {
       // L'heure d'ouverture s'affiche en heure de Dakar (ADR 0015).
       await DakarTime.ensureInitialized();
+      initialKey = await _pendingOpeningKey();
+      if (!ref.mounted) return;
+      if (initialKey != null) {
+        _loadWatching = true;
+        _watchQueued(initialKey);
+      }
       final ServiceContext context = await _gateway.loadContext();
       if (!ref.mounted) return;
+      if (_outcomeDuringLoad) {
+        _keepContext(context);
+        return;
+      }
       final Shift? open = context.openShift;
+      if (open != null) {
+        _stopQueuedWatch();
+        state = state.copyWith(
+          context: context,
+          contextUnavailable: false,
+          clearFailure: true,
+          shift: open,
+          phase: ServicePhase.available,
+        );
+        return;
+      }
       // Pas de service ouvert : une ouverture enregistrée avant un redémarrage
       // peut encore attendre dans la file du téléphone.
-      final String? pendingKey = open == null ? await _pendingOpeningKey() : null;
+      final String? pendingKey = await _pendingOpeningKey();
       if (!ref.mounted) return;
+      if (_outcomeDuringLoad) {
+        _keepContext(context);
+        return;
+      }
+      if (pendingKey == null && initialKey != null) {
+        // L'ouverture a quitté la file pendant les lectures sans qu'aucun résultat
+        // n'ait été vu : même logique que « Actualiser » en attente.
+        await _settleLeftQueue(context);
+        return;
+      }
       state = state.copyWith(
         context: context,
         contextUnavailable: false,
         clearFailure: true,
-        shift: open,
-        phase: open != null
-            ? ServicePhase.available
-            : pendingKey != null
-            ? ServicePhase.queued
-            : ServicePhase.offDuty,
+        phase: pendingKey != null ? ServicePhase.queued : ServicePhase.offDuty,
       );
-      if (pendingKey != null) _watchQueued(pendingKey);
+      if (pendingKey == null) {
+        _stopQueuedWatch();
+      } else if (pendingKey != _queuedKey) {
+        _watchQueued(pendingKey);
+      }
     } on NetworkUnavailable {
-      if (!ref.mounted) return;
+      if (!ref.mounted || _outcomeDuringLoad) return;
       // Sans réseau, le chauffeur peut préparer l'ouverture : elle sera mise en
       // file (véhicule et dernier relevé inconnus, aucun avertissement possible).
       // Sauf si une ouverture attend déjà : aucune seconde demande n'est proposée.
-      final String? pendingKey = await _pendingOpeningKey();
-      if (!ref.mounted) return;
+      // Une ouverture vue en file au début puis disparue reste en attente : sans
+      // réseau, rien n'est tranché.
+      final String? pendingKey = await _pendingOpeningKey() ?? initialKey;
+      if (!ref.mounted || _outcomeDuringLoad) return;
       state = state.copyWith(
         phase: pendingKey != null ? ServicePhase.queued : ServicePhase.offDuty,
         contextUnavailable: true,
         clearFailure: true,
       );
-      if (pendingKey != null) _watchQueued(pendingKey);
+      if (pendingKey == null) {
+        _stopQueuedWatch();
+      } else if (pendingKey != _queuedKey) {
+        _watchQueued(pendingKey);
+      }
     } on ApiProblem catch (problem) {
-      if (!ref.mounted) return;
+      if (!ref.mounted || _outcomeDuringLoad) return;
+      _stopQueuedWatch();
       state = state.copyWith(
         phase: ServicePhase.loadFailed,
         failure: failureFromProblem(problem),
         traceId: problem.traceId,
       );
     } on Object {
-      if (!ref.mounted) return;
+      if (!ref.mounted || _outcomeDuringLoad) return;
+      _stopQueuedWatch();
       state = state.copyWith(phase: ServicePhase.loadFailed, failure: ServiceFailure.unexpected);
     }
+  }
+
+  /// Un résultat de l'ouverture suivie est arrivé pendant le chargement et a déjà
+  /// été appliqué : on garde seulement le contexte lu.
+  void _keepContext(ServiceContext context) {
+    state = state.copyWith(context: context, contextUnavailable: false);
+  }
+
+  /// L'ouverture suivie a quitté la file sans résultat vu. Une relecture du
+  /// service tranche : ouvert, « Disponible » ; pas ouvert, « non envoyée »
+  /// (aucun résultat ne viendra) ; lecture impossible, l'attente reste affichée.
+  Future<void> _settleLeftQueue(ServiceContext first) async {
+    ServiceContext? again;
+    try {
+      again = await _gateway.loadContext();
+    } on Object {
+      // Relecture impossible : `again` reste vide, l'attente est conservée.
+    }
+    if (!ref.mounted || _outcomeDuringLoad) return;
+    if (again == null) {
+      state = state.copyWith(
+        phase: ServicePhase.queued,
+        context: first,
+        contextUnavailable: false,
+        clearFailure: true,
+      );
+      return;
+    }
+    _stopQueuedWatch();
+    final Shift? open = again.openShift;
+    state = state.copyWith(
+      phase: open != null ? ServicePhase.available : ServicePhase.expired,
+      shift: open,
+      context: again,
+      contextUnavailable: false,
+      clearFailure: true,
+    );
+  }
+
+  void _stopQueuedWatch() {
+    unawaited(_queuedWatch?.cancel());
+    _queuedWatch = null;
+    _queuedKey = null;
   }
 
   /// Clé de l'ouverture encore en file pour l'utilisateur courant. Une file
@@ -303,8 +406,10 @@ class ServiceController extends Notifier<ServiceState> {
   }
 
   void _onQueuedOutcome(OpenShiftResult result) {
-    // Seule une ouverture restée en file attend un résultat tardif.
-    if (state.phase != ServicePhase.queued) return;
+    // Seule une ouverture restée en file attend un résultat tardif, y compris
+    // pendant le chargement du démarrage qui l'a retrouvée.
+    if (state.phase != ServicePhase.queued && !_loadWatching) return;
+    if (_loadWatching) _outcomeDuringLoad = true;
     unawaited(_queuedWatch?.cancel());
     _queuedWatch = null;
     _apply(result);

@@ -44,6 +44,10 @@ class FakeShiftGateway implements ShiftGateway {
   /// Si posé, [loadContext] attend ce signal : la relecture est « en cours ».
   Completer<void>? loadGate;
 
+  /// Appelé pendant chaque lecture de [loadContext], avec son rang (1 pour la
+  /// première) : permet de faire évoluer la file ou le cœur « pendant la lecture ».
+  Future<void> Function(int call)? onLoad;
+
   /// Réponse de [openShift] ; par défaut, le service est ouvert.
   OpenShiftResult Function(int km)? answer;
 
@@ -68,9 +72,13 @@ class FakeShiftGateway implements ShiftGateway {
   @override
   Future<ServiceContext> loadContext() async {
     loadCount++;
+    // Réponse figée avant [onLoad] : ce qui change pendant la lecture (ouverture
+    // acceptée, clé partie de la file) n'est vu qu'à la lecture suivante.
     if (loadGate != null) await loadGate!.future;
+    final ServiceContext answered = context;
+    if (onLoad != null) await onLoad!(loadCount);
     if (loadError != null) throw loadError!;
-    return context;
+    return answered;
   }
 
   @override
