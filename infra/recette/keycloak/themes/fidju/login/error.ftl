@@ -8,6 +8,9 @@
         <div id="kc-error-message">
             <#if fj.estChauffeur()>
                 <p class="fj-explication">${msg("fjErreurChauffeur")}</p>
+                <div class="fj-actions">
+                    <a id="loginRestartLink" class="fj-bouton fj-bouton-primaire" href="${url.loginRestartFlowUrl}">${msg("fjReessayer")}</a>
+                </div>
             <#else>
                 <p class="fj-explication">${kcSanitize(message.summary)?no_esc}</p>
                 <#if traceId??>

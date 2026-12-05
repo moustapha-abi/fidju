@@ -285,6 +285,7 @@ if (!options.sansFormActionPrive) {
   const existant = await echec(matricule);
   verifier(inconnu.includes('Matricule ou mot de passe incorrect. Vérifiez et réessayez.'), 'échec : « Matricule ou mot de passe incorrect. Vérifiez et réessayez. »', `échec : texte inattendu (${inconnu})`);
   verifier(inconnu === existant, 'échec : même page pour un matricule inconnu et pour un matricule existant', `échec : pages différentes (${inconnu} / ${existant})`);
+  verifier(await evaluer(`document.getElementById('username').value`) === '', 'échec : matricule vide après un échec (ADR 0055, décision 3)');
   verifier(!/trop d'essais/i.test(existant), 'échec : « Trop d\'essais » ne s\'affiche pas dès le premier échec');
   verifier(await evaluer(`document.querySelector('[role=alert]:not([hidden])') !== null && getComputedStyle(document.getElementById('username').parentElement).borderColor === 'rgb(180, 35, 24)'`), 'échec : champs cerclés de rouge, message annoncé (role=alert)');
   const statutEchec = documents.filter((d) => d.url.includes('login-actions/authenticate')).map((d) => d.statut);

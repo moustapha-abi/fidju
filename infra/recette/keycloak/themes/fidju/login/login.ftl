@@ -17,7 +17,7 @@
                     <label for="username" class="fj-etiquette"><#if chauffeur>${msg("fjMatricule")}<#else>${msg("fjIdentifiant")}</#if></label>
                     <div class="fj-champ<#if echec> fj-champ-erreur</#if>">
                         <span class="fj-ic fj-ic-compte" aria-hidden="true"></span>
-                        <input id="username" name="username" type="text" class="fj-entree" value="${(login.username!'')}"
+                        <input id="username" name="username" type="text" class="fj-entree" value=""
                                autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" dir="ltr"
                                aria-invalid="${echec?c}"<#if echec> aria-describedby="fj-echec"</#if>>
                     </div>

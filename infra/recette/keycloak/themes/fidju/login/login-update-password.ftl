@@ -1,7 +1,7 @@
 <#-- Changement du mot de passe initial (action requise UPDATE_PASSWORD) : le mot de passe remis au chauffeur est temporaire. -->
 <#import "template.ftl" as layout>
 <#import "commun.ftl" as fj>
-<@layout.registrationLayout displayMessage=!messagesPerField.existsError('password','password-confirm'); section>
+<@layout.registrationLayout displayMessage=false; section>
     <#if section = "header">
         ${msg("fjTitreMotDePasseInitial")}
     <#elseif section = "form">
