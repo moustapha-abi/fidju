@@ -10,11 +10,26 @@
 
 ## Décision
 
-1. **Mécanisme : B.** Après la vérification du code SMS, le cœur crée un ticket signé, à usage unique et de courte durée (environ 60 s). Un flux dédié de Keycloak l'échange contre les jetons du client public `fidju-passenger-app`, au moyen d'un authentificateur sur mesure (extension Java, image Keycloak personnalisée). Ce flux refuse tout compte qui n'a pas le rôle `PASSENGER`.
-2. **Variante admise** : l'octroi par assertion JWT (RFC 7523) remplace l'extension s'il est stable, sans préversion, dans la version de Keycloak en service (26.7.5). L'agent `devops` le vérifie par un essai ; à défaut, l'extension est retenue.
+1. **Mécanisme : B.** Après la vérification du code SMS, le cœur crée un ticket signé, à usage unique et de courte durée (environ 60 s). Un flux dédié de Keycloak l'échange contre les jetons du client public `fidju-passenger-app`, au moyen d'un authentificateur sur mesure (extension Java, image Keycloak personnalisée). Garde-fous de B :
+   - Keycloak, au moment de l'échange, n'émet de jetons que pour un compte actif dont les rôles sont **exactement** `PASSENGER` (ADR 0010) : un compte désactivé, ou qui porte aussi un rôle du chauffeur ou du back-office, est refusé, même s'il a `PASSENGER` ;
+   - le compte de service `fidju-backend` ne reçoit **aucun droit nouveau** dans Keycloak ;
+   - le ticket ne vaut que pour ce flux et ce client, une seule fois, et n'ouvre aucun autre mode de connexion.
+2. **Variante admise** : l'octroi par assertion JWT (RFC 7523) remplace l'extension s'il est stable, sans préversion, dans la version de Keycloak en service (26.7.5), et seulement s'il applique tous les garde-fous de la décision 1. L'agent `devops` le vérifie par un essai ; à défaut, l'extension est retenue.
 3. Options écartées : A, échange de jeton avec usurpation par le compte de service du cœur (fonctions en préversion, droits étendus de `fidju-backend`) ; C, jetons émis par le cœur (contraire au contrat).
 
 ## Ce qui reste ouvert
+
+À trancher avant la fusion de la partie 2 de #512 (réserves R3 à R9 de l'avis `conformite` du 5 décembre sur la PR #518) :
+
+- **Clé de signature du ticket** : signature asymétrique, clé privée détenue par le cœur seul, hors du dépôt, distincte par environnement ; algorithme, `kid` et rotation à fixer.
+- **Rejeu** : `jti` mémorisé par Keycloak jusqu'à l'expiration, audience propre au flux, revendications minimales, aucun numéro de téléphone dans le ticket.
+- **Durée** : borne haute ferme du ticket et tolérance d'horloge fixée.
+- **Qui présente le ticket** : de préférence le cœur lui-même, pour que le ticket ne quitte pas le serveur ; si le flux passe par l'octroi direct du client public, il n'accepte que le ticket, sans repli.
+- **Journaux** : ni ticket, ni jetons, ni numéro complet ; échecs journalisés par motif ; durée de conservation des événements Keycloak (adresse IP) à fixer et à reporter au registre des traitements.
+- **Développement et recette** : le mode de connexion retenu avec le faux fournisseur SMS n'existe pas en production.
+- **Image Keycloak personnalisée** : construite par la CI depuis une version épinglée, extension testée, essai refait à chaque montée de version.
+
+Autres points ouverts :
 
 - Durée de session de `fidju-passenger-app` (ADR 0066) : à proposer par `architecte`.
 - Clients `fidju-passenger-app` et `fidju-backend` absents du royaume de recette (`infra/recette/README.md`).
