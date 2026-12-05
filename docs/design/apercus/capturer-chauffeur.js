@@ -1,7 +1,7 @@
 // Captures des écrans de l'app chauffeur en téléphone portrait (360 × 800), rendues depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|tout] [--sans-outfit]
 //
 // Lots : « connexion » (écran de connexion, PR #305), « service » (planning, contrôle, kilométrage, hors planning,
 // disponible, service fermé : deuxième pull request de l'issue #301), « course » (course proposée, refusée, vers le passager,
@@ -85,6 +85,31 @@ const CAPTURES = [
   { lot: 'course', f: '17-helee-sans-reseau', hash: 'p3/helee', horsLigne: true },
   { lot: 'course', f: '18-helee-destination-choix', hash: 'p3/helee-dest' },
   { lot: 'course', f: '19-helee-destination-sans-reseau', hash: 'p3/helee-dest', horsLigne: true },
+  // Les fermetures refusées viennent du serveur : sans réseau, la fermeture est seulement enregistrée (capture « service fermé sans réseau »)
+  // et le refus n'apparaît qu'au renvoi (capture 22).
+  // Encaissement : variante n = n-ième bouton « variante » du panneau de gauche du prototype ; [data-evt] = événement de l'étape.
+  { lot: 'encaissement', f: '01-paiement-wave-attente', hash: 'p1/paiement' },
+  { lot: 'encaissement', f: '02-paiement-wave-attente-sans-reseau', hash: 'p1/paiement', horsLigne: true },
+  { lot: 'encaissement', f: '03-paiement-wave-refuse', hash: 'p1/wave-refuse', clics: ['[data-evt]'] },
+  { lot: 'encaissement', f: '04-paiement-especes-helee', hash: 'p3/paiement' },
+  { lot: 'encaissement', f: '05-paiement-especes-operateur-sans-reseau', hash: 'p2/paiement', horsLigne: true },
+  { lot: 'encaissement', f: '06-encaissement-nominal', hash: 'p3/encaisser' },
+  { lot: 'encaissement', f: '07-encaissement-sans-reseau', hash: 'p3/encaisser', horsLigne: true },
+  { lot: 'encaissement', f: '08-encaissement-ecart-motif-a-choisir', hash: 'p3/encaisser', clics: ['[data-act="ecart"]'] },
+  { lot: 'encaissement', f: '09-encaissement-ecart-motif-choisi', hash: 'p3/encaisser', clics: ['[data-act="ecart"]', '[data-act="motif"][data-v="0"]'] },
+  { lot: 'encaissement', f: '10-encaissement-ecart-sans-reseau', hash: 'p3/encaisser', horsLigne: true, clics: ['[data-act="ecart"]', '[data-act="motif"][data-v="1"]'] },
+  { lot: 'encaissement', f: '11-course-payee-especes', hash: 'p3/encaisser', clics: ['[data-act="encaisser"]'] },
+  { lot: 'encaissement', f: '12-course-payee-avec-ecart', hash: 'p3/encaisser', clics: ['[data-act="ecart"]', '[data-act="motif"][data-v="0"]', '[data-act="encaisser"]'] },
+  { lot: 'encaissement', f: '13-course-payee-sans-reseau', hash: 'p3/encaisser', horsLigne: true, clics: ['[data-act="encaisser"]'] },
+  { lot: 'encaissement', f: '14-course-payee-wave', hash: 'p1/paiement', variante: 0 },
+  { lot: 'encaissement', f: '15-course-payee-avant-fermeture', hash: 'p5/dispo', variante: 1, clics: ['[data-go="encaisser-fin"]', '[data-act="encaisser"]'] },
+  { lot: 'encaissement', f: '16-recapitulatif-nominal', hash: 'p5/recap' },
+  { lot: 'encaissement', f: '17-recapitulatif-sans-reseau', hash: 'p5/recap', horsLigne: true },
+  { lot: 'encaissement', f: '18-recapitulatif-course-non-payee', hash: 'p5/dispo', variante: 1, clics: ['.pn-bloc .var >> nth=0'] },
+  { lot: 'encaissement', f: '19-recapitulatif-course-non-payee-sans-reseau', hash: 'p5/dispo', horsLigne: true, variante: 1, clics: ['.pn-bloc .var >> nth=0'] },
+  { lot: 'encaissement', f: '20-fermeture-refusee-course-en-cours', hash: 'p5/dispo', variante: 0 },
+  { lot: 'encaissement', f: '21-fermeture-refusee-wave-en-attente', hash: 'p5/dispo', variante: 1 },
+  { lot: 'encaissement', f: '22-fermeture-refusee-au-renvoi', hash: 'p5/ferme', horsLigne: true, variante: 0 },
 ];
 
 // Luminance relative et rapport de contraste (WCAG 2.1), exécutés dans la page.
@@ -184,7 +209,7 @@ function controleDansLaPage({ L, H }) {
     for (const lang of ['fr']) {
       await page.goto(PROTOTYPE + '#' + cap.hash);
       await page.reload();
-      await page.waitForSelector('.appareil.app-chf');
+      await page.waitForSelector('.appareil');
       if (!sansOutfit) {
         await page.addStyleTag({ content: "@font-face { font-family: 'Outfit'; font-weight: 100 900; src: url('" + POLICE + "') format('woff2'); }" });
         await page.evaluate(() => document.fonts.ready);
@@ -195,6 +220,7 @@ function controleDansLaPage({ L, H }) {
       if (cap.horsLigne) await page.click('[data-net]');
       if (cap.variante != null) await page.click('.pn-bloc .var >> nth=' + cap.variante);
       for (const sel of cap.clics || []) await page.click(sel);
+      await page.waitForSelector('.appareil.app-chf');
       if (cap.focus) await page.focus(cap.focus);
       await page.mouse.move(0, 0); // pas de survol : la couleur du bouton reste celle de la charte
       await page.waitForTimeout(250);

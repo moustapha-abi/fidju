@@ -151,7 +151,6 @@
     },
     ecart: function (v, d) { d.ecart = true; d.motif = null; return false; },
     motif: function (v, d) { d.motif = +v; return false; },
-    optionB: function (v, d) { d.optionB = true; },
     fermerService: function (v, d) { if (!S.online) d.file = (d.file || 0) + 1; },
     deconnecter: function () {},
     viaDispatch: function (v, d) { d.viaDispatch = true; },
@@ -189,7 +188,7 @@
       var e = trouve(S.pid).etapes[S.step];
       var vr = e.variantes[+el.getAttribute('data-variante')];
       assigne(S.d, vr.set);
-      if (vr.net === false) S.online = false;
+      if (vr.net === false) S.online = false; else if (vr.net === true) S.online = true;
       return va(vr.go);
     }
     if (el.hasAttribute('data-evt')) {

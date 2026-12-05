@@ -914,3 +914,39 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .chf-ecart dd { margin: 0; font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .chf-ecart .ec { background: var(--jaune-clair); box-shadow: inset 0 0 0 2.5px var(--jaune); }
 .chf-ecart .ec dt { color: var(--noir); }
+
+/* ---- Téléphone du chauffeur, portrait : paiement, encaissement, course payée, récapitulatif (issue #301, partie 4) ---- */
+.chf-course .paie-carte { padding: 14px 16px; gap: 8px; border-radius: 18px; }
+.chf-course .paie-carte p { font-size: 16px; line-height: 1.4; }
+.chf-course .paie-carte .petit { font-size: 15px; }
+.chf-course .paie-tete b { font-size: 21px; line-height: 1.15; }
+.chf-course .paie-montant small { font-size: 15px; }
+.chf-course .paie-montant b { font-size: 38px; }
+.chf-course .paie-montant > span { font-size: 15px; }
+.chf-course .paie-carte p.chf-hlcarte { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--noir); color: var(--blanc); font-size: 15px; }
+.chf-hlcarte .ic { flex: none; color: var(--jaune); margin-top: 1px; }
+.chf-h2 { font-size: 24px; font-weight: 800; line-height: 1.15; }
+.chf-du { padding: 12px 16px; border-radius: 18px; background: var(--noir-2); }
+.chf-du small { display: block; font-size: 15px; font-weight: 600; color: var(--gris-sur-noir); }
+.chf-du b { display: block; font-size: 52px; font-weight: 800; line-height: 1.1; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chf-du span { display: block; font-size: 15px; font-weight: 600; color: var(--jaune); }
+.chf-ecart .neg { background: var(--rouge-clair); box-shadow: inset 0 0 0 2px var(--rouge); }
+.chf-ecart .neg dt, .chf-ecart .neg dd { color: var(--rouge); }
+.chf-corps .chf-texte.petit-t { font-size: 16px; font-weight: 600; color: var(--noir); }
+.chf-bas .motifs { display: flex; flex-direction: column; gap: 8px; }
+.chf-bas .motifs .ctl { min-height: 64px; font-size: 17px; }
+.chf-recap { margin: 0; }
+.chf-recap > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1.5px solid var(--gris-200); }
+.chf-recap dt { font-size: 16px; font-weight: 600; color: var(--gris-600); }
+.chf-recap dd { margin: 0; font-size: 17px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.chf-recap .att { padding: 5px 10px; border-radius: 10px; background: var(--jaune-clair); border-bottom-color: transparent; }
+.chf-recap .att dt { color: var(--noir); }
+.chf-remise.plein { background: var(--jaune); }
+.chf-remise.plein small, .chf-remise.plein b, .chf-remise.plein span { color: var(--noir); }
+.chf-remise.plein b { font-size: 36px; }
+.chf-corps > .chf-consigne.petit-t { font-size: 15px; font-weight: 500; padding: 0 2px; }
+.nb { white-space: nowrap; }
+.chf-corps:has(.chf-recap) { gap: 8px; }
+.chf-corps:has(.chf-recap) .chf-remise { padding: 8px 16px; }
+.chf-corps:has(.chf-recap) .chf-raison { font-size: 15px; line-height: 1.3; align-items: flex-start; }
+.chf-corps:has(.chf-recap) .chf-raison .ic { margin-top: 1px; }
