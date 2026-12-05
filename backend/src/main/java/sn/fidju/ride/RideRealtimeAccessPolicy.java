@@ -12,6 +12,10 @@ import sn.fidju.account.RideRealtimeAccess;
  * <p>Passager : sa course seulement (compte du passager qui l'a commandée, {@code passenger_id}), et seulement
  * {@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE} ({@link DriverPositionRules#publishes}). Une course hélée ou
  * saisie par l'opérateur n'a pas de passager : aucun compte n'y est admis.
+ *
+ * <p>{@code /topic/rides/{rideId}/status} (section 3.4) : le passager suit sa course, à tout statut (section 4 :
+ * « sa course », sans condition de statut), pour recevoir l'annulation, la fin de course et le paiement comme les étapes
+ * de suivi.
  */
 @Component
 class RideRealtimeAccessPolicy implements RideRealtimeAccess {
@@ -32,6 +36,13 @@ class RideRealtimeAccessPolicy implements RideRealtimeAccess {
         return rides.findById(rideId)
                 .filter(ride -> passengerId.equals(ride.passengerId()))
                 .filter(ride -> DriverPositionRules.publishes(ride.status()))
+                .isPresent();
+    }
+
+    @Override
+    public boolean passengerMayFollowStatus(UUID passengerId, UUID rideId) {
+        return rides.findById(rideId)
+                .filter(ride -> passengerId.equals(ride.passengerId()))
                 .isPresent();
     }
 }

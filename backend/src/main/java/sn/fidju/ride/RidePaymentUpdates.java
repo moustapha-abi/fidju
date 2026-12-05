@@ -125,6 +125,33 @@ public interface RidePaymentUpdates {
             Objects.requireNonNull(rideId, "rideId");
         }
 
+        /**
+         * Le même paiement vu par le passager de la course : l'identifiant du compte de l'auteur de l'encaissement (le
+         * chauffeur) en est retiré, le rôle reste ; même minimisation que le journal des événements de la course,
+         * dont le passager ne reçoit aucun identifiant de compte auteur ({@code RideReader#seesActorAccounts}).
+         */
+        PaymentMessage forPassenger() {
+            return recordedBy == null
+                    ? this
+                    : new PaymentMessage(
+                            id,
+                            rideId,
+                            method,
+                            status,
+                            revision,
+                            amountXof,
+                            announcedPriceXof,
+                            amountDueXof,
+                            refundedAmountXof,
+                            pendingRefundAmountXof,
+                            providerReference,
+                            expiresAt,
+                            failureReason,
+                            new Author(null, recordedBy.role(), recordedBy.displayName()),
+                            createdAt,
+                            completedAt);
+        }
+
         /** Identifiants, méthode, statut, révision et montant seulement : ni référence fournisseur, ni auteur. */
         @Override
         public String toString() {

@@ -29,13 +29,25 @@ class PostedCall {
   final bool authenticated;
 }
 
-/// Faux client d'API : enregistre les `POST` et échoue sur tout autre appel.
+/// Un appel `GET` reçu par le faux client.
+class GotCall {
+  GotCall(this.path, this.query);
+  final String path;
+  final Map<String, String>? query;
+}
+
+/// Faux client d'API : enregistre les `POST` et échoue sur tout autre appel, sauf
+/// les `GET` si [getHandler] est donné.
 class FakePriceClient extends ApiClient {
-  FakePriceClient(this.handler)
+  FakePriceClient(this.handler, {this.getHandler})
     : super(config: ApiConfig(baseUrl: Uri.parse('https://api.test'), debug: false));
 
   final Future<ApiResponse> Function(PostedCall call) handler;
+  final Future<ApiResponse> Function(GotCall call)? getHandler;
   final List<PostedCall> calls = <PostedCall>[];
+
+  /// Appels `GET` reçus.
+  final List<GotCall> gets = <GotCall>[];
 
   @override
   Future<ApiResponse> post(
@@ -57,7 +69,13 @@ class FakePriceClient extends ApiClient {
     Map<String, String>? query,
     Duration? timeout,
     bool authenticated = true,
-  }) => throw StateError('Appel interdit : GET $path');
+  }) {
+    final Future<ApiResponse> Function(GotCall call)? handler = getHandler;
+    if (handler == null) throw StateError('Appel interdit : GET $path');
+    final GotCall call = GotCall(path, query);
+    gets.add(call);
+    return handler(call);
+  }
 }
 
 /// Identifiant de l'estimation rendue par défaut.

@@ -11,7 +11,7 @@
  * (chauffeur en course, refus de sa désactivation par {@code 409 RIDE_IN_PROGRESS}), implémentée par le module
  * Chauffeurs ; SPI {@link sn.fidju.account.RideRealtimeAccess} (course lue à chaque abonnement STOMP à
  * {@code /topic/rides/{rideId}/driver-position} : passager de la course et statut, existence de la course pour le
- * back-office ; existence seule pour {@code /topic/rides/{rideId}/status}, ouvert au seul back-office pour l'instant), implémentée par le module Courses, qui tient les courses ; SPI {@link sn.fidju.account.OtpSender} (envoi du code de connexion, avec {@link sn.fidju.account.LoginCode}
+ * back-office ; pour {@code /topic/rides/{rideId}/status}, existence de la course pour le back-office et passager de la course, à tout statut, avec la catégorie de l'abonnement fixée à l'abonnement), implémentée par le module Courses, qui tient les courses ; SPI {@link sn.fidju.account.OtpSender} (envoi du code de connexion, avec {@link sn.fidju.account.LoginCode}
  * et {@link sn.fidju.account.OtpSendException}), implémentée par le module Notifications. Entités, dépôts, paramètres, routes d'administration des comptes
  * et client d'administration Keycloak restent en visibilité package ; la vérification des jetons est dans le
  * sous-paquet interne {@code security}.

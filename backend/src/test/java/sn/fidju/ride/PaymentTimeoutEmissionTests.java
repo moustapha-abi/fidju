@@ -3,6 +3,7 @@ package sn.fidju.ride;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -50,7 +51,8 @@ class PaymentTimeoutEmissionTests {
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final PaymentTimeoutEmission emission = new PaymentTimeoutEmission(
             rides,
-            new RideRealtimeMessages(TestRealtimePublishers.of(messaging, clock), mock(FleetService.class)),
+            new RideRealtimeMessages(
+                    TestRealtimePublishers.of(messaging, clock), mock(FleetService.class), mock(RideDrivers.class)),
             lastStatuses,
             clock);
 
@@ -64,7 +66,7 @@ class PaymentTimeoutEmissionTests {
         TransactionSynchronizationManager.initSynchronization();
         try {
             assertThat(emission.emitNext(Set.of())).isTrue();
-            verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+            verify(messaging, never()).convertAndSend(anyString(), any(Object.class), anyMap());
             complete(true);
         } finally {
             clearSynchronization();
@@ -72,8 +74,10 @@ class PaymentTimeoutEmissionTests {
 
         ArgumentCaptor<Object> onFleet = ArgumentCaptor.forClass(Object.class);
         ArgumentCaptor<Object> onStatus = ArgumentCaptor.forClass(Object.class);
-        verify(messaging, times(1)).convertAndSend(eq("/topic/fleet/rides"), onFleet.capture());
-        verify(messaging, times(1)).convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture());
+        verify(messaging, times(1)).convertAndSend(eq("/topic/fleet/rides"), onFleet.capture(), anyMap());
+        // Course saisie par l'opérateur, sans compte passager : seule la vue du back-office part sur le statut.
+        verify(messaging, times(1))
+                .convertAndSend(eq("/topic/rides/" + ride.id() + "/status"), onStatus.capture(), anyMap());
         RealtimeMessage message = (RealtimeMessage) onStatus.getValue();
         assertThat(message).isEqualTo(onFleet.getValue());
         assertThat(message.type()).isEqualTo("PAYMENT_TIMEOUT");
@@ -105,7 +109,7 @@ class PaymentTimeoutEmissionTests {
         }
 
         ArgumentCaptor<Object> sent = ArgumentCaptor.forClass(Object.class);
-        verify(messaging).convertAndSend(eq("/topic/fleet/rides"), sent.capture());
+        verify(messaging).convertAndSend(eq("/topic/fleet/rides"), sent.capture(), anyMap());
         RideRealtimeMessages.PaymentTimeoutData data =
                 (RideRealtimeMessages.PaymentTimeoutData) ((RealtimeMessage) sent.getValue()).data();
         assertThat(data.lastPaymentStatus()).isNull();

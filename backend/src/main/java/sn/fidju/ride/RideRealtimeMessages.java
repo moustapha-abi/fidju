@@ -1,14 +1,19 @@
 package sn.fidju.ride;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import org.springframework.stereotype.Component;
 import sn.fidju.fleet.FleetService;
 import sn.fidju.ride.RideViews.ActorView;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.ride.RideViews.VehicleSummary;
+import sn.fidju.shared.RealtimeAudience;
 import sn.fidju.shared.RealtimePublisher;
+import sn.fidju.shared.RealtimePublisher.Delivery;
 
 /**
  * Messages temps réel du module Courses ({@code docs/conception/evenements-modules.md}, section 4 et règle 8), publiés
@@ -33,26 +38,30 @@ import sn.fidju.shared.RealtimePublisher;
  * course hélée ({@code setRideDropoff}, {@code changes = ["dropoff"]}). Il fait avancer {@code revision}, pas
  * {@code version}.
  *
- * <p>Les deux types sont aussi publiés sur {@code /topic/rides/{rideId}/status} ({@code websocket.md}, section 3.4),
- * dans la <strong>vue du back-office seule</strong> : même message que sur {@code /topic/fleet/rides} (mêmes
- * {@code type}, {@code messageId}, {@code revision} et {@code data}), envoyé une fois sur les deux destinations. Seuls
- * {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} peuvent s'y abonner (contrôle d'accès STOMP) : aucun
- * message n'est donc remis à une session passager ou chauffeur. Les vues du passager et du chauffeur (minimisation de
- * la section 3.4, ADR 0069), le filtrage par catégorie de session et les messages {@code PAYMENT_*} viendront avec le
- * premier écran mobile qui les consomme.
+ * <p><strong>Vues par catégorie</strong> ({@code websocket.md}, section 3.4, « Filtrage de la destination partagée »).
+ * Chaque message publié sur {@code /topic/rides/{rideId}/status} existe sous deux vues, construites ici et remises
+ * chacune aux seules sessions de sa catégorie (en-tête interne {@link RealtimeAudience#HEADER}, lu par le contrôle
+ * d'accès STOMP au canal sortant) : la <strong>vue du back-office</strong>, la même que sur {@code /topic/fleet/rides}
+ * (même construction {@link RideView#of} avec {@link RideReader#FLEET_RIDES_AUDIENCE}), et la <strong>vue du
+ * passager</strong>, la vue {@code Ride} que {@code getRide} sert au passager ({@link RideReader#passengerOf}, même
+ * minimisation : pas de numéro de client, pas d'identifiant de service, {@code driver} et {@code
+ * driver.averageRating} comme {@code getRide}). Les deux vues portent les mêmes {@code type}, {@code messageId},
+ * {@code sentAt} et {@code revision}. Dans la vue du passager, {@code data.actor.userId} et {@code
+ * data.payment.recordedBy.userId} sont absents (rôle seulement), comme l'auteur d'un événement du journal ; aucune
+ * vue du passager n'est construite pour une course sans compte passager. La vue du chauffeur viendra avec la partie
+ * suivante.
  *
  * <p>{@code PAYMENT_TIMEOUT} (L1-PAY-02, partie 5 ; {@code websocket.md}, sections 3.2 et 3.4) : émis une seule fois, à
  * l'échéance du paiement mobile d'une course {@code TERMINEE} non payée ({@link #paymentTimeout}, appelé par {@link
- * PaymentTimeoutEmission}), sur les deux mêmes destinations et dans la même vue du back-office. Il ne modifie pas la
- * course : {@code data.revision} est sa révision courante, {@code data.ride} son état courant. Comme les deux types
- * précédents, il n'est remis qu'au back-office ; les vues passager et chauffeur de ce message viendront avec les écrans
- * mobiles qui le consomment.
+ * PaymentTimeoutEmission}), sur les deux mêmes destinations pour le back-office, et sur le statut de la course pour le
+ * passager. Il ne modifie pas la course : {@code data.revision} est sa révision courante, {@code data.ride} son état
+ * courant.
  *
  * <p>{@code PAYMENT_AWAITED} (L1-PAY-02 ; {@code websocket.md}, section 3.4 ; {@code evenements-modules.md}, section 4) :
  * émis à la fin de course ({@link #paymentAwaited}, appelé par {@code RideService#complete}), après le {@code
  * RIDE_STATUS_CHANGED} vers {@code TERMINEE} dont il porte la même {@code revision}. Il part sur {@code
  * /topic/rides/{rideId}/status} <strong>seulement</strong> : les tableaux des sections 2 et 3.2 de {@code websocket.md}
- * ne le listent pas sur {@code /topic/fleet/rides}. Même vue du back-office que les autres messages ; aucun message pour
+ * ne le listent pas sur {@code /topic/fleet/rides}. Mêmes deux vues que les autres messages ; aucun message pour
  * une course à montant dû nul, qui passe directement à {@code PAYEE}.
  *
  * <p>{@code PAYMENT_RECEIVED} (L1-PAY-02 ; {@code websocket.md}, section 3.4, contrat 3.19.2) : émis ({@link
@@ -82,17 +91,25 @@ class RideRealtimeMessages {
 
     static final String PAYMENT_RECEIVED = "PAYMENT_RECEIVED";
 
-    /** Statut de la course, vue du back-office seule pour l'instant ({@code websocket.md}, section 3.4). */
+    /** Statut de la course, vues du back-office et du passager ({@code websocket.md}, section 3.4). */
     private static final String RIDE_STATUS = "/topic/rides/%s/status";
 
     private static final String SYSTEM_ROLE = "SYSTEM";
 
     private final RealtimePublisher publisher;
     private final FleetService fleet;
+    private final RideDrivers drivers;
 
-    RideRealtimeMessages(RealtimePublisher publisher, FleetService fleet) {
+    RideRealtimeMessages(RealtimePublisher publisher, FleetService fleet, RideDrivers drivers) {
         this.publisher = publisher;
         this.fleet = fleet;
+        this.drivers = drivers;
+    }
+
+    /** Vue du back-office de {@code ride}, chauffeur compris (un seul message pour tous les abonnés du back-office). */
+    private RideView backOfficeView(StoredRide ride, VehicleSummary vehicle) {
+        RideReader audience = RideReader.FLEET_RIDES_AUDIENCE;
+        return RideView.of(ride, vehicle, drivers.of(ride, audience, new HashMap<>()), audience);
     }
 
     /** Destination STOMP du statut de la course {@code rideId}. */
@@ -101,35 +118,69 @@ class RideRealtimeMessages {
     }
 
     /**
-     * Destinations d'un message de course : les courses en direct du back-office et le statut de la course. Un seul
-     * message (même {@code messageId}) est envoyé sur les deux, avec la vue du back-office.
+     * Destinations de la vue du back-office d'un message de course : les courses en direct du back-office et le statut
+     * de la course. Un seul message (même {@code messageId}) est envoyé sur les deux.
      */
-    private static List<String> destinations(UUID rideId) {
+    private static List<String> backOfficeDestinations(UUID rideId) {
         return List.of(FLEET_RIDES, statusDestination(rideId));
     }
 
     /**
-     * {@code RIDE_STATUS_CHANGED} de la transition {@code event}, avec la course {@code ride} dans son état après la
-     * transition. À appeler dans la transaction de la transition, après l'écriture de la course.
+     * Publie un message de course sous ses deux vues ({@code websocket.md}, section 3.4, « Filtrage de la destination
+     * partagée ») : la vue du back-office sur {@code staffDestinations}, la vue du passager sur le statut de la course
+     * seulement. {@code data} construit le contenu de chaque catégorie à partir de la vue {@code Ride} de cette
+     * catégorie ; les deux vues portent le même {@code type}, le même {@code messageId} et la même {@code revision}.
+     * La vue du passager n'est construite que si la course a un compte passager : une course hélée ou saisie par
+     * l'opérateur n'a personne à qui la remettre.
      */
-    void statusChanged(RideStatusChanged event, StoredRide ride) {
+    private void publish(
+            String type,
+            List<String> staffDestinations,
+            StoredRide ride,
+            BiFunction<RideView, RealtimeAudience, Object> data) {
         // Le véhicule existe toujours : clé étrangère rides_vehicle_fk, et la flotte ne supprime aucun véhicule.
         VehicleSummary vehicle =
                 ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
-        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
-        RideStatusChangedData data = new RideStatusChangedData(
-                event.rideId(),
-                event.version(),
-                event.revision(),
-                event.origin(),
-                event.fromStatus(),
-                event.toStatus(),
-                event.actor() == null
-                        ? new ActorView(null, SYSTEM_ROLE, null)
-                        : new ActorView(event.actor().userId(), event.actor().role().name(), null),
-                event.occurredAt(),
-                view);
-        publisher.publishAfterCommit(destinations(event.rideId()), RIDE_STATUS_CHANGED, data);
+        List<Delivery> deliveries = new ArrayList<>(2);
+        deliveries.add(new Delivery(
+                RealtimeAudience.BACK_OFFICE,
+                staffDestinations,
+                data.apply(backOfficeView(ride, vehicle), RealtimeAudience.BACK_OFFICE)));
+        if (ride.passengerId() != null) {
+            RideView passengerView = RideView.of(ride, vehicle, RideReader.passengerOf(ride.passengerId()));
+            deliveries.add(new Delivery(
+                    RealtimeAudience.PASSENGER,
+                    List.of(statusDestination(ride.id())),
+                    data.apply(passengerView, RealtimeAudience.PASSENGER)));
+        }
+        publisher.publishAfterCommit(type, deliveries);
+    }
+
+    /**
+     * {@code RIDE_STATUS_CHANGED} de la transition {@code event}, avec la course {@code ride} dans son état après la
+     * transition. À appeler dans la transaction de la transition, après l'écriture de la course. Pour le passager,
+     * {@code data.actor} ne porte pas l'identifiant du compte de l'auteur (rôle seulement), comme le journal des
+     * événements de la course qu'il lit.
+     */
+    void statusChanged(RideStatusChanged event, StoredRide ride) {
+        publish(RIDE_STATUS_CHANGED, backOfficeDestinations(event.rideId()), ride, (view, audience) -> {
+            ActorView actor = event.actor() == null
+                    ? new ActorView(null, SYSTEM_ROLE, null)
+                    : new ActorView(
+                            audience == RealtimeAudience.PASSENGER ? null : event.actor().userId(),
+                            event.actor().role().name(),
+                            null);
+            return new RideStatusChangedData(
+                    event.rideId(),
+                    event.version(),
+                    event.revision(),
+                    event.origin(),
+                    event.fromStatus(),
+                    event.toStatus(),
+                    actor,
+                    event.occurredAt(),
+                    view);
+        });
     }
 
     /**
@@ -139,31 +190,27 @@ class RideRealtimeMessages {
      * après validation de la transaction.
      */
     void updated(StoredRide ride, List<String> changes) {
-        VehicleSummary vehicle =
-                ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
-        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
-        publisher.publishAfterCommit(
-                destinations(ride.id()),
+        publish(
                 RIDE_UPDATED,
-                new RideUpdatedData(ride.id(), ride.version(), ride.revision(), changes, view));
+                backOfficeDestinations(ride.id()),
+                ride,
+                (view, audience) -> new RideUpdatedData(ride.id(), ride.version(), ride.revision(), changes, view));
     }
 
     /**
      * {@code PAYMENT_TIMEOUT} de la course {@code ride} ({@code websocket.md}, section 3.4) : le délai d'attente de son
      * paiement mobile est atteint sans paiement réussi. La course n'est pas modifiée ; {@code data.revision} est sa
      * révision courante. À appeler dans la transaction qui a posé le marqueur d'émission ; envoyé après validation de
-     * la transaction, une seule fois (un seul message sur les deux destinations).
+     * la transaction, une seule fois (un seul message, sous la vue de chaque catégorie).
      *
      * @param lastPaymentStatus statut de la dernière tentative de paiement, {@code null} si rien n'a été initié
      */
     void paymentTimeout(StoredRide ride, String lastPaymentStatus) {
-        VehicleSummary vehicle =
-                ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
-        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
-        publisher.publishAfterCommit(
-                destinations(ride.id()),
+        publish(
                 PAYMENT_TIMEOUT,
-                new PaymentTimeoutData(
+                backOfficeDestinations(ride.id()),
+                ride,
+                (view, audience) -> new PaymentTimeoutData(
                         ride.id(),
                         ride.revision(),
                         ride.paymentMethod().name(),
@@ -182,13 +229,11 @@ class RideRealtimeMessages {
      * course seulement.
      */
     void paymentAwaited(StoredRide ride) {
-        VehicleSummary vehicle =
-                ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
-        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
-        publisher.publishAfterCommit(
-                List.of(statusDestination(ride.id())),
+        publish(
                 PAYMENT_AWAITED,
-                new PaymentAwaitedData(
+                List.of(statusDestination(ride.id())),
+                ride,
+                (view, audience) -> new PaymentAwaitedData(
                         ride.id(),
                         ride.revision(),
                         ride.paymentMethod().name(),
@@ -204,17 +249,22 @@ class RideRealtimeMessages {
      * websocket.md}, section 3.4) : {@code ride} est la course {@code PAYEE} écrite par ce paiement, {@code
      * data.revision} sa révision, la même que celle du {@code RIDE_STATUS_CHANGED} vers {@code PAYEE}. À appeler dans
      * la transaction du paiement, après l'écriture de la course et avant {@link #statusChanged} ; envoyé après
-     * validation de la transaction, sur le statut de la course seulement, dans la vue du back-office. {@code
-     * receiptAvailable} vaut toujours vrai : la course est {@code PAYEE}.
+     * validation de la transaction, sur le statut de la course seulement. Pour le passager, {@code
+     * data.payment.recordedBy} ne porte pas l'identifiant du compte de l'auteur ({@link
+     * RidePaymentUpdates.PaymentMessage#forPassenger}). {@code receiptAvailable} vaut toujours vrai : la course est
+     * {@code PAYEE}.
      */
     void paymentReceived(StoredRide ride, RidePaymentUpdates.PaymentMessage payment) {
-        VehicleSummary vehicle =
-                ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
-        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
-        publisher.publishAfterCommit(
-                List.of(statusDestination(ride.id())),
+        publish(
                 PAYMENT_RECEIVED,
-                new PaymentReceivedData(ride.id(), ride.revision(), payment, true, view));
+                List.of(statusDestination(ride.id())),
+                ride,
+                (view, audience) -> new PaymentReceivedData(
+                        ride.id(),
+                        ride.revision(),
+                        audience == RealtimeAudience.PASSENGER ? payment.forPassenger() : payment,
+                        true,
+                        view));
     }
 
     /**
