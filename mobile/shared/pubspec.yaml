@@ -11,11 +11,16 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  # Avant 7.1.0 : les versions suivantes utilisent l'API iOS 26 (isUltraConstrained)
+  # absente de Xcode 16.4, utilisé par la CI.
+  connectivity_plus: ">=7.0.0 <7.1.0"
+  drift: ^2.28.0
   flutter_riverpod: ^3.0.3
   flutter_secure_storage: ^10.0.0
   go_router: ">=14.0.0 <20.0.0"
   http: ^1.2.0
   intl: any
+  riverpod_annotation: ^3.0.3
   timezone: ^0.10.0
   uuid: ^4.5.0
 
@@ -23,6 +28,9 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  build_runner: ^2.10.0
+  drift_dev: ^2.28.0
+  riverpod_generator: ^3.0.3
   custom_lint: ^0.8.1
   riverpod_lint: ^3.0.3
   yaml: ^3.1.0

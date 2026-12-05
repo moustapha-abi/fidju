@@ -1,0 +1,102 @@
+import '../api/api_client.dart';
+import '../api/api_problem.dart';
+
+/// Résultat d'une action mise en file.
+sealed class EnqueueResult {
+  const EnqueueResult();
+}
+
+/// Envoyée et acceptée (2xx, `Idempotent-Replayed` compris).
+class Sent extends EnqueueResult {
+  const Sent(this.response);
+  final ApiResponse response;
+}
+
+/// Refusée définitivement par le cœur (4xx) : supprimée de la file.
+class Rejected extends EnqueueResult {
+  const Rejected(this.problem);
+  final ApiProblem problem;
+}
+
+/// Gardée dans la file : coupure, panne du serveur, attente, ou action qui en
+/// suit une autre.
+class Queued extends EnqueueResult {
+  const Queued();
+}
+
+/// Résultat définitif d'une action, publié sur le flux de la file.
+class OutboxOutcome {
+  const OutboxOutcome(this.idempotencyKey, this.result);
+
+  final String idempotencyKey;
+
+  /// [Sent] ou [Rejected] seulement.
+  final EnqueueResult result;
+}
+
+/// Identifiant de l'utilisateur dont la session est ouverte, fourni par la
+/// session (mission 5). Une action n'est envoyée que sous le jeton de son auteur.
+abstract interface class CurrentUserSource {
+  /// Identifiant opaque de l'utilisateur courant, ou `null` sans session.
+  Future<String?> currentUserId();
+
+  /// Exécute [send] sous la session de [userId] seulement : si le compte a
+  /// changé (avant l'appel ou pendant l'acquisition du jeton), lève
+  /// [OutboxUserChanged] sans que rien ne parte. Le jeton d'un autre compte
+  /// n'est jamais joint à une action de [userId] (ADR 0014, point 7).
+  Future<T> runAs<T>(String userId, Future<T> Function() send);
+}
+
+/// Le compte a changé pendant l'envoi d'une action : elle reste en file, sans
+/// tentative comptée. Ne porte aucune donnée.
+class OutboxUserChanged implements Exception {
+  const OutboxUserChanged();
+
+  @override
+  String toString() => 'OutboxUserChanged';
+}
+
+/// État du réseau, pour relancer l'envoi au retour de la connexion.
+abstract interface class NetworkStatus {
+  Future<bool> get isOnline;
+
+  /// Émet `true` au retour d'un réseau, `false` à sa perte.
+  Stream<bool> get onlineChanges;
+}
+
+/// Paramètres de la file. Aucune valeur de production n'est fixée ici : l'app
+/// les fournit. Seul l'âge maximal a la valeur de l'ADR 0014 (72 heures).
+class OutboxConfig {
+  const OutboxConfig({
+    this.maxAge = const Duration(hours: 72),
+    required this.baseBackoff,
+    required this.maxBackoff,
+    required this.defaultRetryAfter,
+    required this.cycleInterval,
+  });
+
+  /// Âge maximal d'une action : au-delà, purgée sans renvoi (ADR 0014, arbitrage 1).
+  final Duration maxAge;
+
+  /// Attente avant le deuxième essai ; doublée à chaque échec.
+  final Duration baseBackoff;
+
+  /// Plafond de l'attente croissante.
+  final Duration maxBackoff;
+
+  /// Attente quand le cœur répond 409 ou 429 sans `Retry-After`.
+  final Duration defaultRetryAfter;
+
+  /// Intervalle entre deux cycles de la file lancés par `OutboxRunner`.
+  final Duration cycleInterval;
+}
+
+/// Tentative d'enregistrer une route qui ne doit jamais être mise en file
+/// (authentification, ADR 0014 point 4) ou une lecture.
+class OutboxRefusedException implements Exception {
+  const OutboxRefusedException(this.reason);
+  final String reason;
+
+  @override
+  String toString() => 'OutboxRefusedException($reason)';
+}
