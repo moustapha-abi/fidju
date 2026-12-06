@@ -748,7 +748,7 @@ void main() {
         );
       final ProviderContainer container = await pumpTracking(tester, backend: backend);
       expect(find.text('Modou'), findsOneWidget);
-      expect(find.text('ZG-1111-A'), findsOneWidget);
+      expect(find.textContaining('ZG-1111-A'), findsOneWidget);
 
       final FakeSession session = container.read(sessionControllerProvider.notifier) as FakeSession;
       await session.endBecause(SessionEndReason.unauthorized);
@@ -757,13 +757,13 @@ void main() {
       for (int frame = 0; frame < 30; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
         expect(find.text('Modou'), findsNothing, reason: 'image $frame');
-        expect(find.text('ZG-1111-A'), findsNothing, reason: 'image $frame');
+        expect(find.textContaining('ZG-1111-A'), findsNothing, reason: 'image $frame');
       }
 
       expect(backend.listCalls, hasLength(1));
       expect(container.read(rideTrackingProvider).ride?.id, otherRideId);
       expect(find.text('Awa'), findsOneWidget);
-      expect(find.text('ZG-2222-B'), findsOneWidget);
+      expect(find.textContaining('ZG-2222-B'), findsOneWidget);
       expect(find.text(fr.trackingSessionExpired), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
@@ -788,7 +788,7 @@ void main() {
       for (int frame = 0; frame < 30; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
         expect(find.text('Modou'), findsNothing, reason: 'image $frame');
-        expect(find.text('ZG-1111-A'), findsNothing, reason: 'image $frame');
+        expect(find.textContaining('ZG-1111-A'), findsNothing, reason: 'image $frame');
       }
       expect(find.text(fr.trackingNoRide), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
