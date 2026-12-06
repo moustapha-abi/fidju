@@ -69,6 +69,7 @@ class QueueScreen extends ConsumerWidget {
     ];
 
     return ServiceScaffold(
+      scrollHint: true,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -169,28 +170,47 @@ class QueueLineTile extends StatelessWidget {
               horizontal: FidjuSpacing.md,
               vertical: FidjuSpacing.md,
             ),
-            child: Row(
-              children: <Widget>[
-                ExcludeSemantics(child: Icon(_iconOf(line.kind), color: FidjuColors.black, size: 24)),
-                const SizedBox(width: FidjuSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        queueActionLabel(l10n, line.kind),
-                        style: theme.bodyLarge!.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: FidjuColors.black,
-                        ),
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                // Texte agrandi ou place manquante : l'étiquette passe sous le libellé et
+                // l'heure, alignée à gauche, pour que le libellé ne soit jamais coupé en plein mot.
+                final bool stacked =
+                    MediaQuery.textScalerOf(context).scale(1) > 1.15 || constraints.maxWidth < 280;
+                final Widget texts = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      queueActionLabel(l10n, line.kind),
+                      style: theme.bodyLarge!.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: FidjuColors.black,
                       ),
-                      Text(detail, style: theme.bodyMedium!.copyWith(color: FidjuColors.gray600)),
+                    ),
+                    Text(detail, style: theme.bodyMedium!.copyWith(color: FidjuColors.gray600)),
+                    if (stacked) ...<Widget>[
+                      const SizedBox(height: FidjuSpacing.sm),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: QueueStatusTag(status: line.status),
+                      ),
                     ],
-                  ),
-                ),
-                const SizedBox(width: FidjuSpacing.sm),
-                QueueStatusTag(status: line.status),
-              ],
+                  ],
+                );
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    ExcludeSemantics(
+                      child: Icon(_iconOf(line.kind), color: FidjuColors.black, size: 24),
+                    ),
+                    const SizedBox(width: FidjuSpacing.md),
+                    Expanded(child: texts),
+                    if (!stacked) ...<Widget>[
+                      const SizedBox(width: FidjuSpacing.sm),
+                      QueueStatusTag(status: line.status),
+                    ],
+                  ],
+                );
+              },
             ),
           ),
         ),

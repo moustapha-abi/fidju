@@ -85,6 +85,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               message: l10n.rideOfflineBanner,
               onSee: () => unawaited(openQueueScreen(context, fromRide: true)),
               seeLabel: l10n.queueSee,
+              seeSemanticLabel: l10n.queueSeeSemantics,
             )
           : null,
       body: body,

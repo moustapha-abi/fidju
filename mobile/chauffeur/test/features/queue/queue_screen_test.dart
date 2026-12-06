@@ -350,6 +350,72 @@ void main() {
     });
   });
 
+  group('ligne à texte agrandi : l’étiquette passe sous le libellé', () {
+    testWidgets('à 130 %, « Encaissement en espèces » n’est pas coupé et l’étiquette est dessous', (tester) async {
+      final FakeQueueGateway gateway = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
+      await pumpQueue(tester, gateway, textScale: 1.3);
+      gateway.deliver('k-cash', refused: true);
+      await tester.pumpAndSettle();
+
+      final Rect label = tester.getRect(find.text(fr.queueActionCash));
+      final Rect detail = tester.getRect(
+        find.text(fr.queueLineWithRef(fr.queueAmount('500'), '10:12')),
+      );
+      final Rect tag = tester.getRect(find.byType(QueueStatusTag));
+      expect(tag.top, greaterThanOrEqualTo(detail.bottom));
+      expect(tag.left, label.left, reason: 'alignée à gauche, sous le libellé');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('à 100 %, l’étiquette reste à droite du libellé', (tester) async {
+      await pumpQueue(tester, FakeQueueGateway(<OutboxPendingAction>[cashAction()]));
+      final Rect label = tester.getRect(find.text(fr.queueActionCash));
+      final Rect tag = tester.getRect(find.byType(QueueStatusTag));
+      expect(tag.left, greaterThan(label.left));
+      expect(tag.top, lessThan(label.bottom));
+    });
+  });
+
+  group('bandeau : accessibilité', () {
+    testWidgets('le bandeau touchable est un bouton au libellé complet', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      usePhonePortrait(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: FidjuTheme.light(tablet: true),
+          locale: const Locale('fr'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: OfflineStrip(
+              message: fr.serviceOfflineBanner,
+              onSee: () {},
+              seeLabel: fr.queueSee,
+              seeSemanticLabel: fr.queueSeeSemantics,
+            ),
+          ),
+        ),
+      );
+      expect(find.bySemanticsLabel(fr.queueSeeSemantics), findsOneWidget);
+      final Finder button = find.byWidgetPredicate(
+        (Widget w) => w is Semantics && w.properties.button == true && w.properties.label == fr.queueSeeSemantics,
+      );
+      expect(button, findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('« Toujours pas de réseau. » est une zone annoncée', (tester) async {
+      final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
+      await pumpQueue(tester, FakeQueueGateway(<OutboxPendingAction>[completeAction()]), network: network);
+      await tester.tap(service(fr.queueRetry));
+      await tester.pumpAndSettle();
+      final Finder live = find.byWidgetPredicate(
+        (Widget w) => w is Semantics && w.properties.liveRegion == true,
+      );
+      expect(find.descendant(of: live, matching: find.text(fr.queueStillOffline)), findsOneWidget);
+    });
+  });
+
   group('bandeau « Hors réseau » touchable (« Voir »)', () {
     Future<void> pumpStrip(WidgetTester tester, Widget strip) async {
       usePhonePortrait(tester);

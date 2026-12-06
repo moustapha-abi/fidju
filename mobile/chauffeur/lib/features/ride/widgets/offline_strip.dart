@@ -10,7 +10,7 @@ import '../../queue/widgets/strip_see_link.dart';
 /// Avec [onSee] et [seeLabel] (« Voir »), le bandeau entier est touchable (48 dp au
 /// moins) et ouvre l'écran « En attente d'envoi ».
 class RideOfflineStrip extends StatelessWidget {
-  const RideOfflineStrip({super.key, required this.message, this.onSee, this.seeLabel})
+  const RideOfflineStrip({super.key, required this.message, this.onSee, this.seeLabel, this.seeSemanticLabel})
     : assert(message != ''),
       assert(onSee == null || (seeLabel != null && seeLabel != ''));
 
@@ -21,6 +21,9 @@ class RideOfflineStrip extends StatelessWidget {
 
   /// Mot du lien, requis avec [onSee].
   final String? seeLabel;
+
+  /// Libellé accessible du bandeau touchable (« Hors réseau, voir les actions en attente »).
+  final String? seeSemanticLabel;
 
   /// Fond des bandeaux et des cartes sombres du panneau.
   static const Color background = Color(0xFF262626);
@@ -74,9 +77,15 @@ class RideOfflineStrip extends StatelessWidget {
             ? ColoredBox(color: background, child: content)
             : Material(
                 color: background,
-                child: InkWell(
+                child: Semantics(
+                  button: true,
+                  label: seeSemanticLabel ?? message,
+                  excludeSemantics: true,
                   onTap: onSee,
-                  child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: content),
+                  child: InkWell(
+                    onTap: onSee,
+                    child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: content),
+                  ),
                 ),
               ),
       ),

@@ -53,6 +53,7 @@ class CloseShiftView extends ConsumerWidget {
               message: l10n.serviceOfflineBanner,
               onSee: () => unawaited(openQueueScreen(context)),
               seeLabel: l10n.queueSee,
+              seeSemanticLabel: l10n.queueSeeSemantics,
             )
           : null,
     );

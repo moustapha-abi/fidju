@@ -147,4 +147,25 @@ void main() {
     await pumpQueue(tester, FakeQueueGateway(actions), boundaryKey: boundary);
     await shoot(tester, '08-six-actions');
   }, skip: !capture);
+
+  testWidgets('capture ligne refusée à texte 130', (tester) async {
+    final FakeQueueGateway gateway = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
+    await pumpQueue(tester, gateway, textScale: 1.3, boundaryKey: boundary);
+    gateway.deliver('k-cash', refused: true);
+    await tester.pumpAndSettle();
+    await shoot(tester, '09-ligne-refusee-texte-130');
+  }, skip: !capture);
+
+  testWidgets('capture six actions texte 130', (tester) async {
+    final List<OutboxPendingAction> actions = <OutboxPendingAction>[
+      completeAction(key: 'b1'),
+      cashAction(key: 'b2'),
+      cashAction(key: 'b3', amountXof: 1500),
+      completeAction(key: 'b4'),
+      cashAction(key: 'b5'),
+      completeAction(key: 'b6'),
+    ];
+    await pumpQueue(tester, FakeQueueGateway(actions), textScale: 1.3, boundaryKey: boundary);
+    await shoot(tester, '10-six-actions-texte-130');
+  }, skip: !capture);
 }
