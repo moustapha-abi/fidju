@@ -5,9 +5,11 @@ import 'package:chauffeur/features/payment/cash_controller.dart';
 import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/payment/cash_models.dart';
 import 'package:chauffeur/features/payment/cash_state.dart';
+import 'package:chauffeur/features/ride/ride_gateway.dart' show rideGatewayProvider;
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../ride/ride_fakes.dart';
@@ -18,6 +20,7 @@ void main() {
   late FakeCashGateway cash;
   late FakeRideGateway rides;
   late ProviderContainer container;
+  late FakeNetworkStatus network;
 
   CashController controller() => container.read(cashControllerProvider.notifier);
   CashState state() => container.read(cashControllerProvider);
@@ -31,7 +34,8 @@ void main() {
   }) async {
     cash = fakeCash ?? FakeCashGateway();
     rides = fakeRides ?? FakeRideGateway(ride: ride);
-    container = cashContainer(cash, rides);
+    network = FakeNetworkStatus();
+    container = cashContainer(cash, rides, network: network);
     await controller().open(ride);
   }
 
@@ -444,6 +448,85 @@ void main() {
 
       expect(state().phase, CashPhase.ready);
       expect(state().shownAmountXof, 500);
+    });
+  });
+
+  group('retour du réseau', () {
+    Future<void> queuedOffline() async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+      );
+      await controller().confirm();
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await controller().refresh();
+      expect(state().offline, isTrue);
+      expect(controller().watchesNetwork, isTrue);
+      rides.loadError = null;
+      rides.loaded.clear();
+    }
+
+    test('en file hors réseau, le réseau revient : bandeau retiré, course relue une fois, aucun second envoi', () async {
+      await queuedOffline();
+
+      network.changes.add(true);
+      await settle();
+      await settle();
+
+      expect(state().offline, isFalse);
+      expect(state().readFailure, isNull);
+      expect(state().phase, CashPhase.queued);
+      expect(rides.loaded, hasLength(1));
+      expect(cash.recorded, hasLength(1));
+    });
+
+    test('le réseau revient et la course est payée : « Course payée »', () async {
+      await queuedOffline();
+      rides.ride = completedRide(status: RideStatus.paid, revision: 6);
+
+      network.changes.add(true);
+      await settle();
+      await settle();
+
+      expect(state().phase, CashPhase.paid);
+      expect(cash.recorded, hasLength(1));
+    });
+
+    test('perte du réseau : rien ne change', () async {
+      await queuedOffline();
+
+      network.changes.add(false);
+      await settle();
+
+      expect(state().offline, isTrue);
+      expect(rides.loaded, isEmpty);
+    });
+
+    test('hors encaissement en file : le retour du réseau ne relit rien', () async {
+      await openWith(completedRide());
+
+      network.changes.add(true);
+      await settle();
+
+      expect(state().phase, CashPhase.ready);
+      expect(rides.loaded, isEmpty);
+    });
+
+    test('abonnement fermé à la destruction du contrôleur', () async {
+      final FakeNetworkStatus fake = FakeNetworkStatus();
+      final ProviderContainer own = ProviderContainer(
+        overrides: <Override>[
+          cashGatewayProvider.overrideWithValue(FakeCashGateway()),
+          rideGatewayProvider.overrideWithValue(FakeRideGateway()),
+          networkStatusProvider.overrideWithValue(fake),
+        ],
+      );
+      own.read(cashControllerProvider);
+      expect(fake.changes.hasListener, isTrue);
+
+      own.dispose();
+
+      expect(fake.changes.hasListener, isFalse);
     });
   });
 

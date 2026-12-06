@@ -73,10 +73,11 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
     );
 
     // Hors réseau (bandeau affiché) : « Actualiser » est inactif, le bandeau donne la
-    // raison ; le résultat de l'encaissement en file arrive de lui-même.
+    // raison ; au retour du réseau, il redevient actif et la course est relue. Sans
+    // source de réseau, il reste actif.
     final Widget refresh = RideButton(
       label: l10n.rideRefresh,
-      onPressed: state.offline ? null : controller.refresh,
+      onPressed: state.offline && controller.watchesNetwork ? null : controller.refresh,
     );
     final int? amount = state.shownAmountXof;
     final String? amountText = amount == null ? null : l10n.offerAmountValue(formatXof(amount));

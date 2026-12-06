@@ -178,6 +178,25 @@ void main() {
       expect(find.text(fr.cashPaidTitle), findsNothing);
     });
 
+    testWidgets('retour du réseau : bandeau retiré, « Actualiser » actif, course relue, aucun second envoi', (tester) async {
+      final FakeNetworkStatus network = FakeNetworkStatus();
+      final FakeCashGateway cash = queuedGateway();
+      final FakeRideGateway rides = FakeRideGateway(ride: completedRide());
+      await pumpCash(tester, cash, rides: rides, network: network);
+      await confirm(tester, 500);
+      expect(find.text(fr.rideOfflineBanner), findsOneWidget);
+      expect(tester.widget<RideButton>(button(fr.rideRefresh)).onPressed, isNull);
+
+      network.changes.add(true);
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+      expect(tester.widget<RideButton>(button(fr.rideRefresh)).onPressed, isNotNull);
+      expect(rides.loaded, <String>[demoRideId]);
+      expect(cash.recorded, hasLength(1));
+      expect(find.text(fr.cashQueuedTitle), findsOneWidget);
+    });
+
     testWidgets('encaissement sorti de la file sans résultat : à refaire, jamais payé', (tester) async {
       final FakeCashGateway cash = queuedGateway();
       final ProviderContainer container = await pumpCash(tester, cash);

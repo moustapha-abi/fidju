@@ -87,13 +87,29 @@ class FakeCashGateway implements CashGateway {
       .map(((String, CashResult) e) => e.$2);
 }
 
+/// Faux état du réseau : le test fait revenir ou partir le réseau.
+class FakeNetworkStatus implements NetworkStatus {
+  final StreamController<bool> changes = StreamController<bool>.broadcast();
+
+  @override
+  Future<bool> get isOnline async => true;
+
+  @override
+  Stream<bool> get onlineChanges => changes.stream;
+}
+
 /// Conteneur de test : faux accès au cœur (encaissement et lecture de la course),
-/// horloge fixe.
-ProviderContainer cashContainer(FakeCashGateway cash, FakeRideGateway rides) {
+/// faux état du réseau, horloge fixe.
+ProviderContainer cashContainer(
+  FakeCashGateway cash,
+  FakeRideGateway rides, {
+  FakeNetworkStatus? network,
+}) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
       cashGatewayProvider.overrideWithValue(cash),
       rideGatewayProvider.overrideWithValue(rides),
+      networkStatusProvider.overrideWithValue(network ?? FakeNetworkStatus()),
       rideClockProvider.overrideWithValue(() => demoNow),
     ],
   );
@@ -107,6 +123,7 @@ Future<ProviderContainer> pumpCash(
   WidgetTester tester,
   FakeCashGateway cash, {
   FakeRideGateway? rides,
+  FakeNetworkStatus? network,
   DriverRide? ride,
   VoidCallback? onAvailable,
   double textScale = 1.0,
@@ -114,7 +131,7 @@ Future<ProviderContainer> pumpCash(
 }) async {
   usePhonePortrait(tester);
   final DriverRide shown = ride ?? completedRide();
-  final ProviderContainer container = cashContainer(cash, rides ?? FakeRideGateway(ride: shown));
+  final ProviderContainer container = cashContainer(cash, rides ?? FakeRideGateway(ride: shown), network: network);
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: FidjuTheme.light(tablet: true),

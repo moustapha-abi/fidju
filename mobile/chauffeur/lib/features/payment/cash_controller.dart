@@ -28,6 +28,10 @@ class CashController extends Notifier<CashState> {
   /// Clé de l'encaissement suivi par [_queuedWatch], `null` sans attente suivie.
   String? _queuedKey;
 
+  /// Suit le retour du réseau (`NetworkStatus.onlineChanges` du socle). `null` sans
+  /// source de réseau : « Actualiser » reste alors toujours actif.
+  StreamSubscription<bool>? _networkWatch;
+
   /// Change à chaque ouverture : une réponse arrivée après un changement de course
   /// est ignorée.
   int _generation = 0;
@@ -36,8 +40,44 @@ class CashController extends Notifier<CashState> {
   CashState build() {
     ref.watch(cashGatewayProvider);
     ref.watch(rideGatewayProvider);
-    ref.onDispose(() => unawaited(_queuedWatch?.cancel()));
+    ref.onDispose(() {
+      unawaited(_queuedWatch?.cancel());
+      unawaited(_networkWatch?.cancel());
+    });
+    _listenNetwork();
     return const CashState();
+  }
+
+  /// Vrai si le retour du réseau est suivi : seulement alors, « Actualiser » peut être
+  /// inactif hors réseau (le retour du réseau le réactive). Sans source de réseau,
+  /// il resterait inactif pour toujours.
+  bool get watchesNetwork => _networkWatch != null;
+
+  void _listenNetwork() {
+    try {
+      _networkWatch = ref
+          .read(networkStatusProvider)
+          .onlineChanges
+          .listen(
+            _onOnlineChanged,
+            // Source de réseau en panne : on ne s'y fie plus, « Actualiser » redevient actif.
+            onError: (Object _) {
+              unawaited(_networkWatch?.cancel());
+              _networkWatch = null;
+              if (ref.mounted) state = state.copyWith(offline: false);
+            },
+          );
+    } on Object {
+      _networkWatch = null;
+    }
+  }
+
+  /// Retour du réseau : le bandeau « Hors réseau » se retire (« Actualiser » redevient
+  /// actif) et, pour un encaissement en file, la course est relue une fois.
+  void _onOnlineChanged(bool online) {
+    if (!online || !ref.mounted) return;
+    if (state.offline) state = state.copyWith(offline: false);
+    if (state.phase == CashPhase.queued) unawaited(refresh());
   }
 
   CashGateway get _cash => ref.read(cashGatewayProvider);
