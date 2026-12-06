@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chauffeur/features/tracking/position_store.dart';
 import 'package:chauffeur/features/tracking/position_tracker.dart';
 import 'package:chauffeur/features/tracking/tracking_gateway.dart';
@@ -41,6 +43,12 @@ class FakeTrackingGateway implements TrackingGateway {
   Object? configError;
   int configReads = 0;
 
+  /// Si posé, [loadConfig] attend sa résolution (réseau lent) avant de répondre.
+  Completer<void>? configGate;
+
+  /// Si posé, [submit] attend sa résolution (réseau lent) avant de répondre.
+  Completer<void>? submitGate;
+
   final List<Submitted> submitted = <Submitted>[];
 
   /// Réponses successives de [submit] ; au-delà, [fallback].
@@ -53,6 +61,7 @@ class FakeTrackingGateway implements TrackingGateway {
   @override
   Future<TrackingConfig> loadConfig() async {
     configReads++;
+    await configGate?.future;
     if (configError != null) throw configError!;
     return config;
   }
@@ -72,6 +81,7 @@ class FakeTrackingGateway implements TrackingGateway {
     );
     submitted.add(seen);
     onSubmit?.call(seen);
+    await submitGate?.future;
     return script.isEmpty ? fallback : script.removeAt(0);
   }
 }
@@ -92,6 +102,9 @@ class FakeLocationReader implements LocationReader {
   int reads = 0;
   int requests = 0;
 
+  /// Si posé, [read] attend sa résolution (GPS lent) avant de répondre.
+  Completer<void>? readGate;
+
   @override
   Future<LocationAccess> checkAccess() async => access;
 
@@ -105,6 +118,7 @@ class FakeLocationReader implements LocationReader {
   @override
   Future<LocationFix> read({required Duration timeLimit}) async {
     reads++;
+    await readGate?.future;
     if (readError != null) throw readError!;
     return LocationFix(latitude: 12.5 + reads / 1000, longitude: -16.2, measuredAt: measuredAt);
   }

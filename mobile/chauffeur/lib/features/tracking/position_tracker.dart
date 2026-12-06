@@ -92,7 +92,8 @@ class PositionTracker {
   String? _purgedFor;
   bool _revoked = false;
   bool _askedAccess = false;
-  bool _running = false;
+  bool _measuring = false;
+  bool _networking = false;
   DateTime? _lastMeasureAt;
   DateTime? _lastRecordedAt;
   DateTime? _configNotBefore;
@@ -106,19 +107,25 @@ class PositionTracker {
   /// Dernière configuration lue, `null` tant qu'aucune lecture n'a abouti.
   TrackingConfig? get config => _config;
 
-  /// Un pas : relit la configuration si c'est le moment, mesure si c'est le moment,
-  /// puis envoie les lots en attente. Ne lève jamais : une panne de la base locale, du
+  /// Un pas : mesure si c'est le moment, puis relit la configuration si c'est le moment
+  /// et envoie les lots en attente. Ne lève jamais : une panne de la base locale, du
   /// réseau ou du socle laisse les points où ils sont, le pas suivant reprend.
+  ///
+  /// Deux protections indépendantes : la mesure ne tient que le temps de la mesure, le
+  /// réseau (lecture de configuration et envoi) tient le temps de l'appel. Un envoi lent
+  /// continue donc sans empêcher les mesures suivantes, et n'est jamais doublé.
   Future<void> tick() async {
-    if (_running) return;
-    _running = true;
+    if (_measuring) return;
+    _measuring = true;
+    String? userId;
     try {
-      await _step();
+      userId = await _step();
     } on Object {
       // Rien n'est perdu : les points déjà gardés restent dans la file.
     } finally {
-      _running = false;
+      _measuring = false;
     }
+    if (userId != null) await _network(userId);
   }
 
   /// Retour du réseau : les attentes croissantes sont levées, le prochain pas renvoie.
@@ -128,7 +135,9 @@ class PositionTracker {
     if (_config == null) _configNotBefore = null;
   }
 
-  Future<void> _step() async {
+  /// Purge, puis mesure. Rend le chauffeur pour qui le réseau peut travailler ensuite,
+  /// `null` s'il n'y a rien à envoyer à ce pas (pas de session, tablette révoquée).
+  Future<String?> _step() async {
     final TrackingInputs input = _inputs();
     // Âge maximal : à chaque pas, tous comptes, avec ou sans session, même révoquée.
     await _store.removeOlderThan(_now().toUtc().subtract(maxAge));
@@ -141,19 +150,55 @@ class PositionTracker {
     }
     if (userId == null) {
       _status = TrackingStatus.noSession;
-      return;
+      return null;
     }
     if (_revoked) {
       _status = TrackingStatus.tabletRevoked;
-      return;
+      return null;
     }
-    if (_configDue()) await _readConfig();
+    // Sans cadence connue, la mesure attend la configuration ; avec une cadence connue,
+    // la relecture se fait côté réseau, sans retarder la mesure.
+    if (_config?.intervals == null && _configDue()) await _readConfigAlone();
     if (_revoked) {
       _status = TrackingStatus.tabletRevoked;
-      return;
+      return null;
     }
-    await _measure(input, userId);
-    await _send(userId);
+    // L'attente a pu durer : les entrées sont relues, celles du début du pas sont périmées.
+    final TrackingInputs fresh = _inputs();
+    if (fresh.userId != userId) return null;
+    await _measure(fresh, userId);
+    return userId;
+  }
+
+  /// Lecture de la configuration (si c'est le moment) puis envoi des lots, au plus un
+  /// travail réseau à la fois.
+  Future<void> _network(String userId) async {
+    if (_networking) return;
+    _networking = true;
+    try {
+      if (_configDue()) await _readConfig();
+      if (_revoked) {
+        _status = TrackingStatus.tabletRevoked;
+        return;
+      }
+      await _send(userId);
+    } on Object {
+      // Rien n'est perdu : les points déjà gardés restent dans la file.
+    } finally {
+      _networking = false;
+    }
+  }
+
+  /// Lecture de la configuration seule, sous la protection du réseau ; sans effet si un
+  /// travail réseau est déjà en cours.
+  Future<void> _readConfigAlone() async {
+    if (_networking) return;
+    _networking = true;
+    try {
+      await _readConfig();
+    } finally {
+      _networking = false;
+    }
   }
 
   void _resetFor(String? userId) {
@@ -175,11 +220,16 @@ class PositionTracker {
   }
 
   Future<void> _readConfig() async {
+    final String? owner = _userId;
     try {
-      _config = await _gateway.loadConfig();
+      final TrackingConfig loaded = await _gateway.loadConfig();
+      // Le chauffeur a changé pendant l'attente : la réponse n'est pas pour le nouveau.
+      if (_userId != owner) return;
+      _config = loaded;
       _configFailures = 0;
       _configNotBefore = _now().add(configRefreshInterval);
     } on Object catch (error) {
+      if (_userId != owner) return;
       if (error is ApiProblem && _isRevocation(error.code)) {
         _revoked = true;
         return;
@@ -227,6 +277,8 @@ class PositionTracker {
       _status = TrackingStatus.locationDenied;
       return;
     }
+    // Les attentes ci-dessus ont pu durer : plus de lecture si le service est fermé ou le compte changé.
+    if (!_sameService(userId, shiftId)) return;
     final LocationFix fix;
     try {
       fix = await _location.read(timeLimit: positionTimeLimit);
@@ -236,6 +288,8 @@ class PositionTracker {
           : TrackingStatus.locationUnavailable;
       return;
     }
+    // Le service a pu se fermer pendant la lecture : aucun point n'est gardé hors service ouvert.
+    if (!_sameService(userId, shiftId)) return;
     // Heure de la mesure : à la milliseconde, strictement croissante (un point par `recordedAt`).
     // Heure de la mesure GPS si le lecteur la donne (jamais dans le futur), sinon l'horloge.
     final int nowMs = _now().millisecondsSinceEpoch;
@@ -254,6 +308,12 @@ class PositionTracker {
       ),
     );
     _status = TrackingStatus.measuring;
+  }
+
+  /// Vrai si les entrées actuelles sont encore celles de la mesure : même chauffeur, même service ouvert.
+  bool _sameService(String userId, String shiftId) {
+    final TrackingInputs current = _inputs();
+    return current.userId == userId && current.shiftId == shiftId;
   }
 
   Future<void> _send(String userId) async {

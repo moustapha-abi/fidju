@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chauffeur/features/tracking/position_tracker.dart';
 import 'package:chauffeur/features/tracking/tracking_models.dart';
 import 'package:fidju_shared/fidju_shared.dart';
@@ -556,6 +558,113 @@ void main() {
       await h.advance(const Duration(seconds: 15));
       expect(h.memory.rows, hasLength(1));
       expect(h.tracker.status, TrackingStatus.measuring);
+    });
+  });
+
+  group('service revérifié après les attentes', () {
+    test('service fermé pendant la lecture de la configuration : aucune lecture GPS', () async {
+      final TrackerHarness h = TrackerHarness(config: const TrackingConfig());
+      h.gateway.config = const TrackingConfig(intervals: testIntervals, maxBatchSize: 100);
+      h.gateway.configGate = Completer<void>();
+
+      final Future<void> step = h.tracker.tick();
+      await pumpEventQueue();
+      expect(h.gateway.configReads, 1);
+
+      // Le cœur accepte la fermeture pendant l'attente.
+      h.input = closedShift;
+      h.gateway.configGate!.complete();
+      await step;
+
+      expect(h.location.reads, 0);
+      expect(h.location.requests, 0);
+      expect(h.memory.rows, isEmpty);
+    });
+
+    test('service fermé pendant la lecture GPS : aucun point conservé', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.location.readGate = Completer<void>();
+
+      final Future<void> step = h.tracker.tick();
+      await pumpEventQueue();
+      expect(h.location.reads, 1);
+
+      h.input = closedShift;
+      h.location.readGate!.complete();
+      await step;
+
+      expect(h.memory.rows, isEmpty);
+      expect(h.gateway.submitted, isEmpty);
+    });
+
+    test('déconnexion ou changement de compte pendant la lecture GPS : aucun point conservé', () async {
+      for (final TrackingInputs after in <TrackingInputs>[
+        const TrackingInputs(),
+        const TrackingInputs(userId: 'chauffeur-2', shiftId: demoShiftId),
+        const TrackingInputs(userId: demoUser, shiftId: '99999999-2222-4333-8444-555555555555'),
+      ]) {
+        final TrackerHarness h = TrackerHarness();
+        h.location.readGate = Completer<void>();
+
+        final Future<void> step = h.tracker.tick();
+        await pumpEventQueue();
+        expect(h.location.reads, 1);
+
+        h.input = after;
+        h.location.readGate!.complete();
+        await step;
+
+        expect(h.memory.rows, isEmpty, reason: 'entrées après : ${after.userId} / ${after.shiftId}');
+      }
+    });
+  });
+
+  group('mesures et réseau indépendants', () {
+    test('un envoi bloqué n\'empêche pas les mesures à la cadence en course, sans envoi concurrent', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.input = const TrackingInputs(userId: demoUser, shiftId: demoShiftId, onRide: true);
+      h.gateway.submitGate = Completer<void>();
+
+      final Future<void> first = h.tracker.tick();
+      await pumpEventQueue();
+      expect(h.location.reads, 1);
+      expect(h.gateway.submitted, hasLength(1));
+
+      for (int i = 0; i < 3; i++) {
+        h.now = h.now.add(const Duration(seconds: 5));
+        await h.tracker.tick();
+      }
+
+      expect(h.location.reads, 4, reason: 'une mesure toutes les 5 s malgré l\'envoi en cours');
+      expect(h.memory.rows, hasLength(4));
+      expect(h.gateway.submitted, hasLength(1), reason: 'pas de second envoi pendant le premier');
+
+      h.gateway.submitGate!.complete();
+      await first;
+
+      // Le même envoi reprend ensuite ce qui s'est accumulé pendant l'attente.
+      expect(h.gateway.submitted.map((Submitted s) => s.size), <int>[1, 3]);
+      expect(h.memory.rows, isEmpty);
+    });
+
+    test('une lecture de configuration lente ne retarde pas la mesure quand la cadence est connue', () async {
+      final TrackerHarness h = TrackerHarness();
+      await h.advance(Duration.zero);
+      expect(h.location.reads, 1);
+      h.gateway.configGate = Completer<void>();
+
+      h.now = h.now.add(TrackerHarness.refresh);
+      final Future<void> slow = h.tracker.tick();
+      await pumpEventQueue();
+      expect(h.location.reads, 2);
+
+      h.now = h.now.add(const Duration(seconds: 15));
+      await h.tracker.tick();
+      expect(h.location.reads, 3);
+      expect(h.gateway.configReads, 2, reason: 'une seule lecture de configuration à la fois');
+
+      h.gateway.configGate!.complete();
+      await slow;
     });
   });
 }
