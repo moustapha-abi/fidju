@@ -88,6 +88,14 @@ class ApiOperation {
     path: '/api/v1/rides/{rideId}/start',
   );
 
+  /// `EN_COURSE` vers `TERMINEE` (ou `PAYEE` si le montant dû est nul), chauffeur
+  /// attribué. Porte `Idempotency-Key`.
+  static const ApiOperation completeRide = ApiOperation(
+    operationId: 'completeRide',
+    method: 'POST',
+    path: '/api/v1/rides/{rideId}/complete',
+  );
+
   /// Prise de service du chauffeur (L1-DRV-01). Porte `Idempotency-Key` ; le
   /// véhicule n'est pas dans le corps, il est déduit du jeton de la tablette.
   static const ApiOperation openShift = ApiOperation(
@@ -146,6 +154,7 @@ class ApiOperation {
     getRide,
     markRideArrived,
     startRide,
+    completeRide,
     openShift,
     getCurrentShift,
     getTabletReportingConfig,
