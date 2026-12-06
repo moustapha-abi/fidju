@@ -253,13 +253,17 @@ class HailedView extends ConsumerWidget {
     final bool queuedDropoff = state.dropoffStep == DropoffStep.queued;
     final String? dropoffLabel = ride.dropoffLabel ?? (queuedDropoff ? state.chosen?.name : null);
     final DateTime? startedAt = state.startedAt;
+    final bool showStatusMessage =
+        dropoffRequired || queuedDropoff || state.dropoffStep == DropoffStep.refused;
     return scaffold(
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           pill,
           const SizedBox(height: FidjuSpacing.lg),
-          if (startedAt != null) ...<Widget>[
+          // Masquée quand un message d'état occupe la place : le geste et le montant
+          // restent visibles sans défiler.
+          if (startedAt != null && !showStatusMessage) ...<Widget>[
             HailedMessage(ok: true, text: l10n.hailedStarted(DakarTime.formatTime(startedAt))),
             const SizedBox(height: FidjuSpacing.md),
           ],

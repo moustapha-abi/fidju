@@ -327,6 +327,8 @@ class HailedOutlineButton extends StatelessWidget {
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.button)),
         ),
       ),
+      // Libellé aligné au début quand une icône le précède : l'icône reste collée à
+      // son texte, même quand il passe sur deux lignes.
       child: Row(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
@@ -335,7 +337,13 @@ class HailedOutlineButton extends StatelessWidget {
             ExcludeSemantics(child: Icon(icon, size: 24)),
             const SizedBox(width: FidjuSpacing.sm),
           ],
-          Flexible(child: Text(label, textAlign: TextAlign.center, style: textStyle)),
+          Flexible(
+            child: Text(
+              label,
+              textAlign: icon != null ? TextAlign.start : TextAlign.center,
+              style: textStyle,
+            ),
+          ),
         ],
       ),
     );

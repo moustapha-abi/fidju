@@ -635,9 +635,15 @@ Widget _available(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
-                        l10n.serviceAvailableTitle,
-                        style: text.displayLarge!.copyWith(color: FidjuColors.white, fontSize: 40),
+                      // Le titre se réduit plutôt que de se couper (texte agrandi).
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          l10n.serviceAvailableTitle,
+                          maxLines: 1,
+                          style: text.displayLarge!.copyWith(color: FidjuColors.white, fontSize: 40),
+                        ),
                       ),
                       Text(
                         l10n.serviceAvailableWaiting,

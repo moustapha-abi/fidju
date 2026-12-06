@@ -1079,7 +1079,7 @@
   "@hailedCreating": {
     "description": "Attente pendant l’envoi de la création de la course hélée au serveur."
   },
-  "hailedStatusActive": "En course · hélée",
+  "hailedStatusActive": "En course · hélée",
   "@hailedStatusActive": {
     "description": "Pastille de statut de la course hélée confirmée par le serveur (EN_COURSE)."
   },
@@ -1087,7 +1087,7 @@
   "@hailedStatusQueued": {
     "description": "Pastille de la course hélée pas encore confirmée par le serveur : jamais « En course »."
   },
-  "hailedStarted": "Course hélée démarrée à {time}",
+  "hailedStarted": "Course hélée démarrée à {time}",
   "@hailedStarted": {
     "description": "Ligne de confirmation, affichée seulement quand le serveur a confirmé la course. L’heure est celle du geste sur le téléphone, à Dakar.",
     "placeholders": {
@@ -1124,7 +1124,7 @@
   "@hailedDropoffPickerTitle": {
     "description": "Titre de l’écran de choix de la destination."
   },
-  "hailedDropoffPickerHint": "Facultatif : sans effet sur le prix.",
+  "hailedDropoffPickerHint": "Facultatif : sans effet sur le prix.",
   "@hailedDropoffPickerHint": {
     "description": "Sous-titre de l’écran de choix de la destination."
   },
@@ -1161,7 +1161,7 @@
   "@hailedDropoffRefusedTitle": {
     "description": "Titre quand le serveur refuse la destination ou que son état est incertain."
   },
-  "hailedDropoffRequired": "Le serveur demande la destination pour terminer une course hélée. Ajoutez-la, puis touchez « Terminer la course ».",
+  "hailedDropoffRequired": "Le serveur demande la destination pour terminer une course hélée. Ajoutez-la, puis touchez « Terminer la course ».",
   "@hailedDropoffRequired": {
     "description": "Refus 422 DROPOFF_REQUIRED du serveur à la fin d’une course hélée sans destination, rendu tel quel (arbitrage ouvert, issue #151)."
   },
@@ -1197,11 +1197,11 @@
   "@hailedQueuedTitle": {
     "description": "Titre quand la création est gardée sur le téléphone faute de réseau : la course n’est pas confirmée."
   },
-  "hailedQueuedText": "Pas de réseau : le serveur n’a pas encore confirmé la course. Elle sera envoyée au retour du réseau, et le prix sera celui que le serveur donnera.",
+  "hailedQueuedText": "Pas de réseau : le serveur n’a pas encore confirmé la course. Elle sera envoyée au retour du réseau, et le prix sera celui que le serveur donnera.",
   "@hailedQueuedText": {
     "description": "Texte de la création en file."
   },
-  "hailedQueuedFinish": "« Terminer la course » sera possible dès que le serveur aura confirmé la course.",
+  "hailedQueuedFinish": "« Terminer la course » sera possible dès que le serveur aura confirmé la course.",
   "@hailedQueuedFinish": {
     "description": "Consigne : la fin de course a besoin de l’identifiant donné par le serveur."
   },
@@ -1209,7 +1209,7 @@
   "@hailedUncertainTitle": {
     "description": "Titre quand la réponse du serveur est illisible : la course a peut-être été créée."
   },
-  "hailedUncertainText": "Impossible de confirmer le démarrage : la course a peut-être été créée. Si c’est le cas, le serveur refusera d’en démarrer une autre. Prévenez le gestionnaire de flotte au besoin.",
+  "hailedUncertainText": "Impossible de confirmer le démarrage : la course a peut-être été créée. Si c’est le cas, le serveur refusera d’en démarrer une autre. Prévenez le gestionnaire de flotte au besoin.",
   "@hailedUncertainText": {
     "description": "Texte de l’état incertain."
   },
@@ -1245,15 +1245,15 @@
   "@hailedFailureNotFound": {
     "description": "404."
   },
-  "hailedFailureRefused": "Le serveur a refusé cette demande. Réessayez ; sinon prévenez le gestionnaire de flotte.",
+  "hailedFailureRefused": "Le serveur a refusé cette demande. Réessayez ; sinon prévenez le gestionnaire de flotte.",
   "@hailedFailureRefused": {
     "description": "Autre refus du serveur (422, code inconnu)."
   },
-  "hailedFailureNetwork": "Pas de réseau : les repères ne peuvent pas être lus. La destination pourra être ajoutée plus tard.",
+  "hailedFailureNetwork": "Pas de réseau : les repères ne peuvent pas être lus. La destination pourra être ajoutée plus tard.",
   "@hailedFailureNetwork": {
     "description": "Lecture des repères sans réponse."
   },
-  "hailedFailureUnexpected": "Impossible de confirmer la destination : elle a peut-être été enregistrée. Touchez « Ajouter la destination » pour la refaire.",
+  "hailedFailureUnexpected": "Impossible de confirmer la destination : elle a peut-être été enregistrée. Touchez « Ajouter la destination » pour la refaire.",
   "@hailedFailureUnexpected": {
     "description": "Réponse illisible ou erreur interne."
   },
