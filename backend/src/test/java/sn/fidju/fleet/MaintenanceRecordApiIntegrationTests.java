@@ -199,7 +199,7 @@ class MaintenanceRecordApiIntegrationTests {
         setVehicleStatus(vehicle, "MAINTENANCE");
 
         String body = """
-                {"vehicleId":"%s","maintenancePlanId":"%s","performedAt":"2026-11-09T15:30:00.123456Z",\
+                {"vehicleId":"%s","maintenancePlanId":"%s","performedAt":"2030-11-09T15:30:00.123456Z",\
                 "odometerKm":1510,"description":"Vidange et filtre à huile"}""".formatted(vehicle, plan);
         String created = mvc.perform(post(RECORDS)
                         .header(HttpHeaders.AUTHORIZATION,
@@ -211,7 +211,7 @@ class MaintenanceRecordApiIntegrationTests {
                 .andExpect(jsonPath("$.id").value(matchesPattern(UUID_V7)))
                 .andExpect(jsonPath("$.vehicleId").value(vehicle))
                 .andExpect(jsonPath("$.maintenancePlanId").value(plan))
-                .andExpect(jsonPath("$.performedAt").value("2026-11-09T15:30:00.123Z"))
+                .andExpect(jsonPath("$.performedAt").value("2030-11-09T15:30:00.123Z"))
                 .andExpect(jsonPath("$.odometerKm").value(1_510))
                 .andExpect(jsonPath("$.description").value("Vidange et filtre à huile"))
                 .andExpect(jsonPath("$.recordedBy.userId").value(sub))
@@ -260,25 +260,25 @@ class MaintenanceRecordApiIntegrationTests {
 
         // 9 novembre, 23 h 30 UTC : 9 novembre à Dakar (UTC+0).
         String record = idOf(as("FLEET_MANAGER", postJson("""
-                {"vehicleId":"%s","maintenancePlanId":"%s","performedAt":"2026-11-09T23:30:00Z",\
+                {"vehicleId":"%s","maintenancePlanId":"%s","performedAt":"2030-11-09T23:30:00Z",\
                 "odometerKm":3050,"description":"Vidange"}""".formatted(vehicle, plan)))
                 .andExpect(status().isCreated()));
 
         as("FLEET_MANAGER", get(PLANS + "/" + plan))
                 .andExpect(jsonPath("$.dueOdometerKm").value(6_050))
-                .andExpect(jsonPath("$.dueDate").value("2027-02-07"))
+                .andExpect(jsonPath("$.dueDate").value("2031-02-07"))
                 .andExpect(jsonPath("$.remainingKm").value(3_000))
                 .andExpect(jsonPath("$.dueStatus").value(not("COMPLETED")))
                 .andExpect(jsonPath("$.lastMaintenanceRecordId").value(record));
 
         // Un plan périodique accepte l'entretien suivant.
         String next = idOf(as("FLEET_MANAGER", postJson("""
-                {"vehicleId":"%s","maintenancePlanId":"%s","performedAt":"2027-01-20T08:00:00Z",\
+                {"vehicleId":"%s","maintenancePlanId":"%s","performedAt":"2031-01-20T08:00:00Z",\
                 "odometerKm":6000,"description":"Vidange"}""".formatted(vehicle, plan)))
                 .andExpect(status().isCreated()));
         as("FLEET_MANAGER", get(PLANS + "/" + plan))
                 .andExpect(jsonPath("$.dueOdometerKm").value(9_000))
-                .andExpect(jsonPath("$.dueDate").value("2027-04-20"))
+                .andExpect(jsonPath("$.dueDate").value("2031-04-20"))
                 .andExpect(jsonPath("$.lastMaintenanceRecordId").value(next));
     }
 
@@ -338,7 +338,7 @@ class MaintenanceRecordApiIntegrationTests {
         String vehicle = createVehicle("ZG-001", 1_000);
         as("FLEET_MANAGER", post(VEHICLES + "/" + vehicle + "/odometer-readings")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"odometerKm\":1500,\"recordedAt\":\"2026-11-08T10:00:00Z\"}"))
+                        .content("{\"odometerKm\":1500,\"recordedAt\":\"2030-11-08T10:00:00Z\"}"))
                 .andExpect(status().isCreated());
 
         expectProblem(as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_499, "Vidange"))),
@@ -351,7 +351,7 @@ class MaintenanceRecordApiIntegrationTests {
                 .andExpect(jsonPath("$.items[0].source").value("MAINTENANCE"))
                 .andExpect(jsonPath("$.items[0].maintenanceRecordId").value(record))
                 .andExpect(jsonPath("$.items[0].odometerKm").value(1_520))
-                .andExpect(jsonPath("$.items[0].recordedAt").value("2026-11-09T10:00:00Z"))
+                .andExpect(jsonPath("$.items[0].recordedAt").value("2030-11-09T10:00:00Z"))
                 .andExpect(jsonPath("$.items[0].status").value("VALID"));
     }
 
@@ -609,11 +609,15 @@ class MaintenanceRecordApiIntegrationTests {
         return post(RECORDS).contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
-    /** Corps {@code MaintenanceRecordCreate} ; la description est insérée telle quelle dans le JSON. */
+    /**
+     * Corps {@code MaintenanceRecordCreate} ; la description est insérée telle quelle dans le JSON. Les entretiens sont
+     * datés après la création du véhicule (relevé initial à l'heure de création, issue #123) : un relevé daté avant
+     * celui-ci passerait avant lui dans l'historique, et le dernier relevé valide serait le relevé initial.
+     */
     private static String recordJson(String vehicleId, String planId, long odometerKm, String description) {
         return "{\"vehicleId\":\"" + vehicleId + "\""
                 + (planId == null ? "" : ",\"maintenancePlanId\":\"" + planId + "\"")
-                + ",\"performedAt\":\"2026-11-09T10:00:00Z\",\"odometerKm\":" + odometerKm
+                + ",\"performedAt\":\"2030-11-09T10:00:00Z\",\"odometerKm\":" + odometerKm
                 + ",\"description\":\"" + description + "\"}";
     }
 

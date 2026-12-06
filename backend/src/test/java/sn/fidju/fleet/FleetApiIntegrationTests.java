@@ -118,6 +118,9 @@ class FleetApiIntegrationTests {
     @AfterEach
     void closeShifts() {
         shiftGuard.vehiclesInShift.clear();
+        // Chaque véhicule créé par l'API a son relevé initial (issue #123) : il ne doit pas rester après la classe, il
+        // bloquerait la suppression des véhicules des autres classes de test (odometer_readings_vehicle_fk).
+        emptyTables();
     }
 
     // ---------------------------------------------------------------- rôles (x-roles du contrat)

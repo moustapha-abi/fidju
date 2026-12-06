@@ -10,8 +10,8 @@ import org.springframework.stereotype.Component;
  *
  * <p><b>Dernier relevé valide.</b> Le plus récent relevé {@code VALID} du véhicule, dans l'ordre de l'historique (heure
  * de relevé, puis identifiant). {@code vehicles.odometer_km} ({@code Vehicle.odometerKm}) en porte toujours la valeur,
- * recalculée après chaque écriture ({@link #refreshVehicleOdometer}) ; un véhicule sans relevé garde le kilométrage saisi
- * à sa création. Le kilométrage d'un nouveau relevé ne peut pas lui être inférieur ({@code 422 ODOMETER_INVALID}).
+ * recalculée après chaque écriture ({@link #refreshVehicleOdometer}). Le kilométrage saisi à la création d'un véhicule
+ * en est le premier relevé ({@link FleetService#createVehicle}, source {@code MANUAL}). Le kilométrage d'un nouveau relevé ne peut pas lui être inférieur ({@code 422 ODOMETER_INVALID}).
  *
  * <p>Chaque appelant tient le verrou du véhicule ({@code SELECT ... FOR UPDATE}) jusqu'à la fin de sa transaction : les
  * relevés d'un même véhicule s'écrivent l'un après l'autre.

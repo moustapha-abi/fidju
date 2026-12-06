@@ -24,6 +24,10 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 
@@ -35,8 +39,13 @@ import sn.fidju.TestDatabaseConfiguration;
 @Import(TestDatabaseConfiguration.class)
 class FleetServiceIntegrationTests {
 
+    private static final UUID MANAGER = UUID.fromString("5d1f0a8e-0000-4000-8000-0000000000b1");
+
     @Autowired
     private FleetService fleet;
+
+    @Autowired
+    private OdometerReadingService readings;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -60,9 +69,21 @@ class FleetServiceIntegrationTests {
         jdbc.update("DELETE FROM fidju.vehicles");
     }
 
+    /** Le compte qui crée un véhicule signe son relevé initial : jeton du gestionnaire de flotte. */
+    @BeforeEach
+    void signedInAsFleetManager() {
+        Jwt jwt = Jwt.withTokenValue("token").header("alg", "none").subject(MANAGER.toString()).build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority("ROLE_FLEET_MANAGER"))));
+    }
+
     @AfterEach
     void closeShifts() {
         shiftGuard.vehiclesInShift.clear();
+        SecurityContextHolder.clearContext();
+        // Les relevés initiaux (issue #123) ne doivent pas rester après la classe : ils bloqueraient la suppression des
+        // véhicules des autres classes de test (odometer_readings_vehicle_fk).
+        emptyTables();
     }
 
     @Test
@@ -106,6 +127,52 @@ class FleetServiceIntegrationTests {
                 FleetErrorCode.TABLET_IMEI_ALREADY_EXISTS);
         assertThat(fleet.listVehicles(null)).hasSize(1);
         assertThat(fleet.listTablets(null)).hasSize(1);
+        // Le refus n'écrit aucun relevé : seul celui du premier véhicule existe.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.odometer_readings", Integer.class)).isEqualTo(1);
+    }
+
+    /** Issue #123 : le kilométrage de départ est le premier relevé valide (MANUAL), écrit avec le véhicule. */
+    @Test
+    void theStartingOdometerIsTheFirstValidReadingOfANewVehicle() {
+        Vehicle created = fleet.createVehicle(new NewVehicle("DK-1234-A", "T1", "Bajaj RE", 3, 1200, null));
+
+        List<OdometerReading> history =
+                readings.listOdometerReadings(created.id(), null, null, null, null).items();
+        assertThat(history).hasSize(1);
+        OdometerReading initial = history.get(0);
+        assertThat(initial.vehicleId()).isEqualTo(created.id());
+        assertThat(initial.odometerKm()).isEqualTo(1200);
+        assertThat(initial.source()).isEqualTo(OdometerReadingSource.MANUAL);
+        assertThat(initial.status()).isEqualTo(OdometerReadingStatus.VALID);
+        assertThat(initial.recordedBy().userId()).isEqualTo(MANAGER);
+        assertThat(initial.recordedBy().role()).isEqualTo("FLEET_MANAGER");
+        assertThat(initial.recordedAt()).isEqualTo(created.createdAt());
+        assertThat(initial.note()).isNull();
+        assertThat(initial.shiftId()).isNull();
+        assertThat(initial.maintenanceRecordId()).isNull();
+        assertThat(initial.correctsReadingId()).isNull();
+        assertThat(initial.invalidation()).isNull();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.odometer_readings WHERE vehicle_id = ? AND order_key = id"
+                                + " AND created_at = recorded_at",
+                        Integer.class, created.id()))
+                .isEqualTo(1);
+        // Le recalcul ne change rien d'autre : la fiche garde le kilométrage saisi, sans plan ni alerte.
+        assertThat(fleet.getVehicle(created.id())).isEqualTo(created);
+        assertThat(fleet.getVehicle(created.id()).odometerKm()).isEqualTo(1200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.maintenance_plans", Integer.class)).isZero();
+    }
+
+    @Test
+    void aVehicleCreatedAtZeroKilometresAlsoGetsItsInitialReading() {
+        Vehicle created = fleet.createVehicle(new NewVehicle("DK-1234-A", null, "Bajaj RE", 3, 0, null));
+
+        assertThat(readings.listOdometerReadings(created.id(), null, null, null, null).items())
+                .singleElement()
+                .satisfies(reading -> {
+                    assertThat(reading.odometerKm()).isZero();
+                    assertThat(reading.status()).isEqualTo(OdometerReadingStatus.VALID);
+                });
     }
 
     @Test
