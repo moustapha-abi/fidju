@@ -657,7 +657,7 @@
       }
     }
   },
-  "trackingVehicle": "Tricycle {fleet} · {plate}",
+  "trackingVehicle": "Tricycle {fleet} · {plate}",
   "@trackingVehicle": {
     "description": "Numéro du tricycle dans la flotte et plaque, sur la carte du chauffeur.",
     "placeholders": {
@@ -669,7 +669,7 @@
       }
     }
   },
-  "trackingVehiclePlate": "Tricycle {plate}",
+  "trackingVehiclePlate": "Tricycle {plate}",
   "@trackingVehiclePlate": {
     "description": "Plaque du tricycle quand son numéro de flotte n'est pas servi.",
     "placeholders": {
@@ -689,6 +689,15 @@
   "trackingCashInstruction": "Payez {amount} en espèces au chauffeur.",
   "@trackingCashInstruction": {
     "description": "Consigne de paiement d'une course en espèces ; {amount} est le montant avec son unité.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingWavePending": "Le paiement Wave n'est pas encore proposé dans l'application. Payez {amount} en espèces au chauffeur.",
+  "@trackingWavePending": {
+    "description": "Course terminée payable par Wave : le paiement Wave depuis l'app n'existe pas encore ; {amount} est le montant avec son unité.",
     "placeholders": {
       "amount": {
         "type": "String"

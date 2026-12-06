@@ -12,7 +12,7 @@ import 'package:passager/features/ride/tracking/ride_tracking.dart';
 import 'package:passager/features/ride/tracking/tracked_ride.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
-import '../order/support.dart' show FakeSession, rideId;
+import '../order/support.dart' show FakeSession, pumpFrames, rideId;
 import '../price/support.dart';
 import 'support.dart';
 
@@ -440,8 +440,12 @@ void main() {
       expect(find.text(fr.priceAmount(formatXofNumber(1500))), findsOneWidget);
       expect(find.text(fr.priceOfferFixed), findsOneWidget);
       expect(find.text('Gare routière'), findsOneWidget);
-      // Wave : aucune consigne en espèces.
-      expect(find.textContaining('en espèces au chauffeur'), findsNothing);
+      // Wave : le paiement n'est pas encore proposé dans l'app, la consigne dit de payer en espèces.
+      expect(
+        find.text(fr.trackingWavePending(fr.priceAmount(formatXofNumber(1500)))),
+        findsOneWidget,
+      );
+      expect(find.byType(StatusBanner), findsNothing);
     });
 
     testWidgets('TERMINEE en espèces : la consigne de paiement', (WidgetTester tester) async {
@@ -647,6 +651,8 @@ void main() {
       await pumpTracking(tester, backend: backend);
 
       expect(find.text(fr.trackingSessionExpired), findsOneWidget);
+      expect(find.text(fr.priceOrderLogin), findsOneWidget);
+      expect(tester.getSize(find.byType(FidjuButton)).height, greaterThanOrEqualTo(48));
       expect(find.text(fr.trackingOffline), findsNothing);
       // La lecture, le renouvellement des jetons, puis un seul nouvel essai.
       final int calls = backend.rideCalls.length;
@@ -665,6 +671,7 @@ void main() {
       await pumpTracking(tester, backend: backend);
 
       expect(find.text(fr.trackingAccountDisabled), findsOneWidget);
+      expect(find.text(fr.trackingBackHome), findsOneWidget);
       expect(find.text(fr.trackingOffline), findsNothing);
       await elapse(tester, pollInterval * 3);
       expect(backend.rideCalls, hasLength(1));

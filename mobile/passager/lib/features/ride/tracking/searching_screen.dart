@@ -4,11 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
+import '../../auth/return_location.dart';
 import '../order/order_controller.dart';
 import '../price/price_providers.dart';
 import '../price/xof_format.dart';
 import 'ride_tracking.dart';
 import 'tracked_ride.dart';
+import 'tracking_route.dart';
 
 /// Suivi de la course, troisième écran du parcours (destination, prix et
 /// paiement, suivi). Il montre l'étape de la course commandée ou retrouvée :
@@ -83,7 +85,11 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> {
                   FidjuSpacing.lg,
                   FidjuSpacing.sm,
                 ),
-                child: _IssueBanner(issue: tracking.issue!),
+                child: _IssueBanner(
+                  issue: tracking.issue!,
+                  onLogin: () => pushLogin(context, returnTo: trackingRoutePath),
+                  onBackHome: backHome,
+                ),
               ),
             Expanded(
               child: Center(
@@ -116,9 +122,13 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> {
 /// Bandeau du problème de la dernière relecture : « Pas de connexion » seulement
 /// sans réseau ; les autres causes ont leur propre message.
 class _IssueBanner extends StatelessWidget {
-  const _IssueBanner({required this.issue});
+  const _IssueBanner({required this.issue, required this.onLogin, required this.onBackHome});
 
   final TrackingIssue issue;
+
+  /// Ouvre la connexion, qui ramène au suivi.
+  final VoidCallback onLogin;
+  final VoidCallback onBackHome;
 
   @override
   Widget build(BuildContext context) {
@@ -133,15 +143,40 @@ class _IssueBanner extends StatelessWidget {
         message: l10n.trackingUnavailable,
         variant: StatusBannerVariant.warning,
       ),
-      TrackingIssue.sessionExpired => StatusBanner(
+      TrackingIssue.sessionExpired => Column(
         key: const ValueKey<String>('tracking-session-expired'),
-        message: l10n.trackingSessionExpired,
-        variant: StatusBannerVariant.error,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          StatusBanner(
+            message: l10n.trackingSessionExpired,
+            variant: StatusBannerVariant.warning,
+          ),
+          const SizedBox(height: FidjuSpacing.sm),
+          FidjuButton(
+            label: l10n.priceOrderLogin,
+            icon: Icons.login,
+            onPressed: onLogin,
+          ),
+        ],
       ),
-      TrackingIssue.accountDisabled => StatusBanner(
+      TrackingIssue.accountDisabled => Column(
         key: const ValueKey<String>('tracking-account-disabled'),
-        message: l10n.trackingAccountDisabled,
-        variant: StatusBannerVariant.error,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          StatusBanner(
+            message: l10n.trackingAccountDisabled,
+            variant: StatusBannerVariant.error,
+          ),
+          const SizedBox(height: FidjuSpacing.sm),
+          FidjuButton(
+            label: l10n.trackingBackHome,
+            icon: Icons.home_outlined,
+            variant: FidjuButtonVariant.secondary,
+            onPressed: onBackHome,
+          ),
+        ],
       ),
       TrackingIssue.notFound => const SizedBox.shrink(),
     };
@@ -309,7 +344,11 @@ class _Summary extends StatelessWidget {
               // Sans nom d'arrivée, pas de drapeau : il désignerait une arrivée absente.
               ExcludeSemantics(
                 child: Icon(
-                  ride.destinationName != null ? Icons.flag_outlined : Icons.payments_outlined,
+                  ride.destinationName != null
+                      ? Icons.flag_outlined
+                      : (ride.paymentMethod == PassengerPaymentMethod.wave
+                            ? Icons.smartphone_outlined
+                            : Icons.payments_outlined),
                 ),
               ),
               const SizedBox(width: FidjuSpacing.md),
@@ -699,13 +738,13 @@ class _Completed extends StatelessWidget {
             ),
           ),
         ),
-        if (ride.paymentMethod == PassengerPaymentMethod.cash) ...<Widget>[
-          const SizedBox(height: FidjuSpacing.lg),
-          StatusBanner(
-            message: l10n.trackingCashInstruction(amount),
-            variant: StatusBannerVariant.warning,
-          ),
-        ],
+        const SizedBox(height: FidjuSpacing.lg),
+        _PaymentNote(
+          message: ride.paymentMethod == PassengerPaymentMethod.cash
+              ? l10n.trackingCashInstruction(amount)
+              : l10n.trackingWavePending(amount),
+          text: text,
+        ),
         const SizedBox(height: FidjuSpacing.xxl),
         FidjuButton(
           label: l10n.trackingBackHome,
@@ -716,6 +755,38 @@ class _Completed extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Consigne de paiement à la fin de la course : encart neutre, comme le rappel
+/// de la course (ni alerte ni avertissement).
+class _PaymentNote extends StatelessWidget {
+  const _PaymentNote({required this.message, required this.text});
+
+  final String message;
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    liveRegion: true,
+    child: DecoratedBox(
+      key: const ValueKey<String>('tracking-payment-note'),
+      decoration: BoxDecoration(
+        color: FidjuColors.gray50,
+        borderRadius: BorderRadius.circular(FidjuRadii.card),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(FidjuSpacing.md),
+        child: Row(
+          children: <Widget>[
+            const ExcludeSemantics(child: Icon(Icons.payments_outlined)),
+            const SizedBox(width: FidjuSpacing.md),
+            Expanded(child: Text(message, style: text.labelLarge)),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// `PAYEE` et `ANNULEE` : message de fin et retour à l'accueil.
