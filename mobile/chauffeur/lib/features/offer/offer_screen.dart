@@ -139,7 +139,7 @@ class OfferScreen extends ConsumerWidget {
         if (showExtra)
           _Reason(
             icon: Icons.error_outline,
-            text: failureText!,
+            text: failureText,
             reference: state.traceId,
           ),
         OfferButton(
