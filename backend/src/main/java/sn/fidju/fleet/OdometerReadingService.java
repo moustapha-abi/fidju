@@ -26,7 +26,7 @@ import sn.fidju.shared.IdGenerator;
  * entretien réalisé dont le kilométrage lui est inférieur est refusé ({@code 422 ODOMETER_INVALID}) ; un relevé égal
  * est accepté. Un relevé erroné, notamment trop élevé, ne se rattrape que par une correction.
  *
- * <p>Un relevé ou un entretien daté avant la création du véhicule (son relevé initial) est refusé de même ; une
+ * <p>Un relevé ou un entretien daté avant la création du véhicule (son relevé initial) est refusé ({@code 422 ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION}) ; une
  * correction garde l'heure du relevé visé, elle ne peut donc pas produire un relevé antérieur à la création.
  *
  * <p><b>Correction</b> ({@link #correctOdometerReading}) : seul moyen d'abaisser le kilométrage d'un véhicule. Le

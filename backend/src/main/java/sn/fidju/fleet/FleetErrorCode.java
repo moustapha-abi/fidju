@@ -32,7 +32,13 @@ public enum FleetErrorCode {
      * 422 : kilométrage inférieur au dernier relevé valide du véhicule, ou valeur corrigée hors de l'intervalle des
      * relevés valides voisins.
      */
-    ODOMETER_INVALID(422);
+    ODOMETER_INVALID(422),
+    /**
+     * 422 : relevé saisi ({@code recordOdometerReading}, {@code recordedAt}) ou entretien ({@code recordMaintenance},
+     * {@code performedAt}) daté avant la création du véhicule. Distinct de {@link #ODOMETER_INVALID}, limité au
+     * kilométrage.
+     */
+    ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION(422);
 
     private final int httpStatus;
 

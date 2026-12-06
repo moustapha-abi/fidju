@@ -648,7 +648,7 @@ class OdometerReadingApiIntegrationTests {
 
     /**
      * Décision du 6 décembre 2026 : un relevé daté avant la création du véhicule (donc avant son relevé initial) est
-     * refusé en 422 {@code ODOMETER_INVALID}, avant toute écriture ; daté de l'heure exacte de la création ou après, il
+     * refusé en 422 {@code ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION}, avant toute écriture ; daté de l'heure exacte de la création ou après, il
      * est accepté.
      */
     @Test
@@ -656,7 +656,7 @@ class OdometerReadingApiIntegrationTests {
         // Véhicule d'avant le relevé initial, créé le 1er octobre 2026 à minuit (UTC) : 1 000 km, aucun relevé.
         String beforeCreation = "{\"odometerKm\":1200,\"recordedAt\":\"2026-09-30T23:59:59.999Z\"}";
 
-        expectProblem(as("FLEET_MANAGER", postJson(readings(VEHICLE), beforeCreation)), 422, "ODOMETER_INVALID")
+        expectProblem(as("FLEET_MANAGER", postJson(readings(VEHICLE), beforeCreation)), 422, "ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION")
                 .andExpect(jsonPath("$.detail").value(
                         "La date du relevé est antérieure à l'enregistrement du véhicule dans FIDJU."));
         assertThat(readingCount()).isZero();
@@ -678,7 +678,7 @@ class OdometerReadingApiIntegrationTests {
 
         expectProblem(as("FLEET_MANAGER", postJson(readings(vehicle),
                         "{\"odometerKm\":2100,\"recordedAt\":\"" + createdAt.minusMillis(1) + "\"}")),
-                422, "ODOMETER_INVALID");
+                422, "ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION");
         assertThat(readingCount()).isEqualTo(initialReadings);
         expectVehicleOdometer(vehicle, 2_000);
 

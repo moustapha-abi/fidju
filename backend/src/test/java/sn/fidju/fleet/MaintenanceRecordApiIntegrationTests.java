@@ -345,7 +345,7 @@ class MaintenanceRecordApiIntegrationTests {
 
     /**
      * Décision du 6 décembre 2026 : un entretien daté avant la création du véhicule est refusé en 422
-     * {@code ODOMETER_INVALID}, sans aucune écriture (ni entretien, ni relevé, ni changement du kilométrage) ; daté de
+     * {@code ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION}, sans aucune écriture (ni entretien, ni relevé, ni changement du kilométrage) ; daté de
      * l'heure exacte de la création ou après, il est accepté.
      */
     @Test
@@ -354,7 +354,7 @@ class MaintenanceRecordApiIntegrationTests {
         Integer readingsBefore = jdbc.queryForObject("SELECT count(*) FROM fidju.odometer_readings", Integer.class);
 
         expectProblem(as("FLEET_MANAGER", postJson(recordJsonAt(vehicle, "2026-11-01T07:59:59.999Z", 1_100))),
-                422, "ODOMETER_INVALID")
+                422, "ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION")
                 .andExpect(jsonPath("$.detail").value(
                         "La date du relevé est antérieure à l'enregistrement du véhicule dans FIDJU."));
         assertThat(recordCount()).isZero();

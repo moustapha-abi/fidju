@@ -107,6 +107,7 @@ class FleetProblemHandler {
             case MAINTENANCE_PLAN_NOT_APPLICABLE -> "Plan d'entretien non applicable";
             case ODOMETER_READING_ALREADY_INVALIDATED -> "Relevé déjà invalidé";
             case ODOMETER_INVALID -> "Kilométrage invalide";
+            case ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION -> "Date du relevé antérieure à la création du véhicule";
         };
     }
 
