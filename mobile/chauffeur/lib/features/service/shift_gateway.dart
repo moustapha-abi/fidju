@@ -94,6 +94,10 @@ abstract interface class ShiftTransport {
 
   /// Clé de l'action en attente de [operation] pour l'utilisateur courant.
   Future<String?> pendingKey(ApiOperation operation, {String? path});
+
+  /// Chemin réel de l'action en attente de [operation] dont le chemin satisfait
+  /// [matches], pour l'utilisateur courant ; `null` s'il n'y en a pas.
+  Future<String?> pendingPath(ApiOperation operation, {required bool Function(String path) matches});
 }
 
 /// [ShiftTransport] du socle : client d'API de la session et file locale.
@@ -120,6 +124,10 @@ class OutboxShiftTransport implements ShiftTransport {
   @override
   Future<String?> pendingKey(ApiOperation operation, {String? path}) =>
       outbox.pendingKeyFor(operation, path: path);
+
+  @override
+  Future<String?> pendingPath(ApiOperation operation, {required bool Function(String path) matches}) =>
+      outbox.pendingPathFor(operation, matches: matches);
 }
 
 /// [ShiftTransport] qui lit le socle (client d'API, file locale) à chaque appel
@@ -153,6 +161,10 @@ class ProviderShiftTransport implements ShiftTransport {
   @override
   Future<String?> pendingKey(ApiOperation operation, {String? path}) async =>
       _real.pendingKey(operation, path: path);
+
+  @override
+  Future<String?> pendingPath(ApiOperation operation, {required bool Function(String path) matches}) async =>
+      _real.pendingPath(operation, matches: matches);
 }
 
 /// Codes d'erreur de `openShift` rangés pour l'interface. Un code inconnu de

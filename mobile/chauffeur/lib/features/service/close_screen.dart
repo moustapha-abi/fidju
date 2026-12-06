@@ -144,11 +144,11 @@ typedef _ScaffoldBuilder =
 /// Texte du dernier refus ou échec, d'après le fichier de traduction.
 String closeFailureText(AppLocalizations l10n, CloseState state) => switch (state.failure) {
   CloseFailure.odometerMissing => l10n.serviceFailureOdometerMissing,
-  CloseFailure.odometerInvalid when state.referenceIsLastReading => l10n.closeFailureOdometerInvalidLast(
-    formatKmWithUnit(state.referenceKm ?? 0),
+  CloseFailure.odometerInvalid when state.refusalBoundIsLastReading => l10n.closeFailureOdometerInvalidLast(
+    formatKmWithUnit(state.refusalBoundKm ?? 0),
   ),
   CloseFailure.odometerInvalid => l10n.closeFailureOdometerInvalid(
-    formatKmWithUnit(state.referenceKm ?? 0),
+    formatKmWithUnit(state.refusalBoundKm ?? 0),
   ),
   CloseFailure.rideInProgress => l10n.closeFailureRideInProgress,
   CloseFailure.wavePaymentPending => l10n.closeFailureWavePaymentPending,

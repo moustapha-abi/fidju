@@ -56,6 +56,15 @@ class FakeTransport implements ShiftTransport {
   }
 
   final List<String?> pendingPaths = <String?>[];
+
+  /// Chemin en attente rendu par [pendingPath], par `operationId`.
+  final Map<String, String> pendingRealPaths = <String, String>{};
+
+  @override
+  Future<String?> pendingPath(ApiOperation operation, {required bool Function(String path) matches}) async {
+    final String? path = pendingRealPaths[operation.operationId];
+    return path != null && matches(path) ? path : null;
+  }
 }
 
 Map<String, Object?> shiftJson({String status = 'OPEN', Object? odometer = 12486}) => <String, Object?>{

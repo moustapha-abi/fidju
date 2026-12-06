@@ -200,6 +200,21 @@ void main() {
     });
   });
 
+  group('pendingCloseShiftId', () {
+    test('lit l’identifiant du service dans le chemin de la fermeture en file', () async {
+      transport.pendingRealPaths['closeShift'] = '/api/v1/driver/shifts/$shiftId/close';
+
+      expect(await gateway.pendingCloseShiftId(), shiftId);
+    });
+
+    test('aucune fermeture en file, ou chemin inattendu : null', () async {
+      expect(await gateway.pendingCloseShiftId(), isNull);
+
+      transport.pendingRealPaths['closeShift'] = '/api/v1/driver/shifts/current';
+      expect(await gateway.pendingCloseShiftId(), isNull);
+    });
+  });
+
   group('queuedOutcomes', () {
     test('la réponse de la fermeture (même clé) devient « fermé »', () async {
       final Future<CloseShiftResult> first = gateway.queuedOutcomes('k1', shiftId).first;

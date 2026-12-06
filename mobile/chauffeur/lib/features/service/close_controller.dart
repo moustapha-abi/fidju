@@ -71,6 +71,25 @@ class CloseController extends Notifier<CloseState> {
     _watchQueued(key);
   }
 
+  /// Fermeture du service [shiftId] qui était en file au démarrage alors que le
+  /// cœur ne rend plus aucun service ouvert (`getCurrentShift` : 204) : le renvoi a
+  /// pu aboutir avant la lecture du service. Le récapitulatif du service est relu ;
+  /// s'il est fermé (et c'est bien ce service), même chemin que le succès :
+  /// récapitulatif et fin de session. Sinon, ou sans lecture possible, rien ne change.
+  Future<void> settleQueuedAtStart(String shiftId) async {
+    if (state.phase != ClosePhase.idle || state.queuedAside) return;
+    final ShiftSummary? summary;
+    try {
+      summary = await _gateway.readSummary(shiftId);
+    } on Object {
+      // Coupure ou refus : rien de nouveau, rien n'est affirmé.
+      return;
+    }
+    if (!ref.mounted || state.phase != ClosePhase.idle || state.queuedAside) return;
+    if (summary == null || !summary.closed || summary.shiftId != shiftId) return;
+    _showClosed(summary);
+  }
+
   /// Relit le service quand aucune fermeture n'est en file : si le cœur l'a fermé
   /// (fermeture rejouée pendant le chargement), même chemin que le succès.
   Future<void> _reconcileClosed(Shift shift) async {

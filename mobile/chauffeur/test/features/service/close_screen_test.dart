@@ -110,6 +110,20 @@ void main() {
       expect(find.text(fr.closeOdometerLast('12\u00a0500\u00a0km')), findsNothing);
     });
 
+    testWidgets('relevé refusé, dernier relevé inférieur au début : la borne affichée est le début', (
+      tester,
+    ) async {
+      close.lastKm = 12100;
+      close.answer = (int km) => const CloseRefused(CloseFailure.odometerInvalid);
+      await pumpAvailable(tester);
+      await toOdometer(tester);
+      await tester.pumpAndSettle();
+      await validate(tester, '12200');
+
+      expect(find.text(fr.closeFailureOdometerInvalid('12 486 km')), findsOneWidget);
+      expect(find.text(fr.closeFailureOdometerInvalidLast('12 100 km')), findsNothing);
+    });
+
     testWidgets('« Revenir au service » ramène à « Disponible »', (tester) async {
       await pumpAvailable(tester);
       await toOdometer(tester);
@@ -495,6 +509,73 @@ void main() {
 
       expect(find.text(fr.closeQueuedTitle), findsOneWidget);
       expect(button(fr.serviceCloseShift), findsNothing, reason: 'pas de seconde fermeture en file');
+    });
+  });
+
+  group('fermeture en file, renvoyée avant la lecture du service (redémarrage)', () {
+    Future<void> pumpOffDuty(WidgetTester tester) async {
+      await pumpService(tester, FakeShiftGateway(), close: close, signOut: signOut);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('aucun service ouvert (204) et service fermé au récapitulatif : récapitulatif et fin de session', (
+      tester,
+    ) async {
+      close
+        ..pendingShiftId = demoShift().id
+        ..summary = demoSummary();
+
+      await pumpOffDuty(tester);
+
+      expect(find.text(fr.closeDoneTitle('15:02')), findsOneWidget);
+      expect(signOut.calls, 1);
+    });
+
+    testWidgets('service encore ouvert au récapitulatif : accueil « Hors service », session ouverte', (
+      tester,
+    ) async {
+      close
+        ..pendingShiftId = demoShift().id
+        ..summary = demoOpenSummary();
+
+      await pumpOffDuty(tester);
+
+      expect(find.text(fr.serviceOffDutyTitle), findsOneWidget);
+      expect(signOut.calls, 0);
+    });
+
+    testWidgets('récapitulatif illisible (coupure) : accueil « Hors service », rien n’est affirmé', (
+      tester,
+    ) async {
+      close
+        ..pendingShiftId = demoShift().id
+        ..summaryError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      await pumpOffDuty(tester);
+
+      expect(find.text(fr.serviceOffDutyTitle), findsOneWidget);
+      expect(signOut.calls, 0);
+    });
+
+    testWidgets('récapitulatif d’un autre service : ignoré', (tester) async {
+      close
+        ..pendingShiftId = '99999999-2222-4333-8444-555555555555'
+        ..summary = demoSummary();
+
+      await pumpOffDuty(tester);
+
+      expect(find.text(fr.serviceOffDutyTitle), findsOneWidget);
+      expect(signOut.calls, 0);
+    });
+
+    testWidgets('aucune fermeture en file : le récapitulatif n’est pas relu', (tester) async {
+      close.summary = demoSummary();
+
+      await pumpOffDuty(tester);
+
+      expect(find.text(fr.serviceOffDutyTitle), findsOneWidget);
+      expect(close.summaryReads, 0);
+      expect(signOut.calls, 0);
     });
   });
 

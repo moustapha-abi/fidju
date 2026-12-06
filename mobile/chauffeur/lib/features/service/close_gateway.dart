@@ -124,6 +124,11 @@ abstract interface class CloseGateway {
   /// (enregistrée avant un redémarrage), `null` s'il n'y en a pas.
   Future<String?> pendingCloseKey(String shiftId);
 
+  /// Identifiant du service dont une fermeture est encore en file pour le compte
+  /// courant (lu dans le chemin de l'action), `null` s'il n'y en a pas. Sert à
+  /// suivre la fermeture dès le démarrage, avant de savoir si un service est ouvert.
+  Future<String?> pendingCloseShiftId();
+
   /// Récapitulatif du service (`getShiftSummary`), `null` si la réponse n'a pas la
   /// forme du contrat ou concerne un autre service. Lève [NetworkUnavailable] sans réseau et [ApiProblem] si
   /// le cœur refuse.
@@ -191,6 +196,17 @@ class ApiCloseGateway implements CloseGateway {
   @override
   Future<String?> pendingCloseKey(String shiftId) =>
       _transport.pendingKey(ApiOperation.closeShift, path: closeShiftPath(shiftId));
+
+  @override
+  Future<String?> pendingCloseShiftId() async {
+    final String? path = await _transport.pendingPath(
+      ApiOperation.closeShift,
+      matches: _closePath.hasMatch,
+    );
+    return path == null ? null : _closePath.firstMatch(path)?.group(1);
+  }
+
+  static final RegExp _closePath = RegExp(r'^/api/v1/driver/shifts/([^/]+)/close$');
 
   @override
   Stream<CloseShiftResult> queuedOutcomes(String idempotencyKey, String shiftId) async* {

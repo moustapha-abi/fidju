@@ -58,6 +58,21 @@ class OutboxRepository {
     return null;
   }
 
+  /// Chemin réel de la plus ancienne action en attente de [operation] (même
+  /// méthode) dont le chemin satisfait [matches], pour l'utilisateur courant ;
+  /// `null` s'il n'y en a pas ou sans session. Sert à retrouver le paramètre d'un
+  /// chemin (`/api/v1/driver/shifts/{id}/close`) quand on ne le connaît pas. Les
+  /// actions d'un autre compte et les actions isolées ne sont jamais rendues.
+  Future<String?> pendingPathFor(ApiOperation operation, {required bool Function(String path) matches}) async {
+    final String? userId = await _users.currentUserId();
+    if (userId == null) return null;
+    final List<OutboxEntry> entries = await _store.pendingFor(userId);
+    for (final OutboxEntry entry in entries) {
+      if (entry.method == operation.method && matches(entry.path)) return entry.path;
+    }
+    return null;
+  }
+
   /// Enregistre l'action avec une nouvelle clé d'idempotence, puis tente de
   /// l'envoyer aussitôt. [path] remplace le chemin de [operation] quand celui-ci
   /// a des paramètres (`/api/v1/rides/{id}`).

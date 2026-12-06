@@ -95,6 +95,24 @@ class CloseState {
   /// début du service (repli).
   int? get referenceKm => lastReadingKm ?? startKm;
 
+  /// Borne que le cœur oppose au relevé de fin (`422 ODOMETER_INVALID`) : la plus
+  /// grande des bornes connues, kilométrage de début du service et dernier relevé
+  /// relu. Un dernier relevé inférieur au début ne l'emporte donc jamais.
+  int? get refusalBoundKm {
+    final int? last = lastReadingKm;
+    final int? start = startKm;
+    if (last == null) return start;
+    if (start == null) return last;
+    return last >= start ? last : start;
+  }
+
+  /// Vrai quand la borne du refus est le dernier relevé relu (et non le début).
+  bool get refusalBoundIsLastReading {
+    final int? last = lastReadingKm;
+    final int? start = startKm;
+    return last != null && (start == null || last >= start);
+  }
+
   /// Relevé saisi, `null` si rien n'est saisi.
   int? get odometerKm => odometerDigits.isEmpty ? null : int.tryParse(odometerDigits);
 

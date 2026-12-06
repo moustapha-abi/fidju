@@ -167,6 +167,11 @@ class FakeCloseGateway implements CloseGateway {
   /// Exception levée par [pendingCloseKey] (file illisible).
   Object? pendingError;
 
+  /// Service dont une fermeture est en file au démarrage ; `null` : aucune.
+  /// Rendu par [pendingCloseShiftId].
+  String? pendingShiftId;
+  Object? pendingShiftIdError;
+
   /// Rendu par [readSummary] ; ignoré si [summaryError] est posé.
   ShiftSummary? summary;
 
@@ -222,6 +227,12 @@ class FakeCloseGateway implements CloseGateway {
   Future<String?> pendingCloseKey(String shiftId) async {
     if (pendingError != null) throw pendingError!;
     return pendingKey;
+  }
+
+  @override
+  Future<String?> pendingCloseShiftId() async {
+    if (pendingShiftIdError != null) throw pendingShiftIdError!;
+    return pendingShiftId;
   }
 
   @override

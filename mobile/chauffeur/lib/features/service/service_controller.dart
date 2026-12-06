@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'close_controller.dart';
+import 'close_gateway.dart';
 import 'service_state.dart';
 import 'shift_gateway.dart';
 import 'shift_models.dart';
@@ -66,10 +68,15 @@ class ServiceController extends Notifier<ServiceState> {
   /// plus tôt répondait « pas de service »).
   Future<void> _loadBody() async {
     String? initialKey;
+    String? queuedCloseShiftId;
     try {
       // L'heure d'ouverture s'affiche en heure de Dakar (ADR 0015).
       await DakarTime.ensureInitialized();
       initialKey = await _pendingOpeningKey();
+      // Une fermeture en file est repérée AVANT la lecture du service : si son renvoi
+      // aboutit pendant les lectures, `getCurrentShift` ne rend plus aucun service
+      // et seul ce repérage permet de retrouver le récapitulatif.
+      queuedCloseShiftId = await _pendingCloseShiftId();
       if (!ref.mounted) return;
       if (initialKey != null) {
         _loadWatching = true;
@@ -115,6 +122,12 @@ class ServiceController extends Notifier<ServiceState> {
       );
       if (pendingKey == null) {
         _stopQueuedWatch();
+        final String? closeShiftId = queuedCloseShiftId;
+        if (closeShiftId != null) {
+          // Pas de service ouvert alors qu'une fermeture attendait : le cœur l'a peut-être
+          // déjà acceptée. Le récapitulatif du service tranche (voir le contrôleur).
+          unawaited(ref.read(closeControllerProvider.notifier).settleQueuedAtStart(closeShiftId));
+        }
       } else if (pendingKey != _queuedKey) {
         _watchQueued(pendingKey);
       }
@@ -200,6 +213,16 @@ class ServiceController extends Notifier<ServiceState> {
   Future<String?> _pendingOpeningKey() async {
     try {
       return await _gateway.pendingOpeningKey();
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Service dont une fermeture est encore en file pour le compte courant. Une file
+  /// illisible ne bloque pas l'accueil : `null`.
+  Future<String?> _pendingCloseShiftId() async {
+    try {
+      return await ref.read(closeGatewayProvider).pendingCloseShiftId();
     } on Object {
       return null;
     }

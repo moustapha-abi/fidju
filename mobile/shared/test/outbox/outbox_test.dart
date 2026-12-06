@@ -292,6 +292,41 @@ void main() {
       expect(await h.repository.pendingKeyFor(ApiOperation.closeShift), isNull);
     });
 
+    test('pendingPathFor : chemin réel de la plus ancienne action qui correspond', () async {
+      await h.repository.enqueue(
+        operation: ApiOperation.closeShift,
+        path: '/api/v1/driver/shifts/s-1/close',
+        body: <String, Object?>{},
+      );
+      await h.repository.enqueue(
+        operation: ApiOperation.closeShift,
+        path: '/api/v1/driver/shifts/s-2/close',
+        body: <String, Object?>{},
+      );
+
+      expect(
+        await h.repository.pendingPathFor(ApiOperation.closeShift, matches: (String p) => p.endsWith('/close')),
+        '/api/v1/driver/shifts/s-1/close',
+      );
+      expect(
+        await h.repository.pendingPathFor(ApiOperation.closeShift, matches: (String p) => p.contains('s-2')),
+        '/api/v1/driver/shifts/s-2/close',
+      );
+      expect(
+        await h.repository.pendingPathFor(ApiOperation.closeShift, matches: (String p) => p.contains('s-3')),
+        isNull,
+      );
+
+      h.users.userId = 'chauffeur-b';
+      expect(
+        await h.repository.pendingPathFor(ApiOperation.closeShift, matches: (String p) => true),
+        isNull,
+        reason: 'l’action d’un autre compte n’est jamais rendue',
+      );
+      h.users.userId = null;
+      expect(await h.repository.pendingPathFor(ApiOperation.closeShift, matches: (String p) => true), isNull);
+    });
+
     test('aucune action de cette opération : null', () async {
       await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
 
