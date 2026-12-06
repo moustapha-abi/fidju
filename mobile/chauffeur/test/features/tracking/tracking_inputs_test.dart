@@ -1,4 +1,6 @@
+import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
+import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/service/close_controller.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/close_state.dart';
@@ -14,7 +16,9 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../auth/auth_fakes.dart';
-import '../hailed/hailed_fakes.dart' show hailedRide;
+import '../hailed/hailed_fakes.dart' show FakeHailedGateway, hailedRide;
+import '../payment/cash_fakes.dart' show FakeNetworkStatus;
+import '../ride/ride_fakes.dart' show FakeRideGateway;
 import '../service/service_fakes.dart';
 
 void main() {
@@ -33,6 +37,10 @@ void main() {
     final ProviderContainer c = ProviderContainer(
       overrides: <Override>[
         ...harness.overrides,
+        // Course et course hélée lues par le suivi : ni cœur ni réseau réels.
+        networkStatusProvider.overrideWithValue(FakeNetworkStatus()),
+        rideGatewayProvider.overrideWithValue(FakeRideGateway()),
+        hailedGatewayProvider.overrideWithValue(FakeHailedGateway()),
         driverSignOutProvider.overrideWithValue(FakeSignOut().call),
       ],
     );
