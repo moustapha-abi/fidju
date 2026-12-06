@@ -178,7 +178,14 @@ void main() {
 
       offers
         ..loadError = null
-        ..current = CurrentOffer(offer: demoOffer());
+        // Échéance au-delà du délai d'attente : la proposition est encore ouverte à la relecture.
+        ..current = CurrentOffer(
+          offer: demoOffer(
+            extra: <String, Object?>{
+              'expiresAt': demoNow.add(const Duration(minutes: 5)).toIso8601String(),
+            },
+          ),
+        );
       now = demoNow.add(const Duration(seconds: 31));
       container.read(offerControllerProvider.notifier).tick();
       await settle(tester);
@@ -417,7 +424,14 @@ void main() {
       // Délai écoulé : « Actualiser » devient actif et se touche une fois défilé jusqu'à lui.
       offers
         ..loadError = null
-        ..current = CurrentOffer(offer: demoOffer());
+        // Échéance au-delà du délai d'attente : la proposition est encore ouverte à la relecture.
+        ..current = CurrentOffer(
+          offer: demoOffer(
+            extra: <String, Object?>{
+              'expiresAt': demoNow.add(const Duration(minutes: 5)).toIso8601String(),
+            },
+          ),
+        );
       now = demoNow.add(const Duration(seconds: 31));
       container.read(offerControllerProvider.notifier).tick();
       await settle(tester);
