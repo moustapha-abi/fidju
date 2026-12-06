@@ -596,6 +596,10 @@
   "@rideStatusCompleted": {
     "description": "Pastille de statut de la course TERMINEE ou PAYEE (maquette c_paiement)."
   },
+  "rideStatusPaid": "Payée",
+  "@rideStatusPaid": {
+    "description": "Pastille verte de statut de la course PAYEE (maquette c_paye)."
+  },
   "rideDropoffTitle": "Arrivée",
   "@rideDropoffTitle": {
     "description": "Petit titre au-dessus du lieu d’arrivée de la course en cours."

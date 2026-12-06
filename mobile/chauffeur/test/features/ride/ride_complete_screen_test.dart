@@ -107,10 +107,10 @@ void main() {
       expect(button(fr.rideComplete), findsOneWidget);
     });
 
-    testWidgets('montant à quatre chiffres et texte à 130 % : le bouton reste visible sans défiler', (tester) async {
-      await pumpRide(tester, inProgressGateway(amount: 1500), textScale: 1.3);
+    testWidgets('texte à 130 % : les cartes s’empilent et le bouton reste visible sans défiler', (tester) async {
+      await pumpRide(tester, inProgressGateway(), textScale: 1.3);
 
-      expect(find.text(fr.offerAmountValue(formatXof(1500))), findsOneWidget);
+      expect(find.text(fr.offerAmountValue(formatXof(500))), findsOneWidget);
       expectVisibleWithoutScrolling(tester, button(fr.rideComplete), minHeight: 96);
       expect(tester.takeException(), isNull);
     });
@@ -150,14 +150,15 @@ void main() {
 
     testWidgets('le cœur accepte : « Course terminée » avec le montant dû servi, sans bouton', (tester) async {
       final FakeRideGateway gateway = inProgressGateway()
-        ..answer = (RideAction _) => RideActionDone(completed(amount: 700));
+        ..answer = (RideAction _) => RideActionDone(completed(amount: 500));
       await pumpRide(tester, gateway);
 
       await tester.tap(button(fr.rideComplete));
       await tester.pumpAndSettle();
 
       expect(find.text(fr.rideStatusCompleted), findsOneWidget);
-      expect(find.text(fr.offerAmountValue('700')), findsOneWidget);
+      expect(find.text(fr.offerAmountValue('500')), findsOneWidget);
+      expect(find.text(fr.offerPaymentAfterRide), findsNothing);
       expect(find.text(fr.rideCompletedText), findsOneWidget);
       expect(find.text(fr.rideStatusInProgress), findsNothing);
       // L'encaissement n'est pas dans cette partie : aucun bouton, factice ou non.
@@ -298,11 +299,12 @@ void main() {
 
   group('« Course terminée »', () {
     testWidgets('course TERMINEE : pastille, montant dû du cœur, annonce de l’encaissement, aucun bouton', (tester) async {
-      await pumpRide(tester, FakeRideGateway(ride: completed(amount: 1500)));
+      await pumpRide(tester, FakeRideGateway(ride: completed(amount: 500)));
 
       expect(find.text(fr.rideStatusCompleted), findsOneWidget);
       expect(find.text(fr.offerAmountLabel), findsOneWidget);
-      expect(find.text(fr.offerAmountValue(formatXof(1500))), findsOneWidget);
+      expect(find.text(fr.offerAmountValue(formatXof(500))), findsOneWidget);
+      expect(find.text(fr.offerPaymentAfterRide), findsNothing);
       expect(find.text(fr.rideCompletedText), findsOneWidget);
       expect(find.byType(RideButton), findsNothing);
       expect(find.textContaining('Encaisser'), findsNothing);
@@ -317,14 +319,15 @@ void main() {
         ),
       );
 
-      expect(find.text(fr.rideStatusCompleted), findsOneWidget);
+      expect(find.text(fr.rideStatusPaid), findsOneWidget);
+      expect(find.text(fr.rideStatusCompleted), findsNothing);
       expect(find.text(fr.ridePaidText), findsOneWidget);
       expect(find.text(fr.offerAmountLabel), findsNothing);
       expect(find.byType(RideButton), findsNothing);
     });
 
     testWidgets('texte à 130 % : aucune erreur de mise en page', (tester) async {
-      await pumpRide(tester, FakeRideGateway(ride: completed(amount: 1500)), textScale: 1.3);
+      await pumpRide(tester, FakeRideGateway(ride: completed(amount: 500)), textScale: 1.3);
 
       expect(find.text(fr.rideCompletedText), findsOneWidget);
       expect(tester.takeException(), isNull);

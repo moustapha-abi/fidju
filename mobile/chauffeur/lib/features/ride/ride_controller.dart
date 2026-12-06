@@ -44,8 +44,8 @@ class RideController extends Notifier<RideState> {
 
   /// Ouvre le suivi de la course [rideId] et la lit.
   ///
-  /// Une arrivée ou un départ de cette course encore dans la file du téléphone
-  /// (écran recréé, application relancée) est retrouvé AVANT la lecture : son
+  /// Une action (arrivée, départ ou fin de course) de cette course encore dans la file
+  /// du téléphone (écran recréé, application relancée) est retrouvée AVANT la lecture : son
   /// résultat est suivi par sa clé et les boutons ne sont pas réactivés, la
   /// phase passe à « en file » dès que la course est lue au même statut.
   Future<void> open(String rideId) async {

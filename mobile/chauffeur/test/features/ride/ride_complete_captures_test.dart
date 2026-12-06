@@ -135,7 +135,7 @@ void main() {
   }, skip: !capture);
 
   testWidgets('capture en course texte a 130 %', (tester) async {
-    await pumpRide(tester, inProgressGateway(amount: 1500), boundaryKey: boundary, textScale: 1.3);
+    await pumpRide(tester, inProgressGateway(), boundaryKey: boundary, textScale: 1.3);
     await shoot(tester, '10-en-course-texte-130');
   }, skip: !capture);
 
@@ -150,7 +150,7 @@ void main() {
     await pumpRide(
       tester,
       FakeRideGateway(
-        ride: demoRide(status: RideStatus.completed, revision: 5, amountDueXof: 1500),
+        ride: demoRide(status: RideStatus.completed, revision: 5, amountDueXof: 500),
       ),
       boundaryKey: boundary,
       textScale: 1.3,

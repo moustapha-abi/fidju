@@ -366,16 +366,20 @@ List<Widget> _inProgressCards(BuildContext context, DriverRide ride) {
       ],
     ),
     const SizedBox(height: FidjuSpacing.md),
-    _AmountTiles(ride: ride),
+    _AmountTiles(ride: ride, showAfterRide: true),
   ];
 }
 
 /// Montant dû (tel que servi par le cœur) et mode de paiement, en deux cartes ; elles
-/// s'empilent quand le texte est agrandi ou le montant à quatre chiffres.
+/// s'empilent quand le texte est agrandi. La légende « après la course » n'est portée
+/// que par l'étape « En course » ([showAfterRide]).
 class _AmountTiles extends StatelessWidget {
-  const _AmountTiles({required this.ride});
+  const _AmountTiles({required this.ride, this.showAfterRide = false});
 
   final DriverRide ride;
+
+  /// Légende « après la course » sous le mode de paiement (étape « En course » seulement).
+  final bool showAfterRide;
 
   @override
   Widget build(BuildContext context) {
@@ -388,8 +392,7 @@ class _AmountTiles extends StatelessWidget {
       null => null,
     };
     if (amount == null && payment == null) return const SizedBox.shrink();
-    final bool stacked =
-        MediaQuery.textScalerOf(context).scale(1) > 1.15 || (amount != null && amount >= 1000);
+    final bool stacked = MediaQuery.textScalerOf(context).scale(1) > 1.15;
     final Widget? amountTile = amount == null
         ? null
         : _Tile(label: l10n.offerAmountLabel, value: l10n.offerAmountValue(formatXof(amount)));
@@ -398,7 +401,7 @@ class _AmountTiles extends StatelessWidget {
         : _Tile(
             label: l10n.offerPaymentLabel,
             value: payment,
-            caption: l10n.offerPaymentAfterRide,
+            caption: showAfterRide ? l10n.offerPaymentAfterRide : null,
           );
     if (stacked) {
       return Column(
@@ -469,10 +472,13 @@ class _CompletedBlock extends StatelessWidget {
       children: <Widget>[
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: _StatusPill(label: l10n.rideStatusCompleted, light: true),
+          child: paid
+              ? _StatusPill(label: l10n.rideStatusPaid, paid: true)
+              : _StatusPill(label: l10n.rideStatusCompleted, light: true),
         ),
         const SizedBox(height: FidjuSpacing.lg),
-        // Course déjà payée (montant dû nul) : rien à encaisser, pas de montant à réclamer.
+        // Course PAYEE (montant dû nul, ou encaissement déjà fait) : rien à encaisser,
+        // pas de montant à réclamer.
         if (!paid) ...<Widget>[
           _AmountTiles(ride: ride),
           const SizedBox(height: FidjuSpacing.md),
@@ -501,11 +507,14 @@ class _CompletedBlock extends StatelessWidget {
   }
 }
 
-/// Pastille jaune du statut, avec son point noir (maquette).
+/// Pastille du statut (jaune, blanche ou verte « Payée »), avec son point (maquette).
 class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.label, this.light = false});
+  const _StatusPill({required this.label, this.light = false, this.paid = false});
 
   final String label;
+
+  /// Pastille verte « Payée » (charte, paiement et encaissement).
+  final bool paid;
 
   /// Pastille blanche de « Course terminée » (charte, paiement et encaissement).
   final bool light;
@@ -516,7 +525,11 @@ class _StatusPill extends StatelessWidget {
     container: true,
     child: DecoratedBox(
       decoration: BoxDecoration(
-        color: light ? FidjuColors.white : FidjuColors.yellow,
+        color: paid
+            ? FidjuColors.green
+            : light
+            ? FidjuColors.white
+            : FidjuColors.yellow,
         borderRadius: BorderRadius.circular(FidjuRadii.dialog * 2),
       ),
       child: Padding(
@@ -524,11 +537,14 @@ class _StatusPill extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const ExcludeSemantics(
+            ExcludeSemantics(
               child: SizedBox.square(
                 dimension: 12,
                 child: DecoratedBox(
-                  decoration: BoxDecoration(color: FidjuColors.black, shape: BoxShape.circle),
+                  decoration: BoxDecoration(
+                    color: paid ? FidjuColors.white : FidjuColors.black,
+                    shape: BoxShape.circle,
+                  ),
                 ),
               ),
             ),
@@ -536,7 +552,7 @@ class _StatusPill extends StatelessWidget {
             Flexible(
               child: Text(
                 label,
-                style: FidjuTypography.of(context).labelLarge!.copyWith(color: FidjuColors.black),
+                style: FidjuTypography.of(context).labelLarge!.copyWith(color: paid ? FidjuColors.white : FidjuColors.black),
               ),
             ),
           ],
