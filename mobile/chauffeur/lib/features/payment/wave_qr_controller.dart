@@ -129,10 +129,12 @@ class WaveQrController extends Notifier<WaveQrState> {
     await _readFresh(ride, generation, offline: offline);
   }
 
-  /// Le geste « Le passager a payé par Wave » ne se rend qu'après une lecture réussie de
-  /// la course : la course reçue de l'écran précédent a pu être payée depuis (déclaration
-  /// déjà faite, retour Android, autre appareil). Tant que la lecture n'a pas réussi,
-  /// aucun geste : « Actualiser » seul.
+  /// Le geste « Le passager a payé par Wave » se rend après une lecture réussie de la
+  /// course : la course reçue de l'écran précédent a pu être payée depuis (déclaration
+  /// déjà faite, retour Android, autre appareil). Sans réseau, la course la plus récente
+  /// connue du téléphone tranche (payée : aucun geste ; `TERMINEE` sans paiement en file :
+  /// geste, qui part dans la file locale). Un refus ou une erreur du cœur laisse
+  /// « Actualiser » seul.
   Future<void> _readFresh(DriverRide ride, int generation, {required bool offline}) async {
     WaveQrFailure failure;
     String? traceId;
@@ -144,8 +146,15 @@ class WaveQrController extends Notifier<WaveQrState> {
       if (offline && state.phase == WaveQrPhase.ready) state = state.copyWith(offline: true);
       return;
     } on NetworkUnavailable {
-      failure = WaveQrFailure.network;
+      if (!_current(generation)) return;
+      // Pas de réseau : la file locale doit rester utilisable. La protection contre un
+      // second paiement se rabat sur la course la plus récente connue du téléphone.
+      _settle(_paidElsewhere ?? _latestLocal(ride));
+      if (state.phase == WaveQrPhase.paid) _notifyPaid(ride.id);
+      if (offline && state.phase == WaveQrPhase.ready) state = state.copyWith(offline: true);
+      return;
     } on ApiProblem catch (problem) {
+      // Refus ou erreur du cœur (401, 403, 404, 5xx...) : rien n'est affirmé, pas de geste.
       failure = waveQrFailureFromProblem(problem);
       traceId = problem.traceId;
     } on Object {
@@ -164,6 +173,19 @@ class WaveQrController extends Notifier<WaveQrState> {
       traceId: traceId,
       offline: offline,
     );
+  }
+
+  /// La course la plus récente connue du téléphone, pour [received] reçue à l'ouverture :
+  /// celle de l'écran de la course si elle est payée (`paymentRecorded` après un succès),
+  /// sinon [received].
+  DriverRide _latestLocal(DriverRide received) {
+    try {
+      final DriverRide? local = ref.read(rideControllerProvider).ride;
+      if (local != null && local.id == received.id && local.status == RideStatus.paid) return local;
+    } on Object {
+      // Écran de la course indisponible : la course reçue fait foi.
+    }
+    return received;
   }
 
   /// Le cœur a enregistré le paiement de la course (ou la dit déjà payée) : l'écran de la

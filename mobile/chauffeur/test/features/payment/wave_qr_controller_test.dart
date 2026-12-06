@@ -101,7 +101,13 @@ void main() {
     });
 
     test('sans réseau à l’ouverture : prête, avec l’indication hors réseau ; elle se retire au retour', () async {
-      await openWith(completedRide(), online: false);
+      // La lecture de la course échoue vraiment : la course reçue fait foi, hors réseau.
+      await openWith(
+        completedRide(),
+        fakeRides: FakeRideGateway(ride: completedRide())
+          ..loadError = const NetworkUnavailable(NetworkFailure.unreachable),
+        online: false,
+      );
 
       expect(state().phase, WaveQrPhase.ready);
       expect(state().offline, isTrue);
@@ -620,13 +626,14 @@ void main() {
       expect(container.read(rideControllerProvider).ride!.status, RideStatus.paid);
     });
 
-    test('ouverture : la lecture de la course échoue, aucun geste tant qu’elle n’a pas réussi', () async {
+    test('ouverture : erreur du cœur à la lecture (503), aucun geste tant qu’elle n’a pas réussi', () async {
       final FakeRideGateway failing = FakeRideGateway(ride: completedRide())
-        ..loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+        ..loadError = const ApiProblem(status: 503, traceId: 'T-9');
       await openWith(completedRide(), fakeRides: failing);
 
       expect(state().phase, WaveQrPhase.notDeclarable);
-      expect(state().readFailure, WaveQrFailure.network);
+      expect(state().readFailure, isNotNull);
+      expect(state().readFailure, isNot(WaveQrFailure.network));
       await controller().declare();
       expect(waveQr.declared, isEmpty);
 
@@ -635,6 +642,56 @@ void main() {
       await controller().refresh();
       expect(state().phase, WaveQrPhase.ready);
       expect(state().readFailure, isNull);
+    });
+
+    test('ouverture : accès refusé par le cœur (403), aucun geste', () async {
+      final FakeRideGateway failing = FakeRideGateway(ride: completedRide())
+        ..loadError = const ApiProblem(status: 403, traceId: 'T-8');
+      await openWith(completedRide(), fakeRides: failing);
+
+      expect(state().phase, WaveQrPhase.notDeclarable);
+      await controller().declare();
+      expect(waveQr.declared, isEmpty);
+    });
+
+    test('ouverture sans réseau, lecture en échec : le geste est rendu et la déclaration part en file', () async {
+      final FakeRideGateway failing = FakeRideGateway(ride: completedRide())
+        ..loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await openWith(completedRide(), fakeRides: failing, fake: queuedGateway(), online: false);
+
+      expect(state().phase, WaveQrPhase.ready);
+      expect(state().offline, isTrue);
+      expect(state().readFailure, isNull);
+      await controller().declare();
+      expect(waveQr.declared, hasLength(1));
+      expect(state().phase, WaveQrPhase.queued);
+    });
+
+    test('ouverture sans réseau, lecture en échec, encaissement espèces en file : aucun geste', () async {
+      final FakeRideGateway failing = FakeRideGateway(ride: completedRide())
+        ..loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await openWith(completedRide(), fakeRides: failing, cash: FakeCashGateway()..pending = 'c1', online: false);
+
+      expect(state().phase, WaveQrPhase.cashQueued);
+      await controller().declare();
+      expect(waveQr.declared, isEmpty);
+    });
+
+    test('ouverture sans réseau, course locale déjà payée (paymentRecorded) : état payé, aucun geste', () async {
+      final DriverRide captured = completedRide();
+      await openWith(captured);
+      await openRideScreen();
+      await controller().declare();
+      expect(waveQr.declared, hasLength(1));
+      expect(container.read(rideControllerProvider).ride!.status, RideStatus.paid);
+
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      network.online = false;
+      await controller().open(captured);
+
+      expect(state().phase, WaveQrPhase.paid);
+      await controller().declare();
+      expect(waveQr.declared, hasLength(1));
     });
 
     test('ouverture : la lecture rend la course payée alors que l’écran précédent la croyait TERMINEE', () async {

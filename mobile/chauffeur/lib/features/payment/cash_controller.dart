@@ -136,10 +136,11 @@ class CashController extends Notifier<CashState> {
     await _readFresh(ride, generation);
   }
 
-  /// Le geste d'encaissement ne se rend qu'après une lecture réussie de la course : la
-  /// course reçue de l'écran précédent a pu être payée depuis (encaissement déjà fait,
-  /// retour Android, autre appareil). Tant que la lecture n'a pas réussi, aucun geste :
-  /// « Actualiser » seul.
+  /// Le geste d'encaissement se rend après une lecture réussie de la course : la course
+  /// reçue de l'écran précédent a pu être payée depuis (encaissement déjà fait, retour
+  /// Android, autre appareil). Sans réseau, la course la plus récente connue du téléphone
+  /// tranche (payée : aucun geste ; `TERMINEE` sans paiement en file : geste, qui part dans
+  /// la file locale). Un refus ou une erreur du cœur laisse « Actualiser » seul.
   Future<void> _readFresh(DriverRide ride, int generation) async {
     CashFailure failure;
     String? traceId;
@@ -150,8 +151,21 @@ class CashController extends Notifier<CashState> {
       if (state.phase == CashPhase.paid) _notifyPaid(ride.id);
       return;
     } on NetworkUnavailable {
-      failure = CashFailure.network;
+      if (!_current(generation)) return;
+      // Pas de réseau : la file locale doit rester utilisable. La protection contre un
+      // second paiement se rabat sur la course la plus récente connue du téléphone.
+      final DriverRide local = _latestLocal(ride);
+      _settle(_paidElsewhere ?? local);
+      if (state.phase == CashPhase.paid) {
+        _notifyPaid(ride.id);
+      } else if (state.phase == CashPhase.ready) {
+        final bool offline = await _isOffline();
+        if (!_current(generation)) return;
+        if (offline) state = state.copyWith(offline: true);
+      }
+      return;
     } on ApiProblem catch (problem) {
+      // Refus ou erreur du cœur (401, 403, 404, 5xx...) : rien n'est affirmé, pas de geste.
       failure = cashFailureFromProblem(problem);
       traceId = problem.traceId;
     } on Object {
@@ -172,6 +186,19 @@ class CashController extends Notifier<CashState> {
       traceId: traceId,
       offline: offline,
     );
+  }
+
+  /// La course la plus récente connue du téléphone, pour [received] reçue à l'ouverture :
+  /// celle de l'écran de la course si elle est payée (`paymentRecorded` après un succès),
+  /// sinon [received].
+  DriverRide _latestLocal(DriverRide received) {
+    try {
+      final DriverRide? local = ref.read(rideControllerProvider).ride;
+      if (local != null && local.id == received.id && local.status == RideStatus.paid) return local;
+    } on Object {
+      // Écran de la course indisponible : la course reçue fait foi.
+    }
+    return received;
   }
 
   /// Le cœur a enregistré le paiement de la course (ou la dit déjà payée) : l'écran de la
