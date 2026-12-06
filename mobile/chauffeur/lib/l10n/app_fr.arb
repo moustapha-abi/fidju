@@ -1150,11 +1150,23 @@
   },
   "waveRefusedTitle": "Paiement Wave refusé",
   "@waveRefusedTitle": {
-    "description": "Titre quand le paiement Wave est refusé, abandonné ou que son délai est écoulé (clé d.pay.waveRefuse ; la maquette n'a qu'un écran pour ces trois cas). Texte à relire par le design pour l'abandon et le délai écoulé."
+    "description": "Titre quand le cœur dit le paiement Wave refusé (statut FAILED ; clé d.pay.waveRefuse du prototype). Réservé au refus : l'abandon et le délai écoulé ont leur titre. À relire par le design."
   },
-  "waveRefusedText": "Le passager doit payer en espèces.",
-  "@waveRefusedText": {
-    "description": "Consigne du paiement Wave refusé, abandonné ou au délai écoulé (clé d.pay.refusTexte)."
+  "waveAbandonedTitle": "Paiement Wave abandonné",
+  "@waveAbandonedTitle": {
+    "description": "Titre quand le cœur dit le paiement Wave abandonné (statut CANCELLED) ou sa session expirée (EXPIRED). Absent du prototype : texte à soumettre au design."
+  },
+  "waveNotReceivedTitle": "Paiement Wave non reçu",
+  "@waveNotReceivedTitle": {
+    "description": "Titre quand l'échéance du cœur est atteinte sans paiement confirmé : le cœur n'a rien refusé, le texte n'affirme ni refus ni abandon. Absent du prototype : texte à soumettre au design."
+  },
+  "waveCashText": "Le passager doit payer en espèces.",
+  "@waveCashText": {
+    "description": "Consigne commune au paiement Wave refusé, abandonné ou non reçu dans le délai (clé d.pay.refusTexte du prototype). N'affirme rien sur le paiement."
+  },
+  "waveFallbackOffline": "Pas de réseau : vous pouvez encaisser en espèces ; l’envoi se fera au retour du réseau.",
+  "@waveFallbackOffline": {
+    "description": "Indication sans réseau quand le paiement Wave n'est plus attendu (refusé, abandonné ou non reçu) : n'affirme rien sur le paiement. Absent du prototype : texte à soumettre au design."
   },
   "waveCollectAmount": "Encaisser {amount} en espèces",
   "@waveCollectAmount": {

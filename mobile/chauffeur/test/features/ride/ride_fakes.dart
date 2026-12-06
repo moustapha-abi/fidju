@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chauffeur/features/offer/offer_models.dart';
+import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/ride_screen.dart';

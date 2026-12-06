@@ -51,11 +51,42 @@ class RideScreen extends ConsumerStatefulWidget {
   ConsumerState<RideScreen> createState() => _RideScreenState();
 }
 
-class _RideScreenState extends ConsumerState<RideScreen> {
+class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObserver {
+  /// Gardé pour [dispose] : `ref` n'y est plus utilisable.
+  late final RideController _controller;
+
   @override
   void initState() {
     super.initState();
+    _controller = ref.read(rideControllerProvider.notifier);
+    WidgetsBinding.instance.addObserver(this);
     _open();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // Écran fermé : la relecture du paiement Wave s'arrête.
+    _controller.stopWave();
+    super.dispose();
+  }
+
+  /// En arrière-plan, la relecture du paiement Wave est suspendue ; au retour, la course
+  /// est relue et la relecture reprend.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (!mounted) return;
+    final RideController controller = ref.read(rideControllerProvider.notifier);
+    switch (lifecycle) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        controller.suspendWave();
+      case AppLifecycleState.resumed:
+        controller.resumeWave();
+      case AppLifecycleState.inactive:
+        break;
+    }
   }
 
   @override
@@ -277,11 +308,19 @@ class _RideScreenState extends ConsumerState<RideScreen> {
                 const SizedBox(height: FidjuSpacing.lg),
                 WavePaymentCard(
                   waiting: waiting,
-                  title: waiting ? l10n.waveWaitingTitle : l10n.waveRefusedTitle,
+                  title: switch (wave) {
+                    RideWaveStage.waiting => l10n.waveWaitingTitle,
+                    RideWaveStage.refused => l10n.waveRefusedTitle,
+                    RideWaveStage.abandoned => l10n.waveAbandonedTitle,
+                    RideWaveStage.notReceived => l10n.waveNotReceivedTitle,
+                  },
                   amountLabel: l10n.offerAmountLabel,
                   amount: dueText,
-                  text: waiting ? l10n.waveWaitingText : l10n.waveRefusedText,
-                  offlineHint: state.offline ? l10n.waveWaitingOffline : null,
+                  text: waiting ? l10n.waveWaitingText : l10n.waveCashText,
+                  // Hors attente, la consigne n'affirme rien sur le paiement.
+                  offlineHint: state.offline
+                      ? (waiting ? l10n.waveWaitingOffline : l10n.waveFallbackOffline)
+                      : null,
                 ),
               ],
             ),

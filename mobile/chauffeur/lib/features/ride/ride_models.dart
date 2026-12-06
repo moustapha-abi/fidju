@@ -56,9 +56,16 @@ enum RideWaveStage {
   /// d'attente du cœur n'est pas écoulé (ou le cœur n'en a fixé aucun).
   waiting,
 
-  /// Paiement refusé, abandonné, ou délai d'attente écoulé : le chauffeur encaisse en
-  /// espèces.
-  failed,
+  /// Le cœur dit le paiement refusé (`FAILED`) : le chauffeur encaisse en espèces.
+  refused,
+
+  /// Le cœur dit le paiement abandonné (`CANCELLED`) ou sa session expirée
+  /// (`EXPIRED`) : le chauffeur encaisse en espèces.
+  abandoned,
+
+  /// L'échéance du cœur est atteinte sans paiement confirmé : le cœur n'a rien refusé,
+  /// le paiement n'est simplement pas reçu. Le chauffeur encaisse en espèces.
+  notReceived,
 }
 
 /// Étape du paiement Wave de [ride] à l'instant [now] ; `null` hors du paiement Wave
@@ -76,15 +83,16 @@ RideWaveStage? waveStageOf(DriverRide ride, DateTime now) {
   }
   switch (ride.paymentStatus) {
     case RidePaymentStatus.failed:
+      return RideWaveStage.refused;
     case RidePaymentStatus.cancelled:
     case RidePaymentStatus.expired:
-      return RideWaveStage.failed;
+      return RideWaveStage.abandoned;
     case RidePaymentStatus.succeeded:
       return null;
     case RidePaymentStatus.pending:
     case null:
       final DateTime? deadline = ride.mobilePaymentDeadlineAt;
-      if (deadline != null && !now.isBefore(deadline)) return RideWaveStage.failed;
+      if (deadline != null && !now.isBefore(deadline)) return RideWaveStage.notReceived;
       return RideWaveStage.waiting;
   }
 }

@@ -1,10 +1,12 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../ride/ride_controller.dart';
 import 'close_controller.dart';
 import 'service_controller.dart';
 
-/// Vide l'état du service (service ouvert, relevé saisi, récapitulatif) quand la
+/// Vide l'état du service (service ouvert, relevé saisi, récapitulatif) et celui de la
+/// course suivie (dont la relecture du paiement Wave) quand la
 /// session prend fin ou change de compte : le chauffeur suivant ne retrouve rien
 /// de celui d'avant (réserve R2 de l'avis de conformité de la PR #392).
 class ServiceScopeListener implements UserScopeListener {
@@ -21,6 +23,8 @@ class ServiceScopeListener implements UserScopeListener {
   void _reset() {
     _ref
       ..invalidate(serviceControllerProvider)
-      ..invalidate(closeControllerProvider);
+      ..invalidate(closeControllerProvider)
+      // La course et sa relecture du paiement Wave s'arrêtent avec la session.
+      ..invalidate(rideControllerProvider);
   }
 }

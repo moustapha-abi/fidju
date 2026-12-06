@@ -4,6 +4,7 @@ import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/ride_state.dart';
+import 'package:chauffeur/features/service/service_scope_listener.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,22 +60,52 @@ void main() {
         waveStageOf(ride, demoDeadline.subtract(const Duration(seconds: 1))),
         RideWaveStage.waiting,
       );
-      expect(waveStageOf(ride, demoDeadline), RideWaveStage.failed);
-      expect(waveStageOf(ride, demoDeadline.add(const Duration(minutes: 1))), RideWaveStage.failed);
+      // Le cœur n'a rien refusé : « non reçu », jamais « refusé ».
+      expect(waveStageOf(ride, demoDeadline), RideWaveStage.notReceived);
+      expect(
+        waveStageOf(ride, demoDeadline.add(const Duration(minutes: 1))),
+        RideWaveStage.notReceived,
+      );
+      expect(
+        waveStageOf(
+          waveCompleted(paymentStatus: RidePaymentStatus.pending, deadline: demoDeadline),
+          demoDeadline,
+        ),
+        RideWaveStage.notReceived,
+      );
     });
 
-    test('paiement refusé, abandonné ou expiré : encaissement en espèces', () {
+    test('« refusé » est réservé au statut FAILED du cœur', () {
+      expect(
+        waveStageOf(
+          waveCompleted(paymentStatus: RidePaymentStatus.failed, deadline: demoDeadline),
+          demoNow,
+        ),
+        RideWaveStage.refused,
+      );
+    });
+
+    test('abandonné ou session expirée : « abandonné »', () {
       for (final RidePaymentStatus status in <RidePaymentStatus>[
-        RidePaymentStatus.failed,
         RidePaymentStatus.cancelled,
         RidePaymentStatus.expired,
       ]) {
         expect(
           waveStageOf(waveCompleted(paymentStatus: status, deadline: demoDeadline), demoNow),
-          RideWaveStage.failed,
+          RideWaveStage.abandoned,
           reason: status.wire,
         );
       }
+    });
+
+    test('le statut du cœur l’emporte sur l’échéance', () {
+      expect(
+        waveStageOf(
+          waveCompleted(paymentStatus: RidePaymentStatus.failed, deadline: demoDeadline),
+          demoDeadline.add(const Duration(minutes: 5)),
+        ),
+        RideWaveStage.refused,
+      );
     });
 
     test('hors du paiement Wave d’une course terminée : aucune étape', () {
@@ -167,7 +198,7 @@ void main() {
       await tester.pump(interval);
 
       expect(state().phase, RidePhase.completed);
-      expect(state().waveStage, RideWaveStage.failed);
+      expect(state().waveStage, RideWaveStage.refused);
     });
 
     testWidgets('paiement abandonné puis nouvelle tentative avant l’échéance : retour à l’attente', (tester) async {
@@ -175,7 +206,7 @@ void main() {
         tester,
         waveCompleted(paymentStatus: RidePaymentStatus.cancelled, deadline: demoDeadline, revision: 6),
       );
-      expect(state().waveStage, RideWaveStage.failed);
+      expect(state().waveStage, RideWaveStage.abandoned);
 
       gateway.ride = waveCompleted(
         paymentStatus: RidePaymentStatus.pending,
@@ -196,7 +227,7 @@ void main() {
       await tester.pump(const Duration(minutes: 10));
 
       expect(state().phase, RidePhase.completed);
-      expect(state().waveStage, RideWaveStage.failed);
+      expect(state().waveStage, RideWaveStage.notReceived);
       expect(state().ride!.status, RideStatus.completed);
     });
 
@@ -219,7 +250,7 @@ void main() {
       gateway.ride = waveCompleted(deadline: demoDeadline, revision: 5);
       await tester.pump(interval);
 
-      expect(state().waveStage, RideWaveStage.failed);
+      expect(state().waveStage, RideWaveStage.refused);
     });
   });
 
@@ -265,7 +296,7 @@ void main() {
       now = demoDeadline;
       await tester.pump(const Duration(minutes: 10));
 
-      expect(state().waveStage, RideWaveStage.failed);
+      expect(state().waveStage, RideWaveStage.notReceived);
       expect(state().offline, isTrue);
     });
 
@@ -307,6 +338,135 @@ void main() {
       final int loads = gateway.loaded.length;
       await tester.pump(interval * 3);
       expect(gateway.loaded, hasLength(loads));
+    });
+  });
+
+  group('arrêts de la relecture', () {
+    testWidgets('sortie de l’écran de la course : plus aucune relecture, ni bascule à l’échéance', (tester) async {
+      await openWith(tester, waveCompleted(deadline: demoDeadline));
+      await tester.pump(interval);
+      final int loads = gateway.loaded.length;
+
+      controller().stopWave();
+      now = demoDeadline;
+      await tester.pump(const Duration(minutes: 30));
+
+      expect(gateway.loaded, hasLength(loads));
+      expect(state().waveStage, RideWaveStage.waiting);
+    });
+
+    testWidgets('une nouvelle ouverture de l’écran reprend la relecture', (tester) async {
+      await openWith(tester, waveCompleted(deadline: demoDeadline));
+      controller().stopWave();
+
+      await controller().open(demoRideId);
+      await tester.pump();
+      final int loads = gateway.loaded.length;
+      await tester.pump(interval);
+
+      expect(gateway.loaded, hasLength(loads + 1));
+    });
+
+    testWidgets('fin de session ou changement de compte : l’état est vidé et la relecture s’arrête', (tester) async {
+      await openWith(tester, waveCompleted(deadline: demoDeadline));
+      final Provider<ServiceScopeListener> listenerProvider = Provider<ServiceScopeListener>(
+        (Ref ref) => ServiceScopeListener(ref),
+      );
+      final int loads = gateway.loaded.length;
+
+      await container.read(listenerProvider).onSessionExpired();
+      await tester.pump(interval * 3);
+
+      expect(state().ride, isNull);
+      expect(state().phase, RidePhase.loading);
+      expect(gateway.loaded, hasLength(loads));
+
+      await openWith(tester, waveCompleted(deadline: demoDeadline));
+      await container.read(listenerProvider).onUserChanged();
+      final int loadsAfter = gateway.loaded.length;
+      await tester.pump(interval * 3);
+      expect(state().ride, isNull);
+      expect(gateway.loaded, hasLength(loadsAfter));
+    });
+
+    testWidgets('arrière-plan : relecture suspendue ; au retour, la course est relue tout de suite', (tester) async {
+      await openWith(tester, waveCompleted(deadline: demoDeadline));
+
+      controller().suspendWave();
+      final int loads = gateway.loaded.length;
+      now = demoDeadline;
+      await tester.pump(const Duration(minutes: 30));
+      expect(gateway.loaded, hasLength(loads));
+      expect(state().waveStage, RideWaveStage.waiting);
+
+      // Retour au premier plan : la course payée pendant l'absence est lue.
+      gateway.ride = wavePaid();
+      controller().resumeWave();
+      await tester.pump();
+
+      expect(gateway.loaded, hasLength(loads + 1));
+      expect(state().ride!.status, RideStatus.paid);
+      expect(state().paidAfterWait, isTrue);
+    });
+
+    testWidgets('retour au premier plan sans paiement reçu : la relecture et l’échéance reprennent', (tester) async {
+      await openWith(tester, waveCompleted(deadline: demoDeadline));
+      controller().suspendWave();
+      now = demoDeadline;
+
+      controller().resumeWave();
+      await tester.pump();
+      await tester.pump(interval);
+
+      expect(state().waveStage, RideWaveStage.notReceived);
+      final int loads = gateway.loaded.length;
+      await tester.pump(interval);
+      expect(gateway.loaded, hasLength(loads + 1));
+    });
+
+    for (final int status in <int>[401, 403, 404]) {
+      testWidgets('refus définitif $status : la relecture s’arrête et l’écran reste', (tester) async {
+        await openWith(tester, waveCompleted(deadline: demoDeadline));
+
+        gateway.loadError = ApiProblem(status: status);
+        await tester.pump(interval);
+        final int loads = gateway.loaded.length;
+        await tester.pump(interval * 6);
+
+        expect(gateway.loaded, hasLength(loads));
+        expect(state().phase, RidePhase.completed);
+        expect(state().waveStage, RideWaveStage.waiting);
+
+        // « Actualiser » redonne sa chance.
+        gateway.loadError = null;
+        await controller().reload();
+        final int reloaded = gateway.loaded.length;
+        await tester.pump(interval);
+        expect(gateway.loaded, hasLength(reloaded + 1));
+      });
+    }
+
+    testWidgets('une erreur passagère (503) ne l’arrête pas', (tester) async {
+      await openWith(tester, waveCompleted(deadline: demoDeadline));
+
+      gateway.loadError = const ApiProblem(status: 503);
+      await tester.pump(interval);
+      final int loads = gateway.loaded.length;
+      await tester.pump(interval * 2);
+
+      expect(gateway.loaded, hasLength(loads + 2));
+    });
+
+    testWidgets('« refusé » : la relecture continue tant que l’écran est visible', (tester) async {
+      await openWith(
+        tester,
+        waveCompleted(paymentStatus: RidePaymentStatus.failed, deadline: demoDeadline, revision: 6),
+      );
+      final int loads = gateway.loaded.length;
+
+      await tester.pump(interval * 2);
+
+      expect(gateway.loaded, hasLength(loads + 2));
     });
   });
 }

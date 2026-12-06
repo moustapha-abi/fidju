@@ -240,7 +240,9 @@ void main() {
 
       final String label = fr.waveCollectAmount(fr.offerAmountValue(formatXof(500)));
       expect(find.text(fr.waveRefusedTitle), findsOneWidget);
-      expect(find.text(fr.waveRefusedText), findsOneWidget);
+      expect(find.text(fr.waveCashText), findsOneWidget);
+      expect(find.text(fr.waveAbandonedTitle), findsNothing);
+      expect(find.text(fr.waveNotReceivedTitle), findsNothing);
       expect(find.text(fr.waveWaitingTitle), findsNothing);
       expect(find.text(fr.offerAmountValue(formatXof(500))), findsOneWidget);
       expect(find.byType(RideButton), findsOneWidget);
@@ -249,7 +251,7 @@ void main() {
       expect(fillOf(tester, button(label)), FidjuColors.yellow);
     });
 
-    testWidgets('abandonné ou expiré : même écran de repli en espèces', (tester) async {
+    testWidgets('abandonné ou expiré : « Paiement Wave abandonné », jamais « refusé »', (tester) async {
       for (final RidePaymentStatus status in <RidePaymentStatus>[
         RidePaymentStatus.cancelled,
         RidePaymentStatus.expired,
@@ -261,8 +263,10 @@ void main() {
           ),
           settle: false,
         );
-        expect(find.text(fr.waveRefusedTitle), findsOneWidget, reason: status.wire);
+        expect(find.text(fr.waveAbandonedTitle), findsOneWidget, reason: status.wire);
+        expect(find.text(fr.waveRefusedTitle), findsNothing, reason: status.wire);
         expect(find.text(fr.waveWaitingTitle), findsNothing, reason: status.wire);
+        expect(find.text(fr.waveCashText), findsOneWidget, reason: status.wire);
       }
     });
 
@@ -293,9 +297,28 @@ void main() {
       await tester.pump(const Duration(minutes: 10));
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.text(fr.waveRefusedTitle), findsOneWidget);
+      // Le cœur n'a rien refusé : titre neutre.
+      expect(find.text(fr.waveNotReceivedTitle), findsOneWidget);
+      expect(find.text(fr.waveRefusedTitle), findsNothing);
+      expect(find.text(fr.waveAbandonedTitle), findsNothing);
       expect(find.text(fr.waveWaitingTitle), findsNothing);
       expect(button(fr.waveCollectAmount(fr.offerAmountValue(formatXof(500)))), findsOneWidget);
+    });
+
+    testWidgets('délai écoulé sans réseau : la consigne n’affirme rien sur le paiement', (tester) async {
+      DateTime now = demoNow;
+      final FakeRideGateway gateway = waitingGateway();
+      await pumpRide(tester, gateway, settle: false, clock: () => now, waveInterval: interval);
+
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      now = demoDeadline;
+      await tester.pump(const Duration(minutes: 10));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text(fr.waveNotReceivedTitle), findsOneWidget);
+      expect(find.text(fr.waveFallbackOffline), findsOneWidget);
+      expect(find.text(fr.waveWaitingOffline), findsNothing);
+      expect(find.textContaining('confirmation de Wave'), findsNothing);
     });
 
     testWidgets('sans réseau : l’écran de repli en espèces reste affiché', (tester) async {
@@ -312,7 +335,8 @@ void main() {
       await tester.pump(interval);
 
       expect(find.text(fr.waveRefusedTitle), findsOneWidget);
-      expect(find.text(fr.waveWaitingOffline), findsOneWidget);
+      expect(find.text(fr.waveFallbackOffline), findsOneWidget);
+      expect(find.text(fr.waveWaitingOffline), findsNothing);
       expect(button(fr.waveCollectAmount(fr.offerAmountValue(formatXof(500)))), findsOneWidget);
     });
 
@@ -336,6 +360,49 @@ void main() {
         button(fr.waveCollectAmount(fr.offerAmountValue(formatXof(500)))),
         minHeight: 96,
       );
+    });
+  });
+
+  group('arrêt de la relecture avec l’écran', () {
+    testWidgets('sortie de l’écran : plus aucune relecture du cœur', (tester) async {
+      final FakeRideGateway gateway = waitingGateway();
+      await pumpRide(tester, gateway, settle: false, waveInterval: interval);
+      await tester.pump(interval);
+      final int loads = gateway.loaded.length;
+
+      // L'écran de la course quitte l'arbre (« Je suis disponible », retour à l'accueil).
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(interval * 6);
+
+      expect(gateway.loaded, hasLength(loads));
+    });
+
+    testWidgets('arrière-plan : relecture suspendue, reprise au retour de l’app', (tester) async {
+      final FakeRideGateway gateway = waitingGateway();
+      await pumpRide(tester, gateway, settle: false, waveInterval: interval);
+      final int loads = gateway.loaded.length;
+
+      for (final AppLifecycleState step in <AppLifecycleState>[
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(step);
+      }
+      await tester.pump(interval * 6);
+      expect(gateway.loaded, hasLength(loads));
+
+      for (final AppLifecycleState step in <AppLifecycleState>[
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(step);
+      }
+      await tester.pump();
+      expect(gateway.loaded, hasLength(loads + 1));
+      await tester.pump(interval);
+      expect(gateway.loaded, hasLength(loads + 2));
     });
   });
 

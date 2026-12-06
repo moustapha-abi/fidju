@@ -88,6 +88,38 @@ void main() {
     await shoot(tester, '04-paiement-wave-refuse-especes');
   }, skip: !capture);
 
+  testWidgets('capture paiement Wave abandonne', (tester) async {
+    await pumpRide(
+      tester,
+      FakeRideGateway(
+        ride: waveCompleted(
+          paymentStatus: RidePaymentStatus.cancelled,
+          deadline: demoDeadline,
+          revision: 6,
+        ),
+      ),
+      boundaryKey: boundary,
+      settle: false,
+    );
+    await shoot(tester, '07-paiement-wave-abandonne-especes');
+  }, skip: !capture);
+
+  testWidgets('capture paiement Wave non recu, delai ecoule', (tester) async {
+    DateTime now = demoNow;
+    await pumpRide(
+      tester,
+      waiting(),
+      boundaryKey: boundary,
+      settle: false,
+      clock: () => now,
+      waveInterval: interval,
+    );
+    now = demoDeadline;
+    await tester.pump(const Duration(minutes: 10));
+    await tester.pump(const Duration(milliseconds: 100));
+    await shoot(tester, '08-paiement-wave-non-recu-especes');
+  }, skip: !capture);
+
   testWidgets('capture paiement Wave en attente texte a 130 %', (tester) async {
     await pumpRide(tester, waiting(), boundaryKey: boundary, textScale: 1.3, settle: false);
     await shoot(tester, '05-paiement-wave-en-attente-texte-130');
