@@ -1368,7 +1368,7 @@
   },
   "alertConfirmText": "L’opérateur de FIDJU recevra aussitôt :",
   "@alertConfirmText": {
-    "description": "Phrase d’introduction des trois lignes de ce que l’opérateur reçoit."
+    "description": "Phrase d’introduction des deux lignes de ce que l’opérateur reçoit."
   },
   "alertReceivesRide": "La course en cours",
   "@alertReceivesRide": {
