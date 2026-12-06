@@ -1,0 +1,92 @@
+import 'ride_models.dart';
+
+/// Écran affiché par le parcours « Vers le passager » et « Sur place ».
+enum RidePhase {
+  /// Lecture de la course.
+  loading,
+
+  /// La lecture a échoué ou le cœur l'a refusée : rien n'est affirmé.
+  loadFailed,
+
+  /// Course lue, `ACCEPTEE` (« Vers le passager ») ou `SUR_PLACE` (« Sur place »).
+  ready,
+
+  /// Envoi de l'action au cœur.
+  sending,
+
+  /// Action enregistrée sur le téléphone, pas encore acceptée par le cœur : la
+  /// course garde son statut.
+  queued,
+
+  /// État inconnu : la réponse est illisible ou une erreur interne est survenue,
+  /// l'action a pu partir. Seule « Actualiser » (relecture de la course) tranche.
+  uncertain,
+
+  /// Le cœur a refusé l'action : la course n'a pas changé de statut.
+  refused,
+
+  /// L'action enregistrée sur le téléphone a quitté la file sans résultat (refus
+  /// manqué, purge) : elle n'a pas été acceptée, la course garde son statut et le
+  /// geste peut être refait.
+  expired,
+
+  /// La course n'est plus à l'une des deux étapes de ces écrans (annulée, déjà
+  /// en course, terminée…).
+  closed,
+}
+
+/// État du parcours.
+class RideState {
+  const RideState({
+    this.rideId,
+    this.phase = RidePhase.loading,
+    this.ride,
+    this.action,
+    this.failure,
+    this.traceId,
+    this.offline = false,
+  });
+
+  /// Course suivie, donnée à l'ouverture de l'écran.
+  final String? rideId;
+
+  final RidePhase phase;
+
+  /// Dernière course lue ou rendue par le cœur.
+  final DriverRide? ride;
+
+  /// Action en cours d'envoi, en file, incertaine ou refusée.
+  final RideAction? action;
+
+  /// Raison du dernier refus ou échec à afficher.
+  final RideFailure? failure;
+
+  /// Identifiant de trace du dernier refus du cœur.
+  final String? traceId;
+
+  /// Vrai quand le dernier échange avec le cœur n'a pas eu de réponse : le
+  /// bandeau « Hors réseau » est affiché et le temps d'arrivée estimé retiré.
+  final bool offline;
+
+  RideState copyWith({
+    RidePhase? phase,
+    DriverRide? ride,
+    RideAction? action,
+    bool clearAction = false,
+    RideFailure? failure,
+    String? traceId,
+    bool clearFailure = false,
+    bool clearTraceId = false,
+    bool? offline,
+  }) => RideState(
+    rideId: rideId,
+    phase: phase ?? this.phase,
+    ride: ride ?? this.ride,
+    action: clearAction ? null : action ?? this.action,
+    failure: clearFailure ? null : failure ?? this.failure,
+    // Une référence n'appartient qu'à son échec : un nouvel échec sans référence
+    // (`clearTraceId`) n'hérite jamais de celle du précédent.
+    traceId: clearFailure || clearTraceId ? null : traceId ?? this.traceId,
+    offline: offline ?? this.offline,
+  );
+}
