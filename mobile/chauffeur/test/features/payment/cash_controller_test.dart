@@ -420,6 +420,7 @@ void main() {
       await openWith(
         completedRide(),
         fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+        online: false,
       );
       await controller().confirm();
       rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
@@ -497,6 +498,22 @@ void main() {
       expect(state().offline, isFalse);
     });
 
+    test('en file, réseau présent, lecture en délai dépassé : pas de « Hors réseau », « Actualiser » possible', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+      );
+      await controller().confirm();
+      rides.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.queued);
+      expect(state().offline, isFalse);
+      expect(state().readFailure, CashFailure.network);
+      expect(cash.recorded, hasLength(1));
+    });
+
     test('en file, réseau présent, sortie de file sans résultat : non prise en compte', () async {
       final FakeCashGateway fake = FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1');
       await openWith(completedRide(), fakeCash: fake);
@@ -514,6 +531,7 @@ void main() {
       await openWith(
         completedRide(),
         fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+        online: false,
       );
       await controller().confirm();
       rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);

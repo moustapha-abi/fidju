@@ -166,7 +166,7 @@ void main() {
     testWidgets('« Actualiser » sans réseau : l’attente reste, la lecture manquée est dite', (tester) async {
       final FakeRideGateway rides = FakeRideGateway(ride: completedRide())
         ..loadError = const NetworkUnavailable(NetworkFailure.unreachable);
-      final ProviderContainer container = await pumpCash(tester, queuedGateway(), rides: rides);
+      final ProviderContainer container = await pumpCash(tester, queuedGateway(), rides: rides, network: FakeNetworkStatus()..online = false);
       await confirm(tester, 500);
 
       // Le bouton est inactif hors réseau : la relecture est lancée par le contrôleur.
