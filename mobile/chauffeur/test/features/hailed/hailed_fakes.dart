@@ -5,6 +5,7 @@ import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/hailed/hailed_models.dart';
 import 'package:chauffeur/features/hailed/hailed_screen.dart';
 import 'package:chauffeur/features/offer/offer_models.dart';
+import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
@@ -18,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../payment/cash_fakes.dart' show FakeCashGateway, FakeNetworkStatus;
 import '../ride/ride_fakes.dart';
 import '../service/service_fakes.dart' as svc;
 
@@ -92,6 +94,10 @@ class FakeHailedGateway implements HailedGateway {
   String? pendingKey;
   Object? pendingError;
 
+  /// Clé de la destination restée dans la file ; `null` : aucune.
+  String? pendingDropoff;
+  Object? pendingDropoffError;
+
   final List<({double latitude, double longitude, DateTime occurredAt})> created =
       <({double latitude, double longitude, DateTime occurredAt})>[];
   final List<(String, Landmark, DateTime)> dropoffs = <(String, Landmark, DateTime)>[];
@@ -102,6 +108,7 @@ class FakeHailedGateway implements HailedGateway {
   /// Résultat tardif de l'action de clé [key] (retour du réseau).
   void emit(String key, HailedResult result) {
     if (result is! HailedQueued && pendingKey == key) pendingKey = null;
+    if (result is! HailedQueued && pendingDropoff == key) pendingDropoff = null;
     queued.add((key, result));
   }
 
@@ -128,8 +135,13 @@ class FakeHailedGateway implements HailedGateway {
     dropoffs.add((rideId, landmark, occurredAt));
     if (dropoffGate != null) await dropoffGate!.future;
     if (dropoffError != null) throw dropoffError!;
-    if (dropoffAnswer != null) return dropoffAnswer!(landmark);
-    return HailedDone(hailedRide(revision: 2, dropoffLabel: landmark.name));
+    final HailedResult result = dropoffAnswer != null
+        ? dropoffAnswer!(landmark)
+        : HailedDone(hailedRide(revision: 2, dropoffLabel: landmark.name));
+    if (result is HailedQueued && result.idempotencyKey != null) {
+      pendingDropoff = result.idempotencyKey;
+    }
+    return result;
   }
 
   @override
@@ -144,6 +156,12 @@ class FakeHailedGateway implements HailedGateway {
   Future<String?> pendingCreateKey() async {
     if (pendingError != null) throw pendingError!;
     return pendingKey;
+  }
+
+  @override
+  Future<String?> pendingDropoffKey(String rideId) async {
+    if (pendingDropoffError != null) throw pendingDropoffError!;
+    return pendingDropoff;
   }
 
   @override
@@ -207,9 +225,11 @@ ProviderContainer hailedContainer(
   FakeHailedGateway gateway, {
   FakeLocationReader? reader,
   FakeRideGateway? rides,
+  FakeNetworkStatus? network,
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
+      networkStatusProvider.overrideWithValue(network ?? FakeNetworkStatus()),
       hailedGatewayProvider.overrideWithValue(gateway),
       if (reader != null) hailedLocationReaderProvider.overrideWithValue(reader),
       hailedClockProvider.overrideWithValue(() => demoNow),
@@ -229,6 +249,7 @@ Future<ProviderContainer> pumpHailed(
   FakeHailedGateway gateway, {
   FakeLocationReader? reader,
   FakeRideGateway? rides,
+  FakeNetworkStatus? network,
   bool start = true,
   double textScale = 1.0,
   Key? boundaryKey,
@@ -237,7 +258,8 @@ Future<ProviderContainer> pumpHailed(
 }) async {
   usePhonePortrait(tester);
   final ProviderContainer c =
-      container ?? hailedContainer(gateway, reader: reader ?? FakeLocationReader(), rides: rides);
+      container ??
+      hailedContainer(gateway, reader: reader ?? FakeLocationReader(), rides: rides, network: network);
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: FidjuTheme.light(tablet: true),
@@ -268,9 +290,13 @@ ProviderContainer availableContainer(
   FakeHailedGateway gateway, {
   FakeLocationReader? reader,
   FakeRideGateway? rides,
+  FakeNetworkStatus? network,
+  FakeCashGateway? cash,
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
+      networkStatusProvider.overrideWithValue(network ?? FakeNetworkStatus()),
+      cashGatewayProvider.overrideWithValue(cash ?? FakeCashGateway()),
       shiftGatewayProvider.overrideWithValue(
         svc.FakeShiftGateway(context: ServiceContext(openShift: svc.demoShift())),
       ),
@@ -295,11 +321,19 @@ Future<ProviderContainer> pumpAvailable(
   FakeHailedGateway gateway, {
   FakeLocationReader? reader,
   FakeRideGateway? rides,
+  FakeNetworkStatus? network,
+  FakeCashGateway? cash,
   double textScale = 1.0,
   Key? boundaryKey,
 }) async {
   usePhonePortrait(tester);
-  final ProviderContainer container = availableContainer(gateway, reader: reader, rides: rides);
+  final ProviderContainer container = availableContainer(
+    gateway,
+    reader: reader,
+    rides: rides,
+    network: network,
+    cash: cash,
+  );
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: FidjuTheme.light(tablet: true),

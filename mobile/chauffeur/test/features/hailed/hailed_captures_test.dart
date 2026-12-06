@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../ride/ride_captures_test.dart' show capture, loadFonts;
+import '../payment/cash_fakes.dart' show FakeNetworkStatus;
 import '../ride/ride_fakes.dart' show FakeRideGateway;
 import 'hailed_fakes.dart';
 
@@ -154,6 +155,16 @@ void main() {
     await tester.tap(outline(fr.hailedAddDropoff));
     await tester.pumpAndSettle();
     await shoot(tester, '13-course-helee-choix-destination-texte-130');
+  }, skip: !capture);
+
+  testWidgets('capture course helee non envoyee apres purge de la file', (tester) async {
+    final FakeHailedGateway gateway = queuedGateway();
+    final FakeNetworkStatus network = FakeNetworkStatus();
+    await pumpHailed(tester, gateway, network: network, boundaryKey: boundary);
+    gateway.pendingKey = null; // purgée par âge, aucun résultat publié
+    network.changes.add(true);
+    await tester.pumpAndSettle();
+    await shoot(tester, '15-course-helee-non-envoyee');
   }, skip: !capture);
 
   testWidgets('capture disponible texte a 130 %', (tester) async {

@@ -115,6 +115,17 @@ class HailedView extends ConsumerWidget {
             RideButton(label: l10n.hailedBackToService, onPressed: controller.leave),
           ],
         );
+      case HailedPhase.notSent:
+        return scaffold(
+          body: HailedNotice(
+            icon: Icons.cloud_off_outlined,
+            title: l10n.hailedNotSentTitle,
+            text: l10n.hailedNotSentText,
+          ),
+          actions: <Widget>[
+            RideButton(label: l10n.hailedBackToService, onPressed: controller.leave),
+          ],
+        );
       case HailedPhase.refused:
         return scaffold(
           body: HailedNotice(
@@ -330,6 +341,7 @@ String hailedFailureText(AppLocalizations l10n, HailedFailure? failure) => switc
   HailedFailure.notFound => l10n.hailedFailureNotFound,
   HailedFailure.refused => l10n.hailedFailureRefused,
   HailedFailure.network => l10n.hailedFailureNetwork,
+  HailedFailure.dropoffNotSent => l10n.hailedFailureDropoffNotSent,
   // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ».
   HailedFailure.unexpected || null => l10n.hailedFailureUnexpected,
 };

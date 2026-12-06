@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../payment/cash_fakes.dart' show FakeCashGateway, FakeNetworkStatus;
 import '../ride/ride_fakes.dart' show FakeRideGateway;
 import 'hailed_fakes.dart';
 
@@ -236,6 +237,69 @@ void main() {
       expect(find.text(fr.hailedQueuedTitle), findsOneWidget);
       expectVisibleWithoutScrolling(tester, button(fr.rideComplete), minHeight: 96);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('file purgée par âge (plus de 72 heures)', () {
+    testWidgets('création disparue : message honnête et « Revenir au service », sans « Terminer la course »', (tester) async {
+      final FakeHailedGateway gateway = queuedCreation();
+      final FakeNetworkStatus network = FakeNetworkStatus();
+      await pumpHailed(tester, gateway, network: network);
+      expect(find.text(fr.hailedQueuedTitle), findsOneWidget);
+      expect(onPressed(tester, button(fr.rideComplete)), isNull);
+
+      gateway.pendingKey = null; // purgée par âge, aucun résultat publié
+      network.changes.add(true);
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.hailedNotSentTitle), findsOneWidget);
+      expect(find.text(fr.hailedNotSentText), findsOneWidget);
+      // Rien n'est affirmé sur le serveur, ni course, ni prix, ni attente.
+      expect(find.text(fr.hailedQueuedTitle), findsNothing);
+      expect(find.text(fr.hailedStatusActive), findsNothing);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+      expect(button(fr.rideComplete), findsNothing);
+      expect(button(fr.hailedBackToService), findsOneWidget);
+      expectVisibleWithoutScrolling(tester, button(fr.hailedBackToService), minHeight: 64);
+      expect(onPressed(tester, button(fr.hailedBackToService)), isNotNull);
+    });
+
+    testWidgets('texte à 130 % : message et bouton visibles sans défiler', (tester) async {
+      final FakeHailedGateway gateway = queuedCreation();
+      final FakeNetworkStatus network = FakeNetworkStatus();
+      await pumpHailed(tester, gateway, network: network, textScale: 1.3);
+
+      gateway.pendingKey = null;
+      network.changes.add(true);
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.hailedNotSentText), findsOneWidget);
+      expectVisibleWithoutScrolling(tester, button(fr.hailedBackToService), minHeight: 64);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('destination disparue : message, la course continue, « Ajouter la destination » reste offert', (tester) async {
+      final FakeHailedGateway gateway = FakeHailedGateway()
+        ..dropoffAnswer = ((Landmark _) => const HailedQueued('d1'));
+      final FakeNetworkStatus network = FakeNetworkStatus();
+      await pumpHailed(tester, gateway, network: network);
+      await tester.tap(outline(fr.hailedAddDropoff));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Gare routière'));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.hailedDropoffQueuedNote), findsOneWidget);
+
+      gateway.pendingDropoff = null;
+      network.changes.add(true);
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.hailedDropoffRefusedTitle), findsOneWidget);
+      expect(find.text(fr.hailedFailureDropoffNotSent), findsOneWidget);
+      expect(find.text(fr.hailedDropoffQueuedNote), findsNothing);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+      expect(find.text(fr.hailedStatusActive), findsOneWidget);
+      expect(outline(fr.hailedAddDropoff), findsOneWidget);
+      expect(onPressed(tester, button(fr.rideComplete)), isNotNull);
     });
   });
 
@@ -543,6 +607,58 @@ void main() {
 
       expect(find.text(fr.hailedPositionTitle), findsOneWidget);
       expect(gateway.created, isEmpty);
+    });
+
+    testWidgets('création purgée de la file : « Revenir au service » ramène à « Disponible »', (tester) async {
+      final FakeHailedGateway gateway = queuedCreation();
+      final FakeNetworkStatus network = FakeNetworkStatus();
+      await pumpAvailable(tester, gateway, reader: FakeLocationReader(), network: network);
+      await tester.tap(hailedButton());
+      await tester.pumpAndSettle();
+      expect(find.text(fr.hailedQueuedTitle), findsOneWidget);
+
+      gateway.pendingKey = null;
+      network.changes.add(true);
+      await tester.pumpAndSettle();
+      expect(find.text(fr.hailedNotSentTitle), findsOneWidget);
+
+      await tester.tap(button(fr.hailedBackToService));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+      expect(find.text(fr.hailedNotSentTitle), findsNothing);
+      expect(hailedButton(), findsOneWidget);
+    });
+
+    testWidgets('parcours complet : terminer, encaisser en espèces, « Je suis disponible », retour à « Disponible »', (tester) async {
+      final FakeHailedGateway gateway = FakeHailedGateway();
+      final FakeCashGateway cash = FakeCashGateway();
+      final FakeRideGateway rides = FakeRideGateway(ride: hailedRide());
+      await pumpAvailable(tester, gateway, reader: FakeLocationReader(), rides: rides, cash: cash);
+
+      await tester.tap(hailedButton());
+      await tester.pumpAndSettle();
+      expect(find.text(fr.hailedStatusActive), findsOneWidget);
+
+      await tester.tap(button(fr.rideComplete));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.rideStatusCompleted), findsOneWidget);
+
+      await tester.tap(button(fr.rideCollectCash));
+      await tester.pumpAndSettle();
+      await tester.tap(button(fr.cashConfirm(fr.offerAmountValue(formatXof(500)))));
+      await tester.pumpAndSettle();
+      expect(cash.recorded, hasLength(1));
+      expect(find.text(fr.cashPaidTitle), findsWidgets);
+
+      await tester.tap(button(fr.cashAvailable));
+      await tester.pumpAndSettle();
+
+      // Course hélée au repos : « Disponible » et son geste clé sont de retour.
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+      expect(hailedButton(), findsOneWidget);
+      expect(find.text(fr.hailedStatusActive), findsNothing);
+      expect(find.text(fr.rideStatusCompleted), findsNothing);
     });
 
     testWidgets('création restée en file avant un redémarrage : retrouvée à l\'affichage de « Disponible »', (tester) async {

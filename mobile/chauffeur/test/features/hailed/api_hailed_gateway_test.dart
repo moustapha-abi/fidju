@@ -353,6 +353,17 @@ void main() {
       expect(transport.pendingQueries.single.$2, '/api/v1/driver/hailed-rides');
     });
 
+    test('retrouve la destination restée en file par le chemin de sa course', () async {
+      transport.pending = 'd9';
+
+      expect(await gateway.pendingDropoffKey('ride-1'), 'd9');
+      expect(transport.pendingQueries.single.$1, ApiOperation.setRideDropoff);
+      expect(transport.pendingQueries.single.$2, ApiHailedGateway.dropoffPath('ride-1'));
+
+      transport.pending = null;
+      expect(await gateway.pendingDropoffKey('ride-1'), isNull);
+    });
+
     test('ne rend que le résultat de l\'action suivie', () async {
       final List<HailedResult> seen = <HailedResult>[];
       final StreamSubscription<HailedResult> sub = gateway.queuedOutcomes('k1').listen(seen.add);

@@ -96,6 +96,10 @@ enum HailedFailure {
   /// Aucune réponse du cœur (lecture des repères).
   network,
 
+  /// La destination est restée en file sans être envoyée, puis a disparu de la file
+  /// (purge par âge) sans réponse du cœur : on ne sait pas si le cœur l'a reçue.
+  dropoffNotSent,
+
   /// Réponse inattendue ou erreur interne : rien n'est affirmé.
   unexpected,
 }

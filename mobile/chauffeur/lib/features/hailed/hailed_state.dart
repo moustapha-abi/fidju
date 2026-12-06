@@ -26,6 +26,10 @@ enum HailedPhase {
   /// Le cœur a refusé la création : aucune course n'a été créée.
   refused,
 
+  /// La création est restée en file sans réponse puis a disparu de la file (purge par
+  /// âge) : elle ne sera plus envoyée. Rien n'est affirmé sur le serveur.
+  notSent,
+
   /// Le cœur a rendu la course `EN_COURSE` : écran « En course · hélée ».
   active,
 }

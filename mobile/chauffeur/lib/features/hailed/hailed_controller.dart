@@ -30,13 +30,26 @@ class _PositionFailed implements Exception {
 ///   téléphone » ;
 /// - le prix et le mode de paiement affichés sont ceux que le cœur a rendus
 ///   (`amountDueXof`, `paymentMethod`) : rien n'est calculé ni codé ici ;
-/// - un second toucher pendant la lecture, l'envoi ou l'attente n'envoie rien.
+/// - un second toucher pendant la lecture, l'envoi ou l'attente n'envoie rien ;
+/// - une création ou une destination qui quitte la file sans résultat (purge par âge)
+///   est détectée au retour du réseau : l'écran le dit sans rien affirmer sur le
+///   serveur et propose de revenir au service (création) ou de refaire la destination.
 class HailedController extends Notifier<HailedState> {
   /// Suit le résultat de la création restée en file, et d'elle seule.
   StreamSubscription<HailedResult>? _createWatch;
 
   /// Suit le résultat de la destination restée en file, et d'elle seule.
   StreamSubscription<HailedResult>? _dropoffWatch;
+
+  /// Clé de la création suivie par [_createWatch], `null` sans attente suivie.
+  String? _createKey;
+
+  /// Clé de la destination suivie par [_dropoffWatch], `null` sans attente suivie.
+  String? _dropoffKey;
+
+  /// Suit le retour du réseau (`NetworkStatus.onlineChanges` du socle), seulement
+  /// tant qu'une action reste en file : au retour du réseau, la file est relue.
+  StreamSubscription<bool>? _networkWatch;
 
   /// Change à chaque démarrage ou sortie : une réponse arrivée après est ignorée.
   int _generation = 0;
@@ -46,6 +59,7 @@ class HailedController extends Notifier<HailedState> {
     ref.onDispose(() {
       unawaited(_createWatch?.cancel());
       unawaited(_dropoffWatch?.cancel());
+      unawaited(_networkWatch?.cancel());
     });
     return const HailedState();
   }
@@ -366,23 +380,116 @@ class HailedController extends Notifier<HailedState> {
   void _watchCreate(String? idempotencyKey) {
     _stopCreateWatch();
     if (idempotencyKey == null) return;
+    _createKey = idempotencyKey;
     _createWatch = _gateway.queuedOutcomes(idempotencyKey).listen(_onCreateOutcome);
+    _listenNetwork();
   }
 
   void _stopCreateWatch() {
     unawaited(_createWatch?.cancel());
     _createWatch = null;
+    _createKey = null;
+    _releaseNetwork();
   }
 
   void _watchDropoff(String? idempotencyKey) {
     _stopDropoffWatch();
     if (idempotencyKey == null) return;
+    _dropoffKey = idempotencyKey;
     _dropoffWatch = _gateway.queuedOutcomes(idempotencyKey).listen(_onDropoffOutcome);
+    _listenNetwork();
   }
 
   void _stopDropoffWatch() {
     unawaited(_dropoffWatch?.cancel());
     _dropoffWatch = null;
+    _dropoffKey = null;
+    _releaseNetwork();
+  }
+
+  void _listenNetwork() {
+    if (_networkWatch != null) return;
+    try {
+      _networkWatch = ref
+          .read(networkStatusProvider)
+          .onlineChanges
+          .listen(
+            _onOnlineChanged,
+            // Source de réseau en panne : on ne s'y fie plus.
+            onError: (Object _) {
+              unawaited(_networkWatch?.cancel());
+              _networkWatch = null;
+            },
+          );
+    } on Object {
+      _networkWatch = null;
+    }
+  }
+
+  /// Le retour du réseau n'est plus suivi quand plus aucune action n'attend en file.
+  void _releaseNetwork() {
+    if (_createKey != null || _dropoffKey != null) return;
+    unawaited(_networkWatch?.cancel());
+    _networkWatch = null;
+  }
+
+  void _onOnlineChanged(bool online) {
+    if (online && ref.mounted) unawaited(checkQueue());
+  }
+
+  /// Relit la file du téléphone (retour du réseau) : une création ou une destination
+  /// suivie qui a quitté la file **sans résultat** (purge par âge de `OutboxProcessor`,
+  /// plus de 72 heures) ne sera jamais envoyée et aucun résultat ne viendra. L'attente
+  /// se termine alors par un état explicite, sans rien affirmer sur le serveur ; un
+  /// résultat arrivé ensuite n'est plus appliqué. File illisible : l'attente est gardée.
+  Future<void> checkQueue() async {
+    final int generation = _generation;
+    final String? createKey = state.phase == HailedPhase.queued ? _createKey : null;
+    if (createKey != null && await _createLeftQueue(createKey)) {
+      // Un résultat tout juste publié arrive dans le tour d'événements qui suit la
+      // sortie de la file : on le laisse passer avant de conclure à une disparition.
+      await Future<void>.delayed(Duration.zero);
+      if (_current(generation) && _createKey == createKey && state.phase == HailedPhase.queued) {
+        _stopCreateWatch();
+        state = HailedState(phase: HailedPhase.notSent, startedAt: state.startedAt);
+      }
+    }
+    final String? dropoffKey = state.dropoffStep == DropoffStep.queued ? _dropoffKey : null;
+    final String? rideId = state.ride?.id;
+    if (dropoffKey != null && rideId != null && await _dropoffLeftQueue(rideId, dropoffKey)) {
+      await Future<void>.delayed(Duration.zero);
+      if (_current(generation) &&
+          _dropoffKey == dropoffKey &&
+          state.dropoffStep == DropoffStep.queued) {
+        _stopDropoffWatch();
+        // La course continue : la destination peut être ajoutée de nouveau.
+        state = state.copyWith(
+          dropoffStep: DropoffStep.refused,
+          offline: false,
+          clearChosen: true,
+          dropoffFailure: HailedFailure.dropoffNotSent,
+        );
+      }
+    }
+  }
+
+  /// Vrai si la création [key] n'est plus dans la file. File illisible : faux.
+  Future<bool> _createLeftQueue(String key) async {
+    try {
+      return await _gateway.pendingCreateKey() != key;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// Vrai si la destination [key] de la course [rideId] n'est plus dans la file.
+  /// File illisible : faux.
+  Future<bool> _dropoffLeftQueue(String rideId, String key) async {
+    try {
+      return await _gateway.pendingDropoffKey(rideId) != key;
+    } on Object {
+      return false;
+    }
   }
 }
 

@@ -13,6 +13,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../payment/cash_fakes.dart' show FakeNetworkStatus;
 import '../ride/ride_fakes.dart' show FakeRideGateway;
 import 'hailed_fakes.dart';
 
@@ -265,6 +266,179 @@ void main() {
       addTearDown(c.dispose);
       await notifier(c).attach();
       expect(read(c).phase, HailedPhase.idle);
+    });
+  });
+
+  group('file purgée par âge (plus de 72 heures) : sortie explicite', () {
+    late FakeNetworkStatus network;
+
+    ProviderContainer containerWith(FakeHailedGateway gateway) {
+      network = FakeNetworkStatus();
+      return hailedContainer(gateway, reader: FakeLocationReader(), network: network);
+    }
+
+    Future<(ProviderContainer, FakeHailedGateway)> queuedCreation() async {
+      final FakeHailedGateway gateway = FakeHailedGateway()
+        ..createAnswer = (() => const HailedQueued('k1'));
+      final ProviderContainer c = containerWith(gateway);
+      await notifier(c).start();
+      expect(read(c).phase, HailedPhase.queued);
+      return (c, gateway);
+    }
+
+    Future<(ProviderContainer, FakeHailedGateway)> queuedDropoff() async {
+      final FakeHailedGateway gateway = FakeHailedGateway()
+        ..dropoffAnswer = ((Landmark _) => const HailedQueued('d1'));
+      final ProviderContainer c = containerWith(gateway);
+      await notifier(c).start();
+      await notifier(c).openDropoff();
+      await notifier(c).chooseDropoff(demoLandmarks.first);
+      expect(read(c).dropoffStep, DropoffStep.queued);
+      return (c, gateway);
+    }
+
+    Future<void> networkBack() async {
+      network.changes.add(true);
+      await pumpEventQueue();
+    }
+
+    test('création disparue de la file sans résultat : état « non envoyée », sans course ni prix', () async {
+      final (ProviderContainer c, FakeHailedGateway gateway) = await queuedCreation();
+
+      gateway.pendingKey = null; // purgée par âge : aucun résultat publié
+      await networkBack();
+
+      expect(read(c).phase, HailedPhase.notSent);
+      expect(read(c).ride, isNull);
+      expect(read(c).offline, isFalse);
+      expect(read(c).startedAt, demoNow);
+    });
+
+    test('sans retour du réseau, rien n\'est conclu', () async {
+      final (ProviderContainer c, FakeHailedGateway gateway) = await queuedCreation();
+
+      gateway.pendingKey = null;
+      network.changes.add(false); // le réseau part, il ne revient pas
+      await pumpEventQueue();
+
+      expect(read(c).phase, HailedPhase.queued);
+    });
+
+    test('création toujours en file : l\'attente est gardée', () async {
+      final (ProviderContainer c, FakeHailedGateway gateway) = await queuedCreation();
+
+      await networkBack();
+
+      expect(gateway.pendingKey, 'k1');
+      expect(read(c).phase, HailedPhase.queued);
+    });
+
+    test('file illisible : l\'attente est gardée', () async {
+      final (ProviderContainer c, FakeHailedGateway gateway) = await queuedCreation();
+
+      gateway.pendingError = StateError('file');
+      await networkBack();
+
+      expect(read(c).phase, HailedPhase.queued);
+    });
+
+    test('résultat publié au moment de la relecture : la course est « en course », pas « non envoyée »', () async {
+      final (ProviderContainer c, FakeHailedGateway gateway) = await queuedCreation();
+
+      gateway.pendingKey = null;
+      network.changes.add(true);
+      gateway.emit('k1', HailedDone(hailedRide()));
+      await pumpEventQueue();
+
+      expect(read(c).phase, HailedPhase.active);
+      expect(read(c).ride?.id, demoRideId);
+    });
+
+    test('aucun résultat tardif n\'est appliqué après la détection', () async {
+      final (ProviderContainer c, FakeHailedGateway gateway) = await queuedCreation();
+      gateway.pendingKey = null;
+      await networkBack();
+      expect(read(c).phase, HailedPhase.notSent);
+
+      gateway.emit('k1', HailedDone(hailedRide()));
+      gateway.emit('k1', const HailedRefused(HailedFailure.rideInProgress));
+      await pumpEventQueue();
+      await networkBack();
+
+      expect(read(c).phase, HailedPhase.notSent);
+      expect(read(c).ride, isNull);
+    });
+
+    test('« Revenir au service » : retour à « Disponible », une nouvelle course peut être démarrée', () async {
+      final (ProviderContainer c, FakeHailedGateway gateway) = await queuedCreation();
+      gateway.pendingKey = null;
+      await networkBack();
+
+      notifier(c).leave();
+
+      expect(read(c).phase, HailedPhase.idle);
+      gateway.createAnswer = null;
+      await notifier(c).start();
+      expect(read(c).phase, HailedPhase.active);
+      expect(gateway.created, hasLength(2));
+    });
+
+    test('création retrouvée au démarrage puis disparue de la file : même sortie', () async {
+      final FakeHailedGateway gateway = FakeHailedGateway()..pendingKey = 'k9';
+      final ProviderContainer c = containerWith(gateway);
+      await notifier(c).attach();
+      expect(read(c).phase, HailedPhase.queued);
+
+      gateway.pendingKey = null;
+      await networkBack();
+
+      expect(read(c).phase, HailedPhase.notSent);
+    });
+
+    test('destination disparue de la file : la course continue, la destination peut être refaite', () async {
+      final (ProviderContainer c, FakeHailedGateway gateway) = await queuedDropoff();
+
+      gateway.pendingDropoff = null;
+      await networkBack();
+
+      expect(read(c).phase, HailedPhase.active);
+      expect(read(c).ride?.dropoffLabel, isNull);
+      expect(read(c).dropoffStep, DropoffStep.refused);
+      expect(read(c).dropoffFailure, HailedFailure.dropoffNotSent);
+      expect(read(c).chosen, isNull);
+      expect(read(c).offline, isFalse);
+
+      // Un résultat tardif de l'ancienne destination n'est pas appliqué.
+      gateway.emit('d1', HailedDone(hailedRide(revision: 2, dropoffLabel: 'Marché Saint-Maur')));
+      await pumpEventQueue();
+      expect(read(c).ride?.dropoffLabel, isNull);
+      expect(read(c).dropoffStep, DropoffStep.refused);
+
+      // La destination est refaite sous une nouvelle action.
+      gateway.dropoffAnswer = null;
+      await notifier(c).openDropoff();
+      await notifier(c).chooseDropoff(demoLandmarks.last);
+      expect(gateway.dropoffs, hasLength(2));
+      expect(read(c).ride?.dropoffLabel, 'Hôpital régional');
+      expect(read(c).dropoffStep, DropoffStep.none);
+    });
+
+    test('destination toujours en file : l\'attente est gardée', () async {
+      final (ProviderContainer c, FakeHailedGateway gateway) = await queuedDropoff();
+
+      await networkBack();
+
+      expect(gateway.pendingDropoff, 'd1');
+      expect(read(c).dropoffStep, DropoffStep.queued);
+    });
+
+    test('file des destinations illisible : l\'attente est gardée', () async {
+      final (ProviderContainer c, FakeHailedGateway gateway) = await queuedDropoff();
+
+      gateway.pendingDropoffError = StateError('file');
+      await networkBack();
+
+      expect(read(c).dropoffStep, DropoffStep.queued);
     });
   });
 

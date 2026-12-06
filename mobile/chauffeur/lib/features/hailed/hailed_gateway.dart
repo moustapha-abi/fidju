@@ -71,6 +71,10 @@ abstract interface class HailedGateway {
   /// s'il n'y en a pas (ou sans session).
   Future<String?> pendingCreateKey();
 
+  /// Clé de la destination de la course [rideId] restée dans la file du téléphone,
+  /// `null` s'il n'y en a pas (envoyée, refusée, purgée par âge, ou sans session).
+  Future<String?> pendingDropoffKey(String rideId);
+
   /// Résultat de l'action restée en file sous [idempotencyKey], rendu quand le cœur
   /// répond (retour du réseau). Le résultat d'une autre action est ignoré.
   Stream<HailedResult> queuedOutcomes(String idempotencyKey);
@@ -250,6 +254,10 @@ class ApiHailedGateway implements HailedGateway {
     ApiOperation.createHailedRide,
     path: ApiOperation.createHailedRide.path,
   );
+
+  @override
+  Future<String?> pendingDropoffKey(String rideId) =>
+      _transport.pendingKey(ApiOperation.setRideDropoff, path: dropoffPath(rideId));
 
   @override
   Stream<HailedResult> queuedOutcomes(String idempotencyKey) =>
