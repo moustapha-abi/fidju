@@ -517,6 +517,10 @@
   "@offerAcceptPending": {
     "description": "Acceptation partie sans réponse (délai dépassé, coupure, 5xx) : le cœur a pu l’enregistrer, elle est rejouée avec la même clé. Texte neutre, à relire par le design."
   },
+  "offerAcceptPendingOffline": "Réponse envoyée, en attente de confirmation. Pas de réseau pour vérifier.",
+  "@offerAcceptPendingOffline": {
+    "description": "Acceptation sans réponse et téléphone sans réseau : la raison pour laquelle « Vérifier » est inactif. Texte à relire par le design."
+  },
   "offerVerify": "Vérifier",
   "@offerVerify": {
     "description": "Bouton qui rejoue l’acceptation sans réponse, avec la même clé d’idempotence."

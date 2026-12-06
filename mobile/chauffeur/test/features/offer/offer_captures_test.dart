@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:chauffeur/features/offer/offer_gateway.dart';
@@ -188,5 +189,28 @@ void main() {
     await tester.tap(button(fr.offerAccept));
     await tester.pumpAndSettle();
     await shoot(tester, '12-acceptation-en-attente-texte-130');
+  }, skip: !capture);
+
+  testWidgets('capture acceptation en attente avec reseau', (tester) async {
+    final OfferEnv env = midWindow();
+    env.gateway.acceptResults.add(const OfferAnswerRetry(offline: false));
+    await pumpOffer(tester, env, boundaryKey: boundary);
+    await tester.tap(button(fr.offerAccept));
+    await tester.pumpAndSettle();
+    await shoot(tester, '13-acceptation-en-attente-avec-reseau');
+  }, skip: !capture);
+
+  testWidgets('capture verification en cours', (tester) async {
+    final OfferEnv env = midWindow();
+    env.gateway.acceptResults.add(const OfferAnswerRetry(offline: false));
+    await pumpOffer(tester, env, boundaryKey: boundary);
+    await tester.tap(button(fr.offerAccept));
+    await tester.pumpAndSettle();
+    env.gateway.gate = Completer<void>();
+    await tester.tap(button(fr.offerVerify));
+    await tester.pump();
+    await shoot(tester, '14-verification-en-cours');
+    env.gateway.gate!.complete();
+    await tester.pumpAndSettle();
   }, skip: !capture);
 }

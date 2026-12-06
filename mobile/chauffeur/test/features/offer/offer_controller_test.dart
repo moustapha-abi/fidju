@@ -503,6 +503,83 @@ void main() {
     });
   });
 
+  group('rejeu d\'une acceptation en suspens : erreurs qui ne tranchent pas', () {
+    test('401 au rejeu après l\'échéance : pas de délai écoulé, clé et suspens gardés', () async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.addAll(<OfferAnswerResult>[
+        const OfferAnswerRetry(offline: true),
+        for (int i = 0; i < 6; i++) const OfferAnswerRefused(OfferFailure.sessionRequired),
+      ]);
+      await env.start();
+      await env.controller.accept();
+      env.network.online = false;
+      await env.advance(31);
+      env.network.online = true;
+
+      await env.advance(10);
+
+      expect(env.gateway.accepts.length, greaterThanOrEqualTo(2));
+      expect(read(env).phase, OfferPhase.offered);
+      expect(read(env).acceptPending, isTrue);
+      expect(read(env).failure, OfferFailure.sessionRequired);
+      expect(read(env).remaining, Duration.zero);
+      expect(read(env).canDecline, isFalse);
+      for (final (String, String) call in env.gateway.accepts) {
+        expect(call.$2, env.gateway.accepts[0].$2);
+      }
+    });
+
+    test('403, code inconnu : suspens gardé, un rejeu réussi tranche ensuite', () async {
+      for (final OfferFailure failure in <OfferFailure>[OfferFailure.forbidden, OfferFailure.refused]) {
+        final OfferEnv env = OfferEnv();
+        env.gateway.acceptResults.addAll(<OfferAnswerResult>[
+          const OfferAnswerRetry(offline: false),
+          OfferAnswerRefused(failure, traceId: 't-x'),
+        ]);
+        await env.start();
+        await env.controller.accept();
+        await env.controller.accept();
+
+        expect(read(env).acceptPending, isTrue, reason: '$failure');
+        expect(read(env).failure, failure);
+        expect(read(env).canDecline, isFalse);
+
+        await env.controller.accept();
+        expect(read(env).phase, OfferPhase.accepted, reason: '$failure');
+        expect(env.gateway.accepts[2].$2, env.gateway.accepts[0].$2);
+      }
+    });
+
+    test('erreur interne au rejeu : suspens gardé', () async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.add(const OfferAnswerRetry(offline: false));
+      await env.start();
+      await env.controller.accept();
+      env.gateway.answerError = StateError('panne');
+
+      await env.controller.accept();
+
+      expect(read(env).acceptPending, isTrue);
+      expect(read(env).failure, OfferFailure.unexpected);
+      env.gateway.answerError = null;
+      await env.controller.accept();
+      expect(env.gateway.accepts[2].$2, env.gateway.accepts[0].$2);
+      expect(read(env).phase, OfferPhase.accepted);
+    });
+
+    test('hors suspens, un 401 sur « Accepter » épuise la clé comme avant', () async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.add(const OfferAnswerRefused(OfferFailure.sessionRequired));
+      await env.start();
+
+      await env.controller.accept();
+
+      expect(read(env).acceptPending, isFalse);
+      await env.controller.accept();
+      expect(env.gateway.accepts[1].$2, isNot(env.gateway.accepts[0].$2));
+    });
+  });
+
   group('« Refuser »', () {
     test('refusée : fin de proposition, sans motif', () async {
       final OfferEnv env = OfferEnv();

@@ -345,6 +345,47 @@ void main() {
       expect(find.text(fr.offerRemainingSeconds(0)), findsOneWidget);
     });
 
+    testWidgets('en suspens sans réseau : la raison de l\'inactivité est écrite', (tester) async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.add(const OfferAnswerRetry(offline: true));
+      await pumpOffer(tester, env);
+
+      await tapAndSettle(tester, fr.offerAccept);
+
+      expect(find.text(fr.offerAcceptPendingOffline), findsOneWidget);
+      expect(fr.offerAcceptPendingOffline, contains('Pas de réseau pour vérifier.'));
+      expect(textButton(tester, fr.offerVerify).onPressed, isNull);
+      expect(textButton(tester, fr.offerDecline).onPressed, isNull);
+    });
+
+    testWidgets('en suspens, 401 au rejeu : message de session en plus, suspens conservé', (tester) async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.addAll(const <OfferAnswerResult>[
+        OfferAnswerRetry(offline: false),
+        OfferAnswerRefused(OfferFailure.sessionRequired),
+      ]);
+      await pumpOffer(tester, env);
+      await tapAndSettle(tester, fr.offerAccept);
+
+      await tapAndSettle(tester, fr.offerVerify);
+
+      expect(find.text(fr.offerAcceptPending), findsOneWidget);
+      expect(find.text(fr.offerNoticeSession), findsOneWidget);
+      expect(find.text(fr.offerOutcomeExpired), findsNothing);
+      expect(textButton(tester, fr.offerVerify).onPressed, isNotNull);
+    });
+
+    testWidgets('en suspens, « en cours de traitement » est couvert par le texte du suspens (voulu)', (tester) async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.add(const OfferAnswerRetry(offline: false, inProgress: true));
+      await pumpOffer(tester, env);
+
+      await tapAndSettle(tester, fr.offerAccept);
+
+      expect(find.text(fr.offerAcceptPending), findsOneWidget);
+      expect(find.text(fr.offerNoticeInProgress), findsNothing);
+    });
+
     testWidgets('requête de même clé en cours : « en cours de traitement »', (tester) async {
       final OfferEnv env = OfferEnv();
       env.gateway.declineResults.add(const OfferAnswerRetry(offline: false, inProgress: true));

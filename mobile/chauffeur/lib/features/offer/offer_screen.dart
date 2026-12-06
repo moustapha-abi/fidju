@@ -111,10 +111,18 @@ class OfferScreen extends ConsumerWidget {
     // Acceptation partie sans réponse : texte neutre, jamais « la course passe à un autre
     // tricycle » ni « votre réponse n'est pas partie » (le cœur a pu l'enregistrer).
     final String? reasonText = state.acceptPending
-        ? l10n.offerAcceptPending
+        ? (state.offline ? l10n.offerAcceptPendingOffline : l10n.offerAcceptPending)
         : state.offline
         ? l10n.offerOfflineReason
         : failureText;
+    // En suspens, le texte du suspens couvre « panne du cœur » et « en cours de traitement »
+    // (voulu) ; seules les erreurs qui demandent une action du chauffeur s'y ajoutent
+    // (session, téléphone refusé, refus inconnu, erreur interne), sans quitter le suspens.
+    final bool showExtra =
+        state.acceptPending &&
+        failureText != null &&
+        state.failure != OfferFailure.serverBusy &&
+        state.failure != OfferFailure.inProgress;
     return scaffold(
       body: _OfferBody(offer: offer, remaining: state.remaining, share: state.remainingShare),
       actions: <Widget>[
@@ -126,7 +134,13 @@ class OfferScreen extends ConsumerWidget {
                 ? Icons.wifi_off_outlined
                 : Icons.error_outline,
             text: reasonText,
-            reference: state.offline ? null : state.traceId,
+            reference: state.acceptPending || state.offline ? null : state.traceId,
+          ),
+        if (showExtra)
+          _Reason(
+            icon: Icons.error_outline,
+            text: failureText!,
+            reference: state.traceId,
           ),
         OfferButton(
           // Acceptation en suspens : le même geste sert à vérifier (rejeu, même clé).

@@ -296,8 +296,14 @@ class OfferController extends Notifier<OfferState> {
           );
         }
       case OfferAnswerRefused(:final OfferFailure failure, :final String? traceId):
-        // Refus définitif : la clé de ce geste est épuisée.
-        _forgetKey(gesture);
+        // Rejeu d'une acceptation en suspens : seuls « chauffeur non disponible » et les cas
+        // déjà traités (course rendue, délai écoulé, déjà traitée, inconnue) tranchent. Un
+        // 401, un 403, un code inconnu ou une erreur interne gardent la clé ET le suspens :
+        // le cœur a pu enregistrer l'acceptation, seul un rejeu réussi le dira.
+        final bool keepPending =
+            accepting && state.acceptPending && failure != OfferFailure.driverNotAvailable;
+        // Refus définitif hors suspens : la clé de ce geste est épuisée.
+        if (!keepPending) _forgetKey(gesture);
         final bool settled = accepting ? false : state.acceptPending;
         switch (failure) {
           case OfferFailure.expired:
@@ -319,7 +325,7 @@ class OfferController extends Notifier<OfferState> {
           default:
             state = state.copyWith(
               phase: OfferPhase.offered,
-              acceptPending: settled,
+              acceptPending: keepPending ? true : settled,
               clearGesture: true,
               failure: failure,
               traceId: traceId,
