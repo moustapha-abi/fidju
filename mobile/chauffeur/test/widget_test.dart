@@ -103,7 +103,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test("le routeur déclare « / » et « /connexion » et ignore les liens du système", () {
+  test("le routeur déclare « / », « /connexion » et les deux écrans de fin de session, et ignore les liens du système", () {
     final ProviderContainer container = ProviderContainer(
       overrides: AuthHarness(session: signedInState()).overrides,
     );
@@ -111,7 +111,7 @@ void main() {
     final GoRouter router = container.read(appRouterProvider);
 
     expect(router.routeInformationProvider.value.uri.toString(), '/');
-    expect(router.configuration.routes, hasLength(2));
+    expect(router.configuration.routes, hasLength(4));
   });
 
   testWidgets('le récapitulatif d’un service fermé passe avant la connexion et disparaît à la connexion suivante', (

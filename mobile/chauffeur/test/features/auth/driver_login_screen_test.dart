@@ -250,9 +250,9 @@ void main() {
       expect(find.byType(DriverLoginScreen), findsOneWidget);
     });
 
-    testWidgets('session expirée : retour à la connexion', (tester) async {
+    testWidgets('fin de session sans écran dessiné (compte désactivé) : retour à la connexion', (tester) async {
       usePhone(tester);
-      await pumpApp(tester, AuthHarness(session: const SessionExpired(SessionEndReason.tabletRevoked)));
+      await pumpApp(tester, AuthHarness(session: const SessionExpired(SessionEndReason.accountDisabled)));
       expect(find.byType(DriverLoginScreen), findsOneWidget);
     });
 

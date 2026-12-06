@@ -136,6 +136,12 @@ class FakeSessionController extends SessionController {
     return initial;
   }
 
+  /// Fin de session constatée pendant que l'app tourne (renouvellement refusé, `403`…).
+  void endWith(SessionEndReason reason) => state = AsyncData<SessionState>(SessionExpired(reason));
+
+  /// Déconnexion volontaire.
+  void leave() => state = const AsyncData<SessionState>(SessionSignedOut());
+
   @override
   Future<void> signIn(SessionGrant grant) async {
     if (signInFails) throw const SessionException('Ouverture impossible.');
