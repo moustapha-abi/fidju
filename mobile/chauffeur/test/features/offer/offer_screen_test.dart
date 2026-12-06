@@ -340,7 +340,7 @@ void main() {
 
       await advance(tester, env, 31);
 
-      expect(find.text(fr.offerAcceptPending), findsOneWidget);
+      expect(find.text(fr.offerAcceptPendingOffline), findsOneWidget);
       expect(find.text(fr.offerOutcomeExpired), findsNothing);
       expect(find.text(fr.offerRemainingSeconds(0)), findsOneWidget);
     });
