@@ -1062,5 +1062,199 @@
   "offerBack": "Retour",
   "@offerBack": {
     "description": "Revient à l'écran Disponible après la fin de la proposition."
+  },
+  "hailedButton": "Course hélée",
+  "@hailedButton": {
+    "description": "Geste clé de l’écran Disponible : démarre une course pour un passager qui arrête le tricycle dans la rue (96 dp)."
+  },
+  "hailedButtonCaption": "Démarrer la course",
+  "@hailedButtonCaption": {
+    "description": "Sous-titre du bouton « Course hélée » de l’écran Disponible."
+  },
+  "hailedLocating": "Lecture de votre position…",
+  "@hailedLocating": {
+    "description": "Attente pendant la lecture de la position du téléphone, point de départ de la course hélée."
+  },
+  "hailedCreating": "Démarrage de la course hélée…",
+  "@hailedCreating": {
+    "description": "Attente pendant l’envoi de la création de la course hélée au serveur."
+  },
+  "hailedStatusActive": "En course · hélée",
+  "@hailedStatusActive": {
+    "description": "Pastille de statut de la course hélée confirmée par le serveur (EN_COURSE)."
+  },
+  "hailedStatusQueued": "Course hélée",
+  "@hailedStatusQueued": {
+    "description": "Pastille de la course hélée pas encore confirmée par le serveur : jamais « En course »."
+  },
+  "hailedStarted": "Course hélée démarrée à {time}",
+  "@hailedStarted": {
+    "description": "Ligne de confirmation, affichée seulement quand le serveur a confirmé la course. L’heure est celle du geste sur le téléphone, à Dakar.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hailedPickupTitle": "Départ",
+  "@hailedPickupTitle": {
+    "description": "Petit titre de la carte de départ de la course hélée."
+  },
+  "hailedPickupValue": "Position actuelle",
+  "@hailedPickupValue": {
+    "description": "Lieu de départ de la course hélée : la position du téléphone au moment du geste."
+  },
+  "hailedDropoffTitle": "Arrivée",
+  "@hailedDropoffTitle": {
+    "description": "Petit titre de la destination de la course hélée, quand elle est connue."
+  },
+  "hailedPriceFixed": "Fixé au départ, sans effet de la destination",
+  "@hailedPriceFixed": {
+    "description": "Légende du montant dû d’une course hélée : le tarif unique est fixé à la création, la destination ne le change pas."
+  },
+  "hailedAddDropoff": "Ajouter la destination",
+  "@hailedAddDropoff": {
+    "description": "Action secondaire de la course hélée : ouvre le choix d’un repère."
+  },
+  "hailedDropoffQueuedNote": "Enregistrée sur le téléphone. Elle sera envoyée au retour du réseau.",
+  "@hailedDropoffQueuedNote": {
+    "description": "Légende de la destination choisie quand le serveur n’a pas encore répondu."
+  },
+  "hailedDropoffPickerTitle": "Destination",
+  "@hailedDropoffPickerTitle": {
+    "description": "Titre de l’écran de choix de la destination."
+  },
+  "hailedDropoffPickerHint": "Facultatif : sans effet sur le prix.",
+  "@hailedDropoffPickerHint": {
+    "description": "Sous-titre de l’écran de choix de la destination."
+  },
+  "hailedDropoffLater": "Plus tard",
+  "@hailedDropoffLater": {
+    "description": "Referme le choix de la destination sans rien envoyer."
+  },
+  "hailedLandmarksLoading": "Lecture des repères…",
+  "@hailedLandmarksLoading": {
+    "description": "Attente pendant la lecture de la liste des repères."
+  },
+  "hailedLandmarksFailedTitle": "Repères indisponibles",
+  "@hailedLandmarksFailedTitle": {
+    "description": "Titre quand la liste des repères n’a pas pu être lue."
+  },
+  "hailedLandmarksEmpty": "Aucun repère n’est disponible pour le moment. La destination pourra être ajoutée plus tard.",
+  "@hailedLandmarksEmpty": {
+    "description": "Liste de repères vide."
+  },
+  "hailedLandmarkChoose": "Choisir {name}",
+  "@hailedLandmarkChoose": {
+    "description": "Libellé lu par le lecteur d’écran pour un repère de la liste.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hailedDropoffSending": "Envoi de la destination…",
+  "@hailedDropoffSending": {
+    "description": "Attente pendant l’envoi de la destination au serveur."
+  },
+  "hailedDropoffRefusedTitle": "Destination non enregistrée",
+  "@hailedDropoffRefusedTitle": {
+    "description": "Titre quand le serveur refuse la destination ou que son état est incertain."
+  },
+  "hailedDropoffRequired": "Le serveur demande la destination pour terminer une course hélée. Ajoutez-la, puis touchez « Terminer la course ».",
+  "@hailedDropoffRequired": {
+    "description": "Refus 422 DROPOFF_REQUIRED du serveur à la fin d’une course hélée sans destination, rendu tel quel (arbitrage ouvert, issue #151)."
+  },
+  "hailedBackToService": "Revenir au service",
+  "@hailedBackToService": {
+    "description": "Retour à l’écran Disponible après un échec ou un refus : aucune course n’a été confirmée."
+  },
+  "hailedRetry": "Réessayer",
+  "@hailedRetry": {
+    "description": "Relance la lecture de la position ou des repères."
+  },
+  "hailedPositionTitle": "Position introuvable",
+  "@hailedPositionTitle": {
+    "description": "Titre quand la position de départ n’a pas pu être lue : aucune course n’est créée."
+  },
+  "hailedPositionDenied": "Ce téléphone n’a pas l’autorisation de lire sa position. Autorisez la localisation pour FIDJU dans les réglages, puis réessayez.",
+  "@hailedPositionDenied": {
+    "description": "Autorisation de localisation refusée."
+  },
+  "hailedPositionServiceDisabled": "La localisation du téléphone est coupée. Activez-la dans les réglages, puis réessayez.",
+  "@hailedPositionServiceDisabled": {
+    "description": "Localisation coupée sur le téléphone."
+  },
+  "hailedPositionTimeout": "Aucune position reçue à temps. Placez-vous à découvert si possible, puis réessayez.",
+  "@hailedPositionTimeout": {
+    "description": "Délai de lecture de la position dépassé."
+  },
+  "hailedPositionUnavailable": "La position n’a pas pu être lue. Réessayez.",
+  "@hailedPositionUnavailable": {
+    "description": "Lecture de la position impossible, cause inconnue."
+  },
+  "hailedQueuedTitle": "Course hélée enregistrée sur le téléphone",
+  "@hailedQueuedTitle": {
+    "description": "Titre quand la création est gardée sur le téléphone faute de réseau : la course n’est pas confirmée."
+  },
+  "hailedQueuedText": "Pas de réseau : le serveur n’a pas encore confirmé la course. Elle sera envoyée au retour du réseau, et le prix sera celui que le serveur donnera.",
+  "@hailedQueuedText": {
+    "description": "Texte de la création en file."
+  },
+  "hailedQueuedFinish": "« Terminer la course » sera possible dès que le serveur aura confirmé la course.",
+  "@hailedQueuedFinish": {
+    "description": "Consigne : la fin de course a besoin de l’identifiant donné par le serveur."
+  },
+  "hailedUncertainTitle": "Démarrage incertain",
+  "@hailedUncertainTitle": {
+    "description": "Titre quand la réponse du serveur est illisible : la course a peut-être été créée."
+  },
+  "hailedUncertainText": "Impossible de confirmer le démarrage : la course a peut-être été créée. Si c’est le cas, le serveur refusera d’en démarrer une autre. Prévenez le gestionnaire de flotte au besoin.",
+  "@hailedUncertainText": {
+    "description": "Texte de l’état incertain."
+  },
+  "hailedRefusedTitle": "Course hélée non démarrée",
+  "@hailedRefusedTitle": {
+    "description": "Titre quand le serveur refuse la création."
+  },
+  "hailedFailureNoOpenShift": "Votre service n’est pas ouvert. Ouvrez-le avant de démarrer une course hélée.",
+  "@hailedFailureNoOpenShift": {
+    "description": "409 NO_OPEN_SHIFT."
+  },
+  "hailedFailureRideInProgress": "Une course est déjà en cours sur ce téléphone. Terminez-la avant d’en démarrer une autre.",
+  "@hailedFailureRideInProgress": {
+    "description": "409 RIDE_IN_PROGRESS."
+  },
+  "hailedFailureForbidden": "Ce téléphone ou ce compte ne peut pas démarrer de course. Prévenez le gestionnaire de flotte.",
+  "@hailedFailureForbidden": {
+    "description": "403."
+  },
+  "hailedFailureSessionRequired": "Votre session a pris fin. Reconnectez-vous.",
+  "@hailedFailureSessionRequired": {
+    "description": "401 ou aucune session."
+  },
+  "hailedFailureOutsideServiceArea": "Ce lieu est hors de la zone de service.",
+  "@hailedFailureOutsideServiceArea": {
+    "description": "422 OUTSIDE_SERVICE_AREA."
+  },
+  "hailedFailureDropoffNotEditable": "La destination ne peut plus être modifiée pour cette course.",
+  "@hailedFailureDropoffNotEditable": {
+    "description": "409 DROPOFF_NOT_EDITABLE."
+  },
+  "hailedFailureNotFound": "Cette course est introuvable ou ne vous est pas attribuée.",
+  "@hailedFailureNotFound": {
+    "description": "404."
+  },
+  "hailedFailureRefused": "Le serveur a refusé cette demande. Réessayez ; sinon prévenez le gestionnaire de flotte.",
+  "@hailedFailureRefused": {
+    "description": "Autre refus du serveur (422, code inconnu)."
+  },
+  "hailedFailureNetwork": "Pas de réseau : les repères ne peuvent pas être lus. La destination pourra être ajoutée plus tard.",
+  "@hailedFailureNetwork": {
+    "description": "Lecture des repères sans réponse."
+  },
+  "hailedFailureUnexpected": "Impossible de confirmer la destination : elle a peut-être été enregistrée. Touchez « Ajouter la destination » pour la refaire.",
+  "@hailedFailureUnexpected": {
+    "description": "Réponse illisible ou erreur interne."
   }
 }

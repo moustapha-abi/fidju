@@ -24,9 +24,13 @@ import 'widgets/ride_scaffold.dart';
 /// fait aucun appel réseau : tout passe par [RideController]. Ni carte, ni appel
 /// du passager, ni annulation, ni alerte, ni encaissement : parties suivantes.
 class RideScreen extends ConsumerStatefulWidget {
-  const RideScreen({super.key, required this.rideId});
+  const RideScreen({super.key, required this.rideId, this.alreadyOpen = false});
 
   final String rideId;
+
+  /// Vrai quand le parcours est déjà ouvert sur cette course (`RideController.begin`,
+  /// course hélée rendue par le cœur) : l'écran ne la relit pas à son ouverture.
+  final bool alreadyOpen;
 
   @override
   ConsumerState<RideScreen> createState() => _RideScreenState();
@@ -47,6 +51,7 @@ class _RideScreenState extends ConsumerState<RideScreen> {
 
   /// Hors de la construction : un provider ne se modifie pas pendant `build`.
   void _open() {
+    if (widget.alreadyOpen) return;
     scheduleMicrotask(() {
       if (mounted) unawaited(ref.read(rideControllerProvider.notifier).open(widget.rideId));
     });

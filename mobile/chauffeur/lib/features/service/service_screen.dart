@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../hailed/hailed_controller.dart';
+import '../hailed/hailed_screen.dart';
+import '../hailed/hailed_state.dart';
 import 'close_controller.dart';
 import 'close_gateway.dart';
 import 'close_screen.dart';
@@ -34,6 +37,10 @@ class ServiceScreen extends ConsumerWidget {
     // son parcours remplace l'écran « Disponible ».
     final CloseState close = ref.watch(closeControllerProvider);
     if (close.phase != ClosePhase.idle) return const CloseShiftView();
+    // Dès qu'une course hélée est commencée (position, envoi, attente, en course),
+    // son parcours remplace l'écran « Disponible ».
+    final HailedState hailed = ref.watch(hailedControllerProvider);
+    if (hailed.phase != HailedPhase.idle) return const HailedView();
 
     final VehicleInfo? vehicle = state.shift?.vehicle ?? state.context.tablet.vehicle;
     // Jamais de texte de remplacement : sans véhicule lu, le côté droit reste vide.
@@ -166,10 +173,17 @@ class ServiceScreen extends ConsumerWidget {
       ServicePhase.available => _AttachClose(
         // Retrouve une fermeture restée en file avant un redémarrage.
         shift: state.shift,
-        child: _available(context, state, vehicleTitle ?? '', scaffold, () {
-          final Shift? open = state.shift;
-          if (open != null) ref.read(closeControllerProvider.notifier).start(open);
-        }),
+        child: _available(
+          context,
+          state,
+          vehicleTitle ?? '',
+          scaffold,
+          () {
+            final Shift? open = state.shift;
+            if (open != null) ref.read(closeControllerProvider.notifier).start(open);
+          },
+          () => unawaited(ref.read(hailedControllerProvider.notifier).start()),
+        ),
       ),
     };
 
@@ -565,6 +579,7 @@ Widget _available(
   String vehicleTitle,
   _ScaffoldBuilder scaffold,
   VoidCallback onClose,
+  VoidCallback onHailed,
 ) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
@@ -574,6 +589,14 @@ Widget _available(
     // Action secondaire : la fermeture est un geste volontaire, jamais le plus proche
     // du pouce (maquette « Disponible »).
     actions: <Widget>[
+      // Geste clé : une course hélée démarre en un seul toucher (96 dp, ADR 0058).
+      ServiceButton(
+        label: l10n.hailedButton,
+        caption: l10n.hailedButtonCaption,
+        icon: Icons.electric_rickshaw,
+        keyGesture: true,
+        onPressed: onHailed,
+      ),
       ServiceButton(
         label: l10n.serviceCloseShift,
         kind: ServiceButtonKind.secondary,
@@ -713,7 +736,10 @@ class _AttachCloseState extends ConsumerState<_AttachClose> {
     final Shift? shift = widget.shift;
     if (shift == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(ref.read(closeControllerProvider.notifier).attach(shift));
+      if (!mounted) return;
+      unawaited(ref.read(closeControllerProvider.notifier).attach(shift));
+      // Retrouve aussi une course hélée restée en file avant un redémarrage.
+      unawaited(ref.read(hailedControllerProvider.notifier).attach());
     });
   }
 
