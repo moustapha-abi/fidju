@@ -21,7 +21,7 @@ L'ADR 0035 (point 4) a fixé « espèces et Wave » pour la course hélée, et l
 2. **Paiement mixte pour toutes les courses.** Pour toute course (commandée dans l'app, saisie par l'opérateur, hélée), un passager peut payer une part en Wave et le solde en espèces. Le chauffeur saisit la part Wave ; le passager la paie par Wave ; le chauffeur encaisse ensuite le solde en espèces.
 3. **Une course peut avoir plusieurs paiements** : la part Wave, puis le solde en espèces. Le passage à `PAYEE` d'une course payée en deux parts, notamment avec un solde en espèces inférieur au solde dû, est la question 14.
 4. **Remise de caisse.** Le montant attendu de la remise (ADR 0012) ne compte que la part espèces de chaque course ; la part Wave n'y entre pas.
-5. **Écart et reçu.** La règle de l'écart (ADR 0023, L1-PAY-01) s'apprécie sur le total des paiements de la course . Aucun libellé du reçu ne suggère un solde à payer (ADR 0023). La présentation du reçu d'une course payée en deux parts (une ligne par part et son mode, par exemple) est une lecture de l'équipe, à confirmer par le titulaire (question 7).
+5. **Écart et reçu.** La règle de l'écart (ADR 0023, L1-PAY-01) s'apprécie sur le total des paiements de la course. Aucun libellé du reçu ne suggère un solde à payer (ADR 0023). La présentation du reçu d'une course payée en deux parts (une ligne par part et son mode, par exemple) est une lecture de l'équipe, à confirmer par le titulaire (question 7).
 6. **Ce que cette décision ne tranche pas** figure dans la section « Questions ouvertes ». Aucune règle n'y est supposée.
 
 ## Options écartées
@@ -61,7 +61,7 @@ Elles restent à trancher par le titulaire. Aucune n'est tranchée par cette ADR
 10. **Annulation d'une déclaration.** Le chauffeur peut-il corriger une déclaration « payé par Wave » faite par erreur, avant ou après la fin de service, et quelle trace.
 11. **Fin de service (ADR 0061, décision 6).** Une part Wave en ligne en attente bloque-t-elle la fermeture du service comme aujourd'hui.
 12. **Compte Wave de Kanuuren (#12).** Numéro, nom affiché au passager et QR fixe : à fournir quand le compte marchand est ouvert (action humaine). Le QR ou le numéro n'est pas stocké dans le dépôt tant qu'il n'a pas été fourni par le titulaire.
-13. **Rôles autorisés à déclarer « payé par Wave ».** Seul le chauffeur de la course, pendant son service ? Déclaration rejouée après la fermeture du service ? Opérateur ou administrateur depuis le back-office si le téléphone est en panne ? Tant que ce n'est pas tranché, seul le chauffeur affecté à la course peut déclarer (L1-RID-03).
+13. **Rôles autorisés à déclarer « payé par Wave ».** Seul le chauffeur de la course, pendant son service ? Déclaration rejouée après la fermeture du service ? Opérateur ou administrateur depuis le back-office si la tablette est en panne ? Tant que ce n'est pas tranché, seul le chauffeur affecté à la course peut déclarer (L1-RID-03).
 14. **Solde en espèces inférieur au solde dû.** Avec un motif, la course passe-t-elle à `PAYEE` comme pour un encaissement en espèces seul (ADR 0023) ?
 15. **Bornes de la part Wave.** Strictement positive ? Inférieure au montant dû ? Part égale au montant dû ? Course à montant dû nul (ADR 0071, décision 4) ?
 16. **Part Wave en ligne en attente et solde en espèces.** Le chauffeur peut-il encaisser le solde en espèces avant la confirmation de la part Wave en ligne, et que devient la part Wave en attente (ADR 0009, annulation du paiement mobile par un encaissement en espèces) ?
