@@ -45,12 +45,14 @@ class OutboxRepository {
   /// en a pas ou sans session. Les actions d'un autre compte et les actions
   /// isolées ne sont jamais rendues. Ne donne que la clé, jamais le contenu.
   ///
-  /// [path] remplace le chemin de [operation] quand celui-ci a des paramètres
-  /// (même valeur que celle passée à [enqueue]).
+  /// [path] : chemin concret exact à retrouver (`/api/v1/rides/{id}/arrive` avec
+  /// l'identifiant en clair), pour une opération dont le chemin a des paramètres,
+  /// comme le même [path] passé à [enqueue]. Sans [path], le chemin du contrat
+  /// de [operation] est comparé tel quel.
   Future<String?> pendingKeyFor(ApiOperation operation, {String? path}) async {
-    final String target = path ?? operation.path;
     final String? userId = await _users.currentUserId();
     if (userId == null) return null;
+    final String target = path ?? operation.path;
     final List<OutboxEntry> entries = await _store.pendingFor(userId);
     for (final OutboxEntry entry in entries) {
       if (entry.method == operation.method && entry.path == target) return entry.idempotencyKey;

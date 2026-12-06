@@ -26,6 +26,9 @@ import sn.fidju.shared.IdGenerator;
  * entretien réalisé dont le kilométrage lui est inférieur est refusé ({@code 422 ODOMETER_INVALID}) ; un relevé égal
  * est accepté. Un relevé erroné, notamment trop élevé, ne se rattrape que par une correction.
  *
+ * <p>Un relevé ou un entretien daté avant la création du véhicule (son relevé initial) est refusé ({@code 422 ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION}) ; une
+ * correction garde l'heure du relevé visé, elle ne peut donc pas produire un relevé antérieur à la création.
+ *
  * <p><b>Correction</b> ({@link #correctOdometerReading}) : seul moyen d'abaisser le kilométrage d'un véhicule. Le
  * relevé visé (valide, de toute origine) passe {@code INVALIDATED} avec le motif, l'auteur et l'heure ; un relevé de
  * remplacement ({@code CORRECTION}) est créé à la même heure de relevé et à la même place dans l'historique (clé d'ordre
@@ -89,6 +92,20 @@ public class OdometerReadingService {
         this.businessZone = businessZone;
     }
 
+    // ---------------------------------------------------------------- lecture
+
+    /**
+     * Kilométrage du dernier relevé valide du véhicule ({@link OdometerLedger}) ; vide si le véhicule n'a aucun relevé
+     * {@code VALID} (jamais relevé, ou relevés tous invalidés). Lecture seule : ni verrou du véhicule, ni écriture. Le
+     * kilométrage de départ saisi à la création du véhicule n'est pas un relevé.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Long> lastValidReadingKm(UUID vehicleId) {
+        return readings.findLatestValid(vehicleId, PageRequest.of(0, 1)).stream()
+                .findFirst()
+                .map(OdometerReadingEntity::odometerKm);
+    }
+
     // ---------------------------------------------------------------- back-office
 
     /**
@@ -127,8 +144,8 @@ public class OdometerReadingService {
      *
      * <p>Refus, dans cet ordre : auteur sans {@code sub} UUID ou sans rôle {@code FLEET_MANAGER} ni {@code ADMIN},
      * {@code 403} ; champ absent ou invalide, {@code 400 VALIDATION_ERROR} ; véhicule inconnu,
-     * {@code 404 RESOURCE_NOT_FOUND} ; kilométrage inférieur au dernier relevé valide, {@code 422 ODOMETER_INVALID}. Un
-     * refus n'écrit rien.
+     * {@code 404 RESOURCE_NOT_FOUND} ; heure du relevé antérieure à la création du véhicule, ou kilométrage inférieur
+     * au dernier relevé valide, {@code 422 ODOMETER_INVALID}. Un refus n'écrit rien.
      */
     public OdometerReading recordOdometerReading(UUID vehicleId, NewOdometerReading request) {
         FleetActor.Author author = FleetActor.requiredAuthor();
@@ -138,6 +155,7 @@ public class OdometerReadingService {
         Instant recordedAt = FleetRules.recordedAt(request.recordedAt(), now);
 
         VehicleEntity vehicle = vehicles.findByIdForUpdate(vehicleId).orElseThrow(() -> notFound("Véhicule inconnu."));
+        OdometerLedger.requireNotBeforeCreation(vehicle, recordedAt);
         OdometerLedger.requireNotBelowLastValid(vehicle, odometerKm);
         OdometerReadingEntity reading = ledger.append(
                 vehicle, OdometerReadingEntity.manual(ids.newId(), vehicleId, odometerKm, note, author, recordedAt, now));

@@ -644,6 +644,162 @@ class OdometerReadingApiIntegrationTests {
                 .doesNotContain(reason);
     }
 
+    // ---------------------------------------------------------------- relevé initial d'un véhicule créé (issue #123)
+
+    /**
+     * Décision du 6 décembre 2026 : un relevé daté avant la création du véhicule (donc avant son relevé initial) est
+     * refusé en 422 {@code ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION}, avant toute écriture ; daté de l'heure exacte de la création ou après, il
+     * est accepté.
+     */
+    @Test
+    void aReadingDatedBeforeTheVehicleCreationIsRefusedAndOneDatedAtOrAfterIsAccepted() throws Exception {
+        // Véhicule d'avant le relevé initial, créé le 1er octobre 2026 à minuit (UTC) : 1 000 km, aucun relevé.
+        String beforeCreation = "{\"odometerKm\":1200,\"recordedAt\":\"2026-09-30T23:59:59.999Z\"}";
+
+        expectProblem(as("FLEET_MANAGER", postJson(readings(VEHICLE), beforeCreation)), 422, "ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION")
+                .andExpect(jsonPath("$.detail").value(
+                        "La date du relevé est antérieure à l'enregistrement du véhicule dans FIDJU."));
+        assertThat(readingCount()).isZero();
+        expectVehicleOdometer(VEHICLE, 1_000);
+
+        // Exactement à l'heure de création : accepté.
+        recordReadingAt(VEHICLE, 1_200, "2026-10-01T00:00:00Z");
+        assertThat(readingCount()).isEqualTo(1);
+        expectVehicleOdometer(VEHICLE, 1_200);
+    }
+
+    /** Même règle sur un véhicule créé par l'API : le relevé initial, daté de la création, ne peut être précédé. */
+    @Test
+    void aReadingDatedBeforeTheInitialReadingOfAnApiCreatedVehicleIsRefused() throws Exception {
+        String created = createVehicle(UUID.randomUUID().toString(), "FLEET_MANAGER", "ZG-204", 2_000);
+        UUID vehicle = UUID.fromString(JsonPath.read(created, "$.id"));
+        Instant createdAt = Instant.parse(JsonPath.read(created, "$.createdAt"));
+        int initialReadings = readingCount();
+
+        expectProblem(as("FLEET_MANAGER", postJson(readings(vehicle),
+                        "{\"odometerKm\":2100,\"recordedAt\":\"" + createdAt.minusMillis(1) + "\"}")),
+                422, "ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION");
+        assertThat(readingCount()).isEqualTo(initialReadings);
+        expectVehicleOdometer(vehicle, 2_000);
+
+        recordReadingAt(vehicle, 2_100, createdAt.toString());
+        recordReadingAt(vehicle, 2_200, createdAt.plusSeconds(60).toString());
+        assertThat(readingCount()).isEqualTo(initialReadings + 2);
+        expectVehicleOdometer(vehicle, 2_200);
+    }
+
+    /**
+     * Décision du product owner (option A) : le kilométrage de départ saisi à la création est le premier relevé valide,
+     * d'origine {@code MANUAL}, signé par le compte qui crée le véhicule et daté de la création ; il figure dans
+     * l'historique.
+     */
+    @Test
+    void aVehicleCreatedThroughTheApiStartsWithItsInitialReadingInTheHistory() throws Exception {
+        String sub = UUID.randomUUID().toString();
+
+        String created = createVehicle(sub, "FLEET_MANAGER", "ZG-203", 2_000);
+
+        String vehicle = JsonPath.read(created, "$.id");
+        String createdAt = JsonPath.read(created, "$.createdAt");
+        as("FLEET_MANAGER", get(readings(UUID.fromString(vehicle))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.nextCursor").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].id").value(matchesPattern(UUID_V7)))
+                .andExpect(jsonPath("$.items[0].vehicleId").value(vehicle))
+                .andExpect(jsonPath("$.items[0].odometerKm").value(2_000))
+                .andExpect(jsonPath("$.items[0].source").value("MANUAL"))
+                .andExpect(jsonPath("$.items[0].status").value("VALID"))
+                .andExpect(jsonPath("$.items[0].shiftId").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].maintenanceRecordId").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].correctsReadingId").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].invalidation").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].note").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].recordedBy.userId").value(sub))
+                .andExpect(jsonPath("$.items[0].recordedBy.role").value("FLEET_MANAGER"))
+                .andExpect(jsonPath("$.items[0].recordedAt").value(createdAt));
+        expectVehicleOdometer(UUID.fromString(vehicle), 2_000);
+    }
+
+    @Test
+    void anAdministratorCreatingAVehicleSignsItsInitialReadingAsAdmin() throws Exception {
+        String sub = UUID.randomUUID().toString();
+
+        String created = createVehicle(sub, "ADMIN", "ZG-203", 0);
+
+        as("FLEET_MANAGER", get(readings(UUID.fromString(JsonPath.read(created, "$.id")))))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].odometerKm").value(0))
+                .andExpect(jsonPath("$.items[0].recordedBy.userId").value(sub))
+                .andExpect(jsonPath("$.items[0].recordedBy.role").value("ADMIN"));
+    }
+
+    /** Une création refusée (immatriculation prise, champ invalide) n'écrit aucun relevé. */
+    @Test
+    void aRefusedCreationWritesNoReading() throws Exception {
+        int before = readingCount();
+        String sub = UUID.randomUUID().toString();
+
+        expectProblem(vehicleCreation(sub, "FLEET_MANAGER", "ZG-201", 3_000), 409, "VEHICLE_PLATE_ALREADY_EXISTS");
+        expectProblem(vehicleCreation(sub, "FLEET_MANAGER", "ZG-203", -1), 400, "VALIDATION_ERROR");
+
+        assertThat(readingCount()).isEqualTo(before);
+    }
+
+    /**
+     * Comportement inchangé de {@code openShift} sur un véhicule neuf : la référence est le kilométrage saisi à la
+     * création, désormais premier relevé valide ; en dessous, {@code 422 ODOMETER_INVALID} ; à égalité, accepté.
+     */
+    @Test
+    void openingAShiftOnANewVehicleStillUsesItsStartingOdometerAsTheReference() throws Exception {
+        String created = createVehicle(UUID.randomUUID().toString(), "FLEET_MANAGER", "ZG-203", 2_000);
+        UUID vehicle = UUID.fromString(JsonPath.read(created, "$.id"));
+        UUID newTablet = UUID.fromString("0190d0a0-0000-7000-8000-0000000000d2");
+        TestTablets.insert(jdbc, newTablet, vehicle);
+
+        expectProblem(openOn(newTablet, 1_999), 422, "ODOMETER_INVALID")
+                .andExpect(jsonPath("$.detail").value(notNullValue()));
+        String shift = idOf(openOn(newTablet, 2_000).andExpect(status().isCreated()));
+
+        as("FLEET_MANAGER", get(readings(vehicle)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].source").value(contains("SHIFT_START", "MANUAL")))
+                .andExpect(jsonPath("$.items[*].odometerKm").value(contains(2_000, 2_000)))
+                .andExpect(jsonPath("$.items[0].shiftId").value(shift));
+        expectVehicleOdometer(vehicle, 2_000);
+    }
+
+    /** Un relevé saisi ensuite suit la même règle que sur tout véhicule : pas sous le dernier relevé valide. */
+    @Test
+    void aManualReadingBelowTheInitialOneIsRefusedAndAnEqualOneIsAccepted() throws Exception {
+        String created = createVehicle(UUID.randomUUID().toString(), "FLEET_MANAGER", "ZG-203", 2_000);
+        UUID vehicle = UUID.fromString(JsonPath.read(created, "$.id"));
+
+        expectProblem(as("FLEET_MANAGER", postJson(readings(vehicle), "{\"odometerKm\":1999}")),
+                422, "ODOMETER_INVALID");
+        recordReading("FLEET_MANAGER", vehicle, 2_000);
+        recordReading("FLEET_MANAGER", vehicle, 2_100);
+
+        as("FLEET_MANAGER", get(readings(vehicle)))
+                .andExpect(jsonPath("$.items[*].odometerKm").value(contains(2_100, 2_000, 2_000)));
+        expectVehicleOdometer(vehicle, 2_100);
+    }
+
+    /** Le relevé initial se corrige comme les autres : le gestionnaire abaisse un kilométrage de départ erroné. */
+    @Test
+    void theInitialReadingCanBeCorrectedByTheFleetManager() throws Exception {
+        String created = createVehicle(UUID.randomUUID().toString(), "FLEET_MANAGER", "ZG-203", 20_000);
+        UUID vehicle = UUID.fromString(JsonPath.read(created, "$.id"));
+        String initial = JsonPath.read(
+                as("FLEET_MANAGER", get(readings(vehicle))).andReturn().getResponse().getContentAsString(),
+                "$.items[0].id");
+
+        as("FLEET_MANAGER", postJson(correction(vehicle, initial), correctionJson(2_000, "Faute de frappe")))
+                .andExpect(status().isCreated());
+
+        expectVehicleOdometer(vehicle, 2_000);
+    }
+
     // ---------------------------------------------------------------- outils
 
     private static String bearer(String role) {
@@ -689,6 +845,32 @@ class OdometerReadingApiIntegrationTests {
                 .andExpect(status().isCreated()));
     }
 
+    /** {@code createVehicle} par le compte et le rôle donnés ; 201 attendu ; corps de la réponse. */
+    private String createVehicle(String sub, String role, String plate, long odometerKm) throws Exception {
+        return vehicleCreation(sub, role, plate, odometerKm)
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+    }
+
+    private ResultActions vehicleCreation(String sub, String role, String plate, long odometerKm) throws Exception {
+        String body = "{\"plateNumber\":\"" + plate + "\",\"model\":\"Bajaj RE\",\"seatCapacity\":3,"
+                + "\"odometerKm\":" + odometerKm + "}";
+        return mvc.perform(post(VEHICLES)
+                .header(HttpHeaders.AUTHORIZATION, TestTokens.token("fidju-backoffice", role).subject(sub).bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    private ResultActions openOn(UUID tablet, long odometerKm) throws Exception {
+        return mvc.perform(post(SHIFTS)
+                .header(HttpHeaders.AUTHORIZATION, TestTokens.driverOn(tablet).subject(driver).bearer())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"startOdometerKm\":" + odometerKm + "}"));
+    }
+
     private ResultActions open(long odometerKm) throws Exception {
         return mvc.perform(post(SHIFTS)
                 .header(HttpHeaders.AUTHORIZATION, TestTokens.driverOn(TABLET).subject(driver).bearer())
@@ -729,9 +911,14 @@ class OdometerReadingApiIntegrationTests {
         return jdbc.queryForObject("SELECT count(*) FROM fidju.odometer_readings", Integer.class);
     }
 
+    /**
+     * Véhicule sans relevé, créé le 1er octobre 2026 : les relevés des scénarios (novembre 2026, heure réelle) sont
+     * datés après sa création, qu'aucun relevé ne peut précéder (issue #123).
+     */
     private void insertVehicle(UUID id, String plate, long odometerKm) {
         jdbc.update("INSERT INTO fidju.vehicles (id, plate_number, model, seat_capacity, odometer_km, status,"
-                + " created_at) VALUES (?, ?, 'Bajaj RE', 3, ?, 'ACTIVE', now())", id, plate, odometerKm);
+                + " created_at) VALUES (?, ?, 'Bajaj RE', 3, ?, 'ACTIVE', '2026-10-01T00:00:00Z')",
+                id, plate, odometerKm);
     }
 
     private static String idOf(ResultActions actions) throws Exception {

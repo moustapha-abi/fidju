@@ -365,6 +365,89 @@ void main() {
     });
   });
 
+  group('action en attente à chemin concret', () {
+    const String pathA = '/api/v1/rides/ride-a/arrive';
+    const String pathB = '/api/v1/rides/ride-b/arrive';
+
+    test('retrouve l’action de CE chemin exact, jamais celle d’une autre course', () async {
+      final EnqueueResult a = await h.repository.enqueue(
+        operation: ApiOperation.markRideArrived,
+        path: pathA,
+        body: <String, Object?>{},
+      );
+      final EnqueueResult b = await h.repository.enqueue(
+        operation: ApiOperation.markRideArrived,
+        path: pathB,
+        body: <String, Object?>{},
+      );
+
+      expect(
+        await h.repository.pendingKeyFor(ApiOperation.markRideArrived, path: pathA),
+        (a as Queued).idempotencyKey,
+      );
+      expect(
+        await h.repository.pendingKeyFor(ApiOperation.markRideArrived, path: pathB),
+        (b as Queued).idempotencyKey,
+      );
+      expect(
+        await h.repository.pendingKeyFor(ApiOperation.markRideArrived, path: '/api/v1/rides/ride-c/arrive'),
+        isNull,
+      );
+    });
+
+    test('le chemin du contrat seul ne trouve pas une action à chemin concret', () async {
+      await h.repository.enqueue(
+        operation: ApiOperation.markRideArrived,
+        path: pathA,
+        body: <String, Object?>{},
+      );
+
+      expect(await h.repository.pendingKeyFor(ApiOperation.markRideArrived), isNull);
+    });
+
+    test('la méthode compte, et une autre opération du même chemin n’est pas confondue', () async {
+      await h.repository.enqueue(
+        operation: ApiOperation.markRideArrived,
+        path: pathA,
+        body: <String, Object?>{},
+      );
+
+      expect(
+        await h.repository.pendingKeyFor(ApiOperation.startRide, path: '/api/v1/rides/ride-a/start'),
+        isNull,
+      );
+    });
+
+    test('action envoyée, autre compte, sans session ou isolée : null', () async {
+      await h.repository.enqueue(
+        operation: ApiOperation.markRideArrived,
+        path: pathA,
+        body: <String, Object?>{},
+      );
+
+      h.users.userId = 'chauffeur-b';
+      expect(await h.repository.pendingKeyFor(ApiOperation.markRideArrived, path: pathA), isNull);
+      h.users.userId = null;
+      expect(await h.repository.pendingKeyFor(ApiOperation.markRideArrived, path: pathA), isNull);
+      h.users.userId = 'chauffeur-a';
+      expect(await h.repository.pendingKeyFor(ApiOperation.markRideArrived, path: pathA), isNotNull);
+
+      await h.repository.onSessionExpired('chauffeur-a');
+      expect(await h.repository.pendingKeyFor(ApiOperation.markRideArrived, path: pathA), isNull);
+    });
+
+    test('action déjà envoyée : null', () async {
+      h.online();
+      await h.repository.enqueue(
+        operation: ApiOperation.markRideArrived,
+        path: pathA,
+        body: <String, Object?>{},
+      );
+
+      expect(await h.repository.pendingKeyFor(ApiOperation.markRideArrived, path: pathA), isNull);
+    });
+  });
+
   group('âge maximal', () {
     test('une action de plus de 72 heures est purgée sans être envoyée', () async {
       await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});

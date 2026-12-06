@@ -2,7 +2,6 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
-import 'scroll_end_hint.dart';
 
 /// Gabarit des écrans de service (maquette du chauffeur en portrait) : bandeau
 /// noir avec le logo et le véhicule, puis panneau à coins supérieurs arrondis qui
@@ -42,7 +41,8 @@ class ServiceScaffold extends StatelessWidget {
   /// Panneau noir au lieu de blanc (écran « Disponible »).
   final bool dark;
 
-  /// Ombre en bas du contenu tant qu'il reste une suite sous le pli (récapitulatif).
+  /// Indice visible quand le corps défile encore vers le bas : dégradé de 24 dp et
+  /// chevron au pied du corps (texte agrandi). Sans effet quand tout tient à l'écran.
   final bool scrollHint;
 
   @override
@@ -128,18 +128,17 @@ class ServiceScaffold extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         Expanded(
-                          child: () {
-                            final Widget scroller = SingleChildScrollView(
-                              padding: const EdgeInsets.fromLTRB(
-                                FidjuSpacing.lg,
-                                FidjuSpacing.xl,
-                                FidjuSpacing.lg,
-                                FidjuSpacing.sm,
-                              ),
-                              child: body,
-                            );
-                            return scrollHint ? ScrollEndHint(child: scroller) : scroller;
-                          }(),
+                          child: _HintedScroll(
+                            hint: scrollHint,
+                            background: dark ? FidjuColors.black : FidjuColors.white,
+                            padding: const EdgeInsets.fromLTRB(
+                              FidjuSpacing.lg,
+                              FidjuSpacing.xl,
+                              FidjuSpacing.lg,
+                              FidjuSpacing.sm,
+                            ),
+                            child: body,
+                          ),
                         ),
                         if (actions.isNotEmpty)
                           ConstrainedBox(
@@ -171,6 +170,102 @@ class ServiceScaffold extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Corps défilant, avec un indice optionnel « il y a la suite » au pied : dégradé de
+/// 24 dp et chevron, visibles seulement tant qu'il reste du contenu sous le bord.
+class _HintedScroll extends StatefulWidget {
+  const _HintedScroll({
+    required this.hint,
+    required this.background,
+    required this.padding,
+    required this.child,
+  });
+
+  final bool hint;
+  final Color background;
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  State<_HintedScroll> createState() => _HintedScrollState();
+}
+
+class _HintedScrollState extends State<_HintedScroll> {
+  final ScrollController _controller = ScrollController();
+  bool _more = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_update);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _update() {
+    if (!mounted || !_controller.hasClients) return;
+    final ScrollPosition position = _controller.position;
+    final bool more = position.pixels < position.maxScrollExtent - 1;
+    if (more != _more) setState(() => _more = more);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget scroll = NotificationListener<ScrollMetricsNotification>(
+      onNotification: (ScrollMetricsNotification _) {
+        // Les dimensions changent (texte agrandi, contenu qui évolue) : relire après la mise en page.
+        WidgetsBinding.instance.addPostFrameCallback((Duration _) => _update());
+        return false;
+      },
+      child: SingleChildScrollView(
+        controller: _controller,
+        padding: widget.padding,
+        child: widget.child,
+      ),
+    );
+    if (!widget.hint) return scroll;
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(child: scroll),
+        if (_more)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 24,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: DecoratedBox(
+                  key: const ValueKey<String>('scroll-hint'),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: <Color>[widget.background.withAlpha(0), widget.background],
+                    ),
+                  ),
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Icon(
+                      Icons.keyboard_arrow_down,
+                      size: 24,
+                      color: widget.background == FidjuColors.black
+                          ? FidjuColors.white
+                          : FidjuColors.black,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

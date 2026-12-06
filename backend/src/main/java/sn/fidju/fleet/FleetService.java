@@ -70,6 +70,7 @@ public class FleetService {
     private final Clock clock;
     private final ObjectProvider<VehicleShiftGuard> shiftGuards;
     private final ApplicationEventPublisher events;
+    private final OdometerLedger odometerLedger;
 
     FleetService(
             VehicleRepository vehicles,
@@ -77,26 +78,44 @@ public class FleetService {
             IdGenerator ids,
             Clock clock,
             ObjectProvider<VehicleShiftGuard> shiftGuards,
-            ApplicationEventPublisher events) {
+            ApplicationEventPublisher events,
+            OdometerLedger odometerLedger) {
         this.vehicles = vehicles;
         this.tablets = tablets;
         this.ids = ids;
         this.clock = clock;
         this.shiftGuards = shiftGuards;
         this.events = events;
+        this.odometerLedger = odometerLedger;
     }
 
     // ---------------------------------------------------------------- véhicules
 
-    /** Enregistre un véhicule, sans tablette. Immatriculation déjà prise : {@code VEHICLE_PLATE_ALREADY_EXISTS}. */
+    /**
+     * Enregistre un véhicule, sans tablette. Immatriculation déjà prise : {@code VEHICLE_PLATE_ALREADY_EXISTS}.
+     *
+     * <p><b>Relevé initial</b> (décision du product owner, issue #123) : le kilométrage de départ saisi devient le premier
+     * relevé valide du véhicule, d'origine {@code MANUAL} (saisie du gestionnaire), daté de la création et signé par le
+     * compte qui crée le véhicule. Il est écrit dans la même transaction, par {@link OdometerLedger} : une création
+     * refusée n'écrit aucun relevé. Le dernier relevé valide existe ainsi dès la première prise de service.
+     *
+     * @throws org.springframework.security.access.AccessDeniedException auteur sans {@code sub} UUID ou sans rôle
+     *     {@code FLEET_MANAGER} ni {@code ADMIN} (rôles de la route), {@code 403}
+     */
     public Vehicle createVehicle(NewVehicle request) {
-        VehicleEntity vehicle = VehicleEntity.create(ids.newId(), request, now());
+        FleetActor.Author author = FleetActor.requiredAuthor();
+        Instant now = now();
+        VehicleEntity vehicle = VehicleEntity.create(ids.newId(), request, now);
         if (vehicles.existsByPlateNumberIgnoreCase(vehicle.plateNumber())) {
             throw plateAlreadyExists();
         }
         saveAndFlush(() -> vehicles.saveAndFlush(vehicle));
-        log.info("Véhicule {} enregistré par le compte {}, statut {}.", vehicle.getId(), FleetActor.current(),
-                vehicle.status());
+        odometerLedger.append(
+                vehicle,
+                OdometerReadingEntity.manual(
+                        ids.newId(), vehicle.getId(), vehicle.odometerKm(), null, author, now, now));
+        log.info("Véhicule {} enregistré par le compte {}, statut {}, relevé initial de {} km.", vehicle.getId(),
+                FleetActor.current(), vehicle.status(), vehicle.odometerKm());
         return vehicle.toView(null);
     }
 

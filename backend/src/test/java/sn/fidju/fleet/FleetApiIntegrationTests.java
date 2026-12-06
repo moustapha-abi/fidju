@@ -118,6 +118,9 @@ class FleetApiIntegrationTests {
     @AfterEach
     void closeShifts() {
         shiftGuard.vehiclesInShift.clear();
+        // Chaque véhicule créé par l'API a son relevé initial (issue #123) : il ne doit pas rester après la classe, il
+        // bloquerait la suppression des véhicules des autres classes de test (odometer_readings_vehicle_fk).
+        emptyTables();
     }
 
     // ---------------------------------------------------------------- rôles (x-roles du contrat)
@@ -889,13 +892,24 @@ class FleetApiIntegrationTests {
     void aSubjectThatIsNotAnAccountIdentifierIsNotLogged(CapturedOutput output) throws Exception {
         String token = TestTokens.token("fidju-backoffice", "ADMIN").subject("770000999").bearer();
 
-        String vehicle = idOf(mvc.perform(post(VEHICLES).header(HttpHeaders.AUTHORIZATION, token)
-                        .contentType(MediaType.APPLICATION_JSON).content(vehicleJson("ZG-001")))
-                .andExpect(status().isCreated()));
+        int vehiclesBefore = jdbc.queryForObject("SELECT count(*) FROM fidju.vehicles", Integer.class);
+        int readingsBefore = jdbc.queryForObject("SELECT count(*) FROM fidju.odometer_readings", Integer.class);
 
-        assertThat(output.getAll())
-                .contains("Véhicule " + vehicle + " enregistré par le compte inconnu")
-                .doesNotContain("770000999");
+        // Auteur obligatoire (relevé initial signé) : un sujet qui n'est pas un UUID est refusé, rien n'est écrit.
+        String response = mvc.perform(post(VEHICLES).header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON).content(vehicleJson("ZG-001")))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.vehicles", Integer.class)).isEqualTo(vehiclesBefore);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.odometer_readings", Integer.class))
+                .isEqualTo(readingsBefore);
+        assertThat(response).doesNotContain("770000999");
+        assertThat(output.getAll()).doesNotContain("770000999");
     }
 
     // ---------------------------------------------------------------- filtre de sécurité (C57)

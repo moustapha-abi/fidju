@@ -11,7 +11,6 @@ import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/widgets/offline_strip.dart';
 import 'package:chauffeur/features/service/widgets/service_button.dart';
-import 'package:chauffeur/features/service/widgets/scroll_end_hint.dart';
 import 'package:chauffeur/features/service/widgets/service_notice.dart';
 import 'package:chauffeur/features/service/widgets/service_scaffold.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -805,13 +804,13 @@ void main() {
         find.descendant(of: find.byType(ServiceScaffold), matching: find.byType(Scrollable)).first,
       );
       expect(scroller.position.maxScrollExtent, greaterThan(0), reason: 'le récapitulatif dépasse le pli');
-      expect(find.byKey(scrollEndHintKey), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('scroll-hint')), findsOneWidget);
 
       scroller.position.jumpTo(scroller.position.maxScrollExtent);
       await tester.pump();
       await tester.pump();
 
-      expect(find.byKey(scrollEndHintKey), findsNothing);
+      expect(find.byKey(const ValueKey<String>('scroll-hint')), findsNothing);
     });
 
     testWidgets('toutes payées : la ligne « non payées » vaut 0 et se distingue de l’autre cas', (tester) async {

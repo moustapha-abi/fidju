@@ -1,0 +1,868 @@
+import 'dart:async';
+
+import 'package:chauffeur/features/ride/ride_controller.dart';
+import 'package:chauffeur/features/ride/ride_gateway.dart';
+import 'package:chauffeur/features/ride/ride_models.dart';
+import 'package:chauffeur/features/ride/ride_state.dart';
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'ride_fakes.dart';
+
+void main() {
+  late FakeRideGateway gateway;
+  late ProviderContainer container;
+
+  RideController controller() => container.read(rideControllerProvider.notifier);
+  RideState state() => container.read(rideControllerProvider);
+
+  /// Laisse passer les événements en attente (résultat tardif, microtâches).
+  Future<void> settle() => Future<void>.delayed(Duration.zero);
+
+  Future<void> openWith(FakeRideGateway fake) async {
+    gateway = fake;
+    container = rideContainer(fake);
+    await controller().open(demoRideId);
+  }
+
+  group('lecture de la course', () {
+    test('course acceptée : écran « Vers le passager » avec ce que le cœur sert', () async {
+      await openWith(FakeRideGateway());
+
+      expect(gateway.loaded, <String>[demoRideId]);
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.accepted);
+      expect(state().ride!.passengerName, 'Awa');
+      expect(state().ride!.pickupLabel, 'Boucotte, près de la pharmacie');
+      expect(state().offline, isFalse);
+    });
+
+    test('course sur place : écran « Sur place »', () async {
+      await openWith(FakeRideGateway(ride: demoRide(status: RideStatus.onSite)));
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('lecture en cours : phase loading', () async {
+      gateway = FakeRideGateway()..loadGate = Completer<void>();
+      container = rideContainer(gateway);
+      final Future<void> opening = controller().open(demoRideId);
+      await settle();
+
+      expect(state().phase, RidePhase.loading);
+      gateway.loadGate!.complete();
+      await opening;
+      expect(state().phase, RidePhase.ready);
+    });
+
+    test('sans réseau : lecture impossible, puis « Actualiser » relit', () async {
+      await openWith(FakeRideGateway()..loadError = const NetworkUnavailable(NetworkFailure.unreachable));
+
+      expect(state().phase, RidePhase.loadFailed);
+      expect(state().failure, RideFailure.network);
+
+      gateway.loadError = null;
+      await controller().reload();
+      expect(state().phase, RidePhase.ready);
+      expect(state().failure, isNull);
+    });
+
+    test('refus du cœur à la lecture : raison et référence du support', () async {
+      await openWith(
+        FakeRideGateway()
+          ..loadError = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND', traceId: 'T-404'),
+      );
+
+      expect(state().phase, RidePhase.loadFailed);
+      expect(state().failure, RideFailure.notFound);
+      expect(state().traceId, 'T-404');
+    });
+
+    test('réponse illisible ou erreur interne : rien n’est affirmé', () async {
+      await openWith(FakeRideGateway()..loadError = const UnexpectedRideResponse());
+      expect(state().phase, RidePhase.loadFailed);
+      expect(state().failure, RideFailure.unexpected);
+
+      gateway.loadError = StateError('panne');
+      await controller().reload();
+      expect(state().failure, RideFailure.unexpected);
+    });
+
+    test('course annulée ou déjà en course : l’écran ne la montre pas comme à prendre en charge', () async {
+      await openWith(FakeRideGateway(ride: demoRide(status: RideStatus.cancelled)));
+      expect(state().phase, RidePhase.closed);
+
+      gateway.ride = demoRide(status: RideStatus.inProgress, revision: 4);
+      await controller().reload();
+      expect(state().phase, RidePhase.closed);
+    });
+
+    test('une lecture arrivée après l’ouverture d’une autre course est ignorée', () async {
+      gateway = FakeRideGateway()..loadGate = Completer<void>();
+      container = rideContainer(gateway);
+      final Future<void> first = controller().open(demoRideId);
+      await settle();
+      final Completer<void> firstGate = gateway.loadGate!;
+
+      gateway.loadGate = null;
+      gateway.ride = demoRide(status: RideStatus.onSite);
+      await controller().open('autre-course');
+      expect(state().rideId, 'autre-course');
+      expect(state().ride!.status, RideStatus.onSite);
+
+      gateway.ride = demoRide(); // la première lecture rendrait « ACCEPTEE »
+      firstGate.complete();
+      await first;
+      expect(state().rideId, 'autre-course');
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+  });
+
+  group('« Je suis arrivé »', () {
+    test('le cœur accepte : « Sur place », avec la clé de la course et l’heure du téléphone', () async {
+      await openWith(FakeRideGateway());
+
+      await controller().arrive();
+
+      expect(gateway.performed, <(String, RideAction, DateTime)>[(demoRideId, RideAction.arrive, demoNow)]);
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+      expect(state().action, isNull);
+    });
+
+    test('pendant l’envoi : phase sending, aucun second envoi', () async {
+      await openWith(FakeRideGateway()..gate = Completer<void>());
+
+      final Future<void> first = controller().arrive();
+      await settle();
+      expect(state().phase, RidePhase.sending);
+      expect(state().action, RideAction.arrive);
+      // Second toucher pendant l'envoi : sans effet.
+      await controller().arrive();
+      expect(gateway.performed, hasLength(1));
+
+      gateway.gate!.complete();
+      await first;
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('sans réseau : enregistrée sur le téléphone, la course reste « Vers le passager »', () async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));
+
+      await controller().arrive();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().ride!.status, RideStatus.accepted);
+      expect(state().offline, isTrue);
+      expect(state().action, RideAction.arrive);
+      // Jamais de passage simulé : pas de second envoi, pas de « Démarrer ».
+      await controller().arrive();
+      await controller().start();
+      expect(gateway.performed, hasLength(1));
+      expect(state().phase, RidePhase.queued);
+    });
+
+    test('résultat tardif de la même clé : le cœur accepte, « Sur place »', () async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));
+      await controller().arrive();
+
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 5)));
+      await settle();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+      expect(state().offline, isFalse);
+    });
+
+    test('résultat tardif d’une autre clé : ignoré', () async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));
+      await controller().arrive();
+
+      gateway.emit('autre-cle', RideActionDone(demoRide(status: RideStatus.onSite, revision: 5)));
+      await settle();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().ride!.status, RideStatus.accepted);
+    });
+
+    test('résultat tardif : refus du cœur (course annulée entre-temps)', () async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));
+      await controller().arrive();
+
+      gateway.emit(
+        'k1',
+        const RideActionRefused(RideFailure.invalidTransition, traceId: 'T-409'),
+      );
+      await settle();
+
+      expect(state().phase, RidePhase.refused);
+      expect(state().failure, RideFailure.invalidTransition);
+      expect(state().traceId, 'T-409');
+      expect(state().ride!.status, RideStatus.accepted);
+    });
+
+    test('une fois le résultat reçu, un nouveau résultat de la même clé est ignoré', () async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));
+      await controller().arrive();
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 5)));
+      await settle();
+
+      gateway.emit('k1', const RideActionRefused(RideFailure.refused));
+      await settle();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('refus du cœur : transition invalide, message et référence, la course ne change pas', () async {
+      await openWith(
+        FakeRideGateway()
+          ..answer = (RideAction _) =>
+              const RideActionRefused(RideFailure.invalidTransition, traceId: 'T-409'),
+      );
+
+      await controller().arrive();
+
+      expect(state().phase, RidePhase.refused);
+      expect(state().failure, RideFailure.invalidTransition);
+      expect(state().traceId, 'T-409');
+      expect(state().ride!.status, RideStatus.accepted);
+    });
+
+    test('« Actualiser » après un refus : la course annulée est montrée comme telle', () async {
+      await openWith(
+        FakeRideGateway()
+          ..answer = (RideAction _) => const RideActionRefused(RideFailure.invalidTransition),
+      );
+      await controller().arrive();
+
+      gateway.ride = demoRide(status: RideStatus.cancelled, revision: 4);
+      await controller().reload();
+
+      expect(state().phase, RidePhase.closed);
+      expect(state().failure, isNull);
+    });
+
+    test('« Actualiser » après un refus : course inchangée, le chauffeur peut réessayer', () async {
+      await openWith(
+        FakeRideGateway()..answer = (RideAction _) => const RideActionRefused(RideFailure.refused),
+      );
+      await controller().arrive();
+      gateway.answer = null;
+
+      await controller().reload();
+      expect(state().phase, RidePhase.ready);
+      await controller().arrive();
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('réponse illisible : état incertain, « Actualiser » tranche', () async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionUnknown());
+      await controller().arrive();
+      expect(state().phase, RidePhase.uncertain);
+
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 4);
+      await controller().reload();
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('erreur interne pendant l’envoi : état incertain, jamais « refusé »', () async {
+      await openWith(FakeRideGateway()..performError = StateError('panne'));
+
+      await controller().arrive();
+
+      expect(state().phase, RidePhase.uncertain);
+      expect(state().failure, isNull);
+      expect(state().ride!.status, RideStatus.accepted);
+    });
+
+    test('sans effet quand la course est déjà sur place', () async {
+      await openWith(FakeRideGateway(ride: demoRide(status: RideStatus.onSite)));
+
+      await controller().arrive();
+
+      expect(gateway.performed, isEmpty);
+    });
+  });
+
+  group('« Actualiser » pendant l’attente', () {
+    Future<void> queueArrival() async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));
+      await controller().arrive();
+    }
+
+    test('sans réseau : l’attente reste affichée', () async {
+      await queueArrival();
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().offline, isTrue);
+    });
+
+    test('course inchangée : l’attente reste affichée, réseau revenu', () async {
+      await queueArrival();
+
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().offline, isFalse);
+      expect(state().ride!.status, RideStatus.accepted);
+    });
+
+    test('course déjà sur place côté cœur : l’attente se termine et la clé n’est plus suivie', () async {
+      await queueArrival();
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 4);
+
+      await controller().reload();
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+
+      // Le résultat tardif de l'ancienne clé n'écrase plus rien.
+      gateway.emit('k1', const RideActionRefused(RideFailure.invalidTransition));
+      await settle();
+      expect(state().phase, RidePhase.ready);
+    });
+
+    test('relecture sans réseau depuis l’écran prêt : la course reste, le bandeau apparaît', () async {
+      await openWith(FakeRideGateway());
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      await controller().reload();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.accepted);
+      expect(state().offline, isTrue);
+    });
+  });
+
+  group('« Démarrer la course »', () {
+    test('le cœur accepte : la course n’est plus à ces écrans', () async {
+      await openWith(FakeRideGateway(ride: demoRide(status: RideStatus.onSite)));
+
+      await controller().start();
+
+      expect(gateway.performed.single.$2, RideAction.start);
+      expect(state().phase, RidePhase.closed);
+      expect(state().ride!.status, RideStatus.inProgress);
+    });
+
+    test('sans réseau : enregistré sur le téléphone, la course reste « Sur place »', () async {
+      await openWith(
+        FakeRideGateway(ride: demoRide(status: RideStatus.onSite))
+          ..answer = (RideAction _) => const RideActionQueued('k2'),
+      );
+
+      await controller().start();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().ride!.status, RideStatus.onSite);
+      expect(state().action, RideAction.start);
+      expect(state().offline, isTrue);
+    });
+
+    test('résultat tardif de la même clé : course en cours', () async {
+      await openWith(
+        FakeRideGateway(ride: demoRide(status: RideStatus.onSite))
+          ..answer = (RideAction _) => const RideActionQueued('k2'),
+      );
+      await controller().start();
+
+      gateway.emit('k2', RideActionDone(demoRide(status: RideStatus.inProgress, revision: 6)));
+      await settle();
+
+      expect(state().phase, RidePhase.closed);
+      expect(state().ride!.status, RideStatus.inProgress);
+    });
+
+    test('refus : course annulée entre-temps', () async {
+      await openWith(
+        FakeRideGateway(ride: demoRide(status: RideStatus.onSite))
+          ..answer = (RideAction _) => const RideActionRefused(RideFailure.notActive),
+      );
+
+      await controller().start();
+
+      expect(state().phase, RidePhase.refused);
+      expect(state().failure, RideFailure.notActive);
+    });
+
+    test('sans effet quand la course est encore « Vers le passager »', () async {
+      await openWith(FakeRideGateway());
+
+      await controller().start();
+
+      expect(gateway.performed, isEmpty);
+      expect(state().phase, RidePhase.ready);
+    });
+  });
+
+  group('ordre des états (revision)', () {
+    Future<void> queueArrival() async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));
+      await controller().arrive();
+    }
+
+    test('lecture tardive « ACCEPTEE » après l’arrivée confirmée : reste « Sur place »', () async {
+      await queueArrival();
+      gateway.loadGate = Completer<void>();
+      final Completer<void> gate = gateway.loadGate!;
+      final Future<void> reading = controller().reload();
+      await settle();
+
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 5)));
+      await settle();
+      expect(state().ride!.status, RideStatus.onSite);
+
+      gateway.loadGate = null;
+      gateway.ride = demoRide(); // ancienne réponse : ACCEPTEE, révision 3
+      gate.complete();
+      await reading;
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+      expect(state().ride!.revision, 5);
+    });
+
+    test('lecture tardive « SUR_PLACE » après le démarrage confirmé : reste « en course »', () async {
+      await openWith(
+        FakeRideGateway(ride: demoRide(status: RideStatus.onSite))
+          ..answer = (RideAction _) => const RideActionQueued('k2'),
+      );
+      await controller().start();
+      gateway.loadGate = Completer<void>();
+      final Completer<void> gate = gateway.loadGate!;
+      final Future<void> reading = controller().reload();
+      await settle();
+
+      gateway.emit('k2', RideActionDone(demoRide(status: RideStatus.inProgress, revision: 6)));
+      await settle();
+      expect(state().phase, RidePhase.closed);
+
+      gateway.loadGate = null;
+      gateway.ride = demoRide(status: RideStatus.onSite); // révision 3
+      gate.complete();
+      await reading;
+
+      expect(state().phase, RidePhase.closed);
+      expect(state().ride!.status, RideStatus.inProgress);
+    });
+
+    test('lecture plus ancienne pendant l’attente en file : l’attente reste affichée', () async {
+      await queueArrival();
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 2);
+
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().ride!.status, RideStatus.accepted);
+      expect(state().offline, isFalse);
+    });
+
+    test('après une lecture dépassée, « Actualiser » relit normalement', () async {
+      await queueArrival();
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 2);
+      await controller().reload();
+
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 5);
+      await controller().reload();
+
+      expect(gateway.loaded, hasLength(3));
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('résultat de file plus ancien qu’une lecture déjà appliquée : la lecture est gardée', () async {
+      await queueArrival();
+      // Lecture de révision 5, statut inchangé (temps d'arrivée recalculé) : l'attente
+      // reste affichée et la course lue remplace la précédente.
+      gateway.ride = demoRide(etaSeconds: 120, revision: 5);
+      await controller().reload();
+      expect(state().phase, RidePhase.queued);
+      expect(state().ride!.revision, 5);
+
+      // Résultat de file de révision 4, plus ancien que la lecture déjà appliquée.
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 4)));
+      await settle();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.accepted);
+      expect(state().ride!.revision, 5);
+    });
+
+    test('résultat d’envoi plus ancien qu’une lecture : course gardée, plus d’envoi en cours', () async {
+      await openWith(FakeRideGateway()..gate = Completer<void>());
+      final Completer<void> gate = gateway.gate!;
+      final Future<void> arriving = controller().arrive();
+      await settle();
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 5);
+      await controller().reload();
+      expect(state().ride!.revision, 5);
+
+      gate.complete(); // réponse d'envoi : SUR_PLACE, révision 4
+      await arriving;
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+      expect(state().ride!.revision, 5);
+    });
+
+    test('révision égale à la lecture : ni statut ni phase ne changent, « Hors réseau » se retire', () async {
+      await queueArrival();
+      expect(state().offline, isTrue);
+      gateway.ride = demoRide(status: RideStatus.onSite); // même révision (3)
+
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().ride!.status, RideStatus.accepted);
+      expect(state().offline, isFalse);
+    });
+
+    test('résultat de file de révision égale : le statut connu est gardé', () async {
+      await queueArrival();
+
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite)));
+      await settle();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.accepted);
+    });
+  });
+
+  group('échec de lecture pendant l’attente en file', () {
+    Future<void> queueArrival() async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));
+      await controller().arrive();
+    }
+
+    test('503 : phase, course et suivi de la clé gardés, confirmation tardive appliquée', () async {
+      await queueArrival();
+      gateway.loadError = const ApiProblem(status: 503, code: 'SERVICE_UNAVAILABLE', traceId: 'T-503');
+
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().action, RideAction.arrive);
+      expect(state().ride!.status, RideStatus.accepted);
+      expect(state().failure, RideFailure.refused);
+      expect(state().traceId, 'T-503');
+
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 4)));
+      await settle();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('erreur inattendue : l’attente est gardée aussi', () async {
+      await queueArrival();
+      gateway.loadError = const UnexpectedRideResponse();
+
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().failure, RideFailure.unexpected);
+
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 4)));
+      await settle();
+      expect(state().phase, RidePhase.ready);
+    });
+
+    test('« Actualiser » répété n’efface rien et ne réactive aucun bouton', () async {
+      await queueArrival();
+      gateway.loadError = const ApiProblem(status: 503);
+
+      await controller().reload();
+      await controller().reload();
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().action, RideAction.arrive);
+      expect(state().ride, isNotNull);
+      await controller().arrive();
+      expect(gateway.performed, hasLength(1));
+    });
+
+    test('lecture réussie ensuite : l’indication d’échec se retire, l’attente reste', () async {
+      await queueArrival();
+      gateway.loadError = const ApiProblem(status: 503);
+      await controller().reload();
+      gateway.loadError = null;
+
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().failure, isNull);
+      expect(state().offline, isFalse);
+    });
+
+    test('refus tardif de la même clé après un échec de lecture : refus affiché', () async {
+      await queueArrival();
+      gateway.loadError = const ApiProblem(status: 503);
+      await controller().reload();
+
+      gateway.emit('k1', const RideActionRefused(RideFailure.invalidTransition));
+      await settle();
+
+      expect(state().phase, RidePhase.refused);
+      expect(state().failure, RideFailure.invalidTransition);
+    });
+  });
+
+  group('réouverture avec une action en file', () {
+    PendingRideAction pendingArrive() =>
+        const PendingRideAction(action: RideAction.arrive, idempotencyKey: 'k1');
+
+    test('arrivée en file : phase « en file » avec sa clé, aucun bouton actif', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().action, RideAction.arrive);
+      expect(state().ride!.status, RideStatus.accepted);
+
+      // Aucune nouvelle action possible : pas de second envoi, donc pas de nouvelle clé.
+      await controller().arrive();
+      await controller().start();
+      expect(gateway.performed, isEmpty);
+    });
+
+    test('départ en file sur une course sur place', () async {
+      await openWith(
+        FakeRideGateway(ride: demoRide(status: RideStatus.onSite))
+          ..pending = const PendingRideAction(action: RideAction.start, idempotencyKey: 'k2'),
+      );
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().action, RideAction.start);
+      await controller().start();
+      expect(gateway.performed, isEmpty);
+    });
+
+    test('résultat tardif de la clé retrouvée : appliqué', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 4)));
+      await settle();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('résultat d’une autre clé : ignoré', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+
+      gateway.emit('autre', RideActionDone(demoRide(status: RideStatus.onSite, revision: 4)));
+      await settle();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().ride!.status, RideStatus.accepted);
+    });
+
+    test('refus tardif de la clé retrouvée : refus affiché', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+
+      gateway.emit('k1', const RideActionRefused(RideFailure.notActive));
+      await settle();
+
+      expect(state().phase, RidePhase.refused);
+      expect(state().failure, RideFailure.notActive);
+    });
+
+    test('course déjà sur place côté cœur : l’attente se termine et la clé n’est plus suivie', () async {
+      await openWith(
+        FakeRideGateway(ride: demoRide(status: RideStatus.onSite, revision: 4))..pending = pendingArrive(),
+      );
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+      gateway.emit('k1', const RideActionRefused(RideFailure.invalidTransition));
+      await settle();
+      expect(state().phase, RidePhase.ready);
+    });
+
+    test('lecture impossible à la réouverture : action gardée, « Actualiser » ne l’efface pas', () async {
+      await openWith(
+        FakeRideGateway()
+          ..pending = pendingArrive()
+          ..loadError = const NetworkUnavailable(NetworkFailure.unreachable),
+      );
+      expect(state().phase, RidePhase.loadFailed);
+      expect(state().action, RideAction.arrive);
+      await controller().arrive();
+      expect(gateway.performed, isEmpty);
+
+      gateway.loadError = null;
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().action, RideAction.arrive);
+      expect(state().ride!.status, RideStatus.accepted);
+    });
+
+    test('course pas encore lue : un résultat tardif qui la porte est appliqué', () async {
+      await openWith(
+        FakeRideGateway()
+          ..pending = pendingArrive()
+          ..loadError = const NetworkUnavailable(NetworkFailure.unreachable),
+      );
+
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 4)));
+      await settle();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('course pas encore lue : un refus tardif déclenche une relecture', () async {
+      await openWith(
+        FakeRideGateway()
+          ..pending = pendingArrive()
+          ..loadError = const NetworkUnavailable(NetworkFailure.unreachable),
+      );
+      gateway.loadError = null;
+      gateway.ride = demoRide(status: RideStatus.cancelled, revision: 5);
+
+      gateway.emit('k1', const RideActionRefused(RideFailure.notActive));
+      await settle();
+
+      expect(gateway.loaded, hasLength(2));
+      expect(state().phase, RidePhase.closed);
+    });
+
+    test('clé disparue entre la lecture de la file et la course (même statut) : attente terminée', () async {
+      await openWith(
+        FakeRideGateway()
+          ..pendingReads.addAll(<PendingRideAction?>[pendingArrive(), null]),
+      );
+
+      expect(state().phase, RidePhase.expired);
+      expect(state().ride!.status, RideStatus.accepted);
+      // Rien n'est affiché comme un succès, et la clé n'est plus suivie.
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 4)));
+      await settle();
+      expect(state().phase, RidePhase.expired);
+
+      // Le chauffeur reprend la main : une nouvelle action est possible.
+      await controller().arrive();
+      expect(gateway.performed, hasLength(1));
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('clé toujours en file : l’attente reste', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().action, RideAction.arrive);
+    });
+
+    test('« Actualiser » pendant l’attente, clé disparue : attente terminée', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+      expect(state().phase, RidePhase.queued);
+
+      gateway.pending = null;
+      gateway.ride = demoRide(revision: 4);
+      await controller().reload();
+
+      expect(state().phase, RidePhase.expired);
+      expect(state().action, RideAction.arrive);
+      expect(state().offline, isFalse);
+    });
+
+    test('attente née hors réseau, clé disparue, lecture réussie : « Hors réseau » retiré', () async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));
+      await controller().arrive();
+      expect(state().phase, RidePhase.queued);
+      expect(state().offline, isTrue);
+
+      gateway.pending = null;
+      await controller().reload();
+
+      // La lecture a réussi pour arriver là : le réseau est revenu.
+      expect(state().phase, RidePhase.expired);
+      expect(state().offline, isFalse);
+      expect(state().failure, isNull);
+    });
+
+    test('503 avec référence puis échec illisible : la référence n’est pas gardée', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+
+      gateway.loadError = const ApiProblem(status: 503, traceId: 'T-503');
+      await controller().reload();
+      expect(state().failure, RideFailure.refused);
+      expect(state().traceId, 'T-503');
+
+      gateway.loadError = StateError('illisible');
+      await controller().reload();
+      expect(state().phase, RidePhase.queued);
+      expect(state().failure, RideFailure.unexpected);
+      expect(state().traceId, isNull);
+    });
+
+    test('clé disparue et course avancée : réglée par la course, pas d’avertissement', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+
+      gateway.pending = null;
+      gateway.ride = demoRide(status: RideStatus.onSite, revision: 4);
+      await controller().reload();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('clé disparue mais lecture de la course impossible : attente gardée', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+
+      gateway.pending = null;
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().offline, isTrue);
+    });
+
+    test('file illisible pendant « Actualiser » : attente gardée', () async {
+      await openWith(FakeRideGateway()..pending = pendingArrive());
+
+      gateway.pendingError = StateError('base fermée');
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().action, RideAction.arrive);
+    });
+
+    test('départ disparu de la file : attente terminée, « Démarrer la course » de nouveau possible', () async {
+      await openWith(
+        FakeRideGateway(ride: demoRide(status: RideStatus.onSite))
+          ..pending = const PendingRideAction(action: RideAction.start, idempotencyKey: 'k2'),
+      );
+
+      gateway.pending = null;
+      await controller().reload();
+      expect(state().phase, RidePhase.expired);
+
+      await controller().start();
+      expect(gateway.performed.single.$2, RideAction.start);
+    });
+
+    test('file illisible : ouverture normale', () async {
+      await openWith(FakeRideGateway()..pendingError = StateError('base fermée'));
+
+      expect(state().phase, RidePhase.ready);
+    });
+
+    test('aucune action en file : ouverture normale, boutons actifs', () async {
+      await openWith(FakeRideGateway());
+
+      expect(state().phase, RidePhase.ready);
+      await controller().arrive();
+      expect(gateway.performed, hasLength(1));
+    });
+  });
+}

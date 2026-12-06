@@ -48,13 +48,21 @@
       class="field-input"
       type="datetime-local"
       formControlName="performedAt"
-      [attr.aria-invalid]="form.controls.performedAt.invalid && form.controls.performedAt.touched"
+      [attr.aria-invalid]="
+        dateRefusal() !== null ||
+        (form.controls.performedAt.invalid && form.controls.performedAt.touched)
+      "
       aria-describedby="record-performed-at-help record-performed-at-error"
     />
     <p class="field-help" id="record-performed-at-help">
       {{ 'maintenanceRecords.form.performedAtHelp' | translate }}
     </p>
-    <fj-field-message messageId="record-performed-at-error" [control]="form.controls.performedAt" />
+    <fj-field-message
+      messageId="record-performed-at-error"
+      [control]="form.controls.performedAt"
+      [serverKey]="dateRefusal()?.key ?? null"
+      [serverParams]="dateRefusal()?.params"
+    />
   </div>
 
   <div class="field">
@@ -163,7 +171,7 @@
   <p class="form-text">{{ 'maintenanceRecords.form.statusUnchanged' | translate }}</p>
 
   @if (error(); as failure) {
-    @if (!odometerRefused() && !planRefused()) {
+    @if (!odometerRefused() && !planRefused() && dateRefusal() === null) {
       <fj-error-alert
         [error]="failure"
         [fieldLabels]="{

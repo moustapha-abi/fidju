@@ -19,12 +19,18 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.hibernate.exception.ConstraintViolationException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import sn.fidju.shared.IdGenerator;
 
 /** Règles du service applicatif, dépôts simulés. */
@@ -34,6 +40,8 @@ class FleetServiceTests {
     private static final Instant NOW_MILLIS = Instant.parse("2026-10-28T09:00:00.123Z");
     private static final UUID VEHICLE_ID = UUID.fromString("0190d0a0-0000-7000-8000-000000000001");
     private static final UUID OTHER_VEHICLE_ID = UUID.fromString("0190d0a0-0000-7000-8000-000000000002");
+    private static final UUID MANAGER_ID = UUID.fromString("5d1f0a8e-0000-4000-8000-0000000000b1");
+    private static final UUID READING_ID = UUID.fromString("0190d0a0-0000-7000-8000-0000000000e1");
     private static final UUID TABLET_ID = UUID.fromString("0190d0a0-0000-7000-8000-0000000000a1");
     private static final UUID OTHER_TABLET_ID = UUID.fromString("0190d0a0-0000-7000-8000-0000000000a2");
 
@@ -46,6 +54,7 @@ class FleetServiceTests {
 
     private final org.springframework.context.ApplicationEventPublisher events =
             mock(org.springframework.context.ApplicationEventPublisher.class);
+    private final OdometerLedger odometerLedger = mock(OdometerLedger.class);
 
     private FleetService service;
 
@@ -54,7 +63,20 @@ class FleetServiceTests {
         when(guards.orderedStream()).thenAnswer(invocation -> Stream.of(guard));
         when(vehicles.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(tablets.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        service = new FleetService(vehicles, tablets, ids, Clock.fixed(NOW, ZoneOffset.UTC), guards, events);
+        service = new FleetService(
+                vehicles, tablets, ids, Clock.fixed(NOW, ZoneOffset.UTC), guards, events, odometerLedger);
+        signIn(MANAGER_ID.toString(), "ROLE_FLEET_MANAGER");
+    }
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private static void signIn(String subject, String authority) {
+        Jwt jwt = Jwt.withTokenValue("token").header("alg", "none").subject(subject).build();
+        SecurityContextHolder.getContext()
+                .setAuthentication(new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority(authority))));
     }
 
     // ---------------------------------------------------------------- véhicules
@@ -71,6 +93,78 @@ class FleetServiceTests {
         verify(vehicles).saveAndFlush(any());
     }
 
+    /** Décision du product owner (issue #123) : le kilométrage de départ est le premier relevé valide, saisie MANUAL. */
+    @Test
+    void createdVehicleRecordsItsStartingOdometerAsAManualReadingByTheCreator() {
+        when(ids.newId()).thenReturn(VEHICLE_ID, READING_ID);
+
+        Vehicle created = service.createVehicle(FleetEntitiesTests.vehicle());
+
+        ArgumentCaptor<VehicleEntity> vehicle = ArgumentCaptor.forClass(VehicleEntity.class);
+        ArgumentCaptor<OdometerReadingEntity> reading = ArgumentCaptor.forClass(OdometerReadingEntity.class);
+        verify(odometerLedger).append(vehicle.capture(), reading.capture());
+        assertThat(vehicle.getValue().getId()).isEqualTo(VEHICLE_ID);
+        OdometerReading view = reading.getValue().toView();
+        assertThat(view.id()).isEqualTo(READING_ID);
+        assertThat(view.vehicleId()).isEqualTo(VEHICLE_ID);
+        assertThat(view.odometerKm()).isEqualTo(1200);
+        assertThat(view.source()).isEqualTo(OdometerReadingSource.MANUAL);
+        assertThat(view.status()).isEqualTo(OdometerReadingStatus.VALID);
+        assertThat(view.recordedBy().userId()).isEqualTo(MANAGER_ID);
+        assertThat(view.recordedBy().role()).isEqualTo("FLEET_MANAGER");
+        assertThat(view.note()).isNull();
+        assertThat(view.shiftId()).isNull();
+        assertThat(view.maintenanceRecordId()).isNull();
+        assertThat(view.correctsReadingId()).isNull();
+        // Horodatage : celui de la création du véhicule.
+        assertThat(view.recordedAt()).isEqualTo(created.createdAt()).isEqualTo(NOW_MILLIS);
+    }
+
+    @Test
+    void anAdministratorCreatingAVehicleSignsTheInitialReadingAsAdmin() {
+        signIn(MANAGER_ID.toString(), "ROLE_ADMIN");
+        when(ids.newId()).thenReturn(VEHICLE_ID, READING_ID);
+
+        service.createVehicle(FleetEntitiesTests.vehicle());
+
+        ArgumentCaptor<OdometerReadingEntity> reading = ArgumentCaptor.forClass(OdometerReadingEntity.class);
+        verify(odometerLedger).append(any(), reading.capture());
+        assertThat(reading.getValue().toView().recordedBy().role()).isEqualTo("ADMIN");
+    }
+
+    @Test
+    void aZeroStartingOdometerIsRecordedToo() {
+        when(ids.newId()).thenReturn(VEHICLE_ID, READING_ID);
+
+        service.createVehicle(new NewVehicle("DK-1", null, "Bajaj RE", 3, 0, null));
+
+        ArgumentCaptor<OdometerReadingEntity> reading = ArgumentCaptor.forClass(OdometerReadingEntity.class);
+        verify(odometerLedger).append(any(), reading.capture());
+        assertThat(reading.getValue().toView().odometerKm()).isZero();
+    }
+
+    @Test
+    void aCreatorWithoutAnIdentifiedAccountCreatesNeitherVehicleNorReading() {
+        SecurityContextHolder.clearContext();
+
+        assertThatThrownBy(() -> service.createVehicle(FleetEntitiesTests.vehicle()))
+                .isInstanceOf(AccessDeniedException.class);
+
+        verify(vehicles, never()).saveAndFlush(any());
+        verify(odometerLedger, never()).append(any(), any());
+    }
+
+    @Test
+    void anInvalidVehicleWritesNoReading() {
+        when(ids.newId()).thenReturn(VEHICLE_ID, READING_ID);
+
+        assertThatThrownBy(() -> service.createVehicle(new NewVehicle("DK-1", null, "Bajaj RE", 3, -1, null)))
+                .isInstanceOf(FleetException.class);
+
+        verify(vehicles, never()).saveAndFlush(any());
+        verify(odometerLedger, never()).append(any(), any());
+    }
+
     @Test
     void duplicatePlateIsRefusedBeforeWriting() {
         when(ids.newId()).thenReturn(VEHICLE_ID);
@@ -79,6 +173,7 @@ class FleetServiceTests {
         assertRefused(() -> service.createVehicle(FleetEntitiesTests.vehicle()),
                 FleetErrorCode.VEHICLE_PLATE_ALREADY_EXISTS);
         verify(vehicles, never()).saveAndFlush(any());
+        verify(odometerLedger, never()).append(any(), any());
     }
 
     @Test
@@ -88,6 +183,7 @@ class FleetServiceTests {
 
         assertRefused(() -> service.createVehicle(FleetEntitiesTests.vehicle()),
                 FleetErrorCode.VEHICLE_PLATE_ALREADY_EXISTS);
+        verify(odometerLedger, never()).append(any(), any());
     }
 
     @Test

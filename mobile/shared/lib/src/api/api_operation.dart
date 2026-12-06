@@ -66,6 +66,28 @@ class ApiOperation {
     path: '/api/v1/rides',
   );
 
+  /// Lecture d'une course. Le chemin garde `{rideId}`, comme au contrat : l'appelant
+  /// le remplace par l'identifiant. Pour le chauffeur, `passenger.id` est absent (ADR 0069).
+  static const ApiOperation getRide = ApiOperation(
+    operationId: 'getRide',
+    method: 'GET',
+    path: '/api/v1/rides/{rideId}',
+  );
+
+  /// `ACCEPTEE` vers `SUR_PLACE`, chauffeur attribué. Porte `Idempotency-Key`.
+  static const ApiOperation markRideArrived = ApiOperation(
+    operationId: 'markRideArrived',
+    method: 'POST',
+    path: '/api/v1/rides/{rideId}/arrive',
+  );
+
+  /// `SUR_PLACE` vers `EN_COURSE`, chauffeur attribué. Porte `Idempotency-Key`.
+  static const ApiOperation startRide = ApiOperation(
+    operationId: 'startRide',
+    method: 'POST',
+    path: '/api/v1/rides/{rideId}/start',
+  );
+
   /// Prise de service du chauffeur (L1-DRV-01). Porte `Idempotency-Key` ; le
   /// véhicule n'est pas dans le corps, il est déduit du jeton de la tablette.
   static const ApiOperation openShift = ApiOperation(
@@ -106,6 +128,27 @@ class ApiOperation {
     path: '/api/v1/shifts/{shiftId}/summary',
   );
 
+  /// Proposition de course en attente de réponse (`200`), ou `204` s'il n'y en a pas.
+  static const ApiOperation getCurrentDispatchOffer = ApiOperation(
+    operationId: 'getCurrentDispatchOffer',
+    method: 'GET',
+    path: '/api/v1/dispatch/offers/current',
+  );
+
+  /// Acceptation d'une proposition de course. Porte `Idempotency-Key`.
+  static const ApiOperation acceptDispatchOffer = ApiOperation(
+    operationId: 'acceptDispatchOffer',
+    method: 'POST',
+    path: '/api/v1/dispatch/offers/{offerId}/accept',
+  );
+
+  /// Refus d'une proposition de course. Porte `Idempotency-Key`.
+  static const ApiOperation declineDispatchOffer = ApiOperation(
+    operationId: 'declineDispatchOffer',
+    method: 'POST',
+    path: '/api/v1/dispatch/offers/{offerId}/decline',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -117,11 +160,17 @@ class ApiOperation {
     createPriceEstimate,
     createPassengerRide,
     listRides,
+    getRide,
+    markRideArrived,
+    startRide,
     openShift,
     getCurrentShift,
     getTabletReportingConfig,
     closeShift,
     getShiftSummary,
+    getCurrentDispatchOffer,
+    acceptDispatchOffer,
+    declineDispatchOffer,
   ];
 
   @override

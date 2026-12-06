@@ -631,7 +631,7 @@
   "@loginInsecure": {
     "description": "Erreur de certificat de la page de connexion : peut signaler une interception du réseau. Ne demande pas de ressaisir le mot de passe."
   },
-  "loginCancelled": "Connexion annulée. Touchez «\u00a0Réessayer\u00a0».",
+  "loginCancelled": "Connexion annulée. Touchez « Réessayer ».",
   "@loginCancelled": {
     "description": "Le chauffeur ou Keycloak a annulé la demande. Texte à relire par le design (absent du prototype)."
   },
@@ -642,5 +642,369 @@
   "loginInvalidToken": "Ce compte ne peut pas servir sur ce téléphone. Appelez le gestionnaire de flotte.",
   "@loginInvalidToken": {
     "description": "Jeton refusé par l'app : sans rôle chauffeur ou émis pour un autre appareil. Texte à relire par le design (absent du prototype)."
+  },
+  "rideStatusToPassenger": "Vers le passager",
+  "@rideStatusToPassenger": {
+    "description": "Pastille de statut de la course acceptée (ACCEPTEE) : le chauffeur roule vers le lieu de prise en charge."
+  },
+  "rideStatusOnSite": "Sur place",
+  "@rideStatusOnSite": {
+    "description": "Pastille de statut de la course SUR_PLACE : le chauffeur est arrivé au lieu de prise en charge."
+  },
+  "ridePickupTitle": "Prise en charge",
+  "@ridePickupTitle": {
+    "description": "Petit titre au-dessus du lieu de prise en charge."
+  },
+  "ridePickupUnknown": "Lieu de prise en charge non précisé",
+  "@ridePickupUnknown": {
+    "description": "Texte quand la course ne sert aucun libellé de lieu de prise en charge."
+  },
+  "ridePassenger": "Passager : {name}",
+  "@ridePassenger": {
+    "description": "Nom du client tel que servi au chauffeur par le cœur.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "rideEta": "Arrivée estimée dans {minutes} min",
+  "@rideEta": {
+    "description": "Temps d’arrivée estimé au lieu de prise en charge, en minutes entières.",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "rideArrive": "Je suis arrivé",
+  "@rideArrive": {
+    "description": "Bouton principal de « Vers le passager » : signale l’arrivée au lieu de prise en charge."
+  },
+  "rideArriveSending": "Envoi de l’arrivée…",
+  "@rideArriveSending": {
+    "description": "Libellé du bouton pendant l’envoi de l’arrivée."
+  },
+  "rideOnSiteTitle": "Le passager monte à bord",
+  "@rideOnSiteTitle": {
+    "description": "Titre de la carte de l’écran « Sur place »."
+  },
+  "rideOnSiteHint": "Démarrez quand tout le monde est installé.",
+  "@rideOnSiteHint": {
+    "description": "Consigne de l’écran « Sur place »."
+  },
+  "rideStart": "Démarrer la course",
+  "@rideStart": {
+    "description": "Bouton principal de « Sur place » : démarre la course (prise en charge)."
+  },
+  "rideStartSending": "Envoi du départ…",
+  "@rideStartSending": {
+    "description": "Libellé du bouton pendant l’envoi du départ de la course."
+  },
+  "rideLoading": "Lecture de la course…",
+  "@rideLoading": {
+    "description": "Message pendant la lecture de la course."
+  },
+  "rideLoadFailedTitle": "Lecture impossible",
+  "@rideLoadFailedTitle": {
+    "description": "Titre de l’écran quand la lecture de la course échoue ou est refusée."
+  },
+  "rideOfflineBanner": "Hors réseau : les actions seront envoyées au retour du réseau.",
+  "@rideOfflineBanner": {
+    "description": "Bandeau « Hors réseau » de la course, comme la maquette portrait."
+  },
+  "rideRefresh": "Actualiser",
+  "@rideRefresh": {
+    "description": "Bouton : relire la course auprès du cœur."
+  },
+  "rideTrace": "Référence pour le support : {traceId}",
+  "@rideTrace": {
+    "description": "Identifiant de trace du cœur, à donner au support.",
+    "placeholders": {
+      "traceId": {
+        "type": "String"
+      }
+    }
+  },
+  "rideQueuedArriveTitle": "Arrivée enregistrée sur le téléphone",
+  "@rideQueuedArriveTitle": {
+    "description": "Titre quand l’arrivée n’a pas pu être envoyée faute de réseau."
+  },
+  "rideQueuedArriveText": "Pas de réseau : la course est toujours « Vers le passager ». L’arrivée sera envoyée au retour du réseau.",
+  "@rideQueuedArriveText": {
+    "description": "Texte quand l’arrivée est en file : ne dit jamais que la course est « Sur place »."
+  },
+  "rideQueuedStartTitle": "Départ enregistré sur le téléphone",
+  "@rideQueuedStartTitle": {
+    "description": "Titre quand le départ n’a pas pu être envoyé faute de réseau."
+  },
+  "rideQueuedStartText": "Pas de réseau : la course n’a pas encore démarré. Le départ sera envoyé au retour du réseau.",
+  "@rideQueuedStartText": {
+    "description": "Texte quand le départ est en file : ne dit jamais que la course est en cours."
+  },
+  "rideQueuedKeepOn": "Gardez le téléphone allumé et restez à portée du réseau.",
+  "@rideQueuedKeepOn": {
+    "description": "Consigne quand une action est en file."
+  },
+  "rideUncertainTitle": "État de la course incertain",
+  "@rideUncertainTitle": {
+    "description": "Titre quand la réponse est illisible ou qu’une erreur interne a eu lieu."
+  },
+  "rideUncertainArriveText": "Impossible de confirmer l’arrivée : elle a peut-être été envoyée. Touchez « Actualiser ».",
+  "@rideUncertainArriveText": {
+    "description": "Texte de l’état incertain après « Je suis arrivé »."
+  },
+  "rideUncertainStartText": "Impossible de confirmer le départ : il a peut-être été envoyé. Touchez « Actualiser ».",
+  "@rideUncertainStartText": {
+    "description": "Texte de l’état incertain après « Démarrer la course »."
+  },
+  "rideExpiredTitle": "Action non prise en compte",
+  "@rideExpiredTitle": {
+    "description": "Titre quand l’action enregistrée sur le téléphone a quitté la file sans résultat : elle a pu ne pas partir, ou partir sans réponse vue."
+  },
+  "rideExpiredArriveText": "L’arrivée enregistrée sur le téléphone n’a pas été prise en compte : la course est toujours « Vers le passager ». Touchez « Je suis arrivé » pour la refaire.",
+  "@rideExpiredArriveText": {
+    "description": "Texte quand l’arrivée gardée a été supprimée de la file : n’affirme ni renvoi ni changement de statut."
+  },
+  "rideExpiredStartText": "Le départ enregistré sur le téléphone n’a pas été pris en compte : la course n’a pas démarré. Touchez « Démarrer la course » pour le refaire.",
+  "@rideExpiredStartText": {
+    "description": "Texte quand le départ gardé a été supprimé de la file : n’affirme ni renvoi ni changement de statut."
+  },
+  "rideRefusedTitle": "Action refusée",
+  "@rideRefusedTitle": {
+    "description": "Titre quand le cœur refuse l’action : la course n’a pas changé d’étape."
+  },
+  "rideFailureNetwork": "Pas de réseau : la course n’a pas pu être lue. Touchez « Actualiser ».",
+  "@rideFailureNetwork": {
+    "description": "Échec de lecture faute de réseau."
+  },
+  "rideFailureNetworkQueued": "La course n’a pas pu être relue. Touchez « Actualiser ».",
+  "@rideFailureNetworkQueued": {
+    "description": "Échec de lecture faute de réseau pendant qu’une action attend déjà son envoi : ne répète pas « Pas de réseau », déjà dit par le texte de l’attente."
+  },
+  "rideFailureNotFound": "Cette course est introuvable ou ne vous est pas attribuée.",
+  "@rideFailureNotFound": {
+    "description": "Erreur du cœur 404 RESOURCE_NOT_FOUND."
+  },
+  "rideFailureForbidden": "Ce téléphone ou ce compte n’a pas accès à cette course. Prévenez le gestionnaire de flotte.",
+  "@rideFailureForbidden": {
+    "description": "Erreur du cœur 403 (rôle, compte désactivé, téléphone révoqué)."
+  },
+  "rideFailureSessionRequired": "Votre session a pris fin. Reconnectez-vous.",
+  "@rideFailureSessionRequired": {
+    "description": "Erreur : jeton refusé ou aucune session."
+  },
+  "rideFailureInvalidTransition": "La course n’est plus à cette étape : elle a peut-être été annulée ou déjà modifiée. Touchez « Actualiser » pour voir son état.",
+  "@rideFailureInvalidTransition": {
+    "description": "Erreur du cœur 409 INVALID_RIDE_TRANSITION."
+  },
+  "rideFailureNotActive": "Cette course est close, ou elle ne vous est pas encore attribuée. Touchez « Actualiser ».",
+  "@rideFailureNotActive": {
+    "description": "Erreur du cœur 409 RIDE_NOT_ACTIVE."
+  },
+  "rideFailureRefused": "Le serveur a refusé cette action. Touchez « Actualiser », puis réessayez.",
+  "@rideFailureRefused": {
+    "description": "Autre refus du cœur."
+  },
+  "rideFailureUnexpected": "Impossible de lire la course. Touchez « Actualiser ».",
+  "@rideFailureUnexpected": {
+    "description": "Réponse illisible ou erreur interne à la lecture."
+  },
+  "rideClosedCancelledTitle": "Course annulée",
+  "@rideClosedCancelledTitle": {
+    "description": "Titre quand la course lue est ANNULEE."
+  },
+  "rideClosedCancelledText": "Cette course a été annulée.",
+  "@rideClosedCancelledText": {
+    "description": "Texte quand la course lue est ANNULEE."
+  },
+  "rideClosedOtherTitle": "Course à une autre étape",
+  "@rideClosedOtherTitle": {
+    "description": "Titre quand la course n’est ni ACCEPTEE ni SUR_PLACE."
+  },
+  "rideClosedOtherText": "Cette course n’est plus « Vers le passager » ni « Sur place ». Son suivi n’est pas encore affiché ici.",
+  "@rideClosedOtherText": {
+    "description": "Texte quand la course lue a un autre statut que ACCEPTEE ou SUR_PLACE."
+  },
+  "offerTitle": "Nouvelle course",
+  "@offerTitle": {
+    "description": "Titre de l'écran de la course proposée au chauffeur (maquette c_offre)."
+  },
+  "offerLoading": "Lecture de la course proposée…",
+  "@offerLoading": {
+    "description": "Message pendant la lecture de la proposition en attente."
+  },
+  "offerRemainingLabel": "Temps restant pour répondre",
+  "@offerRemainingLabel": {
+    "description": "Légende de la barre de temps restant (maquette c_offre)."
+  },
+  "offerRemainingSeconds": "{seconds} s",
+  "@offerRemainingSeconds": {
+    "description": "Temps restant affiché à côté de la barre, en secondes.",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "offerRemainingSemantics": "Temps restant pour répondre : {seconds} secondes",
+  "@offerRemainingSemantics": {
+    "description": "Texte accessible de la barre de temps restant.",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "offerPickupLabel": "PRISE EN CHARGE",
+  "@offerPickupLabel": {
+    "description": "Étiquette du lieu de départ (maquette c_offre)."
+  },
+  "offerDropoffLabel": "ARRIVÉE",
+  "@offerDropoffLabel": {
+    "description": "Étiquette du lieu d'arrivée (maquette c_offre)."
+  },
+  "offerPlaceUnnamed": "Lieu sans nom",
+  "@offerPlaceUnnamed": {
+    "description": "Lieu dont le contrat ne sert pas de libellé. Texte à relire par le design (absent du prototype)."
+  },
+  "offerFromYou": "{value} de vous",
+  "@offerFromYou": {
+    "description": "Distance et temps d'arrivée du chauffeur au départ, par exemple « 1,2 km · 4 min de vous ».",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "offerAmountLabel": "Montant dû",
+  "@offerAmountLabel": {
+    "description": "Étiquette du montant que le passager doit (maquette c_offre)."
+  },
+  "offerAmountValue": "{amount} FCFA",
+  "@offerAmountValue": {
+    "description": "Montant en francs CFA, avec séparateur de milliers.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "offerPaymentLabel": "Paiement",
+  "@offerPaymentLabel": {
+    "description": "Étiquette du mode de paiement (maquette c_offre)."
+  },
+  "offerPaymentWave": "Wave",
+  "@offerPaymentWave": {
+    "description": "Mode de paiement Wave."
+  },
+  "offerPaymentOrangeMoney": "Orange Money",
+  "@offerPaymentOrangeMoney": {
+    "description": "Mode de paiement Orange Money."
+  },
+  "offerPaymentCash": "Espèces",
+  "@offerPaymentCash": {
+    "description": "Mode de paiement en espèces."
+  },
+  "offerPaymentAfterRide": "après la course",
+  "@offerPaymentAfterRide": {
+    "description": "Précision sous le mode de paiement : le paiement se fait après la course (ADR 0009)."
+  },
+  "offerAccept": "Accepter",
+  "@offerAccept": {
+    "description": "Geste principal de l'écran de la course proposée (72 dp)."
+  },
+  "offerDecline": "Refuser",
+  "@offerDecline": {
+    "description": "Geste secondaire de l'écran de la course proposée (64 dp). Aucun motif n'est demandé."
+  },
+  "offerOfflineReason": "Pas de réseau : vous ne pouvez pas répondre. Sans réponse, la course passe à un autre tricycle.",
+  "@offerOfflineReason": {
+    "description": "Raison écrite au-dessus des boutons inactifs sans réseau (maquette c_offre sans réseau, propositions 15 et 16 du design)."
+  },
+  "offerNoticeDriverNotAvailable": "Vous n’êtes plus disponible pour cette course. Vérifiez que votre service est ouvert.",
+  "@offerNoticeDriverNotAvailable": {
+    "description": "Le cœur refuse l'acceptation (DRIVER_NOT_AVAILABLE). Texte à relire par le design (absent du prototype)."
+  },
+  "offerNoticeServerBusy": "Votre réponse n’est pas partie. Touchez de nouveau le bouton pour la renvoyer.",
+  "@offerNoticeServerBusy": {
+    "description": "Panne passagère du cœur : le renvoi du même geste garde la même clé. Texte à relire par le design (absent du prototype)."
+  },
+  "offerNoticeInProgress": "Votre réponse est en cours de traitement.",
+  "@offerNoticeInProgress": {
+    "description": "Le cœur traite déjà une requête de même clé (IDEMPOTENCY_REQUEST_IN_PROGRESS). Texte à relire par le design."
+  },
+  "offerAcceptPending": "Réponse envoyée, en attente de confirmation.",
+  "@offerAcceptPending": {
+    "description": "Acceptation partie sans réponse (délai dépassé, coupure, 5xx) : le cœur a pu l’enregistrer, elle est rejouée avec la même clé. Texte neutre, à relire par le design."
+  },
+  "offerAcceptPendingOffline": "Réponse envoyée, en attente de confirmation. Pas de réseau pour vérifier.",
+  "@offerAcceptPendingOffline": {
+    "description": "Acceptation sans réponse et téléphone sans réseau : la raison pour laquelle « Vérifier » est inactif. Texte à relire par le design."
+  },
+  "offerVerify": "Vérifier",
+  "@offerVerify": {
+    "description": "Bouton qui rejoue l’acceptation sans réponse, avec la même clé d’idempotence."
+  },
+  "offerNoticeRefused": "Votre réponse n’a pas été prise en compte. Touchez de nouveau le bouton.",
+  "@offerNoticeRefused": {
+    "description": "Refus du cœur sans code connu. Texte à relire par le design (absent du prototype)."
+  },
+  "offerNoticeSession": "Votre session a expiré. Reconnectez-vous.",
+  "@offerNoticeSession": {
+    "description": "Réponse 401 du cœur. Texte à relire par le design (absent du prototype)."
+  },
+  "offerNoticeForbidden": "Ce téléphone ne peut pas répondre à cette course. Appelez le gestionnaire de flotte.",
+  "@offerNoticeForbidden": {
+    "description": "Réponse 403 du cœur. Texte à relire par le design (absent du prototype)."
+  },
+  "offerNoticeUnexpected": "Une erreur est survenue. Touchez de nouveau le bouton pour réessayer.",
+  "@offerNoticeUnexpected": {
+    "description": "Erreur interne de l'app. Texte à relire par le design (absent du prototype)."
+  },
+  "offerSupportReference": "Référence pour le support : {reference}",
+  "@offerSupportReference": {
+    "description": "Identifiant de trace du cœur, à donner au support.",
+    "placeholders": {
+      "reference": {
+        "type": "String"
+      }
+    }
+  },
+  "offerLoadFailedOffline": "Pas de réseau : la course proposée ne peut pas être lue.",
+  "@offerLoadFailedOffline": {
+    "description": "Lecture impossible faute de réseau. Texte à relire par le design (absent du prototype)."
+  },
+  "offerLoadFailed": "La course proposée n’a pas pu être lue.",
+  "@offerLoadFailed": {
+    "description": "Lecture refusée par le cœur ou illisible. Texte à relire par le design (absent du prototype)."
+  },
+  "offerRefresh": "Actualiser",
+  "@offerRefresh": {
+    "description": "Relit la proposition en attente."
+  },
+  "offerNone": "Aucune course n’est proposée pour le moment.",
+  "@offerNone": {
+    "description": "Pas de proposition en attente (204). Texte à relire par le design (absent du prototype)."
+  },
+  "offerOutcomeDeclined": "Course refusée. Elle est proposée à un autre tricycle, ou transmise à l’opérateur.",
+  "@offerOutcomeDeclined": {
+    "description": "Message de l'écran Disponible après « Refuser » (maquette c_offre_refusee)."
+  },
+  "offerOutcomeExpired": "Délai écoulé. La course est proposée à un autre tricycle, ou transmise à l’opérateur.",
+  "@offerOutcomeExpired": {
+    "description": "Message de l'écran Disponible quand le délai de réponse est écoulé (maquette, capture 05)."
+  },
+  "offerOutcomeUnavailable": "Cette course n’est plus disponible.",
+  "@offerOutcomeUnavailable": {
+    "description": "Proposition déjà traitée, retirée ou inconnue. Texte à relire par le design (absent du prototype)."
+  },
+  "offerAccepted": "Course acceptée",
+  "@offerAccepted": {
+    "description": "Affiché le temps de passer à l'écran de la course. Texte à relire par le design (absent du prototype)."
+  },
+  "offerBack": "Retour",
+  "@offerBack": {
+    "description": "Revient à l'écran Disponible après la fin de la proposition."
   }
 }

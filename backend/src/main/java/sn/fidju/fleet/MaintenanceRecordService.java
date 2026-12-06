@@ -84,8 +84,9 @@ public class MaintenanceRecordService {
      * <p>Refus, dans cet ordre : auteur sans {@code sub} UUID ou sans rôle {@code FLEET_MANAGER} ni {@code ADMIN},
      * {@code 403} (avant toute lecture de la base) ; champ absent ou invalide, {@code 400 VALIDATION_ERROR} ; véhicule
      * ou plan inconnu, {@code 404 RESOURCE_NOT_FOUND} ; plan inactif, terminé ou d'un autre véhicule,
-     * {@code 409 MAINTENANCE_PLAN_NOT_APPLICABLE} ; kilométrage inférieur au dernier relevé valide,
-     * {@code 422 ODOMETER_INVALID}. Un refus n'écrit rien.
+     * {@code 409 MAINTENANCE_PLAN_NOT_APPLICABLE} ; date de réalisation antérieure à la création du véhicule,
+     * {@code 422 ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION} ; kilométrage inférieur au dernier relevé valide, {@code 422
+     * ODOMETER_INVALID}. Un refus n'écrit rien.
      */
     public MaintenanceRecord recordMaintenance(NewMaintenanceRecord request) {
         FleetActor.Author author = FleetActor.requiredAuthor();
@@ -100,6 +101,7 @@ public class MaintenanceRecordService {
                     .orElseThrow(() -> notFound("Plan d'entretien inconnu."));
             requireApplicable(plan, vehicle.getId());
         }
+        OdometerLedger.requireNotBeforeCreation(vehicle, record.performedAt());
         OdometerLedger.requireNotBelowLastValid(vehicle, record.odometerKm());
         // Les effets sur le plan sont calculés avant toute écriture : une échéance suivante hors bornes refuse
         // l'entretien en 400 sans rien écrire.

@@ -15,8 +15,8 @@ import sn.fidju.shared.IdGenerator;
  * remplacement. Interne au module. Les valeurs enregistrées sont appliquées dès l'enregistrement : la taille maximale
  * d'un lot ({@link PositionService}), le délai de la tablette silencieuse ({@link SilentTabletAlerts},
  * {@link PositionQueriesImpl}) et les cadences et heures rappelées par {@link PositionBatchResult} les relisent à chaque
- * lot ou vérification, sans configuration de repli ({@code getTabletReportingConfig} n'est pas encore servie, voir
- * {@code backend/README.md}).
+ * lot ou vérification, sans configuration de repli ; {@code getTabletReportingConfig} les rend à la tablette
+ * ({@link TabletReportingConfigService}).
  *
  * <p>Un remplacement prend le verrou de saisie, relit les paramètres en vigueur, écrit les cinq valeurs ensemble
  * (première saisie : création de l'unique ligne) et inscrit au journal {@code tracking_settings_changes} qui, quand,
