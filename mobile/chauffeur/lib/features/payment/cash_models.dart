@@ -21,19 +21,20 @@ class CashPayment {
   /// Montant encaissé, en francs CFA entiers, tel que le cœur l'a enregistré.
   final int amountXof;
 
-  /// Lit un `Payment` réussi (`status` = `SUCCEEDED`) ; `null` sinon (valeur mal
-  /// formée, statut autre que réussi : l'app n'affirme alors rien).
-  static CashPayment? tryParse(Object? json) {
+  /// Lit un `Payment` réussi (`status` = `SUCCEEDED`) de la course [rideId] ; `null`
+  /// sinon (valeur mal formée, statut autre que réussi, autre course : l'app
+  /// n'affirme alors rien).
+  static CashPayment? tryParse(Object? json, {required String rideId}) {
     if (json is! Map<String, Object?>) return null;
     final Object? id = json['id'];
-    final Object? rideId = json['rideId'];
+    final Object? paymentRideId = json['rideId'];
     final Object? amount = json['amountXof'];
-    if (id is! String || id.isEmpty || rideId is! String || rideId.isEmpty) return null;
+    if (id is! String || id.isEmpty || paymentRideId != rideId) return null;
     if (amount is! int || amount < 0) return null;
     if (json['status'] != 'SUCCEEDED') return null;
     return CashPayment(
       id: id,
-      rideId: rideId,
+      rideId: paymentRideId as String,
       method: switch (json['method']) {
         'CASH' => OfferPaymentMethod.cash,
         'WAVE' => OfferPaymentMethod.wave,

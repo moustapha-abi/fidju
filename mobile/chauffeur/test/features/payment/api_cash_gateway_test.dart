@@ -125,6 +125,12 @@ void main() {
       }
     });
 
+    test('paiement d’une autre course : état inconnu, rien d’affirmé', () async {
+      transport.enqueueResult = Sent(created(<String, Object?>{...paymentJson(), 'rideId': 'autre-course'}));
+
+      expect(await record(), isA<CashUnknown>());
+    });
+
     test('mode inconnu de cette version : paiement réussi, mode non affirmé', () async {
       transport.enqueueResult = Sent(created(paymentJson(method: 'CHEQUE')));
 
@@ -196,7 +202,7 @@ void main() {
 
     test('résultat tardif : seule la clé suivie compte, succès, rejeu et refus', () async {
       final List<CashResult> seen = <CashResult>[];
-      final StreamSubscription<CashResult> watch = gateway.queuedOutcomes('k1').listen(seen.add);
+      final StreamSubscription<CashResult> watch = gateway.queuedOutcomes('k1', rideId: demoRideId).listen(seen.add);
       addTearDown(watch.cancel);
 
       transport.outcomeController

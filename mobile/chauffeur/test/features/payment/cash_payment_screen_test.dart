@@ -35,7 +35,7 @@ void main() {
   }
 
   FakeCashGateway queuedGateway() =>
-      FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1');
+      FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1');
 
   Future<void> confirm(WidgetTester tester, int amount) async {
     await tester.tap(button(fr.cashConfirm(xof(amount))));
@@ -194,7 +194,7 @@ void main() {
   group('refus', () {
     testWidgets('course déjà payée : état payé sans erreur, ni mode ni montant affirmés', (tester) async {
       final FakeCashGateway cash = FakeCashGateway()
-        ..answer = (String _, int __) => const CashRefused(CashFailure.alreadyCompleted);
+        ..answer = (String _, int _) => const CashRefused(CashFailure.alreadyCompleted);
       await pumpCash(tester, cash);
 
       await confirm(tester, 500);
@@ -210,7 +210,7 @@ void main() {
 
     testWidgets('remise de caisse déjà validée : message clair, gestionnaire de flotte, référence', (tester) async {
       final FakeCashGateway cash = FakeCashGateway()
-        ..answer = (String _, int __) =>
+        ..answer = (String _, int _) =>
             const CashRefused(CashFailure.handoverValidated, traceId: 'T-1');
       await pumpCash(tester, cash);
 
@@ -234,7 +234,7 @@ void main() {
       };
       for (final MapEntry<CashFailure, String> entry in texts.entries) {
         final FakeCashGateway cash = FakeCashGateway()
-          ..answer = (String _, int __) => CashRefused(entry.key);
+          ..answer = (String _, int _) => CashRefused(entry.key);
         await pumpCash(tester, cash);
 
         await confirm(tester, 500);
@@ -248,7 +248,7 @@ void main() {
 
     testWidgets('« Actualiser » après un refus : relit la course, le geste revient', (tester) async {
       final FakeCashGateway cash = FakeCashGateway()
-        ..answer = (String _, int __) => const CashRefused(CashFailure.amountChanged);
+        ..answer = (String _, int _) => const CashRefused(CashFailure.amountChanged);
       final FakeRideGateway rides = FakeRideGateway(ride: completedRide());
       await pumpCash(tester, cash, rides: rides);
       await confirm(tester, 500);
@@ -263,7 +263,7 @@ void main() {
     });
 
     testWidgets('réponse illisible : état incertain, « Actualiser » tranche', (tester) async {
-      final FakeCashGateway cash = FakeCashGateway()..answer = (String _, int __) => const CashUnknown();
+      final FakeCashGateway cash = FakeCashGateway()..answer = (String _, int _) => const CashUnknown();
       final FakeRideGateway rides = FakeRideGateway(ride: completedRide());
       await pumpCash(tester, cash, rides: rides);
 

@@ -82,7 +82,7 @@ class FakeCashGateway implements CashGateway {
   }
 
   @override
-  Stream<CashResult> queuedOutcomes(String idempotencyKey) => queued.stream
+  Stream<CashResult> queuedOutcomes(String idempotencyKey, {required String rideId}) => queued.stream
       .where(((String, CashResult) e) => e.$1 == idempotencyKey)
       .map(((String, CashResult) e) => e.$2);
 }

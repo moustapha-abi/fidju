@@ -82,7 +82,7 @@ class CashController extends Notifier<CashState> {
     state = CashState(ride: ride, phase: phase);
   }
 
-  /// « Confirmer <montant> FCFA encaissés » : encaisse le montant dû, ni plus ni moins.
+  /// « Confirmer `<montant>` FCFA encaissés » : encaisse le montant dû, ni plus ni moins.
   Future<void> confirm() async {
     final DriverRide? ride = state.ride;
     // Sans effet hors de l'écran prêt (ou de l'encaissement non envoyé, à refaire),
@@ -156,6 +156,26 @@ class CashController extends Notifier<CashState> {
     final DriverRide? ride = state.ride;
     if (ride == null || state.phase == CashPhase.loading || state.phase == CashPhase.sending) return;
     final int generation = _generation;
+    if (state.phase == CashPhase.uncertain) {
+      // L'encaissement a pu être mis en file malgré l'erreur : avant de rouvrir le
+      // geste (qui créerait une seconde action sous une autre clé), la file est lue.
+      String? key;
+      try {
+        key = await _cash.pendingKey(ride.id);
+      } on Object {
+        key = null;
+      }
+      if (!_current(generation)) return;
+      if (key != null && state.phase == CashPhase.uncertain) {
+        state = state.copyWith(
+          phase: CashPhase.queued,
+          offline: true,
+          clearFailure: true,
+          clearReadFailure: true,
+        );
+        _watch(key);
+      }
+    }
     // La file est lue AVANT le cœur : un encaissement déjà parti (donc enregistré)
     // est alors retrouvé par la lecture de la course, et un encaissement disparu sans
     // résultat (refus manqué, purge par âge) n'est jamais confondu avec lui.
@@ -255,8 +275,10 @@ class CashController extends Notifier<CashState> {
   void _watch(String? idempotencyKey) {
     _stopWatching();
     if (idempotencyKey == null) return;
+    final String? rideId = state.ride?.id;
+    if (rideId == null) return;
     _queuedKey = idempotencyKey;
-    _queuedWatch = _cash.queuedOutcomes(idempotencyKey).listen(_onQueuedOutcome);
+    _queuedWatch = _cash.queuedOutcomes(idempotencyKey, rideId: rideId).listen(_onQueuedOutcome);
   }
 
   void _stopWatching() {

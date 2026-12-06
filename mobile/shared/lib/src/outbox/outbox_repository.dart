@@ -64,7 +64,9 @@ class OutboxRepository {
   /// demande à l'autre et dont la cible est dans le corps JSON (`rideId` de
   /// `recordCashPayment`) : ne rend que la clé de la plus ancienne action en
   /// attente dont le corps décodé satisfait [bodyMatches]. Le corps n'est jamais
-  /// rendu à l'appelant. Un corps absent ou illisible ne correspond jamais.
+  /// rendu à l'appelant : seul le prédicat le voit, et il ne doit ni le garder ni
+  /// le journaliser. Un corps absent ou illisible ne correspond jamais. Les actions
+  /// d'un autre compte et les actions isolées ne sont jamais examinées.
   Future<String?> pendingKeyForBody(
     ApiOperation operation, {
     String? path,

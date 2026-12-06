@@ -49,7 +49,7 @@ void main() {
   }
 
   FakeCashGateway queuedGateway() =>
-      FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1');
+      FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1');
 
   testWidgets('capture encaissement nominal', (tester) async {
     await pumpCash(tester, FakeCashGateway(), boundaryKey: boundary);
@@ -82,7 +82,7 @@ void main() {
 
   testWidgets('capture course deja payee', (tester) async {
     final FakeCashGateway cash = FakeCashGateway()
-      ..answer = (String _, int __) => const CashRefused(CashFailure.alreadyCompleted);
+      ..answer = (String _, int _) => const CashRefused(CashFailure.alreadyCompleted);
     await pumpCash(tester, cash, boundaryKey: boundary);
     await tester.tap(button(confirmLabel(500)));
     await tester.pumpAndSettle();
@@ -91,7 +91,7 @@ void main() {
 
   testWidgets('capture refus remise de caisse validee', (tester) async {
     final FakeCashGateway cash = FakeCashGateway()
-      ..answer = (String _, int __) =>
+      ..answer = (String _, int _) =>
           const CashRefused(CashFailure.handoverValidated, traceId: 'DEMO-TRACE-0409');
     await pumpCash(tester, cash, boundaryKey: boundary);
     await tester.tap(button(confirmLabel(500)));
@@ -101,7 +101,7 @@ void main() {
 
   testWidgets('capture refus course introuvable', (tester) async {
     final FakeCashGateway cash = FakeCashGateway()
-      ..answer = (String _, int __) =>
+      ..answer = (String _, int _) =>
           const CashRefused(CashFailure.notFound, traceId: 'DEMO-TRACE-0404');
     await pumpCash(tester, cash, boundaryKey: boundary);
     await tester.tap(button(confirmLabel(500)));

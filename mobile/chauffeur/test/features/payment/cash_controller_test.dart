@@ -133,7 +133,7 @@ void main() {
     test('sans réseau : en file, jamais « payée », aucun doublon au second toucher', () async {
       await openWith(
         completedRide(),
-        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
       );
 
       await controller().confirm();
@@ -149,7 +149,7 @@ void main() {
     test('résultat tardif : seule la clé de la demande compte', () async {
       await openWith(
         completedRide(),
-        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
       );
       await controller().confirm();
 
@@ -167,7 +167,7 @@ void main() {
     test('résultat tardif refusé (remise validée) : refus, course non payée', () async {
       await openWith(
         completedRide(),
-        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
       );
       await controller().confirm();
 
@@ -183,7 +183,7 @@ void main() {
     test('résultat tardif « déjà payée » : état payé, pas une erreur', () async {
       await openWith(
         completedRide(),
-        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
       );
       await controller().confirm();
 
@@ -199,7 +199,7 @@ void main() {
       await openWith(
         completedRide(),
         fakeCash: FakeCashGateway()
-          ..answer = (String _, int __) => const CashRefused(CashFailure.alreadyCompleted),
+          ..answer = (String _, int _) => const CashRefused(CashFailure.alreadyCompleted),
       );
 
       await controller().confirm();
@@ -212,7 +212,7 @@ void main() {
       await openWith(
         completedRide(),
         fakeCash: FakeCashGateway()
-          ..answer = (String _, int __) =>
+          ..answer = (String _, int _) =>
               const CashRefused(CashFailure.handoverValidated, traceId: 't-9'),
       );
 
@@ -234,7 +234,7 @@ void main() {
       ]) {
         await openWith(
           completedRide(),
-          fakeCash: FakeCashGateway()..answer = (String _, int __) => CashRefused(failure),
+          fakeCash: FakeCashGateway()..answer = (String _, int _) => CashRefused(failure),
         );
 
         await controller().confirm();
@@ -259,7 +259,7 @@ void main() {
     test('réponse illisible : état incertain', () async {
       await openWith(
         completedRide(),
-        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashUnknown(),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashUnknown(),
       );
 
       await controller().confirm();
@@ -279,7 +279,37 @@ void main() {
       expect(state().phase, CashPhase.paid);
     });
 
-    test('incertain, la course relue est encore TERMINEE : le geste est de nouveau possible', () async {
+    test('incertain, action restée en file, course encore TERMINEE : en file, aucun second envoi', () async {
+      await openWith(completedRide(), fakeCash: FakeCashGateway()..recordError = StateError('x'));
+      await controller().confirm();
+      expect(state().phase, CashPhase.uncertain);
+      // L'action a bien été mise en file malgré l'erreur interne.
+      cash.pending = 'k9';
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.queued);
+      expect(state().offline, isTrue);
+      await controller().confirm();
+      expect(cash.recorded, hasLength(1));
+
+      cash.emit('k9', CashDone(demoPayment()));
+      await settle();
+      expect(state().phase, CashPhase.paid);
+    });
+
+    test('incertain, action restée en file, course relue PAYEE : « Course payée »', () async {
+      await openWith(completedRide(), fakeCash: FakeCashGateway()..recordError = StateError('x'));
+      await controller().confirm();
+      cash.pending = 'k9';
+      rides.ride = completedRide(status: RideStatus.paid, revision: 6);
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.paid);
+    });
+
+    test('incertain, file vide, la course relue est encore TERMINEE : le geste est de nouveau possible', () async {
       await openWith(completedRide(), fakeCash: FakeCashGateway()..recordError = StateError('x'));
       await controller().confirm();
 
@@ -293,7 +323,7 @@ void main() {
       await openWith(
         completedRide(),
         fakeCash: FakeCashGateway()
-          ..answer = (String _, int __) => const CashRefused(CashFailure.amountChanged),
+          ..answer = (String _, int _) => const CashRefused(CashFailure.amountChanged),
       );
       await controller().confirm();
       rides.ride = completedRide(amount: 400, revision: 6);
@@ -308,7 +338,7 @@ void main() {
       await openWith(
         completedRide(),
         fakeCash: FakeCashGateway()
-          ..answer = (String _, int __) => const CashRefused(CashFailure.handoverValidated),
+          ..answer = (String _, int _) => const CashRefused(CashFailure.handoverValidated),
       );
       await controller().confirm();
 
@@ -321,7 +351,7 @@ void main() {
     test('en file, la course relue est PAYEE : « Course payée », attente terminée', () async {
       await openWith(
         completedRide(),
-        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
       );
       await controller().confirm();
       rides.ride = completedRide(status: RideStatus.paid, revision: 6);
@@ -338,7 +368,7 @@ void main() {
     test('en file et toujours en attente : l’attente reste, aucun doublon', () async {
       await openWith(
         completedRide(),
-        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
       );
       await controller().confirm();
 
@@ -352,7 +382,7 @@ void main() {
     test('en file, sortie de file sans résultat et course inchangée : non prise en compte, geste refait', () async {
       await openWith(
         completedRide(),
-        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
       );
       await controller().confirm();
       // L'encaissement a quitté la file sans résultat vu (refus manqué, purge par âge).
@@ -405,7 +435,7 @@ void main() {
     test('une demande en file n’est jamais renvoyée sous une autre clé par un toucher', () async {
       await openWith(
         completedRide(),
-        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
       );
 
       await controller().confirm();

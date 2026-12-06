@@ -56,7 +56,7 @@ abstract interface class CashGateway {
 
   /// Résultat de l'encaissement resté en file sous [idempotencyKey], rendu quand le
   /// cœur répond (retour du réseau). Le résultat d'une autre action est ignoré.
-  Stream<CashResult> queuedOutcomes(String idempotencyKey);
+  Stream<CashResult> queuedOutcomes(String idempotencyKey, {required String rideId});
 }
 
 /// File d'envoi utilisée par [ApiCashGateway] ; la version réelle
@@ -152,7 +152,7 @@ class ApiCashGateway implements CashGateway {
       return const CashRefused(CashFailure.sessionRequired);
     }
     return switch (result) {
-      Sent(:final ApiResponse response) => _done(response),
+      Sent(:final ApiResponse response) => _done(response, rideId),
       Rejected(:final ApiProblem problem) => CashRefused(
         cashFailureFromProblem(problem),
         traceId: problem.traceId,
@@ -161,9 +161,10 @@ class ApiCashGateway implements CashGateway {
     };
   }
 
-  /// `201` sans paiement réussi lisible : ni enregistré ni refusé, l'état est inconnu.
-  CashResult _done(ApiResponse response) {
-    final CashPayment? payment = CashPayment.tryParse(response.json);
+  /// `201` sans paiement réussi lisible de la course [rideId] : ni enregistré ni
+  /// refusé, l'état est inconnu.
+  CashResult _done(ApiResponse response, String rideId) {
+    final CashPayment? payment = CashPayment.tryParse(response.json, rideId: rideId);
     return payment == null ? const CashUnknown() : CashDone(payment);
   }
 
@@ -171,7 +172,7 @@ class ApiCashGateway implements CashGateway {
   Future<String?> pendingKey(String rideId) => _transport.pendingKeyForRide(rideId);
 
   @override
-  Stream<CashResult> queuedOutcomes(String idempotencyKey) =>
+  Stream<CashResult> queuedOutcomes(String idempotencyKey, {required String rideId}) =>
       // Pas de générateur `async*` : une annulation pendant son `await for` n'aboutit
       // qu'au `yield` suivant, et l'attente de `cancel()` pourrait ne jamais finir.
       _transport.outcomes
@@ -179,7 +180,7 @@ class ApiCashGateway implements CashGateway {
           .where((OutboxOutcome outcome) => outcome.idempotencyKey == idempotencyKey)
           .expand<CashResult>(
             (OutboxOutcome outcome) => switch (outcome.result) {
-              Sent(:final ApiResponse response) => <CashResult>[_done(response)],
+              Sent(:final ApiResponse response) => <CashResult>[_done(response, rideId)],
               Rejected(:final ApiProblem problem) => <CashResult>[
                 CashRefused(cashFailureFromProblem(problem), traceId: problem.traceId),
               ],
