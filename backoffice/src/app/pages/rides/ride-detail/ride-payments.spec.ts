@@ -289,6 +289,36 @@ describe('Courses : paiements d’une course', () => {
     });
   });
 
+  describe('auteur d’un paiement lu par REST', () => {
+    it('retire l’identifiant de compte du flux pour tous les canaux', async () => {
+      const feed = new RidePaymentsFeed();
+      await create();
+      fixture.componentRef.setInput('feed', feed);
+      await settle();
+      const author = { userId: 'u-secret', role: 'DRIVER', displayName: 'Modou DÉMO' };
+      expectPayments().flush({
+        items: [
+          { ...WAVE_PENDING, channel: 'ONLINE_CHECKOUT', recordedBy: author },
+          { ...CASH_SHORT, recordedBy: author },
+          {
+            ...WAVE_CANCELLED,
+            id: 'p-qr',
+            channel: 'MERCHANT_QR_DECLARATION',
+            recordedBy: author,
+          },
+        ],
+        nextCursor: null,
+      });
+      await settle();
+
+      for (const item of feed.items()) {
+        expect(item.recordedBy).toEqual({ role: 'DRIVER', displayName: 'Modou DÉMO' });
+      }
+      expect(JSON.stringify(feed.items())).not.toContain('u-secret');
+      expect(root.textContent ?? '').not.toContain('u-secret');
+    });
+  });
+
   describe('motif d’écart', () => {
     for (const role of ['FLEET_MANAGER', 'ADMIN'] as const) {
       it(`est montré tel quel au rôle ${role}, sans interpréter le HTML`, async () => {

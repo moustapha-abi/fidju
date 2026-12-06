@@ -204,3 +204,27 @@ function withoutReason(payment: Payment): Payment {
 function sorted(items: Payment[]): Payment[] {
   return items.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || 0);
 }
+
+/**
+ * Paiement lu par REST, réduit avant d'entrer dans le flux : `recordedBy` ne garde que le rôle et
+ * le nom affiché, jamais l'identifiant de compte, quel que soit le canal. Les autres champs sont
+ * conservés tels quels.
+ */
+export function reducedRestPayment(payment: Payment): Payment {
+  const recordedBy: unknown = payment.recordedBy;
+  if (recordedBy === null || recordedBy === undefined) {
+    return payment;
+  }
+  const copy: Payment = { ...payment };
+  const author = recordedBy as Record<string, unknown>;
+  if (typeof author['role'] === 'string') {
+    const name = author['displayName'];
+    copy.recordedBy = {
+      role: author['role'],
+      displayName: typeof name === 'string' && name.trim() !== '' ? name : null,
+    };
+  } else {
+    delete copy.recordedBy;
+  }
+  return copy;
+}

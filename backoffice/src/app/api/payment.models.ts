@@ -13,7 +13,8 @@
  * `expiresAt` et `pendingRefundAmountXof`, inutiles au suivi des paiements d'une course.
  * `recordedBy`, `vehicle` et `declaredAt` ne sont lus que pour une déclaration « payé par Wave »
  * par le QR fixe du marchand (`channel` à `MERCHANT_QR_DECLARATION`, L1-RID-03) ; `recordedBy` est
- * réduit au rôle et au nom affiché, jamais à l'identifiant de compte.
+ * réduit au rôle et au nom affiché, jamais à l'identifiant de compte : le flux réduit `recordedBy` de
+ * chaque paiement reçu, par message ou par REST, quel que soit le canal. Seule une déclaration l'affiche.
  */
 import { VehicleSummary } from './driver.models';
 import { DateTimeUtc, PageInfo, Uuid } from './fleet.models';
@@ -39,7 +40,10 @@ export const PAYMENT_CHANNELS: readonly PaymentChannel[] = [
   'MERCHANT_QR_DECLARATION',
 ];
 
-/** Auteur d'un paiement, réduit au rôle et au nom affiché (jamais l'identifiant de compte). */
+/**
+ * Auteur d'un paiement, réduit au rôle et au nom affiché (jamais l'identifiant de compte, retiré
+ * par `reducedRestPayment` et `paymentFromMessage`).
+ */
 export interface PaymentRecorder {
   role: string;
   displayName?: string | null;
