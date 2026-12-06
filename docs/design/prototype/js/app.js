@@ -122,7 +122,10 @@
       if (n < 12486) { d.kmErreur = 'bas'; return false; }
       d.kmErreur = false;
       if (n - 12486 > KM_ECART && !d.kmAvert) { d.kmAvert = true; return false; }
-      d.kmAvert = false; return 'recap';
+      d.kmAvert = false;
+      /* Fermeture acceptée : récapitulatif. Sans réseau, elle est seulement mise en file (service fermé, variante sans réseau). */
+      if (!S.online) { d.file = (d.file || 0) + 1; return 'ferme'; }
+      return 'recap';
     },
     /* Avertissement « relevé élevé » : corriger revient à la saisie, confirmer enregistre (ADR 0060) */
     kmCorriger: function (v, d) { d.kmAvert = false; return false; },
@@ -158,7 +161,6 @@
     },
     ecart: function (v, d) { d.ecart = true; d.motif = null; return false; },
     motif: function (v, d) { d.motif = +v; return false; },
-    fermerService: function (v, d) { if (!S.online) d.file = (d.file || 0) + 1; },
     deconnecter: function () {},
     viaDispatch: function (v, d) { d.viaDispatch = true; },
     alerteAck: function (v, d) { d.alerteAck = true; },

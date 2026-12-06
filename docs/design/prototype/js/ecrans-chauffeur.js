@@ -454,7 +454,9 @@
     return ecranCourse(c, d, { carte: carteArrivee(d, 250), corps: corps });
   };
 
-  /* Fin de service — récapitulatif (L1-DRV-01). La remise de caisse est créée par le système à la fermeture
+  /* Fin de service — récapitulatif (L1-DRV-01). Affiché une fois la fermeture acceptée par le cœur : le chauffeur est
+     déjà déconnecté (décision du product owner du 6 décembre 2026, ADR 0010) et le récapitulatif reste affiché jusqu'à
+     « Terminer », qui ramène à l'écran de connexion ; il n'y a plus de « Revenir au service ». La remise de caisse est créée par le système à la fermeture
      (ADR 0012) : le chauffeur ne saisit aucun montant. Le montant attendu ne compte que les espèces réellement
      encaissées ; une course restée non payée (paiement Wave refusé, abandonné ou délai écoulé) n'y entre pas. */
   E.c_recap = function (c, d) {
@@ -470,9 +472,8 @@
       '<div class="chf-remise plein"><small>' + c.t('d.rec.attendu') + '</small><b>' + ui.fcfa(t.attendu) + '</b>' +
       (t.declare !== t.attendu ? '<span>' + c.t('d.rec.declare', { m: ui.fcfa(t.declare) }) + '</span>' : '') + '</div>' +
       '<p class="chf-consigne petit-t">' + ic('info', 20) + '<span>' + c.t(t.nonPayees ? 'd.rec.nonPayeesNote' : 'd.rec.remiseAuto', { n: t.nonPayees }) + '</span></p>' +
-      (c.online ? '' : '<p class="chf-raison">' + ic('file', 22) + '<span>' + c.t('d.rec.hl') + '</span></p>');
-    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="fermerService" data-go="ferme">' + ic('deconnexion', 28) + c.t('d.rec.fermer') + '</button>' +
-      '<button type="button" class="btn btn-s tab-btn2" data-go="dispo">' + c.t('d.rec.continuer') + '</button>';
+      '<p class="chf-consigne">' + ic('valide', 22) + '<span>' + c.t('d.rec.deconnecte') + '</span></p>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-go="connexion">' + c.t('d.ferme.ok') + '</button>';
     return ecranChf(c, d, corps, actions);
   };
 
