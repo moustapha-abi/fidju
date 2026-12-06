@@ -112,6 +112,7 @@ void main() {
       ('POST', '/api/v1/dispatch/offers/o-1/accept', QueueActionKind.acceptOffer),
       ('POST', '/api/v1/dispatch/offers/o-1/decline', QueueActionKind.declineOffer),
       ('POST', '/api/v1/payments/cash', QueueActionKind.cashPayment),
+      ('POST', '/api/v1/rides/r-1/payments/wave-qr', QueueActionKind.waveQrPayment),
       ('POST', '/api/v1/inconnu', QueueActionKind.other),
       ('GET', '/api/v1/payments/cash', QueueActionKind.other),
     ];

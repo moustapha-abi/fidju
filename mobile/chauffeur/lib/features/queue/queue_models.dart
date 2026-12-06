@@ -14,6 +14,7 @@ enum QueueActionKind {
   acceptOffer,
   declineOffer,
   cashPayment,
+  waveQrPayment,
   other,
 }
 
@@ -21,6 +22,7 @@ final RegExp _closeShiftPath = RegExp(r'^/api/v1/driver/shifts/[^/]+/close$');
 final RegExp _arrivedPath = RegExp(r'^/api/v1/rides/[^/]+/arrive$');
 final RegExp _startPath = RegExp(r'^/api/v1/rides/[^/]+/start$');
 final RegExp _completePath = RegExp(r'^/api/v1/rides/[^/]+/complete$');
+final RegExp _waveQrPath = RegExp(r'^/api/v1/rides/[^/]+/payments/wave-qr$');
 final RegExp _dropoffPath = RegExp(r'^/api/v1/rides/[^/]+/dropoff$');
 final RegExp _acceptPath = RegExp(r'^/api/v1/dispatch/offers/[^/]+/accept$');
 final RegExp _declinePath = RegExp(r'^/api/v1/dispatch/offers/[^/]+/decline$');
@@ -30,6 +32,7 @@ QueueActionKind queueActionKindOf(String method, String path) {
   if (method == 'POST' && path == '/api/v1/driver/shifts') return QueueActionKind.openShift;
   if (method == 'POST' && path == '/api/v1/driver/hailed-rides') return QueueActionKind.hailedRide;
   if (method == 'POST' && path == '/api/v1/payments/cash') return QueueActionKind.cashPayment;
+  if (method == 'POST' && _waveQrPath.hasMatch(path)) return QueueActionKind.waveQrPayment;
   if (method == 'POST' && _closeShiftPath.hasMatch(path)) return QueueActionKind.closeShift;
   if (method == 'POST' && _arrivedPath.hasMatch(path)) return QueueActionKind.arrived;
   if (method == 'POST' && _startPath.hasMatch(path)) return QueueActionKind.startRide;
@@ -78,7 +81,8 @@ class QueueLine {
     final QueueActionKind kind = queueActionKindOf(action.method, action.path);
     int? amount;
     final Object? body = action.body;
-    if (kind == QueueActionKind.cashPayment && body is Map<String, Object?>) {
+    if ((kind == QueueActionKind.cashPayment || kind == QueueActionKind.waveQrPayment) &&
+        body is Map<String, Object?>) {
       final Object? value = body['amountXof'];
       if (value is int) amount = value;
     }

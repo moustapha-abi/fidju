@@ -1,0 +1,330 @@
+import 'dart:async';
+
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../ride/ride_gateway.dart';
+import '../ride/ride_models.dart';
+import 'cash_models.dart' show CashPayment;
+import 'wave_qr_gateway.dart';
+import 'wave_qr_state.dart';
+
+/// Déclaration « payé par Wave » d'une course `TERMINEE`, par le code QR fixe du
+/// marchand (ADR 0081 et 0082, `declareWaveQrPayment`).
+///
+/// Règles :
+/// - le montant envoyé est le montant dû lu au cœur (`amountDueXof`), entier, ni plus ni
+///   moins : aucune saisie de montant, aucune référence de transaction ;
+/// - un seul toucher déclare, sans confirmation (proposition 43) ;
+/// - la déclaration est enregistrée sur le téléphone puis envoyée, avec une clé
+///   d'idempotence générée une fois par la file et gardée aux renvois ; elle n'est jamais
+///   renvoyée par un second toucher : une seule demande à la fois ;
+/// - sans réponse du cœur, la déclaration est « en file » (`Payée · en file`) ; le
+///   résultat tardif n'est lu que s'il porte la clé de cette demande ;
+/// - « déclaré » : le texte ne dit jamais « confirmé ».
+class WaveQrController extends Notifier<WaveQrState> {
+  StreamSubscription<WaveQrResult>? _queuedWatch;
+  String? _queuedKey;
+  StreamSubscription<bool>? _networkWatch;
+
+  /// Change à chaque ouverture : une réponse arrivée après un changement de course est
+  /// ignorée.
+  int _generation = 0;
+
+  @override
+  WaveQrState build() {
+    ref.watch(waveQrGatewayProvider);
+    ref.watch(rideGatewayProvider);
+    ref.onDispose(() {
+      unawaited(_queuedWatch?.cancel());
+      unawaited(_networkWatch?.cancel());
+    });
+    _listenNetwork();
+    return const WaveQrState();
+  }
+
+  /// Vrai si le retour du réseau est suivi : seulement alors, « Actualiser » peut être
+  /// inactif hors réseau.
+  bool get watchesNetwork => _networkWatch != null;
+
+  void _listenNetwork() {
+    try {
+      _networkWatch = ref
+          .read(networkStatusProvider)
+          .onlineChanges
+          .listen(
+            _onOnlineChanged,
+            onError: (Object _) {
+              unawaited(_networkWatch?.cancel());
+              _networkWatch = null;
+              if (ref.mounted) state = state.copyWith(offline: false);
+            },
+          );
+    } on Object {
+      _networkWatch = null;
+    }
+  }
+
+  void _onOnlineChanged(bool online) {
+    if (!online || !ref.mounted) return;
+    if (state.offline) state = state.copyWith(offline: false);
+    if (state.phase == WaveQrPhase.queued) unawaited(refresh());
+  }
+
+  WaveQrGateway get _gateway => ref.read(waveQrGatewayProvider);
+
+  RideGateway get _rides => ref.read(rideGatewayProvider);
+
+  bool _current(int generation) => ref.mounted && generation == _generation;
+
+  /// Ouvre la déclaration de [ride], la course telle que l'écran précédent l'a lue.
+  ///
+  /// Une déclaration de cette course encore dans la file du téléphone (écran recréé,
+  /// application relancée) est retrouvée AVANT d'afficher le geste : son résultat est
+  /// suivi par sa clé et le bouton n'est pas réactivé.
+  Future<void> open(DriverRide ride) async {
+    final int generation = ++_generation;
+    _stopWatching();
+    state = WaveQrState(ride: ride);
+    String? key;
+    try {
+      key = await _gateway.pendingKey(ride.id);
+    } on Object {
+      key = null;
+    }
+    if (!_current(generation)) return;
+    // Sans réseau, l'écran le dit dès l'ouverture : la déclaration partira au retour du
+    // réseau (maquette 04).
+    final bool offline = await _isOffline();
+    if (!_current(generation)) return;
+    if (key != null && ride.status == RideStatus.completed) {
+      state = WaveQrState(ride: ride, phase: WaveQrPhase.queued, offline: offline);
+      _watch(key);
+      return;
+    }
+    _settle(ride);
+    if (offline && state.phase == WaveQrPhase.ready) state = state.copyWith(offline: true);
+  }
+
+  /// La course lue, sans déclaration en attente : l'écran suit son statut.
+  void _settle(DriverRide ride) {
+    final WaveQrPhase phase = switch (ride.status) {
+      RideStatus.paid => WaveQrPhase.paid,
+      RideStatus.completed when ride.amountDueXof != null => WaveQrPhase.ready,
+      _ => WaveQrPhase.notDeclarable,
+    };
+    state = WaveQrState(ride: ride, phase: phase);
+  }
+
+  /// « Le passager a payé par Wave » : déclare le montant dû entier, en un toucher.
+  Future<void> declare() async {
+    final DriverRide? ride = state.ride;
+    // Sans effet hors de l'écran prêt (ou de la déclaration non envoyée, à refaire).
+    if ((state.phase != WaveQrPhase.ready && state.phase != WaveQrPhase.expired) || ride == null) return;
+    final int? amount = ride.amountDueXof;
+    if (ride.status != RideStatus.completed || amount == null) return;
+    final int generation = _generation;
+    state = state.copyWith(
+      phase: WaveQrPhase.sending,
+      sentAmountXof: amount,
+      clearFailure: true,
+      clearReadFailure: true,
+    );
+    final WaveQrResult result;
+    try {
+      result = await _gateway.declare(ride.id, amountXof: amount, occurredAt: ref.read(rideClockProvider)());
+    } on Object {
+      if (!_current(generation)) return;
+      // Erreur interne : la déclaration a pu être mise en file, on n'affirme rien.
+      state = state.copyWith(phase: WaveQrPhase.uncertain, clearFailure: true);
+      return;
+    }
+    final bool offline = result is WaveQrQueued && await _isOffline();
+    if (!_current(generation)) return;
+    _apply(result, offline: offline);
+  }
+
+  Future<bool> _isOffline() async {
+    try {
+      return !(await ref.read(networkStatusProvider).isOnline);
+    } on Object {
+      return false;
+    }
+  }
+
+  void _apply(WaveQrResult result, {bool offline = false}) {
+    switch (result) {
+      case WaveQrDone(:final CashPayment payment):
+        _stopWatching();
+        state = WaveQrState(ride: state.ride, phase: WaveQrPhase.paid, payment: payment);
+      case WaveQrQueued(:final String? idempotencyKey):
+        state = state.copyWith(
+          phase: WaveQrPhase.queued,
+          offline: offline,
+          clearFailure: true,
+          clearReadFailure: true,
+        );
+        _watch(idempotencyKey);
+      case WaveQrUnknown():
+        state = state.copyWith(phase: WaveQrPhase.uncertain, clearFailure: true);
+      case WaveQrRefused(:final WaveQrFailure failure, :final String? traceId):
+        _stopWatching();
+        if (failure == WaveQrFailure.alreadyCompleted) {
+          // Course déjà payée : l'état payé, pas une erreur bloquante. Le mode et le
+          // montant payés ne sont pas connus ici : rien n'en est affirmé.
+          state = WaveQrState(ride: state.ride, phase: WaveQrPhase.paid);
+          return;
+        }
+        state = state.copyWith(
+          phase: WaveQrPhase.refused,
+          offline: false,
+          failure: failure,
+          traceId: traceId,
+          clearTraceId: traceId == null,
+          clearReadFailure: true,
+        );
+    }
+  }
+
+  void _onQueuedOutcome(WaveQrResult result) {
+    // Seule une déclaration restée en file attend un résultat tardif.
+    if (state.phase != WaveQrPhase.queued) return;
+    _apply(result);
+  }
+
+  /// « Actualiser » : relit la course. Un échec de lecture n'efface rien.
+  Future<void> refresh() async {
+    final DriverRide? ride = state.ride;
+    if (ride == null || state.phase == WaveQrPhase.loading || state.phase == WaveQrPhase.sending) return;
+    final int generation = _generation;
+    if (state.phase == WaveQrPhase.uncertain) {
+      // La déclaration a pu être mise en file malgré l'erreur : avant de rouvrir le geste
+      // (qui créerait une seconde action sous une autre clé), la file est lue.
+      String? key;
+      try {
+        key = await _gateway.pendingKey(ride.id);
+      } on Object {
+        key = null;
+      }
+      if (!_current(generation)) return;
+      final bool offline = key != null && await _isOffline();
+      if (!_current(generation)) return;
+      if (key != null && state.phase == WaveQrPhase.uncertain) {
+        state = state.copyWith(
+          phase: WaveQrPhase.queued,
+          offline: offline,
+          clearFailure: true,
+          clearReadFailure: true,
+        );
+        _watch(key);
+      }
+    }
+    // La file est lue AVANT le cœur : une déclaration déjà partie (donc enregistrée) est
+    // retrouvée par la lecture de la course, et une déclaration disparue sans résultat
+    // n'est jamais confondue avec elle.
+    final String? trackedKey = _queuedKey;
+    final bool keyGone = trackedKey != null && await _leftQueue(ride.id);
+    if (!_current(generation)) return;
+    try {
+      final DriverRide fresh = await _rides.loadRide(ride.id);
+      if (!_current(generation)) return;
+      _onFreshRide(fresh);
+      if (keyGone && _queuedKey == trackedKey) _expireWaiting();
+    } on NetworkUnavailable {
+      if (!_current(generation)) return;
+      final bool offline = state.phase == WaveQrPhase.queued ? await _isOffline() : state.offline;
+      if (!_current(generation)) return;
+      state = state.copyWith(offline: offline, readFailure: WaveQrFailure.network);
+    } on ApiProblem catch (problem) {
+      if (!_current(generation)) return;
+      state = state.copyWith(
+        readFailure: waveQrFailureFromProblem(problem),
+        traceId: problem.traceId,
+        clearTraceId: problem.traceId == null,
+      );
+    } on Object {
+      if (!_current(generation)) return;
+      state = state.copyWith(readFailure: WaveQrFailure.unexpected);
+    }
+  }
+
+  Future<bool> _leftQueue(String rideId) async {
+    try {
+      return await _gateway.pendingKey(rideId) == null;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// La déclaration suivie a quitté la file sans résultat vu : aucun résultat ne viendra.
+  /// Si la course n'est toujours pas payée, l'attente se termine sans rien affirmer et le
+  /// chauffeur peut refaire le geste, avec une nouvelle demande.
+  void _expireWaiting() {
+    final DriverRide? ride = state.ride;
+    if (state.phase != WaveQrPhase.queued || ride == null) return;
+    if (ride.status != RideStatus.completed) return;
+    _stopWatching();
+    state = state.copyWith(
+      phase: WaveQrPhase.expired,
+      offline: false,
+      clearSentAmount: true,
+      clearFailure: true,
+      clearReadFailure: true,
+    );
+  }
+
+  /// Course relue : une révision inférieure à celle déjà appliquée est ignorée.
+  void _onFreshRide(DriverRide fresh) {
+    final DriverRide? known = state.ride;
+    final int? knownRevision = known?.revision;
+    final int? freshRevision = fresh.revision;
+    if (known != null &&
+        known.id == fresh.id &&
+        knownRevision != null &&
+        freshRevision != null &&
+        freshRevision < knownRevision) {
+      state = state.copyWith(offline: false, clearReadFailure: true);
+      return;
+    }
+    if (fresh.status == RideStatus.paid) {
+      // Déjà payée (déclaration partie, ou course réglée autrement) : si la déclaration
+      // vient d'être enregistrée, son mode et son montant restent affichés.
+      _stopWatching();
+      state = WaveQrState(ride: fresh, phase: WaveQrPhase.paid, payment: state.payment);
+      return;
+    }
+    switch (state.phase) {
+      case WaveQrPhase.paid:
+        state = state.copyWith(offline: false, clearReadFailure: true);
+      case WaveQrPhase.queued || WaveQrPhase.sending:
+        state = state.copyWith(ride: fresh, offline: false, clearReadFailure: true);
+      case WaveQrPhase.loading ||
+          WaveQrPhase.ready ||
+          WaveQrPhase.uncertain ||
+          WaveQrPhase.refused ||
+          WaveQrPhase.expired ||
+          WaveQrPhase.notDeclarable:
+        _stopWatching();
+        _settle(fresh);
+    }
+  }
+
+  void _watch(String? idempotencyKey) {
+    _stopWatching();
+    if (idempotencyKey == null) return;
+    final String? rideId = state.ride?.id;
+    if (rideId == null) return;
+    _queuedKey = idempotencyKey;
+    _queuedWatch = _gateway.queuedOutcomes(idempotencyKey, rideId: rideId).listen(_onQueuedOutcome);
+  }
+
+  void _stopWatching() {
+    unawaited(_queuedWatch?.cancel());
+    _queuedWatch = null;
+    _queuedKey = null;
+  }
+}
+
+/// État de la déclaration « payé par Wave ».
+final NotifierProvider<WaveQrController, WaveQrState> waveQrControllerProvider =
+    NotifierProvider<WaveQrController, WaveQrState>(WaveQrController.new);
