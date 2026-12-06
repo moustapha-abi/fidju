@@ -60,6 +60,8 @@ class TabletReportingConfigApiIntegrationTests {
     private static final UUID VEHICLE_NO_READING = UUID.fromString("0190d0a0-0000-7000-8000-000000000b02");
     private static final UUID TABLET = UUID.fromString("0190d0a0-0000-7000-8000-000000000b11");
     private static final UUID TABLET_NO_READING = UUID.fromString("0190d0a0-0000-7000-8000-000000000b12");
+    private static final UUID READING = UUID.fromString("0190d0a0-0000-7000-8000-000000000c01");
+    private static final UUID REPLACEMENT = UUID.fromString("0190d0a0-0000-7000-8000-000000000c02");
     private static final UUID FREE_TABLET = UUID.fromString("0190d0a0-0000-7000-8000-000000000b13");
     private static final UUID REVOKED_TABLET = UUID.fromString("0190d0a0-0000-7000-8000-000000000b14");
 
@@ -87,6 +89,7 @@ class TabletReportingConfigApiIntegrationTests {
         jdbc.update("INSERT INTO fidju.vehicles (id, plate_number, fleet_number, model, seat_capacity, odometer_km,"
                 + " status, created_at) VALUES (?, ?, ?, 'Bajaj RE', 3, ?, 'ACTIVE', now())",
                 VEHICLE, PLATE, FLEET_NUMBER, ODOMETER);
+        insertManualReading(READING, VEHICLE, ODOMETER);
         // Véhicule jamais relevé : kilométrage de départ 0, sans numéro de parc.
         jdbc.update("INSERT INTO fidju.vehicles (id, plate_number, model, seat_capacity, odometer_km, status,"
                 + " created_at) VALUES (?, 'ZG-CFG-0', 'Bajaj RE', 3, 0, 'ACTIVE', now())", VEHICLE_NO_READING);
@@ -99,12 +102,19 @@ class TabletReportingConfigApiIntegrationTests {
         loggingSystem.setLogLevel("sn.fidju", LogLevel.DEBUG);
     }
 
+    private void insertManualReading(UUID id, UUID vehicle, long km) {
+        jdbc.update("INSERT INTO fidju.odometer_readings (id, vehicle_id, odometer_km, source, status, recorded_at,"
+                + " order_key, created_at) VALUES (?, ?, ?, 'MANUAL', 'VALID', now(), ?, now())", id, vehicle, km, id);
+    }
+
     @AfterEach
     void cleanup() {
         loggingSystem.setLogLevel("sn.fidju", null);
         TestTrackingSettings.clear();
-        jdbc.update("DELETE FROM fidju.tablets WHERE id IN (?, ?, ?, ?)", TABLET, TABLET_NO_READING, FREE_TABLET, REVOKED_TABLET);
-        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings WHERE vehicle_id IN (?, ?)", VEHICLE, VEHICLE_NO_READING);
+        jdbc.update("DELETE FROM fidju.tablets WHERE id IN (?, ?, ?, ?)", TABLET, TABLET_NO_READING, FREE_TABLET,
+                REVOKED_TABLET);
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings WHERE vehicle_id IN (?, ?)", VEHICLE,
+                VEHICLE_NO_READING);
         jdbc.update("DELETE FROM fidju.vehicles WHERE id IN (?, ?)", VEHICLE, VEHICLE_NO_READING);
     }
 
@@ -188,8 +198,31 @@ class TabletReportingConfigApiIntegrationTests {
     @Test
     void theDriverReadsTheLastValidReadingOfTheVehicle() throws Exception {
         call(TestTokens.driverOn(TABLET).bearer()).andExpect(jsonPath("$.lastOdometerKm").value(ODOMETER));
-        // Véhicule sans relevé : kilométrage de départ, la valeur que openShift compare au relevé saisi.
-        call(TestTokens.driverOn(TABLET_NO_READING).bearer()).andExpect(jsonPath("$.lastOdometerKm").value(0));
+    }
+
+    @Test
+    void aVehicleWithoutAnyValidReadingGivesANullOdometerForTheDriver() throws Exception {
+        // Aucun relevé : null (contrat), clé présente, malgré le kilométrage de départ de la fiche du véhicule.
+        ResultActions never = call(TestTokens.driverOn(TABLET_NO_READING).bearer()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastOdometerKm").value((Object) null));
+        assertThat(fields(never)).contains("lastOdometerKm");
+    }
+
+    /**
+     * Une correction invalide le relevé et le remplace : le dernier relevé valide est le remplacement. Un relevé
+     * invalidé a toujours un remplacement valide (V25) : « tous invalidés » n'existe pas.
+     */
+    @Test
+    void aCorrectedReadingIsReplacedByItsReplacement() throws Exception {
+        jdbc.update("INSERT INTO fidju.odometer_readings (id, vehicle_id, odometer_km, source, status,"
+                + " corrects_reading_id, recorded_at, order_key, created_at)"
+                + " SELECT ?, vehicle_id, 120000, 'CORRECTION', 'VALID', id, recorded_at, order_key, now()"
+                + " FROM fidju.odometer_readings WHERE id = ?", REPLACEMENT, READING);
+        TestDatabase.owner().update("UPDATE fidju.odometer_readings SET status = 'INVALIDATED',"
+                + " invalidation_reason = 'Erreur de saisie', invalidated_by_user_id = ?,"
+                + " invalidated_by_role = 'FLEET_MANAGER', invalidated_at = now(), replacement_reading_id = ?"
+                + " WHERE id = ?", UUID.randomUUID(), REPLACEMENT, READING);
+        call(TestTokens.driverOn(TABLET).bearer()).andExpect(jsonPath("$.lastOdometerKm").value(120_000));
     }
 
     @Test

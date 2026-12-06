@@ -542,7 +542,7 @@ class SecurityConfiguration {
                         .requestMatchers(POSITION_SUBMIT_PATHS).hasAnyRole(POSITION_SUBMIT_ROLES)
                         // Configuration de la tablette : DRIVER et TABLET seulement (ADR 0040, point 5), les autres
                         // rôles refusés au filtre ; les contrôles d'entrée de la tablette ont eu lieu avant.
-                        .requestMatchers(TABLET_REPORTING_CONFIG_PATHS).hasAnyRole(TABLET_REPORTING_CONFIG_ROLES)
+                        .requestMatchers(HttpMethod.GET, TABLET_REPORTING_CONFIG_PATHS).hasAnyRole(TABLET_REPORTING_CONFIG_ROLES)
                         // Flotte en direct : refus au filtre des rôles hors x-roles (DRIVER, TABLET, PASSENGER), avant
                         // toute lecture des paramètres (même principe que C57).
                         .requestMatchers(VEHICLE_LIVE_STATUS_PATHS).hasAnyRole(VEHICLE_LIVE_STATUS_ROLES)

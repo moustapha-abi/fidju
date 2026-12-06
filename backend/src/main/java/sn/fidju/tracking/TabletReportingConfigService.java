@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import sn.fidju.fleet.FleetService;
+import sn.fidju.fleet.OdometerReadingService;
 import sn.fidju.fleet.Vehicle;
 import sn.fidju.shared.CallingTablet;
 
@@ -20,8 +21,9 @@ import sn.fidju.shared.CallingTablet;
  *   <li>{@code vehicleId} et {@code vehicle} : véhicule de la tablette appelante, lu par l'API publique du module
  *       Flotte ; {@code null} si la tablette n'est associée à aucun véhicule.
  *   <li>{@code lastOdometerKm} : rendu au seul rôle {@code DRIVER}, absent avec le rôle {@code TABLET}. C'est le
- *       kilométrage du véhicule ({@link Vehicle#odometerKm()}), dernier relevé valide, la même valeur que celle que
- *       {@code openShift} compare au relevé saisi ({@code ODOMETER_INVALID}) ; {@code null} sans véhicule. Ni date, ni
+ *       kilométrage du dernier relevé {@code VALID} du véhicule ({@link OdometerReadingService#lastValidReadingKm},
+ *       la valeur qu'{@code openShift} compare au relevé saisi, {@code ODOMETER_INVALID}) ; {@code null} sans véhicule
+ *       ou sans aucun relevé valide (le kilométrage de départ saisi à la création n'est pas un relevé). Ni date, ni
  *       auteur, ni origine du relevé.
  * </ul>
  */
@@ -30,10 +32,13 @@ class TabletReportingConfigService {
 
     private final TrackingSettingsStore settings;
     private final FleetService fleet;
+    private final OdometerReadingService odometerReadings;
 
-    TabletReportingConfigService(TrackingSettingsStore settings, FleetService fleet) {
+    TabletReportingConfigService(
+            TrackingSettingsStore settings, FleetService fleet, OdometerReadingService odometerReadings) {
         this.settings = settings;
         this.fleet = fleet;
+        this.odometerReadings = odometerReadings;
     }
 
     /**
@@ -46,7 +51,7 @@ class TabletReportingConfigService {
         body.put("vehicleId", vehicle.map(Vehicle::id).orElse(null));
         body.put("vehicle", vehicle.map(TabletReportingConfigService::summary).orElse(null));
         if (driver) {
-            body.put("lastOdometerKm", vehicle.map(Vehicle::odometerKm).orElse(null));
+            body.put("lastOdometerKm", vehicle.flatMap(v -> odometerReadings.lastValidReadingKm(v.id())).orElse(null));
         }
         settings.find().ifPresent(current -> {
             body.put("reportingIntervals", current.reportingIntervals());
