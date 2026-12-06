@@ -88,18 +88,34 @@ void main() {
     final sub = h.repository.watchPendingActions().listen(
       (List<OutboxPendingAction> list) => seen.add(list.map((OutboxPendingAction a) => a.path).toList()),
     );
-    await settle();
+
+    // Chaque étape est bornée : une attente qui ne se termine pas échoue en
+    // nommant l'étape, au lieu d'atteindre le délai global du test.
+    Future<T> step<T>(String name, Future<T> future) =>
+        future.timeout(const Duration(seconds: 5), onTimeout: () => fail('étape bloquée : $name'));
+    Future<void> until(String name, bool Function() done) async {
+      final DateTime limit = DateTime.now().add(const Duration(seconds: 5));
+      while (!done()) {
+        if (DateTime.now().isAfter(limit)) fail('liste attendue jamais reçue : $name (reçu : $seen)');
+        await settle();
+      }
+    }
+
+    await until('liste vide à l’abonnement', () => seen.isNotEmpty);
     expect(seen.last, isEmpty);
 
-    await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'amountXof': 500});
-    await settle();
+    await step(
+      'enqueue',
+      h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'amountXof': 500}),
+    );
+    await until('action gardée', () => seen.isNotEmpty && seen.last.length == 1);
     expect(seen.last, <String>[collectPayment.path]);
 
     // Retour du réseau : l'action part, la liste se vide.
     h.online();
-    await h.repository.process(force: true);
-    await settle();
+    await step('process', h.repository.process(force: true));
+    await until('liste vidée après l’envoi', () => seen.last.isEmpty);
     expect(seen.last, isEmpty);
-    await sub.cancel();
+    await step('cancel', sub.cancel());
   });
 }

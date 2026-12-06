@@ -10,7 +10,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../payment/cash_fakes.dart' show FakeNetworkStatus;
-import '../ride/ride_fakes.dart' show frTexts, usePhonePortrait;
+import '../ride/ride_fakes.dart' show usePhonePortrait;
 
 export '../payment/cash_fakes.dart' show FakeNetworkStatus;
 export '../ride/ride_fakes.dart' show frTexts, usePhonePortrait;
