@@ -1,0 +1,178 @@
+import 'dart:async';
+
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../hailed/hailed_controller.dart';
+import '../hailed/hailed_state.dart';
+import '../ride/ride_controller.dart';
+import '../ride/ride_models.dart';
+import '../ride/ride_state.dart';
+import '../service/close_controller.dart';
+import '../service/close_state.dart';
+import '../service/service_controller.dart';
+import '../service/service_state.dart';
+import '../service/shift_models.dart';
+import 'geolocator_location_reader.dart';
+import 'position_store.dart';
+import 'position_tracker.dart';
+import 'tracking_gateway.dart';
+import 'tracking_models.dart';
+
+/// Lecteur de position du suivi. Remplaçable en test.
+final Provider<LocationReader> trackingLocationReaderProvider = Provider<LocationReader>(
+  (Ref ref) => const GeolocatorLocationReader(),
+);
+
+/// Horloge du suivi (heure de la mesure), remplaçable en test.
+final Provider<DateTime Function()> trackingClockProvider = Provider<DateTime Function()>(
+  (Ref ref) => DateTime.now,
+);
+
+/// Intervalle entre deux relectures de la configuration d'envoi. Paramètre fourni par
+/// l'app (aucune valeur n'est fixée au contrat ni dans ce code) : tant qu'il manque,
+/// le suivi reste à l'arrêt.
+final Provider<Duration> trackingConfigRefreshIntervalProvider = Provider<Duration>(
+  (Ref ref) => throw UnimplementedError('trackingConfigRefreshIntervalProvider doit être fourni par l\'app'),
+);
+
+/// Période du minuteur qui cadence les pas du suivi : granularité technique, sans
+/// rapport avec les cadences de mesure (celles du cœur).
+final Provider<Duration> trackingTickPeriodProvider = Provider<Duration>(
+  (Ref ref) => const Duration(seconds: 1),
+);
+
+/// Ce que le suivi lit de l'app : chauffeur connecté, service ouvert, course en cours.
+///
+/// Un service est « ouvert » quand le cœur l'a accepté et ne l'a pas encore fermé ;
+/// un service dont l'ouverture est seulement enregistrée sur le téléphone n'est pas
+/// ouvert, et rien n'est mesuré (ADR 0065, décision 1). Sans session, l'état du
+/// service n'est même pas lu.
+final Provider<TrackingInputs> trackingInputsProvider = Provider<TrackingInputs>((Ref ref) {
+  final SessionState? session = ref.watch(sessionControllerProvider).value;
+  if (session is! SessionSignedIn) return const TrackingInputs();
+  final Shift? shift = ref.watch(serviceControllerProvider.select((ServiceState state) => state.shift));
+  final ClosePhase closePhase = ref.watch(closeControllerProvider.select((CloseState state) => state.phase));
+  final RideStatus? rideStatus = ref.watch(rideControllerProvider.select((RideState state) => state.ride?.status));
+  final RideStatus? hailedStatus = ref.watch(
+    hailedControllerProvider.select((HailedState state) => state.ride?.status),
+  );
+  final bool open = shift != null && closePhase != ClosePhase.closed;
+  final bool onRide = rideStatus == RideStatus.inProgress || hailedStatus == RideStatus.inProgress;
+  return TrackingInputs(userId: session.userId, shiftId: open ? shift.id : null, onRide: open && onRide);
+});
+
+/// [PositionStore] qui lit la base locale à chaque appel : tant que l'app ne la fournit
+/// pas (mission 6), l'échec se produit dans l'appel, où le suivi le traite (rien n'est
+/// mesuré), et non au démarrage.
+class ProviderPositionStore implements PositionStore {
+  const ProviderPositionStore(this._ref);
+
+  final Ref _ref;
+
+  PositionStore get _real => _ref.read(positionStoreProvider);
+
+  @override
+  Future<bool> add(StoredPosition position) async => _real.add(position);
+
+  @override
+  Future<StoredPosition?> oldest(String userId) async => _real.oldest(userId);
+
+  @override
+  Future<List<StoredPosition>> keyed(String batchKey) async => _real.keyed(batchKey);
+
+  @override
+  Future<List<StoredPosition>> unkeyedForShift(String userId, String shiftId, {required int limit}) async =>
+      _real.unkeyedForShift(userId, shiftId, limit: limit);
+
+  @override
+  Future<void> assignKey(Iterable<int> ids, String batchKey) async => _real.assignKey(ids, batchKey);
+
+  @override
+  Future<void> clearKeys(Iterable<int> ids) async => _real.clearKeys(ids);
+
+  @override
+  Future<void> remove(Iterable<int> ids) async => _real.remove(ids);
+
+  @override
+  Future<int> count() async => _real.count();
+}
+
+/// Le suivi des positions. Lève tant que l'app ne fournit pas ses paramètres.
+final Provider<PositionTracker> positionTrackerProvider = Provider<PositionTracker>((Ref ref) {
+  final OutboxConfig outbox = ref.watch(outboxConfigProvider);
+  return PositionTracker(
+    store: ProviderPositionStore(ref),
+    gateway: ref.watch(trackingGatewayProvider),
+    location: ref.watch(trackingLocationReaderProvider),
+    inputs: () => ref.read(trackingInputsProvider),
+    now: ref.watch(trackingClockProvider),
+    configRefreshInterval: ref.watch(trackingConfigRefreshIntervalProvider),
+    baseBackoff: outbox.baseBackoff,
+    maxBackoff: outbox.maxBackoff,
+  );
+});
+
+/// Fait battre le suivi : un pas par période, et un pas au retour du réseau.
+class TrackingRunner {
+  TrackingRunner({required this.tracker, required this.tickPeriod, required this.network});
+
+  final PositionTracker tracker;
+  final Duration tickPeriod;
+  final NetworkStatus network;
+
+  Timer? _timer;
+  StreamSubscription<bool>? _networkWatch;
+
+  /// Démarre le minuteur et l'écoute du réseau.
+  void start() {
+    _timer = Timer.periodic(tickPeriod, (Timer _) => unawaited(tracker.tick()));
+    _networkWatch = network.onlineChanges.listen((bool online) {
+      if (!online) return;
+      tracker.onNetworkRestored();
+      unawaited(tracker.tick());
+    });
+    unawaited(tracker.tick());
+  }
+
+  /// Arrête le minuteur et l'écoute du réseau.
+  void dispose() {
+    _timer?.cancel();
+    _timer = null;
+    unawaited(_networkWatch?.cancel());
+    _networkWatch = null;
+  }
+}
+
+/// Lanceur du suivi ; `null` tant que l'app ne fournit pas ses paramètres (le suivi
+/// reste alors à l'arrêt, sans erreur).
+final Provider<TrackingRunner?> trackingRunnerProvider = Provider<TrackingRunner?>((Ref ref) {
+  final PositionTracker tracker;
+  try {
+    tracker = ref.watch(positionTrackerProvider);
+  } on Object {
+    return null;
+  }
+  final TrackingRunner runner = TrackingRunner(
+    tracker: tracker,
+    tickPeriod: ref.watch(trackingTickPeriodProvider),
+    network: ref.watch(networkStatusProvider),
+  )..start();
+  ref.onDispose(runner.dispose);
+  return runner;
+});
+
+/// Place le suivi dans l'arbre de l'app (`main.dart`) : le lanceur vit tant que l'app.
+/// Absent des tests des écrans, qui n'ont donc ni minuteur ni écoute du réseau.
+class TrackingHost extends ConsumerWidget {
+  const TrackingHost({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(trackingRunnerProvider);
+    return child;
+  }
+}

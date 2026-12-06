@@ -1,0 +1,499 @@
+import 'package:chauffeur/features/tracking/position_tracker.dart';
+import 'package:chauffeur/features/tracking/tracking_models.dart';
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'tracking_fakes.dart';
+
+void main() {
+  const TrackingInputs closedShift = TrackingInputs(userId: demoUser);
+
+  group('mesure : service ouvert et cadences', () {
+    test('aucune mesure sans service ouvert, à aucune heure', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+
+      for (final int hour in <int>[3, 8, 14, 23]) {
+        h.now = DateTime.utc(2026, 12, 6, hour);
+        await h.tracker.tick();
+      }
+
+      expect(h.location.reads, 0);
+      expect(h.location.requests, 0);
+      expect(h.memory.rows, isEmpty);
+      expect(h.gateway.submitted, isEmpty);
+      expect(h.tracker.status, TrackingStatus.noShift);
+    });
+
+    test('sans cadence reçue, ni mesure ni envoi même en service ; la configuration est relue', () async {
+      final TrackerHarness h = TrackerHarness(config: const TrackingConfig());
+      // Un point resté dans la file ne part pas non plus : la taille de lot est inconnue.
+      await h.addPoint(0);
+
+      await h.advance(Duration.zero);
+      await h.advance(const Duration(minutes: 1));
+
+      expect(h.location.reads, 0);
+      expect(h.gateway.submitted, isEmpty);
+      expect(h.memory.rows, hasLength(1));
+      expect(h.tracker.status, TrackingStatus.noIntervals);
+      expect(h.gateway.configReads, 1);
+
+      // Moment prévu : la configuration est relue ; les cadences saisies entre-temps s'appliquent.
+      h.gateway.config = const TrackingConfig(intervals: testIntervals, maxBatchSize: 100);
+      await h.advance(TrackerHarness.refresh);
+
+      expect(h.gateway.configReads, 2);
+      expect(h.location.reads, 1);
+      expect(h.tracker.status, TrackingStatus.measuring);
+    });
+
+    test('cadence en service au repos, plus rapide en course', () async {
+      final TrackerHarness h = TrackerHarness();
+
+      await h.advance(Duration.zero);
+      expect(h.location.reads, 1);
+      await h.advance(const Duration(seconds: 5));
+      expect(h.location.reads, 1, reason: 'au repos : 15 s');
+      await h.advance(const Duration(seconds: 10));
+      expect(h.location.reads, 2);
+
+      h.input = const TrackingInputs(userId: demoUser, shiftId: demoShiftId, onRide: true);
+      await h.advance(const Duration(seconds: 4));
+      expect(h.location.reads, 2);
+      await h.advance(const Duration(seconds: 1));
+      expect(h.location.reads, 3, reason: 'en course : 5 s');
+      await h.advance(const Duration(seconds: 5));
+      expect(h.location.reads, 4);
+
+      h.input = const TrackingInputs(userId: demoUser, shiftId: demoShiftId);
+      await h.advance(const Duration(seconds: 5));
+      expect(h.location.reads, 4);
+      await h.advance(const Duration(seconds: 10));
+      expect(h.location.reads, 5);
+    });
+
+    test('chaque point est envoyé avec le service ouvert, sous le chauffeur qui l\'a mesuré', () async {
+      final TrackerHarness h = TrackerHarness();
+
+      await h.advance(Duration.zero);
+
+      expect(h.gateway.submitted, hasLength(1));
+      expect(h.gateway.submitted.single.shiftId, demoShiftId);
+      expect(h.gateway.submitted.single.userId, demoUser);
+      expect(h.gateway.submitted.single.size, 1);
+      expect(h.memory.rows, isEmpty);
+    });
+
+    test('un point par heure de mesure : jamais deux points au même `recordedAt`', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.gateway.fallback = const BatchRetry();
+
+      await h.advance(Duration.zero);
+      // Même instant : la cadence retient la seconde mesure.
+      await h.tracker.tick();
+      await h.advance(const Duration(seconds: 15));
+
+      final List<DateTime> times = h.memory.rows.map((StoredPosition p) => p.recordedAt).toList();
+      expect(times.toSet(), hasLength(times.length));
+      expect(times, hasLength(2));
+    });
+  });
+
+  group('rattrapage et session', () {
+    test('la file est vidée après la fermeture du service, sans nouvelle mesure', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.gateway.fallback = const BatchRetry();
+      await h.advance(Duration.zero);
+      await h.advance(const Duration(seconds: 15));
+      expect(h.location.reads, 2);
+      expect(h.memory.rows, hasLength(2));
+      final int before = h.gateway.submitted.length;
+
+      // Le cœur a fermé le service ; le réseau revient.
+      h.input = closedShift;
+      h.gateway.fallback = const BatchAccepted();
+      h.tracker.onNetworkRestored();
+      await h.advance(const Duration(hours: 1));
+
+      expect(h.location.reads, 2, reason: 'aucune mesure sans service ouvert');
+      expect(h.memory.rows, isEmpty);
+      final List<Submitted> catchUp = h.gateway.submitted.sublist(before);
+      expect(catchUp, isNotEmpty);
+      expect(catchUp.every((Submitted s) => s.shiftId == demoShiftId), isTrue);
+      expect(catchUp.fold<int>(0, (int sum, Submitted s) => sum + s.size), 2);
+    });
+
+    test('sans session, rien ne part ; les points attendent le retour du chauffeur', () async {
+      final TrackerHarness h = TrackerHarness(input: const TrackingInputs());
+      await h.addPoint(0);
+
+      await h.advance(const Duration(minutes: 10));
+
+      expect(h.gateway.submitted, isEmpty);
+      expect(h.gateway.configReads, 0);
+      expect(h.memory.rows, hasLength(1));
+      expect(h.tracker.status, TrackingStatus.noSession);
+
+      h.input = closedShift;
+      await h.advance(Duration.zero);
+
+      expect(h.gateway.submitted.single.size, 1);
+      expect(h.memory.rows, isEmpty);
+    });
+
+    test('les points d\'un autre chauffeur ne partent jamais sous la session courante', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      await h.addPoint(0, user: 'chauffeur-2');
+      await h.addPoint(1);
+
+      await h.advance(Duration.zero);
+
+      expect(h.gateway.submitted.single.userId, demoUser);
+      expect(h.gateway.submitted.single.size, 1);
+      expect(h.memory.rows.single.userId, 'chauffeur-2');
+    });
+  });
+
+  group('lots, clés d\'idempotence', () {
+    test('lots de `maxBatchSize` points au plus, chacun sous sa clé', () async {
+      final TrackerHarness h = TrackerHarness(
+        config: const TrackingConfig(intervals: testIntervals, maxBatchSize: 2),
+        input: closedShift,
+      );
+      for (int i = 0; i < 5; i++) {
+        await h.addPoint(i);
+      }
+
+      await h.advance(Duration.zero);
+
+      expect(h.gateway.submitted.map((Submitted s) => s.size), <int>[2, 2, 1]);
+      expect(h.gateway.submitted.map((Submitted s) => s.key).toSet(), hasLength(3));
+      final List<DateTime> all = h.gateway.submitted.expand((Submitted s) => s.times).toList();
+      expect(all.toSet(), hasLength(5), reason: 'aucun point envoyé deux fois');
+      expect(h.memory.rows, isEmpty);
+    });
+
+    test('le même lot renvoyé après un échec garde sa clé et ses points', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      h.gateway.script.add(const BatchRetry());
+      for (int i = 0; i < 3; i++) {
+        await h.addPoint(i);
+      }
+
+      await h.advance(Duration.zero);
+      expect(h.gateway.submitted, hasLength(1));
+      await h.advance(const Duration(seconds: 5));
+      expect(h.gateway.submitted, hasLength(1), reason: 'attente avant le deuxième essai');
+      await h.advance(const Duration(seconds: 5));
+
+      expect(h.gateway.submitted, hasLength(2));
+      expect(h.gateway.submitted[1].key, h.gateway.submitted[0].key);
+      expect(h.gateway.submitted[1].times, h.gateway.submitted[0].times);
+      expect(h.memory.rows, isEmpty);
+    });
+
+    test('la clé du lot survit au redémarrage de l\'app', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      h.gateway.script.add(const BatchRetry());
+      await h.addPoint(0);
+      await h.advance(Duration.zero);
+      final String firstKey = h.gateway.submitted.single.key;
+
+      // Nouveau suivi sur la même file : l'app a été relancée.
+      h.tracker = h.buildTracker();
+      await h.advance(const Duration(seconds: 10));
+
+      expect(h.gateway.submitted, hasLength(2));
+      expect(h.gateway.submitted.last.key, firstKey);
+      expect(h.memory.rows, isEmpty);
+    });
+
+    test('`422 POSITION_BATCH_TOO_LARGE` : configuration relue, lot redécoupé sous de nouvelles clés', () async {
+      final TrackerHarness h = TrackerHarness(
+        config: const TrackingConfig(intervals: testIntervals, maxBatchSize: 4),
+        input: closedShift,
+      );
+      for (int i = 0; i < 4; i++) {
+        await h.addPoint(i);
+      }
+      h.gateway.script.add(const BatchTooLarge());
+      h.gateway.onSubmit = (Submitted s) {
+        if (h.gateway.submitted.length == 1) {
+          h.gateway.config = const TrackingConfig(intervals: testIntervals, maxBatchSize: 2);
+        }
+      };
+
+      await h.advance(Duration.zero);
+
+      expect(h.gateway.configReads, 2);
+      expect(h.gateway.submitted.map((Submitted s) => s.size), <int>[4, 2, 2]);
+      expect(h.gateway.submitted.map((Submitted s) => s.key).toSet(), hasLength(3));
+      expect(h.memory.rows, isEmpty);
+    });
+
+    test('`422` sans taille plus petite à la relecture : pas de boucle, points gardés, nouvelle clé plus tard', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      for (int i = 0; i < 3; i++) {
+        await h.addPoint(i);
+      }
+      h.gateway.script.add(const BatchTooLarge());
+
+      await h.advance(Duration.zero);
+
+      expect(h.gateway.submitted, hasLength(1));
+      expect(h.memory.rows, hasLength(3));
+      await h.advance(const Duration(seconds: 10));
+      expect(h.gateway.submitted, hasLength(2));
+      expect(h.gateway.submitted[1].key, isNot(h.gateway.submitted[0].key));
+    });
+  });
+
+  group('réponses du cœur', () {
+    test('`200` avec points rejetés : tous les points du lot quittent la file', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      await h.addPoint(0);
+      await h.addPoint(1);
+      h.gateway.script.add(
+        const BatchAccepted(
+          rejected: <RejectedPosition>[RejectedPosition(index: 1, reason: 'OUTSIDE_SHIFT_PERIOD')],
+          carriesIntervals: true,
+          intervals: testIntervals,
+        ),
+      );
+
+      await h.advance(Duration.zero);
+      await h.advance(const Duration(minutes: 1));
+
+      expect(h.gateway.submitted, hasLength(1), reason: 'les points rejetés ne sont pas renvoyés');
+      expect(h.memory.rows, isEmpty);
+    });
+
+    test('`404` et refus du lot : les points du lot sont retirés, la file continue', () async {
+      final TrackerHarness h = TrackerHarness(
+        config: const TrackingConfig(intervals: testIntervals, maxBatchSize: 1),
+        input: closedShift,
+      );
+      await h.addPoint(0);
+      await h.addPoint(1);
+      await h.addPoint(2);
+      h.gateway.script
+        ..add(const BatchNotFound())
+        ..add(const BatchMalformed());
+
+      await h.advance(Duration.zero);
+
+      expect(h.gateway.submitted, hasLength(3));
+      expect(h.memory.rows, isEmpty);
+    });
+
+    test('`403 TABLET_REVOKED` : plus d\'envoi ni de mesure, points gardés, pas de boucle', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      await h.addPoint(0);
+      h.gateway.script.add(const BatchRevoked());
+
+      await h.advance(Duration.zero);
+      h.input = const TrackingInputs(userId: demoUser, shiftId: demoShiftId);
+      await h.advance(const Duration(days: 1));
+      await h.advance(const Duration(days: 1));
+
+      expect(h.gateway.submitted, hasLength(1));
+      expect(h.location.reads, 0);
+      expect(h.memory.rows, hasLength(1));
+      expect(h.tracker.status, TrackingStatus.tabletRevoked);
+    });
+
+    test('tablette révoquée à la lecture de la configuration : rien n\'est mesuré ni envoyé', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.gateway.configError = const ApiProblem(status: 403, code: 'TABLET_REVOKED');
+
+      await h.advance(Duration.zero);
+      await h.advance(const Duration(hours: 1));
+
+      expect(h.gateway.configReads, 1);
+      expect(h.location.reads, 0);
+      expect(h.gateway.submitted, isEmpty);
+      expect(h.tracker.status, TrackingStatus.tabletRevoked);
+    });
+
+    test('erreur serveur ou réseau : points gardés, renvoi avec une attente qui double puis se plafonne', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      h.gateway.fallback = const BatchRetry();
+      await h.addPoint(0);
+
+      await h.advance(Duration.zero);
+      expect(h.gateway.submitted, hasLength(1));
+      await h.advance(const Duration(seconds: 9));
+      expect(h.gateway.submitted, hasLength(1));
+      await h.advance(const Duration(seconds: 1));
+      expect(h.gateway.submitted, hasLength(2));
+      await h.advance(const Duration(seconds: 19));
+      expect(h.gateway.submitted, hasLength(2));
+      await h.advance(const Duration(seconds: 1));
+      expect(h.gateway.submitted, hasLength(3));
+      await h.advance(const Duration(seconds: 39));
+      expect(h.gateway.submitted, hasLength(3));
+      await h.advance(const Duration(seconds: 1));
+      expect(h.gateway.submitted, hasLength(4));
+      // Plafond de 80 s.
+      await h.advance(const Duration(seconds: 79));
+      expect(h.gateway.submitted, hasLength(4));
+      await h.advance(const Duration(seconds: 1));
+      expect(h.gateway.submitted, hasLength(5));
+      await h.advance(const Duration(seconds: 80));
+      expect(h.gateway.submitted, hasLength(6));
+      expect(h.memory.rows, hasLength(1));
+    });
+
+    test('le retour du réseau lève l\'attente', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      h.gateway.script.add(const BatchRetry());
+      await h.addPoint(0);
+      await h.advance(Duration.zero);
+
+      h.tracker.onNetworkRestored();
+      await h.advance(const Duration(seconds: 1));
+
+      expect(h.gateway.submitted, hasLength(2));
+      expect(h.memory.rows, isEmpty);
+    });
+
+    test('un refus mémorisé par le cœur (`409 TABLET_NOT_ASSOCIATED`) change la clé du prochain essai', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      h.gateway.script.add(const BatchRetry(freshKey: true));
+      await h.addPoint(0);
+
+      await h.advance(Duration.zero);
+      await h.advance(const Duration(seconds: 10));
+
+      expect(h.gateway.submitted, hasLength(2));
+      expect(h.gateway.submitted[1].key, isNot(h.gateway.submitted[0].key));
+    });
+  });
+
+  group('cadences à jour sans réinstallation', () {
+    test('les cadences d\'une réponse d\'envoi s\'appliquent aussitôt', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.gateway.fallback = const BatchAccepted(
+        carriesIntervals: true,
+        intervals: ReportingIntervals(idle: Duration(seconds: 30), onRide: Duration(seconds: 10)),
+      );
+
+      await h.advance(Duration.zero);
+      expect(h.location.reads, 1);
+      await h.advance(const Duration(seconds: 15));
+      expect(h.location.reads, 1, reason: '30 s désormais');
+      await h.advance(const Duration(seconds: 15));
+      expect(h.location.reads, 2);
+    });
+
+    test('une réponse sans cadence (jamais saisies) arrête la mesure', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.gateway.fallback = const BatchAccepted(carriesIntervals: true);
+
+      await h.advance(Duration.zero);
+      await h.advance(const Duration(minutes: 1));
+
+      expect(h.location.reads, 1);
+      expect(h.tracker.status, TrackingStatus.noIntervals);
+    });
+
+    test('une réponse illisible ne change pas les cadences connues', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.gateway.fallback = const BatchAccepted();
+
+      await h.advance(Duration.zero);
+      await h.advance(const Duration(seconds: 15));
+
+      expect(h.location.reads, 2);
+    });
+
+    test('la configuration relue à intervalle régulier s\'applique', () async {
+      final TrackerHarness h = TrackerHarness();
+      await h.advance(Duration.zero);
+      h.gateway.config = const TrackingConfig(
+        intervals: ReportingIntervals(idle: Duration(seconds: 60), onRide: Duration(seconds: 20)),
+        maxBatchSize: 50,
+      );
+
+      await h.advance(TrackerHarness.refresh);
+
+      expect(h.tracker.config?.intervals?.idle, const Duration(seconds: 60));
+      expect(h.tracker.config?.maxBatchSize, 50);
+    });
+
+    test('lecture de la configuration impossible : cadences connues gardées, nouvel essai plus tard', () async {
+      final TrackerHarness h = TrackerHarness();
+      await h.advance(Duration.zero);
+      h.gateway.configError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      await h.advance(TrackerHarness.refresh);
+      expect(h.gateway.configReads, 2);
+      expect(h.tracker.config?.intervals, testIntervals);
+
+      await h.advance(const Duration(seconds: 5));
+      expect(h.gateway.configReads, 2);
+      await h.advance(const Duration(seconds: 5));
+      expect(h.gateway.configReads, 3);
+    });
+  });
+
+  group('position indisponible', () {
+    test('autorisation refusée : une seule demande au système, rien n\'est mesuré', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.location
+        ..access = LocationAccess.notGranted
+        ..afterRequest = LocationAccess.notGranted;
+
+      await h.advance(Duration.zero);
+      await h.advance(const Duration(seconds: 15));
+      await h.advance(const Duration(seconds: 15));
+
+      expect(h.location.requests, 1);
+      expect(h.location.reads, 0);
+      expect(h.memory.rows, isEmpty);
+      expect(h.tracker.status, TrackingStatus.locationDenied);
+    });
+
+    test('refus définitif : aucune demande, rien n\'est mesuré', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.location.access = LocationAccess.deniedForever;
+
+      await h.advance(Duration.zero);
+
+      expect(h.location.requests, 0);
+      expect(h.location.reads, 0);
+      expect(h.tracker.status, TrackingStatus.locationDenied);
+    });
+
+    test('autorisation accordée à la demande : la mesure démarre', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.location.access = LocationAccess.notGranted;
+
+      await h.advance(Duration.zero);
+
+      expect(h.location.requests, 1);
+      expect(h.location.reads, 1);
+      expect(h.tracker.status, TrackingStatus.measuring);
+    });
+
+    test('localisation coupée ou délai dépassé : aucun point, la mesure reprend au retour du signal', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.gateway.fallback = const BatchRetry();
+      h.location.readError = const LocationReadException(LocationFailure.serviceDisabled);
+
+      await h.advance(Duration.zero);
+      expect(h.memory.rows, isEmpty);
+      expect(h.tracker.status, TrackingStatus.locationUnavailable);
+
+      h.location.readError = const LocationReadException(LocationFailure.timeout);
+      await h.advance(const Duration(seconds: 15));
+      expect(h.memory.rows, isEmpty);
+      expect(h.tracker.status, TrackingStatus.locationUnavailable);
+
+      h.location.readError = null;
+      await h.advance(const Duration(seconds: 15));
+      expect(h.memory.rows, hasLength(1));
+      expect(h.tracker.status, TrackingStatus.measuring);
+    });
+  });
+}

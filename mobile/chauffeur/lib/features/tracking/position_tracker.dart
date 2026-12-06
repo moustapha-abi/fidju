@@ -1,0 +1,347 @@
+import 'dart:math' as math;
+
+import 'package:fidju_shared/fidju_shared.dart';
+
+import 'position_store.dart';
+import 'tracking_gateway.dart';
+import 'tracking_models.dart';
+
+/// Ce que le suivi lit de l'app à chaque pas : le chauffeur connecté, son service
+/// ouvert et la course en cours.
+class TrackingInputs {
+  const TrackingInputs({this.userId, this.shiftId, this.onRide = false});
+
+  /// Chauffeur de la session ouverte, `null` sans session.
+  final String? userId;
+
+  /// Service ouvert (accepté par le cœur et pas encore fermé), `null` sinon.
+  final String? shiftId;
+
+  /// Vrai pendant une course (`EN_COURSE`) : la cadence en course s'applique.
+  final bool onRide;
+}
+
+/// Mesure, garde et envoie les positions du téléphone pendant le service (L1-TRK-01,
+/// partie mobile 1).
+///
+/// Règles :
+/// - **aucune mesure sans service ouvert**, à aucune heure (ADR 0065, décision 1) ;
+/// - **aucune mesure ni envoi sans cadence** reçue du cœur : ni cadence, ni taille de
+///   lot n'est jamais inventée (`reportingIntervals` et `maxBatchSize` absents ou
+///   `null` tant que les paramètres n'ont jamais été saisis) ;
+/// - mesure à la cadence « en service » au repos et « en course » pendant une course ;
+/// - chaque point est gardé dans la file locale ([PositionStore]) puis envoyé en
+///   lots d'au plus `maxBatchSize` points, chacun sous sa `Idempotency-Key` ; le même
+///   lot renvoyé garde sa clé, un lot redécoupé en prend de nouvelles ;
+/// - la file se vide aussi après la fermeture du service (rattrapage), sous la
+///   session du chauffeur qui a mesuré les points ;
+/// - la configuration est relue au premier pas de chaque session, à intervalle
+///   régulier, et après un `422 POSITION_BATCH_TOO_LARGE` ; les cadences d'une
+///   réponse d'envoi la remplacent aussitôt.
+///
+/// Aucun minuteur ici : [tick] est appelé par `TrackingRunner` ou par les tests, avec
+/// une horloge injectée. N'écrit aucun journal et n'affiche rien.
+class PositionTracker {
+  PositionTracker({
+    required PositionStore store,
+    required TrackingGateway gateway,
+    required LocationReader location,
+    required TrackingInputs Function() inputs,
+    required DateTime Function() now,
+    required this.configRefreshInterval,
+    required this.baseBackoff,
+    required this.maxBackoff,
+    this.positionTimeLimit = const Duration(seconds: 10),
+    String Function()? newKey,
+  }) : _store = store,
+       _gateway = gateway,
+       _location = location,
+       _inputs = inputs,
+       _now = now,
+       _newKey = newKey ?? IdempotencyKey.generate;
+
+  final PositionStore _store;
+  final TrackingGateway _gateway;
+  final LocationReader _location;
+  final TrackingInputs Function() _inputs;
+  final DateTime Function() _now;
+  final String Function() _newKey;
+
+  /// Intervalle entre deux relectures de la configuration (paramètre de l'app).
+  final Duration configRefreshInterval;
+
+  /// Attente avant le deuxième essai d'un envoi ou d'une lecture, doublée à chaque échec.
+  final Duration baseBackoff;
+
+  /// Plafond de l'attente croissante.
+  final Duration maxBackoff;
+
+  /// Délai technique d'une lecture de position (pas une règle métier).
+  final Duration positionTimeLimit;
+
+  TrackingStatus _status = TrackingStatus.noSession;
+  TrackingConfig? _config;
+  String? _userId;
+  String? _shiftId;
+  bool _revoked = false;
+  bool _askedAccess = false;
+  bool _running = false;
+  DateTime? _lastMeasureAt;
+  DateTime? _lastRecordedAt;
+  DateTime? _configNotBefore;
+  DateTime? _sendNotBefore;
+  int _configFailures = 0;
+  int _sendFailures = 0;
+
+  /// État interne du suivi, lu par les tests ; aucun écran n'en dépend.
+  TrackingStatus get status => _status;
+
+  /// Dernière configuration lue, `null` tant qu'aucune lecture n'a abouti.
+  TrackingConfig? get config => _config;
+
+  /// Un pas : relit la configuration si c'est le moment, mesure si c'est le moment,
+  /// puis envoie les lots en attente. Ne lève jamais : une panne de la base locale, du
+  /// réseau ou du socle laisse les points où ils sont, le pas suivant reprend.
+  Future<void> tick() async {
+    if (_running) return;
+    _running = true;
+    try {
+      await _step();
+    } on Object {
+      // Rien n'est perdu : les points déjà gardés restent dans la file.
+    } finally {
+      _running = false;
+    }
+  }
+
+  /// Retour du réseau : les attentes croissantes sont levées, le prochain pas renvoie.
+  void onNetworkRestored() {
+    _sendNotBefore = null;
+    _sendFailures = 0;
+    if (_config == null) _configNotBefore = null;
+  }
+
+  Future<void> _step() async {
+    final TrackingInputs input = _inputs();
+    if (input.userId != _userId) _resetFor(input.userId);
+    final String? userId = input.userId;
+    if (userId == null) {
+      _status = TrackingStatus.noSession;
+      return;
+    }
+    if (_revoked) {
+      _status = TrackingStatus.tabletRevoked;
+      return;
+    }
+    if (_configDue()) await _readConfig();
+    if (_revoked) {
+      _status = TrackingStatus.tabletRevoked;
+      return;
+    }
+    await _measure(input, userId);
+    await _send(userId);
+  }
+
+  void _resetFor(String? userId) {
+    _userId = userId;
+    _shiftId = null;
+    _config = null;
+    _revoked = false;
+    _lastMeasureAt = null;
+    _configNotBefore = null;
+    _sendNotBefore = null;
+    _configFailures = 0;
+    _sendFailures = 0;
+  }
+
+  bool _configDue() {
+    final DateTime? notBefore = _configNotBefore;
+    return notBefore == null || !_now().isBefore(notBefore);
+  }
+
+  Future<void> _readConfig() async {
+    try {
+      _config = await _gateway.loadConfig();
+      _configFailures = 0;
+      _configNotBefore = _now().add(configRefreshInterval);
+    } on Object catch (error) {
+      if (error is ApiProblem && _isRevocation(error.code)) {
+        _revoked = true;
+        return;
+      }
+      // La configuration déjà connue reste en vigueur ; nouvel essai après une attente croissante.
+      _configFailures++;
+      _configNotBefore = _now().add(_backoff(_configFailures));
+    }
+  }
+
+  bool _isRevocation(String? code) => code == 'TABLET_REVOKED' || code == 'TABLET_IDENTITY_REQUIRED';
+
+  Future<void> _measure(TrackingInputs input, String userId) async {
+    final String? shiftId = input.shiftId;
+    if (shiftId == null) {
+      _shiftId = null;
+      _status = TrackingStatus.noShift;
+      return;
+    }
+    if (shiftId != _shiftId) {
+      _shiftId = shiftId;
+      _lastMeasureAt = null;
+    }
+    final ReportingIntervals? intervals = _config?.intervals;
+    if (intervals == null) {
+      _status = TrackingStatus.noIntervals;
+      return;
+    }
+    if (_status == TrackingStatus.noShift || _status == TrackingStatus.noIntervals || _status == TrackingStatus.noSession) {
+      _status = TrackingStatus.measuring;
+    }
+    final DateTime now = _now();
+    final DateTime? last = _lastMeasureAt;
+    final Duration interval = input.onRide ? intervals.onRide : intervals.idle;
+    if (last != null && now.difference(last) < interval) return;
+    _lastMeasureAt = now;
+
+    LocationAccess access = await _location.checkAccess();
+    if (access == LocationAccess.notGranted && !_askedAccess) {
+      // Une seule demande au système par lancement de l'app ; le refus n'ouvre aucun écran de l'app.
+      _askedAccess = true;
+      access = await _location.requestAccess();
+    }
+    if (access != LocationAccess.granted) {
+      _status = TrackingStatus.locationDenied;
+      return;
+    }
+    final LocationFix fix;
+    try {
+      fix = await _location.read(timeLimit: positionTimeLimit);
+    } on LocationReadException catch (error) {
+      _status = error.failure == LocationFailure.denied
+          ? TrackingStatus.locationDenied
+          : TrackingStatus.locationUnavailable;
+      return;
+    }
+    // Heure de la mesure : à la milliseconde, strictement croissante (un point par `recordedAt`).
+    final DateTime recordedAt = DateTime.fromMillisecondsSinceEpoch(_now().millisecondsSinceEpoch, isUtc: true);
+    final DateTime? previous = _lastRecordedAt;
+    if (previous != null && !recordedAt.isAfter(previous)) return;
+    _lastRecordedAt = recordedAt;
+    await _store.add(
+      StoredPosition(
+        userId: userId,
+        shiftId: shiftId,
+        recordedAt: recordedAt,
+        latitude: fix.latitude,
+        longitude: fix.longitude,
+      ),
+    );
+    _status = TrackingStatus.measuring;
+  }
+
+  Future<void> _send(String userId) async {
+    while (true) {
+      if (_revoked || _inputs().userId != userId) return;
+      final TrackingConfig? config = _config;
+      final int? maxBatchSize = config?.maxBatchSize;
+      // Sans cadence ni taille de lot, rien ne part : aucune valeur n'est inventée.
+      if (config?.intervals == null || maxBatchSize == null) return;
+      final DateTime? notBefore = _sendNotBefore;
+      if (notBefore != null && _now().isBefore(notBefore)) return;
+      final _Lot? lot = await _nextLot(userId, maxBatchSize);
+      if (lot == null) return;
+      final PositionBatchOutcome outcome = await _gateway.submit(
+        userId: userId,
+        shiftId: lot.shiftId,
+        points: lot.points,
+        idempotencyKey: lot.key,
+      );
+      if (!await _apply(lot, outcome)) return;
+    }
+  }
+
+  /// Prochain lot : celui déjà formé (même clé) s'il tient dans la taille actuelle,
+  /// sinon un lot neuf des plus anciens points d'un même service.
+  Future<_Lot?> _nextLot(String userId, int maxBatchSize) async {
+    final StoredPosition? first = await _store.oldest(userId);
+    if (first == null) return null;
+    final String? existingKey = first.batchKey;
+    if (existingKey != null) {
+      final List<StoredPosition> keyed = await _store.keyed(existingKey);
+      if (keyed.isNotEmpty && keyed.length <= maxBatchSize) {
+        return _Lot(existingKey, first.shiftId, keyed);
+      }
+      // Lot devenu trop grand : redécoupé, sous de nouvelles clés.
+      await _store.clearKeys(_ids(keyed));
+    }
+    final List<StoredPosition> points = await _store.unkeyedForShift(userId, first.shiftId, limit: maxBatchSize);
+    if (points.isEmpty) return null;
+    final String key = _newKey();
+    await _store.assignKey(_ids(points), key);
+    return _Lot(key, first.shiftId, points);
+  }
+
+  Iterable<int> _ids(List<StoredPosition> points) => <int>[
+    for (final StoredPosition point in points)
+      if (point.id != null) point.id!,
+  ];
+
+  /// Applique le résultat d'un lot. Rend vrai s'il reste à envoyer sans attendre.
+  Future<bool> _apply(_Lot lot, PositionBatchOutcome outcome) async {
+    switch (outcome) {
+      case BatchAccepted(:final bool carriesIntervals, :final ReportingIntervals? intervals):
+        // Enregistrés, doublons et points rejetés quittent tous la file : un renvoi
+        // ne changerait rien (`OUTSIDE_SHIFT_PERIOD`, `BEFORE_TABLET_ASSOCIATION`…).
+        await _store.remove(_ids(lot.points));
+        if (carriesIntervals) _config = _config?.withIntervals(intervals);
+        _sendFailures = 0;
+        _sendNotBefore = null;
+        return true;
+      case BatchTooLarge():
+        await _store.clearKeys(_ids(lot.points));
+        await _readConfig();
+        final int? size = _config?.maxBatchSize;
+        if (_revoked || size == null || size >= lot.points.length) {
+          // La configuration ne demande pas de lots plus petits : pas de boucle.
+          _scheduleRetry(null);
+          return false;
+        }
+        return true;
+      case BatchRevoked():
+        _revoked = true;
+        _status = TrackingStatus.tabletRevoked;
+        return false;
+      case BatchNotFound():
+      case BatchMalformed():
+        await _store.remove(_ids(lot.points));
+        return true;
+      case BatchAuthRequired():
+        _scheduleRetry(null);
+        return false;
+      case BatchRetry(:final Duration? retryAfter, :final bool freshKey):
+        if (freshKey) await _store.clearKeys(_ids(lot.points));
+        _scheduleRetry(retryAfter);
+        return false;
+    }
+  }
+
+  void _scheduleRetry(Duration? requested) {
+    _sendFailures++;
+    _sendNotBefore = _now().add(requested ?? _backoff(_sendFailures));
+  }
+
+  /// Attente croissante : base, doublée à chaque échec, plafonnée.
+  Duration _backoff(int failures) {
+    final int factor = 1 << math.min(failures - 1, 20);
+    final Duration wait = baseBackoff * factor;
+    return wait > maxBackoff ? maxBackoff : wait;
+  }
+}
+
+/// Lot formé : clé d'idempotence, service et points.
+class _Lot {
+  const _Lot(this.key, this.shiftId, this.points);
+
+  final String key;
+  final String shiftId;
+  final List<StoredPosition> points;
+}

@@ -28,6 +28,7 @@ Les dossiers `android/` (deux apps) et `ios/` (passager) sont dans le dépôt, a
 | les deux | `android/app/src/main/AndroidManifest.xml` | permission `INTERNET`, `networkSecurityConfig` ; fichier `res/xml/network_security_config.xml` (trafic en clair interdit) |
 | passager | iOS minimum (`IPHONEOS_DEPLOYMENT_TARGET`) | 15.0, valeur du modèle de Flutter 3.47.7 (vérifiée par le script) |
 | les deux | `android/app/src/main/AndroidManifest.xml` | `flutter_deeplinking_enabled` = `false` (liens profonds du système fermés) |
+| chauffeur | `android/app/src/main/AndroidManifest.xml` | permissions `ACCESS_FINE_LOCATION` et `ACCESS_COARSE_LOCATION` (position au premier plan, L1-TRK-01) ; service de premier plan `GeolocatorLocationService` retiré du manifeste fusionné ; ni `ACCESS_BACKGROUND_LOCATION` ni service de premier plan (partie suivante de la story) |
 | passager | `ios/Runner/Info.plist` | `FlutterDeepLinkingEnabled` = `NO` |
 | passager | `ios/Runner/Info.plist` | `CFBundleLocalizations` = `fr` ; `CFBundleDevelopmentRegion` = `fr` |
 
