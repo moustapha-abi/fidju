@@ -193,6 +193,9 @@ class FakeSession extends SessionController {
   /// Raisons des fins de session demandées par l'enveloppe de renvoi.
   final List<SessionEndReason> ended = <SessionEndReason>[];
 
+  /// Vrai : [endBecause] change l'état de session en [SessionExpired], comme le vrai contrôleur.
+  bool endsSession = false;
+
   @override
   int get sessionEpoch => epoch;
 
@@ -208,17 +211,23 @@ class FakeSession extends SessionController {
   @override
   Future<void> endBecause(SessionEndReason reason, {int? epoch}) async {
     ended.add(reason);
+    if (endsSession) state = AsyncData<SessionState>(SessionExpired(reason));
+  }
+
+  /// Ferme la session (déconnexion ou fin de session).
+  void closeSession() {
+    state = const AsyncData<SessionState>(SessionSignedOut());
   }
 
   int _openings = 0;
 
   /// Ouvre une session (comme la connexion le ferait) : de nouveaux jetons, donc
   /// une nouvelle échéance, même si une session était déjà ouverte.
-  void openSession() {
+  void openSession({String userId = 'u-1'}) {
     _openings++;
     state = AsyncData<SessionState>(
       SessionSignedIn(
-        userId: 'u-1',
+        userId: userId,
         accessTokenExpiresAt: DateTime.utc(2026, 12, 1, 12).add(Duration(minutes: _openings)),
       ),
     );

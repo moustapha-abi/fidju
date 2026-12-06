@@ -4,28 +4,66 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
+import '../../auth/return_location.dart';
 import '../order/order_controller.dart';
-import '../order/order_models.dart';
 import '../price/price_providers.dart';
 import '../price/xof_format.dart';
+import 'ride_tracking.dart';
+import 'tracked_ride.dart';
+import 'tracking_route.dart';
 
-/// Suivi de la course, troisième écran du parcours, dans son premier état :
-/// « Recherche d'un chauffeur… » (maquette `p_recherche` du prototype, statut
-/// `RECHERCHE`). La course vient d'être commandée ; elle est proposée au tricycle
-/// le plus proche.
+/// Suivi de la course, troisième écran du parcours (destination, prix et
+/// paiement, suivi). Il montre l'étape de la course commandée ou retrouvée :
 ///
-/// Page pleine, sans carte ni volet : la carte et le volet viendront avec
-/// L1-RID-04 (suivi en direct : chauffeur, étapes). L'annulation de la demande
-/// a sa propre story : aucun bouton ne la promet d'ici là.
-class SearchingScreen extends ConsumerWidget {
+/// - `DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR` : « Recherche d'un chauffeur… »
+///   (maquette `p_recherche`) ;
+/// - `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` : étapes Acceptée, Sur place, En course
+///   et carte du chauffeur (maquette `p_suivi`) ;
+/// - `TERMINEE` : arrivée et montant dû (maquette `p_arrivee`) ;
+/// - `PAYEE` et `ANNULEE` : message de fin (maquette `p_annulee` pour `ANNULEE`).
+///
+/// Page pleine, sans carte : la position du chauffeur, le temps d'arrivée
+/// estimé, l'annulation, le partage, l'alerte, le paiement Wave et la notation
+/// sont d'autres parties de L1-RID-04 et des stories de paiement : aucun bouton
+/// ne les promet d'ici là. Sans réseau, l'écran garde le dernier état connu et
+/// le dit par un bandeau.
+class SearchingScreen extends ConsumerStatefulWidget {
   /// Crée l'écran.
   const SearchingScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SearchingScreen> createState() => _SearchingScreenState();
+}
+
+class _SearchingScreenState extends ConsumerState<SearchingScreen> {
+  late final RideTrackingController _tracking;
+
+  @override
+  void initState() {
+    super.initState();
+    // La relecture vit autant que l'écran : aucun minuteur ne lui survit.
+    _tracking = ref.read(rideTrackingProvider.notifier);
+    _tracking.start();
+  }
+
+  @override
+  void dispose() {
+    _tracking.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextTheme text = FidjuTypography.of(context);
-    final PlacedRide? ride = ref.watch(orderProvider.select((OrderState s) => s.ride));
+    final TrackingState tracking = ref.watch(rideTrackingProvider);
+    final TrackedRide? ride = tracking.ride;
+
+    void backHome() {
+      // L'adresse change d'abord : l'écran ne passe pas par « Aucune course en cours ».
+      GoRouter.maybeOf(context)?.go('/');
+      ref.read(orderProvider.notifier).finish();
+    }
 
     return Scaffold(
       backgroundColor: FidjuColors.white,
@@ -39,14 +77,44 @@ class SearchingScreen extends ConsumerWidget {
                 child: FidjuLogo(semanticLabel: l10n.appTitle, width: 140),
               ),
             ),
+            if (tracking.issue != null && tracking.issue != TrackingIssue.notFound)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  FidjuSpacing.lg,
+                  0,
+                  FidjuSpacing.lg,
+                  FidjuSpacing.sm,
+                ),
+                child: _IssueBanner(
+                  issue: tracking.issue!,
+                  onLogin: () => pushLogin(context, returnTo: trackingRoutePath),
+                  onBackHome: backHome,
+                ),
+              ),
             Expanded(
               child: Center(
                 child: SingleChildScrollView(
                   key: const ValueKey<String>('tracking-content'),
                   padding: const EdgeInsets.all(FidjuSpacing.xl),
                   child: ride == null
-                      ? _NoRide(text: text)
-                      : _Searching(ride: ride, text: text),
+                      ? _NoRide(
+                          text: text,
+                          // Le bandeau de fin de session porte déjà son action.
+                          showBackHome:
+                              tracking.issue != TrackingIssue.sessionExpired &&
+                              tracking.issue != TrackingIssue.accountDisabled,
+                        )
+                      : (tracking.issue == TrackingIssue.notFound
+                            ? _Closed(
+                                key: const ValueKey<String>('tracking-not-found'),
+                                icon: Icons.search_off,
+                                iconColor: FidjuColors.gray600,
+                                title: l10n.trackingNotFoundTitle,
+                                message: l10n.trackingNotFoundText,
+                                text: text,
+                                onBackHome: backHome,
+                              )
+                            : _Body(ride: ride, text: text, onBackHome: backHome)),
                 ),
               ),
             ),
@@ -57,10 +125,125 @@ class SearchingScreen extends ConsumerWidget {
   }
 }
 
+/// Bandeau du problème de la dernière relecture : « Pas de connexion » seulement
+/// sans réseau ; les autres causes ont leur propre message.
+class _IssueBanner extends StatelessWidget {
+  const _IssueBanner({required this.issue, required this.onLogin, required this.onBackHome});
+
+  final TrackingIssue issue;
+
+  /// Ouvre la connexion, qui ramène au suivi.
+  final VoidCallback onLogin;
+  final VoidCallback onBackHome;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return switch (issue) {
+      TrackingIssue.offline => OfflineBanner(
+        key: const ValueKey<String>('tracking-offline'),
+        message: l10n.trackingOffline,
+      ),
+      TrackingIssue.unavailable => StatusBanner(
+        key: const ValueKey<String>('tracking-unavailable'),
+        message: l10n.trackingUnavailable,
+        variant: StatusBannerVariant.warning,
+      ),
+      TrackingIssue.sessionExpired => Column(
+        key: const ValueKey<String>('tracking-session-expired'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          StatusBanner(
+            message: l10n.trackingSessionExpired,
+            variant: StatusBannerVariant.warning,
+          ),
+          const SizedBox(height: FidjuSpacing.sm),
+          FidjuButton(
+            label: l10n.priceOrderLogin,
+            icon: Icons.login,
+            onPressed: onLogin,
+          ),
+        ],
+      ),
+      TrackingIssue.accountDisabled => Column(
+        key: const ValueKey<String>('tracking-account-disabled'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          StatusBanner(
+            message: l10n.trackingAccountDisabled,
+            variant: StatusBannerVariant.error,
+          ),
+          const SizedBox(height: FidjuSpacing.sm),
+          FidjuButton(
+            label: l10n.trackingBackHome,
+            icon: Icons.home_outlined,
+            variant: FidjuButtonVariant.secondary,
+            onPressed: onBackHome,
+          ),
+        ],
+      ),
+      TrackingIssue.notFound => const SizedBox.shrink(),
+    };
+  }
+}
+
+class _Body extends StatelessWidget {
+  const _Body({required this.ride, required this.text, required this.onBackHome});
+
+  final TrackedRide ride;
+  final TextTheme text;
+  final VoidCallback onBackHome;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return switch (ride.stage) {
+      TrackingStage.searching => _Searching(ride: ride, text: text),
+      TrackingStage.accepted ||
+      TrackingStage.arrived ||
+      TrackingStage.inProgress => _Following(ride: ride, text: text),
+      TrackingStage.completed => _Completed(ride: ride, text: text, onBackHome: onBackHome),
+      TrackingStage.paid => _Closed(
+        key: const ValueKey<String>('tracking-paid'),
+        icon: Icons.check_circle_outline,
+        iconColor: FidjuColors.green,
+        title: l10n.trackingPaidTitle,
+        message: l10n.trackingPaidText,
+        text: text,
+        onBackHome: onBackHome,
+      ),
+      TrackingStage.cancelled => _Closed(
+        key: const ValueKey<String>('tracking-cancelled'),
+        icon: Icons.highlight_off,
+        iconColor: FidjuColors.gray600,
+        title: l10n.trackingCancelledTitle,
+        message: l10n.trackingCancelledText,
+        text: text,
+        onBackHome: onBackHome,
+      ),
+      TrackingStage.unknown => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          StatusBanner(message: l10n.trackingUnknownStatus, variant: StatusBannerVariant.warning),
+          const SizedBox(height: FidjuSpacing.lg),
+          _Summary(ride: ride, text: text),
+        ],
+      ),
+    };
+  }
+}
+
 class _NoRide extends StatelessWidget {
-  const _NoRide({required this.text});
+  const _NoRide({required this.text, this.showBackHome = true});
 
   final TextTheme text;
+
+  /// Faux quand le bandeau de fin de session porte déjà « Se connecter » ou
+  /// « Retour à l'accueil » : une seule action par écran.
+  final bool showBackHome;
 
   @override
   Widget build(BuildContext context) {
@@ -70,12 +253,14 @@ class _NoRide extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         StatusBanner(message: l10n.trackingNoRide, variant: StatusBannerVariant.warning),
-        const SizedBox(height: FidjuSpacing.lg),
-        FidjuButton(
-          label: l10n.trackingBackHome,
-          icon: Icons.home_outlined,
-          onPressed: () => GoRouter.maybeOf(context)?.go('/'),
-        ),
+        if (showBackHome) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.lg),
+          FidjuButton(
+            label: l10n.trackingBackHome,
+            icon: Icons.home_outlined,
+            onPressed: () => GoRouter.maybeOf(context)?.go('/'),
+          ),
+        ],
       ],
     );
   }
@@ -84,20 +269,12 @@ class _NoRide extends StatelessWidget {
 class _Searching extends StatelessWidget {
   const _Searching({required this.ride, required this.text});
 
-  final PlacedRide ride;
+  final TrackedRide ride;
   final TextTheme text;
 
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String method = switch (ride.paymentMethod) {
-      PassengerPaymentMethod.wave => l10n.pricePaymentWave,
-      PassengerPaymentMethod.cash => l10n.pricePaymentCash,
-    };
-    final String summary = l10n.trackingSummary(
-      formatXofNumber(ride.amountDueXof),
-      method,
-    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -139,42 +316,551 @@ class _Searching extends StatelessWidget {
           ),
         ),
         const SizedBox(height: FidjuSpacing.lg),
+        _Summary(ride: ride, text: text),
+      ],
+    );
+  }
+}
+
+/// Rappel de la destination, du montant dû et du mode de paiement.
+class _Summary extends StatelessWidget {
+  const _Summary({required this.ride, required this.text});
+
+  final TrackedRide ride;
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String method = switch (ride.paymentMethod) {
+      PassengerPaymentMethod.wave => l10n.pricePaymentWave,
+      PassengerPaymentMethod.cash => l10n.pricePaymentCash,
+    };
+    final String summary = l10n.trackingSummary(
+      formatXofNumber(ride.amountDueXof),
+      method,
+    );
+    return Semantics(
+      container: true,
+      label: l10n.trackingSummaryLabel,
+      child: DecoratedBox(
+        key: const ValueKey<String>('tracking-summary'),
+        decoration: BoxDecoration(
+          color: FidjuColors.gray50,
+          borderRadius: BorderRadius.circular(FidjuRadii.card),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(FidjuSpacing.md),
+          child: Row(
+            children: <Widget>[
+              // Sans nom d'arrivée, pas de drapeau : il désignerait une arrivée absente.
+              ExcludeSemantics(
+                child: Icon(
+                  ride.destinationName != null
+                      ? Icons.flag_outlined
+                      : (ride.paymentMethod == PassengerPaymentMethod.wave
+                            ? Icons.smartphone_outlined
+                            : Icons.payments_outlined),
+                ),
+              ),
+              const SizedBox(width: FidjuSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    if (ride.destinationName != null) ...<Widget>[
+                      Text(ride.destinationName!, style: text.labelLarge),
+                      Text(summary, style: text.bodyMedium),
+                    ] else
+                      Text(summary, style: text.labelLarge),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` : bandeau noir, trois étapes, carte du
+/// chauffeur, rappel du montant (maquette `p_suivi`, sans carte ni boutons des
+/// parties suivantes).
+class _Following extends StatelessWidget {
+  const _Following({required this.ride, required this.text});
+
+  final TrackedRide ride;
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final (String title, IconData icon, int current) = switch (ride.stage) {
+      TrackingStage.arrived => (l10n.trackingArrivedTitle, Icons.schedule_outlined, 1),
+      TrackingStage.inProgress => (
+        ride.destinationName != null
+            ? l10n.trackingInProgressToTitle(ride.destinationName!)
+            : l10n.trackingInProgressTitle,
+        Icons.navigation_outlined,
+        2,
+      ),
+      _ => (l10n.trackingAcceptedTitle, Icons.schedule_outlined, 0),
+    };
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
         Semantics(
+          liveRegion: true,
           container: true,
-          label: l10n.trackingSummaryLabel,
           child: DecoratedBox(
-            key: const ValueKey<String>('tracking-summary'),
+            key: const ValueKey<String>('tracking-status'),
             decoration: BoxDecoration(
-              color: FidjuColors.gray50,
+              color: FidjuColors.black,
               borderRadius: BorderRadius.circular(FidjuRadii.card),
             ),
             child: Padding(
-              padding: const EdgeInsets.all(FidjuSpacing.md),
+              padding: const EdgeInsets.all(FidjuSpacing.lg),
               child: Row(
                 children: <Widget>[
-                  // Sans nom d'arrivée, pas de drapeau : il désignerait une arrivée absente.
-                  ExcludeSemantics(
-                    child: Icon(
-                      ride.destinationName != null ? Icons.flag_outlined : Icons.payments_outlined,
-                    ),
-                  ),
+                  ExcludeSemantics(child: Icon(icon, color: FidjuColors.yellow, size: 28)),
                   const SizedBox(width: FidjuSpacing.md),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        if (ride.destinationName != null) ...<Widget>[
-                          Text(ride.destinationName!, style: text.labelLarge),
-                          Text(summary, style: text.bodyMedium),
-                        ] else
-                          Text(summary, style: text.labelLarge),
-                      ],
+                    child: Text(
+                      title,
+                      style: text.titleLarge!.copyWith(color: FidjuColors.white),
                     ),
                   ),
                 ],
               ),
             ),
           ),
+        ),
+        const SizedBox(height: FidjuSpacing.lg),
+        _Steps(current: current, text: text),
+        const SizedBox(height: FidjuSpacing.lg),
+        if (ride.driver != null || ride.vehicle != null) ...<Widget>[
+          _DriverCard(driver: ride.driver, vehicle: ride.vehicle, text: text),
+          const SizedBox(height: FidjuSpacing.lg),
+        ],
+        _Summary(ride: ride, text: text),
+      ],
+    );
+  }
+}
+
+class _Steps extends StatelessWidget {
+  const _Steps({required this.current, required this.text});
+
+  /// Rang (de 0 à 2) de l'étape en cours.
+  final int current;
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final List<String> names = <String>[
+      l10n.trackingStepAccepted,
+      l10n.trackingStepArrived,
+      l10n.trackingStepInProgress,
+    ];
+    return Column(
+      key: const ValueKey<String>('tracking-steps'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        for (int i = 0; i < names.length; i++)
+          _Step(
+            number: i + 1,
+            name: names[i],
+            state: i < current
+                ? _StepState.done
+                : (i == current ? _StepState.current : _StepState.upcoming),
+            text: text,
+          ),
+      ],
+    );
+  }
+}
+
+enum _StepState { done, current, upcoming }
+
+class _Step extends StatelessWidget {
+  const _Step({
+    required this.number,
+    required this.name,
+    required this.state,
+    required this.text,
+  });
+
+  final int number;
+  final String name;
+  final _StepState state;
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String stateLabel = switch (state) {
+      _StepState.done => l10n.trackingStepDone,
+      _StepState.current => l10n.trackingStepCurrent,
+      _StepState.upcoming => l10n.trackingStepUpcoming,
+    };
+    final (Color background, Color foreground) = switch (state) {
+      _StepState.done => (FidjuColors.green, FidjuColors.white),
+      _StepState.current => (FidjuColors.yellow, FidjuColors.black),
+      _StepState.upcoming => (FidjuColors.gray200, FidjuColors.gray600),
+    };
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: l10n.trackingStepSemantics('$number', name, stateLabel),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: FidjuSpacing.xs),
+        child: Row(
+          children: <Widget>[
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: background, shape: BoxShape.circle),
+              child: state == _StepState.done
+                  ? Icon(Icons.check, size: 20, color: foreground)
+                  : Text('$number', style: text.labelMedium!.copyWith(color: foreground)),
+            ),
+            const SizedBox(width: FidjuSpacing.md),
+            Expanded(
+              child: Text(
+                name,
+                style: state == _StepState.current
+                    ? text.labelLarge
+                    : text.bodyLarge!.copyWith(
+                        color: state == _StepState.upcoming ? FidjuColors.gray600 : null,
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Carte du chauffeur : initiale du prénom (ADR 0018), prénom, note ou « Nouveau
+/// chauffeur » (ADR 0033), tricycle et plaque. Seul ce que le contrat sert au
+/// passager y figure.
+class _DriverCard extends StatelessWidget {
+  const _DriverCard({required this.driver, required this.vehicle, required this.text});
+
+  final TrackedDriver? driver;
+  final TrackedVehicle? vehicle;
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final TrackedDriver? driver = this.driver;
+    final TrackedVehicle? vehicle = this.vehicle;
+    final String name = driver?.firstName ?? l10n.trackingDriverFallback;
+    final double? rating = driver?.averageRating;
+    final String? vehicleLine = vehicle == null
+        ? null
+        : (vehicle.fleetNumber != null
+              ? l10n.trackingVehicle(vehicle.fleetNumber!, vehicle.plateNumber)
+              : l10n.trackingVehiclePlate(vehicle.plateNumber));
+    return Semantics(
+      container: true,
+      label: l10n.trackingDriverCardLabel,
+      child: DecoratedBox(
+        key: const ValueKey<String>('tracking-driver'),
+        decoration: BoxDecoration(
+          color: FidjuColors.gray50,
+          borderRadius: BorderRadius.circular(FidjuRadii.card),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(FidjuSpacing.md),
+          child: Row(
+            children: <Widget>[
+              ExcludeSemantics(
+                child: CircleAvatar(
+                  radius: 24,
+                  backgroundColor: FidjuColors.yellow,
+                  foregroundColor: FidjuColors.black,
+                  child: driver == null
+                      ? const Icon(Icons.person_outline)
+                      : Text(
+                          String.fromCharCode(name.runes.first).toUpperCase(),
+                          style: text.titleLarge,
+                        ),
+                ),
+              ),
+              const SizedBox(width: FidjuSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Wrap(
+                      spacing: FidjuSpacing.sm,
+                      runSpacing: FidjuSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        Text(name, style: text.labelLarge),
+                        if (driver != null && rating != null)
+                          _RatingPill(rating: rating, text: text)
+                        else if (driver != null)
+                          _NewDriverBadge(text: text),
+                      ],
+                    ),
+                    if (vehicleLine != null)
+                      // Une seule ligne, réduite si besoin : la plaque ne se coupe jamais au tiret.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          vehicleLine,
+                          style: text.bodyMedium,
+                          maxLines: 1,
+                          softWrap: false,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Note moyenne « 4,8 ★ » : la valeur du serveur, sans calcul ni arrondi. Le
+/// lecteur d'écran annonce « Note moyenne 4,8 sur 5 » (l'étoile n'est pas lue).
+class _RatingPill extends StatelessWidget {
+  const _RatingPill({required this.rating, required this.text});
+
+  final double rating;
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String value = formatRating(rating);
+    return Semantics(
+      container: true,
+      label: l10n.trackingDriverRatingSemantics(value),
+      excludeSemantics: true,
+      child: DecoratedBox(
+        key: const ValueKey<String>('tracking-rating'),
+        decoration: BoxDecoration(
+          color: FidjuColors.black,
+          borderRadius: BorderRadius.circular(FidjuRadii.button),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: FidjuSpacing.smPlus,
+            vertical: FidjuSpacing.xs,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(value, style: text.labelMedium!.copyWith(color: FidjuColors.white)),
+              const SizedBox(width: FidjuSpacing.xs),
+              const Icon(Icons.star_rounded, size: 16, color: FidjuColors.yellow),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NewDriverBadge extends StatelessWidget {
+  const _NewDriverBadge({required this.text});
+
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return DecoratedBox(
+      key: const ValueKey<String>('tracking-new-driver'),
+      decoration: BoxDecoration(
+        color: FidjuColors.yellow,
+        borderRadius: BorderRadius.circular(FidjuRadii.button),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: FidjuSpacing.smPlus,
+          vertical: FidjuSpacing.xs,
+        ),
+        child: Text(l10n.trackingDriverNew, style: text.labelMedium),
+      ),
+    );
+  }
+}
+
+/// `TERMINEE` : arrivée et montant dû (maquette `p_arrivee`). Le paiement Wave
+/// depuis l'app est une autre partie : seule la consigne en espèces est donnée.
+class _Completed extends StatelessWidget {
+  const _Completed({required this.ride, required this.text, required this.onBackHome});
+
+  final TrackedRide ride;
+  final TextTheme text;
+  final VoidCallback onBackHome;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String amount = l10n.priceAmount(formatXofNumber(ride.amountDueXof));
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Semantics(
+          liveRegion: true,
+          container: true,
+          child: Row(
+            children: <Widget>[
+              const ExcludeSemantics(
+                child: Icon(Icons.flag_outlined, color: FidjuColors.green, size: 32),
+              ),
+              const SizedBox(width: FidjuSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(l10n.trackingCompletedTitle, style: text.titleLarge),
+                    if (ride.destinationName != null)
+                      Text(ride.destinationName!, style: text.bodyLarge),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: FidjuSpacing.lg),
+        Semantics(
+          container: true,
+          child: DecoratedBox(
+            key: const ValueKey<String>('tracking-amount-due'),
+            decoration: BoxDecoration(
+              color: FidjuColors.gray50,
+              borderRadius: BorderRadius.circular(FidjuRadii.card),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(FidjuSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(l10n.trackingAmountDueLabel, style: text.bodyMedium),
+                  // Réduit au lieu de se couper (« FCF / A ») quand le texte est agrandi.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(amount, style: text.displayLarge, maxLines: 1, softWrap: false),
+                  ),
+                  Text(l10n.priceOfferFixed, style: text.bodyMedium),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: FidjuSpacing.lg),
+        _PaymentNote(
+          message: ride.paymentMethod == PassengerPaymentMethod.cash
+              ? l10n.trackingCashInstruction(amount)
+              : l10n.trackingWavePending(amount),
+          text: text,
+        ),
+        const SizedBox(height: FidjuSpacing.xxl),
+        FidjuButton(
+          label: l10n.trackingBackHome,
+          icon: Icons.home_outlined,
+          variant: FidjuButtonVariant.secondary,
+          onPressed: onBackHome,
+        ),
+      ],
+    );
+  }
+}
+
+/// Consigne de paiement à la fin de la course : encart neutre, comme le rappel
+/// de la course (ni alerte ni avertissement).
+class _PaymentNote extends StatelessWidget {
+  const _PaymentNote({required this.message, required this.text});
+
+  final String message;
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    liveRegion: true,
+    child: DecoratedBox(
+      key: const ValueKey<String>('tracking-payment-note'),
+      decoration: BoxDecoration(
+        color: FidjuColors.gray50,
+        borderRadius: BorderRadius.circular(FidjuRadii.card),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(FidjuSpacing.md),
+        child: Row(
+          children: <Widget>[
+            const ExcludeSemantics(child: Icon(Icons.payments_outlined)),
+            const SizedBox(width: FidjuSpacing.md),
+            Expanded(child: Text(message, style: text.labelLarge)),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// `PAYEE` et `ANNULEE` : message de fin et retour à l'accueil.
+class _Closed extends StatelessWidget {
+  const _Closed({
+    super.key,
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.message,
+    required this.text,
+    required this.onBackHome,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String message;
+  final TextTheme text;
+  final VoidCallback onBackHome;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        ExcludeSemantics(child: Icon(icon, color: iconColor, size: 64)),
+        const SizedBox(height: FidjuSpacing.lg),
+        Semantics(
+          liveRegion: true,
+          container: true,
+          child: Column(
+            children: <Widget>[
+              Text(title, style: text.headlineLarge, textAlign: TextAlign.center),
+              const SizedBox(height: FidjuSpacing.sm),
+              Text(message, style: text.bodyLarge, textAlign: TextAlign.center),
+            ],
+          ),
+        ),
+        const SizedBox(height: FidjuSpacing.xxl),
+        FidjuButton(
+          label: l10n.trackingBackHome,
+          icon: Icons.home_outlined,
+          onPressed: onBackHome,
         ),
       ],
     );

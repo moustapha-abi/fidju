@@ -2,6 +2,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 
 import '../destination/landmark.dart';
 import '../price/price_providers.dart';
+import '../tracking/tracked_ride.dart';
 import 'order_models.dart';
 
 /// Appel `createPassengerRide` du contrat : commander la course.
@@ -62,11 +63,19 @@ class RideApi {
     }
   }
 
-  /// Statuts d'une course que l'écran de suivi décrit honnêtement : seul son
-  /// premier état, « Recherche d'un chauffeur… », existe. Les autres statuts
-  /// ouverts (`DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) et
-  /// `TERMINEE` ne sont pas repris tant que le suivi ne sait pas les afficher.
-  static const Set<String> resumableStatuses = <String>{'DEMANDEE', 'RECHERCHE'};
+  /// Statuts d'une course ouverte que le suivi sait afficher, donc que l'app
+  /// reprend au lancement : de `DEMANDEE` à `EN_COURSE`, et `TERMINEE` (course
+  /// terminée et pas encore payée, ADR 0009) seulement si c'est la course la plus
+  /// récente de la liste. `PAYEE` et `ANNULEE` sont closes : rien à reprendre.
+  static const Set<String> resumableStatuses = <String>{
+    'DEMANDEE',
+    'RECHERCHE',
+    'DISPATCH_OPERATEUR',
+    'ACCEPTEE',
+    'SUR_PLACE',
+    'EN_COURSE',
+    'TERMINEE',
+  };
 
   /// Nombre de courses lues par [findOpenRide]. Une seule course est active par
   /// passager (ADR 0069) et la liste est triée de la plus récente à la plus
@@ -93,8 +102,13 @@ class RideApi {
       final Object? json = response.json;
       final Object? items = json is Map<String, Object?> ? json['items'] : null;
       if (items is! List<Object?>) throw const FormatException('page de courses invalide');
-      for (final Object? item in items) {
+      for (int index = 0; index < items.length; index++) {
+        final Object? item = items[index];
         if (item is! Map<String, Object?> || !resumableStatuses.contains(item['status'])) continue;
+        // Une course terminée n'est reprise que si c'est la plus récente : derrière une
+        // course plus récente (annulée, payée), elle est une ancienne course restée impayée,
+        // pas celle que le passager vient de faire.
+        if (item['status'] == 'TERMINEE' && index > 0) continue;
         try {
           return PlacedRide.fromJson(item);
         } on FormatException {
@@ -111,6 +125,45 @@ class RideApi {
     } on FormatException {
       throw const OrderFailure(OrderFailureKind.failed);
     }
+  }
+
+  /// Appel `getRide` : relit la course du passager pour le suivi. Une course
+  /// anonymisée est rendue sans erreur (départ absent, arrivée `null`). Aucune
+  /// donnée de la course n'est écrite dans une exception.
+  ///
+  /// Ne lève que des [TrackingFailure] pour les échecs de réseau, du cœur ou de
+  /// lecture.
+  Future<TrackedRide> getRide(String rideId) async {
+    try {
+      Future<ApiResponse> send() => _client.get(
+        ApiOperation.getRide.path.replaceFirst('{rideId}', Uri.encodeComponent(rideId)),
+      );
+      final SessionRequestRunner? runner = this.runner;
+      final ApiResponse response = runner != null ? await runner.run(send) : await send();
+      return TrackedRide.fromJson(response.json);
+    } on NetworkUnavailable catch (e) {
+      throw TrackingFailure(
+        e.reason == NetworkFailure.unreachable
+            ? TrackingFailureKind.offline
+            : TrackingFailureKind.failed,
+      );
+    } on ApiProblem catch (e) {
+      throw TrackingFailure(_classifyRead(e));
+    } on FormatException {
+      throw const TrackingFailure(TrackingFailureKind.failed);
+    }
+  }
+
+  static TrackingFailureKind _classifyRead(ApiProblem problem) {
+    if (problem.status == 401) return TrackingFailureKind.sessionExpired;
+    if (problem.status == 403) {
+      return problem.code == 'ACCOUNT_DISABLED'
+          ? TrackingFailureKind.accountDisabled
+          : TrackingFailureKind.forbidden;
+    }
+    if (problem.status == 404) return TrackingFailureKind.notFound;
+    if (problem.status == 429) return TrackingFailureKind.rateLimited;
+    return TrackingFailureKind.failed;
   }
 
   static OrderFailureKind _classify(ApiProblem problem) {
