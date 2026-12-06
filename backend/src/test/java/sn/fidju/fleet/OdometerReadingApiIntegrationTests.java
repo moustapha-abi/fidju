@@ -647,6 +647,48 @@ class OdometerReadingApiIntegrationTests {
     // ---------------------------------------------------------------- relevé initial d'un véhicule créé (issue #123)
 
     /**
+     * Décision du 6 décembre 2026 : un relevé daté avant la création du véhicule (donc avant son relevé initial) est
+     * refusé en 422 {@code ODOMETER_INVALID}, avant toute écriture ; daté de l'heure exacte de la création ou après, il
+     * est accepté.
+     */
+    @Test
+    void aReadingDatedBeforeTheVehicleCreationIsRefusedAndOneDatedAtOrAfterIsAccepted() throws Exception {
+        // Véhicule d'avant le relevé initial, créé le 1er octobre 2026 à minuit (UTC) : 1 000 km, aucun relevé.
+        String beforeCreation = "{\"odometerKm\":1200,\"recordedAt\":\"2026-09-30T23:59:59.999Z\"}";
+
+        expectProblem(as("FLEET_MANAGER", postJson(readings(VEHICLE), beforeCreation)), 422, "ODOMETER_INVALID")
+                .andExpect(jsonPath("$.detail").value(
+                        "La date du relevé est antérieure à l'enregistrement du véhicule dans FIDJU."));
+        assertThat(readingCount()).isZero();
+        expectVehicleOdometer(VEHICLE, 1_000);
+
+        // Exactement à l'heure de création : accepté.
+        recordReadingAt(VEHICLE, 1_200, "2026-10-01T00:00:00Z");
+        assertThat(readingCount()).isEqualTo(1);
+        expectVehicleOdometer(VEHICLE, 1_200);
+    }
+
+    /** Même règle sur un véhicule créé par l'API : le relevé initial, daté de la création, ne peut être précédé. */
+    @Test
+    void aReadingDatedBeforeTheInitialReadingOfAnApiCreatedVehicleIsRefused() throws Exception {
+        String created = createVehicle(UUID.randomUUID().toString(), "FLEET_MANAGER", "ZG-204", 2_000);
+        UUID vehicle = UUID.fromString(JsonPath.read(created, "$.id"));
+        Instant createdAt = Instant.parse(JsonPath.read(created, "$.createdAt"));
+        int initialReadings = readingCount();
+
+        expectProblem(as("FLEET_MANAGER", postJson(readings(vehicle),
+                        "{\"odometerKm\":2100,\"recordedAt\":\"" + createdAt.minusMillis(1) + "\"}")),
+                422, "ODOMETER_INVALID");
+        assertThat(readingCount()).isEqualTo(initialReadings);
+        expectVehicleOdometer(vehicle, 2_000);
+
+        recordReadingAt(vehicle, 2_100, createdAt.toString());
+        recordReadingAt(vehicle, 2_200, createdAt.plusSeconds(60).toString());
+        assertThat(readingCount()).isEqualTo(initialReadings + 2);
+        expectVehicleOdometer(vehicle, 2_200);
+    }
+
+    /**
      * Décision du product owner (option A) : le kilométrage de départ saisi à la création est le premier relevé valide,
      * d'origine {@code MANUAL}, signé par le compte qui crée le véhicule et daté de la création ; il figure dans
      * l'historique.
@@ -869,9 +911,14 @@ class OdometerReadingApiIntegrationTests {
         return jdbc.queryForObject("SELECT count(*) FROM fidju.odometer_readings", Integer.class);
     }
 
+    /**
+     * Véhicule sans relevé, créé le 1er octobre 2026 : les relevés des scénarios (novembre 2026, heure réelle) sont
+     * datés après sa création, qu'aucun relevé ne peut précéder (issue #123).
+     */
     private void insertVehicle(UUID id, String plate, long odometerKm) {
         jdbc.update("INSERT INTO fidju.vehicles (id, plate_number, model, seat_capacity, odometer_km, status,"
-                + " created_at) VALUES (?, ?, 'Bajaj RE', 3, ?, 'ACTIVE', now())", id, plate, odometerKm);
+                + " created_at) VALUES (?, ?, 'Bajaj RE', 3, ?, 'ACTIVE', '2026-10-01T00:00:00Z')",
+                id, plate, odometerKm);
     }
 
     private static String idOf(ResultActions actions) throws Exception {
