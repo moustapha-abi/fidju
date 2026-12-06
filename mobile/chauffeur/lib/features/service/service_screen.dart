@@ -8,6 +8,8 @@ import '../../l10n/generated/app_localizations.dart';
 import '../hailed/hailed_controller.dart';
 import '../hailed/hailed_screen.dart';
 import '../hailed/hailed_state.dart';
+import '../offer/offer_host.dart';
+import '../offer/widgets/offer_outcome_notice.dart';
 import '../queue/queue_screen.dart';
 import 'close_controller.dart';
 import 'close_gateway.dart';
@@ -181,16 +183,21 @@ class ServiceScreen extends ConsumerWidget {
       ServicePhase.available => _AttachClose(
         // Retrouve une fermeture restée en file avant un redémarrage.
         shift: state.shift,
-        child: _available(
-          context,
-          state,
-          vehicleTitle ?? '',
-          scaffold,
-          () {
-            final Shift? open = state.shift;
-            if (open != null) ref.read(closeControllerProvider.notifier).start(open);
-          },
-          () => unawaited(ref.read(hailedControllerProvider.notifier).start()),
+        // Une course proposée ou acceptée remplace Disponible ; un message de fin de
+        // proposition s'y écrit seul, puis disparaît (L1-DSP-01).
+        child: OfferHost(
+          available: (BuildContext hostContext, String? notice) => _available(
+            hostContext,
+            state,
+            vehicleTitle ?? '',
+            scaffold,
+            () {
+              final Shift? open = state.shift;
+              if (open != null) ref.read(closeControllerProvider.notifier).start(open);
+            },
+            () => unawaited(ref.read(hailedControllerProvider.notifier).start()),
+            notice,
+          ),
         ),
       ),
     };
@@ -588,6 +595,7 @@ Widget _available(
   _ScaffoldBuilder scaffold,
   VoidCallback onClose,
   VoidCallback onHailed,
+  String? notice,
 ) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
@@ -622,6 +630,12 @@ Widget _available(
               l10n.serviceAvailableSince(vehicleTitle, DakarTime.formatTime(shift.startedAt)),
               style: text.bodyLarge!.copyWith(color: FidjuColors.gray200),
             ),
+          ),
+        // Fin de proposition : message seul, sans bouton (maquette c_offre_refusee).
+        if (notice != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
+            child: OfferOutcomeNotice(text: notice),
           ),
         Semantics(
           liveRegion: true,

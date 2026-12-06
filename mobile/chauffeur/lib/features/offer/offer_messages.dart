@@ -1,9 +1,8 @@
 import '../../l10n/generated/app_localizations.dart';
 import 'offer_models.dart';
 
-/// Message qui suit la fin d'une proposition. L'écran Disponible l'affiche (maquette :
-/// « Course refusée. », « Délai écoulé. ») ; l'écran de la course proposée le réutilise
-/// tant qu'il n'est pas relié à Disponible.
+/// Message qui suit la fin d'une proposition, écrit seul sur l'écran Disponible, sans
+/// bouton (maquette : « Course refusée. », « Délai écoulé. »).
 String offerOutcomeMessage(AppLocalizations l10n, OfferOutcome outcome) => switch (outcome) {
   OfferOutcome.none => l10n.offerNone,
   OfferOutcome.declined => l10n.offerOutcomeDeclined,

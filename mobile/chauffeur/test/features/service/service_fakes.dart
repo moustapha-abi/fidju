@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chauffeur/features/offer/offer_gateway.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/closed_recap_screen.dart';
 import 'package:chauffeur/features/service/service_screen.dart';
@@ -12,6 +13,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+
+import '../offer/offer_fakes.dart' show FakeNetwork, FakeOfferGateway;
 
 /// Données fictives : véhicule « Tricycle 02 », dernier relevé 12 480 km.
 const VehicleInfo demoVehicle = VehicleInfo(plateNumber: 'DEMO-ZG-02', fleetNumber: '02');
@@ -269,18 +272,25 @@ class FakeSignOut {
   }
 }
 
-/// Conteneur de test : faux accès au cœur, horloge fixe.
+/// Conteneur de test : faux accès au cœur, horloge fixe. Sans [offers], aucune proposition
+/// n'est en attente (`204`) : l'écran « Disponible » reste tel quel.
 ProviderContainer serviceContainer(
   FakeShiftGateway gateway, {
   FakeCloseGateway? close,
   FakeSignOut? signOut,
+  FakeOfferGateway? offers,
+  NetworkStatus? network,
+  List<Override> extra = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
+      offerGatewayProvider.overrideWithValue(offers ?? (FakeOfferGateway()..current = null)),
+      networkStatusProvider.overrideWithValue(network ?? FakeNetwork()),
       shiftGatewayProvider.overrideWithValue(gateway),
       closeGatewayProvider.overrideWithValue(close ?? FakeCloseGateway()),
       driverSignOutProvider.overrideWithValue((signOut ?? FakeSignOut()).call),
       serviceClockProvider.overrideWithValue(() => demoNow),
+      ...extra,
     ],
   );
   addTearDown(container.dispose);
@@ -304,9 +314,19 @@ Future<ProviderContainer> pumpService(
   bool settle = true,
   FakeCloseGateway? close,
   FakeSignOut? signOut,
+  FakeOfferGateway? offers,
+  NetworkStatus? network,
+  List<Override> extra = const <Override>[],
 }) async {
   usePhonePortrait(tester);
-  final ProviderContainer container = serviceContainer(gateway, close: close, signOut: signOut);
+  final ProviderContainer container = serviceContainer(
+    gateway,
+    close: close,
+    signOut: signOut,
+    offers: offers,
+    network: network,
+    extra: extra,
+  );
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: FidjuTheme.light(tablet: true),

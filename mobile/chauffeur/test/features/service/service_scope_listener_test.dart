@@ -4,6 +4,8 @@ import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/hailed/hailed_controller.dart';
 import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/hailed/hailed_state.dart';
+import 'package:chauffeur/features/offer/offer_controller.dart';
+import 'package:chauffeur/features/offer/offer_state.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_state.dart';
 import 'package:chauffeur/features/service/close_controller.dart';
@@ -15,10 +17,12 @@ import 'package:chauffeur/features/service/service_state.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../hailed/hailed_fakes.dart'
     show FakeHailedGateway, FakeLocationReader, hailedContainer, hailedRide;
+import '../offer/offer_fakes.dart' as offer show FakeOfferGateway, FakeTimer, demoNow;
 import 'service_fakes.dart';
 
 void main() {
@@ -60,6 +64,28 @@ void main() {
 
     expect(c.read(closeControllerProvider).phase, ClosePhase.idle);
     expect(c.read(serviceControllerProvider).shift, isNull);
+    await pumpEventQueue();
+  });
+
+  test('une session expirée vide la proposition de course, clés d’idempotence comprises', () async {
+    final ProviderContainer c = serviceContainer(
+      FakeShiftGateway(),
+      offers: offer.FakeOfferGateway(),
+      extra: <Override>[
+        offerClockProvider.overrideWithValue(() => offer.demoNow),
+        offerTimerFactoryProvider.overrideWithValue(
+          (Duration period, void Function(Timer timer) callback) => offer.FakeTimer(),
+        ),
+      ],
+    );
+    c.read(offerControllerProvider);
+    await pumpEventQueue();
+    expect(c.read(offerControllerProvider).phase, OfferPhase.offered);
+
+    await c.read(listenerProvider).onSessionExpired();
+
+    expect(c.read(offerControllerProvider).offer, isNull);
+    expect(c.read(offerControllerProvider).phase, OfferPhase.loading);
     await pumpEventQueue();
   });
 

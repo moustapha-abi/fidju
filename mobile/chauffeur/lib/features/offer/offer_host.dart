@@ -1,0 +1,122 @@
+import 'dart:async';
+
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../l10n/generated/app_localizations.dart';
+import '../ride/ride_screen.dart';
+import 'offer_controller.dart';
+import 'offer_messages.dart';
+import 'offer_models.dart';
+import 'offer_screen.dart';
+import 'offer_state.dart';
+
+/// Durée d'affichage du message de fin de proposition (refusée, délai écoulé, plus
+/// disponible) sur l'écran Disponible, avant le retour automatique.
+///
+/// VALEUR PROPOSÉE, À VALIDER PAR LE PRODUCT OWNER (décision du 6 décembre 2026 : message
+/// seul, retour automatique, durée non fixée). 6 secondes : le plus long des trois
+/// messages compte 14 mots, soit 4 à 5 secondes de lecture, plus un temps de réaction
+/// du chauffeur qui garde les yeux sur la route. Aucune autre valeur n'est écrite dans
+/// le code.
+const Duration offerNoticeDuration = Duration(seconds: 6);
+
+/// Hôte de l'écran Disponible pour les propositions de course (L1-DSP-01, partie
+/// chauffeur 2, par rattrapage : sans WebSocket).
+///
+/// - à l'affichage de Disponible, à la reprise de l'app au premier plan et au retour du
+///   réseau, la proposition en attente est lue par `getCurrentDispatchOffer`
+///   ([OfferController.enter], [OfferController.catchUp]) ; aucune lecture périodique ;
+/// - proposition ouverte : l'écran « Course proposée » remplace Disponible ;
+/// - acceptation confirmée par le cœur : `RideScreen` sur la course rendue ;
+/// - fin de proposition (refusée, délai écoulé, plus disponible) : message seul sur
+///   Disponible, sans bouton, puis retour automatique après [offerNoticeDuration].
+///
+/// [available] construit l'écran Disponible ; il reçoit le message de fin à écrire, ou
+/// `null`.
+class OfferHost extends ConsumerStatefulWidget {
+  const OfferHost({super.key, required this.available});
+
+  final Widget Function(BuildContext context, String? notice) available;
+
+  @override
+  ConsumerState<OfferHost> createState() => _OfferHostState();
+}
+
+class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserver {
+  /// Gardé pour [dispose] et les rappels : `ref` n'y est plus utilisable.
+  late final OfferController _controller;
+
+  StreamSubscription<bool>? _network;
+  Timer? _noticeTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = ref.read(offerControllerProvider.notifier);
+    WidgetsBinding.instance.addObserver(this);
+    try {
+      _network = ref.read(networkStatusProvider).onlineChanges.listen(
+        (bool online) {
+          if (online && mounted) unawaited(_controller.catchUp());
+        },
+        // Un état du réseau illisible ne bloque pas le chauffeur.
+        onError: (Object _) {},
+      );
+    } on Object {
+      _network = null;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_controller.enter());
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _noticeTimer?.cancel();
+    unawaited(_network?.cancel());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (lifecycle == AppLifecycleState.resumed && mounted) unawaited(_controller.catchUp());
+  }
+
+  /// Lance le retour automatique quand un message de fin apparaît, l'annule sinon.
+  void _syncNotice(OfferState state) {
+    if (state.outcome != null && state.outcome != OfferOutcome.none) {
+      _noticeTimer ??= Timer(offerNoticeDuration, () {
+        _noticeTimer = null;
+        if (mounted) unawaited(_controller.acknowledge());
+      });
+    } else {
+      _noticeTimer?.cancel();
+      _noticeTimer = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<OfferState>(offerControllerProvider, (OfferState? previous, OfferState next) {
+      _syncNotice(next);
+    });
+    final OfferState state = ref.watch(offerControllerProvider);
+    final String? rideId = state.rideId;
+    if (state.phase == OfferPhase.accepted && rideId != null) {
+      // Course rendue par le cœur : « Vers le passager », puis le parcours habituel.
+      return RideScreen(
+        rideId: rideId,
+        onAvailable: () => unawaited(_controller.acknowledge()),
+      );
+    }
+    if (state.isOffering || state.phase == OfferPhase.accepted) return const OfferScreen();
+    final OfferOutcome? outcome = state.outcome;
+    final String? notice = outcome == null || outcome == OfferOutcome.none
+        ? null
+        : offerOutcomeMessage(AppLocalizations.of(context), outcome);
+    return widget.available(context, notice);
+  }
+}
