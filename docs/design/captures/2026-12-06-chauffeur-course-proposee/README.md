@@ -14,8 +14,12 @@ Issue #358 (L1-DSP-01, partie chauffeur : écran « Course proposée »), ADR 00
 | `08-lecture-impossible-sans-reseau.png` | Lecture de la proposition impossible faute de réseau, avec « Actualiser » |
 | `09-course-proposee-texte-130.png` | Course proposée avec le texte à 130 % |
 | `10-course-proposee-sans-reseau-texte-130.png` | Sans réseau avec le texte à 130 % : le corps défile au-dessus des actions, qui restent visibles ; dégradé de 24 dp et chevron au pied du corps disent qu'il y a une suite |
-| `11-acceptation-en-attente-de-confirmation.png` | « Accepter » parti sans réponse (délai dépassé, coupure, 5xx) : texte neutre « Réponse envoyée, en attente de confirmation. », « Vérifier » rejoue avec la même clé, « Refuser » inactif, pas de « délai écoulé » à l'échéance locale |
-| `12-acceptation-en-attente-texte-130.png` | Même état avec le texte à 130 % |
+| `11-acceptation-en-attente-de-confirmation.png` | Acceptation sans réponse, **sans réseau** : « Réponse envoyée, en attente de confirmation. Pas de réseau pour vérifier. », « Vérifier » et « Refuser » inactifs ; pas de « délai écoulé » à l'échéance locale |
+| `12-acceptation-en-attente-texte-130.png` | Même état, **sans réseau**, texte à 130 % |
+| `13-acceptation-en-attente-avec-reseau.png` | Acceptation sans réponse, **avec réseau** : « Réponse envoyée, en attente de confirmation. », « Vérifier » jaune actif (rejeu avec la même clé), « Refuser » inactif |
+| `14-verification-en-cours.png` | « Vérifier » en cours de rejeu, avec réseau : bouton occupé, les deux boutons inactifs |
+
+Sans réseau : captures 03, 08, 10, 11 et 12. Toutes les autres sont avec réseau.
 
 ## Écarts avec la maquette `c_offre`
 
