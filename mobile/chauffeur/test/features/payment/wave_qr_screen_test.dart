@@ -306,6 +306,28 @@ void main() {
       expect(find.textContaining(xof(500)), findsNothing);
     });
 
+    testWidgets('montant dû modifié à 100 % : l’avertissement est entièrement visible, au-dessus du premier bouton', (tester) async {
+      final FakeWaveQrGateway waveQr = FakeWaveQrGateway()
+        ..answer = (String _, int _) => const WaveQrRefused(WaveQrFailure.amountMismatch);
+      final FakeRideGateway rides = FakeRideGateway(ride: completedRide(amount: 500));
+      await pumpWaveQr(tester, waveQr, rides: rides);
+      await tester.tap(button(fr.waveQrDeclare));
+      await tester.pumpAndSettle();
+      rides.ride = completedRide(amount: 700, revision: 9);
+      await tester.tap(button(fr.rideRefresh));
+      await tester.pumpAndSettle();
+
+      final Finder warning = find.text(fr.waveQrAmountChanged(xof(700)));
+      expect(warning, findsOneWidget);
+      final Rect rect = tester.getRect(warning);
+      expect(rect.top, greaterThanOrEqualTo(0));
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(360));
+      expect(rect.bottom, lessThanOrEqualTo(tester.getRect(button(fr.waveQrDeclare)).top));
+      // Visible sans défilement : posé avant la carte, juste sous la pastille.
+      expect(rect.bottom, lessThanOrEqualTo(tester.getRect(find.text(fr.waveQrTitle)).top));
+    });
+
     testWidgets('refus d’un code inconnu : texte propre à la déclaration, sans « réessayez »', (tester) async {
       final FakeWaveQrGateway waveQr = FakeWaveQrGateway()
         ..answer = (String _, int _) => const WaveQrRefused(WaveQrFailure.refused);

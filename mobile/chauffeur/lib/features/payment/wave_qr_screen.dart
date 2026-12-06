@@ -155,6 +155,16 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
             children: <Widget>[
               pill,
               const SizedBox(height: FidjuSpacing.lg),
+              // Les avertissements d'abord : sous la carte, ils seraient masqués par les
+              // boutons fixes sans défilement.
+              if (state.amountChanged && !sending) ...<Widget>[
+                _WaveQrAlert(text: l10n.waveQrAmountChanged(amountText)),
+                const SizedBox(height: FidjuSpacing.md),
+              ],
+              if (readFailure != null) ...<Widget>[
+                _WaveQrAlert(text: readFailure),
+                const SizedBox(height: FidjuSpacing.md),
+              ],
               WaveQrCard(
                 title: l10n.waveQrTitle,
                 dueLabel: l10n.waveQrDueLabel,
@@ -169,26 +179,6 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
                 ],
                 offlineHint: state.offline ? l10n.waveQrOfflineHint : null,
               ),
-              if (state.amountChanged && !sending) ...<Widget>[
-                const SizedBox(height: FidjuSpacing.md),
-                Text(
-                  l10n.waveQrAmountChanged(amountText),
-                  style: FidjuTypography.of(context).bodyMedium!.copyWith(
-                    color: FidjuColors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-              if (readFailure != null) ...<Widget>[
-                const SizedBox(height: FidjuSpacing.md),
-                Text(
-                  readFailure,
-                  style: FidjuTypography.of(context).bodyMedium!.copyWith(
-                    color: FidjuColors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
             ],
           ),
           actions: <Widget>[
@@ -357,3 +347,46 @@ String waveQrFailureText(AppLocalizations l10n, WaveQrFailure? failure) => switc
   // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ».
   WaveQrFailure.unexpected || null => l10n.rideFailureUnexpected,
 };
+
+/// Avertissement de l'écran Wave : pictogramme d'alerte jaune doublé du texte, blanc sur
+/// noir (contraste AA), sans rouge.
+class _WaveQrAlert extends StatelessWidget {
+  const _WaveQrAlert({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border.all(color: FidjuColors.yellow, width: 2),
+          borderRadius: BorderRadius.circular(FidjuRadii.card),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(FidjuSpacing.md),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const ExcludeSemantics(
+                child: Icon(Icons.warning_amber_rounded, size: 28, color: FidjuColors.yellow),
+              ),
+              const SizedBox(width: FidjuSpacing.md),
+              Expanded(
+                child: Text(
+                  text,
+                  style: FidjuTypography.of(context).bodyMedium!.copyWith(
+                    color: FidjuColors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
