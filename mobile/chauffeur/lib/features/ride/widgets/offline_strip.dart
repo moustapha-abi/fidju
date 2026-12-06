@@ -34,7 +34,7 @@ class RideOfflineStrip extends StatelessWidget {
     // sa largeur (le message ferait sinon une colonne de quelques lettres).
     final bool stacked = onSee != null && MediaQuery.textScalerOf(context).scale(14) / 14 > 1.3;
     final Widget messageText = Text(
-      this.message,
+      message,
       style: FidjuTypography.of(context).bodyMedium!.copyWith(
         color: FidjuColors.white,
         fontSize: 14.5,
