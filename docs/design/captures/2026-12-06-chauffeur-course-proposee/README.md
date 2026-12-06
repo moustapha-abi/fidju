@@ -5,15 +5,17 @@ Issue #358 (L1-DSP-01, partie chauffeur : écran « Course proposée »), ADR 00
 | Fichier | Écran et état |
 | --- | --- |
 | `01-course-proposee.png` | Course proposée (Wave) : départ avec distance et temps d'arrivée, arrivée, montant dû, paiement « après la course », barre et secondes restantes ; « Accepter » en principal (72 dp), « Refuser » en secondaire (64 dp) |
-| `02-course-proposee-especes.png` | Même écran, paiement en espèces et montant dû servi par le contrat |
-| `03-course-proposee-sans-reseau.png` | Sans réseau : les deux boutons sont inactifs, la raison est écrite au-dessus (propositions 15 et 16 du design) |
+| `02-course-proposee-especes.png` | Même écran, paiement en espèces et montant dû servi par le contrat (« 1 400 FCFA » ne se coupe pas : les cartes s'empilent) |
+| `03-course-proposee-sans-reseau.png` | Sans réseau (avant tout geste) : les deux boutons sont inactifs, la raison est écrite au-dessus (propositions 15 et 16 du design) |
 | `04-course-proposee-chauffeur-indisponible.png` | Le cœur répond `DRIVER_NOT_AVAILABLE` : « Accepter » inactif, « Refuser » actif, la proposition reste jusqu'à son échéance |
 | `05-course-refusee.png` | Après « Refuser » : message de la maquette, « Retour » rend la main à l'appelant (l'écran Disponible l'affichera) |
 | `06-delai-ecoule.png` | Délai de réponse écoulé (horloge locale recalée sur le serveur, ou `OFFER_EXPIRED`) : message de la maquette |
 | `07-course-deja-traitee.png` | `OFFER_ALREADY_ANSWERED` ou `RESOURCE_NOT_FOUND` : « Cette course n'est plus disponible. » |
 | `08-lecture-impossible-sans-reseau.png` | Lecture de la proposition impossible faute de réseau, avec « Actualiser » |
 | `09-course-proposee-texte-130.png` | Course proposée avec le texte à 130 % |
-| `10-course-proposee-sans-reseau-texte-130.png` | Sans réseau avec le texte à 130 % : le corps défile au-dessus des actions, qui restent visibles |
+| `10-course-proposee-sans-reseau-texte-130.png` | Sans réseau avec le texte à 130 % : le corps défile au-dessus des actions, qui restent visibles ; dégradé de 24 dp et chevron au pied du corps disent qu'il y a une suite |
+| `11-acceptation-en-attente-de-confirmation.png` | « Accepter » parti sans réponse (délai dépassé, coupure, 5xx) : texte neutre « Réponse envoyée, en attente de confirmation. », « Vérifier » rejoue avec la même clé, « Refuser » inactif, pas de « délai écoulé » à l'échéance locale |
+| `12-acceptation-en-attente-texte-130.png` | Même état avec le texte à 130 % |
 
 ## Écarts avec la maquette `c_offre`
 
@@ -22,4 +24,5 @@ Issue #358 (L1-DSP-01, partie chauffeur : écran « Course proposée »), ADR 00
 - Pas de prénom du client : `DispatchOffer` ne le sert pas (et jamais de numéro ni d'identifiant, ADR 0019 et 0069).
 - Pas de code promotionnel (L1-PRC-02 reportée).
 - Secondes restantes écrites à droite de la barre, en plus de la barre (la barre seule ne se lit pas).
-- Textes absents du prototype, à relire par le design : lieu sans libellé, chauffeur indisponible, panne du cœur, session expirée, téléphone refusé, course plus disponible, lecture impossible, retour.
+- Montant à quatre chiffres ou texte agrandi : les cartes « Montant dû » et « Paiement » s'empilent.
+- Textes absents du prototype, à relire par le design : acceptation en attente, « Vérifier », requête en cours, lieu sans libellé, chauffeur indisponible, panne du cœur, session expirée, téléphone refusé, course plus disponible, lecture impossible, retour.
