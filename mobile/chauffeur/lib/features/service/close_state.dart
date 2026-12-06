@@ -50,12 +50,20 @@ class CloseState {
     this.summary,
     this.queuedAside = false,
     this.lastReadingKm,
+    this.queuedShiftId,
   });
 
   final ClosePhase phase;
 
   /// Service ouvert que le chauffeur ferme.
   final Shift? shift;
+
+  /// Service dont la fermeture attend dans la file au démarrage, quand le service
+  /// n'a pas pu être relu (hors réseau) : seul son identifiant est connu.
+  final String? queuedShiftId;
+
+  /// Identifiant du service concerné : le service lu, sinon celui de la file.
+  String? get shiftId => shift?.id ?? queuedShiftId;
 
   /// Chiffres saisis, sans espace.
   final String odometerDigits;
@@ -137,6 +145,7 @@ class CloseState {
     ShiftSummary? summary,
     bool? queuedAside,
     int? lastReadingKm,
+    String? queuedShiftId,
   }) => CloseState(
     phase: phase ?? this.phase,
     shift: shift ?? this.shift,
@@ -147,6 +156,7 @@ class CloseState {
     summary: summary ?? this.summary,
     // Tout changement d'écran de la fermeture met fin au « retour au service ».
     lastReadingKm: lastReadingKm ?? this.lastReadingKm,
+    queuedShiftId: queuedShiftId ?? this.queuedShiftId,
     queuedAside: phase != null && phase != ClosePhase.idle ? false : queuedAside ?? this.queuedAside,
   );
 }

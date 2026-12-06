@@ -140,6 +140,14 @@ class ServiceController extends Notifier<ServiceState> {
       // réseau, rien n'est tranché.
       final String? pendingKey = await _pendingOpeningKey() ?? initialKey;
       if (!ref.mounted || _outcomeDuringLoad) return;
+      final String? closeShiftId = queuedCloseShiftId;
+      if (closeShiftId != null) {
+        // Une fermeture attend dans la file alors que le service ne peut pas être
+        // relu : aucune ouverture n'est proposée, l'attente de la fermeture est
+        // affichée et son résultat tardif suivi.
+        await ref.read(closeControllerProvider.notifier).resumeQueuedAtStart(closeShiftId);
+        if (!ref.mounted || _outcomeDuringLoad) return;
+      }
       state = state.copyWith(
         phase: pendingKey != null ? ServicePhase.queued : ServicePhase.offDuty,
         contextUnavailable: true,

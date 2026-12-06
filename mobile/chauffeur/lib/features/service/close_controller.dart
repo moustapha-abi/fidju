@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'close_gateway.dart';
 import 'close_state.dart';
 import 'closed_recap.dart';
+import 'service_controller.dart';
 import 'service_state.dart';
 import 'shift_gateway.dart';
 import 'shift_models.dart';
@@ -90,6 +91,28 @@ class CloseController extends Notifier<CloseState> {
     _showClosed(summary);
   }
 
+  /// Démarrage hors réseau : le service n'a pas pu être relu, mais une fermeture du
+  /// compte courant attend dans la file pour [shiftId]. Affiche l'attente « Fermeture
+  /// enregistrée sur le téléphone » et suit le résultat de cette clé, comme pour une
+  /// fermeture mise en file normalement. Rend vrai si cette attente est affichée ;
+  /// faux si plus rien n'attend (le chauffeur retrouve alors l'accueil).
+  Future<bool> resumeQueuedAtStart(String shiftId) async {
+    if (state.phase == ClosePhase.queued) return true;
+    if (state.phase != ClosePhase.idle || state.queuedAside) return false;
+    String? key;
+    try {
+      key = await _gateway.pendingCloseKey(shiftId);
+    } on Object {
+      // File illisible : rien n'est affirmé.
+      return false;
+    }
+    if (!ref.mounted || state.phase != ClosePhase.idle || state.queuedAside) return false;
+    if (key == null) return false;
+    state = state.copyWith(phase: ClosePhase.queued, queuedShiftId: shiftId, clearFailure: true);
+    _watchQueued(key);
+    return true;
+  }
+
   /// Relit le service quand aucune fermeture n'est en file : si le cœur l'a fermé
   /// (fermeture rejouée pendant le chargement), même chemin que le succès.
   Future<void> _reconcileClosed(Shift shift) async {
@@ -142,7 +165,11 @@ class CloseController extends Notifier<CloseState> {
       ClosePhase.expired,
     };
     if (!cancellable.contains(state.phase)) return;
+    // Sans service lu (fermeture reprise hors réseau), l'accueil ne sait pas si le
+    // service est ouvert : il est relu avant toute proposition d'ouverture.
+    final bool serviceUnknown = state.shift == null;
     state = const CloseState();
+    if (serviceUnknown) unawaited(ref.read(serviceControllerProvider.notifier).reload());
   }
 
   /// « Revenir au service » depuis l'attente : la fermeture reste dans la file du
@@ -241,7 +268,7 @@ class CloseController extends Notifier<CloseState> {
     _queuedKey = idempotencyKey;
     _queuedWatch = idempotencyKey == null
         ? null
-        : _gateway.queuedOutcomes(idempotencyKey, state.shift?.id ?? '').listen(_onQueuedOutcome);
+        : _gateway.queuedOutcomes(idempotencyKey, state.shiftId ?? '').listen(_onQueuedOutcome);
   }
 
   void _stopWatch() {
@@ -286,18 +313,18 @@ class CloseController extends Notifier<CloseState> {
   /// confondue avec elle.
   Future<void> reload() async {
     if (state.phase != ClosePhase.queued && state.phase != ClosePhase.uncertain) return;
-    final Shift? shift = state.shift;
-    if (shift == null) return;
+    final String? shiftId = state.shiftId;
+    if (shiftId == null) return;
     try {
       String? pending;
       try {
-        pending = await _gateway.pendingCloseKey(shift.id);
+        pending = await _gateway.pendingCloseKey(shiftId);
       } on Object {
         // File illisible : sans cette lecture, rien n'est tranché.
         return;
       }
       if (!ref.mounted || !_waiting) return;
-      final ShiftSummary? summary = await _gateway.readSummary(shift.id);
+      final ShiftSummary? summary = await _gateway.readSummary(shiftId);
       if (!ref.mounted || !_waiting || summary == null) return;
       if (summary.closed) {
         _showClosed(summary);
@@ -309,7 +336,14 @@ class CloseController extends Notifier<CloseState> {
         // Ouvert, et plus rien en file (purgée après 72 h hors réseau) : aucun
         // résultat ne viendra. On n'affirme pas qu'elle sera renvoyée.
         _stopWatch();
-        state = state.copyWith(phase: ClosePhase.expired, clearFailure: true);
+        if (state.shift == null) {
+          // Fermeture reprise hors réseau, sans service lu : pas d'écran de reprise
+          // possible, l'accueil relit le service.
+          state = const CloseState();
+          unawaited(ref.read(serviceControllerProvider.notifier).reload());
+        } else {
+          state = state.copyWith(phase: ClosePhase.expired, clearFailure: true);
+        }
       }
     } on Object {
       // Coupure ou refus de la lecture : rien de nouveau, l'attente reste affichée.

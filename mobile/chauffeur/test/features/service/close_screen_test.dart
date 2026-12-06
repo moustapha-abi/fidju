@@ -579,6 +579,62 @@ void main() {
     });
   });
 
+  group('fermeture en file, redémarrage hors réseau (service illisible)', () {
+    Future<void> pumpOffline(WidgetTester tester) async {
+      close
+        ..pendingShiftId = demoShift().id
+        ..pendingKey = 'k-avant';
+      final FakeShiftGateway gateway = FakeShiftGateway()
+        ..loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await pumpService(tester, gateway, close: close, signOut: signOut);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('l’attente de la fermeture est affichée, sans « Prendre mon service »', (tester) async {
+      await pumpOffline(tester);
+
+      expect(find.text(fr.closeQueuedTitle), findsOneWidget);
+      expect(find.text(fr.serviceOfflineBanner), findsOneWidget);
+      expect(button(fr.serviceStart), findsNothing, reason: 'aucune ouverture derrière la fermeture');
+      expect(button(fr.serviceRefresh), findsOneWidget);
+      expect(signOut.calls, 0);
+    });
+
+    testWidgets('au retour du réseau, le cœur accepte : récapitulatif et fin de session', (tester) async {
+      await pumpOffline(tester);
+
+      close.emit('k-avant', ShiftClosed(demoSummary()));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.closeDoneTitle('15:02')), findsOneWidget);
+      expect(signOut.calls, 1);
+    });
+
+    testWidgets('le cœur refuse au renvoi : refus affiché, service ouvert', (tester) async {
+      await pumpOffline(tester);
+
+      close.emit('k-avant', const CloseRefused(CloseFailure.wavePaymentPending));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.closeRefusedReplayTitle), findsOneWidget);
+      expect(find.text(fr.closeFailureWavePaymentPending), findsOneWidget);
+      expect(find.text(fr.closeRefusedStaysOpen), findsOneWidget);
+      expect(button(fr.serviceStart), findsNothing);
+      expect(signOut.calls, 0);
+    });
+
+    testWidgets('« Actualiser » retrouve la fermeture acceptée : récapitulatif', (tester) async {
+      await pumpOffline(tester);
+
+      close.summary = demoSummary();
+      await tester.tap(button(fr.serviceRefresh));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.closeDoneTitle('15:02')), findsOneWidget);
+      expect(signOut.calls, 1);
+    });
+  });
+
   group('app sans base locale (mission 6, #286)', () {
     /// Ni file locale ni client d'API fournis, comme dans main.dart aujourd'hui.
     Future<void> pumpLoadFailed(WidgetTester tester) async {
