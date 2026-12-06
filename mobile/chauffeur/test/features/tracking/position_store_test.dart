@@ -79,6 +79,39 @@ void storeContract(String name, Future<PositionStore> Function() open) {
       expect((await store.oldest('u1'))?.recordedAt.second, 2);
     });
 
+    test('la purge d\'âge détache les survivants d\'un lot entamé, pas les autres lots', () async {
+      for (int i = 1; i <= 5; i++) {
+        await store.add(point(i));
+      }
+      final List<StoredPosition> all = await store.unkeyedForShift('u1', 's1', limit: 10);
+      await store.assignKey(all.take(3).map((StoredPosition p) => p.id!), 'cle-1');
+      await store.assignKey(all.skip(3).map((StoredPosition p) => p.id!), 'cle-2');
+
+      final int removed = await store.removeOlderThan(DateTime.utc(2026, 12, 6, 8, 0, 2));
+
+      expect(removed, 1);
+      expect(await store.keyed('cle-1'), isEmpty, reason: 'les points 2 et 3 sont détachés');
+      expect((await store.keyed('cle-2')).map((StoredPosition p) => p.recordedAt.second), <int>[4, 5]);
+      final List<StoredPosition> freed = await store.unkeyedForShift('u1', 's1', limit: 10);
+      expect(freed.map((StoredPosition p) => p.recordedAt.second), <int>[2, 3]);
+    });
+
+    test('la purge d\'un autre compte détache les survivants d\'un lot entamé', () async {
+      await store.add(point(1, user: 'u2'));
+      await store.add(point(2));
+      await store.add(point(3));
+      final List<StoredPosition> mixed = <StoredPosition>[
+        for (final String user in <String>['u1', 'u2']) ...await store.unkeyedForShift(user, 's1', limit: 10),
+      ];
+      await store.assignKey(mixed.map((StoredPosition p) => p.id!), 'cle-1');
+
+      final int removed = await store.removeNotOwnedBy('u1');
+
+      expect(removed, 1);
+      expect(await store.keyed('cle-1'), isEmpty);
+      expect(await store.unkeyedForShift('u1', 's1', limit: 10), hasLength(2));
+    });
+
     test('la position et l\'heure reviennent telles qu\'enregistrées', () async {
       await store.add(point(7));
 

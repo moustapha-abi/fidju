@@ -173,6 +173,7 @@ void main() {
         const ApiProblem(status: 503): isA<BatchRetry>(),
         const ApiProblem(status: 409, code: 'TABLET_NOT_ASSOCIATED'): isA<BatchRetry>(),
         const ApiProblem(status: 403, code: 'FORBIDDEN'): isA<BatchRetry>(),
+        const ApiProblem(status: 422, code: 'IDEMPOTENCY_KEY_REUSED'): isA<BatchRetry>(),
       };
 
       for (final MapEntry<ApiProblem, Matcher> entry in cases.entries) {
@@ -194,6 +195,15 @@ void main() {
       transport.answer = const ApiProblem(status: 409, code: 'TABLET_NOT_ASSOCIATED');
 
       expect((await submit() as BatchRetry).freshKey, isTrue);
+    });
+
+    test('`422 IDEMPOTENCY_KEY_REUSED` : jamais malformé, points gardés sous une nouvelle clé', () async {
+      transport.answer = const ApiProblem(status: 422, code: 'IDEMPOTENCY_KEY_REUSED');
+
+      final PositionBatchOutcome outcome = await submit();
+
+      expect(outcome, isA<BatchRetry>());
+      expect((outcome as BatchRetry).freshKey, isTrue);
     });
 
     test('coupure ou changement de compte pendant l’envoi : points gardés, même clé', () async {

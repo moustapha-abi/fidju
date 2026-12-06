@@ -33,10 +33,13 @@ abstract interface class PositionStore {
   Future<void> remove(Iterable<int> ids);
 
   /// Supprime les points mesurés avant [cutoff] (âge maximal, ADR 0014, point 7),
-  /// tous chauffeurs. Rend le nombre de points supprimés.
+  /// tous chauffeurs. Rend le nombre de points supprimés. Les points restants d'un lot
+  /// dont au moins un point est supprimé sont détachés : le corps du lot change, il ne
+  /// repart jamais sous la même clé d'idempotence.
   Future<int> removeOlderThan(DateTime cutoff);
 
-  /// Supprime les points qui n'appartiennent pas à [userId] (ADR 0014, point 7).
+  /// Supprime les points qui n'appartiennent pas à [userId] (ADR 0014, point 7). Même
+  /// détachement des points restants d'un lot entamé que [removeOlderThan].
   Future<int> removeNotOwnedBy(String userId);
 
   /// Nombre de points en attente, tous chauffeurs.
@@ -102,16 +105,23 @@ class InMemoryPositionStore implements PositionStore {
   }
 
   @override
-  Future<int> removeOlderThan(DateTime cutoff) async {
-    final int before = _rows.length;
-    _rows.removeWhere((StoredPosition row) => row.recordedAt.isBefore(cutoff));
-    return before - _rows.length;
-  }
+  Future<int> removeOlderThan(DateTime cutoff) async => _purge((StoredPosition row) => row.recordedAt.isBefore(cutoff));
 
   @override
-  Future<int> removeNotOwnedBy(String userId) async {
+  Future<int> removeNotOwnedBy(String userId) async => _purge((StoredPosition row) => row.userId != userId);
+
+  /// Supprime les lignes visées et détache les survivantes des lots entamés.
+  int _purge(bool Function(StoredPosition row) doomed) {
+    final Set<String> touched = <String>{
+      for (final StoredPosition row in _rows)
+        if (doomed(row) && row.batchKey != null) row.batchKey!,
+    };
     final int before = _rows.length;
-    _rows.removeWhere((StoredPosition row) => row.userId != userId);
+    _rows.removeWhere(doomed);
+    for (int i = 0; i < _rows.length; i++) {
+      final StoredPosition row = _rows[i];
+      if (touched.contains(row.batchKey)) _rows[i] = _copy(row, id: row.id, batchKey: null);
+    }
     return before - _rows.length;
   }
 
@@ -245,16 +255,23 @@ class DriftPositionStore implements PositionStore {
   }
 
   @override
-  Future<int> removeOlderThan(DateTime cutoff) => _db.customUpdate(
-    'DELETE FROM tracking_positions WHERE recorded_at_ms < ?',
-    variables: <Variable<Object>>[Variable.withInt(cutoff.toUtc().millisecondsSinceEpoch)],
-  );
+  Future<int> removeOlderThan(DateTime cutoff) =>
+      _purge('recorded_at_ms < ?', <Variable<Object>>[Variable.withInt(cutoff.toUtc().millisecondsSinceEpoch)]);
 
   @override
-  Future<int> removeNotOwnedBy(String userId) => _db.customUpdate(
-    'DELETE FROM tracking_positions WHERE user_id <> ?',
-    variables: <Variable<Object>>[Variable.withString(userId)],
-  );
+  Future<int> removeNotOwnedBy(String userId) =>
+      _purge('user_id <> ?', <Variable<Object>>[Variable.withString(userId)]);
+
+  /// Détache les points qui survivent d'un lot entamé, puis supprime les points visés par
+  /// [condition] ; le tout dans une transaction.
+  Future<int> _purge(String condition, List<Variable<Object>> variables) => _db.transaction(() async {
+    await _db.customUpdate(
+      'UPDATE tracking_positions SET batch_key = NULL WHERE batch_key IS NOT NULL AND batch_key IN '
+      '(SELECT batch_key FROM tracking_positions WHERE batch_key IS NOT NULL AND $condition)',
+      variables: variables,
+    );
+    return _db.customUpdate('DELETE FROM tracking_positions WHERE $condition', variables: variables);
+  });
 
   @override
   Future<int> count() async {

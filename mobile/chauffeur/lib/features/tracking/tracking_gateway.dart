@@ -98,6 +98,8 @@ class ProviderTrackingTransport implements TrackingTransport {
 /// - `403 TABLET_REVOKED` et `TABLET_IDENTITY_REQUIRED` : [BatchRevoked] ;
 /// - `404` : [BatchNotFound] ; `401` : [BatchAuthRequired] ;
 /// - `409 TABLET_NOT_ASSOCIATED` (refus mémorisé avec la clé) : [BatchRetry] sous une nouvelle clé ;
+/// - `422 IDEMPOTENCY_KEY_REUSED` (clé déjà vue avec un autre corps) : [BatchRetry] sous une
+///   nouvelle clé, les points ne sont jamais supprimés ;
 /// - 5xx, 429, coupure, attente : [BatchRetry] sous la même clé ;
 /// - autres `400` et `422` : [BatchMalformed].
 class ApiTrackingGateway implements TrackingGateway {
@@ -164,6 +166,7 @@ class ApiTrackingGateway implements TrackingGateway {
       case 'TABLET_IDENTITY_REQUIRED':
         return const BatchRevoked();
       case 'TABLET_NOT_ASSOCIATED':
+      case 'IDEMPOTENCY_KEY_REUSED':
         return const BatchRetry(freshKey: true);
     }
     switch (problem.kind) {

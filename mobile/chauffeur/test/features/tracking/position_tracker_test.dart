@@ -434,6 +434,44 @@ void main() {
     });
   });
 
+  group('purge d\'un lot déjà tenté', () {
+    test('purge d\'âge partielle : les survivants repartent sous une nouvelle clé, sans être supprimés', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      h.gateway.script.add(const BatchRetry());
+      await h.addPoint(0);
+      await h.addPoint(60);
+      await h.addPoint(61);
+      await h.advance(Duration.zero);
+      final Submitted first = h.gateway.submitted.single;
+      expect(first.size, 3);
+
+      // Le premier point dépasse l'âge maximal ; les deux autres restent valides.
+      await h.advance(TrackerHarness.maxAge - const Duration(seconds: 30));
+
+      expect(h.gateway.submitted, hasLength(2));
+      final Submitted second = h.gateway.submitted[1];
+      expect(second.key, isNot(first.key));
+      expect(second.times, first.times.skip(1).toList());
+      expect(h.memory.rows, isEmpty);
+    });
+
+    test('`422 IDEMPOTENCY_KEY_REUSED` : points gardés, nouvelle clé', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      h.gateway.script.add(const BatchRetry(freshKey: true));
+      await h.addPoint(0);
+      await h.addPoint(1);
+
+      await h.advance(Duration.zero);
+      expect(h.memory.rows, hasLength(2));
+      await h.advance(const Duration(seconds: 10));
+
+      expect(h.gateway.submitted, hasLength(2));
+      expect(h.gateway.submitted[1].key, isNot(h.gateway.submitted[0].key));
+      expect(h.gateway.submitted[1].times, h.gateway.submitted[0].times);
+      expect(h.memory.rows, isEmpty);
+    });
+  });
+
   group('cadences à jour sans réinstallation', () {
     test('les cadences d\'une réponse d\'envoi s\'appliquent aussitôt', () async {
       final TrackerHarness h = TrackerHarness();
