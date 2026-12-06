@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../offer/offer_format.dart';
 import '../offer/offer_models.dart' show OfferPaymentMethod;
+import '../ride/ride_controller.dart';
 import '../ride/ride_models.dart';
+import '../ride/ride_state.dart';
 import '../ride/widgets/offline_strip.dart';
 import '../ride/widgets/ride_button.dart';
 import '../ride/widgets/ride_scaffold.dart';
@@ -65,6 +67,16 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
     final CashController controller = ref.read(cashControllerProvider.notifier);
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextTheme theme = FidjuTypography.of(context);
+
+    // Le paiement Wave arrive pendant que l'encaissement est ouvert : l'écran de la
+    // course relit la course et la voit `PAYEE`. Sans rien d'envoyé, la demande d'espèces
+    // se retire (un seul paiement, pas de double encaissement physique).
+    ref.listen<DriverRide?>(rideControllerProvider.select((RideState s) => s.ride), (
+      DriverRide? previous,
+      DriverRide? next,
+    ) {
+      if (next != null && next.status == RideStatus.paid) controller.ridePaidElsewhere(next);
+    });
 
     Widget scaffold({required Widget body, List<Widget> actions = const <Widget>[]}) => RideScaffold(
       banner: state.offline ? RideOfflineStrip(message: l10n.rideOfflineBanner) : null,

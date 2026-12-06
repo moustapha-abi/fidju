@@ -130,6 +130,54 @@ void main() {
       expect(cash.recorded, hasLength(1));
     });
 
+    testWidgets('Wave payé pendant l’encaissement : la demande d’espèces se retire, la relecture a continué', (tester) async {
+      final FakeRideGateway rides = waitingGateway();
+      final FakeCashGateway cash = FakeCashGateway();
+      await pumpFromRide(tester, rides, cash);
+      await openCash(tester, fr.rideCollectCash);
+      final String confirm = fr.cashConfirm(fr.offerAmountValue(formatXof(500)));
+      expect(button(confirm), findsOneWidget);
+      final int loads = rides.loaded.length;
+
+      // Le passager paie avec Wave pendant que l'encaissement est ouvert.
+      rides.ride = wavePaid();
+      await tester.pump(interval);
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(rides.loaded.length, greaterThan(loads));
+      expect(find.byType(CashPaymentScreen), findsOneWidget);
+      expect(find.text(fr.cashPaidAlreadyText), findsOneWidget);
+      expect(button(confirm), findsNothing);
+      expect(button(fr.cashAvailable), findsOneWidget);
+      expect(find.textContaining('différent'), findsNothing);
+      expect(cash.recorded, isEmpty);
+
+      // « Je suis disponible » ferme l'encaissement.
+      await tester.tap(button(fr.cashAvailable));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(CashPaymentScreen), findsNothing);
+    });
+
+    testWidgets('Wave payé alors que l’encaissement est déjà en file : l’attente en file reste, rien n’est renvoyé', (tester) async {
+      final FakeRideGateway rides = waitingGateway();
+      final FakeCashGateway cash = FakeCashGateway()
+        ..answer = ((String rideId, int amountXof) => const CashQueued('k1'));
+      await pumpFromRide(tester, rides, cash);
+      await openCash(tester, fr.rideCollectCash);
+      await tester.tap(button(fr.cashConfirm(fr.offerAmountValue(formatXof(500)))));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text(fr.cashQueuedTitle), findsOneWidget);
+
+      rides.ride = wavePaid();
+      await tester.pump(interval);
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text(fr.cashQueuedTitle), findsOneWidget);
+      expect(cash.recorded, hasLength(1));
+    });
+
     testWidgets('sans réseau : l’attente reste, la carte dit que Wave ne peut pas confirmer, l’encaissement reste possible', (tester) async {
       final FakeRideGateway gateway = waitingGateway();
       await pumpRide(tester, gateway, settle: false, waveInterval: interval);

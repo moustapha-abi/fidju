@@ -36,6 +36,10 @@ class CashController extends Notifier<CashState> {
   /// est ignorée.
   int _generation = 0;
 
+  /// Course vue `PAYEE` par l'écran de la course pendant que [open] lit encore la file
+  /// du téléphone : [open] l'applique au lieu de la course `TERMINEE` reçue.
+  DriverRide? _paidElsewhere;
+
   @override
   CashState build() {
     ref.watch(cashGatewayProvider);
@@ -95,6 +99,7 @@ class CashController extends Notifier<CashState> {
   Future<void> open(DriverRide ride) async {
     final int generation = ++_generation;
     _stopWatching();
+    _paidElsewhere = null;
     state = CashState(ride: ride);
     String? key;
     try {
@@ -111,7 +116,31 @@ class CashController extends Notifier<CashState> {
       _watch(key);
       return;
     }
-    _settle(ride);
+    final DriverRide? paid = _paidElsewhere;
+    _settle(paid ?? ride);
+  }
+
+  /// L'écran de la course a vu la course `PAYEE` (paiement Wave arrivé) pendant que
+  /// l'encaissement est ouvert : tant que ce téléphone n'a rien envoyé ni mis en file,
+  /// la demande d'espèces se retire et l'écran dit que la course est déjà payée, sans
+  /// mode ni montant affirmés. Un encaissement envoyé, en file, incertain, refusé ou
+  /// expiré garde son flux : le cœur répond `PAYMENT_ALREADY_COMPLETED` au besoin.
+  void ridePaidElsewhere(DriverRide paid) {
+    if (!ref.mounted || paid.status != RideStatus.paid) return;
+    if (paid.id != state.ride?.id) return;
+    switch (state.phase) {
+      case CashPhase.loading:
+        _paidElsewhere = paid;
+      case CashPhase.ready || CashPhase.notCollectable:
+        _settle(paid);
+      case CashPhase.sending ||
+          CashPhase.queued ||
+          CashPhase.uncertain ||
+          CashPhase.refused ||
+          CashPhase.expired ||
+          CashPhase.paid:
+        break;
+    }
   }
 
   /// La course lue, sans encaissement en attente : l'écran suit son statut.
