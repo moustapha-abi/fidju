@@ -91,10 +91,14 @@ class StoredPosition {
   @override
   String toString() => 'StoredPosition(…)';
 
-  /// Point du contrat (`PositionPoint`).
+  /// Point du contrat (`PositionPoint`). `source` est facultatif au contrat (toujours `TABLET` sur
+  /// `submitPositions`), mais le cœur livré rejette encore un point sans source (`INVALID_POINT`) :
+  /// la valeur `TABLET`, admise par le contrat, est donc envoyée. Aucune autre donnée (ni vitesse, ni
+  /// cap, ni précision, ni véhicule).
   Map<String, Object> toJson() => <String, Object>{
     'recordedAt': recordedAt.toUtc().toIso8601String(),
     'point': <String, Object>{'lat': latitude, 'lng': longitude},
+    'source': 'TABLET',
   };
 }
 

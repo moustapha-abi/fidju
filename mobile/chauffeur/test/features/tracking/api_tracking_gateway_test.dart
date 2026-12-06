@@ -105,7 +105,7 @@ void main() {
   });
 
   group('envoi', () {
-    test('corps du contrat : service, heure UTC et point, sans source ni véhicule', () async {
+    test('corps du contrat : service, heure UTC, point et source `TABLET`, sans véhicule', () async {
       transport.answer = ok(<String, Object?>{'acceptedCount': 1, 'offDutyCount': 0, 'duplicateCount': 0, 'rejected': <Object?>[]});
 
       await submit();
@@ -118,6 +118,7 @@ void main() {
           <String, Object>{
             'recordedAt': '2026-12-06T08:00:05.120Z',
             'point': <String, Object>{'lat': 12.5681, 'lng': -16.2733},
+            'source': 'TABLET',
           },
         ],
       });
