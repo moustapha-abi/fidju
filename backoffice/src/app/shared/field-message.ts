@@ -14,7 +14,7 @@ import { validationMessage } from './form-helpers';
   imports: [TranslatePipe],
   template: `
     @if (serverKey()) {
-      <p class="field-error" [id]="messageId()">{{ serverKey() | translate }}</p>
+      <p class="field-error" [id]="messageId()">{{ serverKey() | translate: serverParams() }}</p>
     } @else if (message(); as current) {
       <p class="field-error" [id]="messageId()">{{ current.key | translate: current.params }}</p>
     }
@@ -25,6 +25,8 @@ export class FieldMessage {
   readonly control = input.required<AbstractControl>();
   readonly messageId = input.required<string>();
   readonly serverKey = input<string | null>(null);
+  /** Valeurs insérées dans le texte du refus du serveur (`{{date}}`, par exemple). */
+  readonly serverParams = input<Record<string, string> | undefined>(undefined);
 
   private readonly changes = signal(0);
 

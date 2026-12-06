@@ -15,6 +15,7 @@ import { ApiError, toApiError } from '../../api/problem';
 import { AuthService } from '../../auth/auth.service';
 import { BusyButton } from '../../shared/busy-button';
 import { dakarDateTimeUtc } from '../../shared/dakar-time';
+import { dateBeforeCreationRefusal, RefusalText } from '../../shared/date-refusal';
 import { ErrorAlert } from '../../shared/error-alert';
 import { FieldMessage } from '../../shared/field-message';
 import { dateTimeValidator, integerValidator, maxInteger } from '../../shared/form-helpers';
@@ -106,6 +107,13 @@ export class OdometerReadingForm {
   /** Le refus porte sur le kilométrage : le message s'affiche sous le champ. */
   protected odometerRefused(): boolean {
     return this.error()?.code === 'ODOMETER_INVALID';
+  }
+
+  /** Le refus porte sur la date du relevé (antérieure à la création du véhicule) : message sous la date. */
+  protected dateRefusal(): RefusalText | null {
+    return this.error()?.code === 'ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION'
+      ? dateBeforeCreationRefusal(this.vehicle().createdAt)
+      : null;
   }
 
   protected reconnect(): void {

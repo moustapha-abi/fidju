@@ -124,6 +124,8 @@
     "outsideServiceArea": "Le départ ou la destination est hors de la zone de service. Placez les deux lieux dans la zone, puis réessayez.",
     "estimateExpired": "Le tarif affiché n'est plus valable (délai dépassé ou tarif modifié). Affichez à nouveau le tarif, annoncez-le au client, puis créez la course.",
     "odometerInvalid": "Ce kilométrage est inférieur au dernier relevé du véhicule. Vérifiez le compteur, puis corrigez la saisie.",
+    "odometerRecordedBeforeVehicleCreation": "Cette date est antérieure à l'enregistrement du véhicule dans FIDJU.",
+    "odometerRecordedBeforeVehicleCreationFrom": "Cette date est antérieure à l'enregistrement du véhicule dans FIDJU. Choisissez une date à partir du {{date}}.",
     "odometerReadingAlreadyInvalidated": "Ce relevé de kilométrage a déjà été invalidé par une correction.",
     "maintenancePlanNotApplicable": "Ce plan ne s'applique plus à cet entretien\u00a0: il est désactivé, déjà réalisé ou d'un autre véhicule. Choisissez un autre plan ou aucun.",
     "rideNotCancellable": "Cette course ne peut plus être annulée\u00a0: elle a déjà été prise en charge, terminée ou annulée. Son statut à jour est affiché ci-dessus.",

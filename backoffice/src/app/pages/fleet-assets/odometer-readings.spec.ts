@@ -720,6 +720,31 @@ describe('Relevés de kilométrage', () => {
       await settle();
     });
 
+    it('signale sous la date une date antérieure à la création du véhicule (422), pas sous le kilométrage', async () => {
+      await openRecord();
+      await type('#odometer-record-km', '12500');
+      await type('#odometer-record-at', '2026-10-01T09:15');
+      drawer().querySelector('form')?.dispatchEvent(new Event('submit'));
+      await settle();
+      expectRecord().flush(problem(422, 'ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION'), {
+        status: 422,
+        statusText: 'Unprocessable Entity',
+      });
+      await settle();
+
+      expect(el('#odometer-record-at', drawer()).getAttribute('aria-invalid')).toBe('true');
+      expect(text(el('#odometer-record-at-error', drawer()))).toBe(
+        'Cette date est antérieure à l’enregistrement du véhicule dans FIDJU. Choisissez une date à partir du 20/10/2026 · 08:00.'.replace(
+          '’',
+          "'",
+        ),
+      );
+      expect(el('#odometer-record-km', drawer()).getAttribute('aria-invalid')).not.toBe('true');
+      expect(drawer().querySelector('#odometer-record-km-error')).toBeNull();
+      expect(drawer().querySelector('[data-fj-error-alert]')).toBeNull();
+      expect(staleVehicles).toBe(0);
+    });
+
     it('enregistre le relevé avec sa note et son heure de Dakar, puis relit la liste', async () => {
       await openRecord(['FLEET_MANAGER']);
       await type('#odometer-record-km', '12500');

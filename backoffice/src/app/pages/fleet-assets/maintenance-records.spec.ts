@@ -708,6 +708,30 @@ describe('Entretiens réalisés', () => {
       expectFleetPlans().flush({ items: [P1, P2], nextCursor: null });
     });
 
+    it('signale sous la date une date antérieure à la création du véhicule (422), pas sous le kilométrage', async () => {
+      await fillForV1();
+      await submit();
+      expectCreate().flush(problem(422, 'ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION'), {
+        status: 422,
+        statusText: 'Unprocessable Entity',
+      });
+      await settle();
+
+      const performedAt = drawer().querySelector('#record-performed-at') as HTMLInputElement;
+      expect(performedAt.getAttribute('aria-invalid')).toBe('true');
+      expect(text(drawer().querySelector('#record-performed-at-error'))).toBe(
+        'Cette date est antérieure à l’enregistrement du véhicule dans FIDJU. Choisissez une date à partir du 20/10/2026 · 08:00.'.replace(
+          '’',
+          "'",
+        ),
+      );
+      const odometer = drawer().querySelector('#record-odometer') as HTMLInputElement;
+      expect(odometer.getAttribute('aria-invalid')).not.toBe('true');
+      expect(drawer().querySelector('#record-odometer-error')).toBeNull();
+      expect(drawer().querySelector('[data-fj-error-alert]')).toBeNull();
+      expect(staleVehicles).toBe(0);
+    });
+
     it('signale sous le champ un plan qui ne s’applique plus (409) et relit les plans', async () => {
       await fillForV1();
       type('#record-plan', 'p1');

@@ -26,6 +26,7 @@ import { IdempotencyKey } from '../../api/idempotency';
 import { ApiError, toApiError } from '../../api/problem';
 import { BusyButton } from '../../shared/busy-button';
 import { dakarDateTimeUtc } from '../../shared/dakar-time';
+import { dateBeforeCreationRefusal, RefusalText } from '../../shared/date-refusal';
 import { ErrorAlert } from '../../shared/error-alert';
 import { FieldMessage } from '../../shared/field-message';
 import {
@@ -167,6 +168,13 @@ export class MaintenanceRecordForm implements OnInit {
   /** Le refus porte sur le kilométrage : le message s'affiche sous le champ. */
   protected odometerRefused(): boolean {
     return this.error()?.code === 'ODOMETER_INVALID';
+  }
+
+  /** Le refus porte sur la date (antérieure à la création du véhicule) : message sous la date. */
+  protected dateRefusal(): RefusalText | null {
+    return this.error()?.code === 'ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION'
+      ? dateBeforeCreationRefusal(this.selectedVehicle()?.createdAt)
+      : null;
   }
 
   /** Le refus porte sur le plan choisi : le message s'affiche sous le champ. */
