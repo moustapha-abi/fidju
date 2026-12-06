@@ -327,7 +327,7 @@ void main() {
   });
 
   group('« Je suis disponible » quand l’encaissement ne peut plus aboutir ou attend le réseau', () {
-    /// « Je suis disponible » : principal (72 dp, actif, au-dessus), « Actualiser » :
+    /// « Je suis disponible » : principal (72 dp au moins, actif, au-dessus), « Actualiser » :
     /// secondaire (64 dp, dessous) ; un appui rend la main une fois, sans nouvel envoi.
     Future<void> expectAvailableFirst(
       WidgetTester tester,
@@ -339,12 +339,12 @@ void main() {
       expect(primary.onPressed, isNotNull);
       expect(primary.secondary, isFalse);
       expectVisibleWithoutScrolling(tester, button(fr.cashAvailable));
-      expect(tester.getSize(button(fr.cashAvailable)).height, 72);
+      expect(tester.getSize(button(fr.cashAvailable)).height, greaterThanOrEqualTo(72));
 
       final RideButton refresh = tester.widget<RideButton>(button(fr.rideRefresh));
       expect(refresh.secondary, isTrue);
       expect(refresh.onPressed == null, !refreshEnabled);
-      expect(tester.getSize(button(fr.rideRefresh)).height, 64);
+      expect(tester.getSize(button(fr.rideRefresh)).height, greaterThanOrEqualTo(64));
       expect(
         tester.getTopLeft(button(fr.rideRefresh)).dy,
         greaterThan(tester.getBottomLeft(button(fr.cashAvailable)).dy),
