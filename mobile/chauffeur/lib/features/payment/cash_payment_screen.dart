@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../offer/offer_format.dart';
 import '../offer/offer_models.dart' show OfferPaymentMethod;
+import '../queue/queue_screen.dart';
 import '../ride/ride_controller.dart';
 import '../ride/ride_models.dart';
 import '../ride/ride_state.dart';
@@ -79,7 +80,13 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
     });
 
     Widget scaffold({required Widget body, List<Widget> actions = const <Widget>[]}) => RideScaffold(
-      banner: state.offline ? RideOfflineStrip(message: l10n.rideOfflineBanner) : null,
+      banner: state.offline
+          ? RideOfflineStrip(
+              message: l10n.rideOfflineBanner,
+              onSee: () => unawaited(openQueueScreen(context, fromRide: true)),
+              seeLabel: l10n.queueSee,
+            )
+          : null,
       body: body,
       actions: actions,
     );

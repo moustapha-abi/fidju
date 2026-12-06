@@ -340,6 +340,15 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 - **Réglages** : `DriverAuthConfig.fromEnvironment()` lit `FIDJU_DRIVER_KEYCLOAK_ORIGIN`, `FIDJU_DRIVER_CLIENT_ID` et `FIDJU_DRIVER_REDIRECT_URI` une fois, dans `main()`.
 - **Non affiché** : la ligne tricycle et téléphone de la maquette (aucune route du contrat ni réglage ne la fournit avant la connexion).
 
+## Actions en attente d'envoi (`mobile/chauffeur/lib/features/queue/`, L1-MOB, proposition 34 du design)
+
+- **Entrée** : le bandeau « Hors réseau » est touchable (« Voir ») sur les écrans de service, de fermeture, de course, de course hélée et d'encaissement. `openQueueScreen(context, fromRide:)` pose l'écran par-dessus l'origine ; « Revenir au service » ou « Revenir à la course » (`fromRide`) le ferme. Le bandeau de l'alerte reste informatif.
+- **Lecture de la file** : `OutboxRepository.pendingActions()` et `watchPendingActions()` (`fidju_shared`) rendent les actions du compte courant, isolées exclues, en lecture seule (`OutboxPendingAction` : clé, méthode, chemin, heure de mise en file, corps décodé). Rien ne se supprime depuis l'écran.
+- **États d'une ligne** : « En attente » (encore dans la file), « Envoyée » (résultat `Sent` de la file), « Refusée » (résultat `Rejected`). Une ligne qui sort de la file sans résultat n'est jamais dite envoyée. Le sort d'une action refusée n'est pas affirmé (question ouverte de la proposition 34).
+- **Repère** : seul le montant d'un encaissement est lisible dans la file (`amountXof`). Le contrat ne donne pas de code de course lisible : les autres actions n'affichent que leur type et leur heure.
+- **Heure** : heure de mise en file (`createdAt`), affichée en heure de Dakar.
+- **Captures** : `test/features/queue/queue_captures_test.dart`, dossier `docs/design/captures/2026-12-06-chauffeur-file-attente-envoi/`, produites par l'action `captures-tests` du workflow `mobile-outillage.yml`.
+
 ## Traductions
 
 - Français seul (ADR 0057) : un seul fichier ARB dans `lib/l10n/` de chaque app, `app_fr.arb` (modèle). Configuration dans `l10n.yaml`. Aucun fichier `wo`, aucune bascule de langue.

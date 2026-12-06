@@ -8,6 +8,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../hailed/hailed_controller.dart';
 import '../hailed/hailed_screen.dart';
 import '../hailed/hailed_state.dart';
+import '../queue/queue_screen.dart';
 import 'close_controller.dart';
 import 'close_gateway.dart';
 import 'close_screen.dart';
@@ -62,7 +63,13 @@ class ServiceScreen extends ConsumerWidget {
       body: body,
       actions: actions,
       dark: dark,
-      banner: offlineBanner ? OfflineStrip(message: l10n.serviceOfflineBanner) : null,
+      banner: offlineBanner
+          ? OfflineStrip(
+              message: l10n.serviceOfflineBanner,
+              onSee: () => unawaited(openQueueScreen(context)),
+              seeLabel: l10n.queueSee,
+            )
+          : null,
     );
 
     final Widget screen = switch (state.phase) {

@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import '../api/api_operation.dart';
 import '../api/idempotency_key.dart';
 import 'outbox_database.dart';
+import 'outbox_pending_action.dart';
 import 'outbox_processor.dart';
 import 'outbox_store.dart';
 import 'outbox_types.dart';
@@ -39,6 +40,29 @@ class OutboxRepository {
   Future<int> pendingCount() => _store.pendingCount();
 
   Stream<int> watchPendingCount() => _store.watchPendingCount();
+
+  /// Actions en attente de l'utilisateur courant, dans l'ordre de création, isolées
+  /// et actions d'un autre compte exclues ; vide sans session. Sert à l'écran
+  /// « En attente d'envoi » : lecture seule, rien n'est supprimé ni modifié.
+  Future<List<OutboxPendingAction>> pendingActions() async {
+    final String? userId = await _users.currentUserId();
+    if (userId == null) return <OutboxPendingAction>[];
+    return (await _store.pendingFor(userId)).map(OutboxPendingAction.fromEntry).toList();
+  }
+
+  /// Comme [pendingActions], relu à chaque changement de la file (premier envoi
+  /// de la liste aussitôt à l'abonnement).
+  Stream<List<OutboxPendingAction>> watchPendingActions() async* {
+    await for (final List<OutboxEntry> entries in _store.watchNotIsolated()) {
+      final String? userId = await _users.currentUserId();
+      yield userId == null
+          ? <OutboxPendingAction>[]
+          : entries
+                .where((OutboxEntry e) => e.userId == userId)
+                .map(OutboxPendingAction.fromEntry)
+                .toList();
+    }
+  }
 
   /// Clé d'idempotence de la plus ancienne action en attente de [operation]
   /// (même méthode et même chemin) pour l'utilisateur courant, `null` s'il n'y

@@ -22,6 +22,16 @@ class OutboxStore {
             ]))
           .get();
 
+  /// Actions non isolées, dans l'ordre de création, relues à chaque changement de
+  /// la table (tous comptes : le filtre par compte est fait par `OutboxRepository`).
+  Stream<List<OutboxEntry>> watchNotIsolated() =>
+      (_db.select(_table)
+            ..where(($OutboxActionsTable t) => t.isolated.equals(false))
+            ..orderBy(<OrderingTerm Function($OutboxActionsTable)>[
+              ($OutboxActionsTable t) => OrderingTerm.asc(t.id),
+            ]))
+          .watch();
+
   /// Toutes les lignes, isolées comprises (diagnostic et tests).
   Future<List<OutboxEntry>> all() =>
       (_db.select(_table)..orderBy(<OrderingTerm Function($OutboxActionsTable)>[
