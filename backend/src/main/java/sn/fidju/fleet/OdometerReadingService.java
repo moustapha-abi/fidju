@@ -92,6 +92,20 @@ public class OdometerReadingService {
         this.businessZone = businessZone;
     }
 
+    // ---------------------------------------------------------------- lecture
+
+    /**
+     * Kilométrage du dernier relevé valide du véhicule ({@link OdometerLedger}) ; vide si le véhicule n'a aucun relevé
+     * {@code VALID} (jamais relevé, ou relevés tous invalidés). Lecture seule : ni verrou du véhicule, ni écriture. Le
+     * kilométrage de départ saisi à la création du véhicule n'est pas un relevé.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Long> lastValidReadingKm(UUID vehicleId) {
+        return readings.findLatestValid(vehicleId, PageRequest.of(0, 1)).stream()
+                .findFirst()
+                .map(OdometerReadingEntity::odometerKm);
+    }
+
     // ---------------------------------------------------------------- back-office
 
     /**
