@@ -120,9 +120,13 @@ class OrderController extends Notifier<OrderState> {
       AsyncValue<SessionState>? previous,
       AsyncValue<SessionState> next,
     ) {
-      if (state.phase == OrderPhase.awaitingLogin && next.value is SessionSignedIn) {
+      final SessionState? session = next.value;
+      if (state.phase == OrderPhase.awaitingLogin && session is SessionSignedIn) {
         unawaited(resume());
       }
+      // Session fermée : la course suivie est celle d'un compte qui n'est plus
+      // connecté, elle n'est plus gardée (donnée personnelle).
+      if (session != null && session is! SessionSignedIn) _discardRide();
     });
     return const OrderState();
   }
@@ -175,6 +179,19 @@ class OrderController extends Notifier<OrderState> {
     if (!ref.mounted || ride == null || state.phase != OrderPhase.idle) return false;
     state = OrderState(phase: OrderPhase.placed, ride: ride);
     return true;
+  }
+
+  /// Oublie la course suivie, sans toucher à une commande en attente de connexion.
+  void _discardRide() {
+    if (state.ride != null) state = const OrderState();
+  }
+
+  /// Après une reconnexion ou un changement de compte : écarte la course de
+  /// l'ancienne session (sans effet sur une commande en cours) puis retrouve la
+  /// course ouverte du compte connecté. Vrai si une course a été retrouvée.
+  Future<bool> reopenOpenRide() async {
+    if (state.ride != null) state = const OrderState();
+    return recoverOpenRide();
   }
 
   /// Lit la course à reprendre ; toute erreur donne `null` (aucune course reprise).

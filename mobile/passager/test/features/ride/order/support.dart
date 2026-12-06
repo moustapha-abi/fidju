@@ -223,11 +223,11 @@ class FakeSession extends SessionController {
 
   /// Ouvre une session (comme la connexion le ferait) : de nouveaux jetons, donc
   /// une nouvelle échéance, même si une session était déjà ouverte.
-  void openSession() {
+  void openSession({String userId = 'u-1'}) {
     _openings++;
     state = AsyncData<SessionState>(
       SessionSignedIn(
-        userId: 'u-1',
+        userId: userId,
         accessTokenExpiresAt: DateTime.utc(2026, 12, 1, 12).add(Duration(minutes: _openings)),
       ),
     );

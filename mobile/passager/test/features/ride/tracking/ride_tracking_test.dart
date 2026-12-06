@@ -12,7 +12,7 @@ import 'package:passager/features/ride/tracking/ride_tracking.dart';
 import 'package:passager/features/ride/tracking/tracked_ride.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
-import '../order/support.dart' show FakeSession, pumpFrames, rideId;
+import '../order/support.dart' show FakeSession, listedRide, pumpFrames, rideId, ridePage;
 import '../price/support.dart';
 import 'support.dart';
 
@@ -698,7 +698,7 @@ void main() {
       expect(find.text(fr.trackingNoRide), findsOneWidget);
     });
 
-    testWidgets('session expirée puis reconnexion : le suivi repart et relit la course', (
+    testWidgets('session expirée puis reconnexion, même compte : sa course est reprise', (
       WidgetTester tester,
     ) async {
       final TrackingBackend backend = TrackingBackend()
@@ -706,7 +706,8 @@ void main() {
           problem(401),
           problem(401),
           trackedRideJson(driver: driverJson(), vehicle: vehicleJson()),
-        ]);
+        ])
+        ..listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: 'ACCEPTEE')]));
       final ProviderContainer container = await pumpTracking(tester, backend: backend);
       expect(find.text(fr.trackingSessionExpired), findsOneWidget);
       expect(backend.rideCalls, hasLength(2));
@@ -714,12 +715,114 @@ void main() {
       (container.read(sessionControllerProvider.notifier) as FakeSession).openSession();
       await pumpFrames(tester);
 
+      expect(backend.listCalls, hasLength(1));
       expect(backend.rideCalls, hasLength(3));
       expect(container.read(rideTrackingProvider).issue, isNull);
       expect(container.read(rideTrackingProvider).ride, isNotNull);
       expect(find.text(fr.trackingSessionExpired), findsNothing);
       expect(find.text(fr.trackingAcceptedTitle), findsOneWidget);
       expect(find.text('Modou'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('reconnexion avec un autre compte : sa course, jamais celle de l\'ancien', (
+      WidgetTester tester,
+    ) async {
+      const String otherRideId = 'c0ffee00-9999-4222-8333-444455556666';
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.addAll(<Object>[
+          trackedRideJson(
+            driver: driverJson(firstName: 'Modou'),
+            vehicle: vehicleJson(plate: 'ZG-1111-A'),
+          ),
+          trackedRideJson(
+            id: otherRideId,
+            driver: driverJson(firstName: 'Awa'),
+            vehicle: vehicleJson(plate: 'ZG-2222-B'),
+          ),
+        ])
+        ..listScript.add(
+          ridePage(<Map<String, Object?>>[
+            <String, Object?>{...listedRide(status: 'ACCEPTEE'), 'id': otherRideId},
+          ]),
+        );
+      final ProviderContainer container = await pumpTracking(tester, backend: backend);
+      expect(find.text('Modou'), findsOneWidget);
+      expect(find.text('ZG-1111-A'), findsOneWidget);
+
+      final FakeSession session = container.read(sessionControllerProvider.notifier) as FakeSession;
+      await session.endBecause(SessionEndReason.unauthorized);
+      session.openSession(userId: 'u-2');
+      // Image par image : l'ancien prénom et l'ancienne plaque n'apparaissent plus.
+      for (int frame = 0; frame < 30; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(find.text('Modou'), findsNothing, reason: 'image $frame');
+        expect(find.text('ZG-1111-A'), findsNothing, reason: 'image $frame');
+      }
+
+      expect(backend.listCalls, hasLength(1));
+      expect(container.read(rideTrackingProvider).ride?.id, otherRideId);
+      expect(find.text('Awa'), findsOneWidget);
+      expect(find.text('ZG-2222-B'), findsOneWidget);
+      expect(find.text(fr.trackingSessionExpired), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('connexion directe d\'un autre compte : aucune image avec l\'ancienne course', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.add(
+          trackedRideJson(
+            driver: driverJson(firstName: 'Modou'),
+            vehicle: vehicleJson(plate: 'ZG-1111-A'),
+          ),
+        )
+        ..listScript.add(ridePage(const <Map<String, Object?>>[]));
+      final ProviderContainer container = await pumpTracking(tester, backend: backend);
+      expect(find.text('Modou'), findsOneWidget);
+
+      (container.read(sessionControllerProvider.notifier) as FakeSession).openSession(
+        userId: 'u-2',
+      );
+      for (int frame = 0; frame < 30; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(find.text('Modou'), findsNothing, reason: 'image $frame');
+        expect(find.text('ZG-1111-A'), findsNothing, reason: 'image $frame');
+      }
+      expect(find.text(fr.trackingNoRide), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('reconnexion avec un autre compte sans course : « Aucune course en cours »', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.addAll(<Object>[
+          problem(401),
+          problem(401),
+          trackedRideJson(driver: driverJson(firstName: 'Modou')),
+        ])
+        ..listScript.add(ridePage(const <Map<String, Object?>>[]));
+      final ProviderContainer container = await pumpTracking(tester, backend: backend);
+      expect(find.text(fr.trackingSessionExpired), findsOneWidget);
+      final int calls = backend.rideCalls.length;
+
+      (container.read(sessionControllerProvider.notifier) as FakeSession).openSession(
+        userId: 'u-2',
+      );
+      await pumpFrames(tester);
+
+      expect(backend.listCalls, hasLength(1));
+      expect(backend.rideCalls, hasLength(calls), reason: 'l\'ancienne course n\'est pas relue');
+      expect(container.read(rideTrackingProvider).ride, isNull);
+      expect(container.read(orderProvider).ride, isNull);
+      expect(find.text(fr.trackingNoRide), findsOneWidget);
+      expect(find.text(fr.trackingSessionExpired), findsNothing);
+      expect(find.text('Modou'), findsNothing);
+      expect(find.text(fr.trackingBackHome), findsOneWidget);
+      expect(find.text(fr.priceOrderLogin), findsNothing);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('403 ACCOUNT_DISABLED : message du compte désactivé, la relecture s\'arrête', (

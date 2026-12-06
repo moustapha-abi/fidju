@@ -45,6 +45,7 @@ Map<String, Object?> vehicleJson({String plate = 'ZG-0000-A', String? fleet = '2
 /// `Ride` rendu par `getRide` au passager. Une course [anonymized] n'a plus de
 /// départ (clé absente), son arrivée vaut `null`.
 Map<String, Object?> trackedRideJson({
+  String id = rideId,
   String status = 'ACCEPTEE',
   int revision = 2,
   String method = 'WAVE',
@@ -54,7 +55,7 @@ Map<String, Object?> trackedRideJson({
   Map<String, Object?>? vehicle,
   bool anonymized = false,
 }) => <String, Object?>{
-  'id': rideId,
+  'id': id,
   'origin': 'APP',
   'status': status,
   'version': revision,
@@ -90,10 +91,25 @@ class TrackingBackend {
   /// Appels `getRide` reçus.
   final List<GotCall> rideCalls = <GotCall>[];
 
+  /// Réponses successives de `listRides` (recherche de la course ouverte à la
+  /// reconnexion) : une page, ou une erreur à lever. Le dernier élément se répète.
+  /// Sans script, la recherche échoue comme sans réseau.
+  final List<Object> listScript = <Object>[];
+
+  /// Appels `listRides` reçus.
+  final List<GotCall> listCalls = <GotCall>[];
+
   late final FakePriceClient client = FakePriceClient(
     (PostedCall call) async => throw StateError('POST interdit : ${call.path}'),
     getHandler: (GotCall call) async {
-      if (call.path != '/api/v1/rides/$rideId') {
+      if (call.path == ApiOperation.listRides.path) {
+        listCalls.add(call);
+        if (listScript.isEmpty) throw const NetworkUnavailable(NetworkFailure.unreachable);
+        final Object next = listScript.length > 1 ? listScript.removeAt(0) : listScript.first;
+        if (next is ApiResponse) return next;
+        throw next;
+      }
+      if (!call.path.startsWith('/api/v1/rides/')) {
         throw StateError('Appel interdit : GET ${call.path}');
       }
       rideCalls.add(call);

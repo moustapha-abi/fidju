@@ -65,8 +65,9 @@ class TrackingState {
 /// - Quand la session n'est plus ouverte, la relecture s'arrête et la course
 ///   suivie est vidée ; le motif de la fin de session ([TrackingIssue.sessionExpired]
 ///   ou [TrackingIssue.accountDisabled]) reste, déduit de l'état de session si
-///   l'écouteur passe avant l'échec de la relecture. À la reconnexion, le suivi
-///   repart de la course ouverte.
+///   l'écouteur passe avant l'échec de la relecture. À la reconnexion (même
+///   compte ou autre), la course de l'ancienne session n'est jamais reprise :
+///   la course ouverte du compte connecté est cherchée, et suivie si elle existe.
 /// - Une seule relecture à la fois ; rien n'est écrit dans un journal.
 class RideTrackingController extends Notifier<TrackingState> {
   Timer? _timer;
@@ -90,8 +91,16 @@ class RideTrackingController extends Notifier<TrackingState> {
         state = TrackingState(issue: _issueOfSession(session));
       } else if (session is SessionSignedIn) {
         final SessionState? before = previous?.value;
-        // Reconnexion : le suivi repart de la course ouverte (relue aussitôt).
-        if (before != null && before is! SessionSignedIn) ref.invalidateSelf();
+        // Reconnexion, ou connexion d'un autre compte : la course de l'ancienne
+        // session n'est jamais reprise. Le suivi est vidé, puis la course ouverte
+        // du compte connecté est cherchée ; si elle existe, le suivi repart d'elle.
+        final bool reconnected =
+            before != null && (before is! SessionSignedIn || before.userId != session.userId);
+        if (reconnected) {
+          _cancelTimer();
+          state = const TrackingState();
+          unawaited(ref.read(orderProvider.notifier).reopenOpenRide());
+        }
       }
     });
     final SessionState? session = ref.read(sessionControllerProvider).value;
