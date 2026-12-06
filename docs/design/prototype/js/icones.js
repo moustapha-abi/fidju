@@ -17,6 +17,7 @@
     suivant: '<path d="M9 5l7 7-7 7"/>',
     valide: '<path d="M4.5 12.5l5 5 10-11"/>',
     horloge: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+    qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h.01M17.5 21H21v-3.5"/>',
     especes: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6 9.5v5M18 9.5v5"/>',
     mobile: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/><path d="M9.5 9.5l2 2 3.5-3.5"/>',
     tricycle: '<circle cx="6" cy="17.5" r="2.5"/><circle cx="18" cy="17.5" r="2.5"/><path d="M3.5 17.5V9.5a3 3 0 0 1 3-3H14l3.5 5.5H21v5.5h-.5"/><path d="M8.5 17.5h7"/><path d="M14 6.5V12h3.5"/><path d="M8 6.5V12h6"/>',

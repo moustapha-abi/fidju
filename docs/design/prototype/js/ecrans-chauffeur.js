@@ -129,12 +129,13 @@
   };
 
   /* Relevé du kilométrage (prise et fin de service) — L1-FLT-02. Pavé numérique à grosses touches (64 dp). */
-  function clavier(c) {
+  function clavier(c, act) {
+    act = act || 'km';
     var t = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'eff'];
     return '<div class="chf-clavier">' + t.map(function (k) {
       if (k === '') return '<span aria-hidden="true"></span>';
-      if (k === 'eff') return '<button type="button" class="eff" data-act="km" data-v="eff">' + ic('retour', 24) + '<span>' + c.t('d.km.effacer') + '</span></button>';
-      return '<button type="button" data-act="km" data-v="' + k + '">' + k + '</button>';
+      if (k === 'eff') return '<button type="button" class="eff" data-act="' + act + '" data-v="eff">' + ic('retour', 24) + '<span>' + c.t('d.km.effacer') + '</span></button>';
+      return '<button type="button" data-act="' + act + '" data-v="' + k + '">' + k + '</button>';
     }).join('') + '</div>';
   }
   function ecranKm(c, d, fin) {
@@ -383,9 +384,9 @@
   }
 
   /* Montant dû, en grand sur le panneau noir, avec le rappel du code promotionnel (ADR 0013) */
-  function duGrand(c, d, du, libelle) {
+  function duGrand(c, d, du, libelle, appoint) {
     var promo = d.promo && d.origine === 'app';
-    return '<div class="chf-du"><small>' + libelle + '</small><b>' + ui.fcfa(du) + '</b>' + (promo ? '<span>' + c.t('d.offre.promo') + '</span>' : '') + '</div>';
+    return '<div class="chf-du"><small>' + libelle + '</small><b>' + ui.fcfa(du) + '</b>' + (appoint ? '<span>' + appoint + '</span>' : (promo ? '<span>' + c.t('d.offre.promo') + '</span>' : '')) + '</div>';
   }
 
   /* TERMINEE — paiement après la course (ADR 0009). Trois états : paiement Wave en attente (« Encaisser en espèces »
@@ -407,11 +408,19 @@
         '<div class="paie-montant"><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div><p>' + c.t('d.pay.refusTexte') + '</p></div>' +
         '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="encaisser">' + ic('especes', 30) + c.t('d.pay.encaisserMontant', { m: ui.fcfa(du) }) + '</button>';
       h = 360;
+    } else if (d.origine === 'helee') {
+      /* Course hélée terminée : choix du mode (ADR 0081, décisions 1 et 2). Espèces en jaune (cas courant, marche sans
+         réseau), Wave par le QR fixe du marchand, puis la part Wave. Proposition 39 du README. */
+      corps = st + '<h1 class="chf-h2">' + c.t('d.mode.titre') + '</h1>' + duGrand(c, d, du, c.t('d.pay.du')) +
+        '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="modeEsp" data-go="encaisser">' + ic('especes', 30) + c.t('d.pay.encaisserMontant', { m: ui.fcfa(du) }) + '</button>' +
+        '<button type="button" class="btn btn-blanc tab-btn" data-act="modeEsp" data-go="wave-qr">' + ic('qr', 28) + c.t('d.mode.wave') + '</button>' +
+        '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="partInit" data-go="part-wave">' + c.t('d.mode.mixte') + '</button>';
+      h = 250;
     } else {
       corps = st + '<div class="paie-carte"><div class="paie-tete">' + ic('especes', 30) + '<b>' + c.t('d.pay.especesTitre') + '</b></div>' +
-        '<div class="paie-montant"><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div>' +
-        (d.origine === 'helee' ? '<p>' + c.t('d.pay.heleeEsp') + '</p>' : '') + '</div>' +
-        '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="encaisser">' + ic('especes', 30) + c.t('d.pay.encaisserMontant', { m: ui.fcfa(du) }) + '</button>';
+        '<div class="paie-montant"><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div></div>' +
+        '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="modeEsp" data-go="encaisser">' + ic('especes', 30) + c.t('d.pay.encaisserMontant', { m: ui.fcfa(du) }) + '</button>' +
+        (d.origine === 'operateur' ? '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="partInit" data-go="part-wave">' + c.t('d.mode.mixte') + '</button>' : '');
       h = 400;
     }
     return ecranCourse(c, d, { carte: carteArrivee(d, h), corps: corps });
@@ -421,10 +430,11 @@
      reçu différent ouvre la saisie de l'écart, avec un motif obligatoire. L'écart de l'exemple (−100 FCFA) est fixe :
      la saisie du montant reçu et le trop-perçu restent à trancher (question ouverte de L1-PAY-01). */
   E.c_encaisser = function (c, d) {
-    var du = duChf(d);
+    var duTotal = duChf(d), pw = d.partWave || 0, du = duTotal - pw;
+    var libDu = pw ? c.t('d.enc.solde') : c.t('d.pay.du');
     if (!d.ecart) {
       var corps = ligneStatut(c, 'd.st.terminee', 'blanc') + '<h1 class="chf-h2">' + c.t('d.enc.titre') + '</h1>' +
-        duGrand(c, d, du, c.t('d.enc.propose')) +
+        duGrand(c, d, du, pw ? c.t('d.enc.solde') : c.t('d.enc.propose'), pw ? c.t('d.enc.dejaWave', { m: ui.fcfa(pw) }) : null) +
         '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="encaisser" data-go="paye">' + ic('valide', 30) + c.t('d.enc.confirmer', { m: ui.fcfa(du) }) + '</button>' +
         '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="ecart">' + c.t('d.enc.different') + '</button>';
       return ecranCourse(c, d, { carte: carteArrivee(d, 330), corps: corps });
@@ -432,7 +442,7 @@
     var recu = du - 100;
     var motifs = ['d.enc.m1', 'd.enc.m2', 'd.enc.m3'];
     var corpsE = '<h1 class="chf-h1">' + c.t('d.enc.titre') + '</h1>' +
-      '<dl class="chf-ecart"><div><dt>' + c.t('d.pay.du') + '</dt><dd>' + ui.fcfa(du) + '</dd></div>' +
+      '<dl class="chf-ecart"><div><dt>' + libDu + '</dt><dd>' + ui.fcfa(du) + '</dd></div>' +
       '<div><dt>' + c.t('d.enc.recu') + '</dt><dd>' + ui.fcfa(recu) + '</dd></div>' +
       '<div class="neg"><dt>' + c.t('d.enc.ecart') + '</dt><dd>−' + ui.fcfa(100) + '</dd></div></dl>' +
       '<p class="chf-texte petit-t" id="motif-lbl">' + c.t('d.enc.motifObl') + '</p>' +
@@ -443,19 +453,84 @@
     return ecranChf(c, d, corpsE, actionsE);
   };
 
+  /* Paiement par Wave avec le QR fixe du marchand (ADR 0081, décision 1), pour une course hélée ou pour la part Wave d'un
+     paiement en deux parts (décision 2). Le chauffeur montre l'autocollant du tricycle, le passager scanne et saisit le
+     montant, le chauffeur regarde l'écran du passager puis déclare « Le passager a payé par Wave » : un seul geste
+     principal, en 96 dp (geste clé d'encaissement). Wave ne confirme rien au cœur : l'écran ne dit jamais « confirmé ».
+     Ce que le chauffeur vérifie (montant, nom du marchand, paiement réussi à l'instant) est une proposition (README 40,
+     question 2) ; le nom du marchand et le QR sont à fournir à l'ouverture du compte (question 12) : pictogramme neutre,
+     nom entre crochets. Sans réseau, la déclaration est gardée sur le téléphone (proposition 46). */
+  E.c_wave_qr = function (c, d) {
+    var du = duChf(d), part = d.partWave != null && d.partWave !== false;
+    var m = part ? d.partWave : du;
+    var v = ['d.wqr.v1', 'd.wqr.v2', 'd.wqr.v3'];
+    var corps = ligneStatut(c, 'd.st.terminee', 'blanc') +
+      '<div class="paie-carte wqr"><div class="paie-tete">' + ic('qr', 30) + '<b>' + c.t('d.wqr.titre') + '</b></div>' +
+      '<div class="paie-montant"><small>' + c.t(part ? 'd.wqr.apayerPart' : 'd.wqr.apayer') + '</small><b>' + ui.fcfa(m) + '</b></div>' +
+      '<div class="wqr-montre"><span class="wqr-qr" role="img" aria-label="' + ui.esc(c.t('d.wqr.qr')) + '">' + ic('qr', 48) + '</span><p>' + c.t('d.wqr.montrez') + '</p></div>' +
+      '<div class="wqr-verif"><b>' + c.t('d.wqr.verif') + '</b><ul>' + v.map(function (k) {
+        return '<li>' + ic('valide', 18) + '<span>' + c.t(k, { m: ui.fcfa(m) }) + '</span></li>';
+      }).join('') + '</ul></div>' +
+      (c.online ? '' : '<p class="chf-hlcarte">' + ic('horsreseau', 20) + '<span>' + c.t('d.wqr.hl') + '</span></p>') + '</div>' +
+      '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="' + (part ? 'declarerPart' : 'declarerWave') + '" data-go="' + (part ? 'encaisser' : 'paye') + '">' + ic('valide', 30) +
+      c.t(part ? 'd.wqr.payePart' : 'd.wqr.paye', { m: ui.fcfa(m) }) + '</button>' +
+      (part ? '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="part-wave">' + c.t('d.wqr.modifier') + '</button>'
+        : '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="modeEsp" data-go="encaisser">' + c.t('d.wqr.especes') + '</button>');
+    return ecranCourse(c, d, { carte: carteArrivee(d, 200), corps: corps });
+  };
+
+  /* Saisie de la part payée par Wave (ADR 0081, décision 2), pour toute course : pavé numérique du relevé du kilométrage,
+     montant en FCFA entiers, solde en espèces calculé et affiché pendant la saisie. Bornes proposées (README 42, question
+     15) : strictement positive et strictement inférieure au montant dû ; sinon message sous la saisie. Moment de la
+     saisie : après la fin de la course, au choix du mode (README 41, question 1). */
+  E.c_part_wave = function (c, d) {
+    var du = duChf(d), val = d.partSaisie || '', n = val ? parseInt(val, 10) : 0;
+    var nb = function (x) { return Number(x).toLocaleString('fr-FR').replace(/[\s\u202f]/g, '\u00a0'); };
+    var err = d.partErreur ? '<p class="msg msg-err" role="alert">' + ic('info', 22) + '<span>' + c.t(d.partErreur === 'vide' ? 'd.part.vide' : 'd.part.haut', { m: ui.fcfa(du) }) + '</span></p>' : '';
+    var solde = n > 0 && n < du;
+    var corps = '<h1 class="chf-h1">' + c.t('d.part.titre') + '</h1>' +
+      '<p class="chf-sous">' + c.t('d.part.sous', { m: ui.fcfa(du) }) + '</p>' +
+      '<div class="chf-km' + (d.partErreur ? ' err' : '') + '" role="status" aria-label="' + c.t('d.part.titre') + '">' +
+        (val ? '<b>' + nb(n) + '</b><span>FCFA</span>' : '<span class="ph">' + c.t('d.part.ph') + '</span>') + '</div>' +
+      err +
+      '<div class="chf-solde' + (solde ? ' ok' : '') + '"><span>' + c.t('d.part.solde') + '</span><b>' + (solde ? ui.fcfa(du - n) : '—') + '</b></div>' +
+      clavier(c, 'part');
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="partValider">' + c.t('d.part.valider') + '</button>';
+    return ecranChf(c, d, corps, actions);
+  };
+
   /* PAYEE — le montant affiché est celui que le chauffeur a confirmé ; l'écart avec le montant dû est rappelé.
      Sans réseau, l'encaissement est mis en file (statut « Payée · en file »). Les compteurs du jour sont à jour. */
   E.c_paye = function (c, d) {
-    var mode = d.modeFinal === 'wave' ? 'Wave' : c.t('p.pay.especes');
     var r = ui.course(d, d.courseId);
     var du = r ? r.du : duChf(d);
-    var paye = r && r.recu != null ? r.recu : (d.montantPaye != null ? d.montantPaye : du);
-    var corps = ligneStatut(c, c.online ? 'd.st.payee' : 'd.st.payeeFile', 'vert') +
-      '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.paye.titre') + '</b></div>' +
-      '<div class="paie-montant"><small>' + mode + '</small><b>' + ui.fcfa(paye) + '</b>' +
-      (paye !== du ? '<span>' + c.t('d.paye.ecart', { du: ui.fcfa(du), e: ui.fcfa(du - paye) }) + '</span>' : '') + '</div>' +
-      (c.online ? '' : '<p>' + c.t('d.paye.file') + '</p>') + '</div>' +
-      compteurs(c, d) +
+    var corps;
+    var file = !c.online;
+    var tete = ligneStatut(c, file ? 'd.st.payeeFile' : 'd.st.payee', 'vert');
+    if (d.modeFinal === 'mixte' && r && r.partWave) {
+      /* Course payée en deux parts : une ligne par part et son mode, puis le total (ADR 0081, décision 5 ; README 49).
+         Aucune phrase ne suggère un solde à payer (ADR 0023). */
+      var total = r.partWave + r.recu;
+      corps = tete + '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.paye.titre') + '</b></div>' +
+        '<dl class="paie-parts"><div><dt>' + c.t('d.paye.wave') + '</dt><dd>' + ui.fcfa(r.partWave) + '</dd></div>' +
+        '<div><dt>' + c.t('d.paye.especes') + '</dt><dd>' + ui.fcfa(r.recu) + '</dd></div>' +
+        '<div class="tot"><dt>' + c.t('d.paye.total') + '</dt><dd>' + ui.fcfa(total) + '</dd></div></dl>' +
+        (total !== du ? '<p class="paie-ecart">' + c.t('d.paye.ecart', { du: ui.fcfa(du), e: ui.fcfa(du - total) }) + '</p>' : '') +
+        (file ? '<p>' + c.t('d.paye.file') + '</p>' : '') + '</div>';
+    } else if (d.modeFinal === 'waveqr') {
+      corps = tete + '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.paye.titre') + '</b></div>' +
+        '<div class="paie-montant"><small>' + c.t('d.paye.waveQr') + '</small><b>' + ui.fcfa(du) + '</b></div>' +
+        '<p>' + c.t(file ? 'd.paye.fileDeclare' : 'd.paye.declare') + '</p></div>';
+    } else {
+      var mode = d.modeFinal === 'wave' ? 'Wave' : c.t('p.pay.especes');
+      var paye = r && r.recu != null ? r.recu : (d.montantPaye != null ? d.montantPaye : du);
+      corps = tete +
+        '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.paye.titre') + '</b></div>' +
+        '<div class="paie-montant"><small>' + mode + '</small><b>' + ui.fcfa(paye) + '</b>' +
+        (paye !== du ? '<span>' + c.t('d.paye.ecart', { du: ui.fcfa(du), e: ui.fcfa(du - paye) }) + '</span>' : '') + '</div>' +
+        (file ? '<p>' + c.t('d.paye.file') + '</p>' : '') + '</div>';
+    }
+    corps += compteurs(c, d) +
       '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.apresPaye || 'fin') + '">' + c.t(d.apresPaye === 'recap' ? 'd.paye.retourFin' : 'd.paye.retour') + '</button>';
     return ecranCourse(c, d, { carte: carteArrivee(d, 250), corps: corps });
   };
@@ -477,6 +552,10 @@
       ligne(c.t('d.rec.nonPayees'), t.nonPayees, t.nonPayees ? 'att' : '') + '</dl>' +
       '<div class="chf-remise plein"><small>' + c.t('d.rec.attendu') + '</small><b>' + ui.fcfa(t.attendu) + '</b>' +
       (t.declare !== t.attendu ? '<span>' + c.t('d.rec.declare', { m: ui.fcfa(t.declare) }) + '</span>' : '') + '</div>' +
+      /* Parts Wave déclarées par le chauffeur (QR fixe du marchand, parts d'un paiement en deux parts) : comptées à part,
+         hors de la remise (ADR 0081, décision 4 ; README 47) */
+      (t.nbWaveDecl ? '<div class="chf-wd"><div class="chf-wd-l"><span>' + c.t('d.rec.waveDecl') + '</span><b>' + ui.fcfa(t.waveDecl) + '</b></div>' +
+        '<small>' + c.t('d.rec.horsRemise') + ' · ' +(t.nbWaveDecl === 1 ? c.t(t.nbMixte ? 'd.rec.waveDeclVal2' : 'd.rec.waveDeclVal1') : c.t(t.nbMixte ? 'd.rec.waveDeclVal' : 'd.rec.waveDeclVal0', { n: t.nbWaveDecl, m: t.nbMixte })) + '</small></div>' : '') +
       '<p class="chf-consigne petit-t">' + ic('info', 20) + '<span>' + c.t(t.nonPayees ? 'd.rec.nonPayeesNote' : 'd.rec.remiseAuto', { n: t.nonPayees }) + '</span></p>' +
       '<p class="chf-consigne">' + ic('valide', 22) + '<span>' + c.t('d.rec.deconnecte') + '</span></p>';
     var actions = '<button type="button" class="btn btn-p tab-btn" data-go="connexion">' + c.t('d.ferme.ok') + '</button>';

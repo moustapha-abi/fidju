@@ -153,13 +153,41 @@
       if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
       r.du = du; r.recu = du; r.mode = 'wave'; r.statut = 'PAYEE'; r.motif = null;
     },
-    encaisser: function (v, d) {
-      var du = duCourse(d), m = du - (d.ecart ? 100 : 0);
-      d.montantPaye = m; d.modeFinal = 'especes';
+    /* Mode de paiement choisi à la fin d'une course : aucune part Wave en cours (ADR 0081) */
+    modeEsp: function (v, d) { d.partWave = null; d.partSaisie = ''; d.partErreur = false; },
+    /* Part Wave : saisie sur le pavé, puis validation (bornes proposées : strictement positive, strictement inférieure au montant dû) */
+    partInit: function (v, d) { d.partWave = null; d.partSaisie = ''; d.partErreur = false; },
+    part: function (v, d) {
+      var s = d.partSaisie || '';
+      if (v === 'eff') s = s.slice(0, -1); else if (s.length < 5) s = (s === '0' ? '' : s) + v;
+      d.partSaisie = s; d.partErreur = false; return false;
+    },
+    partValider: function (v, d) {
+      var n = parseInt(d.partSaisie || '0', 10), du = duCourse(d);
+      if (!n) { d.partErreur = 'vide'; return false; }
+      if (n >= du) { d.partErreur = 'haut'; return false; }
+      d.partErreur = false; d.partWave = n; return 'part-wave-qr';
+    },
+    /* Déclaration « Le passager a payé par Wave » (QR fixe du marchand) : la course passe à PAYEE sur la déclaration du
+       chauffeur, sans notification de Wave (ADR 0081, décision 1). Sans réseau, la déclaration est mise en file. */
+    declarerWave: function (v, d) {
+      var du = duCourse(d);
+      d.montantPaye = null; d.modeFinal = 'waveqr'; d.partWave = null;
       d.service = d.service || [];
       var r = ui.course(d, d.courseId);
       if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
-      r.du = du; r.recu = m; r.mode = 'especes'; r.statut = 'PAYEE'; r.motif = d.ecart ? d.motif : null;
+      r.du = du; r.recu = du; r.mode = 'waveqr'; r.partWave = null; r.statut = 'PAYEE'; r.motif = null;
+      if (!S.online) d.file = (d.file || 0) + 1;
+    },
+    /* Déclaration de la part Wave d'un paiement en deux parts : le solde reste à encaisser en espèces */
+    declarerPart: function (v, d) { d.partDeclaree = true; if (!S.online) d.file = (d.file || 0) + 1; },
+    encaisser: function (v, d) {
+      var du = duCourse(d), pw = d.partWave || 0, m = du - pw - (d.ecart ? 100 : 0);
+      d.montantPaye = m; d.modeFinal = pw ? 'mixte' : 'especes';
+      d.service = d.service || [];
+      var r = ui.course(d, d.courseId);
+      if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
+      r.du = du; r.recu = m; r.mode = pw ? 'mixte' : 'especes'; r.partWave = pw || null; r.statut = 'PAYEE'; r.motif = d.ecart ? d.motif : null;
       if (!S.online) d.file = (d.file || 0) + 1;
       d.ecart = false; d.motif = null;
     },

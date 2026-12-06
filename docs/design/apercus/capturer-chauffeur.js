@@ -1,7 +1,7 @@
 // Captures des écrans de l'app chauffeur en téléphone portrait (360 × 800), rendues depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|alertes|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|tout] [--sans-outfit]
 //
 // Lots : « connexion » (écran de connexion, PR #305), « service » (planning, contrôle, kilométrage, hors planning,
 // disponible, service fermé : deuxième pull request de l'issue #301), « course » (course proposée, refusée, vers le passager,
@@ -35,6 +35,11 @@ const L = 360, H = 800;
 // Chaque capture : lot, adresse du parcours, actions jouées avant la capture (variante, clics, réseau, focus).
 // `clics` : sélecteurs cliqués dans l'ordre, après la variante et le passage hors ligne.
 const KM = (n) => Array.from(String(n)).map((ch) => '.chf-clavier button[data-v="' + ch + '"]');
+// Pavé de la part Wave (ADR 0081) : touches 0 à 9 de la saisie, repérées par leur action « part »
+const CH = (act, n) => Array.from(String(n)).map((ch) => '.chf-clavier button[data-act="' + act + '"][data-v="' + ch + '"]');
+const WQR = ['button[data-go="wave-qr"]'];
+const PART = ['button[data-go="part-wave"]'];
+const PARTQR = PART.concat(CH('part', 200), ['[data-act="partValider"]']);
 const CAPTURES = [
   { lot: 'connexion', f: '01-connexion-nominal', hash: 'p4/connexion' },
   { lot: 'connexion', f: '02-connexion-echec', hash: 'p4/connexion', variante: 0 },
@@ -96,7 +101,7 @@ const CAPTURES = [
   { lot: 'encaissement', f: '01-paiement-wave-attente', hash: 'p1/paiement' },
   { lot: 'encaissement', f: '02-paiement-wave-attente-sans-reseau', hash: 'p1/paiement', horsLigne: true },
   { lot: 'encaissement', f: '03-paiement-wave-refuse', hash: 'p1/wave-refuse', clics: ['[data-evt]'] },
-  { lot: 'encaissement', f: '04-paiement-especes-helee', hash: 'p3/paiement' },
+  { lot: 'encaissement', f: '04-choix-du-mode-helee', hash: 'p3/paiement' },
   { lot: 'encaissement', f: '05-paiement-especes-operateur-sans-reseau', hash: 'p2/paiement', horsLigne: true },
   { lot: 'encaissement', f: '06-encaissement-nominal', hash: 'p3/encaisser' },
   { lot: 'encaissement', f: '07-encaissement-sans-reseau', hash: 'p3/encaisser', horsLigne: true },
@@ -115,6 +120,29 @@ const CAPTURES = [
   { lot: 'encaissement', f: '20-fermeture-refusee-course-en-cours', hash: 'p5/dispo', variante: 0 },
   { lot: 'encaissement', f: '21-fermeture-refusee-wave-en-attente', hash: 'p5/dispo', variante: 1 },
   { lot: 'encaissement', f: '22-fermeture-refusee-au-renvoi', hash: 'p5/ferme', horsLigne: true, variante: 0 },
+
+  // Paiement par Wave avec le QR fixe du marchand et paiement en deux parts (ADR 0081, issue #547). Les captures jouent le
+  // parcours au clic : choix du mode, QR du tricycle, saisie de la part Wave (pavé), solde en espèces, course payée.
+  { lot: 'wave-qr', f: '01-choix-du-mode-helee', hash: 'p3/paiement' },
+  { lot: 'wave-qr', f: '02-choix-du-mode-helee-sans-reseau', hash: 'p3/paiement', horsLigne: true },
+  { lot: 'wave-qr', f: '03-paiement-par-wave-qr', hash: 'p3/paiement', clics: WQR },
+  { lot: 'wave-qr', f: '04-paiement-par-wave-qr-sans-reseau', hash: 'p3/paiement', horsLigne: true, clics: WQR },
+  { lot: 'wave-qr', f: '05-course-payee-par-wave-qr', hash: 'p3/paiement', clics: WQR.concat(['[data-act="declarerWave"]']) },
+  { lot: 'wave-qr', f: '06-course-payee-par-wave-qr-sans-reseau', hash: 'p3/paiement', horsLigne: true, clics: WQR.concat(['[data-act="declarerWave"]']) },
+  { lot: 'wave-qr', f: '07-part-wave-saisie-vide', hash: 'p3/paiement', clics: PART },
+  { lot: 'wave-qr', f: '08-part-wave-saisie-200', hash: 'p3/paiement', clics: PART.concat(CH('part', 200)) },
+  { lot: 'wave-qr', f: '09-part-wave-erreur-montant-du-atteint', hash: 'p3/paiement', clics: PART.concat(CH('part', 500), ['[data-act="partValider"]']) },
+  { lot: 'wave-qr', f: '10-part-wave-erreur-vide', hash: 'p3/paiement', clics: PART.concat(['[data-act="partValider"]']) },
+  { lot: 'wave-qr', f: '11-part-wave-sans-reseau', hash: 'p3/paiement', horsLigne: true, clics: PART.concat(CH('part', 200)) },
+  { lot: 'wave-qr', f: '12-part-wave-a-payer-par-qr', hash: 'p3/paiement', clics: PARTQR },
+  { lot: 'wave-qr', f: '13-solde-en-especes-apres-la-part-wave', hash: 'p3/paiement', clics: PARTQR.concat(['[data-act="declarerPart"]']) },
+  { lot: 'wave-qr', f: '14-solde-en-especes-ecart', hash: 'p3/paiement', clics: PARTQR.concat(['[data-act="declarerPart"]', '[data-act="ecart"]', '[data-act="motif"][data-v="0"]']) },
+  { lot: 'wave-qr', f: '15-course-payee-deux-parts', hash: 'p3/paiement', clics: PARTQR.concat(['[data-act="declarerPart"]', '[data-act="encaisser"]']) },
+  { lot: 'wave-qr', f: '16-course-payee-deux-parts-sans-reseau', hash: 'p3/paiement', horsLigne: true, clics: PARTQR.concat(['[data-act="declarerPart"]', '[data-act="encaisser"]']) },
+  { lot: 'wave-qr', f: '17-course-payee-deux-parts-ecart', hash: 'p3/paiement', clics: PARTQR.concat(['[data-act="declarerPart"]', '[data-act="ecart"]', '[data-act="motif"][data-v="0"]', '[data-act="encaisser"]']) },
+  { lot: 'wave-qr', f: '18-paiement-espece-operateur-avec-lien-deux-parts', hash: 'p2/paiement' },
+  { lot: 'wave-qr', f: '19-recapitulatif-wave-declare', hash: 'p5/recap', variante: 0 },
+  { lot: 'wave-qr', f: '20-recapitulatif-wave-declare-sans-reseau', hash: 'p5/recap', horsLigne: true, variante: 0 },
 
   // Alertes et états d'exception. Les étapes d'alerte sont celles du parcours 3 (course hélée), seules à rendre « Revenir » vers la course hélée.
   { lot: 'alertes', f: '01-alerte-confirmation', hash: 'p3/c-alerte' },
