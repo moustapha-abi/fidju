@@ -1411,8 +1411,10 @@ paths:
         **Date du relevé** (depuis 3.20.0, décision du product owner titulaire du 6 décembre 2026) :
         un relevé dont l'heure (`recordedAt`, ou l'heure de réception à défaut) est antérieure à la
         création du véhicule (`Vehicle.createdAt`, heure de son relevé initial) est refusé, rien
-        n'est écrit : `422 ODOMETER_INVALID`, message « La date du relevé est antérieure à
-        l'enregistrement du véhicule dans FIDJU. ». Une heure égale à la création est acceptée.
+        n'est écrit : `422 ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION`, message « La date du relevé
+        est antérieure à l'enregistrement du véhicule dans FIDJU. ». Une heure égale à la création
+        est acceptée. Ce refus porte sur la date, pas sur le kilométrage : il n'emploie pas
+        `ODOMETER_INVALID`.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1700,8 +1702,9 @@ paths:
         **Date de réalisation** (depuis 3.20.0, décision du product owner titulaire du 6 décembre
         2026) : un entretien dont `performedAt` est antérieur à la création du véhicule
         (`Vehicle.createdAt`, heure de son relevé initial) est refusé, rien n'est écrit :
-        `422 ODOMETER_INVALID`, message « La date du relevé est antérieure à l'enregistrement du
-        véhicule dans FIDJU. ». Une date égale à la création est acceptée.
+        `422 ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION`, message « La date du relevé est antérieure
+        à l'enregistrement du véhicule dans FIDJU. ». Une date égale à la création est acceptée. Ce
+        refus porte sur la date, pas sur le kilométrage : il n'emploie pas `ODOMETER_INVALID`.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -5974,7 +5977,8 @@ components:
         | `MAINTENANCE_PLAN_NOT_APPLICABLE` | 409 | Plan d'entretien inactif, terminé ou d'un autre véhicule |
         | `SHIFT_ALREADY_OPEN` | 409 | Le chauffeur a déjà un service ouvert |
         | `NO_OPEN_SHIFT` | 409 | Action qui exige un service ouvert |
-        | `ODOMETER_INVALID` | 422 | Kilométrage inférieur au dernier relevé valide, valeur corrigée hors de l'intervalle des relevés valides voisins, ou relevé saisi (`recordOdometerReading`) ou entretien (`recordMaintenance`) daté avant la création du véhicule (depuis 3.20.0, message « La date du relevé est antérieure à l'enregistrement du véhicule dans FIDJU. ») |
+        | `ODOMETER_INVALID` | 422 | Kilométrage inférieur au dernier relevé valide, ou valeur corrigée hors de l'intervalle des relevés valides voisins |
+        | `ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION` | 422 | Relevé saisi (`recordOdometerReading`, `recordedAt`) ou entretien (`recordMaintenance`, `performedAt`) daté avant la création du véhicule (depuis 3.20.0, message « La date du relevé est antérieure à l'enregistrement du véhicule dans FIDJU. ») |
         | `ODOMETER_READING_ALREADY_INVALIDATED` | 409 | Relevé de kilométrage déjà invalidé par une correction |
         | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
         | `PASSENGER_RIDE_ALREADY_OPEN` | 409 | Le passager a déjà une course ouverte (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE`, course terminée pas encore payée comprise) : nouvelle commande refusée, aucune course créée (`createPassengerRide`, ADR 0069). Distinct de `IDEMPOTENCY_REQUEST_IN_PROGRESS` |
@@ -6059,6 +6063,7 @@ components:
         - SHIFT_ALREADY_OPEN
         - NO_OPEN_SHIFT
         - ODOMETER_INVALID
+        - ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION
         - ODOMETER_READING_ALREADY_INVALIDATED
         - RIDE_IN_PROGRESS
         - PASSENGER_RIDE_ALREADY_OPEN
@@ -6804,7 +6809,7 @@ components:
         recordedAt:
           type: string
           format: date-time
-          description: Heure du relevé ; par défaut, l'heure de réception. Pas antérieure à la création du véhicule (`422 ODOMETER_INVALID`, depuis 3.20.0).
+          description: Heure du relevé ; par défaut, l'heure de réception. Pas antérieure à la création du véhicule (`422 ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION`, depuis 3.20.0).
     OdometerReadingPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -7000,7 +7005,7 @@ components:
         performedAt:
           type: string
           format: date-time
-          description: Date de réalisation. Pas antérieure à la création du véhicule (`422 ODOMETER_INVALID`, depuis 3.20.0).
+          description: Date de réalisation. Pas antérieure à la création du véhicule (`422 ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION`, depuis 3.20.0).
         odometerKm:
           type: integer
           format: int64
