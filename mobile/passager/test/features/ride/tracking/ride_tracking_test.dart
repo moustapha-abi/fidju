@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/ride/order/order_controller.dart';
-import 'package:passager/features/ride/order/order_models.dart';
 import 'package:passager/features/ride/order/ride_api.dart';
 import 'package:passager/features/ride/price/price_providers.dart';
 import 'package:passager/features/ride/price/xof_format.dart';
@@ -13,7 +12,7 @@ import 'package:passager/features/ride/tracking/ride_tracking.dart';
 import 'package:passager/features/ride/tracking/tracked_ride.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
-import '../order/support.dart' show rideId;
+import '../order/support.dart' show FakeSession, rideId;
 import '../price/support.dart';
 import 'support.dart';
 
@@ -149,20 +148,25 @@ void main() {
       expect(ride.revision, 3);
     });
 
-    test('sans réseau, erreur du cœur ou réponse illisible : une OrderFailure, sans donnée', () async {
-      for (final (Object failure, OrderFailureKind kind) in <(Object, OrderFailureKind)>[
-        (const NetworkUnavailable(NetworkFailure.unreachable), OrderFailureKind.offline),
-        (const NetworkUnavailable(NetworkFailure.timeout), OrderFailureKind.failed),
-        (problem(500), OrderFailureKind.failed),
-        (<String, Object?>{'id': rideId}, OrderFailureKind.failed),
+    test('chaque échec est classé, sans donnée de la course', () async {
+      for (final (Object failure, TrackingFailureKind kind) in <(Object, TrackingFailureKind)>[
+        (const NetworkUnavailable(NetworkFailure.unreachable), TrackingFailureKind.offline),
+        (const NetworkUnavailable(NetworkFailure.timeout), TrackingFailureKind.failed),
+        (problem(500), TrackingFailureKind.failed),
+        (<String, Object?>{'id': rideId}, TrackingFailureKind.failed),
+        (problem(401), TrackingFailureKind.sessionExpired),
+        (problem(403, code: 'ACCOUNT_DISABLED'), TrackingFailureKind.accountDisabled),
+        (problem(403), TrackingFailureKind.forbidden),
+        (problem(404, code: 'RESOURCE_NOT_FOUND'), TrackingFailureKind.notFound),
+        (problem(429), TrackingFailureKind.rateLimited),
       ]) {
         final TrackingBackend backend = TrackingBackend()..rideScript.add(failure);
         try {
           await RideApi(backend.client).getRide(rideId);
           fail('une erreur était attendue');
-        } on OrderFailure catch (e) {
+        } on TrackingFailure catch (e) {
           expect(e.kind, kind);
-          expect(e.toString(), 'OrderFailure(${kind.name})');
+          expect(e.toString(), 'TrackingFailure(${kind.name})');
         }
       }
     });
@@ -568,10 +572,13 @@ void main() {
       expect(find.text(fr.trackingOffline), findsOneWidget);
 
       await elapse(tester, pollInterval);
-      expect(find.text(fr.trackingOffline), findsOneWidget);
+      // Une panne du cœur n'est pas une absence de réseau : un autre message.
+      expect(find.text(fr.trackingOffline), findsNothing);
+      expect(find.text(fr.trackingUnavailable), findsOneWidget);
 
       await elapse(tester, pollInterval);
       expect(find.text(fr.trackingOffline), findsNothing);
+      expect(find.text(fr.trackingUnavailable), findsNothing);
       expect(find.text(fr.trackingArrivedTitle), findsOneWidget);
     });
 
@@ -583,7 +590,8 @@ void main() {
 
       await pumpTracking(tester, backend: backend);
 
-      expect(find.text(fr.trackingOffline), findsOneWidget);
+      expect(find.text(fr.trackingUnavailable), findsOneWidget);
+      expect(find.text(fr.trackingOffline), findsNothing);
       expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -627,6 +635,149 @@ void main() {
 
       expect(container.read(rideTrackingProvider).ride, isNull);
       expect(find.text(fr.trackingNoRide), findsOneWidget);
+    });
+  });
+
+  group('suivi : arrêt et espacement de la relecture', () {
+    testWidgets('401 répété : message de reconnexion, la relecture s\'arrête', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()..rideScript.add(problem(401));
+
+      await pumpTracking(tester, backend: backend);
+
+      expect(find.text(fr.trackingSessionExpired), findsOneWidget);
+      expect(find.text(fr.trackingOffline), findsNothing);
+      // La lecture, le renouvellement des jetons, puis un seul nouvel essai.
+      final int calls = backend.rideCalls.length;
+      expect(calls, 2);
+      await elapse(tester, pollInterval * 3);
+      expect(backend.rideCalls, hasLength(calls));
+      expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
+    });
+
+    testWidgets('403 ACCOUNT_DISABLED : message du compte désactivé, la relecture s\'arrête', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.add(problem(403, code: 'ACCOUNT_DISABLED'));
+
+      await pumpTracking(tester, backend: backend);
+
+      expect(find.text(fr.trackingAccountDisabled), findsOneWidget);
+      expect(find.text(fr.trackingOffline), findsNothing);
+      await elapse(tester, pollInterval * 3);
+      expect(backend.rideCalls, hasLength(1));
+    });
+
+    testWidgets('403 et 404 : « Course introuvable », retour à l\'accueil, plus de relecture', (
+      WidgetTester tester,
+    ) async {
+      for (final ApiProblem failure in <ApiProblem>[
+        problem(403),
+        problem(404, code: 'RESOURCE_NOT_FOUND'),
+      ]) {
+        final TrackingBackend backend = TrackingBackend()..rideScript.add(failure);
+        final ProviderContainer container = await pumpTracking(tester, backend: backend);
+
+        expect(find.text(fr.trackingNotFoundTitle), findsOneWidget, reason: '${failure.status}');
+        expect(find.text(fr.trackingNotFoundText), findsOneWidget);
+        expect(find.text(fr.trackingOffline), findsNothing);
+        await elapse(tester, pollInterval * 3);
+        expect(backend.rideCalls, hasLength(1), reason: '${failure.status}');
+
+        await tester.tap(find.text(fr.trackingBackHome));
+        await pumpFrames(tester);
+        expect(find.text('accueil'), findsOneWidget);
+        expect(container.read(orderProvider).ride, isNull);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('429 : les relectures sont espacées, puis reprennent', (WidgetTester tester) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.addAll(<Object>[
+          problem(429),
+          trackedRideJson(revision: 2, driver: driverJson()),
+        ]);
+      await pumpTracking(tester, backend: backend);
+      expect(backend.rideCalls, hasLength(1));
+      expect(find.text(fr.trackingUnavailable), findsOneWidget);
+      expect(find.text(fr.trackingOffline), findsNothing);
+
+      await elapse(tester, pollInterval);
+      await elapse(tester, pollInterval);
+      await elapse(tester, pollInterval);
+      expect(backend.rideCalls, hasLength(1), reason: 'trois tours sautés');
+
+      await elapse(tester, pollInterval);
+      expect(backend.rideCalls, hasLength(2));
+      expect(find.text(fr.trackingUnavailable), findsNothing);
+      expect(find.text(fr.trackingAcceptedTitle), findsOneWidget);
+    });
+
+    testWidgets('fin de session : la relecture s\'arrête et la course suivie est vidée', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.add(trackedRideJson(driver: driverJson()));
+      final ProviderContainer container = await pumpTracking(tester, backend: backend);
+      expect(find.text('Modou'), findsOneWidget);
+      final int calls = backend.rideCalls.length;
+
+      (container.read(sessionControllerProvider.notifier) as FakeSession).closeSession();
+      await pumpFrames(tester);
+
+      expect(container.read(rideTrackingProvider).ride, isNull);
+      expect(find.text('Modou'), findsNothing);
+      expect(find.text(fr.trackingNoRide), findsOneWidget);
+      await elapse(tester, pollInterval * 3);
+      expect(backend.rideCalls, hasLength(calls));
+    });
+
+    testWidgets('l\'écran fermé, plus aucune relecture ni minuteur', (WidgetTester tester) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.add(trackedRideJson(driver: driverJson()));
+      await pumpTracking(tester, backend: backend);
+      final int calls = backend.rideCalls.length;
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(pollInterval * 3);
+
+      expect(backend.rideCalls, hasLength(calls));
+    });
+
+    testWidgets('TERMINEE : « Retour à l\'accueil » arrête la relecture et remet la commande à zéro', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.add(trackedRideJson(status: 'TERMINEE', revision: 5));
+      final ProviderContainer container = await pumpTracking(tester, backend: backend);
+
+      await tester.tap(find.text(fr.trackingBackHome));
+      await pumpFrames(tester);
+
+      expect(find.text('accueil'), findsOneWidget);
+      expect(container.read(orderProvider).ride, isNull);
+      expect(container.read(orderProvider).phase, OrderPhase.idle);
+      final int calls = backend.rideCalls.length;
+      await elapse(tester, pollInterval * 3);
+      expect(backend.rideCalls, hasLength(calls));
+    });
+  });
+
+  group('suivi : données personnelles', () {
+    testWidgets('le numéro de contact du chauffeur n\'est pas lu ni affiché', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.add(trackedRideJson(driver: driverJson(), vehicle: vehicleJson()));
+
+      await pumpTracking(tester, backend: backend);
+
+      expect(find.text('Modou'), findsOneWidget);
+      expect(find.textContaining('221'), findsNothing);
+      expect(find.textContaining('000000000'), findsNothing);
     });
   });
 

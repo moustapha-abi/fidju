@@ -25,12 +25,33 @@ import 'tracked_ride.dart';
 /// sont d'autres parties de L1-RID-04 et des stories de paiement : aucun bouton
 /// ne les promet d'ici là. Sans réseau, l'écran garde le dernier état connu et
 /// le dit par un bandeau.
-class SearchingScreen extends ConsumerWidget {
+class SearchingScreen extends ConsumerStatefulWidget {
   /// Crée l'écran.
   const SearchingScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SearchingScreen> createState() => _SearchingScreenState();
+}
+
+class _SearchingScreenState extends ConsumerState<SearchingScreen> {
+  late final RideTrackingController _tracking;
+
+  @override
+  void initState() {
+    super.initState();
+    // La relecture vit autant que l'écran : aucun minuteur ne lui survit.
+    _tracking = ref.read(rideTrackingProvider.notifier);
+    _tracking.start();
+  }
+
+  @override
+  void dispose() {
+    _tracking.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextTheme text = FidjuTypography.of(context);
     final TrackingState tracking = ref.watch(rideTrackingProvider);
@@ -54,7 +75,7 @@ class SearchingScreen extends ConsumerWidget {
                 child: FidjuLogo(semanticLabel: l10n.appTitle, width: 140),
               ),
             ),
-            if (ride != null && tracking.stale)
+            if (ride != null && tracking.issue != null && tracking.issue != TrackingIssue.notFound)
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   FidjuSpacing.lg,
@@ -62,10 +83,7 @@ class SearchingScreen extends ConsumerWidget {
                   FidjuSpacing.lg,
                   FidjuSpacing.sm,
                 ),
-                child: OfflineBanner(
-                  key: const ValueKey<String>('tracking-offline'),
-                  message: l10n.trackingOffline,
-                ),
+                child: _IssueBanner(issue: tracking.issue!),
               ),
             Expanded(
               child: Center(
@@ -74,7 +92,17 @@ class SearchingScreen extends ConsumerWidget {
                   padding: const EdgeInsets.all(FidjuSpacing.xl),
                   child: ride == null
                       ? _NoRide(text: text)
-                      : _Body(ride: ride, text: text, onBackHome: backHome),
+                      : (tracking.issue == TrackingIssue.notFound
+                            ? _Closed(
+                                key: const ValueKey<String>('tracking-not-found'),
+                                icon: Icons.search_off,
+                                iconColor: FidjuColors.gray600,
+                                title: l10n.trackingNotFoundTitle,
+                                message: l10n.trackingNotFoundText,
+                                text: text,
+                                onBackHome: backHome,
+                              )
+                            : _Body(ride: ride, text: text, onBackHome: backHome)),
                 ),
               ),
             ),
@@ -82,6 +110,41 @@ class SearchingScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+/// Bandeau du problème de la dernière relecture : « Pas de connexion » seulement
+/// sans réseau ; les autres causes ont leur propre message.
+class _IssueBanner extends StatelessWidget {
+  const _IssueBanner({required this.issue});
+
+  final TrackingIssue issue;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return switch (issue) {
+      TrackingIssue.offline => OfflineBanner(
+        key: const ValueKey<String>('tracking-offline'),
+        message: l10n.trackingOffline,
+      ),
+      TrackingIssue.unavailable => StatusBanner(
+        key: const ValueKey<String>('tracking-unavailable'),
+        message: l10n.trackingUnavailable,
+        variant: StatusBannerVariant.warning,
+      ),
+      TrackingIssue.sessionExpired => StatusBanner(
+        key: const ValueKey<String>('tracking-session-expired'),
+        message: l10n.trackingSessionExpired,
+        variant: StatusBannerVariant.error,
+      ),
+      TrackingIssue.accountDisabled => StatusBanner(
+        key: const ValueKey<String>('tracking-account-disabled'),
+        message: l10n.trackingAccountDisabled,
+        variant: StatusBannerVariant.error,
+      ),
+      TrackingIssue.notFound => const SizedBox.shrink(),
+    };
   }
 }
 
@@ -100,7 +163,7 @@ class _Body extends StatelessWidget {
       TrackingStage.accepted ||
       TrackingStage.arrived ||
       TrackingStage.inProgress => _Following(ride: ride, text: text),
-      TrackingStage.completed => _Completed(ride: ride, text: text),
+      TrackingStage.completed => _Completed(ride: ride, text: text, onBackHome: onBackHome),
       TrackingStage.paid => _Closed(
         key: const ValueKey<String>('tracking-paid'),
         icon: Icons.check_circle_outline,
@@ -578,10 +641,11 @@ class _NewDriverBadge extends StatelessWidget {
 /// `TERMINEE` : arrivée et montant dû (maquette `p_arrivee`). Le paiement Wave
 /// depuis l'app est une autre partie : seule la consigne en espèces est donnée.
 class _Completed extends StatelessWidget {
-  const _Completed({required this.ride, required this.text});
+  const _Completed({required this.ride, required this.text, required this.onBackHome});
 
   final TrackedRide ride;
   final TextTheme text;
+  final VoidCallback onBackHome;
 
   @override
   Widget build(BuildContext context) {
@@ -642,6 +706,13 @@ class _Completed extends StatelessWidget {
             variant: StatusBannerVariant.warning,
           ),
         ],
+        const SizedBox(height: FidjuSpacing.xxl),
+        FidjuButton(
+          label: l10n.trackingBackHome,
+          icon: Icons.home_outlined,
+          variant: FidjuButtonVariant.secondary,
+          onPressed: onBackHome,
+        ),
       ],
     );
   }

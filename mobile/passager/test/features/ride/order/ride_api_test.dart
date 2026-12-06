@@ -163,6 +163,26 @@ void main() {
       }
     });
 
+    test('TERMINEE n\'est reprise que si c\'est la course la plus récente', () async {
+      final PlacedRide? behindCancelled = await lookup(pageOf(<Map<String, Object?>>[
+        listedRide(status: 'ANNULEE'),
+        listedRide(status: 'TERMINEE'),
+      ]));
+      expect(behindCancelled, isNull);
+
+      final PlacedRide? behindPaid = await lookup(pageOf(<Map<String, Object?>>[
+        listedRide(status: 'PAYEE'),
+        listedRide(status: 'TERMINEE'),
+      ]));
+      expect(behindPaid, isNull);
+
+      final PlacedRide? latest = await lookup(pageOf(<Map<String, Object?>>[
+        listedRide(status: 'TERMINEE'),
+        listedRide(status: 'PAYEE'),
+      ]));
+      expect(latest?.status, 'TERMINEE');
+    });
+
     test('PAYEE et ANNULEE ne sont pas reprises', () async {
       final PlacedRide? ride = await lookup(pageOf(<Map<String, Object?>>[
         listedRide(status: 'PAYEE'),

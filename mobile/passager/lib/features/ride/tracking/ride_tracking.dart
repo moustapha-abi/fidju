@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../order/order_controller.dart';
@@ -15,48 +16,119 @@ final Provider<Duration> trackingPollIntervalProvider = Provider<Duration>(
   (Ref ref) => const Duration(seconds: 5),
 );
 
-/// État du suivi : la dernière course connue, et si la dernière relecture a échoué.
+/// Nombre de tours de relecture sautés après un `429`.
+const int rateLimitedSkippedTicks = 3;
+
+/// Problème de la dernière relecture, que l'écran dit au passager.
+enum TrackingIssue {
+  /// Aucun réseau : bandeau « Pas de connexion », dernier état connu gardé.
+  offline,
+
+  /// Le cœur ne répond pas ou répond mal (délai, panne, `429`) : dernier état
+  /// connu gardé, la relecture continue (espacée après un `429`).
+  unavailable,
+
+  /// Session refusée (`401` définitif) : reconnexion nécessaire. La relecture s'arrête.
+  sessionExpired,
+
+  /// Compte désactivé (`403 ACCOUNT_DISABLED`). La relecture s'arrête.
+  accountDisabled,
+
+  /// Course introuvable ou refusée (`404`, autre `403`). La relecture s'arrête.
+  notFound,
+}
+
+/// État du suivi : la dernière course connue, et le problème de la dernière relecture.
 class TrackingState {
   /// Crée un état.
-  const TrackingState({this.ride, this.stale = false});
+  const TrackingState({this.ride, this.issue});
 
-  /// Dernier état connu de la course ; `null` sans course commandée.
+  /// Dernier état connu de la course ; `null` sans course commandée ou sans session.
   final TrackedRide? ride;
 
-  /// Vrai quand la dernière relecture a échoué (sans réseau, erreur du cœur) : le
-  /// statut affiché est le dernier connu, l'écran le dit par un bandeau.
-  final bool stale;
+  /// Problème de la dernière relecture ; `null` quand elle a réussi.
+  final TrackingIssue? issue;
 }
 
 /// Suit la course commandée ou retrouvée (`orderProvider`).
 ///
-/// - L'état de départ est celui de la course commandée ; le premier `getRide`
-///   part aussitôt, puis un autre à chaque [trackingPollIntervalProvider], tant
-///   que la course n'est ni `PAYEE` ni `ANNULEE`.
+/// - La relecture ne tourne que tant que l'écran de suivi est monté : il appelle
+///   [start] à l'ouverture et [stop] à la fermeture, de sorte qu'aucun minuteur
+///   ne survit à l'écran. Le premier `getRide` part aussitôt, puis un autre à
+///   chaque [trackingPollIntervalProvider], tant que la course n'est ni `PAYEE`
+///   ni `ANNULEE`.
 /// - Règle de fusion du contrat : un état dont la `revision` n'est pas plus
 ///   grande que celle déjà appliquée est ignoré.
-/// - Une relecture en échec ne change ni le statut ni la course : seul `stale`
-///   passe à vrai, et repasse à faux à la première relecture réussie.
+/// - Une relecture en échec ne change ni le statut ni la course : seul
+///   [TrackingState.issue] change, et repasse à `null` à la première relecture
+///   réussie. `401`, `403` et `404` arrêtent la relecture ; `429` l'espace.
+/// - Quand la session n'est plus ouverte, la relecture s'arrête et la course
+///   suivie est vidée.
 /// - Une seule relecture à la fois ; rien n'est écrit dans un journal.
 class RideTrackingController extends Notifier<TrackingState> {
   Timer? _timer;
   bool _reading = false;
+  bool _active = false;
+  int _skippedTicks = 0;
 
   @override
   TrackingState build() {
-    ref.onDispose(() => _timer?.cancel());
+    ref.onDispose(() {
+      _timer?.cancel();
+      _timer = null;
+    });
+    ref.listen(sessionControllerProvider, (
+      AsyncValue<SessionState>? previous,
+      AsyncValue<SessionState> next,
+    ) {
+      final SessionState? session = next.value;
+      if (session != null && session is! SessionSignedIn) {
+        _cancelTimer();
+        state = const TrackingState();
+      }
+    });
+    final SessionState? session = ref.read(sessionControllerProvider).value;
+    if (session != null && session is! SessionSignedIn) return const TrackingState();
     final PlacedRide? placed = ref.watch(orderProvider.select((OrderState s) => s.ride));
     if (placed == null) return const TrackingState();
     final TrackedRide seed = TrackedRide.fromPlaced(placed);
-    if (!seed.isClosed) {
-      _timer = Timer.periodic(
-        ref.watch(trackingPollIntervalProvider),
-        (Timer timer) => unawaited(refresh()),
-      );
-      // Après la construction : `refresh` lit l'état, qui n'existe pas encore ici.
-      scheduleMicrotask(() => unawaited(refresh()));
-    }
+    _skippedTicks = 0;
+    // Course commandée ou retrouvée alors que l'écran est déjà monté : la relecture repart.
+    if (_active && !seed.isClosed) scheduleMicrotask(start);
     return TrackingState(ride: seed);
+  }
+
+  /// Démarre la relecture (l'écran de suivi s'ouvre). Sans effet sur une course close.
+  void start() {
+    if (!ref.mounted) return;
+    _active = true;
+    _cancelTimer();
+    final TrackedRide? current = state.ride;
+    if (current == null || current.isClosed) return;
+    _timer = Timer.periodic(
+      ref.read(trackingPollIntervalProvider),
+      (Timer timer) => unawaited(_tick()),
+    );
+    unawaited(refresh());
+  }
+
+  /// Arrête la relecture (l'écran de suivi se ferme). Ne touche pas à l'état.
+  void stop() {
+    _active = false;
+    _cancelTimer();
+  }
+
+  void _cancelTimer() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  Future<void> _tick() async {
+    if (_skippedTicks > 0) {
+      _skippedTicks--;
+      return;
+    }
+    await refresh();
   }
 
   /// Relit la course et applique l'état reçu s'il est plus récent.
@@ -73,13 +145,37 @@ class RideTrackingController extends Notifier<TrackingState> {
       if (known == null || known.id != fresh.id) return;
       final TrackedRide applied = fresh.revision > known.revision ? fresh : known;
       state = TrackingState(ride: applied);
-      if (applied.isClosed) _timer?.cancel();
-    } on Object {
+      if (applied.isClosed) _cancelTimer();
+    } on TrackingFailure catch (failure) {
       if (!ref.mounted) return;
-      state = TrackingState(ride: state.ride, stale: true);
+      _fail(failure.kind);
+    } on Object {
+      // Cause imprévue : dernier état connu gardé, la relecture continue.
+      if (!ref.mounted) return;
+      state = TrackingState(ride: state.ride, issue: TrackingIssue.unavailable);
     } finally {
       _reading = false;
     }
+  }
+
+  void _fail(TrackingFailureKind kind) {
+    final TrackedRide? ride = state.ride;
+    if (ride == null) return;
+    final TrackingIssue issue = switch (kind) {
+      TrackingFailureKind.offline => TrackingIssue.offline,
+      TrackingFailureKind.failed || TrackingFailureKind.rateLimited => TrackingIssue.unavailable,
+      TrackingFailureKind.sessionExpired => TrackingIssue.sessionExpired,
+      TrackingFailureKind.accountDisabled => TrackingIssue.accountDisabled,
+      TrackingFailureKind.forbidden || TrackingFailureKind.notFound => TrackingIssue.notFound,
+    };
+    if (kind == TrackingFailureKind.rateLimited) _skippedTicks = rateLimitedSkippedTicks;
+    if (kind == TrackingFailureKind.sessionExpired ||
+        kind == TrackingFailureKind.accountDisabled ||
+        kind == TrackingFailureKind.forbidden ||
+        kind == TrackingFailureKind.notFound) {
+      _cancelTimer();
+    }
+    state = TrackingState(ride: ride, issue: issue);
   }
 }
 

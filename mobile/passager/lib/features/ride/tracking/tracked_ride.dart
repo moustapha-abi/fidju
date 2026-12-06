@@ -205,6 +205,49 @@ class TrackedRide {
   String toString() => 'TrackedRide($status)';
 }
 
+/// Pourquoi une relecture de la course (`getRide`) a échoué.
+enum TrackingFailureKind {
+  /// Aucun réseau : le dernier état connu reste affiché, la relecture continue.
+  offline,
+
+  /// Délai dépassé, panne du serveur ou réponse illisible : la relecture continue.
+  failed,
+
+  /// `429` : la relecture est espacée.
+  rateLimited,
+
+  /// `401` définitif : la session n'est plus valable (le renouvellement a échoué).
+  sessionExpired,
+
+  /// `403 ACCOUNT_DISABLED` : compte désactivé.
+  accountDisabled,
+
+  /// Autre `403` : la course n'est pas celle de ce compte. Définitif.
+  forbidden,
+
+  /// `404` : course introuvable (supprimée à l'échéance légale). Définitif.
+  notFound,
+}
+
+/// Échec d'une relecture, classé pour le suivi. Ne reprend aucune donnée de la course.
+class TrackingFailure implements Exception {
+  /// Crée un échec.
+  const TrackingFailure(this.kind);
+
+  /// Cause.
+  final TrackingFailureKind kind;
+
+  /// Vrai quand relire ne sert plus à rien : la relecture s'arrête.
+  bool get isFinal =>
+      kind == TrackingFailureKind.sessionExpired ||
+      kind == TrackingFailureKind.accountDisabled ||
+      kind == TrackingFailureKind.forbidden ||
+      kind == TrackingFailureKind.notFound;
+
+  @override
+  String toString() => 'TrackingFailure(${kind.name})';
+}
+
 /// Note du serveur écrite à la française : la valeur reçue, avec une virgule
 /// (`4.8` donne `4,8`, `5.0` donne `5,0`). Aucun calcul ni arrondi : le cœur
 /// envoie déjà une décimale (ADR 0033).

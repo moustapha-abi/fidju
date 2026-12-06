@@ -715,6 +715,26 @@
   "@trackingUnknownStatus": {
     "description": "Statut que cette version de l'app ne connaît pas."
   },
+  "trackingUnavailable": "Le suivi ne répond pas pour le moment. Dernier état connu de votre course affiché, nouvel essai dans un instant.",
+  "@trackingUnavailable": {
+    "description": "Bandeau du suivi quand le cœur ne répond pas ou répond mal (délai, panne, trop de demandes) ; la relecture continue."
+  },
+  "trackingSessionExpired": "Votre session a expiré. Connectez-vous de nouveau pour suivre votre course.",
+  "@trackingSessionExpired": {
+    "description": "Bandeau du suivi après un 401 définitif ; la relecture est arrêtée."
+  },
+  "trackingAccountDisabled": "Votre compte est désactivé. Contactez FIDJU.",
+  "@trackingAccountDisabled": {
+    "description": "Bandeau du suivi après un 403 ACCOUNT_DISABLED ; la relecture est arrêtée."
+  },
+  "trackingNotFoundTitle": "Course introuvable",
+  "@trackingNotFoundTitle": {
+    "description": "Course introuvable ou refusée à la relecture (404, 403) ; la relecture est arrêtée."
+  },
+  "trackingNotFoundText": "Cette course n'est plus disponible dans votre compte.",
+  "@trackingNotFoundText": {
+    "description": "Texte de la course introuvable."
+  },
   "trackingBackHome": "Retour à l'accueil",
   "@trackingBackHome": {
     "description": "Lien vers l'accueil depuis le suivi."

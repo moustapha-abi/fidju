@@ -28,7 +28,9 @@ Map<String, Object?> driverJson({String firstName = 'Modou', num? rating = 4.8})
     <String, Object?>{
       'id': driverId,
       'firstName': firstName,
-      'contactPhoneNumber': '+221770000001',
+      // Valeur visiblement fictive : le suivi ne lit pas ce champ, un test vérifie
+      // qu'elle n'apparaît nulle part à l'écran.
+      'contactPhoneNumber': '+221000000000',
       'averageRating': rating,
     };
 

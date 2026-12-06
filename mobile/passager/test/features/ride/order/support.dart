@@ -210,6 +210,11 @@ class FakeSession extends SessionController {
     ended.add(reason);
   }
 
+  /// Ferme la session (déconnexion ou fin de session).
+  void closeSession() {
+    state = const AsyncData<SessionState>(SessionSignedOut());
+  }
+
   int _openings = 0;
 
   /// Ouvre une session (comme la connexion le ferait) : de nouveaux jetons, donc
