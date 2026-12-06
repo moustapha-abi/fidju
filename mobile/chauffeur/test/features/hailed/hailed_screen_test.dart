@@ -99,8 +99,13 @@ void main() {
         tester.getTopLeft(button(fr.rideComplete)).dy,
         lessThan(tester.getTopLeft(outline(fr.hailedAddDropoff)).dy),
       );
-      // Hors de cette partie : ni alerte, ni carte, ni encaissement.
-      expect(find.textContaining('Alerte'), findsNothing);
+      // « Alerte » est le dernier bouton, sous « Ajouter une destination » (L1-SAF-01).
+      expect(find.text(fr.alertButton), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text(fr.alertButton)).dy,
+        greaterThan(tester.getTopLeft(outline(fr.hailedAddDropoff)).dy),
+      );
+      // Hors de cette partie : ni carte, ni encaissement.
       expect(find.textContaining('Encaisser'), findsNothing);
     });
 
