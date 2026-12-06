@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../alert/widgets/alert_entry_button.dart';
 import '../offer/offer_format.dart';
 import '../offer/offer_models.dart' show OfferPaymentMethod;
 import '../payment/cash_payment_screen.dart';
@@ -154,6 +155,9 @@ class _RideScreenState extends ConsumerState<RideScreen> {
                 onPressed: sending ? null : controller.arrive,
               ),
             },
+            // L'alerte du chauffeur n'est offerte qu'en course (L1-SAF-01, proposition 27
+            // du dossier de design) ; « Alerte » reste le dernier bouton.
+            if (ride.status == RideStatus.inProgress) AlertEntryButton(rideId: ride.id),
           ],
         );
       case RidePhase.queued:
@@ -239,6 +243,7 @@ class _RideScreenState extends ConsumerState<RideScreen> {
               ),
               _ => RideButton(label: l10n.rideArrive, onPressed: controller.arrive),
             },
+            if (ride.status == RideStatus.inProgress) AlertEntryButton(rideId: ride.id),
           ],
         );
       case RidePhase.refused:

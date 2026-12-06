@@ -1357,5 +1357,113 @@
   "hailedFailureDropoffForbidden": "Ce téléphone ou ce compte n’a pas accès à cette action. Prévenez le gestionnaire de flotte.",
   "@hailedFailureDropoffForbidden": {
     "description": "403 sur la lecture des repères ou l’enregistrement de la destination : la course est déjà démarrée."
+  },
+  "alertButton": "Alerte",
+  "@alertButton": {
+    "description": "Bouton rouge de la course « En course » : ouvre la confirmation de l’alerte de sécurité (L1-SAF-01)."
+  },
+  "alertConfirmTitle": "Déclencher une alerte ?",
+  "@alertConfirmTitle": {
+    "description": "Titre de la confirmation de l’alerte."
+  },
+  "alertConfirmText": "L’opérateur de FIDJU recevra aussitôt :",
+  "@alertConfirmText": {
+    "description": "Phrase d’introduction des trois lignes de ce que l’opérateur reçoit."
+  },
+  "alertReceivesPosition": "Votre position",
+  "@alertReceivesPosition": {
+    "description": "Ligne de la confirmation : l’opérateur reçoit la position."
+  },
+  "alertReceivesRide": "La course en cours",
+  "@alertReceivesRide": {
+    "description": "Ligne de la confirmation : l’opérateur reçoit la course."
+  },
+  "alertReceivesPeople": "Vous et le passager",
+  "@alertReceivesPeople": {
+    "description": "Ligne de la confirmation : l’opérateur reçoit les personnes de la course."
+  },
+  "alertSend": "Envoyer l’alerte",
+  "@alertSend": {
+    "description": "Bouton rouge de 96 dp de la confirmation : le seul geste qui envoie l’alerte."
+  },
+  "alertSending": "Envoi de l’alerte…",
+  "@alertSending": {
+    "description": "Libellé du bouton pendant l’envoi de l’alerte."
+  },
+  "alertCancel": "Annuler",
+  "@alertCancel": {
+    "description": "Bouton de la confirmation : revenir à la course sans rien envoyer."
+  },
+  "alertOfflineBanner": "Hors réseau : l’alerte ne peut pas être envoyée.",
+  "@alertOfflineBanner": {
+    "description": "Bandeau « Hors réseau » de l’écran d’alerte."
+  },
+  "alertOfflineReason": "Pas de réseau : l’alerte ne peut pas partir pour le moment. Elle n’est pas gardée sur le téléphone.",
+  "@alertOfflineReason": {
+    "description": "Raison écrite au-dessus du bouton d’envoi inactif quand le téléphone n’a pas de réseau (la mise en file de l’alerte n’existe pas encore)."
+  },
+  "alertSentPill": "Alerte envoyée",
+  "@alertSentPill": {
+    "description": "Pastille rouge de l’écran « Alerte envoyée » : seulement après la réponse 201 du cœur."
+  },
+  "alertSentTitle": "Alerte envoyée à l’opérateur",
+  "@alertSentTitle": {
+    "description": "Titre de la carte de l’écran « Alerte envoyée »."
+  },
+  "alertSentText": "L’opérateur a reçu votre position et la course. Gardez le téléphone près de vous : il peut vous appeler.",
+  "@alertSentText": {
+    "description": "Texte de la carte « Alerte envoyée » : ne promet aucun rappel."
+  },
+  "alertBackToRide": "Revenir à la course",
+  "@alertBackToRide": {
+    "description": "Bouton : fermer l’écran d’alerte et retrouver la course."
+  },
+  "alertRetry": "Réessayer l’envoi",
+  "@alertRetry": {
+    "description": "Bouton après un échec qui ne dit pas si l’alerte est partie : renvoie avec la même clé d’idempotence."
+  },
+  "alertFailedTitle": "Alerte non envoyée",
+  "@alertFailedTitle": {
+    "description": "Titre quand le cœur a refusé l’alerte : rien n’a été créé."
+  },
+  "alertUncertainTitle": "Envoi non confirmé",
+  "@alertUncertainTitle": {
+    "description": "Titre quand le cœur n’a pas répondu : on ne sait pas si l’alerte est partie."
+  },
+  "alertFailureNotActive": "Cette course n’est pas en cours : l’alerte n’a pas été envoyée.",
+  "@alertFailureNotActive": {
+    "description": "409 RIDE_NOT_ACTIVE."
+  },
+  "alertFailureForbidden": "Ce téléphone ou ce compte ne peut pas envoyer d’alerte pour cette course. L’alerte n’a pas été envoyée. Prévenez le gestionnaire de flotte.",
+  "@alertFailureForbidden": {
+    "description": "403."
+  },
+  "alertFailureSessionRequired": "Votre session a pris fin : l’alerte n’a pas été envoyée. Reconnectez-vous.",
+  "@alertFailureSessionRequired": {
+    "description": "401."
+  },
+  "alertFailureNotFound": "Cette course est introuvable : l’alerte n’a pas été envoyée.",
+  "@alertFailureNotFound": {
+    "description": "404."
+  },
+  "alertFailureRefused": "Le serveur a refusé l’alerte : elle n’a pas été envoyée.",
+  "@alertFailureRefused": {
+    "description": "Autre refus définitif du cœur, code inconnu compris."
+  },
+  "alertFailureNetwork": "Le serveur n’a pas répondu : nous ne savons pas si l’alerte est partie. Touchez « Réessayer l’envoi ».",
+  "@alertFailureNetwork": {
+    "description": "Coupure ou délai dépassé pendant l’envoi."
+  },
+  "alertFailureServerBusy": "Le serveur est occupé : nous ne savons pas si l’alerte est partie. Touchez « Réessayer l’envoi ».",
+  "@alertFailureServerBusy": {
+    "description": "Panne passagère du cœur (5xx, trop de demandes)."
+  },
+  "alertFailureInProgress": "Le serveur traite déjà l’alerte. Patientez un instant, puis touchez « Réessayer l’envoi ».",
+  "@alertFailureInProgress": {
+    "description": "Requête de même clé déjà en cours."
+  },
+  "alertFailureUnexpected": "L’envoi n’est pas confirmé. Touchez « Réessayer l’envoi ».",
+  "@alertFailureUnexpected": {
+    "description": "Réponse illisible ou erreur interne."
   }
 }

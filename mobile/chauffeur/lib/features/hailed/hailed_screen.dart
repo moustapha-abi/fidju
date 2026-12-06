@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../alert/widgets/alert_entry_button.dart';
 import '../offer/offer_format.dart';
 import '../offer/offer_models.dart' show OfferPaymentMethod;
 import '../ride/ride_controller.dart';
@@ -324,6 +325,8 @@ class HailedView extends ConsumerWidget {
             icon: Icons.add,
             onPressed: () => unawaited(controller.openDropoff()),
           ),
+        // La course hélée est `EN_COURSE` : « Alerte » reste le dernier bouton.
+        if (ride.status == RideStatus.inProgress) AlertEntryButton(rideId: ride.id),
       ],
     );
   }

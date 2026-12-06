@@ -63,14 +63,15 @@ void main() {
       expect(find.textContaining('Awa'), findsNothing);
     });
 
-    testWidgets('« Terminer la course » : seul geste, 96 dp, visible sans défiler', (tester) async {
+    testWidgets('« Terminer la course » : geste principal, 96 dp, visible sans défiler', (tester) async {
       await pumpRide(tester, inProgressGateway());
 
       expect(button(fr.rideComplete), findsOneWidget);
       expectVisibleWithoutScrolling(tester, button(fr.rideComplete), minHeight: 96);
       expect(find.byType(RideButton), findsOneWidget);
-      // Hors de cette partie : ni alerte, ni appel du passager, ni annulation, ni carte.
-      expect(find.textContaining('Alerte'), findsNothing);
+      // « Alerte » est le dernier bouton (L1-SAF-01) ; hors de cette partie : ni appel du
+      // passager, ni annulation, ni carte.
+      expect(find.text(fr.alertButton), findsOneWidget);
       expect(find.textContaining('Appeler'), findsNothing);
       expect(find.textContaining('Annuler'), findsNothing);
       expect(find.textContaining('Encaisser'), findsNothing);
