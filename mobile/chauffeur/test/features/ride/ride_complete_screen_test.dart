@@ -33,7 +33,13 @@ void main() {
   );
 
   DriverRide completed({int revision = 5, int? amount = 500}) =>
-      demoRide(status: RideStatus.completed, revision: revision, amountDueXof: amount);
+      demoRide(
+        status: RideStatus.completed,
+        revision: revision,
+        amountDueXof: amount,
+        // Mode espèces : l'attente du paiement Wave (L1-PAY-02) est testée à part.
+        paymentMethod: OfferPaymentMethod.cash,
+      );
 
   /// Le bouton est entièrement dans l'écran de 360 × 800, sans défilement.
   void expectVisibleWithoutScrolling(WidgetTester tester, Finder finder, {double minHeight = 72}) {
@@ -308,7 +314,8 @@ void main() {
       expect(find.byType(RideButton), findsOneWidget);
       expect(button(fr.rideCollectCash), findsOneWidget);
       expectVisibleWithoutScrolling(tester, button(fr.rideCollectCash), minHeight: 96);
-      expect(find.textContaining('Wave'), findsOneWidget);
+      expect(find.text(fr.offerPaymentCash), findsOneWidget);
+      expect(find.textContaining('Wave'), findsNothing);
     });
 
     testWidgets('course PAYEE (montant dû nul) : rien à encaisser, aucun montant réclamé', (tester) async {
