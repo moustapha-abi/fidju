@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 /// Geste principal des écrans de course (maquette du chauffeur en portrait,
 /// ADR 0058) : jaune à texte noir, 72 dp au moins, pleine largeur.
 ///
+/// Un geste clé ([keyGesture], « Terminer la course ») fait 96 dp (charte).
+///
 /// Inactif, il est grisé et cerclé, l'état ne repose pas sur la couleur seule.
 /// En cours d'envoi ([busy]) il est inactif et un anneau précède le libellé.
 class RideButton extends StatelessWidget {
@@ -13,6 +15,7 @@ class RideButton extends StatelessWidget {
     required this.onPressed,
     this.icon,
     this.busy = false,
+    this.keyGesture = false,
   }) : assert(label != '');
 
   final String label;
@@ -24,6 +27,12 @@ class RideButton extends StatelessWidget {
   /// Action en cours : le bouton est inactif et un anneau précède le libellé.
   final bool busy;
 
+  /// Geste clé de la course : 96 dp au lieu de 72 dp.
+  final bool keyGesture;
+
+  /// Hauteur d'un geste clé (charte, gabarit « course »).
+  static const double keyGestureHeight = 96;
+
   @override
   Widget build(BuildContext context) {
     final bool disabled = onPressed == null;
@@ -34,7 +43,10 @@ class RideButton extends StatelessWidget {
     return TextButton(
       onPressed: onPressed,
       style: ButtonStyle(
-        minimumSize: WidgetStatePropertyAll(Size(double.infinity, FidjuMetrics.buttonHeight(context))),
+        minimumSize: WidgetStatePropertyAll(Size(
+            double.infinity,
+            keyGesture ? keyGestureHeight : FidjuMetrics.buttonHeight(context),
+          )),
         padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: FidjuSpacing.xl, vertical: FidjuSpacing.md),
         ),
@@ -70,7 +82,7 @@ class RideButton extends StatelessWidget {
             ),
             const SizedBox(width: FidjuSpacing.sm),
           ] else if (icon != null) ...<Widget>[
-            ExcludeSemantics(child: Icon(icon, size: 24)),
+            ExcludeSemantics(child: Icon(icon, size: keyGesture ? 30 : 24)),
             const SizedBox(width: FidjuSpacing.sm),
           ],
           Flexible(child: Text(label, textAlign: TextAlign.center, style: textStyle)),

@@ -243,8 +243,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(gateway.performed.single.$2, RideAction.start);
-      // La course est en cours : cette partie ne montre pas cet écran.
-      expect(find.text(fr.rideClosedOtherTitle), findsOneWidget);
+      // La course est en cours : l'écran « En course » prend le relais.
+      expect(find.text(fr.rideStatusInProgress), findsOneWidget);
+      expect(button(fr.rideComplete), findsOneWidget);
     });
 
     testWidgets('sans réseau : « départ enregistré sur le téléphone », la course reste « Sur place »', (tester) async {

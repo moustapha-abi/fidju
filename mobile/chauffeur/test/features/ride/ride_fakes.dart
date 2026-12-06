@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/ride_screen.dart';
@@ -17,12 +18,16 @@ const String demoRideId = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 final DateTime demoNow = DateTime.utc(2026, 12, 5, 10, 25);
 
 /// Course fictive : passagère « Awa », départ « Boucotte, près de la pharmacie »,
-/// arrivée estimée dans 4 minutes (240 s).
+/// arrivée estimée dans 4 minutes (240 s), arrivée « Marché Saint-Maur », montant dû
+/// 500 FCFA en Wave (valeurs servies par le cœur, jamais calculées par l'app).
 DriverRide demoRide({
   RideStatus status = RideStatus.accepted,
   String? name = 'Awa',
   String? label = 'Boucotte, près de la pharmacie',
   int? etaSeconds = 240,
+  String? dropoffLabel = 'Marché Saint-Maur',
+  int? amountDueXof = 500,
+  OfferPaymentMethod? paymentMethod = OfferPaymentMethod.wave,
   int revision = 3,
 }) => DriverRide(
   id: demoRideId,
@@ -30,6 +35,9 @@ DriverRide demoRide({
   passengerName: name,
   pickupLabel: label,
   pickupEtaSeconds: etaSeconds,
+  dropoffLabel: dropoffLabel,
+  amountDueXof: amountDueXof,
+  paymentMethod: paymentMethod,
   revision: revision,
 );
 
@@ -95,8 +103,13 @@ class FakeRideGateway implements RideGateway {
     }
     return RideActionDone(
       demoRide(
-        status: action == RideAction.arrive ? RideStatus.onSite : RideStatus.inProgress,
-        revision: 4,
+        status: switch (action) {
+          RideAction.arrive => RideStatus.onSite,
+          RideAction.start => RideStatus.inProgress,
+          RideAction.complete => RideStatus.completed,
+        },
+        // La course « En course » des tests de fin de course est à la révision 4.
+        revision: action == RideAction.complete ? 5 : 4,
       ),
     );
   }

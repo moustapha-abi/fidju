@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:fidju_shared/fidju_shared.dart';
@@ -16,6 +17,10 @@ Map<String, Object?> rideJson({
     'label': 'Boucotte, près de la pharmacie',
   },
   Object? eta = 240,
+  Object? dropoff = const <String, Object?>{
+    'point': <String, Object?>{'lat': 12.5602, 'lng': -16.2791},
+    'label': 'Marché Saint-Maur',
+  },
 }) => <String, Object?>{
   'id': demoRideId,
   'origin': 'APP',
@@ -24,6 +29,7 @@ Map<String, Object?> rideJson({
   'revision': 3,
   'passenger': passenger,
   'pickup': pickup,
+  'dropoff': dropoff,
   'announcedPriceXof': 500,
   'discountXof': 0,
   'amountDueXof': 500,
@@ -89,11 +95,19 @@ void main() {
   });
 
   group('contrat', () {
-    test('les trois opérations sont déclarées avec le chemin du contrat', () {
+    test('les quatre opérations sont déclarées avec le chemin du contrat', () {
       expect(
         ApiOperation.declared,
-        containsAll(<ApiOperation>[ApiOperation.getRide, ApiOperation.markRideArrived, ApiOperation.startRide]),
+        containsAll(<ApiOperation>[
+          ApiOperation.getRide,
+          ApiOperation.markRideArrived,
+          ApiOperation.startRide,
+          ApiOperation.completeRide,
+        ]),
       );
+      expect(ApiOperation.completeRide.method, 'POST');
+      expect(ApiOperation.completeRide.path, '/api/v1/rides/{rideId}/complete');
+      expect(ApiOperation.completeRide.isModification, isTrue);
       expect(ApiOperation.getRide.path, '/api/v1/rides/{rideId}');
       expect(ApiOperation.markRideArrived.path, '/api/v1/rides/{rideId}/arrive');
       expect(ApiOperation.startRide.path, '/api/v1/rides/{rideId}/start');
@@ -113,6 +127,34 @@ void main() {
       expect(ride.pickupLabel, 'Boucotte, près de la pharmacie');
       expect(ride.pickupEtaSeconds, 240);
       expect(ride.revision, 3);
+    });
+
+    test('course en cours : arrivée, montant dû et mode de paiement tels que servis', () async {
+      transport.getResponse = okResponse(rideJson(status: 'EN_COURSE'));
+
+      final DriverRide ride = await gateway.loadRide(demoRideId);
+
+      expect(ride.status, RideStatus.inProgress);
+      expect(ride.dropoffLabel, 'Marché Saint-Maur');
+      expect(ride.amountDueXof, 500);
+      expect(ride.paymentMethod, OfferPaymentMethod.wave);
+    });
+
+    test('course hélée sans destination : arrivée absente, pas de texte inventé', () async {
+      transport.getResponse = okResponse(rideJson(status: 'EN_COURSE', dropoff: null));
+
+      expect((await gateway.loadRide(demoRideId)).dropoffLabel, isNull);
+    });
+
+    test('modes de paiement du contrat', () async {
+      for (final (String wire, OfferPaymentMethod method) in <(String, OfferPaymentMethod)>[
+        ('CASH', OfferPaymentMethod.cash),
+        ('WAVE', OfferPaymentMethod.wave),
+        ('ORANGE_MONEY', OfferPaymentMethod.orangeMoney),
+      ]) {
+        transport.getResponse = okResponse(<String, Object?>{...rideJson(), 'paymentMethod': wire});
+        expect((await gateway.loadRide(demoRideId)).paymentMethod, method);
+      }
     });
 
     test('course sans nom, sans libellé ni estimation : champs vides, pas de texte inventé', () async {
@@ -202,6 +244,46 @@ void main() {
       expect((result as RideActionDone).ride.status, RideStatus.inProgress);
     });
 
+    test('« Terminer la course » : completeRide par la file, chemin de la course, heure du téléphone', () async {
+      transport.enqueueResult = Sent(okResponse(rideJson(status: 'TERMINEE')));
+
+      final RideActionResult result = await gateway.perform(
+        demoRideId,
+        RideAction.complete,
+        occurredAt: demoNow,
+      );
+
+      final op = transport.enqueued.single;
+      expect(op.operation, ApiOperation.completeRide);
+      expect(op.path, '/api/v1/rides/$demoRideId/complete');
+      expect(op.body, <String, Object>{'occurredAt': '2026-12-05T10:25:00.000Z'});
+      expect(op.occurredAt, demoNow);
+      final RideActionDone done = result as RideActionDone;
+      expect(done.ride.status, RideStatus.completed);
+      expect(done.ride.amountDueXof, 500);
+    });
+
+    test('« Terminer la course » : sans réseau, action gardée avec sa clé ; destination manquante : refus en clair', () async {
+      transport.enqueueResult = const Queued(idempotencyKey: 'k3');
+      final RideActionResult queued = await gateway.perform(
+        demoRideId,
+        RideAction.complete,
+        occurredAt: demoNow,
+      );
+      expect((queued as RideActionQueued).idempotencyKey, 'k3');
+
+      transport.enqueueResult = const Rejected(
+        ApiProblem(status: 422, code: 'DROPOFF_REQUIRED', traceId: 'T-422'),
+      );
+      final RideActionResult refused = await gateway.perform(
+        demoRideId,
+        RideAction.complete,
+        occurredAt: demoNow,
+      );
+      expect((refused as RideActionRefused).failure, RideFailure.dropoffRequired);
+      expect(refused.traceId, 'T-422');
+    });
+
     test('rien n’est envoyé hors de la file : la lecture n’est jamais appelée', () async {
       await gateway.perform(demoRideId, RideAction.arrive, occurredAt: demoNow);
 
@@ -265,10 +347,23 @@ void main() {
   group('pendingAction', () {
     final String arrivePath = '/api/v1/rides/$demoRideId/arrive';
     final String startPath = '/api/v1/rides/$demoRideId/start';
+    final String completePath = '/api/v1/rides/$demoRideId/complete';
 
     test('aucune action en attente de cette course : null', () async {
       expect(await gateway.pendingAction(demoRideId), isNull);
-      expect(transport.pendingAsked.map(((ApiOperation, String) e) => e.$2), <String>[arrivePath, startPath]);
+      expect(
+        transport.pendingAsked.map(((ApiOperation, String) e) => e.$2),
+        <String>[arrivePath, startPath, completePath],
+      );
+    });
+
+    test('fin de course en attente : action et clé rendues', () async {
+      transport.pendingKeys['POST $completePath'] = 'k-complete';
+
+      final PendingRideAction? pending = await gateway.pendingAction(demoRideId);
+
+      expect(pending!.action, RideAction.complete);
+      expect(pending.idempotencyKey, 'k-complete');
     });
 
     test('arrivée en attente : action et clé rendues', () async {
@@ -326,6 +421,7 @@ void main() {
     test('codes du contrat', () {
       expect(of(409, 'INVALID_RIDE_TRANSITION'), RideFailure.invalidTransition);
       expect(of(409, 'RIDE_NOT_ACTIVE'), RideFailure.notActive);
+      expect(of(422, 'DROPOFF_REQUIRED'), RideFailure.dropoffRequired);
       expect(of(404, 'RESOURCE_NOT_FOUND'), RideFailure.notFound);
       expect(of(403, 'FORBIDDEN'), RideFailure.forbidden);
       expect(of(403, 'ACCOUNT_DISABLED'), RideFailure.forbidden);
