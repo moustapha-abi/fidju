@@ -319,6 +319,9 @@ Le mode choisi à la commande n'est qu'une intention : aucun message de paiement
 | Délai dépassé sans succès | `PAYMENT_TIMEOUT` | « Payez en espèces au chauffeur » | Invitation à encaisser en espèces |
 | Succès Wave (notification du fournisseur) | `PAYMENT_STATUS_CHANGED` (`SUCCEEDED`), `PAYMENT_RECEIVED`, puis `RIDE_STATUS_CHANGED` vers `PAYEE`, tous trois à la même révision de course | « Paiement reçu », accès au reçu | « Paiement reçu » |
 | Encaissement en espèces par le chauffeur | `PAYMENT_STATUS_CHANGED` (`CANCELLED`) du paiement Wave encore `PENDING`, s'il y en a un, puis `PAYMENT_RECEIVED` (paiement en espèces) et `RIDE_STATUS_CHANGED` vers `PAYEE`, tous à la même révision de course | « Paiement reçu », accès au reçu | « Paiement reçu » |
+| Déclaration « payé par Wave » par le QR fixe du marchand, toute origine de course (`declareWaveQrPayment`, contrat 3.21.0, ADR 0081 et ADR 0082) | `PAYMENT_STATUS_CHANGED` (`CANCELLED`) du paiement Wave en ligne encore `PENDING`, s'il y en a un, puis `PAYMENT_RECEIVED` (paiement `WAVE`, `channel` à `MERCHANT_QR_DECLARATION`) et `RIDE_STATUS_CHANGED` vers `PAYEE`, tous à la même révision de course | « Paiement reçu », accès au reçu (course de l'app ; sans objet pour une course hélée, sans compte passager) | « Paiement reçu » |
+
+**Déclaration Wave par le QR fixe du marchand** (ADR 0081, décision 1 ; ADR 0082 ; contrat 3.21.0). La déclaration vaut pour toute course, quelle que soit son origine (application, opérateur, hélée). Comme un encaissement en espèces, elle crée un paiement directement `SUCCEEDED`, en révision 1, sans passage par `PENDING` : elle n'émet jamais `PAYMENT_STATUS_CHANGED` pour elle-même, et aucun message ne vient de Wave pour elle (ni notification serveur, ni confirmation). Pour elle-même, seuls `PAYMENT_RECEIVED` et `RIDE_STATUS_CHANGED` vers `PAYEE` sont émis, à la même révision de course (règle « Une écriture, une révision » ci-dessous). Si la course a un paiement Wave en ligne encore `PENDING`, la déclaration l'annule dans la même transaction, exactement comme l'encaissement en espèces (ADR 0082, décision 2 ; cas « Course Wave finalement encaissée en espèces » ci-dessous) : `PAYMENT_STATUS_CHANGED` (`CANCELLED`) pour ce paiement, avant `PAYMENT_RECEIVED`, à la même révision de course. Une confirmation tardive par Wave de ce paiement annulé émet ensuite `PAYMENT_STATUS_CHANGED` seul (`SUCCEEDED`, mis en rapprochement pour le support ; tableau « Paiement modifié après sa sortie de `PENDING` » ci-dessous) : la course reste `PAYEE`. C'est un double paiement présumé, pas établi : la déclaration ne porte aucune référence de transaction (ADR 0082, décision 3, réponse F), si bien qu'une déclaration inexacte suivie de la confirmation du vrai paiement en ligne laisse la même trace qu'un vrai double paiement. Règle de l'ADR 0009 pour un paiement confirmé après son annulation : il est signalé pour rapprochement et remboursé selon L1-PAY-03, hors plateforme (ADR 0082, décision 2), et le remboursement n'intervient qu'après un rapprochement qui montre, dans le relevé Wave du compte marchand, une transaction par le QR fixe distincte du paiement en ligne (reconnu à sa `providerReference`). Le sort d'un double paiement présumé que le relevé ne confirme pas n'est pas fixé (question 80 de `README.md`). Aucun message WebSocket n'est ajouté pour ce rapprochement. `data.payment` porte `method` à `WAVE`, `channel` à `MERCHANT_QR_DECLARATION`, `recordedBy` (le chauffeur), `vehicle` et `declaredAt` (heure de la déclaration sur la tablette) ; `providerReference` vaut `null`. Sur `/topic/fleet/rides` (section 3.2), le `RIDE_STATUS_CHANGED` vers `PAYEE` fait sortir la course de la liste « Courses non payées », comme pour tout paiement réussi ; aucun type de message n'est ajouté. Une déclaration rejouée depuis la file locale avec sa clé d'origine ne crée pas de second paiement et n'émet aucun nouveau message.
 
 **`PAYMENT_STATUS_CHANGED` et espèces** (contrat 3.19.2). `PAYMENT_STATUS_CHANGED` est émis à la création d'une tentative de paiement mobile (`PENDING`) et à chaque changement de statut d'un paiement existant, et seulement dans ces cas. Un encaissement en espèces n'en émet jamais pour lui-même : il crée un paiement directement `SUCCEEDED`, en révision 1, sans changement de statut (`recordCashPayment` ; ADR 0009 ; cœur : `StoredPayment.cash`), et son état n'est publié que par `PAYMENT_RECEIVED`. D'où, selon le cas :
 
@@ -389,6 +392,7 @@ Type `PAYMENT_RECEIVED` :
       "id": "0192b6f6-cccc-7000-8000-00000000000c",
       "rideId": "0192b6f0-7777-7000-8000-000000000007",
       "method": "CASH",
+      "channel": "CASH_COLLECTION",
       "status": "SUCCEEDED",
       "revision": 1,
       "amountXof": 500,
@@ -428,6 +432,7 @@ Type `PAYMENT_STATUS_CHANGED` :
       "id": "0192b6f5-8888-7000-8000-000000000008",
       "rideId": "0192b6f0-7777-7000-8000-000000000007",
       "method": "WAVE",
+      "channel": "ONLINE_CHECKOUT",
       "status": "FAILED",
       "revision": 2,
       "amountXof": 500,
@@ -448,7 +453,7 @@ Type `PAYMENT_STATUS_CHANGED` :
 
 | Cas | Effet sur le paiement | Message |
 | --- | --- | --- |
-| Confirmation tardive par le fournisseur d'un paiement Wave `CANCELLED` (le chauffeur a encaissé en espèces entre-temps) ou `EXPIRED` | Passe à `SUCCEEDED`, mis en rapprochement pour le support (L1-PAY-02) | `PAYMENT_STATUS_CHANGED`, avec `data.payment` à jour |
+| Confirmation tardive par le fournisseur d'un paiement Wave `CANCELLED` (le chauffeur a encaissé en espèces ou déclaré un paiement par le QR fixe du marchand entre-temps) ou `EXPIRED` | Passe à `SUCCEEDED`, mis en rapprochement pour le support (L1-PAY-02) | `PAYMENT_STATUS_CHANGED`, avec `data.payment` à jour |
 | Demande de remboursement fournisseur créée (`PENDING`, L1-PAY-03) | `pendingRefundAmountXof` augmenté du montant réservé, statut inchangé (`SUCCEEDED`) | Aucun message au lot 1 : l'état se relit par `getPayment` ou `listRidePayments`, fusionné par la règle 4 |
 | Remboursement fournisseur abouti ou échoué | Réussi : montant réservé transféré de `pendingRefundAmountXof` vers `refundedAmountXof` ; échoué : réservation libérée | Aucun message au lot 1, même relecture |
 | Remboursement manuel (immédiatement réussi) | `refundedAmountXof` mis à jour, statut inchangé (`SUCCEEDED`) | Aucun message au lot 1, même relecture |
@@ -467,6 +472,7 @@ Exemple, pour une autre course payée en espèces pendant que le paiement Wave �
       "id": "0192b6f7-eeee-7000-8000-00000000000e",
       "rideId": "0192b6f7-dddd-7000-8000-00000000000d",
       "method": "WAVE",
+      "channel": "ONLINE_CHECKOUT",
       "status": "SUCCEEDED",
       "revision": 3,
       "amountXof": 500,

@@ -135,7 +135,7 @@ Le modèle tient dans une base PostgreSQL unique : les données métier dans des
 | Usage de code promotionnel | Journal des réductions appliquées | code, course, passager, réduction en XOF, statut (appliqué, libéré par une annulation), horodatages |
 | Course | Trajet d'un passager | origine (app, opérateur, hélée), passager, chauffeur, véhicule, départ, arrivée, prix annoncé, code promotionnel, réduction, montant dû, prix final, mode de paiement prévu (intention), échéance du paiement mobile, statut, horodatages de chaque étape, date d'anonymisation (à 12 mois, voir ci-dessous) |
 | Événement de course | Journal des changements de statut | course, statut, acteur, horodatage, position |
-| Paiement | Encaissement d'une course | course, mode, montant, référence opérateur, statut, montant remboursé, révision (compteur propre au paiement, qui ordonne ses états) |
+| Paiement | Encaissement d'une course | course, mode, canal (espèces, paiement en ligne, QR fixe du marchand déclaré par le chauffeur, pour toute course : ADR 0081, ADR 0082, contrat 3.21.0), montant, référence opérateur (vide pour une déclaration par QR fixe), statut, montant remboursé, révision (compteur propre au paiement, qui ordonne ses états), auteur ; pour une déclaration par QR fixe : véhicule, heure de la déclaration sur la tablette, heure de réception, identifiant client unique (clé d'idempotence) |
 | Remboursement | Remboursement d'un paiement par le support ou l'administrateur | paiement, montant, mode (API du fournisseur ou manuel), motif, description de l'opération manuelle, référence du fournisseur, statut, auteur |
 | Reçu | Justificatif d'une course payée | course, numéro de reçu, date d'émission, envois par SMS |
 | Remise de caisse | Dépôt des espèces en fin de service, créée par le système à la fermeture du service | service, nombre de courses payées en espèces, montant attendu (somme des montants dus), montant déclaré par le chauffeur, montant remis, écart, commentaire, valideur |
@@ -215,7 +215,7 @@ Les contrats marchands Wave et Orange Money sont sur le chemin critique du pilot
 
 | Intégration | Usage | Mode technique | Point d'attention |
 | --- | --- | --- | --- |
-| Wave | Paiement des courses | API marchand + notifications serveur (webhooks) | Contrat marchand, environnement de test |
+| Wave | Paiement des courses | API marchand + notifications serveur (webhooks) ; en complément, pour toute course : QR fixe du compte marchand, paiement déclaré par le chauffeur, sans notification (ADR 0081, ADR 0082) | Contrat marchand, environnement de test ; rapprochement des déclarations avec le relevé Wave |
 | Orange Money | Paiement des courses | API marchand + notifications serveur | Délai d'ouverture du compte marchand |
 | Passerelle SMS locale | Codes de connexion, alertes, partage de trajet, secours sans data | API HTTP | Choix du fournisseur, nom d'expéditeur |
 | Push Firebase (FCM) | Nouvelle course, statut, alertes | SDK Flutter + API serveur | Fallback SMS si l'app n'est pas joignable |

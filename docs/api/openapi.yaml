@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.20.0
+  version: 3.21.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -477,7 +477,7 @@ tags:
       | `ACCEPTEE` → `SUR_PLACE` | `markRideArrived` | chauffeur |
       | `SUR_PLACE` → `EN_COURSE` | `startRide` | chauffeur |
       | `EN_COURSE` → `TERMINEE` | `completeRide` | chauffeur |
-      | `TERMINEE` → `PAYEE` | paiement réussi (module payment) : notification du fournisseur après `initiateMobileMoneyPayment`, ou `recordCashPayment` ; directement à la fin de course si le montant dû est nul | système, chauffeur |
+      | `TERMINEE` → `PAYEE` | paiement réussi (module payment) : notification du fournisseur après `initiateMobileMoneyPayment`, `recordCashPayment`, ou `declareWaveQrPayment` (déclaration « payé par Wave » par le QR fixe du marchand, toute origine de course, ADR 0081 et ADR 0082, depuis 3.21.0) ; directement à la fin de course si le montant dû est nul | système, chauffeur |
       | → `ANNULEE` | `cancelRide` | passager, chauffeur, opérateur |
 
       Accepter et refuser sont portés par la réponse à la proposition de course (module dispatch),
@@ -532,6 +532,57 @@ tags:
       Si le montant dû est nul (réduction égale au prix annoncé), la course passe directement de
       `TERMINEE` à `PAYEE` à la fin de la course, sans paiement.
 
+      **Paiement Wave par le QR fixe du marchand** (ADR 0081, décision 1, qui complète l'ADR 0035,
+      point 4 ; ADR 0082, décisions 1 et 2 ; L1-RID-03 ; depuis 3.21.0). Le QR fixe est un moyen
+      de paiement offert à **toute course**, quelle que soit son origine (commandée dans l'app,
+      saisie par l'opérateur, hélée), par exemple quand le passager n'est pas connecté ou que le
+      paiement Wave en ligne ne marche pas (ADR 0082, décision 1). Le passager qui paie ainsi
+      scanne le code QR Wave fixe du compte marchand ; le chauffeur regarde l'écran de Wave du
+      passager et déclare « payé par Wave » sur la tablette (`declareWaveQrPayment`), pour le
+      montant dû entier. Ce mode se distingue du paiement Wave en ligne
+      (`initiateMobileMoneyPayment`, courses de l'app, qui reste offert) par le canal du paiement
+      (`Payment.channel` à `MERCHANT_QR_DECLARATION`), avec le même mode (`Payment.method` à
+      `WAVE`) :
+
+      - Wave ne confirme rien au cœur : ni session de paiement, ni notification serveur, ni
+        signature à vérifier. Le paiement est créé directement `SUCCEEDED` et la course passe à
+        `PAYEE` sur la seule déclaration du chauffeur. Le rapprochement avec le relevé Wave du
+        compte marchand est fait par le back-office (ADR 0081, « Risques relevés »).
+      - Le paiement n'est jamais `PENDING` : une déclaration ne crée jamais de paiement Wave en
+        attente au sens ci-dessous (ADR 0081, qui complète l'ADR 0061, décision 6).
+      - Comme un encaissement en espèces (point 4 ci-dessus), la déclaration annule le paiement
+        Wave en ligne encore `PENDING` de la course, dans la même écriture (ADR 0082, décision 2,
+        qui complète l'ADR 0009) : elle remplace le paiement en attente et lève donc le refus de
+        fermeture du service (`409 WAVE_PAYMENT_PENDING`). Une confirmation tardive par Wave de ce
+        paiement annulé suit la règle existante (`receiveWaveWebhook`, `PaymentStatus`) : le
+        paiement passe `SUCCEEDED` et il est mis en rapprochement pour le support ; la course,
+        déjà `PAYEE`, ne change pas. C'est un double paiement présumé, pas établi : la
+        déclaration ne porte aucune référence de transaction (ADR 0082, décision 3, réponse F), si
+        bien qu'une déclaration inexacte suivie de la confirmation du vrai paiement en ligne laisse
+        la même trace qu'un vrai double paiement. Règle de l'ADR 0009 pour un paiement confirmé
+        après son annulation : il est signalé pour rapprochement et remboursé selon L1-PAY-03,
+        hors plateforme (ADR 0082, décision 2). Le remboursement n'intervient qu'après un
+        rapprochement qui montre, dans le relevé Wave du compte marchand, une transaction par le
+        QR fixe distincte du paiement en ligne (reconnu à sa `providerReference`). Le sort d'un
+        double paiement présumé que le relevé ne confirme pas n'est pas fixé (question 80 de
+        `docs/api/README.md`).
+      - Aucune donnée du compte Wave du passager (numéro, nom, solde) n'est saisie ni conservée, et
+        aucune référence de transaction n'est demandée (`Payment.providerReference` à `null` ;
+        aucune référence saisie, ADR 0082, décision 3, réponse F).
+      - Remboursement (L1-PAY-03 ; ADR 0081, question 9) : sans référence de transaction, aucune
+        opération n'est identifiable chez Wave ; un paiement déclaré par le QR fixe n'est
+        remboursé qu'en `mode: MANUAL`, hors plateforme. `mode: PROVIDER` est refusé
+        (`422 REFUND_PROVIDER_NOT_SUPPORTED`, `createRefund`).
+      - Remise de caisse (ADR 0012 ; ADR 0081, décision 4) : la course déclarée n'est pas payée en
+        espèces ; elle n'entre ni dans `CashHandover.expectedAmountXof`, ni dans
+        `cashRideCount`, ni dans `listCashHandoverPayments`. Son montant entre dans
+        `ShiftSummary.mobileMoneyCollectedXof` (paiements mobiles réussis, pour information).
+
+      Restent ouverts et ne sont pas fixés par le contrat 3.21.0 : le paiement en deux parts, Wave
+      et espèces (ADR 0081, décisions 2 à 5), la correction d'une déclaration, les rôles autorisés
+      au-delà du chauffeur de la course et la déclaration reçue après la fermeture du service, la
+      liste de rapprochement du back-office (questions 79 à 88 de `docs/api/README.md`).
+
       **Paiement Wave en attente** (ADR 0061, décision 6). Une course a un paiement Wave en attente
       quand toutes ces conditions sont réunies, à l'heure du serveur :
 
@@ -541,7 +592,8 @@ tags:
         la course, même si le passager n'a pas encore lancé le paiement ;
       - le paiement n'est ni confirmé (`SUCCEEDED`), ni refusé (`FAILED`), ni abandonné
         (`CANCELLED` ou `EXPIRED`), ni remplacé par un encaissement en espèces
-        (`recordCashPayment`, point 4), ni relancé en Orange Money (dernier paiement mobile
+        (`recordCashPayment`, point 4) ou par une déclaration par le QR fixe du marchand
+        (`declareWaveQrPayment`, depuis 3.21.0), ni relancé en Orange Money (dernier paiement mobile
         `ORANGE_MONEY`, voir « Relance en Orange Money » ci-dessous, depuis 3.8.1).
 
       **Nouvelle tentative de paiement** (question 45, tranchée le 16 novembre 2026 par le product
@@ -574,7 +626,8 @@ tags:
       Une fois le paiement refusé, abandonné ou le délai écoulé, il n'est plus en attente : la
       course reste `TERMINEE` et entre dans « Courses non payées » (point 5). Pendant l'attente, la
       fermeture du service est refusée (`closeShift`, `409 WAVE_PAYMENT_PENDING`) ; l'encaissement
-      en espèces reste permis à tout moment et lève ce refus. Aucun encaissement n'est jamais
+      en espèces reste permis à tout moment et lève ce refus, de même que la déclaration par le QR
+      fixe du marchand (`declareWaveQrPayment`, depuis 3.21.0). Aucun encaissement n'est jamais
       déclaré à la place du chauffeur.
 
       **Délai d'attente jamais saisi** (depuis 3.14.0). Le délai d'attente du paiement mobile
@@ -1873,10 +1926,13 @@ paths:
         service a un paiement Wave en attente, au sens défini dans la description du tag `payment`
         (course `TERMINEE` avec le mode `WAVE`, délai d'attente compté depuis la fin de la course et
         non écoulé, paiement ni confirmé, ni refusé, ni abandonné, ni remplacé par un encaissement en
-        espèces, ni relancé en Orange Money) : `409 WAVE_PAYMENT_PENDING`. Rien n'est enregistré : le service reste ouvert,
+        espèces ou par une déclaration par le QR fixe du marchand, ni relancé en Orange Money) :
+        `409 WAVE_PAYMENT_PENDING`. Rien n'est enregistré : le service reste ouvert,
         aucune remise de caisse n'est créée, le chauffeur reste connecté. Le chauffeur peut encaisser
-        en espèces à tout moment pendant l'attente (`recordCashPayment`) ; la course passe alors
-        `PAYEE` et la fermeture est permise, sans attendre la fin du délai. Elle est permise aussi
+        en espèces à tout moment pendant l'attente (`recordCashPayment`), ou déclarer la course
+        payée par le QR fixe du marchand (`declareWaveQrPayment`, ADR 0082, décision 2, depuis
+        3.21.0) ; la course passe alors `PAYEE` et la fermeture est permise, sans attendre la fin
+        du délai. Elle est permise aussi
         dès que le paiement est confirmé, refusé ou abandonné, ou que le délai est écoulé ; la course
         alors non réglée reste `TERMINEE` et entre dans « Courses non payées ». Aucun encaissement
         n'est déclaré à la place du chauffeur : la remise de caisse (ADR 0012) ne compte que les
@@ -3941,6 +3997,11 @@ paths:
         donnée tout de suite ou plus tard (`setRideDropoff` ou `completeRide`) ; elle ne change pas
         le prix. La course apparaît en direct au back-office.
         Erreurs : `NO_OPEN_SHIFT`, `RIDE_IN_PROGRESS` (le chauffeur a déjà une course active).
+        Mode de paiement prévu (`Ride.paymentMethod`) : `CASH` à la création, une intention que le
+        paiement ne modifie pas (ADR 0082, décision 3, réponse B ; question 86 de
+        `docs/api/README.md`, depuis 3.21.0). Paiement après la course (`TERMINEE`) : en espèces
+        (`recordCashPayment`) ou par Wave avec le QR fixe du marchand, déclaré par le chauffeur
+        (`declareWaveQrPayment`, ADR 0081, décision 1, depuis 3.21.0).
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -4768,7 +4829,9 @@ paths:
       operationId: getPayment
       summary: Consulter le statut d'un paiement
       description: |
-        Le passager et le chauffeur ne voient que les paiements de leurs courses.
+        Le passager et le chauffeur ne voient que les paiements de leurs courses. Une déclaration
+        Wave par le QR fixe du marchand se reconnaît à son canal (`channel` à
+        `MERCHANT_QR_DECLARATION`, depuis 3.21.0 ; voir `listRidePayments`).
 
         **Motif d'écart** (`discrepancyReason`, question 40, depuis 3.5.0) : renseigné seulement
         pour le chauffeur auteur de l'encaissement (`recordedBy`), le gestionnaire de flotte
@@ -4807,6 +4870,14 @@ paths:
       description: |
         Tentatives successives (échouées, annulées, réussie), par date de création croissante.
 
+        **Déclaration Wave par le QR fixe du marchand** (ADR 0081, décision 1 ; depuis 3.21.0) :
+        chaque élément porte son canal (`channel`), qui distingue une déclaration du chauffeur
+        (`MERCHANT_QR_DECLARATION`) d'un paiement Wave confirmé par le fournisseur
+        (`ONLINE_CHECKOUT`). Une déclaration se lit avec son chauffeur (`recordedBy`), son véhicule
+        (`vehicle`), l'heure de la déclaration sur la tablette (`declaredAt`), l'heure de
+        réception (`createdAt`), son montant (`amountXof`) et sa course (`rideId`), pour le
+        rapprochement avec le relevé Wave. Même règle dans `getPayment`.
+
         **Motif d'écart** (`discrepancyReason`, question 40, depuis 3.5.0) : dans chaque élément,
         renseigné seulement pour le chauffeur auteur de l'encaissement (`recordedBy`), le
         gestionnaire de flotte (`FLEET_MANAGER`) et l'administrateur (`ADMIN`). Pour le passager
@@ -4839,6 +4910,139 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/rides/{rideId}/payments/wave-qr:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    post:
+      tags: [payment]
+      operationId: declareWaveQrPayment
+      summary: Déclarer une course payée par Wave avec le QR fixe du marchand
+      description: |
+        Le chauffeur affecté à une course `TERMINEE` déclare qu'elle a été payée par Wave avec le
+        code QR fixe du compte marchand, après avoir vu le paiement à l'écran du passager
+        (ADR 0081, décision 1 ; ADR 0082, décision 1 ; L1-RID-03 ; depuis 3.21.0). La déclaration
+        vaut pour **toute origine de course** (`APP`, `OPERATEUR`, `HELEE`) : le QR fixe est un
+        moyen de paiement offert à toute course, par exemple quand le passager n'est pas connecté
+        ou que le paiement Wave en ligne ne marche pas. Distincte du paiement Wave en ligne des
+        courses de l'app (`initiateMobileMoneyPayment`, qui reste offert) : pas de session de
+        paiement, pas de notification serveur de Wave ni de signature, la déclaration seule fait
+        foi pour le cœur. Le rapprochement avec le relevé Wave du compte marchand est fait par le
+        back-office.
+
+        **Effet.** Un paiement est créé directement `SUCCEEDED`, en révision 1 : `method` à `WAVE`,
+        `channel` à `MERCHANT_QR_DECLARATION`, `amountXof` égal au montant dû de la course,
+        `recordedBy` le chauffeur auteur, `vehicle` le véhicule de la tablette appelante,
+        `declaredAt` l'heure de la déclaration sur la tablette (`occurredAt` du corps),
+        `createdAt` et `completedAt` l'heure de réception par le serveur, qui fait foi (ADR 0015,
+        point 6) ; `providerReference` à `null`. Dans la même écriture, la course passe à `PAYEE`
+        (`finalPriceXof` égal au montant déclaré, `paidAt` à l'heure de réception,
+        `paymentStatus` à `SUCCEEDED`), sort de `listUnpaidRides` et l'événement de course est
+        journalisé. `Ride.paymentMethod`, mode prévu, n'est pas modifié (question 86 de
+        `docs/api/README.md`). Aucun paiement n'est jamais `PENDING` pour ce canal. Le montant n'entre pas
+        dans la remise de caisse du service (ADR 0081, décision 4 : seules les espèces y entrent).
+        Messages WebSocket : `PAYMENT_RECEIVED` puis `RIDE_STATUS_CHANGED` vers `PAYEE`, à la même
+        révision de course, sans `PAYMENT_STATUS_CHANGED` (`docs/api/websocket.md`, section 3.4) ;
+        `RIDE_STATUS_CHANGED` vers `PAYEE` sur `/topic/fleet/rides` (section 3.2).
+
+        **Paiement Wave en ligne en attente** (ADR 0082, décision 2, qui complète l'ADR 0009).
+        Comme `recordCashPayment`, la déclaration annule, dans la même écriture, le paiement Wave
+        en ligne encore `PENDING` de la course, s'il y en a un (course de l'app dont le passager a
+        lancé `initiateMobileMoneyPayment`) : il passe `CANCELLED` (« remplacé par un autre mode »,
+        `PaymentStatus`), sa `revision` avance, et `PAYMENT_STATUS_CHANGED` (`CANCELLED`) est émis
+        avant `PAYMENT_RECEIVED` (`docs/api/websocket.md`, section 3.4). Le refus de fermeture du
+        service (`closeShift`, `409 WAVE_PAYMENT_PENDING`) est alors levé pour cette course. Si
+        aucun paiement Wave n'est `PENDING` (jamais lancé, ou déjà `FAILED`, `CANCELLED` ou
+        `EXPIRED`), rien n'est annulé. Si Wave confirme ensuite le paiement annulé, la règle
+        existante s'applique (`receiveWaveWebhook`) : le paiement passe `SUCCEEDED`, sa `revision`
+        avance, il est mis en rapprochement pour le support et la course, déjà `PAYEE`, ne change
+        pas. C'est un double paiement présumé, pas établi : la déclaration ne porte aucune
+        référence de transaction (ADR 0082, décision 3, réponse F), si bien qu'une déclaration
+        inexacte suivie de la confirmation du vrai paiement en ligne laisse la même trace qu'un
+        vrai double paiement. Règle de l'ADR 0009 pour un paiement confirmé après son annulation :
+        il est signalé pour rapprochement et remboursé selon L1-PAY-03, hors plateforme (ADR 0082,
+        décision 2). Le remboursement n'intervient qu'après un rapprochement qui montre, dans le
+        relevé Wave du compte marchand, une transaction par le QR fixe distincte du paiement en
+        ligne (reconnu à sa `providerReference`). Le sort d'un double paiement présumé que le
+        relevé ne confirme pas n'est pas fixé (question 80 de `docs/api/README.md`) ; son effet
+        sur `ShiftSummary.mobileMoneyCollectedXof` non plus (question 87).
+
+        **Montant** (confirmé par le product owner titulaire le 6 décembre 2026, ADR 0082,
+        décision 3, réponse A ; question 84 de `docs/api/README.md`). La déclaration porte sur le
+        montant dû entier : `amountXof` doit être égal à `Ride.amountDueXof`, que la tablette
+        affiche au chauffeur ; toute autre
+        valeur, plus faible ou plus forte, est refusée (`422 PAYMENT_AMOUNT_MISMATCH`) et rien
+        n'est enregistré. Le paiement d'une part en Wave et du solde en espèces (ADR 0081, décision 2)
+        et le trop-perçu (question 6 de l'ADR 0081) ne sont pas ouverts par cette version
+        (questions 83 et 84 de `docs/api/README.md`).
+
+        **Données du passager.** Aucune donnée du compte Wave du passager (numéro, nom, solde)
+        n'est demandée ni conservée, et aucune référence de transaction n'est saisie (ADR 0082,
+        décision 3, réponse F ; question 81 de `docs/api/README.md`).
+
+        **Rôles** (règle par défaut de L1-RID-03 tant que la question 13 de l'ADR 0081 n'est pas
+        tranchée, gardée par l'ADR 0082, décision 4) : seul le rôle `DRIVER` est admis ; tout autre rôle reçoit `403 FORBIDDEN`. Le
+        chauffeur ne déclare que pour une course qui lui est attribuée, rattachée à un service sur
+        le véhicule de la tablette appelante (section « Sécurité et rôles », « Tablette
+        appelante ») : course inconnue, attribuée à un autre chauffeur ou rattachée à un autre
+        véhicule, `404 RESOURCE_NOT_FOUND`. Déclaration reçue après la fermeture du service de la
+        course, après la validation de la remise de caisse de ce service, ou rejouée sous la
+        session d'un autre chauffeur : **à décider** (question 79 de `docs/api/README.md`) ;
+        aucune règle n'est fixée d'ici la décision. Ces cas ne sont pas implémentés par le cœur
+        avant la décision du titulaire, et aucun code de refus provisoire n'est défini pour eux.
+
+        **Contrôles**, dans cet ordre, après ceux de l'accès et de l'idempotence. Aucun refus ne
+        dépend de l'origine de la course (ADR 0082, décision 1) :
+
+        1. course déjà `PAYEE`, quel que soit le mode du paiement réussi (espèces, paiement Wave
+           en ligne confirmé, déclaration précédente) : `409 PAYMENT_ALREADY_COMPLETED` ;
+        2. course à un autre statut que `TERMINEE` (`ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`, `ANNULEE`) :
+           `409 PAYMENT_NOT_ALLOWED_IN_STATUS` ;
+        3. montant différent du montant dû : `422 PAYMENT_AMOUNT_MISMATCH`.
+
+        Un paiement Wave en ligne `PENDING` n'est pas un motif de refus : il est annulé (ci-dessus).
+        Un encaissement en espèces (`recordCashPayment`) ou une initiation de paiement mobile
+        (`initiateMobileMoneyPayment`) reçus après une déclaration réussie sont refusés par
+        `409 PAYMENT_ALREADY_COMPLETED`, comme une déclaration reçue après un encaissement ou un
+        paiement en ligne confirmé : une course n'a qu'un paiement réussi dans cette version.
+
+        **Idempotence et file locale.** `Idempotency-Key` obligatoire : identifiant client unique
+        de la déclaration, généré une fois par la tablette et gardé lors des renvois depuis la file
+        locale (réseau absent). Un rejeu avec la même clé et le même corps ne crée pas de second
+        paiement : la réponse mémorisée est rendue avec `Idempotent-Replayed: true` (section
+        « Idempotence »). La clé est conservée avec la déclaration pour le journal (L1-RID-03).
+        L'heure de la déclaration (`occurredAt`) n'est contrôlée que dans son format ; sa valeur
+        ne provoque jamais de refus et ne remplace pas l'heure de réception.
+
+        Correction ou annulation d'une déclaration faite par erreur : aucune opération dans cette
+        version (question 10 de l'ADR 0081 ; question 82 de `docs/api/README.md`).
+      x-roles: [DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WaveQrPaymentDeclaration'
+      responses:
+        '201':
+          description: Déclaration enregistrée, paiement `SUCCEEDED`, course `PAYEE`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/payments/webhooks/wave:
     post:
       tags: [payment]
@@ -4849,8 +5053,8 @@ paths:
         brut avec le secret de webhook (lu dans l'environnement, jamais dans le dépôt), puis traite
         l'événement de façon idempotente : un événement déjà reçu (même identifiant d'événement Wave)
         renvoie `200` sans nouveau traitement. Le corps reçu est journalisé sans donnée sensible.
-        Un succès reçu pour un paiement déjà annulé (passage en espèces) ou expiré n'est jamais
-        ignoré : le paiement passe `SUCCEEDED`, sa `revision` avance, et il est marqué pour
+        Un succès reçu pour un paiement déjà annulé (passage en espèces, ou déclaration par le QR
+        fixe du marchand depuis 3.21.0, ADR 0082) ou expiré n'est jamais ignoré : le paiement passe `SUCCEEDED`, sa `revision` avance, et il est marqué pour
         rapprochement par le support, qui peut le rembourser (`createRefund`). Si l'API marchande
         Wave notifie le résultat d'un remboursement, il est traité par cette même route : un
         remboursement réussi fait passer son montant de `pendingRefundAmountXof` à
@@ -4914,7 +5118,10 @@ paths:
         Liste « Courses non payées » du back-office (ADR 0009) : courses `TERMINEE` sans paiement
         réussi, avec leur dernière tentative de paiement et l'état du délai d'attente. Tri par
         heure de fin de course croissante (les plus anciennes d'abord). Une course en sort dès
-        qu'elle passe `PAYEE`. Dans `lastPayment`, le motif d'écart (`discrepancyReason`) suit la
+        qu'elle passe `PAYEE`, y compris sur une déclaration Wave par le QR fixe du marchand
+        (`declareWaveQrPayment`, depuis 3.21.0) ; une telle déclaration n'apparaît donc jamais
+        dans `lastPayment`. Ce que devient une course dont la déclaration est absente du relevé
+        Wave reste ouvert (ADR 0081, question 3). Dans `lastPayment`, le motif d'écart (`discrepancyReason`) suit la
         règle de `Payment.discrepancyReason` : absent pour l'opérateur et le support.
 
         **Trace des lectures du motif d'écart** (ADR 0063, décision 18 ; depuis 3.12.0) : une
@@ -5111,7 +5318,16 @@ paths:
         - `mode: PROVIDER` : remboursement par l'API marchande, pour un paiement Wave, si
           l'adaptateur Wave le permet (à confirmer avec la documentation Wave, action L0-H3 ; sinon
           `422 REFUND_PROVIDER_NOT_SUPPORTED`). Le remboursement est `PENDING` jusqu'au retour du
-          fournisseur, puis `SUCCEEDED` ou `FAILED`.
+          fournisseur, puis `SUCCEEDED` ou `FAILED`. Jamais pour un paiement déclaré par le QR
+          fixe du marchand (`Payment.channel` à `MERCHANT_QR_DECLARATION`, depuis 3.21.0) : il ne
+          porte aucune référence de transaction (`providerReference` à `null` ; ADR 0082,
+          décision 3, réponse F), si bien qu'aucune opération n'est identifiable chez Wave ; il
+          n'est remboursé qu'en `MANUAL`, hors plateforme (ADR 0081, question 9). `PROVIDER` y est
+          refusé par `422 REFUND_PROVIDER_NOT_SUPPORTED`, quel que soit l'adaptateur Wave. Ce
+          contrôle porte sur le paiement seul : il suit le refus `409 REFUND_NOT_ALLOWED`
+          (paiement pas `SUCCEEDED`), précède les contrôles du montant
+          (`422 REFUND_PARTIAL_NOT_ALLOWED`, `422 REFUND_AMOUNT_EXCEEDED`, `409 REFUND_PENDING`) et
+          ne crée aucune réservation.
         - `mode: MANUAL` : remboursement fait hors de la plateforme (espèces rendues, transfert),
           tracé par `manualDetails`, obligatoire (`422 REFUND_DETAILS_REQUIRED`). Il est
           `SUCCEEDED` dès sa saisie.
@@ -5982,7 +6198,7 @@ components:
         | `ODOMETER_READING_ALREADY_INVALIDATED` | 409 | Relevé de kilométrage déjà invalidé par une correction |
         | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
         | `PASSENGER_RIDE_ALREADY_OPEN` | 409 | Le passager a déjà une course ouverte (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE`, course terminée pas encore payée comprise) : nouvelle commande refusée, aucune course créée (`createPassengerRide`, ADR 0069). Distinct de `IDEMPOTENCY_REQUEST_IN_PROGRESS` |
-        | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`) ; l'encaissement en espèces reste permis et lève le refus (`closeShift`, ADR 0061, décision 6) |
+        | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`) ; l'encaissement en espèces reste permis et lève le refus, de même que la déclaration par le QR fixe du marchand depuis 3.21.0 (`closeShift`, ADR 0061, décision 6 ; ADR 0082, décision 2) |
         | `CASH_HANDOVER_ALREADY_VALIDATED` | 409 | Remise déjà validée |
         | `DISCREPANCY_COMMENT_REQUIRED` | 422 | Écart de caisse non nul sans commentaire |
         | `DOCUMENT_FILE_INVALID` | 422 | Fichier de pièce d'un format non accepté ou trop volumineux |
@@ -6014,6 +6230,7 @@ components:
         | `PAYMENT_IN_PROGRESS` | 409 | Paiement mobile en attente pour cette course |
         | `PAYMENT_NOT_ALLOWED_IN_STATUS` | 409 | Statut de course qui n'autorise pas ce paiement |
         | `PAYMENT_PROVIDER_NOT_AVAILABLE` | 422 | Moyen de paiement non ouvert (Orange Money au lot 1) |
+        | `PAYMENT_AMOUNT_MISMATCH` | 422 | Montant déclaré différent du montant dû de la course (`declareWaveQrPayment`, depuis 3.21.0 ; règle confirmée par le product owner titulaire, ADR 0082, décision 3) |
         | `CASH_DISCREPANCY_REASON_REQUIRED` | 422 | Montant encaissé différent du prix annoncé sans motif |
         | `PAYMENT_PROVIDER_ERROR` | 502 | Erreur du fournisseur de paiement |
         | `RIDE_NOT_PAID` | 409 | Course pas encore payée (reçu indisponible) |
@@ -6022,7 +6239,7 @@ components:
         | `REFUND_AMOUNT_EXCEEDED` | 422 | Montant au-delà de ce qui reste après les remboursements réussis |
         | `REFUND_PENDING` | 409 | Un remboursement en attente du fournisseur réserve déjà le montant ; nouvelle demande possible s'il échoue |
         | `REFUND_PARTIAL_NOT_ALLOWED` | 422 | Remboursement partiel non ouvert : seul le remboursement total est accepté tant que le product owner n'a pas tranché (L1-PAY-03) |
-        | `REFUND_PROVIDER_NOT_SUPPORTED` | 422 | Remboursement par le fournisseur indisponible pour ce paiement |
+        | `REFUND_PROVIDER_NOT_SUPPORTED` | 422 | Remboursement par le fournisseur indisponible pour ce paiement (adaptateur sans remboursement, ou paiement déclaré par le QR fixe du marchand, sans référence de transaction : `MANUAL` seul, depuis 3.21.0) |
         | `REFUND_DETAILS_REQUIRED` | 422 | Remboursement manuel sans description de l'opération |
         | `RATING_ALREADY_SUBMITTED` | 409 | Note déjà donnée |
         | `PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT` | 409 | Installation push rattachée à un autre compte, avec un autre jeton que celui reçu : installation inchangée (`registerPushDevice`) |
@@ -6099,6 +6316,7 @@ components:
         - PAYMENT_IN_PROGRESS
         - PAYMENT_NOT_ALLOWED_IN_STATUS
         - PAYMENT_PROVIDER_NOT_AVAILABLE
+        - PAYMENT_AMOUNT_MISMATCH
         - CASH_DISCREPANCY_REASON_REQUIRED
         - PAYMENT_PROVIDER_ERROR
         - RIDE_NOT_PAID
@@ -7209,7 +7427,11 @@ components:
             Paiements mobiles réussis des courses du service (information, rien à remettre). Peut
             augmenter après la fermeture quand un paiement mobile réussit tard (par exemple un
             paiement Orange Money relancé, description du tag `payment`), sans effet sur
-            `cashCollectedXof` ni sur la remise de caisse (depuis 3.8.1).
+            `cashCollectedXof` ni sur la remise de caisse (depuis 3.8.1). Comprend les
+            déclarations Wave par le QR fixe du marchand (`declareWaveQrPayment`, `method` à
+            `WAVE`), qui ne sont pas des espèces (ADR 0081, décision 4 ; depuis 3.21.0). Cas
+            d'un paiement en ligne confirmé après une déclaration par QR fixe sur la même
+            course : non fixé, question 87 de `docs/api/README.md`.
         unpaidRideCount:
           type: integer
           format: int32
@@ -7272,6 +7494,9 @@ components:
             Montant attendu, calculé par le serveur : somme, pour chaque course du service payée en
             espèces, du prix annoncé moins la réduction promotionnelle (`amountDueXof`). Recalculé
             tant que la remise est `PENDING_VALIDATION` (encaissement rejoué après une coupure).
+            Une course payée par une déclaration Wave par le QR fixe du marchand
+            (`declareWaveQrPayment`) n'est pas payée en espèces : elle n'y entre pas (ADR 0081,
+            décision 4 ; depuis 3.21.0).
         declaredAmountXof:
           type: integer
           format: int64
@@ -9098,6 +9323,15 @@ components:
           format: uuid
         method:
           $ref: '#/components/schemas/PaymentMethod'
+        channel:
+          allOf:
+            - $ref: '#/components/schemas/PaymentChannel'
+          description: |
+            Canal du paiement, qui distingue, pour un même mode (`method`), le paiement Wave en
+            ligne de la déclaration du chauffeur par le QR fixe du marchand (ADR 0081, décision 1).
+            Toujours renseigné par le cœur depuis 3.21.0. Un client qui le reçoit absent (réponse
+            mémorisée avant 3.21.0 et rejouée) le lit comme `CASH_COLLECTION` si `method` vaut
+            `CASH`, et comme `ONLINE_CHECKOUT` sinon.
         status:
           $ref: '#/components/schemas/PaymentStatus'
         revision:
@@ -9121,7 +9355,10 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Montant payé ou demandé (pour un paiement mobile, le montant dû de la course).
+          description: |
+            Montant payé ou demandé (pour un paiement mobile, le montant dû de la course). Pour une
+            déclaration par le QR fixe du marchand (`channel` à `MERCHANT_QR_DECLARATION`), le
+            montant déclaré par le chauffeur, égal au montant dû (`declareWaveQrPayment`).
         announcedPriceXof:
           type: [integer, 'null']
           format: int64
@@ -9196,7 +9433,11 @@ components:
             (ADR 0063, décision 19).
         providerReference:
           type: [string, 'null']
-          description: Référence de transaction du fournisseur ; seule donnée de paiement conservée.
+          description: |
+            Référence de transaction du fournisseur ; seule donnée de paiement conservée. `null`
+            pour une déclaration par le QR fixe du marchand : Wave ne transmet rien au cœur et le
+            chauffeur ne saisit aucune référence (ADR 0082, décision 3, réponse F ; question 81 de
+            `docs/api/README.md`).
         checkoutUrl:
           type: [string, 'null']
           format: uri
@@ -9212,9 +9453,33 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Actor'
             - type: 'null'
+          description: |
+            Auteur du paiement : le chauffeur pour un encaissement en espèces et pour une
+            déclaration par le QR fixe du marchand (rôle `DRIVER`, identifiant et nom affiché).
+        vehicle:
+          oneOf:
+            - $ref: '#/components/schemas/VehicleSummary'
+            - type: 'null'
+          description: |
+            Véhicule de la tablette appelante au moment de la déclaration, pour une déclaration par
+            le QR fixe du marchand (`channel` à `MERCHANT_QR_DECLARATION`, depuis 3.21.0) ; il est
+            celui de la course (`Ride.vehicle`, règle « Tablette appelante »). `null` ou absent pour
+            les autres canaux dans cette version.
+        declaredAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Heure de la déclaration sur la tablette (`WaveQrPaymentDeclaration.occurredAt`), pour une
+            déclaration par le QR fixe du marchand (depuis 3.21.0) ; information seulement, l'heure
+            de réception par le serveur (`createdAt`) fait foi (ADR 0015, point 6). Les deux
+            diffèrent quand la déclaration a été mise en file puis rejouée au retour du réseau.
+            `null` ou absent pour les autres canaux dans cette version.
         createdAt:
           type: string
           format: date-time
+          description: |
+            Heure de création du paiement par le serveur. Pour une déclaration par le QR fixe du
+            marchand, c'est l'heure de réception de la déclaration (égale à `completedAt`).
         completedAt:
           type: [string, 'null']
           format: date-time
@@ -9257,6 +9522,45 @@ components:
           format: uuid
         provider:
           $ref: '#/components/schemas/MobileMoneyProvider'
+    PaymentChannel:
+      type: string
+      description: |
+        Canal du paiement (depuis 3.21.0) :
+
+        - `CASH_COLLECTION` : encaissement en espèces par le chauffeur (`recordCashPayment`,
+          `method` à `CASH`) ;
+        - `ONLINE_CHECKOUT` : paiement mobile en ligne lancé par le passager, session de paiement
+          chez le fournisseur et résultat par sa notification serveur (`initiateMobileMoneyPayment`,
+          `method` à `WAVE` ou, au lot 2, `ORANGE_MONEY`) ;
+        - `MERCHANT_QR_DECLARATION` : paiement Wave par le code QR fixe du compte marchand, déclaré
+          par le chauffeur sur la tablette, pour une course de toute origine, sans confirmation de
+          Wave (`declareWaveQrPayment`, `method` à `WAVE`, ADR 0081, décision 1 ; ADR 0082,
+          décision 1). À rapprocher du relevé Wave du compte marchand.
+
+        Les clients tolèrent une valeur inconnue (règle 2 de `docs/api/README.md`).
+      enum: [CASH_COLLECTION, ONLINE_CHECKOUT, MERCHANT_QR_DECLARATION]
+    WaveQrPaymentDeclaration:
+      type: object
+      description: |
+        Corps de `declareWaveQrPayment` (ADR 0081, décision 1 ; depuis 3.21.0). Aucune donnée du
+        compte Wave du passager (numéro, nom, solde) ni référence de transaction.
+      required: [amountXof, occurredAt]
+      properties:
+        amountXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: |
+            Montant payé par Wave que le chauffeur a vu à l'écran du passager et déclare : le montant
+            dû de la course (`Ride.amountDueXof`), affiché par la tablette. Toute autre valeur :
+            `422 PAYMENT_AMOUNT_MISMATCH`.
+        occurredAt:
+          type: string
+          format: date-time
+          description: |
+            Heure de la déclaration sur la tablette (geste du chauffeur), gardée telle quelle lors
+            des renvois depuis la file locale. Rendue dans `Payment.declaredAt` ; l'heure de
+            réception par le serveur est enregistrée à part (`Payment.createdAt`).
     ProviderWebhookPayload:
       type: object
       description: Corps de notification au format du fournisseur, lu tel quel ; la signature porte sur le corps brut.
@@ -9367,7 +9671,7 @@ components:
                 $ref: '#/components/schemas/UnpaidRide'
     RefundMode:
       type: string
-      description: '`PROVIDER` : par l''API marchande du fournisseur (Wave, si elle le permet) ; `MANUAL` : opération faite hors de la plateforme et tracée.'
+      description: '`PROVIDER` : par l''API marchande du fournisseur (Wave, si elle le permet), jamais pour un paiement déclaré par le QR fixe du marchand (`Payment.channel` à `MERCHANT_QR_DECLARATION`, sans référence de transaction : `422 REFUND_PROVIDER_NOT_SUPPORTED`, depuis 3.21.0) ; `MANUAL` : opération faite hors de la plateforme et tracée, seul mode accepté pour une telle déclaration (ADR 0081, question 9).'
       enum: [PROVIDER, MANUAL]
     RefundStatus:
       type: string
@@ -9512,7 +9816,11 @@ components:
           $ref: '#/components/schemas/PaymentMethod'
         providerReference:
           type: [string, 'null']
-          description: Référence de transaction du fournisseur, pour un paiement mobile.
+          description: |
+            Référence de transaction du fournisseur, pour un paiement mobile. `null` pour une course
+            payée par une déclaration Wave par le QR fixe du marchand (`Payment.providerReference`,
+            depuis 3.21.0) ; la présentation du reçu de ce paiement reste ouverte (ADR 0081,
+            question 7, L1-PAY-04).
         vehicle:
           oneOf:
             - $ref: '#/components/schemas/VehicleSummary'
