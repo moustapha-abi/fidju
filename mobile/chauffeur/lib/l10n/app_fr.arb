@@ -1294,7 +1294,7 @@
   "@hailedUncertainText": {
     "description": "Texte de l’état incertain."
   },
-  "hailedNotSentTitle": "Course hélée non envoyée",
+  "hailedNotSentTitle": "Course hélée non confirmée",
   "@hailedNotSentTitle": {
     "description": "Titre quand la création restée sur le téléphone a disparu de la file sans réponse du serveur"
   },
@@ -1302,7 +1302,7 @@
   "@hailedNotSentText": {
     "description": "Texte quand la création a disparu de la file sans réponse du serveur. N’affirme pas que la course existe ou non côté serveur."
   },
-  "hailedFailureDropoffNotSent": "La destination est restée trop longtemps sur le téléphone sans être envoyée au serveur. Ajoutez-la de nouveau, la course continue.",
+  "hailedFailureDropoffNotSent": "La destination est restée trop longtemps sur le téléphone sans réponse du serveur et ne sera plus envoyée. Ajoutez-la de nouveau, la course continue.",
   "@hailedFailureDropoffNotSent": {
     "description": "Texte quand la destination a disparu de la file sans réponse du serveur"
   },

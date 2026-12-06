@@ -302,7 +302,7 @@ void main() {
       await pumpEventQueue();
     }
 
-    test('création disparue de la file sans résultat : état « non envoyée », sans course ni prix', () async {
+    test('création disparue de la file sans résultat : état « non confirmée », sans course ni prix', () async {
       final (ProviderContainer c, FakeHailedGateway gateway) = await queuedCreation();
 
       gateway.pendingKey = null; // purgée par âge : aucun résultat publié
@@ -312,6 +312,19 @@ void main() {
       expect(read(c).ride, isNull);
       expect(read(c).offline, isFalse);
       expect(read(c).startedAt, demoNow);
+    });
+
+    test('l\'abonnement au réseau est relâché après la purge puis après leave()', () async {
+      final (ProviderContainer c, FakeHailedGateway gateway) = await queuedCreation();
+      expect(network.changes.hasListener, isTrue);
+
+      gateway.pendingKey = null;
+      await networkBack();
+      expect(read(c).phase, HailedPhase.notSent);
+      expect(network.changes.hasListener, isFalse);
+
+      notifier(c).leave();
+      expect(network.changes.hasListener, isFalse);
     });
 
     test('sans retour du réseau, rien n\'est conclu', () async {
@@ -342,7 +355,7 @@ void main() {
       expect(read(c).phase, HailedPhase.queued);
     });
 
-    test('résultat publié au moment de la relecture : la course est « en course », pas « non envoyée »', () async {
+    test('résultat publié au moment de la relecture : la course est « en course », pas « non confirmée »', () async {
       final (ProviderContainer c, FakeHailedGateway gateway) = await queuedCreation();
 
       gateway.pendingKey = null;

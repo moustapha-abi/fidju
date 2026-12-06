@@ -157,14 +157,14 @@ void main() {
     await shoot(tester, '13-course-helee-choix-destination-texte-130');
   }, skip: !capture);
 
-  testWidgets('capture course helee non envoyee apres purge de la file', (tester) async {
+  testWidgets('capture course helee non confirmee apres purge de la file', (tester) async {
     final FakeHailedGateway gateway = queuedGateway();
     final FakeNetworkStatus network = FakeNetworkStatus();
     await pumpHailed(tester, gateway, network: network, boundaryKey: boundary);
     gateway.pendingKey = null; // purgée par âge, aucun résultat publié
     network.changes.add(true);
     await tester.pumpAndSettle();
-    await shoot(tester, '15-course-helee-non-envoyee');
+    await shoot(tester, '15-course-helee-non-confirmee');
   }, skip: !capture);
 
   testWidgets('capture disponible texte a 130 %', (tester) async {
