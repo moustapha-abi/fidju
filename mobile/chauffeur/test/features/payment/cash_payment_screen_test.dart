@@ -537,6 +537,7 @@ void main() {
       expect(find.text(fr.cashPaidTitle), findsOneWidget);
       // Course payée : plus de geste d'encaissement.
       expect(button(fr.rideCollectCash), findsNothing);
+      expect(button(fr.waveQrTitle), findsNothing);
       expect(find.byType(CashPaymentScreen), findsNothing);
     });
 

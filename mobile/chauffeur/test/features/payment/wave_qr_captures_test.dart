@@ -1,9 +1,14 @@
 import 'dart:async';
 
+import 'package:chauffeur/features/offer/offer_format.dart';
+import 'package:chauffeur/features/payment/wave_qr_controller.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
+import 'package:chauffeur/features/ride/ride_controller.dart' show rideControllerProvider;
+import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../ride/ride_captures_test.dart' show capture, loadFonts;
@@ -14,7 +19,9 @@ import 'wave_qr_fakes.dart';
 /// Captures des écrans de la déclaration « payé par Wave » par le QR fixe du marchand
 /// (téléphone en portrait, 360 × 800 dp, sans bandeau de débogage, données fictives) :
 /// choix du mode, « Paiement par Wave », « Course payée » par déclaration, « Payée · en
-/// file » sans réseau, refus.
+/// file » sans réseau, refus, paiement déjà en file, montant dû modifié, déclaration
+/// non prise en compte, course payée pendant l'affichage, texte à 200 % sans réseau, et
+/// l'écran d'encaissement en espèces avec un paiement Wave déjà en file.
 ///
 /// Lancées seulement avec `--dart-define=FIDJU_CAPTURE=true` : sinon elles sont
 /// ignorées. Le dossier est celui de l'action `captures-tests` du workflow
@@ -31,6 +38,8 @@ void main() {
 
   final AppLocalizations fr = frTexts();
   const Key boundary = ValueKey<String>('capture');
+
+  String xof(int amount) => fr.offerAmountValue(formatXof(amount));
 
   Finder button(String label) => find.widgetWithText(RideButton, label);
 
@@ -113,5 +122,57 @@ void main() {
   testWidgets('capture paiement par wave texte 200 pour cent', (tester) async {
     await pumpWaveQr(tester, FakeWaveQrGateway(), textScale: 2.0, boundaryKey: boundary);
     await shoot(tester, '09-paiement-par-wave-qr-texte-200');
+  }, skip: !capture);
+
+  testWidgets('capture paiement deja en file', (tester) async {
+    await pumpWaveQr(tester, FakeWaveQrGateway(), cash: FakeCashGateway()..pending = 'c1', boundaryKey: boundary);
+    await shoot(tester, '10-paiement-deja-en-file');
+  }, skip: !capture);
+
+  testWidgets('capture montant du modifie', (tester) async {
+    final FakeWaveQrGateway waveQr = FakeWaveQrGateway()
+      ..answer = (String _, int _) => const WaveQrRefused(WaveQrFailure.amountMismatch);
+    final FakeRideGateway rides = FakeRideGateway(ride: completedRide(amount: 500));
+    await pumpWaveQr(tester, waveQr, rides: rides, boundaryKey: boundary);
+    await tester.tap(button(fr.waveQrDeclare));
+    await tester.pumpAndSettle();
+    rides.ride = completedRide(amount: 700, revision: 9);
+    await tester.tap(button(fr.rideRefresh));
+    await tester.pumpAndSettle();
+    expect(find.text(fr.waveQrAmountChanged(xof(700))), findsOneWidget);
+    await shoot(tester, '11-montant-du-modifie');
+  }, skip: !capture);
+
+  testWidgets('capture declaration non prise en compte', (tester) async {
+    final FakeWaveQrGateway waveQr = queuedGateway();
+    final ProviderContainer container = await pumpWaveQr(tester, waveQr, boundaryKey: boundary);
+    await tester.tap(button(fr.waveQrDeclare));
+    await tester.pumpAndSettle();
+    waveQr.pending = null;
+    await container.read(waveQrControllerProvider.notifier).refresh();
+    await tester.pumpAndSettle();
+    expect(find.text(fr.waveQrExpiredTitle), findsOneWidget);
+    await shoot(tester, '12-declaration-non-prise-en-compte');
+  }, skip: !capture);
+
+  testWidgets('capture course payee pendant l affichage', (tester) async {
+    final FakeRideGateway rides = FakeRideGateway(ride: completedRide());
+    final ProviderContainer container = await pumpWaveQr(tester, FakeWaveQrGateway(), rides: rides, boundaryKey: boundary);
+    rides.ride = completedRide(status: RideStatus.paid, revision: 6);
+    await container.read(rideControllerProvider.notifier).open(demoRideId);
+    await tester.pumpAndSettle();
+    expect(find.text(fr.waveQrPaidAlready), findsOneWidget);
+    await shoot(tester, '13-course-payee-pendant-affichage');
+  }, skip: !capture);
+
+  testWidgets('capture paiement par wave sans reseau texte 200 pour cent', (tester) async {
+    await pumpWaveQr(tester, FakeWaveQrGateway(), network: offline(), textScale: 2.0, boundaryKey: boundary);
+    await shoot(tester, '14-paiement-par-wave-qr-sans-reseau-texte-200');
+  }, skip: !capture);
+
+  testWidgets('capture encaissement especes avec paiement wave deja en file', (tester) async {
+    await pumpCash(tester, FakeCashGateway(), waveQr: FakeWaveQrGateway()..pending = 'w1', boundaryKey: boundary);
+    expect(find.text(fr.cashWaveQueuedTitle), findsOneWidget);
+    await shoot(tester, '15-encaissement-especes-paiement-deja-en-file');
   }, skip: !capture);
 }
