@@ -119,7 +119,7 @@
   "@serviceOdometerLastUnknown": {
     "description": "Rappel quand le dernier relevé n'a pas pu être lu."
   },
-  "closeOdometerStart": "Kilométrage de début : {km}",
+  "closeOdometerStart": "Kilométrage de début\u00a0: {km}",
   "@closeOdometerStart": {
     "description": "Rappel du relevé de début de service sous le titre de la saisie du kilométrage de fin.",
     "placeholders": {
@@ -128,7 +128,7 @@
       }
     }
   },
-  "closeOdometerLast": "Dernier relevé : {km}",
+  "closeOdometerLast": "Dernier relevé\u00a0: {km}",
   "@closeOdometerLast": {
     "description": "Rappel du dernier relevé du véhicule, relu au cœur, sous le titre de la saisie du kilométrage de fin.",
     "placeholders": {
@@ -137,7 +137,7 @@
       }
     }
   },
-  "closeOdometerStartUnknown": "Kilométrage de début : inconnu",
+  "closeOdometerStartUnknown": "Kilométrage de début\u00a0: inconnu",
   "@closeOdometerStartUnknown": {
     "description": "Rappel quand le relevé de début n'est pas connu."
   },
@@ -391,7 +391,7 @@
   "@closeExpiredText": {
     "description": "Texte quand la fermeture enregistrée a quitté la file sans être envoyée."
   },
-  "closeUncertainText": "Impossible de confirmer l’état du service : la fermeture a peut-être été envoyée. Touchez « Actualiser\u00a0».",
+  "closeUncertainText": "Impossible de confirmer l’état du service : la fermeture a peut-être été envoyée. Touchez «\u00a0Actualiser\u00a0».",
   "@closeUncertainText": {
     "description": "Texte de l’état incertain de la fermeture : n’affirme ni fermé ni refusé."
   },
@@ -478,7 +478,7 @@
   "@closeDoneHandover": {
     "description": "Le cœur a créé la remise de caisse (ADR 0012) ; le chauffeur ne saisit aucun montant (clé d.ferme.remise du prototype)."
   },
-  "closeDoneReference": "Référence : {reference}",
+  "closeDoneReference": "Référence\u00a0: {reference}",
   "@closeDoneReference": {
     "description": "Début de l’identifiant de la remise de caisse (cashHandoverId).",
     "placeholders": {
@@ -535,7 +535,7 @@
   "@closeRecapUnpaid": {
     "description": "Ligne du récapitulatif : courses terminées sans paiement réussi."
   },
-  "closeRecapUnpaidNote": "Une course non payée reste hors de la remise, dans « Courses non payées\u00a0» au back-office.",
+  "closeRecapUnpaidNote": "Une course non payée reste hors de la remise, dans «\u00a0Courses non payées\u00a0» au back-office.",
   "@closeRecapUnpaidNote": {
     "description": "Note quand au moins une course est non payée (clé d.rec.nonPayeesNote du prototype)."
   },
@@ -547,7 +547,7 @@
   "@closeFinish": {
     "description": "Bouton de l’écran « Service fermé » : met fin à la session du chauffeur (clé d.ferme.ok du prototype)."
   },
-  "closeSignedOutHint": "Vous êtes déconnecté du téléphone. Touchez « Terminer\u00a0» pour revenir à la connexion.",
+  "closeSignedOutHint": "Vous êtes déconnecté du téléphone. Touchez «\u00a0Terminer\u00a0» pour revenir à la connexion.",
   "@closeSignedOutHint": {
     "description": "Consigne du récapitulatif une fois la session terminée (ADR 0010)."
   },
@@ -555,7 +555,7 @@
   "@closeSigningOut": {
     "description": "Message pendant la fin de session (clé d.ferme.deconnexion du prototype)."
   },
-  "closeSignOutFailed": "La déconnexion n’a pas abouti. Touchez « Terminer\u00a0» pour réessayer.",
+  "closeSignOutFailed": "La déconnexion n’a pas abouti. Touchez «\u00a0Terminer\u00a0» pour réessayer.",
   "@closeSignOutFailed": {
     "description": "Échec de la fin de session après une fermeture acceptée."
   },
@@ -563,11 +563,11 @@
   "@serviceSignOut": {
     "description": "Bouton de la lecture impossible : met fin à la session du chauffeur, qui n’est jamais bloqué sur cet écran."
   },
-  "serviceSignOutConfirmTitle": "Vous déconnecter ?",
+  "serviceSignOutConfirmTitle": "Vous déconnecter\u00a0?",
   "@serviceSignOutConfirmTitle": {
     "description": "Titre de la confirmation de « Me déconnecter » sur l'écran de lecture impossible."
   },
-  "serviceSignOutConfirmText": "Si votre service est ouvert, il reste ouvert : prévenez le gestionnaire de flotte.",
+  "serviceSignOutConfirmText": "Si votre service est ouvert, il reste ouvert\u00a0: prévenez le gestionnaire de flotte.",
   "@serviceSignOutConfirmText": {
     "description": "Texte de la confirmation : se déconnecter ne ferme pas le service."
   },
@@ -1515,7 +1515,7 @@
   "@sessionExpiredText": {
     "description": "Texte de l’écran « Session expirée ». N’affirme rien sur le service ni sur les actions en attente d’envoi."
   },
-  "sessionExpiredOffline": "Pas de réseau : la connexion demande le réseau.",
+  "sessionExpiredOffline": "Pas de réseau\u00a0: la connexion demande le réseau.",
   "@sessionExpiredOffline": {
     "description": "Raison écrite sous le texte de l’écran « Session expirée » quand le téléphone n’a pas de réseau. Le bouton reste actif."
   },

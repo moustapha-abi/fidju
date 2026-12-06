@@ -36,6 +36,12 @@ bool _isEndLocation(String location) =>
 /// - Session ouverte ou autre état : les écrans de fin de session ne sont pas
 ///   accessibles (retour à l'accueil si la session est ouverte, sinon à la connexion).
 /// - Les adresses sont fixes : aucune donnée personnelle dedans.
+///
+/// **Limite** : l'état `SessionExpired(tabletRevoked)` n'existe qu'en mémoire. Après un
+/// redémarrage de l'app, le contrôleur de session ne rend que `SessionSignedOut` ou
+/// `SessionExpired(refreshExpired)` : un téléphone révoqué rouvre donc la connexion,
+/// jusqu'au premier appel qui reçoit de nouveau `403 TABLET_REVOKED` (l'écran revient
+/// alors). La conserver d'un démarrage à l'autre n'est pas décidé.
 class SessionEndGuard {
   const SessionEndGuard({required this.signInLocation, required this.isProtected});
 

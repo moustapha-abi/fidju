@@ -1,7 +1,11 @@
 import 'package:chauffeur/app.dart';
 import 'package:chauffeur/app_router.dart';
+import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/auth/driver_login_screen.dart';
+import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/service_scope_listener.dart';
 import 'package:chauffeur/features/service/service_screen.dart';
+import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/session/session_end_guard.dart';
 import 'package:chauffeur/features/session/session_end_screens.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -13,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../auth/auth_fakes.dart';
 import '../payment/cash_fakes.dart' show FakeNetworkStatus;
+import '../service/service_fakes.dart';
 
 void main() {
   setUpAll(DakarTime.ensureInitialized);
@@ -261,7 +266,7 @@ void main() {
       expect(find.byType(DriverLoginScreen), findsOneWidget);
     });
 
-    testWidgets('téléphone révoqué au démarrage : « Ce téléphone est désactivé », sans action', (tester) async {
+    testWidgets('état révoqué déjà connu : « Ce téléphone est désactivé », sans action', (tester) async {
       await pumpApp(tester, const SessionExpired(SessionEndReason.tabletRevoked));
 
       expect(find.byType(DeviceDisabledScreen), findsOneWidget);
@@ -355,4 +360,122 @@ void main() {
       expect(find.byType(SessionExpiredScreen), findsNothing);
     });
   });
+
+  group('de bout en bout, depuis un vrai 403 TABLET_REVOKED', () {
+    testWidgets(
+      'le refus du cœur passe par le runner et le vrai contrôleur : écran « désactivé », plus aucune requête',
+      (tester) async {
+        usePhone(tester);
+        final _RevokedTransport transport = _RevokedTransport();
+        final AuthHarness harness = AuthHarness();
+        final ProviderContainer container = ProviderContainer(
+          overrides: <Override>[
+            driverAuthConfigProvider.overrideWithValue(testConfig),
+            networkProbeProvider.overrideWithValue(harness.probe),
+            webSessionCleanerProvider.overrideWithValue(harness.cleaner),
+            secureScreenProvider.overrideWithValue(harness.secure),
+            loginWebViewBuilderProvider.overrideWithValue(harness.webView.build),
+            networkStatusProvider.overrideWithValue(FakeNetworkStatus()),
+            // Vrai SessionController : stockage en mémoire, aucun renouvellement attendu.
+            tokenStoreProvider.overrideWithValue(_MemoryTokenStore()),
+            tokenRefresherProvider.overrideWithValue(_NoRefresh()),
+            sessionClockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 6, 10)),
+            userScopeListenersProvider.overrideWith(
+              (Ref ref) => <UserScopeListener>[ServiceScopeListener(ref)],
+            ),
+            // Vrai ApiShiftGateway, dont le transport passe par le vrai runner.
+            shiftGatewayProvider.overrideWith((Ref ref) {
+              transport.runner = ref.read(sessionRequestRunnerProvider);
+              return ApiShiftGateway(transport);
+            }),
+            closeGatewayProvider.overrideWithValue(FakeCloseGateway()),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(sessionControllerProvider.future);
+        await container.read(sessionControllerProvider.notifier).signIn(grantFor(driverJwt()));
+
+        await tester.pumpWidget(UncontrolledProviderScope(container: container, child: const ChauffeurApp()));
+        await tester.pumpAndSettle();
+
+        expect(transport.calls, 1, reason: 'le service lit son contexte une fois, le cœur répond 403');
+        expect(
+          container.read(sessionControllerProvider).value,
+          const SessionExpired(SessionEndReason.tabletRevoked),
+        );
+        expect(find.byType(DeviceDisabledScreen), findsOneWidget);
+        expect(find.text(fr.deviceDisabledTitle), findsOneWidget);
+        expect(find.byType(TextButton), findsNothing);
+
+        // Dix minutes simulées : ni minuterie de relecture ni file ne renvoie quoi que ce soit.
+        for (int i = 0; i < 10; i++) {
+          await tester.pump(const Duration(minutes: 1));
+        }
+        expect(transport.calls, 1);
+        expect(find.byType(DeviceDisabledScreen), findsOneWidget);
+        expect(harness.probe.calls, 0, reason: "la connexion n'est jamais ouverte");
+      },
+    );
+  });
+}
+
+/// Transport de l'écran de service : chaque lecture passe par le vrai
+/// [SessionRequestRunner] et reçoit `403 TABLET_REVOKED` ; les appels sont comptés.
+class _RevokedTransport implements ShiftTransport {
+  late SessionRequestRunner runner;
+  int calls = 0;
+
+  @override
+  Future<ApiResponse> get(ApiOperation operation, {String? path}) => runner.run<ApiResponse>(() async {
+    calls++;
+    throw const ApiProblem(status: 403, code: 'TABLET_REVOKED');
+  });
+
+  @override
+  Future<EnqueueResult> enqueue({
+    required ApiOperation operation,
+    String? path,
+    Object? body,
+    DateTime? occurredAt,
+  }) => throw StateError('aucune action ne doit partir');
+
+  @override
+  Stream<OutboxOutcome> get outcomes => const Stream<OutboxOutcome>.empty();
+
+  @override
+  Future<String?> pendingKey(ApiOperation operation, {String? path}) async => null;
+
+  @override
+  Future<String?> pendingPath(ApiOperation operation, {required bool Function(String path) matches}) async =>
+      null;
+}
+
+/// Stockage des jetons en mémoire.
+class _MemoryTokenStore implements TokenStore {
+  SessionTokens? _tokens;
+  String? _last;
+
+  @override
+  Future<SessionTokens?> read() async => _tokens;
+
+  @override
+  Future<void> write(SessionTokens tokens) async {
+    _tokens = tokens;
+    _last = tokens.userId;
+  }
+
+  @override
+  Future<void> clear() async => _tokens = null;
+
+  @override
+  Future<String?> readLastUserId() async => _last;
+
+  @override
+  Future<void> clearLastUserId() async => _last = null;
+}
+
+/// Aucun renouvellement n'est attendu dans ce test.
+class _NoRefresh implements TokenRefresher {
+  @override
+  Future<SessionGrant> refresh(String refreshToken) => throw StateError('renouvellement inattendu');
 }

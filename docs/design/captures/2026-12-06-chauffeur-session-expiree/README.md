@@ -20,3 +20,4 @@ Issue #546 (états d'exception de l'app chauffeur, partie 5 sur 5 de #301). Maqu
 - La raison « Pas de réseau » est écrite avec le pictogramme d'information des autres écrans de l'app (`ReasonLine`) et non le pictogramme « hors réseau » de la maquette.
 - L'en-tête ne porte ni nom ni tricycle, comme la maquette (`sansNom`).
 - Aucun des deux écrans n'affirme le sort du service, d'une course en cours ni des actions en file (proposition 32), ni la remise en service du téléphone (proposition 33).
+- Limite : l'état « téléphone révoqué » n'existe qu'en mémoire. Après un redémarrage de l'app, la connexion s'ouvre de nouveau ; l'écran « Téléphone désactivé » revient au premier appel qui reçoit `403 TABLET_REVOKED`.
