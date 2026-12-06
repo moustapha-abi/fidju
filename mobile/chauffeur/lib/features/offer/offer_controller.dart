@@ -81,8 +81,11 @@ class OfferController extends Notifier<OfferState> {
 
   /// Relit la proposition en attente (« Actualiser »). Sans effet tant qu'une acceptation
   /// est en suspens : seul son rejeu avec la même clé la tranche.
+  ///
+  /// Geste du chauffeur : il relève l'arrêt sur 401 ou 403, mais pas un `Retry-After` du
+  /// cœur encore en cours (le bouton est alors inactif, la raison écrite).
   Future<void> reload() async {
-    if (_acceptKey != null) return;
+    if (_acceptKey != null || _loadWaiting) return;
     _loadHalted = false;
     _loadNotBefore = null;
     _stopTimer();
@@ -133,6 +136,12 @@ class OfferController extends Notifier<OfferState> {
     _ => false,
   };
 
+  /// Le cœur a demandé d'attendre (`Retry-After`) avant une nouvelle lecture.
+  bool get _loadWaiting {
+    final DateTime? notBefore = _loadNotBefore;
+    return notBefore != null && _now().isBefore(notBefore);
+  }
+
   /// Un échec de lecture ne retire jamais une proposition affichée ni une acceptation en
   /// suspens : il n'est écrit que sur un état de repos.
   bool get _failureApplies => switch (state.phase) {
@@ -163,12 +172,19 @@ class OfferController extends Notifier<OfferState> {
       final Duration? wait = problem.retryAfter;
       if (wait != null) _loadNotBefore = _now().add(wait);
       if (!_failureApplies) return;
-      _stopTimer();
+      final bool waiting = _loadWaiting;
       state = OfferState(
         phase: OfferPhase.loadFailed,
         failure: offerFailureFromProblem(problem),
         traceId: problem.traceId,
+        retryWait: waiting,
       );
+      // La minuterie suit seulement la fin du délai demandé, pour réactiver « Actualiser ».
+      if (waiting) {
+        _startTimer();
+      } else {
+        _stopTimer();
+      }
     } on Object {
       if (!ref.mounted || !_failureApplies) return;
       _stopTimer();
@@ -262,6 +278,15 @@ class OfferController extends Notifier<OfferState> {
   void tick() {
     if (!ref.mounted) return;
     final OfferState current = state;
+    if (current.phase == OfferPhase.loadFailed) {
+      // Seul le délai demandé par le cœur pour une lecture est suivi : à son terme,
+      // « Actualiser » repart.
+      if (!_loadWaiting) {
+        _stopTimer();
+        state = current.copyWith(retryWait: false);
+      }
+      return;
+    }
     final DispatchOffer? offer = current.offer;
     if (offer == null || (current.phase != OfferPhase.offered && current.phase != OfferPhase.sending)) {
       _stopTimer();

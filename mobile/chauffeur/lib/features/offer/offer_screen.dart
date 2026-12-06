@@ -58,7 +58,7 @@ class OfferScreen extends ConsumerWidget {
         return scaffold(
           body: _Notice(
             icon: state.offline ? Icons.wifi_off_outlined : Icons.error_outline,
-            text: _loadFailedText(l10n, state),
+            text: offerLoadFailedMessage(l10n, state),
             reference: state.traceId,
           ),
           actions: <Widget>[
@@ -80,15 +80,6 @@ class OfferScreen extends ConsumerWidget {
       case OfferPhase.sending:
         return _offered(context, l10n, state, controller, scaffold);
     }
-  }
-
-  String _loadFailedText(AppLocalizations l10n, OfferState state) {
-    if (state.offline) return l10n.offerLoadFailedOffline;
-    final OfferFailure? failure = state.failure;
-    if (failure == OfferFailure.sessionRequired || failure == OfferFailure.forbidden) {
-      return offerFailureMessage(l10n, failure!)!;
-    }
-    return l10n.offerLoadFailed;
   }
 
   Widget _offered(

@@ -7,6 +7,7 @@ import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
+import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -21,7 +22,8 @@ import 'offer_fakes.dart';
 /// 360 × 800 dp, sans bandeau de débogage, données fictives : Boucotte vers le marché
 /// Saint-Maur), à 100 % et à 200 % de texte : Disponible, proposition ouverte depuis
 /// Disponible, puis le message de fin de proposition (refusée, délai écoulé, plus
-/// disponible), seul, sans bouton « Retour ».
+/// disponible), seul, sans bouton « Retour », et la lecture en échec (« Actualiser » actif,
+/// puis inactif pendant un `Retry-After`).
 ///
 /// Lancées seulement avec `--dart-define=FIDJU_CAPTURE=true` : sinon elles sont
 /// ignorées. Le dossier est celui de l'action `captures-tests` du workflow
@@ -114,6 +116,24 @@ void main() {
       await pumpAvailable(tester, textScale: scale);
       await shoot(tester, '02-offre-depuis-disponible$suffix');
     }, skip: !capture);
+
+    for (final (String name, Object error) in <(String, Object)>[
+      ('06-echec-lecture', const NetworkUnavailable(NetworkFailure.unreachable)),
+      (
+        '07-echec-lecture-attente',
+        const ApiProblem(status: 429, retryAfter: Duration(seconds: 30)),
+      ),
+    ]) {
+      testWidgets('capture $name$suffix', (tester) async {
+        offers
+          ..current = null
+          ..loadError = error;
+        await pumpAvailable(tester, textScale: scale);
+        expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+        expect(button(fr.offerRefresh), findsOneWidget);
+        await shoot(tester, '$name$suffix');
+      }, skip: !capture);
+    }
 
     for (final (String how, String label) in <(String, String)>[
       ('refusee', '03-fin-course-refusee'),

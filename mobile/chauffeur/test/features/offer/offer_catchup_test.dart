@@ -236,6 +236,28 @@ void main() {
       expect(read(env).phase, OfferPhase.offered);
     });
 
+    test('lecture : « Actualiser » inactif pendant le délai, puis relance même après 401', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+      env.gateway.loadError = const ApiProblem(status: 401, retryAfter: Duration(seconds: 30));
+      await env.controller.catchUp();
+      expect(read(env).phase, OfferPhase.loadFailed);
+      expect(read(env).retryWait, isTrue);
+
+      env.gateway.loadError = null;
+      env.gateway.current = pendingOffer();
+      await env.controller.reload();
+      expect(env.gateway.loadCount, 2, reason: 'délai en cours : aucune lecture');
+      expect(read(env).phase, OfferPhase.loadFailed);
+
+      env.now = demoNow.add(const Duration(seconds: 31));
+      env.controller.tick();
+      expect(read(env).retryWait, isFalse);
+      await env.controller.reload();
+      expect(env.gateway.loadCount, 3);
+      expect(read(env).phase, OfferPhase.offered);
+    });
+
     test('réponse : boutons inactifs et renvoi suspendus jusqu\'à son terme, même clé ensuite', () async {
       final OfferEnv env = OfferEnv();
       env.gateway.acceptResults.add(

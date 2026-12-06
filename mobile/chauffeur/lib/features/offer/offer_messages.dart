@@ -1,5 +1,6 @@
 import '../../l10n/generated/app_localizations.dart';
 import 'offer_models.dart';
+import 'offer_state.dart';
 
 /// Message qui suit la fin d'une proposition, écrit seul sur l'écran Disponible, sans
 /// bouton (maquette : « Course refusée. », « Délai écoulé. »).
@@ -22,3 +23,14 @@ String? offerFailureMessage(AppLocalizations l10n, OfferFailure failure) => swit
   OfferFailure.unexpected => l10n.offerNoticeUnexpected,
   OfferFailure.expired || OfferFailure.alreadyAnswered || OfferFailure.notFound => null,
 };
+
+/// Texte d'un échec de lecture de la proposition en attente : sans réseau, session ou
+/// téléphone refusé, ou lecture impossible. Jamais de code technique.
+String offerLoadFailedMessage(AppLocalizations l10n, OfferState state) {
+  if (state.offline) return l10n.offerLoadFailedOffline;
+  final OfferFailure? failure = state.failure;
+  if (failure == OfferFailure.sessionRequired || failure == OfferFailure.forbidden) {
+    return offerFailureMessage(l10n, failure!)!;
+  }
+  return l10n.offerLoadFailed;
+}

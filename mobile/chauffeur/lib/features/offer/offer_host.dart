@@ -11,6 +11,7 @@ import 'offer_messages.dart';
 import 'offer_models.dart';
 import 'offer_screen.dart';
 import 'offer_state.dart';
+import 'widgets/offer_load_failure_notice.dart';
 
 /// Durée d'affichage du message de fin de proposition (refusée, délai écoulé, plus
 /// disponible) sur l'écran Disponible, avant le retour automatique.
@@ -33,12 +34,16 @@ const Duration offerNoticeDuration = Duration(seconds: 6);
 /// - fin de proposition (refusée, délai écoulé, plus disponible) : message seul sur
 ///   Disponible, sans bouton, puis retour automatique après [offerNoticeDuration].
 ///
+/// - lecture en échec : sur Disponible, un message court et « Actualiser » (geste du
+///   chauffeur, y compris après un 401 ou un 403 ; inactif, raison écrite, tant qu'un
+///   `Retry-After` du cœur court) ;
+///
 /// [available] construit l'écran Disponible ; il reçoit le message de fin à écrire, ou
-/// `null`.
+/// `null`, et le bloc d'échec de lecture à écrire, ou `null`.
 class OfferHost extends ConsumerStatefulWidget {
   const OfferHost({super.key, required this.available});
 
-  final Widget Function(BuildContext context, String? notice) available;
+  final Widget Function(BuildContext context, String? notice, Widget? loadFailure) available;
 
   @override
   ConsumerState<OfferHost> createState() => _OfferHostState();
@@ -117,6 +122,17 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
     final String? notice = outcome == null || outcome == OfferOutcome.none
         ? null
         : offerOutcomeMessage(AppLocalizations.of(context), outcome);
-    return widget.available(context, notice);
+    Widget? loadFailure;
+    if (state.phase == OfferPhase.loadFailed) {
+      final AppLocalizations l10n = AppLocalizations.of(context);
+      loadFailure = OfferLoadFailureNotice(
+        text: offerLoadFailedMessage(l10n, state),
+        offline: state.offline,
+        refreshLabel: l10n.offerRefresh,
+        waitText: state.retryWait ? l10n.offerNoticeRetryWait : null,
+        onRefresh: state.retryWait ? null : () => unawaited(_controller.reload()),
+      );
+    }
+    return widget.available(context, notice, loadFailure);
   }
 }

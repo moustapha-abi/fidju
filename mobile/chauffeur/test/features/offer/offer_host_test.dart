@@ -106,22 +106,105 @@ void main() {
       expect(find.byType(TextButton), findsNWidgets(2), reason: 'course hélée et fermeture');
     });
 
-    testWidgets('lecture impossible (sans réseau, 401, 403) : Disponible reste inchangé', (tester) async {
-      for (final Object error in <Object>[
-        const NetworkUnavailable(NetworkFailure.unreachable),
-        const ApiProblem(status: 401),
-        const ApiProblem(status: 403),
-      ]) {
+    testWidgets('lecture impossible (sans réseau, 5xx, 401, 403) : message et « Actualiser » sur Disponible', (tester) async {
+      final Map<String, Object> cases = <String, Object>{
+        fr.offerLoadFailedOffline: const NetworkUnavailable(NetworkFailure.unreachable),
+        fr.offerLoadFailed: const ApiProblem(status: 503),
+        fr.offerNoticeSession: const ApiProblem(status: 401),
+        fr.offerNoticeForbidden: const ApiProblem(status: 403),
+      };
+      for (final MapEntry<String, Object> entry in cases.entries) {
         offers = FakeOfferGateway()
           ..current = null
-          ..loadError = error;
+          ..loadError = entry.value;
 
         await pumpAvailable(tester);
 
-        expect(find.text(fr.serviceAvailableTitle), findsOneWidget, reason: '$error');
-        expect(find.text(fr.offerLoadFailed), findsNothing, reason: '$error');
-        expect(find.byType(OfferOutcomeNotice), findsNothing, reason: '$error');
+        expect(find.text(fr.serviceAvailableTitle), findsOneWidget, reason: entry.key);
+        expect(find.text(entry.key), findsOneWidget, reason: entry.key);
+        expect(button(fr.offerRefresh), findsOneWidget, reason: entry.key);
+        expect(tester.widget<TextButton>(button(fr.offerRefresh)).onPressed, isNotNull);
+        expect(tester.getSize(button(fr.offerRefresh)).height, greaterThanOrEqualTo(48));
+        expect(find.byType(OfferOutcomeNotice), findsNothing, reason: entry.key);
+        expect(find.text(fr.offerNoticeRetryWait), findsNothing, reason: entry.key);
       }
+    });
+
+    testWidgets('« Actualiser » relit le cœur puis affiche la proposition', (tester) async {
+      offers.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await pumpAvailable(tester);
+      expect(find.text(fr.offerLoadFailedOffline), findsOneWidget);
+      final int reads = offers.loadCount;
+
+      offers.loadError = null;
+      await tester.tap(button(fr.offerRefresh));
+      await settle(tester);
+
+      expect(offers.loadCount, reads + 1);
+      expect(find.text(fr.offerTitle), findsOneWidget);
+      expect(find.text(fr.offerLoadFailedOffline), findsNothing);
+    });
+
+    testWidgets('« Actualiser » après un 401 : nouvelle lecture, puis Disponible sans message', (tester) async {
+      offers
+        ..current = null
+        ..loadError = const ApiProblem(status: 401);
+      await pumpAvailable(tester);
+      expect(find.text(fr.offerNoticeSession), findsOneWidget);
+      final int reads = offers.loadCount;
+
+      offers.loadError = null;
+      await tester.tap(button(fr.offerRefresh));
+      await settle(tester);
+
+      expect(offers.loadCount, reads + 1);
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+      expect(find.text(fr.offerNoticeSession), findsNothing);
+      expect(button(fr.offerRefresh), findsNothing);
+    });
+
+    testWidgets('Retry-After en cours : « Actualiser » inactif, raison écrite, puis actif', (tester) async {
+      offers
+        ..current = null
+        ..loadError = const ApiProblem(status: 429, retryAfter: Duration(seconds: 30));
+      final ProviderContainer container = await pumpAvailable(tester);
+
+      expect(find.text(fr.offerNoticeRetryWait), findsOneWidget);
+      expect(tester.widget<TextButton>(button(fr.offerRefresh)).onPressed, isNull);
+      final int reads = offers.loadCount;
+      await tester.tap(button(fr.offerRefresh), warnIfMissed: false);
+      await settle(tester);
+      expect(offers.loadCount, reads, reason: 'inactif : aucune lecture');
+
+      offers
+        ..loadError = null
+        ..current = CurrentOffer(offer: demoOffer());
+      now = demoNow.add(const Duration(seconds: 31));
+      container.read(offerControllerProvider.notifier).tick();
+      await settle(tester);
+
+      expect(find.text(fr.offerNoticeRetryWait), findsNothing);
+      expect(tester.widget<TextButton>(button(fr.offerRefresh)).onPressed, isNotNull);
+      await tester.tap(button(fr.offerRefresh));
+      await settle(tester);
+      expect(offers.loadCount, reads + 1);
+      expect(find.text(fr.offerTitle), findsOneWidget);
+    });
+
+    testWidgets('acceptation en suspens : pas de message de lecture, l\'écran de la proposition reste', (tester) async {
+      await pumpAvailable(tester);
+      offers.acceptResults.add(const OfferAnswerRetry(offline: true));
+      await tester.tap(button(fr.offerAccept));
+      await settle(tester);
+      expect(find.text(fr.offerAcceptPendingOffline), findsOneWidget);
+
+      offers.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+
+      expect(find.text(fr.offerTitle), findsOneWidget);
+      expect(find.text(fr.offerLoadFailedOffline), findsNothing);
+      expect(find.text(fr.serviceAvailableTitle), findsNothing);
     });
   });
 

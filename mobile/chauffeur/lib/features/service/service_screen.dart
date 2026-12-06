@@ -186,7 +186,7 @@ class ServiceScreen extends ConsumerWidget {
         // Une course proposée ou acceptée remplace Disponible ; un message de fin de
         // proposition s'y écrit seul, puis disparaît (L1-DSP-01).
         child: OfferHost(
-          available: (BuildContext hostContext, String? notice) => _available(
+          available: (BuildContext hostContext, String? notice, Widget? loadFailure) => _available(
             hostContext,
             state,
             vehicleTitle ?? '',
@@ -197,6 +197,7 @@ class ServiceScreen extends ConsumerWidget {
             },
             () => unawaited(ref.read(hailedControllerProvider.notifier).start()),
             notice,
+            loadFailure,
           ),
         ),
       ),
@@ -596,6 +597,7 @@ Widget _available(
   VoidCallback onClose,
   VoidCallback onHailed,
   String? notice,
+  Widget? loadFailure,
 ) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
@@ -636,6 +638,12 @@ Widget _available(
           Padding(
             padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
             child: OfferOutcomeNotice(text: notice),
+          ),
+        // Lecture de la proposition en échec : message court et « Actualiser ».
+        if (loadFailure != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
+            child: loadFailure,
           ),
         Semantics(
           liveRegion: true,
