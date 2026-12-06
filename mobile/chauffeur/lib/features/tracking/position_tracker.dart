@@ -51,6 +51,8 @@ class PositionTracker {
     required this.configRefreshInterval,
     required this.baseBackoff,
     required this.maxBackoff,
+    required this.maxAge,
+    this.keepOtherAccountsPoints = false,
     this.positionTimeLimit = const Duration(seconds: 10),
     String Function()? newKey,
   }) : _store = store,
@@ -76,6 +78,15 @@ class PositionTracker {
   /// Plafond de l'attente croissante.
   final Duration maxBackoff;
 
+  /// Âge maximal d'un point en file (`OutboxConfig.maxAge`, ADR 0014, point 7) : au-delà,
+  /// il est supprimé sans envoi, avec ou sans session.
+  final Duration maxAge;
+
+  /// Choix ouvert C1 (option A appliquée en attendant le product owner) : à la connexion
+  /// d'un autre compte, les points du compte précédent sont supprimés. Mettre `true`
+  /// pour les garder jusqu'à l'âge maximal.
+  final bool keepOtherAccountsPoints;
+
   /// Délai technique d'une lecture de position (pas une règle métier).
   final Duration positionTimeLimit;
 
@@ -83,6 +94,7 @@ class PositionTracker {
   TrackingConfig? _config;
   String? _userId;
   String? _shiftId;
+  String? _purgedFor;
   bool _revoked = false;
   bool _askedAccess = false;
   bool _running = false;
@@ -123,8 +135,15 @@ class PositionTracker {
 
   Future<void> _step() async {
     final TrackingInputs input = _inputs();
+    // Âge maximal : à chaque pas, tous comptes, avec ou sans session, même révoquée.
+    await _store.removeOlderThan(_now().toUtc().subtract(maxAge));
     if (input.userId != _userId) _resetFor(input.userId);
     final String? userId = input.userId;
+    if (userId != null && _purgedFor != userId) {
+      // Un autre compte se connecte : les points du précédent ne lui sont jamais attribués.
+      if (!keepOtherAccountsPoints) await _store.removeNotOwnedBy(userId);
+      _purgedFor = userId;
+    }
     if (userId == null) {
       _status = TrackingStatus.noSession;
       return;
@@ -144,6 +163,7 @@ class PositionTracker {
 
   void _resetFor(String? userId) {
     _userId = userId;
+    _purgedFor = null;
     _shiftId = null;
     _config = null;
     _revoked = false;
@@ -222,7 +242,10 @@ class PositionTracker {
       return;
     }
     // Heure de la mesure : à la milliseconde, strictement croissante (un point par `recordedAt`).
-    final DateTime recordedAt = DateTime.fromMillisecondsSinceEpoch(_now().millisecondsSinceEpoch, isUtc: true);
+    // Heure de la mesure GPS si le lecteur la donne (jamais dans le futur), sinon l'horloge.
+    final int nowMs = _now().millisecondsSinceEpoch;
+    final int measuredMs = fix.measuredAt?.millisecondsSinceEpoch ?? nowMs;
+    final DateTime recordedAt = DateTime.fromMillisecondsSinceEpoch(math.min(measuredMs, nowMs), isUtc: true);
     final DateTime? previous = _lastRecordedAt;
     if (previous != null && !recordedAt.isAfter(previous)) return;
     _lastRecordedAt = recordedAt;

@@ -86,6 +86,9 @@ class FakeLocationReader implements LocationReader {
   LocationAccess access;
   LocationAccess afterRequest;
   Object? readError;
+
+  /// Heure de mesure rendue avec la position ; `null` : le lecteur n'en donne pas.
+  DateTime? measuredAt;
   int reads = 0;
   int requests = 0;
 
@@ -103,7 +106,7 @@ class FakeLocationReader implements LocationReader {
   Future<LocationFix> read({required Duration timeLimit}) async {
     reads++;
     if (readError != null) throw readError!;
-    return LocationFix(latitude: 12.5 + reads / 1000, longitude: -16.2);
+    return LocationFix(latitude: 12.5 + reads / 1000, longitude: -16.2, measuredAt: measuredAt);
   }
 
   @override
@@ -136,6 +139,7 @@ class TrackerHarness {
   static const Duration refresh = Duration(minutes: 5);
   static const Duration baseBackoff = Duration(seconds: 10);
   static const Duration maxBackoff = Duration(seconds: 80);
+  static const Duration maxAge = Duration(hours: 72);
 
   late PositionTracker tracker;
 
@@ -148,6 +152,7 @@ class TrackerHarness {
     configRefreshInterval: refresh,
     baseBackoff: baseBackoff,
     maxBackoff: maxBackoff,
+    maxAge: maxAge,
     newKey: () => 'key-${++_keys}',
   );
 

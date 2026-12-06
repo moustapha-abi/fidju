@@ -1,5 +1,9 @@
 import 'package:chauffeur/features/ride/ride_controller.dart';
+import 'package:chauffeur/features/service/close_controller.dart';
+import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/close_state.dart';
 import 'package:chauffeur/features/service/service_controller.dart';
+import 'package:chauffeur/features/service/service_state.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/tracking/position_tracker.dart';
@@ -17,14 +21,19 @@ void main() {
   setUpAll(DakarTime.ensureInitialized);
 
   /// Conteneur de l'app : session, service (ouvert ou non) et course fictifs.
-  Future<ProviderContainer> app({required bool signedIn, required bool shiftOpen}) async {
+  Future<ProviderContainer> app({
+    required bool signedIn,
+    required bool shiftOpen,
+    FakeShiftGateway? gateway,
+  }) async {
     final AuthHarness harness = AuthHarness(session: signedIn ? signedInState() : null);
     final ProviderContainer c = ProviderContainer(
       overrides: <Override>[
         ...harness.overrides,
         shiftGatewayProvider.overrideWithValue(
-          FakeShiftGateway(context: ServiceContext(openShift: shiftOpen ? demoShift() : null)),
+          gateway ?? FakeShiftGateway(context: ServiceContext(openShift: shiftOpen ? demoShift() : null)),
         ),
+        driverSignOutProvider.overrideWithValue(FakeSignOut().call),
       ],
     );
     addTearDown(c.dispose);
@@ -79,6 +88,46 @@ void main() {
     final ProviderContainer c = await app(signedIn: true, shiftOpen: false);
 
     c.read(rideControllerProvider.notifier).begin(hailedRide());
+
+    expect(c.read(trackingInputsProvider).shiftId, isNull);
+    expect(c.read(trackingInputsProvider).onRide, isFalse);
+  });
+
+  test('ouverture seulement enregistrée sur le téléphone : pas de service ouvert, pas de course', () async {
+    final FakeShiftGateway gateway = FakeShiftGateway()..answer = ((int km) => const ShiftQueued('k1'));
+    final ProviderContainer c = await app(signedIn: true, shiftOpen: false, gateway: gateway);
+    final ServiceController service = c.read(serviceControllerProvider.notifier);
+    service.startOpening();
+    for (final ChecklistPoint point in ChecklistPoint.values) {
+      service.togglePoint(point);
+    }
+    service.confirmChecklist();
+    for (final String d in '12486'.split('')) {
+      service.typeDigit(d);
+    }
+    await service.validateOdometer();
+    expect(c.read(serviceControllerProvider).phase, ServicePhase.queued);
+
+    c.read(rideControllerProvider.notifier).begin(hailedRide());
+
+    expect(c.read(trackingInputsProvider).shiftId, isNull);
+    expect(c.read(trackingInputsProvider).onRide, isFalse);
+  });
+
+  test('fermeture acceptée par le cœur : plus de service ouvert, plus de cadence en course', () async {
+    final ProviderContainer c = await app(signedIn: true, shiftOpen: true);
+    c.read(serviceControllerProvider);
+    await pumpEventQueue();
+    c.read(rideControllerProvider.notifier).begin(hailedRide());
+    expect(c.read(trackingInputsProvider).onRide, isTrue);
+
+    final CloseController close = c.read(closeControllerProvider.notifier);
+    close.start(demoShift());
+    for (final String d in '12490'.split('')) {
+      close.typeDigit(d);
+    }
+    await close.validateOdometer();
+    expect(c.read(closeControllerProvider).phase, ClosePhase.closed);
 
     expect(c.read(trackingInputsProvider).shiftId, isNull);
     expect(c.read(trackingInputsProvider).onRide, isFalse);

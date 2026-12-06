@@ -196,7 +196,7 @@ void main() {
       expect((await submit() as BatchRetry).freshKey, isTrue);
     });
 
-    test('coupure ou changement de compte pendant l'envoi : points gardés, même clé', () async {
+    test('coupure ou changement de compte pendant l’envoi : points gardés, même clé', () async {
       for (final Object failure in <Object>[
         const NetworkUnavailable(NetworkFailure.unreachable),
         const OutboxUserChanged(),

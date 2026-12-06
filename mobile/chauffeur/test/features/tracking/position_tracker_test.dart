@@ -141,7 +141,7 @@ void main() {
       expect(h.memory.rows, isEmpty);
     });
 
-    test('les points d\'un autre chauffeur ne partent jamais sous la session courante', () async {
+    test('un autre chauffeur qui se connecte ne reçoit jamais les points du précédent : ils sont supprimés', () async {
       final TrackerHarness h = TrackerHarness(input: closedShift);
       await h.addPoint(0, user: 'chauffeur-2');
       await h.addPoint(1);
@@ -150,7 +150,69 @@ void main() {
 
       expect(h.gateway.submitted.single.userId, demoUser);
       expect(h.gateway.submitted.single.size, 1);
-      expect(h.memory.rows.single.userId, 'chauffeur-2');
+      expect(h.memory.rows, isEmpty, reason: 'les points de chauffeur-2 sont supprimés');
+    });
+
+    test('les points du même chauffeur attendent sa reconnexion', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      h.gateway.fallback = const BatchRetry();
+      await h.addPoint(0);
+      await h.advance(Duration.zero);
+      h.input = const TrackingInputs();
+      await h.advance(const Duration(hours: 1));
+      expect(h.memory.rows, hasLength(1));
+
+      h.gateway.fallback = const BatchAccepted();
+      h.input = closedShift;
+      h.tracker.onNetworkRestored();
+      await h.advance(Duration.zero);
+
+      expect(h.memory.rows, isEmpty);
+      expect(h.gateway.submitted.last.userId, demoUser);
+    });
+
+    test('au-delà de l\'âge maximal, les points sont supprimés, même sans session', () async {
+      final TrackerHarness h = TrackerHarness(input: const TrackingInputs());
+      await h.addPoint(0);
+
+      await h.advance(TrackerHarness.maxAge - const Duration(minutes: 2));
+      expect(h.memory.rows, hasLength(1), reason: 'encore dans l\'âge maximal');
+      await h.advance(const Duration(minutes: 3));
+
+      expect(h.memory.rows, isEmpty);
+      expect(h.gateway.submitted, isEmpty);
+    });
+
+    test('au-delà de l\'âge maximal, les points sont supprimés aussi après une révocation', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      await h.addPoint(0);
+      h.gateway.script.add(const BatchRevoked());
+      await h.advance(Duration.zero);
+      expect(h.tracker.status, TrackingStatus.tabletRevoked);
+      expect(h.memory.rows, hasLength(1));
+
+      await h.advance(TrackerHarness.maxAge + const Duration(minutes: 1));
+
+      expect(h.memory.rows, isEmpty);
+      expect(h.gateway.submitted, hasLength(1));
+    });
+
+    test('`recordedAt` reprend l\'heure de la mesure GPS, jamais dans le futur, strictement croissante', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.gateway.fallback = const BatchRetry();
+      final DateTime gps = h.now.subtract(const Duration(seconds: 2));
+      h.location.measuredAt = gps;
+
+      await h.advance(Duration.zero);
+      expect(h.memory.rows.single.recordedAt, gps);
+
+      // Même heure GPS rendue deux fois : le second point est écarté.
+      await h.advance(const Duration(seconds: 15));
+      expect(h.memory.rows, hasLength(1));
+
+      h.location.measuredAt = h.now.add(const Duration(minutes: 5));
+      await h.advance(const Duration(seconds: 15));
+      expect(h.memory.rows.last.recordedAt, h.now);
     });
   });
 

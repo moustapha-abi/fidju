@@ -34,7 +34,11 @@ class GeolocatorLocationReader implements LocationReader {
       final Position position = await Geolocator.getCurrentPosition(
         locationSettings: LocationSettings(accuracy: LocationAccuracy.high, timeLimit: timeLimit),
       );
-      return LocationFix(latitude: position.latitude, longitude: position.longitude);
+      return LocationFix(
+        latitude: position.latitude,
+        longitude: position.longitude,
+        measuredAt: position.timestamp,
+      );
     } on LocationReadException {
       rethrow;
     } on TimeoutException {

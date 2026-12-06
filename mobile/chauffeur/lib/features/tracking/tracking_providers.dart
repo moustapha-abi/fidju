@@ -96,6 +96,12 @@ class ProviderPositionStore implements PositionStore {
   Future<void> remove(Iterable<int> ids) async => _real.remove(ids);
 
   @override
+  Future<int> removeOlderThan(DateTime cutoff) async => _real.removeOlderThan(cutoff);
+
+  @override
+  Future<int> removeNotOwnedBy(String userId) async => _real.removeNotOwnedBy(userId);
+
+  @override
   Future<int> count() async => _real.count();
 }
 
@@ -111,6 +117,7 @@ final Provider<PositionTracker> positionTrackerProvider = Provider<PositionTrack
     configRefreshInterval: ref.watch(trackingConfigRefreshIntervalProvider),
     baseBackoff: outbox.baseBackoff,
     maxBackoff: outbox.maxBackoff,
+    maxAge: outbox.maxAge,
   );
 });
 

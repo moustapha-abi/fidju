@@ -32,6 +32,13 @@ abstract interface class PositionStore {
   /// Supprime les points [ids].
   Future<void> remove(Iterable<int> ids);
 
+  /// Supprime les points mesurés avant [cutoff] (âge maximal, ADR 0014, point 7),
+  /// tous chauffeurs. Rend le nombre de points supprimés.
+  Future<int> removeOlderThan(DateTime cutoff);
+
+  /// Supprime les points qui n'appartiennent pas à [userId] (ADR 0014, point 7).
+  Future<int> removeNotOwnedBy(String userId);
+
   /// Nombre de points en attente, tous chauffeurs.
   Future<int> count();
 }
@@ -92,6 +99,20 @@ class InMemoryPositionStore implements PositionStore {
   Future<void> remove(Iterable<int> ids) async {
     final Set<int> gone = ids.toSet();
     _rows.removeWhere((StoredPosition row) => gone.contains(row.id));
+  }
+
+  @override
+  Future<int> removeOlderThan(DateTime cutoff) async {
+    final int before = _rows.length;
+    _rows.removeWhere((StoredPosition row) => row.recordedAt.isBefore(cutoff));
+    return before - _rows.length;
+  }
+
+  @override
+  Future<int> removeNotOwnedBy(String userId) async {
+    final int before = _rows.length;
+    _rows.removeWhere((StoredPosition row) => row.userId != userId);
+    return before - _rows.length;
   }
 
   @override
@@ -222,6 +243,18 @@ class DriftPositionStore implements PositionStore {
       await _db.customStatement('DELETE FROM tracking_positions WHERE id = ?', <Object?>[id]);
     }
   }
+
+  @override
+  Future<int> removeOlderThan(DateTime cutoff) => _db.customUpdate(
+    'DELETE FROM tracking_positions WHERE recorded_at_ms < ?',
+    variables: <Variable<Object>>[Variable.withInt(cutoff.toUtc().millisecondsSinceEpoch)],
+  );
+
+  @override
+  Future<int> removeNotOwnedBy(String userId) => _db.customUpdate(
+    'DELETE FROM tracking_positions WHERE user_id <> ?',
+    variables: <Variable<Object>>[Variable.withString(userId)],
+  );
 
   @override
   Future<int> count() async {
