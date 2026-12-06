@@ -4911,10 +4911,12 @@ paths:
         révision de course, sans `PAYMENT_STATUS_CHANGED` (`docs/api/websocket.md`, section 3.4) ;
         `RIDE_STATUS_CHANGED` vers `PAYEE` sur `/topic/fleet/rides` (section 3.2).
 
-        **Montant.** La déclaration porte sur le montant dû entier : `amountXof` doit être égal à
-        `Ride.amountDueXof`, que la tablette affiche au chauffeur ; toute autre valeur, plus
-        faible ou plus forte, est refusée (`422 PAYMENT_AMOUNT_MISMATCH`) et rien n'est
-        enregistré. Le paiement d'une part en Wave et du solde en espèces (ADR 0081, décision 2)
+        **Montant** (règle provisoire de l'architecte, restrictive, à confirmer par le titulaire ;
+        elle n'est tirée ni de L1-RID-03 ni de l'ADR 0081, décision 1 : question 84 de
+        `docs/api/README.md`). La déclaration porte sur le montant dû entier : `amountXof` doit
+        être égal à `Ride.amountDueXof`, que la tablette affiche au chauffeur ; toute autre
+        valeur, plus faible ou plus forte, est refusée (`422 PAYMENT_AMOUNT_MISMATCH`) et rien
+        n'est enregistré. Le paiement d'une part en Wave et du solde en espèces (ADR 0081, décision 2)
         et le trop-perçu (question 6 de l'ADR 0081) ne sont pas ouverts par cette version
         (questions 83 et 84 de `docs/api/README.md`).
 
@@ -4928,8 +4930,10 @@ paths:
         le véhicule de la tablette appelante (section « Sécurité et rôles », « Tablette
         appelante ») : course inconnue, attribuée à un autre chauffeur ou rattachée à un autre
         véhicule, `404 RESOURCE_NOT_FOUND`. Déclaration reçue après la fermeture du service de la
-        course, ou rejouée sous la session d'un autre chauffeur : **à décider** (question 79 de
-        `docs/api/README.md`) ; aucune règle n'est fixée d'ici la décision.
+        course, après la validation de la remise de caisse de ce service, ou rejouée sous la
+        session d'un autre chauffeur : **à décider** (question 79 de `docs/api/README.md`) ;
+        aucune règle n'est fixée d'ici la décision. Ces cas ne sont pas implémentés par le cœur
+        avant la décision du titulaire, et aucun code de refus provisoire n'est défini pour eux.
 
         **Contrôles**, dans cet ordre, après ceux de l'accès et de l'idempotence :
 
@@ -6163,7 +6167,7 @@ components:
         | `PAYMENT_NOT_ALLOWED_IN_STATUS` | 409 | Statut de course qui n'autorise pas ce paiement |
         | `PAYMENT_PROVIDER_NOT_AVAILABLE` | 422 | Moyen de paiement non ouvert (Orange Money au lot 1) |
         | `PAYMENT_NOT_ALLOWED_FOR_RIDE_ORIGIN` | 409 | Paiement non ouvert pour l'origine de la course : déclaration Wave par le QR fixe du marchand sur une course qui n'est pas hélée (`declareWaveQrPayment`, ADR 0081, décision 1 ; depuis 3.21.0) |
-        | `PAYMENT_AMOUNT_MISMATCH` | 422 | Montant déclaré différent du montant dû de la course (`declareWaveQrPayment`, depuis 3.21.0) |
+        | `PAYMENT_AMOUNT_MISMATCH` | 422 | Montant déclaré différent du montant dû de la course (`declareWaveQrPayment`, depuis 3.21.0 ; règle provisoire de l'architecte, à confirmer par le titulaire, question 84 du README du contrat) |
         | `CASH_DISCREPANCY_REASON_REQUIRED` | 422 | Montant encaissé différent du prix annoncé sans motif |
         | `PAYMENT_PROVIDER_ERROR` | 502 | Erreur du fournisseur de paiement |
         | `RIDE_NOT_PAID` | 409 | Course pas encore payée (reçu indisponible) |
