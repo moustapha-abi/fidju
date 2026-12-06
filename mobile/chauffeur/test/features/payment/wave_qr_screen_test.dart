@@ -254,6 +254,23 @@ void main() {
   });
 
   group('un seul paiement en file par course', () {
+    testWidgets('texte à 200 %, sans réseau : état dédié sans débordement, « Je suis disponible » atteignable', (tester) async {
+      await pumpWaveQr(
+        tester,
+        FakeWaveQrGateway(),
+        cash: FakeCashGateway()..pending = 'c1',
+        network: FakeNetworkStatus()..online = false,
+        textScale: 2.0,
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(fr.waveQrOtherQueuedTitle), findsOneWidget);
+      await tester.ensureVisible(button(fr.cashAvailable));
+      await tester.pump();
+      expect(button(fr.cashAvailable), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('encaissement espèces déjà en file : état dédié, sans geste Wave', (tester) async {
       final FakeWaveQrGateway waveQr = FakeWaveQrGateway();
       await pumpWaveQr(tester, waveQr, cash: FakeCashGateway()..pending = 'c1');
@@ -527,6 +544,57 @@ void main() {
       expect(find.text(fr.waveQrPaidAlready), findsOneWidget);
       expect(button(fr.cashAvailable), findsOneWidget);
       expect(waveQr.declared, isEmpty);
+    });
+  });
+
+  group('texte à 200 %, sans réseau : les autres états', () {
+    testWidgets('course payée pendant l’affichage : « Je suis disponible » atteignable', (tester) async {
+      final FakeRideGateway rides = FakeRideGateway(ride: completedRide());
+      final ProviderContainer container = await pumpWaveQr(
+        tester,
+        FakeWaveQrGateway(),
+        rides: rides,
+        network: FakeNetworkStatus()..online = false,
+        textScale: 2.0,
+      );
+      rides.ride = completedRide(status: RideStatus.paid, revision: 6);
+      await container.read(rideControllerProvider.notifier).open(demoRideId);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(fr.rideStatusPaid), findsOneWidget);
+      await tester.ensureVisible(button(fr.cashAvailable));
+      await tester.pump();
+      expect(button(fr.cashAvailable), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('montant dû modifié : la ligne de vérification et le geste restent atteignables', (tester) async {
+      final FakeWaveQrGateway waveQr = FakeWaveQrGateway()
+        ..answer = (String _, int _) => const WaveQrRefused(WaveQrFailure.amountMismatch);
+      final FakeRideGateway rides = FakeRideGateway(ride: completedRide(amount: 500));
+      await pumpWaveQr(
+        tester,
+        waveQr,
+        rides: rides,
+        network: FakeNetworkStatus()..online = false,
+        textScale: 2.0,
+      );
+      await tester.ensureVisible(button(fr.waveQrDeclare));
+      await tester.pump();
+      await tester.tap(button(fr.waveQrDeclare));
+      await tester.pumpAndSettle();
+      rides.ride = completedRide(amount: 700, revision: 9);
+      await tester.ensureVisible(button(fr.rideRefresh));
+      await tester.pump();
+      await tester.tap(button(fr.rideRefresh));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(fr.waveQrAmountChanged(xof(700))), findsOneWidget);
+      await tester.ensureVisible(button(fr.waveQrDeclare));
+      await tester.pump();
+      expect(button(fr.waveQrDeclare), findsOneWidget);
     });
   });
 
