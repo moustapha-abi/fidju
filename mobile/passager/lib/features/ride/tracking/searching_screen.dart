@@ -97,7 +97,13 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> {
                   key: const ValueKey<String>('tracking-content'),
                   padding: const EdgeInsets.all(FidjuSpacing.xl),
                   child: ride == null
-                      ? _NoRide(text: text)
+                      ? _NoRide(
+                          text: text,
+                          // Le bandeau de fin de session porte déjà son action.
+                          showBackHome:
+                              tracking.issue != TrackingIssue.sessionExpired &&
+                              tracking.issue != TrackingIssue.accountDisabled,
+                        )
                       : (tracking.issue == TrackingIssue.notFound
                             ? _Closed(
                                 key: const ValueKey<String>('tracking-not-found'),
@@ -231,9 +237,13 @@ class _Body extends StatelessWidget {
 }
 
 class _NoRide extends StatelessWidget {
-  const _NoRide({required this.text});
+  const _NoRide({required this.text, this.showBackHome = true});
 
   final TextTheme text;
+
+  /// Faux quand le bandeau de fin de session porte déjà « Se connecter » ou
+  /// « Retour à l'accueil » : une seule action par écran.
+  final bool showBackHome;
 
   @override
   Widget build(BuildContext context) {
@@ -243,12 +253,14 @@ class _NoRide extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         StatusBanner(message: l10n.trackingNoRide, variant: StatusBannerVariant.warning),
-        const SizedBox(height: FidjuSpacing.lg),
-        FidjuButton(
-          label: l10n.trackingBackHome,
-          icon: Icons.home_outlined,
-          onPressed: () => GoRouter.maybeOf(context)?.go('/'),
-        ),
+        if (showBackHome) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.lg),
+          FidjuButton(
+            label: l10n.trackingBackHome,
+            icon: Icons.home_outlined,
+            onPressed: () => GoRouter.maybeOf(context)?.go('/'),
+          ),
+        ],
       ],
     );
   }
