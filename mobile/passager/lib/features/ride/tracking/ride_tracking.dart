@@ -123,8 +123,21 @@ class RideTrackingController extends Notifier<TrackingState> {
       _sessionEnded = true;
       return TrackingState(issue: _issueOfSession(session));
     }
-    if (session is SessionSignedIn) _userId ??= session.userId;
-    if (_sessionEnded) return const TrackingState();
+    if (session is SessionSignedIn) {
+      final bool switched = _userId != null && _userId != session.userId;
+      _userId = session.userId;
+      // Le suivi peut se reconstruire avant que l'écouteur reçoive l'ouverture de
+      // session (la nouvelle souscription ne voit pas l'événement en cours) :
+      // la reprise se décide donc aussi ici.
+      if (_sessionEnded || switched) {
+        _sessionEnded = false;
+        _cancelTimer();
+        scheduleMicrotask(() {
+          if (ref.mounted) unawaited(ref.read(orderProvider.notifier).reopenOpenRide());
+        });
+        return const TrackingState();
+      }
+    }
     if (placed == null) return const TrackingState();
     final TrackedRide seed = TrackedRide.fromPlaced(placed);
     _skippedTicks = 0;
