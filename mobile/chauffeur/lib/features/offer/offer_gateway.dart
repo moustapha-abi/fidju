@@ -43,7 +43,12 @@ final class OfferAnswerRefused extends OfferAnswerResult {
 /// téléphone. ATTENTION : pour une acceptation, le cœur a pu l'enregistrer sans que la
 /// réponse arrive (délai dépassé, 5xx) : le rejeu avec la même clé le dira.
 final class OfferAnswerRetry extends OfferAnswerResult {
-  const OfferAnswerRetry({required this.offline, this.inProgress = false, this.traceId});
+  const OfferAnswerRetry({
+    required this.offline,
+    this.inProgress = false,
+    this.traceId,
+    this.retryAfter,
+  });
 
   /// Vrai si le cœur n'a pas été joint (pas de réseau).
   final bool offline;
@@ -51,6 +56,10 @@ final class OfferAnswerRetry extends OfferAnswerResult {
   /// Vrai si le cœur traite déjà une requête de même clé (`IDEMPOTENCY_REQUEST_IN_PROGRESS`).
   final bool inProgress;
   final String? traceId;
+
+  /// Délai demandé par le cœur (`Retry-After`) avant de renvoyer, s'il l'a donné : le
+  /// renvoi (automatique ou « Vérifier ») attend qu'il soit passé.
+  final Duration? retryAfter;
 }
 
 /// Accès de l'écran de la course proposée au cœur. Remplaçable en test
@@ -191,6 +200,7 @@ class ApiOfferGateway implements OfferGateway {
           offline: false,
           inProgress: problem.code == ApiProblem.keyInProgress,
           traceId: problem.traceId,
+          retryAfter: problem.retryAfter,
         );
       }
       return OfferAnswerRefused(offerFailureFromProblem(problem), traceId: problem.traceId);

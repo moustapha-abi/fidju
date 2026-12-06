@@ -46,6 +46,27 @@ class OfferController extends Notifier<OfferState> {
   int _replayTicks = _replayEveryTicks;
   bool _syncing = false;
 
+  /// Une lecture de la proposition est en cours : un rattrapage ne s'y ajoute pas.
+  bool _reading = false;
+
+  /// Le cœur a répondu 401 ou 403 à une lecture : les rattrapages automatiques
+  /// s'arrêtent jusqu'à un nouvel affichage de Disponible ([enter]) ou « Actualiser ».
+  bool _loadHalted = false;
+
+  /// Pas de rattrapage automatique avant cet instant (`Retry-After` d'une lecture).
+  DateTime? _loadNotBefore;
+
+  /// Le cœur a répondu 401 ou 403 à une réponse : le rejeu automatique d'une acceptation
+  /// en suspens s'arrête ; « Vérifier » reste un geste du chauffeur.
+  bool _replayHalted = false;
+
+  /// Pas de renvoi avant cet instant (`Retry-After` d'une réponse).
+  DateTime? _retryUntil;
+
+  /// Dernière proposition finie dont le chauffeur a vu le message : une relecture qui la
+  /// rendrait encore est ignorée (pas de message qui revient en boucle).
+  String? _dismissedOfferId;
+
   @override
   OfferState build() {
     ref.watch(offerGatewayProvider);
@@ -58,29 +79,90 @@ class OfferController extends Notifier<OfferState> {
 
   DateTime _now() => ref.read(offerClockProvider)();
 
-  /// Relit la proposition en attente (« Actualiser »).
+  /// Relit la proposition en attente (« Actualiser »). Sans effet tant qu'une acceptation
+  /// est en suspens : seul son rejeu avec la même clé la tranche.
   Future<void> reload() async {
+    if (_acceptKey != null) return;
+    _loadHalted = false;
+    _loadNotBefore = null;
     _stopTimer();
     state = const OfferState();
     await _load();
   }
 
+  /// L'écran Disponible s'affiche : un nouveau départ pour le rattrapage (un arrêt sur 401
+  /// ou 403 est levé), puis une lecture si aucune n'est en cours. Un message de fin resté
+  /// d'un affichage précédent est périmé : il est oublié avant la lecture.
+  Future<void> enter() async {
+    _loadHalted = false;
+    _loadNotBefore = null;
+    switch (state.phase) {
+      case OfferPhase.declined || OfferPhase.expired || OfferPhase.unavailable:
+        await acknowledge();
+      default:
+        await catchUp();
+    }
+  }
+
+  /// Rattrapage par `getCurrentDispatchOffer` : à l'affichage de Disponible, à la reprise
+  /// de l'app au premier plan et au retour du réseau. Jamais pendant un envoi, ni sur un
+  /// message de fin ou une course déjà acceptée ; arrêté par un 401 ou un 403 et par un
+  /// `Retry-After`. Sans effet sur une acceptation en suspens : un `204` ou une panne de
+  /// lecture ne la concluent pas.
+  Future<void> catchUp() async {
+    if (_reading || _loadHalted) return;
+    final DateTime? notBefore = _loadNotBefore;
+    if (notBefore != null && _now().isBefore(notBefore)) return;
+    if (!_readApplies) return;
+    await _load();
+  }
+
+  /// Le message de fin de proposition a été vu (ou la course acceptée est finie) : la
+  /// proposition est oubliée et le cœur est relu.
+  Future<void> acknowledge() async {
+    _dismissedOfferId = _keyedOfferId;
+    _closeOffer();
+    state = const OfferState();
+    await _load();
+  }
+
+  /// La lecture ne remplace l'état que s'il n'y a ni envoi, ni course acceptée, ni message de
+  /// fin à l'écran (une lecture tardive ne défait pas une réponse).
+  bool get _readApplies => switch (state.phase) {
+    OfferPhase.loading || OfferPhase.loadFailed || OfferPhase.none || OfferPhase.offered => true,
+    _ => false,
+  };
+
+  /// Un échec de lecture ne retire jamais une proposition affichée ni une acceptation en
+  /// suspens : il n'est écrit que sur un état de repos.
+  bool get _failureApplies => switch (state.phase) {
+    OfferPhase.loading || OfferPhase.loadFailed || OfferPhase.none => true,
+    _ => false,
+  };
+
   Future<void> _load() async {
+    _reading = true;
     try {
       final CurrentOffer? current = await _gateway.loadCurrent();
-      if (!ref.mounted) return;
+      if (!ref.mounted || !_readApplies) return;
+      _loadHalted = false;
+      _loadNotBefore = null;
       if (current == null) {
-        _stopTimer();
-        state = const OfferState(phase: OfferPhase.none);
+        _noOffer();
         return;
       }
       _present(current);
     } on NetworkUnavailable {
-      if (!ref.mounted) return;
+      if (!ref.mounted || !_failureApplies) return;
       _stopTimer();
       state = const OfferState(phase: OfferPhase.loadFailed, offline: true);
     } on ApiProblem catch (problem) {
       if (!ref.mounted) return;
+      // 401 ou 403 : plus de rattrapage automatique ; `Retry-After` : pas avant son terme.
+      if (problem.status == 401 || problem.status == 403) _loadHalted = true;
+      final Duration? wait = problem.retryAfter;
+      if (wait != null) _loadNotBefore = _now().add(wait);
+      if (!_failureApplies) return;
       _stopTimer();
       state = OfferState(
         phase: OfferPhase.loadFailed,
@@ -88,14 +170,41 @@ class OfferController extends Notifier<OfferState> {
         traceId: problem.traceId,
       );
     } on Object {
-      if (!ref.mounted) return;
+      if (!ref.mounted || !_failureApplies) return;
       _stopTimer();
       state = const OfferState(phase: OfferPhase.loadFailed, failure: OfferFailure.unexpected);
+    } finally {
+      _reading = false;
     }
+  }
+
+  /// `204` : aucune proposition en attente.
+  void _noOffer() {
+    // Acceptation en suspens : le cœur a pu l'enregistrer, un `204` ne dit rien (réserve R4).
+    if (_acceptKey != null) return;
+    if (state.phase == OfferPhase.offered) {
+      // La proposition affichée n'est plus en attente côté cœur.
+      _closeOffer();
+      state = state.copyWith(phase: OfferPhase.unavailable, clearFailure: true);
+      return;
+    }
+    _stopTimer();
+    state = const OfferState(phase: OfferPhase.none);
   }
 
   void _present(CurrentOffer current) {
     final DispatchOffer offer = current.offer;
+    // Acceptation en suspens : seule la même proposition, encore en attente, est relue ; le
+    // reste attend le rejeu (réserve R4).
+    if (_acceptKey != null && (offer.id != _keyedOfferId || offer.status != OfferStatus.pending)) {
+      return;
+    }
+    if (offer.id == _dismissedOfferId) {
+      _stopTimer();
+      state = const OfferState(phase: OfferPhase.none);
+      return;
+    }
+    _dismissedOfferId = null;
     if (offer.id != _keyedOfferId) {
       // Autre proposition : les clés de la précédente ne servent plus.
       _acceptKey = null;
@@ -112,18 +221,21 @@ class OfferController extends Notifier<OfferState> {
     final DateTime? serverTime = current.serverTime;
     _clockOffset = serverTime == null ? Duration.zero : serverTime.difference(_now());
     final Duration remaining = _remaining(offer);
-    if (remaining == Duration.zero) {
+    // Une acceptation en suspens n'expire pas en local : seul son rejeu tranche.
+    if (remaining == Duration.zero && _acceptKey == null) {
       _stopTimer();
       state = OfferState(phase: OfferPhase.expired, offer: offer);
       return;
     }
     _unreachableTicks = 0;
+    final DateTime? retryUntil = _retryUntil;
     state = OfferState(
       phase: OfferPhase.offered,
       offer: offer,
       remaining: remaining,
       // Une acceptation partie sans réponse reste à trancher, clé gardée.
       acceptPending: _acceptKey != null,
+      retryWait: retryUntil != null && _now().isBefore(retryUntil),
     );
     _startTimer();
   }
@@ -163,19 +275,28 @@ class OfferController extends Notifier<OfferState> {
       state = current.copyWith(phase: OfferPhase.expired, remaining: Duration.zero);
       return;
     }
-    state = current.copyWith(remaining: remaining);
+    // Fin du délai demandé par `Retry-After` : les boutons repartent.
+    final DateTime? retryUntil = _retryUntil;
+    final bool waiting = retryUntil != null && _now().isBefore(retryUntil);
+    if (!waiting) _retryUntil = null;
+    state = current.copyWith(remaining: remaining, retryWait: waiting);
     if (_unreachableTicks > 0) {
       _unreachableTicks--;
     } else {
       unawaited(_syncNetwork());
     }
-    if (current.acceptPending && !current.offline && current.phase == OfferPhase.offered) {
+    // Rejeu automatique : arrêté par un 401 ou un 403, suspendu pendant un `Retry-After`.
+    if (current.acceptPending &&
+        !current.offline &&
+        current.phase == OfferPhase.offered &&
+        !waiting &&
+        !_replayHalted) {
       if (_replayTicks > 0) {
         _replayTicks--;
       } else {
         _replayTicks = _replayEveryTicks;
         // Même clé : le cœur rend la course si l'acceptation avait réussi.
-        unawaited(accept());
+        unawaited(_acceptNow());
       }
     }
   }
@@ -205,6 +326,14 @@ class OfferController extends Notifier<OfferState> {
   /// « Accepter ». Sans effet si la proposition n'est pas ouverte, sans réseau, si le
   /// cœur a dit que le chauffeur n'est plus disponible, ou si un envoi est en cours.
   Future<void> accept() async {
+    if (!state.canAccept) return;
+    // Geste du chauffeur (« Accepter » ou « Vérifier ») : il relance un rejeu arrêté.
+    _replayHalted = false;
+    await _answer(OfferGesture.accept);
+  }
+
+  /// Rejeu automatique de l'acceptation en suspens, avec la même clé.
+  Future<void> _acceptNow() async {
     if (!state.canAccept) return;
     await _answer(OfferGesture.accept);
   }
@@ -259,6 +388,13 @@ class OfferController extends Notifier<OfferState> {
 
   void _apply(OfferAnswerResult result, OfferGesture gesture, DispatchOffer offer) {
     final bool accepting = gesture == OfferGesture.accept;
+    if (result is! OfferAnswerRetry) _retryUntil = null;
+    if (result is OfferAnswerRefused &&
+        (result.failure == OfferFailure.sessionRequired ||
+            result.failure == OfferFailure.forbidden)) {
+      // 401 ou 403 : pas de rejeu automatique ; seul un geste du chauffeur repart.
+      _replayHalted = true;
+    }
     switch (result) {
       case OfferAccepted(:final String? rideId):
         _closeOffer();
@@ -272,11 +408,20 @@ class OfferController extends Notifier<OfferState> {
       case OfferDeclined():
         _closeOffer();
         state = state.copyWith(phase: OfferPhase.declined, clearGesture: true, clearFailure: true);
-      case OfferAnswerRetry(:final bool offline, :final bool inProgress, :final String? traceId):
+      case OfferAnswerRetry(
+        :final bool offline,
+        :final bool inProgress,
+        :final String? traceId,
+        :final Duration? retryAfter,
+      ):
         // La clé est gardée : un nouvel appui sur le même geste, ou le rejeu automatique,
         // la réutilise. Une acceptation sans réponse reste « en suspens » : le cœur a pu
         // l'enregistrer.
         if (accepting) _replayTicks = _replayEveryTicks;
+        // `Retry-After` : ni renvoi automatique ni bouton avant son terme.
+        _retryUntil = retryAfter != null && retryAfter > Duration.zero
+            ? _now().add(retryAfter)
+            : null;
         if (offline) {
           _unreachableTicks = _unreachableHoldTicks;
           state = state.copyWith(
@@ -293,6 +438,7 @@ class OfferController extends Notifier<OfferState> {
             clearGesture: true,
             failure: inProgress ? OfferFailure.inProgress : OfferFailure.serverBusy,
             traceId: traceId,
+            retryWait: _retryUntil != null,
           );
         }
       case OfferAnswerRefused(:final OfferFailure failure, :final String? traceId):
@@ -329,6 +475,7 @@ class OfferController extends Notifier<OfferState> {
               clearGesture: true,
               failure: failure,
               traceId: traceId,
+              retryWait: false,
             );
         }
     }
@@ -339,6 +486,8 @@ class OfferController extends Notifier<OfferState> {
     _stopTimer();
     _acceptKey = null;
     _declineKey = null;
+    _retryUntil = null;
+    _replayHalted = false;
   }
 }
 
