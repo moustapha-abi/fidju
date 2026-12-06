@@ -365,6 +365,41 @@ void main() {
     });
   });
 
+  group('exception imprévue sur « Accepter »', () {
+    test('l\'acceptation reste en suspens : pas de délai écoulé, même clé rejouée', () async {
+      final OfferEnv env = OfferEnv();
+      await env.start();
+      env.gateway.answerError = StateError('panne');
+
+      await env.controller.accept();
+
+      expect(read(env).acceptPending, isTrue);
+      expect(read(env).canDecline, isFalse);
+      env.now = demoNow.add(const Duration(minutes: 1));
+      env.controller.tick();
+      await pumpEventQueue();
+      expect(read(env).phase, OfferPhase.offered, reason: 'pas de « délai écoulé »');
+      expect(read(env).outcome, isNull);
+
+      env.gateway.answerError = null;
+      await env.controller.accept();
+      expect(read(env).phase, OfferPhase.accepted);
+      expect(env.gateway.accepts.length, 2);
+      expect(env.gateway.accepts[1].$2, env.gateway.accepts[0].$2);
+    });
+
+    test('un refus qui lève une exception ne met rien en suspens', () async {
+      final OfferEnv env = OfferEnv();
+      await env.start();
+      env.gateway.answerError = StateError('panne');
+
+      await env.controller.decline();
+
+      expect(read(env).acceptPending, isFalse);
+      expect(read(env).phase, OfferPhase.offered);
+    });
+  });
+
   group('clé d\'idempotence', () {
     test('gardée par le contrôleur : relue puis rejouée, la même clé repart', () async {
       final OfferEnv env = OfferEnv();

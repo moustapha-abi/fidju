@@ -45,8 +45,9 @@ class OfferHost extends ConsumerStatefulWidget {
 }
 
 class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserver {
-  /// Gardé pour [dispose] et les rappels : `ref` n'y est plus utilisable.
-  late final OfferController _controller;
+  /// Relu à chaque rappel : le contrôleur peut être recréé (fin de session) pendant que
+  /// l'hôte reste affiché. Ne s'appelle que tant que l'hôte est monté.
+  OfferController get _controller => ref.read(offerControllerProvider.notifier);
 
   StreamSubscription<bool>? _network;
   Timer? _noticeTimer;
@@ -54,7 +55,6 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   @override
   void initState() {
     super.initState();
-    _controller = ref.read(offerControllerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     try {
       _network = ref.read(networkStatusProvider).onlineChanges.listen(

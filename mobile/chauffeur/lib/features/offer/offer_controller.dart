@@ -375,11 +375,15 @@ class OfferController extends Notifier<OfferState> {
           : await _gateway.decline(offer.id, idempotencyKey: key);
     } on Object {
       if (!ref.mounted) return;
+      // Exception imprévue sur « Accepter » : le cœur a pu enregistrer l'acceptation, elle reste
+      // en suspens comme après une coupure (clé gardée, pas de « délai écoulé » local).
       state = state.copyWith(
         phase: OfferPhase.offered,
         clearGesture: true,
         failure: OfferFailure.unexpected,
+        acceptPending: gesture == OfferGesture.accept ? true : null,
       );
+      if (gesture == OfferGesture.accept) _replayTicks = _replayEveryTicks;
       return;
     }
     if (!ref.mounted) return;

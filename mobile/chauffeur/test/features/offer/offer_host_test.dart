@@ -176,6 +176,43 @@ void main() {
     });
   });
 
+  group('contrôleur recréé pendant que l\'hôte reste affiché', () {
+    testWidgets('reprise de l\'app, retour du réseau et minuterie du message suivent le nouveau', (tester) async {
+      offers.current = null;
+      final ControlledNetwork network = ControlledNetwork();
+      addTearDown(network.changes.close);
+      final ProviderContainer container = await pumpAvailable(tester, network: network);
+
+      container.invalidate(offerControllerProvider);
+      await settle(tester);
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+
+      offers.current = CurrentOffer(offer: demoOffer());
+      network.changes.add(true);
+      await settle(tester);
+      expect(find.text(fr.offerTitle), findsOneWidget);
+
+      container.invalidate(offerControllerProvider);
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('le message de fin se retire avec le contrôleur recréé', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      await tester.tap(button(fr.offerDecline));
+      await settle(tester);
+      expect(find.byType(OfferOutcomeNotice), findsOneWidget);
+
+      container.invalidate(offerControllerProvider);
+      await settle(tester);
+      await tester.pump(offerNoticeDuration);
+      await settle(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(OfferOutcomeNotice), findsNothing);
+    });
+  });
+
   group('acceptation', () {
     testWidgets('« Accepter » ouvre l\'écran de la course rendue par le cœur', (tester) async {
       await pumpAvailable(tester);
