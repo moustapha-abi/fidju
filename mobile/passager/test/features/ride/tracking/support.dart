@@ -141,7 +141,7 @@ Future<ProviderContainer> pumpTracking(
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(360, 800);
   addTearDown(tester.view.reset);
-  final FakeSession session = FakeSession(signedInSession());
+  final FakeSession session = FakeSession(signedInSession())..endsSession = true;
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
       rideApiProvider.overrideWithValue(

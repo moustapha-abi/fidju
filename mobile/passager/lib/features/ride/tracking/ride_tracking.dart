@@ -63,7 +63,10 @@ class TrackingState {
 ///   [TrackingState.issue] change, et repasse à `null` à la première relecture
 ///   réussie. `401`, `403` et `404` arrêtent la relecture ; `429` l'espace.
 /// - Quand la session n'est plus ouverte, la relecture s'arrête et la course
-///   suivie est vidée.
+///   suivie est vidée ; le motif de la fin de session ([TrackingIssue.sessionExpired]
+///   ou [TrackingIssue.accountDisabled]) reste, déduit de l'état de session si
+///   l'écouteur passe avant l'échec de la relecture. À la reconnexion, le suivi
+///   repart de la course ouverte.
 /// - Une seule relecture à la fois ; rien n'est écrit dans un journal.
 class RideTrackingController extends Notifier<TrackingState> {
   Timer? _timer;
@@ -84,11 +87,17 @@ class RideTrackingController extends Notifier<TrackingState> {
       final SessionState? session = next.value;
       if (session != null && session is! SessionSignedIn) {
         _cancelTimer();
-        state = const TrackingState();
+        state = TrackingState(issue: _issueOfSession(session));
+      } else if (session is SessionSignedIn) {
+        final SessionState? before = previous?.value;
+        // Reconnexion : le suivi repart de la course ouverte (relue aussitôt).
+        if (before != null && before is! SessionSignedIn) ref.invalidateSelf();
       }
     });
     final SessionState? session = ref.read(sessionControllerProvider).value;
-    if (session != null && session is! SessionSignedIn) return const TrackingState();
+    if (session != null && session is! SessionSignedIn) {
+      return TrackingState(issue: _issueOfSession(session));
+    }
     final PlacedRide? placed = ref.watch(orderProvider.select((OrderState s) => s.ride));
     if (placed == null) return const TrackingState();
     final TrackedRide seed = TrackedRide.fromPlaced(placed);
@@ -97,6 +106,15 @@ class RideTrackingController extends Notifier<TrackingState> {
     if (_active && !seed.isClosed) scheduleMicrotask(start);
     return TrackingState(ride: seed);
   }
+
+  /// Motif de fin de session à dire au passager ; `null` pour une déconnexion volontaire.
+  TrackingIssue? _issueOfSession(SessionState session) => switch (session) {
+    SessionExpired(:final SessionEndReason reason) =>
+      reason == SessionEndReason.accountDisabled
+          ? TrackingIssue.accountDisabled
+          : TrackingIssue.sessionExpired,
+    _ => null,
+  };
 
   /// Démarre la relecture (l'écran de suivi s'ouvre). Sans effet sur une course close.
   void start() {
@@ -148,7 +166,7 @@ class RideTrackingController extends Notifier<TrackingState> {
       if (applied.isClosed) _cancelTimer();
     } on TrackingFailure catch (failure) {
       if (!ref.mounted) return;
-      _fail(failure.kind);
+      _fail(failure);
     } on Object {
       // Cause imprévue : dernier état connu gardé, la relecture continue.
       if (!ref.mounted) return;
@@ -158,9 +176,9 @@ class RideTrackingController extends Notifier<TrackingState> {
     }
   }
 
-  void _fail(TrackingFailureKind kind) {
+  void _fail(TrackingFailure failure) {
+    final TrackingFailureKind kind = failure.kind;
     final TrackedRide? ride = state.ride;
-    if (ride == null) return;
     final TrackingIssue issue = switch (kind) {
       TrackingFailureKind.offline => TrackingIssue.offline,
       TrackingFailureKind.failed || TrackingFailureKind.rateLimited => TrackingIssue.unavailable,
@@ -168,13 +186,14 @@ class RideTrackingController extends Notifier<TrackingState> {
       TrackingFailureKind.accountDisabled => TrackingIssue.accountDisabled,
       TrackingFailureKind.forbidden || TrackingFailureKind.notFound => TrackingIssue.notFound,
     };
-    if (kind == TrackingFailureKind.rateLimited) _skippedTicks = rateLimitedSkippedTicks;
-    if (kind == TrackingFailureKind.sessionExpired ||
-        kind == TrackingFailureKind.accountDisabled ||
-        kind == TrackingFailureKind.forbidden ||
-        kind == TrackingFailureKind.notFound) {
-      _cancelTimer();
+    // Sans course (la session s'est fermée avant), seul un motif de fin de session se dit.
+    if (ride == null &&
+        issue != TrackingIssue.sessionExpired &&
+        issue != TrackingIssue.accountDisabled) {
+      return;
     }
+    if (kind == TrackingFailureKind.rateLimited) _skippedTicks = rateLimitedSkippedTicks;
+    if (failure.isFinal) _cancelTimer();
     state = TrackingState(ride: ride, issue: issue);
   }
 }

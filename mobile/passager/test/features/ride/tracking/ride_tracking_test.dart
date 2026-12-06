@@ -659,7 +659,67 @@ void main() {
       expect(calls, 2);
       await elapse(tester, pollInterval * 3);
       expect(backend.rideCalls, hasLength(calls));
-      expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
+      // La session s'est vraiment fermée : la course est vidée, le motif reste dit.
+      expect(find.text(fr.trackingSessionExpired), findsOneWidget);
+      expect(find.text(fr.trackingSearchingTitle), findsNothing);
+    });
+
+    testWidgets('401 définitif, session réellement fermée : bandeau et « Se connecter » restent', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()..rideScript.add(problem(401));
+
+      final ProviderContainer container = await pumpTracking(tester, backend: backend);
+
+      final FakeSession session = container.read(sessionControllerProvider.notifier) as FakeSession;
+      expect(session.ended, <SessionEndReason>[SessionEndReason.unauthorized]);
+      expect(container.read(sessionControllerProvider).value, isA<SessionExpired>());
+      expect(container.read(rideTrackingProvider).ride, isNull);
+      expect(container.read(rideTrackingProvider).issue, TrackingIssue.sessionExpired);
+      expect(find.text(fr.trackingSessionExpired), findsOneWidget);
+      expect(find.text(fr.priceOrderLogin), findsOneWidget);
+      expect(find.text(fr.trackingNoRide), findsOneWidget);
+    });
+
+    testWidgets('403 ACCOUNT_DISABLED, session réellement fermée : bandeau et retour à l\'accueil', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.add(problem(403, code: 'ACCOUNT_DISABLED'));
+
+      final ProviderContainer container = await pumpTracking(tester, backend: backend);
+
+      final FakeSession session = container.read(sessionControllerProvider.notifier) as FakeSession;
+      expect(session.ended, <SessionEndReason>[SessionEndReason.accountDisabled]);
+      expect(container.read(rideTrackingProvider).ride, isNull);
+      expect(container.read(rideTrackingProvider).issue, TrackingIssue.accountDisabled);
+      expect(find.text(fr.trackingAccountDisabled), findsOneWidget);
+      expect(find.text(fr.trackingBackHome), findsOneWidget);
+      expect(find.text(fr.trackingNoRide), findsOneWidget);
+    });
+
+    testWidgets('session expirée puis reconnexion : le suivi repart et relit la course', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.addAll(<Object>[
+          problem(401),
+          problem(401),
+          trackedRideJson(driver: driverJson(), vehicle: vehicleJson()),
+        ]);
+      final ProviderContainer container = await pumpTracking(tester, backend: backend);
+      expect(find.text(fr.trackingSessionExpired), findsOneWidget);
+      expect(backend.rideCalls, hasLength(2));
+
+      (container.read(sessionControllerProvider.notifier) as FakeSession).openSession();
+      await pumpFrames(tester);
+
+      expect(backend.rideCalls, hasLength(3));
+      expect(container.read(rideTrackingProvider).issue, isNull);
+      expect(container.read(rideTrackingProvider).ride, isNotNull);
+      expect(find.text(fr.trackingSessionExpired), findsNothing);
+      expect(find.text(fr.trackingAcceptedTitle), findsOneWidget);
+      expect(find.text('Modou'), findsOneWidget);
     });
 
     testWidgets('403 ACCOUNT_DISABLED : message du compte désactivé, la relecture s\'arrête', (

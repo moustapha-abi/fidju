@@ -77,7 +77,7 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> {
                 child: FidjuLogo(semanticLabel: l10n.appTitle, width: 140),
               ),
             ),
-            if (ride != null && tracking.issue != null && tracking.issue != TrackingIssue.notFound)
+            if (tracking.issue != null && tracking.issue != TrackingIssue.notFound)
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   FidjuSpacing.lg,
@@ -599,7 +599,18 @@ class _DriverCard extends StatelessWidget {
                           _NewDriverBadge(text: text),
                       ],
                     ),
-                    if (vehicleLine != null) Text(vehicleLine, style: text.bodyMedium),
+                    if (vehicleLine != null)
+                      // Une seule ligne, réduite si besoin : la plaque ne se coupe jamais au tiret.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          vehicleLine,
+                          style: text.bodyMedium,
+                          maxLines: 1,
+                          softWrap: false,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -731,7 +742,12 @@ class _Completed extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(l10n.trackingAmountDueLabel, style: text.bodyMedium),
-                  Text(amount, style: text.displayLarge),
+                  // Réduit au lieu de se couper (« FCF / A ») quand le texte est agrandi.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(amount, style: text.displayLarge, maxLines: 1, softWrap: false),
+                  ),
                   Text(l10n.priceOfferFixed, style: text.bodyMedium),
                 ],
               ),

@@ -209,4 +209,16 @@ void main() {
     expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
     await _shoot(tester, '17-dispatch-operateur');
   });
+
+  testWidgets('capture : terminée en espèces, texte à 200 %, défilée jusqu\'au bouton', (
+    WidgetTester tester,
+  ) async {
+    final TrackingBackend backend = TrackingBackend()
+      ..rideScript.add(trackedRideJson(status: 'TERMINEE', method: 'CASH'));
+    await pumpTracking(tester, backend: backend, textScale: 2);
+    await tester.ensureVisible(find.text(fr.trackingBackHome));
+    await pumpFrames(tester);
+    expect(find.text(fr.trackingBackHome), findsOneWidget);
+    await _shoot(tester, '18-terminee-especes-texte-200-bas');
+  });
 }

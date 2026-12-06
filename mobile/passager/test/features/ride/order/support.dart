@@ -193,6 +193,9 @@ class FakeSession extends SessionController {
   /// Raisons des fins de session demandées par l'enveloppe de renvoi.
   final List<SessionEndReason> ended = <SessionEndReason>[];
 
+  /// Vrai : [endBecause] change l'état de session en [SessionExpired], comme le vrai contrôleur.
+  bool endsSession = false;
+
   @override
   int get sessionEpoch => epoch;
 
@@ -208,6 +211,7 @@ class FakeSession extends SessionController {
   @override
   Future<void> endBecause(SessionEndReason reason, {int? epoch}) async {
     ended.add(reason);
+    if (endsSession) state = AsyncData<SessionState>(SessionExpired(reason));
   }
 
   /// Ferme la session (déconnexion ou fin de session).
