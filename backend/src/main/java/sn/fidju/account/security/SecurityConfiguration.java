@@ -129,6 +129,8 @@ import sn.fidju.fleet.TabletDirectory;
  *       le filtre de la même façon ; les sous-chemins ({@code /api/v1/drivers/{driverId}/...}) n'en relèvent pas ;
  *   <li>{@code /api/v1/payments/cash} ({@code recordCashPayment}, tag {@code payment}, L1-PAY-01) : en plus, quelle que
  *       soit la méthode, le rôle {@code DRIVER}, vérifié par le filtre de la même façon ;
+ *   <li>{@code POST /api/v1/rides/{rideId}/payments/wave-qr} ({@code declareWaveQrPayment}, tag {@code payment},
+ *       L1-RID-03) : en plus, le rôle {@code DRIVER}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/payments/unpaid-rides} ({@code listUnpaidRides}, tag {@code payment}, L1-PAY-02) : en plus,
  *       quelle que soit la méthode, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou
  *       {@code ADMIN}, vérifié par le filtre de la même façon ;
@@ -428,6 +430,12 @@ class SecurityConfiguration {
      */
     static final String[] CASH_PAYMENT_PATHS = {"/api/v1/payments/cash", "/api/v1/payments/cash/**"};
 
+    /**
+     * Déclaration « payé par Wave » par le QR fixe du marchand ({@code declareWaveQrPayment}, tag {@code payment},
+     * L1-RID-03) : {@code x-roles: [DRIVER]}, en {@code POST} seulement.
+     */
+    static final String RIDE_WAVE_QR_PATH = "/api/v1/rides/*/payments/wave-qr";
+
     /** Courses non payées ({@code listUnpaidRides}, tag {@code payment}, L1-PAY-02) : seule route sous ce chemin. */
     static final String[] UNPAID_RIDES_PATHS = {"/api/v1/payments/unpaid-rides", "/api/v1/payments/unpaid-rides/**"};
 
@@ -615,6 +623,9 @@ class SecurityConfiguration {
                         // rôles, TABLET compris, avant toute lecture de l'en-tête Idempotency-Key ou du corps (même
                         // principe que C57).
                         .requestMatchers(CASH_PAYMENT_PATHS).hasRole(Role.DRIVER.name())
+                        // Déclaration par le QR fixe du marchand (declareWaveQrPayment, x-roles [DRIVER]) : même refus au
+                        // filtre, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(HttpMethod.POST, RIDE_WAVE_QR_PATH).hasRole(Role.DRIVER.name())
                         // Courses non payées (listUnpaidRides, x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) :
                         // refus au filtre de DRIVER, TABLET et PASSENGER, avant toute lecture des paramètres et quelle
                         // que soit la méthode (même principe que C57).

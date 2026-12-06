@@ -26,11 +26,12 @@ import sn.fidju.driver.ShiftCollections;
 class PaymentRepository {
 
     private static final String INSERT = "INSERT INTO fidju.payments"
-            + " (id, ride_id, shift_id, method, status, revision, amount_xof, announced_price_xof, amount_due_xof,"
-            + " discrepancy_reason, recorded_by_user_id, recorded_by_role, occurred_at, created_at, completed_at)"
-            + " VALUES (:id, :rideId, :shiftId, :method, :status, :revision, :amountXof, :announcedPriceXof,"
-            + " :amountDueXof, :discrepancyReason, :recordedByUserId, :recordedByRole, :occurredAt, :createdAt,"
-            + " :completedAt)";
+            + " (id, ride_id, shift_id, method, channel, status, revision, amount_xof, announced_price_xof,"
+            + " amount_due_xof, discrepancy_reason, recorded_by_user_id, recorded_by_role, occurred_at, vehicle_id,"
+            + " vehicle_plate_number, vehicle_fleet_number, idempotency_key, created_at, completed_at)"
+            + " VALUES (:id, :rideId, :shiftId, :method, :channel, :status, :revision, :amountXof, :announcedPriceXof,"
+            + " :amountDueXof, :discrepancyReason, :recordedByUserId, :recordedByRole, :occurredAt, :vehicleId,"
+            + " :vehiclePlateNumber, :vehicleFleetNumber, :idempotencyKey, :createdAt, :completedAt)";
 
     private static final String SHIFT_PAYMENTS = "SELECT method, status, amount_xof, amount_due_xof"
             + " FROM fidju.payments WHERE shift_id = :shiftId";
@@ -43,14 +44,24 @@ class PaymentRepository {
      * Dernière tentative de paiement de chacune des courses données (index {@code payments_ride_idx}) : la plus récente
      * par heure de réception, puis par identifiant (UUID v7, croissant dans le temps).
      */
-    private static final String LAST_PAYMENTS_OF_RIDES = "SELECT DISTINCT ON (ride_id) id, ride_id, shift_id, method,"
-            + " status, revision, amount_xof, announced_price_xof, amount_due_xof, discrepancy_reason,"
-            + " recorded_by_user_id, recorded_by_role, occurred_at, created_at, completed_at FROM fidju.payments"
-            + " WHERE ride_id IN (:rideIds) ORDER BY ride_id, created_at DESC, id DESC";
-
-    private static final String PAYMENT_COLUMNS = "id, ride_id, shift_id, method, status, revision, amount_xof,"
+    private static final String PAYMENT_COLUMNS = "id, ride_id, shift_id, method, channel, status, revision, amount_xof,"
             + " announced_price_xof, amount_due_xof, discrepancy_reason, recorded_by_user_id, recorded_by_role,"
-            + " occurred_at, created_at, completed_at";
+            + " occurred_at, vehicle_id, vehicle_plate_number, vehicle_fleet_number, idempotency_key, created_at,"
+            + " completed_at";
+
+    private static final String LAST_PAYMENTS_OF_RIDES = "SELECT DISTINCT ON (ride_id) " + PAYMENT_COLUMNS
+            + " FROM fidju.payments WHERE ride_id IN (:rideIds) ORDER BY ride_id, created_at DESC, id DESC";
+
+    /**
+     * Paiements Wave en ligne en attente d'une course (index {@code payments_ride_pending_idx}), verrouillés jusqu'à la
+     * fin de la transaction : seul un paiement {@code WAVE} de canal autre que la déclaration par le QR fixe peut l'être.
+     */
+    private static final String PENDING_WAVE_OF_RIDE = "SELECT " + PAYMENT_COLUMNS
+            + " FROM fidju.payments WHERE ride_id = :rideId AND status = 'PENDING' AND method = 'WAVE'"
+            + " ORDER BY created_at, id FOR UPDATE";
+
+    private static final String CANCEL_PENDING = "UPDATE fidju.payments SET status = 'CANCELLED',"
+            + " revision = revision + 1 WHERE id = :id AND status = 'PENDING'";
 
     private static final String PAYMENT_BY_ID = "SELECT " + PAYMENT_COLUMNS + " FROM fidju.payments WHERE id = :id";
 
@@ -78,6 +89,7 @@ class PaymentRepository {
                 .addValue("rideId", payment.rideId())
                 .addValue("shiftId", payment.shiftId(), Types.OTHER)
                 .addValue("method", payment.method().name())
+                .addValue("channel", payment.channel().name())
                 .addValue("status", payment.status().name())
                 .addValue("revision", payment.revision())
                 .addValue("amountXof", payment.amountXof())
@@ -87,8 +99,38 @@ class PaymentRepository {
                 .addValue("recordedByUserId", payment.recordedByUserId(), Types.OTHER)
                 .addValue("recordedByRole", payment.recordedByRole(), Types.VARCHAR)
                 .addValue("occurredAt", utc(payment.occurredAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("vehicleId", payment.vehicleId(), Types.OTHER)
+                .addValue("vehiclePlateNumber", payment.vehiclePlateNumber(), Types.VARCHAR)
+                .addValue("vehicleFleetNumber", payment.vehicleFleetNumber(), Types.VARCHAR)
+                .addValue("idempotencyKey", payment.idempotencyKey(), Types.OTHER)
                 .addValue("createdAt", utc(payment.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("completedAt", utc(payment.completedAt()), Types.TIMESTAMP_WITH_TIMEZONE));
+    }
+
+    /**
+     * Annule les paiements Wave en ligne {@code PENDING} de la course, dans la transaction en cours : chacun passe à
+     * {@code CANCELLED} et sa révision avance de 1 (ADR 0009, ADR 0082, décision 2). La course est déjà verrouillée par
+     * l'appelant ; les lignes le sont aussi. Rien n'est annulé s'il n'y en a pas ({@code FAILED}, {@code CANCELLED},
+     * {@code EXPIRED} ou jamais lancé).
+     *
+     * @return les paiements annulés, dans leur état après l'annulation, vide s'il n'y en avait aucun
+     */
+    List<StoredPayment> cancelPendingWaveOfRide(UUID rideId) {
+        List<StoredPayment> pending = jdbc.query(
+                PENDING_WAVE_OF_RIDE,
+                new MapSqlParameterSource().addValue("rideId", rideId, Types.OTHER),
+                (row, index) -> payment(row));
+        List<StoredPayment> cancelled = new java.util.ArrayList<>(pending.size());
+        for (StoredPayment payment : pending) {
+            int updated = jdbc.update(
+                    CANCEL_PENDING, new MapSqlParameterSource().addValue("id", payment.id(), Types.OTHER));
+            if (updated != 1) {
+                // Impossible : la ligne est verrouillée par cette transaction.
+                throw new IllegalStateException("Paiement " + payment.id() + " non annulé.");
+            }
+            cancelled.add(payment.cancelled());
+        }
+        return List.copyOf(cancelled);
     }
 
     /**
@@ -192,11 +234,14 @@ class PaymentRepository {
     record PaymentPosition(Instant createdAt, UUID paymentId) {}
 
     private static StoredPayment payment(ResultSet row) throws SQLException {
+        PaymentMethod method = PaymentMethod.valueOf(row.getString("method"));
+        String channel = row.getString("channel");
         return new StoredPayment(
                 row.getObject("id", UUID.class),
                 row.getObject("ride_id", UUID.class),
                 row.getObject("shift_id", UUID.class),
-                PaymentMethod.valueOf(row.getString("method")),
+                method,
+                channel == null ? PaymentChannel.fallbackOf(method) : PaymentChannel.valueOf(channel),
                 PaymentStatus.valueOf(row.getString("status")),
                 row.getLong("revision"),
                 row.getLong("amount_xof"),
@@ -206,6 +251,10 @@ class PaymentRepository {
                 row.getObject("recorded_by_user_id", UUID.class),
                 row.getString("recorded_by_role"),
                 instant(row.getObject("occurred_at", OffsetDateTime.class)),
+                row.getObject("vehicle_id", UUID.class),
+                row.getString("vehicle_plate_number"),
+                row.getString("vehicle_fleet_number"),
+                row.getObject("idempotency_key", UUID.class),
                 instant(row.getObject("created_at", OffsetDateTime.class)),
                 instant(row.getObject("completed_at", OffsetDateTime.class)));
     }

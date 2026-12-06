@@ -1,6 +1,7 @@
 package sn.fidju.ride;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,6 +46,8 @@ public interface RidePaymentUpdates {
      * @param shiftId service du chauffeur attribué, {@code null} avant l'attribution
      * @param announcedPriceXof prix annoncé, fixé à la création (ADR 0007)
      * @param amountDueXof montant dû : prix annoncé moins la réduction (ADR 0013)
+     * @param vehicle véhicule de la course tel que {@code Ride.vehicle} le rend (immatriculation et numéro de flotte),
+     *     {@code null} avant l'attribution
      */
     record PayableRide(
             UUID rideId,
@@ -53,11 +56,35 @@ public interface RidePaymentUpdates {
             UUID vehicleId,
             UUID shiftId,
             long announcedPriceXof,
-            long amountDueXof) {
+            long amountDueXof,
+            PaymentVehicle vehicle) {
 
         public PayableRide {
             Objects.requireNonNull(rideId, "rideId");
             Objects.requireNonNull(status, "status");
+        }
+
+        /** Course sans résumé de véhicule (le véhicule reste lisible par {@link #vehicleId()}). */
+        public PayableRide(
+                UUID rideId,
+                RideStatus status,
+                UUID driverId,
+                UUID vehicleId,
+                UUID shiftId,
+                long announcedPriceXof,
+                long amountDueXof) {
+            this(rideId, status, driverId, vehicleId, shiftId, announcedPriceXof, amountDueXof, null);
+        }
+    }
+
+    /**
+     * Véhicule d'un paiement, schéma {@code VehicleSummary} du contrat ({@code Payment.vehicle}). {@code fleetNumber} est
+     * {@code null} pour un véhicule sans numéro de flotte.
+     */
+    record PaymentVehicle(UUID id, String plateNumber, String fleetNumber) {
+
+        public PaymentVehicle {
+            Objects.requireNonNull(id, "id");
         }
     }
 
@@ -72,9 +99,19 @@ public interface RidePaymentUpdates {
      *     motif de refus (ADR 0015, point 6)
      * @param message le paiement dans sa forme du sujet de la course, dont le module Courses construit {@code
      *     data.payment} de {@code PAYMENT_RECEIVED} ({@code evenements-modules.md}, section 3.6)
+     * @param cancelledPayments paiements Wave en ligne {@code PENDING} que ce paiement vient d'annuler dans la même
+     *     transaction (encaissement en espèces ou déclaration par le QR fixe, ADR 0009 et ADR 0082), chacun dans sa forme
+     *     du sujet de la course, au statut {@code CANCELLED} et à sa nouvelle révision ; vide s'il n'y en a pas. Le module
+     *     Courses n'écrit rien pour eux : il publie {@code PAYMENT_STATUS_CHANGED} pour chacun, avant {@code
+     *     PAYMENT_RECEIVED}, à la révision de course de ce passage à {@code PAYEE}
      */
     record SucceededPayment(
-            UUID paymentId, long amountXof, UUID recordedByDriverId, Instant occurredAt, PaymentMessage message) {
+            UUID paymentId,
+            long amountXof,
+            UUID recordedByDriverId,
+            Instant occurredAt,
+            PaymentMessage message,
+            List<PaymentMessage> cancelledPayments) {
 
         public SucceededPayment {
             Objects.requireNonNull(paymentId, "paymentId");
@@ -82,6 +119,13 @@ public interface RidePaymentUpdates {
             if (amountXof < 0) {
                 throw new IllegalArgumentException("Montant payé négatif.");
             }
+            cancelledPayments = cancelledPayments == null ? List.of() : List.copyOf(cancelledPayments);
+        }
+
+        /** Paiement réussi qui n'annule aucun paiement en attente. */
+        public SucceededPayment(
+                UUID paymentId, long amountXof, UUID recordedByDriverId, Instant occurredAt, PaymentMessage message) {
+            this(paymentId, amountXof, recordedByDriverId, occurredAt, message, List.of());
         }
 
         /** Identifiant, montant et message restreint seulement. */
@@ -98,14 +142,18 @@ public interface RidePaymentUpdates {
      * nulles sont écrites.
      *
      * @param method {@code CASH}, {@code WAVE} ou {@code ORANGE_MONEY}
+     * @param channel canal du contrat ({@code PaymentChannel})
      * @param status statut du contrat ({@code SUCCEEDED})
      * @param revision révision propre au paiement
      * @param recordedBy auteur de l'encaissement, {@code null} pour une action du système
+     * @param vehicle véhicule d'une déclaration par le QR fixe du marchand, {@code null} sinon
+     * @param declaredAt heure de la déclaration sur la tablette (déclaration par le QR fixe), {@code null} sinon
      */
     record PaymentMessage(
             UUID id,
             UUID rideId,
             String method,
+            String channel,
             String status,
             long revision,
             long amountXof,
@@ -117,6 +165,8 @@ public interface RidePaymentUpdates {
             Instant expiresAt,
             String failureReason,
             Author recordedBy,
+            PaymentVehicle vehicle,
+            Instant declaredAt,
             Instant createdAt,
             Instant completedAt) {
 
@@ -137,6 +187,7 @@ public interface RidePaymentUpdates {
                             id,
                             rideId,
                             method,
+                            channel,
                             status,
                             revision,
                             amountXof,
@@ -148,6 +199,8 @@ public interface RidePaymentUpdates {
                             expiresAt,
                             failureReason,
                             new Author(null, recordedBy.role(), recordedBy.displayName()),
+                            vehicle,
+                            declaredAt,
                             createdAt,
                             completedAt);
         }

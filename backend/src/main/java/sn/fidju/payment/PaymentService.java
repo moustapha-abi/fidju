@@ -3,6 +3,7 @@ package sn.fidju.payment;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,7 +20,8 @@ import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.IdGenerator;
 
 /**
- * Paiements : encaissement en espèces d'une course terminée ({@code recordCashPayment}, L1-PAY-01, partie 1).
+ * Paiements : encaissement en espèces d'une course terminée ({@code recordCashPayment}, L1-PAY-01, partie 1) et déclaration
+ * « payé par Wave » par le QR fixe du marchand ({@code declareWaveQrPayment}, L1-RID-03).
  *
  * <p>L'encaissement exige une transaction en cours, celle de {@link PaymentIdempotency}, qui mémorise la réponse avec la
  * clé {@code Idempotency-Key}. Il fait tous ses contrôles avant d'écrire, et un refus ({@link PaymentException}) ne
@@ -146,6 +148,88 @@ class PaymentService {
                 payment.amountXof(),
                 payment.amountDueXof(),
                 payment.amountXof() != payment.amountDueXof() ? "oui" : "non");
+        return PaymentView.of(payment, reader);
+    }
+
+    /**
+     * Déclaration « payé par Wave » par le QR fixe du marchand ({@code declareWaveQrPayment}, L1-RID-03, ADR 0081 et
+     * ADR 0082), pour une course de toute origine, dans cet ordre :
+     *
+     * <ol>
+     *   <li>course lue et verrouillée par le module Courses jusqu'à la fin de la transaction ;
+     *   <li>course inconnue, attribuée à un autre chauffeur, ou rattachée à un autre véhicule que celui de la tablette
+     *       appelante : {@code 404 RESOURCE_NOT_FOUND} ;
+     *   <li>course déjà {@code PAYEE}, quel que soit le mode du paiement réussi : {@code 409 PAYMENT_ALREADY_COMPLETED} ;
+     *   <li>course qui n'est pas {@code TERMINEE} : {@code 409 PAYMENT_NOT_ALLOWED_IN_STATUS} ;
+     *   <li>montant déclaré différent du montant dû : {@code 422 PAYMENT_AMOUNT_MISMATCH}, rien n'est écrit ;
+     *   <li>paiements Wave en ligne {@code PENDING} de la course annulés ({@code CANCELLED}, révision avancée), comme un
+     *       encaissement en espèces le fait (ADR 0009, ADR 0082, décision 2) ;
+     *   <li>paiement écrit {@code SUCCEEDED}, révision 1 ({@link StoredPayment#waveQrDeclaration}), puis course {@code
+     *       PAYEE} dans la même transaction ({@link RidePaymentUpdates#applySucceededPayment}), qui publie {@code
+     *       PAYMENT_STATUS_CHANGED} des paiements annulés, {@code PAYMENT_RECEIVED} et {@code RIDE_STATUS_CHANGED}.
+     * </ol>
+     *
+     * <p>Le montant n'entre pas dans la remise de caisse du service (seules les espèces y entrent, ADR 0081, décision 4) :
+     * aucun appel au module Chauffeurs. Aucune règle n'est posée pour une déclaration reçue après la fermeture du service,
+     * après la validation de la remise de caisse, ou rejouée sous un autre chauffeur (question 79 du contrat, à décider).
+     *
+     * @param reader chauffeur appelant, auteur de la déclaration
+     * @param tablet tablette appelante
+     * @param order corps déjà contrôlé
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = PaymentException.class)
+    public PaymentView declareWaveQr(PaymentReader reader, CallingTablet tablet, WaveQrPaymentOrder order) {
+        UUID driverId = reader.userId();
+        PayableRide ride = rides.lockForPayment(order.rideId())
+                .filter(found -> driverId.equals(found.driverId()) && tablet.isOn(found.vehicleId()))
+                .orElseThrow(PaymentException::rideNotFound);
+        if (ride.status() == RideStatus.PAYEE) {
+            throw new PaymentException(PaymentErrorCode.PAYMENT_ALREADY_COMPLETED, "La course est déjà payée.");
+        }
+        if (!PaymentRules.isPayable(ride.status())) {
+            throw new PaymentException(
+                    PaymentErrorCode.PAYMENT_NOT_ALLOWED_IN_STATUS,
+                    "La course n'est pas terminée : elle ne peut pas être déclarée payée.");
+        }
+        if (PaymentRules.amountMismatch(order.amountXof(), ride.amountDueXof())) {
+            throw new PaymentException(
+                    PaymentErrorCode.PAYMENT_AMOUNT_MISMATCH,
+                    "Le montant déclaré doit être égal au montant dû de la course.");
+        }
+        if (ride.shiftId() == null || ride.vehicle() == null) {
+            // Impossible : une course TERMINEE a toujours le service et le véhicule de son chauffeur.
+            throw new IllegalStateException("Course " + ride.rideId() + " terminée sans service ou sans véhicule.");
+        }
+
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        List<StoredPayment> cancelled = payments.cancelPendingWaveOfRide(ride.rideId());
+        StoredPayment payment = StoredPayment.waveQrDeclaration(ids.newId(), ride, driverId, order, now);
+        payments.insert(payment);
+        boolean paid = rides.applySucceededPayment(
+                ride.rideId(),
+                new SucceededPayment(
+                        payment.id(),
+                        payment.amountXof(),
+                        driverId,
+                        order.occurredAt(),
+                        PaymentView.forRideTopic(payment).toMessage(),
+                        cancelled.stream()
+                                .map(c -> PaymentView.forRideTopic(c).toMessage())
+                                .toList()));
+        if (!paid) {
+            // Impossible tant que la course reste verrouillée par cette transaction : tout est annulé.
+            throw new IllegalStateException("Course " + ride.rideId() + " non passée à PAYEE après la déclaration.");
+        }
+        log.info(
+                "Déclaration Wave par le QR fixe {} de la course {} par le chauffeur {} (service {}, véhicule {}) :"
+                        + " {} XOF, paiement(s) Wave en ligne en attente annulé(s) : {}.",
+                payment.id(),
+                ride.rideId(),
+                driverId,
+                ride.shiftId(),
+                payment.vehicleId(),
+                payment.amountXof(),
+                cancelled.stream().map(StoredPayment::id).toList());
         return PaymentView.of(payment, reader);
     }
 }

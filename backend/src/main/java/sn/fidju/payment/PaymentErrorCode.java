@@ -16,6 +16,8 @@ enum PaymentErrorCode {
     PAYMENT_NOT_ALLOWED_IN_STATUS(409, "Paiement non autorisé dans ce statut"),
     /** 409 : remise de caisse du service déjà validée (ADR 0012) : encaissement refusé, course laissée non payée. */
     CASH_HANDOVER_ALREADY_VALIDATED(409, "Remise déjà validée"),
+    /** 422 : montant déclaré différent du montant dû de la course ({@code declareWaveQrPayment}, ADR 0082, décision 3). */
+    PAYMENT_AMOUNT_MISMATCH(422, "Montant différent du montant dû"),
     /** 422 : même clé d'idempotence, requête différente. */
     IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
     /** 422 : montant encaissé différent du montant dû, sans motif. */
