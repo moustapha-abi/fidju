@@ -102,7 +102,7 @@ void main() {
     await shoot(tester, '11-confirmation-course-helee');
   }, skip: !capture);
 
-  testWidgets('capture confirmation texte 130',(tester) async {
+  testWidgets('capture confirmation texte 130', (tester) async {
     await pumpAlert(tester, FakeAlertGateway(), textScale: 1.3, boundaryKey: boundary);
     await shoot(tester, '08-confirmation-texte-130');
   }, skip: !capture);
