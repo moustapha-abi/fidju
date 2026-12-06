@@ -75,41 +75,43 @@ class RideTrackingController extends Notifier<TrackingState> {
   bool _active = false;
   int _skippedTicks = 0;
 
+  /// La session s'est fermée depuis la dernière course suivie.
+  bool _sessionEnded = false;
+
+  /// Compte de la dernière session ouverte vue par le suivi.
+  String? _userId;
+
   @override
   TrackingState build() {
     ref.onDispose(() {
       _timer?.cancel();
       _timer = null;
     });
-    ref.listen(sessionControllerProvider, (
-      AsyncValue<SessionState>? previous,
-      AsyncValue<SessionState> next,
-    ) {
-      final SessionState? session = next.value;
-      if (session != null && session is! SessionSignedIn) {
-        _cancelTimer();
-        state = TrackingState(issue: _issueOfSession(session));
-      } else if (session is SessionSignedIn) {
-        final SessionState? before = previous?.value;
+    // Suivies avant tout retour anticipé : une course retrouvée après une
+    // reconnexion doit reconstruire le suivi. Seuls le genre de session, le compte
+    // et le motif de fin comptent : un renouvellement des jetons ne reconstruit rien.
+    final PlacedRide? placed = ref.watch(orderProvider.select((OrderState s) => s.ride));
+    ref.watch(sessionControllerProvider.select((AsyncValue<SessionState> v) => _sessionKey(v.value)));
+    final SessionState? session = ref.read(sessionControllerProvider).value;
+    if (session != null && session is! SessionSignedIn) {
+      _cancelTimer();
+      _sessionEnded = true;
+      return TrackingState(issue: _issueOfSession(session));
+    }
+    if (session is SessionSignedIn) {
+      final bool switched = _userId != null && _userId != session.userId;
+      _userId = session.userId;
+      if (_sessionEnded || switched) {
         // Reconnexion, ou connexion d'un autre compte : la course de l'ancienne
         // session n'est jamais reprise. Le suivi est vidé, puis la course ouverte
         // du compte connecté est cherchée ; si elle existe, le suivi repart d'elle.
-        final bool reconnected =
-            before != null && (before is! SessionSignedIn || before.userId != session.userId);
-        if (reconnected) {
-          _cancelTimer();
-          state = const TrackingState();
-          unawaited(ref.read(orderProvider.notifier).reopenOpenRide());
-        }
+        _sessionEnded = false;
+        _cancelTimer();
+        scheduleMicrotask(() {
+          if (ref.mounted) unawaited(ref.read(orderProvider.notifier).reopenOpenRide());
+        });
+        return const TrackingState();
       }
-    });
-    // Suivie avant tout retour anticipé : une course retrouvée après une
-    // reconnexion doit reconstruire le suivi, même si la dernière construction
-    // s'est faite pendant que la session était fermée.
-    final PlacedRide? placed = ref.watch(orderProvider.select((OrderState s) => s.ride));
-    final SessionState? session = ref.read(sessionControllerProvider).value;
-    if (session != null && session is! SessionSignedIn) {
-      return TrackingState(issue: _issueOfSession(session));
     }
     if (placed == null) return const TrackingState();
     final TrackedRide seed = TrackedRide.fromPlaced(placed);
@@ -118,6 +120,14 @@ class RideTrackingController extends Notifier<TrackingState> {
     if (_active && !seed.isClosed) scheduleMicrotask(start);
     return TrackingState(ride: seed);
   }
+
+  /// Clé de session qui reconstruit le suivi : genre, compte et motif de fin.
+  (String, String?, SessionEndReason?) _sessionKey(SessionState? session) => switch (session) {
+    SessionSignedIn(:final String userId) => ('in', userId, null),
+    SessionExpired(:final SessionEndReason reason) => ('expired', null, reason),
+    null => ('unknown', null, null),
+    _ => ('out', null, null),
+  };
 
   /// Motif de fin de session à dire au passager ; `null` pour une déconnexion volontaire.
   TrackingIssue? _issueOfSession(SessionState session) => switch (session) {
