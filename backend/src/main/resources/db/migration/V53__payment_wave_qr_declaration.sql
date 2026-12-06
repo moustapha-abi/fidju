@@ -48,13 +48,18 @@ ALTER TABLE payments
             AND recorded_by_role = 'DRIVER'
             AND shift_id IS NOT NULL
             AND vehicle_id IS NOT NULL
+            AND vehicle_plate_number IS NOT NULL
+            AND amount_xof = amount_due_xof
             AND occurred_at IS NOT NULL
             AND idempotency_key IS NOT NULL));
 
--- Au plus une déclaration réussie par course : garde en base, en plus du verrou de la course et de son passage à PAYEE dans
--- la même transaction (declareWaveQrPayment). Même rôle que payments_cash_succeeded_uq (V21).
-CREATE UNIQUE INDEX payments_wave_qr_succeeded_uq
-    ON payments (ride_id) WHERE channel = 'MERCHANT_QR_DECLARATION' AND status = 'SUCCEEDED';
+-- Au plus un paiement réussi déclaré par le chauffeur par course (espèces ou déclaration par le QR fixe), quel que soit le
+-- mélange : garde en base, en plus du verrou de la course et de son passage à PAYEE dans la même transaction
+-- (declareWaveQrPayment). Le paiement en ligne (ONLINE_CHECKOUT) en est exclu. method = 'CASH' couvre aussi les lignes
+-- anciennes sans canal. Complète payments_cash_succeeded_uq (V21, espèces seules), conservé tel quel.
+CREATE UNIQUE INDEX payments_driver_declared_succeeded_uq
+    ON payments (ride_id)
+    WHERE status = 'SUCCEEDED' AND (method = 'CASH' OR channel = 'MERCHANT_QR_DECLARATION');
 
 -- Paiement Wave en ligne en attente d'une course, annulé par un encaissement ou une déclaration (ADR 0009, ADR 0082).
 CREATE INDEX payments_ride_pending_idx ON payments (ride_id) WHERE status = 'PENDING';

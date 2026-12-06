@@ -280,6 +280,56 @@ class RideRealtimeMessagesTests {
     }
 
     @Test
+    void thePassengerViewOfAPaymentStatusChangedDropsTheAuthorAccountButKeepsItsRole() throws Exception {
+        StoredRide ride = paid(PaymentMethod.WAVE);
+        TransactionSynchronizationManager.initSynchronization();
+        RidePaymentUpdates.PaymentMessage cancelled = cancelledWavePayment(ride);
+        RidePaymentUpdates.PaymentMessage withDriverAuthor = new RidePaymentUpdates.PaymentMessage(
+                cancelled.id(),
+                cancelled.rideId(),
+                cancelled.method(),
+                cancelled.channel(),
+                cancelled.status(),
+                cancelled.revision(),
+                cancelled.amountXof(),
+                cancelled.announcedPriceXof(),
+                cancelled.amountDueXof(),
+                cancelled.refundedAmountXof(),
+                cancelled.pendingRefundAmountXof(),
+                cancelled.providerReference(),
+                cancelled.expiresAt(),
+                cancelled.failureReason(),
+                new RidePaymentUpdates.PaymentMessage.Author(ACTOR, "DRIVER", "Chauffeur fictif"),
+                cancelled.vehicle(),
+                cancelled.declaredAt(),
+                cancelled.createdAt(),
+                cancelled.completedAt());
+
+        messages.paymentStatusChanged(ride, withDriverAuthor);
+        complete(true);
+
+        RealtimeMessage forPassenger = (RealtimeMessage) sent("/topic/rides/" + ride.id() + "/status", RealtimeAudience.PASSENGER);
+        RideRealtimeMessages.PaymentStatusChangedData passengerData =
+                (RideRealtimeMessages.PaymentStatusChangedData) forPassenger.data();
+        assertThat(passengerData.payment().recordedBy().userId()).isNull();
+        assertThat(passengerData.payment().recordedBy().role()).isEqualTo("DRIVER");
+        String passengerJson = new com.fasterxml.jackson.databind.ObjectMapper()
+                .findAndRegisterModules()
+                .writeValueAsString(passengerData);
+        assertThat(passengerJson)
+                .doesNotContain(ACTOR.toString())
+                .doesNotContain("checkoutUrl")
+                .doesNotContain("discrepancyReason");
+
+        RealtimeMessage forBackOffice = (RealtimeMessage) sent("/topic/rides/" + ride.id() + "/status", RealtimeAudience.BACK_OFFICE);
+        assertThat(((RideRealtimeMessages.PaymentStatusChangedData) forBackOffice.data())
+                        .payment()
+                        .recordedBy()
+                        .userId())
+                .isEqualTo(ACTOR);
+    }
+
+    @Test
     void nothingIsPushedForAPaymentStatusChangedWhenTheTransactionIsRolledBack() {
         StoredRide ride = paid(PaymentMethod.WAVE);
         TransactionSynchronizationManager.initSynchronization();

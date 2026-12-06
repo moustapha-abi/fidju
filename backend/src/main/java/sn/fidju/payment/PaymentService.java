@@ -222,14 +222,14 @@ class PaymentService {
         }
         log.info(
                 "Déclaration Wave par le QR fixe {} de la course {} par le chauffeur {} (service {}, véhicule {}) :"
-                        + " {} XOF, {} paiement(s) Wave en ligne en attente annulé(s).",
+                        + " {} XOF, paiement(s) Wave en ligne en attente annulé(s) : {}.",
                 payment.id(),
                 ride.rideId(),
                 driverId,
                 ride.shiftId(),
                 payment.vehicleId(),
                 payment.amountXof(),
-                cancelled.size());
+                cancelled.stream().map(StoredPayment::id).toList());
         return PaymentView.of(payment, reader);
     }
 }

@@ -619,6 +619,55 @@ class WaveQrPaymentApiIntegrationTests {
     }
 
     @Test
+    void aDeclarationRowMustCarryThePlateNumberOfItsVehicle() {
+        UUID ride = insertRide("HELEE", "TERMINEE", driverA, V1, shiftA, 0, "CASH");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> insertDeclarationRow(ride, "NULL", 500))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aDeclarationRowMustCarryTheAmountDue() {
+        UUID ride = insertRide("HELEE", "TERMINEE", driverA, V1, shiftA, 0, "CASH");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> insertDeclarationRow(ride, "'ZG-801'", 400))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void theDatabaseRefusesADeclarationOnARideAlreadyPaidInCash() {
+        UUID ride = insertRide("HELEE", "TERMINEE", driverA, V1, shiftA, 0, "CASH");
+        jdbc.update(
+                "INSERT INTO fidju.payments (id, ride_id, shift_id, method, channel, status, revision, amount_xof,"
+                        + " announced_price_xof, amount_due_xof, recorded_by_user_id, recorded_by_role, created_at,"
+                        + " completed_at)"
+                        + " VALUES (?, ?, ?, 'CASH', 'CASH_COLLECTION', 'SUCCEEDED', 1, 500, 500, 500, ?, 'DRIVER',"
+                        + " now(), now())",
+                UUID.randomUUID(),
+                ride,
+                shiftA,
+                driverA);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> insertDeclaration(ride))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void theDatabaseAcceptsAnOnlineCheckoutNextToADeclaration() {
+        UUID ride = insertRide("HELEE", "TERMINEE", driverA, V1, shiftA, 0, "CASH");
+        insertDeclaration(ride);
+
+        jdbc.update(
+                "INSERT INTO fidju.payments (id, ride_id, method, channel, status, revision, amount_xof,"
+                        + " announced_price_xof, amount_due_xof, created_at, completed_at)"
+                        + " VALUES (?, ?, 'WAVE', 'ONLINE_CHECKOUT', 'SUCCEEDED', 1, 500, 500, 500, now(), now())",
+                UUID.randomUUID(),
+                ride);
+
+        assertThat(paymentCountOf(ride)).isEqualTo(2);
+    }
+
+    @Test
     void aCashPaymentCannotCarryTheDeclarationChannel() {
         UUID ride = insertRide("HELEE", "TERMINEE", driverA, V1, shiftA, 0, "CASH");
 
@@ -735,6 +784,23 @@ class WaveQrPaymentApiIntegrationTests {
                 UUID.randomUUID(),
                 ride,
                 shiftA,
+                driverA,
+                V1,
+                UUID.randomUUID());
+    }
+
+    /** Ligne de déclaration dont l'immatriculation (SQL) et le montant sont au choix du test. */
+    private void insertDeclarationRow(UUID ride, String plateSql, long amount) {
+        jdbc.update(
+                "INSERT INTO fidju.payments (id, ride_id, shift_id, method, channel, status, revision, amount_xof,"
+                        + " announced_price_xof, amount_due_xof, recorded_by_user_id, recorded_by_role, occurred_at,"
+                        + " vehicle_id, vehicle_plate_number, idempotency_key, created_at, completed_at)"
+                        + " VALUES (?, ?, ?, 'WAVE', 'MERCHANT_QR_DECLARATION', 'SUCCEEDED', 1, ?, 500, 500, ?,"
+                        + " 'DRIVER', now(), ?, " + plateSql + ", ?, now(), now())",
+                UUID.randomUUID(),
+                ride,
+                shiftA,
+                amount,
                 driverA,
                 V1,
                 UUID.randomUUID());
