@@ -292,6 +292,45 @@ void main() {
       expect(await h.repository.pendingKeyFor(ApiOperation.closeShift), isNull);
     });
 
+    test('pendingKeyForBody : la clé est celle de l’action dont le corps correspond, sur un même chemin', () async {
+      final EnqueueResult first = await h.repository.enqueue(
+        operation: ApiOperation.recordCashPayment,
+        body: <String, Object?>{'rideId': 'r-1', 'amountXof': 500},
+      );
+      final EnqueueResult second = await h.repository.enqueue(
+        operation: ApiOperation.recordCashPayment,
+        body: <String, Object?>{'rideId': 'r-2', 'amountXof': 700},
+      );
+      bool forRide(Object? body, String id) => body is Map<String, Object?> && body['rideId'] == id;
+
+      expect(
+        await h.repository.pendingKeyForBody(
+          ApiOperation.recordCashPayment,
+          bodyMatches: (Object? body) => forRide(body, 'r-1'),
+        ),
+        (first as Queued).idempotencyKey,
+      );
+      expect(
+        await h.repository.pendingKeyForBody(
+          ApiOperation.recordCashPayment,
+          bodyMatches: (Object? body) => forRide(body, 'r-2'),
+        ),
+        (second as Queued).idempotencyKey,
+      );
+      expect(
+        await h.repository.pendingKeyForBody(
+          ApiOperation.recordCashPayment,
+          bodyMatches: (Object? body) => forRide(body, 'r-3'),
+        ),
+        isNull,
+      );
+      // Une autre opération n'est jamais rendue, même si son corps correspond.
+      expect(
+        await h.repository.pendingKeyForBody(closeShift, bodyMatches: (Object? _) => true),
+        isNull,
+      );
+    });
+
     test('pendingPathFor : chemin réel de la plus ancienne action qui correspond', () async {
       await h.repository.enqueue(
         operation: ApiOperation.closeShift,

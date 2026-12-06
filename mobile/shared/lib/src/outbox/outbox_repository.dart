@@ -60,6 +60,35 @@ class OutboxRepository {
     return null;
   }
 
+  /// Comme [pendingKeyFor], pour une opération dont le chemin ne change pas d'une
+  /// demande à l'autre et dont la cible est dans le corps JSON (`rideId` de
+  /// `recordCashPayment`) : ne rend que la clé de la plus ancienne action en
+  /// attente dont le corps décodé satisfait [bodyMatches]. Le corps n'est jamais
+  /// rendu à l'appelant. Un corps absent ou illisible ne correspond jamais.
+  Future<String?> pendingKeyForBody(
+    ApiOperation operation, {
+    String? path,
+    required bool Function(Object? body) bodyMatches,
+  }) async {
+    final String? userId = await _users.currentUserId();
+    if (userId == null) return null;
+    final String target = path ?? operation.path;
+    final List<OutboxEntry> entries = await _store.pendingFor(userId);
+    for (final OutboxEntry entry in entries) {
+      if (entry.method != operation.method || entry.path != target) continue;
+      final String? raw = entry.body;
+      if (raw == null) continue;
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(raw);
+      } on FormatException {
+        continue;
+      }
+      if (bodyMatches(decoded)) return entry.idempotencyKey;
+    }
+    return null;
+  }
+
   /// Chemin réel de la plus ancienne action en attente de [operation] (même
   /// méthode) dont le chemin satisfait [matches], pour l'utilisateur courant ;
   /// `null` s'il n'y en a pas ou sans session. Sert à retrouver le paramètre d'un
