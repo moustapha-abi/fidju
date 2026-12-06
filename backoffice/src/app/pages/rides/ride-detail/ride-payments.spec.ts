@@ -568,6 +568,126 @@ describe('Courses : paiements d’une course', () => {
     });
   });
 
+  describe('déclaration « payé par Wave » par le QR du tricycle', () => {
+    const DECLARED = payment({
+      id: 'p-qr',
+      method: 'WAVE',
+      channel: 'MERCHANT_QR_DECLARATION',
+      status: 'SUCCEEDED',
+      amountXof: 500,
+      amountDueXof: 500,
+      createdAt: '2026-11-08T09:25:00Z',
+      completedAt: '2026-11-08T09:25:00Z',
+      declaredAt: '2026-11-08T09:25:00Z',
+      recordedBy: { role: 'DRIVER', displayName: 'Modou DÉMO' },
+      vehicle: { id: 'v-2', plateNumber: 'DEMO-ZG-02', fleetNumber: '02' },
+    });
+
+    it('dit Wave, déclaré par le chauffeur par le QR du tricycle, non confirmé par Wave', async () => {
+      await render([DECLARED]);
+      const card = cards()[0];
+      expect(field(card, 'ride-payment-method')).toBe('Wave');
+      expect(field(card, 'ride-payment-declaration-badge')).toBe('Déclaré par le chauffeur');
+      expect(field(card, 'ride-payment-declaration-note')).toContain(
+        'Déclaration du chauffeur par le QR du tricycle, non confirmée par Wave.',
+      );
+      expect(field(card, 'ride-payment-status')).toBe('Déclaré payé');
+      expect(card.getAttribute('data-payment-channel')).toBe('MERCHANT_QR_DECLARATION');
+    });
+
+    it('donne montant, chauffeur, tricycle, heure sur le téléphone et heure de réception', async () => {
+      await render([DECLARED]);
+      const card = cards()[0];
+      expect(field(card, 'ride-payment-amount')).toContain('500');
+      expect(field(card, 'ride-payment-driver')).toBe('Modou DÉMO');
+      expect(field(card, 'ride-payment-vehicle')).toBe('02\u00a0· DEMO-ZG-02');
+      expect(field(card, 'ride-payment-declared-at')).not.toBe('');
+      expect(field(card, 'ride-payment-created-at')).not.toBe('');
+      expect(field(card, 'ride-payment-completed-at')).toBe('');
+      // Fuseau Africa/Dakar (UTC en novembre) et heures égales.
+      expect(field(card, 'ride-payment-declared-at')).toBe(field(card, 'ride-payment-created-at'));
+      expect(text(card)).toContain('Reçu le (heure du serveur, fait foi)');
+    });
+
+    it('montre les deux heures quand la déclaration a été rejouée', async () => {
+      await render([
+        { ...DECLARED, declaredAt: '2026-11-08T09:12:00Z', createdAt: '2026-11-08T10:40:00Z' },
+      ]);
+      const card = cards()[0];
+      const declaredAt = field(card, 'ride-payment-declared-at');
+      const receivedAt = field(card, 'ride-payment-created-at');
+      expect(declaredAt).not.toBe(receivedAt);
+      expect(declaredAt).toContain('09:12');
+      expect(receivedAt).toContain('10:40');
+    });
+
+    it('omet l’heure sur le téléphone, le chauffeur et le tricycle quand ils manquent', async () => {
+      await render([{ ...DECLARED, declaredAt: null, recordedBy: null, vehicle: null }]);
+      const card = cards()[0];
+      expect(field(card, 'ride-payment-declared-at')).toBe('');
+      expect(field(card, 'ride-payment-driver')).toBe('');
+      expect(field(card, 'ride-payment-vehicle')).toBe('');
+      expect(field(card, 'ride-payment-created-at')).not.toBe('');
+    });
+
+    it('affiche le nom du chauffeur comme du texte, jamais comme du HTML', async () => {
+      await render([{ ...DECLARED, recordedBy: { role: 'DRIVER', displayName: '<b>Modou</b>' } }]);
+      const card = cards()[0];
+      expect(card.querySelector('[data-testid="ride-payment-driver"] b')).toBeNull();
+      expect(field(card, 'ride-payment-driver')).toBe('<b>Modou</b>');
+    });
+
+    it('garde l’affichage du paiement Wave en ligne (ONLINE_CHECKOUT)', async () => {
+      await render([{ ...WAVE_CANCELLED, channel: 'ONLINE_CHECKOUT' }]);
+      const card = cards()[0];
+      expect(field(card, 'ride-payment-method')).toBe('Wave');
+      expect(field(card, 'ride-payment-declaration')).toBe('');
+      expect(field(card, 'ride-payment-status')).toBe('Abandonné');
+      expect(field(card, 'ride-payment-driver')).toBe('');
+      expect(text(card)).toContain('Lancé le');
+      expect(card.getAttribute('data-payment-channel')).toBeNull();
+    });
+
+    it('lit un canal absent selon le mode : espèces puis Wave en ligne', async () => {
+      await render([CASH_SHORT, WAVE_PENDING]);
+      const [cash, wave] = cards();
+      for (const card of [cash, wave]) {
+        expect(field(card, 'ride-payment-declaration')).toBe('');
+        expect(text(card)).toContain('Lancé le');
+      }
+      expect(field(cash, 'ride-payment-method')).toBe('Espèces');
+      expect(field(cash, 'ride-payment-gap')).not.toBe('');
+      expect(field(wave, 'ride-payment-status')).toBe('En attente');
+    });
+
+    it('tolère un canal inconnu : affichage ordinaire, sans erreur', async () => {
+      await render([{ ...WAVE_PENDING, channel: 'CANAL_FUTUR' }]);
+      const card = cards()[0];
+      expect(field(card, 'ride-payment-method')).toBe('Wave');
+      expect(field(card, 'ride-payment-declaration')).toBe('');
+      expect(field(card, 'ride-payment-status')).toBe('En attente');
+    });
+
+    it('apparaît en direct par le flux, sans régression des autres cartes', async () => {
+      const feed = new RidePaymentsFeed();
+      await create();
+      fixture.componentRef.setInput('feed', feed);
+      await settle();
+      expectPayments().flush({ items: [CASH_SHORT], nextCursor: null });
+      await settle();
+      expect(cards()).toHaveLength(1);
+
+      feed.apply(DECLARED, 'message');
+      await settle();
+
+      expect(cards()).toHaveLength(2);
+      const card = cards()[1];
+      expect(field(card, 'ride-payment-declaration-badge')).toBe('Déclaré par le chauffeur');
+      expect(field(card, 'ride-payment-driver')).toBe('Modou DÉMO');
+      expect(field(cards()[0], 'ride-payment-method')).toBe('Espèces');
+    });
+  });
+
   describe('console', () => {
     it('ne journalise rien, motif et montants compris', async () => {
       const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>

@@ -12,7 +12,9 @@ const PAYMENT_STATE_TYPES = new Set(['PAYMENT_STATUS_CHANGED', 'PAYMENT_RECEIVED
  * `null` : type sans `data.payment`, contenu incomplet ou invalide, ou paiement d'une autre course.
  *
  * Seuls les champs que lit le back-office sont recopiés (minimisation : ni `providerReference`, ni
- * `checkoutUrl`, ni `failureReason`, ni `recordedBy` ne sont gardés), et `discrepancyReason` n'est
+ * `checkoutUrl`, ni `failureReason` ne sont gardés ; `recordedBy`, `vehicle` et `declaredAt` ne le
+ * sont que pour une déclaration par le QR fixe du marchand, `recordedBy` sans identifiant de
+ * compte), et `discrepancyReason` n'est
  * jamais pris d'un message : le contrat ne l'y met pas (section 3.4, « Motif d'écart retiré des
  * messages »), et une valeur qui s'y trouverait quand même serait ignorée.
  */
@@ -49,6 +51,7 @@ export function paymentFromMessage(message: RealtimeEnvelope, rideId: string): P
   }
   const completedAt = raw['completedAt'];
   const amountDueXof = raw['amountDueXof'];
+  const channel = raw['channel'];
   return {
     id,
     rideId,
@@ -64,7 +67,39 @@ export function paymentFromMessage(message: RealtimeEnvelope, rideId: string): P
         : null,
     // Champ optionnel : une valeur invalide est omise, sans rejeter le paiement.
     ...(safeInteger(amountDueXof) || amountDueXof === null ? { amountDueXof } : {}),
+    // Canal : toute chaîne est gardée (une valeur inconnue est tolérée à l'affichage).
+    ...(typeof channel === 'string' ? { channel } : {}),
+    ...(channel === 'MERCHANT_QR_DECLARATION' ? declarationFields(raw) : {}),
   };
+}
+
+/** Champs propres à une déclaration par le QR fixe du marchand ; ceux qui sont invalides sont omis. */
+function declarationFields(
+  raw: Record<string, unknown>,
+): Pick<Payment, 'recordedBy' | 'vehicle' | 'declaredAt'> {
+  const recordedBy = raw['recordedBy'];
+  const vehicle = raw['vehicle'];
+  const declaredAt = raw['declaredAt'];
+  const object = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
+  const text = (value: unknown): string | null =>
+    typeof value === 'string' && value.trim() !== '' ? value : null;
+  const result: Pick<Payment, 'recordedBy' | 'vehicle' | 'declaredAt'> = {};
+  if (object(recordedBy) && typeof recordedBy['role'] === 'string') {
+    // Jamais l'identifiant de compte du chauffeur.
+    result.recordedBy = { role: recordedBy['role'], displayName: text(recordedBy['displayName']) };
+  }
+  if (object(vehicle) && typeof vehicle['id'] === 'string' && text(vehicle['plateNumber'])) {
+    result.vehicle = {
+      id: vehicle['id'],
+      plateNumber: vehicle['plateNumber'] as string,
+      fleetNumber: text(vehicle['fleetNumber']),
+    };
+  }
+  if (typeof declaredAt === 'string' && !Number.isNaN(Date.parse(declaredAt))) {
+    result.declaredAt = declaredAt;
+  }
+  return result;
 }
 
 /** Provenance d'un état de paiement : message du sujet de la course, ou réponse REST. */

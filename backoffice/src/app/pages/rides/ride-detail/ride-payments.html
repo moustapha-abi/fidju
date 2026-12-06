@@ -70,11 +70,15 @@
               @let refunded = xof(payment.refundedAmountXof);
               @let diff = gap(payment);
               @let reasonText = reason(payment);
+              @let declared = isDeclaration(payment);
+              @let driverName = recorder(payment);
+              @let vehicleText = vehicleLabel(payment.vehicle);
               <li
                 class="payment"
                 tabindex="-1"
                 data-ride-payment
                 [attr.data-payment-method]="payment.method"
+                [attr.data-payment-channel]="declared ? 'MERCHANT_QR_DECLARATION' : null"
               >
                 <div class="payment-head">
                   <p class="payment-method" data-testid="ride-payment-method">
@@ -83,9 +87,22 @@
                   <span
                     [class]="'badge ' + statusClass(payment.status)"
                     data-testid="ride-payment-status"
-                    >{{ statusKey(payment.status) | translate }}</span
+                    >{{ statusLabelKey(payment) | translate }}</span
                   >
                 </div>
+                @if (declared) {
+                  <!-- Le texte dit la nature du paiement : pas de couleur seule. -->
+                  <p class="payment-declaration" data-testid="ride-payment-declaration">
+                    <span
+                      class="badge declared-badge"
+                      data-testid="ride-payment-declaration-badge"
+                      >{{ 'rides.detail.payments.declaration.badge' | translate }}</span
+                    >
+                    <span data-testid="ride-payment-declaration-note">{{
+                      'rides.detail.payments.declaration.note' | translate
+                    }}</span>
+                  </p>
+                }
                 <dl class="payment-amounts">
                   <div class="recap-item">
                     <dt>{{ 'rides.detail.payments.amount' | translate }}</dt>
@@ -121,13 +138,42 @@
                       </dd>
                     </div>
                   }
-                  <div class="recap-item">
-                    <dt>{{ 'rides.detail.payments.createdAt' | translate }}</dt>
-                    <dd data-testid="ride-payment-created-at">
-                      {{ payment.createdAt | fjDateTime }}
-                    </dd>
-                  </div>
-                  @if (payment.completedAt) {
+                  @if (declared) {
+                    @if (driverName) {
+                      <div class="recap-item">
+                        <dt>{{ 'rides.detail.payments.declaration.driver' | translate }}</dt>
+                        <dd data-testid="ride-payment-driver">{{ driverName }}</dd>
+                      </div>
+                    }
+                    @if (vehicleText) {
+                      <div class="recap-item">
+                        <dt>{{ 'rides.detail.payments.declaration.vehicle' | translate }}</dt>
+                        <dd data-testid="ride-payment-vehicle">{{ vehicleText }}</dd>
+                      </div>
+                    }
+                    @if (payment.declaredAt) {
+                      <div class="recap-item">
+                        <dt>{{ 'rides.detail.payments.declaration.declaredAt' | translate }}</dt>
+                        <dd data-testid="ride-payment-declared-at">
+                          {{ payment.declaredAt | fjDateTime }}
+                        </dd>
+                      </div>
+                    }
+                    <div class="recap-item">
+                      <dt>{{ 'rides.detail.payments.declaration.receivedAt' | translate }}</dt>
+                      <dd data-testid="ride-payment-created-at">
+                        {{ payment.createdAt | fjDateTime }}
+                      </dd>
+                    </div>
+                  } @else {
+                    <div class="recap-item">
+                      <dt>{{ 'rides.detail.payments.createdAt' | translate }}</dt>
+                      <dd data-testid="ride-payment-created-at">
+                        {{ payment.createdAt | fjDateTime }}
+                      </dd>
+                    </div>
+                  }
+                  @if (payment.completedAt && !declared) {
                     <div class="recap-item">
                       <dt>{{ 'rides.detail.payments.completedAt' | translate }}</dt>
                       <dd data-testid="ride-payment-completed-at">

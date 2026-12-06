@@ -30,9 +30,11 @@ import {
   exactXof,
   RIDE_PAYMENT_REASON_ROLES,
   RIDE_PAYMENT_ROLES,
+  ridePaymentChannel,
   ridePaymentMethodKey,
   ridePaymentStatusClass,
   ridePaymentStatusKey,
+  ridePaymentVehicleLabel,
 } from '../ride-format';
 import { RidePaymentsFeed } from './ride-payments-feed';
 
@@ -134,6 +136,7 @@ export class RidePayments implements OnInit {
   protected readonly statusKey = ridePaymentStatusKey;
   protected readonly statusClass = ridePaymentStatusClass;
   protected readonly xof = exactXof;
+  protected readonly vehicleLabel = ridePaymentVehicleLabel;
 
   private readonly moreButton = viewChild<ElementRef<HTMLButtonElement>>('moreButton');
 
@@ -247,6 +250,28 @@ export class RidePayments implements OnInit {
    */
   protected gap(payment: Payment): Gap | null {
     return payment.method === 'CASH' ? declaredGap(payment.amountXof, payment.amountDueXof) : null;
+  }
+
+  /**
+   * Paiement Wave déclaré par le chauffeur avec le QR fixe du marchand (`channel` à
+   * `MERCHANT_QR_DECLARATION`), non confirmé par Wave. Un canal absent se lit selon le mode ; un
+   * canal inconnu du client s'affiche comme un paiement ordinaire.
+   */
+  protected isDeclaration(payment: Payment): boolean {
+    return ridePaymentChannel(payment) === 'MERCHANT_QR_DECLARATION';
+  }
+
+  /** Auteur de la déclaration, par son nom affiché ; jamais son identifiant de compte. */
+  protected recorder(payment: Payment): string | null {
+    const name = payment.recordedBy?.displayName;
+    return typeof name === 'string' && name.trim() !== '' ? name : null;
+  }
+
+  /** Une déclaration réussie se dit « Déclaré payé », pas « Réussi » : Wave ne l'a pas confirmée. */
+  protected statusLabelKey(payment: Payment): string {
+    return this.isDeclaration(payment) && payment.status === 'SUCCEEDED'
+      ? 'rides.detail.payments.declaration.status'
+      : ridePaymentStatusKey(payment.status);
   }
 
   /** Motif d'écart à montrer : seulement aux rôles qui le reçoivent, et seulement s'il existe. */
