@@ -1298,7 +1298,7 @@
   "@hailedNotSentTitle": {
     "description": "Titre quand la création restée sur le téléphone a disparu de la file sans réponse du serveur"
   },
-  "hailedNotSentText": "La course hélée n’a pas été envoyée au serveur : elle est restée trop longtemps sur le téléphone sans réponse. Prévenez le gestionnaire de flotte si le passager est encore à bord.",
+  "hailedNotSentText": "Le serveur n’a pas confirmé la course hélée : elle est restée trop longtemps sur le téléphone sans réponse et ne sera plus envoyée. Prévenez le gestionnaire de flotte si le passager est encore à bord.",
   "@hailedNotSentText": {
     "description": "Texte quand la création a disparu de la file sans réponse du serveur. N’affirme pas que la course existe ou non côté serveur."
   },
