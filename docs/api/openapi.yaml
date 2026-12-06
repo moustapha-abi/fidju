@@ -556,8 +556,16 @@ tags:
         fermeture du service (`409 WAVE_PAYMENT_PENDING`). Une confirmation tardive par Wave de ce
         paiement annulé suit la règle existante (`receiveWaveWebhook`, `PaymentStatus`) : le
         paiement passe `SUCCEEDED` et il est mis en rapprochement pour le support ; la course,
-        déjà `PAYEE`, ne change pas. C'est un double paiement, remboursé hors plateforme
-        (ADR 0082, décision 2).
+        déjà `PAYEE`, ne change pas. C'est un double paiement présumé, pas établi : la
+        déclaration ne porte aucune référence de transaction (ADR 0082, décision 3, réponse F), si
+        bien qu'une déclaration inexacte suivie de la confirmation du vrai paiement en ligne laisse
+        la même trace qu'un vrai double paiement. Règle de l'ADR 0009 pour un paiement confirmé
+        après son annulation : il est signalé pour rapprochement et remboursé selon L1-PAY-03,
+        hors plateforme (ADR 0082, décision 2). Le remboursement n'intervient qu'après un
+        rapprochement qui montre, dans le relevé Wave du compte marchand, une transaction par le
+        QR fixe distincte du paiement en ligne (reconnu à sa `providerReference`). Le sort d'un
+        double paiement présumé que le relevé ne confirme pas n'est pas fixé (question 80 de
+        `docs/api/README.md`).
       - Aucune donnée du compte Wave du passager (numéro, nom, solde) n'est saisie ni conservée, et
         aucune référence de transaction n'est demandée (`Payment.providerReference` à `null` ;
         aucune référence saisie, ADR 0082, décision 3, réponse F).
@@ -4943,7 +4951,16 @@ paths:
         `EXPIRED`), rien n'est annulé. Si Wave confirme ensuite le paiement annulé, la règle
         existante s'applique (`receiveWaveWebhook`) : le paiement passe `SUCCEEDED`, sa `revision`
         avance, il est mis en rapprochement pour le support et la course, déjà `PAYEE`, ne change
-        pas. C'est un double paiement, remboursé hors plateforme (ADR 0082, décision 2).
+        pas. C'est un double paiement présumé, pas établi : la déclaration ne porte aucune
+        référence de transaction (ADR 0082, décision 3, réponse F), si bien qu'une déclaration
+        inexacte suivie de la confirmation du vrai paiement en ligne laisse la même trace qu'un
+        vrai double paiement. Règle de l'ADR 0009 pour un paiement confirmé après son annulation :
+        il est signalé pour rapprochement et remboursé selon L1-PAY-03, hors plateforme (ADR 0082,
+        décision 2). Le remboursement n'intervient qu'après un rapprochement qui montre, dans le
+        relevé Wave du compte marchand, une transaction par le QR fixe distincte du paiement en
+        ligne (reconnu à sa `providerReference`). Le sort d'un double paiement présumé que le
+        relevé ne confirme pas n'est pas fixé (question 80 de `docs/api/README.md`) ; son effet
+        sur `ShiftSummary.mobileMoneyCollectedXof` non plus (question 87).
 
         **Montant** (confirmé par le product owner titulaire le 6 décembre 2026, ADR 0082,
         décision 3, réponse A ; question 84 de `docs/api/README.md`). La déclaration porte sur le
@@ -7399,7 +7416,9 @@ components:
             paiement Orange Money relancé, description du tag `payment`), sans effet sur
             `cashCollectedXof` ni sur la remise de caisse (depuis 3.8.1). Comprend les
             déclarations Wave par le QR fixe du marchand (`declareWaveQrPayment`, `method` à
-            `WAVE`), qui ne sont pas des espèces (ADR 0081, décision 4 ; depuis 3.21.0).
+            `WAVE`), qui ne sont pas des espèces (ADR 0081, décision 4 ; depuis 3.21.0). Cas
+            d'un paiement en ligne confirmé après une déclaration par QR fixe sur la même
+            course : non fixé, question 87 de `docs/api/README.md`.
         unpaidRideCount:
           type: integer
           format: int32
