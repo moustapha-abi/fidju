@@ -91,8 +91,17 @@ class FakeCashGateway implements CashGateway {
 class FakeNetworkStatus implements NetworkStatus {
   final StreamController<bool> changes = StreamController<bool>.broadcast();
 
+  /// Réseau présent ; le test le met à faux pour un téléphone sans réseau.
+  bool online = true;
+
+  /// Si posé, la lecture de l'état du réseau échoue.
+  Object? error;
+
   @override
-  Future<bool> get isOnline async => true;
+  Future<bool> get isOnline async {
+    if (error != null) throw error!;
+    return online;
+  }
 
   @override
   Stream<bool> get onlineChanges => changes.stream;

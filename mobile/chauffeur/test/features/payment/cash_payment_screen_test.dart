@@ -118,7 +118,7 @@ void main() {
   group('sans réseau', () {
     testWidgets('« enregistré sur le téléphone », jamais « Course payée »', (tester) async {
       final FakeCashGateway cash = queuedGateway();
-      await pumpCash(tester, cash);
+      await pumpCash(tester, cash, network: FakeNetworkStatus()..online = false);
 
       await confirm(tester, 500);
 
@@ -179,7 +179,7 @@ void main() {
     });
 
     testWidgets('retour du réseau : bandeau retiré, « Actualiser » actif, course relue, aucun second envoi', (tester) async {
-      final FakeNetworkStatus network = FakeNetworkStatus();
+      final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
       final FakeCashGateway cash = queuedGateway();
       final FakeRideGateway rides = FakeRideGateway(ride: completedRide());
       await pumpCash(tester, cash, rides: rides, network: network);
@@ -195,6 +195,21 @@ void main() {
       expect(rides.loaded, <String>[demoRideId]);
       expect(cash.recorded, hasLength(1));
       expect(find.text(fr.cashQueuedTitle), findsOneWidget);
+    });
+
+    testWidgets('en file avec le réseau présent (aucun événement) : « Actualiser » actif, sortie de file à refaire', (tester) async {
+      final FakeCashGateway cash = queuedGateway();
+      await pumpCash(tester, cash);
+      await confirm(tester, 500);
+
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+      expect(tester.widget<RideButton>(button(fr.rideRefresh)).onPressed, isNotNull);
+
+      cash.pending = null;
+      await tester.tap(button(fr.rideRefresh));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.cashExpiredTitle), findsOneWidget);
     });
 
     testWidgets('encaissement sorti de la file sans résultat : à refaire, jamais payé', (tester) async {

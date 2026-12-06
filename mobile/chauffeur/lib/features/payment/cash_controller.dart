@@ -105,7 +105,9 @@ class CashController extends Notifier<CashState> {
     }
     if (!_current(generation)) return;
     if (key != null && ride.status == RideStatus.completed) {
-      state = CashState(ride: ride, phase: CashPhase.queued, offline: true);
+      final bool offline = await _isOffline();
+      if (!_current(generation)) return;
+      state = CashState(ride: ride, phase: CashPhase.queued, offline: offline);
       _watch(key);
       return;
     }
@@ -146,11 +148,24 @@ class CashController extends Notifier<CashState> {
       state = state.copyWith(phase: CashPhase.uncertain, clearFailure: true);
       return;
     }
+    // Une demande reste en file aussi pour une panne du serveur ou un renvoi en cours :
+    // le bandeau « Hors réseau » suit l'état réel du réseau, pas la mise en file.
+    final bool offline = result is CashQueued && await _isOffline();
     if (!_current(generation)) return;
-    _apply(result);
+    _apply(result, offline: offline);
   }
 
-  void _apply(CashResult result) {
+  /// Vrai seulement si la source de réseau dit qu'il n'y en a pas ; lecture en échec
+  /// ou sans source : faux (« Actualiser » reste actif).
+  Future<bool> _isOffline() async {
+    try {
+      return !(await ref.read(networkStatusProvider).isOnline);
+    } on Object {
+      return false;
+    }
+  }
+
+  void _apply(CashResult result, {bool offline = false}) {
     switch (result) {
       case CashDone(:final CashPayment payment):
         _stopWatching();
@@ -158,7 +173,7 @@ class CashController extends Notifier<CashState> {
       case CashQueued(:final String? idempotencyKey):
         state = state.copyWith(
           phase: CashPhase.queued,
-          offline: true,
+          offline: offline,
           clearFailure: true,
           clearReadFailure: true,
         );
@@ -206,10 +221,12 @@ class CashController extends Notifier<CashState> {
         key = null;
       }
       if (!_current(generation)) return;
+      final bool offline = key != null && await _isOffline();
+      if (!_current(generation)) return;
       if (key != null && state.phase == CashPhase.uncertain) {
         state = state.copyWith(
           phase: CashPhase.queued,
-          offline: true,
+          offline: offline,
           clearFailure: true,
           clearReadFailure: true,
         );

@@ -74,7 +74,7 @@ void main() {
   }, skip: !capture);
 
   testWidgets('capture encaissement enregistre sans reseau', (tester) async {
-    await pumpCash(tester, queuedGateway(), boundaryKey: boundary);
+    await pumpCash(tester, queuedGateway(), boundaryKey: boundary, network: FakeNetworkStatus()..online = false);
     await tester.tap(button(confirmLabel(500)));
     await tester.pumpAndSettle();
     await shoot(tester, '04-encaissement-enregistre-sans-reseau');

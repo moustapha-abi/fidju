@@ -31,10 +31,11 @@ void main() {
     DriverRide ride, {
     FakeCashGateway? fakeCash,
     FakeRideGateway? fakeRides,
+    bool online = true,
   }) async {
     cash = fakeCash ?? FakeCashGateway();
     rides = fakeRides ?? FakeRideGateway(ride: ride);
-    network = FakeNetworkStatus();
+    network = FakeNetworkStatus()..online = online;
     container = cashContainer(cash, rides, network: network);
     await controller().open(ride);
   }
@@ -75,7 +76,7 @@ void main() {
 
     test('encaissement resté en file (écran recréé) : retrouvé, geste non réactivé', () async {
       final FakeCashGateway fake = FakeCashGateway()..pending = 'k1';
-      await openWith(completedRide(), fakeCash: fake);
+      await openWith(completedRide(), fakeCash: fake, online: false);
 
       expect(state().phase, CashPhase.queued);
       expect(state().offline, isTrue);
@@ -138,6 +139,7 @@ void main() {
       await openWith(
         completedRide(),
         fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+        online: false,
       );
 
       await controller().confirm();
@@ -448,6 +450,62 @@ void main() {
 
       expect(state().phase, CashPhase.ready);
       expect(state().shownAmountXof, 500);
+    });
+  });
+
+  group('état réel du réseau', () {
+    test('en file avec le réseau présent : pas de « Hors réseau »', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+      );
+
+      await controller().confirm();
+
+      expect(state().phase, CashPhase.queued);
+      expect(state().offline, isFalse);
+    });
+
+    test('encaissement retrouvé en file avec le réseau présent : pas de « Hors réseau »', () async {
+      await openWith(completedRide(), fakeCash: FakeCashGateway()..pending = 'k1');
+
+      expect(state().phase, CashPhase.queued);
+      expect(state().offline, isFalse);
+    });
+
+    test('incertain puis retrouvé en file avec le réseau présent : pas de « Hors réseau »', () async {
+      await openWith(completedRide(), fakeCash: FakeCashGateway()..recordError = StateError('x'));
+      await controller().confirm();
+      cash.pending = 'k9';
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.queued);
+      expect(state().offline, isFalse);
+    });
+
+    test('lecture du réseau en échec : « Hors réseau » non affiché', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+      );
+      network.error = StateError('plugin');
+
+      await controller().confirm();
+
+      expect(state().phase, CashPhase.queued);
+      expect(state().offline, isFalse);
+    });
+
+    test('en file, réseau présent, sortie de file sans résultat : non prise en compte', () async {
+      final FakeCashGateway fake = FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1');
+      await openWith(completedRide(), fakeCash: fake);
+      await controller().confirm();
+      cash.pending = null;
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.expired);
     });
   });
 
