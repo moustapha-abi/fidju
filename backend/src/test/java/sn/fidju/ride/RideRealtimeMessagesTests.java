@@ -233,6 +233,63 @@ class RideRealtimeMessagesTests {
         assertThat(json).contains("\"receiptAvailable\":true").contains("\"providerReference\":null");
     }
 
+    /** Paiement Wave en ligne annulé par un encaissement ou une déclaration, dans sa forme du sujet de la course. */
+    private static RidePaymentUpdates.PaymentMessage cancelledWavePayment(StoredRide ride) {
+        return new RidePaymentUpdates.PaymentMessage(
+                UUID.fromString("0190d0a0-0000-7000-8000-0000000007d4"),
+                ride.id(),
+                "WAVE",
+                "ONLINE_CHECKOUT",
+                "CANCELLED",
+                2L,
+                500L,
+                500L,
+                500L,
+                0L,
+                0L,
+                null,
+                null,
+                null,
+                new RidePaymentUpdates.PaymentMessage.Author(ACTOR, "PASSENGER", null),
+                null,
+                null,
+                NOW,
+                null);
+    }
+
+    @Test
+    void aPaymentStatusChangedIsPushedOnTheRideStatusOnlyWithTheRevisionOfThePaidRide() {
+        StoredRide ride = paid(PaymentMethod.WAVE);
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.paymentStatusChanged(ride, cancelledWavePayment(ride));
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class), anyMap());
+        complete(true);
+
+        Object onStatusValue = sent("/topic/rides/" + ride.id() + "/status", RealtimeAudience.BACK_OFFICE);
+        verify(messaging, never()).convertAndSend(eq("/topic/fleet/rides"), any(Object.class), anyMap());
+        RealtimeMessage message = (RealtimeMessage) onStatusValue;
+        assertThat(message.type()).isEqualTo("PAYMENT_STATUS_CHANGED");
+        RideRealtimeMessages.PaymentStatusChangedData data = (RideRealtimeMessages.PaymentStatusChangedData) message.data();
+        assertThat(data.rideId()).isEqualTo(ride.id());
+        assertThat(data.revision()).isEqualTo(ride.revision());
+        assertThat(data.payment().status()).isEqualTo("CANCELLED");
+        assertThat(data.payment().revision()).isEqualTo(2L);
+        assertThat(data.ride().status()).isEqualTo(RideStatus.PAYEE);
+        assertThat(data.ride().revision()).isEqualTo(data.revision());
+    }
+
+    @Test
+    void nothingIsPushedForAPaymentStatusChangedWhenTheTransactionIsRolledBack() {
+        StoredRide ride = paid(PaymentMethod.WAVE);
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.paymentStatusChanged(ride, cancelledWavePayment(ride));
+        complete(false);
+
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class), anyMap());
+    }
+
     @Test
     void nothingIsPushedForAPaymentReceivedWhenTheTransactionIsRolledBack() {
         StoredRide ride = paid(PaymentMethod.WAVE);
@@ -248,9 +305,9 @@ class RideRealtimeMessagesTests {
     void thePaymentHandedToTheRideModuleLogsNoProviderReferenceFailureReasonOrAccount() {
         StoredRide ride = paid(PaymentMethod.CASH);
         RidePaymentUpdates.PaymentMessage full = new RidePaymentUpdates.PaymentMessage(
-                UUID.fromString("0190d0a0-0000-7000-8000-0000000007d3"), ride.id(), "WAVE", "SUCCEEDED", 2L, 500L,
-                500L, 500L, 0L, 0L, "REF-FICTIVE-FOURNISSEUR", null, "RAISON-FICTIVE-ECHEC",
-                new RidePaymentUpdates.PaymentMessage.Author(ACTOR, "DRIVER", "NOM-FICTIF"), NOW, NOW);
+                UUID.fromString("0190d0a0-0000-7000-8000-0000000007d3"), ride.id(), "WAVE", "ONLINE_CHECKOUT",
+                "SUCCEEDED", 2L, 500L, 500L, 500L, 0L, 0L, "REF-FICTIVE-FOURNISSEUR", null, "RAISON-FICTIVE-ECHEC",
+                new RidePaymentUpdates.PaymentMessage.Author(ACTOR, "DRIVER", "NOM-FICTIF"), null, null, NOW, NOW);
         RidePaymentUpdates.SucceededPayment succeeded =
                 new RidePaymentUpdates.SucceededPayment(full.id(), 500L, ACTOR, NOW, full);
 
@@ -510,6 +567,7 @@ class RideRealtimeMessagesTests {
                 UUID.fromString("0190d0a0-0000-7000-8000-0000000007d3"),
                 ride.id(),
                 "CASH",
+                "CASH_COLLECTION",
                 "SUCCEEDED",
                 1L,
                 500L,
@@ -521,6 +579,8 @@ class RideRealtimeMessagesTests {
                 null,
                 null,
                 new RidePaymentUpdates.PaymentMessage.Author(ACTOR, "DRIVER", null),
+                null,
+                null,
                 NOW,
                 NOW);
     }

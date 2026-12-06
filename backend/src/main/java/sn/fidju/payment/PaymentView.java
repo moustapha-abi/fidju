@@ -32,6 +32,7 @@ record PaymentView(
         UUID id,
         UUID rideId,
         PaymentMethod method,
+        PaymentChannel channel,
         PaymentStatus status,
         long revision,
         long amountXof,
@@ -45,8 +46,13 @@ record PaymentView(
         Instant expiresAt,
         String failureReason,
         ActorView recordedBy,
+        VehicleView vehicle,
+        Instant declaredAt,
         Instant createdAt,
         Instant completedAt) {
+
+    /** Schéma {@code VehicleSummary} : véhicule d'une déclaration par le QR fixe du marchand. */
+    record VehicleView(UUID id, String plateNumber, String fleetNumber) {}
 
     /**
      * Schéma {@code Actor} : auteur d'une action. {@code userId} est absent (clé non écrite) pour un auteur passager vu
@@ -83,7 +89,7 @@ record PaymentView(
      * Paiement de {@code data.payment} des messages du sujet de la course ({@code /topic/rides/{rideId}/status} :
      * {@code PAYMENT_RECEIVED}, {@code PAYMENT_STATUS_CHANGED}, {@code docs/api/websocket.md}, section 3.4) : jamais de
      * motif d'écart ni lien de paiement (clés {@code discrepancyReason} et {@code checkoutUrl} absentes), quel que soit
-     * l'abonné. {@code PAYMENT_RECEIVED} la publie ({@link #toMessage()}) ; {@code PAYMENT_STATUS_CHANGED} partira de cette forme.
+     * l'abonné. {@code PAYMENT_RECEIVED} la publie ({@link #toMessage()}) ; {@code PAYMENT_STATUS_CHANGED} (paiement Wave en attente annulé) la publie aussi.
      */
     static PaymentView forRideTopic(StoredPayment payment) {
         return of(payment, false, false);
@@ -103,6 +109,7 @@ record PaymentView(
                 payment.id(),
                 payment.rideId(),
                 payment.method(),
+                payment.channel(),
                 payment.status(),
                 payment.revision(),
                 payment.amountXof(),
@@ -123,6 +130,10 @@ record PaymentView(
                                         : payment.recordedByUserId(),
                                 payment.recordedByRole(),
                                 null),
+                payment.vehicleId() == null
+                        ? null
+                        : new VehicleView(payment.vehicleId(), payment.vehiclePlateNumber(), payment.vehicleFleetNumber()),
+                payment.channel() == PaymentChannel.MERCHANT_QR_DECLARATION ? payment.occurredAt() : null,
                 payment.createdAt(),
                 payment.completedAt());
     }
@@ -137,6 +148,7 @@ record PaymentView(
                 id,
                 rideId,
                 method.name(),
+                channel.name(),
                 status.name(),
                 revision,
                 amountXof,
@@ -151,6 +163,11 @@ record PaymentView(
                         ? null
                         : new RidePaymentUpdates.PaymentMessage.Author(
                                 recordedBy.userId(), recordedBy.role(), recordedBy.displayName()),
+                vehicle == null
+                        ? null
+                        : new RidePaymentUpdates.PaymentVehicle(
+                                vehicle.id(), vehicle.plateNumber(), vehicle.fleetNumber()),
+                declaredAt,
                 createdAt,
                 completedAt);
     }

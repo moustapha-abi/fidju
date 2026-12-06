@@ -228,6 +228,7 @@ class PaymentDiscrepancyReasonVisibilityTests {
                 p.rideId(),
                 p.shiftId(),
                 p.method(),
+                p.channel(),
                 p.status(),
                 p.revision(),
                 p.amountXof(),
@@ -237,6 +238,10 @@ class PaymentDiscrepancyReasonVisibilityTests {
                 userId,
                 role,
                 p.occurredAt(),
+                p.vehicleId(),
+                p.vehiclePlateNumber(),
+                p.vehicleFleetNumber(),
+                p.idempotencyKey(),
                 p.createdAt(),
                 p.completedAt());
     }

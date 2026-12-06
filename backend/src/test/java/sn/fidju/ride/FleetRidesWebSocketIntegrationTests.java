@@ -991,8 +991,8 @@ class FleetRidesWebSocketIntegrationTests {
                         null,
                         null,
                         new RidePaymentUpdates.PaymentMessage(
-                                latePayment, ride, "WAVE", "SUCCEEDED", 2L, 500L, 500L, 500L, 0L, 0L, null, null,
-                                null, null, now, now))));
+                                latePayment, ride, "WAVE", "ONLINE_CHECKOUT", "SUCCEEDED", 2L, 500L, 500L, 500L, 0L,
+                                0L, null, null, null, null, null, null, now, now))));
 
         assertThat(applied).isFalse();
         // Le message est envoyé après validation de la transaction, de façon synchrone : rien n'est en route.
@@ -1010,6 +1010,120 @@ class FleetRidesWebSocketIntegrationTests {
         cashPay(ride, 500, null).andExpect(status().isConflict());
 
         assertThat(onStatus.frames.stream().map(Frame::body)).noneMatch(body -> body.contains("PAYMENT_"));
+    }
+
+    /**
+     * Déclaration « payé par Wave » par le QR fixe du marchand : {@code PAYMENT_RECEIVED} (paiement {@code WAVE}, canal
+     * {@code MERCHANT_QR_DECLARATION}, véhicule et heure de la déclaration) puis {@code RIDE_STATUS_CHANGED} vers
+     * {@code PAYEE}, à la même révision de course ; aucun {@code PAYMENT_STATUS_CHANGED} pour elle-même (websocket.md,
+     * section 3.4). Le {@code RIDE_STATUS_CHANGED} vers {@code PAYEE} part aussi sur les courses en direct du back-office
+     * (section 3.2), sans message de paiement.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"OPERATOR", "FLEET_MANAGER", "SUPPORT"})
+    void aWaveQrDeclarationIsPushedAsAPaymentReceivedBeforeTheTransitionToPayee(String role) throws Exception {
+        UUID ride = insertHailedRideInProgress("CASH", 500);
+        completeHailedRide(ride).andExpect(status().isOk());
+        Inbox onStatus = subscribedInbox(role, statusOf(ride));
+        Inbox onFleet = subscribedInbox(role, FLEET_RIDES);
+
+        declareWaveQr(ride, 500).andExpect(status().isCreated());
+
+        JsonNode received = JSON.readTree(onStatus.next("PAYMENT_RECEIVED").body());
+        JsonNode data = received.get("data");
+        JsonNode payment = data.get("payment");
+        assertThat(payment.get("method").asText()).isEqualTo("WAVE");
+        assertThat(payment.get("channel").asText()).isEqualTo("MERCHANT_QR_DECLARATION");
+        assertThat(payment.get("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(payment.get("revision").asLong()).isEqualTo(1);
+        assertThat(payment.get("amountXof").asLong()).isEqualTo(500);
+        assertThat(payment.get("providerReference").isNull()).isTrue();
+        assertThat(payment.get("recordedBy").get("role").asText()).isEqualTo("DRIVER");
+        assertThat(payment.get("vehicle").get("id").asText()).isEqualTo(V1.toString());
+        assertThat(payment.get("declaredAt").asText()).isEqualTo("2026-12-06T08:59:59.123Z");
+        assertThat(payment.has("discrepancyReason")).isFalse();
+        assertThat(payment.has("checkoutUrl")).isFalse();
+        assertThat(data.get("ride").get("status").asText()).isEqualTo("PAYEE");
+        assertThat(data.get("ride").get("paymentStatus").asText()).isEqualTo("SUCCEEDED");
+
+        JsonNode changed = JSON.readTree(onStatus.next("RIDE_STATUS_CHANGED").body());
+        assertThat(changed.get("data").get("toStatus").asText()).isEqualTo("PAYEE");
+        assertThat(changed.get("data").get("revision").asLong()).isEqualTo(data.get("revision").asLong());
+        assertThat(onStatus.frames.stream().map(Frame::body))
+                .noneMatch(body -> body.contains("PAYMENT_STATUS_CHANGED"));
+
+        JsonNode onFleetChanged = JSON.readTree(onFleet.next("RIDE_STATUS_CHANGED").body());
+        assertThat(onFleetChanged.get("data").get("toStatus").asText()).isEqualTo("PAYEE");
+        assertThat(onFleet.frames.stream().map(Frame::body)).noneMatch(body -> body.contains("PAYMENT_"));
+    }
+
+    /**
+     * Course dont le paiement Wave en ligne est encore {@code PENDING} : la déclaration l'annule dans la même
+     * transaction ; {@code PAYMENT_STATUS_CHANGED} ({@code CANCELLED}, révision 2) part avant {@code PAYMENT_RECEIVED},
+     * puis {@code RIDE_STATUS_CHANGED} vers {@code PAYEE}, tous à la même révision de course (websocket.md, section 3.4).
+     */
+    @Test
+    void aWaveQrDeclarationCancellingAPendingOnlinePaymentPushesItsStatusChangeFirst() throws Exception {
+        UUID ride = insertHailedRideInProgress("WAVE", 500);
+        completeHailedRide(ride).andExpect(status().isOk());
+        UUID pending = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO fidju.payments (id, ride_id, shift_id, method, channel, status, revision, amount_xof,"
+                        + " announced_price_xof, amount_due_xof, created_at) VALUES (?, ?, ?, 'WAVE',"
+                        + " 'ONLINE_CHECKOUT', 'PENDING', 1, 500, 500, 500, now())",
+                pending,
+                ride,
+                shift);
+        Inbox onStatus = subscribedInbox("OPERATOR", statusOf(ride));
+
+        declareWaveQr(ride, 500).andExpect(status().isCreated());
+
+        // Lues dans l'ordre : chaque next() écarte les messages d'un autre type, donc un ordre inversé échouerait.
+        JsonNode cancelled = JSON.readTree(onStatus.next("PAYMENT_STATUS_CHANGED").body());
+        JsonNode cancelledPayment = cancelled.get("data").get("payment");
+        assertThat(cancelledPayment.get("id").asText()).isEqualTo(pending.toString());
+        assertThat(cancelledPayment.get("status").asText()).isEqualTo("CANCELLED");
+        assertThat(cancelledPayment.get("revision").asLong()).isEqualTo(2);
+        assertThat(cancelledPayment.get("channel").asText()).isEqualTo("ONLINE_CHECKOUT");
+        assertThat(cancelledPayment.has("checkoutUrl")).isFalse();
+        assertThat(cancelled.get("data").get("ride").get("status").asText()).isEqualTo("PAYEE");
+
+        JsonNode received = JSON.readTree(onStatus.next("PAYMENT_RECEIVED").body());
+        assertThat(received.get("data").get("payment").get("channel").asText()).isEqualTo("MERCHANT_QR_DECLARATION");
+        assertThat(received.get("data").get("revision").asLong())
+                .isEqualTo(cancelled.get("data").get("revision").asLong());
+
+        JsonNode changed = JSON.readTree(onStatus.next("RIDE_STATUS_CHANGED").body());
+        assertThat(changed.get("data").get("toStatus").asText()).isEqualTo("PAYEE");
+        assertThat(changed.get("data").get("revision").asLong())
+                .isEqualTo(cancelled.get("data").get("revision").asLong());
+    }
+
+    /** Une déclaration refusée ou rejouée n'émet aucun message de paiement. */
+    @Test
+    void aRefusedOrReplayedWaveQrDeclarationPushesNothingMore() throws Exception {
+        UUID ride = insertHailedRideInProgress("CASH", 500);
+        completeHailedRide(ride).andExpect(status().isOk());
+        UUID key = UUID.randomUUID();
+        declareWaveQr(ride, 500, key).andExpect(status().isCreated());
+        Inbox onStatus = subscribedInbox("OPERATOR", statusOf(ride));
+
+        declareWaveQr(ride, 500, key).andExpect(status().isCreated());
+        declareWaveQr(ride, 500).andExpect(status().isConflict());
+
+        assertThat(onStatus.frames.stream().map(Frame::body)).noneMatch(body -> body.contains("PAYMENT_"));
+    }
+
+    private ResultActions declareWaveQr(UUID ride, long amountXof) throws Exception {
+        return declareWaveQr(ride, amountXof, UUID.randomUUID());
+    }
+
+    private ResultActions declareWaveQr(UUID ride, long amountXof, UUID key) throws Exception {
+        return mvc.perform(post("/api/v1/rides/" + ride + "/payments/wave-qr")
+                .header(HttpHeaders.AUTHORIZATION, TestTokens.driverOn(T1).subject(driver.toString()).bearer())
+                .header("Idempotency-Key", key.toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"amountXof\":" + amountXof + ",\"occurredAt\":\"2026-12-06T08:59:59.123Z\"}"));
     }
 
     private ResultActions cashPay(UUID ride, long amountXof, String reason) throws Exception {

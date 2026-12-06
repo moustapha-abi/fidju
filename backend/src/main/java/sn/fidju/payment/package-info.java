@@ -62,9 +62,21 @@
  * dernière tentative par la SPI {@link sn.fidju.ride.LastPaymentStatuses}, implémentée ici par {@code PaymentLastStatus}
  * (table {@code payments}).
  *
- * <p>Pas encore : annulation du paiement mobile
- * {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile n'existe encore), paiement Wave, webhooks,
- * remboursements, reçus, messages WebSocket.
+ * <p>L1-RID-03 (issue #561) : déclaration « payé par Wave » par le QR fixe du marchand ({@code POST
+ * /api/v1/rides/{rideId}/payments/wave-qr}, {@code declareWaveQrPayment}, contrat 3.21.0, ADR 0081 et ADR 0082), pour une
+ * course {@code TERMINEE} de toute origine attribuée au chauffeur appelant, sur le véhicule de sa tablette. Le paiement
+ * est écrit {@code SUCCEEDED} (mode {@code WAVE}, canal {@code MERCHANT_QR_DECLARATION}, migration V53) et la course
+ * passe à {@code PAYEE} dans la même transaction, comme l'encaissement en espèces ; le montant déclaré doit être le
+ * montant dû ({@code 422 PAYMENT_AMOUNT_MISMATCH}) ; les paiements Wave en ligne {@code PENDING} de la course sont
+ * annulés dans la même transaction ({@code PaymentRepository#cancelPendingWaveOfRide}) et transmis au module Courses,
+ * qui publie {@code PAYMENT_STATUS_CHANGED} avant {@code PAYMENT_RECEIVED} ({@link
+ * sn.fidju.ride.RidePaymentUpdates.SucceededPayment#cancelledPayments}). Aucun appel à la remise de caisse : seules les
+ * espèces y entrent. Une déclaration reçue après la fermeture du service, après la validation de la remise, ou rejouée
+ * sous un autre chauffeur n'a aucune règle propre (question 79 du contrat, à décider).
+ *
+ * <p>Pas encore : annulation du paiement mobile {@code PENDING} par un encaissement en espèces (L1-PAY-02 : aucun
+ * paiement mobile n'est encore créé ; la déclaration par le QR fixe, elle, l'annule déjà), paiement Wave en ligne,
+ * webhooks, remboursements, reçus.
  *
  * <p>L1-PAY-01, ADR 0063 (décision 18) : les lectures du motif d'écart hors de la vue de caisse ({@code getPayment},
  * {@code listRidePayments}, {@code lastPayment} de {@code listUnpaidRides}) par le gestionnaire de flotte ou
