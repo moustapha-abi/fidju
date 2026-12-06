@@ -22,7 +22,7 @@ void main() {
     offer: DispatchOffer.tryParse(
       offerJson(
         extra: <String, Object?>{
-          if (id != null) 'id': id,
+          'id': ?id,
           'expiresAt': demoNow.add(const Duration(minutes: 5)).toIso8601String(),
         },
       ),
