@@ -481,7 +481,7 @@ Critères d'acceptation
 - Module : ride
 - Agents : mobile, backend
 - Priorité : P0
-- Validation humaine : non
+- Validation humaine : oui (déclaration d'un paiement Wave par le chauffeur, ADR 0081 : la règle de la section « Points de contrôle humains » de `CLAUDE.md` classe tout paiement en `validation-humaine`)
 
 En tant que chauffeur, je veux démarrer en un geste une course pour un passager qui m'arrête dans la rue afin qu'elle soit tracée et encaissée.
 
@@ -489,6 +489,18 @@ Critères d'acceptation
 - Un bouton unique sur la tablette crée une course au statut `EN_COURSE`, origine « hélée », départ à la position actuelle.
 - Le prix annoncé est le tarif unique en vigueur à la création de la course ; la destination est saisie pendant ou à la fin de la course, sans effet sur le prix.
 - La course apparaît en direct au back-office.
+- Paiement Wave par le QR fixe du marchand (ADR 0081, décision 1, qui complète l'ADR 0035, point 4) : étant donné une course hélée terminée dont le passager veut payer par Wave, quand il scanne le code QR Wave du compte marchand de Kanuuren et que le chauffeur voit le paiement à l'écran du passager, alors le chauffeur déclare « payé par Wave » sur la tablette ; la course passe à `PAYEE`, mode Wave, sur cette déclaration. Wave ne confirme pas ce paiement au cœur : ni notification ni signature pour ce mode.
+- Étant donné une déclaration « payé par Wave » d'une course hélée, alors elle est journalisée (chauffeur auteur, véhicule, heure de la déclaration sur la tablette, heure de réception au serveur (toujours enregistrée ; elle diffère de l'heure de la tablette en cas de rejeu après coupure), montant, course, identifiant client unique) et apparaît au back-office pour le rapprochement avec le relevé Wave (L1-PAY-02).
+- Étant donné une déclaration « payé par Wave », alors elle n'est acceptée que du chauffeur affecté à la course (rôle `DRIVER`, sa propre course) ; test d'API par rôle, tous les autres rôles sont refusés tant que la question des rôles n'est pas tranchée (ADR 0081, question 13).
+- Étant donné une tablette sans réseau, quand le chauffeur déclare « payé par Wave », alors la déclaration est mise en file et rejouée au retour du réseau, sans doublon grâce à son identifiant client unique.
+- Paiement d'une course hélée en deux parts, Wave et espèces : voir L1-PAY-01 (ADR 0081, décision 2).
+
+Questions ouvertes
+- Ce que le chauffeur doit voir à l'écran du passager avant de déclarer (montant, heure, nom du marchand, référence), et saisie ou non d'une référence de transaction (ADR 0081, question 2).
+- Correction d'une déclaration « payé par Wave » faite par erreur : possible ou non, jusqu'à quand, avec quelle trace (ADR 0081, question 10).
+- Rôles autorisés à déclarer « payé par Wave » : seul le chauffeur de la course pendant son service, déclaration rejouée après la fermeture du service, opérateur ou administrateur si la tablette est en panne (ADR 0081, question 13).
+- Reçu d'une course hélée sans compte passager (voir L1-PAY-04).
+- Numéro, nom affiché et code QR du compte marchand : dépendent du compte Wave de Kanuuren (#12, action humaine en cours ; ADR 0081, question 12).
 
 ## Dispatch et cycle de course
 
@@ -606,8 +618,15 @@ Critères d'acceptation
 - Étant donné une tablette sans réseau, quand le chauffeur confirme l'encaissement, alors il est mis en file et rejoué au retour du réseau, sans doublon grâce à son identifiant client unique.
 - Lecture du motif d'écart hors de la vue de caisse (réserve R1 de la conformité, ADR 0063, décision 18) : étant donné un gestionnaire de flotte ou un administrateur qui lit un motif d'écart ailleurs que dans les encaissements d'une remise (`getPayment`, `listRidePayments`, `lastPayment` de `listUnpaidRides`, ouvertes au gestionnaire de flotte et à l'administrateur ; `getRide` ne rend pas le motif d'écart), alors une trace d'accès est enregistrée comme pour la vue de caisse : identifiants seuls (qui, quelle course ou remise, quand), jamais le motif ; une ligne par lecture réussie ; lecture refusée en 5xx si la trace ne peut pas s'écrire ; conservation 3 mois, puis purge (ADR 0046 et 0048). Test automatique de chacune de ces trois routes. Le chauffeur auteur qui lit son propre motif n'est pas tracé. Une réponse de liste est tracée par une ligne si elle rend au moins un motif non nul, avec les identifiants des paiements concernés (grain à confirmer par l'architecte).
 
+Paiement en deux parts, Wave et espèces (ADR 0081, décisions 2 à 4, toutes les courses : app, opérateur, hélées)
+- Étant donné une course `TERMINEE` dont le passager veut payer une part en Wave et le solde en espèces, quand le chauffeur saisit la part Wave, que le passager la paie par Wave, puis que le chauffeur encaisse le solde en espèces, alors la course a deux paiements réussis (la part Wave, puis le solde en espèces). Le passage à `PAYEE`, notamment avec un solde en espèces inférieur au solde dû et un motif, est la question 14 de l'ADR 0081 : à trancher.
+- Étant donné une course avec un paiement Wave réussi pour une part, quand le chauffeur appuie sur « Encaisser en espèces », alors la tablette propose le solde (montant dû moins les parts déjà payées) ; l'écart et son motif (premier critère) s'apprécient sur le total des paiements de la course. Un paiement réussi pour une part n'est pas un double paiement (`PAYMENT_ALREADY_COMPLETED` ne s'applique qu'à une course `PAYEE`) ; le contrat est à adapter par l'architecte.
+- Étant donné une course payée en deux parts, alors seule la part espèces compte dans le montant attendu de la remise de caisse (L1-DRV-02). La part Wave n'y entre pas.
+- Étant donné une tablette sans réseau, quand le chauffeur confirme le solde en espèces ou la part Wave, alors l'opération est mise en file et rejouée sans doublon, comme pour un encaissement en espèces seul.
+
 Questions ouvertes
-- Trop-perçu en espèces (montant encaissé supérieur au montant dû) : accepté ou refusé, et affichage sur la tablette et sur le reçu (ADR 0023). À trancher par le product owner.
+- Trop-perçu en espèces (montant encaissé supérieur au montant dû) : accepté ou refusé, et affichage sur la tablette et sur le reçu (ADR 0023). À trancher par le product owner. Avec le paiement en deux parts, la question porte sur la somme des paiements de la course (ADR 0081, question 6).
+- Paiement en deux parts (ADR 0081, questions 1, 3 et 5) : moment de la saisie de la part Wave par le chauffeur ; solde en espèces inférieur au solde dû avec motif (question 14) ; bornes de la part Wave (question 15) ; solde en espèces avant la confirmation d'une part Wave en ligne (question 16) ; ce qui se passe si le passager ne paie pas la part Wave déclarée ; sort de la course si la part Wave déclarée n'apparaît pas au relevé Wave ; part Wave d'une course de l'app payée par le paiement en ligne puis solde en espèces (qui fixe le montant de la session Wave). À trancher par le product owner.
 
 ### L1-PAY-02 — Paiement Wave après la course
 
@@ -633,10 +652,20 @@ Critères d'acceptation
 - Le délai d'attente du paiement est un paramètre d'administration ; aucune valeur n'est fixée dans le code.
 - Le paiement se fait en environnement de test Wave jusqu'à validation humaine du passage en production.
 - Aucune donnée de compte Wave n'est stockée ; seule la référence de transaction.
+- Paiement d'une part en Wave (ADR 0081, décision 2 ; toutes les courses) : étant donné une course dont le passager paie une part en Wave et le solde en espèces (L1-PAY-01), quand la part Wave est payée, alors elle est enregistrée comme un paiement de la course ; la course reste `TERMINEE` tant que le solde en espèces n'est pas encaissé (règle de passage à `PAYEE` avec un solde inférieur au solde dû : question 14 de l'ADR 0081). La vérification du montant par la notification serveur porte sur la part Wave attendue, non sur le montant dû entier ; le contrat est à adapter par l'architecte.
+- Rapprochement des déclarations « payé par Wave » (ADR 0081, décision 1 ; course hélée, L1-RID-03) : le back-office liste les courses payées par déclaration du chauffeur (date, véhicule, chauffeur, montant, course) pour les comparer au relevé Wave du compte marchand ; la liste distingue une déclaration d'un paiement confirmé par Wave. Les courses payées en deux parts y figurent pour leur part Wave. Test d'API par rôle ; les rôles autorisés sont à fixer (voir questions ouvertes).
+- Une course hélée passe à `PAYEE` sur la déclaration du chauffeur, sans attendre de confirmation de Wave ; le sort d'une déclaration absente du relevé est la question 3 de l'ADR 0081. Risques connus : voir l'ADR 0081, « Risques relevés ».
+- « Courses non payées » : une course dont seule la part Wave est payée reste `TERMINEE` et y figure, avec le montant déjà payé.
 
 Questions ouvertes
 - Délai d'attente du paiement Wave avant repli en espèces : valeur à fixer par le product owner.
-- Courses hélées : tranché le 31 octobre 2026 (ADR 0035), espèces et Wave dès le lot 1. Le moyen par lequel un passager sans course dans l'app paie par Wave est à définir dans le contrat par l'architecte.
+- Courses hélées : tranché le 31 octobre 2026 (ADR 0035), espèces et Wave dès le lot 1 ; moyen tranché le 6 décembre 2026 (ADR 0081, décision 1) : le QR fixe du marchand, avec déclaration du chauffeur (L1-RID-03). Le paiement Wave en ligne de cette story reste celui des courses de l'app.
+- QR fixe aussi pour les courses de l'app et de l'opérateur, ou seulement pour les courses hélées (ADR 0081, question 4). Le titulaire a répondu pour la course hélée seulement.
+- Rapprochement avec le relevé Wave (ADR 0081, question 3) : qui le fait, à quelle fréquence, et ce que devient une course dont la part Wave déclarée n'apparaît pas au relevé.
+- Lien avec la question du double paiement notée dans #268 : un paiement Wave après un encaissement en espèces est-il un double paiement ou une part d'un paiement en deux parts (ADR 0081, question 8) ? Le critère « course déjà payée en espèces » ci-dessus vaut pour une course `PAYEE`.
+- Fin de service avec une part Wave en ligne en attente (ADR 0061, décision 6, ADR 0081, question 11) : même règle ou non.
+- Rôles qui voient la liste de rapprochement des déclarations « payé par Wave » : à fixer par le product owner.
+- Autres questions de l'ADR 0081 qui touchent cette story : données du payeur au rapprochement (question 17), durée de conservation de la trace et du résultat du rapprochement (18, lien #322), contrôle de l'autocollant QR (19), rapprochement automatique si l'API marchande le permet (20, L0-H3, #12), course de l'app payée en partie qui reste `TERMINEE` et bloque une nouvelle commande (21, ADR 0071 décision 1, ADR 0075 décision 3), rapprochement comme condition de mise en service du mode (22), imputation d'un manque au chauffeur salarié, avis d'un juriste avant toute retenue (23).
 - Courses saisies par l'opérateur : paiement Wave possible ou espèces seulement. Proposition : espèces seulement au lot 1. À confirmer.
 - Passager sans réseau à l'arrivée : peut-il payer plus tard depuis « Mes courses », ou le repli en espèces est-il systématique.
 - Annulation de la demande de paiement Wave quand le chauffeur encaisse en espèces : possible ou non selon l'API marchande Wave (L0-H3).
@@ -685,12 +714,14 @@ Critères d'acceptation
 - Étant donné une course remboursée (L1-PAY-03), alors le reçu indique le remboursement (date, montant).
 - Étant donné un paiement en espèces dont le montant payé diffère du montant dû, alors le reçu ajoute une ligne « Montant dû ». Aucun libellé n'y suggère un solde à payer, et le motif de l'écart n'est pas montré au passager. Sans écart, le reçu n'a pas de ligne « Montant dû » (ADR 0023).
 - Le reçu ne contient aucune donnée de compte Wave ; seule la référence de transaction.
+- Étant donné une course payée en deux parts, Wave et espèces (ADR 0081, décisions 2 et 5), alors le reçu présente les deux parts : lecture de l'équipe (une ligne par part avec son mode et le montant payé au total), à confirmer par le titulaire (ADR 0081, question 7). Aucun libellé ne suggère un solde à payer (ADR 0023). Une part Wave déclarée par le chauffeur (QR fixe, L1-RID-03) n'a pas de référence de transaction de Wave : le reçu n'en affiche pas.
 - Étant donné une app sans réseau, quand le passager demande le reçu par SMS, alors la demande est mise en file et envoyée au retour du réseau, sans doublon ; un reçu déjà chargé reste consultable.
 - Le faux fournisseur n'existe qu'en développement ; en recette, les SMS passent par le fournisseur réel, limités à la liste fermée de numéros de test (ADR 0062, point 4).
 
 Questions ouvertes
 - Mentions obligatoires du reçu (raison sociale, NINEA de l'exploitant) et numérotation des reçus : à fixer avec le client.
-- Course hélée sans compte passager : reçu par SMS sur un numéro saisi par le chauffeur, ou pas de reçu.
+- Course hélée sans compte passager : reçu par SMS sur un numéro saisi par le chauffeur, ou pas de reçu. Question rouverte par le paiement par QR fixe (ADR 0081, question 7) : le passager qui a payé par Wave n'a aucune preuve de Wave du côté de Kanuuren.
+- Présentation exacte du reçu à deux parts (ordre des lignes, libellés) : à fixer avec l'agent `design` après le contrat.
 - Limite de renvois du reçu par SMS pour une même course.
 
 ## Chauffeurs et caisse
@@ -707,6 +738,8 @@ En tant que gestionnaire, je veux valider la remise des espèces en fin de servi
 Critères d'acceptation
 - Étant donné un service qui se ferme (L1-DRV-01), alors le système crée automatiquement sa remise de caisse, à valider ; ni le chauffeur ni le gestionnaire ne créent une remise à la main.
 - Le montant attendu est la somme des courses du service payées en espèces, chacune à son prix annoncé moins la réduction éventuelle (L1-PRC-02). Les courses terminées et non payées n'y entrent pas ; elles restent dans « Courses non payées » (L1-PAY-02).
+- Course payée en deux parts, Wave et espèces (ADR 0081, décision 4) : seule la part espèces entre dans le montant attendu ; la part Wave, qu'elle soit payée en ligne ou déclarée par le chauffeur (QR fixe, L1-RID-03), n'y entre pas. Étant donné une course de 500 FCFA payée 200 FCFA en Wave et 300 FCFA en espèces, alors la remise attend 300 FCFA pour cette course. Test automatique du cas. La remise liste les courses du service payées en espèces, y compris en partie, avec la part espèces de chacune.
+- Une course payée entièrement en Wave, en ligne ou par déclaration du chauffeur, n'entre pas dans la remise.
 - Étant donné une remise à valider, quand le gestionnaire l'ouvre, alors il voit le service, le chauffeur, le véhicule, les courses payées en espèces, le montant attendu et les écarts déclarés à l'encaissement avec leur motif (L1-PAY-01).
 - Étant donné une remise à valider, quand le gestionnaire saisit le montant remis en FCFA entiers, alors l'écart (montant remis moins montant attendu) est calculé ; un écart non nul exige un commentaire avant validation.
 - La validation est journalisée (qui, quand, montant attendu, montant remis, écart, commentaire).
@@ -719,6 +752,7 @@ Critères d'acceptation
 - Extension (ADR 0063, décision 18) : ces règles s'appliquent aussi aux lectures du motif d'écart hors de `listCashHandoverPayments` (voir L1-PAY-01).
 
 Questions ouvertes
+- Remise et part Wave déclarée par le chauffeur (ADR 0081, question 3) : si une part Wave déclarée n'apparaît pas au relevé Wave, le manque est-il porté sur la remise de caisse ou traité à part. Aucune règle n'est fixée ; la remise ne compte que la part espèces.
 - ~~Durée de conservation des corps de réponse mémorisés (`payment_idempotent_requests.response_body`)~~ : levée par l'ADR 0047, point 6 (30 jours, puis suppression).
 - Correction d'une remise après validation : interdite, ou possible par l'administrateur avec journalisation.
 - Remboursement en espèces (L1-PAY-03) d'une course déjà comptée dans une remise validée : effet sur la caisse à préciser.
