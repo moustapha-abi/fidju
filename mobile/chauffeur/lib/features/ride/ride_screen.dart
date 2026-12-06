@@ -35,9 +35,9 @@ import 'widgets/ride_scaffold.dart';
 /// Course `TERMINEE` dont le mode prévu est Wave (L1-PAY-02, partie chauffeur 1) :
 /// « Paiement Wave en attente » avec le montant dû et « Encaisser en espèces » (96 dp,
 /// blanc), puis « Course payée » avec « Je suis disponible » quand le cœur passe la
-/// course à `PAYEE`, ou « Paiement Wave refusé » avec « Encaisser <montant> en
-/// espèces » quand le paiement est refusé, abandonné ou que l'échéance du cœur est
-/// atteinte. Le délai d'attente n'est ni écrit ni affiché : il vient du cœur.
+/// course à `PAYEE`, ou un repli avec « Encaisser `montant` en espèces » :
+/// « Paiement Wave refusé » (`FAILED`), « Paiement Wave abandonné » (`CANCELLED`,
+/// `EXPIRED`) ou « Paiement Wave non reçu » (échéance du cœur atteinte). Le délai d'attente n'est ni écrit ni affiché : il vient du cœur.
 class RideScreen extends ConsumerStatefulWidget {
   const RideScreen({super.key, required this.rideId, this.onAvailable});
 
