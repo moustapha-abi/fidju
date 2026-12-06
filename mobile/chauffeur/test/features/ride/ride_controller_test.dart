@@ -90,13 +90,21 @@ void main() {
       expect(state().failure, RideFailure.unexpected);
     });
 
-    test('course annulée ou déjà en course : l’écran ne la montre pas comme à prendre en charge', () async {
+    test('course annulée : l’écran ne la montre pas comme à prendre en charge ; en course ou terminée : il la suit', () async {
       await openWith(FakeRideGateway(ride: demoRide(status: RideStatus.cancelled)));
       expect(state().phase, RidePhase.closed);
 
       gateway.ride = demoRide(status: RideStatus.inProgress, revision: 4);
       await controller().reload();
-      expect(state().phase, RidePhase.closed);
+      expect(state().phase, RidePhase.ready);
+
+      gateway.ride = demoRide(status: RideStatus.completed, revision: 5);
+      await controller().reload();
+      expect(state().phase, RidePhase.completed);
+
+      gateway.ride = demoRide(status: RideStatus.paid, revision: 6);
+      await controller().reload();
+      expect(state().phase, RidePhase.completed);
     });
 
     test('une lecture arrivée après l’ouverture d’une autre course est ignorée', () async {
@@ -341,13 +349,13 @@ void main() {
   });
 
   group('« Démarrer la course »', () {
-    test('le cœur accepte : la course n’est plus à ces écrans', () async {
+    test('le cœur accepte : la course est « En course »', () async {
       await openWith(FakeRideGateway(ride: demoRide(status: RideStatus.onSite)));
 
       await controller().start();
 
       expect(gateway.performed.single.$2, RideAction.start);
-      expect(state().phase, RidePhase.closed);
+      expect(state().phase, RidePhase.ready);
       expect(state().ride!.status, RideStatus.inProgress);
     });
 
@@ -375,7 +383,7 @@ void main() {
       gateway.emit('k2', RideActionDone(demoRide(status: RideStatus.inProgress, revision: 6)));
       await settle();
 
-      expect(state().phase, RidePhase.closed);
+      expect(state().phase, RidePhase.ready);
       expect(state().ride!.status, RideStatus.inProgress);
     });
 
@@ -441,14 +449,14 @@ void main() {
 
       gateway.emit('k2', RideActionDone(demoRide(status: RideStatus.inProgress, revision: 6)));
       await settle();
-      expect(state().phase, RidePhase.closed);
+      expect(state().phase, RidePhase.ready);
 
       gateway.loadGate = null;
       gateway.ride = demoRide(status: RideStatus.onSite); // révision 3
       gate.complete();
       await reading;
 
-      expect(state().phase, RidePhase.closed);
+      expect(state().phase, RidePhase.ready);
       expect(state().ride!.status, RideStatus.inProgress);
     });
 

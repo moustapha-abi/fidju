@@ -1,3 +1,5 @@
+import '../offer/offer_models.dart' show OfferPaymentMethod;
+
 /// Statut d'une course (`RideStatus` du contrat). Un statut inconnu de cette
 /// version n'est pas deviné : la course est alors illisible.
 enum RideStatus {
@@ -31,12 +33,15 @@ enum RideAction {
 
   /// « Démarrer la course » : `SUR_PLACE` vers `EN_COURSE` (`startRide`).
   start,
+
+  /// « Terminer la course » : `EN_COURSE` vers `TERMINEE` (`completeRide`).
+  complete,
 }
 
 /// Course vue par le chauffeur (`Ride` du contrat, vue `DRIVER`). Ne garde que ce
-/// que les écrans « Vers le passager » et « Sur place » montrent : le contrat
-/// n'y sert pas l'identifiant du compte passager (ADR 0069), et l'app ne le
-/// cherche pas.
+/// que les écrans « Vers le passager », « Sur place », « En course » et « Course
+/// terminée » montrent : le contrat n'y sert pas l'identifiant du compte passager
+/// (ADR 0069), et l'app ne le cherche pas.
 class DriverRide {
   const DriverRide({
     required this.id,
@@ -44,6 +49,9 @@ class DriverRide {
     this.passengerName,
     this.pickupLabel,
     this.pickupEtaSeconds,
+    this.dropoffLabel,
+    this.amountDueXof,
+    this.paymentMethod,
     this.revision,
   });
 
@@ -62,6 +70,18 @@ class DriverRide {
   /// (`pickupEtaSeconds`, de `ACCEPTEE` à `SUR_PLACE`).
   final int? pickupEtaSeconds;
 
+  /// Libellé du lieu d'arrivée (`dropoff.label`) ; `null` si la destination n'est
+  /// pas saisie (course hélée) ou sans libellé.
+  final String? dropoffLabel;
+
+  /// Montant dû en francs CFA entiers, tel que servi par le cœur (`amountDueXof`) ;
+  /// jamais calculé par l'app.
+  final int? amountDueXof;
+
+  /// Mode de paiement prévu (`paymentMethod`) ; `null` s'il est inconnu de cette
+  /// version.
+  final OfferPaymentMethod? paymentMethod;
+
   /// Jeton d'ordre de la course (`revision`).
   final int? revision;
 
@@ -78,6 +98,9 @@ class DriverRide {
       passengerName: _text(_map(json['passenger'])?['displayName']),
       pickupLabel: _text(_map(json['pickup'])?['label']),
       pickupEtaSeconds: _seconds(json['pickupEtaSeconds']),
+      dropoffLabel: _text(_map(json['dropoff'])?['label']),
+      amountDueXof: _amount(json['amountDueXof']),
+      paymentMethod: _method(json['paymentMethod']),
       revision: json['revision'] is int ? json['revision'] as int : null,
     );
   }
@@ -89,6 +112,15 @@ class DriverRide {
     final String trimmed = value.trim();
     return trimmed.isEmpty ? null : trimmed;
   }
+
+  static int? _amount(Object? value) => value is int && value >= 0 ? value : null;
+
+  static OfferPaymentMethod? _method(Object? value) => switch (value) {
+    'CASH' => OfferPaymentMethod.cash,
+    'WAVE' => OfferPaymentMethod.wave,
+    'ORANGE_MONEY' => OfferPaymentMethod.orangeMoney,
+    _ => null,
+  };
 
   static int? _seconds(Object? value) => value is int && value >= 0 ? value : null;
 }
@@ -114,6 +146,10 @@ enum RideFailure {
 
   /// `409 RIDE_NOT_ACTIVE` : course close ou pas encore attribuée.
   notActive,
+
+  /// `422 DROPOFF_REQUIRED` : course hélée sans destination, que le cœur refuse de
+  /// terminer.
+  dropoffRequired,
 
   /// Autre refus du cœur (code inconnu de cette version, validation).
   refused,

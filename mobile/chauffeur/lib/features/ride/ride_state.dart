@@ -1,6 +1,7 @@
 import 'ride_models.dart';
 
-/// Écran affiché par le parcours « Vers le passager » et « Sur place ».
+/// Écran affiché par le parcours de la course : « Vers le passager », « Sur place »,
+/// « En course » et « Course terminée ».
 enum RidePhase {
   /// Lecture de la course.
   loading,
@@ -8,7 +9,8 @@ enum RidePhase {
   /// La lecture a échoué ou le cœur l'a refusée : rien n'est affirmé.
   loadFailed,
 
-  /// Course lue, `ACCEPTEE` (« Vers le passager ») ou `SUR_PLACE` (« Sur place »).
+  /// Course lue, `ACCEPTEE` (« Vers le passager »), `SUR_PLACE` (« Sur place ») ou
+  /// `EN_COURSE` (« En course »).
   ready,
 
   /// Envoi de l'action au cœur.
@@ -30,8 +32,12 @@ enum RidePhase {
   /// geste peut être refait.
   expired,
 
-  /// La course n'est plus à l'une des deux étapes de ces écrans (annulée, déjà
-  /// en course, terminée…).
+  /// Le cœur a rendu la course `TERMINEE` (ou `PAYEE`) : « Course terminée ». Le
+  /// montant dû est celui du cœur ; l'encaissement vient ensuite (L1-PAY-01).
+  completed,
+
+  /// La course n'est à aucune des étapes de ces écrans (annulée, pas encore
+  /// attribuée…).
   closed,
 }
 

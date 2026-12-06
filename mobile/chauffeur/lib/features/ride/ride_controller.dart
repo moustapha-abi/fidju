@@ -7,13 +7,15 @@ import 'ride_gateway.dart';
 import 'ride_models.dart';
 import 'ride_state.dart';
 
-/// Parcours de la course acceptée : « Vers le passager » (`ACCEPTEE`) puis « Sur
-/// place » (`SUR_PLACE`).
+/// Parcours de la course acceptée : « Vers le passager » (`ACCEPTEE`), « Sur
+/// place » (`SUR_PLACE`), « En course » (`EN_COURSE`) puis « Course terminée »
+/// (`TERMINEE`).
 ///
 /// Règles :
 /// - le statut affiché est toujours celui que le cœur a rendu : sans réponse du
-///   cœur, « Je suis arrivé » est seulement enregistré sur le téléphone et la
-///   course reste « Vers le passager » (ADR 0014, point 4) ;
+///   cœur, « Je suis arrivé » (comme « Terminer la course ») est seulement
+///   enregistré sur le téléphone et la course garde son statut (ADR 0014,
+///   point 4) ;
 /// - une action en cours, en file ou incertaine n'est jamais renvoyée par un
 ///   second toucher : une seule demande à la fois, une seule clé d'idempotence ;
 /// - le résultat tardif d'une action en file n'est lu que s'il porte la clé de
@@ -42,8 +44,8 @@ class RideController extends Notifier<RideState> {
 
   /// Ouvre le suivi de la course [rideId] et la lit.
   ///
-  /// Une arrivée ou un départ de cette course encore dans la file du téléphone
-  /// (écran recréé, application relancée) est retrouvé AVANT la lecture : son
+  /// Une action (arrivée, départ ou fin de course) de cette course encore dans la file
+  /// du téléphone (écran recréé, application relancée) est retrouvée AVANT la lecture : son
   /// résultat est suivi par sa clé et les boutons ne sont pas réactivés, la
   /// phase passe à « en file » dès que la course est lue au même statut.
   Future<void> open(String rideId) async {
@@ -232,10 +234,14 @@ class RideController extends Notifier<RideState> {
 
   /// Le cœur a rendu la course : l'écran suit son statut.
   void _settle(DriverRide ride) {
-    final bool handled = ride.status == RideStatus.accepted || ride.status == RideStatus.onSite;
+    final RidePhase phase = switch (ride.status) {
+      RideStatus.accepted || RideStatus.onSite || RideStatus.inProgress => RidePhase.ready,
+      RideStatus.completed || RideStatus.paid => RidePhase.completed,
+      _ => RidePhase.closed,
+    };
     state = RideState(
       rideId: state.rideId,
-      phase: handled ? RidePhase.ready : RidePhase.closed,
+      phase: phase,
       ride: ride,
     );
   }
@@ -245,6 +251,10 @@ class RideController extends Notifier<RideState> {
 
   /// « Démarrer la course » (course `SUR_PLACE`).
   Future<void> start() => _perform(RideAction.start, RideStatus.onSite);
+
+  /// « Terminer la course » (course `EN_COURSE`). Le montant dû et le statut
+  /// `TERMINEE` viennent du cœur ; rien n'est calculé ni simulé ici.
+  Future<void> complete() => _perform(RideAction.complete, RideStatus.inProgress);
 
   Future<void> _perform(RideAction action, RideStatus expected) async {
     final DriverRide? ride = state.ride;
@@ -270,6 +280,7 @@ class RideController extends Notifier<RideState> {
   static RideStatus _statusBefore(RideAction action) => switch (action) {
     RideAction.arrive => RideStatus.accepted,
     RideAction.start => RideStatus.onSite,
+    RideAction.complete => RideStatus.inProgress,
   };
 
   void _onQueuedOutcome(RideActionResult result) {
@@ -330,6 +341,6 @@ class RideController extends Notifier<RideState> {
 /// Ordre d'une course reçue par rapport à celle déjà appliquée.
 enum _Order { older, same, newer }
 
-/// État du parcours « Vers le passager » et « Sur place ».
+/// État du parcours de la course (de « Vers le passager » à « Course terminée »).
 final NotifierProvider<RideController, RideState> rideControllerProvider =
     NotifierProvider<RideController, RideState>(RideController.new);

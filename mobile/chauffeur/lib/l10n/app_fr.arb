@@ -584,9 +584,65 @@
   "@rideClosedOtherTitle": {
     "description": "Titre quand la course n’est ni ACCEPTEE ni SUR_PLACE."
   },
-  "rideClosedOtherText": "Cette course n’est plus « Vers le passager » ni « Sur place ». Son suivi n’est pas encore affiché ici.",
+  "rideClosedOtherText": "Cette course n’est à aucune étape suivie sur cet écran (vers le passager, sur place, en course, terminée). Son suivi n’est pas encore affiché ici.",
   "@rideClosedOtherText": {
-    "description": "Texte quand la course lue a un autre statut que ACCEPTEE ou SUR_PLACE."
+    "description": "Texte quand la course lue a un autre statut que ACCEPTEE, SUR_PLACE, EN_COURSE, TERMINEE ou PAYEE."
+  },
+  "rideStatusInProgress": "En course",
+  "@rideStatusInProgress": {
+    "description": "Pastille de statut de la course EN_COURSE (maquette c_encourse)."
+  },
+  "rideStatusCompleted": "Course terminée",
+  "@rideStatusCompleted": {
+    "description": "Pastille de statut de la course TERMINEE ou PAYEE (maquette c_paiement)."
+  },
+  "rideStatusPaid": "Payée",
+  "@rideStatusPaid": {
+    "description": "Pastille verte de statut de la course PAYEE (maquette c_paye)."
+  },
+  "rideDropoffTitle": "Arrivée",
+  "@rideDropoffTitle": {
+    "description": "Petit titre au-dessus du lieu d’arrivée de la course en cours."
+  },
+  "rideDropoffUnknown": "Destination non précisée",
+  "@rideDropoffUnknown": {
+    "description": "Texte quand la course en cours n’a pas de destination saisie (course hélée) ou de libellé."
+  },
+  "rideComplete": "Terminer la course",
+  "@rideComplete": {
+    "description": "Geste clé de la course EN_COURSE (96 dp) : appelle completeRide."
+  },
+  "rideCompleteSending": "Envoi de la fin de course…",
+  "@rideCompleteSending": {
+    "description": "Libellé du bouton pendant l’envoi de la fin de course."
+  },
+  "rideQueuedCompleteTitle": "Fin de course enregistrée sur le téléphone",
+  "@rideQueuedCompleteTitle": {
+    "description": "Fin de course gardée dans la file locale, pas encore acceptée par le cœur."
+  },
+  "rideQueuedCompleteText": "Pas de réseau : la course est toujours « En course ». La fin de course sera envoyée au retour du réseau.",
+  "@rideQueuedCompleteText": {
+    "description": "Dit que la course n’est pas terminée tant que le cœur ne l’a pas acceptée."
+  },
+  "rideUncertainCompleteText": "Impossible de confirmer la fin de course : elle a peut-être été envoyée. Touchez « Actualiser ».",
+  "@rideUncertainCompleteText": {
+    "description": "État incertain après « Terminer la course »."
+  },
+  "rideExpiredCompleteText": "La fin de course enregistrée sur le téléphone n’a pas été prise en compte : la course est toujours « En course ». Touchez « Terminer la course » pour la refaire.",
+  "@rideExpiredCompleteText": {
+    "description": "La fin de course a quitté la file sans résultat ; le geste peut être refait."
+  },
+  "rideFailureDropoffRequired": "Le serveur refuse de terminer cette course : sa destination n’est pas renseignée. Prévenez le gestionnaire de flotte.",
+  "@rideFailureDropoffRequired": {
+    "description": "422 DROPOFF_REQUIRED : course hélée terminée sans destination. Texte à relire par le design (absent du prototype)."
+  },
+  "rideCompletedText": "L’encaissement vient ensuite.",
+  "@rideCompletedText": {
+    "description": "Course TERMINEE : le montant dû est celui du cœur, l’encaissement est une étape suivante. Texte à relire par le design (absent du prototype)."
+  },
+  "ridePaidText": "Cette course est déjà payée : il n’y a rien à encaisser.",
+  "@ridePaidText": {
+    "description": "Course PAYEE (montant dû nul) rendue à la fin de course. Texte à relire par le design (absent du prototype)."
   },
   "offerTitle": "Nouvelle course",
   "@offerTitle": {

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../offer/offer_format.dart';
+import '../offer/offer_models.dart' show OfferPaymentMethod;
 import 'ride_controller.dart';
 import 'ride_format.dart';
 import 'ride_models.dart';
@@ -13,12 +15,14 @@ import 'widgets/offline_strip.dart';
 import 'widgets/ride_button.dart';
 import 'widgets/ride_scaffold.dart';
 
-/// Écrans « Vers le passager » (course `ACCEPTEE`) et « Sur place » (course
-/// `SUR_PLACE`) de l'app chauffeur (L1-RID-04, première partie chauffeur).
+/// Écrans « Vers le passager » (course `ACCEPTEE`), « Sur place » (`SUR_PLACE`),
+/// « En course » (`EN_COURSE`) et « Course terminée » (`TERMINEE`) de l'app chauffeur
+/// (L1-RID-04, parties chauffeur 1 et 2).
 ///
 /// Prend l'identifiant de la course en paramètre : la réception de `RIDE_ASSIGNED`
 /// par le WebSocket, qui le donnera à l'app, vient dans une partie suivante. Ne
-/// fait aucun appel réseau : tout passe par [RideController].
+/// fait aucun appel réseau : tout passe par [RideController]. Ni carte, ni appel
+/// du passager, ni annulation, ni alerte, ni encaissement : parties suivantes.
 class RideScreen extends ConsumerStatefulWidget {
   const RideScreen({super.key, required this.rideId});
 
@@ -87,23 +91,29 @@ class _RideScreenState extends ConsumerState<RideScreen> {
       case RidePhase.sending:
         if (ride == null) return scaffold(body: const SizedBox.shrink());
         final bool sending = state.phase == RidePhase.sending;
-        final bool onSite = ride.status == RideStatus.onSite;
         return scaffold(
           body: _RideBlock(ride: ride, showEta: !state.offline),
           actions: <Widget>[
-            if (onSite)
-              RideButton(
+            switch (ride.status) {
+              RideStatus.inProgress => RideButton(
+                label: sending ? l10n.rideCompleteSending : l10n.rideComplete,
+                icon: Icons.flag_outlined,
+                keyGesture: true,
+                busy: sending,
+                onPressed: sending ? null : controller.complete,
+              ),
+              RideStatus.onSite => RideButton(
                 label: sending ? l10n.rideStartSending : l10n.rideStart,
                 icon: Icons.navigation_outlined,
                 busy: sending,
                 onPressed: sending ? null : controller.start,
-              )
-            else
-              RideButton(
+              ),
+              _ => RideButton(
                 label: sending ? l10n.rideArriveSending : l10n.rideArrive,
                 busy: sending,
                 onPressed: sending ? null : controller.arrive,
               ),
+            },
           ],
         );
       case RidePhase.queued:
@@ -119,8 +129,16 @@ class _RideScreenState extends ConsumerState<RideScreen> {
               const SizedBox(height: FidjuSpacing.xl),
               _Notice(
                 icon: Icons.schedule,
-                title: action == RideAction.start ? l10n.rideQueuedStartTitle : l10n.rideQueuedArriveTitle,
-                text: action == RideAction.start ? l10n.rideQueuedStartText : l10n.rideQueuedArriveText,
+                title: switch (action) {
+                  RideAction.complete => l10n.rideQueuedCompleteTitle,
+                  RideAction.start => l10n.rideQueuedStartTitle,
+                  _ => l10n.rideQueuedArriveTitle,
+                },
+                text: switch (action) {
+                  RideAction.complete => l10n.rideQueuedCompleteText,
+                  RideAction.start => l10n.rideQueuedStartText,
+                  _ => l10n.rideQueuedArriveText,
+                },
                 // Une lecture qui a échoué pendant l'attente n'est qu'une indication :
                 // l'attente, elle, reste affichée. Sa référence de support n'est
                 // montrée qu'avec son libellé.
@@ -137,14 +155,17 @@ class _RideScreenState extends ConsumerState<RideScreen> {
           body: _Notice(
             icon: Icons.help_outline,
             title: l10n.rideUncertainTitle,
-            text: action == RideAction.start ? l10n.rideUncertainStartText : l10n.rideUncertainArriveText,
+            text: switch (action) {
+              RideAction.complete => l10n.rideUncertainCompleteText,
+              RideAction.start => l10n.rideUncertainStartText,
+              _ => l10n.rideUncertainArriveText,
+            },
           ),
           // « Actualiser » relit la course ; pas de nouvel envoi, qui aurait une autre clé.
           actions: <Widget>[refresh],
         );
       case RidePhase.expired:
         if (ride == null) return scaffold(body: const SizedBox.shrink());
-        final bool expiredStart = action == RideAction.start;
         return scaffold(
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -154,20 +175,30 @@ class _RideScreenState extends ConsumerState<RideScreen> {
               _Notice(
                 icon: Icons.error_outline,
                 title: l10n.rideExpiredTitle,
-                text: expiredStart ? l10n.rideExpiredStartText : l10n.rideExpiredArriveText,
+                text: switch (action) {
+                  RideAction.complete => l10n.rideExpiredCompleteText,
+                  RideAction.start => l10n.rideExpiredStartText,
+                  _ => l10n.rideExpiredArriveText,
+                },
               ),
             ],
           ),
           // Le geste est de nouveau possible : une nouvelle action, une nouvelle clé.
           actions: <Widget>[
-            if (ride.status == RideStatus.onSite)
-              RideButton(
+            switch (ride.status) {
+              RideStatus.inProgress => RideButton(
+                label: l10n.rideComplete,
+                icon: Icons.flag_outlined,
+                keyGesture: true,
+                onPressed: controller.complete,
+              ),
+              RideStatus.onSite => RideButton(
                 label: l10n.rideStart,
                 icon: Icons.navigation_outlined,
                 onPressed: controller.start,
-              )
-            else
-              RideButton(label: l10n.rideArrive, onPressed: controller.arrive),
+              ),
+              _ => RideButton(label: l10n.rideArrive, onPressed: controller.arrive),
+            },
           ],
         );
       case RidePhase.refused:
@@ -180,6 +211,9 @@ class _RideScreenState extends ConsumerState<RideScreen> {
           ),
           actions: <Widget>[refresh],
         );
+      case RidePhase.completed:
+        if (ride == null) return scaffold(body: const SizedBox.shrink());
+        return scaffold(body: _CompletedBlock(ride: ride));
       case RidePhase.closed:
         final bool cancelled = ride?.status == RideStatus.cancelled;
         return scaffold(
@@ -201,6 +235,7 @@ String failureText(AppLocalizations l10n, RideFailure? failure) => switch (failu
   RideFailure.sessionRequired => l10n.rideFailureSessionRequired,
   RideFailure.invalidTransition => l10n.rideFailureInvalidTransition,
   RideFailure.notActive => l10n.rideFailureNotActive,
+  RideFailure.dropoffRequired => l10n.rideFailureDropoffRequired,
   RideFailure.refused => l10n.rideFailureRefused,
   // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ».
   RideFailure.unexpected || null => l10n.rideFailureUnexpected,
@@ -238,16 +273,24 @@ class _RideBlock extends StatelessWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextTheme theme = FidjuTypography.of(context);
     final bool onSite = ride.status == RideStatus.onSite;
+    final bool inProgress = ride.status == RideStatus.inProgress;
     final int? eta = ride.pickupEtaSeconds;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: _StatusPill(label: onSite ? l10n.rideStatusOnSite : l10n.rideStatusToPassenger),
+          child: _StatusPill(
+            label: inProgress
+                ? l10n.rideStatusInProgress
+                : onSite
+                ? l10n.rideStatusOnSite
+                : l10n.rideStatusToPassenger,
+          ),
         ),
         if (showCard) const SizedBox(height: FidjuSpacing.lg),
-        if (showCard)
+        if (showCard && inProgress) ..._inProgressCards(context, ride),
+        if (showCard && !inProgress)
           _DarkCard(
             children: onSite
                 ? <Widget>[
@@ -305,11 +348,176 @@ class _RideBlock extends StatelessWidget {
   }
 }
 
-/// Pastille jaune du statut, avec son point noir (maquette).
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.label});
+/// Cartes de « En course » (maquette `c_encourse`, sans la carte géographique ni la
+/// distance restante, qui viennent avec la navigation) : arrivée, puis montant dû et
+/// mode de paiement.
+List<Widget> _inProgressCards(BuildContext context, DriverRide ride) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final TextTheme theme = FidjuTypography.of(context);
+  return <Widget>[
+    _DarkCard(
+      children: <Widget>[
+        Text(l10n.rideDropoffTitle, style: theme.bodySmall!.copyWith(color: FidjuColors.gray200)),
+        const SizedBox(height: FidjuSpacing.xs),
+        Text(
+          ride.dropoffLabel ?? l10n.rideDropoffUnknown,
+          style: theme.headlineLarge!.copyWith(color: FidjuColors.white),
+        ),
+      ],
+    ),
+    const SizedBox(height: FidjuSpacing.md),
+    _AmountTiles(ride: ride, showAfterRide: true),
+  ];
+}
+
+/// Montant dû (tel que servi par le cœur) et mode de paiement, en deux cartes ; elles
+/// s'empilent quand le texte est agrandi. La légende « après la course » n'est portée
+/// que par l'étape « En course » ([showAfterRide]).
+class _AmountTiles extends StatelessWidget {
+  const _AmountTiles({required this.ride, this.showAfterRide = false});
+
+  final DriverRide ride;
+
+  /// Légende « après la course » sous le mode de paiement (étape « En course » seulement).
+  final bool showAfterRide;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final int? amount = ride.amountDueXof;
+    final String? payment = switch (ride.paymentMethod) {
+      OfferPaymentMethod.wave => l10n.offerPaymentWave,
+      OfferPaymentMethod.orangeMoney => l10n.offerPaymentOrangeMoney,
+      OfferPaymentMethod.cash => l10n.offerPaymentCash,
+      null => null,
+    };
+    if (amount == null && payment == null) return const SizedBox.shrink();
+    final bool stacked = MediaQuery.textScalerOf(context).scale(1) > 1.15;
+    final Widget? amountTile = amount == null
+        ? null
+        : _Tile(label: l10n.offerAmountLabel, value: l10n.offerAmountValue(formatXof(amount)));
+    final Widget? paymentTile = payment == null
+        ? null
+        : _Tile(
+            label: l10n.offerPaymentLabel,
+            value: payment,
+            caption: showAfterRide ? l10n.offerPaymentAfterRide : null,
+          );
+    if (stacked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          ?amountTile,
+          if (amountTile != null && paymentTile != null) const SizedBox(height: FidjuSpacing.md),
+          ?paymentTile,
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (amountTile != null) Expanded(child: amountTile),
+        if (amountTile != null && paymentTile != null) const SizedBox(width: FidjuSpacing.md),
+        if (paymentTile != null) Expanded(child: paymentTile),
+      ],
+    );
+  }
+}
+
+class _Tile extends StatelessWidget {
+  const _Tile({required this.label, required this.value, this.caption});
 
   final String label;
+  final String value;
+  final String? caption;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme theme = FidjuTypography.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: RideOfflineStrip.background,
+        borderRadius: BorderRadius.circular(FidjuRadii.card),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(FidjuSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(label, style: theme.bodyMedium!.copyWith(color: FidjuColors.gray200)),
+            Text(value, style: theme.headlineLarge!.copyWith(color: FidjuColors.white)),
+            if (caption != null)
+              Text(caption!, style: theme.bodyMedium!.copyWith(color: FidjuColors.gray200)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// « Course terminée » : le cœur a accepté la fin de course. Le montant dû est celui
+/// qu'il a servi ; l'encaissement vient ensuite (aucun bouton d'encaissement ici).
+class _CompletedBlock extends StatelessWidget {
+  const _CompletedBlock({required this.ride});
+
+  final DriverRide ride;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final TextTheme theme = FidjuTypography.of(context);
+    final bool paid = ride.status == RideStatus.paid;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: paid
+              ? _StatusPill(label: l10n.rideStatusPaid, paid: true)
+              : _StatusPill(label: l10n.rideStatusCompleted, light: true),
+        ),
+        const SizedBox(height: FidjuSpacing.lg),
+        // Course PAYEE (montant dû nul, ou encaissement déjà fait) : rien à encaisser,
+        // pas de montant à réclamer.
+        if (!paid) ...<Widget>[
+          _AmountTiles(ride: ride),
+          const SizedBox(height: FidjuSpacing.md),
+        ],
+        _DarkCard(
+          children: <Widget>[
+            ExcludeSemantics(
+              child: Icon(
+                paid ? Icons.check_circle_outline : Icons.flag_outlined,
+                size: 36,
+                color: FidjuColors.yellow,
+              ),
+            ),
+            const SizedBox(height: FidjuSpacing.sm),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                paid ? l10n.ridePaidText : l10n.rideCompletedText,
+                style: theme.bodyLarge!.copyWith(color: FidjuColors.white),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Pastille du statut (jaune, blanche ou verte « Payée »), avec son point (maquette).
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.label, this.light = false, this.paid = false});
+
+  final String label;
+
+  /// Pastille verte « Payée » (charte, paiement et encaissement).
+  final bool paid;
+
+  /// Pastille blanche de « Course terminée » (charte, paiement et encaissement).
+  final bool light;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -317,7 +525,11 @@ class _StatusPill extends StatelessWidget {
     container: true,
     child: DecoratedBox(
       decoration: BoxDecoration(
-        color: FidjuColors.yellow,
+        color: paid
+            ? FidjuColors.green
+            : light
+            ? FidjuColors.white
+            : FidjuColors.yellow,
         borderRadius: BorderRadius.circular(FidjuRadii.dialog * 2),
       ),
       child: Padding(
@@ -325,11 +537,14 @@ class _StatusPill extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const ExcludeSemantics(
+            ExcludeSemantics(
               child: SizedBox.square(
                 dimension: 12,
                 child: DecoratedBox(
-                  decoration: BoxDecoration(color: FidjuColors.black, shape: BoxShape.circle),
+                  decoration: BoxDecoration(
+                    color: paid ? FidjuColors.white : FidjuColors.black,
+                    shape: BoxShape.circle,
+                  ),
                 ),
               ),
             ),
@@ -337,7 +552,7 @@ class _StatusPill extends StatelessWidget {
             Flexible(
               child: Text(
                 label,
-                style: FidjuTypography.of(context).labelLarge!.copyWith(color: FidjuColors.black),
+                style: FidjuTypography.of(context).labelLarge!.copyWith(color: paid ? FidjuColors.white : FidjuColors.black),
               ),
             ),
           ],

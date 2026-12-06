@@ -68,7 +68,7 @@ abstract interface class RideGateway {
     required DateTime occurredAt,
   });
 
-  /// Action « Je suis arrivé » ou « Démarrer la course » de la course [rideId]
+  /// Action « Je suis arrivé », « Démarrer la course » ou « Terminer la course » de la course [rideId]
   /// encore en attente dans la file du téléphone, `null` s'il n'y en a pas (ou
   /// sans session). Ne regarde que les chemins de CETTE course.
   Future<PendingRideAction?> pendingAction(String rideId);
@@ -144,6 +144,8 @@ RideFailure rideFailureFromProblem(ApiProblem problem) {
       return RideFailure.invalidTransition;
     case 'RIDE_NOT_ACTIVE':
       return RideFailure.notActive;
+    case 'DROPOFF_REQUIRED':
+      return RideFailure.dropoffRequired;
     case 'RESOURCE_NOT_FOUND':
       return RideFailure.notFound;
     case 'FORBIDDEN':
@@ -162,8 +164,8 @@ RideFailure rideFailureFromProblem(ApiProblem problem) {
   };
 }
 
-/// Cycle de vie de la course d'après le contrat : `getRide`, `markRideArrived` et
-/// `startRide` (`docs/api/openapi.yaml`).
+/// Cycle de vie de la course d'après le contrat : `getRide`, `markRideArrived`,
+/// `startRide` et `completeRide` (`docs/api/openapi.yaml`).
 class ApiRideGateway implements RideGateway {
   const ApiRideGateway(this._transport);
 
@@ -176,6 +178,7 @@ class ApiRideGateway implements RideGateway {
   static ApiOperation operationFor(RideAction action) => switch (action) {
     RideAction.arrive => ApiOperation.markRideArrived,
     RideAction.start => ApiOperation.startRide,
+    RideAction.complete => ApiOperation.completeRide,
   };
 
   @override
