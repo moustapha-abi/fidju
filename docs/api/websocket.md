@@ -319,6 +319,9 @@ Le mode choisi à la commande n'est qu'une intention : aucun message de paiement
 | Délai dépassé sans succès | `PAYMENT_TIMEOUT` | « Payez en espèces au chauffeur » | Invitation à encaisser en espèces |
 | Succès Wave (notification du fournisseur) | `PAYMENT_STATUS_CHANGED` (`SUCCEEDED`), `PAYMENT_RECEIVED`, puis `RIDE_STATUS_CHANGED` vers `PAYEE`, tous trois à la même révision de course | « Paiement reçu », accès au reçu | « Paiement reçu » |
 | Encaissement en espèces par le chauffeur | `PAYMENT_STATUS_CHANGED` (`CANCELLED`) du paiement Wave encore `PENDING`, s'il y en a un, puis `PAYMENT_RECEIVED` (paiement en espèces) et `RIDE_STATUS_CHANGED` vers `PAYEE`, tous à la même révision de course | « Paiement reçu », accès au reçu | « Paiement reçu » |
+| Course hélée : déclaration « payé par Wave » par le QR fixe du marchand (`declareWaveQrPayment`, contrat 3.21.0) | `PAYMENT_RECEIVED` (paiement `WAVE`, `channel` à `MERCHANT_QR_DECLARATION`) et `RIDE_STATUS_CHANGED` vers `PAYEE`, à la même révision de course | Sans objet (course hélée, sans compte passager) | « Paiement reçu » |
+
+**Déclaration Wave par le QR fixe du marchand** (ADR 0081, décision 1 ; contrat 3.21.0). Comme un encaissement en espèces, la déclaration crée un paiement directement `SUCCEEDED`, en révision 1, sans passage par `PENDING` : elle n'émet jamais `PAYMENT_STATUS_CHANGED` pour elle-même, et aucun message ne vient de Wave (ni notification serveur, ni confirmation). Seuls `PAYMENT_RECEIVED` et `RIDE_STATUS_CHANGED` vers `PAYEE` sont émis, à la même révision de course (règle « Une écriture, une révision » ci-dessous). `data.payment` porte `method` à `WAVE`, `channel` à `MERCHANT_QR_DECLARATION`, `recordedBy` (le chauffeur), `vehicle` et `declaredAt` (heure de la déclaration sur la tablette) ; `providerReference` vaut `null`. Sur `/topic/fleet/rides` (section 3.2), le `RIDE_STATUS_CHANGED` vers `PAYEE` fait sortir la course de la liste « Courses non payées », comme pour tout paiement réussi ; aucun type de message n'est ajouté. Une déclaration rejouée depuis la file locale avec sa clé d'origine ne crée pas de second paiement et n'émet aucun nouveau message.
 
 **`PAYMENT_STATUS_CHANGED` et espèces** (contrat 3.19.2). `PAYMENT_STATUS_CHANGED` est émis à la création d'une tentative de paiement mobile (`PENDING`) et à chaque changement de statut d'un paiement existant, et seulement dans ces cas. Un encaissement en espèces n'en émet jamais pour lui-même : il crée un paiement directement `SUCCEEDED`, en révision 1, sans changement de statut (`recordCashPayment` ; ADR 0009 ; cœur : `StoredPayment.cash`), et son état n'est publié que par `PAYMENT_RECEIVED`. D'où, selon le cas :
 
@@ -389,6 +392,7 @@ Type `PAYMENT_RECEIVED` :
       "id": "0192b6f6-cccc-7000-8000-00000000000c",
       "rideId": "0192b6f0-7777-7000-8000-000000000007",
       "method": "CASH",
+      "channel": "CASH_COLLECTION",
       "status": "SUCCEEDED",
       "revision": 1,
       "amountXof": 500,
@@ -428,6 +432,7 @@ Type `PAYMENT_STATUS_CHANGED` :
       "id": "0192b6f5-8888-7000-8000-000000000008",
       "rideId": "0192b6f0-7777-7000-8000-000000000007",
       "method": "WAVE",
+      "channel": "ONLINE_CHECKOUT",
       "status": "FAILED",
       "revision": 2,
       "amountXof": 500,
@@ -467,6 +472,7 @@ Exemple, pour une autre course payée en espèces pendant que le paiement Wave �
       "id": "0192b6f7-eeee-7000-8000-00000000000e",
       "rideId": "0192b6f7-dddd-7000-8000-00000000000d",
       "method": "WAVE",
+      "channel": "ONLINE_CHECKOUT",
       "status": "SUCCEEDED",
       "revision": 3,
       "amountXof": 500,
