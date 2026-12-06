@@ -149,8 +149,23 @@ class PositionRulesTests {
                 .isEqualTo(RejectionReason.INVALID_POINT);
         assertThat(reason(new SubmittedPoint(0, at, LAT, null, PositionSource.TABLET, null, null, null)))
                 .isEqualTo(RejectionReason.INVALID_POINT);
-        assertThat(reason(new SubmittedPoint(0, at, LAT, LNG, null, null, null, null)))
+    }
+
+    @Test
+    void aPointWithoutSourceIsATabletPoint() {
+        SubmittedPoint withoutSource = new SubmittedPoint(0, START.plusSeconds(1), LAT, LNG, null, null, null, null);
+        assertThat(PositionRules.isWellFormed(withoutSource)).isTrue();
+        assertThat(PositionRules.rejection(withoutSource, ASSOCIATED, CLOSED, NOW)).isNull();
+        assertThat(withoutSource.effectiveSource()).isEqualTo(PositionSource.TABLET);
+        // Les autres contrôles s'appliquent comme pour un point TABLET.
+        assertThat(PositionRules.rejection(
+                        new SubmittedPoint(0, START.plusSeconds(1), 91.0, LNG, null, null, null, null),
+                        ASSOCIATED, CLOSED, NOW))
                 .isEqualTo(RejectionReason.INVALID_POINT);
+        assertThat(PositionRules.rejection(
+                        new SubmittedPoint(0, NOW.plusSeconds(1), LAT, LNG, null, null, null, null),
+                        ASSOCIATED, CLOSED, NOW))
+                .isEqualTo(RejectionReason.TIMESTAMP_IN_FUTURE);
     }
 
     @Test
@@ -239,6 +254,9 @@ class PositionRulesTests {
 
         assertThat(batch(shift, new SubmittedPoint(0, START, 12.0, 3.0, PositionSource.TABLET, 1.0, null, null))
                         .fingerprint())
+                .isEqualTo(reference.fingerprint());
+        // Source absente = TABLET (contrat) : même empreinte, donc même lot pour l'idempotence.
+        assertThat(batch(shift, new SubmittedPoint(0, START, 12.0, 3.0, null, 1.0, null, null)).fingerprint())
                 .isEqualTo(reference.fingerprint());
         assertThat(List.of(
                         batch(UUID.randomUUID(), base),

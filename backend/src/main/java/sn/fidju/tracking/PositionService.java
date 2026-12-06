@@ -146,7 +146,7 @@ class PositionService {
             } else {
                 accepted.add(new NewPosition(
                         shift.vehicleId(),
-                        point.source(),
+                        point.effectiveSource(),
                         point.recordedAt(),
                         now,
                         point.lat(),

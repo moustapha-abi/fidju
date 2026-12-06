@@ -15,9 +15,11 @@ import sn.fidju.shared.GeoPoint;
  * <p>Contrôle d'un point, dans cet ordre ; le premier motif trouvé est renvoyé :
  *
  * <ol>
- *   <li>{@code INVALID_POINT} : heure de mesure, point ou source absents ; latitude hors de -90 à 90 ou longitude hors de
+ *   <li>{@code INVALID_POINT} : heure de mesure ou point absents ; latitude hors de -90 à 90 ou longitude hors de
  *       -180 à 180 ; vitesse ou précision négatives ; cap hors de [0, 360[ ; nombre non fini ;
- *   <li>{@code SOURCE_NOT_ALLOWED} : source autre que {@code TABLET} ;
+ *   <li>{@code SOURCE_NOT_ALLOWED} : source présente et autre que {@code TABLET}. Une source absente n'est pas un motif
+ *       de rejet : le contrat la rend facultative et la déduit de l'appelant, toujours {@code TABLET} sur
+ *       {@code submitPositions} (voir {@link SubmittedPoint#effectiveSource()}) ;
  *   <li>{@code TIMESTAMP_IN_FUTURE} : heure de mesure postérieure à l'heure du serveur, sans tolérance (aucune n'est
  *       fixée par le contrat) ;
  *   <li>{@code BEFORE_TABLET_ASSOCIATION} : heure de mesure antérieure à l'association en cours de la tablette appelante
@@ -60,7 +62,7 @@ final class PositionRules {
         if (!isWellFormed(point)) {
             return RejectionReason.INVALID_POINT;
         }
-        if (point.source() != PositionSource.TABLET) {
+        if (point.effectiveSource() != PositionSource.TABLET) {
             return RejectionReason.SOURCE_NOT_ALLOWED;
         }
         if (point.recordedAt().isAfter(now)) {
@@ -77,7 +79,7 @@ final class PositionRules {
 
     /** Champs obligatoires présents et valeurs dans les bornes du schéma {@code PositionPoint}. */
     static boolean isWellFormed(SubmittedPoint point) {
-        if (point.recordedAt() == null || point.source() == null || point.lat() == null || point.lng() == null) {
+        if (point.recordedAt() == null || point.lat() == null || point.lng() == null) {
             return false;
         }
         if (!GeoPoint.isLatitude(point.lat()) || !GeoPoint.isLongitude(point.lng())) {
