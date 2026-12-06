@@ -2,6 +2,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 
 import '../destination/landmark.dart';
 import '../price/price_providers.dart';
+import '../tracking/tracked_ride.dart';
 import 'order_models.dart';
 
 /// Appel `createPassengerRide` du contrat : commander la course.
@@ -62,11 +63,19 @@ class RideApi {
     }
   }
 
-  /// Statuts d'une course que l'écran de suivi décrit honnêtement : seul son
-  /// premier état, « Recherche d'un chauffeur… », existe. Les autres statuts
-  /// ouverts (`DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) et
-  /// `TERMINEE` ne sont pas repris tant que le suivi ne sait pas les afficher.
-  static const Set<String> resumableStatuses = <String>{'DEMANDEE', 'RECHERCHE'};
+  /// Statuts d'une course ouverte que le suivi sait afficher, donc que l'app
+  /// reprend au lancement : de `DEMANDEE` à `EN_COURSE`, et `TERMINEE` (course
+  /// terminée et pas encore payée, ADR 0009). `PAYEE` et `ANNULEE` sont closes :
+  /// rien à reprendre.
+  static const Set<String> resumableStatuses = <String>{
+    'DEMANDEE',
+    'RECHERCHE',
+    'DISPATCH_OPERATEUR',
+    'ACCEPTEE',
+    'SUR_PLACE',
+    'EN_COURSE',
+    'TERMINEE',
+  };
 
   /// Nombre de courses lues par [findOpenRide]. Une seule course est active par
   /// passager (ADR 0069) et la liste est triée de la plus récente à la plus
@@ -102,6 +111,30 @@ class RideApi {
         }
       }
       return null;
+    } on NetworkUnavailable catch (e) {
+      throw OrderFailure(
+        e.reason == NetworkFailure.unreachable ? OrderFailureKind.offline : OrderFailureKind.failed,
+      );
+    } on ApiProblem catch (e) {
+      throw OrderFailure(_classify(e));
+    } on FormatException {
+      throw const OrderFailure(OrderFailureKind.failed);
+    }
+  }
+
+  /// Appel `getRide` : relit la course du passager pour le suivi. Une course
+  /// anonymisée est rendue sans erreur (départ absent, arrivée `null`). Aucune
+  /// donnée de la course n'est écrite dans une exception.
+  ///
+  /// Ne lève que des [OrderFailure].
+  Future<TrackedRide> getRide(String rideId) async {
+    try {
+      Future<ApiResponse> send() => _client.get(
+        ApiOperation.getRide.path.replaceFirst('{rideId}', Uri.encodeComponent(rideId)),
+      );
+      final SessionRequestRunner? runner = this.runner;
+      final ApiResponse response = runner != null ? await runner.run(send) : await send();
+      return TrackedRide.fromJson(response.json);
     } on NetworkUnavailable catch (e) {
       throw OrderFailure(
         e.reason == NetworkFailure.unreachable ? OrderFailureKind.offline : OrderFailureKind.failed,

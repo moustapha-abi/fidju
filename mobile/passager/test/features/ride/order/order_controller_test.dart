@@ -297,8 +297,21 @@ void main() {
       expect(r.state.failure, OrderFailureKind.rideAlreadyOpen);
     });
 
-    test('409 avec une course TERMINEE ou à un statut que le suivi ne décrit pas : le message reste', () async {
+    test('409 avec une course ouverte à tout statut que le suivi décrit : elle est reprise', () async {
       for (final String status in <String>['TERMINEE', 'DISPATCH_OPERATEUR', 'ACCEPTEE', 'SUR_PLACE', 'EN_COURSE']) {
+        final Rig r = await start();
+        r.backend.rideScript.add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
+        r.backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: status)]));
+
+        await r.controller.order(signedIn: true);
+
+        expect(r.state.phase, OrderPhase.placed, reason: status);
+        expect(r.state.ride!.status, status, reason: status);
+      }
+    });
+
+    test('409 avec une course PAYEE ou ANNULEE seulement : le message reste', () async {
+      for (final String status in <String>['PAYEE', 'ANNULEE']) {
         final Rig r = await start();
         r.backend.rideScript.add(problem(409, code: 'PASSENGER_RIDE_ALREADY_OPEN'));
         r.backend.listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: status)]));
@@ -335,7 +348,6 @@ void main() {
       r.backend.listScript.add(ridePage(<Map<String, Object?>>[
         listedRide(status: 'PAYEE'),
         listedRide(status: 'ANNULEE'),
-        listedRide(status: 'ACCEPTEE'),
       ]));
 
       expect(await r.controller.recoverOpenRide(), isFalse);
