@@ -12,6 +12,8 @@ Décisions du product owner titulaire du 6 décembre 2026 appliquées : montant 
 | `04-fin-delai-ecoule.png`, `04-fin-delai-ecoule-texte-200.png` | Délai de réponse écoulé : Disponible avec le seul message « Délai écoulé. » |
 | `05-fin-plus-disponible.png`, `05-fin-plus-disponible-texte-200.png` | Proposition déjà traitée ou retirée : Disponible avec le seul message « Cette course n'est plus disponible. » |
 
+À 200 % de texte, la zone centrale défile (indice de suite au pied) : les captures `03` à `07` ont une variante `-texte-200-defile.png`, écran défilé jusqu'à « Actualiser » (06, 07) ou jusqu'au bloc vert « Disponible » (03 à 05).
+
 Le message reste affiché la durée de la constante `offerNoticeDuration` (`mobile/chauffeur/lib/features/offer/offer_host.dart`), puis l'écran revient seul à Disponible. Valeur proposée : 6 secondes, à valider par le product owner après avis de l'agent `design`.
 
 Les captures 05 (refusée), 06 (délai écoulé) et 07 (déjà traitée) de `2026-12-06-chauffeur-course-proposee/` montraient un message avec un bouton « Retour » sur l'écran de la course proposée : cet écran n'existe plus, elles sont remplacées par les captures 03 à 05 de ce dossier.

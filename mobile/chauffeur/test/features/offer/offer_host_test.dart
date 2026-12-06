@@ -377,15 +377,73 @@ void main() {
       expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
     });
 
-    testWidgets('texte à 200 % : le message reste lisible, sans débordement', (tester) async {
+    testWidgets('texte à 200 % : le message de fin est entier, rien n\'est coupé', (tester) async {
       await pumpAvailable(tester, textScale: 2.0);
       await tester.tap(button(fr.offerDecline));
       await settle(tester);
 
       expect(find.text(fr.offerOutcomeDeclined), findsOneWidget);
+      // Le bandeau grandit avec son texte : il n'est pas rogné par la zone centrale, qui
+      // défile (le bloc vert est atteignable).
+      await tester.ensureVisible(find.text(fr.serviceAvailableTitle));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(fr.offerOutcomeDeclined));
+      await tester.pumpAndSettle();
+      final Rect notice = tester.getRect(find.byType(OfferOutcomeNotice));
+      final Rect text = tester.getRect(find.text(fr.offerOutcomeDeclined));
+      expect(notice.contains(text.topLeft) && notice.contains(text.bottomRight), isTrue);
       expect(tester.takeException(), isNull);
       await tester.pump(offerNoticeDuration);
       await settle(tester);
+    });
+
+    testWidgets('texte à 200 % : « Actualiser » reste atteignable et touchable après défilement', (tester) async {
+      offers
+        ..current = null
+        ..loadError = const ApiProblem(status: 429, retryAfter: Duration(seconds: 30));
+      final ProviderContainer container = await pumpAvailable(tester, textScale: 2.0);
+
+      expect(find.text(fr.offerLoadFailed), findsOneWidget);
+      expect(find.text(fr.offerNoticeRetryWait), findsOneWidget);
+      await tester.ensureVisible(button(fr.offerRefresh));
+      await tester.pumpAndSettle();
+      final Rect refresh = tester.getRect(button(fr.offerRefresh));
+      expect(refresh.top, greaterThanOrEqualTo(0));
+      expect(refresh.bottom, lessThanOrEqualTo(800));
+      expect(tester.getSize(button(fr.offerRefresh)).height, greaterThanOrEqualTo(48));
+      expect(tester.takeException(), isNull);
+
+      // Délai écoulé : « Actualiser » devient actif et se touche une fois défilé jusqu'à lui.
+      offers
+        ..loadError = null
+        ..current = CurrentOffer(offer: demoOffer());
+      now = demoNow.add(const Duration(seconds: 31));
+      container.read(offerControllerProvider.notifier).tick();
+      await settle(tester);
+      await tester.ensureVisible(button(fr.offerRefresh));
+      await tester.pumpAndSettle();
+      final int reads = offers.loadCount;
+      await tester.tap(button(fr.offerRefresh));
+      await settle(tester);
+      expect(offers.loadCount, reads + 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('la raison d\'attente est alignée sur la colonne de texte, dans la région vive', (tester) async {
+      offers
+        ..current = null
+        ..loadError = const ApiProblem(status: 429, retryAfter: Duration(seconds: 30));
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await pumpAvailable(tester);
+
+      expect(
+        tester.getTopLeft(find.text(fr.offerNoticeRetryWait)).dx,
+        tester.getTopLeft(find.text(fr.offerLoadFailed)).dx,
+      );
+      final SemanticsNode node = tester.getSemantics(find.text(fr.offerNoticeRetryWait));
+      expect(node.label, contains(fr.offerNoticeRetryWait));
+      expect(node.label, contains(fr.offerLoadFailed));
+      handle.dispose();
     });
 
     test('la durée est une constante unique, de quelques secondes', () {

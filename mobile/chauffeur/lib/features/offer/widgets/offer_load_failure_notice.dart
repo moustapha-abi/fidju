@@ -45,6 +45,8 @@ class OfferLoadFailureNotice extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          // Message et raison d'attente dans la même région vive, la raison alignée sur
+          // la colonne de texte après le pictogramme.
           Semantics(
             liveRegion: true,
             container: true,
@@ -60,15 +62,23 @@ class OfferLoadFailureNotice extends StatelessWidget {
                 ),
                 const SizedBox(width: FidjuSpacing.md),
                 Expanded(
-                  child: Text(text, style: theme.bodyLarge!.copyWith(color: FidjuColors.white)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(text, style: theme.bodyLarge!.copyWith(color: FidjuColors.white)),
+                      if (waitText != null) ...<Widget>[
+                        const SizedBox(height: FidjuSpacing.sm),
+                        Text(
+                          waitText!,
+                          style: theme.bodyLarge!.copyWith(color: FidjuColors.gray200),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          if (waitText != null) ...<Widget>[
-            const SizedBox(height: FidjuSpacing.sm),
-            Text(waitText!, style: theme.bodyLarge!.copyWith(color: FidjuColors.gray200)),
-          ],
           const SizedBox(height: FidjuSpacing.md),
           OfferButton(label: refreshLabel, onPressed: onRefresh),
         ],

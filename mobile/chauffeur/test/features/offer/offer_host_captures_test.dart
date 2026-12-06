@@ -131,6 +131,12 @@ void main() {
         expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
         expect(button(fr.offerRefresh), findsOneWidget);
         await shoot(tester, '$name$suffix');
+        // Texte agrandi : la zone centrale défile jusqu'à « Actualiser » (numérotée à la suite).
+        if (scale > 1.0) {
+          await tester.ensureVisible(button(fr.offerRefresh));
+          await tester.pumpAndSettle();
+          await shoot(tester, '$name$suffix-defile');
+        }
       }, skip: !capture);
     }
 
@@ -144,6 +150,12 @@ void main() {
         await endOffer(tester, how);
         expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
         await shoot(tester, '$label$suffix');
+        // Texte agrandi : l'écran défilé jusqu'au bloc vert, sous le message.
+        if (scale > 1.0) {
+          await tester.ensureVisible(find.text(fr.serviceAvailableWaiting));
+          await tester.pumpAndSettle();
+          await shoot(tester, '$label$suffix-defile');
+        }
         // Laisse la minuterie du message finir avant la fin du test.
         await tester.pump(const Duration(seconds: 10));
       }, skip: !capture);

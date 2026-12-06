@@ -59,12 +59,14 @@ class ServiceScreen extends ConsumerWidget {
       List<Widget> actions = const <Widget>[],
       bool dark = false,
       bool offlineBanner = false,
+      bool scrollHint = false,
     }) => ServiceScaffold(
       vehicleTitle: vehicleTitle,
       vehicleSubtitle: vehicleSubtitle,
       body: body,
       actions: actions,
       dark: dark,
+      scrollHint: scrollHint,
       banner: offlineBanner
           ? OfflineStrip(
               message: l10n.serviceOfflineBanner,
@@ -263,6 +265,7 @@ typedef _ScaffoldBuilder =
       List<Widget> actions,
       bool dark,
       bool offlineBanner,
+      bool scrollHint,
     });
 
 Widget _offDuty(
@@ -604,6 +607,9 @@ Widget _available(
   final Shift? shift = state.shift;
   return scaffold(
     dark: true,
+    // Texte agrandi : la zone centrale défile (message de fin, échec de lecture, bloc vert)
+    // et un indice dit qu'il reste du contenu sous le bord.
+    scrollHint: true,
     // Action secondaire : la fermeture est un geste volontaire, jamais le plus proche
     // du pouce (maquette « Disponible »).
     actions: <Widget>[
