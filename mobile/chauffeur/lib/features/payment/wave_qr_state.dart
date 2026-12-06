@@ -32,6 +32,10 @@ enum WaveQrPhase {
 
   /// La course n'est pas déclarable (pas `TERMINEE`, montant dû non servi).
   notDeclarable,
+
+  /// Un encaissement en espèces de cette course est déjà en file sur le téléphone : aucun
+  /// geste de paiement, pour ne pas mettre deux paiements en file.
+  cashQueued,
 }
 
 /// État de la déclaration « payé par Wave » d'une course.
@@ -45,6 +49,7 @@ class WaveQrState {
     this.readFailure,
     this.traceId,
     this.offline = false,
+    this.amountChanged = false,
   });
 
   /// Dernière course lue : son `amountDueXof` est le montant déclaré.
@@ -68,6 +73,10 @@ class WaveQrState {
   /// Vrai quand le dernier échange avec le cœur n'a pas eu de réponse.
   final bool offline;
 
+  /// Vrai quand l'écran prêt revient après un refus 422 (montant dû modifié) : la ligne
+  /// de vérification est gardée.
+  final bool amountChanged;
+
   int? get shownAmountXof => sentAmountXof ?? ride?.amountDueXof;
 
   WaveQrState copyWith({
@@ -83,6 +92,7 @@ class WaveQrState {
     String? traceId,
     bool clearTraceId = false,
     bool? offline,
+    bool? amountChanged,
   }) => WaveQrState(
     ride: ride ?? this.ride,
     phase: phase ?? this.phase,
@@ -92,5 +102,6 @@ class WaveQrState {
     readFailure: clearReadFailure ? null : readFailure ?? this.readFailure,
     traceId: clearFailure || clearTraceId ? null : traceId ?? this.traceId,
     offline: offline ?? this.offline,
+    amountChanged: amountChanged ?? this.amountChanged,
   );
 }

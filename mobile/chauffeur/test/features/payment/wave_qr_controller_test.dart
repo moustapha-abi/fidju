@@ -29,12 +29,13 @@ void main() {
     DriverRide ride, {
     FakeWaveQrGateway? fake,
     FakeRideGateway? fakeRides,
+    FakeCashGateway? cash,
     bool online = true,
   }) async {
     waveQr = fake ?? FakeWaveQrGateway();
     rides = fakeRides ?? FakeRideGateway(ride: ride);
     network = FakeNetworkStatus()..online = online;
-    container = waveQrContainer(waveQr, rides, network: network);
+    container = waveQrContainer(waveQr, rides, network: network, cash: cash);
     await controller().open(ride);
   }
 
@@ -263,6 +264,78 @@ void main() {
       await settle();
 
       expect(state().phase, WaveQrPhase.paid);
+    });
+  });
+
+  group('un seul paiement en file par course', () {
+    test('encaissement espèces déjà en file : aucun geste Wave, rien n’est envoyé', () async {
+      await openWith(completedRide(), cash: FakeCashGateway()..pending = 'c1');
+
+      expect(state().phase, WaveQrPhase.cashQueued);
+      await controller().declare();
+      expect(waveQr.declared, isEmpty);
+    });
+
+    test('« Actualiser » : l’encaissement a quitté la file, le geste revient', () async {
+      final FakeCashGateway cash = FakeCashGateway()..pending = 'c1';
+      await openWith(completedRide(), cash: cash);
+      cash.pending = null;
+
+      await controller().refresh();
+
+      expect(state().phase, WaveQrPhase.ready);
+    });
+
+    test('« Actualiser » : l’encaissement est toujours en file, l’état reste', () async {
+      await openWith(completedRide(), cash: FakeCashGateway()..pending = 'c1');
+
+      await controller().refresh();
+
+      expect(state().phase, WaveQrPhase.cashQueued);
+    });
+
+    test('déclaration Wave déjà en file : son suivi passe avant', () async {
+      await openWith(
+        completedRide(),
+        fake: FakeWaveQrGateway()..pending = 'k1',
+        cash: FakeCashGateway()..pending = 'c1',
+      );
+
+      expect(state().phase, WaveQrPhase.queued);
+    });
+  });
+
+  group('refus ou réponse sans clé', () {
+    test('mise en file sans clé : incertain, pas « Payée · en file »', () async {
+      await openWith(
+        completedRide(),
+        fake: FakeWaveQrGateway()..answer = (String _, int _) => const WaveQrQueued(),
+      );
+
+      await controller().declare();
+
+      expect(state().phase, WaveQrPhase.uncertain);
+    });
+
+    test('422 puis « Actualiser » : prêt avec le nouveau montant, ligne « Montant dû modifié »', () async {
+      await openWith(completedRide(amount: 500), fake: refusing(WaveQrFailure.amountMismatch));
+      await controller().declare();
+      expect(state().phase, WaveQrPhase.refused);
+      expect(state().shownAmountXof, 500);
+      rides.ride = completedRide(amount: 700, revision: 9);
+
+      await controller().refresh();
+
+      expect(state().phase, WaveQrPhase.ready);
+      expect(state().shownAmountXof, 700);
+      expect(state().sentAmountXof, isNull);
+      expect(state().amountChanged, isTrue);
+    });
+
+    test('ouverture ordinaire : pas de ligne « Montant dû modifié »', () async {
+      await openWith(completedRide());
+
+      expect(state().amountChanged, isFalse);
     });
   });
 

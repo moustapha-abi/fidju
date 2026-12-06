@@ -8,6 +8,7 @@ import '../ride/ride_models.dart';
 import 'cash_gateway.dart';
 import 'cash_models.dart';
 import 'cash_state.dart';
+import 'wave_qr_gateway.dart' show waveQrGatewayProvider;
 
 /// Encaissement en espèces d'une course `TERMINEE` (L1-PAY-01, partie chauffeur 1).
 ///
@@ -116,8 +117,28 @@ class CashController extends Notifier<CashState> {
       _watch(key);
       return;
     }
+    // Une déclaration Wave de la course déjà en file : pas de seconde action.
+    if (key == null && _paidElsewhere == null && ride.status == RideStatus.completed) {
+      final bool waveQueued = await _waveQueued(ride.id);
+      if (!_current(generation)) return;
+      // La course vue payée pendant la lecture de la file l'emporte.
+      if (waveQueued && _paidElsewhere == null) {
+        state = CashState(ride: ride, phase: CashPhase.waveQueued);
+        return;
+      }
+    }
     final DriverRide? paid = _paidElsewhere;
     _settle(paid ?? ride);
+  }
+
+  /// Vrai si une déclaration Wave de la course est encore dans la file du téléphone.
+  /// File illisible : faux.
+  Future<bool> _waveQueued(String rideId) async {
+    try {
+      return await ref.read(waveQrGatewayProvider).pendingKey(rideId) != null;
+    } on Object {
+      return false;
+    }
   }
 
   /// L'écran de la course a vu la course `PAYEE` (paiement Wave arrivé) pendant que
@@ -131,7 +152,7 @@ class CashController extends Notifier<CashState> {
     switch (state.phase) {
       case CashPhase.loading:
         _paidElsewhere = paid;
-      case CashPhase.ready || CashPhase.notCollectable:
+      case CashPhase.ready || CashPhase.notCollectable || CashPhase.waveQueued:
         _settle(paid);
       case CashPhase.sending ||
           CashPhase.queued ||
@@ -262,6 +283,13 @@ class CashController extends Notifier<CashState> {
         _watch(key);
       }
     }
+    if (state.phase == CashPhase.waveQueued) {
+      // La déclaration Wave en file a pu partir ou disparaître : si elle n'est plus en
+      // file, le geste de paiement revient (la course relue tranche si elle est payée).
+      final bool waveLeft = !await _waveQueued(ride.id);
+      if (!_current(generation)) return;
+      if (waveLeft && state.phase == CashPhase.waveQueued) _settle(ride);
+    }
     // La file est lue AVANT le cœur : un encaissement déjà parti (donc enregistré)
     // est alors retrouvé par la lecture de la course, et un encaissement disparu sans
     // résultat (refus manqué, purge par âge) n'est jamais confondu avec lui.
@@ -347,7 +375,7 @@ class CashController extends Notifier<CashState> {
       case CashPhase.paid:
         // Un paiement enregistré ne se défait pas sur une lecture.
         state = state.copyWith(offline: false, clearReadFailure: true);
-      case CashPhase.queued || CashPhase.sending:
+      case CashPhase.queued || CashPhase.sending || CashPhase.waveQueued:
         // Rien n'a changé pour l'encaissement en attente : l'attente reste affichée.
         state = state.copyWith(ride: fresh, offline: false, clearReadFailure: true);
       case CashPhase.refused when state.failure == CashFailure.handoverValidated:

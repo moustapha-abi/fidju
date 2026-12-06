@@ -158,6 +158,16 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
                 ],
                 offlineHint: state.offline ? l10n.waveQrOfflineHint : null,
               ),
+              if (state.amountChanged && !sending) ...<Widget>[
+                const SizedBox(height: FidjuSpacing.md),
+                Text(
+                  l10n.waveQrAmountChanged(amountText),
+                  style: FidjuTypography.of(context).bodyMedium!.copyWith(
+                    color: FidjuColors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
               if (readFailure != null) ...<Widget>[
                 const SizedBox(height: FidjuSpacing.md),
                 Text(
@@ -269,7 +279,20 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
                 keyGesture: true,
                 onPressed: controller.declare,
               ),
+            // Le passager peut aussi payer en espèces : même geste que sur l'écran prêt.
+            RideButton(label: l10n.waveQrCash, secondary: true, onPressed: widget.onCash),
           ],
+        );
+      case WaveQrPhase.cashQueued:
+        return scaffold(
+          body: notice(
+            icon: Icons.info_outline,
+            title: l10n.waveQrOtherQueuedTitle,
+            text: l10n.waveQrOtherQueuedText,
+            traceId: readTrace,
+          ),
+          // Rien à payer depuis l'écran : le paiement en file suit son cours.
+          actions: availableThenRefresh,
         );
       case WaveQrPhase.paid:
         final CashPayment? payment = state.payment;
@@ -318,7 +341,7 @@ String waveQrFailureText(AppLocalizations l10n, WaveQrFailure? failure) => switc
   WaveQrFailure.notFound => l10n.cashFailureNotFound,
   WaveQrFailure.forbidden => l10n.rideFailureForbidden,
   WaveQrFailure.sessionRequired => l10n.rideFailureSessionRequired,
-  WaveQrFailure.refused => l10n.rideFailureRefused,
+  WaveQrFailure.refused => l10n.waveQrFailureRefused,
   WaveQrFailure.network => l10n.rideFailureNetwork,
   // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ».
   WaveQrFailure.unexpected || null => l10n.rideFailureUnexpected,

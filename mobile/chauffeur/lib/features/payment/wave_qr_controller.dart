@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ride/ride_gateway.dart';
 import '../ride/ride_models.dart';
+import 'cash_gateway.dart' show cashGatewayProvider;
 import 'cash_models.dart' show CashPayment;
 import 'wave_qr_gateway.dart';
 import 'wave_qr_state.dart';
@@ -102,8 +103,25 @@ class WaveQrController extends Notifier<WaveQrState> {
       _watch(key);
       return;
     }
+    // Un encaissement en espèces de la course déjà en file : pas de seconde action.
+    if (key == null && ride.status == RideStatus.completed && await _cashQueued(ride.id)) {
+      if (!_current(generation)) return;
+      state = WaveQrState(ride: ride, phase: WaveQrPhase.cashQueued);
+      return;
+    }
+    if (!_current(generation)) return;
     _settle(ride);
     if (offline && state.phase == WaveQrPhase.ready) state = state.copyWith(offline: true);
+  }
+
+  /// Vrai si un encaissement en espèces de la course est encore dans la file du téléphone.
+  /// File illisible : faux.
+  Future<bool> _cashQueued(String rideId) async {
+    try {
+      return await ref.read(cashGatewayProvider).pendingKey(rideId) != null;
+    } on Object {
+      return false;
+    }
   }
 
   /// La course lue, sans déclaration en attente : l'écran suit son statut.
@@ -158,6 +176,11 @@ class WaveQrController extends Notifier<WaveQrState> {
         _stopWatching();
         state = WaveQrState(ride: state.ride, phase: WaveQrPhase.paid, payment: payment);
       case WaveQrQueued(:final String? idempotencyKey):
+        if (idempotencyKey == null) {
+          // Sans clé, la demande ne peut pas être suivie : rien n'est affirmé.
+          state = state.copyWith(phase: WaveQrPhase.uncertain, clearFailure: true);
+          return;
+        }
         state = state.copyWith(
           phase: WaveQrPhase.queued,
           offline: offline,
@@ -218,6 +241,13 @@ class WaveQrController extends Notifier<WaveQrState> {
         );
         _watch(key);
       }
+    }
+    if (state.phase == WaveQrPhase.cashQueued) {
+      // L'encaissement en file a pu partir ou disparaître : s'il n'est plus en file, le
+      // geste de paiement revient (la course relue tranche s'il est déjà payé).
+      final bool cashLeft = !await _cashQueued(ride.id);
+      if (!_current(generation)) return;
+      if (cashLeft && state.phase == WaveQrPhase.cashQueued) _settle(ride);
     }
     // La file est lue AVANT le cœur : une déclaration déjà partie (donc enregistrée) est
     // retrouvée par la lecture de la course, et une déclaration disparue sans résultat
@@ -296,8 +326,14 @@ class WaveQrController extends Notifier<WaveQrState> {
     switch (state.phase) {
       case WaveQrPhase.paid:
         state = state.copyWith(offline: false, clearReadFailure: true);
-      case WaveQrPhase.queued || WaveQrPhase.sending:
+      case WaveQrPhase.queued || WaveQrPhase.sending || WaveQrPhase.cashQueued:
         state = state.copyWith(ride: fresh, offline: false, clearReadFailure: true);
+      case WaveQrPhase.refused when state.failure == WaveQrFailure.amountMismatch:
+        // Montant dû modifié : l'écran prêt revient avec le nouveau montant et la ligne de
+        // vérification, l'ancien montant déclaré est effacé.
+        _stopWatching();
+        _settle(fresh);
+        if (state.phase == WaveQrPhase.ready) state = state.copyWith(amountChanged: true);
       case WaveQrPhase.loading ||
           WaveQrPhase.ready ||
           WaveQrPhase.uncertain ||

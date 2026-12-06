@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../ride/ride_fakes.dart';
 import 'cash_fakes.dart';
+import 'wave_qr_fakes.dart' show FakeWaveQrGateway;
 
 /// Écrans « Encaissement en espèces » et « Course payée » (L1-PAY-01, partie chauffeur 1).
 void main() {
@@ -112,6 +113,20 @@ void main() {
       cash.gate!.complete();
       await tester.pumpAndSettle();
       expect(find.text(fr.cashPaidTitle), findsOneWidget);
+    });
+  });
+
+  group('un seul paiement en file par course', () {
+    testWidgets('déclaration Wave déjà en file : état dédié, sans geste d’encaissement', (tester) async {
+      final FakeCashGateway cash = FakeCashGateway();
+      await pumpCash(tester, cash, waveQr: FakeWaveQrGateway()..pending = 'w1');
+
+      expect(find.text(fr.cashWaveQueuedTitle), findsOneWidget);
+      expect(find.text(fr.cashWaveQueuedText), findsOneWidget);
+      expect(button(fr.cashConfirm(xof(500))), findsNothing);
+      expect(button(fr.cashAvailable), findsOneWidget);
+      expect(button(fr.rideRefresh), findsOneWidget);
+      expect(cash.recorded, isEmpty);
     });
   });
 

@@ -106,6 +106,7 @@ Future<ProviderContainer> pumpWaveQr(
   FakeWaveQrGateway waveQr, {
   FakeRideGateway? rides,
   FakeNetworkStatus? network,
+  FakeCashGateway? cash,
   DriverRide? ride,
   VoidCallback? onAvailable,
   VoidCallback? onCash,
@@ -118,6 +119,7 @@ Future<ProviderContainer> pumpWaveQr(
     waveQr,
     rides ?? FakeRideGateway(ride: shown),
     network: network,
+    cash: cash,
   );
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,

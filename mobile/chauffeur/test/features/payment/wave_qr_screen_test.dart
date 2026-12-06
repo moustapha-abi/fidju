@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:chauffeur/features/offer/offer_format.dart';
 import 'package:chauffeur/features/payment/cash_payment_screen.dart';
+import 'package:chauffeur/features/payment/wave_qr_controller.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
 import 'package:chauffeur/features/payment/wave_qr_screen.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart' show waveRefreshIntervalProvider;
@@ -252,7 +253,70 @@ void main() {
     });
   });
 
+  group('un seul paiement en file par course', () {
+    testWidgets('encaissement espèces déjà en file : état dédié, sans geste Wave', (tester) async {
+      final FakeWaveQrGateway waveQr = FakeWaveQrGateway();
+      await pumpWaveQr(tester, waveQr, cash: FakeCashGateway()..pending = 'c1');
+
+      expect(find.text(fr.waveQrOtherQueuedTitle), findsOneWidget);
+      expect(find.text(fr.waveQrOtherQueuedText), findsOneWidget);
+      expect(button(fr.waveQrDeclare), findsNothing);
+      expect(button(fr.waveQrCash), findsNothing);
+      expect(button(fr.cashAvailable), findsOneWidget);
+      expect(button(fr.rideRefresh), findsOneWidget);
+      expect(waveQr.declared, isEmpty);
+    });
+  });
+
   group('refus du cœur, la course n’est pas perdue', () {
+    testWidgets('montant dû modifié (422) puis « Actualiser » : nouveau montant et ligne de vérification', (tester) async {
+      final FakeWaveQrGateway waveQr = FakeWaveQrGateway()
+        ..answer = (String _, int _) => const WaveQrRefused(WaveQrFailure.amountMismatch);
+      final FakeRideGateway rides = FakeRideGateway(ride: completedRide(amount: 500));
+      await pumpWaveQr(tester, waveQr, rides: rides);
+      await tester.tap(button(fr.waveQrDeclare));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.waveQrAmountChanged(xof(700))), findsNothing);
+      rides.ride = completedRide(amount: 700, revision: 9);
+
+      await tester.tap(button(fr.rideRefresh));
+      await tester.pumpAndSettle();
+
+      expect(button(fr.waveQrDeclare), findsOneWidget);
+      expect(find.text(xof(700)), findsWidgets);
+      expect(find.text(fr.waveQrAmountChanged(xof(700))), findsOneWidget);
+      expect(find.text(xof(500)), findsNothing);
+      expect(find.textContaining(xof(500)), findsNothing);
+    });
+
+    testWidgets('refus d’un code inconnu : texte propre à la déclaration, sans « réessayez »', (tester) async {
+      final FakeWaveQrGateway waveQr = FakeWaveQrGateway()
+        ..answer = (String _, int _) => const WaveQrRefused(WaveQrFailure.refused);
+      await pumpWaveQr(tester, waveQr);
+      await tester.tap(button(fr.waveQrDeclare));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.waveQrFailureRefused), findsOneWidget);
+      expect(fr.waveQrFailureRefused, contains('gestionnaire de flotte'));
+      expect(fr.waveQrFailureRefused, isNot(contains('réessayez')));
+    });
+
+    testWidgets('déclaration non prise en compte : geste Wave et espèces proposés', (tester) async {
+      final FakeWaveQrGateway waveQr = queuedGateway();
+      final ProviderContainer container = await pumpWaveQr(tester, waveQr);
+      await tester.tap(button(fr.waveQrDeclare));
+      await tester.pumpAndSettle();
+      waveQr.pending = null;
+      await container.read(waveQrControllerProvider.notifier).refresh();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.waveQrExpiredTitle), findsOneWidget);
+      expect(find.text(fr.waveQrExpiredText), findsOneWidget);
+      expect(button(fr.waveQrDeclare), findsOneWidget);
+      expect(button(fr.waveQrCash), findsOneWidget);
+      expectVisibleWithoutScrolling(tester, button(fr.waveQrCash), minHeight: 64);
+    });
+
     Future<void> declareRefused(
       WidgetTester tester,
       WaveQrFailure failure, {
@@ -270,7 +334,7 @@ void main() {
       WaveQrFailure.amountMismatch: () => fr.waveQrFailureAmountMismatch,
       WaveQrFailure.forbidden: () => fr.rideFailureForbidden,
       WaveQrFailure.sessionRequired: () => fr.rideFailureSessionRequired,
-      WaveQrFailure.refused: () => fr.rideFailureRefused,
+      WaveQrFailure.refused: () => fr.waveQrFailureRefused,
     };
     for (final MapEntry<WaveQrFailure, String Function()> entry in messages.entries) {
       testWidgets('${entry.key.name} : titre « Déclaration refusée », message, référence, « Actualiser »', (tester) async {

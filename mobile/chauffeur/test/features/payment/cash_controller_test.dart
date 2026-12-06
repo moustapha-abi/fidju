@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../ride/ride_fakes.dart';
 import 'cash_fakes.dart';
+import 'wave_qr_fakes.dart' show FakeWaveQrGateway;
 
 /// Encaissement en espèces (`recordCashPayment`) : L1-PAY-01, partie chauffeur 1.
 void main() {
@@ -31,16 +32,47 @@ void main() {
     DriverRide ride, {
     FakeCashGateway? fakeCash,
     FakeRideGateway? fakeRides,
+    FakeWaveQrGateway? waveQr,
     bool online = true,
   }) async {
     cash = fakeCash ?? FakeCashGateway();
     rides = fakeRides ?? FakeRideGateway(ride: ride);
     network = FakeNetworkStatus()..online = online;
-    container = cashContainer(cash, rides, network: network);
+    container = cashContainer(cash, rides, network: network, waveQr: waveQr);
     await controller().open(ride);
   }
 
   ApiProblem problem(int status, String code) => ApiProblem(status: status, code: code, title: code);
+
+  group('un seul paiement en file par course', () {
+    test('déclaration Wave déjà en file : aucun geste d’encaissement, rien n’est envoyé', () async {
+      await openWith(completedRide(), waveQr: FakeWaveQrGateway()..pending = 'w1');
+
+      expect(state().phase, CashPhase.waveQueued);
+      await controller().confirm();
+      expect(cash.recorded, isEmpty);
+    });
+
+    test('« Actualiser » : la déclaration a quitté la file, le geste revient', () async {
+      final FakeWaveQrGateway waveQr = FakeWaveQrGateway()..pending = 'w1';
+      await openWith(completedRide(), waveQr: waveQr);
+      waveQr.pending = null;
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.ready);
+    });
+
+    test('encaissement déjà en file : son suivi passe avant', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..pending = 'c1',
+        waveQr: FakeWaveQrGateway()..pending = 'w1',
+      );
+
+      expect(state().phase, CashPhase.queued);
+    });
+  });
 
   group('ouverture', () {
     test('course TERMINEE avec son montant dû : prête, montant du cœur', () async {

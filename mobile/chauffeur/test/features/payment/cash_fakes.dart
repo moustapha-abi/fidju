@@ -4,6 +4,7 @@ import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/payment/cash_models.dart';
 import 'package:chauffeur/features/payment/cash_payment_screen.dart';
+import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -93,6 +94,21 @@ class FakeCashGateway implements CashGateway {
       .map(((String, CashResult) e) => e.$2);
 }
 
+/// Accès Wave sans déclaration en file : l'encaissement s'ouvre comme avant. Un test qui
+/// veut une déclaration Wave en file passe le `FakeWaveQrGateway` de `wave_qr_fakes.dart`.
+class IdleWaveQrGateway implements WaveQrGateway {
+  @override
+  Future<WaveQrResult> declare(String rideId, {required int amountXof, required DateTime occurredAt}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<String?> pendingKey(String rideId) async => null;
+
+  @override
+  Stream<WaveQrResult> queuedOutcomes(String idempotencyKey, {required String rideId}) =>
+      const Stream<WaveQrResult>.empty();
+}
+
 /// Faux état du réseau : le test fait revenir ou partir le réseau.
 class FakeNetworkStatus implements NetworkStatus {
   final StreamController<bool> changes = StreamController<bool>.broadcast();
@@ -119,10 +135,12 @@ ProviderContainer cashContainer(
   FakeCashGateway cash,
   FakeRideGateway rides, {
   FakeNetworkStatus? network,
+  WaveQrGateway? waveQr,
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
       cashGatewayProvider.overrideWithValue(cash),
+      waveQrGatewayProvider.overrideWithValue(waveQr ?? IdleWaveQrGateway()),
       rideGatewayProvider.overrideWithValue(rides),
       networkStatusProvider.overrideWithValue(network ?? FakeNetworkStatus()),
       rideClockProvider.overrideWithValue(() => demoNow),
@@ -139,6 +157,7 @@ Future<ProviderContainer> pumpCash(
   FakeCashGateway cash, {
   FakeRideGateway? rides,
   FakeNetworkStatus? network,
+  WaveQrGateway? waveQr,
   DriverRide? ride,
   VoidCallback? onAvailable,
   double textScale = 1.0,
@@ -146,7 +165,12 @@ Future<ProviderContainer> pumpCash(
 }) async {
   usePhonePortrait(tester);
   final DriverRide shown = ride ?? completedRide();
-  final ProviderContainer container = cashContainer(cash, rides ?? FakeRideGateway(ride: shown), network: network);
+  final ProviderContainer container = cashContainer(
+    cash,
+    rides ?? FakeRideGateway(ride: shown),
+    network: network,
+    waveQr: waveQr,
+  );
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: FidjuTheme.light(tablet: true),
