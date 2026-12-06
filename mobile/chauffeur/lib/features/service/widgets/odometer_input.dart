@@ -8,11 +8,15 @@ import '../service_format.dart';
 /// d'aide tant que rien n'est saisi. Cerclé de rouge en cas d'erreur (le message
 /// est écrit sous le champ, la couleur n'est jamais seule).
 class OdometerDisplay extends StatelessWidget {
-  const OdometerDisplay({super.key, required this.km, this.hasError = false});
+  const OdometerDisplay({super.key, required this.km, this.hasError = false, this.compact = false});
 
   /// Relevé saisi, `null` si rien n'est saisi.
   final int? km;
   final bool hasError;
+
+  /// Affichage resserré (chiffres de 36 px, marges réduites) : libère la place du
+  /// message d'erreur pour que le pavé tienne sans défiler.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -24,9 +28,12 @@ class OdometerDisplay extends StatelessWidget {
       label: value == null ? l10n.serviceOdometerPlaceholder : l10n.serviceOdometerValue(formatKmWithUnit(value)),
       excludeSemantics: true,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 88),
+        constraints: BoxConstraints(minHeight: compact ? 0 : 88),
         alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.lg, vertical: FidjuSpacing.md),
+        padding: EdgeInsets.symmetric(
+          horizontal: FidjuSpacing.lg,
+          vertical: compact ? FidjuSpacing.xs + 2 : FidjuSpacing.md,
+        ),
         decoration: BoxDecoration(
           color: FidjuColors.gray50,
           borderRadius: BorderRadius.circular(FidjuRadii.field),
@@ -47,7 +54,10 @@ class OdometerDisplay extends StatelessWidget {
                   Flexible(
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: Text(formatKm(value), style: text.displayLarge),
+                      child: Text(
+                        formatKm(value),
+                        style: compact ? text.displayLarge!.copyWith(fontSize: 36) : text.displayLarge,
+                      ),
                     ),
                   ),
                   const SizedBox(width: FidjuSpacing.sm),
@@ -63,18 +73,21 @@ class OdometerDisplay extends StatelessWidget {
 }
 
 /// Pavé numérique à grosses touches (64 dp de haut, 8 dp entre deux touches) :
-/// les chiffres de 1 à 9, puis 0 et « Effacer ».
+/// les chiffres de 1 à 9, puis 0 et « Effacer ». [compact] ramène les touches à
+/// 56 dp quand un message d'erreur occupe la place (le pavé reste sans défilement).
 class OdometerKeypad extends StatelessWidget {
-  const OdometerKeypad({super.key, required this.onDigit, required this.onErase});
+  const OdometerKeypad({super.key, required this.onDigit, required this.onErase, this.compact = false});
 
   final ValueChanged<String> onDigit;
   final VoidCallback onErase;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    Widget row(List<Widget> keys) => Padding(
-      padding: const EdgeInsets.only(bottom: FidjuSpacing.sm),
+    // Compact : 6 dp entre deux rangées et rien sous la dernière (la place du message).
+    Widget row(List<Widget> keys, {bool last = false}) => Padding(
+      padding: EdgeInsets.only(bottom: compact ? (last ? 0 : 6) : FidjuSpacing.sm),
       child: Row(
         children: <Widget>[
           for (int i = 0; i < keys.length; i++) ...<Widget>[
@@ -88,6 +101,7 @@ class OdometerKeypad extends StatelessWidget {
       key: ValueKey<String>('touche-$d'),
       label: d,
       semanticLabel: d,
+      compact: compact,
       onPressed: () => onDigit(d),
     );
     return Column(
@@ -103,9 +117,10 @@ class OdometerKeypad extends StatelessWidget {
             label: l10n.serviceOdometerErase,
             semanticLabel: l10n.serviceOdometerErase,
             icon: Icons.backspace_outlined,
+            compact: compact,
             onPressed: onErase,
           ),
-        ]),
+        ], last: true),
       ],
     );
   }
@@ -118,12 +133,14 @@ class _Key extends StatelessWidget {
     required this.semanticLabel,
     required this.onPressed,
     this.icon,
+    this.compact = false,
   });
 
   final String label;
   final String semanticLabel;
   final VoidCallback onPressed;
   final IconData? icon;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -144,7 +161,7 @@ class _Key extends StatelessWidget {
           customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.card)),
           onTap: onPressed,
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: FidjuMetrics.touchTarget(context)),
+            constraints: BoxConstraints(minHeight: compact ? 56 : FidjuMetrics.touchTarget(context)),
             child: Center(
               child: Row(
                 mainAxisSize: MainAxisSize.min,

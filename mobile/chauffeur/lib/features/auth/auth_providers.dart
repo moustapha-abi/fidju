@@ -1,6 +1,7 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../service/service_scope_listener.dart';
 import 'driver_auth_config.dart';
 import 'driver_login_failure.dart';
 import 'login_web_view.dart';
@@ -54,5 +55,8 @@ class _UnconfiguredCodeExchanger implements TabletCodeExchanger {
 /// session web à chaque déconnexion et à chaque fin de session. La file locale
 /// (mission 4) s'ajoute à cette liste quand elle est branchée.
 final Provider<List<UserScopeListener>> chauffeurUserScopeListeners = Provider<List<UserScopeListener>>(
-  (Ref ref) => <UserScopeListener>[WebSessionScopeListener(ref.watch(webSessionCleanerProvider))],
+  (Ref ref) => <UserScopeListener>[
+    WebSessionScopeListener(ref.watch(webSessionCleanerProvider)),
+    ServiceScopeListener(ref),
+  ],
 );

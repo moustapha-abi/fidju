@@ -78,12 +78,13 @@ class UnexpectedShiftResponse implements Exception {
 /// un faux.
 abstract interface class ShiftTransport {
   /// Lecture directe (jamais mise en file).
-  Future<ApiResponse> get(ApiOperation operation);
+  Future<ApiResponse> get(ApiOperation operation, {String? path});
 
   /// Enregistre l'action sur le téléphone puis tente l'envoi (file locale,
   /// `Idempotency-Key` générée une fois).
   Future<EnqueueResult> enqueue({
     required ApiOperation operation,
+    String? path,
     Object? body,
     DateTime? occurredAt,
   });
@@ -92,7 +93,11 @@ abstract interface class ShiftTransport {
   Stream<OutboxOutcome> get outcomes;
 
   /// Clé de l'action en attente de [operation] pour l'utilisateur courant.
-  Future<String?> pendingKey(ApiOperation operation);
+  Future<String?> pendingKey(ApiOperation operation, {String? path});
+
+  /// Chemin réel de l'action en attente de [operation] dont le chemin satisfait
+  /// [matches], pour l'utilisateur courant ; `null` s'il n'y en a pas.
+  Future<String?> pendingPath(ApiOperation operation, {required bool Function(String path) matches});
 }
 
 /// [ShiftTransport] du socle : client d'API de la session et file locale.
@@ -103,20 +108,63 @@ class OutboxShiftTransport implements ShiftTransport {
   final OutboxRepository outbox;
 
   @override
-  Future<ApiResponse> get(ApiOperation operation) => client.get(operation.path);
+  Future<ApiResponse> get(ApiOperation operation, {String? path}) => client.get(path ?? operation.path);
 
   @override
   Future<EnqueueResult> enqueue({
     required ApiOperation operation,
+    String? path,
     Object? body,
     DateTime? occurredAt,
-  }) => outbox.enqueue(operation: operation, body: body, occurredAt: occurredAt);
+  }) => outbox.enqueue(operation: operation, path: path, body: body, occurredAt: occurredAt);
 
   @override
   Stream<OutboxOutcome> get outcomes => outbox.outcomes;
 
   @override
-  Future<String?> pendingKey(ApiOperation operation) => outbox.pendingKeyFor(operation);
+  Future<String?> pendingKey(ApiOperation operation, {String? path}) =>
+      outbox.pendingKeyFor(operation, path: path);
+
+  @override
+  Future<String?> pendingPath(ApiOperation operation, {required bool Function(String path) matches}) =>
+      outbox.pendingPathFor(operation, matches: matches);
+}
+
+/// [ShiftTransport] qui lit le socle (client d'API, file locale) à chaque appel
+/// plutôt qu'à la création : tant que l'app ne fournit pas la base locale (mission
+/// 6), l'échec se produit dans l'appel, où l'écran le traite (« Lecture impossible »
+/// et déconnexion possible), et non à la construction de l'écran.
+class ProviderShiftTransport implements ShiftTransport {
+  const ProviderShiftTransport(this._ref);
+
+  final Ref _ref;
+
+  OutboxShiftTransport get _real => OutboxShiftTransport(
+    client: _ref.read(outboxApiClientProvider),
+    outbox: _ref.read(outboxRepositoryProvider),
+  );
+
+  @override
+  Future<ApiResponse> get(ApiOperation operation, {String? path}) async => _real.get(operation, path: path);
+
+  @override
+  Future<EnqueueResult> enqueue({
+    required ApiOperation operation,
+    String? path,
+    Object? body,
+    DateTime? occurredAt,
+  }) async => _real.enqueue(operation: operation, path: path, body: body, occurredAt: occurredAt);
+
+  @override
+  Stream<OutboxOutcome> get outcomes => _real.outcomes;
+
+  @override
+  Future<String?> pendingKey(ApiOperation operation, {String? path}) async =>
+      _real.pendingKey(operation, path: path);
+
+  @override
+  Future<String?> pendingPath(ApiOperation operation, {required bool Function(String path) matches}) async =>
+      _real.pendingPath(operation, matches: matches);
 }
 
 /// Codes d'erreur de `openShift` rangés pour l'interface. Un code inconnu de
@@ -220,12 +268,7 @@ class ApiShiftGateway implements ShiftGateway {
 /// locale du socle (`outboxApiClientProvider`, `outboxRepositoryProvider`) que
 /// l'app fournit avec la session ; les tests remplacent ce provider par un faux.
 final Provider<ShiftGateway> shiftGatewayProvider = Provider<ShiftGateway>(
-  (Ref ref) => ApiShiftGateway(
-    OutboxShiftTransport(
-      client: ref.watch(outboxApiClientProvider),
-      outbox: ref.watch(outboxRepositoryProvider),
-    ),
-  ),
+  (Ref ref) => ApiShiftGateway(ProviderShiftTransport(ref)),
 );
 
 /// Horloge de l'écran de service (heure de l'action sur le téléphone), remplaçable

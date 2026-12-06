@@ -62,6 +62,15 @@ void main() {
     ]));
   });
 
+  test('fermeture du service et récapitulatif : déclarés, chemins à paramètre', () {
+    expect(ApiOperation.closeShift.method, 'POST');
+    expect(ApiOperation.closeShift.path, '/api/v1/driver/shifts/{shiftId}/close');
+    expect(ApiOperation.closeShift.isModification, isTrue);
+    expect(ApiOperation.getShiftSummary.method, 'GET');
+    expect(ApiOperation.getShiftSummary.path, '/api/v1/shifts/{shiftId}/summary');
+    expect(ApiOperation.declared, containsAll(<ApiOperation>[ApiOperation.closeShift, ApiOperation.getShiftSummary]));
+  });
+
   test('le test échoue pour une opération absente, une méthode ou un chemin faux', () {
     const ApiOperation absent = ApiOperation(
       operationId: 'operationQuiNExistePas', method: 'GET', path: '/api/v1/inconnu',

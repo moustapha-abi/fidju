@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_router.dart';
+import 'features/service/closed_recap.dart';
+import 'features/service/closed_recap_screen.dart';
 import 'l10n/generated/app_localizations.dart';
 
 /// Application chauffeur FIDJU, en français seul (ADR 0057) : la langue de l'appareil
@@ -13,6 +15,11 @@ class ChauffeurApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Une nouvelle connexion efface le récapitulatif d'un service fermé, déjà
+    // déconnecté ; il n'est de toute façon jamais écrit sur l'appareil.
+    ref.listen(sessionControllerProvider, (previous, next) {
+      if (next.value is SessionSignedIn) ref.read(closedRecapProvider.notifier).clearAfterSignOut();
+    });
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,
       onGenerateTitle: (BuildContext context) => AppLocalizations.of(context).appTitle,
@@ -22,6 +29,10 @@ class ChauffeurApp extends ConsumerWidget {
       locale: const Locale('fr'),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
+      // Le récapitulatif du service fermé reste affiché après la fin de session,
+      // jusqu'au geste « Terminer » (ADR 0010).
+      builder: (BuildContext context, Widget? child) =>
+          ClosedRecapOverlay(child: child ?? const SizedBox.shrink()),
       routerConfig: ref.watch(appRouterProvider),
     );
   }

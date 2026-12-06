@@ -1,0 +1,383 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'close_gateway.dart';
+import 'close_state.dart';
+import 'closed_recap.dart';
+import 'service_controller.dart';
+import 'service_state.dart';
+import 'shift_gateway.dart';
+import 'shift_models.dart';
+import 'shift_summary.dart';
+
+/// Parcours de fermeture du service : kilométrage de fin, envoi au cœur, puis
+/// récapitulatif et fin de session sans geste du chauffeur (L1-DRV-01, ADR 0010
+/// et 0012).
+///
+/// Règles :
+/// - un relevé supérieur de plus de 300 km au dernier relevé déclenche un
+///   avertissement, jamais un refus local (ADR 0060, point 2) ;
+/// - « Service fermé », la remise de caisse et la déconnexion n'ont lieu que sur
+///   la réponse du cœur (200 lisible, ou relecture « fermé ») : sans réponse, la
+///   fermeture est seulement enregistrée sur le téléphone, derrière les actions
+///   déjà en file ;
+/// - un refus du cœur (course en cours, paiement Wave en attente), y compris au
+///   renvoi d'une fermeture mise en file, laisse le service ouvert et le
+///   chauffeur connecté : aucune fermeture n'est simulée ;
+/// - le chauffeur ne saisit aucun montant de remise.
+class CloseController extends Notifier<CloseState> {
+  /// Relevé confirmé par « C'est bien ça » : l'avertissement n'est pas reposé.
+  bool _highReadingConfirmed = false;
+
+  /// Suit le résultat de la fermeture restée en file, et d'elle seule.
+  StreamSubscription<CloseShiftResult>? _queuedWatch;
+
+  /// Clé de la fermeture suivie.
+  String? _queuedKey;
+
+  /// Relecture du dernier relevé lancée à l'ouverture de la saisie : la validation
+  /// l'attend avant de décider de l'avertissement.
+  Future<void>? _readingRefresh;
+
+  @override
+  CloseState build() {
+    ref.watch(closeGatewayProvider);
+    ref.onDispose(() => unawaited(_queuedWatch?.cancel()));
+    return const CloseState();
+  }
+
+  CloseGateway get _gateway => ref.read(closeGatewayProvider);
+
+  /// Reprend une fermeture restée en file avant un redémarrage : appelée quand
+  /// l'écran « Disponible » s'affiche. Sans effet si une fermeture est en cours.
+  Future<void> attach(Shift shift) async {
+    // Fermeture en file déjà connue : le chauffeur est revenu au service exprès.
+    if (state.phase != ClosePhase.idle || state.queuedAside) return;
+    String? key;
+    try {
+      key = await _gateway.pendingCloseKey(shift.id);
+    } on Object {
+      // File illisible : l'écran « Disponible » reste proposé.
+      return;
+    }
+    if (!ref.mounted || state.phase != ClosePhase.idle || state.queuedAside) return;
+    if (key == null) {
+      // Aucune clé en file ne prouve pas qu'aucune fermeture n'a eu lieu : la file a
+      // pu rejouer la fermeture (et publier son résultat) avant tout abonnement.
+      await _reconcileClosed(shift);
+      return;
+    }
+    state = state.copyWith(phase: ClosePhase.queued, shift: shift, clearFailure: true);
+    _watchQueued(key);
+  }
+
+  /// Fermeture du service [shiftId] qui était en file au démarrage alors que le
+  /// cœur ne rend plus aucun service ouvert (`getCurrentShift` : 204) : le renvoi a
+  /// pu aboutir avant la lecture du service. Le récapitulatif du service est relu ;
+  /// s'il est fermé (et c'est bien ce service), même chemin que le succès :
+  /// récapitulatif et fin de session. Sinon, ou sans lecture possible, rien ne change.
+  Future<void> settleQueuedAtStart(String shiftId) async {
+    if (state.phase != ClosePhase.idle || state.queuedAside) return;
+    final ShiftSummary? summary;
+    try {
+      summary = await _gateway.readSummary(shiftId);
+    } on Object {
+      // Coupure ou refus : rien de nouveau, rien n'est affirmé.
+      return;
+    }
+    if (!ref.mounted || state.phase != ClosePhase.idle || state.queuedAside) return;
+    if (summary == null || !summary.closed || summary.shiftId != shiftId) return;
+    _showClosed(summary);
+  }
+
+  /// Démarrage hors réseau : le service n'a pas pu être relu, mais une fermeture du
+  /// compte courant attend dans la file pour [shiftId]. Affiche l'attente « Fermeture
+  /// enregistrée sur le téléphone » et suit le résultat de cette clé, comme pour une
+  /// fermeture mise en file normalement. Rend vrai si cette attente est affichée ;
+  /// faux si plus rien n'attend (le chauffeur retrouve alors l'accueil).
+  Future<bool> resumeQueuedAtStart(String shiftId) async {
+    if (state.phase == ClosePhase.queued) return true;
+    if (state.phase != ClosePhase.idle || state.queuedAside) return false;
+    String? key;
+    try {
+      key = await _gateway.pendingCloseKey(shiftId);
+    } on Object {
+      // File illisible : rien n'est affirmé.
+      return false;
+    }
+    if (!ref.mounted || state.phase != ClosePhase.idle || state.queuedAside) return false;
+    if (key == null) return false;
+    state = state.copyWith(phase: ClosePhase.queued, queuedShiftId: shiftId, clearFailure: true);
+    _watchQueued(key);
+    return true;
+  }
+
+  /// Relit le service quand aucune fermeture n'est en file : si le cœur l'a fermé
+  /// (fermeture rejouée pendant le chargement), même chemin que le succès.
+  Future<void> _reconcileClosed(Shift shift) async {
+    final ShiftSummary? summary;
+    try {
+      summary = await _gateway.readSummary(shift.id);
+    } on Object {
+      // Coupure ou refus : rien de nouveau, l'écran « Disponible » reste proposé.
+      return;
+    }
+    if (!ref.mounted || state.phase != ClosePhase.idle || state.queuedAside) return;
+    if (summary == null || !summary.closed || summary.shiftId != shift.id) return;
+    state = state.copyWith(shift: shift, clearFailure: true);
+    _showClosed(summary);
+  }
+
+  /// Relit le dernier relevé du véhicule pour la saisie de fin. En cas d'échec, le
+  /// kilométrage de début reste la référence et la saisie n'est jamais bloquée.
+  Future<void> _loadLastReading(Shift shift) async {
+    final int? last;
+    try {
+      last = await _gateway.readLastOdometerKm();
+    } on Object {
+      return;
+    }
+    if (!ref.mounted || last == null || state.shift?.id != shift.id) return;
+    if (state.phase != ClosePhase.odometer && state.phase != ClosePhase.odometerWarning) return;
+    state = state.copyWith(lastReadingKm: last);
+  }
+
+  /// « Fermer mon service » : ouvre la saisie du kilométrage de fin.
+  void start(Shift shift) {
+    if (state.phase != ClosePhase.idle && state.phase != ClosePhase.expired) return;
+    if (state.queuedAside) {
+      // Une fermeture attend déjà dans la file : jamais une seconde, on rouvre l'attente.
+      state = state.copyWith(phase: ClosePhase.queued, clearFailure: true);
+      return;
+    }
+    _highReadingConfirmed = false;
+    state = CloseState(phase: ClosePhase.odometer, shift: shift);
+    _readingRefresh = _loadLastReading(shift);
+  }
+
+  /// Retour au service (rien n'est envoyé).
+  void cancel() {
+    const Set<ClosePhase> cancellable = <ClosePhase>{
+      ClosePhase.odometer,
+      ClosePhase.odometerWarning,
+      ClosePhase.refused,
+      ClosePhase.expired,
+    };
+    if (!cancellable.contains(state.phase)) return;
+    // Sans service lu (fermeture reprise hors réseau), l'accueil ne sait pas si le
+    // service est ouvert : il est relu avant toute proposition d'ouverture.
+    final bool serviceUnknown = state.shift == null;
+    state = const CloseState();
+    if (serviceUnknown) unawaited(ref.read(serviceControllerProvider.notifier).reload());
+  }
+
+  /// « Revenir au service » depuis l'attente : la fermeture reste dans la file du
+  /// téléphone et son résultat est toujours suivi ; rien n'est annulé ni envoyé.
+  void backToService() {
+    if (state.phase != ClosePhase.queued) return;
+    // Sans service lu, l'accueil proposerait une ouverture : le retour est refusé.
+    if (state.shift == null) return;
+    state = state.copyWith(phase: ClosePhase.idle, queuedAside: true);
+  }
+
+  /// Ajoute un chiffre au relevé saisi.
+  void typeDigit(String digit) {
+    if (state.phase != ClosePhase.odometer) return;
+    if (digit.length != 1 || !'0123456789'.contains(digit)) return;
+    if (state.odometerDigits.length >= odometerMaxDigits) return;
+    // Pas de zéros de tête : « 0 » seul reste « 0 », « 07 » devient « 7 ».
+    final String next = state.odometerDigits == '0' ? digit : '${state.odometerDigits}$digit';
+    state = state.copyWith(odometerDigits: next, clearFailure: true);
+    _highReadingConfirmed = false;
+  }
+
+  /// Efface le dernier chiffre.
+  void eraseDigit() {
+    if (state.phase != ClosePhase.odometer || state.odometerDigits.isEmpty) return;
+    state = state.copyWith(
+      odometerDigits: state.odometerDigits.substring(0, state.odometerDigits.length - 1),
+      clearFailure: true,
+    );
+    _highReadingConfirmed = false;
+  }
+
+  /// « Valider le kilométrage » : avertit si l'écart est élevé, sinon envoie.
+  Future<void> validateOdometer() async {
+    if (state.phase != ClosePhase.odometer) return;
+    if (state.odometerKm == null) {
+      state = state.copyWith(failure: CloseFailure.odometerMissing);
+      return;
+    }
+    // La relecture du dernier relevé finit avant toute décision d'avertir ; elle
+    // ne lève jamais (repli sur le kilométrage de début en cas d'échec). Le
+    // chauffeur peut avoir quitté la saisie ou effacé le relevé pendant l'attente.
+    final Future<void>? reading = _readingRefresh;
+    if (reading != null) {
+      await reading;
+      if (!ref.mounted || state.phase != ClosePhase.odometer) return;
+      if (state.odometerKm == null) {
+        state = state.copyWith(failure: CloseFailure.odometerMissing);
+        return;
+      }
+    }
+    if (state.odometerIsHigh && !_highReadingConfirmed) {
+      state = state.copyWith(phase: ClosePhase.odometerWarning, clearFailure: true);
+      return;
+    }
+    await _submit();
+  }
+
+  /// « Corriger » : retour à la saisie, relevé conservé.
+  void correctOdometer() {
+    if (state.phase != ClosePhase.odometerWarning) return;
+    state = state.copyWith(phase: ClosePhase.odometer, clearFailure: true);
+  }
+
+  /// « C'est bien ça » : le chauffeur confirme le relevé élevé, il est envoyé.
+  Future<void> confirmHighOdometer() async {
+    if (state.phase != ClosePhase.odometerWarning) return;
+    _highReadingConfirmed = true;
+    state = state.copyWith(phase: ClosePhase.odometer);
+    await _submit();
+  }
+
+  Future<void> _submit() async {
+    final Shift? shift = state.shift;
+    final int? km = state.odometerKm;
+    if (shift == null || km == null || state.phase == ClosePhase.sending) return;
+    state = state.copyWith(phase: ClosePhase.sending, clearFailure: true);
+    final CloseShiftResult result;
+    try {
+      result = await _gateway.closeShift(
+        shiftId: shift.id,
+        endOdometerKm: km,
+        occurredAt: ref.read(serviceClockProvider)(),
+      );
+    } on Object {
+      if (!ref.mounted) return;
+      // Erreur interne : la fermeture a pu être mise en file, on n'affirme rien.
+      state = state.copyWith(phase: ClosePhase.uncertain, clearFailure: true);
+      return;
+    }
+    if (!ref.mounted) return;
+    _apply(result, replayed: false);
+  }
+
+  /// Suit le résultat de la fermeture restée en file sous [idempotencyKey].
+  void _watchQueued(String? idempotencyKey) {
+    unawaited(_queuedWatch?.cancel());
+    _queuedKey = idempotencyKey;
+    _queuedWatch = idempotencyKey == null
+        ? null
+        : _gateway.queuedOutcomes(idempotencyKey, state.shiftId ?? '').listen(_onQueuedOutcome);
+  }
+
+  void _stopWatch() {
+    unawaited(_queuedWatch?.cancel());
+    _queuedWatch = null;
+    _queuedKey = null;
+  }
+
+  void _onQueuedOutcome(CloseShiftResult result) {
+    // Seule une fermeture restée en file attend un résultat tardif.
+    if (!_waiting && !state.queuedAside) return;
+    _stopWatch();
+    _apply(result, replayed: true);
+  }
+
+  void _apply(CloseShiftResult result, {required bool replayed}) {
+    switch (result) {
+      case ShiftClosed(:final ShiftSummary summary):
+        _showClosed(summary);
+      case CloseQueued(:final String? idempotencyKey):
+        state = state.copyWith(phase: ClosePhase.queued, clearFailure: true);
+        _watchQueued(idempotencyKey);
+      case CloseUnknown():
+        state = state.copyWith(phase: ClosePhase.uncertain, clearFailure: true);
+      case CloseRefused(:final CloseFailure failure, :final String? traceId):
+        // Un relevé trop bas se corrige sur la saisie ; les autres refus ont leur écran.
+        // Au renvoi, le chauffeur n'est plus sur la saisie : le refus a son écran.
+        final bool backToOdometer = failure == CloseFailure.odometerInvalid && !replayed;
+        state = state.copyWith(
+          phase: backToOdometer ? ClosePhase.odometer : ClosePhase.refused,
+          failure: failure,
+          traceId: traceId,
+          refusedOnReplay: replayed,
+        );
+    }
+  }
+
+  /// « Actualiser » : relit le service. Une fermeture déjà acceptée est retrouvée
+  /// par son récapitulatif ; sinon l'attente reste affichée. La file est lue avant
+  /// le cœur : une action déjà partie (donc acceptée) est alors retrouvée par la
+  /// lecture du service, et une action disparue sans résultat n'est jamais
+  /// confondue avec elle.
+  Future<void> reload() async {
+    if (state.phase != ClosePhase.queued && state.phase != ClosePhase.uncertain) return;
+    final String? shiftId = state.shiftId;
+    if (shiftId == null) return;
+    try {
+      String? pending;
+      try {
+        pending = await _gateway.pendingCloseKey(shiftId);
+      } on Object {
+        // File illisible : sans cette lecture, rien n'est tranché.
+        return;
+      }
+      if (!ref.mounted || !_waiting) return;
+      final ShiftSummary? summary = await _gateway.readSummary(shiftId);
+      if (!ref.mounted || !_waiting || summary == null) return;
+      if (summary.closed) {
+        _showClosed(summary);
+      } else if (pending != null) {
+        // Toujours ouvert et toujours en file : la fermeture attend son tour.
+        state = state.copyWith(phase: ClosePhase.queued, clearFailure: true);
+        if (pending != _queuedKey) _watchQueued(pending);
+      } else {
+        // Ouvert, et plus rien en file (purgée après 72 h hors réseau) : aucun
+        // résultat ne viendra. On n'affirme pas qu'elle sera renvoyée.
+        _stopWatch();
+        if (state.shift == null) {
+          // Fermeture reprise hors réseau, sans service lu : pas d'écran de reprise
+          // possible, l'accueil relit le service.
+          state = const CloseState();
+          unawaited(ref.read(serviceControllerProvider.notifier).reload());
+        } else {
+          state = state.copyWith(phase: ClosePhase.expired, clearFailure: true);
+        }
+      }
+    } on Object {
+      // Coupure ou refus de la lecture : rien de nouveau, l'attente reste affichée.
+    }
+  }
+
+  /// Le cœur a accepté la fermeture : le récapitulatif est montré et la session du
+  /// chauffeur prend fin tout de suite (contrat `closeShift`, ADR 0010), sans
+  /// attendre un geste. Le récapitulatif vit dans `closedRecapProvider`, que la fin
+  /// de session ne vide pas.
+  void _showClosed(ShiftSummary summary) {
+    _stopWatch();
+    final Shift? shift = state.shift;
+    final int? enteredKm = state.odometerKm;
+    state = state.copyWith(phase: ClosePhase.closed, summary: summary, clearFailure: true);
+    // Le notifier est lu avant la fin de session, qui invalide ce contrôleur.
+    final ClosedRecapController recap = ref.read(closedRecapProvider.notifier);
+    unawaited(
+      recap.begin(
+        ClosedRecap(
+          summary: summary,
+          vehicle: shift?.vehicle,
+          startOdometerKm: summary.startOdometerKm ?? shift?.startOdometerKm,
+          endOdometerKm: summary.endOdometerKm ?? enteredKm,
+        ),
+      ),
+    );
+  }
+
+  bool get _waiting => state.phase == ClosePhase.queued || state.phase == ClosePhase.uncertain;
+}
+
+/// État du parcours de fermeture du service.
+final NotifierProvider<CloseController, CloseState> closeControllerProvider =
+    NotifierProvider<CloseController, CloseState>(CloseController.new);

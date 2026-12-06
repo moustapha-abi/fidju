@@ -73,10 +73,17 @@ class ServiceScaffold extends StatelessWidget {
                         : Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: <Widget>[
-                        Text(
-                          vehicleTitle!,
-                          textAlign: TextAlign.end,
-                          style: text.titleLarge!.copyWith(color: FidjuColors.white),
+                        // Une ligne qui rétrécit plutôt que de passer à la ligne : l'en-tête
+                        // garde la même hauteur sur tous les écrans.
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            vehicleTitle!,
+                            softWrap: false,
+                            textAlign: TextAlign.end,
+                            style: text.titleLarge!.copyWith(color: FidjuColors.white),
+                          ),
                         ),
                         if (vehicleSubtitle != null)
                           Text(

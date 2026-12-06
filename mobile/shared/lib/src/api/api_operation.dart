@@ -119,6 +119,23 @@ class ApiOperation {
     path: '/api/v1/tracking/reporting-config',
   );
 
+  /// Fermeture du service du chauffeur (L1-DRV-01) : relevé de fin, remise de
+  /// caisse créée par le cœur, récapitulatif en réponse. Porte `Idempotency-Key`.
+  /// Le chemin a un paramètre : à la mise en file, passer le chemin réel
+  /// (`/api/v1/driver/shifts/<id>/close`) à `OutboxRepository.enqueue(path:)`.
+  static const ApiOperation closeShift = ApiOperation(
+    operationId: 'closeShift',
+    method: 'POST',
+    path: '/api/v1/driver/shifts/{shiftId}/close',
+  );
+
+  /// Récapitulatif d'un service, ouvert ou fermé. Chemin à paramètre : voir [closeShift].
+  static const ApiOperation getShiftSummary = ApiOperation(
+    operationId: 'getShiftSummary',
+    method: 'GET',
+    path: '/api/v1/shifts/{shiftId}/summary',
+  );
+
   /// Proposition de course en attente de réponse (`200`), ou `204` s'il n'y en a pas.
   static const ApiOperation getCurrentDispatchOffer = ApiOperation(
     operationId: 'getCurrentDispatchOffer',
@@ -158,6 +175,8 @@ class ApiOperation {
     openShift,
     getCurrentShift,
     getTabletReportingConfig,
+    closeShift,
+    getShiftSummary,
     getCurrentDispatchOffer,
     acceptDispatchOffer,
     declineDispatchOffer,

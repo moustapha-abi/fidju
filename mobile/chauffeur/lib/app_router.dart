@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import 'features/auth/driver_login_screen.dart';
 import 'features/auth/session_gate.dart';
-import 'home/home_screen.dart';
+import 'features/service/service_screen.dart';
 
 /// Adresse de l'écran de connexion (ADR 0055, décision 3).
 const String signInLocation = '/connexion';
@@ -12,9 +12,9 @@ const String signInLocation = '/connexion';
 /// Routeur de l'app chauffeur.
 ///
 /// Seules les routes déclarées ici existent : toute autre adresse ramène à
-/// l'accueil. Les liens profonds du système sont ignorés
-/// (`acceptPlatformLinks` reste à faux, voir [createFidjuRouter]). Les gardes
-/// de session (`SessionGuard`) protègent toutes les routes sauf la connexion.
+/// l'écran de service (accueil du chauffeur connecté). Les liens profonds du
+/// système sont ignorés (`acceptPlatformLinks` reste à faux, voir
+/// [createFidjuRouter]). Les gardes de session (`SessionGuard`) protègent toutes les routes sauf la connexion.
 ///
 /// Provider écrit à la main, sans fichier généré.
 final Provider<GoRouter> appRouterProvider = Provider<GoRouter>((Ref ref) {
@@ -27,7 +27,7 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>((Ref ref) {
   final GoRouter router = createFidjuRouter(
     ref,
     routes: <RouteBase>[
-      GoRoute(path: '/', builder: (context, state) => const SessionGate(child: HomeScreen())),
+      GoRoute(path: '/', builder: (context, state) => const SessionGate(child: ServiceScreen())),
       GoRoute(path: signInLocation, builder: (context, state) => const DriverLoginScreen()),
     ],
     guards: <RouteGuard>[guard.call],

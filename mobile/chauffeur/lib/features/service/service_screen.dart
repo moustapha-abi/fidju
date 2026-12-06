@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import 'close_controller.dart';
+import 'close_gateway.dart';
+import 'close_screen.dart';
+import 'close_state.dart';
 import 'service_controller.dart';
 import 'service_format.dart';
 import 'service_state.dart';
@@ -10,6 +16,7 @@ import 'shift_models.dart';
 import 'widgets/odometer_input.dart';
 import 'widgets/offline_strip.dart';
 import 'widgets/service_button.dart';
+import 'widgets/service_notice.dart';
 import 'widgets/service_scaffold.dart';
 
 /// Parcours d'ouverture du service de l'app chauffeur : accueil « Hors service »,
@@ -23,6 +30,10 @@ class ServiceScreen extends ConsumerWidget {
     final ServiceState state = ref.watch(serviceControllerProvider);
     final ServiceController controller = ref.read(serviceControllerProvider.notifier);
     final AppLocalizations l10n = AppLocalizations.of(context);
+    // Dès qu'une fermeture est en cours (saisie, attente, refus, récapitulatif),
+    // son parcours remplace l'écran « Disponible ».
+    final CloseState close = ref.watch(closeControllerProvider);
+    if (close.phase != ClosePhase.idle) return const CloseShiftView();
 
     final VehicleInfo? vehicle = state.shift?.vehicle ?? state.context.tablet.vehicle;
     // Jamais de texte de remplacement : sans véhicule lu, le côté droit reste vide.
@@ -53,27 +64,36 @@ class ServiceScreen extends ConsumerWidget {
         body: Padding(
           padding: const EdgeInsets.only(top: FidjuSpacing.xxxl),
           child: Center(
-            child: _Busy(
+            child: ServiceBusy(
               message: state.phase == ServicePhase.sending ? l10n.serviceSending : l10n.serviceLoading,
             ),
           ),
         ),
       ),
       ServicePhase.loadFailed => scaffold(
-        body: _Notice(
+        body: ServiceNotice(
           icon: Icons.error_outline,
           iconColor: FidjuColors.red,
           title: l10n.serviceLoadFailedTitle,
           text: loadFailureText(l10n, state),
           traceId: state.traceId,
         ),
-        // Relecture seulement : jamais une nouvelle ouverture.
+        // Relecture seulement : jamais une nouvelle ouverture. « Me déconnecter » reste
+        // toujours possible : le chauffeur n'est jamais bloqué sur cet écran.
         actions: <Widget>[
           ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload),
+          ServiceButton(
+            label: l10n.serviceSignOut,
+            kind: ServiceButtonKind.secondary,
+            icon: Icons.logout,
+            // Confirmation d'abord : se déconnecter ne ferme pas le service ; un échec
+            // de la fin de session est dit, jamais avalé.
+            onPressed: () => unawaited(_confirmSignOut(context, ref)),
+          ),
         ],
       ),
       ServicePhase.uncertain => scaffold(
-        body: _Notice(
+        body: ServiceNotice(
           icon: Icons.help_outline,
           iconColor: FidjuColors.black,
           title: l10n.serviceUncertainTitle,
@@ -92,7 +112,7 @@ class ServiceScreen extends ConsumerWidget {
       ServicePhase.queued => scaffold(
         // Rien n'a été envoyé : le bandeau dit l'état du réseau, le texte dit la suite.
         offlineBanner: true,
-        body: _Notice(
+        body: ServiceNotice(
           icon: Icons.schedule,
           iconColor: FidjuColors.black,
           title: l10n.serviceQueuedTitle,
@@ -104,7 +124,7 @@ class ServiceScreen extends ConsumerWidget {
         ],
       ),
       ServicePhase.expired => scaffold(
-        body: _Notice(
+        body: ServiceNotice(
           icon: Icons.error_outline,
           iconColor: FidjuColors.red,
           title: l10n.serviceExpiredTitle,
@@ -116,7 +136,7 @@ class ServiceScreen extends ConsumerWidget {
         ],
       ),
       ServicePhase.refused => scaffold(
-        body: _Notice(
+        body: ServiceNotice(
           icon: Icons.error_outline,
           iconColor: FidjuColors.red,
           title: l10n.serviceRefusedTitle,
@@ -143,7 +163,14 @@ class ServiceScreen extends ConsumerWidget {
           ],
         ],
       ),
-      ServicePhase.available => _available(context, state, vehicleTitle ?? '', scaffold),
+      ServicePhase.available => _AttachClose(
+        // Retrouve une fermeture restée en file avant un redémarrage.
+        shift: state.shift,
+        child: _available(context, state, vehicleTitle ?? '', scaffold, () {
+          final Shift? open = state.shift;
+          if (open != null) ref.read(closeControllerProvider.notifier).start(open);
+        }),
+      ),
     };
 
     // Le geste « retour » du système recule d'une étape ; il ne ferme jamais
@@ -316,6 +343,89 @@ Widget _checklist(
   );
 }
 
+/// « Me déconnecter » sur l'écran de lecture impossible : le chauffeur est prévenu
+/// que son service éventuellement ouvert le reste, puis la session prend fin.
+/// Si elle échoue, une fenêtre le dit.
+Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
+  final bool? confirmed = await _showSignOutConfirmation(context);
+  if (confirmed != true || !context.mounted) return;
+  // Lu avant l'attente : la fin de session invalide d'autres états.
+  final Future<void> Function() signOut = ref.read(driverSignOutProvider);
+  try {
+    await signOut();
+  } on Object {
+    if (!context.mounted) return;
+    await _showSignOutFailed(context);
+  }
+}
+
+Future<bool?> _showSignOutConfirmation(BuildContext context) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final TextTheme text = FidjuTypography.of(context);
+  return showDialog<bool>(
+    context: context,
+    builder: (BuildContext dialogContext) => Dialog(
+      backgroundColor: FidjuColors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.dialog)),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(FidjuSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Semantics(header: true, child: Text(l10n.serviceSignOutConfirmTitle, style: text.titleLarge)),
+            const SizedBox(height: FidjuSpacing.md),
+            Text(l10n.serviceSignOutConfirmText, style: text.bodyLarge),
+            const SizedBox(height: FidjuSpacing.xl),
+            // « Annuler » est le geste principal : c'est le moins risqué.
+            ServiceButton(
+              label: l10n.serviceSignOutCancel,
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+            ),
+            const SizedBox(height: FidjuSpacing.sm),
+            ServiceButton(
+              label: l10n.serviceSignOut,
+              kind: ServiceButtonKind.secondary,
+              icon: Icons.logout,
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+Future<void> _showSignOutFailed(BuildContext context) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final TextTheme text = FidjuTypography.of(context);
+  return showDialog<void>(
+    context: context,
+    builder: (BuildContext dialogContext) => Dialog(
+      backgroundColor: FidjuColors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.dialog)),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(FidjuSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Semantics(header: true, child: Text(l10n.serviceSignOutFailedTitle, style: text.titleLarge)),
+            const SizedBox(height: FidjuSpacing.md),
+            Text(l10n.serviceSignOutFailed, style: text.bodyLarge),
+            const SizedBox(height: FidjuSpacing.xl),
+            ServiceButton(
+              label: l10n.serviceClose,
+              kind: ServiceButtonKind.secondary,
+              onPressed: () => Navigator.of(dialogContext).pop(),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 /// « Signaler un problème » : le contrat d'API n'a aucune route pour signaler un
 /// problème de véhicule avant le service. La fenêtre le dit, sans promettre
 /// qu'un signalement est parti.
@@ -422,7 +532,7 @@ Widget _warning(
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const _RoundIcon(icon: Icons.info_outline),
+        const ServiceRoundIcon(icon: Icons.info_outline),
         const SizedBox(height: FidjuSpacing.md),
         Semantics(
           header: true,
@@ -454,12 +564,23 @@ Widget _available(
   ServiceState state,
   String vehicleTitle,
   _ScaffoldBuilder scaffold,
+  VoidCallback onClose,
 ) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
   final Shift? shift = state.shift;
   return scaffold(
     dark: true,
+    // Action secondaire : la fermeture est un geste volontaire, jamais le plus proche
+    // du pouce (maquette « Disponible »).
+    actions: <Widget>[
+      ServiceButton(
+        label: l10n.serviceCloseShift,
+        kind: ServiceButtonKind.secondary,
+        icon: Icons.logout,
+        onPressed: onClose,
+      ),
+    ],
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -573,108 +694,29 @@ class _ChecklistTile extends StatelessWidget {
   }
 }
 
-class _RoundIcon extends StatelessWidget {
-  const _RoundIcon({required this.icon, this.color = FidjuColors.black});
+/// Prévient le parcours de fermeture qu'un service ouvert est affiché : une
+/// fermeture mise en file avant un redémarrage est alors retrouvée.
+class _AttachClose extends ConsumerStatefulWidget {
+  const _AttachClose({required this.shift, required this.child});
 
-  final IconData icon;
-  final Color color;
+  final Shift? shift;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: ExcludeSemantics(
-      child: Container(
-        width: 72,
-        height: 72,
-        decoration: BoxDecoration(
-          color: FidjuColors.yellowLight,
-          shape: BoxShape.circle,
-          border: Border.all(color: FidjuColors.yellow, width: 3),
-        ),
-        child: Icon(icon, size: 36, color: color),
-      ),
-    ),
-  );
+  ConsumerState<_AttachClose> createState() => _AttachCloseState();
 }
 
-/// Message centré (échec, ouverture en file, refus) : pictogramme, titre, phrase,
-/// consigne et référence de trace éventuelles.
-class _Notice extends StatelessWidget {
-  const _Notice({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.text,
-    this.extra,
-    this.traceId,
-  });
-
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String text;
-  final String? extra;
-  final String? traceId;
-
+class _AttachCloseState extends ConsumerState<_AttachClose> {
   @override
-  Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final TextTheme theme = FidjuTypography.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        _RoundIcon(icon: icon, color: iconColor),
-        const SizedBox(height: FidjuSpacing.md),
-        Semantics(
-          header: true,
-          liveRegion: true,
-          child: Text(title, textAlign: TextAlign.center, style: theme.headlineLarge),
-        ),
-        const SizedBox(height: FidjuSpacing.md),
-        Text(text, textAlign: TextAlign.center, style: theme.bodyLarge),
-        if (extra != null) ...<Widget>[
-          const SizedBox(height: FidjuSpacing.lg),
-          ReasonLine(text: extra!),
-        ],
-        if (traceId != null) ...<Widget>[
-          const SizedBox(height: FidjuSpacing.lg),
-          Text(
-            l10n.serviceTrace(traceId!),
-            textAlign: TextAlign.center,
-            style: theme.bodySmall!.copyWith(color: FidjuColors.gray600),
-          ),
-        ],
-      ],
-    );
+  void initState() {
+    super.initState();
+    final Shift? shift = widget.shift;
+    if (shift == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(ref.read(closeControllerProvider.notifier).attach(shift));
+    });
   }
-}
-
-/// Indicateur d'envoi ou de lecture : arc noir sur anneau gris clair, 56 dp,
-/// animé ; l'arc reste lisible à l'arrêt (capture) contrairement au jaune sur noir.
-class _Busy extends StatelessWidget {
-  const _Busy({required this.message});
-
-  final String message;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: true,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        const ExcludeSemantics(
-          child: SizedBox.square(
-            dimension: 56,
-            child: CircularProgressIndicator(
-              value: null,
-              color: FidjuColors.black,
-              backgroundColor: FidjuColors.gray200,
-              strokeWidth: 6,
-            ),
-          ),
-        ),
-        const SizedBox(height: FidjuSpacing.lg),
-        Text(message, textAlign: TextAlign.center, style: FidjuTypography.of(context).bodyLarge),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) => widget.child;
 }
