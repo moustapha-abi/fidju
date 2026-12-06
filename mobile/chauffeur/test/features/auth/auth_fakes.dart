@@ -160,8 +160,13 @@ class PlaceholderWebView {
 }
 
 class AuthHarness {
-  AuthHarness({SessionState? session, bool online = true, Completer<void>? sessionGate, bool signInFails = false})
-    : session = FakeSessionController(
+  AuthHarness({
+    SessionState? session,
+    bool online = true,
+    Completer<void>? sessionGate,
+    bool signInFails = false,
+    this.shiftGateway,
+  }) : session = FakeSessionController(
         session ?? const SessionSignedOut(),
         gate: sessionGate,
         signInFails: signInFails,
@@ -180,6 +185,9 @@ class AuthHarness {
   final FakeSessionController session;
   final PlaceholderWebView webView = PlaceholderWebView();
 
+  /// Passerelle du service ; une passerelle vide par défaut.
+  final FakeShiftGateway? shiftGateway;
+
   List<Override> get overrides => <Override>[
     driverAuthConfigProvider.overrideWithValue(testConfig),
     networkProbeProvider.overrideWithValue(probe),
@@ -190,7 +198,7 @@ class AuthHarness {
     loginWebViewBuilderProvider.overrideWithValue(webView.build),
     sessionControllerProvider.overrideWith(() => session),
     // L'écran de service est la route protégée : ni file ni réseau réels.
-    shiftGatewayProvider.overrideWithValue(FakeShiftGateway()),
+    shiftGatewayProvider.overrideWithValue(shiftGateway ?? FakeShiftGateway()),
     closeGatewayProvider.overrideWithValue(FakeCloseGateway()),
   ];
 }

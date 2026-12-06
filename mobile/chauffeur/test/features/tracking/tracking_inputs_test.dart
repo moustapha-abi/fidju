@@ -26,13 +26,13 @@ void main() {
     required bool shiftOpen,
     FakeShiftGateway? gateway,
   }) async {
-    final AuthHarness harness = AuthHarness(session: signedIn ? signedInState() : null);
+    final AuthHarness harness = AuthHarness(
+      session: signedIn ? signedInState() : null,
+      shiftGateway: gateway ?? FakeShiftGateway(context: ServiceContext(openShift: shiftOpen ? demoShift() : null)),
+    );
     final ProviderContainer c = ProviderContainer(
       overrides: <Override>[
         ...harness.overrides,
-        shiftGatewayProvider.overrideWithValue(
-          gateway ?? FakeShiftGateway(context: ServiceContext(openShift: shiftOpen ? demoShift() : null)),
-        ),
         driverSignOutProvider.overrideWithValue(FakeSignOut().call),
       ],
     );
