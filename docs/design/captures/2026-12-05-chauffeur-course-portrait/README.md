@@ -21,7 +21,7 @@ Issue #301 (troisième pull request), ADR 0056 (téléphone en portrait), ADR 00
 | `15-helee-nominal-fr.png` | Course hélée démarrée : départ à la position actuelle, prix fixé au départ ; « Terminer la course » (96 dp), « Ajouter la destination », « Alerte » |
 | `16-helee-destination-choisie-fr.png` | Course hélée avec la destination choisie (Gare routière) : le bouton « Ajouter la destination » disparaît |
 | `17-helee-sans-reseau-fr.png` | Course hélée sans réseau : le message dit qu'elle sera envoyée au retour du réseau |
-| `18-helee-destination-choix-fr.png` | Destination facultative : trois repères de 64 dp et « Plus tard » |
+| `18-helee-destination-choix-fr.png` | Destination (requise pour terminer, voir `../2026-12-06-chauffeur-helee-destination-requise/`) : trois repères de 64 dp et « Plus tard » |
 | `19-helee-destination-sans-reseau-fr.png` | Destination facultative sans réseau |
 
 ## Ce qui change par rapport à la tablette en paysage
@@ -44,3 +44,5 @@ Paiement, encaissement, course payée, alerte (et alerte envoyée), récapitulat
 ## À éprouver sur l'appareil d'essai
 
 Lisibilité au soleil du panneau noir et du bouton « Terminer la course », taille des boutons empilés avec des mains de chauffeur en roulant (ADR 0058 : « Accepter » et « Refuser » sont à 8 dp l'un de l'autre), lisibilité de la carte à 250 dp de haut pendant la proposition.
+
+Les captures 15 à 19 (course hélée) sont remplacées par celles de `../2026-12-06-chauffeur-helee-destination-requise/` : la destination n'y est plus facultative (option A, décision du 6 décembre 2026 sur la PR #541, issues #129 et #301).

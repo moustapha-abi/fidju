@@ -87,6 +87,9 @@ const CAPTURES = [
   { lot: 'course', f: '17-helee-sans-reseau', hash: 'p3/helee', horsLigne: true },
   { lot: 'course', f: '18-helee-destination-choix', hash: 'p3/helee-dest' },
   { lot: 'course', f: '19-helee-destination-sans-reseau', hash: 'p3/helee-dest', horsLigne: true },
+  // Option A (6 décembre 2026, PR #541) : la fin d'une course hélée exige une destination. Le refus vient du serveur
+  // (422 DROPOFF_REQUIRED) : pas de capture « refus sans réseau ». 20 : clic réel sur « Terminer la course » sans destination.
+  { lot: 'course', f: '20-helee-destination-requise', hash: 'p3/helee', clics: ['[data-act="terminerHelee"]'] },
   // Les fermetures refusées viennent du serveur : sans réseau, la fermeture est seulement enregistrée (capture « service fermé sans réseau »)
   // et le refus n'apparaît qu'au renvoi (capture 22).
   // Encaissement : variante n = n-ième bouton « variante » du panneau de gauche du prototype ; [data-evt] = événement de l'étape.
