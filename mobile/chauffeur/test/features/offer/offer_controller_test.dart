@@ -311,13 +311,24 @@ void main() {
 
     test('un autre geste a sa propre clé', () async {
       final OfferEnv env = OfferEnv();
-      env.gateway.acceptResults.add(const OfferAnswerRetry(offline: false));
+      env.gateway.declineResults.add(const OfferAnswerRetry(offline: false));
       await env.start();
 
+      await env.controller.decline();
       await env.controller.accept();
+
+      expect(env.gateway.accepts.single.$2, isNot(env.gateway.declines.single.$2));
+    });
+
+    test('409 IDEMPOTENCY_REQUEST_IN_PROGRESS : « en cours de traitement », pas « pas partie »', () async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.declineResults.add(const OfferAnswerRetry(offline: false, inProgress: true));
+      await env.start();
+
       await env.controller.decline();
 
-      expect(env.gateway.declines.single.$2, isNot(env.gateway.accepts.single.$2));
+      expect(read(env).failure, OfferFailure.inProgress);
+      expect(read(env).canDecline, isTrue);
     });
 
     test('OFFER_EXPIRED : délai écoulé', () async {
@@ -396,6 +407,99 @@ void main() {
       env.gateway.gate!.complete();
       await sent;
       expect(read(env).phase, OfferPhase.accepted);
+    });
+  });
+
+  group('acceptation sans réponse (réserve : le cœur a pu l\'enregistrer)', () {
+    test('délai dépassé : l\'acceptation est en suspens, « Refuser » est inactif', () async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.add(const OfferAnswerRetry(offline: true));
+      await env.start();
+
+      await env.controller.accept();
+
+      expect(read(env).acceptPending, isTrue);
+      expect(read(env).canDecline, isFalse);
+      env.network.online = true;
+      await env.advance(4);
+      expect(read(env).offline, isFalse);
+      expect(read(env).canDecline, isFalse);
+      await env.controller.decline();
+      expect(env.gateway.declines, isEmpty);
+    });
+
+    test('échéance locale pendant le suspens : pas de « délai écoulé », rejeu avec la même clé', () async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.add(const OfferAnswerRetry(offline: true));
+      await env.start();
+      await env.controller.accept();
+      env.network.online = false;
+
+      await env.advance(31);
+
+      expect(read(env).phase, OfferPhase.offered);
+      expect(read(env).remaining, Duration.zero);
+      expect(read(env).acceptPending, isTrue);
+      expect(env.timers.single.cancelled, isFalse);
+      expect(env.gateway.accepts, hasLength(1));
+
+      // Retour du réseau : rejeu automatique, même clé, le cœur rend la course.
+      env.network.online = true;
+      await env.advance(12);
+
+      expect(env.gateway.accepts.length, greaterThanOrEqualTo(2));
+      expect(env.gateway.accepts[1].$2, env.gateway.accepts[0].$2);
+      expect(read(env).phase, OfferPhase.accepted);
+      expect(read(env).rideId, demoRideId);
+    });
+
+    test('le rejeu rend OFFER_EXPIRED : alors seulement « délai écoulé »', () async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.addAll(const <OfferAnswerResult>[
+        OfferAnswerRetry(offline: true),
+        OfferAnswerRefused(OfferFailure.expired),
+      ]);
+      await env.start();
+      await env.controller.accept();
+      env.network.online = false;
+      await env.advance(31);
+      expect(read(env).phase, OfferPhase.offered);
+
+      env.network.online = true;
+      await env.advance(12);
+
+      expect(read(env).phase, OfferPhase.expired);
+      expect(read(env).acceptPending, isFalse);
+      expect(env.gateway.accepts[1].$2, env.gateway.accepts[0].$2);
+    });
+
+    test('panne 5xx après acceptation : même traitement, texte « en cours » pas « pas partie »', () async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.add(const OfferAnswerRetry(offline: false, inProgress: true));
+      await env.start();
+
+      await env.controller.accept();
+
+      expect(read(env).acceptPending, isTrue);
+      expect(read(env).failure, OfferFailure.inProgress);
+      expect(read(env).canDecline, isFalse);
+      await env.controller.accept();
+      expect(env.gateway.accepts[1].$2, env.gateway.accepts[0].$2);
+      expect(read(env).phase, OfferPhase.accepted);
+    });
+
+    test('un refus définitif au rejeu lève le suspens', () async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.addAll(const <OfferAnswerResult>[
+        OfferAnswerRetry(offline: false),
+        OfferAnswerRefused(OfferFailure.driverNotAvailable),
+      ]);
+      await env.start();
+      await env.controller.accept();
+      await env.controller.accept();
+
+      expect(read(env).acceptPending, isFalse);
+      expect(read(env).canDecline, isTrue);
     });
   });
 

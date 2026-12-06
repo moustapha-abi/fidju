@@ -41,6 +41,7 @@ class OfferState {
     this.failure,
     this.traceId,
     this.rideId,
+    this.acceptPending = false,
   });
 
   final OfferPhase phase;
@@ -67,6 +68,11 @@ class OfferState {
   /// Course attribuée, une fois l'acceptation confirmée par le cœur.
   final String? rideId;
 
+  /// Vrai quand une acceptation est partie sans réponse (coupure, délai dépassé, 5xx) :
+  /// le cœur a pu l'enregistrer. Tant que ce n'est pas tranché par un rejeu avec la même
+  /// clé, la proposition n'expire pas en local et « Refuser » est inactif.
+  final bool acceptPending;
+
   /// Fin de proposition à transmettre à l'écran Disponible, `null` tant que la
   /// proposition est ouverte ou acceptée.
   OfferOutcome? get outcome => switch (phase) {
@@ -92,7 +98,7 @@ class OfferState {
       phase == OfferPhase.offered && !offline && failure != OfferFailure.driverNotAvailable;
 
   /// Vrai quand « Refuser » peut partir.
-  bool get canDecline => phase == OfferPhase.offered && !offline;
+  bool get canDecline => phase == OfferPhase.offered && !offline && !acceptPending;
 
   OfferState copyWith({
     OfferPhase? phase,
@@ -105,6 +111,7 @@ class OfferState {
     bool clearFailure = false,
     String? traceId,
     String? rideId,
+    bool? acceptPending,
   }) => OfferState(
     phase: phase ?? this.phase,
     offer: offer ?? this.offer,
@@ -114,5 +121,6 @@ class OfferState {
     failure: clearFailure ? null : failure ?? this.failure,
     traceId: clearFailure ? null : traceId ?? this.traceId,
     rideId: rideId ?? this.rideId,
+    acceptPending: acceptPending ?? this.acceptPending,
   );
 }

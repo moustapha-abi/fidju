@@ -393,7 +393,7 @@
   "@loginInsecure": {
     "description": "Erreur de certificat de la page de connexion : peut signaler une interception du réseau. Ne demande pas de ressaisir le mot de passe."
   },
-  "loginCancelled": "Connexion annulée. Touchez «\u00a0Réessayer\u00a0».",
+  "loginCancelled": "Connexion annulée. Touchez « Réessayer ».",
   "@loginCancelled": {
     "description": "Le chauffeur ou Keycloak a annulé la demande. Texte à relire par le design (absent du prototype)."
   },
@@ -417,7 +417,7 @@
   "@offerRemainingLabel": {
     "description": "Légende de la barre de temps restant (maquette c_offre)."
   },
-  "offerRemainingSeconds": "{seconds} s",
+  "offerRemainingSeconds": "{seconds} s",
   "@offerRemainingSeconds": {
     "description": "Temps restant affiché à côté de la barre, en secondes.",
     "placeholders": {
@@ -426,7 +426,7 @@
       }
     }
   },
-  "offerRemainingSemantics": "Temps restant pour répondre : {seconds} secondes",
+  "offerRemainingSemantics": "Temps restant pour répondre : {seconds} secondes",
   "@offerRemainingSemantics": {
     "description": "Texte accessible de la barre de temps restant.",
     "placeholders": {
@@ -460,7 +460,7 @@
   "@offerAmountLabel": {
     "description": "Étiquette du montant que le passager doit (maquette c_offre)."
   },
-  "offerAmountValue": "{amount} FCFA",
+  "offerAmountValue": "{amount} FCFA",
   "@offerAmountValue": {
     "description": "Montant en francs CFA, avec séparateur de milliers.",
     "placeholders": {
@@ -497,19 +497,31 @@
   "@offerDecline": {
     "description": "Geste secondaire de l'écran de la course proposée (64 dp). Aucun motif n'est demandé."
   },
-  "offerOfflineReason": "Pas de réseau : vous ne pouvez pas répondre. Sans réponse, la course passe à un autre tricycle.",
+  "offerOfflineReason": "Pas de réseau : vous ne pouvez pas répondre. Sans réponse, la course passe à un autre tricycle.",
   "@offerOfflineReason": {
     "description": "Raison écrite au-dessus des boutons inactifs sans réseau (maquette c_offre sans réseau, propositions 15 et 16 du design)."
   },
-  "offerNoticeDriverNotAvailable": "Vous n'êtes plus disponible pour cette course. Vérifiez votre service et votre tricycle.",
+  "offerNoticeDriverNotAvailable": "Vous n’êtes plus disponible pour cette course. Vérifiez que votre service est ouvert.",
   "@offerNoticeDriverNotAvailable": {
     "description": "Le cœur refuse l'acceptation (DRIVER_NOT_AVAILABLE). Texte à relire par le design (absent du prototype)."
   },
-  "offerNoticeServerBusy": "Votre réponse n'est pas partie. Touchez de nouveau le bouton pour la renvoyer.",
+  "offerNoticeServerBusy": "Votre réponse n’est pas partie. Touchez de nouveau le bouton pour la renvoyer.",
   "@offerNoticeServerBusy": {
     "description": "Panne passagère du cœur : le renvoi du même geste garde la même clé. Texte à relire par le design (absent du prototype)."
   },
-  "offerNoticeRefused": "Votre réponse n'a pas été prise en compte.",
+  "offerNoticeInProgress": "Votre réponse est en cours de traitement.",
+  "@offerNoticeInProgress": {
+    "description": "Le cœur traite déjà une requête de même clé (IDEMPOTENCY_REQUEST_IN_PROGRESS). Texte à relire par le design."
+  },
+  "offerAcceptPending": "Réponse envoyée, en attente de confirmation.",
+  "@offerAcceptPending": {
+    "description": "Acceptation partie sans réponse (délai dépassé, coupure, 5xx) : le cœur a pu l’enregistrer, elle est rejouée avec la même clé. Texte neutre, à relire par le design."
+  },
+  "offerVerify": "Vérifier",
+  "@offerVerify": {
+    "description": "Bouton qui rejoue l’acceptation sans réponse, avec la même clé d’idempotence."
+  },
+  "offerNoticeRefused": "Votre réponse n’a pas été prise en compte. Touchez de nouveau le bouton.",
   "@offerNoticeRefused": {
     "description": "Refus du cœur sans code connu. Texte à relire par le design (absent du prototype)."
   },
@@ -525,7 +537,7 @@
   "@offerNoticeUnexpected": {
     "description": "Erreur interne de l'app. Texte à relire par le design (absent du prototype)."
   },
-  "offerSupportReference": "Référence pour le support : {reference}",
+  "offerSupportReference": "Référence pour le support : {reference}",
   "@offerSupportReference": {
     "description": "Identifiant de trace du cœur, à donner au support.",
     "placeholders": {
@@ -534,11 +546,11 @@
       }
     }
   },
-  "offerLoadFailedOffline": "Pas de réseau : la course proposée ne peut pas être lue.",
+  "offerLoadFailedOffline": "Pas de réseau : la course proposée ne peut pas être lue.",
   "@offerLoadFailedOffline": {
     "description": "Lecture impossible faute de réseau. Texte à relire par le design (absent du prototype)."
   },
-  "offerLoadFailed": "La course proposée n'a pas pu être lue.",
+  "offerLoadFailed": "La course proposée n’a pas pu être lue.",
   "@offerLoadFailed": {
     "description": "Lecture refusée par le cœur ou illisible. Texte à relire par le design (absent du prototype)."
   },
@@ -546,19 +558,19 @@
   "@offerRefresh": {
     "description": "Relit la proposition en attente."
   },
-  "offerNone": "Aucune course n'est proposée pour le moment.",
+  "offerNone": "Aucune course n’est proposée pour le moment.",
   "@offerNone": {
     "description": "Pas de proposition en attente (204). Texte à relire par le design (absent du prototype)."
   },
-  "offerOutcomeDeclined": "Course refusée. Elle est proposée à un autre tricycle, ou transmise à l'opérateur.",
+  "offerOutcomeDeclined": "Course refusée. Elle est proposée à un autre tricycle, ou transmise à l’opérateur.",
   "@offerOutcomeDeclined": {
     "description": "Message de l'écran Disponible après « Refuser » (maquette c_offre_refusee)."
   },
-  "offerOutcomeExpired": "Délai écoulé. La course est proposée à un autre tricycle, ou transmise à l'opérateur.",
+  "offerOutcomeExpired": "Délai écoulé. La course est proposée à un autre tricycle, ou transmise à l’opérateur.",
   "@offerOutcomeExpired": {
     "description": "Message de l'écran Disponible quand le délai de réponse est écoulé (maquette, capture 05)."
   },
-  "offerOutcomeUnavailable": "Cette course n'est plus disponible.",
+  "offerOutcomeUnavailable": "Cette course n’est plus disponible.",
   "@offerOutcomeUnavailable": {
     "description": "Proposition déjà traitée, retirée ou inconnue. Texte à relire par le design (absent du prototype)."
   },

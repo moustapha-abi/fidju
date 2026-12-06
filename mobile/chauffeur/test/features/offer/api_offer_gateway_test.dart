@@ -229,6 +229,7 @@ void main() {
         final OfferAnswerResult result = await answerWith(problem);
         expect(result, isA<OfferAnswerRetry>(), reason: '$problem');
         expect((result as OfferAnswerRetry).offline, isFalse);
+        expect(result.inProgress, problem.code == ApiProblem.keyInProgress, reason: '$problem');
       }
       expect(
         ((await answerWith(const ApiProblem(status: 503, traceId: 't5'))) as OfferAnswerRetry).traceId,

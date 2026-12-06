@@ -164,6 +164,10 @@ enum OfferFailure {
   /// Le cœur est en panne passagère ou occupé : renvoyer avec la même clé.
   serverBusy,
 
+  /// `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` : une requête de même clé est en cours de
+  /// traitement ; la réponse n'est pas perdue, le cœur la traite.
+  inProgress,
+
   /// Autre refus du cœur, ou code inconnu de cette version.
   refused,
 

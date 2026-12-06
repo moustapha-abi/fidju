@@ -106,10 +106,11 @@ void main() {
 
   testWidgets('capture course proposee sans reseau', (tester) async {
     final OfferEnv env = midWindow();
-    env.gateway.acceptResults.add(const OfferAnswerRetry(offline: true));
     await pumpOffer(tester, env, boundaryKey: boundary);
-    await tester.tap(button(fr.offerAccept));
-    await tester.pumpAndSettle();
+    env.network.online = false;
+    env.controller.tick();
+    await tester.pump();
+    await tester.pump();
     await shoot(tester, '03-course-proposee-sans-reseau');
   }, skip: !capture);
 
@@ -163,10 +164,29 @@ void main() {
 
   testWidgets('capture sans reseau texte 130 pour cent', (tester) async {
     final OfferEnv env = midWindow();
+    await pumpOffer(tester, env, textScale: 1.3, boundaryKey: boundary);
+    env.network.online = false;
+    env.controller.tick();
+    await tester.pump();
+    await tester.pump();
+    await shoot(tester, '10-course-proposee-sans-reseau-texte-130');
+  }, skip: !capture);
+
+  testWidgets('capture acceptation en attente de confirmation', (tester) async {
+    final OfferEnv env = midWindow();
+    env.gateway.acceptResults.add(const OfferAnswerRetry(offline: true));
+    await pumpOffer(tester, env, boundaryKey: boundary);
+    await tester.tap(button(fr.offerAccept));
+    await tester.pumpAndSettle();
+    await shoot(tester, '11-acceptation-en-attente-de-confirmation');
+  }, skip: !capture);
+
+  testWidgets('capture acceptation en attente texte 130 pour cent', (tester) async {
+    final OfferEnv env = midWindow();
     env.gateway.acceptResults.add(const OfferAnswerRetry(offline: true));
     await pumpOffer(tester, env, textScale: 1.3, boundaryKey: boundary);
     await tester.tap(button(fr.offerAccept));
     await tester.pumpAndSettle();
-    await shoot(tester, '10-course-proposee-sans-reseau-texte-130');
+    await shoot(tester, '12-acceptation-en-attente-texte-130');
   }, skip: !capture);
 }

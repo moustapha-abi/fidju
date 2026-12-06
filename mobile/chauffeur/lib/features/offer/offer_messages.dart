@@ -16,6 +16,7 @@ String offerOutcomeMessage(AppLocalizations l10n, OfferOutcome outcome) => switc
 String? offerFailureMessage(AppLocalizations l10n, OfferFailure failure) => switch (failure) {
   OfferFailure.driverNotAvailable => l10n.offerNoticeDriverNotAvailable,
   OfferFailure.serverBusy => l10n.offerNoticeServerBusy,
+  OfferFailure.inProgress => l10n.offerNoticeInProgress,
   OfferFailure.sessionRequired => l10n.offerNoticeSession,
   OfferFailure.forbidden => l10n.offerNoticeForbidden,
   OfferFailure.refused => l10n.offerNoticeRefused,

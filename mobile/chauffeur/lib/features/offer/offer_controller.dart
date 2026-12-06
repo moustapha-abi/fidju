@@ -15,6 +15,9 @@ typedef OfferTimerFactory = Timer Function(Duration period, void Function(Timer 
 /// clignotement quand le téléphone se croit connecté mais que le cœur est injoignable.
 const int _unreachableHoldTicks = 3;
 
+/// Secondes entre deux rejeux automatiques d'une acceptation sans réponse.
+const int _replayEveryTicks = 3;
+
 /// Course proposée au chauffeur : lecture de la proposition en attente, temps
 /// restant, puis « Accepter » ou « Refuser » (L1-DSP-01, partie chauffeur).
 ///
@@ -40,6 +43,7 @@ class OfferController extends Notifier<OfferState> {
   String? _keyedOfferId;
 
   int _unreachableTicks = 0;
+  int _replayTicks = _replayEveryTicks;
   bool _syncing = false;
 
   @override
@@ -114,7 +118,13 @@ class OfferController extends Notifier<OfferState> {
       return;
     }
     _unreachableTicks = 0;
-    state = OfferState(phase: OfferPhase.offered, offer: offer, remaining: remaining);
+    state = OfferState(
+      phase: OfferPhase.offered,
+      offer: offer,
+      remaining: remaining,
+      // Une acceptation partie sans réponse reste à trancher, clé gardée.
+      acceptPending: _acceptKey != null,
+    );
     _startTimer();
   }
 
@@ -147,7 +157,8 @@ class OfferController extends Notifier<OfferState> {
     }
     final Duration remaining = _remaining(offer);
     // Pendant l'envoi, c'est le cœur qui tranche (`OFFER_EXPIRED` ou acceptation).
-    if (current.phase == OfferPhase.offered && remaining == Duration.zero) {
+    // Sauf acceptation sans réponse : le cœur a pu l'enregistrer, seul son rejeu tranche.
+    if (current.phase == OfferPhase.offered && remaining == Duration.zero && !current.acceptPending) {
       _stopTimer();
       state = current.copyWith(phase: OfferPhase.expired, remaining: Duration.zero);
       return;
@@ -157,6 +168,15 @@ class OfferController extends Notifier<OfferState> {
       _unreachableTicks--;
     } else {
       unawaited(_syncNetwork());
+    }
+    if (current.acceptPending && !current.offline && current.phase == OfferPhase.offered) {
+      if (_replayTicks > 0) {
+        _replayTicks--;
+      } else {
+        _replayTicks = _replayEveryTicks;
+        // Même clé : le cœur rend la course si l'acceptation avait réussi.
+        unawaited(accept());
+      }
     }
   }
 
@@ -238,44 +258,53 @@ class OfferController extends Notifier<OfferState> {
   }
 
   void _apply(OfferAnswerResult result, OfferGesture gesture, DispatchOffer offer) {
+    final bool accepting = gesture == OfferGesture.accept;
     switch (result) {
       case OfferAccepted(:final String? rideId):
         _closeOffer();
         state = state.copyWith(
           phase: OfferPhase.accepted,
           rideId: rideId ?? offer.rideId,
+          acceptPending: false,
           clearGesture: true,
           clearFailure: true,
         );
       case OfferDeclined():
         _closeOffer();
         state = state.copyWith(phase: OfferPhase.declined, clearGesture: true, clearFailure: true);
-      case OfferAnswerRetry(:final bool offline, :final String? traceId):
-        // La clé est gardée : un nouvel appui sur le même geste la réutilise.
+      case OfferAnswerRetry(:final bool offline, :final bool inProgress, :final String? traceId):
+        // La clé est gardée : un nouvel appui sur le même geste, ou le rejeu automatique,
+        // la réutilise. Une acceptation sans réponse reste « en suspens » : le cœur a pu
+        // l'enregistrer.
+        if (accepting) _replayTicks = _replayEveryTicks;
         if (offline) {
           _unreachableTicks = _unreachableHoldTicks;
           state = state.copyWith(
             phase: OfferPhase.offered,
             offline: true,
+            acceptPending: accepting ? true : null,
             clearGesture: true,
             clearFailure: true,
           );
         } else {
           state = state.copyWith(
             phase: OfferPhase.offered,
+            acceptPending: accepting ? true : null,
             clearGesture: true,
-            failure: OfferFailure.serverBusy,
+            failure: inProgress ? OfferFailure.inProgress : OfferFailure.serverBusy,
             traceId: traceId,
           );
         }
       case OfferAnswerRefused(:final OfferFailure failure, :final String? traceId):
         // Refus définitif : la clé de ce geste est épuisée.
         _forgetKey(gesture);
+        final bool settled = accepting ? false : state.acceptPending;
         switch (failure) {
           case OfferFailure.expired:
             _closeOffer();
             state = state.copyWith(
               phase: OfferPhase.expired,
+              acceptPending: false,
               clearGesture: true,
               clearFailure: true,
             );
@@ -283,12 +312,14 @@ class OfferController extends Notifier<OfferState> {
             _closeOffer();
             state = state.copyWith(
               phase: OfferPhase.unavailable,
+              acceptPending: false,
               clearGesture: true,
               clearFailure: true,
             );
           default:
             state = state.copyWith(
               phase: OfferPhase.offered,
+              acceptPending: settled,
               clearGesture: true,
               failure: failure,
               traceId: traceId,

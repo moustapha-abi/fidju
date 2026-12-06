@@ -40,12 +40,16 @@ final class OfferAnswerRefused extends OfferAnswerResult {
 
 /// La réponse n'a pas abouti et peut être renvoyée avec la MÊME clé : coupure ou
 /// délai dépassé ([offline]), ou panne passagère du cœur. Rien n'est gardé sur le
-/// téléphone : c'est le chauffeur qui touche de nouveau.
+/// téléphone. ATTENTION : pour une acceptation, le cœur a pu l'enregistrer sans que la
+/// réponse arrive (délai dépassé, 5xx) : le rejeu avec la même clé le dira.
 final class OfferAnswerRetry extends OfferAnswerResult {
-  const OfferAnswerRetry({required this.offline, this.traceId});
+  const OfferAnswerRetry({required this.offline, this.inProgress = false, this.traceId});
 
   /// Vrai si le cœur n'a pas été joint (pas de réseau).
   final bool offline;
+
+  /// Vrai si le cœur traite déjà une requête de même clé (`IDEMPOTENCY_REQUEST_IN_PROGRESS`).
+  final bool inProgress;
   final String? traceId;
 }
 
@@ -183,7 +187,11 @@ class ApiOfferGateway implements OfferGateway {
       return const OfferAnswerRetry(offline: true);
     } on ApiProblem catch (problem) {
       if (problem.canRetryWithSameKey) {
-        return OfferAnswerRetry(offline: false, traceId: problem.traceId);
+        return OfferAnswerRetry(
+          offline: false,
+          inProgress: problem.code == ApiProblem.keyInProgress,
+          traceId: problem.traceId,
+        );
       }
       return OfferAnswerRefused(offerFailureFromProblem(problem), traceId: problem.traceId);
     }

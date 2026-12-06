@@ -43,7 +43,7 @@ void main() {
       expect(find.text('Boucotte, près de la pharmacie'), findsOneWidget);
       expect(find.text(fr.offerDropoffLabel), findsOneWidget);
       expect(find.text('Marché Saint-Maur'), findsOneWidget);
-      expect(find.text(fr.offerFromYou('1,2 km · 4 min')), findsOneWidget);
+      expect(find.text(fr.offerFromYou('1,2 km · 4 min')), findsOneWidget);
       expect(find.text(fr.offerAmountLabel), findsOneWidget);
       expect(find.text(fr.offerAmountValue('500')), findsOneWidget);
       expect(find.text(fr.offerPaymentLabel), findsOneWidget);
@@ -88,7 +88,7 @@ void main() {
       expect(find.text(fr.offerPaymentCash), findsOneWidget);
       expect(find.text(fr.offerAmountValue('1 400')), findsOneWidget);
       expect(find.text(fr.offerDropoffLabel), findsNothing);
-      expect(find.text(fr.offerFromYou('850 m · 2 min')), findsOneWidget);
+      expect(find.text(fr.offerFromYou('850 m · 2 min')), findsOneWidget);
     });
 
     testWidgets('sans montant ni paiement servis, les deux cartes disparaissent', (tester) async {
@@ -156,6 +156,44 @@ void main() {
       expect(tester.getRect(button(fr.offerAccept)).bottom, lessThanOrEqualTo(800));
       expect(tester.getRect(button(fr.offerDecline)).bottom, lessThanOrEqualTo(800));
       expect(tester.getSize(button(fr.offerAccept)).height, greaterThanOrEqualTo(72));
+    });
+
+    testWidgets('texte à 130 % : un indice visible dit que le corps défile encore', (tester) async {
+      await pumpOffer(tester, OfferEnv(), textScale: 1.3);
+
+      expect(find.byKey(const ValueKey<String>('scroll-hint')), findsOneWidget);
+    });
+
+    testWidgets('texte normal : tout tient, aucun indice de défilement', (tester) async {
+      await pumpOffer(tester, OfferEnv());
+
+      expect(find.byKey(const ValueKey<String>('scroll-hint')), findsNothing);
+    });
+
+    testWidgets('textes de l\'écran : espaces insécables, apostrophes typographiques', (tester) async {
+      expect(fr.offerAmountValue('500'), '500 FCFA');
+      expect(fr.offerRemainingSeconds(15), '15 s');
+      expect(fr.offerOfflineReason, contains('réseau :'));
+      expect(fr.offerRemainingSemantics(15), contains('répondre :'));
+      for (final String text in <String>[
+        fr.offerNoticeDriverNotAvailable,
+        fr.offerNoticeRefused,
+        fr.offerOutcomeDeclined,
+        fr.offerOutcomeExpired,
+        fr.offerNoticeServerBusy,
+        fr.offerOutcomeUnavailable,
+      ]) {
+        expect(text, isNot(contains("'")));
+        expect(text, isNot(contains(' ')));
+      }
+      expect(
+        fr.offerNoticeDriverNotAvailable,
+        'Vous n’êtes plus disponible pour cette course. Vérifiez que votre service est ouvert.',
+      );
+      expect(
+        fr.offerNoticeRefused,
+        'Votre réponse n’a pas été prise en compte. Touchez de nouveau le bouton.',
+      );
     });
 
     testWidgets('texte à 200 % : « Accepter » reste accessible', (tester) async {
@@ -242,10 +280,10 @@ void main() {
 
     testWidgets('sans réseau : boutons inactifs et raison écrite au-dessus', (tester) async {
       final OfferEnv env = OfferEnv();
-      env.gateway.acceptResults.add(const OfferAnswerRetry(offline: true));
       await pumpOffer(tester, env);
+      env.network.online = false;
 
-      await tapAndSettle(tester, fr.offerAccept);
+      await advance(tester, env, 1);
 
       expect(find.text(fr.offerOfflineReason), findsOneWidget);
       expect(textButton(tester, fr.offerAccept).onPressed, isNull);
@@ -259,26 +297,63 @@ void main() {
 
     testWidgets('au retour du réseau, les boutons se rallument', (tester) async {
       final OfferEnv env = OfferEnv();
-      env.gateway.acceptResults.add(const OfferAnswerRetry(offline: true));
       await pumpOffer(tester, env);
-      await tapAndSettle(tester, fr.offerAccept);
+      env.network.online = false;
+      await advance(tester, env, 1);
+      env.network.online = true;
 
-      await advance(tester, env, 4);
+      await advance(tester, env, 1);
 
       expect(find.text(fr.offerOfflineReason), findsNothing);
       expect(textButton(tester, fr.offerAccept).onPressed, isNotNull);
       expect(textButton(tester, fr.offerDecline).onPressed, isNotNull);
     });
 
-    testWidgets('panne passagère du cœur : message, bouton toujours actif', (tester) async {
+    testWidgets('acceptation sans réponse : texte neutre, « Vérifier », « Refuser » inactif', (tester) async {
       final OfferEnv env = OfferEnv();
       env.gateway.acceptResults.add(const OfferAnswerRetry(offline: false));
       await pumpOffer(tester, env);
 
       await tapAndSettle(tester, fr.offerAccept);
 
-      expect(find.text(fr.offerNoticeServerBusy), findsOneWidget);
-      expect(textButton(tester, fr.offerAccept).onPressed, isNotNull);
+      expect(find.text(fr.offerAcceptPending), findsOneWidget);
+      expect(find.text(fr.offerOfflineReason), findsNothing);
+      expect(find.text(fr.offerNoticeServerBusy), findsNothing);
+      expect(find.textContaining('autre tricycle'), findsNothing);
+      expect(button(fr.offerAccept), findsNothing);
+      expect(textButton(tester, fr.offerVerify).onPressed, isNotNull);
+      expect(textButton(tester, fr.offerDecline).onPressed, isNull);
+
+      // « Vérifier » rejoue l'acceptation avec la même clé.
+      await tapAndSettle(tester, fr.offerVerify);
+      expect(env.gateway.accepts, hasLength(2));
+      expect(env.gateway.accepts[1].$2, env.gateway.accepts[0].$2);
+      expect(find.text(fr.offerAccepted), findsOneWidget);
+    });
+
+    testWidgets('acceptation sans réseau puis échéance locale : toujours en attente, pas de délai écoulé', (tester) async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.add(const OfferAnswerRetry(offline: true));
+      await pumpOffer(tester, env);
+      await tapAndSettle(tester, fr.offerAccept);
+      env.network.online = false;
+
+      await advance(tester, env, 31);
+
+      expect(find.text(fr.offerAcceptPending), findsOneWidget);
+      expect(find.text(fr.offerOutcomeExpired), findsNothing);
+      expect(find.text(fr.offerRemainingSeconds(0)), findsOneWidget);
+    });
+
+    testWidgets('requête de même clé en cours : « en cours de traitement »', (tester) async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.declineResults.add(const OfferAnswerRetry(offline: false, inProgress: true));
+      await pumpOffer(tester, env);
+
+      await tapAndSettle(tester, fr.offerDecline);
+
+      expect(find.text(fr.offerNoticeInProgress), findsOneWidget);
+      expect(find.text(fr.offerNoticeServerBusy), findsNothing);
     });
 
     testWidgets('refus inconnu : message et référence de support', (tester) async {
@@ -344,7 +419,7 @@ void main() {
       expect(find.text(fr.offerOutcomeDeclined), findsOneWidget);
       expect(
         fr.offerOutcomeDeclined,
-        'Course refusée. Elle est proposée à un autre tricycle, ou transmise à l\'opérateur.',
+        'Course refusée. Elle est proposée à un autre tricycle, ou transmise à l’opérateur.',
       );
       expect(closed, isNull);
 
@@ -362,7 +437,7 @@ void main() {
       expect(find.text(fr.offerOutcomeExpired), findsOneWidget);
       expect(
         fr.offerOutcomeExpired,
-        'Délai écoulé. La course est proposée à un autre tricycle, ou transmise à l\'opérateur.',
+        'Délai écoulé. La course est proposée à un autre tricycle, ou transmise à l’opérateur.',
       );
       expect(env.gateway.accepts, isEmpty);
       expect(env.gateway.declines, isEmpty);

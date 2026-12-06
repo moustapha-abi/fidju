@@ -50,7 +50,7 @@ class OfferScreen extends ConsumerWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
 
     Widget scaffold({required Widget body, List<Widget> actions = const <Widget>[]}) =>
-        ServiceScaffold(dark: true, body: body, actions: actions);
+        ServiceScaffold(dark: true, scrollHint: true, body: body, actions: actions);
 
     switch (state.phase) {
       case OfferPhase.loading:
@@ -108,18 +108,29 @@ class OfferScreen extends ConsumerWidget {
     final String? failureText = state.failure == null
         ? null
         : offerFailureMessage(l10n, state.failure!);
-    final String? reasonText = state.offline ? l10n.offerOfflineReason : failureText;
+    // Acceptation partie sans réponse : texte neutre, jamais « la course passe à un autre
+    // tricycle » ni « votre réponse n'est pas partie » (le cœur a pu l'enregistrer).
+    final String? reasonText = state.acceptPending
+        ? l10n.offerAcceptPending
+        : state.offline
+        ? l10n.offerOfflineReason
+        : failureText;
     return scaffold(
       body: _OfferBody(offer: offer, remaining: state.remaining, share: state.remainingShare),
       actions: <Widget>[
         if (reasonText != null)
           _Reason(
-            icon: state.offline ? Icons.wifi_off_outlined : Icons.error_outline,
+            icon: state.acceptPending
+                ? Icons.hourglass_top
+                : state.offline
+                ? Icons.wifi_off_outlined
+                : Icons.error_outline,
             text: reasonText,
             reference: state.offline ? null : state.traceId,
           ),
         OfferButton(
-          label: l10n.offerAccept,
+          // Acceptation en suspens : le même geste sert à vérifier (rejeu, même clé).
+          label: state.acceptPending ? l10n.offerVerify : l10n.offerAccept,
           primary: true,
           busy: sending && state.gesture == OfferGesture.accept,
           onPressed: state.canAccept ? controller.accept : null,
@@ -153,6 +164,17 @@ class _OfferBody extends StatelessWidget {
       OfferPaymentMethod.cash => l10n.offerPaymentCash,
       null => null,
     };
+    final bool stacked =
+        MediaQuery.textScalerOf(context).scale(1) > 1.15 || (price != null && price >= 1000);
+    final Widget amountTile = _Tile(
+      label: l10n.offerAmountLabel,
+      value: price == null ? '' : l10n.offerAmountValue(formatXof(price)),
+    );
+    final Widget paymentTile = _Tile(
+      label: l10n.offerPaymentLabel,
+      value: payment ?? '',
+      caption: l10n.offerPaymentAfterRide,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -169,27 +191,21 @@ class _OfferBody extends StatelessWidget {
         _RouteCard(offer: offer),
         if (price != null || payment != null) ...<Widget>[
           const SizedBox(height: FidjuSpacing.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              if (price != null)
-                Expanded(
-                  child: _Tile(
-                    label: l10n.offerAmountLabel,
-                    value: l10n.offerAmountValue(formatXof(price)),
-                  ),
-                ),
-              if (price != null && payment != null) const SizedBox(width: FidjuSpacing.md),
-              if (payment != null)
-                Expanded(
-                  child: _Tile(
-                    label: l10n.offerPaymentLabel,
-                    value: payment,
-                    caption: l10n.offerPaymentAfterRide,
-                  ),
-                ),
-            ],
-          ),
+          // Texte agrandi ou montant à quatre chiffres : les cartes s'empilent, le montant
+          // (« 1\u00a0400\u00a0FCFA ») ne se coupe pas.
+          if (stacked) ...<Widget>[
+            if (price != null) amountTile,
+            if (price != null && payment != null) const SizedBox(height: FidjuSpacing.md),
+            if (payment != null) paymentTile,
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                if (price != null) Expanded(child: amountTile),
+                if (price != null && payment != null) const SizedBox(width: FidjuSpacing.md),
+                if (payment != null) Expanded(child: paymentTile),
+              ],
+            ),
         ],
       ],
     );
@@ -213,7 +229,7 @@ class _RouteCard extends StatelessWidget {
             <String>[
               if (meters != null) formatDistance(meters),
               if (seconds != null) formatMinutes(seconds),
-            ].join(' · '),
+            ].join('\u00a0· '),
           );
     final OfferPlace? dropoff = offer.dropoff;
     return Container(
