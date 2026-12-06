@@ -1506,5 +1506,156 @@
   "alertFailureUnexpected": "L’envoi n’est pas confirmé. Touchez « Réessayer l’envoi ».",
   "@alertFailureUnexpected": {
     "description": "Réponse illisible ou erreur interne."
+  },
+  "queueTitle": "En attente d’envoi",
+  "@queueTitle": {
+    "description": "Titre de l’écran de la file locale tant qu’une action attend (clé d.file.titre du prototype)."
+  },
+  "queueTitleDone": "Tout est envoyé",
+  "@queueTitleDone": {
+    "description": "Titre quand toutes les actions de la file sont parties (d.file.titreOk)."
+  },
+  "queueTitleEnded": "Envoi terminé",
+  "@queueTitleEnded": {
+    "description": "Titre quand plus aucune action n’attend mais que le serveur en a refusé au moins une. Texte ajouté, à valider avec le design."
+  },
+  "queueTitleEmpty": "Aucune action en attente",
+  "@queueTitleEmpty": {
+    "description": "Titre quand la file est vide à l’ouverture de l’écran. Texte ajouté, à valider avec le design."
+  },
+  "queueSubWaiting": "{count, plural, =1{1 action est gardée sur le téléphone. Elle part dès le retour du réseau.} other{{count} actions sont gardées sur le téléphone. Elles partent dès le retour du réseau.}}",
+  "@queueSubWaiting": {
+    "description": "Sous-titre : nombre d’actions gardées (d.file.sous).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "queueSubDone": "Le réseau est revenu et les actions ont été envoyées.",
+  "@queueSubDone": {
+    "description": "Sous-titre quand tout est parti (d.file.sousOk)."
+  },
+  "queueSubRefused": "{count, plural, =1{Le serveur n’a pas accepté 1 action.} other{Le serveur n’a pas accepté {count} actions.}}",
+  "@queueSubRefused": {
+    "description": "Sous-titre quand le serveur a refusé des actions au renvoi. Aucune suite n’est affirmée (question ouverte de la proposition 34). Texte ajouté.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "queueTagWaiting": "En attente",
+  "@queueTagWaiting": {
+    "description": "Étiquette d’une action gardée sur le téléphone (d.file.attente)."
+  },
+  "queueTagSent": "Envoyée",
+  "@queueTagSent": {
+    "description": "Étiquette d’une action acceptée par le serveur (d.file.envoye)."
+  },
+  "queueTagRefused": "Refusée",
+  "@queueTagRefused": {
+    "description": "Étiquette d’une action que le serveur a refusée au renvoi. Texte ajouté."
+  },
+  "queueRetry": "Réessayer l’envoi",
+  "@queueRetry": {
+    "description": "Bouton qui relance l’envoi de la file (d.file.reessayer)."
+  },
+  "queueRetrying": "Envoi en cours…",
+  "@queueRetrying": {
+    "description": "Libellé du bouton pendant le renvoi. Texte ajouté."
+  },
+  "queueBackToService": "Revenir au service",
+  "@queueBackToService": {
+    "description": "Retour à l’écran d’origine quand on vient du service (d.file.retour)."
+  },
+  "queueBackToRide": "Revenir à la course",
+  "@queueBackToRide": {
+    "description": "Retour à l’écran d’origine quand on vient d’une course (d.al.retour)."
+  },
+  "queueStillOffline": "Toujours pas de réseau.",
+  "@queueStillOffline": {
+    "description": "Message quand « Réessayer l’envoi » est touché sans réseau (d.cnx.toujours)."
+  },
+  "queueStillWaiting": "Les actions n’ont pas encore pu partir. Elles sont gardées sur le téléphone.",
+  "@queueStillWaiting": {
+    "description": "Message quand le réseau est présent mais que des actions n’ont pas pu partir au renvoi. Texte ajouté."
+  },
+  "queueHint": "Gardez le téléphone allumé et restez à portée du réseau.",
+  "@queueHint": {
+    "description": "Consigne sous la liste (d.ferme.hlConsigne)."
+  },
+  "queueSee": "Voir",
+  "@queueSee": {
+    "description": "Mot du bandeau « Hors réseau » touchable : ouvre l’écran de la file (proposition 34)."
+  },
+  "queueAmount": "{amount} FCFA",
+  "@queueAmount": {
+    "description": "Repère d’une action d’encaissement : le montant avec son unité.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "queueLineWithRef": "{reference} · {time}",
+  "@queueLineWithRef": {
+    "description": "Ligne sous le nom d’une action : repère puis heure de mise en file (heure de Dakar).",
+    "placeholders": {
+      "reference": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "queueActionOpenShift": "Ouverture du service",
+  "@queueActionOpenShift": {
+    "description": "Action de la file : ouverture du service."
+  },
+  "queueActionCloseShift": "Fermeture du service",
+  "@queueActionCloseShift": {
+    "description": "Action de la file : fermeture du service."
+  },
+  "queueActionArrived": "Arrivée sur place",
+  "@queueActionArrived": {
+    "description": "Action de la file : arrivée chez le passager."
+  },
+  "queueActionStartRide": "Course démarrée",
+  "@queueActionStartRide": {
+    "description": "Action de la file : démarrage de la course."
+  },
+  "queueActionCompleteRide": "Course terminée",
+  "@queueActionCompleteRide": {
+    "description": "Action de la file : fin de la course (d.file.a1)."
+  },
+  "queueActionHailedRide": "Course hélée",
+  "@queueActionHailedRide": {
+    "description": "Action de la file : création d’une course hélée."
+  },
+  "queueActionDropoff": "Destination de la course",
+  "@queueActionDropoff": {
+    "description": "Action de la file : destination d’une course hélée."
+  },
+  "queueActionAcceptOffer": "Course acceptée",
+  "@queueActionAcceptOffer": {
+    "description": "Action de la file : acceptation d’une proposition."
+  },
+  "queueActionDeclineOffer": "Proposition refusée",
+  "@queueActionDeclineOffer": {
+    "description": "Action de la file : refus d’une proposition par le chauffeur."
+  },
+  "queueActionCash": "Encaissement en espèces",
+  "@queueActionCash": {
+    "description": "Action de la file : encaissement en espèces (d.file.a2)."
+  },
+  "queueActionOther": "Autre action",
+  "@queueActionOther": {
+    "description": "Action de la file dont le type n’est pas reconnu par cette version."
+  },
+  "queueSeeSemantics": "Hors réseau, voir les actions en attente",
+  "@queueSeeSemantics": {
+    "description": "Libellé accessible du bandeau « Hors réseau » touchable : il ouvre l’écran des actions en attente."
   }
 }

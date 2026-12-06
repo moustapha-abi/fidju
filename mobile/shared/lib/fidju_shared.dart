@@ -20,6 +20,7 @@ export 'src/navigation/fidju_router.dart';
 export 'src/navigation/route_guard.dart';
 export 'src/outbox/connectivity_network_status.dart';
 export 'src/outbox/outbox_database.dart';
+export 'src/outbox/outbox_pending_action.dart';
 export 'src/outbox/outbox_processor.dart';
 export 'src/outbox/outbox_providers.dart';
 export 'src/outbox/outbox_repository.dart';

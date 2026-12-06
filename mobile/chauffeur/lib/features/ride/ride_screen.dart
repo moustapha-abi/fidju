@@ -11,6 +11,7 @@ import '../offer/offer_models.dart' show OfferPaymentMethod;
 import '../payment/cash_payment_screen.dart';
 import '../payment/widgets/cash_parts.dart' show CashPaidCard;
 import '../payment/widgets/wave_parts.dart';
+import '../queue/queue_screen.dart';
 import 'ride_controller.dart';
 import 'ride_format.dart';
 import 'ride_models.dart';
@@ -145,7 +146,12 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       bool showOfflineStrip = true,
     }) => RideScaffold(
       banner: state.offline && showOfflineStrip
-          ? RideOfflineStrip(message: l10n.rideOfflineBanner)
+          ? RideOfflineStrip(
+              message: l10n.rideOfflineBanner,
+              onSee: () => unawaited(openQueueScreen(context, fromRide: true)),
+              seeLabel: l10n.queueSee,
+              seeSemanticLabel: l10n.queueSeeSemantics,
+            )
           : null,
       body: body,
       actions: actions,

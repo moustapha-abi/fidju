@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../queue/queue_screen.dart';
 import 'close_controller.dart';
 import 'close_gateway.dart';
 import 'close_state.dart';
@@ -45,7 +48,14 @@ class CloseShiftView extends ConsumerWidget {
       vehicleSubtitle: vehicleSubtitle,
       body: body,
       actions: actions,
-      banner: offlineBanner ? OfflineStrip(message: l10n.serviceOfflineBanner) : null,
+      banner: offlineBanner
+          ? OfflineStrip(
+              message: l10n.serviceOfflineBanner,
+              onSee: () => unawaited(openQueueScreen(context)),
+              seeLabel: l10n.queueSee,
+              seeSemanticLabel: l10n.queueSeeSemantics,
+            )
+          : null,
     );
 
     final Widget screen = switch (state.phase) {
