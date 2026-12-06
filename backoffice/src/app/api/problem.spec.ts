@@ -87,6 +87,11 @@ describe('Erreurs de l’API', () => {
     [422, 'OUTSIDE_SERVICE_AREA', 'errors.outsideServiceArea'],
     [422, 'ESTIMATE_EXPIRED', 'errors.estimateExpired'],
     [422, 'ODOMETER_INVALID', 'errors.odometerInvalid'],
+    [
+      422,
+      'ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION',
+      'errors.odometerRecordedBeforeVehicleCreation',
+    ],
     [409, 'MAINTENANCE_PLAN_NOT_APPLICABLE', 'errors.maintenancePlanNotApplicable'],
     [409, 'CASH_HANDOVER_ALREADY_VALIDATED', 'errors.cashHandoverAlreadyValidated'],
     [422, 'DISCREPANCY_COMMENT_REQUIRED', 'errors.discrepancyCommentRequired'],
