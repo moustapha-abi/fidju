@@ -1,0 +1,335 @@
+import 'dart:async';
+
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'ride_gateway.dart';
+import 'ride_models.dart';
+import 'ride_state.dart';
+
+/// Parcours de la course acceptée : « Vers le passager » (`ACCEPTEE`) puis « Sur
+/// place » (`SUR_PLACE`).
+///
+/// Règles :
+/// - le statut affiché est toujours celui que le cœur a rendu : sans réponse du
+///   cœur, « Je suis arrivé » est seulement enregistré sur le téléphone et la
+///   course reste « Vers le passager » (ADR 0014, point 4) ;
+/// - une action en cours, en file ou incertaine n'est jamais renvoyée par un
+///   second toucher : une seule demande à la fois, une seule clé d'idempotence ;
+/// - le résultat tardif d'une action en file n'est lu que s'il porte la clé de
+///   cette action.
+class RideController extends Notifier<RideState> {
+  /// Suit le résultat de l'action restée en file, et d'elle seule.
+  StreamSubscription<RideActionResult>? _queuedWatch;
+
+  /// Clé de l'action suivie par [_queuedWatch], `null` sans attente suivie.
+  String? _queuedKey;
+
+  /// Change à chaque ouverture : une réponse arrivée après un changement de course
+  /// est ignorée.
+  int _generation = 0;
+
+  @override
+  RideState build() {
+    ref.watch(rideGatewayProvider);
+    ref.onDispose(() => unawaited(_queuedWatch?.cancel()));
+    return const RideState();
+  }
+
+  RideGateway get _gateway => ref.read(rideGatewayProvider);
+
+  bool _current(int generation) => ref.mounted && generation == _generation;
+
+  /// Ouvre le suivi de la course [rideId] et la lit.
+  ///
+  /// Une arrivée ou un départ de cette course encore dans la file du téléphone
+  /// (écran recréé, application relancée) est retrouvé AVANT la lecture : son
+  /// résultat est suivi par sa clé et les boutons ne sont pas réactivés, la
+  /// phase passe à « en file » dès que la course est lue au même statut.
+  Future<void> open(String rideId) async {
+    final int generation = ++_generation;
+    _stopWatching();
+    state = RideState(rideId: rideId);
+    PendingRideAction? pending;
+    try {
+      pending = await _gateway.pendingAction(rideId);
+    } on Object {
+      // File illisible : on ouvre comme sans attente connue.
+      pending = null;
+    }
+    if (!_current(generation)) return;
+    if (pending != null) {
+      state = RideState(rideId: rideId, action: pending.action);
+      _watch(pending.idempotencyKey);
+    }
+    await _load(generation);
+  }
+
+  /// « Actualiser » : relit la course. Un échec de lecture n'efface rien : la
+  /// dernière course connue reste affichée, avec le bandeau « Hors réseau » si le
+  /// cœur n'a pas répondu.
+  Future<void> reload() async {
+    final String? rideId = state.rideId;
+    if (rideId == null) return;
+    final int generation = _generation;
+    if (state.ride == null || state.phase == RidePhase.loadFailed) {
+      // Une action en file n'est jamais effacée : sa clé reste suivie et son
+      // action reste notée, la course relue la remettra « en file ».
+      state = RideState(rideId: rideId, action: _queuedKey == null ? null : state.action);
+    }
+    await _load(generation);
+  }
+
+  /// Une action attend une réponse (envoi ou file) : un échec de lecture ne
+  /// l'efface pas.
+  bool get _waiting => state.phase == RidePhase.queued || state.phase == RidePhase.sending;
+
+  Future<void> _load(int generation) async {
+    final String? rideId = state.rideId;
+    if (rideId == null) return;
+    // La file est lue AVANT le cœur : une action déjà partie (donc acceptée) est
+    // alors retrouvée par la lecture de la course, et une action disparue sans
+    // résultat (refus manqué, purge par âge) n'est jamais confondue avec elle.
+    final String? trackedKey = _queuedKey;
+    final bool keyGone = trackedKey != null && await _leftQueue(rideId);
+    if (!_current(generation)) return;
+    try {
+      final DriverRide ride = await _gateway.loadRide(rideId);
+      if (!_current(generation)) return;
+      _onFreshRide(ride);
+      if (keyGone && _queuedKey == trackedKey) _expireWaiting();
+    } on NetworkUnavailable {
+      if (!_current(generation)) return;
+      // Course déjà connue : on la garde, l'écran dit seulement que le réseau manque.
+      state = state.ride == null
+          ? state.copyWith(
+              phase: RidePhase.loadFailed,
+              failure: RideFailure.network,
+              clearTraceId: true,
+            )
+          : state.copyWith(offline: true);
+    } on ApiProblem catch (problem) {
+      if (!_current(generation)) return;
+      // Pendant l'attente d'une action, l'échec de lecture n'est qu'une
+      // indication : phase, course connue et suivi de la clé restent.
+      state = state.copyWith(
+        phase: _waiting ? null : RidePhase.loadFailed,
+        failure: rideFailureFromProblem(problem),
+        traceId: problem.traceId,
+        clearTraceId: problem.traceId == null,
+      );
+    } on Object {
+      if (!_current(generation)) return;
+      state = state.copyWith(
+        phase: _waiting ? null : RidePhase.loadFailed,
+        failure: RideFailure.unexpected,
+        clearTraceId: true,
+      );
+    }
+  }
+
+  /// Vrai si plus aucune action de la course [rideId] n'est en file. File
+  /// illisible : faux, l'attente est gardée.
+  ///
+  /// `pendingKeyFor` (file d'envoi) rend `null` hors session ouverte, exactement
+  /// comme pour une file vide : sans session, la clé paraît donc « partie ». C'est
+  /// sans risque : sans session, la lecture de la course échoue aussi (401, donc
+  /// `RideFailure.sessionRequired`) et [_load] n'atteint jamais [_expireWaiting],
+  /// appelée seulement après une lecture réussie. La phase `expired` ne peut pas
+  /// naître d'une session absente.
+  Future<bool> _leftQueue(String rideId) async {
+    try {
+      return await _gateway.pendingAction(rideId) == null;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// L'action suivie a quitté la file sans résultat vu : aucun résultat ne viendra.
+  /// Si la course n'a pas avancé, l'attente se termine sans rien affirmer (ni
+  /// succès, ni renvoi) et le chauffeur peut refaire le geste, avec une nouvelle
+  /// action. Un statut qui a avancé a déjà été réglé par la lecture.
+  void _expireWaiting() {
+    final RideAction? action = state.action;
+    final DriverRide? ride = state.ride;
+    if (state.phase != RidePhase.queued || action == null || ride == null) return;
+    if (ride.status != _statusBefore(action)) return;
+    _stopWatching();
+    // `offline: false` garde l'état réseau de la dernière lecture : elle vient de réussir.
+    state = state.copyWith(phase: RidePhase.expired, offline: false, clearFailure: true);
+  }
+
+  /// Place de [incoming] par rapport à la course déjà appliquée (`Ride.revision`,
+  /// jeton d'ordre du contrat : une révision inférieure ou égale à celle déjà
+  /// appliquée est ignorée).
+  ///
+  /// Sans comparaison possible, on applique : course différente, ou révision
+  /// absente d'un côté (le contrat la sert toujours, son absence est une
+  /// anomalie). Ignorer à tort un état sans révision figerait l'écran, alors
+  /// qu'appliquer garde le comportement d'avant le jeton d'ordre.
+  _Order _orderOf(DriverRide incoming) {
+    final DriverRide? known = state.ride;
+    final int? knownRevision = known?.revision;
+    final int? incomingRevision = incoming.revision;
+    if (known == null ||
+        known.id != incoming.id ||
+        knownRevision == null ||
+        incomingRevision == null) {
+      return _Order.newer;
+    }
+    if (incomingRevision < knownRevision) return _Order.older;
+    if (incomingRevision == knownRevision) return _Order.same;
+    return _Order.newer;
+  }
+
+  /// Une réponse est arrivée : le bandeau « Hors réseau » se retire.
+  /// Pendant une attente, l'indication d'un échec de lecture précédent se retire
+  /// aussi : la lecture vient de réussir.
+  void _liftOffline() {
+    final bool staleReadFailure = _waiting && state.failure != null;
+    if (state.offline || staleReadFailure) {
+      state = state.copyWith(offline: false, clearFailure: staleReadFailure);
+    }
+  }
+
+  /// Course relue : elle remplace l'état, sauf si elle est plus ancienne ou égale à
+  /// celle déjà appliquée, ou si une action en file n'a rien changé au statut
+  /// (l'attente reste affichée).
+  void _onFreshRide(DriverRide ride) {
+    final DriverRide? known = state.ride;
+    switch (_orderOf(ride)) {
+      case _Order.older:
+        // Lecture dépassée (arrivée après un résultat plus récent) : rien ne change,
+        // la phase en cours, dont l'attente en file, est conservée.
+        _liftOffline();
+        return;
+      case _Order.same:
+        // Même révision : ni statut ni course ne changent. Seule une phase
+        // d'incertitude ou de refus, que « Actualiser » doit trancher, se termine.
+        if (known != null &&
+            (state.phase == RidePhase.uncertain || state.phase == RidePhase.refused)) {
+          _stopWatching();
+          _settle(known);
+        } else {
+          _liftOffline();
+        }
+        return;
+      case _Order.newer:
+        break;
+    }
+    // L'action en file n'a rien changé au statut : l'attente reste affichée, que
+    // l'écran l'ait lancée (phase en file) ou retrouvée à l'ouverture (clé suivie).
+    final RideAction? waitingAction = state.action;
+    if ((state.phase == RidePhase.queued || _queuedKey != null) &&
+        waitingAction != null &&
+        ride.status == _statusBefore(waitingAction)) {
+      state = state.copyWith(phase: RidePhase.queued, ride: ride, offline: false, clearFailure: true);
+      return;
+    }
+    _stopWatching();
+    _settle(ride);
+  }
+
+  /// Le cœur a rendu la course : l'écran suit son statut.
+  void _settle(DriverRide ride) {
+    final bool handled = ride.status == RideStatus.accepted || ride.status == RideStatus.onSite;
+    state = RideState(
+      rideId: state.rideId,
+      phase: handled ? RidePhase.ready : RidePhase.closed,
+      ride: ride,
+    );
+  }
+
+  /// « Je suis arrivé » (course `ACCEPTEE`).
+  Future<void> arrive() => _perform(RideAction.arrive, RideStatus.accepted);
+
+  /// « Démarrer la course » (course `SUR_PLACE`).
+  Future<void> start() => _perform(RideAction.start, RideStatus.onSite);
+
+  Future<void> _perform(RideAction action, RideStatus expected) async {
+    final DriverRide? ride = state.ride;
+    // Sans effet hors de l'écran prêt (ou de l'action non envoyée, à refaire), au
+    // bon statut : jamais deux demandes à la fois.
+    if ((state.phase != RidePhase.ready && state.phase != RidePhase.expired) || ride == null || ride.status != expected) return;
+    final int generation = _generation;
+    state = state.copyWith(phase: RidePhase.sending, action: action, clearFailure: true);
+    final RideActionResult result;
+    try {
+      result = await _gateway.perform(ride.id, action, occurredAt: ref.read(rideClockProvider)());
+    } on Object {
+      if (!_current(generation)) return;
+      // Erreur interne : l'action a pu être mise en file, on n'affirme rien.
+      state = state.copyWith(phase: RidePhase.uncertain, clearFailure: true);
+      return;
+    }
+    if (!_current(generation)) return;
+    _apply(result);
+  }
+
+  /// Statut de la course avant que [action] soit acceptée par le cœur.
+  static RideStatus _statusBefore(RideAction action) => switch (action) {
+    RideAction.arrive => RideStatus.accepted,
+    RideAction.start => RideStatus.onSite,
+  };
+
+  void _onQueuedOutcome(RideActionResult result) {
+    // Action retrouvée à l'ouverture, course pas encore lue : seul un résultat
+    // qui porte la course peut être appliqué.
+    final bool unread = state.ride == null && _queuedKey != null;
+    // Seule une action restée en file attend un résultat tardif.
+    if (state.phase != RidePhase.queued && !unread) return;
+    _stopWatching();
+    if (unread && result is! RideActionDone) {
+      // Sans course connue, un refus ou un état inconnu ne peut pas s'afficher :
+      // la course est relue, c'est elle qui tranche.
+      state = RideState(rideId: state.rideId);
+      unawaited(_load(_generation));
+      return;
+    }
+    _apply(result);
+  }
+
+  void _apply(RideActionResult result) {
+    switch (result) {
+      case RideActionDone(:final DriverRide ride):
+        _stopWatching();
+        final DriverRide? known = state.ride;
+        // Résultat plus ancien ou égal à la course déjà appliquée (une lecture a
+        // pris les devants) : on garde la course connue, mais l'action est
+        // terminée, donc l'envoi ou l'attente se termine aussi.
+        _settle(known != null && _orderOf(ride) != _Order.newer ? known : ride);
+      case RideActionQueued(:final String? idempotencyKey):
+        state = state.copyWith(phase: RidePhase.queued, offline: true, clearFailure: true);
+        _watch(idempotencyKey);
+      case RideActionUnknown():
+        state = state.copyWith(phase: RidePhase.uncertain, clearFailure: true);
+      case RideActionRefused(:final RideFailure failure, :final String? traceId):
+        state = state.copyWith(
+          phase: RidePhase.refused,
+          failure: failure,
+          traceId: traceId,
+          clearTraceId: traceId == null,
+        );
+    }
+  }
+
+  void _watch(String? idempotencyKey) {
+    _stopWatching();
+    if (idempotencyKey == null) return;
+    _queuedKey = idempotencyKey;
+    _queuedWatch = _gateway.queuedOutcomes(idempotencyKey).listen(_onQueuedOutcome);
+  }
+
+  void _stopWatching() {
+    unawaited(_queuedWatch?.cancel());
+    _queuedWatch = null;
+    _queuedKey = null;
+  }
+}
+
+/// Ordre d'une course reçue par rapport à celle déjà appliquée.
+enum _Order { older, same, newer }
+
+/// État du parcours « Vers le passager » et « Sur place ».
+final NotifierProvider<RideController, RideState> rideControllerProvider =
+    NotifierProvider<RideController, RideState>(RideController.new);
