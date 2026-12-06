@@ -182,7 +182,7 @@
     /* Déclaration de la part Wave d'un paiement en deux parts : le solde reste à encaisser en espèces */
     declarerPart: function (v, d) { d.partDeclaree = true; if (!S.online) d.file = (d.file || 0) + 1; },
     encaisser: function (v, d) {
-      var du = duCourse(d), pw = d.partWave || 0, m = du - pw - (d.ecart ? 100 : 0);
+      var du = duCourse(d), pw = d.partWave || 0, m = du - pw - (d.ecart ? ui.ecartExemple(du - pw) : 0);
       d.montantPaye = m; d.modeFinal = pw ? 'mixte' : 'especes';
       d.service = d.service || [];
       var r = ui.course(d, d.courseId);

@@ -94,5 +94,7 @@
     return s + '</div>';
   };
 
+  /* Écart de l'exemple « Le montant reçu est différent » : 100 FCFA, borné au montant à encaisser (jamais de reçu négatif) */
+  ui.ecartExemple = function (aEncaisser) { return Math.max(0, Math.min(100, aEncaisser)); };
   window.ui = ui;
 })();

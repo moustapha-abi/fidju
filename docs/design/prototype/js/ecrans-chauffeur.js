@@ -427,7 +427,7 @@
   };
 
   /* Encaissement en espèces (L1-PAY-01) : le montant dû est proposé ; confirmer l'encaisse au montant dû ; un montant
-     reçu différent ouvre la saisie de l'écart, avec un motif obligatoire. L'écart de l'exemple (−100 FCFA) est fixe :
+     reçu différent ouvre la saisie de l'écart, avec un motif obligatoire. L'écart de l'exemple (−100 FCFA, jamais au-delà du montant à encaisser) est fixe :
      la saisie du montant reçu et le trop-perçu restent à trancher (question ouverte de L1-PAY-01). */
   E.c_encaisser = function (c, d) {
     var duTotal = duChf(d), pw = d.partWave || 0, du = duTotal - pw;
@@ -439,12 +439,12 @@
         '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="ecart">' + c.t('d.enc.different') + '</button>';
       return ecranCourse(c, d, { carte: carteArrivee(d, 330), corps: corps });
     }
-    var recu = du - 100;
+    var ec = ui.ecartExemple(du), recu = du - ec;
     var motifs = ['d.enc.m1', 'd.enc.m2', 'd.enc.m3'];
     var corpsE = '<h1 class="chf-h1">' + c.t('d.enc.titre') + '</h1>' +
       '<dl class="chf-ecart"><div><dt>' + libDu + '</dt><dd>' + ui.fcfa(du) + '</dd></div>' +
       '<div><dt>' + c.t('d.enc.recu') + '</dt><dd>' + ui.fcfa(recu) + '</dd></div>' +
-      '<div class="neg"><dt>' + c.t('d.enc.ecart') + '</dt><dd>−' + ui.fcfa(100) + '</dd></div></dl>' +
+      '<div class="neg"><dt>' + c.t('d.enc.ecart') + '</dt><dd>−' + ui.fcfa(ec) + '</dd></div></dl>' +
       '<p class="chf-texte petit-t" id="motif-lbl">' + c.t('d.enc.motifObl') + '</p>' +
       '<div class="motifs" role="radiogroup" aria-labelledby="motif-lbl">' + motifs.map(function (m, i) {
         return '<button type="button" class="ctl' + (d.motif === i ? ' on' : '') + '" role="radio" aria-checked="' + (d.motif === i) + '" data-act="motif" data-v="' + i + '"><span class="ctl-case rond">' + (d.motif === i ? ic('valide', 20) : '') + '</span>' + c.t(m) + '</button>';
@@ -474,7 +474,8 @@
       (c.online ? '' : '<p class="chf-hlcarte">' + ic('horsreseau', 20) + '<span>' + c.t('d.wqr.hl') + '</span></p>') + '</div>' +
       '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="' + (part ? 'declarerPart' : 'declarerWave') + '" data-go="' + (part ? 'encaisser' : 'paye') + '">' + ic('valide', 30) +
       c.t(part ? 'd.wqr.payePart' : 'd.wqr.paye', { m: ui.fcfa(m) }) + '</button>' +
-      (part ? '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="part-wave">' + c.t('d.wqr.modifier') + '</button>'
+      (part ? '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="part-wave">' + c.t('d.wqr.modifier') + '</button>' +
+        '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="modeEsp" data-go="encaisser">' + c.t('d.wqr.toutEsp') + '</button>'
         : '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="modeEsp" data-go="encaisser">' + c.t('d.wqr.especes') + '</button>');
     return ecranCourse(c, d, { carte: carteArrivee(d, 200), corps: corps });
   };

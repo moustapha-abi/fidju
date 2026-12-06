@@ -327,6 +327,7 @@ window.I18N = {
     'd.wqr.payePart': 'Le passager a payé {m} par Wave',
     'd.wqr.especes': 'Le passager paie en espèces',
     'd.wqr.modifier': 'Modifier la part Wave',
+    'd.wqr.toutEsp': 'Le passager paie tout en espèces',
     'd.wqr.hl': 'Pas de réseau : votre déclaration partira au retour du réseau.',
     'd.part.titre': 'Part payée par Wave',
     'd.part.sous': 'Montant dû : {m}. Le passager paie cette part par Wave, puis le solde en espèces.',

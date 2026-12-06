@@ -29,7 +29,7 @@ node docs/design/apercus/capturer-chauffeur.js docs/design/captures/2026-12-06-c
 | `09-part-wave-erreur-montant-du-atteint-fr.png` | Part égale au montant dû : refusée, message qui dit la borne | idem |
 | `10-part-wave-erreur-vide-fr.png` | Aucun montant saisi : message | idem |
 | `11-part-wave-sans-reseau-fr.png` | Saisie sans réseau (bandeau « Hors réseau ») | idem |
-| `12-part-wave-a-payer-par-qr-fr.png` | Part de 200 FCFA à payer par Wave (même écran que 03) | « Le passager a payé 200 FCFA par Wave » (96 dp) |
+| `12-part-wave-a-payer-par-qr-fr.png` | Part de 200 FCFA à payer par Wave (même écran que 03), avec les deux replis en boutons secondaires : « Modifier la part Wave » et « Le passager paie tout en espèces » | « Le passager a payé 200 FCFA par Wave » (96 dp) |
 | `13-solde-en-especes-apres-la-part-wave-fr.png` | Encaissement du solde : « Solde dû en espèces 300 FCFA », « Déjà payé par Wave : 200 FCFA » | « Confirmer 300 FCFA encaissés » (96 dp) |
 | `14-solde-en-especes-ecart-fr.png` | Solde reçu différent : solde dû, reçu, écart, motif | « Confirmer 200 FCFA encaissés » (72 dp) |
 | `15-course-payee-deux-parts-fr.png` | Course payée en deux parts : Wave 200, Espèces 300, Total payé 500 | « Je suis disponible » (72 dp) |
@@ -38,12 +38,13 @@ node docs/design/apercus/capturer-chauffeur.js docs/design/captures/2026-12-06-c
 | `18-paiement-espece-operateur-avec-lien-deux-parts-fr.png` | Course de l'opérateur : lien « Une partie par Wave, le reste en espèces » | « Encaisser 500 FCFA en espèces » (96 dp) |
 | `19-recapitulatif-wave-declare-fr.png` | Fin de service : remise attendue 1 200 FCFA (espèces seules), parts Wave déclarées 700 FCFA à part | « Terminer » (72 dp) |
 | `20-recapitulatif-wave-declare-sans-reseau-fr.png` | Idem, sans réseau | idem |
+| `21-solde-50-ecart-borne-au-solde-fr.png` | Part Wave de 450 FCFA, solde de 50 : l'écart d'exemple est borné au solde (reçu 0, écart −50), jamais de montant négatif | « Confirmer 0 FCFA encaissés » (72 dp) |
 
-Hors de ces captures : le prototype joue aussi le repli « Le passager paie en espèces » depuis l'écran du QR (retour à l'encaissement du montant dû) et « Modifier la part Wave » (retour à la saisie).
+Hors de ces captures : le prototype joue aussi le repli « Le passager paie en espèces » depuis l'écran du QR d'une course entière (retour à l'encaissement du montant dû) et « Modifier la part Wave » (retour à la saisie). Depuis l'écran de la part Wave (capture 12), « Le passager paie tout en espèces » annule la part et ramène à l'encaissement du montant dû en entier.
 
 ## Contrastes mesurés (WCAG 2.1, formule de luminance relative)
 
-Mesurés par le script sur chaque nœud de texte visible des 20 captures ; le plus faible est 5,43. Seuils AA : 4,5 pour le texte courant, 3 pour le grand texte et les éléments graphiques.
+Mesurés par le script sur chaque nœud de texte visible des 21 captures ; le plus faible est 5,43. Seuils AA : 4,5 pour le texte courant, 3 pour le grand texte et les éléments graphiques.
 
 | Texte | Fond | Rapport | Où |
 | --- | --- | --- | --- |

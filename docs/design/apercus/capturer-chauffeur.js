@@ -143,6 +143,7 @@ const CAPTURES = [
   { lot: 'wave-qr', f: '18-paiement-espece-operateur-avec-lien-deux-parts', hash: 'p2/paiement' },
   { lot: 'wave-qr', f: '19-recapitulatif-wave-declare', hash: 'p5/recap', variante: 0 },
   { lot: 'wave-qr', f: '20-recapitulatif-wave-declare-sans-reseau', hash: 'p5/recap', horsLigne: true, variante: 0 },
+  { lot: 'wave-qr', f: '21-solde-50-ecart-borne-au-solde', hash: 'p3/paiement', clics: PART.concat(CH('part', 450), ['[data-act="partValider"]', '[data-act="declarerPart"]', '[data-act="ecart"]', '[data-act="motif"][data-v="0"]']) },
 
   // Alertes et états d'exception. Les étapes d'alerte sont celles du parcours 3 (course hélée), seules à rendre « Revenir » vers la course hélée.
   { lot: 'alertes', f: '01-alerte-confirmation', hash: 'p3/c-alerte' },
