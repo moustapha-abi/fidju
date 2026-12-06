@@ -73,6 +73,7 @@ class ClosedRecapScreen extends ConsumerWidget {
     return PopScope(
       canPop: false,
       child: ServiceScaffold(
+        scrollHint: true,
         vehicleTitle: vehicleTitle,
         vehicleSubtitle: vehicleSubtitle,
         body: Column(
@@ -139,6 +140,17 @@ class ClosedRecapScreen extends ConsumerWidget {
               value: '${summary.unpaidRideCount}',
               attention: summary.unpaidRideCount > 0,
             ),
+            // La règle de la remise se lit juste sous la ligne qu'elle explique.
+            if (summary.unpaidRideCount > 0)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  FidjuSpacing.xs,
+                  0,
+                  FidjuSpacing.xs,
+                  FidjuSpacing.sm,
+                ),
+                child: Text(l10n.closeRecapUnpaidNote, style: text.bodyMedium),
+              ),
             _RecapLine(label: l10n.closeRecapCash, value: formatFcfa(summary.cashCollectedXof)),
             _RecapLine(label: l10n.closeRecapMobile, value: formatFcfa(summary.mobileMoneyCollectedXof)),
             _RecapGroup(
@@ -156,11 +168,10 @@ class ClosedRecapScreen extends ConsumerWidget {
                 start: formatKmWithUnit(startKm),
                 end: formatKmWithUnit(endKm),
               ),
-            const SizedBox(height: FidjuSpacing.sm),
-            Text(
-              summary.unpaidRideCount > 0 ? l10n.closeRecapUnpaidNote : l10n.closeRecapHandoverAuto,
-              style: text.bodyMedium,
-            ),
+            if (summary.unpaidRideCount == 0) ...<Widget>[
+              const SizedBox(height: FidjuSpacing.sm),
+              Text(l10n.closeRecapHandoverAuto, style: text.bodyMedium),
+            ],
             const SizedBox(height: FidjuSpacing.md),
             Text(l10n.closeDoneHandover, style: text.bodyLarge),
             if (reference != null)

@@ -240,9 +240,11 @@ class _OdometerStartLine extends StatelessWidget {
   }
 }
 
-/// Message d'erreur du relevé : bandeau rouge clair resserré (14 px, marges de 8 dp),
-/// deux lignes avec la police de l'app. Le texte dit la règle et la valeur de
-/// référence : la couleur n'est jamais seule.
+/// Message d'erreur du relevé : bandeau rouge clair resserré (13 px, marges de 6 dp
+/// en hauteur), sur toute la largeur, sans icône : la place sert aux deux phrases
+/// (la règle et la valeur de référence, puis l'issue « prévenez le gestionnaire »)
+/// pour que le pavé tienne sans défiler. La couleur n'est jamais seule : le texte
+/// dit l'erreur.
 class _OdometerError extends StatelessWidget {
   const _OdometerError({required this.message});
 
@@ -252,23 +254,14 @@ class _OdometerError extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
     child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.md, vertical: FidjuSpacing.sm),
+      padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.md, vertical: 6),
       decoration: BoxDecoration(
         color: FidjuColors.redLight,
         borderRadius: BorderRadius.circular(FidjuRadii.card),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          const ExcludeSemantics(child: Icon(Icons.error_outline, color: FidjuColors.red, size: 18)),
-          const SizedBox(width: FidjuSpacing.sm),
-          Expanded(
-            child: Text(
-              message,
-              style: FidjuTypography.of(context).bodyMedium!.copyWith(color: FidjuColors.red, fontSize: 14),
-            ),
-          ),
-        ],
+      child: Text(
+        message,
+        style: FidjuTypography.of(context).bodyMedium!.copyWith(color: FidjuColors.red, fontSize: 13),
       ),
     ),
   );

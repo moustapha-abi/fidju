@@ -35,6 +35,10 @@ class CloseController extends Notifier<CloseState> {
   /// Clé de la fermeture suivie.
   String? _queuedKey;
 
+  /// Relecture du dernier relevé lancée à l'ouverture de la saisie : la validation
+  /// l'attend avant de décider de l'avertissement.
+  Future<void>? _readingRefresh;
+
   @override
   CloseState build() {
     ref.watch(closeGatewayProvider);
@@ -107,7 +111,7 @@ class CloseController extends Notifier<CloseState> {
     }
     _highReadingConfirmed = false;
     state = CloseState(phase: ClosePhase.odometer, shift: shift);
-    unawaited(_loadLastReading(shift));
+    _readingRefresh = _loadLastReading(shift);
   }
 
   /// Retour au service (rien n'est envoyé).
@@ -156,6 +160,18 @@ class CloseController extends Notifier<CloseState> {
     if (state.odometerKm == null) {
       state = state.copyWith(failure: CloseFailure.odometerMissing);
       return;
+    }
+    // La relecture du dernier relevé finit avant toute décision d'avertir ; elle
+    // ne lève jamais (repli sur le kilométrage de début en cas d'échec). Le
+    // chauffeur peut avoir quitté la saisie ou effacé le relevé pendant l'attente.
+    final Future<void>? reading = _readingRefresh;
+    if (reading != null) {
+      await reading;
+      if (!ref.mounted || state.phase != ClosePhase.odometer) return;
+      if (state.odometerKm == null) {
+        state = state.copyWith(failure: CloseFailure.odometerMissing);
+        return;
+      }
     }
     if (state.odometerIsHigh && !_highReadingConfirmed) {
       state = state.copyWith(phase: ClosePhase.odometerWarning, clearFailure: true);

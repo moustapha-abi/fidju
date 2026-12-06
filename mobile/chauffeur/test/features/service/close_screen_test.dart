@@ -11,6 +11,7 @@ import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/widgets/offline_strip.dart';
 import 'package:chauffeur/features/service/widgets/service_button.dart';
+import 'package:chauffeur/features/service/widgets/scroll_end_hint.dart';
 import 'package:chauffeur/features/service/widgets/service_notice.dart';
 import 'package:chauffeur/features/service/widgets/service_scaffold.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -644,6 +645,37 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('récapitulatif : la règle de la remise suit la ligne « non payées », avant les paiements', (
+      tester,
+    ) async {
+      await toRecap(tester);
+
+      final double unpaid = top(tester, find.text(fr.closeRecapUnpaid));
+      final double note = top(tester, find.text(fr.closeRecapUnpaidNote));
+      final double cash = top(tester, find.text(fr.closeRecapCash));
+      expect(note, greaterThan(unpaid));
+      expect(note, lessThan(cash), reason: 'la note est juste sous la ligne qu’elle explique');
+      expect(find.text(fr.closeRecapHandoverAuto), findsNothing);
+    });
+
+    testWidgets('récapitulatif : une ombre signale la suite sous le pli, elle disparaît en bout de zone', (
+      tester,
+    ) async {
+      await toRecap(tester);
+
+      final ScrollableState scroller = tester.state<ScrollableState>(
+        find.descendant(of: find.byType(ServiceScaffold), matching: find.byType(Scrollable)).first,
+      );
+      expect(scroller.position.maxScrollExtent, greaterThan(0), reason: 'le récapitulatif dépasse le pli');
+      expect(find.byKey(scrollEndHintKey), findsOneWidget);
+
+      scroller.position.jumpTo(scroller.position.maxScrollExtent);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byKey(scrollEndHintKey), findsNothing);
+    });
+
     testWidgets('toutes payées : la ligne « non payées » vaut 0 et se distingue de l’autre cas', (tester) async {
       close.answer = (int km) => ShiftClosed(demoSummary(unpaid: 0));
       await toRecap(tester);
@@ -692,7 +724,14 @@ void main() {
       await toOdometer(tester);
       await validate(tester, '12400');
 
-      expect(find.text(fr.closeFailureOdometerInvalid('12\u00a0486\u00a0km')), findsOneWidget);
+      final Finder message = find.text(fr.closeFailureOdometerInvalid('12\u00a0486\u00a0km'));
+      expect(message, findsOneWidget);
+      expect(
+        fr.closeFailureOdometerInvalid('12\u00a0486\u00a0km'),
+        contains('prévenez le gestionnaire'),
+        reason: 'l’issue suit la règle',
+      );
+      expect(tester.widget<Text>(message).style?.fontSize, greaterThanOrEqualTo(13));
       expect(find.text(fr.closeOdometerStart('12\u00a0486\u00a0km')), findsOneWidget);
       expect(find.textContaining('Dernier relevé'), findsNothing);
       expect(tester.getSize(find.byKey(const ValueKey<String>('touche-5'))).height, greaterThanOrEqualTo(56));

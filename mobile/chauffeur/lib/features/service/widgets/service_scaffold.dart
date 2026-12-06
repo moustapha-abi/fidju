@@ -2,6 +2,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
+import 'scroll_end_hint.dart';
 
 /// Gabarit des écrans de service (maquette du chauffeur en portrait) : bandeau
 /// noir avec le logo et le véhicule, puis panneau à coins supérieurs arrondis qui
@@ -20,6 +21,7 @@ class ServiceScaffold extends StatelessWidget {
     this.actions = const <Widget>[],
     this.banner,
     this.dark = false,
+    this.scrollHint = false,
   });
 
   /// Ligne forte de l'en-tête, par exemple « Tricycle 02 ». `null` quand le
@@ -39,6 +41,9 @@ class ServiceScaffold extends StatelessWidget {
 
   /// Panneau noir au lieu de blanc (écran « Disponible »).
   final bool dark;
+
+  /// Ombre en bas du contenu tant qu'il reste une suite sous le pli (récapitulatif).
+  final bool scrollHint;
 
   @override
   Widget build(BuildContext context) {
@@ -123,15 +128,18 @@ class ServiceScaffold extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         Expanded(
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.fromLTRB(
-                              FidjuSpacing.lg,
-                              FidjuSpacing.xl,
-                              FidjuSpacing.lg,
-                              FidjuSpacing.sm,
-                            ),
-                            child: body,
-                          ),
+                          child: () {
+                            final Widget scroller = SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(
+                                FidjuSpacing.lg,
+                                FidjuSpacing.xl,
+                                FidjuSpacing.lg,
+                                FidjuSpacing.sm,
+                              ),
+                              child: body,
+                            );
+                            return scrollHint ? ScrollEndHint(child: scroller) : scroller;
+                          }(),
                         ),
                         if (actions.isNotEmpty)
                           ConstrainedBox(

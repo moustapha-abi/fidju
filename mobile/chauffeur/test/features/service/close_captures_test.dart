@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/widgets/service_button.dart';
+import 'package:chauffeur/features/service/widgets/service_scaffold.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
@@ -223,5 +224,22 @@ void main() {
     await toOdometer(tester);
     await validate(tester, '12538');
     await shoot(tester, '17-refus-paiement-wave-texte-130');
+  }, skip: !capture);
+
+  testWidgets('capture recapitulatif defile jusqu en bas', (tester) async {
+    // Le bas du récapitulatif : horaire, kilométrage, remise créée et référence.
+    final FakeCloseGateway close = FakeCloseGateway()
+      ..answer = ((int km) => ShiftClosed(demoSummary(unpaid: 2, endKm: km)));
+    await pumpAvailable(tester, close);
+    await toOdometer(tester);
+    await validate(tester, '12538');
+    final ScrollableState scroller = tester.state<ScrollableState>(
+      find.descendant(of: find.byType(ServiceScaffold), matching: find.byType(Scrollable)).first,
+    );
+    expect(scroller.position.maxScrollExtent, greaterThan(0));
+    scroller.position.jumpTo(scroller.position.maxScrollExtent);
+    await tester.pump();
+    await tester.pump();
+    await shoot(tester, '18-recapitulatif-bas');
   }, skip: !capture);
 }

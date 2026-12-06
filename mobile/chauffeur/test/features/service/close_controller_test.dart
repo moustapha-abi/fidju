@@ -123,6 +123,43 @@ void main() {
       expect(stateOf(c).lastReadingKm, isNull);
     });
 
+    test('valider avant la réponse de la relecture : l’avertissement suit le dernier relevé', () async {
+      // Début 12 486, dernier relevé corrigé 12 100, saisie 12 486 : 386 km.
+      close.lastKm = 12100;
+      close.lastKmGate = Completer<void>();
+      final ProviderContainer c = atOdometer();
+      enter(c, '12486');
+
+      final Future<void> validation = controllerOf(c).validateOdometer();
+      await pumpEventQueue();
+      // La relecture n'a pas répondu : rien n'est décidé, rien n'est envoyé.
+      expect(stateOf(c).phase, ClosePhase.odometer);
+      expect(close.closedWith, isEmpty);
+
+      close.lastKmGate!.complete();
+      await validation;
+
+      expect(stateOf(c).lastReadingKm, 12100);
+      expect(stateOf(c).odometerGapKm, 386);
+      expect(stateOf(c).phase, ClosePhase.odometerWarning);
+      expect(close.closedWith, isEmpty);
+    });
+
+    test('valider avant une relecture en échec : repli sur le début, sans blocage', () async {
+      close.lastKmError = Exception('coupure');
+      close.lastKmGate = Completer<void>();
+      final ProviderContainer c = atOdometer();
+      enter(c, '12500');
+
+      final Future<void> validation = controllerOf(c).validateOdometer();
+      await pumpEventQueue();
+      close.lastKmGate!.complete();
+      await validation;
+
+      expect(stateOf(c).referenceKm, 12486);
+      expect(close.closedWith, hasLength(1));
+    });
+
     test('pas de zéro de tête, sept chiffres au plus, effacement du dernier', () {
       final ProviderContainer c = atOdometer();
 

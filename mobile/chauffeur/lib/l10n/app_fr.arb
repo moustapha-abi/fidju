@@ -423,7 +423,7 @@
   "@closeRefusedStaysOpen": {
     "description": "Consigne de tout refus de fermeture (clé d.fin.ouvert du prototype)."
   },
-  "closeFailureOdometerInvalid": "Inférieur au kilométrage de début ({km}). Vérifiez le compteur.",
+  "closeFailureOdometerInvalid": "Inférieur au kilométrage de début ({km}). Vérifiez le compteur. Si le compteur est juste, prévenez le gestionnaire.",
   "@closeFailureOdometerInvalid": {
     "description": "422 ODOMETER_INVALID : le relevé de fin est inférieur au relevé de début.",
     "placeholders": {
@@ -432,7 +432,7 @@
       }
     }
   },
-  "closeFailureOdometerInvalidLast": "Inférieur au dernier relevé ({km}). Vérifiez le compteur.",
+  "closeFailureOdometerInvalidLast": "Inférieur au dernier relevé ({km}). Vérifiez le compteur. Si le compteur est juste, prévenez le gestionnaire.",
   "@closeFailureOdometerInvalidLast": {
     "description": "422 ODOMETER_INVALID : le relevé de fin est inférieur au dernier relevé relu au cœur.",
     "placeholders": {
