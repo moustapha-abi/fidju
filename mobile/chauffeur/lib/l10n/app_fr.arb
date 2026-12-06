@@ -1507,6 +1507,34 @@
   "@alertFailureUnexpected": {
     "description": "Réponse illisible ou erreur interne."
   },
+  "sessionExpiredTitle": "Votre session a expiré",
+  "@sessionExpiredTitle": {
+    "description": "Titre de l’écran affiché quand la session du chauffeur a pris fin sans qu’il l’ait demandé (renouvellement refusé ou échu, 401)."
+  },
+  "sessionExpiredText": "Pour continuer, reconnectez-vous avec votre matricule et votre mot de passe.",
+  "@sessionExpiredText": {
+    "description": "Texte de l’écran « Session expirée ». N’affirme rien sur le service ni sur les actions en attente d’envoi."
+  },
+  "sessionExpiredOffline": "Pas de réseau\u00a0: la connexion demande le réseau.",
+  "@sessionExpiredOffline": {
+    "description": "Raison écrite sous le texte de l’écran « Session expirée » quand le téléphone n’a pas de réseau. Le bouton reste actif."
+  },
+  "sessionExpiredReconnect": "Me reconnecter",
+  "@sessionExpiredReconnect": {
+    "description": "Bouton principal de l’écran « Session expirée » : ouvre l’écran de connexion."
+  },
+  "deviceDisabledTitle": "Ce téléphone est désactivé",
+  "@deviceDisabledTitle": {
+    "description": "Titre de l’écran affiché après un refus 403 TABLET_REVOKED : le téléphone du tricycle a été révoqué."
+  },
+  "deviceDisabledText": "Il ne peut plus ouvrir de service ni recevoir de course. Prévenez le gestionnaire de flotte.",
+  "@deviceDisabledText": {
+    "description": "Texte de l’écran « Téléphone désactivé », sans bouton."
+  },
+  "deviceDisabledNote": "Le téléphone ne se reconnecte pas de lui-même.",
+  "@deviceDisabledNote": {
+    "description": "Consigne de l’écran « Téléphone désactivé » : l’app ne réessaie pas en boucle."
+  },
   "queueTitle": "En attente d’envoi",
   "@queueTitle": {
     "description": "Titre de l’écran de la file locale tant qu’une action attend (clé d.file.titre du prototype)."

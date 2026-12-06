@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import 'features/auth/driver_login_screen.dart';
 import 'features/auth/session_gate.dart';
+import 'features/session/session_end_guard.dart';
+import 'features/session/session_end_screens.dart';
 import 'features/service/service_screen.dart';
 
 /// Adresse de l'écran de connexion (ADR 0055, décision 3).
@@ -14,7 +16,9 @@ const String signInLocation = '/connexion';
 /// Seules les routes déclarées ici existent : toute autre adresse ramène à
 /// l'écran de service (accueil du chauffeur connecté). Les liens profonds du
 /// système sont ignorés (`acceptPlatformLinks` reste à faux, voir
-/// [createFidjuRouter]). Les gardes de session (`SessionGuard`) protègent toutes les routes sauf la connexion.
+/// [createFidjuRouter]). Les gardes de session (`SessionGuard`) protègent toutes
+/// les routes sauf la connexion et les écrans de fin de session ; `SessionEndGuard`
+/// mène à « Session expirée » ou « Téléphone désactivé » selon le motif.
 ///
 /// Provider écrit à la main, sans fichier généré.
 final Provider<GoRouter> appRouterProvider = Provider<GoRouter>((Ref ref) {
@@ -24,17 +28,31 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>((Ref ref) {
     signInLocation: signInLocation,
     isProtected: _isProtected,
   );
+  // Écrans de fin de session : devant la garde de connexion.
+  const SessionEndGuard endGuard = SessionEndGuard(
+    signInLocation: signInLocation,
+    isProtected: _isProtected,
+  );
   final GoRouter router = createFidjuRouter(
     ref,
     routes: <RouteBase>[
       GoRoute(path: '/', builder: (context, state) => const SessionGate(child: ServiceScreen())),
       GoRoute(path: signInLocation, builder: (context, state) => const DriverLoginScreen()),
+      GoRoute(
+        path: sessionExpiredLocation,
+        builder: (context, state) => const SessionExpiredScreen(signInLocation: signInLocation),
+      ),
+      GoRoute(path: deviceDisabledLocation, builder: (context, state) => const DeviceDisabledScreen()),
     ],
-    guards: <RouteGuard>[guard.call],
+    guards: <RouteGuard>[endGuard.call, guard.call],
     refreshOn: sessionRefresh,
   );
-  guard.followSession(ref, router);
+  endGuard.followSession(ref, router);
   return router;
 });
 
-bool _isProtected(String location) => location != signInLocation;
+/// Protégées : toutes les routes sauf la connexion et les écrans de fin de session.
+bool _isProtected(String location) =>
+    location != signInLocation &&
+    location != sessionExpiredLocation &&
+    location != deviceDisabledLocation;
