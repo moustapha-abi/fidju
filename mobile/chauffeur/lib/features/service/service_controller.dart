@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'close_controller.dart';
 import 'close_gateway.dart';
+import 'close_state.dart';
 import 'service_state.dart';
 import 'shift_gateway.dart';
 import 'shift_models.dart';
@@ -293,6 +294,10 @@ class ServiceController extends Notifier<ServiceState> {
   /// Aussi proposé quand l'ouverture enregistrée n'a jamais été envoyée.
   void startOpening() {
     if (state.phase != ServicePhase.offDuty && state.phase != ServicePhase.expired) return;
+    // Une fermeture du compte attend en file : le service est ouvert, aucune
+    // ouverture n'est acceptée.
+    final CloseState close = ref.read(closeControllerProvider);
+    if (close.phase == ClosePhase.queued || close.queuedAside) return;
     _highReadingConfirmed = false;
     state = state.copyWith(
       phase: ServicePhase.checklist,

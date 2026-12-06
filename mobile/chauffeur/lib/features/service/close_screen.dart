@@ -72,8 +72,11 @@ class CloseShiftView extends ConsumerWidget {
         ),
         // « Revenir au service » est le geste principal : la fermeture reste dans la
         // file du téléphone, rien n'est annulé. « Actualiser » relit le service.
+        // Sans service lu (attente reprise hors réseau), le retour n'est pas proposé :
+        // l'accueil ne saurait pas dire que le service est ouvert.
         actions: <Widget>[
-          ServiceButton(label: l10n.serviceCloseBackToService, onPressed: controller.backToService),
+          if (state.shift != null)
+            ServiceButton(label: l10n.serviceCloseBackToService, onPressed: controller.backToService),
           ServiceButton(
             label: l10n.serviceRefresh,
             kind: ServiceButtonKind.secondary,

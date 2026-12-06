@@ -599,6 +599,24 @@ void main() {
       expect(signOut.calls, 0);
     });
 
+    testWidgets('« Revenir au service » n’est pas proposé sans service lu : jamais « Prendre mon service »', (
+      tester,
+    ) async {
+      await pumpOffline(tester);
+
+      expect(button(fr.serviceCloseBackToService), findsNothing);
+      expect(button(fr.serviceRefresh), findsOneWidget);
+
+      // Même par appel direct : rien ne change, aucune ouverture n'est proposée.
+      final ProviderContainer container = ProviderScope.containerOf(tester.element(find.byType(ServiceScreen)));
+      container.read(closeControllerProvider.notifier).backToService();
+      container.read(serviceControllerProvider.notifier).startOpening();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.closeQueuedTitle), findsOneWidget);
+      expect(button(fr.serviceStart), findsNothing);
+    });
+
     testWidgets('au retour du réseau, le cœur accepte : récapitulatif et fin de session', (tester) async {
       await pumpOffline(tester);
 

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chauffeur/features/service/close_controller.dart';
+import 'package:chauffeur/features/service/close_state.dart';
 import 'package:chauffeur/features/service/service_controller.dart';
 import 'package:chauffeur/features/service/service_state.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
@@ -861,6 +863,41 @@ void main() {
       controllerOf(c).startOpening();
       expect(stateOf(c).phase, ServicePhase.checklist);
       expect(stateOf(c).checked, isEmpty);
+    });
+  });
+  group('fermeture en file', () {
+    test('startOpening ne met rien en file tant qu’une fermeture attend (hors réseau)', () async {
+      final FakeCloseGateway close = FakeCloseGateway()
+        ..pendingShiftId = demoShift().id
+        ..pendingKey = 'k-avant';
+      final FakeShiftGateway gateway = FakeShiftGateway()
+        ..loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      final ProviderContainer c = serviceContainer(gateway, close: close);
+      c.read(serviceControllerProvider);
+      await pumpEventQueue();
+
+      expect(c.read(closeControllerProvider).phase, ClosePhase.queued);
+      controllerOf(c).startOpening();
+
+      expect(stateOf(c).phase, isNot(ServicePhase.checklist));
+      expect(stateOf(c).checked, isEmpty);
+      expect(gateway.openedWith, isEmpty);
+    });
+
+    test('« Revenir au service » est refusé sans service lu', () async {
+      final FakeCloseGateway close = FakeCloseGateway()
+        ..pendingShiftId = demoShift().id
+        ..pendingKey = 'k-avant';
+      final FakeShiftGateway gateway = FakeShiftGateway()
+        ..loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      final ProviderContainer c = serviceContainer(gateway, close: close);
+      c.read(serviceControllerProvider);
+      await pumpEventQueue();
+
+      c.read(closeControllerProvider.notifier).backToService();
+
+      expect(c.read(closeControllerProvider).phase, ClosePhase.queued);
+      expect(c.read(closeControllerProvider).queuedAside, isFalse);
     });
   });
 }

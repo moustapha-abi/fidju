@@ -176,6 +176,8 @@ class CloseController extends Notifier<CloseState> {
   /// téléphone et son résultat est toujours suivi ; rien n'est annulé ni envoyé.
   void backToService() {
     if (state.phase != ClosePhase.queued) return;
+    // Sans service lu, l'accueil proposerait une ouverture : le retour est refusé.
+    if (state.shift == null) return;
     state = state.copyWith(phase: ClosePhase.idle, queuedAside: true);
   }
 
