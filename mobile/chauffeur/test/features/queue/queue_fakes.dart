@@ -71,8 +71,13 @@ class FakeQueueGateway implements QueueGateway {
   /// Exception levée par le renvoi.
   Object? retryError;
 
+  /// Si posé, la première liste n'est rendue qu'une fois ce verrou levé (la file réelle
+  /// attend le compte courant avant de rendre sa liste).
+  Completer<void>? firstListGate;
+
   @override
   Stream<List<OutboxPendingAction>> watchPending() async* {
+    if (firstListGate != null) await firstListGate!.future;
     yield List<OutboxPendingAction>.of(items);
     yield* _pending.stream;
   }

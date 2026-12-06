@@ -177,6 +177,77 @@ void main() {
     });
   });
 
+  group('résultats reçus avant la première liste', () {
+    Future<void> openedWithSlowList() async {
+      gateway = FakeQueueGateway(<OutboxPendingAction>[completeAction(), cashAction()])
+        ..firstListGate = Completer<void>();
+      network = FakeNetworkStatus();
+      container = queueContainer(gateway, network: network);
+      controller = container.read(queueControllerProvider.notifier)..open();
+      await pumpEventQueue();
+    }
+
+    test('un résultat « envoyée » reçu avant la liste est rapproché de sa ligne', () async {
+      await openedWithSlowList();
+      gateway.emit(sentOutcome('k-complete'));
+      await pumpEventQueue();
+      expect(read().loaded, isFalse);
+
+      // La liste, prise avant la suppression, contient encore l'action.
+      gateway.firstListGate!.complete();
+      await pumpEventQueue();
+
+      expect(read().loaded, isTrue);
+      expect(statuses(), <QueueLineStatus>[QueueLineStatus.sent, QueueLineStatus.waiting]);
+      expect(read().sentCount, 1);
+    });
+
+    test('un résultat « refusée » reçu avant la liste n’est pas perdu', () async {
+      await openedWithSlowList();
+      gateway.emit(refusedOutcome('k-cash'));
+      await pumpEventQueue();
+      gateway.firstListGate!.complete();
+      await pumpEventQueue();
+
+      expect(statuses(), <QueueLineStatus>[QueueLineStatus.waiting, QueueLineStatus.refused]);
+      expect(read().refusedCount, 1);
+      expect(read().sentCount, 0);
+    });
+
+    test('le résultat d’une action absente de la liste reste ignoré', () async {
+      await openedWithSlowList();
+      gateway.emit(sentOutcome('autre'));
+      await pumpEventQueue();
+      gateway.firstListGate!.complete();
+      await pumpEventQueue();
+      expect(read().lines, hasLength(2));
+      expect(statuses(), everyElement(QueueLineStatus.waiting));
+    });
+  });
+
+  group('purge automatique', () {
+    test('une action purgée pendant que l’écran est ouvert disparaît sans être « envoyée »', () async {
+      await opened();
+      // Purgée par la file à l'âge maximal, sans résultat, hors de tout « Réessayer ».
+      gateway.items.removeWhere((OutboxPendingAction a) => a.idempotencyKey == 'k-complete');
+      gateway.publish();
+      await pumpEventQueue();
+
+      expect(read().lines.map((QueueLine l) => l.key), <String>['k-cash']);
+      expect(read().sentCount, 0);
+      expect(read().refusedCount, 0);
+      expect(read().allSent, isFalse);
+    });
+
+    test('une ligne qui a déjà un résultat reste affichée quand elle quitte la file', () async {
+      await opened();
+      gateway.deliver('k-complete');
+      gateway.deliver('k-cash', refused: true);
+      await pumpEventQueue();
+      expect(statuses(), <QueueLineStatus>[QueueLineStatus.sent, QueueLineStatus.refused]);
+    });
+  });
+
   group('« Réessayer l’envoi »', () {
     test('sans réseau : relance le renvoi, le dit, ne perd aucune action', () async {
       await opened();
