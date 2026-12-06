@@ -21,6 +21,26 @@
     return [course('C-DEMO-1012', '07:31', 'helee', 500, 'especes'), course('C-DEMO-1015', '08:47', 'app', 500, 'especes'), course('C-DEMO-1018', '09:20', 'app', 400, 'especes')];
   }
 
+  /* Étapes du paiement par Wave avec le QR fixe du marchand et du paiement en deux parts (ADR 0081, issue #547), jouées
+     depuis le choix du mode d'une course hélée (parcours 3) et depuis l'écran espèces d'une course de l'opérateur
+     (parcours 2). Chaque règle qui dépend d'une question ouverte de l'ADR est une proposition du README (39 à 49). */
+  function etapesWave(h, retour) {
+    return {
+      'wave-qr': { app: 'chf', ecran: 'c_wave_qr', ref: 4, statut: 'TERMINEE', titre: 'Téléphone : paiement par Wave (QR du tricycle)', heure: h,
+        note: 'Le chauffeur montre l\'autocollant QR du tricycle, le passager scanne et saisit le montant. Avant de déclarer, le chauffeur regarde l\'écran du passager : montant, nom du marchand, paiement réussi à l\'instant (proposition 40, question 2 de l\'ADR 0081). « Le passager a payé par Wave » est le geste principal (96 dp) : la course passe à PAYEE sur cette déclaration, sans confirmation de Wave (ADR 0081, décision 1). Pictogramme QR neutre et nom du marchand « [à fournir] » : le compte Wave de Kanuuren n\'existe pas encore (question 12, #12).',
+        hl: 'Sans réseau : la déclaration est gardée sur le téléphone et partira au retour du réseau, sans doublon (proposition 46, question 13).',
+        variantes: [{ label: 'Le passager ne peut pas payer par Wave', go: 'encaisser', act: 'modeEsp', erreur: true, aide: 'Repli en espèces : « Le passager paie en espèces » mène à l\'encaissement du montant dû (ADR 0009).' }] },
+      'part-wave': { app: 'chf', ecran: 'c_part_wave', ref: 4, statut: 'TERMINEE', titre: 'Téléphone : part payée par Wave', heure: h,
+        note: 'Pour toute course, le chauffeur saisit la part que le passager paie par Wave ; le solde en espèces s\'affiche pendant la saisie (ADR 0081, décision 2). Saisie après la fin de la course (proposition 41, question 1) ; part strictement positive et strictement inférieure au montant dû (proposition 42, question 15).',
+        variantes: [{ label: 'Part égale au montant dû', go: 'part-wave', set: { partSaisie: '500', partErreur: false, partWave: null }, erreur: true, aide: 'Puis « Valider la part Wave » : le message dit la borne.' },
+          { label: 'Aucun montant saisi', go: 'part-wave', set: { partSaisie: '', partErreur: false, partWave: null }, erreur: true, aide: 'Puis « Valider la part Wave ».' },
+          { label: 'Part de 200 FCFA', go: 'part-wave', set: { partSaisie: '200', partErreur: false, partWave: null }, aide: 'Solde en espèces : 300 FCFA.' }] },
+      'part-wave-qr': { app: 'chf', ecran: 'c_wave_qr', ref: 4, statut: 'TERMINEE', titre: 'Téléphone : part Wave à payer (QR du tricycle)', heure: h,
+        note: 'Même écran que le paiement par Wave, pour la part saisie. « Le passager a payé 200 FCFA par Wave » déclare la part ; le chauffeur encaisse ensuite le solde en espèces. Pour une course de l\'opérateur ou de l\'app, la part passe aussi par le QR fixe : proposition 45 (questions 4 et 5).',
+        hl: 'Sans réseau : la déclaration de la part est gardée sur le téléphone et partira au retour du réseau (proposition 46).' }
+    };
+  }
+
   /* Statut de course affiché pendant une alerte du passager : celui de l'étape du suivi d'où elle part */
   function statutSuivi(d) { return { 'vers': 'ACCEPTEE', 'suivi-surplace': 'SUR_PLACE' }[d.alerteDepuis] || 'EN_COURSE'; }
   function heureSuivi(d) { return { 'vers': '10:26', 'suivi-surplace': '10:30' }[d.alerteDepuis] || '10:33'; }
@@ -167,22 +187,24 @@
       'vers': { app: 'bo', ecran: 'bo_course_acceptee', ref: 5, statut: 'ACCEPTEE', titre: 'Suivi de la course et SMS', heure: '10:26',
         note: 'Le back-office suit la course en direct ; le client reçoit les étapes clés par SMS (L1-RID-02).',
         evt: { label: 'Prise en charge, course, arrivée', go: 'paiement' } },
-      'paiement': { app: 'chf', ecran: 'c_paiement', ref: 4, statut: 'TERMINEE', titre: 'Téléphone : encaissement', heure: '10:41',
-        note: 'Course terminée : encaissement du tarif en espèces.' },
+      'paiement': { app: 'chf', ecran: 'c_paiement', ref: 4, statut: 'TERMINEE', titre: 'Téléphone : encaissement', heure: '10:41', set: { partWave: null, partSaisie: '', partErreur: false },
+        note: 'Course terminée : encaissement du tarif en espèces. Le lien « Une partie par Wave, le reste en espèces » ouvre la saisie de la part Wave, pour toute course (ADR 0081, décision 2 ; proposition 45).' },
       'encaisser': { app: 'chf', ecran: 'c_encaisser', ref: 4, statut: 'TERMINEE', titre: 'Téléphone : confirmer l\'encaissement', heure: '10:42',
         note: 'Montant dû proposé ; un écart exige un motif. Le montant confirmé est celui du reçu envoyé par SMS au client.',
         hl: 'Sans réseau : l\'encaissement est mis en file et rejoué au retour du réseau, sans doublon.' },
-      'paye': { app: 'chf', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Téléphone : course payée', heure: '10:42', note: 'Course payée en espèces.' },
+      'paye': { app: 'chf', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Téléphone : course payée', heure: '10:42', note: 'Course payée en espèces, ou en deux parts si une part a été payée par Wave (le reçu SMS d\'une course en deux parts reste à décrire : question 7 de l\'ADR 0081).' },
       'bo-course-payee': { app: 'bo', ecran: 'bo_course_payee', ref: 5, statut: 'PAYEE', titre: 'Course payée, reçu par SMS', heure: '10:42',
         note: 'Le reçu part par SMS au numéro saisi par l\'opérateur (L1-PAY-04) : numéro de reçu, date, montant payé et mode, sans départ ni arrivée. Le montant payé est celui que le chauffeur a confirmé à l\'encaissement. Contenu des SMS en attente de l\'arbitrage de l\'issue #31.' }
     }
   });
 
+  (function () { var w = etapesWave('10:41'); for (var k in w) P[P.length - 1].etapes[k] = w[k]; })();
+
   /* ---------- Parcours 3 : course hélée ---------- */
   P.push({
     id: 'p3', num: 3, titre: 'Course hélée', acteur: 'Chauffeur', appareils: ['chf', 'bo'],
-    resume: 'Un passager arrête le tricycle dans la rue : la course démarre en un geste, au tarif en vigueur, et s\'encaisse en espèces depuis le téléphone.',
-    erreurs: ['Montant encaissé différent', 'Alerte pendant la course', 'Perte de réseau pendant la course'],
+    resume: 'Un passager arrête le tricycle dans la rue : la course démarre en un geste, au tarif en vigueur. À la fin, il paie en espèces, par Wave en scannant le QR du tricycle, ou une partie par Wave et le solde en espèces.',
+    erreurs: ['Montant encaissé différent', 'Wave par le QR du tricycle', 'Paiement en deux parts, part trop élevée', 'Alerte pendant la course', 'Perte de réseau pendant la course'],
     init: function () { return { origine: 'helee', paiement: 'especes', service: matinee().concat([course('C-DEMO-1026', '09:58', 'helee', 500, 'especes')]), courseId: 'C-DEMO-1030', apresPaye: 'dispo-apres', debut: '07:04' }; },
     chemin: ['dispo', 'helee', 'helee-dest', 'helee-fin', 'paiement', 'encaisser', 'paye', 'dispo-apres'],
     etapes: {
@@ -200,12 +222,13 @@
       'helee-fin': { app: 'chf', ecran: 'c_helee', ref: 4, statut: 'EN_COURSE', titre: 'Course hélée avec destination', heure: '10:16', note: 'Destination enregistrée : « Terminer la course » est accepté et mène à l\'encaissement.' },
       'bo-helee': { app: 'bo', ecran: 'bo_helee', ref: 5, statut: 'EN_COURSE', titre: 'La course hélée au back-office', heure: '10:13',
         note: 'La course apparaît en direct au back-office (L1-RID-03).', evt: { label: 'Revenir au téléphone', go: 'helee' } },
-      'paiement': { app: 'chf', ecran: 'c_paiement', ref: 4, statut: 'TERMINEE', titre: 'Course terminée', heure: '10:20',
-        note: 'Course hélée : encaissement en espèces (proposition L1-PAY-02, à confirmer).' },
+      'paiement': { app: 'chf', ecran: 'c_paiement', ref: 4, statut: 'TERMINEE', titre: 'Course terminée : choix du mode', heure: '10:20', set: { partWave: null, partSaisie: '', partErreur: false },
+        note: 'Le chauffeur choisit comment le passager paie (ADR 0081) : espèces (jaune, cas courant, marche sans réseau), Wave par le QR du tricycle, ou une partie par Wave et le solde en espèces. Aucun mode n\'est imposé : la mise en avant des espèces est une proposition (proposition 39).',
+        hl: 'Sans réseau : les trois choix restent possibles ; ce qui est choisi est gardé sur le téléphone et envoyé au retour du réseau.' },
       'encaisser': { app: 'chf', ecran: 'c_encaisser', ref: 4, statut: 'TERMINEE', titre: 'Encaissement', heure: '10:20',
-        note: 'Le montant dû est proposé. « Le montant est différent » montre l\'écart et le motif obligatoire.',
+        note: 'Le montant dû est proposé. « Le montant est différent » montre l\'écart et le motif obligatoire. Après une part Wave, l\'écran propose le solde en espèces et rappelle la part déjà payée par Wave (proposition 44, question 14).',
         hl: 'Sans réseau : l\'encaissement est enregistré sur le téléphone et rejoué au retour du réseau.' },
-      'paye': { app: 'chf', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Course payée', heure: '10:20', note: 'Le montant affiché est celui que le chauffeur a confirmé ; en cas d\'écart, le montant dû et l\'écart sont rappelés. Les compteurs du jour sont mis à jour. Pas de reçu passager pour une course hélée sans compte : question ouverte L1-PAY-04.' },
+      'paye': { app: 'chf', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Course payée', heure: '10:20', note: 'Le montant affiché est celui que le chauffeur a confirmé ; en cas d\'écart, le montant dû et l\'écart sont rappelés. Course payée en deux parts : une ligne par part et son mode, puis le total (proposition 49, question 7) ; course payée par Wave : « Payé par Wave, déclaré sur le téléphone », sans « confirmé ». Les compteurs du jour sont mis à jour. Pas de reçu passager pour une course hélée sans compte : question ouverte L1-PAY-04.' },
       'c-alerte': { app: 'chf', ecran: 'c_alerte', ref: 4, statut: 'EN_COURSE', titre: 'Téléphone : confirmation de l\'alerte', heure: '10:15', set: { alerteRetour: 'helee' },
         note: 'Le chauffeur peut déclencher l\'alerte pendant la course (L1-SAF-01). Une confirmation évite les déclenchements accidentels : « Envoyer l\'alerte » est un geste de sécurité (rouge, 96 dp), « Annuler » ramène à la course. L\'écran dit ce que l\'opérateur reçoit. Même écran dans les parcours 1, 2, 3 et 6.',
         hl: 'Sans réseau : l\'alerte est mise en file, l\'écran le dit au-dessus du bouton. Elle partira au retour du réseau.',
@@ -216,9 +239,10 @@
         variantes: [{ label: 'Alerte sans réseau', net: false, go: 'c-alerte-envoyee', erreur: true }] },
       'file': { app: 'chf', ecran: 'c_file', statut: 'EN_COURSE', titre: 'Actions en attente d\'envoi', heure: '10:16', set: { file: 2, fileRetour: 'helee' },
         note: 'La file locale vue depuis le bandeau « Hors réseau » : les actions gardées sur le téléphone et leur état (ADR 0014, point 4). Réseau revenu, l\'écran dit que tout est parti. Aucune action ne se supprime depuis cet écran. Vue pendant la course, l\'écran ramène à la course et non au service. Le point d\'entrée (toucher le bandeau) reste à confirmer (README).' },
-      'dispo-apres': { app: 'chf', ecran: 'c_dispo', ref: 4, titre: 'De nouveau disponible', heure: '10:21', note: 'Retour au statut Disponible, compteurs à jour.' }
+      'dispo-apres': { app: 'chf', ecran: 'c_dispo', ref: 4, titre: 'De nouveau disponible', heure: '10:21', note: 'Retour au statut Disponible, compteurs à jour : « Espèces à remettre » ne compte que les espèces, jamais une part Wave (ADR 0081, décision 4).' }
     }
   });
+  (function () { var w = etapesWave('10:20'); for (var k in w) P[P.length - 1].etapes[k] = w[k]; })();
 
   /* ---------- Parcours 4 : prise de service ---------- */
   P.push({
@@ -296,7 +320,10 @@
         variantes: [{ label: 'Kilométrage inférieur au dernier relevé', go: 'km-fin', set: { kmFin: '12400', kmErreur: false }, erreur: true, aide: 'Puis appuyez sur « Valider le kilométrage ».' },
           { label: 'Kilométrage anormalement élevé', go: 'km-fin', set: { kmFin: '92538', kmErreur: false, kmAvert: false }, erreur: true, aide: 'Puis « Valider le kilométrage » : avertissement, sans refus.' }] },
       'recap': { app: 'chf', ecran: 'c_recap', titre: 'Récapitulatif du service', heure: '15:02',
-        note: 'Affiché une fois la fermeture acceptée par le cœur : le chauffeur est déjà déconnecté (décision du product owner du 6 décembre 2026, ADR 0010) et le récapitulatif reste affiché jusqu\'à « Terminer », qui ramène à l\'écran de connexion. Courses du service et montant attendu de la remise, calculé à partir des courses payées en espèces : 1 900 FCFA, ou 2 400 FCFA si la course Wave en attente a été encaissée en espèces. Le chauffeur ne saisit aucun montant : la remise est créée par le système à la fermeture (ADR 0012). Une course restée non payée (Wave refusé, abandonné, délai écoulé) n\'entre pas dans la remise.' },
+        note: 'Affiché une fois la fermeture acceptée par le cœur : le chauffeur est déjà déconnecté (décision du product owner du 6 décembre 2026, ADR 0010) et le récapitulatif reste affiché jusqu\'à « Terminer », qui ramène à l\'écran de connexion. Courses du service et montant attendu de la remise, calculé à partir des courses payées en espèces : 1 900 FCFA, ou 2 400 FCFA si la course Wave en attente a été encaissée en espèces. Le chauffeur ne saisit aucun montant : la remise est créée par le système à la fermeture (ADR 0012). Une course restée non payée (Wave refusé, abandonné, délai écoulé) n\'entre pas dans la remise.' ,
+        variantes: [{ label: 'Une course hélée payée par Wave (QR), une course payée en deux parts', go: 'recap', aide: 'C-DEMO-1021 : 500 FCFA par Wave, déclarés. C-DEMO-1015 : 200 FCFA par Wave et 300 FCFA en espèces. La remise attendue ne compte que les espèces (ADR 0081, décision 4).',
+          set: function (d) { var a = ui.course(d, 'C-DEMO-1021'); a.mode = 'waveqr'; a.recu = 500; a.partWave = null; var b = ui.course(d, 'C-DEMO-1015'); b.mode = 'mixte'; b.partWave = 200; b.recu = 300; } }] },
+
       'ferme': { app: 'chf', ecran: 'c_ferme', titre: 'Service fermé, déconnexion', heure: '15:02',
         note: 'Remise REM-DEMO-0042 créée par le système, montant à remettre au gestionnaire ; le téléphone déconnecte le chauffeur (ADR 0010). Déconnexion automatique proposée, à confirmer (question L1-ACC-02). Sans réseau, le téléphone ne peut rien affirmer : la fermeture est seulement enregistrée et mise en file, le service reste ouvert, aucun numéro de remise (créée par le serveur, ADR 0012), aucune déconnexion tant que le serveur n\'a pas accepté la fermeture (ADR 0014, point 4).' ,
         variantes: [{ label: 'Retour du réseau : fermeture refusée (paiement Wave en attente)', net: true, go: 'fin-wave', erreur: true, aide: 'La fermeture enregistrée sans réseau est rejouée et le serveur la refuse : le service reste ouvert.',

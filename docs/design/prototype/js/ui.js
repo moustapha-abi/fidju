@@ -16,14 +16,24 @@
   /* Totaux du service en cours, calculés à partir de ses courses (d.service).
      Montant attendu de la remise (ADR 0012) : somme des courses du service payées en espèces,
      chacune à son montant dû (prix annoncé moins la réduction). Le déclaré est la somme
-     des montants confirmés par le chauffeur à chaque encaissement. */
+     des montants confirmés par le chauffeur à chaque encaissement.
+     ADR 0081, décision 4 : pour une course payée en deux parts (mode « mixte »), seule la part espèces entre dans
+     l'attendu et dans le déclaré ; la part Wave, et la course payée entièrement par Wave par le QR fixe
+     (mode « waveqr », déclarée par le chauffeur), sont comptées à part (waveDecl, nbWaveDecl, nbMixte). */
   ui.totaux = function (d) {
-    var t = { courses: 0, helees: 0, nbEspeces: 0, attendu: 0, declare: 0, wave: 0, nonPayees: 0, especes: [], impayees: [] };
+    var t = { courses: 0, helees: 0, nbEspeces: 0, attendu: 0, declare: 0, wave: 0, nonPayees: 0, especes: [], impayees: [], waveDecl: 0, nbWaveDecl: 0, nbMixte: 0 };
     (d.service || []).forEach(function (r) {
       t.courses++;
       if (r.origine === 'helee') t.helees++;
       if (r.statut === 'PAYEE' && r.mode === 'especes') {
         t.nbEspeces++; t.attendu += r.du; t.declare += (r.recu != null ? r.recu : r.du); t.especes.push(r);
+      } else if (r.statut === 'PAYEE' && r.mode === 'mixte') {
+        /* Copie de la course réduite à sa part espèces : les tableaux de remise lisent du et recu */
+        var esp = {}; for (var k in r) esp[k] = r[k]; esp.du = r.du - r.partWave;
+        t.nbEspeces++; t.nbMixte++; t.attendu += esp.du; t.declare += (r.recu != null ? r.recu : esp.du); t.especes.push(esp);
+        t.waveDecl += r.partWave; t.nbWaveDecl++;
+      } else if (r.statut === 'PAYEE' && r.mode === 'waveqr') {
+        t.waveDecl += r.du; t.nbWaveDecl++;
       } else if (r.statut === 'PAYEE') t.wave++;
       else { t.nonPayees++; t.impayees.push(r); }
     });
@@ -84,5 +94,7 @@
     return s + '</div>';
   };
 
+  /* Écart de l'exemple « Le montant reçu est différent » : 100 FCFA, borné au montant à encaisser (jamais de reçu négatif) */
+  ui.ecartExemple = function (aEncaisser) { return Math.max(0, Math.min(100, aEncaisser)); };
   window.ui = ui;
 })();

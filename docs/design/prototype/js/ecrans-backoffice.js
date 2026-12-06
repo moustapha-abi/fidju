@@ -136,9 +136,11 @@
 
   /* Détail d'une course opérateur au fil de son cycle */
   /* Montant payé : celui que le chauffeur a confirmé à l'encaissement (écart avec motif possible, L1-PAY-01) */
-  function tiroirCourse(etat, d) {
+  function tiroirCourse(c, etat, d) {
     var r = ui.course(d || {}, 'C-DEMO-1025');
     var du = r ? r.du : 500, paye = r && r.recu != null ? r.recu : du;
+    /* Course payée en deux parts (ADR 0081, décision 2) : Wave déclaré par le chauffeur + espèces ; le total est la somme des parts */
+    var pw = r && r.partWave ? r.partWave : 0, deux = pw > 0, total = deux ? pw + paye : paye;
     var tl = [['DEMANDEE', '10:24 · créée par Opérateur démo', 'fait'], ['RECHERCHE', '10:24 · proposée au tricycle 02', etat === 'recherche' ? 'cours' : 'fait']];
     var smsL = [];
     if (etat === 'dispatch') tl = [['DEMANDEE', '10:24 · créée par Opérateur démo', 'fait'], ['RECHERCHE', '10:24 · aucun tricycle n\'a accepté', 'fait'], ['DISPATCH_OPERATEUR', '10:26 · attribuée à la main au tricycle 02', 'fait']];
@@ -147,29 +149,30 @@
       smsL.push(['10:26', 'FIDJU : votre tricycle 02 arrive dans 6 min à Gare routière. Chauffeur : Modou. Prix : 500 FCFA, à payer en espèces.']);
     }
     if (etat === 'payee') {
-      tl.push(['SUR_PLACE', '10:32', 'fait'], ['EN_COURSE', '10:33', 'fait'], ['TERMINEE', '10:41', 'fait'], ['PAYEE', '10:42 · espèces · ' + (paye !== du ? f(paye) + ' encaissés sur ' + f(du) + ' dus, motif enregistré' : f(paye)), 'cours']);
+      tl.push(['SUR_PLACE', '10:32', 'fait'], ['EN_COURSE', '10:33', 'fait'], ['TERMINEE', '10:41', 'fait'], ['PAYEE', '10:42 · ' + (deux ? c.t('bo.course.payeeDeux', { w: f(pw), e: f(paye), t: f(total) }) + (total !== du ? c.t('bo.course.surDus', { du: f(du) }) : '') : 'espèces · ' + (paye !== du ? f(paye) + ' encaissés sur ' + f(du) + ' dus, motif enregistré' : f(paye))), 'cours']);
       smsL.push(['10:32', 'FIDJU : votre tricycle 02 est arrivé.']);
       /* Reçu par SMS au contenu minimal (issue #31) : numéro de reçu, date, montant et mode, sans trajet */
-      smsL.push(['10:42', 'FIDJU : reçu C-DEMO-1025, ' + f(paye) + ' payés en espèces le 23/10/2026 à 10:42. Merci.']);
+      if (!deux) smsL.push(['10:42', 'FIDJU : reçu C-DEMO-1025, ' + f(paye) + ' payés en espèces le 23/10/2026 à 10:42. Merci.']);
     }
     var titre = { recherche: 'Recherche d\'un tricycle…', acceptee: 'Tricycle 02 en route', dispatch: 'Tricycle 02 en route', payee: 'Course payée' }[etat];
     return '<div class="tiroir-tete"><div><h2>Course C-DEMO-1025 <span class="badge gris">Opérateur</span></h2><small>Gare routière → Hôpital régional · client 77 000 00 12</small></div><button type="button" class="fermer" data-go="bo-flotte" aria-label="Fermer">' + ic('fermer', 22) + '</button></div>' +
-      '<div class="tiroir-corps"><div class="etat-course ' + (etat === 'payee' ? 'ok' : '') + '">' + (etat === 'recherche' ? ui.spinner(26) : ic(etat === 'payee' ? 'valide' : 'tricycle', 26)) + '<b>' + titre + '</b><span>' + f(etat === 'payee' ? paye : du) + ' · espèces</span></div>' +
-      timeline(tl) + (smsL.length ? sms(smsL) : '<p class="aide-champ">Le client recevra un SMS à l\'acceptation et à l\'arrivée du tricycle.</p>') + '</div>' +
+      '<div class="tiroir-corps"><div class="etat-course ' + (etat === 'payee' ? 'ok' : '') + '">' + (etat === 'recherche' ? ui.spinner(26) : ic(etat === 'payee' ? 'valide' : 'tricycle', 26)) + '<b>' + titre + '</b><span>' + f(etat === 'payee' ? total : du) + ' · ' + (deux ? c.t('bo.course.modeDeux') : 'espèces') + '</span></div>' +
+      timeline(tl) + (smsL.length ? sms(smsL) : '<p class="aide-champ">Le client recevra un SMS à l\'acceptation et à l\'arrivée du tricycle.</p>') +
+      (deux ? '<p class="aide-champ">' + c.t('bo.course.recuDeux') + '</p>' : '') + '</div>' +
       '<div class="tiroir-pied">' + (etat === 'payee' ? '<button type="button" class="btn btn-p bo-btn" data-go="fin">Fermer la course</button>' :
         '<button type="button" class="btn btn-s bo-btn" data-toast="L\'annulation informe le client par SMS (non prototypé)">Annuler et informer le client</button>') + '</div>';
   }
   E.bo_course_recherche = function (c, d) {
-    return flotte(c, d, { tiroir: tiroirCourse('recherche'), creer: 'bo-creer', depart: { p: W.gare }, arrivee: { p: W.hopital }, trajets: [{ p: 'gareHopital', tirets: true }] });
+    return flotte(c, d, { tiroir: tiroirCourse(c, 'recherche'), creer: 'bo-creer', depart: { p: W.gare }, arrivee: { p: W.hopital }, trajets: [{ p: 'gareHopital', tirets: true }] });
   };
   E.bo_course_acceptee = function (c, d) {
     return flotte(c, d, {
-      tiroir: tiroirCourse(d.viaDispatch ? 'dispatch' : 'acceptee'), creer: 'bo-creer', depart: { p: W.gare }, arrivee: { p: W.hopital }, trajets: [{ p: 'approcheGare' }],
+      tiroir: tiroirCourse(c, d.viaDispatch ? 'dispatch' : 'acceptee'), creer: 'bo-creer', depart: { p: W.gare }, arrivee: { p: W.hopital }, trajets: [{ p: 'approcheGare' }],
       tricycles: [{ x: 560, y: 640, n: '01', etat: 'course' }, { x: 720, y: 560, n: '02', etat: 'course' }, { x: 690, y: 256, n: '03', etat: 'silence', fantome: true }]
     });
   };
   E.bo_course_payee = function (c, d) {
-    return flotte(c, d, { tiroir: tiroirCourse('payee', d), creer: 'bo-creer', arrivee: { p: W.hopital }, tricycles: [{ x: 560, y: 640, n: '01', etat: 'course' }, { x: 410, y: 258, n: '02', etat: 'dispo' }, { x: 690, y: 256, n: '03', etat: 'silence', fantome: true }] });
+    return flotte(c, d, { tiroir: tiroirCourse(c, 'payee', d), creer: 'bo-creer', arrivee: { p: W.hopital }, tricycles: [{ x: 560, y: 640, n: '01', etat: 'course' }, { x: 410, y: 258, n: '02', etat: 'dispo' }, { x: 690, y: 256, n: '03', etat: 'silence', fantome: true }] });
   };
 
   /* Parcours 3 — la course hélée apparaît en direct (L1-RID-03) */
