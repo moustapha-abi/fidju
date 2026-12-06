@@ -38,7 +38,12 @@ class LocationReadException implements Exception {
 /// Position lue sur l'appareil. Aucune précision brute, aucune heure : seul ce
 /// qu'il faut pour placer le départ (ADR 0068, point 6).
 class LocationFix {
-  const LocationFix({required this.latitude, required this.longitude, this.approximate = false});
+  const LocationFix({
+    required this.latitude,
+    required this.longitude,
+    this.approximate = false,
+    this.measuredAt,
+  });
 
   /// Latitude en degrés décimaux.
   final double latitude;
@@ -49,6 +54,9 @@ class LocationFix {
   /// Vrai si le téléphone ne donne qu'une position approximative (précision
   /// réduite choisie par le passager).
   final bool approximate;
+
+  /// Heure de la mesure GPS, si l'appareil la donne (suivi des positions du chauffeur).
+  final DateTime? measuredAt;
 
   /// Jamais de coordonnées dans un texte : une trace ou un journal ne doit pas
   /// pouvoir les reprendre.

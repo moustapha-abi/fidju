@@ -572,6 +572,178 @@
   "@trackingNoRide": {
     "description": "Écran du suivi ouvert sans course commandée."
   },
+  "trackingOffline": "Pas de connexion. Dernier état connu de votre course, mis à jour au retour du réseau.",
+  "@trackingOffline": {
+    "description": "Bandeau du suivi quand la dernière relecture de la course a échoué ; le statut affiché est le dernier connu."
+  },
+  "trackingAcceptedTitle": "Votre chauffeur arrive",
+  "@trackingAcceptedTitle": {
+    "description": "Bandeau noir du suivi, statut ACCEPTEE. Le temps d'arrivée estimé viendra avec les positions du chauffeur."
+  },
+  "trackingArrivedTitle": "Votre chauffeur est arrivé",
+  "@trackingArrivedTitle": {
+    "description": "Bandeau noir du suivi, statut SUR_PLACE."
+  },
+  "trackingInProgressTitle": "Vous êtes en route",
+  "@trackingInProgressTitle": {
+    "description": "Bandeau noir du suivi, statut EN_COURSE, sans nom d'arrivée (course hélée ou anonymisée)."
+  },
+  "trackingInProgressToTitle": "En route vers {destination}",
+  "@trackingInProgressToTitle": {
+    "description": "Bandeau noir du suivi, statut EN_COURSE, avec le nom de l'arrivée.",
+    "placeholders": {
+      "destination": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingStepAccepted": "Acceptée",
+  "@trackingStepAccepted": {
+    "description": "Première étape du suivi (ACCEPTEE)."
+  },
+  "trackingStepArrived": "Sur place",
+  "@trackingStepArrived": {
+    "description": "Deuxième étape du suivi (SUR_PLACE)."
+  },
+  "trackingStepInProgress": "En course",
+  "@trackingStepInProgress": {
+    "description": "Troisième étape du suivi (EN_COURSE)."
+  },
+  "trackingStepDone": "terminée",
+  "@trackingStepDone": {
+    "description": "État d'une étape passée, pour le lecteur d'écran."
+  },
+  "trackingStepCurrent": "en cours",
+  "@trackingStepCurrent": {
+    "description": "État de l'étape en cours, pour le lecteur d'écran."
+  },
+  "trackingStepUpcoming": "à venir",
+  "@trackingStepUpcoming": {
+    "description": "État d'une étape à venir, pour le lecteur d'écran."
+  },
+  "trackingStepSemantics": "Étape {number} sur 3, {name}, {state}",
+  "@trackingStepSemantics": {
+    "description": "Libellé d'accessibilité d'une étape du suivi.",
+    "placeholders": {
+      "number": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      },
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingDriverCardLabel": "Votre chauffeur",
+  "@trackingDriverCardLabel": {
+    "description": "Libellé d'accessibilité de la carte du chauffeur."
+  },
+  "trackingDriverFallback": "Votre chauffeur",
+  "@trackingDriverFallback": {
+    "description": "Nom affiché quand le cœur ne sert pas encore le prénom du chauffeur mais sert son véhicule."
+  },
+  "trackingDriverNew": "Nouveau chauffeur",
+  "@trackingDriverNew": {
+    "description": "Carte du chauffeur sans note (moins de 5 notes sur 12 mois, ADR 0033)."
+  },
+  "trackingDriverRatingSemantics": "Note moyenne {rating} sur 5",
+  "@trackingDriverRatingSemantics": {
+    "description": "Libellé d'accessibilité de la note du chauffeur ; {rating} est la valeur du serveur, avec une virgule (4,8).",
+    "placeholders": {
+      "rating": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingVehicle": "Tricycle {fleet} · {plate}",
+  "@trackingVehicle": {
+    "description": "Numéro du tricycle dans la flotte et plaque, sur la carte du chauffeur.",
+    "placeholders": {
+      "fleet": {
+        "type": "String"
+      },
+      "plate": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingVehiclePlate": "Tricycle {plate}",
+  "@trackingVehiclePlate": {
+    "description": "Plaque du tricycle quand son numéro de flotte n'est pas servi.",
+    "placeholders": {
+      "plate": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingCompletedTitle": "Vous êtes arrivé",
+  "@trackingCompletedTitle": {
+    "description": "Course terminée (TERMINEE)."
+  },
+  "trackingAmountDueLabel": "Montant dû",
+  "@trackingAmountDueLabel": {
+    "description": "Libellé du montant dû à la fin de la course."
+  },
+  "trackingCashInstruction": "Payez {amount} en espèces au chauffeur.",
+  "@trackingCashInstruction": {
+    "description": "Consigne de paiement d'une course en espèces ; {amount} est le montant avec son unité.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingWavePending": "Le paiement Wave n'est pas encore proposé dans l'application. Payez {amount} en espèces au chauffeur.",
+  "@trackingWavePending": {
+    "description": "Course terminée payable par Wave : le paiement Wave depuis l'app n'existe pas encore ; {amount} est le montant avec son unité.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingPaidTitle": "Course payée",
+  "@trackingPaidTitle": {
+    "description": "Course payée (PAYEE)."
+  },
+  "trackingPaidText": "Votre paiement est enregistré.",
+  "@trackingPaidText": {
+    "description": "Texte de la course payée."
+  },
+  "trackingCancelledTitle": "Course annulée",
+  "@trackingCancelledTitle": {
+    "description": "Course annulée (ANNULEE), par le passager, le chauffeur ou l'opérateur."
+  },
+  "trackingCancelledText": "Rien ne vous a été débité.",
+  "@trackingCancelledText": {
+    "description": "Texte de la course annulée : le paiement a lieu après la course (ADR 0009)."
+  },
+  "trackingUnknownStatus": "Votre course est en cours de traitement.",
+  "@trackingUnknownStatus": {
+    "description": "Statut que cette version de l'app ne connaît pas."
+  },
+  "trackingUnavailable": "Le suivi ne répond pas pour le moment. Dernier état connu de votre course affiché, nouvel essai dans un instant.",
+  "@trackingUnavailable": {
+    "description": "Bandeau du suivi quand le cœur ne répond pas ou répond mal (délai, panne, trop de demandes) ; la relecture continue."
+  },
+  "trackingSessionExpired": "Votre session a expiré. Connectez-vous de nouveau pour suivre votre course.",
+  "@trackingSessionExpired": {
+    "description": "Bandeau du suivi après un 401 définitif ; la relecture est arrêtée."
+  },
+  "trackingAccountDisabled": "Votre compte est désactivé. Contactez FIDJU.",
+  "@trackingAccountDisabled": {
+    "description": "Bandeau du suivi après un 403 ACCOUNT_DISABLED ; la relecture est arrêtée."
+  },
+  "trackingNotFoundTitle": "Course introuvable",
+  "@trackingNotFoundTitle": {
+    "description": "Course introuvable ou refusée à la relecture (404, 403) ; la relecture est arrêtée."
+  },
+  "trackingNotFoundText": "Cette course n'est plus disponible dans votre compte.",
+  "@trackingNotFoundText": {
+    "description": "Texte de la course introuvable."
+  },
   "trackingBackHome": "Retour à l'accueil",
   "@trackingBackHome": {
     "description": "Lien vers l'accueil depuis le suivi."

@@ -28,6 +28,7 @@ Les dossiers `android/` (deux apps) et `ios/` (passager) sont dans le dépôt, a
 | les deux | `android/app/src/main/AndroidManifest.xml` | permission `INTERNET`, `networkSecurityConfig` ; fichier `res/xml/network_security_config.xml` (trafic en clair interdit) |
 | passager | iOS minimum (`IPHONEOS_DEPLOYMENT_TARGET`) | 15.0, valeur du modèle de Flutter 3.47.7 (vérifiée par le script) |
 | les deux | `android/app/src/main/AndroidManifest.xml` | `flutter_deeplinking_enabled` = `false` (liens profonds du système fermés) |
+| chauffeur | `android/app/src/main/AndroidManifest.xml` | permissions `ACCESS_FINE_LOCATION` et `ACCESS_COARSE_LOCATION` (position au premier plan, L1-TRK-01) ; service de premier plan `GeolocatorLocationService` retiré du manifeste fusionné ; ni `ACCESS_BACKGROUND_LOCATION` ni service de premier plan (partie suivante de la story) |
 | passager | `ios/Runner/Info.plist` | `FlutterDeepLinkingEnabled` = `NO` |
 | passager | `ios/Runner/Info.plist` | `CFBundleLocalizations` = `fr` ; `CFBundleDevelopmentRegion` = `fr` |
 
@@ -278,7 +279,7 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
   confidentiel de la tablette, ADR 0040). Un seul renouvellement à la fois ; le
   jeton d'accès est renouvelé quand il expire dans moins de `SessionConfig.refreshMargin`
   (60 s par défaut) ; le nouveau jeton de renouvellement remplace l'ancien. Refus
-  (`invalid_grant`) : session expirée ; panne passagère : session gardée.
+  (`invalid_grant`) ou autre réponse 4xx au format d'erreur OAuth, champ `error` présent (`invalid_client`, `unauthorized_client`, erreur de configuration) : session expirée ; panne passagère (5xx, 408, 429, réponse illisible ou JSON sans `error`, redirection, réseau, délai) : session gardée.
 - **Requêtes** : `SessionAccessTokenSource` (à passer à `ApiClient(tokens: …)`) et
   `SessionRequestRunner.run(() => api…)` : sur `401`, un renouvellement puis un seul
   nouvel essai (même clé d'idempotence) ; un second `401` efface les jetons et

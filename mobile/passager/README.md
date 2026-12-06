@@ -34,3 +34,31 @@ Captures des golden tests : `docs/design/captures/2026-11-30-mobile-prix-paiemen
 | Après succès | Le mode de paiement est remis à zéro et l'app passe au suivi (`/suivi`), dans son premier état « Recherche d'un chauffeur… » (maquette `p_recherche` du prototype). Le suivi en direct (L1-RID-04) et l'annulation de la demande ne sont pas faits : aucun bouton ne les promet. La course n'est pas gardée sur l'appareil. |
 
 Captures des golden tests : `docs/design/captures/2026-12-01-mobile-commande-passager/`.
+
+## Suivi de la course (L1-RID-04, partie mobile passager 1)
+
+Troisième écran du parcours, à l'adresse `/suivi` (`lib/features/ride/tracking/`). Il montre l'étape de la course commandée ou retrouvée au lancement.
+
+| Statut du cœur | Écran (maquette du prototype) |
+| --- | --- |
+| `DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR` | « Recherche d'un chauffeur… » (`p_recherche`) |
+| `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` | Bandeau noir, étapes Acceptée, Sur place, En course, carte du chauffeur, rappel du montant (`p_suivi`) |
+| `TERMINEE` | « Vous êtes arrivé », montant dû, consigne en espèces si le mode est « Espèces » (`p_arrivee`) |
+| `PAYEE` | « Course payée » |
+| `ANNULEE` | « Course annulée », « Rien ne vous a été débité. » (`p_annulee`) |
+| autre | Message neutre et rappel du montant : jamais d'écran vide |
+
+| Sujet | Ce qui est fait |
+| --- | --- |
+| Source du statut | `getRide` (`GET /api/v1/rides/{rideId}`), relu toutes les 5 secondes (`trackingPollIntervalProvider`) tant que la course n'est ni `PAYEE` ni `ANNULEE`, une lecture à la fois. Le sujet STOMP `/topic/rides/{rideId}/status` n'est pas branché : l'app n'a pas de client STOMP. Règle de fusion du contrat : une `revision` inférieure ou égale à celle déjà appliquée est ignorée. |
+| Reprise au lancement | `RideApi.resumableStatuses` couvre désormais de `DEMANDEE` à `EN_COURSE` et `TERMINEE` (course non payée, ADR 0009) seulement si c'est la course la plus récente de la liste ; `PAYEE` et `ANNULEE` ne sont pas reprises. Un `409 PASSENGER_RIDE_ALREADY_OPEN` rejoint aussi la course ouverte. |
+| Note du chauffeur (ADR 0033) | `driver.averageRating` affichée telle que reçue, avec une virgule, sans calcul ni arrondi : `4,8`, `5,0` pour une valeur entière, suivie d'une étoile ; le lecteur d'écran annonce « Note moyenne 4,8 sur 5 ». Valeur nulle ou absente : « Nouveau chauffeur ». La carte n'existe que si le cœur sert `driver` ou `vehicle` ; elle ne montre que le prénom (initiale en avatar, ADR 0018), la note, le numéro du tricycle et la plaque. |
+| Montant dû | `amountDueXof` (prix annoncé moins la réduction, nulle tant que L1-PRC-02 est reportée), en francs CFA entiers. |
+| Relectures en échec | Le dernier état connu est gardé ; le bandeau disparaît à la première relecture réussie. Sans réseau : « Pas de connexion… ». Délai, panne ou réponse illisible : « Le suivi ne répond pas… », la relecture continue. `429` : bandeau idem, et trois tours de relecture sautés. `401` définitif : message de reconnexion, relecture arrêtée. `403 ACCOUNT_DISABLED` : message du compte désactivé, relecture arrêtée. Autre `403` et `404` : « Course introuvable » et retour à l'accueil, relecture arrêtée. Session fermée : relecture arrêtée et course suivie vidée. |
+| Durée de la relecture | Le minuteur vit autant que l'écran de suivi : il est démarré à l'ouverture, arrêté à la fermeture et à la fin de la course (`PAYEE`, `ANNULEE`). |
+| Course anonymisée | `pickup` absent, `dropoff` à `null` : pas de nom d'arrivée, pas de drapeau, aucune erreur. |
+| Fin | « Retour à l'accueil » (course terminée, payée ou annulée) arrête la relecture et remet la commande à zéro (`OrderController.finish`). |
+| Données personnelles | Rien du chauffeur au-delà de ce que le contrat sert au passager ; le numéro de contact n'est pas lu ; aucun journal. |
+| Non fait ici (autres parties de L1-RID-04 et autres stories) | Carte, position du chauffeur et temps d'arrivée estimé en direct ; annulation par le passager ; partage du trajet par SMS ; boutons Appeler et Alerte ; paiement Wave depuis l'app ; reçu et notation ; écran « tous les tricycles sont occupés » (`p_aucun`, DSP-02). |
+
+Captures des golden tests : `docs/design/captures/2026-12-06-mobile-suivi-course/` (360 × 800 dp), à générer avec `--dart-define=FIDJU_CAPTURE=true --update-goldens` (voir `test/features/ride/tracking/ride_tracking_captures_test.dart`).

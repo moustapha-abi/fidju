@@ -107,7 +107,10 @@ class PositionController {
         }
     }
 
-    /** Corps {@code PositionPoint}. L'heure de mesure est tronquée à la milliseconde (ADR 0015, point 2). */
+    /**
+     * Corps {@code PositionPoint}. {@code source} est facultative (contrat 3.0.0) : absente, elle vaut {@code TABLET}.
+     * L'heure de mesure est tronquée à la milliseconde (ADR 0015, point 2).
+     */
     record PointRequest(
             Instant recordedAt,
             LatLng point,

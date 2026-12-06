@@ -67,27 +67,18 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(fr.homeStatus), findsNothing);
-      expect(backend.listCalls, hasLength(1));
-      expect(backend.listCalls.single.path, ApiOperation.listRides.path);
+      // Une seule lecture de la liste ; le suivi relit ensuite la course (`getRide`).
+      expect(
+        backend.listCalls.where((c) => c.path == ApiOperation.listRides.path),
+        hasLength(1),
+      );
       expect(container.read(orderProvider).phase, OrderPhase.placed);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets("DISPATCH_OPERATEUR, ACCEPTEE, SUR_PLACE, EN_COURSE : l'accueil, rien n'est repris", (
+    testWidgets('tous les statuts ouverts, jusqu\'à TERMINEE, ouvrent le suivi', (
       WidgetTester tester,
     ) async {
-      for (final String status in <String>['DISPATCH_OPERATEUR', 'ACCEPTEE', 'SUR_PLACE', 'EN_COURSE']) {
-        final OrderBackend backend = OrderBackend()
-          ..listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: status)]));
-
-        await launch(tester, backend: backend);
-
-        expectHome(tester);
-        await tester.pumpWidget(const SizedBox());
-      }
-    });
-
-    testWidgets('DEMANDEE et RECHERCHE ouvrent le suivi', (WidgetTester tester) async {
       for (final String status in RideApi.resumableStatuses) {
         final OrderBackend backend = OrderBackend()
           ..listScript.add(ridePage(<Map<String, Object?>>[listedRide(status: status)]));
@@ -130,13 +121,12 @@ void main() {
       expectHome(tester);
     });
 
-    testWidgets("courses TERMINEE, PAYEE et ANNULEE seulement : l'accueil, rien n'est repris", (
+    testWidgets("courses PAYEE et ANNULEE seulement : l'accueil, rien n'est repris", (
       WidgetTester tester,
     ) async {
       final OrderBackend backend = OrderBackend()
         ..listScript.add(
           ridePage(<Map<String, Object?>>[
-            listedRide(status: 'TERMINEE'),
             listedRide(status: 'PAYEE'),
             listedRide(status: 'ANNULEE'),
           ]),

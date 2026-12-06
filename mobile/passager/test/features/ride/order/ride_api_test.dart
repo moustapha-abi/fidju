@@ -147,24 +147,44 @@ void main() {
       expect(ride.destinationName, 'Gare routière');
     });
 
-    test('DEMANDEE et RECHERCHE sont reprises, et elles seules', () async {
-      expect(RideApi.resumableStatuses, <String>{'DEMANDEE', 'RECHERCHE'});
+    test('les statuts ouverts, de DEMANDEE à EN_COURSE, et TERMINEE sont repris, eux seuls', () async {
+      expect(RideApi.resumableStatuses, <String>{
+        'DEMANDEE',
+        'RECHERCHE',
+        'DISPATCH_OPERATEUR',
+        'ACCEPTEE',
+        'SUR_PLACE',
+        'EN_COURSE',
+        'TERMINEE',
+      });
       for (final String status in RideApi.resumableStatuses) {
         final PlacedRide? ride = await lookup(pageOf(<Map<String, Object?>>[listedRide(status: status)]));
         expect(ride?.status, status);
       }
     });
 
-    test('les statuts que le suivi ne décrit pas ne sont pas repris', () async {
-      for (final String status in <String>['DISPATCH_OPERATEUR', 'ACCEPTEE', 'SUR_PLACE', 'EN_COURSE']) {
-        final PlacedRide? ride = await lookup(pageOf(<Map<String, Object?>>[listedRide(status: status)]));
-        expect(ride, isNull, reason: status);
-      }
+    test('TERMINEE n\'est reprise que si c\'est la course la plus récente', () async {
+      final PlacedRide? behindCancelled = await lookup(pageOf(<Map<String, Object?>>[
+        listedRide(status: 'ANNULEE'),
+        listedRide(status: 'TERMINEE'),
+      ]));
+      expect(behindCancelled, isNull);
+
+      final PlacedRide? behindPaid = await lookup(pageOf(<Map<String, Object?>>[
+        listedRide(status: 'PAYEE'),
+        listedRide(status: 'TERMINEE'),
+      ]));
+      expect(behindPaid, isNull);
+
+      final PlacedRide? latest = await lookup(pageOf(<Map<String, Object?>>[
+        listedRide(status: 'TERMINEE'),
+        listedRide(status: 'PAYEE'),
+      ]));
+      expect(latest?.status, 'TERMINEE');
     });
 
-    test('TERMINEE, PAYEE et ANNULEE ne sont pas reprises', () async {
+    test('PAYEE et ANNULEE ne sont pas reprises', () async {
       final PlacedRide? ride = await lookup(pageOf(<Map<String, Object?>>[
-        listedRide(status: 'TERMINEE'),
         listedRide(status: 'PAYEE'),
         listedRide(status: 'ANNULEE'),
       ]));

@@ -337,6 +337,35 @@ class PositionApiIntegrationTests {
     }
 
     @Test
+    void aPointWithoutSourceIsStoredAsATabletPointAndDeduplicatedWithIt() throws Exception {
+        String shift = insertShift(driverA, V1, now.minusSeconds(3600), null);
+        Instant at = now.minusSeconds(30);
+        String withoutSource = "{\"recordedAt\":\"" + at + "\",\"point\":{\"lat\":" + LAT + ",\"lng\":2}}";
+        submit(driverA, UUID.randomUUID(), batch(UUID.fromString(shift), withoutSource))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acceptedCount").value(1))
+                .andExpect(jsonPath("$.duplicateCount").value(0))
+                .andExpect(jsonPath("$.rejected", hasSize(0)));
+        assertThat(jdbc.queryForObject("SELECT source FROM vehicle_positions", String.class)).isEqualTo("TABLET");
+
+        // Le même point avec source TABLET est un doublon.
+        submit(driverA, UUID.randomUUID(), batch(UUID.fromString(shift), point(at)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acceptedCount").value(0))
+                .andExpect(jsonPath("$.duplicateCount").value(1));
+        assertPositionCount(1);
+
+        // Une source présente et autre que TABLET reste rejetée.
+        String device = "{\"recordedAt\":\"" + now.minusSeconds(20) + "\",\"point\":{\"lat\":1,\"lng\":2},"
+                + "\"source\":\"GPS_DEVICE\"}";
+        submit(driverA, UUID.randomUUID(), batch(UUID.fromString(shift), device))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acceptedCount").value(0))
+                .andExpect(jsonPath("$.rejected[0].reason").value("SOURCE_NOT_ALLOWED"));
+        assertPositionCount(1);
+    }
+
+    @Test
     void invalidPointsAreRejectedOneByOne() throws Exception {
         String shift = insertShift(driverA, V1, now.minusSeconds(3600), null);
         String body = "{\"shiftId\":\"" + shift + "\",\"points\":["

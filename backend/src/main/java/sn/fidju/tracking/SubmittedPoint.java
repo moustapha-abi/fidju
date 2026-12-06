@@ -10,6 +10,7 @@ import java.time.Instant;
  * le cap, ni la précision.
  *
  * @param index position du point dans le lot envoyé ({@code rejected[].index})
+ * @param source source reçue, {@code null} si absente (facultative dans le contrat) : voir {@link #effectiveSource()}
  */
 record SubmittedPoint(
         int index,
@@ -22,11 +23,20 @@ record SubmittedPoint(
         Double accuracyMeters) {
 
     /**
+     * Source retenue pour le point : la source reçue si elle est présente, sinon {@code TABLET}. Le contrat rend
+     * {@code source} facultative et la déduit de l'appelant, toujours {@code TABLET} sur {@code submitPositions} ; une
+     * source présente et autre que {@code TABLET} reste rejetée ({@code SOURCE_NOT_ALLOWED}).
+     */
+    PositionSource effectiveSource() {
+        return source == null ? PositionSource.TABLET : source;
+    }
+
+    /**
      * Forme canonique du point pour l'empreinte d'idempotence : même point, même texte, quelle que soit l'écriture JSON
      * des nombres ({@code 12} ou {@code 12.0}).
      */
     String canonical() {
-        return recordedAt + "|" + source + "|" + lat + "|" + lng + "|" + speedMetersPerSecond + "|" + headingDegrees
+        return recordedAt + "|" + effectiveSource() + "|" + lat + "|" + lng + "|" + speedMetersPerSecond + "|" + headingDegrees
                 + "|" + accuracyMeters;
     }
 
