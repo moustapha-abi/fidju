@@ -16,12 +16,11 @@ import 'widgets/offer_load_failure_notice.dart';
 /// Durée d'affichage du message de fin de proposition (refusée, délai écoulé, plus
 /// disponible) sur l'écran Disponible, avant le retour automatique.
 ///
-/// VALEUR PROPOSÉE, À VALIDER PAR LE PRODUCT OWNER (décision du 6 décembre 2026 : message
-/// seul, retour automatique, durée non fixée). 6 secondes : le plus long des trois
-/// messages compte 14 mots, soit 4 à 5 secondes de lecture, plus un temps de réaction
-/// du chauffeur qui garde les yeux sur la route. Aucune autre valeur n'est écrite dans
-/// le code.
-const Duration offerNoticeDuration = Duration(seconds: 6);
+/// Décision du product owner titulaire du 6 décembre 2026 (PR #560, réponse « B ») :
+/// 8 secondes, sur recommandation de l'agent `design` (lecture en plein soleil, texte
+/// agrandi ; le message ne bloque aucun geste). Aucune autre valeur n'est écrite dans le
+/// code.
+const Duration offerNoticeDuration = Duration(seconds: 8);
 
 /// Hôte de l'écran Disponible pour les propositions de course (L1-DSP-01, partie
 /// chauffeur 2, par rattrapage : sans WebSocket).

@@ -462,7 +462,7 @@ void main() {
     });
 
     test('la durée est une constante unique, de quelques secondes', () {
-      expect(offerNoticeDuration, const Duration(seconds: 6));
+      expect(offerNoticeDuration, const Duration(seconds: 8));
     });
   });
 }
