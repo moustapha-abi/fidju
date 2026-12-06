@@ -30,3 +30,12 @@ Depuis « Disponible », « Fermer mon service » ouvre le kilométrage de fin (
 - « Encaisser en espèces » n'est pas proposé dans le refus `WAVE_PAYMENT_PENDING` : l'écran d'encaissement n'existe pas encore (L1-PAY-01) ; la consigne ne chiffre aucun délai.
 - Limite connue (mission 6, #286) : `main.dart` ne fournit pas encore la base locale, le client d'API ni la source de l'utilisateur courant du socle (`outboxRepositoryProvider`, `outboxApiClientProvider`), pas plus que l'app passager. `ProviderShiftTransport` les lit à chaque appel : l'échec se produit dans l'appel et l'écran « Lecture impossible » s'affiche, avec « Actualiser » et « Me déconnecter » pour que le chauffeur ne soit jamais bloqué. Tant que la mission 6 n'a pas fourni ces fournisseurs, le service ne peut ni s'ouvrir ni se fermer sur un vrai téléphone.
 - Captures : action `captures-tests` de `mobile-outillage.yml` (ou `flutter test test/features/service/close_captures_test.dart --dart-define=FIDJU_CAPTURE=true --update-goldens`), vers `docs/design/captures/2026-12-05-chauffeur-fin-service/`.
+
+## Encaissement en espèces (L1-PAY-01, partie mobile 1)
+
+Dossier `lib/features/payment/` : depuis « Course terminée », « Encaisser en espèces » ouvre l'encaissement du montant dû (`amountDueXof`, envoyé tel quel, sans motif d'écart) par `recordCashPayment` (`POST /api/v1/payments/cash`), mis en file avec `Idempotency-Key`. « Course payée » n'est affiché que sur la réponse du cœur ; sans réseau, l'écran dit « enregistré sur le téléphone ».
+
+- `CashPaymentScreen(ride:, onAvailable:)` est ouvert par `RideScreen` ; `onAvailable` ramène à l'état Disponible (l'appelant le branchera). `RideScreen` n'est pas encore branché au routeur.
+- Hors de cette partie : montant reçu différent du montant dû et motif d'écart (trop-perçu ouvert, ADR 0023), attente du paiement Wave (L1-PAY-02), compteurs du jour, reçu.
+- Limite connue (#286) : comme le service, l'encaissement ne fonctionne pas non plus sur un vrai téléphone tant que `main.dart` ne fournit pas la file locale (`outboxRepositoryProvider`), le client d'API et la source de l'utilisateur courant : l'appel échoue et l'écran propose « Actualiser ».
+- Captures : action `captures-tests` de `mobile-outillage.yml`, vers `docs/design/captures/2026-12-06-chauffeur-encaissement-especes/`.

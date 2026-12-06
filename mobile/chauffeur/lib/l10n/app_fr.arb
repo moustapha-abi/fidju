@@ -874,9 +874,9 @@
   "@rideFailureDropoffRequired": {
     "description": "422 DROPOFF_REQUIRED : course hélée terminée sans destination. Texte à relire par le design (absent du prototype)."
   },
-  "rideCompletedText": "L’encaissement vient ensuite.",
+  "rideCompletedText": "Le passager règle sa course. Si vous recevez des espèces, touchez « Encaisser en espèces ».",
   "@rideCompletedText": {
-    "description": "Course TERMINEE : le montant dû est celui du cœur, l’encaissement est une étape suivante. Texte à relire par le design (absent du prototype)."
+    "description": "Course TERMINEE : le montant dû est celui du cœur ; le bouton « Encaisser en espèces » ouvre l’encaissement (L1-PAY-01). L’attente du paiement Wave (L1-PAY-02) n’est pas dite ici. Texte à relire par le design (absent du prototype)."
   },
   "ridePaidText": "Cette course est déjà payée : il n’y a rien à encaisser.",
   "@ridePaidText": {
@@ -1062,5 +1062,86 @@
   "offerBack": "Retour",
   "@offerBack": {
     "description": "Revient à l'écran Disponible après la fin de la proposition."
+  },
+  "rideCollectCash": "Encaisser en espèces",
+  "@rideCollectCash": {
+    "description": "Bouton de « Course terminée » : ouvre l'encaissement en espèces (clé d.pay.encaisserEsp du prototype)."
+  },
+  "cashTitle": "Encaissement en espèces",
+  "@cashTitle": {
+    "description": "Titre de l'écran d'encaissement (maquette c_encaisser, clé d.enc.titre)."
+  },
+  "cashConfirm": "Confirmer {amount} encaissés",
+  "@cashConfirm": {
+    "description": "Geste clé de 96 dp : confirme l'encaissement du montant dû (clé d.enc.confirmer du prototype). Le montant est écrit avec son unité (500 FCFA).",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "cashConfirmSending": "Enregistrement…",
+  "@cashConfirmSending": {
+    "description": "Libellé du geste clé pendant l'envoi de l'encaissement. Texte à relire par le design (absent du prototype)."
+  },
+  "cashQueuedTitle": "Encaissement enregistré sur le téléphone",
+  "@cashQueuedTitle": {
+    "description": "Titre quand l'encaissement est mis en file sans réseau : la course n'est pas dite payée. Texte à relire par le design (le prototype, capture 13, écrit « Course payée » avec « Payée · en file »)."
+  },
+  "cashQueuedNotPaid": "La course n’est pas encore payée. Elle le sera dès que l’encaissement sera reçu. Gardez le téléphone allumé.",
+  "@cashQueuedNotPaid": {
+    "description": "Consigne sous l'encaissement en file. Texte à relire par le design (absent du prototype)."
+  },
+  "cashUncertainTitle": "Encaissement incertain",
+  "@cashUncertainTitle": {
+    "description": "Titre quand la réponse du serveur est illisible. Texte à relire par le design (absent du prototype)."
+  },
+  "cashUncertainText": "Impossible de confirmer l’encaissement : il a peut-être été enregistré. Touchez « Actualiser » pour le vérifier.",
+  "@cashUncertainText": {
+    "description": "Texte de l'état incertain. Texte à relire par le design (absent du prototype)."
+  },
+  "cashRefusedTitle": "Encaissement refusé",
+  "@cashRefusedTitle": {
+    "description": "Titre quand le serveur refuse l'encaissement. Texte à relire par le design (absent du prototype)."
+  },
+  "cashFailureHandoverValidated": "La remise de caisse de ce service est déjà validée : cet encaissement n’a pas été enregistré et la course reste non payée. Prévenez le gestionnaire de flotte.",
+  "@cashFailureHandoverValidated": {
+    "description": "409 CASH_HANDOVER_ALREADY_VALIDATED. Texte à relire par le design (absent du prototype)."
+  },
+  "cashFailureAmountChanged": "Le montant dû a changé. Touchez « Actualiser » pour voir le nouveau montant.",
+  "@cashFailureAmountChanged": {
+    "description": "422 CASH_DISCREPANCY_REASON_REQUIRED : le montant dû lu n'est plus celui du serveur. Texte à relire par le design (absent du prototype)."
+  },
+  "cashFailureNotFound": "Cette course est introuvable ou ne vous est pas attribuée. Prévenez le gestionnaire de flotte.",
+  "@cashFailureNotFound": {
+    "description": "404 à l'encaissement : course introuvable ou non attribuée (titre cashNotCollectableTitle, référence du support dessous)."
+  },
+  "cashExpiredTitle": "Encaissement non pris en compte",
+  "@cashExpiredTitle": {
+    "description": "Titre quand l'encaissement en file a disparu sans résultat. Texte à relire par le design (absent du prototype)."
+  },
+  "cashExpiredText": "L’encaissement enregistré sur le téléphone n’a pas été reçu : la course n’est pas payée. Confirmez-le de nouveau.",
+  "@cashExpiredText": {
+    "description": "Texte de l'encaissement disparu de la file. Texte à relire par le design (absent du prototype)."
+  },
+  "cashPaidTitle": "Course payée",
+  "@cashPaidTitle": {
+    "description": "Titre de la carte verte (maquette c_paye, clé d.paye.titre)."
+  },
+  "cashPaidAlreadyText": "Cette course est déjà payée : il n’y a rien à encaisser.",
+  "@cashPaidAlreadyText": {
+    "description": "409 PAYMENT_ALREADY_COMPLETED ou course trouvée PAYEE : mode et montant payés inconnus, non affirmés. Texte à relire par le design (absent du prototype)."
+  },
+  "cashAvailable": "Je suis disponible",
+  "@cashAvailable": {
+    "description": "Bouton de 72 dp de « Course payée » : revient à l'état Disponible (clé d.paye.retour du prototype)."
+  },
+  "cashNotCollectableTitle": "Encaissement impossible",
+  "@cashNotCollectableTitle": {
+    "description": "Titre quand la course n'est pas encaissable. Texte à relire par le design (absent du prototype)."
+  },
+  "cashNotCollectableText": "Impossible d’afficher le montant à encaisser pour le moment. Touchez « Actualiser ».",
+  "@cashNotCollectableText": {
+    "description": "Texte de la course non encaissable. Texte à relire par le design (absent du prototype)."
   }
 }
