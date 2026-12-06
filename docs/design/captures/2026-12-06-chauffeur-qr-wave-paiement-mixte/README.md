@@ -39,6 +39,7 @@ node docs/design/apercus/capturer-chauffeur.js docs/design/captures/2026-12-06-c
 | `19-recapitulatif-wave-declare-fr.png` | Fin de service : remise attendue 1 200 FCFA (espèces seules), parts Wave déclarées 700 FCFA à part | « Terminer » (72 dp) |
 | `20-recapitulatif-wave-declare-sans-reseau-fr.png` | Idem, sans réseau | idem |
 | `21-solde-50-ecart-borne-au-solde-fr.png` | Part Wave de 450 FCFA, solde de 50 : l'écart d'exemple est borné au solde (reçu 0, écart −50), jamais de montant négatif | « Confirmer 0 FCFA encaissés » (72 dp) |
+| `22-back-office-course-deux-parts-fr.png` | Back-office, parcours 2 (capture de l'étape entière du prototype, 1700 × 1000) : course d'opérateur payée en deux parts, ligne PAYEE « Wave déclaré 200 FCFA + espèces 300 FCFA · total 500 FCFA », sans motif d'écart ; pas de reçu SMS, mention « Reçu à deux parts : présentation à décider (question 7) » | « Fermer la course » |
 
 Hors de ces captures : le prototype joue aussi le repli « Le passager paie en espèces » depuis l'écran du QR d'une course entière (retour à l'encaissement du montant dû) et « Modifier la part Wave » (retour à la saisie). Depuis l'écran de la part Wave (capture 12), « Le passager paie tout en espèces » annule la part et ramène à l'encaissement du montant dû en entier.
 

@@ -139,6 +139,8 @@
   function tiroirCourse(etat, d) {
     var r = ui.course(d || {}, 'C-DEMO-1025');
     var du = r ? r.du : 500, paye = r && r.recu != null ? r.recu : du;
+    /* Course payée en deux parts (ADR 0081, décision 2) : Wave déclaré par le chauffeur + espèces ; le total est la somme des parts */
+    var pw = r && r.partWave ? r.partWave : 0, deux = pw > 0, total = deux ? pw + paye : paye;
     var tl = [['DEMANDEE', '10:24 · créée par Opérateur démo', 'fait'], ['RECHERCHE', '10:24 · proposée au tricycle 02', etat === 'recherche' ? 'cours' : 'fait']];
     var smsL = [];
     if (etat === 'dispatch') tl = [['DEMANDEE', '10:24 · créée par Opérateur démo', 'fait'], ['RECHERCHE', '10:24 · aucun tricycle n\'a accepté', 'fait'], ['DISPATCH_OPERATEUR', '10:26 · attribuée à la main au tricycle 02', 'fait']];
@@ -147,15 +149,16 @@
       smsL.push(['10:26', 'FIDJU : votre tricycle 02 arrive dans 6 min à Gare routière. Chauffeur : Modou. Prix : 500 FCFA, à payer en espèces.']);
     }
     if (etat === 'payee') {
-      tl.push(['SUR_PLACE', '10:32', 'fait'], ['EN_COURSE', '10:33', 'fait'], ['TERMINEE', '10:41', 'fait'], ['PAYEE', '10:42 · espèces · ' + (paye !== du ? f(paye) + ' encaissés sur ' + f(du) + ' dus, motif enregistré' : f(paye)), 'cours']);
+      tl.push(['SUR_PLACE', '10:32', 'fait'], ['EN_COURSE', '10:33', 'fait'], ['TERMINEE', '10:41', 'fait'], ['PAYEE', '10:42 · ' + (deux ? 'Wave déclaré ' + f(pw) + ' + espèces ' + f(paye) + ' · total ' + f(total) + (total !== du ? ' sur ' + f(du) + ' dus, motif enregistré' : '') : 'espèces · ' + (paye !== du ? f(paye) + ' encaissés sur ' + f(du) + ' dus, motif enregistré' : f(paye))), 'cours']);
       smsL.push(['10:32', 'FIDJU : votre tricycle 02 est arrivé.']);
       /* Reçu par SMS au contenu minimal (issue #31) : numéro de reçu, date, montant et mode, sans trajet */
-      smsL.push(['10:42', 'FIDJU : reçu C-DEMO-1025, ' + f(paye) + ' payés en espèces le 23/10/2026 à 10:42. Merci.']);
+      if (!deux) smsL.push(['10:42', 'FIDJU : reçu C-DEMO-1025, ' + f(paye) + ' payés en espèces le 23/10/2026 à 10:42. Merci.']);
     }
     var titre = { recherche: 'Recherche d\'un tricycle…', acceptee: 'Tricycle 02 en route', dispatch: 'Tricycle 02 en route', payee: 'Course payée' }[etat];
     return '<div class="tiroir-tete"><div><h2>Course C-DEMO-1025 <span class="badge gris">Opérateur</span></h2><small>Gare routière → Hôpital régional · client 77 000 00 12</small></div><button type="button" class="fermer" data-go="bo-flotte" aria-label="Fermer">' + ic('fermer', 22) + '</button></div>' +
-      '<div class="tiroir-corps"><div class="etat-course ' + (etat === 'payee' ? 'ok' : '') + '">' + (etat === 'recherche' ? ui.spinner(26) : ic(etat === 'payee' ? 'valide' : 'tricycle', 26)) + '<b>' + titre + '</b><span>' + f(etat === 'payee' ? paye : du) + ' · espèces</span></div>' +
-      timeline(tl) + (smsL.length ? sms(smsL) : '<p class="aide-champ">Le client recevra un SMS à l\'acceptation et à l\'arrivée du tricycle.</p>') + '</div>' +
+      '<div class="tiroir-corps"><div class="etat-course ' + (etat === 'payee' ? 'ok' : '') + '">' + (etat === 'recherche' ? ui.spinner(26) : ic(etat === 'payee' ? 'valide' : 'tricycle', 26)) + '<b>' + titre + '</b><span>' + f(etat === 'payee' ? total : du) + ' · ' + (deux ? 'Wave + espèces' : 'espèces') + '</span></div>' +
+      timeline(tl) + (smsL.length ? sms(smsL) : '<p class="aide-champ">Le client recevra un SMS à l\'acceptation et à l\'arrivée du tricycle.</p>') +
+      (deux ? '<p class="aide-champ">Reçu à deux parts : présentation à décider (question 7).</p>' : '') + '</div>' +
       '<div class="tiroir-pied">' + (etat === 'payee' ? '<button type="button" class="btn btn-p bo-btn" data-go="fin">Fermer la course</button>' :
         '<button type="button" class="btn btn-s bo-btn" data-toast="L\'annulation informe le client par SMS (non prototypé)">Annuler et informer le client</button>') + '</div>';
   }
