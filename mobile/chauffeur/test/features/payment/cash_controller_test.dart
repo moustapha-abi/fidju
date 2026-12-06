@@ -720,4 +720,55 @@ void main() {
       expect(state().phase, CashPhase.ready);
     });
   });
+
+  group('déclaration Wave sortie de la file : la relecture tranche', () {
+    Future<FakeWaveQrGateway> openWaveQueued() async {
+      final FakeWaveQrGateway waveQr = FakeWaveQrGateway()..pending = 'w1';
+      await openWith(completedRide(), waveQr: waveQr);
+      expect(state().phase, CashPhase.waveQueued);
+      waveQr.pending = null;
+      return waveQr;
+    }
+
+    test('relecture en échec : l’état bloquant reste, avec le message d’échec', () async {
+      await openWaveQueued();
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.waveQueued);
+      expect(state().readFailure, CashFailure.network);
+      await controller().confirm();
+      expect(cash.recorded, isEmpty);
+    });
+
+    test('relecture en échec puis réussie : le geste revient', () async {
+      await openWaveQueued();
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await controller().refresh();
+      rides.loadError = null;
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.ready);
+      expect(state().readFailure, isNull);
+    });
+
+    test('relecture : course PAYEE, état payé et aucun geste', () async {
+      await openWaveQueued();
+      rides.ride = completedRide(status: RideStatus.paid, revision: 6);
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.paid);
+    });
+
+    test('relecture : course TERMINEE, le geste est rendu', () async {
+      await openWaveQueued();
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.ready);
+    });
+  });
 }

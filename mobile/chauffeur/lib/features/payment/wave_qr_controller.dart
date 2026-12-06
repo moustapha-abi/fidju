@@ -32,6 +32,9 @@ class WaveQrController extends Notifier<WaveQrState> {
   /// ignorée.
   int _generation = 0;
 
+  /// Course vue `PAYEE` par l'écran de la course pendant l'ouverture (file en lecture).
+  DriverRide? _paidElsewhere;
+
   @override
   WaveQrState build() {
     ref.watch(waveQrGatewayProvider);
@@ -86,6 +89,7 @@ class WaveQrController extends Notifier<WaveQrState> {
   Future<void> open(DriverRide ride) async {
     final int generation = ++_generation;
     _stopWatching();
+    _paidElsewhere = null;
     state = WaveQrState(ride: ride);
     String? key;
     try {
@@ -99,18 +103,24 @@ class WaveQrController extends Notifier<WaveQrState> {
     final bool offline = await _isOffline();
     if (!_current(generation)) return;
     if (key != null && ride.status == RideStatus.completed) {
-      state = WaveQrState(ride: ride, phase: WaveQrPhase.queued, offline: offline);
+      state = WaveQrState(ride: _paidElsewhere ?? ride, phase: WaveQrPhase.queued, offline: offline);
       _watch(key);
       return;
     }
     // Un encaissement en espèces de la course déjà en file : pas de seconde action.
-    if (key == null && ride.status == RideStatus.completed && await _cashQueued(ride.id)) {
+    if (key == null &&
+        _paidElsewhere == null &&
+        ride.status == RideStatus.completed &&
+        await _cashQueued(ride.id)) {
       if (!_current(generation)) return;
-      state = WaveQrState(ride: ride, phase: WaveQrPhase.cashQueued);
-      return;
+      // La course vue payée pendant la lecture de la file l'emporte.
+      if (_paidElsewhere == null) {
+        state = WaveQrState(ride: ride, phase: WaveQrPhase.cashQueued);
+        return;
+      }
     }
     if (!_current(generation)) return;
-    _settle(ride);
+    _settle(_paidElsewhere ?? ride);
     if (offline && state.phase == WaveQrPhase.ready) state = state.copyWith(offline: true);
   }
 
@@ -121,6 +131,31 @@ class WaveQrController extends Notifier<WaveQrState> {
       return await ref.read(cashGatewayProvider).pendingKey(rideId) != null;
     } on Object {
       return false;
+    }
+  }
+
+  /// L'écran de la course a vu la course `PAYEE` (paiement Wave en ligne abouti, ou course
+  /// réglée autrement) pendant que la déclaration est ouverte : plus aucun geste de
+  /// paiement, jamais. L'écran dit que la course est déjà payée, sans mode ni montant
+  /// affirmés. Une déclaration envoyée, en file ou incertaine garde son suivi par clé, mais
+  /// la course payée est retenue : le geste ne revient pas.
+  void ridePaidElsewhere(DriverRide paid) {
+    if (!ref.mounted || paid.status != RideStatus.paid) return;
+    if (paid.id != state.ride?.id) return;
+    switch (state.phase) {
+      case WaveQrPhase.loading:
+        _paidElsewhere = paid;
+      case WaveQrPhase.ready ||
+          WaveQrPhase.notDeclarable ||
+          WaveQrPhase.cashQueued ||
+          WaveQrPhase.refused ||
+          WaveQrPhase.expired:
+        _stopWatching();
+        state = WaveQrState(ride: paid, phase: WaveQrPhase.paid);
+      case WaveQrPhase.sending || WaveQrPhase.queued || WaveQrPhase.uncertain:
+        state = state.copyWith(ride: paid);
+      case WaveQrPhase.paid:
+        break;
     }
   }
 
@@ -192,6 +227,11 @@ class WaveQrController extends Notifier<WaveQrState> {
         state = state.copyWith(phase: WaveQrPhase.uncertain, clearFailure: true);
       case WaveQrRefused(:final WaveQrFailure failure, :final String? traceId):
         _stopWatching();
+        if (state.ride?.status == RideStatus.paid) {
+          // Course vue payée entre-temps : aucun refus ni geste ne s'affiche.
+          state = WaveQrState(ride: state.ride, phase: WaveQrPhase.paid);
+          return;
+        }
         if (failure == WaveQrFailure.alreadyCompleted) {
           // Course déjà payée : l'état payé, pas une erreur bloquante. Le mode et le
           // montant payés ne sont pas connus ici : rien n'en est affirmé.
@@ -242,12 +282,13 @@ class WaveQrController extends Notifier<WaveQrState> {
         _watch(key);
       }
     }
+    // L'encaissement en file a pu partir ou disparaître. Même sorti de la file, l'état
+    // bloquant reste jusqu'à une relecture réussie de la course : elle seule tranche (payée,
+    // ou `TERMINEE` et geste rendu). Un échec de lecture garde le blocage.
+    bool releaseCash = false;
     if (state.phase == WaveQrPhase.cashQueued) {
-      // L'encaissement en file a pu partir ou disparaître : s'il n'est plus en file, le
-      // geste de paiement revient (la course relue tranche s'il est déjà payé).
-      final bool cashLeft = !await _cashQueued(ride.id);
+      releaseCash = !await _cashQueued(ride.id);
       if (!_current(generation)) return;
-      if (cashLeft && state.phase == WaveQrPhase.cashQueued) _settle(ride);
     }
     // La file est lue AVANT le cœur : une déclaration déjà partie (donc enregistrée) est
     // retrouvée par la lecture de la course, et une déclaration disparue sans résultat
@@ -258,7 +299,7 @@ class WaveQrController extends Notifier<WaveQrState> {
     try {
       final DriverRide fresh = await _rides.loadRide(ride.id);
       if (!_current(generation)) return;
-      _onFreshRide(fresh);
+      _onFreshRide(fresh, releaseCash: releaseCash);
       if (keyGone && _queuedKey == trackedKey) _expireWaiting();
     } on NetworkUnavailable {
       if (!_current(generation)) return;
@@ -304,7 +345,7 @@ class WaveQrController extends Notifier<WaveQrState> {
   }
 
   /// Course relue : une révision inférieure à celle déjà appliquée est ignorée.
-  void _onFreshRide(DriverRide fresh) {
+  void _onFreshRide(DriverRide fresh, {bool releaseCash = false}) {
     final DriverRide? known = state.ride;
     final int? knownRevision = known?.revision;
     final int? freshRevision = fresh.revision;
@@ -326,6 +367,10 @@ class WaveQrController extends Notifier<WaveQrState> {
     switch (state.phase) {
       case WaveQrPhase.paid:
         state = state.copyWith(offline: false, clearReadFailure: true);
+      case WaveQrPhase.cashQueued when releaseCash:
+        // L'encaissement a quitté la file et la course est relue : elle tranche.
+        _stopWatching();
+        _settle(fresh);
       case WaveQrPhase.queued || WaveQrPhase.sending || WaveQrPhase.cashQueued:
         state = state.copyWith(ride: fresh, offline: false, clearReadFailure: true);
       case WaveQrPhase.refused when state.failure == WaveQrFailure.amountMismatch:

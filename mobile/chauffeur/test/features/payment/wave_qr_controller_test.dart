@@ -408,4 +408,159 @@ void main() {
       expect(state().phase, WaveQrPhase.paid);
     });
   });
+  group('course payée pendant la déclaration (paiement Wave en ligne abouti)', () {
+    DriverRide paidRide() => completedRide(status: RideStatus.paid, revision: 6);
+
+    test('prête : état « déjà payée » sans mode ni montant, plus aucun envoi possible', () async {
+      await openWith(completedRide());
+      expect(state().phase, WaveQrPhase.ready);
+
+      controller().ridePaidElsewhere(paidRide());
+
+      expect(state().phase, WaveQrPhase.paid);
+      expect(state().payment, isNull);
+      expect(state().ride!.status, RideStatus.paid);
+      await controller().declare();
+      expect(waveQr.declared, isEmpty);
+    });
+
+    test('ouverture en cours : la course payée l’emporte, le geste n’apparaît jamais', () async {
+      waveQr = FakeWaveQrGateway();
+      rides = FakeRideGateway(ride: completedRide());
+      network = FakeNetworkStatus();
+      container = waveQrContainer(waveQr, rides, network: network);
+      final Future<void> opening = controller().open(completedRide());
+      expect(state().phase, WaveQrPhase.loading);
+
+      controller().ridePaidElsewhere(paidRide());
+      await opening;
+
+      expect(state().phase, WaveQrPhase.paid);
+      expect(state().ride!.status, RideStatus.paid);
+    });
+
+    test('refusé, non déclarable, autre encaissement en file : même retrait', () async {
+      await openWith(completedRide(), cash: FakeCashGateway()..pending = 'c1');
+      expect(state().phase, WaveQrPhase.cashQueued);
+      controller().ridePaidElsewhere(paidRide());
+      expect(state().phase, WaveQrPhase.paid);
+
+      await openWith(completedRide(amount: null));
+      expect(state().phase, WaveQrPhase.notDeclarable);
+      controller().ridePaidElsewhere(paidRide());
+      expect(state().phase, WaveQrPhase.paid);
+
+      await openWith(completedRide(), fake: refusing(WaveQrFailure.refused));
+      await controller().declare();
+      expect(state().phase, WaveQrPhase.refused);
+      controller().ridePaidElsewhere(paidRide());
+      expect(state().phase, WaveQrPhase.paid);
+    });
+
+    test('déclaration en cours d’envoi : le résultat par clé est gardé, la course payée est retenue', () async {
+      final FakeWaveQrGateway gateway = queuedGateway()..gate = Completer<void>();
+      await openWith(completedRide(), fake: gateway);
+      final Future<void> declaring = controller().declare();
+      await settle();
+      expect(state().phase, WaveQrPhase.sending);
+
+      controller().ridePaidElsewhere(paidRide());
+      expect(state().phase, WaveQrPhase.sending);
+      expect(state().ride!.status, RideStatus.paid);
+      gateway.gate!.complete();
+      await declaring;
+
+      expect(state().phase, WaveQrPhase.queued);
+      expect(waveQr.declared, hasLength(1));
+    });
+
+    test('déclaration en file : la course payée est retenue, la déclaration ne redevient jamais un geste', () async {
+      await openWith(completedRide(revision: 4), fake: queuedGateway());
+      await controller().declare();
+      expect(state().phase, WaveQrPhase.queued);
+
+      controller().ridePaidElsewhere(paidRide());
+      expect(state().phase, WaveQrPhase.queued);
+      expect(state().ride!.status, RideStatus.paid);
+
+      // La déclaration quitte la file sans résultat, la lecture rendue est plus ancienne.
+      waveQr.pending = null;
+      rides.ride = completedRide(revision: 4);
+      await controller().refresh();
+      expect(state().phase, isNot(WaveQrPhase.expired));
+      expect(state().phase, isNot(WaveQrPhase.ready));
+    });
+
+    test('déclaration en file, refus tardif d’un autre motif : « déjà payée », pas de refus affiché', () async {
+      await openWith(completedRide(), fake: queuedGateway());
+      await controller().declare();
+      controller().ridePaidElsewhere(paidRide());
+
+      waveQr.emit('k1', const WaveQrRefused(WaveQrFailure.notAllowedInStatus));
+      await settle();
+
+      expect(state().phase, WaveQrPhase.paid);
+    });
+  });
+  });
+
+  group('encaissement espèces sorti de la file : la relecture tranche', () {
+    Future<FakeCashGateway> openCashQueued() async {
+      final FakeCashGateway cash = FakeCashGateway()..pending = 'c1';
+      await openWith(completedRide(), cash: cash);
+      expect(state().phase, WaveQrPhase.cashQueued);
+      cash.pending = null;
+      return cash;
+    }
+
+    test('relecture en échec : l’état bloquant reste, avec le message d’échec', () async {
+      await openCashQueued();
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      await controller().refresh();
+
+      expect(state().phase, WaveQrPhase.cashQueued);
+      expect(state().readFailure, WaveQrFailure.network);
+      await controller().declare();
+      expect(waveQr.declared, isEmpty);
+    });
+
+    test('relecture en échec puis réussie : le geste revient', () async {
+      await openCashQueued();
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await controller().refresh();
+      rides.loadError = null;
+
+      await controller().refresh();
+
+      expect(state().phase, WaveQrPhase.ready);
+      expect(state().readFailure, isNull);
+    });
+
+    test('relecture : course PAYEE, état payé et aucun geste', () async {
+      await openCashQueued();
+      rides.ride = completedRide(status: RideStatus.paid, revision: 6);
+
+      await controller().refresh();
+
+      expect(state().phase, WaveQrPhase.paid);
+    });
+
+    test('relecture : course TERMINEE, le geste est rendu', () async {
+      await openCashQueued();
+
+      await controller().refresh();
+
+      expect(state().phase, WaveQrPhase.ready);
+    });
+
+    test('relecture : montant dû non servi, non déclarable', () async {
+      await openCashQueued();
+      rides.ride = completedRide(amount: null, revision: 6);
+
+      await controller().refresh();
+
+      expect(state().phase, WaveQrPhase.notDeclarable);
+    });
+  });
 }

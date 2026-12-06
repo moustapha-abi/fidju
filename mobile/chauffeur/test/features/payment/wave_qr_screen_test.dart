@@ -7,7 +7,7 @@ import 'package:chauffeur/features/payment/cash_payment_screen.dart';
 import 'package:chauffeur/features/payment/wave_qr_controller.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
 import 'package:chauffeur/features/payment/wave_qr_screen.dart';
-import 'package:chauffeur/features/ride/ride_controller.dart' show waveRefreshIntervalProvider;
+import 'package:chauffeur/features/ride/ride_controller.dart' show rideControllerProvider, waveRefreshIntervalProvider;
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/ride_screen.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
@@ -506,6 +506,27 @@ void main() {
 
       expect(find.text(fr.waveRefusedTitle), findsOneWidget);
       expect(button(fr.waveQrTitle), findsOneWidget);
+    });
+  });
+
+  group('course payée pendant l’affichage (paiement Wave en ligne abouti)', () {
+    testWidgets('prête : « Course payée », plus aucun bouton de paiement', (tester) async {
+      final FakeRideGateway rides = FakeRideGateway(ride: completedRide());
+      final FakeWaveQrGateway waveQr = FakeWaveQrGateway();
+      final ProviderContainer container = await pumpWaveQr(tester, waveQr, rides: rides);
+      expect(button(fr.waveQrDeclare), findsOneWidget);
+
+      // L'écran de la course relit la course et la voit PAYEE.
+      rides.ride = completedRide(status: RideStatus.paid, revision: 6);
+      await container.read(rideControllerProvider.notifier).open(demoRideId);
+      await tester.pumpAndSettle();
+
+      expect(button(fr.waveQrDeclare), findsNothing);
+      expect(button(fr.waveQrCash), findsNothing);
+      expect(find.text(fr.rideStatusPaid), findsOneWidget);
+      expect(find.text(fr.waveQrPaidAlready), findsOneWidget);
+      expect(button(fr.cashAvailable), findsOneWidget);
+      expect(waveQr.declared, isEmpty);
     });
   });
 

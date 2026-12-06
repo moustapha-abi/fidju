@@ -283,12 +283,13 @@ class CashController extends Notifier<CashState> {
         _watch(key);
       }
     }
+    // La déclaration Wave en file a pu partir ou disparaître. Même sortie de la file,
+    // l'état bloquant reste jusqu'à une relecture réussie de la course : elle seule tranche
+    // (payée, ou `TERMINEE` et geste rendu). Un échec de lecture garde le blocage.
+    bool releaseWave = false;
     if (state.phase == CashPhase.waveQueued) {
-      // La déclaration Wave en file a pu partir ou disparaître : si elle n'est plus en
-      // file, le geste de paiement revient (la course relue tranche si elle est payée).
-      final bool waveLeft = !await _waveQueued(ride.id);
+      releaseWave = !await _waveQueued(ride.id);
       if (!_current(generation)) return;
-      if (waveLeft && state.phase == CashPhase.waveQueued) _settle(ride);
     }
     // La file est lue AVANT le cœur : un encaissement déjà parti (donc enregistré)
     // est alors retrouvé par la lecture de la course, et un encaissement disparu sans
@@ -299,7 +300,7 @@ class CashController extends Notifier<CashState> {
     try {
       final DriverRide fresh = await _rides.loadRide(ride.id);
       if (!_current(generation)) return;
-      _onFreshRide(fresh);
+      _onFreshRide(fresh, releaseWave: releaseWave);
       if (keyGone && _queuedKey == trackedKey) _expireWaiting();
     } on NetworkUnavailable {
       if (!_current(generation)) return;
@@ -352,7 +353,7 @@ class CashController extends Notifier<CashState> {
 
   /// Course relue : une révision inférieure à celle déjà appliquée (`Ride.revision`,
   /// jeton d'ordre du contrat) est ignorée. Sans comparaison possible, on applique.
-  void _onFreshRide(DriverRide fresh) {
+  void _onFreshRide(DriverRide fresh, {bool releaseWave = false}) {
     final DriverRide? known = state.ride;
     final int? knownRevision = known?.revision;
     final int? freshRevision = fresh.revision;
@@ -375,6 +376,10 @@ class CashController extends Notifier<CashState> {
       case CashPhase.paid:
         // Un paiement enregistré ne se défait pas sur une lecture.
         state = state.copyWith(offline: false, clearReadFailure: true);
+      case CashPhase.waveQueued when releaseWave:
+        // La déclaration a quitté la file et la course est relue : elle tranche.
+        _stopWatching();
+        _settle(fresh);
       case CashPhase.queued || CashPhase.sending || CashPhase.waveQueued:
         // Rien n'a changé pour l'encaissement en attente : l'attente reste affichée.
         state = state.copyWith(ride: fresh, offline: false, clearReadFailure: true);

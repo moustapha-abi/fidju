@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../offer/offer_format.dart';
 import '../queue/queue_screen.dart';
+import '../ride/ride_controller.dart';
 import '../ride/ride_models.dart';
+import '../ride/ride_state.dart';
 import '../ride/widgets/offline_strip.dart';
 import '../ride/widgets/ride_button.dart';
 import '../ride/widgets/ride_scaffold.dart';
@@ -74,6 +76,15 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
     final WaveQrState state = ref.watch(waveQrControllerProvider);
     final WaveQrController controller = ref.read(waveQrControllerProvider.notifier);
     final AppLocalizations l10n = AppLocalizations.of(context);
+
+    // Le paiement Wave en ligne aboutit pendant que l'écran est ouvert : l'écran de la
+    // course relit la course et la voit `PAYEE`. Plus aucun geste de paiement.
+    ref.listen<DriverRide?>(rideControllerProvider.select((RideState s) => s.ride), (
+      DriverRide? previous,
+      DriverRide? next,
+    ) {
+      if (next != null && next.status == RideStatus.paid) controller.ridePaidElsewhere(next);
+    });
 
     Widget scaffold({required Widget body, List<Widget> actions = const <Widget>[]}) => RideScaffold(
       banner: state.offline
