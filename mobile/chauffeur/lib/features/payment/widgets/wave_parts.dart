@@ -1,0 +1,122 @@
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+
+import '../../ride/widgets/offline_strip.dart';
+
+/// Carte du paiement Wave d'une course `TERMINEE` (maquette `c_paiement`, états
+/// « Paiement Wave en attente » et « Paiement Wave refusé ») : pictogramme et titre,
+/// montant dû, phrase de consigne, et, sans réseau, l'indication que la confirmation de
+/// Wave ne peut pas arriver. Fond sombre `#262626` comme les autres cartes du panneau
+/// noir, texte blanc.
+///
+/// Aucune durée n'est écrite ici : le délai d'attente du paiement est un paramètre du
+/// cœur (L1-PAY-02).
+class WavePaymentCard extends StatelessWidget {
+  const WavePaymentCard({
+    super.key,
+    required this.waiting,
+    required this.title,
+    required this.text,
+    this.amountLabel,
+    this.amount,
+    this.offlineHint,
+  });
+
+  /// Attente en cours (anneau animé) ; sinon, paiement refusé (croix).
+  final bool waiting;
+
+  final String title;
+
+  /// Phrase de consigne sous le montant.
+  final String text;
+
+  /// Étiquette du montant (« Montant dû »), avec [amount].
+  final String? amountLabel;
+
+  /// Montant dû, unité comprise (`500 FCFA`) ; absent si le cœur n'a pas servi de montant.
+  final String? amount;
+
+  /// Indication « Pas de réseau », avec son pictogramme ; absente quand le réseau répond.
+  final String? offlineHint;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme theme = FidjuTypography.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: RideOfflineStrip.background,
+        borderRadius: BorderRadius.circular(FidjuRadii.card),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(FidjuSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                ExcludeSemantics(
+                  child: waiting
+                      ? const SizedBox.square(
+                          dimension: 34,
+                          child: CircularProgressIndicator(
+                            value: null,
+                            color: FidjuColors.yellow,
+                            backgroundColor: FidjuColors.gray600,
+                            strokeWidth: 4,
+                          ),
+                        )
+                      : const Icon(Icons.close, size: 34, color: FidjuColors.yellow),
+                ),
+                const SizedBox(width: FidjuSpacing.md),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    liveRegion: true,
+                    child: Text(title, style: theme.titleLarge!.copyWith(color: FidjuColors.white)),
+                  ),
+                ),
+              ],
+            ),
+            if (amount != null) ...<Widget>[
+              const SizedBox(height: FidjuSpacing.md),
+              if (amountLabel != null)
+                Text(amountLabel!, style: theme.bodyMedium!.copyWith(color: FidjuColors.gray200)),
+              // Un grand montant (10 000 FCFA) rétrécit plutôt que de déborder.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(amount!, style: theme.displayLarge!.copyWith(color: FidjuColors.white)),
+              ),
+            ],
+            const SizedBox(height: FidjuSpacing.md),
+            Text(text, style: theme.bodyLarge!.copyWith(color: FidjuColors.white)),
+            if (offlineHint != null) ...<Widget>[
+              const SizedBox(height: FidjuSpacing.md),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const ExcludeSemantics(
+                    child: Icon(Icons.wifi_off, size: 20, color: FidjuColors.yellow),
+                  ),
+                  const SizedBox(width: FidjuSpacing.sm),
+                  Expanded(
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        offlineHint!,
+                        style: theme.bodyMedium!.copyWith(
+                          color: FidjuColors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

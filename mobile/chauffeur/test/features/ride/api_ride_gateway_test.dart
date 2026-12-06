@@ -140,6 +140,57 @@ void main() {
       expect(ride.paymentMethod, OfferPaymentMethod.wave);
     });
 
+    test('paiement Wave : statut du dernier paiement et échéance servis par le cœur (getRide)', () async {
+      transport.getResponse = okResponse(<String, Object?>{
+        ...rideJson(status: 'TERMINEE'),
+        'paymentStatus': 'PENDING',
+        'mobilePaymentDeadlineAt': '2026-12-05T10:35:00Z',
+      });
+
+      final DriverRide ride = await gateway.loadRide(demoRideId);
+
+      expect(transport.gets, <String>['/api/v1/rides/$demoRideId']);
+      expect(ride.status, RideStatus.completed);
+      expect(ride.paymentStatus, RidePaymentStatus.pending);
+      expect(ride.mobilePaymentDeadlineAt, DateTime.utc(2026, 12, 5, 10, 35));
+    });
+
+    test('paiement absent, nul ou inconnu : aucun statut ni échéance inventés', () async {
+      transport.getResponse = okResponse(<String, Object?>{
+        ...rideJson(status: 'TERMINEE'),
+        'paymentStatus': null,
+        'mobilePaymentDeadlineAt': null,
+      });
+      DriverRide ride = await gateway.loadRide(demoRideId);
+      expect(ride.paymentStatus, isNull);
+      expect(ride.mobilePaymentDeadlineAt, isNull);
+
+      transport.getResponse = okResponse(<String, Object?>{
+        ...rideJson(status: 'TERMINEE'),
+        'paymentStatus': 'STATUT_FUTUR',
+        'mobilePaymentDeadlineAt': 'pas une date',
+      });
+      ride = await gateway.loadRide(demoRideId);
+      expect(ride.paymentStatus, isNull);
+      expect(ride.mobilePaymentDeadlineAt, isNull);
+    });
+
+    test('les cinq statuts de paiement du contrat', () async {
+      for (final (String wire, RidePaymentStatus status) in <(String, RidePaymentStatus)>[
+        ('PENDING', RidePaymentStatus.pending),
+        ('SUCCEEDED', RidePaymentStatus.succeeded),
+        ('FAILED', RidePaymentStatus.failed),
+        ('CANCELLED', RidePaymentStatus.cancelled),
+        ('EXPIRED', RidePaymentStatus.expired),
+      ]) {
+        transport.getResponse = okResponse(<String, Object?>{
+          ...rideJson(status: 'TERMINEE'),
+          'paymentStatus': wire,
+        });
+        expect((await gateway.loadRide(demoRideId)).paymentStatus, status, reason: wire);
+      }
+    });
+
     test('course hélée sans destination : arrivée absente, pas de texte inventé', () async {
       transport.getResponse = okResponse(rideJson(status: 'EN_COURSE', dropoff: null));
 

@@ -6,7 +6,8 @@ import '../ride/ride_controller.dart';
 import 'close_controller.dart';
 import 'service_controller.dart';
 
-/// Vide l'état du service (service ouvert, relevé saisi, récapitulatif, course hélée) quand la
+/// Vide l'état du service (service ouvert, relevé saisi, récapitulatif, course hélée)
+/// et celui de la course suivie (dont la relecture du paiement Wave) quand la
 /// session prend fin ou change de compte : le chauffeur suivant ne retrouve rien
 /// de celui d'avant (réserve R2 de l'avis de conformité de la PR #392).
 class ServiceScopeListener implements UserScopeListener {
@@ -25,6 +26,7 @@ class ServiceScopeListener implements UserScopeListener {
       ..invalidate(serviceControllerProvider)
       ..invalidate(closeControllerProvider)
       ..invalidate(hailedControllerProvider)
+      // La course et sa relecture du paiement Wave s'arrêtent avec la session.
       ..invalidate(rideControllerProvider);
   }
 }

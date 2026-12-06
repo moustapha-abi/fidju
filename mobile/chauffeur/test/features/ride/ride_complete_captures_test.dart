@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
@@ -150,7 +151,12 @@ void main() {
     await pumpRide(
       tester,
       FakeRideGateway(
-        ride: demoRide(status: RideStatus.completed, revision: 5, amountDueXof: 500),
+        ride: demoRide(
+          status: RideStatus.completed,
+          revision: 5,
+          amountDueXof: 500,
+          paymentMethod: OfferPaymentMethod.cash,
+        ),
       ),
       boundaryKey: boundary,
       textScale: 1.3,

@@ -9,6 +9,10 @@ import 'package:flutter/material.dart';
 /// Un bouton secondaire ([secondary]) est à contour blanc sur le panneau noir, 64 dp,
 /// placé sous le geste principal (charte : « Un geste principal par écran »).
 ///
+/// Un bouton blanc ([light]) est un geste qui ne doit pas passer pour le geste principal
+/// de l'écran : « Encaisser en espèces » pendant l'attente du paiement Wave (maquette
+/// `btn-blanc`, ADR 0058), texte noir sur fond blanc.
+///
 /// Inactif, il est grisé et cerclé, l'état ne repose pas sur la couleur seule.
 /// En cours d'envoi ([busy]) il est inactif et un anneau précède le libellé.
 class RideButton extends StatelessWidget {
@@ -20,8 +24,10 @@ class RideButton extends StatelessWidget {
     this.busy = false,
     this.keyGesture = false,
     this.secondary = false,
+    this.light = false,
   }) : assert(label != ''),
-       assert(!(secondary && keyGesture));
+       assert(!(secondary && keyGesture)),
+       assert(!(secondary && light));
 
   final String label;
 
@@ -38,6 +44,9 @@ class RideButton extends StatelessWidget {
   /// Bouton secondaire : contour blanc, fond du panneau, 64 dp.
   final bool secondary;
 
+  /// Bouton blanc à texte noir (geste qui n'est pas le geste principal de l'écran).
+  final bool light;
+
   /// Hauteur d'un bouton secondaire (charte, gabarit « course »).
   static const double secondaryHeight = 64;
 
@@ -52,7 +61,7 @@ class RideButton extends StatelessWidget {
       (true, true) => (const Color(0xFF262626), const Color(0xFFA9ACA3)),
       (true, false) => (FidjuColors.black, FidjuColors.white),
       (false, true) => (FidjuColors.gray200, FidjuColors.gray600),
-      (false, false) => (FidjuColors.yellow, FidjuColors.black),
+      (false, false) => (light ? FidjuColors.white : FidjuColors.yellow, FidjuColors.black),
     };
     final TextStyle textStyle = FidjuTypography.of(context).labelLarge!.copyWith(color: foreground);
     return TextButton(

@@ -17,7 +17,13 @@ import '../ride/ride_fakes.dart';
 
 /// Course `TERMINEE` fictive : montant dû 500 FCFA servi par le cœur, révision 5.
 DriverRide completedRide({int? amount = 500, int revision = 5, RideStatus status = RideStatus.completed}) =>
-    demoRide(status: status, revision: revision, amountDueXof: amount);
+    demoRide(
+      status: status,
+      revision: revision,
+      amountDueXof: amount,
+      // Mode espèces : l'attente du paiement Wave (L1-PAY-02) est testée à part.
+      paymentMethod: OfferPaymentMethod.cash,
+    );
 
 /// Paiement réussi fictif rendu par `recordCashPayment`.
 CashPayment demoPayment({

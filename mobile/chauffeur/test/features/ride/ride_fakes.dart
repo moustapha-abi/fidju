@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chauffeur/features/offer/offer_models.dart';
+import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/ride_screen.dart';
@@ -38,6 +39,41 @@ DriverRide demoRide({
   dropoffLabel: dropoffLabel,
   amountDueXof: amountDueXof,
   paymentMethod: paymentMethod,
+  revision: revision,
+);
+
+/// Échéance fixe du délai d'attente Wave des tests : 10:35, soit 10 minutes après
+/// [demoNow]. Valeur de test seulement, fixée par le cœur dans l'app réelle.
+final DateTime demoDeadline = DateTime.utc(2026, 12, 5, 10, 35);
+
+/// Course `TERMINEE` dont le mode prévu est Wave, 500 FCFA dus (révision 5) : le
+/// paiement attendu est [paymentStatus] (`null` : aucun paiement lancé), l'échéance
+/// [deadline] (`null` : sans échéance).
+DriverRide waveCompleted({
+  RidePaymentStatus? paymentStatus,
+  DateTime? deadline,
+  int? amountDueXof = 500,
+  int revision = 5,
+}) => DriverRide(
+  id: demoRideId,
+  status: RideStatus.completed,
+  passengerName: 'Awa',
+  pickupLabel: 'Boucotte, près de la pharmacie',
+  dropoffLabel: 'Marché Saint-Maur',
+  amountDueXof: amountDueXof,
+  paymentMethod: OfferPaymentMethod.wave,
+  paymentStatus: paymentStatus,
+  mobilePaymentDeadlineAt: deadline,
+  revision: revision,
+);
+
+/// Course `PAYEE` après un paiement Wave réussi (révision 6).
+DriverRide wavePaid({int revision = 6}) => DriverRide(
+  id: demoRideId,
+  status: RideStatus.paid,
+  amountDueXof: 500,
+  paymentMethod: OfferPaymentMethod.wave,
+  paymentStatus: RidePaymentStatus.succeeded,
   revision: revision,
 );
 
@@ -110,6 +146,11 @@ class FakeRideGateway implements RideGateway {
         },
         // La course « En course » des tests de fin de course est à la révision 4.
         revision: action == RideAction.complete ? 5 : 4,
+        // Course terminée sans attente Wave (L1-PAY-02 : écrans testés à part, avec
+        // `waveCompleted`), pour que l'écran « Course terminée » reste immobile.
+        paymentMethod: action == RideAction.complete
+            ? OfferPaymentMethod.cash
+            : OfferPaymentMethod.wave,
       ),
     );
   }
@@ -138,11 +179,16 @@ class FakeRideGateway implements RideGateway {
 }
 
 /// Conteneur de test : faux accès au cœur, horloge fixe.
-ProviderContainer rideContainer(FakeRideGateway gateway) {
+ProviderContainer rideContainer(
+  FakeRideGateway gateway, {
+  DateTime Function()? clock,
+  Duration? waveInterval,
+}) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
       rideGatewayProvider.overrideWithValue(gateway),
-      rideClockProvider.overrideWithValue(() => demoNow),
+      rideClockProvider.overrideWithValue(clock ?? () => demoNow),
+      if (waveInterval != null) waveRefreshIntervalProvider.overrideWithValue(waveInterval),
     ],
   );
   addTearDown(container.dispose);
@@ -164,9 +210,12 @@ Future<ProviderContainer> pumpRide(
   double textScale = 1.0,
   Key? boundaryKey,
   bool settle = true,
+  DateTime Function()? clock,
+  Duration? waveInterval,
+  VoidCallback? onAvailable,
 }) async {
   usePhonePortrait(tester);
-  final ProviderContainer container = rideContainer(gateway);
+  final ProviderContainer container = rideContainer(gateway, clock: clock, waveInterval: waveInterval);
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: FidjuTheme.light(tablet: true),
@@ -177,7 +226,7 @@ Future<ProviderContainer> pumpRide(
       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
       child: child!,
     ),
-    home: const RideScreen(rideId: demoRideId),
+    home: RideScreen(rideId: demoRideId, onAvailable: onAvailable),
   );
   if (boundaryKey != null) app = RepaintBoundary(key: boundaryKey, child: app);
   await tester.pumpWidget(UncontrolledProviderScope(container: container, child: app));

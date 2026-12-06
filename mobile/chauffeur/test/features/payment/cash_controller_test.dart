@@ -621,4 +621,71 @@ void main() {
       expect(cash.recorded, hasLength(1));
     });
   });
+
+  group('course payée pendant l’encaissement (paiement Wave arrivé)', () {
+    DriverRide paidRide() => completedRide(status: RideStatus.paid, revision: 6);
+
+    test('rien d’envoyé : la demande d’espèces se retire, « déjà payée » sans mode ni montant', () async {
+      await openWith(completedRide());
+      expect(state().phase, CashPhase.ready);
+
+      controller().ridePaidElsewhere(paidRide());
+
+      expect(state().phase, CashPhase.paid);
+      expect(state().payment, isNull);
+      expect(state().ride!.status, RideStatus.paid);
+      // Le geste ne part plus.
+      await controller().confirm();
+      expect(cash.recorded, isEmpty);
+    });
+
+    test('course non encaissable (montant dû non servi) : même retrait', () async {
+      await openWith(completedRide(amount: null));
+      expect(state().phase, CashPhase.notCollectable);
+
+      controller().ridePaidElsewhere(paidRide());
+
+      expect(state().phase, CashPhase.paid);
+    });
+
+    test('encaissement en file : le flux existant est gardé', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+      );
+      await controller().confirm();
+      expect(state().phase, CashPhase.queued);
+
+      controller().ridePaidElsewhere(paidRide());
+
+      expect(state().phase, CashPhase.queued);
+      expect(state().payment, isNull);
+      // Le cœur dira « déjà payée » : état payé, géré comme avant.
+      cash.emit('k1', const CashRefused(CashFailure.alreadyCompleted));
+      await settle();
+      expect(state().phase, CashPhase.paid);
+    });
+
+    test('envoi en cours : le flux existant est gardé', () async {
+      final FakeCashGateway fake = FakeCashGateway()..gate = Completer<void>();
+      await openWith(completedRide(), fakeCash: fake);
+      final Future<void> sending = controller().confirm();
+      await settle();
+      expect(state().phase, CashPhase.sending);
+
+      controller().ridePaidElsewhere(paidRide());
+
+      expect(state().phase, CashPhase.sending);
+      fake.gate!.complete();
+      await sending;
+    });
+
+    test('course relue encore non payée : ignorée', () async {
+      await openWith(completedRide());
+
+      controller().ridePaidElsewhere(completedRide());
+
+      expect(state().phase, CashPhase.ready);
+    });
+  });
 }

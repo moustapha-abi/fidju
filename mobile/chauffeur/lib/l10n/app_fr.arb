@@ -1136,6 +1136,47 @@
   "@cashAvailable": {
     "description": "Bouton de 72 dp de « Course payée » : revient à l'état Disponible (clé d.paye.retour du prototype)."
   },
+  "waveWaitingTitle": "Paiement Wave en attente",
+  "@waveWaitingTitle": {
+    "description": "Titre de la course TERMINEE dont le paiement prévu est Wave, tant que le cœur n'a ni confirmé, ni refusé, ni abandonné le paiement et que son délai n'est pas écoulé (clé d.pay.waveAttente du prototype, L1-PAY-02)."
+  },
+  "waveWaitingText": "Le passager valide sur son téléphone. Si le paiement n’aboutit pas, encaissez en espèces.",
+  "@waveWaitingText": {
+    "description": "Consigne de l'attente du paiement Wave (clé d.pay.waveTexte). Aucun délai chiffré : le délai d'attente est un paramètre d'administration du cœur (L1-PAY-02)."
+  },
+  "waveWaitingOffline": "Pas de réseau : la confirmation de Wave ne peut pas arriver. Vous pouvez encaisser en espèces ; l’envoi se fera au retour du réseau.",
+  "@waveWaitingOffline": {
+    "description": "Indication sans réseau pendant l'attente du paiement Wave (clé d.pay.waveHl) : l'affichage « Paiement Wave en attente » reste, l'encaissement en espèces part en file."
+  },
+  "waveRefusedTitle": "Paiement Wave refusé",
+  "@waveRefusedTitle": {
+    "description": "Titre quand le cœur dit le paiement Wave refusé (statut FAILED ; clé d.pay.waveRefuse du prototype). Réservé au refus : l'abandon et le délai écoulé ont leur titre. À relire par le design."
+  },
+  "waveAbandonedTitle": "Paiement Wave abandonné",
+  "@waveAbandonedTitle": {
+    "description": "Titre quand le cœur dit le paiement Wave abandonné (statut CANCELLED) ou sa session expirée (EXPIRED). Absent du prototype : texte à soumettre au design."
+  },
+  "waveNotReceivedTitle": "Paiement Wave non reçu",
+  "@waveNotReceivedTitle": {
+    "description": "Titre quand l'échéance du cœur est atteinte sans paiement confirmé : le cœur n'a rien refusé, le texte n'affirme ni refus ni abandon. Absent du prototype : texte à soumettre au design."
+  },
+  "waveCashText": "Le passager doit payer en espèces.",
+  "@waveCashText": {
+    "description": "Consigne commune au paiement Wave refusé, abandonné ou non reçu dans le délai (clé d.pay.refusTexte du prototype). N'affirme rien sur le paiement."
+  },
+  "waveFallbackOffline": "Pas de réseau : vous pouvez encaisser en espèces ; l’envoi se fera au retour du réseau.",
+  "@waveFallbackOffline": {
+    "description": "Indication sans réseau quand le paiement Wave n'est plus attendu (refusé, abandonné ou non reçu) : n'affirme rien sur le paiement. Absent du prototype : texte à soumettre au design."
+  },
+  "waveCollectAmount": "Encaisser {amount} en espèces",
+  "@waveCollectAmount": {
+    "description": "Geste clé de 96 dp, jaune, après un paiement Wave refusé, abandonné ou au délai écoulé (clé d.pay.encaisserMontant du prototype). Le montant est écrit avec son unité (500 FCFA).",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "cashNotCollectableTitle": "Encaissement impossible",
   "@cashNotCollectableTitle": {
     "description": "Titre quand la course n'est pas encaissable. Texte à relire par le design (absent du prototype)."

@@ -8,6 +8,8 @@ import '../../l10n/generated/app_localizations.dart';
 import '../offer/offer_format.dart';
 import '../offer/offer_models.dart' show OfferPaymentMethod;
 import '../payment/cash_payment_screen.dart';
+import '../payment/widgets/cash_parts.dart' show CashPaidCard;
+import '../payment/widgets/wave_parts.dart';
 import 'ride_controller.dart';
 import 'ride_format.dart';
 import 'ride_models.dart';
@@ -29,6 +31,13 @@ import 'widgets/ride_scaffold.dart';
 /// « Encaisser en espèces » ouvre [CashPaymentScreen]. À « Je suis disponible »,
 /// l'écran d'encaissement se ferme, la course est relue et l'appelant est averti
 /// par [onAvailable] pour revenir à l'état Disponible.
+///
+/// Course `TERMINEE` dont le mode prévu est Wave (L1-PAY-02, partie chauffeur 1) :
+/// « Paiement Wave en attente » avec le montant dû et « Encaisser en espèces » (96 dp,
+/// blanc), puis « Course payée » avec « Je suis disponible » quand le cœur passe la
+/// course à `PAYEE`, ou un repli avec « Encaisser `montant` en espèces » :
+/// « Paiement Wave refusé » (`FAILED`), « Paiement Wave abandonné » (`CANCELLED`,
+/// `EXPIRED`) ou « Paiement Wave non reçu » (échéance du cœur atteinte). Le délai d'attente n'est ni écrit ni affiché : il vient du cœur.
 class RideScreen extends ConsumerStatefulWidget {
   const RideScreen({
     super.key,
@@ -51,11 +60,42 @@ class RideScreen extends ConsumerStatefulWidget {
   ConsumerState<RideScreen> createState() => _RideScreenState();
 }
 
-class _RideScreenState extends ConsumerState<RideScreen> {
+class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObserver {
+  /// Gardé pour [dispose] : `ref` n'y est plus utilisable.
+  late final RideController _controller;
+
   @override
   void initState() {
     super.initState();
+    _controller = ref.read(rideControllerProvider.notifier);
+    WidgetsBinding.instance.addObserver(this);
     _open();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // Écran fermé : la relecture du paiement Wave s'arrête.
+    _controller.stopWave();
+    super.dispose();
+  }
+
+  /// En arrière-plan, la relecture du paiement Wave est suspendue ; au retour, la course
+  /// est relue et la relecture reprend.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (!mounted) return;
+    final RideController controller = ref.read(rideControllerProvider.notifier);
+    switch (lifecycle) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        controller.suspendWave();
+      case AppLifecycleState.resumed:
+        controller.resumeWave();
+      case AppLifecycleState.inactive:
+        break;
+    }
   }
 
   @override
@@ -98,8 +138,14 @@ class _RideScreenState extends ConsumerState<RideScreen> {
     final RideController controller = ref.read(rideControllerProvider.notifier);
     final AppLocalizations l10n = AppLocalizations.of(context);
 
-    Widget scaffold({required Widget body, List<Widget> actions = const <Widget>[]}) => RideScaffold(
-      banner: state.offline ? RideOfflineStrip(message: l10n.rideOfflineBanner) : null,
+    Widget scaffold({
+      required Widget body,
+      List<Widget> actions = const <Widget>[],
+      bool showOfflineStrip = true,
+    }) => RideScaffold(
+      banner: state.offline && showOfflineStrip
+          ? RideOfflineStrip(message: l10n.rideOfflineBanner)
+          : null,
       body: body,
       actions: actions,
     );
@@ -253,6 +299,85 @@ class _RideScreenState extends ConsumerState<RideScreen> {
         );
       case RidePhase.completed:
         if (ride == null) return scaffold(body: const SizedBox.shrink());
+        final RideWaveStage? wave = ride.status == RideStatus.completed ? state.waveStage : null;
+        if (wave != null) {
+          // Paiement Wave d'une course TERMINEE (L1-PAY-02) : le texte « sans réseau »
+          // de la carte remplace le bandeau, l'encaissement en espèces reste le seul geste.
+          final int? due = ride.amountDueXof;
+          final String? dueText = due == null ? null : l10n.offerAmountValue(formatXof(due));
+          final bool waiting = wave == RideWaveStage.waiting;
+          return scaffold(
+            showOfflineStrip: false,
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: _StatusPill(label: l10n.rideStatusCompleted, light: true),
+                ),
+                const SizedBox(height: FidjuSpacing.lg),
+                WavePaymentCard(
+                  waiting: waiting,
+                  title: switch (wave) {
+                    RideWaveStage.waiting => l10n.waveWaitingTitle,
+                    RideWaveStage.refused => l10n.waveRefusedTitle,
+                    RideWaveStage.abandoned => l10n.waveAbandonedTitle,
+                    RideWaveStage.notReceived => l10n.waveNotReceivedTitle,
+                  },
+                  amountLabel: l10n.offerAmountLabel,
+                  amount: dueText,
+                  text: waiting ? l10n.waveWaitingText : l10n.waveCashText,
+                  // Hors attente, la consigne n'affirme rien sur le paiement.
+                  offlineHint: state.offline
+                      ? (waiting ? l10n.waveWaitingOffline : l10n.waveFallbackOffline)
+                      : null,
+                ),
+              ],
+            ),
+            actions: <Widget>[
+              if (waiting)
+                // Attente : blanc, 96 dp (ADR 0058), pour ne pas passer pour le geste principal.
+                RideButton(
+                  label: l10n.rideCollectCash,
+                  icon: Icons.payments_outlined,
+                  keyGesture: true,
+                  light: true,
+                  onPressed: () => _openCash(ride),
+                )
+              else
+                RideButton(
+                  label: dueText == null ? l10n.rideCollectCash : l10n.waveCollectAmount(dueText),
+                  icon: Icons.payments_outlined,
+                  keyGesture: true,
+                  onPressed: () => _openCash(ride),
+                ),
+            ],
+          );
+        }
+        if (ride.status == RideStatus.paid && state.paidAfterWait) {
+          // Le paiement attendu est arrivé : « Course payée », puis retour à Disponible.
+          final int? due = ride.amountDueXof;
+          return scaffold(
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: _StatusPill(label: l10n.rideStatusPaid, paid: true),
+                ),
+                const SizedBox(height: FidjuSpacing.lg),
+                CashPaidCard(
+                  title: l10n.cashPaidTitle,
+                  amount: due == null ? null : l10n.offerAmountValue(formatXof(due)),
+                ),
+              ],
+            ),
+            actions: <Widget>[
+              if (widget.onAvailable != null)
+                RideButton(label: l10n.cashAvailable, onPressed: widget.onAvailable),
+            ],
+          );
+        }
         return scaffold(
           body: _CompletedBlock(ride: ride),
           actions: <Widget>[
