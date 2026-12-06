@@ -278,7 +278,7 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
   confidentiel de la tablette, ADR 0040). Un seul renouvellement à la fois ; le
   jeton d'accès est renouvelé quand il expire dans moins de `SessionConfig.refreshMargin`
   (60 s par défaut) ; le nouveau jeton de renouvellement remplace l'ancien. Refus
-  (`invalid_grant`) ou autre réponse 4xx lisible (`invalid_client`, `unauthorized_client`, erreur de configuration) : session expirée ; panne passagère (5xx, 408, 429, réponse illisible, redirection, réseau, délai) : session gardée.
+  (`invalid_grant`) ou autre réponse 4xx au format d'erreur OAuth, champ `error` présent (`invalid_client`, `unauthorized_client`, erreur de configuration) : session expirée ; panne passagère (5xx, 408, 429, réponse illisible ou JSON sans `error`, redirection, réseau, délai) : session gardée.
 - **Requêtes** : `SessionAccessTokenSource` (à passer à `ApiClient(tokens: …)`) et
   `SessionRequestRunner.run(() => api…)` : sur `401`, un renouvellement puis un seul
   nouvel essai (même clé d'idempotence) ; un second `401` efface les jetons et

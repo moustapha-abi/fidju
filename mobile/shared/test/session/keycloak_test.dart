@@ -117,6 +117,9 @@ void main() {
       for (final (String, http.Response) c in <(String, http.Response)>[
         ('503 vide', http.Response('', 503)),
         ('500 JSON', _json(500, <String, Object?>{'error': 'server_error'})),
+        ('403 JSON sans error', _json(403, <String, Object?>{'message': 'blocked by firewall'})),
+        ('401 JSON sans error', _json(401, <String, Object?>{'status': 'unauthorized'})),
+        ('403 error non texte', _json(403, <String, Object?>{'error': 42})),
         ('429', _json(429, <String, Object?>{'error': 'too_many_requests'})),
         ('429 vide', http.Response('', 429)),
         ('408', http.Response('', 408)),
