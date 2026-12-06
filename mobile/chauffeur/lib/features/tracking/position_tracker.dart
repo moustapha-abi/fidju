@@ -43,11 +43,11 @@ class TrackingInputs {
 /// une horloge injectée. N'écrit aucun journal et n'affiche rien.
 class PositionTracker {
   PositionTracker({
-    required PositionStore store,
-    required TrackingGateway gateway,
-    required LocationReader location,
-    required TrackingInputs Function() inputs,
-    required DateTime Function() now,
+    required this._store,
+    required this._gateway,
+    required this._location,
+    required this._inputs,
+    required this._now,
     required this.configRefreshInterval,
     required this.baseBackoff,
     required this.maxBackoff,
@@ -55,12 +55,7 @@ class PositionTracker {
     this.keepOtherAccountsPoints = false,
     this.positionTimeLimit = const Duration(seconds: 10),
     String Function()? newKey,
-  }) : _store = store,
-       _gateway = gateway,
-       _location = location,
-       _inputs = inputs,
-       _now = now,
-       _newKey = newKey ?? IdempotencyKey.generate;
+  }) : _newKey = newKey ?? IdempotencyKey.generate;
 
   final PositionStore _store;
   final TrackingGateway _gateway;

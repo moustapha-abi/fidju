@@ -133,7 +133,7 @@ class InMemoryPositionStore implements PositionStore {
 /// la file des actions, mission 6) ; les tests utilisent une base en mémoire ou un
 /// fichier temporaire. Écrite sans génération de code : une table, du SQL direct.
 class PositionDatabase extends GeneratedDatabase {
-  PositionDatabase(QueryExecutor executor) : super(executor);
+  PositionDatabase(super.executor);
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const <TableInfo<Table, Object?>>[];
