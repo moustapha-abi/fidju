@@ -4,7 +4,9 @@ import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/payment/wave_qr_controller.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
 import 'package:chauffeur/features/payment/wave_qr_state.dart';
+import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
+import 'package:chauffeur/features/ride/ride_state.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -561,6 +563,88 @@ void main() {
       await controller().refresh();
 
       expect(state().phase, WaveQrPhase.notDeclarable);
+    });
+  });
+
+  group('course payée : suite après la sortie de l’écran (retour Android, réouverture)', () {
+    Future<void> openRideScreen() async {
+      await container.read(rideControllerProvider.notifier).open(demoRideId);
+      expect(container.read(rideControllerProvider).phase, RidePhase.completed);
+    }
+
+    test('déclaration réussie : l’écran de la course voit la course payée', () async {
+      await openWith(completedRide());
+      await openRideScreen();
+
+      await controller().declare();
+
+      final RideState ride = container.read(rideControllerProvider);
+      expect(ride.ride!.status, RideStatus.paid);
+      expect(ride.paidAfterWait, isTrue);
+    });
+
+    test('déclaration réussie puis réouverture avec la course capturée avant : aucun geste, état payé', () async {
+      final DriverRide captured = completedRide();
+      await openWith(captured);
+      await openRideScreen();
+      await controller().declare();
+      expect(waveQr.declared, hasLength(1));
+
+      // Retour Android puis réouverture : l'écran reçoit encore la course `TERMINEE`
+      // capturée avant la déclaration ; le cœur, lui, la sert payée.
+      rides.ride = completedRide(status: RideStatus.paid, revision: 6);
+      await controller().open(captured);
+
+      expect(state().phase, WaveQrPhase.paid);
+      await controller().declare();
+      expect(waveQr.declared, hasLength(1));
+    });
+
+    test('résultat tardif de la file : l’écran de la course voit la course payée', () async {
+      await openWith(completedRide(), fake: queuedGateway(), online: false);
+      await openRideScreen();
+      await controller().declare();
+      expect(container.read(rideControllerProvider).ride!.status, RideStatus.completed);
+
+      waveQr.emit('k1', WaveQrDone(demoWavePayment()));
+      await settle();
+
+      expect(container.read(rideControllerProvider).ride!.status, RideStatus.paid);
+    });
+
+    test('course déjà payée (refus « déjà payée ») : l’écran de la course la voit payée', () async {
+      await openWith(completedRide(), fake: refusing(WaveQrFailure.alreadyCompleted));
+      await openRideScreen();
+
+      await controller().declare();
+
+      expect(container.read(rideControllerProvider).ride!.status, RideStatus.paid);
+    });
+
+    test('ouverture : la lecture de la course échoue, aucun geste tant qu’elle n’a pas réussi', () async {
+      final FakeRideGateway failing = FakeRideGateway(ride: completedRide())
+        ..loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await openWith(completedRide(), fakeRides: failing);
+
+      expect(state().phase, WaveQrPhase.notDeclarable);
+      expect(state().readFailure, WaveQrFailure.network);
+      await controller().declare();
+      expect(waveQr.declared, isEmpty);
+
+      // « Actualiser » : la lecture réussit, le geste est rendu.
+      failing.loadError = null;
+      await controller().refresh();
+      expect(state().phase, WaveQrPhase.ready);
+      expect(state().readFailure, isNull);
+    });
+
+    test('ouverture : la lecture rend la course payée alors que l’écran précédent la croyait TERMINEE', () async {
+      final FakeRideGateway paid = FakeRideGateway(ride: completedRide(status: RideStatus.paid, revision: 6));
+      await openWith(completedRide(), fakeRides: paid);
+
+      expect(state().phase, WaveQrPhase.paid);
+      await controller().declare();
+      expect(waveQr.declared, isEmpty);
     });
   });
 }

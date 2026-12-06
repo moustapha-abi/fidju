@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../ride/ride_controller.dart' show rideControllerProvider;
 import '../ride/ride_gateway.dart';
 import '../ride/ride_models.dart';
 import 'cash_gateway.dart' show cashGatewayProvider;
@@ -120,8 +121,60 @@ class WaveQrController extends Notifier<WaveQrState> {
       }
     }
     if (!_current(generation)) return;
-    _settle(_paidElsewhere ?? ride);
-    if (offline && state.phase == WaveQrPhase.ready) state = state.copyWith(offline: true);
+    final DriverRide? paid = _paidElsewhere;
+    if (paid != null || ride.status != RideStatus.completed) {
+      _settle(paid ?? ride);
+      return;
+    }
+    await _readFresh(ride, generation, offline: offline);
+  }
+
+  /// Le geste « Le passager a payé par Wave » ne se rend qu'après une lecture réussie de
+  /// la course : la course reçue de l'écran précédent a pu être payée depuis (déclaration
+  /// déjà faite, retour Android, autre appareil). Tant que la lecture n'a pas réussi,
+  /// aucun geste : « Actualiser » seul.
+  Future<void> _readFresh(DriverRide ride, int generation, {required bool offline}) async {
+    WaveQrFailure failure;
+    String? traceId;
+    try {
+      final DriverRide fresh = await _rides.loadRide(ride.id);
+      if (!_current(generation)) return;
+      _settle(_paidElsewhere ?? fresh);
+      if (state.phase == WaveQrPhase.paid) _notifyPaid(ride.id);
+      if (offline && state.phase == WaveQrPhase.ready) state = state.copyWith(offline: true);
+      return;
+    } on NetworkUnavailable {
+      failure = WaveQrFailure.network;
+    } on ApiProblem catch (problem) {
+      failure = waveQrFailureFromProblem(problem);
+      traceId = problem.traceId;
+    } on Object {
+      failure = WaveQrFailure.unexpected;
+    }
+    if (!_current(generation)) return;
+    final DriverRide? paid = _paidElsewhere;
+    if (paid != null) {
+      _settle(paid);
+      return;
+    }
+    state = WaveQrState(
+      ride: ride,
+      phase: WaveQrPhase.notDeclarable,
+      readFailure: failure,
+      traceId: traceId,
+      offline: offline,
+    );
+  }
+
+  /// Le cœur a enregistré le paiement de la course (ou la dit déjà payée) : l'écran de la
+  /// course la voit payée, que cet écran se ferme par « Je suis disponible » ou par le
+  /// retour Android.
+  void _notifyPaid(String rideId) {
+    try {
+      ref.read(rideControllerProvider.notifier).paymentRecorded(rideId);
+    } on Object {
+      // Écran de la course indisponible : la prochaine ouverture relit la course.
+    }
   }
 
   /// Vrai si un encaissement en espèces de la course est encore dans la file du téléphone.
@@ -210,6 +263,7 @@ class WaveQrController extends Notifier<WaveQrState> {
       case WaveQrDone(:final CashPayment payment):
         _stopWatching();
         state = WaveQrState(ride: state.ride, phase: WaveQrPhase.paid, payment: payment);
+        _notifyPaid(state.ride?.id ?? payment.rideId);
       case WaveQrQueued(:final String? idempotencyKey):
         if (idempotencyKey == null) {
           // Sans clé, la demande ne peut pas être suivie : rien n'est affirmé.
@@ -236,6 +290,8 @@ class WaveQrController extends Notifier<WaveQrState> {
           // Course déjà payée : l'état payé, pas une erreur bloquante. Le mode et le
           // montant payés ne sont pas connus ici : rien n'en est affirmé.
           state = WaveQrState(ride: state.ride, phase: WaveQrPhase.paid);
+          final String? rideId = state.ride?.id;
+          if (rideId != null) _notifyPaid(rideId);
           return;
         }
         state = state.copyWith(
@@ -362,6 +418,7 @@ class WaveQrController extends Notifier<WaveQrState> {
       // vient d'être enregistrée, son mode et son montant restent affichés.
       _stopWatching();
       state = WaveQrState(ride: fresh, phase: WaveQrPhase.paid, payment: state.payment);
+      _notifyPaid(fresh.id);
       return;
     }
     switch (state.phase) {

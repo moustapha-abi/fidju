@@ -182,10 +182,10 @@ void main() {
     });
 
     testWidgets('« Actualiser » sans réseau : l’attente reste, la lecture manquée est dite', (tester) async {
-      final FakeRideGateway rides = FakeRideGateway(ride: completedRide())
-        ..loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      final FakeRideGateway rides = FakeRideGateway(ride: completedRide());
       final ProviderContainer container = await pumpCash(tester, queuedGateway(), rides: rides, network: FakeNetworkStatus()..online = false);
       await confirm(tester, 500);
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
 
       // Le bouton est inactif hors réseau : la relecture est lancée par le contrôleur.
       await container.read(cashControllerProvider.notifier).refresh();
@@ -210,7 +210,8 @@ void main() {
 
       expect(find.text(fr.rideOfflineBanner), findsNothing);
       expect(tester.widget<RideButton>(button(fr.rideRefresh)).onPressed, isNotNull);
-      expect(rides.loaded, <String>[demoRideId]);
+      // Une lecture à l'ouverture, une à la relecture.
+      expect(rides.loaded, <String>[demoRideId, demoRideId]);
       expect(cash.recorded, hasLength(1));
       expect(find.text(fr.cashQueuedTitle), findsOneWidget);
     });
@@ -317,7 +318,8 @@ void main() {
       await tester.tap(button(fr.rideRefresh));
       await tester.pumpAndSettle();
 
-      expect(rides.loaded, <String>[demoRideId]);
+      // Une lecture à l'ouverture, une à la relecture.
+      expect(rides.loaded, <String>[demoRideId, demoRideId]);
       expect(find.text(xof(400)), findsOneWidget);
       expect(button(fr.cashConfirm(xof(400))), findsOneWidget);
     });

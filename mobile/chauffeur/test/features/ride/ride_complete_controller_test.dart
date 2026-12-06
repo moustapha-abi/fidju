@@ -316,4 +316,37 @@ void main() {
       expect(state().phase, RidePhase.completed);
     });
   });
+
+  group('paiement enregistré par un écran de paiement', () {
+    test('course terminée : elle passe à PAYEE, « Course payée » avec « Je suis disponible »', () async {
+      await openWith(FakeRideGateway(ride: completed()));
+
+      controller().paymentRecorded(demoRideId);
+
+      expect(state().ride!.status, RideStatus.paid);
+      expect(state().phase, RidePhase.completed);
+      expect(state().paidAfterWait, isTrue);
+    });
+
+    test('autre course ou course pas terminée : sans effet', () async {
+      await openWith(FakeRideGateway(ride: completed()));
+      controller().paymentRecorded('autre-course');
+      expect(state().ride!.status, RideStatus.completed);
+
+      await openWith(inProgressGateway());
+      controller().paymentRecorded(demoRideId);
+      expect(state().ride!.status, RideStatus.inProgress);
+    });
+
+    test('la lecture suivante du cœur, plus récente, remplace la course locale', () async {
+      await openWith(FakeRideGateway(ride: completed()));
+      controller().paymentRecorded(demoRideId);
+
+      gateway.ride = completed(revision: 6).asPaid();
+      await controller().reload();
+
+      expect(state().ride!.revision, 6);
+      expect(state().ride!.status, RideStatus.paid);
+    });
+  });
 }

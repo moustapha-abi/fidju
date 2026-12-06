@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../ride/ride_controller.dart' show rideControllerProvider;
 import '../ride/ride_gateway.dart';
 import '../ride/ride_models.dart';
 import 'cash_gateway.dart';
@@ -128,7 +129,60 @@ class CashController extends Notifier<CashState> {
       }
     }
     final DriverRide? paid = _paidElsewhere;
-    _settle(paid ?? ride);
+    if (paid != null || ride.status != RideStatus.completed) {
+      _settle(paid ?? ride);
+      return;
+    }
+    await _readFresh(ride, generation);
+  }
+
+  /// Le geste d'encaissement ne se rend qu'après une lecture réussie de la course : la
+  /// course reçue de l'écran précédent a pu être payée depuis (encaissement déjà fait,
+  /// retour Android, autre appareil). Tant que la lecture n'a pas réussi, aucun geste :
+  /// « Actualiser » seul.
+  Future<void> _readFresh(DriverRide ride, int generation) async {
+    CashFailure failure;
+    String? traceId;
+    try {
+      final DriverRide fresh = await _rides.loadRide(ride.id);
+      if (!_current(generation)) return;
+      _settle(_paidElsewhere ?? fresh);
+      if (state.phase == CashPhase.paid) _notifyPaid(ride.id);
+      return;
+    } on NetworkUnavailable {
+      failure = CashFailure.network;
+    } on ApiProblem catch (problem) {
+      failure = cashFailureFromProblem(problem);
+      traceId = problem.traceId;
+    } on Object {
+      failure = CashFailure.unexpected;
+    }
+    if (!_current(generation)) return;
+    final DriverRide? paid = _paidElsewhere;
+    if (paid != null) {
+      _settle(paid);
+      return;
+    }
+    final bool offline = await _isOffline();
+    if (!_current(generation)) return;
+    state = CashState(
+      ride: ride,
+      phase: CashPhase.notCollectable,
+      readFailure: failure,
+      traceId: traceId,
+      offline: offline,
+    );
+  }
+
+  /// Le cœur a enregistré le paiement de la course (ou la dit déjà payée) : l'écran de la
+  /// course la voit payée, que cet écran se ferme par « Je suis disponible » ou par le
+  /// retour Android.
+  void _notifyPaid(String rideId) {
+    try {
+      ref.read(rideControllerProvider.notifier).paymentRecorded(rideId);
+    } on Object {
+      // Écran de la course indisponible : la prochaine ouverture relit la course.
+    }
   }
 
   /// Vrai si une déclaration Wave de la course est encore dans la file du téléphone.
@@ -220,6 +274,7 @@ class CashController extends Notifier<CashState> {
       case CashDone(:final CashPayment payment):
         _stopWatching();
         state = CashState(ride: state.ride, phase: CashPhase.paid, payment: payment);
+        _notifyPaid(state.ride?.id ?? payment.rideId);
       case CashQueued(:final String? idempotencyKey):
         state = state.copyWith(
           phase: CashPhase.queued,
@@ -236,6 +291,8 @@ class CashController extends Notifier<CashState> {
           // Course déjà payée : l'état payé, pas une erreur bloquante. Le mode et le
           // montant payés ne sont pas connus ici : rien n'en est affirmé.
           state = CashState(ride: state.ride, phase: CashPhase.paid);
+          final String? rideId = state.ride?.id;
+          if (rideId != null) _notifyPaid(rideId);
           return;
         }
         state = state.copyWith(
@@ -370,6 +427,7 @@ class CashController extends Notifier<CashState> {
       // vient d'être enregistré, son mode et son montant restent affichés.
       _stopWatching();
       state = CashState(ride: fresh, phase: CashPhase.paid, payment: state.payment);
+      _notifyPaid(fresh.id);
       return;
     }
     switch (state.phase) {
