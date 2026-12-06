@@ -164,8 +164,8 @@ void main() {
       expect(find.byKey(const ValueKey<String>('scroll-hint')), findsOneWidget);
     });
 
-    testWidgets('texte normal : tout tient, aucun indice de défilement', (tester) async {
-      await pumpOffer(tester, OfferEnv());
+    testWidgets('contenu court : tout tient, aucun indice de défilement', (tester) async {
+      await pumpOffer(tester, OfferEnv(gateway: FakeOfferGateway()..current = null));
 
       expect(find.byKey(const ValueKey<String>('scroll-hint')), findsNothing);
     });
