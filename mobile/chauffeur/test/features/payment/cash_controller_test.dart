@@ -398,7 +398,7 @@ void main() {
       expect(state().phase, CashPhase.paid);
     });
 
-    test('sans réseau : l’état reste affiché, bandeau « Hors réseau »', () async {
+    test('sans réseau, état incertain : l’état reste, l’échec de lecture est dit, « Actualiser » reste possible', () async {
       await openWith(completedRide(), fakeCash: FakeCashGateway()..recordError = StateError('x'));
       await controller().confirm();
       rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
@@ -406,6 +406,21 @@ void main() {
       await controller().refresh();
 
       expect(state().phase, CashPhase.uncertain);
+      expect(state().offline, isFalse);
+      expect(state().readFailure, CashFailure.network);
+    });
+
+    test('sans réseau, encaissement en file : l’attente reste, bandeau « Hors réseau » gardé', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+      );
+      await controller().confirm();
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.queued);
       expect(state().offline, isTrue);
       expect(state().readFailure, CashFailure.network);
     });

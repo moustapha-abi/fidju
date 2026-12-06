@@ -189,7 +189,12 @@ class CashController extends Notifier<CashState> {
       if (keyGone && _queuedKey == trackedKey) _expireWaiting();
     } on NetworkUnavailable {
       if (!_current(generation)) return;
-      state = state.copyWith(offline: true, readFailure: CashFailure.network);
+      // Le bandeau « Hors réseau » n'accompagne que l'encaissement en file : ailleurs,
+      // l'échec de lecture est dit par son libellé et « Actualiser » reste possible.
+      state = state.copyWith(
+        offline: state.phase == CashPhase.queued ? true : state.offline,
+        readFailure: CashFailure.network,
+      );
     } on ApiProblem catch (problem) {
       if (!_current(generation)) return;
       state = state.copyWith(

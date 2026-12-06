@@ -176,7 +176,7 @@ class CashNotice extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
-    required this.text,
+    this.text,
     this.failure,
     this.traceId,
     this.extra,
@@ -184,7 +184,9 @@ class CashNotice extends StatelessWidget {
 
   final IconData icon;
   final String title;
-  final String text;
+
+  /// Phrase sous le titre ; absente quand le titre se suffit.
+  final String? text;
 
   /// Libellé d'un échec de lecture, plus appuyé que le texte.
   final String? failure;
@@ -211,12 +213,14 @@ class CashNotice extends StatelessWidget {
             style: theme.headlineLarge!.copyWith(color: FidjuColors.white),
           ),
         ),
-        const SizedBox(height: FidjuSpacing.md),
-        Text(
-          text,
-          textAlign: TextAlign.center,
-          style: theme.bodyLarge!.copyWith(color: FidjuColors.white),
-        ),
+        if (text != null) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.md),
+          Text(
+            text!,
+            textAlign: TextAlign.center,
+            style: theme.bodyLarge!.copyWith(color: FidjuColors.white),
+          ),
+        ],
         if (failure != null) ...<Widget>[
           const SizedBox(height: FidjuSpacing.lg),
           Text(

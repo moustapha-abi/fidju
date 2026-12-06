@@ -72,7 +72,12 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
       actions: actions,
     );
 
-    final Widget refresh = RideButton(label: l10n.rideRefresh, onPressed: controller.refresh);
+    // Hors réseau (bandeau affiché) : « Actualiser » est inactif, le bandeau donne la
+    // raison ; le résultat de l'encaissement en file arrive de lui-même.
+    final Widget refresh = RideButton(
+      label: l10n.rideRefresh,
+      onPressed: state.offline ? null : controller.refresh,
+    );
     final int? amount = state.shownAmountXof;
     final String? amountText = amount == null ? null : l10n.offerAmountValue(formatXof(amount));
     final Widget pill = Align(
@@ -151,7 +156,6 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               CashNotice(
                 icon: Icons.schedule,
                 title: l10n.cashQueuedTitle,
-                text: l10n.cashQueuedText,
                 failure: readFailure,
                 traceId: readTrace,
                 extra: l10n.cashQueuedNotPaid,
@@ -188,7 +192,10 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               const SizedBox(height: FidjuSpacing.xl),
               CashNotice(
                 icon: Icons.error_outline,
-                title: l10n.cashRefusedTitle,
+                // Course introuvable ou non attribuée : « Encaissement impossible ».
+                title: state.failure == CashFailure.notFound
+                    ? l10n.cashNotCollectableTitle
+                    : l10n.cashRefusedTitle,
                 text: cashFailureText(l10n, state.failure),
                 failure: readFailure,
                 traceId: state.traceId,
@@ -282,7 +289,7 @@ String cashFailureText(AppLocalizations l10n, CashFailure? failure) => switch (f
   CashFailure.alreadyCompleted => l10n.cashPaidAlreadyText,
   CashFailure.handoverValidated => l10n.cashFailureHandoverValidated,
   CashFailure.amountChanged => l10n.cashFailureAmountChanged,
-  CashFailure.notFound => l10n.rideFailureNotFound,
+  CashFailure.notFound => l10n.cashFailureNotFound,
   CashFailure.forbidden => l10n.rideFailureForbidden,
   CashFailure.sessionRequired => l10n.rideFailureSessionRequired,
   CashFailure.refused => l10n.rideFailureRefused,

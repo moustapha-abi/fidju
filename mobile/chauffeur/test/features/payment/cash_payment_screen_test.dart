@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chauffeur/features/offer/offer_format.dart';
+import 'package:chauffeur/features/payment/cash_controller.dart';
 import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/payment/cash_models.dart';
 import 'package:chauffeur/features/payment/cash_payment_screen.dart';
@@ -123,14 +124,15 @@ void main() {
 
       expect(find.text(fr.rideOfflineBanner), findsOneWidget);
       expect(find.text(fr.cashQueuedTitle), findsOneWidget);
-      expect(find.text(fr.cashQueuedText), findsOneWidget);
       expect(find.text(fr.cashQueuedNotPaid), findsOneWidget);
       expect(find.text(fr.offerPaymentCash), findsOneWidget);
       expect(find.text(xof(500)), findsOneWidget);
       expect(find.text(fr.cashPaidTitle), findsNothing);
       expect(find.text(fr.rideStatusPaid), findsNothing);
       expect(find.text(fr.cashAvailable), findsNothing);
+      // Hors réseau : « Actualiser » est inactif, le bandeau donne la raison.
       expect(button(fr.rideRefresh), findsOneWidget);
+      expect(tester.widget<RideButton>(button(fr.rideRefresh)).onPressed, isNull);
       expect(find.textContaining('Confirmer'), findsNothing);
       expect(cash.recorded, hasLength(1));
     });
@@ -164,10 +166,11 @@ void main() {
     testWidgets('« Actualiser » sans réseau : l’attente reste, la lecture manquée est dite', (tester) async {
       final FakeRideGateway rides = FakeRideGateway(ride: completedRide())
         ..loadError = const NetworkUnavailable(NetworkFailure.unreachable);
-      await pumpCash(tester, queuedGateway(), rides: rides);
+      final ProviderContainer container = await pumpCash(tester, queuedGateway(), rides: rides);
       await confirm(tester, 500);
 
-      await tester.tap(button(fr.rideRefresh));
+      // Le bouton est inactif hors réseau : la relecture est lancée par le contrôleur.
+      await container.read(cashControllerProvider.notifier).refresh();
       await tester.pumpAndSettle();
 
       expect(find.text(fr.cashQueuedTitle), findsOneWidget);
@@ -177,11 +180,11 @@ void main() {
 
     testWidgets('encaissement sorti de la file sans résultat : à refaire, jamais payé', (tester) async {
       final FakeCashGateway cash = queuedGateway();
-      await pumpCash(tester, cash);
+      final ProviderContainer container = await pumpCash(tester, cash);
       await confirm(tester, 500);
       cash.pending = null;
 
-      await tester.tap(button(fr.rideRefresh));
+      await container.read(cashControllerProvider.notifier).refresh();
       await tester.pumpAndSettle();
 
       expect(find.text(fr.cashExpiredTitle), findsOneWidget);
@@ -226,7 +229,7 @@ void main() {
 
     testWidgets('404, 403 et autres refus : message clair et « Actualiser »', (tester) async {
       final Map<CashFailure, String> texts = <CashFailure, String>{
-        CashFailure.notFound: fr.rideFailureNotFound,
+        CashFailure.notFound: fr.cashFailureNotFound,
         CashFailure.forbidden: fr.rideFailureForbidden,
         CashFailure.sessionRequired: fr.rideFailureSessionRequired,
         CashFailure.amountChanged: fr.cashFailureAmountChanged,
@@ -239,7 +242,12 @@ void main() {
 
         await confirm(tester, 500);
 
-        expect(find.text(fr.cashRefusedTitle), findsOneWidget, reason: '${entry.key}');
+        // Course introuvable ou non attribuée : « Encaissement impossible ».
+        expect(
+          find.text(entry.key == CashFailure.notFound ? fr.cashNotCollectableTitle : fr.cashRefusedTitle),
+          findsOneWidget,
+          reason: '${entry.key}',
+        );
         expect(find.text(entry.value), findsOneWidget, reason: '${entry.key}');
         expect(button(fr.rideRefresh), findsOneWidget, reason: '${entry.key}');
         expect(find.text(fr.cashPaidTitle), findsNothing, reason: '${entry.key}');
