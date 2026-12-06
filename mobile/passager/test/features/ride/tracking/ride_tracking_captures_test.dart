@@ -5,6 +5,7 @@ import 'package:passager/l10n/generated/app_localizations.dart';
 
 import '../../../support/capture_fonts.dart';
 import '../destination/support.dart' show captureFrameKey;
+import '../order/support.dart' show pumpFrames;
 import '../price/support.dart' show problem;
 import 'support.dart';
 
