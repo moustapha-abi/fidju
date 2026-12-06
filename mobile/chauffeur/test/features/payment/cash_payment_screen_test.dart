@@ -533,9 +533,11 @@ void main() {
       expect(available, 1);
       expect(find.byType(CashPaymentScreen), findsNothing);
       expect(find.text(fr.rideStatusPaid), findsOneWidget);
-      expect(find.text(fr.ridePaidText), findsOneWidget);
+      // « Course payée » avec « Je suis disponible » (paiement enregistré par ce téléphone).
+      expect(find.text(fr.cashPaidTitle), findsOneWidget);
       // Course payée : plus de geste d'encaissement.
-      expect(find.byType(RideButton), findsNothing);
+      expect(button(fr.rideCollectCash), findsNothing);
+      expect(find.byType(CashPaymentScreen), findsNothing);
     });
 
     testWidgets('sans réseau : l’encaissement est en file et la course n’est pas dite payée', (tester) async {
