@@ -289,7 +289,8 @@ void main() {
       await controller().refresh();
 
       expect(state().phase, CashPhase.queued);
-      expect(state().offline, isTrue);
+      // La lecture de la course a réussi : le réseau répond, l'action reste en file.
+      expect(state().offline, isFalse);
       await controller().confirm();
       expect(cash.recorded, hasLength(1));
 
