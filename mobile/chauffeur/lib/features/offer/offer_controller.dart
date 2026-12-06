@@ -94,11 +94,11 @@ class OfferController extends Notifier<OfferState> {
   }
 
   /// L'écran Disponible s'affiche : un nouveau départ pour le rattrapage (un arrêt sur 401
-  /// ou 403 est levé), puis une lecture si aucune n'est en cours. Un message de fin resté
+  /// ou 403 est levé), puis une lecture si aucune n'est en cours. Un `Retry-After` du cœur
+  /// encore en cours est gardé : la lecture attend son terme. Un message de fin resté
   /// d'un affichage précédent est périmé : il est oublié avant la lecture.
   Future<void> enter() async {
     _loadHalted = false;
-    _loadNotBefore = null;
     switch (state.phase) {
       case OfferPhase.declined || OfferPhase.expired || OfferPhase.unavailable:
         await acknowledge();
@@ -126,6 +126,8 @@ class OfferController extends Notifier<OfferState> {
     _dismissedOfferId = _keyedOfferId;
     _closeOffer();
     state = const OfferState();
+    // Un `Retry-After` de lecture encore en cours : pas de lecture avant son terme.
+    if (_loadWaiting) return;
     await _load();
   }
 

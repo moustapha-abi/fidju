@@ -236,6 +236,25 @@ void main() {
       expect(read(env).phase, OfferPhase.offered);
     });
 
+    test('lecture : un nouvel affichage de Disponible garde le délai en cours', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+      env.gateway.loadError = const ApiProblem(status: 429, retryAfter: Duration(seconds: 30));
+      await env.controller.catchUp();
+      expect(env.gateway.loadCount, 2);
+
+      env.gateway.loadError = null;
+      env.gateway.current = pendingOffer();
+      env.now = demoNow.add(const Duration(seconds: 10));
+      await env.controller.enter();
+      expect(env.gateway.loadCount, 2, reason: 'délai en cours : aucune lecture au retour');
+
+      env.now = demoNow.add(const Duration(seconds: 31));
+      await env.controller.enter();
+      expect(env.gateway.loadCount, 3);
+      expect(read(env).phase, OfferPhase.offered);
+    });
+
     test('lecture : « Actualiser » inactif pendant le délai, puis relance même après 401', () async {
       final OfferEnv env = emptyEnv();
       await env.start();
