@@ -1221,7 +1221,7 @@
   "@hailedFailureNoOpenShift": {
     "description": "409 NO_OPEN_SHIFT."
   },
-  "hailedFailureRideInProgress": "Une course est déjà en cours sur ce téléphone. Terminez-la avant d’en démarrer une autre.",
+  "hailedFailureRideInProgress": "Une course est déjà en cours sur ce téléphone. Prévenez le gestionnaire de flotte.",
   "@hailedFailureRideInProgress": {
     "description": "409 RIDE_IN_PROGRESS."
   },
@@ -1256,5 +1256,13 @@
   "hailedFailureUnexpected": "Impossible de confirmer la destination : elle a peut-être été enregistrée. Touchez « Ajouter la destination » pour la refaire.",
   "@hailedFailureUnexpected": {
     "description": "Réponse illisible ou erreur interne."
+  },
+  "hailedFailureLandmarksUnexpected": "Les repères n’ont pas pu être lus. La destination pourra être ajoutée plus tard.",
+  "@hailedFailureLandmarksUnexpected": {
+    "description": "Lecture des repères impossible (réponse illisible, refus autre que 403) : rien n’a été envoyé."
+  },
+  "hailedFailureDropoffForbidden": "Ce téléphone ou ce compte n’a pas accès à cette action. Prévenez le gestionnaire de flotte.",
+  "@hailedFailureDropoffForbidden": {
+    "description": "403 sur la lecture des repères ou l’enregistrement de la destination : la course est déjà démarrée."
   }
 }

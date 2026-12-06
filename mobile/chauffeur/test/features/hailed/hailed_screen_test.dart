@@ -382,6 +382,37 @@ void main() {
       expect(find.text(fr.hailedDropoffPickerTitle), findsOneWidget);
     });
 
+    testWidgets('lecture des repères illisible ou refusée (403) : textes de la lecture, pas de « démarrer »', (tester) async {
+      for (final (Object error, String text) in <(Object, String)>[
+        (const UnexpectedHailedResponse(), fr.hailedFailureLandmarksUnexpected),
+        (const ApiProblem(status: 403, code: 'FORBIDDEN'), fr.hailedFailureDropoffForbidden),
+      ]) {
+        await pumpHailed(tester, FakeHailedGateway()..landmarksError = error);
+
+        await tester.tap(outline(fr.hailedAddDropoff));
+        await tester.pumpAndSettle();
+
+        expect(find.text(fr.hailedLandmarksFailedTitle), findsOneWidget);
+        expect(find.text(text), findsOneWidget);
+        expect(find.text(fr.hailedFailureUnexpected), findsNothing);
+        expect(find.text(fr.hailedFailureForbidden), findsNothing);
+      }
+    });
+
+    testWidgets('destination refusée en 403 : texte neutre, la course est déjà démarrée', (tester) async {
+      final FakeHailedGateway gateway = FakeHailedGateway()
+        ..dropoffAnswer = ((Landmark _) => const HailedRefused(HailedFailure.forbidden));
+      await pumpHailed(tester, gateway);
+      await tester.tap(outline(fr.hailedAddDropoff));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Gare routière'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.hailedFailureDropoffForbidden), findsOneWidget);
+      expect(find.text(fr.hailedFailureForbidden), findsNothing);
+    });
+
     testWidgets('aucun repère : message, jamais de repère inventé', (tester) async {
       await pumpHailed(tester, FakeHailedGateway()..landmarkList = const <Landmark>[]);
 

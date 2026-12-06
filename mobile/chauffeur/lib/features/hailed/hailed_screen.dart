@@ -191,7 +191,7 @@ class HailedView extends ConsumerWidget {
               HailedNotice(
                 icon: Icons.error_outline,
                 title: l10n.hailedLandmarksFailedTitle,
-                text: hailedFailureText(l10n, state.dropoffFailure),
+                text: dropoffFailureText(l10n, state.dropoffFailure, reading: true),
                 traceId: state.dropoffTraceId,
               ),
             ],
@@ -266,7 +266,7 @@ class HailedView extends ConsumerWidget {
           if (state.dropoffStep == DropoffStep.refused) ...<Widget>[
             HailedMessage(
               title: l10n.hailedDropoffRefusedTitle,
-              text: hailedFailureText(l10n, state.dropoffFailure),
+              text: dropoffFailureText(l10n, state.dropoffFailure, reading: false),
             ),
             if (state.dropoffTraceId != null) ...<Widget>[
               const SizedBox(height: FidjuSpacing.sm),
@@ -327,6 +327,18 @@ String hailedFailureText(AppLocalizations l10n, HailedFailure? failure) => switc
   // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ».
   HailedFailure.unexpected || null => l10n.hailedFailureUnexpected,
 };
+
+/// Texte d'un échec de la destination, propre à son contexte : la course est déjà
+/// démarrée. [reading] : lecture des repères (rien n'a été envoyé) ; sinon,
+/// enregistrement de la destination.
+String dropoffFailureText(AppLocalizations l10n, HailedFailure? failure, {required bool reading}) =>
+    switch (failure) {
+      HailedFailure.forbidden => l10n.hailedFailureDropoffForbidden,
+      HailedFailure.network => l10n.hailedFailureNetwork,
+      HailedFailure.unexpected || HailedFailure.refused || null when reading =>
+        l10n.hailedFailureLandmarksUnexpected,
+      _ => hailedFailureText(l10n, failure),
+    };
 
 /// Montant dû et mode de paiement, tels que le cœur les a rendus (jamais calculés
 /// ici) ; les deux cartes s'empilent quand le texte est agrandi.

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chauffeur/features/hailed/hailed_controller.dart';
 import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/hailed/hailed_models.dart';
+import 'package:chauffeur/features/hailed/hailed_screen.dart';
 import 'package:chauffeur/features/hailed/hailed_state.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
@@ -388,10 +389,15 @@ void main() {
     });
 
     test('lecture des repères sans réseau, refusée ou illisible : messages, la course continue', () async {
-      for (final (Object error, HailedFailure expected) in <(Object, HailedFailure)>[
-        (const NetworkUnavailable(NetworkFailure.unreachable), HailedFailure.network),
-        (const ApiProblem(status: 403, code: 'FORBIDDEN', traceId: 'T3'), HailedFailure.forbidden),
-        (const UnexpectedHailedResponse(), HailedFailure.unexpected),
+      final fr = frTexts();
+      for (final (Object error, HailedFailure expected, String text) in <(Object, HailedFailure, String)>[
+        (const NetworkUnavailable(NetworkFailure.unreachable), HailedFailure.network, fr.hailedFailureNetwork),
+        (
+          const ApiProblem(status: 403, code: 'FORBIDDEN', traceId: 'T3'),
+          HailedFailure.forbidden,
+          fr.hailedFailureDropoffForbidden,
+        ),
+        (const UnexpectedHailedResponse(), HailedFailure.unexpected, fr.hailedFailureLandmarksUnexpected),
       ]) {
         final (ProviderContainer c, FakeHailedGateway gateway) = await active();
         gateway.landmarksError = error;
@@ -400,6 +406,11 @@ void main() {
 
         expect(read(c).dropoffStep, DropoffStep.loadFailed);
         expect(read(c).dropoffFailure, expected);
+        // Rien n'a été envoyé : le texte ne parle ni de course à démarrer ni de destination enregistrée.
+        final String shown = dropoffFailureText(fr, read(c).dropoffFailure, reading: true);
+        expect(shown, text);
+        expect(shown, isNot(contains('démarrer')));
+        expect(shown, isNot(contains('peut-être enregistrée')));
         expect(read(c).phase, HailedPhase.active);
         // Le chauffeur peut réessayer.
         gateway.landmarksError = null;
