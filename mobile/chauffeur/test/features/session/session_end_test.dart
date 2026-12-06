@@ -392,6 +392,7 @@ void main() {
           ],
         );
         addTearDown(container.dispose);
+        transport.signedIn = () => container.read(sessionControllerProvider).value is SessionSignedIn;
         await container.read(sessionControllerProvider.future);
         await container.read(sessionControllerProvider.notifier).signIn(grantFor(driverJwt()));
 
@@ -399,6 +400,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(transport.calls, 1, reason: 'le service lit son contexte une fois, le cœur répond 403');
+        expect(transport.unauthenticated, lessThanOrEqualTo(1), reason: 'au plus une relecture sans jeton');
         expect(
           container.read(sessionControllerProvider).value,
           const SessionExpired(SessionEndReason.tabletRevoked),
@@ -415,6 +417,8 @@ void main() {
         expect(find.byType(DeviceDisabledScreen), findsOneWidget);
         expect(harness.probe.calls, 0, reason: "la connexion n'est jamais ouverte");
       },
+      // Un blocage doit échouer vite, pas attendre le délai du job.
+      timeout: const Timeout(Duration(minutes: 2)),
     );
   });
 }
@@ -423,10 +427,23 @@ void main() {
 /// [SessionRequestRunner] et reçoit `403 TABLET_REVOKED` ; les appels sont comptés.
 class _RevokedTransport implements ShiftTransport {
   late SessionRequestRunner runner;
+
+  /// Vrai tant qu'une session est ouverte : le cœur ne refuse (403) que les
+  /// requêtes portant un jeton ; sans jeton il répond 401, comme en production.
+  late bool Function() signedIn;
+
+  /// Refus 403 rendus.
   int calls = 0;
+
+  /// Requêtes reçues sans session (relecture après la fin de session) : 401.
+  int unauthenticated = 0;
 
   @override
   Future<ApiResponse> get(ApiOperation operation, {String? path}) => runner.run<ApiResponse>(() async {
+    if (!signedIn()) {
+      unauthenticated++;
+      throw const ApiProblem(status: 401, code: 'UNAUTHENTICATED');
+    }
     calls++;
     throw const ApiProblem(status: 403, code: 'TABLET_REVOKED');
   });
