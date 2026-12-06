@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../offer/offer_format.dart';
 import '../offer/offer_models.dart' show OfferPaymentMethod;
+import '../payment/cash_payment_screen.dart';
 import 'ride_controller.dart';
 import 'ride_format.dart';
 import 'ride_models.dart';
@@ -22,15 +23,29 @@ import 'widgets/ride_scaffold.dart';
 /// Prend l'identifiant de la course en paramètre : la réception de `RIDE_ASSIGNED`
 /// par le WebSocket, qui le donnera à l'app, vient dans une partie suivante. Ne
 /// fait aucun appel réseau : tout passe par [RideController]. Ni carte, ni appel
-/// du passager, ni annulation, ni alerte, ni encaissement : parties suivantes.
+/// du passager, ni annulation, ni alerte : parties suivantes.
+///
+/// « Course terminée » mène à l'encaissement en espèces (L1-PAY-01) : le bouton
+/// « Encaisser en espèces » ouvre [CashPaymentScreen]. À « Je suis disponible »,
+/// l'écran d'encaissement se ferme, la course est relue et l'appelant est averti
+/// par [onAvailable] pour revenir à l'état Disponible.
 class RideScreen extends ConsumerStatefulWidget {
-  const RideScreen({super.key, required this.rideId, this.alreadyOpen = false});
+  const RideScreen({
+    super.key,
+    required this.rideId,
+    this.alreadyOpen = false,
+    this.onAvailable,
+  });
 
   final String rideId;
 
   /// Vrai quand le parcours est déjà ouvert sur cette course (`RideController.begin`,
   /// course hélée rendue par le cœur) : l'écran ne la relit pas à son ouverture.
   final bool alreadyOpen;
+
+  /// Appelé par « Je suis disponible » après l'encaissement ; sans appelant, l'écran
+  /// revient seulement à « Course terminée ».
+  final VoidCallback? onAvailable;
 
   @override
   ConsumerState<RideScreen> createState() => _RideScreenState();
@@ -55,6 +70,26 @@ class _RideScreenState extends ConsumerState<RideScreen> {
     scheduleMicrotask(() {
       if (mounted) unawaited(ref.read(rideControllerProvider.notifier).open(widget.rideId));
     });
+  }
+
+  /// Ouvre l'encaissement en espèces de la course [ride] (`TERMINEE`).
+  void _openCash(DriverRide ride) {
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (BuildContext routeContext) => CashPaymentScreen(
+            ride: ride,
+            onAvailable: () {
+              Navigator.of(routeContext).pop();
+              // La course est relue : payée, elle n'offre plus l'encaissement.
+              if (!mounted) return;
+              unawaited(ref.read(rideControllerProvider.notifier).reload());
+              widget.onAvailable?.call();
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -218,7 +253,19 @@ class _RideScreenState extends ConsumerState<RideScreen> {
         );
       case RidePhase.completed:
         if (ride == null) return scaffold(body: const SizedBox.shrink());
-        return scaffold(body: _CompletedBlock(ride: ride));
+        return scaffold(
+          body: _CompletedBlock(ride: ride),
+          actions: <Widget>[
+            // Course PAYEE : rien à encaisser, aucun geste.
+            if (ride.status == RideStatus.completed)
+              RideButton(
+                label: l10n.rideCollectCash,
+                icon: Icons.payments_outlined,
+                keyGesture: true,
+                onPressed: () => _openCash(ride),
+              ),
+          ],
+        );
       case RidePhase.closed:
         final bool cancelled = ride?.status == RideStatus.cancelled;
         return scaffold(
@@ -461,7 +508,7 @@ class _Tile extends StatelessWidget {
 }
 
 /// « Course terminée » : le cœur a accepté la fin de course. Le montant dû est celui
-/// qu'il a servi ; l'encaissement vient ensuite (aucun bouton d'encaissement ici).
+/// qu'il a servi ; l'encaissement en espèces s'ouvre par le bouton de l'écran.
 class _CompletedBlock extends StatelessWidget {
   const _CompletedBlock({required this.ride});
 

@@ -292,6 +292,78 @@ void main() {
       expect(await h.repository.pendingKeyFor(ApiOperation.closeShift), isNull);
     });
 
+    test('pendingKeyForBody : la clé est celle de l’action dont le corps correspond, sur un même chemin', () async {
+      final EnqueueResult first = await h.repository.enqueue(
+        operation: ApiOperation.recordCashPayment,
+        body: <String, Object?>{'rideId': 'r-1', 'amountXof': 500},
+      );
+      final EnqueueResult second = await h.repository.enqueue(
+        operation: ApiOperation.recordCashPayment,
+        body: <String, Object?>{'rideId': 'r-2', 'amountXof': 700},
+      );
+      bool forRide(Object? body, String id) => body is Map<String, Object?> && body['rideId'] == id;
+
+      expect(
+        await h.repository.pendingKeyForBody(
+          ApiOperation.recordCashPayment,
+          bodyMatches: (Object? body) => forRide(body, 'r-1'),
+        ),
+        (first as Queued).idempotencyKey,
+      );
+      expect(
+        await h.repository.pendingKeyForBody(
+          ApiOperation.recordCashPayment,
+          bodyMatches: (Object? body) => forRide(body, 'r-2'),
+        ),
+        (second as Queued).idempotencyKey,
+      );
+      expect(
+        await h.repository.pendingKeyForBody(
+          ApiOperation.recordCashPayment,
+          bodyMatches: (Object? body) => forRide(body, 'r-3'),
+        ),
+        isNull,
+      );
+      // Une autre opération n'est jamais rendue, même si son corps correspond.
+      expect(
+        await h.repository.pendingKeyForBody(closeShift, bodyMatches: (Object? _) => true),
+        isNull,
+      );
+    });
+
+    test('pendingKeyForBody : jamais l’action d’un autre compte, ni une action isolée, ni un corps illisible', () async {
+      Future<String?> ask() => h.repository.pendingKeyForBody(
+        ApiOperation.recordCashPayment,
+        bodyMatches: (Object? body) => body is Map<String, Object?> && body['rideId'] == 'r-1',
+      );
+
+      await h.store.insert(
+        OutboxActionsCompanion.insert(
+          idempotencyKey: 'k-illisible',
+          userId: 'chauffeur-a',
+          method: ApiOperation.recordCashPayment.method,
+          path: ApiOperation.recordCashPayment.path,
+          body: const Value<String?>('pas du json{'),
+          createdAt: h.now,
+        ),
+      );
+      expect(await ask(), isNull, reason: 'corps illisible ignoré');
+
+      final EnqueueResult queued = await h.repository.enqueue(
+        operation: ApiOperation.recordCashPayment,
+        body: <String, Object?>{'rideId': 'r-1', 'amountXof': 500},
+      );
+      expect(await ask(), (queued as Queued).idempotencyKey);
+
+      h.users.userId = 'chauffeur-b';
+      expect(await ask(), isNull, reason: 'action d’un autre compte');
+
+      h.users.userId = 'chauffeur-a';
+      expect(await ask(), queued.idempotencyKey);
+      await h.repository.onSessionExpired('chauffeur-a');
+      expect(await ask(), isNull, reason: 'action isolée');
+    });
+
     test('pendingPathFor : chemin réel de la plus ancienne action qui correspond', () async {
       await h.repository.enqueue(
         operation: ApiOperation.closeShift,

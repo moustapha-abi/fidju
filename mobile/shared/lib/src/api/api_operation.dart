@@ -175,6 +175,15 @@ class ApiOperation {
     path: '/api/v1/dispatch/offers/{offerId}/decline',
   );
 
+  /// Encaissement en espèces d'une course `TERMINEE` par le chauffeur attribué
+  /// (L1-PAY-01). Porte `Idempotency-Key` ; la course est dans le corps
+  /// (`rideId`), pas dans le chemin : toutes les demandes partagent ce chemin.
+  static const ApiOperation recordCashPayment = ApiOperation(
+    operationId: 'recordCashPayment',
+    method: 'POST',
+    path: '/api/v1/payments/cash',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -200,6 +209,7 @@ class ApiOperation {
     getCurrentDispatchOffer,
     acceptDispatchOffer,
     declineDispatchOffer,
+    recordCashPayment,
   ];
 
   @override
