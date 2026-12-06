@@ -103,11 +103,14 @@ class RideTrackingController extends Notifier<TrackingState> {
         }
       }
     });
+    // Suivie avant tout retour anticipé : une course retrouvée après une
+    // reconnexion doit reconstruire le suivi, même si la dernière construction
+    // s'est faite pendant que la session était fermée.
+    final PlacedRide? placed = ref.watch(orderProvider.select((OrderState s) => s.ride));
     final SessionState? session = ref.read(sessionControllerProvider).value;
     if (session != null && session is! SessionSignedIn) {
       return TrackingState(issue: _issueOfSession(session));
     }
-    final PlacedRide? placed = ref.watch(orderProvider.select((OrderState s) => s.ride));
     if (placed == null) return const TrackingState();
     final TrackedRide seed = TrackedRide.fromPlaced(placed);
     _skippedTicks = 0;
