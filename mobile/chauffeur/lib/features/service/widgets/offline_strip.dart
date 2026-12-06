@@ -1,59 +1,93 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 
+import '../../queue/widgets/strip_see_link.dart';
+
 /// Bandeau « Hors réseau » de la charte (gabarit formulaire) : fond `#262626`,
 /// filet jaune à gauche, icône jaune, texte blanc. Il dit seulement l'état du
 /// réseau ; ce qui en découle est écrit par l'écran concerné.
+///
+/// Avec [onSee] et [seeLabel] (« Voir »), le bandeau entier est touchable (48 dp au
+/// moins) et ouvre l'écran « En attente d'envoi ».
 class OfflineStrip extends StatelessWidget {
-  const OfflineStrip({super.key, required this.message}) : assert(message != '');
+  const OfflineStrip({super.key, required this.message, this.onSee, this.seeLabel, this.seeSemanticLabel})
+    : assert(message != ''),
+      assert(onSee == null || (seeLabel != null && seeLabel != ''));
 
   final String message;
+
+  /// Ouvre l'écran de la file locale ; `null` : bandeau seulement informatif.
+  final VoidCallback? onSee;
+
+  /// Mot du lien, requis avec [onSee].
+  final String? seeLabel;
+
+  /// Libellé accessible du bandeau touchable (« Hors réseau, voir les actions en attente »).
+  final String? seeSemanticLabel;
 
   static const Color _background = Color(0xFF262626);
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: true,
-    container: true,
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(FidjuRadii.card),
-      child: ColoredBox(
-        color: _background,
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              const ColoredBox(color: FidjuColors.yellow, child: SizedBox(width: 4)),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: FidjuSpacing.lg,
-                    vertical: FidjuSpacing.md,
+  Widget build(BuildContext context) {
+    final Widget content = IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const ColoredBox(color: FidjuColors.yellow, child: SizedBox(width: 4)),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: FidjuSpacing.lg,
+                vertical: FidjuSpacing.md,
+              ),
+              child: Row(
+                children: <Widget>[
+                  const ExcludeSemantics(
+                    child: Icon(Icons.wifi_off_outlined, color: FidjuColors.yellow, size: 24),
                   ),
-                  child: Row(
-                    children: <Widget>[
-                      const ExcludeSemantics(
-                        child: Icon(Icons.wifi_off_outlined, color: FidjuColors.yellow, size: 24),
+                  const SizedBox(width: FidjuSpacing.md),
+                  Expanded(
+                    child: Text(
+                      message,
+                      style: FidjuTypography.of(context).bodyMedium!.copyWith(
+                        color: FidjuColors.white,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
                       ),
-                      const SizedBox(width: FidjuSpacing.md),
-                      Expanded(
-                        child: Text(
-                          message,
-                          style: FidjuTypography.of(context).bodyMedium!.copyWith(
-                            color: FidjuColors.white,
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
+                  ),
+                  if (onSee != null) ...<Widget>[
+                    const SizedBox(width: FidjuSpacing.sm),
+                    StripSeeLink(label: seeLabel!),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(FidjuRadii.card),
+        child: onSee == null
+            ? ColoredBox(color: _background, child: content)
+            : Material(
+                color: _background,
+                child: Semantics(
+                  button: true,
+                  label: seeSemanticLabel ?? message,
+                  excludeSemantics: true,
+                  onTap: onSee,
+                  child: InkWell(
+                    onTap: onSee,
+                    child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: content),
                   ),
                 ),
               ),
-            ],
-          ),
-        ),
       ),
-    ),
-  );
+    );
+  }
 }
