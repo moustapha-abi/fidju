@@ -1374,6 +1374,10 @@
   "@alertReceivesRide": {
     "description": "Ligne de la confirmation : l’opérateur reçoit la course."
   },
+  "alertReceivesDriverOnly": "Vous",
+  "@alertReceivesDriverOnly": {
+    "description": "Ligne de la confirmation d’une course hélée : aucun passager n’est identifié dans FIDJU, l’opérateur ne reçoit que le chauffeur."
+  },
   "alertReceivesPeople": "Vous et le passager",
   "@alertReceivesPeople": {
     "description": "Ligne de la confirmation : l’opérateur reçoit les personnes de la course."
@@ -1390,9 +1394,9 @@
   "@alertCancel": {
     "description": "Bouton de la confirmation : revenir à la course sans rien envoyer."
   },
-  "alertOfflineBanner": "Hors réseau : l’alerte ne peut pas être envoyée.",
+  "alertOfflineBanner": "Hors réseau",
   "@alertOfflineBanner": {
-    "description": "Bandeau « Hors réseau » de l’écran d’alerte."
+    "description": "Bandeau « Hors réseau » de l’écran d’alerte, court comme sur les autres écrans ; la raison est écrite au-dessus du bouton."
   },
   "alertOfflineReason": "Pas de réseau : l’alerte ne peut pas partir pour le moment. Elle n’est pas gardée sur le téléphone.",
   "@alertOfflineReason": {

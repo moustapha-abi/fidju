@@ -12,14 +12,17 @@ import 'alert_button.dart';
 ///
 /// À poser seulement pour une course `EN_COURSE`.
 class AlertEntryButton extends StatelessWidget {
-  const AlertEntryButton({super.key, required this.rideId});
+  const AlertEntryButton({super.key, required this.rideId, this.hailed = false});
 
   final String rideId;
+
+  /// Course hélée : la confirmation ne nomme pas de passager.
+  final bool hailed;
 
   @override
   Widget build(BuildContext context) => AlertDangerButton(
     label: AppLocalizations.of(context).alertButton,
     onDark: true,
-    onPressed: () => unawaited(openAlertScreen(context, rideId)),
+    onPressed: () => unawaited(openAlertScreen(context, rideId, hailed: hailed)),
   );
 }

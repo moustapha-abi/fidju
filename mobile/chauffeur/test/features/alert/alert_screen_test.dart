@@ -96,6 +96,23 @@ void main() {
       expect(find.text(fr.alertOfflineReason), findsNothing);
     });
 
+    testWidgets('course hélée : « Vous » seul, aucun passager n\'est nommé', (tester) async {
+      await pumpHailedAlert(tester, FakeAlertGateway());
+
+      expect(find.text(fr.alertConfirmTitle), findsOneWidget);
+      expect(find.text(fr.alertReceivesDriverOnly), findsOneWidget);
+      expect(find.text(fr.alertReceivesRide), findsOneWidget);
+      expect(find.text(fr.alertReceivesPeople), findsNothing);
+      expect(find.textContaining('passager'), findsNothing);
+    });
+
+    testWidgets('course attribuée : « Vous et le passager »', (tester) async {
+      await pumpAlert(tester, FakeAlertGateway());
+
+      expect(find.text(fr.alertReceivesPeople), findsOneWidget);
+      expect(find.text(fr.alertReceivesDriverOnly), findsNothing);
+    });
+
     testWidgets('« Envoyer l\'alerte » : 96 dp, visible sans défiler ; « Annuler » : 64 dp', (
       tester,
     ) async {

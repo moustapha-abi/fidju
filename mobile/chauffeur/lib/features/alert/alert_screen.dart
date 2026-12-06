@@ -21,12 +21,12 @@ import 'widgets/alert_button.dart';
 ///
 /// Remet le parcours à la confirmation AVANT de poser l'écran : jamais l'état d'une
 /// alerte précédente, même une image.
-Future<void> openAlertScreen(BuildContext context, String rideId) {
+Future<void> openAlertScreen(BuildContext context, String rideId, {bool hailed = false}) {
   ProviderScope.containerOf(context, listen: false)
       .read(alertControllerProvider.notifier)
       .open(rideId);
   return Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (BuildContext routeContext) => const AlertScreen()),
+    MaterialPageRoute<void>(builder: (BuildContext routeContext) => AlertScreen(hailed: hailed)),
   );
 }
 
@@ -36,7 +36,11 @@ Future<void> openAlertScreen(BuildContext context, String rideId) {
 /// Ne fait aucun appel réseau : tout passe par [AlertController]. « Annuler » et
 /// « Revenir à la course » ferment l'écran sans rien envoyer.
 class AlertScreen extends ConsumerWidget {
-  const AlertScreen({super.key});
+  const AlertScreen({super.key, this.hailed = false});
+
+  /// Course hélée : aucun passager n'est identifié dans FIDJU, la confirmation ne
+  /// montre que « Vous ».
+  final bool hailed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -89,7 +93,10 @@ class AlertScreen extends ConsumerWidget {
           const SizedBox(height: FidjuSpacing.lg),
           _ReceivesRow(icon: Icons.format_list_bulleted, label: l10n.alertReceivesRide),
           const SizedBox(height: FidjuSpacing.sm),
-          _ReceivesRow(icon: Icons.group_outlined, label: l10n.alertReceivesPeople),
+          _ReceivesRow(
+            icon: hailed ? Icons.person_outline : Icons.group_outlined,
+            label: hailed ? l10n.alertReceivesDriverOnly : l10n.alertReceivesPeople,
+          ),
         ],
       ),
       actions: <Widget>[

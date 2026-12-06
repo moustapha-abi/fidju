@@ -99,6 +99,37 @@ Future<ProviderContainer> pumpAlert(
   return container;
 }
 
+/// Confirmation de l'alerte ouverte depuis la course hélée (`hailed: true`), par un
+/// lanceur de test posé sous l'écran ; téléphone en portrait de 360 × 800 dp.
+Future<ProviderContainer> pumpHailedAlert(
+  WidgetTester tester,
+  FakeAlertGateway gateway, {
+  Key? boundaryKey,
+}) async {
+  usePhonePortrait(tester);
+  final ProviderContainer container = alertContainer(gateway);
+  Widget app = MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: FidjuTheme.light(tablet: true),
+    locale: const Locale('fr'),
+    supportedLocales: AppLocalizations.supportedLocales,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    home: Builder(
+      builder: (BuildContext context) => Scaffold(
+        body: TextButton(
+          onPressed: () => unawaited(openAlertScreen(context, demoRideId, hailed: true)),
+          child: const Text('lanceur-de-test'),
+        ),
+      ),
+    ),
+  );
+  if (boundaryKey != null) app = RepaintBoundary(key: boundaryKey, child: app);
+  await tester.pumpWidget(UncontrolledProviderScope(container: container, child: app));
+  await tester.tap(find.text('lanceur-de-test'));
+  await tester.pumpAndSettle();
+  return container;
+}
+
 /// Écran d'alerte sorti de la pile : la course est de retour.
 void expectOnRide(AppLocalizations fr) {
   expect(find.byType(AlertScreen), findsNothing);

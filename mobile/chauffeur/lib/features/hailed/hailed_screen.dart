@@ -326,7 +326,7 @@ class HailedView extends ConsumerWidget {
             onPressed: () => unawaited(controller.openDropoff()),
           ),
         // La course hélée est `EN_COURSE` : « Alerte » reste le dernier bouton.
-        if (ride.status == RideStatus.inProgress) AlertEntryButton(rideId: ride.id),
+        if (ride.status == RideStatus.inProgress) AlertEntryButton(rideId: ride.id, hailed: true),
       ],
     );
   }
