@@ -640,6 +640,24 @@ void main() {
       expect(container.read(rideTrackingProvider).ride, isNull);
       expect(find.text(fr.trackingNoRide), findsOneWidget);
     });
+
+    testWidgets('la session change pendant une lecture : son échec est écarté', (
+      WidgetTester tester,
+    ) async {
+      final Completer<ApiResponse> held = Completer<ApiResponse>();
+      final TrackingBackend backend = TrackingBackend()..rideScript.add(held);
+      final ProviderContainer container = await pumpTracking(tester, backend: backend);
+      final FakeSession session = container.read(sessionControllerProvider.notifier) as FakeSession;
+
+      session.epoch++;
+      held.completeError(problem(404, code: 'RESOURCE_NOT_FOUND'));
+      await pumpFrames(tester);
+
+      expect(container.read(rideTrackingProvider).issue, isNull);
+      expect(container.read(rideTrackingProvider).ride, isNotNull);
+      expect(find.text(fr.trackingNotFoundTitle), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   group('suivi : arrêt et espacement de la relecture', () {

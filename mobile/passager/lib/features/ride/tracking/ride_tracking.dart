@@ -194,6 +194,7 @@ class RideTrackingController extends Notifier<TrackingState> {
     final TrackedRide? current = state.ride;
     if (current == null || current.isClosed || _reading) return;
     _reading = true;
+    final int epoch = ref.read(sessionControllerProvider.notifier).sessionEpoch;
     try {
       final TrackedRide fresh = await ref.read(rideApiProvider).getRide(current.id);
       if (!ref.mounted) return;
@@ -204,15 +205,28 @@ class RideTrackingController extends Notifier<TrackingState> {
       state = TrackingState(ride: applied);
       if (applied.isClosed) _cancelTimer();
     } on TrackingFailure catch (failure) {
-      if (!ref.mounted) return;
+      if (!ref.mounted || _staleRead(current, epoch)) return;
       _fail(failure);
     } on Object {
       // Cause imprévue : dernier état connu gardé, la relecture continue.
-      if (!ref.mounted) return;
-      state = TrackingState(ride: state.ride, issue: TrackingIssue.unavailable);
+      if (!ref.mounted || _staleRead(current, epoch)) return;
+      final TrackedRide? known = state.ride;
+      if (known == null || known.id != current.id) return;
+      state = TrackingState(ride: known, issue: TrackingIssue.unavailable);
     } finally {
       _reading = false;
     }
+  }
+
+  /// Vrai quand une lecture n'appartient plus au suivi courant : la session a
+  /// changé depuis son départ, ou une autre course est suivie. Son échec n'est
+  /// alors appliqué à rien (un ancien `401`, `403` ou `404` ne touche pas la
+  /// nouvelle course). Une course vidée par la fin de la même session laisse
+  /// passer l'échec, qui ne peut plus dire que le motif de fin de session.
+  bool _staleRead(TrackedRide read, int epoch) {
+    if (ref.read(sessionControllerProvider.notifier).sessionEpoch != epoch) return true;
+    final TrackedRide? known = state.ride;
+    return known != null && known.id != read.id;
   }
 
   void _fail(TrackingFailure failure) {
