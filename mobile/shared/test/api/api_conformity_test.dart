@@ -71,6 +71,19 @@ void main() {
     expect(ApiOperation.declared, containsAll(<ApiOperation>[ApiOperation.closeShift, ApiOperation.getShiftSummary]));
   });
 
+  test('course hélée : création et destination déclarées, chemin à paramètre pour la destination', () {
+    expect(ApiOperation.createHailedRide.method, 'POST');
+    expect(ApiOperation.createHailedRide.path, '/api/v1/driver/hailed-rides');
+    expect(ApiOperation.createHailedRide.isModification, isTrue);
+    expect(ApiOperation.setRideDropoff.method, 'PUT');
+    expect(ApiOperation.setRideDropoff.path, '/api/v1/rides/{rideId}/dropoff');
+    expect(ApiOperation.setRideDropoff.isModification, isTrue);
+    expect(
+      ApiOperation.declared,
+      containsAll(<ApiOperation>[ApiOperation.createHailedRide, ApiOperation.setRideDropoff]),
+    );
+  });
+
   test('le test échoue pour une opération absente, une méthode ou un chemin faux', () {
     const ApiOperation absent = ApiOperation(
       operationId: 'operationQuiNExistePas', method: 'GET', path: '/api/v1/inconnu',
