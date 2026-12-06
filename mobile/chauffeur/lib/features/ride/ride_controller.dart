@@ -358,7 +358,10 @@ class RideController extends Notifier<RideState> {
       if (_current(generation) && !state.offline) state = state.copyWith(offline: true);
     } on ApiProblem catch (problem) {
       // 401, 403 et 404 sont définitifs : ni session, ni droit, ni course. On n'insiste pas.
-      if (problem.status == 401 || problem.status == 403 || problem.status == 404) {
+      // Seulement pour la course encore ouverte : le refus tardif d'une course A ne
+      // touche ni aux indicateurs ni aux minuteurs de la course B ouverte depuis.
+      if (_current(generation) &&
+          (problem.status == 401 || problem.status == 403 || problem.status == 404)) {
         _waveGaveUp = true;
         _stopWave();
       }

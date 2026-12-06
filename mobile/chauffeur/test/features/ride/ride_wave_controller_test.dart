@@ -446,6 +446,36 @@ void main() {
       });
     }
 
+    testWidgets('refus tardif (403) de la course A après l’ouverture de B : la relecture de B continue', (tester) async {
+      await openWith(tester, waveCompleted(deadline: demoDeadline));
+
+      // La relecture de A part, puis reste en vol.
+      final Completer<void> gate = Completer<void>();
+      gateway.loadGate = gate;
+      await tester.pump(interval);
+      // B s'ouvre pendant ce temps : ses lectures ne sont plus retenues.
+      gateway.loadGate = null;
+      await controller().open('ride-b');
+      await tester.pump();
+      expect(state().rideId, 'ride-b');
+      expect(state().waveStage, RideWaveStage.waiting);
+
+      // Le refus de A arrive après l'ouverture de B.
+      gateway.loadError = const ApiProblem(status: 403);
+      gate.complete();
+      await tester.pump();
+      gateway.loadError = null;
+
+      final int loads = gateway.loaded.length;
+      await tester.pump(interval);
+      expect(gateway.loaded, hasLength(loads + 1));
+      expect(gateway.loaded.last, 'ride-b');
+      // L'échéance de B s'applique aussi.
+      now = demoDeadline;
+      await tester.pump(const Duration(minutes: 10));
+      expect(state().waveStage, RideWaveStage.notReceived);
+    });
+
     testWidgets('une erreur passagère (503) ne l’arrête pas', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
 
