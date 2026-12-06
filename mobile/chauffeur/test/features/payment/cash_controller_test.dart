@@ -1,0 +1,419 @@
+import 'dart:async';
+
+import 'package:chauffeur/features/offer/offer_models.dart';
+import 'package:chauffeur/features/payment/cash_controller.dart';
+import 'package:chauffeur/features/payment/cash_gateway.dart';
+import 'package:chauffeur/features/payment/cash_models.dart';
+import 'package:chauffeur/features/payment/cash_state.dart';
+import 'package:chauffeur/features/ride/ride_models.dart';
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../ride/ride_fakes.dart';
+import 'cash_fakes.dart';
+
+/// Encaissement en espèces (`recordCashPayment`) : L1-PAY-01, partie chauffeur 1.
+void main() {
+  late FakeCashGateway cash;
+  late FakeRideGateway rides;
+  late ProviderContainer container;
+
+  CashController controller() => container.read(cashControllerProvider.notifier);
+  CashState state() => container.read(cashControllerProvider);
+
+  Future<void> settle() => Future<void>.delayed(Duration.zero);
+
+  Future<void> openWith(
+    DriverRide ride, {
+    FakeCashGateway? fakeCash,
+    FakeRideGateway? fakeRides,
+  }) async {
+    cash = fakeCash ?? FakeCashGateway();
+    rides = fakeRides ?? FakeRideGateway(ride: ride);
+    container = cashContainer(cash, rides);
+    await controller().open(ride);
+  }
+
+  ApiProblem problem(int status, String code) => ApiProblem(status: status, code: code, title: code);
+
+  group('ouverture', () {
+    test('course TERMINEE avec son montant dû : prête, montant du cœur', () async {
+      await openWith(completedRide(amount: 700));
+
+      expect(state().phase, CashPhase.ready);
+      expect(state().shownAmountXof, 700);
+      expect(cash.recorded, isEmpty);
+    });
+
+    test('course PAYEE : « Course payée » sans mode ni montant affirmés', () async {
+      await openWith(completedRide(status: RideStatus.paid, amount: 0));
+
+      expect(state().phase, CashPhase.paid);
+      expect(state().payment, isNull);
+    });
+
+    test('montant dû non servi : pas encaissable, aucun montant inventé', () async {
+      await openWith(completedRide(amount: null));
+
+      expect(state().phase, CashPhase.notCollectable);
+      await controller().confirm();
+      expect(cash.recorded, isEmpty);
+    });
+
+    test('course qui n’est pas terminée : pas encaissable', () async {
+      await openWith(demoRide(status: RideStatus.inProgress, revision: 4));
+
+      expect(state().phase, CashPhase.notCollectable);
+      await controller().confirm();
+      expect(cash.recorded, isEmpty);
+    });
+
+    test('encaissement resté en file (écran recréé) : retrouvé, geste non réactivé', () async {
+      final FakeCashGateway fake = FakeCashGateway()..pending = 'k1';
+      await openWith(completedRide(), fakeCash: fake);
+
+      expect(state().phase, CashPhase.queued);
+      expect(state().offline, isTrue);
+      await controller().confirm();
+      expect(cash.recorded, isEmpty);
+
+      cash.emit('k1', CashDone(demoPayment()));
+      await settle();
+      expect(state().phase, CashPhase.paid);
+      expect(state().payment!.amountXof, 500);
+    });
+
+    test('file illisible : ouverture comme sans attente connue', () async {
+      final FakeCashGateway fake = FakeCashGateway()..pendingError = StateError('file');
+      await openWith(completedRide(), fakeCash: fake);
+
+      expect(state().phase, CashPhase.ready);
+    });
+  });
+
+  group('« Confirmer … encaissés »', () {
+    test('le cœur enregistre : course payée, montant dû exact, heure du téléphone', () async {
+      await openWith(completedRide(amount: 700));
+
+      await controller().confirm();
+
+      expect(cash.recorded.single, (demoRideId, 700, demoNow));
+      expect(state().phase, CashPhase.paid);
+      expect(state().payment!.method, OfferPaymentMethod.cash);
+      expect(state().payment!.amountXof, 700);
+      expect(state().offline, isFalse);
+    });
+
+    test('pendant l’envoi : phase sending, aucun second envoi', () async {
+      await openWith(completedRide(), fakeCash: FakeCashGateway()..gate = Completer<void>());
+
+      final Future<void> first = controller().confirm();
+      await settle();
+      expect(state().phase, CashPhase.sending);
+      expect(state().sentAmountXof, 500);
+      await controller().confirm();
+      expect(cash.recorded, hasLength(1));
+
+      cash.gate!.complete();
+      await first;
+      expect(state().phase, CashPhase.paid);
+      expect(cash.recorded, hasLength(1));
+    });
+
+    test('un second toucher après le succès n’envoie rien', () async {
+      await openWith(completedRide());
+
+      await controller().confirm();
+      await controller().confirm();
+
+      expect(cash.recorded, hasLength(1));
+    });
+
+    test('sans réseau : en file, jamais « payée », aucun doublon au second toucher', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+      );
+
+      await controller().confirm();
+
+      expect(state().phase, CashPhase.queued);
+      expect(state().offline, isTrue);
+      expect(state().payment, isNull);
+      expect(state().sentAmountXof, 500);
+      await controller().confirm();
+      expect(cash.recorded, hasLength(1));
+    });
+
+    test('résultat tardif : seule la clé de la demande compte', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+      );
+      await controller().confirm();
+
+      cash.emit('autre', CashDone(demoPayment()));
+      await settle();
+      expect(state().phase, CashPhase.queued);
+
+      cash.emit('k1', CashDone(demoPayment()));
+      await settle();
+      expect(state().phase, CashPhase.paid);
+      expect(state().payment!.amountXof, 500);
+      expect(state().offline, isFalse);
+    });
+
+    test('résultat tardif refusé (remise validée) : refus, course non payée', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+      );
+      await controller().confirm();
+
+      cash.emit('k1', const CashRefused(CashFailure.handoverValidated, traceId: 't-1'));
+      await settle();
+
+      expect(state().phase, CashPhase.refused);
+      expect(state().failure, CashFailure.handoverValidated);
+      expect(state().traceId, 't-1');
+      expect(state().payment, isNull);
+    });
+
+    test('résultat tardif « déjà payée » : état payé, pas une erreur', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+      );
+      await controller().confirm();
+
+      cash.emit('k1', const CashRefused(CashFailure.alreadyCompleted));
+      await settle();
+
+      expect(state().phase, CashPhase.paid);
+      expect(state().payment, isNull);
+      expect(state().failure, isNull);
+    });
+
+    test('refus PAYMENT_ALREADY_COMPLETED : état payé, mode et montant non affirmés', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()
+          ..answer = (String _, int __) => const CashRefused(CashFailure.alreadyCompleted),
+      );
+
+      await controller().confirm();
+
+      expect(state().phase, CashPhase.paid);
+      expect(state().payment, isNull);
+    });
+
+    test('refus CASH_HANDOVER_ALREADY_VALIDATED : refus avec référence, non payée', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()
+          ..answer = (String _, int __) =>
+              const CashRefused(CashFailure.handoverValidated, traceId: 't-9'),
+      );
+
+      await controller().confirm();
+
+      expect(state().phase, CashPhase.refused);
+      expect(state().failure, CashFailure.handoverValidated);
+      expect(state().traceId, 't-9');
+      expect(state().payment, isNull);
+    });
+
+    test('autres refus : 404, 403, refus quelconque', () async {
+      for (final CashFailure failure in <CashFailure>[
+        CashFailure.notFound,
+        CashFailure.forbidden,
+        CashFailure.refused,
+        CashFailure.sessionRequired,
+        CashFailure.amountChanged,
+      ]) {
+        await openWith(
+          completedRide(),
+          fakeCash: FakeCashGateway()..answer = (String _, int __) => CashRefused(failure),
+        );
+
+        await controller().confirm();
+
+        expect(state().phase, CashPhase.refused, reason: '$failure');
+        expect(state().failure, failure);
+        expect(state().traceId, isNull);
+      }
+    });
+
+    test('erreur interne : état incertain, rien n’est affirmé', () async {
+      await openWith(completedRide(), fakeCash: FakeCashGateway()..recordError = StateError('x'));
+
+      await controller().confirm();
+
+      expect(state().phase, CashPhase.uncertain);
+      expect(state().payment, isNull);
+      await controller().confirm();
+      expect(cash.recorded, hasLength(1), reason: 'pas de renvoi tant que « Actualiser » n’a pas tranché');
+    });
+
+    test('réponse illisible : état incertain', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashUnknown(),
+      );
+
+      await controller().confirm();
+
+      expect(state().phase, CashPhase.uncertain);
+    });
+  });
+
+  group('« Actualiser »', () {
+    test('incertain, la course relue est PAYEE : « Course payée »', () async {
+      await openWith(completedRide(), fakeCash: FakeCashGateway()..recordError = StateError('x'));
+      await controller().confirm();
+      rides.ride = completedRide(status: RideStatus.paid, revision: 6);
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.paid);
+    });
+
+    test('incertain, la course relue est encore TERMINEE : le geste est de nouveau possible', () async {
+      await openWith(completedRide(), fakeCash: FakeCashGateway()..recordError = StateError('x'));
+      await controller().confirm();
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.ready);
+      expect(state().sentAmountXof, isNull);
+    });
+
+    test('refus « montant dû changé » : la relecture apporte le nouveau montant', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()
+          ..answer = (String _, int __) => const CashRefused(CashFailure.amountChanged),
+      );
+      await controller().confirm();
+      rides.ride = completedRide(amount: 400, revision: 6);
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.ready);
+      expect(state().shownAmountXof, 400);
+    });
+
+    test('remise validée : relire la course ne rouvre pas l’encaissement', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()
+          ..answer = (String _, int __) => const CashRefused(CashFailure.handoverValidated),
+      );
+      await controller().confirm();
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.refused);
+      expect(state().failure, CashFailure.handoverValidated);
+    });
+
+    test('en file, la course relue est PAYEE : « Course payée », attente terminée', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+      );
+      await controller().confirm();
+      rides.ride = completedRide(status: RideStatus.paid, revision: 6);
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.paid);
+      // Le résultat tardif de la demande n'est plus suivi.
+      cash.emit('k1', const CashRefused(CashFailure.alreadyCompleted));
+      await settle();
+      expect(state().phase, CashPhase.paid);
+    });
+
+    test('en file et toujours en attente : l’attente reste, aucun doublon', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+      );
+      await controller().confirm();
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.queued);
+      expect(state().offline, isFalse);
+      expect(cash.recorded, hasLength(1));
+    });
+
+    test('en file, sortie de file sans résultat et course inchangée : non prise en compte, geste refait', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+      );
+      await controller().confirm();
+      // L'encaissement a quitté la file sans résultat vu (refus manqué, purge par âge).
+      cash.pending = null;
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.expired);
+      cash.answer = null;
+      await controller().confirm();
+      expect(cash.recorded, hasLength(2));
+      expect(state().phase, CashPhase.paid);
+    });
+
+    test('sans réseau : l’état reste affiché, bandeau « Hors réseau »', () async {
+      await openWith(completedRide(), fakeCash: FakeCashGateway()..recordError = StateError('x'));
+      await controller().confirm();
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.uncertain);
+      expect(state().offline, isTrue);
+      expect(state().readFailure, CashFailure.network);
+    });
+
+    test('lecture refusée (404) : l’état reste, l’échec de lecture est noté', () async {
+      await openWith(completedRide(), fakeCash: FakeCashGateway()..recordError = StateError('x'));
+      await controller().confirm();
+      rides.loadError = problem(404, 'RESOURCE_NOT_FOUND');
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.uncertain);
+      expect(state().readFailure, CashFailure.notFound);
+    });
+
+    test('lecture plus ancienne que la course connue : ignorée', () async {
+      await openWith(completedRide(revision: 5));
+      rides.ride = completedRide(amount: 300, revision: 4);
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.ready);
+      expect(state().shownAmountXof, 500);
+    });
+  });
+
+  group('clé d’idempotence', () {
+    test('une demande en file n’est jamais renvoyée sous une autre clé par un toucher', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int __) => const CashQueued('k1'),
+      );
+
+      await controller().confirm();
+      await controller().confirm();
+      await controller().refresh();
+      await controller().confirm();
+
+      expect(cash.recorded, hasLength(1));
+    });
+  });
+}

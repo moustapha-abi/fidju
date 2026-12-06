@@ -147,7 +147,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('le cœur accepte : « Course terminée » avec le montant dû servi, sans bouton', (tester) async {
+    testWidgets('le cœur accepte : « Course terminée » avec le montant dû servi et « Encaisser en espèces »', (tester) async {
       final FakeRideGateway gateway = inProgressGateway()
         ..answer = (RideAction _) => RideActionDone(completed(amount: 500));
       await pumpRide(tester, gateway);
@@ -160,9 +160,9 @@ void main() {
       expect(find.text(fr.offerPaymentAfterRide), findsNothing);
       expect(find.text(fr.rideCompletedText), findsOneWidget);
       expect(find.text(fr.rideStatusInProgress), findsNothing);
-      // L'encaissement n'est pas dans cette partie : aucun bouton, factice ou non.
-      expect(find.byType(RideButton), findsNothing);
-      expect(find.textContaining('Encaisser'), findsNothing);
+      // Le seul geste est l'encaissement en espèces (L1-PAY-01).
+      expect(find.byType(RideButton), findsOneWidget);
+      expect(button(fr.rideCollectCash), findsOneWidget);
     });
 
     testWidgets('sans réseau : « fin de course enregistrée sur le téléphone », jamais « terminée »', (tester) async {
@@ -297,7 +297,7 @@ void main() {
   });
 
   group('« Course terminée »', () {
-    testWidgets('course TERMINEE : pastille, montant dû du cœur, annonce de l’encaissement, aucun bouton', (tester) async {
+    testWidgets('course TERMINEE : pastille, montant dû du cœur, « Encaisser en espèces » en 96 dp', (tester) async {
       await pumpRide(tester, FakeRideGateway(ride: completed(amount: 500)));
 
       expect(find.text(fr.rideStatusCompleted), findsOneWidget);
@@ -305,8 +305,9 @@ void main() {
       expect(find.text(fr.offerAmountValue(formatXof(500))), findsOneWidget);
       expect(find.text(fr.offerPaymentAfterRide), findsNothing);
       expect(find.text(fr.rideCompletedText), findsOneWidget);
-      expect(find.byType(RideButton), findsNothing);
-      expect(find.textContaining('Encaisser'), findsNothing);
+      expect(find.byType(RideButton), findsOneWidget);
+      expect(button(fr.rideCollectCash), findsOneWidget);
+      expectVisibleWithoutScrolling(tester, button(fr.rideCollectCash), minHeight: 96);
       expect(find.textContaining('Wave'), findsOneWidget);
     });
 

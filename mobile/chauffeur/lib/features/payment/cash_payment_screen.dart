@@ -1,0 +1,292 @@
+import 'dart:async';
+
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../l10n/generated/app_localizations.dart';
+import '../offer/offer_format.dart';
+import '../offer/offer_models.dart' show OfferPaymentMethod;
+import '../ride/ride_models.dart';
+import '../ride/widgets/offline_strip.dart';
+import '../ride/widgets/ride_button.dart';
+import '../ride/widgets/ride_scaffold.dart';
+import 'cash_controller.dart';
+import 'cash_models.dart';
+import 'cash_state.dart';
+import 'widgets/cash_parts.dart';
+
+/// Écrans « Encaissement en espèces » (maquette `c_encaisser`) et « Course payée »
+/// (`c_paye`) de l'app chauffeur, en portrait (L1-PAY-01, partie chauffeur 1).
+///
+/// Prend la course `TERMINEE` telle que « Course terminée » l'a lue. Ne fait aucun
+/// appel réseau : tout passe par [CashController]. L'écran ne sait pas naviguer : à
+/// « Je suis disponible », il rend la main à l'appelant par [onAvailable], qui
+/// revient à l'état Disponible.
+///
+/// Hors de cette partie : la saisie d'un montant différent du montant dû et son
+/// motif d'écart (le trop-perçu est une question ouverte, ADR 0023), l'attente du
+/// paiement Wave (L1-PAY-02), les compteurs du jour et le reçu.
+class CashPaymentScreen extends ConsumerStatefulWidget {
+  const CashPaymentScreen({super.key, required this.ride, required this.onAvailable});
+
+  final DriverRide ride;
+
+  /// « Je suis disponible » : l'appelant revient à l'état Disponible.
+  final VoidCallback onAvailable;
+
+  @override
+  ConsumerState<CashPaymentScreen> createState() => _CashPaymentScreenState();
+}
+
+class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _open();
+  }
+
+  @override
+  void didUpdateWidget(CashPaymentScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ride.id != widget.ride.id) _open();
+  }
+
+  /// Hors de la construction : un provider ne se modifie pas pendant `build`.
+  void _open() {
+    scheduleMicrotask(() {
+      if (mounted) unawaited(ref.read(cashControllerProvider.notifier).open(widget.ride));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final CashState state = ref.watch(cashControllerProvider);
+    final CashController controller = ref.read(cashControllerProvider.notifier);
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final TextTheme theme = FidjuTypography.of(context);
+
+    Widget scaffold({required Widget body, List<Widget> actions = const <Widget>[]}) => RideScaffold(
+      banner: state.offline ? RideOfflineStrip(message: l10n.rideOfflineBanner) : null,
+      body: body,
+      actions: actions,
+    );
+
+    final Widget refresh = RideButton(label: l10n.rideRefresh, onPressed: controller.refresh);
+    final int? amount = state.shownAmountXof;
+    final String? amountText = amount == null ? null : l10n.offerAmountValue(formatXof(amount));
+    final Widget pill = Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: CashPill(label: l10n.rideStatusCompleted),
+    );
+    // Une lecture qui a échoué pendant l'attente n'est qu'une indication : l'état
+    // reste affiché ; sa référence de support n'est montrée qu'avec son libellé.
+    final String? readFailure = state.readFailure == null
+        ? null
+        : cashFailureText(l10n, state.readFailure);
+    final String? readTrace = readFailure == null ? null : state.traceId;
+
+    switch (state.phase) {
+      case CashPhase.loading:
+        return scaffold(
+          body: Padding(
+            padding: const EdgeInsets.symmetric(vertical: FidjuSpacing.xxxl),
+            child: Center(child: CashBusy(message: l10n.rideLoading)),
+          ),
+        );
+      case CashPhase.ready:
+      case CashPhase.sending:
+        if (amountText == null) return scaffold(body: const SizedBox.shrink());
+        final bool sending = state.phase == CashPhase.sending;
+        return scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              pill,
+              const SizedBox(height: FidjuSpacing.lg),
+              Semantics(
+                header: true,
+                child: Text(
+                  l10n.cashTitle,
+                  style: theme.headlineLarge!.copyWith(color: FidjuColors.white),
+                ),
+              ),
+              const SizedBox(height: FidjuSpacing.md),
+              CashAmountCard(label: l10n.offerAmountLabel, amount: amountText),
+              if (readFailure != null) ...<Widget>[
+                const SizedBox(height: FidjuSpacing.md),
+                Text(
+                  readFailure,
+                  style: theme.bodyMedium!.copyWith(
+                    color: FidjuColors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: <Widget>[
+            RideButton(
+              label: sending ? l10n.cashConfirmSending : l10n.cashConfirm(amountText),
+              icon: Icons.check,
+              keyGesture: true,
+              busy: sending,
+              onPressed: sending ? null : controller.confirm,
+            ),
+          ],
+        );
+      case CashPhase.queued:
+        // Rien n'est payé : le texte dit que l'encaissement est gardé sur le
+        // téléphone, jamais que la course est payée.
+        return scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              pill,
+              const SizedBox(height: FidjuSpacing.lg),
+              if (amountText != null) ...<Widget>[
+                CashAmountCard(label: l10n.offerPaymentCash, amount: amountText),
+                const SizedBox(height: FidjuSpacing.xl),
+              ],
+              CashNotice(
+                icon: Icons.schedule,
+                title: l10n.cashQueuedTitle,
+                text: l10n.cashQueuedText,
+                failure: readFailure,
+                traceId: readTrace,
+                extra: l10n.cashQueuedNotPaid,
+              ),
+            ],
+          ),
+          actions: <Widget>[refresh],
+        );
+      case CashPhase.uncertain:
+        return scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              pill,
+              const SizedBox(height: FidjuSpacing.xl),
+              CashNotice(
+                icon: Icons.help_outline,
+                title: l10n.cashUncertainTitle,
+                text: l10n.cashUncertainText,
+                failure: readFailure,
+                traceId: readTrace,
+              ),
+            ],
+          ),
+          // « Actualiser » relit la course ; pas de nouvel envoi, qui aurait une autre clé.
+          actions: <Widget>[refresh],
+        );
+      case CashPhase.refused:
+        return scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              pill,
+              const SizedBox(height: FidjuSpacing.xl),
+              CashNotice(
+                icon: Icons.error_outline,
+                title: l10n.cashRefusedTitle,
+                text: cashFailureText(l10n, state.failure),
+                failure: readFailure,
+                traceId: state.traceId,
+              ),
+            ],
+          ),
+          actions: <Widget>[refresh],
+        );
+      case CashPhase.expired:
+        return scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              pill,
+              const SizedBox(height: FidjuSpacing.xl),
+              CashNotice(
+                icon: Icons.error_outline,
+                title: l10n.cashExpiredTitle,
+                text: l10n.cashExpiredText,
+                failure: readFailure,
+                traceId: readTrace,
+              ),
+            ],
+          ),
+          // Le geste est de nouveau possible : une nouvelle demande, une nouvelle clé.
+          actions: <Widget>[
+            if (amountText != null)
+              RideButton(
+                label: l10n.cashConfirm(amountText),
+                icon: Icons.check,
+                keyGesture: true,
+                onPressed: controller.confirm,
+              ),
+          ],
+        );
+      case CashPhase.paid:
+        final CashPayment? payment = state.payment;
+        return scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: CashPill(label: l10n.rideStatusPaid, paid: true),
+              ),
+              const SizedBox(height: FidjuSpacing.lg),
+              if (payment != null)
+                CashPaidCard(
+                  title: l10n.cashPaidTitle,
+                  mode: switch (payment.method) {
+                    OfferPaymentMethod.cash => l10n.offerPaymentCash,
+                    OfferPaymentMethod.wave => l10n.offerPaymentWave,
+                    OfferPaymentMethod.orangeMoney => l10n.offerPaymentOrangeMoney,
+                    null => null,
+                  },
+                  amount: l10n.offerAmountValue(formatXof(payment.amountXof)),
+                )
+              else
+                // Course trouvée déjà payée : ni mode ni montant affirmés.
+                CashPaidCard(title: l10n.cashPaidTitle, text: l10n.cashPaidAlreadyText),
+            ],
+          ),
+          actions: <Widget>[
+            RideButton(label: l10n.cashAvailable, onPressed: widget.onAvailable),
+          ],
+        );
+      case CashPhase.notCollectable:
+        return scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              pill,
+              const SizedBox(height: FidjuSpacing.xl),
+              CashNotice(
+                icon: Icons.info_outline,
+                title: l10n.cashNotCollectableTitle,
+                text: l10n.cashNotCollectableText,
+                failure: readFailure,
+                traceId: readTrace,
+              ),
+            ],
+          ),
+          actions: <Widget>[refresh],
+        );
+    }
+  }
+}
+
+/// Texte d'un refus ou d'un échec de lecture, d'après le fichier de traduction.
+String cashFailureText(AppLocalizations l10n, CashFailure? failure) => switch (failure) {
+  CashFailure.alreadyCompleted => l10n.cashPaidAlreadyText,
+  CashFailure.handoverValidated => l10n.cashFailureHandoverValidated,
+  CashFailure.amountChanged => l10n.cashFailureAmountChanged,
+  CashFailure.notFound => l10n.rideFailureNotFound,
+  CashFailure.forbidden => l10n.rideFailureForbidden,
+  CashFailure.sessionRequired => l10n.rideFailureSessionRequired,
+  CashFailure.refused => l10n.rideFailureRefused,
+  CashFailure.network => l10n.rideFailureNetwork,
+  // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ».
+  CashFailure.unexpected || null => l10n.rideFailureUnexpected,
+};
