@@ -51,6 +51,8 @@ class RideState {
     this.failure,
     this.traceId,
     this.offline = false,
+    this.waveStage,
+    this.paidAfterWait = false,
   });
 
   /// Course suivie, donnée à l'ouverture de l'écran.
@@ -74,6 +76,15 @@ class RideState {
   /// bandeau « Hors réseau » est affiché et le temps d'arrivée estimé retiré.
   final bool offline;
 
+  /// Étape du paiement Wave d'une course `TERMINEE` en mode Wave (L1-PAY-02) ; `null`
+  /// hors de ce cas. Calculée à partir de la course du cœur et de l'heure du
+  /// téléphone par `waveStageOf`.
+  final RideWaveStage? waveStage;
+
+  /// Vrai quand la course lue `PAYEE` était, sur cet écran, en attente d'un paiement
+  /// Wave : « Course payée » est alors affiché avec « Je suis disponible ».
+  final bool paidAfterWait;
+
   RideState copyWith({
     RidePhase? phase,
     DriverRide? ride,
@@ -84,6 +95,7 @@ class RideState {
     bool clearFailure = false,
     bool clearTraceId = false,
     bool? offline,
+    RideWaveStage? waveStage,
   }) => RideState(
     rideId: rideId,
     phase: phase ?? this.phase,
@@ -94,5 +106,7 @@ class RideState {
     // (`clearTraceId`) n'hérite jamais de celle du précédent.
     traceId: clearFailure || clearTraceId ? null : traceId ?? this.traceId,
     offline: offline ?? this.offline,
+    waveStage: waveStage ?? this.waveStage,
+    paidAfterWait: paidAfterWait,
   );
 }

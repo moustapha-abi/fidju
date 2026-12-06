@@ -3,9 +3,19 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../offer/offer_models.dart' show OfferPaymentMethod;
 import 'ride_gateway.dart';
 import 'ride_models.dart';
 import 'ride_state.dart';
+
+/// Intervalle de relecture de la course pendant le paiement Wave d'une course
+/// `TERMINEE` (L1-PAY-02). Valeur technique d'attente, sans rapport avec le délai
+/// d'attente du paiement, qui est un paramètre du cœur : elle tient lieu de
+/// réception en direct (le WebSocket du chauffeur n'est pas encore branché dans l'app).
+/// Remplaçable en test.
+final Provider<Duration> waveRefreshIntervalProvider = Provider<Duration>(
+  (Ref ref) => const Duration(seconds: 5),
+);
 
 /// Parcours de la course acceptée : « Vers le passager » (`ACCEPTEE`), « Sur
 /// place » (`SUR_PLACE`), « En course » (`EN_COURSE`) puis « Course terminée »
@@ -19,7 +29,13 @@ import 'ride_state.dart';
 /// - une action en cours, en file ou incertaine n'est jamais renvoyée par un
 ///   second toucher : une seule demande à la fois, une seule clé d'idempotence ;
 /// - le résultat tardif d'une action en file n'est lu que s'il porte la clé de
-///   cette action.
+///   cette action ;
+/// - pour une course `TERMINEE` dont le mode prévu est Wave (L1-PAY-02), la course est
+///   relue à intervalle régulier jusqu'à son passage à `PAYEE`, et l'étape « en
+///   attente » ou « refusé, abandonné ou délai écoulé » vient de `paymentStatus` et de
+///   l'échéance servies par le cœur. Une relecture qui échoue ne change rien à
+///   l'écran, sauf l'indication « Pas de réseau » : l'attente et l'encaissement en
+///   espèces restent affichés.
 class RideController extends Notifier<RideState> {
   /// Suit le résultat de l'action restée en file, et d'elle seule.
   StreamSubscription<RideActionResult>? _queuedWatch;
@@ -31,10 +47,20 @@ class RideController extends Notifier<RideState> {
   /// est ignorée.
   int _generation = 0;
 
+  /// Relecture régulière de la course pendant le paiement Wave, et son échéance.
+  Timer? _waveRefresh;
+  Timer? _waveDeadline;
+
+  /// Une relecture du paiement Wave est en cours : jamais deux à la fois.
+  bool _waveReading = false;
+
   @override
   RideState build() {
     ref.watch(rideGatewayProvider);
-    ref.onDispose(() => unawaited(_queuedWatch?.cancel()));
+    ref.onDispose(() {
+      unawaited(_queuedWatch?.cancel());
+      _stopWave();
+    });
     return const RideState();
   }
 
@@ -51,6 +77,7 @@ class RideController extends Notifier<RideState> {
   Future<void> open(String rideId) async {
     final int generation = ++_generation;
     _stopWatching();
+    _stopWave();
     state = RideState(rideId: rideId);
     PendingRideAction? pending;
     try {
@@ -239,11 +266,72 @@ class RideController extends Notifier<RideState> {
       RideStatus.completed || RideStatus.paid => RidePhase.completed,
       _ => RidePhase.closed,
     };
+    final DateTime now = ref.read(rideClockProvider)();
+    final RideWaveStage? stage = phase == RidePhase.completed ? waveStageOf(ride, now) : null;
     state = RideState(
       rideId: state.rideId,
       phase: phase,
       ride: ride,
+      waveStage: stage,
+      // Une course vue en attente de Wave puis `PAYEE` : « Course payée » s'affiche.
+      paidAfterWait:
+          ride.status == RideStatus.paid && (state.waveStage != null || state.paidAfterWait),
     );
+    _syncWave(ride, stage);
+  }
+
+  /// Relit la course tant qu'une course `TERMINEE` en mode Wave n'est pas `PAYEE`, et
+  /// bascule l'écran à l'échéance du délai servie par le cœur.
+  void _syncWave(DriverRide ride, RideWaveStage? stage) {
+    _stopWave();
+    if (ride.status != RideStatus.completed || ride.paymentMethod != OfferPaymentMethod.wave) {
+      return;
+    }
+    _waveRefresh = Timer.periodic(
+      ref.read(waveRefreshIntervalProvider),
+      (Timer _) => unawaited(_refreshWave()),
+    );
+    final DateTime? deadline = ride.mobilePaymentDeadlineAt;
+    if (stage == RideWaveStage.waiting && deadline != null) {
+      final Duration left = deadline.difference(ref.read(rideClockProvider)());
+      _waveDeadline = Timer(left.isNegative ? Duration.zero : left, _onWaveDeadline);
+    }
+  }
+
+  void _stopWave() {
+    _waveRefresh?.cancel();
+    _waveRefresh = null;
+    _waveDeadline?.cancel();
+    _waveDeadline = null;
+  }
+
+  /// L'échéance du délai d'attente est atteinte : l'écran propose l'encaissement.
+  void _onWaveDeadline() {
+    final DriverRide? ride = state.ride;
+    if (!ref.mounted || state.phase != RidePhase.completed || ride == null) return;
+    final RideWaveStage? stage = waveStageOf(ride, ref.read(rideClockProvider)());
+    if (stage != null && stage != state.waveStage) state = state.copyWith(waveStage: stage);
+  }
+
+  /// Relecture régulière pendant le paiement Wave. Un échec ne change ni la phase ni
+  /// la course affichées : seul « Pas de réseau » est indiqué quand le cœur n'a pas
+  /// répondu.
+  Future<void> _refreshWave() async {
+    final String? rideId = state.rideId;
+    if (_waveReading || rideId == null || state.phase != RidePhase.completed) return;
+    _waveReading = true;
+    final int generation = _generation;
+    try {
+      final DriverRide ride = await _gateway.loadRide(rideId);
+      if (!_current(generation)) return;
+      _onFreshRide(ride);
+    } on NetworkUnavailable {
+      if (_current(generation) && !state.offline) state = state.copyWith(offline: true);
+    } on Object {
+      // Réponse refusée ou illisible : l'état affiché reste, la prochaine relecture réessaie.
+    } finally {
+      _waveReading = false;
+    }
   }
 
   /// « Je suis arrivé » (course `ACCEPTEE`).

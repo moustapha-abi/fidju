@@ -26,6 +26,69 @@ enum RideStatus {
   }
 }
 
+/// Statut du dernier paiement de la course (`PaymentStatus` du contrat, champ
+/// `Ride.paymentStatus`). Une valeur inconnue de cette version n'est pas devinée : le
+/// statut est alors lu comme absent.
+enum RidePaymentStatus {
+  pending('PENDING'),
+  succeeded('SUCCEEDED'),
+  failed('FAILED'),
+  cancelled('CANCELLED'),
+  expired('EXPIRED');
+
+  const RidePaymentStatus(this.wire);
+
+  /// Valeur du contrat.
+  final String wire;
+
+  static RidePaymentStatus? fromWire(Object? value) {
+    for (final RidePaymentStatus status in RidePaymentStatus.values) {
+      if (status.wire == value) return status;
+    }
+    return null;
+  }
+}
+
+/// Étape du paiement Wave d'une course `TERMINEE` dont le mode prévu est Wave
+/// (L1-PAY-02).
+enum RideWaveStage {
+  /// « Paiement Wave en attente » : aucun paiement refusé ni abandonné, et le délai
+  /// d'attente du cœur n'est pas écoulé (ou le cœur n'en a fixé aucun).
+  waiting,
+
+  /// Paiement refusé, abandonné, ou délai d'attente écoulé : le chauffeur encaisse en
+  /// espèces.
+  failed,
+}
+
+/// Étape du paiement Wave de [ride] à l'instant [now] ; `null` hors du paiement Wave
+/// d'une course `TERMINEE` (course payée, mode espèces ou Orange Money, paiement déjà
+/// réussi sans que la course soit `PAYEE`).
+///
+/// Tout vient du cœur : `paymentStatus` (dernier paiement) et
+/// `mobilePaymentDeadlineAt` (échéance fixée par le cœur à la fin de la course). Aucune
+/// durée n'est connue de l'app. Une échéance absente veut dire « sans échéance » (le
+/// délai n'avait jamais été saisi), jamais « dépassée » : l'attente dure alors tant
+/// que le cœur ne dit pas refusé ou abandonné.
+RideWaveStage? waveStageOf(DriverRide ride, DateTime now) {
+  if (ride.status != RideStatus.completed || ride.paymentMethod != OfferPaymentMethod.wave) {
+    return null;
+  }
+  switch (ride.paymentStatus) {
+    case RidePaymentStatus.failed:
+    case RidePaymentStatus.cancelled:
+    case RidePaymentStatus.expired:
+      return RideWaveStage.failed;
+    case RidePaymentStatus.succeeded:
+      return null;
+    case RidePaymentStatus.pending:
+    case null:
+      final DateTime? deadline = ride.mobilePaymentDeadlineAt;
+      if (deadline != null && !now.isBefore(deadline)) return RideWaveStage.failed;
+      return RideWaveStage.waiting;
+  }
+}
+
 /// Transition de la course que ces écrans peuvent demander au cœur.
 enum RideAction {
   /// « Je suis arrivé » : `ACCEPTEE` vers `SUR_PLACE` (`markRideArrived`).
@@ -52,6 +115,8 @@ class DriverRide {
     this.dropoffLabel,
     this.amountDueXof,
     this.paymentMethod,
+    this.paymentStatus,
+    this.mobilePaymentDeadlineAt,
     this.revision,
   });
 
@@ -82,6 +147,14 @@ class DriverRide {
   /// version.
   final OfferPaymentMethod? paymentMethod;
 
+  /// Statut du dernier paiement (`paymentStatus`) ; `null` si aucun paiement n'a été
+  /// lancé (ou valeur inconnue de cette version).
+  final RidePaymentStatus? paymentStatus;
+
+  /// Échéance du délai d'attente du paiement mobile (`mobilePaymentDeadlineAt`), en
+  /// UTC, fixée par le cœur à la fin de la course ; `null` sans échéance.
+  final DateTime? mobilePaymentDeadlineAt;
+
   /// Jeton d'ordre de la course (`revision`).
   final int? revision;
 
@@ -101,6 +174,8 @@ class DriverRide {
       dropoffLabel: _text(_map(json['dropoff'])?['label']),
       amountDueXof: _amount(json['amountDueXof']),
       paymentMethod: _method(json['paymentMethod']),
+      paymentStatus: RidePaymentStatus.fromWire(json['paymentStatus']),
+      mobilePaymentDeadlineAt: _instant(json['mobilePaymentDeadlineAt']),
       revision: json['revision'] is int ? json['revision'] as int : null,
     );
   }
@@ -121,6 +196,9 @@ class DriverRide {
     'ORANGE_MONEY' => OfferPaymentMethod.orangeMoney,
     _ => null,
   };
+
+  static DateTime? _instant(Object? value) =>
+      value is String ? DateTime.tryParse(value)?.toUtc() : null;
 
   static int? _seconds(Object? value) => value is int && value >= 0 ? value : null;
 }
