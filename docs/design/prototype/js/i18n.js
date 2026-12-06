@@ -364,9 +364,8 @@ window.I18N = {
     'd.rec.attendu': 'Montant attendu de la remise',
     'd.rec.declare': 'Déclaré aux encaissements : {m}',
     'd.rec.remiseAuto': 'La remise de caisse est créée automatiquement à la fermeture. Vous n\'avez aucun montant à saisir.',
-    'd.rec.hl': 'Hors réseau\u00a0: la fermeture partira après vos encaissements en attente.',
     'd.rec.nonPayeesNote': 'Une course non payée reste hors de la remise, dans «\u00a0Courses non payées\u00a0» au back-office.',
-    'd.rec.fermer': 'Fermer et me déconnecter',
+    'd.rec.deconnecte': 'Vous êtes déconnecté du téléphone. Touchez «\u00a0Terminer\u00a0» pour revenir à la connexion.',
     'd.rec.continuer': 'Revenir au service',
 
     'd.finr.titre': 'Une course est en cours',

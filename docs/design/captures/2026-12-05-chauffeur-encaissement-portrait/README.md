@@ -27,6 +27,8 @@ Issue #301 (quatrième pull request), ADR 0056 (téléphone en portrait), ADR 00
 | `21-fermeture-refusee-wave-en-attente-fr.png` | Fermeture refusée : paiement Wave en attente ; « Encaisser en espèces » (jaune, 96 dp) est la seule issue immédiate, pas de « Fermer quand même » |
 | `22-fermeture-refusee-au-renvoi-fr.png` | Fermeture enregistrée sans réseau, rejouée au retour du réseau et refusée : « Fermeture refusée au renvoi », le service reste ouvert |
 
+Les captures 16 à 19 (récapitulatif) sont remplacées par celles de `../2026-12-06-chauffeur-recapitulatif-terminer/` : « Fermer et me déconnecter » et « Revenir au service » y deviennent « Terminer » (décision du 6 décembre 2026, issue #107).
+
 Pas de capture « fermeture refusée sans réseau » : seul le serveur refuse. Sans réseau, le téléphone enregistre la fermeture et le dit (écran « Service fermé » sans réseau, capture 19 du lot « service ») ; le refus n'apparaît qu'au renvoi (capture 22).
 
 ## Ce qui change par rapport à la tablette en paysage

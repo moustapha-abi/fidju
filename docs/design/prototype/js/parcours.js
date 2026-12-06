@@ -274,7 +274,7 @@
         course('C-DEMO-1022', '14:48', 'app', 500, 'wave')
       ], courseId: 'C-DEMO-1022', kmFin: '12538', kmSuite: 'recap', apresPaye: 'recap', origine: 'app', paiement: 'wave', debut: '07:04' };
     },
-    chemin: ['dispo', 'km-fin', 'recap', 'ferme', 'connexion', 'bo-caisse', 'bo-remise', 'bo-remise-validee'],
+    chemin: ['dispo', 'km-fin', 'recap', 'connexion', 'bo-caisse', 'bo-remise', 'bo-remise-validee'],
     etapes: {
       'dispo': { app: 'chf', ecran: 'c_dispo', ref: 4, titre: 'Fin de journée', heure: '15:00',
         note: 'Le chauffeur touche « Fermer mon service », en bas du panneau.',
@@ -292,8 +292,7 @@
         variantes: [{ label: 'Kilométrage inférieur au dernier relevé', go: 'km-fin', set: { kmFin: '12400', kmErreur: false }, erreur: true, aide: 'Puis appuyez sur « Valider le kilométrage ».' },
           { label: 'Kilométrage anormalement élevé', go: 'km-fin', set: { kmFin: '92538', kmErreur: false, kmAvert: false }, erreur: true, aide: 'Puis « Valider le kilométrage » : avertissement, sans refus.' }] },
       'recap': { app: 'chf', ecran: 'c_recap', titre: 'Récapitulatif du service', heure: '15:02',
-        note: 'Courses du service et montant attendu de la remise, calculé à partir des courses payées en espèces : 1 900 FCFA, ou 2 400 FCFA si la course Wave en attente a été encaissée en espèces. Le chauffeur ne saisit aucun montant : la remise est créée par le système à la fermeture (ADR 0012). Une course restée non payée (Wave refusé, abandonné, délai écoulé) n\'entre pas dans la remise.',
-        hl: 'Sans réseau : la fermeture est mise en file derrière les encaissements en attente, pour que la remise les inclue (L1-DRV-01).' },
+        note: 'Affiché une fois la fermeture acceptée par le cœur : le chauffeur est déjà déconnecté (décision du product owner du 6 décembre 2026, ADR 0010) et le récapitulatif reste affiché jusqu\'à « Terminer », qui ramène à l\'écran de connexion. Courses du service et montant attendu de la remise, calculé à partir des courses payées en espèces : 1 900 FCFA, ou 2 400 FCFA si la course Wave en attente a été encaissée en espèces. Le chauffeur ne saisit aucun montant : la remise est créée par le système à la fermeture (ADR 0012). Une course restée non payée (Wave refusé, abandonné, délai écoulé) n\'entre pas dans la remise.' },
       'ferme': { app: 'chf', ecran: 'c_ferme', titre: 'Service fermé, déconnexion', heure: '15:02',
         note: 'Remise REM-DEMO-0042 créée par le système, montant à remettre au gestionnaire ; le téléphone déconnecte le chauffeur (ADR 0010). Déconnexion automatique proposée, à confirmer (question L1-ACC-02). Sans réseau, le téléphone ne peut rien affirmer : la fermeture est seulement enregistrée et mise en file, le service reste ouvert, aucun numéro de remise (créée par le serveur, ADR 0012), aucune déconnexion tant que le serveur n\'a pas accepté la fermeture (ADR 0014, point 4).' ,
         variantes: [{ label: 'Retour du réseau : fermeture refusée (paiement Wave en attente)', net: true, go: 'fin-wave', erreur: true, aide: 'La fermeture enregistrée sans réseau est rejouée et le serveur la refuse : le service reste ouvert.',
