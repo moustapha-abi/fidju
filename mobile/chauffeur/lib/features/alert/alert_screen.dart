@@ -87,8 +87,6 @@ class AlertScreen extends ConsumerWidget {
           const SizedBox(height: FidjuSpacing.md),
           Text(l10n.alertConfirmText, textAlign: TextAlign.center, style: theme.bodyLarge),
           const SizedBox(height: FidjuSpacing.lg),
-          _ReceivesRow(icon: Icons.my_location_outlined, label: l10n.alertReceivesPosition),
-          const SizedBox(height: FidjuSpacing.sm),
           _ReceivesRow(icon: Icons.format_list_bulleted, label: l10n.alertReceivesRide),
           const SizedBox(height: FidjuSpacing.sm),
           _ReceivesRow(icon: Icons.group_outlined, label: l10n.alertReceivesPeople),

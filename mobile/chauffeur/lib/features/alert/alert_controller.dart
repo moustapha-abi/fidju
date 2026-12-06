@@ -29,7 +29,8 @@ class AlertController extends Notifier<AlertState> {
 
   @override
   AlertState build() {
-    ref.watch(alertGatewayProvider);
+    // La passerelle est lue à l'envoi (`ref.read`), jamais observée ici : un changement
+    // du fournisseur ne doit pas reconstruire le contrôleur ni remettre l'état à zéro.
     ref.onDispose(() => unawaited(_network?.cancel()));
     return const AlertState();
   }

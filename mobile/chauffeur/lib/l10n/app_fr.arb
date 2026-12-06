@@ -1370,10 +1370,6 @@
   "@alertConfirmText": {
     "description": "Phrase d’introduction des trois lignes de ce que l’opérateur reçoit."
   },
-  "alertReceivesPosition": "Votre position",
-  "@alertReceivesPosition": {
-    "description": "Ligne de la confirmation : l’opérateur reçoit la position."
-  },
   "alertReceivesRide": "La course en cours",
   "@alertReceivesRide": {
     "description": "Ligne de la confirmation : l’opérateur reçoit la course."
@@ -1410,7 +1406,7 @@
   "@alertSentTitle": {
     "description": "Titre de la carte de l’écran « Alerte envoyée »."
   },
-  "alertSentText": "L’opérateur a reçu votre position et la course. Gardez le téléphone près de vous : il peut vous appeler.",
+  "alertSentText": "L’alerte et la course ont été transmises à l’opérateur. Gardez le téléphone près de vous : il peut vous appeler.",
   "@alertSentText": {
     "description": "Texte de la carte « Alerte envoyée » : ne promet aucun rappel."
   },

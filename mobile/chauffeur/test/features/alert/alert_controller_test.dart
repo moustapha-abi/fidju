@@ -67,6 +67,26 @@ void main() {
     expect(state().phase, AlertPhase.sent);
   });
 
+  test('un changement du fournisseur pendant l\'envoi ne remet pas l\'état à zéro', () async {
+    gateway.gate = Completer<void>();
+    controller().open(demoRideId);
+    await settle();
+
+    final Future<void> sending = controller().send();
+    container.invalidate(alertGatewayProvider);
+    await settle();
+
+    expect(state().rideId, demoRideId);
+    expect(state().phase, AlertPhase.sending);
+
+    gateway.gate!.complete();
+    await sending;
+
+    expect(state().rideId, demoRideId);
+    expect(state().phase, AlertPhase.sent);
+    expect(gateway.sent, hasLength(1));
+  });
+
   test('après « envoyée », un nouveau toucher n\'envoie rien', () async {
     controller().open(demoRideId);
     await settle();
