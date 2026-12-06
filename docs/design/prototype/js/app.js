@@ -130,12 +130,16 @@
     /* Avertissement « relevé élevé » : corriger revient à la saisie, confirmer enregistre (ADR 0060) */
     kmCorriger: function (v, d) { d.kmAvert = false; return false; },
     kmConfirmer: function (v, d) { d.kmAvert = true; return ACTS[S.step === 'km-fin' ? 'kmFinValider' : 'kmValider'](v, d); },
-    helee: function (v, d) { d.heleeDest = null; },
+    helee: function (v, d) { d.heleeDest = null; d.heleeRequise = false; },
     /* Nouvelle lecture de la position du téléphone : le prototype la réussit */
     gpsOk: function (v, d) { d.gps = null; },
     /* Refus d'une proposition : le délai écoulé n'est pas un refus */
     refuser: function (v, d) { d.expiree = false; },
-    heleeDest: function (v, d) { d.heleeDest = v; },
+    heleeDest: function (v, d) { d.heleeDest = v; d.heleeRequise = false; },
+    /* « Terminer la course » d'une course hélée : sans destination, le cœur refuse (422 DROPOFF_REQUIRED) et l'écran
+       l'affiche. Le refus vient du serveur : sans réseau, la fin est mise en file et le prototype ne simule pas le refus
+       au renvoi (question ouverte). */
+    terminerHelee: function (v, d) { if (!d.heleeDest && S.online) { d.heleeRequise = true; return false; } d.heleeRequise = false; },
     terminer: function () {},
     /* Encaissement en espèces : la course du service passe à PAYEE, mode espèces, avec le montant
        déclaré ; les compteurs, le récapitulatif et la remise se recalculent à partir du service. */

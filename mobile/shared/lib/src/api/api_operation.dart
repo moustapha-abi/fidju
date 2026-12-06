@@ -96,6 +96,24 @@ class ApiOperation {
     path: '/api/v1/rides/{rideId}/complete',
   );
 
+  /// Course hélée (L1-RID-03) : crée la course directement `EN_COURSE`, départ à la
+  /// position du téléphone, sur le service ouvert du chauffeur (`DRIVER`). Porte
+  /// `Idempotency-Key`.
+  static const ApiOperation createHailedRide = ApiOperation(
+    operationId: 'createHailedRide',
+    method: 'POST',
+    path: '/api/v1/driver/hailed-rides',
+  );
+
+  /// Destination d'une course hélée `EN_COURSE` (`DRIVER`), sans effet sur le prix.
+  /// Chemin à paramètre : à la mise en file, passer le chemin réel. Porte
+  /// `Idempotency-Key`.
+  static const ApiOperation setRideDropoff = ApiOperation(
+    operationId: 'setRideDropoff',
+    method: 'PUT',
+    path: '/api/v1/rides/{rideId}/dropoff',
+  );
+
   /// Prise de service du chauffeur (L1-DRV-01). Porte `Idempotency-Key` ; le
   /// véhicule n'est pas dans le corps, il est déduit du jeton de la tablette.
   static const ApiOperation openShift = ApiOperation(
@@ -181,6 +199,8 @@ class ApiOperation {
     markRideArrived,
     startRide,
     completeRide,
+    createHailedRide,
+    setRideDropoff,
     openShift,
     getCurrentShift,
     getTabletReportingConfig,

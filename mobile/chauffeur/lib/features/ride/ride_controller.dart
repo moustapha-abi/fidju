@@ -109,6 +109,15 @@ class RideController extends Notifier<RideState> {
     await _load(generation);
   }
 
+  /// Ouvre le parcours sur une course que le cœur vient de rendre (course hélée
+  /// créée par `createHailedRide`), sans la relire : elle est prête à être terminée.
+  /// Remplace l'état en cours ; à n'appeler qu'hors d'une action en file ou en envoi.
+  void begin(DriverRide ride) {
+    _generation++;
+    _stopWatching();
+    state = RideState(rideId: ride.id, phase: RidePhase.ready, ride: ride);
+  }
+
   /// « Actualiser » : relit la course. Un échec de lecture n'efface rien : la
   /// dernière course connue reste affichée, avec le bandeau « Hors réseau » si le
   /// cœur n'a pas répondu.

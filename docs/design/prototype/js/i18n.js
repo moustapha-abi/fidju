@@ -274,9 +274,10 @@ window.I18N = {
     'd.helee.demarreeHl': 'Course hélée démarrée à {h}. Elle sera envoyée au retour du réseau.',
     'd.helee.depart': 'Position actuelle · Lyndiane',
     'd.helee.ajouterDest': 'Ajouter la destination',
-    'd.helee.prixFixe': 'Prix : {m}, fixé au départ',
+    'd.helee.prixFixe': 'Prix\u00a0: {m}, fixé au départ',
     'd.helee.destTitre': 'Destination',
-    'd.helee.destSous': 'Facultatif : sans effet sur le prix.',
+    'd.helee.destSous': 'Requise pour terminer la course. Sans effet sur le prix.',
+    'd.helee.requise': 'Le serveur demande la destination pour terminer une course hélée. Ajoutez-la, puis touchez\u00a0« Terminer la course\u00a0».',
     'd.helee.plusTard': 'Plus tard',
 
     'd.pay.du': 'Montant dû',

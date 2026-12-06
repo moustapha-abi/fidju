@@ -1,6 +1,11 @@
 import 'dart:async';
 
 import 'package:chauffeur/features/auth/auth_providers.dart';
+import 'package:chauffeur/features/hailed/hailed_controller.dart';
+import 'package:chauffeur/features/hailed/hailed_gateway.dart';
+import 'package:chauffeur/features/hailed/hailed_state.dart';
+import 'package:chauffeur/features/ride/ride_controller.dart';
+import 'package:chauffeur/features/ride/ride_state.dart';
 import 'package:chauffeur/features/service/close_controller.dart';
 import 'package:chauffeur/features/service/close_state.dart';
 import 'package:chauffeur/features/service/closed_recap.dart';
@@ -12,6 +17,8 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../hailed/hailed_fakes.dart'
+    show FakeHailedGateway, FakeLocationReader, hailedContainer, hailedRide;
 import 'service_fakes.dart';
 
 void main() {
@@ -96,5 +103,43 @@ void main() {
 
     expect(listeners.whereType<ServiceScopeListener>(), hasLength(1));
     expect(listeners, hasLength(2));
+  });
+
+  group('course hélée', () {
+    Future<void> reset(ProviderContainer c, bool expired) => expired
+        ? c.read(listenerProvider).onSessionExpired()
+        : c.read(listenerProvider).onUserChanged();
+
+    for (final bool expired in <bool>[false, true]) {
+      final String event = expired ? 'une session expirée' : 'un changement de compte';
+
+      test('$event vide la course hélée en course : repos, aucune course gardée', () async {
+        final ProviderContainer c = hailedContainer(FakeHailedGateway(), reader: FakeLocationReader());
+        await c.read(hailedControllerProvider.notifier).start();
+        expect(c.read(hailedControllerProvider).phase, HailedPhase.active);
+
+        await reset(c, expired);
+
+        expect(c.read(hailedControllerProvider).phase, HailedPhase.idle);
+        expect(c.read(hailedControllerProvider).ride, isNull);
+        expect(c.read(rideControllerProvider).phase, RidePhase.loading);
+        await pumpEventQueue();
+      });
+
+      test('$event vide la course hélée en attente : un résultat tardif n\'est pas appliqué', () async {
+        final FakeHailedGateway gateway = FakeHailedGateway()
+          ..createAnswer = (() => const HailedQueued('k1'));
+        final ProviderContainer c = hailedContainer(gateway, reader: FakeLocationReader());
+        await c.read(hailedControllerProvider.notifier).start();
+        expect(c.read(hailedControllerProvider).phase, HailedPhase.queued);
+
+        await reset(c, expired);
+        gateway.emit('k1', HailedDone(hailedRide()));
+        await pumpEventQueue();
+
+        expect(c.read(hailedControllerProvider).phase, HailedPhase.idle);
+        expect(c.read(hailedControllerProvider).ride, isNull);
+      });
+    }
   });
 }

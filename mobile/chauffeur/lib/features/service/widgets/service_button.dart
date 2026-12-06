@@ -24,6 +24,8 @@ class ServiceButton extends StatelessWidget {
     this.kind = ServiceButtonKind.primary,
     this.icon,
     this.busy = false,
+    this.keyGesture = false,
+    this.caption,
   }) : assert(label != '');
 
   final String label;
@@ -36,6 +38,15 @@ class ServiceButton extends StatelessWidget {
   /// Action en cours : le bouton est inactif et un anneau précède le libellé.
   final bool busy;
 
+  /// Geste clé (« Course hélée », ADR 0058) : 96 dp au lieu de 72 dp.
+  final bool keyGesture;
+
+  /// Sous-titre sous le libellé (« Démarrer la course »).
+  final String? caption;
+
+  /// Hauteur d'un geste clé (charte, gabarit « course »).
+  static const double keyGestureHeight = 96;
+
   @override
   Widget build(BuildContext context) {
     final bool disabled = onPressed == null;
@@ -46,7 +57,9 @@ class ServiceButton extends StatelessWidget {
         ? (FidjuColors.yellow, FidjuColors.black)
         : (FidjuColors.white, FidjuColors.black);
     final TextStyle textStyle = FidjuTypography.of(context).labelLarge!.copyWith(color: foreground);
-    final double minHeight = primary
+    final double minHeight = keyGesture
+        ? keyGestureHeight
+        : primary
         ? FidjuMetrics.buttonHeight(context)
         : FidjuMetrics.touchTarget(context);
     final Color? border = disabled
@@ -93,10 +106,24 @@ class ServiceButton extends StatelessWidget {
             ),
             const SizedBox(width: FidjuSpacing.sm),
           ] else if (icon != null) ...<Widget>[
-            ExcludeSemantics(child: Icon(icon, size: 24)),
+            ExcludeSemantics(child: Icon(icon, size: keyGesture ? 36 : 24)),
             const SizedBox(width: FidjuSpacing.sm),
           ],
-          Flexible(child: Text(label, textAlign: TextAlign.center, style: textStyle)),
+          Flexible(
+            child: caption == null
+                ? Text(label, textAlign: TextAlign.center, style: textStyle)
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(label, textAlign: TextAlign.center, style: textStyle),
+                      Text(
+                        caption!,
+                        textAlign: TextAlign.center,
+                        style: FidjuTypography.of(context).bodyMedium!.copyWith(color: foreground),
+                      ),
+                    ],
+                  ),
+          ),
         ],
       ),
     );

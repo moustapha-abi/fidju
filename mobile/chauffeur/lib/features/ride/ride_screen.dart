@@ -39,9 +39,18 @@ import 'widgets/ride_scaffold.dart';
 /// « Paiement Wave refusé » (`FAILED`), « Paiement Wave abandonné » (`CANCELLED`,
 /// `EXPIRED`) ou « Paiement Wave non reçu » (échéance du cœur atteinte). Le délai d'attente n'est ni écrit ni affiché : il vient du cœur.
 class RideScreen extends ConsumerStatefulWidget {
-  const RideScreen({super.key, required this.rideId, this.onAvailable});
+  const RideScreen({
+    super.key,
+    required this.rideId,
+    this.alreadyOpen = false,
+    this.onAvailable,
+  });
 
   final String rideId;
+
+  /// Vrai quand le parcours est déjà ouvert sur cette course (`RideController.begin`,
+  /// course hélée rendue par le cœur) : l'écran ne la relit pas à son ouverture.
+  final bool alreadyOpen;
 
   /// Appelé par « Je suis disponible » après l'encaissement ; sans appelant, l'écran
   /// revient seulement à « Course terminée ».
@@ -97,6 +106,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
 
   /// Hors de la construction : un provider ne se modifie pas pendant `build`.
   void _open() {
+    if (widget.alreadyOpen) return;
     scheduleMicrotask(() {
       if (mounted) unawaited(ref.read(rideControllerProvider.notifier).open(widget.rideId));
     });
