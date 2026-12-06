@@ -188,16 +188,22 @@ Widget _odometer(
                 )
               : Text(l10n.serviceCloseOdometerTitle, style: text.headlineLarge),
         ),
-        SizedBox(height: hasError ? 2 : FidjuSpacing.xs),
-        _OdometerStartLine(
-          text: reference == null
-              ? l10n.closeOdometerStartUnknown
-              : state.referenceIsLastReading
-              ? l10n.closeOdometerLast(formatKmWithUnit(reference))
-              : l10n.closeOdometerStart(formatKmWithUnit(reference)),
-          compact: hasError,
-        ),
-        SizedBox(height: hasError ? FidjuSpacing.sm : FidjuSpacing.md),
+        // Avec le message d'erreur, le rappel du relevé de référence est masqué : le
+        // message donne déjà la même valeur, et sa place sert au pavé (sans défilement).
+        if (hasError)
+          const SizedBox(height: FidjuSpacing.sm)
+        else ...<Widget>[
+          const SizedBox(height: FidjuSpacing.xs),
+          _OdometerStartLine(
+            text: reference == null
+                ? l10n.closeOdometerStartUnknown
+                : state.referenceIsLastReading
+                ? l10n.closeOdometerLast(formatKmWithUnit(reference))
+                : l10n.closeOdometerStart(formatKmWithUnit(reference)),
+            compact: false,
+          ),
+          const SizedBox(height: FidjuSpacing.md),
+        ],
         OdometerDisplay(km: state.odometerKm, hasError: hasError, compact: hasError),
         if (hasError) ...<Widget>[
           const SizedBox(height: 6),

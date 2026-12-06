@@ -106,7 +106,8 @@ void main() {
       await validate(tester, '12400');
 
       expect(find.text(fr.closeFailureOdometerInvalidLast('12\u00a0500\u00a0km')), findsOneWidget);
-      expect(find.text(fr.closeOdometerLast('12\u00a0500\u00a0km')), findsOneWidget);
+      // Le message porte la borne : le rappel de l'en-tête est masqué pour le pavé.
+      expect(find.text(fr.closeOdometerLast('12\u00a0500\u00a0km')), findsNothing);
     });
 
     testWidgets('« Revenir au service » ramène à « Disponible »', (tester) async {
@@ -732,7 +733,8 @@ void main() {
         reason: 'l’issue suit la règle',
       );
       expect(tester.widget<Text>(message).style?.fontSize, greaterThanOrEqualTo(13));
-      expect(find.text(fr.closeOdometerStart('12\u00a0486\u00a0km')), findsOneWidget);
+      // Le message donne la valeur de référence : le rappel sous le titre est masqué.
+      expect(find.text(fr.closeOdometerStart('12\u00a0486\u00a0km')), findsNothing);
       expect(find.textContaining('Dernier relevé'), findsNothing);
       expect(tester.getSize(find.byKey(const ValueKey<String>('touche-5'))).height, greaterThanOrEqualTo(56));
       final ScrollableState scroller = tester.state<ScrollableState>(
