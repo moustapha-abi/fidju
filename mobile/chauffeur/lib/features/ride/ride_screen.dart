@@ -407,9 +407,9 @@ class _AmountTiles extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          if (amountTile != null) amountTile,
+          ?amountTile,
           if (amountTile != null && paymentTile != null) const SizedBox(height: FidjuSpacing.md),
-          if (paymentTile != null) paymentTile,
+          ?paymentTile,
         ],
       );
     }
