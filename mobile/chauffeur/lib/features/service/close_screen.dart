@@ -191,7 +191,7 @@ Widget _odometer(
         // Avec le message d'erreur, le rappel du relevé de référence est masqué : le
         // message donne déjà la même valeur, et sa place sert au pavé (sans défilement).
         if (hasError)
-          const SizedBox(height: FidjuSpacing.sm)
+          const SizedBox(height: FidjuSpacing.xs)
         else ...<Widget>[
           const SizedBox(height: FidjuSpacing.xs),
           _OdometerStartLine(
@@ -206,10 +206,10 @@ Widget _odometer(
         ],
         OdometerDisplay(km: state.odometerKm, hasError: hasError, compact: hasError),
         if (hasError) ...<Widget>[
-          const SizedBox(height: 6),
+          const SizedBox(height: FidjuSpacing.xs),
           _OdometerError(message: closeFailureText(l10n, state)),
         ],
-        SizedBox(height: hasError ? 6 : FidjuSpacing.lg),
+        SizedBox(height: hasError ? FidjuSpacing.xs : FidjuSpacing.lg),
         // Avec le message d'erreur, les touches passent à 56 dp : le pavé et les deux
         // boutons tiennent sans défiler sur un écran de 800 dp (charte, pavé de relevé).
         OdometerKeypad(onDigit: controller.typeDigit, onErase: controller.eraseDigit, compact: hasError),
