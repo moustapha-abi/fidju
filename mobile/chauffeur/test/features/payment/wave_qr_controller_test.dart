@@ -504,7 +504,6 @@ void main() {
       expect(state().phase, WaveQrPhase.paid);
     });
   });
-  });
 
   group('encaissement espèces sorti de la file : la relecture tranche', () {
     Future<FakeCashGateway> openCashQueued() async {
