@@ -29,6 +29,13 @@ class QueueController extends Notifier<QueueState> {
   /// Résultat définitif connu, par clé d'idempotence.
   final Map<String, QueueLineStatus> _final = <String, QueueLineStatus>{};
 
+  /// Résultats reçus pour une action pas encore vue dans la liste (le premier instantané
+  /// peut arriver après le résultat). Rapprochés des actions du compte courant dès
+  /// qu'elles apparaissent ; mémoire bornée à [_maxEarly] entrées, les plus anciennes
+  /// d'abord écartées.
+  final Map<String, QueueLineStatus> _early = <String, QueueLineStatus>{};
+  static const int _maxEarly = 64;
+
   /// Clés encore gardées dans la file à la dernière lecture.
   Set<String> _present = <String>{};
 
@@ -51,6 +58,7 @@ class QueueController extends Notifier<QueueState> {
     _cancel();
     _known.clear();
     _final.clear();
+    _early.clear();
     _present = <String>{};
     state = const QueueState();
     final QueueGateway gateway = ref.read(queueGatewayProvider);
@@ -68,6 +76,8 @@ class QueueController extends Notifier<QueueState> {
     for (final OutboxPendingAction action in actions) {
       if (!_known.any((OutboxPendingAction k) => k.idempotencyKey == action.idempotencyKey)) {
         _known.add(action);
+        final QueueLineStatus? early = _early.remove(action.idempotencyKey);
+        if (early != null) _final[action.idempotencyKey] = early;
       }
     }
     _publish(loaded: true);
@@ -78,13 +88,28 @@ class QueueController extends Notifier<QueueState> {
     if (_record(outcome)) _publish();
   }
 
-  /// Retient le résultat d'une action vue par l'écran ; faux pour une autre action.
+  /// Retient le résultat d'une action vue par l'écran ; faux pour une action pas encore
+  /// vue (son résultat est gardé en attente de la liste, voir [_early]).
   bool _record(OutboxOutcome outcome) {
     final String key = outcome.idempotencyKey;
-    if (!_known.any((OutboxPendingAction k) => k.idempotencyKey == key)) return false;
-    _final[key] = outcome.result is Sent ? QueueLineStatus.sent : QueueLineStatus.refused;
+    final QueueLineStatus status = outcome.result is Sent ? QueueLineStatus.sent : QueueLineStatus.refused;
+    if (!_known.any((OutboxPendingAction k) => k.idempotencyKey == key)) {
+      _early.remove(key);
+      _early[key] = status;
+      while (_early.length > _maxEarly) {
+        _early.remove(_early.keys.first);
+      }
+      return false;
+    }
+    _final[key] = status;
     return true;
   }
+
+  /// Une action sortie de la file sans résultat connu (purgée à l'âge maximal, ou
+  /// résultat pas encore arrivé) ne s'affiche pas : elle n'est ni « Envoyée » ni
+  /// « Refusée ». Si son résultat arrive ensuite, la ligne réapparaît avec ce résultat.
+  bool _shown(OutboxPendingAction a) =>
+      _present.contains(a.idempotencyKey) || _final.containsKey(a.idempotencyKey);
 
   void _publish({bool? loaded, bool? retrying, QueueNotice? notice}) {
     state = state.copyWith(
@@ -92,7 +117,7 @@ class QueueController extends Notifier<QueueState> {
       retrying: retrying,
       notice: notice,
       lines: <QueueLine>[
-        for (final OutboxPendingAction action in _known)
+        for (final OutboxPendingAction action in _known.where(_shown))
           QueueLine.fromAction(
             action,
             status: _final[action.idempotencyKey] ?? QueueLineStatus.waiting,
@@ -117,10 +142,7 @@ class QueueController extends Notifier<QueueState> {
     outcomes.forEach(_record);
     // Une action sortie de la file sans résultat (âge maximal dépassé) n'est pas
     // « envoyée » : elle ne figure plus dans la liste.
-    _known.removeWhere(
-      (OutboxPendingAction a) =>
-          !_present.contains(a.idempotencyKey) && !_final.containsKey(a.idempotencyKey),
-    );
+    _known.removeWhere((OutboxPendingAction a) => !_shown(a));
     bool online;
     try {
       online = await ref.read(networkStatusProvider).isOnline;
