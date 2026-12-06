@@ -52,17 +52,21 @@ class OutboxRepository {
 
   /// Comme [pendingActions], relu à chaque changement de la file (premier envoi
   /// de la liste aussitôt à l'abonnement).
-  Stream<List<OutboxPendingAction>> watchPendingActions() async* {
-    await for (final List<OutboxEntry> entries in _store.watchNotIsolated()) {
-      final String? userId = await _users.currentUserId();
-      yield userId == null
-          ? <OutboxPendingAction>[]
-          : entries
-                .where((OutboxEntry e) => e.userId == userId)
-                .map(OutboxPendingAction.fromEntry)
-                .toList();
-    }
-  }
+  ///
+  /// Pas de générateur `async*` ici : son `await for` ne s'interrompt qu'au
+  /// prochain élément de la file, si bien que l'abandon de l'abonnement (écran
+  /// fermé) ne se terminait jamais quand la file ne changeait plus. `asyncMap`
+  /// abandonne aussitôt l'abonnement à la base.
+  Stream<List<OutboxPendingAction>> watchPendingActions() =>
+      _store.watchNotIsolated().asyncMap((List<OutboxEntry> entries) async {
+        final String? userId = await _users.currentUserId();
+        return userId == null
+            ? <OutboxPendingAction>[]
+            : entries
+                  .where((OutboxEntry e) => e.userId == userId)
+                  .map(OutboxPendingAction.fromEntry)
+                  .toList();
+      });
 
   /// Clé d'idempotence de la plus ancienne action en attente de [operation]
   /// (même méthode et même chemin) pour l'utilisateur courant, `null` s'il n'y
