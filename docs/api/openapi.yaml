@@ -569,6 +569,10 @@ tags:
       - Aucune donnée du compte Wave du passager (numéro, nom, solde) n'est saisie ni conservée, et
         aucune référence de transaction n'est demandée (`Payment.providerReference` à `null` ;
         aucune référence saisie, ADR 0082, décision 3, réponse F).
+      - Remboursement (L1-PAY-03 ; ADR 0081, question 9) : sans référence de transaction, aucune
+        opération n'est identifiable chez Wave ; un paiement déclaré par le QR fixe n'est
+        remboursé qu'en `mode: MANUAL`, hors plateforme. `mode: PROVIDER` est refusé
+        (`422 REFUND_PROVIDER_NOT_SUPPORTED`, `createRefund`).
       - Remise de caisse (ADR 0012 ; ADR 0081, décision 4) : la course déclarée n'est pas payée en
         espèces ; elle n'entre ni dans `CashHandover.expectedAmountXof`, ni dans
         `cashRideCount`, ni dans `listCashHandoverPayments`. Son montant entre dans
@@ -5314,7 +5318,16 @@ paths:
         - `mode: PROVIDER` : remboursement par l'API marchande, pour un paiement Wave, si
           l'adaptateur Wave le permet (à confirmer avec la documentation Wave, action L0-H3 ; sinon
           `422 REFUND_PROVIDER_NOT_SUPPORTED`). Le remboursement est `PENDING` jusqu'au retour du
-          fournisseur, puis `SUCCEEDED` ou `FAILED`.
+          fournisseur, puis `SUCCEEDED` ou `FAILED`. Jamais pour un paiement déclaré par le QR
+          fixe du marchand (`Payment.channel` à `MERCHANT_QR_DECLARATION`, depuis 3.21.0) : il ne
+          porte aucune référence de transaction (`providerReference` à `null` ; ADR 0082,
+          décision 3, réponse F), si bien qu'aucune opération n'est identifiable chez Wave ; il
+          n'est remboursé qu'en `MANUAL`, hors plateforme (ADR 0081, question 9). `PROVIDER` y est
+          refusé par `422 REFUND_PROVIDER_NOT_SUPPORTED`, quel que soit l'adaptateur Wave. Ce
+          contrôle porte sur le paiement seul : il suit le refus `409 REFUND_NOT_ALLOWED`
+          (paiement pas `SUCCEEDED`), précède les contrôles du montant
+          (`422 REFUND_PARTIAL_NOT_ALLOWED`, `422 REFUND_AMOUNT_EXCEEDED`, `409 REFUND_PENDING`) et
+          ne crée aucune réservation.
         - `mode: MANUAL` : remboursement fait hors de la plateforme (espèces rendues, transfert),
           tracé par `manualDetails`, obligatoire (`422 REFUND_DETAILS_REQUIRED`). Il est
           `SUCCEEDED` dès sa saisie.
@@ -6226,7 +6239,7 @@ components:
         | `REFUND_AMOUNT_EXCEEDED` | 422 | Montant au-delà de ce qui reste après les remboursements réussis |
         | `REFUND_PENDING` | 409 | Un remboursement en attente du fournisseur réserve déjà le montant ; nouvelle demande possible s'il échoue |
         | `REFUND_PARTIAL_NOT_ALLOWED` | 422 | Remboursement partiel non ouvert : seul le remboursement total est accepté tant que le product owner n'a pas tranché (L1-PAY-03) |
-        | `REFUND_PROVIDER_NOT_SUPPORTED` | 422 | Remboursement par le fournisseur indisponible pour ce paiement |
+        | `REFUND_PROVIDER_NOT_SUPPORTED` | 422 | Remboursement par le fournisseur indisponible pour ce paiement (adaptateur sans remboursement, ou paiement déclaré par le QR fixe du marchand, sans référence de transaction : `MANUAL` seul, depuis 3.21.0) |
         | `REFUND_DETAILS_REQUIRED` | 422 | Remboursement manuel sans description de l'opération |
         | `RATING_ALREADY_SUBMITTED` | 409 | Note déjà donnée |
         | `PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT` | 409 | Installation push rattachée à un autre compte, avec un autre jeton que celui reçu : installation inchangée (`registerPushDevice`) |
@@ -9658,7 +9671,7 @@ components:
                 $ref: '#/components/schemas/UnpaidRide'
     RefundMode:
       type: string
-      description: '`PROVIDER` : par l''API marchande du fournisseur (Wave, si elle le permet) ; `MANUAL` : opération faite hors de la plateforme et tracée.'
+      description: '`PROVIDER` : par l''API marchande du fournisseur (Wave, si elle le permet), jamais pour un paiement déclaré par le QR fixe du marchand (`Payment.channel` à `MERCHANT_QR_DECLARATION`, sans référence de transaction : `422 REFUND_PROVIDER_NOT_SUPPORTED`, depuis 3.21.0) ; `MANUAL` : opération faite hors de la plateforme et tracée, seul mode accepté pour une telle déclaration (ADR 0081, question 9).'
       enum: [PROVIDER, MANUAL]
     RefundStatus:
       type: string
