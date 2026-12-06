@@ -1,3 +1,4 @@
+import 'dart:async' show TimeoutException;
 import 'dart:convert';
 import 'dart:io' show SocketException;
 
@@ -96,19 +97,52 @@ void main() {
       await expectLater(refresher.refresh('r'), throwsA(isA<TokenRefreshRejected>()));
     });
 
-    test('5xx, autre erreur ou réponse illisible : panne passagère, pas un refus', () async {
-      for (final http.Response response in <http.Response>[
-        http.Response('', 503),
-        _json(400, <String, Object?>{'error': 'invalid_request'}),
-        http.Response('pas du json', 200),
-        _json(200, <String, Object?>{'access_token': 'a'}),
+    test('refus définitif pour chaque réponse 4xx lisible, erreurs de configuration comprises', () async {
+      for (final (String, http.Response) c in <(String, http.Response)>[
+        ('400 unauthorized_client', _json(400, <String, Object?>{'error': 'unauthorized_client'})),
+        ('401 invalid_client', _json(401, <String, Object?>{'error': 'invalid_client'})),
+        ('400 invalid_request', _json(400, <String, Object?>{'error': 'invalid_request'})),
+        ('403', _json(403, <String, Object?>{'error': 'access_denied'})),
+        ('404', _json(404, <String, Object?>{'error': 'not_found'})),
       ]) {
         final PublicClientTokenRefresher refresher = PublicClientTokenRefresher(
           config: _config(),
-          httpClient: MockClient((http.Request request) async => response),
+          httpClient: MockClient((http.Request request) async => c.$2),
         );
-        await expectLater(refresher.refresh('r'), throwsA(isA<TokenRefreshUnavailable>()));
+        await expectLater(refresher.refresh('r'), throwsA(isA<TokenRefreshRejected>()), reason: c.$1);
       }
+    });
+
+    test('5xx, 408, 429, corps illisible ou 200 incomplet : panne passagère, pas un refus', () async {
+      for (final (String, http.Response) c in <(String, http.Response)>[
+        ('503 vide', http.Response('', 503)),
+        ('500 JSON', _json(500, <String, Object?>{'error': 'server_error'})),
+        ('403 JSON sans error', _json(403, <String, Object?>{'message': 'blocked by firewall'})),
+        ('401 JSON sans error', _json(401, <String, Object?>{'status': 'unauthorized'})),
+        ('403 error non texte', _json(403, <String, Object?>{'error': 42})),
+        ('429', _json(429, <String, Object?>{'error': 'too_many_requests'})),
+        ('429 vide', http.Response('', 429)),
+        ('408', http.Response('', 408)),
+        ('400 corps illisible', http.Response('<html>passerelle</html>', 400)),
+        ('401 corps vide', http.Response('', 401)),
+        ('302 redirection', http.Response('', 302)),
+        ('200 corps illisible', http.Response('pas du json', 200)),
+        ('200 incomplet', _json(200, <String, Object?>{'access_token': 'a'})),
+      ]) {
+        final PublicClientTokenRefresher refresher = PublicClientTokenRefresher(
+          config: _config(),
+          httpClient: MockClient((http.Request request) async => c.$2),
+        );
+        await expectLater(refresher.refresh('r'), throwsA(isA<TokenRefreshUnavailable>()), reason: c.$1);
+      }
+    });
+
+    test('délai dépassé : NetworkUnavailable, pas un refus', () async {
+      final PublicClientTokenRefresher refresher = PublicClientTokenRefresher(
+        config: _config(),
+        httpClient: MockClient((http.Request request) async => throw TimeoutException('trop long')),
+      );
+      await expectLater(refresher.refresh('r'), throwsA(isA<NetworkUnavailable>()));
     });
 
     test('réseau coupé : NetworkUnavailable, sans reprendre le texte de l’exception', () async {

@@ -10,7 +10,9 @@ import '../api/api_problem.dart';
 import 'session_tokens.dart';
 
 /// Le serveur d'identité refuse définitivement le jeton de renouvellement
-/// (`invalid_grant` : expiré, révoqué, session fermée). La session est finie.
+/// (`invalid_grant` : expiré, révoqué, session fermée) ou la requête elle-même
+/// (autre réponse 4xx au format d'erreur OAuth : `invalid_client`, `unauthorized_client`, erreur de
+/// configuration durable). La session est finie.
 ///
 /// Toute autre exception levée par un [TokenRefresher] (réseau, serveur) est
 /// une panne passagère : la session est conservée.
@@ -21,7 +23,7 @@ class TokenRefreshRejected implements Exception {
   String toString() => 'TokenRefreshRejected';
 }
 
-/// Panne passagère du point de jeton (réponse 5xx ou illisible).
+/// Panne passagère du point de jeton (réponse 5xx, 408, 429 ou illisible).
 class TokenRefreshUnavailable implements Exception {
   const TokenRefreshUnavailable();
 
@@ -203,7 +205,18 @@ class PublicClientTokenRefresher implements TokenRefresher {
       }
       throw const TokenRefreshUnavailable();
     }
-    if (response.statusCode == 400 && body is Map<String, Object?> && body['error'] == 'invalid_grant') {
+    // Refus : une réponse 4xx au format d'erreur OAuth (objet JSON avec un champ `error`
+    // texte, RFC 6749 §5.2) est une décision du serveur
+    // d'identité, pas une panne : `invalid_grant` (jeton expiré ou révoqué),
+    // mais aussi `invalid_client`, `unauthorized_client` ou toute autre erreur de
+    // configuration, qui ne disparaissent pas en réessayant. La session est
+    // terminée, sans retenter. 408 et 429 sont transitoires : panne passagère.
+    // Pannes passagères : 5xx, 408, 429, réponse illisible (corps non JSON, vide,
+    // JSON sans champ `error` : pare-feu, proxy ; ou 200 incomplet), redirection (portail captif, proxy).
+    final int status = response.statusCode;
+    if (status >= 400 && status < 500 && status != 408 && status != 429 &&
+        body is Map<String, Object?> &&
+        body['error'] is String) {
       throw const TokenRefreshRejected();
     }
     throw const TokenRefreshUnavailable();
