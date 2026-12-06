@@ -75,10 +75,16 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
     // Hors réseau (bandeau affiché) : « Actualiser » est inactif, le bandeau donne la
     // raison ; au retour du réseau, il redevient actif et la course est relue. Sans
     // source de réseau, il reste actif.
-    final Widget refresh = RideButton(
-      label: l10n.rideRefresh,
-      onPressed: state.offline && controller.watchesNetwork ? null : controller.refresh,
-    );
+    final VoidCallback? onRefresh = state.offline && controller.watchesNetwork ? null : controller.refresh;
+    final Widget refresh = RideButton(label: l10n.rideRefresh, onPressed: onRefresh);
+    // États où l'encaissement ne peut plus aboutir depuis l'écran, ou attend le réseau :
+    // « Je suis disponible » est le geste principal (aucun appel, le cœur tient le
+    // chauffeur pour disponible dès que la course est terminée), « Actualiser » passe
+    // dessous en bouton secondaire.
+    final List<Widget> availableThenRefresh = <Widget>[
+      RideButton(label: l10n.cashAvailable, onPressed: widget.onAvailable),
+      RideButton(label: l10n.rideRefresh, onPressed: onRefresh, secondary: true),
+    ];
     final int? amount = state.shownAmountXof;
     final String? amountText = amount == null ? null : l10n.offerAmountValue(formatXof(amount));
     final Widget pill = Align(
@@ -163,7 +169,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               ),
             ],
           ),
-          actions: <Widget>[refresh],
+          // L'encaissement reste en file avec sa clé : aucun nouvel envoi.
+          actions: availableThenRefresh,
         );
       case CashPhase.uncertain:
         return scaffold(
@@ -203,7 +210,12 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               ),
             ],
           ),
-          actions: <Widget>[refresh],
+          // Remise de caisse déjà validée, course introuvable ou non attribuée : rien
+          // à refaire depuis l'écran, le chauffeur peut reprendre la route.
+          actions: switch (state.failure) {
+            CashFailure.handoverValidated || CashFailure.notFound => availableThenRefresh,
+            _ => <Widget>[refresh],
+          },
         );
       case CashPhase.expired:
         return scaffold(

@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 ///
 /// Un geste clé ([keyGesture], « Terminer la course ») fait 96 dp (charte).
 ///
+/// Un bouton secondaire ([secondary]) est à contour blanc sur le panneau noir, 64 dp,
+/// placé sous le geste principal (charte : « Un geste principal par écran »).
+///
 /// Inactif, il est grisé et cerclé, l'état ne repose pas sur la couleur seule.
 /// En cours d'envoi ([busy]) il est inactif et un anneau précède le libellé.
 class RideButton extends StatelessWidget {
@@ -16,7 +19,9 @@ class RideButton extends StatelessWidget {
     this.icon,
     this.busy = false,
     this.keyGesture = false,
-  }) : assert(label != '');
+    this.secondary = false,
+  }) : assert(label != ''),
+       assert(!(secondary && keyGesture));
 
   final String label;
 
@@ -30,22 +35,36 @@ class RideButton extends StatelessWidget {
   /// Geste clé de la course : 96 dp au lieu de 72 dp.
   final bool keyGesture;
 
+  /// Bouton secondaire : contour blanc, fond du panneau, 64 dp.
+  final bool secondary;
+
+  /// Hauteur d'un bouton secondaire (charte, gabarit « course »).
+  static const double secondaryHeight = 64;
+
   /// Hauteur d'un geste clé (charte, gabarit « course »).
   static const double keyGestureHeight = 96;
 
   @override
   Widget build(BuildContext context) {
     final bool disabled = onPressed == null;
-    final (Color background, Color foreground) = disabled
-        ? (FidjuColors.gray200, FidjuColors.gray600)
-        : (FidjuColors.yellow, FidjuColors.black);
+    final (Color background, Color foreground) = switch ((secondary, disabled)) {
+      // Charte : inactif sur fond sombre, fond `#262626`, texte `#A9ACA3`, contour `#3A3A3A`.
+      (true, true) => (const Color(0xFF262626), const Color(0xFFA9ACA3)),
+      (true, false) => (FidjuColors.black, FidjuColors.white),
+      (false, true) => (FidjuColors.gray200, FidjuColors.gray600),
+      (false, false) => (FidjuColors.yellow, FidjuColors.black),
+    };
     final TextStyle textStyle = FidjuTypography.of(context).labelLarge!.copyWith(color: foreground);
     return TextButton(
       onPressed: onPressed,
       style: ButtonStyle(
         minimumSize: WidgetStatePropertyAll(Size(
             double.infinity,
-            keyGesture ? keyGestureHeight : FidjuMetrics.buttonHeight(context),
+            keyGesture
+                ? keyGestureHeight
+                : secondary
+                ? secondaryHeight
+                : FidjuMetrics.buttonHeight(context),
           )),
         padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: FidjuSpacing.xl, vertical: FidjuSpacing.md),
@@ -54,7 +73,11 @@ class RideButton extends StatelessWidget {
         foregroundColor: WidgetStatePropertyAll(foreground),
         textStyle: WidgetStatePropertyAll(textStyle),
         side: WidgetStatePropertyAll(
-          disabled ? const BorderSide(color: FidjuColors.gray600, width: 2) : BorderSide.none,
+          secondary
+              ? BorderSide(color: disabled ? const Color(0xFF3A3A3A) : FidjuColors.white, width: 2)
+              : disabled
+              ? const BorderSide(color: FidjuColors.gray600, width: 2)
+              : BorderSide.none,
         ),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.button)),

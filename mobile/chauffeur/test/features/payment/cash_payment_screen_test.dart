@@ -129,10 +129,13 @@ void main() {
       expect(find.text(xof(500)), findsOneWidget);
       expect(find.text(fr.cashPaidTitle), findsNothing);
       expect(find.text(fr.rideStatusPaid), findsNothing);
-      expect(find.text(fr.cashAvailable), findsNothing);
-      // Hors réseau : « Actualiser » est inactif, le bandeau donne la raison.
+      // Hors réseau : « Je suis disponible » reste actif, « Actualiser » est inactif
+      // (le bandeau donne la raison) et passe en secondaire sous le geste principal.
+      expect(button(fr.cashAvailable), findsOneWidget);
+      expect(tester.widget<RideButton>(button(fr.cashAvailable)).onPressed, isNotNull);
       expect(button(fr.rideRefresh), findsOneWidget);
       expect(tester.widget<RideButton>(button(fr.rideRefresh)).onPressed, isNull);
+      expect(tester.widget<RideButton>(button(fr.rideRefresh)).secondary, isTrue);
       expect(find.textContaining('Confirmer'), findsNothing);
       expect(cash.recorded, hasLength(1));
     });
@@ -323,6 +326,100 @@ void main() {
     });
   });
 
+  group('« Je suis disponible » quand l’encaissement ne peut plus aboutir ou attend le réseau', () {
+    /// « Je suis disponible » : principal (72 dp, actif, au-dessus), « Actualiser » :
+    /// secondaire (64 dp, dessous) ; un appui rend la main une fois, sans nouvel envoi.
+    Future<void> expectAvailableFirst(
+      WidgetTester tester,
+      FakeCashGateway cash,
+      int Function() available, {
+      required bool refreshEnabled,
+    }) async {
+      final RideButton primary = tester.widget<RideButton>(button(fr.cashAvailable));
+      expect(primary.onPressed, isNotNull);
+      expect(primary.secondary, isFalse);
+      expectVisibleWithoutScrolling(tester, button(fr.cashAvailable));
+      expect(tester.getSize(button(fr.cashAvailable)).height, 72);
+
+      final RideButton refresh = tester.widget<RideButton>(button(fr.rideRefresh));
+      expect(refresh.secondary, isTrue);
+      expect(refresh.onPressed == null, !refreshEnabled);
+      expect(tester.getSize(button(fr.rideRefresh)).height, 64);
+      expect(
+        tester.getTopLeft(button(fr.rideRefresh)).dy,
+        greaterThan(tester.getBottomLeft(button(fr.cashAvailable)).dy),
+      );
+
+      final int sent = cash.recorded.length;
+      await tester.tap(button(fr.cashAvailable));
+      await tester.pump();
+      expect(available(), 1);
+      expect(cash.recorded, hasLength(sent));
+    }
+
+    testWidgets('remise de caisse déjà validée', (tester) async {
+      int available = 0;
+      final FakeCashGateway cash = FakeCashGateway()
+        ..answer = (String _, int _) => const CashRefused(CashFailure.handoverValidated);
+      await pumpCash(tester, cash, onAvailable: () => available++);
+      await confirm(tester, 500);
+
+      await expectAvailableFirst(tester, cash, () => available, refreshEnabled: true);
+    });
+
+    testWidgets('course introuvable ou non attribuée', (tester) async {
+      int available = 0;
+      final FakeCashGateway cash = FakeCashGateway()
+        ..answer = (String _, int _) => const CashRefused(CashFailure.notFound);
+      await pumpCash(tester, cash, onAvailable: () => available++);
+      await confirm(tester, 500);
+
+      expect(find.text(fr.cashNotCollectableTitle), findsOneWidget);
+      await expectAvailableFirst(tester, cash, () => available, refreshEnabled: true);
+    });
+
+    testWidgets('encaissement en file, réseau présent : « Actualiser » actif', (tester) async {
+      int available = 0;
+      final FakeCashGateway cash = queuedGateway();
+      await pumpCash(tester, cash, onAvailable: () => available++);
+      await confirm(tester, 500);
+
+      expect(find.text(fr.cashQueuedNotPaid), findsOneWidget);
+      await expectAvailableFirst(tester, cash, () => available, refreshEnabled: true);
+    });
+
+    testWidgets('encaissement en file, hors réseau : « Actualiser » inactif', (tester) async {
+      int available = 0;
+      final FakeCashGateway cash = queuedGateway();
+      await pumpCash(
+        tester,
+        cash,
+        network: FakeNetworkStatus()..online = false,
+        onAvailable: () => available++,
+      );
+      await confirm(tester, 500);
+
+      await expectAvailableFirst(tester, cash, () => available, refreshEnabled: false);
+    });
+
+    testWidgets('les autres refus gardent « Actualiser » en principal, sans « Je suis disponible »', (tester) async {
+      for (final CashFailure failure in <CashFailure>[
+        CashFailure.forbidden,
+        CashFailure.sessionRequired,
+        CashFailure.amountChanged,
+        CashFailure.refused,
+      ]) {
+        final FakeCashGateway cash = FakeCashGateway()
+          ..answer = (String _, int _) => CashRefused(failure);
+        await pumpCash(tester, cash);
+        await confirm(tester, 500);
+
+        expect(button(fr.cashAvailable), findsNothing, reason: '$failure');
+        expect(tester.widget<RideButton>(button(fr.rideRefresh)).secondary, isFalse, reason: '$failure');
+      }
+    });
+  });
+
   group('course non encaissable', () {
     testWidgets('montant dû non servi : aucun geste d’encaissement, « Actualiser »', (tester) async {
       final FakeCashGateway cash = FakeCashGateway();
@@ -347,7 +444,8 @@ void main() {
       await pumpCash(tester, queuedGateway(), textScale: 1.3);
       await confirm(tester, 500);
 
-      expectVisibleWithoutScrolling(tester, button(fr.rideRefresh));
+      expectVisibleWithoutScrolling(tester, button(fr.cashAvailable));
+      expectVisibleWithoutScrolling(tester, button(fr.rideRefresh), minHeight: 64);
       expect(tester.takeException(), isNull);
     });
 
