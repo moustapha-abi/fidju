@@ -332,6 +332,7 @@ window.I18N = {
     'd.part.titre': 'Part payée par Wave',
     'd.part.sous': 'Montant dû : {m}. Le passager paie cette part par Wave, puis le solde en espèces.',
     'd.part.ph': 'Touchez le montant',
+    'd.part.unite': 'FCFA',
     'd.part.solde': 'Solde en espèces',
     'd.part.vide': 'Touchez le montant que le passager paie par Wave.',
     'd.part.haut': 'La part Wave doit être inférieure au montant dû ({m}).',
@@ -350,6 +351,12 @@ window.I18N = {
     'd.rec.waveDeclVal1': '1 course',
     'd.rec.waveDeclVal2': '1 course, en deux parts',
     'd.rec.horsRemise': 'Hors remise',
+
+    /* Back-office : tiroir d'une course payée en deux parts (ADR 0081, décision 2) */
+    'bo.course.payeeDeux': 'Wave déclaré {w} + espèces {e} · total {t}',
+    'bo.course.surDus': ' sur {du} dus, motif enregistré',
+    'bo.course.modeDeux': 'Wave + espèces',
+    'bo.course.recuDeux': 'Reçu à deux parts : présentation à décider (question 7).',
 
     /* Alerte du chauffeur (L1-SAF-01) */
     'd.al.titre': 'Déclencher une alerte\u00a0?',

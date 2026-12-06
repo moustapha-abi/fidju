@@ -492,7 +492,7 @@
     var corps = '<h1 class="chf-h1">' + c.t('d.part.titre') + '</h1>' +
       '<p class="chf-sous">' + c.t('d.part.sous', { m: ui.fcfa(du) }) + '</p>' +
       '<div class="chf-km' + (d.partErreur ? ' err' : '') + '" role="status" aria-label="' + c.t('d.part.titre') + '">' +
-        (val ? '<b>' + nb(n) + '</b><span>FCFA</span>' : '<span class="ph">' + c.t('d.part.ph') + '</span>') + '</div>' +
+        (val ? '<b>' + nb(n) + '</b><span>' + c.t('d.part.unite') + '</span>' : '<span class="ph">' + c.t('d.part.ph') + '</span>') + '</div>' +
       err +
       '<div class="chf-solde' + (solde ? ' ok' : '') + '"><span>' + c.t('d.part.solde') + '</span><b>' + (solde ? ui.fcfa(du - n) : '—') + '</b></div>' +
       clavier(c, 'part');
