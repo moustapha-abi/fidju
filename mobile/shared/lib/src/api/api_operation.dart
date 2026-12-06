@@ -137,6 +137,14 @@ class ApiOperation {
     path: '/api/v1/tracking/reporting-config',
   );
 
+  /// Lot de positions envoyé par le téléphone du tricycle (L1-TRK-01). Porte
+  /// `Idempotency-Key` ; `shiftId` est obligatoire sous l'identité du chauffeur.
+  static const ApiOperation submitPositions = ApiOperation(
+    operationId: 'submitPositions',
+    method: 'POST',
+    path: '/api/v1/tracking/positions',
+  );
+
   /// Fermeture du service du chauffeur (L1-DRV-01) : relevé de fin, remise de
   /// caisse créée par le cœur, récapitulatif en réponse. Porte `Idempotency-Key`.
   /// Le chemin a un paramètre : à la mise en file, passer le chemin réel
@@ -204,6 +212,7 @@ class ApiOperation {
     openShift,
     getCurrentShift,
     getTabletReportingConfig,
+    submitPositions,
     closeShift,
     getShiftSummary,
     getCurrentDispatchOffer,

@@ -7,6 +7,7 @@ import 'app.dart';
 import 'features/auth/auth_providers.dart';
 import 'features/auth/configuration_error_app.dart';
 import 'features/auth/driver_auth_config.dart';
+import 'features/tracking/tracking_providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -33,7 +34,9 @@ Future<void> main() async {
           (Ref ref) => ref.watch(chauffeurUserScopeListeners),
         ),
       ],
-      child: const ChauffeurApp(),
+      // Suivi des positions pendant le service (L1-TRK-01) : sans paramètres fournis par
+      // l'app (mission 6), il reste à l'arrêt.
+      child: const TrackingHost(child: ChauffeurApp()),
     ),
   );
 }
