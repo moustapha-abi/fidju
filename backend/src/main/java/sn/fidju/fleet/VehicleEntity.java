@@ -120,6 +120,11 @@ class VehicleEntity implements Persistable<UUID> {
         return !plateNumber.equalsIgnoreCase(otherPlate);
     }
 
+    /** Date de création du véhicule, aussi celle de son relevé initial : aucun relevé ni entretien ne la précède. */
+    Instant createdAt() {
+        return createdAt;
+    }
+
     Vehicle toView(UUID tabletId) {
         return new Vehicle(id, plateNumber, fleetNumber, model, seatCapacity, odometerKm, status, tabletId, createdAt);
     }

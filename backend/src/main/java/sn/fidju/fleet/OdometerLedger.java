@@ -1,5 +1,6 @@
 package sn.fidju.fleet;
 
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
@@ -10,8 +11,10 @@ import org.springframework.stereotype.Component;
  *
  * <p><b>Dernier relevé valide.</b> Le plus récent relevé {@code VALID} du véhicule, dans l'ordre de l'historique (heure
  * de relevé, puis identifiant). {@code vehicles.odometer_km} ({@code Vehicle.odometerKm}) en porte toujours la valeur,
- * recalculée après chaque écriture ({@link #refreshVehicleOdometer}) ; un véhicule sans relevé garde le kilométrage saisi
- * à sa création. Le kilométrage d'un nouveau relevé ne peut pas lui être inférieur ({@code 422 ODOMETER_INVALID}).
+ * recalculée après chaque écriture ({@link #refreshVehicleOdometer}). Le kilométrage saisi à la création d'un véhicule
+ * en est le premier relevé ({@link FleetService#createVehicle}, source {@code MANUAL}). Le kilométrage d'un nouveau relevé ne peut pas lui être inférieur ({@code 422
+ * ODOMETER_INVALID}), ni sa date précéder la création du véhicule ({@code 422
+ * ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION}).
  *
  * <p>Chaque appelant tient le verrou du véhicule ({@code SELECT ... FOR UPDATE}) jusqu'à la fin de sa transaction : les
  * relevés d'un même véhicule s'écrivent l'un après l'autre.
@@ -38,6 +41,18 @@ class OdometerLedger {
             throw new FleetException(
                     FleetErrorCode.ODOMETER_INVALID,
                     "Le kilométrage saisi est inférieur au dernier relevé valide du véhicule.");
+        }
+    }
+
+    /**
+     * Relevé ou entretien daté avant la création du véhicule (donc avant son relevé initial) : {@code 422
+     * ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION}. Une date égale à celle de la création est acceptée.
+     */
+    static void requireNotBeforeCreation(VehicleEntity vehicle, Instant date) {
+        if (date.isBefore(vehicle.createdAt())) {
+            throw new FleetException(
+                    FleetErrorCode.ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION,
+                    "La date du relevé est antérieure à l'enregistrement du véhicule dans FIDJU.");
         }
     }
 

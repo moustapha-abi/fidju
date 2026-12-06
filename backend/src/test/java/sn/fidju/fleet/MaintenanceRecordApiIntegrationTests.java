@@ -20,6 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -42,7 +43,10 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -77,6 +81,12 @@ class MaintenanceRecordApiIntegrationTests {
     private static final String PROBLEMS = "https://fidju.sn/problems/";
     private static final String UUID_V7 = "[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}";
 
+    /**
+     * Heure de création des véhicules du test, avant les dates d'entretien et de relevé des scénarios : le relevé initial
+     * est daté de la création, et rien ne peut le précéder (issue #123).
+     */
+    private static final Instant CREATION = Instant.parse("2026-11-01T08:00:00Z");
+
     private static final Set<String> ALL_ROLES =
             Set.of("PASSENGER", "DRIVER", "OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN", "TABLET");
     private static final Set<String> RECORD_ROLES = Set.of("FLEET_MANAGER", "ADMIN");
@@ -90,8 +100,12 @@ class MaintenanceRecordApiIntegrationTests {
     @Autowired
     private DataSource dataSource;
 
+    @Autowired
+    private MaintenancePlanApiIntegrationTests.SettableClock clock;
+
     @BeforeEach
     void emptyTablesBefore() {
+        clock.set(CREATION);
         deleteAll();
         TestTablets.ensureRoleTablet(jdbc);
     }
@@ -327,6 +341,31 @@ class MaintenanceRecordApiIntegrationTests {
         expectProblem(as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_100, "Pneus"))),
                 422, "ODOMETER_INVALID");
         assertThat(recordCount()).isEqualTo(2);
+    }
+
+    /**
+     * Décision du 6 décembre 2026 : un entretien daté avant la création du véhicule est refusé en 422
+     * {@code ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION}, sans aucune écriture (ni entretien, ni relevé, ni changement du kilométrage) ; daté de
+     * l'heure exacte de la création ou après, il est accepté.
+     */
+    @Test
+    void aMaintenanceDatedBeforeTheVehicleCreationIsRefusedAndOneDatedAtOrAfterIsAccepted() throws Exception {
+        String vehicle = createVehicle("ZG-001", 1_000);
+        Integer readingsBefore = jdbc.queryForObject("SELECT count(*) FROM fidju.odometer_readings", Integer.class);
+
+        expectProblem(as("FLEET_MANAGER", postJson(recordJsonAt(vehicle, "2026-11-01T07:59:59.999Z", 1_100))),
+                422, "ODOMETER_RECORDED_BEFORE_VEHICLE_CREATION")
+                .andExpect(jsonPath("$.detail").value(
+                        "La date du relevé est antérieure à l'enregistrement du véhicule dans FIDJU."));
+        assertThat(recordCount()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.odometer_readings", Integer.class))
+                .isEqualTo(readingsBefore);
+        as("FLEET_MANAGER", get(VEHICLES + "/" + vehicle)).andExpect(jsonPath("$.odometerKm").value(1_000));
+
+        // Exactement à l'heure de création : accepté.
+        record(vehicle, null, "2026-11-01T08:00:00Z", 1_100);
+        assertThat(recordCount()).isEqualTo(1);
+        as("FLEET_MANAGER", get(VEHICLES + "/" + vehicle)).andExpect(jsonPath("$.odometerKm").value(1_100));
     }
 
     /**
@@ -617,6 +656,11 @@ class MaintenanceRecordApiIntegrationTests {
                 + ",\"description\":\"" + description + "\"}";
     }
 
+    private static String recordJsonAt(String vehicleId, String performedAt, long odometerKm) {
+        return "{\"vehicleId\":\"" + vehicleId + "\",\"performedAt\":\"" + performedAt + "\",\"odometerKm\":"
+                + odometerKm + ",\"description\":\"Vidange\"}";
+    }
+
     private String record(String vehicleId, String planId, String performedAt, long odometerKm) throws Exception {
         String body = "{\"vehicleId\":\"" + vehicleId + "\""
                 + (planId == null ? "" : ",\"maintenancePlanId\":\"" + planId + "\"")
@@ -702,5 +746,16 @@ class MaintenanceRecordApiIntegrationTests {
         actions.andExpect(status().isForbidden())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    /** Horloge réglable du test : prioritaire sur celle du cœur dans ce contexte. */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class ClockConfiguration {
+
+        @Bean
+        @Primary
+        MaintenancePlanApiIntegrationTests.SettableClock maintenanceRecordTestClock() {
+            return new MaintenancePlanApiIntegrationTests.SettableClock();
+        }
     }
 }

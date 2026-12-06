@@ -23,7 +23,7 @@ import sn.fidju.shared.CallingTablet;
  *   <li>{@code lastOdometerKm} : rendu au seul rôle {@code DRIVER}, absent avec le rôle {@code TABLET}. C'est le
  *       kilométrage du dernier relevé {@code VALID} du véhicule ({@link OdometerReadingService#lastValidReadingKm},
  *       la valeur qu'{@code openShift} compare au relevé saisi, {@code ODOMETER_INVALID}) ; {@code null} sans véhicule
- *       ou sans aucun relevé valide (le kilométrage de départ saisi à la création n'est pas un relevé). Ni date, ni
+ *       ou sans aucun relevé valide (depuis le relevé initial écrit à la création du véhicule, tout véhicule en a un). Ni date, ni
  *       auteur, ni origine du relevé.
  * </ul>
  */
