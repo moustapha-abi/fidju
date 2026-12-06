@@ -331,7 +331,9 @@
   };
 
   /* Course hélée : démarrée en un geste au statut EN_COURSE, départ à la position actuelle, prix du tarif unique
-     (ADR 0007, L1-RID-03) ; la destination est facultative et sans effet sur le prix. */
+     (ADR 0007, L1-RID-03). La destination est requise avant « Terminer la course » (option A, décision du product owner
+     titulaire du 6 décembre 2026, PR #541) : sans destination, le cœur refuse la fin (422 DROPOFF_REQUIRED), l'écran
+     l'affiche et propose « Ajouter la destination ». La destination reste sans effet sur le prix. */
   function carteHelee() {
     return carteChf({ vue: vueChf(560, 688, 1.0, 307), trajets: [{ p: 'helee', ep: 6 }], depart: { p: [560, 640] }, tricycles: [{ x: 560, y: 760, n: '02', grand: true }] }, 307);
   }
@@ -340,9 +342,13 @@
     var bloc = '<div class="bloc-course"><small>' + c.t('p.depart') + '</small><b>' + c.t('d.helee.depart') + '</b>' +
       (destTxt ? '<small class="esp">' + c.t('p.arrivee') + '</small><b>' + destTxt + '</b>' : '') +
       '<span>' + c.t('d.helee.prixFixe', { m: ui.fcfa(500) }) + '</span></div>';
-    var corps = ligneStatut(c, 'd.st.encourseHelee', 'jaune') +
-      '<p class="msg msg-ok sombre">' + ic('valide', 22) + '<span>' + c.t(c.online ? 'd.helee.demarree' : 'd.helee.demarreeHl', { h: '10:12' }) + '</span></p>' + bloc +
-      '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="terminer" data-go="paiement">' + ic('drapeau', 30) + c.t('d.ec.terminer') + '</button>' +
+    /* Refus du cœur : le message remplace la ligne « démarrée » pour que le geste reste visible sans défiler */
+    var refus = d.heleeRequise && !destTxt;
+    var msg = refus
+      ? '<p class="msg msg-hl sombre">' + ic('info', 22) + '<span>' + c.t('d.helee.requise') + '</span></p>'
+      : '<p class="msg msg-ok sombre">' + ic('valide', 22) + '<span>' + c.t(c.online ? 'd.helee.demarree' : 'd.helee.demarreeHl', { h: '10:12' }) + '</span></p>';
+    var corps = ligneStatut(c, 'd.st.encourseHelee', 'jaune') + msg + bloc +
+      '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="terminerHelee" data-go="paiement">' + ic('drapeau', 30) + c.t('d.ec.terminer') + '</button>' +
       (destTxt ? '' : '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="helee-dest">' + ic('plus', 24) + c.t('d.helee.ajouterDest') + '</button>') +
       '<button type="button" class="btn btn-d tab-btn2" data-go="c-alerte">' + ic('alerte', 26) + c.t('d.ec.alerte') + '</button>';
     return ecranCourse(c, d, { carte: carteHelee(), corps: corps });
@@ -350,7 +356,7 @@
 
   E.c_helee_dest = function (c, d) {
     var choix = ['marche', 'gare', 'hopital'].map(function (k) {
-      return '<li><button type="button" class="ctl" data-act="heleeDest" data-v="' + k + '" data-go="helee">' + ic(k, 24) + c.t('p.rep.' + k) + '</button></li>';
+      return '<li><button type="button" class="ctl" data-act="heleeDest" data-v="' + k + '" data-go="helee-fin">' + ic(k, 24) + c.t('p.rep.' + k) + '</button></li>';
     }).join('');
     var corps = ligneStatut(c, 'd.st.encourseHelee', 'jaune') +
       '<div class="chf-dest-tete"><h1>' + c.t('d.helee.destTitre') + '</h1><p>' + c.t('d.helee.destSous') + '</p></div>' +
