@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.19.4
+  version: 3.20.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -1035,6 +1035,22 @@ paths:
       tags: [fleet]
       operationId: createVehicle
       summary: Enregistrer un véhicule
+      description: |
+        Enregistre un véhicule, sans tablette associée.
+
+        **Relevé initial** (depuis 3.20.0, décision du product owner titulaire du 6 décembre 2026,
+        issue #123, option A) : le kilométrage de départ saisi (`VehicleCreate.odometerKm`, 0 compris)
+        devient le premier relevé valide du véhicule, écrit avec le véhicule : origine `MANUAL`,
+        statut `VALID`, auteur le compte qui crée le véhicule (`FLEET_MANAGER` ou `ADMIN`), heure du
+        relevé égale à `Vehicle.createdAt`, sans note. Il figure dans `listOdometerReadings` et sert de
+        dernier relevé valide dès la première prise de service (`openShift`, `ODOMETER_INVALID`) ; il
+        se corrige comme tout relevé (`correctOdometerReading`). Une création refusée n'écrit aucun
+        relevé. Les véhicules enregistrés avant 3.20.0 sans relevé valide reçoivent ce relevé par
+        reprise, sans auteur (`recordedBy` à `null`), daté de leur création.
+
+        **Auteur identifié** : le relevé initial étant signé, l'appelant doit être un compte
+        identifié, dont le sujet du jeton (`sub`) est un identifiant de compte (UUID), avec le rôle
+        `FLEET_MANAGER` ou `ADMIN`. Sinon : `403 FORBIDDEN`, rien n'est écrit.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1353,7 +1369,10 @@ paths:
       summary: Historique des relevés de kilométrage d'un véhicule
       description: |
         Relevés pris à chaque prise et fin de service (`openShift`, `closeShift`), à chaque entretien
-        réalisé, à la main par le gestionnaire et par correction (`correctOdometerReading`). Les
+        réalisé, à la main par le gestionnaire et par correction (`correctOdometerReading`). Le
+        relevé initial écrit à la création du véhicule (`createVehicle`, origine `MANUAL`, daté de la
+        création, depuis 3.20.0) y figure ; pour un véhicule enregistré avant 3.20.0 sans relevé
+        valide, ce relevé a été repris sans auteur (`recordedBy` à `null`). Les
         relevés invalidés par une correction restent dans l'historique (`status: INVALIDATED`, avec
         le motif et le relevé de remplacement). Tri par date de relevé décroissante.
       x-roles: [FLEET_MANAGER, ADMIN]
@@ -1388,6 +1407,12 @@ paths:
         élevé, ne se rattrape pas par un relevé ordinaire : il se corrige par
         `correctOdometerReading`. Met à jour `Vehicle.odometerKm` et réévalue les échéances
         d'entretien du véhicule. Action journalisée.
+
+        **Date du relevé** (depuis 3.20.0, décision du product owner titulaire du 6 décembre 2026) :
+        un relevé dont l'heure (`recordedAt`, ou l'heure de réception à défaut) est antérieure à la
+        création du véhicule (`Vehicle.createdAt`, heure de son relevé initial) est refusé, rien
+        n'est écrit : `422 ODOMETER_INVALID`, message « La date du relevé est antérieure à
+        l'enregistrement du véhicule dans FIDJU. ». Une heure égale à la création est acceptée.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1438,7 +1463,11 @@ paths:
           `correctsReadingId`), à la même heure de relevé et rattaché au même service ou entretien.
           La nouvelle valeur doit rester comprise entre le relevé valide qui précède et le relevé
           valide qui suit le relevé visé (`422 ODOMETER_INVALID`). Plusieurs relevés erronés
-          successifs se corrigent du plus ancien au plus récent.
+          successifs se corrigent du plus ancien au plus récent. Le remplacement reprend l'heure du
+          relevé visé : aucune règle de date ne s'ajoute (la date antérieure à la création du
+          véhicule, refusée par `recordOdometerReading` et `recordMaintenance` depuis 3.20.0, ne
+          peut pas se présenter ici). Le relevé initial (`createVehicle`) se corrige comme les
+          autres.
         - **Effets** : `Vehicle.odometerKm` prend la valeur du dernier relevé valide. Un relevé de
           prise ou de fin de service corrigé met à jour `startOdometerKm` ou `endOdometerKm` du
           service, y compris d'un service encore ouvert ; un relevé d'entretien corrigé met à jour
@@ -1667,6 +1696,12 @@ paths:
         `MAINTENANCE_DUE` du plan passe `RESOLVED`. Plan inactif, terminé ou d'un autre véhicule :
         `409 MAINTENANCE_PLAN_NOT_APPLICABLE`. Le statut du véhicule ne change pas : le
         gestionnaire le repasse `ACTIVE` par `updateVehicle`. Action journalisée.
+
+        **Date de réalisation** (depuis 3.20.0, décision du product owner titulaire du 6 décembre
+        2026) : un entretien dont `performedAt` est antérieur à la création du véhicule
+        (`Vehicle.createdAt`, heure de son relevé initial) est refusé, rien n'est écrit :
+        `422 ODOMETER_INVALID`, message « La date du relevé est antérieure à l'enregistrement du
+        véhicule dans FIDJU. ». Une date égale à la création est acceptée.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -2796,7 +2831,11 @@ paths:
         **Dernier relevé kilométrique** (`lastOdometerKm`, depuis 3.8.0, ADR 0060 décision 2) :
         rendu au seul rôle `DRIVER`, **absent** avec le rôle `TABLET`. Valeur du dernier relevé
         valide du véhicule de la tablette au moment de la réponse (même définition que pour
-        `ODOMETER_INVALID` dans `openShift`). L'app la relit avant la saisie du kilométrage de
+        `ODOMETER_INVALID` dans `openShift`) ; `null` si la tablette n'est associée à aucun véhicule
+        ou si le véhicule n'a aucun relevé valide. Depuis 3.20.0, tout véhicule a un relevé valide
+        dès sa création (relevé initial, `createVehicle`) : la valeur rendue est donc celle que
+        `openShift` compare au kilométrage saisi, y compris avant la première prise de service.
+        L'app la relit avant la saisie du kilométrage de
         début et de fin de service, pour rappeler le dernier relevé et avertir quand le relevé saisi
         le dépasse de plus de 300 km. Seul le kilométrage est rendu : ni la date, ni l'auteur, ni
         l'origine du relevé.
@@ -3156,9 +3195,9 @@ paths:
         automatique), cadences et heures d'ouverture rappelées par `PositionBatchResult`. Aucune
         configuration serveur ne sert de valeur par défaut ni de repli : les propriétés
         `fidju.tracking.max-batch-size` et `fidju.tracking.silent-tablet-threshold-seconds`,
-        transitoires en 3.18.0, n'existent plus. `getTabletReportingConfig` n'est pas encore servie
-        par le cœur (écart décrit dans `backend/README.md`) : la tablette ne peut pas encore y lire
-        les cadences ni la taille maximale.
+        transitoires en 3.18.0, n'existent plus. `getTabletReportingConfig` est servie par le cœur
+        depuis la PR #533 : la tablette y lit les cadences, les heures d'ouverture et la taille
+        maximale saisies, relues à chaque appel, absentes tant que rien n'est saisi.
 
         **Mise en service** (recommandation de l'architecte, question ouverte 71, non décidée) :
         aucune course réelle tant que les paramètres n'ont pas été saisis et qu'une tablette n'a pas
@@ -5935,7 +5974,7 @@ components:
         | `MAINTENANCE_PLAN_NOT_APPLICABLE` | 409 | Plan d'entretien inactif, terminé ou d'un autre véhicule |
         | `SHIFT_ALREADY_OPEN` | 409 | Le chauffeur a déjà un service ouvert |
         | `NO_OPEN_SHIFT` | 409 | Action qui exige un service ouvert |
-        | `ODOMETER_INVALID` | 422 | Kilométrage inférieur au dernier relevé valide, ou valeur corrigée hors de l'intervalle des relevés valides voisins |
+        | `ODOMETER_INVALID` | 422 | Kilométrage inférieur au dernier relevé valide, valeur corrigée hors de l'intervalle des relevés valides voisins, ou relevé saisi (`recordOdometerReading`) ou entretien (`recordMaintenance`) daté avant la création du véhicule (depuis 3.20.0, message « La date du relevé est antérieure à l'enregistrement du véhicule dans FIDJU. ») |
         | `ODOMETER_READING_ALREADY_INVALIDATED` | 409 | Relevé de kilométrage déjà invalidé par une correction |
         | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
         | `PASSENGER_RIDE_ALREADY_OPEN` | 409 | Le passager a déjà une course ouverte (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE`, course terminée pas encore payée comprise) : nouvelle commande refusée, aucune course créée (`createPassengerRide`, ADR 0069). Distinct de `IDEMPOTENCY_REQUEST_IN_PROGRESS` |
@@ -6491,7 +6530,7 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Dernier kilométrage connu (relevé en début ou fin de service).
+          description: Dernier kilométrage connu, valeur du dernier relevé valide (`listOdometerReadings`) ; à la création, kilométrage de départ, enregistré comme relevé initial (depuis 3.20.0).
         status:
           $ref: '#/components/schemas/VehicleStatus'
         tabletId:
@@ -6656,7 +6695,7 @@ components:
                 $ref: '#/components/schemas/Tablet'
     OdometerReadingSource:
       type: string
-      description: '`SHIFT_START` et `SHIFT_END` : relevés de prise et de fin de service ; `MAINTENANCE` : relevé d''un entretien réalisé ; `MANUAL` : saisie du gestionnaire ; `CORRECTION` : relevé de remplacement créé par `correctOdometerReading`.'
+      description: '`SHIFT_START` et `SHIFT_END` : relevés de prise et de fin de service ; `MAINTENANCE` : relevé d''un entretien réalisé ; `MANUAL` : saisie du back-office (`recordOdometerReading`, par le gestionnaire de flotte ou l''administrateur) et relevé initial écrit à la création du véhicule (`createVehicle`, signé par le compte créateur, `FLEET_MANAGER` ou `ADMIN`, depuis 3.20.0), y compris le relevé initial repris sans auteur (`recordedBy` à `null`) pour un véhicule enregistré avant 3.20.0 ; `CORRECTION` : relevé de remplacement créé par `correctOdometerReading`.'
       enum: [SHIFT_START, SHIFT_END, MAINTENANCE, MANUAL, CORRECTION]
     OdometerReadingStatus:
       type: string
@@ -6765,7 +6804,7 @@ components:
         recordedAt:
           type: string
           format: date-time
-          description: Heure du relevé ; par défaut, l'heure de réception.
+          description: Heure du relevé ; par défaut, l'heure de réception. Pas antérieure à la création du véhicule (`422 ODOMETER_INVALID`, depuis 3.20.0).
     OdometerReadingPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -6961,6 +7000,7 @@ components:
         performedAt:
           type: string
           format: date-time
+          description: Date de réalisation. Pas antérieure à la création du véhicule (`422 ODOMETER_INVALID`, depuis 3.20.0).
         odometerKm:
           type: integer
           format: int64
@@ -7731,7 +7771,10 @@ components:
             Dernier relevé valide du véhicule de la tablette (le plus récent relevé non invalidé par
             `correctOdometerReading`), en kilomètres, au moment de la réponse (depuis 3.8.0,
             ADR 0060). Rendu au seul rôle `DRIVER` ; absent avec le rôle `TABLET`. `null` si la
-            tablette n'est associée à aucun véhicule ou si le véhicule n'a aucun relevé valide. Sert
+            tablette n'est associée à aucun véhicule ou si le véhicule n'a aucun relevé valide ;
+            depuis 3.20.0, tout véhicule a un relevé valide dès sa création (relevé initial,
+            `createVehicle`), et la valeur est celle à laquelle `openShift` compare le kilométrage
+            saisi (`ODOMETER_INVALID`). Sert
             au rappel du dernier relevé et à l'avertissement au-delà de 300 km d'écart, contrôle de
             l'app seule : le cœur ne refuse pas un relevé élevé et ne reçoit aucune confirmation
             (le refus d'un relevé inférieur, `ODOMETER_INVALID`, ne change pas).
