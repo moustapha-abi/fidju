@@ -79,6 +79,9 @@ import sn.fidju.fleet.TabletDirectory;
  *   <li>{@code /api/v1/tracking/positions/**} : en plus, le rôle {@code DRIVER}, vérifié par le filtre de la même façon
  *       ({@code TABLET}, prévu par le contrat, n'est pas encore réalisé : l'envoi hors service viendra avec la suite de
  *       L1-TRK-01) ;
+ *   <li>{@code /api/v1/tracking/reporting-config} ({@code getTabletReportingConfig}, tag {@code tracking}, L1-TRK-01) :
+ *       en plus, l'un des rôles {@code DRIVER} ou {@code TABLET}, vérifié par le filtre de la même façon (tout autre
+ *       rôle refusé) ;
  *   <li>{@code /api/v1/tracking/vehicles/**} (vue « Flotte en direct ») : en plus, l'un des rôles {@code OPERATOR},
  *       {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/alerts/**} (alertes) : en plus, quelle que soit la méthode, l'un des rôles {@code OPERATOR},
@@ -156,8 +159,8 @@ import sn.fidju.fleet.TabletDirectory;
  *
  * <p><strong>Refus par défaut de {@code TABLET}</strong> (ADR 0040, point 5 ; C11) : la règle générale de
  * {@code /api/**} ne l'admet pas. Seules {@code submitPositions} et {@code getTabletReportingConfig} peuvent l'admettre,
- * par une règle explicite ; aujourd'hui aucune ne l'admet ({@code submitPositions} n'est réalisée que pour
- * {@code DRIVER}, {@code getTabletReportingConfig} n'est pas réalisée). Une route ajoutée plus tard le refuse donc
+ * par une règle explicite ; aujourd'hui seule {@code getTabletReportingConfig} l'admet ({@code submitPositions} n'est
+ * réalisée que pour {@code DRIVER}). Une route ajoutée plus tard le refuse donc
  * d'elle-même ; l'ajouter à une autre route demande une nouvelle décision.
  *
  * <p>Sans état : aucune session HTTP, CSRF désactivé (l'API n'accepte que des jetons Bearer, jamais de cookie).
@@ -247,6 +250,12 @@ class SecurityConfiguration {
      * {@code 403 FORBIDDEN} jusqu'à la suite de L1-TRK-01, après les contrôles d'entrée.
      */
     static final String[] POSITION_SUBMIT_ROLES = {Role.DRIVER.name()};
+
+    /** Configuration de la tablette ({@code getTabletReportingConfig}, tag {@code tracking}, L1-TRK-01). */
+    static final String[] TABLET_REPORTING_CONFIG_PATHS = {"/api/v1/tracking/reporting-config"};
+
+    /** {@code x-roles} de {@code getTabletReportingConfig} : avec {@code submitPositions}, seule route qui admette {@code TABLET}. */
+    static final String[] TABLET_REPORTING_CONFIG_ROLES = {Role.DRIVER.name(), Role.TABLET.name()};
 
     /**
      * Vue « Flotte en direct » (tag {@code tracking}, L1-TRK-01, partie 2a) : {@code listLatestVehiclePositions}
@@ -531,6 +540,9 @@ class SecurityConfiguration {
                         // Positions : refus au filtre, avant toute lecture du corps, pour tout rôle sauf DRIVER (même
                         // principe que C57) ; TABLET n'est pas encore réalisé.
                         .requestMatchers(POSITION_SUBMIT_PATHS).hasAnyRole(POSITION_SUBMIT_ROLES)
+                        // Configuration de la tablette : DRIVER et TABLET seulement (ADR 0040, point 5), les autres
+                        // rôles refusés au filtre ; les contrôles d'entrée de la tablette ont eu lieu avant.
+                        .requestMatchers(TABLET_REPORTING_CONFIG_PATHS).hasAnyRole(TABLET_REPORTING_CONFIG_ROLES)
                         // Flotte en direct : refus au filtre des rôles hors x-roles (DRIVER, TABLET, PASSENGER), avant
                         // toute lecture des paramètres (même principe que C57).
                         .requestMatchers(VEHICLE_LIVE_STATUS_PATHS).hasAnyRole(VEHICLE_LIVE_STATUS_ROLES)
