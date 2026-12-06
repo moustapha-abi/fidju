@@ -299,11 +299,13 @@ void main() {
       expect(fillOf(tester, button(label)), FidjuColors.yellow);
     });
 
-    testWidgets('abandonné ou expiré : « Paiement Wave abandonné », jamais « refusé »', (tester) async {
-      for (final RidePaymentStatus status in <RidePaymentStatus>[
-        RidePaymentStatus.cancelled,
-        RidePaymentStatus.expired,
-      ]) {
+    for (final RidePaymentStatus status in <RidePaymentStatus>[
+      RidePaymentStatus.cancelled,
+      RidePaymentStatus.expired,
+    ]) {
+      // Un test par valeur : deux ouvertures dans un même test réutiliseraient l'écran
+      // déjà ouvert (même arbre, même course), sans nouvelle lecture.
+      testWidgets('${status.wire} : « Paiement Wave abandonné », jamais « refusé »', (tester) async {
         await pumpRide(
           tester,
           FakeRideGateway(
@@ -311,12 +313,12 @@ void main() {
           ),
           settle: false,
         );
-        expect(find.text(fr.waveAbandonedTitle), findsOneWidget, reason: status.wire);
-        expect(find.text(fr.waveRefusedTitle), findsNothing, reason: status.wire);
-        expect(find.text(fr.waveWaitingTitle), findsNothing, reason: status.wire);
-        expect(find.text(fr.waveCashText), findsOneWidget, reason: status.wire);
-      }
-    });
+        expect(find.text(fr.waveAbandonedTitle), findsOneWidget);
+        expect(find.text(fr.waveRefusedTitle), findsNothing);
+        expect(find.text(fr.waveWaitingTitle), findsNothing);
+        expect(find.text(fr.waveCashText), findsOneWidget);
+      });
+    }
 
     testWidgets('l’attente devient « refusé » quand le cœur le dit', (tester) async {
       final FakeRideGateway gateway = waitingGateway();

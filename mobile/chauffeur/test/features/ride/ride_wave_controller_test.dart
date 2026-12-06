@@ -36,6 +36,15 @@ void main() {
     await tester.pump();
   }
 
+  /// Test sans widget : la relecture et l'échéance sont des minuteurs, arrêtés à la
+  /// fin du test (un minuteur encore armé le ferait échouer).
+  void waveTest(String name, Future<void> Function(WidgetTester tester) body) {
+    testWidgets(name, (WidgetTester tester) async {
+      await body(tester);
+      controller().stopWave();
+    });
+  }
+
   group('étape du paiement Wave (waveStageOf)', () {
     test('en attente : aucun paiement lancé ou paiement en attente, avant l’échéance', () {
       expect(waveStageOf(waveCompleted(deadline: demoDeadline), demoNow), RideWaveStage.waiting);
@@ -138,7 +147,7 @@ void main() {
   });
 
   group('attente du paiement Wave', () {
-    testWidgets('course TERMINEE en mode Wave : « en attente », avec le montant dû du cœur', (tester) async {
+    waveTest('course TERMINEE en mode Wave : « en attente », avec le montant dû du cœur', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
 
       expect(state().phase, RidePhase.completed);
@@ -147,7 +156,7 @@ void main() {
       expect(state().offline, isFalse);
     });
 
-    testWidgets('course TERMINEE en mode espèces : aucune attente Wave ni relecture régulière', (tester) async {
+    waveTest('course TERMINEE en mode espèces : aucune attente Wave ni relecture régulière', (tester) async {
       await openWith(
         tester,
         demoRide(status: RideStatus.completed, revision: 5, paymentMethod: OfferPaymentMethod.cash),
@@ -161,7 +170,7 @@ void main() {
       expect(gateway.loaded, hasLength(loads));
     });
 
-    testWidgets('paiement confirmé par le cœur (PAYEE) : « payée », la relecture régulière s’arrête', (tester) async {
+    waveTest('paiement confirmé par le cœur (PAYEE) : « payée », la relecture régulière s’arrête', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
       expect(state().paidAfterWait, isFalse);
 
@@ -177,7 +186,7 @@ void main() {
       expect(gateway.loaded, hasLength(loads));
     });
 
-    testWidgets('attente puis « Actualiser » : la course PAYEE est lue', (tester) async {
+    waveTest('attente puis « Actualiser » : la course PAYEE est lue', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
 
       gateway.ride = wavePaid();
@@ -187,7 +196,7 @@ void main() {
       expect(state().paidAfterWait, isTrue);
     });
 
-    testWidgets('paiement refusé : l’encaissement en espèces est proposé', (tester) async {
+    waveTest('paiement refusé : l’encaissement en espèces est proposé', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
 
       gateway.ride = waveCompleted(
@@ -201,7 +210,7 @@ void main() {
       expect(state().waveStage, RideWaveStage.refused);
     });
 
-    testWidgets('paiement abandonné puis nouvelle tentative avant l’échéance : retour à l’attente', (tester) async {
+    waveTest('paiement abandonné puis nouvelle tentative avant l’échéance : retour à l’attente', (tester) async {
       await openWith(
         tester,
         waveCompleted(paymentStatus: RidePaymentStatus.cancelled, deadline: demoDeadline, revision: 6),
@@ -218,7 +227,7 @@ void main() {
       expect(state().waveStage, RideWaveStage.waiting);
     });
 
-    testWidgets('délai écoulé (échéance du cœur) : l’encaissement en espèces est proposé sans relecture', (tester) async {
+    waveTest('délai écoulé (échéance du cœur) : l’encaissement en espèces est proposé sans relecture', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
       expect(state().waveStage, RideWaveStage.waiting);
 
@@ -231,7 +240,7 @@ void main() {
       expect(state().ride!.status, RideStatus.completed);
     });
 
-    testWidgets('sans échéance : l’attente dure tant que le cœur ne dit pas refusé ou abandonné', (tester) async {
+    waveTest('sans échéance : l’attente dure tant que le cœur ne dit pas refusé ou abandonné', (tester) async {
       await openWith(tester, waveCompleted());
 
       now = demoNow.add(const Duration(days: 2));
@@ -240,7 +249,7 @@ void main() {
       expect(state().waveStage, RideWaveStage.waiting);
     });
 
-    testWidgets('une lecture plus ancienne (révision inférieure) est ignorée', (tester) async {
+    waveTest('une lecture plus ancienne (révision inférieure) est ignorée', (tester) async {
       await openWith(
         tester,
         waveCompleted(paymentStatus: RidePaymentStatus.failed, deadline: demoDeadline, revision: 6),
@@ -255,7 +264,7 @@ void main() {
   });
 
   group('sans réseau pendant l’attente', () {
-    testWidgets('l’attente reste affichée, seul « Pas de réseau » est indiqué', (tester) async {
+    waveTest('l’attente reste affichée, seul « Pas de réseau » est indiqué', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
 
       gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
@@ -273,7 +282,7 @@ void main() {
       expect(state().waveStage, RideWaveStage.waiting);
     });
 
-    testWidgets('réseau revenu avec le paiement confirmé : « payée »', (tester) async {
+    waveTest('réseau revenu avec le paiement confirmé : « payée »', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
       gateway.loadError = const NetworkUnavailable(NetworkFailure.timeout);
       await tester.pump(interval);
@@ -289,7 +298,7 @@ void main() {
       expect(state().offline, isFalse);
     });
 
-    testWidgets('l’échéance atteinte sans réseau propose quand même l’encaissement en espèces', (tester) async {
+    waveTest('l’échéance atteinte sans réseau propose quand même l’encaissement en espèces', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
       gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
 
@@ -300,7 +309,7 @@ void main() {
       expect(state().offline, isTrue);
     });
 
-    testWidgets('un refus du cœur pendant la relecture ne remplace pas l’écran', (tester) async {
+    waveTest('un refus du cœur pendant la relecture ne remplace pas l’écran', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
 
       gateway.loadError = const ApiProblem(status: 503);
@@ -313,7 +322,7 @@ void main() {
   });
 
   group('relecture régulière', () {
-    testWidgets('une seule lecture à la fois : une lecture lente n’en déclenche pas une seconde', (tester) async {
+    waveTest('une seule lecture à la fois : une lecture lente n’en déclenche pas une seconde', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
       final int loads = gateway.loaded.length;
       gateway.loadGate = Completer<void>();
@@ -327,7 +336,7 @@ void main() {
       expect(gateway.loaded, hasLength(loads + 2));
     });
 
-    testWidgets('ouvrir une autre course arrête la relecture de la précédente', (tester) async {
+    waveTest('ouvrir une autre course arrête la relecture de la précédente', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
 
       gateway.ride = demoRide(status: RideStatus.inProgress, revision: 4);
@@ -342,7 +351,7 @@ void main() {
   });
 
   group('arrêts de la relecture', () {
-    testWidgets('sortie de l’écran de la course : plus aucune relecture, ni bascule à l’échéance', (tester) async {
+    waveTest('sortie de l’écran de la course : plus aucune relecture, ni bascule à l’échéance', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
       await tester.pump(interval);
       final int loads = gateway.loaded.length;
@@ -355,7 +364,7 @@ void main() {
       expect(state().waveStage, RideWaveStage.waiting);
     });
 
-    testWidgets('une nouvelle ouverture de l’écran reprend la relecture', (tester) async {
+    waveTest('une nouvelle ouverture de l’écran reprend la relecture', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
       controller().stopWave();
 
@@ -367,7 +376,7 @@ void main() {
       expect(gateway.loaded, hasLength(loads + 1));
     });
 
-    testWidgets('fin de session ou changement de compte : l’état est vidé et la relecture s’arrête', (tester) async {
+    waveTest('fin de session ou changement de compte : l’état est vidé et la relecture s’arrête', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
       final Provider<ServiceScopeListener> listenerProvider = Provider<ServiceScopeListener>(
         (Ref ref) => ServiceScopeListener(ref),
@@ -389,7 +398,7 @@ void main() {
       expect(gateway.loaded, hasLength(loadsAfter));
     });
 
-    testWidgets('arrière-plan : relecture suspendue ; au retour, la course est relue tout de suite', (tester) async {
+    waveTest('arrière-plan : relecture suspendue ; au retour, la course est relue tout de suite', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
 
       controller().suspendWave();
@@ -409,7 +418,7 @@ void main() {
       expect(state().paidAfterWait, isTrue);
     });
 
-    testWidgets('retour au premier plan sans paiement reçu : la relecture et l’échéance reprennent', (tester) async {
+    waveTest('retour au premier plan sans paiement reçu : la relecture et l’échéance reprennent', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
       controller().suspendWave();
       now = demoDeadline;
@@ -425,7 +434,7 @@ void main() {
     });
 
     for (final int status in <int>[401, 403, 404]) {
-      testWidgets('refus définitif $status : la relecture s’arrête et l’écran reste', (tester) async {
+      waveTest('refus définitif $status : la relecture s’arrête et l’écran reste', (tester) async {
         await openWith(tester, waveCompleted(deadline: demoDeadline));
 
         gateway.loadError = ApiProblem(status: status);
@@ -446,7 +455,7 @@ void main() {
       });
     }
 
-    testWidgets('refus tardif (403) de la course A après l’ouverture de B : la relecture de B continue', (tester) async {
+    waveTest('refus tardif (403) de la course A après l’ouverture de B : la relecture de B continue', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
 
       // La relecture de A part, puis reste en vol.
@@ -476,7 +485,7 @@ void main() {
       expect(state().waveStage, RideWaveStage.notReceived);
     });
 
-    testWidgets('une erreur passagère (503) ne l’arrête pas', (tester) async {
+    waveTest('une erreur passagère (503) ne l’arrête pas', (tester) async {
       await openWith(tester, waveCompleted(deadline: demoDeadline));
 
       gateway.loadError = const ApiProblem(status: 503);
@@ -487,7 +496,7 @@ void main() {
       expect(gateway.loaded, hasLength(loads + 2));
     });
 
-    testWidgets('« refusé » : la relecture continue tant que l’écran est visible', (tester) async {
+    waveTest('« refusé » : la relecture continue tant que l’écran est visible', (tester) async {
       await openWith(
         tester,
         waveCompleted(paymentStatus: RidePaymentStatus.failed, deadline: demoDeadline, revision: 6),
