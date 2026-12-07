@@ -153,15 +153,13 @@ class StompClient {
   /// Crée un client. [timers] et [random] sont remplaçables en test.
   StompClient({
     required this.url,
-    required StompAuth auth,
+    required this._auth,
     required StompConnector connect,
-    StompConfig config = const StompConfig(),
+    this._config = const StompConfig(),
     math.Random? random,
     Timer Function(Duration delay, void Function() callback)? timers,
     bool debug = kDebugMode,
-  }) : _auth = auth,
-       _connector = connect,
-       _config = config,
+  }) : _connector = connect,
        _random = random ?? math.Random(),
        _timers = timers ?? Timer.new {
     // Jamais de jeton en clair : `wss` seulement, `ws` en debug vers un hôte local.
