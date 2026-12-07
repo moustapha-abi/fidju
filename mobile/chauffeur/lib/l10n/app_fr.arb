@@ -1688,7 +1688,11 @@
   },
   "positionNotFoundTitle": "Position introuvable",
   "@positionNotFoundTitle": {
-    "description": "Titre de l’écran « Disponible » quand le téléphone ne trouve pas sa position (délai de lecture dépassé ou lecture impossible). Sert aussi quand l’autorisation de localisation est refusée (choix ouvert : la maquette n’a pas de variante)."
+    "description": "Titre de l’écran « Disponible » quand le téléphone ne trouve pas sa position (délai de lecture dépassé ou lecture impossible)."
+  },
+  "positionDeniedTitle": "Localisation non autorisée",
+  "@positionDeniedTitle": {
+    "description": "Titre de l’écran « Disponible » quand l’autorisation de localisation est refusée à l’application (choix ouvert : la maquette n’a pas de variante)."
   },
   "positionNotFoundText": "Le téléphone ne trouve pas sa position. FIDJU ne voit plus votre tricycle sur la carte.",
   "@positionNotFoundText": {

@@ -85,7 +85,7 @@ class _PositionProblemViewState extends ConsumerState<PositionProblemView> {
         l10n.positionNotFoundHint,
       ),
       PositionProblem.serviceDisabled => (l10n.positionOffTitle, l10n.positionOffText, null),
-      PositionProblem.denied => (l10n.positionNotFoundTitle, l10n.positionDeniedText, null),
+      PositionProblem.denied => (l10n.positionDeniedTitle, l10n.positionDeniedText, null),
     };
     final Widget retry = ServiceButton(
       label: l10n.positionRetry,

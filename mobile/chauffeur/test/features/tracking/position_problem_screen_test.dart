@@ -198,7 +198,7 @@ void main() {
     testWidgets('même gabarit que « Localisation coupée », texte existant du refus', (tester) async {
       await pumpWith(tester, problem: PositionProblem.denied);
 
-      expect(find.text(fr.positionNotFoundTitle), findsOneWidget);
+      expect(find.text('Localisation non autorisée'), findsOneWidget);
       expect(find.text(fr.hailedPositionDenied), findsOneWidget);
       expect(fr.positionDeniedText, fr.hailedPositionDenied);
       expect(tester.widget<ServiceButton>(button(fr.positionOpenAppSettings)).kind, ServiceButtonKind.primary);
