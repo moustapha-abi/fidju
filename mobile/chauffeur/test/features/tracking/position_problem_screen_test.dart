@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/widgets/service_button.dart';
+import 'package:chauffeur/features/service/widgets/service_scaffold.dart';
 import 'package:chauffeur/features/tracking/tracking_providers.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
@@ -236,6 +237,33 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(button(fr.positionRetry), findsOneWidget);
+      });
+    }
+
+    for (final PositionProblem problem in PositionProblem.values) {
+      testWidgets('${problem.name} : aucun indice de défilement à texte normal', (tester) async {
+        await pumpWith(tester, problem: problem);
+
+        expect(find.byKey(const ValueKey<String>('scroll-hint')), findsNothing, reason: 'tout tient');
+      });
+
+      testWidgets('${problem.name} : indice de défilement à 200 %, retiré en bas de la zone', (tester) async {
+        const Key hint = ValueKey<String>('scroll-hint');
+
+        await pumpWith(tester, problem: problem, textScale: 2.0);
+        final ScrollableState body = tester.state<ScrollableState>(
+          find.descendant(of: find.byType(ServiceScaffold), matching: find.byType(Scrollable)).first,
+        );
+        expect(body.position.maxScrollExtent, greaterThan(0), reason: 'le corps déborde à 200 %');
+        expect(find.byKey(hint), findsOneWidget);
+
+        body.position.jumpTo(body.position.maxScrollExtent);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(hint), findsNothing, reason: 'en bas de la zone, l\'indice disparaît');
+        expect(button(fr.positionRetry), findsOneWidget);
+        expect(tester.takeException(), isNull);
       });
     }
   });

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/widgets/service_button.dart';
+import 'package:chauffeur/features/service/widgets/service_scaffold.dart';
 import 'package:chauffeur/features/tracking/tracking_providers.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
@@ -107,5 +108,29 @@ void main() {
     final StreamController<PositionProblem?> problems = await pumpAvailable(tester, textScale: 2.0);
     await announce(tester, problems, PositionProblem.denied);
     await shoot(tester, '06-autorisation-refusee-texte-agrandi');
+  }, skip: !capture);
+
+  testWidgets('capture position introuvable texte agrandi', (tester) async {
+    final StreamController<PositionProblem?> problems = await pumpAvailable(tester, textScale: 2.0);
+    await announce(tester, problems, PositionProblem.notFound);
+    await shoot(tester, '07-position-introuvable-texte-agrandi');
+  }, skip: !capture);
+
+  testWidgets('capture localisation coupee texte agrandi', (tester) async {
+    final StreamController<PositionProblem?> problems = await pumpAvailable(tester, textScale: 2.0);
+    await announce(tester, problems, PositionProblem.serviceDisabled);
+    await shoot(tester, '08-localisation-coupee-texte-agrandi');
+  }, skip: !capture);
+
+  testWidgets('capture autorisation refusee texte agrandi apres defilement', (tester) async {
+    final StreamController<PositionProblem?> problems = await pumpAvailable(tester, textScale: 2.0);
+    await announce(tester, problems, PositionProblem.denied);
+    final ScrollableState body = tester.state<ScrollableState>(
+      find.descendant(of: find.byType(ServiceScaffold), matching: find.byType(Scrollable)).first,
+    );
+    body.position.jumpTo(body.position.maxScrollExtent);
+    await tester.pump();
+    await tester.pump();
+    await shoot(tester, '09-autorisation-refusee-texte-agrandi-defile');
   }, skip: !capture);
 }

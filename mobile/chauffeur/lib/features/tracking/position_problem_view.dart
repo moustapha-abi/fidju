@@ -94,6 +94,8 @@ class _PositionProblemViewState extends ConsumerState<PositionProblemView> {
       onPressed: _retrying ? null : () => unawaited(_retry()),
     );
     return ServiceScaffold(
+      // Texte agrandi : le corps défile au-dessus des boutons, l'indice dit qu'il y a une suite.
+      scrollHint: true,
       vehicleTitle: widget.vehicleTitle,
       vehicleSubtitle: widget.vehicleSubtitle,
       body: ServiceNotice(
