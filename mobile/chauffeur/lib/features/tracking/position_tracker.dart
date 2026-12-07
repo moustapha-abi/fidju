@@ -118,10 +118,11 @@ class PositionTracker {
     if (!_statusChanges.isClosed) _statusChanges.add(value);
   }
 
-  /// « Réessayer la position » : lit la position tout de suite, sans attendre la
-  /// cadence ; la cadence reprend ensuite de ce point. Ne change ni la mesure ni
-  /// l'envoi : c'est un pas ordinaire ([tick]) dont l'attente est levée. Sans effet
-  /// si une lecture est déjà en cours (son résultat arrive de lui-même).
+  /// « Réessayer la position » : une lecture immédiate par appui, seulement pendant un
+  /// service ouvert avec une cadence reçue du cœur ; la cadence reprend ensuite de ce
+  /// point ; aucune autre mesure, aucun autre envoi. C'est un pas ordinaire ([tick])
+  /// dont l'attente est levée. Sans effet si une lecture est déjà en cours (son
+  /// résultat arrive de lui-même).
   Future<void> retryPosition() async {
     if (_measuring) return;
     _lastMeasureAt = null;

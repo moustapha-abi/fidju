@@ -679,6 +679,48 @@ void main() {
       expect(h.tracker.status, TrackingStatus.locationServiceDisabled);
     });
 
+    test('« réessayer » sur un téléphone révoqué ne lit rien', () async {
+      final TrackerHarness h = TrackerHarness(config: const TrackingConfig());
+      h.gateway.fallback = const BatchRetry();
+      h.gateway.configError = const ApiProblem(status: 403, code: 'TABLET_REVOKED');
+      await h.advance(Duration.zero);
+      expect(h.tracker.status, TrackingStatus.tabletRevoked);
+
+      await h.tracker.retryPosition();
+
+      expect(h.location.reads, 0);
+      expect(h.tracker.status, TrackingStatus.tabletRevoked);
+    });
+
+    test('« réessayer » sans cadence reçue (noIntervals) ne lit rien', () async {
+      final TrackerHarness h = TrackerHarness(config: const TrackingConfig());
+      h.gateway.fallback = const BatchRetry();
+      await h.advance(Duration.zero);
+      expect(h.tracker.status, TrackingStatus.noIntervals);
+
+      await h.tracker.retryPosition();
+
+      expect(h.location.reads, 0);
+      expect(h.tracker.status, TrackingStatus.noIntervals);
+    });
+
+    test('« réessayer » en autorisation refusée : au plus une demande au système en tout', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.gateway.fallback = const BatchRetry();
+      h.location
+        ..access = LocationAccess.notGranted
+        ..afterRequest = LocationAccess.notGranted;
+      await h.advance(Duration.zero);
+      expect(h.location.requests, 1);
+
+      await h.tracker.retryPosition();
+      await h.tracker.retryPosition();
+
+      expect(h.location.requests, 1);
+      expect(h.location.reads, 0);
+      expect(h.tracker.status, TrackingStatus.locationDenied);
+    });
+
     test('« réessayer » sans service ouvert ne lit rien', () async {
       final TrackerHarness h = TrackerHarness(input: closedShift);
 

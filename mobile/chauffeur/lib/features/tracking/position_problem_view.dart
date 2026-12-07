@@ -24,8 +24,9 @@ import 'tracking_providers.dart';
 /// l'app.
 ///
 /// Rien ici n'affirme que le service est fermé ni qu'aucune course ne sera proposée
-/// (proposition 31 non tranchée). « Réessayer » ne change ni la mesure ni les cadences :
-/// l'écran revient à « Disponible » dès que le suivi retrouve une position.
+/// (proposition 31 non tranchée). « Réessayer » fait une lecture immédiate par appui,
+/// seulement pendant un service ouvert avec une cadence reçue du cœur ; la cadence reprend
+/// ensuite de ce point, sans autre mesure ni autre envoi. L'écran revient à « Disponible » dès que le suivi retrouve une position.
 class PositionProblemView extends ConsumerStatefulWidget {
   const PositionProblemView({
     super.key,
