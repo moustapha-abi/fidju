@@ -37,3 +37,8 @@ export 'src/session/session_request_runner.dart';
 export 'src/session/session_state.dart';
 export 'src/session/session_tokens.dart';
 export 'src/session/token_store.dart';
+export 'src/stomp/stomp_auth.dart';
+export 'src/stomp/stomp_client.dart';
+export 'src/stomp/stomp_config.dart';
+export 'src/stomp/stomp_frame.dart';
+export 'src/stomp/stomp_transport.dart';

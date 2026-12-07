@@ -1,0 +1,601 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'stomp_auth.dart';
+import 'stomp_config.dart';
+import 'stomp_frame.dart';
+import 'stomp_transport.dart';
+
+/// Phase de la connexion du [StompClient].
+enum StompStatus {
+  /// Jamais démarré.
+  idle,
+
+  /// Jeton ou connexion en cours d'obtention, `CONNECT` envoyé ou attendu.
+  connecting,
+
+  /// `CONNECTED` reçu et les abonnements envoyés.
+  connected,
+
+  /// Connexion perdue ou refusée : nouvelle tentative programmée.
+  waiting,
+
+  /// Arrêté, sans nouvelle tentative (voir [StompClient.stopReason]).
+  stopped,
+}
+
+/// Pourquoi le client ne se reconnecte plus.
+enum StompStopReason {
+  /// [StompClient.stop] a été appelé.
+  requested,
+
+  /// Aucune session ouverte : pas de jeton à présenter.
+  noSession,
+
+  /// Renouvellement du jeton refusé, ou `UNAUTHENTICATED` après renouvellement :
+  /// la session est terminée et l'utilisateur doit se reconnecter.
+  sessionExpired,
+
+  /// `ACCOUNT_DISABLED` : jetons supprimés, aucune reconnexion automatique.
+  accountDisabled,
+
+  /// Refus qu'un nouvel essai ne lève pas (`FORBIDDEN` répété, tablette
+  /// révoquée ou non reconnue) : l'app suit alors par interrogation REST.
+  refused,
+}
+
+/// Enveloppe commune des messages (`docs/api/websocket.md`, section 2).
+class StompEnvelope {
+  /// Crée une enveloppe.
+  const StompEnvelope({
+    required this.type,
+    required this.messageId,
+    required this.sentAt,
+    required this.data,
+  });
+
+  /// Lit un corps JSON. Rend `null` si ce n'est pas une enveloppe valable
+  /// (JSON illisible, `type` ou `messageId` absents).
+  static StompEnvelope? tryParse(String body) {
+    final Object? json;
+    try {
+      json = jsonDecode(body);
+    } on FormatException {
+      return null;
+    }
+    if (json is! Map<String, Object?>) return null;
+    final Object? type = json['type'];
+    final Object? messageId = json['messageId'];
+    if (type is! String || type.isEmpty) return null;
+    if (messageId is! String || messageId.isEmpty) return null;
+    final Object? sentAt = json['sentAt'];
+    return StompEnvelope(
+      type: type,
+      messageId: messageId,
+      sentAt: sentAt is String ? DateTime.tryParse(sentAt) : null,
+      data: json['data'],
+    );
+  }
+
+  /// Type de message ; un client ignore un type qu'il ne connaît pas.
+  final String type;
+
+  /// Identifiant unique, pour écarter un doublon.
+  final String messageId;
+
+  /// Heure d'émission par le serveur (UTC), si elle est lisible.
+  final DateTime? sentAt;
+
+  /// Contenu propre au type.
+  final Object? data;
+}
+
+/// Message reçu sur une destination.
+class StompMessage {
+  /// Crée un message.
+  const StompMessage({required this.destination, required this.envelope});
+
+  /// Destination de l'abonnement.
+  final String destination;
+
+  /// Enveloppe lue dans le corps.
+  final StompEnvelope envelope;
+}
+
+/// Reçoit les messages d'un abonnement.
+typedef StompMessageHandler = void Function(StompMessage message);
+
+/// Abonnement à une destination, rendu par [StompClient.subscribe].
+class StompSubscription {
+  StompSubscription._(this.id, this.destination, this._handler);
+
+  /// Identifiant STOMP de l'abonnement (en-tête `id`).
+  final String id;
+
+  /// Destination suivie.
+  final String destination;
+
+  final StompMessageHandler _handler;
+  bool _active = true;
+
+  /// Faux une fois l'abonnement résilié.
+  bool get isActive => _active;
+}
+
+/// Client STOMP 1.2 minimal : il se connecte, s'abonne, lit les enveloppes et
+/// se reconnecte seul. Il n'envoie jamais de trame `SEND` (les clients ne font
+/// que des `SUBSCRIBE` et `UNSUBSCRIBE`, `docs/api/websocket.md`, section 1).
+///
+/// - `CONNECT` porte le jeton d'accès Keycloak en `Authorization: Bearer`.
+///   Après `CONNECTED`, les abonnements enregistrés sont envoyés, puis l'état
+///   passe à [StompStatus.connected] : c'est le moment de relire par REST
+///   (section 5, étapes 4 et 5).
+/// - Battements de cœur dans les deux sens ; le silence du serveur au-delà de
+///   la tolérance vaut perte de connexion.
+/// - Un `messageId` déjà vu est écarté, toutes destinations confondues.
+/// - Reconnexion à délai croissant, plafonné, avec part aléatoire
+///   ([StompConfig]). Les trames `ERROR` sont traitées selon la section 5,
+///   étape 3 : `TOKEN_EXPIRED` et `UNAUTHENTICATED` (la première fois) par un
+///   renouvellement du jeton puis une reconnexion ; `UNAUTHENTICATED` après un
+///   renouvellement, ou échec du renouvellement : session terminée ;
+///   `ACCOUNT_DISABLED` : compte désactivé, aucune reconnexion ; `FORBIDDEN`
+///   répété, `TABLET_REVOKED` et `TABLET_IDENTITY_REQUIRED` : arrêt, sans
+///   effet sur la session ; tout autre refus (`RATE_LIMITED`, erreur du
+///   serveur) : nouvelle tentative avec le délai croissant.
+///
+/// Le client ne consigne rien : ni jeton, ni contenu de message.
+class StompClient {
+  /// Crée un client. [timers] et [random] sont remplaçables en test.
+  StompClient({
+    required this.url,
+    required StompAuth auth,
+    required StompConnector connect,
+    StompConfig config = const StompConfig(),
+    math.Random? random,
+    Timer Function(Duration delay, void Function() callback)? timers,
+  }) : _auth = auth,
+       _connector = connect,
+       _config = config,
+       _random = random ?? math.Random(),
+       _timers = timers ?? Timer.new;
+
+  /// Adresse du point de connexion (`wss://<hôte>/ws`).
+  final Uri url;
+
+  final StompAuth _auth;
+  final StompConnector _connector;
+  final StompConfig _config;
+  final math.Random _random;
+  final Timer Function(Duration delay, void Function() callback) _timers;
+
+  final StreamController<StompStatus> _statuses = StreamController<StompStatus>.broadcast();
+  final Map<String, StompSubscription> _subscriptions = <String, StompSubscription>{};
+  final LinkedHashSet<String> _seen = LinkedHashSet<String>();
+
+  StompStatus _status = StompStatus.idle;
+  StompStopReason? _stopReason;
+  bool _disposed = false;
+
+  /// Change à chaque tentative et à chaque arrêt : une réponse tardive d'une
+  /// tentative périmée est écartée.
+  int _generation = 0;
+  int _retries = 0;
+  int _refusals = 0;
+  int _nextSubscriptionId = 0;
+
+  /// Le jeton vient d'être renouvelé après un refus : un nouveau
+  /// `UNAUTHENTICATED` veut dire que la session est finie.
+  bool _tokenRenewed = false;
+  StompCredentials? _credentials;
+
+  StompTransport? _transport;
+  StreamSubscription<String>? _incomingSubscription;
+  StompFrameDecoder _decoder = StompFrameDecoder();
+  Timer? _retryTimer;
+  Timer? _connectTimer;
+  Timer? _heartbeatOutTimer;
+  Timer? _heartbeatInTimer;
+  Duration _heartbeatInInterval = Duration.zero;
+
+  /// Phase actuelle.
+  StompStatus get status => _status;
+
+  /// Pourquoi le client est arrêté ; `null` tant qu'il tourne.
+  StompStopReason? get stopReason => _stopReason;
+
+  /// Changements de phase (flux multi-abonnés, sans valeur initiale).
+  Stream<StompStatus> get statuses => _statuses.stream;
+
+  /// Démarre la connexion. Sans effet si elle tourne déjà ; relance un client arrêté.
+  void start() {
+    if (_disposed) return;
+    if (_status == StompStatus.connecting ||
+        _status == StompStatus.connected ||
+        _status == StompStatus.waiting) {
+      return;
+    }
+    _stopReason = null;
+    _retries = 0;
+    _refusals = 0;
+    _tokenRenewed = false;
+    unawaited(_connect());
+  }
+
+  /// Ferme la connexion et ne se reconnecte plus. Les abonnements restent
+  /// enregistrés : un nouveau [start] les renvoie.
+  Future<void> stop() async {
+    if (_status == StompStatus.stopped || _status == StompStatus.idle) {
+      if (_status == StompStatus.idle) _stopReason = StompStopReason.requested;
+      return;
+    }
+    _sendDisconnect();
+    _halt(StompStopReason.requested);
+  }
+
+  /// Libère le client : arrêt, puis plus aucun événement.
+  Future<void> dispose() async {
+    if (_disposed) return;
+    await stop();
+    _disposed = true;
+    await _statuses.close();
+  }
+
+  /// Abonne [handler] à [destination]. L'abonnement part tout de suite si la
+  /// connexion est ouverte, sinon après le prochain `CONNECTED`.
+  StompSubscription subscribe(String destination, StompMessageHandler handler) {
+    final StompSubscription subscription = StompSubscription._(
+      'sub-${_nextSubscriptionId++}',
+      destination,
+      handler,
+    );
+    _subscriptions[subscription.id] = subscription;
+    if (_status == StompStatus.connected) _sendSubscribe(subscription);
+    return subscription;
+  }
+
+  /// Résilie [subscription] (trame `UNSUBSCRIBE` si la connexion est ouverte).
+  void unsubscribe(StompSubscription subscription) {
+    if (!subscription._active) return;
+    subscription._active = false;
+    _subscriptions.remove(subscription.id);
+    if (_status == StompStatus.connected) {
+      _write(StompFrame('UNSUBSCRIBE', headers: <String, String>{'id': subscription.id}));
+    }
+  }
+
+  /// Retour du réseau signalé par le système : si une nouvelle tentative est
+  /// en attente, elle part tout de suite.
+  void reconnectNow() {
+    if (_disposed || _status != StompStatus.waiting) return;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    unawaited(_connect());
+  }
+
+  // --- connexion -----------------------------------------------------------
+
+  Future<void> _connect() async {
+    final int generation = ++_generation;
+    _setStatus(StompStatus.connecting);
+    final StompCredentials? credentials;
+    try {
+      credentials = await _auth.credentials();
+    } on Object {
+      if (generation == _generation) _scheduleRetry();
+      return;
+    }
+    if (generation != _generation) return;
+    if (credentials == null) {
+      _halt(StompStopReason.noSession);
+      return;
+    }
+    _credentials = credentials;
+    final StompTransport transport;
+    try {
+      transport = await _connector(url).timeout(_config.connectTimeout);
+    } on Object {
+      if (generation == _generation) _scheduleRetry();
+      return;
+    }
+    if (generation != _generation) {
+      unawaited(_closeQuietly(transport));
+      return;
+    }
+    _transport = transport;
+    _decoder = StompFrameDecoder();
+    _incomingSubscription = transport.incoming.listen(
+      (String data) => _onData(generation, data),
+      onError: (Object _) => _onClosed(generation),
+      onDone: () => _onClosed(generation),
+      cancelOnError: true,
+    );
+    _write(
+      StompFrame(
+        'CONNECT',
+        headers: <String, String>{
+          'accept-version': '1.2',
+          'host': _config.host,
+          'Authorization': 'Bearer ${credentials.token}',
+          'heart-beat':
+              '${_config.heartbeatOutgoing.inMilliseconds},${_config.heartbeatIncoming.inMilliseconds}',
+        },
+      ),
+    );
+    _connectTimer = _timers(_config.connectTimeout, () {
+      if (generation == _generation && _status == StompStatus.connecting) _onClosed(generation);
+    });
+  }
+
+  void _onData(int generation, String data) {
+    if (generation != _generation) return;
+    // Tout octet reçu, battement de cœur compris, prouve que le serveur répond.
+    _armIncomingWatchdog(generation);
+    for (final StompFrame frame in _decoder.add(data)) {
+      if (generation != _generation) return;
+      _onFrame(generation, frame);
+    }
+  }
+
+  void _onFrame(int generation, StompFrame frame) {
+    switch (frame.command) {
+      case 'CONNECTED':
+        _onConnected(generation, frame);
+      case 'MESSAGE':
+        _onMessage(frame);
+      case 'ERROR':
+        _onError(frame.headers['message']);
+      default:
+        // `RECEIPT` et commandes inconnues : sans effet.
+        break;
+    }
+  }
+
+  void _onConnected(int generation, StompFrame frame) {
+    if (_status != StompStatus.connecting) return;
+    _connectTimer?.cancel();
+    _connectTimer = null;
+    _retries = 0;
+    _tokenRenewed = false;
+    for (final StompSubscription subscription in _subscriptions.values.toList()) {
+      _sendSubscribe(subscription);
+    }
+    _setStatus(StompStatus.connected);
+    _startHeartbeats(generation, frame.headers['heart-beat']);
+  }
+
+  void _onMessage(StompFrame frame) {
+    final StompSubscription? subscription = _subscriptions[frame.headers['subscription']];
+    if (subscription == null) return;
+    final StompEnvelope? envelope = StompEnvelope.tryParse(frame.body);
+    if (envelope == null) return;
+    // Un message reçu : la destination est bien ouverte, le compte de refus repart de zéro.
+    _refusals = 0;
+    if (!_remember(envelope.messageId)) return;
+    try {
+      subscription._handler(
+        StompMessage(destination: subscription.destination, envelope: envelope),
+      );
+    } on Object catch (error, stackTrace) {
+      // Une erreur du récepteur ne coupe pas la connexion : elle est remontée
+      // à la zone, comme toute erreur non rattrapée.
+      Zone.current.handleUncaughtError(error, stackTrace);
+    }
+  }
+
+  /// Retient [messageId]. Faux si le message a déjà été traité.
+  bool _remember(String messageId) {
+    if (!_seen.add(messageId)) return false;
+    while (_seen.length > _config.dedupeCapacity) {
+      _seen.remove(_seen.first);
+    }
+    return true;
+  }
+
+  // --- trames ERROR (section 5, étape 3) -------------------------------------
+
+  void _onError(String? code) {
+    final StompCredentials? used = _credentials;
+    switch (code) {
+      case 'TOKEN_EXPIRED':
+        _renewAndReconnect(used);
+      case 'UNAUTHENTICATED':
+        if (_tokenRenewed) {
+          _halt(StompStopReason.sessionExpired);
+          if (used != null) unawaited(_runAuth(() => _auth.sessionRefused(used)));
+        } else {
+          _renewAndReconnect(used);
+        }
+      case 'ACCOUNT_DISABLED':
+        _halt(StompStopReason.accountDisabled);
+        if (used != null) unawaited(_runAuth(() => _auth.accountDisabled(used)));
+      case 'TABLET_REVOKED' || 'TABLET_IDENTITY_REQUIRED':
+        _halt(StompStopReason.refused);
+      case 'FORBIDDEN':
+        _refusals++;
+        if (_refusals >= _config.maxConsecutiveRefusals) {
+          _halt(StompStopReason.refused);
+        } else {
+          _scheduleRetry();
+        }
+      default:
+        // `RATE_LIMITED`, erreur du serveur ou code inconnu : délai croissant.
+        _scheduleRetry();
+    }
+  }
+
+  void _renewAndReconnect(StompCredentials? used) {
+    _closeTransport();
+    final int renewing = ++_generation;
+    _setStatus(StompStatus.connecting);
+    unawaited(_renew(renewing, used));
+  }
+
+  Future<void> _renew(int generation, StompCredentials? used) async {
+    if (used == null) {
+      _halt(StompStopReason.noSession);
+      return;
+    }
+    final bool renewed;
+    try {
+      renewed = await _auth.renew(used);
+    } on Object {
+      // Panne passagère (réseau, serveur d'identité) : nouvelle tentative.
+      if (generation == _generation) _scheduleRetry();
+      return;
+    }
+    if (generation != _generation) return;
+    if (!renewed) {
+      _halt(StompStopReason.sessionExpired);
+      return;
+    }
+    _tokenRenewed = true;
+    unawaited(_connect());
+  }
+
+  Future<void> _runAuth(Future<void> Function() action) async {
+    try {
+      await action();
+    } on Object {
+      // La session a déjà changé ou le stockage est indisponible : rien à défaire ici.
+    }
+  }
+
+  // --- perte, attente, arrêt --------------------------------------------------
+
+  void _onClosed(int generation) {
+    if (generation != _generation) return;
+    if (_status == StompStatus.stopped || _disposed) return;
+    _scheduleRetry();
+  }
+
+  void _scheduleRetry() {
+    _closeTransport();
+    final int generation = ++_generation;
+    final Duration delay = _retryDelay(_retries);
+    _retries++;
+    _setStatus(StompStatus.waiting);
+    _retryTimer = _timers(delay, () {
+      if (generation != _generation) return;
+      _retryTimer = null;
+      unawaited(_connect());
+    });
+  }
+
+  /// Délai avant la tentative numéro [retries] (0 pour la première) : il double
+  /// à chaque échec jusqu'au plafond, puis une part aléatoire en est retranchée.
+  Duration _retryDelay(int retries) {
+    final double doubled =
+        _config.initialRetryDelay.inMilliseconds * math.pow(2, math.min(retries, 20)).toDouble();
+    final double capped = math.min(doubled, _config.maxRetryDelay.inMilliseconds.toDouble());
+    final double jitter = _config.retryJitter.clamp(0.0, 1.0).toDouble();
+    final double delay = capped * (1 - jitter * _random.nextDouble());
+    return Duration(milliseconds: math.max(1, delay.round()));
+  }
+
+  void _halt(StompStopReason reason) {
+    _generation++;
+    _closeTransport();
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _stopReason = reason;
+    _setStatus(StompStatus.stopped);
+  }
+
+  void _sendDisconnect() {
+    if (_transport == null || _status != StompStatus.connected) return;
+    _write(const StompFrame('DISCONNECT'));
+  }
+
+  /// Ferme le canal et les minuteurs de la connexion en cours (pas celui de la
+  /// nouvelle tentative).
+  void _closeTransport() {
+    _connectTimer?.cancel();
+    _connectTimer = null;
+    _heartbeatOutTimer?.cancel();
+    _heartbeatOutTimer = null;
+    _heartbeatInTimer?.cancel();
+    _heartbeatInTimer = null;
+    final StreamSubscription<String>? subscription = _incomingSubscription;
+    _incomingSubscription = null;
+    if (subscription != null) unawaited(subscription.cancel());
+    final StompTransport? transport = _transport;
+    _transport = null;
+    if (transport != null) unawaited(_closeQuietly(transport));
+  }
+
+  Future<void> _closeQuietly(StompTransport transport) async {
+    try {
+      await transport.close();
+    } on Object {
+      // Déjà fermé ou en panne : rien à faire.
+    }
+  }
+
+  // --- battements de cœur -----------------------------------------------------
+
+  void _startHeartbeats(int generation, String? header) {
+    int serverOutgoing = 0;
+    int serverIncoming = 0;
+    final List<String> parts = (header ?? '').split(',');
+    if (parts.length == 2) {
+      serverOutgoing = int.tryParse(parts[0].trim()) ?? 0;
+      serverIncoming = int.tryParse(parts[1].trim()) ?? 0;
+    }
+    final int ours = _config.heartbeatOutgoing.inMilliseconds;
+    final int wanted = _config.heartbeatIncoming.inMilliseconds;
+    // STOMP 1.2 : un sens est actif si les deux côtés le veulent, au plus lent des deux.
+    final int outgoing = (ours == 0 || serverIncoming == 0) ? 0 : math.max(ours, serverIncoming);
+    final int incoming = (wanted == 0 || serverOutgoing == 0) ? 0 : math.max(wanted, serverOutgoing);
+    if (outgoing > 0) _scheduleBeat(generation, Duration(milliseconds: outgoing));
+    _heartbeatInInterval = Duration(milliseconds: incoming);
+    _armIncomingWatchdog(generation);
+  }
+
+  void _scheduleBeat(int generation, Duration interval) {
+    _heartbeatOutTimer = _timers(interval, () {
+      if (generation != _generation || _status != StompStatus.connected) return;
+      _transport?.send('\n');
+      _scheduleBeat(generation, interval);
+    });
+  }
+
+  void _armIncomingWatchdog(int generation) {
+    _heartbeatInTimer?.cancel();
+    _heartbeatInTimer = null;
+    if (_heartbeatInInterval == Duration.zero || _status != StompStatus.connected) return;
+    _heartbeatInTimer = _timers(_heartbeatInInterval * _config.heartbeatTolerance, () {
+      _onClosed(generation);
+    });
+  }
+
+  // --- écriture ---------------------------------------------------------------
+
+  void _sendSubscribe(StompSubscription subscription) {
+    _write(
+      StompFrame(
+        'SUBSCRIBE',
+        headers: <String, String>{
+          'id': subscription.id,
+          'destination': subscription.destination,
+          'ack': 'auto',
+        },
+      ),
+    );
+  }
+
+  void _write(StompFrame frame) {
+    try {
+      _transport?.send(frame.encode());
+    } on Object {
+      // Canal déjà fermé : la fin du flux entrant déclenche la reconnexion.
+    }
+  }
+
+  void _setStatus(StompStatus next) {
+    if (_status == next) return;
+    _status = next;
+    if (!_disposed && !_statuses.isClosed) _statuses.add(next);
+  }
+}
