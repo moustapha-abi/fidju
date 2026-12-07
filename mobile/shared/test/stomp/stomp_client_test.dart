@@ -504,6 +504,21 @@ void main() {
       expect(h.last.frames.single.headers['Authorization'], 'Bearer jeton-2');
     });
 
+    test('TOKEN_EXPIRED dans une session non stable, arrêt pendant l\'attente, redémarrage : renouvellement avant CONNECT, ancien jeton jamais représenté', () async {
+      final StompHarness h = StompHarness();
+      await h.connect();
+      await h.serverError('TOKEN_EXPIRED');
+      await h.serverError('TOKEN_EXPIRED');
+      expect(h.client.status, StompStatus.waiting);
+      await h.client.stop();
+
+      await h.start();
+
+      expect(h.auth.calls.where((String c) => c == 'renew'), hasLength(2));
+      expect(h.transports, hasLength(3));
+      expect(h.last.frames.single.headers['Authorization'], 'Bearer jeton-3');
+    });
+
     test('TOKEN_EXPIRED répété sans CONNECTED : pas de renouvellement immédiat en chaîne', () async {
       final StompHarness h = StompHarness();
       await h.connect();

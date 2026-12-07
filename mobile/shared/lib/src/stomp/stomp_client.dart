@@ -491,6 +491,8 @@ class StompClient {
   /// d'avoir lieu sans session stable depuis (refus répétés), attend d'abord le
   /// délai croissant pour ne pas enchaîner renouvellement et `CONNECT` en boucle.
   void _renewOrWait(StompCredentials? used) {
+    // Ce jeton est refusé, quelle que soit la branche : jamais représenté.
+    if (used != null) _refusedCredentials = used;
     if (_retries > 0) {
       _renewPending = true;
       _scheduleRetry();
