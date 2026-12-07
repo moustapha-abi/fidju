@@ -29,6 +29,12 @@ void main() {
     test('suivi non fourni par l\'app : aucun problème, aucune erreur', () async {
       final ProviderContainer container = ProviderContainer();
       addTearDown(container.dispose);
+      // Un fournisseur sans abonné est mis en pause par Riverpod 3 : l'écran l'écoute, le test aussi.
+      final ProviderSubscription<AsyncValue<PositionProblem?>> sub = container.listen<AsyncValue<PositionProblem?>>(
+        positionProblemProvider,
+        (AsyncValue<PositionProblem?>? _, AsyncValue<PositionProblem?> _) {},
+      );
+      addTearDown(sub.close);
 
       expect(await container.read(positionProblemProvider.future), isNull);
       // « Réessayer » sans suivi ne fait rien et ne lève pas.
