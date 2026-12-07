@@ -38,7 +38,7 @@ void main() {
     test('suit le suivi : problème annoncé, puis levé quand la position est retrouvée', () async {
       final TrackerHarness h = TrackerHarness();
       final ProviderContainer container = ProviderContainer(
-        overrides: <Override>[positionTrackerProvider.overrideWithValue(h.tracker)],
+        overrides: <Override>[optionalPositionTrackerProvider.overrideWithValue(h.tracker)],
       );
       addTearDown(container.dispose);
       final List<PositionProblem?> seen = <PositionProblem?>[];

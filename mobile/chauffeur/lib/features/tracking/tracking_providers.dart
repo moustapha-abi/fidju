@@ -147,14 +147,21 @@ PositionProblem? positionProblemOf(TrackingStatus status) => switch (status) {
   TrackingStatus.tabletRevoked => null,
 };
 
-/// Problème de position en cours, lu par l'écran « Disponible ». `null` : aucun, ou suivi
-/// non fourni par l'app (limite connue, #286) : l'écran reste alors à « Disponible »,
-/// sans erreur.
-final StreamProvider<PositionProblem?> positionProblemProvider = StreamProvider<PositionProblem?>((Ref ref) async* {
-  final PositionTracker tracker;
+/// Le suivi s'il est fourni par l'app, `null` sinon (limite connue, #286) : la lecture est
+/// synchrone et ne lève jamais.
+final Provider<PositionTracker?> optionalPositionTrackerProvider = Provider<PositionTracker?>((Ref ref) {
   try {
-    tracker = ref.watch(positionTrackerProvider);
+    return ref.watch(positionTrackerProvider);
   } on Object {
+    return null;
+  }
+});
+
+/// Problème de position en cours, lu par l'écran « Disponible ». `null` : aucun, ou suivi
+/// non fourni par l'app : l'écran reste alors à « Disponible », sans erreur.
+final StreamProvider<PositionProblem?> positionProblemProvider = StreamProvider<PositionProblem?>((Ref ref) async* {
+  final PositionTracker? tracker = ref.watch(optionalPositionTrackerProvider);
+  if (tracker == null) {
     yield null;
     return;
   }
@@ -166,13 +173,8 @@ final StreamProvider<PositionProblem?> positionProblemProvider = StreamProvider<
 /// l'app, ne fait rien. Remplaçable en test.
 final Provider<Future<void> Function()> positionRetryProvider = Provider<Future<void> Function()>(
   (Ref ref) => () async {
-    final PositionTracker tracker;
-    try {
-      tracker = ref.read(positionTrackerProvider);
-    } on Object {
-      return;
-    }
-    await tracker.retryPosition();
+    final PositionTracker? tracker = ref.read(optionalPositionTrackerProvider);
+    if (tracker != null) await tracker.retryPosition();
   },
 );
 

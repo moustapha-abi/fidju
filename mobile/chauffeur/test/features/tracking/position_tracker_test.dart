@@ -647,6 +647,8 @@ void main() {
 
     test('« réessayer » lit tout de suite, sans attendre la cadence, et revient à « mesure »', () async {
       final TrackerHarness h = TrackerHarness();
+      // Le faux cœur ne répond pas : les points restent en file et peuvent être comptés.
+      h.gateway.fallback = const BatchRetry();
       h.location.readError = const LocationReadException(LocationFailure.timeout);
       await h.advance(Duration.zero);
       expect(h.tracker.status, TrackingStatus.locationUnavailable);
@@ -666,6 +668,7 @@ void main() {
 
     test('« réessayer » qui échoue encore garde l\'état et ne garde aucun point', () async {
       final TrackerHarness h = TrackerHarness();
+      h.gateway.fallback = const BatchRetry();
       h.location.readError = const LocationReadException(LocationFailure.serviceDisabled);
       await h.advance(Duration.zero);
 
