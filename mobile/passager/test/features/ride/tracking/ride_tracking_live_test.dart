@@ -498,6 +498,33 @@ void main() {
       expect(ride(container)!.status, 'ACCEPTEE');
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets('relecture différée abandonnée si l\'app passe en arrière-plan avant la fin de la lecture', (
+      WidgetTester tester,
+    ) async {
+      final Completer<ApiResponse> held = Completer<ApiResponse>();
+      final (ProviderContainer _, TrackingBackend backend, LiveHarness live) = await pumpLive(
+        tester,
+        script: <Object>[held],
+      );
+      expect(backend.rideCalls, hasLength(1));
+
+      live.serverConnected();
+      await pumpFrames(tester);
+      await sendLifecycle(tester, AppLifecycleState.paused);
+
+      held.complete(
+        ApiResponse(
+          status: 200,
+          headers: const <String, String>{},
+          json: trackedRideJson(status: 'RECHERCHE', revision: 1),
+        ),
+      );
+      await pumpFrames(tester);
+
+      expect(backend.rideCalls, hasLength(1), reason: 'aucune relecture après la suspension');
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   group('arrière-plan et premier plan', () {

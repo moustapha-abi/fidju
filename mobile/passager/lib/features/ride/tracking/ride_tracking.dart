@@ -226,6 +226,7 @@ class RideTrackingController extends Notifier<TrackingState> {
   void stop() {
     _active = false;
     _paused = false;
+    _resyncPending = false;
     _cancelTimer();
     _closeLive();
   }
@@ -235,6 +236,7 @@ class RideTrackingController extends Notifier<TrackingState> {
   void pause() {
     if (_paused) return;
     _paused = true;
+    _resyncPending = false;
     _cancelTimer();
     _closeLive();
   }
@@ -314,9 +316,10 @@ class RideTrackingController extends Notifier<TrackingState> {
       state = TrackingState(ride: known, issue: TrackingIssue.unavailable);
     } finally {
       _reading = false;
+      // Relecture différée : seulement si le suivi est encore actif au premier plan.
       if (_resyncPending) {
         _resyncPending = false;
-        if (ref.mounted) unawaited(refresh());
+        if (ref.mounted && _active && !_paused) unawaited(refresh());
       }
     }
   }
