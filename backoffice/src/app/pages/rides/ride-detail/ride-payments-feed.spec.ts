@@ -50,6 +50,54 @@ describe('paymentFromMessage', () => {
     }
   });
 
+  it('garde canal, auteur sans identifiant, véhicule et heure d’une déclaration par le QR', () => {
+    const declared = {
+      ...WAVE,
+      status: 'SUCCEEDED',
+      channel: 'MERCHANT_QR_DECLARATION',
+      recordedBy: { userId: 'u-1', role: 'DRIVER', displayName: 'Modou DÉMO' },
+      vehicle: { id: 'v-2', plateNumber: 'DEMO-ZG-02', fleetNumber: '02', extra: 'x' },
+      declaredAt: '2026-11-29T10:20:00Z',
+    };
+    const result = paymentFromMessage(message({ payment: declared }, 'PAYMENT_RECEIVED'), RIDE_ID);
+    expect(result?.channel).toBe('MERCHANT_QR_DECLARATION');
+    expect(result?.recordedBy).toEqual({ role: 'DRIVER', displayName: 'Modou DÉMO' });
+    expect(result?.vehicle).toEqual({ id: 'v-2', plateNumber: 'DEMO-ZG-02', fleetNumber: '02' });
+    expect(result?.declaredAt).toBe('2026-11-29T10:20:00Z');
+  });
+
+  it('omet les champs invalides d’une déclaration sans rejeter le paiement', () => {
+    const declared = {
+      ...WAVE,
+      channel: 'MERCHANT_QR_DECLARATION',
+      recordedBy: 'x',
+      vehicle: { id: 3 },
+      declaredAt: 'pas une date',
+    };
+    const result = paymentFromMessage(message({ payment: declared }, 'PAYMENT_RECEIVED'), RIDE_ID);
+    expect(result).not.toBeNull();
+    expect(result?.recordedBy).toBeUndefined();
+    expect(result?.vehicle).toBeUndefined();
+    expect(result?.declaredAt).toBeUndefined();
+  });
+
+  it('ne garde ni auteur ni véhicule hors déclaration, et garde un canal inconnu tel quel', () => {
+    const online = {
+      ...WAVE,
+      channel: 'ONLINE_CHECKOUT',
+      recordedBy: { role: 'DRIVER' },
+      vehicle: { id: 'v', plateNumber: 'P' },
+    };
+    const result = paymentFromMessage(message({ payment: online }), RIDE_ID);
+    expect(result?.channel).toBe('ONLINE_CHECKOUT');
+    expect(result?.recordedBy).toBeUndefined();
+    expect(result?.vehicle).toBeUndefined();
+    expect(
+      paymentFromMessage(message({ payment: { ...WAVE, channel: 'CANAL_FUTUR' } }), RIDE_ID)
+        ?.channel,
+    ).toBe('CANAL_FUTUR');
+  });
+
   it('garde le montant dû d’un encaissement en espèces (entier sûr ou null)', () => {
     const received = (amountDueXof: unknown) =>
       paymentFromMessage(
