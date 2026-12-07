@@ -6,6 +6,7 @@ import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/shift_summary.dart';
+import 'package:chauffeur/features/tracking/tracking_providers.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
@@ -274,6 +275,9 @@ ProviderContainer serviceContainer(
   FakeShiftGateway gateway, {
   FakeCloseGateway? close,
   FakeSignOut? signOut,
+  Stream<PositionProblem?>? positionProblems,
+  Future<void> Function()? positionRetry,
+  LocationReader? locationReader,
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
@@ -281,6 +285,10 @@ ProviderContainer serviceContainer(
       closeGatewayProvider.overrideWithValue(close ?? FakeCloseGateway()),
       driverSignOutProvider.overrideWithValue((signOut ?? FakeSignOut()).call),
       serviceClockProvider.overrideWithValue(() => demoNow),
+      // Le suivi n'est pas fourni aux tests de l'écran : aucun problème de position par défaut.
+      positionProblemProvider.overrideWith((Ref ref) => positionProblems ?? Stream<PositionProblem?>.value(null)),
+      if (positionRetry != null) positionRetryProvider.overrideWithValue(positionRetry),
+      if (locationReader != null) trackingLocationReaderProvider.overrideWithValue(locationReader),
     ],
   );
   addTearDown(container.dispose);
@@ -304,9 +312,19 @@ Future<ProviderContainer> pumpService(
   bool settle = true,
   FakeCloseGateway? close,
   FakeSignOut? signOut,
+  Stream<PositionProblem?>? positionProblems,
+  Future<void> Function()? positionRetry,
+  LocationReader? locationReader,
 }) async {
   usePhonePortrait(tester);
-  final ProviderContainer container = serviceContainer(gateway, close: close, signOut: signOut);
+  final ProviderContainer container = serviceContainer(
+    gateway,
+    close: close,
+    signOut: signOut,
+    positionProblems: positionProblems,
+    positionRetry: positionRetry,
+    locationReader: locationReader,
+  );
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: FidjuTheme.light(tablet: true),

@@ -585,7 +585,7 @@ void main() {
 
       await h.advance(Duration.zero);
       expect(h.memory.rows, isEmpty);
-      expect(h.tracker.status, TrackingStatus.locationUnavailable);
+      expect(h.tracker.status, TrackingStatus.locationServiceDisabled);
 
       h.location.readError = const LocationReadException(LocationFailure.timeout);
       await h.advance(const Duration(seconds: 15));
@@ -596,6 +596,93 @@ void main() {
       await h.advance(const Duration(seconds: 15));
       expect(h.memory.rows, hasLength(1));
       expect(h.tracker.status, TrackingStatus.measuring);
+    });
+
+    test('les trois causes sont distinguées : refus, localisation coupée, position introuvable', () async {
+      final Map<LocationFailure, TrackingStatus> expected = <LocationFailure, TrackingStatus>{
+        LocationFailure.denied: TrackingStatus.locationDenied,
+        LocationFailure.serviceDisabled: TrackingStatus.locationServiceDisabled,
+        LocationFailure.timeout: TrackingStatus.locationUnavailable,
+        LocationFailure.unknown: TrackingStatus.locationUnavailable,
+      };
+      for (final MapEntry<LocationFailure, TrackingStatus> entry in expected.entries) {
+        final TrackerHarness h = TrackerHarness();
+        h.location.readError = LocationReadException(entry.key);
+
+        await h.advance(Duration.zero);
+
+        expect(h.tracker.status, entry.value, reason: entry.key.name);
+        expect(h.memory.rows, isEmpty, reason: entry.key.name);
+      }
+    });
+
+    test('autorisation refusée avant la lecture : état « refusée », distinct des deux autres', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.location.access = LocationAccess.deniedForever;
+
+      await h.advance(Duration.zero);
+
+      expect(h.tracker.status, TrackingStatus.locationDenied);
+    });
+
+    test('les changements d\'état sont diffusés une seule fois chacun', () async {
+      final TrackerHarness h = TrackerHarness();
+      final List<TrackingStatus> seen = <TrackingStatus>[];
+      final StreamSubscription<TrackingStatus> watch = h.tracker.statusChanges.listen(seen.add);
+      addTearDown(watch.cancel);
+      h.location.readError = const LocationReadException(LocationFailure.timeout);
+
+      await h.advance(Duration.zero);
+      await h.advance(const Duration(seconds: 15));
+      h.location.readError = null;
+      await h.advance(const Duration(seconds: 15));
+      await Future<void>.delayed(Duration.zero);
+
+      expect(seen, <TrackingStatus>[
+        TrackingStatus.measuring,
+        TrackingStatus.locationUnavailable,
+        TrackingStatus.measuring,
+      ]);
+    });
+
+    test('« réessayer » lit tout de suite, sans attendre la cadence, et revient à « mesure »', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.location.readError = const LocationReadException(LocationFailure.timeout);
+      await h.advance(Duration.zero);
+      expect(h.tracker.status, TrackingStatus.locationUnavailable);
+      expect(h.location.reads, 1);
+
+      // Trois secondes plus tard, bien avant la cadence de 15 s : un pas ordinaire ne lirait pas.
+      await h.advance(const Duration(seconds: 3));
+      expect(h.location.reads, 1);
+
+      h.location.readError = null;
+      await h.tracker.retryPosition();
+
+      expect(h.location.reads, 2);
+      expect(h.memory.rows, hasLength(1));
+      expect(h.tracker.status, TrackingStatus.measuring);
+    });
+
+    test('« réessayer » qui échoue encore garde l\'état et ne garde aucun point', () async {
+      final TrackerHarness h = TrackerHarness();
+      h.location.readError = const LocationReadException(LocationFailure.serviceDisabled);
+      await h.advance(Duration.zero);
+
+      await h.tracker.retryPosition();
+
+      expect(h.location.reads, 2);
+      expect(h.memory.rows, isEmpty);
+      expect(h.tracker.status, TrackingStatus.locationServiceDisabled);
+    });
+
+    test('« réessayer » sans service ouvert ne lit rien', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+
+      await h.tracker.retryPosition();
+
+      expect(h.location.reads, 0);
+      expect(h.tracker.status, TrackingStatus.noShift);
     });
   });
 

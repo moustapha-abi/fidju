@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fidju_shared/fidju_shared.dart';
@@ -85,7 +86,8 @@ class PositionTracker {
   /// Délai technique d'une lecture de position (pas une règle métier).
   final Duration positionTimeLimit;
 
-  TrackingStatus _status = TrackingStatus.noSession;
+  TrackingStatus _currentStatus = TrackingStatus.noSession;
+  final StreamController<TrackingStatus> _statusChanges = StreamController<TrackingStatus>.broadcast();
   TrackingConfig? _config;
   String? _userId;
   String? _shiftId;
@@ -101,8 +103,33 @@ class PositionTracker {
   int _configFailures = 0;
   int _sendFailures = 0;
 
-  /// État interne du suivi, lu par les tests ; aucun écran n'en dépend.
-  TrackingStatus get status => _status;
+  /// État du suivi. L'écran « Disponible » n'en lit que les états de position
+  /// (autorisation refusée, localisation coupée, position introuvable).
+  TrackingStatus get status => _currentStatus;
+
+  /// Changements d'état, un événement par changement réel (jamais de répétition).
+  Stream<TrackingStatus> get statusChanges => _statusChanges.stream;
+
+  TrackingStatus get _status => _currentStatus;
+
+  set _status(TrackingStatus value) {
+    if (value == _currentStatus) return;
+    _currentStatus = value;
+    if (!_statusChanges.isClosed) _statusChanges.add(value);
+  }
+
+  /// « Réessayer la position » : lit la position tout de suite, sans attendre la
+  /// cadence ; la cadence reprend ensuite de ce point. Ne change ni la mesure ni
+  /// l'envoi : c'est un pas ordinaire ([tick]) dont l'attente est levée. Sans effet
+  /// si une lecture est déjà en cours (son résultat arrive de lui-même).
+  Future<void> retryPosition() async {
+    if (_measuring) return;
+    _lastMeasureAt = null;
+    await tick();
+  }
+
+  /// Arrête la diffusion des changements d'état.
+  Future<void> dispose() => _statusChanges.close();
 
   /// Dernière configuration lue, `null` tant qu'aucune lecture n'a abouti.
   TrackingConfig? get config => _config;
@@ -283,9 +310,11 @@ class PositionTracker {
     try {
       fix = await _location.read(timeLimit: positionTimeLimit);
     } on LocationReadException catch (error) {
-      _status = error.failure == LocationFailure.denied
-          ? TrackingStatus.locationDenied
-          : TrackingStatus.locationUnavailable;
+      _status = switch (error.failure) {
+        LocationFailure.denied => TrackingStatus.locationDenied,
+        LocationFailure.serviceDisabled => TrackingStatus.locationServiceDisabled,
+        LocationFailure.timeout || LocationFailure.unknown => TrackingStatus.locationUnavailable,
+      };
       return;
     }
     // Le service a pu se fermer pendant la lecture : aucun point n'est gardé hors service ouvert.

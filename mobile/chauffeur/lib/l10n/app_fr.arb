@@ -1685,5 +1685,41 @@
   "queueSeeSemantics": "Hors réseau, voir les actions en attente",
   "@queueSeeSemantics": {
     "description": "Libellé accessible du bandeau « Hors réseau » touchable : il ouvre l’écran des actions en attente."
+  },
+  "positionNotFoundTitle": "Position introuvable",
+  "@positionNotFoundTitle": {
+    "description": "Titre de l’écran « Disponible » quand le téléphone ne trouve pas sa position (délai de lecture dépassé ou lecture impossible). Sert aussi quand l’autorisation de localisation est refusée (choix ouvert : la maquette n’a pas de variante)."
+  },
+  "positionNotFoundText": "Le téléphone ne trouve pas sa position. FIDJU ne voit plus votre tricycle sur la carte.",
+  "@positionNotFoundText": {
+    "description": "Texte de « Position introuvable »."
+  },
+  "positionNotFoundHint": "Placez le téléphone à découvert, puis touchez « Réessayer la position ».",
+  "@positionNotFoundHint": {
+    "description": "Consigne de « Position introuvable »."
+  },
+  "positionOffTitle": "Localisation coupée",
+  "@positionOffTitle": {
+    "description": "Titre de l’écran « Disponible » quand la localisation du téléphone est désactivée."
+  },
+  "positionOffText": "La localisation du téléphone est désactivée. FIDJU ne voit plus votre tricycle sur la carte.",
+  "@positionOffText": {
+    "description": "Texte de « Localisation coupée »."
+  },
+  "positionDeniedText": "Ce téléphone n’a pas l’autorisation de lire sa position. Autorisez la localisation pour FIDJU dans les réglages, puis réessayez.",
+  "@positionDeniedText": {
+    "description": "Texte quand l’autorisation de localisation est refusée ou retirée (choix ouvert : même texte que « hailedPositionDenied », la maquette n’a pas de variante)."
+  },
+  "positionOpenSettings": "Ouvrir les réglages de position",
+  "@positionOpenSettings": {
+    "description": "Ouvre l’écran du système qui active la localisation du téléphone."
+  },
+  "positionOpenAppSettings": "Ouvrir les réglages de l’application",
+  "@positionOpenAppSettings": {
+    "description": "Ouvre les réglages du système propres à l’app, pour accorder l’autorisation de localisation (choix ouvert : libellé absent de la maquette)."
+  },
+  "positionRetry": "Réessayer la position",
+  "@positionRetry": {
+    "description": "Relance tout de suite la lecture de la position du téléphone."
   }
 }

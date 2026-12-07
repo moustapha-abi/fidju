@@ -108,7 +108,7 @@ class ProviderPositionStore implements PositionStore {
 /// Le suivi des positions. Lève tant que l'app ne fournit pas ses paramètres.
 final Provider<PositionTracker> positionTrackerProvider = Provider<PositionTracker>((Ref ref) {
   final OutboxConfig outbox = ref.watch(outboxConfigProvider);
-  return PositionTracker(
+  final PositionTracker tracker = PositionTracker(
     store: ProviderPositionStore(ref),
     gateway: ref.watch(trackingGatewayProvider),
     location: ref.watch(trackingLocationReaderProvider),
@@ -119,7 +119,62 @@ final Provider<PositionTracker> positionTrackerProvider = Provider<PositionTrack
     maxBackoff: outbox.maxBackoff,
     maxAge: outbox.maxAge,
   );
+  ref.onDispose(() => unawaited(tracker.dispose()));
+  return tracker;
 });
+
+/// Problème de position que l'écran « Disponible » doit dire au chauffeur.
+enum PositionProblem {
+  /// Localisation du téléphone coupée.
+  serviceDisabled,
+
+  /// Position introuvable (délai dépassé ou lecture impossible).
+  notFound,
+
+  /// Autorisation de localisation refusée ou retirée.
+  denied,
+}
+
+/// Problème de position correspondant à un état du suivi ; `null` quand il n'y en a pas.
+PositionProblem? positionProblemOf(TrackingStatus status) => switch (status) {
+  TrackingStatus.locationServiceDisabled => PositionProblem.serviceDisabled,
+  TrackingStatus.locationUnavailable => PositionProblem.notFound,
+  TrackingStatus.locationDenied => PositionProblem.denied,
+  TrackingStatus.noSession ||
+  TrackingStatus.noShift ||
+  TrackingStatus.noIntervals ||
+  TrackingStatus.measuring ||
+  TrackingStatus.tabletRevoked => null,
+};
+
+/// Problème de position en cours, lu par l'écran « Disponible ». `null` : aucun, ou suivi
+/// non fourni par l'app (limite connue, #286) : l'écran reste alors à « Disponible »,
+/// sans erreur.
+final StreamProvider<PositionProblem?> positionProblemProvider = StreamProvider<PositionProblem?>((Ref ref) async* {
+  final PositionTracker tracker;
+  try {
+    tracker = ref.watch(positionTrackerProvider);
+  } on Object {
+    yield null;
+    return;
+  }
+  yield positionProblemOf(tracker.status);
+  yield* tracker.statusChanges.map(positionProblemOf);
+});
+
+/// « Réessayer la position » : relance une lecture tout de suite. Sans suivi fourni par
+/// l'app, ne fait rien. Remplaçable en test.
+final Provider<Future<void> Function()> positionRetryProvider = Provider<Future<void> Function()>(
+  (Ref ref) => () async {
+    final PositionTracker tracker;
+    try {
+      tracker = ref.read(positionTrackerProvider);
+    } on Object {
+      return;
+    }
+    await tracker.retryPosition();
+  },
+);
 
 /// Fait battre le suivi : un pas par période, et un pas au retour du réseau.
 class TrackingRunner {

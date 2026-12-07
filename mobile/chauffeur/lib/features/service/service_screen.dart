@@ -9,6 +9,8 @@ import '../hailed/hailed_controller.dart';
 import '../hailed/hailed_screen.dart';
 import '../hailed/hailed_state.dart';
 import '../queue/queue_screen.dart';
+import '../tracking/position_problem_view.dart';
+import '../tracking/tracking_providers.dart';
 import 'close_controller.dart';
 import 'close_gateway.dart';
 import 'close_screen.dart';
@@ -42,6 +44,9 @@ class ServiceScreen extends ConsumerWidget {
     // son parcours remplace l'écran « Disponible ».
     final HailedState hailed = ref.watch(hailedControllerProvider);
     if (hailed.phase != HailedPhase.idle) return const HailedView();
+    // Position introuvable ou localisation coupée : exception de l'écran « Disponible »
+    // (service ouvert, aucune course). `null` quand le suivi n'est pas fourni par l'app.
+    final PositionProblem? positionProblem = ref.watch(positionProblemProvider).value;
 
     final VehicleInfo? vehicle = state.shift?.vehicle ?? state.context.tablet.vehicle;
     // Jamais de texte de remplacement : sans véhicule lu, le côté droit reste vide.
@@ -181,17 +186,23 @@ class ServiceScreen extends ConsumerWidget {
       ServicePhase.available => _AttachClose(
         // Retrouve une fermeture restée en file avant un redémarrage.
         shift: state.shift,
-        child: _available(
-          context,
-          state,
-          vehicleTitle ?? '',
-          scaffold,
-          () {
-            final Shift? open = state.shift;
-            if (open != null) ref.read(closeControllerProvider.notifier).start(open);
-          },
-          () => unawaited(ref.read(hailedControllerProvider.notifier).start()),
-        ),
+        child: positionProblem != null
+            ? PositionProblemView(
+                problem: positionProblem,
+                vehicleTitle: vehicleTitle,
+                vehicleSubtitle: vehicleSubtitle,
+              )
+            : _available(
+                context,
+                state,
+                vehicleTitle ?? '',
+                scaffold,
+                () {
+                  final Shift? open = state.shift;
+                  if (open != null) ref.read(closeControllerProvider.notifier).start(open);
+                },
+                () => unawaited(ref.read(hailedControllerProvider.notifier).start()),
+              ),
       ),
     };
 
