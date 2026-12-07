@@ -203,8 +203,13 @@ class StompHarness {
 
   FakeTransport get last => transports.last;
 
+  /// Retient l'ouverture du canal tant qu'il n'est pas terminé.
+  Completer<StompTransport>? gate;
+
   Future<StompTransport> _connect(Uri url) async {
     if (connectFails) throw StateError('connexion impossible');
+    final Completer<StompTransport>? pending = gate;
+    if (pending != null) return pending.future;
     final FakeTransport transport = FakeTransport();
     transports.add(transport);
     return transport;

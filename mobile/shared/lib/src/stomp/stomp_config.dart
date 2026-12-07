@@ -20,6 +20,8 @@ class StompConfig {
     this.retryJitter = 0.5,
     this.maxConsecutiveRefusals = 3,
     this.dedupeCapacity = 256,
+    this.stableConnection = const Duration(seconds: 30),
+    this.maxFrameLength = 1 << 20,
   });
 
   /// En-tête `host` de `CONNECT` (valeur de l'exemple du contrat).
@@ -55,6 +57,15 @@ class StompConfig {
 
   /// Nombre d'identifiants de messages gardés pour écarter les doublons.
   final int dedupeCapacity;
+
+  /// Durée pendant laquelle une session doit rester ouverte avant que le délai
+  /// de reconnexion reparte de zéro : un refus qui suit chaque `CONNECTED`
+  /// garde ainsi le délai croissant.
+  final Duration stableConnection;
+
+  /// Taille maximale (en caractères) du texte reçu en attente d'une trame
+  /// complète ; au-delà, la connexion est fermée puis rétablie.
+  final int maxFrameLength;
 }
 
 /// Adresse du point de connexion STOMP, dérivée de l'adresse de l'API :

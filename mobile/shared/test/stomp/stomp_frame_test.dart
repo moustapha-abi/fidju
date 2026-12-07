@@ -89,6 +89,16 @@ void main() {
       expect(frames.single.headers['k'], 'premier');
     });
 
+    test('un tampon qui dépasse le plafond est vidé et signalé', () {
+      final StompFrameDecoder decoder = StompFrameDecoder(maxBufferLength: 50);
+
+      expect(decoder.add('MESSAGE\n${'x' * 60}'), isEmpty);
+      expect(decoder.overflowed, isTrue);
+      final List<StompFrame> frames = decoder.add('ERROR\n\n\u0000');
+      expect(decoder.overflowed, isFalse);
+      expect(frames.single.command, 'ERROR');
+    });
+
     test('CONNECTED n\'est pas désechappé', () {
       final StompFrameDecoder decoder = StompFrameDecoder();
 

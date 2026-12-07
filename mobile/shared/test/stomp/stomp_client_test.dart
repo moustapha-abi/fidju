@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -260,6 +262,8 @@ void main() {
       expect(delays, <int>[1, 2, 4, 8, 16, 30, 30]);
 
       await h.serverSends(const StompFrame('CONNECTED'));
+      // Tant que la session n'est pas restée ouverte, le délai ne repart pas de zéro.
+      await h.clock.advance(const Duration(seconds: 30));
       h.last.serverCloses();
       await pumpEventQueue();
       expect(h.clock.pending.single, const Duration(seconds: 1));
@@ -472,6 +476,52 @@ void main() {
       expect(h.client.stopReason, isNull);
     });
 
+    test('TOKEN_EXPIRED répété sans CONNECTED : pas de renouvellement immédiat en chaîne', () async {
+      final StompHarness h = StompHarness();
+      await h.connect();
+
+      await h.serverError('TOKEN_EXPIRED');
+      expect(h.auth.calls.where((String c) => c == 'renew'), hasLength(1));
+      expect(h.transports, hasLength(2));
+
+      await h.serverError('TOKEN_EXPIRED');
+      expect(h.auth.calls.where((String c) => c == 'renew'), hasLength(1));
+      expect(h.transports, hasLength(2));
+      expect(h.client.status, StompStatus.waiting);
+      expect(h.clock.pending.single, const Duration(seconds: 2));
+
+      await h.clock.advance(const Duration(seconds: 2));
+      expect(h.auth.calls.where((String c) => c == 'renew'), hasLength(2));
+      expect(h.transports, hasLength(3));
+      expect(h.last.frames.single.headers['Authorization'], 'Bearer jeton-3');
+    });
+
+    test('TOKEN_EXPIRED juste après chaque CONNECTED : le délai croissant est gardé', () async {
+      final StompHarness h = StompHarness();
+      await h.connect();
+      await h.serverError('TOKEN_EXPIRED');
+      await h.serverSends(const StompFrame('CONNECTED'));
+
+      await h.serverError('TOKEN_EXPIRED');
+
+      expect(h.auth.calls.where((String c) => c == 'renew'), hasLength(1));
+      expect(h.client.status, StompStatus.waiting);
+      expect(h.clock.pending.single, const Duration(seconds: 2));
+    });
+
+    test('TOKEN_EXPIRED après une session stable : renouvellement immédiat', () async {
+      final StompHarness h = StompHarness();
+      await h.connect();
+      await h.serverError('TOKEN_EXPIRED');
+      await h.serverSends(const StompFrame('CONNECTED'));
+      await h.clock.advance(const Duration(seconds: 30));
+
+      await h.serverError('TOKEN_EXPIRED');
+
+      expect(h.auth.calls.where((String c) => c == 'renew'), hasLength(2));
+      expect(h.transports, hasLength(3));
+    });
+
     test('RATE_LIMITED et erreur inconnue : délai croissant', () async {
       for (final String code in <String>['RATE_LIMITED', 'INTERNAL']) {
         final StompHarness h = StompHarness();
@@ -482,6 +532,66 @@ void main() {
         expect(h.client.status, StompStatus.waiting, reason: code);
         expect(h.clock.pending.single, const Duration(seconds: 1), reason: code);
       }
+    });
+  });
+
+  group('garde-fous', () {
+    test('un canal rendu après le délai de connexion est fermé', () async {
+      final StompHarness h = StompHarness(
+        config: const StompConfig(connectTimeout: Duration(milliseconds: 20)),
+      );
+      final Completer<StompTransport> gate = Completer<StompTransport>();
+      h.gate = gate;
+      await h.start();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(h.client.status, StompStatus.waiting);
+
+      final FakeTransport abandoned = FakeTransport();
+      gate.complete(abandoned);
+      await pumpEventQueue();
+
+      expect(abandoned.closed, isTrue);
+      expect(abandoned.sent, isEmpty, reason: 'aucun CONNECT sur un canal abandonné');
+    });
+
+    test('url non sécurisée refusée, sauf ws vers un hôte local en debug', () {
+      StompClient build(String url, {bool debug = false}) => StompClient(
+        url: Uri.parse(url),
+        auth: FakeAuth(),
+        connect: (Uri u) async => FakeTransport(),
+        debug: debug,
+      );
+
+      expect(() => build('ws://api.test/ws', debug: true), throwsArgumentError);
+      expect(() => build('https://api.test/ws'), throwsArgumentError);
+      expect(() => build('ws://10.0.2.2:8080/ws'), throwsArgumentError);
+      expect(build('wss://api.test/ws'), isA<StompClient>());
+      expect(build('ws://10.0.2.2:8080/ws', debug: true), isA<StompClient>());
+    });
+
+    test('un jeton qui casserait la trame n\'est jamais envoyé', () async {
+      for (final String token in <String>['a\nb', 'a\rb', 'a\u0000b']) {
+        final StompHarness h = StompHarness(auth: FakeAuth()..token = token);
+
+        await h.start();
+
+        expect(h.transports, isEmpty, reason: token);
+        expect(h.client.status, StompStatus.stopped);
+        expect(h.client.stopReason, StompStopReason.refused);
+      }
+    });
+
+    test('tampon dépassé : connexion fermée puis rétablie', () async {
+      final StompHarness h = StompHarness(config: const StompConfig(maxFrameLength: 100));
+      await h.connect();
+
+      h.last.serverSendsRaw('MESSAGE\n${'x' * 200}');
+      await pumpEventQueue();
+
+      expect(h.client.status, StompStatus.waiting);
+      expect(h.transports.first.closed, isTrue);
+      await h.clock.advance(const Duration(seconds: 1));
+      expect(h.transports, hasLength(2));
     });
   });
 

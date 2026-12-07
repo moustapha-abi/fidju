@@ -86,6 +86,16 @@ class StompFrame {
 /// cœur : elles sont ignorées. L'en-tête `content-length` n'est pas utilisé
 /// (il compte des octets) : le corps finit au premier octet nul.
 class StompFrameDecoder {
+  /// Crée un décodeur ; [maxBufferLength] borne le texte gardé en attente.
+  StompFrameDecoder({this.maxBufferLength = 1 << 20});
+
+  /// Taille maximale du texte en attente d'une trame complète.
+  final int maxBufferLength;
+
+  /// Vrai si le dernier [add] a dépassé [maxBufferLength] : le tampon a été
+  /// vidé et la connexion ne peut plus être suivie.
+  bool overflowed = false;
+
   String _buffer = '';
 
   static final RegExp _headerEnd = RegExp(r'\r?\n\r?\n');
@@ -94,7 +104,13 @@ class StompFrameDecoder {
 
   /// Ajoute [chunk] et rend les trames complètes qu'il termine.
   List<StompFrame> add(String chunk) {
+    overflowed = false;
     _buffer += chunk;
+    if (_buffer.length > maxBufferLength) {
+      _buffer = '';
+      overflowed = true;
+      return <StompFrame>[];
+    }
     final List<StompFrame> frames = <StompFrame>[];
     while (true) {
       _buffer = _buffer.replaceFirst(_leadingBreaks, '');

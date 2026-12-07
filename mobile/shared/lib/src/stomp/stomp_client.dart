@@ -3,6 +3,9 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
+
+import '../api/api_config.dart';
 import 'stomp_auth.dart';
 import 'stomp_config.dart';
 import 'stomp_frame.dart';
@@ -155,11 +158,20 @@ class StompClient {
     StompConfig config = const StompConfig(),
     math.Random? random,
     Timer Function(Duration delay, void Function() callback)? timers,
+    bool debug = kDebugMode,
   }) : _auth = auth,
        _connector = connect,
        _config = config,
        _random = random ?? math.Random(),
-       _timers = timers ?? Timer.new;
+       _timers = timers ?? Timer.new {
+    // Jamais de jeton en clair : `wss` seulement, `ws` en debug vers un hôte local.
+    final bool secure = url.scheme == 'wss';
+    final bool localDebug =
+        debug && url.scheme == 'ws' && ApiConfig.localHosts.contains(url.host);
+    if (!secure && !localDebug) {
+      throw ArgumentError.value(url.scheme, 'url', 'Le WebSocket exige wss (ws en debug vers un hôte local).');
+    }
+  }
 
   /// Adresse du point de connexion (`wss://<hôte>/ws`).
   final Uri url;
@@ -195,6 +207,10 @@ class StompClient {
   StompFrameDecoder _decoder = StompFrameDecoder();
   Timer? _retryTimer;
   Timer? _connectTimer;
+  Timer? _stableTimer;
+
+  /// Le prochain réveil de la reconnexion doit d'abord renouveler le jeton.
+  bool _renewPending = false;
   Timer? _heartbeatOutTimer;
   Timer? _heartbeatInTimer;
   Duration _heartbeatInInterval = Duration.zero;
@@ -220,6 +236,7 @@ class StompClient {
     _retries = 0;
     _refusals = 0;
     _tokenRenewed = false;
+    _renewPending = false;
     unawaited(_connect());
   }
 
@@ -271,7 +288,17 @@ class StompClient {
     if (_disposed || _status != StompStatus.waiting) return;
     _retryTimer?.cancel();
     _retryTimer = null;
-    unawaited(_connect());
+    _retryNow();
+  }
+
+  /// Fin de l'attente : renouvelle le jeton si un refus l'exige, sinon se reconnecte.
+  void _retryNow() {
+    if (_renewPending) {
+      _renewPending = false;
+      _renewAndReconnect(_credentials);
+    } else {
+      unawaited(_connect());
+    }
   }
 
   // --- connexion -----------------------------------------------------------
@@ -291,11 +318,23 @@ class StompClient {
       _halt(StompStopReason.noSession);
       return;
     }
+    final String token = credentials.token;
+    if (token.contains('\n') || token.contains('\r') || token.contains('\u0000')) {
+      // Un jeton qui casserait la trame n'est jamais envoyé : un nouvel essai donnerait le même.
+      _halt(StompStopReason.refused);
+      return;
+    }
     _credentials = credentials;
     final StompTransport transport;
+    Future<StompTransport>? opening;
     try {
-      transport = await _connector(url).timeout(_config.connectTimeout);
+      opening = _connector(url);
+      transport = await opening.timeout(_config.connectTimeout);
     } on Object {
+      // Un canal rendu après le délai (futur abandonné) est fermé, jamais gardé ouvert.
+      if (opening != null) {
+        unawaited(opening.then<void>(_closeQuietly, onError: (Object _) {}));
+      }
       if (generation == _generation) _scheduleRetry();
       return;
     }
@@ -304,7 +343,7 @@ class StompClient {
       return;
     }
     _transport = transport;
-    _decoder = StompFrameDecoder();
+    _decoder = StompFrameDecoder(maxBufferLength: _config.maxFrameLength);
     _incomingSubscription = transport.incoming.listen(
       (String data) => _onData(generation, data),
       onError: (Object _) => _onClosed(generation),
@@ -332,7 +371,12 @@ class StompClient {
     if (generation != _generation) return;
     // Tout octet reçu, battement de cœur compris, prouve que le serveur répond.
     _armIncomingWatchdog(generation);
-    for (final StompFrame frame in _decoder.add(data)) {
+    final List<StompFrame> frames = _decoder.add(data);
+    if (_decoder.overflowed) {
+      _onClosed(generation);
+      return;
+    }
+    for (final StompFrame frame in frames) {
       if (generation != _generation) return;
       _onFrame(generation, frame);
     }
@@ -356,8 +400,11 @@ class StompClient {
     if (_status != StompStatus.connecting) return;
     _connectTimer?.cancel();
     _connectTimer = null;
-    _retries = 0;
     _tokenRenewed = false;
+    // Le délai de reconnexion ne repart de zéro qu'après une session restée ouverte.
+    _stableTimer = _timers(_config.stableConnection, () {
+      if (generation == _generation && _status == StompStatus.connected) _retries = 0;
+    });
     for (final StompSubscription subscription in _subscriptions.values.toList()) {
       _sendSubscribe(subscription);
     }
@@ -399,13 +446,13 @@ class StompClient {
     final StompCredentials? used = _credentials;
     switch (code) {
       case 'TOKEN_EXPIRED':
-        _renewAndReconnect(used);
+        _renewOrWait(used);
       case 'UNAUTHENTICATED':
         if (_tokenRenewed) {
           _halt(StompStopReason.sessionExpired);
           if (used != null) unawaited(_runAuth(() => _auth.sessionRefused(used)));
         } else {
-          _renewAndReconnect(used);
+          _renewOrWait(used);
         }
       case 'ACCOUNT_DISABLED':
         _halt(StompStopReason.accountDisabled);
@@ -422,6 +469,18 @@ class StompClient {
       default:
         // `RATE_LIMITED`, erreur du serveur ou code inconnu : délai croissant.
         _scheduleRetry();
+    }
+  }
+
+  /// Renouvelle tout de suite pour un premier refus ; si un renouvellement vient
+  /// d'avoir lieu sans session stable depuis (refus répétés), attend d'abord le
+  /// délai croissant pour ne pas enchaîner renouvellement et `CONNECT` en boucle.
+  void _renewOrWait(StompCredentials? used) {
+    if (_retries > 0) {
+      _renewPending = true;
+      _scheduleRetry();
+    } else {
+      _renewAndReconnect(used);
     }
   }
 
@@ -451,6 +510,7 @@ class StompClient {
       return;
     }
     _tokenRenewed = true;
+    _retries++;
     unawaited(_connect());
   }
 
@@ -479,7 +539,7 @@ class StompClient {
     _retryTimer = _timers(delay, () {
       if (generation != _generation) return;
       _retryTimer = null;
-      unawaited(_connect());
+      _retryNow();
     });
   }
 
@@ -499,6 +559,7 @@ class StompClient {
     _closeTransport();
     _retryTimer?.cancel();
     _retryTimer = null;
+    _renewPending = false;
     _stopReason = reason;
     _setStatus(StompStatus.stopped);
   }
@@ -513,6 +574,8 @@ class StompClient {
   void _closeTransport() {
     _connectTimer?.cancel();
     _connectTimer = null;
+    _stableTimer?.cancel();
+    _stableTimer = null;
     _heartbeatOutTimer?.cancel();
     _heartbeatOutTimer = null;
     _heartbeatInTimer?.cancel();
