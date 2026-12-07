@@ -476,6 +476,34 @@ void main() {
       expect(h.client.stopReason, isNull);
     });
 
+    test('TOKEN_EXPIRED, panne passagère du renouvellement : la tentative suivante renouvelle avant CONNECT et ne présente jamais l\'ancien jeton', () async {
+      final StompHarness h = StompHarness(auth: FakeAuth()..renewError = StateError('réseau'));
+      await h.connect();
+
+      await h.serverError('TOKEN_EXPIRED');
+      expect(h.client.status, StompStatus.waiting);
+      h.auth.renewError = null;
+      await h.clock.advance(const Duration(seconds: 1));
+
+      expect(h.auth.calls.where((String c) => c == 'renew'), hasLength(2));
+      expect(h.transports, hasLength(2));
+      expect(h.last.frames.single.headers['Authorization'], 'Bearer jeton-2');
+    });
+
+    test('TOKEN_EXPIRED puis arrêt et redémarrage : le jeton refusé n\'est jamais représenté', () async {
+      final StompHarness h = StompHarness(auth: FakeAuth()..renewError = StateError('réseau'));
+      await h.connect();
+      await h.serverError('TOKEN_EXPIRED');
+      await h.client.stop();
+      h.auth.renewError = null;
+
+      await h.start();
+
+      expect(h.auth.calls.where((String c) => c == 'renew'), hasLength(2));
+      expect(h.transports, hasLength(2));
+      expect(h.last.frames.single.headers['Authorization'], 'Bearer jeton-2');
+    });
+
     test('TOKEN_EXPIRED répété sans CONNECTED : pas de renouvellement immédiat en chaîne', () async {
       final StompHarness h = StompHarness();
       await h.connect();

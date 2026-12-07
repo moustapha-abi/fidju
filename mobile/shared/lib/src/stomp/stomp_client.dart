@@ -211,6 +211,11 @@ class StompClient {
 
   /// Le prochain réveil de la reconnexion doit d'abord renouveler le jeton.
   bool _renewPending = false;
+
+  /// Identifiants dont le serveur a refusé le jeton (`TOKEN_EXPIRED`, `UNAUTHENTICATED`) :
+  /// ce jeton n'est plus jamais présenté, même après un arrêt et un redémarrage,
+  /// tant qu'un renouvellement n'a pas changé la version des jetons.
+  StompCredentials? _refusedCredentials;
   Timer? _heartbeatOutTimer;
   Timer? _heartbeatInTimer;
   Duration _heartbeatInInterval = Duration.zero;
@@ -323,6 +328,16 @@ class StompClient {
       // Un jeton qui casserait la trame n'est jamais envoyé : un nouvel essai donnerait le même.
       _halt(StompStopReason.refused);
       return;
+    }
+    final StompCredentials? refused = _refusedCredentials;
+    if (refused != null) {
+      if (refused.epoch == credentials.epoch && refused.tokenVersion == credentials.tokenVersion) {
+        // Même jeton que celui refusé : il est renouvelé avant tout `CONNECT`.
+        _credentials = refused;
+        unawaited(_renew(generation, refused));
+        return;
+      }
+      _refusedCredentials = null;
     }
     _credentials = credentials;
     final StompTransport transport;
@@ -485,6 +500,7 @@ class StompClient {
   }
 
   void _renewAndReconnect(StompCredentials? used) {
+    if (used != null) _refusedCredentials = used;
     _closeTransport();
     final int renewing = ++_generation;
     _setStatus(StompStatus.connecting);
@@ -500,8 +516,12 @@ class StompClient {
     try {
       renewed = await _auth.renew(used);
     } on Object {
-      // Panne passagère (réseau, serveur d'identité) : nouvelle tentative.
-      if (generation == _generation) _scheduleRetry();
+      // Panne passagère (réseau, serveur d'identité) : la prochaine tentative
+      // renouvelle d'abord, elle ne présente jamais le jeton refusé.
+      if (generation == _generation) {
+        _renewPending = true;
+        _scheduleRetry();
+      }
       return;
     }
     if (generation != _generation) return;
@@ -510,6 +530,7 @@ class StompClient {
       return;
     }
     _tokenRenewed = true;
+    _refusedCredentials = null;
     _retries++;
     unawaited(_connect());
   }
