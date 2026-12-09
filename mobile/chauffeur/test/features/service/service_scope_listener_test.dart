@@ -1,12 +1,24 @@
 import 'dart:async';
 
+import 'package:chauffeur/features/alert/alert_controller.dart';
+import 'package:chauffeur/features/alert/alert_gateway.dart';
+import 'package:chauffeur/features/alert/alert_state.dart';
 import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/hailed/hailed_controller.dart';
 import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/hailed/hailed_state.dart';
 import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_state.dart';
+import 'package:chauffeur/features/payment/cash_controller.dart';
+import 'package:chauffeur/features/payment/cash_gateway.dart';
+import 'package:chauffeur/features/payment/cash_state.dart';
+import 'package:chauffeur/features/payment/wave_qr_controller.dart';
+import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
+import 'package:chauffeur/features/payment/wave_qr_state.dart';
+import 'package:chauffeur/features/queue/queue_controller.dart';
+import 'package:chauffeur/features/queue/queue_gateway.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
+import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_state.dart';
 import 'package:chauffeur/features/service/close_controller.dart';
 import 'package:chauffeur/features/service/close_state.dart';
@@ -22,7 +34,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../hailed/hailed_fakes.dart'
     show FakeHailedGateway, FakeLocationReader, hailedContainer, hailedRide;
+import '../alert/alert_fakes.dart' show FakeAlertGateway;
 import '../offer/offer_fakes.dart' as offer show FakeOfferGateway, FakeTimer, demoNow;
+import '../payment/cash_fakes.dart' show FakeCashGateway, completedRide;
+import '../payment/wave_qr_fakes.dart' show FakeWaveQrGateway;
+import '../queue/queue_fakes.dart' show FakeQueueGateway, cashAction, completeAction;
+import '../ride/ride_fakes.dart' as ride show FakeRideGateway, demoNow, demoRideId;
 import 'service_fakes.dart';
 
 void main() {
@@ -120,6 +137,185 @@ void main() {
     await c.read(closedRecapProvider.notifier).begin(ClosedRecap(summary: demoSummary()));
     c.read(closedRecapProvider.notifier).clearAfterSignOut();
     expect(c.read(closedRecapProvider), isNull, reason: 'nouvelle connexion');
+  });
+
+  group('encaissement, paiement Wave QR, alerte et file en attente', () {
+    late FakeCashGateway cash;
+    late FakeWaveQrGateway waveQr;
+    late FakeAlertGateway alert;
+    late FakeQueueGateway queue;
+    late ProviderContainer c;
+
+    setUp(() {
+      cash = FakeCashGateway();
+      waveQr = FakeWaveQrGateway();
+      alert = FakeAlertGateway();
+      queue = FakeQueueGateway(<OutboxPendingAction>[completeAction(), cashAction()]);
+      c = serviceContainer(
+        FakeShiftGateway(),
+        extra: <Override>[
+          cashGatewayProvider.overrideWithValue(cash),
+          waveQrGatewayProvider.overrideWithValue(waveQr),
+          alertGatewayProvider.overrideWithValue(alert),
+          queueGatewayProvider.overrideWithValue(queue),
+          rideGatewayProvider.overrideWithValue(ride.FakeRideGateway(ride: completedRide())),
+          rideClockProvider.overrideWithValue(() => ride.demoNow),
+        ],
+      );
+    });
+
+    Future<void> endSession(bool expired) =>
+        expired ? c.read(listenerProvider).onSessionExpired() : c.read(listenerProvider).onUserChanged();
+
+    for (final bool expired in <bool>[false, true]) {
+      final String event = expired ? 'une session expirée' : 'un changement de compte';
+
+      test('$event vide l\'encaissement en espèces : ni course ni montant', () async {
+        await c.read(cashControllerProvider.notifier).open(completedRide());
+        await pumpEventQueue();
+        expect(c.read(cashControllerProvider).ride, isNotNull);
+
+        await endSession(expired);
+
+        expect(c.read(cashControllerProvider).ride, isNull);
+        expect(c.read(cashControllerProvider).phase, CashPhase.loading);
+        expect(c.read(cashControllerProvider).sentAmountXof, isNull);
+        expect(cash.recorded, isEmpty, reason: 'aucun envoi relancé');
+        await pumpEventQueue();
+      });
+
+      test('$event vide le paiement Wave QR : ni course ni montant', () async {
+        await c.read(waveQrControllerProvider.notifier).open(completedRide());
+        await pumpEventQueue();
+        expect(c.read(waveQrControllerProvider).ride, isNotNull);
+
+        await endSession(expired);
+
+        expect(c.read(waveQrControllerProvider).ride, isNull);
+        expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.loading);
+        expect(c.read(waveQrControllerProvider).sentAmountXof, isNull);
+        await pumpEventQueue();
+      });
+
+      test('$event vide l\'alerte : ni course ni clé d\'idempotence gardée', () async {
+        alert.error = StateError('coupure');
+        final AlertController controller = c.read(alertControllerProvider.notifier)..open(ride.demoRideId);
+        await pumpEventQueue();
+        await controller.send();
+        expect(c.read(alertControllerProvider).phase, AlertPhase.failed);
+        expect(alert.sent, hasLength(1));
+
+        await endSession(expired);
+
+        expect(c.read(alertControllerProvider).rideId, isNull);
+        expect(c.read(alertControllerProvider).phase, AlertPhase.confirm);
+        // Un chauffeur suivant sur la même course n'hérite pas de la clé du précédent.
+        alert.error = null;
+        c.read(alertControllerProvider.notifier).open(ride.demoRideId);
+        await pumpEventQueue();
+        await c.read(alertControllerProvider.notifier).send();
+        expect(alert.sent, hasLength(2));
+        expect(alert.sent[1].$2, isNot(alert.sent[0].$2));
+      });
+
+      test('$event vide la vue de la file, sans toucher la file locale ni relancer un envoi', () async {
+        c.read(queueControllerProvider.notifier).open();
+        await pumpEventQueue();
+        expect(c.read(queueControllerProvider).lines, hasLength(2));
+
+        await endSession(expired);
+
+        expect(c.read(queueControllerProvider).lines, isEmpty);
+        expect(c.read(queueControllerProvider).loaded, isFalse);
+        expect(queue.items, hasLength(2), reason: 'la file persistée reste intacte (ADR 0014)');
+        expect(queue.retries, 0, reason: 'aucun renvoi relancé');
+        await pumpEventQueue();
+      });
+    }
+
+    test('encaissement : envoi en vol puis purge, ni renvoi ni réécriture tardive', () async {
+      cash.gate = Completer<void>();
+      await c.read(cashControllerProvider.notifier).open(completedRide());
+      await pumpEventQueue();
+      expect(c.read(cashControllerProvider).phase, CashPhase.ready);
+      final Future<void> sending = c.read(cashControllerProvider.notifier).confirm();
+      await pumpEventQueue();
+      expect(c.read(cashControllerProvider).phase, CashPhase.sending);
+      expect(cash.recorded, hasLength(1));
+
+      await c.read(listenerProvider).onSessionExpired();
+      cash.gate!.complete();
+      await sending;
+      await pumpEventQueue();
+
+      expect(cash.recorded, hasLength(1), reason: 'l\'envoi parti n\'est pas relancé');
+      expect(c.read(cashControllerProvider).ride, isNull);
+      expect(c.read(cashControllerProvider).phase, CashPhase.loading);
+      expect(c.read(cashControllerProvider).payment, isNull);
+    });
+
+    test('paiement Wave QR : envoi en vol puis purge, ni renvoi ni réécriture tardive', () async {
+      waveQr.gate = Completer<void>();
+      await c.read(waveQrControllerProvider.notifier).open(completedRide());
+      await pumpEventQueue();
+      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.ready);
+      final Future<void> sending = c.read(waveQrControllerProvider.notifier).declare();
+      await pumpEventQueue();
+      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.sending);
+      expect(waveQr.declared, hasLength(1));
+
+      await c.read(listenerProvider).onSessionExpired();
+      waveQr.gate!.complete();
+      await sending;
+      await pumpEventQueue();
+
+      expect(waveQr.declared, hasLength(1), reason: 'l\'envoi parti n\'est pas relancé');
+      expect(c.read(waveQrControllerProvider).ride, isNull);
+      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.loading);
+      expect(c.read(waveQrControllerProvider).payment, isNull);
+    });
+
+    test('course : réponse en vol puis purge, ni renvoi ni réécriture tardive', () async {
+      final ride.FakeRideGateway rideGateway = ride.FakeRideGateway()..gate = Completer<void>();
+      final ProviderContainer r = serviceContainer(
+        FakeShiftGateway(),
+        extra: <Override>[
+          rideGatewayProvider.overrideWithValue(rideGateway),
+          rideClockProvider.overrideWithValue(() => ride.demoNow),
+        ],
+      );
+      await r.read(rideControllerProvider.notifier).open(ride.demoRideId);
+      await pumpEventQueue();
+      expect(r.read(rideControllerProvider).phase, RidePhase.ready);
+      final Future<void> sending = r.read(rideControllerProvider.notifier).arrive();
+      await pumpEventQueue();
+      expect(r.read(rideControllerProvider).phase, RidePhase.sending);
+      expect(rideGateway.performed, hasLength(1));
+
+      await r.read(listenerProvider).onSessionExpired();
+      rideGateway.gate!.complete();
+      await sending;
+      await pumpEventQueue();
+
+      expect(rideGateway.performed, hasLength(1), reason: 'l\'envoi parti n\'est pas relancé');
+      final RideState after = r.read(rideControllerProvider);
+      expect(after.phase, RidePhase.loading);
+      expect(after.rideId, isNull);
+      expect(after.ride, isNull);
+      expect(after.action, isNull);
+    });
+
+    test('la fin de session ne vide pas le récapitulatif, même avec ces contrôleurs remplis', () async {
+      await c.read(cashControllerProvider.notifier).open(completedRide());
+      await pumpEventQueue();
+      await c.read(closedRecapProvider.notifier).begin(ClosedRecap(summary: demoSummary()));
+
+      await endSession(true);
+
+      expect(c.read(cashControllerProvider).ride, isNull);
+      expect(c.read(closedRecapProvider)?.summary.cashCollectedXof, 4500);
+      await pumpEventQueue();
+    });
   });
 
   test('l’app chauffeur branche cet écouteur à côté du nettoyage de la session web', () {

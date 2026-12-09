@@ -27,11 +27,20 @@ class AlertController extends Notifier<AlertState> {
 
   StreamSubscription<bool>? _network;
 
+  /// Avance à chaque `build()` : une réponse d'envoi partie avant un rebuild est ignorée.
+  int _generation = 0;
+
   @override
   AlertState build() {
     // La passerelle est lue à l'envoi (`ref.read`), jamais observée ici : un changement
     // du fournisseur ne doit pas reconstruire le contrôleur ni remettre l'état à zéro.
     ref.onDispose(() => unawaited(_network?.cancel()));
+    // `invalidate` relance `build()` sur la MÊME instance : les champs privés survivent,
+    // donc la clé d'idempotence d'un chauffeur ne doit pas servir au suivant.
+    _generation++;
+    _key = null;
+    _keyedRideId = null;
+    _network = null;
     return const AlertState();
   }
 
@@ -86,18 +95,19 @@ class AlertController extends Notifier<AlertState> {
     if (!state.canSend) return;
     final String rideId = state.rideId!;
     final String key = _key ??= IdempotencyKey.generate();
+    final int generation = _generation;
     // Posé avant tout `await` : un second toucher pendant l'envoi est ignoré.
     state = state.copyWith(phase: AlertPhase.sending, clearFailure: true);
     final AlertResult result;
     try {
       result = await _gateway.send(rideId, idempotencyKey: key);
     } on Object {
-      if (!ref.mounted) return;
+      if (!ref.mounted || generation != _generation) return;
       // Erreur interne : l'alerte a pu partir, on n'affirme rien et la clé est gardée.
       state = state.copyWith(phase: AlertPhase.failed, failure: AlertFailure.unexpected);
       return;
     }
-    if (!ref.mounted || state.rideId != rideId) return;
+    if (!ref.mounted || generation != _generation || state.rideId != rideId) return;
     switch (result) {
       case AlertSent():
         _key = null;
