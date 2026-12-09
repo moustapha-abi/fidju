@@ -96,6 +96,7 @@ class RideState {
     bool clearTraceId = false,
     bool? offline,
     RideWaveStage? waveStage,
+    bool? paidAfterWait,
   }) => RideState(
     rideId: rideId,
     phase: phase ?? this.phase,
@@ -107,6 +108,6 @@ class RideState {
     traceId: clearFailure || clearTraceId ? null : traceId ?? this.traceId,
     offline: offline ?? this.offline,
     waveStage: waveStage ?? this.waveStage,
-    paidAfterWait: paidAfterWait,
+    paidAfterWait: paidAfterWait ?? this.paidAfterWait,
   );
 }

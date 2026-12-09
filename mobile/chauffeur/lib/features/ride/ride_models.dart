@@ -166,6 +166,22 @@ class DriverRide {
   /// Jeton d'ordre de la course (`revision`).
   final int? revision;
 
+  /// La même course au statut `PAYEE` : un paiement vient d'être enregistré par le cœur.
+  /// Le jeton d'ordre est gardé : la prochaine lecture du cœur, plus récente, la remplace.
+  DriverRide asPaid() => DriverRide(
+    id: id,
+    status: RideStatus.paid,
+    passengerName: passengerName,
+    pickupLabel: pickupLabel,
+    pickupEtaSeconds: pickupEtaSeconds,
+    dropoffLabel: dropoffLabel,
+    amountDueXof: amountDueXof,
+    paymentMethod: paymentMethod,
+    paymentStatus: paymentStatus,
+    mobilePaymentDeadlineAt: mobilePaymentDeadlineAt,
+    revision: revision,
+  );
+
   /// Lit une `Ride` ; `null` si la valeur n'en est pas une (identifiant ou statut
   /// absent, mal typé ou inconnu).
   static DriverRide? tryParse(Object? json) {

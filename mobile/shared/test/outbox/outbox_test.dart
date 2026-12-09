@@ -292,6 +292,27 @@ void main() {
       expect(await h.repository.pendingKeyFor(ApiOperation.closeShift), isNull);
     });
 
+    test('declareWaveQrPayment : la clé est celle de la course du chemin concret', () async {
+      const String path1 = '/api/v1/rides/r-1/payments/wave-qr';
+      final EnqueueResult first = await h.repository.enqueue(
+        operation: ApiOperation.declareWaveQrPayment,
+        path: path1,
+        body: <String, Object?>{'amountXof': 500, 'occurredAt': '2026-12-05T10:25:00.000Z'},
+      );
+
+      expect(
+        await h.repository.pendingKeyFor(ApiOperation.declareWaveQrPayment, path: path1),
+        (first as Queued).idempotencyKey,
+      );
+      expect(
+        await h.repository.pendingKeyFor(
+          ApiOperation.declareWaveQrPayment,
+          path: '/api/v1/rides/r-2/payments/wave-qr',
+        ),
+        isNull,
+      );
+    });
+
     test('pendingKeyForBody : la clé est celle de l’action dont le corps correspond, sur un même chemin', () async {
       final EnqueueResult first = await h.repository.enqueue(
         operation: ApiOperation.recordCashPayment,

@@ -381,6 +381,21 @@ class RideController extends Notifier<RideState> {
     }
   }
 
+  /// Le cœur vient d'enregistrer un paiement de la course [rideId] (déclaration « payé par
+  /// Wave » ou encaissement en espèces, réponse directe ou résultat tardif de la file), ou
+  /// de dire qu'elle était déjà payée : « Course terminée » et toute réouverture d'un écran
+  /// de paiement voient la course payée, même si l'écran de paiement se ferme par le
+  /// retour Android. Sans effet si la course affichée n'est pas cette course `TERMINEE`.
+  /// La prochaine lecture du cœur remplace cette course locale.
+  void paymentRecorded(String rideId) {
+    final DriverRide? ride = state.ride;
+    if (!ref.mounted || ride == null || ride.id != rideId) return;
+    if (state.phase != RidePhase.completed || ride.status != RideStatus.completed) return;
+    _settle(ride.asPaid());
+    // « Course payée » avec « Je suis disponible », comme pour un paiement arrivé en attente.
+    state = state.copyWith(paidAfterWait: true);
+  }
+
   /// L'écran de la course se ferme : la relecture du paiement Wave s'arrête. Aucun
   /// changement d'état (appelée pendant la destruction de l'écran).
   void stopWave() {

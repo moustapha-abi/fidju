@@ -1721,5 +1721,151 @@
   "positionRetry": "Réessayer la position",
   "@positionRetry": {
     "description": "Relance tout de suite la lecture de la position du téléphone."
+  },
+  "queueActionWaveQr": "Déclaration Wave",
+  "@queueActionWaveQr": {
+    "description": "Action de la file : déclaration « payé par Wave » par le QR fixe du marchand (declareWaveQrPayment)."
+  },
+  "waveQrTitle": "Paiement par Wave",
+  "@waveQrTitle": {
+    "description": "Titre de l'écran du QR fixe et libellé du bouton de « Course terminée » qui l'ouvre (maquette d.mode.wave, d.wqr.titre)."
+  },
+  "waveQrDueLabel": "À payer par Wave",
+  "@waveQrDueLabel": {
+    "description": "Libellé du montant dû sur l'écran du QR fixe (d.wqr.apayer)."
+  },
+  "waveQrShowText": "Montrez l’autocollant QR du tricycle au passager. Il scanne le code et saisit ce montant.",
+  "@waveQrShowText": {
+    "description": "Consigne de l'écran du QR fixe (d.wqr.montrez)."
+  },
+  "waveQrStickerLabel": "Autocollant QR Wave du tricycle",
+  "@waveQrStickerLabel": {
+    "description": "Libellé accessible du pictogramme générique du QR : aucun QR réel n'est dessiné (d.wqr.qr)."
+  },
+  "waveQrCheckTitle": "Sur l’écran du passager, vérifiez :",
+  "@waveQrCheckTitle": {
+    "description": "Titre de l'encart des vérifications (d.wqr.verif)."
+  },
+  "waveQrCheckAmount": "le montant : {amount}",
+  "@waveQrCheckAmount": {
+    "description": "Première vérification, le montant dû écrit avec son unité (d.wqr.v1).",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "waveQrCheckMerchant": "le nom du marchand [à fournir]",
+  "@waveQrCheckMerchant": {
+    "description": "Deuxième vérification. Le nom du compte marchand reste « [à fournir] » tant que la question 12 de l'ADR 0081 (issue #12) n'est pas tranchée : aucun nom inventé (d.wqr.v2)."
+  },
+  "waveQrCheckSuccess": "le paiement réussi, à l’instant",
+  "@waveQrCheckSuccess": {
+    "description": "Troisième vérification (d.wqr.v3)."
+  },
+  "waveQrDeclare": "Le passager a payé par Wave",
+  "@waveQrDeclare": {
+    "description": "Geste clé de 96 dp : déclare la course payée par Wave, en un seul toucher, sans confirmation (d.wqr.paye)."
+  },
+  "waveQrDeclareSending": "Déclaration en cours…",
+  "@waveQrDeclareSending": {
+    "description": "Libellé du geste pendant l'envoi de la déclaration."
+  },
+  "waveQrCash": "Le passager paie en espèces",
+  "@waveQrCash": {
+    "description": "Repli : revient à l'encaissement en espèces du montant dû (d.wqr.especes)."
+  },
+  "waveQrOfflineHint": "Pas de réseau : votre déclaration partira au retour du réseau.",
+  "@waveQrOfflineHint": {
+    "description": "Indication sans réseau sur l'écran du QR fixe (d.wqr.hl)."
+  },
+  "waveQrPaidMode": "Wave, QR du tricycle",
+  "@waveQrPaidMode": {
+    "description": "Mode de la course payée par déclaration (d.paye.waveQr)."
+  },
+  "waveQrPaidText": "Payé par Wave, déclaré sur le téléphone.",
+  "@waveQrPaidText": {
+    "description": "Texte de « Course payée » après une déclaration reçue par le cœur : « déclaré », jamais « confirmé » (d.paye.declare)."
+  },
+  "waveQrQueuedPill": "Payée · en file",
+  "@waveQrQueuedPill": {
+    "description": "Pastille de la course dont la déclaration est gardée sur le téléphone (maquette 06)."
+  },
+  "waveQrQueuedTitle": "Déclaration en file, pas encore reçue par FIDJU",
+  "@waveQrQueuedTitle": {
+    "description": "Titre de la carte verte tant que la déclaration Wave est en file sur le téléphone : la course n'est pas dite payée, le cœur ne l'a pas reçue et peut encore la refuser (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
+  },
+  "waveQrQueuedText": "Déclaration enregistrée sur le téléphone : envoi au retour du réseau.",
+  "@waveQrQueuedText": {
+    "description": "Texte de la carte tant que la déclaration est en file (maquette 06)."
+  },
+  "waveQrPaidAlready": "Cette course est déjà payée : il n’y a rien à déclarer.",
+  "@waveQrPaidAlready": {
+    "description": "Course trouvée déjà payée (409 PAYMENT_ALREADY_COMPLETED) : ni mode ni montant affirmés."
+  },
+  "waveQrUncertainTitle": "Déclaration incertaine",
+  "@waveQrUncertainTitle": {
+    "description": "Titre de l'état où l'on ne sait pas si la déclaration est partie."
+  },
+  "waveQrUncertainText": "Impossible de dire si la déclaration est partie : elle a peut-être été enregistrée. Touchez « Actualiser » pour le vérifier.",
+  "@waveQrUncertainText": {
+    "description": "Texte de l'état incertain."
+  },
+  "waveQrRefusedTitle": "Déclaration refusée",
+  "@waveQrRefusedTitle": {
+    "description": "Titre de l'état où le cœur a refusé la déclaration."
+  },
+  "waveQrExpiredTitle": "Déclaration non prise en compte",
+  "@waveQrExpiredTitle": {
+    "description": "Titre de l'état où la déclaration gardée sur le téléphone a quitté la file sans résultat."
+  },
+  "waveQrExpiredText": "La déclaration gardée sur le téléphone n’a pas été enregistrée par FIDJU : la course n’est pas payée. Déclarez-la de nouveau.",
+  "@waveQrExpiredText": {
+    "description": "Texte de l'état précédent."
+  },
+  "waveQrFailureRefused": "La déclaration n’a pas été acceptée. Prévenez le gestionnaire de flotte.",
+  "@waveQrFailureRefused": {
+    "description": "Refus du cœur d'un code inconnu de cette version : ne pousse pas à redéclarer."
+  },
+  "waveQrAmountChanged": "Montant dû modifié : vérifiez que le passager a payé {amount}. Sinon, ne déclarez pas.",
+  "@waveQrAmountChanged": {
+    "description": "Ligne de l'écran prêt après un refus 422 puis « Actualiser » : le montant dû a changé.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "waveQrOtherQueuedTitle": "Paiement déjà en file",
+  "@waveQrOtherQueuedTitle": {
+    "description": "Titre de l'état où un encaissement en espèces de la course est déjà en file sur le téléphone."
+  },
+  "waveQrOtherQueuedText": "Un encaissement en espèces de cette course est déjà en file sur le téléphone : il partira au retour du réseau. Ne déclarez pas de paiement Wave.",
+  "@waveQrOtherQueuedText": {
+    "description": "Texte de l'état précédent."
+  },
+  "cashWaveQueuedTitle": "Paiement déjà en file",
+  "@cashWaveQueuedTitle": {
+    "description": "Titre de l'état où une déclaration Wave de la course est déjà en file sur le téléphone."
+  },
+  "cashWaveQueuedText": "Une déclaration Wave de cette course est déjà en file sur le téléphone : elle partira au retour du réseau. N’encaissez pas en espèces.",
+  "@cashWaveQueuedText": {
+    "description": "Texte de l'état précédent."
+  },
+  "waveQrNotDeclarableTitle": "Déclaration impossible",
+  "@waveQrNotDeclarableTitle": {
+    "description": "Titre de l'état où la course n'est pas déclarable."
+  },
+  "waveQrNotDeclarableText": "Impossible d’afficher le montant à déclarer pour le moment. Touchez « Actualiser ».",
+  "@waveQrNotDeclarableText": {
+    "description": "Texte de l'état précédent."
+  },
+  "waveQrFailureAmountMismatch": "Le montant dû a changé. Touchez « Actualiser » pour voir le nouveau montant.",
+  "@waveQrFailureAmountMismatch": {
+    "description": "Refus 422 PAYMENT_AMOUNT_MISMATCH."
+  },
+  "waveQrFailureNotAllowed": "La course n’est plus terminée : elle a peut-être été annulée ou déjà modifiée. Touchez « Actualiser » pour voir son état.",
+  "@waveQrFailureNotAllowed": {
+    "description": "Refus 409 PAYMENT_NOT_ALLOWED_IN_STATUS."
   }
 }

@@ -30,6 +30,17 @@ class RideOfflineStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Texte agrandi : le mot « Voir » passe sous le message au lieu de lui voler
+    // sa largeur (le message ferait sinon une colonne de quelques lettres).
+    final bool stacked = onSee != null && MediaQuery.textScalerOf(context).scale(14) / 14 > 1.3;
+    final Widget messageText = Text(
+      message,
+      style: FidjuTypography.of(context).bodyMedium!.copyWith(
+        color: FidjuColors.white,
+        fontSize: 14.5,
+        fontWeight: FontWeight.w700,
+      ),
+    );
     final Widget content = IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -48,16 +59,18 @@ class RideOfflineStrip extends StatelessWidget {
                   ),
                   const SizedBox(width: FidjuSpacing.md),
                   Expanded(
-                    child: Text(
-                      message,
-                      style: FidjuTypography.of(context).bodyMedium!.copyWith(
-                        color: FidjuColors.white,
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                    child: stacked
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              messageText,
+                              const SizedBox(height: FidjuSpacing.sm),
+                              StripSeeLink(label: seeLabel!),
+                            ],
+                          )
+                        : messageText,
                   ),
-                  if (onSee != null) ...<Widget>[
+                  if (onSee != null && !stacked) ...<Widget>[
                     const SizedBox(width: FidjuSpacing.sm),
                     StripSeeLink(label: seeLabel!),
                   ],

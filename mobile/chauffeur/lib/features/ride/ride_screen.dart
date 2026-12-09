@@ -9,6 +9,7 @@ import '../alert/widgets/alert_entry_button.dart';
 import '../offer/offer_format.dart';
 import '../offer/offer_models.dart' show OfferPaymentMethod;
 import '../payment/cash_payment_screen.dart';
+import '../payment/wave_qr_screen.dart';
 import '../payment/widgets/cash_parts.dart' show CashPaidCard;
 import '../payment/widgets/wave_parts.dart';
 import '../queue/queue_screen.dart';
@@ -114,25 +115,38 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
     });
   }
 
-  /// Ouvre l'encaissement en espèces de la course [ride] (`TERMINEE`).
-  void _openCash(DriverRide ride) {
-    unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (BuildContext routeContext) => CashPaymentScreen(
-            ride: ride,
-            onAvailable: () {
-              Navigator.of(routeContext).pop();
-              // La course est relue : payée, elle n'offre plus l'encaissement.
-              if (!mounted) return;
-              unawaited(ref.read(rideControllerProvider.notifier).reload());
-              widget.onAvailable?.call();
-            },
-          ),
-        ),
-      ),
-    );
+  /// « Je suis disponible » d'un écran de paiement : il se ferme, la course est relue et
+  /// l'appelant est averti.
+  void _backToAvailable(BuildContext routeContext) {
+    Navigator.of(routeContext).pop();
+    // La course est relue : payée, elle n'offre plus l'encaissement.
+    if (!mounted) return;
+    unawaited(ref.read(rideControllerProvider.notifier).reload());
+    widget.onAvailable?.call();
   }
+
+  /// Route de l'encaissement en espèces de la course [ride] (`TERMINEE`).
+  Route<void> _cashRoute(DriverRide ride) => MaterialPageRoute<void>(
+    builder: (BuildContext routeContext) =>
+        CashPaymentScreen(ride: ride, onAvailable: () => _backToAvailable(routeContext)),
+  );
+
+  /// Route de « Paiement par Wave » (QR fixe du marchand) de la course [ride] (`TERMINEE`) :
+  /// « Le passager paie en espèces » la remplace par l'encaissement en espèces.
+  Route<void> _waveQrRoute(DriverRide ride) => MaterialPageRoute<void>(
+    builder: (BuildContext routeContext) => WaveQrScreen(
+      ride: ride,
+      onAvailable: () => _backToAvailable(routeContext),
+      onCash: () => unawaited(Navigator.of(routeContext).pushReplacement<void, void>(_cashRoute(ride))),
+    ),
+  );
+
+  /// Ouvre l'encaissement en espèces de la course [ride] (`TERMINEE`).
+  void _openCash(DriverRide ride) => unawaited(Navigator.of(context).push<void>(_cashRoute(ride)));
+
+  /// Ouvre « Paiement par Wave » (QR fixe du marchand) de la course [ride] (`TERMINEE`,
+  /// de toute origine, ADR 0082).
+  void _openWaveQr(DriverRide ride) => unawaited(Navigator.of(context).push<void>(_waveQrRoute(ride)));
 
   @override
   Widget build(BuildContext context) {
@@ -362,6 +376,15 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                   keyGesture: true,
                   onPressed: () => _openCash(ride),
                 ),
+              // La déclaration « payé par Wave » est offerte pendant l'attente du paiement en
+              // ligne comme après son échec (ADR 0082) : la déclaration l'annule côté cœur.
+              if (due != null)
+                RideButton(
+                  label: l10n.waveQrTitle,
+                  icon: Icons.qr_code_2,
+                  secondary: true,
+                  onPressed: () => _openWaveQr(ride),
+                ),
             ],
           );
         }
@@ -399,6 +422,15 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                 icon: Icons.payments_outlined,
                 keyGesture: true,
                 onPressed: () => _openCash(ride),
+              ),
+            // Choix du mode (maquette 01) : Wave par le QR fixe, pour toute origine. Le
+            // paiement « une partie par Wave » n'est pas proposé (contrat non écrit).
+            if (ride.status == RideStatus.completed && ride.amountDueXof != null)
+              RideButton(
+                label: l10n.waveQrTitle,
+                icon: Icons.qr_code_2,
+                light: true,
+                onPressed: () => _openWaveQr(ride),
               ),
           ],
         );

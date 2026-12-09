@@ -55,8 +55,10 @@ void main() {
       expect(find.text(fr.waveWaitingText), findsOneWidget);
       expect(find.text(fr.waveWaitingOffline), findsNothing);
       expect(find.text(fr.rideOfflineBanner), findsNothing);
-      // Le seul geste, 96 dp (ADR 0058), blanc et non jaune.
-      expect(find.byType(RideButton), findsOneWidget);
+      // Le geste principal, 96 dp (ADR 0058), blanc et non jaune ; la déclaration « payé par
+      // Wave » (#562) est offerte dessous, en bouton secondaire.
+      expect(find.byType(RideButton), findsNWidgets(2));
+      expect(button(fr.waveQrTitle), findsOneWidget);
       expect(button(fr.rideCollectCash), findsOneWidget);
       expectVisible(tester, button(fr.rideCollectCash), minHeight: 96);
       expect(fillOf(tester, button(fr.rideCollectCash)), FidjuColors.white);
@@ -157,6 +159,29 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(CashPaymentScreen), findsNothing);
+    });
+
+    testWidgets('encaissement réussi puis retour Android : « Course payée », plus aucun geste de paiement', (tester) async {
+      final FakeRideGateway rides = waitingGateway();
+      final FakeCashGateway cash = FakeCashGateway();
+      await pumpFromRide(tester, rides, cash);
+      await openCash(tester, fr.rideCollectCash);
+      await tester.tap(button(fr.cashConfirm(fr.offerAmountValue(formatXof(500)))));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text(fr.cashPaidTitle), findsOneWidget);
+      expect(cash.recorded, hasLength(1));
+
+      // Retour Android : l'écran se ferme sans passer par « Je suis disponible ».
+      Navigator.of(tester.element(find.byType(CashPaymentScreen))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.byType(CashPaymentScreen), findsNothing);
+      expect(find.text(fr.cashPaidTitle), findsOneWidget);
+      expect(button(fr.rideCollectCash), findsNothing);
+      expect(button(fr.waveQrTitle), findsNothing);
+      expect(cash.recorded, hasLength(1));
     });
 
     testWidgets('Wave payé alors que l’encaissement est déjà en file : l’attente en file reste, rien n’est renvoyé', (tester) async {
@@ -293,7 +318,8 @@ void main() {
       expect(find.text(fr.waveNotReceivedTitle), findsNothing);
       expect(find.text(fr.waveWaitingTitle), findsNothing);
       expect(find.text(fr.offerAmountValue(formatXof(500))), findsOneWidget);
-      expect(find.byType(RideButton), findsOneWidget);
+      expect(find.byType(RideButton), findsNWidgets(2));
+      expect(button(fr.waveQrTitle), findsOneWidget);
       expect(button(label), findsOneWidget);
       expectVisible(tester, button(label), minHeight: 96);
       expect(fillOf(tester, button(label)), FidjuColors.yellow);

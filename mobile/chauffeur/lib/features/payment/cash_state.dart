@@ -32,6 +32,10 @@ enum CashPhase {
 
   /// La course n'est pas encaissable (pas `TERMINEE`, montant dû non servi).
   notCollectable,
+
+  /// Une déclaration Wave de cette course est déjà en file sur le téléphone : aucun geste
+  /// de paiement, pour ne pas mettre deux paiements en file.
+  waveQueued,
 }
 
 /// État de l'encaissement en espèces d'une course.

@@ -167,9 +167,11 @@ void main() {
       expect(find.text(fr.offerPaymentAfterRide), findsNothing);
       expect(find.text(fr.rideCompletedText), findsOneWidget);
       expect(find.text(fr.rideStatusInProgress), findsNothing);
-      // Le seul geste est l'encaissement en espèces (L1-PAY-01).
-      expect(find.byType(RideButton), findsOneWidget);
+      // Choix du mode : l'encaissement en espèces (L1-PAY-01) et « Paiement par Wave »
+      // (QR fixe du marchand, #562). Pas de paiement en deux parts.
+      expect(find.byType(RideButton), findsNWidgets(2));
       expect(button(fr.rideCollectCash), findsOneWidget);
+      expect(button(fr.waveQrTitle), findsOneWidget);
     });
 
     testWidgets('sans réseau : « fin de course enregistrée sur le téléphone », jamais « terminée »', (tester) async {
@@ -312,11 +314,14 @@ void main() {
       expect(find.text(fr.offerAmountValue(formatXof(500))), findsOneWidget);
       expect(find.text(fr.offerPaymentAfterRide), findsNothing);
       expect(find.text(fr.rideCompletedText), findsOneWidget);
-      expect(find.byType(RideButton), findsOneWidget);
+      expect(find.byType(RideButton), findsNWidgets(2));
       expect(button(fr.rideCollectCash), findsOneWidget);
       expectVisibleWithoutScrolling(tester, button(fr.rideCollectCash), minHeight: 96);
+      expect(button(fr.waveQrTitle), findsOneWidget);
+      expectVisibleWithoutScrolling(tester, button(fr.waveQrTitle), minHeight: 72);
       expect(find.text(fr.offerPaymentCash), findsOneWidget);
-      expect(find.textContaining('Wave'), findsNothing);
+      // Le paiement « une partie par Wave » n'est pas proposé (contrat non écrit).
+      expect(find.textContaining('partie'), findsNothing);
     });
 
     testWidgets('course PAYEE (montant dû nul) : rien à encaisser, aucun montant réclamé', (tester) async {

@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../ride/ride_controller.dart' show rideControllerProvider;
 import '../ride/ride_gateway.dart';
 import '../ride/ride_models.dart';
 import 'cash_gateway.dart';
 import 'cash_models.dart';
 import 'cash_state.dart';
+import 'wave_qr_gateway.dart' show waveQrGatewayProvider;
 
 /// Encaissement en espèces d'une course `TERMINEE` (L1-PAY-01, partie chauffeur 1).
 ///
@@ -116,8 +118,108 @@ class CashController extends Notifier<CashState> {
       _watch(key);
       return;
     }
+    // Une déclaration Wave de la course déjà en file : pas de seconde action.
+    if (key == null && _paidElsewhere == null && ride.status == RideStatus.completed) {
+      final bool waveQueued = await _waveQueued(ride.id);
+      if (!_current(generation)) return;
+      // La course vue payée pendant la lecture de la file l'emporte.
+      if (waveQueued && _paidElsewhere == null) {
+        state = CashState(ride: ride, phase: CashPhase.waveQueued);
+        return;
+      }
+    }
     final DriverRide? paid = _paidElsewhere;
-    _settle(paid ?? ride);
+    if (paid != null || ride.status != RideStatus.completed) {
+      _settle(paid ?? ride);
+      return;
+    }
+    await _readFresh(ride, generation);
+  }
+
+  /// Le geste d'encaissement se rend après une lecture réussie de la course : la course
+  /// reçue de l'écran précédent a pu être payée depuis (encaissement déjà fait, retour
+  /// Android, autre appareil). Sans réseau, la course la plus récente connue du téléphone
+  /// tranche (payée : aucun geste ; `TERMINEE` sans paiement en file : geste, qui part dans
+  /// la file locale). Un refus ou une erreur du cœur laisse « Actualiser » seul.
+  Future<void> _readFresh(DriverRide ride, int generation) async {
+    CashFailure failure;
+    String? traceId;
+    try {
+      final DriverRide fresh = await _rides.loadRide(ride.id);
+      if (!_current(generation)) return;
+      _settle(_paidElsewhere ?? fresh);
+      if (state.phase == CashPhase.paid) _notifyPaid(ride.id);
+      return;
+    } on NetworkUnavailable {
+      if (!_current(generation)) return;
+      // Pas de réseau : la file locale doit rester utilisable. La protection contre un
+      // second paiement se rabat sur la course la plus récente connue du téléphone.
+      final DriverRide local = _latestLocal(ride);
+      _settle(_paidElsewhere ?? local);
+      if (state.phase == CashPhase.paid) {
+        _notifyPaid(ride.id);
+      } else if (state.phase == CashPhase.ready) {
+        final bool offline = await _isOffline();
+        if (!_current(generation)) return;
+        if (offline) state = state.copyWith(offline: true);
+      }
+      return;
+    } on ApiProblem catch (problem) {
+      // Refus ou erreur du cœur (401, 403, 404, 5xx...) : rien n'est affirmé, pas de geste.
+      failure = cashFailureFromProblem(problem);
+      traceId = problem.traceId;
+    } on Object {
+      failure = CashFailure.unexpected;
+    }
+    if (!_current(generation)) return;
+    final DriverRide? paid = _paidElsewhere;
+    if (paid != null) {
+      _settle(paid);
+      return;
+    }
+    final bool offline = await _isOffline();
+    if (!_current(generation)) return;
+    state = CashState(
+      ride: ride,
+      phase: CashPhase.notCollectable,
+      readFailure: failure,
+      traceId: traceId,
+      offline: offline,
+    );
+  }
+
+  /// La course la plus récente connue du téléphone, pour [received] reçue à l'ouverture :
+  /// celle de l'écran de la course si elle est payée (`paymentRecorded` après un succès),
+  /// sinon [received].
+  DriverRide _latestLocal(DriverRide received) {
+    try {
+      final DriverRide? local = ref.read(rideControllerProvider).ride;
+      if (local != null && local.id == received.id && local.status == RideStatus.paid) return local;
+    } on Object {
+      // Écran de la course indisponible : la course reçue fait foi.
+    }
+    return received;
+  }
+
+  /// Le cœur a enregistré le paiement de la course (ou la dit déjà payée) : l'écran de la
+  /// course la voit payée, que cet écran se ferme par « Je suis disponible » ou par le
+  /// retour Android.
+  void _notifyPaid(String rideId) {
+    try {
+      ref.read(rideControllerProvider.notifier).paymentRecorded(rideId);
+    } on Object {
+      // Écran de la course indisponible : la prochaine ouverture relit la course.
+    }
+  }
+
+  /// Vrai si une déclaration Wave de la course est encore dans la file du téléphone.
+  /// File illisible : faux.
+  Future<bool> _waveQueued(String rideId) async {
+    try {
+      return await ref.read(waveQrGatewayProvider).pendingKey(rideId) != null;
+    } on Object {
+      return false;
+    }
   }
 
   /// L'écran de la course a vu la course `PAYEE` (paiement Wave arrivé) pendant que
@@ -131,7 +233,7 @@ class CashController extends Notifier<CashState> {
     switch (state.phase) {
       case CashPhase.loading:
         _paidElsewhere = paid;
-      case CashPhase.ready || CashPhase.notCollectable:
+      case CashPhase.ready || CashPhase.notCollectable || CashPhase.waveQueued:
         _settle(paid);
       case CashPhase.sending ||
           CashPhase.queued ||
@@ -199,6 +301,7 @@ class CashController extends Notifier<CashState> {
       case CashDone(:final CashPayment payment):
         _stopWatching();
         state = CashState(ride: state.ride, phase: CashPhase.paid, payment: payment);
+        _notifyPaid(state.ride?.id ?? payment.rideId);
       case CashQueued(:final String? idempotencyKey):
         state = state.copyWith(
           phase: CashPhase.queued,
@@ -215,6 +318,8 @@ class CashController extends Notifier<CashState> {
           // Course déjà payée : l'état payé, pas une erreur bloquante. Le mode et le
           // montant payés ne sont pas connus ici : rien n'en est affirmé.
           state = CashState(ride: state.ride, phase: CashPhase.paid);
+          final String? rideId = state.ride?.id;
+          if (rideId != null) _notifyPaid(rideId);
           return;
         }
         state = state.copyWith(
@@ -262,6 +367,14 @@ class CashController extends Notifier<CashState> {
         _watch(key);
       }
     }
+    // La déclaration Wave en file a pu partir ou disparaître. Même sortie de la file,
+    // l'état bloquant reste jusqu'à une relecture réussie de la course : elle seule tranche
+    // (payée, ou `TERMINEE` et geste rendu). Un échec de lecture garde le blocage.
+    bool releaseWave = false;
+    if (state.phase == CashPhase.waveQueued) {
+      releaseWave = !await _waveQueued(ride.id);
+      if (!_current(generation)) return;
+    }
     // La file est lue AVANT le cœur : un encaissement déjà parti (donc enregistré)
     // est alors retrouvé par la lecture de la course, et un encaissement disparu sans
     // résultat (refus manqué, purge par âge) n'est jamais confondu avec lui.
@@ -271,7 +384,7 @@ class CashController extends Notifier<CashState> {
     try {
       final DriverRide fresh = await _rides.loadRide(ride.id);
       if (!_current(generation)) return;
-      _onFreshRide(fresh);
+      _onFreshRide(fresh, releaseWave: releaseWave);
       if (keyGone && _queuedKey == trackedKey) _expireWaiting();
     } on NetworkUnavailable {
       if (!_current(generation)) return;
@@ -324,7 +437,7 @@ class CashController extends Notifier<CashState> {
 
   /// Course relue : une révision inférieure à celle déjà appliquée (`Ride.revision`,
   /// jeton d'ordre du contrat) est ignorée. Sans comparaison possible, on applique.
-  void _onFreshRide(DriverRide fresh) {
+  void _onFreshRide(DriverRide fresh, {bool releaseWave = false}) {
     final DriverRide? known = state.ride;
     final int? knownRevision = known?.revision;
     final int? freshRevision = fresh.revision;
@@ -341,13 +454,18 @@ class CashController extends Notifier<CashState> {
       // vient d'être enregistré, son mode et son montant restent affichés.
       _stopWatching();
       state = CashState(ride: fresh, phase: CashPhase.paid, payment: state.payment);
+      _notifyPaid(fresh.id);
       return;
     }
     switch (state.phase) {
       case CashPhase.paid:
         // Un paiement enregistré ne se défait pas sur une lecture.
         state = state.copyWith(offline: false, clearReadFailure: true);
-      case CashPhase.queued || CashPhase.sending:
+      case CashPhase.waveQueued when releaseWave:
+        // La déclaration a quitté la file et la course est relue : elle tranche.
+        _stopWatching();
+        _settle(fresh);
+      case CashPhase.queued || CashPhase.sending || CashPhase.waveQueued:
         // Rien n'a changé pour l'encaissement en attente : l'attente reste affichée.
         state = state.copyWith(ride: fresh, offline: false, clearReadFailure: true);
       case CashPhase.refused when state.failure == CashFailure.handoverValidated:

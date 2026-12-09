@@ -295,6 +295,25 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
             RideButton(label: l10n.cashAvailable, onPressed: widget.onAvailable),
           ],
         );
+      case CashPhase.waveQueued:
+        return scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              pill,
+              const SizedBox(height: FidjuSpacing.xl),
+              CashNotice(
+                icon: Icons.info_outline,
+                title: l10n.cashWaveQueuedTitle,
+                text: l10n.cashWaveQueuedText,
+                failure: readFailure,
+                traceId: readTrace,
+              ),
+            ],
+          ),
+          // Rien à payer depuis l'écran : le paiement en file suit son cours.
+          actions: availableThenRefresh,
+        );
       case CashPhase.notCollectable:
         return scaffold(
           body: Column(
