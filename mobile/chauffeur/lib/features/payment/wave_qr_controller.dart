@@ -44,6 +44,14 @@ class WaveQrController extends Notifier<WaveQrState> {
       unawaited(_queuedWatch?.cancel());
       unawaited(_networkWatch?.cancel());
     });
+    // `invalidate` relance `build()` sur la MÊME instance : les champs privés survivent.
+    // Tout est remis à zéro, et la génération avance pour qu'une réponse partie avant
+    // le rebuild (envoi en vol, lecture, file) soit ignorée.
+    _generation++;
+    _queuedWatch = null;
+    _queuedKey = null;
+    _networkWatch = null;
+    _paidElsewhere = null;
     _listenNetwork();
     return const WaveQrState();
   }

@@ -74,6 +74,15 @@ class RideController extends Notifier<RideState> {
       unawaited(_queuedWatch?.cancel());
       _stopWave();
     });
+    // `invalidate` relance `build()` sur la MÊME instance : les champs privés survivent.
+    // Génération avancée (réponses en vol ignorées), clé et drapeaux remis à zéro.
+    _generation++;
+    _queuedWatch = null;
+    _queuedKey = null;
+    _waveReading = false;
+    _screenClosed = false;
+    _inBackground = false;
+    _waveGaveUp = false;
     return const RideState();
   }
 

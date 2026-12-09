@@ -61,6 +61,14 @@ class HailedController extends Notifier<HailedState> {
       unawaited(_dropoffWatch?.cancel());
       unawaited(_networkWatch?.cancel());
     });
+    // `invalidate` relance `build()` sur la MÊME instance : les champs privés survivent.
+    // Clés et abonnements remis à zéro, génération avancée (réponses en vol ignorées).
+    _generation++;
+    _createWatch = null;
+    _dropoffWatch = null;
+    _createKey = null;
+    _dropoffKey = null;
+    _networkWatch = null;
     return const HailedState();
   }
 

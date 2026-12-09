@@ -39,9 +39,18 @@ class QueueController extends Notifier<QueueState> {
   /// Clés encore gardées dans la file à la dernière lecture.
   Set<String> _present = <String>{};
 
+  /// Avance à chaque `build()` : un renvoi parti avant un rebuild est ignoré à son retour.
+  int _generation = 0;
+
   @override
   QueueState build() {
     ref.onDispose(_cancel);
+    // `invalidate` relance `build()` sur la MÊME instance : les champs privés survivent.
+    _generation++;
+    _known.clear();
+    _final.clear();
+    _early.clear();
+    _present = <String>{};
     return const QueueState();
   }
 
@@ -131,6 +140,7 @@ class QueueController extends Notifier<QueueState> {
   /// actions n'ont pas pu partir. Rien n'est supprimé.
   Future<void> retry() async {
     if (state.retrying || !state.loaded) return;
+    final int generation = _generation;
     _publish(retrying: true, notice: QueueNotice.none);
     List<OutboxOutcome> outcomes = <OutboxOutcome>[];
     try {
@@ -138,7 +148,7 @@ class QueueController extends Notifier<QueueState> {
     } on Object {
       // Les actions restent en file : le renvoi n'a rien perdu.
     }
-    if (!ref.mounted) return;
+    if (!ref.mounted || generation != _generation) return;
     outcomes.forEach(_record);
     // Une action sortie de la file sans résultat (âge maximal dépassé) n'est pas
     // « envoyée » : elle ne figure plus dans la liste.
@@ -150,7 +160,7 @@ class QueueController extends Notifier<QueueState> {
       // État du réseau illisible : on ne l'affirme pas.
       online = true;
     }
-    if (!ref.mounted) return;
+    if (!ref.mounted || generation != _generation) return;
     _publish(retrying: false, notice: QueueNotice.none);
     if (state.waitingCount > 0) {
       state = state.copyWith(notice: online ? QueueNotice.stillWaiting : QueueNotice.stillOffline);
