@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../payment/cash_fakes.dart' show FakeCashGateway, FakeNetworkStatus;
 import '../ride/ride_fakes.dart' show FakeRideGateway;
+import '../alert/alert_fakes.dart' show FakeAlertGateway;
 import 'hailed_fakes.dart';
 
 /// Parcours et écrans de la course hélée (L1-RID-03, partie mobile 1), téléphone en
@@ -141,6 +142,49 @@ void main() {
 
       expect(find.text(fr.rideQueuedCompleteTitle), findsOneWidget);
       expect(find.text(fr.rideStatusCompleted), findsNothing);
+      // Course hélée confirmée, encore `EN_COURSE` côté cœur : « Alerte » reste offerte.
+      expect(find.text(fr.alertButton), findsOneWidget);
+    });
+
+    testWidgets('création en file, pas confirmée par le cœur : pas d\'alerte', (tester) async {
+      await pumpHailed(tester, queuedCreation());
+
+      expect(find.text(fr.hailedQueuedTitle), findsOneWidget);
+      expect(find.text(fr.alertButton), findsNothing);
+    });
+
+    testWidgets('fin de course incertaine : « Alerte » reste offerte, confirmation « Vous »', (tester) async {
+      final FakeRideGateway rides = FakeRideGateway(ride: hailedRide())..performError = StateError('panne');
+      await pumpHailed(tester, FakeHailedGateway(), rides: rides, alerts: FakeAlertGateway());
+
+      await tester.tap(button(fr.rideComplete));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.rideUncertainTitle), findsOneWidget);
+      expect(find.text(fr.alertButton), findsOneWidget);
+
+      await tester.tap(find.text(fr.alertButton));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.alertReceivesDriverOnly), findsOneWidget);
+      expect(find.text(fr.alertReceivesPeople), findsNothing);
+    });
+
+    testWidgets('fin de course expirée : « Alerte » reste offerte, confirmation « Vous »', (tester) async {
+      final FakeRideGateway rides = FakeRideGateway(ride: hailedRide())
+        ..answer = ((RideAction _) => const RideActionQueued('c1'));
+      await pumpHailed(tester, FakeHailedGateway(), rides: rides, alerts: FakeAlertGateway());
+
+      await tester.tap(button(fr.rideComplete));
+      await tester.pumpAndSettle();
+      rides.pending = null;
+      await tester.tap(button(fr.rideRefresh));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.rideExpiredTitle), findsOneWidget);
+      expect(find.text(fr.alertButton), findsOneWidget);
+
+      await tester.tap(find.text(fr.alertButton));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.alertReceivesDriverOnly), findsOneWidget);
+      expect(find.text(fr.alertReceivesPeople), findsNothing);
     });
   });
 

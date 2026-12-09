@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chauffeur/features/alert/alert_gateway.dart';
 import 'package:chauffeur/features/hailed/hailed_controller.dart';
 import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/hailed/hailed_models.dart';
@@ -228,9 +229,11 @@ ProviderContainer hailedContainer(
   FakeLocationReader? reader,
   FakeRideGateway? rides,
   FakeNetworkStatus? network,
+  AlertGateway? alerts,
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
+      if (alerts != null) alertGatewayProvider.overrideWithValue(alerts),
       networkStatusProvider.overrideWithValue(network ?? FakeNetworkStatus()),
       hailedGatewayProvider.overrideWithValue(gateway),
       if (reader != null) hailedLocationReaderProvider.overrideWithValue(reader),
@@ -252,6 +255,7 @@ Future<ProviderContainer> pumpHailed(
   FakeLocationReader? reader,
   FakeRideGateway? rides,
   FakeNetworkStatus? network,
+  AlertGateway? alerts,
   bool start = true,
   double textScale = 1.0,
   Key? boundaryKey,
@@ -261,7 +265,13 @@ Future<ProviderContainer> pumpHailed(
   usePhonePortrait(tester);
   final ProviderContainer c =
       container ??
-      hailedContainer(gateway, reader: reader ?? FakeLocationReader(), rides: rides, network: network);
+      hailedContainer(
+        gateway,
+        reader: reader ?? FakeLocationReader(),
+        rides: rides,
+        network: network,
+        alerts: alerts,
+      );
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: FidjuTheme.light(tablet: true),

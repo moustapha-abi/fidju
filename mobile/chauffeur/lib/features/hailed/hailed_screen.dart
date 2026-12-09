@@ -169,7 +169,12 @@ class HailedView extends ConsumerWidget {
           dropoffRequired =
               rides.phase == RidePhase.refused && rides.failure == RideFailure.dropoffRequired;
           if (!dropoffRequired) {
-            return RideScreen(rideId: ride.id, alreadyOpen: true, onAvailable: controller.leave);
+            return RideScreen(
+              rideId: ride.id,
+              alreadyOpen: true,
+              hailed: true,
+              onAvailable: controller.leave,
+            );
           }
         }
         return _active(context, state, ride, controller, scaffold, dropoffRequired);
