@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.21.0
+  version: 3.22.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -625,7 +625,8 @@ tags:
 
       Une fois le paiement refusé, abandonné ou le délai écoulé, il n'est plus en attente : la
       course reste `TERMINEE` et entre dans « Courses non payées » (point 5). Pendant l'attente, la
-      fermeture du service est refusée (`closeShift`, `409 WAVE_PAYMENT_PENDING`) ; l'encaissement
+      fermeture du service est refusée (`closeShift`, `409 WAVE_PAYMENT_PENDING`, qui désigne les
+      courses en attente dans `pendingWaveRides` depuis 3.22.0) ; l'encaissement
       en espèces reste permis à tout moment et lève ce refus, de même que la déclaration par le QR
       fixe du marchand (`declareWaveQrPayment`, depuis 3.21.0). Aucun encaissement n'est jamais
       déclaré à la place du chauffeur.
@@ -1970,13 +1971,32 @@ paths:
         un succès reçu pour un paiement annulé : rapprochement par le support, remboursement
         possible (`createRefund`), selon `receiveWaveWebhook` et `receiveOrangeMoneyWebhook`.
 
+        **Courses désignées dans le refus** (issue #583, depuis 3.22.0) : la réponse
+        `409 WAVE_PAYMENT_PENDING` porte, en extension du Problem (`ShiftCloseProblem`), la liste
+        `pendingWaveRides` de **toutes** les courses du service dont le paiement Wave est en attente
+        à l'instant du contrôle, au moins une. Chaque élément donne l'identifiant de la course
+        (`rideId`, à passer à `recordCashPayment` ou à `declareWaveQrPayment`), son montant dû
+        (`amountDueXof`, égal à `Ride.amountDueXof`) et son échéance d'attente
+        (`mobilePaymentDeadlineAt`, égale à `Ride.mobilePaymentDeadlineAt`). Aucune donnée du
+        passager (ADR 0069). Le contrat ne fixe pas l'ordre de la liste ni la façon dont l'app
+        présente une ou plusieurs courses. Les autres refus `409` de `closeShift`
+        (`RIDE_IN_PROGRESS`, `IDEMPOTENCY_REQUEST_IN_PROGRESS`…) ne portent pas ce champ.
+
         `409 WAVE_PAYMENT_PENDING` est une erreur métier, mémorisée avec la clé d'idempotence comme
-        `RIDE_IN_PROGRESS` : un rejeu avec la même clé reçoit le même refus. Une nouvelle demande de
+        `RIDE_IN_PROGRESS` : un rejeu avec la même clé reçoit le même refus, **à l'identique, liste
+        `pendingWaveRides` comprise**, telle qu'elle était au premier traitement ; elle n'est pas
+        recalculée. Elle peut donc désigner une course réglée depuis : un encaissement sur une course
+        déjà `PAYEE` reçoit `409 PAYMENT_ALREADY_COMPLETED` (règle existante de `recordCashPayment`),
+        et l'état courant d'une course se lit par `getRide`. Une nouvelle demande de
         fermeture, après l'encaissement ou la fin de l'attente, est une nouvelle action, avec une
-        nouvelle clé. **Fermeture mise en file pendant une coupure** (L1-DRV-01) : les actions mises
-        en file avant elle (encaissements, fin de course) sont rejouées d'abord, dans l'ordre ; si la
-        fermeture rejouée reçoit `409 WAVE_PAYMENT_PENDING`, l'app garde le service ouvert, affiche
-        le refus et propose « Encaisser en espèces » ; aucune fermeture n'est simulée sur l'appareil.
+        nouvelle clé ; sa réponse, si elle est encore un refus, porte la liste à jour.
+        **Fermeture mise en file pendant une coupure** (L1-DRV-01) : les actions mises
+        en file avant elle (encaissements, fin de course) sont rejouées d'abord, dans l'ordre ; la
+        fermeture est contrôlée à sa première réception par le cœur, donc après ces actions, et la
+        liste reflète l'état des paiements à cet instant. Si la fermeture rejouée reçoit
+        `409 WAVE_PAYMENT_PENDING`, l'app garde le service ouvert, affiche le refus avec la ou les
+        courses désignées et propose « Encaisser en espèces » pour une course de la liste ; aucune
+        fermeture n'est simulée sur l'appareil.
 
         Le chauffeur ne
         ferme que son propre service, et seulement depuis la tablette du véhicule de ce service
@@ -2016,7 +2036,14 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/Conflict'
+          description: |
+            Conflit avec l'état courant. Le `code` précise le cas : `RIDE_IN_PROGRESS`,
+            `WAVE_PAYMENT_PENDING` (avec `pendingWaveRides`, depuis 3.22.0),
+            `IDEMPOTENCY_REQUEST_IN_PROGRESS`…
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ShiftCloseProblem'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/shifts:
@@ -6152,6 +6179,48 @@ components:
           description: Chemin du champ en notation pointée.
         message:
           type: string
+    ShiftCloseProblem:
+      description: |
+        Refus `409` de `closeShift` (depuis 3.22.0, issue #583). Problem étendu du champ
+        `pendingWaveRides`, présent si et seulement si `code` vaut `WAVE_PAYMENT_PENDING` ; absent
+        pour tout autre code. Les clients ignorent un champ inconnu (règle 2 du README du contrat).
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            pendingWaveRides:
+              type: array
+              minItems: 1
+              description: |
+                Toutes les courses du service dont le paiement Wave est en attente au moment du
+                contrôle (définition dans la description du tag `payment`). Ordre non fixé par le
+                contrat. Mémorisée avec la clé d'idempotence et rendue à l'identique lors d'un rejeu
+                (voir `closeShift`).
+              items:
+                $ref: '#/components/schemas/PendingWaveRide'
+    PendingWaveRide:
+      type: object
+      description: |
+        Course désignée par le refus `409 WAVE_PAYMENT_PENDING` de `closeShift` (depuis 3.22.0).
+        Vue du chauffeur : aucune donnée du passager (ADR 0069).
+      required: [rideId, amountDueXof, mobilePaymentDeadlineAt]
+      properties:
+        rideId:
+          type: string
+          format: uuid
+          description: Identifiant de la course (`Ride.id`), à passer à `recordCashPayment` ou à `declareWaveQrPayment`.
+        amountDueXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Montant dû de la course (`Ride.amountDueXof`), montant attendu en espèces.
+        mobilePaymentDeadlineAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Échéance du délai d'attente du paiement mobile (`Ride.mobilePaymentDeadlineAt`), en UTC.
+            `null` pour une course sans échéance : le refus de la fermeture pour une telle course
+            reste à décider (question ouverte 58 du README du contrat) ; ce champ ne tranche rien.
     ErrorCode:
       type: string
       description: |
@@ -6198,7 +6267,7 @@ components:
         | `ODOMETER_READING_ALREADY_INVALIDATED` | 409 | Relevé de kilométrage déjà invalidé par une correction |
         | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
         | `PASSENGER_RIDE_ALREADY_OPEN` | 409 | Le passager a déjà une course ouverte (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE`, course terminée pas encore payée comprise) : nouvelle commande refusée, aucune course créée (`createPassengerRide`, ADR 0069). Distinct de `IDEMPOTENCY_REQUEST_IN_PROGRESS` |
-        | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`) ; l'encaissement en espèces reste permis et lève le refus, de même que la déclaration par le QR fixe du marchand depuis 3.21.0 (`closeShift`, ADR 0061, décision 6 ; ADR 0082, décision 2) |
+        | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`) ; l'encaissement en espèces reste permis et lève le refus, de même que la déclaration par le QR fixe du marchand depuis 3.21.0 ; la réponse désigne toutes les courses en attente (`pendingWaveRides`, schéma `ShiftCloseProblem`, depuis 3.22.0) (`closeShift`, ADR 0061, décision 6 ; ADR 0082, décision 2) |
         | `CASH_HANDOVER_ALREADY_VALIDATED` | 409 | Remise déjà validée |
         | `DISCREPANCY_COMMENT_REQUIRED` | 422 | Écart de caisse non nul sans commentaire |
         | `DOCUMENT_FILE_INVALID` | 422 | Fichier de pièce d'un format non accepté ou trop volumineux |
