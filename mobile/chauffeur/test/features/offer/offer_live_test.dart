@@ -286,5 +286,26 @@ void main() {
 
       expect(read(env).phase, OfferPhase.none);
     });
+
+    test('proposition close rendue par une lecture périmée pendant qu\'une autre, reçue en direct, est affichée : celle-ci reste', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+      env.gateway.current = CurrentOffer(offer: liveOffer());
+      env.gateway.loadGate = Completer<void>();
+      final Future<void> catching = env.controller.catchUp();
+      await pumpEventQueue();
+
+      env.controller.onLiveClosed(demoOfferId, 'EXPIRED');
+      env.controller.onLiveOffer(
+        liveOffer(id: '0192b6f5-bbbb-7000-8000-00000000000b'),
+        sentAt: demoNow,
+      );
+      env.gateway.loadGate!.complete();
+      await catching;
+      await pumpEventQueue();
+
+      expect(read(env).phase, OfferPhase.offered);
+      expect(read(env).offer!.id, '0192b6f5-bbbb-7000-8000-00000000000b');
+    });
   });
 }

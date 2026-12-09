@@ -209,15 +209,21 @@ class OfferController extends Notifier<OfferState> {
     try {
       final CurrentOffer? current = await _gateway.loadCurrent();
       if (!ref.mounted || !_readApplies) return;
-      // Une proposition est arrivée en direct pendant la lecture : un `204` plus ancien
-      // qu'elle ne la retire pas (le rattrapage suivant, après reconnexion, tranchera).
-      if (current == null && _liveOffers != liveSeen) return;
+      // Une proposition est arrivée en direct pendant la lecture : cette lecture, plus
+      // ancienne qu'elle, ne la remplace ni ne la retire (le rattrapage suivant tranchera).
+      if (_liveOffers != liveSeen) return;
       _loadHalted = false;
       _loadNotBefore = null;
       // Proposition déjà annoncée close en direct : une réponse plus ancienne qui la rend
       // encore en attente ne la rouvre pas.
-      if (current == null || _liveClosedIds.contains(current.offer.id)) {
+      if (current == null) {
         _noOffer();
+        return;
+      }
+      if (_liveClosedIds.contains(current.offer.id)) {
+        // Close déjà annoncée : ne touche qu'à l'état de repos ou à cette même proposition.
+        final String? shown = state.offer?.id;
+        if (shown == null || shown == current.offer.id) _noOffer();
         return;
       }
       _present(current);
