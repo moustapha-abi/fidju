@@ -67,6 +67,14 @@ class OfferController extends Notifier<OfferState> {
   /// rendrait encore est ignorée (pas de message qui revient en boucle).
   String? _dismissedOfferId;
 
+  /// Propositions dont le direct a annoncé la fin : un `DISPATCH_OFFER` qui arriverait
+  /// après leur fermeture (ordre non garanti) ne la rouvre pas. Borné, en mémoire seulement.
+  final Set<String> _liveClosedIds = <String>{};
+
+  /// Nombre de propositions reçues en direct : une lecture partie avant elle et rendue `204`
+  /// après ne la retire pas.
+  int _liveOffers = 0;
+
   @override
   OfferState build() {
     ref.watch(offerGatewayProvider);
@@ -120,6 +128,41 @@ class OfferController extends Notifier<OfferState> {
     await _load();
   }
 
+  /// `DISPATCH_OFFER` reçu en direct (`/user/queue/dispatch/offers`, contrat section 3.6) :
+  /// même chemin que le rattrapage ([_present]), sans effet sur une proposition déjà affichée
+  /// ou terminée (doublon avec le rattrapage REST), sur une proposition déjà annoncée comme
+  /// close, ni pendant un envoi, une acceptation ou un message de fin. [sentAt] (heure
+  /// d'émission du serveur) recale le temps restant, à défaut de l'en-tête `Date` d'une lecture.
+  void onLiveOffer(DispatchOffer offer, {DateTime? sentAt}) {
+    if (!ref.mounted) return;
+    if (_liveClosedIds.contains(offer.id)) return;
+    if (offer.id == state.offer?.id) return;
+    if (!_readApplies) return;
+    _liveOffers++;
+    _present(CurrentOffer(offer: offer, serverTime: sentAt?.toUtc()));
+  }
+
+  /// `DISPATCH_OFFER_CLOSED` reçu en direct : la proposition affichée n'attend plus de réponse
+  /// (`EXPIRED` : délai écoulé ; `WITHDRAWN`, `ACCEPTED`, `DECLINED` ou statut inconnu : plus
+  /// disponible). Sans effet pendant un envoi (la réponse du cœur tranche) ni sur une
+  /// acceptation en suspens (seul son rejeu tranche, réserve R4).
+  void onLiveClosed(String offerId, String status) {
+    if (!ref.mounted) return;
+    if (_liveClosedIds.length >= 16) _liveClosedIds.remove(_liveClosedIds.first);
+    _liveClosedIds.add(offerId);
+    final OfferState current = state;
+    if (current.phase != OfferPhase.offered || current.offer?.id != offerId) return;
+    if (_acceptKey != null) return;
+    _closeOffer();
+    state = current.copyWith(
+      phase: status == 'EXPIRED' ? OfferPhase.expired : OfferPhase.unavailable,
+      remaining: Duration.zero,
+      acceptPending: false,
+      clearGesture: true,
+      clearFailure: true,
+    );
+  }
+
   /// Le message de fin de proposition a été vu (ou la course acceptée est finie) : la
   /// proposition est oubliée et le cœur est relu.
   Future<void> acknowledge() async {
@@ -153,9 +196,13 @@ class OfferController extends Notifier<OfferState> {
 
   Future<void> _load() async {
     _reading = true;
+    final int liveSeen = _liveOffers;
     try {
       final CurrentOffer? current = await _gateway.loadCurrent();
       if (!ref.mounted || !_readApplies) return;
+      // Une proposition est arrivée en direct pendant la lecture : un `204` plus ancien
+      // qu'elle ne la retire pas (le rattrapage suivant, après reconnexion, tranchera).
+      if (current == null && _liveOffers != liveSeen) return;
       _loadHalted = false;
       _loadNotBefore = null;
       if (current == null) {

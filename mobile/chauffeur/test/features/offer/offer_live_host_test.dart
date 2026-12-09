@@ -1,0 +1,307 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:chauffeur/features/offer/offer_controller.dart';
+import 'package:chauffeur/features/offer/offer_host.dart';
+import 'package:chauffeur/features/offer/offer_live.dart';
+import 'package:chauffeur/features/offer/offer_models.dart';
+import 'package:chauffeur/features/offer/widgets/offer_outcome_notice.dart';
+import 'package:chauffeur/features/ride/ride_gateway.dart';
+import 'package:chauffeur/features/service/shift_models.dart';
+import 'package:chauffeur/l10n/generated/app_localizations.dart';
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+
+import '../ride/ride_fakes.dart' as rd show FakeRideGateway;
+import '../service/service_fakes.dart' as svc show FakeShiftGateway, demoShift, pumpService;
+import 'offer_fakes.dart';
+import 'offer_host_test.dart' show ControlledNetwork;
+
+/// Faux canal du direct : garde ce que le client écrit, rend ce que le « serveur » envoie.
+class _Transport implements StompTransport {
+  final StreamController<String> _incoming = StreamController<String>();
+  final List<String> sent = <String>[];
+  bool closed = false;
+
+  @override
+  Stream<String> get incoming => _incoming.stream;
+
+  @override
+  void send(String data) => sent.add(data);
+
+  @override
+  Future<void> close() async {
+    closed = true;
+  }
+
+  List<StompFrame> get frames {
+    final StompFrameDecoder decoder = StompFrameDecoder();
+    return <StompFrame>[for (final String text in sent) ...decoder.add(text)];
+  }
+
+  List<String> get commands => frames.map((StompFrame f) => f.command).toList();
+
+  void serverSends(StompFrame frame) => _incoming.add(frame.encode());
+
+  void serverCloses() => unawaited(_incoming.close());
+}
+
+class _InertTimer implements Timer {
+  @override
+  void cancel() {}
+
+  @override
+  bool get isActive => false;
+
+  @override
+  int get tick => 0;
+}
+
+class _Auth implements StompAuth {
+  @override
+  Future<StompCredentials?> credentials() async =>
+      const StompCredentials(token: 'jeton-test', epoch: 1, tokenVersion: 0);
+
+  @override
+  Future<bool> renew(StompCredentials used) async => true;
+
+  @override
+  Future<void> sessionRefused(StompCredentials used) async {}
+
+  @override
+  Future<void> accountDisabled(StompCredentials used) async {}
+}
+
+/// Branchement du direct à l'écran Disponible (L1-DSP-01, partie mobile chauffeur 3) :
+/// abonnement à `/user/queue/dispatch/offers`, proposition et fin reçues en direct, rattrapage
+/// REST relancé à chaque connexion, désabonnement à la fermeture de l'écran.
+void main() {
+  final AppLocalizations fr = frTexts();
+
+  late FakeOfferGateway offers;
+  late StompClient client;
+  late List<_Transport> transports;
+
+  setUp(() {
+    offers = FakeOfferGateway()..current = null;
+    transports = <_Transport>[];
+    client = StompClient(
+      url: Uri.parse('wss://api.test/ws'),
+      auth: _Auth(),
+      connect: (Uri url) async {
+        final _Transport transport = _Transport();
+        transports.add(transport);
+        return transport;
+      },
+      timers: (Duration delay, void Function() callback) => _InertTimer(),
+    );
+  });
+
+  tearDown(() => unawaited(client.dispose()));
+
+  List<Override> extra() => <Override>[
+    offerClockProvider.overrideWithValue(() => demoNow),
+    offerTimerFactoryProvider.overrideWithValue(
+      (Duration period, void Function(Timer timer) callback) => FakeTimer(),
+    ),
+    rideGatewayProvider.overrideWithValue(rd.FakeRideGateway()),
+    rideClockProvider.overrideWithValue(() => demoNow),
+    offerLiveClientProvider.overrideWithValue(client),
+  ];
+
+  Future<void> settle(WidgetTester tester) async {
+    await tester.runAsync(() => pumpEventQueue());
+    await tester.pumpAndSettle();
+  }
+
+  Future<ProviderContainer> pumpAvailable(WidgetTester tester, {NetworkStatus? network}) async {
+    final ProviderContainer container = await svc.pumpService(
+      tester,
+      svc.FakeShiftGateway(context: ServiceContext(openShift: svc.demoShift())),
+      offers: offers,
+      network: network,
+      extra: extra(),
+    );
+    await settle(tester);
+    return container;
+  }
+
+  /// Le serveur répond `CONNECTED` sur le dernier canal.
+  Future<void> connected(WidgetTester tester) async {
+    transports.last.serverSends(
+      const StompFrame('CONNECTED', headers: <String, String>{'version': '1.2'}),
+    );
+    await settle(tester);
+  }
+
+  Future<void> serverMessage(WidgetTester tester, String type, Map<String, Object?> data, String id) async {
+    final _Transport transport = transports.last;
+    final StompFrame subscribe = transport.frames.firstWhere((StompFrame f) => f.command == 'SUBSCRIBE');
+    transport.serverSends(
+      StompFrame(
+        'MESSAGE',
+        headers: <String, String>{
+          'subscription': subscribe.headers['id']!,
+          'destination': offerQueueDestination,
+          'message-id': 'm-$id',
+        },
+        body: jsonEncode(<String, Object?>{
+          'type': type,
+          'messageId': id,
+          'sentAt': demoNow.toIso8601String(),
+          'data': data,
+        }),
+      ),
+    );
+    await settle(tester);
+  }
+
+  Map<String, Object?> pendingOffer() => offerJson(
+    extra: <String, Object?>{'expiresAt': demoNow.add(const Duration(minutes: 5)).toIso8601String()},
+  );
+
+  Future<void> receiveOffer(WidgetTester tester, String messageId) =>
+      serverMessage(tester, 'DISPATCH_OFFER', <String, Object?>{'offer': pendingOffer()}, messageId);
+
+  Finder button(String label) => find.widgetWithText(TextButton, label);
+
+  testWidgets('s\'abonne à la file des propositions avec le jeton, sans envoyer autre chose', (tester) async {
+    await pumpAvailable(tester);
+    await connected(tester);
+
+    final _Transport transport = transports.single;
+    expect(transport.commands.take(2), <String>['CONNECT', 'SUBSCRIBE']);
+    expect(transport.frames.first.headers['Authorization'], 'Bearer jeton-test');
+    final StompFrame subscribe = transport.frames.firstWhere((StompFrame f) => f.command == 'SUBSCRIBE');
+    expect(subscribe.headers['destination'], '/user/queue/dispatch/offers');
+    expect(transport.commands, isNot(contains('SEND')));
+    expect(client.status, StompStatus.connected);
+  });
+
+  testWidgets('une proposition reçue pendant que le chauffeur reste sur Disponible ouvre « Course proposée »', (tester) async {
+    await pumpAvailable(tester);
+    await connected(tester);
+    expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+    expect(find.text(fr.offerTitle), findsNothing);
+
+    await receiveOffer(tester, 'm-offre-1');
+
+    expect(find.text(fr.offerTitle), findsOneWidget);
+    expect(find.text('Boucotte, près de la pharmacie'), findsOneWidget);
+    expect(button(fr.offerAccept), findsOneWidget);
+    expect(button(fr.offerDecline), findsOneWidget);
+  });
+
+  testWidgets('doublon avec le rattrapage REST : une seule proposition, jamais rejouée', (tester) async {
+    offers.current = CurrentOffer(
+      offer: DispatchOffer.tryParse(pendingOffer())!,
+    );
+    await pumpAvailable(tester);
+    await connected(tester);
+    expect(find.text(fr.offerTitle), findsOneWidget);
+
+    await receiveOffer(tester, 'm-offre-2');
+
+    expect(find.text(fr.offerTitle), findsOneWidget);
+    expect(button(fr.offerAccept), findsOneWidget);
+    expect(find.byType(OfferOutcomeNotice), findsNothing);
+  });
+
+  testWidgets('DISPATCH_OFFER_CLOSED EXPIRED : message de fin sur Disponible, puis retour automatique', (tester) async {
+    await pumpAvailable(tester);
+    await connected(tester);
+    await receiveOffer(tester, 'm-offre-3');
+    expect(find.text(fr.offerTitle), findsOneWidget);
+
+    await serverMessage(tester, 'DISPATCH_OFFER_CLOSED', <String, Object?>{
+      'offerId': demoOfferId,
+      'rideId': demoRideId,
+      'status': 'EXPIRED',
+    }, 'm-fin-1');
+
+    expect(find.text(fr.offerTitle), findsNothing);
+    expect(find.byType(OfferOutcomeNotice), findsOneWidget);
+    expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+
+    await tester.pump(offerNoticeDuration);
+    await settle(tester);
+    expect(find.byType(OfferOutcomeNotice), findsNothing);
+    expect(find.text(fr.offerTitle), findsNothing);
+  });
+
+  testWidgets('un type inconnu est ignoré, sans erreur', (tester) async {
+    await pumpAvailable(tester);
+    await connected(tester);
+
+    await serverMessage(tester, 'TYPE_DE_DEMAIN', <String, Object?>{'x': 1}, 'm-inconnu');
+
+    expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('à chaque connexion, le rattrapage REST est relancé (première connexion et reconnexion)', (tester) async {
+    final ControlledNetwork network = ControlledNetwork();
+    addTearDown(network.changes.close);
+    await pumpAvailable(tester, network: network);
+    final int beforeConnect = offers.loadCount;
+
+    await connected(tester);
+    expect(offers.loadCount, greaterThan(beforeConnect), reason: 'relecture à la première connexion');
+
+    // Coupure : le serveur ferme ; une proposition émise pendant la coupure est perdue.
+    transports.last.serverCloses();
+    await settle(tester);
+    expect(client.status, StompStatus.waiting);
+    offers.current = CurrentOffer(offer: DispatchOffer.tryParse(pendingOffer())!);
+    final int beforeReconnect = offers.loadCount;
+
+    // Retour du réseau : reconnexion immédiate, abonnement renvoyé, puis relecture.
+    network.changes.add(true);
+    await settle(tester);
+    expect(transports, hasLength(2));
+    await connected(tester);
+
+    expect(transports.last.commands, containsAllInOrder(<String>['CONNECT', 'SUBSCRIBE']));
+    expect(offers.loadCount, greaterThan(beforeReconnect));
+    expect(find.text(fr.offerTitle), findsOneWidget, reason: 'la proposition manquée est retrouvée');
+  });
+
+  testWidgets('en quittant l\'écran (fin de service, fin de session) : désabonné et connexion fermée', (tester) async {
+    await pumpAvailable(tester);
+    await connected(tester);
+    final _Transport transport = transports.single;
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+
+    expect(transport.commands, contains('UNSUBSCRIBE'));
+    expect(transport.commands.last, 'DISCONNECT');
+    expect(client.status, StompStatus.stopped);
+    expect(client.stopReason, StompStopReason.requested);
+  });
+
+  testWidgets('sans client branché : rattrapage REST seul, aucune connexion', (tester) async {
+    offers.current = CurrentOffer(offer: DispatchOffer.tryParse(pendingOffer())!);
+    final ProviderContainer container = await svc.pumpService(
+      tester,
+      svc.FakeShiftGateway(context: ServiceContext(openShift: svc.demoShift())),
+      offers: offers,
+      extra: <Override>[
+        offerClockProvider.overrideWithValue(() => demoNow),
+        offerTimerFactoryProvider.overrideWithValue(
+          (Duration period, void Function(Timer timer) callback) => FakeTimer(),
+        ),
+        rideGatewayProvider.overrideWithValue(rd.FakeRideGateway()),
+        rideClockProvider.overrideWithValue(() => demoNow),
+      ],
+    );
+    await settle(tester);
+
+    expect(container.read(offerLiveClientProvider), isNull);
+    expect(find.text(fr.offerTitle), findsOneWidget);
+    expect(transports, isEmpty);
+  });
+}
