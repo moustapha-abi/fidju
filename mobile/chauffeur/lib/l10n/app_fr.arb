@@ -1084,13 +1084,13 @@
   "@cashConfirmSending": {
     "description": "Libellé du geste clé pendant l'envoi de l'encaissement. Texte à relire par le design (absent du prototype)."
   },
-  "cashQueuedTitle": "Encaissement enregistré sur le téléphone",
+  "cashQueuedTitle": "Encaissement en file, pas encore reçu par FIDJU",
   "@cashQueuedTitle": {
-    "description": "Titre quand l'encaissement est mis en file sans réseau : la course n'est pas dite payée. Texte à relire par le design (le prototype, capture 13, écrit « Course payée » avec « Payée · en file »)."
+    "description": "Titre de la carte verte tant que l'encaissement en espèces est en file sur le téléphone : la course n'est pas dite payée, le cœur ne l'a pas reçu et peut encore le refuser. Même traitement que la déclaration Wave en file, avec la pastille « Payée · en file » (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
   },
-  "cashQueuedNotPaid": "La course n’est pas encore payée. Elle le sera dès que l’encaissement sera reçu. Gardez le téléphone allumé.",
+  "cashQueuedNotPaid": "Encaissement enregistré sur le téléphone : envoi au retour du réseau. Gardez le téléphone allumé.",
   "@cashQueuedNotPaid": {
-    "description": "Consigne sous l'encaissement en file. Texte à relire par le design (absent du prototype)."
+    "description": "Texte de la carte tant que l'encaissement en espèces est en file : enregistré sur le téléphone, envoyé au retour du réseau, jamais dit payé ni reçu (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
   },
   "cashUncertainTitle": "Encaissement incertain",
   "@cashUncertainTitle": {
