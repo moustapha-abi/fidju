@@ -508,28 +508,38 @@
     var corps;
     var file = !c.online;
     var tete = ligneStatut(c, file ? 'd.st.payeeFile' : 'd.st.payee', 'vert');
+    /* En file (sans réseau), choix C du 9 décembre 2026 (issue #562) : la pastille garde « Payée · en file », mais l'écran
+       ne dit pas « Course payée » : il dit que l'encaissement ou la déclaration est en file, pas encore reçu par FIDJU.
+       Textes de l'app livrée (cashQueuedTitle, waveQrQueuedTitle). Carte jaune clair, icône « file ». */
+    var wave = d.modeFinal === 'waveqr';
+    var tit = function () {
+      if (!file) return ic('valide', 32) + '<b>' + c.t('d.paye.titre') + '</b>';
+      return ic('file', 32) + '<b>' + c.t(wave ? 'd.paye.fileTitreWave' : 'd.paye.fileTitreEsp') + '</b>';
+    };
+    var consigne = file ? '<p>' + c.t(wave ? 'd.paye.fileTexteWave' : 'd.paye.fileTexteEsp') + '</p>' : '';
+    var classe = 'paie-carte ' + (file ? 'file' : 'ok');
     if (d.modeFinal === 'mixte' && r && r.partWave) {
       /* Course payée en deux parts : une ligne par part et son mode, puis le total (ADR 0081, décision 5 ; README 49).
-         Aucune phrase ne suggère un solde à payer (ADR 0023). */
+         Aucune phrase ne suggère un solde à payer (ADR 0023). En file : texte de l'encaissement (cas non tranché, README 46). */
       var total = r.partWave + r.recu;
-      corps = tete + '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.paye.titre') + '</b></div>' +
+      corps = tete + '<div class="' + classe + '"><div class="paie-tete">' + tit() + '</div>' +
         '<dl class="paie-parts"><div><dt>' + c.t('d.paye.wave') + '</dt><dd>' + ui.fcfa(r.partWave) + '</dd></div>' +
         '<div><dt>' + c.t('d.paye.especes') + '</dt><dd>' + ui.fcfa(r.recu) + '</dd></div>' +
         '<div class="tot"><dt>' + c.t('d.paye.total') + '</dt><dd>' + ui.fcfa(total) + '</dd></div></dl>' +
         (total !== du ? '<p class="paie-ecart">' + c.t('d.paye.ecart', { du: ui.fcfa(du), e: ui.fcfa(du - total) }) + '</p>' : '') +
-        (file ? '<p>' + c.t('d.paye.file') + '</p>' : '') + '</div>';
-    } else if (d.modeFinal === 'waveqr') {
-      corps = tete + '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.paye.titre') + '</b></div>' +
+        consigne + '</div>';
+    } else if (wave) {
+      corps = tete + '<div class="' + classe + '"><div class="paie-tete">' + tit() + '</div>' +
         '<div class="paie-montant"><small>' + c.t('d.paye.waveQr') + '</small><b>' + ui.fcfa(du) + '</b></div>' +
-        '<p>' + c.t(file ? 'd.paye.fileDeclare' : 'd.paye.declare') + '</p></div>';
+        (file ? consigne : '<p>' + c.t('d.paye.declare') + '</p>') + '</div>';
     } else {
       var mode = d.modeFinal === 'wave' ? 'Wave' : c.t('p.pay.especes');
       var paye = r && r.recu != null ? r.recu : (d.montantPaye != null ? d.montantPaye : du);
       corps = tete +
-        '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.paye.titre') + '</b></div>' +
+        '<div class="' + classe + '"><div class="paie-tete">' + tit() + '</div>' +
         '<div class="paie-montant"><small>' + mode + '</small><b>' + ui.fcfa(paye) + '</b>' +
         (paye !== du ? '<span>' + c.t('d.paye.ecart', { du: ui.fcfa(du), e: ui.fcfa(du - paye) }) + '</span>' : '') + '</div>' +
-        (file ? '<p>' + c.t('d.paye.file') + '</p>' : '') + '</div>';
+        consigne + '</div>';
     }
     corps += compteurs(c, d) +
       '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.apresPaye || 'fin') + '">' + c.t(d.apresPaye === 'recap' ? 'd.paye.retourFin' : 'd.paye.retour') + '</button>';
