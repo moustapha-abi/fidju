@@ -7,6 +7,7 @@ import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/shift_summary.dart';
+import 'package:chauffeur/features/tracking/tracking_providers.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
@@ -278,6 +279,9 @@ ProviderContainer serviceContainer(
   FakeShiftGateway gateway, {
   FakeCloseGateway? close,
   FakeSignOut? signOut,
+  Stream<PositionProblem?>? positionProblems,
+  Future<void> Function()? positionRetry,
+  LocationReader? locationReader,
   FakeOfferGateway? offers,
   NetworkStatus? network,
   List<Override> extra = const <Override>[],
@@ -290,6 +294,10 @@ ProviderContainer serviceContainer(
       closeGatewayProvider.overrideWithValue(close ?? FakeCloseGateway()),
       driverSignOutProvider.overrideWithValue((signOut ?? FakeSignOut()).call),
       serviceClockProvider.overrideWithValue(() => demoNow),
+      // Le suivi n'est pas fourni aux tests de l'écran : aucun problème de position par défaut.
+      positionProblemProvider.overrideWith((Ref ref) => positionProblems ?? Stream<PositionProblem?>.value(null)),
+      if (positionRetry != null) positionRetryProvider.overrideWithValue(positionRetry),
+      if (locationReader != null) trackingLocationReaderProvider.overrideWithValue(locationReader),
       ...extra,
     ],
   );
@@ -314,6 +322,9 @@ Future<ProviderContainer> pumpService(
   bool settle = true,
   FakeCloseGateway? close,
   FakeSignOut? signOut,
+  Stream<PositionProblem?>? positionProblems,
+  Future<void> Function()? positionRetry,
+  LocationReader? locationReader,
   FakeOfferGateway? offers,
   NetworkStatus? network,
   List<Override> extra = const <Override>[],
@@ -323,6 +334,9 @@ Future<ProviderContainer> pumpService(
     gateway,
     close: close,
     signOut: signOut,
+    positionProblems: positionProblems,
+    positionRetry: positionRetry,
+    locationReader: locationReader,
     offers: offers,
     network: network,
     extra: extra,

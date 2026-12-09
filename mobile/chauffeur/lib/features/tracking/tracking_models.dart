@@ -172,8 +172,10 @@ final class BatchRetry extends PositionBatchOutcome {
   final bool freshKey;
 }
 
-/// Pourquoi l'app ne mesure ou n'envoie rien, ou ce qu'elle fait. Aucun écran n'en
-/// dépend : état interne, lisible par les tests (proposition 31 non tranchée).
+/// Pourquoi l'app ne mesure ou n'envoie rien, ou ce qu'elle fait. Seuls les trois états
+/// de position (`locationDenied`, `locationServiceDisabled`, `locationUnavailable`) sont
+/// lus par l'écran « Disponible » ; les autres restent internes, lisibles par les tests
+/// (proposition 31 non tranchée).
 enum TrackingStatus {
   /// Pas de session de chauffeur.
   noSession,
@@ -190,7 +192,10 @@ enum TrackingStatus {
   /// Autorisation de localisation refusée ou retirée : rien n'est mesuré.
   locationDenied,
 
-  /// Localisation du téléphone coupée, ou position indisponible : rien n'est mesuré.
+  /// Localisation du téléphone coupée (`LocationFailure.serviceDisabled`) : rien n'est mesuré.
+  locationServiceDisabled,
+
+  /// Position introuvable (délai de lecture dépassé ou lecture impossible) : rien n'est mesuré.
   locationUnavailable,
 
   /// Tablette révoquée : plus aucun envoi, les points restent sur le téléphone.

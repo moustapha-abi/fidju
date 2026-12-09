@@ -11,6 +11,8 @@ import '../hailed/hailed_state.dart';
 import '../offer/offer_host.dart';
 import '../offer/widgets/offer_outcome_notice.dart';
 import '../queue/queue_screen.dart';
+import '../tracking/position_problem_view.dart';
+import '../tracking/tracking_providers.dart';
 import 'close_controller.dart';
 import 'close_gateway.dart';
 import 'close_screen.dart';
@@ -44,6 +46,9 @@ class ServiceScreen extends ConsumerWidget {
     // son parcours remplace l'écran « Disponible ».
     final HailedState hailed = ref.watch(hailedControllerProvider);
     if (hailed.phase != HailedPhase.idle) return const HailedView();
+    // Position introuvable ou localisation coupée : exception de l'écran « Disponible »
+    // (service ouvert, aucune course). `null` quand le suivi n'est pas fourni par l'app.
+    final PositionProblem? positionProblem = ref.watch(positionProblemProvider).value;
 
     final VehicleInfo? vehicle = state.shift?.vehicle ?? state.context.tablet.vehicle;
     // Jamais de texte de remplacement : sans véhicule lu, le côté droit reste vide.
@@ -186,21 +191,29 @@ class ServiceScreen extends ConsumerWidget {
         // Retrouve une fermeture restée en file avant un redémarrage.
         shift: state.shift,
         // Une course proposée ou acceptée remplace Disponible ; un message de fin de
-        // proposition s'y écrit seul, puis disparaît (L1-DSP-01).
+        // proposition s'y écrit seul, puis disparaît (L1-DSP-01). Un problème de position
+        // remplace Disponible en plein écran, mais une proposition passe devant.
         child: OfferHost(
-          available: (BuildContext hostContext, String? notice, Widget? loadFailure) => _available(
-            hostContext,
-            state,
-            vehicleTitle ?? '',
-            scaffold,
-            () {
-              final Shift? open = state.shift;
-              if (open != null) ref.read(closeControllerProvider.notifier).start(open);
-            },
-            () => unawaited(ref.read(hailedControllerProvider.notifier).start()),
-            notice,
-            loadFailure,
-          ),
+          available: (BuildContext hostContext, String? notice, Widget? loadFailure) =>
+              positionProblem != null
+              ? PositionProblemView(
+                  problem: positionProblem,
+                  vehicleTitle: vehicleTitle,
+                  vehicleSubtitle: vehicleSubtitle,
+                )
+              : _available(
+                  hostContext,
+                  state,
+                  vehicleTitle ?? '',
+                  scaffold,
+                  () {
+                    final Shift? open = state.shift;
+                    if (open != null) ref.read(closeControllerProvider.notifier).start(open);
+                  },
+                  () => unawaited(ref.read(hailedControllerProvider.notifier).start()),
+                  notice,
+                  loadFailure,
+                ),
         ),
       ),
     };

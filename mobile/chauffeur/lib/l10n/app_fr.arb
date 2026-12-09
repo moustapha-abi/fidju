@@ -1686,6 +1686,42 @@
   "@queueSeeSemantics": {
     "description": "Libellé accessible du bandeau « Hors réseau » touchable : il ouvre l’écran des actions en attente."
   },
+  "positionNotFoundTitle": "Position introuvable",
+  "@positionNotFoundTitle": {
+    "description": "Titre de l’écran « Disponible » quand le téléphone ne trouve pas sa position (délai de lecture dépassé ou lecture impossible)."
+  },
+  "positionDeniedTitle": "Localisation non autorisée",
+  "@positionDeniedTitle": {
+    "description": "Titre de l’écran « Disponible » quand l’autorisation de localisation est refusée à l’application (choix B1 du product owner, 9 décembre 2026)."
+  },
+  "positionNotFoundText": "Le téléphone ne trouve pas sa position. FIDJU ne voit plus votre tricycle sur la carte.",
+  "@positionNotFoundText": {
+    "description": "Texte de « Position introuvable »."
+  },
+  "positionNotFoundHint": "Placez le téléphone à découvert, puis touchez « Réessayer la position ».",
+  "@positionNotFoundHint": {
+    "description": "Consigne de « Position introuvable »."
+  },
+  "positionManagerHint": "Prévenez le gestionnaire de flotte.",
+  "@positionManagerHint": {
+    "description": "Consigne de « Localisation coupée » et de « Localisation non autorisée » (choix du product owner du 9 décembre 2026) : l’autorisation et la localisation viennent de la gestion de flotte, le chauffeur n’ouvre aucun réglage du système."
+  },
+  "positionOffTitle": "Localisation coupée",
+  "@positionOffTitle": {
+    "description": "Titre de l’écran « Disponible » quand la localisation du téléphone est désactivée."
+  },
+  "positionOffText": "La localisation du téléphone est désactivée. FIDJU ne voit plus votre tricycle sur la carte.",
+  "@positionOffText": {
+    "description": "Texte de « Localisation coupée »."
+  },
+  "positionDeniedText": "Ce téléphone n’a pas l’autorisation de lire sa position. FIDJU ne voit plus votre tricycle sur la carte.",
+  "@positionDeniedText": {
+    "description": "Texte quand l’autorisation de localisation est refusée ou retirée (choix B1 du product owner, 9 décembre 2026) : l’autorisation vient de la gestion de flotte, aucun bouton de réglages."
+  },
+  "positionRetry": "Réessayer la position",
+  "@positionRetry": {
+    "description": "Relance tout de suite la lecture de la position du téléphone."
+  },
   "queueActionWaveQr": "Déclaration Wave",
   "@queueActionWaveQr": {
     "description": "Action de la file : déclaration « payé par Wave » par le QR fixe du marchand (declareWaveQrPayment)."
