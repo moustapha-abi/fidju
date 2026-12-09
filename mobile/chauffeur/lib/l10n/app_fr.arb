@@ -1755,9 +1755,13 @@
   "@waveQrQueuedPill": {
     "description": "Pastille de la course dont la déclaration est gardée sur le téléphone (maquette 06)."
   },
+  "waveQrQueuedTitle": "Déclaration en file, pas encore reçue par FIDJU",
+  "@waveQrQueuedTitle": {
+    "description": "Titre de la carte verte tant que la déclaration Wave est en file sur le téléphone : la course n'est pas dite payée, le cœur ne l'a pas reçue et peut encore la refuser (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
+  },
   "waveQrQueuedText": "Déclaration enregistrée sur le téléphone : envoi au retour du réseau.",
   "@waveQrQueuedText": {
-    "description": "Texte de « Course payée » tant que la déclaration est en file (maquette 06)."
+    "description": "Texte de la carte tant que la déclaration est en file (maquette 06)."
   },
   "waveQrPaidAlready": "Cette course est déjà payée : il n’y a rien à déclarer.",
   "@waveQrPaidAlready": {

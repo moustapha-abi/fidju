@@ -207,7 +207,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(fr.waveQrQueuedPill), findsOneWidget);
-      expect(find.text(fr.cashPaidTitle), findsOneWidget);
+      // Choix C : la carte ne dit pas « Course payée » tant que FIDJU n'a rien reçu.
+      expect(find.text(fr.waveQrQueuedTitle), findsOneWidget);
+      expect(find.text(fr.cashPaidTitle), findsNothing);
       expect(find.text(fr.waveQrPaidMode), findsOneWidget);
       expect(find.text(xof(500)), findsOneWidget);
       expect(find.text(fr.waveQrQueuedText), findsOneWidget);
@@ -229,6 +231,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(fr.waveQrQueuedPill), findsNothing);
+      expect(find.text(fr.waveQrQueuedTitle), findsNothing);
+      expect(find.text(fr.cashPaidTitle), findsOneWidget);
       expect(find.text(fr.rideStatusPaid), findsOneWidget);
       expect(find.text(fr.waveQrPaidText), findsOneWidget);
     });

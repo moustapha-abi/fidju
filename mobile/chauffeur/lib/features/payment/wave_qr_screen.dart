@@ -209,7 +209,7 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
               ),
               const SizedBox(height: FidjuSpacing.lg),
               CashPaidCard(
-                title: l10n.cashPaidTitle,
+                title: l10n.waveQrQueuedTitle,
                 mode: l10n.waveQrPaidMode,
                 amount: amountText,
                 text: l10n.waveQrQueuedText,
