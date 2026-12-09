@@ -1088,7 +1088,7 @@
   "@cashQueuedTitle": {
     "description": "Titre de la carte verte tant que l'encaissement en espèces est en file sur le téléphone : la course n'est pas dite payée, le cœur ne l'a pas reçu et peut encore le refuser. Même traitement que la déclaration Wave en file, avec la pastille « Payée · en file » (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
   },
-  "cashQueuedNotPaid": "Encaissement enregistré sur le téléphone : envoi au retour du réseau. Gardez le téléphone allumé.",
+  "cashQueuedNotPaid": "Encaissement enregistré sur le téléphone : envoi au retour du réseau. Gardez le téléphone allumé.",
   "@cashQueuedNotPaid": {
     "description": "Texte de la carte tant que l'encaissement en espèces est en file : enregistré sur le téléphone, envoyé au retour du réseau, jamais dit payé ni reçu (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
   },
@@ -1789,15 +1789,15 @@
   },
   "waveQrQueuedPill": "Payée · en file",
   "@waveQrQueuedPill": {
-    "description": "Pastille de la course dont la déclaration est gardée sur le téléphone (maquette 06)."
+    "description": "Pastille « Payée · en file » de la course dont la déclaration Wave (QR du tricycle) ou l'encaissement en espèces est gardé sur le téléphone, pas encore reçu par FIDJU : la course n'est pas dite payée tant que le cœur ne l'a pas reçue (choix C du product owner titulaire, 9 décembre 2026, PR 564 ; prototype aligné par la PR 574, entrée d.st.payeeFile)."
   },
   "waveQrQueuedTitle": "Déclaration en file, pas encore reçue par FIDJU",
   "@waveQrQueuedTitle": {
     "description": "Titre de la carte verte tant que la déclaration Wave est en file sur le téléphone : la course n'est pas dite payée, le cœur ne l'a pas reçue et peut encore la refuser (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
   },
-  "waveQrQueuedText": "Déclaration enregistrée sur le téléphone : envoi au retour du réseau.",
+  "waveQrQueuedText": "Déclaration enregistrée sur le téléphone : envoi au retour du réseau. Gardez le téléphone allumé.",
   "@waveQrQueuedText": {
-    "description": "Texte de la carte tant que la déclaration est en file (maquette 06)."
+    "description": "Texte de la carte verte tant que la déclaration Wave est en file : enregistrée sur le téléphone, envoyée au retour du réseau, avec la consigne de garder le téléphone allumé ; jamais dite payée ni reçue (choix C du product owner titulaire, 9 décembre 2026, PR 564 ; texte identique au prototype, d.paye.fileTexteWave, aligné par la PR 574). L'espace avant les deux-points est insécable (U+00A0)."
   },
   "waveQrPaidAlready": "Cette course est déjà payée : il n’y a rien à déclarer.",
   "@waveQrPaidAlready": {
