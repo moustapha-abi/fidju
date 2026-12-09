@@ -369,11 +369,11 @@
   },
   "countersUnknown": "—",
   "@countersUnknown": {
-    "description": "Valeur d'un compteur du jour que le téléphone n'a jamais pu lire pendant ce service : aucun chiffre n'est inventé."
+    "description": "Valeur d’un compteur du jour que le téléphone n'a jamais pu lire pendant ce service : aucun chiffre n'est inventé."
   },
   "countersUnknownSemantics": "non disponible pour le moment",
   "@countersUnknownSemantics": {
-    "description": "Lecture vocale d'un compteur du jour sans valeur (le tiret seul n'est pas lu)."
+    "description": "Lecture vocale d’un compteur du jour sans valeur (le tiret seul n'est pas lu)."
   },
   "serviceCloseShift": "Fermer mon service",
   "@serviceCloseShift": {

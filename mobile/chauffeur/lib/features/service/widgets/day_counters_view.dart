@@ -48,27 +48,31 @@ class _DayCountersViewState extends ConsumerState<DayCountersView> {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final int? rides = counters.rideCount;
     final int? cash = counters.cashCollectedXof;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Expanded(
-          child: _Counter(
-            key: const ValueKey<String>('compteur-courses'),
-            label: l10n.countersRides,
-            value: rides == null ? l10n.countersUnknown : rides.toString(),
-            known: rides != null,
+    // Hauteur intrinsèque : les deux cartes gardent la même hauteur sans exiger une
+    // hauteur bornée du parent (les écrans posent les compteurs dans un corps défilant).
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Expanded(
+            child: _Counter(
+              key: const ValueKey<String>('compteur-courses'),
+              label: l10n.countersRides,
+              value: rides == null ? l10n.countersUnknown : rides.toString(),
+              known: rides != null,
+            ),
           ),
-        ),
-        const SizedBox(width: FidjuSpacing.sm),
-        Expanded(
-          child: _Counter(
-            key: const ValueKey<String>('compteur-especes'),
-            label: l10n.countersCash,
-            value: cash == null ? l10n.countersUnknown : formatFcfa(cash),
-            known: cash != null,
+          const SizedBox(width: FidjuSpacing.sm),
+          Expanded(
+            child: _Counter(
+              key: const ValueKey<String>('compteur-especes'),
+              label: l10n.countersCash,
+              value: cash == null ? l10n.countersUnknown : formatFcfa(cash),
+              known: cash != null,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
