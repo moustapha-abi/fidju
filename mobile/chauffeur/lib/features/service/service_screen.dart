@@ -713,7 +713,7 @@ Widget _available(
         ),
         // Compteurs du jour lus au cœur, entre l'état et « Course hélée » (charte).
         // Relus à chaque retour sur « Disponible » : l'écran est reconstruit.
-        const SizedBox(height: FidjuSpacing.md),
+        const SizedBox(height: FidjuSpacing.sm),
         DayCountersView(shiftId: shift?.id),
       ],
     ),

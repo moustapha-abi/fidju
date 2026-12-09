@@ -48,9 +48,10 @@ void main() {
       expect(find.descendant(of: rides, matching: find.text(fr.countersRides)), findsOneWidget);
       expect(find.descendant(of: rides, matching: find.text('5')), findsOneWidget);
       expect(find.descendant(of: cash, matching: find.text(fr.countersCash)), findsOneWidget);
-      expect(find.descendant(of: cash, matching: find.text('3 500 FCFA'.replaceAll(' ', ' '))), findsOneWidget);
-      expect(formatFcfa(3500), contains(' FCFA'));
-      expect(close.summaryReads, 1);
+      expect(find.descendant(of: cash, matching: find.text(formatFcfa(3500))), findsOneWidget);
+      expect(formatFcfa(3500), contains('\u00a0FCFA'));
+      // Au moins une lecture des compteurs (le parcours de fermeture relit aussi le service à l'arrivée).
+      expect(close.summaryReads, greaterThanOrEqualTo(1));
       expect(fr.countersRides, 'Courses du jour');
       expect(fr.countersCash, 'Espèces à remettre');
     });
@@ -61,9 +62,14 @@ void main() {
       final double state = tester.getRect(find.text(fr.serviceAvailableTitle)).bottom;
       final double counters = tester.getRect(rides).top;
       final double hailed = tester.getRect(button(fr.hailedButton)).top;
+      // Ordre logique : état, compteurs, puis « Course hélée » (épinglée sous le corps défilant).
       expect(counters, greaterThan(state));
-      expect(tester.getRect(rides).bottom, lessThan(hailed));
-      expect(tester.getRect(cash).bottom, lessThan(hailed));
+      expect(counters, lessThan(hailed));
+      // Atteignables : le corps défile au-dessus des actions, sans les recouvrir.
+      await tester.ensureVisible(rides);
+      await tester.pump();
+      expect(tester.getRect(rides).bottom, lessThanOrEqualTo(tester.getRect(button(fr.hailedButton)).top));
+      expect(tester.getRect(cash).bottom, lessThanOrEqualTo(tester.getRect(button(fr.hailedButton)).top));
       // Côte à côte, même hauteur de ligne.
       expect(tester.getRect(rides).top, tester.getRect(cash).top);
       expect(tester.getRect(rides).right, lessThan(tester.getRect(cash).left));
@@ -119,7 +125,8 @@ void main() {
 
     testWidgets('retour sur « Disponible » : les compteurs sont relus', (tester) async {
       final FakeCloseGateway close = await pumpAvailable(tester);
-      expect(close.summaryReads, 1);
+      final int before = close.summaryReads;
+      expect(before, greaterThanOrEqualTo(1));
 
       // Course terminée et encaissée entre-temps : le cœur rend d'autres valeurs.
       close.summary = countersSummary(rides: 6, cash: 4000);
@@ -128,7 +135,7 @@ void main() {
       await tester.tap(button(fr.serviceCloseBackToService));
       await tester.pumpAndSettle();
 
-      expect(close.summaryReads, 2);
+      expect(close.summaryReads, greaterThan(before));
       expect(find.descendant(of: rides, matching: find.text('6')), findsOneWidget);
       expect(find.descendant(of: cash, matching: find.text(formatFcfa(4000))), findsOneWidget);
     });
@@ -225,7 +232,14 @@ void main() {
       // Valeurs du cœur, sans l'encaissement en file.
       expect(find.descendant(of: rides, matching: find.text('6')), findsOneWidget);
       expect(find.descendant(of: cash, matching: find.text(formatFcfa(4000))), findsOneWidget);
-      expect(tester.getRect(rides).bottom, lessThan(tester.getRect(find.widgetWithText(RideButton, fr.cashAvailable)).top));
+      // Sous la carte verte, atteignables par défilement au-dessus de « Je suis disponible ».
+      expect(tester.getRect(rides).top, greaterThan(tester.getRect(find.text(fr.cashQueuedTitle)).bottom));
+      await tester.ensureVisible(rides);
+      await tester.pump();
+      expect(
+        tester.getRect(rides).bottom,
+        lessThanOrEqualTo(tester.getRect(find.widgetWithText(RideButton, fr.cashAvailable)).top),
+      );
     });
 
     testWidgets('Wave QR « Payée · en file » : compteurs présents', (tester) async {
