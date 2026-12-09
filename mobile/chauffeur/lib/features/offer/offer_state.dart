@@ -42,6 +42,7 @@ class OfferState {
     this.traceId,
     this.rideId,
     this.acceptPending = false,
+    this.retryWait = false,
   });
 
   final OfferPhase phase;
@@ -73,6 +74,13 @@ class OfferState {
   /// clé, la proposition n'expire pas en local et « Refuser » est inactif.
   final bool acceptPending;
 
+  /// Vrai tant que le délai demandé par le cœur (`Retry-After`) n'est pas passé : ni
+  /// « Accepter », ni « Refuser » ne repartent avant.
+  final bool retryWait;
+
+  /// Vrai quand l'écran de la course proposée remplace l'écran Disponible.
+  bool get isOffering => phase == OfferPhase.offered || phase == OfferPhase.sending;
+
   /// Fin de proposition à transmettre à l'écran Disponible, `null` tant que la
   /// proposition est ouverte ou acceptée.
   OfferOutcome? get outcome => switch (phase) {
@@ -95,10 +103,14 @@ class OfferState {
   /// Vrai quand « Accepter » peut partir : proposition ouverte, réseau présent, et
   /// chauffeur encore disponible d'après le cœur.
   bool get canAccept =>
-      phase == OfferPhase.offered && !offline && failure != OfferFailure.driverNotAvailable;
+      phase == OfferPhase.offered &&
+      !offline &&
+      !retryWait &&
+      failure != OfferFailure.driverNotAvailable;
 
   /// Vrai quand « Refuser » peut partir.
-  bool get canDecline => phase == OfferPhase.offered && !offline && !acceptPending;
+  bool get canDecline =>
+      phase == OfferPhase.offered && !offline && !retryWait && !acceptPending;
 
   OfferState copyWith({
     OfferPhase? phase,
@@ -112,6 +124,7 @@ class OfferState {
     String? traceId,
     String? rideId,
     bool? acceptPending,
+    bool? retryWait,
   }) => OfferState(
     phase: phase ?? this.phase,
     offer: offer ?? this.offer,
@@ -122,5 +135,6 @@ class OfferState {
     traceId: clearFailure ? null : traceId ?? this.traceId,
     rideId: rideId ?? this.rideId,
     acceptPending: acceptPending ?? this.acceptPending,
+    retryWait: retryWait ?? this.retryWait,
   );
 }

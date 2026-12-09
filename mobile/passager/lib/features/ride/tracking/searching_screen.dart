@@ -35,19 +35,38 @@ class SearchingScreen extends ConsumerStatefulWidget {
   ConsumerState<SearchingScreen> createState() => _SearchingScreenState();
 }
 
-class _SearchingScreenState extends ConsumerState<SearchingScreen> {
+class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsBindingObserver {
   late final RideTrackingController _tracking;
 
   @override
   void initState() {
     super.initState();
-    // La relecture vit autant que l'écran : aucun minuteur ne lui survit.
+    // La relecture et le direct vivent autant que l'écran : aucun minuteur ni
+    // connexion ne lui survit.
     _tracking = ref.read(rideTrackingProvider.notifier);
+    WidgetsBinding.instance.addObserver(this);
     _tracking.start();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Arrière-plan : relecture suspendue et direct fermé. Premier plan : reprise,
+    // relecture immédiate. `inactive` (volet, appel) est passager : sans effet.
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _tracking.resume();
+      case AppLifecycleState.hidden ||
+          AppLifecycleState.paused ||
+          AppLifecycleState.detached:
+        _tracking.pause();
+      case AppLifecycleState.inactive:
+        break;
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tracking.stop();
     super.dispose();
   }

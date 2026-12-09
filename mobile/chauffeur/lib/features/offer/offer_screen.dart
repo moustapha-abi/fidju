@@ -20,21 +20,20 @@ const Color _card = Color(0xFF262626);
 /// puis « Accepter » (72 dp) et « Refuser » (64 dp).
 ///
 /// Ne fait aucun appel réseau : tout passe par [OfferController]. L'écran ne sait ni
-/// naviguer ni lire le WebSocket (parties suivantes) : il rend la main à l'appelant.
+/// naviguer ni lire le WebSocket (partie suivante) : l'hôte (`OfferHost`, écran
+/// Disponible) le montre tant que la proposition est ouverte, ouvre la course une fois
+/// acceptée et écrit lui-même le message de fin (refusée, délai écoulé, plus
+/// disponible) sur Disponible : l'écran n'a ni bouton « Retour » ni message de fin.
 ///
-/// - [onAccepted] reçoit l'identifiant de la course une fois l'acceptation confirmée
-///   par le cœur ;
-/// - [onClosed] est appelé par « Retour » quand la proposition est finie (refusée,
-///   délai écoulé, plus disponible, aucune) : l'appelant revient à Disponible et y
-///   écrit [offerOutcomeMessage].
+/// [onAccepted], facultatif, reçoit l'identifiant de la course une fois l'acceptation
+/// confirmée par le cœur.
 ///
 /// Pas de carte (aucune fausse carte), pas de pastille d'origine ni de prénom du
 /// client : le contrat ne les sert pas dans `DispatchOffer`.
 class OfferScreen extends ConsumerWidget {
-  const OfferScreen({super.key, required this.onAccepted, required this.onClosed});
+  const OfferScreen({super.key, this.onAccepted});
 
-  final void Function(String rideId) onAccepted;
-  final void Function(OfferOutcome outcome) onClosed;
+  final void Function(String rideId)? onAccepted;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -42,7 +41,7 @@ class OfferScreen extends ConsumerWidget {
       if (previous?.phase != OfferPhase.accepted &&
           next.phase == OfferPhase.accepted &&
           next.rideId != null) {
-        onAccepted(next.rideId!);
+        onAccepted?.call(next.rideId!);
       }
     });
     final OfferState state = ref.watch(offerControllerProvider);
@@ -59,7 +58,7 @@ class OfferScreen extends ConsumerWidget {
         return scaffold(
           body: _Notice(
             icon: state.offline ? Icons.wifi_off_outlined : Icons.error_outline,
-            text: _loadFailedText(l10n, state),
+            text: offerLoadFailedMessage(l10n, state),
             reference: state.traceId,
           ),
           actions: <Widget>[
@@ -70,30 +69,17 @@ class OfferScreen extends ConsumerWidget {
         return scaffold(
           body: _Notice(icon: Icons.check_circle_outline, text: l10n.offerAccepted),
         );
+      // Fin de proposition : le message s'écrit sur l'écran Disponible, sans bouton, et
+      // l'hôte ne montre plus cet écran. Jamais rendu ici.
       case OfferPhase.none:
       case OfferPhase.declined:
       case OfferPhase.expired:
       case OfferPhase.unavailable:
-        final OfferOutcome outcome = state.outcome!;
-        return scaffold(
-          body: _Notice(icon: Icons.info_outline, text: offerOutcomeMessage(l10n, outcome)),
-          actions: <Widget>[
-            OfferButton(label: l10n.offerBack, primary: true, onPressed: () => onClosed(outcome)),
-          ],
-        );
+        return const SizedBox.shrink();
       case OfferPhase.offered:
       case OfferPhase.sending:
         return _offered(context, l10n, state, controller, scaffold);
     }
-  }
-
-  String _loadFailedText(AppLocalizations l10n, OfferState state) {
-    if (state.offline) return l10n.offerLoadFailedOffline;
-    final OfferFailure? failure = state.failure;
-    if (failure == OfferFailure.sessionRequired || failure == OfferFailure.forbidden) {
-      return offerFailureMessage(l10n, failure!)!;
-    }
-    return l10n.offerLoadFailed;
   }
 
   Widget _offered(
@@ -114,6 +100,9 @@ class OfferScreen extends ConsumerWidget {
         ? (state.offline ? l10n.offerAcceptPendingOffline : l10n.offerAcceptPending)
         : state.offline
         ? l10n.offerOfflineReason
+        // Le cœur a demandé d'attendre (`Retry-After`) : boutons inactifs, raison écrite.
+        : state.retryWait
+        ? l10n.offerNoticeRetryWait
         : failureText;
     // En suspens, le texte du suspens couvre « panne du cœur » et « en cours de traitement »
     // (voulu) ; seules les erreurs qui demandent une action du chauffeur s'y ajoutent

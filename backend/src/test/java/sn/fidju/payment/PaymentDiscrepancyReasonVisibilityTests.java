@@ -178,11 +178,22 @@ class PaymentDiscrepancyReasonVisibilityTests {
     @Test
     void theRideModuleNeverReceivesTheReason() {
         assertThat(Arrays.stream(SucceededPayment.class.getRecordComponents()).map(RecordComponent::getName))
-                .containsExactly("paymentId", "amountXof", "recordedByDriverId", "occurredAt", "message")
+                .containsExactly("paymentId", "amountXof", "recordedByDriverId", "occurredAt", "message", "cancelledPayments")
                 .noneMatch(component -> component.toLowerCase().contains("reason"));
         assertThat(Arrays.stream(RidePaymentUpdates.PaymentMessage.class.getRecordComponents())
                         .map(RecordComponent::getName))
                 .doesNotContain("discrepancyReason", "checkoutUrl");
+        // Les paiements annulés sont aussi des PaymentMessage : le type des éléments ne porte ni motif d'écart ni lien.
+        java.lang.reflect.ParameterizedType cancelledType = (java.lang.reflect.ParameterizedType)
+                Arrays.stream(SucceededPayment.class.getRecordComponents())
+                        .filter(component -> component.getName().equals("cancelledPayments"))
+                        .findFirst()
+                        .orElseThrow()
+                        .getGenericType();
+        assertThat(cancelledType.getActualTypeArguments()).containsExactly(RidePaymentUpdates.PaymentMessage.class);
+        assertThat(Arrays.stream(RidePaymentUpdates.PaymentMessage.class.getRecordComponents())
+                        .map(component -> component.getName().toLowerCase()))
+                .noneMatch(name -> name.contains("discrepancy") || name.contains("checkout"));
     }
 
     /**
@@ -228,6 +239,7 @@ class PaymentDiscrepancyReasonVisibilityTests {
                 p.rideId(),
                 p.shiftId(),
                 p.method(),
+                p.channel(),
                 p.status(),
                 p.revision(),
                 p.amountXof(),
@@ -237,6 +249,10 @@ class PaymentDiscrepancyReasonVisibilityTests {
                 userId,
                 role,
                 p.occurredAt(),
+                p.vehicleId(),
+                p.vehiclePlateNumber(),
+                p.vehicleFleetNumber(),
+                p.idempotencyKey(),
                 p.createdAt(),
                 p.completedAt());
     }

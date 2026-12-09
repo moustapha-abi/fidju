@@ -26,6 +26,7 @@ import sn.fidju.driver.DriverAvailability;
 import sn.fidju.driver.OpenShift;
 import sn.fidju.driver.ShiftQueries;
 import sn.fidju.fleet.FleetService;
+import sn.fidju.fleet.Vehicle;
 import sn.fidju.pricing.CurrentFare;
 import sn.fidju.pricing.EstimateCheck;
 import sn.fidju.pricing.FareService;
@@ -721,7 +722,14 @@ class RideService implements RideAssignment, RidePaymentUpdates {
                 ride.vehicleId(),
                 ride.shiftId(),
                 ride.announcedPriceXof(),
-                ride.amountDueXof()));
+                ride.amountDueXof(),
+                ride.vehicleId() == null
+                        ? null
+                        : paymentVehicle(fleet.getVehicle(ride.vehicleId()))));
+    }
+
+    private static PaymentVehicle paymentVehicle(Vehicle vehicle) {
+        return new PaymentVehicle(vehicle.id(), vehicle.plateNumber(), vehicle.fleetNumber());
     }
 
     /**
@@ -733,7 +741,9 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      * l'heure du geste sur la tablette ; événement {@link RideStatusChanged} publié. Une course inconnue ou qui n'est pas
      * {@code TERMINEE} n'est pas modifiée.
      *
-     * <p>Messages WebSocket, envoyés après validation de la transaction : {@code PAYMENT_RECEIVED} ({@link
+     * <p>Messages WebSocket, envoyés après validation de la transaction : {@code PAYMENT_STATUS_CHANGED} de chaque
+     * paiement en attente annulé par ce paiement ({@link SucceededPayment#cancelledPayments}, {@link
+     * RideRealtimeMessages#paymentStatusChanged}), puis {@code PAYMENT_RECEIVED} ({@link
      * RideRealtimeMessages#paymentReceived}), puis {@code RIDE_STATUS_CHANGED} vers {@code PAYEE}, à la même révision
      * de course. Une course qui n'est pas {@code TERMINEE} n'en émet aucun.
      */
@@ -753,7 +763,11 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         Instant now = now();
         StoredRide paid = finished.paid(payment.paymentId(), payment.amountXof(), now);
         rides.updateStatus(finished, paid);
-        // PAYMENT_RECEIVED avant RIDE_STATUS_CHANGED vers PAYEE, même révision de course (websocket.md, section 3.4).
+        // PAYMENT_STATUS_CHANGED (CANCELLED) des paiements Wave en attente annulés par ce paiement, puis PAYMENT_RECEIVED,
+        // avant RIDE_STATUS_CHANGED vers PAYEE, tous à la même révision de course (websocket.md, section 3.4).
+        for (RidePaymentUpdates.PaymentMessage cancelled : payment.cancelledPayments()) {
+            realtime.paymentStatusChanged(paid, cancelled);
+        }
         realtime.paymentReceived(paid, payment.message());
         RideStatusChanged.Actor actor = payment.recordedByDriverId() == null
                 ? null

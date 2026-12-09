@@ -146,7 +146,8 @@ class FakeTimer implements Timer {
 
 /// Tout ce qu'il faut pour jouer l'écran ou le contrôleur sans réseau ni horloge réelle.
 class OfferEnv {
-  OfferEnv({FakeOfferGateway? gateway}) : gateway = gateway ?? FakeOfferGateway() {
+  OfferEnv({FakeOfferGateway? gateway, this.extraOverrides = const <Override>[]})
+    : gateway = gateway ?? FakeOfferGateway() {
     now = demoNow;
     container = ProviderContainer(overrides: overrides);
     addTearDown(container.dispose);
@@ -154,6 +155,9 @@ class OfferEnv {
 
   final FakeOfferGateway gateway;
   final FakeNetwork network = FakeNetwork();
+
+  /// Dépendances d'autres écrans (course, service) ajoutées à celles de la proposition.
+  final List<Override> extraOverrides;
   final List<FakeTimer> timers = <FakeTimer>[];
 
   /// Horloge du téléphone, que le test fait avancer.
@@ -169,6 +173,7 @@ class OfferEnv {
       timers.add(timer);
       return timer;
     }),
+    ...extraOverrides,
   ];
 
   OfferController get controller => container.read(offerControllerProvider.notifier);
@@ -203,7 +208,6 @@ Future<void> pumpOffer(
   double textScale = 1.0,
   Key? boundaryKey,
   void Function(String rideId)? onAccepted,
-  void Function(OfferOutcome outcome)? onClosed,
   bool settle = true,
 }) async {
   usePhonePortrait(tester);
@@ -217,10 +221,7 @@ Future<void> pumpOffer(
       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
       child: child!,
     ),
-    home: OfferScreen(
-      onAccepted: onAccepted ?? (String _) {},
-      onClosed: onClosed ?? (OfferOutcome _) {},
-    ),
+    home: OfferScreen(onAccepted: onAccepted),
   );
   if (boundaryKey != null) app = RepaintBoundary(key: boundaryKey, child: app);
   await tester.pumpWidget(UncontrolledProviderScope(container: env.container, child: app));

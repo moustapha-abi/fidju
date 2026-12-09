@@ -124,32 +124,6 @@ void main() {
     await shoot(tester, '04-course-proposee-chauffeur-indisponible');
   }, skip: !capture);
 
-  testWidgets('capture course refusee', (tester) async {
-    final OfferEnv env = midWindow();
-    await pumpOffer(tester, env, boundaryKey: boundary);
-    await tester.tap(button(fr.offerDecline));
-    await tester.pumpAndSettle();
-    await shoot(tester, '05-course-refusee');
-  }, skip: !capture);
-
-  testWidgets('capture delai ecoule', (tester) async {
-    final OfferEnv env = midWindow();
-    await pumpOffer(tester, env, boundaryKey: boundary);
-    env.now = demoNow.add(demoWindow);
-    env.controller.tick();
-    await tester.pumpAndSettle();
-    await shoot(tester, '06-delai-ecoule');
-  }, skip: !capture);
-
-  testWidgets('capture course deja traitee', (tester) async {
-    final OfferEnv env = midWindow();
-    env.gateway.acceptResults.add(const OfferAnswerRefused(OfferFailure.alreadyAnswered));
-    await pumpOffer(tester, env, boundaryKey: boundary);
-    await tester.tap(button(fr.offerAccept));
-    await tester.pumpAndSettle();
-    await shoot(tester, '07-course-deja-traitee');
-  }, skip: !capture);
-
   testWidgets('capture lecture impossible sans reseau', (tester) async {
     final OfferEnv env = midWindow(
       gateway: FakeOfferGateway()..loadError = const NetworkUnavailable(NetworkFailure.unreachable),

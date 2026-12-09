@@ -71,9 +71,11 @@ import sn.fidju.shared.RealtimePublisher.Delivery;
  * payment} transmet ({@link RidePaymentUpdates.PaymentMessage}), sans motif d'écart ni lien de paiement. Sur le statut
  * de la course seulement. Une confirmation tardive sur une course déjà {@code PAYEE} n'en émet pas.
  *
- * <p>Pas encore : {@code PAYMENT_STATUS_CHANGED} (aucun paiement mobile n'existe, donc aucun changement de statut d'une
- * tentative, ni annulation d'un paiement {@code PENDING} par un encaissement) ; {@code pickupEtaSeconds} en
- * {@code RIDE_UPDATED}.
+ * <p>{@code PAYMENT_STATUS_CHANGED} ({@link #paymentStatusChanged}) : émis, pour l'instant, pour le seul paiement Wave en
+ * ligne {@code PENDING} annulé par l'encaissement en espèces ou la déclaration par le QR fixe du marchand qui fait passer
+ * la course à {@code PAYEE}, avant {@code PAYMENT_RECEIVED}, à la même révision de course. Les autres changements de
+ * statut d'une tentative viendront avec le paiement mobile (L1-PAY-02) ; {@code pickupEtaSeconds} en {@code RIDE_UPDATED}
+ * n'est pas encore publié.
  */
 @Component
 class RideRealtimeMessages {
@@ -90,6 +92,8 @@ class RideRealtimeMessages {
     static final String PAYMENT_AWAITED = "PAYMENT_AWAITED";
 
     static final String PAYMENT_RECEIVED = "PAYMENT_RECEIVED";
+
+    static final String PAYMENT_STATUS_CHANGED = "PAYMENT_STATUS_CHANGED";
 
     /** Statut de la course, vues du back-office et du passager ({@code websocket.md}, section 3.4). */
     private static final String RIDE_STATUS = "/topic/rides/%s/status";
@@ -265,6 +269,40 @@ class RideRealtimeMessages {
                         audience == RealtimeAudience.PASSENGER ? payment.forPassenger() : payment,
                         true,
                         view));
+    }
+
+    /**
+     * {@code PAYMENT_STATUS_CHANGED} du paiement {@code payment} qui vient de changer de statut ({@code websocket.md},
+     * section 3.4) : ici, le paiement Wave en ligne {@code PENDING} annulé (statut {@code CANCELLED}) par l'encaissement
+     * en espèces ou la déclaration par le QR fixe qui fait passer la course à {@code PAYEE}. {@code ride} est la course
+     * {@code PAYEE} écrite par ce paiement, {@code data.revision} sa révision, la même que celle de {@code
+     * PAYMENT_RECEIVED} et du {@code RIDE_STATUS_CHANGED} vers {@code PAYEE}. À appeler dans la transaction du paiement,
+     * après l'écriture de la course et avant {@link #paymentReceived} ; envoyé après validation de la transaction, sur le
+     * statut de la course seulement. Pour le passager, l'identifiant du compte de l'auteur est retiré, comme pour {@code
+     * PAYMENT_RECEIVED}.
+     */
+    void paymentStatusChanged(StoredRide ride, RidePaymentUpdates.PaymentMessage payment) {
+        publish(
+                PAYMENT_STATUS_CHANGED,
+                List.of(statusDestination(ride.id())),
+                ride,
+                (view, audience) -> new PaymentStatusChangedData(
+                        ride.id(),
+                        ride.revision(),
+                        audience == RealtimeAudience.PASSENGER ? payment.forPassenger() : payment,
+                        view));
+    }
+
+    /** Contenu ({@code data}) de {@code PAYMENT_STATUS_CHANGED} ; {@code revision} est celle de {@code ride}. */
+    record PaymentStatusChangedData(
+            UUID rideId, long revision, RidePaymentUpdates.PaymentMessage payment, RideView ride) {
+
+        /** Ni lieux, ni client : identifiants, statut et révisions seulement. */
+        @Override
+        public String toString() {
+            return "PaymentStatusChangedData[rideId=" + rideId + ", revision=" + revision + ", paymentId="
+                    + payment.id() + ", status=" + payment.status() + "]";
+        }
     }
 
     /**

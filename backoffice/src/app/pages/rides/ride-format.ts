@@ -1,6 +1,11 @@
 import { Actor } from '../../api/fleet.models';
 import { ACTOR_ROLES, isExactAmount } from '../../api/pricing.models';
-import { PAYMENT_STATUSES } from '../../api/payment.models';
+import {
+  PAYMENT_CHANNELS,
+  PAYMENT_STATUSES,
+  Payment,
+  PaymentChannel,
+} from '../../api/payment.models';
 import { PAYMENT_METHODS, Place, Ride, RIDE_ORIGINS, RIDE_STATUSES } from '../../api/ride.models';
 import { BackofficeRole } from '../../auth/roles';
 
@@ -135,4 +140,34 @@ export function rideHistoryAuthorName(actor: Actor | null | undefined): string |
   }
   const name = typeof actor.displayName === 'string' ? actor.displayName.trim() : '';
   return name || null;
+}
+
+/** Canal d'affichage d'un paiement : les trois du contrat, ou `unknown` pour une valeur inconnue. */
+export type RidePaymentChannelView = PaymentChannel | 'unknown';
+
+/**
+ * Canal d'un paiement (règle 2 de `docs/api/README.md`). `channel` absent ou nul : `CASH_COLLECTION`
+ * si `method` vaut `CASH`, sinon `ONLINE_CHECKOUT`. Une valeur inconnue du client donne `unknown`,
+ * affiché comme un paiement ordinaire de son mode, sans erreur.
+ */
+export function ridePaymentChannel(
+  payment: Pick<Payment, 'channel' | 'method'>,
+): RidePaymentChannelView {
+  const channel = payment.channel;
+  if (channel === undefined || channel === null) {
+    return payment.method === 'CASH' ? 'CASH_COLLECTION' : 'ONLINE_CHECKOUT';
+  }
+  return (PAYMENT_CHANNELS as readonly string[]).includes(channel)
+    ? (channel as PaymentChannel)
+    : 'unknown';
+}
+
+/** Libellé du tricycle d'une déclaration : numéro de flotte et plaque, ou la plaque seule. */
+export function ridePaymentVehicleLabel(vehicle: Payment['vehicle']): string {
+  if (!vehicle) {
+    return '';
+  }
+  const fleet = vehicle.fleetNumber?.trim() ?? '';
+  const plate = vehicle.plateNumber?.trim() ?? '';
+  return fleet !== '' && plate !== '' ? `${fleet}\u00a0· ${plate}` : fleet || plate;
 }

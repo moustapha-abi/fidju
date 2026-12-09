@@ -30,11 +30,13 @@ import {
   exactXof,
   RIDE_PAYMENT_REASON_ROLES,
   RIDE_PAYMENT_ROLES,
+  ridePaymentChannel,
   ridePaymentMethodKey,
   ridePaymentStatusClass,
   ridePaymentStatusKey,
+  ridePaymentVehicleLabel,
 } from '../ride-format';
-import { RidePaymentsFeed } from './ride-payments-feed';
+import { reducedRestPayment, RidePaymentsFeed } from './ride-payments-feed';
 
 /** Taille d'une page des paiements (`limit`, de 1 à 100 dans le contrat) : une course en a peu. */
 export const RIDE_PAYMENTS_PAGE_SIZE = 50;
@@ -75,8 +77,11 @@ interface Notice {
  * Le motif d'écart (`discrepancyReason`) est un texte libre saisi par le chauffeur : il n'est
  * montré qu'au gestionnaire de flotte et à l'administrateur, seuls rôles auxquels le contrat le
  * sert, par l'interpolation d'Angular (jamais `innerHTML`), et il n'est jamais journalisé.
- * Minimisation : ni référence du fournisseur, ni adresse de paiement, ni auteur de l'encaissement,
- * ni identifiant de paiement n'est affiché.
+ * Minimisation : ni référence du fournisseur, ni adresse de paiement, ni identifiant de paiement,
+ * ni identifiant de compte n'est affiché. L'auteur n'est montré (nom affiché du chauffeur) que pour
+ * une déclaration « payé par Wave » par le QR du tricycle (`channel` à `MERCHANT_QR_DECLARATION`,
+ * L1-RID-03), avec son tricycle et ses deux heures ; `recordedBy` est réduit au rôle et au nom
+ * affiché dès la lecture REST, comme pour les messages.
  *
  * En direct (L1-RID-04, L1-PAY-02) : la liste affichée est celle du flux `RidePaymentsFeed` que le
  * volet alimente avec les `PAYMENT_STATUS_CHANGED` et `PAYMENT_RECEIVED` de la course
@@ -134,6 +139,7 @@ export class RidePayments implements OnInit {
   protected readonly statusKey = ridePaymentStatusKey;
   protected readonly statusClass = ridePaymentStatusClass;
   protected readonly xof = exactXof;
+  protected readonly vehicleLabel = ridePaymentVehicleLabel;
 
   private readonly moreButton = viewChild<ElementRef<HTMLButtonElement>>('moreButton');
 
@@ -249,6 +255,28 @@ export class RidePayments implements OnInit {
     return payment.method === 'CASH' ? declaredGap(payment.amountXof, payment.amountDueXof) : null;
   }
 
+  /**
+   * Paiement Wave déclaré par le chauffeur avec le QR fixe du marchand (`channel` à
+   * `MERCHANT_QR_DECLARATION`), non confirmé par Wave. Un canal absent se lit selon le mode ; un
+   * canal inconnu du client s'affiche comme un paiement ordinaire.
+   */
+  protected isDeclaration(payment: Payment): boolean {
+    return ridePaymentChannel(payment) === 'MERCHANT_QR_DECLARATION';
+  }
+
+  /** Auteur de la déclaration, par son nom affiché ; jamais son identifiant de compte. */
+  protected recorder(payment: Payment): string | null {
+    const name = payment.recordedBy?.displayName;
+    return typeof name === 'string' && name.trim() !== '' ? name : null;
+  }
+
+  /** Une déclaration réussie se dit « Déclaré payé », pas « Réussi » : Wave ne l'a pas confirmée. */
+  protected statusLabelKey(payment: Payment): string {
+    return this.isDeclaration(payment) && payment.status === 'SUCCEEDED'
+      ? 'rides.detail.payments.declaration.status'
+      : ridePaymentStatusKey(payment.status);
+  }
+
   /** Motif d'écart à montrer : seulement aux rôles qui le reçoivent, et seulement s'il existe. */
   protected reason(payment: Payment): string | null {
     const reason = payment.discrepancyReason;
@@ -260,7 +288,7 @@ export class RidePayments implements OnInit {
   /** Réponse REST fusionnée avec ce que les messages ont déjà apporté (règle 4). */
   private absorb(page: readonly Payment[]): void {
     for (const payment of page) {
-      this.source().apply(payment, 'rest');
+      this.source().apply(reducedRestPayment(payment), 'rest');
     }
   }
 

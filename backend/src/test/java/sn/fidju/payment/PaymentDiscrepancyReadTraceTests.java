@@ -243,6 +243,7 @@ class PaymentDiscrepancyReadTraceTests {
                 UUID.randomUUID(),
                 UUID.randomUUID(),
                 PaymentMethod.CASH,
+                PaymentChannel.CASH_COLLECTION,
                 PaymentStatus.SUCCEEDED,
                 1,
                 350,
@@ -251,6 +252,10 @@ class PaymentDiscrepancyReadTraceTests {
                 reason,
                 author,
                 "DRIVER",
+                null,
+                null,
+                null,
+                null,
                 null,
                 NOW,
                 NOW);

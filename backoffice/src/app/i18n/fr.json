@@ -1315,6 +1315,15 @@
         "createdAt": "Lancé le",
         "completedAt": "Terminé le",
         "reason": "Motif d'écart saisi par le chauffeur",
+        "declaration": {
+          "badge": "Déclaré par le chauffeur",
+          "note": "Déclaration du chauffeur par le QR du tricycle, non confirmée par Wave. À rapprocher du relevé Wave.",
+          "status": "Déclaré payé",
+          "driver": "Chauffeur",
+          "vehicle": "Tricycle",
+          "declaredAt": "Déclaré sur le téléphone le",
+          "receivedAt": "Reçu le (heure du serveur, fait foi)"
+        },
         "status": {
           "PENDING": "En attente",
           "SUCCEEDED": "Réussi",

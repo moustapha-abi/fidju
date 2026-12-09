@@ -20,7 +20,7 @@ import sn.fidju.payment.UnpaidRideViews.UnpaidRidePage;
 import sn.fidju.shared.CallingTablet;
 
 /**
- * Routes des paiements (tag {@code payment} du contrat) réalisées : {@code recordCashPayment},
+ * Routes des paiements (tag {@code payment} du contrat) réalisées : {@code recordCashPayment}, {@code declareWaveQrPayment},
  * {@code listUnpaidRides}, {@code getPayment} et {@code listRidePayments}. Les rôles reprennent l'extension {@code x-roles} de l'opération ; ils sont aussi vérifiés
  * par le filtre de sécurité, avant toute lecture de la requête ({@code SecurityConfiguration}), après les contrôles
  * d'entrée des jetons {@code DRIVER} (tablette identifiée et non révoquée). Les erreurs de lecture de la requête sont
@@ -119,6 +119,33 @@ class PaymentController {
                         HttpStatus.CREATED.value(),
                         http.getRequestURI()),
                 () -> payments.recordCash(driver, tablet, order));
+    }
+
+    /**
+     * {@code declareWaveQrPayment} : 201 et le paiement {@code SUCCEEDED} (schéma {@code Payment}) ; la course passe à
+     * {@code PAYEE} dans la même transaction, et le paiement Wave en ligne {@code PENDING} de la course est annulé. Seul le
+     * chauffeur ({@code DRIVER}) est admis : tout autre rôle reçoit {@code 403}. L'empreinte mémorisée avec la clé
+     * comprend la course, le montant et l'heure de la déclaration.
+     */
+    @PostMapping("/api/v1/rides/{rideId}/payments/wave-qr")
+    @PreAuthorize(DRIVER_ROLE)
+    public ResponseEntity<JsonNode> declareWaveQrPayment(
+            @PathVariable("rideId") UUID rideId,
+            @RequestHeader(name = IDEMPOTENCY_KEY) UUID idempotencyKey,
+            @RequestBody WaveQrPaymentRequest request,
+            HttpServletRequest http) {
+        PaymentReader driver = PaymentCaller.currentReader();
+        CallingTablet tablet = CallingTablet.required();
+        WaveQrPaymentOrder order = PaymentRules.waveQrDeclaration(rideId, idempotencyKey, request);
+        return idempotency.execute(
+                new PaymentIdempotency.Call(
+                        driver.userId(),
+                        idempotencyKey,
+                        "declareWaveQrPayment",
+                        PaymentRules.fingerprint(order),
+                        HttpStatus.CREATED.value(),
+                        http.getRequestURI()),
+                () -> payments.declareWaveQr(driver, tablet, order));
     }
 
     /**

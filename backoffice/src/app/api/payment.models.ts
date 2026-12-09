@@ -10,9 +10,13 @@
  * l'affiche ; la liste « Courses non payées » ne le montre à aucun rôle, par minimisation.
  *
  * Volontairement absents de `Payment` : `checkoutUrl`, `providerReference`, `failureReason`,
- * `recordedBy` (acteur, avec son identifiant de compte), `expiresAt` et `pendingRefundAmountXof`,
- * inutiles au suivi des paiements d'une course.
+ * `expiresAt` et `pendingRefundAmountXof`, inutiles au suivi des paiements d'une course.
+ * `recordedBy`, `vehicle` et `declaredAt` ne sont lus que pour une déclaration « payé par Wave »
+ * par le QR fixe du marchand (`channel` à `MERCHANT_QR_DECLARATION`, L1-RID-03) ; `recordedBy` est
+ * réduit au rôle et au nom affiché, jamais à l'identifiant de compte : le flux réduit `recordedBy` de
+ * chaque paiement reçu, par message ou par REST, quel que soit le canal. Seule une déclaration l'affiche.
  */
+import { VehicleSummary } from './driver.models';
 import { DateTimeUtc, PageInfo, Uuid } from './fleet.models';
 import { PaymentMethod, Ride } from './ride.models';
 
@@ -26,6 +30,24 @@ export const PAYMENT_STATUSES: readonly PaymentStatus[] = [
   'CANCELLED',
   'EXPIRED',
 ];
+
+/** `components.schemas.PaymentChannel` (depuis 3.21.0). */
+export type PaymentChannel = 'CASH_COLLECTION' | 'ONLINE_CHECKOUT' | 'MERCHANT_QR_DECLARATION';
+
+export const PAYMENT_CHANNELS: readonly PaymentChannel[] = [
+  'CASH_COLLECTION',
+  'ONLINE_CHECKOUT',
+  'MERCHANT_QR_DECLARATION',
+];
+
+/**
+ * Auteur d'un paiement, réduit au rôle et au nom affiché (jamais l'identifiant de compte, retiré
+ * par `reducedRestPayment` et `paymentFromMessage`).
+ */
+export interface PaymentRecorder {
+  role: string;
+  displayName?: string | null;
+}
 
 /** `components.schemas.Payment`, réduit aux champs lus par le back-office (voir l'en-tête). */
 export interface Payment {
@@ -41,6 +63,18 @@ export interface Payment {
   refundedAmountXof: number;
   /** Motif d'écart saisi par le chauffeur ; absent pour l'opérateur et le support. */
   discrepancyReason?: string | null;
+  /**
+   * Canal du paiement. Absent (serveur plus ancien) : lu selon `method` ; une valeur inconnue du
+   * client est tolérée (règle 2 de `docs/api/README.md`), d'où `string`.
+   */
+  channel?: PaymentChannel | string | null;
+  /** Déclaration par le QR fixe du marchand : le chauffeur auteur. */
+  recordedBy?: PaymentRecorder | null;
+  /** Déclaration par le QR fixe du marchand : véhicule de la course. */
+  vehicle?: VehicleSummary | null;
+  /** Déclaration par le QR fixe du marchand : heure sur le téléphone, information seulement. */
+  declaredAt?: DateTimeUtc | null;
+  /** Heure de création par le serveur (pour une déclaration, heure de réception : elle fait foi). */
   createdAt: DateTimeUtc;
   completedAt?: DateTimeUtc | null;
 }

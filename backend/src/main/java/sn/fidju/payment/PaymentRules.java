@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.UUID;
 import sn.fidju.driver.ShiftCollections;
 import sn.fidju.ride.RideStatus;
 
@@ -17,6 +18,7 @@ final class PaymentRules {
 
     static final String AMOUNT_FIELD = "amountXof";
     static final String REASON_FIELD = "discrepancyReason";
+    static final String OCCURRED_AT_FIELD = "occurredAt";
 
     /** {@code CashPaymentCreate.discrepancyReason} : de 1 à 500 caractères. */
     static final int DISCREPANCY_REASON_MAX_LENGTH = 500;
@@ -57,6 +59,47 @@ final class PaymentRules {
             }
         }
         return new CashPaymentOrder(body.rideId(), amount, reason, truncated(body.occurredAt()));
+    }
+
+    /**
+     * Corps {@code WaveQrPaymentDeclaration} contrôlé : {@code amountXof} obligatoire, entier JSON qui tient dans un
+     * {@code long}, au moins 0 (même règle que l'encaissement : ni décimal, ni texte, ni booléen, ni {@code null}) ;
+     * {@code occurredAt} obligatoire, contrôlé dans son seul format à la lecture du corps (date-time avec fuseau), tronqué
+     * à la milliseconde : sa valeur ne provoque jamais de refus et ne remplace pas l'heure de réception (ADR 0015,
+     * point 6). Aucun autre champ n'est lu : ni compte Wave du passager, ni référence de transaction.
+     *
+     * @throws PaymentException {@code 400 VALIDATION_ERROR} sur le premier champ en cause
+     */
+    static WaveQrPaymentOrder waveQrDeclaration(UUID rideId, UUID idempotencyKey, WaveQrPaymentRequest body) {
+        if (body == null) {
+            throw PaymentException.invalid(null, "Corps de requête absent : un objet JSON est attendu.");
+        }
+        long amount = amountXof(body.amountXof());
+        if (body.occurredAt() == null) {
+            throw PaymentException.invalid(
+                    OCCURRED_AT_FIELD, "L'heure de la déclaration sur la tablette est obligatoire.");
+        }
+        return new WaveQrPaymentOrder(rideId, amount, truncated(body.occurredAt()), idempotencyKey);
+    }
+
+    /**
+     * Vrai si le montant déclaré par le QR fixe diffère du montant dû de la course : {@code 422
+     * PAYMENT_AMOUNT_MISMATCH}, plus faible comme plus fort (ADR 0082, décision 3, réponse A).
+     */
+    static boolean amountMismatch(long declaredXof, long amountDueXof) {
+        return declaredXof != amountDueXof;
+    }
+
+    /**
+     * Forme canonique d'une déclaration contrôlée, pour l'idempotence : la course, le montant et l'heure de la
+     * déclaration. La clé d'idempotence n'en fait pas partie. Seule son empreinte SHA-256 est conservée.
+     */
+    static String fingerprint(WaveQrPaymentOrder order) {
+        return new StringBuilder()
+                .append("rideId=").append(order.rideId())
+                .append("|amountXof=").append(order.amountXof())
+                .append("|occurredAt=").append(order.occurredAt())
+                .toString();
     }
 
     /**
