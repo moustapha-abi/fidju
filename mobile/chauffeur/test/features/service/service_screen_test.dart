@@ -8,6 +8,7 @@ import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/widgets/offline_strip.dart';
 import 'package:chauffeur/features/service/widgets/service_button.dart';
+import 'package:chauffeur/features/service/widgets/tricycle_icon.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
@@ -126,6 +127,23 @@ void main() {
 
       expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
       expect(find.text(fr.serviceAvailableSince('Tricycle 02', '07:04')), findsOneWidget);
+    });
+
+    testWidgets('« Course hélée » porte le pictogramme tricycle du prototype', (tester) async {
+      await pumpService(
+        tester,
+        FakeShiftGateway(context: ServiceContext(openShift: demoShift())),
+      );
+
+      final Finder hailed = find.widgetWithText(ServiceButton, fr.hailedButton);
+      expect(hailed, findsOneWidget);
+      final Finder picto = find.descendant(of: hailed, matching: find.byType(TricycleIcon));
+      expect(picto, findsOneWidget);
+      expect(tester.getSize(picto), const Size.square(36));
+      expect(
+        find.descendant(of: hailed, matching: find.byIcon(Icons.electric_rickshaw)),
+        findsNothing,
+      );
     });
   });
 

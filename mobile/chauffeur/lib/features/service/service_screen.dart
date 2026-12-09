@@ -26,6 +26,7 @@ import 'widgets/offline_strip.dart';
 import 'widgets/service_button.dart';
 import 'widgets/service_notice.dart';
 import 'widgets/service_scaffold.dart';
+import 'widgets/tricycle_icon.dart';
 
 /// Parcours d'ouverture du service de l'app chauffeur : accueil « Hors service »,
 /// contrôle avant service, kilométrage, puis « Disponible » (L1-DRV-01, partie
@@ -630,7 +631,7 @@ Widget _available(
       ServiceButton(
         label: l10n.hailedButton,
         caption: l10n.hailedButtonCaption,
-        icon: Icons.electric_rickshaw,
+        leading: const TricycleIcon(size: 36),
         keyGesture: true,
         onPressed: onHailed,
       ),
