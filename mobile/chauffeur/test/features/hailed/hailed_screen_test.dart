@@ -163,12 +163,33 @@ void main() {
       expect(find.text(fr.hailedStatusActive), findsOneWidget);
     });
 
-    testWidgets('position introuvable : cause dite, aucune course créée, « Réessayer » et retour', (tester) async {
-      for (final (LocationFailure cause, String text) in <(LocationFailure, String)>[
-        (LocationFailure.denied, fr.hailedPositionDenied),
-        (LocationFailure.serviceDisabled, fr.hailedPositionServiceDisabled),
-        (LocationFailure.timeout, fr.hailedPositionTimeout),
-        (LocationFailure.unknown, fr.hailedPositionUnavailable),
+    testWidgets('position illisible : titre et texte par cause, consigne gestionnaire, jamais de réglages', (tester) async {
+      for (final (LocationFailure cause, String title, String text, bool manager)
+          in <(LocationFailure, String, String, bool)>[
+        (
+          LocationFailure.denied,
+          'Localisation non autorisée',
+          'Ce téléphone n’a pas l’autorisation de lire sa position.',
+          true,
+        ),
+        (
+          LocationFailure.serviceDisabled,
+          'Localisation coupée',
+          'La localisation du téléphone est désactivée.',
+          true,
+        ),
+        (
+          LocationFailure.timeout,
+          'Position introuvable',
+          'Aucune position reçue à temps. Placez-vous à découvert si possible, puis réessayez.',
+          false,
+        ),
+        (
+          LocationFailure.unknown,
+          'Position introuvable',
+          'La position n’a pas pu être lue. Réessayez.',
+          false,
+        ),
       ]) {
         final FakeHailedGateway gateway = FakeHailedGateway();
         await pumpHailed(
@@ -177,8 +198,15 @@ void main() {
           reader: FakeLocationReader()..readError = LocationReadException(cause),
         );
 
-        expect(find.text(fr.hailedPositionTitle), findsOneWidget, reason: cause.name);
+        expect(find.text(title), findsOneWidget, reason: cause.name);
         expect(find.text(text), findsOneWidget, reason: cause.name);
+        expect(
+          find.text('Prévenez le gestionnaire de flotte.'),
+          manager ? findsOneWidget : findsNothing,
+          reason: cause.name,
+        );
+        expect(find.textContaining('réglages'), findsNothing, reason: cause.name);
+        expect(find.textContaining('FIDJU ne voit plus'), findsNothing, reason: cause.name);
         expect(button(fr.hailedRetry), findsOneWidget);
         expect(outline(fr.hailedBackToService), findsOneWidget);
         expect(gateway.created, isEmpty);
