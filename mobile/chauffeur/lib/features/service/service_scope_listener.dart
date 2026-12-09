@@ -1,8 +1,12 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../alert/alert_controller.dart';
 import '../hailed/hailed_controller.dart';
 import '../offer/offer_controller.dart';
+import '../payment/cash_controller.dart';
+import '../payment/wave_qr_controller.dart';
+import '../queue/queue_controller.dart';
 import '../ride/ride_controller.dart';
 import 'close_controller.dart';
 import 'service_controller.dart';
@@ -12,6 +16,14 @@ import 'service_controller.dart';
 /// seulement) et celui de la course suivie (dont la relecture du paiement Wave) quand la
 /// session prend fin ou change de compte : le chauffeur suivant ne retrouve rien
 /// de celui d'avant (réserve R2 de l'avis de conformité de la PR #392).
+///
+/// Même vidage pour l'encaissement en espèces, le paiement Wave QR et l'alerte (course,
+/// montants, clés d'idempotence gardés en mémoire) et pour la vue « En attente d'envoi »
+/// (`queueControllerProvider`). Ce dernier ne vide que l'état en mémoire de l'écran : la
+/// file locale persistée sur le téléphone n'est ni supprimée ni modifiée (ADR 0014), et
+/// l'invalidation n'annule aucun envoi déjà parti ni n'en relance aucun (les contrôleurs
+/// ne font qu'arrêter leurs abonnements). `closedRecapProvider` n'est PAS vidé ici : le
+/// récapitulatif doit rester lisible après la fin de session qui suit la fermeture.
 class ServiceScopeListener implements UserScopeListener {
   const ServiceScopeListener(this._ref);
 
@@ -30,6 +42,12 @@ class ServiceScopeListener implements UserScopeListener {
       ..invalidate(hailedControllerProvider)
       ..invalidate(offerControllerProvider)
       // La course et sa relecture du paiement Wave s'arrêtent avec la session.
-      ..invalidate(rideControllerProvider);
+      ..invalidate(rideControllerProvider)
+      // Encaissement, paiement Wave QR, alerte : course, montants et clés d'idempotence.
+      ..invalidate(cashControllerProvider)
+      ..invalidate(waveQrControllerProvider)
+      ..invalidate(alertControllerProvider)
+      // Vue de la file : état en mémoire seulement, la file persistée reste intacte.
+      ..invalidate(queueControllerProvider);
   }
 }
