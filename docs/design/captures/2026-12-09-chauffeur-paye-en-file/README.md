@@ -11,6 +11,8 @@ Issue #562 (L1-RID-03) et issue #199 (L1-PAY-01), suite des PR #564 et #573. Cho
 | `05-especes-en-file-texte-200-fr.png` | Espèces en file, taille de texte à 200 % (colonne défilante) |
 | `06-wave-qr-en-file-texte-200-fr.png` | Wave (QR) en file, taille de texte à 200 % (colonne défilante) |
 
+En file, la carte reste verte avec sa coche, comme dans l'app livrée : seuls le titre et le texte changent. Une icône d'attente ou une carte neutre attend l'arbitrage du product owner (point 2 de l'issue #562).
+
 Pour les captures à 200 %, la taille de chaque texte du panneau est doublée, sauf le montant (56 px au lieu de 76 px), les compteurs passent sur une colonne et le panneau défile ; seuls les débordements en largeur sont contrôlés.
 
 ## Reste ouvert (hors PR)

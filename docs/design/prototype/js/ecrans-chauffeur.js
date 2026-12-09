@@ -510,14 +510,15 @@
     var tete = ligneStatut(c, file ? 'd.st.payeeFile' : 'd.st.payee', 'vert');
     /* En file (sans réseau), choix C du 9 décembre 2026 (issue #562) : la pastille garde « Payée · en file », mais l'écran
        ne dit pas « Course payée » : il dit que l'encaissement ou la déclaration est en file, pas encore reçu par FIDJU.
-       Textes de l'app livrée (cashQueuedTitle, waveQrQueuedTitle). Carte jaune clair, icône « file ». */
+       Textes de l'app livrée (cashQueuedTitle, waveQrQueuedTitle). Carte verte et coche inchangées, comme dans l'app ;
+       une icône d'attente ou une carte neutre attend l'arbitrage du product owner (point 2 de #562). */
     var wave = d.modeFinal === 'waveqr';
     var tit = function () {
       if (!file) return ic('valide', 32) + '<b>' + c.t('d.paye.titre') + '</b>';
-      return ic('file', 32) + '<b>' + c.t(wave ? 'd.paye.fileTitreWave' : 'd.paye.fileTitreEsp') + '</b>';
+      return ic('valide', 32) + '<b>' + c.t(wave ? 'd.paye.fileTitreWave' : 'd.paye.fileTitreEsp') + '</b>';
     };
     var consigne = file ? '<p>' + c.t(wave ? 'd.paye.fileTexteWave' : 'd.paye.fileTexteEsp') + '</p>' : '';
-    var classe = 'paie-carte ' + (file ? 'file' : 'ok');
+    var classe = 'paie-carte ok';
     if (d.modeFinal === 'mixte' && r && r.partWave) {
       /* Course payée en deux parts : une ligne par part et son mode, puis le total (ADR 0081, décision 5 ; README 49).
          Aucune phrase ne suggère un solde à payer (ADR 0023). En file : texte de l'encaissement (cas non tranché, README 46). */
