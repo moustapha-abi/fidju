@@ -132,7 +132,11 @@
     kmConfirmer: function (v, d) { d.kmAvert = true; return ACTS[S.step === 'km-fin' ? 'kmFinValider' : 'kmValider'](v, d); },
     helee: function (v, d) { d.heleeDest = null; d.heleeRequise = false; },
     /* Nouvelle lecture de la position du téléphone : le prototype la réussit */
-    gpsOk: function (v, d) { d.gps = null; },
+    gpsOk: function (v, d) { d.gps = null; d.gpsAvis = null; d.gpsEchec = null; d.refusVers = null; },
+    /* Écran de position : « Actualiser » relit la course proposée (le prototype réussit la lecture) ; un refus pendant un
+       problème de position revient à cet écran avec le message de fin de proposition */
+    gpsActualiser: function (v, d) { d.gpsEchec = null; },
+    gpsRefus: function (v, d) { d.expiree = false; d.gpsAvis = 'refusee'; d.refusVers = null; },
     /* Refus d'une proposition : le délai écoulé n'est pas un refus */
     refuser: function (v, d) { d.expiree = false; },
     heleeDest: function (v, d) { d.heleeDest = v; d.heleeRequise = false; },

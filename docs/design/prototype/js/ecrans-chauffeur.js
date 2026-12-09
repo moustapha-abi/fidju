@@ -285,7 +285,7 @@
       prixChf(c, d, operateur) +
       (c.online ? '' : '<p class="chf-raison" role="status">' + ic('horsreseau', 22) + '<span>' + c.t('d.offre.hl') + '</span></p>') +
       '<button type="button" class="btn btn-p tab-btn" data-go="c-vers"' + off + '>' + c.t('d.offre.accepter') + '</button>' +
-      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="refuser" data-go="' + (d.refusVers || 'offre-refusee') + '"' + off + '>' + c.t('d.offre.refuser') + '</button>';
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="' + (d.refusVers === 'gps' ? 'gpsRefus' : 'refuser') + '" data-go="' + (d.refusVers || 'offre-refusee') + '"' + off + '>' + c.t('d.offre.refuser') + '</button>';
     return ecranCourse(c, d, { carte: carteApproche(operateur, 236), corps: corps, sansHl: true });
   };
 
@@ -629,18 +629,30 @@
     return ecranCourse(c, d, { carte: carteChf({ vue: vueChf(500, 535, 1.3, h), tricycles: [{ x: 500, y: 535, n: '02', grand: true, halo: true }] }, h), corps: corps });
   };
 
-  /* Position du téléphone indisponible : deux causes, deux écrans. FIDJU ne voit plus le tricycle (aucune position envoyée).
-     Ce que devient le service, et si une course peut être proposée sans position, n'est pas décidé : l'écran ne l'affirme pas. */
+  /* Position du téléphone indisponible : trois causes, trois textes, un seul bouton (L1-TRK-01, choix A2, B1 et C1 du product
+     owner titulaire, 9 décembre 2026). FIDJU ne voit plus le tricycle (aucune position envoyée). Aucun bouton n'ouvre les
+     réglages : le téléphone est en mode kiosque, l'autorisation et la localisation viennent de la gestion de flotte ; pour
+     « coupée » et « non autorisée » la consigne est « Prévenez le gestionnaire de flotte. ». Écran plein (C1).
+     Hiérarchie : une course proposée ou acceptée passe devant cet écran (étape « gps-offre »). Quand la proposition finit
+     (refusée, délai écoulé, plus disponible) ou quand sa lecture échoue, le message s'écrit ici, au-dessus du pictogramme,
+     comme sur Disponible (README, propositions 50 et 51). Ce que devient le service, et si une course peut être proposée sans
+     position, n'est pas décidé : l'écran ne l'affirme pas (proposition 31). */
   E.c_gps = function (c, d) {
-    var coupe = d.gps === 'coupe';
-    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('position', 36) + '</span>' +
-      '<h1 class="chf-h1">' + c.t(coupe ? 'd.gps.coupeTitre' : 'd.gps.titre') + '</h1>' +
-      '<p class="chf-texte">' + c.t(coupe ? 'd.gps.coupeTexte' : 'd.gps.texte') + '</p></div>' +
-      (coupe ? '' : '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.gps.raison') + '</span></p>');
-    var reessayer = '<button type="button" class="btn ' + (coupe ? 'btn-s tab-btn2' : 'btn-p tab-btn') + '" data-act="gpsOk" data-go="dispo">' + c.t('d.gps.reessayer') + '</button>';
-    var actions = coupe
-      ? '<button type="button" class="btn btn-p tab-btn" data-toast="' + ui.esc(c.t('d.gps.reglagesToast')) + '">' + c.t('d.gps.reglages') + '</button>' + reessayer
-      : reessayer;
+    var cause = d.gps === 'coupe' ? 'coupe' : (d.gps === 'refusee' ? 'refusee' : 'signal');
+    var cles = { signal: ['d.gps.titre', 'd.gps.texte', 'd.gps.raison'], coupe: ['d.gps.coupeTitre', 'd.gps.coupeTexte', 'd.gps.gestionnaire'], refusee: ['d.gps.refuseeTitre', 'd.gps.refuseeTexte', 'd.gps.gestionnaire'] }[cause];
+    var avis = '';
+    if (d.gpsAvis) {
+      avis = '<p class="chf-avis" role="status">' + ic('info', 22) + '<span>' + c.t({ refusee: 'd.offre.refusee', expiree: 'd.offre.expiree', indispo: 'd.offre.indispo' }[d.gpsAvis]) + '</span></p>';
+    } else if (d.gpsEchec) {
+      var attente = d.gpsEchec === 'attente';
+      avis = '<div class="chf-avis echec" role="status">' +
+        '<p>' + ic(c.online ? 'alerte' : 'horsreseau', 22) + '<span>' + c.t(c.online ? 'd.offre.lecture' : 'd.offre.lectureHl') + (attente ? '<em>' + c.t('d.offre.patienter') + '</em>' : '') + '</span></p>' +
+        '<button type="button" class="btn btn-s tab-btn2"' + (attente ? ' disabled aria-disabled="true"' : ' data-act="gpsActualiser"') + '>' + ic('actualiser', 24) + c.t('d.offre.actualiser') + '</button></div>';
+    }
+    var corps = avis + '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('position', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t(cles[0]) + '</h1><p class="chf-texte">' + c.t(cles[1]) + '</p></div>' +
+      '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t(cles[2]) + '</span></p>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="gpsOk" data-go="dispo">' + c.t('d.gps.reessayer') + '</button>';
     return ecranChf(c, d, corps, actions);
   };
 
