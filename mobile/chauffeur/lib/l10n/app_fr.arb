@@ -1698,9 +1698,13 @@
   "@positionNotFoundText": {
     "description": "Texte de « Position introuvable »."
   },
+  "positionNotFoundHint": "Placez le téléphone à découvert, puis touchez « Réessayer la position ».",
+  "@positionNotFoundHint": {
+    "description": "Consigne de « Position introuvable »."
+  },
   "positionManagerHint": "Prévenez le gestionnaire de flotte.",
   "@positionManagerHint": {
-    "description": "Consigne commune aux trois états de position de l’écran « Disponible » (choix du product owner du 9 décembre 2026) : l’autorisation et la localisation viennent de la gestion de flotte, le chauffeur n’ouvre aucun réglage du système."
+    "description": "Consigne de « Localisation coupée » et de « Localisation non autorisée » (choix du product owner du 9 décembre 2026) : l’autorisation et la localisation viennent de la gestion de flotte, le chauffeur n’ouvre aucun réglage du système."
   },
   "positionOffTitle": "Localisation coupée",
   "@positionOffTitle": {

@@ -13,8 +13,9 @@ import 'tracking_providers.dart';
 /// États d'exception « Position introuvable », « Localisation coupée » et « Localisation
 /// non autorisée » de l'écran « Disponible » (maquette `c_gps`, L1-TRK-01, partie mobile 2).
 ///
-/// Gabarit feuille blanche : pictogramme rond jaune, titre, texte, consigne « Prévenez le
-/// gestionnaire de flotte. » et un seul bouton, « Réessayer la position » (principal), pour
+/// Gabarit feuille blanche : pictogramme rond jaune, titre, texte, consigne (« Placez le
+/// téléphone à découvert… » pour « introuvable », « Prévenez le gestionnaire de flotte. »
+/// pour les deux autres) et un seul bouton, « Réessayer la position » (principal), pour
 /// les trois variantes (choix du product owner du 9 décembre 2026, A2 et B1). Aucun bouton
 /// n'ouvre les réglages du système : le téléphone est en mode kiosque, l'autorisation et la
 /// localisation viennent de la gestion de flotte (MDM), et « Paramètres » n'entre jamais
@@ -61,10 +62,14 @@ class _PositionProblemViewState extends ConsumerState<PositionProblemView> {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final PositionProblem problem = widget.problem;
-    final (String title, String text) = switch (problem) {
-      PositionProblem.notFound => (l10n.positionNotFoundTitle, l10n.positionNotFoundText),
-      PositionProblem.serviceDisabled => (l10n.positionOffTitle, l10n.positionOffText),
-      PositionProblem.denied => (l10n.positionDeniedTitle, l10n.positionDeniedText),
+    final (String title, String text, String hint) = switch (problem) {
+      PositionProblem.notFound => (
+        l10n.positionNotFoundTitle,
+        l10n.positionNotFoundText,
+        l10n.positionNotFoundHint,
+      ),
+      PositionProblem.serviceDisabled => (l10n.positionOffTitle, l10n.positionOffText, l10n.positionManagerHint),
+      PositionProblem.denied => (l10n.positionDeniedTitle, l10n.positionDeniedText, l10n.positionManagerHint),
     };
     return ServiceScaffold(
       // Texte agrandi : le corps défile au-dessus des boutons, l'indice dit qu'il y a une suite.
@@ -76,7 +81,7 @@ class _PositionProblemViewState extends ConsumerState<PositionProblemView> {
         iconColor: FidjuColors.black,
         title: title,
         text: text,
-        extra: l10n.positionManagerHint,
+        extra: hint,
       ),
       actions: <Widget>[
         ServiceButton(

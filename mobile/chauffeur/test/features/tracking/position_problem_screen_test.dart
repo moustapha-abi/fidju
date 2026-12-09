@@ -60,7 +60,9 @@ void main() {
         find.text('Le téléphone ne trouve pas sa position. FIDJU ne voit plus votre tricycle sur la carte.'),
         findsOneWidget,
       );
-      expect(find.text('Prévenez le gestionnaire de flotte.'), findsOneWidget);
+      expect(find.text(fr.positionNotFoundHint), findsOneWidget);
+      expect(fr.positionNotFoundHint, startsWith('Placez le téléphone à découvert, puis touchez'));
+      expect(find.text('Prévenez le gestionnaire de flotte.'), findsNothing);
       expect(find.byType(ServiceButton), findsOneWidget, reason: 'aucun bouton de réglages');
       expect(tester.widget<ServiceButton>(button(fr.positionRetry)).kind, ServiceButtonKind.primary);
       expect(find.textContaining('réglages'), findsNothing);
