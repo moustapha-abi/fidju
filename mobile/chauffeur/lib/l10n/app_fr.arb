@@ -1698,7 +1698,7 @@
   "@positionNotFoundText": {
     "description": "Texte de « Position introuvable »."
   },
-  "positionNotFoundHint": "Placez le téléphone à découvert, puis touchez « Réessayer la position ».",
+  "positionNotFoundHint": "Placez le téléphone à découvert, puis touchez « Réessayer la position ».",
   "@positionNotFoundHint": {
     "description": "Consigne de « Position introuvable »."
   },
