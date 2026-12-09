@@ -85,7 +85,7 @@
       '<div class="chf-haut"><span class="chf-logo"><img src="' + LOGO + '" alt="FIDJU" height="32"></span>' +
       '<div class="chf-qui">' + qui + '</div></div>' +
       (c.online ? '' : '<p class="chf-hl" role="status">' + ic('horsreseau', 22) + '<span><b>' + c.t('d.hl.titre') + '</b>' +
-        (file ? c.t('d.hl.file', { n: file }) : c.t('d.hl.rien')) + '</span></p>') + '</div>';
+        (d.hlCourt ? '' : file ? c.t('d.hl.file', { n: file }) : c.t('d.hl.rien')) + '</span></p>') + '</div>';
   }
 
   /* Écran formulaire : corps en haut de la feuille, actions collées en bas */
@@ -603,20 +603,26 @@
   function retourAlerte(d) { return d.alerteRetour || (d.origine === 'helee' ? 'helee' : 'c-encourse'); }
 
   /* Confirmation : obligatoire avant toute alerte (charte, dialogue de confirmation). « Envoyer l'alerte » est un geste de
-     sécurité : 96 dp, rouge (bouton Danger, réservé à l'alerte) ; « Annuler » en secondaire, 64 dp. Sans réseau, l'alerte est
-     mise en file : l'écran le dit au-dessus du bouton, qui garde son libellé. */
+     sécurité : 96 dp, rouge (bouton Danger, réservé à l'alerte) ; « Annuler » en secondaire, 64 dp. Offert en EN_COURSE seulement
+     (décision du product owner titulaire du 6 décembre 2026, PR #545).
+     Sans réseau, deux états : la partie livrée de l'app (bouton inactif, raison écrite au-dessus, rien n'est gardé sur le
+     téléphone) et la cible de la partie 2 (d.alerteFile : l'alerte est mise en file, le bouton reste actif). */
   E.c_alerte = function (c, d) {
     var lignes = [['position', 'd.al.recoit1'], ['courses', 'd.al.recoit2'], ['personnes', 'd.al.recoit3']];
+    var inactif = !c.online && !d.alerteFile;
     var corps = '<div class="chf-centre"><span class="icone-ronde rouge">' + ic('alerte', 36) + '</span>' +
       '<h1 class="chf-h1">' + c.t('d.al.titre') + '</h1><p class="chf-texte">' + c.t('d.al.texte') + '</p></div>' +
       '<ul class="chf-recoit">' + lignes.map(function (l) { return '<li>' + ic(l[0], 24) + '<span>' + c.t(l[1]) + '</span></li>'; }).join('') + '</ul>' +
-      (c.online ? '' : '<p class="chf-raison" role="status">' + ic('horsreseau', 22) + '<span>' + c.t('d.al.cfHl') + '</span></p>');
-    var actions = '<button type="button" class="btn btn-d tab-btn tres-grand" data-go="c-alerte-envoyee">' + ic('alerte', 30) + c.t('d.al.oui') + '</button>' +
+      (c.online ? '' : '<p class="chf-raison" role="status">' + ic('horsreseau', 22) + '<span>' + c.t(d.alerteFile ? 'd.al.cfHl' : 'd.al.offLivre') + '</span></p>');
+    var actions = '<button type="button" class="btn btn-d tab-btn tres-grand"' + (inactif ? ' disabled aria-disabled="true"' : ' data-go="c-alerte-envoyee"') + '>' + ic('alerte', 30) + c.t('d.al.oui') + '</button>' +
       '<button type="button" class="btn btn-s tab-btn2" data-go="' + retourAlerte(d) + '">' + c.t('commun.annuler') + '</button>';
-    return ecranChf(c, d, corps, actions);
+    /* Partie livrée sans réseau : bandeau court « Hors réseau », la raison est écrite au-dessus du bouton (rien n'est gardé) */
+    return ecranChf(c, inactif ? Object.assign({}, d, { hlCourt: true }) : d, corps, actions);
   };
 
-  /* Alerte envoyée, ou en attente d'envoi sans réseau. Sans réseau, l'écran ne dit jamais « envoyée » : l'opérateur n'a rien reçu
+  /* Alerte envoyée, ou en attente d'envoi sans réseau. L'état « en attente » et « Appeler l'opérateur » sont la cible de la
+     partie 2 : l'app livrée n'a ni l'un ni l'autre. Au retour à la course, le bouton Alerte reste offert (seconde alerte
+     possible, décision du 6 décembre 2026). Sans réseau, l'écran ne dit jamais « envoyée » : l'opérateur n'a rien reçu
      et le chauffeur doit pouvoir l'appeler tout de suite ; « Appeler l'opérateur » est l'action principale dans les deux états. */
   E.c_alerte_envoyee = function (c, d) {
     var en = c.online;

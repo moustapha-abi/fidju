@@ -1,7 +1,7 @@
 // Captures des écrans de l'app chauffeur en téléphone portrait (360 × 800), rendues depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|tout] [--sans-outfit]
 //
 // Lots : « connexion » (écran de connexion, PR #305), « service » (planning, contrôle, kilométrage, hors planning,
 // disponible, service fermé : deuxième pull request de l'issue #301), « course » (course proposée, refusée, vers le passager,
@@ -9,7 +9,7 @@
 // course payée, récapitulatif, fermetures refusées : quatrième pull request), « alertes » (alerte du chauffeur et états
 // d'exception : position indisponible, session expirée, téléphone désactivé, actions en attente d'envoi, rappel hors
 // service : cinquième et dernière pull request), « position » (écran de position du chauffeur selon les choix A2, B1 et C1,
-// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01). Sans --lot, tous les états sont joués.
+// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). Sans --lot, tous les états sont joués.
 //
 // Le script ouvre docs/design/prototype/index.html (file://), joue chaque état listé dans CAPTURES, enregistre
 // l'écran du téléphone (360 × 800 dp, densité 2) puis contrôle l'écran : aucun élément ne déborde du cadre,
@@ -174,6 +174,17 @@ const CAPTURES = [
   { lot: 'position', f: '09-lecture-en-echec', hash: 'p4/gps', variante: 6 },
   { lot: 'position', f: '10-lecture-en-echec-sans-reseau', hash: 'p4/gps', horsLigne: true, variante: 6 },
   { lot: 'position', f: '11-lecture-en-echec-delai-demande', hash: 'p4/gps', variante: 7 },
+  // Alerte du chauffeur après les décisions du 6 décembre 2026 (PR #545) : EN_COURSE seulement, sans réseau l'envoi est inactif et expliqué
+  // (partie livrée), la mise en file et « Appeler l'opérateur » sont la partie 2, le bouton Alerte reste offert après un envoi.
+  { lot: 'alerte-decisions', f: '01-en-course-bouton-alerte', hash: 'p1/c-encourse' },
+  { lot: 'alerte-decisions', f: '02-vers-le-passager-sans-alerte', hash: 'p1/c-vers' },
+  { lot: 'alerte-decisions', f: '03-sur-place-sans-alerte', hash: 'p1/c-surplace' },
+  { lot: 'alerte-decisions', f: '04-confirmation', hash: 'p1/c-alerte' },
+  { lot: 'alerte-decisions', f: '05-confirmation-sans-reseau-envoi-inactif', hash: 'p1/c-alerte', horsLigne: true },
+  { lot: 'alerte-decisions', f: '06-confirmation-sans-reseau-mise-en-file-partie-2', hash: 'p1/c-alerte', variante: 1 },
+  { lot: 'alerte-decisions', f: '07-alerte-envoyee', hash: 'p1/c-alerte-envoyee' },
+  { lot: 'alerte-decisions', f: '08-alerte-en-attente-partie-2', hash: 'p1/c-alerte-envoyee', horsLigne: true },
+  { lot: 'alerte-decisions', f: '09-en-course-apres-un-envoi', hash: 'p1/c-alerte-envoyee', clics: ['.appareil button:has-text("Revenir à la course")'] },
 ];
 
 // Luminance relative et rapport de contraste (WCAG 2.1), exécutés dans la page.
