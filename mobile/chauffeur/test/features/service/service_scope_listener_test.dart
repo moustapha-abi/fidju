@@ -275,6 +275,36 @@ void main() {
       expect(c.read(waveQrControllerProvider).payment, isNull);
     });
 
+    test('course : réponse en vol puis purge, ni renvoi ni réécriture tardive', () async {
+      final ride.FakeRideGateway rideGateway = ride.FakeRideGateway()..gate = Completer<void>();
+      final ProviderContainer r = serviceContainer(
+        FakeShiftGateway(),
+        extra: <Override>[
+          rideGatewayProvider.overrideWithValue(rideGateway),
+          rideClockProvider.overrideWithValue(() => ride.demoNow),
+        ],
+      );
+      await r.read(rideControllerProvider.notifier).open(ride.demoRideId);
+      await pumpEventQueue();
+      expect(r.read(rideControllerProvider).phase, RidePhase.ready);
+      final Future<void> sending = r.read(rideControllerProvider.notifier).arrive();
+      await pumpEventQueue();
+      expect(r.read(rideControllerProvider).phase, RidePhase.sending);
+      expect(rideGateway.performed, hasLength(1));
+
+      await r.read(listenerProvider).onSessionExpired();
+      rideGateway.gate!.complete();
+      await sending;
+      await pumpEventQueue();
+
+      expect(rideGateway.performed, hasLength(1), reason: 'l\'envoi parti n\'est pas relancé');
+      final RideState after = r.read(rideControllerProvider);
+      expect(after.phase, RidePhase.loading);
+      expect(after.rideId, isNull);
+      expect(after.ride, isNull);
+      expect(after.action, isNull);
+    });
+
     test('la fin de session ne vide pas le récapitulatif, même avec ces contrôleurs remplis', () async {
       await c.read(cashControllerProvider.notifier).open(completedRide());
       await pumpEventQueue();

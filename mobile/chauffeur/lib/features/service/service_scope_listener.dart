@@ -53,6 +53,8 @@ class ServiceScopeListener implements UserScopeListener {
     // d'envoi arrivée entre-temps réécrirait l'état purgé (« payé » après la fin de
     // session). Les contrôleurs déjà créés sont donc relus tout de suite, ce qui fait
     // avancer leur génération ; ceux jamais créés ne le sont pas ici.
+    if (_ref.exists(rideControllerProvider)) _ref.read(rideControllerProvider);
+    if (_ref.exists(hailedControllerProvider)) _ref.read(hailedControllerProvider);
     if (_ref.exists(cashControllerProvider)) _ref.read(cashControllerProvider);
     if (_ref.exists(waveQrControllerProvider)) _ref.read(waveQrControllerProvider);
     if (_ref.exists(alertControllerProvider)) _ref.read(alertControllerProvider);
