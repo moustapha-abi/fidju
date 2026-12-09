@@ -137,6 +137,8 @@
        problème de position revient à cet écran avec le message de fin de proposition */
     gpsActualiser: function (v, d) {
       if (d.gpsEchec === 'attente') return false;
+      /* Sans réseau, la lecture ne peut pas reprendre : l'échec reste affiché, avec son bouton, pour le retour du réseau */
+      if (!S.online) return false;
       d.gpsEchec = null;
       /* Lecture réussie avec réseau : la course proposée passe devant l'écran de position (étape « gps-offre », qui fixe refusVers et accepteVers) */
       if (S.online) { d.gpsAvis = null; return 'gps-offre'; }
