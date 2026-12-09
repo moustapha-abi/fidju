@@ -168,25 +168,41 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
           ],
         );
       case CashPhase.queued:
-        // Rien n'est payé : le texte dit que l'encaissement est gardé sur le
-        // téléphone, jamais que la course est payée.
+        // Choix C du product owner titulaire (9 décembre 2026, PR 564), comme la
+        // déclaration Wave en file : pastille « Payée · en file », mais le titre dit
+        // que FIDJU n'a pas encore reçu l'encaissement. Jamais « Course payée ».
         return scaffold(
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              pill,
-              const SizedBox(height: FidjuSpacing.lg),
-              if (amountText != null) ...<Widget>[
-                CashAmountCard(label: l10n.offerPaymentCash, amount: amountText),
-                const SizedBox(height: FidjuSpacing.xl),
-              ],
-              CashNotice(
-                icon: Icons.schedule,
-                title: l10n.cashQueuedTitle,
-                failure: readFailure,
-                traceId: readTrace,
-                extra: l10n.cashQueuedNotPaid,
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: CashPill(label: l10n.waveQrQueuedPill, paid: true),
               ),
+              const SizedBox(height: FidjuSpacing.lg),
+              CashPaidCard(
+                title: l10n.cashQueuedTitle,
+                mode: l10n.offerPaymentCash,
+                amount: amountText,
+                text: l10n.cashQueuedNotPaid,
+              ),
+              if (readFailure != null) ...<Widget>[
+                const SizedBox(height: FidjuSpacing.md),
+                Text(
+                  readFailure,
+                  style: FidjuTypography.of(context).bodyMedium!.copyWith(
+                    color: FidjuColors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (readTrace != null) ...<Widget>[
+                  const SizedBox(height: FidjuSpacing.sm),
+                  Text(
+                    l10n.rideTrace(readTrace),
+                    style: FidjuTypography.of(context).bodySmall!.copyWith(color: FidjuColors.gray200),
+                  ),
+                ],
+              ],
             ],
           ),
           // L'encaissement reste en file avec sa clé : aucun nouvel envoi.

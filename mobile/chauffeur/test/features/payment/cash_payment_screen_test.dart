@@ -131,7 +131,7 @@ void main() {
   });
 
   group('sans réseau', () {
-    testWidgets('« enregistré sur le téléphone », jamais « Course payée »', (tester) async {
+    testWidgets('en file : pastille « Payée · en file », « pas encore reçu par FIDJU », jamais « Course payée »', (tester) async {
       final FakeCashGateway cash = queuedGateway();
       await pumpCash(tester, cash, network: FakeNetworkStatus()..online = false);
 
@@ -144,6 +144,12 @@ void main() {
       expect(find.text(xof(500)), findsOneWidget);
       expect(find.text(fr.cashPaidTitle), findsNothing);
       expect(find.text(fr.rideStatusPaid), findsNothing);
+      // Choix C (PR 564) : même pastille que la déclaration Wave en file, titre
+      // « pas encore reçu par FIDJU », jamais « Course payée ».
+      expect(find.text(fr.waveQrQueuedPill), findsOneWidget);
+      expect(find.text(fr.cashQueuedTitle), findsOneWidget);
+      expect(fr.cashQueuedTitle, 'Encaissement en file, pas encore reçu par FIDJU');
+      expect(find.text('Course payée'), findsNothing);
       // Hors réseau : « Je suis disponible » reste actif, « Actualiser » est inactif
       // (le bandeau donne la raison) et passe en secondaire sous le geste principal.
       expect(button(fr.cashAvailable), findsOneWidget);
