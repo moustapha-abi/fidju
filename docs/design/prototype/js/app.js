@@ -132,7 +132,18 @@
     kmConfirmer: function (v, d) { d.kmAvert = true; return ACTS[S.step === 'km-fin' ? 'kmFinValider' : 'kmValider'](v, d); },
     helee: function (v, d) { d.heleeDest = null; d.heleeRequise = false; },
     /* Nouvelle lecture de la position du téléphone : le prototype la réussit */
-    gpsOk: function (v, d) { d.gps = null; },
+    gpsOk: function (v, d) { d.gps = null; d.gpsAvis = null; d.gpsEchec = null; d.refusVers = null; d.accepteVers = null; },
+    /* Écran de position : « Actualiser » relit la course proposée (le prototype réussit la lecture) ; un refus pendant un
+       problème de position revient à cet écran avec le message de fin de proposition */
+    gpsActualiser: function (v, d) {
+      if (d.gpsEchec === 'attente') return false;
+      /* Sans réseau, la lecture ne peut pas reprendre : l'échec reste affiché, avec son bouton, pour le retour du réseau */
+      if (!S.online) return false;
+      d.gpsEchec = null;
+      /* Lecture réussie avec réseau : la course proposée passe devant l'écran de position (étape « gps-offre », qui fixe refusVers et accepteVers) */
+      if (S.online) { d.gpsAvis = null; return 'gps-offre'; }
+    },
+    gpsRefus: function (v, d) { d.expiree = false; d.gpsAvis = 'refusee'; d.refusVers = null; d.accepteVers = null; },
     /* Refus d'une proposition : le délai écoulé n'est pas un refus */
     refuser: function (v, d) { d.expiree = false; },
     heleeDest: function (v, d) { d.heleeDest = v; d.heleeRequise = false; },

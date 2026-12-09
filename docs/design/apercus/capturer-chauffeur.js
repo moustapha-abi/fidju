@@ -1,14 +1,15 @@
 // Captures des écrans de l'app chauffeur en téléphone portrait (360 × 800), rendues depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|tout] [--sans-outfit]
 //
 // Lots : « connexion » (écran de connexion, PR #305), « service » (planning, contrôle, kilométrage, hors planning,
 // disponible, service fermé : deuxième pull request de l'issue #301), « course » (course proposée, refusée, vers le passager,
 // sur place, en course, course hélée et sa destination : troisième pull request), « encaissement » (paiement, encaissement,
 // course payée, récapitulatif, fermetures refusées : quatrième pull request), « alertes » (alerte du chauffeur et états
 // d'exception : position indisponible, session expirée, téléphone désactivé, actions en attente d'envoi, rappel hors
-// service : cinquième et dernière pull request). Sans --lot, tous les états sont joués.
+// service : cinquième et dernière pull request), « position » (écran de position du chauffeur selon les choix A2, B1 et C1,
+// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01). Sans --lot, tous les états sont joués.
 //
 // Le script ouvre docs/design/prototype/index.html (file://), joue chaque état listé dans CAPTURES, enregistre
 // l'écran du téléphone (360 × 800 dp, densité 2) puis contrôle l'écran : aucun élément ne déborde du cadre,
@@ -160,6 +161,19 @@ const CAPTURES = [
   { lot: 'alertes', f: '12-actions-en-attente-sans-reseau', hash: 'p4/file', horsLigne: true },
   { lot: 'alertes', f: '13-actions-en-attente-reseau-revenu', hash: 'p4/file' },
   { lot: 'alertes', f: '14-hors-service-rappel-adr-0065', hash: 'p7/c-hs' },
+
+  // Écran de position selon A2, B1 et C1 (9 décembre 2026) : trois causes, un seul bouton, message de fin de proposition et échec de lecture.
+  { lot: 'position', f: '01-position-introuvable', hash: 'p4/gps' },
+  { lot: 'position', f: '02-localisation-coupee', hash: 'p4/gps', variante: 0 },
+  { lot: 'position', f: '03-autorisation-refusee', hash: 'p4/gps', variante: 1 },
+  { lot: 'position', f: '04-position-introuvable-sans-reseau', hash: 'p4/gps', horsLigne: true },
+  { lot: 'position', f: '05-proposition-pendant-le-probleme', hash: 'p4/gps', clics: ['[data-evt]'] },
+  { lot: 'position', f: '06-fin-de-proposition-refusee', hash: 'p4/gps', clics: ['[data-evt]', '[data-act="gpsRefus"]'] },
+  { lot: 'position', f: '07-fin-de-proposition-delai-ecoule', hash: 'p4/gps', variante: 0, clics: ['.pn-bloc .var >> nth=4'] },
+  { lot: 'position', f: '08-fin-de-proposition-plus-disponible', hash: 'p4/gps', variante: 1, clics: ['.pn-bloc .var >> nth=5'] },
+  { lot: 'position', f: '09-lecture-en-echec', hash: 'p4/gps', variante: 6 },
+  { lot: 'position', f: '10-lecture-en-echec-sans-reseau', hash: 'p4/gps', horsLigne: true, variante: 6 },
+  { lot: 'position', f: '11-lecture-en-echec-delai-demande', hash: 'p4/gps', variante: 7 },
 ];
 
 // Luminance relative et rapport de contraste (WCAG 2.1), exécutés dans la page.
