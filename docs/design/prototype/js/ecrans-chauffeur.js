@@ -284,7 +284,7 @@
       '<div class="chf-trj-l"><span class="chf-pt arr"></span><div><small>' + c.t('p.arrivee') + '</small><b>' + arriveeChf(c, d, operateur) + '</b></div></div></div>' +
       prixChf(c, d, operateur) +
       (c.online ? '' : '<p class="chf-raison" role="status">' + ic('horsreseau', 22) + '<span>' + c.t('d.offre.hl') + '</span></p>') +
-      '<button type="button" class="btn btn-p tab-btn" data-go="c-vers"' + off + '>' + c.t('d.offre.accepter') + '</button>' +
+      '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.accepteVers || 'c-vers') + '"' + off + '>' + c.t('d.offre.accepter') + '</button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="' + (d.refusVers === 'gps' ? 'gpsRefus' : 'refuser') + '" data-go="' + (d.refusVers || 'offre-refusee') + '"' + off + '>' + c.t('d.offre.refuser') + '</button>';
     return ecranCourse(c, d, { carte: carteApproche(operateur, 236), corps: corps, sansHl: true });
   };
@@ -301,7 +301,7 @@
     var operateur = d.origine === 'operateur';
     var corps = ligneStatut(c, 'd.st.vers', 'jaune') +
       lieuChf(c.t('d.vers.prise'), operateur ? c.t('d.lieu.gare') : c.t('p.departLieu'), c.t('d.vers.passager', { p: operateur ? 'Client démo' : 'Awa' }), resteChf(c, operateur ? '1,9' : '1,2', operateur ? 6 : 4)) +
-      '<button type="button" class="btn btn-p tab-btn" data-go="c-surplace">' + c.t('d.vers.arrive') + '</button>' +
+      '<button type="button" class="btn btn-p tab-btn" ' + (d.accepteVers ? 'data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"' : 'data-go="c-surplace"') + '>' + c.t('d.vers.arrive') + '</button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-toast="' + ui.esc(c.t('d.vers.appelToast')) + '">' + ic('telephone', 26) + c.t('d.vers.appeler') + '</button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.vers.annuler') + '</button>';
     return ecranCourse(c, d, { carte: carteApproche(operateur, 340), corps: corps });
