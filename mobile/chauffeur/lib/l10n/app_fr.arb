@@ -986,6 +986,10 @@
   "@offerNoticeServerBusy": {
     "description": "Panne passagère du cœur : le renvoi du même geste garde la même clé. Texte à relire par le design (absent du prototype)."
   },
+  "offerNoticeRetryWait": "Patientez quelques secondes, puis réessayez.",
+  "@offerNoticeRetryWait": {
+    "description": "Raison écrite au-dessus des boutons inactifs quand le cœur a demandé d'attendre (Retry-After) avant de renvoyer la réponse. Texte à relire par le design (absent du prototype)."
+  },
   "offerNoticeInProgress": "Votre réponse est en cours de traitement.",
   "@offerNoticeInProgress": {
     "description": "Le cœur traite déjà une requête de même clé (IDEMPOTENCY_REQUEST_IN_PROGRESS). Texte à relire par le design."
@@ -1058,10 +1062,6 @@
   "offerAccepted": "Course acceptée",
   "@offerAccepted": {
     "description": "Affiché le temps de passer à l'écran de la course. Texte à relire par le design (absent du prototype)."
-  },
-  "offerBack": "Retour",
-  "@offerBack": {
-    "description": "Revient à l'écran Disponible après la fin de la proposition."
   },
   "rideCollectCash": "Encaisser en espèces",
   "@rideCollectCash": {
@@ -1692,15 +1692,15 @@
   },
   "positionDeniedTitle": "Localisation non autorisée",
   "@positionDeniedTitle": {
-    "description": "Titre de l’écran « Disponible » quand l’autorisation de localisation est refusée à l’application (choix ouvert : la maquette n’a pas de variante)."
+    "description": "Titre de l’écran « Disponible » quand l’autorisation de localisation est refusée à l’application (choix B1 du product owner, 9 décembre 2026)."
   },
   "positionNotFoundText": "Le téléphone ne trouve pas sa position. FIDJU ne voit plus votre tricycle sur la carte.",
   "@positionNotFoundText": {
     "description": "Texte de « Position introuvable »."
   },
-  "positionNotFoundHint": "Placez le téléphone à découvert, puis touchez « Réessayer la position ».",
-  "@positionNotFoundHint": {
-    "description": "Consigne de « Position introuvable »."
+  "positionManagerHint": "Prévenez le gestionnaire de flotte.",
+  "@positionManagerHint": {
+    "description": "Consigne commune aux trois états de position de l’écran « Disponible » (choix du product owner du 9 décembre 2026) : l’autorisation et la localisation viennent de la gestion de flotte, le chauffeur n’ouvre aucun réglage du système."
   },
   "positionOffTitle": "Localisation coupée",
   "@positionOffTitle": {
@@ -1710,17 +1710,9 @@
   "@positionOffText": {
     "description": "Texte de « Localisation coupée »."
   },
-  "positionDeniedText": "Ce téléphone n’a pas l’autorisation de lire sa position. Autorisez la localisation pour FIDJU dans les réglages, puis réessayez.",
+  "positionDeniedText": "Ce téléphone n’a pas l’autorisation de lire sa position. FIDJU ne voit plus votre tricycle sur la carte.",
   "@positionDeniedText": {
-    "description": "Texte quand l’autorisation de localisation est refusée ou retirée (choix ouvert : même texte que « hailedPositionDenied », la maquette n’a pas de variante)."
-  },
-  "positionOpenSettings": "Ouvrir les réglages de position",
-  "@positionOpenSettings": {
-    "description": "Ouvre l’écran du système qui active la localisation du téléphone."
-  },
-  "positionOpenAppSettings": "Ouvrir les réglages de l’application",
-  "@positionOpenAppSettings": {
-    "description": "Ouvre les réglages du système propres à l’app, pour accorder l’autorisation de localisation (choix ouvert : libellé absent de la maquette)."
+    "description": "Texte quand l’autorisation de localisation est refusée ou retirée (choix B1 du product owner, 9 décembre 2026) : l’autorisation vient de la gestion de flotte, aucun bouton de réglages."
   },
   "positionRetry": "Réessayer la position",
   "@positionRetry": {

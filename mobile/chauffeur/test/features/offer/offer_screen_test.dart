@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_gateway.dart';
 import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -422,6 +423,25 @@ void main() {
       expect(textButton(tester, fr.offerDecline).onPressed, isNotNull);
     });
 
+    testWidgets('Retry-After : boutons inactifs et raison écrite, puis ils repartent', (tester) async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.declineResults.add(
+        const OfferAnswerRetry(offline: false, retryAfter: Duration(seconds: 5)),
+      );
+      await pumpOffer(tester, env);
+
+      await tapAndSettle(tester, fr.offerDecline);
+
+      expect(find.text(fr.offerNoticeRetryWait), findsOneWidget);
+      expect(textButton(tester, fr.offerAccept).onPressed, isNull);
+      expect(textButton(tester, fr.offerDecline).onPressed, isNull);
+
+      await advance(tester, env, 5);
+
+      expect(find.text(fr.offerNoticeRetryWait), findsNothing);
+      expect(textButton(tester, fr.offerDecline).onPressed, isNotNull);
+    });
+
     testWidgets('OFFER_EXPIRED : le message du délai écoulé', (tester) async {
       final OfferEnv env = OfferEnv();
       env.gateway.acceptResults.add(const OfferAnswerRefused(OfferFailure.expired));
@@ -429,7 +449,9 @@ void main() {
 
       await tapAndSettle(tester, fr.offerAccept);
 
-      expect(find.text(fr.offerOutcomeExpired), findsOneWidget);
+      // L'hôte (écran Disponible) écrit le message ; cet écran ne montre plus rien.
+      expect(env.container.read(offerControllerProvider).outcome, OfferOutcome.expired);
+      expect(find.text(fr.offerOutcomeExpired), findsNothing);
       expect(button(fr.offerAccept), findsNothing);
     });
 
@@ -444,55 +466,55 @@ void main() {
 
         await tapAndSettle(tester, fr.offerAccept);
 
-        expect(find.text(fr.offerOutcomeUnavailable), findsOneWidget, reason: '$failure');
+        expect(
+          env.container.read(offerControllerProvider).outcome,
+          OfferOutcome.unavailable,
+          reason: '$failure',
+        );
+        expect(button(fr.offerAccept), findsNothing, reason: '$failure');
       }
     });
   });
 
   group('« Refuser » et fin de proposition', () {
-    testWidgets('refusée : message de la maquette puis retour à Disponible', (tester) async {
+    testWidgets('refusée : l\'écran ne montre ni message ni bouton « Retour »', (tester) async {
       final OfferEnv env = OfferEnv();
-      OfferOutcome? closed;
-      await pumpOffer(tester, env, onClosed: (OfferOutcome outcome) => closed = outcome);
+      await pumpOffer(tester, env);
 
       await tapAndSettle(tester, fr.offerDecline);
 
-      expect(find.text(fr.offerOutcomeDeclined), findsOneWidget);
+      expect(env.container.read(offerControllerProvider).outcome, OfferOutcome.declined);
       expect(
         fr.offerOutcomeDeclined,
         'Course refusée. Elle est proposée à un autre tricycle, ou transmise à l’opérateur.',
       );
-      expect(closed, isNull);
-
-      await tapAndSettle(tester, fr.offerBack);
-      expect(closed, OfferOutcome.declined);
+      expect(find.byType(TextButton), findsNothing);
+      expect(find.text(fr.offerOutcomeDeclined), findsNothing);
     });
 
-    testWidgets('délai écoulé en local : message de la maquette, aucun appel au cœur', (tester) async {
+    testWidgets('délai écoulé en local : aucun appel au cœur, ni message ni bouton', (tester) async {
       final OfferEnv env = OfferEnv();
-      OfferOutcome? closed;
-      await pumpOffer(tester, env, onClosed: (OfferOutcome outcome) => closed = outcome);
+      await pumpOffer(tester, env);
 
       await advance(tester, env, 30);
 
-      expect(find.text(fr.offerOutcomeExpired), findsOneWidget);
+      expect(env.container.read(offerControllerProvider).outcome, OfferOutcome.expired);
       expect(
         fr.offerOutcomeExpired,
         'Délai écoulé. La course est proposée à un autre tricycle, ou transmise à l’opérateur.',
       );
       expect(env.gateway.accepts, isEmpty);
       expect(env.gateway.declines, isEmpty);
-
-      await tapAndSettle(tester, fr.offerBack);
-      expect(closed, OfferOutcome.expired);
+      expect(find.byType(TextButton), findsNothing);
+      expect(find.text(fr.offerOutcomeExpired), findsNothing);
     });
 
-    testWidgets('aucune proposition (204)', (tester) async {
+    testWidgets('aucune proposition (204) : rien à montrer', (tester) async {
       final OfferEnv env = OfferEnv(gateway: FakeOfferGateway()..current = null);
       await pumpOffer(tester, env);
 
-      expect(find.text(fr.offerNone), findsOneWidget);
-      expect(button(fr.offerAccept), findsNothing);
+      expect(env.container.read(offerControllerProvider).outcome, OfferOutcome.none);
+      expect(find.byType(TextButton), findsNothing);
     });
   });
 

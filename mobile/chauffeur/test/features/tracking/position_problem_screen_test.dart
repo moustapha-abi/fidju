@@ -10,25 +10,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../service/service_fakes.dart';
-import 'tracking_fakes.dart' show FakeLocationReader;
-
-/// Lecteur de position qui note les ouvertures de réglages.
-class RecordingReader extends FakeLocationReader {
-  int locationSettingsOpened = 0;
-  int appSettingsOpened = 0;
-
-  @override
-  Future<bool> openLocationSettings() async {
-    locationSettingsOpened++;
-    return true;
-  }
-
-  @override
-  Future<bool> openAppSettings() async {
-    appSettingsOpened++;
-    return true;
-  }
-}
 
 void main() {
   setUpAll(DakarTime.ensureInitialized);
@@ -48,7 +29,6 @@ void main() {
   Future<void> pumpWith(
     WidgetTester tester, {
     PositionProblem? problem,
-    RecordingReader? reader,
     Future<void> Function()? retry,
     double textScale = 1.0,
   }) async {
@@ -57,7 +37,6 @@ void main() {
       FakeShiftGateway(context: openContext()),
       positionProblems: problems.stream,
       positionRetry: retry,
-      locationReader: reader,
       textScale: textScale,
     );
     if (problem != null) {
@@ -81,13 +60,10 @@ void main() {
         find.text('Le téléphone ne trouve pas sa position. FIDJU ne voit plus votre tricycle sur la carte.'),
         findsOneWidget,
       );
-      expect(
-        find.text('Placez le téléphone à découvert, puis touchez « Réessayer la position ».'),
-        findsOneWidget,
-      );
-      expect(button('Réessayer la position'), findsOneWidget);
-      expect(button(fr.positionOpenSettings), findsNothing);
-      expect(button(fr.positionOpenAppSettings), findsNothing);
+      expect(find.text('Prévenez le gestionnaire de flotte.'), findsOneWidget);
+      expect(find.byType(ServiceButton), findsOneWidget, reason: 'aucun bouton de réglages');
+      expect(tester.widget<ServiceButton>(button(fr.positionRetry)).kind, ServiceButtonKind.primary);
+      expect(find.textContaining('réglages'), findsNothing);
       expectNoDisponibleActions();
     });
 
@@ -151,7 +127,7 @@ void main() {
   });
 
   group('localisation coupée', () {
-    testWidgets('titre et texte de la maquette ; réglages en principal, « Réessayer » en secondaire', (tester) async {
+    testWidgets('titre, texte et consigne ; « Réessayer la position » seul bouton, principal', (tester) async {
       await pumpWith(tester, problem: PositionProblem.serviceDisabled);
 
       expect(find.text('Localisation coupée'), findsOneWidget);
@@ -159,26 +135,11 @@ void main() {
         find.text('La localisation du téléphone est désactivée. FIDJU ne voit plus votre tricycle sur la carte.'),
         findsOneWidget,
       );
-      expect(find.textContaining('Placez le téléphone'), findsNothing, reason: 'pas de consigne sur cette variante');
-      expect(tester.widget<ServiceButton>(button('Ouvrir les réglages de position')).kind, ServiceButtonKind.primary);
-      expect(tester.widget<ServiceButton>(button('Réessayer la position')).kind, ServiceButtonKind.secondary);
-      expect(
-        tester.getTopLeft(button(fr.positionOpenSettings)).dy,
-        lessThan(tester.getTopLeft(button(fr.positionRetry)).dy),
-      );
+      expect(find.text('Prévenez le gestionnaire de flotte.'), findsOneWidget);
+      expect(find.byType(ServiceButton), findsOneWidget, reason: 'aucun bouton de réglages');
+      expect(tester.widget<ServiceButton>(button('Réessayer la position')).kind, ServiceButtonKind.primary);
+      expect(find.textContaining('réglages'), findsNothing);
       expectNoDisponibleActions();
-    });
-
-    testWidgets('« Ouvrir les réglages de position » ouvre l\'écran système de localisation', (tester) async {
-      final RecordingReader reader = RecordingReader();
-      await pumpWith(tester, problem: PositionProblem.serviceDisabled, reader: reader);
-
-      await tester.tap(button(fr.positionOpenSettings));
-      await tester.pumpAndSettle();
-
-      expect(reader.locationSettingsOpened, 1);
-      expect(reader.appSettingsOpened, 0);
-      expect(find.text(fr.positionOffTitle), findsOneWidget);
     });
 
     testWidgets('« Réessayer » : retour à « Disponible » quand la position est retrouvée', (tester) async {
@@ -195,27 +156,31 @@ void main() {
     });
   });
 
-  group('autorisation refusée (choix ouvert)', () {
-    testWidgets('même gabarit que « Localisation coupée », texte existant du refus', (tester) async {
+  group('autorisation refusée', () {
+    testWidgets('texte B1, consigne ; « Réessayer la position » seul bouton, sans réglages', (tester) async {
       await pumpWith(tester, problem: PositionProblem.denied);
 
       expect(find.text('Localisation non autorisée'), findsOneWidget);
-      expect(find.text(fr.hailedPositionDenied), findsOneWidget);
-      expect(fr.positionDeniedText, fr.hailedPositionDenied);
-      expect(tester.widget<ServiceButton>(button(fr.positionOpenAppSettings)).kind, ServiceButtonKind.primary);
-      expect(tester.widget<ServiceButton>(button(fr.positionRetry)).kind, ServiceButtonKind.secondary);
+      expect(
+        find.text(
+          'Ce téléphone n’a pas l’autorisation de lire sa position. FIDJU ne voit plus votre tricycle sur la carte.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Prévenez le gestionnaire de flotte.'), findsOneWidget);
+      expect(find.byType(ServiceButton), findsOneWidget, reason: 'aucun bouton de réglages');
+      expect(tester.widget<ServiceButton>(button('Réessayer la position')).kind, ServiceButtonKind.primary);
+      expect(find.textContaining('réglages'), findsNothing);
       expectNoDisponibleActions();
     });
 
-    testWidgets('le bouton principal ouvre les réglages de l\'app', (tester) async {
-      final RecordingReader reader = RecordingReader();
-      await pumpWith(tester, problem: PositionProblem.denied, reader: reader);
+    testWidgets('« Réessayer » : retour à « Disponible » quand la position est retrouvée', (tester) async {
+      await pumpWith(tester, problem: PositionProblem.denied, retry: () async => problems.add(null));
 
-      await tester.tap(button(fr.positionOpenAppSettings));
+      await tester.tap(button(fr.positionRetry));
       await tester.pumpAndSettle();
 
-      expect(reader.appSettingsOpened, 1);
-      expect(reader.locationSettingsOpened, 0);
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
     });
   });
 

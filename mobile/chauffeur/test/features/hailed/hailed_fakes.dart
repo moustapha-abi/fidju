@@ -4,6 +4,7 @@ import 'package:chauffeur/features/hailed/hailed_controller.dart';
 import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/hailed/hailed_models.dart';
 import 'package:chauffeur/features/hailed/hailed_screen.dart';
+import 'package:chauffeur/features/offer/offer_gateway.dart';
 import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
@@ -19,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../offer/offer_fakes.dart' show FakeOfferGateway;
 import '../payment/cash_fakes.dart' show FakeCashGateway, FakeNetworkStatus;
 import '../ride/ride_fakes.dart';
 import '../service/service_fakes.dart' as svc;
@@ -292,9 +294,12 @@ ProviderContainer availableContainer(
   FakeRideGateway? rides,
   FakeNetworkStatus? network,
   FakeCashGateway? cash,
+  FakeOfferGateway? offers,
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
+      // Aucune proposition en attente (`204`) : Disponible reste tel quel.
+      offerGatewayProvider.overrideWithValue(offers ?? (FakeOfferGateway()..current = null)),
       networkStatusProvider.overrideWithValue(network ?? FakeNetworkStatus()),
       cashGatewayProvider.overrideWithValue(cash ?? FakeCashGateway()),
       shiftGatewayProvider.overrideWithValue(

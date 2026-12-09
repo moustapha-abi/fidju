@@ -8,6 +8,8 @@ import '../../l10n/generated/app_localizations.dart';
 import '../hailed/hailed_controller.dart';
 import '../hailed/hailed_screen.dart';
 import '../hailed/hailed_state.dart';
+import '../offer/offer_host.dart';
+import '../offer/widgets/offer_outcome_notice.dart';
 import '../queue/queue_screen.dart';
 import '../tracking/position_problem_view.dart';
 import '../tracking/tracking_providers.dart';
@@ -62,12 +64,14 @@ class ServiceScreen extends ConsumerWidget {
       List<Widget> actions = const <Widget>[],
       bool dark = false,
       bool offlineBanner = false,
+      bool scrollHint = false,
     }) => ServiceScaffold(
       vehicleTitle: vehicleTitle,
       vehicleSubtitle: vehicleSubtitle,
       body: body,
       actions: actions,
       dark: dark,
+      scrollHint: scrollHint,
       banner: offlineBanner
           ? OfflineStrip(
               message: l10n.serviceOfflineBanner,
@@ -186,23 +190,31 @@ class ServiceScreen extends ConsumerWidget {
       ServicePhase.available => _AttachClose(
         // Retrouve une fermeture restée en file avant un redémarrage.
         shift: state.shift,
-        child: positionProblem != null
-            ? PositionProblemView(
-                problem: positionProblem,
-                vehicleTitle: vehicleTitle,
-                vehicleSubtitle: vehicleSubtitle,
-              )
-            : _available(
-                context,
-                state,
-                vehicleTitle ?? '',
-                scaffold,
-                () {
-                  final Shift? open = state.shift;
-                  if (open != null) ref.read(closeControllerProvider.notifier).start(open);
-                },
-                () => unawaited(ref.read(hailedControllerProvider.notifier).start()),
-              ),
+        // Une course proposée ou acceptée remplace Disponible ; un message de fin de
+        // proposition s'y écrit seul, puis disparaît (L1-DSP-01). Un problème de position
+        // remplace Disponible en plein écran, mais une proposition passe devant.
+        child: OfferHost(
+          available: (BuildContext hostContext, String? notice, Widget? loadFailure) =>
+              positionProblem != null
+              ? PositionProblemView(
+                  problem: positionProblem,
+                  vehicleTitle: vehicleTitle,
+                  vehicleSubtitle: vehicleSubtitle,
+                )
+              : _available(
+                  hostContext,
+                  state,
+                  vehicleTitle ?? '',
+                  scaffold,
+                  () {
+                    final Shift? open = state.shift;
+                    if (open != null) ref.read(closeControllerProvider.notifier).start(open);
+                  },
+                  () => unawaited(ref.read(hailedControllerProvider.notifier).start()),
+                  notice,
+                  loadFailure,
+                ),
+        ),
       ),
     };
 
@@ -266,6 +278,7 @@ typedef _ScaffoldBuilder =
       List<Widget> actions,
       bool dark,
       bool offlineBanner,
+      bool scrollHint,
     });
 
 Widget _offDuty(
@@ -599,12 +612,17 @@ Widget _available(
   _ScaffoldBuilder scaffold,
   VoidCallback onClose,
   VoidCallback onHailed,
+  String? notice,
+  Widget? loadFailure,
 ) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
   final Shift? shift = state.shift;
   return scaffold(
     dark: true,
+    // Texte agrandi : la zone centrale défile (message de fin, échec de lecture, bloc vert)
+    // et un indice dit qu'il reste du contenu sous le bord.
+    scrollHint: true,
     // Action secondaire : la fermeture est un geste volontaire, jamais le plus proche
     // du pouce (maquette « Disponible »).
     actions: <Widget>[
@@ -633,6 +651,18 @@ Widget _available(
               l10n.serviceAvailableSince(vehicleTitle, DakarTime.formatTime(shift.startedAt)),
               style: text.bodyLarge!.copyWith(color: FidjuColors.gray200),
             ),
+          ),
+        // Fin de proposition : message seul, sans bouton (maquette c_offre_refusee).
+        if (notice != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
+            child: OfferOutcomeNotice(text: notice),
+          ),
+        // Lecture de la proposition en échec : message court et « Actualiser ».
+        if (loadFailure != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
+            child: loadFailure,
           ),
         Semantics(
           liveRegion: true,
