@@ -21,6 +21,7 @@ import 'service_controller.dart';
 import 'service_format.dart';
 import 'service_state.dart';
 import 'shift_models.dart';
+import 'widgets/day_counters_view.dart';
 import 'widgets/odometer_input.dart';
 import 'widgets/offline_strip.dart';
 import 'widgets/service_button.dart';
@@ -710,6 +711,10 @@ Widget _available(
             ),
           ),
         ),
+        // Compteurs du jour lus au cœur, entre l'état et « Course hélée » (charte).
+        // Relus à chaque retour sur « Disponible » : l'écran est reconstruit.
+        const SizedBox(height: FidjuSpacing.md),
+        DayCountersView(shiftId: shift?.id),
       ],
     ),
   );

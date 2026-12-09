@@ -112,6 +112,7 @@ Future<ProviderContainer> pumpWaveQr(
   VoidCallback? onCash,
   double textScale = 1.0,
   Key? boundaryKey,
+  List<Override> extra = const <Override>[],
 }) async {
   usePhonePortrait(tester);
   final DriverRide shown = ride ?? completedRide();
@@ -120,6 +121,7 @@ Future<ProviderContainer> pumpWaveQr(
     rides ?? FakeRideGateway(ride: shown),
     network: network,
     cash: cash,
+    extraOverrides: extra,
   );
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,

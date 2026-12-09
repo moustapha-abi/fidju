@@ -87,3 +87,15 @@ Dossier `lib/features/tracking/` : mesure de la position du téléphone pendant 
 - **Permission** : `ACCESS_FINE_LOCATION` au manifeste (script de plateforme), une seule demande au système par lancement ; refusée, localisation coupée ou position indisponible : rien n'est mesuré (`locationDenied`, `locationUnavailable`), aucun écran (proposition 31 de `docs/design/README.md` non tranchée).
 - **Branchement** : `TrackingHost` (dans `main.dart`) lance `TrackingRunner` (un pas par seconde, technique, et un pas au retour du réseau). Sans les paramètres de l'app (`outboxConfigProvider`, `trackingConfigRefreshIntervalProvider`, base `positionStoreProvider`, client d'API : mission 6, #286), le suivi reste à l'arrêt sans erreur.
 - **Limites de cette partie** : mesure au premier plan seulement ; configuration non gardée sur le téléphone (sans réseau au démarrage, aucune mesure avant la première lecture) ; proposition 31 (sortie de service si la position est indisponible) non traitée.
+
+## Compteurs du jour (L1-DRV-01, L1-PAY-01, issue #579)
+
+Dossier `lib/features/service/` : `day_counters.dart` (contrôleur et état), `widgets/day_counters_view.dart` (les deux cartes).
+
+- **Source** : `getShiftSummary` (`GET /api/v1/shifts/{shiftId}/summary`, via `CloseGateway.readSummary`). « Courses du jour » = `rideCount`, « Espèces à remettre » = `cashCollectedXof`, en FCFA entiers avec espace insécable. Aucun recalcul sur le téléphone.
+- **Où** : sur « Disponible », entre le bloc d'état et « Course hélée » ; sur « Course payée » (espèces et Wave QR) et sur « Payée · en file », avant « Je suis disponible » (charte : le reste ne change pas sur « Payée · en file »).
+- **Relecture** : à chaque affichage de ces écrans, donc au retour sur « Disponible » après une course, un encaissement ou une fermeture annulée. « Course payée » relit le service que « Disponible » a fait connaître.
+- **Règle en cas d'échec** (choix à confirmer par le product owner titulaire, question ouverte de l'issue) : sans réseau ou lecture refusée, la dernière valeur lue pendant ce service reste affichée ; si rien n'a été lu, un tiret « — ». La règle tient dans `DayCounters.afterRead`, seul endroit à changer. Un récapitulatif fermé ou d'un autre service est ignoré.
+- **Session** : un 401 ou un 403 passe par la gestion de session du client d'API ; l'état des compteurs est vidé par `ServiceScopeListener` à la fin de session ou au changement de compte.
+- **Hors périmètre** : mise à jour optimiste, encaissement encore en file (#286) : les compteurs restent à la valeur du cœur.
+- **Captures** : `test/features/service/day_counters_captures_test.dart`, dossier `docs/design/captures/2026-12-09-chauffeur-compteurs-du-jour/`, produites par l'action `captures-tests` du workflow `mobile-outillage.yml`.

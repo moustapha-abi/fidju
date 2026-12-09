@@ -14,6 +14,7 @@ import '../ride/ride_state.dart';
 import '../ride/widgets/offline_strip.dart';
 import '../ride/widgets/ride_button.dart';
 import '../ride/widgets/ride_scaffold.dart';
+import '../service/widgets/day_counters_view.dart';
 import 'cash_controller.dart';
 import 'cash_models.dart';
 import 'cash_state.dart';
@@ -186,6 +187,10 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                 amount: amountText,
                 text: l10n.cashQueuedNotPaid,
               ),
+              // Les compteurs ne changent pas sur « Payée · en file » (charte) : valeurs du cœur,
+              // sans cet encaissement tant qu'il n'est pas reçu.
+              const SizedBox(height: FidjuSpacing.md),
+              const DayCountersView(),
               if (readFailure != null) ...<Widget>[
                 const SizedBox(height: FidjuSpacing.md),
                 Text(
@@ -305,6 +310,9 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               else
                 // Course trouvée déjà payée : ni mode ni montant affirmés.
                 CashPaidCard(title: l10n.cashPaidTitle, text: l10n.cashPaidAlreadyText),
+              // Les deux compteurs du jour, avant « Je suis disponible » (charte).
+              const SizedBox(height: FidjuSpacing.md),
+              const DayCountersView(),
             ],
           ),
           actions: <Widget>[
