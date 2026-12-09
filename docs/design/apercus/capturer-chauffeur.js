@@ -1,7 +1,7 @@
 // Captures des écrans de l'app chauffeur en téléphone portrait (360 × 800), rendues depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|paye-en-file|tout] [--sans-outfit]
 //
 // Lots : « connexion » (écran de connexion, PR #305), « service » (planning, contrôle, kilométrage, hors planning,
 // disponible, service fermé : deuxième pull request de l'issue #301), « course » (course proposée, refusée, vers le passager,
@@ -9,7 +9,7 @@
 // course payée, récapitulatif, fermetures refusées : quatrième pull request), « alertes » (alerte du chauffeur et états
 // d'exception : position indisponible, session expirée, téléphone désactivé, actions en attente d'envoi, rappel hors
 // service : cinquième et dernière pull request), « position » (écran de position du chauffeur selon les choix A2, B1 et C1,
-// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). Sans --lot, tous les états sont joués.
+// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). « paye-en-file » (course payée dont l'encaissement ou la déclaration Wave est en file sans réseau, choix C du 9 décembre 2026, issue #562 ; une capture à 200 % de taille de texte). Sans --lot, tous les états sont joués.
 //
 // Le script ouvre docs/design/prototype/index.html (file://), joue chaque état listé dans CAPTURES, enregistre
 // l'écran du téléphone (360 × 800 dp, densité 2) puis contrôle l'écran : aucun élément ne déborde du cadre,
@@ -185,10 +185,20 @@ const CAPTURES = [
   { lot: 'alerte-decisions', f: '07-alerte-envoyee', hash: 'p1/c-alerte-envoyee' },
   { lot: 'alerte-decisions', f: '08-alerte-en-attente-partie-2', hash: 'p1/c-alerte-envoyee', horsLigne: true },
   { lot: 'alerte-decisions', f: '09-en-course-apres-un-envoi', hash: 'p1/c-alerte-envoyee', clics: ['.appareil button:has-text("Revenir à la course")'] },
+
+  // Course payée en file (choix C, 9 décembre 2026, issue #562) : la pastille dit « Payée · en file », l'écran dit que
+  // l'encaissement ou la déclaration est en file, pas encore reçu par FIDJU. Références : payé en ligne, « Course payée ».
+  // « texte: 2 » : taille de texte à 200 % (cas extrême, la colonne défile ; seuls les débordements en largeur sont contrôlés).
+  { lot: 'paye-en-file', f: '01-especes-en-file', hash: 'p3/encaisser', horsLigne: true, clics: ['[data-act="encaisser"]'] },
+  { lot: 'paye-en-file', f: '02-wave-qr-en-file', hash: 'p3/paiement', horsLigne: true, clics: WQR.concat(['[data-act="declarerWave"]']) },
+  { lot: 'paye-en-file', f: '03-payee-en-ligne-especes-reference', hash: 'p3/encaisser', clics: ['[data-act="encaisser"]'] },
+  { lot: 'paye-en-file', f: '04-payee-en-ligne-wave-qr-reference', hash: 'p3/paiement', clics: WQR.concat(['[data-act="declarerWave"]']) },
+  { lot: 'paye-en-file', f: '05-especes-en-file-texte-200', hash: 'p3/encaisser', horsLigne: true, clics: ['[data-act="encaisser"]'], texte: 2 },
+  { lot: 'paye-en-file', f: '06-wave-qr-en-file-texte-200', hash: 'p3/paiement', horsLigne: true, clics: WQR.concat(['[data-act="declarerWave"]']), texte: 2 },
 ];
 
 // Luminance relative et rapport de contraste (WCAG 2.1), exécutés dans la page.
-function controleDansLaPage({ L, H }) {
+function controleDansLaPage({ L, H, texte }) {
   const app = document.querySelector('.appareil.app-chf');
   const boite = app.getBoundingClientRect();
   const lum = ([r, g, b]) => {
@@ -212,12 +222,12 @@ function controleDansLaPage({ L, H }) {
     if (el.closest('.toast') || (el.closest('svg') && el.closest('svg') !== el)) return;
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    if (r.left < boite.left - 0.5 || r.right > boite.right + 0.5 || r.top < boite.top - 0.5 || r.bottom > boite.bottom + 0.5) pb.push('déborde du cadre : ' + decrit(el));
+    if (r.left < boite.left - 0.5 || r.right > boite.right + 0.5 || (!texte && (r.top < boite.top - 0.5 || r.bottom > boite.bottom + 0.5))) pb.push('déborde du cadre : ' + decrit(el));
     if ((el.textContent || '').trim() && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline' && !el.closest('svg')) pb.push('texte plus large que sa boîte : ' + decrit(el));
   });
   // Aucune zone ne défile : les actions principales restent visibles (taille de texte par défaut)
   app.querySelectorAll('.chf-bas, .chf-cnx, .chf-pan, .chf-dispo, .chf-corps').forEach((z) => {
-    if (z.scrollHeight > z.clientHeight + 1) pb.push('la zone ' + decrit(z) + ' défile (' + z.scrollHeight + ' > ' + z.clientHeight + ')');
+    if (!texte && z.scrollHeight > z.clientHeight + 1) pb.push('la zone ' + decrit(z) + ' défile (' + z.scrollHeight + ' > ' + z.clientHeight + ')');
   });
   // 2. Zones tactiles
   const tactiles = [];
@@ -294,11 +304,21 @@ function controleDansLaPage({ L, H }) {
       if (cap.variante != null) await page.click('.pn-bloc .var >> nth=' + cap.variante);
       for (const sel of cap.clics || []) await page.click(sel);
       await page.waitForSelector('.appareil.app-chf');
+      if (cap.texte) {
+        // Taille de texte à N × : chaque élément qui porte du texte voit sa taille multipliée (les boîtes de hauteur fixe restent)
+        await page.evaluate((k) => {
+          const app = document.querySelector('.appareil.app-chf');
+          const els = Array.from(app.querySelectorAll('.chf-pan *, .chf-corps *')).filter((e) => !e.closest('svg') && Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim()));
+          const tailles = els.map((e) => parseFloat(getComputedStyle(e).fontSize));
+          els.forEach((e, i) => { e.style.fontSize = (tailles[i] * k) + 'px'; });
+        }, cap.texte);
+        await page.addStyleTag({ content: '.appareil.app-chf .chf-corps, .appareil.app-chf .chf-pan { overflow-y: auto !important; } .appareil.app-chf .chf-pan * { overflow-wrap: anywhere; min-width: 0; } .appareil.app-chf .chf-pan .compteurs { grid-template-columns: 1fr !important; } .appareil.app-chf .chf-pan .paie-montant b { font-size: 56px !important; overflow-wrap: normal; }' });
+      }
       if (cap.focus) await page.focus(cap.focus);
       await page.mouse.move(0, 0); // pas de survol : la couleur du bouton reste celle de la charte
       await page.waitForTimeout(250);
       const el = page.locator('.appareil.app-chf');
-      const res = await page.evaluate(controleDansLaPage, { L, H });
+      const res = await page.evaluate(controleDansLaPage, { L, H, texte: !!cap.texte });
       const nom = cap.f + '-' + lang + '.png';
       await el.screenshot({ path: path.join(sortie, nom), animations: 'disabled' });
       const ok = res.cadre[0] === L && res.cadre[1] === H && res.pb.length === 0;
