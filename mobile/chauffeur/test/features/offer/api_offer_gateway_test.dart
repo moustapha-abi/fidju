@@ -236,6 +236,21 @@ void main() {
         't5',
       );
     });
+
+    test('Retry-After du cœur : transmis pour que le renvoi l\'attende', () async {
+      for (final ApiProblem problem in const <ApiProblem>[
+        ApiProblem(status: 429, retryAfter: Duration(seconds: 12)),
+        ApiProblem(status: 503, retryAfter: Duration(seconds: 12)),
+        ApiProblem(status: 409, code: ApiProblem.keyInProgress, retryAfter: Duration(seconds: 12)),
+      ]) {
+        final OfferAnswerResult result = await answerWith(problem);
+        expect((result as OfferAnswerRetry).retryAfter, const Duration(seconds: 12), reason: '$problem');
+      }
+      expect(
+        ((await answerWith(const ApiProblem(status: 429))) as OfferAnswerRetry).retryAfter,
+        isNull,
+      );
+    });
   });
 
   group('DispatchOffer', () {

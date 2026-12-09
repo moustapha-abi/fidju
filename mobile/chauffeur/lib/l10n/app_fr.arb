@@ -986,6 +986,10 @@
   "@offerNoticeServerBusy": {
     "description": "Panne passagère du cœur : le renvoi du même geste garde la même clé. Texte à relire par le design (absent du prototype)."
   },
+  "offerNoticeRetryWait": "Patientez quelques secondes, puis réessayez.",
+  "@offerNoticeRetryWait": {
+    "description": "Raison écrite au-dessus des boutons inactifs quand le cœur a demandé d'attendre (Retry-After) avant de renvoyer la réponse. Texte à relire par le design (absent du prototype)."
+  },
   "offerNoticeInProgress": "Votre réponse est en cours de traitement.",
   "@offerNoticeInProgress": {
     "description": "Le cœur traite déjà une requête de même clé (IDEMPOTENCY_REQUEST_IN_PROGRESS). Texte à relire par le design."
@@ -1058,10 +1062,6 @@
   "offerAccepted": "Course acceptée",
   "@offerAccepted": {
     "description": "Affiché le temps de passer à l'écran de la course. Texte à relire par le design (absent du prototype)."
-  },
-  "offerBack": "Retour",
-  "@offerBack": {
-    "description": "Revient à l'écran Disponible après la fin de la proposition."
   },
   "rideCollectCash": "Encaisser en espèces",
   "@rideCollectCash": {
