@@ -51,6 +51,8 @@ void configureEncryption(sqlite.Database raw, String hexKey) {
     }
     // [hexKey] ne contient que [0-9a-f] (vérifié plus haut) : aucun guillemet possible.
     raw.execute("PRAGMA key = '$hexKey';");
+    // Fichiers temporaires de SQLite en mémoire : rien de lisible ne passe par le disque.
+    raw.execute('PRAGMA temp_store = MEMORY;');
     // Lecture de la page de schéma : échoue tout de suite avec une mauvaise clé.
     raw.select('SELECT count(*) FROM sqlite_master;');
   } on sqlite.SqliteException {
@@ -65,4 +67,24 @@ void configureEncryption(sqlite.Database raw, String hexKey) {
 /// Exécuteur drift sur le fichier chiffré [file], créé s'il n'existe pas.
 QueryExecutor openEncryptedExecutor(File file, String hexKey) {
   return NativeDatabase(file, setup: (sqlite.Database raw) => configureEncryption(raw, hexKey));
+}
+
+/// Ramène une erreur d'ouverture à [EncryptedDatabaseException] : drift peut envelopper
+/// l'exception levée dans `setup` (`DriftWrappedException`, champ `cause`), et une erreur
+/// SQLite brute équivaut à une base illisible. Les autres erreurs sont rendues telles quelles.
+/// Aucun message d'origine n'est repris : il pourrait citer la requête.
+Object unwrapOpenError(Object error) {
+  Object current = error;
+  for (int depth = 0; depth < 5; depth++) {
+    if (current is EncryptedDatabaseException) return current;
+    if (current is DriftWrappedException) {
+      current = current.cause;
+      continue;
+    }
+    break;
+  }
+  if (current is sqlite.SqliteException) {
+    return const EncryptedDatabaseException(EncryptedDatabaseProblem.unreadable);
+  }
+  return error;
 }

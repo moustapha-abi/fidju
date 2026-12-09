@@ -75,7 +75,13 @@ void main() {
 
       final OutboxDatabase wrong = OutboxDatabase(openEncryptedExecutor(file, keyB));
 
-      await expectLater(wrong.customSelect('SELECT 1').get(), throwsA(anything));
+      Object? caught;
+      try {
+        await wrong.customSelect('SELECT 1').get();
+      } on Object catch (error) {
+        caught = error;
+      }
+      _expectUnreadable(unwrapOpenError(caught!), keyB);
       // La base n'a pas été écrasée : la bonne clé la relit toujours.
       final OutboxDatabase again = OutboxDatabase(openEncryptedExecutor(file, keyA));
       expect((await OutboxStore(again).pendingFor('chauffeur-1')).length, 1);
@@ -98,6 +104,23 @@ void main() {
               .having((EncryptedDatabaseException e) => e.toString(), 'message', isNot(contains(keyB))),
         ),
       );
+    });
+
+    test('bibliothèque sans chiffrement : refus et connexion fermée', () {
+      final _PlainSqliteFake raw = _PlainSqliteFake();
+
+      expect(
+        () => configureEncryption(raw, keyA),
+        throwsA(
+          isA<EncryptedDatabaseException>().having(
+            (EncryptedDatabaseException e) => e.problem,
+            'problem',
+            EncryptedDatabaseProblem.cipherUnavailable,
+          ),
+        ),
+      );
+      expect(raw.closed, isTrue);
+      expect(raw.executed, isEmpty);
     });
 
     test('configureEncryption refuse une clé mal formée', () {
@@ -177,7 +200,14 @@ void main() {
       final String goodKey = store.values[databaseKeyStorageName]!;
       store.values[databaseKeyStorageName] = keyB;
 
-      await expectLater(LocalDatabases.open(directory: dir, keyStore: store), throwsA(anything));
+      Object? caught;
+      try {
+        await LocalDatabases.open(directory: dir, keyStore: store);
+      } on Object catch (error) {
+        caught = error;
+      }
+      // Pas d'enveloppe drift : l'erreur d'origine arrive telle quelle.
+      _expectUnreadable(caught!, keyB);
 
       store.values[databaseKeyStorageName] = goodKey;
       final LocalDatabases again = await LocalDatabases.open(directory: dir, keyStore: store);
@@ -257,4 +287,30 @@ Future<LocalDatabases> _openCapturingPrints(Directory dir, FakeSecureStore store
         ),
       )
       .run(() => LocalDatabases.open(directory: dir, keyStore: store));
+}
+
+void _expectUnreadable(Object error, String key) {
+  expect(error, isA<EncryptedDatabaseException>());
+  final EncryptedDatabaseException e = error as EncryptedDatabaseException;
+  expect(e.problem, EncryptedDatabaseProblem.unreadable);
+  expect(e.toString(), isNot(contains(key)));
+}
+
+/// Connexion d'une bibliothèque SQLite sans chiffrement : `PRAGMA cipher` ne rend aucune ligne.
+class _PlainSqliteFake implements sqlite.Database {
+  bool closed = false;
+  final List<String> executed = <String>[];
+
+  @override
+  sqlite.ResultSet select(String sql, [List<Object?> parameters = const <Object?>[]]) =>
+      sqlite.ResultSet(<String>[], null, <List<Object?>>[]);
+
+  @override
+  void execute(String sql, [List<Object?> parameters = const <Object?>[]]) => executed.add(sql);
+
+  @override
+  void close() => closed = true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

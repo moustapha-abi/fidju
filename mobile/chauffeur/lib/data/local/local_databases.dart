@@ -58,10 +58,11 @@ class LocalDatabases {
       // Ouverture immédiate : une clé qui ne convient pas échoue ici, pas plus tard.
       await outbox.customSelect('SELECT 1').get();
       await positions.customSelect('SELECT 1').get();
-    } on Object {
+    } on Object catch (error, stack) {
       await _closeQuietly(outbox);
       await _closeQuietly(positions);
-      rethrow;
+      // Toujours l'erreur d'origine (clé, chiffrement), jamais son enveloppe drift.
+      Error.throwWithStackTrace(unwrapOpenError(error), stack);
     }
     return LocalDatabases._(outbox, positions);
   }
