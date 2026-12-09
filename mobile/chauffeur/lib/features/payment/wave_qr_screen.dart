@@ -216,9 +216,10 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
                 text: l10n.waveQrQueuedText,
               ),
               // Les compteurs ne changent pas sur « Payée · en file » (charte) : valeurs du cœur,
-              // sans cet encaissement tant qu'il n'est pas reçu.
+              // sans cet encaissement tant qu'il n'est pas reçu. Clé propre à cet état : au
+              // passage à « Course payée », la vue est recréée et les compteurs relus.
               const SizedBox(height: FidjuSpacing.md),
-              const DayCountersView(),
+              const DayCountersView(key: ValueKey<String>('compteurs-en-file')),
               if (readFailure != null) ...<Widget>[
                 const SizedBox(height: FidjuSpacing.md),
                 Text(
@@ -323,7 +324,7 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
                 CashPaidCard(title: l10n.cashPaidTitle, text: l10n.waveQrPaidAlready),
               // Les deux compteurs du jour, avant « Je suis disponible » (charte).
               const SizedBox(height: FidjuSpacing.md),
-              const DayCountersView(),
+              const DayCountersView(key: ValueKey<String>('compteurs-payee')),
             ],
           ),
           actions: <Widget>[RideButton(label: l10n.cashAvailable, onPressed: widget.onAvailable)],

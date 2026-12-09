@@ -1,4 +1,4 @@
-import 'package:chauffeur/features/payment/cash_gateway.dart' show CashQueued;
+import 'package:chauffeur/features/payment/cash_gateway.dart' show CashDone, CashQueued;
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart' show WaveQrQueued;
 import 'package:chauffeur/features/payment/wave_qr_screen.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
@@ -240,6 +240,26 @@ void main() {
         tester.getRect(rides).bottom,
         lessThanOrEqualTo(tester.getRect(find.widgetWithText(RideButton, fr.cashAvailable)).top),
       );
+    });
+
+    testWidgets('« Payée · en file » puis encaissement reçu : compteurs relus sur « Course payée »', (tester) async {
+      final FakeCloseGateway close = FakeCloseGateway()..summary = countersSummary(rides: 6, cash: 4000);
+      final FakeCashGateway gateway = FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1');
+      await pumpCash(tester, gateway, network: FakeNetworkStatus()..online = false, extra: seededCounters(close));
+      await tester.tap(find.widgetWithText(RideButton, fr.cashConfirm(fr.offerAmountValue('500'))));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.cashQueuedTitle), findsOneWidget);
+      final int before = close.summaryReads;
+
+      // Le cœur reçoit l'encaissement : la vue est recréée et relit le récapitulatif.
+      close.summary = countersSummary(rides: 7, cash: 4500);
+      gateway.emit('k1', CashDone(demoPayment()));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.cashPaidTitle), findsOneWidget);
+      expect(close.summaryReads, greaterThan(before));
+      expect(find.descendant(of: rides, matching: find.text('7')), findsOneWidget);
+      expect(find.descendant(of: cash, matching: find.text(formatFcfa(4500))), findsOneWidget);
     });
 
     testWidgets('Wave QR « Payée · en file » : compteurs présents', (tester) async {

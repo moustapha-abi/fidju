@@ -188,9 +188,10 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                 text: l10n.cashQueuedNotPaid,
               ),
               // Les compteurs ne changent pas sur « Payée · en file » (charte) : valeurs du cœur,
-              // sans cet encaissement tant qu'il n'est pas reçu.
+              // sans cet encaissement tant qu'il n'est pas reçu. Clé propre à cet état : au
+              // passage à « Course payée », la vue est recréée et les compteurs relus.
               const SizedBox(height: FidjuSpacing.md),
-              const DayCountersView(),
+              const DayCountersView(key: ValueKey<String>('compteurs-en-file')),
               if (readFailure != null) ...<Widget>[
                 const SizedBox(height: FidjuSpacing.md),
                 Text(
@@ -312,7 +313,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                 CashPaidCard(title: l10n.cashPaidTitle, text: l10n.cashPaidAlreadyText),
               // Les deux compteurs du jour, avant « Je suis disponible » (charte).
               const SizedBox(height: FidjuSpacing.md),
-              const DayCountersView(),
+              const DayCountersView(key: ValueKey<String>('compteurs-payee')),
             ],
           ),
           actions: <Widget>[
