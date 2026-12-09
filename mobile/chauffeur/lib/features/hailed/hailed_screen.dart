@@ -70,16 +70,27 @@ class HailedView extends ConsumerWidget {
           ),
         );
       case HailedPhase.positionFailed:
+        // Choix A2 : aucune consigne vers les réglages, le gestionnaire de flotte gère
+        // l'autorisation et la localisation. « Position introuvable » ne concerne que les
+        // lectures qui échouent sans cause d'autorisation.
+        final HailedPositionFailure? failure = state.positionFailure;
+        final bool managerCause =
+            failure == HailedPositionFailure.denied || failure == HailedPositionFailure.serviceDisabled;
         return scaffold(
           body: HailedNotice(
             icon: Icons.location_off_outlined,
-            title: l10n.hailedPositionTitle,
-            text: switch (state.positionFailure) {
+            title: switch (failure) {
+              HailedPositionFailure.denied => l10n.positionDeniedTitle,
+              HailedPositionFailure.serviceDisabled => l10n.positionOffTitle,
+              _ => l10n.hailedPositionTitle,
+            },
+            text: switch (failure) {
               HailedPositionFailure.denied => l10n.hailedPositionDenied,
               HailedPositionFailure.serviceDisabled => l10n.hailedPositionServiceDisabled,
               HailedPositionFailure.timeout => l10n.hailedPositionTimeout,
               HailedPositionFailure.unavailable || null => l10n.hailedPositionUnavailable,
             },
+            extra: managerCause ? l10n.positionManagerHint : null,
           ),
           actions: <Widget>[
             RideButton(label: l10n.hailedRetry, onPressed: () => unawaited(controller.retry())),

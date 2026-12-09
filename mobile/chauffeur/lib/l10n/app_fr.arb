@@ -1299,13 +1299,13 @@
   "@hailedPositionTitle": {
     "description": "Titre quand la position de départ n’a pas pu être lue : aucune course n’est créée."
   },
-  "hailedPositionDenied": "Ce téléphone n’a pas l’autorisation de lire sa position. Autorisez la localisation pour FIDJU dans les réglages, puis réessayez.",
+  "hailedPositionDenied": "Ce téléphone n’a pas l’autorisation de lire sa position.",
   "@hailedPositionDenied": {
-    "description": "Autorisation de localisation refusée."
+    "description": "Course hélée, autorisation de localisation refusée. Titre : positionDeniedTitle ; consigne : positionManagerHint (choix A2 du product owner, 9 décembre 2026) : le téléphone est en mode kiosque, aucun renvoi aux réglages du système."
   },
-  "hailedPositionServiceDisabled": "La localisation du téléphone est coupée. Activez-la dans les réglages, puis réessayez.",
+  "hailedPositionServiceDisabled": "La localisation du téléphone est désactivée.",
   "@hailedPositionServiceDisabled": {
-    "description": "Localisation coupée sur le téléphone."
+    "description": "Course hélée, localisation coupée sur le téléphone. Titre : positionOffTitle ; consigne : positionManagerHint (choix A2 du product owner, 9 décembre 2026) : aucun renvoi aux réglages du système."
   },
   "hailedPositionTimeout": "Aucune position reçue à temps. Placez-vous à découvert si possible, puis réessayez.",
   "@hailedPositionTimeout": {
