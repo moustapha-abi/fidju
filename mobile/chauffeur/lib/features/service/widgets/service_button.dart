@@ -23,6 +23,7 @@ class ServiceButton extends StatelessWidget {
     required this.onPressed,
     this.kind = ServiceButtonKind.primary,
     this.icon,
+    this.leading,
     this.busy = false,
     this.keyGesture = false,
     this.caption,
@@ -34,6 +35,10 @@ class ServiceButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final ServiceButtonKind kind;
   final IconData? icon;
+
+  /// Pictogramme dessiné (par exemple `TricycleIcon`), à la place de `icon`. Il prend
+  /// la couleur du bouton par le thème d'icône.
+  final Widget? leading;
 
   /// Action en cours : le bouton est inactif et un anneau précède le libellé.
   final bool busy;
@@ -104,6 +109,9 @@ class ServiceButton extends StatelessWidget {
                 ),
               ),
             ),
+            const SizedBox(width: FidjuSpacing.sm),
+          ] else if (leading != null) ...<Widget>[
+            ExcludeSemantics(child: leading!),
             const SizedBox(width: FidjuSpacing.sm),
           ] else if (icon != null) ...<Widget>[
             ExcludeSemantics(child: Icon(icon, size: keyGesture ? 36 : 24)),

@@ -1692,7 +1692,7 @@
   },
   "positionDeniedTitle": "Localisation non autorisée",
   "@positionDeniedTitle": {
-    "description": "Titre de l’écran « Disponible » quand l’autorisation de localisation est refusée à l’application (choix B1 du product owner, 9 décembre 2026)."
+    "description": "Titre de l’écran « Disponible » quand l’autorisation de localisation est refusée à l’application (choix B1 du product owner, 9 décembre 2026). Sert aussi de titre à la course hélée quand la position de départ est illisible faute d’autorisation (hailedPositionDenied)."
   },
   "positionNotFoundText": "Le téléphone ne trouve pas sa position. FIDJU ne voit plus votre tricycle sur la carte.",
   "@positionNotFoundText": {
@@ -1708,7 +1708,7 @@
   },
   "positionOffTitle": "Localisation coupée",
   "@positionOffTitle": {
-    "description": "Titre de l’écran « Disponible » quand la localisation du téléphone est désactivée."
+    "description": "Titre de l’écran « Disponible » quand la localisation du téléphone est désactivée. Sert aussi de titre à la course hélée quand la position de départ est illisible parce que la localisation est coupée (hailedPositionServiceDisabled)."
   },
   "positionOffText": "La localisation du téléphone est désactivée. FIDJU ne voit plus votre tricycle sur la carte.",
   "@positionOffText": {
