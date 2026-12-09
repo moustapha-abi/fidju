@@ -364,6 +364,7 @@ window.I18N = {
     'd.al.recoit1': 'Votre position',
     'd.al.recoit2': 'La course en cours',
     'd.al.recoit3': 'Vous et le passager',
+    'd.al.offLivre': 'Pas de réseau\u00a0: l’alerte ne peut pas partir pour le moment. Elle n’est pas gardée sur le téléphone.',
     'd.al.cfHl': 'Pas de réseau\u00a0: l’alerte sera mise en file et partira dès le retour du réseau.',
     'd.al.oui': 'Envoyer l’alerte',
     'd.al.envoyee': 'Alerte envoyée à l’opérateur',
