@@ -52,10 +52,11 @@ class DatabaseKeyException implements Exception {
 /// Fournit la clé des bases locales : tirée une seule fois au premier lancement, puis
 /// relue du stockage sécurisé.
 class DatabaseKeyManager {
-  DatabaseKeyManager(this._store, {Random? random}) : _random = random;
+  DatabaseKeyManager(this._store, {this.random});
 
   final SecureKeyValueStore _store;
-  final Random? _random;
+  /// Générateur de la clé ; [Random.secure] quand il est absent (tests seulement).
+  final Random? random;
 
   /// Rend la clé. [encryptedDataExists] dit si des bases chiffrées existent déjà sur
   /// l'appareil : sans clé stockée dans ce cas, la méthode lève
@@ -77,7 +78,7 @@ class DatabaseKeyManager {
     if (encryptedDataExists) {
       throw const DatabaseKeyException(DatabaseKeyProblem.missingWithData);
     }
-    final String created = generateDatabaseKey(_random);
+    final String created = generateDatabaseKey(random);
     try {
       await _store.write(databaseKeyStorageName, created);
       // Jamais de base ouverte avec une clé qui n'aurait pas été conservée.

@@ -78,7 +78,9 @@ Object unwrapOpenError(Object error) {
   for (int depth = 0; depth < 5; depth++) {
     if (current is EncryptedDatabaseException) return current;
     if (current is DriftWrappedException) {
-      current = current.cause;
+      final Object? cause = current.cause;
+      if (cause == null) break;
+      current = cause;
       continue;
     }
     break;
