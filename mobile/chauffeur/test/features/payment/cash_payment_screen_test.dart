@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../ride/ride_fakes.dart';
 import 'cash_fakes.dart';
+import 'wave_qr_fakes.dart' show FakeWaveQrGateway;
 
 /// Écrans « Encaissement en espèces » et « Course payée » (L1-PAY-01, partie chauffeur 1).
 void main() {
@@ -115,6 +116,20 @@ void main() {
     });
   });
 
+  group('un seul paiement en file par course', () {
+    testWidgets('déclaration Wave déjà en file : état dédié, sans geste d’encaissement', (tester) async {
+      final FakeCashGateway cash = FakeCashGateway();
+      await pumpCash(tester, cash, waveQr: FakeWaveQrGateway()..pending = 'w1');
+
+      expect(find.text(fr.cashWaveQueuedTitle), findsOneWidget);
+      expect(find.text(fr.cashWaveQueuedText), findsOneWidget);
+      expect(button(fr.cashConfirm(xof(500))), findsNothing);
+      expect(button(fr.cashAvailable), findsOneWidget);
+      expect(button(fr.rideRefresh), findsOneWidget);
+      expect(cash.recorded, isEmpty);
+    });
+  });
+
   group('sans réseau', () {
     testWidgets('« enregistré sur le téléphone », jamais « Course payée »', (tester) async {
       final FakeCashGateway cash = queuedGateway();
@@ -167,10 +182,10 @@ void main() {
     });
 
     testWidgets('« Actualiser » sans réseau : l’attente reste, la lecture manquée est dite', (tester) async {
-      final FakeRideGateway rides = FakeRideGateway(ride: completedRide())
-        ..loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      final FakeRideGateway rides = FakeRideGateway(ride: completedRide());
       final ProviderContainer container = await pumpCash(tester, queuedGateway(), rides: rides, network: FakeNetworkStatus()..online = false);
       await confirm(tester, 500);
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
 
       // Le bouton est inactif hors réseau : la relecture est lancée par le contrôleur.
       await container.read(cashControllerProvider.notifier).refresh();
@@ -195,7 +210,8 @@ void main() {
 
       expect(find.text(fr.rideOfflineBanner), findsNothing);
       expect(tester.widget<RideButton>(button(fr.rideRefresh)).onPressed, isNotNull);
-      expect(rides.loaded, <String>[demoRideId]);
+      // Une lecture à l'ouverture, une à la relecture.
+      expect(rides.loaded, <String>[demoRideId, demoRideId]);
       expect(cash.recorded, hasLength(1));
       expect(find.text(fr.cashQueuedTitle), findsOneWidget);
     });
@@ -302,7 +318,8 @@ void main() {
       await tester.tap(button(fr.rideRefresh));
       await tester.pumpAndSettle();
 
-      expect(rides.loaded, <String>[demoRideId]);
+      // Une lecture à l'ouverture, une à la relecture.
+      expect(rides.loaded, <String>[demoRideId, demoRideId]);
       expect(find.text(xof(400)), findsOneWidget);
       expect(button(fr.cashConfirm(xof(400))), findsOneWidget);
     });
@@ -516,9 +533,12 @@ void main() {
       expect(available, 1);
       expect(find.byType(CashPaymentScreen), findsNothing);
       expect(find.text(fr.rideStatusPaid), findsOneWidget);
-      expect(find.text(fr.ridePaidText), findsOneWidget);
+      // « Course payée » avec « Je suis disponible » (paiement enregistré par ce téléphone).
+      expect(find.text(fr.cashPaidTitle), findsOneWidget);
       // Course payée : plus de geste d'encaissement.
-      expect(find.byType(RideButton), findsNothing);
+      expect(button(fr.rideCollectCash), findsNothing);
+      expect(button(fr.waveQrTitle), findsNothing);
+      expect(find.byType(CashPaymentScreen), findsNothing);
     });
 
     testWidgets('sans réseau : l’encaissement est en file et la course n’est pas dite payée', (tester) async {

@@ -6,6 +6,10 @@ import '../../../l10n/generated/app_localizations.dart';
 /// Part maximale de la hauteur disponible réservée au bloc d'actions.
 const double _actionsMaxShare = 0.5;
 
+/// Part maximale de la hauteur de l'écran réservée au bandeau du haut : au-delà
+/// (texte à 200 %), il défile, pour ne jamais pousser le panneau hors de l'écran.
+const double _bannerMaxShare = 0.35;
+
 /// Gabarit des écrans de course (maquette du chauffeur en portrait) : le haut de
 /// l'écran porte le logo et, quand le réseau manque, le bandeau « Hors réseau » ;
 /// le panneau noir à coins supérieurs arrondis est collé en bas, avec le contenu
@@ -55,7 +59,10 @@ class RideScaffold extends StatelessWidget {
           if (banner != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(FidjuSpacing.lg, 0, FidjuSpacing.lg, FidjuSpacing.lg),
-              child: banner,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * _bannerMaxShare),
+                child: SingleChildScrollView(child: banner),
+              ),
             ),
           Expanded(
             child: Align(

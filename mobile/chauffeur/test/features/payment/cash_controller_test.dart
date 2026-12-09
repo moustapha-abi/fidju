@@ -5,8 +5,10 @@ import 'package:chauffeur/features/payment/cash_controller.dart';
 import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/payment/cash_models.dart';
 import 'package:chauffeur/features/payment/cash_state.dart';
+import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart' show rideGatewayProvider;
 import 'package:chauffeur/features/ride/ride_models.dart';
+import 'package:chauffeur/features/ride/ride_state.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -14,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../ride/ride_fakes.dart';
 import 'cash_fakes.dart';
+import 'wave_qr_fakes.dart' show FakeWaveQrGateway;
 
 /// Encaissement en espèces (`recordCashPayment`) : L1-PAY-01, partie chauffeur 1.
 void main() {
@@ -31,16 +34,47 @@ void main() {
     DriverRide ride, {
     FakeCashGateway? fakeCash,
     FakeRideGateway? fakeRides,
+    FakeWaveQrGateway? waveQr,
     bool online = true,
   }) async {
     cash = fakeCash ?? FakeCashGateway();
     rides = fakeRides ?? FakeRideGateway(ride: ride);
     network = FakeNetworkStatus()..online = online;
-    container = cashContainer(cash, rides, network: network);
+    container = cashContainer(cash, rides, network: network, waveQr: waveQr);
     await controller().open(ride);
   }
 
   ApiProblem problem(int status, String code) => ApiProblem(status: status, code: code, title: code);
+
+  group('un seul paiement en file par course', () {
+    test('déclaration Wave déjà en file : aucun geste d’encaissement, rien n’est envoyé', () async {
+      await openWith(completedRide(), waveQr: FakeWaveQrGateway()..pending = 'w1');
+
+      expect(state().phase, CashPhase.waveQueued);
+      await controller().confirm();
+      expect(cash.recorded, isEmpty);
+    });
+
+    test('« Actualiser » : la déclaration a quitté la file, le geste revient', () async {
+      final FakeWaveQrGateway waveQr = FakeWaveQrGateway()..pending = 'w1';
+      await openWith(completedRide(), waveQr: waveQr);
+      waveQr.pending = null;
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.ready);
+    });
+
+    test('encaissement déjà en file : son suivi passe avant', () async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..pending = 'c1',
+        waveQr: FakeWaveQrGateway()..pending = 'w1',
+      );
+
+      expect(state().phase, CashPhase.queued);
+    });
+  });
 
   group('ouverture', () {
     test('course TERMINEE avec son montant dû : prête, montant du cœur', () async {
@@ -580,6 +614,7 @@ void main() {
 
     test('hors encaissement en file : le retour du réseau ne relit rien', () async {
       await openWith(completedRide());
+      rides.loaded.clear();
 
       network.changes.add(true);
       await settle();
@@ -686,6 +721,163 @@ void main() {
       controller().ridePaidElsewhere(completedRide());
 
       expect(state().phase, CashPhase.ready);
+    });
+  });
+
+  group('déclaration Wave sortie de la file : la relecture tranche', () {
+    Future<FakeWaveQrGateway> openWaveQueued() async {
+      final FakeWaveQrGateway waveQr = FakeWaveQrGateway()..pending = 'w1';
+      await openWith(completedRide(), waveQr: waveQr);
+      expect(state().phase, CashPhase.waveQueued);
+      waveQr.pending = null;
+      return waveQr;
+    }
+
+    test('relecture en échec : l’état bloquant reste, avec le message d’échec', () async {
+      await openWaveQueued();
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.waveQueued);
+      expect(state().readFailure, CashFailure.network);
+      await controller().confirm();
+      expect(cash.recorded, isEmpty);
+    });
+
+    test('relecture en échec puis réussie : le geste revient', () async {
+      await openWaveQueued();
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await controller().refresh();
+      rides.loadError = null;
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.ready);
+      expect(state().readFailure, isNull);
+    });
+
+    test('relecture : course PAYEE, état payé et aucun geste', () async {
+      await openWaveQueued();
+      rides.ride = completedRide(status: RideStatus.paid, revision: 6);
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.paid);
+    });
+
+    test('relecture : course TERMINEE, le geste est rendu', () async {
+      await openWaveQueued();
+
+      await controller().refresh();
+
+      expect(state().phase, CashPhase.ready);
+    });
+  });
+
+  group('course payée : suite après la sortie de l’écran (retour Android, réouverture)', () {
+    Future<void> openRideScreen() async {
+      await container.read(rideControllerProvider.notifier).open(demoRideId);
+      expect(container.read(rideControllerProvider).phase, RidePhase.completed);
+    }
+
+    test('encaissement réussi puis réouverture avec la course capturée avant : aucun geste, état payé', () async {
+      final DriverRide captured = completedRide();
+      await openWith(captured);
+      await openRideScreen();
+
+      await controller().confirm();
+      expect(container.read(rideControllerProvider).ride!.status, RideStatus.paid);
+      expect(cash.recorded, hasLength(1));
+
+      rides.ride = completedRide(status: RideStatus.paid, revision: 6);
+      await controller().open(captured);
+
+      expect(state().phase, CashPhase.paid);
+      await controller().confirm();
+      expect(cash.recorded, hasLength(1));
+    });
+
+    test('résultat tardif de la file : l’écran de la course voit la course payée', () async {
+      await openWith(completedRide(), fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'), online: false);
+      await openRideScreen();
+      await controller().confirm();
+      expect(container.read(rideControllerProvider).ride!.status, RideStatus.completed);
+
+      cash.emit('k1', CashDone(demoPayment()));
+      await settle();
+
+      expect(container.read(rideControllerProvider).ride!.status, RideStatus.paid);
+    });
+
+    test('ouverture : erreur du cœur à la lecture (503), aucun geste tant qu’elle n’a pas réussi', () async {
+      final FakeRideGateway failing = FakeRideGateway(ride: completedRide())
+        ..loadError = const ApiProblem(status: 503, traceId: 'T-9');
+      await openWith(completedRide(), fakeRides: failing);
+
+      expect(state().phase, CashPhase.notCollectable);
+      expect(state().readFailure, isNotNull);
+      expect(state().readFailure, isNot(CashFailure.network));
+      await controller().confirm();
+      expect(cash.recorded, isEmpty);
+
+      failing.loadError = null;
+      await controller().refresh();
+      expect(state().phase, CashPhase.ready);
+    });
+
+    test('ouverture : accès refusé par le cœur (403), aucun geste', () async {
+      final FakeRideGateway failing = FakeRideGateway(ride: completedRide())
+        ..loadError = const ApiProblem(status: 403, traceId: 'T-8');
+      await openWith(completedRide(), fakeRides: failing);
+
+      expect(state().phase, CashPhase.notCollectable);
+      await controller().confirm();
+      expect(cash.recorded, isEmpty);
+    });
+
+    test('ouverture sans réseau, lecture en échec : le geste est rendu et l’encaissement part en file', () async {
+      final FakeRideGateway failing = FakeRideGateway(ride: completedRide())
+        ..loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await openWith(
+        completedRide(),
+        fakeRides: failing,
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+        online: false,
+      );
+
+      expect(state().phase, CashPhase.ready);
+      expect(state().readFailure, isNull);
+      await controller().confirm();
+      expect(cash.recorded, hasLength(1));
+      expect(state().phase, CashPhase.queued);
+    });
+
+    test('ouverture sans réseau, lecture en échec, déclaration Wave en file : aucun geste', () async {
+      final FakeRideGateway failing = FakeRideGateway(ride: completedRide())
+        ..loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await openWith(completedRide(), fakeRides: failing, waveQr: FakeWaveQrGateway()..pending = 'w1', online: false);
+
+      expect(state().phase, CashPhase.waveQueued);
+      await controller().confirm();
+      expect(cash.recorded, isEmpty);
+    });
+
+    test('ouverture sans réseau, course locale déjà payée (paymentRecorded) : état payé, aucun geste', () async {
+      final DriverRide captured = completedRide();
+      await openWith(captured);
+      await openRideScreen();
+      await controller().confirm();
+      expect(container.read(rideControllerProvider).ride!.status, RideStatus.paid);
+      expect(cash.recorded, hasLength(1));
+
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      network.online = false;
+      await controller().open(captured);
+
+      expect(state().phase, CashPhase.paid);
+      await controller().confirm();
+      expect(cash.recorded, hasLength(1));
     });
   });
 }

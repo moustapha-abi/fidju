@@ -350,6 +350,16 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 - **Heure** : heure de mise en file (`createdAt`), affichée en heure de Dakar.
 - **Captures** : `test/features/queue/queue_captures_test.dart`, dossier `docs/design/captures/2026-12-06-chauffeur-file-attente-envoi/`, produites par l'action `captures-tests` du workflow `mobile-outillage.yml`.
 
+## Paiement Wave par le QR fixe du marchand (`mobile/chauffeur/lib/features/payment/wave_qr_*`, issue #562, ADR 0081 et 0082)
+
+- **Route** : `declareWaveQrPayment` (`POST /api/v1/rides/{rideId}/payments/wave-qr`, contrat 3.21.0), déclarée dans `ApiOperation`. Corps : `amountXof` (le montant dû entier lu au cœur, jamais saisi) et `occurredAt`. Aucune référence de transaction, aucune donnée du passager.
+- **Entrées** : « Paiement par Wave » (bouton blanc sous « Encaisser en espèces ») sur « Course terminée », de toute origine ; bouton secondaire sur « Paiement Wave en attente » et après un paiement Wave refusé ou abandonné (la déclaration annule côté cœur le paiement en ligne encore en attente). Le paiement « une partie par Wave » n'est pas proposé : le contrat ne l'ouvre pas.
+- **Un toucher** : « Le passager a payé par Wave » déclare sans confirmation ni saisie. « déclaré », jamais « confirmé ».
+- **Sans réseau** : la déclaration est mise en file avec sa clé d'idempotence (générée une fois par la file, gardée aux renvois) ; l'écran dit « Payée · en file ». Au retour du réseau, le résultat de la file est lu par sa clé seule ; une déclaration retrouvée dans la file à la réouverture n'est jamais renvoyée sous une autre clé.
+- **Refus** : 409 `PAYMENT_ALREADY_COMPLETED` (état payé, rien d'affirmé), 409 `PAYMENT_NOT_ALLOWED_IN_STATUS`, 422 `PAYMENT_AMOUNT_MISMATCH`, 403, 404, 401 : messages dans `app_fr.arb` (préfixe `waveQr`), course gardée à l'écran. La déclaration reçue après la fermeture du service n'a pas de code au contrat (question 79) : message générique.
+- **Marchand** : « [à fournir] » tant que l'issue #12 n'est pas fournie ; aucun QR réel, numéro ni nom de compte. Le QR est un pictogramme générique.
+- **Captures** : `test/features/payment/wave_qr_captures_test.dart`, dossier `docs/design/captures/2026-12-06-mobile-chauffeur-paiement-wave-qr/`, produites par l'action `captures-tests` du workflow `mobile-outillage.yml`.
+
 ## Traductions
 
 - Français seul (ADR 0057) : un seul fichier ARB dans `lib/l10n/` de chaque app, `app_fr.arb` (modèle). Configuration dans `l10n.yaml`. Aucun fichier `wo`, aucune bascule de langue.

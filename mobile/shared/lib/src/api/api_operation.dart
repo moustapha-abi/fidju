@@ -192,6 +192,16 @@ class ApiOperation {
     path: '/api/v1/payments/cash',
   );
 
+  /// Déclaration « payé par Wave » d'une course `TERMINEE` par le QR fixe du marchand
+  /// (contrat 3.21.0, ADR 0081 et 0082). Porte `Idempotency-Key`. Chemin à paramètre :
+  /// à la mise en file, passer le chemin réel (`/api/v1/rides/<id>/payments/wave-qr`)
+  /// à `OutboxRepository.enqueue(path:)`.
+  static const ApiOperation declareWaveQrPayment = ApiOperation(
+    operationId: 'declareWaveQrPayment',
+    method: 'POST',
+    path: '/api/v1/rides/{rideId}/payments/wave-qr',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -219,6 +229,7 @@ class ApiOperation {
     acceptDispatchOffer,
     declineDispatchOffer,
     recordCashPayment,
+    declareWaveQrPayment,
   ];
 
   @override

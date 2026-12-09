@@ -648,6 +648,8 @@ void main() {
       await tester.tap(button(fr.rideComplete));
       await tester.pumpAndSettle();
       expect(find.text(fr.rideStatusCompleted), findsOneWidget);
+      // Le cœur a terminé la course : la lecture fraîche de l'encaissement la voit `TERMINEE`.
+      rides.ride = hailedRide(status: RideStatus.completed, revision: 5);
 
       await tester.tap(button(fr.rideCollectCash));
       await tester.pumpAndSettle();
@@ -655,6 +657,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(cash.recorded, hasLength(1));
       expect(find.text(fr.cashPaidTitle), findsWidgets);
+      // Le cœur a fait passer la course à PAYEE.
+      rides.ride = hailedRide(status: RideStatus.paid, revision: 6);
 
       await tester.tap(button(fr.cashAvailable));
       await tester.pumpAndSettle();
