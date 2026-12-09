@@ -49,6 +49,9 @@ class OfferController extends Notifier<OfferState> {
   /// Une lecture de la proposition est en cours : un rattrapage ne s'y ajoute pas.
   bool _reading = false;
 
+  /// Un rattrapage a été demandé pendant une lecture : il repart à sa fin.
+  bool _rereadPending = false;
+
   /// Le cœur a répondu 401 ou 403 à une lecture : les rattrapages automatiques
   /// s'arrêtent jusqu'à un nouvel affichage de Disponible ([enter]) ou « Actualiser ».
   bool _loadHalted = false;
@@ -121,7 +124,13 @@ class OfferController extends Notifier<OfferState> {
   /// `Retry-After`. Sans effet sur une acceptation en suspens : un `204` ou une panne de
   /// lecture ne la concluent pas.
   Future<void> catchUp() async {
-    if (_reading || _loadHalted) return;
+    if (_loadHalted) return;
+    if (_reading) {
+      // Une lecture est en cours (par exemple partie avant l'abonnement) : une seconde part
+      // après elle (contrat, section 5 : resynchroniser APRÈS les abonnements).
+      _rereadPending = true;
+      return;
+    }
     final DateTime? notBefore = _loadNotBefore;
     if (notBefore != null && _now().isBefore(notBefore)) return;
     if (!_readApplies) return;
@@ -205,7 +214,9 @@ class OfferController extends Notifier<OfferState> {
       if (current == null && _liveOffers != liveSeen) return;
       _loadHalted = false;
       _loadNotBefore = null;
-      if (current == null) {
+      // Proposition déjà annoncée close en direct : une réponse plus ancienne qui la rend
+      // encore en attente ne la rouvre pas.
+      if (current == null || _liveClosedIds.contains(current.offer.id)) {
         _noOffer();
         return;
       }
@@ -240,6 +251,10 @@ class OfferController extends Notifier<OfferState> {
       state = const OfferState(phase: OfferPhase.loadFailed, failure: OfferFailure.unexpected);
     } finally {
       _reading = false;
+      if (_rereadPending) {
+        _rereadPending = false;
+        if (ref.mounted && _readApplies && !_loadHalted && !_loadWaiting) unawaited(_load());
+      }
     }
   }
 

@@ -240,5 +240,51 @@ void main() {
 
       expect(read(env).phase, OfferPhase.none);
     });
+
+    test('CONNECTED pendant la lecture d\'entrée : une seconde lecture part après elle', () async {
+      final OfferEnv env = OfferEnv(gateway: FakeOfferGateway()..current = null);
+      env.gateway.loadGate = Completer<void>();
+      env.container.read(offerControllerProvider);
+      await pumpEventQueue();
+      expect(env.gateway.loadCount, 1);
+
+      await env.controller.catchUp();
+      expect(env.gateway.loadCount, 1, reason: 'jamais deux lectures en même temps');
+
+      env.gateway.loadGate!.complete();
+      await pumpEventQueue();
+
+      expect(env.gateway.loadCount, 2);
+    });
+
+    test('lecture en cours rendue après un 401 : pas de seconde lecture', () async {
+      final OfferEnv env = OfferEnv(gateway: FakeOfferGateway()..current = null);
+      env.gateway.loadGate = Completer<void>();
+      env.gateway.loadError = const ApiProblem(status: 401);
+      env.container.read(offerControllerProvider);
+      await pumpEventQueue();
+      await env.controller.catchUp();
+
+      env.gateway.loadGate!.complete();
+      await pumpEventQueue();
+
+      expect(env.gateway.loadCount, 1);
+    });
+
+    test('une lecture REST qui rend en attente une proposition déjà annoncée close ne la rouvre pas', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+      env.gateway.current = CurrentOffer(offer: liveOffer());
+      env.gateway.loadGate = Completer<void>();
+      final Future<void> catching = env.controller.catchUp();
+      await pumpEventQueue();
+
+      env.controller.onLiveClosed(demoOfferId, 'EXPIRED');
+      env.gateway.loadGate!.complete();
+      await catching;
+      await pumpEventQueue();
+
+      expect(read(env).phase, OfferPhase.none);
+    });
   });
 }
