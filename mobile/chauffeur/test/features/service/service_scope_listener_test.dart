@@ -158,7 +158,7 @@ void main() {
           waveQrGatewayProvider.overrideWithValue(waveQr),
           alertGatewayProvider.overrideWithValue(alert),
           queueGatewayProvider.overrideWithValue(queue),
-          rideGatewayProvider.overrideWithValue(ride.FakeRideGateway()),
+          rideGatewayProvider.overrideWithValue(ride.FakeRideGateway(ride: completedRide())),
           rideClockProvider.overrideWithValue(() => ride.demoNow),
         ],
       );
@@ -232,6 +232,48 @@ void main() {
         await pumpEventQueue();
       });
     }
+
+    test('encaissement : envoi en vol puis purge, ni renvoi ni réécriture tardive', () async {
+      cash.gate = Completer<void>();
+      await c.read(cashControllerProvider.notifier).open(completedRide());
+      await pumpEventQueue();
+      expect(c.read(cashControllerProvider).phase, CashPhase.ready);
+      final Future<void> sending = c.read(cashControllerProvider.notifier).confirm();
+      await pumpEventQueue();
+      expect(c.read(cashControllerProvider).phase, CashPhase.sending);
+      expect(cash.recorded, hasLength(1));
+
+      await c.read(listenerProvider).onSessionExpired();
+      cash.gate!.complete();
+      await sending;
+      await pumpEventQueue();
+
+      expect(cash.recorded, hasLength(1), reason: 'l\'envoi parti n\'est pas relancé');
+      expect(c.read(cashControllerProvider).ride, isNull);
+      expect(c.read(cashControllerProvider).phase, CashPhase.loading);
+      expect(c.read(cashControllerProvider).payment, isNull);
+    });
+
+    test('paiement Wave QR : envoi en vol puis purge, ni renvoi ni réécriture tardive', () async {
+      waveQr.gate = Completer<void>();
+      await c.read(waveQrControllerProvider.notifier).open(completedRide());
+      await pumpEventQueue();
+      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.ready);
+      final Future<void> sending = c.read(waveQrControllerProvider.notifier).declare();
+      await pumpEventQueue();
+      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.sending);
+      expect(waveQr.declared, hasLength(1));
+
+      await c.read(listenerProvider).onSessionExpired();
+      waveQr.gate!.complete();
+      await sending;
+      await pumpEventQueue();
+
+      expect(waveQr.declared, hasLength(1), reason: 'l\'envoi parti n\'est pas relancé');
+      expect(c.read(waveQrControllerProvider).ride, isNull);
+      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.loading);
+      expect(c.read(waveQrControllerProvider).payment, isNull);
+    });
 
     test('la fin de session ne vide pas le récapitulatif, même avec ces contrôleurs remplis', () async {
       await c.read(cashControllerProvider.notifier).open(completedRide());
