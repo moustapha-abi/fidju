@@ -5,6 +5,7 @@ import 'package:chauffeur/features/cancel/cancel_gateway.dart';
 import 'package:chauffeur/features/cancel/cancel_screen.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
+import 'package:chauffeur/features/service/widgets/service_scaffold.dart' show HintedScroll;
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -290,7 +291,7 @@ void main() {
     Finder hint() => find.byKey(const ValueKey<String>('scroll-hint'));
 
     ScrollableState bodyScroller(WidgetTester tester) => tester.state<ScrollableState>(
-      find.descendant(of: find.byType(Scaffold).last, matching: find.byType(Scrollable)).first,
+      find.descendant(of: find.byType(HintedScroll), matching: find.byType(Scrollable)).first,
     );
 
     testWidgets('motif verrouillé puis retour du réseau : « cœur occupé », jamais « le passager sera prévenu »', (tester) async {
@@ -344,11 +345,12 @@ void main() {
       expect(hint(), findsNothing);
     });
 
-    testWidgets('l\'indice est présent exactement quand le corps peut défiler', (tester) async {
-      await pumpCancel(tester, gateway);
+    testWidgets('texte à 100 % sans réseau : le corps défile et l\'indice est affiché', (tester) async {
+      final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
+      await pumpCancel(tester, gateway, network: network);
       await type(tester, demoReason);
-      final bool scrolls = bodyScroller(tester).position.maxScrollExtent > 1;
-      expect(hint(), scrolls ? findsOneWidget : findsNothing);
+      expect(bodyScroller(tester).position.maxScrollExtent, greaterThan(1));
+      expect(hint(), findsOneWidget);
     });
   });
 
