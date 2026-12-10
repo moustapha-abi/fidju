@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../ride/ride_gateway.dart';
+import '../ride/ride_models.dart';
 import 'offer_gateway.dart';
 import 'offer_models.dart';
 import 'offer_state.dart';
@@ -74,14 +76,46 @@ class OfferController extends Notifier<OfferState> {
   /// après leur fermeture (ordre non garanti) ne la rouvre pas. Borné, en mémoire seulement.
   final Set<String> _liveClosedIds = <String>{};
 
+  /// Dernière révision vue par course attribuée en direct (`RIDE_ASSIGNED`) : un doublon ou
+  /// un message plus ancien n'ouvre rien. Borné, en mémoire seulement (vidé avec le
+  /// contrôleur à la fin de session).
+  final Map<String, int> _assignedRevisions = <String, int>{};
+
   /// Nombre de propositions reçues en direct : une lecture partie avant elle et rendue `204`
   /// après ne la retire pas.
   int _liveOffers = 0;
+
+  /// Change à chaque construction : une réponse arrivée après une fin de session ou un
+  /// changement de compte est écartée. `ref.mounted` ne suffit pas : après `invalidate`,
+  /// le `ref` de cette même instance pointe vers la nouvelle construction.
+  int _generation = 0;
+
+  bool _current(int generation) => ref.mounted && generation == _generation;
 
   @override
   OfferState build() {
     ref.watch(offerGatewayProvider);
     ref.onDispose(_stopTimer);
+    // `invalidate` relance `build()` sur la MÊME instance : les champs privés survivent.
+    // Tout l'état propre à la session précédente est remis à zéro, la génération avance.
+    _generation++;
+    _clockOffset = Duration.zero;
+    _acceptKey = null;
+    _declineKey = null;
+    _keyedOfferId = null;
+    _unreachableTicks = 0;
+    _replayTicks = _replayEveryTicks;
+    _syncing = false;
+    _reading = false;
+    _rereadPending = false;
+    _loadHalted = false;
+    _loadNotBefore = null;
+    _replayHalted = false;
+    _retryUntil = null;
+    _dismissedOfferId = null;
+    _liveClosedIds.clear();
+    _assignedRevisions.clear();
+    _liveOffers = 0;
     unawaited(_load());
     return const OfferState();
   }
@@ -154,6 +188,59 @@ class OfferController extends Notifier<OfferState> {
     _present(CurrentOffer(offer: offer, serverTime: sentAt?.toUtc()));
   }
 
+  /// `RIDE_ASSIGNED` reçu en direct (contrat, section 3.6) : l'opérateur a attribué la course,
+  /// déjà `ACCEPTEE`. Sur Disponible (ou sous un message de fin), la course s'ouvre à « Vers
+  /// le passager » comme après une acceptation ([OfferState.rideId]). Une proposition
+  /// affichée, un envoi ou une course déjà ouverte ne sont pas écrasés : seul un rattrapage
+  /// REST relit l'état. Un message de révision déjà vue pour cette course est ignoré.
+  void onLiveAssigned(String rideId, int revision) {
+    if (!ref.mounted) return;
+    final int? seen = _assignedRevisions[rideId];
+    if (seen != null && revision <= seen) return;
+    if (_assignedRevisions.length >= 16) _assignedRevisions.remove(_assignedRevisions.keys.first);
+    _assignedRevisions[rideId] = revision;
+    final bool open = switch (state.phase) {
+      OfferPhase.offered || OfferPhase.sending || OfferPhase.accepted => false,
+      _ => true,
+    };
+    if (!open) {
+      if (state.rideId != rideId) unawaited(catchUp());
+      return;
+    }
+    // Une lecture partie avant ce message ne le défait pas.
+    _liveOffers++;
+    _closeOffer();
+    state = OfferState(phase: OfferPhase.accepted, rideId: rideId);
+  }
+
+  /// `RIDE_ASSIGNED` illisible mais avec son [rideId] : le rattrapage REST ne rend jamais
+  /// une course déjà `ACCEPTEE`, la course est donc relue par `getRide`. Si la réponse est
+  /// valide, de même `id` et au statut `ACCEPTEE`, elle passe par [onLiveAssigned] (mêmes
+  /// règles : pas d'écrasement, doublons écartés). Tout autre cas (404, 403, autre statut,
+  /// réponse illisible, hors réseau, session terminée entre-temps) n'ajoute rien : ni
+  /// journal ni copie du contenu.
+  Future<void> recoverAssignment(String rideId) async {
+    if (!ref.mounted) return;
+    final int generation = _generation;
+    final RideGateway gateway;
+    try {
+      gateway = ref.read(rideGatewayProvider);
+    } on Object {
+      return;
+    }
+    final DriverRide ride;
+    try {
+      ride = await gateway.loadRide(rideId);
+    } on Object {
+      return;
+    }
+    // Réponse arrivée après la fin de session ou le changement de compte : écartée.
+    if (!_current(generation)) return;
+    final int? revision = ride.revision;
+    if (ride.id != rideId || ride.status != RideStatus.accepted || revision == null) return;
+    onLiveAssigned(rideId, revision);
+  }
+
   /// `DISPATCH_OFFER_CLOSED` reçu en direct : la proposition affichée n'attend plus de réponse
   /// (`EXPIRED` : délai écoulé ; `WITHDRAWN`, `ACCEPTED`, `DECLINED` ou statut inconnu : plus
   /// disponible). Sans effet pendant un envoi (la réponse du cœur tranche) ni sur une
@@ -216,11 +303,12 @@ class OfferController extends Notifier<OfferState> {
   };
 
   Future<void> _load() async {
+    final int generation = _generation;
     _reading = true;
     final int liveSeen = _liveOffers;
     try {
       final CurrentOffer? current = await _gateway.loadCurrent();
-      if (!ref.mounted || !_readApplies) return;
+      if (!_current(generation) || !_readApplies) return;
       // Une proposition est arrivée en direct pendant la lecture : cette lecture, plus
       // ancienne qu'elle, ne la remplace ni ne la retire (le rattrapage suivant tranchera).
       if (_liveOffers != liveSeen) return;
@@ -240,11 +328,11 @@ class OfferController extends Notifier<OfferState> {
       }
       _present(current);
     } on NetworkUnavailable {
-      if (!ref.mounted || !_failureApplies) return;
+      if (!_current(generation) || !_failureApplies) return;
       _stopTimer();
       state = const OfferState(phase: OfferPhase.loadFailed, offline: true);
     } on ApiProblem catch (problem) {
-      if (!ref.mounted) return;
+      if (!_current(generation)) return;
       // 401 ou 403 : plus de rattrapage automatique ; `Retry-After` : pas avant son terme.
       if (problem.status == 401 || problem.status == 403) _loadHalted = true;
       final Duration? wait = problem.retryAfter;
@@ -264,14 +352,15 @@ class OfferController extends Notifier<OfferState> {
         _stopTimer();
       }
     } on Object {
-      if (!ref.mounted || !_failureApplies) return;
+      if (!_current(generation) || !_failureApplies) return;
       _stopTimer();
       state = const OfferState(phase: OfferPhase.loadFailed, failure: OfferFailure.unexpected);
     } finally {
-      _reading = false;
-      if (_rereadPending) {
+      // Une lecture d'une session passée ne touche pas aux drapeaux de la lecture en cours.
+      if (_current(generation)) _reading = false;
+      if (_current(generation) && _rereadPending) {
         _rereadPending = false;
-        if (ref.mounted && _readApplies && !_loadHalted && !_loadWaiting) unawaited(_load());
+        if (_readApplies && !_loadHalted && !_loadWaiting) unawaited(_load());
       }
     }
   }
@@ -468,6 +557,7 @@ class OfferController extends Notifier<OfferState> {
   Future<void> _answer(OfferGesture gesture) async {
     final OfferState before = state;
     final DispatchOffer offer = before.offer!;
+    final int generation = _generation;
     final String key = _keyFor(gesture);
     // Posé avant tout `await` : un second appui pendant l'envoi est ignoré.
     state = before.copyWith(
@@ -481,7 +571,7 @@ class OfferController extends Notifier<OfferState> {
           ? await _gateway.accept(offer.id, idempotencyKey: key)
           : await _gateway.decline(offer.id, idempotencyKey: key);
     } on Object {
-      if (!ref.mounted) return;
+      if (!_current(generation)) return;
       // Exception imprévue sur « Accepter » : le cœur a pu enregistrer l'acceptation, elle reste
       // en suspens comme après une coupure (clé gardée, pas de « délai écoulé » local).
       state = state.copyWith(
@@ -493,7 +583,8 @@ class OfferController extends Notifier<OfferState> {
       if (gesture == OfferGesture.accept) _replayTicks = _replayEveryTicks;
       return;
     }
-    if (!ref.mounted) return;
+    // Réponse d'une session passée (fin de session, changement de compte) : écartée.
+    if (!_current(generation)) return;
     _apply(result, gesture, offer);
   }
 

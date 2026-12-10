@@ -6,9 +6,12 @@ import 'package:chauffeur/features/offer/offer_gateway.dart';
 import 'package:chauffeur/features/offer/offer_live.dart';
 import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/offer/offer_state.dart';
+import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../ride/ride_fakes.dart' as rd show FakeRideGateway, demoRide;
 import 'offer_fakes.dart';
 
 /// Propositions reçues en direct (L1-DSP-01, partie mobile chauffeur 3) : lecture des
@@ -64,18 +67,231 @@ void main() {
       expect((event as OfferLiveClosed).status, 'EXPIRED');
     });
 
-    test('type inconnu, RIDE_ASSIGNED (partie suivante) et contenu invalide : ignorés', () {
+    Map<String, Object?> assigned({
+      Object? rideId = demoRideId,
+      Object? revision = 5,
+      Object? ride = _absent,
+    }) => <String, Object?>{
+      'rideId': ?rideId,
+      'revision': ?revision,
+      'assignedBy': <String, Object?>{'userId': 'u-1', 'role': 'OPERATOR'},
+      'ride': identical(ride, _absent)
+          ? <String, Object?>{'id': demoRideId, 'status': 'ACCEPTEE', 'revision': revision}
+          : ride,
+    };
+
+    test('RIDE_ASSIGNED valide : identifiant et révision seulement', () {
+      final OfferLiveEvent? event = offerLiveEventOf(envelope('RIDE_ASSIGNED', assigned()));
+
+      expect(event, isA<OfferLiveAssigned>());
+      expect((event! as OfferLiveAssigned).rideId, demoRideId);
+      expect((event as OfferLiveAssigned).revision, 5);
+    });
+
+    test('RIDE_ASSIGNED mal formé mais avec un rideId : à relire par REST, rien d\'autre gardé', () {
+      for (final Map<String, Object?> data in <Map<String, Object?>>[
+        assigned(ride: null),
+        assigned(ride: 'texte'),
+        assigned(ride: <String, Object?>{'id': demoRideId, 'status': 'EN_COURSE', 'revision': 5}),
+        assigned(ride: <String, Object?>{'id': demoRideId}),
+        assigned(ride: <String, Object?>{'status': 'ACCEPTEE', 'revision': 5}),
+        assigned(ride: <String, Object?>{'id': demoRideId, 'status': 'ACCEPTEE', 'revision': 4}),
+        assigned(ride: <String, Object?>{'id': demoRideId, 'status': 'ACCEPTEE'}),
+        assigned(ride: <String, Object?>{'id': 'autre', 'status': 'ACCEPTEE', 'revision': 5}),
+        assigned(revision: '5'),
+        assigned(revision: null),
+      ]) {
+        final OfferLiveEvent? event = offerLiveEventOf(envelope('RIDE_ASSIGNED', data));
+        expect(event, isA<OfferLiveAssignmentUnreadable>(), reason: '$data');
+        expect((event! as OfferLiveAssignmentUnreadable).rideId, demoRideId);
+      }
+    });
+
+    test('RIDE_ASSIGNED sans rideId chaîne : ignoré', () {
+      for (final Object? rideId in <Object?>[null, 7, '', <String>['x']]) {
+        expect(offerLiveEventOf(envelope('RIDE_ASSIGNED', assigned(rideId: rideId))), isNull);
+      }
+      expect(offerLiveEventOf(envelope('RIDE_ASSIGNED', 'texte')), isNull);
+    });
+
+    test('type inconnu et contenu invalide : ignorés', () {
       expect(offerLiveEventOf(envelope('AUTRE_TYPE', <String, Object?>{})), isNull);
-      expect(
-        offerLiveEventOf(envelope('RIDE_ASSIGNED', <String, Object?>{'rideId': demoRideId})),
-        isNull,
-      );
       expect(offerLiveEventOf(envelope('DISPATCH_OFFER', <String, Object?>{'offer': 3})), isNull);
       expect(offerLiveEventOf(envelope('DISPATCH_OFFER', 'texte')), isNull);
       expect(
         offerLiveEventOf(envelope('DISPATCH_OFFER_CLOSED', <String, Object?>{'status': 'EXPIRED'})),
         isNull,
       );
+    });
+  });
+
+  group('course attribuée par l\'opérateur (contrôleur)', () {
+    test('sur Disponible : la course s\'ouvre à « Vers le passager » comme après une acceptation', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+
+      env.controller.onLiveAssigned(demoRideId, 5);
+
+      expect(read(env).phase, OfferPhase.accepted);
+      expect(read(env).rideId, demoRideId);
+    });
+
+    test('doublon ou révision plus ancienne : ouverte une seule fois', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+      env.controller.onLiveAssigned(demoRideId, 5);
+      await env.controller.acknowledge();
+      expect(read(env).phase, OfferPhase.none);
+
+      env.controller.onLiveAssigned(demoRideId, 5);
+      env.controller.onLiveAssigned(demoRideId, 4);
+      expect(read(env).phase, OfferPhase.none);
+
+      env.controller.onLiveAssigned(demoRideId, 6);
+      expect(read(env).phase, OfferPhase.accepted);
+    });
+
+    test('proposition affichée : non écrasée, un rattrapage REST relit l\'état', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+      env.controller.onLiveOffer(liveOffer(), sentAt: demoNow);
+      env.gateway.current = CurrentOffer(offer: liveOffer());
+      final int loads = env.gateway.loadCount;
+
+      env.controller.onLiveAssigned('0192b6f0-8888-7000-8000-000000000008', 2);
+      await pumpEventQueue();
+
+      expect(read(env).phase, OfferPhase.offered);
+      expect(read(env).offer!.id, demoOfferId);
+      expect(read(env).rideId, isNull);
+      expect(env.gateway.loadCount, greaterThan(loads));
+    });
+
+    test('course déjà ouverte : aucun second écran pour la même course, ni écrasement par une autre', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+      env.controller.onLiveAssigned(demoRideId, 5);
+
+      env.controller.onLiveAssigned(demoRideId, 6);
+      env.controller.onLiveAssigned('0192b6f0-8888-7000-8000-000000000008', 1);
+      await pumpEventQueue();
+
+      expect(read(env).phase, OfferPhase.accepted);
+      expect(read(env).rideId, demoRideId);
+    });
+
+    test('après une acceptation par le chauffeur : le message ne change rien', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+      env.controller.onLiveOffer(liveOffer(), sentAt: demoNow);
+      await env.controller.accept();
+      expect(read(env).rideId, demoRideId);
+
+      env.controller.onLiveAssigned(demoRideId, 5);
+
+      expect(read(env).phase, OfferPhase.accepted);
+      expect(read(env).rideId, demoRideId);
+    });
+
+    test('une lecture REST partie avant le message ne le défait pas', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+      env.gateway.loadGate = Completer<void>();
+      final Future<void> catching = env.controller.catchUp();
+      await pumpEventQueue();
+
+      env.controller.onLiveAssigned(demoRideId, 5);
+      env.gateway.loadGate!.complete();
+      await catching;
+
+      expect(read(env).phase, OfferPhase.accepted);
+    });
+
+    test('fin de session ou changement de compte : l\'état de la session est vidé sur la même instance', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+      final OfferController controller = env.controller;
+      controller.onLiveAssigned(demoRideId, 5);
+      controller.onLiveClosed(demoOfferId, 'EXPIRED');
+      expect(read(env).rideId, demoRideId);
+
+      // `invalidate` relance `build()` sur la même instance : rien ne doit survivre.
+      env.container.invalidate(offerControllerProvider);
+      await env.start();
+
+      expect(read(env).rideId, isNull);
+      expect(read(env).phase, OfferPhase.none);
+      // Même message (même révision) après la reconnexion : la course s'ouvre.
+      controller.onLiveAssigned(demoRideId, 5);
+      expect(read(env).phase, OfferPhase.accepted);
+      expect(read(env).rideId, demoRideId);
+      // La fin annoncée avant la fin de session est oubliée aussi.
+      controller.onLiveClosed(demoOfferId, 'EXPIRED');
+      env.container.invalidate(offerControllerProvider);
+      await env.start();
+      controller.onLiveOffer(liveOffer(), sentAt: demoNow);
+      expect(read(env).phase, OfferPhase.offered);
+    });
+
+    test('relecture de la course : réponse tardive après une fin de session, écartée', () async {
+      final rd.FakeRideGateway rides = rd.FakeRideGateway(ride: rd.demoRide(id: demoRideId, revision: 5))
+        ..loadGate = Completer<void>();
+      final OfferEnv env = OfferEnv(
+        gateway: FakeOfferGateway()..current = null,
+        extraOverrides: <Override>[rideGatewayProvider.overrideWithValue(rides)],
+      );
+      await env.start();
+      final OfferController controller = env.controller;
+
+      final Future<void> recovering = controller.recoverAssignment(demoRideId);
+      await pumpEventQueue();
+      expect(rides.loaded, <String>[demoRideId]);
+
+      // Fin de session pendant l'appel : même instance, `ref` neuf.
+      env.container.invalidate(offerControllerProvider);
+      await env.start();
+      rides.loadGate!.complete();
+      await recovering;
+      await pumpEventQueue();
+
+      expect(read(env).rideId, isNull);
+      expect(read(env).phase, OfferPhase.none);
+    });
+
+    test('réponse à « Accepter » arrivée après une fin de session : écartée', () async {
+      final OfferEnv env = OfferEnv(gateway: FakeOfferGateway()..current = null);
+      await env.start();
+      final OfferController controller = env.controller;
+      controller.onLiveOffer(liveOffer(), sentAt: demoNow);
+      expect(read(env).phase, OfferPhase.offered);
+      env.gateway.gate = Completer<void>();
+
+      final Future<void> accepting = controller.accept();
+      await pumpEventQueue();
+      expect(read(env).phase, OfferPhase.sending);
+
+      env.container.invalidate(offerControllerProvider);
+      await env.start();
+      env.gateway.gate!.complete();
+      await accepting;
+      await pumpEventQueue();
+
+      expect(read(env).phase, OfferPhase.none);
+      expect(read(env).rideId, isNull);
+    });
+
+    test('relecture de la course : réponse valide sans fin de session, la course s\'ouvre', () async {
+      final rd.FakeRideGateway rides = rd.FakeRideGateway(ride: rd.demoRide(id: demoRideId, revision: 5));
+      final OfferEnv env = OfferEnv(
+        gateway: FakeOfferGateway()..current = null,
+        extraOverrides: <Override>[rideGatewayProvider.overrideWithValue(rides)],
+      );
+      await env.start();
+
+      await env.controller.recoverAssignment(demoRideId);
+
+      expect(read(env).phase, OfferPhase.accepted);
+      expect(read(env).rideId, demoRideId);
     });
   });
 
@@ -309,3 +525,5 @@ void main() {
     });
   });
 }
+
+const Object _absent = Object();

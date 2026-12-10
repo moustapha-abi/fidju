@@ -7,6 +7,8 @@ import 'package:chauffeur/features/offer/offer_live.dart';
 import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/offer/widgets/offer_outcome_notice.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
+import 'package:chauffeur/features/ride/ride_models.dart';
+import 'package:chauffeur/features/ride/ride_screen.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/session/session_end_guard.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -16,7 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
-import '../ride/ride_fakes.dart' as rd show FakeRideGateway;
+import '../ride/ride_fakes.dart' as rd show FakeRideGateway, demoRide;
 import '../service/service_fakes.dart' as svc show FakeShiftGateway, demoShift, pumpService;
 import 'offer_fakes.dart';
 import 'offer_host_test.dart' show ControlledNetwork;
@@ -93,10 +95,13 @@ void main() {
   late StompClient client;
   late _Auth auth;
   late List<_Transport> transports;
+  late rd.FakeRideGateway rides;
 
   setUp(() {
     offers = FakeOfferGateway()..current = null;
     transports = <_Transport>[];
+    // Même identifiant que celui du message : la relecture exige le même `id`.
+    rides = rd.FakeRideGateway(ride: rd.demoRide(id: demoRideId));
     auth = _Auth();
     client = StompClient(
       url: Uri.parse('wss://api.test/ws'),
@@ -117,7 +122,7 @@ void main() {
     offerTimerFactoryProvider.overrideWithValue(
       (Duration period, void Function(Timer timer) callback) => FakeTimer(),
     ),
-    rideGatewayProvider.overrideWithValue(rd.FakeRideGateway()),
+    rideGatewayProvider.overrideWithValue(rides),
     rideClockProvider.overrideWithValue(() => demoNow),
     offerLiveClientProvider.overrideWithValue(client),
   ];
@@ -349,4 +354,173 @@ void main() {
     expect(find.text(fr.offerTitle), findsOneWidget);
     expect(transports, isEmpty);
   });
+
+  group('course attribuée par l\'opérateur (RIDE_ASSIGNED)', () {
+    Map<String, Object?> assignedData({int revision = 5, Object? ride = _absent}) => <String, Object?>{
+      'rideId': demoRideId,
+      'revision': revision,
+      'assignedBy': <String, Object?>{'userId': '0192b5a0-aaaa-7000-8000-00000000000a', 'role': 'OPERATOR'},
+      'ride': identical(ride, _absent)
+          ? <String, Object?>{'id': demoRideId, 'status': 'ACCEPTEE', 'revision': revision}
+          : ride,
+    };
+
+    testWidgets('sur Disponible : la course s\'ouvre à « Vers le passager »', (tester) async {
+      await pumpAvailable(tester);
+      await connected(tester);
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-1');
+
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+      expect(find.text(fr.serviceAvailableTitle), findsNothing);
+      expect(find.text(fr.offerTitle), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('même messageId ou même révision : ouverte une fois', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      await connected(tester);
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-2');
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+      final OfferController controller = container.read(offerControllerProvider.notifier);
+      await controller.acknowledge();
+      await settle(tester);
+      expect(find.text(fr.rideStatusToPassenger), findsNothing);
+
+      // Même messageId : écarté par le client STOMP.
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-2');
+      // Autre messageId, même révision : écarté par le contrôleur.
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-3');
+
+      expect(find.text(fr.rideStatusToPassenger), findsNothing);
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+    });
+
+    testWidgets('mal formé : ignoré sans plantage, la course est relue par le rattrapage REST', (tester) async {
+      // La relecture `getRide` rend une course qui n'est pas (ou plus) `ACCEPTEE`.
+      rides.ride = rd.demoRide(id: demoRideId, status: RideStatus.inProgress);
+      await pumpAvailable(tester);
+      await connected(tester);
+      final int loads = offers.loadCount;
+
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(ride: <String, Object?>{'status': 'EN_COURSE'}), 'm-mal-1');
+      await serverMessage(tester, 'RIDE_ASSIGNED', <String, Object?>{'rideId': 12, 'revision': 1}, 'm-mal-2');
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+      expect(find.text(fr.rideStatusToPassenger), findsNothing);
+      expect(offers.loadCount, greaterThan(loads), reason: 'rattrapage REST relancé pour le premier');
+    });
+
+    Future<void> malformed(WidgetTester tester, String id, {int revision = 3}) =>
+        serverMessage(tester, 'RIDE_ASSIGNED', assignedData(revision: revision, ride: <String, Object?>{'status': 'EN_COURSE'}), id);
+
+    testWidgets('mal formé, course relue `ACCEPTEE` : la course s\'ouvre à « Vers le passager »', (tester) async {
+      await pumpAvailable(tester);
+      await connected(tester);
+
+      await malformed(tester, 'm-relue-1');
+
+      expect(rides.loaded, contains(demoRideId));
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+      expect(find.text(fr.serviceAvailableTitle), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    final Map<String, void Function(rd.FakeRideGateway)> refusals = <String, void Function(rd.FakeRideGateway)>{
+      'autre statut': (g) => g.ride = rd.demoRide(id: demoRideId, status: RideStatus.inProgress),
+      'autre identifiant': (g) =>
+          g.ride = const DriverRide(id: 'autre-course', status: RideStatus.accepted, revision: 3),
+      '404': (g) => g.loadError = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND'),
+      'hors réseau': (g) => g.loadError = const NetworkUnavailable(NetworkFailure.unreachable),
+      'réponse illisible': (g) => g.loadError = const UnexpectedRideResponse(),
+    };
+    for (final MapEntry<String, void Function(rd.FakeRideGateway)> entry in refusals.entries) {
+      testWidgets('mal formé, relecture (${entry.key}) : rien n\'est ouvert, sans plantage', (tester) async {
+        entry.value(rides);
+        await pumpAvailable(tester);
+        await connected(tester);
+
+        await malformed(tester, 'm-relue-x');
+
+        expect(rides.loaded, contains(demoRideId));
+        expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+        expect(find.text(fr.rideStatusToPassenger), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('mal formé deux fois, course relue `ACCEPTEE` : ouverte une seule fois', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      await connected(tester);
+      await malformed(tester, 'm-relue-2');
+      expect(find.byType(RideScreen), findsOneWidget);
+      await container.read(offerControllerProvider.notifier).acknowledge();
+      await settle(tester);
+
+      await malformed(tester, 'm-relue-3');
+
+      expect(find.byType(RideScreen), findsNothing);
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+    });
+
+    testWidgets('mal formé, réponse arrivée après la fin de session : écartée', (tester) async {
+      final Completer<void> gate = Completer<void>();
+      rides.loadGate = gate;
+      final ProviderContainer container = await pumpAvailable(tester);
+      await connected(tester);
+      await malformed(tester, 'm-relue-4');
+      expect(rides.loaded, contains(demoRideId));
+
+      container.invalidate(offerControllerProvider);
+      await settle(tester);
+      gate.complete();
+      await settle(tester);
+
+      expect(container.read(offerControllerProvider).rideId, isNull);
+      expect(find.byType(RideScreen), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('proposition affichée : l\'écran n\'est pas écrasé', (tester) async {
+      offers.current = CurrentOffer(offer: DispatchOffer.tryParse(pendingOffer())!);
+      await pumpAvailable(tester);
+      await connected(tester);
+      expect(find.text(fr.offerTitle), findsOneWidget);
+
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-4');
+
+      expect(find.text(fr.offerTitle), findsOneWidget);
+      expect(button(fr.offerAccept), findsOneWidget);
+      expect(find.text(fr.rideStatusToPassenger), findsNothing);
+    });
+
+    testWidgets('course déjà ouverte : aucun second écran pour la même course', (tester) async {
+      await pumpAvailable(tester);
+      await connected(tester);
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-5');
+      final int screens = find.text(fr.rideStatusToPassenger).evaluate().length;
+      expect(screens, greaterThan(0));
+
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(revision: 6), 'm-attrib-6');
+
+      expect(find.text(fr.rideStatusToPassenger).evaluate().length, screens);
+      expect(find.byType(RideScreen), findsOneWidget);
+    });
+
+    testWidgets('fin de session ou changement de compte : la course attribuée ne survit pas', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      await connected(tester);
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-7');
+      expect(container.read(offerControllerProvider).rideId, demoRideId);
+
+      container.invalidate(offerControllerProvider);
+      await settle(tester);
+
+      expect(container.read(offerControllerProvider).rideId, isNull);
+    });
+  });
 }
+
+const Object _absent = Object();

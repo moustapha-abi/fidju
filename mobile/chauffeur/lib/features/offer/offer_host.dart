@@ -30,6 +30,8 @@ const Duration offerNoticeDuration = Duration(seconds: 8);
 ///   `/user/queue/dispatch/offers` tant qu'il est affiché (service ouvert) et s'en désabonne
 ///   à sa fermeture ; `DISPATCH_OFFER` et `DISPATCH_OFFER_CLOSED` passent par les mêmes
 ///   règles que le rattrapage ([OfferController.onLiveOffer], [OfferController.onLiveClosed]) ;
+///   `RIDE_ASSIGNED` (course attribuée par l'opérateur, déjà acceptée) ouvre la course à
+///   « Vers le passager » ([OfferController.onLiveAssigned]) ;
 ///   à chaque `CONNECTED`, le rattrapage REST est relancé (contrat, section 5) ; le retour
 ///   du réseau relance aussi une reconnexion en attente ;
 /// - à l'affichage de Disponible, à la reprise de l'app au premier plan et au retour du
@@ -97,6 +99,13 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
         _controller.onLiveOffer(offer, sentAt: sentAt);
       case OfferLiveClosed(:final String offerId, :final String status):
         _controller.onLiveClosed(offerId, status);
+      case OfferLiveAssigned(:final String rideId, :final int revision):
+        _controller.onLiveAssigned(rideId, revision);
+      case OfferLiveAssignmentUnreadable(:final String rideId):
+        // Contenu non gardé : rattrapage REST, puis relecture de la course par `getRide`
+        // (le rattrapage ne rend jamais une course déjà acceptée).
+        unawaited(_controller.catchUp());
+        unawaited(_controller.recoverAssignment(rideId));
     }
   }
 

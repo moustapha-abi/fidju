@@ -61,8 +61,29 @@ final class OfferLiveClosed extends OfferLiveEvent {
   final String status;
 }
 
-/// Lit une enveloppe de la file. `null` pour un type inconnu (ignoré, section 2), pour
-/// `RIDE_ASSIGNED` (partie suivante) et pour un contenu qui n'a pas la forme du contrat.
+/// `RIDE_ASSIGNED` valide : course attribuée à la main par l'opérateur, déjà `ACCEPTEE`.
+/// Seuls l'identifiant et la révision sont gardés : la course se lit par REST à l'ouverture
+/// de l'écran « Vers le passager ».
+final class OfferLiveAssigned extends OfferLiveEvent {
+  const OfferLiveAssigned(this.rideId, this.revision);
+
+  final String rideId;
+
+  /// Révision de `data.ride` (règle de fusion de la section 2 du contrat).
+  final int revision;
+}
+
+/// `RIDE_ASSIGNED` mal formé (sans `data.ride`, statut autre qu'`ACCEPTEE`, révision
+/// illisible) mais avec un `rideId` : rien du contenu n'est gardé, la course se relit par
+/// le rattrapage REST.
+final class OfferLiveAssignmentUnreadable extends OfferLiveEvent {
+  const OfferLiveAssignmentUnreadable(this.rideId);
+
+  final String rideId;
+}
+
+/// Lit une enveloppe de la file. `null` pour un type inconnu (ignoré, section 2) et pour un
+/// contenu qui n'a pas la forme du contrat (un `RIDE_ASSIGNED` sans `rideId` chaîne compris).
 OfferLiveEvent? offerLiveEventOf(StompEnvelope envelope) {
   final Object? data = envelope.data;
   if (data is! Map<String, Object?>) return null;
@@ -75,6 +96,20 @@ OfferLiveEvent? offerLiveEventOf(StompEnvelope envelope) {
       final Object? status = data['status'];
       if (offerId is! String || offerId.isEmpty || status is! String) return null;
       return OfferLiveClosed(offerId, status);
+    case 'RIDE_ASSIGNED':
+      final Object? rideId = data['rideId'];
+      if (rideId is! String || rideId.isEmpty) return null;
+      final Object? revision = data['revision'];
+      final Object? ride = data['ride'];
+      if (revision is! int || ride is! Map<String, Object?>) {
+        return OfferLiveAssignmentUnreadable(rideId);
+      }
+      final Object? rideStatus = ride['status'];
+      final Object? id = ride['id'];
+      if (rideStatus != 'ACCEPTEE' || id != rideId || ride['revision'] != revision) {
+        return OfferLiveAssignmentUnreadable(rideId);
+      }
+      return OfferLiveAssigned(rideId, revision);
   }
   return null;
 }
