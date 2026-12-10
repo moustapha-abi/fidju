@@ -408,6 +408,37 @@ export class ClientApi {
     return this.parcourirPages<{ ride: Course }>('/api/v1/payments/unpaid-rides', { shiftId });
   }
 
+  // --- Suivi des positions (L1-TRK-01) ---
+
+  /** `submitPositions` (chauffeur, sous l'identité de sa tablette) : `shiftId` est obligatoire avec le rôle `DRIVER`. */
+  envoyerPositions(
+    shiftId: string | undefined,
+    points: PointPosition[],
+    cle?: string,
+  ): Promise<ReponseApi<ResultatLot>> {
+    return this.post<ResultatLot>('/api/v1/tracking/positions', { ...(shiftId ? { shiftId } : {}), points }, cle);
+  }
+
+  /** `listLatestVehiclePositions` : une page (100 au plus), la flotte de test est petite. */
+  lireFlotte(): Promise<ReponseApi<{ items: EtatVehicule[]; nextCursor: string | null }>> {
+    return this.get('/api/v1/tracking/vehicles/positions/latest', { limit: 100 });
+  }
+
+  /** `getLatestVehiclePosition` */
+  lireEtatVehicule(vehicleId: string): Promise<ReponseApi<EtatVehicule>> {
+    return this.get<EtatVehicule>(`/api/v1/tracking/vehicles/${vehicleId}/positions/latest`);
+  }
+
+  /** `getTrackingSettings` : `404 TRACKING_SETTINGS_NOT_SET` tant que rien n'a été saisi. */
+  lireParametresSuivi(): Promise<ReponseApi<ParametresSuivi>> {
+    return this.get<ParametresSuivi>('/api/v1/admin/tracking/settings');
+  }
+
+  /** `updateTrackingSettings` (administrateur) : les cinq valeurs ensemble. */
+  modifierParametresSuivi(corps: ParametresSuivi, cle?: string): Promise<ReponseApi<ParametresSuivi>> {
+    return this.put<ParametresSuivi>('/api/v1/admin/tracking/settings', corps, cle);
+  }
+
   /** Parcourt une liste paginée par curseur (`items`, `nextCursor`). */
   async parcourirPages<T>(chemin: string, requete: Record<string, string | number> = {}): Promise<T[]> {
     const resultat: T[] = [];
@@ -499,6 +530,8 @@ export interface Service {
   vehicle: { id: string };
   status: string;
   startOdometerKm: number;
+  startedAt?: string;
+  endedAt?: string | null;
 }
 
 /** Extrait du schéma `Payment`. */
@@ -552,6 +585,50 @@ export interface EncaissementRemise {
   amountXof: number;
   discrepancyXof: number;
   discrepancyReason: string | null;
+}
+
+/** Extrait du schéma `PositionPoint`. */
+export interface PointPosition {
+  recordedAt: string;
+  point: Point;
+  speedMetersPerSecond?: number | null;
+  headingDegrees?: number | null;
+  accuracyMeters?: number | null;
+  source?: string;
+}
+
+/** Schéma `PositionBatchResult`. */
+export interface ResultatLot {
+  acceptedCount: number;
+  offDutyCount: number;
+  duplicateCount: number;
+  rejected: Array<{ index: number; reason: string }>;
+  reportingIntervals?: { idleSeconds: number; onRideSeconds: number; offDutySeconds: number } | null;
+  operatingHours?: unknown;
+}
+
+/** Schéma `TrackingSettings` : les cinq valeurs sont toujours envoyées ensemble. */
+export interface ParametresSuivi {
+  reportingIntervals: { idleSeconds: number; onRideSeconds: number; offDutySeconds: number };
+  operatingHours: {
+    timeZone: 'Africa/Dakar';
+    slots: Array<{ daysOfWeek: string[]; opensAt: string; closesAt: string }>;
+  };
+  offDutyMovementThresholdMeters: number;
+  silentTabletThresholdSeconds: number;
+  maxBatchSize: number;
+}
+
+/** Extrait du schéma `VehicleLiveStatus`. */
+export interface EtatVehicule {
+  vehicle: { id: string; plateNumber: string; fleetNumber?: string | null };
+  driver?: { id: string; firstName: string; lastName?: string | null } | null;
+  shiftId?: string | null;
+  availability: 'OFF_DUTY' | 'AVAILABLE' | 'ON_RIDE';
+  currentRideId?: string | null;
+  lastPosition?: PointPosition | null;
+  receivedAt?: string | null;
+  silent: boolean;
 }
 
 /** Corps de `createOperatorRide` (schéma `OperatorRideCreate`). */

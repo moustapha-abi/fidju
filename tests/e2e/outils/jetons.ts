@@ -1,7 +1,12 @@
 import { lireConfig, type Config } from './config';
 
 /** Comptes de test de la pile de développement (`infra/README.md`, « Comptes de test »). */
-export type CompteTest = 'operateur-test' | 'support-test' | 'admin-test' | 'gestionnaire-test';
+export type CompteTest =
+  | 'operateur-test'
+  | 'support-test'
+  | 'admin-test'
+  | 'gestionnaire-test'
+  | 'passager-test';
 
 interface JetonEnCache {
   accessToken: string;

@@ -9,6 +9,7 @@ import {
 } from './api';
 import {
   clientApiChauffeur,
+  jetonChauffeur,
   preparerChauffeurUneFois,
   type IdentiteChauffeur,
   type PreparationChauffeur,
@@ -47,6 +48,8 @@ export interface Scene {
   creerCourse: (options?: { note?: string }) => Promise<CourseDeTest>;
   /** Ouvre une session STOMP pour le compte donné ; elle est fermée et ses trames jointes (TRAMES) en fin de test. */
   ouvrirStomp: (compte: CompteTest) => Promise<SessionStomp>;
+  /** Session STOMP au nom du chauffeur de test (jeton du client de sa tablette) ; fermée et jointe aux TRAMES en fin de test. */
+  ouvrirStompChauffeur: () => Promise<SessionStomp>;
   /**
    * Prépare le chauffeur de test (préalable P2, `outils/chauffeur.ts`, une fois par processus), retrouve un éventuel
    * service resté ouvert, le ferme, puis ouvre un service neuf sur le véhicule de sa tablette. Le service est fermé en
@@ -89,7 +92,7 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
     const config = lireConfig();
     const operateur = new ClientApi('operateur-test', config);
     const courses = new Set<string>();
-    const sessions: Array<{ compte: CompteTest; session: SessionStomp }> = [];
+    const sessions: Array<{ compte: CompteTest | 'chauffeur'; session: SessionStomp }> = [];
     let chauffeurEnService: SceneChauffeur | undefined;
     let preparation: PreparationChauffeur | undefined;
     let horsService: ClientApi | undefined;
@@ -173,6 +176,13 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         const jeton = await jetonDe(compte, config);
         const session = await SessionStomp.ouvrir(jeton, { wsUrl: config.wsUrl });
         sessions.push({ compte, session });
+        return session;
+      },
+      ouvrirStompChauffeur: async () => {
+        preparation = await preparerChauffeurUneFois(config);
+        const jeton = await jetonChauffeur(preparation.identite, config);
+        const session = await SessionStomp.ouvrir(jeton, { wsUrl: config.wsUrl });
+        sessions.push({ compte: 'chauffeur', session });
         return session;
       },
     };
