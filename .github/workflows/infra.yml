@@ -10,17 +10,24 @@ on:
       - 'infra/**'
       - '.github/workflows/infra.yml'
       - '.github/workflows/recette.yml'
+  # Remplissage du cache de l'extrait OSM sur la branche par défaut, lisible par toutes les
+  # pull requests (un cache écrit depuis une pull request ne l'est pas par les autres). Chaque
+  # lundi, et à la demande (Actions > Infra > Run workflow) quand Geofabrik était injoignable.
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: infra-${{ github.event.pull_request.number }}
+  group: infra-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   pile-dev:
     name: Pile de développement
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -51,6 +58,8 @@ jobs:
                 and .fullScopeAllowed == false))' keycloak/realm-fidju.json >/dev/null
           test -f recette/keycloak/themes/fidju/login/theme.properties
           node --check scripts/verifier-connexion-navigateur.mjs
+          # Contrôle d'intégrité de l'extrait OSM mis en cache (issue #593).
+          scripts/tester-cache-osm.sh
 
       - name: Valider la configuration docker compose
         run: |
@@ -65,15 +74,58 @@ jobs:
 
       - name: Préparer le cache de l'extrait OSM
         run: |
-          echo "FIDJU_OSRM_DATA=${RUNNER_TEMP}/osrm-data" >> "$GITHUB_ENV"
-          echo "OSM_EXTRACT_WEEK=$(date -u +%G-%V)" >> "$GITHUB_ENV"
+          {
+            echo "FIDJU_OSRM_DATA=${RUNNER_TEMP}/osrm-data"
+            echo "OSM_EXTRACT_WEEK=$(date -u +%G-%V)"
+            # Adresse de l'extrait : celle que lit osrm-download (infra/.env.example).
+            echo "OSM_EXTRACT_URL=$(sed -n 's/^FIDJU_OSRM_EXTRACT_URL=//p' .env.example)"
+          } >> "$GITHUB_ENV"
           mkdir -p "${RUNNER_TEMP}/osrm-data/extract"
 
-      # L'extrait Geofabrik est gardé une semaine entre deux exécutions, pour ne pas le
-      # retélécharger à chaque pull request. Les données de routage, elles, sont recalculées :
-      # la préparation fait partie de ce qui est vérifié.
+      # L'extrait Geofabrik est gardé entre les exécutions pour que la CI ne dépende pas de
+      # Geofabrik à chaque pull request. Clé de la semaine d'abord ; à défaut, l'extrait d'une
+      # semaine précédente (restore-keys) : un extrait un peu ancien suffit à vérifier la pile.
+      # Le cache de la semaine est rempli le lundi par le job « Cache de l'extrait OSM ».
+      # Les données de routage, elles, sont recalculées : la préparation fait partie de ce qui est vérifié.
       - name: Restaurer l'extrait OSM
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/osrm-data/extract
+          key: osm-extract-senegal-${{ env.OSM_EXTRACT_WEEK }}
+          restore-keys: |
+            osm-extract-senegal-
+
+      # Un extrait de cache n'est jamais cru sur parole : adresse d'origine, somme SHA-256 scellée
+      # au téléchargement, en-tête OSM PBF. S'il est refusé, le dossier est vidé et l'extrait retéléchargé.
+      - name: Contrôler l'extrait en cache
+        id: controle-osm
+        run: |
+          if scripts/cache-osm.sh verifier "$FIDJU_OSRM_DATA/extract" "$OSM_EXTRACT_URL"; then
+            echo "sain=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sain=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Téléchargement par le service osrm-download, donc par infra/osrm/download.sh (somme MD5 de
+      # Geofabrik vérifiée). Trois tentatives espacées, en plus des six de curl.
+      - name: Télécharger l'extrait OSM (cache absent ou refusé)
+        if: steps.controle-osm.outputs.sain != 'true'
+        timeout-minutes: 15
+        run: |
+          for essai in 1 2 3; do
+            if docker compose run --rm --no-deps osrm-download; then
+              scripts/cache-osm.sh sceller "$FIDJU_OSRM_DATA/extract"
+              exit 0
+            fi
+            echo "::warning::Téléchargement de l'extrait OSM échoué (essai $essai sur 3)."
+            [ "$essai" -lt 3 ] && sleep 60
+          done
+          echo "::error::Extrait OSM introuvable : Geofabrik injoignable et aucun cache sain. Relancer le job, ou lancer « Infra » à la main (workflow_dispatch) pour remplir le cache."
+          exit 1
+
+      - name: Garder l'extrait OSM en cache
+        if: steps.controle-osm.outputs.sain != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/osrm-data/extract
           key: osm-extract-senegal-${{ env.OSM_EXTRACT_WEEK }}
@@ -103,12 +155,79 @@ jobs:
         if: always()
         run: docker compose down -v --remove-orphans
 
+  # Remplit le cache de l'extrait OSM de la semaine sur la branche par défaut (lundi, ou à la demande).
+  # Même téléchargement et mêmes contrôles que le job « Pile de développement ». Limite : ce
+  # remplissage dépend de Geofabrik. S'il échoue, les pull requests se servent du cache d'une
+  # semaine précédente tant qu'il existe (GitHub supprime un cache non utilisé depuis 7 jours) ;
+  # relancer le job à la main quand Geofabrik répond de nouveau.
+  cache-osm:
+    name: Cache de l'extrait OSM
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: infra
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Préparer
+        run: |
+          {
+            echo "FIDJU_OSRM_DATA=${RUNNER_TEMP}/osrm-data"
+            echo "OSM_EXTRACT_WEEK=$(date -u +%G-%V)"
+            echo "OSM_EXTRACT_URL=$(sed -n 's/^FIDJU_OSRM_EXTRACT_URL=//p' .env.example)"
+          } >> "$GITHUB_ENV"
+          mkdir -p "${RUNNER_TEMP}/osrm-data/extract"
+
+      - name: Restaurer l'extrait de la semaine
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/osrm-data/extract
+          key: osm-extract-senegal-${{ env.OSM_EXTRACT_WEEK }}
+
+      - name: Contrôler l'extrait en cache
+        id: controle-osm
+        run: |
+          if scripts/cache-osm.sh verifier "$FIDJU_OSRM_DATA/extract" "$OSM_EXTRACT_URL"; then
+            echo "sain=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sain=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Télécharger l'extrait OSM
+        if: steps.controle-osm.outputs.sain != 'true'
+        timeout-minutes: 15
+        run: |
+          for essai in 1 2 3; do
+            if docker compose run --rm --no-deps osrm-download; then
+              scripts/cache-osm.sh sceller "$FIDJU_OSRM_DATA/extract"
+              exit 0
+            fi
+            echo "::warning::Téléchargement de l'extrait OSM échoué (essai $essai sur 3)."
+            [ "$essai" -lt 3 ] && sleep 60
+          done
+          echo "::error::Geofabrik injoignable : cache de la semaine non rempli."
+          exit 1
+
+      - name: Garder l'extrait OSM en cache
+        if: steps.controle-osm.outputs.sain != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/osrm-data/extract
+          key: osm-extract-senegal-${{ env.OSM_EXTRACT_WEEK }}
+
   # Sauvegarde et restauration à un instant donné par pgBackRest (L1-OPS-01) sur la pile de
   # développement, avec des données fictives : sauvegarde complète et incrémentale, WAL, restauration
   # à un instant visé dans un conteneur jetable (infra/scripts/tester-restauration-pgbackrest.sh).
   # Seul PostgreSQL démarre.
   sauvegarde-pgbackrest:
     name: Sauvegarde et restauration pgBackRest
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -156,6 +275,7 @@ jobs:
   # OSRM n'est pas démarré ici : sa préparation est déjà vérifiée par le job de développement.
   pile-recette:
     name: Pile de recette
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Lecture de l'image du fond de carte déjà publiée sur GHCR (image-carte.sh).
