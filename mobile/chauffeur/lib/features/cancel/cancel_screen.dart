@@ -263,6 +263,11 @@ class _CancelScreenState extends ConsumerState<CancelScreen> {
   /// Raison écrite sous le champ : sans réseau, puis le dernier échec, puis motif vide ou prêt.
   _Reason _reasonLine(AppLocalizations l10n, CancelState state) {
     if (state.blockedByNetwork) {
+      // Motif verrouillé : une demande est partie sans réponse. Une coupure n'y prouve
+      // pas que le cœur n'a rien reçu : jamais « le passager n'est pas prévenu ».
+      if (state.reasonLocked) {
+        return _Reason(Icons.wifi_off_outlined, l10n.cancelOfflineUncertain);
+      }
       return _Reason(Icons.wifi_off_outlined, l10n.cancelOfflineReason);
     }
     final CancelFailure? failure = state.failure;

@@ -59,15 +59,16 @@ final class CancelRefused extends CancelResult {
   final String? traceId;
 }
 
-/// La demande n'a pas abouti et peut être renvoyée avec la MÊME clé : coupure ([offline],
-/// le cœur n'a pas été joint) ou panne passagère. Rien n'est gardé sur le téléphone.
+/// La demande n'a pas abouti et peut être renvoyée avec la MÊME clé : coupure ([offline])
+/// ou panne passagère. Rien n'est gardé sur le téléphone. Une coupure pendant l'envoi ne
+/// prouve pas que le cœur n'a rien reçu : l'écran le dit « pas confirmée ».
 ///
 /// ATTENTION : le cœur a pu enregistrer l'annulation sans que la réponse arrive (délai
 /// dépassé, 5xx) : le rejeu avec la même clé le dira.
 final class CancelRetry extends CancelResult {
   const CancelRetry({required this.offline, this.failure, this.traceId});
 
-  /// Vrai si le cœur n'a pas été joint (pas de réseau).
+  /// Vrai si la connexion a manqué (pas de réseau, ou coupure pendant l'envoi).
   final bool offline;
 
   /// Cause à écrire quand le cœur a répondu ; `null` sans réseau.

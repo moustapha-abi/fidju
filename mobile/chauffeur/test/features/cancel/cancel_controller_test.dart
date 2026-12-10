@@ -309,6 +309,7 @@ void main() {
       expect(state().phase, CancelPhase.editing);
       expect(state().online, isFalse);
       expect(state().failure, isNull, reason: 'le texte « pas de réseau » suffit');
+      expect(state().reasonLocked, isTrue, reason: 'issue incertaine : le cœur a pu recevoir');
       expect(state().canConfirm, isFalse);
 
       network.changes.add(true);

@@ -1941,6 +1941,10 @@
   "@cancelRefusedNext": {
     "description": "Consigne sous le refus : l’app relit la course."
   },
+  "cancelOfflineUncertain": "Pas de réseau : l’annulation n’est pas confirmée. Au retour du réseau, touchez de nouveau « Confirmer l’annulation » pour la renvoyer.",
+  "@cancelOfflineUncertain": {
+    "description": "Connexion perdue pendant l’envoi de l’annulation : le cœur a pu l’enregistrer, l’écran n’affirme ni l’envoi ni le non-envoi ; même clé d’idempotence au renvoi. Texte à relire par le design (absent du prototype)."
+  },
   "cancelFailureBusy": "L’annulation n’est pas confirmée. Touchez de nouveau « Confirmer l’annulation » pour la renvoyer.",
   "@cancelFailureBusy": {
     "description": "Issue incertaine (panne passagère du cœur 5xx, 429, ou délai dépassé sans réponse) : même clé d’idempotence au renvoi. Texte à relire par le design (absent du prototype)."

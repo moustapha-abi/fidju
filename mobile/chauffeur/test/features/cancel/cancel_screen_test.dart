@@ -272,6 +272,18 @@ void main() {
       expect(gateway.calls[1].key, gateway.calls[0].key);
       expect(find.byType(CancelScreen), findsNothing);
     });
+
+    testWidgets('coupure pendant l\'envoi : « pas confirmée », jamais « le passager n\'est pas prévenu »', (tester) async {
+      gateway.results.add(const CancelRetry(offline: true));
+      await pumpCancel(tester, gateway);
+      await type(tester, demoReason);
+
+      await tester.tap(button(fr.cancelConfirm));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.cancelOfflineUncertain), findsOneWidget);
+      expect(find.text(fr.cancelOfflineReason), findsNothing);
+    });
   });
 
   group('« Revenir à la course »', () {
