@@ -121,7 +121,9 @@ class PlanningTile extends StatelessWidget {
         ),
         child: Row(
           children: <Widget>[
+            // Heures 3/5 de la largeur au plus, tricycle 2/5 : aucun débordement en grand texte.
             Expanded(
+              flex: 3,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
@@ -150,11 +152,14 @@ class PlanningTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: FidjuSpacing.md),
-            // Le tricycle prend la place qu'il lui faut, à droite ; les heures gardent le reste.
-            Text(
-              planningVehicle(l10n, shift.vehicle),
-              textAlign: TextAlign.end,
-              style: text.bodyLarge!.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
+            // Le tricycle à droite, à sa largeur dans la limite de 2/5 ; il passe à la ligne en grand texte.
+            Flexible(
+              flex: 2,
+              child: Text(
+                planningVehicle(l10n, shift.vehicle),
+                textAlign: TextAlign.end,
+                style: text.bodyLarge!.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
             ),
           ],
         ),

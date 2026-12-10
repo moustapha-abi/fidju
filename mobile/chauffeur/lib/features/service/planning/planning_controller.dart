@@ -19,8 +19,13 @@ import 'planning_state.dart';
 class PlanningController extends Notifier<PlanningState> {
   StreamSubscription<bool>? _online;
 
+  /// Jeton de la construction en cours : le contrôleur peut être reconstruit (fin de
+  /// session) pendant une lecture ; une réponse lancée sous un autre jeton est écartée.
+  Object _build = Object();
+
   @override
   PlanningState build() {
+    _build = Object();
     ref.watch(planningGatewayProvider);
     ref.onDispose(() => unawaited(_online?.cancel()));
     _watchNetwork();
@@ -58,13 +63,16 @@ class PlanningController extends Notifier<PlanningState> {
   }
 
   Future<void> _load() async {
+    final Object build = _build;
+    // Réponse d'une construction précédente (session terminée entre-temps) : écartée.
+    bool current() => ref.mounted && identical(build, _build);
     try {
       final List<PlannedShift> shifts = await _gateway.load();
-      if (!ref.mounted) return;
+      if (!current()) return;
       state = PlanningState(shifts: shifts, receivedAt: ref.read(serviceClockProvider)());
     } on Object {
       // Coupure, refus du cœur ou réponse illisible : on garde la dernière version.
-      if (!ref.mounted) return;
+      if (!current()) return;
       state = state.copyWith(loading: false, failed: true);
     }
   }

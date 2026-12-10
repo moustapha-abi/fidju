@@ -16,7 +16,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
-import '../offer/offer_fakes.dart' show FakeNetwork;
 import '../service/service_fakes.dart';
 
 /// Valeurs fictives : aucune configuration de production.
@@ -209,6 +208,5 @@ class AuthHarness {
     shiftGatewayProvider.overrideWithValue(shiftGateway ?? FakeShiftGateway()),
     closeGatewayProvider.overrideWithValue(FakeCloseGateway()),
     planningGatewayProvider.overrideWithValue(FakePlanningGateway()),
-    networkStatusProvider.overrideWithValue(FakeNetwork()),
   ];
 }
