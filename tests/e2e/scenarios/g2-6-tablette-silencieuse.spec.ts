@@ -110,6 +110,7 @@ test.describe('Critère 6 — tablette silencieuse', () => {
         expect(alerte.shiftId).toBe(service.id);
         expect(alerte.rideId ?? null).toBeNull();
         expect(alerte.raisedBy ?? null).toBeNull();
+        expect(alerte.passenger ?? null, 'passenger est réservé aux alertes SAFETY').toBeNull();
         expect(alerte.acknowledgedAt ?? null).toBeNull();
         expect(alerte.acknowledgedBy ?? null).toBeNull();
         expect(alerte.resolvedAt ?? null).toBeNull();
@@ -144,6 +145,7 @@ test.describe('Critère 6 — tablette silencieuse', () => {
           expect(lue.corps.id, compte).toBe(alerteOuverte.id);
           expect(lue.corps.type, compte).toBe('TABLET_SILENT');
           expect(lue.corps.status, compte).toBe('OPEN');
+          expect(lue.corps.passenger ?? null, `${compte} : passenger`).toBeNull();
           expect(lue.corps.shiftId, compte).toBe(service.id);
           expect(memeInstant(lue.corps.positionRecordedAt as string, dernier.recordedAt), compte).toBe(true);
 
@@ -190,6 +192,7 @@ test.describe('Critère 6 — tablette silencieuse', () => {
           const trame = await attendreMiseAJour(session, alerteOuverte.id, 'RESOLVED');
           const fermee = alerteDeLaTrame(trame) as Alerte;
           expect(fermee.type, compte).toBe('TABLET_SILENT');
+          expect(fermee.passenger ?? null, `${compte} : passenger`).toBeNull();
           expect(fermee.resolvedAt, `${compte} : resolvedAt`).toBeTruthy();
           expect(Date.parse(fermee.resolvedAt as string), compte).toBeGreaterThanOrEqual(Date.parse(fermee.createdAt));
         }
@@ -263,7 +266,14 @@ test.describe('Critère 6 — tablette silencieuse', () => {
         expect(relue.corps.resolvedAt ?? null).toBeNull();
       });
 
-      await test.step('G2-6.3 : le support et le chauffeur ne peuvent pas accuser l’alerte (403), elle reste OPEN', async () => {
+      await test.step('G2-6.3 : le chauffeur et le passager ne lisent pas l’alerte (403) ; le support, le chauffeur et le passager ne peuvent pas l’accuser (403) ; elle reste OPEN', async () => {
+        const lueChauffeur = await api.lireAlerte(alerte.id);
+        expect(lueChauffeur.statut, JSON.stringify(lueChauffeur.corps)).toBe(403);
+        const passager = scene.client('passager-test');
+        const luePassager = await passager.lireAlerte(alerte.id);
+        expect(luePassager.statut, JSON.stringify(luePassager.corps)).toBe(403);
+        const accusePassager = await passager.accuserAlerte(alerte.id);
+        expect(accusePassager.statut, JSON.stringify(accusePassager.corps)).toBe(403);
         const support = await scene.client('support-test').accuserAlerte(alerte.id, 'Essai du support');
         expect(support.statut, JSON.stringify(support.corps)).toBe(403);
         const chauffeur = await api.accuserAlerte(alerte.id);

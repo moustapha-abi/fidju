@@ -73,15 +73,23 @@ test.describe('fixerDelaiDeTabletteSilencieuse', () => {
   let serveur: Server;
   let ecritures: ParametresSuivi[];
   let enBase: ParametresSuivi | undefined;
+  let echecsDePut: number;
 
   test.beforeEach(async () => {
     ecritures = [];
+    echecsDePut = 0;
     enBase = { ...PARAMETRES_DE_SUIVI_D_ESSAI, maxBatchSize: 7, silentTabletThresholdSeconds: 900 };
     serveur = createServer((req, res) => {
       let corps = '';
       req.on('data', (morceau: Buffer) => (corps += morceau.toString()));
       req.on('end', () => {
         res.setHeader('content-type', 'application/json');
+        if (req.method === 'PUT' && echecsDePut > 0) {
+          echecsDePut -= 1;
+          res.statusCode = 500;
+          res.end('{}');
+          return;
+        }
         if (req.method === 'PUT') {
           enBase = JSON.parse(corps) as ParametresSuivi;
           ecritures.push(enBase);
@@ -121,6 +129,18 @@ test.describe('fixerDelaiDeTabletteSilencieuse', () => {
     expect(ecritures).toHaveLength(2);
     expect(ecritures[1]).toEqual(reglage.avant);
     expect(enBase?.maxBatchSize).toBe(7);
+  });
+
+  test('une remise en échec n’est pas tenue pour faite : elle est retentée à l’appel suivant', async () => {
+    const { config, admin } = contexte();
+    const reglage = await fixerDelaiDeTabletteSilencieuse(admin, 5, config);
+    echecsDePut = 1;
+    await reglage.restaurer();
+    expect((enBase as ParametresSuivi).silentTabletThresholdSeconds).toBe(5);
+    await reglage.restaurer();
+    expect((enBase as ParametresSuivi).silentTabletThresholdSeconds).toBe(900);
+    await reglage.restaurer();
+    expect(ecritures).toHaveLength(2);
   });
 
   test('paramètres jamais saisis : les valeurs d’essai sont saisies d’abord, puis le délai d’essai', async () => {

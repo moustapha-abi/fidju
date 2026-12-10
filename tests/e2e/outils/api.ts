@@ -660,6 +660,8 @@ export interface Alerte {
   position?: Point | null;
   positionRecordedAt?: string | null;
   raisedBy?: unknown;
+  /** Réservé aux alertes `SAFETY` : nul pour `TABLET_SILENT`. */
+  passenger?: unknown;
   createdAt: string;
   acknowledgedAt?: string | null;
   acknowledgedBy?: { userId?: string | null; role: string } | null;

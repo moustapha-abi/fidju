@@ -104,7 +104,7 @@ export async function attendreAgeDuService(service: Service, ageMs = 1_700): Pro
 export interface ReglageDuDelai {
   /** Paramètres de suivi en vigueur avant l'essai (aucun n'est modifié, sauf le délai). */
   avant: ParametresSuivi;
-  /** Remet le délai d'avant ; sans effet à partir du deuxième appel. Ne lève jamais d'erreur. */
+  /** Remet le délai d'avant ; sans effet après un succès. Un échec est signalé par `console.warn` et retenté à l'appel suivant ; ne lève jamais d'erreur. */
   restaurer: () => Promise<void>;
 }
 
@@ -136,11 +136,18 @@ export async function fixerDelaiDeTabletteSilencieuse(
       if (restaure) {
         return;
       }
-      restaure = true;
+      // Jamais ignoré : un échec est signalé (sans corps de réponse) et retenté à l'appel suivant (le `finally` du test).
+      const retour = avant.silentTabletThresholdSeconds;
       try {
-        await ecrire(avant.silentTabletThresholdSeconds);
-      } catch {
-        // Au mieux : le verdict du scénario prime ; un délai court resté en base est signalé par le rapport.
+        const statut = await ecrire(retour);
+        if (statut === 200) {
+          restaure = true;
+          return;
+        }
+        console.warn(`ATTENTION : délai de tablette silencieuse non remis à ${retour} s (updateTrackingSettings : HTTP ${statut}).`);
+      } catch (erreur) {
+        const motif = erreur instanceof Error ? erreur.message : 'erreur inconnue';
+        console.warn(`ATTENTION : délai de tablette silencieuse non remis à ${retour} s (${motif}).`);
       }
     },
   };
