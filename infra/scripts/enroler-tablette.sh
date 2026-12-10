@@ -99,7 +99,7 @@ umask 077
 cat >"$dossier/secret"
 [ -s "$dossier/secret" ] || { echo "secret du compte de service attendu sur l'entrée standard" >&2; exit 2; }
 client="fidju-tablette-$id_tablette"
-# shellcheck source=infra/scripts/controler-clients-tablette.sh
+# shellcheck source=SCRIPTDIR/controler-clients-tablette.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/controler-clients-tablette.sh"
 
 ok() { printf '  [ok]     %s\n' "$*"; }

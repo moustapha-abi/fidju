@@ -13,7 +13,7 @@
 #      (infra/scripts/controler-clients-tablette.sh), réglages du royaume master.
 # Sert en CI (compte d'amorçage) et sur le serveur, au besoin. Outils : curl, jq, openssl.
 set -uo pipefail
-# shellcheck source=infra/scripts/controler-clients-tablette.sh
+# shellcheck source=SCRIPTDIR/../scripts/controler-clients-tablette.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts" && pwd)/controler-clients-tablette.sh"
 
 base="${1:-}"
