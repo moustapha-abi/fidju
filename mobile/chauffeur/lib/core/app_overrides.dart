@@ -26,18 +26,22 @@ List<Override> chauffeurAppOverrides({
       userScopeListenersProvider.overrideWith((Ref ref) => ref.watch(chauffeurUserScopeListeners)),
       // Le client d'API du socle (file locale, passerelles) joint le jeton de la session.
       outboxApiClientProvider.overrideWith((Ref ref) => ref.watch(apiClientProvider)),
-      tokenRefresherProvider.overrideWith(
-        (Ref ref) => TabletTokenRefresher(
+      tokenRefresherProvider.overrideWith((Ref ref) {
+        final TabletTokenRefresher refresher = TabletTokenRefresher(
           config: ref.watch(driverAuthConfigProvider),
           signer: ref.watch(clientAssertionSignerProvider),
           httpClient: keycloakHttpClient,
-        ),
-      ),
-      sessionEnderProvider.overrideWith(
-        (Ref ref) => TabletSessionEnder(
+        );
+        ref.onDispose(refresher.close);
+        return refresher;
+      }),
+      sessionEnderProvider.overrideWith((Ref ref) {
+        final TabletSessionEnder ender = TabletSessionEnder(
           config: ref.watch(driverAuthConfigProvider),
           signer: ref.watch(clientAssertionSignerProvider),
           httpClient: keycloakHttpClient,
-        ),
-      ),
+        );
+        ref.onDispose(ender.close);
+        return ender;
+      }),
     ];

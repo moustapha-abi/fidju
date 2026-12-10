@@ -44,9 +44,11 @@ extension DriverAuthEndpoints on DriverAuthConfig {
 /// l'assertion signée.
 ///
 /// - refus définitif du serveur d'identité (4xx au format d'erreur OAuth, sauf
-///   408 et 429) : [TokenRefreshRejected], la session prend fin ;
-/// - coupure, 5xx, réponse illisible, assertion impossible à signer : panne
-///   passagère, la session est conservée.
+///   408, 429, `invalid_client` et `unauthorized_client`) : [TokenRefreshRejected],
+///   la session prend fin ;
+/// - coupure, 5xx, redirection, réponse illisible, refus d'authentification du
+///   client (ADR 0040, point 7), assertion impossible à signer : panne passagère,
+///   la session est conservée.
 class TabletTokenRefresher implements TokenRefresher {
   TabletTokenRefresher({
     required this.config,
@@ -60,10 +62,19 @@ class TabletTokenRefresher implements TokenRefresher {
   final Duration timeout;
   final http.Client _http;
 
+  /// Ferme le transport HTTP (appelé à la libération du fournisseur).
+  void close() => _http.close();
+
   @override
   Future<SessionGrant> refresh(String refreshToken) async {
     final Uri endpoint = config.tokenEndpoint;
-    final String assertion = await signer.sign(endpoint: endpoint);
+    final String assertion;
+    try {
+      assertion = await signer.sign(endpoint: endpoint);
+    } on Object {
+      // Contrat de [ClientAssertionSigner] : toute panne de signature est passagère.
+      throw const TokenRefreshUnavailable();
+    }
     final http.Response response = await _postForm(_http, endpoint, <String, String>{
       'grant_type': 'refresh_token',
       'client_id': config.clientId,
@@ -88,12 +99,17 @@ class TabletTokenRefresher implements TokenRefresher {
       throw const TokenRefreshUnavailable();
     }
     final int status = response.statusCode;
+    final Object? error = body is Map<String, Object?> ? body['error'] : null;
+    // ADR 0040, point 7 : un refus lié à l'authentification du client (assertion expirée ou
+    // pas encore valide, horloge qui dérive) est traité comme une erreur réseau, sans fermer
+    // la session. `invalid_grant` et les autres erreurs OAuth 4xx mettent fin à la session.
     if (status >= 400 &&
         status < 500 &&
         status != 408 &&
         status != 429 &&
-        body is Map<String, Object?> &&
-        body['error'] is String) {
+        error is String &&
+        error != 'invalid_client' &&
+        error != 'unauthorized_client') {
       throw const TokenRefreshRejected();
     }
     throw const TokenRefreshUnavailable();
@@ -114,6 +130,9 @@ class TabletSessionEnder implements SessionEnder {
   final ClientAssertionSigner signer;
   final Duration timeout;
   final http.Client _http;
+
+  /// Ferme le transport HTTP (appelé à la libération du fournisseur).
+  void close() => _http.close();
 
   @override
   Future<void> end(String refreshToken) async {

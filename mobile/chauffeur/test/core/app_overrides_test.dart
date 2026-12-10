@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:chauffeur/core/api_providers.dart';
 import 'package:chauffeur/core/app_overrides.dart';
+import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/auth/tablet_token_client.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -91,8 +92,9 @@ void main() {
         clientAssertionSignerProvider.overrideWithValue(signer),
         tokenStoreProvider.overrideWithValue(SecureTokenStore(storage)),
         sessionClockProvider.overrideWithValue(clock.call),
-        // Les écouteurs réels (vue web, service) n'ont pas de plateforme en test.
-        userScopeListenersProvider.overrideWithValue(const <UserScopeListener>[]),
+        // Les écouteurs réels de `chauffeurAppOverrides` restent en place ; seule la vue web
+        // (sans plateforme en test) est remplacée.
+        webSessionCleanerProvider.overrideWithValue(FakeCleaner(CallLog())),
       ],
     );
     addTearDown(c.dispose);
@@ -202,10 +204,35 @@ void main() {
       expect(result.refreshExpiresIn, 1800);
     });
 
-    test('refus 4xx au format OAuth : TokenRefreshRejected', () async {
+    test('invalid_grant et autres erreurs OAuth 4xx : TokenRefreshRejected', () async {
+      for (final http.Response answer in <http.Response>[
+        _json(400, <String, Object?>{'error': 'invalid_grant'}),
+        _json(400, <String, Object?>{'error': 'invalid_request'}),
+        _json(403, <String, Object?>{'error': 'access_denied'}),
+      ]) {
+        await expectLater(
+          refresher((http.Request r) => answer).refresh('r'),
+          throwsA(isA<TokenRefreshRejected>()),
+        );
+      }
+    });
+
+    test('invalid_client et unauthorized_client : panne passagère (ADR 0040, point 7)', () async {
+      for (final http.Response answer in <http.Response>[
+        _json(401, <String, Object?>{'error': 'invalid_client'}),
+        _json(400, <String, Object?>{'error': 'unauthorized_client'}),
+      ]) {
+        await expectLater(
+          refresher((http.Request r) => answer).refresh('r'),
+          throwsA(isA<TokenRefreshUnavailable>()),
+        );
+      }
+    });
+
+    test('redirection 302 non suivie : panne passagère', () async {
       await expectLater(
-        refresher((http.Request r) => _json(401, <String, Object?>{'error': 'invalid_client'})).refresh('r'),
-        throwsA(isA<TokenRefreshRejected>()),
+        refresher((http.Request r) => http.Response('', 302, headers: <String, String>{'location': '/portail'})).refresh('r'),
+        throwsA(isA<TokenRefreshUnavailable>()),
       );
     });
 
@@ -238,7 +265,7 @@ void main() {
 
       await expectLater(
         refresher((http.Request r) => _tokenResponse(access: 'x')).refresh('r'),
-        throwsA(isA<StateError>()),
+        throwsA(isA<TokenRefreshUnavailable>()),
       );
       expect(keycloakRequests, isEmpty);
     });
