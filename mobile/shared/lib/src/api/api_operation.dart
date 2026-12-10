@@ -202,6 +202,14 @@ class ApiOperation {
     path: '/api/v1/rides/{rideId}/payments/wave-qr',
   );
 
+  /// Planning du chauffeur connecté (`DRIVER`, L1-DRV-04) : page de créneaux triée par
+  /// début croissant, sans `from` à partir de l'heure courante. Lecture seule.
+  static const ApiOperation listMyPlannedShifts = ApiOperation(
+    operationId: 'listMyPlannedShifts',
+    method: 'GET',
+    path: '/api/v1/driver/planned-shifts',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -230,6 +238,7 @@ class ApiOperation {
     declineDispatchOffer,
     recordCashPayment,
     declareWaveQrPayment,
+    listMyPlannedShifts,
   ];
 
   @override

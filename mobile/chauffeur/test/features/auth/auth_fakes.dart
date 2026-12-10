@@ -9,12 +9,14 @@ import 'package:chauffeur/features/auth/network_probe.dart';
 import 'package:chauffeur/features/auth/secure_screen.dart';
 import 'package:chauffeur/features/auth/web_session_cleaner.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/planning/planning_gateway.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
+import '../offer/offer_fakes.dart' show FakeNetwork;
 import '../service/service_fakes.dart';
 
 /// Valeurs fictives : aucune configuration de production.
@@ -206,5 +208,7 @@ class AuthHarness {
     // L'écran de service est la route protégée : ni file ni réseau réels.
     shiftGatewayProvider.overrideWithValue(shiftGateway ?? FakeShiftGateway()),
     closeGatewayProvider.overrideWithValue(FakeCloseGateway()),
+    planningGatewayProvider.overrideWithValue(FakePlanningGateway()),
+    networkStatusProvider.overrideWithValue(FakeNetwork()),
   ];
 }

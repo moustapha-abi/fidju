@@ -9,6 +9,7 @@ import '../payment/wave_qr_controller.dart';
 import '../queue/queue_controller.dart';
 import '../ride/ride_controller.dart';
 import 'close_controller.dart';
+import 'planning/planning_controller.dart';
 import 'service_controller.dart';
 
 /// Vide l'état du service (service ouvert, relevé saisi, récapitulatif, course hélée),
@@ -48,7 +49,9 @@ class ServiceScopeListener implements UserScopeListener {
       ..invalidate(waveQrControllerProvider)
       ..invalidate(alertControllerProvider)
       // Vue de la file : état en mémoire seulement, la file persistée reste intacte.
-      ..invalidate(queueControllerProvider);
+      ..invalidate(queueControllerProvider)
+      // Planning gardé en mémoire (dernière version reçue) : le chauffeur suivant ne le voit pas.
+      ..invalidate(planningControllerProvider);
     // `invalidate` ne reconstruit le contrôleur qu'à la lecture suivante : une réponse
     // d'envoi arrivée entre-temps réécrirait l'état purgé (« payé » après la fin de
     // session). Les contrôleurs déjà créés sont donc relus tout de suite, ce qui fait

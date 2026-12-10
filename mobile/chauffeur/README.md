@@ -19,6 +19,15 @@ Dossier `lib/features/service/` : accueil « Hors service », contrôle avant se
 - `shiftGatewayProvider` donne l'accès au cœur ; par défaut il lit `outboxApiClientProvider` et `outboxRepositoryProvider` du socle, que l'app fournit avec la session. Les tests le remplacent par un faux.
 - Captures : `flutter test test/features/service/service_captures_test.dart --dart-define=FIDJU_CAPTURE=true --update-goldens` (ou l'action `captures-tests` de `mobile-outillage.yml`), vers `docs/design/captures/2026-12-05-chauffeur-prise-service/`.
 
+## Planning des services (L1-DRV-04, partie 4, première tranche)
+
+Dossier `lib/features/service/planning/` et `widgets/planning_section.dart` : le planning du chauffeur sur l'accueil « Hors service » (maquette `c_planning`).
+
+- `PlanningGateway` lit `listMyPlannedShifts` (`GET /api/v1/driver/planned-shifts`), sans paramètre : première page, limite par défaut du contrat, à partir de l'heure courante du cœur. Aucun horizon n'est inventé (question ouverte de l'issue #147). Seuls les créneaux `PLANNED` et `STARTED` sont montrés.
+- `PlanningController` garde en mémoire la dernière version reçue et son heure de réception ; une lecture en échec la montre avec « Dernière version reçue le JJ/MM à HH:MM. ». Sans version, l'écran dit que le planning n'a pas pu être lu : jamais « aucun créneau ». Rien n'est écrit sur le téléphone (la base locale chiffrée n'est pas encore là) ; l'état est vidé à la fin de session par `ServiceScopeListener`.
+- Pas de ligne « Repos » (elle suppose un horizon décidé). « Ce n'est pas moi » ouvre la confirmation de fin de session déjà utilisée par « Me déconnecter ».
+- Captures : `flutter test test/features/service/planning_captures_test.dart --dart-define=FIDJU_CAPTURE=true --update-goldens` (ou `captures-tests`), vers `docs/design/captures/2026-12-10-lot1-chauffeur-planning/`.
+
 ## Fermeture du service (L1-DRV-01, partie fermeture)
 
 Depuis « Disponible », « Fermer mon service » ouvre le kilométrage de fin (même pavé et même avertissement au-delà de 300 km que l'ouverture, jamais de refus local), puis envoie `closeShift` par la file locale (`POST /api/v1/driver/shifts/{shiftId}/close`, `Idempotency-Key`, chemin réel passé à `OutboxRepository.enqueue(path:)`).

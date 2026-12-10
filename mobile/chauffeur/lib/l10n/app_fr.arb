@@ -1864,6 +1864,50 @@
   "@waveQrFailureAmountMismatch": {
     "description": "Refus 422 PAYMENT_AMOUNT_MISMATCH."
   },
+  "planningTitle": "Votre planning",
+  "@planningTitle": {
+    "description": "Titre du planning sur l'accueil hors service (L1-DRV-04)."
+  },
+  "planningToday": "Aujourd’hui",
+  "@planningToday": {
+    "description": "Jour d'un créneau du planning : aujourd'hui, au fuseau de Dakar."
+  },
+  "planningTomorrow": "Demain",
+  "@planningTomorrow": {
+    "description": "Jour d'un créneau du planning : demain, au fuseau de Dakar."
+  },
+  "planningLastReceived": "Dernière version reçue le {date} à {time}.",
+  "@planningLastReceived": {
+    "description": "Sous le titre du planning quand la lecture a échoué : date (JJ/MM) et heure (HH:MM) de Dakar de la dernière version reçue.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "planningLoading": "Lecture de votre planning…",
+  "@planningLoading": {
+    "description": "Message pendant la première lecture du planning."
+  },
+  "planningEmpty": "Aucun créneau prévu pour le moment.",
+  "@planningEmpty": {
+    "description": "Lecture réussie du planning sans aucun créneau à venir ou en cours."
+  },
+  "planningUnavailable": "Votre planning n’a pas pu être lu pour le moment. Réessayez, ou demandez-le au gestionnaire de flotte.",
+  "@planningUnavailable": {
+    "description": "Lecture du planning échouée sans aucune version reçue : rien n'est affirmé sur les créneaux."
+  },
+  "planningRefresh": "Actualiser le planning",
+  "@planningRefresh": {
+    "description": "Bouton : relire le planning après un échec de lecture."
+  },
+  "servicePlanningNotMe": "Ce n’est pas moi",
+  "@servicePlanningNotMe": {
+    "description": "Bouton secondaire de l'accueil hors service : le téléphone est sur la session d'un autre chauffeur, fin de session après confirmation."
+  },
   "waveQrFailureNotAllowed": "La course n’est plus terminée : elle a peut-être été annulée ou déjà modifiée. Touchez « Actualiser » pour voir son état.",
   "@waveQrFailureNotAllowed": {
     "description": "Refus 409 PAYMENT_NOT_ALLOWED_IN_STATUS."

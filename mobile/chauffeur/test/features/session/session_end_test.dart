@@ -3,6 +3,7 @@ import 'package:chauffeur/app_router.dart';
 import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/auth/driver_login_screen.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/planning/planning_gateway.dart';
 import 'package:chauffeur/features/service/service_scope_listener.dart';
 import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
@@ -389,6 +390,7 @@ void main() {
               return ApiShiftGateway(transport);
             }),
             closeGatewayProvider.overrideWithValue(FakeCloseGateway()),
+            planningGatewayProvider.overrideWithValue(FakePlanningGateway()),
           ],
         );
         addTearDown(container.dispose);

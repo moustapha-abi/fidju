@@ -23,6 +23,7 @@ import 'service_state.dart';
 import 'shift_models.dart';
 import 'widgets/odometer_input.dart';
 import 'widgets/offline_strip.dart';
+import 'widgets/planning_section.dart';
 import 'widgets/service_button.dart';
 import 'widgets/service_notice.dart';
 import 'widgets/service_scaffold.dart';
@@ -130,7 +131,7 @@ class ServiceScreen extends ConsumerWidget {
           ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload),
         ],
       ),
-      ServicePhase.offDuty => _offDuty(context, state, controller, scaffold),
+      ServicePhase.offDuty => _offDuty(context, ref, state, controller, scaffold),
       ServicePhase.checklist => _checklist(context, state, controller, scaffold),
       ServicePhase.odometer => _odometer(context, state, controller, scaffold),
       ServicePhase.odometerWarning => _warning(context, state, controller, scaffold),
@@ -284,6 +285,7 @@ typedef _ScaffoldBuilder =
 
 Widget _offDuty(
   BuildContext context,
+  WidgetRef ref,
   ServiceState state,
   ServiceController controller,
   _ScaffoldBuilder scaffold,
@@ -319,7 +321,11 @@ Widget _offDuty(
         ),
         const SizedBox(height: FidjuSpacing.lg),
         ReasonLine(text: l10n.serviceOffDutyPosition),
-        const SizedBox(height: FidjuSpacing.md),
+        const SizedBox(height: FidjuSpacing.lg),
+        // Planning du chauffeur (L1-DRV-04) : lu par son propre contrôleur, il n'ajoute
+        // aucun état à l'ouverture du service.
+        const PlanningSection(),
+        const SizedBox(height: FidjuSpacing.lg),
         Text(l10n.serviceOffDutyHint, style: text.bodyLarge),
       ],
     ),
@@ -328,6 +334,13 @@ Widget _offDuty(
       ServiceButton(
         label: l10n.serviceStart,
         onPressed: noVehicle ? null : controller.startOpening,
+      ),
+      // « Ce n'est pas moi » : le téléphone est resté sur la session d'un autre chauffeur ;
+      // même fin de session confirmée que « Me déconnecter » (aucun service n'est ouvert ici).
+      ServiceButton(
+        label: l10n.servicePlanningNotMe,
+        kind: ServiceButtonKind.secondary,
+        onPressed: () => unawaited(_confirmSignOut(context, ref)),
       ),
     ],
   );
