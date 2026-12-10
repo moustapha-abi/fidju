@@ -10,6 +10,7 @@ import '../payment/wave_qr_controller.dart';
 import '../queue/queue_controller.dart';
 import '../ride/ride_controller.dart';
 import 'close_controller.dart';
+import 'day_counters.dart';
 import 'service_controller.dart';
 
 /// Vide l'état du service (service ouvert, relevé saisi, récapitulatif, course hélée),
@@ -40,6 +41,8 @@ class ServiceScopeListener implements UserScopeListener {
     _ref
       ..invalidate(serviceControllerProvider)
       ..invalidate(closeControllerProvider)
+      // Les compteurs du jour du chauffeur d'avant ne sont jamais montrés au suivant.
+      ..invalidate(dayCountersProvider)
       ..invalidate(hailedControllerProvider)
       ..invalidate(offerControllerProvider)
       // La course et sa relecture du paiement Wave s'arrêtent avec la session.
