@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.22.0
+  version: 3.22.1
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -647,17 +647,25 @@ tags:
         reçoit jamais `PAYMENT_TIMEOUT` ;
       - l'encaissement en espèces (`recordCashPayment`) reste permis comme pour toute course
         `TERMINEE` ;
-      - **fermeture du service** (`closeShift`) avec une course Wave sans échéance non réglée :
-        **à décider** (question ouverte 58 du README du contrat). Le contrat ne fixe pas si une
-        telle course a un paiement Wave « en attente » au sens ci-dessus, ni donc si la fermeture
-        est refusée (`409 WAVE_PAYMENT_PENDING`) ; aucune règle n'est fixée d'ici la décision ;
+      - **fermeture du service** (`closeShift`) avec une course Wave sans échéance non réglée
+        (question 58 du README du contrat, tranchée le 10 décembre 2026 par le product owner
+        titulaire, réponse A, issue #583 ; depuis 3.22.1) : sans échéance, pas d'attente. Une telle
+        course n'a pas de paiement Wave « en attente » au sens ci-dessus, quel que soit son dernier
+        paiement mobile : elle ne provoque pas de `409 WAVE_PAYMENT_PENDING` et n'est jamais
+        désignée dans `pendingWaveRides`. La fermeture est permise ; la course non réglée reste
+        `TERMINEE` et figure dans « Courses non payées » (non en retard). Un paiement Wave
+        `PENDING` de cette course suit son cours après la fermeture, comme un paiement Orange Money
+        relancé (voir « Relance en Orange Money » ci-dessus) : la fermeture ne l'annule ni ne le
+        rejette ; s'il réussit, la course passe `PAYEE` (point 3) ; il n'entre jamais dans la
+        remise de caisse du service fermé (ADR 0012), qui ne compte que les espèces réellement
+        encaissées ;
       - **initiation d'un paiement mobile** (`initiateMobileMoneyPayment`) sur une course sans
         échéance : **à décider** (question ouverte 59 du README du contrat) ; aucune règle n'est
         fixée d'ici la décision.
 
       Ces deux cas ne se présentent que pour une course en mode mobile terminée avant la première
-      saisie du délai. Ils sont à trancher par le product owner avant que le cœur serve le refus
-      `409 WAVE_PAYMENT_PENDING` de `closeShift` et `initiateMobileMoneyPayment`.
+      saisie du délai. Le second reste à trancher par le product owner avant que le cœur serve
+      `initiateMobileMoneyPayment`.
   - name: safety
     description: Alerte de sécurité pendant une course (passager ou chauffeur), notation mutuelle et signalement après la course.
   - name: notification
@@ -1952,10 +1960,15 @@ paths:
 
         **Course Wave sans échéance** (délai d'attente jamais saisi, depuis 3.14.0) : une course
         `TERMINEE` en mode `WAVE` terminée avant la première saisie de
-        `mobilePaymentTimeoutSeconds` n'a pas d'échéance (`mobilePaymentDeadlineAt` à `null`). Le
-        refus ou l'acceptation de la fermeture pour une telle course non réglée est **à décider**
-        (question ouverte 58 du README du contrat) ; aucune règle n'est fixée d'ici la décision.
-        Voir « Délai d'attente jamais saisi » dans la description du tag `payment`.
+        `mobilePaymentTimeoutSeconds` n'a pas d'échéance (`mobilePaymentDeadlineAt` à `null`).
+        Sans échéance, pas d'attente (question 58, tranchée le 10 décembre 2026 par le product
+        owner titulaire, réponse A, issue #583 ; depuis 3.22.1) : une telle course, même avec un
+        dernier paiement Wave `PENDING`, ne provoque pas de `409 WAVE_PAYMENT_PENDING` et n'est pas
+        désignée dans `pendingWaveRides` ; la fermeture est permise. Non réglée, la course reste
+        `TERMINEE` et figure dans « Courses non payées » ; un paiement Wave `PENDING` suit son
+        cours après la fermeture (course `PAYEE` s'il réussit) et n'entre jamais dans la remise de
+        caisse du service fermé. Voir « Délai d'attente jamais saisi » dans la description du tag
+        `payment`.
 
         **Relance en Orange Money** (arbitrage écrit du product owner titulaire du 16 novembre 2026,
         depuis 3.8.1 ; Orange Money relève du lot 2) : un dernier paiement mobile Orange Money
@@ -6219,8 +6232,10 @@ components:
           format: date-time
           description: |
             Échéance du délai d'attente du paiement mobile (`Ride.mobilePaymentDeadlineAt`), en UTC.
-            `null` pour une course sans échéance : le refus de la fermeture pour une telle course
-            reste à décider (question ouverte 58 du README du contrat) ; ce champ ne tranche rien.
+            Une course sans échéance n'est jamais désignée (question 58, réponse A, depuis 3.22.1) :
+            le champ est donc toujours renseigné en pratique. Le type reste nullable, sans
+            changement du schéma publié en 3.22.0 (un changement de type est une rupture, règle 2 du
+            README du contrat).
     ErrorCode:
       type: string
       description: |
