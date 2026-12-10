@@ -32,22 +32,46 @@ import 'widgets/cash_parts.dart';
 /// motif d'écart (le trop-perçu est une question ouverte, ADR 0023), l'attente du
 /// paiement Wave (L1-PAY-02), les compteurs du jour et le reçu.
 class CashPaymentScreen extends ConsumerStatefulWidget {
-  const CashPaymentScreen({super.key, required this.ride, required this.onAvailable});
+  const CashPaymentScreen({
+    super.key,
+    required this.ride,
+    required this.onAvailable,
+    this.followPayment = false,
+  });
 
   final DriverRide ride;
 
   /// « Je suis disponible » : l'appelant revient à l'état Disponible.
   final VoidCallback onAvailable;
 
+  /// Vrai quand aucun écran de la course ne suit le paiement Wave (ouverture depuis le
+  /// refus de fermeture) : l'écran relit lui-même la course, à la cadence de l'attente
+  /// Wave, tant qu'il est ouvert.
+  final bool followPayment;
+
   @override
   ConsumerState<CashPaymentScreen> createState() => _CashPaymentScreenState();
 }
 
 class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
+  Timer? _follow;
+
   @override
   void initState() {
     super.initState();
     _open();
+    if (widget.followPayment) {
+      _follow = Timer.periodic(
+        ref.read(waveRefreshIntervalProvider),
+        (Timer _) => unawaited(ref.read(cashControllerProvider.notifier).followPayment()),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _follow?.cancel();
+    super.dispose();
   }
 
   @override

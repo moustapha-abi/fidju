@@ -295,7 +295,11 @@ class CloseController extends Notifier<CloseState> {
         _watchQueued(idempotencyKey);
       case CloseUnknown():
         state = state.copyWith(phase: ClosePhase.uncertain, clearFailure: true);
-      case CloseRefused(:final CloseFailure failure, :final String? traceId):
+      case CloseRefused(
+        :final CloseFailure failure,
+        :final String? traceId,
+        :final List<PendingWaveRide> pendingWaveRides,
+      ):
         // Un relevé trop bas se corrige sur la saisie ; les autres refus ont leur écran.
         // Au renvoi, le chauffeur n'est plus sur la saisie : le refus a son écran.
         final bool backToOdometer = failure == CloseFailure.odometerInvalid && !replayed;
@@ -304,6 +308,7 @@ class CloseController extends Notifier<CloseState> {
           failure: failure,
           traceId: traceId,
           refusedOnReplay: replayed,
+          pendingWaveRides: pendingWaveRides,
         );
     }
   }

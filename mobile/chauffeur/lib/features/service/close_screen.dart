@@ -5,7 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../offer/offer_models.dart' show OfferPaymentMethod;
+import '../payment/cash_controller.dart';
+import '../payment/cash_payment_screen.dart';
+import '../payment/cash_state.dart';
 import '../queue/queue_screen.dart';
+import '../ride/ride_models.dart';
 import 'close_controller.dart';
 import 'close_gateway.dart';
 import 'close_state.dart';
@@ -348,9 +353,58 @@ Widget _warning(
   );
 }
 
+/// Ouvre l'encaissement en espèces de la course [pending] désignée par le refus
+/// `WAVE_PAYMENT_PENDING` (contrat `closeShift`, `pendingWaveRides`).
+///
+/// L'écran d'encaissement relit la course par `getRide` (rôle `DRIVER`) à son ouverture ;
+/// il n'a besoin ici que de l'identifiant et du montant dû, que le refus donne : la
+/// course passée est donc le modèle minimal (`TERMINEE`, mode Wave, montant dû de
+/// `PendingWaveRide`), sans aucune donnée du passager. Hors réseau, c'est ce modèle qui
+/// permet le geste, mis en file comme tout encaissement.
+///
+/// Au retour (« Je suis disponible », ou retour du système après un encaissement réussi
+/// ou une course déjà payée), le chauffeur retrouve le service ouvert : la fermeture n'est
+/// jamais relancée d'elle-même, il la relance quand il le veut.
+void _openWaveCash(BuildContext context, PendingWaveRide pending) {
+  final ProviderContainer container = ProviderScope.containerOf(context);
+  final CloseController controller = container.read(closeControllerProvider.notifier);
+  final DriverRide ride = DriverRide(
+    id: pending.rideId,
+    status: RideStatus.completed,
+    amountDueXof: pending.amountDueXof,
+    paymentMethod: OfferPaymentMethod.wave,
+    mobilePaymentDeadlineAt: pending.mobilePaymentDeadlineAt,
+  );
+  unawaited(
+    Navigator.of(context)
+        .push<void>(
+          MaterialPageRoute<void>(
+            builder: (BuildContext routeContext) => CashPaymentScreen(
+              ride: ride,
+              followPayment: true,
+              onAvailable: () {
+                Navigator.of(routeContext).pop();
+                controller.cancel();
+              },
+            ),
+          ),
+        )
+        .then((_) {
+          // Retour du système après un encaissement enregistré : le refus ne vaut plus.
+          final CashState cash = container.read(cashControllerProvider);
+          if (cash.phase == CashPhase.paid && cash.ride?.id == pending.rideId) controller.cancel();
+        }),
+  );
+}
+
 /// Refus de la fermeture : le service reste ouvert et le chauffeur reste connecté.
-/// « Encaisser en espèces » (refus `WAVE_PAYMENT_PENDING`) n'est pas proposé : l'écran
-/// d'encaissement n'existe pas encore dans l'app (L1-PAY-01).
+///
+/// `WAVE_PAYMENT_PENDING` : quand le cœur désigne EXACTEMENT UNE course
+/// (`CloseState.cashableWaveRide`), « Encaisser en espèces » est le geste clé et ouvre
+/// l'encaissement de cette course. Avec PLUSIEURS courses en attente, ou sans liste
+/// lisible, aucun encaissement n'est proposé et la consigne reste celle d'avant : ce qui
+/// identifie chaque course à l'écran est une question ouverte (issue #583, PR #527), que
+/// ce code ne tranche pas.
 Widget _refused(
   BuildContext context,
   CloseState state,
@@ -367,6 +421,7 @@ Widget _refused(
       ? l10n.closeRefusedRideTitle
       : l10n.closeRefusedTitle;
   final String reason = closeFailureText(l10n, state);
+  final PendingWaveRide? cashable = state.cashableWaveRide;
   // Ordre : la cause, la consigne (graisse normale), l'issue en vert, puis la
   // référence pour le support en petit, tout en bas.
   final String? traceId = state.traceId;
@@ -386,7 +441,11 @@ Widget _refused(
         ],
         if (wave) ...<Widget>[
           const SizedBox(height: FidjuSpacing.md),
-          Text(l10n.closeRefusedWaveHint, textAlign: TextAlign.center, style: text.bodyLarge),
+          Text(
+            cashable == null ? l10n.closeRefusedWaveHint : l10n.closeRefusedWaveHintOne,
+            textAlign: TextAlign.center,
+            style: text.bodyLarge,
+          ),
         ],
         const SizedBox(height: FidjuSpacing.lg),
         ReasonLine(done: true, text: l10n.closeRefusedStaysOpen),
@@ -401,8 +460,16 @@ Widget _refused(
       ],
     ),
     actions: <Widget>[
+      if (wave && cashable != null)
+        ServiceButton(
+          label: l10n.closeRefusedWaveCash,
+          icon: Icons.payments_outlined,
+          keyGesture: true,
+          onPressed: () => _openWaveCash(context, cashable),
+        ),
       ServiceButton(
         label: ride ? l10n.closeRefusedRideBack : l10n.serviceCloseBackToService,
+        kind: wave && cashable != null ? ServiceButtonKind.secondary : ServiceButtonKind.primary,
         onPressed: controller.cancel,
       ),
     ],

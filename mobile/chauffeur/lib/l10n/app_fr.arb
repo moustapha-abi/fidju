@@ -433,7 +433,15 @@
   },
   "closeRefusedWaveHint": "Attendez que le paiement Wave soit reçu ou que son délai d’attente soit écoulé, ou appelez le gestionnaire de flotte.",
   "@closeRefusedWaveHint": {
-    "description": "Consigne du refus WAVE_PAYMENT_PENDING (clé d.finw.delai du prototype) : aucun geste d’encaissement n’existe encore dans l’app, le texte n’en promet pas ; aucun délai chiffré (L1-PAY-02)."
+    "description": "Consigne du refus WAVE_PAYMENT_PENDING (clé d.finw.delai du prototype) : texte gardé quand le refus désigne plusieurs courses, ou aucune lisible (aucun geste d’encaissement n’est proposé, le texte n’en promet pas) ; aucun délai chiffré (L1-PAY-02)."
+  },
+  "closeRefusedWaveHintOne": "Encaissez cette course en espèces, ou attendez que le paiement Wave soit reçu ou que son délai d’attente soit écoulé.",
+  "@closeRefusedWaveHintOne": {
+    "description": "Consigne du refus WAVE_PAYMENT_PENDING quand le cœur désigne exactement une course : le geste « Encaisser en espèces » existe (clé d.finw.delai du prototype, sans le délai chiffré). Aucun montant ni identifiant de course dans le texte (questions ouvertes de l’issue #583). Texte à relire par le design."
+  },
+  "closeRefusedWaveCash": "Encaisser en espèces",
+  "@closeRefusedWaveCash": {
+    "description": "Geste clé (96 dp) du refus WAVE_PAYMENT_PENDING pour une seule course : ouvre l’encaissement en espèces de cette course (clé d.pay.encaisserEsp du prototype)."
   },
   "closeRefusedStaysOpen": "Votre service reste ouvert. Vous restez connecté.",
   "@closeRefusedStaysOpen": {

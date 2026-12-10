@@ -164,6 +164,111 @@ void main() {
     });
   });
 
+  group('pendingWaveRides du refus WAVE_PAYMENT_PENDING (contrat 3.22.0)', () {
+    const String rideA = 'aaaaaaaa-0000-4000-8000-000000000001';
+    const String rideB = 'bbbbbbbb-0000-4000-8000-000000000002';
+
+    Map<String, Object?> entry(String id, {Object? amount = 500, Object? deadline = '2026-12-05T10:35:00Z'}) =>
+        <String, Object?>{'rideId': id, 'amountDueXof': amount, 'mobilePaymentDeadlineAt': deadline};
+
+    ApiProblem wave(Object? pending, {String code = 'WAVE_PAYMENT_PENDING'}) => ApiProblem(
+      status: 409,
+      code: code,
+      body: <String, Object?>{'code': code, 'pendingWaveRides': ?pending},
+    );
+
+    test('une course : identifiant, montant et échéance (UTC) sont lus', () {
+      final List<PendingWaveRide> rides = pendingWaveRidesFromProblem(
+        wave(<Object?>[entry(rideA)]),
+      );
+
+      expect(rides, hasLength(1));
+      expect(rides.single.rideId, rideA);
+      expect(rides.single.amountDueXof, 500);
+      expect(rides.single.mobilePaymentDeadlineAt, DateTime.utc(2026, 12, 5, 10, 35));
+    });
+
+    test('plusieurs courses : toutes sont lues, dans l’ordre reçu', () {
+      final List<PendingWaveRide> rides = pendingWaveRidesFromProblem(
+        wave(<Object?>[entry(rideA), entry(rideB, amount: 1200, deadline: null)]),
+      );
+
+      expect(rides.map((PendingWaveRide r) => r.rideId), <String>[rideA, rideB]);
+      expect(rides.last.amountDueXof, 1200);
+      expect(rides.last.mobilePaymentDeadlineAt, isNull);
+    });
+
+    test('champ absent, vide, mal typé : liste vide, rien ne plante', () {
+      expect(pendingWaveRidesFromProblem(wave(null)), isEmpty);
+      expect(pendingWaveRidesFromProblem(wave(<Object?>[])), isEmpty);
+      expect(pendingWaveRidesFromProblem(wave('texte')), isEmpty);
+      expect(pendingWaveRidesFromProblem(wave(<String, Object?>{'rideId': rideA})), isEmpty);
+      expect(pendingWaveRidesFromProblem(const ApiProblem(status: 409, code: 'WAVE_PAYMENT_PENDING')), isEmpty);
+    });
+
+    test('une entrée illisible : aucune course désignée (le nombre réel est inconnu)', () {
+      expect(
+        pendingWaveRidesFromProblem(wave(<Object?>[entry(rideA), <String, Object?>{'rideId': rideB}])),
+        isEmpty,
+      );
+      expect(pendingWaveRidesFromProblem(wave(<Object?>[entry('')])), isEmpty);
+      expect(pendingWaveRidesFromProblem(wave(<Object?>[entry(rideA, amount: -1)])), isEmpty);
+      expect(pendingWaveRidesFromProblem(wave(<Object?>[entry(rideA, amount: '500')])), isEmpty);
+      expect(pendingWaveRidesFromProblem(wave(<Object?>['x'])), isEmpty);
+    });
+
+    test('échéance illisible : course gardée, sans échéance', () {
+      final List<PendingWaveRide> rides = pendingWaveRidesFromProblem(
+        wave(<Object?>[entry(rideA, deadline: 'bientôt')]),
+      );
+
+      expect(rides.single.mobilePaymentDeadlineAt, isNull);
+    });
+
+    test('un autre code de refus ne désigne aucune course', () {
+      expect(
+        pendingWaveRidesFromProblem(wave(<Object?>[entry(rideA)], code: 'RIDE_IN_PROGRESS')),
+        isEmpty,
+      );
+    });
+
+    test('closeShift : le refus 409 porte la liste', () async {
+      transport.enqueueResult = Rejected(wave(<Object?>[entry(rideA)]));
+
+      final CloseShiftResult result = await gateway.closeShift(
+        shiftId: shiftId,
+        endOdometerKm: 12538,
+        occurredAt: at,
+      );
+
+      expect((result as CloseRefused).failure, CloseFailure.wavePaymentPending);
+      expect(result.pendingWaveRides.single.rideId, rideA);
+    });
+
+    test('closeShift : refus sans champ, comportement d’avant (liste vide)', () async {
+      transport.enqueueResult = const Rejected(ApiProblem(status: 409, code: 'WAVE_PAYMENT_PENDING'));
+
+      final CloseShiftResult result = await gateway.closeShift(
+        shiftId: shiftId,
+        endOdometerKm: 12538,
+        occurredAt: at,
+      );
+
+      expect((result as CloseRefused).failure, CloseFailure.wavePaymentPending);
+      expect(result.pendingWaveRides, isEmpty);
+    });
+
+    test('fermeture rejouée : le refus rejoué porte la liste', () async {
+      final Future<CloseShiftResult> first = gateway.queuedOutcomes('k1', shiftId).first;
+      await pumpEventQueue();
+      transport.outcomeController.add(OutboxOutcome('k1', Rejected(wave(<Object?>[entry(rideA)]))));
+
+      final CloseRefused refused = await first as CloseRefused;
+      expect(refused.failure, CloseFailure.wavePaymentPending);
+      expect(refused.pendingWaveRides.single.rideId, rideA);
+    });
+  });
+
   group('closeFailureFromProblem', () {
     CloseFailure of(int status, String? code) => closeFailureFromProblem(ApiProblem(status: status, code: code));
 
