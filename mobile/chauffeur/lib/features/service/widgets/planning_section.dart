@@ -17,11 +17,27 @@ import 'service_notice.dart';
 /// une ligne par créneau (jour, heures de Dakar, tricycle), créneau du jour mis en
 /// avant. Lecture échouée : dernière version reçue avec sa date, ou, faute de version,
 /// un message honnête (jamais un planning vide présenté comme « pas de créneau »).
-class PlanningSection extends ConsumerWidget {
+class PlanningSection extends ConsumerStatefulWidget {
   const PlanningSection({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PlanningSection> createState() => _PlanningSectionState();
+}
+
+class _PlanningSectionState extends ConsumerState<PlanningSection> {
+  @override
+  void initState() {
+    super.initState();
+    // Chaque arrivée sur l'accueil relit le planning (sans période fixée). Sans effet si
+    // la première lecture est déjà en cours ; en échec, la dernière version reste affichée
+    // avec sa date de réception.
+    Future<void>.microtask(() {
+      if (mounted) unawaited(ref.read(planningControllerProvider.notifier).refresh());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final PlanningState state = ref.watch(planningControllerProvider);
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextTheme text = FidjuTypography.of(context);

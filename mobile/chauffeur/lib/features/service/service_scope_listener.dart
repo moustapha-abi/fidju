@@ -62,5 +62,6 @@ class ServiceScopeListener implements UserScopeListener {
     if (_ref.exists(waveQrControllerProvider)) _ref.read(waveQrControllerProvider);
     if (_ref.exists(alertControllerProvider)) _ref.read(alertControllerProvider);
     if (_ref.exists(queueControllerProvider)) _ref.read(queueControllerProvider);
+    if (_ref.exists(planningControllerProvider)) _ref.read(planningControllerProvider);
   }
 }

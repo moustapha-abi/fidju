@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chauffeur/features/service/planning/planning_controller.dart';
 import 'package:chauffeur/features/service/planning/planning_format.dart';
 import 'package:chauffeur/features/service/planning/planning_models.dart';
+import 'package:chauffeur/features/service/service_controller.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/widgets/offline_strip.dart';
 import 'package:chauffeur/features/service/widgets/planning_section.dart';
@@ -202,6 +203,28 @@ void main() {
     });
   });
 
+  group('retour sur l\'accueil', () {
+    testWidgets('revenir sur l\'accueil relance une lecture ; en échec, la version reçue reste avec sa date', (
+      tester,
+    ) async {
+      final FakePlanningGateway planning = FakePlanningGateway(shifts: demoPlanning());
+      final ProviderContainer container = await pumpService(tester, FakeShiftGateway(), planning: planning);
+      expect(planning.loadCount, 1);
+
+      // Le chauffeur quitte l'accueil (contrôle avant service), puis y revient.
+      await tester.tap(button(fr.serviceStart));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlanningSection), findsNothing);
+      planning.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      container.read(serviceControllerProvider.notifier).cancelOpening();
+      await tester.pumpAndSettle();
+
+      expect(planning.loadCount, 2);
+      expect(find.byType(PlanningTile), findsNWidgets(2));
+      expect(find.text('Dernière version reçue le 05/12 à 07:04.'), findsOneWidget);
+    });
+  });
+
   group('« Ce n\'est pas moi »', () {
     testWidgets('demande confirmation, puis met fin à la session', (tester) async {
       final FakeSignOut signOut = FakeSignOut();
@@ -215,7 +238,10 @@ void main() {
       expect(tester.getSize(button(fr.servicePlanningNotMe)).height, greaterThanOrEqualTo(64));
       await tester.tap(button(fr.servicePlanningNotMe));
       await tester.pumpAndSettle();
-      expect(find.text(fr.serviceSignOutConfirmTitle), findsOneWidget);
+      expect(find.text(fr.servicePlanningNotMeTitle), findsOneWidget);
+      expect(find.text(fr.servicePlanningNotMeText), findsOneWidget);
+      expect(find.text(fr.serviceSignOutConfirmText), findsNothing);
+      expect(fr.servicePlanningNotMeTitle, 'Ce téléphone n’est pas le vôtre\u00a0?');
       expect(signOut.calls, 0);
 
       await tester.tap(inDialog(fr.serviceSignOutCancel));

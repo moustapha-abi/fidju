@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chauffeur/features/service/planning/planning_controller.dart';
 import 'package:chauffeur/features/service/planning/planning_gateway.dart';
+import 'package:chauffeur/features/service/planning/planning_models.dart';
 import 'package:chauffeur/features/service/planning/planning_state.dart';
 import 'package:chauffeur/features/service/service_scope_listener.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
@@ -21,6 +22,18 @@ class _Network implements NetworkStatus {
 
   @override
   Stream<bool> get onlineChanges => changes.stream;
+}
+
+/// Passerelle dont chaque lecture attend sa propre réponse.
+class _ManualGateway implements PlanningGateway {
+  final List<Completer<List<PlannedShift>>> calls = <Completer<List<PlannedShift>>>[];
+
+  @override
+  Future<List<PlannedShift>> load() {
+    final Completer<List<PlannedShift>> call = Completer<List<PlannedShift>>();
+    calls.add(call);
+    return call.future;
+  }
 }
 
 void main() {
@@ -211,8 +224,8 @@ void main() {
       });
     }
 
-    test('réponse arrivée après la fin de session : écartée', () async {
-      final FakePlanningGateway planning = FakePlanningGateway(shifts: demoPlanning())..gate = Completer<void>();
+    test('réponse de l\'ancienne session arrivée après la fin de session : jamais dans l\'état', () async {
+      final _ManualGateway planning = _ManualGateway();
       final ProviderContainer c = ProviderContainer(
         overrides: <Override>[
           planningGatewayProvider.overrideWithValue(planning),
@@ -223,16 +236,31 @@ void main() {
       addTearDown(c.dispose);
       c.read(planningControllerProvider);
       await pumpEventQueue();
+      expect(planning.calls, hasLength(1));
 
+      // Fin de session : la relecture immédiate du listener crée tout de suite le nouveau contrôleur.
       await c.read(listenerProvider).onSessionExpired();
-      c.read(planningControllerProvider);
-      planning.gate!.complete();
       await pumpEventQueue();
+      expect(planning.calls, hasLength(2), reason: 'relecture immédiate, sans attendre l\'écran');
 
-      // La lecture de l'ancienne session est écartée ; la nouvelle lecture (même faux) aboutit
-      // une seule fois pour le contrôleur courant.
-      expect(c.read(planningControllerProvider).shifts, hasLength(2));
-      expect(planning.loadCount, 2);
+      // L'ancienne session répond avec ses créneaux : ils ne doivent jamais apparaître.
+      planning.calls[0].complete(demoPlanning());
+      await pumpEventQueue();
+      PlanningState state = c.read(planningControllerProvider);
+      expect(state.shifts, isNull);
+      expect(state.receivedAt, isNull);
+      expect(state.loading, isTrue);
+
+      // La nouvelle session répond avec d'autres créneaux : seuls ceux-là sont gardés.
+      final PlannedShift other = demoPlannedShift(
+        id: 'cccccccc-2222-4333-8444-0000000000ff',
+        startsAt: DateTime.utc(2026, 12, 9, 7),
+        endsAt: DateTime.utc(2026, 12, 9, 15),
+      );
+      planning.calls[1].complete(<PlannedShift>[other]);
+      await pumpEventQueue();
+      state = c.read(planningControllerProvider);
+      expect(state.shifts?.map((PlannedShift s) => s.id), <String>[other.id]);
     });
   });
 }

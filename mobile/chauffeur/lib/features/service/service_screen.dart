@@ -296,6 +296,8 @@ Widget _offDuty(
   final bool noVehicle = !state.contextUnavailable && state.context.tablet.vehicle == null;
   return scaffold(
     offlineBanner: state.contextUnavailable,
+    // Le planning peut dépasser 360 × 800 dp : l'indice « il y a la suite » s'affiche alors.
+    scrollHint: true,
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -340,7 +342,7 @@ Widget _offDuty(
       ServiceButton(
         label: l10n.servicePlanningNotMe,
         kind: ServiceButtonKind.secondary,
-        onPressed: () => unawaited(_confirmSignOut(context, ref)),
+        onPressed: () => unawaited(_confirmSignOut(context, ref, notMe: true)),
       ),
     ],
   );
@@ -406,8 +408,8 @@ Widget _checklist(
 /// « Me déconnecter » sur l'écran de lecture impossible : le chauffeur est prévenu
 /// que son service éventuellement ouvert le reste, puis la session prend fin.
 /// Si elle échoue, une fenêtre le dit.
-Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
-  final bool? confirmed = await _showSignOutConfirmation(context);
+Future<void> _confirmSignOut(BuildContext context, WidgetRef ref, {bool notMe = false}) async {
+  final bool? confirmed = await _showSignOutConfirmation(context, notMe: notMe);
   if (confirmed != true || !context.mounted) return;
   // Lu avant l'attente : la fin de session invalide d'autres états.
   final Future<void> Function() signOut = ref.read(driverSignOutProvider);
@@ -419,7 +421,7 @@ Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
   }
 }
 
-Future<bool?> _showSignOutConfirmation(BuildContext context) {
+Future<bool?> _showSignOutConfirmation(BuildContext context, {bool notMe = false}) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
   return showDialog<bool>(
@@ -433,9 +435,9 @@ Future<bool?> _showSignOutConfirmation(BuildContext context) {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Semantics(header: true, child: Text(l10n.serviceSignOutConfirmTitle, style: text.titleLarge)),
+            Semantics(header: true, child: Text(notMe ? l10n.servicePlanningNotMeTitle : l10n.serviceSignOutConfirmTitle, style: text.titleLarge)),
             const SizedBox(height: FidjuSpacing.md),
-            Text(l10n.serviceSignOutConfirmText, style: text.bodyLarge),
+            Text(notMe ? l10n.servicePlanningNotMeText : l10n.serviceSignOutConfirmText, style: text.bodyLarge),
             const SizedBox(height: FidjuSpacing.xl),
             // « Annuler » est le geste principal : c'est le moins risqué.
             ServiceButton(

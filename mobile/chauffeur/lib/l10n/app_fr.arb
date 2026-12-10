@@ -1908,6 +1908,14 @@
   "@servicePlanningNotMe": {
     "description": "Bouton secondaire de l'accueil hors service : le téléphone est sur la session d'un autre chauffeur, fin de session après confirmation."
   },
+  "servicePlanningNotMeTitle": "Ce téléphone n’est pas le vôtre\u00a0?",
+  "@servicePlanningNotMeTitle": {
+    "description": "Titre de la confirmation de « Ce n'est pas moi » sur l'accueil hors service."
+  },
+  "servicePlanningNotMeText": "Vous allez être déconnecté. Le chauffeur prévu pourra se connecter avec son identifiant.",
+  "@servicePlanningNotMeText": {
+    "description": "Texte de la confirmation de « Ce n'est pas moi » : fin de session, le chauffeur prévu se connecte ensuite."
+  },
   "waveQrFailureNotAllowed": "La course n’est plus terminée : elle a peut-être été annulée ou déjà modifiée. Touchez « Actualiser » pour voir son état.",
   "@waveQrFailureNotAllowed": {
     "description": "Refus 409 PAYMENT_NOT_ALLOWED_IN_STATUS."
