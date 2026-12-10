@@ -33,10 +33,6 @@
   "@serviceOffDutyPosition": {
     "description": "Rappel sur l'accueil hors service (ADR 0065, point 2)."
   },
-  "serviceOffDutyHint": "Touchez « Prendre mon service » pour contrôler le véhicule et ouvrir votre service.",
-  "@serviceOffDutyHint": {
-    "description": "Consigne de l'accueil hors service."
-  },
   "serviceStart": "Prendre mon service",
   "@serviceStart": {
     "description": "Bouton de l'accueil hors service : ouvre le contrôle avant service."
@@ -1908,13 +1904,13 @@
   "@servicePlanningNotMe": {
     "description": "Bouton secondaire de l'accueil hors service : le téléphone est sur la session d'un autre chauffeur, fin de session après confirmation."
   },
-  "servicePlanningNotMeTitle": "Ce téléphone n’est pas le vôtre\u00a0?",
+  "servicePlanningNotMeTitle": "La session ouverte n’est pas la vôtre\u00a0?",
   "@servicePlanningNotMeTitle": {
     "description": "Titre de la confirmation de « Ce n'est pas moi » sur l'accueil hors service."
   },
-  "servicePlanningNotMeText": "Vous allez être déconnecté. Le chauffeur prévu pourra se connecter avec son identifiant.",
+  "servicePlanningNotMeText": "Vous allez être déconnecté. Vous pourrez ensuite vous connecter avec votre identifiant.",
   "@servicePlanningNotMeText": {
-    "description": "Texte de la confirmation de « Ce n'est pas moi » : fin de session, le chauffeur prévu se connecte ensuite."
+    "description": "Texte de la confirmation de « Ce n'est pas moi » : fin de session, puis connexion avec son propre identifiant."
   },
   "waveQrFailureNotAllowed": "La course n’est plus terminée : elle a peut-être été annulée ou déjà modifiée. Touchez « Actualiser » pour voir son état.",
   "@waveQrFailureNotAllowed": {

@@ -241,7 +241,7 @@ void main() {
       expect(find.text(fr.servicePlanningNotMeTitle), findsOneWidget);
       expect(find.text(fr.servicePlanningNotMeText), findsOneWidget);
       expect(find.text(fr.serviceSignOutConfirmText), findsNothing);
-      expect(fr.servicePlanningNotMeTitle, 'Ce téléphone n’est pas le vôtre\u00a0?');
+      expect(fr.servicePlanningNotMeTitle, 'La session ouverte n’est pas la vôtre\u00a0?');
       expect(signOut.calls, 0);
 
       await tester.tap(inDialog(fr.serviceSignOutCancel));

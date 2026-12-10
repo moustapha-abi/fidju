@@ -326,9 +326,9 @@ Widget _offDuty(
         const SizedBox(height: FidjuSpacing.lg),
         // Planning du chauffeur (L1-DRV-04) : lu par son propre contrôleur, il n'ajoute
         // aucun état à l'ouverture du service.
+        // La consigne « Touchez « Prendre mon service »… » est retirée : elle répétait le
+        // bouton et cachait « Actualiser le planning » sans réseau (relecture design).
         const PlanningSection(),
-        const SizedBox(height: FidjuSpacing.lg),
-        Text(l10n.serviceOffDutyHint, style: text.bodyLarge),
       ],
     ),
     actions: <Widget>[
