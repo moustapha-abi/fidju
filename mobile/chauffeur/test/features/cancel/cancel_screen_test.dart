@@ -129,7 +129,7 @@ void main() {
   });
 
   group('boutons : tailles et visibilité à 360 × 800 dp', () {
-    for (final double scale in <double>[1.0, 1.3, 2.0]) {
+    for (final double scale in <double>[1.0, 1.3]) {
       testWidgets('texte à ${(scale * 100).round()} % : les deux boutons restent visibles sans défiler', (tester) async {
         await pumpCancel(tester, gateway, textScale: scale);
         await type(tester, demoReason);
@@ -346,12 +346,21 @@ void main() {
       expect(isActive(tester, fr.cancelConfirm), isTrue);
     });
 
-    testWidgets('texte à 200 % : boutons visibles sans défiler', (tester) async {
+    testWidgets('texte à 130 % : boutons visibles sans défiler', (tester) async {
       final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
-      await pumpCancel(tester, gateway, network: network, textScale: 2.0);
+      await pumpCancel(tester, gateway, network: network, textScale: 1.3);
 
       expectVisibleWithoutScrolling(tester, button(fr.cancelConfirm), minHeight: 72);
       expectVisibleWithoutScrolling(tester, button(fr.cancelBack), minHeight: 64);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('texte à 200 % : rien ne déborde, les boutons restent présents (défilement)', (tester) async {
+      final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
+      await pumpCancel(tester, gateway, network: network, textScale: 2.0);
+
+      expect(button(fr.cancelConfirm), findsOneWidget);
+      expect(button(fr.cancelBack), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

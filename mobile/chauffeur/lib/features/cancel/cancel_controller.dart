@@ -183,7 +183,6 @@ class CancelController extends Notifier<CancelState> {
           reason: '',
           phase: CancelPhase.notCancellable,
           traceId: traceId,
-          clearFailure: true,
         );
         // L'app relit la course : son écran montrera l'état réel.
         if (ref.exists(rideControllerProvider)) {
