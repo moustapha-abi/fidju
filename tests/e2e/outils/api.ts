@@ -40,6 +40,8 @@ export interface Course {
   driver?: { id: string } | null;
   vehicle?: { id: string } | null;
   shiftId?: string | null;
+  /** Client de la course : jamais `passenger.id` dans la vue du chauffeur (ADR 0069, décision 3). */
+  passenger?: { id?: string | null } | null;
   /** Destination (`Place`), `null` ou absente pour une course hélée dont la destination n'est pas encore donnée. */
   dropoff?: Lieu | null;
   finalPriceXof?: number | null;
@@ -468,6 +470,50 @@ export class ClientApi {
     );
   }
 
+  // --- Course de l'app passager et attribution automatique (L1-RID-01, L1-DSP-01, L1-DSP-02) ---
+
+  /** `createPassengerRide` (passager) : course d'origine `APP`, à partir d'une estimation demandée avec son jeton. */
+  creerCoursePassager(corps: CorpsCoursePassager, cle?: string): Promise<ReponseApi<Course>> {
+    return this.post<Course>('/api/v1/rides', corps, cle);
+  }
+
+  /** `listRideEvents` : une page du journal des transitions (100 au plus), par ordre chronologique. */
+  listerEvenementsCourse(rideId: string): Promise<ReponseApi<{ items: EvenementCourse[]; nextCursor: string | null }>> {
+    return this.get(`/api/v1/rides/${rideId}/events`, { limit: 100 });
+  }
+
+  /** `getDispatchSettings` : `404 DISPATCH_SETTINGS_NOT_SET` tant que rien n'a été saisi. */
+  lireParametresAttribution(): Promise<ReponseApi<ParametresAttribution>> {
+    return this.get<ParametresAttribution>('/api/v1/admin/dispatch/settings');
+  }
+
+  /** `updateDispatchSettings` (administrateur) : les trois valeurs ensemble. */
+  modifierParametresAttribution(
+    corps: ParametresAttribution,
+    cle?: string,
+  ): Promise<ReponseApi<ParametresAttribution>> {
+    return this.put<ParametresAttribution>('/api/v1/admin/dispatch/settings', corps, cle);
+  }
+
+  /** `getCurrentDispatchOffer` (chauffeur) : `200` avec la proposition, ou `204` sans corps. */
+  lirePropositionCourante(): Promise<ReponseApi<Proposition | undefined>> {
+    return this.get<Proposition | undefined>('/api/v1/dispatch/offers/current');
+  }
+
+  /** `acceptDispatchOffer` (chauffeur, depuis la tablette du véhicule de la proposition). */
+  accepterProposition(offerId: string, cle?: string): Promise<ReponseApi<Course>> {
+    return this.post<Course>(`/api/v1/dispatch/offers/${offerId}/accept`, undefined, cle);
+  }
+
+  /** `declineDispatchOffer` (chauffeur) : le motif est facultatif et jamais conservé par le cœur. */
+  refuserProposition(offerId: string, cle?: string, motif?: string): Promise<ReponseApi<Proposition>> {
+    return this.post<Proposition>(
+      `/api/v1/dispatch/offers/${offerId}/decline`,
+      motif === undefined ? undefined : { reason: motif },
+      cle,
+    );
+  }
+
   /** Parcourt une liste paginée par curseur (`items`, `nextCursor`). */
   async parcourirPages<T>(chemin: string, requete: Record<string, string | number> = {}): Promise<T[]> {
     const resultat: T[] = [];
@@ -489,6 +535,50 @@ export class ClientApi {
     }
     throw new Error(`GET ${chemin} : plus de 50 pages, parcours interrompu.`);
   }
+}
+
+/** Corps de `createPassengerRide` (schéma `PassengerRideCreate`). */
+export interface CorpsCoursePassager {
+  priceEstimateId: string;
+  pickup: Lieu;
+  dropoff: Lieu;
+  paymentMethod: 'CASH' | 'WAVE';
+}
+
+/** Schéma `DispatchSettings` : trois valeurs saisies ensemble, aucune valeur par défaut au contrat. */
+export interface ParametresAttribution {
+  searchRadiusMeters: number;
+  offerTimeoutSeconds: number;
+  maxAttempts: number;
+}
+
+/** Extrait du schéma `DispatchOffer`. */
+export interface Proposition {
+  id: string;
+  rideId: string;
+  status: string;
+  attempt: number;
+  pickup: Lieu;
+  dropoff?: Lieu | null;
+  announcedPriceXof?: number | null;
+  amountDueXof?: number | null;
+  paymentMethod?: string;
+  pickupEtaSeconds?: number | null;
+  pickupDistanceMeters?: number | null;
+  offeredAt: string;
+  expiresAt: string;
+}
+
+/** Extrait du schéma `RideEvent`. */
+export interface EvenementCourse {
+  id: string;
+  rideId: string;
+  sequence: number;
+  fromStatus?: StatutCourse | null;
+  toStatus: StatutCourse;
+  actor: { role: string; userId?: string | null };
+  occurredAt: string;
+  recordedAt: string;
 }
 
 /** Extrait du schéma `Vehicle`. */

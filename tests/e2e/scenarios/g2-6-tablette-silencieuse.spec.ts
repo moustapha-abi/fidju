@@ -306,6 +306,8 @@ test.describe('Critère 6 — tablette silencieuse', () => {
         for (const { compte, session } of sessions) {
           const mise = await attendreMiseAJour(session, alerte.id, 'ACKNOWLEDGED');
           expect(alerteDeLaTrame(mise)?.acknowledgedBy?.role, compte).toBe('FLEET_MANAGER');
+          // `passenger` est réservé aux alertes SAFETY : nul aussi dans la trame de l'accusé (L1-QA-01, #510).
+          expect(alerteDeLaTrame(mise)?.passenger ?? null, `${compte} : passenger (ACKNOWLEDGED)`).toBeNull();
         }
       });
       const alerteAccusee = accusee as Alerte;
