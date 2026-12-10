@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -47,9 +48,14 @@ import sn.fidju.shared.IdGenerator;
  * tablette appelante ({@code 404 RESOURCE_NOT_FOUND}, règle « Tablette appelante ») ;
  * service déjà fermé ({@code NO_OPEN_SHIFT}) ; kilométrage de fin inférieur au dernier relevé valide du véhicule
  * ({@code ODOMETER_INVALID} : le début du service, ou un relevé plus récent saisi ou corrigé au back-office) ;
+ * course du chauffeur {@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE} ({@code 409 RIDE_IN_PROGRESS}, lue par
+ * la SPI {@link DriverRideActivity}, sous le verrou du service : la création d'une course hélée et l'attribution
+ * manuelle prennent le même verrou, une course créée en même temps est donc attendue puis vue) ;
  * paiement Wave en attente d'une course du service ({@code 409 WAVE_PAYMENT_PENDING}, ADR 0061, décision 6, issue #583 :
  * {@link ShiftWavePayments}), contrôlé après les autres, juste avant la première écriture, et qui désigne toutes les
- * courses en attente. Le service fermé, sa remise de caisse est créée dans la même transaction (L1-DRV-02, ADR 0012).
+ * courses en attente. Ordre des refus fixé par le contrat depuis 3.22.1 : service inconnu, service déjà fermé,
+ * kilométrage, course en cours, paiement Wave en attente. Chaque refus est mémorisé avec la clé d'idempotence ; rien
+ * n'est écrit sur refus. Le service fermé, sa remise de caisse est créée dans la même transaction (L1-DRV-02, ADR 0012).
  *
  * <p>Kilométrage (L1-FLT-02) : les relevés de prise et de fin de service sont enregistrés dans le module Flotte
  * ({@link OdometerReadingService#recordShiftReading}), dans la même transaction, et deviennent le kilométrage du
@@ -75,6 +81,7 @@ class ShiftService {
     private final CashHandoverService cashHandovers;
     private final ShiftSummaries summaries;
     private final ShiftWavePayments waveRides;
+    private final ObjectProvider<DriverRideActivity> rideActivities;
 
     ShiftService(
             ShiftRepository shifts,
@@ -87,7 +94,8 @@ class ShiftService {
             EntityManager entityManager,
             CashHandoverService cashHandovers,
             ShiftSummaries summaries,
-            ShiftWavePayments waveRides) {
+            ShiftWavePayments waveRides,
+            ObjectProvider<DriverRideActivity> rideActivities) {
         this.shifts = shifts;
         this.insertion = insertion;
         this.fleet = fleet;
@@ -99,6 +107,7 @@ class ShiftService {
         this.cashHandovers = cashHandovers;
         this.summaries = summaries;
         this.waveRides = waveRides;
+        this.rideActivities = rideActivities;
     }
 
     /** Ouverture du service du chauffeur sur le véhicule ; publie {@link ShiftOpened}. */
@@ -166,6 +175,15 @@ class ShiftService {
         // Le dernier relevé valide peut être inférieur au début du service : un relevé daté dans le futur reste le
         // dernier dans l'ordre de l'historique. La fin est donc aussi contrôlée contre le début du service.
         ShiftRules.requireNotBelowShiftStart(endOdometerKm, shift.startOdometerKm());
+
+        // Course en cours (contrat : ACCEPTEE, SUR_PLACE, EN_COURSE), lue sous le verrou du service déjà pris : avant le
+        // refus Wave, et avant toute écriture.
+        if (rideActivities.orderedStream().anyMatch(activity -> activity.hasActiveRide(driverId))) {
+            log.info("Fermeture du service {} refusée (RIDE_IN_PROGRESS) : chauffeur {}.", shiftId, driverId);
+            throw new DriverException(
+                    DriverErrorCode.RIDE_IN_PROGRESS,
+                    "Fermeture refusée : une course est en cours. Terminez-la avant de fermer le service.");
+        }
 
         Instant receivedAt = now();
         // Paiement Wave en attente (ADR 0061, décision 6) : contrôlé sur l'état des paiements à cet instant, avant toute
