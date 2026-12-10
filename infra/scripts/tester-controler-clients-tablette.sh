@@ -36,6 +36,12 @@ essai "plusieurs écarts : tous signalés" 1 "fidju-tablette-fff à connexion di
   '[{"clientId":"fidju-tablette-fff","publicClient":true,"directAccessGrantsEnabled":true,"fullScopeAllowed":true}]'
 essai "entrée qui n'est pas une liste refusée" 2 "liste JSON" '{"error":"HTTP 401 Unauthorized"}'
 essai "entrée illisible refusée" 2 "liste JSON" 'pas du json'
+essai "entrée vide refusée" 2 "liste JSON" ''
+essai "null refusé" 2 "liste JSON" 'null'
+essai "deux listes refusées" 2 "liste JSON" "[$bon] [$bon]"
+gros() { jq -nc --argjson n "$1" '[range($n) | {clientId: "fidju-tablette-\(.)", publicClient: false, directAccessGrantsEnabled: false, fullScopeAllowed: false}]'; }
+essai "liste de 1000 clients (peut-être tronquée) refusée" 2 "liste JSON" "$(gros 1000)"
+essai "liste de 999 clients conformes acceptée" 0 "" "$(gros 999)"
 
 [ "$echecs" -eq 0 ] || { printf '%d essai(s) en échec.\n' "$echecs"; exit 1; }
 echo "Contrôle des clients de tablette : tous les essais passent."

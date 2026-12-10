@@ -142,7 +142,7 @@ if [ -n "$jeton" ]; then
 
   # Clients de tablette du royaume DÉPLOYÉ (ADR 0055 point 70, issue #523) : aucun public, à connexion
   # directe ou à portée de rôles complète, y compris ceux créés après l'import.
-  clients="$(http --header "Authorization: Bearer $jeton" "$base/admin/realms/fidju/clients?max=1000")"
+  clients="$(http --header "Authorization: Bearer $jeton" "$base/admin/realms/fidju/$REQUETE_CLIENTS_TABLETTE")"
   if ecarts="$(ecarts_clients_tablette <<<"$clients" 2>/dev/null)"; then
     if [ -z "$ecarts" ]; then
       ok "clients fidju-tablette-* du royaume déployé : ni public, ni connexion directe, portée limitée"
