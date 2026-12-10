@@ -303,7 +303,7 @@
       lieuChf(c.t('d.vers.prise'), operateur ? c.t('d.lieu.gare') : c.t('p.departLieu'), c.t('d.vers.passager', { p: operateur ? 'Client démo' : 'Awa' }), resteChf(c, operateur ? '1,9' : '1,2', operateur ? 6 : 4)) +
       '<button type="button" class="btn btn-p tab-btn" ' + (d.accepteVers ? 'data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"' : 'data-go="c-surplace"') + '>' + c.t('d.vers.arrive') + '</button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-toast="' + ui.esc(c.t('d.vers.appelToast')) + '">' + ic('telephone', 26) + c.t('d.vers.appeler') + '</button>' +
-      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.vers.annuler') + '</button>';
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" ' + (d.accepteVers ? 'data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"' : 'data-go="c-annuler"') + '>' + c.t('d.vers.annuler') + '</button>';
     return ecranCourse(c, d, { carte: carteApproche(operateur, 340), corps: corps });
   };
 
@@ -314,7 +314,7 @@
     var corps = ligneStatut(c, 'd.st.surplace', 'jaune') +
       lieuChf(null, c.t('d.sp.monte'), c.t('d.sp.sous')) +
       '<button type="button" class="btn btn-p tab-btn" data-go="c-encourse">' + ic('navigation', 26) + c.t('d.sp.demarrer') + '</button>' +
-      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.sp.absent') + '</button>';
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="c-annuler-sp">' + c.t('d.sp.absent') + '</button>';
     return ecranCourse(c, d, { carte: carteChf({ vue: vueChf(p[0], p[1], 1.6, 340), depart: { p: p }, tricycles: [{ x: p[0] + 26, y: p[1] + 6, n: '02', grand: true }] }, 340), corps: corps });
   };
 
@@ -717,5 +717,56 @@
         '<button type="button" class="btn btn-s tab-btn2" data-go="' + retour + '">' + libRetour + '</button>';
     return ecranChf(c, dd, corps, actions);
   };
+
+  /* ------------------------------------------------------------------------------------------------
+     Annulation de la course par le chauffeur (L1-RID-04, issue #301), gabarit « course » : carte en haut, panneau noir.
+     Offerte en ACCEPTEE (« Annuler la course ») et en SUR_PLACE (« Passager absent : annuler »), jamais en EN_COURSE
+     (cancelRide : 409 RIDE_NOT_CANCELLABLE après la prise en charge). Le motif est obligatoire, texte libre de 1 à 500 caractères
+     (RideCancellation.reason) : « Confirmer l'annulation » reste inactif tant que le motif est vide. Aucune liste de motifs
+     n'est dessinée : elle reste à fixer par le product owner (README, point 19). Aucun remboursement ni pénalité affichés.
+     Sans réseau : le bouton est inactif et l'écran dit que l'annulation n'est pas gardée ; elle n'apparaît pas dans « Actions en
+     attente d'envoi » et n'est jamais présentée comme envoyée (option prudente, question ouverte du README).
+     ------------------------------------------------------------------------------------------------ */
+  function ecranAnnuler(c, d, sp) {
+    var operateur = d.origine === 'operateur';
+    var motif = d.annMotif || '';
+    var vide = !motif.trim();
+    var inactif = !c.online || vide;
+    var raison = !c.online ? { ic: 'horsreseau', t: 'd.ann.hl' } : (vide ? { ic: 'info', t: 'd.ann.vide' } : { ic: 'valide', t: 'd.ann.pret' });
+    var lieu = operateur ? c.t('d.lieu.gare') : c.t('p.departLieu');
+    var passager = c.t('d.vers.passager', { p: operateur ? 'Client démo' : 'Awa' });
+    var corps = ligneStatut(c, sp ? 'd.st.surplace' : 'd.st.vers', 'jaune') +
+      lieuChf(c.t('d.vers.prise'), lieu, passager) +
+      '<h1 class="chf-h2">' + c.t('d.ann.titre') + '</h1>' +
+      '<label class="ann-lbl" for="ann-motif">' + c.t('d.ann.champ') + '</label>' +
+      '<div class="champ ann zone"><textarea id="ann-motif" data-motif maxlength="500" rows="3" placeholder="' + ui.esc(c.t('d.ann.placeholder')) + '" aria-describedby="ann-raison">' + ui.esc(motif) + '</textarea></div>' +
+      '<p class="ann-compte" id="ann-compte">' + c.t('d.ann.compte', { n: motif.length }) + '</p>' +
+      '<p class="chf-raison" id="ann-raison" role="status">' + ic(raison.ic, 22) + '<span>' + c.t(raison.t) + '</span></p>' +
+      '<button type="button" class="btn btn-p tab-btn" data-ann-ok data-act="annulerCourse"' + (inactif ? ' disabled aria-disabled="true"' : '') + '>' + c.t('d.ann.confirmer') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="annRetour" data-go="' + (d.annDepuis || (sp ? 'c-surplace' : 'c-vers')) + '">' + c.t('d.ann.revenir') + '</button>';
+    var h = 150;
+    var p = operateur ? W.gare : W.moi;
+    var carteA = sp
+      ? carteChf({ vue: vueChf(p[0], p[1], 1.6, h), depart: { p: p }, tricycles: [{ x: p[0] + 26, y: p[1] + 6, n: '02', grand: true }] }, h)
+      : carteApproche(operateur, h);
+    /* Hors réseau : bandeau court, sans la phrase « actions envoyées au retour du réseau » qui contredirait l'écran */
+    var bandeau = c.online ? '' : '<div class="tab-hl" role="status">' + ic('horsreseau', 22) + '<span><b>' + c.t('d.hl.titre') + '</b></span></div>';
+    return ecranCourse(c, d, { carte: carteA + bandeau, corps: corps, sansHl: true });
+  }
+  E.c_annuler = function (c, d) { return ecranAnnuler(c, d, false); };
+  E.c_annuler_sp = function (c, d) { return ecranAnnuler(c, d, true); };
+
+  /* Refus 409 RIDE_NOT_CANCELLABLE : la course est déjà prise en charge, terminée ou annulée par un autre acteur.
+     Gabarit « formulaire », comme les autres refus. Le bouton ramène à la course, dont l'app relit l'état. */
+  E.c_annuler_refus = function (c, d) {
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('info', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t('d.ann.refusTitre') + '</h1><p class="chf-texte">' + c.t('d.ann.refusTexte') + '</p></div>' +
+      '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.ann.refusSuite') + '</span></p>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="annRetour" data-go="' + (d.annDepuis || 'c-vers') + '">' + c.t('d.ann.revenir') + '</button>';
+    return ecranChf(c, d, corps, actions);
+  };
+
+  /* Annulation enregistrée : retour à « Disponible » avec un message court */
+  E.c_annulee = function (c, d) { return dispo(c, d, { cle: 'd.ann.fait' }); };
 
 })();

@@ -224,8 +224,30 @@
       if (n !== ui.totaux(d).attendu && !comm.trim()) { d.commErreur = true; return false; }
       d.commErreur = false; d.remiseValidee = true; return 'bo-remise-validee';
     },
+    /* Annulation par le chauffeur (cancelRide) : sans réseau ou sans motif, rien ne part ; le refus 409 est simulé par le parcours */
+    annulerCourse: function (v, d) {
+      if (!S.online || !(d.annMotif || '').trim()) return false;
+      if (d.annSimule409) return 'c-annuler-refus';
+      d.annMotif = '';
+      return 'c-annulee';
+    },
+    annRetour: function (v, d) { d.annSimule409 = false; d.annMotif = ''; },
     noop: function () { return false; }
   };
+
+  /* Saisie du motif d'annulation : mise à jour du bouton et du compteur sans refaire le rendu (le champ garde le focus) */
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-motif')) return;
+    S.d.annMotif = el.value;
+    var vide = !el.value.trim();
+    var btn = document.querySelector('[data-ann-ok]');
+    if (btn) { btn.disabled = vide || !S.online; btn.setAttribute('aria-disabled', String(vide || !S.online)); }
+    var cpt = document.getElementById('ann-compte');
+    if (cpt) cpt.textContent = t('d.ann.compte', { n: el.value.length });
+    var rs = document.getElementById('ann-raison');
+    if (rs && S.online) rs.innerHTML = ic(vide ? 'info' : 'valide', 22) + '<span>' + t(vide ? 'd.ann.vide' : 'd.ann.pret') + '</span>';
+  });
 
   document.addEventListener('click', function (ev) {
     var el = ev.target.closest('button, [data-go], [data-act], [data-toast], [data-net]');
