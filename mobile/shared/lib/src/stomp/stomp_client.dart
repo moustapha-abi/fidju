@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 import '../api/api_config.dart';
+import '../session/session_state.dart';
 import 'stomp_auth.dart';
 import 'stomp_config.dart';
 import 'stomp_frame.dart';
@@ -470,8 +471,10 @@ class StompClient {
       case 'ACCOUNT_DISABLED':
         _halt(StompStopReason.accountDisabled);
         if (used != null) unawaited(_runAuth(() => _auth.accountDisabled(used)));
-      case 'TABLET_REVOKED' || 'TABLET_IDENTITY_REQUIRED':
-        _halt(StompStopReason.refused);
+      case 'TABLET_REVOKED':
+        _haltTablet(used, SessionEndReason.tabletRevoked);
+      case 'TABLET_IDENTITY_REQUIRED':
+        _haltTablet(used, SessionEndReason.tabletIdentityRequired);
       case 'FORBIDDEN':
         _refusals++;
         if (_refusals >= _config.maxConsecutiveRefusals) {
@@ -483,6 +486,14 @@ class StompClient {
         // `RATE_LIMITED`, erreur du serveur ou code inconnu : délai croissant.
         _scheduleRetry();
     }
+  }
+
+  /// Refus du téléphone (`TABLET_REVOKED`, `TABLET_IDENTITY_REQUIRED`) : arrêt sans
+  /// reconnexion, et même fin de session qu'un `403` REST de même code. Valable pour
+  /// toute la session : jamais rattaché à une course.
+  void _haltTablet(StompCredentials? used, SessionEndReason reason) {
+    _halt(StompStopReason.refused);
+    if (used != null) unawaited(_runAuth(() => _auth.tabletRefused(used, reason)));
   }
 
   /// Renouvelle tout de suite pour un premier refus ; si un renouvellement vient

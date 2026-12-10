@@ -8,6 +8,7 @@ import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/offer/widgets/offer_outcome_notice.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
+import 'package:chauffeur/features/session/session_end_guard.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
@@ -61,6 +62,9 @@ class _InertTimer implements Timer {
 }
 
 class _Auth implements StompAuth {
+  /// Motifs de fin de session reçus pour un téléphone refusé par le direct.
+  final List<SessionEndReason> tabletRefusals = <SessionEndReason>[];
+
   @override
   Future<StompCredentials?> credentials() async =>
       const StompCredentials(token: 'jeton-test', epoch: 1, tokenVersion: 0);
@@ -73,6 +77,10 @@ class _Auth implements StompAuth {
 
   @override
   Future<void> accountDisabled(StompCredentials used) async {}
+
+  @override
+  Future<void> tabletRefused(StompCredentials used, SessionEndReason reason) async =>
+      tabletRefusals.add(reason);
 }
 
 /// Branchement du direct à l'écran Disponible (L1-DSP-01, partie mobile chauffeur 3) :
@@ -83,14 +91,16 @@ void main() {
 
   late FakeOfferGateway offers;
   late StompClient client;
+  late _Auth auth;
   late List<_Transport> transports;
 
   setUp(() {
     offers = FakeOfferGateway()..current = null;
     transports = <_Transport>[];
+    auth = _Auth();
     client = StompClient(
       url: Uri.parse('wss://api.test/ws'),
-      auth: _Auth(),
+      auth: auth,
       connect: (Uri url) async {
         final _Transport transport = _Transport();
         transports.add(transport);
@@ -116,6 +126,41 @@ void main() {
     await tester.runAsync(() => pumpEventQueue());
     await tester.pumpAndSettle();
   }
+
+  test('téléphone refusé par le direct : même fin de session que le 403 REST, sans reconnexion', () async {
+    for (final (String code, SessionEndReason reason, String? screen) in <(String, SessionEndReason, String?)>[
+      ('TABLET_REVOKED', SessionEndReason.tabletRevoked, deviceDisabledLocation),
+      ('TABLET_IDENTITY_REQUIRED', SessionEndReason.tabletIdentityRequired, null),
+    ]) {
+      auth.tabletRefusals.clear();
+      transports.clear();
+      final StompClient live = StompClient(
+        url: Uri.parse('wss://api.test/ws'),
+        auth: auth,
+        connect: (Uri url) async {
+          final _Transport transport = _Transport();
+          transports.add(transport);
+          return transport;
+        },
+        timers: (Duration delay, void Function() callback) => _InertTimer(),
+      );
+      live.start();
+      await pumpEventQueue();
+      transports.last.serverSends(
+        const StompFrame('CONNECTED', headers: <String, String>{'version': '1.2'}),
+      );
+      await pumpEventQueue();
+
+      transports.last.serverSends(StompFrame('ERROR', headers: <String, String>{'message': code}));
+      await pumpEventQueue();
+
+      expect(live.status, StompStatus.stopped, reason: code);
+      expect(transports, hasLength(1), reason: code);
+      expect(auth.tabletRefusals, <SessionEndReason>[reason], reason: code);
+      expect(sessionEndLocation(SessionExpired(auth.tabletRefusals.single)), screen, reason: code);
+      await live.dispose();
+    }
+  });
 
   Future<ProviderContainer> pumpAvailable(WidgetTester tester, {NetworkStatus? network}) async {
     final ProviderContainer container = await svc.pumpService(

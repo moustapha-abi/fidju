@@ -92,6 +92,10 @@ class FakeSessionAuth implements StompAuth {
   @override
   Future<void> accountDisabled(StompCredentials used) =>
       session.endBecause(SessionEndReason.accountDisabled, epoch: used.epoch);
+
+  @override
+  Future<void> tabletRefused(StompCredentials used, SessionEndReason reason) =>
+      session.endBecause(reason, epoch: used.epoch);
 }
 
 /// Direct de test : un vrai [StompClient] sur de faux canaux, avec les minuteurs
