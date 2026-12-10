@@ -255,6 +255,7 @@ void main() {
       controller().setReason('second');
       expect(state().reason, 'second');
     });
+  });
 
   group('sans réseau : aucun envoi, rien en file', () {
     test('le bouton est inactif, « Confirmer » ne part pas et rien n\'est mis en file', () async {
