@@ -174,7 +174,7 @@ void main() {
     ApiProblem wave(Object? pending, {String code = 'WAVE_PAYMENT_PENDING'}) => ApiProblem(
       status: 409,
       code: code,
-      body: <String, Object?>{'code': code, if (pending != null) 'pendingWaveRides': pending},
+      body: <String, Object?>{'code': code, 'pendingWaveRides': ?pending},
     );
 
     test('une course : identifiant, montant et échéance (UTC) sont lus', () {
