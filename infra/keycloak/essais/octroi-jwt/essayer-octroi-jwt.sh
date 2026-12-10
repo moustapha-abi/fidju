@@ -576,7 +576,7 @@ refus_http() {
   local titre="$1" attendu="$2" code="$3" erreur="${4:-}" err obtenu refus=0
   err="$(jq -r '.error // ""' "$WORK/autre.json" 2>/dev/null || true)"
   if { [ "$code" = 400 ] || [ "$code" = 401 ] || [ "$code" = 403 ]; } && ! jq -e '.access_token' "$WORK/autre.json" >/dev/null 2>&1; then refus=1; fi
-  obtenu="HTTP $code, ${err:-sans erreur}$(jq -e '.access_token' "$WORK/autre.json" >/dev/null 2>&1 && echo ', JETONS ÉMIS')"
+  obtenu="HTTP $code, ${err:-sans erreur}$(jq -e '.access_token' "$WORK/autre.json" >/dev/null 2>&1 && echo ', JETONS ÉMIS' || true)"
   if [ -n "$erreur" ]; then
     if [ "$refus" = 1 ] && [ "$err" = "$erreur" ]; then
       noter "$titre" "ticket sans autre mode de connexion" "$attendu" "refusé ($obtenu)" oui oui
