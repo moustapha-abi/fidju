@@ -45,7 +45,8 @@ import sn.fidju.shared.IdGenerator;
  * <p>Révocation ({@code revokeTablet}, ADR 0040, point 9 ; ADR 0041, points 1 à 3) : seule l'heure de révocation est
  * posée, une fois pour toutes ; l'association et le service ouvert ne sont pas touchés. Les jetons de la tablette sont
  * refusés dès la requête suivante par la sécurité du cœur, qui relit la fiche à chaque requête
- * ({@link TabletDirectory}). L'événement {@link TabletRevoked} est publié à la première révocation ; le module
+ * ({@link TabletDirectory}). L'événement {@link TabletAssociationChanged} est publié à chaque association ou dissociation effective (le module
+ * {@code account} ferme alors les sessions STOMP de la tablette) ; l'événement {@link TabletRevoked} est publié à la première révocation ; le module
  * {@code account} ferme alors, après la validation, les sessions STOMP de la tablette.
  *
  * <p>Journaux : chaque modification est journalisée avec les identifiants concernés, le {@code sub} du compte qui l'a
@@ -351,8 +352,10 @@ public class FleetService {
             throw vehicleAlreadyHasTablet();
         }
 
-        tablet.assignTo(vehicleId, now());
+        Instant at = now();
+        tablet.assignTo(vehicleId, at);
         saveAndFlush(() -> tablets.saveAndFlush(tablet));
+        events.publishEvent(new TabletAssociationChanged(tabletId, at));
         log.info("Tablette {} associée au véhicule {} par le compte {}.", tabletId, vehicleId, FleetActor.current());
         return tablet.toView();
     }
@@ -371,6 +374,7 @@ public class FleetService {
         }
         tablet.unassign();
         saveAndFlush(() -> tablets.saveAndFlush(tablet));
+        events.publishEvent(new TabletAssociationChanged(tabletId, now()));
         log.info("Tablette {} dissociée du véhicule {} par le compte {}.", tabletId, vehicleId, FleetActor.current());
         return tablet.toView();
     }

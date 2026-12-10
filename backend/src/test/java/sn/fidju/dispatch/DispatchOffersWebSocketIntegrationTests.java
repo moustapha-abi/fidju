@@ -52,6 +52,7 @@ import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
+import sn.fidju.fleet.TabletAssociationChanged;
 import sn.fidju.ride.RideOrigin;
 import sn.fidju.ride.RideStatus;
 import sn.fidju.ride.RideStatusChanged;
@@ -309,6 +310,37 @@ class DispatchOffersWebSocketIntegrationTests {
         assertThat(otherInbox.leaks).isEmpty();
     }
 
+    /**
+     * Tablette réassociée à un autre véhicule pendant la session : le véhicule d'une session étant fixé au
+     * {@code CONNECT}, la session est fermée ({@code TOKEN_EXPIRED}, le client se reconnecte) et plus aucun message de
+     * l'ancien véhicule ne lui est livré. L'événement est publié comme le fait {@code FleetService}.
+     */
+    @Test
+    void aSessionIsClosedWhenItsTabletIsReassociatedAndGetsNothingMoreForTheOldVehicle() throws Exception {
+        Driver driver = driverAt(0.1005, "ZG-WS-11");
+        Driver spare = secondTabletOf(driver, "ZG-WS-12");
+        Connection connection = connect(driver.bearer());
+        StompSession session = connection.session();
+        sessions.add(session);
+        Inbox inbox = new Inbox();
+        session.subscribe(QUEUE, inbox);
+        awaitProbe(driver, inbox);
+
+        jdbc.update("UPDATE fidju.tablets SET vehicle_id = NULL, associated_at = NULL WHERE id = ?", spare.tablet());
+        jdbc.update("UPDATE fidju.tablets SET vehicle_id = ? WHERE id = ?", spare.vehicle(), driver.tablet());
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.executeWithoutResult(status -> publisher.publishEvent(
+                new TabletAssociationChanged(driver.tablet(), Instant.now())));
+
+        assertThat(connection.nextError()).isEqualTo("TOKEN_EXPIRED");
+        await().atMost(WAIT).until(() -> !session.isConnected());
+        // Message pour l'ancien véhicule : aucune session ouverte de cette tablette ne le reçoit.
+        transaction.executeWithoutResult(status -> realtime.offerClosed(
+                driver.id(), driver.vehicle(), UUID.randomUUID(), UUID.randomUUID(), OfferStatus.EXPIRED));
+        assertThat(inbox.types()).doesNotContain("DISPATCH_OFFER", "DISPATCH_OFFER_CLOSED");
+        jdbc.update("DELETE FROM fidju.event_publication WHERE event_type = ?", TabletAssociationChanged.class.getName());
+    }
+
     // ---------------------------------------------------------------- DISPATCH_OFFER_CLOSED
 
     @Test
@@ -407,7 +439,8 @@ class DispatchOffersWebSocketIntegrationTests {
 
         JsonNode closed = inbox.next("DISPATCH_OFFER_CLOSED");
         assertThat(closed.path("data").path("status").asText()).isEqualTo("WITHDRAWN");
-        assertThat(inbox.types()).doesNotContain("DISPATCH_OFFER_CLOSED");
+        // Un seul message de fermeture dans tout l'historique : celui de la transaction validée.
+        assertThat(inbox.count("DISPATCH_OFFER_CLOSED")).isEqualTo(1);
     }
 
     // ---------------------------------------------------------------- abonnement
@@ -467,6 +500,7 @@ class DispatchOffersWebSocketIntegrationTests {
                     driver.id().toString(), BROKER_QUEUE, Map.of("type", PROBE), headers.getMessageHeaders());
             return inbox.probeReceived(Duration.ofMillis(100));
         });
+        // La file de lecture est vidée des témoins restants ; l'historique des autres messages est conservé.
         inbox.clear();
     }
 
@@ -505,6 +539,8 @@ class DispatchOffersWebSocketIntegrationTests {
     private static final class Inbox implements StompFrameHandler {
 
         final BlockingQueue<JsonNode> messages = new LinkedBlockingQueue<>();
+        /** Types de tous les messages reçus autres que le témoin, dans l'ordre, jamais consommés ni effacés. */
+        final List<String> history = new java.util.concurrent.CopyOnWriteArrayList<>();
         final List<String> leaks = new java.util.concurrent.CopyOnWriteArrayList<>();
 
         @Override
@@ -518,7 +554,13 @@ class DispatchOffersWebSocketIntegrationTests {
                 leaks.add(String.valueOf(headers.getDestination()));
             }
             try {
-                messages.add(JSON.readTree(new String((byte[]) payload, UTF_8)));
+                JsonNode message = JSON.readTree(new String((byte[]) payload, UTF_8));
+                String type = message.path("type").asText();
+                if (!PROBE.equals(type)) {
+                    // Historique jamais vidé : un message divulgué avant le témoin reste visible aux assertions.
+                    history.add(type);
+                }
+                messages.add(message);
             } catch (java.io.IOException e) {
                 throw new IllegalStateException(e);
             }
@@ -533,9 +575,14 @@ class DispatchOffersWebSocketIntegrationTests {
             messages.clear();
         }
 
-        /** Types des messages encore en attente de lecture, sans les consommer. */
+        /** Types de tous les messages reçus depuis l'ouverture de l'abonnement, témoins exclus. */
         List<String> types() {
-            return messages.stream().map(message -> message.path("type").asText()).toList();
+            return List.copyOf(history);
+        }
+
+        /** Nombre de messages du type reçus depuis l'ouverture de l'abonnement. */
+        long count(String type) {
+            return history.stream().filter(type::equals).count();
         }
 
         /** Prochain message du type, les témoins et autres types écartés. */

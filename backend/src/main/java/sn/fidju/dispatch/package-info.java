@@ -54,7 +54,10 @@
  * session, l'identifiant du compte du chauffeur : un autre chauffeur ne reçoit rien. Pour le même chauffeur, seules
  * les sessions dont la tablette est associée au véhicule de la proposition la reçoivent (règle « Tablette appelante » du
  * contrat) : le véhicule de la proposition est porté par le message ({@code RealtimeAudience.VEHICLE_HEADER}, jamais écrit
- * dans la trame) et filtré au canal sortant par le contrôle d'accès STOMP du module Comptes, refus par défaut.
+ * dans la trame) et filtré au canal sortant par le contrôle d'accès STOMP du module Comptes, refus par défaut. Le véhicule d'une
+ * session est fixé au {@code CONNECT} : quand l'association d'une tablette change ({@code TabletAssociationChanged}, module
+ * Flotte), le module Comptes ferme les sessions de cette tablette ({@code TOKEN_EXPIRED}) et le client se reconnecte avec le
+ * véhicule courant ; plus aucune proposition de l'ancien véhicule n'est livrée.
  *
  * <p>Pas encore : message {@code RIDE_ASSIGNED} (course attribuée à la main) et notification push du chauffeur proposé
  * (L1-NOT-01). Question ouverte, non tranchée : écarter un tricycle dont une alerte {@code OUT_OF_ZONE} est ouverte.
