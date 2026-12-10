@@ -72,9 +72,6 @@ class ShiftWavePaymentPendingApiIntegrationTests {
     void oneDriverOnShift() {
         emptyTables();
         jdbc.update("DELETE FROM fidju.driver_idempotent_requests");
-        jdbc.update("DELETE FROM fidju.planned_shift_changes");
-        jdbc.update("DELETE FROM fidju.planned_shifts");
-        jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
         TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
@@ -113,6 +110,16 @@ class ShiftWavePaymentPendingApiIntegrationTests {
         jdbc.update("DELETE FROM fidju.ride_idempotent_requests");
         TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
+        // Le service ouvert de ce test, sans position, peut faire naître une alerte « tablette silencieuse »
+        // (alerts_shift_fk) : alertes et services supprimés ici pour ne rien laisser aux classes suivantes.
+        jdbc.update(
+                "DELETE FROM fidju.alerts WHERE vehicle_id = ?"
+                        + " OR shift_id IN (SELECT id FROM fidju.shifts WHERE vehicle_id = ?)",
+                V1,
+                V1);
+        jdbc.update("DELETE FROM fidju.planned_shift_changes");
+        jdbc.update("DELETE FROM fidju.planned_shifts");
+        jdbc.update("DELETE FROM fidju.shifts");
     }
 
     // ---------------------------------------------------------------- refus et désignation des courses
