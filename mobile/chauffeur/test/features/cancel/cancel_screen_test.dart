@@ -286,6 +286,72 @@ void main() {
     });
   });
 
+  group('annulation non confirmée et indice de défilement', () {
+    Finder hint() => find.byKey(const ValueKey<String>('scroll-hint'));
+
+    ScrollableState bodyScroller(WidgetTester tester) => tester.state<ScrollableState>(
+      find.descendant(of: find.byType(Scaffold).last, matching: find.byType(Scrollable)).first,
+    );
+
+    testWidgets('motif verrouillé puis retour du réseau : « cœur occupé », jamais « le passager sera prévenu »', (tester) async {
+      final FakeNetworkStatus network = FakeNetworkStatus();
+      gateway.results.add(const CancelRetry(offline: true));
+      await pumpCancel(tester, gateway, network: network);
+      await type(tester, demoReason);
+      await tester.tap(button(fr.cancelConfirm));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.cancelOfflineUncertain), findsOneWidget);
+
+      network.online = true;
+      network.changes.add(true);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.cancelOfflineUncertain), findsNothing);
+      expect(find.text(fr.cancelFailureBusy), findsOneWidget);
+      expect(find.text(fr.cancelReady), findsNothing);
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(tester.widget<TextField>(field()).enabled, isFalse, reason: 'le motif reste verrouillé');
+    });
+
+    testWidgets('motif vide, puis motif prêt jamais envoyé : textes inchangés', (tester) async {
+      await pumpCancel(tester, gateway);
+      expect(find.text(fr.cancelReasonEmpty), findsOneWidget);
+      await type(tester, demoReason);
+      expect(find.text(fr.cancelReady), findsOneWidget);
+      expect(find.text(fr.cancelFailureBusy), findsNothing);
+    });
+
+    testWidgets('sans réseau : texte « sans réseau » inchangé', (tester) async {
+      final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
+      await pumpCancel(tester, gateway, network: network);
+      await type(tester, demoReason);
+      expect(find.text(fr.cancelOfflineReason), findsOneWidget);
+      expect(find.text(fr.cancelFailureBusy), findsNothing);
+    });
+
+    testWidgets('texte à 200 % sans réseau : l\'indice s\'affiche, puis disparaît en fin de corps', (tester) async {
+      final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
+      await pumpCancel(tester, gateway, network: network, textScale: 2.0);
+      await type(tester, demoReason);
+      final ScrollableState scroller = bodyScroller(tester);
+      expect(scroller.position.maxScrollExtent, greaterThan(0));
+      expect(hint(), findsOneWidget);
+
+      scroller.position.jumpTo(scroller.position.maxScrollExtent);
+      await tester.pump();
+      await tester.pump();
+      expect(hint(), findsNothing);
+    });
+
+    testWidgets('l\'indice est présent exactement quand le corps peut défiler', (tester) async {
+      await pumpCancel(tester, gateway);
+      await type(tester, demoReason);
+      final bool scrolls = bodyScroller(tester).position.maxScrollExtent > 1;
+      expect(hint(), scrolls ? findsOneWidget : findsNothing);
+    });
+  });
+
   group('« Revenir à la course »', () {
     testWidgets('ferme l\'écran sans rien annuler ni envoyer, et vide le motif', (tester) async {
       final List<String> cancelled = <String>[];

@@ -27,6 +27,8 @@ import 'cancel_fakes.dart' as cf;
 /// ignorées. La carte de la maquette n'existe pas encore (partie suivante) : les captures
 /// montrent le panneau noir sans carte. Le motif est un texte fictif, pas une liste de motifs.
 const String folder = '../../../../../docs/design/captures/2026-12-10-chauffeur-annulation-app';
+const String folderUncertain =
+    '../../../../../docs/design/captures/2026-12-10-chauffeur-annulation-incertaine-app';
 
 void main() {
   setUpAll(() async {
@@ -38,7 +40,7 @@ void main() {
 
   Finder button(String label) => find.widgetWithText(RideButton, label);
 
-  Future<void> shoot(WidgetTester tester, String name) async {
+  Future<void> shoot(WidgetTester tester, String name, {String dir = folder}) async {
     await tester.runAsync(() async {
       final BuildContext context = tester.element(find.byKey(boundary));
       await precacheImage(
@@ -48,7 +50,7 @@ void main() {
     });
     await tester.pump();
     expect(tester.takeException(), isNull);
-    await expectLater(find.byKey(boundary), matchesGoldenFile('$folder/$name.png'));
+    await expectLater(find.byKey(boundary), matchesGoldenFile('$dir/$name.png'));
   }
 
   Future<void> writeReason(WidgetTester tester) async {
@@ -163,6 +165,41 @@ void main() {
     );
     await writeReason(tester);
     await shoot(tester, '08-annuler-sans-reseau-texte-200');
+  }, skip: !capture);
+
+  testWidgets('capture annulation non confirmée après retour du réseau', (tester) async {
+    final cf.FakeNetworkStatus network = cf.FakeNetworkStatus();
+    final cf.FakeCancelGateway gateway = cf.FakeCancelGateway()
+      ..results.add(const CancelRetry(offline: true));
+    await cf.pumpCancel(tester, gateway, network: network, boundaryKey: boundary);
+    await writeReason(tester);
+    await tester.tap(button(fr.cancelConfirm));
+    await tester.pumpAndSettle();
+    network.online = true;
+    network.changes.add(true);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    await shoot(tester, '01-non-confirmee-reseau-revenu', dir: folderUncertain);
+  }, skip: !capture);
+
+  testWidgets('capture sans réseau à 100 %', (tester) async {
+    final cf.FakeNetworkStatus network = cf.FakeNetworkStatus()..online = false;
+    await cf.pumpCancel(tester, cf.FakeCancelGateway(), network: network, boundaryKey: boundary);
+    await writeReason(tester);
+    await shoot(tester, '02-sans-reseau-100', dir: folderUncertain);
+  }, skip: !capture);
+
+  testWidgets('capture sans réseau à 200 % avec indice de défilement', (tester) async {
+    final cf.FakeNetworkStatus network = cf.FakeNetworkStatus()..online = false;
+    await cf.pumpCancel(
+      tester,
+      cf.FakeCancelGateway(),
+      network: network,
+      boundaryKey: boundary,
+      textScale: 2.0,
+    );
+    await writeReason(tester);
+    await shoot(tester, '03-sans-reseau-200-indice', dir: folderUncertain);
   }, skip: !capture);
 
   testWidgets('capture retour a disponible course annulee', (tester) async {
