@@ -192,6 +192,24 @@ if [ "$app" = passager ]; then
       'values\.isExcludedFromBackup = true'
   fi
 
+  # iOS : canal de plateforme « sn.fidju.passager/backup » (L1-MOB-00f partie 2, ADR 0014 point 7) :
+  # le code Dart (lib/data/local/backup_exclusion.dart) demande l'exclusion de la sauvegarde iCloud
+  # du dossier et des fichiers de la base locale (NSURLIsExcludedFromBackupKey). Le chemin doit se
+  # trouver sous Application Support ; aucun chemin ni erreur n'est journalisé.
+  if ! grep -q 'sn.fidju.passager/backup' "$appdelegate"; then
+    # ${1} est le groupe capturé par perl, pas une variable du shell.
+    # shellcheck disable=SC2016
+    remplacer "$appdelegate" \
+      '(    GeneratedPluginRegistrant\.register\(with: engineBridge\.pluginRegistry\)\n)' \
+      '${1}    registerBackupChannel(messenger: engineBridge.applicationRegistrar.messenger())\n' \
+      'registerBackupChannel\(messenger: engineBridge'
+    # shellcheck disable=SC2016
+    remplacer "$appdelegate" \
+      '(\n  func didInitializeImplicitFlutterEngine)' \
+      '\n  /// Canal « excludeFromBackup » : exclut un fichier ou un dossier de Application Support de la sauvegarde iCloud.\n  private func registerBackupChannel(messenger: FlutterBinaryMessenger) {\n    let channel = FlutterMethodChannel(name: "sn.fidju.passager/backup", binaryMessenger: messenger)\n    channel.setMethodCallHandler { call, result in\n      guard call.method == "excludeFromBackup",\n        let arguments = call.arguments as? [String: Any],\n        let path = arguments["path"] as? String\n      else {\n        result(FlutterMethodNotImplemented)\n        return\n      }\n      let fileManager = FileManager.default\n      guard let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,\n        URL(fileURLWithPath: path).standardizedFileURL.path.hasPrefix(support.standardizedFileURL.path)\n      else {\n        result(FlutterError(code: "OUTSIDE_SUPPORT", message: nil, details: nil))\n        return\n      }\n      guard fileManager.fileExists(atPath: path) else {\n        result(false)\n        return\n      }\n      do {\n        var url = URL(fileURLWithPath: path)\n        var values = URLResourceValues()\n        values.isExcludedFromBackup = true\n        try url.setResourceValues(values)\n        result(true)\n      } catch {\n        result(FlutterError(code: "EXCLUDE_FAILED", message: nil, details: nil))\n      }\n    }\n  }\n${1}' \
+      'private func registerBackupChannel'
+  fi
+
   # iOS : texte d'usage de la position pendant l'utilisation, en français (avis conformite).
   if ! grep -q 'NSLocationWhenInUseUsageDescription' "$dir/ios/Runner/Info.plist"; then
     # ${1} est le groupe capturé par perl, pas une variable du shell.
