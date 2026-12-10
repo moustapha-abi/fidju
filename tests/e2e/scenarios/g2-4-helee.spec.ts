@@ -41,9 +41,18 @@ test.describe('Critère 4 — course hélée', () => {
       expect(course.announcedPriceXof).toBe(prix);
       expect(course.discountXof).toBe(0);
       expect(course.amountDueXof).toBe(prix);
-      expect(course.driver?.id).toBe(identite.driverId);
+      // Vue du chauffeur : `driver` n'est pas servi (RideViews, schéma Ride : « servi au back-office seulement,
+      // toujours null pour le passager et le chauffeur », ADR 0033 décisions ouvertes). Null ou clé absente : les
+      // deux sont acceptés par le contrat (`driver` nullable).
+      expect(course.driver ?? null).toBeNull();
+      // `vehicle` et `shiftId` sont servis au chauffeur (`shiftId` n'est masqué qu'au passager).
       expect(course.vehicle?.id).toBe(identite.vehicleId);
       expect(course.shiftId).toBe(service.id);
+      // Le chauffeur de la course se vérifie sur la vue du back-office (RideViews, `RideDrivers`).
+      const vueOperateur = await operateur.lireCourse(course.id);
+      expect(vueOperateur.statut, JSON.stringify(vueOperateur.corps)).toBe(200);
+      expect(vueOperateur.corps.driver?.id).toBe(identite.driverId);
+      expect(vueOperateur.corps.vehicle?.id).toBe(identite.vehicleId);
 
       // Geste rejoué (même clé) : la même course, aucune seconde création.
       const rejeu = await api.creerCourseHelee(scene.decor.depart.point, undefined, cleCreation);
