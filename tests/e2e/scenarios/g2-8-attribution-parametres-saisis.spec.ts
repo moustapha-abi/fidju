@@ -1,5 +1,6 @@
 import { nouvelleCle, type Proposition } from '../outils/api';
 import { attendreJusqua, pause } from '../outils/attente';
+import { lireConfig } from '../outils/config';
 import {
   attendreStatutCourse,
   commanderCoursePassager,
@@ -113,7 +114,7 @@ test.describe('Critère 2 — attribution automatique et bascule chez l\'opérat
   }, testInfo) => {
     const { operateur } = scene;
     const passager = scene.client('passager-test');
-    const parametres = await saisirParametresDAttribution(scene.client('admin-test'), DELAI_DE_REPONSE_LONG_SECONDES);
+    const parametres = await saisirParametresDAttribution(scene.client('admin-test'), DELAI_DE_REPONSE_LONG_SECONDES, lireConfig());
     testInfo.annotations.push({
       type: 'parametres-d-essai',
       description: `rayon ${RAYON_D_ESSAI_METRES} m, réponse ${DELAI_DE_REPONSE_LONG_SECONDES} s, ${TENTATIVES_D_ESSAI} tentatives : valeurs d'essai, sans règle métier`,
@@ -138,8 +139,8 @@ test.describe('Critère 2 — attribution automatique et bascule chez l\'opérat
       expect(trame.destination).toBe(OFFRES);
       const offreDeLaTrame = trame.data['offer'] as Proposition;
       expect(offreDeLaTrame.rideId).toBe(commandee.id);
-      expect(offreDeLaTrame.attempt).toBe(1);
-      expect(Object.keys(offreDeLaTrame)).not.toContain('passenger');
+      expect(offreDeLaTrame.id).toBe(proposition.id);
+      controlerProposition(offreDeLaTrame, commandee.id, DELAI_DE_REPONSE_LONG_SECONDES);
 
       // Une proposition ne change pas le statut : la course reste en recherche jusqu'à la réponse.
       const lue = await operateur.lireCourse(commandee.id);
@@ -181,6 +182,18 @@ test.describe('Critère 2 — attribution automatique et bascule chez l\'opérat
       expect(rejeu.statut, JSON.stringify(rejeu.corps)).toBe(200);
       expect(rejeu.rejouee).toBe(true);
       expect(rejeu.corps.id).toBe(commandee.id);
+      expect(rejeu.corps.passenger?.id ?? null, 'rejeu : passenger.id absent de la vue du chauffeur').toBeNull();
+
+      // Vue du chauffeur après l'acceptation : ni `passenger.id`, ni `actor.userId` de l'auteur PASSENGER (ADR 0069,
+      // décision 3 ; contrat, listRideEvents).
+      const luParLeChauffeur = await chauffeur.api.lireCourse(commandee.id);
+      expect(luParLeChauffeur.statut, JSON.stringify(luParLeChauffeur.corps)).toBe(200);
+      expect(luParLeChauffeur.corps.passenger?.id ?? null, 'getRide : passenger.id absent').toBeNull();
+      const journalDuChauffeur = await chauffeur.api.listerEvenementsCourse(commandee.id);
+      expect(journalDuChauffeur.statut, JSON.stringify(journalDuChauffeur.corps)).toBe(200);
+      const creation = journalDuChauffeur.corps.items.find((e) => e.actor.role === 'PASSENGER');
+      expect(creation, 'l\'événement de création par le passager est dans le journal').toBeDefined();
+      expect(creation?.actor.userId ?? null, 'actor.userId du passager absent pour le chauffeur').toBeNull();
 
       const seconde = await chauffeur.api.accepterProposition(proposition.id);
       expect(seconde.statut, JSON.stringify(seconde.corps)).toBe(409);
@@ -201,7 +214,7 @@ test.describe('Critère 2 — attribution automatique et bascule chez l\'opérat
   }) => {
     const { operateur } = scene;
     const passager = scene.client('passager-test');
-    await saisirParametresDAttribution(scene.client('admin-test'), DELAI_DE_REPONSE_LONG_SECONDES);
+    await saisirParametresDAttribution(scene.client('admin-test'), DELAI_DE_REPONSE_LONG_SECONDES, lireConfig());
     const { chauffeur } = await preparerTricycle(scene);
     const flotte = await scene.ouvrirStomp('operateur-test');
     await flotte.abonner(FLEET_RIDES);
@@ -280,7 +293,7 @@ test.describe('Critère 2 — attribution automatique et bascule chez l\'opérat
     test.setTimeout(90_000);
     const { operateur } = scene;
     const passager = scene.client('passager-test');
-    await saisirParametresDAttribution(scene.client('admin-test'), DELAI_DE_REPONSE_COURT_SECONDES);
+    await saisirParametresDAttribution(scene.client('admin-test'), DELAI_DE_REPONSE_COURT_SECONDES, lireConfig());
     testInfo.annotations.push({
       type: 'parametres-d-essai',
       description: `rayon ${RAYON_D_ESSAI_METRES} m, réponse ${DELAI_DE_REPONSE_COURT_SECONDES} s, ${TENTATIVES_D_ESSAI} tentatives : valeurs d'essai, sans règle métier`,

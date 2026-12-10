@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { ClientApi, nouvelleCle, type Course, type ParametresAttribution, type StatutCourse } from './api';
 import { attendreJusqua } from './attente';
-import { lireConfig } from './config';
+import { lireConfig, type Config } from './config';
 import { exigerPileLocale } from './positions';
 import { type DecorCourse } from './zone';
 
@@ -59,8 +59,9 @@ export function parametresDEssai(delaiDeReponseSecondes: number): ParametresAttr
 export async function saisirParametresDAttribution(
   admin: ClientApi,
   delaiDeReponseSecondes: number,
+  config: Pick<Config, 'apiUrl' | 'keycloakUrl'> = lireConfig(),
 ): Promise<ParametresAttribution> {
-  exigerPileLocale(lireConfig());
+  exigerPileLocale(config);
   const voulus = parametresDEssai(delaiDeReponseSecondes);
   const saisie = await admin.modifierParametresAttribution(voulus);
   expect(saisie.statut, `updateDispatchSettings : ${JSON.stringify(saisie.corps)}`).toBe(200);
