@@ -383,7 +383,7 @@ void main() {
       expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
     });
 
-    testWidgets('paiement Wave en attente : refus en clair, aucun « Encaisser en espèces » (écran absent)', (
+    testWidgets('paiement Wave en attente, aucune course désignée : refus en clair, aucun « Encaisser en espèces »', (
       tester,
     ) async {
       close.answer = (int km) => const CloseRefused(CloseFailure.wavePaymentPending);

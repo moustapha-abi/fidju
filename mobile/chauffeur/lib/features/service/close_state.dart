@@ -51,6 +51,7 @@ class CloseState {
     this.queuedAside = false,
     this.lastReadingKm,
     this.queuedShiftId,
+    this.pendingWaveRides = const <PendingWaveRide>[],
   });
 
   final ClosePhase phase;
@@ -73,6 +74,18 @@ class CloseState {
 
   /// Identifiant de trace du dernier refus du cœur.
   final String? traceId;
+
+  /// Courses désignées par le dernier refus `WAVE_PAYMENT_PENDING` ; vide sinon.
+  final List<PendingWaveRide> pendingWaveRides;
+
+  /// Course à encaisser en espèces depuis l'écran de refus : seulement quand le refus
+  /// `WAVE_PAYMENT_PENDING` en désigne EXACTEMENT UNE. Avec plusieurs courses, ou sans
+  /// liste, rien n'est proposé (question ouverte de l'issue #583 : ce qui identifie
+  /// chaque course à l'écran).
+  PendingWaveRide? get cashableWaveRide =>
+      failure == CloseFailure.wavePaymentPending && pendingWaveRides.length == 1
+      ? pendingWaveRides.single
+      : null;
 
   /// Vrai quand le refus est arrivé au renvoi d'une fermeture mise en file (et
   /// non à la demande directe) : le texte le dit.
@@ -146,6 +159,7 @@ class CloseState {
     bool? queuedAside,
     int? lastReadingKm,
     String? queuedShiftId,
+    List<PendingWaveRide>? pendingWaveRides,
   }) => CloseState(
     phase: phase ?? this.phase,
     shift: shift ?? this.shift,
@@ -157,6 +171,7 @@ class CloseState {
     // Tout changement d'écran de la fermeture met fin au « retour au service ».
     lastReadingKm: lastReadingKm ?? this.lastReadingKm,
     queuedShiftId: queuedShiftId ?? this.queuedShiftId,
+    pendingWaveRides: clearFailure ? const <PendingWaveRide>[] : pendingWaveRides ?? this.pendingWaveRides,
     queuedAside: phase != null && phase != ClosePhase.idle ? false : queuedAside ?? this.queuedAside,
   );
 }

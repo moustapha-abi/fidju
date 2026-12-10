@@ -63,6 +63,23 @@ void main() {
       expect(problem.replayed, isTrue);
     });
 
+    test('le corps objet est gardé, un corps illisible donne null', () {
+      final ApiProblem withBody = ApiProblem.fromResponse(
+        status: 409,
+        headers: <String, String>{},
+        body: <String, Object?>{
+          'code': 'WAVE_PAYMENT_PENDING',
+          'pendingWaveRides': <Object?>[<String, Object?>{'rideId': 'r-1'}],
+        },
+      );
+      expect(withBody.body?['pendingWaveRides'], isA<List<Object?>>());
+      expect(
+        ApiProblem.fromResponse(status: 409, headers: <String, String>{}, body: 'texte').body,
+        isNull,
+      );
+      expect(ApiProblem.fromResponse(status: 409, headers: <String, String>{}).body, isNull);
+    });
+
     test('le statut HTTP prime sur celui du corps', () {
       final ApiProblem problem = ApiProblem.fromResponse(
         status: 500, headers: <String, String>{}, body: <String, Object?>{'status': 400},
