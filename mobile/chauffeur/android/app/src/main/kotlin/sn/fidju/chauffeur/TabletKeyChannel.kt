@@ -1,15 +1,17 @@
 package sn.fidju.chauffeur
 
+import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.security.keystore.StrongBoxUnavailableException
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
+import java.security.ProviderException
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.util.concurrent.Executors
@@ -26,8 +28,10 @@ object TabletKeyChannel {
     // Un seul fil : la génération (StrongBox) et la signature peuvent durer.
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+    private var strongBoxPresent = false
 
-    fun register(messenger: BinaryMessenger) {
+    fun register(context: Context, messenger: BinaryMessenger) {
+        strongBoxPresent = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
         MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "sign" -> {
@@ -62,11 +66,17 @@ object TabletKeyChannel {
     // Génère la paire à la première demande ; la réutilise ensuite.
     private fun ensureKey(store: KeyStore) {
         if (store.containsAlias(ALIAS)) return
-        try {
-            generate(strongBox = true)
-        } catch (e: StrongBoxUnavailableException) {
-            generate(strongBox = false) // repli sur l'environnement d'exécution de confiance (TEE)
+        if (strongBoxPresent) {
+            try {
+                generate(strongBox = true)
+                return
+            } catch (e: ProviderException) {
+                // StrongBoxUnavailableException en est une sous-classe ; certains appareils lèvent
+                // une ProviderException générique. On retire un alias créé à moitié, puis repli TEE.
+                if (store.containsAlias(ALIAS)) store.deleteEntry(ALIAS)
+            }
         }
+        generate(strongBox = false) // environnement d'exécution de confiance (TEE)
     }
 
     private fun generate(strongBox: Boolean) {
