@@ -1,0 +1,166 @@
+import 'package:chauffeur/features/offer/offer_format.dart' show formatXof;
+import 'package:chauffeur/features/payment/cash_gateway.dart';
+import 'package:chauffeur/features/payment/cash_payment_screen.dart';
+import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
+import 'package:chauffeur/features/queue/queue_gateway.dart';
+import 'package:chauffeur/features/ride/ride_gateway.dart';
+import 'package:chauffeur/features/service/shift_models.dart';
+import 'package:chauffeur/features/service/widgets/service_button.dart';
+import 'package:chauffeur/l10n/generated/app_localizations.dart';
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+
+import '../payment/cash_fakes.dart' show FakeCashGateway, IdleWaveQrGateway, completedRide;
+import '../queue/queue_fakes.dart' show FakeQueueGateway, cashAction, completeAction;
+import '../ride/ride_fakes.dart' show FakeRideGateway;
+import 'service_fakes.dart';
+
+/// Rappel d'un encaissement en espèces en file sur « Disponible » (L1-PAY-01).
+void main() {
+  setUpAll(DakarTime.ensureInitialized);
+
+  final AppLocalizations fr = frTexts();
+  const Key reminderKey = ValueKey<String>('rappel-encaissement-en-file');
+
+  Finder reminder() => find.byKey(reminderKey);
+  Finder service(String label) => find.widgetWithText(ServiceButton, label);
+
+  TextButton textButton(WidgetTester tester, String label) =>
+      tester.widget<TextButton>(find.descendant(of: service(label), matching: find.byType(TextButton)));
+
+  Future<void> pumpAvailable(
+    WidgetTester tester,
+    FakeQueueGateway queue, {
+    double textScale = 1.0,
+    FakeCashGateway? cash,
+  }) => pumpService(
+    tester,
+    FakeShiftGateway(context: ServiceContext(openShift: demoShift())),
+    textScale: textScale,
+    extra: <Override>[
+      queueGatewayProvider.overrideWithValue(queue),
+      cashGatewayProvider.overrideWithValue(cash ?? FakeCashGateway()),
+      waveQrGatewayProvider.overrideWithValue(IdleWaveQrGateway()),
+      rideGatewayProvider.overrideWithValue(FakeRideGateway(ride: completedRide())),
+    ],
+  );
+
+  testWidgets('encaissement en file : la carte s\'affiche au-dessus de l\'état, avec les textes de l\'app', (
+    tester,
+  ) async {
+    await pumpAvailable(tester, FakeQueueGateway(<OutboxPendingAction>[cashAction(amountXof: 1900)]));
+
+    expect(reminder(), findsOneWidget);
+    expect(find.text(fr.cashQueuedTitle), findsOneWidget);
+    expect(find.text('Encaissement en file, pas encore reçu par FIDJU'), findsOneWidget);
+    expect(find.text(fr.cashReminderQueuedText), findsOneWidget);
+    expect(fr.cashReminderQueuedText, 'Gardez le téléphone allumé.');
+    expect(find.text(fr.offerAmountValue(formatXof(1900))), findsWidgets);
+    expect(find.text(fr.cashReminderSee), findsOneWidget);
+    // Au-dessus de l'état « Disponible ».
+    expect(
+      tester.getTopLeft(reminder()).dy,
+      lessThan(tester.getTopLeft(find.text(fr.serviceAvailableTitle)).dy),
+    );
+    expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+  });
+
+  testWidgets('la carte fait au moins 64 dp et n\'utilise pas le rouge', (tester) async {
+    await pumpAvailable(tester, FakeQueueGateway(<OutboxPendingAction>[cashAction()]));
+
+    expect(tester.getSize(reminder()).height, greaterThanOrEqualTo(64));
+    final Iterable<Color?> colors = tester
+        .widgetList<Text>(find.descendant(of: reminder(), matching: find.byType(Text)))
+        .map((Text t) => t.style?.color);
+    expect(colors, isNot(contains(FidjuColors.red)));
+    final Iterable<Icon> icons = tester.widgetList<Icon>(find.descendant(of: reminder(), matching: find.byType(Icon)));
+    expect(icons.map((Icon i) => i.color), isNot(contains(FidjuColors.red)));
+  });
+
+  testWidgets('« Course hélée » et « Fermer mon service » restent actifs', (tester) async {
+    await pumpAvailable(tester, FakeQueueGateway(<OutboxPendingAction>[cashAction()]));
+
+    expect(reminder(), findsOneWidget);
+    expect(textButton(tester, fr.hailedButton).onPressed, isNotNull);
+    expect(textButton(tester, fr.serviceCloseShift).onPressed, isNotNull);
+  });
+
+  testWidgets('sans encaissement en file, ni carte ni texte du rappel', (tester) async {
+    await pumpAvailable(tester, FakeQueueGateway(<OutboxPendingAction>[completeAction()]));
+
+    expect(reminder(), findsNothing);
+    expect(find.text(fr.cashQueuedTitle), findsNothing);
+    expect(find.text(fr.cashReminderSee), findsNothing);
+    expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+  });
+
+  testWidgets('le rappel disparaît quand FIDJU a reçu l\'encaissement, sans redémarrage', (tester) async {
+    final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
+    await pumpAvailable(tester, queue);
+    expect(reminder(), findsOneWidget);
+
+    queue.deliver('k-cash');
+    await tester.pumpAndSettle();
+
+    expect(reminder(), findsNothing);
+    expect(find.text(fr.cashQueuedTitle), findsNothing);
+    expect(textButton(tester, fr.hailedButton).onPressed, isNotNull);
+  });
+
+  testWidgets('le rappel apparaît quand un encaissement est mis en file pendant « Disponible »', (tester) async {
+    final FakeQueueGateway queue = FakeQueueGateway();
+    await pumpAvailable(tester, queue);
+    expect(reminder(), findsNothing);
+
+    queue.items.add(cashAction());
+    queue.publish();
+    await tester.pumpAndSettle();
+
+    expect(reminder(), findsOneWidget);
+  });
+
+  testWidgets('sans file locale fournie, « Disponible » reste intact', (tester) async {
+    await pumpService(
+      tester,
+      FakeShiftGateway(context: ServiceContext(openShift: demoShift())),
+    );
+
+    expect(reminder(), findsNothing);
+    expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+  });
+
+  testWidgets('toucher la carte ouvre l\'encaissement en file de la course, puis « Je suis disponible » revient', (
+    tester,
+  ) async {
+    final FakeCashGateway cash = FakeCashGateway()..pending = 'k-cash';
+    await pumpAvailable(tester, FakeQueueGateway(<OutboxPendingAction>[cashAction()]), cash: cash);
+
+    await tester.tap(reminder());
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CashPaymentScreen), findsOneWidget);
+    expect(find.text(fr.waveQrQueuedPill), findsOneWidget);
+    expect(find.text(fr.cashQueuedTitle), findsOneWidget);
+
+    await tester.tap(find.text(fr.cashAvailable));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CashPaymentScreen), findsNothing);
+    expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+    expect(reminder(), findsOneWidget);
+  });
+
+  testWidgets('texte à 130 % : la carte reste lisible et touchable', (tester) async {
+    await pumpAvailable(
+      tester,
+      FakeQueueGateway(<OutboxPendingAction>[cashAction()]),
+      textScale: 1.3,
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(reminder(), findsOneWidget);
+    expect(tester.getSize(reminder()).height, greaterThanOrEqualTo(64));
+  });
+}

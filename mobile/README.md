@@ -350,6 +350,14 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 - **Heure** : heure de mise en file (`createdAt`), affichée en heure de Dakar.
 - **Captures** : `test/features/queue/queue_captures_test.dart`, dossier `docs/design/captures/2026-12-06-chauffeur-file-attente-envoi/`, produites par l'action `captures-tests` du workflow `mobile-outillage.yml`.
 
+## Rappel d'un encaissement en espèces en file (`mobile/chauffeur/lib/features/payment/cash_reminder.dart`, L1-PAY-01, proposition 52 du design)
+
+- **Portée** : première partie seulement, la carte de rappel sur « Disponible » pour un encaissement en file, pas encore reçu par FIDJU. Hors de cette partie (questions ouvertes 53 à 57 de `docs/design/README.md`) : l'état « refusé », le rappel du kilométrage de fin, l'écran « course concernée » complet.
+- **Source** : la file locale (`QueueGateway.watchPending()`), pas le contrôleur d'encaissement. `queuedCashReminderOf` retient le plus ancien encaissement en espèces dont le corps donne la course et le montant ; `queuedCashReminderProvider` suit la file et passe à `null` dès que l'action la quitte. Une action sortie de la file par un refus du cœur efface donc aussi le rappel : l'état « refusé » reste à livrer.
+- **Carte** : `CashQueuedReminderCard` (carte sombre à filet jaune, 64 dp au moins, sans rouge), au-dessus de l'état de « Disponible ». Elle ne désactive aucun bouton. Touchée, elle ouvre `CashPaymentScreen` de la course (« Payée · en file »).
+- **Textes** : `cashQueuedTitle` (repris), `cashReminderQueuedText` (2e phrase de `cashQueuedNotPaid`, reprise telle quelle) et `cashReminderSee` (« Voir la course », texte proposé, non validé).
+- **Captures** : `test/features/service/cash_reminder_captures_test.dart`, dossier `docs/design/captures/2026-12-10-chauffeur-rappel-encaissement-en-file/`, à produire par l'action `captures-tests` du workflow `mobile-outillage.yml`.
+
 ## Base locale chiffrée du chauffeur (`mobile/chauffeur/lib/data/local/`, L1-MOB-00f partie 1, ADR 0014 point 7)
 
 - **Deux bases, un dossier** : `fidju_outbox.db` (file des actions, `OutboxDatabase` de `fidju_shared`) et `fidju_positions.db` (file des positions, `PositionDatabase`) dans `fidju_db/`, sous le dossier de support de l'app (`getApplicationSupportDirectory`, le dossier `files` d'Android). Deux fichiers parce que chaque base a sa propre version de schéma ; elles partagent la même clé.

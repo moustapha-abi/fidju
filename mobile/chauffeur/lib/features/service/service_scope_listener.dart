@@ -6,6 +6,7 @@ import '../cancel/cancel_controller.dart';
 import '../hailed/hailed_controller.dart';
 import '../offer/offer_controller.dart';
 import '../payment/cash_controller.dart';
+import '../payment/cash_reminder.dart';
 import '../payment/wave_qr_controller.dart';
 import '../queue/queue_controller.dart';
 import '../ride/ride_controller.dart';
@@ -54,7 +55,9 @@ class ServiceScopeListener implements UserScopeListener {
       // Annulation : motif saisi (donnée personnelle possible) et clé d'idempotence, en mémoire.
       ..invalidate(cancelControllerProvider)
       // Vue de la file : état en mémoire seulement, la file persistée reste intacte.
-      ..invalidate(queueControllerProvider);
+      ..invalidate(queueControllerProvider)
+      // Rappel d'un encaissement en file : course et montant du compte d'avant, en mémoire.
+      ..invalidate(queuedCashReminderProvider);
     // `invalidate` ne reconstruit le contrôleur qu'à la lecture suivante : une réponse
     // d'envoi arrivée entre-temps réécrirait l'état purgé (« payé » après la fin de
     // session). Les contrôleurs déjà créés sont donc relus tout de suite, ce qui fait
