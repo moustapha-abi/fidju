@@ -45,6 +45,12 @@ class _PlanningSectionState extends ConsumerState<PlanningSection> {
     final List<PlannedShift>? shifts = state.shifts;
     final DateTime? receivedAt = state.receivedAt;
     final bool stale = state.failed && state.hasVersion;
+    final Widget refreshButton = ServiceButton(
+      label: l10n.planningRefresh,
+      kind: ServiceButtonKind.secondary,
+      icon: Icons.refresh,
+      onPressed: () => unawaited(ref.read(planningControllerProvider.notifier).refresh()),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -61,6 +67,12 @@ class _PlanningSectionState extends ConsumerState<PlanningSection> {
               ),
             ),
           ),
+        // Dernière version affichée : « Actualiser » sous sa date, au-dessus des créneaux,
+        // pour rester visible sans défiler (relecture design des captures).
+        if (stale && !state.loading) ...<Widget>[
+          refreshButton,
+          const SizedBox(height: FidjuSpacing.md),
+        ],
         if (shifts == null && state.loading)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: FidjuSpacing.lg),
@@ -75,14 +87,10 @@ class _PlanningSectionState extends ConsumerState<PlanningSection> {
             if (i > 0) const SizedBox(height: FidjuSpacing.sm),
             PlanningTile(shift: shifts[i], now: now),
           ],
-        if (state.failed && !state.loading) ...<Widget>[
+        // Sans version reçue, le bouton suit le message d'échec.
+        if (state.failed && !state.loading && !stale) ...<Widget>[
           const SizedBox(height: FidjuSpacing.md),
-          ServiceButton(
-            label: l10n.planningRefresh,
-            kind: ServiceButtonKind.secondary,
-            icon: Icons.refresh,
-            onPressed: () => unawaited(ref.read(planningControllerProvider.notifier).refresh()),
-          ),
+          refreshButton,
         ],
       ],
     );
