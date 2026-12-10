@@ -93,8 +93,10 @@ void main() {
   late _LoggedRideGateway rides;
   late StompClient client;
   late List<_Transport> transports;
+  late List<void Function()> timerCallbacks;
 
   setUp(() {
+    timerCallbacks = <void Function()>[];
     _events.clear();
     offers = FakeOfferGateway()..current = null;
     rides = _LoggedRideGateway(ride: rd.demoRide(id: demoRideId));
@@ -107,7 +109,10 @@ void main() {
         transports.add(transport);
         return transport;
       },
-      timers: (Duration delay, void Function() callback) => _InertTimer(),
+      timers: (Duration delay, void Function() callback) {
+        timerCallbacks.add(callback);
+        return _InertTimer();
+      },
     );
   });
 
@@ -276,6 +281,37 @@ void main() {
       expect(transports, isEmpty);
       expect(offers.loadCount, 0);
       expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+    });
+  });
+
+  group('abonnement au statut de la course refusé par le cœur', () {
+    testWidgets('refus répétés : reconnexion, plafond atteint, plus d\'abonnement de course, propositions toujours en direct', (tester) async {
+      await pumpAvailable(tester, currentRideId: demoRideId);
+      await connected(tester);
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+
+      for (int i = 0; i < 3; i++) {
+        transports.last.serverSends(
+          const StompFrame('ERROR', headers: <String, String>{'message': 'FORBIDDEN'}),
+        );
+        await settle(tester);
+        // Le client attend, sans s'arrêter : jamais de fin du direct des propositions.
+        expect(client.status, StompStatus.waiting, reason: 'refus ${i + 1}');
+        expect(client.stopReason, isNull);
+        timerCallbacks.last();
+        await settle(tester);
+        await connected(tester);
+      }
+
+      expect(client.status, StompStatus.connected);
+      final List<String?> destinations = transports.last.frames
+          .where((StompFrame f) => f.command == 'SUBSCRIBE')
+          .map((StompFrame f) => f.headers['destination'])
+          .toList();
+      expect(destinations, <String?>['/user/queue/dispatch/offers']);
+      // La course reste à l'écran, suivie par REST.
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+      expect(tester.takeException(), isNull);
     });
   });
 

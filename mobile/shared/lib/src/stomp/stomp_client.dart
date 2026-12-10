@@ -113,7 +113,7 @@ typedef StompMessageHandler = void Function(StompMessage message);
 
 /// Abonnement à une destination, rendu par [StompClient.subscribe].
 class StompSubscription {
-  StompSubscription._(this.id, this.destination, this._handler);
+  StompSubscription._(this.id, this.destination, this._handler, this._onRefused);
 
   /// Identifiant STOMP de l'abonnement (en-tête `id`).
   final String id;
@@ -122,6 +122,12 @@ class StompSubscription {
   final String destination;
 
   final StompMessageHandler _handler;
+
+  /// Présent pour un abonnement « à l'essai » (`subscribe(onRefused:)`).
+  final void Function()? _onRefused;
+
+  /// Refus `FORBIDDEN` consécutifs attribués à cet abonnement.
+  int _refused = 0;
   bool _active = true;
 
   /// Faux une fois l'abonnement résilié.
@@ -266,11 +272,26 @@ class StompClient {
 
   /// Abonne [handler] à [destination]. L'abonnement part tout de suite si la
   /// connexion est ouverte, sinon après le prochain `CONNECTED`.
-  StompSubscription subscribe(String destination, StompMessageHandler handler) {
+  ///
+  /// Avec [onRefused], l'abonnement est « à l'essai » (section 5, étape 8) : un `FORBIDDEN`
+  /// reçu après `CONNECTED` lui est attribué, car les autres abonnements du client sont
+  /// autorisés sans condition. Le client se reconnecte alors avec le délai croissant, sans
+  /// compter ce refus parmi ceux qui arrêtent la session. Après
+  /// [StompConfig.maxConsecutiveRefusals] refus consécutifs, l'abonnement est résilié, [onRefused]
+  /// est appelé une fois et la reconnexion se fait sans lui ; les autres abonnements restent
+  /// en direct. Un `FORBIDDEN` avant `CONNECTED` (refus du `CONNECT`) garde le traitement
+  /// ordinaire. Le compte repart de zéro à chaque message reçu sur l'abonnement et après une
+  /// connexion restée stable.
+  StompSubscription subscribe(
+    String destination,
+    StompMessageHandler handler, {
+    void Function()? onRefused,
+  }) {
     final StompSubscription subscription = StompSubscription._(
       'sub-${_nextSubscriptionId++}',
       destination,
       handler,
+      onRefused,
     );
     _subscriptions[subscription.id] = subscription;
     if (_status == StompStatus.connected) _sendSubscribe(subscription);
@@ -418,7 +439,11 @@ class StompClient {
     _tokenRenewed = false;
     // Le délai de reconnexion ne repart de zéro qu'après une session restée ouverte.
     _stableTimer = _timers(_config.stableConnection, () {
-      if (generation == _generation && _status == StompStatus.connected) _retries = 0;
+      if (generation != _generation || _status != StompStatus.connected) return;
+      _retries = 0;
+      for (final StompSubscription s in _subscriptions.values) {
+        s._refused = 0;
+      }
     });
     for (final StompSubscription subscription in _subscriptions.values.toList()) {
       _sendSubscribe(subscription);
@@ -434,6 +459,7 @@ class StompClient {
     if (envelope == null) return;
     // Un message reçu : la destination est bien ouverte, le compte de refus repart de zéro.
     _refusals = 0;
+    subscription._refused = 0;
     if (!_remember(envelope.messageId)) return;
     try {
       subscription._handler(
@@ -477,6 +503,7 @@ class StompClient {
       case 'TABLET_IDENTITY_REQUIRED':
         _haltTablet(used, SessionEndReason.tabletIdentityRequired);
       case 'FORBIDDEN':
+        if (_refuseTrialSubscription()) return;
         _refusals++;
         if (_refusals >= _config.maxConsecutiveRefusals) {
           _halt(StompStopReason.refused);
@@ -487,6 +514,35 @@ class StompClient {
         // `RATE_LIMITED`, erreur du serveur ou code inconnu : délai croissant.
         _scheduleRetry();
     }
+  }
+
+  /// `FORBIDDEN` reçu après `CONNECTED` alors qu'un abonnement à l'essai est ouvert : le refus
+  /// lui est attribué (les autres abonnements sont autorisés sans condition). Faux avant
+  /// `CONNECTED` (refus du `CONNECT`) ou sans abonnement à l'essai : traitement ordinaire.
+  bool _refuseTrialSubscription() {
+    if (_status != StompStatus.connected) return false;
+    final List<StompSubscription> trials = _subscriptions.values
+        .where((StompSubscription s) => s._onRefused != null)
+        .toList();
+    if (trials.isEmpty) return false;
+    final List<void Function()> dropped = <void Function()>[];
+    for (final StompSubscription trial in trials) {
+      trial._refused++;
+      if (trial._refused >= _config.maxConsecutiveRefusals) {
+        trial._active = false;
+        _subscriptions.remove(trial.id);
+        dropped.add(trial._onRefused!);
+      }
+    }
+    _scheduleRetry();
+    for (final void Function() callback in dropped) {
+      try {
+        callback();
+      } on Object catch (error, stackTrace) {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
+    }
+    return true;
   }
 
   /// Refus du téléphone (`TABLET_REVOKED`, `TABLET_IDENTITY_REQUIRED`) : arrêt sans

@@ -103,7 +103,12 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
       if (resumeRideId != null) {
         // Enregistré avant `OfferLive.open`, qui démarre la connexion : l'abonnement part au
         // `CONNECTED`, avant le signal qui lance la relecture de la course.
-        _rideLive = RideLive(client: client, rideId: resumeRideId, onRide: _onLiveRide)..open();
+        _rideLive = RideLive(
+          client: client,
+          rideId: resumeRideId,
+          onRide: _onLiveRide,
+          onRefused: _onRideRefused,
+        )..open();
       }
       _live = OfferLive(
         client: client,
@@ -152,6 +157,15 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   /// Direct arrêté sans reconnexion (refus, plus de session) : l'app suit par REST, la course à
   /// reprendre est relue sans attendre un abonnement qui ne viendra pas.
   void _onLiveStopped() {
+    if (!mounted || !_controller.resumePending) return;
+    _controller.markResumeReady();
+    unawaited(_controller.catchUp());
+  }
+
+  /// Le cœur refuse l'abonnement au statut de la course (plafond de refus atteint) : plus
+  /// d'abonnement de course, la course est suivie par REST ; les propositions restent en direct.
+  void _onRideRefused() {
+    _rideLive = null;
     if (!mounted || !_controller.resumePending) return;
     _controller.markResumeReady();
     unawaited(_controller.catchUp());

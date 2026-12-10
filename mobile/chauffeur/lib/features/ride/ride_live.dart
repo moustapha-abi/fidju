@@ -36,13 +36,24 @@ DriverRide? rideOfStatusEnvelope(StompEnvelope envelope, String rideId) {
 /// AVANT la connexion, si bien que le client l'envoie à chaque `CONNECTED`, avant de signaler
 /// « connecté » ; la relecture REST de la course ne part qu'à ce signal (section 5).
 class RideLive {
-  RideLive({required this.client, required this.rideId, required this.onRide});
+  RideLive({
+    required this.client,
+    required this.rideId,
+    required this.onRide,
+    this.onRefused,
+  });
 
   final StompClient client;
   final String rideId;
 
   /// Reçoit la course portée par un message valide ; la fusion se fait par `revision`.
   final void Function(DriverRide ride) onRide;
+
+  /// Le cœur a refusé l'abonnement un nombre plafonné de fois d'affilée (section 5, étape 8 ;
+  /// aujourd'hui, la vue du chauffeur n'est pas servie sur cette destination) : le client l'a
+  /// abandonné et se reconnecte sans lui, la file des propositions reste en direct. La course
+  /// se suit alors par REST.
+  final void Function()? onRefused;
 
   StompSubscription? _subscription;
 
@@ -52,9 +63,14 @@ class RideLive {
   /// S'abonne. Sans effet s'il est déjà ouvert. Ne démarre pas la connexion.
   void open() {
     if (isOpen) return;
+    // « À l'essai » : un `FORBIDDEN` ne coupe jamais le direct des propositions, il n'abandonne
+    // que cet abonnement, après le plafond de refus consécutifs du client.
     _subscription = client.subscribe(rideStatusDestination(rideId), (StompMessage message) {
       final DriverRide? ride = rideOfStatusEnvelope(message.envelope, rideId);
       if (ride != null) onRide(ride);
+    }, onRefused: () {
+      _subscription = null;
+      onRefused?.call();
     });
   }
 
