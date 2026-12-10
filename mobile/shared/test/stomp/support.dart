@@ -172,6 +172,10 @@ class FakeAuth implements StompAuth {
 
   @override
   Future<void> accountDisabled(StompCredentials used) async => calls.add('disabled');
+
+  @override
+  Future<void> tabletRefused(StompCredentials used, SessionEndReason reason) async =>
+      calls.add('tablet:${reason.name}');
 }
 
 /// Client sur faux canaux, faux temps et fausse session.

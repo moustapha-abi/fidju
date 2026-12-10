@@ -81,12 +81,31 @@ void main() {
     expect(h.store.values, isNot(contains(SecureTokenStore.tokensKey)));
   });
 
+  test('TABLET_REVOKED et TABLET_IDENTITY_REQUIRED : même fin de session que le 403 REST', () async {
+    for (final SessionEndReason reason in <SessionEndReason>[
+      SessionEndReason.tabletRevoked,
+      SessionEndReason.tabletIdentityRequired,
+    ]) {
+      await open();
+      final StompCredentials used = (await auth.credentials())!;
+
+      await auth.tabletRefused(used, reason);
+
+      expect(h.current, SessionExpired(reason));
+      expect(h.store.values, isNot(contains(SecureTokenStore.tokensKey)));
+    }
+  });
+
   test('une session changée entre-temps n\'est pas terminée par l\'ancien refus', () async {
     await open();
     final StompCredentials used = (await auth.credentials())!;
     await h.controller.signOut();
 
     await auth.accountDisabled(used);
+
+    expect(h.current, isA<SessionSignedOut>());
+
+    await auth.tabletRefused(used, SessionEndReason.tabletRevoked);
 
     expect(h.current, isA<SessionSignedOut>());
   });

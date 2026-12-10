@@ -428,15 +428,21 @@ void main() {
       expect(h.client.stopReason, StompStopReason.accountDisabled);
     });
 
-    test('un refus qu\'un nouvel essai ne lève pas arrête le client sans toucher la session', () async {
-      for (final String code in <String>['TABLET_REVOKED', 'TABLET_IDENTITY_REQUIRED']) {
+    test('TABLET_REVOKED et TABLET_IDENTITY_REQUIRED : arrêt sans reconnexion, motif transmis une fois', () async {
+      for (final (String code, String call) in <(String, String)>[
+        ('TABLET_REVOKED', 'tablet:tabletRevoked'),
+        ('TABLET_IDENTITY_REQUIRED', 'tablet:tabletIdentityRequired'),
+      ]) {
         final StompHarness h = StompHarness();
         await h.connect();
 
         await h.serverError(code);
+        await h.clock.advance(const Duration(minutes: 2));
 
+        expect(h.client.status, StompStatus.stopped, reason: code);
         expect(h.client.stopReason, StompStopReason.refused, reason: code);
-        expect(h.auth.calls, <String>['credentials'], reason: code);
+        expect(h.auth.calls, <String>['credentials', call], reason: code);
+        expect(h.transports, hasLength(1), reason: code);
       }
     });
 
