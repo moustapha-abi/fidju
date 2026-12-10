@@ -437,6 +437,8 @@
     var HL_INC = 'Hors réseau : « Confirmer l\'annulation » est inactif et le texte dit que l\'annulation n\'est pas confirmée (jamais « le passager n\'est pas prévenu » : la demande a peut-être été reçue). Réseau de retour : le texte reste « non confirmée » et le bouton redevient actif.';
     function jeu(sp, h) {
       var vers = sp ? 'c-surplace' : 'c-vers', k = sp ? 'c-annuler-sp' : 'c-annuler', st = sp ? 'SUR_PLACE' : 'ACCEPTEE';
+      /* État « non confirmée » : le motif saisi est conservé ; le motif d'exemple n'est posé qu'à l'ouverture directe de l'étape (champ vide) */
+      function incertain(q) { return function (d) { Object.assign(d, base, { annIncertain: q }); if (!(d.annMotif || '').trim()) d.annMotif = EX; }; }
       var base = { annDepuis: vers, annSimule409: false, annSimuleIncertain: null, annIncertain: null };
       var o = {};
       o[k] = { app: 'chf', ecran: sp ? 'c_annuler_sp' : 'c_annuler', ref: 4, statut: st, titre: 'Téléphone : annuler la course' + (sp ? ' (passager absent)' : ''), heure: h,
@@ -458,12 +460,12 @@
       /* Annulation non confirmée (c_annuler_incertain) : la demande est partie, sa réponse n'est pas arrivée. Rien n'est dit de plus que les
          textes de l'app ; la consigne « appeler l'opérateur ? » n'est pas dessinée (question ouverte du README, point 19). */
       o[k + '-incertain'] = { app: 'chf', ecran: 'c_annuler_incertain', ref: 4, statut: st, titre: 'Téléphone : annulation non confirmée', heure: h,
-        set: Object.assign({ annMotif: EX }, base, { annIncertain: 'occupe' }), note: NOTE_INC, hl: HL_INC,
+        set: incertain('occupe'), note: NOTE_INC, hl: HL_INC,
         variantes: [{ label: 'Réseau perdu à l\'envoi', net: false, go: k + '-incertain', erreur: true, aide: 'Le bouton est inactif jusqu\'au retour du réseau ; le texte ne dit pas que le passager n\'est pas prévenu.' },
           { label: 'Réseau de retour', net: true, go: k + '-incertain', aide: 'Le bouton redevient actif : « Confirmer l\'annulation » renvoie la demande avec le même motif.' },
           { label: 'Renvoi : déjà en cours de traitement', go: k + '-incertain-cours', erreur: true, aide: 'Le cœur répond que la demande est en cours : toucher de nouveau dans un instant.' }] };
       o[k + '-incertain-cours'] = { app: 'chf', ecran: 'c_annuler_incertain', ref: 4, statut: st, titre: 'Téléphone : annulation en cours de traitement', heure: h,
-        set: Object.assign({ annMotif: EX }, base, { annIncertain: 'cours' }), note: 'Après un renvoi : la demande précédente est encore en cours de traitement. Le motif reste verrouillé, « Confirmer l\'annulation » permet de renvoyer dans un instant (même clé d\'idempotence, un seul effet).' };
+        set: incertain('cours'), note: 'Après un renvoi : la demande précédente est encore en cours de traitement. Le motif reste verrouillé, « Confirmer l\'annulation » permet de renvoyer dans un instant (même clé d\'idempotence, un seul effet).' };
       return o;
     }
     var e = Object.assign(jeu(false, hVers), jeu(true, hSp));
