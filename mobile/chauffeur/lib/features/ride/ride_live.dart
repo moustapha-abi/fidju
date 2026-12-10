@@ -1,0 +1,67 @@
+import 'dart:async';
+
+import 'package:fidju_shared/fidju_shared.dart';
+
+import 'ride_models.dart';
+
+/// Destination du statut d'une course (`docs/api/websocket.md`, section 3.4) : le chauffeur
+/// attribué y reçoit chaque transition de statut et le cycle du paiement.
+String rideStatusDestination(String rideId) => '/topic/rides/$rideId/status';
+
+/// Types de message de la destination qui portent la course dans `data.ride` (section 3.4).
+const Set<String> _rideMessageTypes = <String>{
+  'RIDE_STATUS_CHANGED',
+  'RIDE_UPDATED',
+  'PAYMENT_AWAITED',
+  'PAYMENT_STATUS_CHANGED',
+  'PAYMENT_TIMEOUT',
+  'PAYMENT_RECEIVED',
+};
+
+/// Course portée par un message de la destination du statut, ou `null` : type inconnu
+/// (ignoré, section 2), course absente ou d'une autre course que [rideId], statut inconnu, ou
+/// `revision` illisible (sans jeton d'ordre, le message ne se fusionne pas : la relecture REST
+/// tranche).
+DriverRide? rideOfStatusEnvelope(StompEnvelope envelope, String rideId) {
+  if (!_rideMessageTypes.contains(envelope.type)) return null;
+  final Object? data = envelope.data;
+  if (data is! Map<String, Object?>) return null;
+  final DriverRide? ride = DriverRide.tryParse(data['ride']);
+  if (ride == null || ride.id != rideId || ride.revision == null) return null;
+  return ride;
+}
+
+/// Abonnement de l'app à `/topic/rides/{rideId}/status` pour la course reprise après un
+/// redémarrage (L1-RID-04). Il partage le client du direct des propositions : il s'enregistre
+/// AVANT la connexion, si bien que le client l'envoie à chaque `CONNECTED`, avant de signaler
+/// « connecté » ; la relecture REST de la course ne part qu'à ce signal (section 5).
+class RideLive {
+  RideLive({required this.client, required this.rideId, required this.onRide});
+
+  final StompClient client;
+  final String rideId;
+
+  /// Reçoit la course portée par un message valide ; la fusion se fait par `revision`.
+  final void Function(DriverRide ride) onRide;
+
+  StompSubscription? _subscription;
+
+  /// Vrai tant que l'abonnement est ouvert.
+  bool get isOpen => _subscription != null;
+
+  /// S'abonne. Sans effet s'il est déjà ouvert. Ne démarre pas la connexion.
+  void open() {
+    if (isOpen) return;
+    _subscription = client.subscribe(rideStatusDestination(rideId), (StompMessage message) {
+      final DriverRide? ride = rideOfStatusEnvelope(message.envelope, rideId);
+      if (ride != null) onRide(ride);
+    });
+  }
+
+  /// Résilie l'abonnement ; la connexion reste à son propriétaire.
+  void close() {
+    final StompSubscription? subscription = _subscription;
+    _subscription = null;
+    if (subscription != null) client.unsubscribe(subscription);
+  }
+}

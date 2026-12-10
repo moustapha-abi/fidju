@@ -264,6 +264,16 @@ class RideController extends Notifier<RideState> {
     }
   }
 
+  /// Course reçue en direct (`/topic/rides/{rideId}/status`, reprise de la course après un
+  /// redémarrage, L1-RID-04) : elle suit la règle de fusion d'une course relue
+  /// ([_onFreshRide]), par `revision`. Écartée si l'écran n'est pas ouvert sur cette course ;
+  /// reçue avant la fin de la première lecture, elle est appliquée, et la lecture, si elle est
+  /// plus ancienne, est ignorée à son tour.
+  void onLiveRide(DriverRide ride) {
+    if (!ref.mounted || state.rideId != ride.id) return;
+    _onFreshRide(ride);
+  }
+
   /// Course relue : elle remplace l'état, sauf si elle est plus ancienne ou égale à
   /// celle déjà appliquée, ou si une action en file n'a rien changé au statut
   /// (l'attente reste affichée).

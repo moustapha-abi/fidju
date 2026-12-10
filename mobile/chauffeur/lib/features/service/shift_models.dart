@@ -27,6 +27,7 @@ class Shift {
     required this.startedAt,
     required this.vehicle,
     required this.startOdometerKm,
+    this.currentRideId,
   });
 
   final String id;
@@ -35,6 +36,12 @@ class Shift {
   final DateTime startedAt;
   final VehicleInfo vehicle;
   final int startOdometerKm;
+
+  /// Course `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE` du chauffeur (`Shift.currentRideId`,
+  /// contrat 3.23.0), lue par `getCurrentShift` pour reprendre la course après un
+  /// redémarrage. `null` sans course dans ces statuts, et pour un champ absent (cœur plus
+  /// ancien que 3.23.0) ou illisible : l'app suit alors le chemin des propositions.
+  final String? currentRideId;
 
   /// Lit un `Shift` ouvert ; `null` si la valeur n'en est pas un (statut autre
   /// que `OPEN`, champ obligatoire absent ou mal typé).
@@ -53,8 +60,11 @@ class Shift {
       startedAt: started.toUtc(),
       vehicle: vehicle,
       startOdometerKm: odometer,
+      currentRideId: _rideId(json['currentRideId']),
     );
   }
+
+  static String? _rideId(Object? value) => value is String && value.isNotEmpty ? value : null;
 }
 
 /// Ce que la configuration de la tablette dit du véhicule (`TabletReportingConfig`).

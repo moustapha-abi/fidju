@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../offer/offer_controller.dart' show offerResumeRideIdProvider;
 import 'close_controller.dart';
 import 'close_gateway.dart';
 import 'close_state.dart';
@@ -92,6 +93,9 @@ class ServiceController extends Notifier<ServiceState> {
       final Shift? open = context.openShift;
       if (open != null) {
         _stopQueuedWatch();
+        // Course en cours retrouvée (`Shift.currentRideId`, L1-RID-04) : publiée AVANT
+        // l'affichage de Disponible, dont l'hôte la reprend avant de lire une proposition.
+        ref.read(offerResumeRideIdProvider.notifier).set(open.currentRideId);
         state = state.copyWith(
           context: context,
           contextUnavailable: false,

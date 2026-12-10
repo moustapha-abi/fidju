@@ -1,0 +1,281 @@
+import 'dart:async';
+
+import 'package:chauffeur/features/offer/offer_controller.dart';
+import 'package:chauffeur/features/offer/offer_state.dart';
+import 'package:chauffeur/features/ride/ride_controller.dart';
+import 'package:chauffeur/features/ride/ride_gateway.dart';
+import 'package:chauffeur/features/ride/ride_models.dart';
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+
+import '../ride/ride_fakes.dart' as rd show FakeRideGateway, demoRide;
+import 'offer_fakes.dart';
+
+/// Reprise de la course en cours après un redémarrage (L1-RID-04, contrat 3.23.0) : la course
+/// désignée par `Shift.currentRideId` est relue par `getRide` APRÈS l'abonnement à son statut,
+/// et passe avant toute proposition.
+class _Resume extends OfferResumeRideId {
+  _Resume(this.rideId);
+
+  final String? rideId;
+
+  @override
+  String? build() => rideId;
+}
+
+void main() {
+  late rd.FakeRideGateway rides;
+
+  OfferEnv envFor({String? resume = demoRideId, FakeOfferGateway? offers}) {
+    return OfferEnv(
+      gateway: offers ?? (FakeOfferGateway()..current = null),
+      extraOverrides: <Override>[
+        rideGatewayProvider.overrideWithValue(rides),
+        offerResumeRideIdProvider.overrideWith(() => _Resume(resume)),
+      ],
+    );
+  }
+
+  setUp(() {
+    rides = rd.FakeRideGateway(ride: rd.demoRide(id: demoRideId));
+  });
+
+  group('course en cours désignée par le service ouvert', () {
+    for (final (RideStatus status, String label) in <(RideStatus, String)>[
+      (RideStatus.accepted, 'ACCEPTEE'),
+      (RideStatus.onSite, 'SUR_PLACE'),
+      (RideStatus.inProgress, 'EN_COURSE'),
+    ]) {
+      test('$label : relue après l\'abonnement, ouverte sans lire de proposition', () async {
+        rides.ride = rd.demoRide(id: demoRideId, status: status, revision: 7);
+        final OfferEnv env = envFor();
+        await env.start();
+
+        // Avant l'abonnement du direct : aucune lecture, ni de la course ni d'une proposition.
+        expect(rides.loaded, isEmpty);
+        expect(env.gateway.loadCount, 0);
+        expect(env.container.read(offerControllerProvider).phase, OfferPhase.loading);
+        expect(env.controller.resumePending, isTrue);
+
+        // L'abonnement est envoyé : la course est relue.
+        env.controller.markResumeReady();
+        await env.controller.catchUp();
+
+        expect(rides.loaded, <String>[demoRideId]);
+        expect(env.gateway.loadCount, 0);
+        final OfferState state = env.container.read(offerControllerProvider);
+        expect(state.phase, OfferPhase.accepted);
+        expect(state.rideId, demoRideId);
+        expect(env.controller.resumePending, isFalse);
+        expect(env.container.read(offerResumeRideIdProvider), isNull);
+      });
+    }
+
+    test('la reprise ne se rejoue pas une fois réglée', () async {
+      final OfferEnv env = envFor();
+      await env.start();
+      env.controller.markResumeReady();
+      await env.controller.catchUp();
+      await env.controller.catchUp();
+
+      expect(rides.loaded, <String>[demoRideId]);
+    });
+  });
+
+  group('sans course en cours', () {
+    test('champ absent ou null : chemin des propositions, course jamais lue', () async {
+      final OfferEnv env = envFor(resume: null);
+      await env.start();
+
+      expect(env.gateway.loadCount, 1);
+      expect(rides.loaded, isEmpty);
+      expect(env.container.read(offerControllerProvider).phase, OfferPhase.none);
+      expect(env.controller.resumePending, isFalse);
+    });
+
+    test('markResumeReady sans reprise n\'a aucun effet', () async {
+      final OfferEnv env = envFor(resume: null);
+      await env.start();
+      env.controller.markResumeReady();
+      await env.controller.catchUp();
+
+      expect(rides.loaded, isEmpty);
+    });
+  });
+
+  group('course qui n\'est plus à reprendre', () {
+    for (final (RideStatus status, String label) in <(RideStatus, String)>[
+      (RideStatus.completed, 'TERMINEE'),
+      (RideStatus.paid, 'PAYEE'),
+      (RideStatus.cancelled, 'ANNULEE'),
+    ]) {
+      test('$label : aucun écran de course, le chemin des propositions prend le relais', () async {
+        rides.ride = rd.demoRide(id: demoRideId, status: status, revision: 8);
+        final OfferEnv env = envFor();
+        await env.start();
+        env.controller.markResumeReady();
+        await env.controller.catchUp();
+
+        expect(rides.loaded, <String>[demoRideId]);
+        expect(env.gateway.loadCount, 1);
+        final OfferState state = env.container.read(offerControllerProvider);
+        expect(state.phase, OfferPhase.none);
+        expect(state.rideId, isNull);
+        expect(env.controller.resumePending, isFalse);
+      });
+    }
+
+    test('404 : rien à reprendre, chemin des propositions', () async {
+      rides.loadError = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND');
+      final OfferEnv env = envFor();
+      await env.start();
+      env.controller.markResumeReady();
+      await env.controller.catchUp();
+
+      expect(env.gateway.loadCount, 1);
+      expect(env.container.read(offerControllerProvider).phase, OfferPhase.none);
+      expect(env.controller.resumePending, isFalse);
+    });
+  });
+
+  group('relecture en échec', () {
+    test('hors réseau : état honnête, aucune proposition lue, « Actualiser » reprend', () async {
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      final OfferEnv env = envFor();
+      await env.start();
+      env.controller.markResumeReady();
+      await env.controller.catchUp();
+
+      OfferState state = env.container.read(offerControllerProvider);
+      expect(state.phase, OfferPhase.loadFailed);
+      expect(state.offline, isTrue);
+      expect(state.rideId, isNull);
+      expect(env.gateway.loadCount, 0);
+      expect(env.controller.resumePending, isTrue);
+
+      // Retour du réseau : la même reprise repart, sans inventer d'écran entre-temps.
+      rides.loadError = null;
+      await env.controller.reload();
+
+      state = env.container.read(offerControllerProvider);
+      expect(state.phase, OfferPhase.accepted);
+      expect(state.rideId, demoRideId);
+      expect(rides.loaded, <String>[demoRideId, demoRideId]);
+      expect(env.gateway.loadCount, 0);
+    });
+
+    test('erreur du cœur : message du cœur, reprise gardée, relancée par le rattrapage', () async {
+      rides.loadError = const ApiProblem(status: 500, traceId: 'trace-reprise');
+      final OfferEnv env = envFor();
+      await env.start();
+      env.controller.markResumeReady();
+      await env.controller.catchUp();
+
+      final OfferState failed = env.container.read(offerControllerProvider);
+      expect(failed.phase, OfferPhase.loadFailed);
+      expect(failed.traceId, 'trace-reprise');
+      expect(env.controller.resumePending, isTrue);
+
+      rides.loadError = null;
+      await env.controller.catchUp();
+
+      expect(env.container.read(offerControllerProvider).phase, OfferPhase.accepted);
+    });
+
+    test('réponse illisible : reprise gardée, rien n\'est affirmé', () async {
+      rides.loadError = const UnexpectedRideResponse();
+      final OfferEnv env = envFor();
+      await env.start();
+      env.controller.markResumeReady();
+      await env.controller.catchUp();
+
+      expect(env.container.read(offerControllerProvider).phase, OfferPhase.loadFailed);
+      expect(env.controller.resumePending, isTrue);
+      expect(env.gateway.loadCount, 0);
+    });
+  });
+
+  group('messages de statut reçus pendant la relecture (fusion par revision)', () {
+    Future<OfferState> readWhile(
+      OfferEnv env,
+      void Function(OfferController controller) during,
+    ) async {
+      final Completer<void> gate = Completer<void>();
+      rides.loadGate = gate;
+      await env.start();
+      env.controller.markResumeReady();
+      final Future<void> reading = env.controller.catchUp();
+      await pumpEventQueue();
+      expect(rides.loaded, <String>[demoRideId]);
+      during(env.controller);
+      gate.complete();
+      await reading;
+      return env.container.read(offerControllerProvider);
+    }
+
+    test('message plus récent que la lecture : il l\'emporte (course annulée : pas d\'écran)', () async {
+      rides.ride = rd.demoRide(id: demoRideId, status: RideStatus.accepted, revision: 3);
+      final OfferEnv env = envFor();
+      final OfferState state = await readWhile(env, (OfferController controller) {
+        controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 4));
+      });
+
+      expect(state.phase, OfferPhase.none);
+      expect(state.rideId, isNull);
+    });
+
+    test('message plus ancien que la lecture : ignoré', () async {
+      rides.ride = rd.demoRide(id: demoRideId, status: RideStatus.onSite, revision: 5);
+      final OfferEnv env = envFor();
+      final OfferState state = await readWhile(env, (OfferController controller) {
+        controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 4));
+      });
+
+      expect(state.phase, OfferPhase.accepted);
+      expect(state.rideId, demoRideId);
+    });
+
+    test('plusieurs messages : le plus récent est gardé, quel que soit l\'ordre d\'arrivée', () async {
+      rides.ride = rd.demoRide(id: demoRideId, status: RideStatus.accepted, revision: 3);
+      final OfferEnv env = envFor();
+      final OfferState state = await readWhile(env, (OfferController controller) {
+        controller
+          ..onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 6))
+          ..onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.onSite, revision: 4));
+      });
+
+      expect(state.phase, OfferPhase.none);
+    });
+
+    test('message d\'une autre course : ignoré', () async {
+      rides.ride = rd.demoRide(id: demoRideId, status: RideStatus.accepted, revision: 3);
+      final OfferEnv env = envFor();
+      final OfferState state = await readWhile(env, (OfferController controller) {
+        controller.onLiveRide(
+          rd.demoRide(id: 'autre-course', status: RideStatus.cancelled, revision: 9),
+        );
+      });
+
+      expect(state.phase, OfferPhase.accepted);
+    });
+
+    test('après la reprise, un message va à l\'écran de la course ouvert, fusionné par revision', () async {
+      final OfferEnv env = envFor();
+      await env.start();
+      env.controller.markResumeReady();
+      await env.controller.catchUp();
+      final RideController ride = env.container.read(rideControllerProvider.notifier);
+      await ride.open(demoRideId);
+      expect(env.container.read(rideControllerProvider).ride!.status, RideStatus.accepted);
+
+      env.controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.onSite, revision: 4));
+      expect(env.container.read(rideControllerProvider).ride!.status, RideStatus.onSite);
+
+      // Révision inférieure : ignorée.
+      env.controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.accepted, revision: 2));
+      expect(env.container.read(rideControllerProvider).ride!.status, RideStatus.onSite);
+    });
+  });
+}

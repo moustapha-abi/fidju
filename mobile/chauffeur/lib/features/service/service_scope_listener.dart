@@ -45,6 +45,8 @@ class ServiceScopeListener implements UserScopeListener {
       ..invalidate(dayCountersProvider)
       ..invalidate(hailedControllerProvider)
       ..invalidate(offerControllerProvider)
+      // La course à reprendre du chauffeur d'avant n'est jamais reprise par le suivant.
+      ..invalidate(offerResumeRideIdProvider)
       // La course et sa relecture du paiement Wave s'arrêtent avec la session.
       ..invalidate(rideControllerProvider)
       // Encaissement, paiement Wave QR, alerte : course, montants et clés d'idempotence.

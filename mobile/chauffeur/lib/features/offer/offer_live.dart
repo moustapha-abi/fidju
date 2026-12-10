@@ -118,11 +118,20 @@ OfferLiveEvent? offerLiveEventOf(StompEnvelope envelope) {
 /// (service ouvert). Ordre de la section 5 : abonnement, puis connexion ; à chaque
 /// `CONNECTED` (première connexion et reconnexions), [onConnected] relance le rattrapage REST.
 class OfferLive {
-  OfferLive({required this.client, required this.onEvent, required this.onConnected});
+  OfferLive({
+    required this.client,
+    required this.onEvent,
+    required this.onConnected,
+    this.onStopped,
+  });
 
   final StompClient client;
   final void Function(OfferLiveEvent event) onEvent;
   final void Function() onConnected;
+
+  /// Le client s'est arrêté sans reconnexion (refus, plus de session) : l'app suit par REST.
+  /// Pas appelé après [close].
+  final void Function()? onStopped;
 
   StompSubscription? _subscription;
   StreamSubscription<StompStatus>? _statuses;
@@ -135,6 +144,7 @@ class OfferLive {
     if (isOpen) return;
     _statuses = client.statuses.listen((StompStatus status) {
       if (status == StompStatus.connected) onConnected();
+      if (status == StompStatus.stopped && isOpen) onStopped?.call();
     });
     _subscription = client.subscribe(offerQueueDestination, (StompMessage message) {
       final OfferLiveEvent? event = offerLiveEventOf(message.envelope);

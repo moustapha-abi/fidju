@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../ride/ride_controller.dart';
 import '../ride/ride_gateway.dart';
 import '../ride/ride_models.dart';
 import 'offer_gateway.dart';
@@ -81,6 +82,20 @@ class OfferController extends Notifier<OfferState> {
   /// contrôleur à la fin de session).
   final Map<String, int> _assignedRevisions = <String, int>{};
 
+  /// Course à reprendre après un redémarrage (`Shift.currentRideId`, contrat 3.23.0), tant que
+  /// la reprise n'est pas réglée : `null` sans reprise. Lue à la construction depuis
+  /// [offerResumeRideIdProvider] ; tant qu'elle est posée, aucune proposition n'est lue : la
+  /// course passe d'abord.
+  String? _resumeRideId;
+
+  /// Le direct de la course est abonné (ou l'app se passe du direct) : la course peut être relue.
+  /// Sans cela la relecture attend : elle ne part jamais avant l'abonnement (contrat, section 5).
+  bool _resumeReady = false;
+
+  /// Course la plus récente reçue en direct pendant la reprise, fusionnée par `revision` avec
+  /// la course relue.
+  DriverRide? _resumeLive;
+
   /// Nombre de propositions reçues en direct : une lecture partie avant elle et rendue `204`
   /// après ne la retire pas.
   int _liveOffers = 0;
@@ -116,6 +131,9 @@ class OfferController extends Notifier<OfferState> {
     _liveClosedIds.clear();
     _assignedRevisions.clear();
     _liveOffers = 0;
+    _resumeRideId = ref.read(offerResumeRideIdProvider);
+    _resumeReady = false;
+    _resumeLive = null;
     unawaited(_load());
     return const OfferState();
   }
@@ -241,6 +259,132 @@ class OfferController extends Notifier<OfferState> {
     onLiveAssigned(rideId, revision);
   }
 
+  /// Course à reprendre non encore réglée (`Shift.currentRideId` renseigné).
+  bool get resumePending => _resumeRideId != null;
+
+  /// Le direct de la course est abonné (première connexion, reconnexion), ou l'app s'en passe
+  /// (aucun direct branché, direct arrêté : le rattrapage REST suit alors seul, section 5) :
+  /// la relecture de la course peut partir. Sans effet sans reprise. L'appelant lance ensuite
+  /// [catchUp].
+  void markResumeReady() {
+    if (_resumeRideId != null) _resumeReady = true;
+  }
+
+  /// Course reçue en direct sur `/topic/rides/{rideId}/status`. Pendant la reprise de cette
+  /// course, la plus récente (`revision`) est gardée pour être fusionnée avec la course relue ;
+  /// sinon elle va à l'écran de la course ouvert, qui la fusionne de même.
+  void onLiveRide(DriverRide ride) {
+    if (!ref.mounted) return;
+    if (_resumeRideId == ride.id) {
+      final int? known = _resumeLive?.revision;
+      final int? incoming = ride.revision;
+      if (_resumeLive == null || (incoming != null && (known == null || incoming > known))) {
+        _resumeLive = ride;
+      }
+      return;
+    }
+    ref.read(rideControllerProvider.notifier).onLiveRide(ride);
+  }
+
+  /// Statuts qui rouvrent la course après un redémarrage (`Shift.currentRideId`).
+  static bool _resumable(RideStatus status) =>
+      status == RideStatus.accepted ||
+      status == RideStatus.onSite ||
+      status == RideStatus.inProgress;
+
+  /// Reprise de la course en cours (L1-RID-04) : la course est relue par `getRide` (vue du
+  /// chauffeur), APRÈS l'abonnement à son statut ([markResumeReady]). `ACCEPTEE`, `SUR_PLACE` et
+  /// `EN_COURSE` ouvrent l'écran de la course comme une acceptation ; un autre statut (course
+  /// finie ou annulée entre-temps) ou un `404` laissent la main au chemin des propositions.
+  /// Un échec de lecture garde la reprise : « Actualiser », le retour du réseau, la reprise de
+  /// l'app et la reconnexion la relancent ; aucun écran n'est inventé.
+  Future<void> _resume() async {
+    final String? rideId = _resumeRideId;
+    if (rideId == null || !_resumeReady || _reading || !_readApplies) return;
+    final int generation = _generation;
+    final RideGateway gateway;
+    try {
+      gateway = ref.read(rideGatewayProvider);
+    } on Object {
+      return;
+    }
+    _reading = true;
+    _resumeLive = null;
+    bool fallBack = false;
+    try {
+      final DriverRide read = await gateway.loadRide(rideId);
+      if (!_current(generation) || _resumeRideId != rideId) return;
+      // Fusion par `revision` : un message reçu pendant la lecture, plus récent, l'emporte.
+      final DriverRide? live = _resumeLive;
+      final int? liveRevision = live?.revision;
+      final int? readRevision = read.revision;
+      final DriverRide ride =
+          live != null && liveRevision != null && readRevision != null && liveRevision > readRevision
+          ? live
+          : read;
+      _settleResume();
+      if (ride.id == rideId && _resumable(ride.status)) {
+        // Même état qu'une course acceptée : l'écran de la course la relit à son ouverture.
+        _liveOffers++;
+        _closeOffer();
+        state = OfferState(phase: OfferPhase.accepted, rideId: rideId);
+        return;
+      }
+      fallBack = true;
+    } on NetworkUnavailable {
+      if (!_current(generation) || _resumeRideId != rideId) return;
+      if (_failureApplies) {
+        _stopTimer();
+        state = const OfferState(phase: OfferPhase.loadFailed, offline: true);
+      }
+    } on ApiProblem catch (problem) {
+      if (!_current(generation) || _resumeRideId != rideId) return;
+      if (problem.status == 404) {
+        // Course inconnue de ce chauffeur : rien à reprendre, chemin des propositions.
+        _settleResume();
+        fallBack = true;
+      } else {
+        if (problem.status == 401 || problem.status == 403) _loadHalted = true;
+        final Duration? wait = problem.retryAfter;
+        if (wait != null) _loadNotBefore = _now().add(wait);
+        if (_failureApplies) {
+          final bool waiting = _loadWaiting;
+          state = OfferState(
+            phase: OfferPhase.loadFailed,
+            failure: offerFailureFromProblem(problem),
+            traceId: problem.traceId,
+            retryWait: waiting,
+          );
+          if (waiting) {
+            _startTimer();
+          } else {
+            _stopTimer();
+          }
+        }
+      }
+    } on Object {
+      if (!_current(generation) || _resumeRideId != rideId) return;
+      if (_failureApplies) {
+        _stopTimer();
+        state = const OfferState(phase: OfferPhase.loadFailed, failure: OfferFailure.unexpected);
+      }
+    } finally {
+      if (_current(generation)) {
+        _reading = false;
+        _rereadPending = false;
+      }
+    }
+    if (fallBack && _current(generation) && _readApplies) await _load();
+  }
+
+  /// La reprise est réglée (course ouverte ou rien à reprendre) : elle ne se rejoue pas.
+  void _settleResume() {
+    _resumeRideId = null;
+    _resumeLive = null;
+    _resumeReady = false;
+    ref.read(offerResumeRideIdProvider.notifier).set(null);
+  }
+
   /// `DISPATCH_OFFER_CLOSED` reçu en direct : la proposition affichée n'attend plus de réponse
   /// (`EXPIRED` : délai écoulé ; `WITHDRAWN`, `ACCEPTED`, `DECLINED` ou statut inconnu : plus
   /// disponible). Sans effet pendant un envoi (la réponse du cœur tranche) ni sur une
@@ -303,6 +447,11 @@ class OfferController extends Notifier<OfferState> {
   };
 
   Future<void> _load() async {
+    // Course en cours à reprendre : elle passe avant toute proposition.
+    if (_resumeRideId != null) {
+      await _resume();
+      return;
+    }
     final int generation = _generation;
     _reading = true;
     final int liveSeen = _liveOffers;
@@ -692,6 +841,21 @@ class OfferController extends Notifier<OfferState> {
     _replayHalted = false;
   }
 }
+
+/// Course en cours à reprendre, publiée par le service ouvert (`Shift.currentRideId`,
+/// L1-RID-04) avant l'affichage de Disponible ; `null` sans reprise. Lue une fois, à la
+/// construction du contrôleur, puis vidée quand la reprise est réglée. Vidée aussi à la fin de
+/// session (`ServiceScopeListener`).
+class OfferResumeRideId extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  /// Publie [rideId] ; `null` pour vider.
+  void set(String? rideId) => state = rideId;
+}
+
+final NotifierProvider<OfferResumeRideId, String?> offerResumeRideIdProvider =
+    NotifierProvider<OfferResumeRideId, String?>(OfferResumeRideId.new);
 
 /// Horloge du téléphone, remplaçable en test.
 final Provider<DateTime Function()> offerClockProvider = Provider<DateTime Function()>(
