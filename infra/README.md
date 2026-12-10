@@ -222,7 +222,7 @@ Pour revenir en arrière : même commande avec `-s 'requiredActions=[]'`, puis s
 
 ### Questions ouvertes reprises du contrat
 
-- Mécanisme Keycloak de la connexion passager par code SMS (échange de jeton ou authentificateur dédié) : ADR à venir. Le client `fidju-passenger-app` est prêt pour le renouvellement et la déconnexion.
+- Mécanisme Keycloak de la connexion passager par code SMS (échange de jeton ou authentificateur dédié) : ADR à venir. Le client `fidju-passenger-app` est prêt pour le renouvellement et la déconnexion. Essai rejouable de la variante RFC 7523 de l'ADR 0077 (issue #590) : `keycloak/essais/octroi-jwt/` (README, script, workflow `.github/workflows/essai-octroi-jwt.yml`).
 - Durée maximale et durée d'inactivité de la session de la tablette (ADR 0010) : à régler sur `fidju-driver-app` (attributs `client.session.max.lifespan` et `client.session.idle.timeout`) une fois les valeurs fixées. En attendant, réglages par défaut du royaume.
 - Mécanisme d'authentification de la tablette (ADR 0011) : client credentials par tablette en développement.
 - Formulaire de connexion de l'app chauffeur : la revue de conformité recommande de garder la page de connexion Keycloak (onglet de navigateur intégré) et de ne pas autoriser la connexion directe par mot de passe sur `fidju-driver-app`. Arbitrage du product owner attendu, avec l'architecte et l'agent mobile, avant tout changement du royaume.
