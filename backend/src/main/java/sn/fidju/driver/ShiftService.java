@@ -20,6 +20,7 @@ import sn.fidju.driver.ShiftViews.Shift;
 import sn.fidju.driver.ShiftViews.ShiftPage;
 import sn.fidju.driver.ShiftViews.ShiftSummary;
 import sn.fidju.driver.ShiftViews.VehicleSummary;
+import sn.fidju.driver.ShiftWavePayments.PendingWaveRide;
 import sn.fidju.fleet.FleetService;
 import sn.fidju.fleet.OdometerReadingService;
 import sn.fidju.fleet.OdometerReadingSource;
@@ -45,8 +46,10 @@ import sn.fidju.shared.IdGenerator;
  * <p>Fermeture ({@code closeShift}) : service inconnu, d'un autre chauffeur ou d'un autre véhicule que celui de la
  * tablette appelante ({@code 404 RESOURCE_NOT_FOUND}, règle « Tablette appelante ») ;
  * service déjà fermé ({@code NO_OPEN_SHIFT}) ; kilométrage de fin inférieur au dernier relevé valide du véhicule
- * ({@code ODOMETER_INVALID} : le début du service, ou un relevé plus récent saisi ou corrigé au back-office). Le
- * service fermé, sa remise de caisse est créée dans la même transaction (L1-DRV-02, ADR 0012).
+ * ({@code ODOMETER_INVALID} : le début du service, ou un relevé plus récent saisi ou corrigé au back-office) ;
+ * paiement Wave en attente d'une course du service ({@code 409 WAVE_PAYMENT_PENDING}, ADR 0061, décision 6, issue #583 :
+ * {@link ShiftWavePayments}), contrôlé après les autres, juste avant la première écriture, et qui désigne toutes les
+ * courses en attente. Le service fermé, sa remise de caisse est créée dans la même transaction (L1-DRV-02, ADR 0012).
  *
  * <p>Kilométrage (L1-FLT-02) : les relevés de prise et de fin de service sont enregistrés dans le module Flotte
  * ({@link OdometerReadingService#recordShiftReading}), dans la même transaction, et deviennent le kilométrage du
@@ -71,6 +74,7 @@ class ShiftService {
     private final EntityManager entityManager;
     private final CashHandoverService cashHandovers;
     private final ShiftSummaries summaries;
+    private final ShiftWavePayments waveRides;
 
     ShiftService(
             ShiftRepository shifts,
@@ -82,7 +86,8 @@ class ShiftService {
             ApplicationEventPublisher events,
             EntityManager entityManager,
             CashHandoverService cashHandovers,
-            ShiftSummaries summaries) {
+            ShiftSummaries summaries,
+            ShiftWavePayments waveRides) {
         this.shifts = shifts;
         this.insertion = insertion;
         this.fleet = fleet;
@@ -93,6 +98,7 @@ class ShiftService {
         this.entityManager = entityManager;
         this.cashHandovers = cashHandovers;
         this.summaries = summaries;
+        this.waveRides = waveRides;
     }
 
     /** Ouverture du service du chauffeur sur le véhicule ; publie {@link ShiftOpened}. */
@@ -162,6 +168,16 @@ class ShiftService {
         ShiftRules.requireNotBelowShiftStart(endOdometerKm, shift.startOdometerKm());
 
         Instant receivedAt = now();
+        // Paiement Wave en attente (ADR 0061, décision 6) : contrôlé sur l'état des paiements à cet instant, avant toute
+        // écriture ; le refus est mémorisé avec la clé d'idempotence, liste comprise, et rejoué à l'identique.
+        List<PendingWaveRide> pendingWave = waveRides.pendingRidesOf(shiftId, receivedAt);
+        if (!pendingWave.isEmpty()) {
+            log.info(
+                    "Fermeture du service {} refusée (WAVE_PAYMENT_PENDING) : courses {}.",
+                    shiftId,
+                    pendingWave.stream().map(PendingWaveRide::rideId).toList());
+            throw DriverException.wavePaymentPending(pendingWave);
+        }
         shift.close(receivedAt, endOdometerKm, ShiftRules.truncated(occurredAt));
         shifts.saveAndFlush(shift);
         odometer.recordShiftReading(

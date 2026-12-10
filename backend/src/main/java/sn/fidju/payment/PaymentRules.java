@@ -243,6 +243,36 @@ final class PaymentRules {
         return plannedMethod == PaymentMethod.CASH && shiftClosed;
     }
 
+    /**
+     * Course dont le paiement Wave est en attente, pour le refus de fermeture du service
+     * ({@code closeShift}, {@code 409 WAVE_PAYMENT_PENDING}, ADR 0061, décision 6, questions 45 et 58) : l'appelant ne
+     * donne que des courses {@code TERMINEE} au mode prévu {@code WAVE}, sans paiement réussi. Reste à vérifier :
+     *
+     * <ul>
+     *   <li>l'échéance existe et n'est pas écoulée (heure du serveur antérieure à l'échéance) ; sans échéance, pas
+     *       d'attente (question 58, réponse A du 10 décembre 2026) ;
+     *   <li>le dernier paiement mobile n'existe pas (l'attente court dès la fin de la course) ou est un paiement
+     *       {@code WAVE} {@code PENDING} ; {@code FAILED}, {@code CANCELLED} et {@code EXPIRED} ne sont plus en attente,
+     *       et un dernier paiement {@code ORANGE_MONEY} ne bloque pas (contrat 3.8.1).
+     * </ul>
+     *
+     * @param lastMobileMethod moyen du dernier paiement mobile de la course, {@code null} s'il n'y en a aucun
+     * @param lastMobileStatus statut du dernier paiement mobile, {@code null} s'il n'y en a aucun
+     */
+    static boolean isWavePaymentPending(
+            Instant mobilePaymentDeadlineAt,
+            Instant now,
+            PaymentMethod lastMobileMethod,
+            PaymentStatus lastMobileStatus) {
+        if (mobilePaymentDeadlineAt == null || !now.isBefore(mobilePaymentDeadlineAt)) {
+            return false;
+        }
+        if (lastMobileMethod == null) {
+            return true;
+        }
+        return lastMobileMethod == PaymentMethod.WAVE && lastMobileStatus == PaymentStatus.PENDING;
+    }
+
     static Instant truncated(Instant value) {
         return value == null ? null : value.truncatedTo(ChronoUnit.MILLIS);
     }

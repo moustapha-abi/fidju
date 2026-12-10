@@ -54,7 +54,9 @@
  * Définit la SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur) et la SPI
  * {@link sn.fidju.driver.ShiftRideStatistics} (courses d'un service par origine, annulées et non payées), implémentées
  * par le module Courses, et la SPI {@link sn.fidju.driver.ShiftCollections} (encaissements en espèces d'un service, base
- * de la remise de caisse, et paiements mobiles réussis du service), implémentée par le module Paiement. Implémente les SPI
+ * de la remise de caisse, et paiements mobiles réussis du service), implémentée par le module Paiement, et la SPI
+ * {@link sn.fidju.driver.ShiftWavePayments} (courses du service dont le paiement Wave est en attente, pour le refus
+ * {@code 409 WAVE_PAYMENT_PENDING} de {@code closeShift}, issue #583), implémentée par le module Paiement. Implémente les SPI
  * {@link sn.fidju.fleet.VehicleShiftGuard} et {@link sn.fidju.fleet.ShiftOdometerCorrections} du module Flotte, et la
  * SPI {@link sn.fidju.account.AccountDeactivationGuard} du module Comptes (chauffeur en course : refus de sa
  * désactivation, L1-ACC-02). Entités, dépôts, services, contrôleur et corps de requête et de réponse restent en

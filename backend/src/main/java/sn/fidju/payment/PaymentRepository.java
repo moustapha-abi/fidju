@@ -52,6 +52,10 @@ class PaymentRepository {
     private static final String LAST_PAYMENTS_OF_RIDES = "SELECT DISTINCT ON (ride_id) " + PAYMENT_COLUMNS
             + " FROM fidju.payments WHERE ride_id IN (:rideIds) ORDER BY ride_id, created_at DESC, id DESC";
 
+    private static final String LAST_MOBILE_PAYMENTS_OF_RIDES = "SELECT DISTINCT ON (ride_id) ride_id, method, status"
+            + " FROM fidju.payments WHERE ride_id IN (:rideIds) AND method <> 'CASH'"
+            + " ORDER BY ride_id, created_at DESC, id DESC";
+
     /**
      * Paiements Wave en ligne en attente d'une course (index {@code payments_ride_pending_idx}), verrouillés jusqu'à la
      * fin de la transaction : seul un paiement {@code WAVE} de canal autre que la déclaration par le QR fixe peut l'être.
@@ -195,6 +199,30 @@ class PaymentRepository {
                 });
         return Map.copyOf(last);
     }
+
+    /**
+     * Dernier paiement mobile (moyen autre que {@code CASH}) de chacune des courses données, lu dans la transaction en
+     * cours : le plus récent par heure de réception, puis par identifiant, comme {@link #findLastOfRides}. Une course
+     * sans paiement mobile n'a pas d'entrée. Seuls le moyen et le statut sont lus.
+     */
+    Map<UUID, LastMobilePayment> findLastMobileOfRides(Collection<UUID> rideIds) {
+        if (rideIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, LastMobilePayment> last = new HashMap<>();
+        jdbc.query(
+                LAST_MOBILE_PAYMENTS_OF_RIDES,
+                new MapSqlParameterSource("rideIds", List.copyOf(rideIds)),
+                (RowCallbackHandler) row -> last.put(
+                        row.getObject("ride_id", UUID.class),
+                        new LastMobilePayment(
+                                PaymentMethod.valueOf(row.getString("method")),
+                                PaymentStatus.valueOf(row.getString("status")))));
+        return Map.copyOf(last);
+    }
+
+    /** Moyen et statut du dernier paiement mobile d'une course. */
+    record LastMobilePayment(PaymentMethod method, PaymentStatus status) {}
 
     /**
      * Paiement d'identifiant donné, lu dans la transaction en cours ; vide s'il n'existe pas. Le motif d'écart est lu

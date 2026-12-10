@@ -33,6 +33,11 @@ class DriverProblemHandler {
 
     @ExceptionHandler(DriverException.class)
     public ResponseEntity<Map<String, Object>> driverError(DriverException e, HttpServletRequest request) {
+        if (e.code() == DriverErrorCode.WAVE_PAYMENT_PENDING) {
+            return ResponseEntity.status(e.code().httpStatus())
+                    .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                    .body(DriverProblems.body(e, request.getRequestURI()));
+        }
         return problem(e.code(), e.getMessage(), e.field(), request);
     }
 
