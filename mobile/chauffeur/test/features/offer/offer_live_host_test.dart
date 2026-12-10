@@ -100,7 +100,8 @@ void main() {
   setUp(() {
     offers = FakeOfferGateway()..current = null;
     transports = <_Transport>[];
-    rides = rd.FakeRideGateway();
+    // Même identifiant que celui du message : la relecture exige le même `id`.
+    rides = rd.FakeRideGateway(ride: rd.demoRide(id: demoRideId));
     auth = _Auth();
     client = StompClient(
       url: Uri.parse('wss://api.test/ws'),
@@ -398,7 +399,7 @@ void main() {
 
     testWidgets('mal formé : ignoré sans plantage, la course est relue par le rattrapage REST', (tester) async {
       // La relecture `getRide` rend une course qui n'est pas (ou plus) `ACCEPTEE`.
-      rides.ride = rd.demoRide(status: RideStatus.inProgress);
+      rides.ride = rd.demoRide(id: demoRideId, status: RideStatus.inProgress);
       await pumpAvailable(tester);
       await connected(tester);
       final int loads = offers.loadCount;
@@ -428,7 +429,7 @@ void main() {
     });
 
     final Map<String, void Function(rd.FakeRideGateway)> refusals = <String, void Function(rd.FakeRideGateway)>{
-      'autre statut': (g) => g.ride = rd.demoRide(status: RideStatus.inProgress),
+      'autre statut': (g) => g.ride = rd.demoRide(id: demoRideId, status: RideStatus.inProgress),
       'autre identifiant': (g) =>
           g.ride = const DriverRide(id: 'autre-course', status: RideStatus.accepted, revision: 3),
       '404': (g) => g.loadError = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND'),

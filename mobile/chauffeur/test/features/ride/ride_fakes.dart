@@ -22,6 +22,7 @@ final DateTime demoNow = DateTime.utc(2026, 12, 5, 10, 25);
 /// arrivée estimée dans 4 minutes (240 s), arrivée « Marché Saint-Maur », montant dû
 /// 500 FCFA en Wave (valeurs servies par le cœur, jamais calculées par l'app).
 DriverRide demoRide({
+  String id = demoRideId,
   RideStatus status = RideStatus.accepted,
   String? name = 'Awa',
   String? label = 'Boucotte, près de la pharmacie',
@@ -31,7 +32,7 @@ DriverRide demoRide({
   OfferPaymentMethod? paymentMethod = OfferPaymentMethod.wave,
   int revision = 3,
 }) => DriverRide(
-  id: demoRideId,
+  id: id,
   status: status,
   passengerName: name,
   pickupLabel: label,

@@ -234,7 +234,7 @@ void main() {
     });
 
     test('relecture de la course : réponse tardive après une fin de session, écartée', () async {
-      final rd.FakeRideGateway rides = rd.FakeRideGateway(ride: rd.demoRide(revision: 5))
+      final rd.FakeRideGateway rides = rd.FakeRideGateway(ride: rd.demoRide(id: demoRideId, revision: 5))
         ..loadGate = Completer<void>();
       final OfferEnv env = OfferEnv(
         gateway: FakeOfferGateway()..current = null,
@@ -281,7 +281,7 @@ void main() {
     });
 
     test('relecture de la course : réponse valide sans fin de session, la course s\'ouvre', () async {
-      final rd.FakeRideGateway rides = rd.FakeRideGateway(ride: rd.demoRide(revision: 5));
+      final rd.FakeRideGateway rides = rd.FakeRideGateway(ride: rd.demoRide(id: demoRideId, revision: 5));
       final OfferEnv env = OfferEnv(
         gateway: FakeOfferGateway()..current = null,
         extraOverrides: <Override>[rideGatewayProvider.overrideWithValue(rides)],
