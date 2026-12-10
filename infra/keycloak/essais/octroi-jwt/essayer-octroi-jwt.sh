@@ -258,7 +258,10 @@ creer_client essai-autre-actif "$(json_client_confidentiel essai-autre-actif "$W
 creer_client essai-passager "$(jq -nc --argjson mappers "$mapper_audience" '{
   clientId:"essai-passager", name:"essai-passager", enabled:true, protocol:"openid-connect",
   publicClient:true, standardFlowEnabled:false, implicitFlowEnabled:false, directAccessGrantsEnabled:false,
+  redirectUris:["http://127.0.0.1/retour"],
   serviceAccountsEnabled:false, fullScopeAllowed:true, protocolMappers:$mappers}')"
+# L'adresse de retour ci-dessus est autorisée exprès : le refus de la page de connexion (point 3) ne peut alors venir
+# que du flux standard désactivé (AuthorizationEndpoint.java : checkRedirectUri passe avant checkResponseType).
 # Tente d'activer la fonction sur ce client public (le refus se constate à l'échange, pas ici).
 ID_PASSAGER="$(id_client essai-passager)"
 api_ok GET "/admin/realms/$REALM/clients/$ID_PASSAGER"
@@ -628,12 +631,22 @@ code="$(http_form --data-urlencode grant_type=urn:ietf:params:oauth:grant-type:t
   --data-urlencode subject_token_type=urn:ietf:params:oauth:token-type:jwt --data-urlencode requested_token_type=urn:ietf:params:oauth:token-type:access_token)"
 refus_http "Ticket présenté comme jeton source d'un échange de jeton (RFC 8693) sur le client présentateur" "refus (échange non activé sur le client ; non vérifié dans les sources lues)" "$code"
 
-# Code d'autorisation : client public sans flux standard.
-code="$(curl -sS -m 30 -o "$WORK/page.html" -w '%{http_code}' "$BASE/realms/$REALM/protocol/openid-connect/auth?client_id=essai-passager&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%2Fretour&scope=openid" 2>/dev/null)" || code=000
-if [ "$code" != 200 ] && ! grep -q '<form' "$WORK/page.html"; then
-  noter "Page de connexion du navigateur sur le client public (flux standard désactivé)" "ticket sans autre mode de connexion" "refus (aucune page de connexion)" "refusé (HTTP $code)" oui oui
+# Code d'autorisation : client public sans flux standard. L'adresse de retour est autorisée sur ce client : le cœur
+# Keycloak contrôle d'abord l'adresse de retour, puis le flux (AuthorizationEndpoint.java l. 162-180 à l'étiquette 26.7.5),
+# et renvoie le navigateur vers l'adresse de retour avec error=unauthorized_client quand le flux standard est désactivé
+# (AuthorizationEndpointChecker.java l. 241-247). Seul ce motif prouve le garde-fou ; une erreur de transport ou de
+# serveur, une autre erreur ou une page de connexion servie sont des écarts.
+reponse="$(curl -sS -m 30 -o "$WORK/page.html" -w '%{http_code} %{redirect_url}' "$BASE/realms/$REALM/protocol/openid-connect/auth?client_id=essai-passager&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%2Fretour&scope=openid" 2>/dev/null)" || reponse=000
+code="${reponse%% *}"
+retour="${reponse#* }"
+[ "$retour" = "$reponse" ] && retour=""
+erreur_retour="$(printf '%s' "$retour" | sed -n 's/.*[?&#]error=\([^&]*\).*/\1/p')"
+if [ "$code" = 302 ] && [ "${retour%%\?*}" = "http://127.0.0.1/retour" ] && [ "$erreur_retour" = unauthorized_client ] && ! grep -q '<form' "$WORK/page.html"; then
+  noter "Page de connexion du navigateur sur le client public (flux standard désactivé, adresse de retour autorisée)" "ticket sans autre mode de connexion" \
+    "renvoi vers l'adresse de retour avec error=unauthorized_client (AuthorizationEndpointChecker.java l. 241-247)" "refusé (HTTP 302, error=unauthorized_client)" oui oui
 else
-  noter "Page de connexion du navigateur sur le client public (flux standard désactivé)" "ticket sans autre mode de connexion" "refus (aucune page de connexion)" "HTTP $code, formulaire servi" non non
+  noter "Page de connexion du navigateur sur le client public (flux standard désactivé, adresse de retour autorisée)" "ticket sans autre mode de connexion" \
+    "renvoi vers l'adresse de retour avec error=unauthorized_client" "HTTP $code, erreur ${erreur_retour:-absente}$(if grep -q '<form' "$WORK/page.html"; then echo ', formulaire servi'; fi)" non non
 fi
 
 # Page de connexion d'un client à flux standard : le fournisseur de l'octroi n'y figure pas.
