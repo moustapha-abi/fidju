@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../ride/ride_gateway.dart';
+import '../ride/ride_models.dart';
 import 'offer_gateway.dart';
 import 'offer_models.dart';
 import 'offer_state.dart';
@@ -182,6 +184,33 @@ class OfferController extends Notifier<OfferState> {
     _liveOffers++;
     _closeOffer();
     state = OfferState(phase: OfferPhase.accepted, rideId: rideId);
+  }
+
+  /// `RIDE_ASSIGNED` illisible mais avec son [rideId] : le rattrapage REST ne rend jamais
+  /// une course déjà `ACCEPTEE`, la course est donc relue par `getRide`. Si la réponse est
+  /// valide, de même `id` et au statut `ACCEPTEE`, elle passe par [onLiveAssigned] (mêmes
+  /// règles : pas d'écrasement, doublons écartés). Tout autre cas (404, 403, autre statut,
+  /// réponse illisible, hors réseau, session terminée entre-temps) n'ajoute rien : ni
+  /// journal ni copie du contenu.
+  Future<void> recoverAssignment(String rideId) async {
+    if (!ref.mounted) return;
+    final RideGateway gateway;
+    try {
+      gateway = ref.read(rideGatewayProvider);
+    } on Object {
+      return;
+    }
+    final DriverRide ride;
+    try {
+      ride = await gateway.loadRide(rideId);
+    } on Object {
+      return;
+    }
+    // Réponse arrivée après la fin de session ou le changement de compte : écartée.
+    if (!ref.mounted) return;
+    final int? revision = ride.revision;
+    if (ride.id != rideId || ride.status != RideStatus.accepted || revision == null) return;
+    onLiveAssigned(rideId, revision);
   }
 
   /// `DISPATCH_OFFER_CLOSED` reçu en direct : la proposition affichée n'attend plus de réponse

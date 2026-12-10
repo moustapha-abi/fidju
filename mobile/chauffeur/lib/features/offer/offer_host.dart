@@ -101,9 +101,11 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
         _controller.onLiveClosed(offerId, status);
       case OfferLiveAssigned(:final String rideId, :final int revision):
         _controller.onLiveAssigned(rideId, revision);
-      case OfferLiveAssignmentUnreadable():
-        // Contenu non gardé : la course se relit par le rattrapage REST.
+      case OfferLiveAssignmentUnreadable(:final String rideId):
+        // Contenu non gardé : rattrapage REST, puis relecture de la course par `getRide`
+        // (le rattrapage ne rend jamais une course déjà acceptée).
         unawaited(_controller.catchUp());
+        unawaited(_controller.recoverAssignment(rideId));
     }
   }
 
