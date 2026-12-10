@@ -25,8 +25,8 @@ import sn.fidju.ride.RideStatusChanged;
  * <p>Seule la transition {@code DISPATCH_OPERATEUR} → {@code ACCEPTEE} faite par un opérateur est concernée : celle du
  * chauffeur qui accepte une proposition ({@code RECHERCHE} → {@code ACCEPTEE}) lui est déjà rendue par sa réponse.
  *
- * <p>Un échec ne remonte jamais à l'attribution : l'opérateur a attribué, la course est écrite ; la tablette se
- * recharge par ses lectures ({@code getCurrentRide}). Journaux : identifiants seulement.
+ * <p>Un échec ne remonte jamais à l'attribution : l'opérateur a attribué, la course est écrite ; le message n'est
+ * pas rejoué, et aucune route du contrat ne sert aujourd'hui la course en cours du chauffeur. Journaux : identifiants seulement.
  */
 @Component
 class ManualAssignmentNotice {
