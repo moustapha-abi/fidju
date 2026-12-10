@@ -421,6 +421,7 @@ class FleetRidesWebSocketIntegrationTests {
         // Destinations du contrat pas encore servies dans cette partie ; course inexistante pour la suivante.
         "/topic/alerts/driver-records",
         "/topic/rides/0190d0a0-0000-7000-8000-000000000001/status",
+        // Réservée au rôle DRIVER : refusée à l'opérateur (DispatchOffersWebSocketIntegrationTests).
         "/user/queue/dispatch/offers"
     })
     void anyOtherDestinationIsRefused(String destination) throws Exception {

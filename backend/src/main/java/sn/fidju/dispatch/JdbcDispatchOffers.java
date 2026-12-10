@@ -48,7 +48,7 @@ class JdbcDispatchOffers implements DispatchOffers {
             + " VALUES (:id, :rideId, :driverId, :vehicleId, :shiftId, :attempt, 'PENDING', :eta, :distance,"
             + " :offeredAt, :expiresAt)";
 
-    private static final String NEXT_DUE = "SELECT id, ride_id, attempt FROM fidju.dispatch_offers"
+    private static final String NEXT_DUE = "SELECT id, ride_id, driver_id, attempt FROM fidju.dispatch_offers"
             + " WHERE status = 'PENDING' AND expires_at <= :now ORDER BY expires_at, id LIMIT 1"
             + " FOR UPDATE SKIP LOCKED";
 
@@ -56,7 +56,8 @@ class JdbcDispatchOffers implements DispatchOffers {
             + " WHERE id = :id AND status = 'PENDING'";
 
     private static final String WITHDRAW = "UPDATE fidju.dispatch_offers SET status = 'WITHDRAWN',"
-            + " closed_at = :closedAt WHERE ride_id = :rideId AND status = 'PENDING'";
+            + " closed_at = :closedAt WHERE ride_id = :rideId AND status = 'PENDING'"
+            + " RETURNING id, driver_id";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -139,7 +140,8 @@ class JdbcDispatchOffers implements DispatchOffers {
         MapSqlParameterSource parameters =
                 new MapSqlParameterSource().addValue("now", utc(now), Types.TIMESTAMP_WITH_TIMEZONE);
         return jdbc.query(NEXT_DUE, parameters, (rs, row) -> new DueOffer(
-                        rs.getObject("id", UUID.class), rs.getObject("ride_id", UUID.class), rs.getInt("attempt")))
+                        rs.getObject("id", UUID.class), rs.getObject("ride_id", UUID.class), rs.getObject("driver_id", UUID.class),
+                        rs.getInt("attempt")))
                 .stream()
                 .findFirst();
     }
@@ -157,11 +159,12 @@ class JdbcDispatchOffers implements DispatchOffers {
     }
 
     @Override
-    public int withdrawPendingOfRide(UUID rideId, Instant closedAt) {
+    public List<WithdrawnOffer> withdrawPendingOfRide(UUID rideId, Instant closedAt) {
         MapSqlParameterSource parameters = new MapSqlParameterSource()
                 .addValue("rideId", rideId)
                 .addValue("closedAt", utc(closedAt), Types.TIMESTAMP_WITH_TIMEZONE);
-        return jdbc.update(WITHDRAW, parameters);
+        return jdbc.query(WITHDRAW, parameters, (rs, row) ->
+                new WithdrawnOffer(rs.getObject("id", UUID.class), rs.getObject("driver_id", UUID.class)));
     }
 
     private static java.time.OffsetDateTime utc(Instant instant) {

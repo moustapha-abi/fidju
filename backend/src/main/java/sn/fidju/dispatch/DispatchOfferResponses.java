@@ -54,6 +54,7 @@ class DispatchOfferResponses {
     private final DispatchAttribution attribution;
     private final RideAssignment assignment;
     private final RideQueries rideQueries;
+    private final DispatchRealtime realtime;
     private final Clock clock;
 
     DispatchOfferResponses(
@@ -61,11 +62,13 @@ class DispatchOfferResponses {
             DispatchAttribution attribution,
             RideAssignment assignment,
             RideQueries rideQueries,
+            DispatchRealtime realtime,
             Clock clock) {
         this.offers = offers;
         this.attribution = attribution;
         this.assignment = assignment;
         this.rideQueries = rideQueries;
+        this.realtime = realtime;
         this.clock = clock;
     }
 
@@ -110,12 +113,14 @@ class DispatchOfferResponses {
         switch (assigned.result()) {
             case ASSIGNED -> {
                 closeOrFail(offerId, OfferStatus.ACCEPTED, now);
+                realtime.offerClosed(driverId, offerId, offer.rideId(), OfferStatus.ACCEPTED);
                 log.info("Proposition {} acceptée : course {}, rang {}.", offerId, offer.rideId(), offer.attempt());
                 // Vue du chauffeur : l'identifiant du compte passager est masqué (ADR 0069, décision 3).
                 return PassengerAccountMask.applyTo(assigned.ride());
             }
             case RIDE_NOT_SEARCHING -> {
                 closeOrFail(offerId, OfferStatus.WITHDRAWN, now);
+                realtime.offerClosed(driverId, offerId, offer.rideId(), OfferStatus.WITHDRAWN);
                 log.info("Proposition {} retirée à l'acceptation : la course {} n'est plus en recherche.", offerId,
                         offer.rideId());
                 throw DispatchException.offerAlreadyAnswered();
@@ -142,6 +147,7 @@ class DispatchOfferResponses {
         StoredOffer offer = answerable(driverId, callingVehicleId, offerId, now);
 
         closeOrFail(offerId, OfferStatus.DECLINED, now);
+        realtime.offerClosed(driverId, offerId, offer.rideId(), OfferStatus.DECLINED);
         log.info("Proposition {} refusée : course {}, rang {}.", offerId, offer.rideId(), offer.attempt());
         attribution.proposeNextAfterDecline(offer.rideId());
 

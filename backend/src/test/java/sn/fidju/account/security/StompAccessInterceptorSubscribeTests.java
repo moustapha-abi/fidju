@@ -100,6 +100,41 @@ class StompAccessInterceptorSubscribeTests {
                 .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
     }
 
+    // ---------------------------------------------------------------- /user/queue/dispatch/offers
+
+    private static final String DISPATCH_OFFERS = "/user/queue/dispatch/offers";
+
+    /** Propositions de course (section 3.6) : le chauffeur seul s'abonne à sa file personnelle. */
+    @Test
+    void theDriverSubscribesToItsDispatchOffers() {
+        Message<byte[]> subscribe = subscribe(Role.DRIVER, DISPATCH_OFFERS);
+
+        assertThat(interceptor.preSend(subscribe, mock(MessageChannel.class))).isSameAs(subscribe);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"PASSENGER", "OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN", "TABLET"})
+    void theOtherRolesCannotSubscribeToDispatchOffers(Role role) {
+        assertThatThrownBy(() -> interceptor.preSend(subscribe(role, DISPATCH_OFFERS), mock(MessageChannel.class)))
+                .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
+    }
+
+    @Test
+    void theSubscribersOfDispatchOffersAreTheDriversOnly() {
+        assertThat(StompAccessInterceptor.SUBSCRIBERS.get(DISPATCH_OFFERS)).containsExactly(Role.DRIVER);
+    }
+
+    /** La file du courtier et la file d'un autre utilisateur ne sont pas des destinations de client : refusées. */
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+        "/queue/dispatch/offers", "/queue/dispatch/offers-user1", "/user/queue/dispatch/offers/", "/user/queue/dispatch",
+        "/user/0190d0a0-0000-7000-8000-000000000001/queue/dispatch/offers"
+    })
+    void theBrokerQueueAndNeighbouringDestinationsAreRefusedToTheDriver(String destination) {
+        assertThatThrownBy(() -> interceptor.preSend(subscribe(Role.DRIVER, destination), mock(MessageChannel.class)))
+                .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
+    }
+
     // ---------------------------------------------------------------- /topic/alerts
 
     @ParameterizedTest

@@ -18,7 +18,7 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
  *   <li>{@code /ws}, STOMP sur WebSocket natif, sans repli SockJS ; la poignée de main HTTP n'est pas authentifiée (un
  *       navigateur ne peut pas y poser l'en-tête {@code Authorization}) : le jeton est vérifié à la trame
  *       {@code CONNECT}, par la sécurité du module Comptes ;
- *   <li>courtier simple en mémoire de Spring (ADR 0006), sous {@code /topic} seulement ; aucune destination
+ *   <li>courtier simple en mémoire de Spring (ADR 0006), sous {@code /topic} et {@code /queue} (files personnelles) seulement ; aucune destination
  *       d'application : les clients ne font que s'abonner, toute trame {@code SEND} est refusée ;
  *   <li>battements de cœur dans les deux sens, valeurs de {@link RealtimeProperties} ;
  *   <li>ordre de publication conservé pour chaque client ({@code preservePublishOrder}) : deux transitions d'une même
@@ -51,6 +51,14 @@ class RealtimeConfiguration implements WebSocketMessageBrokerConfigurer {
     /** Préfixe des destinations servies par le courtier en mémoire. */
     static final String TOPIC_PREFIX = "/topic";
 
+    /**
+     * Préfixe des files personnelles : le courtier y livre les messages adressés à un utilisateur
+     * ({@code convertAndSendToUser}), que le client reçoit en s'abonnant à {@code /user/queue/...} (préfixe
+     * {@code /user} par défaut de Spring). Aucun client ne peut s'abonner directement à {@code /queue/...} : le contrôle
+     * d'accès STOMP du module Comptes refuse toute destination qu'il ne connaît pas.
+     */
+    static final String QUEUE_PREFIX = "/queue";
+
     private final RealtimeProperties properties;
     private final TaskScheduler brokerScheduler;
 
@@ -69,7 +77,7 @@ class RealtimeConfiguration implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
-        SimpleBrokerRegistration broker = registry.enableSimpleBroker(TOPIC_PREFIX);
+        SimpleBrokerRegistration broker = registry.enableSimpleBroker(TOPIC_PREFIX, QUEUE_PREFIX);
         broker.setHeartbeatValue(properties.heartbeat().toMillis());
         broker.setTaskScheduler(brokerScheduler);
         // Pas de filtre d'abonnement par l'en-tête « selector » : chaque abonné d'une destination reçoit tous ses

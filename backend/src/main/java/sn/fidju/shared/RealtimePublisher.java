@@ -87,6 +87,30 @@ public class RealtimePublisher {
     }
 
     /**
+     * Publie {@code data} sous le type {@code type} sur la destination personnelle {@code destination} (par exemple
+     * {@code /queue/dispatch/offers}, que le client reçoit en s'abonnant à {@code /user/queue/dispatch/offers}) de
+     * l'utilisateur {@code userName}, le nom du principal de sa session (identifiant du compte, sujet du jeton). Après
+     * validation de la transaction en cours, ou aussitôt hors transaction ; rien n'est envoyé si elle est annulée. Les
+     * sessions des autres utilisateurs ne reçoivent rien.
+     */
+    public void publishToUserAfterCommit(String userName, String destination, String type, Object data) {
+        Objects.requireNonNull(userName, "userName");
+        Objects.requireNonNull(destination, "destination");
+        Objects.requireNonNull(type, "type");
+        Objects.requireNonNull(data, "data");
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            sendToUser(userName, destination, type, data);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                sendToUser(userName, destination, type, data);
+            }
+        });
+    }
+
+    /**
      * Une vue d'un même message pour une catégorie d'abonnés : {@code data} part sur chacune des {@code destinations},
      * avec l'en-tête interne {@link RealtimeAudience#HEADER} à la valeur de {@code audience}.
      */
@@ -151,6 +175,18 @@ public class RealtimePublisher {
                             e.getClass().getSimpleName());
                 }
             }
+        }
+    }
+
+    private void sendToUser(String userName, String destination, String type, Object data) {
+        RealtimeMessage message =
+                new RealtimeMessage(type, ids.newId(), clock.instant().truncatedTo(ChronoUnit.MILLIS), data);
+        try {
+            messaging.convertAndSendToUser(userName, destination, message);
+        } catch (RuntimeException e) {
+            // Ni l'utilisateur ni la destination : ils identifient un chauffeur.
+            LOG.warn("Message {} {} non publié à un utilisateur : {}.", type, message.messageId(),
+                    e.getClass().getSimpleName());
         }
     }
 
