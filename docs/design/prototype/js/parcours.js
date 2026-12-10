@@ -78,10 +78,10 @@
         note: 'Le refus (ou le délai écoulé) laisse le chauffeur disponible : la proposition passe à un autre tricycle. Le chauffeur qui refuse n\'est pas reproposé pour cette course. Au pilote, faute d\'autre tricycle libre, la course bascule chez l\'opérateur (DISPATCH_OPERATEUR).',
         evt: { label: 'Aucun autre tricycle n\'accepte : relais opérateur', go: 'aucun' } },
       'c-vers': { app: 'chf', ecran: 'c_vers', ref: 4, statut: 'ACCEPTEE', titre: 'Téléphone : vers le passager', heure: '10:25',
-        note: 'Après « Accepter » : lieu de prise en charge, prénom du passager (ADR 0069), distance et temps restants. « Je suis arrivé » fait passer la course à SUR_PLACE ; l\'appel part de l\'app, sans affichage du numéro (ADR 0019). L\'annulation par le chauffeur (motif obligatoire) n\'est pas encore dessinée. Pas de bouton Alerte à ce statut (L1-SAF-01, décision du 6 décembre 2026).',
-        variantes: [{ label: 'Voir le suivi côté passager', go: 'vers' }] },
+        note: 'Après « Accepter » : lieu de prise en charge, prénom du passager (ADR 0069), distance et temps restants. « Je suis arrivé » fait passer la course à SUR_PLACE ; l\'appel part de l\'app, sans affichage du numéro (ADR 0019). « Annuler la course » ouvre la saisie du motif obligatoire (variante du parcours). Pas de bouton Alerte à ce statut (L1-SAF-01, décision du 6 décembre 2026).',
+        variantes: [{ label: 'Voir le suivi côté passager', go: 'vers' }, { label: 'Annuler la course', go: 'c-annuler', erreur: true }] },
       'c-surplace': { app: 'chf', ecran: 'c_surplace', ref: 4, statut: 'SUR_PLACE', titre: 'Téléphone : sur place', heure: '10:29',
-        note: '« Démarrer la course » fait passer la course à EN_COURSE. Pas de bouton Alerte à ce statut (L1-SAF-01, décision du 6 décembre 2026).', variantes: [{ label: 'Voir le suivi côté passager', go: 'suivi-surplace' }] },
+        note: '« Démarrer la course » fait passer la course à EN_COURSE. Pas de bouton Alerte à ce statut (L1-SAF-01, décision du 6 décembre 2026).', variantes: [{ label: 'Voir le suivi côté passager', go: 'suivi-surplace' }, { label: 'Passager absent : annuler', go: 'c-annuler-sp', erreur: true }] },
       'c-encourse': { app: 'chf', ecran: 'c_encourse', ref: 4, statut: 'EN_COURSE', titre: 'Téléphone : en course', heure: '10:31',
         note: 'Arrivée, montant dû et mode de paiement. « Terminer la course » (96 dp) fait passer la course à TERMINEE. Le bouton Alerte ouvre la confirmation (étapes variantes ci-dessous ; le parcours 6 joue la réception par l\'opérateur).',
         variantes: [{ label: 'Voir le suivi côté passager', go: 'suivi-encourse' }, { label: 'Alerte du chauffeur', go: 'c-alerte', erreur: true }] },
@@ -425,6 +425,39 @@
         note: 'En dehors des heures d\'ouverture, la tablette n\'envoie aucune position : aucune alerte possible.' }
     }
   });
+
+  /* Annulation de la course par le chauffeur (L1-RID-04, issue #301) : depuis « Annuler la course » (ACCEPTEE) et « Passager absent :
+     annuler » (SUR_PLACE). Étapes hors chemin principal, jouées depuis les écrans « vers le passager » et « sur place » des
+     parcours 1 et 2. Le motif d'exemple des étapes « saisi » est un texte libre fictif, pas une liste proposée. */
+  function etapesAnnulation(hVers, hSp) {
+    var EX = 'Le passager ne répond pas à mon appel.';
+    var NOTE = 'Motif obligatoire, texte libre de 1 à 500 caractères (cancelRide) : « Confirmer l\'annulation » reste inactif tant que le motif est vide. Aucune liste de motifs : elle reste à fixer par le product owner. Aucun remboursement ni pénalité (ADR 0009). Offerte en ACCEPTEE et SUR_PLACE seulement.';
+    var HL = 'Sans réseau : « Confirmer l\'annulation » est inactif et l\'écran le dit. L\'annulation n\'est pas gardée sur le téléphone, n\'apparaît pas dans « Actions en attente d\'envoi » et n\'est jamais présentée comme envoyée (option prudente, question ouverte du README).';
+    function jeu(sp, h) {
+      var vers = sp ? 'c-surplace' : 'c-vers', k = sp ? 'c-annuler-sp' : 'c-annuler', st = sp ? 'SUR_PLACE' : 'ACCEPTEE';
+      var base = { annDepuis: vers, annSimule409: false };
+      var o = {};
+      o[k] = { app: 'chf', ecran: sp ? 'c_annuler_sp' : 'c_annuler', ref: 4, statut: st, titre: 'Téléphone : annuler la course' + (sp ? ' (passager absent)' : ''), heure: h,
+        set: Object.assign({ annMotif: '' }, base), note: NOTE, hl: HL,
+        variantes: [{ label: 'Motif saisi', go: k + '-saisi', aide: 'Le bouton devient actif ; « Confirmer l\'annulation » enregistre l\'annulation.' },
+          { label: 'Course déjà démarrée ou annulée (409)', go: k + '-409', erreur: true, aide: 'Saisissez le motif puis confirmez : le cœur refuse (RIDE_NOT_CANCELLABLE).' },
+          { label: 'Sans réseau', net: false, go: k + '-saisi', erreur: true }] };
+      o[k + '-saisi'] = { app: 'chf', ecran: sp ? 'c_annuler_sp' : 'c_annuler', ref: 4, statut: st, titre: 'Téléphone : motif saisi', heure: h,
+        set: Object.assign({ annMotif: EX }, base), note: 'Motif d\'exemple saisi (texte libre fictif). « Confirmer l\'annulation » passe la course à ANNULEE et ramène à « Disponible » avec un message. Le passager est informé (cancelRide).', hl: HL,
+        variantes: [{ label: 'Sans réseau', net: false, go: k + '-saisi', erreur: true }] };
+      o[k + '-409'] = { app: 'chf', ecran: sp ? 'c_annuler_sp' : 'c_annuler', ref: 4, statut: st, titre: 'Téléphone : annulation, cas du refus 409', heure: h,
+        set: Object.assign({ annMotif: EX }, base, { annSimule409: true }), note: 'Cas à tester : touchez « Confirmer l\'annulation », le cœur répond 409 RIDE_NOT_CANCELLABLE (la course a démarré ou un autre acteur l\'a annulée entre-temps).' };
+      return o;
+    }
+    var e = Object.assign(jeu(false, hVers), jeu(true, hSp));
+    e['c-annuler-refus'] = { app: 'chf', ecran: 'c_annuler_refus', ref: 4, titre: 'Téléphone : annulation impossible (409)', heure: hSp,
+      note: 'Refus 409 RIDE_NOT_CANCELLABLE : course déjà prise en charge, terminée ou annulée par un autre acteur. Rien n\'est annulé ; « Revenir à la course » rouvre la course, dont l\'app relit l\'état (le prototype revient à l\'étape d\'origine).' };
+    e['c-annulee'] = { app: 'chf', ecran: 'c_annulee', ref: 4, statut: 'ANNULEE', titre: 'Téléphone : course annulée, disponible', heure: hSp,
+      note: 'Annulation enregistrée : la course est ANNULEE, le passager est informé, le chauffeur redevient disponible. L\'effet sur les compteurs du jour n\'est pas décidé (README).' };
+    return e;
+  }
+  Object.assign(P[0].etapes, etapesAnnulation('10:26', '10:29'));
+  Object.assign(P[1].etapes, etapesAnnulation('10:27', '10:31'));
 
   window.PARCOURS = P;
   window.PARCOURS_REF = REF;

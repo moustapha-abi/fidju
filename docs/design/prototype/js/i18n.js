@@ -447,6 +447,21 @@ window.I18N = {
     'd.ferme.hlMontant': 'Espèces à remettre (indicatif)',
     'd.ferme.hlConfirme': 'Montant confirmé à l\'envoi.',
     'd.ferme.hlConsigne': 'Gardez le téléphone allumé et restez à portée du réseau.',
-    'd.ferme.hlEnvoyer': 'Réessayer l\'envoi'
+    'd.ferme.hlEnvoyer': 'Réessayer l\'envoi',
+
+    /* Annulation de la course par le chauffeur (L1-RID-04, cancelRide) : motif obligatoire, texte libre de 1 à 500 caractères */
+    'd.ann.titre': 'Annuler la course',
+    'd.ann.champ': 'Motif de l’annulation',
+    'd.ann.placeholder': 'Écrivez le motif ici',
+    'd.ann.compte': '{n}\u00a0/\u00a0500 caractères',
+    'd.ann.vide': 'Écrivez un motif pour pouvoir confirmer.',
+    'd.ann.pret': 'Le passager sera prévenu de l’annulation.',
+    'd.ann.hl': 'Pas de réseau\u00a0: l’annulation ne peut pas partir pour le moment. Elle n’est pas gardée sur le téléphone, et le passager n’est pas prévenu.',
+    'd.ann.confirmer': 'Confirmer l’annulation',
+    'd.ann.revenir': 'Revenir à la course',
+    'd.ann.fait': 'Course annulée. Le passager est prévenu. Vous êtes de nouveau disponible.',
+    'd.ann.refusTitre': 'Annulation impossible',
+    'd.ann.refusTexte': 'Cette course ne peut plus être annulée\u00a0: elle est déjà en cours, terminée ou annulée.',
+    'd.ann.refusSuite': 'L’écran de la course affiche son état à jour. Rien n’a été annulé par votre demande.'
   }
 };
