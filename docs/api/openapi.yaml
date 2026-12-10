@@ -1909,9 +1909,11 @@ paths:
 
         **Reprise de la course en cours** (L1-RID-04, depuis 3.23.0) : après un redémarrage de l'app
         ou du téléphone, l'app appelle cette opération. Si `Shift.currentRideId` est renseigné, le
-        chauffeur a une course `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE` : l'app la relit par `getRide`
-        (vue du chauffeur, ADR 0069), affiche l'écran de son statut et s'abonne à
-        `/topic/rides/{rideId}/status` comme pour une course reçue par `RIDE_ASSIGNED`. Si
+        chauffeur a une course `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE` : l'app s'abonne d'abord à
+        `/topic/rides/{rideId}/status`, comme pour une course reçue par `RIDE_ASSIGNED`, puis relit
+        la course par `getRide` (vue du chauffeur, ADR 0069) et affiche l'écran de son statut ; cet
+        ordre suit la resynchronisation de `websocket.md`, section 5 (le courtier ne garde aucun
+        message : une annulation survenue entre la relecture et l'abonnement serait perdue). Si
         `currentRideId` vaut `null`, le chauffeur n'a pas de course dans ces statuts ; l'app consulte
         ensuite `getCurrentDispatchOffer` pour une proposition en attente. La valeur est lue à la
         réception de la demande ; un changement ultérieur arrive par les messages de la course
@@ -7467,7 +7469,7 @@ components:
             course dans ces statuts, et toujours `null` pour un service fermé (`CLOSED`). Même
             définition que `VehicleLiveStatus.currentRideId` (depuis 3.23.0). Sert à la tablette à
             retrouver sa course après un redémarrage (`getCurrentShift`, reprise de la course en
-            cours) ; l'app relit la course par `getRide`.
+            cours) ; l'app s'abonne à la destination de la course puis la relit par `getRide`.
 
             Valeur dans chaque opération qui rend un `Shift`, lue à la réception de la demande :
             - `getCurrentShift` et `listShifts` (services `OPEN`) : la course du chauffeur à cet instant,
