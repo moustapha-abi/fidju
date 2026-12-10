@@ -6,9 +6,12 @@ import 'package:chauffeur/features/offer/offer_gateway.dart';
 import 'package:chauffeur/features/offer/offer_live.dart';
 import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/offer/offer_state.dart';
+import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../ride/ride_fakes.dart' as rd show FakeRideGateway, demoRide;
 import 'offer_fakes.dart';
 
 /// Propositions reçues en direct (L1-DSP-01, partie mobile chauffeur 3) : lecture des
@@ -204,19 +207,69 @@ void main() {
       expect(read(env).phase, OfferPhase.accepted);
     });
 
-    test('fin de session ou changement de compte : le contrôleur est recréé, rien ne survit', () async {
+    test('fin de session ou changement de compte : l\'état de la session est vidé sur la même instance', () async {
       final OfferEnv env = emptyEnv();
       await env.start();
-      env.controller.onLiveAssigned(demoRideId, 5);
+      final OfferController controller = env.controller;
+      controller.onLiveAssigned(demoRideId, 5);
+      controller.onLiveClosed(demoOfferId, 'EXPIRED');
       expect(read(env).rideId, demoRideId);
 
+      // `invalidate` relance `build()` sur la même instance : rien ne doit survivre.
       env.container.invalidate(offerControllerProvider);
       await env.start();
 
       expect(read(env).rideId, isNull);
       expect(read(env).phase, OfferPhase.none);
-      env.controller.onLiveAssigned(demoRideId, 5);
-      expect(read(env).rideId, demoRideId, reason: 'les révisions vues sont oubliées aussi');
+      // Même message (même révision) après la reconnexion : la course s'ouvre.
+      controller.onLiveAssigned(demoRideId, 5);
+      expect(read(env).phase, OfferPhase.accepted);
+      expect(read(env).rideId, demoRideId);
+      // La fin annoncée avant la fin de session est oubliée aussi.
+      controller.onLiveClosed(demoOfferId, 'EXPIRED');
+      env.container.invalidate(offerControllerProvider);
+      await env.start();
+      controller.onLiveOffer(liveOffer(), sentAt: demoNow);
+      expect(read(env).phase, OfferPhase.offered);
+    });
+
+    test('relecture de la course : réponse tardive après une fin de session, écartée', () async {
+      final rd.FakeRideGateway rides = rd.FakeRideGateway(ride: rd.demoRide(revision: 5))
+        ..loadGate = Completer<void>();
+      final OfferEnv env = OfferEnv(
+        gateway: FakeOfferGateway()..current = null,
+        extraOverrides: <Override>[rideGatewayProvider.overrideWithValue(rides)],
+      );
+      await env.start();
+      final OfferController controller = env.controller;
+
+      final Future<void> recovering = controller.recoverAssignment(demoRideId);
+      await pumpEventQueue();
+      expect(rides.loaded, <String>[demoRideId]);
+
+      // Fin de session pendant l'appel : même instance, `ref` neuf.
+      env.container.invalidate(offerControllerProvider);
+      await env.start();
+      rides.loadGate!.complete();
+      await recovering;
+      await pumpEventQueue();
+
+      expect(read(env).rideId, isNull);
+      expect(read(env).phase, OfferPhase.none);
+    });
+
+    test('relecture de la course : réponse valide sans fin de session, la course s\'ouvre', () async {
+      final rd.FakeRideGateway rides = rd.FakeRideGateway(ride: rd.demoRide(revision: 5));
+      final OfferEnv env = OfferEnv(
+        gateway: FakeOfferGateway()..current = null,
+        extraOverrides: <Override>[rideGatewayProvider.overrideWithValue(rides)],
+      );
+      await env.start();
+
+      await env.controller.recoverAssignment(demoRideId);
+
+      expect(read(env).phase, OfferPhase.accepted);
+      expect(read(env).rideId, demoRideId);
     });
   });
 

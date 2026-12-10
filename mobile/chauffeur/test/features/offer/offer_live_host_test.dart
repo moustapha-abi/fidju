@@ -432,7 +432,7 @@ void main() {
       'autre identifiant': (g) =>
           g.ride = const DriverRide(id: 'autre-course', status: RideStatus.accepted, revision: 3),
       '404': (g) => g.loadError = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND'),
-      'hors réseau': (g) => g.loadError = const NetworkUnavailable(),
+      'hors réseau': (g) => g.loadError = const NetworkUnavailable(NetworkFailure.unreachable),
       'réponse illisible': (g) => g.loadError = const UnexpectedRideResponse(),
     };
     for (final MapEntry<String, void Function(rd.FakeRideGateway)> entry in refusals.entries) {

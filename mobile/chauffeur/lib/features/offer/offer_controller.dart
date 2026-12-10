@@ -85,10 +85,37 @@ class OfferController extends Notifier<OfferState> {
   /// après ne la retire pas.
   int _liveOffers = 0;
 
+  /// Change à chaque construction : une réponse arrivée après une fin de session ou un
+  /// changement de compte est écartée. `ref.mounted` ne suffit pas : après `invalidate`,
+  /// le `ref` de cette même instance pointe vers la nouvelle construction.
+  int _generation = 0;
+
+  bool _current(int generation) => ref.mounted && generation == _generation;
+
   @override
   OfferState build() {
     ref.watch(offerGatewayProvider);
     ref.onDispose(_stopTimer);
+    // `invalidate` relance `build()` sur la MÊME instance : les champs privés survivent.
+    // Tout l'état propre à la session précédente est remis à zéro, la génération avance.
+    _generation++;
+    _clockOffset = Duration.zero;
+    _acceptKey = null;
+    _declineKey = null;
+    _keyedOfferId = null;
+    _unreachableTicks = 0;
+    _replayTicks = _replayEveryTicks;
+    _syncing = false;
+    _reading = false;
+    _rereadPending = false;
+    _loadHalted = false;
+    _loadNotBefore = null;
+    _replayHalted = false;
+    _retryUntil = null;
+    _dismissedOfferId = null;
+    _liveClosedIds.clear();
+    _assignedRevisions.clear();
+    _liveOffers = 0;
     unawaited(_load());
     return const OfferState();
   }
@@ -194,6 +221,7 @@ class OfferController extends Notifier<OfferState> {
   /// journal ni copie du contenu.
   Future<void> recoverAssignment(String rideId) async {
     if (!ref.mounted) return;
+    final int generation = _generation;
     final RideGateway gateway;
     try {
       gateway = ref.read(rideGatewayProvider);
@@ -207,7 +235,7 @@ class OfferController extends Notifier<OfferState> {
       return;
     }
     // Réponse arrivée après la fin de session ou le changement de compte : écartée.
-    if (!ref.mounted) return;
+    if (!_current(generation)) return;
     final int? revision = ride.revision;
     if (ride.id != rideId || ride.status != RideStatus.accepted || revision == null) return;
     onLiveAssigned(rideId, revision);
@@ -275,11 +303,12 @@ class OfferController extends Notifier<OfferState> {
   };
 
   Future<void> _load() async {
+    final int generation = _generation;
     _reading = true;
     final int liveSeen = _liveOffers;
     try {
       final CurrentOffer? current = await _gateway.loadCurrent();
-      if (!ref.mounted || !_readApplies) return;
+      if (!_current(generation) || !_readApplies) return;
       // Une proposition est arrivée en direct pendant la lecture : cette lecture, plus
       // ancienne qu'elle, ne la remplace ni ne la retire (le rattrapage suivant tranchera).
       if (_liveOffers != liveSeen) return;
@@ -299,11 +328,11 @@ class OfferController extends Notifier<OfferState> {
       }
       _present(current);
     } on NetworkUnavailable {
-      if (!ref.mounted || !_failureApplies) return;
+      if (!_current(generation) || !_failureApplies) return;
       _stopTimer();
       state = const OfferState(phase: OfferPhase.loadFailed, offline: true);
     } on ApiProblem catch (problem) {
-      if (!ref.mounted) return;
+      if (!_current(generation)) return;
       // 401 ou 403 : plus de rattrapage automatique ; `Retry-After` : pas avant son terme.
       if (problem.status == 401 || problem.status == 403) _loadHalted = true;
       final Duration? wait = problem.retryAfter;
@@ -323,14 +352,15 @@ class OfferController extends Notifier<OfferState> {
         _stopTimer();
       }
     } on Object {
-      if (!ref.mounted || !_failureApplies) return;
+      if (!_current(generation) || !_failureApplies) return;
       _stopTimer();
       state = const OfferState(phase: OfferPhase.loadFailed, failure: OfferFailure.unexpected);
     } finally {
-      _reading = false;
-      if (_rereadPending) {
+      // Une lecture d'une session passée ne touche pas aux drapeaux de la lecture en cours.
+      if (_current(generation)) _reading = false;
+      if (_current(generation) && _rereadPending) {
         _rereadPending = false;
-        if (ref.mounted && _readApplies && !_loadHalted && !_loadWaiting) unawaited(_load());
+        if (_readApplies && !_loadHalted && !_loadWaiting) unawaited(_load());
       }
     }
   }
