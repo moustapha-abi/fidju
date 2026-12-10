@@ -172,7 +172,7 @@ class _CancelScreenState extends ConsumerState<CancelScreen> {
             child: TextField(
               controller: _text,
               enabled: !sending && !state.reasonLocked,
-              minLines: 3,
+              minLines: 2,
               maxLines: 5,
               keyboardType: TextInputType.multiline,
               textCapitalization: TextCapitalization.sentences,
@@ -214,18 +214,24 @@ class _CancelScreenState extends ConsumerState<CancelScreen> {
               style: theme.bodySmall!.copyWith(color: FidjuColors.gray200),
             ),
           ),
-          const SizedBox(height: FidjuSpacing.md),
-          _ReasonLine(icon: reason.icon, text: reason.text),
-          if (reason.traceId != null) ...<Widget>[
-            const SizedBox(height: FidjuSpacing.xs),
-            Text(
-              l10n.rideTrace(reason.traceId!),
-              style: theme.bodySmall!.copyWith(color: FidjuColors.gray200),
-            ),
-          ],
         ],
       ),
       actions: <Widget>[
+        // La raison est fixée au-dessus des boutons, jamais sous eux ni derrière le défilement
+        // du corps : elle se lit en entier, y compris sans réseau.
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _ReasonLine(icon: reason.icon, text: reason.text),
+            if (reason.traceId != null) ...<Widget>[
+              const SizedBox(height: FidjuSpacing.xs),
+              Text(
+                l10n.rideTrace(reason.traceId!),
+                style: theme.bodySmall!.copyWith(color: FidjuColors.gray200),
+              ),
+            ],
+          ],
+        ),
         // Jaune, jamais rouge : le rouge est réservé à l'alerte (charte).
         RideButton(
           label: sending ? l10n.cancelConfirmSending : l10n.cancelConfirm,

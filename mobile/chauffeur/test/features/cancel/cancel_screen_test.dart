@@ -355,6 +355,20 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    for (final double scale in <double>[1.0, 1.3]) {
+      testWidgets('texte à ${(scale * 100).round()} % : la raison sans réseau est lisible en entier au-dessus du bouton', (tester) async {
+        final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
+        await pumpCancel(tester, gateway, network: network, textScale: scale);
+        await type(tester, demoReason);
+
+        final Rect reason = tester.getRect(find.text(fr.cancelOfflineReason));
+        final Rect confirm = tester.getRect(button(fr.cancelConfirm));
+        expect(reason.top, greaterThanOrEqualTo(0));
+        expect(reason.bottom, lessThanOrEqualTo(confirm.top));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('texte à 200 % : rien ne déborde, les boutons restent présents (défilement)', (tester) async {
       final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
       await pumpCancel(tester, gateway, network: network, textScale: 2.0);

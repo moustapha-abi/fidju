@@ -114,6 +114,39 @@ void main() {
     await shoot(tester, '07-annuler-motif-saisi-texte-200');
   }, skip: !capture);
 
+  testWidgets('capture annuler motif saisi texte a 200 % defile', (tester) async {
+    await cf.pumpCancel(tester, cf.FakeCancelGateway(), boundaryKey: boundary, textScale: 2.0);
+    await writeReason(tester);
+    await tester.ensureVisible(find.byType(TextField));
+    await tester.pumpAndSettle();
+    await shoot(tester, '11-annuler-motif-saisi-texte-200-defile');
+  }, skip: !capture);
+
+  testWidgets('capture annuler sans reseau texte a 200 % defile', (tester) async {
+    final cf.FakeNetworkStatus network = cf.FakeNetworkStatus()..online = false;
+    await cf.pumpCancel(
+      tester,
+      cf.FakeCancelGateway(),
+      network: network,
+      boundaryKey: boundary,
+      textScale: 2.0,
+    );
+    await writeReason(tester);
+    await tester.ensureVisible(find.byType(TextField));
+    await tester.pumpAndSettle();
+    await shoot(tester, '12-annuler-sans-reseau-texte-200-defile');
+  }, skip: !capture);
+
+  testWidgets('capture annulation non confirmee', (tester) async {
+    final cf.FakeCancelGateway gateway = cf.FakeCancelGateway()
+      ..results.add(const CancelRetry(offline: false, failure: CancelFailure.serverBusy));
+    await cf.pumpCancel(tester, gateway, boundaryKey: boundary);
+    await writeReason(tester);
+    await tester.tap(button(fr.cancelConfirm));
+    await tester.pumpAndSettle();
+    await shoot(tester, '13-annulation-non-confirmee');
+  }, skip: !capture);
+
   testWidgets('capture annuler sans reseau texte a 200 %', (tester) async {
     final cf.FakeNetworkStatus network = cf.FakeNetworkStatus()..online = false;
     await cf.pumpCancel(
