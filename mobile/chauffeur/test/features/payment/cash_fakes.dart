@@ -136,6 +136,7 @@ ProviderContainer cashContainer(
   FakeRideGateway rides, {
   FakeNetworkStatus? network,
   WaveQrGateway? waveQr,
+  List<Override> extra = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
@@ -144,6 +145,7 @@ ProviderContainer cashContainer(
       rideGatewayProvider.overrideWithValue(rides),
       networkStatusProvider.overrideWithValue(network ?? FakeNetworkStatus()),
       rideClockProvider.overrideWithValue(() => demoNow),
+      ...extra,
     ],
   );
   addTearDown(container.dispose);
@@ -162,6 +164,7 @@ Future<ProviderContainer> pumpCash(
   VoidCallback? onAvailable,
   double textScale = 1.0,
   Key? boundaryKey,
+  List<Override> extra = const <Override>[],
 }) async {
   usePhonePortrait(tester);
   final DriverRide shown = ride ?? completedRide();
@@ -170,6 +173,7 @@ Future<ProviderContainer> pumpCash(
     rides ?? FakeRideGateway(ride: shown),
     network: network,
     waveQr: waveQr,
+    extra: extra,
   );
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,
