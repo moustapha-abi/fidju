@@ -45,6 +45,16 @@ record RideReader(UUID userId, Set<Role> roles, UUID callingVehicleId) {
         return new RideReader(passengerId, Set.of(Role.PASSENGER));
     }
 
+    /**
+     * Lecteur des messages de {@code /topic/rides/{rideId}/status} destinés au chauffeur ({@code docs/api/websocket.md},
+     * section 3.4) : le chauffeur attribué, avec le seul rôle {@code DRIVER} et le véhicule de sa tablette, donc la vue
+     * que {@code getRide} lui sert (même minimisation, identifiant du compte passager masqué : {@link
+     * #hidesPassengerAccount}).
+     */
+    static RideReader driverOf(UUID driverId, UUID vehicleId) {
+        return new RideReader(driverId, Set.of(Role.DRIVER), vehicleId);
+    }
+
     RideReader {
         Objects.requireNonNull(userId, "userId");
         roles = Set.copyOf(roles);

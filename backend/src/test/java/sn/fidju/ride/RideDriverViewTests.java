@@ -137,7 +137,8 @@ class RideDriverViewTests {
         RideRealtimeMessages messages = new RideRealtimeMessages(
                 TestRealtimePublishers.of(messaging, Clock.fixed(NOW, ZoneOffset.UTC)),
                 mock(FleetService.class),
-                drivers);
+                drivers,
+                RideRealtimeMessagesTests.mapper());
         StoredRide ride = DriverPositionRulesTests.ride(RideStatus.EN_COURSE, null, SHIFT, NOW);
         TransactionSynchronizationManager.initSynchronization();
 

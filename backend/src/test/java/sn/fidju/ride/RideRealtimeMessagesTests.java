@@ -54,7 +54,16 @@ class RideRealtimeMessagesTests {
     private final RideRealtimeMessages messages = new RideRealtimeMessages(
             TestRealtimePublishers.of(messaging, Clock.fixed(NOW, ZoneOffset.UTC)),
             mock(FleetService.class),
-            mock(RideDrivers.class));
+            mock(RideDrivers.class),
+            mapper());
+
+    /** Même configuration que l'{@code ObjectMapper} de Spring Boot : dates en texte ISO 8601, clés nulles écrites. */
+    static com.fasterxml.jackson.databind.ObjectMapper mapper() {
+        return com.fasterxml.jackson.databind.json.JsonMapper.builder()
+                .findAndAddModules()
+                .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+                .build();
+    }
 
     @AfterEach
     void closeSynchronization() {
@@ -504,7 +513,8 @@ class RideRealtimeMessagesTests {
 
         String statusDestination = "/topic/rides/" + ride.id() + "/status";
         assertThat(sentOn("/topic/fleet/rides")).hasSize(1);
-        for (RealtimeAudience audience : RealtimeAudience.values()) {
+        // Course sans véhicule : aucune vue du chauffeur (voir RideDriverRealtimeMessagesTests).
+        for (RealtimeAudience audience : List.of(RealtimeAudience.BACK_OFFICE, RealtimeAudience.PASSENGER)) {
             RealtimeMessage awaited = onStatus(statusDestination, audience, "PAYMENT_AWAITED");
             RealtimeMessage timeout = onStatus(statusDestination, audience, "PAYMENT_TIMEOUT");
             assertThat(((RideRealtimeMessages.PaymentAwaitedData) awaited.data()).revision())

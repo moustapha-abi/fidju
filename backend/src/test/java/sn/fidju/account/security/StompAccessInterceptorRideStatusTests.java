@@ -3,6 +3,8 @@ package sn.fidju.account.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Level;
@@ -41,6 +43,7 @@ import sn.fidju.account.DirectoryUser;
 import sn.fidju.account.RideRealtimeAccess;
 import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
+import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.PhoneNumber;
 import sn.fidju.shared.RealtimeAudience;
 import sn.fidju.shared.RealtimeRefusal;
@@ -48,13 +51,14 @@ import sn.fidju.shared.RealtimeRefusal.Code;
 
 /**
  * Autorisation de l'abonnement à {@code /topic/rides/{rideId}/status} ({@code docs/api/websocket.md}, sections 3.4 et 4 ;
- * L1-RID-04), vues du back-office et du passager, sans serveur : trame {@code SUBSCRIBE} d'une session déjà
+ * L1-RID-04), vues du back-office, du passager et du chauffeur, sans serveur : trame {@code SUBSCRIBE} d'une session déjà
  * authentifiée par {@code CONNECT}, course fournie par un faux de la SPI {@link RideRealtimeAccess}.
  *
  * <p>{@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} : toute course existante ; {@code PASSENGER} : sa course
- * seulement, à tout statut ; {@code DRIVER} (sa vue filtrée n'est pas construite), {@code ADMIN} et {@code TABLET} :
- * jamais, même sur une course existante et même pour le passager de la course ; course inconnue, course d'un autre
- * passager, identifiant mal formé et compte désactivé : refus. La catégorie de l'abonnement est fixée à
+ * seulement, à tout statut ; {@code DRIVER} : la course attribuée à ce chauffeur sur le véhicule de la tablette de la
+ * session, à tout statut ; {@code ADMIN} et {@code TABLET} : jamais, même sur une course existante et même pour le
+ * passager de la course ; course inconnue, course d'un autre passager, d'un autre chauffeur ou d'un autre véhicule,
+ * identifiant mal formé et compte désactivé : refus. La catégorie de l'abonnement est fixée à
  * l'abonnement.
  */
 class StompAccessInterceptorRideStatusTests {
@@ -63,6 +67,7 @@ class StompAccessInterceptorRideStatusTests {
     private static final UUID USER = UUID.fromString("7d1f6a5e-3b0c-4c55-9a2e-0f3a1b2c4d5e");
     private static final UUID RIDE = UUID.fromString("0192b6f0-7777-7000-8000-000000000007");
     private static final String DESTINATION = "/topic/rides/" + RIDE + "/status";
+    private static final UUID VEHICLE = UUID.fromString("0192b6f0-7777-7000-8000-0000000000bb");
 
     private final RideRealtimeAccess rides = mock(RideRealtimeAccess.class);
     private final UserDirectory users = mock(UserDirectory.class);
@@ -114,16 +119,106 @@ class StompAccessInterceptorRideStatusTests {
         assertRefused(role, DESTINATION);
     }
 
-    /** Vue du chauffeur pas encore servie ; {@code ADMIN} exclu (ADR 0048) ; {@code TABLET} jamais. */
+    /** {@code ADMIN} exclu (ADR 0048) ; {@code TABLET} jamais. */
     @ParameterizedTest
-    @EnumSource(value = Role.class, names = {"DRIVER", "ADMIN", "TABLET"})
+    @EnumSource(value = Role.class, names = {"ADMIN", "TABLET"})
     void theOtherRolesAreNeverAdmitted(Role role) {
         when(rides.rideExists(RIDE)).thenReturn(true);
         // Même celui qui serait le passager de la course.
         when(rides.passengerMayFollowStatus(USER, RIDE)).thenReturn(true);
         when(rides.passengerMayFollowDriver(USER, RIDE)).thenReturn(true);
+        when(rides.driverMayFollowStatus(USER, VEHICLE, RIDE)).thenReturn(true);
 
         assertRefused(role, DESTINATION);
+    }
+
+    /** Chauffeur attribué sur le véhicule de sa tablette : admis, en catégorie chauffeur et en aucune autre. */
+    @Test
+    void theAssignedDriverSubscribesAndGetsTheDriverCategory() {
+        when(rides.driverMayFollowStatus(USER, VEHICLE, RIDE)).thenReturn(true);
+        Message<byte[]> subscribe = subscribeFromTablet("session-driver", VEHICLE, Role.DRIVER);
+
+        assertThat(interceptor.preSend(subscribe, mock(MessageChannel.class))).isSameAs(subscribe);
+        assertThat(audiences.sessionsTracked()).isEqualTo(1);
+        assertThat(delivered("session-driver", RealtimeAudience.DRIVER)).isTrue();
+        assertThat(delivered("session-driver", RealtimeAudience.BACK_OFFICE)).isFalse();
+        assertThat(delivered("session-driver", RealtimeAudience.PASSENGER)).isFalse();
+    }
+
+    /** Course d'un autre chauffeur, non attribuée, inconnue ou d'une autre tablette : le même faux répond faux. */
+    @Test
+    void aDriverIsRefusedWhenTheRideIsNotAssignedToHimOnThisTablet() {
+        when(rides.driverMayFollowStatus(USER, VEHICLE, RIDE)).thenReturn(false);
+        // L'existence de la course ne suffit pas, ni le fait d'être son passager.
+        when(rides.rideExists(RIDE)).thenReturn(true);
+        when(rides.passengerMayFollowStatus(USER, RIDE)).thenReturn(true);
+
+        assertThatThrownBy(() -> interceptor.preSend(
+                        subscribeFromTablet("session-driver", VEHICLE, Role.DRIVER), mock(MessageChannel.class)))
+                .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
+        assertThat(audiences.sessionsTracked()).isZero();
+    }
+
+    /** Le véhicule demandé à la SPI est celui de la tablette de la session ; sans tablette ou tablette libre, refus. */
+    @Test
+    void theVehicleAskedIsTheOneOfTheSessionTablet() {
+        UUID otherVehicle = UUID.fromString("0192b6f0-7777-7000-8000-0000000000aa");
+        when(rides.driverMayFollowStatus(USER, VEHICLE, RIDE)).thenReturn(true);
+
+        assertThatThrownBy(() -> interceptor.preSend(
+                        subscribeFromTablet("session-other", otherVehicle, Role.DRIVER), mock(MessageChannel.class)))
+                .isInstanceOf(RealtimeRefusal.class);
+        assertThatThrownBy(() -> interceptor.preSend(
+                        subscribeFromTablet("session-free", null, Role.DRIVER), mock(MessageChannel.class)))
+                .isInstanceOf(RealtimeRefusal.class);
+        assertThatThrownBy(() -> interceptor.preSend(
+                        subscribe("session-no-tablet", DESTINATION, Role.DRIVER), mock(MessageChannel.class)))
+                .isInstanceOf(RealtimeRefusal.class);
+        verify(rides).driverMayFollowStatus(USER, otherVehicle, RIDE);
+        verify(rides, times(2)).driverMayFollowStatus(USER, null, RIDE);
+        assertThat(audiences.sessionsTracked()).isZero();
+    }
+
+    /** La course est relue en base à chaque abonnement. */
+    @Test
+    void theDriverRuleIsReadFromTheRideOnEverySubscribe() {
+        when(rides.driverMayFollowStatus(USER, VEHICLE, RIDE)).thenReturn(true, false);
+
+        interceptor.preSend(subscribeFromTablet("session-driver", VEHICLE, Role.DRIVER), mock(MessageChannel.class));
+        assertThatThrownBy(() -> interceptor.preSend(
+                        subscribeFromTablet("session-driver-2", VEHICLE, Role.DRIVER), mock(MessageChannel.class)))
+                .isInstanceOf(RealtimeRefusal.class);
+    }
+
+    /** Le rôle {@code DRIVER} l'emporte : jamais la vue du back-office ni celle du passager, qui porteraient le compte. */
+    @Test
+    void aDriverTokenCarryingAnotherRoleGetsOnlyTheDriverView() {
+        when(rides.rideExists(RIDE)).thenReturn(true);
+        when(rides.passengerMayFollowStatus(USER, RIDE)).thenReturn(true);
+        when(rides.driverMayFollowStatus(USER, VEHICLE, RIDE)).thenReturn(false);
+
+        assertThatThrownBy(() -> interceptor.preSend(
+                        subscribeFromTablet("session-mixed", VEHICLE, Role.DRIVER, Role.OPERATOR),
+                        mock(MessageChannel.class)))
+                .isInstanceOf(RealtimeRefusal.class);
+
+        when(rides.driverMayFollowStatus(USER, VEHICLE, RIDE)).thenReturn(true);
+        interceptor.preSend(
+                subscribeFromTablet("session-mixed", VEHICLE, Role.DRIVER, Role.OPERATOR), mock(MessageChannel.class));
+        assertThat(delivered("session-mixed", RealtimeAudience.DRIVER)).isTrue();
+        assertThat(delivered("session-mixed", RealtimeAudience.BACK_OFFICE)).isFalse();
+    }
+
+    /** Un compte désactivé n'est pas admis, même chauffeur attribué. */
+    @Test
+    void aDisabledDriverAccountIsRefused() {
+        when(rides.driverMayFollowStatus(USER, VEHICLE, RIDE)).thenReturn(true);
+        when(users.findById(USER)).thenReturn(Optional.of(disabledUser()));
+
+        assertThatThrownBy(() -> interceptor.preSend(
+                        subscribeFromTablet("session-driver", VEHICLE, Role.DRIVER), mock(MessageChannel.class)))
+                .isInstanceOfSatisfying(
+                        RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.ACCOUNT_DISABLED));
     }
 
     @Test
@@ -157,7 +252,7 @@ class StompAccessInterceptorRideStatusTests {
         assertThat(audiences.sessionsTracked()).isZero();
     }
 
-    /** Comme {@code getRide} : un jeton passager et chauffeur est un chauffeur, dont la vue n'existe pas encore. */
+    /** Comme {@code getRide} : un jeton passager et chauffeur est un chauffeur (jamais la vue du passager). */
     @Test
     void aTokenCarryingPassengerAndDriverIsNotAdmittedAsAPassenger() {
         when(rides.passengerMayFollowStatus(USER, RIDE)).thenReturn(true);
@@ -277,6 +372,21 @@ class StompAccessInterceptorRideStatusTests {
 
     private static Message<byte[]> subscribe(Role role, String destination) {
         return subscribe("session-" + role, destination, role);
+    }
+
+    /** Abonnement d'une session ouverte depuis la tablette de {@code vehicle} ({@code null} : tablette libre). */
+    private static Message<byte[]> subscribeFromTablet(String sessionId, UUID vehicle, Role... roles) {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        accessor.setSessionId(sessionId);
+        Map<String, Object> attributes = attributes(roles);
+        attributes.put(
+                CallingTablet.REQUEST_ATTRIBUTE,
+                new CallingTablet(UUID.randomUUID(), vehicle, vehicle == null ? null : NOW));
+        accessor.setSessionAttributes(attributes);
+        accessor.setSubscriptionId("0");
+        accessor.setDestination(DESTINATION);
+        accessor.setLeaveMutable(true);
+        return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
     }
 
     private static Message<byte[]> subscribe(String sessionId, String destination, Role... roles) {
