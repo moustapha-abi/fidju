@@ -1,0 +1,58 @@
+name: Essai octroi JWT
+
+# Essai de l'octroi par assertion JWT (RFC 7523) de Keycloak 26.7.5 pour la connexion du passager
+# (issue #590, ADR 0077 décision 2). Démarre un Keycloak éphémère, y crée un royaume d'essai avec des clés
+# jetables et rejoue les cas décrits dans infra/keycloak/essais/octroi-jwt/README.md. Aucun secret du dépôt
+# ni de l'environnement GitHub n'est utilisé. Le résultat est écrit dans le résumé du job.
+
+on:
+  pull_request:
+    paths:
+      - 'infra/keycloak/essais/octroi-jwt/**'
+      - 'infra/docker-compose.yml'
+      - '.github/workflows/essai-octroi-jwt.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-octroi-jwt-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  essai:
+    name: Essai de l'octroi par assertion JWT
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Contrôler le script
+        run: |
+          shellcheck -x infra/keycloak/essais/octroi-jwt/essayer-octroi-jwt.sh
+          bash -n infra/keycloak/essais/octroi-jwt/essayer-octroi-jwt.sh
+
+      - name: Tirer l'image Keycloak du compose de développement
+        timeout-minutes: 10
+        run: |
+          image="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(quay\.io\/keycloak\/keycloak:[^[:space:]]*\).*/\1/p' infra/docker-compose.yml | head -n 1)"
+          echo "Image : $image"
+          docker pull --quiet "$image"
+
+      - name: Jouer l'essai
+        timeout-minutes: 12
+        run: infra/keycloak/essais/octroi-jwt/essayer-octroi-jwt.sh --sortie "$RUNNER_TEMP/resultats.md"
+
+      - name: Résultats de l'essai
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: resultats-essai-octroi-jwt
+          path: ${{ runner.temp }}/resultats.md
+          if-no-files-found: ignore
+          retention-days: 14
