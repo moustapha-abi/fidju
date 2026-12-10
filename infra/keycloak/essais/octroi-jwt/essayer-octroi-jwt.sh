@@ -444,6 +444,9 @@ if [ -n "$CH" ]; then
   if [ "$AZP" = essai-presentateur ] && [ "$REFRESH" = absent ] && jq -e 'index("PASSENGER")' <<<"$ROLES" >/dev/null; then ok=oui; else ok=non; fi
   # sub du jeton = identifiant Keycloak du compte, et non le sub du ticket.
   if [ "$SUBKC" = "${ID_UTIL[passager-ok]}" ]; then lien_sub="sub du jeton = identifiant Keycloak du compte"; else lien_sub="sub du jeton inattendu"; fi
+  # Écarts de fond avec la décision 1, comptés avec les garde-fous non natifs du rapport.
+  if [ "$AZP" != fidju-passenger-app ]; then NON_NATIFS+=("jetons émis pour un client confidentiel (azp = $AZP) et non pour le client public fidju-passenger-app"); fi
+  if [ "$REFRESH" = absent ]; then NON_NATIFS+=("aucun refresh_token émis (session transitoire)"); fi
   noter "Contenu du jeton émis" "ADR 0077 décision 1 (jetons du client public fidju-passenger-app)" \
     "azp = client présentateur (pas le client public), aucun refresh_token (JWTAuthorizationGrantType.java lignes 216-219), rôle PASSENGER" \
     "azp=$AZP ; refresh_token $REFRESH ; expires_in=${EXPIRE}s ; rôles=$ROLES ; aud=$AUDS ; $lien_sub" "$ok" -
@@ -488,7 +491,7 @@ jouer "Client confidentiel autre, fonction non activée sur ce client" "ticket v
 ticket "$T" "sub=${SOUS[passager-ok]}"
 jouer "Client confidentiel autre, fonction activée mais fournisseur d'identité non autorisé pour lui" "ticket valable pour ce client seulement" R essai-autre-actif "$WORK/secret-autre-actif" "$T" "not allowed for the client"
 ticket "$T" "sub=${SOUS[passager-ok]}"
-jouer "Client public, équivalent de fidju-passenger-app, ticket valide" "jetons du client public fidju-passenger-app" R essai-passager - "$T" "Public client not allowed" \
+jouer "Client public, équivalent de fidju-passenger-app, ticket valide (client public refusé par l'octroi)" "-" R essai-passager - "$T" "Public client not allowed" \
   "refus (HTTP 400, invalid_grant, « Public client not allowed to use authorization grant ») : DefaultJWTAuthorizationGrantValidator.java lignes 53-55"
 ticket "$T" "sub=${SOUS[passager-ok]}"
 jouer "Client « backend » (équivalent de fidju-backend, sans configuration de l'octroi)" "aucun droit nouveau pour fidju-backend" R essai-backend "$WORK/secret-backend" "$T" "not supported for the requested client"
