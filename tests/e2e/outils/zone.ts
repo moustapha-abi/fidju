@@ -97,6 +97,16 @@ export interface DecorCourse {
 }
 
 /**
+ * Destination de secours d'un nettoyage : la fin de course d'une course hélée sans destination est refusée
+ * (`422 DROPOFF_REQUIRED`, contrat `completeRide`). Retourne l'arrivée du décor (un repère ou un point de la zone de
+ * service lue au cœur) seulement si la course lue n'a pas de destination ; sinon `undefined`, et la course est
+ * terminée sans rien ajouter.
+ */
+export function destinationDeSecours(course: { dropoff?: Lieu | null }, decor: DecorCourse): Lieu | undefined {
+  return course.dropoff ? undefined : decor.arrivee;
+}
+
+/**
  * Prépare le décor : lit les zones `SERVICE` (`listZones`), en crée une d'essai si aucune n'existe et si la
  * configuration l'autorise (compte `gestionnaire-test`, `createZone`), puis choisit deux repères (`listLandmarks`) dans
  * la zone, ou à défaut deux points calculés depuis son contour. Les points « dans la zone » ne sont jamais écrits en
