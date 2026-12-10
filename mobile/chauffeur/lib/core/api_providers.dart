@@ -2,6 +2,8 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../features/auth/auth_providers.dart';
+import '../features/auth/keystore_client_assertion_signer.dart';
 import '../features/auth/tablet_token_client.dart';
 
 /// Adresse du cœur : fournie par `main()` après lecture de
@@ -25,8 +27,8 @@ final Provider<ApiClient> apiClientProvider = Provider<ApiClient>((Ref ref) {
   return client;
 });
 
-/// Signature de l'assertion du client de la tablette (Keystore, ADR 0040). Sans
-/// implémentation fournie, le renouvellement échoue en panne passagère.
+/// Signature de l'assertion du client de la tablette par la clé EC P-256 de
+/// l'Android Keystore (ADR 0040). Une panne de la clé est une panne passagère.
 final Provider<ClientAssertionSigner> clientAssertionSignerProvider = Provider<ClientAssertionSigner>(
-  (Ref ref) => const UnconfiguredClientAssertionSigner(),
+  (Ref ref) => KeystoreClientAssertionSigner(config: ref.watch(driverAuthConfigProvider)),
 );

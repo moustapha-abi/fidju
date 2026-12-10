@@ -19,6 +19,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Clé EC de la tablette dans le Keystore (canal sn.fidju.chauffeur/tablet_key, ADR 0040).
+        TabletKeyChannel.register(flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sn.fidju.chauffeur/secure_screen")
             .setMethodCallHandler { call, result ->
                 if (call.method == "setSecure") {
