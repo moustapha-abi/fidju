@@ -23,6 +23,11 @@ enum DriverErrorCode {
      * ADR 0061, décision 6). La réponse porte {@code pendingWaveRides}.
      */
     WAVE_PAYMENT_PENDING(409, "Paiement Wave en attente"),
+    /**
+     * 409 : fermeture du service refusée, le chauffeur a une course {@code ACCEPTEE}, {@code SUR_PLACE} ou
+     * {@code EN_COURSE} ({@code closeShift}).
+     */
+    RIDE_IN_PROGRESS(409, "Course en cours"),
     /** 409 : action qui exige un service ouvert. */
     NO_OPEN_SHIFT(409, "Aucun service ouvert"),
     /**
