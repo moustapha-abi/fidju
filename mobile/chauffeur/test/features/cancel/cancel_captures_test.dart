@@ -132,7 +132,12 @@ void main() {
       textScale: 2.0,
     );
     await writeReason(tester);
-    await tester.ensureVisible(find.text(fr.cancelOfflineReason));
+    // À 200 %, la raison est plus haute que la zone visible du corps : le corps
+    // défile jusqu'à la fin de la raison, posée juste au-dessus des boutons.
+    await Scrollable.ensureVisible(
+      tester.element(find.text(fr.cancelOfflineReason)),
+      alignment: 1.0,
+    );
     await tester.pumpAndSettle();
     await shoot(tester, '12-annuler-sans-reseau-texte-200-defile');
   }, skip: !capture);
