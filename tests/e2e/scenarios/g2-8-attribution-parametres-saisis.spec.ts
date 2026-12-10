@@ -14,13 +14,12 @@ import {
 } from '../outils/attribution';
 import { expect, test, type Scene, type SceneChauffeur } from '../outils/fixtures';
 import { construirePoints, garantirParametresDeSuivi, instantsEspaces } from '../outils/positions';
-import { type MessageTempsReel, type SessionStomp } from '../outils/stomp';
 
 /**
  * Critère de sortie G2 n° 2, scénarios G2-2.3 et G2-2.4 : attribution automatique, refus, délai écoulé, bascule chez
  * l'opérateur (catalogue `tests/e2e/README.md`, section 4 ; L1-DSP-01, L1-DSP-02, ADR 0039, ADR 0063).
  *
- * Partie API et STOMP, avec une course commandée par le passager de test (`createPassengerRide`) et **un seul tricycle**
+ * Partie API et STOMP (flotte de l'opérateur), avec une course commandée par le passager de test (`createPassengerRide`) et **un seul tricycle**
  * (le chauffeur de test du préalable P2) : le classement de plusieurs chauffeurs par temps d'arrivée (G2-2.3, étape 2)
  * et le passage au candidat suivant (G2-2.4, étapes 2 et 3) ne sont pas joués ici.
  *
@@ -34,24 +33,25 @@ import { type MessageTempsReel, type SessionStomp } from '../outils/stomp';
  * Données : un passager de développement (`passager-test`), des lieux de la zone de service, une position GPS fictive du
  * tricycle de test posée au point de départ. Aucun numéro de téléphone.
  *
- * Preuves : JRN-API (opérateur, administrateur, passager, chauffeur), TRAMES (`/topic/fleet/rides`,
- * `/user/queue/dispatch/offers` du chauffeur).
+ * Preuves : JRN-API (opérateur, administrateur, passager, chauffeur), TRAMES (`/topic/fleet/rides`).
+ *
+ * Trames de proposition non contrôlées : le cœur ne publie pas encore `/user/queue/dispatch/offers` (`DISPATCH_OFFER`,
+ * `DISPATCH_OFFER_CLOSED`, `RIDE_ASSIGNED`), `backend/src/main/java/sn/fidju/dispatch/package-info.java` (« Pas encore »),
+ * et `StompAccessInterceptor` refuse l'abonnement à cette destination. La proposition se lit par la route de rattrapage
+ * `getCurrentDispatchOffer`, l'expiration se constate par REST. Voir `tests/e2e/README.md`, sections 6.5 et 6.14 (DÉPEND).
  */
 
 const FLEET_RIDES = '/topic/fleet/rides';
-const OFFRES = '/user/queue/dispatch/offers';
 /** Attente d'une proposition après la commande : la proposition suit la création, après validation de la transaction. */
 const ATTENTE_PROPOSITION_MS = 15_000;
 
 interface TricycleEnPosition {
   chauffeur: SceneChauffeur;
-  offres: SessionStomp;
 }
 
 /**
  * Prépare le tricycle de test : paramètres de suivi (valeurs d'essai si jamais saisis, section 6.12 du README),
- * service ouvert, une position en service posée au point de départ de la course, session STOMP du chauffeur abonnée à
- * ses propositions. L'attribution ne retient un chauffeur que si sa dernière position du service est dans le rayon.
+ * service ouvert, une position en service posée au point de départ de la course. L'attribution ne retient un chauffeur que si sa dernière position du service est dans le rayon.
  */
 async function preparerTricycle(scene: Scene): Promise<TricycleEnPosition> {
   await garantirParametresDeSuivi(scene.client('admin-test'));
@@ -66,9 +66,7 @@ async function preparerTricycle(scene: Scene): Promise<TricycleEnPosition> {
   expect(envoi.statut, `submitPositions : ${JSON.stringify(envoi.corps)}`).toBe(200);
   expect(envoi.corps.acceptedCount).toBe(1);
 
-  const offres = await scene.ouvrirStompChauffeur();
-  await offres.abonner(OFFRES);
-  return { chauffeur, offres };
+  return { chauffeur };
 }
 
 /** Proposition en attente lue par la route de rattrapage (`getCurrentDispatchOffer`), attendue après la commande. */
@@ -80,14 +78,6 @@ async function attendreProposition(chauffeur: SceneChauffeur, rideId: string): P
       return lue.statut === 200 && lue.corps && lue.corps.rideId === rideId ? lue.corps : undefined;
     },
     { delaiMs: ATTENTE_PROPOSITION_MS },
-  );
-}
-
-function tramePropositionDe(offres: SessionStomp, offerId: string): Promise<MessageTempsReel> {
-  return offres.attendreMessage(
-    `DISPATCH_OFFER ${offerId}`,
-    (m) => m.type === 'DISPATCH_OFFER' && (m.data['offer'] as { id?: string } | undefined)?.id === offerId,
-    ATTENTE_PROPOSITION_MS,
   );
 }
 
@@ -121,7 +111,7 @@ test.describe('Critère 2 — attribution automatique et bascule chez l\'opérat
     });
     expect(parametres.maxAttempts).toBe(TENTATIVES_D_ESSAI);
 
-    const { chauffeur, offres } = await preparerTricycle(scene);
+    const { chauffeur } = await preparerTricycle(scene);
     const flotte = await scene.ouvrirStomp('operateur-test');
     await flotte.abonner(FLEET_RIDES);
     await libererPassager(passager, operateur);
@@ -131,16 +121,9 @@ test.describe('Critère 2 — attribution automatique et bascule chez l\'opérat
     expect(commandee.status).toBe('RECHERCHE');
 
     let proposition!: Proposition;
-    await test.step('Étapes 1 et 2 : la course est proposée au tricycle, qui la lit (route de rattrapage et trame)', async () => {
+    await test.step('Étapes 1 et 2 : la course est proposée au tricycle, qui la lit (route de rattrapage)', async () => {
       proposition = await attendreProposition(chauffeur, commandee.id);
       controlerProposition(proposition, commandee.id, DELAI_DE_REPONSE_LONG_SECONDES);
-
-      const trame = await tramePropositionDe(offres, proposition.id);
-      expect(trame.destination).toBe(OFFRES);
-      const offreDeLaTrame = trame.data['offer'] as Proposition;
-      expect(offreDeLaTrame.rideId).toBe(commandee.id);
-      expect(offreDeLaTrame.id).toBe(proposition.id);
-      controlerProposition(offreDeLaTrame, commandee.id, DELAI_DE_REPONSE_LONG_SECONDES);
 
       // Une proposition ne change pas le statut : la course reste en recherche jusqu'à la réponse.
       const lue = await operateur.lireCourse(commandee.id);
@@ -298,7 +281,7 @@ test.describe('Critère 2 — attribution automatique et bascule chez l\'opérat
       type: 'parametres-d-essai',
       description: `rayon ${RAYON_D_ESSAI_METRES} m, réponse ${DELAI_DE_REPONSE_COURT_SECONDES} s, ${TENTATIVES_D_ESSAI} tentatives : valeurs d'essai, sans règle métier`,
     });
-    const { chauffeur, offres } = await preparerTricycle(scene);
+    const { chauffeur } = await preparerTricycle(scene);
     const flotte = await scene.ouvrirStomp('operateur-test');
     await flotte.abonner(FLEET_RIDES);
     await libererPassager(passager, operateur);
@@ -306,13 +289,8 @@ test.describe('Critère 2 — attribution automatique et bascule chez l\'opérat
     const commandee = await commanderCoursePassager(passager, scene.decor);
     scene.suivre(commandee.id);
 
-    // La proposition est lue par la trame : le délai court (quelques secondes) peut s'écouler avant une relecture.
-    const trame = await offres.attendreMessage(
-      `DISPATCH_OFFER pour la course ${commandee.id}`,
-      (m) => m.type === 'DISPATCH_OFFER' && (m.data['offer'] as { rideId?: string } | undefined)?.rideId === commandee.id,
-      ATTENTE_PROPOSITION_MS,
-    );
-    const proposition = trame.data['offer'] as Proposition;
+    // Le délai court (quelques secondes) peut s'écouler : la route de rattrapage est interrogée sans attendre dès la création.
+    const proposition = await attendreProposition(chauffeur, commandee.id);
     controlerProposition(proposition, commandee.id, DELAI_DE_REPONSE_COURT_SECONDES);
 
     await test.step('Étape 3 : sans réponse, la proposition expire (au plus une pause d\'expiration après l\'échéance) et la course passe chez l\'opérateur', async () => {
@@ -338,14 +316,7 @@ test.describe('Critère 2 — attribution automatique et bascule chez l\'opérat
       expect(derniere?.actor.role).toBe('SYSTEM');
     });
 
-    await test.step('Le chauffeur est averti de la clôture (DISPATCH_OFFER_CLOSED, EXPIRED) et n\'a plus de proposition', async () => {
-      const fermee = await offres.attendreMessage(
-        `DISPATCH_OFFER_CLOSED ${proposition.id}`,
-        (m) => m.type === 'DISPATCH_OFFER_CLOSED' && m.data['offerId'] === proposition.id,
-        10_000,
-      );
-      expect(fermee.data['rideId']).toBe(commandee.id);
-      expect(fermee.data['status']).toBe('EXPIRED');
+    await test.step('Expiration constatée par REST : le chauffeur n\'a plus de proposition en attente', async () => {
       const courante = await chauffeur.api.lirePropositionCourante();
       expect(courante.statut, JSON.stringify(courante.corps)).toBe(204);
     });
