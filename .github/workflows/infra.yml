@@ -300,7 +300,8 @@ jobs:
         run: |
           shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh \
             infra/recette/images/*.sh infra/recette/apk/*.sh infra/recette/sauvegarde/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh \
-            infra/scripts/essayer-connexion-chauffeur.sh infra/scripts/enroler-tablette.sh
+            infra/scripts/essayer-connexion-chauffeur.sh infra/scripts/enroler-tablette.sh \
+            infra/scripts/controler-clients-tablette.sh infra/scripts/tester-controler-clients-tablette.sh
           # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 10 ou 14 (le mot de passe d'origine est détruit).
           grep -Eq '^\$2a\$(10|14)\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
           infra/scripts/controler-royaume-recette.sh
@@ -308,6 +309,8 @@ jobs:
           infra/scripts/tester-fidju-deploiement.sh
           # Nettoyage des images en fin de déploiement : version précédente conservée (fil 4377192699).
           infra/scripts/tester-nettoyer-images.sh
+          # Clients fidju-tablette-* du royaume déployé : règle essayée sur des listes fournies (#523).
+          infra/scripts/tester-controler-clients-tablette.sh
 
       # Extraction du fond de carte (L1-TRK-03), essayée sans réseau : source PMTiles et paquet de
       # glyphes factices. Dépendance vérifiée par empreinte (--require-hashes).
