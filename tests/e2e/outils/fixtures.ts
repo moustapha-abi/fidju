@@ -16,7 +16,7 @@ import {
 import { lireConfig } from './config';
 import { jetonDe, type CompteTest } from './jetons';
 import { SessionStomp } from './stomp';
-import { preparerDecor, type DecorCourse } from './zone';
+import { destinationDeSecours, preparerDecor, type DecorCourse } from './zone';
 import { numeroFictif } from '../donnees/numeros-fictifs';
 
 /** Course créée par un scénario, avec l'estimation et la clé qui l'ont produite. */
@@ -185,7 +185,7 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         // Une course EN_COURSE (active pour le chauffeur, `hasActiveRide`) n'est pas annulable par l'opérateur : le
         // chauffeur la termine, puis encaisse les espèces, sinon il resterait indisponible (DRIVER_NOT_AVAILABLE).
         if (chauffeurEnService) {
-          await sortirDeLEtatActif(chauffeurEnService.api, operateur, rideId);
+          await sortirDeLEtatActif(chauffeurEnService.api, operateur, rideId, decorPartage);
         }
         await operateur.annulerCourse(rideId, 'Nettoyage du scénario e2e');
       } catch {
@@ -245,17 +245,23 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
 export { expect };
 
 /**
- * Nettoyage au mieux d'une course du scénario encore `EN_COURSE` : le chauffeur la termine (`completeRide`), puis
+ * Nettoyage au mieux d'une course du scénario encore `EN_COURSE` : le chauffeur la termine (`completeRide`, avec la destination de secours du décor si la course hélée n'en a pas,
+ * sinon `422 DROPOFF_REQUIRED`), puis
  * encaisse les espèces (`recordCashPayment`, `TERMINEE` vers `PAYEE`). Les statuts actifs `ACCEPTEE` et `SUR_PLACE`
  * restent annulés par l'opérateur ; `TERMINEE` n'est plus active pour le chauffeur. Ne lève jamais d'erreur.
  */
-async function sortirDeLEtatActif(chauffeur: ClientApi, lecteur: ClientApi, rideId: string): Promise<void> {
+async function sortirDeLEtatActif(
+  chauffeur: ClientApi,
+  lecteur: ClientApi,
+  rideId: string,
+  decor: DecorCourse,
+): Promise<void> {
   try {
     const lue = await lecteur.lireCourse(rideId);
     if (lue.statut !== 200 || lue.corps.status !== 'EN_COURSE') {
       return;
     }
-    const terminee = await chauffeur.terminerCourse(rideId);
+    const terminee = await chauffeur.terminerCourse(rideId, undefined, destinationDeSecours(lue.corps, decor));
     if (terminee.statut !== 200) {
       return;
     }

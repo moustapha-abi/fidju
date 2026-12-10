@@ -40,6 +40,8 @@ export interface Course {
   driver?: { id: string } | null;
   vehicle?: { id: string } | null;
   shiftId?: string | null;
+  /** Destination (`Place`), `null` ou absente pour une course hélée dont la destination n'est pas encore donnée. */
+  dropoff?: Lieu | null;
   finalPriceXof?: number | null;
   cancellation?: {
     cancelledBy: { role: string; userId?: string | null };
