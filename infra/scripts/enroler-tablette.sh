@@ -10,6 +10,7 @@
 #     http://localhost:8180/auth <client de service> [--royaume fidju] [--adresse-retour sn.fidju.chauffeur:/retour]
 #   printf '%s' "$SECRET" | infra/scripts/enroler-tablette.sh controler <id> [--cle-publique cle.pem] <adresse> <client de service>
 #   printf '%s' "$SECRET" | infra/scripts/enroler-tablette.sh desactiver <id> <adresse> <client de service>
+#   printf '%s' "$SECRET" | infra/scripts/enroler-tablette.sh controler-tous <adresse> <client de service>
 #
 #   <id>              identifiant FIDJU de la fiche `Tablet` (UUID en minuscules) ; le client s'appelle
 #                     fidju-tablette-<id> (motif `^fidju-tablette-[a-z0-9-]+$` du cœur) ;
@@ -24,6 +25,10 @@
 #   creer       crée le client, ou le remet à l'état voulu s'il existe (rejouable : remplace la clé).
 #   controler   lit le client sur le royaume déployé et vérifie chaque réglage ci-dessous ; sort en
 #               erreur au moindre écart. Avec --cle-publique, vérifie aussi que la clé est celle donnée.
+#   controler-tous  (sans <id>) lit TOUS les clients fidju-tablette-* du royaume déployé et refuse tout
+#               client public, à connexion directe par mot de passe ou à fullScopeAllowed true ou absent
+#               (ADR 0055 point 70, issue #523), même créé à la main. `creer` et `controler` la lancent
+#               aussi en fin d'exécution : un client voisin en écart fait échouer l'enrôlement.
 #   desactiver  désactive le client (révocation d'une tablette volée, ADR 0040 point 9) : plus aucun
 #               jeton ni renouvellement. Il n'existe aucune action de réactivation, et `creer` refuse
 #               un client désactivé : la remise en service d'un client révoqué n'est pas décidée.
@@ -49,8 +54,11 @@ set -uo pipefail
 
 action="${1:-}"
 shift || true
-id_tablette="${1:-}"
-shift || true
+id_tablette=""
+if [ "$action" != controler-tous ]; then
+  id_tablette="${1:-}"
+  shift || true
+fi
 cle_publique=""
 royaume=fidju
 adresse_retour='sn.fidju.chauffeur:/retour'
@@ -68,11 +76,15 @@ admin="${positionnels[0]:-}"
 client_service="${positionnels[1]:-}"
 
 usage() {
-  echo "usage : printf '%s' \"\$SECRET\" | $0 creer|controler|desactiver <id> [--cle-publique cle.pem] <adresse /auth> <client de service>" >&2
+  echo "usage : printf '%s' \"\$SECRET\" | $0 creer|controler|desactiver <id> [--cle-publique cle.pem] <adresse /auth> <client de service> (ou controler-tous <adresse /auth> <client de service>)" >&2
   exit 2
 }
-[[ "$action" =~ ^(creer|controler|desactiver)$ ]] || usage
-[[ "$id_tablette" =~ ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$ ]] || { echo "identifiant de tablette invalide (minuscules, chiffres et tirets)" >&2; exit 2; }
+[[ "$action" =~ ^(creer|controler|desactiver|controler-tous)$ ]] || usage
+if [ "$action" = controler-tous ]; then
+  [ -z "$cle_publique" ] || usage
+else
+  [[ "$id_tablette" =~ ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$ ]] || { echo "identifiant de tablette invalide (minuscules, chiffres et tirets)" >&2; exit 2; }
+fi
 [[ "$admin" =~ ^http://(localhost|127\.0\.0\.1):[0-9]+(/auth)?$ ]] || usage
 [ -n "$client_service" ] || usage
 [[ "$royaume" =~ ^[a-z0-9-]+$ ]] || usage
@@ -87,6 +99,8 @@ umask 077
 cat >"$dossier/secret"
 [ -s "$dossier/secret" ] || { echo "secret du compte de service attendu sur l'entrée standard" >&2; exit 2; }
 client="fidju-tablette-$id_tablette"
+# shellcheck source=SCRIPTDIR/controler-clients-tablette.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/controler-clients-tablette.sh"
 
 ok() { printf '  [ok]     %s\n' "$*"; }
 echecs=0
@@ -233,6 +247,26 @@ if [ "$action" = desactiver ]; then
   exit 1
 fi
 
+# --- controler-tous ------------------------------------------------------------------------------
+# Tous les clients fidju-tablette-* du royaume déployé (ADR 0055 point 70, issue #523), y compris
+# ceux créés à la main dans la console : aucun public, à connexion directe ou à portée de rôles complète.
+controler_tous() {
+  local liste ecarts ligne
+  liste="$(api GET "$REQUETE_CLIENTS_TABLETTE")"
+  if ! ecarts="$(ecarts_clients_tablette <<<"$liste" 2>/dev/null)"; then
+    ko "clients du royaume $royaume : liste illisible ou peut-être tronquée, clients fidju-tablette-* non contrôlés"
+  elif [ -n "$ecarts" ]; then
+    while IFS= read -r ligne; do ko "$ligne"; done <<<"$ecarts"
+  else
+    ok "tous les clients fidju-tablette-* du royaume $royaume : ni public, ni connexion directe, portée limitée ($(nombre_clients_tablette <<<"$liste") contrôlé(s))"
+  fi
+}
+if [ "$action" = controler-tous ]; then
+  controler_tous
+  [ "$echecs" -eq 0 ] || { printf '%d écart(s).\n' "$echecs"; exit 1; }
+  exit 0
+fi
+
 # --- controler -----------------------------------------------------------------------------------
 id="$(id_client)"
 if [ -z "$id" ]; then echo "client $client introuvable" >&2; exit 1; fi
@@ -267,5 +301,6 @@ if [ -n "$cle_publique" ]; then
   attendue="$(jwks_depuis_pem "$cle_publique" x | jq -c '.keys[0] | {x, y}')"
   if [ "$(jq -c '.attributes["jwks.string"] | fromjson | .keys[0] | {x, y}' <<<"$c")" = "$attendue" ]; then ok "la clé inscrite est celle de la clé publique donnée"; else ko "la clé inscrite n'est pas celle de la clé publique donnée"; fi
 fi
+controler_tous
 [ "$echecs" -eq 0 ] || { printf '%d réglage(s) en écart.\n' "$echecs"; exit 1; }
 printf 'Client %s conforme.\n' "$client"

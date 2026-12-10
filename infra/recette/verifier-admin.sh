@@ -9,9 +9,12 @@
 #   2. la découverte OIDC du royaume master, lue par le tunnel, annonce l'émetteur du tunnel ;
 #   3. flux par code d'autorisation avec PKCE du client security-admin-console : page de
 #      connexion, envoi du formulaire, code, échange contre un jeton ;
-#   4. appel de l'API d'administration avec ce jeton.
+#   4. appel de l'API d'administration avec ce jeton : royaume fidju, clients fidju-tablette-*
+#      (infra/scripts/controler-clients-tablette.sh), réglages du royaume master.
 # Sert en CI (compte d'amorçage) et sur le serveur, au besoin. Outils : curl, jq, openssl.
 set -uo pipefail
+# shellcheck source=SCRIPTDIR/../scripts/controler-clients-tablette.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts" && pwd)/controler-clients-tablette.sh"
 
 base="${1:-}"
 compte="${2:-}"
@@ -135,6 +138,19 @@ if [ -n "$jeton" ]; then
     ok "API d'administration : royaume fidju lu"
   else
     ko "API d'administration : lecture du royaume fidju refusée"
+  fi
+
+  # Clients de tablette du royaume DÉPLOYÉ (ADR 0055 point 70, issue #523) : aucun public, à connexion
+  # directe ou à portée de rôles complète, y compris ceux créés après l'import.
+  clients="$(http --header "Authorization: Bearer $jeton" "$base/admin/realms/fidju/$REQUETE_CLIENTS_TABLETTE")"
+  if ecarts="$(ecarts_clients_tablette <<<"$clients" 2>/dev/null)"; then
+    if [ -z "$ecarts" ]; then
+      ok "clients fidju-tablette-* du royaume déployé : ni public, ni connexion directe, portée limitée"
+    else
+      while IFS= read -r ecart; do ko "$ecart"; done <<<"$ecarts"
+    fi
+  else
+    ko "clients du royaume fidju : liste illisible, clients fidju-tablette-* non contrôlés"
   fi
 
   # Réglages du royaume master (C38) : blocage après échecs, OTP requis dans les deux flux.

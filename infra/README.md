@@ -190,6 +190,8 @@ La page de connexion que la tablette ouvre dans une vue web intégrée (ADR 0055
 # creer : crée ou remet à l'état voulu ; controler : vérifie sans rien changer ; desactiver : révoque.
 scripts/enroler-tablette.sh creer <identifiant> --cle-publique cle-pub.pem http://localhost:8180/auth <client de service> < secret
 scripts/enroler-tablette.sh controler <identifiant> http://localhost:8180/auth <client de service> < secret
+# controler-tous : refuse tout client fidju-tablette-* public, à connexion directe ou à fullScopeAllowed true (#523)
+scripts/enroler-tablette.sh controler-tous http://localhost:8180/auth <client de service> < secret
 ```
 
 Le compte de service des clients de tablette n'est pas activé en recette ni en production (ADR 0065) ; `scripts/controler-royaume-recette.sh` et `scripts/enroler-tablette.sh controler` le vérifient.
