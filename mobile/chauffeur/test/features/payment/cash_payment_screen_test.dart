@@ -258,6 +258,30 @@ void main() {
     });
   });
 
+  group('course payée après un encaissement non pris en compte', () {
+    testWidgets('le geste d’encaissement disparaît, l’état « Course payée » s’affiche', (tester) async {
+      final FakeCashGateway cash = queuedGateway();
+      final ProviderContainer container = await pumpCash(tester, cash);
+      await confirm(tester, 500);
+      cash.pending = null;
+      await container.read(cashControllerProvider.notifier).refresh();
+      await tester.pumpAndSettle();
+      expect(find.text(fr.cashExpiredTitle), findsOneWidget);
+      expect(button(fr.cashConfirm(xof(500))), findsOneWidget);
+
+      container
+          .read(cashControllerProvider.notifier)
+          .ridePaidElsewhere(completedRide(status: RideStatus.paid, revision: 6));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.cashExpiredTitle), findsNothing);
+      expect(find.text(fr.cashPaidTitle), findsOneWidget);
+      expect(find.text(fr.cashPaidAlreadyText), findsOneWidget);
+      expect(find.textContaining('Confirmer'), findsNothing);
+      expect(button(fr.cashAvailable), findsOneWidget);
+    });
+  });
+
   group('refus', () {
     testWidgets('course déjà payée : état payé sans erreur, ni mode ni montant affirmés', (tester) async {
       final FakeCashGateway cash = FakeCashGateway()

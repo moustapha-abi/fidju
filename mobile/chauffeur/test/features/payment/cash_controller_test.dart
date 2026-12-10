@@ -722,6 +722,51 @@ void main() {
 
       expect(state().phase, CashPhase.ready);
     });
+
+    Future<void> openExpired() async {
+      await openWith(
+        completedRide(),
+        fakeCash: FakeCashGateway()..answer = (String _, int _) => const CashQueued('k1'),
+      );
+      await controller().confirm();
+      // L'encaissement a quitté la file sans résultat vu : le geste est à refaire.
+      cash.pending = null;
+      await controller().refresh();
+      expect(state().phase, CashPhase.expired);
+    }
+
+    test('encaissement expiré : la course vue payée retire le geste, « déjà payée »', () async {
+      await openExpired();
+
+      controller().ridePaidElsewhere(paidRide());
+
+      expect(state().phase, CashPhase.paid);
+      expect(state().payment, isNull);
+      expect(state().ride!.status, RideStatus.paid);
+      final int sent = cash.recorded.length;
+      await controller().confirm();
+      expect(cash.recorded, hasLength(sent));
+    });
+
+    test('encaissement expiré : la relecture régulière qui trouve la course payée retire le geste', () async {
+      await openExpired();
+      rides.ride = paidRide();
+
+      await controller().followPayment();
+
+      expect(state().phase, CashPhase.paid);
+      final int sent = cash.recorded.length;
+      await controller().confirm();
+      expect(cash.recorded, hasLength(sent));
+    });
+
+    test('encaissement expiré, course relue encore non payée : le geste reste', () async {
+      await openExpired();
+
+      controller().ridePaidElsewhere(completedRide());
+
+      expect(state().phase, CashPhase.expired);
+    });
   });
 
   group('déclaration Wave sortie de la file : la relecture tranche', () {

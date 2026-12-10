@@ -240,21 +240,22 @@ class CashController extends Notifier<CashState> {
   /// L'écran de la course a vu la course `PAYEE` (paiement Wave arrivé) pendant que
   /// l'encaissement est ouvert : tant que ce téléphone n'a rien envoyé ni mis en file,
   /// la demande d'espèces se retire et l'écran dit que la course est déjà payée, sans
-  /// mode ni montant affirmés. Un encaissement envoyé, en file, incertain, refusé ou
-  /// expiré garde son flux : le cœur répond `PAYMENT_ALREADY_COMPLETED` au besoin.
+  /// mode ni montant affirmés. Un encaissement expiré (sorti de la file sans résultat)
+  /// n'a plus rien d'en attente : le geste à refaire se retire aussi, la course étant
+  /// payée. Un encaissement envoyé, en file, incertain ou refusé garde son flux : le
+  /// cœur répond `PAYMENT_ALREADY_COMPLETED` au besoin.
   void ridePaidElsewhere(DriverRide paid) {
     if (!ref.mounted || paid.status != RideStatus.paid) return;
     if (paid.id != state.ride?.id) return;
     switch (state.phase) {
       case CashPhase.loading:
         _paidElsewhere = paid;
-      case CashPhase.ready || CashPhase.notCollectable || CashPhase.waveQueued:
+      case CashPhase.ready || CashPhase.notCollectable || CashPhase.waveQueued || CashPhase.expired:
         _settle(paid);
       case CashPhase.sending ||
           CashPhase.queued ||
           CashPhase.uncertain ||
           CashPhase.refused ||
-          CashPhase.expired ||
           CashPhase.paid:
         break;
     }
@@ -270,7 +271,8 @@ class CashController extends Notifier<CashState> {
     if (!ref.mounted || _following || ride == null) return;
     if (state.phase != CashPhase.ready &&
         state.phase != CashPhase.notCollectable &&
-        state.phase != CashPhase.waveQueued) {
+        state.phase != CashPhase.waveQueued &&
+        state.phase != CashPhase.expired) {
       return;
     }
     _following = true;
