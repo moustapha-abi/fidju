@@ -10,13 +10,17 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.ObjectProvider;
 import sn.fidju.driver.ShiftCollections.CashCollection;
 import sn.fidju.driver.ShiftRideStatistics.ShiftRideCounts;
 import sn.fidju.driver.ShiftViews.RidesByOrigin;
@@ -39,6 +43,7 @@ class ShiftSummariesTests {
     private static final UUID OTHER_DRIVER = UUID.fromString("5d1f0a8e-0000-4000-8000-00000000b503");
     private static final UUID VEHICLE = UUID.fromString("0190d0a0-0000-7000-8000-00000000b504");
     private static final UUID OTHER_VEHICLE = UUID.fromString("0190d0a0-0000-7000-8000-00000000b505");
+    private static final UUID RIDE = UUID.fromString("0190d0a0-0000-7000-8000-00000000b507");
     private static final UUID HANDOVER = UUID.fromString("0190d0a0-0000-7000-8000-00000000b506");
     private static final Instant STARTED_AT = Instant.parse("2026-11-05T06:00:00Z");
     private static final Instant CLOSED_AT = Instant.parse("2026-11-05T18:00:00.123Z");
@@ -48,6 +53,7 @@ class ShiftSummariesTests {
     private ShiftRideStatistics rides;
     private ShiftCollections collections;
     private ShiftSummaries summaries;
+    private Map<UUID, UUID> activeRides = Map.of();
 
     @BeforeEach
     void summaries() {
@@ -58,7 +64,23 @@ class ShiftSummariesTests {
         FleetService fleet = mock(FleetService.class);
         when(fleet.getVehicle(VEHICLE)).thenReturn(new Vehicle(
                 VEHICLE, "ZG-001", "T01", "Modèle fictif", 3, 1_000L, VehicleStatus.ACTIVE, null, STARTED_AT));
-        summaries = new ShiftSummaries(shifts, handovers, rides, collections, fleet);
+        activeRides = Map.of();
+        DriverRideActivity activity = new DriverRideActivity() {
+            @Override
+            public boolean hasActiveRide(UUID driverId) {
+                return activeRides.containsKey(driverId);
+            }
+
+            @Override
+            public Map<UUID, UUID> activeRides(Collection<UUID> driverIds) {
+                return activeRides;
+            }
+        };
+        @SuppressWarnings("unchecked")
+        ObjectProvider<DriverRideActivity> activities = mock(ObjectProvider.class);
+        when(activities.orderedStream()).thenAnswer(invocation -> Stream.of(activity));
+        summaries = new ShiftSummaries(
+                shifts, handovers, rides, collections, fleet, new ShiftCurrentRides(activities));
     }
 
     // ---------------------------------------------------------------- calcul
@@ -151,7 +173,44 @@ class ShiftSummariesTests {
         assertThat(summary.cashHandoverId()).isEqualTo(HANDOVER);
     }
 
+    @Test
+    void theClosingSummaryNeverDesignatesARideEvenIfTheDriverStillHasOne() {
+        ShiftEntity shift = openShift(DRIVER, VEHICLE);
+        shift.close(CLOSED_AT, 1_010L, null);
+        activeRides = Map.of(DRIVER, RIDE);
+        when(rides.countsOf(SHIFT)).thenReturn(ShiftRideCounts.NONE);
+
+        ShiftSummary summary = summaries.summaryOf(shift, handover(CashCollection.NONE));
+
+        assertThat(summary.shift().currentRideId()).isNull();
+    }
+
     // ---------------------------------------------------------------- lecture (getShiftSummary)
+
+    @Test
+    void anOpenShiftSummaryFollowsTheRuleOfTheCurrentShift() {
+        when(shifts.findById(SHIFT)).thenReturn(Optional.of(openShift(DRIVER, VEHICLE)));
+        when(handovers.findByShiftId(SHIFT)).thenReturn(Optional.empty());
+        when(rides.countsOf(SHIFT)).thenReturn(ShiftRideCounts.NONE);
+        when(collections.cashOf(SHIFT)).thenReturn(CashCollection.NONE);
+        activeRides = Map.of(DRIVER, RIDE);
+
+        ShiftSummary summary = summaries.find(SHIFT, driver(DRIVER, VEHICLE)).orElseThrow();
+
+        assertThat(summary.shift().currentRideId()).isEqualTo(RIDE);
+    }
+
+    @Test
+    void anOpenShiftSummaryWithoutActiveRideHasNoCurrentRide() {
+        when(shifts.findById(SHIFT)).thenReturn(Optional.of(openShift(DRIVER, VEHICLE)));
+        when(handovers.findByShiftId(SHIFT)).thenReturn(Optional.empty());
+        when(rides.countsOf(SHIFT)).thenReturn(ShiftRideCounts.NONE);
+        when(collections.cashOf(SHIFT)).thenReturn(CashCollection.NONE);
+
+        ShiftSummary summary = summaries.find(SHIFT, driver(DRIVER, VEHICLE)).orElseThrow();
+
+        assertThat(summary.shift().currentRideId()).isNull();
+    }
 
     @Test
     void anOpenShiftHasNoHandover() {
@@ -226,7 +285,7 @@ class ShiftSummariesTests {
 
     private static Shift shiftView() {
         return new Shift(SHIFT, DRIVER, new VehicleSummary(VEHICLE, "ZG-001", null), ShiftStatus.CLOSED, STARTED_AT,
-                CLOSED_AT, 1_000L, 1_010L, null, false);
+                CLOSED_AT, 1_000L, 1_010L, null, false, null);
     }
 
     private static CashHandoverReader driver(UUID driver, UUID callingVehicle) {

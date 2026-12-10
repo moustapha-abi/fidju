@@ -85,7 +85,7 @@ class CashHandoverRulesTests {
         CashHandoverEntity handover = CashHandoverEntity.pending(
                 HANDOVER, SHIFT, DRIVER, new CashCollection(2, 900L, 850L), CLOSED_AT);
         Shift shift = new Shift(SHIFT, DRIVER, new VehicleSummary(VEHICLE, "ZG-001", null), ShiftStatus.CLOSED,
-                CLOSED_AT.minusSeconds(36_000), CLOSED_AT, 1_000L, 1_010L, null, false);
+                CLOSED_AT.minusSeconds(36_000), CLOSED_AT, 1_000L, 1_010L, null, false, null);
 
         ShiftSummary summary = ShiftSummary.of(
                 shift, ShiftRideCounts.NONE, handover.expectedAmountXof(), 0L, handover.getId());
