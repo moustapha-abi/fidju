@@ -47,9 +47,14 @@ class RideScreen extends ConsumerStatefulWidget {
     required this.rideId,
     this.alreadyOpen = false,
     this.onAvailable,
+    this.hailed = false,
   });
 
   final String rideId;
+
+  /// Course hélée déjà confirmée par le cœur : la confirmation de l'alerte ne nomme pas
+  /// de passager (L1-SAF-01).
+  final bool hailed;
 
   /// Vrai quand le parcours est déjà ouvert sur cette course (`RideController.begin`,
   /// course hélée rendue par le cœur) : l'écran ne la relit pas à son ouverture.
@@ -148,6 +153,13 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
   /// de toute origine, ADR 0082).
   void _openWaveQr(DriverRide ride) => unawaited(Navigator.of(context).push<void>(_waveQrRoute(ride)));
 
+  /// « Alerte » : dernier bouton, offert tant que la course est `EN_COURSE` côté cœur,
+  /// y compris quand « Terminer la course » attend en file ou que son issue est incertaine.
+  List<Widget> _alertWhileInProgress(DriverRide? ride) => <Widget>[
+    if (ride != null && ride.status == RideStatus.inProgress)
+      AlertEntryButton(rideId: ride.id, hailed: widget.hailed),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final RideState state = ref.watch(rideControllerProvider);
@@ -223,7 +235,8 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
             },
             // L'alerte du chauffeur n'est offerte qu'en course (L1-SAF-01, proposition 27
             // du dossier de design) ; « Alerte » reste le dernier bouton.
-            if (ride.status == RideStatus.inProgress) AlertEntryButton(rideId: ride.id),
+            if (ride.status == RideStatus.inProgress)
+              AlertEntryButton(rideId: ride.id, hailed: widget.hailed),
           ],
         );
       case RidePhase.queued:
@@ -258,7 +271,9 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
               ),
             ],
           ),
-          actions: <Widget>[refresh],
+          // « Terminer la course » en attente : la course est encore `EN_COURSE` côté
+          // cœur, l'alerte reste offerte (L1-SAF-01).
+          actions: <Widget>[refresh, ..._alertWhileInProgress(ride)],
         );
       case RidePhase.uncertain:
         return scaffold(
@@ -272,7 +287,8 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
             },
           ),
           // « Actualiser » relit la course ; pas de nouvel envoi, qui aurait une autre clé.
-          actions: <Widget>[refresh],
+          // La course peut encore être `EN_COURSE` : l'alerte reste offerte (L1-SAF-01).
+          actions: <Widget>[refresh, ..._alertWhileInProgress(ride)],
         );
       case RidePhase.expired:
         if (ride == null) return scaffold(body: const SizedBox.shrink());
@@ -309,7 +325,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
               ),
               _ => RideButton(label: l10n.rideArrive, onPressed: controller.arrive),
             },
-            if (ride.status == RideStatus.inProgress) AlertEntryButton(rideId: ride.id),
+            ..._alertWhileInProgress(ride),
           ],
         );
       case RidePhase.refused:

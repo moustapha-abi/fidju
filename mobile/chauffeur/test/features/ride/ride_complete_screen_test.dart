@@ -190,6 +190,8 @@ void main() {
       expect(find.text(fr.rideStatusCompleted), findsNothing);
       expect(button(fr.rideComplete), findsNothing);
       expect(button(fr.rideRefresh), findsOneWidget);
+      // La course est encore `EN_COURSE` côté cœur : « Alerte » reste offerte, en dernier.
+      expect(find.text(fr.alertButton), findsOneWidget);
     });
 
     testWidgets('résultat tardif de la même clé : « Course terminée »', (tester) async {
@@ -225,6 +227,7 @@ void main() {
       expect(find.text(fr.rideExpiredCompleteText), findsOneWidget);
       expect(button(fr.rideComplete), findsOneWidget);
       expectVisibleWithoutScrolling(tester, button(fr.rideComplete), minHeight: 96);
+      expect(find.text(fr.alertButton), findsOneWidget);
     });
 
     testWidgets('refus du cœur : code en clair et référence du support, course inchangée', (tester) async {
@@ -267,12 +270,21 @@ void main() {
       expect(find.text(fr.rideUncertainCompleteText), findsOneWidget);
       expect(button(fr.rideComplete), findsNothing);
       expect(button(fr.rideRefresh), findsOneWidget);
+      expect(find.text(fr.alertButton), findsOneWidget);
 
       // Le cœur avait accepté la fin de course : la relecture le montre.
       gateway.ride = completed();
       await tester.tap(button(fr.rideRefresh));
       await tester.pumpAndSettle();
       expect(find.text(fr.rideStatusCompleted), findsOneWidget);
+      // Course terminée : plus d'alerte.
+      expect(find.text(fr.alertButton), findsNothing);
+    });
+
+    testWidgets('hors « En course » (fin de course enregistrée ailleurs que sur EN_COURSE) : pas d\'alerte', (tester) async {
+      await pumpRide(tester, FakeRideGateway(ride: demoRide(status: RideStatus.onSite, revision: 3)));
+
+      expect(find.text(fr.alertButton), findsNothing);
     });
 
     testWidgets('lecture impossible : « Actualiser » seul, jamais « Terminer la course »', (tester) async {
