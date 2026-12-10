@@ -4,6 +4,7 @@ import 'package:chauffeur/core/api_providers.dart';
 import 'package:chauffeur/core/app_overrides.dart';
 import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/auth/tablet_token_client.dart';
+import 'package:chauffeur/features/offer/offer_live.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -126,6 +127,48 @@ void main() {
       expect(c.read(tokenRefresherProvider), isA<TabletTokenRefresher>());
       expect(c.read(sessionEnderProvider), isA<TabletSessionEnder>());
       expect(identical(c.read(outboxApiClientProvider), c.read(apiClientProvider)), isTrue);
+    });
+  });
+
+  group('direct des propositions', () {
+    ProviderContainer containerFor(ApiConfig config) {
+      final ProviderContainer c = ProviderContainer(
+        overrides: [
+          ...chauffeurAppOverrides(authConfig: testConfig, apiConfig: config),
+          webSessionCleanerProvider.overrideWithValue(FakeCleaner(CallLog())),
+        ],
+      );
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    test('adresse https : un client STOMP sur wss://<hôte>/ws, sans connexion avant start()', () {
+      final ProviderContainer c = containerFor(apiConfig);
+
+      final StompClient? client = c.read(offerLiveClientProvider);
+
+      expect(client, isNotNull);
+      expect(client!.url, Uri.parse('wss://core.exemple.test/ws'));
+      expect(client.status, StompStatus.idle);
+    });
+
+    test('debug vers l\'émulateur local : client sur ws://10.0.2.2:8080/ws', () {
+      final ApiConfig local = ApiConfig(baseUrl: Uri.parse('http://10.0.2.2:8080'), debug: true);
+
+      final StompClient? client = containerFor(local).read(offerLiveClientProvider);
+
+      expect(client, isNotNull);
+      expect(client!.url, Uri.parse('ws://10.0.2.2:8080/ws'));
+      expect(client.status, StompStatus.idle);
+    });
+
+    test('adresse refusée (http hors debug) : pas de client, le conteneur se construit', () {
+      final ApiConfig refused = ApiConfig(baseUrl: Uri.parse('http://core.exemple.test'), debug: false);
+
+      final ProviderContainer c = containerFor(refused);
+
+      expect(c.read(offerLiveClientProvider), isNull);
+      expect(c.read(outboxApiClientProvider), isA<ApiClient>());
     });
   });
 
