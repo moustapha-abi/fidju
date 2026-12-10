@@ -145,8 +145,9 @@ class StompSubscription {
 ///   renouvellement du jeton puis une reconnexion ; `UNAUTHENTICATED` après un
 ///   renouvellement, ou échec du renouvellement : session terminée ;
 ///   `ACCOUNT_DISABLED` : compte désactivé, aucune reconnexion ; `FORBIDDEN`
-///   répété, `TABLET_REVOKED` et `TABLET_IDENTITY_REQUIRED` : arrêt, sans
-///   effet sur la session ; tout autre refus (`RATE_LIMITED`, erreur du
+///   répété : arrêt, sans effet sur la session ; `TABLET_REVOKED` et
+///   `TABLET_IDENTITY_REQUIRED` : arrêt sans reconnexion et fin de session comme
+///   le `403` REST de même code (`StompAuth.tabletRefused`) ; tout autre refus (`RATE_LIMITED`, erreur du
 ///   serveur) : nouvelle tentative avec le délai croissant.
 ///
 /// Le client ne consigne rien : ni jeton, ni contenu de message.
