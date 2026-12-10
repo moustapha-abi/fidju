@@ -7,6 +7,7 @@ import 'package:chauffeur/features/offer/offer_live.dart';
 import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/offer/widgets/offer_outcome_notice.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
+import 'package:chauffeur/features/ride/ride_screen.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/session/session_end_guard.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -349,4 +350,101 @@ void main() {
     expect(find.text(fr.offerTitle), findsOneWidget);
     expect(transports, isEmpty);
   });
+
+  group('course attribuée par l\'opérateur (RIDE_ASSIGNED)', () {
+    Map<String, Object?> assignedData({int revision = 5, Object? ride = _absent}) => <String, Object?>{
+      'rideId': demoRideId,
+      'revision': revision,
+      'assignedBy': <String, Object?>{'userId': '0192b5a0-aaaa-7000-8000-00000000000a', 'role': 'OPERATOR'},
+      'ride': identical(ride, _absent)
+          ? <String, Object?>{'id': demoRideId, 'status': 'ACCEPTEE'}
+          : ride,
+    };
+
+    testWidgets('sur Disponible : la course s\'ouvre à « Vers le passager »', (tester) async {
+      await pumpAvailable(tester);
+      await connected(tester);
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-1');
+
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+      expect(find.text(fr.serviceAvailableTitle), findsNothing);
+      expect(find.text(fr.offerTitle), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('même messageId ou même révision : ouverte une fois', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      await connected(tester);
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-2');
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+      final OfferController controller = container.read(offerControllerProvider.notifier);
+      await controller.acknowledge();
+      await settle(tester);
+      expect(find.text(fr.rideStatusToPassenger), findsNothing);
+
+      // Même messageId : écarté par le client STOMP.
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-2');
+      // Autre messageId, même révision : écarté par le contrôleur.
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-3');
+
+      expect(find.text(fr.rideStatusToPassenger), findsNothing);
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+    });
+
+    testWidgets('mal formé : ignoré sans plantage, la course est relue par le rattrapage REST', (tester) async {
+      await pumpAvailable(tester);
+      await connected(tester);
+      final int loads = offers.loadCount;
+
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(ride: <String, Object?>{'status': 'EN_COURSE'}), 'm-mal-1');
+      await serverMessage(tester, 'RIDE_ASSIGNED', <String, Object?>{'rideId': 12, 'revision': 1}, 'm-mal-2');
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+      expect(find.text(fr.rideStatusToPassenger), findsNothing);
+      expect(offers.loadCount, greaterThan(loads), reason: 'rattrapage REST relancé pour le premier');
+    });
+
+    testWidgets('proposition affichée : l\'écran n\'est pas écrasé', (tester) async {
+      offers.current = CurrentOffer(offer: DispatchOffer.tryParse(pendingOffer())!);
+      await pumpAvailable(tester);
+      await connected(tester);
+      expect(find.text(fr.offerTitle), findsOneWidget);
+
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-4');
+
+      expect(find.text(fr.offerTitle), findsOneWidget);
+      expect(button(fr.offerAccept), findsOneWidget);
+      expect(find.text(fr.rideStatusToPassenger), findsNothing);
+    });
+
+    testWidgets('course déjà ouverte : aucun second écran pour la même course', (tester) async {
+      await pumpAvailable(tester);
+      await connected(tester);
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-5');
+      final int screens = find.text(fr.rideStatusToPassenger).evaluate().length;
+      expect(screens, greaterThan(0));
+
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(revision: 6), 'm-attrib-6');
+
+      expect(find.text(fr.rideStatusToPassenger).evaluate().length, screens);
+      expect(find.byType(RideScreen), findsOneWidget);
+    });
+
+    testWidgets('fin de session ou changement de compte : la course attribuée ne survit pas', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      await connected(tester);
+      await serverMessage(tester, 'RIDE_ASSIGNED', assignedData(), 'm-attrib-7');
+      expect(container.read(offerControllerProvider).rideId, demoRideId);
+
+      container.invalidate(offerControllerProvider);
+      await settle(tester);
+
+      expect(container.read(offerControllerProvider).rideId, isNull);
+    });
+  });
 }
+
+const Object _absent = Object();

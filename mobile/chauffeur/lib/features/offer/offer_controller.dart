@@ -74,6 +74,11 @@ class OfferController extends Notifier<OfferState> {
   /// après leur fermeture (ordre non garanti) ne la rouvre pas. Borné, en mémoire seulement.
   final Set<String> _liveClosedIds = <String>{};
 
+  /// Dernière révision vue par course attribuée en direct (`RIDE_ASSIGNED`) : un doublon ou
+  /// un message plus ancien n'ouvre rien. Borné, en mémoire seulement (vidé avec le
+  /// contrôleur à la fin de session).
+  final Map<String, int> _assignedRevisions = <String, int>{};
+
   /// Nombre de propositions reçues en direct : une lecture partie avant elle et rendue `204`
   /// après ne la retire pas.
   int _liveOffers = 0;
@@ -152,6 +157,31 @@ class OfferController extends Notifier<OfferState> {
     if (!_readApplies) return;
     _liveOffers++;
     _present(CurrentOffer(offer: offer, serverTime: sentAt?.toUtc()));
+  }
+
+  /// `RIDE_ASSIGNED` reçu en direct (contrat, section 3.6) : l'opérateur a attribué la course,
+  /// déjà `ACCEPTEE`. Sur Disponible (ou sous un message de fin), la course s'ouvre à « Vers
+  /// le passager » comme après une acceptation ([OfferState.rideId]). Une proposition
+  /// affichée, un envoi ou une course déjà ouverte ne sont pas écrasés : seul un rattrapage
+  /// REST relit l'état. Un message de révision déjà vue pour cette course est ignoré.
+  void onLiveAssigned(String rideId, int revision) {
+    if (!ref.mounted) return;
+    final int? seen = _assignedRevisions[rideId];
+    if (seen != null && revision <= seen) return;
+    if (_assignedRevisions.length >= 16) _assignedRevisions.remove(_assignedRevisions.keys.first);
+    _assignedRevisions[rideId] = revision;
+    final bool open = switch (state.phase) {
+      OfferPhase.offered || OfferPhase.sending || OfferPhase.accepted => false,
+      _ => true,
+    };
+    if (!open) {
+      if (state.rideId != rideId) unawaited(catchUp());
+      return;
+    }
+    // Une lecture partie avant ce message ne le défait pas.
+    _liveOffers++;
+    _closeOffer();
+    state = OfferState(phase: OfferPhase.accepted, rideId: rideId);
   }
 
   /// `DISPATCH_OFFER_CLOSED` reçu en direct : la proposition affichée n'attend plus de réponse
