@@ -227,11 +227,20 @@
     /* Annulation par le chauffeur (cancelRide) : sans réseau ou sans motif, rien ne part ; le refus 409 est simulé par le parcours */
     annulerCourse: function (v, d) {
       if (!S.online || !(d.annMotif || '').trim()) return false;
+      var k = d.annDepuis === 'c-surplace' ? 'c-annuler-sp' : 'c-annuler';
+      /* Renvoi depuis l'état « non confirmée » : même motif, la demande aboutit */
+      if (d.annIncertain) { d.annIncertain = null; d.annMotif = ''; return 'c-annulee'; }
       if (d.annSimule409) return 'c-annuler-refus';
+      /* Réponse qui n'arrive pas : réseau perdu pendant l'envoi (le téléphone passe hors réseau) ou serveur occupé */
+      if (d.annSimuleIncertain) {
+        var q = d.annSimuleIncertain; d.annSimuleIncertain = null;
+        if (q === 'reseau') S.online = false;
+        return k + '-incertain';
+      }
       d.annMotif = '';
       return 'c-annulee';
     },
-    annRetour: function (v, d) { d.annSimule409 = false; d.annMotif = ''; },
+    annRetour: function (v, d) { d.annSimule409 = false; d.annSimuleIncertain = null; d.annIncertain = null; d.annMotif = ''; },
     noop: function () { return false; }
   };
 
@@ -294,6 +303,7 @@
   function rendu() {
     if (!S.pid) { racine.innerHTML = pageAccueil(); document.title = 'FIDJU — prototype des parcours'; window.scrollTo(0, 0); return; }
     racine.innerHTML = pageLecteur();
+    ui.indices(racine);
     var p = trouve(S.pid);
     document.title = 'FIDJU — Parcours ' + p.num + ' · ' + p.titre;
     echelle();

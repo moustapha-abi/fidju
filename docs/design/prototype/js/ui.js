@@ -96,5 +96,21 @@
 
   /* Écart de l'exemple « Le montant reçu est différent » : 100 FCFA, borné au montant à encaisser (jamais de reçu négatif) */
   ui.ecartExemple = function (aEncaisser) { return Math.max(0, Math.min(100, aEncaisser)); };
+  /* Indice de défilement (composant de l'app : _HintedScroll) : dégradé de 24 dp aux couleurs du fond et flèche vers le bas, au pied d'une
+     zone qui défile. Visible seulement tant qu'il reste du contenu en dessous ; ne reçoit aucun toucher et n'est pas lu (décoratif). */
+  ui.indices = function (racine) {
+    racine.querySelectorAll('[data-defile]').forEach(function (z) {
+      var ind = z.parentNode.querySelector('.indice-defile');
+      if (!ind) return;
+      var maj = function () { ind.hidden = !(z.scrollTop < z.scrollHeight - z.clientHeight - 1); };
+      z.addEventListener('scroll', maj);
+      if (window.ResizeObserver) {
+        var ro = new ResizeObserver(maj);
+        ro.observe(z);
+        if (z.firstElementChild) ro.observe(z.firstElementChild);
+      }
+      maj();
+    });
+  };
   window.ui = ui;
 })();
