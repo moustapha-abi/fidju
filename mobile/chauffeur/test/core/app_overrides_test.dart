@@ -149,6 +149,17 @@ void main() {
 
       expect(client, isNotNull);
       expect(client!.url, Uri.parse('wss://core.exemple.test/ws'));
+      expect(client.status, StompStatus.idle);
+    });
+
+    test('debug vers l\'émulateur local : client sur ws://10.0.2.2:8080/ws', () {
+      final ApiConfig local = ApiConfig(baseUrl: Uri.parse('http://10.0.2.2:8080'), debug: true);
+
+      final StompClient? client = containerFor(local).read(offerLiveClientProvider);
+
+      expect(client, isNotNull);
+      expect(client!.url, Uri.parse('ws://10.0.2.2:8080/ws'));
+      expect(client.status, StompStatus.idle);
     });
 
     test('adresse refusée (http hors debug) : pas de client, le conteneur se construit', () {
