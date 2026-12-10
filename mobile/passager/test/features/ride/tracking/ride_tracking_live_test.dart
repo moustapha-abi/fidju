@@ -131,6 +131,44 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('RECHERCHE, DISPATCH_OPERATEUR puis ACCEPTEE en direct : l\'écran bascule seul', (
+      WidgetTester tester,
+    ) async {
+      final (ProviderContainer container, TrackingBackend backend, LiveHarness live) =
+          await pumpLive(tester);
+      live.serverConnected();
+      await pumpFrames(tester);
+      expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
+
+      live.serverMessage(
+        'RIDE_STATUS_CHANGED',
+        trackedRideJson(status: 'DISPATCH_OPERATEUR', revision: 2),
+        messageId: 'm-dispatch',
+        revision: 2,
+      );
+      await pumpFrames(tester);
+      expect(find.text(fr.trackingOperatorDispatchTitle), findsOneWidget);
+      expect(find.text(fr.trackingSearchingTitle), findsNothing);
+
+      live.serverMessage(
+        'RIDE_STATUS_CHANGED',
+        trackedRideJson(
+          status: 'ACCEPTEE',
+          revision: 3,
+          driver: driverJson(),
+          vehicle: vehicleJson(),
+        ),
+        messageId: 'm-accepted',
+        revision: 3,
+      );
+      await pumpFrames(tester);
+      expect(find.text(fr.trackingOperatorDispatchTitle), findsNothing);
+      expect(title(fr.trackingAcceptedTitle), findsOneWidget);
+      expect(ride(container)!.revision, 3);
+      expect(backend.rideCalls, isNotEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('message plus récent, puis réponse REST plus ancienne : la réponse est ignorée', (
       WidgetTester tester,
     ) async {

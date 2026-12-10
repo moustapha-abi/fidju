@@ -3,8 +3,11 @@ import '../price/price_providers.dart';
 
 /// Étape du suivi que montre l'écran, déduite du statut de la course.
 enum TrackingStage {
-  /// `DEMANDEE`, `RECHERCHE` et `DISPATCH_OPERATEUR` : pas de chauffeur encore.
+  /// `DEMANDEE` et `RECHERCHE` : pas de chauffeur encore, la recherche continue.
   searching,
+
+  /// `DISPATCH_OPERATEUR` : aucun tricycle libre, un opérateur attribue la course.
+  operatorDispatch,
 
   /// `ACCEPTEE` : le chauffeur vient chercher le passager.
   accepted,
@@ -188,7 +191,8 @@ class TrackedRide {
 
   /// Étape à montrer.
   TrackingStage get stage => switch (status) {
-    'DEMANDEE' || 'RECHERCHE' || 'DISPATCH_OPERATEUR' => TrackingStage.searching,
+    'DEMANDEE' || 'RECHERCHE' => TrackingStage.searching,
+    'DISPATCH_OPERATEUR' => TrackingStage.operatorDispatch,
     'ACCEPTEE' => TrackingStage.accepted,
     'SUR_PLACE' => TrackingStage.arrived,
     'EN_COURSE' => TrackingStage.inProgress,

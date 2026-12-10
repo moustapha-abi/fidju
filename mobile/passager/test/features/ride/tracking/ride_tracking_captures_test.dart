@@ -21,9 +21,12 @@ import 'support.dart';
 const bool _capture = bool.fromEnvironment('FIDJU_CAPTURE');
 const String _folder = '../../../../../../docs/design/captures/2026-12-06-mobile-suivi-course';
 
+const String _dispatchFolder =
+    '../../../../../../docs/design/captures/2026-12-10-passager-attente-dispatch-operateur';
+
 final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
 
-Future<void> _shoot(WidgetTester tester, String name) async {
+Future<void> _shoot(WidgetTester tester, String name, {String folder = _folder}) async {
   expect(tester.takeException(), isNull);
   if (!_capture) return;
   await tester.runAsync(() async {
@@ -35,7 +38,7 @@ Future<void> _shoot(WidgetTester tester, String name) async {
     );
   });
   await tester.pump(const Duration(milliseconds: 300));
-  await expectLater(find.byKey(captureFrameKey), matchesGoldenFile('$_folder/$name.png'));
+  await expectLater(find.byKey(captureFrameKey), matchesGoldenFile('$folder/$name.png'));
 }
 
 void main() {
@@ -203,14 +206,6 @@ void main() {
     await _shoot(tester, '16-terminee-especes-texte-200');
   });
 
-  testWidgets('capture : dispatch opérateur', (WidgetTester tester) async {
-    final TrackingBackend backend = TrackingBackend()
-      ..rideScript.add(trackedRideJson(status: 'DISPATCH_OPERATEUR'));
-    await pumpTracking(tester, backend: backend);
-    expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
-    await _shoot(tester, '17-dispatch-operateur');
-  });
-
   testWidgets('capture : terminée en espèces, texte à 200 %, défilée jusqu\'au bouton', (
     WidgetTester tester,
   ) async {
@@ -221,5 +216,34 @@ void main() {
     await pumpFrames(tester);
     expect(find.text(fr.trackingBackHome), findsOneWidget);
     await _shoot(tester, '18-terminee-especes-texte-200-bas');
+  });
+
+  testWidgets('capture : dispatch opérateur, en ligne', (WidgetTester tester) async {
+    final TrackingBackend backend = TrackingBackend()
+      ..rideScript.add(trackedRideJson(status: 'DISPATCH_OPERATEUR'));
+    await pumpTracking(tester, backend: backend);
+    expect(find.text(fr.trackingOperatorDispatchTitle), findsOneWidget);
+    await _shoot(tester, '01-dispatch-operateur-en-ligne', folder: _dispatchFolder);
+  });
+
+  testWidgets('capture : dispatch opérateur, hors réseau', (WidgetTester tester) async {
+    final TrackingBackend backend = TrackingBackend()
+      ..rideScript.addAll(<Object>[
+        trackedRideJson(status: 'DISPATCH_OPERATEUR'),
+        const NetworkUnavailable(NetworkFailure.unreachable),
+      ]);
+    await pumpTracking(tester, backend: backend);
+    await elapse(tester, pollInterval);
+    expect(find.text(fr.trackingOffline), findsOneWidget);
+    expect(find.text(fr.trackingOperatorDispatchTitle), findsOneWidget);
+    await _shoot(tester, '02-dispatch-operateur-hors-reseau', folder: _dispatchFolder);
+  });
+
+  testWidgets('capture : recherche (non-régression)', (WidgetTester tester) async {
+    final TrackingBackend backend = TrackingBackend()
+      ..rideScript.add(trackedRideJson(status: 'RECHERCHE'));
+    await pumpTracking(tester, backend: backend);
+    expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
+    await _shoot(tester, '03-recherche', folder: _dispatchFolder);
   });
 }

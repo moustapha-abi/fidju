@@ -15,8 +15,11 @@ import 'tracking_route.dart';
 /// Suivi de la course, troisième écran du parcours (destination, prix et
 /// paiement, suivi). Il montre l'étape de la course commandée ou retrouvée :
 ///
-/// - `DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR` : « Recherche d'un chauffeur… »
-///   (maquette `p_recherche`) ;
+/// - `DEMANDEE`, `RECHERCHE` : « Recherche d'un chauffeur… » (maquette
+///   `p_recherche`) ;
+/// - `DISPATCH_OPERATEUR` : « Tous les tricycles sont occupés », un opérateur
+///   attribue la course (maquette `p_aucun`, sans le bouton « Appeler FIDJU »
+///   tant qu'aucun numéro n'est servi à l'app) ;
 /// - `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` : étapes Acceptée, Sur place, En course
 ///   et carte du chauffeur (maquette `p_suivi`) ;
 /// - `TERMINEE` : arrivée et montant dû (maquette `p_arrivee`) ;
@@ -220,6 +223,7 @@ class _Body extends StatelessWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     return switch (ride.stage) {
       TrackingStage.searching => _Searching(ride: ride, text: text),
+      TrackingStage.operatorDispatch => _OperatorDispatch(ride: ride, text: text),
       TrackingStage.accepted ||
       TrackingStage.arrived ||
       TrackingStage.inProgress => _Following(ride: ride, text: text),
@@ -328,6 +332,63 @@ class _Searching extends StatelessWidget {
                     Text(l10n.trackingSearchingTitle, style: text.titleLarge),
                     const SizedBox(height: FidjuSpacing.xs),
                     Text(l10n.trackingSearchingText, style: text.bodyLarge),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: FidjuSpacing.lg),
+        _Summary(ride: ride, text: text),
+      ],
+    );
+  }
+}
+
+/// `DISPATCH_OPERATEUR` : icône d'attente sur disque jaune, titre, texte et rappel
+/// de la course (maquette `p_aucun`).
+class _OperatorDispatch extends StatelessWidget {
+  const _OperatorDispatch({required this.ride, required this.text});
+
+  final TrackedRide ride;
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return Column(
+      key: const ValueKey<String>('tracking-operator-dispatch'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Semantics(
+          liveRegion: true,
+          container: true,
+          child: Row(
+            children: <Widget>[
+              ExcludeSemantics(
+                child: Container(
+                  width: 80,
+                  height: 80,
+                  decoration: const BoxDecoration(
+                    color: FidjuColors.yellow,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.hourglass_empty,
+                    color: FidjuColors.black,
+                    size: 40,
+                  ),
+                ),
+              ),
+              const SizedBox(width: FidjuSpacing.lg),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(l10n.trackingOperatorDispatchTitle, style: text.titleLarge),
+                    const SizedBox(height: FidjuSpacing.xs),
+                    Text(l10n.trackingOperatorDispatchText, style: text.bodyLarge),
                   ],
                 ),
               ),
