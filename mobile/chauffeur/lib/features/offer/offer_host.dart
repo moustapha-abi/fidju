@@ -97,10 +97,13 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
 
   bool get _rideOpen => ref.read(offerControllerProvider).phase == OfferPhase.accepted;
 
-  /// Relit la course ouverte, par REST, sans dépendre de l'abonnement à son statut.
-  void _reloadOpenRide() {
+  /// Relit la course ouverte, par REST, sans dépendre de l'abonnement à son statut. [follow] :
+  /// relecture du minuteur de suivi, qui respecte un refus définitif ; sinon « Actualiser »,
+  /// retour du réseau ou autre événement, qui relit toujours.
+  void _reloadOpenRide({bool follow = false}) {
     if (!mounted || !_rideOpen) return;
-    unawaited(ref.read(rideControllerProvider.notifier).reload());
+    final RideController rides = ref.read(rideControllerProvider.notifier);
+    unawaited(follow ? rides.followReload() : rides.reload());
   }
 
   /// Un seul minuteur de suivi REST à la fois : démarré quand une course est ouverte ou en
@@ -125,7 +128,8 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
         _controller.markResumeReady();
         unawaited(_controller.catchUp());
       }
-      _reloadOpenRide();
+      // Suivi périodique : s'arrête de lui-même après un refus définitif du cœur.
+      _reloadOpenRide(follow: true);
     });
   }
 

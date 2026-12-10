@@ -129,7 +129,13 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
   void _open() {
     if (widget.alreadyOpen) return;
     scheduleMicrotask(() {
-      if (mounted) unawaited(ref.read(rideControllerProvider.notifier).open(widget.rideId, initial: widget.initialRide));
+      if (mounted) {
+        unawaited(
+          ref
+              .read(rideControllerProvider.notifier)
+              .open(widget.rideId, initial: widget.initialRide),
+        );
+      }
     });
   }
 

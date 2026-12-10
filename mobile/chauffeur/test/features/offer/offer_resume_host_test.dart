@@ -350,6 +350,75 @@ void main() {
     });
   });
 
+  group('suivi REST après l\'abandon de l\'abonnement : refus définitif', () {
+    /// Abandonne l'abonnement de course (refus répétés du cœur), course ouverte à l'écran.
+    Future<void> abandonSubscription(WidgetTester tester) async {
+      await pumpAvailable(tester, currentRideId: demoRideId);
+      await connected(tester);
+      for (int i = 0; i < 3; i++) {
+        transports.last.serverSends(
+          const StompFrame('ERROR', headers: <String, String>{'message': 'FORBIDDEN'}),
+        );
+        await settle(tester);
+        timerCallbacks.last();
+        await settle(tester);
+        await connected(tester);
+      }
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+    }
+
+    Future<void> intervals(WidgetTester tester, int count) async {
+      for (int i = 0; i < count; i++) {
+        await tester.pump(const Duration(seconds: 5));
+        await settle(tester);
+      }
+    }
+
+    for (final (String label, int status, String code) in [
+      ('404', 404, 'RESOURCE_NOT_FOUND'),
+      ('403 FORBIDDEN', 403, 'FORBIDDEN'),
+    ]) {
+      testWidgets('$label : plus de relecture à chaque intervalle', (
+        tester,
+      ) async {
+        await abandonSubscription(tester);
+        rides.loadError = ApiProblem(status: status, code: code);
+
+        // Le premier tick reçoit le refus définitif.
+        await intervals(tester, 1);
+        final int afterRefusal = rides.loaded.length;
+        expect(afterRefusal, greaterThan(0));
+
+        await intervals(tester, 4);
+        expect(
+          rides.loaded.length,
+          afterRefusal,
+          reason: 'plus de relecture périodique',
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
+    testWidgets('erreur passagère (réseau) : le suivi continue', (
+      tester,
+    ) async {
+      await abandonSubscription(tester);
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      await intervals(tester, 1);
+      final int afterFailure = rides.loaded.length;
+      await intervals(tester, 3);
+      expect(
+        rides.loaded.length,
+        afterFailure + 3,
+        reason: 'une relecture par intervalle',
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   group('reprise en attente après l\'abandon de l\'abonnement', () {
     testWidgets('REST revient : le tick suivant du suivi REST reprend la course et ouvre l\'écran', (tester) async {
       rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);

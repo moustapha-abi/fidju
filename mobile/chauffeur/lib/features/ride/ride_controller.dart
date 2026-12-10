@@ -157,6 +157,21 @@ class RideController extends Notifier<RideState> {
     }
   }
 
+  /// Dernier échec de l'écran : refus définitif du cœur (401, 403, 404). Le suivi périodique
+  /// ne relit plus, « Actualiser » reste possible.
+  bool get _definitiveFailure =>
+      state.failure == RideFailure.forbidden ||
+      state.failure == RideFailure.notFound ||
+      state.failure == RideFailure.sessionRequired;
+
+  /// Relecture du suivi périodique (REST de secours), distincte de « Actualiser » : sans effet
+  /// après un refus définitif du cœur, et sans remettre à faux l'indicateur d'abandon de la
+  /// relecture du paiement Wave. Les relectures d'un geste ou d'un événement passent par [reload].
+  Future<void> followReload() async {
+    if (state.rideId == null || _definitiveFailure) return;
+    await _load(_generation);
+  }
+
   /// Une action attend une réponse (envoi ou file) : un échec de lecture ne
   /// l'efface pas.
   bool get _waiting => state.phase == RidePhase.queued || state.phase == RidePhase.sending;
