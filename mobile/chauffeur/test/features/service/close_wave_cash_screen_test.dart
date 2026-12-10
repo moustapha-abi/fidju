@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chauffeur/features/offer/offer_format.dart';
 import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/payment/cash_models.dart';
@@ -249,6 +251,32 @@ void main() {
 
         expect(find.text(fr.cashConfirm(xof(500))), findsOneWidget);
         expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('relecture en vol à la fermeture : le suivi reprend à la réouverture', (tester) async {
+        await openCash(tester);
+        rides.loadGate = Completer<void>();
+        await tester.pump(const Duration(seconds: 6));
+
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(fr.closeRefusedTitle), findsOneWidget);
+
+        await tester.tap(button(fr.closeRefusedWaveCash));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        rides.loadGate!.complete();
+        rides.loadGate = null;
+        await tester.pumpAndSettle();
+        expect(find.text(fr.cashConfirm(xof(500))), findsOneWidget);
+
+        rides.ride = wavePaid();
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pumpAndSettle();
+
+        expect(find.text(fr.cashPaidTitle), findsOneWidget);
+        expect(cash.recorded, isEmpty);
       });
 
       testWidgets('le suivi s’arrête à la fermeture de l’écran', (tester) async {

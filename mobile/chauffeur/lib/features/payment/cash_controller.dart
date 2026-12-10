@@ -114,6 +114,9 @@ class CashController extends Notifier<CashState> {
     final int generation = ++_generation;
     _stopWatching();
     _paidElsewhere = null;
+    // Une relecture de suivi partie avant cette ouverture ne doit pas bloquer celles
+    // de la nouvelle course : sa réponse est ignorée par la génération.
+    _following = false;
     state = CashState(ride: ride);
     String? key;
     try {
@@ -279,7 +282,9 @@ class CashController extends Notifier<CashState> {
     } on Object {
       // Hors réseau, refus ou réponse illisible : l'état affiché reste.
     } finally {
-      if (_current(generation)) _following = false;
+      // Libéré sans condition de génération : un verrou resté pris arrêterait le suivi
+      // sans bruit (réouverture pendant une relecture lente).
+      if (ref.mounted) _following = false;
     }
   }
 
