@@ -8,13 +8,18 @@ import 'service_button.dart';
 class ServiceRoundIcon extends StatelessWidget {
   const ServiceRoundIcon({
     super.key,
-    required this.icon,
+    this.icon,
+    this.glyph,
     this.color = FidjuColors.black,
     this.background = FidjuColors.yellowLight,
     this.border = FidjuColors.yellow,
-  });
+  }) : assert(icon != null || glyph != null, 'un pictogramme est requis (icon ou glyph)');
 
-  final IconData icon;
+  final IconData? icon;
+
+  /// Pictogramme dessiné (par exemple `HourglassIcon`), à la place de `icon` : il prend
+  /// la couleur de la pastille par le thème d'icône.
+  final Widget? glyph;
   final Color color;
 
   /// Fond et contour de la pastille : jaune par défaut, vert pour une réussite.
@@ -32,7 +37,12 @@ class ServiceRoundIcon extends StatelessWidget {
           shape: BoxShape.circle,
           border: Border.all(color: border, width: 3),
         ),
-        child: Icon(icon, size: 36, color: color),
+        child: glyph != null
+            ? IconTheme(
+                data: IconThemeData(color: color, size: 36),
+                child: Center(child: glyph),
+              )
+            : Icon(icon, size: 36, color: color),
       ),
     ),
   );
@@ -43,15 +53,19 @@ class ServiceRoundIcon extends StatelessWidget {
 class ServiceNotice extends StatelessWidget {
   const ServiceNotice({
     super.key,
-    required this.icon,
+    this.icon,
+    this.glyph,
     required this.iconColor,
     required this.title,
     required this.text,
     this.extra,
     this.traceId,
-  });
+  }) : assert(icon != null || glyph != null, 'un pictogramme est requis (icon ou glyph)');
 
-  final IconData icon;
+  final IconData? icon;
+
+  /// Pictogramme dessiné à la place de `icon` (voir `ServiceRoundIcon.glyph`).
+  final Widget? glyph;
   final Color iconColor;
   final String title;
   final String text;
@@ -65,7 +79,7 @@ class ServiceNotice extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        ServiceRoundIcon(icon: icon, color: iconColor),
+        ServiceRoundIcon(icon: icon, glyph: glyph, color: iconColor),
         const SizedBox(height: FidjuSpacing.md),
         Semantics(
           header: true,

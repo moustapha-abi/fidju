@@ -9,6 +9,7 @@ import 'package:chauffeur/features/service/close_state.dart';
 import 'package:chauffeur/features/service/service_controller.dart';
 import 'package:chauffeur/features/service/service_screen.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
+import 'package:chauffeur/features/service/widgets/hourglass_icon.dart';
 import 'package:chauffeur/features/service/widgets/offline_strip.dart';
 import 'package:chauffeur/features/service/widgets/service_button.dart';
 import 'package:chauffeur/features/service/widgets/service_notice.dart';
@@ -373,6 +374,8 @@ void main() {
 
       expect(find.text(fr.closeRefusedRideTitle), findsOneWidget);
       expect(find.text(fr.closeFailureRideInProgress), findsOneWidget);
+      // Course en cours : l'information, pas le sablier du paiement Wave en attente.
+      expect(find.byType(HourglassIcon), findsNothing);
       expect(find.text(fr.closeRefusedStaysOpen), findsOneWidget);
       expect(find.text(fr.serviceTrace('DEMO-TRACE-7')), findsOneWidget);
       expect(find.textContaining('Service fermé'), findsNothing);
@@ -394,6 +397,8 @@ void main() {
 
       expect(find.text(fr.closeRefusedTitle), findsOneWidget);
       expect(find.text(fr.closeFailureWavePaymentPending), findsOneWidget);
+      // Prototype (`c_fin_wave`) : le sablier « attente » porte ce refus.
+      expect(find.byType(HourglassIcon), findsOneWidget);
       expect(find.text(fr.closeRefusedWaveHint), findsOneWidget);
       expect(find.text(fr.closeRefusedStaysOpen), findsOneWidget);
       expect(find.textContaining('Encaisser'), findsNothing);

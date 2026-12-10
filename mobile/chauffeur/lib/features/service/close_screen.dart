@@ -16,6 +16,7 @@ import 'close_gateway.dart';
 import 'close_state.dart';
 import 'service_format.dart';
 import 'shift_models.dart';
+import 'widgets/hourglass_icon.dart';
 import 'widgets/odometer_input.dart';
 import 'widgets/offline_strip.dart';
 import 'widgets/service_button.dart';
@@ -430,7 +431,10 @@ Widget _refused(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         ServiceNotice(
-          icon: ride || wave ? Icons.info_outline : Icons.error_outline,
+          // Prototype (`c_fin_wave`) : le sablier « attente » pour le paiement Wave en
+          // attente, l'information pour une course en cours, l'erreur pour le reste.
+          icon: wave ? null : (ride ? Icons.info_outline : Icons.error_outline),
+          glyph: wave ? const HourglassIcon() : null,
           iconColor: ride || wave ? FidjuColors.black : FidjuColors.red,
           title: title,
           text: state.refusedOnReplay ? l10n.closeRefusedReplayText : reason,
