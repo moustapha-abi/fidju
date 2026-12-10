@@ -127,6 +127,81 @@ class RideStatusAudiencesTests {
         assertThat(audiences.sessionsTracked()).isZero();
     }
 
+    // ------------------------------------------------ file personnelle des propositions (par véhicule)
+
+    private static final String OFFERS = "/user/queue/dispatch/offers";
+    private static final UUID VEHICLE = UUID.fromString("0190d0a0-0000-7000-8000-0000000007e1");
+    private static final UUID OTHER_VEHICLE = UUID.fromString("0190d0a0-0000-7000-8000-0000000007e2");
+
+    /** Deux sessions du même chauffeur : seule celle du véhicule de la proposition la reçoit. */
+    @Test
+    void anOfferIsDeliveredOnlyToTheSessionOfTheOfferedVehicle() {
+        audiences.registerVehicle("tablette-1", VEHICLE);
+        audiences.registerVehicle("tablette-2", OTHER_VEHICLE);
+
+        assertThat(outbound.preSend(offer("tablette-1", OFFERS, VEHICLE), CHANNEL)).isNotNull();
+        assertThat(outbound.preSend(offer("tablette-2", OFFERS, VEHICLE), CHANNEL)).isNull();
+        assertThat(outbound.preSend(offer("tablette-2", OFFERS, OTHER_VEHICLE), CHANNEL)).isNotNull();
+        assertThat(outbound.preSend(offer("tablette-1", OFFERS, OTHER_VEHICLE), CHANNEL)).isNull();
+    }
+
+    /** La destination résolue par session (forme vue par le courtier) est filtrée de la même façon. */
+    @Test
+    void theSessionResolvedFormOfTheQueueIsFilteredToo() {
+        audiences.registerVehicle("tablette-1", VEHICLE);
+        String resolved = "/queue/dispatch/offers-usertablette-1";
+
+        assertThat(outbound.preSend(offer("tablette-1", resolved, VEHICLE), CHANNEL)).isNotNull();
+        assertThat(outbound.preSend(offer("tablette-1", resolved, OTHER_VEHICLE), CHANNEL)).isNull();
+        assertThat(outbound.preSend(offer("tablette-1", resolved, null), CHANNEL)).isNull();
+    }
+
+    /** Refus par défaut : session sans véhicule connu (tablette libre, session inconnue) ou message sans véhicule. */
+    @Test
+    void anOfferIsNeverDeliveredWithoutAKnownVehicleOnBothSides() {
+        audiences.registerVehicle("libre", null);
+        audiences.registerVehicle("tablette-1", VEHICLE);
+
+        assertThat(outbound.preSend(offer("libre", OFFERS, VEHICLE), CHANNEL)).isNull();
+        assertThat(outbound.preSend(offer("inconnue", OFFERS, VEHICLE), CHANNEL)).isNull();
+        assertThat(outbound.preSend(offer("tablette-1", OFFERS, null), CHANNEL)).isNull();
+        assertThat(audiences.vehiclesTracked()).isEqualTo(1);
+    }
+
+    /** L'en-tête du véhicule est un en-tête de message : jamais un en-tête natif, donc jamais écrit dans la trame. */
+    @Test
+    void theVehicleHeaderIsNeverANativeStompHeader() {
+        audiences.registerVehicle("tablette-1", VEHICLE);
+
+        Message<?> delivered = outbound.preSend(offer("tablette-1", OFFERS, VEHICLE), CHANNEL);
+
+        assertThat(delivered).isNotNull();
+        StompHeaderAccessor frame = StompHeaderAccessor.wrap(delivered);
+        assertThat(frame.toNativeHeaderMap()).doesNotContainKey(RealtimeAudience.VEHICLE_HEADER);
+    }
+
+    @Test
+    void forgettingASessionStopsItsOffers() {
+        audiences.registerVehicle("tablette-1", VEHICLE);
+
+        audiences.forget("tablette-1");
+
+        assertThat(outbound.preSend(offer("tablette-1", OFFERS, VEHICLE), CHANNEL)).isNull();
+        assertThat(audiences.vehiclesTracked()).isZero();
+    }
+
+    private static Message<byte[]> offer(String sessionId, String destination, UUID vehicle) {
+        SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+        accessor.setSessionId(sessionId);
+        accessor.setSubscriptionId("0");
+        accessor.setDestination(destination);
+        if (vehicle != null) {
+            accessor.setHeader(RealtimeAudience.VEHICLE_HEADER, vehicle.toString());
+        }
+        accessor.setLeaveMutable(true);
+        return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+    }
+
     private static org.springframework.messaging.MessageHeaders disconnectHeaders(String sessionId) {
         StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.DISCONNECT);
         accessor.setSessionId(sessionId);

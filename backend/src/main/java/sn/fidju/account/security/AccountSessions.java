@@ -22,7 +22,13 @@ public interface AccountSessions {
         /** Rôles du compte modifiés ({@code updateUser}) : le client renouvelle son jeton (section 5, étape 3). */
         ROLES_CHANGED(Code.TOKEN_EXPIRED, "rôles modifiés"),
         /** Tablette révoquée ({@code revokeTablet}, ADR 0040, point 9) : ses jetons sont refusés dès lors. */
-        TABLET_REVOKED(Code.TABLET_REVOKED, "tablette révoquée");
+        TABLET_REVOKED(Code.TABLET_REVOKED, "tablette révoquée"),
+        /**
+         * Association de la tablette à un véhicule modifiée ({@code assignTablet}, {@code unassignTablet}) : le véhicule
+         * d'une session est fixé au {@code CONNECT} ; le client renouvelle son jeton et se reconnecte (section 5,
+         * étape 3) avec le véhicule courant.
+         */
+        TABLET_REASSOCIATED(Code.TOKEN_EXPIRED, "association de la tablette modifiée");
 
         private final Code code;
         private final String reason;

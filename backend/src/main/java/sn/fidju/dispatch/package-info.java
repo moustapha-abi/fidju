@@ -43,9 +43,24 @@
  * Acceptation, refus, expiration et retrait passent l'un après l'autre sous le verrou consultatif du module : une seule
  * issue.
  *
- * <p>Pas encore : messages {@code /user/queue/dispatch/offers} ({@code DISPATCH_OFFER}, {@code DISPATCH_OFFER_CLOSED},
- * {@code RIDE_ASSIGNED}) et notification du chauffeur proposé (L1-NOT-01). Question ouverte, non tranchée : écarter un
- * tricycle dont une alerte {@code OUT_OF_ZONE} est ouverte.
+ * <p>L1-DSP-01, partie 4c : messages temps réel au chauffeur destinataire, sur sa destination personnelle
+ * {@code /user/queue/dispatch/offers} ({@code docs/api/websocket.md}, section 3.6), par {@code DispatchRealtime} et le
+ * composant partagé {@code RealtimePublisher} (envoi après validation de la transaction, rien si elle est annulée).
+ * {@code DISPATCH_OFFER} à chaque proposition créée par l'attribution automatique ({@code data.offer} : la vue
+ * {@code DispatchOffer} de {@code getCurrentDispatchOffer}, sans identifiant ni numéro du passager, ADR 0069, décision 3) ;
+ * {@code DISPATCH_OFFER_CLOSED} ({@code offerId}, {@code rideId}, {@code status}) à chaque fermeture : {@code EXPIRED}
+ * (expiration), {@code WITHDRAWN} (course retirée de la recherche, ou course plus en recherche à l'acceptation),
+ * {@code ACCEPTED} et {@code DECLINED} (réponse du chauffeur). La destination est résolue par le nom du principal de la
+ * session, l'identifiant du compte du chauffeur : un autre chauffeur ne reçoit rien. Pour le même chauffeur, seules
+ * les sessions dont la tablette est associée au véhicule de la proposition la reçoivent (règle « Tablette appelante » du
+ * contrat) : le véhicule de la proposition est porté par le message ({@code RealtimeAudience.VEHICLE_HEADER}, jamais écrit
+ * dans la trame) et filtré au canal sortant par le contrôle d'accès STOMP du module Comptes, refus par défaut. Le véhicule d'une
+ * session est fixé au {@code CONNECT} : quand l'association d'une tablette change ({@code TabletAssociationChanged}, module
+ * Flotte), le module Comptes ferme les sessions de cette tablette ({@code TOKEN_EXPIRED}) et le client se reconnecte avec le
+ * véhicule courant ; plus aucune proposition de l'ancien véhicule n'est livrée.
+ *
+ * <p>Pas encore : message {@code RIDE_ASSIGNED} (course attribuée à la main) et notification push du chauffeur proposé
+ * (L1-NOT-01). Question ouverte, non tranchée : écarter un tricycle dont une alerte {@code OUT_OF_ZONE} est ouverte.
  *
  * <p>Dépend, par leur API publique, du module Courses ({@link sn.fidju.ride.RideStatusChanged},
  * {@link sn.fidju.ride.RideAssignment}, {@link sn.fidju.ride.RideQueries}), du module Chauffeurs

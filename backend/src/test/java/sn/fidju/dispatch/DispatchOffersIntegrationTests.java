@@ -168,8 +168,9 @@ class DispatchOffersIntegrationTests {
         DispatchOffers.NewOffer second = offer(rideOne, driverTwo, 2, NOW.plusSeconds(40));
         offers.insert(second);
 
-        assertThat(offers.withdrawPendingOfRide(rideOne, NOW.plusSeconds(10))).isEqualTo(1);
-        assertThat(offers.withdrawPendingOfRide(rideOne, NOW.plusSeconds(11))).isZero();
+        assertThat(offers.withdrawPendingOfRide(rideOne, NOW.plusSeconds(10)))
+                .containsExactly(new DispatchOffers.WithdrawnOffer(second.id(), driverTwo, vehicle));
+        assertThat(offers.withdrawPendingOfRide(rideOne, NOW.plusSeconds(11))).isEmpty();
 
         assertThat(status(first.id())).isEqualTo("DECLINED");
         assertThat(status(second.id())).isEqualTo("WITHDRAWN");

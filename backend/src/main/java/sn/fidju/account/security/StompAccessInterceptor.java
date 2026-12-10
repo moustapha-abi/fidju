@@ -115,6 +115,14 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     static final String ALERTS = "/topic/alerts";
 
     /**
+     * Propositions de course au chauffeur ({@code websocket.md}, section 3.6) : destination personnelle, résolue par le
+     * nom du principal de la session (identifiant du compte, posé au {@code CONNECT}), si bien qu'un client ne reçoit
+     * que ses propres messages. Réservée à {@code DRIVER}, depuis une tablette de la flotte non révoquée : le
+     * {@code CONNECT} refuse une tablette révoquée et la révocation ferme les sessions de la tablette.
+     */
+    static final String DISPATCH_OFFERS = "/user/queue/dispatch/offers";
+
+    /**
      * Destinations servies et rôles admis à s'y abonner (section 4) ; toute autre destination est refusée.
      *
      * <p>{@code ADMIN} ne reçoit pas {@code /topic/fleet/rides} (contrat 3.7.0, {@code websocket.md} sections 3.2 et
@@ -135,7 +143,8 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     static final Map<String, Set<Role>> SUBSCRIBERS = Map.of(
             FLEET_RIDES, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT),
             FLEET_POSITIONS, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN),
-            ALERTS, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN));
+            ALERTS, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN),
+            DISPATCH_OFFERS, EnumSet.of(Role.DRIVER));
 
     /**
      * Position du chauffeur d'une course pour le passager et le back-office ({@code websocket.md}, section 3.5) : seule
@@ -317,6 +326,10 @@ final class StompAccessInterceptor implements ChannelInterceptor {
                 sessions.forget(accessor.getSessionId());
                 throw refusal(code(again.refusal()), again.reason(), headers, userId);
             }
+        }
+        if (tablet != null) {
+            // Véhicule de la tablette appelante : seules les sessions de ce véhicule reçoivent ses propositions.
+            audiences.registerVehicle(accessor.getSessionId(), tablet.vehicleId());
         }
         // Marque de la session authentifiée par CONNECT : seule source de l'appelant pour les trames suivantes.
         attributes.put(AUTHENTICATION_ATTRIBUTE, authentication);

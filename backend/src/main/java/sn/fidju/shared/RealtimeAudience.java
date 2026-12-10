@@ -20,4 +20,13 @@ public enum RealtimeAudience {
 
     /** En-tête interne du message qui porte la catégorie à laquelle il est destiné. */
     public static final String HEADER = "fidjuAudience";
+
+    /**
+     * En-tête interne du message adressé à un chauffeur sur sa file personnelle, qui porte l'identifiant du véhicule
+     * auquel il est destiné ({@code websocket.md}, section 3.6 ; règle « Tablette appelante » du contrat). Comme
+     * {@link #HEADER}, c'est un en-tête de message Spring, jamais un en-tête STOMP natif : il n'est pas écrit dans la
+     * trame envoyée au client. Le contrôle d'accès STOMP ne remet le message qu'aux sessions dont la tablette est
+     * associée à ce véhicule.
+     */
+    public static final String VEHICLE_HEADER = "fidjuVehicle";
 }

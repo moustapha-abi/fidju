@@ -111,6 +111,7 @@ class DispatchAttributionTests {
             throw new UnsupportedOperationException("Hors périmètre de ces tests.");
         }
     };
+    private final DispatchRealtime realtime = mock(DispatchRealtime.class);
     private final List<Object> published = new ArrayList<>();
     private final ApplicationEventPublisher events = published::add;
 
@@ -171,7 +172,7 @@ class DispatchAttributionTests {
         };
         attribution = new DispatchAttribution(
                 settings, offers, availability, positions, shiftQueries, routing, rideQueries, rides, events,
-                new IdGenerator(), clock);
+                realtime, new IdGenerator(), clock);
     }
 
     /** Chauffeur disponible, de véhicule et de service propres, avec sa dernière position (latitude = identifiant d'itinéraire). */
@@ -204,6 +205,45 @@ class DispatchAttributionTests {
         assertThat(offer.offer.pickupEtaSeconds()).isEqualTo(120);
         assertThat(offer.offer.pickupDistanceMeters()).isEqualTo(600);
         assertThat(handedOver).isEmpty();
+    }
+
+    /** La proposition est poussée au chauffeur retenu seul, dans la vue du contrat, sans donnée du client. */
+    @Test
+    void theNewOfferIsPushedToTheChosenDriverOnlyInTheContractView() {
+        driver(DRIVER_A, 12.561111, 300);
+        driver(DRIVER_B, 12.562222, 120);
+        when(rideQueries.findOffered(RIDE))
+                .thenReturn(Optional.of(new RideQueries.OfferedRide(
+                        RIDE,
+                        RideStatus.RECHERCHE,
+                        new RideQueries.OfferedPlace(PICKUP, "Lyndiane", null),
+                        null,
+                        500,
+                        500,
+                        "CASH")));
+
+        attribution.start(RIDE);
+
+        org.mockito.ArgumentCaptor<DispatchOfferView> pushed = org.mockito.ArgumentCaptor.forClass(DispatchOfferView.class);
+        verify(realtime).offerMade(eq(DRIVER_B), eq(onlyPending().offer.vehicleId()), pushed.capture());
+        verify(realtime, org.mockito.Mockito.times(1)).offerMade(any(), any(), any());
+        InMemoryDispatchOffers.Stored stored = onlyPending();
+        DispatchOfferView view = pushed.getValue();
+        assertThat(view.id()).isEqualTo(stored.offer.id());
+        assertThat(view.rideId()).isEqualTo(RIDE);
+        assertThat(view.status()).isEqualTo(OfferStatus.PENDING);
+        assertThat(view.attempt()).isEqualTo(1);
+        assertThat(view.pickupEtaSeconds()).isEqualTo(120);
+        assertThat(view.offeredAt()).isEqualTo(T0);
+        assertThat(view.expiresAt()).isEqualTo(T0.plusSeconds(SETTINGS.offerTimeoutSeconds()));
+        assertThat(view.paymentMethod()).isEqualTo("CASH");
+    }
+
+    @Test
+    void aRideHandedOverToTheOperatorPushesNoOffer() {
+        attribution.start(RIDE);
+
+        verifyNoInteractions(realtime);
     }
 
     @Test
@@ -379,6 +419,7 @@ class DispatchAttributionTests {
         assertThat(handled).isTrue();
         assertThat(first.status).isEqualTo(OfferStatus.EXPIRED);
         assertThat(first.closedAt).isEqualTo(T0.plusSeconds(20));
+        verify(realtime).offerClosed(DRIVER_B, first.offer.vehicleId(), first.offer.id(), RIDE, OfferStatus.EXPIRED);
         InMemoryDispatchOffers.Stored second = onlyPending();
         assertThat(second.offer.driverId()).isEqualTo(DRIVER_C);
         assertThat(second.offer.attempt()).isEqualTo(2);
@@ -641,6 +682,7 @@ class DispatchAttributionTests {
 
         assertThat(first.status).isEqualTo(OfferStatus.WITHDRAWN);
         assertThat(first.closedAt).isEqualTo(T0);
+        verify(realtime).offerClosed(DRIVER_A, first.offer.vehicleId(), first.offer.id(), RIDE, OfferStatus.WITHDRAWN);
         clock.advance(Duration.ofSeconds(SETTINGS.offerTimeoutSeconds()));
         assertThat(attribution.expireNext()).isFalse();
         assertThat(offers.forRide(RIDE)).hasSize(1);
