@@ -12,10 +12,8 @@ const String clientAssertionType = 'urn:ietf:params:oauth:client-assertion-type:
 
 /// Signature de l'assertion JWT du client de la tablette (ADR 0040, point 2).
 ///
-/// L'implémentation réelle utilise la clé EC P-256 de l'Android Keystore : elle
-/// est hors de cette partie. L'app n'en fournit aucune dans `lib/` : sans elle,
-/// aucun renouvellement n'aboutit (comme aucune connexion, voir
-/// `TabletCodeExchanger`).
+/// L'implémentation de l'app est `KeystoreClientAssertionSigner` (clé EC P-256 de
+/// l'Android Keystore), branchée sur `clientAssertionSignerProvider`.
 abstract interface class ClientAssertionSigner {
   /// Assertion signée, à usage unique, pour le point d'appel [endpoint]. Toute
   /// exception levée est une panne passagère pour l'appelant.
