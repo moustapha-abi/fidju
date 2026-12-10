@@ -381,6 +381,7 @@ void _openWaveCash(BuildContext context, PendingWaveRide pending) {
           MaterialPageRoute<void>(
             builder: (BuildContext routeContext) => CashPaymentScreen(
               ride: ride,
+              followPayment: true,
               onAvailable: () {
                 Navigator.of(routeContext).pop();
                 controller.cancel();

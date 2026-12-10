@@ -13,7 +13,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../payment/cash_fakes.dart' show FakeCashGateway, IdleWaveQrGateway;
-import '../ride/ride_fakes.dart' show FakeRideGateway, demoRideId, waveCompleted;
+import '../ride/ride_fakes.dart' show FakeRideGateway, demoRideId, waveCompleted, wavePaid;
 import 'service_fakes.dart';
 
 /// Refus « paiement Wave en attente » de la fermeture : « Encaisser en espèces »
@@ -213,6 +213,59 @@ void main() {
       await tester.tap(button(fr.closeRefusedWaveCash));
       await tester.pumpAndSettle();
       expect(find.text(fr.cashTitle), findsOneWidget);
+    });
+
+    group('suivi du paiement pendant l’encaissement ouvert depuis le refus', () {
+      Future<void> openCash(WidgetTester tester) async {
+        await refused(tester, <PendingWaveRide>[pending]);
+        await tester.tap(button(fr.closeRefusedWaveCash));
+        await tester.pumpAndSettle();
+        expect(find.text(fr.cashConfirm(xof(500))), findsOneWidget);
+      }
+
+      testWidgets('Wave paie pendant que l’écran est ouvert : la demande d’espèces se retire', (
+        tester,
+      ) async {
+        await openCash(tester);
+
+        rides.ride = wavePaid();
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pumpAndSettle();
+
+        expect(find.text(fr.cashConfirm(xof(500))), findsNothing);
+        expect(find.text(fr.cashPaidTitle), findsOneWidget);
+        expect(find.text(fr.cashPaidAlreadyText), findsOneWidget);
+        expect(cash.recorded, isEmpty);
+      });
+
+      testWidgets('hors réseau : la lecture échoue sans rien changer, le geste reste offert', (
+        tester,
+      ) async {
+        await openCash(tester);
+
+        rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pumpAndSettle();
+
+        expect(find.text(fr.cashConfirm(xof(500))), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('le suivi s’arrête à la fermeture de l’écran', (tester) async {
+        await openCash(tester);
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pumpAndSettle();
+        final int whileOpen = rides.loaded.length;
+        expect(whileOpen, greaterThan(1), reason: 'une relecture a eu lieu après l’ouverture');
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text(fr.closeRefusedTitle), findsOneWidget);
+        final int atClose = rides.loaded.length;
+
+        await tester.pump(const Duration(seconds: 30));
+        expect(rides.loaded.length, atClose);
+      });
     });
   });
 

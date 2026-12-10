@@ -42,6 +42,9 @@ class CashController extends Notifier<CashState> {
   /// du téléphone : [open] l'applique au lieu de la course `TERMINEE` reçue.
   DriverRide? _paidElsewhere;
 
+  /// Une relecture de [followPayment] est en cours : jamais deux à la fois.
+  bool _following = false;
+
   @override
   CashState build() {
     ref.watch(cashGatewayProvider);
@@ -58,6 +61,7 @@ class CashController extends Notifier<CashState> {
     _queuedKey = null;
     _networkWatch = null;
     _paidElsewhere = null;
+    _following = false;
     _listenNetwork();
     return const CashState();
   }
@@ -250,6 +254,32 @@ class CashController extends Notifier<CashState> {
           CashPhase.expired ||
           CashPhase.paid:
         break;
+    }
+  }
+
+  /// Relecture régulière de la course quand aucun écran de la course ne la suit (écran
+  /// ouvert depuis le refus de fermeture) : si le cœur la dit `PAYEE`, la demande
+  /// d'espèces se retire comme pour [ridePaidElsewhere]. Sans effet hors des états où ce
+  /// retrait est permis ; un échec de lecture (hors réseau, refus, erreur) ne change rien :
+  /// la relecture suivante réessaie.
+  Future<void> followPayment() async {
+    final DriverRide? ride = state.ride;
+    if (!ref.mounted || _following || ride == null) return;
+    if (state.phase != CashPhase.ready &&
+        state.phase != CashPhase.notCollectable &&
+        state.phase != CashPhase.waveQueued) {
+      return;
+    }
+    _following = true;
+    final int generation = _generation;
+    try {
+      final DriverRide fresh = await _rides.loadRide(ride.id);
+      if (!_current(generation)) return;
+      ridePaidElsewhere(fresh);
+    } on Object {
+      // Hors réseau, refus ou réponse illisible : l'état affiché reste.
+    } finally {
+      if (_current(generation)) _following = false;
     }
   }
 
