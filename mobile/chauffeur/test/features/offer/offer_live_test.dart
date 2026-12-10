@@ -258,6 +258,28 @@ void main() {
       expect(read(env).phase, OfferPhase.none);
     });
 
+    test('réponse à « Accepter » arrivée après une fin de session : écartée', () async {
+      final OfferEnv env = OfferEnv(gateway: FakeOfferGateway()..current = null);
+      await env.start();
+      final OfferController controller = env.controller;
+      controller.onLiveOffer(liveOffer(), sentAt: demoNow);
+      expect(read(env).phase, OfferPhase.offered);
+      env.gateway.gate = Completer<void>();
+
+      final Future<void> accepting = controller.accept();
+      await pumpEventQueue();
+      expect(read(env).phase, OfferPhase.sending);
+
+      env.container.invalidate(offerControllerProvider);
+      await env.start();
+      env.gateway.gate!.complete();
+      await accepting;
+      await pumpEventQueue();
+
+      expect(read(env).phase, OfferPhase.none);
+      expect(read(env).rideId, isNull);
+    });
+
     test('relecture de la course : réponse valide sans fin de session, la course s\'ouvre', () async {
       final rd.FakeRideGateway rides = rd.FakeRideGateway(ride: rd.demoRide(revision: 5));
       final OfferEnv env = OfferEnv(

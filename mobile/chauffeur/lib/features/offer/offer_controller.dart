@@ -557,6 +557,7 @@ class OfferController extends Notifier<OfferState> {
   Future<void> _answer(OfferGesture gesture) async {
     final OfferState before = state;
     final DispatchOffer offer = before.offer!;
+    final int generation = _generation;
     final String key = _keyFor(gesture);
     // Posé avant tout `await` : un second appui pendant l'envoi est ignoré.
     state = before.copyWith(
@@ -570,7 +571,7 @@ class OfferController extends Notifier<OfferState> {
           ? await _gateway.accept(offer.id, idempotencyKey: key)
           : await _gateway.decline(offer.id, idempotencyKey: key);
     } on Object {
-      if (!ref.mounted) return;
+      if (!_current(generation)) return;
       // Exception imprévue sur « Accepter » : le cœur a pu enregistrer l'acceptation, elle reste
       // en suspens comme après une coupure (clé gardée, pas de « délai écoulé » local).
       state = state.copyWith(
@@ -582,7 +583,8 @@ class OfferController extends Notifier<OfferState> {
       if (gesture == OfferGesture.accept) _replayTicks = _replayEveryTicks;
       return;
     }
-    if (!ref.mounted) return;
+    // Réponse d'une session passée (fin de session, changement de compte) : écartée.
+    if (!_current(generation)) return;
     _apply(result, gesture, offer);
   }
 
