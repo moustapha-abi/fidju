@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.22.1
+  version: 3.23.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -1904,7 +1904,20 @@ paths:
       tags: [driver]
       operationId: getCurrentShift
       summary: Consulter son service ouvert
-      description: Permet à la tablette de retrouver son état après un redémarrage.
+      description: |
+        Permet à la tablette de retrouver son état après un redémarrage.
+
+        **Reprise de la course en cours** (L1-RID-04, depuis 3.23.0) : après un redémarrage de l'app
+        ou du téléphone, l'app appelle cette opération. Si `Shift.currentRideId` est renseigné, le
+        chauffeur a une course `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE` : l'app la relit par `getRide`
+        (vue du chauffeur, ADR 0069), affiche l'écran de son statut et s'abonne à
+        `/topic/rides/{rideId}/status` comme pour une course reçue par `RIDE_ASSIGNED`. Si
+        `currentRideId` vaut `null`, le chauffeur n'a pas de course dans ces statuts ; l'app consulte
+        ensuite `getCurrentDispatchOffer` pour une proposition en attente. La valeur est lue à la
+        réception de la demande ; un changement ultérieur arrive par les messages de la course
+        (`RIDE_STATUS_CHANGED`) et se fusionne par `revision` (`websocket.md`, section 5). Une course
+        `TERMINEE` en attente d'encaissement n'est pas désignée par ce champ (question 89 de
+        `docs/api/README.md`).
       x-roles: [DRIVER]
       responses:
         '200':
@@ -7446,6 +7459,29 @@ components:
         offSchedule:
           type: boolean
           description: Vrai si le service a été ouvert hors planning (alerte `OFF_SCHEDULE_SHIFT`).
+        currentRideId:
+          type: [string, 'null']
+          format: uuid
+          description: |
+            Course `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE` du chauffeur du service ouvert ; `null` sans
+            course dans ces statuts, et toujours `null` pour un service fermé (`CLOSED`). Même
+            définition que `VehicleLiveStatus.currentRideId` (depuis 3.23.0). Sert à la tablette à
+            retrouver sa course après un redémarrage (`getCurrentShift`, reprise de la course en
+            cours) ; l'app relit la course par `getRide`.
+
+            Valeur dans chaque opération qui rend un `Shift`, lue à la réception de la demande :
+            - `getCurrentShift` et `listShifts` (services `OPEN`) : la course du chauffeur à cet instant,
+              ou `null` ;
+            - `openShift` : calculée de même ; en pratique `null`, aucune course n'étant attribuée
+              à un chauffeur sans service ouvert. Le rejeu d'une même clé d'idempotence rend la
+              réponse mémorisée, donc la valeur de la première exécution : l'app ne s'en sert pas
+              pour reprendre une course et appelle `getCurrentShift` ;
+            - `closeShift` (`ShiftSummary.shift`), `getShiftSummary` et `listShifts` (services
+              `CLOSED`) : `null` pour un service fermé ; un service ouvert dans `getShiftSummary`
+              suit la règle de `getCurrentShift`.
+
+            Une course `TERMINEE` en attente d'encaissement n'est jamais désignée par ce champ
+            (question 89 de `docs/api/README.md`). Le champ ne figure dans aucun message WebSocket.
     ShiftOpen:
       type: object
       description: |
