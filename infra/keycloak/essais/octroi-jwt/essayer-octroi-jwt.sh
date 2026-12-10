@@ -64,6 +64,7 @@ RAPPORT="$WORK/rapport.md"
 NUM=0
 ECARTS=0
 MOTIFS_DIFF=0
+NON_NATIFS=()
 declare -A ID_UTIL SOUS
 
 nettoyer() {
@@ -102,6 +103,14 @@ openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$WORK/cle-ess
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$WORK/cle-autre.pem" 2>/dev/null
 chmod 0600 "$WORK"/*.pem
 CLE_PUBLIQUE="$(openssl pkey -in "$WORK/cle-essai.pem" -pubout -outform DER | openssl base64 -A)"
+
+# La recette épingle la même version (par empreinte) : un écart de version avec le compose de développement
+# fait échouer l'essai, pour qu'il ne soit jamais joué sur une autre version que celle en service.
+VERSION_RECETTE="$(sed -n 's/^[[:space:]]*image:[[:space:]]*quay\.io\/keycloak\/keycloak:\([0-9.]*\).*/\1/p' "$DIR/../../../recette/compose.yaml" | head -n 1)"
+if [ -n "$VERSION_RECETTE" ] && [ "$VERSION_RECETTE" != "${IMAGE##*:}" ]; then
+  echo "Version de Keycloak différente : développement ${IMAGE##*:}, recette $VERSION_RECETTE. Essai à refaire sur les deux." >&2
+  exit 2
+fi
 
 # ---------------------------------------------------------------------------------------------
 # Démarrage de Keycloak
@@ -347,6 +356,7 @@ nettoyer_cellule() { local s="${1//|/¦}"; printf '%s' "${s//$'\n'/ }"; }
 noter() {
   local titre="$1" adr="$2" attendu="$3" obtenu="$4" conforme="$5" natif="$6" constat
   NUM=$((NUM + 1))
+  if [ "$natif" = non ] && [ "$conforme" = oui ]; then NON_NATIFS+=("$titre"); fi
   case "$conforme" in
     oui) constat="conforme à l'attendu" ;;
     non) constat="**ÉCART avec l'attendu**"; ECARTS=$((ECARTS + 1)) ;;
@@ -489,7 +499,7 @@ jouer "Ticket expiré (exp passé)" "durée courte du ticket" R essai-presentate
 ticket "$T" "sub=${SOUS[passager-ok]}" "iat=-90" "exp=+30"
 jouer "Ticket émis il y a plus de ${DUREE_MAX_TICKET} s (valeur d'essai), exp encore dans le futur" "durée courte du ticket" R essai-presentateur "$SP" "$T" "issued too far in the past"
 ticket "$T" "sub=${SOUS[passager-ok]}" "exp=+3600"
-jouer "Ticket avec iat et exp à 1 h : la durée est bornée par iat + durée maximale, pas par exp" "durée courte du ticket" A essai-presentateur "$SP" "$T" "" \
+jouer "Ticket avec iat et exp à 1 h : la durée est bornée par iat + durée maximale, pas par exp" "-" A essai-presentateur "$SP" "$T" "" \
   "ACCEPTÉ attendu (AbstractBaseJWTValidator.java lignes 81-91 : la durée utile est ramenée à la durée maximale du fournisseur)"
 ticket "$T" "sub=${SOUS[passager-ok]}" "iat=absent" "exp=+3600"
 jouer "Ticket sans iat et exp à 1 h" "durée courte du ticket" R essai-presentateur "$SP" "$T" "too far in the future"
@@ -634,6 +644,7 @@ grep 'type="\?JWT_AUTHORIZATION_GRANT_ERROR' "$WORK/journal.txt" | head -n 3 | c
 {
   echo
   echo "Image : \`$IMAGE\`. Durée maximale de ticket réglée à ${DUREE_MAX_TICKET} s : VALEUR D'ESSAI, pas une décision."
+  echo "Garde-fous de la décision 1 de l'ADR 0077 NON appliqués nativement par l'octroi : ${#NON_NATIFS[@]}$(printf ' ; « %s »' "${NON_NATIFS[@]}"). Un job vert ne veut donc PAS dire « conforme à l'ADR » : il veut dire « conforme à l'attendu »."
   echo "Cas joués : $NUM. Écarts avec l'attendu : $ECARTS. Motifs d'erreur différents de ceux lus dans les sources (non bloquant) : $MOTIFS_DIFF."
 } >> "$RAPPORT"
 echo
