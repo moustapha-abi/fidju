@@ -350,6 +350,37 @@ void main() {
     });
   });
 
+  group('reprise en attente après l\'abandon de l\'abonnement', () {
+    testWidgets('REST revient : le tick suivant du suivi REST reprend la course et ouvre l\'écran', (tester) async {
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await pumpAvailable(tester, currentRideId: demoRideId);
+      await connected(tester);
+      for (int i = 0; i < 3; i++) {
+        transports.last.serverSends(
+          const StompFrame('ERROR', headers: <String, String>{'message': 'FORBIDDEN'}),
+        );
+        await settle(tester);
+        timerCallbacks.last();
+        await settle(tester);
+        await connected(tester);
+      }
+      // Les lectures échouent toujours : aucun écran de course, la reprise reste en attente.
+      expect(find.text(fr.rideStatusToPassenger), findsNothing);
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+
+      // REST revient : le prochain tick du minuteur relance la reprise.
+      rides.loadError = null;
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+      expect(offers.loadCount, 0);
+      expect(tester.takeException(), isNull);
+      // Le suivi REST périodique est arrêté avec l'écran.
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   group('direct injoignable au redémarrage', () {
     testWidgets('tentative de connexion en échec : la course est reprise par REST, sans attendre un CONNECTED', (tester) async {
       unawaited(client.dispose());

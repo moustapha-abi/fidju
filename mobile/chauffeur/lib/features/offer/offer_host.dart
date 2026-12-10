@@ -200,6 +200,13 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
         if (identical(_restFollow, timer)) _restFollow = null;
         return;
       }
+      // Reprise en attente (lectures en échec jusqu'à l'abandon de l'abonnement) : relancée à
+      // chaque tick ; `catchUp` ne lance pas de lecture concurrente (une lecture en cours en
+      // met une seconde en file, derrière elle).
+      if (_controller.resumePending) {
+        _controller.markResumeReady();
+        unawaited(_controller.catchUp());
+      }
       _reloadOpenRide();
     });
     if (!_controller.resumePending) return;
