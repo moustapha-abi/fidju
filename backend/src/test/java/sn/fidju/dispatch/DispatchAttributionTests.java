@@ -225,8 +225,8 @@ class DispatchAttributionTests {
         attribution.start(RIDE);
 
         org.mockito.ArgumentCaptor<DispatchOfferView> pushed = org.mockito.ArgumentCaptor.forClass(DispatchOfferView.class);
-        verify(realtime).offerMade(eq(DRIVER_B), pushed.capture());
-        verify(realtime, org.mockito.Mockito.times(1)).offerMade(any(), any());
+        verify(realtime).offerMade(eq(DRIVER_B), eq(onlyPending().offer.vehicleId()), pushed.capture());
+        verify(realtime, org.mockito.Mockito.times(1)).offerMade(any(), any(), any());
         InMemoryDispatchOffers.Stored stored = onlyPending();
         DispatchOfferView view = pushed.getValue();
         assertThat(view.id()).isEqualTo(stored.offer.id());
@@ -419,7 +419,7 @@ class DispatchAttributionTests {
         assertThat(handled).isTrue();
         assertThat(first.status).isEqualTo(OfferStatus.EXPIRED);
         assertThat(first.closedAt).isEqualTo(T0.plusSeconds(20));
-        verify(realtime).offerClosed(DRIVER_B, first.offer.id(), RIDE, OfferStatus.EXPIRED);
+        verify(realtime).offerClosed(DRIVER_B, first.offer.vehicleId(), first.offer.id(), RIDE, OfferStatus.EXPIRED);
         InMemoryDispatchOffers.Stored second = onlyPending();
         assertThat(second.offer.driverId()).isEqualTo(DRIVER_C);
         assertThat(second.offer.attempt()).isEqualTo(2);
@@ -682,7 +682,7 @@ class DispatchAttributionTests {
 
         assertThat(first.status).isEqualTo(OfferStatus.WITHDRAWN);
         assertThat(first.closedAt).isEqualTo(T0);
-        verify(realtime).offerClosed(DRIVER_A, first.offer.id(), RIDE, OfferStatus.WITHDRAWN);
+        verify(realtime).offerClosed(DRIVER_A, first.offer.vehicleId(), first.offer.id(), RIDE, OfferStatus.WITHDRAWN);
         clock.advance(Duration.ofSeconds(SETTINGS.offerTimeoutSeconds()));
         assertThat(attribution.expireNext()).isFalse();
         assertThat(offers.forRide(RIDE)).hasSize(1);

@@ -212,6 +212,34 @@ class RealtimePublisherTests {
         verify(messaging).convertAndSend(eq("/topic/autre"), any(Object.class), anyMap());
     }
 
+    /** Message personnel d'une proposition : le véhicule destinataire est un en-tête de message, jamais natif. */
+    @Test
+    void aPersonalMessageForAVehicleCarriesItAsAMessageHeaderNeverANativeOne() {
+        java.util.UUID vehicle = java.util.UUID.fromString("0190d0a0-0000-7000-8000-0000000007e1");
+
+        publisher.publishToUserAfterCommit("compte", "/queue/dispatch/offers", "DISPATCH_OFFER", Map.of("a", "b"), vehicle);
+
+        @SuppressWarnings("rawtypes")
+        ArgumentCaptor<Map> headers = ArgumentCaptor.forClass(Map.class);
+        verify(messaging).convertAndSendToUser(
+                eq("compte"), eq("/queue/dispatch/offers"), any(Object.class), headers.capture());
+        MessageHeaders sent = (MessageHeaders) headers.getValue();
+        assertThat(sent.get(RealtimeAudience.VEHICLE_HEADER)).isEqualTo(vehicle.toString());
+        Object nativeHeaders = sent.get(NativeMessageHeaderAccessor.NATIVE_HEADERS);
+        assertThat(nativeHeaders instanceof Map<?, ?> natives && natives.containsKey(RealtimeAudience.VEHICLE_HEADER))
+                .isFalse();
+    }
+
+    /** Sans véhicule : aucune restriction, aucun en-tête (envoi personnel d'origine). */
+    @Test
+    void aPersonalMessageWithoutVehicleCarriesNoHeader() {
+        publisher.publishToUserAfterCommit("compte", "/queue/dispatch/offers", "DISPATCH_OFFER", Map.of("a", "b"));
+
+        verify(messaging).convertAndSendToUser(eq("compte"), eq("/queue/dispatch/offers"), any(Object.class));
+        verify(messaging, never()).convertAndSendToUser(
+                anyString(), anyString(), any(Object.class), anyMap());
+    }
+
     /** Fin de transaction telle que la joue le gestionnaire : {@code afterCommit} seulement si elle est validée. */
     private static void complete(boolean committed) {
         var synchronizations = TransactionSynchronizationManager.getSynchronizations();

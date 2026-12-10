@@ -115,7 +115,8 @@ final class InMemoryDispatchOffers implements DispatchOffers {
         return pending().stream()
                 .filter(row -> !row.offer.expiresAt().isAfter(now))
                 .min(Comparator.comparing((Stored row) -> row.offer.expiresAt()).thenComparing(row -> row.offer.id()))
-                .map(row -> new DueOffer(row.offer.id(), row.offer.rideId(), row.offer.driverId(), row.offer.attempt()));
+                .map(row -> new DueOffer(row.offer.id(), row.offer.rideId(), row.offer.driverId(), row.offer.vehicleId(),
+                        row.offer.attempt()));
     }
 
     @Override
@@ -137,7 +138,7 @@ final class InMemoryDispatchOffers implements DispatchOffers {
             if (row.status == OfferStatus.PENDING) {
                 row.status = OfferStatus.WITHDRAWN;
                 row.closedAt = closedAt;
-                withdrawn.add(new WithdrawnOffer(row.offer.id(), row.offer.driverId()));
+                withdrawn.add(new WithdrawnOffer(row.offer.id(), row.offer.driverId(), row.offer.vehicleId()));
             }
         }
         return withdrawn;

@@ -113,14 +113,14 @@ class DispatchOfferResponses {
         switch (assigned.result()) {
             case ASSIGNED -> {
                 closeOrFail(offerId, OfferStatus.ACCEPTED, now);
-                realtime.offerClosed(driverId, offerId, offer.rideId(), OfferStatus.ACCEPTED);
+                realtime.offerClosed(driverId, offer.vehicleId(), offerId, offer.rideId(), OfferStatus.ACCEPTED);
                 log.info("Proposition {} acceptée : course {}, rang {}.", offerId, offer.rideId(), offer.attempt());
                 // Vue du chauffeur : l'identifiant du compte passager est masqué (ADR 0069, décision 3).
                 return PassengerAccountMask.applyTo(assigned.ride());
             }
             case RIDE_NOT_SEARCHING -> {
                 closeOrFail(offerId, OfferStatus.WITHDRAWN, now);
-                realtime.offerClosed(driverId, offerId, offer.rideId(), OfferStatus.WITHDRAWN);
+                realtime.offerClosed(driverId, offer.vehicleId(), offerId, offer.rideId(), OfferStatus.WITHDRAWN);
                 log.info("Proposition {} retirée à l'acceptation : la course {} n'est plus en recherche.", offerId,
                         offer.rideId());
                 throw DispatchException.offerAlreadyAnswered();
@@ -147,7 +147,7 @@ class DispatchOfferResponses {
         StoredOffer offer = answerable(driverId, callingVehicleId, offerId, now);
 
         closeOrFail(offerId, OfferStatus.DECLINED, now);
-        realtime.offerClosed(driverId, offerId, offer.rideId(), OfferStatus.DECLINED);
+        realtime.offerClosed(driverId, offer.vehicleId(), offerId, offer.rideId(), OfferStatus.DECLINED);
         log.info("Proposition {} refusée : course {}, rang {}.", offerId, offer.rideId(), offer.attempt());
         attribution.proposeNextAfterDecline(offer.rideId());
 

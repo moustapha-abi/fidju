@@ -1,5 +1,6 @@
 package sn.fidju.dispatch;
 
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import sn.fidju.shared.RealtimePublisher;
@@ -17,7 +18,10 @@ import sn.fidju.shared.RealtimePublisher;
  * <p>Le contenu est figé dans la transaction de l'appelant (celle de la proposition ou de la clôture) et n'est envoyé
  * qu'après sa validation ; rien n'est envoyé si elle est annulée. {@code data.offer} est la vue {@code DispatchOffer}
  * du contrat, celle de {@code getCurrentDispatchOffer} : ni identifiant ni numéro du passager (ADR 0069, décision 3).
- * Aucune proposition n'est jamais adressée à un autre chauffeur que le sien.
+ * Aucune proposition n'est jamais adressée à un autre chauffeur que le sien, ni à une session de ce chauffeur dont la
+ * tablette n'est pas sur le véhicule de la proposition (règle « Tablette appelante » du contrat) : le message porte
+ * le véhicule destinataire ({@code RealtimeAudience#VEHICLE_HEADER}) et le contrôle d'accès STOMP le filtre au canal
+ * sortant.
  */
 @Component
 class DispatchRealtime {
@@ -40,17 +44,28 @@ class DispatchRealtime {
     /** {@code data} de {@code DISPATCH_OFFER_CLOSED} ; {@code status} est un statut final ({@code DispatchOfferStatus}). */
     record OfferClosedData(UUID offerId, UUID rideId, OfferStatus status) {}
 
-    /** Une proposition vient d'être créée pour le chauffeur : elle lui est poussée après validation. */
-    void offerMade(UUID driverId, DispatchOfferView offer) {
-        publisher.publishToUserAfterCommit(driverId.toString(), OFFERS_QUEUE, OFFER, new OfferData(offer));
+    /**
+     * Une proposition vient d'être créée pour le chauffeur : elle lui est poussée après validation, aux seules sessions
+     * dont la tablette est sur le véhicule de la proposition ({@code vehicleId}).
+     */
+    void offerMade(UUID driverId, UUID vehicleId, DispatchOfferView offer) {
+        publisher.publishToUserAfterCommit(
+                driverId.toString(), OFFERS_QUEUE, OFFER, new OfferData(offer), Objects.requireNonNull(vehicleId));
     }
 
-    /** La proposition n'attend plus de réponse : le chauffeur en est informé après validation. */
-    void offerClosed(UUID driverId, UUID offerId, UUID rideId, OfferStatus finalStatus) {
+    /**
+     * La proposition n'attend plus de réponse : le chauffeur en est informé après validation, aux seules sessions dont
+     * la tablette est sur le véhicule de la proposition ({@code vehicleId}).
+     */
+    void offerClosed(UUID driverId, UUID vehicleId, UUID offerId, UUID rideId, OfferStatus finalStatus) {
         if (finalStatus == OfferStatus.PENDING) {
             throw new IllegalArgumentException("Un statut final est attendu.");
         }
         publisher.publishToUserAfterCommit(
-                driverId.toString(), OFFERS_QUEUE, OFFER_CLOSED, new OfferClosedData(offerId, rideId, finalStatus));
+                driverId.toString(),
+                OFFERS_QUEUE,
+                OFFER_CLOSED,
+                new OfferClosedData(offerId, rideId, finalStatus),
+                Objects.requireNonNull(vehicleId));
     }
 }

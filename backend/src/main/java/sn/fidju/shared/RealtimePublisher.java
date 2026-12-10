@@ -94,18 +94,29 @@ public class RealtimePublisher {
      * sessions des autres utilisateurs ne reçoivent rien.
      */
     public void publishToUserAfterCommit(String userName, String destination, String type, Object data) {
+        publishToUserAfterCommit(userName, destination, type, data, null);
+    }
+
+    /**
+     * Comme {@link #publishToUserAfterCommit(String, String, String, Object)}, restreint aux sessions de l'utilisateur
+     * dont la tablette est associée au véhicule {@code vehicleId} : le message porte l'en-tête interne
+     * {@link RealtimeAudience#VEHICLE_HEADER}, que le contrôle d'accès STOMP lit au canal sortant (refus par défaut :
+     * une session sans véhicule connu ne reçoit rien). Sans {@code vehicleId} ({@code null}), aucune restriction.
+     */
+    public void publishToUserAfterCommit(
+            String userName, String destination, String type, Object data, UUID vehicleId) {
         Objects.requireNonNull(userName, "userName");
         Objects.requireNonNull(destination, "destination");
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(data, "data");
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            sendToUser(userName, destination, type, data);
+            sendToUser(userName, destination, type, data, vehicleId);
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                sendToUser(userName, destination, type, data);
+                sendToUser(userName, destination, type, data, vehicleId);
             }
         });
     }
@@ -178,11 +189,19 @@ public class RealtimePublisher {
         }
     }
 
-    private void sendToUser(String userName, String destination, String type, Object data) {
+    private void sendToUser(String userName, String destination, String type, Object data, UUID vehicleId) {
         RealtimeMessage message =
                 new RealtimeMessage(type, ids.newId(), clock.instant().truncatedTo(ChronoUnit.MILLIS), data);
         try {
-            messaging.convertAndSendToUser(userName, destination, message);
+            if (vehicleId == null) {
+                messaging.convertAndSendToUser(userName, destination, message);
+            } else {
+                // En-tête de message (non natif), comme pour la catégorie d'abonnés : jamais écrit dans la trame.
+                SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+                accessor.setHeader(RealtimeAudience.VEHICLE_HEADER, vehicleId.toString());
+                accessor.setLeaveMutable(true);
+                messaging.convertAndSendToUser(userName, destination, message, accessor.getMessageHeaders());
+            }
         } catch (RuntimeException e) {
             // Ni l'utilisateur ni la destination : ils identifient un chauffeur.
             LOG.warn("Message {} {} non publié à un utilisateur : {}.", type, message.messageId(),

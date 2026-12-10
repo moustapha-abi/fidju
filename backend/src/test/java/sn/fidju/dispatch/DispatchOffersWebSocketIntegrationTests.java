@@ -33,6 +33,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
@@ -186,10 +188,25 @@ class DispatchOffersWebSocketIntegrationTests {
         jdbc.update("INSERT INTO fidju.vehicle_positions (vehicle_id, source, recorded_at, received_at, point,"
                 + " on_duty, shift_id) VALUES (?, 'TABLET', now(), now(),"
                 + " ST_SetSRID(ST_MakePoint(0.2, ?), 4326)::geography, true, ?)", vehicle, lat, shift);
-        return new Driver(driver, tablet);
+        return new Driver(driver, tablet, vehicle);
     }
 
-    private record Driver(UUID id, UUID tablet) {
+    /**
+     * Seconde tablette du même chauffeur, associée à un autre véhicule (sans service ouvert) : le chauffeur y garde une
+     * session STOMP sans que la proposition (faite pour le véhicule de son service) soit pour cette tablette.
+     */
+    private Driver secondTabletOf(Driver driver, String plate) {
+        UUID vehicle = UUID.randomUUID();
+        UUID tablet = UUID.randomUUID();
+        vehicles.add(vehicle);
+        tablets.add(tablet);
+        jdbc.update("INSERT INTO fidju.vehicles (id, plate_number, model, seat_capacity, odometer_km, status,"
+                + " created_at) VALUES (?, ?, 'Bajaj', 3, 0, 'ACTIVE', now())", vehicle, plate);
+        TestTablets.insert(jdbc, tablet, vehicle);
+        return new Driver(driver.id(), tablet, vehicle);
+    }
+
+    private record Driver(UUID id, UUID tablet, UUID vehicle) {
 
         String bearer() {
             return TestTokens.driverOn(tablet).subject(id.toString()).bearer();
@@ -253,7 +270,41 @@ class DispatchOffersWebSocketIntegrationTests {
         }
 
         // Un autre chauffeur, abonné lui aussi, ne reçoit rien : un témoin qui lui est adressé arrive, rien avant.
-        awaitProbe(other.id(), otherInbox);
+        awaitProbe(other, otherInbox);
+        assertThat(otherInbox.types()).doesNotContain("DISPATCH_OFFER", "DISPATCH_OFFER_CLOSED");
+        assertThat(otherInbox.leaks).isEmpty();
+    }
+
+    // ---------------------------------------------------------------- tablette appelante (deux tablettes)
+
+    /**
+     * Règle « Tablette appelante » appliquée à STOMP : le même chauffeur garde une session sur une autre tablette (autre
+     * véhicule) ; seule la session de la tablette du véhicule de la proposition reçoit l'offre et sa fermeture, l'autre
+     * session ne reçoit rien (ni les positions de départ et d'arrivée, ni la fermeture).
+     */
+    @Test
+    void onlyTheSessionOfTheOfferedVehicleReceivesTheOfferAndItsClosing() throws Exception {
+        Driver onVehicle = driverAt(0.1005, "ZG-WS-9");
+        Driver onOtherVehicle = secondTabletOf(onVehicle, "ZG-WS-10");
+        Inbox rightInbox = subscribed(onVehicle);
+        Inbox otherInbox = subscribed(onOtherVehicle);
+        UUID ride = searchingRide();
+
+        rides.publishSearchStarted(ride);
+
+        JsonNode offer = rightInbox.next("DISPATCH_OFFER").path("data").path("offer");
+        assertThat(offer.path("rideId").asText()).isEqualTo(ride.toString());
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> publisher.publishEvent(
+                new RideStatusChanged(ride, 3L, 3L, RideOrigin.OPERATEUR, RideStatus.RECHERCHE, RideStatus.ANNULEE,
+                        null, null, null, null, null, Instant.now())));
+
+        JsonNode closed = rightInbox.next("DISPATCH_OFFER_CLOSED");
+        assertThat(closed.path("data").path("offerId").asText()).isEqualTo(offer.path("id").asText());
+        assertThat(closed.path("data").path("status").asText()).isEqualTo("WITHDRAWN");
+
+        // La même session de l'autre tablette n'a rien reçu : un témoin à son véhicule arrive, rien avant.
+        awaitProbe(onOtherVehicle, otherInbox);
         assertThat(otherInbox.types()).doesNotContain("DISPATCH_OFFER", "DISPATCH_OFFER_CLOSED");
         assertThat(otherInbox.leaks).isEmpty();
     }
@@ -347,12 +398,12 @@ class DispatchOffersWebSocketIntegrationTests {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
         transaction.executeWithoutResult(status -> {
-            realtime.offerClosed(driver.id(), offerId, ride, OfferStatus.EXPIRED);
+            realtime.offerClosed(driver.id(), driver.vehicle(), offerId, ride, OfferStatus.EXPIRED);
             status.setRollbackOnly();
         });
         // Contre-épreuve : la même publication dans une transaction validée est reçue.
         transaction.executeWithoutResult(
-                status -> realtime.offerClosed(driver.id(), offerId, ride, OfferStatus.WITHDRAWN));
+                status -> realtime.offerClosed(driver.id(), driver.vehicle(), offerId, ride, OfferStatus.WITHDRAWN));
 
         JsonNode closed = inbox.next("DISPATCH_OFFER_CLOSED");
         assertThat(closed.path("data").path("status").asText()).isEqualTo("WITHDRAWN");
@@ -401,14 +452,19 @@ class DispatchOffersWebSocketIntegrationTests {
         sessions.add(session);
         Inbox inbox = new Inbox();
         session.subscribe(QUEUE, inbox);
-        awaitProbe(driver.id(), inbox);
+        awaitProbe(driver, inbox);
         return inbox;
     }
 
     /** Publie un témoin adressé au chauffeur jusqu'à sa réception : l'abonnement est effectif. */
-    private void awaitProbe(UUID driver, Inbox inbox) {
+    private void awaitProbe(Driver driver, Inbox inbox) {
         await().atMost(WAIT).pollInterval(Duration.ofMillis(200)).until(() -> {
-            broker.convertAndSendToUser(driver.toString(), BROKER_QUEUE, Map.of("type", PROBE));
+            // Comme toute proposition, le témoin porte le véhicule destinataire (refus par défaut du canal sortant).
+            SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+            headers.setHeader(RealtimeAudience.VEHICLE_HEADER, driver.vehicle().toString());
+            headers.setLeaveMutable(true);
+            broker.convertAndSendToUser(
+                    driver.id().toString(), BROKER_QUEUE, Map.of("type", PROBE), headers.getMessageHeaders());
             return inbox.probeReceived(Duration.ofMillis(100));
         });
         inbox.clear();
@@ -458,7 +514,7 @@ class DispatchOffersWebSocketIntegrationTests {
 
         @Override
         public void handleFrame(StompHeaders headers, Object payload) {
-            if (headers.containsKey(RealtimeAudience.HEADER)) {
+            if (headers.containsKey(RealtimeAudience.HEADER) || headers.containsKey(RealtimeAudience.VEHICLE_HEADER)) {
                 leaks.add(String.valueOf(headers.getDestination()));
             }
             try {

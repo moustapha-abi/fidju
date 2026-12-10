@@ -327,6 +327,10 @@ final class StompAccessInterceptor implements ChannelInterceptor {
                 throw refusal(code(again.refusal()), again.reason(), headers, userId);
             }
         }
+        if (tablet != null) {
+            // Véhicule de la tablette appelante : seules les sessions de ce véhicule reçoivent ses propositions.
+            audiences.registerVehicle(accessor.getSessionId(), tablet.vehicleId());
+        }
         // Marque de la session authentifiée par CONNECT : seule source de l'appelant pour les trames suivantes.
         attributes.put(AUTHENTICATION_ATTRIBUTE, authentication);
         accessor.setUser(authentication);

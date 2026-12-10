@@ -168,7 +168,7 @@ class DispatchOfferResponsesTests {
         assertThat(offers.lockCalls).isEqualTo(1);
         // La course n'est pas proposée à un autre chauffeur.
         verifyNoInteractions(attribution);
-        verify(realtime).offerClosed(DRIVER, OFFER, RIDE, OfferStatus.ACCEPTED);
+        verify(realtime).offerClosed(DRIVER, VEHICLE, OFFER, RIDE, OfferStatus.ACCEPTED);
     }
 
     @Test
@@ -252,7 +252,7 @@ class DispatchOfferResponsesTests {
                         .isEqualTo(DispatchErrorCode.OFFER_ALREADY_ANSWERED));
 
         assertThat(stored().status).isEqualTo(OfferStatus.WITHDRAWN);
-        verify(realtime).offerClosed(DRIVER, OFFER, RIDE, OfferStatus.WITHDRAWN);
+        verify(realtime).offerClosed(DRIVER, VEHICLE, OFFER, RIDE, OfferStatus.WITHDRAWN);
     }
 
     @Test
@@ -280,7 +280,7 @@ class DispatchOfferResponsesTests {
         assertThat(stored().status).isEqualTo(OfferStatus.DECLINED);
         assertThat(stored().closedAt).isEqualTo(T0.plusSeconds(3));
         verify(attribution).proposeNextAfterDecline(RIDE);
-        verify(realtime).offerClosed(DRIVER, OFFER, RIDE, OfferStatus.DECLINED);
+        verify(realtime).offerClosed(DRIVER, VEHICLE, OFFER, RIDE, OfferStatus.DECLINED);
         // La course n'est ni attribuée ni modifiée par le refus lui-même.
         verifyNoInteractions(assignment);
         assertThat(view.id()).isEqualTo(OFFER);

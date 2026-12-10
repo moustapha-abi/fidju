@@ -104,8 +104,8 @@ interface DispatchOffers {
     }
 
     /** Proposition échue. */
-    record DueOffer(UUID id, UUID rideId, UUID driverId, int attempt) {}
+    record DueOffer(UUID id, UUID rideId, UUID driverId, UUID vehicleId, int attempt) {}
 
     /** Proposition retirée par {@link #withdrawPendingOfRide}. */
-    record WithdrawnOffer(UUID id, UUID driverId) {}
+    record WithdrawnOffer(UUID id, UUID driverId, UUID vehicleId) {}
 }
