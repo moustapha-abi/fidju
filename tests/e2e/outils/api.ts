@@ -439,6 +439,35 @@ export class ClientApi {
     return this.put<ParametresSuivi>('/api/v1/admin/tracking/settings', corps, cle);
   }
 
+  // --- Alertes (L1-TRK-02) ---
+
+  /** `listAlerts` : une page, filtrée par un type, un statut et un véhicule au plus (le client ne répète pas un paramètre). */
+  listerAlertes(
+    filtre: { type?: string; status?: string; vehicleId?: string } = {},
+  ): Promise<ReponseApi<{ items: Alerte[]; nextCursor: string | null }>> {
+    const requete: Record<string, string | number> = { limit: 100 };
+    for (const [nom, valeur] of Object.entries(filtre)) {
+      if (valeur !== undefined) {
+        requete[nom] = valeur;
+      }
+    }
+    return this.get('/api/v1/alerts', requete);
+  }
+
+  /** `getAlert` */
+  lireAlerte(alertId: string): Promise<ReponseApi<Alerte>> {
+    return this.get<Alerte>(`/api/v1/alerts/${alertId}`);
+  }
+
+  /** `acknowledgeAlert` : le corps est facultatif ; un commentaire de 1000 caractères au plus. */
+  accuserAlerte(alertId: string, commentaire?: string, cle?: string): Promise<ReponseApi<Alerte>> {
+    return this.post<Alerte>(
+      `/api/v1/alerts/${alertId}/acknowledge`,
+      commentaire === undefined ? undefined : { comment: commentaire },
+      cle,
+    );
+  }
+
   /** Parcourt une liste paginée par curseur (`items`, `nextCursor`). */
   async parcourirPages<T>(chemin: string, requete: Record<string, string | number> = {}): Promise<T[]> {
     const resultat: T[] = [];
@@ -617,6 +646,27 @@ export interface ParametresSuivi {
   offDutyMovementThresholdMeters: number;
   silentTabletThresholdSeconds: number;
   maxBatchSize: number;
+}
+
+/** Extrait du schéma `Alert` (champs lus par les scénarios de la tablette silencieuse). */
+export interface Alerte {
+  id: string;
+  type: string;
+  status: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+  vehicle?: { id: string; plateNumber?: string; fleetNumber?: string | null } | null;
+  driver?: { id: string; firstName?: string; lastName?: string | null } | null;
+  rideId?: string | null;
+  shiftId?: string | null;
+  position?: Point | null;
+  positionRecordedAt?: string | null;
+  raisedBy?: unknown;
+  /** Réservé aux alertes `SAFETY` : nul pour `TABLET_SILENT`. */
+  passenger?: unknown;
+  createdAt: string;
+  acknowledgedAt?: string | null;
+  acknowledgedBy?: { userId?: string | null; role: string } | null;
+  acknowledgementComment?: string | null;
+  resolvedAt?: string | null;
 }
 
 /** Extrait du schéma `VehicleLiveStatus`. */
