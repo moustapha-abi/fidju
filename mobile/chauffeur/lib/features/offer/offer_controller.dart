@@ -319,6 +319,7 @@ class OfferController extends Notifier<OfferState> {
     _reading = true;
     _resumeLive = null;
     bool fallBack = false;
+    bool reread = false;
     try {
       final DriverRide read = await gateway.loadRide(rideId);
       if (!_current(generation) || _resumeRideId != rideId) return;
@@ -380,10 +381,21 @@ class OfferController extends Notifier<OfferState> {
     } finally {
       if (_current(generation)) {
         _reading = false;
+        reread = _rereadPending;
         _rereadPending = false;
       }
     }
-    if (fallBack && _current(generation) && _readApplies) await _load();
+    if (fallBack && _current(generation) && _readApplies) {
+      await _load();
+    } else if (reread &&
+        _current(generation) &&
+        _readApplies &&
+        !_loadHalted &&
+        !_loadWaiting) {
+      // Un rattrapage demandé pendant cette lecture (retour de CONNECTED) ne se perd pas :
+      // même consommation et mêmes gardes que `_load()`.
+      unawaited(_load());
+    }
   }
 
   /// La reprise est réglée (course ouverte ou rien à reprendre) : elle ne se rejoue pas.

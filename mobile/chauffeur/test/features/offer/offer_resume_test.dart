@@ -26,6 +26,24 @@ class _Resume extends OfferResumeRideId {
   String? build() => rideId;
 }
 
+/// Première lecture : attend [gate] puis échoue avec [firstError] ; les suivantes réussissent.
+class _FailsOnceGateway extends rd.FakeRideGateway {
+  _FailsOnceGateway({required super.ride, required this.gate, required this.firstError});
+
+  final Completer<void> gate;
+  final Object firstError;
+
+  @override
+  Future<DriverRide> loadRide(String rideId) async {
+    loaded.add(rideId);
+    if (loaded.length == 1) {
+      await gate.future;
+      throw firstError;
+    }
+    return ride;
+  }
+}
+
 void main() {
   late rd.FakeRideGateway rides;
 
@@ -237,6 +255,54 @@ void main() {
 
       expect(env.container.read(offerControllerProvider).phase, OfferPhase.accepted);
     });
+
+    for (final (Object error, bool rereads, String label) in <(Object, bool, String)>[
+      (const NetworkUnavailable(NetworkFailure.unreachable), true, 'hors réseau'),
+      (const ApiProblem(status: 403, code: 'FORBIDDEN'), false, '403'),
+      (const ApiProblem(status: 401, code: 'UNAUTHORIZED'), false, '401'),
+    ]) {
+      test(
+        'rattrapage demandé pendant la lecture de reprise puis échec ($label) : '
+        '${rereads ? 'la lecture différée part et la course est reprise' : 'aucune relecture ne part'}',
+        () async {
+          final Completer<void> gate = Completer<void>();
+          final _FailsOnceGateway gateway = _FailsOnceGateway(
+            ride: rd.demoRide(id: demoRideId, status: RideStatus.onSite, revision: 4),
+            gate: gate,
+            firstError: error,
+          );
+          rides = gateway;
+          final OfferEnv env = envFor();
+          await env.start();
+          env.controller.markResumeReady();
+
+          final Future<void> reading = env.controller.catchUp();
+          await pumpEventQueue();
+          expect(rides.loaded, <String>[demoRideId]);
+
+          // Retour de CONNECTED pendant la lecture : le rattrapage est seulement différé.
+          await env.controller.catchUp();
+          expect(rides.loaded, <String>[demoRideId]);
+
+          // La lecture échoue ; le réseau est revenu : la lecture différée part.
+          gate.complete();
+          await reading;
+          await pumpEventQueue();
+
+          if (rereads) {
+            expect(rides.loaded, <String>[demoRideId, demoRideId]);
+            final OfferState state = env.container.read(offerControllerProvider);
+            expect(state.phase, OfferPhase.accepted);
+            expect(state.rideId, demoRideId);
+            expect(env.controller.resumePending, isFalse);
+          } else {
+            expect(rides.loaded, <String>[demoRideId]);
+            expect(env.container.read(offerControllerProvider).phase, OfferPhase.loadFailed);
+            expect(env.controller.resumePending, isTrue);
+          }
+        },
+      );
+    }
 
     test('réponse illisible : reprise gardée, rien n\'est affirmé', () async {
       rides.loadError = const UnexpectedRideResponse();
