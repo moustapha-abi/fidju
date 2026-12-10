@@ -142,8 +142,25 @@ class ShiftWavePaymentPendingApiIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT status FROM fidju.shifts WHERE id = ?", String.class, shift))
                 .isEqualTo("OPEN");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.cash_handovers", Integer.class)).isZero();
-        // Journal : l'identifiant de la course, rien d'autre sur elle.
-        assertThat(output.getAll()).contains(ride.toString());
+        // Aucun relevé de fin de service n'est écrit.
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.odometer_readings WHERE shift_id = ? AND source = 'SHIFT_END'",
+                        Integer.class,
+                        shift))
+                .isZero();
+        // Journal : l'identifiant de la course, ni montant ni échéance.
+        String line = output.getAll()
+                .lines()
+                .filter(l -> l.contains("refusée (WAVE_PAYMENT_PENDING)"))
+                .map(l -> l.substring(l.indexOf("Fermeture du service")))
+                .findFirst()
+                .orElseThrow();
+        assertThat(line).contains(ride.toString());
+        // Les identifiants retirés (ils peuvent contenir « 500 » par hasard), il ne reste ni montant ni échéance.
+        String withoutIds = line.replace(ride.toString(), "").replace(shift.toString(), "");
+        assertThat(withoutIds)
+                .doesNotContain("500").doesNotContain(deadline.toString())
+                .doesNotContain("amountDue");
     }
 
     @Test
@@ -213,6 +230,42 @@ class ShiftWavePaymentPendingApiIntegrationTests {
         close(UUID.randomUUID())
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.pendingWaveRides[0].rideId").value(ride.toString()));
+    }
+
+    /** ADR 0061 : un paiement Wave confirmé juste avant la fermeture (course {@code PAYEE}) ne la bloque pas. */
+    @Test
+    void aWavePaymentConfirmedJustBeforeTheClosureDoesNotBlockIt() throws Exception {
+        UUID ride = insertWaveRide(inFiveMinutes());
+        UUID payment = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO fidju.payments (id, ride_id, shift_id, method, status, revision, amount_xof,"
+                        + " announced_price_xof, amount_due_xof, created_at, completed_at)"
+                        + " VALUES (?, ?, ?, 'WAVE', 'SUCCEEDED', 1, 500, 500, 500, now(), now())",
+                payment,
+                ride,
+                shift);
+        jdbc.update(
+                "UPDATE fidju.rides SET status = 'PAYEE', version = 2, revision = 2, final_price_xof = 500,"
+                        + " paid_at = now(), payment_status = 'SUCCEEDED', last_payment_id = ? WHERE id = ?",
+                payment,
+                ride);
+
+        close(UUID.randomUUID()).andExpect(status().isOk());
+    }
+
+    /** Contrat 3.21.0 : la déclaration par le QR fixe du marchand lève le refus. */
+    @Test
+    void aWaveQrDeclarationLiftsTheRefusal() throws Exception {
+        UUID ride = insertWaveRide(inFiveMinutes());
+        close(UUID.randomUUID()).andExpect(status().isConflict());
+
+        as(post("/api/v1/rides/" + ride + "/payments/wave-qr")
+                        .header(KEY, UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amountXof\":500,\"occurredAt\":\"" + Instant.now() + "\"}"))
+                .andExpect(status().isCreated());
+
+        close(UUID.randomUUID()).andExpect(status().isOk());
     }
 
     @Test
