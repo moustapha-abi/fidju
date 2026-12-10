@@ -106,6 +106,43 @@ void main() {
     await pumpEventQueue();
   });
 
+  group('course à reprendre du chauffeur précédent (L1-RID-04)', () {
+    for (final (String label, Future<void> Function(ServiceScopeListener) end) in
+        <(String, Future<void> Function(ServiceScopeListener))>[
+          ('changement de compte', (ServiceScopeListener l) => l.onUserChanged()),
+          ('session expirée', (ServiceScopeListener l) => l.onSessionExpired()),
+        ]) {
+      test('$label : l’identifiant est vidé, le contrôleur reconstruit ne relit pas sa course', () async {
+        final ride.FakeRideGateway rides = ride.FakeRideGateway();
+        final ProviderContainer c = serviceContainer(
+          FakeShiftGateway(),
+          offers: offer.FakeOfferGateway()..current = null,
+          extra: <Override>[
+            rideGatewayProvider.overrideWithValue(rides),
+            offerClockProvider.overrideWithValue(() => offer.demoNow),
+            offerTimerFactoryProvider.overrideWithValue(
+              (Duration period, void Function(Timer timer) callback) => offer.FakeTimer(),
+            ),
+          ],
+        );
+        c.read(offerResumeRideIdProvider.notifier).set(ride.demoRideId);
+        c.read(offerControllerProvider);
+        await pumpEventQueue();
+        expect(c.read(offerControllerProvider.notifier).resumePending, isTrue);
+
+        await end(c.read(listenerProvider));
+
+        expect(c.read(offerResumeRideIdProvider), isNull);
+        final OfferController rebuilt = c.read(offerControllerProvider.notifier);
+        expect(rebuilt.resumePending, isFalse);
+        rebuilt.markResumeReady();
+        await rebuilt.catchUp();
+        await pumpEventQueue();
+        expect(rides.loaded, isEmpty);
+      });
+    }
+  });
+
   test('la fin de session ne vide pas le récapitulatif du service fermé', () async {
     final ProviderContainer c = await withOpenShiftAndClosing();
     await c.read(closedRecapProvider.notifier).begin(ClosedRecap(summary: demoSummary()));

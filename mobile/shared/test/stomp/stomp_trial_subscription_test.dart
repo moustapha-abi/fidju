@@ -61,6 +61,30 @@ void main() {
     );
   });
 
+  test('après l\'abandon de l\'abonnement à l\'essai, les FORBIDDEN suivants suivent le traitement ordinaire : arrêt au plafond', () async {
+    final StompHarness h = StompHarness();
+    h.client.subscribe(offersQueue, (StompMessage m) {});
+    h.client.subscribe(statusTopic, (StompMessage m) {}, onRefused: () {});
+    await h.connect();
+    for (int i = 0; i < 3; i++) {
+      await h.serverError('FORBIDDEN');
+      await reconnect(h);
+    }
+    expect(h.client.status, StompStatus.connected);
+
+    // Plus d'abonnement à l'essai : trois refus consécutifs arrêtent la session.
+    await h.serverError('FORBIDDEN');
+    expect(h.client.status, StompStatus.waiting);
+    await reconnect(h);
+    await h.serverError('FORBIDDEN');
+    expect(h.client.status, StompStatus.waiting);
+    await reconnect(h);
+    await h.serverError('FORBIDDEN');
+
+    expect(h.client.status, StompStatus.stopped);
+    expect(h.client.stopReason, StompStopReason.refused);
+  });
+
   test('un message reçu sur l\'abonnement remet son compte de refus à zéro', () async {
     final StompHarness h = StompHarness();
     int refused = 0;
