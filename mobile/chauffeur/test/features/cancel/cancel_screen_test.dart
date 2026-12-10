@@ -381,11 +381,19 @@ void main() {
 
       expectVisibleWithoutScrolling(tester, button(fr.cancelConfirm), minHeight: 72);
       expectVisibleWithoutScrolling(tester, button(fr.cancelBack), minHeight: 64);
-      await tester.ensureVisible(find.text(fr.cancelOfflineReason));
+      // À 200 %, la raison est plus haute que la zone visible du corps : elle se
+      // lit en défilant. Son début s'affiche sous le bandeau, sa fin au-dessus
+      // des boutons fixés.
+      final Finder reasonText = find.text(fr.cancelOfflineReason);
+      await Scrollable.ensureVisible(tester.element(reasonText));
       await tester.pumpAndSettle();
-      final Rect reason = tester.getRect(find.text(fr.cancelOfflineReason));
-      expect(reason.top, greaterThanOrEqualTo(0));
-      expect(reason.bottom, lessThanOrEqualTo(tester.getRect(button(fr.cancelConfirm)).top));
+      expect(tester.getRect(reasonText).top, greaterThanOrEqualTo(0));
+      await Scrollable.ensureVisible(tester.element(reasonText), alignment: 1.0);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(reasonText).bottom,
+        lessThanOrEqualTo(tester.getRect(button(fr.cancelConfirm)).top),
+      );
       expect(tester.takeException(), isNull);
     });
 
