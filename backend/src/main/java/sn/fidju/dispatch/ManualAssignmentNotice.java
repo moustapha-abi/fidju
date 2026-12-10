@@ -33,9 +33,13 @@ import sn.fidju.ride.RideStatusChanged;
  * message n'est envoyé que si la course est encore {@code ACCEPTEE} pour ce chauffeur sur ce véhicule à la lecture
  * (sinon elle a déjà changé : annulée, ou plus avancée) ; {@code data.revision} est celle de la vue lue.
  *
- * <p>Un échec de lecture ou de préparation est journalisé (identifiants et classe de l'erreur) et n'a aucune autre
- * conséquence : le message n'est pas rejoué, et aucune route du contrat ne sert aujourd'hui la course en cours du
- * chauffeur. Journaux : identifiants seulement.
+ * <p>Un échec de lecture ou de préparation, attrapé ici, est journalisé (identifiants et classe de l'erreur) sans autre
+ * conséquence et n'est pas rejoué (la livraison se termine) ; aucune route du contrat ne sert aujourd'hui la course en
+ * cours du chauffeur. Seul un arrêt du cœur entre la validation et la fin de l'écouteur laisse la livraison au registre
+ * de publications de Spring Modulith : elle est alors reprise au démarrage et périodiquement pendant une heure
+ * ({@code EventPublicationResubmission}, {@code fidju.events.retry-for}), et le message n'est envoyé que si la course
+ * est encore {@code ACCEPTEE} pour ce chauffeur et ce véhicule ; il peut alors arriver deux fois, le client écarte le
+ * doublon par la révision ({@code websocket.md}, section 2). Journaux : identifiants seulement.
  */
 @Component
 class ManualAssignmentNotice {

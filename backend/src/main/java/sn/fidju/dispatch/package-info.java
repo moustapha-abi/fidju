@@ -62,7 +62,7 @@
  * <p>L1-DSP-02, message {@code RIDE_ASSIGNED} : course attribuée à la main par l'opérateur
  * ({@code assignRideManually}, transition {@code DISPATCH_OPERATEUR} → {@code ACCEPTEE} d'un opérateur). Même file, même
  * filtrage par véhicule que les propositions. {@code ManualAssignmentNotice} écoute {@link sn.fidju.ride.RideStatusChanged}
- * après la validation de la transaction d'attribution (qu'il ne peut donc pas annuler : un échec est journalisé et sans effet), et lit la vue du chauffeur, dans une nouvelle transaction en lecture seule, par
+ * après la validation de la transaction d'attribution (qu'il ne peut donc pas annuler : un échec attrapé est journalisé et sans effet, sans reprise ; seul un arrêt du cœur avant la fin de l'écouteur le fait reprendre par le registre de publications, pendant une heure, l'envoi exigeant que la course soit encore {@code ACCEPTEE}), et lit la vue du chauffeur, dans une nouvelle transaction en lecture seule, par
  * {@link sn.fidju.ride.RideQueries#findForDriver} (sans {@code passenger.id}, ADR 0069) : {@code data} porte
  * {@code rideId}, {@code revision} (celle de cette vue), {@code assignedBy} ({@code userId}, {@code role}) et {@code ride}.
  * Envoyé après validation de la transaction, au seul chauffeur attribué et aux sessions de la tablette du véhicule ;
