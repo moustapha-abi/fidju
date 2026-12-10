@@ -173,51 +173,6 @@ if [ "$app" = passager ]; then
       'tools:node="remove" />'
   fi
 
-  # Sauvegardes (ADR 0068, décision 4 ; ADR 0014, point 7) : rien de l'app passager n'a
-  # vocation à être sauvegardé ni transféré (cache de la carte, repères, jetons du
-  # stockage sécurisé). Android : allowBackup coupé, plus les règles d'extraction pour
-  # cloud-backup et device-transfer (Android 12 et plus) et fullBackupContent (Android 8 à 11).
-  if ! grep -q 'android:dataExtractionRules' "$manifeste"; then
-    # ${1} est le groupe capturé par perl, pas une variable du shell.
-    # shellcheck disable=SC2016
-    remplacer "$manifeste" \
-      '(android:networkSecurityConfig="\@xml/network_security_config")>' \
-      '${1}\n        android:allowBackup="false"\n        android:dataExtractionRules="\@xml/data_extraction_rules"\n        android:fullBackupContent="\@xml/backup_rules">' \
-      'android:fullBackupContent="\@xml/backup_rules">'
-  fi
-  cat > "$dir/android/app/src/main/res/xml/data_extraction_rules.xml" <<'XML'
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 et plus : aucune donnée de l'app n'est sauvegardée dans le cloud ni
-     copiée d'un appareil à l'autre (cache de la carte, repères, stockage sécurisé). -->
-<data-extraction-rules>
-    <cloud-backup>
-        <exclude domain="root" path="." />
-        <exclude domain="file" path="." />
-        <exclude domain="database" path="." />
-        <exclude domain="sharedpref" path="." />
-        <exclude domain="external" path="." />
-    </cloud-backup>
-    <device-transfer>
-        <exclude domain="root" path="." />
-        <exclude domain="file" path="." />
-        <exclude domain="database" path="." />
-        <exclude domain="sharedpref" path="." />
-        <exclude domain="external" path="." />
-    </device-transfer>
-</data-extraction-rules>
-XML
-  cat > "$dir/android/app/src/main/res/xml/backup_rules.xml" <<'XML'
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Android 8 à 11 : aucune donnée de l'app n'est sauvegardée. -->
-<full-backup-content>
-    <exclude domain="root" path="." />
-    <exclude domain="file" path="." />
-    <exclude domain="database" path="." />
-    <exclude domain="sharedpref" path="." />
-    <exclude domain="external" path="." />
-</full-backup-content>
-XML
-
   # iOS : le moteur de la carte garde son cache (maplibre_native.db) dans le dossier
   # Application Support de l'app (getApplicationSupportDirectory de path_provider) ; comme
   # l'emplacement exact ne peut pas être confirmé sans exécution, tout le dossier est exclu
@@ -247,6 +202,55 @@ XML
       '<key>NSLocationWhenInUseUsageDescription</key>\n\t<string>FIDJU utilise votre position'
   fi
 fi
+
+# Sauvegardes Android, les deux apps (ADR 0068, décision 4 ; ADR 0014, point 7 ; L1-MOB-00f) :
+# rien n'a vocation à être sauvegardé ni transféré. Passager : cache de la carte, repères, jetons
+# du stockage sécurisé. Chauffeur : bases locales (file des actions, positions) dans le dossier
+# fidju_db du dossier de fichiers de l'app, et préférences du stockage sécurisé (la clé de la base
+# reste dans le Keystore et ne peut pas être restaurée ailleurs). allowBackup coupé, plus les
+# règles d'extraction pour cloud-backup et device-transfer (Android 12 et plus) et
+# fullBackupContent (Android 8 à 11). Les règles visent le dossier de la base (domaines file et
+# database) ; contrôle : mobile/chauffeur/test/data/local/backup_rules_test.dart.
+if ! grep -q 'android:dataExtractionRules' "$manifeste"; then
+  # ${1} est le groupe capturé par perl, pas une variable du shell.
+  # shellcheck disable=SC2016
+  remplacer "$manifeste" \
+    '(android:networkSecurityConfig="\@xml/network_security_config")>' \
+    '${1}\n        android:allowBackup="false"\n        android:dataExtractionRules="\@xml/data_extraction_rules"\n        android:fullBackupContent="\@xml/backup_rules">' \
+    'android:fullBackupContent="\@xml/backup_rules">'
+fi
+cat > "$dir/android/app/src/main/res/xml/data_extraction_rules.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 et plus : aucune donnée de l'app n'est sauvegardée dans le cloud ni
+     copiée d'un appareil à l'autre (cache de la carte, repères, stockage sécurisé). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </device-transfer>
+</data-extraction-rules>
+XML
+cat > "$dir/android/app/src/main/res/xml/backup_rules.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8 à 11 : aucune donnée de l'app n'est sauvegardée. -->
+<full-backup-content>
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+</full-backup-content>
+XML
 
 # App chauffeur : orientation portrait imposée dans le manifeste (ADR 0056) et
 # MainActivity qui pose FLAG_SECURE à la demande de l'app, exclut l'activité de la
