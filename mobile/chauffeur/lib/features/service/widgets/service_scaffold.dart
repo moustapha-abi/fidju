@@ -178,6 +178,7 @@ class ServiceScaffold extends StatelessWidget {
 /// 24 dp et chevron, visibles seulement tant qu'il reste du contenu sous le bord.
 class HintedScroll extends StatefulWidget {
   const HintedScroll({
+    super.key,
     required this.hint,
     required this.background,
     required this.padding,
