@@ -114,6 +114,8 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
       return RideScreen(
         rideId: rideId,
         onAvailable: () => unawaited(_controller.acknowledge()),
+        // Annulation enregistrée par le cœur : Disponible, avec son message.
+        onCancelled: _controller.rideCancelled,
       );
     }
     if (state.isOffering || state.phase == OfferPhase.accepted) return const OfferScreen();

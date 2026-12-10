@@ -43,15 +43,18 @@ void main() {
       expect(find.text(fr.rideOfflineBanner), findsNothing);
     });
 
-    testWidgets('« Je suis arrivé » est le seul geste, visible sans défiler, à 72 dp', (tester) async {
+    testWidgets('« Je suis arrivé » est le geste principal, visible sans défiler, à 72 dp', (tester) async {
       await pumpRide(tester, FakeRideGateway());
 
       expect(button(fr.rideArrive), findsOneWidget);
       expectVisibleWithoutScrolling(tester, button(fr.rideArrive));
-      // Hors périmètre de cette partie : ni appel du passager, ni annulation.
-      expect(find.byType(RideButton), findsOneWidget);
+      // « Annuler la course » est le seul autre geste (L1-RID-04), secondaire, 64 dp, visible
+      // sans défiler. Hors périmètre de cette partie : l'appel du passager.
+      expect(find.byType(RideButton), findsNWidgets(2));
+      expect(button(fr.cancelRideButton), findsOneWidget);
+      expectVisibleWithoutScrolling(tester, button(fr.cancelRideButton), minHeight: 64);
       expect(find.textContaining('Appeler'), findsNothing);
-      expect(find.textContaining('Annuler'), findsNothing);
+      expect(find.textContaining('Passager absent'), findsNothing);
     });
 
     testWidgets('texte à 130 % : le bouton principal reste visible sans défiler', (tester) async {
@@ -220,8 +223,11 @@ void main() {
       expect(find.text(fr.rideOnSiteHint), findsOneWidget);
       expect(button(fr.rideStart), findsOneWidget);
       expectVisibleWithoutScrolling(tester, button(fr.rideStart));
-      expect(find.byType(RideButton), findsOneWidget);
-      expect(find.textContaining('Passager absent'), findsNothing);
+      // « Passager absent : annuler » est le seul autre geste (L1-RID-04), secondaire, 64 dp.
+      expect(find.byType(RideButton), findsNWidgets(2));
+      expect(button(fr.cancelAbsentButton), findsOneWidget);
+      expectVisibleWithoutScrolling(tester, button(fr.cancelAbsentButton), minHeight: 64);
+      expect(find.text(fr.cancelRideButton), findsNothing);
     });
 
     testWidgets('texte à 130 % : le bouton principal reste visible sans défiler', (tester) async {

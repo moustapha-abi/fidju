@@ -75,6 +75,7 @@ class OfferScreen extends ConsumerWidget {
       case OfferPhase.declined:
       case OfferPhase.expired:
       case OfferPhase.unavailable:
+      case OfferPhase.rideCancelled:
         return const SizedBox.shrink();
       case OfferPhase.offered:
       case OfferPhase.sending:

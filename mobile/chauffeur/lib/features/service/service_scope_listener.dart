@@ -2,6 +2,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../alert/alert_controller.dart';
+import '../cancel/cancel_controller.dart';
 import '../hailed/hailed_controller.dart';
 import '../offer/offer_controller.dart';
 import '../payment/cash_controller.dart';
@@ -17,7 +18,7 @@ import 'service_controller.dart';
 /// session prend fin ou change de compte : le chauffeur suivant ne retrouve rien
 /// de celui d'avant (réserve R2 de l'avis de conformité de la PR #392).
 ///
-/// Même vidage pour l'encaissement en espèces, le paiement Wave QR et l'alerte (course,
+/// Même vidage pour l'annulation (motif saisi, clé d'idempotence), l'encaissement en espèces, le paiement Wave QR et l'alerte (course,
 /// montants, clés d'idempotence gardés en mémoire) et pour la vue « En attente d'envoi »
 /// (`queueControllerProvider`). Ce dernier ne vide que l'état en mémoire de l'écran : la
 /// file locale persistée sur le téléphone n'est ni supprimée ni modifiée (ADR 0014), et
@@ -47,6 +48,8 @@ class ServiceScopeListener implements UserScopeListener {
       ..invalidate(cashControllerProvider)
       ..invalidate(waveQrControllerProvider)
       ..invalidate(alertControllerProvider)
+      // Annulation : motif saisi (donnée personnelle possible) et clé d'idempotence, en mémoire.
+      ..invalidate(cancelControllerProvider)
       // Vue de la file : état en mémoire seulement, la file persistée reste intacte.
       ..invalidate(queueControllerProvider);
     // `invalidate` ne reconstruit le contrôleur qu'à la lecture suivante : une réponse
@@ -58,6 +61,7 @@ class ServiceScopeListener implements UserScopeListener {
     if (_ref.exists(cashControllerProvider)) _ref.read(cashControllerProvider);
     if (_ref.exists(waveQrControllerProvider)) _ref.read(waveQrControllerProvider);
     if (_ref.exists(alertControllerProvider)) _ref.read(alertControllerProvider);
+    if (_ref.exists(cancelControllerProvider)) _ref.read(cancelControllerProvider);
     if (_ref.exists(queueControllerProvider)) _ref.read(queueControllerProvider);
   }
 }
