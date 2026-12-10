@@ -369,12 +369,36 @@ void main() {
       });
     }
 
-    testWidgets('texte à 200 % : rien ne déborde, les boutons restent présents (défilement)', (tester) async {
+    testWidgets('texte à 200 % sans réseau : boutons visibles sans défiler, raison entière après défilement du corps', (tester) async {
       final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
       await pumpCancel(tester, gateway, network: network, textScale: 2.0);
+      await type(tester, demoReason);
 
-      expect(button(fr.cancelConfirm), findsOneWidget);
-      expect(button(fr.cancelBack), findsOneWidget);
+      expectVisibleWithoutScrolling(tester, button(fr.cancelConfirm), minHeight: 72);
+      expectVisibleWithoutScrolling(tester, button(fr.cancelBack), minHeight: 64);
+      await tester.ensureVisible(find.text(fr.cancelOfflineReason));
+      await tester.pumpAndSettle();
+      final Rect reason = tester.getRect(find.text(fr.cancelOfflineReason));
+      expect(reason.top, greaterThanOrEqualTo(0));
+      expect(reason.bottom, lessThanOrEqualTo(tester.getRect(button(fr.cancelConfirm)).top));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('texte à 200 % : un message d\'échec défile avec le corps, boutons visibles', (tester) async {
+      gateway.results.add(const CancelRetry(offline: false, failure: CancelFailure.serverBusy));
+      await pumpCancel(tester, gateway, textScale: 2.0);
+      await type(tester, demoReason);
+
+      await tester.tap(button(fr.cancelConfirm));
+      await tester.pumpAndSettle();
+
+      expectVisibleWithoutScrolling(tester, button(fr.cancelConfirm), minHeight: 72);
+      expectVisibleWithoutScrolling(tester, button(fr.cancelBack), minHeight: 64);
+      await tester.ensureVisible(find.text(fr.cancelFailureBusy));
+      await tester.pumpAndSettle();
+      final Rect failure = tester.getRect(find.text(fr.cancelFailureBusy));
+      expect(failure.top, greaterThanOrEqualTo(0));
+      expect(failure.bottom, lessThanOrEqualTo(tester.getRect(button(fr.cancelConfirm)).top));
       expect(tester.takeException(), isNull);
     });
   });

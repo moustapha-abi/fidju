@@ -117,7 +117,7 @@ void main() {
   testWidgets('capture annuler motif saisi texte a 200 % defile', (tester) async {
     await cf.pumpCancel(tester, cf.FakeCancelGateway(), boundaryKey: boundary, textScale: 2.0);
     await writeReason(tester);
-    await tester.ensureVisible(find.byType(TextField));
+    await tester.ensureVisible(find.text(fr.cancelReady));
     await tester.pumpAndSettle();
     await shoot(tester, '11-annuler-motif-saisi-texte-200-defile');
   }, skip: !capture);
@@ -132,7 +132,7 @@ void main() {
       textScale: 2.0,
     );
     await writeReason(tester);
-    await tester.ensureVisible(find.byType(TextField));
+    await tester.ensureVisible(find.text(fr.cancelOfflineReason));
     await tester.pumpAndSettle();
     await shoot(tester, '12-annuler-sans-reseau-texte-200-defile');
   }, skip: !capture);

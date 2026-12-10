@@ -118,6 +118,22 @@ class _CancelScreenState extends ConsumerState<CancelScreen> {
     final TextTheme theme = FidjuTypography.of(context);
     final bool sending = state.phase == CancelPhase.sending;
     final _Reason reason = _reasonLine(l10n, state);
+    // Texte très agrandi : la raison (ou l'échec) défile avec le corps, sous le compteur, et
+    // seuls les boutons restent fixés ; sinon elle est fixée au-dessus des boutons.
+    final bool largeText = MediaQuery.textScalerOf(context).scale(14) / 14 > 1.3;
+    final Widget reasonBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _ReasonLine(icon: reason.icon, text: reason.text),
+        if (reason.traceId != null) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.xs),
+          Text(
+            l10n.rideTrace(reason.traceId!),
+            style: theme.bodySmall!.copyWith(color: FidjuColors.gray200),
+          ),
+        ],
+      ],
+    );
     return RideScaffold(
       banner: state.blockedByNetwork ? RideOfflineStrip(message: l10n.cancelOfflineBanner) : null,
       body: Column(
@@ -214,24 +230,16 @@ class _CancelScreenState extends ConsumerState<CancelScreen> {
               style: theme.bodySmall!.copyWith(color: FidjuColors.gray200),
             ),
           ),
+          if (largeText) ...<Widget>[
+            const SizedBox(height: FidjuSpacing.md),
+            reasonBlock,
+          ],
         ],
       ),
       actions: <Widget>[
-        // La raison est fixée au-dessus des boutons, jamais sous eux ni derrière le défilement
-        // du corps : elle se lit en entier, y compris sans réseau.
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            _ReasonLine(icon: reason.icon, text: reason.text),
-            if (reason.traceId != null) ...<Widget>[
-              const SizedBox(height: FidjuSpacing.xs),
-              Text(
-                l10n.rideTrace(reason.traceId!),
-                style: theme.bodySmall!.copyWith(color: FidjuColors.gray200),
-              ),
-            ],
-          ],
-        ),
+        // À 130 % et moins, la raison est fixée au-dessus des boutons, jamais sous eux ni
+        // derrière le défilement du corps : elle se lit en entier, y compris sans réseau.
+        if (!largeText) reasonBlock,
         // Jaune, jamais rouge : le rouge est réservé à l'alerte (charte).
         RideButton(
           label: sending ? l10n.cancelConfirmSending : l10n.cancelConfirm,

@@ -205,6 +205,7 @@ void main() {
 
       expect(state().phase, CancelPhase.editing);
       expect(state().failure, CancelFailure.unexpected);
+      expect(state().reasonLocked, isTrue);
       gateway.error = null;
       await controller().confirm();
       expect(gateway.calls, hasLength(2));

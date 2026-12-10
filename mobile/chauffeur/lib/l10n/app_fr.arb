@@ -1943,7 +1943,7 @@
   },
   "cancelFailureBusy": "L’annulation n’est pas confirmée. Touchez de nouveau « Confirmer l’annulation » pour la renvoyer.",
   "@cancelFailureBusy": {
-    "description": "Panne passagère du cœur (5xx, 429) : même clé d’idempotence au renvoi. Texte à relire par le design (absent du prototype)."
+    "description": "Issue incertaine (panne passagère du cœur 5xx, 429, ou délai dépassé sans réponse) : même clé d’idempotence au renvoi. Texte à relire par le design (absent du prototype)."
   },
   "cancelFailureInProgress": "L’annulation est en cours de traitement. Touchez de nouveau « Confirmer l’annulation » dans un instant.",
   "@cancelFailureInProgress": {
