@@ -301,6 +301,23 @@ jq -S '.attributes' "$WORK/api.json" > "$WORK/attributs-backend-apres.json"
 # ---------------------------------------------------------------------------------------------
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 
+# Signatures (dernier segment) de CHAQUE ticket présenté et de CHAQUE jeton reçu, une par ligne, dans le dossier
+# temporaire 0700 : jamais en argument de commande, jamais affichées. Le contrôle du journal (point 6) les cherche toutes.
+SIGNATURES="$WORK/signatures.txt"
+: > "$SIGNATURES"
+chmod 0600 "$SIGNATURES"
+garder_signature() { # JWT : n'écrit rien si la signature est vide
+  local sig="${1##*.}"
+  if [ -n "$sig" ] && [ "$sig" != "$1" ]; then printf '%s\n' "$sig" >> "$SIGNATURES"; fi
+}
+garder_jetons() { # fichier JSON de réponse : access_token, refresh_token, id_token s'ils existent
+  local champ jeton
+  for champ in access_token refresh_token id_token; do
+    jeton="$(jq -r --arg c "$champ" '.[$c] // "" | strings' "$1" 2>/dev/null || true)"
+    if [ -n "$jeton" ]; then garder_signature "$jeton"; fi
+  done
+}
+
 # ticket FICHIER [clé=valeur ...] : sub, aud, iat, exp, jti, iss, kid, cle, alg.
 #   aud : texte, « absent » ou « a,b » (deux audiences) ; iat/exp : décalage en secondes (+60, -120),
 #   « zero » (valeur 0) ou « absent » ; sub/jti/iss/kid : « absent » retire la revendication.
@@ -340,6 +357,12 @@ ticket() {
     signature="$(printf '%s' "$entree" | openssl dgst -sha256 -sign "$cle" | b64url)"
   fi
   printf '%s.%s' "$entree" "$signature" > "$sortie"
+  if [ -n "$signature" ]; then
+    garder_signature "$entree.$signature"
+  else
+    # Ticket non signé : sans signature à chercher, on garde sa charge utile (segment central).
+    printf '%s\n' "${entree#*.}" >> "$SIGNATURES"
+  fi
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -377,6 +400,7 @@ jouer() {
     --data-urlencode "grant_type=$GRANT_JWT" --data-urlencode "assertion@$fichier" --data-urlencode "client_id=$client")
   if [ "$secret" != "-" ]; then args+=(--data-urlencode "client_secret@$secret"); fi
   CODE="$(curl "${args[@]}" 2>/dev/null)" || CODE=000
+  garder_jetons "$WORK/reponse.json"
   ERR="$(jq -r '.error // ""' "$WORK/reponse.json" 2>/dev/null || true)"
   DESC="$(jq -r '.error_description // ""' "$WORK/reponse.json" 2>/dev/null || true)"
   local res obtenu conforme natif="-" att
@@ -530,7 +554,10 @@ jouer "Ticket non signé (alg = none)" "clé de signature détenue par le cœur 
 # ---------------------------------------------------------------------------------------------
 # Modes voisins : appel direct du point de jeton, puis contrôle du refus.
 http_form() { # sortie-code ; arguments curl après
-  curl -sS -m 30 -o "$WORK/autre.json" -w '%{http_code}' -X POST "$TOKEN_URL" "$@" 2>/dev/null || echo 000
+  local code
+  code="$(curl -sS -m 30 -o "$WORK/autre.json" -w '%{http_code}' -X POST "$TOKEN_URL" "$@" 2>/dev/null)" || code=000
+  garder_jetons "$WORK/autre.json"
+  echo "$code"
 }
 refus_http() { # titre attendu obtenu-code
   local titre="$1" attendu="$2" code="$3" err
@@ -626,15 +653,21 @@ fi
 docker logs "$CONTENEUR" > "$WORK/journal.txt" 2>&1 || true
 fuite=non
 fuites_detail=""
-signature_ticket="$(cut -d. -f3 "$WORK/ticket-nominal.jwt")"
-if [ -n "$signature_ticket" ] && grep -qF -- "$signature_ticket" "$WORK/journal.txt"; then fuite=oui; fuites_detail="signature du ticket"; fi
-jeton_acces="$(jq -r '.access_token // ""' "$WORK/reponse-nominale.json" | cut -d. -f3)"
-if [ -n "$jeton_acces" ] && grep -qF -- "$jeton_acces" "$WORK/journal.txt"; then fuite=oui; fuites_detail="${fuites_detail:+$fuites_detail, }signature du jeton d'accès"; fi
+# Toutes les signatures gardées (tickets présentés, jetons reçus), sans doublon ni ligne vide ; aucune valeur n'est affichée.
+sort -u "$SIGNATURES" | grep -v '^$' > "$WORK/signatures-uniques.txt" || true
+NB_SIGNATURES="$(wc -l < "$WORK/signatures-uniques.txt" | tr -d ' ')"
+while IFS= read -r sig; do masquer "$sig"; done < "$WORK/signatures-uniques.txt"
+NB_TROUVEES=0
+if [ "$NB_SIGNATURES" -gt 0 ]; then
+  NB_TROUVEES="$(grep -F -o -f "$WORK/signatures-uniques.txt" "$WORK/journal.txt" | sort -u | wc -l | tr -d ' ')" || NB_TROUVEES=0
+fi
+if [ "$NB_SIGNATURES" -eq 0 ]; then fuite=oui; fuites_detail="aucune signature à contrôler (essai invalide)"; fi
+if [ "$NB_TROUVEES" -gt 0 ]; then fuite=oui; fuites_detail="${NB_TROUVEES} signature(s) de ticket ou de jeton sur ${NB_SIGNATURES}"; fi
 NB_EVENEMENTS="$(grep -c 'type="\?JWT_AUTHORIZATION_GRANT' "$WORK/journal.txt" || true)"
 NB_ERREURS="$(grep -c 'type="\?JWT_AUTHORIZATION_GRANT_ERROR' "$WORK/journal.txt" || true)"
 NB_MOTIFS="$(grep 'type="\?JWT_AUTHORIZATION_GRANT_ERROR' "$WORK/journal.txt" | grep -c 'reason=' || true)"
 if [ "$fuite" = non ]; then
-  noter "Journal du serveur : ticket ou jeton écrits en clair" "journaux : ni ticket, ni jetons" "aucun" "aucun ticket ni jeton dans le journal ; ${NB_EVENEMENTS} événements JWT_AUTHORIZATION_GRANT, dont ${NB_ERREURS} en erreur, ${NB_MOTIFS} avec un motif (reason)" oui -
+  noter "Journal du serveur : ticket ou jeton écrits en clair" "journaux : ni ticket, ni jetons" "aucun" "aucun ticket ni jeton dans le journal (${NB_SIGNATURES} signatures de tickets présentés et de jetons reçus contrôlées) ; ${NB_EVENEMENTS} événements JWT_AUTHORIZATION_GRANT, dont ${NB_ERREURS} en erreur, ${NB_MOTIFS} avec un motif (reason)" oui -
 else
   noter "Journal du serveur : ticket ou jeton écrits en clair" "journaux : ni ticket, ni jetons" "aucun" "PRÉSENT dans le journal : $fuites_detail" non -
 fi
