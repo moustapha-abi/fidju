@@ -96,6 +96,10 @@ class OfferController extends Notifier<OfferState> {
   /// la course relue.
   DriverRide? _resumeLive;
 
+  /// Course relue et fusionnée par la reprise, transmise à l'écran de la course comme état
+  /// initial (avec sa `revision`) : un échec de sa propre lecture n'efface pas ce qui est connu.
+  DriverRide? _resumedRide;
+
   /// Nombre de propositions reçues en direct : une lecture partie avant elle et rendue `204`
   /// après ne la retire pas.
   int _liveOffers = 0;
@@ -134,6 +138,7 @@ class OfferController extends Notifier<OfferState> {
     _resumeRideId = ref.read(offerResumeRideIdProvider);
     _resumeReady = false;
     _resumeLive = null;
+    _resumedRide = null;
     unawaited(_load());
     return const OfferState();
   }
@@ -259,6 +264,9 @@ class OfferController extends Notifier<OfferState> {
     onLiveAssigned(rideId, revision);
   }
 
+  /// Course relue par la reprise, pour l'écran de la course ouverte sur [rideId] ; `null` sinon.
+  DriverRide? resumedRideFor(String rideId) => _resumedRide?.id == rideId ? _resumedRide : null;
+
   /// Course à reprendre non encore réglée (`Shift.currentRideId` renseigné).
   bool get resumePending => _resumeRideId != null;
 
@@ -327,6 +335,7 @@ class OfferController extends Notifier<OfferState> {
         // Même état qu'une course acceptée : l'écran de la course la relit à son ouverture.
         _liveOffers++;
         _closeOffer();
+        _resumedRide = ride;
         state = OfferState(phase: OfferPhase.accepted, rideId: rideId);
         return;
       }
@@ -411,6 +420,7 @@ class OfferController extends Notifier<OfferState> {
   Future<void> acknowledge() async {
     _dismissedOfferId = _keyedOfferId;
     _closeOffer();
+    _resumedRide = null;
     state = const OfferState();
     // Un `Retry-After` de lecture encore en cours : pas de lecture avant son terme.
     if (_loadWaiting) return;
@@ -423,6 +433,7 @@ class OfferController extends Notifier<OfferState> {
   void rideCancelled() {
     if (!ref.mounted) return;
     _closeOffer();
+    _resumedRide = null;
     state = const OfferState(phase: OfferPhase.rideCancelled);
   }
 

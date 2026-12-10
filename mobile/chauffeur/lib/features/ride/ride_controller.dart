@@ -96,7 +96,11 @@ class RideController extends Notifier<RideState> {
   /// du téléphone (écran recréé, application relancée) est retrouvée AVANT la lecture : son
   /// résultat est suivi par sa clé et les boutons ne sont pas réactivés, la
   /// phase passe à « en file » dès que la course est lue au même statut.
-  Future<void> open(String rideId) async {
+  ///
+  /// [initial] : course déjà connue (reprise après un redémarrage, L1-RID-04), appliquée comme
+  /// première lecture, par `revision`, avant la relecture : un échec réseau de celle-ci la
+  /// garde à l'écran (bandeau « Hors réseau »).
+  Future<void> open(String rideId, {DriverRide? initial}) async {
     final int generation = ++_generation;
     _stopWatching();
     _stopWave();
@@ -115,6 +119,7 @@ class RideController extends Notifier<RideState> {
       state = RideState(rideId: rideId, action: pending.action);
       _watch(pending.idempotencyKey);
     }
+    if (initial != null && initial.id == rideId) _onFreshRide(initial);
     await _load(generation);
   }
 

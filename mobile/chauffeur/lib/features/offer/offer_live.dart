@@ -123,6 +123,7 @@ class OfferLive {
     required this.onEvent,
     required this.onConnected,
     this.onStopped,
+    this.onWaiting,
   });
 
   final StompClient client;
@@ -132,6 +133,11 @@ class OfferLive {
   /// Le client s'est arrêté sans reconnexion (refus, plus de session) : l'app suit par REST.
   /// Pas appelé après [close].
   final void Function()? onStopped;
+
+  /// Une tentative de connexion a échoué (ou la connexion est perdue) : le client attend avant
+  /// de réessayer. Sert de bascule REST (section 5, dernier alinéa) tant que le direct ne
+  /// revient pas. Pas appelé après [close].
+  final void Function()? onWaiting;
 
   StompSubscription? _subscription;
   StreamSubscription<StompStatus>? _statuses;
@@ -145,6 +151,7 @@ class OfferLive {
     _statuses = client.statuses.listen((StompStatus status) {
       if (status == StompStatus.connected) onConnected();
       if (status == StompStatus.stopped && isOpen) onStopped?.call();
+      if (status == StompStatus.waiting && isOpen) onWaiting?.call();
     });
     _subscription = client.subscribe(offerQueueDestination, (StompMessage message) {
       final OfferLiveEvent? event = offerLiveEventOf(message.envelope);

@@ -5,6 +5,7 @@ import 'package:chauffeur/features/offer/offer_state.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
+import 'package:chauffeur/features/ride/ride_state.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -81,6 +82,59 @@ void main() {
       await env.controller.catchUp();
 
       expect(rides.loaded, <String>[demoRideId]);
+    });
+  });
+
+  group('course relue transmise à l\'écran de la course', () {
+    test('la course fusionnée est gardée avec sa revision ; un échec réseau de la seconde lecture ne l\'efface pas', () async {
+      rides.ride = rd.demoRide(id: demoRideId, status: RideStatus.onSite, revision: 7);
+      final OfferEnv env = envFor();
+      await env.start();
+      env.controller.markResumeReady();
+      await env.controller.catchUp();
+
+      final DriverRide? resumed = env.controller.resumedRideFor(demoRideId);
+      expect(resumed, isNotNull);
+      expect(resumed!.revision, 7);
+      expect(env.controller.resumedRideFor('autre'), isNull);
+
+      // L'écran de la course s'ouvre avec cet état initial ; sa lecture échoue (coupure).
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      final RideController ride = env.container.read(rideControllerProvider.notifier);
+      await ride.open(demoRideId, initial: resumed);
+
+      final RideState state = env.container.read(rideControllerProvider);
+      expect(state.ride?.revision, 7);
+      expect(state.ride?.status, RideStatus.onSite);
+      expect(state.phase, RidePhase.ready);
+      expect(state.offline, isTrue);
+    });
+
+    test('sans état initial, la même coupure laisse l\'écran en échec de lecture (contrôle)', () async {
+      final OfferEnv env = envFor();
+      await env.start();
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await env.container.read(rideControllerProvider.notifier).open(demoRideId);
+
+      expect(env.container.read(rideControllerProvider).ride, isNull);
+      expect(env.container.read(rideControllerProvider).phase, RidePhase.loadFailed);
+    });
+
+    test('un message reçu pendant la relecture, plus récent, est la course transmise', () async {
+      rides.ride = rd.demoRide(id: demoRideId, status: RideStatus.accepted, revision: 3);
+      final Completer<void> gate = Completer<void>();
+      rides.loadGate = gate;
+      final OfferEnv env = envFor();
+      await env.start();
+      env.controller.markResumeReady();
+      final Future<void> reading = env.controller.catchUp();
+      await pumpEventQueue();
+      env.controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.onSite, revision: 5));
+      gate.complete();
+      await reading;
+
+      expect(env.controller.resumedRideFor(demoRideId)?.revision, 5);
+      expect(env.controller.resumedRideFor(demoRideId)?.status, RideStatus.onSite);
     });
   });
 

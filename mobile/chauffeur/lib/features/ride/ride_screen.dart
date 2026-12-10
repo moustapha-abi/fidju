@@ -51,7 +51,12 @@ class RideScreen extends ConsumerStatefulWidget {
     this.onAvailable,
     this.onCancelled,
     this.hailed = false,
+    this.initialRide,
   });
+
+  /// Course déjà relue (reprise après un redémarrage, L1-RID-04) : état initial avant la
+  /// relecture de l'écran, qui la fusionne par `revision`.
+  final DriverRide? initialRide;
 
   final String rideId;
 
@@ -124,7 +129,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
   void _open() {
     if (widget.alreadyOpen) return;
     scheduleMicrotask(() {
-      if (mounted) unawaited(ref.read(rideControllerProvider.notifier).open(widget.rideId));
+      if (mounted) unawaited(ref.read(rideControllerProvider.notifier).open(widget.rideId, initial: widget.initialRide));
     });
   }
 

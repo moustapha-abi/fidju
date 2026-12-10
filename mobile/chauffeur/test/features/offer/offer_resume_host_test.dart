@@ -312,6 +312,63 @@ void main() {
       // La course reste à l'écran, suivie par REST.
       expect(find.text(fr.rideStatusToPassenger), findsWidgets);
       expect(tester.takeException(), isNull);
+      // Le suivi REST périodique est arrêté avec l'écran.
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('abonnement abandonné, course ouverte : relue à intervalle régulier et à chaque CONNECTED (REST de secours)', (tester) async {
+      await pumpAvailable(tester, currentRideId: demoRideId);
+      await connected(tester);
+      for (int i = 0; i < 3; i++) {
+        transports.last.serverSends(
+          const StompFrame('ERROR', headers: <String, String>{'message': 'FORBIDDEN'}),
+        );
+        await settle(tester);
+        timerCallbacks.last();
+        await settle(tester);
+        await connected(tester);
+      }
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+
+      // Intervalle régulier : la course ouverte est relue sans aucun abonnement de course.
+      int loads = rides.loaded.length;
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+      expect(rides.loaded.length, greaterThan(loads), reason: 'relecture périodique');
+
+      // Reconnexion : la course ouverte est relue au CONNECTED.
+      transports.last.serverSends(
+        const StompFrame('ERROR', headers: <String, String>{'message': 'INTERNAL'}),
+      );
+      await settle(tester);
+      timerCallbacks.last();
+      await settle(tester);
+      loads = rides.loaded.length;
+      await connected(tester);
+      expect(rides.loaded.length, greaterThan(loads), reason: 'relecture au CONNECTED');
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('direct injoignable au redémarrage', () {
+    testWidgets('tentative de connexion en échec : la course est reprise par REST, sans attendre un CONNECTED', (tester) async {
+      unawaited(client.dispose());
+      client = StompClient(
+        url: Uri.parse('wss://api.test/ws'),
+        auth: _Auth(),
+        connect: (Uri url) async => throw Exception('injoignable'),
+        timers: (Duration delay, void Function() callback) {
+          timerCallbacks.add(callback);
+          return _InertTimer();
+        },
+      );
+      await pumpAvailable(tester, currentRideId: demoRideId);
+
+      expect(client.status, StompStatus.waiting);
+      expect(rides.loaded, isNotEmpty);
+      expect(offers.loadCount, 0);
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+      expect(tester.takeException(), isNull);
     });
   });
 
