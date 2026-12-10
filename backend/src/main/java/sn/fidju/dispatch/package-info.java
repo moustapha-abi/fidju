@@ -59,8 +59,15 @@
  * Flotte), le module Comptes ferme les sessions de cette tablette ({@code TOKEN_EXPIRED}) et le client se reconnecte avec le
  * véhicule courant ; plus aucune proposition de l'ancien véhicule n'est livrée.
  *
- * <p>Pas encore : message {@code RIDE_ASSIGNED} (course attribuée à la main) et notification push du chauffeur proposé
- * (L1-NOT-01). Question ouverte, non tranchée : écarter un tricycle dont une alerte {@code OUT_OF_ZONE} est ouverte.
+ * <p>L1-DSP-02, message {@code RIDE_ASSIGNED} : course attribuée à la main par l'opérateur
+ * ({@code assignRideManually}, transition {@code DISPATCH_OPERATEUR} → {@code ACCEPTEE} d'un opérateur). Même file, même
+ * filtrage par véhicule que les propositions. {@code ManualAssignmentNotice} écoute {@link sn.fidju.ride.RideStatusChanged}
+ * de façon synchrone, dans la transaction de l'attribution, et lit la vue du chauffeur par
+ * {@link sn.fidju.ride.RideQueries#findForDriver} (sans {@code passenger.id}, ADR 0069) : {@code data} porte
+ * {@code rideId}, {@code revision} (celle de cette vue), {@code assignedBy} ({@code userId}, {@code role}) et {@code ride}.
+ * Envoyé après validation de la transaction, au seul chauffeur attribué et aux sessions de la tablette du véhicule ;
+ * rien si l'attribution est refusée (404, 409), annulée, ou rejouée avec la même {@code Idempotency-Key} (aucune
+ * transition, donc aucun événement). Pas encore : notification push du chauffeur (L1-NOT-01). Question ouverte, non tranchée : écarter un tricycle dont une alerte {@code OUT_OF_ZONE} est ouverte.
  *
  * <p>Dépend, par leur API publique, du module Courses ({@link sn.fidju.ride.RideStatusChanged},
  * {@link sn.fidju.ride.RideAssignment}, {@link sn.fidju.ride.RideQueries}), du module Chauffeurs

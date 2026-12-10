@@ -1,5 +1,6 @@
 package sn.fidju.dispatch;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -13,7 +14,8 @@ import sn.fidju.shared.RealtimePublisher;
  *
  * <p>Réalisé : {@code DISPATCH_OFFER} à chaque proposition créée par l'attribution automatique, et
  * {@code DISPATCH_OFFER_CLOSED} à chaque fermeture ({@code EXPIRED}, {@code WITHDRAWN}, {@code ACCEPTED},
- * {@code DECLINED}). Pas encore : {@code RIDE_ASSIGNED}.
+ * {@code DECLINED}), et {@code RIDE_ASSIGNED} à chaque course attribuée à la main par l'opérateur
+ * ({@link ManualAssignmentNotice}).
  *
  * <p>Le contenu est figé dans la transaction de l'appelant (celle de la proposition ou de la clôture) et n'est envoyé
  * qu'après sa validation ; rien n'est envoyé si elle est annulée. {@code data.offer} est la vue {@code DispatchOffer}
@@ -31,6 +33,7 @@ class DispatchRealtime {
 
     static final String OFFER = "DISPATCH_OFFER";
     static final String OFFER_CLOSED = "DISPATCH_OFFER_CLOSED";
+    static final String RIDE_ASSIGNED = "RIDE_ASSIGNED";
 
     private final RealtimePublisher publisher;
 
@@ -43,6 +46,13 @@ class DispatchRealtime {
 
     /** {@code data} de {@code DISPATCH_OFFER_CLOSED} ; {@code status} est un statut final ({@code DispatchOfferStatus}). */
     record OfferClosedData(UUID offerId, UUID rideId, OfferStatus status) {}
+
+    /** {@code data} de {@code RIDE_ASSIGNED} ; {@code ride} est la vue du chauffeur ({@code passenger.id} absent). */
+    record RideAssignedData(UUID rideId, long revision, AssignedBy assignedBy, JsonNode ride) {
+
+        /** Opérateur qui a attribué la course ({@code role} du contrat). */
+        record AssignedBy(UUID userId, String role) {}
+    }
 
     /**
      * Une proposition vient d'être créée pour le chauffeur : elle lui est poussée après validation, aux seules sessions
@@ -66,6 +76,29 @@ class DispatchRealtime {
                 OFFERS_QUEUE,
                 OFFER_CLOSED,
                 new OfferClosedData(offerId, rideId, finalStatus),
+                Objects.requireNonNull(vehicleId));
+    }
+
+    /**
+     * Une course vient d'être attribuée à la main au chauffeur : elle lui est poussée après validation, aux seules
+     * sessions dont la tablette est sur le véhicule de la course ({@code vehicleId}). {@code ride} est la vue du
+     * chauffeur ({@code getRide}), {@code revision} sa révision. Le contenu porte des positions et un numéro de client :
+     * jamais dans un journal.
+     */
+    void rideAssigned(
+            UUID driverId,
+            UUID vehicleId,
+            UUID rideId,
+            long revision,
+            UUID operatorId,
+            String operatorRole,
+            JsonNode ride) {
+        publisher.publishToUserAfterCommit(
+                driverId.toString(),
+                OFFERS_QUEUE,
+                RIDE_ASSIGNED,
+                new RideAssignedData(
+                        rideId, revision, new RideAssignedData.AssignedBy(operatorId, operatorRole), ride),
                 Objects.requireNonNull(vehicleId));
     }
 }
