@@ -65,6 +65,7 @@ NUM=0
 ECARTS=0
 MOTIFS_DIFF=0
 NON_NATIFS=()
+NON_VERIFIES=0
 declare -A ID_UTIL SOUS
 
 nettoyer() {
@@ -95,7 +96,7 @@ nouvel_id() { cat /proc/sys/kernel/random/uuid; }
 ADMIN_USER="essai-admin"
 aleatoire | tr -d '\n' > "$WORK/admin-mdp"
 masquer "$(cat "$WORK/admin-mdp")"
-for c in presentateur autre autre-actif backend; do
+for c in presentateur autre autre-actif backend mdp-test; do
   aleatoire | tr -d '\n' > "$WORK/secret-$c"
   masquer "$(cat "$WORK/secret-$c")"
 done
@@ -264,6 +265,9 @@ api_ok GET "/admin/realms/$REALM/clients/$ID_PASSAGER"
 CORPS_PUBLIC="$(jq -c --arg alias "$ALIAS" '.attributes += {"oauth2.jwt.authorization.grant.enabled":"true","oauth2.jwt.authorization.grant.idp":$alias}' "$WORK/api.json")"
 code_public="$(api PUT "/admin/realms/$REALM/clients/$ID_PASSAGER" "$CORPS_PUBLIC")"
 echo "Activation de la fonction sur le client public : HTTP $code_public (le refus à l'échange est constaté plus bas)."
+# --- Client TÉMOIN (royaume d'essai seulement) : public, flux direct par mot de passe OUVERT. Il sert à prouver que le
+#     mot de passe du compte « passager-mdp » est bon, donc que les refus du point 3 viennent bien du garde-fou. ---
+creer_client essai-temoin '{"clientId":"essai-temoin","name":"essai-temoin","enabled":true,"protocol":"openid-connect","publicClient":true,"standardFlowEnabled":false,"implicitFlowEnabled":false,"directAccessGrantsEnabled":true,"serviceAccountsEnabled":false}'
 # --- Client de navigateur de l'essai (page de connexion, pour vérifier qu'aucun lien du fournisseur n'y figure) ---
 creer_client essai-navigateur '{"clientId":"essai-navigateur","enabled":true,"protocol":"openid-connect","publicClient":true,"standardFlowEnabled":true,"redirectUris":["http://127.0.0.1/*"],"directAccessGrantsEnabled":false}'
 
@@ -290,6 +294,10 @@ creer_utilisateur passager-chauffeur   true  oui PASSENGER DRIVER
 creer_utilisateur passager-admin       true  oui PASSENGER ADMIN
 creer_utilisateur chauffeur-seul       true  oui DRIVER
 creer_utilisateur passager-restreint   true  oui PASSENGER DRIVER
+# Compte dédié aux cas « autres modes de connexion » : mot de passe valide jetable (fichier temporaire, jamais en argument).
+creer_utilisateur passager-mdp         true  oui PASSENGER
+api_ok PUT "/admin/realms/$REALM/users/${ID_UTIL[passager-mdp]}/reset-password" \
+  "$(jq -nc --rawfile v "$WORK/secret-mdp-test" '{type:"password", value:$v, temporary:false}')"
 
 # Droits du compte de service « backend » après toute la configuration.
 snapshot_droits_backend > "$WORK/droits-backend-apres.json"
@@ -559,25 +567,50 @@ http_form() { # sortie-code ; arguments curl après
   garder_jetons "$WORK/autre.json"
   echo "$code"
 }
-refus_http() { # titre attendu obtenu-code
-  local titre="$1" attendu="$2" code="$3" err
+# refus_http TITRE ATTENDU CODE [ERREUR-ATTENDUE]
+#   Avec ERREUR-ATTENDUE (motif connu d'après les sources) : conforme seulement si HTTP 400/401/403, aucun jeton ET
+#   .error = ERREUR-ATTENDUE ; garde-fou natif prouvé.
+#   Sans : acceptation large (tout refus 400/401/403 sans jeton), marquée « non vérifié » (motif du refus inconnu)
+#   et NON comptée comme garde-fou natif prouvé.
+refus_http() {
+  local titre="$1" attendu="$2" code="$3" erreur="${4:-}" err obtenu refus=0
   err="$(jq -r '.error // ""' "$WORK/autre.json" 2>/dev/null || true)"
-  if { [ "$code" = 400 ] || [ "$code" = 401 ] || [ "$code" = 403 ]; } && ! jq -e '.access_token' "$WORK/autre.json" >/dev/null 2>&1; then
-    noter "$titre" "ticket sans autre mode de connexion" "$attendu" "refusé (HTTP $code, ${err:-sans erreur})" oui oui
+  if { [ "$code" = 400 ] || [ "$code" = 401 ] || [ "$code" = 403 ]; } && ! jq -e '.access_token' "$WORK/autre.json" >/dev/null 2>&1; then refus=1; fi
+  obtenu="HTTP $code, ${err:-sans erreur}$(jq -e '.access_token' "$WORK/autre.json" >/dev/null 2>&1 && echo ', JETONS ÉMIS')"
+  if [ -n "$erreur" ]; then
+    if [ "$refus" = 1 ] && [ "$err" = "$erreur" ]; then
+      noter "$titre" "ticket sans autre mode de connexion" "$attendu" "refusé ($obtenu)" oui oui
+    else
+      noter "$titre" "ticket sans autre mode de connexion" "$attendu" "$obtenu" non non
+    fi
+  elif [ "$refus" = 1 ]; then
+    NON_VERIFIES=$((NON_VERIFIES + 1))
+    noter "$titre" "ticket sans autre mode de connexion" "$attendu ; motif non vérifié (tout refus 400/401/403 accepté)" "refusé ($obtenu)" oui "non vérifié"
   else
-    noter "$titre" "ticket sans autre mode de connexion" "$attendu" "HTTP $code, ${err:-sans erreur}$(jq -e '.access_token' "$WORK/autre.json" >/dev/null 2>&1 && echo ', JETONS ÉMIS')" non non
+    noter "$titre" "ticket sans autre mode de connexion" "$attendu" "$obtenu" non non
   fi
 }
 
-# Mot de passe (flux « direct ») sur le client présentateur : le compte de test n'a pas de mot de passe ;
-# le refus attendu vient du réglage du client (directAccessGrantsEnabled = false), avant tout contrôle du compte.
+# Mot de passe (flux « direct ») : le compte « passager-mdp » a un mot de passe VALIDE (jetable). Le refus ne peut donc
+# venir que du réglage du client (directAccessGrantsEnabled = false) : .error = unauthorized_client attendu.
+# Cas témoin : le même compte et le même mot de passe obtiennent un jeton par un client où le flux direct est ouvert.
+code="$(http_form --data-urlencode grant_type=password --data-urlencode client_id=essai-temoin \
+  --data-urlencode username=passager-mdp --data-urlencode "password@$WORK/secret-mdp-test")"
+if [ "$code" = 200 ] && jq -e '.access_token' "$WORK/autre.json" >/dev/null 2>&1; then
+  noter "Témoin : mot de passe du compte de test sur un client où le flux direct est ouvert (royaume d'essai seulement)" "preuve que le mot de passe est valide" \
+    "jeton émis (HTTP 200)" "jeton émis (HTTP 200)" oui -
+else
+  noter "Témoin : mot de passe du compte de test sur un client où le flux direct est ouvert (royaume d'essai seulement)" "preuve que le mot de passe est valide" \
+    "jeton émis (HTTP 200)" "HTTP $code, $(jq -r '.error // "sans erreur"' "$WORK/autre.json" 2>/dev/null)" non -
+fi
+
 code="$(http_form --data-urlencode grant_type=password --data-urlencode client_id=essai-presentateur \
-  --data-urlencode "client_secret@$SP" --data-urlencode username=passager-ok --data-urlencode password=inutile)"
-refus_http "Connexion directe par mot de passe sur le client présentateur" "refus (unauthorized_client : flux direct désactivé sur le client)" "$code"
+  --data-urlencode "client_secret@$SP" --data-urlencode username=passager-mdp --data-urlencode "password@$WORK/secret-mdp-test")"
+refus_http "Connexion directe par mot de passe valide sur le client présentateur" "refus HTTP 400/401/403, error = unauthorized_client (flux direct désactivé sur le client)" "$code" unauthorized_client
 
 code="$(http_form --data-urlencode grant_type=password --data-urlencode client_id=essai-passager \
-  --data-urlencode username=passager-ok --data-urlencode password=inutile)"
-refus_http "Connexion directe par mot de passe sur le client public" "refus (unauthorized_client)" "$code"
+  --data-urlencode username=passager-mdp --data-urlencode "password@$WORK/secret-mdp-test")"
+refus_http "Connexion directe par mot de passe valide sur le client public" "refus HTTP 400/401/403, error = unauthorized_client (flux direct désactivé sur le client)" "$code" unauthorized_client
 
 code="$(http_form --data-urlencode grant_type=client_credentials --data-urlencode client_id=essai-presentateur --data-urlencode "client_secret@$SP")"
 refus_http "Jeton de compte de service (client_credentials) sur le client présentateur" "refus (compte de service non activé)" "$code"
@@ -681,6 +714,7 @@ grep 'type="\?JWT_AUTHORIZATION_GRANT_ERROR' "$WORK/journal.txt" | head -n 3 | c
   echo
   echo "Image : \`$IMAGE\`. Durée maximale de ticket réglée à ${DUREE_MAX_TICKET} s : VALEUR D'ESSAI, pas une décision."
   echo "Garde-fous de la décision 1 de l'ADR 0077 NON appliqués nativement par l'octroi : ${#NON_NATIFS[@]}$(printf ' ; « %s »' "${NON_NATIFS[@]}"). Un job vert ne veut donc PAS dire « conforme à l'ADR » : il veut dire « conforme à l'attendu »."
+  echo "Refus acceptés sans vérifier leur motif (« non vérifié », non comptés comme garde-fous natifs prouvés) : $NON_VERIFIES."
   echo "Cas joués : $NUM. Écarts avec l'attendu : $ECARTS. Motifs d'erreur différents de ceux lus dans les sources (non bloquant) : $MOTIFS_DIFF."
 } >> "$RAPPORT"
 echo
