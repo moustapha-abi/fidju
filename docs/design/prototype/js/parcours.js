@@ -433,20 +433,37 @@
     var EX = 'Le passager ne répond pas à mon appel.';
     var NOTE = 'Motif obligatoire, texte libre de 1 à 500 caractères (cancelRide) : « Confirmer l\'annulation » reste inactif tant que le motif est vide. Aucune liste de motifs : elle reste à fixer par le product owner. Aucun remboursement ni pénalité (ADR 0009). Offerte en ACCEPTEE et SUR_PLACE seulement.';
     var HL = 'Sans réseau : « Confirmer l\'annulation » est inactif et l\'écran le dit. L\'annulation n\'est pas gardée sur le téléphone, n\'apparaît pas dans « Actions en attente d\'envoi » et n\'est jamais présentée comme envoyée (option prudente, question ouverte du README).';
+    var NOTE_INC = 'La demande d\'annulation est partie mais sa réponse n\'est pas arrivée (réseau perdu pendant l\'envoi, délai, serveur occupé). L\'écran ne dit ni « annulée » ni « le passager est prévenu » : l\'annulation n\'est pas confirmée. Le motif reste dans le champ, verrouillé ; « Confirmer l\'annulation » la renvoie au retour du réseau (même motif, même clé d\'idempotence). « Revenir à la course » ne fait que fermer l\'écran. Textes de l\'app.';
+    var HL_INC = 'Hors réseau : « Confirmer l\'annulation » est inactif et le texte dit que l\'annulation n\'est pas confirmée (jamais « le passager n\'est pas prévenu » : la demande a peut-être été reçue). Réseau de retour : le texte reste « non confirmée » et le bouton redevient actif.';
     function jeu(sp, h) {
       var vers = sp ? 'c-surplace' : 'c-vers', k = sp ? 'c-annuler-sp' : 'c-annuler', st = sp ? 'SUR_PLACE' : 'ACCEPTEE';
-      var base = { annDepuis: vers, annSimule409: false };
+      var base = { annDepuis: vers, annSimule409: false, annSimuleIncertain: null, annIncertain: null };
       var o = {};
       o[k] = { app: 'chf', ecran: sp ? 'c_annuler_sp' : 'c_annuler', ref: 4, statut: st, titre: 'Téléphone : annuler la course' + (sp ? ' (passager absent)' : ''), heure: h,
         set: Object.assign({ annMotif: '' }, base), note: NOTE, hl: HL,
         variantes: [{ label: 'Motif saisi', go: k + '-saisi', aide: 'Le bouton devient actif ; « Confirmer l\'annulation » enregistre l\'annulation.' },
           { label: 'Course déjà démarrée ou annulée (409)', go: k + '-409', erreur: true, aide: 'Saisissez le motif puis confirmez : le cœur refuse (RIDE_NOT_CANCELLABLE).' },
+          { label: 'Annulation non confirmée : réseau perdu à l\'envoi', go: k + '-perdu', erreur: true, aide: 'Saisissez le motif puis confirmez : la demande part, le réseau tombe, la réponse n\'arrive pas.' },
+          { label: 'Annulation non confirmée : serveur occupé', go: k + '-occupe', erreur: true, aide: 'Saisissez le motif puis confirmez : la demande part, le serveur ne répond pas à temps.' },
           { label: 'Sans réseau', net: false, go: k + '-saisi', erreur: true }] };
       o[k + '-saisi'] = { app: 'chf', ecran: sp ? 'c_annuler_sp' : 'c_annuler', ref: 4, statut: st, titre: 'Téléphone : motif saisi', heure: h,
         set: Object.assign({ annMotif: EX }, base), note: 'Motif d\'exemple saisi (texte libre fictif). « Confirmer l\'annulation » passe la course à ANNULEE et ramène à « Disponible » avec un message. Le passager est informé (cancelRide).', hl: HL,
         variantes: [{ label: 'Sans réseau', net: false, go: k + '-saisi', erreur: true }] };
       o[k + '-409'] = { app: 'chf', ecran: sp ? 'c_annuler_sp' : 'c_annuler', ref: 4, statut: st, titre: 'Téléphone : annulation, cas du refus 409', heure: h,
         set: Object.assign({ annMotif: EX }, base, { annSimule409: true }), note: 'Cas à tester : touchez « Confirmer l\'annulation », le cœur répond 409 RIDE_NOT_CANCELLABLE (la course a démarré ou un autre acteur l\'a annulée entre-temps).' };
+      o[k + '-perdu'] = { app: 'chf', ecran: sp ? 'c_annuler_sp' : 'c_annuler', ref: 4, statut: st, titre: 'Téléphone : annulation, cas du réseau perdu à l\'envoi', heure: h,
+        set: Object.assign({ annMotif: EX }, base, { annSimuleIncertain: 'reseau' }), note: 'Cas à tester : touchez « Confirmer l\'annulation ». La demande part, le réseau tombe avant la réponse : l\'annulation est non confirmée (état suivant).' };
+      o[k + '-occupe'] = { app: 'chf', ecran: sp ? 'c_annuler_sp' : 'c_annuler', ref: 4, statut: st, titre: 'Téléphone : annulation, cas du serveur occupé', heure: h,
+        set: Object.assign({ annMotif: EX }, base, { annSimuleIncertain: 'occupe' }), note: 'Cas à tester : touchez « Confirmer l\'annulation ». La demande part, la réponse n\'arrive pas à temps (délai, serveur occupé) : l\'annulation est non confirmée (état suivant).' };
+      /* Annulation non confirmée (c_annuler_incertain) : la demande est partie, sa réponse n'est pas arrivée. Rien n'est dit de plus que les
+         textes de l'app ; la consigne « appeler l'opérateur ? » n'est pas dessinée (question ouverte du README, point 19). */
+      o[k + '-incertain'] = { app: 'chf', ecran: 'c_annuler_incertain', ref: 4, statut: st, titre: 'Téléphone : annulation non confirmée', heure: h,
+        set: Object.assign({ annMotif: EX }, base, { annIncertain: 'occupe' }), note: NOTE_INC, hl: HL_INC,
+        variantes: [{ label: 'Réseau perdu à l\'envoi', net: false, go: k + '-incertain', erreur: true, aide: 'Le bouton est inactif jusqu\'au retour du réseau ; le texte ne dit pas que le passager n\'est pas prévenu.' },
+          { label: 'Réseau de retour', net: true, go: k + '-incertain', aide: 'Le bouton redevient actif : « Confirmer l\'annulation » renvoie la demande avec le même motif.' },
+          { label: 'Renvoi : déjà en cours de traitement', go: k + '-incertain-cours', erreur: true, aide: 'Le cœur répond que la demande est en cours : toucher de nouveau dans un instant.' }] };
+      o[k + '-incertain-cours'] = { app: 'chf', ecran: 'c_annuler_incertain', ref: 4, statut: st, titre: 'Téléphone : annulation en cours de traitement', heure: h,
+        set: Object.assign({ annMotif: EX }, base, { annIncertain: 'cours' }), note: 'Après un renvoi : la demande précédente est encore en cours de traitement. Le motif reste verrouillé, « Confirmer l\'annulation » permet de renvoyer dans un instant (même clé d\'idempotence, un seul effet).' };
       return o;
     }
     var e = Object.assign(jeu(false, hVers), jeu(true, hSp));

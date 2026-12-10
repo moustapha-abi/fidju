@@ -462,6 +462,10 @@ window.I18N = {
     'd.ann.fait': 'Course annulée. Le passager est prévenu. Vous êtes de nouveau disponible.',
     'd.ann.refusTitre': 'Annulation impossible',
     'd.ann.refusTexte': 'Cette course ne peut plus être annulée\u00a0: elle est déjà en cours, terminée ou annulée.',
-    'd.ann.refusSuite': 'L’écran de la course affiche son état à jour. Rien n’a été annulé par votre demande.'
+    'd.ann.refusSuite': 'L’écran de la course affiche son état à jour. Rien n’a été annulé par votre demande.',
+    /* Annulation non confirmée : la demande est partie, sa réponse n'est pas arrivée. Textes repris mot pour mot de l'app (cancelOfflineUncertain, cancelFailureBusy, cancelFailureInProgress) */
+    'd.ann.incertainReseau': 'Pas de réseau\u00a0: l’annulation n’est pas confirmée. Au retour du réseau, touchez de nouveau «\u00a0Confirmer l’annulation\u00a0» pour la renvoyer.',
+    'd.ann.incertainOccupe': 'L’annulation n’est pas confirmée. Touchez de nouveau «\u00a0Confirmer l’annulation\u00a0» pour la renvoyer.',
+    'd.ann.incertainCours': 'L’annulation est en cours de traitement. Touchez de nouveau «\u00a0Confirmer l’annulation\u00a0» dans un instant.'
   }
 };

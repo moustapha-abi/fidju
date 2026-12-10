@@ -237,7 +237,7 @@
   /* Gabarit « course » : carte (bandeau hors réseau et repère de distance posés dessus), puis panneau noir */
   function ecranCourse(c, d, o) {
     return ui.barreChf(c) + '<div class="chf-dispo"><div class="chf-carte">' + o.carte + (o.sansHl ? '' : hl(c, d)) + '</div>' +
-      '<div class="chf-pan chf-course">' + o.corps + '</div></div>';
+      '<div class="chf-pan chf-course' + (o.cls ? ' ' + o.cls : '') + '">' + o.corps + '</div></div>';
   }
   /* Distance et temps restants, en dernière ligne du bloc du lieu (valeurs d'exemple ; l'app les lit dans la course).
      Sans réseau, le temps d'arrivée (calculé par le serveur) n'est plus à jour : l'indication disparaît. */
@@ -732,18 +732,30 @@
     var motif = d.annMotif || '';
     var vide = !motif.trim();
     var inactif = !c.online || vide;
-    var raison = !c.online ? { ic: 'horsreseau', t: 'd.ann.hl' } : (vide ? { ic: 'info', t: 'd.ann.vide' } : { ic: 'valide', t: 'd.ann.pret' });
+    /* Annulation non confirmée (d.annIncertain) : la demande est partie sans réponse. Le motif reste dans le champ, verrouillé : un renvoi
+       porte le même motif. Hors réseau : texte de cancelOfflineUncertain, bouton inactif. Réseau de retour : « serveur occupé » ou
+       « en cours de traitement », bouton actif pour renvoyer. Le texte « le passager sera prévenu » n'est jamais montré dans cet état. */
+    var inc = d.annIncertain || null;
+    var raison;
+    if (!c.online) raison = { ic: 'horsreseau', t: inc ? 'd.ann.incertainReseau' : 'd.ann.hl' };
+    else if (inc) raison = { ic: 'erreur', t: inc === 'cours' ? 'd.ann.incertainCours' : 'd.ann.incertainOccupe' };
+    else raison = vide ? { ic: 'info', t: 'd.ann.vide' } : { ic: 'valide', t: 'd.ann.pret' };
     var lieu = operateur ? c.t('d.lieu.gare') : c.t('p.departLieu');
     var passager = c.t('d.vers.passager', { p: operateur ? 'Client démo' : 'Awa' });
-    var corps = ligneStatut(c, sp ? 'd.st.surplace' : 'd.st.vers', 'jaune') +
+    /* Zone qui défile (statut, lieu, titre, champ, compteur) : un indice (dégradé et flèche) s'affiche sous le champ tant qu'il reste du
+       contenu en dessous, comme le composant d'indice de défilement de l'app (_HintedScroll). Raison et boutons restent fixés en bas. */
+    var defile = ligneStatut(c, sp ? 'd.st.surplace' : 'd.st.vers', 'jaune') +
       lieuChf(c.t('d.vers.prise'), lieu, passager) +
       '<h1 class="chf-h2">' + c.t('d.ann.titre') + '</h1>' +
       '<label class="ann-lbl" for="ann-motif">' + c.t('d.ann.champ') + '</label>' +
-      '<div class="champ ann zone"><textarea id="ann-motif" data-motif maxlength="500" rows="3" placeholder="' + ui.esc(c.t('d.ann.placeholder')) + '" aria-describedby="ann-raison">' + ui.esc(motif) + '</textarea></div>' +
-      '<p class="ann-compte" id="ann-compte">' + c.t('d.ann.compte', { n: motif.length }) + '</p>' +
-      '<p class="chf-raison" id="ann-raison" role="status">' + ic(raison.ic, 22) + '<span>' + c.t(raison.t) + '</span></p>' +
+      '<div class="champ ann zone' + (inc ? ' verrou' : '') + '"><textarea id="ann-motif" data-motif maxlength="500" rows="3"' + (inc ? ' disabled' : '') + ' placeholder="' + ui.esc(c.t('d.ann.placeholder')) + '" aria-describedby="ann-raison">' + ui.esc(motif) + '</textarea></div>' +
+      '<p class="ann-compte" id="ann-compte">' + c.t('d.ann.compte', { n: motif.length }) + '</p>';
+    var fixe = '<p class="chf-raison" id="ann-raison" role="status">' + ic(raison.ic, 22) + '<span>' + c.t(raison.t) + '</span></p>' +
       '<button type="button" class="btn btn-p tab-btn" data-ann-ok data-act="annulerCourse"' + (inactif ? ' disabled aria-disabled="true"' : '') + '>' + c.t('d.ann.confirmer') + '</button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="annRetour" data-go="' + (d.annDepuis || (sp ? 'c-surplace' : 'c-vers')) + '">' + c.t('d.ann.revenir') + '</button>';
+    var corps = '<div class="chf-defwrap"><div class="chf-defile" data-defile>' + defile + '</div>' +
+      '<div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div>' +
+      '<div class="chf-fixe">' + fixe + '</div>';
     var h = 150;
     var p = operateur ? W.gare : W.moi;
     var carteA = sp
@@ -751,10 +763,12 @@
       : carteApproche(operateur, h);
     /* Hors réseau : bandeau court, sans la phrase « actions envoyées au retour du réseau » qui contredirait l'écran */
     var bandeau = c.online ? '' : '<div class="tab-hl" role="status">' + ic('horsreseau', 22) + '<span><b>' + c.t('d.hl.titre') + '</b></span></div>';
-    return ecranCourse(c, d, { carte: carteA + bandeau, corps: corps, sansHl: true });
+    return ecranCourse(c, d, { carte: carteA + bandeau, corps: corps, sansHl: true, cls: 'chf-ann' });
   }
   E.c_annuler = function (c, d) { return ecranAnnuler(c, d, false); };
   E.c_annuler_sp = function (c, d) { return ecranAnnuler(c, d, true); };
+  /* Annulation non confirmée : même écran, depuis « vers le passager » ou « sur place » selon d.annDepuis */
+  E.c_annuler_incertain = function (c, d) { return ecranAnnuler(c, d, d.annDepuis === 'c-surplace'); };
 
   /* Refus 409 RIDE_NOT_CANCELLABLE : la course est déjà prise en charge, terminée ou annulée par un autre acteur.
      Gabarit « formulaire », comme les autres refus. Le bouton ramène à la course, dont l'app relit l'état. */
