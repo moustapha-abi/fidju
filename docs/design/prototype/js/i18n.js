@@ -411,6 +411,16 @@ window.I18N = {
     'd.file.envoye': 'Envoyée',
     'd.file.reessayer': 'Réessayer l’envoi',
     'd.file.retour': 'Revenir au service',
+    /* Rappel d'un encaissement en espèces en file ou refusé, sur « Disponible » et à la fermeture du service
+       (L1-PAY-01, issue #199, proposition 52). Repris de l'app : cashQueuedTitle, cashRefusedTitle, cashFailureHandoverValidated,
+       cashQueuedNotPaid (2e phrase). Proposés, à valider : d.rap.voir, d.rap.refusTexte. */
+    'd.rap.voir': 'Voir la course',
+    'd.rap.fileTitre': 'Encaissement en file, pas encore reçu par FIDJU',
+    'd.rap.fileTexte': 'Gardez le téléphone allumé.',
+    'd.rap.refusTitre': 'Encaissement refusé',
+    'd.rap.refusTexte': 'Cet encaissement n’a pas été enregistré\u00a0: la course reste non payée. Prévenez le gestionnaire de flotte.',
+    'd.rap.refusCause': 'La remise de caisse de ce service est déjà validée\u00a0: cet encaissement n’a pas été enregistré et la course reste non payée. Prévenez le gestionnaire de flotte.',
+    'd.rap.ligne': '{id} · {m}',
 
     'd.rec.titre': 'Récapitulatif du service',
     'd.rec.horaire': 'Horaire',

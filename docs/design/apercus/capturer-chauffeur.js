@@ -1,7 +1,7 @@
 // Captures des écrans de l'app chauffeur en téléphone portrait (360 × 800), rendues depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|paye-en-file|annulation-incertaine|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|paye-en-file|annulation-incertaine|rappel-encaissement|tout] [--sans-outfit]
 //
 // Lots : « connexion » (écran de connexion, PR #305), « service » (planning, contrôle, kilométrage, hors planning,
 // disponible, service fermé : deuxième pull request de l'issue #301), « course » (course proposée, refusée, vers le passager,
@@ -9,7 +9,7 @@
 // course payée, récapitulatif, fermetures refusées : quatrième pull request), « alertes » (alerte du chauffeur et états
 // d'exception : position indisponible, session expirée, téléphone désactivé, actions en attente d'envoi, rappel hors
 // service : cinquième et dernière pull request), « position » (écran de position du chauffeur selon les choix A2, B1 et C1,
-// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). « paye-en-file » (course payée dont l'encaissement ou la déclaration Wave est en file sans réseau, choix C du 9 décembre 2026, issue #562 ; une capture à 200 % de taille de texte), « annulation-incertaine » (annulation du chauffeur non confirmée et indice de défilement, issue #151 et #301 : états sans réseau, réseau de retour, en cours de traitement, renvoi, et trois captures à 200 % de taille de texte). Sans --lot, tous les états sont joués.
+// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). « paye-en-file » (course payée dont l'encaissement ou la déclaration Wave est en file sans réseau, choix C du 9 décembre 2026, issue #562 ; une capture à 200 % de taille de texte), « annulation-incertaine » (annulation du chauffeur non confirmée et indice de défilement, issue #151 et #301 : états sans réseau, réseau de retour, en cours de traitement, renvoi, et trois captures à 200 % de taille de texte). « rappel-encaissement » (rappel d'un encaissement en espèces en file ou refusé sur « Disponible » et à la fermeture du service, issue #199 : douze captures dont quatre à 130 % de taille de texte). Sans --lot, tous les états sont joués.
 //
 // Le script ouvre docs/design/prototype/index.html (file://), joue chaque état listé dans CAPTURES, enregistre
 // l'écran du téléphone (360 × 800 dp, densité 2) puis contrôle l'écran : aucun élément ne déborde du cadre,
@@ -212,6 +212,21 @@ const CAPTURES = [
   { lot: 'annulation-incertaine', f: '11-non-confirmee-sans-reseau-texte-200-indice', hash: 'p1/c-annuler-incertain', horsLigne: true, texte: 2, indice: true },
   { lot: 'annulation-incertaine', f: '12-non-confirmee-sans-reseau-texte-200-champ-et-indice', hash: 'p1/c-annuler-incertain', horsLigne: true, texte: 2, defiler: 'champ', indice: true },
   { lot: 'annulation-incertaine', f: '13-non-confirmee-sans-reseau-texte-200-fin-de-zone', hash: 'p1/c-annuler-incertain', horsLigne: true, texte: 2, defiler: 'fin', indice: false },
+  // Rappel d'un encaissement en espèces en file ou refusé, sur « Disponible » et à la fermeture du service (L1-PAY-01, issue #199,
+  // proposition 52). Variantes : parcours 3 « De nouveau disponible » (0 en file sans réseau, 1 réseau revenu, 2 refusé, 3 reçu) et
+  // parcours 5 « Fin de journée » (2 en file, 3 refusé). La carte de rappel ouvre la course concernée (étape « enc-suivi »).
+  { lot: 'rappel-encaissement', f: '01-disponible-encaissement-en-file', hash: 'p3/dispo-apres', variante: 0 },
+  { lot: 'rappel-encaissement', f: '02-disponible-encaissement-refuse', hash: 'p3/dispo-apres', variante: 2 },
+  { lot: 'rappel-encaissement', f: '03-disponible-encaissement-en-file-reseau-revenu', hash: 'p3/dispo-apres', variante: 1 },
+  { lot: 'rappel-encaissement', f: '04-fermeture-rappel-encaissement-en-file', hash: 'p5/dispo', variante: 2, clics: ['[data-go="km-fin"]'] },
+  { lot: 'rappel-encaissement', f: '05-fermeture-rappel-encaissement-refuse', hash: 'p5/dispo', variante: 3, clics: ['[data-go="km-fin"]'] },
+  { lot: 'rappel-encaissement', f: '06-course-concernee-encaissement-en-file', hash: 'p3/dispo-apres', horsLigne: true, variante: 0, clics: ['.chf-rappel'] },
+  { lot: 'rappel-encaissement', f: '07-course-concernee-encaissement-refuse', hash: 'p3/dispo-apres', variante: 2, clics: ['.chf-rappel'] },
+  { lot: 'rappel-encaissement', f: '08-disponible-encaissement-refuse-texte-130', panneauDefile: true, hash: 'p3/dispo-apres', variante: 2, texte: 1.3 },
+  { lot: 'rappel-encaissement', f: '09-disponible-encaissement-en-file-texte-130', panneauDefile: true, hash: 'p3/dispo-apres', variante: 0, texte: 1.3 },
+  { lot: 'rappel-encaissement', f: '10-fermeture-rappel-encaissement-refuse-texte-130', hash: 'p5/dispo', variante: 3, clics: ['[data-go="km-fin"]'], texte: 1.3 },
+  { lot: 'rappel-encaissement', f: '11-disponible-sans-rappel-reference', hash: 'p3/dispo-apres', variante: 3 },
+  { lot: 'rappel-encaissement', f: '12-disponible-sans-rappel-texte-130-reference', panneauDefile: true, hash: 'p3/dispo-apres', variante: 3, texte: 1.3 },
 ];
 
 // Luminance relative et rapport de contraste (WCAG 2.1), exécutés dans la page.
@@ -276,9 +291,21 @@ function controleDansLaPage({ L, H, texte, indice }) {
   });
   // Espace d'au moins 8 dp entre deux boutons, et aucun chevauchement
   const boutons = Array.from(app.querySelectorAll('button')).filter((b) => b.getBoundingClientRect().width);
+  // Taille de texte agrandie : un bouton coupé par sa zone qui défile n'est compté que pour sa partie visible
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    let h = { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    if (!texte) return h;
+    for (let n = el.parentElement; n && n !== app; n = n.parentElement) {
+      const oy = getComputedStyle(n).overflowY;
+      if (oy === 'auto' || oy === 'scroll') { const z = n.getBoundingClientRect(); h = { top: Math.max(h.top, z.top), bottom: Math.min(h.bottom, z.bottom), left: h.left, right: h.right }; }
+    }
+    return h;
+  };
   for (let i = 0; i < boutons.length; i++) {
     for (let j = i + 1; j < boutons.length; j++) {
-      const a = boutons[i].getBoundingClientRect(), b = boutons[j].getBoundingClientRect();
+      const a = visible(boutons[i]), b = visible(boutons[j]);
+      if (a.bottom <= a.top || b.bottom <= b.top) continue;
       const ecartX = Math.max(b.left - a.right, a.left - b.right), ecartY = Math.max(b.top - a.bottom, a.top - b.bottom);
       if (Math.max(ecartX, ecartY) < 8 - 0.5) pb.push('boutons trop proches (' + Math.round(Math.max(ecartX, ecartY)) + ' dp) : ' + decrit(boutons[i]) + ' / ' + decrit(boutons[j]));
     }
@@ -348,6 +375,8 @@ function controleDansLaPage({ L, H, texte, indice }) {
           const tailles = els.map((e) => parseFloat(getComputedStyle(e).fontSize));
           els.forEach((e, i) => { e.style.fontSize = (tailles[i] * k) + 'px'; });
         }, cap.texte);
+        // « panneauDefile » : sur « Disponible », le panneau noir prend la hauteur restante et défile (la carte disparaît), comme l'app à grande taille de texte
+        if (cap.panneauDefile) await page.addStyleTag({ content: '.appareil.app-chf .chf-dispo .chf-pan { flex: 0 1 auto !important; min-height: 0; margin-top: 0 !important; border-radius: 0 !important; } .appareil.app-chf .chf-dispo .chf-pan > * { flex: none !important; } .appareil.app-chf .chf-dispo .chf-carte { min-height: 0 !important; flex: 0 1 0px !important; }' });
         await page.addStyleTag({ content: '.appareil.app-chf .chf-corps, .appareil.app-chf .chf-pan { overflow-y: auto !important; } .appareil.app-chf .chf-pan * { overflow-wrap: anywhere; min-width: 0; } .appareil.app-chf .chf-pan .compteurs { grid-template-columns: 1fr !important; } .appareil.app-chf .chf-pan .paie-montant b { font-size: 56px !important; overflow-wrap: normal; } .appareil.app-chf .chf-ann .tab-btn { height: auto !important; min-height: 72px; padding-top: 10px; padding-bottom: 10px; line-height: 1.15; } .appareil.app-chf .chf-ann .tab-btn2 { height: auto !important; min-height: 64px; padding-top: 10px; padding-bottom: 10px; line-height: 1.15; } .appareil.app-chf .chf-dispo:has(.chf-ann) .chf-carte { min-height: 0 !important; } .appareil.app-chf .chf-pan.chf-ann { margin-top: 0 !important; } .appareil.app-chf .chf-ann .champ.ann { min-height: 0; } .appareil.app-chf .chf-ann .champ.ann textarea { height: 160px !important; line-height: 1.25; }' });
       }
       // « defiler: champ » : le champ du motif est amené en haut de la zone, l'indice reste visible sous lui (reste : compteur, raison)
