@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/services.dart';
@@ -34,15 +33,15 @@ class TabletKeyException implements Exception {
 class KeystoreClientAssertionSigner implements ClientAssertionSigner {
   KeystoreClientAssertionSigner({
     required this.config,
-    MethodChannel channel = tabletKeyChannel,
+    this.channel = tabletKeyChannel,
     DateTime Function()? now,
     Random? random,
-  }) : _channel = channel,
-       _now = now ?? DateTime.now,
+  }) : _now = now ?? DateTime.now,
        _random = random ?? Random.secure();
 
   final DriverAuthConfig config;
-  final MethodChannel _channel;
+  /// Canal de la clé (remplacé dans les tests).
+  final MethodChannel channel;
   final DateTime Function() _now;
   final Random _random;
 
@@ -72,7 +71,7 @@ class KeystoreClientAssertionSigner implements ClientAssertionSigner {
         ),
       );
       final Uint8List input = Uint8List.fromList(ascii.encode('$header.$body'));
-      final Uint8List? der = await _channel.invokeMethod<Uint8List>('sign', input);
+      final Uint8List? der = await channel.invokeMethod<Uint8List>('sign', input);
       if (der == null) throw const TabletKeyException();
       return '$header.$body.${_b64(derSignatureToRaw(der))}';
     } on Object {
@@ -86,7 +85,7 @@ class KeystoreClientAssertionSigner implements ClientAssertionSigner {
   Future<String> publicKeyPem() async {
     final Uint8List? der;
     try {
-      der = await _channel.invokeMethod<Uint8List>('publicKey');
+      der = await channel.invokeMethod<Uint8List>('publicKey');
     } on Object {
       throw const TabletKeyException();
     }

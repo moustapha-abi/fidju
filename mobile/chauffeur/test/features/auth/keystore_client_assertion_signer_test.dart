@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:chauffeur/core/api_providers.dart';
 import 'package:chauffeur/features/auth/auth_providers.dart';
