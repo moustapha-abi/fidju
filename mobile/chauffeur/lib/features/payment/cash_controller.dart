@@ -281,6 +281,13 @@ class CashController extends Notifier<CashState> {
       final DriverRide fresh = await _rides.loadRide(ride.id);
       if (!_current(generation)) return;
       ridePaidElsewhere(fresh);
+      // Le cœur dit la course payée et l'encaissement s'est réglé sur cet état : l'écran de
+      // la course en est averti, comme sur les autres chemins. Sans boucle : l'écran de la
+      // course n'appelle [ridePaidElsewhere] que sur un changement de sa course, et cet
+      // appel est sans effet une fois l'encaissement payé.
+      if (fresh.status == RideStatus.paid && state.phase == CashPhase.paid && state.ride?.id == fresh.id) {
+        _notifyPaid(fresh.id);
+      }
     } on Object {
       // Hors réseau, refus ou réponse illisible : l'état affiché reste.
     } finally {

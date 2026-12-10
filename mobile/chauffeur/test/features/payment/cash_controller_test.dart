@@ -760,6 +760,83 @@ void main() {
       expect(cash.recorded, hasLength(sent));
     });
 
+    group('relecture régulière : l’écran de la course est averti', () {
+      Future<void> openRideScreen() async {
+        await container.read(rideControllerProvider.notifier).open(demoRideId);
+        expect(container.read(rideControllerProvider).phase, RidePhase.completed);
+      }
+
+      RideStatus? rideScreenStatus() => container.read(rideControllerProvider).ride?.status;
+
+      test('course trouvée payée : l’écran de la course la voit payée', () async {
+        await openWith(completedRide());
+        await openRideScreen();
+        rides.ride = paidRide();
+
+        await controller().followPayment();
+
+        expect(state().phase, CashPhase.paid);
+        expect(rideScreenStatus(), RideStatus.paid);
+        expect(container.read(rideControllerProvider).paidAfterWait, isTrue);
+      });
+
+      test('course trouvée payée : les relectures suivantes ne changent plus l’écran de la course', () async {
+        await openWith(completedRide());
+        await openRideScreen();
+        rides.ride = paidRide();
+
+        await controller().followPayment();
+        final RideState after = container.read(rideControllerProvider);
+        // Les relectures suivantes sont sans effet : l’encaissement est payé.
+        await controller().followPayment();
+
+        expect(container.read(rideControllerProvider), same(after));
+      });
+
+      test('course relue non payée : l’écran de la course reste inchangé', () async {
+        await openWith(completedRide());
+        await openRideScreen();
+
+        await controller().followPayment();
+
+        expect(state().phase, CashPhase.ready);
+        expect(rideScreenStatus(), RideStatus.completed);
+      });
+
+      test('échec de lecture : l’écran de la course reste inchangé', () async {
+        await openWith(completedRide());
+        await openRideScreen();
+        rides.ride = paidRide();
+        rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+        await controller().followPayment();
+
+        expect(state().phase, CashPhase.ready);
+        expect(rideScreenStatus(), RideStatus.completed);
+      });
+
+      test('aucun écran de la course ouvert : l’encaissement se règle sans erreur', () async {
+        await openWith(completedRide());
+        rides.ride = paidRide();
+
+        await controller().followPayment();
+
+        expect(state().phase, CashPhase.paid);
+        expect(container.read(rideControllerProvider).ride, isNull);
+      });
+
+      test('course vue payée par l’écran de la course : pas de seconde notification', () async {
+        await openWith(completedRide());
+        await openRideScreen();
+        final RideState before = container.read(rideControllerProvider);
+
+        controller().ridePaidElsewhere(paidRide());
+
+        expect(state().phase, CashPhase.paid);
+        expect(container.read(rideControllerProvider), same(before));
+      });
+    });
+
     test('encaissement expiré, course relue encore non payée : le geste reste', () async {
       await openExpired();
 
