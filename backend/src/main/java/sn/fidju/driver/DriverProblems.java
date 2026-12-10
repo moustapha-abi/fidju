@@ -1,10 +1,12 @@
 package sn.fidju.driver;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.MediaType;
+import sn.fidju.driver.ShiftWavePayments.PendingWaveRide;
 
 /**
  * Corps d'erreur du module au format Problem Details (RFC 9457), type {@code application/problem+json}, avec le champ
@@ -30,8 +32,26 @@ final class DriverProblems {
         return body;
     }
 
+    /**
+     * Corps d'une exception du module ; {@code pendingWaveRides} (schéma {@code ShiftCloseProblem}) seulement pour
+     * {@code WAVE_PAYMENT_PENDING} : l'identifiant, le montant dû et l'échéance de chaque course, rien du passager.
+     */
     static Map<String, Object> body(DriverException e, String instance) {
-        return body(e.code(), e.getMessage(), e.field(), instance);
+        Map<String, Object> body = body(e.code(), e.getMessage(), e.field(), instance);
+        if (e.code() == DriverErrorCode.WAVE_PAYMENT_PENDING) {
+            List<Map<String, Object>> rides = new ArrayList<>();
+            for (PendingWaveRide ride : e.pendingWaveRides()) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("rideId", ride.rideId().toString());
+                item.put("amountDueXof", ride.amountDueXof());
+                item.put(
+                        "mobilePaymentDeadlineAt",
+                        ride.mobilePaymentDeadlineAt() == null ? null : ride.mobilePaymentDeadlineAt().toString());
+                rides.add(item);
+            }
+            body.put("pendingWaveRides", rides);
+        }
+        return body;
     }
 
     static MediaType contentType(int status) {

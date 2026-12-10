@@ -18,6 +18,11 @@ enum DriverErrorCode {
     TABLET_NOT_ASSOCIATED(409, "Tablette non associée"),
     /** 409 : le chauffeur a déjà un service ouvert. */
     SHIFT_ALREADY_OPEN(409, "Service déjà ouvert"),
+    /**
+     * 409 : fermeture du service refusée, une course du service a un paiement Wave en attente ({@code closeShift},
+     * ADR 0061, décision 6). La réponse porte {@code pendingWaveRides}.
+     */
+    WAVE_PAYMENT_PENDING(409, "Paiement Wave en attente"),
     /** 409 : action qui exige un service ouvert. */
     NO_OPEN_SHIFT(409, "Aucun service ouvert"),
     /**
