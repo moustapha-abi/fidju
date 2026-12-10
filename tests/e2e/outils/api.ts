@@ -306,9 +306,14 @@ export class ClientApi {
     return this.post<Service>('/api/v1/driver/shifts', { startOdometerKm }, cle);
   }
 
-  /** `closeShift` */
-  fermerService(shiftId: string, endOdometerKm: number, cle?: string): Promise<ReponseApi<unknown>> {
-    return this.post<unknown>(`/api/v1/driver/shifts/${shiftId}/close`, { endOdometerKm }, cle);
+  /** `closeShift` : le corps de succès est le récapitulatif du service (`ShiftSummary`). */
+  fermerService(shiftId: string, endOdometerKm: number, cle?: string): Promise<ReponseApi<RecapService>> {
+    return this.post<RecapService>(`/api/v1/driver/shifts/${shiftId}/close`, { endOdometerKm }, cle);
+  }
+
+  /** `getShiftSummary` */
+  lireRecapService(shiftId: string): Promise<ReponseApi<RecapService>> {
+    return this.get<RecapService>(`/api/v1/shifts/${shiftId}/summary`);
   }
 
   /** `assignRideManually` (opérateur) : `DISPATCH_OPERATEUR` vers `ACCEPTEE`. */
@@ -326,14 +331,79 @@ export class ClientApi {
     return this.post<Course>(`/api/v1/rides/${rideId}/start`, {}, cle);
   }
 
-  /** `completeRide` (chauffeur) : `EN_COURSE` vers `TERMINEE`. */
-  terminerCourse(rideId: string, cle?: string): Promise<ReponseApi<Course>> {
-    return this.post<Course>(`/api/v1/rides/${rideId}/complete`, {}, cle);
+  /** `completeRide` (chauffeur) : `EN_COURSE` vers `TERMINEE`. `dropoff` : destination, exigée pour une course hélée sans destination. */
+  terminerCourse(rideId: string, cle?: string, dropoff?: Lieu): Promise<ReponseApi<Course>> {
+    return this.post<Course>(`/api/v1/rides/${rideId}/complete`, dropoff ? { dropoff } : {}, cle);
   }
 
-  /** `recordCashPayment` (chauffeur) : `TERMINEE` vers `PAYEE`. */
-  encaisserEspeces(rideId: string, amountXof: number, cle?: string): Promise<ReponseApi<Paiement>> {
-    return this.post<Paiement>('/api/v1/payments/cash', { rideId, amountXof }, cle);
+  /** `recordCashPayment` (chauffeur) : `TERMINEE` vers `PAYEE`. `discrepancyReason` : motif d'écart si le montant diffère du dû. */
+  encaisserEspeces(
+    rideId: string,
+    amountXof: number,
+    cle?: string,
+    discrepancyReason?: string,
+  ): Promise<ReponseApi<Paiement>> {
+    return this.post<Paiement>(
+      '/api/v1/payments/cash',
+      { rideId, amountXof, ...(discrepancyReason === undefined ? {} : { discrepancyReason }) },
+      cle,
+    );
+  }
+
+  /** `createHailedRide` (chauffeur) : course hélée créée `EN_COURSE` sur le service ouvert. */
+  creerCourseHelee(pickup: Point, dropoff?: Lieu, cle?: string): Promise<ReponseApi<Course>> {
+    return this.post<Course>('/api/v1/driver/hailed-rides', { pickup, ...(dropoff ? { dropoff } : {}) }, cle);
+  }
+
+  /** `setRideDropoff` (chauffeur) : destination d'une course hélée `EN_COURSE`. */
+  definirDestination(rideId: string, dropoff: Lieu, cle?: string): Promise<ReponseApi<Course>> {
+    return this.put<Course>(`/api/v1/rides/${rideId}/dropoff`, { dropoff }, cle);
+  }
+
+  // --- Remise de caisse (L1-DRV-02, ADR 0012) ---
+
+  /** `listCashHandovers` : parcourt toutes les pages. */
+  listerRemises(filtre: Record<string, string> = {}): Promise<RemiseCaisse[]> {
+    return this.parcourirPages<RemiseCaisse>('/api/v1/cash-handovers', filtre);
+  }
+
+  /** `getCashHandover` */
+  lireRemise(cashHandoverId: string): Promise<ReponseApi<RemiseCaisse>> {
+    return this.get<RemiseCaisse>(`/api/v1/cash-handovers/${cashHandoverId}`);
+  }
+
+  /** `listCashHandoverPayments` : une seule page (100 au plus) ; les scénarios n'ont que quelques courses par remise. */
+  listerEncaissementsRemise(cashHandoverId: string): Promise<ReponseApi<{ items: EncaissementRemise[]; nextCursor: string | null }>> {
+    return this.get(`/api/v1/cash-handovers/${cashHandoverId}/cash-payments`, { limit: 100 });
+  }
+
+  /** `validateCashHandover` (gestionnaire) */
+  validerRemise(
+    cashHandoverId: string,
+    receivedAmountXof: number,
+    comment?: string,
+    cle?: string,
+  ): Promise<ReponseApi<RemiseCaisse>> {
+    return this.post<RemiseCaisse>(
+      `/api/v1/cash-handovers/${cashHandoverId}/validate`,
+      { receivedAmountXof, ...(comment === undefined ? {} : { comment }) },
+      cle,
+    );
+  }
+
+  /** `getPayment` */
+  lirePaiement(paymentId: string): Promise<ReponseApi<Paiement>> {
+    return this.get<Paiement>(`/api/v1/payments/${paymentId}`);
+  }
+
+  /** `listRidePayments` */
+  listerPaiementsCourse(rideId: string): Promise<ReponseApi<{ items: Paiement[]; nextCursor: string | null }>> {
+    return this.get(`/api/v1/rides/${rideId}/payments`, { limit: 100 });
+  }
+
+  /** `listUnpaidRides` : parcourt toutes les pages, filtrées par service. */
+  listerCoursesNonPayees(shiftId: string): Promise<Array<{ ride: Course }>> {
+    return this.parcourirPages<{ ride: Course }>('/api/v1/payments/unpaid-rides', { shiftId });
   }
 
   /** Parcourt une liste paginée par curseur (`items`, `nextCursor`). */
@@ -436,6 +506,50 @@ export interface Paiement {
   method: string;
   status: string;
   amountXof: number;
+  amountDueXof?: number | null;
+  /** Absent pour le passager, l'opérateur, le support et un autre chauffeur (question 40, contrat 3.5.0). */
+  discrepancyReason?: string | null;
+}
+
+/** Extrait du schéma `ShiftSummary` (réponse de `closeShift` et de `getShiftSummary`). */
+export interface RecapService {
+  shift: Service;
+  rideCount: number;
+  ridesByOrigin: { APP: number; OPERATEUR: number; HELEE: number };
+  cancelledRideCount: number;
+  cashCollectedXof: number;
+  mobileMoneyCollectedXof: number;
+  unpaidRideCount: number;
+  cashHandoverId: string | null;
+}
+
+/** Extrait du schéma `CashHandover`. */
+export interface RemiseCaisse {
+  id: string;
+  shiftId: string;
+  driverId: string;
+  vehicle: { id: string };
+  status: 'PENDING_VALIDATION' | 'VALIDATED';
+  cashRideCount: number;
+  expectedAmountXof: number;
+  declaredAmountXof: number;
+  receivedAmountXof?: number | null;
+  discrepancyXof?: number | null;
+  comment?: string | null;
+  validatedBy?: { role: string; userId?: string | null } | null;
+  validatedAt?: string | null;
+  createdAt: string;
+}
+
+/** Schéma `CashHandoverPayment` : un encaissement en espèces compté dans une remise. */
+export interface EncaissementRemise {
+  paymentId: string;
+  rideId: string;
+  collectedAt: string;
+  amountDueXof: number;
+  amountXof: number;
+  discrepancyXof: number;
+  discrepancyReason: string | null;
 }
 
 /** Corps de `createOperatorRide` (schéma `OperatorRideCreate`). */

@@ -39,6 +39,8 @@ export interface SceneChauffeur {
 export interface Scene {
   /** Client HTTP de l'opérateur de test, dont le journal est joint en preuve JRN-API en fin de test. */
   operateur: ClientApi;
+  /** Client HTTP d'un autre compte de test (gestionnaire, administrateur, support) ; son journal est joint en fin de test. */
+  client: (compte: CompteTest) => ClientApi;
   /** Zone de service et deux lieux dans cette zone, lus au cœur. */
   decor: DecorCourse;
   /** Crée une course saisie par l'opérateur (estimation puis `createOperatorRide`), annulée en fin de test. */
@@ -51,6 +53,12 @@ export interface Scene {
    * fin de test.
    */
   chauffeur: () => Promise<SceneChauffeur>;
+  /**
+   * Prépare le chauffeur de test (préalable P2) et ferme un éventuel service resté ouvert, sans en ouvrir un autre :
+   * pour les scénarios qui exigent « aucun service ouvert » (G2-4.2). Une remise de caisse naît de la fermeture d'un
+   * service resté ouvert.
+   */
+  chauffeurHorsService: () => Promise<{ identite: IdentiteChauffeur; api: ClientApi }>;
   /** Garde une course pour l'annuler en fin de test (création faite hors de `creerCourse`). */
   suivre: (rideId: string) => void;
 }
@@ -84,10 +92,28 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
     const sessions: Array<{ compte: CompteTest; session: SessionStomp }> = [];
     let chauffeurEnService: SceneChauffeur | undefined;
     let preparation: PreparationChauffeur | undefined;
+    let horsService: ClientApi | undefined;
+    const autresClients = new Map<CompteTest, ClientApi>();
+
+    const fermerServiceRestant = async (api: ClientApi): Promise<void> => {
+      const reste = await api.lireServiceCourant();
+      if (reste.statut === 200 && reste.corps) {
+        const fermeture = await api.fermerService(reste.corps.id, reste.corps.startOdometerKm);
+        expect(fermeture.statut, `closeShift d'un service resté ouvert : ${JSON.stringify(fermeture.corps)}`).toBe(200);
+      }
+    };
 
     const scene: Scene = {
       operateur,
       decor: decorPartage,
+      client: (compte) => {
+        let client = autresClients.get(compte);
+        if (!client) {
+          client = new ClientApi(compte, config);
+          autresClients.set(compte, client);
+        }
+        return client;
+      },
       suivre: (rideId) => {
         courses.add(rideId);
       },
@@ -115,6 +141,14 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         courses.add(reponse.corps.id);
         return { estimation: estimationReponse.corps, corps, cle, course: reponse.corps };
       },
+      chauffeurHorsService: async () => {
+        preparation = await preparerChauffeurUneFois(config);
+        const { identite } = preparation;
+        const api = clientApiChauffeur(identite, config);
+        horsService = api;
+        await fermerServiceRestant(api);
+        return { identite, api };
+      },
       chauffeur: async () => {
         if (chauffeurEnService) {
           return chauffeurEnService;
@@ -124,11 +158,7 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
         const api = clientApiChauffeur(identite, config);
 
         // Un service resté ouvert par un essai interrompu : on le ferme avant d'en ouvrir un autre.
-        const reste = await api.lireServiceCourant();
-        if (reste.statut === 200 && reste.corps) {
-          const fermeture = await api.fermerService(reste.corps.id, reste.corps.startOdometerKm);
-          expect(fermeture.statut, `closeShift d'un service resté ouvert : ${JSON.stringify(fermeture.corps)}`).toBe(200);
-        }
+        await fermerServiceRestant(api);
 
         // Kilométrage de départ : le dernier relevé du véhicule (`openShift` refuse un kilométrage inférieur).
         const vehicules = await new ClientApi('gestionnaire-test', config).listerVehicules();
@@ -180,9 +210,16 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
       body: JSON.stringify(operateur.journal, null, 2),
       contentType: 'application/json',
     });
-    if (chauffeurEnService && preparation) {
+    for (const [compte, client] of autresClients) {
+      await testInfo.attach(`JRN-API (${compte})`, {
+        body: JSON.stringify(client.journal, null, 2),
+        contentType: 'application/json',
+      });
+    }
+    const journalChauffeur = chauffeurEnService?.api ?? horsService;
+    if (journalChauffeur && preparation) {
       await testInfo.attach('JRN-API (chauffeur)', {
-        body: JSON.stringify(chauffeurEnService.api.journal, null, 2),
+        body: JSON.stringify(journalChauffeur.journal, null, 2),
         contentType: 'application/json',
       });
       await testInfo.attach('PREPARATION-P2', {
