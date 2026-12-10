@@ -2017,6 +2017,23 @@ paths:
         autre véhicule que celui de la tablette appelante est traité comme inconnu
         (`404 RESOURCE_NOT_FOUND`).
 
+        **Ordre des refus métier** (fixé par l'architecte, depuis 3.22.1 ; ni l'ADR 0061 ni les
+        versions antérieures du contrat ne le fixaient) : quand plusieurs refus s'appliquent à la
+        même demande, la réponse porte le premier dans cet ordre :
+
+        1. `404 RESOURCE_NOT_FOUND` : service inconnu, d'un autre chauffeur ou d'un autre véhicule
+           que celui de la tablette appelante ;
+        2. `409 NO_OPEN_SHIFT` : service déjà fermé ;
+        3. `422 ODOMETER_INVALID` : kilométrage de fin inférieur au dernier relevé valide du
+           véhicule ou au kilométrage de début du service ;
+        4. `409 RIDE_IN_PROGRESS` : course du chauffeur `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE` ;
+        5. `409 WAVE_PAYMENT_PENDING` : contrôlé en dernier, juste avant toute écriture, sur l'état
+           des paiements à cet instant.
+
+        Cet ordre ne concerne pas les refus d'authentification, de forme de la requête ni
+        d'idempotence. Conséquence pour l'app : après un `422 ODOMETER_INVALID`, la demande corrigée
+        peut encore recevoir `409 WAVE_PAYMENT_PENDING`.
+
         **Remise de caisse** (ADR 0012) : la fermeture crée automatiquement la remise de caisse du
         service, au statut `PENDING_VALIDATION`, même si aucune course n'a été payée en espèces. Son
         identifiant est renvoyé dans `cashHandoverId`. Personne ne crée de remise à la main.
