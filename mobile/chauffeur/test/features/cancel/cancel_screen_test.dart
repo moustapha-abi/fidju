@@ -10,12 +10,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../ride/ride_captures_test.dart' show loadFonts;
 import 'cancel_fakes.dart';
 
 void main() {
   final AppLocalizations fr = frTexts();
 
   late FakeCancelGateway gateway;
+
+  // Police Outfit chargée, comme dans les captures : sans elle, le texte de test (Ahem) est
+  // bien plus large que le vrai et les mesures de hauteur ne correspondent pas à l'écran.
+  setUpAll(loadFonts);
 
   setUp(() => gateway = FakeCancelGateway());
 
