@@ -104,6 +104,16 @@ void main() {
     expect(result.failure, isNull);
   });
 
+  test('délai dépassé : issue incertaine, jamais « pas de réseau »', () async {
+    transport.error = const NetworkUnavailable(NetworkFailure.timeout);
+
+    final CancelResult result = await cancel();
+
+    expect(result, isA<CancelRetry>());
+    expect((result as CancelRetry).offline, isFalse);
+    expect(result.failure, CancelFailure.serverBusy);
+  });
+
   test('panne passagère (5xx, 429) : à renvoyer avec la même clé', () async {
     for (final int status in <int>[500, 502, 503, 429]) {
       transport.error = ApiProblem(status: status);

@@ -139,7 +139,12 @@ class ApiCancelGateway implements CancelGateway {
         body: <String, Object>{'reason': reason},
         idempotencyKey: idempotencyKey,
       );
-    } on NetworkUnavailable {
+    } on NetworkUnavailable catch (unavailable) {
+      // Délai dépassé : le cœur a pu enregistrer l'annulation sans que la réponse arrive.
+      // Issue incertaine, jamais « pas de réseau » ni « le passager n'est pas prévenu ».
+      if (unavailable.reason == NetworkFailure.timeout) {
+        return const CancelRetry(offline: false, failure: CancelFailure.serverBusy);
+      }
       return const CancelRetry(offline: true);
     } on ApiProblem catch (problem) {
       if (problem.status == 409 && problem.code == notCancellableCode) {

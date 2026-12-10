@@ -171,7 +171,7 @@ class _CancelScreenState extends ConsumerState<CancelScreen> {
             textField: true,
             child: TextField(
               controller: _text,
-              enabled: !sending,
+              enabled: !sending && !state.reasonLocked,
               minLines: 3,
               maxLines: 5,
               keyboardType: TextInputType.multiline,

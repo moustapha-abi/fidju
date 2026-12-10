@@ -230,18 +230,31 @@ void main() {
       expect(state().phase, CancelPhase.done);
     });
 
-    test('motif modifié entre deux essais : une nouvelle clé', () async {
+    test('issue incertaine : le motif est verrouillé, le renvoi repart avec le même motif et la même clé', () async {
       await openRide();
       gateway.results.add(const CancelRetry(offline: false, failure: CancelFailure.serverBusy));
       controller().setReason('premier motif');
       await controller().confirm();
+      expect(state().reasonLocked, isTrue);
 
       controller().setReason('second motif');
+      expect(state().reason, 'premier motif');
       await controller().confirm();
 
-      expect(gateway.calls[1].key, isNot(gateway.calls[0].key));
+      expect(gateway.calls[1].reason, 'premier motif');
+      expect(gateway.calls[1].key, gateway.calls[0].key);
     });
-  });
+
+    test('refus définitif : le motif se débloque', () async {
+      await openRide();
+      gateway.results.add(const CancelRefused(CancelFailure.refused));
+      controller().setReason('premier');
+      await controller().confirm();
+      expect(state().reasonLocked, isFalse);
+
+      controller().setReason('second');
+      expect(state().reason, 'second');
+    });
 
   group('sans réseau : aucun envoi, rien en file', () {
     test('le bouton est inactif, « Confirmer » ne part pas et rien n\'est mis en file', () async {

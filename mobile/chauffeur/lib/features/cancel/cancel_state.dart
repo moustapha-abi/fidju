@@ -32,6 +32,7 @@ class CancelState {
     this.online = true,
     this.failure,
     this.traceId,
+    this.reasonLocked = false,
   });
 
   /// Course à annuler ; `null` : aucun parcours ouvert (état de repos ou purgé).
@@ -57,6 +58,10 @@ class CancelState {
 
   /// Identifiant de trace du cœur, à donner au support.
   final String? traceId;
+
+  /// Vrai tant qu'une demande attend une réponse définitive du cœur (coupure, délai dépassé,
+  /// panne) : le motif ne change plus, le renvoi repart avec le même motif et la même clé.
+  final bool reasonLocked;
 
   /// Motif sans les espaces de bord : c'est lui qui est envoyé, et lui qui compte pour
   /// « vide » (un motif fait seulement d'espaces est vide).
@@ -85,6 +90,7 @@ class CancelState {
     CancelFailure? failure,
     String? traceId,
     bool clearFailure = false,
+    bool? reasonLocked,
   }) => CancelState(
     rideId: rideId,
     rideStatus: rideStatus,
@@ -95,6 +101,7 @@ class CancelState {
     online: online ?? this.online,
     failure: clearFailure ? null : failure ?? this.failure,
     traceId: clearFailure ? null : traceId ?? this.traceId,
+    reasonLocked: reasonLocked ?? this.reasonLocked,
   );
 
   @override

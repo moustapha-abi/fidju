@@ -137,7 +137,7 @@ class CancelController extends Notifier<CancelState> {
 
   /// Le motif change (saisie du chauffeur). Sans effet pendant l'envoi ni hors saisie.
   void setReason(String reason) {
-    if (state.rideId == null || state.phase != CancelPhase.editing) return;
+    if (state.rideId == null || state.phase != CancelPhase.editing || state.reasonLocked) return;
     final String clamped = reason.length > cancelReasonMaxLength
         ? reason.substring(0, cancelReasonMaxLength)
         : reason;
@@ -165,7 +165,11 @@ class CancelController extends Notifier<CancelState> {
     } on Object {
       if (!_current(generation, rideId)) return;
       // Erreur interne : l'annulation a pu partir, la clé est gardée, rien n'est affirmé.
-      state = state.copyWith(phase: CancelPhase.editing, failure: CancelFailure.unexpected);
+      state = state.copyWith(
+        phase: CancelPhase.editing,
+        failure: CancelFailure.unexpected,
+        reasonLocked: true,
+      );
       return;
     }
     if (!_current(generation, rideId)) return;
@@ -188,10 +192,15 @@ class CancelController extends Notifier<CancelState> {
       case CancelRefused(:final CancelFailure failure, :final String? traceId):
         // Refus définitif : la clé de cet essai est épuisée.
         _forgetKey();
-        state = state.copyWith(phase: CancelPhase.editing, failure: failure, traceId: traceId);
+        state = state.copyWith(
+          phase: CancelPhase.editing,
+          failure: failure,
+          traceId: traceId,
+          reasonLocked: false,
+        );
       case CancelRetry(:final bool offline, :final CancelFailure? failure, :final String? traceId):
         // La clé est gardée : un nouveau toucher sur le même motif la réutilise.
-        state = state.copyWith(phase: CancelPhase.editing);
+        state = state.copyWith(phase: CancelPhase.editing, reasonLocked: true);
         if (offline) {
           _setOnline(false);
         } else {
