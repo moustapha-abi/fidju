@@ -7,9 +7,20 @@ Application Flutter pour le téléphone Android 10+ fixé au tricycle (nom techn
 Dossier `lib/features/ride/` : lecture de la course par `getRide`, « Je suis arrivé » (`markRideArrived`) puis « Démarrer la course » (`startRide`), tous deux par la file locale du socle avec `Idempotency-Key`. Le statut affiché est toujours celui que le cœur a rendu : sans réponse, l'action est seulement enregistrée sur le téléphone.
 
 - `RideScreen(rideId: ...)` prend l'identifiant de la course en paramètre : aucune route du contrat ne sert la course en cours (`getCurrentShift` rend le service), la réception de `RIDE_ASSIGNED` par le WebSocket viendra dans une partie suivante. L'écran n'est pas encore branché au routeur.
-- « Appeler le passager » (ADR 0019), « Annuler la course » et « Passager absent : annuler » ne sont pas livrés (motifs d'annulation non tranchés) ; la carte non plus.
+- « Appeler le passager » (ADR 0019) n'est pas livré ; la carte non plus. « Annuler la course » et « Passager absent : annuler » sont décrits plus bas (annulation par le chauffeur).
 - `rideGatewayProvider` donne l'accès au cœur ; par défaut il lit `outboxApiClientProvider` et `outboxRepositoryProvider` du socle. Les tests le remplacent par un faux.
 - Captures : `flutter test test/features/ride/ride_captures_test.dart --dart-define=FIDJU_CAPTURE=true --update-goldens` (ou l'action `captures-tests` de `mobile-outillage.yml`), vers `docs/design/captures/2026-12-05-chauffeur-course-vers-passager/`.
+
+## Annulation par le chauffeur (L1-RID-04, partie chauffeur 3)
+
+Dossier `lib/features/cancel/` : « Annuler la course » (`ACCEPTEE`) et « Passager absent : annuler » (`SUR_PLACE`) ouvrent le même écran, d'après la maquette du point 19 de `docs/design/README.md` (jamais en `EN_COURSE`).
+
+- Motif obligatoire, texte libre de 1 à 500 caractères (`RideCancellation.reason`) ; un motif fait seulement d'espaces est vide. « Confirmer l'annulation » (jaune, 72 dp) est inactif tant que le motif est vide ; « Revenir à la course » (64 dp) ne fait rien d'autre que fermer l'écran.
+- `cancelRide` : `POST /api/v1/rides/{rideId}/cancel` (le chemin du contrat), `Idempotency-Key` obligatoire, corps `{"reason": ...}` seul : ni `position`, ni `occurredAt` (option retenue par défaut de la question ouverte du design). La clé est générée une fois par essai et gardée tant que le cœur n'a pas répondu définitivement : un renvoi du même motif la réutilise, un motif modifié en change.
+- `200` : retour à « Disponible » avec « Course annulée. Le passager est prévenu. Vous êtes de nouveau disponible. » (`OfferController.rideCancelled`, même retrait automatique que les autres messages de fin). `409 RIDE_NOT_CANCELLABLE` : « Annulation impossible », la course est relue ; les autres refus reprennent les textes de la feature « course ».
+- **Choix ouvert, isolé** : l'annulation exige le réseau et n'entre JAMAIS dans la file locale (« Actions en attente d'envoi »). Sans réseau, le bouton est inactif et l'écran dit qu'elle n'est pas gardée et que le passager n'est pas prévenu. La règle tient en un endroit, `CancelState.canConfirm`, et la passerelle (`CancelGateway`) est un appel direct : pour changer ce choix, remplacer la passerelle par un envoi par la file du socle et retirer la condition de réseau.
+- Le motif est une donnée personnelle possible : en mémoire seulement dans `CancelState`, jamais dans un journal, une exception, un `toString`, ni dans drift ou shared_preferences (un test lit les sources du dossier). Il est vidé à la fermeture de l'écran et à la fin de session (`ServiceScopeListener`).
+- Captures : `flutter test test/features/cancel/cancel_captures_test.dart --dart-define=FIDJU_CAPTURE=true --update-goldens` (ou l'action `captures-tests` de `mobile-outillage.yml`), vers `docs/design/captures/2026-12-10-chauffeur-annulation-app/`.
 
 ## Ouverture du service (L1-DRV-01, première partie)
 

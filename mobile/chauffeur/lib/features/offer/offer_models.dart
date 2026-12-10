@@ -188,4 +188,8 @@ enum OfferOutcome {
 
   /// Déjà traitée, retirée ou inconnue : plus disponible.
   unavailable,
+
+  /// Le chauffeur vient d'annuler la course que le cœur lui avait attribuée
+  /// (L1-RID-04) : message de retour à Disponible.
+  rideCancelled,
 }

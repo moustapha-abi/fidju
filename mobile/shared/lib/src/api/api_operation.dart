@@ -96,6 +96,15 @@ class ApiOperation {
     path: '/api/v1/rides/{rideId}/complete',
   );
 
+  /// Annulation de la course avec un motif obligatoire (`ACCEPTEE` ou `SUR_PLACE` pour le
+  /// chauffeur, sinon `409 RIDE_NOT_CANCELLABLE`). Porte `Idempotency-Key`, obligatoire.
+  /// L'app chauffeur l'envoie en appel direct, jamais en file locale.
+  static const ApiOperation cancelRide = ApiOperation(
+    operationId: 'cancelRide',
+    method: 'POST',
+    path: '/api/v1/rides/{rideId}/cancel',
+  );
+
   /// Course hélée (L1-RID-03) : crée la course directement `EN_COURSE`, départ à la
   /// position du téléphone, sur le service ouvert du chauffeur (`DRIVER`). Porte
   /// `Idempotency-Key`.
@@ -217,6 +226,7 @@ class ApiOperation {
     markRideArrived,
     startRide,
     completeRide,
+    cancelRide,
     createHailedRide,
     setRideDropoff,
     openShift,

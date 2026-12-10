@@ -9,6 +9,7 @@ String offerOutcomeMessage(AppLocalizations l10n, OfferOutcome outcome) => switc
   OfferOutcome.declined => l10n.offerOutcomeDeclined,
   OfferOutcome.expired => l10n.offerOutcomeExpired,
   OfferOutcome.unavailable => l10n.offerOutcomeUnavailable,
+  OfferOutcome.rideCancelled => l10n.cancelDone,
 };
 
 /// Texte d'un refus ou d'un échec de réponse à écrire au-dessus des boutons, `null`

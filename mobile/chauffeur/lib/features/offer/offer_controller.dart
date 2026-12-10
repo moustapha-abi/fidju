@@ -100,7 +100,10 @@ class OfferController extends Notifier<OfferState> {
   Future<void> enter() async {
     _loadHalted = false;
     switch (state.phase) {
-      case OfferPhase.declined || OfferPhase.expired || OfferPhase.unavailable:
+      case OfferPhase.declined ||
+          OfferPhase.expired ||
+          OfferPhase.unavailable ||
+          OfferPhase.rideCancelled:
         await acknowledge();
       default:
         await catchUp();
@@ -129,6 +132,15 @@ class OfferController extends Notifier<OfferState> {
     // Un `Retry-After` de lecture encore en cours : pas de lecture avant son terme.
     if (_loadWaiting) return;
     await _load();
+  }
+
+  /// Le cœur a enregistré l'annulation de la course par le chauffeur (L1-RID-04) : retour à
+  /// Disponible avec son message, qui s'efface comme les autres messages de fin
+  /// ([acknowledge]). Les clés et la proposition sont libérées.
+  void rideCancelled() {
+    if (!ref.mounted) return;
+    _closeOffer();
+    state = const OfferState(phase: OfferPhase.rideCancelled);
   }
 
   /// La lecture ne remplace l'état que s'il n'y a ni envoi, ni course acceptée, ni message de

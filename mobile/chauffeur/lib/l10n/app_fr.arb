@@ -1867,5 +1867,94 @@
   "waveQrFailureNotAllowed": "La course n’est plus terminée : elle a peut-être été annulée ou déjà modifiée. Touchez « Actualiser » pour voir son état.",
   "@waveQrFailureNotAllowed": {
     "description": "Refus 409 PAYMENT_NOT_ALLOWED_IN_STATUS."
+  },
+  "cancelRideButton": "Annuler la course",
+  "@cancelRideButton": {
+    "description": "Bouton secondaire de « Vers le passager » (ACCEPTEE) : ouvre l’écran d’annulation (maquette, point 19 du README du design, clé d.vers.annuler)."
+  },
+  "cancelAbsentButton": "Passager absent : annuler",
+  "@cancelAbsentButton": {
+    "description": "Bouton secondaire de « Sur place » (SUR_PLACE) : ouvre le même écran d’annulation (clé d.sp.absent)."
+  },
+  "cancelTitle": "Annuler la course",
+  "@cancelTitle": {
+    "description": "Titre de l’écran d’annulation (clé d.ann.titre)."
+  },
+  "cancelReasonLabel": "Motif de l’annulation",
+  "@cancelReasonLabel": {
+    "description": "Libellé du champ du motif, texte libre de 1 à 500 caractères (RideCancellation.reason)."
+  },
+  "cancelReasonPlaceholder": "Écrivez le motif ici",
+  "@cancelReasonPlaceholder": {
+    "description": "Texte d’aide du champ du motif."
+  },
+  "cancelCounter": "{count} / 500 caractères",
+  "@cancelCounter": {
+    "description": "Compteur de caractères du motif.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cancelReasonEmpty": "Écrivez un motif pour pouvoir confirmer.",
+  "@cancelReasonEmpty": {
+    "description": "Raison écrite au-dessus du bouton inactif tant que le motif est vide."
+  },
+  "cancelReady": "Le passager sera prévenu de l’annulation.",
+  "@cancelReady": {
+    "description": "Écrit quand le motif est saisi et que le bouton est actif."
+  },
+  "cancelOfflineBanner": "Hors réseau",
+  "@cancelOfflineBanner": {
+    "description": "Bandeau court de l’écran d’annulation sans réseau."
+  },
+  "cancelOfflineReason": "Pas de réseau : l’annulation ne peut pas partir pour le moment. Elle n’est pas gardée sur le téléphone, et le passager n’est pas prévenu.",
+  "@cancelOfflineReason": {
+    "description": "Sans réseau, le bouton est inactif : l’annulation n’entre pas dans la file « Actions en attente d’envoi » et n’est jamais présentée comme envoyée (choix ouvert du README du design, point 19)."
+  },
+  "cancelConfirm": "Confirmer l’annulation",
+  "@cancelConfirm": {
+    "description": "Bouton principal (jaune, jamais rouge) de l’écran d’annulation."
+  },
+  "cancelConfirmSending": "Envoi de l’annulation…",
+  "@cancelConfirmSending": {
+    "description": "Libellé du bouton pendant l’envoi."
+  },
+  "cancelBack": "Revenir à la course",
+  "@cancelBack": {
+    "description": "Ferme l’écran d’annulation sans rien annuler."
+  },
+  "cancelDone": "Course annulée. Le passager est prévenu. Vous êtes de nouveau disponible.",
+  "@cancelDone": {
+    "description": "Message de l’écran Disponible après une annulation enregistrée par le cœur (clé d.ann.fait)."
+  },
+  "cancelRefusedTitle": "Annulation impossible",
+  "@cancelRefusedTitle": {
+    "description": "Titre du refus 409 RIDE_NOT_CANCELLABLE."
+  },
+  "cancelRefusedText": "Cette course ne peut plus être annulée : elle est déjà en cours, terminée ou annulée.",
+  "@cancelRefusedText": {
+    "description": "Texte du refus 409 RIDE_NOT_CANCELLABLE."
+  },
+  "cancelRefusedNext": "L’écran de la course affiche son état à jour. Rien n’a été annulé par votre demande.",
+  "@cancelRefusedNext": {
+    "description": "Consigne sous le refus : l’app relit la course."
+  },
+  "cancelFailureBusy": "L’annulation n’est pas confirmée. Touchez de nouveau « Confirmer l’annulation » pour la renvoyer.",
+  "@cancelFailureBusy": {
+    "description": "Panne passagère du cœur (5xx, 429) : même clé d’idempotence au renvoi. Texte à relire par le design (absent du prototype)."
+  },
+  "cancelFailureInProgress": "L’annulation est en cours de traitement. Touchez de nouveau « Confirmer l’annulation » dans un instant.",
+  "@cancelFailureInProgress": {
+    "description": "Le cœur traite déjà une demande de même clé (IDEMPOTENCY_REQUEST_IN_PROGRESS). Texte à relire par le design (absent du prototype)."
+  },
+  "cancelFailureRefused": "Le serveur a refusé l’annulation. Revenez à la course pour voir son état.",
+  "@cancelFailureRefused": {
+    "description": "Refus définitif sans code connu (400, 422, autre 4xx). Texte à relire par le design (absent du prototype)."
+  },
+  "cancelFailureUnexpected": "Une erreur est survenue. Touchez de nouveau « Confirmer l’annulation » pour réessayer.",
+  "@cancelFailureUnexpected": {
+    "description": "Erreur interne ou réponse illisible : l’annulation a pu partir, la clé est gardée. Texte à relire par le design (absent du prototype)."
   }
 }

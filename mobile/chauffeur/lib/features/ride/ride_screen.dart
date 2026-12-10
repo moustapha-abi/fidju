@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../alert/widgets/alert_entry_button.dart';
+import '../cancel/cancel_screen.dart';
 import '../offer/offer_format.dart';
 import '../offer/offer_models.dart' show OfferPaymentMethod;
 import '../payment/cash_payment_screen.dart';
@@ -27,8 +28,9 @@ import 'widgets/ride_scaffold.dart';
 ///
 /// Prend l'identifiant de la course en paramètre : la réception de `RIDE_ASSIGNED`
 /// par le WebSocket, qui le donnera à l'app, vient dans une partie suivante. Ne
-/// fait aucun appel réseau : tout passe par [RideController]. Ni carte, ni appel
-/// du passager, ni annulation, ni alerte : parties suivantes.
+/// fait aucun appel réseau : tout passe par [RideController]. Pas de carte ni d'appel
+/// du passager : parties suivantes. L'annulation par le chauffeur (L1-RID-04) est offerte en
+/// `ACCEPTEE` et `SUR_PLACE` et ouvre `CancelScreen`.
 ///
 /// « Course terminée » mène à l'encaissement en espèces (L1-PAY-01) : le bouton
 /// « Encaisser en espèces » ouvre [CashPaymentScreen]. À « Je suis disponible »,
@@ -47,6 +49,7 @@ class RideScreen extends ConsumerStatefulWidget {
     required this.rideId,
     this.alreadyOpen = false,
     this.onAvailable,
+    this.onCancelled,
     this.hailed = false,
   });
 
@@ -63,6 +66,11 @@ class RideScreen extends ConsumerStatefulWidget {
   /// Appelé par « Je suis disponible » après l'encaissement ; sans appelant, l'écran
   /// revient seulement à « Course terminée ».
   final VoidCallback? onAvailable;
+
+  /// Appelé quand le cœur a enregistré l'annulation de la course par le chauffeur
+  /// (L1-RID-04) : l'appelant revient à Disponible avec son message. Sans appelant, la
+  /// course est relue et l'écran montre son état.
+  final VoidCallback? onCancelled;
 
   @override
   ConsumerState<RideScreen> createState() => _RideScreenState();
@@ -145,6 +153,17 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       onCash: () => unawaited(Navigator.of(routeContext).pushReplacement<void, void>(_cashRoute(ride))),
     ),
   );
+
+  /// « Annuler la course » (`ACCEPTEE`) ou « Passager absent : annuler » (`SUR_PLACE`) : même
+  /// écran d'annulation, avec motif obligatoire. À la fermeture de l'écran, quelle qu'en soit
+  /// l'issue, la course est relue : l'écran suit son état réel.
+  void _openCancel(DriverRide ride) {
+    unawaited(
+      openCancelScreen(context, ride, onCancelled: widget.onCancelled).then((_) {
+        if (mounted) unawaited(ref.read(rideControllerProvider.notifier).reload());
+      }),
+    );
+  }
 
   /// Ouvre l'encaissement en espèces de la course [ride] (`TERMINEE`).
   void _openCash(DriverRide ride) => unawaited(Navigator.of(context).push<void>(_cashRoute(ride)));
@@ -233,6 +252,16 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                 onPressed: sending ? null : controller.arrive,
               ),
             },
+            // Annulation par le chauffeur (L1-RID-04) : avant la prise en charge seulement,
+            // jamais en `EN_COURSE`. Bouton secondaire sous le geste principal.
+            if (ride.status == RideStatus.accepted || ride.status == RideStatus.onSite)
+              RideButton(
+                label: ride.status == RideStatus.onSite
+                    ? l10n.cancelAbsentButton
+                    : l10n.cancelRideButton,
+                secondary: true,
+                onPressed: sending ? null : () => _openCancel(ride),
+              ),
             // L'alerte du chauffeur n'est offerte qu'en course (L1-SAF-01, proposition 27
             // du dossier de design) ; « Alerte » reste le dernier bouton.
             if (ride.status == RideStatus.inProgress)
@@ -354,7 +383,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
               children: <Widget>[
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: _StatusPill(label: l10n.rideStatusCompleted, light: true),
+                  child: RideStatusPill(label: l10n.rideStatusCompleted, light: true),
                 ),
                 const SizedBox(height: FidjuSpacing.lg),
                 WavePaymentCard(
@@ -413,7 +442,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
               children: <Widget>[
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: _StatusPill(label: l10n.rideStatusPaid, paid: true),
+                  child: RideStatusPill(label: l10n.rideStatusPaid, paid: true),
                 ),
                 const SizedBox(height: FidjuSpacing.lg),
                 CashPaidCard(
@@ -516,7 +545,7 @@ class _RideBlock extends StatelessWidget {
       children: <Widget>[
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: _StatusPill(
+          child: RideStatusPill(
             label: inProgress
                 ? l10n.rideStatusInProgress
                 : onSite
@@ -527,7 +556,7 @@ class _RideBlock extends StatelessWidget {
         if (showCard) const SizedBox(height: FidjuSpacing.lg),
         if (showCard && inProgress) ..._inProgressCards(context, ride),
         if (showCard && !inProgress)
-          _DarkCard(
+          RideDarkCard(
             children: onSite
                 ? <Widget>[
                     Text(
@@ -591,7 +620,7 @@ List<Widget> _inProgressCards(BuildContext context, DriverRide ride) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme theme = FidjuTypography.of(context);
   return <Widget>[
-    _DarkCard(
+    RideDarkCard(
       children: <Widget>[
         Text(l10n.rideDropoffTitle, style: theme.bodySmall!.copyWith(color: FidjuColors.gray200)),
         const SizedBox(height: FidjuSpacing.xs),
@@ -709,8 +738,8 @@ class _CompletedBlock extends StatelessWidget {
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: paid
-              ? _StatusPill(label: l10n.rideStatusPaid, paid: true)
-              : _StatusPill(label: l10n.rideStatusCompleted, light: true),
+              ? RideStatusPill(label: l10n.rideStatusPaid, paid: true)
+              : RideStatusPill(label: l10n.rideStatusCompleted, light: true),
         ),
         const SizedBox(height: FidjuSpacing.lg),
         // Course PAYEE (montant dû nul, ou encaissement déjà fait) : rien à encaisser,
@@ -719,7 +748,7 @@ class _CompletedBlock extends StatelessWidget {
           _AmountTiles(ride: ride),
           const SizedBox(height: FidjuSpacing.md),
         ],
-        _DarkCard(
+        RideDarkCard(
           children: <Widget>[
             ExcludeSemantics(
               child: Icon(
@@ -744,8 +773,8 @@ class _CompletedBlock extends StatelessWidget {
 }
 
 /// Pastille du statut (jaune, blanche ou verte « Payée »), avec son point (maquette).
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.label, this.light = false, this.paid = false});
+class RideStatusPill extends StatelessWidget {
+  const RideStatusPill({super.key, required this.label, this.light = false, this.paid = false});
 
   final String label;
 
@@ -799,8 +828,8 @@ class _StatusPill extends StatelessWidget {
 }
 
 /// Carte sombre du panneau (`#262626`, comme le bandeau hors réseau).
-class _DarkCard extends StatelessWidget {
-  const _DarkCard({required this.children});
+class RideDarkCard extends StatelessWidget {
+  const RideDarkCard({super.key, required this.children});
 
   final List<Widget> children;
 
