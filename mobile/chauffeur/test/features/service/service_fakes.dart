@@ -330,6 +330,7 @@ ProviderContainer serviceContainer(
   LocationReader? locationReader,
   FakeOfferGateway? offers,
   NetworkStatus? network,
+  DateTime Function()? clock,
   List<Override> extra = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
@@ -340,7 +341,7 @@ ProviderContainer serviceContainer(
       planningGatewayProvider.overrideWithValue(planning ?? FakePlanningGateway()),
       closeGatewayProvider.overrideWithValue(close ?? FakeCloseGateway()),
       driverSignOutProvider.overrideWithValue((signOut ?? FakeSignOut()).call),
-      serviceClockProvider.overrideWithValue(() => demoNow),
+      serviceClockProvider.overrideWithValue(clock ?? () => demoNow),
       // Le suivi n'est pas fourni aux tests de l'écran : aucun problème de position par défaut.
       positionProblemProvider.overrideWith((Ref ref) => positionProblems ?? Stream<PositionProblem?>.value(null)),
       if (positionRetry != null) positionRetryProvider.overrideWithValue(positionRetry),
@@ -375,6 +376,7 @@ Future<ProviderContainer> pumpService(
   LocationReader? locationReader,
   FakeOfferGateway? offers,
   NetworkStatus? network,
+  DateTime Function()? clock,
   List<Override> extra = const <Override>[],
 }) async {
   usePhonePortrait(tester);
@@ -388,6 +390,7 @@ Future<ProviderContainer> pumpService(
     locationReader: locationReader,
     offers: offers,
     network: network,
+    clock: clock,
     extra: extra,
   );
   Widget app = MaterialApp(

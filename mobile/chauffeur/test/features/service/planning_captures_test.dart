@@ -1,12 +1,10 @@
 
 import 'package:chauffeur/features/service/planning/planning_controller.dart';
 import 'package:chauffeur/features/service/planning/planning_models.dart';
-import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'service_captures_test.dart' show capture, loadFonts;
@@ -75,7 +73,8 @@ void main() {
       FakeShiftGateway()..loadError = const NetworkUnavailable(NetworkFailure.unreachable),
       planning: gateway,
       boundaryKey: boundary,
-      extra: <Override>[serviceClockProvider.overrideWithValue(() => now)],
+      // Horloge du test : un second override de serviceClockProvider serait refusé.
+      clock: () => now,
     );
     // Version reçue à 06:12, puis le réseau tombe : la lecture de 07:04 échoue.
     now = DateTime.utc(2026, 12, 5, 7, 4);
