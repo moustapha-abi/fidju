@@ -1,0 +1,162 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show SocketException, TlsException;
+
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:http/http.dart' as http;
+
+import 'driver_auth_config.dart';
+
+/// Type d'assertion du client (RFC 7523), méthode « Signed JWT » de Keycloak.
+const String clientAssertionType = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
+
+/// Signature de l'assertion JWT du client de la tablette (ADR 0040, point 2).
+///
+/// L'implémentation réelle utilise la clé EC P-256 de l'Android Keystore : elle
+/// est hors de cette partie. L'app n'en fournit aucune dans `lib/` : sans elle,
+/// aucun renouvellement n'aboutit (comme aucune connexion, voir
+/// `TabletCodeExchanger`).
+abstract interface class ClientAssertionSigner {
+  /// Assertion signée, à usage unique, pour le point d'appel [endpoint]. Toute
+  /// exception levée est une panne passagère pour l'appelant.
+  Future<String> sign({required Uri endpoint});
+}
+
+/// Signataire par défaut : aucune clé n'est branchée.
+class UnconfiguredClientAssertionSigner implements ClientAssertionSigner {
+  const UnconfiguredClientAssertionSigner();
+
+  @override
+  Future<String> sign({required Uri endpoint}) => Future<String>.error(const TokenRefreshUnavailable());
+}
+
+/// Points d'appel de Keycloak dérivés de [DriverAuthConfig].
+extension DriverAuthEndpoints on DriverAuthConfig {
+  Uri get tokenEndpoint =>
+      keycloakOrigin.replace(path: '${DriverAuthConfig.realmPath}protocol/openid-connect/token');
+
+  Uri get logoutEndpoint =>
+      keycloakOrigin.replace(path: '${DriverAuthConfig.realmPath}protocol/openid-connect/logout');
+}
+
+/// Renouvellement des jetons sur le client confidentiel de la tablette : le
+/// `client_id` est celui de [DriverAuthConfig] et le client s'authentifie par
+/// l'assertion signée.
+///
+/// - refus définitif du serveur d'identité (4xx au format d'erreur OAuth, sauf
+///   408 et 429) : [TokenRefreshRejected], la session prend fin ;
+/// - coupure, 5xx, réponse illisible, assertion impossible à signer : panne
+///   passagère, la session est conservée.
+class TabletTokenRefresher implements TokenRefresher {
+  TabletTokenRefresher({
+    required this.config,
+    required this.signer,
+    http.Client? httpClient,
+    this.timeout = const Duration(seconds: 15),
+  }) : _http = httpClient ?? http.Client();
+
+  final DriverAuthConfig config;
+  final ClientAssertionSigner signer;
+  final Duration timeout;
+  final http.Client _http;
+
+  @override
+  Future<SessionGrant> refresh(String refreshToken) async {
+    final Uri endpoint = config.tokenEndpoint;
+    final String assertion = await signer.sign(endpoint: endpoint);
+    final http.Response response = await _postForm(_http, endpoint, <String, String>{
+      'grant_type': 'refresh_token',
+      'client_id': config.clientId,
+      'client_assertion_type': clientAssertionType,
+      'client_assertion': assertion,
+      'refresh_token': refreshToken,
+    }, timeout);
+    final Object? body = _json(response.bodyBytes);
+    if (response.statusCode == 200 && body is Map<String, Object?>) {
+      final Object? access = body['access_token'];
+      final Object? refresh = body['refresh_token'];
+      final Object? expiresIn = body['expires_in'];
+      final Object? refreshExpiresIn = body['refresh_expires_in'];
+      if (access is String && refresh is String && expiresIn is int) {
+        return SessionGrant(
+          accessToken: access,
+          refreshToken: refresh,
+          expiresIn: expiresIn,
+          refreshExpiresIn: refreshExpiresIn is int ? refreshExpiresIn : 0,
+        );
+      }
+      throw const TokenRefreshUnavailable();
+    }
+    final int status = response.statusCode;
+    if (status >= 400 &&
+        status < 500 &&
+        status != 408 &&
+        status != 429 &&
+        body is Map<String, Object?> &&
+        body['error'] is String) {
+      throw const TokenRefreshRejected();
+    }
+    throw const TokenRefreshUnavailable();
+  }
+}
+
+/// Fin de session auprès de Keycloak sur le client de la tablette. Au mieux :
+/// jamais d'exception, jamais de mise en file (ADR 0014, point 4).
+class TabletSessionEnder implements SessionEnder {
+  TabletSessionEnder({
+    required this.config,
+    required this.signer,
+    http.Client? httpClient,
+    this.timeout = const Duration(seconds: 5),
+  }) : _http = httpClient ?? http.Client();
+
+  final DriverAuthConfig config;
+  final ClientAssertionSigner signer;
+  final Duration timeout;
+  final http.Client _http;
+
+  @override
+  Future<void> end(String refreshToken) async {
+    try {
+      final Uri endpoint = config.logoutEndpoint;
+      final String assertion = await signer.sign(endpoint: endpoint);
+      await _postForm(_http, endpoint, <String, String>{
+        'client_id': config.clientId,
+        'client_assertion_type': clientAssertionType,
+        'client_assertion': assertion,
+        'refresh_token': refreshToken,
+      }, timeout);
+    } on Object {
+      // Les jetons sont déjà effacés de l'appareil : un échec ne change rien.
+    }
+  }
+}
+
+Object? _json(List<int> bytes) {
+  if (bytes.isEmpty) return null;
+  try {
+    return jsonDecode(utf8.decode(bytes, allowMalformed: true));
+  } on FormatException {
+    return null;
+  }
+}
+
+/// POST de formulaire sans suivre de redirection ; les erreurs réseau deviennent
+/// [NetworkUnavailable], sans reprendre le texte de l'exception.
+Future<http.Response> _postForm(http.Client client, Uri url, Map<String, String> fields, Duration timeout) async {
+  final http.Request request = http.Request('POST', url)
+    ..followRedirects = false
+    ..headers['Accept'] = 'application/json'
+    ..bodyFields = fields;
+  try {
+    return await (() async => http.Response.fromStream(await client.send(request)))().timeout(timeout);
+  } on TimeoutException {
+    throw const NetworkUnavailable(NetworkFailure.timeout);
+  } on SocketException {
+    throw const NetworkUnavailable(NetworkFailure.unreachable);
+  } on TlsException {
+    throw const NetworkUnavailable(NetworkFailure.unreachable);
+  } on http.ClientException {
+    throw const NetworkUnavailable(NetworkFailure.unreachable);
+  }
+}
