@@ -13,7 +13,7 @@ class ServiceRoundIcon extends StatelessWidget {
     this.color = FidjuColors.black,
     this.background = FidjuColors.yellowLight,
     this.border = FidjuColors.yellow,
-  });
+  }) : assert(icon != null || glyph != null, 'un pictogramme est requis (icon ou glyph)');
 
   final IconData? icon;
 
@@ -60,7 +60,7 @@ class ServiceNotice extends StatelessWidget {
     required this.text,
     this.extra,
     this.traceId,
-  });
+  }) : assert(icon != null || glyph != null, 'un pictogramme est requis (icon ou glyph)');
 
   final IconData? icon;
 
