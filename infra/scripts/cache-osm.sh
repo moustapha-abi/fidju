@@ -25,7 +25,10 @@ purger() {
 
 cmd="${1:-}"
 dir="${2:-}"
-[ -n "$cmd" ] && [ -n "$dir" ] || { echo "usage : $0 sceller <dossier> | verifier <dossier> <url>" >&2; exit 2; }
+if [ -z "$cmd" ] || [ -z "$dir" ]; then
+  echo "usage : $0 sceller <dossier> | verifier <dossier> <url>" >&2
+  exit 2
+fi
 
 case "$cmd" in
   sceller)
