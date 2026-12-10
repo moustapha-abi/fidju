@@ -121,25 +121,32 @@ class PlanningTile extends StatelessWidget {
                     planningDayLabel(l10n, shift.startsAt, now),
                     style: text.bodyMedium!.copyWith(fontSize: 14, fontWeight: FontWeight.w600, color: FidjuColors.gray600),
                   ),
-                  Text(
-                    planningHours(shift),
-                    style: text.titleLarge!.copyWith(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      height: 1.2,
-                      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                  // Heures sur une seule ligne, jamais coupées après le tiret : réduites
+                  // plutôt que tronquées si la place manque (grands textes).
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      planningHours(shift),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: text.titleLarge!.copyWith(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        height: 1.2,
+                        fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
             const SizedBox(width: FidjuSpacing.md),
-            Flexible(
-              child: Text(
-                planningVehicle(l10n, shift.vehicle),
-                textAlign: TextAlign.end,
-                style: text.bodyLarge!.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
+            // Le tricycle prend la place qu'il lui faut, à droite ; les heures gardent le reste.
+            Text(
+              planningVehicle(l10n, shift.vehicle),
+              textAlign: TextAlign.end,
+              style: text.bodyLarge!.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
             ),
           ],
         ),
