@@ -1,12 +1,14 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/api_providers.dart';
 import '../service/service_scope_listener.dart';
 import 'driver_auth_config.dart';
 import 'driver_login_failure.dart';
 import 'login_web_view.dart';
 import 'network_probe.dart';
 import 'secure_screen.dart';
+import 'tablet_token_client.dart';
 import 'web_session_cleaner.dart';
 
 /// Configuration de la connexion : fournie par `main()` après lecture de
@@ -15,12 +17,16 @@ final Provider<DriverAuthConfig> driverAuthConfigProvider = Provider<DriverAuthC
   (Ref ref) => throw StateError('driverAuthConfigProvider doit être fourni par main().'),
 );
 
-/// Échange du code : l'implémentation réelle signe l'assertion avec la clé du
-/// Keystore (ADR 0040), hors de cette mission. **Sans elle, aucune connexion
-/// n'aboutit** : l'app ne peut pas être diffusée avant qu'elle soit fournie.
-final Provider<TabletCodeExchanger> tabletCodeExchangerProvider = Provider<TabletCodeExchanger>(
-  (Ref ref) => const _UnconfiguredCodeExchanger(),
-);
+/// Échange du code sur le client confidentiel de la tablette : assertion
+/// signée par la clé du Keystore, aucun secret client (ADR 0040).
+final Provider<TabletCodeExchanger> tabletCodeExchangerProvider = Provider<TabletCodeExchanger>((Ref ref) {
+  final TabletKeycloakCodeExchanger exchanger = TabletKeycloakCodeExchanger(
+    config: ref.watch(driverAuthConfigProvider),
+    signer: ref.watch(clientAssertionSignerProvider),
+  );
+  ref.onDispose(exchanger.close);
+  return exchanger;
+});
 
 final Provider<WebSessionCleaner> webSessionCleanerProvider = Provider<WebSessionCleaner>(
   (Ref ref) => const WebViewSessionCleaner(),
@@ -39,17 +45,6 @@ final Provider<SecureScreen> secureScreenProvider = Provider<SecureScreen>(
 final Provider<LoginWebViewBuilder> loginWebViewBuilderProvider = Provider<LoginWebViewBuilder>(
   (Ref ref) => buildLoginWebView,
 );
-
-class _UnconfiguredCodeExchanger implements TabletCodeExchanger {
-  const _UnconfiguredCodeExchanger();
-
-  @override
-  Future<SessionGrant> exchange({
-    required String code,
-    required String codeVerifier,
-    required Uri redirectUri,
-  }) => Future<SessionGrant>.error(const DriverLoginException(DriverLoginFailure.serverError));
-}
 
 /// Écouteurs des changements de session pour l'app chauffeur : effacement de la
 /// session web à chaque déconnexion et à chaque fin de session. La file locale

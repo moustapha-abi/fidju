@@ -33,9 +33,8 @@ class DriverLoginException implements Exception {
 /// Échange du code d'autorisation contre des jetons, sur le client confidentiel
 /// de la tablette (ADR 0040, point 2).
 ///
-/// L'implémentation réelle signe l'assertion JWT avec la clé de l'Android
-/// Keystore : elle est hors de cette mission. L'app n'en fournit aucune dans
-/// `lib/` ; une app sans implémentation refuse toute connexion.
+/// L'implémentation de l'app est `TabletKeycloakCodeExchanger`
+/// (`tablet_token_client.dart`), branchée sur `tabletCodeExchangerProvider`.
 abstract interface class TabletCodeExchanger {
   /// Lève [DriverLoginException] pour un échec ; [NetworkUnavailable] est aussi
   /// admis pour une coupure.
