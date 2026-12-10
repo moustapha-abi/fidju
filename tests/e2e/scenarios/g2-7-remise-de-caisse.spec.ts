@@ -336,6 +336,8 @@ test.describe('Critère 7 — remise de caisse', () => {
         expect(liste.statut, `${nom} : ${JSON.stringify(liste.corps)}`).toBe(200);
         expect(liste.corps.items.some((p) => p.id === paymentId), `${nom} voit le paiement`).toBe(true);
         verifierSansMotif(`listRidePayments (${nom})`, liste.corps);
+        const element = liste.corps.items.find((p) => p.id === paymentId);
+        expect.soft(element, `listRidePayments (${nom}) : champ absent`).not.toHaveProperty('discrepancyReason');
       }
     });
 
