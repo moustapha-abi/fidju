@@ -3,6 +3,8 @@ package sn.fidju.dispatch;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -46,6 +48,7 @@ import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.WebSocketHttpHeaders;
@@ -57,6 +60,7 @@ import sn.fidju.account.Role;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 import sn.fidju.ride.RideOrigin;
+import sn.fidju.ride.RideQueries;
 import sn.fidju.ride.RideStatus;
 import sn.fidju.ride.RideStatusChanged;
 import sn.fidju.shared.RealtimeAudience;
@@ -72,7 +76,7 @@ import sn.fidju.shared.RealtimeAudience;
  * (404, 409), un rejeu de la même {@code Idempotency-Key} ou une transaction annulée ; journaux sans contenu.
  *
  * <p>Abonnement effectif : un message témoin ({@code PROBE}) est publié sur la file du chauffeur jusqu'à sa réception.
- * Le message part avant la réponse HTTP (écouteur synchrone, envoi après validation) : l'absence d'un message se
+ * Le message part avant la réponse HTTP (écouteur après validation, dans le fil de l'appelant) : l'absence d'un message se
  * prouve par l'arrivée d'un témoin envoyé après l'appel.
  *
  * <p><strong>Données de test fictives</strong> : points arbitraires autour du point 0, 0, identifiants tirés au hasard.
@@ -113,6 +117,10 @@ class ManualAssignmentWebSocketIntegrationTests {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    /** Espion : permet de faire échouer la lecture de la vue du chauffeur ; remis à zéro après chaque test. */
+    @MockitoSpyBean
+    private RideQueries rideQueries;
 
     private ThreadPoolTaskScheduler clientScheduler;
     private WebSocketStompClient client;
@@ -324,7 +332,32 @@ class ManualAssignmentWebSocketIntegrationTests {
         assertThat(offDutyInbox.types()).doesNotContain("RIDE_ASSIGNED");
     }
 
-    /** Transition annulée après l'écouteur : rien n'est envoyé ; la même transition validée l'est. */
+    /**
+     * La lecture de la vue du chauffeur échoue : l'écouteur s'exécute après la validation, donc l'attribution répond
+     * 200, la course est {@code ACCEPTEE} en base avec son chauffeur et aucun message n'est envoyé.
+     */
+    @Test
+    void aFailingPreparationNeitherCancelsTheAssignmentNorSendsAnything() throws Exception {
+        Driver driver = driverOnShift("ZG-AS-9");
+        Inbox inbox = subscribed(driver);
+        Ride ride = awaitingOperatorRide(UUID.randomUUID());
+        doThrow(new IllegalStateException("échec simulé")).when(rideQueries).findForDriver(any(), any(), any());
+
+        assign(ride.id(), UUID.randomUUID(), driver.id()).andExpect(status().isOk());
+
+        assertThat(jdbc.queryForMap("SELECT status, driver_id FROM fidju.rides WHERE id = ?", ride.id()))
+                .containsEntry("status", "ACCEPTEE")
+                .containsEntry("driver_id", driver.id());
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.ride_events WHERE ride_id = ? AND to_status = 'ACCEPTEE'",
+                        Integer.class,
+                        ride.id()))
+                .isEqualTo(1);
+        awaitProbe(driver, inbox);
+        assertThat(inbox.types()).doesNotContain("RIDE_ASSIGNED");
+    }
+
+    /** Transaction annulée : l'écouteur ne s'exécute pas, rien n'est envoyé ; la même transaction validée l'envoie. */
     @Test
     void nothingIsSentWhenTheTransactionIsRolledBack() throws Exception {
         Driver driver = driverOnShift("ZG-AS-7");

@@ -18,6 +18,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.transaction.support.TransactionOperations;
 import sn.fidju.account.Role;
 import sn.fidju.ride.RideOrigin;
 import sn.fidju.ride.RideQueries;
@@ -40,7 +41,7 @@ class ManualAssignmentNoticeTests {
 
     private final RideQueries rides = mock(RideQueries.class);
     private final DispatchRealtime realtime = mock(DispatchRealtime.class);
-    private final ManualAssignmentNotice notice = new ManualAssignmentNotice(rides, realtime);
+    private final ManualAssignmentNotice notice = new ManualAssignmentNotice(rides, realtime, TransactionOperations.withoutTransaction());
 
     @Test
     void aRideAssignedByAnOperatorIsPublishedToItsDriverWithTheRevisionOfTheDriverView() throws Exception {
@@ -54,7 +55,7 @@ class ManualAssignmentNoticeTests {
 
     @Test
     void theRevisionOfTheEventIsUsedWhenTheViewHasNone() throws Exception {
-        JsonNode view = JSON.readTree("{\"id\":\"" + RIDE + "\"}");
+        JsonNode view = JSON.readTree("{\"id\":\"" + RIDE + "\",\"status\":\"ACCEPTEE\"}");
         when(rides.findForDriver(RIDE, DRIVER, VEHICLE)).thenReturn(Optional.of(view));
 
         notice.on(assigned(RideStatus.DISPATCH_OPERATEUR, RideStatus.ACCEPTEE, Role.OPERATOR, 7L));
@@ -91,6 +92,26 @@ class ManualAssignmentNoticeTests {
         verifyNoInteractions(rides, realtime);
     }
 
+    /** Course annulée ou plus avancée entre la validation et la lecture : rien n'est envoyé. */
+    @Test
+    void nothingIsPublishedWhenTheRideIsNoLongerAccepted() throws Exception {
+        JsonNode view = JSON.readTree("{\"revision\":6,\"status\":\"ANNULEE\"}");
+        when(rides.findForDriver(RIDE, DRIVER, VEHICLE)).thenReturn(Optional.of(view));
+
+        notice.on(assigned(RideStatus.DISPATCH_OPERATEUR, RideStatus.ACCEPTEE, Role.OPERATOR, 2L));
+
+        verifyNoInteractions(realtime);
+    }
+
+    @Test
+    void aFailingReadNeverReachesTheCaller() {
+        when(rides.findForDriver(RIDE, DRIVER, VEHICLE)).thenThrow(new IllegalStateException("échec simulé"));
+
+        assertThatCode(() -> notice.on(assigned(RideStatus.DISPATCH_OPERATEUR, RideStatus.ACCEPTEE, Role.OPERATOR, 2L)))
+                .doesNotThrowAnyException();
+        verifyNoInteractions(realtime);
+    }
+
     @Test
     void nothingIsPublishedWhenTheDriverViewIsNotFound() {
         when(rides.findForDriver(RIDE, DRIVER, VEHICLE)).thenReturn(Optional.empty());
@@ -100,10 +121,10 @@ class ManualAssignmentNoticeTests {
         verifyNoInteractions(realtime);
     }
 
-    /** Un échec de préparation ne remonte jamais à l'attribution (la transaction de l'opérateur n'est pas annulée). */
+    /** Un échec de préparation ne remonte jamais à l'attribution (l'attribution est déjà validée). */
     @Test
     void aFailureNeverReachesTheAssignment() throws Exception {
-        JsonNode view = JSON.readTree("{\"revision\":2}");
+        JsonNode view = JSON.readTree("{\"revision\":2,\"status\":\"ACCEPTEE\"}");
         when(rides.findForDriver(RIDE, DRIVER, VEHICLE)).thenReturn(Optional.of(view));
         doThrow(new IllegalStateException("échec simulé")).when(realtime)
                 .rideAssigned(any(), any(), any(), anyLong(), any(), anyString(), any());
