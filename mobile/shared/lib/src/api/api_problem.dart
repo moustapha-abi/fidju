@@ -65,6 +65,7 @@ class ApiProblem implements Exception {
     this.errors = const <ApiFieldError>[],
     this.retryAfter,
     this.replayed = false,
+    this.body,
   });
 
   /// Construit l'erreur depuis la réponse : statut, en-têtes (clés en
@@ -98,6 +99,7 @@ class ApiProblem implements Exception {
       errors: errors,
       retryAfter: parseRetryAfter(headers['retry-after'], now: now),
       replayed: headers['idempotent-replayed']?.toLowerCase() == 'true',
+      body: map,
     );
   }
 
@@ -120,6 +122,12 @@ class ApiProblem implements Exception {
 
   /// Vrai si le serveur a rejoué une réponse mémorisée (`Idempotent-Replayed`).
   final bool replayed;
+
+  /// Corps de la réponse quand c'est un objet JSON, `null` sinon. Sert à lire les
+  /// membres propres à un refus (par exemple `pendingWaveRides` de `closeShift`,
+  /// schéma `ShiftCloseProblem`) que les champs ci-dessus ne reprennent pas.
+  /// Jamais journalisé ni repris par `toString`.
+  final Map<String, Object?>? body;
 
   static const String keyInProgress = 'IDEMPOTENCY_REQUEST_IN_PROGRESS';
   static const String keyReused = 'IDEMPOTENCY_KEY_REUSED';
