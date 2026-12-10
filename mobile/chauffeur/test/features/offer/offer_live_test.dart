@@ -73,7 +73,7 @@ void main() {
       'revision': ?revision,
       'assignedBy': <String, Object?>{'userId': 'u-1', 'role': 'OPERATOR'},
       'ride': identical(ride, _absent)
-          ? <String, Object?>{'id': demoRideId, 'status': 'ACCEPTEE'}
+          ? <String, Object?>{'id': demoRideId, 'status': 'ACCEPTEE', 'revision': revision}
           : ride,
     };
 
@@ -89,9 +89,12 @@ void main() {
       for (final Map<String, Object?> data in <Map<String, Object?>>[
         assigned(ride: null),
         assigned(ride: 'texte'),
-        assigned(ride: <String, Object?>{'id': demoRideId, 'status': 'EN_COURSE'}),
+        assigned(ride: <String, Object?>{'id': demoRideId, 'status': 'EN_COURSE', 'revision': 5}),
         assigned(ride: <String, Object?>{'id': demoRideId}),
-        assigned(ride: <String, Object?>{'id': 'autre', 'status': 'ACCEPTEE'}),
+        assigned(ride: <String, Object?>{'status': 'ACCEPTEE', 'revision': 5}),
+        assigned(ride: <String, Object?>{'id': demoRideId, 'status': 'ACCEPTEE', 'revision': 4}),
+        assigned(ride: <String, Object?>{'id': demoRideId, 'status': 'ACCEPTEE'}),
+        assigned(ride: <String, Object?>{'id': 'autre', 'status': 'ACCEPTEE', 'revision': 5}),
         assigned(revision: '5'),
         assigned(revision: null),
       ]) {

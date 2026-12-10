@@ -357,7 +357,7 @@ void main() {
       'revision': revision,
       'assignedBy': <String, Object?>{'userId': '0192b5a0-aaaa-7000-8000-00000000000a', 'role': 'OPERATOR'},
       'ride': identical(ride, _absent)
-          ? <String, Object?>{'id': demoRideId, 'status': 'ACCEPTEE'}
+          ? <String, Object?>{'id': demoRideId, 'status': 'ACCEPTEE', 'revision': revision}
           : ride,
     };
 

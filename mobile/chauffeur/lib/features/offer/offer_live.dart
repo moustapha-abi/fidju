@@ -106,7 +106,7 @@ OfferLiveEvent? offerLiveEventOf(StompEnvelope envelope) {
       }
       final Object? rideStatus = ride['status'];
       final Object? id = ride['id'];
-      if (rideStatus != 'ACCEPTEE' || (id != null && id != rideId)) {
+      if (rideStatus != 'ACCEPTEE' || id != rideId || ride['revision'] != revision) {
         return OfferLiveAssignmentUnreadable(rideId);
       }
       return OfferLiveAssigned(rideId, revision);
