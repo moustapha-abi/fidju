@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../ride/ride_screen.dart';
 import 'offer_controller.dart';
+import 'offer_live.dart';
 import 'offer_messages.dart';
 import 'offer_models.dart';
 import 'offer_screen.dart';
@@ -22,9 +23,15 @@ import 'widgets/offer_load_failure_notice.dart';
 /// code.
 const Duration offerNoticeDuration = Duration(seconds: 8);
 
-/// Hôte de l'écran Disponible pour les propositions de course (L1-DSP-01, partie
-/// chauffeur 2, par rattrapage : sans WebSocket).
+/// Hôte de l'écran Disponible pour les propositions de course (L1-DSP-01, parties
+/// chauffeur 2 et 3 : rattrapage REST, puis direct par STOMP).
 ///
+/// - direct : si un client STOMP est branché ([offerLiveClientProvider]), l'hôte s'abonne à
+///   `/user/queue/dispatch/offers` tant qu'il est affiché (service ouvert) et s'en désabonne
+///   à sa fermeture ; `DISPATCH_OFFER` et `DISPATCH_OFFER_CLOSED` passent par les mêmes
+///   règles que le rattrapage ([OfferController.onLiveOffer], [OfferController.onLiveClosed]) ;
+///   à chaque `CONNECTED`, le rattrapage REST est relancé (contrat, section 5) ; le retour
+///   du réseau relance aussi une reconnexion en attente ;
 /// - à l'affichage de Disponible, à la reprise de l'app au premier plan et au retour du
 ///   réseau, la proposition en attente est lue par `getCurrentDispatchOffer`
 ///   ([OfferController.enter], [OfferController.catchUp]) ; aucune lecture périodique ;
@@ -55,6 +62,7 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
 
   StreamSubscription<bool>? _network;
   Timer? _noticeTimer;
+  OfferLive? _live;
 
   @override
   void initState() {
@@ -63,7 +71,9 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
     try {
       _network = ref.read(networkStatusProvider).onlineChanges.listen(
         (bool online) {
-          if (online && mounted) unawaited(_controller.catchUp());
+          if (!online || !mounted) return;
+          _live?.client.reconnectNow();
+          unawaited(_controller.catchUp());
         },
         // Un état du réseau illisible ne bloque pas le chauffeur.
         onError: (Object _) {},
@@ -71,9 +81,28 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
     } on Object {
       _network = null;
     }
+    final StompClient? client = ref.read(offerLiveClientProvider);
+    if (client != null) {
+      _live = OfferLive(client: client, onEvent: _onLiveEvent, onConnected: _onLiveConnected)..open();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_controller.enter());
     });
+  }
+
+  void _onLiveEvent(OfferLiveEvent event) {
+    if (!mounted) return;
+    switch (event) {
+      case OfferLiveOffered(:final DispatchOffer offer, :final DateTime? sentAt):
+        _controller.onLiveOffer(offer, sentAt: sentAt);
+      case OfferLiveClosed(:final String offerId, :final String status):
+        _controller.onLiveClosed(offerId, status);
+    }
+  }
+
+  /// Abonné : le rattrapage REST relit ce qui a pu être manqué (section 5, étape 5).
+  void _onLiveConnected() {
+    if (mounted) unawaited(_controller.catchUp());
   }
 
   @override
@@ -81,6 +110,8 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
     WidgetsBinding.instance.removeObserver(this);
     _noticeTimer?.cancel();
     unawaited(_network?.cancel());
+    _live?.close();
+    _live = null;
     super.dispose();
   }
 
