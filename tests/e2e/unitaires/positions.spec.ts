@@ -133,4 +133,14 @@ test.describe('garantirParametresDeSuivi', () => {
     await expect(garantirParametresDeSuivi(clientAdmin())).rejects.toThrow(/getTrackingSettings : HTTP 500/);
     expect(requetes.filter((r) => r.startsWith('PUT'))).toHaveLength(0);
   });
+
+  test('adresse non locale : refusée avant tout PUT', async () => {
+    reponse = { statut: 404, corps: { code: 'TRACKING_SETTINGS_NOT_SET' } };
+    const port = (serveur.address() as AddressInfo).port;
+    const distante = { apiUrl: 'https://recette.fidju.sn', keycloakUrl: `http://127.0.0.1:${port}` };
+    await expect(garantirParametresDeSuivi(clientAdmin(), distante)).rejects.toThrow();
+    const keycloakDistant = { apiUrl: `http://127.0.0.1:${port}`, keycloakUrl: 'https://auth.fidju.sn' };
+    await expect(garantirParametresDeSuivi(clientAdmin(), keycloakDistant)).rejects.toThrow();
+    expect(requetes.filter((r) => r.startsWith('PUT'))).toHaveLength(0);
+  });
 });

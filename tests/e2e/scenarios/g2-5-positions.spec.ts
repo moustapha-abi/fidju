@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { nouvelleCle, type EtatVehicule, type PointPosition, type ResultatLot, type Service } from '../outils/api';
 import { pause } from '../outils/attente';
+import { lireConfig } from '../outils/config';
 import { expect, test } from '../outils/fixtures';
 import {
   construirePoints,
   ecartMs,
+  exigerPileLocale,
   garantirParametresDeSuivi,
   instantsEspaces,
   memeInstant,
@@ -116,6 +118,7 @@ test.describe('Critère 5 — positions des tricycles', () => {
     });
 
     await test.step('Étape 3 : après la saisie (valeurs d’essai), le même lot, sous la même clé, passe : rien n’avait été mémorisé', async () => {
+      exigerPileLocale(lireConfig());
       const saisie = await admin.modifierParametresSuivi(PARAMETRES_DE_SUIVI_D_ESSAI);
       expect(saisie.statut, JSON.stringify(saisie.corps)).toBe(200);
       const relue = await admin.lireParametresSuivi();
@@ -183,9 +186,13 @@ test.describe('Critère 5 — positions des tricycles', () => {
         expect(d.position.accuracyMeters).toBe(8);
         expect(d.receivedAt, compte).toBeTruthy();
         // Minimisation (websocket.md 3.1) : ni plaque, ni prénom, ni nom du chauffeur dans le message.
-        expect.soft(Object.keys(d), `${compte} : champs du message`).not.toContain('plateNumber');
-        expect.soft(Object.keys(d), `${compte} : champs du message`).not.toContain('firstName');
-        expect.soft(Object.keys(d), `${compte} : champs du message`).not.toContain('lastName');
+        const brut = JSON.stringify(trame.data);
+        for (const interdit of ['plateNumber', 'firstName', 'lastName', 'silent']) {
+          expect.soft(brut.includes(`"${interdit}"`), `${compte} : « ${interdit} » absent du message`).toBe(false);
+        }
+        for (const objet of ['vehicle', 'driver']) {
+          expect.soft(Object.keys(d), `${compte} : objet « ${objet} » absent du message`).not.toContain(objet);
+        }
 
         // Un seul message pour ce lot (un par véhicule), même s'il portait trois points.
         const duLot = session.messages.filter(
@@ -252,6 +259,8 @@ test.describe('Critère 5 — positions des tricycles', () => {
 
       const flotteChauffeur = await api.lireFlotte();
       expect(flotteChauffeur.statut, JSON.stringify(flotteChauffeur.corps)).toBe(403);
+      const etatChauffeur = await api.lireEtatVehicule(identite.vehicleId);
+      expect(etatChauffeur.statut, JSON.stringify(etatChauffeur.corps)).toBe(403);
       const flottePassager = await scene.client('passager-test').lireFlotte();
       expect(flottePassager.statut, JSON.stringify(flottePassager.corps)).toBe(403);
       const etatPassager = await scene.client('passager-test').lireEtatVehicule(identite.vehicleId);

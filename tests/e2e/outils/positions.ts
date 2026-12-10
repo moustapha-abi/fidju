@@ -1,3 +1,5 @@
+import { lireConfig, type Config } from './config';
+import { exigerAdresseDeDeveloppement } from './keycloak-admin';
 import { type ClientApi, type ParametresSuivi, type Point, type PointPosition } from './api';
 
 /**
@@ -67,6 +69,12 @@ export function memeInstant(a: string, b: string): boolean {
   return Date.parse(a) === Date.parse(b);
 }
 
+/** Refuse toute adresse du cœur ou de Keycloak qui n'est pas celle de la pile de développement. */
+export function exigerPileLocale(config: Pick<Config, 'apiUrl' | 'keycloakUrl'>): void {
+  exigerAdresseDeDeveloppement(config.apiUrl, 'cœur');
+  exigerAdresseDeDeveloppement(config.keycloakUrl, 'Keycloak');
+}
+
 /**
  * Lit les paramètres de suivi ; si la base n'en a jamais reçu (`404 TRACKING_SETTINGS_NOT_SET`), saisit les valeurs
  * d'essai (`updateTrackingSettings`, compte administrateur). Rend les paramètres en vigueur et `saisisParLeTest`.
@@ -74,6 +82,7 @@ export function memeInstant(a: string, b: string): boolean {
  */
 export async function garantirParametresDeSuivi(
   admin: ClientApi,
+  config: Pick<Config, 'apiUrl' | 'keycloakUrl'> = lireConfig(),
 ): Promise<{ parametres: ParametresSuivi; saisisParLeTest: boolean }> {
   const lecture = await admin.lireParametresSuivi();
   if (lecture.statut === 200) {
@@ -82,6 +91,8 @@ export async function garantirParametresDeSuivi(
   if (lecture.statut !== 404 || lecture.code !== 'TRACKING_SETTINGS_NOT_SET') {
     throw new Error(`getTrackingSettings : HTTP ${lecture.statut} ${lecture.code ?? ''} ${JSON.stringify(lecture.corps ?? '')}`);
   }
+  // Garde-fou avant toute écriture : un paramètre saisi ne s'efface pas, on n'écrit que sur la pile de développement.
+  exigerPileLocale(config);
   const saisie = await admin.modifierParametresSuivi(PARAMETRES_DE_SUIVI_D_ESSAI);
   if (saisie.statut !== 200) {
     throw new Error(`updateTrackingSettings : HTTP ${saisie.statut} ${saisie.code ?? ''} ${JSON.stringify(saisie.corps ?? '')}`);
