@@ -49,6 +49,9 @@ class OfferController extends Notifier<OfferState> {
   /// Une lecture de la proposition est en cours : un rattrapage ne s'y ajoute pas.
   bool _reading = false;
 
+  /// Un rattrapage a été demandé pendant une lecture : il repart à sa fin.
+  bool _rereadPending = false;
+
   /// Le cœur a répondu 401 ou 403 à une lecture : les rattrapages automatiques
   /// s'arrêtent jusqu'à un nouvel affichage de Disponible ([enter]) ou « Actualiser ».
   bool _loadHalted = false;
@@ -66,6 +69,14 @@ class OfferController extends Notifier<OfferState> {
   /// Dernière proposition finie dont le chauffeur a vu le message : une relecture qui la
   /// rendrait encore est ignorée (pas de message qui revient en boucle).
   String? _dismissedOfferId;
+
+  /// Propositions dont le direct a annoncé la fin : un `DISPATCH_OFFER` qui arriverait
+  /// après leur fermeture (ordre non garanti) ne la rouvre pas. Borné, en mémoire seulement.
+  final Set<String> _liveClosedIds = <String>{};
+
+  /// Nombre de propositions reçues en direct : une lecture partie avant elle et rendue `204`
+  /// après ne la retire pas.
+  int _liveOffers = 0;
 
   @override
   OfferState build() {
@@ -116,11 +127,52 @@ class OfferController extends Notifier<OfferState> {
   /// `Retry-After`. Sans effet sur une acceptation en suspens : un `204` ou une panne de
   /// lecture ne la concluent pas.
   Future<void> catchUp() async {
-    if (_reading || _loadHalted) return;
+    if (_loadHalted) return;
+    if (_reading) {
+      // Une lecture est en cours (par exemple partie avant l'abonnement) : une seconde part
+      // après elle (contrat, section 5 : resynchroniser APRÈS les abonnements).
+      _rereadPending = true;
+      return;
+    }
     final DateTime? notBefore = _loadNotBefore;
     if (notBefore != null && _now().isBefore(notBefore)) return;
     if (!_readApplies) return;
     await _load();
+  }
+
+  /// `DISPATCH_OFFER` reçu en direct (`/user/queue/dispatch/offers`, contrat section 3.6) :
+  /// même chemin que le rattrapage ([_present]), sans effet sur une proposition déjà affichée
+  /// ou terminée (doublon avec le rattrapage REST), sur une proposition déjà annoncée comme
+  /// close, ni pendant un envoi, une acceptation ou un message de fin. [sentAt] (heure
+  /// d'émission du serveur) recale le temps restant, à défaut de l'en-tête `Date` d'une lecture.
+  void onLiveOffer(DispatchOffer offer, {DateTime? sentAt}) {
+    if (!ref.mounted) return;
+    if (_liveClosedIds.contains(offer.id)) return;
+    if (offer.id == state.offer?.id) return;
+    if (!_readApplies) return;
+    _liveOffers++;
+    _present(CurrentOffer(offer: offer, serverTime: sentAt?.toUtc()));
+  }
+
+  /// `DISPATCH_OFFER_CLOSED` reçu en direct : la proposition affichée n'attend plus de réponse
+  /// (`EXPIRED` : délai écoulé ; `WITHDRAWN`, `ACCEPTED`, `DECLINED` ou statut inconnu : plus
+  /// disponible). Sans effet pendant un envoi (la réponse du cœur tranche) ni sur une
+  /// acceptation en suspens (seul son rejeu tranche, réserve R4).
+  void onLiveClosed(String offerId, String status) {
+    if (!ref.mounted) return;
+    if (_liveClosedIds.length >= 16) _liveClosedIds.remove(_liveClosedIds.first);
+    _liveClosedIds.add(offerId);
+    final OfferState current = state;
+    if (current.phase != OfferPhase.offered || current.offer?.id != offerId) return;
+    if (_acceptKey != null) return;
+    _closeOffer();
+    state = current.copyWith(
+      phase: status == 'EXPIRED' ? OfferPhase.expired : OfferPhase.unavailable,
+      remaining: Duration.zero,
+      acceptPending: false,
+      clearGesture: true,
+      clearFailure: true,
+    );
   }
 
   /// Le message de fin de proposition a été vu (ou la course acceptée est finie) : la
@@ -165,13 +217,25 @@ class OfferController extends Notifier<OfferState> {
 
   Future<void> _load() async {
     _reading = true;
+    final int liveSeen = _liveOffers;
     try {
       final CurrentOffer? current = await _gateway.loadCurrent();
       if (!ref.mounted || !_readApplies) return;
+      // Une proposition est arrivée en direct pendant la lecture : cette lecture, plus
+      // ancienne qu'elle, ne la remplace ni ne la retire (le rattrapage suivant tranchera).
+      if (_liveOffers != liveSeen) return;
       _loadHalted = false;
       _loadNotBefore = null;
+      // Proposition déjà annoncée close en direct : une réponse plus ancienne qui la rend
+      // encore en attente ne la rouvre pas.
       if (current == null) {
         _noOffer();
+        return;
+      }
+      if (_liveClosedIds.contains(current.offer.id)) {
+        // Close déjà annoncée : ne touche qu'à l'état de repos ou à cette même proposition.
+        final String? shown = state.offer?.id;
+        if (shown == null || shown == current.offer.id) _noOffer();
         return;
       }
       _present(current);
@@ -205,6 +269,10 @@ class OfferController extends Notifier<OfferState> {
       state = const OfferState(phase: OfferPhase.loadFailed, failure: OfferFailure.unexpected);
     } finally {
       _reading = false;
+      if (_rereadPending) {
+        _rereadPending = false;
+        if (ref.mounted && _readApplies && !_loadHalted && !_loadWaiting) unawaited(_load());
+      }
     }
   }
 
