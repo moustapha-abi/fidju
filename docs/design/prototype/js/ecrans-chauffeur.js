@@ -160,6 +160,7 @@
     var aff = val ? nb(val) : '';
     var corps = '<h1 class="chf-h1">' + c.t(fin ? 'd.km.titreFin' : 'd.km.titre') + '</h1>' +
       '<p class="chf-sous">' + c.t('d.km.dernier', { km: dernier }) + '</p>' +
+      (fin ? rappelEnc(c, d, true) : '') +
       '<div class="chf-km' + (d.kmErreur ? ' err' : '') + '" role="status" aria-label="' + c.t(fin ? 'd.km.titreFin' : 'd.km.titre') + '">' + (aff ? '<b>' + aff + '</b><span>km</span>' : '<span class="ph">' + c.t('d.km.ph') + '</span>') + '</div>' +
       err + clavier(c);
     var actions = '<button type="button" class="btn btn-p tab-btn" data-act="' + actionKm + '">' + c.t('d.km.valider') + '</button>';
@@ -203,11 +204,32 @@
     return ecranChf(c, d, corps, actions);
   };
 
+  /* Rappel d'un encaissement en espèces resté en file ou refusé au renvoi (L1-PAY-01, issue #199, proposition 52).
+     Affiché sur « Disponible » et à l'étape de fermeture du service (kilométrage de fin), tant que l'encaissement n'est pas
+     reçu par FIDJU. Toute la carte est un bouton (au moins 64 dp) qui ouvre la course concernée (étape « enc-suivi »).
+     Deux états, sans rouge (réservé à l'alerte) : « en file » = carte sombre à filet jaune, ton calme ; « refusé » = carte
+     claire, plus visible, avec la consigne « Prévenez le gestionnaire de flotte. ». Aucun blocage : le rappel ne désactive
+     aucun bouton, le cœur seul décide de la fermeture. d.rappelEnc : 'file' | 'refus' ; d.rappelCourse : référence de la course. */
+  function rappelEnc(c, d, court) {
+    var etat = d.rappelEnc;
+    if (etat !== 'file' && etat !== 'refus') return '';
+    var refus = etat === 'refus';
+    var r = ui.course(d, d.rappelCourse) || { id: d.rappelCourse || 'C-DEMO-1018', du: 500 };
+    var titre = c.t(refus ? 'd.rap.refusTitre' : 'd.rap.fileTitre');
+    var texte = c.t(refus ? 'd.rap.refusTexte' : 'd.rap.fileTexte');
+    var ligne = c.t('d.rap.ligne', { id: r.id, m: ui.fcfa(r.du) });
+    return '<button type="button" class="chf-rappel ' + (refus ? 'refus' : 'file') + (court ? ' court' : '') + '" data-go="enc-suivi" aria-label="' + ui.esc(titre + '. ' + texte + ' ' + ligne + '. ' + c.t('d.rap.voir')) + '">' +
+      '<span class="chf-rappel-ic">' + ic(refus ? 'info' : 'attente', 26) + '</span>' +
+      '<span class="chf-rappel-t"><b>' + titre + '</b><span>' + texte + '</span><small>' + ligne + '</small></span>' +
+      '<span class="chf-rappel-voir"><span>' + c.t('d.rap.voir') + '</span>' + ic('suivant', 22) + '</span></button>';
+  }
+
   /* Écran 4 (repos) — Disponible, en attente d'une course. Écran le plus vu : carte en haut, état en gros,
      geste clé « Course hélée » en 96 dp, fermeture du service en action secondaire. */
   function dispo(c, d, msg) {
-    var h = msg ? 250 : 340;
-    var vue = msg ? window.carte.centre(580, 440, 1.0, 360, h, 180, h / 2) : window.carte.centre(560, 470, 1.15, 360, h, 180, 150);
+    var rap = rappelEnc(c, d, false);
+    var h = rap ? (msg ? 120 : 190) : msg ? 250 : 340;
+    var vue = msg || rap ? window.carte.centre(580, 440, 1.0, 360, h, 180, h / 2) : window.carte.centre(560, 470, 1.15, 360, h, 180, 150);
     var etat = c.online
       ? '<div class="chf-etat" role="status"><span class="chf-etat-pt">' + '</span><div><b>' + c.t('d.st.dispo') + '</b><span>' + c.t('d.dispo.attente') + '</span><span>' + c.t('d.dispo.sous') + '</span></div></div>'
       : '<div class="chf-etat hl" role="status"><span class="chf-etat-ic">' + ic('horsreseau', 30) + '</span><div><b>' + c.t('d.st.dispo') + '</b><span>' + c.t('d.dispo.horsReseau') + '</span></div></div>';
@@ -216,7 +238,7 @@
       '<div class="chf-pan">' +
       '<div class="chf-ident"><span class="avatar">MD</span><div><b>Modou DÉMO</b><span>' + c.t('d.tete.service', { n: '02', h: d.debut || '07:04' }) + '</span></div></div>' +
       (msg ? '<p class="msg msg-info sombre" role="status">' + ic('info', 22) + '<span>' + c.t(msg.cle) + '</span></p>' : '') +
-      etat + compteurs(c, d) +
+      rap + etat + compteurs(c, d) +
       '<button type="button" class="btn btn-p tres-grand" data-act="helee" data-go="helee">' + ic('tricycle', 36) + '<span class="chf-helee"><b>' + c.t('d.dispo.helee') + '</b><span>' + c.t('d.dispo.heleeSous') + '</span></span></button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="km-fin">' + ic('deconnexion', 24) + c.t('d.fermerService') + '</button>' +
       '</div></div>';
@@ -478,6 +500,30 @@
         '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="modeEsp" data-go="encaisser">' + c.t('d.wqr.toutEsp') + '</button>'
         : '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="modeEsp" data-go="encaisser">' + c.t('d.wqr.especes') + '</button>');
     return ecranCourse(c, d, { carte: carteArrivee(d, 200), corps: corps });
+  };
+
+  /* Course concernée par le rappel (L1-PAY-01, issue #199, proposition 52) : reprend les deux écrans de l'app livrée pour un
+     encaissement en espèces en file (pastille « Payée · en file », carte « Encaissement en file, pas encore reçu par FIDJU »)
+     ou refusé (« Encaissement refusé » et sa cause), avec « Je suis disponible » en geste principal et « Actualiser » en
+     secondaire, inactif sans réseau. « Je suis disponible » ramène à l'étape d'origine (d.rappelRetour). */
+  E.c_enc_suivi = function (c, d) {
+    var refus = d.rappelEnc === 'refus';
+    var r = ui.course(d, d.rappelCourse) || { id: d.rappelCourse || 'C-DEMO-1018', du: 500 };
+    var corps;
+    if (refus) {
+      corps = ligneStatut(c, 'd.st.terminee', 'blanc') +
+        '<div class="suivi-refus"><span class="icone-ronde jaune">' + ic('info', 32) + '</span>' +
+        '<h1 class="chf-h2">' + c.t('d.rap.refusTitre') + '</h1><p>' + c.t('d.rap.refusCause') + '</p>' +
+        '<small>' + c.t('d.rap.ligne', { id: r.id, m: ui.fcfa(r.du) }) + '</small></div>';
+    } else {
+      corps = ligneStatut(c, 'd.st.payeeFile', 'vert') +
+        '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.rap.fileTitre') + '</b></div>' +
+        '<div class="paie-montant"><small>' + c.t('p.pay.especes') + ' · ' + r.id + '</small><b>' + ui.fcfa(r.du) + '</b></div>' +
+        '<p>' + c.t('d.paye.fileTexteEsp') + '</p></div>';
+    }
+    corps += '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.rappelRetour || 'dispo') + '">' + c.t('d.paye.retour') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2"' + (c.online ? ' data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"' : ' disabled aria-disabled="true"') + '>' + ic('actualiser', 24) + c.t('d.offre.actualiser') + '</button>';
+    return ecranCourse(c, d, { carte: carteArrivee(d, refus ? 160 : 190), corps: corps, cls: 'chf-suivi' });
   };
 
   /* Saisie de la part payée par Wave (ADR 0081, décision 2), pour toute course : pavé numérique du relevé du kilométrage,

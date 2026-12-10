@@ -21,6 +21,23 @@
     return [course('C-DEMO-1012', '07:31', 'helee', 500, 'especes'), course('C-DEMO-1015', '08:47', 'app', 500, 'especes'), course('C-DEMO-1018', '09:20', 'app', 400, 'especes')];
   }
 
+  /* Rappel d'un encaissement en espèces en file ou refusé (L1-PAY-01, issue #199, proposition 52). Fonctions de variante : elles
+     posent l'état du rappel et ajustent la course (refusée : elle repasse « terminée non payée » et sort des espèces à remettre ;
+     en file : de même, car « Espèces à remettre » vient du cœur et ne compte pas un encaissement qu'il n'a pas reçu, comme dans l'app livrée ;
+     reçue : la course repasse payée et le rappel disparaît). */
+  function rappelEnc(etat, id, retour, h, origine) {
+    return function (d) {
+      d.service = d.service || [];
+      var r = ui.course(d, id);
+      if (!r) { r = course(id, h, origine, 500, 'especes'); d.service.push(r); }
+      if (etat) { r.statut = 'TERMINEE'; r.recu = null; }
+      else { r.statut = 'PAYEE'; r.recu = r.du; }
+      d.rappelEnc = etat; d.rappelCourse = etat ? id : null; d.rappelRetour = retour;
+      if (etat === 'file') d.file = Math.max(d.file || 0, 1);
+      if (etat !== 'file' && d.file) d.file = 0;
+    };
+  }
+
   /* Étapes du paiement par Wave avec le QR fixe du marchand et du paiement en deux parts (ADR 0081, issue #547), jouées
      depuis le choix du mode d'une course hélée (parcours 3) et depuis l'écran espèces d'une course de l'opérateur
      (parcours 2). Chaque règle qui dépend d'une question ouverte de l'ADR est une proposition du README (39 à 49). */
@@ -245,7 +262,13 @@
         variantes: [{ label: 'Alerte en attente (partie 2)', net: false, go: 'c-alerte-envoyee', erreur: true }] },
       'file': { app: 'chf', ecran: 'c_file', statut: 'EN_COURSE', titre: 'Actions en attente d\'envoi', heure: '10:16', set: { file: 2, fileRetour: 'helee' },
         note: 'La file locale vue depuis le bandeau « Hors réseau » : les actions gardées sur le téléphone et leur état (ADR 0014, point 4). Réseau revenu, l\'écran dit que tout est parti. Aucune action ne se supprime depuis cet écran. Vue pendant la course, l\'écran ramène à la course et non au service. Le point d\'entrée (toucher le bandeau) reste à confirmer (README).' },
-      'dispo-apres': { app: 'chf', ecran: 'c_dispo', ref: 4, titre: 'De nouveau disponible', heure: '10:21', note: 'Retour au statut Disponible, compteurs à jour : « Espèces à remettre » ne compte que les espèces, jamais une part Wave (ADR 0081, décision 4).' }
+      'dispo-apres': { app: 'chf', ecran: 'c_dispo', ref: 4, titre: 'De nouveau disponible', heure: '10:21', note: 'Retour au statut Disponible, compteurs à jour : « Espèces à remettre » ne compte que les espèces, jamais une part Wave (ADR 0081, décision 4). Si l\'encaissement n\'est pas encore reçu par FIDJU (en file, ou refusé au renvoi), un rappel s\'affiche au-dessus de l\'état, tant que le cœur ne l\'a pas accepté : carte à toucher, qui ouvre la course concernée (proposition 52). Il ne bloque rien : « Course hélée » et « Fermer mon service » restent offerts.',
+        variantes: [{ label: 'Encaissement resté en file (sans réseau)', net: false, go: 'dispo-apres', set: rappelEnc('file', 'C-DEMO-1030', 'dispo-apres', '10:20', 'helee'), aide: 'Rappel « Encaissement en file, pas encore reçu par FIDJU ». Touchez la carte pour ouvrir la course. « Espèces à remettre » ne compte pas l\'encaissement tant que FIDJU ne l\'a pas reçu (compteurs du cœur).' },
+          { label: 'Réseau revenu, encaissement pas encore parti', net: true, go: 'dispo-apres', set: rappelEnc('file', 'C-DEMO-1030', 'dispo-apres', '10:20', 'helee'), aide: 'Même rappel : tant que FIDJU n\'a rien reçu, il reste.' },
+          { label: 'Encaissement refusé au renvoi (remise déjà validée)', net: true, go: 'dispo-apres', erreur: true, set: rappelEnc('refus', 'C-DEMO-1030', 'dispo-apres', '10:20', 'helee'), aide: 'Rappel « Encaissement refusé » avec la consigne de prévenir le gestionnaire de flotte. Le compteur « Espèces à remettre » ne compte pas la course.' },
+          { label: 'Encaissement reçu par FIDJU : le rappel disparaît', net: true, go: 'dispo-apres', set: rappelEnc(null, 'C-DEMO-1030', 'dispo-apres', '10:20', 'helee') }] },
+      'enc-suivi': { app: 'chf', ecran: 'c_enc_suivi', ref: 4, statut: 'TERMINEE', titre: 'Course concernée par le rappel', heure: '10:22',
+        note: 'Ouverte depuis la carte de rappel (proposition 52). Reprend les deux écrans de l\'app livrée : encaissement en file (pastille « Payée · en file », « Encaissement en file, pas encore reçu par FIDJU ») ou « Encaissement refusé » avec sa cause. « Je suis disponible » en geste principal, « Actualiser » en secondaire (inactif sans réseau). Les autres causes de refus (montant dû changé, course introuvable) et l\'encaissement expiré gardent le texte de l\'app : ils ne sont pas redessinés ici.' }
     }
   });
   (function () { var w = etapesWave('10:20'); for (var k in w) P[P.length - 1].etapes[k] = w[k]; })();
@@ -329,7 +352,9 @@
         note: 'Le chauffeur touche « Fermer mon service », en bas du panneau.',
         variantes: [{ label: 'Une course est en cours', go: 'fin-refusee', erreur: true },
           { label: 'Un paiement Wave est en attente', go: 'fin-wave', erreur: true, aide: 'Course C-DEMO-1022 : encaissez-la en espèces, ou attendez la fin du délai d\'attente Wave.',
-            set: function (d) { var r = ui.course(d, 'C-DEMO-1022'); r.mode = 'wave'; r.statut = 'TERMINEE'; r.recu = null; d.rejeu = false; } }] },
+            set: function (d) { var r = ui.course(d, 'C-DEMO-1022'); r.mode = 'wave'; r.statut = 'TERMINEE'; r.recu = null; d.rejeu = false; } },
+          { label: 'Un encaissement en espèces est resté en file', net: false, go: 'dispo', set: rappelEnc('file', 'C-DEMO-1021', 'dispo', '13:05', 'helee'), aide: 'Rappel sur « Disponible », puis « Fermer mon service » : le même rappel s\'affiche au kilométrage de fin (proposition 52).' },
+          { label: 'Un encaissement en espèces a été refusé au renvoi', net: true, go: 'dispo', erreur: true, set: rappelEnc('refus', 'C-DEMO-1021', 'dispo', '13:05', 'helee'), aide: 'Rappel « Encaissement refusé » sur « Disponible » et au kilométrage de fin ; la fermeture reste possible, c\'est le cœur qui décide.' }] },
       'fin-refusee': { app: 'chf', ecran: 'c_fin_refusee', ref: 4, statut: 'EN_COURSE', titre: 'Fermeture refusée : course en cours', heure: '15:00',
         note: 'Un service ne peut pas être fermé pendant une course en cours (L1-DRV-01) : le refus vient du serveur, le service reste ouvert et le chauffeur reste connecté.' },
       'fin-wave': { app: 'chf', ecran: 'c_fin_wave', ref: 4, statut: 'TERMINEE', titre: 'Fermeture refusée : paiement Wave en attente', heure: '15:00',
@@ -337,7 +362,9 @@
         variantes: [{ label: 'Wave refusé, abandonné ou délai écoulé : fermeture permise', go: 'recap', aide: 'La course reste « Terminée non payée » : elle sort de la remise et entre dans « Courses non payées » (L1-PAY-02).' }] },
       'encaisser-fin': { app: 'chf', ecran: 'c_encaisser', ref: 4, statut: 'TERMINEE', titre: 'Encaisser avant de fermer', heure: '15:01', note: 'Encaissement en espèces de la course en attente.' },
       'paye': { app: 'chf', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Course payée', heure: '15:01', note: 'La course est payée en espèces : elle entre dans le montant attendu de la remise ; retour à la fermeture du service. Sans réseau (choix C, 9 décembre 2026, issue #562) : la pastille dit « Payée · en file », mais l\'écran ne dit pas « Course payée » ; il dit « Encaissement en file, pas encore reçu par FIDJU » (espèces) ou « Déclaration en file, pas encore reçue par FIDJU » (Wave, QR), avec la consigne « Gardez le téléphone allumé. ».' },
-      'km-fin': { app: 'chf', ecran: 'c_km_fin', titre: 'Kilométrage de fin', heure: '15:01', note: 'Relevé de fin de service, contrôlé comme le relevé de début : refusé s\'il est inférieur au dernier relevé (le relevé de début du service).',
+      'enc-suivi': { app: 'chf', ecran: 'c_enc_suivi', ref: 4, statut: 'TERMINEE', titre: 'Course concernée par le rappel', heure: '15:01',
+        note: 'Ouverte depuis la carte de rappel de « Disponible » ou du kilométrage de fin (proposition 52). « Je suis disponible » ramène à « Disponible » ; le service reste ouvert.' },
+      'km-fin': { app: 'chf', ecran: 'c_km_fin', titre: 'Kilométrage de fin', heure: '15:01', note: 'Relevé de fin de service, contrôlé comme le relevé de début : refusé s\'il est inférieur au dernier relevé (le relevé de début du service). Si un encaissement en espèces est en file ou refusé, le rappel de « Disponible » est répété sous le titre, en version courte : il ne bloque pas la validation du relevé (proposition 52).',
         variantes: [{ label: 'Kilométrage inférieur au dernier relevé', go: 'km-fin', set: { kmFin: '12400', kmErreur: false }, erreur: true, aide: 'Puis appuyez sur « Valider le kilométrage ».' },
           { label: 'Kilométrage anormalement élevé', go: 'km-fin', set: { kmFin: '92538', kmErreur: false, kmAvert: false }, erreur: true, aide: 'Puis « Valider le kilométrage » : avertissement, sans refus.' }] },
       'recap': { app: 'chf', ecran: 'c_recap', titre: 'Récapitulatif du service', heure: '15:02',
