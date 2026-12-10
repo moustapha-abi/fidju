@@ -400,6 +400,59 @@ void main() {
       expect(offers.loadCount, 0);
       expect(find.text(fr.rideStatusToPassenger), findsWidgets);
       expect(tester.takeException(), isNull);
+
+      // `/ws` reste injoignable, sans aucun CONNECTED : l'annulation servie par REST est vue au
+      // tick suivant du suivi périodique.
+      rides.ride = rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 5);
+      final int loads = rides.loaded.length;
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+      expect(rides.loaded.length, greaterThan(loads), reason: 'relecture périodique sans direct');
+      expect(find.text(fr.rideStatusToPassenger), findsNothing);
+      expect(client.status, StompStatus.waiting);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('connecté, abonnement de course actif : le suivi périodique s\'arrête', (tester) async {
+      unawaited(client.dispose());
+      int attempts = 0;
+      client = StompClient(
+        url: Uri.parse('wss://api.test/ws'),
+        auth: _Auth(),
+        connect: (Uri url) async {
+          // Première tentative en échec, la seconde aboutit.
+          if (attempts++ == 0) throw Exception('injoignable');
+          final _Transport transport = _Transport();
+          transports.add(transport);
+          return transport;
+        },
+        timers: (Duration delay, void Function() callback) {
+          timerCallbacks.add(callback);
+          return _InertTimer();
+        },
+      );
+      await pumpAvailable(tester, currentRideId: demoRideId);
+      expect(client.status, StompStatus.waiting);
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+
+      // Le suivi REST tourne tant que le direct est indisponible.
+      int loads = rides.loaded.length;
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+      expect(rides.loaded.length, greaterThan(loads));
+
+      // Reconnexion : abonnement de course actif, le suivi périodique s'arrête.
+      timerCallbacks.last();
+      await settle(tester);
+      await connected(tester);
+      expect(client.status, StompStatus.connected);
+      loads = rides.loaded.length;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+      expect(rides.loaded.length, loads, reason: 'plus de getRide sur les ticks suivants');
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
     });
   });
 

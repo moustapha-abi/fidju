@@ -88,12 +88,50 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   /// réutilisée, à confirmer comme valeur de configuration des applications.
   Timer? _restFollow;
 
+  /// Le client du direct n'est pas connecté (attente d'une reconnexion ou arrêt) : `/ws` est
+  /// inaccessible, la course se suit par REST jusqu'au prochain `CONNECTED`.
+  bool _directDown = false;
+
+  /// L'abonnement au statut de la course a été abandonné après les refus du cœur.
+  bool _rideSubscriptionAbandoned = false;
+
   bool get _rideOpen => ref.read(offerControllerProvider).phase == OfferPhase.accepted;
 
   /// Relit la course ouverte, par REST, sans dépendre de l'abonnement à son statut.
   void _reloadOpenRide() {
     if (!mounted || !_rideOpen) return;
     unawaited(ref.read(rideControllerProvider.notifier).reload());
+  }
+
+  /// Un seul minuteur de suivi REST à la fois : démarré quand une course est ouverte ou en
+  /// reprise et que son statut n'arrive pas en direct (direct indisponible ou abonnement de
+  /// course abandonné), arrêté sinon (section 5, dernier alinéa).
+  void _syncRestFollow() {
+    final bool wanted = mounted &&
+        (_rideOpen || _controller.resumePending) &&
+        (_directDown || _rideSubscriptionAbandoned);
+    if (!wanted) {
+      _stopRestFollow();
+      return;
+    }
+    _restFollow ??= Timer.periodic(ref.read(waveRefreshIntervalProvider), (Timer timer) {
+      if (!mounted || (!_rideOpen && !_controller.resumePending)) {
+        _stopRestFollow();
+        return;
+      }
+      // Reprise en attente : relancée à chaque tick ; `catchUp` ne lance pas de lecture
+      // concurrente (une lecture en cours en met une seconde en file, derrière elle).
+      if (_controller.resumePending) {
+        _controller.markResumeReady();
+        unawaited(_controller.catchUp());
+      }
+      _reloadOpenRide();
+    });
+  }
+
+  void _stopRestFollow() {
+    _restFollow?.cancel();
+    _restFollow = null;
   }
 
   @override
@@ -165,6 +203,8 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   /// par la reprise est relue après une reconnexion.
   void _onLiveConnected() {
     if (!mounted) return;
+    _directDown = false;
+    _syncRestFollow();
     _controller.markResumeReady();
     unawaited(_controller.catchUp());
     // Course ouverte : relue à chaque `CONNECTED`, que son abonnement soit encore actif ou non.
@@ -175,7 +215,10 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   /// le direct ne revient pas, la course à reprendre est relue par REST, à chaque attente du
   /// client (délai croissant) ; un `CONNECTED` ultérieur relit de nouveau, après l'abonnement.
   void _onLiveWaiting() {
-    if (!mounted || !_controller.resumePending) return;
+    if (!mounted) return;
+    _directDown = true;
+    _syncRestFollow();
+    if (!_controller.resumePending) return;
     _controller.markResumeReady();
     unawaited(_controller.catchUp());
   }
@@ -183,7 +226,10 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   /// Direct arrêté sans reconnexion (refus, plus de session) : l'app suit par REST, la course à
   /// reprendre est relue sans attendre un abonnement qui ne viendra pas.
   void _onLiveStopped() {
-    if (!mounted || !_controller.resumePending) return;
+    if (!mounted) return;
+    _directDown = true;
+    _syncRestFollow();
+    if (!_controller.resumePending) return;
     _controller.markResumeReady();
     unawaited(_controller.catchUp());
   }
@@ -194,21 +240,8 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
     _rideLive = null;
     if (!mounted) return;
     // La course ouverte (ou à ouvrir) se suit par interrogation REST (section 5, étape 8).
-    _restFollow ??= Timer.periodic(ref.read(waveRefreshIntervalProvider), (Timer timer) {
-      if (!mounted || (!_rideOpen && !_controller.resumePending)) {
-        timer.cancel();
-        if (identical(_restFollow, timer)) _restFollow = null;
-        return;
-      }
-      // Reprise en attente (lectures en échec jusqu'à l'abandon de l'abonnement) : relancée à
-      // chaque tick ; `catchUp` ne lance pas de lecture concurrente (une lecture en cours en
-      // met une seconde en file, derrière elle).
-      if (_controller.resumePending) {
-        _controller.markResumeReady();
-        unawaited(_controller.catchUp());
-      }
-      _reloadOpenRide();
-    });
+    _rideSubscriptionAbandoned = true;
+    _syncRestFollow();
     if (!_controller.resumePending) return;
     _controller.markResumeReady();
     unawaited(_controller.catchUp());
@@ -223,8 +256,7 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _noticeTimer?.cancel();
-    _restFollow?.cancel();
-    _restFollow = null;
+    _stopRestFollow();
     unawaited(_network?.cancel());
     _rideLive?.close();
     _rideLive = null;
@@ -258,6 +290,7 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   Widget build(BuildContext context) {
     ref.listen<OfferState>(offerControllerProvider, (OfferState? previous, OfferState next) {
       _syncNotice(next);
+      _syncRestFollow();
       // L'abonnement à la course reprise se ferme quand elle n'est plus à l'écran : reprise
       // réglée sans course à rouvrir, ou course finie.
       if (_rideLive != null && !_controller.resumePending && next.phase != OfferPhase.accepted) {
