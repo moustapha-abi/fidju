@@ -564,6 +564,14 @@
   "@trackingSearchingText": {
     "description": "Texte du premier état du suivi."
   },
+  "trackingOperatorDispatchTitle": "Tous les tricycles sont occupés",
+  "@trackingOperatorDispatchTitle": {
+    "description": "Titre du suivi quand la course est au statut DISPATCH_OPERATEUR (maquette p_aucun, clé p.aucun.titre)."
+  },
+  "trackingOperatorDispatchText": "Un opérateur FIDJU a reçu votre demande et vous attribue le prochain tricycle libre. Restez sur cet écran, nous vous prévenons.",
+  "@trackingOperatorDispatchText": {
+    "description": "Texte du suivi quand la course est au statut DISPATCH_OPERATEUR (maquette p_aucun, clé p.aucun.texte)."
+  },
   "trackingSummaryLabel": "Votre course",
   "@trackingSummaryLabel": {
     "description": "Libellé d'accessibilité du rappel de la destination, du montant et du mode de paiement."

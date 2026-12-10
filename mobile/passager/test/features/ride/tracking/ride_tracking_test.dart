@@ -52,7 +52,7 @@ void main() {
       const Map<String, TrackingStage> expected = <String, TrackingStage>{
         'DEMANDEE': TrackingStage.searching,
         'RECHERCHE': TrackingStage.searching,
-        'DISPATCH_OPERATEUR': TrackingStage.searching,
+        'DISPATCH_OPERATEUR': TrackingStage.operatorDispatch,
         'ACCEPTEE': TrackingStage.accepted,
         'SUR_PLACE': TrackingStage.arrived,
         'EN_COURSE': TrackingStage.inProgress,
@@ -304,13 +304,87 @@ void main() {
       );
     });
 
-    testWidgets('DISPATCH_OPERATEUR garde l\'écran de recherche', (WidgetTester tester) async {
+    testWidgets('DISPATCH_OPERATEUR : message d\'attente de l\'opérateur, pas la recherche', (
+      WidgetTester tester,
+    ) async {
       final TrackingBackend backend = TrackingBackend()
         ..rideScript.add(trackedRideJson(status: 'DISPATCH_OPERATEUR'));
 
       await pumpTracking(tester, backend: backend);
 
+      expect(find.text('Tous les tricycles sont occupés'), findsOneWidget);
+      expect(
+        find.text(
+          'Un opérateur FIDJU a reçu votre demande et vous attribue le prochain '
+          'tricycle libre. Restez sur cet écran, nous vous prévenons.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(fr.trackingOperatorDispatchTitle), findsOneWidget);
+      expect(find.text(fr.trackingSearchingTitle), findsNothing);
+      // Récapitulatif de la course et aucun bouton d'appel (aucun numéro servi).
+      expect(find.byKey(const ValueKey<String>('tracking-summary')), findsOneWidget);
+      expect(find.text('Gare routière'), findsOneWidget);
+      expect(find.byType(FilledButton), findsNothing);
+      expect(find.byType(OutlinedButton), findsNothing);
+    });
+
+    for (final String status in <String>['DEMANDEE', 'RECHERCHE']) {
+      testWidgets('$status : « Recherche d\'un chauffeur… » inchangé', (
+        WidgetTester tester,
+      ) async {
+        final TrackingBackend backend = TrackingBackend()
+          ..rideScript.add(trackedRideJson(status: status));
+
+        await pumpTracking(tester, backend: backend);
+
+        expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
+        expect(find.text(fr.trackingSearchingText), findsOneWidget);
+        expect(find.text(fr.trackingOperatorDispatchTitle), findsNothing);
+      });
+    }
+
+    testWidgets('DISPATCH_OPERATEUR, puis plus de réseau : le message reste avec le bandeau', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.addAll(<Object>[
+          trackedRideJson(status: 'DISPATCH_OPERATEUR'),
+          const NetworkUnavailable(NetworkFailure.unreachable),
+        ]);
+
+      await pumpTracking(tester, backend: backend);
+      await elapse(tester, pollInterval);
+
+      expect(find.text(fr.trackingOffline), findsOneWidget);
+      expect(find.text(fr.trackingOperatorDispatchTitle), findsOneWidget);
+    });
+
+    testWidgets('la relecture fait passer RECHERCHE, DISPATCH_OPERATEUR puis ACCEPTEE', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.addAll(<Object>[
+          trackedRideJson(status: 'RECHERCHE', revision: 1),
+          trackedRideJson(status: 'DISPATCH_OPERATEUR', revision: 2),
+          trackedRideJson(
+            status: 'ACCEPTEE',
+            revision: 3,
+            driver: driverJson(),
+            vehicle: vehicleJson(),
+          ),
+        ]);
+
+      await pumpTracking(tester, backend: backend);
       expect(find.text(fr.trackingSearchingTitle), findsOneWidget);
+
+      await elapse(tester, pollInterval);
+      expect(find.text(fr.trackingOperatorDispatchTitle), findsOneWidget);
+      expect(find.text(fr.trackingSearchingTitle), findsNothing);
+
+      await elapse(tester, pollInterval);
+      expect(find.text(fr.trackingAcceptedTitle), findsOneWidget);
+      expect(find.text(fr.trackingOperatorDispatchTitle), findsNothing);
     });
 
     testWidgets('statut inconnu : un message, pas d\'écran vide', (WidgetTester tester) async {
