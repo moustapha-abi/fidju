@@ -2,6 +2,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
+import '../../service/widgets/service_scaffold.dart' show HintedScroll;
 
 /// Part maximale de la hauteur disponible réservée au bloc d'actions.
 const double _actionsMaxShare = 0.5;
@@ -23,6 +24,7 @@ class RideScaffold extends StatelessWidget {
     required this.body,
     this.actions = const <Widget>[],
     this.banner,
+    this.scrollHint = false,
   });
 
   final Widget body;
@@ -32,6 +34,10 @@ class RideScaffold extends StatelessWidget {
 
   /// Bandeau posé sous le logo (hors réseau).
   final Widget? banner;
+
+  /// Indice « il y a la suite » au pied du corps tant qu'il reste du contenu à faire défiler
+  /// (charte : indice de défilement).
+  final bool scrollHint;
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +91,9 @@ class RideScaffold extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: <Widget>[
                           Flexible(
-                            child: SingleChildScrollView(
+                            child: HintedScroll(
+                              hint: scrollHint,
+                              background: FidjuColors.black,
                               padding: EdgeInsets.fromLTRB(
                                 FidjuSpacing.lg,
                                 FidjuSpacing.xl,

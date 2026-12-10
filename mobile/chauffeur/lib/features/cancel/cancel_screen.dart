@@ -135,6 +135,7 @@ class _CancelScreenState extends ConsumerState<CancelScreen> {
       ],
     );
     return RideScaffold(
+      scrollHint: true,
       banner: state.blockedByNetwork ? RideOfflineStrip(message: l10n.cancelOfflineBanner) : null,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -274,6 +275,10 @@ class _CancelScreenState extends ConsumerState<CancelScreen> {
     if (failure != null) {
       return _Reason(Icons.error_outline, cancelFailureText(l10n, failure), traceId: state.traceId);
     }
+    // Motif verrouillé, réseau revenu, aucune réponse reçue : l'annulation n'est pas confirmée.
+    // « Le passager sera prévenu » serait faux ; même texte et même pictogramme que l'échec
+    // « cœur occupé » (maquette « annulation non confirmée »).
+    if (state.reasonLocked) return _Reason(Icons.error_outline, l10n.cancelFailureBusy);
     if (state.reasonEmpty) return _Reason(Icons.info_outline, l10n.cancelReasonEmpty);
     return _Reason(Icons.check, l10n.cancelReady);
   }

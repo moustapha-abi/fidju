@@ -5,6 +5,7 @@ import 'package:chauffeur/features/cancel/cancel_gateway.dart';
 import 'package:chauffeur/features/cancel/cancel_screen.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
+import 'package:chauffeur/features/service/widgets/service_scaffold.dart' show HintedScroll;
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -283,6 +284,73 @@ void main() {
 
       expect(find.text(fr.cancelOfflineUncertain), findsOneWidget);
       expect(find.text(fr.cancelOfflineReason), findsNothing);
+    });
+  });
+
+  group('annulation non confirmée et indice de défilement', () {
+    Finder hint() => find.byKey(const ValueKey<String>('scroll-hint'));
+
+    ScrollableState bodyScroller(WidgetTester tester) => tester.state<ScrollableState>(
+      find.descendant(of: find.byType(HintedScroll), matching: find.byType(Scrollable)).first,
+    );
+
+    testWidgets('motif verrouillé puis retour du réseau : « cœur occupé », jamais « le passager sera prévenu »', (tester) async {
+      final FakeNetworkStatus network = FakeNetworkStatus();
+      gateway.results.add(const CancelRetry(offline: true));
+      await pumpCancel(tester, gateway, network: network);
+      await type(tester, demoReason);
+      await tester.tap(button(fr.cancelConfirm));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.cancelOfflineUncertain), findsOneWidget);
+
+      network.online = true;
+      network.changes.add(true);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.cancelOfflineUncertain), findsNothing);
+      expect(find.text(fr.cancelFailureBusy), findsOneWidget);
+      expect(find.text(fr.cancelReady), findsNothing);
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(tester.widget<TextField>(field()).enabled, isFalse, reason: 'le motif reste verrouillé');
+    });
+
+    testWidgets('motif vide, puis motif prêt jamais envoyé : textes inchangés', (tester) async {
+      await pumpCancel(tester, gateway);
+      expect(find.text(fr.cancelReasonEmpty), findsOneWidget);
+      await type(tester, demoReason);
+      expect(find.text(fr.cancelReady), findsOneWidget);
+      expect(find.text(fr.cancelFailureBusy), findsNothing);
+    });
+
+    testWidgets('sans réseau : texte « sans réseau » inchangé', (tester) async {
+      final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
+      await pumpCancel(tester, gateway, network: network);
+      await type(tester, demoReason);
+      expect(find.text(fr.cancelOfflineReason), findsOneWidget);
+      expect(find.text(fr.cancelFailureBusy), findsNothing);
+    });
+
+    testWidgets('texte à 200 % sans réseau : l\'indice s\'affiche, puis disparaît en fin de corps', (tester) async {
+      final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
+      await pumpCancel(tester, gateway, network: network, textScale: 2.0);
+      await type(tester, demoReason);
+      final ScrollableState scroller = bodyScroller(tester);
+      expect(scroller.position.maxScrollExtent, greaterThan(0));
+      expect(hint(), findsOneWidget);
+
+      scroller.position.jumpTo(scroller.position.maxScrollExtent);
+      await tester.pump();
+      await tester.pump();
+      expect(hint(), findsNothing);
+    });
+
+    testWidgets('texte à 100 % sans réseau : le corps défile et l\'indice est affiché', (tester) async {
+      final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
+      await pumpCancel(tester, gateway, network: network);
+      await type(tester, demoReason);
+      expect(bodyScroller(tester).position.maxScrollExtent, greaterThan(1));
+      expect(hint(), findsOneWidget);
     });
   });
 
