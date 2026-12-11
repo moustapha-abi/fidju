@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chauffeur/features/payment/cash_reminder.dart';
 import 'package:chauffeur/features/queue/queue_gateway.dart';
 import 'package:fidju_shared/fidju_shared.dart';
@@ -127,6 +129,32 @@ void main() {
       expect(seen.length, before);
     });
 
+    test('valeur, erreur, même valeur : le fournisseur redevient une valeur', () async {
+      final _ScriptedQueueGateway gateway = _ScriptedQueueGateway();
+      final ProviderContainer container = ProviderContainer(
+        overrides: <Override>[queueGatewayProvider.overrideWithValue(gateway)],
+      );
+      addTearDown(container.dispose);
+      container.listen<AsyncValue<QueuedCashReminder?>>(
+        queuedCashReminderProvider,
+        (AsyncValue<QueuedCashReminder?>? _, AsyncValue<QueuedCashReminder?> _) {},
+      );
+
+      gateway.controller.add(<OutboxPendingAction>[cashAction()]);
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(queuedCashReminderProvider).value?.rideId, 'ride-1');
+
+      gateway.controller.addError(StateError('file illisible'));
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(queuedCashReminderProvider).hasError, isTrue);
+
+      gateway.controller.add(<OutboxPendingAction>[cashAction()]);
+      await Future<void>.delayed(Duration.zero);
+      final AsyncValue<QueuedCashReminder?> state = container.read(queuedCashReminderProvider);
+      expect(state.hasError, isFalse);
+      expect(state.value?.rideId, 'ride-1');
+    });
+
     test('une file illisible n\'affiche rien et ne lève pas', () async {
       final ProviderContainer container = ProviderContainer(
         overrides: <Override>[queueGatewayProvider.overrideWithValue(_BrokenQueueGateway())],
@@ -147,6 +175,20 @@ void main() {
 class _BrokenQueueGateway implements QueueGateway {
   @override
   Stream<List<OutboxPendingAction>> watchPending() => Stream<List<OutboxPendingAction>>.error(StateError('file illisible'));
+
+  @override
+  Stream<OutboxOutcome> get outcomes => const Stream<OutboxOutcome>.empty();
+
+  @override
+  Future<List<OutboxOutcome>> retry() async => <OutboxOutcome>[];
+}
+
+/// File dont le test pousse les listes et les erreurs une à une.
+class _ScriptedQueueGateway implements QueueGateway {
+  final StreamController<List<OutboxPendingAction>> controller = StreamController<List<OutboxPendingAction>>();
+
+  @override
+  Stream<List<OutboxPendingAction>> watchPending() => controller.stream;
 
   @override
   Stream<OutboxOutcome> get outcomes => const Stream<OutboxOutcome>.empty();

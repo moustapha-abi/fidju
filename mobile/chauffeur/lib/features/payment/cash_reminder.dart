@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -52,8 +54,30 @@ QueuedCashReminder? queuedCashReminderOf(List<OutboxPendingAction> pending) {
 /// Rappel à afficher sur « Disponible » : suit la file locale, et passe à `null` dès que
 /// l'action a quitté la file (reçue par FIDJU). En erreur, le fournisseur garde sa dernière
 /// valeur : c'est la carte qui l'ignore (`hasError`) et n'affiche rien, le rappel étant
-/// une aide, jamais un blocage.
+/// une aide, jamais un blocage. Quand la lecture redevient correcte, même avec la valeur
+/// d'avant l'erreur, le fournisseur la republie ([distinctAcrossErrors]) et la carte revient.
 final StreamProvider<QueuedCashReminder?> queuedCashReminderProvider =
     StreamProvider.autoDispose<QueuedCashReminder?>(
-      (Ref ref) => ref.watch(queueGatewayProvider).watchPending().map(queuedCashReminderOf).distinct(),
+      (Ref ref) => ref.watch(queueGatewayProvider).watchPending().map(queuedCashReminderOf).transform(distinctAcrossErrors<QueuedCashReminder?>()),
     );
+
+/// Comme `Stream.distinct`, mais la comparaison repart de zéro après une erreur : la valeur
+/// qui suit une erreur est toujours transmise, même égale à celle d'avant. Sans cela, le
+/// fournisseur resterait en erreur alors que la lecture est redevenue correcte.
+StreamTransformer<T, T> distinctAcrossErrors<T>() {
+  bool hasLast = false;
+  T? last;
+  return StreamTransformer<T, T>.fromHandlers(
+    handleData: (T data, EventSink<T> sink) {
+      if (hasLast && data == last) return;
+      hasLast = true;
+      last = data;
+      sink.add(data);
+    },
+    handleError: (Object error, StackTrace stackTrace, EventSink<T> sink) {
+      hasLast = false;
+      last = null;
+      sink.addError(error, stackTrace);
+    },
+  );
+}
