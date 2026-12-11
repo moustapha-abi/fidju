@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chauffeur/features/offer/offer_format.dart' show formatXof;
 import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/payment/cash_payment_screen.dart';
@@ -121,6 +123,20 @@ void main() {
     expect(reminder(), findsOneWidget);
   });
 
+  testWidgets('une lecture de la file en échec retire la carte, sans lever', (tester) async {
+    final _FailingQueueGateway queue = _FailingQueueGateway(<OutboxPendingAction>[cashAction()]);
+    await pumpAvailable(tester, queue);
+    expect(reminder(), findsOneWidget);
+
+    queue.fail();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(reminder(), findsNothing);
+    expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+    expect(textButton(tester, fr.hailedButton).onPressed, isNotNull);
+  });
+
   testWidgets('sans file locale fournie, « Disponible » reste intact', (tester) async {
     await pumpService(
       tester,
@@ -163,4 +179,20 @@ void main() {
     expect(reminder(), findsOneWidget);
     expect(tester.getSize(reminder()).height, greaterThanOrEqualTo(64));
   });
+}
+
+/// File dont le flux passe en erreur après une première liste : la dernière valeur reste
+/// connue du fournisseur, la carte ne doit plus s'afficher.
+class _FailingQueueGateway extends FakeQueueGateway {
+  _FailingQueueGateway(super.initial);
+
+  final StreamController<List<OutboxPendingAction>> _controller = StreamController<List<OutboxPendingAction>>();
+
+  @override
+  Stream<List<OutboxPendingAction>> watchPending() async* {
+    yield List<OutboxPendingAction>.of(items);
+    yield* _controller.stream;
+  }
+
+  void fail() => _controller.addError(StateError('file illisible'));
 }

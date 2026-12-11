@@ -50,8 +50,9 @@ QueuedCashReminder? queuedCashReminderOf(List<OutboxPendingAction> pending) {
 }
 
 /// Rappel à afficher sur « Disponible » : suit la file locale, et passe à `null` dès que
-/// l'action a quitté la file (reçue par FIDJU). Une lecture de la file en échec n'affiche
-/// rien : le rappel est une aide, jamais un blocage.
+/// l'action a quitté la file (reçue par FIDJU). En erreur, le fournisseur garde sa dernière
+/// valeur : c'est la carte qui l'ignore (`hasError`) et n'affiche rien, le rappel étant
+/// une aide, jamais un blocage.
 final StreamProvider<QueuedCashReminder?> queuedCashReminderProvider =
     StreamProvider.autoDispose<QueuedCashReminder?>(
       (Ref ref) => ref.watch(queueGatewayProvider).watchPending().map(queuedCashReminderOf).distinct(),

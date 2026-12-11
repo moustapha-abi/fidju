@@ -31,7 +31,10 @@ class CashQueuedReminderCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final QueuedCashReminder? reminder = ref.watch(queuedCashReminderProvider).value;
+    // Riverpod garde la dernière valeur d'un flux passé en erreur : une lecture de la file
+    // en échec n'affiche rien, plutôt qu'un rappel peut-être périmé.
+    final AsyncValue<QueuedCashReminder?> state = ref.watch(queuedCashReminderProvider);
+    final QueuedCashReminder? reminder = state.hasError ? null : state.value;
     if (reminder == null) return const SizedBox.shrink();
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextTheme text = FidjuTypography.of(context);
