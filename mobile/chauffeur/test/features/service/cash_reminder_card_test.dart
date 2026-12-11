@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_format.dart' show formatXof;
 import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/payment/cash_payment_screen.dart';
@@ -11,9 +12,11 @@ import 'package:chauffeur/features/service/widgets/service_button.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../offer/offer_fakes.dart' as offer_fakes show FakeTimer, demoNow, demoOffer;
 import '../payment/cash_fakes.dart' show FakeCashGateway, IdleWaveQrGateway, completedRide;
 import '../queue/queue_fakes.dart' show FakeQueueGateway, cashAction, completeAction;
 import '../ride/ride_fakes.dart' show FakeRideGateway;
@@ -168,6 +171,56 @@ void main() {
     expect(reminder(), findsOneWidget);
   });
 
+  testWidgets('valeur, erreur, même valeur : la carte réapparaît quand la lecture redevient correcte', (
+    tester,
+  ) async {
+    final _FailingQueueGateway queue = _FailingQueueGateway(<OutboxPendingAction>[cashAction()]);
+    await pumpAvailable(tester, queue);
+    expect(reminder(), findsOneWidget);
+
+    queue.fail();
+    await tester.pumpAndSettle();
+    expect(reminder(), findsNothing);
+
+    queue.recover();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(reminder(), findsOneWidget);
+  });
+
+  testWidgets('une proposition reçue pendant la consultation du rappel ferme la route et passe devant', (
+    tester,
+  ) async {
+    final FakeCashGateway cash = FakeCashGateway()..pending = 'k-cash';
+    final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
+    final ProviderContainer container = await pumpService(
+      tester,
+      FakeShiftGateway(context: ServiceContext(openShift: demoShift())),
+      extra: <Override>[
+        queueGatewayProvider.overrideWithValue(queue),
+        cashGatewayProvider.overrideWithValue(cash),
+        waveQrGatewayProvider.overrideWithValue(IdleWaveQrGateway()),
+        rideGatewayProvider.overrideWithValue(FakeRideGateway(ride: completedRide())),
+        offerClockProvider.overrideWithValue(() => offer_fakes.demoNow),
+        offerTimerFactoryProvider.overrideWithValue(
+          (Duration period, void Function(Timer timer) callback) => offer_fakes.FakeTimer(),
+        ),
+      ],
+    );
+
+    await tester.tap(reminder());
+    await tester.pumpAndSettle();
+    expect(find.byType(CashPaymentScreen), findsOneWidget);
+
+    container.read(offerControllerProvider.notifier).onLiveOffer(offer_fakes.demoOffer());
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CashPaymentScreen), findsNothing);
+    expect(find.text(fr.offerTitle), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('texte à 130 % : la carte reste lisible et touchable', (tester) async {
     await pumpAvailable(
       tester,
@@ -195,4 +248,7 @@ class _FailingQueueGateway extends FakeQueueGateway {
   }
 
   void fail() => _controller.addError(StateError('file illisible'));
+
+  /// La lecture redevient correcte, avec la même liste qu'avant l'erreur.
+  void recover() => _controller.add(List<OutboxPendingAction>.of(items));
 }

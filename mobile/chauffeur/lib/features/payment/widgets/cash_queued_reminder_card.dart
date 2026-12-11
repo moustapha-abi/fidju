@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
+import '../../offer/offer_controller.dart';
 import '../../offer/offer_format.dart';
 import '../../offer/offer_models.dart' show OfferPaymentMethod;
+import '../../offer/offer_state.dart';
 import '../../ride/ride_models.dart';
 import '../cash_payment_screen.dart';
 import '../cash_reminder.dart';
@@ -146,7 +148,9 @@ class CashQueuedReminderCard extends ConsumerWidget {
   /// Ouvre l'écran d'encaissement de la course : il retrouve l'encaissement en file par
   /// la course et affiche « Payée · en file ». La course passée est le modèle minimal
   /// (`TERMINEE`, espèces, montant parti) : l'écran la relit au cœur, ou s'en passe sans
-  /// réseau. Au retour, le chauffeur retrouve « Disponible ».
+  /// réseau. Au retour, le chauffeur retrouve « Disponible ». Si une proposition de course
+  /// ou une attribution par l'opérateur arrive pendant la consultation, la route se ferme :
+  /// la proposition passe devant ([_CloseOnOffer]).
   void _open(BuildContext context, QueuedCashReminder reminder) {
     final DriverRide ride = DriverRide(
       id: reminder.rideId,
@@ -157,13 +161,38 @@ class CashQueuedReminderCard extends ConsumerWidget {
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (BuildContext routeContext) => CashPaymentScreen(
-            ride: ride,
-            followPayment: true,
-            onAvailable: () => Navigator.of(routeContext).pop(),
+          builder: (BuildContext routeContext) => _CloseOnOffer(
+            child: CashPaymentScreen(
+              ride: ride,
+              followPayment: true,
+              onAvailable: () => Navigator.of(routeContext).pop(),
+            ),
           ),
         ),
       ),
     );
+  }
+}
+
+/// Ferme la route du rappel dès qu'une proposition de course arrive ou qu'une course est
+/// attribuée par l'opérateur : `OfferHost` les écrit sous les routes poussées, où elles
+/// seraient invisibles et pourraient expirer. Seule cette route est retirée (pas celle qui
+/// serait au-dessus, comme une boîte de dialogue).
+class _CloseOnOffer extends ConsumerWidget {
+  const _CloseOnOffer({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen<OfferState>(offerControllerProvider, (OfferState? previous, OfferState next) {
+      final bool arrived = next.isOffering || next.phase == OfferPhase.accepted;
+      final bool already = previous != null && (previous.isOffering || previous.phase == OfferPhase.accepted);
+      if (!arrived || already) return;
+      final Route<Object?>? route = ModalRoute.of(context);
+      if (route == null || !route.isActive) return;
+      Navigator.of(context).removeRoute(route);
+    });
+    return child;
   }
 }
