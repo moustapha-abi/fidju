@@ -11,6 +11,7 @@ import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_state.dart';
 import 'package:chauffeur/features/payment/cash_controller.dart';
 import 'package:chauffeur/features/payment/cash_gateway.dart';
+import 'package:chauffeur/features/payment/cash_reminder.dart';
 import 'package:chauffeur/features/payment/cash_state.dart';
 import 'package:chauffeur/features/payment/wave_qr_controller.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
@@ -231,6 +232,29 @@ void main() {
         expect(queue.retries, 0, reason: 'aucun renvoi relancé');
         await pumpEventQueue();
       });
+
+      test('$event vide le rappel d\'encaissement en file : rien du compte d\'avant, file intacte', () async {
+        final _SwitchingQueueGateway gateway = _SwitchingQueueGateway(<OutboxPendingAction>[cashAction()]);
+        final ProviderContainer r = serviceContainer(
+          FakeShiftGateway(),
+          extra: <Override>[queueGatewayProvider.overrideWithValue(gateway)],
+        );
+        r.listen<AsyncValue<QueuedCashReminder?>>(
+          queuedCashReminderProvider,
+          (AsyncValue<QueuedCashReminder?>? _, AsyncValue<QueuedCashReminder?> _) {},
+        );
+        await pumpEventQueue();
+        expect(r.read(queuedCashReminderProvider).value?.rideId, 'ride-1');
+
+        // Le compte suivant (ou sans session) n'a aucun encaissement en file.
+        gateway.otherAccount = true;
+        await (expired ? r.read(listenerProvider).onSessionExpired() : r.read(listenerProvider).onUserChanged());
+        await pumpEventQueue();
+
+        expect(r.read(queuedCashReminderProvider).value, isNull);
+        expect(gateway.items, hasLength(1), reason: 'la file persistée reste intacte (ADR 0014)');
+        expect(gateway.retries, 0, reason: 'aucun renvoi relancé');
+      });
     }
 
     test('encaissement : envoi en vol puis purge, ni renvoi ni réécriture tardive', () async {
@@ -364,4 +388,17 @@ void main() {
       });
     }
   });
+}
+
+/// File dont la lecture rend, une fois [otherAccount] posé, une liste vide : le compte
+/// suivant (ou l'absence de session) ne voit pas les actions du précédent. Les actions
+/// gardées dans [items] ne sont pas touchées.
+class _SwitchingQueueGateway extends FakeQueueGateway {
+  _SwitchingQueueGateway(super.initial);
+
+  bool otherAccount = false;
+
+  @override
+  Stream<List<OutboxPendingAction>> watchPending() =>
+      otherAccount ? Stream<List<OutboxPendingAction>>.value(<OutboxPendingAction>[]) : super.watchPending();
 }
