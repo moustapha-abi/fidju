@@ -312,9 +312,15 @@ class RideController extends Notifier<RideState> {
             (state.phase == RidePhase.uncertain || state.phase == RidePhase.refused)) {
           _stopWatching();
           _settle(known);
-        } else {
-          _liftOffline();
+          return;
         }
+        if (known != null && state.phase == RidePhase.loadFailed) {
+          // Échec de lecture passager (503) sur une course connue : la lecture réussit à
+          // la même révision, l'écran d'erreur se retire. Même suite qu'une course plus
+          // récente (attente en file gardée, sinon phase fixée par le statut).
+          break;
+        }
+        _liftOffline();
         return;
       case _Order.newer:
         break;
