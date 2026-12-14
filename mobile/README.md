@@ -196,6 +196,8 @@ Le workflow `.github/workflows/mobile-captures.yml` capture l'écran d'accueil d
 
 Le workflow `.github/workflows/mobile-outillage.yml` fait à la place d'un poste équipé de Flutter ce qui ne peut pas se faire dans un conteneur sans Flutter, sans accès à pub.dev ni aux artefacts GitHub Actions. Il se lance à la main sur une branche de travail et committe le résultat sur cette branche.
 
+Le contrôle de la branche cible lit aussi ses règles de branche (rulesets). Sur l'offre gratuite d'un dépôt privé, GitHub répond 403 « Upgrade to GitHub Pro » : le workflow le signale par un avertissement et poursuit avec les seuls contrôles du nom, de la branche par défaut et du drapeau `protected`. Toute autre erreur de lecture fait échouer l'étape.
+
 | Action | Ce que fait le workflow | Résultat sur la branche |
 | --- | --- | --- |
 | `dependances` | `flutter pub get` dans `shared`, `passager` et `chauffeur`, puis `dart run build_runner build --delete-conflicting-outputs` dans chaque paquet qui déclare `build_runner` | commit `chore(mobile): régénérer lock et code généré` : les `pubspec.lock` et les fichiers `*.g.dart` (`*.freezed.dart`, `*.drift.dart`) qui ont changé |
