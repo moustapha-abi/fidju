@@ -979,23 +979,25 @@ class FleetRidesWebSocketIntegrationTests {
     }
 
     /**
-     * Annulation par le passager : le chauffeur, le passager et le back-office reçoivent le même message, chacun sa vue.
-     * Le chauffeur n'a ni {@code passenger.id}, ni {@code actor.userId}, ni {@code cancelledBy.userId} (auteur passager :
-     * le rôle reste) ; le passager et le back-office gardent leur vue.
+     * Arrivée du chauffeur sur une course de l'app : le chauffeur, le passager et le back-office reçoivent le même
+     * message, chacun sa vue. Le chauffeur n'a jamais {@code passenger.id} ; le passager et le back-office gardent leur
+     * vue. Le passager n'a pas de route d'annulation au cœur (refus 404, {@code RideCancellationApiIntegrationTests}) :
+     * le masquage de l'auteur passager ({@code actor.userId}, {@code cancelledBy.userId}) est prouvé par {@code
+     * RideDriverRealtimeMessagesTests}.
      */
     @Test
-    void aCancellationByThePassengerIsPushedToTheDriverWithoutThePassengerAccount() throws Exception {
+    void anArrivalIsPushedToTheDriverWithoutThePassengerAccount() throws Exception {
         UUID passenger = UUID.randomUUID();
         UUID ride = insertAppRide(passenger, "ACCEPTEE");
         Inbox onDriver = subscribedDriverInbox(statusOf(ride));
         Inbox onPassenger = subscribedPassengerInbox(passenger, statusOf(ride));
         Inbox onBackOffice = subscribedInbox("SUPPORT", statusOf(ride));
 
-        mvc.perform(post("/api/v1/rides/" + ride + "/cancel")
-                        .header(HttpHeaders.AUTHORIZATION, passengerToken(passenger))
+        mvc.perform(post("/api/v1/rides/" + ride + "/arrive")
+                        .header(HttpHeaders.AUTHORIZATION, driverToken())
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"reason\":\"" + REASON + "\"}"))
+                        .content("{}"))
                 .andExpect(status().isOk());
 
         String driverBody = onDriver.next("RIDE_STATUS_CHANGED").body();
@@ -1005,19 +1007,17 @@ class FleetRidesWebSocketIntegrationTests {
         // Même message : mêmes type, messageId, sentAt et revision.
         assertThat(driverMessage.get("type").asText()).isEqualTo("RIDE_STATUS_CHANGED");
         assertThat(driverMessage.get("messageId").asText()).isEqualTo(backOffice.get("messageId").asText());
+        assertThat(driverMessage.get("messageId").asText()).isEqualTo(passengerMessage.get("messageId").asText());
         assertThat(driverMessage.get("sentAt").asText()).isEqualTo(backOffice.get("sentAt").asText());
         assertThat(driverMessage.get("data").get("revision").asLong())
                 .isEqualTo(backOffice.get("data").get("revision").asLong());
-        assertThat(driverMessage.get("data").get("toStatus").asText()).isEqualTo("ANNULEE");
+        assertThat(driverMessage.get("data").get("toStatus").asText()).isEqualTo("SUR_PLACE");
 
-        // Vue du chauffeur : clés absentes (pas « null »), rôle de l'auteur conservé, aucune trace du compte passager.
+        // Vue du chauffeur : aucune trace du compte passager ; l'auteur chauffeur reste visible.
         JsonNode data = driverMessage.get("data");
-        assertThat(data.get("actor").has("userId")).isFalse();
-        assertThat(data.get("actor").get("role").asText()).isEqualTo("PASSENGER");
+        assertThat(data.get("actor").get("userId").asText()).isEqualTo(driver.toString());
+        assertThat(data.get("actor").get("role").asText()).isEqualTo("DRIVER");
         assertThat(data.get("ride").get("passenger").has("id")).isFalse();
-        JsonNode cancelledBy = data.get("ride").get("cancellation").get("cancelledBy");
-        assertThat(cancelledBy.has("userId")).isFalse();
-        assertThat(cancelledBy.get("role").asText()).isEqualTo("PASSENGER");
         assertThat(driverBody).doesNotContain(passenger.toString());
         // C'est la vue que getRide sert au chauffeur.
         assertThat(data.get("ride")).isEqualTo(getRideAsDriver(ride));
@@ -1026,7 +1026,7 @@ class FleetRidesWebSocketIntegrationTests {
         assertThat(passengerMessage.get("data").get("ride").get("passenger").get("id").asText())
                 .isEqualTo(passenger.toString());
         assertThat(absentOrNull(passengerMessage.get("data").get("actor"), "userId")).isTrue();
-        assertThat(backOffice.get("data").get("actor").get("userId").asText()).isEqualTo(passenger.toString());
+        assertThat(backOffice.get("data").get("actor").get("userId").asText()).isEqualTo(driver.toString());
         assertThat(backOffice.get("data").get("ride").get("passenger").get("id").asText())
                 .isEqualTo(passenger.toString());
         // Aucune trame ne porte l'en-tête interne de catégorie.
