@@ -1,7 +1,7 @@
 // Captures des écrans de l'app chauffeur en téléphone portrait (360 × 800), rendues depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|paye-en-file|annulation-incertaine|rappel-encaissement|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|paye-en-file|annulation-incertaine|rappel-encaissement|signalement|tout] [--sans-outfit]
 //
 // Lots : « connexion » (écran de connexion, PR #305), « service » (planning, contrôle, kilométrage, hors planning,
 // disponible, service fermé : deuxième pull request de l'issue #301), « course » (course proposée, refusée, vers le passager,
@@ -227,6 +227,27 @@ const CAPTURES = [
   { lot: 'rappel-encaissement', f: '10-fermeture-rappel-encaissement-refuse-texte-130', hash: 'p5/dispo', variante: 3, clics: ['[data-go="km-fin"]'], texte: 1.3 },
   { lot: 'rappel-encaissement', f: '11-disponible-sans-rappel-reference', hash: 'p3/dispo-apres', variante: 3 },
   { lot: 'rappel-encaissement', f: '12-disponible-sans-rappel-texte-130-reference', panneauDefile: true, hash: 'p3/dispo-apres', variante: 3, texte: 1.3 },
+
+  // Signalement d'un passager par le chauffeur (L1-SAF-02, issue #635, proposition 58) : porte d'entrée sur « Course payée » et sur
+  // « Disponible » après l'annulation, écran de saisie (vide, saisi, sans réseau), envoi en cours, enregistré, refus 409, 403 et 404,
+  // et trois captures à 130 % de taille de texte.
+  { lot: 'signalement', f: '01-course-payee-porte-d-entree', hash: 'p1/paye' },
+  { lot: 'signalement', f: '02-course-payee-porte-d-entree-sans-reseau', hash: 'p1/paye', horsLigne: true },
+  { lot: 'signalement', f: '03-disponible-apres-annulation-porte-d-entree', hash: 'p1/c-annulee' },
+  { lot: 'signalement', f: '04-signaler-champ-vide', hash: 'p1/c-signaler' },
+  { lot: 'signalement', f: '05-signaler-champ-rempli', hash: 'p1/c-signaler-saisi' },
+  { lot: 'signalement', f: '06-signaler-apres-annulation-champ-rempli', hash: 'p1/c-signaler-an-saisi' },
+  { lot: 'signalement', f: '07-signaler-sans-reseau', hash: 'p1/c-signaler-saisi', horsLigne: true },
+  { lot: 'signalement', f: '08-envoi-en-cours', hash: 'p1/c-signaler-envoi' },
+  { lot: 'signalement', f: '09-enregistre-course-payee', hash: 'p1/c-signaler-fait' },
+  { lot: 'signalement', f: '10-enregistre-disponible-apres-annulation', hash: 'p1/c-signaler-an-fait' },
+  { lot: 'signalement', f: '11-refus-409-statut-non-admis', hash: 'p1/c-signaler-409' },
+  { lot: 'signalement', f: '12-refus-403', hash: 'p1/c-signaler-403' },
+  { lot: 'signalement', f: '13-refus-404', hash: 'p1/c-signaler-404' },
+  { lot: 'signalement', f: '14-parcours-ouverture-saisie-et-envoi', hash: 'p1/paye', clics: ['[data-act="sigOuvrir"]'], envoyer: true, saisie: 'Le passager a insulté le chauffeur pendant la course.' },
+  { lot: 'signalement', f: '15-signaler-champ-rempli-texte-130', hash: 'p1/c-signaler-saisi', texte: 1.3 },
+  { lot: 'signalement', f: '16-signaler-sans-reseau-texte-130', hash: 'p1/c-signaler-saisi', horsLigne: true, texte: 1.3 },
+  { lot: 'signalement', f: '17-course-payee-porte-d-entree-texte-130', hash: 'p1/paye', texte: 1.3 },
 ];
 
 // Luminance relative et rapport de contraste (WCAG 2.1), exécutés dans la page.
@@ -363,6 +384,9 @@ function controleDansLaPage({ L, H, texte, indice }) {
       if (cap.horsLigne) await page.click('[data-net]');
       if (cap.variante != null) await page.click('.pn-bloc .var >> nth=' + cap.variante);
       for (const sel of cap.clics || []) await page.click(sel);
+      // Signalement : saisie du texte au clavier dans le champ, puis envoi (la mise à jour du bouton passe par l'événement de saisie)
+      if (cap.saisie) await page.fill('[data-sig]', cap.saisie);
+      if (cap.envoyer) await page.click('[data-sig-ok]');
       await page.waitForSelector('.appareil.app-chf');
       if (cap.texte) {
         // Taille de texte à N × : chaque élément qui porte du texte voit sa taille multipliée (les boîtes de hauteur fixe restent)

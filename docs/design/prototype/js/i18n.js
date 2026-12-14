@@ -476,6 +476,30 @@ window.I18N = {
     /* Annulation non confirmée : la demande est partie, sa réponse n'est pas arrivée. Textes repris mot pour mot de l'app (cancelOfflineUncertain, cancelFailureBusy, cancelFailureInProgress) */
     'd.ann.incertainReseau': 'Pas de réseau\u00a0: l’annulation n’est pas confirmée. Au retour du réseau, touchez de nouveau «\u00a0Confirmer l’annulation\u00a0» pour la renvoyer.',
     'd.ann.incertainOccupe': 'L’annulation n’est pas confirmée. Touchez de nouveau «\u00a0Confirmer l’annulation\u00a0» pour la renvoyer.',
-    'd.ann.incertainCours': 'L’annulation est en cours de traitement. Touchez de nouveau «\u00a0Confirmer l’annulation\u00a0» dans un instant.'
+    'd.ann.incertainCours': 'L’annulation est en cours de traitement. Touchez de nouveau «\u00a0Confirmer l’annulation\u00a0» dans un instant.',
+
+    /* Signalement d'un passager par le chauffeur (L1-SAF-02, issue #635, proposition 58). Repris de l'annulation : d.ann.revenir
+       (« Revenir à la course »). Adaptés de l'annulation : d.sig.compte, d.sig.vide, d.sig.hl, d.sig.placeholder. Tous les autres
+       sont proposés, à valider par le product owner. */
+    'd.st.annulee': 'Annulée',
+    'd.sig.entree': 'Signaler le passager',
+    'd.sig.titre': 'Signaler un passager',
+    'd.sig.champ': 'Ce qui s’est passé',
+    'd.sig.placeholder': 'Écrivez ici ce qui s’est passé',
+    'd.sig.compte': '{n}\u00a0/\u00a02\u00a0000 caractères',
+    'd.sig.vide': 'Écrivez votre signalement pour pouvoir l’envoyer.',
+    'd.sig.pret': 'FIDJU recevra votre signalement.',
+    'd.sig.hl': 'Pas de réseau\u00a0: le signalement ne peut pas partir pour le moment. Il n’est pas gardé sur le téléphone.',
+    'd.sig.envoyer': 'Envoyer le signalement',
+    'd.sig.envoi': 'Envoi en cours',
+    'd.sig.envoiTexte': 'Envoi du signalement en cours. Patientez un instant.',
+    'd.sig.fait': 'Signalement enregistré. FIDJU l’a reçu.',
+    'd.sig.refus409Titre': 'Signalement impossible',
+    'd.sig.refus409Texte': 'Dans son état actuel, cette course ne peut pas faire l’objet d’un signalement.',
+    'd.sig.refus403Titre': 'Signalement refusé',
+    'd.sig.refus403Texte': 'Vous n’avez pas accès à cette course.',
+    'd.sig.refus404Titre': 'Course introuvable',
+    'd.sig.refus404Texte': 'FIDJU ne retrouve pas cette course.',
+    'd.sig.refusSuite': 'Rien n’a été envoyé.'
   }
 };

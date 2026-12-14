@@ -240,6 +240,14 @@
       d.annMotif = '';
       return 'c-annulee';
     },
+    /* Signalement d'un passager (L1-SAF-02, issue #635) : la porte d'entrée pose l'écran d'origine ; sans réseau ou sans texte, rien ne part ;
+       l'envoi passe par l'état « envoi en cours », dont la réponse (enregistré, 409, 403, 404) est jouée par le parcours */
+    sigOuvrir: function (v, d) { d.sigDepuis = v; d.sigTexte = ''; d.sigFait = false; return v === 'c-annulee' ? 'c-signaler-an' : 'c-signaler'; },
+    sigEnvoyer: function (v, d) {
+      if (!S.online || !(d.sigTexte || '').trim()) return false;
+      return d.sigDepuis === 'c-annulee' ? 'c-signaler-an-envoi' : 'c-signaler-envoi';
+    },
+    sigRetour: function (v, d) { d.sigTexte = ''; d.sigFait = false; },
     annRetour: function (v, d) { d.annSimule409 = false; d.annSimuleIncertain = null; d.annIncertain = null; d.annMotif = ''; },
     noop: function () { return false; }
   };
@@ -256,6 +264,20 @@
     if (cpt) cpt.textContent = t('d.ann.compte', { n: el.value.length });
     var rs = document.getElementById('ann-raison');
     if (rs && S.online) rs.innerHTML = ic(vide ? 'info' : 'valide', 22) + '<span>' + t(vide ? 'd.ann.vide' : 'd.ann.pret') + '</span>';
+  });
+
+  /* Saisie du signalement : mise à jour du bouton et du compteur sans refaire le rendu (le champ garde le focus) */
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-sig')) return;
+    S.d.sigTexte = el.value;
+    var vide = !el.value.trim();
+    var btn = document.querySelector('[data-sig-ok]');
+    if (btn) { btn.disabled = vide || !S.online; btn.setAttribute('aria-disabled', String(vide || !S.online)); }
+    var cpt = document.getElementById('sig-compte');
+    if (cpt) cpt.textContent = t('d.sig.compte', { n: el.value.length });
+    var rs = document.getElementById('sig-raison');
+    if (rs && S.online) rs.innerHTML = ic(vide ? 'info' : 'valide', 22) + '<span>' + t(vide ? 'd.sig.vide' : 'd.sig.pret') + '</span>';
   });
 
   document.addEventListener('click', function (ev) {
