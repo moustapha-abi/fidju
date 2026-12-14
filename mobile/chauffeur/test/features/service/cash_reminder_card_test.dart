@@ -4,6 +4,7 @@ import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_format.dart' show formatXof;
 import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/payment/cash_payment_screen.dart';
+import 'package:chauffeur/features/payment/cash_reminder.dart' show queuedCashReminderProvider;
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
@@ -34,7 +35,7 @@ void main() {
   TextButton textButton(WidgetTester tester, String label) =>
       tester.widget<TextButton>(find.descendant(of: service(label), matching: find.byType(TextButton)));
 
-  Future<void> pumpAvailable(
+  Future<ProviderContainer> pumpAvailable(
     WidgetTester tester,
     FakeQueueGateway queue, {
     double textScale = 1.0,
@@ -188,6 +189,31 @@ void main() {
     expect(reminder(), findsOneWidget);
   });
 
+  testWidgets('remise à zéro (changement de compte) : le rappel du compte d\'avant ne reste pas affiché', (
+    tester,
+  ) async {
+    final _SwitchingQueueGateway queue = _SwitchingQueueGateway(<OutboxPendingAction>[cashAction()]);
+    final ProviderContainer container = await pumpAvailable(tester, queue);
+    expect(reminder(), findsOneWidget);
+
+    // Comme `ServiceScopeListener._reset` : le fournisseur est reconstruit, et le flux du
+    // compte suivant n'a encore rien émis. Riverpod garde alors la valeur d'avant en
+    // `AsyncLoading` : sans le test `isLoading`, la carte du compte A resterait affichée.
+    queue.nextAccount = true;
+    container.invalidate(queuedCashReminderProvider);
+    await tester.pump();
+
+    expect(container.read(queuedCashReminderProvider).isLoading, isTrue);
+    expect(reminder(), findsNothing);
+    expect(find.text(fr.cashQueuedTitle), findsNothing);
+    expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+
+    // Le flux du compte suivant émet enfin (rien en file) : toujours aucune carte.
+    queue.nextAccountFeed.add(<OutboxPendingAction>[]);
+    await tester.pumpAndSettle();
+    expect(reminder(), findsNothing);
+  });
+
   testWidgets('une proposition reçue pendant la consultation du rappel ferme la route et passe devant', (
     tester,
   ) async {
@@ -250,4 +276,17 @@ class _FailingQueueGateway extends FakeQueueGateway {
 
   /// La lecture redevient correcte, avec la même liste qu'avant l'erreur.
   void recover() => _controller.add(List<OutboxPendingAction>.of(items));
+}
+
+/// File dont la lecture, une fois [nextAccount] posé, rend le flux du compte suivant : il
+/// n'a encore rien émis tant que le test ne l'alimente pas ([nextAccountFeed]).
+class _SwitchingQueueGateway extends FakeQueueGateway {
+  _SwitchingQueueGateway(super.initial);
+
+  bool nextAccount = false;
+  final StreamController<List<OutboxPendingAction>> nextAccountFeed =
+      StreamController<List<OutboxPendingAction>>();
+
+  @override
+  Stream<List<OutboxPendingAction>> watchPending() => nextAccount ? nextAccountFeed.stream : super.watchPending();
 }

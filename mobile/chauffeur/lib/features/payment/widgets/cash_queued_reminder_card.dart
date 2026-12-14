@@ -33,10 +33,13 @@ class CashQueuedReminderCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Riverpod garde la dernière valeur d'un flux passé en erreur : une lecture de la file
-    // en échec n'affiche rien, plutôt qu'un rappel peut-être périmé.
+    // Riverpod garde la dernière valeur d'un flux passé en erreur, et aussi pendant une
+    // reconstruction (`invalidate` au changement de compte ou en fin de session) : tant que
+    // le nouveau flux n'a rien émis, ou qu'il est en erreur, la carte n'affiche rien plutôt
+    // qu'un rappel périmé ou celui du compte d'avant. Un flux ne repasse pas en chargement
+    // entre deux émissions : le retour après une erreur n'est pas touché.
     final AsyncValue<QueuedCashReminder?> state = ref.watch(queuedCashReminderProvider);
-    final QueuedCashReminder? reminder = state.hasError ? null : state.value;
+    final QueuedCashReminder? reminder = (state.hasError || state.isLoading) ? null : state.value;
     if (reminder == null) return const SizedBox.shrink();
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextTheme text = FidjuTypography.of(context);

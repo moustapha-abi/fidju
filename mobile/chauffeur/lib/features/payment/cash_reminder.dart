@@ -52,8 +52,9 @@ QueuedCashReminder? queuedCashReminderOf(List<OutboxPendingAction> pending) {
 }
 
 /// Rappel à afficher sur « Disponible » : suit la file locale, et passe à `null` dès que
-/// l'action a quitté la file (reçue par FIDJU). En erreur, le fournisseur garde sa dernière
-/// valeur : c'est la carte qui l'ignore (`hasError`) et n'affiche rien, le rappel étant
+/// l'action a quitté la file (reçue par FIDJU). En erreur, ou reconstruit (`invalidate`) en
+/// attendant la première émission du nouveau flux, le fournisseur garde sa dernière valeur :
+/// c'est la carte qui l'ignore (`hasError`, `isLoading`) et n'affiche rien, le rappel étant
 /// une aide, jamais un blocage. Quand la lecture redevient correcte, même avec la valeur
 /// d'avant l'erreur, le fournisseur la republie ([distinctAcrossErrors]) et la carte revient.
 /// Pas d'`autoDispose`, comme `positionProblemProvider` : la libération de l'abonnement
