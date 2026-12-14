@@ -113,14 +113,19 @@ class CashQueuedReminderCard extends ConsumerWidget {
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: <Widget>[
-                                          Text(
-                                            l10n.cashReminderSee,
-                                            style: text.bodyMedium!.copyWith(
-                                              color: FidjuColors.yellow,
-                                              fontSize: 15.5,
-                                              fontWeight: FontWeight.w800,
-                                              decoration: TextDecoration.underline,
-                                              decorationColor: FidjuColors.yellow,
+                                          // Flexible : texte agrandi, le lien passe à la ligne au
+                                          // lieu de déborder de la carte.
+                                          Flexible(
+                                            child: Text(
+                                              l10n.cashReminderSee,
+                                              textAlign: TextAlign.end,
+                                              style: text.bodyMedium!.copyWith(
+                                                color: FidjuColors.yellow,
+                                                fontSize: 15.5,
+                                                fontWeight: FontWeight.w800,
+                                                decoration: TextDecoration.underline,
+                                                decorationColor: FidjuColors.yellow,
+                                              ),
                                             ),
                                           ),
                                           const Icon(Icons.chevron_right, color: FidjuColors.yellow, size: 24),
