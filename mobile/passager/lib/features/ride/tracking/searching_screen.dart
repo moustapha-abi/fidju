@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
+import '../../alert/alert_flow.dart';
 import '../../auth/return_location.dart';
 import '../order/order_controller.dart';
 import '../price/price_providers.dart';
@@ -21,12 +24,12 @@ import 'tracking_route.dart';
 ///   attribue la course (maquette `p_aucun`, sans le bouton « Appeler FIDJU »
 ///   tant qu'aucun numéro n'est servi à l'app) ;
 /// - `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` : étapes Acceptée, Sur place, En course
-///   et carte du chauffeur (maquette `p_suivi`) ;
+///   et carte du chauffeur (maquette `p_suivi`), avec le bouton Alerte (ADR 0024) ;
 /// - `TERMINEE` : arrivée et montant dû (maquette `p_arrivee`) ;
 /// - `PAYEE` et `ANNULEE` : message de fin (maquette `p_annulee` pour `ANNULEE`).
 ///
 /// Page pleine, sans carte : la position du chauffeur, le temps d'arrivée
-/// estimé, l'annulation, le partage, l'alerte, le paiement Wave et la notation
+/// estimé, l'annulation, le partage, le paiement Wave et la notation
 /// sont d'autres parties de L1-RID-04 et des stories de paiement : aucun bouton
 /// ne les promet d'ici là. Sans réseau, l'écran garde le dernier état connu et
 /// le dit par un bandeau.
@@ -465,7 +468,7 @@ class _Summary extends StatelessWidget {
 }
 
 /// `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` : bandeau noir, trois étapes, carte du
-/// chauffeur, rappel du montant (maquette `p_suivi`, sans carte ni boutons des
+/// chauffeur, rappel du montant et bouton Alerte (maquette `p_suivi`, sans carte ni boutons des
 /// parties suivantes).
 class _Following extends StatelessWidget {
   const _Following({required this.ride, required this.text});
@@ -525,6 +528,16 @@ class _Following extends StatelessWidget {
           const SizedBox(height: FidjuSpacing.lg),
         ],
         _Summary(ride: ride, text: text),
+        // ADR 0024 : l'alerte est offerte dès `ACCEPTEE`, jusqu'à `EN_COURSE` seulement.
+        // Rouge de la charte, dernier geste de l'écran (maquette `p_suivi`).
+        const SizedBox(height: FidjuSpacing.lg),
+        FidjuButton(
+          key: const ValueKey<String>('tracking-alert'),
+          label: l10n.alertButton,
+          icon: Icons.warning_amber_rounded,
+          variant: FidjuButtonVariant.danger,
+          onPressed: () => unawaited(openPassengerAlert(context, ride.id)),
+        ),
       ],
     );
   }

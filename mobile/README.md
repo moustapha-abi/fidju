@@ -381,6 +381,15 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 - **Marchand** : « [à fournir] » tant que l'issue #12 n'est pas fournie ; aucun QR réel, numéro ni nom de compte. Le QR est un pictogramme générique.
 - **Captures** : `test/features/payment/wave_qr_captures_test.dart`, dossier `docs/design/captures/2026-12-06-mobile-chauffeur-paiement-wave-qr/`, produites par l'action `captures-tests` du workflow `mobile-outillage.yml`.
 
+## Alerte de sécurité du passager (`mobile/passager/lib/features/alert/`, L1-SAF-01 partie passager 1, issue #638, ADR 0024)
+
+- **Entrée** : bouton rouge « Alerte » (`FidjuButtonVariant.danger`, `#B42318`) en bas du suivi, aux statuts `ACCEPTEE`, `SUR_PLACE` et `EN_COURSE` seulement. Absent en recherche, dispatch opérateur, `TERMINEE`, `PAYEE` et `ANNULEE`.
+- **Confirmation** : fenêtre par-dessus le suivi (maquette `p_alerte_confirm`). Rien ne part avant « Oui, envoyer l'alerte » ; « Annuler » ne fait aucun appel. Sans réseau, le bouton est inactif et le dit (« Elle n'est pas gardée sur le téléphone »), sans promettre un envoi ultérieur : pas de file locale, pas de « Appeler l'opérateur » dans cette partie.
+- **Envoi** : `triggerSafetyAlert` (`POST /api/v1/safety/alerts`), corps `rideId` seul (position non jointe). `Idempotency-Key` générée une fois par essai, rejouée telle quelle après une coupure, un délai ou un 5xx (et par le renvoi sur `401` de la session), renouvelée après un refus définitif ou une alerte envoyée. Aucun renvoi automatique.
+- **Résultats** : « Alerte envoyée » (maquette `p_alerte_envoyee`, rouge, texte blanc) seulement sur `201`, avec « Retour au suivi » ; une seconde alerte reste possible. `409 RIDE_NOT_ACTIVE` : message, course relue, retour au suivi. Autre 4xx : « Alerte non envoyée ». Coupure, délai, 5xx, succès hors `201` : « Envoi non confirmé » et « Réessayer l'envoi » (même clé). Jamais « envoyée » hors `201`.
+- **Choix ouverts appliqués** : position non jointe (réserve R1 de #545, comme le chauffeur) ; texte neutre « L'opérateur FIDJU a reçu votre alerte. Gardez votre téléphone près de vous. » (proposition 14 du design) au lieu de « Il vous rappelle tout de suite » ; `triggerSafetyAlertOperation` déclarée dans l'app passager, comme dans le chauffeur (déplacement dans `mobile/shared` : point 8 de #545).
+- **Tests et captures** : `test/features/alert/` ; captures `alert_captures_test.dart` (100 % et 200 %, 360 × 800) vers `docs/design/captures/2026-12-15-passager-alerte-securite/`, produites par l'action `captures-tests`.
+
 ## Traductions
 
 - Français seul (ADR 0057) : un seul fichier ARB dans `lib/l10n/` de chaque app, `app_fr.arb` (modèle). Configuration dans `l10n.yaml`. Aucun fichier `wo`, aucune bascule de langue.
