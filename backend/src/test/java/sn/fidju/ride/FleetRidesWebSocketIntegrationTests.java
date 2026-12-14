@@ -981,7 +981,8 @@ class FleetRidesWebSocketIntegrationTests {
     /**
      * Arrivée du chauffeur sur une course de l'app : le chauffeur, le passager et le back-office reçoivent le même
      * message, chacun sa vue. Le chauffeur n'a jamais {@code passenger.id} ; le passager et le back-office gardent leur
-     * vue. Le passager n'a pas de route d'annulation au cœur (refus 404, {@code RideCancellationApiIntegrationTests}) :
+     * vue. Le cœur refuse encore l'annulation par le passager ({@code RideRules.cancellationRole} : 404, {@code
+     * RideCancellationApiIntegrationTests}) :
      * le masquage de l'auteur passager ({@code actor.userId}, {@code cancelledBy.userId}) est prouvé par {@code
      * RideDriverRealtimeMessagesTests}.
      */
