@@ -9,8 +9,10 @@ const String offersQueue = '/user/queue/dispatch/offers';
 /// Abonnement « à l'essai » (`subscribe(onRefused:)`, section 5, étape 8) : son refus ne coupe
 /// jamais les autres abonnements du client.
 void main() {
+  /// Laisse échoir exactement le délai de reconnexion, puis répond `CONNECTED`. Avancer plus
+  /// loin ferait aussi échoir le délai d'attente du `CONNECTED` (10 s) et relancerait l'attente.
   Future<void> reconnect(StompHarness h) async {
-    await h.clock.advance(const Duration(seconds: 60));
+    await h.clock.advance(h.clock.pending.single);
     await h.serverSends(const StompFrame('CONNECTED'));
   }
 
@@ -116,7 +118,7 @@ void main() {
     for (int i = 0; i < 2; i++) {
       await h.serverError('FORBIDDEN');
       expect(h.client.status, StompStatus.waiting);
-      await h.clock.advance(const Duration(seconds: 60));
+      await h.clock.advance(h.clock.pending.single);
     }
     await h.serverError('FORBIDDEN');
 

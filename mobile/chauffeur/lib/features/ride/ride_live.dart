@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:fidju_shared/fidju_shared.dart';
 
 import 'ride_models.dart';

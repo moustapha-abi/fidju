@@ -7,7 +7,6 @@ import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/ride_state.dart';
 import 'package:fidju_shared/fidju_shared.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -26,18 +25,18 @@ class _Resume extends OfferResumeRideId {
   String? build() => rideId;
 }
 
-/// Première lecture : attend [gate] puis échoue avec [firstError] ; les suivantes réussissent.
+/// Première lecture : attend [firstReadGate] puis échoue avec [firstError] ; les suivantes réussissent.
 class _FailsOnceGateway extends rd.FakeRideGateway {
-  _FailsOnceGateway({required super.ride, required this.gate, required this.firstError});
+  _FailsOnceGateway({required super.ride, required this.firstReadGate, required this.firstError});
 
-  final Completer<void> gate;
+  final Completer<void> firstReadGate;
   final Object firstError;
 
   @override
   Future<DriverRide> loadRide(String rideId) async {
     loaded.add(rideId);
     if (loaded.length == 1) {
-      await gate.future;
+      await firstReadGate.future;
       throw firstError;
     }
     return ride;
@@ -268,7 +267,7 @@ void main() {
           final Completer<void> gate = Completer<void>();
           final _FailsOnceGateway gateway = _FailsOnceGateway(
             ride: rd.demoRide(id: demoRideId, status: RideStatus.onSite, revision: 4),
-            gate: gate,
+            firstReadGate: gate,
             firstError: error,
           );
           rides = gateway;
