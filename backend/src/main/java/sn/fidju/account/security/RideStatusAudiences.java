@@ -19,7 +19,7 @@ import sn.fidju.shared.RealtimeAudience;
  * ({@code docs/api/websocket.md}, section 3.4, « Filtrage de la destination partagée »).
  *
  * <p><strong>À l'abonnement</strong>, {@link StompAccessInterceptor} fixe la catégorie de l'abonnement
- * ({@link #register}) d'après le jeton et la course en base : passager de la course, ou back-office. Elle est gardée
+ * ({@link #register}) d'après le jeton et la course en base : passager de la course, chauffeur attribué, ou back-office. Elle est gardée
  * ici, par session et par identifiant d'abonnement, et non dans les attributs de la session STOMP : le message que le
  * courtier remet à un abonné ne porte pas ces attributs, que le canal sortant ne peut donc pas lire.
  *

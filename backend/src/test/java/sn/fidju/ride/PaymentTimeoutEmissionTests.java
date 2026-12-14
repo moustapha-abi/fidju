@@ -52,7 +52,10 @@ class PaymentTimeoutEmissionTests {
     private final PaymentTimeoutEmission emission = new PaymentTimeoutEmission(
             rides,
             new RideRealtimeMessages(
-                    TestRealtimePublishers.of(messaging, clock), mock(FleetService.class), mock(RideDrivers.class)),
+                    TestRealtimePublishers.of(messaging, clock),
+                    mock(FleetService.class),
+                    mock(RideDrivers.class),
+                    RideRealtimeMessagesTests.mapper()),
             lastStatuses,
             clock);
 

@@ -15,7 +15,7 @@ import sn.fidju.account.RideRealtimeAccess;
  *
  * <p>{@code /topic/rides/{rideId}/status} (section 3.4) : le passager suit sa course, à tout statut (section 4 :
  * « sa course », sans condition de statut), pour recevoir l'annulation, la fin de course et le paiement comme les étapes
- * de suivi.
+ * de suivi. Le chauffeur suit la course qui lui est attribuée sur le véhicule de sa tablette, à tout statut aussi.
  */
 @Component
 class RideRealtimeAccessPolicy implements RideRealtimeAccess {
@@ -44,5 +44,16 @@ class RideRealtimeAccessPolicy implements RideRealtimeAccess {
         return rides.findById(rideId)
                 .filter(ride -> passengerId.equals(ride.passengerId()))
                 .isPresent();
+    }
+
+    /**
+     * Chauffeur : la course qui lui est attribuée sur le véhicule de la tablette appelante, à tout statut (annulée ou
+     * payée comprises), par la règle même de {@code getRide} ({@link RideReader#canRead}) : une course sans chauffeur,
+     * d'un autre chauffeur ou d'un autre véhicule, et tout abonnement sans véhicule appelant, sont refusés.
+     */
+    @Override
+    public boolean driverMayFollowStatus(UUID driverId, UUID vehicleId, UUID rideId) {
+        RideReader reader = RideReader.driverOf(driverId, vehicleId);
+        return rides.findById(rideId).filter(reader::canRead).isPresent();
     }
 }
