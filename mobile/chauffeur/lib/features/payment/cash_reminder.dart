@@ -56,8 +56,12 @@ QueuedCashReminder? queuedCashReminderOf(List<OutboxPendingAction> pending) {
 /// valeur : c'est la carte qui l'ignore (`hasError`) et n'affiche rien, le rappel étant
 /// une aide, jamais un blocage. Quand la lecture redevient correcte, même avec la valeur
 /// d'avant l'erreur, le fournisseur la republie ([distinctAcrossErrors]) et la carte revient.
+/// Pas d'`autoDispose`, comme `positionProblemProvider` : la libération de l'abonnement
+/// pendant une reconstruction de « Disponible » sous un autre conteneur cassait l'arbre.
+/// Le rappel est remis à zéro à la fin de session et au changement de compte
+/// (`ServiceScopeListener._reset`), et la file est filtrée par compte.
 final StreamProvider<QueuedCashReminder?> queuedCashReminderProvider =
-    StreamProvider.autoDispose<QueuedCashReminder?>(
+    StreamProvider<QueuedCashReminder?>(
       (Ref ref) => ref.watch(queueGatewayProvider).watchPending().map(queuedCashReminderOf).transform(distinctAcrossErrors<QueuedCashReminder?>()),
     );
 
