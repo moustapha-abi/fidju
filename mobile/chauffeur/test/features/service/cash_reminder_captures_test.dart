@@ -1,5 +1,4 @@
 import 'package:chauffeur/features/payment/cash_gateway.dart';
-import 'package:chauffeur/features/queue/queue_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
@@ -46,8 +45,8 @@ void main() {
         FakeShiftGateway(context: ServiceContext(openShift: demoShift())),
         boundaryKey: boundary,
         textScale: textScale,
+        queue: queue,
         extra: <Override>[
-          queueGatewayProvider.overrideWithValue(queue),
           cashGatewayProvider.overrideWithValue(FakeCashGateway()),
         ],
       );

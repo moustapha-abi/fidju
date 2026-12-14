@@ -5,7 +5,6 @@ import 'package:chauffeur/features/offer/offer_format.dart' show formatXof;
 import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/payment/cash_payment_screen.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
-import 'package:chauffeur/features/queue/queue_gateway.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/widgets/service_button.dart';
@@ -44,8 +43,8 @@ void main() {
     tester,
     FakeShiftGateway(context: ServiceContext(openShift: demoShift())),
     textScale: textScale,
+    queue: queue,
     extra: <Override>[
-      queueGatewayProvider.overrideWithValue(queue),
       cashGatewayProvider.overrideWithValue(cash ?? FakeCashGateway()),
       waveQrGatewayProvider.overrideWithValue(IdleWaveQrGateway()),
       rideGatewayProvider.overrideWithValue(FakeRideGateway(ride: completedRide())),
@@ -197,8 +196,8 @@ void main() {
     final ProviderContainer container = await pumpService(
       tester,
       FakeShiftGateway(context: ServiceContext(openShift: demoShift())),
+      queue: queue,
       extra: <Override>[
-        queueGatewayProvider.overrideWithValue(queue),
         cashGatewayProvider.overrideWithValue(cash),
         waveQrGatewayProvider.overrideWithValue(IdleWaveQrGateway()),
         rideGatewayProvider.overrideWithValue(FakeRideGateway(ride: completedRide())),

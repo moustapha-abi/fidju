@@ -17,7 +17,6 @@ import 'package:chauffeur/features/payment/wave_qr_controller.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
 import 'package:chauffeur/features/payment/wave_qr_state.dart';
 import 'package:chauffeur/features/queue/queue_controller.dart';
-import 'package:chauffeur/features/queue/queue_gateway.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_state.dart';
@@ -154,11 +153,11 @@ void main() {
       queue = FakeQueueGateway(<OutboxPendingAction>[completeAction(), cashAction()]);
       c = serviceContainer(
         FakeShiftGateway(),
+        queue: queue,
         extra: <Override>[
           cashGatewayProvider.overrideWithValue(cash),
           waveQrGatewayProvider.overrideWithValue(waveQr),
           alertGatewayProvider.overrideWithValue(alert),
-          queueGatewayProvider.overrideWithValue(queue),
           rideGatewayProvider.overrideWithValue(ride.FakeRideGateway(ride: completedRide())),
           rideClockProvider.overrideWithValue(() => ride.demoNow),
         ],
@@ -237,7 +236,7 @@ void main() {
         final _SwitchingQueueGateway gateway = _SwitchingQueueGateway(<OutboxPendingAction>[cashAction()]);
         final ProviderContainer r = serviceContainer(
           FakeShiftGateway(),
-          extra: <Override>[queueGatewayProvider.overrideWithValue(gateway)],
+          queue: gateway,
         );
         r.listen<AsyncValue<QueuedCashReminder?>>(
           queuedCashReminderProvider,
