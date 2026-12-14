@@ -485,6 +485,7 @@ window.I18N = {
     'd.sig.entree': 'Signaler le passager',
     'd.sig.titre': 'Signaler un passager',
     'd.sig.champ': 'Ce qui s’est passé',
+    'd.sig.aide': 'Décrivez les faits. N’écrivez ni numéro de téléphone, ni détail de santé.',
     'd.sig.placeholder': 'Écrivez ici ce qui s’est passé',
     'd.sig.compte': '{n}\u00a0/\u00a02\u00a0000 caractères',
     'd.sig.vide': 'Écrivez votre signalement pour pouvoir l’envoyer.',

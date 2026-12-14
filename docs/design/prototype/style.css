@@ -1025,3 +1025,4 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 /* Signalement d'un passager (L1-SAF-02, proposition 58) : porte d'entrée secondaire dans le message de « Disponible » après l'annulation (48 dp) */
 .chf-dispo .msg-bloc { display: flex; flex-direction: column; gap: 8px; }
 .chf-dispo .msg-bloc .chf-sig-lien { height: 48px; font-size: 17px; flex: none; }
+.chf-course .sig-aide { margin: -6px 0 0; font-size: 15px; line-height: 1.3; color: var(--texte-sur-noir); }

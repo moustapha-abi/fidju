@@ -861,7 +861,8 @@
       lieuChf(c.t('d.vers.prise'), lieu, r ? r.id : d.courseId) +
       '<h1 class="chf-h2">' + c.t('d.sig.titre') + '</h1>' +
       '<label class="ann-lbl" for="sig-texte">' + c.t('d.sig.champ') + '</label>' +
-      '<div class="champ ann zone' + (envoi ? ' verrou' : '') + '"><textarea id="sig-texte" data-sig maxlength="2000" rows="3"' + (envoi ? ' disabled' : '') + ' placeholder="' + ui.esc(c.t('d.sig.placeholder')) + '" aria-describedby="sig-raison">' + ui.esc(texte) + '</textarea></div>' +
+      '<p class="sig-aide" id="sig-aide">' + c.t('d.sig.aide') + '</p>' +
+      '<div class="champ ann zone' + (envoi ? ' verrou' : '') + '"><textarea id="sig-texte" data-sig maxlength="2000" rows="3"' + (envoi ? ' disabled' : '') + ' placeholder="' + ui.esc(c.t('d.sig.placeholder')) + '" aria-describedby="sig-aide sig-raison">' + ui.esc(texte) + '</textarea></div>' +
       '<p class="ann-compte" id="sig-compte">' + c.t('d.sig.compte', { n: texte.length }) + '</p>';
     var fixe = '<p class="chf-raison" id="sig-raison" role="status">' + ic(raison.ic, 22) + '<span>' + c.t(raison.t) + '</span></p>' +
       '<button type="button" class="btn btn-p tab-btn" data-sig-ok data-act="sigEnvoyer"' + (inactif ? ' disabled aria-disabled="true"' : '') + '>' + c.t(envoi ? 'd.sig.envoi' : 'd.sig.envoyer') + (envoi ? '…' : '') + '</button>' +
