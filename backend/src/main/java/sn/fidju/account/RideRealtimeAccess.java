@@ -32,4 +32,13 @@ public interface RideRealtimeAccess {
      * une course inconnue, d'un autre passager, ou sans compte passager (course hélée ou saisie par l'opérateur).
      */
     boolean passengerMayFollowStatus(UUID passengerId, UUID rideId);
+
+    /**
+     * Vrai si la course est attribuée à {@code driverId} sur le véhicule {@code vehicleId}, celui de la tablette
+     * appelante de la session (abonnement à {@code /topic/rides/{rideId}/status}, {@code docs/api/websocket.md},
+     * sections 3.4 et 4 : « course attribuée »), à tout statut : même règle que {@code getRide} pour le chauffeur. Faux
+     * pour une course inconnue, non attribuée, d'un autre chauffeur ou d'un autre véhicule, et sans véhicule appelant
+     * ({@code vehicleId} nul : tablette libre).
+     */
+    boolean driverMayFollowStatus(UUID driverId, UUID vehicleId, UUID rideId);
 }

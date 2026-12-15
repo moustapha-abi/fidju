@@ -45,7 +45,31 @@ Le workflow `.github/workflows/mobile.yml` vérifie :
 - **dossiers complets** (chaque app) : dans une copie du dépôt, la commande `flutter create` de la section suivante n'ajoute ni ne modifie aucun fichier suivi (hors `pubspec.lock`) ;
 - **contenu conforme** (chaque app) : une génération neuve, réglages volontaires appliqués, est identique aux fichiers committés sous `android/`, `ios/` et `.metadata` ; en cas d'écart, le journal affiche le diff et le contenu attendu ;
 - **`pubspec.lock`** (les trois paquets) : présent dans le dépôt et inchangé par `flutter pub get` ; les dépendances sont installées avec `flutter pub get --enforce-lockfile` ;
-- **compilations** : APK de débogage des deux apps (Linux) et `flutter build ios --debug --no-codesign` pour le passager (macOS). Lancé à la main (`workflow_dispatch`), le workflow ne compile pour iOS que si l'entrée « ios » est cochée.
+- **compilations** : APK de débogage des deux apps (Linux) et `flutter build ios --debug --no-codesign` pour le passager (macOS, minutes décomptées 10 fois). Lancé à la main (`workflow_dispatch`), le workflow ne compile pour iOS que si l'entrée « ios » est cochée.
+
+#### Quels paquets la CI vérifie (coût des minutes Actions)
+
+Le workflow `mobile.yml` pesait environ 86 % des minutes Actions (passager 13 min, chauffeur 12 min, shared 3 min, macOS 5 min facturées 10 fois). Sur une pull request, le job « périmètre » liste les fichiers changés et `mobile/scripts/choisir-paquets.sh` en tire les paquets à vérifier. Les contrôles gardent leur nom : `shared`, `passager`, `chauffeur`.
+
+| Fichiers changés par la pull request | Paquets vérifiés |
+| --- | --- |
+| `mobile/passager/` seulement | `passager` |
+| `mobile/chauffeur/` seulement | `chauffeur` |
+| `mobile/shared/` (les deux apps en dépendent par chemin et lisent ses polices) | `shared`, `passager`, `chauffeur` |
+| `.github/workflows/mobile.yml`, `mobile/scripts/`, tout autre chemin de `mobile/` | `shared`, `passager`, `chauffeur` (par prudence) |
+| Markdown sous `mobile/` (`*.md`) et `mobile/captures/` seulement | aucun : seul « périmètre » tourne |
+| Passager et chauffeur ensemble | les deux |
+| Captures `docs/design/captures/<date>-chauffeur-*` ou `<date>-passager-*` (avec ou sans `mobile-`) | l'app du nom, sans iOS |
+| Captures `<date>-backoffice-*` et Markdown hors de `mobile/` | ignorés |
+| Autres fichiers hors de `mobile/` (contrat d'API, logo, autres captures) | `shared`, `passager`, `chauffeur` (par prudence) |
+
+Sur push vers `main` et en `workflow_dispatch`, les trois paquets sont toujours vérifiés (l'APK de recette en dépend). Si la liste des fichiers est vide ou illisible, les trois paquets sont vérifiés ; si le calcul échoue, la CI est rouge. La règle se teste sans Flutter : `mobile/scripts/tester-choisir-paquets.sh` (lancé aussi par le job « périmètre »).
+
+Limite connue : des tests de `shared` lisent aussi `docs/api/openapi.yaml`, `docs/design/logo/` et `site/fonts/OFL.txt`, qui sont hors de `mobile/`. Le workflow ne se déclenche pas sur ces fichiers (filtre `paths` inchangé) ; ils sont vérifiés à la prochaine exécution sur `main` ou à la main.
+
+**Compilation iOS sur une pull request** : seulement si la PR porte l'étiquette `ci-ios` **et** touche `mobile/passager/` (hors Markdown), `mobile/shared/` ou `.github/workflows/mobile.yml`. Sans l'étiquette, la compilation iOS est sautée. Poser l'étiquette avant la dernière poussée évite une exécution de plus : poser `ci-ios` relance la CI de la PR (analyse et tests des paquets touchés, puis iOS), et l'exécution en cours est remplacée. Toute autre étiquette ne relance rien. Sur push vers `main`, la compilation iOS reste systématique.
+
+**Exécutions remplacées** : une nouvelle poussée annule l'exécution précédente de la même branche ou de la même PR. Sur `main`, l'exécution suivante vérifie toujours les trois paquets, l'APK de recette et iOS. Une exécution manuelle et une poussée ne s'annulent pas entre elles.
 
 En local, avec Flutter 3.47.7, depuis la racine du dépôt (dossiers complets : dernier commit ; contenu conforme : arbre de travail, modifications non committées comprises) :
 
@@ -195,6 +219,8 @@ Le workflow `.github/workflows/mobile-captures.yml` capture l'écran d'accueil d
 ## Outillage (sans Flutter en local)
 
 Le workflow `.github/workflows/mobile-outillage.yml` fait à la place d'un poste équipé de Flutter ce qui ne peut pas se faire dans un conteneur sans Flutter, sans accès à pub.dev ni aux artefacts GitHub Actions. Il se lance à la main sur une branche de travail et committe le résultat sur cette branche.
+
+Le contrôle de la branche cible lit aussi ses règles de branche (rulesets). Sur l'offre gratuite d'un dépôt privé, GitHub répond 403 « Upgrade to GitHub Pro » : le workflow le signale par un avertissement et poursuit avec les seuls contrôles du nom, de la branche par défaut et du drapeau `protected`. Toute autre erreur de lecture fait échouer l'étape.
 
 | Action | Ce que fait le workflow | Résultat sur la branche |
 | --- | --- | --- |
@@ -349,6 +375,14 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 - **Repère** : seul le montant d'un encaissement est lisible dans la file (`amountXof`). Le contrat ne donne pas de code de course lisible : les autres actions n'affichent que leur type et leur heure.
 - **Heure** : heure de mise en file (`createdAt`), affichée en heure de Dakar.
 - **Captures** : `test/features/queue/queue_captures_test.dart`, dossier `docs/design/captures/2026-12-06-chauffeur-file-attente-envoi/`, produites par l'action `captures-tests` du workflow `mobile-outillage.yml`.
+
+## Rappel d'un encaissement en espèces en file (`mobile/chauffeur/lib/features/payment/cash_reminder.dart`, L1-PAY-01, proposition 52 du design)
+
+- **Portée** : première partie seulement, la carte de rappel sur « Disponible » pour un encaissement en file, pas encore reçu par FIDJU. Hors de cette partie (questions ouvertes 53 à 57 de `docs/design/README.md`) : l'état « refusé », le rappel du kilométrage de fin, l'écran « course concernée » complet.
+- **Source** : la file locale (`QueueGateway.watchPending()`), pas le contrôleur d'encaissement. `queuedCashReminderOf` retient le plus ancien encaissement en espèces dont le corps donne la course et le montant ; `queuedCashReminderProvider` suit la file et passe à `null` dès que l'action la quitte. Une action sortie de la file par un refus du cœur efface donc aussi le rappel : l'état « refusé » reste à livrer. Après une erreur de lecture de la file, la valeur qui revient est toujours republiée, même égale à celle d'avant (`distinctAcrossErrors`) : la carte réapparaît. À la remise à zéro (changement de compte, fin de session), le fournisseur reconstruit garde la valeur d'avant en chargement : la carte n'affiche rien tant que le nouveau flux n'a pas émis (`state.isLoading`), jamais le rappel du compte précédent.
+- **Carte** : `CashQueuedReminderCard` (carte sombre à filet jaune, 64 dp au moins, sans rouge), au-dessus de l'état de « Disponible ». Elle ne désactive aucun bouton. Touchée, elle ouvre `CashPaymentScreen` de la course (« Payée · en file »). Si une proposition de course ou une attribution par l'opérateur arrive pendant cette consultation, la route se ferme d'elle-même (`_CloseOnOffer`) : la proposition passe devant.
+- **Textes** : `cashQueuedTitle` (repris), `cashReminderQueuedText` (2e phrase de `cashQueuedNotPaid`, reprise telle quelle) et `cashReminderSee` (« Voir la course », texte proposé, non validé).
+- **Captures** : `test/features/service/cash_reminder_captures_test.dart`, dossier `docs/design/captures/2026-12-10-chauffeur-rappel-encaissement-en-file/`, à produire par l'action `captures-tests` du workflow `mobile-outillage.yml`.
 
 ## Base locale chiffrée du chauffeur (`mobile/chauffeur/lib/data/local/`, L1-MOB-00f partie 1, ADR 0014 point 7)
 

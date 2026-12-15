@@ -82,6 +82,7 @@ class ShiftService {
     private final ShiftSummaries summaries;
     private final ShiftWavePayments waveRides;
     private final ObjectProvider<DriverRideActivity> rideActivities;
+    private final ShiftCurrentRides currentRides;
 
     ShiftService(
             ShiftRepository shifts,
@@ -95,7 +96,8 @@ class ShiftService {
             CashHandoverService cashHandovers,
             ShiftSummaries summaries,
             ShiftWavePayments waveRides,
-            ObjectProvider<DriverRideActivity> rideActivities) {
+            ObjectProvider<DriverRideActivity> rideActivities,
+            ShiftCurrentRides currentRides) {
         this.shifts = shifts;
         this.insertion = insertion;
         this.fleet = fleet;
@@ -108,6 +110,7 @@ class ShiftService {
         this.summaries = summaries;
         this.waveRides = waveRides;
         this.rideActivities = rideActivities;
+        this.currentRides = currentRides;
     }
 
     /** Ouverture du service du chauffeur sur le véhicule ; publie {@link ShiftOpened}. */
@@ -146,7 +149,7 @@ class ShiftService {
                 vehicleId, shiftId, OdometerReadingSource.SHIFT_START, startOdometerKm, driverId, startedAt);
         log.info("Service {} ouvert par le chauffeur {} sur le véhicule {}.", shiftId, driverId, vehicleId);
         events.publishEvent(new ShiftOpened(shiftId, driverId, vehicleId, null, false, startedAt));
-        return Shift.of(shift, VehicleSummary.of(vehicle));
+        return Shift.of(shift, VehicleSummary.of(vehicle), currentRides.of(shift));
     }
 
     /**
@@ -213,7 +216,7 @@ class ShiftService {
     public Optional<Shift> current(UUID driverId, CallingTablet tablet) {
         return shifts.findByDriverIdAndStatus(driverId, ShiftStatus.OPEN)
                 .filter(shift -> tablet.isOn(shift.vehicleId()))
-                .map(shift -> Shift.of(shift, vehicleSummary(shift.vehicleId())));
+                .map(shift -> Shift.of(shift, vehicleSummary(shift.vehicleId()), currentRides.of(shift)));
     }
 
     /** Vrai si un service est ouvert sur le véhicule (SPI {@code VehicleShiftGuard} du module Flotte). */
@@ -272,9 +275,12 @@ class ShiftService {
         boolean more = found.size() > size;
         List<ShiftEntity> items = more ? found.subList(0, size) : found;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();
+        Map<UUID, UUID> rideByShift = currentRides.ofShifts(items);
         List<Shift> views = items.stream()
                 .map(shift -> Shift.of(
-                        shift, vehicles.computeIfAbsent(shift.vehicleId(), this::vehicleSummary)))
+                        shift,
+                        vehicles.computeIfAbsent(shift.vehicleId(), this::vehicleSummary),
+                        rideByShift.get(shift.getId())))
                 .toList();
         String next = null;
         if (more) {

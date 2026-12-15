@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chauffeur/features/offer/offer_gateway.dart';
+import 'package:chauffeur/features/queue/queue_gateway.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/closed_recap_screen.dart';
 import 'package:chauffeur/features/service/service_screen.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../offer/offer_fakes.dart' show FakeNetwork, FakeOfferGateway;
+import '../queue/queue_fakes.dart' show FakeQueueGateway;
 
 /// Données fictives : véhicule « Tricycle 02 », dernier relevé 12 480 km.
 const VehicleInfo demoVehicle = VehicleInfo(plateNumber: 'DEMO-ZG-02', fleetNumber: '02');
@@ -284,11 +286,15 @@ ProviderContainer serviceContainer(
   LocationReader? locationReader,
   FakeOfferGateway? offers,
   NetworkStatus? network,
+  QueueGateway? queue,
   List<Override> extra = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
       offerGatewayProvider.overrideWithValue(offers ?? (FakeOfferGateway()..current = null)),
+      // « Disponible » lit la file locale (rappel d'encaissement) : file vide par défaut,
+      // la base chiffrée n'étant pas fournie aux tests de l'écran.
+      queueGatewayProvider.overrideWithValue(queue ?? FakeQueueGateway()),
       networkStatusProvider.overrideWithValue(network ?? FakeNetwork()),
       shiftGatewayProvider.overrideWithValue(gateway),
       closeGatewayProvider.overrideWithValue(close ?? FakeCloseGateway()),
@@ -327,6 +333,7 @@ Future<ProviderContainer> pumpService(
   LocationReader? locationReader,
   FakeOfferGateway? offers,
   NetworkStatus? network,
+  QueueGateway? queue,
   List<Override> extra = const <Override>[],
 }) async {
   usePhonePortrait(tester);
@@ -339,6 +346,7 @@ Future<ProviderContainer> pumpService(
     locationReader: locationReader,
     offers: offers,
     network: network,
+    queue: queue,
     extra: extra,
   );
   Widget app = MaterialApp(

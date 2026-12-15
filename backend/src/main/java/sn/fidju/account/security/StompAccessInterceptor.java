@@ -88,12 +88,13 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * {@code SUPPORT} : toute course existante ; {@code DRIVER} et {@code ADMIN} : jamais. Course inconnue, identifiant mal
  * formé, course d'autrui ou hors statut : le même refus {@code FORBIDDEN}, qui ne dit rien de l'existence de la course.
  *
- * <p>Destination {@code /topic/rides/{rideId}/status} (section 3.4), vues du back-office et du passager :
+ * <p>Destination {@code /topic/rides/{rideId}/status} (section 3.4), vues du back-office, du passager et du chauffeur :
  * {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} sur toute course existante ; {@code PASSENGER} sur sa
- * course seulement, à tout statut ; {@code DRIVER} (sa vue filtrée n'est pas encore construite) et {@code ADMIN} :
- * jamais. Course inconnue, course d'un autre passager ou identifiant mal formé : {@code FORBIDDEN}. La catégorie de
- * l'abonnement (back-office ou passager) est fixée à l'abonnement et gardée par {@link RideStatusAudiences}, qui filtre
- * le canal sortant. L'abonnement du support est journalisé (compte et course).
+ * course seulement, à tout statut ; {@code DRIVER} sur la course attribuée à ce chauffeur sur le véhicule de la
+ * tablette de la session, à tout statut ; {@code ADMIN} : jamais. Course inconnue, non attribuée, d'un autre chauffeur
+ * ou d'un autre véhicule, course d'un autre passager ou identifiant mal formé : {@code FORBIDDEN}. La catégorie de
+ * l'abonnement (back-office, passager ou chauffeur) est fixée à l'abonnement et gardée par {@link RideStatusAudiences},
+ * qui filtre le canal sortant. L'abonnement du support est journalisé (compte et course).
  *
  * <p><strong>{@code SEND}</strong> et toute autre trame d'un client ({@code ACK}, {@code NACK}, transactions) :
  * {@code FORBIDDEN}. {@code UNSUBSCRIBE}, {@code DISCONNECT} et battements de cœur passent.
@@ -425,23 +426,29 @@ final class StompAccessInterceptor implements ChannelInterceptor {
      *   <li>{@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} : toute course existante, vue du back-office ;
      *   <li>{@code PASSENGER} : sa course seulement, à tout statut, vue du passager ; un jeton qui porte aussi
      *       {@code DRIVER} n'est pas admis comme passager (comme {@code getRide}, le chauffeur l'emporte) ;
-     *   <li>{@code DRIVER} (sa vue filtrée n'est pas encore construite) et {@code ADMIN} (il ne lit pas {@code getRide},
-     *       ADR 0048) : jamais.
+     *   <li>{@code DRIVER} : la course attribuée à ce chauffeur sur le véhicule de la tablette de la session (celle que le
+     *       {@code CONNECT} a résolue), à tout statut, vue du chauffeur (identifiant du compte passager masqué) ; le
+     *       rôle {@code DRIVER} l'emporte sur tout autre rôle du jeton (règle unique de {@link
+     *       sn.fidju.shared.PassengerAccountMask#appliesTo}), qui n'ouvre alors que cette vue ;
+     *   <li>{@code ADMIN} (il ne lit pas {@code getRide}, ADR 0048) : jamais.
      * </ul>
      *
-     * Course inconnue, course d'un autre passager et identifiant mal formé : le même refus {@code FORBIDDEN}.
+     * Course inconnue, non attribuée, d'un autre chauffeur ou d'un autre véhicule, course d'un autre passager et
+     * identifiant mal formé : le même refus {@code FORBIDDEN}.
      */
     private void subscribeToRideStatus(MessageHeaders headers, UUID userId, Set<Role> roles, UUID rideId) {
         String sessionId = SimpMessageHeaderAccessor.getSessionId(headers);
         String subscriptionId = SimpMessageHeaderAccessor.getSubscriptionId(headers);
         RealtimeAudience audience = null;
-        if (roles.stream().anyMatch(DRIVER_POSITION_STAFF::contains)) {
+        if (roles.contains(Role.DRIVER)) {
+            if (rides.driverMayFollowStatus(userId, callingVehicle(headers), rideId)) {
+                audience = RealtimeAudience.DRIVER;
+            }
+        } else if (roles.stream().anyMatch(DRIVER_POSITION_STAFF::contains)) {
             if (rides.rideExists(rideId)) {
                 audience = RealtimeAudience.BACK_OFFICE;
             }
-        } else if (roles.contains(Role.PASSENGER)
-                && !roles.contains(Role.DRIVER)
-                && rides.passengerMayFollowStatus(userId, rideId)) {
+        } else if (roles.contains(Role.PASSENGER) && rides.passengerMayFollowStatus(userId, rideId)) {
             audience = RealtimeAudience.PASSENGER;
         }
         if (audience == null || sessionId == null || subscriptionId == null) {
@@ -452,6 +459,16 @@ final class StompAccessInterceptor implements ChannelInterceptor {
             // Accès du support aux trajets des passagers, journalisé y compris par abonnement (section 4).
             LOG.info("Abonnement du support {} au statut de la course {}.", userId, rideId);
         }
+    }
+
+    /**
+     * Véhicule de la tablette appelante de la session, résolue au {@code CONNECT} (la tablette reste attachée à la
+     * session, {@code websocket.md}, section 1) ; {@code null} si la tablette est libre ou si la session n'en porte pas.
+     */
+    private static UUID callingVehicle(MessageHeaders headers) {
+        Map<String, Object> attributes = SimpMessageHeaderAccessor.getSessionAttributes(headers);
+        Object tablet = attributes == null ? null : attributes.get(CallingTablet.REQUEST_ATTRIBUTE);
+        return tablet instanceof CallingTablet calling ? calling.vehicleId() : null;
     }
 
     // ---------------------------------------------------------------- outils

@@ -22,7 +22,8 @@ final class ShiftViews {
 
     /**
      * Schéma {@code Shift}. Le planning (L1-DRV-04) n'existe pas encore : {@code plannedShiftId} vaut toujours
-     * {@code null} et {@code offSchedule} toujours {@code false}.
+     * {@code null} et {@code offSchedule} toujours {@code false}. {@code currentRideId} : course en cours du chauffeur d'un
+     * service ouvert ({@link ShiftCurrentRides}), {@code null} sinon.
      */
     record Shift(
             UUID id,
@@ -34,9 +35,10 @@ final class ShiftViews {
             long startOdometerKm,
             Long endOdometerKm,
             UUID plannedShiftId,
-            boolean offSchedule) {
+            boolean offSchedule,
+            UUID currentRideId) {
 
-        static Shift of(ShiftEntity shift, VehicleSummary vehicle) {
+        static Shift of(ShiftEntity shift, VehicleSummary vehicle, UUID currentRideId) {
             return new Shift(
                     shift.getId(),
                     shift.driverId(),
@@ -47,7 +49,8 @@ final class ShiftViews {
                     shift.startOdometerKm(),
                     shift.endOdometerKm(),
                     null,
-                    false);
+                    false,
+                    currentRideId);
         }
     }
 

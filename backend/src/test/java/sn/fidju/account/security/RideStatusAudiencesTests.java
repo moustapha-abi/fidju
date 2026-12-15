@@ -41,6 +41,22 @@ class RideStatusAudiencesTests {
         assertThat(outbound.preSend(message("support", "0", DESTINATION, "PASSENGER"), CHANNEL)).isNull();
     }
 
+    /** Les trois catégories sont étanches : la vue du chauffeur n'atteint que le chauffeur, et lui que sa vue. */
+    @Test
+    void theDriverViewIsDeliveredToTheDriverSubscriptionOnly() {
+        audiences.register("chauffeur", "0", RealtimeAudience.DRIVER);
+        audiences.register("passager", "0", RealtimeAudience.PASSENGER);
+        audiences.register("support", "0", RealtimeAudience.BACK_OFFICE);
+
+        assertThat(outbound.preSend(message("chauffeur", "0", DESTINATION, "DRIVER"), CHANNEL)).isNotNull();
+        assertThat(outbound.preSend(message("chauffeur", "0", DESTINATION, "PASSENGER"), CHANNEL)).isNull();
+        assertThat(outbound.preSend(message("chauffeur", "0", DESTINATION, "BACK_OFFICE"), CHANNEL)).isNull();
+        assertThat(outbound.preSend(message("passager", "0", DESTINATION, "DRIVER"), CHANNEL)).isNull();
+        assertThat(outbound.preSend(message("support", "0", DESTINATION, "DRIVER"), CHANNEL)).isNull();
+        // Sans catégorie, rien n'est remis au chauffeur non plus.
+        assertThat(outbound.preSend(message("chauffeur", "0", DESTINATION, null), CHANNEL)).isNull();
+    }
+
     /** « Un message que le serveur ne sait pas rattacher à la catégorie de la session n'est pas remis. » */
     @Test
     void aMessageWithoutCategoryIsNeverDelivered() {

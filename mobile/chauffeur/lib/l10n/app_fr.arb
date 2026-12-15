@@ -1116,6 +1116,14 @@
   "@cashQueuedNotPaid": {
     "description": "Texte de la carte tant que l'encaissement en espèces est en file : enregistré sur le téléphone, envoyé au retour du réseau, jamais dit payé ni reçu (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
   },
+  "cashReminderQueuedText": "Gardez le téléphone allumé.",
+  "@cashReminderQueuedText": {
+    "description": "Texte de la carte de rappel sur « Disponible » quand un encaissement en espèces est en file : 2e phrase de cashQueuedNotPaid, reprise telle quelle (maquette 2026-12-10, proposition 52)."
+  },
+  "cashReminderSee": "Voir la course",
+  "@cashReminderSee": {
+    "description": "Lien de la carte de rappel d'un encaissement en file : ouvre l'écran de l'encaissement. TEXTE PROPOSÉ, NON VALIDÉ par le product owner (proposition 52 du design) : à confirmer ou à remplacer."
+  },
   "cashUncertainTitle": "Encaissement incertain",
   "@cashUncertainTitle": {
     "description": "Titre quand la réponse du serveur est illisible. Texte à relire par le design (absent du prototype)."
