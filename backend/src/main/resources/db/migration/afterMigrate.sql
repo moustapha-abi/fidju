@@ -389,3 +389,18 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Noms d'utilisateur Keycloak opaques des passagers (L1-ACC-01, partie 3, V55 ; défense en profondeur sur le modèle de
+-- fares et otp_requests). Une réservation est écrite une fois, puis seulement supprimée quand le compte local est écrit :
+-- fidju_app garde SELECT, INSERT et DELETE, perd UPDATE et TRUNCATE. Même avec ses identifiants, le nom réservé à un
+-- numéro ne se réécrit pas : la reprise d'une création interrompue chercherait sinon un autre compte et en créerait un
+-- second. Aucune purge n'existe (durée de conservation non fixée).
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V55.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".passenger_keycloak_usernames') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".passenger_keycloak_usernames FROM fidju_app;
+    END IF;
+END
+$$;

@@ -5,10 +5,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -25,7 +26,7 @@ import sn.fidju.shared.IdGenerator;
  * Seul point d'appel de {@link KeycloakAdmin} : chaque appel d'administration, réussi ou non, est inscrit au journal
  * d'audit (table {@code keycloak_admin_calls}, migrations V17, V29 et V30 ; C22, issue #52 ; dossier de conception, section
  * 8) avec
- * l'auteur, l'action, le compte visé, les rôles attribués, le résultat, le statut HTTP d'un échec et l'heure du serveur
+ * l'auteur, l'action, le compte visé, les rôles attribués (noms de royaume, techniques compris), le résultat, le statut HTTP d'un échec et l'heure du serveur
  * (UTC), et journalisé ({@code INFO} ou {@code WARN}) avec les mêmes champs.
  *
  * <p>Ni mot de passe, ni secret, ni jeton, ni nom, ni numéro, ni courriel : seulement des identifiants et des rôles.
@@ -93,7 +94,7 @@ class KeycloakAdminJournal {
 
     /**
      * {@link KeycloakAdmin#findUserByUsername}, journalisé : le compte visé est le compte trouvé (aucun s'il n'existe
-     * pas) ; le nom d'utilisateur cherché (matricule ou numéro) n'est ni écrit ni journalisé.
+     * pas) ; le nom d'utilisateur cherché (matricule, numéro ou nom opaque d'un passager) n'est ni écrit ni journalisé.
      */
     Optional<ExistingKeycloakUser> findUserByUsername(UUID actorId, String username) {
         Optional<ExistingKeycloakUser> found;
@@ -107,15 +108,29 @@ class KeycloakAdminJournal {
         return found;
     }
 
-    /** {@link KeycloakAdmin#assignRealmRoles}, journalisé. */
+    /** {@link KeycloakAdmin#assignRealmRoles(UUID, Set)}, journalisé : rôles du contrat seulement (comptes du personnel). */
     void assignRealmRoles(UUID actorId, UUID userId, Set<Role> roles) {
         try {
             keycloak.assignRealmRoles(userId, roles);
         } catch (RuntimeException e) {
-            record(actorId, Action.ASSIGN_REALM_ROLES, userId, roles, e);
+            record(actorId, Action.ASSIGN_REALM_ROLES, userId, names(roles, Set.of()), e);
             throw e;
         }
-        record(actorId, Action.ASSIGN_REALM_ROLES, userId, roles, null);
+        record(actorId, Action.ASSIGN_REALM_ROLES, userId, names(roles, Set.of()), null);
+    }
+
+    /**
+     * {@link KeycloakAdmin#assignRealmRoles(UUID, Set, Set)}, journalisé : une seule ligne, avec les rôles du contrat et
+     * les rôles techniques (noms de royaume, par exemple {@code PASSENGER,offline_access}). Chemin du compte passager.
+     */
+    void assignRealmRoles(UUID actorId, UUID userId, Set<Role> roles, Set<TechnicalRole> technicalRoles) {
+        try {
+            keycloak.assignRealmRoles(userId, roles, technicalRoles);
+        } catch (RuntimeException e) {
+            record(actorId, Action.ASSIGN_REALM_ROLES, userId, names(roles, technicalRoles), e);
+            throw e;
+        }
+        record(actorId, Action.ASSIGN_REALM_ROLES, userId, names(roles, technicalRoles), null);
     }
 
     /** {@link KeycloakAdmin#removeRealmRoles}, journalisé ({@code REMOVE_REALM_ROLES}, avec les rôles retirés). */
@@ -123,10 +138,10 @@ class KeycloakAdminJournal {
         try {
             keycloak.removeRealmRoles(userId, roles);
         } catch (RuntimeException e) {
-            record(actorId, Action.REMOVE_REALM_ROLES, userId, roles, e);
+            record(actorId, Action.REMOVE_REALM_ROLES, userId, names(roles, Set.of()), e);
             throw e;
         }
-        record(actorId, Action.REMOVE_REALM_ROLES, userId, roles, null);
+        record(actorId, Action.REMOVE_REALM_ROLES, userId, names(roles, Set.of()), null);
     }
 
     /**
@@ -183,15 +198,20 @@ class KeycloakAdminJournal {
         record(actorId, Action.DELETE_USER, userId, null, null);
     }
 
-    private void record(UUID actorId, Action action, UUID targetUserId, Set<Role> roles, RuntimeException failure) {
+    /** Noms de royaume, triés (stables d'une ligne à l'autre) ; {@code null} sans aucun rôle (action sans rôles). */
+    private static List<String> names(Set<Role> roles, Set<TechnicalRole> technicalRoles) {
+        return Stream.concat(roles.stream().map(Role::name), technicalRoles.stream().map(TechnicalRole::realmRoleName))
+                .sorted()
+                .toList();
+    }
+
+    private void record(UUID actorId, Action action, UUID targetUserId, List<String> roles, RuntimeException failure) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         String outcome = failure == null ? "SUCCEEDED" : "FAILED";
         Integer httpStatus = failure instanceof KeycloakAdminException keycloakFailure
                 ? keycloakFailure.httpStatus()
                 : null;
-        String roleList = roles == null
-                ? null
-                : roles.stream().map(Role::name).sorted().collect(Collectors.joining(","));
+        String roleList = roles == null ? null : String.join(",", roles);
         if (failure == null) {
             log.info("Administration Keycloak : action={}, auteur={}, cible={}, rôles={}, résultat={}.",
                     action, actorId, targetUserId, roleList, outcome);

@@ -25,7 +25,8 @@ class KeycloakAdminConfiguration {
     /**
      * Journal {@code java.util.logging} du client HTTP du JDK ({@code HttpURLConnection}, sous {@link RestClient}) :
      * à {@code FINE}, c'est-à-dire à {@code DEBUG} par le pont de Spring Boot, il écrit la ligne de requête avec
-     * l'adresse complète, donc le nom d'utilisateur cherché dans Keycloak (un numéro de téléphone, L1-ACC-01). Tenu par
+     * l'adresse complète, donc le nom d'utilisateur cherché dans Keycloak (un nom opaque pour un passager, le numéro d'un compte
+     * du personnel sans matricule, L1-ACC-01). Tenu par
      * une référence forte : {@code java.util.logging} ne garde que des références faibles, et le niveau d'un journal que
      * personne ne tient se perd au prochain passage du ramasse-miettes.
      */
