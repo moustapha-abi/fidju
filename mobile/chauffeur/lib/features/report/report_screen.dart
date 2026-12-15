@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../offer/offer_controller.dart';
+import '../offer/offer_state.dart';
 import '../ride/ride_screen.dart' show RideDarkCard, RideStatusPill;
 import '../ride/widgets/offline_strip.dart';
 import '../ride/widgets/ride_button.dart';
@@ -59,6 +61,10 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
 
   final TextEditingController _text = TextEditingController();
 
+  /// Une proposition de course, ou une course attribuée par l'opérateur, est arrivée pendant
+  /// la rédaction : elle passe devant, l'écran se ferme et le texte est perdu.
+  bool _offerFirst = false;
+
   @override
   void initState() {
     super.initState();
@@ -80,6 +86,29 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
 
   void _back() => unawaited(Navigator.of(context).maybePop());
 
+  /// Proposition ou course attribuée reçue (règle du rappel d'encaissement, `_CloseOnOffer`) :
+  /// l'écran se ferme et vide le texte, sauf pendant un envoi, dont la réponse est attendue
+  /// avant de fermer ([_onState]). Seule cette route est retirée.
+  void _onOffer(OfferState? previous, OfferState next) {
+    final bool arrived = next.isOffering || next.phase == OfferPhase.accepted;
+    final bool already =
+        previous != null && (previous.isOffering || previous.phase == OfferPhase.accepted);
+    if (!arrived || already) return;
+    _offerFirst = true;
+    _closeForOffer();
+  }
+
+  void _closeForOffer() {
+    if (!mounted || !_offerFirst) return;
+    if (ref.read(reportControllerProvider).phase == ReportPhase.sending) return;
+    _text.clear();
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      if (!mounted) return;
+      final ModalRoute<Object?>? route = ModalRoute.of(context);
+      if (route != null && route.isActive) Navigator.of(context).removeRoute(route);
+    });
+  }
+
   /// Le parcours a changé hors de la saisie : fin d'envoi, ou purge de session.
   void _onState(ReportState? previous, ReportState next) {
     if (!mounted) return;
@@ -96,6 +125,10 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       Navigator.of(context).pop();
       return;
     }
+    // Réponse reçue alors qu'une proposition attendait : l'écran se ferme (texte perdu).
+    if (previous?.phase == ReportPhase.sending && next.phase != ReportPhase.sending) {
+      _closeForOffer();
+    }
     // Texte vidé par le contrôleur (signalement enregistré, refus) : le champ suit.
     if (next.text != _text.text && next.text.isEmpty) _text.clear();
   }
@@ -103,6 +136,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   @override
   Widget build(BuildContext context) {
     ref.listen<ReportState>(reportControllerProvider, _onState);
+    ref.listen<OfferState>(offerControllerProvider, _onOffer);
     final ReportState state = ref.watch(reportControllerProvider);
     final AppLocalizations l10n = AppLocalizations.of(context);
     final Widget screen = state.phase == ReportPhase.declined
@@ -205,6 +239,8 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
               enableIMEPersonalizedLearning: false,
               enableSuggestions: false,
               autocorrect: false,
+              // Aucun service de saisie automatique du système (mots de passe, profils) sur ce champ.
+              autofillHints: null,
               // Limite en points de code, comme le compteur, le contrat et le cœur ; un texte
               // collé trop long est coupé à 2 000.
               inputFormatters: <TextInputFormatter>[
@@ -312,7 +348,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
         iconColor: FidjuColors.black,
         title: title,
         text: text,
-        extra: l10n.reportDeclinedNext,
+        extra: state.declineUnconfirmed ? l10n.reportDeclinedUnconfirmed : l10n.reportDeclinedNext,
         traceId: state.traceId,
       ),
       actions: <Widget>[ServiceButton(label: l10n.reportBack, onPressed: _back)],
@@ -328,6 +364,7 @@ String reportFailureText(AppLocalizations l10n, ReportFailure failure) => switch
   ReportFailure.serverBusy => l10n.reportFailureBusy,
   ReportFailure.inProgress => l10n.reportFailureInProgress,
   ReportFailure.unexpected => l10n.reportFailureUnexpected,
+  ReportFailure.refusedUnconfirmed => l10n.reportFailureRefusedUnconfirmed,
 };
 
 class _Reason {

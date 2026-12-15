@@ -307,6 +307,101 @@ void main() {
     });
   });
 
+  group('refus au renvoi d\'un envoi non confirmé', () {
+    Future<void> unconfirmedFirstSend() async {
+      await openReport();
+      gateway.results.add(const ReportRetry(offline: false, failure: ReportFailure.serverBusy));
+      controller().setText(demoReportText);
+      await controller().send();
+      expect(state().textLocked, isTrue);
+    }
+
+    test('délai dépassé, puis 401 : clé, texte et verrou gardés ; le renvoi repart sous la même clé', () async {
+      await unconfirmedFirstSend();
+      gateway.results.add(const ReportRefused(ReportFailure.sessionRequired));
+
+      await controller().send();
+
+      expect(state().phase, ReportPhase.editing);
+      expect(state().failure, ReportFailure.sessionRequired);
+      expect(state().textLocked, isTrue);
+      expect(state().text, demoReportText);
+
+      await controller().send();
+
+      expect(gateway.calls, hasLength(3));
+      expect(gateway.calls[2].key, gateway.calls[0].key);
+      expect(gateway.calls[2].description, gateway.calls[0].description);
+      expect(state().phase, ReportPhase.done);
+    });
+
+    test('délai dépassé, puis 403 : refus sans « Rien n\'a été envoyé. »', () async {
+      await unconfirmedFirstSend();
+      gateway.results.add(const ReportDeclined(ReportDecline.forbidden));
+
+      await controller().send();
+
+      expect(state().phase, ReportPhase.declined);
+      expect(state().decline, ReportDecline.forbidden);
+      expect(state().declineUnconfirmed, isTrue);
+      expect(state().text, '');
+    });
+
+    test('délai dépassé, puis refus sans code connu : clé, texte et verrou gardés, dit « non confirmé »', () async {
+      await unconfirmedFirstSend();
+      gateway.results.add(const ReportRefused(ReportFailure.refused));
+
+      await controller().send();
+
+      expect(state().phase, ReportPhase.editing);
+      expect(state().failure, ReportFailure.refusedUnconfirmed);
+      expect(state().textLocked, isTrue);
+      expect(state().text, demoReportText);
+
+      await controller().send();
+      expect(gateway.calls[2].key, gateway.calls[0].key);
+    });
+
+    test('délai dépassé, puis 409 et 404 : refus inchangés (le cœur a rejoué le 201 d\'abord)', () async {
+      for (final ReportDecline decline in <ReportDecline>[
+        ReportDecline.notReportable,
+        ReportDecline.notFound,
+      ]) {
+        gateway = FakeReportGateway();
+        container = reportContainer(gateway, network: network);
+        container.listen(reportControllerProvider, (ReportState? _, ReportState _) {});
+        await unconfirmedFirstSend();
+        gateway.results.add(ReportDeclined(decline));
+
+        await controller().send();
+
+        expect(state().phase, ReportPhase.declined);
+        expect(state().declineUnconfirmed, isFalse);
+      }
+    });
+
+    test('premier envoi refusé en 403 : « Rien n\'a été envoyé. » reste vrai', () async {
+      await openReport();
+      gateway.results.add(const ReportDeclined(ReportDecline.forbidden));
+      controller().setText(demoReportText);
+
+      await controller().send();
+
+      expect(state().declineUnconfirmed, isFalse);
+    });
+
+    test('premier envoi refusé sans code connu : clé épuisée, texte libéré (inchangé)', () async {
+      await openReport();
+      gateway.results.add(const ReportRefused(ReportFailure.refused));
+      controller().setText(demoReportText);
+
+      await controller().send();
+
+      expect(state().failure, ReportFailure.refused);
+      expect(state().textLocked, isFalse);
+    });
+  });
+
   group('sans réseau : aucun envoi, rien en file', () {
     test('l\'envoi est inactif, « Envoyer » ne part pas et rien n\'est gardé', () async {
       network.online = false;

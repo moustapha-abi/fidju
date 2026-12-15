@@ -167,6 +167,8 @@ class ReportController extends Notifier<ReportState> {
     }
     final String key = _key!;
     final int generation = _generation;
+    // Renvoi d'un envoi non confirmé : le premier envoi a pu être enregistré par le cœur.
+    final bool unconfirmed = state.textLocked;
     // Posé avant tout `await` : un second toucher pendant l'envoi est ignoré.
     state = state.copyWith(phase: ReportPhase.sending, clearFailure: true);
     final ReportResult result;
@@ -189,7 +191,9 @@ class ReportController extends Notifier<ReportState> {
         ref.read(reportedRidesProvider.notifier).add(rideId);
         state = state.copyWith(text: '', phase: ReportPhase.done, clearFailure: true);
       case ReportDeclined(:final ReportDecline decline, :final String? traceId):
-        // Refus du cœur : rien n'est enregistré, la clé de cet essai est épuisée.
+        // Refus du cœur : la clé de cet essai est épuisée. Sur 409 et 404 du renvoi, le cœur a
+        // d'abord rejoué un `201` mémorisé : « rien n'est parti » reste vrai. Sur 403, il ne
+        // le dit pas : après un envoi non confirmé, le refus l'écrit « non confirmé ».
         _forgetKey();
         state = state.copyWith(
           text: '',
@@ -197,8 +201,21 @@ class ReportController extends Notifier<ReportState> {
           decline: decline,
           traceId: traceId,
           textLocked: false,
+          declineUnconfirmed: unconfirmed && decline == ReportDecline.forbidden,
         );
       case ReportRefused(:final ReportFailure failure, :final String? traceId):
+        if (unconfirmed) {
+          // Le premier envoi a pu être enregistré : ni la clé, ni le texte, ni le verrou ne
+          // sont lâchés (après une reconnexion, le renvoi repart sous la même clé). Un refus
+          // sans code connu est dit « non confirmé ».
+          state = state.copyWith(
+            phase: ReportPhase.editing,
+            failure: failure == ReportFailure.refused ? ReportFailure.refusedUnconfirmed : failure,
+            traceId: traceId,
+            textLocked: true,
+          );
+          return;
+        }
         // Refus définitif : la clé de cet essai est épuisée, le texte se débloque.
         _forgetKey();
         state = state.copyWith(

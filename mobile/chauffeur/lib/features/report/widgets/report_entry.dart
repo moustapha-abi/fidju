@@ -74,6 +74,11 @@ class ReportCancelledEntry extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     if (ref.watch(reportedRidesProvider).contains(rideId)) return const SizedBox.shrink();
+    // La course annulée doit être connue et d'une origine autre que `HELEE` : sinon, pas de porte.
+    final DriverRide? cancelled = ref.watch(rideControllerProvider).ride;
+    if (cancelled == null || cancelled.id != rideId || !cancelled.passengerReportable) {
+      return const SizedBox.shrink();
+    }
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextStyle textStyle = FidjuTypography.of(
       context,

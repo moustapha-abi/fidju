@@ -445,6 +445,37 @@ void main() {
       expect(read(env).phase, OfferPhase.accepted);
     });
 
+    test('une proposition reçue sous le message « Course annulée… » passe devant, avec son délai restant', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+      env.controller.onLiveOffer(liveOffer(), sentAt: demoNow);
+      await env.controller.accept();
+      env.controller.rideCancelled(rideId: demoRideId);
+      expect(read(env).phase, OfferPhase.rideCancelled);
+
+      env.controller.onLiveOffer(
+        liveOffer(id: '0192b6f5-cccc-7000-8000-00000000000c'),
+        sentAt: demoNow,
+      );
+
+      expect(read(env).phase, OfferPhase.offered);
+      expect(read(env).remaining, const Duration(minutes: 5));
+    });
+
+    test('un autre message de fin (délai écoulé) garde sa règle : la proposition directe est ignorée', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+      env.controller.onLiveOffer(liveOffer(), sentAt: demoNow);
+      env.controller.onLiveClosed(demoOfferId, 'EXPIRED');
+
+      env.controller.onLiveOffer(
+        liveOffer(id: '0192b6f5-cccc-7000-8000-00000000000c'),
+        sentAt: demoNow,
+      );
+
+      expect(read(env).phase, isNot(OfferPhase.offered));
+    });
+
     test('une proposition vue puis fermée par le chauffeur ne revient pas par le direct', () async {
       final OfferEnv env = emptyEnv();
       await env.start();

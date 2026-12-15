@@ -150,13 +150,18 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
     widget.onAvailable?.call();
   }
 
+  /// La porte « Signaler le passager » n'est offerte que pour une course qui n'est pas hélée
+  /// ici, et dont le cœur a servi une origine connue autre que `HELEE` : une course hélée reprise
+  /// après un redémarrage n'a plus le drapeau [RideScreen.hailed], mais garde son origine.
+  bool _canReport(DriverRide ride) => !widget.hailed && ride.passengerReportable;
+
   /// Route de l'encaissement en espèces de la course [ride] (`TERMINEE`).
   Route<void> _cashRoute(DriverRide ride) => MaterialPageRoute<void>(
     builder: (BuildContext routeContext) => CashPaymentScreen(
       ride: ride,
       onAvailable: () => _backToAvailable(routeContext),
-      // Course hélée : aucun passager de l'app, pas de porte « Signaler le passager ».
-      canReport: !widget.hailed,
+      // Course hélée (ou d'origine inconnue) : pas de porte « Signaler le passager ».
+      canReport: _canReport(ride),
     ),
   );
 
@@ -166,7 +171,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
     builder: (BuildContext routeContext) => WaveQrScreen(
       ride: ride,
       onAvailable: () => _backToAvailable(routeContext),
-      canReport: !widget.hailed,
+      canReport: _canReport(ride),
       onCash: () => unawaited(Navigator.of(routeContext).pushReplacement<void, void>(_cashRoute(ride))),
     ),
   );
@@ -473,7 +478,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                 RideButton(label: l10n.cashAvailable, onPressed: widget.onAvailable),
               // « Course payée » d'une course d'un passager : porte secondaire, sous « Je suis
               // disponible » (L1-SAF-02). Jamais pour une course hélée.
-              if (widget.onAvailable != null && !widget.hailed)
+              if (widget.onAvailable != null && _canReport(ride))
                 ReportPaidEntry(rideId: ride.id, pickupLabel: ride.pickupLabel),
             ],
           );

@@ -106,6 +106,18 @@ void main() {
     expect(await report(), isA<ReportSaved>());
   });
 
+  test('un succès autre que 201 n\'est pas « enregistré » : rien n\'est affirmé, même clé au renvoi', () async {
+    for (final int status in <int>[200, 202, 204]) {
+      transport.response = ApiResponse(status: status, headers: const <String, String>{});
+
+      final ReportResult result = await report();
+
+      expect(result, isA<ReportRetry>(), reason: 'statut $status');
+      expect((result as ReportRetry).failure, ReportFailure.unexpected);
+      expect(result.offline, isFalse);
+    }
+  });
+
   test('409 RIDE_NOT_FINISHED : « Signalement impossible », avec la trace', () async {
     transport.error = const ApiProblem(status: 409, code: 'RIDE_NOT_FINISHED', traceId: 'T-9');
 

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_format.dart';
+import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/offer/offer_state.dart';
 import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/payment/cash_payment_screen.dart';
@@ -9,15 +12,18 @@ import 'package:chauffeur/features/report/report_gateway.dart';
 import 'package:chauffeur/features/report/report_screen.dart';
 import 'package:chauffeur/features/report/report_state.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
+import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../offer/offer_fakes.dart' as offer_fakes show demoNow, offerJson;
 import '../payment/cash_fakes.dart' show FakeCashGateway, completedRide, pumpCash;
 import '../payment/wave_qr_fakes.dart' show FakeWaveQrGateway, pumpWaveQr, waveQrContainer;
 import '../ride/ride_captures_test.dart' show loadFonts;
+import '../ride/ride_fakes.dart' show demoDeadline, pumpRide, waveCompleted, wavePaid;
 import '../service/service_fakes.dart' as svc show FakeShiftGateway, demoShift, pumpService;
 import 'report_fakes.dart';
 import 'report_harness.dart';
@@ -255,6 +261,172 @@ void main() {
       expect(button(fr.cashAvailable), findsOneWidget);
       expect(find.text(fr.reportEntry), findsNothing);
     });
+  });
+
+  group('« Disponible » : une proposition ou une course attribuée arrive pendant la rédaction', () {
+    DispatchOffer liveOffer() => DispatchOffer.tryParse(
+      offer_fakes.offerJson(
+        extra: <String, Object?>{
+          'id': '0192b6f5-cccc-7000-8000-00000000000c',
+          'expiresAt': offer_fakes.demoNow.add(const Duration(minutes: 5)).toIso8601String(),
+        },
+      ),
+    )!;
+
+    Future<ProviderContainer> openWithText(WidgetTester tester) async {
+      final ProviderContainer container = await pumpAfterCancellation(tester, reports);
+      await tester.tap(find.text(fr.reportEntry));
+      await tester.pumpAndSettle();
+      await tester.enterText(field(), demoReportText);
+      await tester.pump();
+      return container;
+    }
+
+    testWidgets('la proposition passe devant : l\'écran se ferme, le texte est perdu, le délai est juste', (tester) async {
+      final ProviderContainer container = await openWithText(tester);
+      expect(find.byType(ReportScreen), findsOneWidget);
+
+      container
+          .read(offerControllerProvider.notifier)
+          .onLiveOffer(liveOffer(), sentAt: offer_fakes.demoNow);
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ReportScreen), findsNothing);
+      expect(container.read(offerControllerProvider).phase, OfferPhase.offered);
+      expect(container.read(offerControllerProvider).remaining, const Duration(minutes: 5));
+      expect(find.text(fr.offerAccept), findsOneWidget);
+      expect(container.read(reportControllerProvider).rideId, isNull);
+      expect(container.read(reportControllerProvider).text, '');
+      expect(reports.calls, isEmpty, reason: 'rien n\'est envoyé');
+    });
+
+    testWidgets('la course attribuée par l\'opérateur passe devant : « Vers le passager », écran fermé, texte perdu', (tester) async {
+      final ProviderContainer container = await openWithText(tester);
+
+      container.read(offerControllerProvider.notifier).onLiveAssigned(demoRideId, 4);
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ReportScreen), findsNothing);
+      expect(container.read(offerControllerProvider).phase, OfferPhase.accepted);
+      expect(container.read(reportControllerProvider).text, '');
+    });
+
+    testWidgets('pendant un envoi : la réponse est attendue, puis l\'écran se ferme', (tester) async {
+      final ProviderContainer container = await openWithText(tester);
+      reports.gate = Completer<void>();
+      await tester.tap(button(fr.reportSend));
+      await tester.pump();
+      expect(container.read(reportControllerProvider).phase, ReportPhase.sending);
+
+      container
+          .read(offerControllerProvider.notifier)
+          .onLiveOffer(liveOffer(), sentAt: offer_fakes.demoNow);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byType(ReportScreen), findsOneWidget, reason: 'la réponse n\'est pas encore là');
+      expect(container.read(offerControllerProvider).phase, OfferPhase.offered);
+
+      reports.gate!.complete();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ReportScreen), findsNothing);
+      expect(reports.calls, hasLength(1));
+      expect(container.read(reportedRidesProvider), contains(reports.calls.single.rideId));
+    });
+
+    testWidgets('pendant un envoi, réponse non confirmée : l\'écran se ferme aussi, le texte est perdu', (tester) async {
+      final ProviderContainer container = await openWithText(tester);
+      reports.gate = Completer<void>();
+      reports.results.add(const ReportRetry(offline: false, failure: ReportFailure.serverBusy));
+      await tester.tap(button(fr.reportSend));
+      await tester.pump();
+      container
+          .read(offerControllerProvider.notifier)
+          .onLiveOffer(liveOffer(), sentAt: offer_fakes.demoNow);
+      await tester.pump();
+
+      reports.gate!.complete();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ReportScreen), findsNothing);
+      expect(container.read(reportControllerProvider).text, '');
+    });
+  });
+
+  group('origine de la course (course hélée reprise après un redémarrage)', () {
+    test('« Ride.origin » est lue : APP, OPERATEUR, HELEE ; absente ou inconnue : null', () {
+      Map<String, Object?> json(Object? origin) => <String, Object?>{
+        'id': demoRideId,
+        'status': 'PAYEE',
+        if (origin != null) 'origin': origin,
+      };
+      expect(DriverRide.tryParse(json('APP'))!.origin, RideOrigin.app);
+      expect(DriverRide.tryParse(json('OPERATEUR'))!.origin, RideOrigin.dispatcher);
+      expect(DriverRide.tryParse(json('HELEE'))!.origin, RideOrigin.hailed);
+      expect(DriverRide.tryParse(json(null))!.origin, isNull);
+      expect(DriverRide.tryParse(json('AUTRE'))!.origin, isNull);
+      expect(DriverRide.tryParse(json('APP'))!.asPaid().origin, RideOrigin.app);
+      expect(DriverRide.tryParse(json('APP'))!.passengerReportable, isTrue);
+      expect(DriverRide.tryParse(json('OPERATEUR'))!.passengerReportable, isTrue);
+      expect(DriverRide.tryParse(json('HELEE'))!.passengerReportable, isFalse);
+      expect(DriverRide.tryParse(json(null))!.passengerReportable, isFalse);
+    });
+
+    for (final ({RideOrigin? origin, bool door}) c in <({RideOrigin? origin, bool door})>[
+      (origin: RideOrigin.app, door: true),
+      (origin: RideOrigin.dispatcher, door: true),
+      (origin: RideOrigin.hailed, door: false),
+      (origin: null, door: false),
+    ]) {
+      testWidgets('bloc « Course payée » après l\'attente Wave, origine ${c.origin ?? 'absente'} : porte ${c.door ? 'offerte' : 'absente'}', (tester) async {
+        const Duration interval = Duration(seconds: 5);
+        final FakeRideGateway gateway = FakeRideGateway(
+          ride: waveCompleted(deadline: demoDeadline, origin: c.origin),
+        );
+        await pumpRide(tester, gateway, settle: false, waveInterval: interval, onAvailable: () {});
+        gateway.ride = wavePaid(origin: c.origin);
+        await tester.pump(interval);
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.text(fr.cashPaidTitle), findsOneWidget);
+        expect(find.text(fr.reportEntry), c.door ? findsOneWidget : findsNothing);
+      });
+    }
+
+    testWidgets('origine OPERATEUR : la porte est offerte', (tester) async {
+      await pumpPaidFromRide(tester, reports, origin: RideOrigin.dispatcher);
+      await payInCash(tester);
+      expect(find.text(fr.reportEntry), findsOneWidget);
+    });
+
+    for (final RideOrigin? origin in <RideOrigin?>[RideOrigin.hailed, null]) {
+      testWidgets('origine ${origin ?? 'absente'}, sans le drapeau « hailed » : pas de porte (espèces)', (tester) async {
+        await pumpPaidFromRide(tester, reports, origin: origin);
+        await payInCash(tester);
+        expect(find.text(fr.cashAvailable), findsOneWidget);
+        expect(find.text(fr.reportEntry), findsNothing);
+      });
+
+      testWidgets('origine ${origin ?? 'absente'}, sans le drapeau « hailed » : pas de porte (Wave par le QR)', (tester) async {
+        await pumpPaidFromRide(tester, reports, origin: origin);
+        await payByWaveQr(tester);
+        expect(find.text(fr.cashPaidTitle), findsOneWidget);
+        expect(find.text(fr.reportEntry), findsNothing);
+      });
+
+      testWidgets('origine ${origin ?? 'absente'} : pas de porte sur « Disponible » après l\'annulation', (tester) async {
+        await pumpAfterCancellation(tester, reports, origin: origin);
+        expect(find.text(fr.cancelDone), findsOneWidget);
+        expect(find.text(fr.reportEntry), findsNothing);
+      });
+    }
   });
 
   group('« Disponible » après l\'annulation par le chauffeur', () {

@@ -39,6 +39,10 @@ enum ReportFailure {
 
   /// Erreur interne ou réponse illisible : rien n'est affirmé.
   unexpected,
+
+  /// Refus définitif reçu au RENVOI d'un envoi non confirmé : le premier envoi a pu être
+  /// enregistré. Posé par le contrôleur, jamais par la passerelle.
+  refusedUnconfirmed,
 }
 
 /// Refus du cœur rendu sur un écran « formulaire » (« Rien n'a été envoyé. »).
@@ -58,7 +62,7 @@ sealed class ReportResult {
   const ReportResult();
 }
 
-/// Le cœur a enregistré le signalement (`201`, ou réponse mémorisée rejouée).
+/// Le cœur a enregistré le signalement : réponse `201` (neuve, ou mémorisée et rejouée).
 final class ReportSaved extends ReportResult {
   const ReportSaved();
 }
@@ -152,8 +156,9 @@ class ApiReportGateway implements ReportGateway {
     required String description,
     required String idempotencyKey,
   }) async {
+    final ApiResponse response;
     try {
-      await _transport.post(
+      response = await _transport.post(
         path,
         body: <String, Object>{'rideId': rideId, 'description': description},
         idempotencyKey: idempotencyKey,
@@ -178,6 +183,11 @@ class ApiReportGateway implements ReportGateway {
         );
       }
       return _refusalOf(problem);
+    }
+    // « Enregistré » seulement sur `201` (réponse mémorisée rejouée comprise). Toute autre
+    // réponse de succès est inattendue : rien n'est affirmé, la clé est gardée.
+    if (response.status != 201) {
+      return const ReportRetry(offline: false, failure: ReportFailure.unexpected);
     }
     return const ReportSaved();
   }

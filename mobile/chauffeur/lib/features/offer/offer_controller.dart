@@ -206,7 +206,9 @@ class OfferController extends Notifier<OfferState> {
     if (!ref.mounted) return;
     if (_liveClosedIds.contains(offer.id)) return;
     if (offer.id == state.offer?.id) return;
-    if (!_readApplies) return;
+    // Sous le message « Course annulée… » (même avec l'écran de signalement ouvert dessus), la
+    // proposition passe devant : le message est un simple repos de l'écran Disponible.
+    if (!_readApplies && state.phase != OfferPhase.rideCancelled) return;
     _liveOffers++;
     _present(CurrentOffer(offer: offer, serverTime: sentAt?.toUtc()));
   }

@@ -329,6 +329,57 @@ void main() {
       });
     }
 
+    testWidgets('délai dépassé puis 403 : refus sans « Rien n\'a été envoyé. », il dit « non confirmé »', (tester) async {
+      gateway.results
+        ..add(const ReportRetry(offline: false, failure: ReportFailure.serverBusy))
+        ..add(const ReportDeclined(ReportDecline.forbidden));
+      await pumpReport(tester, gateway);
+      await type(tester, demoReportText);
+      await tapSend(tester);
+      await tapSend(tester);
+
+      expect(find.text(fr.reportForbiddenTitle), findsOneWidget);
+      expect(find.text(fr.reportDeclinedNext), findsNothing);
+      expect(find.text(fr.reportDeclinedUnconfirmed), findsOneWidget);
+    });
+
+    testWidgets('délai dépassé puis 401 : texte et verrou gardés, le renvoi reste possible', (tester) async {
+      gateway.results
+        ..add(const ReportRetry(offline: false, failure: ReportFailure.serverBusy))
+        ..add(const ReportRefused(ReportFailure.sessionRequired));
+      await pumpReport(tester, gateway);
+      await type(tester, demoReportText);
+      await tapSend(tester);
+      await tapSend(tester);
+
+      expect(find.text(fr.rideFailureSessionRequired), findsOneWidget);
+      expect(tester.widget<TextField>(field()).enabled, isFalse);
+      expect(isActive(tester, fr.reportSend), isTrue);
+
+      await tapSend(tester);
+      expect(gateway.calls, hasLength(3));
+      expect(gateway.calls[2].key, gateway.calls[0].key);
+    });
+
+    testWidgets('délai dépassé puis refus sans code connu : le texte dit « non confirmé »', (tester) async {
+      gateway.results
+        ..add(const ReportRetry(offline: false, failure: ReportFailure.serverBusy))
+        ..add(const ReportRefused(ReportFailure.refused));
+      await pumpReport(tester, gateway);
+      await type(tester, demoReportText);
+      await tapSend(tester);
+      await tapSend(tester);
+
+      expect(find.text(fr.reportFailureRefusedUnconfirmed), findsOneWidget);
+      expect(find.text(fr.reportFailureRefused), findsNothing);
+    });
+
+    testWidgets('le champ ne porte aucun indice de saisie automatique', (tester) async {
+      await pumpReport(tester, gateway);
+
+      expect(tester.widget<TextField>(field()).autofillHints, isNull);
+    });
+
     testWidgets('401 : le texte reste, l\'écran dit pourquoi, la saisie est libre', (tester) async {
       gateway.results.add(const ReportRefused(ReportFailure.sessionRequired, traceId: 'T-401'));
       await pumpReport(tester, gateway);

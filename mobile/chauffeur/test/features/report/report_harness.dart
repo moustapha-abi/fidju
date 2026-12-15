@@ -6,6 +6,7 @@ import 'package:chauffeur/features/offer/offer_format.dart';
 import 'package:chauffeur/features/report/report_controller.dart';
 import 'package:chauffeur/features/report/report_gateway.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
+import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/ride_screen.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
@@ -17,7 +18,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../cancel/cancel_fakes.dart' show FakeCancelGateway, demoReason;
-import '../offer/offer_fakes.dart' as offer_fakes show FakeOfferGateway, FakeTimer, demoNow;
+import '../offer/offer_fakes.dart' as offer_fakes show FakeOfferGateway, FakeTimer, demoNow, demoRideId;
 import '../payment/cash_fakes.dart' show FakeCashGateway, completedRide;
 import '../payment/wave_qr_fakes.dart' show FakeWaveQrGateway, waveQrContainer;
 import '../service/service_fakes.dart' as svc show FakeShiftGateway, demoShift, pumpService;
@@ -40,12 +41,13 @@ Future<ProviderContainer> pumpPaidFromRide(
   FakeNetworkStatus? network,
   VoidCallback? onAvailable,
   double textScale = 1.0,
+  RideOrigin? origin = RideOrigin.app,
   Key? boundaryKey,
 }) async {
   usePhonePortrait(tester);
   final ProviderContainer container = waveQrContainer(
     FakeWaveQrGateway(),
-    FakeRideGateway(ride: completedRide()),
+    FakeRideGateway(ride: completedRide(origin: origin)),
     network: network,
     cash: cash ?? FakeCashGateway(),
     extraOverrides: reportOverrides(reports),
@@ -95,6 +97,7 @@ Future<ProviderContainer> pumpAfterCancellation(
   FakeReportGateway reports, {
   double textScale = 1.0,
   FakeCancelGateway? cancel,
+  RideOrigin? origin = RideOrigin.app,
   Key? boundaryKey,
 }) async {
   final AppLocalizations fr = frTexts();
@@ -109,7 +112,7 @@ Future<ProviderContainer> pumpAfterCancellation(
       offerTimerFactoryProvider.overrideWithValue(
         (Duration period, void Function(Timer timer) callback) => offer_fakes.FakeTimer(),
       ),
-      rideGatewayProvider.overrideWithValue(FakeRideGateway()),
+      rideGatewayProvider.overrideWithValue(FakeRideGateway(ride: demoRide(id: offer_fakes.demoRideId, origin: origin))),
       rideClockProvider.overrideWithValue(() => offer_fakes.demoNow),
       cancelGatewayProvider.overrideWithValue(cancel ?? FakeCancelGateway()),
       ...reportOverrides(reports),

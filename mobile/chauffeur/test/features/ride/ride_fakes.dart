@@ -31,6 +31,7 @@ DriverRide demoRide({
   int? amountDueXof = 500,
   OfferPaymentMethod? paymentMethod = OfferPaymentMethod.wave,
   int revision = 3,
+  RideOrigin? origin = RideOrigin.app,
 }) => DriverRide(
   id: id,
   status: status,
@@ -41,6 +42,7 @@ DriverRide demoRide({
   amountDueXof: amountDueXof,
   paymentMethod: paymentMethod,
   revision: revision,
+  origin: origin,
 );
 
 /// Échéance fixe du délai d'attente Wave des tests : 10:35, soit 10 minutes après
@@ -55,6 +57,7 @@ DriverRide waveCompleted({
   DateTime? deadline,
   int? amountDueXof = 500,
   int revision = 5,
+  RideOrigin? origin = RideOrigin.app,
 }) => DriverRide(
   id: demoRideId,
   status: RideStatus.completed,
@@ -66,16 +69,18 @@ DriverRide waveCompleted({
   paymentStatus: paymentStatus,
   mobilePaymentDeadlineAt: deadline,
   revision: revision,
+  origin: origin,
 );
 
 /// Course `PAYEE` après un paiement Wave réussi (révision 6).
-DriverRide wavePaid({int revision = 6}) => DriverRide(
+DriverRide wavePaid({int revision = 6, RideOrigin? origin = RideOrigin.app}) => DriverRide(
   id: demoRideId,
   status: RideStatus.paid,
   amountDueXof: 500,
   paymentMethod: OfferPaymentMethod.wave,
   paymentStatus: RidePaymentStatus.succeeded,
   revision: revision,
+  origin: origin,
 );
 
 /// Faux accès au cœur : le test décide de chaque réponse.

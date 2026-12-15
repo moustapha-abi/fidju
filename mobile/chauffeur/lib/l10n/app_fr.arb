@@ -1995,19 +1995,19 @@
   },
   "reportEntry": "Signaler le passager",
   "@reportEntry": {
-    "description": "Bouton d’entrée du signalement, sous « Je suis disponible » de « Course payée » (64 dp) et sous le message « Course annulée… » de Disponible (48 dp) (clé d.sig.entree, proposition 58 du design, L1-SAF-02). Texte proposé, à valider."
+    "description": "Bouton d’entrée du signalement, sous « Je suis disponible » de « Course payée » (64 dp) et sous le message « Course annulée… » de Disponible (48 dp) (clé d.sig.entree, proposition 58 du design, L1-SAF-02). Texte validé par le titulaire le 15 décembre 2026."
   },
   "reportTitle": "Signaler un passager",
   "@reportTitle": {
-    "description": "Titre de l’écran de signalement (clé d.sig.titre). Texte proposé, à valider."
+    "description": "Titre de l’écran de signalement (clé d.sig.titre). Texte validé par le titulaire le 15 décembre 2026."
   },
   "reportFieldLabel": "Ce qui s’est passé",
   "@reportFieldLabel": {
-    "description": "Libellé du champ libre du signalement (clé d.sig.champ). Texte proposé, à valider."
+    "description": "Libellé du champ libre du signalement (clé d.sig.champ). Texte validé par le titulaire le 15 décembre 2026."
   },
   "reportHelp": "Décrivez les faits. N’écrivez ni numéro de téléphone, ni détail de santé.",
   "@reportHelp": {
-    "description": "Ligne d’aide permanente sous le libellé du champ (clé d.sig.aide) : demande de l’agent conformité. Texte proposé, à valider."
+    "description": "Ligne d’aide permanente sous le libellé du champ (clé d.sig.aide) : demande de l’agent conformité. Texte validé par le titulaire le 15 décembre 2026."
   },
   "reportPlaceholder": "Écrivez ici ce qui s’est passé",
   "@reportPlaceholder": {
@@ -2040,7 +2040,7 @@
   },
   "reportSend": "Envoyer le signalement",
   "@reportSend": {
-    "description": "Bouton d’envoi du signalement (clé d.sig.envoyer). Texte proposé, à valider."
+    "description": "Bouton d’envoi du signalement (clé d.sig.envoyer). Texte validé par le titulaire le 15 décembre 2026."
   },
   "reportSendBusy": "Envoi en cours…",
   "@reportSendBusy": {
@@ -2109,5 +2109,13 @@
   "reportFailureUnexpected": "Une erreur est survenue. Touchez de nouveau « Envoyer le signalement » pour réessayer.",
   "@reportFailureUnexpected": {
     "description": "Erreur interne ou réponse illisible : le signalement a pu partir, la clé est gardée. Calque de cancelFailureUnexpected ; texte absent de la maquette, à valider par le design."
+  },
+  "reportDeclinedUnconfirmed": "Le signalement envoyé avant a peut-être été enregistré : il n’est pas confirmé.",
+  "@reportDeclinedUnconfirmed": {
+    "description": "Consigne sous le refus 403 reçu au renvoi d’un envoi non confirmé : le premier envoi a pu être enregistré, l’écran ne dit pas « Rien n’a été envoyé. ». Texte absent de la maquette, à valider par le design."
+  },
+  "reportFailureRefusedUnconfirmed": "Le serveur a refusé le renvoi, mais le premier envoi a peut-être été enregistré : le signalement n’est pas confirmé. Touchez de nouveau « Envoyer le signalement » pour le renvoyer.",
+  "@reportFailureRefusedUnconfirmed": {
+    "description": "Refus sans code connu reçu au renvoi d’un envoi non confirmé : la clé et le texte sont gardés. Texte absent de la maquette, à valider par le design."
   }
 }

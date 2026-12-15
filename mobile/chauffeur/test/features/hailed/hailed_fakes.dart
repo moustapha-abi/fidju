@@ -70,6 +70,7 @@ DriverRide hailedRide({
   amountDueXof: amountDueXof,
   paymentMethod: paymentMethod,
   revision: revision,
+  origin: RideOrigin.hailed,
 );
 
 /// Faux accès au cœur : le test décide de chaque réponse.

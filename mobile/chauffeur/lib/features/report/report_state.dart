@@ -43,6 +43,7 @@ class ReportState {
     this.decline,
     this.traceId,
     this.textLocked = false,
+    this.declineUnconfirmed = false,
   });
 
   /// Course signalée ; `null` : aucun parcours ouvert (état de repos ou purgé).
@@ -75,6 +76,11 @@ class ReportState {
   /// même clé.
   final bool textLocked;
 
+  /// Vrai quand le refus en gabarit « formulaire » est arrivé au renvoi d'un envoi non
+  /// confirmé : le premier envoi a pu être enregistré, l'écran ne dit pas « Rien n'a été
+  /// envoyé. ».
+  final bool declineUnconfirmed;
+
   /// Texte sans les espaces de bord : c'est lui qui est envoyé, et lui qui compte pour
   /// « vide » (un texte fait seulement d'espaces est vide).
   String get trimmedText => text.trim();
@@ -103,6 +109,7 @@ class ReportState {
     String? traceId,
     bool clearFailure = false,
     bool? textLocked,
+    bool? declineUnconfirmed,
   }) => ReportState(
     rideId: rideId,
     origin: origin,
@@ -114,6 +121,7 @@ class ReportState {
     decline: clearFailure ? null : decline ?? this.decline,
     traceId: clearFailure ? null : traceId ?? this.traceId,
     textLocked: textLocked ?? this.textLocked,
+    declineUnconfirmed: declineUnconfirmed ?? this.declineUnconfirmed,
   );
 
   @override
