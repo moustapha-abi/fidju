@@ -497,4 +497,104 @@ void main() {
       expect(env.container.read(rideControllerProvider).ride, isNull);
     });
   });
+
+  group('messages reçus entre l\'attribution et l\'ouverture de l\'écran de la course (#642)', () {
+    Future<OfferEnv> assigned({int revision = 3}) async {
+      final OfferEnv env = envFor(resume: null);
+      await env.start();
+      env.controller.onLiveAssigned(demoRideId, revision);
+      expect(env.container.read(offerControllerProvider).phase, OfferPhase.accepted);
+      expect(env.container.read(rideControllerProvider).rideId, isNull);
+      expect(env.controller.resumedRideFor(demoRideId), isNull);
+      return env;
+    }
+
+    test('annulation reçue dans la fenêtre : gardée, et affichée si la relecture REST échoue en 5xx', () async {
+      final OfferEnv env = await assigned();
+
+      env.controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 5));
+
+      final DriverRide? initial = env.controller.resumedRideFor(demoRideId);
+      expect(initial?.status, RideStatus.cancelled);
+      expect(initial?.revision, 5);
+
+      rides.loadError = const ApiProblem(status: 503);
+      await env.container.read(rideControllerProvider.notifier).open(demoRideId, initial: initial);
+
+      final RideState state = env.container.read(rideControllerProvider);
+      expect(state.phase, RidePhase.closed);
+      expect(state.ride?.status, RideStatus.cancelled);
+      expect(state.ride?.revision, 5);
+    });
+
+    test('même annulation, relecture REST refusée (404) : l\'erreur s\'affiche, rien de la course', () async {
+      final OfferEnv env = await assigned();
+      env.controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 5));
+
+      rides.loadError = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND');
+      await env.container
+          .read(rideControllerProvider.notifier)
+          .open(demoRideId, initial: env.controller.resumedRideFor(demoRideId));
+
+      final RideState state = env.container.read(rideControllerProvider);
+      expect(state.phase, RidePhase.loadFailed);
+      expect(state.failure, RideFailure.notFound);
+    });
+
+    test('plus récent l\'emporte, plus ancien ou égal est ignoré', () async {
+      final OfferEnv env = await assigned();
+
+      env.controller
+        ..onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.onSite, revision: 5))
+        ..onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 4))
+        ..onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 5));
+
+      expect(env.controller.resumedRideFor(demoRideId)?.status, RideStatus.onSite);
+      expect(env.controller.resumedRideFor(demoRideId)?.revision, 5);
+    });
+
+    test('message d\'une autre course : ignoré', () async {
+      final OfferEnv env = await assigned();
+
+      env.controller.onLiveRide(rd.demoRide(id: 'autre-course', status: RideStatus.cancelled, revision: 9));
+
+      expect(env.controller.resumedRideFor(demoRideId), isNull);
+      expect(env.controller.resumedRideFor('autre-course'), isNull);
+      expect(env.container.read(rideControllerProvider).ride, isNull);
+    });
+
+    test('sans course à l\'écran (Disponible) : rien n\'est gardé', () async {
+      final OfferEnv env = envFor(resume: null);
+      await env.start();
+
+      env.controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 5));
+
+      expect(env.controller.resumedRideFor(demoRideId), isNull);
+      expect(env.container.read(rideControllerProvider).ride, isNull);
+    });
+
+    test('dès que le contrôleur de la course a pris la main, les messages lui sont transmis', () async {
+      final OfferEnv env = await assigned();
+      await env.container.read(rideControllerProvider.notifier).open(demoRideId);
+
+      env.controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 5));
+
+      expect(env.container.read(rideControllerProvider).ride?.status, RideStatus.cancelled);
+      expect(env.controller.resumedRideFor(demoRideId), isNull);
+    });
+
+    test('changement de compte : le message gardé est purgé', () async {
+      final OfferEnv env = await assigned();
+      env.controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 5));
+      expect(env.controller.resumedRideFor(demoRideId), isNotNull);
+
+      env.container.invalidate(offerControllerProvider);
+      await pumpEventQueue();
+
+      expect(env.controller.resumedRideFor(demoRideId), isNull);
+      env.controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 9));
+      expect(env.controller.resumedRideFor(demoRideId), isNull);
+      expect(env.container.read(rideControllerProvider).ride, isNull);
+    });
+  });
 }

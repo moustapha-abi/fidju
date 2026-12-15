@@ -86,6 +86,18 @@ class StaffUserRepository {
                 Long.class);
     }
 
+    /**
+     * Verrou consultatif de transaction propre à un numéro : les créations du compte passager d'un même numéro passent
+     * l'une après l'autre, sans empêcher celles des autres numéros ni les créations de comptes du personnel (qui tiennent
+     * {@link #lockDirectory}). Rendu à la fin de la transaction.
+     */
+    void lockPhoneNumber(PhoneNumber phoneNumber) {
+        jdbc.queryForObject(
+                "SELECT count(*) FROM (SELECT pg_advisory_xact_lock(:key)) AS phone_number_lock",
+                new MapSqlParameterSource("key", lockKey("account:passenger:" + phoneNumber.value())),
+                Long.class);
+    }
+
     boolean employeeNumberExists(String employeeNumber) {
         return exists("SELECT EXISTS (SELECT 1 FROM fidju.user_driver_profiles"
                 + " WHERE lower(employee_number) = lower(:value))", employeeNumber);
@@ -181,6 +193,32 @@ class StaffUserRepository {
                             .addValue("employeeNumber", user.employeeNumber())
                             .addValue("licenseNumber", user.licenseNumber()));
         }
+    }
+
+    /** Compte de ce numéro, quels que soient ses rôles et son état (le numéro est unique : V17). */
+    Optional<StoredUser> findByPhoneNumber(PhoneNumber phoneNumber) {
+        return jdbc.query(SELECT + " WHERE u.phone_number = :phoneNumber",
+                        new MapSqlParameterSource("phoneNumber", phoneNumber.value()), ROW_MAPPER)
+                .stream()
+                .findFirst();
+    }
+
+    /**
+     * Écrit un compte passager : rôles exactement {@code PASSENGER}, actif, sans nom, sans courriel ni langue (le
+     * passager les renseigne ensuite ; migration V54). Le compte est son propre auteur. Sans effet si le numéro ou
+     * l'identifiant est déjà pris : l'appelant relit alors le compte.
+     *
+     * @return vrai si la ligne a été écrite
+     */
+    boolean insertPassenger(UUID id, PhoneNumber phoneNumber, Instant now) {
+        return jdbc.update("INSERT INTO fidju.users (id, phone_number, roles, enabled, created_at, created_by_id,"
+                        + " updated_at, updated_by_id) VALUES (:id, :phoneNumber,"
+                        + " CAST(ARRAY['PASSENGER'] AS varchar(20)[]), true, :at, :id, :at, :id)"
+                        + " ON CONFLICT DO NOTHING",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("phoneNumber", phoneNumber.value())
+                        .addValue("at", now.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE)) == 1;
     }
 
     /** Compte de cet identifiant, quels que soient ses rôles. */

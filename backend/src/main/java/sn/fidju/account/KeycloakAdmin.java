@@ -26,14 +26,14 @@ interface KeycloakAdmin {
      * dans la table locale du module.
      *
      * @param username nom d'utilisateur (identifiant de connexion)
+     * @param firstName prénom, ou {@code null} pour un passager qui ne l'a pas renseigné (non envoyé à Keycloak)
+     * @param lastName nom, ou {@code null} (même cas)
      * @param email courriel, ou {@code null}
      */
     record NewKeycloakUser(String username, String firstName, String lastName, String email) {
 
         public NewKeycloakUser {
             Objects.requireNonNull(username, "username");
-            Objects.requireNonNull(firstName, "firstName");
-            Objects.requireNonNull(lastName, "lastName");
         }
 
         /** Sans le nom d'utilisateur, le nom ni le courriel. */
@@ -50,9 +50,16 @@ interface KeycloakAdmin {
      * @param email courriel, ou {@code null}
      * @param realmRoles rôles de royaume du contrat portés par le compte (rôles effectifs) ; les autres rôles du royaume
      *     ({@code default-roles-fidju}…) sont ignorés
+     * @param enabled compte actif dans Keycloak
      */
     record ExistingKeycloakUser(
-            UUID id, Instant createdAt, String firstName, String lastName, String email, Set<Role> realmRoles) {
+            UUID id,
+            Instant createdAt,
+            String firstName,
+            String lastName,
+            String email,
+            Set<Role> realmRoles,
+            boolean enabled) {
 
         public ExistingKeycloakUser {
             Objects.requireNonNull(id, "id");
@@ -62,7 +69,8 @@ interface KeycloakAdmin {
         /** Sans le nom ni le courriel. */
         @Override
         public String toString() {
-            return "ExistingKeycloakUser[id=" + id + ", createdAt=" + createdAt + ", realmRoles=" + realmRoles + "]";
+            return "ExistingKeycloakUser[id=" + id + ", createdAt=" + createdAt + ", realmRoles=" + realmRoles
+                    + ", enabled=" + enabled + "]";
         }
     }
 
@@ -106,7 +114,7 @@ interface KeycloakAdmin {
      * Cherche le compte de ce nom d'utilisateur exact (sans tenir compte de la casse, comme Keycloak) : sert à
      * réconcilier une création à l'issue inconnue.
      *
-     * @return le compte et ses rôles du contrat, ou vide s'il n'existe pas
+     * @return le compte, ses rôles du contrat et son état actif, ou vide s'il n'existe pas
      * @throws KeycloakAdminException échec de Keycloak
      */
     Optional<ExistingKeycloakUser> findUserByUsername(String username);

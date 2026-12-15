@@ -67,20 +67,38 @@ void main() {
 
   group('réglages de la vue web', () {
     test('aucune interface JavaScript, aucune nouvelle fenêtre, saisie automatique exclue', () {
-      final LoginWebViewSettings settings = LoginWebViewSettings.forBuild(developmentBuild: false);
+      final LoginWebViewSettings settings = LoginWebViewSettings.forBuild(debugMode: false, explicitFlag: false);
       expect(settings.hasScriptBridge, isFalse);
       expect(settings.allowsNewWindows, isFalse);
       expect(settings.excludedFromAutofill, isTrue);
       expect(settings.pageScriptEnabled, isTrue, reason: 'le script du thème Keycloak (bouton « Afficher »)');
     });
 
-    test('débogage désactivé hors développement, recette comprise', () {
-      expect(LoginWebViewSettings.forBuild(developmentBuild: false).debuggingEnabled, isFalse);
-      expect(LoginWebViewSettings.forBuild(developmentBuild: true).debuggingEnabled, isTrue);
+    test('débogage : actif seulement en compilation de débogage avec le drapeau explicite', () {
+      bool enabled({required bool debugMode, required bool flag}) =>
+          LoginWebViewSettings.forBuild(debugMode: debugMode, explicitFlag: flag).debuggingEnabled;
+      expect(enabled(debugMode: true, flag: false), isFalse, reason: 'APK de recette (--debug) sans drapeau');
+      expect(enabled(debugMode: true, flag: true), isTrue, reason: 'développement');
+      expect(enabled(debugMode: false, flag: true), isFalse, reason: 'version publiée, même avec le drapeau');
+      expect(enabled(debugMode: false, flag: false), isFalse);
     });
 
-    test('dans les tests (version de débogage), la valeur par défaut suit le mode de compilation', () {
-      expect(LoginWebViewSettings.forBuild().debuggingEnabled, isTrue);
+    test('sans paramètre, coupé : le drapeau est faux par défaut', () {
+      expect(LoginWebViewSettings.developmentFlag, isFalse);
+      expect(LoginWebViewSettings.forBuild().debuggingEnabled, isFalse);
+    });
+
+    test('la valeur false est bien transmise à Android (jamais omise)', () async {
+      final List<bool> sent = <bool>[];
+      await applyWebViewDebugging(
+        LoginWebViewSettings.forBuild(debugMode: true, explicitFlag: false),
+        enable: (bool v) async => sent.add(v),
+      );
+      await applyWebViewDebugging(
+        LoginWebViewSettings.forBuild(debugMode: true, explicitFlag: true),
+        enable: (bool v) async => sent.add(v),
+      );
+      expect(sent, <bool>[false, true]);
     });
   });
 

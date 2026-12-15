@@ -6,9 +6,11 @@ import 'package:chauffeur/features/offer/offer_host.dart';
 import 'package:chauffeur/features/offer/offer_live.dart';
 import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/offer/widgets/offer_outcome_notice.dart';
+import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/ride_screen.dart';
+import 'package:chauffeur/features/ride/ride_state.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/session/session_end_guard.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -519,6 +521,160 @@ void main() {
       await settle(tester);
 
       expect(container.read(offerControllerProvider).rideId, isNull);
+    });
+  });
+
+  group('course gardée après un échec de lecture, direct connecté (#642)', () {
+    const Duration tick = Duration(seconds: 5);
+
+    Future<ProviderContainer> openRide(WidgetTester tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      await connected(tester);
+      await serverMessage(
+        tester,
+        'RIDE_ASSIGNED',
+        <String, Object?>{
+          'rideId': demoRideId,
+          'revision': 5,
+          'assignedBy': <String, Object?>{'userId': '0192b5a0-aaaa-7000-8000-00000000000a', 'role': 'OPERATOR'},
+          'ride': <String, Object?>{'id': demoRideId, 'status': 'ACCEPTEE', 'revision': 5},
+        },
+        'm-garde-1',
+      );
+      expect(find.byType(RideScreen), findsOneWidget);
+      return container;
+    }
+
+    Future<void> after(WidgetTester tester, Duration d) async {
+      await tester.pump(d);
+      await settle(tester);
+    }
+
+    testWidgets('503 : « Actualiser », relecture toutes les 5 s jusqu\'à une lecture réussie, puis arrêt', (tester) async {
+      final ProviderContainer container = await openRide(tester);
+      rides.loadError = const ApiProblem(status: 503);
+      await container.read(rideControllerProvider.notifier).reload();
+      await settle(tester);
+      expect(container.read(rideControllerProvider).readFailed, isTrue);
+      expect(find.text(fr.rideFailureUnexpected), findsOneWidget);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+      expect(find.text(fr.rideRefresh), findsOneWidget);
+
+      int loads = rides.loaded.length;
+      await after(tester, tick);
+      expect(rides.loaded.length, loads + 1);
+      await after(tester, tick);
+      expect(rides.loaded.length, loads + 2);
+      expect(container.read(rideControllerProvider).readFailed, isTrue);
+
+      rides.loadError = null;
+      await after(tester, tick);
+      expect(container.read(rideControllerProvider).readFailed, isFalse);
+      expect(find.text(fr.rideFailureUnexpected), findsNothing);
+
+      loads = rides.loaded.length;
+      await after(tester, tick * 3);
+      expect(rides.loaded.length, loads);
+    });
+
+    testWidgets('503, puis délai dépassé, puis lecture réussie : la relecture continue, puis s\'arrête', (tester) async {
+      final ProviderContainer container = await openRide(tester);
+      rides.loadError = const ApiProblem(status: 503);
+      await container.read(rideControllerProvider.notifier).reload();
+      await settle(tester);
+
+      rides.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      int loads = rides.loaded.length;
+      await after(tester, tick);
+      expect(rides.loaded.length, loads + 1);
+      // Bandeau « Hors réseau », sans le message de lecture, relecture toujours à poursuivre.
+      expect(find.text(fr.rideOfflineBanner), findsOneWidget);
+      expect(find.text(fr.rideFailureUnexpected), findsNothing);
+      expect(container.read(rideControllerProvider).rereadPending, isTrue);
+
+      await after(tester, tick);
+      expect(rides.loaded.length, loads + 2);
+
+      rides.loadError = null;
+      await after(tester, tick);
+      expect(container.read(rideControllerProvider).rereadPending, isFalse);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+
+      loads = rides.loaded.length;
+      await after(tester, tick * 3);
+      expect(rides.loaded.length, loads);
+    });
+
+    testWidgets('délai dépassé seul, sans 5xx avant : même relecture', (tester) async {
+      final ProviderContainer container = await openRide(tester);
+      rides.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      await container.read(rideControllerProvider.notifier).reload();
+      await settle(tester);
+
+      final int loads = rides.loaded.length;
+      await after(tester, tick);
+
+      expect(rides.loaded.length, loads + 1);
+      expect(container.read(rideControllerProvider).rereadPending, isTrue);
+    });
+
+    testWidgets('aucune relecture automatique tant qu\'une autre lecture est en cours', (tester) async {
+      final ProviderContainer container = await openRide(tester);
+      rides.loadError = const ApiProblem(status: 503);
+      await container.read(rideControllerProvider.notifier).reload();
+      await settle(tester);
+
+      rides.loadGate = Completer<void>();
+      unawaited(container.read(rideControllerProvider.notifier).reload());
+      await settle(tester);
+      final int loads = rides.loaded.length;
+
+      await after(tester, tick * 3);
+      expect(rides.loaded.length, loads);
+
+      rides.loadGate!.complete();
+      await settle(tester);
+      await after(tester, tick);
+      expect(rides.loaded.length, loads + 1);
+    });
+
+    testWidgets('refus définitif pendant la relecture : l\'erreur s\'affiche et la relecture s\'arrête', (tester) async {
+      final ProviderContainer container = await openRide(tester);
+      rides.loadError = const ApiProblem(status: 503);
+      await container.read(rideControllerProvider.notifier).reload();
+      await settle(tester);
+
+      rides.loadError = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND');
+      await after(tester, tick);
+      expect(container.read(rideControllerProvider).phase, RidePhase.loadFailed);
+      expect(container.read(rideControllerProvider).readFailed, isFalse);
+
+      final int loads = rides.loaded.length;
+      await after(tester, tick * 3);
+      expect(rides.loaded.length, loads);
+    });
+
+    testWidgets('fermeture de la course : plus aucune relecture', (tester) async {
+      final ProviderContainer container = await openRide(tester);
+      rides.loadError = const ApiProblem(status: 503);
+      await container.read(rideControllerProvider.notifier).reload();
+      await settle(tester);
+
+      container.invalidate(offerControllerProvider);
+      await settle(tester);
+      final int loads = rides.loaded.length;
+      await after(tester, tick * 3);
+
+      expect(rides.loaded.length, loads);
+    });
+
+    testWidgets('sans échec de lecture, direct connecté : aucune relecture périodique', (tester) async {
+      await openRide(tester);
+      final int loads = rides.loaded.length;
+
+      await after(tester, tick * 3);
+
+      expect(rides.loaded.length, loads);
     });
   });
 }

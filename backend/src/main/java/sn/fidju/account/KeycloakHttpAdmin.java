@@ -93,8 +93,12 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
     public UUID createUser(NewKeycloakUser user) {
         Map<String, Object> representation = new LinkedHashMap<>();
         representation.put("username", user.username());
-        representation.put("firstName", user.firstName());
-        representation.put("lastName", user.lastName());
+        if (user.firstName() != null) {
+            representation.put("firstName", user.firstName());
+        }
+        if (user.lastName() != null) {
+            representation.put("lastName", user.lastName());
+        }
         if (user.email() != null) {
             representation.put("email", user.email());
             representation.put("emailVerified", false);
@@ -179,7 +183,8 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
                     match.firstName(),
                     match.lastName(),
                     match.email(),
-                    roles));
+                    roles,
+                    Boolean.TRUE.equals(match.enabled())));
         } catch (RestClientException e) {
             throw failure("recherche du compte", e);
         }
@@ -471,7 +476,13 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     record UserRepresentation(
-            String id, String username, Long createdTimestamp, String firstName, String lastName, String email) {
+            String id,
+            String username,
+            Long createdTimestamp,
+            String firstName,
+            String lastName,
+            String email,
+            Boolean enabled) {
 
         @Override
         public String toString() {

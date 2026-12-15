@@ -352,8 +352,9 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      *       dans son historique, et l'index de course active ne le retient plus.
      * </ol>
      *
-     * <p>Hors de cette partie : messages WebSocket, information du passager et du chauffeur (push, SMS, L1-NOT-01 :
-     * l'événement suffit à ses futurs consommateurs), libération d'un code promotionnel (L1-PRC-02 non réalisée).
+     * <p>Messages WebSocket : publiés par {@link #recordTransition} ({@code realtime.statusChanged}), dans les vues du
+     * back-office, du passager et du chauffeur. Hors de cette partie : information du passager et du chauffeur (push,
+     * SMS, L1-NOT-01 : l'événement suffit à ses futurs consommateurs), libération d'un code promotionnel (L1-PRC-02 non réalisée).
      *
      * <p>Minimisation : la position facultative du corps n'a ni colonne ni journal (aucun consommateur) ; elle n'est
      * conservée qu'au travers de l'empreinte d'idempotence calculée par le contrôleur ; c'est une pseudonymisation,
