@@ -11,6 +11,8 @@
   };
 
   var P = [];
+  /* Le doute d'une annulation est propre à une course : une course annulée ou terminée l'efface, avec sa raison et le renvoi */
+  function razAnnulation(d) { d.paMotif = ''; d.paIncertain = null; d.paDoute = null; d.paRenvoi = false; }
 
   /* Courses fictives du service en cours : la source des compteurs de la tablette,
      du récapitulatif de fin de service et de la remise de caisse (ADR 0012). */
@@ -130,15 +132,15 @@
       'suivi-encourse': { app: 'tel', ecran: 'p_suivi_encourse', ref: 3, statut: 'EN_COURSE', titre: 'Suivi : en course', heure: '10:31',
         note: 'Trajet vers la destination. L\'annulation n\'est plus proposée après la prise en charge : le lien « Annuler » a disparu (proposition 59).',
         evt: { label: 'Arrivée : le chauffeur termine la course', go: 'arrivee' } },
-      'annulee': { app: 'tel', ecran: 'p_annulee', statut: 'ANNULEE', titre: 'Course annulée', heure: '10:26', set: { paPar: 'passager' },
+      'annulee': { app: 'tel', ecran: 'p_annulee', statut: 'ANNULEE', titre: 'Course annulée', heure: '10:26', set: function (d) { d.paPar = 'passager'; razAnnulation(d); },
         note: 'Annulation avant la prise en charge : aucun remboursement, rien n\'ayant été débité (ADR 0009). Textes de l\'app, repris mot pour mot.',
         variantes: [{ label: 'Annulée par le chauffeur', go: 'annulee-chauffeur', aide: 'Ce que voit le passager quand le chauffeur annule (proposition 59).' },
           { label: 'Annulée par l\'opérateur', go: 'annulee-operateur', aide: 'Ce que voit le passager quand l\'opérateur annule (proposition 59).' }] },
-      'annulee-chauffeur': { app: 'tel', ecran: 'p_annulee', statut: 'ANNULEE', titre: 'Course annulée par le chauffeur', heure: '10:27', set: { paPar: 'chauffeur' },
+      'annulee-chauffeur': { app: 'tel', ecran: 'p_annulee', statut: 'ANNULEE', titre: 'Course annulée par le chauffeur', heure: '10:27', set: function (d) { d.paPar = 'chauffeur'; razAnnulation(d); },
         note: 'Le passager est informé par notification (cancelRide) et l\'écran de suivi passe à ANNULEE : le rôle de l\'auteur est rendu (cancellation.cancelledBy.role). Une seule phrase nouvelle, « Votre chauffeur a annulé la course. » ; ni le motif saisi par le chauffeur, ni aucune donnée du chauffeur ne sont ajoutés (choix ouvert, proposition 59). Aucun remboursement : rien n\'a été débité.' },
-      'annulee-operateur': { app: 'tel', ecran: 'p_annulee', statut: 'ANNULEE', titre: 'Course annulée par l\'opérateur', heure: '10:27', set: { paPar: 'operateur' },
+      'annulee-operateur': { app: 'tel', ecran: 'p_annulee', statut: 'ANNULEE', titre: 'Course annulée par l\'opérateur', heure: '10:27', set: function (d) { d.paPar = 'operateur'; razAnnulation(d); },
         note: 'Même écran quand l\'opérateur annule la demande (par exemple depuis « Demandes sans chauffeur ») : « Un opérateur FIDJU a annulé la course. ». Le motif saisi par l\'opérateur n\'est pas montré (choix ouvert, proposition 59).' },
-      'arrivee': { app: 'tel', ecran: 'p_arrivee', ref: 3, statut: 'TERMINEE', titre: 'Arrivée : montant dû', heure: '10:41',
+      'arrivee': { app: 'tel', ecran: 'p_arrivee', ref: 3, statut: 'TERMINEE', titre: 'Arrivée : montant dû', heure: '10:41', set: razAnnulation,
         note: 'La course passe à TERMINEE : le passager voit le montant dû et valide le paiement Wave. Il peut aussi payer en espèces au chauffeur. Si « Espèces » a été choisi à la commande, l\'app attend la confirmation du chauffeur : la suite se joue sur le téléphone du chauffeur.',
         hl: 'Sans réseau : le paiement Wave est impossible, l\'app invite à payer en espèces au chauffeur.',
         evt: { label: 'Voir le téléphone du chauffeur', go: 'paiement', si: function (d) { return d.paiement === 'especes'; } } },
