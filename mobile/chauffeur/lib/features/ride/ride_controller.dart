@@ -289,7 +289,8 @@ class RideController extends Notifier<RideState> {
     }
   }
 
-  /// Course reçue en direct (`/topic/rides/{rideId}/status`, course ouverte à l'écran, L1-RID-04) : elle suit la règle de fusion d'une course relue
+  /// Course reçue en direct (`/topic/rides/{rideId}/status`, course ouverte à l'écran,
+  /// L1-RID-04) : elle suit la règle de fusion d'une course relue
   /// ([_onFreshRide]), par `revision`. Écartée si l'écran n'est pas ouvert sur cette course ;
   /// reçue avant la fin de la première lecture, elle est appliquée, et la lecture, si elle est
   /// plus ancienne, est ignorée à son tour.
