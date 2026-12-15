@@ -174,4 +174,9 @@ void main() {
     await write(tester);
     await shoot(tester, '16-saisie-remplie-texte-200-clavier');
   }, skip: !capture);
+
+  testWidgets('capture disponible avec la porte à 130 %', (tester) async {
+    await pumpAfterCancellation(tester, FakeReportGateway(), textScale: 1.3, boundaryKey: boundary);
+    await shoot(tester, '17-disponible-porte-texte-130');
+  }, skip: !capture);
 }

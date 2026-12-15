@@ -2028,7 +2028,7 @@
   },
   "reportReady": "FIDJU recevra votre signalement.",
   "@reportReady": {
-    "description": "Raison écrite au-dessus du bouton prêt (clé d.sig.pret). Texte proposé, à valider ; ne promet aucune suite."
+    "description": "Raison écrite au-dessus du bouton prêt (clé d.sig.pret). Texte validé par le titulaire le 15 décembre 2026 ; ne promet aucune suite."
   },
   "reportOfflineBanner": "Hors réseau",
   "@reportOfflineBanner": {
@@ -2102,7 +2102,7 @@
   "@reportFailureInProgress": {
     "description": "Le cœur traite déjà une demande de même clé (IDEMPOTENCY_REQUEST_IN_PROGRESS). Calque de cancelFailureInProgress ; texte absent de la maquette, à valider par le design."
   },
-  "reportFailureRefused": "Le serveur a refusé le signalement. Revenez à la course pour voir son état.",
+  "reportFailureRefused": "FIDJU a refusé le signalement. Revenez à la course pour voir son état.",
   "@reportFailureRefused": {
     "description": "Refus définitif sans code connu (400, 422, autre 4xx). Calque de cancelFailureRefused ; texte absent de la maquette, à valider par le design."
   },
@@ -2110,11 +2110,11 @@
   "@reportFailureUnexpected": {
     "description": "Erreur interne ou réponse illisible : le signalement a pu partir, la clé est gardée. Calque de cancelFailureUnexpected ; texte absent de la maquette, à valider par le design."
   },
-  "reportDeclinedUnconfirmed": "Le signalement envoyé avant a peut-être été enregistré : il n’est pas confirmé.",
+  "reportDeclinedUnconfirmed": "Votre premier envoi a peut-être été enregistré : FIDJU ne peut pas le confirmer.",
   "@reportDeclinedUnconfirmed": {
     "description": "Consigne sous le refus 403 reçu au renvoi d’un envoi non confirmé : le premier envoi a pu être enregistré, l’écran ne dit pas « Rien n’a été envoyé. ». Texte absent de la maquette, à valider par le design."
   },
-  "reportFailureRefusedUnconfirmed": "Le serveur a refusé le renvoi, mais le premier envoi a peut-être été enregistré : le signalement n’est pas confirmé. Touchez de nouveau « Envoyer le signalement » pour le renvoyer.",
+  "reportFailureRefusedUnconfirmed": "FIDJU a refusé le renvoi. Le premier envoi a peut-être été enregistré. Touchez de nouveau « Envoyer le signalement ».",
   "@reportFailureRefusedUnconfirmed": {
     "description": "Refus sans code connu reçu au renvoi d’un envoi non confirmé : la clé et le texte sont gardés. Texte absent de la maquette, à valider par le design."
   }

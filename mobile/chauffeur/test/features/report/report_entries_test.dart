@@ -11,9 +11,10 @@ import 'package:chauffeur/features/report/report_controller.dart';
 import 'package:chauffeur/features/report/report_gateway.dart';
 import 'package:chauffeur/features/report/report_screen.dart';
 import 'package:chauffeur/features/report/report_state.dart';
-import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
+import 'package:chauffeur/features/service/shift_models.dart';
+import 'package:chauffeur/features/service/widgets/service_button.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -302,6 +303,24 @@ void main() {
       expect(reports.calls, isEmpty, reason: 'rien n\'est envoyé');
     });
 
+    testWidgets('aucun texte saisi : une frame est programmée et l\'écran se ferme, la proposition se montre', (tester) async {
+      final ProviderContainer container = await pumpAfterCancellation(tester, reports);
+      await tester.tap(find.text(fr.reportEntry));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReportScreen), findsOneWidget);
+
+      container
+          .read(offerControllerProvider.notifier)
+          .onLiveOffer(liveOffer(), sentAt: offer_fakes.demoNow);
+
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byType(ReportScreen), findsNothing);
+      expect(find.text(fr.offerAccept), findsOneWidget);
+    });
+
     testWidgets('la course attribuée par l\'opérateur passe devant : « Vers le passager », écran fermé, texte perdu', (tester) async {
       final ProviderContainer container = await openWithText(tester);
 
@@ -482,6 +501,14 @@ void main() {
 
       expect(door(), findsOneWidget);
       expect(find.text(fr.hailedButton), findsOneWidget);
+      expect(tester.getRect(door()).height, greaterThanOrEqualTo(48));
+      // « Course hélée » garde son geste clé de 96 dp, entier dans l'écran de 360 × 800.
+      final Rect hailed = tester.getRect(
+        find.ancestor(of: find.text(fr.hailedButton), matching: find.byType(ServiceButton)),
+      );
+      expect(hailed.height, ServiceButton.keyGestureHeight);
+      expect(hailed.top, greaterThanOrEqualTo(0));
+      expect(hailed.bottom, lessThanOrEqualTo(800));
       expect(tester.takeException(), isNull);
     });
 

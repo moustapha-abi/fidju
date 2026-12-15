@@ -41,6 +41,10 @@ void main() {
     expect(rect.height, greaterThanOrEqualTo(minHeight));
   }
 
+  ScrollableState bodyScroller(WidgetTester tester) => tester.state<ScrollableState>(
+    find.descendant(of: find.byType(HintedScroll), matching: find.byType(Scrollable)).first,
+  );
+
   Future<void> type(WidgetTester tester, String text) async {
     await tester.enterText(field(), text);
     await tester.pump();
@@ -211,16 +215,14 @@ void main() {
   });
 
   group('boutons : tailles et visibilité à 360 × 800 dp', () {
-    for (final double scale in <double>[1.0, 1.3]) {
-      testWidgets('texte à ${(scale * 100).round()} % : les deux boutons restent visibles sans défiler', (tester) async {
-        await pumpReport(tester, gateway, textScale: scale);
-        await type(tester, demoReportText);
+    testWidgets('texte à 100 % : les deux boutons restent visibles sans défiler', (tester) async {
+      await pumpReport(tester, gateway);
+      await type(tester, demoReportText);
 
-        expectVisibleWithoutScrolling(tester, button(fr.reportSend), minHeight: 72);
-        expectVisibleWithoutScrolling(tester, button(fr.reportBack), minHeight: 64);
-        expect(tester.takeException(), isNull);
-      });
-    }
+      expectVisibleWithoutScrolling(tester, button(fr.reportSend), minHeight: 72);
+      expectVisibleWithoutScrolling(tester, button(fr.reportBack), minHeight: 64);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('« Envoyer » est jaune, jamais rouge, à 72 dp ; « Revenir » fait 64 dp', (tester) async {
       await pumpReport(tester, gateway);
@@ -524,43 +526,89 @@ void main() {
       expect(isActive(tester, fr.reportSend), isTrue);
     });
 
-    testWidgets('texte à 130 % : boutons visibles sans défiler, raison au-dessus du bouton', (tester) async {
+    testWidgets('sans réseau, texte à 100 % : le champ est entier, sans défilement, sous le bandeau', (tester) async {
       final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
-      await pumpReport(tester, gateway, network: network, textScale: 1.3);
-      await type(tester, demoReportText);
+      await pumpReport(tester, gateway, network: network);
 
-      expectVisibleWithoutScrolling(tester, button(fr.reportSend), minHeight: 72);
-      expectVisibleWithoutScrolling(tester, button(fr.reportBack), minHeight: 64);
-      final Rect reason = tester.getRect(find.text(fr.reportOfflineReason));
-      expect(reason.bottom, lessThanOrEqualTo(tester.getRect(button(fr.reportSend)).top));
+      expect(find.text(fr.reportOfflineBanner), findsOneWidget);
+      final Rect rect = tester.getRect(field());
+      expect(rect.height, greaterThanOrEqualTo(96));
+      expect(rect.top, greaterThanOrEqualTo(tester.getRect(find.text(fr.reportOfflineBanner)).bottom));
+      expect(rect.bottom, lessThanOrEqualTo(800));
+      expect(bodyScroller(tester).position.maxScrollExtent, 0, reason: 'tout tient sans défiler');
+      expect(find.text(fr.reportOfflineReason), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
 
-  group('texte agrandi et clavier ouvert', () {
-    ScrollableState bodyScroller(WidgetTester tester) => tester.state<ScrollableState>(
-      find.descendant(of: find.byType(HintedScroll), matching: find.byType(Scrollable)).first,
-    );
+  group('texte agrandi et clavier ouvert : le champ garde ses trois lignes, tout l\'écran défile', () {
+    /// Le champ est au moins de 96 dp, entier dans la fenêtre visible (au-dessus du clavier) une
+    /// fois amené par le défilement ; « Envoyer » est atteignable et touchable de la même façon.
+    Future<void> expectUsable(WidgetTester tester, {required double visibleBottom}) async {
+      await tester.ensureVisible(field());
+      await tester.pumpAndSettle();
+      final Rect input = tester.getRect(field());
+      expect(input.height, greaterThanOrEqualTo(96));
+      expect(input.top, greaterThanOrEqualTo(0));
+      expect(input.bottom, lessThanOrEqualTo(visibleBottom));
 
-    for (final double scale in <double>[1.0, 1.3, 2.0]) {
-      testWidgets('texte à ${(scale * 100).round()} %, clavier ouvert : aucun débordement, le corps défile', (tester) async {
+      await tester.ensureVisible(button(fr.reportSend));
+      await tester.pumpAndSettle();
+      final Rect send = tester.getRect(button(fr.reportSend));
+      expect(send.height, greaterThanOrEqualTo(72));
+      expect(send.top, greaterThanOrEqualTo(0));
+      expect(send.bottom, lessThanOrEqualTo(visibleBottom));
+      await tester.tap(button(fr.reportSend));
+      await tester.pumpAndSettle();
+      expect(gateway.calls, hasLength(1));
+      expect(tester.takeException(), isNull);
+    }
+
+    for (final double scale in <double>[1.15, 1.3, 2.0]) {
+      testWidgets('texte à ${(scale * 100).round()} % : champ de 96 dp et plus dans la fenêtre, « Envoyer » atteignable', (tester) async {
+        await pumpReport(tester, gateway, textScale: scale);
+        await type(tester, demoReportText);
+
+        // La pastille et la carte « Prise en charge » sont repliées.
+        expect(find.text(fr.rideStatusPaid), findsNothing);
+        expect(find.text(fr.ridePickupTitle), findsNothing);
+        await expectUsable(tester, visibleBottom: 800);
+      });
+
+      testWidgets('texte à ${(scale * 100).round()} %, clavier ouvert : champ de 96 dp et plus au-dessus du clavier', (tester) async {
         await pumpReport(tester, gateway, textScale: scale, keyboard: 300);
         await type(tester, demoReportText);
 
-        expect(tester.takeException(), isNull);
-        // Les boutons restent au-dessus du clavier (écran de 800 dp, clavier de 300 dp).
-        if (scale <= 1.3) {
-          expect(tester.getRect(button(fr.reportSend)).bottom, lessThanOrEqualTo(500));
-        }
-        // Le champ reste atteignable en défilant le corps.
-        await tester.ensureVisible(field());
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(tester.getRect(field()).top, greaterThanOrEqualTo(0));
+        await expectUsable(tester, visibleBottom: 500);
       });
     }
 
-    testWidgets('texte à 200 % : le corps défile, l\'indice s\'affiche puis disparaît en fin de corps', (tester) async {
+    testWidgets('texte à 100 %, clavier ouvert : pastille et carte repliées, champ au-dessus du clavier', (tester) async {
+      await pumpReport(tester, gateway, keyboard: 300);
+      await type(tester, demoReportText);
+
+      expect(find.text(fr.ridePickupTitle), findsNothing);
+      await expectUsable(tester, visibleBottom: 500);
+    });
+
+    testWidgets('texte à 130 %, sans réseau : champ de 96 dp et plus, raison au-dessus des boutons', (tester) async {
+      final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
+      await pumpReport(tester, gateway, network: network, textScale: 1.3);
+
+      await tester.ensureVisible(field());
+      await tester.pumpAndSettle();
+      expect(tester.getRect(field()).height, greaterThanOrEqualTo(96));
+      expect(tester.getRect(field()).bottom, lessThanOrEqualTo(800));
+      await tester.ensureVisible(button(fr.reportSend));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.text(fr.reportOfflineReason)).bottom,
+        lessThanOrEqualTo(tester.getRect(button(fr.reportSend)).top),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('texte à 200 % : l\'indice de défilement s\'affiche puis disparaît en fin d\'écran', (tester) async {
       await pumpReport(tester, gateway, textScale: 2.0);
       await type(tester, demoReportText);
 
@@ -574,19 +622,21 @@ void main() {
       expect(find.byKey(const ValueKey<String>('scroll-hint')), findsNothing);
     });
 
-    testWidgets('texte à 200 % : un message d\'échec défile avec le corps, boutons visibles', (tester) async {
+    testWidgets('texte à 200 % : un message d\'échec défile avec l\'écran, au-dessus des boutons', (tester) async {
       gateway.results.add(const ReportRetry(offline: false, failure: ReportFailure.serverBusy));
       await pumpReport(tester, gateway, textScale: 2.0);
       await type(tester, demoReportText);
 
-      await tapSend(tester);
+      await tester.ensureVisible(button(fr.reportSend));
+      await tester.pumpAndSettle();
+      await tester.tap(button(fr.reportSend));
+      await tester.pumpAndSettle();
 
-      expectVisibleWithoutScrolling(tester, button(fr.reportSend), minHeight: 72);
-      expectVisibleWithoutScrolling(tester, button(fr.reportBack), minHeight: 64);
       await tester.ensureVisible(find.text(fr.reportFailureBusy));
       await tester.pumpAndSettle();
       final Rect failure = tester.getRect(find.text(fr.reportFailureBusy));
       expect(failure.top, greaterThanOrEqualTo(0));
+      expect(failure.bottom, lessThanOrEqualTo(800));
       expect(failure.bottom, lessThanOrEqualTo(tester.getRect(button(fr.reportSend)).top));
       expect(tester.takeException(), isNull);
     });

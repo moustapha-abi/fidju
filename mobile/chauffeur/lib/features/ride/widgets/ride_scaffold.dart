@@ -25,6 +25,7 @@ class RideScaffold extends StatelessWidget {
     this.actions = const <Widget>[],
     this.banner,
     this.scrollHint = false,
+    this.scrollAll = false,
   });
 
   final Widget body;
@@ -39,9 +40,48 @@ class RideScaffold extends StatelessWidget {
   /// (charte : indice de défilement).
   final bool scrollHint;
 
+  /// Tout l'écran défile d'un bloc (logo, bandeau, corps et boutons) au lieu de garder les
+  /// boutons fixés en bas : pour un écran de saisie dont le champ doit rester visible quand la
+  /// place manque (texte agrandi, clavier ouvert). Sans effet de défilement quand tout tient.
+  final bool scrollAll;
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    if (scrollAll) {
+      return Scaffold(
+        backgroundColor: FidjuColors.black,
+        body: SafeArea(
+          child: HintedScroll(
+            hint: scrollHint,
+            background: FidjuColors.black,
+            padding: const EdgeInsets.fromLTRB(
+              FidjuSpacing.lg,
+              FidjuSpacing.md,
+              FidjuSpacing.lg,
+              FidjuSpacing.lg,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FidjuLogo(semanticLabel: l10n.logoLabel, width: 120),
+                ),
+                const SizedBox(height: FidjuSpacing.md),
+                ?banner,
+                if (banner != null) const SizedBox(height: FidjuSpacing.md),
+                body,
+                for (final Widget action in actions) ...<Widget>[
+                  const SizedBox(height: FidjuSpacing.sm),
+                  action,
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: FidjuColors.black,
       body: Column(

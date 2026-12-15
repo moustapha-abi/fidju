@@ -102,11 +102,10 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     if (!mounted || !_offerFirst) return;
     if (ref.read(reportControllerProvider).phase == ReportPhase.sending) return;
     _text.clear();
-    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-      if (!mounted) return;
-      final ModalRoute<Object?>? route = ModalRoute.of(context);
-      if (route != null && route.isActive) Navigator.of(context).removeRoute(route);
-    });
+    // Retrait direct, comme `_CloseOnOffer` : aucune image à attendre, la proposition est
+    // montrée tout de suite (un post-frame que rien ne programme la laisserait cachée).
+    final ModalRoute<Object?>? route = ModalRoute.of(context);
+    if (route != null && route.isActive) Navigator.of(context).removeRoute(route);
   }
 
   /// Le parcours a changé hors de la saisie : fin d'envoi, ou purge de session.
@@ -152,9 +151,17 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     final bool sending = state.phase == ReportPhase.sending;
     final bool cancelled = state.origin == ReportOrigin.cancelled;
     final _Reason reason = _reasonLine(l10n, state);
-    // Texte très agrandi : la raison (ou l'échec) défile avec le corps, sous le compteur, et
-    // seuls les boutons restent fixés ; sinon elle est fixée au-dessus des boutons.
-    final bool largeText = MediaQuery.textScalerOf(context).scale(14) / 14 > 1.3;
+    // Texte agrandi (130 % et plus) ou clavier ouvert : la pastille et la carte « Prise en
+    // charge » se replient, et TOUT l'écran défile, boutons compris, pour que le champ garde
+    // ses trois lignes. Sans réseau, à 100 %, seule la carte se replie et les espacements se
+    // resserrent : le champ tient entier sous le bandeau. La raison (ou l'échec) suit alors le
+    // compteur ; sinon elle est fixée au-dessus des boutons.
+    final bool largeText = MediaQuery.textScalerOf(context).scale(14) / 14 >= 1.15;
+    final bool keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final bool collapse = largeText || keyboard;
+    final bool tight = state.blockedByNetwork;
+    final bool scrollAll = collapse || tight;
+    final double gap = scrollAll ? FidjuSpacing.md : FidjuSpacing.lg;
     final Widget reasonBlock = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -170,21 +177,24 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     );
     return RideScaffold(
       scrollHint: true,
+      scrollAll: scrollAll,
       banner: state.blockedByNetwork ? RideOfflineStrip(message: l10n.reportOfflineBanner) : null,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: RideStatusPill(
-              label: cancelled ? l10n.reportStatusCancelled : l10n.rideStatusPaid,
-              paid: !cancelled,
-              muted: cancelled,
+          if (!collapse) ...<Widget>[
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: RideStatusPill(
+                label: cancelled ? l10n.reportStatusCancelled : l10n.rideStatusPaid,
+                paid: !cancelled,
+                muted: cancelled,
+              ),
             ),
-          ),
-          const SizedBox(height: FidjuSpacing.lg),
+            SizedBox(height: gap),
+          ],
           // Seul le repère de prise en charge est rappelé : ni nom, ni identifiant du passager.
-          if (state.pickupLabel != null) ...<Widget>[
+          if (state.pickupLabel != null && !collapse && !tight) ...<Widget>[
             RideDarkCard(
               children: <Widget>[
                 Text(
@@ -198,7 +208,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: FidjuSpacing.lg),
+            SizedBox(height: gap),
           ],
           Semantics(
             header: true,
@@ -276,7 +286,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
               style: theme.bodySmall!.copyWith(color: FidjuColors.gray200),
             ),
           ),
-          if (largeText) ...<Widget>[
+          if (scrollAll) ...<Widget>[
             const SizedBox(height: FidjuSpacing.md),
             reasonBlock,
           ],
@@ -285,7 +295,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       actions: <Widget>[
         // À 130 % et moins, la raison est fixée au-dessus des boutons, jamais sous eux ni
         // derrière le défilement du corps : elle se lit en entier, y compris sans réseau.
-        if (!largeText) reasonBlock,
+        if (!scrollAll) reasonBlock,
         // Jaune, jamais rouge : le rouge est réservé à l'alerte (charte).
         RideButton(
           label: sending ? l10n.reportSendBusy : l10n.reportSend,

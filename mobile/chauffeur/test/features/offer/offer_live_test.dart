@@ -462,6 +462,19 @@ void main() {
       expect(read(env).remaining, const Duration(minutes: 5));
     });
 
+    test('sous « Course annulée… », un message en double ou tardif de la proposition de la course annulée est ignoré', () async {
+      final OfferEnv env = emptyEnv();
+      await env.start();
+      env.controller.onLiveOffer(liveOffer(), sentAt: demoNow);
+      await env.controller.accept();
+      env.controller.rideCancelled(rideId: demoRideId);
+
+      env.controller.onLiveOffer(liveOffer(), sentAt: demoNow);
+
+      expect(read(env).phase, OfferPhase.rideCancelled);
+      expect(read(env).rideId, demoRideId);
+    });
+
     test('un autre message de fin (délai écoulé) garde sa règle : la proposition directe est ignorée', () async {
       final OfferEnv env = emptyEnv();
       await env.start();
