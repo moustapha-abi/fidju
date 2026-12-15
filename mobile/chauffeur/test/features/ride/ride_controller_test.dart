@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
+import 'package:chauffeur/features/offer/offer_models.dart' show OfferPaymentMethod;
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/ride_state.dart';
 import 'package:fidju_shared/fidju_shared.dart';
@@ -629,7 +630,10 @@ void main() {
 
       gateway.loadError = const ApiProblem(status: 503, code: 'SERVICE_UNAVAILABLE', traceId: 'T-503');
       await controller().followReload();
-      expect(state().phase, RidePhase.loadFailed);
+      // La course connue reste à l'écran, sans bandeau « Hors réseau » (#642).
+      expect(state().phase, RidePhase.ready);
+      expect(state().offline, isFalse);
+      expect(state().readFailed, isTrue);
       expect(state().ride, known);
 
       gateway.loadError = null;
@@ -639,7 +643,24 @@ void main() {
       expect(state().failure, isNull);
       expect(state().traceId, isNull);
       expect(state().offline, isFalse);
+      expect(state().readFailed, isFalse);
       expect(state().ride, known);
+    });
+
+    test('refus définitif puis lecture OK à même révision : l\'écran d\'erreur se retire', () async {
+      await openWith(FakeRideGateway());
+      final DriverRide known = state().ride!;
+
+      gateway.loadError = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND', traceId: 'T-404');
+      await controller().reload();
+      expect(state().phase, RidePhase.loadFailed);
+
+      gateway.loadError = null;
+      await controller().reload();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().failure, isNull);
+      expect(state().ride!.revision, known.revision);
     });
 
     test('503 puis lecture OK à même révision, action en attente : action gardée', () async {
@@ -1073,6 +1094,441 @@ void main() {
     });
   });
 
+  group('échec de lecture sur une course connue (#642)', () {
+    final List<(String, Object, RideFailure?)> failures = <(String, Object, RideFailure?)>[
+      ('5xx', const ApiProblem(status: 503, code: 'SERVICE_UNAVAILABLE', traceId: 'T-503'), null),
+      ('réponse illisible', const UnexpectedRideResponse(), null),
+      ('erreur interne', StateError('panne'), null),
+      ('401', const ApiProblem(status: 401), RideFailure.sessionRequired),
+      ('403', const ApiProblem(status: 403, code: 'FORBIDDEN'), RideFailure.forbidden),
+      ('404', const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND'), RideFailure.notFound),
+    ];
+
+    for (final (String label, Object error, RideFailure? definitive) in failures) {
+      final String outcome = definitive == null ? 'la course reste' : 'l’erreur s’affiche';
+      group(label, () {
+        test('avec une annulation reçue en direct : $outcome', () async {
+          await openWith(FakeRideGateway());
+          controller().onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
+          expect(state().phase, RidePhase.closed);
+
+          gateway.loadError = error;
+          await controller().reload();
+
+          if (definitive == null) {
+            expect(state().phase, RidePhase.closed);
+            expect(state().ride!.status, RideStatus.cancelled);
+            expect(state().ride!.revision, 5);
+            expect(state().offline, isFalse);
+            expect(state().readFailed, isTrue);
+            expect(state().failure, isNull);
+          } else {
+            expect(state().phase, RidePhase.loadFailed);
+            expect(state().failure, definitive);
+            expect(state().offline, isFalse);
+            expect(state().readFailed, isFalse);
+          }
+        });
+
+        test('avec une course connue sans statut reçu : $outcome', () async {
+          await openWith(FakeRideGateway(ride: demoRide(status: RideStatus.onSite, revision: 4)));
+
+          gateway.loadError = error;
+          await controller().reload();
+
+          if (definitive == null) {
+            expect(state().phase, RidePhase.ready);
+            expect(state().ride!.status, RideStatus.onSite);
+            expect(state().ride!.revision, 4);
+            expect(state().offline, isFalse);
+            expect(state().readFailed, isTrue);
+          } else {
+            expect(state().phase, RidePhase.loadFailed);
+            expect(state().failure, definitive);
+          }
+        });
+
+        test('sans course connue : l’écran d’erreur', () async {
+          await openWith(FakeRideGateway()..loadError = error);
+
+          expect(state().phase, RidePhase.loadFailed);
+          expect(state().ride, isNull);
+          expect(state().failure, definitive ?? isNotNull);
+        });
+
+        test('course initiale annulée, lecture à l’ouverture en échec', () async {
+          gateway = FakeRideGateway()..loadError = error;
+          container = rideContainer(gateway);
+          await controller().open(
+            demoRideId,
+            initial: demoRide(status: RideStatus.cancelled, revision: 5),
+          );
+
+          if (definitive == null) {
+            expect(state().phase, RidePhase.closed);
+            expect(state().ride!.status, RideStatus.cancelled);
+            expect(state().offline, isFalse);
+            expect(state().readFailed, isTrue);
+          } else {
+            expect(state().phase, RidePhase.loadFailed);
+            expect(state().failure, definitive);
+          }
+        });
+
+        if (definitive != null) {
+          test('le suivi périodique ne relit plus, « Actualiser » relit', () async {
+            await openWith(FakeRideGateway());
+            gateway.loadError = error;
+            await controller().reload();
+            expect(gateway.loaded, hasLength(2));
+
+            await controller().followReload();
+            expect(gateway.loaded, hasLength(2));
+
+            gateway.loadError = null;
+            await controller().reload();
+            expect(gateway.loaded, hasLength(3));
+            expect(state().phase, RidePhase.ready);
+          });
+        }
+      });
+    }
+
+    test('la lecture qui suit rend une course plus ancienne : l\'annulation reçue reste', () async {
+      await openWith(FakeRideGateway());
+      controller().onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
+      gateway.loadError = const ApiProblem(status: 503);
+      await controller().reload();
+
+      gateway.loadError = null;
+      await controller().reload();
+
+      expect(state().phase, RidePhase.closed);
+      expect(state().ride!.revision, 5);
+      expect(state().offline, isFalse);
+    });
+
+    test('annulation reçue pendant une lecture qui échoue en 5xx : elle reste', () async {
+      gateway = FakeRideGateway()..loadGate = Completer<void>();
+      container = rideContainer(gateway);
+      final Future<void> opening = controller().open(demoRideId);
+      await settle();
+      controller().onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
+      gateway.loadError = const ApiProblem(status: 502);
+      gateway.loadGate!.complete();
+      await opening;
+
+      expect(state().phase, RidePhase.closed);
+      expect(state().ride!.status, RideStatus.cancelled);
+      expect(state().offline, isFalse);
+      expect(state().readFailed, isTrue);
+    });
+
+    test('changement de compte pendant la lecture en échec : rien n\'est affiché', () async {
+      gateway = FakeRideGateway()..loadGate = Completer<void>();
+      container = rideContainer(gateway);
+      final Future<void> opening = controller().open(demoRideId);
+      await settle();
+      controller().onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
+      gateway.loadError = const ApiProblem(status: 503);
+      container.invalidate(rideControllerProvider);
+      container.read(rideControllerProvider);
+      gateway.loadGate!.complete();
+      await opening;
+
+      expect(state().rideId, isNull);
+      expect(state().ride, isNull);
+      expect(state().phase, RidePhase.loading);
+      expect(state().offline, isFalse);
+      expect(state().failure, isNull);
+    });
+  });
+
+  group('échec de lecture du cœur sur une course gardée : « Actualiser » et aucun bandeau (#642)', () {
+    const ApiProblem fail = ApiProblem(status: 503, code: 'SERVICE_UNAVAILABLE');
+
+    test('refus définitif puis message direct de même révision : le refus n\'est pas levé', () async {
+      await openWith(FakeRideGateway());
+      gateway.loadError = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND');
+      await controller().reload();
+      expect(state().phase, RidePhase.loadFailed);
+
+      controller().onLiveRide(demoRide());
+
+      expect(state().phase, RidePhase.loadFailed);
+      expect(state().failure, RideFailure.notFound);
+    });
+
+    test('refus définitif puis lecture REST réussie de même révision : le refus est levé', () async {
+      await openWith(FakeRideGateway());
+      gateway.loadError = const ApiProblem(status: 403, code: 'FORBIDDEN');
+      await controller().reload();
+      controller().onLiveRide(demoRide());
+      expect(state().phase, RidePhase.loadFailed);
+
+      gateway.loadError = null;
+      await controller().reload();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().failure, isNull);
+    });
+
+    test('5xx depuis « Vers le passager » : course gardée, readFailed, aucun bandeau ; lecture réussie : retour à la normale', () async {
+      await openWith(FakeRideGateway());
+      gateway.loadError = fail;
+      await controller().reload();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().offline, isFalse);
+      expect(state().readFailed, isTrue);
+
+      gateway.loadError = null;
+      await controller().reload();
+      expect(state().phase, RidePhase.ready);
+      expect(state().readFailed, isFalse);
+      expect(state().offline, isFalse);
+    });
+
+    test('5xx puis absence de réponse : bandeau sans message, relecture à poursuivre', () async {
+      await openWith(FakeRideGateway());
+      gateway.loadError = fail;
+      await controller().reload();
+      expect(state().readFailed, isTrue);
+      expect(state().rereadPending, isTrue);
+
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      await controller().reload();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().offline, isTrue);
+      expect(state().readFailed, isFalse);
+      expect(state().rereadPending, isTrue);
+
+      gateway.loadError = null;
+      await controller().reload();
+      expect(state().offline, isFalse);
+      expect(state().rereadPending, isFalse);
+    });
+
+    test('simple délai dépassé sans 5xx avant : relecture à poursuivre jusqu\'à une lecture réussie', () async {
+      await openWith(FakeRideGateway());
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      await controller().reload();
+
+      expect(state().offline, isTrue);
+      expect(state().readFailed, isFalse);
+      expect(state().rereadPending, isTrue);
+
+      gateway.loadError = null;
+      await controller().reload();
+      expect(state().offline, isFalse);
+      expect(state().rereadPending, isFalse);
+    });
+
+    test('5xx puis absence de réponse, puis refus définitif : plus de relecture à poursuivre', () async {
+      await openWith(FakeRideGateway());
+      gateway.loadError = fail;
+      await controller().reload();
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      await controller().reload();
+
+      gateway.loadError = const ApiProblem(status: 403, code: 'FORBIDDEN');
+      await controller().reload();
+
+      expect(state().phase, RidePhase.loadFailed);
+      expect(state().rereadPending, isFalse);
+      expect(state().readFailed, isFalse);
+    });
+
+    test('absence de réponse pendant l\'attente Wave : la relecture Wave suffit, rien à poursuivre', () async {
+      await openWith(FakeRideGateway(ride: waveCompleted(deadline: demoDeadline)));
+
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      await controller().reload();
+
+      expect(state().offline, isTrue);
+      expect(state().rereadPending, isFalse);
+      controller().stopWave();
+    });
+
+    test('le suivi automatique ne relit pas tant qu\'une autre lecture est en cours', () async {
+      await openWith(FakeRideGateway());
+      gateway.loadGate = Completer<void>();
+      final Future<void> explicit = controller().reload();
+      await settle();
+      final int loads = gateway.loaded.length;
+
+      await controller().followReload();
+      expect(gateway.loaded.length, loads);
+
+      gateway.loadGate!.complete();
+      await explicit;
+      await controller().followReload();
+      expect(gateway.loaded.length, loads + 1);
+    });
+
+    test('« Actualiser » reste possible pendant une autre lecture', () async {
+      await openWith(FakeRideGateway());
+      gateway.loadGate = Completer<void>();
+      final Future<void> first = controller().reload();
+      await settle();
+      final Future<void> second = controller().reload();
+      await settle();
+
+      expect(gateway.loaded.length, 3);
+      gateway.loadGate!.complete();
+      await first;
+      await second;
+    });
+
+    test('échec tardif d\'une lecture plus ancienne après une lecture plus récente réussie : rien n\'est effacé', () async {
+      final _SeqGateway seq = _SeqGateway();
+      gateway = seq;
+      container = rideContainer(seq);
+      final Future<void> opening = controller().open(demoRideId);
+      await settle();
+      seq.reads[0].complete(demoRide());
+      await opening;
+      expect(state().phase, RidePhase.ready);
+
+      final Future<void> older = controller().reload();
+      await settle();
+      final Future<void> newer = controller().reload();
+      await settle();
+      seq.reads[2].complete(demoRide(status: RideStatus.onSite, revision: 4));
+      await newer;
+      seq.reads[1].completeError(const ApiProblem(status: 503));
+      await older;
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+      expect(state().readFailed, isFalse);
+      expect(state().rereadPending, isFalse);
+      expect(state().offline, isFalse);
+    });
+
+    test('échec tardif d\'une lecture plus ancienne après une réussite : même règle pour l\'absence de réponse', () async {
+      final _SeqGateway seq = _SeqGateway();
+      gateway = seq;
+      container = rideContainer(seq);
+      final Future<void> opening = controller().open(demoRideId);
+      await settle();
+      seq.reads[0].complete(demoRide());
+      await opening;
+
+      final Future<void> older = controller().reload();
+      await settle();
+      final Future<void> newer = controller().reload();
+      await settle();
+      seq.reads[2].complete(demoRide());
+      await newer;
+      seq.reads[1].completeError(const NetworkUnavailable(NetworkFailure.timeout));
+      await older;
+
+      expect(state().offline, isFalse);
+      expect(state().rereadPending, isFalse);
+    });
+
+    test('5xx depuis « Je suis arrivé » incertain : course gardée, phase gardée', () async {
+      await openWith(FakeRideGateway()..performError = StateError('panne'));
+      await controller().arrive();
+      expect(state().phase, RidePhase.uncertain);
+
+      gateway.loadError = fail;
+      await controller().reload();
+
+      expect(state().phase, RidePhase.uncertain);
+      expect(state().ride, isNotNull);
+      expect(state().offline, isFalse);
+      expect(state().readFailed, isTrue);
+
+      gateway.loadError = null;
+      await controller().reload();
+      expect(state().readFailed, isFalse);
+    });
+
+    test('5xx depuis un refus du cœur : le refus et sa raison restent', () async {
+      await openWith(
+        FakeRideGateway()..answer = (RideAction _) => const RideActionRefused(RideFailure.invalidTransition),
+      );
+      await controller().arrive();
+      expect(state().phase, RidePhase.refused);
+
+      gateway.loadError = fail;
+      await controller().reload();
+
+      expect(state().phase, RidePhase.refused);
+      expect(state().failure, RideFailure.invalidTransition);
+      expect(state().offline, isFalse);
+    });
+
+    test('5xx depuis une action expirée : phase gardée, readFailed', () async {
+      await openWith(
+        FakeRideGateway()
+          ..pendingReads.addAll(<PendingRideAction?>[
+            const PendingRideAction(action: RideAction.arrive, idempotencyKey: 'k1'),
+            null,
+          ]),
+      );
+      expect(state().phase, RidePhase.expired);
+
+      gateway.loadError = fail;
+      await controller().reload();
+
+      expect(state().phase, RidePhase.expired);
+      expect(state().offline, isFalse);
+      expect(state().readFailed, isTrue);
+    });
+
+    test('5xx depuis « Course terminée » (espèces) : course gardée, readFailed, sans bandeau', () async {
+      await openWith(FakeRideGateway(ride: demoRide(status: RideStatus.completed, revision: 5, paymentMethod: OfferPaymentMethod.cash)));
+      expect(state().phase, RidePhase.completed);
+
+      gateway.loadError = fail;
+      await controller().reload();
+
+      expect(state().phase, RidePhase.completed);
+      expect(state().offline, isFalse);
+      expect(state().readFailed, isTrue);
+    });
+
+    test('5xx depuis « Course terminée » en attente Wave : rien ne change, la relecture Wave continue', () async {
+      await openWith(FakeRideGateway(ride: waveCompleted(deadline: demoDeadline)));
+      expect(state().waveStage, isNotNull);
+
+      gateway.loadError = fail;
+      await controller().reload();
+
+      expect(state().phase, RidePhase.completed);
+      expect(state().waveStage, isNotNull);
+      expect(state().offline, isFalse);
+      expect(state().readFailed, isFalse);
+      controller().stopWave();
+    });
+
+    test('5xx pendant l\'envoi ou la file : l\'attente reste, readFailed reste faux', () async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));
+      await controller().arrive();
+      gateway.loadError = fail;
+      await controller().reload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().readFailed, isFalse);
+    });
+
+    test('message direct plus récent : remplace la course, readFailed retombe', () async {
+      await openWith(FakeRideGateway());
+      gateway.loadError = fail;
+      await controller().reload();
+      expect(state().readFailed, isTrue);
+
+      controller().onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
+
+      expect(state().phase, RidePhase.closed);
+      expect(state().readFailed, isFalse);
+    });
+  });
+
   group('course reçue en direct pendant la lecture de la file (#642)', () {
     const NetworkUnavailable offline = NetworkUnavailable(NetworkFailure.unreachable);
     const PendingRideAction pendingArrive =
@@ -1216,6 +1672,20 @@ class _GatedPendingGateway extends FakeRideGateway {
     final Completer<void>? held = pendingGate;
     if (held != null) await held.future;
     return super.pendingAction(rideId);
+  }
+}
+
+/// Faux accès dont chaque lecture de la course attend sa propre réponse : [reads] garde une porte
+/// par lecture, dans l'ordre.
+class _SeqGateway extends FakeRideGateway {
+  final List<Completer<DriverRide>> reads = <Completer<DriverRide>>[];
+
+  @override
+  Future<DriverRide> loadRide(String rideId) {
+    loaded.add(rideId);
+    final Completer<DriverRide> read = Completer<DriverRide>();
+    reads.add(read);
+    return read.future;
   }
 }
 

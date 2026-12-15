@@ -311,6 +311,103 @@ void main() {
       expect(find.text(fr.rideTrace('T-404')), findsOneWidget);
     });
 
+    testWidgets('annulation reçue puis lecture en 5xx : « Course annulée » reste, sans bandeau ni message (#642)', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway();
+      final ProviderContainer container = await pumpRide(tester, gateway);
+      final RideController controller = container.read(rideControllerProvider.notifier);
+
+      controller.onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
+      gateway.loadError = const ApiProblem(status: 503, code: 'SERVICE_UNAVAILABLE');
+      await controller.reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+      expect(find.text(fr.rideLoadFailedTitle), findsNothing);
+      expect(find.text(fr.rideFailureUnexpected), findsNothing);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+
+      // L'écran « annulée » n'offre pas « Actualiser » : c'est le suivi (retour du réseau,
+      // relecture périodique) qui relit.
+      gateway.loadError = null;
+      await controller.reload();
+      await tester.pumpAndSettle();
+      // La lecture rend une course plus ancienne : l'annulation reçue reste.
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+    });
+
+    testWidgets('« Vers le passager » puis lecture en 5xx : course gardée, message, « Actualiser », aucun bandeau (#642)', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway();
+      final ProviderContainer container = await pumpRide(tester, gateway);
+      expect(find.textContaining('Arrivée estimée'), findsOneWidget);
+
+      gateway.loadError = const ApiProblem(status: 503, code: 'SERVICE_UNAVAILABLE');
+      await container.read(rideControllerProvider.notifier).reload();
+      await tester.pumpAndSettle();
+
+      // Le temps estimé n'est plus à jour : il disparaît aussi sans le bandeau.
+      expect(find.textContaining('Arrivée estimée'), findsNothing);
+      expect(find.text(fr.rideStatusToPassenger), findsOneWidget);
+      expect(find.text(fr.rideFailureUnexpected), findsOneWidget);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+      expect(button(fr.rideArrive), findsOneWidget);
+      expect(button(fr.rideRefresh), findsOneWidget);
+
+      gateway.loadError = null;
+      await tester.ensureVisible(button(fr.rideRefresh));
+      await tester.tap(button(fr.rideRefresh));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.rideFailureUnexpected), findsNothing);
+      expect(button(fr.rideRefresh), findsNothing);
+      expect(button(fr.rideArrive), findsOneWidget);
+    });
+
+    testWidgets('5xx puis absence de réponse : bandeau « Hors réseau », sans le message de lecture', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway();
+      final ProviderContainer container = await pumpRide(tester, gateway);
+      final RideController controller = container.read(rideControllerProvider.notifier);
+
+      gateway.loadError = const ApiProblem(status: 503);
+      await controller.reload();
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      await controller.reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideOfflineBanner), findsOneWidget);
+      expect(find.text(fr.rideFailureUnexpected), findsNothing);
+      expect(button(fr.rideRefresh), findsNothing);
+      expect(button(fr.rideArrive), findsOneWidget);
+    });
+
+    testWidgets('« Sur place » puis réponse illisible : « Actualiser » aussi', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway(ride: demoRide(status: RideStatus.onSite));
+      final ProviderContainer container = await pumpRide(tester, gateway);
+
+      gateway.loadError = const UnexpectedRideResponse();
+      await container.read(rideControllerProvider.notifier).reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideFailureUnexpected), findsOneWidget);
+      expect(button(fr.rideStart), findsOneWidget);
+      expect(button(fr.rideRefresh), findsOneWidget);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+    });
+
+    testWidgets('annulation reçue puis lecture refusée (404) : l\'erreur s\'affiche, pas la course', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway();
+      final ProviderContainer container = await pumpRide(tester, gateway);
+      final RideController controller = container.read(rideControllerProvider.notifier);
+
+      controller.onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
+      gateway.loadError = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND');
+      await controller.reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideLoadFailedTitle), findsOneWidget);
+      expect(find.text(fr.rideFailureNotFound), findsOneWidget);
+      expect(find.text(fr.rideClosedCancelledTitle), findsNothing);
+    });
+
     testWidgets('« Actualiser » sans réseau depuis l’écran prêt : la course reste, le bandeau apparaît', (tester) async {
       final FakeRideGateway gateway = FakeRideGateway();
       final ProviderContainer container = await pumpRide(tester, gateway);

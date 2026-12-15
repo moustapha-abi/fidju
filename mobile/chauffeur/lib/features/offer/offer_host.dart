@@ -9,6 +9,7 @@ import '../ride/ride_controller.dart';
 import '../ride/ride_live.dart';
 import '../ride/ride_models.dart';
 import '../ride/ride_screen.dart';
+import '../ride/ride_state.dart' show RideState;
 import 'offer_controller.dart';
 import 'offer_live.dart';
 import 'offer_messages.dart';
@@ -130,9 +131,13 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   /// reprise et que son statut n'arrive pas en direct (direct indisponible ou abonnement de
   /// course abandonné), arrêté sinon (section 5, dernier alinéa).
   void _syncRestFollow() {
+    // Course gardée après un échec de lecture (mauvaise réponse ou aucune réponse du cœur) :
+    // relue jusqu'à une lecture réussie ou un refus définitif (le suivi périodique s'arrête de
+    // lui-même après celui-ci), même si le direct est connecté.
+    final bool rereadPending = _rideOpen && ref.read(rideControllerProvider).rereadPending;
     final bool wanted = mounted &&
         (_rideOpen || _controller.resumePending) &&
-        (_directDown || _rideSubscriptionAbandoned);
+        (_directDown || _rideSubscriptionAbandoned || rereadPending);
     if (!wanted) {
       _stopRestFollow();
       return;
@@ -354,6 +359,10 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
       // reste ouvert sur « Course terminée » (cycle du paiement) jusqu'à Disponible.
       _syncRideLive(next);
     });
+    ref.listen<bool>(
+      rideControllerProvider.select((RideState ride) => ride.rereadPending),
+      (bool? previous, bool next) => _syncRestFollow(),
+    );
     final OfferState state = ref.watch(offerControllerProvider);
     final String? rideId = state.rideId;
     if (state.phase == OfferPhase.accepted && rideId != null) {

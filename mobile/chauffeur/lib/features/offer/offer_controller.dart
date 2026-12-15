@@ -96,7 +96,8 @@ class OfferController extends Notifier<OfferState> {
   /// la course relue.
   DriverRide? _resumeLive;
 
-  /// Course relue et fusionnée par la reprise, transmise à l'écran de la course comme état
+  /// Course relue et fusionnée par la reprise, ou reçue en direct entre l'acceptation (ou
+  /// l'attribution) et l'ouverture de l'écran, transmise à l'écran de la course comme état
   /// initial (avec sa `revision`) : un échec de sa propre lecture n'efface pas ce qui est connu.
   DriverRide? _resumedRide;
 
@@ -264,7 +265,7 @@ class OfferController extends Notifier<OfferState> {
     onLiveAssigned(rideId, revision);
   }
 
-  /// Course relue par la reprise, pour l'écran de la course ouverte sur [rideId] ; `null` sinon.
+  /// Course gardée pour l'écran de la course ouverte sur [rideId] ; `null` sinon.
   DriverRide? resumedRideFor(String rideId) => _resumedRide?.id == rideId ? _resumedRide : null;
 
   /// Course à reprendre non encore réglée (`Shift.currentRideId` renseigné).
@@ -291,17 +292,18 @@ class OfferController extends Notifier<OfferState> {
       }
       return;
     }
-    final DriverRide? held = _resumedRide;
-    if (held != null &&
-        held.id == ride.id &&
-        ref.read(rideControllerProvider).rideId != ride.id) {
-      // Reprise réglée, écran de la course pas encore pris en charge : le contrôleur de la
-      // course ignorerait ce message (course non posée). Il est fusionné par `revision` dans
-      // l'état initial, qui est transmis à l'écran à son ouverture ; même sans rien d'autre
-      // (relecture REST en échec), une annulation ou un statut final reçu ici n'est pas perdu.
-      final int? known = held.revision;
+    final DriverRide? held = _resumedRide?.id == ride.id ? _resumedRide : null;
+    // Course acceptée ou attribuée, écran pas encore ouvert : même fenêtre qu'après une reprise.
+    final bool openingHere = state.phase == OfferPhase.accepted && state.rideId == ride.id;
+    if ((held != null || openingHere) && ref.read(rideControllerProvider).rideId != ride.id) {
+      // Reprise réglée, course acceptée ou attribuée, écran de la course pas encore pris en
+      // charge : le contrôleur de la course ignorerait ce message (course non posée). Il est
+      // fusionné par `revision` dans l'état initial, qui est transmis à l'écran à son
+      // ouverture ; même sans rien d'autre (relecture REST en échec), une annulation ou un
+      // statut final reçu ici n'est pas perdu. Un message plus ancien que lui est ignoré.
+      final int? known = held?.revision;
       final int? incoming = ride.revision;
-      if (incoming == null || known == null || incoming > known) {
+      if (held == null || incoming == null || known == null || incoming > known) {
         _resumedRide = ride;
         // Un écran déjà construit sur l'ancien état initial est reconstruit avec le nouveau.
         state = state.copyWith();
