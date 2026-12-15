@@ -65,7 +65,7 @@ code { word-break: break-all; font-size: 0.8rem; }
 
 <div class="note">
 <p><strong>Avant d'installer.</strong> Ces applications sont des versions de test, branchées sur la recette, avec des données fictives seulement. Ne les installez pas sur un téléphone qui recevra la version de production.</p>
-<p>Si une version est déjà installée, désinstallez-la d'abord : chaque version de test est signée avec une clé différente. Android demandera d'autoriser l'installation depuis ce navigateur.</p>
+<p>Si Android refuse d'installer par-dessus une version déjà installée (signature différente), désinstallez-la d'abord : ses données locales sont effacées. L'app passager change de clé à chaque version. L'app chauffeur ne change de clé qu'une fois, au passage à la clé stable de recette ; tant que cette clé n'est pas en service, elle change à chaque version. Android demandera d'autoriser l'installation depuis ce navigateur.</p>
 <p>Installez uniquement depuis cette page, jamais depuis un fichier recopié ou transmis par un tiers.</p>
 <p>Ne saisissez aucune donnée réelle dans ces applications, hormis votre numéro de téléphone s'il figure sur la liste fermée des testeurs.</p>
 <p>Une fois l'installation terminée, retirez l'autorisation d'installer des applications de sources inconnues donnée à votre navigateur.</p>
