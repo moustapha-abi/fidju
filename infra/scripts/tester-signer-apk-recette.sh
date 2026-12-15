@@ -5,7 +5,10 @@
 # Outils requis : keytool (JDK), apksigner, zipalign, aapt (version 1, qui sait assembler un APK
 # minimal) et un android.jar. Sur Ubuntu : paquets apksigner, aapt, zipalign, libandroid-23-java
 # (android.jar dans /usr/lib/android-sdk/platforms/android-23/). Remplacements possibles :
-# FIDJU_TEST_ANDROID_JAR, FIDJU_APKSIGNER, FIDJU_ZIPALIGN, FIDJU_AAPT.
+# FIDJU_TEST_ANDROID_JAR, FIDJU_TEST_APKSIGNER, FIDJU_TEST_ZIPALIGN, FIDJU_TEST_AAPT.
+#
+# Deux modes pour le script essayé : par défaut les outils du PATH ; avec FIDJU_BUILD_TOOLS_VERSION (ou
+# FIDJU_BUILD_TOOLS_DIR) posé, les build-tools du SDK Android, dont aapt2, comme en vraie signature.
 set -euo pipefail
 
 ici="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,14 +16,24 @@ script="$ici/signer-apk-recette.sh"
 essai="$(mktemp -d)"
 trap 'rm -rf "$essai"' EXIT
 
-export FIDJU_APKSIGNER="${FIDJU_APKSIGNER:-$(command -v apksigner || true)}"
-export FIDJU_ZIPALIGN="${FIDJU_ZIPALIGN:-$(command -v zipalign || true)}"
-export FIDJU_AAPT="${FIDJU_AAPT:-$(command -v aapt || true)}"
+# Outils de l'essai lui-même (fabriquer de faux APK, lire leurs signatures) : toujours ceux du PATH.
+T_APKSIGNER="${FIDJU_TEST_APKSIGNER:-$(command -v apksigner || true)}"
+T_ZIPALIGN="${FIDJU_TEST_ZIPALIGN:-$(command -v zipalign || true)}"
+T_AAPT="${FIDJU_TEST_AAPT:-$(command -v aapt || true)}"
 jar="${FIDJU_TEST_ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}"
-for o in "$FIDJU_APKSIGNER" "$FIDJU_ZIPALIGN" "$FIDJU_AAPT" "$jar" "$(command -v keytool || true)"; do
+for o in "$T_APKSIGNER" "$T_ZIPALIGN" "$T_AAPT" "$jar" "$(command -v keytool || true)"; do
   if [ -z "$o" ] || [ ! -e "$o" ]; then echo "Outil manquant pour l'essai (voir l'en-tête du script)." >&2; exit 2; fi
 done
-[ "$(basename "$FIDJU_AAPT")" != aapt2 ] || { echo "aapt (version 1) requis pour fabriquer les APK d'essai." >&2; exit 2; }
+[ "$(basename "$T_AAPT")" != aapt2 ] || { echo "aapt (version 1) requis pour fabriquer les APK d'essai." >&2; exit 2; }
+# Outils du script essayé : ceux du SDK si FIDJU_BUILD_TOOLS_VERSION ou FIDJU_BUILD_TOOLS_DIR est posé
+# (comme dans apk-recette.yml : apksigner, zipalign et aapt2 des build-tools), sinon ceux du PATH.
+if [ -n "${FIDJU_BUILD_TOOLS_VERSION:-}" ] || [ -n "${FIDJU_BUILD_TOOLS_DIR:-}" ]; then
+  unset FIDJU_APKSIGNER FIDJU_ZIPALIGN FIDJU_AAPT
+  echo "Mode outils du SDK : build-tools ${FIDJU_BUILD_TOOLS_DIR:-$FIDJU_BUILD_TOOLS_VERSION}."
+else
+  export FIDJU_APKSIGNER="$T_APKSIGNER" FIDJU_ZIPALIGN="$T_ZIPALIGN" FIDJU_AAPT="$T_AAPT"
+  echo "Mode outils du PATH (apksigner, zipalign, aapt)."
+fi
 
 mdp="Essai-$(openssl rand -hex 8)"      # mot de passe jetable, cherché ensuite dans toutes les sorties
 export FIDJU_SIGNATURE_KEYSTORE_PASSWORD="$mdp"
@@ -36,7 +49,7 @@ cle "$essai/debug.p12" "$mdp"
 b64_recette="$(base64 -w0 "$essai/recette.p12")"
 b64_autre="$(base64 -w0 "$essai/autre.p12")"
 empreinte() { # empreinte d'un APK signé, lue par apksigner
-  "$FIDJU_APKSIGNER" verify --print-certs "$1" 2>/dev/null | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
+  "$T_APKSIGNER" verify --print-certs "$1" 2>/dev/null | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
 }
 cert_de() { # empreinte du certificat d'un magasin
   keytool -list -keystore "$1" -storepass "$mdp" 2>/dev/null | sed -n 's/^Certificate fingerprint (SHA-256): //p' | tr -d ':' | tr 'A-F' 'a-f'
@@ -56,8 +69,8 @@ faux_apk() { # faux_apk <sortie> <paquet> <contenu> : APK signé par la clé de 
 <application android:label="essai" android:debuggable="true"/>
 </manifest>
 XML
-  "$FIDJU_AAPT" package -f -M "$d/AndroidManifest.xml" -A "$d/assets" -I "$jar" -F "$d/brut.apk" >/dev/null
-  "$FIDJU_APKSIGNER" sign --ks "$essai/debug.p12" --ks-pass "env:FIDJU_SIGNATURE_KEYSTORE_PASSWORD" \
+  "$T_AAPT" package -f -M "$d/AndroidManifest.xml" -A "$d/assets" -I "$jar" -F "$d/brut.apk" >/dev/null
+  "$T_APKSIGNER" sign --ks "$essai/debug.p12" --ks-pass "env:FIDJU_SIGNATURE_KEYSTORE_PASSWORD" \
     --ks-key-alias fidju-recette --key-pass "env:FIDJU_SIGNATURE_KEYSTORE_PASSWORD" --out "$sortie" "$d/brut.apk" >/dev/null 2>&1
 }
 faux_apk "$essai/chauffeur-v1.apk" sn.fidju.chauffeur "version 1"
@@ -103,7 +116,7 @@ sans_reste() { # le dossier de travail ne garde ni magasin ni intermédiaire
 doit_reussir "signature réussie" signer_avec "$b64_recette" "$attendue" "$essai/chauffeur-v1.apk" "$essai/sortie.apk"
 [ "$(empreinte "$essai/sortie.apk")" = "$attendue" ] || { echo "ÉCHEC : l'APK signé n'a pas le certificat attendu." >&2; exit 1; }
 [ "$(empreinte "$essai/chauffeur-v1.apk")" != "$attendue" ] || { echo "ÉCHEC : l'entrée avait déjà la clé de recette." >&2; exit 1; }
-"$FIDJU_ZIPALIGN" -c 4 "$essai/sortie.apk" || { echo "ÉCHEC : APK signé non aligné." >&2; exit 1; }
+"$T_ZIPALIGN" -c 4 "$essai/sortie.apk" || { echo "ÉCHEC : APK signé non aligné." >&2; exit 1; }
 sans_reste
 echo "ok : certificat attendu, APK aligné, aucun reste dans le dossier de travail"
 
@@ -137,9 +150,9 @@ doit_echouer "alias inconnu refusé" "signature refusée" \
 doit_echouer "APK d'un autre paquet refusé" "n'est pas le paquet sn.fidju.chauffeur" \
   signer_avec "$b64_recette" "$attendue" "$essai/passager.apk" "$essai/sortie.apk"
 doit_echouer "outils non choisis refusés" "FIDJU_BUILD_TOOLS_DIR non défini" \
-  signer_avec "$b64_recette" "$attendue" "$essai/chauffeur-v1.apk" "$essai/sortie.apk" FIDJU_APKSIGNER= FIDJU_ZIPALIGN= FIDJU_AAPT=
+  signer_avec "$b64_recette" "$attendue" "$essai/chauffeur-v1.apk" "$essai/sortie.apk" FIDJU_APKSIGNER= FIDJU_ZIPALIGN= FIDJU_AAPT= FIDJU_BUILD_TOOLS_VERSION= FIDJU_BUILD_TOOLS_DIR=
 doit_echouer "version de build-tools absente du SDK refusée" "build-tools 0.0.0 absent" \
-  signer_avec "$b64_recette" "$attendue" "$essai/chauffeur-v1.apk" "$essai/sortie.apk" FIDJU_BUILD_TOOLS_VERSION=0.0.0 ANDROID_HOME="$essai"
+  signer_avec "$b64_recette" "$attendue" "$essai/chauffeur-v1.apk" "$essai/sortie.apk" FIDJU_BUILD_TOOLS_DIR= FIDJU_BUILD_TOOLS_VERSION=0.0.0 ANDROID_HOME="$essai"
 echo "ok : l'APK signé n'a jamais été écrit après un échec"
 
 # Deux versions signées avec la même clé : même certificat, contenus différents.
@@ -162,7 +175,7 @@ doit_echouer "contrôle : APK altéré refusé" "signature de l'APK invalide\|pa
 # apksigner 31 ne lit pas « env: » après --next-signer ; v3 désactivé, qui exige une lignée de clés.
 keytool -genkeypair -keystore "$essai/second.p12" -storetype PKCS12 -alias second -keyalg RSA -keysize 2048 \
   -validity 30 -dname "CN=FIDJU essai second" -storepass "$mdp" -keypass "$mdp" >/dev/null 2>&1
-"$FIDJU_APKSIGNER" sign --ks "$essai/recette.p12" --ks-pass "pass:$mdp" --ks-key-alias fidju-recette --key-pass "pass:$mdp" \
+"$T_APKSIGNER" sign --ks "$essai/recette.p12" --ks-pass "pass:$mdp" --ks-key-alias fidju-recette --key-pass "pass:$mdp" \
   --next-signer --ks "$essai/second.p12" --ks-pass "pass:$mdp" --ks-key-alias second --key-pass "pass:$mdp" \
   --v3-signing-enabled false --out "$essai/deux.apk" "$essai/chauffeur-v1.apk" >/dev/null 2>&1
 doit_echouer "contrôle : deux signataires refusés" "un seul signataire\|signature de l'APK invalide" verifier "$attendue" "$essai/deux.apk"

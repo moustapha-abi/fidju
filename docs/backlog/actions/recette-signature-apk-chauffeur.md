@@ -21,7 +21,7 @@ Cette fiche ne contient ni mot de passe, ni clé, ni donnée personnelle. **Aucu
 - [ ] 5. Clé encodée en base64 dans le presse-papiers
 - [ ] 6. Deux secrets saisis dans l'environnement `recette-signature`
 - [ ] 7. Variable de dépôt `SIGNATURE_RECETTE_CERT_SHA256` saisie **en dernier**
-- [ ] 8. Première publication signée vérifiée dans le résumé du workflow « APK recette »
+- [ ] 8. Première publication signée (prochaine fusion touchant `mobile/`, pas une relance) vérifiée dans le résumé du workflow et sur la page
 - [ ] 9. Téléphones de test : app chauffeur désinstallée une dernière fois, puis réinstallée depuis la page
 
 ## Pourquoi cet ordre
@@ -113,11 +113,14 @@ Settings, colonne de gauche **Secrets and variables**, **Actions**, onglet **Var
 
 C'est une variable **de dépôt**, pas de l'environnement : elle doit être visible avant l'ouverture de l'environnement pour servir d'interrupteur. Elle est publique (une empreinte, pas un secret). Dès qu'elle existe, la signature est en service.
 
-## 8. Lancer la première publication signée et la vérifier
+## 8. Obtenir la première publication signée et la vérifier
 
-1. Onglet **Actions**, workflow **Mobile**, la dernière exécution sur `main`, **Re-run all jobs**. À la fin, « APK recette » se lance seul.
+**Ne comptez pas sur une relance.** Le bouton **Re-run all jobs** de « Mobile » garde le même numéro d'exécution et le même commit, donc le même identifiant de version. Si cette version est déjà en ligne, le serveur garde l'ancien APK (clé de débogage) et répond quand même « en ligne » : le workflow paraîtrait réussi sans rien avoir changé. La première version signée est celle de **la prochaine fusion sur `main` qui touche `mobile/`** (nouveau numéro d'exécution). Demander à l'agent `product-owner` de prévoir cette fusion, ou attendre la suivante. Même règle après un changement de clé (clé perdue ou compromise).
+
+1. Après cette fusion, onglet **Actions** : le workflow **Mobile** se termine, puis « APK recette » se lance seul.
 2. Ouvrir l'exécution de « APK recette » : deux jobs, **Signer l'APK chauffeur (clé de recette)** puis **Publier les APK sur /apk/**. Le résumé de l'exécution dit « APK chauffeur signé avec la clé stable de recette » et donne l'empreinte du certificat, qui doit être celle de l'étape 4.
-3. Si le job de signature échoue, rien n'est publié (la page garde la version précédente). Le message dit pourquoi :
+3. Ouvrir la page `https://recette.fidju.sn/apk/` (compte `testeur`) : le **commit** et l'**empreinte SHA-256 du fichier chauffeur** affichés doivent être ceux du résumé de l'exécution (bloc `SHA256SUMS`). Si la page montre un autre commit ou une autre empreinte, la version signée n'est pas en ligne : ne pas conclure que la signature est en service.
+4. Si le job de signature échoue, rien n'est publié (la page garde la version précédente). Le message dit pourquoi :
 
    | Message | Cause |
    | --- | --- |
@@ -148,14 +151,14 @@ Ensuite, chaque nouvelle version se pose par-dessus la précédente, **sans dés
 
 ## Si la clé est perdue (fichier ou mot de passe)
 
-Aucune réparation possible : on ne retrouve pas un mot de passe. Il faut une nouvelle clé : refaire les étapes 2 à 7 (nouvelle empreinte), puis, **sur chaque téléphone de test, une nouvelle désinstallation** (étape 9). Entre la saisie des secrets et celle de la variable, les publications échouent avec « empreinte du certificat … attendue » : c'est le contrôle qui fait son travail ; aucune version incohérente n'est publiée.
+Aucune réparation possible : on ne retrouve pas un mot de passe. Il faut une nouvelle clé : refaire les étapes 2 à 7 (nouvelle empreinte), attendre la prochaine fusion touchant `mobile/` (étape 8 : une relance ne suffit pas), puis, **sur chaque téléphone de test, une nouvelle désinstallation** (étape 9). Entre la saisie des secrets et celle de la variable, les publications échouent avec « empreinte du certificat … attendue » : c'est le contrôle qui fait son travail ; aucune version incohérente n'est publiée.
 
 ## Si la clé est compromise (fuite, fichier égaré, doute)
 
 Une clé de recette qui fuit permet de fabriquer une fausse app chauffeur qui s'installe par-dessus la vraie sur les téléphones de test.
 
 1. Supprimer aussitôt les deux secrets de `recette-signature` (le workflow ne signera plus, la publication s'arrête).
-2. Générer une nouvelle clé (étapes 2 à 7) ; ne jamais réutiliser l'ancienne.
+2. Générer une nouvelle clé (étapes 2 à 7) ; ne jamais réutiliser l'ancienne. La nouvelle clé n'est en ligne qu'à la prochaine fusion touchant `mobile/` (étape 8).
 3. Prévenir les testeurs : désinstaller l'app chauffeur, la réinstaller depuis la page.
 4. Détruire l'ancien fichier et ses copies, retirer l'ancien mot de passe du gestionnaire.
 5. Écrire l'incident dans l'issue #641 (sans la clé ni le mot de passe) et prévenir l'agent `conformite`.

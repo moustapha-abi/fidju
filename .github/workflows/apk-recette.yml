@@ -187,6 +187,7 @@ jobs:
           FIDJU_SIGNATURE_CERT_SHA256: ${{ vars.SIGNATURE_RECETTE_CERT_SHA256 }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           NUMERO: ${{ github.event.workflow_run.run_number }}
+          TENTATIVE: ${{ github.event.workflow_run.run_attempt }}
           DEBUT: ${{ github.event.workflow_run.run_started_at }}
           APK_BASIC_AUTH_HASH: ${{ secrets.APK_BASIC_AUTH_HASH }}
           GH_TOKEN: ${{ github.token }}
@@ -194,6 +195,7 @@ jobs:
           set -euo pipefail
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Commit illisible." >&2; exit 1; }
           [[ "$NUMERO" =~ ^[0-9]{1,9}$ ]] || { echo "Numéro d'exécution illisible." >&2; exit 1; }
+          [[ "$TENTATIVE" =~ ^[0-9]{1,4}$ ]] || { echo "Numéro de tentative illisible." >&2; exit 1; }
           # Le commit compilé est bien sur main : « identical » ou « behind » (ancêtre de main).
           etat="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${HEAD_SHA}" --jq .status)"
           case "$etat" in identical | behind) ;; *) echo "Le commit $HEAD_SHA n'est pas sur main (état : $etat)." >&2; exit 1 ;; esac
@@ -234,6 +236,13 @@ jobs:
             [ -z "$FIDJU_SIGNATURE_CERT_SHA256" ] || { echo "La variable SIGNATURE_RECETTE_CERT_SHA256 est renseignée mais la signature n'a pas tourné : rien n'est publié." >&2; exit 1; }
             echo "::warning title=APK chauffeur en clé de débogage::Signature stable non en service (variable SIGNATURE_RECETTE_CERT_SHA256 absente) : la clé change à chaque version, désinstaller l'app avant chaque mise à jour."
             avis="ATTENTION : APK chauffeur en clé de débogage, clé différente à chaque version (désinstallation avant chaque mise à jour). Clé stable non en service : docs/backlog/actions/recette-signature-apk-chauffeur.md."
+          fi
+          # Relance d'une exécution (« Re-run ») : même numéro et même commit, donc même identifiant de
+          # version. Si cette version est déjà en ligne, le serveur garde les fichiers précédents
+          # (« même version redéposée : rien à changer ») et répond quand même « en ligne ».
+          if [ "$TENTATIVE" -gt 1 ]; then
+            echo "::warning title=Relance de la publication::Tentative ${TENTATIVE} : si cette version (${NUMERO}-${HEAD_SHA:0:12}) était déjà en ligne, le serveur a gardé les fichiers précédents. Comparer les empreintes de la page /apk/ avec celles de ce résumé."
+            avis="$avis"$'\n\n'"ATTENTION, tentative ${TENTATIVE} (relance) : si cette version était déjà en ligne, le serveur a gardé les fichiers précédents, même signature comprise. Comparer le commit et les empreintes de la page /apk/ avec ce résumé."
           fi
           infra/recette/apk/generer-index.sh apk "$HEAD_SHA" "$DEBUT" "$NUMERO"
           printf '%s' "$APK_BASIC_AUTH_HASH" > apk/acces.hash
