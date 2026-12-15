@@ -220,6 +220,8 @@ class StaffUserApiIntegrationTests {
         // Keycloak : compte créé avec le rôle de royaume demandé.
         assertThat(keycloak.exists(id)).isTrue();
         assertThat(keycloak.rolesOf(id)).containsExactly(Role.DRIVER);
+        // Aucun rôle technique pour le personnel (ADR 0086 : offline_access pour les seuls passagers).
+        assertThat(keycloak.technicalRolesOf(id)).isEmpty();
 
         // Table locale : identifiant Keycloak, auteur, horodatages UTC.
         Map<String, Object> row = jdbc.queryForMap(
@@ -269,6 +271,7 @@ class StaffUserApiIntegrationTests {
                 .getContentAsString();
         UUID id = UUID.fromString(JsonPath.read(body, "$.id"));
         assertThat(keycloak.rolesOf(id)).containsExactlyInAnyOrder(Role.OPERATOR, Role.SUPPORT);
+        assertThat(keycloak.technicalRolesOf(id)).isEmpty();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.user_driver_profiles", Integer.class)).isZero();
         assertThat(directory.findById(id).orElseThrow().employeeNumber()).isNull();
 
