@@ -172,14 +172,14 @@ Avec votre compte nominatif, par la console (tunnel ouvert ; rien à lancer par 
 
 1. **Back-office** : **Révoquer** la fiche, puis **Révoquer définitivement** (définitif ; le cœur refuse alors les connexions de cette tablette).
 2. **Désactiver le client**, équivalent de l'action `desactiver` : royaume **fidju**, **Clients**, le client exact `fidju-tablette-<UUID>`, **Enabled** sur **Off**, **Save** ; rouvrir la fiche du client pour constater **Enabled : Off**. Les jetons d'accès déjà émis vivent jusqu'à 5 minutes (`accessTokenLifespan` 300 dans le fichier du royaume de recette ; valeur effective sur le serveur non vérifiée).
-3. **Compte fictif** : **Users**, le compte, onglet **Sessions**, fermer ses sessions ; puis **Delete**, ou **Enabled** sur **Off** si un autre essai est prévu.
-4. **Contre-épreuve** : sur le téléphone, une nouvelle connexion avec le compte fictif doit être refusée.
+3. **Contre-épreuve**, compte fictif encore actif : sur le téléphone, rouvrir la connexion. Keycloak doit afficher une erreur **sans proposer la page de connexion**. Si la page de connexion s'affiche, le client n'est pas désactivé : refaire le point 2.
+4. **Compte fictif** : **Users**, le compte, onglet **Sessions**, fermer ses sessions ; puis **Delete**, ou **Enabled** sur **Off** si un autre essai est prévu.
 5. Se déconnecter de la console, puis fermer le tunnel : `exit` dans sa fenêtre.
 6. **Téléphone** : désinstaller l'app (efface la clé et l'identifiant ; comportement d'Android non vérifié ici). Supprimer `~/fidju-enrolement/cle.pem`.
 
 ## Si ça échoue
 
-Si vous abandonnez après l'étape 8 : supprimer `fidju-reprise` (étape 10), `unset SECRET_KC`, effacer l'entrée du gestionnaire.
+Si vous abandonnez après l'étape 8 : supprimer `fidju-reprise` (étape 10), `unset SECRET_KC`, effacer l'entrée du gestionnaire. Puis faire l'étape 12 : désactiver le client s'il a été créé, révoquer la fiche, fermer le compte fictif.
 
 | Ce que vous voyez | Cause probable | Que faire |
 | --- | --- | --- |
@@ -192,7 +192,7 @@ Si vous abandonnez après l'étape 8 : supprimer `fidju-reprise` (étape 10), `u
 | `[ÉCHEC]` à `controler` ou à la fin de `creer`, y compris sur un autre client `fidju-tablette-*` | Réglage en écart | Pas d'essai. Noter la ligne dans l'issue, prévenir `devops`, ne rien corriger à la main. Supprimer le compte temporaire |
 | Connexion refusée sur le téléphone | Client non créé, clé différente (échec de l'échange du code), compte fictif absent ou faux, réseau | `controler` de nouveau (compte temporaire à recréer, étape 8). L'app peut ne pas distinguer ces cas (non vérifié) |
 | L'app annonce que la clé est remplacée | Le Keystore a recréé une clé ; le client Keycloak a l'ancienne | Même identifiant **seulement** si le téléphone est resté en votre main et que la cause est comprise : refaire **les étapes 5 à 10 en entier, empreinte comprise** (donc recréer le compte temporaire). Sinon : désactiver le client, révoquer la fiche, nouvelle fiche |
-| Téléphone perdu ou volé | Risque d'usage de sa clé | **Révoquer** la fiche au back-office aussitôt, puis, par la console avec votre compte nominatif, désactiver le client et le compte fictif (étape 12, points 2 et 3), **sans repasser par l'étape 8**. Supprimer `fidju-reprise` s'il existe |
+| Téléphone perdu ou volé | Risque d'usage de sa clé | **Révoquer** la fiche au back-office aussitôt, puis, par la console avec votre compte nominatif, désactiver le client et le compte fictif (étape 12, points 2 et 4), **sans repasser par l'étape 8**. Supprimer `fidju-reprise` s'il existe |
 
 Ne collez dans l'issue ni le secret, ni l'historique du Terminal, ni une capture qui les montre.
 
