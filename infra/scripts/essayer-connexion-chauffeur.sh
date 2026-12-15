@@ -249,7 +249,8 @@ elif grep -q "$client à connexion directe" <<<"$sortie_tous"; then
 else
   ko "contrôle de tous les clients : refus sans nommer le client ($sortie_tous)"
 fi
-"$racine/infra/scripts/enroler-tablette.sh" creer "$id_tablette" --cle-publique "$dossier/cle-pub.pem" "$admin" "$client_service" <"$dossier/secret" >/dev/null 2>&1 &&
+# Réenrôlement par l'identifiant PRÉFIXÉ, tel que le copie le back-office (ADR 0087) : même client que l'UUID seul.
+"$racine/infra/scripts/enroler-tablette.sh" creer "$client" --cle-publique "$dossier/cle-pub.pem" "$admin" "$client_service" <"$dossier/secret" >/dev/null 2>&1 &&
   ok "contrôle : le réenrôlement remet les réglages voulus" || ko "contrôle : le réenrôlement ne remet pas les réglages"
 api GET "fidju/clients/$id_client/client-secret" | jq -j '.value // empty' >"$dossier/secret-client"
 
@@ -544,8 +545,9 @@ fi
 
 # --- 7. Désactivation (révocation) -----------------------------------------------------------------
 printf 'Désactivation du client (révocation d'"'"'une tablette volée)\n'
-if "$racine/infra/scripts/enroler-tablette.sh" desactiver "$id_tablette" "$admin" "$client_service" <"$dossier/secret" >/dev/null 2>&1; then
-  ok "désactivation par infra/scripts/enroler-tablette.sh"
+# Forme préfixée (copiée du back-office) : c'est bien le client enrôlé qui doit être désactivé (contrôlé plus bas).
+if "$racine/infra/scripts/enroler-tablette.sh" desactiver "$client" "$admin" "$client_service" <"$dossier/secret" >/dev/null 2>&1; then
+  ok "désactivation par infra/scripts/enroler-tablette.sh, identifiant fidju-tablette-<id>"
 else
   ko "désactivation : échec"
 fi
