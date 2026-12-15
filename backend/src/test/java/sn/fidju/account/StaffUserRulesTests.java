@@ -92,7 +92,7 @@ class StaffUserRulesTests {
                 new KeycloakAdmin.NewKeycloakUser("+221770000202", "Awa", "Diatta", "Awa@Fidju.test");
         UUID id = UUID.randomUUID();
         KeycloakAdmin.ExistingKeycloakUser created = new KeycloakAdmin.ExistingKeycloakUser(
-                id, requestedAt.plusMillis(40), "Awa", "Diatta", "awa@fidju.test", Set.of());
+                id, requestedAt.plusMillis(40), "Awa", "Diatta", "awa@fidju.test", Set.of(), true);
 
         assertThat(StaffUserRules.isLostCreation(created, sent, requestedAt, false)).isTrue();
         // Horloge de Keycloak un peu en retard : toléré jusqu'à une minute.
@@ -116,13 +116,13 @@ class StaffUserRulesTests {
         assertThat(StaffUserRules.isLostCreation(withCreatedAt(created, null), sent, requestedAt, false)).isFalse();
         assertThat(StaffUserRules.isLostCreation(
                         new KeycloakAdmin.ExistingKeycloakUser(
-                                id, requestedAt, "Awa", "Sagna", "awa@fidju.test", Set.of()),
+                                id, requestedAt, "Awa", "Sagna", "awa@fidju.test", Set.of(), true),
                         sent,
                         requestedAt,
                         false))
                 .isFalse();
         assertThat(StaffUserRules.isLostCreation(
-                        new KeycloakAdmin.ExistingKeycloakUser(id, requestedAt, "Awa", "Diatta", null, Set.of()),
+                        new KeycloakAdmin.ExistingKeycloakUser(id, requestedAt, "Awa", "Diatta", null, Set.of(), true),
                         sent,
                         requestedAt,
                         false))
@@ -132,12 +132,12 @@ class StaffUserRulesTests {
     private static KeycloakAdmin.ExistingKeycloakUser withCreatedAt(
             KeycloakAdmin.ExistingKeycloakUser user, Instant createdAt) {
         return new KeycloakAdmin.ExistingKeycloakUser(
-                user.id(), createdAt, user.firstName(), user.lastName(), user.email(), user.realmRoles());
+                user.id(), createdAt, user.firstName(), user.lastName(), user.email(), user.realmRoles(), user.enabled());
     }
 
     private static KeycloakAdmin.ExistingKeycloakUser withRoles(KeycloakAdmin.ExistingKeycloakUser user, Set<Role> roles) {
         return new KeycloakAdmin.ExistingKeycloakUser(
-                user.id(), user.createdAt(), user.firstName(), user.lastName(), user.email(), roles);
+                user.id(), user.createdAt(), user.firstName(), user.lastName(), user.email(), roles, user.enabled());
     }
 
     @Test
