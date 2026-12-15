@@ -106,14 +106,15 @@ class PassengerTicketSignerTests {
     void theKidIsTheRfc7638ThumbprintOfThePublicKey() throws Exception {
         String kid = decode(signer.sign(ACCOUNT, NOW).split("\\.")[0]).get("kid").textValue();
 
-        // Calcul indépendant : JWK minimal, membres dans l'ordre alphabétique, coordonnées sur 32 octets.
-        ECPublicKey key = (ECPublicKey) pair.getPublic();
+        assertThat(kid).isEqualTo(expectedKid((ECPublicKey) pair.getPublic())).hasSize(43);
+    }
+
+    /** Calcul indépendant du code testé : JWK minimal, membres dans l'ordre alphabétique, coordonnées sur 32 octets. */
+    private static String expectedKid(ECPublicKey key) throws Exception {
         Base64.Encoder b64 = Base64.getUrlEncoder().withoutPadding();
         String jwk = "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"" + b64.encodeToString(fixed32(key.getW().getAffineX()))
                 + "\",\"y\":\"" + b64.encodeToString(fixed32(key.getW().getAffineY())) + "\"}";
-        String expected = b64.encodeToString(MessageDigest.getInstance("SHA-256").digest(jwk.getBytes(StandardCharsets.UTF_8)));
-
-        assertThat(kid).isEqualTo(expected).hasSize(43);
+        return b64.encodeToString(MessageDigest.getInstance("SHA-256").digest(jwk.getBytes(StandardCharsets.UTF_8)));
     }
 
     @Test
@@ -134,7 +135,7 @@ class PassengerTicketSignerTests {
         String[] parts = s.sign(ACCOUNT, NOW).split("\\.");
 
         assertThat(decode(parts[0]).get("kid").textValue())
-                .isEqualTo(PassengerTicketSigner.thumbprint((ECPublicKey) shortCoordinate.getPublic()));
+                .isEqualTo(expectedKid((ECPublicKey) shortCoordinate.getPublic()));
         Signature verifier = Signature.getInstance("SHA256withECDSAinP1363Format");
         verifier.initVerify(shortCoordinate.getPublic());
         verifier.update((parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII));

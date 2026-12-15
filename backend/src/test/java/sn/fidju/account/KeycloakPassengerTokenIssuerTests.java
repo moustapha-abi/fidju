@@ -86,7 +86,7 @@ class KeycloakPassengerTokenIssuerTests {
     private final ListAppender<ILoggingEvent> logbackEvents = new ListAppender<>();
     private ch.qos.logback.classic.Logger rootLogger;
     private Level rootLevel;
-    private Level julLevel;
+    private java.util.logging.Level julLevel;
 
     @BeforeEach
     void captureAllLogs() {

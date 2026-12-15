@@ -665,7 +665,7 @@ Générer une paire (clé privée au cœur seul, publique dans `public_keys` de 
 
 **Dérivation de la clé publique** : le `kid` est calculé à partir de la clé publique, que Java ne tire pas d'une clé privée PKCS#8. `PassengerTicketSigner` la retrouve sans calcul de courbe maison : l'accord ECDH du JDK entre la clé privée et le point générateur donne l'abscisse de d·G, l'ordonnée est la racine carrée sur la courbe retenue par une signature d'essai. Contrôlé sur 200 clés générées par Java et sur une clé OpenSSL.
 
-**Propriétés JVM à ne jamais poser** : `sun.net.http.retryPost=true` (et tout réglage qui réactive le rejeu de `HttpURLConnection`) et `jdk.httpclient.enableAllMethodRetry` : elles rendraient possible le renvoi d'un ticket à usage unique.
+**Propriété JVM à ne jamais poser** : `jdk.httpclient.enableAllMethodRetry`, qui rendrait possible le renvoi d'un ticket à usage unique.
 
 **Ouvert** : **la route `verifyOtp` ne s'ouvre pas, et la clé n'est posée dans aucun environnement déployé, avant la partie 3 de #671 (nom d'utilisateur opaque, rôle `offline_access`) et la partie 2 de #669 (royaume, flux, clés publiques).** Raison : le nom d'utilisateur Keycloak est encore le numéro, et Keycloak l'écrit dans son journal quand un compte sans le rôle `offline_access` demande cette portée. Autres points non décidés par une source : la valeur de `issuer` et d'`audience` (aucune ADR ni aucun fichier ne les fixe : à convenir avec `devops`, issue #669 partie 2, et à reporter des deux côtés) ; la façon de se connecter en développement et en recette avec le faux fournisseur SMS ; `scope=offline_access` seul (sans `openid`) est la valeur jouée par l'essai de l'extension.
 
