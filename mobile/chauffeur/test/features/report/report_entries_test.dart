@@ -20,8 +20,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../offer/offer_fakes.dart' as offer_fakes show demoNow, offerJson;
-import '../payment/cash_fakes.dart' show FakeCashGateway, completedRide, pumpCash;
-import '../payment/wave_qr_fakes.dart' show FakeWaveQrGateway, pumpWaveQr, waveQrContainer;
+import '../payment/cash_fakes.dart' show FakeCashGateway, pumpCash;
+import '../payment/wave_qr_fakes.dart' show FakeWaveQrGateway, pumpWaveQr;
 import '../ride/ride_captures_test.dart' show loadFonts;
 import '../ride/ride_fakes.dart' show demoDeadline, pumpRide, waveCompleted, wavePaid;
 import '../service/service_fakes.dart' as svc show FakeShiftGateway, demoShift, pumpService;

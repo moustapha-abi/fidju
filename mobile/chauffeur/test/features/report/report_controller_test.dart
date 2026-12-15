@@ -107,7 +107,7 @@ void main() {
 
       expect(state().length, 2000);
       expect(state().text.length, 4000, reason: 'unités UTF-16');
-      controller().setText('${emojis}😀');
+      controller().setText('$emojis😀');
       expect(state().length, 2000);
       await controller().send();
       expect(gateway.calls.single.description, emojis);
