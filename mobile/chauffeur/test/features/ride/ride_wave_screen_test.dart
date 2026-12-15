@@ -281,9 +281,11 @@ void main() {
       expect(find.text(fr.rideStatusPaid), findsOneWidget);
       expect(find.text(fr.cashPaidTitle), findsOneWidget);
       expect(find.text(fr.offerAmountValue(formatXof(500))), findsOneWidget);
-      // Aucune course à encaisser : le seul geste est le retour à Disponible.
+      // Aucune course à encaisser : le retour à Disponible, puis la porte secondaire
+      // « Signaler le passager » (L1-SAF-02), rien d'autre.
       expect(button(fr.rideCollectCash), findsNothing);
-      expect(find.byType(RideButton), findsOneWidget);
+      expect(find.byType(RideButton), findsNWidgets(2));
+      expect(button(fr.reportEntry), findsOneWidget);
       expectVisible(tester, button(fr.cashAvailable));
 
       await tester.tap(button(fr.cashAvailable));
