@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.23.0
+  version: 3.24.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -259,13 +259,22 @@ tags:
          (ADR 0076, décision 1 ; description de `requestOtp`). Le code ne figure jamais dans les
          journaux ni dans une réponse.
       2. L'app envoie le code à `POST /api/v1/auth/otp/verifications`. Si le code est correct, le cœur
-         crée l'utilisateur dans Keycloak s'il n'existe pas (rôle `PASSENGER`), puis obtient de
-         Keycloak, en tant que client confidentiel, les jetons de cet utilisateur et les renvoie à l'app.
-         Les jetons sont émis et signés par Keycloak, jamais par le cœur. Le mécanisme Keycloak exact
-         (échange de jeton ou authentificateur dédié) est fixé par ADR (question ouverte).
+         crée l'utilisateur dans Keycloak s'il n'existe pas (rôle `PASSENGER`), puis échange auprès de
+         Keycloak un ticket signé, de courte durée et à usage unique, contre les jetons du client
+         public de l'app passager (`fidju-passenger-app`), et les renvoie à l'app (ADR 0077,
+         ADR 0086). Les jetons sont émis et signés par Keycloak, jamais par le cœur. Le ticket ne
+         sort pas du serveur : il ne figure dans aucune réponse et l'app n'en voit rien.
       3. Le renouvellement se fait directement auprès du point de jeton Keycloak
          (`grant_type=refresh_token`) avec le client public de l'app passager ; la déconnexion
          par le point de fin de session Keycloak. Le cœur n'expose pas ces routes.
+      4. **Durée de session** (ADR 0086, décision 1) : 30 jours d'inactivité, 90 jours au plus
+         depuis la saisie du code. Keycloak compte l'inactivité depuis le dernier renouvellement :
+         l'app renouvelle donc ses jetons à chaque ouverture, dès que le réseau le permet, même si
+         le jeton d'accès est encore valable. Un renouvellement ne repousse jamais la limite des
+         90 jours. Chaque jeton de renouvellement ne sert qu'une fois : l'app garde celui de la
+         dernière réponse et abandonne le précédent, que Keycloak refuse désormais. Quand Keycloak
+         refuse le renouvellement (session finie ou révoquée), l'app efface ses jetons et revient à
+         l'écran du numéro ; une panne de réseau ou de Keycloak ne met pas fin à la session.
 
       Le code SMS ne sert qu'aux passagers. Aucun code n'est envoyé à un numéro rattaché à un compte
       chauffeur ou back-office (la réponse de `requestOtp` reste identique, pour ne rien révéler),
@@ -297,7 +306,9 @@ tags:
       - **Rien n'est révélé** (ADR 0010) : les réponses de `requestOtp` et de `verifyOtp`, y compris
         le blocage, ne dépendent que des demandes et des essais faits sur le numéro, jamais de
         l'existence d'un compte ni de son rôle. Un numéro inconnu, de passager, de chauffeur ou de
-        back-office reçoit la même réponse dans le même cas.
+        back-office reçoit la même réponse dans le même cas. Seule exception : après un code
+        **correct**, `verifyOtp` peut refuser le compte (`403`, description de l'opération), sans
+        donner son rôle.
       - **Numéro de chauffeur ou de back-office** : la demande est enregistrée sans envoi de SMS
         (ADR 0010) et se comporte exactement comme une vraie demande : essais erronés comptés,
         expiration, délai avant renvoi, remplacement par une nouvelle demande et blocage. Seul
@@ -762,9 +773,15 @@ paths:
       summary: Vérifier le code et obtenir les jetons Keycloak
       description: |
         Vérifie le code. En cas de succès, crée le compte passager s'il n'existait pas et renvoie les
-        jetons émis par Keycloak. Un compte désactivé reçoit `403 ACCOUNT_DISABLED`. Ne délivre
-        jamais de jeton à un compte qui porte un autre rôle que `PASSENGER` : les chauffeurs se
-        connectent par identifiant et mot de passe (ADR 0010).
+        jetons du client `fidju-passenger-app`, émis par Keycloak. Le cœur ne signe jamais de jeton :
+        il échange auprès de Keycloak un ticket signé à usage unique, qui ne sort pas du serveur
+        (ADR 0077). Ne délivre jamais de jeton à un compte qui porte un autre rôle que `PASSENGER` :
+        les chauffeurs se connectent par identifiant et mot de passe (ADR 0010).
+
+        **Session** (ADR 0086) : 30 jours d'inactivité, 90 jours au plus ; renouvellement et fin de
+        session dans la description du tag `account`, « Flux de connexion du passager », point 4.
+
+        **Refus avant ou pendant la vérification du code** :
 
         - **Code incorrect** : `422 OTP_INVALID` ; l'essai erroné est compté sur le **numéro de
           téléphone** auquel la demande a été émise, pas sur `otpRequestId`.
@@ -776,6 +793,28 @@ paths:
           `Retry-After`, même si le code est correct. Une nouvelle demande de code (`requestOtp`)
           ne lève pas le blocage et ne remet pas les essais à zéro.
         - **Limites** par numéro et par adresse IP : `429 RATE_LIMITED` avec `Retry-After`.
+
+        **Refus après un code correct.** Le code est consommé et aucun jeton n'est rendu. Le compte
+        est contrôlé par le cœur, puis par Keycloak au moment de l'échange ; la réponse est la même
+        quel que soit celui des deux qui refuse :
+
+        - **Compte portant un autre rôle que `PASSENGER`**, seul ou en plus de lui (ADR 0010,
+          ADR 0077) : `403 FORBIDDEN`. Le message ne donne ni le rôle ni la raison. Ce contrôle passe
+          avant celui du compte désactivé : un compte du personnel reçoit la même réponse, actif ou
+          non. L'app affiche un refus sans en supposer la cause.
+        - **Compte passager désactivé** : `403 ACCOUNT_DISABLED`.
+        - **Échec de Keycloak** : `502 IDENTITY_PROVIDER_ERROR` quand Keycloak ne répond pas, échoue
+          (création du compte ou échange), refuse l'échange pour une autre raison que les deux
+          précédentes, ou rend une réponse inutilisable (jeton ou durée de session absents). Aucun
+          essai erroné n'est compté. Un compte déjà créé est conservé et retrouvé à la connexion
+          suivante. L'app ne renvoie pas la même vérification, qui recevrait `422 OTP_EXPIRED` : elle
+          affiche que le service est momentanément indisponible et propose de demander un nouveau
+          code, selon les délais et limites habituels de `requestOtp`.
+
+        **Route fermée.** Tant que la clé de signature du ticket manque sur le serveur (ADR 0086), la
+        route n'est pas servie : `401 UNAUTHENTICATED`, comme toute route non ouverte. Rien n'est
+        vérifié, aucun essai n'est compté et le code n'est pas consommé. C'est un défaut de
+        déploiement, distinct de l'échec de Keycloak : l'app affiche une erreur générale.
 
         **Pas d'en-tête `Idempotency-Key`, choix délibéré.** La réponse de succès contient les
         jetons Keycloak : la mémoriser avec une clé d'idempotence les stockerait au repos sur le
@@ -809,12 +848,16 @@ paths:
                 $ref: '#/components/schemas/TokenResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '502':
+          $ref: '#/components/responses/BadGateway'
   /api/v1/me:
     get:
       tags: [account]
@@ -6125,7 +6168,7 @@ components:
               - field: pickup.point.lat
                 message: doit être compris entre -90 et 90
     Unauthorized:
-      description: Jeton absent, invalide ou expiré (`UNAUTHENTICATED`), ou signature de webhook invalide (`WEBHOOK_SIGNATURE_INVALID`).
+      description: Jeton absent, invalide ou expiré, ou route `verifyOtp` fermée (`UNAUTHENTICATED`), ou signature de webhook invalide (`WEBHOOK_SIGNATURE_INVALID`).
       content:
         application/problem+json:
           schema:
@@ -6174,7 +6217,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     BadGateway:
-      description: Le fournisseur externe a refusé ou n'a pas répondu (`PAYMENT_PROVIDER_ERROR`).
+      description: Le fournisseur de paiement (`PAYMENT_PROVIDER_ERROR`) ou, pour `verifyOtp`, Keycloak (`IDENTITY_PROVIDER_ERROR`) a refusé ou n'a pas répondu.
       content:
         application/problem+json:
           schema:
@@ -6278,9 +6321,9 @@ components:
         | `VALIDATION_ERROR` | 400 | Champ absent ou invalide |
         | `IDEMPOTENCY_KEY_MISSING` | 400 | `Idempotency-Key` absent alors qu'obligatoire |
         | `WEBHOOK_PAYLOAD_INVALID` | 400 | Corps de notification illisible |
-        | `UNAUTHENTICATED` | 401 | Jeton absent, invalide ou expiré |
+        | `UNAUTHENTICATED` | 401 | Jeton absent, invalide ou expiré, ou route `verifyOtp` fermée faute de clé de signature du ticket |
         | `WEBHOOK_SIGNATURE_INVALID` | 401 | Signature du fournisseur invalide |
-        | `FORBIDDEN` | 403 | Rôle non autorisé, y compris le rôle `TABLET` hors de `submitPositions` et `getTabletReportingConfig`, ou rôle non admis selon le flux du jeton (jeton portant `DRIVER` et `TABLET`, `TABLET` d'un jeton d'utilisateur, `DRIVER` d'un compte de service) |
+        | `FORBIDDEN` | 403 | Rôle non autorisé, y compris le rôle `TABLET` hors de `submitPositions` et `getTabletReportingConfig`, ou rôle non admis selon le flux du jeton (jeton portant `DRIVER` et `TABLET`, `TABLET` d'un jeton d'utilisateur, `DRIVER` d'un compte de service), ou compte qui ne peut pas se connecter par code SMS (`verifyOtp`) |
         | `ACCOUNT_DISABLED` | 403 | Compte désactivé |
         | `TABLET_IDENTITY_REQUIRED` | 403 | Jeton `DRIVER` ou `TABLET` qui n'identifie aucune tablette de la flotte : client émetteur qui n'est pas un client de tablette, ou client d'une tablette sans fiche (toutes les opérations, section « Sécurité et rôles », ADR 0040) |
         | `TABLET_REVOKED` | 403 | Jeton émis par le client d'une tablette révoquée (`revokeTablet`), même émis avant la révocation et pas encore expiré (toutes les opérations, ADR 0040, point 9) |
@@ -6296,6 +6339,7 @@ components:
         | `OTP_EXPIRED` | 422 | Code expiré, déjà utilisé ou remplacé par une demande plus récente, ou demande inconnue ou émise pour un autre numéro |
         | `OTP_LOCKED` | 429 | Numéro de téléphone bloqué après trop d'essais erronés : vérification et nouvelle demande de code refusées jusqu'à la fin du blocage |
         | `OTP_RESEND_TOO_SOON` | 429 | Nouveau code demandé trop tôt pour ce numéro |
+        | `IDENTITY_PROVIDER_ERROR` | 502 | Échec de Keycloak après un code correct : aucun jeton, code consommé, nouveau code à demander (`verifyOtp`, depuis 3.24.0) |
         | `USER_ALREADY_EXISTS` | 409 | Numéro ou courriel déjà utilisé |
         | `EMPLOYEE_NUMBER_ALREADY_EXISTS` | 409 | Matricule (identifiant de connexion du chauffeur) déjà utilisé |
         | `DRIVER_PROFILE_REQUIRED` | 422 | Rôle `DRIVER` sans profil chauffeur |
@@ -6382,6 +6426,7 @@ components:
         - OTP_EXPIRED
         - OTP_LOCKED
         - OTP_RESEND_TOO_SOON
+        - IDENTITY_PROVIDER_ERROR
         - USER_ALREADY_EXISTS
         - EMPLOYEE_NUMBER_ALREADY_EXISTS
         - DRIVER_PROFILE_REQUIRED
@@ -6618,6 +6663,9 @@ components:
           type: string
         refreshToken:
           type: string
+          description: |
+            Jeton de renouvellement, à usage unique : chaque renouvellement en rend un nouveau, qui
+            remplace celui-ci.
         idToken:
           type: [string, 'null']
         tokenType:
@@ -6630,7 +6678,13 @@ components:
         refreshExpiresIn:
           type: integer
           format: int32
-          description: Durée de vie du jeton de renouvellement, en secondes.
+          minimum: 1
+          description: |
+            Durée de vie du jeton de renouvellement, en secondes : temps restant avant la fin de la
+            session si l'app ne la renouvelle pas (30 jours d'inactivité, dans la limite de 90 jours
+            au plus, ADR 0086). L'app se fie à la valeur reçue, sans durée écrite en dur. Toujours
+            supérieure à zéro : Keycloak rend 0, ou rien, pour une session hors ligne sans durée
+            maximale ; le cœur ne transmet jamais ce cas (`502 IDENTITY_PROVIDER_ERROR`).
         userId:
           type: string
           format: uuid
