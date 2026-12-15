@@ -8,11 +8,12 @@
   var E = window.ECRANS = window.ECRANS || {};
   var W = window.carte.W;
 
-  function hl(c, d) {
+  function hl(c, d, sansPromesse) {
     if (c.online) return '';
     var n = d.file || 0;
+    /* sansPromesse : écran dont le geste n'envoie rien (« Course annulée » du chauffeur) : le bandeau ne dit pas « les actions seront envoyées » */
     return '<div class="tab-hl" role="status">' + ic('horsreseau', 26) + '<span><b>' + c.t('d.hl.titre') + '</b>' +
-      (n ? c.t('d.hl.file', { n: n }) : c.t('d.hl.rien')) + '</span></div>';
+      (n ? c.t('d.hl.file', { n: n }) : (sansPromesse ? '' : c.t('d.hl.rien'))) + '</span></div>';
   }
 
   /* Compteurs du jour, calculés à partir des courses du service : espèces encaissées (montants déclarés) */
@@ -259,7 +260,7 @@
 
   /* Gabarit « course » : carte (bandeau hors réseau et repère de distance posés dessus), puis panneau noir */
   function ecranCourse(c, d, o) {
-    return ui.barreChf(c) + '<div class="chf-dispo"><div class="chf-carte">' + o.carte + (o.sansHl ? '' : hl(c, d)) + '</div>' +
+    return ui.barreChf(c) + '<div class="chf-dispo"><div class="chf-carte">' + o.carte + (o.sansHl ? '' : hl(c, d, o.hlSansPromesse)) + '</div>' +
       '<div class="chf-pan chf-course' + (o.cls ? ' ' + o.cls : '') + '">' + o.corps + '</div></div>';
   }
   /* Distance et temps restants, en dernière ligne du bloc du lieu (valeurs d'exemple ; l'app les lit dans la course).
@@ -352,6 +353,26 @@
       ? carteChf({ vue: vueChf(610, 455, 0.5, 335), trajets: [{ p: 'gareHopital' }], arrivee: { p: W.hopital }, tricycles: [{ x: 700, y: 660, n: '02', grand: true }] }, 335)
       : carteChf({ vue: vueChf(545, 400, 1.4, 335), trajets: [{ p: 'moiMarche' }], arrivee: { p: W.marche }, tricycles: [{ x: 545, y: 468, n: '02', grand: true }] }, 335);
     return ecranCourse(c, d, { carte: carteEc, corps: corps });
+  };
+
+  /* Course annulée par le passager ou par l'opérateur (L1-RID-04, issue #654, proposition 60). Gabarit « course » comme « Course payée » :
+     carte du lieu de prise en charge (celle de « sur place »), panneau noir, pastille « Annulée » (grise), carte blanche qui dit l'annulation en grand, puis le
+     geste unique « Je suis disponible » (jaune, 72 dp). Le geste est local : il ne demande pas de réseau (l'app relit ensuite la
+     proposition en cours). Aucun motif affiché (le contrat le sert, l'app ne le lit pas ; point non décidé), aucun frais, délai ni
+     compteur, aucune porte « Signaler le passager » (suite possible, README 60). d.annAuteur : 'passager', 'operateur' ou autre (auteur
+     inconnu de l'écran : texte de l'app, sans auteur). */
+  E.c_annulee_autre = function (c, d) {
+    var operateur = d.origine === 'operateur';
+    var r = ui.course(d, d.courseId);
+    var cle = { passager: 'd.annAutre.passager', operateur: 'd.annAutre.operateur' }[d.annAuteur] || 'd.annAutre.sans';
+    var lieu = operateur ? c.t('d.lieu.gare') : c.t('p.departLieu');
+    var corps = ligneStatut(c, 'd.st.annulee', 'gris') +
+      '<div class="paie-carte annulee" role="status"><div class="paie-tete"><span class="icone-noire">' + ic('fermer', 28) + '</span><b>' + c.t('d.annAutre.titre') + '</b></div>' +
+      '<p class="annulee-qui">' + c.t(cle) + '</p>' +
+      '<p class="annulee-lieu"><span>' + c.t('d.vers.prise') + ' : ' + lieu + '</span><span>' + (r ? r.id : d.courseId) + '</span></p></div>' +
+      '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.annAutreSuite || 'c-dispo-apres') + '">' + c.t('d.paye.retour') + '</button>';
+    var p = operateur ? W.gare : W.moi;
+    return ecranCourse(c, d, { carte: carteChf({ vue: vueChf(p[0], p[1], 1.6, 340), depart: { p: p }, tricycles: [{ x: p[0] + 26, y: p[1] + 6, n: '02', grand: true }] }, 340), corps: corps, hlSansPromesse: true });
   };
 
   /* Course hélée : démarrée en un geste au statut EN_COURSE, départ à la position actuelle, prix du tarif unique
