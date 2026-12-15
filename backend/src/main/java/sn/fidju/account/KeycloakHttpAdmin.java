@@ -43,6 +43,15 @@ import org.springframework.web.util.UriUtils;
  * <p><b>Secrets</b> (C22) : le secret du client n'est envoyé qu'au point de jeton, dans le corps du formulaire ; ni lui,
  * ni le jeton d'accès, ni le corps d'une réponse de Keycloak ne sont journalisés ni recopiés dans un message d'erreur.
  * Aucun mot de passe n'est jamais envoyé (ADR 0010).
+ *
+ * <p><b>Numéros de téléphone</b> : le nom d'utilisateur d'un passager (ou d'un compte du personnel sans matricule) est
+ * son numéro ; il voyage dans l'adresse de la recherche et dans le corps de la création. Aucune ligne de journal du cœur
+ * ne le reprend, même au niveau {@code DEBUG} : le client de Spring ({@code org.springframework.web.client}, qui écrit le
+ * corps des requêtes) est fixé à {@code INFO} dans {@code application.yml} et {@code application-recette.yml} (contrôle :
+ * {@code RealtimeLogLevelsTests}) ; le client du JDK ({@code sun.net.www.protocol.http.HttpURLConnection}, qui écrit
+ * l'adresse complète à {@code FINE}) est fixé à {@code INFO} par {@link KeycloakAdminConfiguration} ; la cause d'un échec
+ * sans réponse est réduite à des noms de classes ({@link #failure}). Contrôle de bout en bout :
+ * {@code KeycloakLogRedactionTests}.
  */
 final class KeycloakHttpAdmin implements KeycloakAdmin {
 
@@ -441,7 +450,10 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
 
     /**
      * Échec d'un appel, sans le corps de la réponse ni l'exception d'origine quand Keycloak a répondu (son message
-     * reprend le corps). Un {@code 401} oublie le jeton gardé : l'appel suivant en demande un nouveau.
+     * reprend le corps). Sans réponse (réseau, délai, réponse illisible), la cause gardée ne porte que les noms de
+     * classes de l'exception d'origine et la trace de sa cause racine : le message de l'exception d'origine reprend
+     * l'adresse appelée, donc le nom d'utilisateur cherché (un numéro de téléphone) ou un extrait de la réponse. Un
+     * {@code 401} oublie le jeton gardé : l'appel suivant en demande un nouveau.
      */
     private KeycloakAdminException failure(String action, RestClientException e) {
         if (e instanceof RestClientResponseException response) {
@@ -451,7 +463,29 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
             }
             return new KeycloakAdminException("Échec de Keycloak : " + action + " (statut " + status + ").", status);
         }
-        return new KeycloakAdminException("Keycloak injoignable : " + action + ".", e);
+        return new KeycloakAdminException("Keycloak injoignable : " + action + ".", withoutText(e));
+    }
+
+    /**
+     * Cause réduite à ses seuls noms de classes (de l'exception d'origine à sa cause racine), avec la trace de la cause
+     * racine : aucun message de l'exception d'origine, qui peut contenir l'adresse appelée ou un extrait de la réponse.
+     */
+    private static Throwable withoutText(Throwable original) {
+        StringBuilder classes = new StringBuilder();
+        Throwable root = original;
+        for (int depth = 0; depth < 10 && root != null; depth++) {
+            if (depth > 0) {
+                classes.append(" > ");
+            }
+            classes.append(root.getClass().getName());
+            if (root.getCause() == null || root.getCause() == root) {
+                break;
+            }
+            root = root.getCause();
+        }
+        RuntimeException reduced = new RuntimeException(classes.toString());
+        reduced.setStackTrace(root.getStackTrace());
+        return reduced;
     }
 
     private synchronized void forgetAccessToken() {

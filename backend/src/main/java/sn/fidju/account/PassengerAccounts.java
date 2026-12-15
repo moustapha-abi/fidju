@@ -55,10 +55,19 @@ import sn.fidju.shared.PhoneNumber;
  * dans {@code users} (ligne d'un autre numéro). Un compte du personnel laissé sans rôle par une modification interrompue
  * ({@code StaffUserUpdateService}) porte un nom : il est refusé ({@code 403 FORBIDDEN}), sans écriture ni rôle attribué,
  * comme tout compte qui porte un rôle du contrat autre que {@code PASSENGER}. Une création du personnel en cours au même
- * instant est refusée de la même façon : son compte Keycloak porte déjà prénom et nom. Fenêtre restante : le compte
- * Keycloak créé par cette connexion (sans nom) pourrait être celui qu'une création du personnel du même numéro, lancée
- * entre-temps, trouverait déjà pris : elle échoue alors sur l'unicité du numéro. Le verrou de l'annuaire n'est pas pris
- * ici : ses attentes tiendraient chacune une connexion pendant les appels à Keycloak.
+ * instant est refusée de la même façon : son compte Keycloak porte déjà prénom et nom.
+ *
+ * <p><b>Même verrou de numéro que le personnel</b> : la création d'un compte du personnel ({@code StaffUserService}) et
+ * le changement de numéro d'un compte du personnel ({@code StaffUserUpdateService}, ancien et nouveau numéros) prennent
+ * ce même verrou. Une première connexion et l'une de ces opérations sur le même numéro passent donc l'une après l'autre :
+ * soit la connexion écrit sa ligne locale d'abord, et l'opération du personnel est refusée ({@code 409}) ; soit
+ * l'opération du personnel est validée d'abord, et la connexion trouve la ligne locale du compte du personnel et est
+ * refusée sans appel à Keycloak. Aucun compte Keycloak {@code PASSENGER} ne reste sans ligne locale (un compte du
+ * personnel dont le matricule est le nom d'utilisateur n'était pas arrêté par le conflit de nom d'utilisateur de
+ * Keycloak). Ordre des verrous du module : annuaire, puis numéros (clé croissante), puis lignes de {@code users} ; cette
+ * méthode ne prend que le verrou de son numéro, donc ne peut fermer aucun cycle. L'annuaire n'est pas pris ici : ses
+ * attentes tiendraient chacune une connexion pendant les appels à Keycloak. Contrepartie : une création du personnel,
+ * qui tient l'annuaire, attend la fin d'une première connexion du même numéro (appels à Keycloak bornés par leurs délais).
  *
  * <p>L'appelant ne tient aucun verrou de {@code otp_phone_states} pendant ces appels ({@link PassengerLoginService}).
  *

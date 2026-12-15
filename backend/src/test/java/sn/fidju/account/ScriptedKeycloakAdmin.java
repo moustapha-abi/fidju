@@ -35,6 +35,8 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
     private volatile LostCreation lostCreation = LostCreation.NONE;
     private volatile Set<Role> concurrentCreationRoles;
     private volatile Runnable onSearch;
+    private volatile Runnable onCreate;
+    private volatile Runnable onUpdate;
 
     ScriptedKeycloakAdmin(Clock clock) {
         super(clock);
@@ -105,6 +107,19 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         onSearch = action;
     }
 
+    /**
+     * Exécuté au début de chaque création de compte, avant toute écriture (par exemple pour suspendre l'appelant pendant
+     * qu'il tient ses verrous) ; {@code null} pour l'arrêter.
+     */
+    void onCreate(Runnable action) {
+        onCreate = action;
+    }
+
+    /** Exécuté au début de chaque modification d'identité d'un compte ; {@code null} pour l'arrêter. */
+    void onUpdate(Runnable action) {
+        onUpdate = action;
+    }
+
     /** Aucun compte, aucun échec programmé. */
     void reset() {
         failRoleAssignment = false;
@@ -120,11 +135,17 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         lostCreation = LostCreation.NONE;
         concurrentCreationRoles = null;
         onSearch = null;
+        onCreate = null;
+        onUpdate = null;
         clear();
     }
 
     @Override
     public void updateUser(UUID userId, UserChange change) {
+        Runnable probe = onUpdate;
+        if (probe != null) {
+            probe.run();
+        }
         if (failUpdate) {
             throw new KeycloakAdminException("Échec simulé : modification du compte.", 503);
         }
@@ -141,6 +162,10 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
 
     @Override
     public UUID createUser(NewKeycloakUser user) {
+        Runnable probe = onCreate;
+        if (probe != null) {
+            probe.run();
+        }
         Set<Role> winnerRoles = concurrentCreationRoles;
         if (winnerRoles != null) {
             concurrentCreationRoles = null;

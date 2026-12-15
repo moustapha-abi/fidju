@@ -11,6 +11,7 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
@@ -87,15 +88,36 @@ class StaffUserRepository {
     }
 
     /**
-     * Verrou consultatif de transaction propre à un numéro : les créations du compte passager d'un même numéro passent
-     * l'une après l'autre, sans empêcher celles des autres numéros ni les créations de comptes du personnel (qui tiennent
-     * {@link #lockDirectory}). Rendu à la fin de la transaction.
+     * Verrou consultatif de transaction propre à un numéro : tout ce qui crée un compte pour ce numéro ou le lui attribue
+     * (première connexion d'un passager, création d'un compte du personnel, changement de numéro d'un compte du
+     * personnel) passe l'un après l'autre, sans empêcher les autres numéros. Rendu à la fin de la transaction.
+     *
+     * <p>Ordre des verrous du module : verrou de l'annuaire ({@link #lockDirectory}) d'abord, puis verrous de numéros
+     * (dans l'ordre croissant de leur clé, voir {@link #lockPhoneNumbers}), puis lignes de {@code users}. La connexion
+     * du passager ne prend que le verrou de son numéro. Aucune attente ne remonte cet ordre : pas d'interblocage.
      */
     void lockPhoneNumber(PhoneNumber phoneNumber) {
-        jdbc.queryForObject(
-                "SELECT count(*) FROM (SELECT pg_advisory_xact_lock(:key)) AS phone_number_lock",
-                new MapSqlParameterSource("key", lockKey("account:passenger:" + phoneNumber.value())),
-                Long.class);
+        lockPhoneNumbers(List.of(phoneNumber));
+    }
+
+    /**
+     * Prend le verrou de chacun de ces numéros, dans l'ordre croissant de la clé de verrou et sans doublon : deux
+     * transactions qui visent les mêmes numéros (changement croisé A vers B et B vers A, par exemple) les prennent dans
+     * le même ordre, donc ne s'attendent jamais en cercle.
+     */
+    void lockPhoneNumbers(Collection<PhoneNumber> phoneNumbers) {
+        phoneNumbers.stream()
+                .map(StaffUserRepository::phoneLockKey)
+                .distinct()
+                .sorted()
+                .forEach(key -> jdbc.queryForObject(
+                        "SELECT count(*) FROM (SELECT pg_advisory_xact_lock(:key)) AS phone_number_lock",
+                        new MapSqlParameterSource("key", key),
+                        Long.class));
+    }
+
+    static long phoneLockKey(PhoneNumber phoneNumber) {
+        return lockKey("account:passenger:" + phoneNumber.value());
     }
 
     boolean employeeNumberExists(String employeeNumber) {

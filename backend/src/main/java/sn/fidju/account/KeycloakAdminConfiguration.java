@@ -1,6 +1,7 @@
 package sn.fidju.account;
 
 import java.time.Clock;
+import java.util.logging.Level;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -21,8 +22,19 @@ class KeycloakAdminConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(KeycloakAdminConfiguration.class);
 
+    /**
+     * Journal {@code java.util.logging} du client HTTP du JDK ({@code HttpURLConnection}, sous {@link RestClient}) :
+     * à {@code FINE}, c'est-à-dire à {@code DEBUG} par le pont de Spring Boot, il écrit la ligne de requête avec
+     * l'adresse complète, donc le nom d'utilisateur cherché dans Keycloak (un numéro de téléphone, L1-ACC-01). Tenu par
+     * une référence forte : {@code java.util.logging} ne garde que des références faibles, et le niveau d'un journal que
+     * personne ne tient se perd au prochain passage du ramasse-miettes.
+     */
+    private static final java.util.logging.Logger JDK_HTTP_LOG =
+            java.util.logging.Logger.getLogger("sun.net.www.protocol.http.HttpURLConnection");
+
     @Bean
     KeycloakAdmin keycloakAdmin(KeycloakAdminProperties properties, Clock clock) {
+        silenceJdkHttpLog();
         String provider = properties.provider() == null ? "" : properties.provider();
         if (provider.isBlank()) {
             throw new IllegalStateException("fidju.account.keycloak-admin.provider (FIDJU_KC_ADMIN_PROVIDER) est"
@@ -39,6 +51,14 @@ class KeycloakAdminConfiguration {
             default -> throw new IllegalStateException("fidju.account.keycloak-admin.provider doit valoir « fake » ou"
                     + " « keycloak » ; valeur reçue : « " + provider + " ».");
         };
+    }
+
+    /**
+     * Fixe le journal du client HTTP du JDK à {@code INFO}, à chaque création du bean (après l'initialisation des
+     * journaux, qui remet à zéro les niveaux de {@code java.util.logging}), quel que soit le fournisseur choisi.
+     */
+    static void silenceJdkHttpLog() {
+        JDK_HTTP_LOG.setLevel(Level.INFO);
     }
 
     /** Client HTTP propre à l'administration Keycloak, avec ses délais ; il ne journalise ni requête ni réponse. */
