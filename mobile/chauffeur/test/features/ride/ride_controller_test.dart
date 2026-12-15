@@ -622,6 +622,48 @@ void main() {
     });
   });
 
+  group('reprise après un échec de lecture passager', () {
+    test('503 puis lecture OK à même révision : écran normal, sans erreur, même course', () async {
+      await openWith(FakeRideGateway());
+      final DriverRide known = state().ride!;
+
+      gateway.loadError = const ApiProblem(status: 503, code: 'SERVICE_UNAVAILABLE', traceId: 'T-503');
+      await controller().followReload();
+      expect(state().phase, RidePhase.loadFailed);
+      expect(state().ride, known);
+
+      gateway.loadError = null;
+      await controller().followReload();
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().failure, isNull);
+      expect(state().traceId, isNull);
+      expect(state().offline, isFalse);
+      expect(state().ride, known);
+    });
+
+    test('503 puis lecture OK à même révision, action en attente : action gardée', () async {
+      await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));
+      await controller().arrive();
+      gateway.loadError = const ApiProblem(status: 503, code: 'SERVICE_UNAVAILABLE', traceId: 'T-503');
+      await controller().followReload();
+      expect(state().phase, RidePhase.queued);
+
+      gateway.loadError = null;
+      await controller().followReload();
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().action, RideAction.arrive);
+      expect(state().failure, isNull);
+      expect(state().ride!.status, RideStatus.accepted);
+
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 4)));
+      await settle();
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+  });
+
   group('réouverture avec une action en file', () {
     PendingRideAction pendingArrive() =>
         const PendingRideAction(action: RideAction.arrive, idempotencyKey: 'k1');

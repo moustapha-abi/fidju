@@ -96,7 +96,11 @@ class RideController extends Notifier<RideState> {
   /// du téléphone (écran recréé, application relancée) est retrouvée AVANT la lecture : son
   /// résultat est suivi par sa clé et les boutons ne sont pas réactivés, la
   /// phase passe à « en file » dès que la course est lue au même statut.
-  Future<void> open(String rideId) async {
+  ///
+  /// [initial] : course déjà connue (reprise après un redémarrage, L1-RID-04), appliquée comme
+  /// première lecture, par `revision`, avant la relecture : un échec réseau de celle-ci la
+  /// garde à l'écran (bandeau « Hors réseau »).
+  Future<void> open(String rideId, {DriverRide? initial}) async {
     final int generation = ++_generation;
     _stopWatching();
     _stopWave();
@@ -115,6 +119,7 @@ class RideController extends Notifier<RideState> {
       state = RideState(rideId: rideId, action: pending.action);
       _watch(pending.idempotencyKey);
     }
+    if (initial != null && initial.id == rideId) _onFreshRide(initial);
     await _load(generation);
   }
 
@@ -150,6 +155,21 @@ class RideController extends Notifier<RideState> {
         state.phase == RidePhase.completed) {
       _syncWave(ride, state.waveStage);
     }
+  }
+
+  /// Dernier échec de l'écran : refus définitif du cœur (401, 403, 404). Le suivi périodique
+  /// ne relit plus, « Actualiser » reste possible.
+  bool get _definitiveFailure =>
+      state.failure == RideFailure.forbidden ||
+      state.failure == RideFailure.notFound ||
+      state.failure == RideFailure.sessionRequired;
+
+  /// Relecture du suivi périodique (REST de secours), distincte de « Actualiser » : sans effet
+  /// après un refus définitif du cœur, et sans remettre à faux l'indicateur d'abandon de la
+  /// relecture du paiement Wave. Les relectures d'un geste ou d'un événement passent par [reload].
+  Future<void> followReload() async {
+    if (state.rideId == null || _definitiveFailure) return;
+    await _load(_generation);
   }
 
   /// Une action attend une réponse (envoi ou file) : un échec de lecture ne
@@ -264,6 +284,16 @@ class RideController extends Notifier<RideState> {
     }
   }
 
+  /// Course reçue en direct (`/topic/rides/{rideId}/status`, reprise de la course après un
+  /// redémarrage, L1-RID-04) : elle suit la règle de fusion d'une course relue
+  /// ([_onFreshRide]), par `revision`. Écartée si l'écran n'est pas ouvert sur cette course ;
+  /// reçue avant la fin de la première lecture, elle est appliquée, et la lecture, si elle est
+  /// plus ancienne, est ignorée à son tour.
+  void onLiveRide(DriverRide ride) {
+    if (!ref.mounted || state.rideId != ride.id) return;
+    _onFreshRide(ride);
+  }
+
   /// Course relue : elle remplace l'état, sauf si elle est plus ancienne ou égale à
   /// celle déjà appliquée, ou si une action en file n'a rien changé au statut
   /// (l'attente reste affichée).
@@ -282,9 +312,15 @@ class RideController extends Notifier<RideState> {
             (state.phase == RidePhase.uncertain || state.phase == RidePhase.refused)) {
           _stopWatching();
           _settle(known);
-        } else {
-          _liftOffline();
+          return;
         }
+        if (known != null && state.phase == RidePhase.loadFailed) {
+          // Échec de lecture passager (503) sur une course connue : la lecture réussit à
+          // la même révision, l'écran d'erreur se retire. Même suite qu'une course plus
+          // récente (attente en file gardée, sinon phase fixée par le statut).
+          break;
+        }
+        _liftOffline();
         return;
       case _Order.newer:
         break;
