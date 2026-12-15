@@ -10,6 +10,7 @@ on:
       - 'infra/**'
       - '.github/workflows/infra.yml'
       - '.github/workflows/recette.yml'
+      - '.github/workflows/apk-recette.yml'
   # Remplissage du cache de l'extrait OSM sur la branche par défaut, lisible par toutes les
   # pull requests (un cache écrit depuis une pull request ne l'est pas par les autres). Chaque
   # lundi, et à la demande (Actions > Infra > Run workflow) quand Geofabrik était injoignable.
@@ -220,6 +221,35 @@ jobs:
         with:
           path: ${{ runner.temp }}/osrm-data/extract
           key: osm-extract-senegal-${{ env.OSM_EXTRACT_WEEK }}
+
+  # Signature de l'APK chauffeur de recette (ADR 0087, décision 2) : infra/scripts/signer-apk-recette.sh
+  # essayé avec une clé JETABLE fabriquée par l'essai (signature réussie, empreinte différente, secret
+  # absent, mot de passe faux, autre paquet, deux versions de même certificat, secrets absents des
+  # sorties). Outils : paquets Ubuntu apksigner, aapt, zipalign et android.jar de l'API 23, de quoi
+  # fabriquer de faux APK ; la signature réelle utilise les build-tools du SDK du poste d'exécution.
+  signature-apk-recette:
+    name: Signature de l'APK chauffeur de recette
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer les outils Android
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apksigner aapt zipalign libandroid-23-java
+
+      - name: Contrôler les scripts
+        run: shellcheck -x infra/scripts/signer-apk-recette.sh infra/scripts/tester-signer-apk-recette.sh
+
+      - name: Essayer la signature avec une clé jetable
+        timeout-minutes: 5
+        run: infra/scripts/tester-signer-apk-recette.sh
 
   # Sauvegarde et restauration à un instant donné par pgBackRest (L1-OPS-01) sur la pile de
   # développement, avec des données fictives : sauvegarde complète et incrémentale, WAL, restauration
