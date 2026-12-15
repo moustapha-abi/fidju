@@ -13,7 +13,7 @@ Rejouer : `node docs/design/apercus/capturer-chauffeur.js docs/design/captures/2
 | 05 | `05-parcours-apres-je-suis-disponible-fr.png` | Parcours joué au clic depuis « Vers le passager » : « Le passager annule », puis « Je suis disponible » : « Disponible » |
 | 06 | `06-disponible-existant-sans-reseau-apres-annulation-fr.png` | L'écran « Disponible » **existant**, sans réseau. Son bandeau (« les actions seront envoyées au retour du réseau ») n'est pas dessiné par cette proposition : écart signalé à `mobile` (choix 3) |
 | 07 | `07-nouvelle-proposition-apres-disponible-fr.png` | Une nouvelle proposition s'affiche après le retour à « Disponible » |
-| 08 | `08-proposition-recue-sur-l-ecran-d-annulation-fr.png` | Option A : une proposition reçue sur l'écran d'annulation passe devant |
+| 08 | `08-proposition-recue-sur-l-ecran-d-annulation-fr.png` | Option A : une proposition reçue sur l'écran d'annulation passe devant. État d'arrivée, identique à la 07 ; le passage se joue dans le prototype |
 | 09 | `09-attribution-recue-sur-l-ecran-d-annulation-fr.png` | Option A : une course attribuée par l'opérateur passe devant et s'ouvre à « Vers le passager » |
 | 10 à 13 | `10` à `13-…-texte-130-fr.png` | Passager, opérateur, auteur non précisé, sans réseau, à 130 % de taille de texte |
 
