@@ -122,10 +122,20 @@ class PassengerTicketStartupTests {
         };
     }
 
+    /**
+     * Réglages où {@code extra} (« nom=valeur ») remplace la valeur du même nom. L'ajouter en double ne la remplacerait pas :
+     * Spring joint par une virgule les valeurs d'un argument répété, ce qui donne une adresse encore valide.
+     */
     private static String[] with(String[] settings, String extra) {
-        String[] all = java.util.Arrays.copyOf(settings, settings.length + 1);
-        all[settings.length] = PREFIX + extra;
-        return all;
+        String name = PREFIX + extra.substring(0, extra.indexOf('=') + 1);
+        List<String> all = new ArrayList<>();
+        for (String setting : settings) {
+            if (!setting.startsWith(name)) {
+                all.add(setting);
+            }
+        }
+        all.add(PREFIX + extra);
+        return all.toArray(String[]::new);
     }
 
     private static Throwable startupFailure(String... arguments) {
