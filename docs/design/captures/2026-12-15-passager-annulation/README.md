@@ -19,16 +19,17 @@ Captures du prototype (`docs/design/prototype/index.html`, parcours 1, étapes h
 | `13-non-confirmee-reseau-coupe.png` | Réponse non confirmée, réseau coupé : bouton inactif jusqu'au retour du réseau |
 | `14-non-confirmee-en-cours-de-traitement.png` | Renvoi pendant le traitement de la demande précédente |
 | `15-refus-409-deja-prise-en-charge.png` | Refus `409 RIDE_NOT_CANCELLABLE` : « Annulation impossible » |
-| `16-refus-403-autre-compte.png` | Refus `403` : « Annulation non envoyée » |
-| `17-refus-401-session-terminee.png` | Refus `401` : session terminée |
+| `16-refus-404-course-d-un-autre-compte.png` | Refus `404` (course introuvable, ou d'un autre compte) : « Annulation refusée » |
+| `17-refus-401-session-terminee.png` | Refus `401` : session terminée, « Annulation refusée » |
 | `18-annulee-par-le-chauffeur.png` | Ce que voit le passager quand le chauffeur annule |
 | `19-annulee-par-l-operateur.png` | Ce que voit le passager quand l'opérateur annule |
 | `20-confirmation-sans-raison-texte-130.png` | Taille de texte à 130 % : confirmation sans raison, indice de défilement |
 | `21-confirmation-raison-choisie-texte-130-bas.png` | 130 %, bas de la zone : « Autre raison » choisie |
 | `22-non-confirmee-texte-130.png` | 130 % : annulation non confirmée |
 | `23-refus-409-texte-130.png` | 130 % : refus 409 |
-| `24-renvoi-refus-403-premier-envoi-peut-etre-enregistre.png` | Refus `403` reçu au renvoi, après une réponse perdue : « Annulation non confirmée », « Votre premier envoi a peut-être été enregistré » |
+| `24-renvoi-refus-404-premier-envoi-peut-etre-enregistre.png` | Refus `404` reçu au renvoi, après une réponse perdue : « Annulation non confirmée », « Votre premier envoi a peut-être été enregistré » |
 | `25-renvoi-refus-409-premier-envoi-peut-etre-enregistre.png` | Refus `409` reçu au renvoi : la suite ne dit plus « Rien n'a été annulé » |
-| `26-renvoi-refus-403-texte-130.png` | 130 % : refus `403` au renvoi |
+| `26-renvoi-refus-404-texte-130.png` | 130 % : refus `404` au renvoi |
+| `27-doute-garde-apres-retour-au-suivi-sans-reseau.png` | Réponse perdue, « Retour au suivi » sans réseau, puis « Annuler » : l'écran reste « Annulation non confirmée » (même raison, même clé) |
 
-Les refus `404` et `400` ont le même gabarit que `403` et `401` ; ils se jouent dans le prototype (« Annulation en cours », variantes) mais ne sont pas capturés.
+Les refus `403` et `400` ont le même gabarit que `404` et `401` ; ils se jouent dans le prototype (« Annulation en cours », variantes) mais ne sont pas capturés.

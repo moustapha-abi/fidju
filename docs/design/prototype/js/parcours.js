@@ -580,15 +580,15 @@
       evt: { label: 'Le cœur répond : course annulée', go: 'annulee', set: { paPar: 'passager' } },
       variantes: [{ label: 'Refus 409 : déjà prise en charge', go: 'annuler-refus-409', erreur: true, aide: 'RIDE_NOT_CANCELLABLE : course déjà en cours, terminée ou annulée par un autre acteur.' },
         { label: 'Refus 401 : session terminée', go: 'annuler-refus-401', erreur: true },
-        { label: 'Refus 403 : course d\'un autre compte', go: 'annuler-refus-403', erreur: true },
-        { label: 'Refus 404 : course introuvable', go: 'annuler-refus-404', erreur: true },
+        { label: 'Refus 403 : compte sans droit d\'annulation', go: 'annuler-refus-403', erreur: true },
+        { label: 'Refus 404 : course introuvable ou d\'un autre compte', go: 'annuler-refus-404', erreur: true, aide: 'Le cœur répond 404, jamais 403, pour la course d\'un autre compte (RideRules.cancellationRole).' },
         { label: 'Refus 400 : demande refusée', go: 'annuler-refus-400', erreur: true },
         { label: 'Réponse perdue : réseau coupé pendant l\'envoi', net: false, go: 'annuler-incertain', set: { paIncertain: 'reseau' }, erreur: true, aide: 'Non confirmée : on ne sait pas si l\'annulation est partie.' },
         { label: 'Réponse perdue : serveur occupé', go: 'annuler-incertain', set: { paIncertain: 'occupe' }, erreur: true },
         { label: 'Renvoi : déjà en cours de traitement', go: 'annuler-incertain', set: { paIncertain: 'cours' }, erreur: true }] };
     o['annuler-incertain'] = { app: 'tel', ecran: 'p_annuler', ref: 3, statut: statut, titre: 'Annuler : annulation non confirmée', heure: heure,
       set: function (d) { if (!DEP[d.paDepuis]) d.paDepuis = 'vers'; if (!d.paMotif) d.paMotif = 'avis'; if (!d.paIncertain) d.paIncertain = 'occupe'; },
-      note: 'La demande est partie mais sa réponse n\'est pas arrivée. L\'écran ne dit ni « annulée » ni « pas annulée » : l\'annulation n\'est pas confirmée. La raison reste choisie, verrouillée (un renvoi porte le même motif). « Réessayer l\'envoi » renvoie sous la même clé d\'idempotence : un seul effet, même si la première demande était arrivée. « Retour au suivi » relit la course, qui dira si elle est annulée. Textes de l\'alerte du passager, adaptés.',
+      note: 'La demande est partie mais sa réponse n\'est pas arrivée. L\'écran ne dit ni « annulée » ni « pas annulée » : l\'annulation n\'est pas confirmée. La raison reste choisie, verrouillée (un renvoi porte le même motif). « Réessayer l\'envoi » renvoie sous la même clé d\'idempotence : un seul effet, même si la première demande était arrivée. « Retour au suivi » relit la course, qui dira si elle est annulée. Textes de l\'alerte du passager, adaptés. Consigne pour `mobile` : le doute n\'est levé que par une relecture réussie de la course. « Retour au suivi » sans réseau (relecture échouée), puis « Annuler » : l\'écran revient en « Annulation non confirmée », même raison, même clé d\'idempotence, jamais « votre course n\'est pas annulée ». Joué : réseau coupé, « Retour au suivi », « Annuler ».',
       hl: HL_INC,
       variantes: [{ label: 'Réseau coupé', net: false, go: 'annuler-incertain', set: { paIncertain: 'reseau' }, erreur: true },
         { label: 'Réseau de retour', net: true, go: 'annuler-incertain', set: { paIncertain: 'reseau' }, aide: 'Le bouton redevient actif.' },
@@ -596,11 +596,11 @@
         { label: 'Renvoi : déjà en cours de traitement', go: 'annuler-incertain', set: { paIncertain: 'cours' }, erreur: true }] };
     ['409', '401', '403', '404', '400'].forEach(function (q) {
       o['annuler-refus-' + q] = { app: 'tel', ecran: 'p_annuler_refus', ref: 3, statut: statut, titre: 'Annuler : refus ' + q, heure: heure, set: { paRefus: q, paRenvoi: false },
-        note: { '409': 'Refus 409 RIDE_NOT_CANCELLABLE : la course est déjà prise en charge, terminée ou annulée par un autre acteur. Rien n\'est annulé par cette demande ; « Retour au suivi » relit la course (le prototype rouvre le suivi « en course », cas d\'une prise en charge entre-temps ; si un autre acteur avait annulé, le suivi montrerait « Course annulée »).',
-          '401': 'Refus 401 : session terminée. L\'app demande de se reconnecter (parcours de connexion, hors maquette) ; l\'annulation n\'a pas été envoyée.',
-          '403': 'Refus 403 : cette course n\'est pas celle de ce compte. L\'annulation n\'a pas été envoyée.',
-          '404': 'Refus 404 : la course n\'existe pas ou plus. L\'annulation n\'a pas été envoyée.',
-          '400': 'Refus 400 : demande refusée par le cœur (ne devrait pas arriver avec une liste de motifs). L\'annulation n\'a pas été envoyée.' }[q] };
+        note: { '409': 'Refus 409 RIDE_NOT_CANCELLABLE : la course est déjà prise en charge, terminée ou annulée par un autre acteur. « Votre demande n\'a rien annulé. » ; « Retour au suivi » relit la course (le prototype rouvre le suivi « en course », cas d\'une prise en charge entre-temps ; si un autre acteur avait annulé, le suivi montrerait « Course annulée »).',
+          '401': 'Refus 401 : session terminée. La demande est partie et a été refusée : « Votre demande n\'a rien annulé. ». L\'app demande de se reconnecter (parcours de connexion, hors maquette).',
+          '403': 'Refus 403 : rôle sans droit d\'annulation (x-roles). La demande est partie et a été refusée : « Votre demande n\'a rien annulé. ».',
+          '404': 'Refus 404 : la course n\'existe pas, ou n\'est pas celle de ce compte (le cœur répond 404 dans les deux cas, RideRules.cancellationRole). La demande est partie et a été refusée : « Votre demande n\'a rien annulé. ».',
+          '400': 'Refus 400 : demande refusée par le cœur (ne devrait pas arriver avec une liste de motifs). La demande est partie et a été refusée : « Votre demande n\'a rien annulé. ».' }[q] };
     });
     /* Renvoi après une annulation non confirmée : le premier envoi a pu aboutir. Un refus reçu au renvoi ne dit donc jamais « l'annulation n'a pas été
        envoyée » ni « rien n'a été annulé » ; il dit que le premier envoi a peut-être été enregistré, et « Retour au suivi » relit la course. */
