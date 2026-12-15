@@ -776,7 +776,7 @@
   "@alertConfirmTitle": {
     "description": "Titre de la fenêtre de confirmation de l'alerte."
   },
-  "alertConfirmText": "L'opérateur FIDJU recevra votre alerte et les informations de votre course.",
+  "alertConfirmText": "FIDJU transmettra votre alerte à l'opérateur, avec les informations de votre course.",
   "@alertConfirmText": {
     "description": "Conséquence de l'alerte, en une phrase. Ne promet aucun rappel (proposition 14 de docs/design/README.md, choix ouvert) et ne parle pas de position (non jointe, choix ouvert)."
   },
@@ -816,7 +816,7 @@
   "@alertSentTitle": {
     "description": "Titre de l'écran « Alerte envoyée » : seulement après la réponse 201 du cœur."
   },
-  "alertSentText": "L'opérateur FIDJU a reçu votre alerte. Gardez votre téléphone près de vous.",
+  "alertSentText": "FIDJU a bien reçu votre alerte et la transmet à l'opérateur. Gardez votre téléphone près de vous.",
   "@alertSentText": {
     "description": "Texte de l'écran « Alerte envoyée » : formule neutre de la proposition 14 de docs/design/README.md, sans promesse de rappel (choix ouvert)."
   },
