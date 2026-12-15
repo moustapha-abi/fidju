@@ -186,7 +186,8 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .p-entete.statique .marque { box-shadow: none; padding-left: 0; }
 .p-entete-d { display: flex; align-items: center; gap: 10px; }
 .pastille { display: inline-flex; align-items: center; gap: 6px; height: 48px; padding: 0 16px 0 10px; border-radius: 24px; background: var(--blanc); box-shadow: 0 2px 10px rgba(20,20,20,.12); font-weight: 700; font-size: 15px; }
-.avatar-btn { width: 48px; height: 48px; border-radius: 50%; background: var(--jaune); font-weight: 800; font-size: 15px; box-shadow: 0 2px 10px rgba(20,20,20,.12); }
+.marque-logo img { display: block; height: 32px; width: auto; }
+.avatar-btn { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 50%; background: var(--jaune); font-weight: 800; font-size: 15px; box-shadow: 0 2px 10px rgba(20,20,20,.12); }
 .p-bandeau-dispo { position: absolute; top: 116px; left: 16px; z-index: 20; display: inline-flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 22px; background: var(--noir); color: var(--blanc); font-size: 15px; font-weight: 600; }
 .p-bandeau-dispo:has(+ .bandeau-hl) { display: none; }
 .point-vert { width: 10px; height: 10px; border-radius: 50%; background: var(--vert-sur-noir); box-shadow: 0 0 0 3px rgba(76,194,106,.25); }

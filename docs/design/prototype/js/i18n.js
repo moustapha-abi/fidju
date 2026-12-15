@@ -100,6 +100,11 @@ window.I18N = {
     'p.ann.r401': 'Votre session a pris fin\u00a0: l’annulation n’a pas été envoyée. Connectez-vous de nouveau.',
     'p.ann.r403': 'Votre compte ne peut pas annuler cette course. L’annulation n’a pas été envoyée.',
     'p.ann.r404': 'Cette course est introuvable\u00a0: l’annulation n’a pas été envoyée.',
+    'p.ann.refusSuiteRenvoi': 'Votre premier envoi a peut-être été enregistré. Le suivi affiche l’état à jour de votre course.',
+    'p.ann.r401Renvoi': 'Votre session a pris fin. Votre premier envoi a peut-être été enregistré. Connectez-vous de nouveau pour voir l’état de votre course.',
+    'p.ann.r403Renvoi': 'Votre compte ne peut pas annuler cette course. Votre premier envoi a peut-être été enregistré\u00a0: touchez «\u00a0Retour au suivi\u00a0».',
+    'p.ann.r404Renvoi': 'Cette course est introuvable. Votre premier envoi a peut-être été enregistré\u00a0: touchez «\u00a0Retour au suivi\u00a0».',
+    'p.ann.r400Renvoi': 'FIDJU a refusé ce nouvel envoi. Votre premier envoi a peut-être été enregistré\u00a0: touchez «\u00a0Retour au suivi\u00a0».',
     'p.ann.r400': 'FIDJU a refusé l’annulation\u00a0: elle n’a pas été envoyée.',
 
     'p.suivi.arrive': 'Votre chauffeur arrive dans {min} min',

@@ -251,13 +251,15 @@
     /* Annulation par le passager (L1-RID-04, issue #652, proposition 59) : la porte d'entrée pose l'étape d'origine (recherche, attente de
        l'opérateur, ACCEPTEE ou SUR_PLACE), efface les états d'une annulation précédente et ouvre la confirmation. Sans réseau ou sans
        motif, rien ne part ; l'envoi passe par « annulation en cours », dont la réponse (annulée, refus, non confirmée) est jouée par le parcours. */
-    annulerOuvrir: function (v, d) { d.paDepuis = v; d.paMotif = ''; d.paIncertain = null; d.paRefus = null; return 'annuler'; },
+    annulerOuvrir: function (v, d) { d.paDepuis = v; d.paMotif = ''; d.paIncertain = null; d.paRefus = null; d.paRenvoi = false; return 'annuler'; },
     annulerConfirmer: function (v, d) {
       if (!S.online || (!d.paMotif && !d.paIncertain)) return false;
+      /* Renvoi après une annulation non confirmée : un refus reçu ensuite ne peut pas dire que le premier envoi n'est pas parti */
+      var renvoi = !!d.paIncertain;
       d.paIncertain = null;
-      return 'annuler-envoi';
+      return renvoi ? 'annuler-renvoi' : 'annuler-envoi';
     },
-    annulerRetour: function (v, d) { d.paMotif = ''; d.paIncertain = null; d.paRefus = null; },
+    annulerRetour: function (v, d) { d.paMotif = ''; d.paIncertain = null; d.paRefus = null; d.paRenvoi = false; },
     annRetour: function (v, d) { d.annSimule409 = false; d.annSimuleIncertain = null; d.annIncertain = null; d.annMotif = ''; },
     noop: function () { return false; }
   };

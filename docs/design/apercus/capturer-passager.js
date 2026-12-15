@@ -4,7 +4,7 @@
 //   node docs/design/apercus/capturer-passager.js <dossier de sortie> [--lot=annulation|tout] [--sans-outfit]
 //
 // Lot « annulation » (L1-RID-04, issue #652, proposition 59) : portes d'entrée, confirmation et motif, envoi, sans réseau, réponse non
-// confirmée, refus du contrat, course annulée par le passager, par le chauffeur et par l'opérateur, et quatre captures à 130 % de taille de texte.
+// confirmée, refus du contrat, course annulée par le passager, par le chauffeur et par l'opérateur, et des captures à 130 % de taille de texte.
 //
 // Le prototype affiche l'app passager dans un cadre de 390 × 844 ; le script le ramène à 360 × 800 pour la capture (les écrans à plein cadre
 // suivent le cadre ; les cartes sont rognées sur le côté droit). Chaque capture est contrôlée : aucun élément ne déborde du cadre, zones tactiles
@@ -47,6 +47,10 @@ const CAPTURES = [
   { lot: 'annulation', f: '17-refus-401-session-terminee', hash: 'p1/vers', clics: ENVOI, variante: V.r401 },
   { lot: 'annulation', f: '18-annulee-par-le-chauffeur', hash: 'p1/annulee-chauffeur' },
   { lot: 'annulation', f: '19-annulee-par-l-operateur', hash: 'p1/annulee-operateur' },
+  // Refus reçus au renvoi, après une réponse perdue (réseau coupé, puis retour du réseau et « Réessayer l'envoi ») : le premier envoi a pu aboutir
+  { lot: 'annulation', f: '24-renvoi-refus-403-premier-envoi-peut-etre-enregistre', hash: 'p1/vers', clics: ENVOI, variante: V.perdu, suite: ['[data-net]', OK, VAR(V.r403)] },
+  { lot: 'annulation', f: '25-renvoi-refus-409-premier-envoi-peut-etre-enregistre', hash: 'p1/vers', clics: ENVOI, variante: V.perdu, suite: ['[data-net]', OK, VAR(V.r409)] },
+  { lot: 'annulation', f: '26-renvoi-refus-403-texte-130', hash: 'p1/vers', clics: ENVOI, variante: V.perdu, suite: ['[data-net]', OK, VAR(V.r403)], texte: 1.3 },
   { lot: 'annulation', f: '20-confirmation-sans-raison-texte-130', hash: 'p1/vers', clics: [OUVRIR], texte: 1.3 },
   { lot: 'annulation', f: '21-confirmation-raison-choisie-texte-130-bas', hash: 'p1/vers', clics: [OUVRIR, MOTIF('autreRaison')], texte: 1.3, defiler: 'fin' },
   { lot: 'annulation', f: '22-non-confirmee-texte-130', hash: 'p1/vers', clics: ENVOI, variante: V.occupe, texte: 1.3 },
@@ -149,6 +153,7 @@ function controleDansLaPage({ L, H, texte }) {
     for (const sel of cap.clics || []) await page.click(sel);
     if (cap.variante != null) await page.click(VAR(cap.variante));
     if (cap.evt) await page.click('[data-evt]');
+    for (const sel of cap.suite || []) await page.click(sel);
     await page.waitForSelector('.appareil.app-tel');
     if (cap.texte) {
       // Taille de texte à N × : chaque élément qui porte du texte voit sa taille multipliée (les boîtes de hauteur fixe restent)

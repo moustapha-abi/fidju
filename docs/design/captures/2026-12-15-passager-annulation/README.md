@@ -1,6 +1,6 @@
 # Annulation par le passager (L1-RID-04, issue #652, partie maquette)
 
-Captures du prototype (`docs/design/prototype/index.html`, parcours 1, étapes hors chemin principal), app passager ramenée à 360 × 800 dp (le cadre du prototype est de 390 × 844), rendu ×2. Données fictives. Produites par `docs/design/apercus/capturer-passager.js --lot=annulation`, qui contrôle aussi le cadre, les zones tactiles, l'espacement des boutons et les contrastes. Les cartes sont rognées sur le côté droit par le passage à 360 dp. Raison d'exemple : « L'attente est trop longue ». Libellés des raisons à valider par le product owner titulaire (proposition 59 de `docs/design/README.md`).
+Captures du prototype (`docs/design/prototype/index.html`, parcours 1, étapes hors chemin principal), app passager ramenée à 360 × 800 dp (le cadre du prototype est de 390 × 844), rendu ×2. Données fictives. Produites par `docs/design/apercus/capturer-passager.js --lot=annulation`, qui contrôle aussi le cadre, les zones tactiles, l'espacement des boutons et les contrastes. Le logo est celui du client (SVG de `docs/design/logo/vectoriel/`). Les cartes sont rognées sur le côté droit par le passage à 360 dp. Raison d'exemple : « L'attente est trop longue ». Libellés des raisons à valider par le product owner titulaire (proposition 59 de `docs/design/README.md`).
 
 | Fichier | Contenu |
 | --- | --- |
@@ -27,5 +27,8 @@ Captures du prototype (`docs/design/prototype/index.html`, parcours 1, étapes h
 | `21-confirmation-raison-choisie-texte-130-bas.png` | 130 %, bas de la zone : « Autre raison » choisie |
 | `22-non-confirmee-texte-130.png` | 130 % : annulation non confirmée |
 | `23-refus-409-texte-130.png` | 130 % : refus 409 |
+| `24-renvoi-refus-403-premier-envoi-peut-etre-enregistre.png` | Refus `403` reçu au renvoi, après une réponse perdue : « Annulation non confirmée », « Votre premier envoi a peut-être été enregistré » |
+| `25-renvoi-refus-409-premier-envoi-peut-etre-enregistre.png` | Refus `409` reçu au renvoi : la suite ne dit plus « Rien n'a été annulé » |
+| `26-renvoi-refus-403-texte-130.png` | 130 % : refus `403` au renvoi |
 
 Les refus `404` et `400` ont le même gabarit que `403` et `401` ; ils se jouent dans le prototype (« Annulation en cours », variantes) mais ne sont pas capturés.

@@ -575,7 +575,7 @@
       note: 'Raison d\'exemple choisie (« J\'ai changé d\'avis »). Le texte du bas annonce la suite : « Votre chauffeur sera prévenu. » (course attribuée) ou « Votre demande de course sera arrêtée. » (recherche, attente de l\'opérateur). « Confirmer l\'annulation » envoie la demande et passe à « Annulation en cours ».',
       hl: HL, variantes: [{ label: 'Sans réseau', net: false, go: 'annuler-choisi', erreur: true }] };
     o['annuler-envoi'] = { app: 'tel', ecran: 'p_annuler_envoi', ref: 3, statut: statut, titre: 'Annuler : annulation en cours', heure: heure,
-      set: function (d) { if (!DEP[d.paDepuis]) d.paDepuis = 'vers'; if (!d.paMotif) d.paMotif = 'avis'; d.paIncertain = null; },
+      set: function (d) { if (!DEP[d.paDepuis]) d.paDepuis = 'vers'; if (!d.paMotif) d.paMotif = 'avis'; d.paIncertain = null; d.paRenvoi = false; },
       note: 'Demande partie (même clé d\'idempotence en cas de renvoi), réponse du cœur attendue : la liste est verrouillée, le bouton est inactif, « Retour au suivi » aussi : le passager ne quitte pas l\'écran sans savoir. Le bouton d\'événement joue la réponse « course annulée » ; les variantes jouent les refus du contrat et les réponses qui n\'arrivent pas.',
       evt: { label: 'Le cœur répond : course annulée', go: 'annulee', set: { paPar: 'passager' } },
       variantes: [{ label: 'Refus 409 : déjà prise en charge', go: 'annuler-refus-409', erreur: true, aide: 'RIDE_NOT_CANCELLABLE : course déjà en cours, terminée ou annulée par un autre acteur.' },
@@ -595,12 +595,24 @@
         { label: 'Serveur occupé', go: 'annuler-incertain', set: { paIncertain: 'occupe' }, erreur: true },
         { label: 'Renvoi : déjà en cours de traitement', go: 'annuler-incertain', set: { paIncertain: 'cours' }, erreur: true }] };
     ['409', '401', '403', '404', '400'].forEach(function (q) {
-      o['annuler-refus-' + q] = { app: 'tel', ecran: 'p_annuler_refus', ref: 3, statut: statut, titre: 'Annuler : refus ' + q, heure: heure, set: { paRefus: q },
+      o['annuler-refus-' + q] = { app: 'tel', ecran: 'p_annuler_refus', ref: 3, statut: statut, titre: 'Annuler : refus ' + q, heure: heure, set: { paRefus: q, paRenvoi: false },
         note: { '409': 'Refus 409 RIDE_NOT_CANCELLABLE : la course est déjà prise en charge, terminée ou annulée par un autre acteur. Rien n\'est annulé par cette demande ; « Retour au suivi » relit la course (le prototype rouvre le suivi « en course », cas d\'une prise en charge entre-temps ; si un autre acteur avait annulé, le suivi montrerait « Course annulée »).',
           '401': 'Refus 401 : session terminée. L\'app demande de se reconnecter (parcours de connexion, hors maquette) ; l\'annulation n\'a pas été envoyée.',
           '403': 'Refus 403 : cette course n\'est pas celle de ce compte. L\'annulation n\'a pas été envoyée.',
           '404': 'Refus 404 : la course n\'existe pas ou plus. L\'annulation n\'a pas été envoyée.',
           '400': 'Refus 400 : demande refusée par le cœur (ne devrait pas arriver avec une liste de motifs). L\'annulation n\'a pas été envoyée.' }[q] };
+    });
+    /* Renvoi après une annulation non confirmée : le premier envoi a pu aboutir. Un refus reçu au renvoi ne dit donc jamais « l'annulation n'a pas été
+       envoyée » ni « rien n'a été annulé » ; il dit que le premier envoi a peut-être été enregistré, et « Retour au suivi » relit la course. */
+    var rv = Object.assign({}, o['annuler-envoi']);
+    rv.titre = 'Annuler : renvoi en cours';
+    rv.set = function (d) { if (!DEP[d.paDepuis]) d.paDepuis = 'vers'; if (!d.paMotif) d.paMotif = 'avis'; d.paIncertain = null; d.paRenvoi = true; };
+    rv.note = 'Renvoi de « Réessayer l\'envoi », sous la même clé d\'idempotence, après une annulation non confirmée. Même écran que l\'envoi. Les refus joués ici (variantes) se lisent autrement qu\'au premier envoi : le premier envoi a peut-être abouti (proposition 59).';
+    rv.variantes = o['annuler-envoi'].variantes.map(function (v) { return v.go.indexOf('annuler-refus-') === 0 ? Object.assign({}, v, { go: v.go.replace('annuler-refus-', 'annuler-renvoi-refus-') }) : v; });
+    o['annuler-renvoi'] = rv;
+    ['409', '401', '403', '404', '400'].forEach(function (q) {
+      o['annuler-renvoi-refus-' + q] = Object.assign({}, o['annuler-refus-' + q], { titre: 'Annuler : refus ' + q + ' au renvoi', set: { paRefus: q, paRenvoi: true },
+        note: 'Refus ' + q + ' reçu au renvoi, après un premier envoi non confirmé : le premier envoi a peut-être été enregistré (course annulée ou non). ' + (q === '409' ? 'Le 409 ne dit donc pas « Rien n\'a été annulé par votre demande » : « Votre premier envoi a peut-être été enregistré. Le suivi affiche l\'état à jour de votre course. »' : 'L\'écran ne dit pas « l\'annulation n\'a pas été envoyée » : titre « Annulation non confirmée », texte « Votre premier envoi a peut-être été enregistré… ».') + ' « Retour au suivi » relit la course.' });
     });
     return o;
   }

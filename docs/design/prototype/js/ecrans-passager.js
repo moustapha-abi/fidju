@@ -22,11 +22,13 @@
   }
   E.destNom = destNom;
 
+  /* Logo du client (docs/design/logo/vectoriel), jamais le nom en texte (CLAUDE.md, ressources du client) */
+  var LOGO_P = '<span class="marque marque-logo"><img src="../logo/vectoriel/logo-fidju-sans-slogan.svg" alt="FIDJU" height="32"></span>';
   function entete(c, opts) {
     opts = opts || {};
     return '<div class="p-entete">' +
       (opts.retour ? '<button type="button" class="pastille" data-go="' + opts.retour + '">' + ic('retour', 22) + '<span>' + c.t('commun.retour') + '</span></button>'
-        : '<span class="marque" aria-label="FIDJU">FIDJU</span>') +
+        : LOGO_P) +
       '<span class="p-entete-d">' +
       (opts.retour ? '' : '<button type="button" class="avatar-btn" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '" aria-label="' + c.t('p.nav.compte') + '">AD</button>') +
       '</span></div>';
@@ -205,13 +207,15 @@
   E.p_annuler_refus = function (c, d) {
     var q = d.paRefus || '409';
     var est409 = q === '409';
-    var texte = est409 ? c.t('p.ann.refusTexte') : c.t('p.ann.r' + q);
+    /* Refus reçu au renvoi, après un premier envoi non confirmé : le premier envoi a pu aboutir, l'écran ne dit jamais « n'a pas été envoyée » ni « rien n'a été annulé » */
+    var renvoi = !!d.paRenvoi;
+    var texte = est409 ? c.t('p.ann.refusTexte') : c.t('p.ann.r' + q + (renvoi ? 'Renvoi' : ''));
     return ui.barreTel(c) + '<div class="p-plein centre p-annuler-refus">' +
       ui.horsLigne(c, 'commun.sansReseau') +
       '<div class="icone-ronde jaune">' + ic(est409 ? 'info' : 'erreur', 30) + '</div>' +
-      '<h1 class="titre-page">' + c.t(est409 ? 'p.ann.refusTitre' : 'p.ann.nonEnvoyee') + '</h1>' +
+      '<h1 class="titre-page">' + c.t(est409 ? 'p.ann.refusTitre' : (renvoi ? 'p.ann.titreIncertain' : 'p.ann.nonEnvoyee')) + '</h1>' +
       '<p class="texte">' + texte + '</p>' +
-      (est409 ? '<p class="texte">' + c.t('p.ann.refusSuite') + '</p>' : '') +
+      (est409 ? '<p class="texte">' + c.t(renvoi ? 'p.ann.refusSuiteRenvoi' : 'p.ann.refusSuite') + '</p>' : '') +
       '<button type="button" class="btn btn-p" data-act="annulerRetour" data-go="' + (est409 ? 'suivi-encourse' : annDepuis(d)) + '">' + c.t('p.ann.retour') + '</button></div>';
   };
 
@@ -356,7 +360,7 @@
     lignes.push([c.t('p.recu.mode'), mode]);
     lignes.push([c.t('p.recu.ref'), ref]);
     return ui.barreTel(c) + '<div class="p-plein recu-page">' +
-      '<div class="p-entete statique"><span class="marque">FIDJU</span></div>' +
+      '<div class="p-entete statique">' + LOGO_P + '</div>' +
       ui.horsLigne(c, 'p.hl.recu') +
       '<div class="succes-bandeau">' + ic('valide', 26) + '<div><b>' + c.t('p.recu.titre') + '</b><span>' + c.t('p.recu.sous') + '</span></div></div>' +
       '<div class="recu"><div class="recu-tete"><span>' + c.t('p.recu.recu') + ' · C-DEMO-1024</span><b>' + ui.fcfa(paye) + '</b></div>' +
