@@ -129,6 +129,13 @@ enum RideOrigin {
   };
 }
 
+/// Règle unique : la course est-elle hélée ? Une origine connue du cœur ([origin]) prime sur le
+/// drapeau [flag] posé par l'écran « Course hélée ». Sans origine (absente, inconnue de cette
+/// version, course pas encore lue), le drapeau décide, et sans drapeau la course n'est pas
+/// tenue pour hélée (comportement d'avant `Ride.origin`).
+bool isHailedOrigin(RideOrigin? origin, {bool flag = false}) =>
+    origin == null ? flag : origin == RideOrigin.hailed;
+
 /// Course vue par le chauffeur (`Ride` du contrat, vue `DRIVER`). Ne garde que ce
 /// que les écrans « Vers le passager », « Sur place », « En course » et « Course
 /// terminée » montrent : le contrat n'y sert pas l'identifiant du compte passager
@@ -194,6 +201,27 @@ class DriverRide {
   /// Le chauffeur peut signaler le passager de cette course (L1-SAF-02) : seulement si son
   /// origine est connue et n'est pas `HELEE`. Origine absente ou inconnue : non.
   bool get passengerReportable => origin == RideOrigin.app || origin == RideOrigin.dispatcher;
+
+  /// Cette course, avec l'origine de [known] si elle n'en porte pas : un message direct peut
+  /// arriver sans `origin`, la course déjà connue (même `id`) la garde alors.
+  DriverRide keepingOriginOf(DriverRide? known) {
+    final RideOrigin? kept = known?.origin;
+    if (origin != null || kept == null || known!.id != id) return this;
+    return DriverRide(
+      id: id,
+      status: status,
+      passengerName: passengerName,
+      pickupLabel: pickupLabel,
+      pickupEtaSeconds: pickupEtaSeconds,
+      dropoffLabel: dropoffLabel,
+      amountDueXof: amountDueXof,
+      paymentMethod: paymentMethod,
+      paymentStatus: paymentStatus,
+      mobilePaymentDeadlineAt: mobilePaymentDeadlineAt,
+      revision: revision,
+      origin: kept,
+    );
+  }
 
   /// La même course au statut `PAYEE` : un paiement vient d'être enregistré par le cœur.
   /// Le jeton d'ordre est gardé : la prochaine lecture du cœur, plus récente, la remplace.

@@ -62,7 +62,8 @@ class RideScreen extends ConsumerStatefulWidget {
   final String rideId;
 
   /// Course hélée déjà confirmée par le cœur : la confirmation de l'alerte ne nomme pas
-  /// de passager (L1-SAF-01).
+  /// de passager (L1-SAF-01). Ne sert que tant que l'origine de la course n'est pas lue
+  /// (hors réseau, réponse de création) : une origine connue du cœur prime ([isHailedOrigin]).
   final bool hailed;
 
   /// Vrai quand le parcours est déjà ouvert sur cette course (`RideController.begin`,
@@ -153,7 +154,8 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
   /// La porte « Signaler le passager » n'est offerte que pour une course qui n'est pas hélée
   /// ici, et dont le cœur a servi une origine connue autre que `HELEE` : une course hélée reprise
   /// après un redémarrage n'a plus le drapeau [RideScreen.hailed], mais garde son origine.
-  bool _canReport(DriverRide ride) => !widget.hailed && ride.passengerReportable;
+  bool _canReport(DriverRide ride) =>
+      !isHailedOrigin(ride.origin, flag: widget.hailed) && ride.passengerReportable;
 
   /// Route de l'encaissement en espèces de la course [ride] (`TERMINEE`).
   Route<void> _cashRoute(DriverRide ride) => MaterialPageRoute<void>(
@@ -198,7 +200,10 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
   /// y compris quand « Terminer la course » attend en file ou que son issue est incertaine.
   List<Widget> _alertWhileInProgress(DriverRide? ride) => <Widget>[
     if (ride != null && ride.status == RideStatus.inProgress)
-      AlertEntryButton(rideId: ride.id, hailed: widget.hailed),
+      AlertEntryButton(
+        rideId: ride.id,
+        hailed: isHailedOrigin(ride.origin, flag: widget.hailed),
+      ),
   ];
 
   @override
@@ -316,7 +321,10 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
             // L'alerte du chauffeur n'est offerte qu'en course (L1-SAF-01, proposition 27
             // du dossier de design) ; « Alerte » reste le dernier bouton.
             if (ride.status == RideStatus.inProgress)
-              AlertEntryButton(rideId: ride.id, hailed: widget.hailed),
+              AlertEntryButton(
+                rideId: ride.id,
+                hailed: isHailedOrigin(ride.origin, flag: widget.hailed),
+              ),
           ],
         );
       case RidePhase.queued:

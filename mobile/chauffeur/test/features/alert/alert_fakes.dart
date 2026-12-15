@@ -69,6 +69,8 @@ Future<ProviderContainer> pumpAlert(
   bool open = true,
   double textScale = 1.0,
   Key? boundaryKey,
+  bool hailed = false,
+  DriverRide? initialRide,
 }) async {
   usePhonePortrait(tester);
   final ProviderContainer container = alertContainer(
@@ -86,7 +88,7 @@ Future<ProviderContainer> pumpAlert(
       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
       child: child!,
     ),
-    home: const RideScreen(rideId: demoRideId),
+    home: RideScreen(rideId: demoRideId, hailed: hailed, initialRide: initialRide),
   );
   if (boundaryKey != null) app = RepaintBoundary(key: boundaryKey, child: app);
   await tester.pumpWidget(UncontrolledProviderScope(container: container, child: app));
