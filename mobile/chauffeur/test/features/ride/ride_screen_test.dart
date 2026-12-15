@@ -311,7 +311,7 @@ void main() {
       expect(find.text(fr.rideTrace('T-404')), findsOneWidget);
     });
 
-    testWidgets('annulation reçue puis lecture en 5xx : « Course annulée » reste, le bandeau dit « Hors réseau » (#642)', (tester) async {
+    testWidgets('annulation reçue puis lecture en 5xx : « Course annulée » reste, sans bandeau ni message (#642)', (tester) async {
       final FakeRideGateway gateway = FakeRideGateway();
       final ProviderContainer container = await pumpRide(tester, gateway);
       final RideController controller = container.read(rideControllerProvider.notifier);
@@ -323,7 +323,8 @@ void main() {
 
       expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
       expect(find.text(fr.rideLoadFailedTitle), findsNothing);
-      expect(find.text(fr.rideOfflineBanner), findsOneWidget);
+      expect(find.text(fr.rideFailureUnexpected), findsNothing);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
 
       // L'écran « annulée » n'offre pas « Actualiser » : c'est le suivi (retour du réseau,
       // relecture périodique) qui relit.
@@ -332,6 +333,43 @@ void main() {
       await tester.pumpAndSettle();
       // La lecture rend une course plus ancienne : l'annulation reçue reste.
       expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+    });
+
+    testWidgets('« Vers le passager » puis lecture en 5xx : course gardée, message, « Actualiser », aucun bandeau (#642)', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway();
+      final ProviderContainer container = await pumpRide(tester, gateway);
+
+      gateway.loadError = const ApiProblem(status: 503, code: 'SERVICE_UNAVAILABLE');
+      await container.read(rideControllerProvider.notifier).reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideStatusToPassenger), findsOneWidget);
+      expect(find.text(fr.rideFailureUnexpected), findsOneWidget);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+      expect(button(fr.rideArrive), findsOneWidget);
+      expect(button(fr.rideRefresh), findsOneWidget);
+
+      gateway.loadError = null;
+      await tester.ensureVisible(button(fr.rideRefresh));
+      await tester.tap(button(fr.rideRefresh));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.rideFailureUnexpected), findsNothing);
+      expect(button(fr.rideRefresh), findsNothing);
+      expect(button(fr.rideArrive), findsOneWidget);
+    });
+
+    testWidgets('« Sur place » puis réponse illisible : « Actualiser » aussi', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway(ride: demoRide(status: RideStatus.onSite));
+      final ProviderContainer container = await pumpRide(tester, gateway);
+
+      gateway.loadError = const UnexpectedRideResponse();
+      await container.read(rideControllerProvider.notifier).reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideFailureUnexpected), findsOneWidget);
+      expect(button(fr.rideStart), findsOneWidget);
+      expect(button(fr.rideRefresh), findsOneWidget);
       expect(find.text(fr.rideOfflineBanner), findsNothing);
     });
 

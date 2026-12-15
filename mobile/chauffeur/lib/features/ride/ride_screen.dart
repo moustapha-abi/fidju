@@ -216,6 +216,17 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
     final RideAction? action = state.action;
     final DriverRide? ride = state.ride;
     final Widget refresh = RideButton(label: l10n.rideRefresh, onPressed: controller.reload);
+    // Course gardée après un échec de lecture : « Actualiser » sous le geste principal.
+    final Widget refreshSecondary = RideButton(
+      label: l10n.rideRefresh,
+      secondary: true,
+      onPressed: controller.reload,
+    );
+    final Widget readFailureNotice = _Notice(
+      icon: Icons.error_outline,
+      title: l10n.rideLoadFailedTitle,
+      text: failureText(l10n, RideFailure.unexpected),
+    );
 
     switch (state.phase) {
       case RidePhase.loading:
@@ -240,8 +251,19 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       case RidePhase.sending:
         if (ride == null) return scaffold(body: const SizedBox.shrink());
         final bool sending = state.phase == RidePhase.sending;
+        // Course gardée après un échec de lecture du cœur : message et « Actualiser ».
+        final bool readFailed = state.readFailed && !sending;
         return scaffold(
-          body: _RideBlock(ride: ride, showEta: !state.offline),
+          body: readFailed
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    _RideBlock(ride: ride, showEta: !state.offline),
+                    const SizedBox(height: FidjuSpacing.xl),
+                    readFailureNotice,
+                  ],
+                )
+              : _RideBlock(ride: ride, showEta: !state.offline),
           actions: <Widget>[
             switch (ride.status) {
               RideStatus.inProgress => RideButton(
@@ -263,6 +285,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                 onPressed: sending ? null : controller.arrive,
               ),
             },
+            if (readFailed) refreshSecondary,
             // Annulation par le chauffeur (L1-RID-04) : avant la prise en charge seulement,
             // jamais en `EN_COURSE`. Bouton secondaire sous le geste principal.
             if (ride.status == RideStatus.accepted || ride.status == RideStatus.onSite)
@@ -347,6 +370,10 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                   _ => l10n.rideExpiredArriveText,
                 },
               ),
+              if (state.readFailed) ...<Widget>[
+                const SizedBox(height: FidjuSpacing.xl),
+                readFailureNotice,
+              ],
             ],
           ),
           // Le geste est de nouveau possible : une nouvelle action, une nouvelle clé.
@@ -365,6 +392,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
               ),
               _ => RideButton(label: l10n.rideArrive, onPressed: controller.arrive),
             },
+            if (state.readFailed) refreshSecondary,
             ..._alertWhileInProgress(ride),
           ],
         );

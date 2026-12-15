@@ -53,6 +53,7 @@ class RideState {
     this.offline = false,
     this.waveStage,
     this.paidAfterWait = false,
+    this.readFailed = false,
   });
 
   /// Course suivie, donnée à l'ouverture de l'écran.
@@ -85,6 +86,12 @@ class RideState {
   /// Wave : « Course payée » est alors affiché avec « Je suis disponible ».
   final bool paidAfterWait;
 
+  /// Vrai quand la dernière lecture du cœur a échoué (5xx, réponse illisible, erreur interne)
+  /// alors qu'une course est connue : elle reste à l'écran, avec « Actualiser » et la relecture
+  /// automatique, sans le bandeau « Hors réseau » (le téléphone a du réseau). Remis à faux par
+  /// une lecture réussie ou un refus définitif.
+  final bool readFailed;
+
   RideState copyWith({
     RidePhase? phase,
     DriverRide? ride,
@@ -97,6 +104,7 @@ class RideState {
     bool? offline,
     RideWaveStage? waveStage,
     bool? paidAfterWait,
+    bool? readFailed,
   }) => RideState(
     rideId: rideId,
     phase: phase ?? this.phase,
@@ -109,5 +117,6 @@ class RideState {
     offline: offline ?? this.offline,
     waveStage: waveStage ?? this.waveStage,
     paidAfterWait: paidAfterWait ?? this.paidAfterWait,
+    readFailed: readFailed ?? this.readFailed,
   );
 }

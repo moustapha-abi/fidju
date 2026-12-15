@@ -198,7 +198,9 @@ class RideController extends Notifier<RideState> {
     try {
       final DriverRide ride = await _gateway.loadRide(rideId);
       if (!_current(generation)) return;
-      _onFreshRide(ride);
+      _onFreshRide(ride, read: true);
+      // Lecture réussie : « Actualiser » et la relecture automatique ont fait leur travail.
+      if (state.readFailed) state = state.copyWith(readFailed: false);
       if (keyGone && _queuedKey == trackedKey) _expireWaiting();
     } on NetworkUnavailable {
       if (!_current(generation)) return;
@@ -209,12 +211,12 @@ class RideController extends Notifier<RideState> {
               failure: RideFailure.network,
               clearTraceId: true,
             )
-          : state.copyWith(offline: true);
+          : state.copyWith(offline: true, readFailed: false);
     } on ApiProblem catch (problem) {
       if (!_current(generation)) return;
       final RideFailure failure = rideFailureFromProblem(problem);
       if (_keepsKnownRide(failure)) {
-        state = state.copyWith(offline: true);
+        _keepAfterReadFailure();
         return;
       }
       // Pendant l'attente d'une action, l'échec de lecture n'est qu'une
@@ -224,19 +226,29 @@ class RideController extends Notifier<RideState> {
         failure: failure,
         traceId: problem.traceId,
         clearTraceId: problem.traceId == null,
+        readFailed: false,
       );
     } on Object {
       if (!_current(generation)) return;
       if (_keepsKnownRide(RideFailure.unexpected)) {
-        state = state.copyWith(offline: true);
+        _keepAfterReadFailure();
         return;
       }
       state = state.copyWith(
         phase: _waiting ? null : RidePhase.loadFailed,
         failure: RideFailure.unexpected,
         clearTraceId: true,
+        readFailed: false,
       );
     }
+  }
+
+  /// Le cœur a répondu mal (5xx, réponse illisible) : la course connue reste, sans le bandeau
+  /// « Hors réseau » (le téléphone a du réseau). Hors attente Wave, qui relit déjà de son côté
+  /// et n'affiche rien, [RideState.readFailed] ouvre « Actualiser » et la relecture automatique
+  /// de l'hôte.
+  void _keepAfterReadFailure() {
+    state = state.copyWith(offline: false, readFailed: state.waveStage == null);
   }
 
   /// Un refus définitif du cœur (401, 403, 404) : ni session, ni droit, ni course.
@@ -247,8 +259,7 @@ class RideController extends Notifier<RideState> {
 
   /// Un échec de lecture (5xx, réponse illisible, erreur interne) ne remplace pas par
   /// l'écran d'erreur une course déjà connue, reçue en direct ou lue plus tôt, annulation
-  /// comprise : elle reste à l'écran avec l'indication « Hors réseau », et « Actualiser » comme
-  /// le suivi périodique relisent. Un refus définitif ([_isDefinitive]) affiche toujours l'erreur ;
+  /// comprise : elle reste à l'écran ([_keepAfterReadFailure]). Un refus définitif ([_isDefinitive]) affiche toujours l'erreur ;
   /// pendant l'attente d'une action ([_waiting]), l'indication de l'échec reste celle de l'attente.
   bool _keepsKnownRide(RideFailure failure) =>
       state.ride != null &&
@@ -330,10 +341,11 @@ class RideController extends Notifier<RideState> {
     _onFreshRide(ride);
   }
 
-  /// Course relue : elle remplace l'état, sauf si elle est plus ancienne ou égale à
+  /// Course relue ([read] : réponse du cœur à une lecture, par opposition à un message direct ou
+  /// à la course initiale) : elle remplace l'état, sauf si elle est plus ancienne ou égale à
   /// celle déjà appliquée, ou si une action en file n'a rien changé au statut
   /// (l'attente reste affichée).
-  void _onFreshRide(DriverRide ride) {
+  void _onFreshRide(DriverRide ride, {bool read = false}) {
     final DriverRide? known = state.ride;
     switch (_orderOf(ride)) {
       case _Order.older:
@@ -351,10 +363,12 @@ class RideController extends Notifier<RideState> {
           return;
         }
         if (known != null && state.phase == RidePhase.loadFailed) {
-          // Refus de lecture sur une course connue (401, 403, 404) : la lecture réussit à
-          // la même révision, l'écran d'erreur se retire. Même suite qu'une course plus
-          // récente (attente en file gardée, sinon phase fixée par le statut).
-          break;
+          // Refus de lecture sur une course connue (401, 403, 404) : seule une lecture REST
+          // réussie à la même révision retire l'écran d'erreur, avec la même suite qu'une
+          // course plus récente (attente en file gardée, sinon phase fixée par le statut). Un
+          // message direct de même révision ne prouve pas que le refus est levé : il ne change rien.
+          if (read) break;
+          return;
         }
         _liftOffline();
         return;
@@ -450,7 +464,7 @@ class RideController extends Notifier<RideState> {
     try {
       final DriverRide ride = await _gateway.loadRide(rideId);
       if (!_current(generation) || !_waveAllowed) return;
-      _onFreshRide(ride);
+      _onFreshRide(ride, read: true);
     } on NetworkUnavailable {
       if (_current(generation) && !state.offline) state = state.copyWith(offline: true);
     } on ApiProblem catch (problem) {
