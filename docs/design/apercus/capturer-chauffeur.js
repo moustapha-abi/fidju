@@ -1,7 +1,7 @@
 // Captures des écrans de l'app chauffeur en téléphone portrait (360 × 800), rendues depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|paye-en-file|annulation-incertaine|rappel-encaissement|signalement|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|paye-en-file|annulation-incertaine|rappel-encaissement|signalement|mise-en-service|tout] [--sans-outfit]
 //
 // Lots : « connexion » (écran de connexion, PR #305), « service » (planning, contrôle, kilométrage, hors planning,
 // disponible, service fermé : deuxième pull request de l'issue #301), « course » (course proposée, refusée, vers le passager,
@@ -9,7 +9,7 @@
 // course payée, récapitulatif, fermetures refusées : quatrième pull request), « alertes » (alerte du chauffeur et états
 // d'exception : position indisponible, session expirée, téléphone désactivé, actions en attente d'envoi, rappel hors
 // service : cinquième et dernière pull request), « position » (écran de position du chauffeur selon les choix A2, B1 et C1,
-// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). « paye-en-file » (course payée dont l'encaissement ou la déclaration Wave est en file sans réseau, choix C du 9 décembre 2026, issue #562 ; une capture à 200 % de taille de texte), « annulation-incertaine » (annulation du chauffeur non confirmée et indice de défilement, issue #151 et #301 : états sans réseau, réseau de retour, en cours de traitement, renvoi, et trois captures à 200 % de taille de texte). « rappel-encaissement » (rappel d'un encaissement en espèces en file ou refusé sur « Disponible » et à la fermeture du service, issue #199 : douze captures dont quatre à 130 % de taille de texte). Sans --lot, tous les états sont joués.
+// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). « paye-en-file » (course payée dont l'encaissement ou la déclaration Wave est en file sans réseau, choix C du 9 décembre 2026, issue #562 ; une capture à 200 % de taille de texte), « annulation-incertaine » (annulation du chauffeur non confirmée et indice de défilement, issue #151 et #301 : états sans réseau, réseau de retour, en cours de traitement, renvoi, et trois captures à 200 % de taille de texte). « rappel-encaissement » (rappel d'un encaissement en espèces en file ou refusé sur « Disponible » et à la fermeture du service, issue #199 : douze captures dont quatre à 130 % de taille de texte). « mise-en-service » (écran de mise en service du téléphone de test, APK de recette seulement, ADR 0087, issue #641, proposition 61 : dix-huit captures dont sept à 130 % de taille de texte). Sans --lot, tous les états sont joués.
 //
 // Le script ouvre docs/design/prototype/index.html (file://), joue chaque état listé dans CAPTURES, enregistre
 // l'écran du téléphone (360 × 800 dp, densité 2) puis contrôle l'écran : aucun élément ne déborde du cadre,
@@ -248,6 +248,28 @@ const CAPTURES = [
   { lot: 'signalement', f: '15-signaler-champ-rempli-texte-130', hash: 'p1/c-signaler-saisi', texte: 1.3 },
   { lot: 'signalement', f: '16-signaler-sans-reseau-texte-130', hash: 'p1/c-signaler-saisi', horsLigne: true, texte: 1.3 },
   { lot: 'signalement', f: '17-course-payee-porte-d-entree-texte-130', hash: 'p1/paye', texte: 1.3 },
+
+  // Mise en service du téléphone de test, APK de recette seulement (ADR 0087, issue #641, proposition 61) : saisie de l'identifiant de la fiche,
+  // format refusé, préparation de la clé, échec de création de la clé, clé publique et empreinte (identifiant verrouillé), redémarrage,
+  // connexion de recette et connexion refusée tant que l'enrôlement n'est pas fait ; sans réseau ; textes à 130 %.
+  { lot: 'mise-en-service', f: '01-saisie-champ-vide', hash: 'p4/ms-saisie' },
+  { lot: 'mise-en-service', f: '02-saisie-identifiant-colle', hash: 'p4/ms-saisie-pret' },
+  { lot: 'mise-en-service', f: '03-format-refuse', hash: 'p4/ms-saisie-mauvais', clics: ['[data-act="msValider"]'] },
+  { lot: 'mise-en-service', f: '04-preparation-de-la-cle', hash: 'p4/ms-prepare' },
+  { lot: 'mise-en-service', f: '05-echec-de-creation-de-la-cle', hash: 'p4/ms-echec' },
+  { lot: 'mise-en-service', f: '06-cle-creee-empreinte-a-comparer', hash: 'p4/ms-cle' },
+  { lot: 'mise-en-service', f: '07-redemarrage-identifiant-deja-verrouille', hash: 'p4/ms-verrouille' },
+  { lot: 'mise-en-service', f: '08-connexion-de-recette', hash: 'p4/ms-connexion' },
+  { lot: 'mise-en-service', f: '09-connexion-refusee-enrolement-pas-fait', hash: 'p4/ms-refus' },
+  { lot: 'mise-en-service', f: '10-saisie-champ-vide-sans-reseau', hash: 'p4/ms-saisie', horsLigne: true },
+  { lot: 'mise-en-service', f: '11-cle-creee-sans-reseau', hash: 'p4/ms-cle', horsLigne: true },
+  { lot: 'mise-en-service', f: '12-saisie-champ-vide-texte-130', hash: 'p4/ms-saisie', texte: 1.3 },
+  { lot: 'mise-en-service', f: '13-format-refuse-texte-130', hash: 'p4/ms-saisie-mauvais', clics: ['[data-act="msValider"]'], texte: 1.3 },
+  { lot: 'mise-en-service', f: '14-preparation-de-la-cle-texte-130', hash: 'p4/ms-prepare', texte: 1.3 },
+  { lot: 'mise-en-service', f: '15-echec-de-creation-de-la-cle-texte-130', hash: 'p4/ms-echec', texte: 1.3 },
+  { lot: 'mise-en-service', f: '16-cle-creee-texte-130', hash: 'p4/ms-cle', texte: 1.3 },
+  { lot: 'mise-en-service', f: '17-cle-creee-texte-130-bas-de-zone', hash: 'p4/ms-cle', texte: 1.3, defiler: 'fin' },
+  { lot: 'mise-en-service', f: '18-connexion-refusee-texte-130', hash: 'p4/ms-refus', texte: 1.3 },
 ];
 
 // Luminance relative et rapport de contraste (WCAG 2.1), exécutés dans la page.
@@ -395,13 +417,15 @@ function controleDansLaPage({ L, H, texte, indice }) {
           // Annulation : au-delà de 130 %, la raison passe dans la zone qui défile, sous le compteur, comme dans l'app (seuls les boutons restent fixés)
           const raison = app.querySelector('.chf-ann .chf-fixe .chf-raison');
           if (raison && k > 1.3) app.querySelector('.chf-ann .chf-defile').appendChild(raison);
-          const els = Array.from(app.querySelectorAll('.chf-pan *, .chf-corps *')).filter((e) => !e.closest('svg') && Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim()));
+          const els = Array.from(app.querySelectorAll('.chf-pan *, .chf-corps *, .chf-rec .chf-actions *')).filter((e) => !e.closest('svg') && Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim()));
           const tailles = els.map((e) => parseFloat(getComputedStyle(e).fontSize));
           els.forEach((e, i) => { e.style.fontSize = (tailles[i] * k) + 'px'; });
+          // Mise en service : le champ de l'identifiant, même vide (son indication de saisie), suit la taille de texte
+          app.querySelectorAll('.ms-champ textarea').forEach((t) => { t.style.fontSize = (15.5 * k) + 'px'; });
         }, cap.texte);
         // « panneauDefile » : sur « Disponible », le panneau noir prend la hauteur restante et défile (la carte disparaît), comme l'app à grande taille de texte
         if (cap.panneauDefile) await page.addStyleTag({ content: '.appareil.app-chf .chf-dispo .chf-pan { flex: 0 1 auto !important; min-height: 0; margin-top: 0 !important; border-radius: 0 !important; } .appareil.app-chf .chf-dispo .chf-pan > * { flex: none !important; } .appareil.app-chf .chf-dispo .chf-carte { min-height: 0 !important; flex: 0 1 0px !important; }' });
-        await page.addStyleTag({ content: '.appareil.app-chf .chf-corps, .appareil.app-chf .chf-pan { overflow-y: auto !important; } .appareil.app-chf .chf-pan * { overflow-wrap: anywhere; min-width: 0; } .appareil.app-chf .chf-pan .compteurs { grid-template-columns: 1fr !important; } .appareil.app-chf .chf-pan .paie-montant b { font-size: 56px !important; overflow-wrap: normal; } .appareil.app-chf .chf-ann .tab-btn { height: auto !important; min-height: 72px; padding-top: 10px; padding-bottom: 10px; line-height: 1.15; } .appareil.app-chf .chf-ann .tab-btn2 { height: auto !important; min-height: 64px; padding-top: 10px; padding-bottom: 10px; line-height: 1.15; } .appareil.app-chf .chf-dispo:has(.chf-ann) .chf-carte { min-height: 0 !important; } .appareil.app-chf .chf-pan.chf-ann { margin-top: 0 !important; } .appareil.app-chf .chf-ann .champ.ann { min-height: 0; } .appareil.app-chf .chf-ann .champ.ann textarea { height: 160px !important; line-height: 1.25; }' });
+        await page.addStyleTag({ content: '.appareil.app-chf .chf-corps, .appareil.app-chf .chf-pan { overflow-y: auto !important; } .appareil.app-chf .chf-pan * { overflow-wrap: anywhere; min-width: 0; } .appareil.app-chf .chf-pan .compteurs { grid-template-columns: 1fr !important; } .appareil.app-chf .chf-pan .paie-montant b { font-size: 56px !important; overflow-wrap: normal; } .appareil.app-chf .chf-ann .tab-btn { height: auto !important; min-height: 72px; padding-top: 10px; padding-bottom: 10px; line-height: 1.15; } .appareil.app-chf .chf-ann .tab-btn2 { height: auto !important; min-height: 64px; padding-top: 10px; padding-bottom: 10px; line-height: 1.15; } .appareil.app-chf .chf-dispo:has(.chf-ann) .chf-carte { min-height: 0 !important; } .appareil.app-chf .chf-pan.chf-ann { margin-top: 0 !important; } .appareil.app-chf .chf-ann .champ.ann { min-height: 0; } .appareil.app-chf .chf-ann .champ.ann textarea { height: 160px !important; line-height: 1.25; } .appareil.app-chf .chf-rec .tab-btn { height: auto !important; min-height: 72px; padding-top: 10px; padding-bottom: 10px; line-height: 1.15; } .appareil.app-chf .chf-rec .tab-btn2 { height: auto !important; min-height: 64px; padding-top: 10px; padding-bottom: 10px; line-height: 1.15; } .appareil.app-chf .chf-rec .ms-champ textarea { height: 100px !important; line-height: 1.3; } .appareil.app-chf .chf-rec .ms-champ.ms-err textarea { height: 94px !important; }' });
       }
       // « defiler: champ » : le champ du motif est amené en haut de la zone, l'indice reste visible sous lui (reste : compteur, raison)
       if (cap.defiler === 'champ') await page.evaluate(() => { document.querySelectorAll('.appareil.app-chf .chf-defile').forEach((z) => { const c = z.querySelector('.champ.ann'); z.scrollTop += c.getBoundingClientRect().top - z.getBoundingClientRect().top - 40; }); });

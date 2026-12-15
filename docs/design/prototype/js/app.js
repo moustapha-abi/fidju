@@ -275,6 +275,15 @@
       d.paMotif = ''; d.paIncertain = null; d.paDoute = null; d.paRenvoi = false;
     },
     annRetour: function (v, d) { d.annSimule409 = false; d.annSimuleIncertain = null; d.annIncertain = null; d.annMotif = ''; },
+    /* Mise en service du téléphone de test (recette, ADR 0087, proposition 61). « Coller » : le prototype ne lit pas le presse-papiers, il colle
+       un identifiant fictif. « Valider » : l'identifiant doit avoir la forme fidju-tablette-<UUID en minuscules> ; sinon rien n'est enregistré. */
+    msColler: function (v, d) { d.msId = window.MS_ID; d.msErr = false; return false; },
+    msValider: function (v, d) {
+      var id = (d.msId || '').trim();
+      if (!id) return false;
+      if (!/^fidju-tablette-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) { d.msErr = true; return false; }
+      d.msErr = false; d.msId = id; return 'ms-prepare';
+    },
     noop: function () { return false; }
   };
 
@@ -302,6 +311,20 @@
     if (btn) { btn.disabled = !S.online; btn.setAttribute('aria-disabled', String(!S.online)); }
     var rs = document.getElementById('ann-raison'), pg = document.querySelector('.p-annuler');
     if (rs && S.online) rs.innerHTML = ic('valide', 22) + '<span>' + t(pg && pg.getAttribute('data-attribuee') === 'true' ? 'p.ann.preteCourse' : 'p.ann.preteDemande') + '</span>';
+  });
+
+  /* Saisie de l'identifiant de la mise en service : le bouton, la raison et le refus se mettent à jour sans refaire le rendu (le champ garde le focus) */
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-ms')) return;
+    S.d.msId = el.value; S.d.msErr = false;
+    var vide = !el.value.trim();
+    var btn = document.querySelector('[data-ms-ok]');
+    if (btn) { btn.disabled = vide; btn.setAttribute('aria-disabled', String(vide)); }
+    var rs = document.getElementById('ms-raison');
+    if (rs) rs.innerHTML = ic(vide ? 'info' : 'cadenas', 22) + '<span>' + t(vide ? 'd.ms.vide' : 'd.ms.pret') + '</span>';
+    var champ = el.closest('.champ'); if (champ) champ.classList.remove('ms-err');
+    var refus = document.querySelector('.ms-refus'); if (refus) refus.remove();
   });
 
   /* Saisie du signalement : mise à jour du bouton et du compteur sans refaire le rendu (le champ garde le focus) */

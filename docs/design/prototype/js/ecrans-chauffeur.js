@@ -35,6 +35,7 @@
     var nat = '<div class="chf-nat">' +
       '<div class="chf-haut"><span class="chf-logo"><img src="' + lien + '" alt="FIDJU" height="32"></span>' +
       '<div class="chf-horloge"><b>' + (c.heure || '07:02') + '</b><span>' + c.t('d.cnx.date') + '</span></div></div>' +
+      (d.recette ? '<p class="chf-rec-bande">' + c.t('d.ms.bande') + '</p>' : '') +
       '<div class="chf-vehicule">' + ic('tricycle', 28) + '<div><b>' + c.t('d.cnx.tricycle', { n: d.tri || '02' }) + '</b><span>DEMO-ZG-' + (d.tri || '02') + ' · ' + c.t('d.cnx.tablette') + ' DEMO-TAB-' + (d.tri || '02') + '</span></div></div>' +
       '<div class="chf-rappels">' +
       (d.deconnecte ? '<p class="chf-ok" role="status">' + ic('valide', 22) + '<span>' + c.t('d.cnx.deconnecte') + '</span></p>' : '<p>' + ic('horloge', 22) + '<span>' + c.t('d.cnx.sous') + '</span></p>') +
@@ -891,5 +892,101 @@
   };
   /* Signalement enregistré : retour à l'écran d'origine (course payée, ou Disponible après l'annulation) avec un message */
   E.c_signaler_fait = function (c, d) { return d.sigDepuis === 'c-annulee' ? E.c_annulee(c, d) : E.c_paye(c, d); };
+
+  /* ------------------------------------------------------------------------------------------------
+     Mise en service du téléphone de test, APK de recette seulement (ADR 0087, issue #641, proposition 61).
+     Gabarit « formulaire » : partie haute noire avec le logo et la pastille « Recette », feuille blanche, actions collées en bas.
+     Écrans : saisie de l'identifiant de la fiche (fidju-tablette-<UUID>), préparation de la clé, échec de création de la clé,
+     identifiant verrouillé avec la clé publique et son empreinte (seules données affichées), refus de connexion tant que
+     l'enrôlement n'est pas fait. Aucune adresse n'est saisie ni affichée (figées à la compilation). Pas de rouge.
+     ------------------------------------------------------------------------------------------------ */
+  var MS_ID = 'fidju-tablette-00000000-0000-4000-8000-00000000de01';
+  var MS_EMPREINTE = ['de000001', 'de000002', 'de000003', 'de000004', 'de000005', 'de000006', 'de000007', 'de000008'];
+  var MS_CLE = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE' + new Array(22).join('DEMO') + 'DE==';
+  window.MS_ID = MS_ID;
+
+  function ecranRecette(c, d, corps, actions) {
+    var haut = '<div class="chf-nat"><div class="chf-haut"><span class="chf-logo"><img src="' + LOGO + '" alt="FIDJU" height="32"></span>' +
+      '<span class="pastille-recette">' + c.t('d.ms.recette') + '</span></div></div>';
+    return ui.barreChf(c) + '<div class="chf-cnx chf-serv chf-rec">' + haut +
+      '<div class="chf-bas"><div class="chf-corps">' + corps + '</div><div class="chf-actions">' + actions + '</div></div></div>';
+  }
+  /* Zone qui défile avec l'indice de défilement du composant de l'app (_HintedScroll) */
+  function zoneDefile(html) {
+    return '<div class="chf-defwrap"><div class="chf-defile" data-defile>' + html + '</div><div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div>';
+  }
+  /* Identifiant de la fiche : le préfixe en gris, la partie que le script demande en gras */
+  function idMs(id) {
+    var pre = 'fidju-tablette-';
+    return id.indexOf(pre) === 0 ? '<span class="ms-pre">' + pre + '</span><b>' + ui.esc(id.slice(pre.length)) + '</b>' : '<b>' + ui.esc(id) + '</b>';
+  }
+
+  /* Saisie (coller) de l'identifiant. d.msId : texte du champ ; d.msErr : le dernier « Valider » a été refusé. */
+  E.c_ms_saisie = function (c, d) {
+    var texte = d.msId || '';
+    var vide = !texte.trim();
+    var raison = vide ? { ic: 'info', t: 'd.ms.vide' } : { ic: 'cadenas', t: 'd.ms.pret' };
+    var refus = !vide && d.msErr;
+    var defile = '<h1 class="chf-h1">' + c.t('d.ms.titre') + '</h1><p class="chf-sous">' + c.t('d.ms.sous') + '</p>' +
+      '<label class="lbl ms-lbl-champ" for="ms-id">' + c.t('d.ms.champ') + '</label>' +
+      '<div class="champ ms-champ zone' + (refus ? ' ms-err' : '') + '"><textarea id="ms-id" data-ms rows="3" maxlength="120" spellcheck="false" autocapitalize="none" autocomplete="off" autocorrect="off" placeholder="' + ui.esc(c.t('d.ms.placeholder')) + '" aria-describedby="ms-forme ms-raison">' + ui.esc(texte) + '</textarea></div>' +
+      (refus ? '<p class="msg msg-av ms-refus" role="alert">' + ic('alerte', 24) + '<span><b>' + c.t('d.ms.refuseTitre') + '</b>' + c.t('d.ms.refuseTexte') + '</span></p>' : '') +
+      '<p class="ms-forme" id="ms-forme"><span>' + c.t('d.ms.forme') + '</span><code>' + c.t('d.ms.formeVal') + '</code></p>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-act="msColler">' + ic('copier', 24) + c.t('d.ms.coller') + '</button>';
+    var actions = '<p class="chf-raison" id="ms-raison" role="status">' + ic(raison.ic, 22) + '<span>' + c.t(raison.t) + '</span></p>' +
+      '<button type="button" class="btn btn-p tab-btn" data-ms-ok data-act="msValider"' + (vide ? ' disabled aria-disabled="true"' : '') + '>' + c.t('d.ms.valider') + '</button>';
+    return ecranRecette(c, d, zoneDefile(defile), actions);
+  };
+
+  /* Préparation de la clé : le téléphone crée sa paire dans l'Android Keystore ; l'identifiant n'est pas encore verrouillé. */
+  E.c_ms_prepare = function (c, d) {
+    var corps = '<div class="chf-centre">' + ui.spinner(64) +
+      '<h1 class="chf-h1">' + c.t('d.ms.prepTitre') + '</h1><p class="chf-texte">' + c.t('d.ms.prepTexte') + '</p></div>' +
+      '<div class="ms-carte"><span class="ms-lbl">' + ic('info', 20) + c.t('d.ms.prepId') + '</span><span class="ms-id">' + idMs(d.msId || MS_ID) + '</span></div>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" disabled aria-disabled="true">' + c.t('d.ms.prepBtn') + '…</button>';
+    return ecranRecette(c, d, corps, actions);
+  };
+
+  /* Échec de création de la clé : rien n'est verrouillé, l'identifiant reste modifiable. */
+  E.c_ms_echec = function (c, d) {
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('alerte', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t('d.ms.echecTitre') + '</h1><p class="chf-texte">' + c.t('d.ms.echecTexte') + '</p></div>' +
+      '<div class="ms-carte"><span class="ms-lbl">' + ic('info', 20) + c.t('d.ms.prepId') + '</span><span class="ms-id">' + idMs(d.msId || MS_ID) + '</span></div>' +
+      '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.ms.echecSuite') + '</span></p>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-go="ms-prepare">' + ic('actualiser', 26) + c.t('d.ms.reessayer') + '</button>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-go="ms-saisie">' + c.t('d.ms.modifier') + '</button>';
+    return ecranRecette(c, d, corps, actions);
+  };
+
+  /* Clé publique et empreinte, identifiant verrouillé. « nouvelle » : juste après la création ; sinon redémarrage ou retour par « Voir l'identifiant et la clé ». */
+  function ecranCle(c, d, nouvelle) {
+    var id = d.msId || MS_ID;
+    var emp = '';
+    for (var i = 0; i < MS_EMPREINTE.length; i += 2) emp += '<span>' + MS_EMPREINTE[i] + ' ' + MS_EMPREINTE[i + 1] + '</span>';
+    var pem = '-----BEGIN PUBLIC KEY-----\n' + MS_CLE.slice(0, 64) + '\n' + MS_CLE.slice(64) + '\n-----END PUBLIC KEY-----';
+    var defile = (nouvelle ? '<h1 class="chf-h1 ms-ok" role="status">' + ic('valide', 28) + c.t('d.ms.cleCreee') + '</h1>' : '<h1 class="chf-h1">' + c.t('d.ms.cleTitre') + '</h1>') +
+      '<div class="ms-carte"><span class="ms-lbl">' + ic('cadenas', 20) + c.t('d.ms.verrouille') + '</span><span class="ms-id">' + idMs(id) + '</span>' +
+      '<span class="ms-leg">' + c.t('d.ms.idLegende') + '</span></div>' +
+      '<div class="ms-carte"><span class="ms-lbl">' + ic('bouclier', 20) + c.t('d.ms.empreinte') + '</span><span class="ms-emp" aria-label="' + MS_EMPREINTE.join(' ') + '">' + emp + '</span>' +
+      '<span class="ms-leg">' + c.t('d.ms.empLegende') + '</span></div>' +
+      '<div class="ms-carte"><span class="ms-lbl">' + ic('note', 20) + c.t('d.ms.cle') + '</span><pre class="ms-pem">' + pem + '</pre>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-toast="' + ui.esc(c.t('d.ms.copiee')) + '">' + ic('copier', 24) + c.t('d.ms.copier') + '</button></div>';
+    var actions = '<p class="chf-raison ms-enrol" role="status">' + ic('alerte', 22) + '<span>' + c.t('d.ms.enrol') + '</span></p>' +
+      '<button type="button" class="btn btn-p tab-btn" data-go="ms-connexion">' + c.t('d.ms.aller') + '</button>';
+    return ecranRecette(c, d, zoneDefile(defile), actions);
+  }
+  E.c_ms_cle = function (c, d) { return ecranCle(c, d, true); };
+  E.c_ms_verrouille = function (c, d) { return ecranCle(c, d, false); };
+
+  /* Connexion refusée tant que l'enrôlement n'est pas fait. Le message est celui de l'app (loginServerError) ; la ligne « Recette » est
+     ajoutée en recette seulement, avec la porte vers la clé. L'app ne sait pas dire la cause : « si ce téléphone n'est pas encore enrôlé ». */
+  E.c_ms_refus = function (c, d) {
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('erreur', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t('d.ms.refusTitre') + '</h1><p class="chf-texte">' + c.t('d.ms.refusTexte') + '</p></div>' +
+      '<p class="msg msg-av grand" role="status">' + ic('info', 24) + '<span>' + c.t('d.ms.refusRecette') + '</span></p>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-go="ms-connexion">' + ic('actualiser', 26) + c.t('d.ms.reessayer') + '</button>' +
+      '<button type="button" class="btn btn-s tab-btn2" data-go="ms-verrouille">' + c.t('d.ms.voir') + '</button>';
+    return ecranRecette(c, d, corps, actions);
+  };
 
 })();
