@@ -47,6 +47,11 @@ class RideController extends Notifier<RideState> {
   /// est ignorée.
   int _generation = 0;
 
+  /// Identifie l'envoi d'action en cours : la réponse d'un envoi dépassé (terminé par un état
+  /// reçu en direct, puis remplacé par un second envoi) ne change ni phase, ni action, ni clé
+  /// suivie. Avancé à chaque envoi, à chaque état réglé ([_settle]) et à chaque ouverture.
+  int _sendToken = 0;
+
   /// Relecture régulière de la course pendant le paiement Wave, et son échéance.
   Timer? _waveRefresh;
   Timer? _waveDeadline;
@@ -77,6 +82,7 @@ class RideController extends Notifier<RideState> {
     // `invalidate` relance `build()` sur la MÊME instance : les champs privés survivent.
     // Génération avancée (réponses en vol ignorées), clé et drapeaux remis à zéro.
     _generation++;
+    _sendToken++;
     _queuedWatch = null;
     _queuedKey = null;
     _waveReading = false;
@@ -102,6 +108,7 @@ class RideController extends Notifier<RideState> {
   /// garde à l'écran (bandeau « Hors réseau »).
   Future<void> open(String rideId, {DriverRide? initial}) async {
     final int generation = ++_generation;
+    _sendToken++;
     _stopWatching();
     _stopWave();
     _screenClosed = false;
@@ -116,8 +123,13 @@ class RideController extends Notifier<RideState> {
     }
     if (!_current(generation)) return;
     if (pending != null) {
+      // Course reçue en direct pendant la lecture de la file (`onLiveRide`) : elle est
+      // appliquée de nouveau sur l'état qui porte l'action, par `revision`, au lieu d'être
+      // perdue ; la course initiale, plus ancienne, la trouve alors déjà appliquée (#642).
+      final DriverRide? early = state.ride;
       state = RideState(rideId: rideId, action: pending.action);
       _watch(pending.idempotencyKey);
+      if (early != null) _onFreshRide(early);
     }
     if (initial != null && initial.id == rideId) _onFreshRide(initial);
     await _load(generation);
@@ -128,6 +140,7 @@ class RideController extends Notifier<RideState> {
   /// Remplace l'état en cours ; à n'appeler qu'hors d'une action en file ou en envoi.
   void begin(DriverRide ride) {
     _generation++;
+    _sendToken++;
     _stopWatching();
     state = RideState(rideId: ride.id, phase: RidePhase.ready, ride: ride);
   }
@@ -284,8 +297,8 @@ class RideController extends Notifier<RideState> {
     }
   }
 
-  /// Course reçue en direct (`/topic/rides/{rideId}/status`, reprise de la course après un
-  /// redémarrage, L1-RID-04) : elle suit la règle de fusion d'une course relue
+  /// Course reçue en direct (`/topic/rides/{rideId}/status`, course ouverte à l'écran,
+  /// L1-RID-04) : elle suit la règle de fusion d'une course relue
   /// ([_onFreshRide]), par `revision`. Écartée si l'écran n'est pas ouvert sur cette course ;
   /// reçue avant la fin de la première lecture, elle est appliquée, et la lecture, si elle est
   /// plus ancienne, est ignorée à son tour.
@@ -328,10 +341,15 @@ class RideController extends Notifier<RideState> {
     // L'action en file n'a rien changé au statut : l'attente reste affichée, que
     // l'écran l'ait lancée (phase en file) ou retrouvée à l'ouverture (clé suivie).
     final RideAction? waitingAction = state.action;
-    if ((state.phase == RidePhase.queued || _queuedKey != null) &&
+    final bool sending = state.phase == RidePhase.sending;
+    if ((state.phase == RidePhase.queued || sending || _queuedKey != null) &&
         waitingAction != null &&
         ride.status == _statusBefore(waitingAction)) {
-      state = state.copyWith(phase: RidePhase.queued, ride: ride, offline: false, clearFailure: true);
+      // Envoi en cours : la course reçue en direct (même statut, révision plus récente) est
+      // gardée, mais la phase « envoi » et l'action aussi, sinon le bouton serait réactivé.
+      state = sending
+          ? state.copyWith(ride: ride, clearFailure: true)
+          : state.copyWith(phase: RidePhase.queued, ride: ride, offline: false, clearFailure: true);
       return;
     }
     _stopWatching();
@@ -340,6 +358,8 @@ class RideController extends Notifier<RideState> {
 
   /// Le cœur a rendu la course : l'écran suit son statut.
   void _settle(DriverRide ride) {
+    // L'envoi en cours, s'il y en a un, est terminé : sa réponse tardive est dépassée.
+    _sendToken++;
     final RidePhase phase = switch (ride.status) {
       RideStatus.accepted || RideStatus.onSite || RideStatus.inProgress => RidePhase.ready,
       RideStatus.completed || RideStatus.paid => RidePhase.completed,
@@ -481,17 +501,28 @@ class RideController extends Notifier<RideState> {
     // bon statut : jamais deux demandes à la fois.
     if ((state.phase != RidePhase.ready && state.phase != RidePhase.expired) || ride == null || ride.status != expected) return;
     final int generation = _generation;
+    final int token = ++_sendToken;
     state = state.copyWith(phase: RidePhase.sending, action: action, clearFailure: true);
     final RideActionResult result;
     try {
       result = await _gateway.perform(ride.id, action, occurredAt: ref.read(rideClockProvider)());
     } on Object {
       if (!_current(generation)) return;
+      // Envoi dépassé (état reçu en direct, second envoi) : l'état affiché reste.
+      if (token != _sendToken) return;
       // Erreur interne : l'action a pu être mise en file, on n'affirme rien.
       state = state.copyWith(phase: RidePhase.uncertain, clearFailure: true);
       return;
     }
     if (!_current(generation)) return;
+    // Envoi dépassé (statut avancé ou annulation reçu en direct, éventuellement suivi d'un second
+    // envoi) : une réponse perdue, inconnue ou refusée ne change rien ; l'action en file est
+    // rejouée par sa clé sans suivi ici. Une réponse acceptée est fusionnée par `revision`, sans
+    // perturber l'envoi en cours (même statut : la phase « envoi » est gardée).
+    if (token != _sendToken) {
+      if (result is RideActionDone) _onFreshRide(result.ride);
+      return;
+    }
     _apply(result);
   }
 

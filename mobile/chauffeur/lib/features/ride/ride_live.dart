@@ -29,10 +29,13 @@ DriverRide? rideOfStatusEnvelope(StompEnvelope envelope, String rideId) {
   return ride;
 }
 
-/// Abonnement de l'app à `/topic/rides/{rideId}/status` pour la course reprise après un
-/// redémarrage (L1-RID-04). Il partage le client du direct des propositions : il s'enregistre
-/// AVANT la connexion, si bien que le client l'envoie à chaque `CONNECTED`, avant de signaler
-/// « connecté » ; la relecture REST de la course ne part qu'à ce signal (section 5).
+/// Abonnement de l'app à `/topic/rides/{rideId}/status` pour la course ouverte à l'écran
+/// (acceptée, attribuée par l'opérateur ou reprise après un redémarrage, L1-RID-04). Il partage
+/// le client du direct des propositions. Client pas encore connecté : il s'enregistre AVANT la
+/// connexion, si bien que le client l'envoie à chaque `CONNECTED`, avant de signaler
+/// « connecté » ; la relecture REST de la course ne part qu'à ce signal (section 5). Client déjà
+/// connecté : l'abonnement part tout de suite, sans nouveau signal ; la relecture REST de la
+/// course doit alors partir APRÈS cet appel (l'écran de la course relit à son ouverture).
 class RideLive {
   RideLive({
     required this.client,
@@ -48,7 +51,7 @@ class RideLive {
   final void Function(DriverRide ride) onRide;
 
   /// Le cœur a refusé l'abonnement un nombre plafonné de fois d'affilée (section 5, étape 8 ;
-  /// aujourd'hui, la vue du chauffeur n'est pas servie sur cette destination) : le client l'a
+  /// course qui n'est plus attribuée à ce chauffeur sur ce véhicule, par exemple) : le client l'a
   /// abandonné et se reconnecte sans lui, la file des propositions reste en direct. La course
   /// se suit alors par REST.
   final void Function()? onRefused;
