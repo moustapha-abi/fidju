@@ -550,7 +550,7 @@ window.I18N = {
     'd.ms.placeholder': 'Collez l’identifiant ici',
     'd.ms.coller': 'Coller l’identifiant',
     'd.ms.vide': 'Collez l’identifiant pour continuer.',
-    'd.ms.pret': 'Une fois validé, l’identifiant ne peut plus être changé sur ce téléphone.',
+    'd.ms.pret': 'Une fois la clé créée, l’identifiant ne peut plus être changé sur ce téléphone.',
     'd.ms.valider': 'Valider l’identifiant',
     'd.ms.refuseTitre': 'Format refusé',
     'd.ms.refuseTexte': 'Cet identifiant n’a pas la forme attendue. Copiez-le de nouveau depuis la fiche, sans rien ajouter. Rien n’a été enregistré.',
@@ -566,17 +566,20 @@ window.I18N = {
     'd.ms.cleTitre': 'Clé du téléphone',
     'd.ms.cleCreee': 'Clé créée',
     'd.ms.verrouille': 'Identifiant verrouillé',
-    'd.ms.idLegende': 'Le script demande seulement la partie en gras.',
+    'd.ms.idLegende': 'Le script demande seulement la partie en gras. Vérifiez qu’elle est celle de la fiche.',
     'd.ms.empreinte': 'Empreinte de la clé publique',
-    'd.ms.empLegende': 'À comparer avant de lancer le script.',
+    'd.ms.empLegende': 'À comparer, sur cet écran, avec l’empreinte calculée sur le fichier reçu, avant de lancer le script.',
     'd.ms.cle': 'Clé publique',
     'd.ms.copier': 'Copier la clé publique',
     'd.ms.copiee': 'Clé publique copiée.',
     'd.ms.enrol': 'Tant que ce téléphone n’est pas enrôlé, aucun chauffeur ne peut se connecter.',
+    'd.ms.perdueTitre': 'Clé remplacée',
+    'd.ms.perdue': 'Clé disparue et recréée\u00a0: ce téléphone est à enrôler de nouveau.',
+    'd.ms.porte': 'Identifiant et clé',
     'd.ms.aller': 'Aller à la connexion',
     'd.ms.refusTitre': 'La connexion n’a pas abouti',
     'd.ms.refusTexte': 'Réessayez dans un instant, ou appelez le gestionnaire de flotte.',
     'd.ms.refusRecette': 'Recette\u00a0: si ce téléphone n’est pas encore enrôlé, la connexion est refusée.',
-    'd.ms.voir': 'Voir l’identifiant et la clé'
+    'd.ms.voir': 'Identifiant et clé'
   }
 };

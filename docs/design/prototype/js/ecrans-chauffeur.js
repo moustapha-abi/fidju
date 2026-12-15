@@ -59,7 +59,8 @@
         '<label class="lbl" for="mdp">' + c.t('d.cnx.mdp') + '</label><label class="champ tab' + (err ? ' err' : '') + (trop ? ' off' : '') + '">' + ic('cadenas', 24) + '<input id="mdp" type="password" value="exemple-fictif"' + off + '><button type="button" class="lien" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"' + off + '>' + c.t('d.cnx.afficher') + '</button></label>' +
         msg +
         '<button type="button" class="btn btn-p tab-btn" ' + (trop ? 'disabled' : 'data-act="connexion" data-go="planning"') + '>' + c.t('d.cnx.btn') + '</button>' +
-        '<p class="aide">' + c.t('d.cnx.oubli') + '</p></div>';
+        '<p class="aide">' + c.t('d.cnx.oubli') + '</p>' +
+        (d.recette ? '<button type="button" class="ms-porte" data-go="ms-verrouille">' + ic('cadenas', 22) + c.t('d.ms.porte') + '</button>' : '') + '</div>';
     }
     return ui.barreChf(c) + '<div class="chf-cnx">' + nat + '<div class="chf-bas">' + zone + '</div></div>';
   };
@@ -959,24 +960,26 @@
   };
 
   /* Clé publique et empreinte, identifiant verrouillé. « nouvelle » : juste après la création ; sinon redémarrage ou retour par « Voir l'identifiant et la clé ». */
-  function ecranCle(c, d, nouvelle) {
+  function ecranCle(c, d, mode) {
+    var nouvelle = mode === 'nouvelle', perdue = mode === 'perdue';
     var id = d.msId || MS_ID;
     var emp = '';
     for (var i = 0; i < MS_EMPREINTE.length; i += 2) emp += '<span>' + MS_EMPREINTE[i] + ' ' + MS_EMPREINTE[i + 1] + '</span>';
     var pem = '-----BEGIN PUBLIC KEY-----\n' + MS_CLE.slice(0, 64) + '\n' + MS_CLE.slice(64) + '\n-----END PUBLIC KEY-----';
-    var defile = (nouvelle ? '<h1 class="chf-h1 ms-ok" role="status">' + ic('valide', 28) + c.t('d.ms.cleCreee') + '</h1>' : '<h1 class="chf-h1">' + c.t('d.ms.cleTitre') + '</h1>') +
+    var defile = (nouvelle ? '<h1 class="chf-h1 ms-ok" role="status">' + ic('valide', 28) + c.t('d.ms.cleCreee') + '</h1>' : perdue ? '<h1 class="chf-h1 ms-ok ms-noir" role="alert">' + ic('alerte', 28) + c.t('d.ms.perdueTitre') + '</h1>' : '<h1 class="chf-h1">' + c.t('d.ms.cleTitre') + '</h1>') +
       '<div class="ms-carte"><span class="ms-lbl">' + ic('cadenas', 20) + c.t('d.ms.verrouille') + '</span><span class="ms-id">' + idMs(id) + '</span>' +
       '<span class="ms-leg">' + c.t('d.ms.idLegende') + '</span></div>' +
       '<div class="ms-carte"><span class="ms-lbl">' + ic('bouclier', 20) + c.t('d.ms.empreinte') + '</span><span class="ms-emp" aria-label="' + MS_EMPREINTE.join(' ') + '">' + emp + '</span>' +
       '<span class="ms-leg">' + c.t('d.ms.empLegende') + '</span></div>' +
       '<div class="ms-carte"><span class="ms-lbl">' + ic('note', 20) + c.t('d.ms.cle') + '</span><pre class="ms-pem">' + pem + '</pre>' +
       '<button type="button" class="btn btn-s tab-btn2" data-toast="' + ui.esc(c.t('d.ms.copiee')) + '">' + ic('copier', 24) + c.t('d.ms.copier') + '</button></div>';
-    var actions = '<p class="chf-raison ms-enrol" role="status">' + ic('alerte', 22) + '<span>' + c.t('d.ms.enrol') + '</span></p>' +
+    var actions = '<p class="chf-raison ms-enrol" role="status">' + ic('alerte', 22) + '<span>' + c.t(perdue ? 'd.ms.perdue' : 'd.ms.enrol') + '</span></p>' +
       '<button type="button" class="btn btn-p tab-btn" data-go="ms-connexion">' + c.t('d.ms.aller') + '</button>';
     return ecranRecette(c, d, zoneDefile(defile), actions);
   }
-  E.c_ms_cle = function (c, d) { return ecranCle(c, d, true); };
-  E.c_ms_verrouille = function (c, d) { return ecranCle(c, d, false); };
+  E.c_ms_cle = function (c, d) { return ecranCle(c, d, 'nouvelle'); };
+  E.c_ms_cle_perdue = function (c, d) { return ecranCle(c, d, 'perdue'); };
+  E.c_ms_verrouille = function (c, d) { return ecranCle(c, d, 'relue'); };
 
   /* Connexion refusée tant que l'enrôlement n'est pas fait. Le message est celui de l'app (loginServerError) ; la ligne « Recette » est
      ajoutée en recette seulement, avec la porte vers la clé. L'app ne sait pas dire la cause : « si ce téléphone n'est pas encore enrôlé ». */
