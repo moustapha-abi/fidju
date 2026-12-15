@@ -50,9 +50,10 @@ void main() {
       WidgetTester tester,
     ) async {
       await pumpAlertTracking(tester, gateway: FakeAlertGateway(), textScale: scale);
-      await tester.ensureVisible(find.byKey(alertButtonKey));
-      await tester.pump();
+      // Défilé jusqu'en bas : le bouton se montre entier, jamais coupé par le cadre.
+      await scrollTrackingToBottom(tester);
       expect(find.text(fr.alertButton), findsOneWidget);
+      expect(fitsInFrame(tester, find.byKey(alertButtonKey)), isTrue);
       await _shoot(tester, '01-suivi-bouton-alerte-$percent');
     });
 
@@ -97,4 +98,32 @@ void main() {
       await _shoot(tester, '05-refus-409-$percent');
     });
   }
+
+  // Fin de la fenêtre défilée au bas à 200 % : bouton d'envoi, raison et « Annuler »
+  // entiers (les captures 02 et 03 montrent le haut de la fenêtre).
+  testWidgets('capture : confirmation, texte à 200 %, défilée au bas', (WidgetTester tester) async {
+    await pumpAlertTracking(tester, gateway: FakeAlertGateway(), textScale: 2);
+    await openAlert(tester);
+    await scrollAlertDialogToBottom(tester);
+    expect(fitsInFrame(tester, find.byKey(const ValueKey<String>('alert-send'))), isTrue);
+    expect(fitsInFrame(tester, find.byKey(const ValueKey<String>('alert-cancel'))), isTrue);
+    await _shoot(tester, '02-confirmation-200-bas');
+  });
+
+  testWidgets('capture : confirmation sans réseau, texte à 200 %, défilée au bas', (
+    WidgetTester tester,
+  ) async {
+    await pumpAlertTracking(
+      tester,
+      gateway: FakeAlertGateway(),
+      network: FakeNetworkStatus()..online = false,
+      textScale: 2,
+    );
+    await openAlert(tester);
+    await scrollAlertDialogToBottom(tester);
+    expect(fitsInFrame(tester, find.byKey(const ValueKey<String>('alert-send'))), isTrue);
+    expect(fitsInFrame(tester, find.text(fr.alertOfflineReason)), isTrue);
+    expect(fitsInFrame(tester, find.byKey(const ValueKey<String>('alert-cancel'))), isTrue);
+    await _shoot(tester, '03-confirmation-sans-reseau-200-bas');
+  });
 }
