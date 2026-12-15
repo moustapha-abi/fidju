@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_live.dart';
+import 'package:chauffeur/features/offer/offer_models.dart' show CurrentOffer;
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
@@ -367,6 +368,8 @@ void main() {
     });
 
     testWidgets('hôte détruit : l\'abonnement de course est fermé avec celui des propositions', (tester) async {
+      // Une proposition à accepter (le groupe n'en lit aucune par défaut).
+      offers.current = CurrentOffer(offer: demoOffer());
       await acceptedRide(tester);
       expect(count('UNSUBSCRIBE'), 0);
 
