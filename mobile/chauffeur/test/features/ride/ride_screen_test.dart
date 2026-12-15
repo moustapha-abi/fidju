@@ -311,6 +311,45 @@ void main() {
       expect(find.text(fr.rideTrace('T-404')), findsOneWidget);
     });
 
+    testWidgets('annulation reçue puis lecture en 5xx : « Course annulée » reste, le bandeau dit « Hors réseau » (#642)', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway();
+      final ProviderContainer container = await pumpRide(tester, gateway);
+      final RideController controller = container.read(rideControllerProvider.notifier);
+
+      controller.onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
+      gateway.loadError = const ApiProblem(status: 503, code: 'SERVICE_UNAVAILABLE');
+      await controller.reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+      expect(find.text(fr.rideLoadFailedTitle), findsNothing);
+      expect(find.text(fr.rideOfflineBanner), findsOneWidget);
+
+      // L'écran « annulée » n'offre pas « Actualiser » : c'est le suivi (retour du réseau,
+      // relecture périodique) qui relit.
+      gateway.loadError = null;
+      await controller.reload();
+      await tester.pumpAndSettle();
+      // La lecture rend une course plus ancienne : l'annulation reçue reste.
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+    });
+
+    testWidgets('annulation reçue puis lecture refusée (404) : l\'erreur s\'affiche, pas la course', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway();
+      final ProviderContainer container = await pumpRide(tester, gateway);
+      final RideController controller = container.read(rideControllerProvider.notifier);
+
+      controller.onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
+      gateway.loadError = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND');
+      await controller.reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideLoadFailedTitle), findsOneWidget);
+      expect(find.text(fr.rideFailureNotFound), findsOneWidget);
+      expect(find.text(fr.rideClosedCancelledTitle), findsNothing);
+    });
+
     testWidgets('« Actualiser » sans réseau depuis l’écran prêt : la course reste, le bandeau apparaît', (tester) async {
       final FakeRideGateway gateway = FakeRideGateway();
       final ProviderContainer container = await pumpRide(tester, gateway);

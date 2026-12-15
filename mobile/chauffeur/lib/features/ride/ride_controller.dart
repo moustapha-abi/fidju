@@ -172,10 +172,7 @@ class RideController extends Notifier<RideState> {
 
   /// Dernier échec de l'écran : refus définitif du cœur (401, 403, 404). Le suivi périodique
   /// ne relit plus, « Actualiser » reste possible.
-  bool get _definitiveFailure =>
-      state.failure == RideFailure.forbidden ||
-      state.failure == RideFailure.notFound ||
-      state.failure == RideFailure.sessionRequired;
+  bool get _definitiveFailure => state.failure != null && _isDefinitive(state.failure!);
 
   /// Relecture du suivi périodique (REST de secours), distincte de « Actualiser » : sans effet
   /// après un refus définitif du cœur, et sans remettre à faux l'indicateur d'abandon de la
@@ -215,16 +212,25 @@ class RideController extends Notifier<RideState> {
           : state.copyWith(offline: true);
     } on ApiProblem catch (problem) {
       if (!_current(generation)) return;
+      final RideFailure failure = rideFailureFromProblem(problem);
+      if (_keepsKnownRide(failure)) {
+        state = state.copyWith(offline: true);
+        return;
+      }
       // Pendant l'attente d'une action, l'échec de lecture n'est qu'une
       // indication : phase, course connue et suivi de la clé restent.
       state = state.copyWith(
         phase: _waiting ? null : RidePhase.loadFailed,
-        failure: rideFailureFromProblem(problem),
+        failure: failure,
         traceId: problem.traceId,
         clearTraceId: problem.traceId == null,
       );
     } on Object {
       if (!_current(generation)) return;
+      if (_keepsKnownRide(RideFailure.unexpected)) {
+        state = state.copyWith(offline: true);
+        return;
+      }
       state = state.copyWith(
         phase: _waiting ? null : RidePhase.loadFailed,
         failure: RideFailure.unexpected,
@@ -232,6 +238,23 @@ class RideController extends Notifier<RideState> {
       );
     }
   }
+
+  /// Un refus définitif du cœur (401, 403, 404) : ni session, ni droit, ni course.
+  static bool _isDefinitive(RideFailure failure) =>
+      failure == RideFailure.forbidden ||
+      failure == RideFailure.notFound ||
+      failure == RideFailure.sessionRequired;
+
+  /// Un échec de lecture (5xx, réponse illisible, erreur interne) ne remplace pas par
+  /// l'écran d'erreur une course déjà connue, reçue en direct ou lue plus tôt, annulation
+  /// comprise : elle reste à l'écran avec l'indication « Hors réseau », et « Actualiser » comme
+  /// le suivi périodique relisent. Un refus définitif ([_isDefinitive]) affiche toujours l'erreur ;
+  /// pendant l'attente d'une action ([_waiting]), l'indication de l'échec reste celle de l'attente.
+  bool _keepsKnownRide(RideFailure failure) =>
+      state.ride != null &&
+      !_waiting &&
+      state.phase != RidePhase.loadFailed &&
+      !_isDefinitive(failure);
 
   /// Vrai si plus aucune action de la course [rideId] n'est en file. File
   /// illisible : faux, l'attente est gardée.
@@ -328,7 +351,7 @@ class RideController extends Notifier<RideState> {
           return;
         }
         if (known != null && state.phase == RidePhase.loadFailed) {
-          // Échec de lecture passager (503) sur une course connue : la lecture réussit à
+          // Refus de lecture sur une course connue (401, 403, 404) : la lecture réussit à
           // la même révision, l'écran d'erreur se retire. Même suite qu'une course plus
           // récente (attente en file gardée, sinon phase fixée par le statut).
           break;
