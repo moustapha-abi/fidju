@@ -397,4 +397,104 @@ void main() {
       expect(env.container.read(rideControllerProvider).ride!.status, RideStatus.onSite);
     });
   });
+
+  group('messages reçus après la reprise, avant la prise en charge par l\'écran de la course', () {
+    Future<OfferEnv> resumed({int revision = 3, RideStatus status = RideStatus.accepted}) async {
+      rides.ride = rd.demoRide(id: demoRideId, status: status, revision: revision);
+      final OfferEnv env = envFor();
+      await env.start();
+      env.controller.markResumeReady();
+      await env.controller.catchUp();
+      expect(env.container.read(offerControllerProvider).phase, OfferPhase.accepted);
+      expect(env.controller.resumePending, isFalse);
+      return env;
+    }
+
+    test('annulation reçue dans la fenêtre : gardée même si la relecture REST échoue (STOMP connecté)', () async {
+      final OfferEnv env = await resumed();
+
+      // L'écran n'est pas encore ouvert : le contrôleur de la course ne suit aucune course.
+      expect(env.container.read(rideControllerProvider).rideId, isNull);
+      env.controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 5));
+
+      final DriverRide? initial = env.controller.resumedRideFor(demoRideId);
+      expect(initial?.status, RideStatus.cancelled);
+      expect(initial?.revision, 5);
+
+      // L'écran s'ouvre avec cet état initial ; sa relecture échoue (coupure), le direct reste connecté.
+      rides.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await env.container.read(rideControllerProvider.notifier).open(demoRideId, initial: initial);
+
+      final RideState state = env.container.read(rideControllerProvider);
+      expect(state.ride?.status, RideStatus.cancelled);
+      expect(state.ride?.revision, 5);
+      expect(state.phase, RidePhase.closed);
+    });
+
+    test('statut plus récent : fusionné dans l\'état initial, le plus récent l\'emporte', () async {
+      final OfferEnv env = await resumed();
+
+      env.controller
+        ..onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.inProgress, revision: 6))
+        ..onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.onSite, revision: 4));
+
+      expect(env.controller.resumedRideFor(demoRideId)?.status, RideStatus.inProgress);
+      expect(env.controller.resumedRideFor(demoRideId)?.revision, 6);
+    });
+
+    test('révision plus ancienne ou égale : ignorée', () async {
+      final OfferEnv env = await resumed(revision: 5, status: RideStatus.onSite);
+
+      env.controller
+        ..onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 4))
+        ..onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 5));
+
+      expect(env.controller.resumedRideFor(demoRideId)?.status, RideStatus.onSite);
+      expect(env.controller.resumedRideFor(demoRideId)?.revision, 5);
+      expect(env.container.read(offerControllerProvider).phase, OfferPhase.accepted);
+    });
+
+    test('message d\'une autre course : ignoré', () async {
+      final OfferEnv env = await resumed();
+
+      env.controller.onLiveRide(
+        rd.demoRide(id: 'autre-course', status: RideStatus.cancelled, revision: 9),
+      );
+
+      expect(env.controller.resumedRideFor(demoRideId)?.status, RideStatus.accepted);
+      expect(env.controller.resumedRideFor(demoRideId)?.revision, 3);
+      expect(env.controller.resumedRideFor('autre-course'), isNull);
+      expect(env.container.read(rideControllerProvider).rideId, isNull);
+    });
+
+    test('dès que le contrôleur de la course a pris la main, les messages lui sont transmis', () async {
+      final OfferEnv env = await resumed();
+      await env.container
+          .read(rideControllerProvider.notifier)
+          .open(demoRideId, initial: env.controller.resumedRideFor(demoRideId));
+
+      env.controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.onSite, revision: 4));
+
+      expect(env.container.read(rideControllerProvider).ride?.status, RideStatus.onSite);
+      // L'état initial gardé par la reprise n'a pas bougé.
+      expect(env.controller.resumedRideFor(demoRideId)?.revision, 3);
+    });
+
+    test('changement de compte : l\'état initial et les messages gardés sont purgés', () async {
+      final OfferEnv env = await resumed();
+      env.controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 5));
+      expect(env.controller.resumedRideFor(demoRideId), isNotNull);
+
+      env.container.invalidate(offerControllerProvider);
+      await pumpEventQueue();
+
+      expect(env.controller.resumedRideFor(demoRideId), isNull);
+      expect(env.controller.resumePending, isFalse);
+      // Un message tardif de l'ancien compte n'est plus retenu : il va au contrôleur de la course,
+      // qui l'écarte faute de course ouverte.
+      env.controller.onLiveRide(rd.demoRide(id: demoRideId, status: RideStatus.cancelled, revision: 9));
+      expect(env.controller.resumedRideFor(demoRideId), isNull);
+      expect(env.container.read(rideControllerProvider).ride, isNull);
+    });
+  });
 }

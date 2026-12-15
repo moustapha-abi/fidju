@@ -291,6 +291,23 @@ class OfferController extends Notifier<OfferState> {
       }
       return;
     }
+    final DriverRide? held = _resumedRide;
+    if (held != null &&
+        held.id == ride.id &&
+        ref.read(rideControllerProvider).rideId != ride.id) {
+      // Reprise réglée, écran de la course pas encore pris en charge : le contrôleur de la
+      // course ignorerait ce message (course non posée). Il est fusionné par `revision` dans
+      // l'état initial, qui est transmis à l'écran à son ouverture ; même sans rien d'autre
+      // (relecture REST en échec), une annulation ou un statut final reçu ici n'est pas perdu.
+      final int? known = held.revision;
+      final int? incoming = ride.revision;
+      if (incoming == null || known == null || incoming > known) {
+        _resumedRide = ride;
+        // Un écran déjà construit sur l'ancien état initial est reconstruit avec le nouveau.
+        state = state.copyWith();
+      }
+      return;
+    }
     ref.read(rideControllerProvider.notifier).onLiveRide(ride);
   }
 
