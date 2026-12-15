@@ -333,10 +333,15 @@ class RideController extends Notifier<RideState> {
     // L'action en file n'a rien changé au statut : l'attente reste affichée, que
     // l'écran l'ait lancée (phase en file) ou retrouvée à l'ouverture (clé suivie).
     final RideAction? waitingAction = state.action;
-    if ((state.phase == RidePhase.queued || _queuedKey != null) &&
+    final bool sending = state.phase == RidePhase.sending;
+    if ((state.phase == RidePhase.queued || sending || _queuedKey != null) &&
         waitingAction != null &&
         ride.status == _statusBefore(waitingAction)) {
-      state = state.copyWith(phase: RidePhase.queued, ride: ride, offline: false, clearFailure: true);
+      // Envoi en cours : la course reçue en direct (même statut, révision plus récente) est
+      // gardée, mais la phase « envoi » et l'action aussi, sinon le bouton serait réactivé.
+      state = sending
+          ? state.copyWith(ride: ride, clearFailure: true)
+          : state.copyWith(phase: RidePhase.queued, ride: ride, offline: false, clearFailure: true);
       return;
     }
     _stopWatching();
@@ -492,11 +497,17 @@ class RideController extends Notifier<RideState> {
       result = await _gateway.perform(ride.id, action, occurredAt: ref.read(rideClockProvider)());
     } on Object {
       if (!_current(generation)) return;
+      // Un état plus récent reçu en direct pendant l'envoi reste affiché.
+      if (state.phase != RidePhase.sending) return;
       // Erreur interne : l'action a pu être mise en file, on n'affirme rien.
       state = state.copyWith(phase: RidePhase.uncertain, clearFailure: true);
       return;
     }
     if (!_current(generation)) return;
+    // Statut avancé (ou annulation) reçu en direct pendant l'envoi : une réponse perdue, inconnue
+    // ou refusée ne remplace pas cet état ; l'action en file est rejouée par sa clé sans suivi
+    // ici. Une réponse acceptée est fusionnée par `revision`.
+    if (state.phase != RidePhase.sending && result is! RideActionDone) return;
     _apply(result);
   }
 

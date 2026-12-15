@@ -916,6 +916,88 @@ void main() {
     });
   });
 
+  group('course reçue en direct pendant l\'envoi d\'une action', () {
+    /// « Je suis arrivé » en cours d'envoi (réponse retenue), [live] reçu en direct, puis la
+    /// réponse du cœur est libérée.
+    Future<void> sendWithLive(
+      FakeRideGateway fake,
+      DriverRide live,
+    ) async {
+      gateway = fake..gate = Completer<void>();
+      container = rideContainer(gateway);
+      await controller().open(demoRideId);
+      final Future<void> sending = controller().arrive();
+      await settle();
+      expect(state().phase, RidePhase.sending);
+      controller().onLiveRide(live);
+      gateway.gate!.complete();
+      await sending;
+      await settle();
+    }
+
+    test('même statut, révision plus récente : phase « envoi » et action gardées, pas de second toucher', () async {
+      gateway = FakeRideGateway()
+        ..gate = Completer<void>()
+        ..answer = (RideAction _) => RideActionDone(demoRide(status: RideStatus.onSite, revision: 5));
+      container = rideContainer(gateway);
+      await controller().open(demoRideId);
+      final Future<void> sending = controller().arrive();
+      await settle();
+
+      controller().onLiveRide(demoRide(revision: 4));
+
+      expect(state().phase, RidePhase.sending);
+      expect(state().action, RideAction.arrive);
+      expect(state().ride!.revision, 4);
+      await controller().arrive();
+      expect(gateway.performed, hasLength(1));
+
+      gateway.gate!.complete();
+      await sending;
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('statut avancé en direct, réponse perdue (en file) : l\'état reçu reste affiché', () async {
+      await sendWithLive(
+        FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'),
+        demoRide(status: RideStatus.onSite, revision: 4),
+      );
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+      expect(state().offline, isFalse);
+    });
+
+    test('statut avancé en direct, refus 409 : l\'état reçu reste affiché, sans refus par-dessus', () async {
+      await sendWithLive(
+        FakeRideGateway()
+          ..answer = (RideAction _) => const RideActionRefused(RideFailure.invalidTransition, traceId: 'T-409'),
+        demoRide(status: RideStatus.onSite, revision: 4),
+      );
+
+      expect(state().phase, RidePhase.ready);
+      expect(state().failure, isNull);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('annulation en direct, réponse inconnue ou exception : « annulée » reste affichée', () async {
+      await sendWithLive(
+        FakeRideGateway()..answer = (RideAction _) => const RideActionUnknown(),
+        demoRide(status: RideStatus.cancelled, revision: 5),
+      );
+      expect(state().phase, RidePhase.closed);
+      expect(state().ride!.status, RideStatus.cancelled);
+
+      await sendWithLive(
+        FakeRideGateway()..performError = StateError('interne'),
+        demoRide(status: RideStatus.cancelled, revision: 5),
+      );
+      expect(state().phase, RidePhase.closed);
+      expect(state().ride!.status, RideStatus.cancelled);
+    });
+  });
+
   group('course reçue en direct pendant la lecture de la file (#642)', () {
     const NetworkUnavailable offline = NetworkUnavailable(NetworkFailure.unreachable);
     const PendingRideAction pendingArrive =

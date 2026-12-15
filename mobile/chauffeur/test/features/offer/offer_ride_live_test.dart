@@ -379,6 +379,22 @@ void main() {
       expect(count('UNSUBSCRIBE'), 2, reason: _events.join(' | '));
     });
 
+    testWidgets('fin de session ou changement de compte : désabonné, aucun nouvel abonnement à l\'ancienne course', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      await connected(tester);
+      await serverMessage(tester, offerQueueDestination, 'RIDE_ASSIGNED', assignedData(demoRideId), 'm-attrib-s');
+      expect(count('SUBSCRIBE ${_statusTopic(demoRideId)}'), 1);
+      expect(count('UNSUBSCRIBE'), 0);
+
+      container.invalidate(offerControllerProvider);
+      await settle(tester);
+
+      expect(container.read(offerControllerProvider).rideId, isNull);
+      expect(count('UNSUBSCRIBE'), 1, reason: _events.join(' | '));
+      expect(count('SUBSCRIBE ${_statusTopic(demoRideId)}'), 1);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('course reprise : abonnée une seule fois, avant la connexion, et gardée à l\'ouverture de la course', (tester) async {
       offers.current = null;
       await pumpAvailable(tester, currentRideId: demoRideId);

@@ -40,8 +40,9 @@ const Duration offerNoticeDuration = Duration(seconds: 8);
 /// - statut de la course ouverte (L1-RID-04) : tant qu'une course est ouverte à l'écran
 ///   (acceptée, attribuée par l'opérateur ou reprise), l'hôte est abonné à
 ///   `/topic/rides/{rideId}/status` de CETTE course, et d'elle seule : le changement de course
-///   ferme l'ancien abonnement et ouvre le nouveau ; le retour à Disponible, la fin de la
-///   course et la destruction de l'hôte le ferment. Les messages du statut se fusionnent par
+///   ferme l'ancien abonnement et ouvre le nouveau ; le retour à Disponible, l'annulation par le
+///   chauffeur et la destruction de l'hôte le ferment. Il reste ouvert sur « Course terminée »
+///   (cycle du paiement, section 3.4) jusqu'au retour à Disponible. Les messages du statut se fusionnent par
 ///   `revision` ([OfferController.onLiveRide], [RideController.onLiveRide]), si bien qu'une
 ///   annulation reçue en direct ferme la course à l'écran. L'abonnement est ouvert AVANT la
 ///   relecture de la course par `getRide` (section 5) : l'écran relit à son ouverture, après
@@ -349,7 +350,8 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
       _syncNotice(next);
       _syncRestFollow();
       // L'abonnement de course suit la course à l'écran : ouvert à l'ouverture, fermé au
-      // changement de course, au retour à Disponible et à la fin de la course.
+      // changement de course, au retour à Disponible et à l'annulation par le chauffeur ; il
+      // reste ouvert sur « Course terminée » (cycle du paiement) jusqu'à Disponible.
       _syncRideLive(next);
     });
     final OfferState state = ref.watch(offerControllerProvider);
