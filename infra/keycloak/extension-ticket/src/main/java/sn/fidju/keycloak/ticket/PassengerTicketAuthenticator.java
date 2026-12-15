@@ -87,7 +87,8 @@ final class PassengerTicketAuthenticator implements Authenticator {
                 && roles.isPresent() && AccountRules.isPassengerOnly(roles.get(), defaultRole);
         AccountRules.Outcome outcome = AccountRules.decide(passengerOnly, user.isEnabled(), user.getRequiredActionsStream().findAny().isPresent());
         if (outcome != AccountRules.Outcome.OK) {
-            context.getEvent().error("fidju_account_" + outcome.name().toLowerCase(java.util.Locale.ROOT));
+            // Identifiant Keycloak opaque du compte (jamais son nom) : on sait pour qui, sans nom ni numéro.
+            context.getEvent().user(user.getId()).error("fidju_account_" + outcome.name().toLowerCase(java.util.Locale.ROOT));
             context.failure(AuthenticationFlowError.INVALID_USER, error(outcome.code()));
             return;
         }

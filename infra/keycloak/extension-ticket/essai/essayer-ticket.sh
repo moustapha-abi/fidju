@@ -279,6 +279,9 @@ cas() { # cas "libellé" "attendu" "obtenu"
   printf '%3d. %-8s %s | attendu : %s | obtenu : %s\n' "$NUM" "$statut" "$1" "$2" "$3"
   printf '| %d | %s | %s | %s | %s |\n' "$NUM" "$1" "$2" "$3" "$statut" >> "$RAPPORT"
 }
+# Dernier événement de l'extension dans le journal : « motif » (error=) et ligne entière.
+dernier_evenement() { journal | grep -F 'error="fidju_' | tail -n 1; }
+motif_de() { printf '%s' "$1" | sed -n 's/.*error="\([^"]*\)".*/\1/p'; }
 # Constat : résultat noté sans attendu (information pour la suite du chantier), jamais un écart.
 constat() { # constat "libellé" "observé"
   NUM=$((NUM + 1))
@@ -362,8 +365,14 @@ SCOPES_BASE='["acr","basic","profile","roles","web-origins"]'
 # Client de l'app passager : public, connexion directe liée au flux dédié, offline_access seulement ici.
 api_ok POST "/$REALM/clients" "$(jq -nc --arg c "$CLIENT" --arg f "$FLOW_ID" --argjson s "$SCOPES_BASE" \
   '{clientId:$c,publicClient:true,standardFlowEnabled:false,implicitFlowEnabled:false,directAccessGrantsEnabled:true,
-    serviceAccountsEnabled:false,fullScopeAllowed:true,defaultClientScopes:$s,optionalClientScopes:["offline_access"],
+    serviceAccountsEnabled:false,fullScopeAllowed:false,defaultClientScopes:$s,optionalClientScopes:["offline_access"],
     authenticationFlowBindingOverrides:{direct_grant:$f}}')"
+# Portée limitée : le jeton ne porte que PASSENGER et offline_access, même si le compte reçoit d'autres rôles plus tard.
+api_ok GET "/$REALM/clients?clientId=$CLIENT"
+CLIENT_UUID="$(jq -r '.[0].id' "$WORK/api.json")"
+api_ok GET "/$REALM/roles/PASSENGER"; R1="$(jq -c . "$WORK/api.json")"
+api_ok GET "/$REALM/roles/offline_access"; R2="$(jq -c . "$WORK/api.json")"
+api_ok POST "/$REALM/clients/$CLIENT_UUID/scope-mappings/realm" "[$R1,$R2]"
 # Un autre client public lié PAR ERREUR au même flux : le flux doit refuser tout client autre que celui configuré.
 api_ok POST "/$REALM/clients" "$(jq -nc --arg f "$FLOW_ID" --argjson s "$SCOPES_BASE" \
   '{clientId:"autre-client-meme-flux",publicClient:true,standardFlowEnabled:false,directAccessGrantsEnabled:true,
@@ -407,7 +416,7 @@ creer_passager() { # creer_passager CLE NUMERO ACTIF [MDP] [ACTIONS] ; PASSENGER
 }
 # Numéros fictifs +221770000001 à +221770000013, un par compte (nom d'utilisateur et chaîne à chercher dans les journaux).
 numero() { printf '+22177%07d' "$1"; }
-NUMEROS=(); for i in $(seq 1 18); do NUMEROS+=("$(numero "$i")"); done
+NUMEROS=(); for i in $(seq 1 19); do NUMEROS+=("$(numero "$i")"); done
 
 creer_passager actif "$(numero 1)" true mdp-passager
 creer_util sans_offline "$(numero 2)" true; donner_role "${ID_UTIL[sans_offline]}" PASSENGER
@@ -434,6 +443,7 @@ creer_passager passager_admin_desactive "$(numero 13)" false; donner_role "${ID_
 creer_passager revoc_desactivation "$(numero 16)" true
 creer_passager revoc_deconnexion "$(numero 17)" true
 creer_passager revoc_suppression "$(numero 18)" true
+creer_passager promu "$(numero 19)" true
 creer_util temoin "$(numero 14)" true mdp-temoin
 NOM_TEMOIN="${NOMS[-1]}"
 creer_util force_brute "$(numero 15)" true mdp-force-brute
@@ -508,6 +518,9 @@ cas "Le même ticket, refusé pour le mauvais client, n'a pas été consommé : 
 section "Critère 2 : rôles effectifs"
 check_refus() { local lib="$1" attendu="$2" cle="$3"; presenter "$(ticket_a "${ID_UTIL[$cle]}")"; cas "$lib" "$attendu" "$(resume)"; }
 check_refus "Passager + rôle DRIVER direct, actif" "$NON_PASSAGER" chauffeur
+EV="$(dernier_evenement)"
+cas "Événement de refus de compte : motif, identifiant opaque présent, nom et champ username absents" "fidju_account_not_passenger oui non" \
+  "$(motif_de "$EV") $([[ "$EV" == *"userId=\"${ID_UTIL[chauffeur]}\""* ]] && echo oui || echo non) $([[ "$EV" == *"username="* || "$EV" == *"${NOMS[4]}"* ]] && echo oui || echo non)"
 check_refus "Passager + rôle DRIVER porté par un groupe" "$NON_PASSAGER" par_groupe
 check_refus "Passager + rôle ADMIN porté par le groupe parent d'un groupe" "$NON_PASSAGER" par_groupe_parent
 check_refus "Passager + rôle composite qui contient DRIVER" "$NON_PASSAGER" composite
@@ -542,6 +555,7 @@ section "Critère 4 : usage unique"
 t="$(ticket_a "${ID_UTIL[actif]}")"
 presenter "$t"; cas "Premier passage" "200 jetons" "$(resume)"
 presenter "$t"; cas "Rejeu du même ticket" "$REFUS" "$(resume)"
+cas "Rejeu du même ticket : motif de l'événement" "fidju_ticket_replayed" "$(motif_de "$(dernier_evenement)")"
 t="$(ticket_a "${ID_UTIL[actif]}")"
 PIDS=()
 for i in 1 2 3 4 5 6 7 8; do
@@ -610,7 +624,12 @@ rs256() {
 check_ticket "alg = RS256 signé par une clé RSA : refusé" "$REFUS" "$(rs256)"
 check_ticket "alg = ES384 déclaré (signature ES256) : refusé" "$REFUS" "$(ticket_a "$U" . '.alg = "ES384"')"
 check_ticket "Ticket mal formé (deux segments) : refusé" "$REFUS" "abc.def"
-check_ticket "Signature modifiée d'un octet : refusé" "$REFUS" "$(t="$(ticket_a "$U")"; printf '%s.%s.%sAA' "$(echo "$t" | cut -d. -f1)" "$(echo "$t" | cut -d. -f2)" "$(echo "$t" | cut -d. -f3 | head -c 80)")"
+SIG_T="$(ticket_a "$U")"
+SIG_NEW="$(printf '%s' "${SIG_T##*.}" | { read -r x; b64url_decode "$x"; } | perl -0pe 'substr($_,10,1)^="\x01"' | b64url)"
+SIG_MOD="${SIG_T%.*}.$SIG_NEW"; printf '%s\n' "$SIG_MOD" >> "$WORK/tickets.txt"
+cas "Signature modifiée d'un octet : même longueur (64 octets)" "64 64" "$(b64url_decode "${SIG_T##*.}" | wc -c) $(b64url_decode "$SIG_NEW" | wc -c)"
+check_ticket "Signature modifiée d'un octet : refusé" "$REFUS" "$SIG_MOD"
+cas "Signature modifiée : motif de l'événement" "fidju_ticket_bad_signature" "$(motif_de "$(dernier_evenement)")"
 
 section "Clés : rotation, retrait, aucune clé"
 check_ticket "Deux clés configurées : ticket de la clé A" "200 jetons" "$(fabriquer cle-a "$KID_A" "$U")"
@@ -658,6 +677,14 @@ api_ok DELETE "/$REALM/users/${ID_UTIL[revoc_suppression]}"
 jeton -d grant_type=refresh_token -d "client_id=$CLIENT" --data-urlencode "refresh_token=$ORT"
 cas "Compte supprimé : le jeton de renouvellement hors ligne n'est plus accepté" "400 invalid_grant" "$(resume_court)"
 
+section "Rôle acquis après la connexion (portée limitée du client)"
+obtenir_hors_ligne promu
+api_ok GET "/$REALM/roles/ADMIN"; donner_role "${ID_UTIL[promu]}" ADMIN
+jeton -d grant_type=refresh_token -d "client_id=$CLIENT" --data-urlencode "refresh_token=$ORT"
+cas "Passager promu ADMIN après sa connexion, renouvellement hors ligne : renouvelé" "200 jetons" "$(resume)"
+cas "Le jeton d'accès renouvelé porte PASSENGER et pas ADMIN" "oui non" \
+  "$(champ_jwt "$(printf '%s' "$CORPS" | jq -r .access_token)" '[(.realm_access.roles | index("PASSENGER") != null), (.realm_access.roles | index("ADMIN") != null)] | map(if . then "oui" else "non" end) | join(" ")')"
+
 # ---------------------------------------------------------------------------------------------
 section "Rejeu après redémarrage de Keycloak"
 UA="${ID_UTIL[actif]}"; UB="${ID_UTIL[role_seulement_groupe]}"
@@ -670,6 +697,7 @@ redemarrer
 PRESENTE_A="$(maintenant)"
 presenter "$T_UTILISE"
 cas "Après le redémarrage : ticket déjà utilisé refusé" "$REFUS" "$(resume)"
+cas "Après le redémarrage : motif de l'événement" "fidju_ticket_issued_before_start" "$(motif_de "$(dernier_evenement)")"
 cas "Le rejeu a eu lieu pendant la validité du ticket, tolérance comprise (sinon l'essai ne prouve rien)" "oui" \
   "$([ "$PRESENTE_A" -le $(( EXP_UTILISE + 5 )) ] && echo oui || echo "non (rejeu à $PRESENTE_A, exp $EXP_UTILISE)")"
 presenter "$T_JAMAIS"

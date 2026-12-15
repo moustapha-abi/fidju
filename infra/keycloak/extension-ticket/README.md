@@ -68,6 +68,8 @@ Dans le royaume : un flux d'authentification de premier niveau, une seule exécu
 | `client_id` | seul client qui peut présenter un ticket : `fidju-passenger-app`. Un autre client lié au flux par erreur est refusé |
 | `public_keys` | une ou plusieurs clés publiques, séparées par `##` : X.509 SubjectPublicKeyInfo DER en Base64 standard, courbe P-256 |
 
+**Réglage obligatoire du client : `fullScopeAllowed: false`**, avec une portée (scope mappings) limitée aux rôles `PASSENGER` et `offline_access`. Raison : les rôles du compte ne sont contrôlés qu'à l'échange. Sans cette limite, un passager déjà connecté (session hors ligne) à qui l'on donne ensuite le rôle `ADMIN` obtiendrait, au renouvellement, un jeton d'accès portant `ADMIN`. Avec la portée limitée, le jeton renouvelé ne porte jamais autre chose ; l'essai le prouve.
+
 **Fermé par défaut** : aucune clé, ou **une seule** entrée invalide (Base64, non EC, autre courbe) : aucun ticket n'est accepté. Un réglage `issuer`, `audience` ou `client_id` vide : idem.
 
 **Rotation** : mettre les deux clés (`ancienne##nouvelle`), faire signer le cœur avec la nouvelle, puis retirer l'ancienne. Générer une paire (la clé privée reste chez le cœur, hors du dépôt) :
@@ -79,7 +81,7 @@ openssl pkey -in cle-ticket.pem -pubout -outform DER | openssl base64 -A        
 
 ## Journaux et événements
 
-Ni ticket, ni jeton, ni nom d'utilisateur, ni numéro n'est écrit par l'extension. Un refus produit un événement `LOGIN_ERROR` dont le champ `error` est le seul motif : `fidju_ticket_<motif>` (`bad_signature`, `replayed`, `expired`, `issued_before_start`, `unknown_key`, `no_valid_key`…) ou `fidju_account_<motif>` (`not_passenger`, `disabled`, `action_required`). L'événement ne porte pas d'identifiant de compte (`userId="null"`) : on sait pourquoi, pas pour qui.
+Ni ticket, ni jeton, ni nom d'utilisateur, ni numéro n'est écrit par l'extension. Un refus produit un événement `LOGIN_ERROR` dont le champ `error` est le seul motif : `fidju_ticket_<motif>` (`bad_signature`, `replayed`, `expired`, `issued_before_start`, `unknown_key`, `no_valid_key`…) ou `fidju_account_<motif>` (`not_passenger`, `disabled`, `action_required`). Les refus portant sur le ticket ne portent pas d'identifiant de compte (`userId="null"`). Les seuls refus `fidju_account_*` portent l'**identifiant Keycloak opaque** du compte (`userId`), jamais son nom. Keycloak journalise aussi l'adresse IP de l'appelant : ce sera celle du cœur, puisque c'est lui qui présente le ticket, pas celle du téléphone du passager.
 
 À savoir : **Keycloak lui-même** écrit le nom d'utilisateur dans certains de ses événements d'erreur, notamment après une authentification réussie (constaté : `scope=offline_access` demandé par un compte sans le rôle `offline_access`, `error="not_allowed"`). D'où le nom d'utilisateur opaque exigé par l'ADR 0086 : sans lui, le numéro irait au journal.
 
@@ -112,11 +114,11 @@ L'interface « authentificateur » de Keycloak est **interne** (`KC-SERVICES0047
 
 Hors de cette partie (aucun environnement n'est modifié) :
 
+- **`fullScopeAllowed: false` et portée limitée à `PASSENGER` et `offline_access` sur `fidju-passenger-app`** : à appliquer à `realm-fidju.json` (`fullScopeAllowed: true` aujourd'hui) et au royaume de recette ;
+- débit du point de jeton à limiter (chaque requête anonyme, ticket absent ou faux, écrit un événement) ;
 - clients `fidju-passenger-app` et `fidju-backend` dans les royaumes de développement et de recette, flux dédié et clés publiques réelles ; l'image n'est pas publiée ni utilisée par les deux environnements ;
 - durées de session (30 jours d'inactivité, 90 jours au plus), plafond de 10 heures du back-office inchangé, journal des connexions à 90 jours, journaux du conteneur à 30 jours ;
 - **`realm-fidju.json` (développement) : `default-roles-fidju` contient les rôles de client `account/view-profile` et `account/manage-account` (constat C21) : avec cette extension, aucun passager n'y serait accepté** (refus `fidju_account_not_passenger`). À vider en partie 2, avec `offline_access` donné à chaque compte passager et absent des rôles par défaut ;
 - création d'un compte sans nom (le profil de recette exige prénom et nom : sans eux, Keycloak refuse « Account is not fully set up ») ; nom d'utilisateur opaque ;
 - durées réelles de 30 et 90 jours, renouvellement à l'ouverture de l'app ; déconnexion, suppression et désactivation (L1-ACC-03). L'essai en donne déjà un premier constat : compte désactivé ou supprimé, jeton hors ligne refusé ; déconnexion par le point de fin de session avec le jeton hors ligne, session bien révoquée dans cet essai ;
 - la protection contre la force brute de Keycloak ne s'applique pas à ce flux (il n'y a ni mot de passe ni identifiant à deviner, et un compte verrouillé par des échecs sur un autre flux n'est pas refusé ici) ; la limite des essais de code est celle du cœur.
-
-Non vérifié en local : la construction de l'image Docker (pas de démon ni d'accès aux registres) et la résolution Maven des dépendances. Elles sont vérifiées pour la première fois par la CI.
