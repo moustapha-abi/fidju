@@ -149,28 +149,30 @@ class ResumedDropoffController extends Notifier<ResumedDropoffState> {
   /// Rend vrai quand la lecture des repères est lancée.
   Future<bool> openPicker() async {
     if (state.step == DropoffStep.queued) {
+      final int before = _generation;
       await checkQueue();
-      if (state.step == DropoffStep.queued) return false;
+      // Sortie ou fin de session pendant la relecture : rien n'est ouvert.
+      if (!_current(before) || state.step == DropoffStep.queued) return false;
     }
     if (!_canOpen) return false;
     final int generation = _generation;
     state = ResumedDropoffState(rideId: state.rideId, step: DropoffStep.loading);
     try {
       final List<Landmark> landmarks = await _gateway.landmarks();
-      if (!_current(generation) || state.step != DropoffStep.loading) return;
+      if (!_current(generation) || state.step != DropoffStep.loading) return true;
       state = state.copyWith(step: DropoffStep.choosing, landmarks: landmarks);
     } on NetworkUnavailable {
-      if (!_current(generation) || state.step != DropoffStep.loading) return;
+      if (!_current(generation) || state.step != DropoffStep.loading) return true;
       state = state.copyWith(step: DropoffStep.loadFailed, failure: HailedFailure.network);
     } on ApiProblem catch (problem) {
-      if (!_current(generation) || state.step != DropoffStep.loading) return;
+      if (!_current(generation) || state.step != DropoffStep.loading) return true;
       state = state.copyWith(
         step: DropoffStep.loadFailed,
         failure: hailedFailureFromProblem(problem),
         traceId: problem.traceId,
       );
     } on Object {
-      if (!_current(generation) || state.step != DropoffStep.loading) return;
+      if (!_current(generation) || state.step != DropoffStep.loading) return true;
       state = state.copyWith(step: DropoffStep.loadFailed, failure: HailedFailure.unexpected);
     }
     return true;
@@ -191,6 +193,7 @@ class ResumedDropoffController extends Notifier<ResumedDropoffState> {
     } on Object {
       return;
     }
+    if (!_current(generation)) return;
     if (pending == key) return;
     // Un résultat tout juste publié arrive dans le tour d'événements qui suit la sortie de la
     // file : on le laisse passer avant de conclure à une disparition.

@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../payment/cash_fakes.dart' show FakeNetworkStatus;
 import '../ride/ride_fakes.dart' show FakeRideGateway, demoRide;
 import 'hailed_fakes.dart';
 
@@ -37,12 +38,17 @@ void main() {
     longitude: -16.2650,
   );
 
-  ProviderContainer container(FakeRideGateway rides, FakeHailedGateway hailed) {
+  ProviderContainer container(
+    FakeRideGateway rides,
+    FakeHailedGateway hailed, {
+    FakeNetworkStatus? network,
+  }) {
     final ProviderContainer c = ProviderContainer(
       overrides: <Override>[
         rideGatewayProvider.overrideWithValue(rides),
         rideClockProvider.overrideWithValue(() => demoNow),
         hailedGatewayProvider.overrideWithValue(hailed),
+        networkStatusProvider.overrideWithValue(network ?? FakeNetworkStatus()),
         hailedClockProvider.overrideWithValue(() => demoNow),
       ],
     );
@@ -224,6 +230,23 @@ void main() {
 
       // La clé a quitté la file sans résultat (purge par âge).
       hailed.pendingDropoff = null;
+      await tester.tap(button(fr.hailedAddDropoff));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.hailedDropoffPickerTitle), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('double toucher pendant la relecture : pas de message à tort', (tester) async {
+      final FakeHailedGateway hailed = FakeHailedGateway()..pendingDropoff = 'k-avant';
+      final FakeRideGateway rides = FakeRideGateway(ride: hailedRide())
+        ..answer = ((RideAction _) => const RideActionRefused(RideFailure.dropoffRequired));
+      await pumpResumed(tester, rides, hailed);
+      await tester.tap(button(fr.rideComplete));
+      await tester.pumpAndSettle();
+      hailed.pendingDropoff = null;
+
+      await tester.tap(button(fr.hailedAddDropoff));
       await tester.tap(button(fr.hailedAddDropoff));
       await tester.pumpAndSettle();
 
@@ -467,8 +490,13 @@ void main() {
     Future<(ProviderContainer, ResumedDropoffController)> opened(
       FakeHailedGateway hailed, {
       FakeRideGateway? rides,
+      FakeNetworkStatus? network,
     }) async {
-      final ProviderContainer c = container(rides ?? FakeRideGateway(ride: hailedRide()), hailed);
+      final ProviderContainer c = container(
+        rides ?? FakeRideGateway(ride: hailedRide()),
+        hailed,
+        network: network,
+      );
       await c.read(rideControllerProvider.notifier).open(demoRideId);
       final ResumedDropoffController controller = c.read(resumedDropoffControllerProvider.notifier);
       await controller.attach(demoRideId);
@@ -514,6 +542,24 @@ void main() {
       expect(state.failure, HailedFailure.dropoffNotSent);
       expect(await controller.openPicker(), isTrue);
       expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.choosing);
+    });
+
+    test('retour du réseau : la file est relue, la clé disparue sans résultat est signalée', () async {
+      final FakeNetworkStatus network = FakeNetworkStatus();
+      final FakeHailedGateway hailed = FakeHailedGateway()..pendingDropoff = 'k-avant';
+      final (ProviderContainer c, _) = await opened(hailed, network: network);
+
+      // Réseau de retour, destination toujours en file : l'attente est gardée.
+      network.changes.add(true);
+      await pumpEventQueue();
+      expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.queued);
+
+      hailed.pendingDropoff = null;
+      network.changes.add(true);
+      await pumpEventQueue();
+
+      expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.refused);
+      expect(c.read(resumedDropoffControllerProvider).failure, HailedFailure.dropoffNotSent);
     });
 
     test('résultat en vol au moment de la relecture : il l\'emporte sur « non enregistrée »', () async {

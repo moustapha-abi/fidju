@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../payment/cash_fakes.dart' show FakeNetworkStatus;
 import '../ride/ride_captures_test.dart' show capture, loadFonts;
 import '../ride/ride_fakes.dart' show FakeRideGateway;
 import 'hailed_fakes.dart';
@@ -63,6 +64,7 @@ void main() {
         rideGatewayProvider.overrideWithValue(rides),
         rideClockProvider.overrideWithValue(() => demoNow),
         hailedGatewayProvider.overrideWithValue(hailed),
+        networkStatusProvider.overrideWithValue(FakeNetworkStatus()),
         hailedClockProvider.overrideWithValue(() => demoNow),
       ],
     );
@@ -138,5 +140,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(fr.hailedDropoffQueuedNote), findsOneWidget);
     await shoot(tester, '05-destination-sur-le-telephone');
+  }, skip: !capture);
+
+  /// Le cœur refuse de terminer sans destination.
+  FakeRideGateway refusing422() => FakeRideGateway(ride: hailedRide())
+    ..answer = ((RideAction _) =>
+        const RideActionRefused(RideFailure.dropoffRequired, traceId: 'T-422'));
+
+  testWidgets('capture refus destination requise, texte a 130 %', (tester) async {
+    await pumpResumed(tester, refusing422(), FakeHailedGateway(), textScale: 1.3);
+    await tester.tap(button(fr.rideComplete));
+    await tester.pumpAndSettle();
+    expect(button(fr.hailedAddDropoff), findsOneWidget);
+    await shoot(tester, '06-refus-destination-requise-texte-130');
+  }, skip: !capture);
+
+  testWidgets('capture destination non enregistree avec reference', (tester) async {
+    final FakeHailedGateway hailed = FakeHailedGateway()
+      ..dropoffAnswer = ((Landmark _) =>
+          const HailedRefused(HailedFailure.dropoffNotEditable, traceId: 'T-78'));
+    await pumpResumed(tester, refusing422(), hailed);
+    await tester.tap(button(fr.rideComplete));
+    await tester.pumpAndSettle();
+    await tester.tap(button(fr.hailedAddDropoff));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gare routière'));
+    await tester.pumpAndSettle();
+    expect(find.text(fr.hailedDropoffRefusedTitle), findsOneWidget);
+    await shoot(tester, '07-destination-non-enregistree-reference');
+  }, skip: !capture);
+
+  testWidgets('capture destination encore en file au refus', (tester) async {
+    final FakeHailedGateway hailed = FakeHailedGateway()..pendingDropoff = 'k-avant';
+    await pumpResumed(tester, refusing422(), hailed);
+    await tester.tap(button(fr.rideComplete));
+    await tester.pumpAndSettle();
+    expect(find.text(fr.hailedDropoffQueuedNote), findsOneWidget);
+    await shoot(tester, '08-destination-en-file-au-refus');
   }, skip: !capture);
 }

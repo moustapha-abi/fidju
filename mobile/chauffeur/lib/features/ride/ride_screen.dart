@@ -226,6 +226,8 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final bool opened = await dropoffController.openPicker();
     if (opened || !mounted) return;
+    // Double toucher : l'autre geste a déjà tranché (liste ouverte, destination refusée).
+    if (ref.read(resumedDropoffControllerProvider).step != DropoffStep.queued) return;
     messenger
       ..clearSnackBars()
       ..showSnackBar(SnackBar(content: Text(l10n.hailedDropoffQueuedNote)));
@@ -389,7 +391,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
             : null;
         return scaffold(
           // La consigne de l'échec de lecture peut dépasser l'écran (texte agrandi) : indice.
-          scrollHint: readFailed || dropoffRefused != null,
+          scrollHint: readFailed || dropoffRefused != null || canAddDropoff,
           body: readFailed || dropoffRefused != null
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -570,7 +572,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
           traceId: state.traceId,
         );
         return scaffold(
-          scrollHint: dropoffNotSaved || dropoffWaiting,
+          scrollHint: dropoffMissing || dropoffNotSaved || dropoffWaiting,
           body: dropoffNotSaved || dropoffWaiting
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
