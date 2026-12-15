@@ -7,6 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../alert/widgets/alert_entry_button.dart';
 import '../cancel/cancel_screen.dart';
+import '../hailed/hailed_models.dart' show Landmark;
+import '../hailed/hailed_screen.dart' show dropoffFailureText;
+import '../hailed/hailed_state.dart' show DropoffStep;
+import '../hailed/resumed_dropoff_controller.dart';
+import '../hailed/widgets/dropoff_step.dart';
+import '../hailed/widgets/hailed_parts.dart' show HailedMessage;
 import '../offer/offer_format.dart';
 import '../offer/offer_models.dart' show OfferPaymentMethod;
 import '../payment/cash_payment_screen.dart';
@@ -196,6 +202,28 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
   /// de toute origine, ADR 0082).
   void _openWaveQr(DriverRide ride) => unawaited(Navigator.of(context).push<void>(_waveQrRoute(ride)));
 
+  /// « Ajouter la destination » : geste secondaire sous « Terminer la course ».
+  Widget _addDropoffButton(
+    AppLocalizations l10n,
+    ResumedDropoffController dropoffController,
+    bool disabled,
+  ) => RideButton(
+    label: l10n.hailedAddDropoff,
+    icon: Icons.add,
+    secondary: true,
+    onPressed: disabled ? null : () => unawaited(dropoffController.openPicker()),
+  );
+
+  /// Course hélée reprise sans destination (L1-RID-03) : « En course », origine `HELEE` connue du
+  /// cœur, aucun lieu d'arrivée. Hors de l'écran « Course hélée » (`widget.hailed`), qui gère
+  /// lui-même la destination de la course qu'il a démarrée. Seule l'origine servie par le cœur
+  /// compte : une origine absente ou inconnue n'ouvre pas la saisie.
+  bool _canAddDropoff(DriverRide ride) =>
+      !widget.hailed &&
+      ride.origin == RideOrigin.hailed &&
+      ride.status == RideStatus.inProgress &&
+      ride.dropoffLabel == null;
+
   /// « Alerte » : dernier bouton, offert tant que la course est `EN_COURSE` côté cœur,
   /// y compris quand « Terminer la course » attend en file ou que son issue est incertaine.
   List<Widget> _alertWhileInProgress(DriverRide? ride) => <Widget>[
@@ -211,6 +239,25 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
     final RideState state = ref.watch(rideControllerProvider);
     final RideController controller = ref.read(rideControllerProvider.notifier);
     final AppLocalizations l10n = AppLocalizations.of(context);
+    // Course hélée reprise : sa destination en file (avant le redémarrage) est retrouvée dès que
+    // le cœur a servi son origine, jamais pour une autre course.
+    ref.listen<String?>(
+      rideControllerProvider.select(
+        (RideState s) => s.ride?.origin == RideOrigin.hailed ? s.ride?.id : null,
+      ),
+      (String? previous, String? next) {
+        if (next == null || widget.hailed) return;
+        // Hors de la construction : un provider ne se modifie pas pendant `build`.
+        scheduleMicrotask(() {
+          if (mounted) unawaited(ref.read(resumedDropoffControllerProvider.notifier).attach(next));
+        });
+      },
+      fireImmediately: true,
+    );
+    final ResumedDropoffState dropoff = ref.watch(resumedDropoffControllerProvider);
+    final ResumedDropoffController dropoffController = ref.read(
+      resumedDropoffControllerProvider.notifier,
+    );
 
     Widget scaffold({
       required Widget body,
@@ -246,6 +293,25 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       text: failureText(l10n, RideFailure.unexpected),
     );
 
+    // Saisie de la destination d'une course hélée reprise : repères, envoi (L1-RID-03).
+    if (ride != null && _canAddDropoff(ride) && dropoff.rideId == ride.id) {
+      final DropoffStepContent? step = dropoffStepContent(
+        context,
+        step: dropoff.step,
+        landmarks: dropoff.landmarks,
+        failure: dropoff.failure,
+        traceId: dropoff.traceId,
+        pill: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: RideStatusPill(label: l10n.rideStatusInProgress),
+        ),
+        onRetry: () => unawaited(dropoffController.openPicker()),
+        onLater: dropoffController.close,
+        onChoose: (Landmark landmark) => unawaited(dropoffController.choose(landmark)),
+      );
+      if (step != null) return scaffold(body: step.body, actions: step.actions);
+    }
+
     switch (state.phase) {
       case RidePhase.loading:
         return scaffold(
@@ -273,19 +339,43 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
         final bool readFailed = state.readFailed && !sending;
         // Temps d'arrivée estimé : retiré quand le cœur n'a pas répondu à la dernière lecture.
         final bool showEta = !state.offline && !state.rereadPending;
+        // Course hélée reprise sans destination (L1-RID-03) : état de sa saisie.
+        final bool canAddDropoff = _canAddDropoff(ride);
+        final ResumedDropoffState? pending = canAddDropoff && dropoff.rideId == ride.id
+            ? dropoff
+            : null;
+        final bool dropoffQueued = pending?.step == DropoffStep.queued;
+        final Widget rideBlock = _RideBlock(
+          ride: ride,
+          showEta: showEta,
+          dropoffLabel: dropoffQueued ? pending?.chosen?.name : null,
+          dropoffNote: dropoffQueued ? l10n.hailedDropoffQueuedNote : null,
+        );
+        final Widget? dropoffRefused = pending?.step == DropoffStep.refused
+            ? HailedMessage(
+                title: l10n.hailedDropoffRefusedTitle,
+                text: dropoffFailureText(l10n, pending?.failure, reading: false),
+              )
+            : null;
         return scaffold(
           // La consigne de l'échec de lecture peut dépasser l'écran (texte agrandi) : indice.
-          scrollHint: readFailed,
-          body: readFailed
+          scrollHint: readFailed || dropoffRefused != null,
+          body: readFailed || dropoffRefused != null
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    _RideBlock(ride: ride, showEta: showEta),
-                    const SizedBox(height: FidjuSpacing.xl),
-                    readFailureNotice,
+                    if (dropoffRefused != null) ...<Widget>[
+                      dropoffRefused,
+                      const SizedBox(height: FidjuSpacing.md),
+                    ],
+                    rideBlock,
+                    if (readFailed) ...<Widget>[
+                      const SizedBox(height: FidjuSpacing.xl),
+                      readFailureNotice,
+                    ],
                   ],
                 )
-              : _RideBlock(ride: ride, showEta: showEta),
+              : rideBlock,
           actions: <Widget>[
             switch (ride.status) {
               RideStatus.inProgress => RideButton(
@@ -307,6 +397,9 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                 onPressed: sending ? null : controller.arrive,
               ),
             },
+            // Course hélée reprise sans destination : « Terminer la course » reste le geste
+            // principal, la destination s'ajoute dessous (comme dans l'écran « Course hélée »).
+            if (canAddDropoff && !dropoffQueued) _addDropoffButton(l10n, dropoffController, sending),
             if (readFailed) refreshSecondary,
             // Annulation par le chauffeur (L1-RID-04) : avant la prise en charge seulement,
             // jamais en `EN_COURSE`. Bouton secondaire sous le geste principal.
@@ -427,14 +520,50 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
           ],
         );
       case RidePhase.refused:
+        // Course hélée reprise sans destination, que le cœur refuse de terminer (`422
+        // DROPOFF_REQUIRED`) : le texte propose d'ajouter la destination, le geste est offert
+        // (L1-RID-03, décision du 6 décembre 2026, option A, #541).
+        final bool dropoffMissing =
+            state.failure == RideFailure.dropoffRequired && ride != null && _canAddDropoff(ride);
+        // La destination envoyée a été refusée par le cœur : le message le dit au-dessus du refus.
+        final bool dropoffNotSaved =
+            ride != null &&
+            dropoffMissing &&
+            dropoff.rideId == ride.id &&
+            dropoff.step == DropoffStep.refused;
+        final Widget refusal = _Notice(
+          icon: Icons.error_outline,
+          title: l10n.rideRefusedTitle,
+          text: dropoffMissing ? l10n.hailedDropoffRequired : failureText(l10n, state.failure),
+          traceId: state.traceId,
+        );
         return scaffold(
-          body: _Notice(
-            icon: Icons.error_outline,
-            title: l10n.rideRefusedTitle,
-            text: failureText(l10n, state.failure),
-            traceId: state.traceId,
-          ),
-          actions: <Widget>[refresh],
+          scrollHint: dropoffNotSaved,
+          body: dropoffNotSaved
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    HailedMessage(
+                      title: l10n.hailedDropoffRefusedTitle,
+                      text: dropoffFailureText(l10n, dropoff.failure, reading: false),
+                    ),
+                    const SizedBox(height: FidjuSpacing.md),
+                    refusal,
+                  ],
+                )
+              : refusal,
+          actions: <Widget>[
+            if (dropoffMissing) ...<Widget>[
+              // Geste principal : la destination manque, « Actualiser » passe dessous.
+              RideButton(
+                label: l10n.hailedAddDropoff,
+                icon: Icons.add,
+                onPressed: () => unawaited(dropoffController.openPicker()),
+              ),
+              refreshSecondary,
+            ] else
+              refresh,
+          ],
         );
       case RidePhase.completed:
         if (ride == null) return scaffold(body: const SizedBox.shrink());
@@ -596,7 +725,20 @@ String? queuedReadFailureText(AppLocalizations l10n, RideFailure? failure) => sw
 
 /// Pastille de statut, puis carte du lieu ou de la consigne.
 class _RideBlock extends StatelessWidget {
-  const _RideBlock({required this.ride, required this.showEta, this.showCard = true});
+  const _RideBlock({
+    required this.ride,
+    required this.showEta,
+    this.showCard = true,
+    this.dropoffLabel,
+    this.dropoffNote,
+  });
+
+  /// Lieu d'arrivée enregistré sur le téléphone, pas encore accepté par le cœur : affiché tant
+  /// que la course n'en porte pas (course hélée reprise, L1-RID-03).
+  final String? dropoffLabel;
+
+  /// Légende sous le lieu d'arrivée (destination enregistrée sur le téléphone).
+  final String? dropoffNote;
 
   final DriverRide ride;
 
@@ -627,7 +769,8 @@ class _RideBlock extends StatelessWidget {
           ),
         ),
         if (showCard) const SizedBox(height: FidjuSpacing.lg),
-        if (showCard && inProgress) ..._inProgressCards(context, ride),
+        if (showCard && inProgress)
+          ..._inProgressCards(context, ride, dropoffLabel: dropoffLabel, dropoffNote: dropoffNote),
         if (showCard && !inProgress)
           RideDarkCard(
             children: onSite
@@ -689,7 +832,12 @@ class _RideBlock extends StatelessWidget {
 /// Cartes de « En course » (maquette `c_encourse`, sans la carte géographique ni la
 /// distance restante, qui viennent avec la navigation) : arrivée, puis montant dû et
 /// mode de paiement.
-List<Widget> _inProgressCards(BuildContext context, DriverRide ride) {
+List<Widget> _inProgressCards(
+  BuildContext context,
+  DriverRide ride, {
+  String? dropoffLabel,
+  String? dropoffNote,
+}) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme theme = FidjuTypography.of(context);
   return <Widget>[
@@ -698,9 +846,13 @@ List<Widget> _inProgressCards(BuildContext context, DriverRide ride) {
         Text(l10n.rideDropoffTitle, style: theme.bodySmall!.copyWith(color: FidjuColors.gray200)),
         const SizedBox(height: FidjuSpacing.xs),
         Text(
-          ride.dropoffLabel ?? l10n.rideDropoffUnknown,
+          ride.dropoffLabel ?? dropoffLabel ?? l10n.rideDropoffUnknown,
           style: theme.headlineLarge!.copyWith(color: FidjuColors.white),
         ),
+        if (dropoffNote != null) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.xs),
+          Text(dropoffNote, style: theme.bodyMedium!.copyWith(color: FidjuColors.gray200)),
+        ],
       ],
     ),
     const SizedBox(height: FidjuSpacing.md),

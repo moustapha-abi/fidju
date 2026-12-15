@@ -19,6 +19,7 @@ import '../ride/widgets/ride_scaffold.dart';
 import 'hailed_controller.dart';
 import 'hailed_models.dart';
 import 'hailed_state.dart';
+import 'widgets/dropoff_step.dart';
 import 'widgets/hailed_parts.dart';
 
 /// Parcours de la course hélée de l'app chauffeur (L1-RID-03, partie mobile 1) :
@@ -192,101 +193,20 @@ class HailedView extends ConsumerWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextTheme theme = FidjuTypography.of(context);
     final HailedPill pill = HailedPill(label: l10n.hailedStatusActive);
-    switch (state.dropoffStep) {
-      case DropoffStep.loading:
-        return scaffold(
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              pill,
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: FidjuSpacing.xxxl),
-                child: Center(child: HailedBusy(message: l10n.hailedLandmarksLoading)),
-              ),
-            ],
-          ),
-        );
-      case DropoffStep.sending:
-        return scaffold(
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              pill,
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: FidjuSpacing.xxxl),
-                child: Center(child: HailedBusy(message: l10n.hailedDropoffSending)),
-              ),
-            ],
-          ),
-        );
-      case DropoffStep.loadFailed:
-        return scaffold(
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              pill,
-              const SizedBox(height: FidjuSpacing.lg),
-              HailedNotice(
-                icon: Icons.error_outline,
-                title: l10n.hailedLandmarksFailedTitle,
-                text: dropoffFailureText(l10n, state.dropoffFailure, reading: true),
-                traceId: state.dropoffTraceId,
-              ),
-            ],
-          ),
-          actions: <Widget>[
-            RideButton(
-              label: l10n.hailedRetry,
-              onPressed: () => unawaited(controller.openDropoff()),
-            ),
-            HailedOutlineButton(label: l10n.hailedDropoffLater, onPressed: controller.closeDropoff),
-          ],
-        );
-      case DropoffStep.choosing:
-        return scaffold(
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              pill,
-              const SizedBox(height: FidjuSpacing.lg),
-              Semantics(
-                header: true,
-                child: Text(
-                  l10n.hailedDropoffPickerTitle,
-                  style: theme.headlineLarge!.copyWith(color: FidjuColors.white),
-                ),
-              ),
-              const SizedBox(height: FidjuSpacing.xs),
-              Text(
-                l10n.hailedDropoffPickerHint,
-                style: theme.bodyLarge!.copyWith(color: FidjuColors.gray200),
-              ),
-              const SizedBox(height: FidjuSpacing.lg),
-              if (state.landmarks.isEmpty)
-                Text(
-                  l10n.hailedLandmarksEmpty,
-                  style: theme.bodyLarge!.copyWith(color: FidjuColors.white),
-                ),
-              for (final Landmark landmark in state.landmarks) ...<Widget>[
-                HailedLandmarkRow(
-                  name: landmark.name,
-                  neighborhood: landmark.neighborhood,
-                  semanticLabel: l10n.hailedLandmarkChoose(landmark.name),
-                  onPressed: () => unawaited(controller.chooseDropoff(landmark)),
-                ),
-                const SizedBox(height: FidjuSpacing.sm),
-              ],
-            ],
-          ),
-          actions: <Widget>[
-            HailedOutlineButton(label: l10n.hailedDropoffLater, onPressed: controller.closeDropoff),
-          ],
-        );
-      case DropoffStep.none:
-      case DropoffStep.queued:
-      case DropoffStep.refused:
-        break;
-    }
+    // Lecture des repères, liste, envoi : même écran que « En course » d'une course hélée
+    // reprise (`dropoffStepContent`).
+    final DropoffStepContent? step = dropoffStepContent(
+      context,
+      step: state.dropoffStep,
+      landmarks: state.landmarks,
+      failure: state.dropoffFailure,
+      traceId: state.dropoffTraceId,
+      pill: pill,
+      onRetry: () => unawaited(controller.openDropoff()),
+      onLater: controller.closeDropoff,
+      onChoose: (Landmark landmark) => unawaited(controller.chooseDropoff(landmark)),
+    );
+    if (step != null) return scaffold(body: step.body, actions: step.actions);
 
     final bool queuedDropoff = state.dropoffStep == DropoffStep.queued;
     final String? dropoffLabel = ride.dropoffLabel ?? (queuedDropoff ? state.chosen?.name : null);

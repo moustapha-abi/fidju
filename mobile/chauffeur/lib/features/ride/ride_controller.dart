@@ -155,6 +155,31 @@ class RideController extends Notifier<RideState> {
     state = RideState(rideId: ride.id, phase: RidePhase.ready, ride: ride);
   }
 
+  /// Une destination vient d'être ajoutée à la course hélée reprise (L1-RID-03) : [ride] est la
+  /// course rendue par le cœur, sinon la destination est seulement enregistrée sur le
+  /// téléphone. Le refus « destination requise » est levé : « Terminer la course » redevient
+  /// possible (il part derrière la destination restée en file). La course rendue suit la règle
+  /// de fusion d'une course relue ([_onFreshRide]), sauf à la même `revision` : la destination
+  /// n'est alors pas perdue. Sans effet sur une autre course.
+  void dropoffAdded([DriverRide? ride]) {
+    final DriverRide? known = state.ride;
+    if (!ref.mounted || known == null) return;
+    if (ride != null && ride.id == known.id) {
+      if (ride.status == known.status && _orderOf(ride) == _Order.same) {
+        state = state.copyWith(ride: ride.keepingOriginOf(known));
+      } else {
+        _onFreshRide(ride);
+      }
+    }
+    if (state.phase == RidePhase.refused && state.failure == RideFailure.dropoffRequired) {
+      state = state.copyWith(
+        phase: RidePhase.ready,
+        clearAction: true,
+        clearFailure: true,
+      );
+    }
+  }
+
   /// « Actualiser » : relit la course. Un échec de lecture n'efface rien : la
   /// dernière course connue reste affichée, avec le bandeau « Hors réseau » si le
   /// cœur n'a pas répondu.
