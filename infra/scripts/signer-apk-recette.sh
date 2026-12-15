@@ -90,7 +90,7 @@ paquet_de() {
     sortie="$("$AAPT" dump packagename "$1" 2>/dev/null)" || return 1
     printf '%s' "$sortie" | tail -n 1
   else
-    "$AAPT" dump badging "$1" 2>/dev/null | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1
+    "$AAPT" dump badging "$1" 2>/dev/null | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | sed -n '1p'
   fi
 }
 
@@ -115,7 +115,7 @@ verifier() {
   paquet="$(paquet_de "$apk")" || paquet=""
   [ "$paquet" = "$PAQUET_ATTENDU" ] || echec "paquet « ${paquet:-illisible} » au lieu de « $PAQUET_ATTENDU »."
   sortie="$("$APKSIGNER" verify --print-certs "$apk" 2>&1)" || {
-    echo "$sortie" | head -n 5 >&2
+    echo "$sortie" | sed -n '1,5p' >&2
     echec "signature de l'APK invalide."
   }
   lignes="$(printf '%s\n' "$sortie" | sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: \([0-9a-f]\{64\}\)$/\1/p')"
@@ -159,7 +159,7 @@ signer() {
     --ks "$travail/magasin.p12" --ks-pass env:FIDJU_SIGNATURE_KEYSTORE_PASSWORD \
     --ks-key-alias "$ALIAS" --key-pass env:FIDJU_SIGNATURE_KEYSTORE_PASSWORD \
     --out "$travail/signe.apk" "$travail/aligne.apk" 2>&1)"; then
-    printf '%s\n' "$sortie_sign" | grep -v '^Picked up' | head -n 3 >&2
+    printf '%s\n' "$sortie_sign" | grep -v '^Picked up' | sed -n '1,3p' >&2
     echec "signature refusée (mot de passe, alias « $ALIAS » ou magasin incorrects)."
   fi
   verifier "$travail/signe.apk" "$entree"

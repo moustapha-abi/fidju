@@ -5,4 +5,4 @@ Captures de la page `https://recette.fidju.sn/apk/`, produite par `infra/recette
 - `01-page-apk-360.png` : largeur 360 px.
 - `02-page-apk-bureau.png` : largeur 1280 px.
 
-Ce qui change par rapport à la version précédente : le deuxième paragraphe de l'encadré « Avant d'installer » (désinstallation, passager et chauffeur).
+Ce qui change par rapport à la version précédente : le deuxième paragraphe de l'encadré « Avant d'installer » (désinstallation si Android refuse la mise à jour).

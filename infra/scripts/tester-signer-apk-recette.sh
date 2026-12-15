@@ -175,7 +175,7 @@ verifier() { lancer FIDJU_SIGNATURE_CERT_SHA256="$1" "$script" verifier "${@:2}"
 doit_reussir "contrôle d'un APK signé, contenu identique à la source" verifier "$attendue" "$essai/signe-v1.apk" "$essai/chauffeur-v1.apk"
 # META-INF/services/x.Y (hors fichiers de signature de la racine de META-INF/) fait partie du contenu :
 # modifié, même signé par la bonne clé, il est refusé ; le cas normal (présent, identique) passe plus haut.
-unzip -l "$essai/signe-v1.apk" | grep -q 'META-INF/services/x.Y' || { echo "ÉCHEC : META-INF/services/x.Y retiré par la signature." >&2; exit 1; }
+unzip -l "$essai/signe-v1.apk" | grep 'META-INF/services/x.Y' >/dev/null || { echo "ÉCHEC : META-INF/services/x.Y retiré par la signature." >&2; exit 1; }
 signer_avec "$b64_recette" "$attendue" "$essai/chauffeur-service.apk" "$essai/signe-service.apk"
 doit_echouer "contrôle : META-INF/services modifié refusé" "diffère" verifier "$attendue" "$essai/signe-service.apk" "$essai/chauffeur-v1.apk"
 signer_avec "$b64_recette" "$attendue" "$essai/chauffeur-nom.apk" "$essai/signe-nom.apk"
