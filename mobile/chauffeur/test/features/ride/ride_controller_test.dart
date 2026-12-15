@@ -1016,7 +1016,7 @@ void main() {
       await settle();
       controller().onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
       fake
-        ..gate = null
+        ..pendingGate = null
         ..pending = null;
       await controller().open('autre-course');
       gate.complete();
@@ -1050,13 +1050,13 @@ void main() {
 /// Faux accès dont la lecture de la file attend [gate] (une seule fois) : la course peut
 /// recevoir un message en direct pendant cette attente.
 class _GatedPendingGateway extends FakeRideGateway {
-  _GatedPendingGateway(this.gate);
+  _GatedPendingGateway(this.pendingGate);
 
-  Completer<void>? gate;
+  Completer<void>? pendingGate;
 
   @override
   Future<PendingRideAction?> pendingAction(String rideId) async {
-    final Completer<void>? held = gate;
+    final Completer<void>? held = pendingGate;
     if (held != null) await held.future;
     return super.pendingAction(rideId);
   }
