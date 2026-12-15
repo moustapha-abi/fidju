@@ -155,6 +155,21 @@ void main() {
     await _shoot(tester, '10-texte-200');
   });
 
+  testWidgets('capture : accepté, texte à 200 %, défilé jusqu\'au bouton Alerte', (
+    WidgetTester tester,
+  ) async {
+    final TrackingBackend backend = TrackingBackend()
+      ..rideScript.add(
+        trackedRideJson(driver: driverJson(), vehicle: vehicleJson()),
+      );
+    await pumpTracking(tester, backend: backend, textScale: 2);
+    await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -1000));
+    await pumpFrames(tester);
+    final Rect button = tester.getRect(find.byKey(const ValueKey<String>('tracking-alert')));
+    expect(button.top >= 0 && button.bottom <= 800, isTrue);
+    await _shoot(tester, '19-acceptee-texte-200-bas');
+  });
+
   testWidgets('capture : course introuvable', (WidgetTester tester) async {
     final TrackingBackend backend = TrackingBackend()
       ..rideScript.add(problem(404, code: 'RESOURCE_NOT_FOUND'));

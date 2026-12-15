@@ -767,5 +767,93 @@
         "type": "String"
       }
     }
+  },
+  "alertButton": "Alerte",
+  "@alertButton": {
+    "description": "Bouton rouge du suivi (`ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) : ouvre la confirmation de l'alerte de sécurité (L1-SAF-01, ADR 0024)."
+  },
+  "alertConfirmTitle": "Déclencher une alerte ?",
+  "@alertConfirmTitle": {
+    "description": "Titre de la fenêtre de confirmation de l'alerte."
+  },
+  "alertConfirmText": "FIDJU transmettra votre alerte à l'opérateur, avec les informations de votre course.",
+  "@alertConfirmText": {
+    "description": "Conséquence de l'alerte, en une phrase. Ne promet aucun rappel (proposition 14 de docs/design/README.md, choix ouvert) et ne parle pas de position (non jointe, choix ouvert)."
+  },
+  "alertSend": "Oui, envoyer l'alerte",
+  "@alertSend": {
+    "description": "Bouton rouge de la confirmation : le seul geste qui envoie l'alerte."
+  },
+  "alertSending": "Envoi de l'alerte…",
+  "@alertSending": {
+    "description": "Raison affichée sous le bouton d'envoi pendant l'envoi."
+  },
+  "alertCancel": "Annuler",
+  "@alertCancel": {
+    "description": "Bouton de la confirmation : ferme la fenêtre sans rien envoyer."
+  },
+  "alertOfflineReason": "Pas de réseau : l'alerte ne peut pas être envoyée pour le moment. Elle n'est pas gardée sur le téléphone.",
+  "@alertOfflineReason": {
+    "description": "Raison écrite sous le bouton d'envoi inactif quand le téléphone n'a pas de réseau. Ne promet aucun envoi ultérieur (la file locale n'existe pas encore)."
+  },
+  "alertRetry": "Réessayer l'envoi",
+  "@alertRetry": {
+    "description": "Bouton après un échec qui ne dit pas si l'alerte est partie : renvoie avec la même clé d'idempotence."
+  },
+  "alertBackToTracking": "Retour au suivi",
+  "@alertBackToTracking": {
+    "description": "Bouton : ferme la fenêtre d'échec ou l'écran « Alerte envoyée » et retrouve le suivi de la course."
+  },
+  "alertFailedTitle": "Alerte non envoyée",
+  "@alertFailedTitle": {
+    "description": "Titre quand le cœur a refusé l'alerte : rien n'a été créé."
+  },
+  "alertUncertainTitle": "Envoi non confirmé",
+  "@alertUncertainTitle": {
+    "description": "Titre quand le cœur n'a pas répondu : on ne sait pas si l'alerte est partie."
+  },
+  "alertSentTitle": "Alerte envoyée",
+  "@alertSentTitle": {
+    "description": "Titre de l'écran « Alerte envoyée » : seulement après la réponse 201 du cœur."
+  },
+  "alertSentText": "FIDJU a bien reçu votre alerte et la transmet à l'opérateur. Gardez votre téléphone près de vous.",
+  "@alertSentText": {
+    "description": "Texte de l'écran « Alerte envoyée » : formule neutre de la proposition 14 de docs/design/README.md, sans promesse de rappel (choix ouvert)."
+  },
+  "alertFailureNotActive": "Cette course n'est plus en cours : l'alerte n'a pas été envoyée.",
+  "@alertFailureNotActive": {
+    "description": "409 RIDE_NOT_ACTIVE."
+  },
+  "alertFailureForbidden": "Votre compte ne peut pas envoyer d'alerte pour cette course. L'alerte n'a pas été envoyée.",
+  "@alertFailureForbidden": {
+    "description": "403."
+  },
+  "alertFailureSessionRequired": "Votre session a pris fin : l'alerte n'a pas été envoyée. Connectez-vous de nouveau.",
+  "@alertFailureSessionRequired": {
+    "description": "401."
+  },
+  "alertFailureNotFound": "Cette course est introuvable : l'alerte n'a pas été envoyée.",
+  "@alertFailureNotFound": {
+    "description": "404."
+  },
+  "alertFailureRefused": "FIDJU a refusé l'alerte : elle n'a pas été envoyée.",
+  "@alertFailureRefused": {
+    "description": "Autre refus définitif du cœur, code inconnu compris."
+  },
+  "alertFailureNetwork": "FIDJU n'a pas répondu : nous ne savons pas si l'alerte est partie. Touchez « Réessayer l'envoi ».",
+  "@alertFailureNetwork": {
+    "description": "Coupure ou délai dépassé pendant l'envoi."
+  },
+  "alertFailureServerBusy": "FIDJU est occupé : nous ne savons pas si l'alerte est partie. Touchez « Réessayer l'envoi ».",
+  "@alertFailureServerBusy": {
+    "description": "Panne passagère du cœur (5xx, trop de demandes)."
+  },
+  "alertFailureInProgress": "FIDJU traite déjà l'alerte. Patientez un instant, puis touchez « Réessayer l'envoi ».",
+  "@alertFailureInProgress": {
+    "description": "Requête de même clé déjà en cours."
+  },
+  "alertFailureUnexpected": "L'envoi n'est pas confirmé. Touchez « Réessayer l'envoi ».",
+  "@alertFailureUnexpected": {
+    "description": "Réponse illisible, succès hors 201 ou erreur interne."
   }
 }

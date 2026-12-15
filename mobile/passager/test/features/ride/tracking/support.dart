@@ -155,6 +155,7 @@ Future<ProviderContainer> pumpTracking(
   PlacedRide seed = placedRide,
   double textScale = 1,
   StompClient Function(FakeSession session)? live,
+  List<Override> overrides = const <Override>[],
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(360, 800);
@@ -169,6 +170,7 @@ Future<ProviderContainer> pumpTracking(
       sessionControllerProvider.overrideWith(() => session),
       tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
       if (live != null) rideLiveClientProvider.overrideWithValue(live(session)),
+      ...overrides,
     ],
   );
   addTearDown(container.dispose);
