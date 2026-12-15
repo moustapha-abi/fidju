@@ -30,10 +30,12 @@ import sn.fidju.account.PassengerAccounts.Account;
  * n'est rendu ; l'app redemande un code, comme le contrat le prévoit pour un renvoi après une réponse perdue. Un compte
  * déjà créé reste et sera retrouvé ({@link PassengerAccounts}).
  *
- * <p><b>Sans émetteur de jetons</b> (aucun bean {@link PassengerTokenIssuer}, état de cette partie) : la connexion est
- * refusée par une {@link IllegalStateException} <b>avant</b> de vérifier le code, qui n'est donc pas consommé.
+ * <p><b>Sans émetteur de jetons</b> (aucun bean {@link PassengerTokenIssuer} : la clé de signature du ticket n'est pas
+ * réglée, {@link PassengerTicketConfiguration}) : la connexion est refusée par une {@link IllegalStateException}
+ * <b>avant</b> de vérifier le code, qui n'est donc pas consommé.
  *
- * <p>Aucune route : la route {@code verifyOtp} n'est pas exposée tant qu'un émetteur n'existe pas.
+ * <p>Aucune route : la route {@code verifyOtp} n'est pas encore exposée, même avec un émetteur (partie 2 de L1-ACC-01,
+ * issue #671).
  *
  * <p>Journaux : identifiants seulement ; jamais le code, ni un jeton, ni le numéro complet.
  */
@@ -60,8 +62,8 @@ class PassengerLoginService {
      * @param code chiffres reçus par SMS
      * @throws OtpException {@code VALIDATION_ERROR}, {@code OTP_LOCKED}, {@code OTP_EXPIRED}, {@code OTP_INVALID}
      * @throws PassengerLoginException {@code 403} : compte désactivé, ou compte d'un autre rôle (code consommé, aucun
-     *     jeton)
-     * @throws KeycloakAdminException échec de Keycloak (code consommé, aucun jeton)
+     *     jeton), constaté par le cœur ou refusé par Keycloak à l'échange du ticket
+     * @throws KeycloakAdminException échec de Keycloak : compte, ou échange du ticket (code consommé, aucun jeton)
      * @throws IllegalStateException aucun {@link PassengerTokenIssuer} (code non consommé)
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)

@@ -6,6 +6,11 @@ fidju:
       # Le fournisseur n'a pas de valeur par défaut (backend/README.md, « Annuaire des comptes ») : les tests prennent
       # le faux fournisseur en mémoire. KeycloakAdminProviderStartupTests vérifie le refus de démarrer sans valeur.
       provider: fake
+    passenger-ticket:
+      # Aucune clé de signature du ticket par défaut dans les tests, même si la variable d'environnement du poste est
+      # posée : sans clé, aucun émetteur de jetons (PassengerLoginNotExposedIntegrationTests). PassengerTicketStartupTests
+      # règle la clé par argument de ligne de commande, avec une clé générée en mémoire.
+      private-key: ""
   notification:
     push:
       # Faux fournisseur push pour tous les tests : il garde en mémoire ce qui aurait été envoyé, sans réseau.

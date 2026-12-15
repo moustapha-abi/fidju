@@ -7,15 +7,18 @@ import java.util.UUID;
  * contrat, description du tag {@code account}). Les jetons sont émis et signés par Keycloak, jamais par le cœur
  * (ADR 0077, option B : ticket signé à usage unique échangé contre les jetons du client {@code fidju-passenger-app}).
  *
- * <p><b>Aucune implémentation dans cette partie.</b> La clé de signature du ticket, l'algorithme, la durée, le rejeu et
- * le mode de connexion en développement et en recette ne sont pas tranchés (ADR 0077, « Ce qui reste ouvert ») : le
- * cœur ne fournit donc ni émetteur réel ni faux émetteur qui rendrait des jetons factices. Tant qu'aucun bean de ce
- * type n'existe, {@link PassengerLoginService} refuse de démarrer une connexion, avant de toucher au code, et la route
- * {@code verifyOtp} n'est pas exposée.
+ * <p><b>Implémentation</b> : {@link KeycloakPassengerTokenIssuer}, créée par {@link PassengerTicketConfiguration} <b>seulement
+ * si la clé de signature du ticket est réglée</b> ({@code fidju.account.passenger-ticket.private-key}, ADR 0086 : « clé
+ * absente : route fermée »). Sans clé, aucun bean de ce type n'existe : le cœur démarre, {@link PassengerLoginService} refuse
+ * de démarrer une connexion avant de toucher au code, et la route {@code verifyOtp} n'est pas exposée. Le cœur ne fournit
+ * pas de faux émetteur qui rendrait des jetons factices ; la connexion en développement et en recette avec le faux
+ * fournisseur SMS reste à décider (ADR 0077, « Ce qui reste ouvert »).
  *
- * <p>Le contrat de l'implémentation : n'émettre de jetons que pour l'identifiant reçu, jamais journaliser ni le ticket,
- * ni les jetons, et lever une exception sans jeton ni donnée personnelle en cas d'échec. Keycloak refuse lui-même un
- * compte désactivé ou dont les rôles ne sont pas exactement {@code PASSENGER} (ADR 0077, décision 1) ; le cœur a déjà
+ * <p>Le contrat de l'implémentation : n'émettre de jetons que pour l'identifiant reçu, ne jamais journaliser ni le ticket,
+ * ni les jetons, ni la clé, et lever une exception sans jeton ni donnée personnelle en cas d'échec : {@link
+ * PassengerLoginException} quand Keycloak refuse le compte pour l'un des deux motifs que le cœur contrôle aussi (autre rôle
+ * que {@code PASSENGER}, compte désactivé), {@link KeycloakAdminException} pour tout autre échec. Keycloak refuse lui-même
+ * un compte désactivé ou dont les rôles ne sont pas exactement {@code PASSENGER} (ADR 0077, décision 1) ; le cœur a déjà
  * fait ce contrôle avant d'appeler l'émetteur.
  */
 interface PassengerTokenIssuer {
