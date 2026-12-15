@@ -9,7 +9,7 @@
 // course payée, récapitulatif, fermetures refusées : quatrième pull request), « alertes » (alerte du chauffeur et états
 // d'exception : position indisponible, session expirée, téléphone désactivé, actions en attente d'envoi, rappel hors
 // service : cinquième et dernière pull request), « position » (écran de position du chauffeur selon les choix A2, B1 et C1,
-// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). « paye-en-file » (course payée dont l'encaissement ou la déclaration Wave est en file sans réseau, choix C du 9 décembre 2026, issue #562 ; une capture à 200 % de taille de texte), « annulation-incertaine » (annulation du chauffeur non confirmée et indice de défilement, issue #151 et #301 : états sans réseau, réseau de retour, en cours de traitement, renvoi, et trois captures à 200 % de taille de texte). « rappel-encaissement » (rappel d'un encaissement en espèces en file ou refusé sur « Disponible » et à la fermeture du service, issue #199 : douze captures dont quatre à 130 % de taille de texte). « course-annulee » (course annulée par le passager ou l'opérateur, bouton « Je suis disponible », issue #654 : sept états à 100 % et quatre à 130 % de taille de texte, contrôle en plus qu'aucun rouge n'est utilisé). Sans --lot, tous les états sont joués.
+// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). « paye-en-file » (course payée dont l'encaissement ou la déclaration Wave est en file sans réseau, choix C du 9 décembre 2026, issue #562 ; une capture à 200 % de taille de texte), « annulation-incertaine » (annulation du chauffeur non confirmée et indice de défilement, issue #151 et #301 : états sans réseau, réseau de retour, en cours de traitement, renvoi, et trois captures à 200 % de taille de texte). « rappel-encaissement » (rappel d'un encaissement en espèces en file ou refusé sur « Disponible » et à la fermeture du service, issue #199 : douze captures dont quatre à 130 % de taille de texte). « course-annulee » (course annulée par le passager ou l'opérateur, bouton « Je suis disponible », issue #654 : neuf états à 100 % et quatre à 130 % de taille de texte, contrôle en plus qu'aucun rouge n'est utilisé). Sans --lot, tous les états sont joués.
 //
 // Le script ouvre docs/design/prototype/index.html (file://), joue chaque état listé dans CAPTURES, enregistre
 // l'écran du téléphone (360 × 800 dp, densité 2) puis contrôle l'écran : aucun élément ne déborde du cadre,
@@ -255,14 +255,15 @@ const CAPTURES = [
   { lot: 'course-annulee', f: '02-annulee-par-l-operateur', hash: 'p2/c-annulee-operateur', sansRouge: true },
   { lot: 'course-annulee', f: '03-annulee-auteur-non-precise', hash: 'p1/c-annulee-sans-auteur', sansRouge: true },
   { lot: 'course-annulee', f: '04-annulee-par-le-passager-sans-reseau', hash: 'p1/c-annulee-passager', horsLigne: true, sansRouge: true },
-  { lot: 'course-annulee', f: '05-parcours-vers-le-passager-puis-disponible', hash: 'p1/c-vers', clics: ['button[data-variante]:has-text("Le passager annule")', 'button[data-go="c-dispo-apres"]'], sansRouge: true },
-  { lot: 'course-annulee', f: '06-parcours-sur-place-operateur-puis-disponible', hash: 'p2/c-surplace', clics: ['button[data-variante]:has-text("L\'opérateur annule")', 'button[data-go="c-dispo-apres"]'], sansRouge: true },
-  { lot: 'course-annulee', f: '07-disponible-sans-reseau-apres-annulation', hash: 'p1/c-dispo-apres', horsLigne: true, sansRouge: true },
-  { lot: 'course-annulee', f: '08-nouvelle-proposition-apres-annulation', hash: 'p1/c-dispo-apres', clics: ['[data-evt]'], sansRouge: true },
-  { lot: 'course-annulee', f: '09-annulee-par-le-passager-texte-130', hash: 'p1/c-annulee-passager', texte: 1.3, sansRouge: true },
-  { lot: 'course-annulee', f: '10-annulee-par-l-operateur-texte-130', hash: 'p2/c-annulee-operateur', texte: 1.3, sansRouge: true },
-  { lot: 'course-annulee', f: '11-annulee-auteur-non-precise-texte-130', hash: 'p1/c-annulee-sans-auteur', texte: 1.3, sansRouge: true },
-  { lot: 'course-annulee', f: '12-annulee-sans-reseau-texte-130', hash: 'p1/c-annulee-passager', horsLigne: true, texte: 1.3, sansRouge: true },
+  { lot: 'course-annulee', f: '05-parcours-apres-je-suis-disponible', hash: 'p1/c-vers', clics: ['button[data-variante]:has-text("Le passager annule")', 'button[data-go="c-dispo-apres"]'], sansRouge: true },
+  { lot: 'course-annulee', f: '06-disponible-existant-sans-reseau-apres-annulation', hash: 'p1/c-dispo-apres', horsLigne: true, sansRouge: true },
+  { lot: 'course-annulee', f: '07-nouvelle-proposition-apres-disponible', hash: 'p1/c-dispo-apres', clics: ['[data-evt]'], sansRouge: true },
+  { lot: 'course-annulee', f: '08-proposition-recue-sur-l-ecran-d-annulation', hash: 'p1/c-annulee-passager', clics: ['button[data-variante]:has-text("nouvelle proposition arrive")'], sansRouge: true },
+  { lot: 'course-annulee', f: '09-attribution-recue-sur-l-ecran-d-annulation', hash: 'p2/c-annulee-operateur', clics: ['button[data-variante]:has-text("attribuée par")'], sansRouge: true },
+  { lot: 'course-annulee', f: '10-annulee-par-le-passager-texte-130', hash: 'p1/c-annulee-passager', texte: 1.3, sansRouge: true },
+  { lot: 'course-annulee', f: '11-annulee-par-l-operateur-texte-130', hash: 'p2/c-annulee-operateur', texte: 1.3, sansRouge: true },
+  { lot: 'course-annulee', f: '12-annulee-auteur-non-precise-texte-130', hash: 'p1/c-annulee-sans-auteur', texte: 1.3, sansRouge: true },
+  { lot: 'course-annulee', f: '13-annulee-sans-reseau-texte-130', hash: 'p1/c-annulee-passager', horsLigne: true, texte: 1.3, sansRouge: true },
 ];
 
 // Luminance relative et rapport de contraste (WCAG 2.1), exécutés dans la page.

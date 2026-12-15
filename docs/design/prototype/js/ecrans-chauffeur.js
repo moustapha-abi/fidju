@@ -356,23 +356,23 @@
   };
 
   /* Course annulée par le passager ou par l'opérateur (L1-RID-04, issue #654, proposition 60). Gabarit « course » comme « Course payée » :
-     carte du lieu de prise en charge (celle de « sur place »), panneau noir, pastille « Annulée » (grise), carte blanche qui dit l'annulation en grand, puis le
+     carte centrée sur le tricycle (sans l'épingle de prise en charge), panneau noir, pastille « Annulée » (grise), carte blanche qui dit l'annulation en grand, puis le
      geste unique « Je suis disponible » (jaune, 72 dp). Le geste est local : il ne demande pas de réseau (l'app relit ensuite la
      proposition en cours). Aucun motif affiché (le contrat le sert, l'app ne le lit pas ; point non décidé), aucun frais, délai ni
      compteur, aucune porte « Signaler le passager » (suite possible, README 60). d.annAuteur : 'passager', 'operateur' ou autre (auteur
      inconnu de l'écran : texte de l'app, sans auteur). */
   E.c_annulee_autre = function (c, d) {
     var operateur = d.origine === 'operateur';
-    var r = ui.course(d, d.courseId);
     var cle = { passager: 'd.annAutre.passager', operateur: 'd.annAutre.operateur' }[d.annAuteur] || 'd.annAutre.sans';
     var lieu = operateur ? c.t('d.lieu.gare') : c.t('p.departLieu');
     var corps = ligneStatut(c, 'd.st.annulee', 'gris') +
       '<div class="paie-carte annulee" role="status"><div class="paie-tete"><span class="icone-noire">' + ic('fermer', 28) + '</span><b>' + c.t('d.annAutre.titre') + '</b></div>' +
       '<p class="annulee-qui">' + c.t(cle) + '</p>' +
-      '<p class="annulee-lieu"><span>' + c.t('d.vers.prise') + ' : ' + lieu + '</span><span>' + (r ? r.id : d.courseId) + '</span></p></div>' +
+      '<p class="annulee-lieu">' + c.t('d.vers.prise') + '\u00a0: ' + lieu + '</p></div>' +
       '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.annAutreSuite || 'c-dispo-apres') + '">' + c.t('d.paye.retour') + '</button>';
     var p = operateur ? W.gare : W.moi;
-    return ecranCourse(c, d, { carte: carteChf({ vue: vueChf(p[0], p[1], 1.6, 340), depart: { p: p }, tricycles: [{ x: p[0] + 26, y: p[1] + 6, n: '02', grand: true }] }, 340), corps: corps, hlSansPromesse: true });
+    /* Carte centrée sur le tricycle, sans l'épingle de prise en charge : la position du passager ne reste pas affichée après l'annulation */
+    return ecranCourse(c, d, { carte: carteChf({ vue: vueChf(p[0] + 26, p[1] + 6, 1.6, 340), tricycles: [{ x: p[0] + 26, y: p[1] + 6, n: '02', grand: true }] }, 340), corps: corps, hlSansPromesse: true });
   };
 
   /* Course hélée : démarrée en un geste au statut EN_COURSE, départ à la position actuelle, prix du tarif unique
