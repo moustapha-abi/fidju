@@ -1026,3 +1026,25 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .chf-dispo .msg-bloc { display: flex; flex-direction: column; gap: 8px; }
 .chf-dispo .msg-bloc .chf-sig-lien { height: 48px; font-size: 17px; flex: none; }
 .chf-course .sig-aide { margin: -6px 0 0; font-size: 15px; line-height: 1.3; color: var(--texte-sur-noir); }
+
+/* Annulation par le passager (L1-RID-04, issue #652, proposition 59). Zone qui défile (titre, rappel, question, choix) avec l'indice de
+   défilement de l'app (24 dp, dégradé aux couleurs du fond, flèche, aucun toucher) ; raison et boutons fixés en bas. */
+.p-annuler { overflow: hidden; gap: 12px; }
+.p-annuler .ann-defwrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.p-annuler .ann-defile { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; scrollbar-width: none; }
+.p-annuler .ann-defile > * { flex: none; }
+.p-annuler .ann-defile::-webkit-scrollbar { display: none; }
+.p-annuler .indice-defile { color: var(--noir); background: linear-gradient(to bottom, rgba(255,255,255,0), var(--blanc)); }
+.p-annuler .ann-fixe { flex: none; display: flex; flex-direction: column; gap: 10px; }
+.p-annuler .msg.grand { align-items: center; }
+.p-annuler .msg .spinner { border-width: 3px; }
+.disque-noir { display: inline-flex; flex: none; padding: 4px; border-radius: 50%; background: var(--noir); }
+.motifs { display: flex; flex-direction: column; gap: 8px; }
+.motif { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 14px; border-radius: 16px; box-shadow: inset 0 0 0 1.5px var(--gris-400); font-size: 16.5px; font-weight: 600; line-height: 1.2; }
+.motif .radio { width: 24px; height: 24px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--gris-600); }
+.motif.on { background: var(--jaune-pale); box-shadow: inset 0 0 0 2.5px var(--noir); }
+.motif.on .radio { background: radial-gradient(circle, var(--noir) 0 5px, transparent 5.5px); box-shadow: inset 0 0 0 2px var(--noir); }
+.motif:disabled { cursor: default; }
+.motif:disabled:not(.on) { color: var(--gris-600); }
+.p-annuler-refus .texte { max-width: 300px; }
+.p-annuler .btn:disabled { color: #4A4D45; box-shadow: inset 0 0 0 2px var(--gris-400); }
