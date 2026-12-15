@@ -17,6 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.TestDatabase;
@@ -35,9 +36,14 @@ import sn.fidju.ride.RideStatusChanged;
  * <p>Les valeurs de paramètres sont celles du test, pas des valeurs de départ du produit. Le cas « paramètres jamais
  * saisis » est éprouvé par {@link OperatorHandoverRegistryIntegrationTests}, qui part d'une base sans paramètres.
  * Positions fictives autour du point 0,1 ; 0,2 (le départ de {@link RegistryTestRides}).
+ *
+ * <p>Tâche d'expiration à 200 ms pour ce test seulement (les autres classes la coupent, application.yml de test) : le
+ * contexte est fermé après la classe ({@code @DirtiesContext}), pour que sa tâche ne clôture plus les propositions
+ * échues des classes suivantes sur la base partagée (#650).
  */
 @SpringBootTest(properties = "fidju.dispatch.offer-expiry.interval=200ms")
 @Import(TestDatabaseConfiguration.class)
+@DirtiesContext
 class AutomaticAttributionIntegrationTests {
 
     private static final Duration WAIT = Duration.ofSeconds(30);
