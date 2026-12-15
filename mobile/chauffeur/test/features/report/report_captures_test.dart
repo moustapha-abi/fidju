@@ -179,4 +179,16 @@ void main() {
     await pumpAfterCancellation(tester, FakeReportGateway(), textScale: 1.3, boundaryKey: boundary);
     await shoot(tester, '17-disponible-porte-texte-130');
   }, skip: !capture);
+
+  testWidgets('capture saisie remplie à 130 % avec le clavier', (tester) async {
+    await pumpReport(
+      tester,
+      FakeReportGateway(),
+      textScale: 1.3,
+      keyboard: 300,
+      boundaryKey: boundary,
+    );
+    await write(tester);
+    await shoot(tester, '18-saisie-remplie-texte-130-clavier');
+  }, skip: !capture);
 }

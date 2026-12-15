@@ -163,6 +163,9 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     final bool largeText = MediaQuery.textScalerOf(context).scale(14) / 14 >= 1.15;
     final bool keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     final bool collapse = largeText || keyboard;
+    // Au-delà de 130 % avec le clavier ouvert, le titre et l'aide, déjà lus, se replient aussi :
+    // le champ reste visible pendant la saisie (l'aide reste lue avec le champ, `hint`).
+    final bool typingLarge = keyboard && MediaQuery.textScalerOf(context).scale(14) / 14 > 1.31;
     final bool tight = state.blockedByNetwork;
     final bool scrollAll = collapse || tight;
     final double gap = scrollAll ? FidjuSpacing.md : FidjuSpacing.lg;
@@ -214,14 +217,16 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
             ),
             SizedBox(height: gap),
           ],
-          Semantics(
-            header: true,
-            child: Text(
-              l10n.reportTitle,
-              style: theme.headlineLarge!.copyWith(color: FidjuColors.white),
+          if (!typingLarge) ...<Widget>[
+            Semantics(
+              header: true,
+              child: Text(
+                l10n.reportTitle,
+                style: theme.headlineLarge!.copyWith(color: FidjuColors.white),
+              ),
             ),
-          ),
-          const SizedBox(height: FidjuSpacing.md),
+            const SizedBox(height: FidjuSpacing.md),
+          ],
           ExcludeSemantics(
             child: Text(
               l10n.reportFieldLabel,
@@ -230,12 +235,13 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
           ),
           const SizedBox(height: FidjuSpacing.xs),
           // Ligne d'aide permanente (et non un exemple dans le champ) : lue avec le champ.
-          ExcludeSemantics(
-            child: Text(
-              l10n.reportHelp,
-              style: theme.bodyMedium!.copyWith(color: FidjuColors.gray200),
+          if (!typingLarge)
+            ExcludeSemantics(
+              child: Text(
+                l10n.reportHelp,
+                style: theme.bodyMedium!.copyWith(color: FidjuColors.gray200),
+              ),
             ),
-          ),
           const SizedBox(height: FidjuSpacing.sm),
           Semantics(
             label: l10n.reportFieldLabel,

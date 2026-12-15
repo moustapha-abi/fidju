@@ -579,6 +579,8 @@ void main() {
         await pumpReport(tester, gateway, textScale: scale, keyboard: 300);
         await type(tester, demoReportText);
 
+        // Sans défiler : au moins deux lignes du champ (64 dp) au-dessus du clavier.
+        expect(tester.getRect(field()).top + 64, lessThanOrEqualTo(500));
         await expectUsable(tester, visibleBottom: 500);
       });
     }
