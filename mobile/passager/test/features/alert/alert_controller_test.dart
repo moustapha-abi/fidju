@@ -8,11 +8,13 @@ import 'package:passager/features/alert/alert_gateway.dart';
 import 'package:passager/features/alert/alert_models.dart';
 import 'package:passager/features/alert/alert_state.dart';
 
+import '../ride/order/support.dart' show FakeSession, signedInSession;
 import 'alert_fakes.dart';
 
 void main() {
   late FakeAlertGateway gateway;
   late FakeNetworkStatus network;
+  late FakeSession session;
   late ProviderContainer container;
 
   AlertController controller() => container.read(alertControllerProvider.notifier);
@@ -21,12 +23,16 @@ void main() {
   /// Laisse les lectures asynchrones (état du réseau) se terminer.
   Future<void> settle() => Future<void>.delayed(Duration.zero);
 
-  setUp(() {
+  setUp(() async {
     gateway = FakeAlertGateway();
     network = FakeNetworkStatus();
-    container = alertContainer(gateway, network: network);
+    session = FakeSession(signedInSession());
+    container = alertContainer(gateway, network: network, session: session);
     // Le provider est gardé en vie pendant le test.
     container.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
+    // La session est connue avant le premier geste.
+    await container.read(sessionControllerProvider.future);
+    await settle();
   });
 
   test('à l\'ouverture : confirmation, rien n\'est envoyé', () async {
@@ -267,6 +273,126 @@ void main() {
     expect(state().offline, isFalse);
     await controller().send();
     expect(state().phase, AlertPhase.sent);
+  });
+
+  group('fin de session et changement de compte', () {
+    test('la session se ferme : course, clé et état sont oubliés, aucun renvoi', () async {
+      gateway.answer = () => const AlertRetry(AlertFailure.network);
+      controller().open(rideId);
+      await settle();
+      await controller().send();
+      expect(state().canSend, isTrue);
+
+      session.closeSession();
+      await settle();
+
+      expect(state().rideId, isNull);
+      expect(state().phase, AlertPhase.confirm);
+      expect(state().failure, isNull);
+      expect(state().canSend, isFalse);
+      await controller().send();
+      expect(gateway.sent, hasLength(1), reason: 'aucun renvoi sans course ouverte');
+    });
+
+    test('la clé d\'un compte ne sert pas au suivant, même pour la même course', () async {
+      gateway.answer = () => const AlertRetry(AlertFailure.network);
+      controller().open(rideId);
+      await settle();
+      await controller().send();
+
+      session.closeSession();
+      await settle();
+      session.openSession(userId: 'u-2');
+      await settle();
+      gateway.answer = null;
+      controller().open(rideId);
+      await settle();
+      await controller().send();
+
+      expect(gateway.sent, hasLength(2));
+      expect(gateway.sent[1].$2, isNot(gateway.sent[0].$2));
+    });
+
+    test('un autre compte sans passer par la déconnexion vide aussi l\'état', () async {
+      gateway.answer = () => const AlertRetry(AlertFailure.network);
+      controller().open(rideId);
+      await settle();
+      await controller().send();
+
+      session.openSession(userId: 'u-2');
+      await settle();
+
+      expect(state().rideId, isNull);
+      expect(state().canSend, isFalse);
+      await controller().send();
+      expect(gateway.sent, hasLength(1));
+    });
+
+    test('le renouvellement des jetons du même compte ne vide rien', () async {
+      controller().open(rideId);
+      await settle();
+
+      session.openSession();
+      await settle();
+
+      expect(state().rideId, rideId);
+      expect(state().canSend, isTrue);
+    });
+
+    test('une réponse tardive après la fin de session ne réécrit pas l\'état', () async {
+      gateway.gate = Completer<void>();
+      controller().open(rideId);
+      await settle();
+      final Future<void> sending = controller().send();
+      expect(state().phase, AlertPhase.sending);
+
+      session.closeSession();
+      await settle();
+      expect(state().rideId, isNull);
+
+      gateway.gate!.complete();
+      await sending;
+
+      expect(state().rideId, isNull);
+      expect(state().phase, AlertPhase.confirm);
+    });
+
+    test('une erreur tardive après la fin de session ne réécrit pas l\'état', () async {
+      gateway.gate = Completer<void>();
+      gateway.error = StateError('boum');
+      controller().open(rideId);
+      await settle();
+      final Future<void> sending = controller().send();
+
+      session.closeSession();
+      await settle();
+      gateway.gate!.complete();
+      await sending;
+
+      expect(state().rideId, isNull);
+      expect(state().phase, AlertPhase.confirm);
+      expect(state().failure, isNull);
+    });
+
+    test('SessionChanged : l\'essai prend fin, aucun renvoi proposé, clé oubliée', () async {
+      gateway.error = const SessionChanged();
+      controller().open(rideId);
+      await settle();
+
+      await controller().send();
+
+      expect(state().phase, AlertPhase.failed);
+      expect(state().failure, AlertFailure.sessionRequired);
+      expect(state().canSend, isFalse);
+      await controller().send();
+      expect(gateway.sent, hasLength(1));
+
+      gateway.error = null;
+      controller().open(rideId);
+      await settle();
+      await controller().send();
+      expect(gateway.sent[1].$2, isNot(gateway.sent[0].$2));
+    });
   });
 
   test('sans course ouverte, rien ne part', () async {

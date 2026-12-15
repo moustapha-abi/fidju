@@ -58,6 +58,11 @@ class _AlertDialog extends ConsumerWidget {
       if (next.phase == AlertPhase.sent && previous?.phase != AlertPhase.sent) {
         Navigator.of(context).pop(true);
       }
+      // Fin de session ou autre compte : l'état est vidé, la fenêtre se ferme.
+      if (next.rideId == null && previous?.rideId != null) {
+        Navigator.of(context).pop(false);
+        return;
+      }
       // 409 RIDE_NOT_ACTIVE : la course est relue, le suivi montrera son vrai statut.
       if (next.failure == AlertFailure.notActive && previous?.failure != AlertFailure.notActive) {
         unawaited(ref.read(rideTrackingProvider.notifier).refresh());
@@ -112,16 +117,23 @@ class _AlertDialog extends ConsumerWidget {
                   ),
                   const SizedBox(height: FidjuSpacing.xxl),
                   if (!failed || canRetry) ...<Widget>[
-                    FidjuButton(
-                      key: const ValueKey<String>('alert-send'),
-                      label: failed ? l10n.alertRetry : l10n.alertSend,
-                      icon: Icons.warning_amber_rounded,
-                      variant: FidjuButtonVariant.danger,
-                      busy: sending,
-                      // Sans réseau, ou pendant l'envoi : la raison est écrite sous le bouton.
-                      disabledReason: sending ? l10n.alertSending : l10n.alertOfflineReason,
-                      onPressed: state.canSend ? () => unawaited(controller.send()) : null,
-                    ),
+                    if (state.canSend)
+                      FidjuButton(
+                        key: const ValueKey<String>('alert-send'),
+                        label: failed ? l10n.alertRetry : l10n.alertSend,
+                        icon: Icons.warning_amber_rounded,
+                        variant: FidjuButtonVariant.danger,
+                        onPressed: () => unawaited(controller.send()),
+                      )
+                    else
+                      // Sans réseau, ou pendant l'envoi : la raison est écrite sous le bouton,
+                      // à 16,5 px (charte), ce que le composant partagé ne fait pas (12,5 px).
+                      _InactiveSendButton(
+                        key: const ValueKey<String>('alert-send'),
+                        label: failed ? l10n.alertRetry : l10n.alertSend,
+                        reason: sending ? l10n.alertSending : l10n.alertOfflineReason,
+                        busy: sending,
+                      ),
                     const SizedBox(height: FidjuSpacing.md),
                   ],
                   if (!sending)
@@ -136,6 +148,102 @@ class _AlertDialog extends ConsumerWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// « Oui, envoyer l'alerte » inactif, avec sa raison dessous. Même aspect qu'un
+/// [FidjuButton] inactif (fond `gray200`, texte `gray600`), mais la raison se lit à la
+/// taille du corps (16,5 px, 600 : « Bouton inactif avec sa raison » de la charte), car
+/// c'est un geste de sécurité. Bouton et raison forment un seul élément pour les
+/// lecteurs d'écran, qui lisent le libellé puis la raison.
+class _InactiveSendButton extends StatelessWidget {
+  const _InactiveSendButton({
+    super.key,
+    required this.label,
+    required this.reason,
+    required this.busy,
+  });
+
+  final String label;
+  final String reason;
+
+  /// Envoi en cours : un anneau jaune sur disque noir précède la raison.
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = FidjuTypography.of(context);
+    final TextStyle labelStyle = text.labelLarge!.copyWith(
+      color: FidjuColors.gray600,
+      fontWeight: FontWeight.w700,
+    );
+    return MergeSemantics(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          TextButton(
+            onPressed: null,
+            style: ButtonStyle(
+              minimumSize: WidgetStatePropertyAll<Size>(
+                Size(FidjuMetrics.touchTarget(context), FidjuMetrics.buttonHeight(context)),
+              ),
+              padding: const WidgetStatePropertyAll<EdgeInsets>(
+                EdgeInsets.symmetric(horizontal: FidjuSpacing.xl, vertical: FidjuSpacing.md),
+              ),
+              backgroundColor: const WidgetStatePropertyAll<Color>(FidjuColors.gray200),
+              foregroundColor: const WidgetStatePropertyAll<Color>(FidjuColors.gray600),
+              textStyle: WidgetStatePropertyAll<TextStyle>(labelStyle),
+              shape: WidgetStatePropertyAll<OutlinedBorder>(
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.button)),
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                const ExcludeSemantics(child: Icon(Icons.warning_amber_rounded, size: 24)),
+                const SizedBox(width: FidjuSpacing.sm),
+                Flexible(child: Text(label, textAlign: TextAlign.center, style: labelStyle)),
+              ],
+            ),
+          ),
+          const SizedBox(height: FidjuSpacing.sm),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              if (busy) ...<Widget>[
+                ExcludeSemantics(
+                  child: Container(
+                    padding: const EdgeInsets.all(FidjuSpacing.xs),
+                    decoration: const BoxDecoration(
+                      color: FidjuColors.black,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(
+                        color: FidjuColors.yellow,
+                        backgroundColor: FidjuColors.black,
+                        strokeWidth: 3,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: FidjuSpacing.sm),
+              ],
+              Flexible(
+                child: Text(
+                  reason,
+                  key: const ValueKey<String>('alert-send-reason'),
+                  textAlign: TextAlign.center,
+                  style: text.bodyLarge!.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

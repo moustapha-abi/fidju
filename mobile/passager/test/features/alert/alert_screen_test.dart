@@ -2,13 +2,15 @@ import 'dart:async';
 
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:passager/features/alert/alert_controller.dart';
 import 'package:passager/features/alert/alert_gateway.dart';
 import 'package:passager/features/alert/alert_models.dart';
 import 'package:passager/features/alert/alert_sent_screen.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
-import '../ride/order/support.dart' show pumpFrames;
+import '../ride/order/support.dart' show FakeSession, pumpFrames;
 import '../ride/tracking/support.dart';
 import 'alert_fakes.dart';
 
@@ -17,6 +19,12 @@ void main() {
   late FakeAlertGateway gateway;
 
   setUp(() => gateway = FakeAlertGateway());
+
+  const ValueKey<String> reasonKey = ValueKey<String>('alert-send-reason');
+  final Finder inactiveSend = find.descendant(
+    of: find.byKey(const ValueKey<String>('alert-send')),
+    matching: find.byType(TextButton),
+  );
 
   Finder dialogText(String text) =>
       find.descendant(of: find.byKey(const ValueKey<String>('alert-dialog')), matching: find.text(text));
@@ -111,11 +119,10 @@ void main() {
 
       await openAlert(tester);
 
-      final FidjuButton send = tester.widget<FidjuButton>(
-        find.byKey(const ValueKey<String>('alert-send')),
-      );
-      expect(send.onPressed, isNull);
+      expect(tester.widget<TextButton>(inactiveSend).onPressed, isNull);
       expect(find.text(fr.alertOfflineReason), findsOneWidget);
+      // La raison se lit à 16 px au moins (charte), pas à la taille du composant partagé.
+      expect(tester.widget<Text>(find.byKey(reasonKey)).style!.fontSize, greaterThanOrEqualTo(16));
       // Aucune promesse d'envoi ultérieur.
       expect(find.textContaining('partira'), findsNothing);
       expect(find.textContaining('retour du réseau'), findsNothing);
@@ -152,10 +159,7 @@ void main() {
 
       expect(find.text(fr.alertSending), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('alert-cancel')), findsNothing);
-      final FidjuButton send = tester.widget<FidjuButton>(
-        find.byKey(const ValueKey<String>('alert-send')),
-      );
-      expect(send.onPressed, isNull);
+      expect(tester.widget<TextButton>(inactiveSend).onPressed, isNull);
       expect(find.byType(AlertSentScreen), findsNothing);
       expect(gateway.sent, hasLength(1));
 
@@ -163,6 +167,39 @@ void main() {
       await pumpFrames(tester);
       expect(find.byType(AlertSentScreen), findsOneWidget);
       expect(gateway.sent, hasLength(1));
+    });
+  });
+
+  group('fin de session pendant la fenêtre', () {
+    testWidgets('la session se ferme : la fenêtre se ferme, rien n\'est envoyé', (
+      WidgetTester tester,
+    ) async {
+      final ProviderContainer container = await pumpAlertTracking(tester, gateway: gateway);
+      await openAlert(tester);
+      expect(find.byKey(const ValueKey<String>('alert-dialog')), findsOneWidget);
+
+      (container.read(sessionControllerProvider.notifier) as FakeSession).closeSession();
+      await pumpFrames(tester);
+
+      expect(find.byKey(const ValueKey<String>('alert-dialog')), findsNothing);
+      expect(container.read(alertControllerProvider).rideId, isNull);
+      expect(gateway.sent, isEmpty);
+    });
+
+    testWidgets('un autre compte se connecte : la fenêtre se ferme, l\'état est vidé', (
+      WidgetTester tester,
+    ) async {
+      final ProviderContainer container = await pumpAlertTracking(tester, gateway: gateway);
+      await openAlert(tester);
+
+      (container.read(sessionControllerProvider.notifier) as FakeSession).openSession(
+        userId: 'u-2',
+      );
+      await pumpFrames(tester);
+
+      expect(find.byKey(const ValueKey<String>('alert-dialog')), findsNothing);
+      expect(container.read(alertControllerProvider).rideId, isNull);
+      expect(gateway.sent, isEmpty);
     });
   });
 
@@ -323,6 +360,36 @@ void main() {
       expect(find.byType(AlertSentScreen), findsNothing);
       expect(dialogText(fr.alertUncertainTitle), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('alert-send')), findsOneWidget);
+    });
+
+    testWidgets('texte à 200 %, sans réseau : la raison et « Annuler » sont atteignables au bas', (
+      WidgetTester tester,
+    ) async {
+      await pumpAlertTracking(
+        tester,
+        gateway: gateway,
+        network: FakeNetworkStatus()..online = false,
+        textScale: 2,
+      );
+      await openAlert(tester);
+
+      await scrollAlertDialogToBottom(tester);
+
+      expect(fitsInFrame(tester, find.text(fr.alertOfflineReason)), isTrue);
+      expect(fitsInFrame(tester, find.byKey(const ValueKey<String>('alert-cancel'))), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('texte à 200 % : « Annuler » est atteignable au bas de la confirmation', (
+      WidgetTester tester,
+    ) async {
+      await pumpAlertTracking(tester, gateway: gateway, textScale: 2);
+      await openAlert(tester);
+
+      await scrollAlertDialogToBottom(tester);
+
+      expect(fitsInFrame(tester, find.byKey(const ValueKey<String>('alert-send'))), isTrue);
+      expect(fitsInFrame(tester, find.byKey(const ValueKey<String>('alert-cancel'))), isTrue);
     });
 
     testWidgets('texte à 200 % : la confirmation défile, les deux choix restent atteignables', (

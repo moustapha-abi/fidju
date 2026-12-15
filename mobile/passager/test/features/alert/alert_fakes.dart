@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/alert/alert_gateway.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
-import '../ride/order/support.dart' show pumpFrames;
+import '../ride/order/support.dart' show FakeSession, pumpFrames, signedInSession;
 import '../ride/tracking/support.dart';
 
 export '../ride/order/support.dart' show rideId;
@@ -60,9 +60,14 @@ class FakeAlertGateway implements AlertGateway {
 }
 
 /// Conteneur de test du contrôleur : faux accès au cœur, faux état du réseau.
-ProviderContainer alertContainer(FakeAlertGateway gateway, {FakeNetworkStatus? network}) {
+ProviderContainer alertContainer(
+  FakeAlertGateway gateway, {
+  FakeNetworkStatus? network,
+  FakeSession? session,
+}) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
+      sessionControllerProvider.overrideWith(() => session ?? FakeSession(signedInSession())),
       alertGatewayProvider.overrideWithValue(gateway),
       networkStatusProvider.overrideWithValue(network ?? FakeNetworkStatus()),
     ],
@@ -116,4 +121,25 @@ Future<void> tapInDialog(WidgetTester tester, String key) async {
   await tester.pump();
   await tester.tap(finder);
   await pumpFrames(tester);
+}
+
+/// Fenêtre d'alerte (défilante).
+final Finder alertDialogScroll = find.byKey(const ValueKey<String>('alert-dialog'));
+
+/// Fait défiler la fenêtre d'alerte jusqu'en bas.
+Future<void> scrollAlertDialogToBottom(WidgetTester tester) async {
+  await tester.drag(alertDialogScroll, const Offset(0, -1000));
+  await pumpFrames(tester);
+}
+
+/// Fait défiler le suivi jusqu'en bas.
+Future<void> scrollTrackingToBottom(WidgetTester tester) async {
+  await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -1000));
+  await pumpFrames(tester);
+}
+
+/// Vrai si [finder] tient entièrement dans le cadre de 360 × 800 dp des tests.
+bool fitsInFrame(WidgetTester tester, Finder finder) {
+  final Rect rect = tester.getRect(finder);
+  return rect.top >= 0 && rect.bottom <= 800 && rect.left >= 0 && rect.right <= 360;
 }

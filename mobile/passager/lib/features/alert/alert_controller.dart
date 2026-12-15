@@ -18,7 +18,9 @@ import 'alert_state.dart';
 /// - la clé d'idempotence est générée une fois par essai et gardée tant que le cœur
 ///   n'a pas répondu définitivement : un second toucher, ou un renvoi après une
 ///   coupure, la réutilise, donc une seule alerte est créée ;
-/// - aucun renvoi automatique : chaque renvoi est un geste du passager.
+/// - aucun renvoi automatique : chaque renvoi est un geste du passager ;
+/// - à la fin de session ou au changement de compte, tout est oublié (course, clé,
+///   état) : aucune clé ni course d'un compte ne sert au suivant (donnée personnelle).
 class AlertController extends Notifier<AlertState> {
   String? _key;
 
@@ -27,7 +29,11 @@ class AlertController extends Notifier<AlertState> {
 
   StreamSubscription<bool>? _network;
 
-  /// Avance à chaque `build()` : une réponse d'envoi partie avant un rebuild est ignorée.
+  /// Compte connecté connu : un autre compte vide l'état.
+  String? _userId;
+
+  /// Avance à chaque `build()` et à chaque purge de session : une réponse d'envoi
+  /// partie avant est ignorée.
   int _generation = 0;
 
   @override
@@ -35,13 +41,44 @@ class AlertController extends Notifier<AlertState> {
     // La passerelle est lue à l'envoi (`ref.read`), jamais observée ici : un changement
     // du fournisseur ne doit pas reconstruire le contrôleur ni remettre l'état à zéro.
     ref.onDispose(() => unawaited(_network?.cancel()));
-    // `invalidate` relance `build()` sur la MÊME instance : les champs privés survivent,
-    // donc la clé d'idempotence d'un compte ne doit pas servir au suivant.
+    // `build()` peut être rejoué sur la MÊME instance (fournisseur invalidé) : les
+    // champs privés survivent, donc la clé d'un essai ne doit pas servir au suivant.
     _generation++;
     _key = null;
     _keyedRideId = null;
     _network = null;
+    // Fin de session ou autre compte : même purge que le suivi et la commande. Le
+    // contrôleur ne dépend d'aucun écran pour oublier la course et la clé.
+    ref.listen(sessionControllerProvider, (
+      AsyncValue<SessionState>? previous,
+      AsyncValue<SessionState> next,
+    ) {
+      final SessionState? session = next.value;
+      if (session == null) return;
+      if (session is! SessionSignedIn) {
+        _userId = null;
+        _purge();
+        return;
+      }
+      final bool switched = _userId != null && _userId != session.userId;
+      _userId = session.userId;
+      if (switched) _purge();
+    });
+    final SessionState? current = ref.read(sessionControllerProvider).value;
+    _userId = current is SessionSignedIn ? current.userId : null;
     return const AlertState();
+  }
+
+  /// Oublie tout : course, clé d'idempotence, état et écoute du réseau. Une réponse
+  /// d'envoi encore attendue est écartée (génération). La fenêtre ouverte se ferme
+  /// d'elle-même en voyant la course disparaître de l'état.
+  void _purge() {
+    _generation++;
+    _key = null;
+    _keyedRideId = null;
+    unawaited(_network?.cancel());
+    _network = null;
+    state = const AlertState();
   }
 
   AlertGateway get _gateway => ref.read(alertGatewayProvider);
@@ -108,6 +145,14 @@ class AlertController extends Notifier<AlertState> {
     final AlertResult result;
     try {
       result = await _gateway.send(rideId, idempotencyKey: key);
+    } on SessionChanged {
+      if (!ref.mounted || generation != _generation) return;
+      // La session a changé pendant l'appel : fin de l'essai, sans renvoi proposé. La
+      // clé n'est jamais rejouée sous une autre session.
+      _key = null;
+      _keyedRideId = null;
+      state = state.copyWith(phase: AlertPhase.failed, failure: AlertFailure.sessionRequired);
+      return;
     } on Object {
       if (!ref.mounted || generation != _generation) return;
       // Erreur interne : l'alerte a pu partir, on n'affirme rien et la clé est gardée.
