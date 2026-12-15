@@ -399,7 +399,7 @@ class PassengerRideCancellationApiIntegrationTests {
     // ---------------------------------------------------------------- journaux
 
     @Test
-    void neitherTheReasonNorThePositionNorTheAccountReachTheLogs(CapturedOutput output) throws Exception {
+    void neitherTheReasonNorThePositionReachTheLogs(CapturedOutput output) throws Exception {
         UUID ride = insertAppRide(passenger, RideStatus.SUR_PLACE);
 
         cancel(passenger, ride, UUID.randomUUID(), body(REASON, true)).andExpect(status().isOk());
