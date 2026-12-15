@@ -207,7 +207,12 @@ class OfferController extends Notifier<OfferState> {
     if (!ref.mounted) return;
     if (_liveClosedIds.contains(offer.id)) return;
     if (offer.id == state.offer?.id) return;
-    if (!_readApplies) return;
+    // Sous le message « Course annulée… » (même avec l'écran de signalement ouvert dessus), la
+    // proposition passe devant : le message est un simple repos de l'écran Disponible.
+    if (!_readApplies && state.phase != OfferPhase.rideCancelled) return;
+    // Un message en double ou tardif de la proposition de la course annulée ne la ressuscite
+    // pas (`_closeOffer` garde `_keyedOfferId`).
+    if (state.phase == OfferPhase.rideCancelled && offer.id == _keyedOfferId) return;
     _liveOffers++;
     _present(CurrentOffer(offer: offer, serverTime: sentAt?.toUtc()));
   }
@@ -460,12 +465,14 @@ class OfferController extends Notifier<OfferState> {
 
   /// Le cœur a enregistré l'annulation de la course par le chauffeur (L1-RID-04) : retour à
   /// Disponible avec son message, qui s'efface comme les autres messages de fin
-  /// ([acknowledge]). Les clés et la proposition sont libérées.
-  void rideCancelled() {
+  /// ([acknowledge]). Les clés et la proposition sont libérées. [rideId], la course annulée,
+  /// est gardée pour la porte d'entrée « Signaler le passager » de Disponible (L1-SAF-02) ;
+  /// sans elle, la porte n'est pas offerte.
+  void rideCancelled({String? rideId}) {
     if (!ref.mounted) return;
     _closeOffer();
     _resumedRide = null;
-    state = const OfferState(phase: OfferPhase.rideCancelled);
+    state = OfferState(phase: OfferPhase.rideCancelled, rideId: rideId);
   }
 
   /// La lecture ne remplace l'état que s'il n'y a ni envoi, ni course acceptée, ni message de

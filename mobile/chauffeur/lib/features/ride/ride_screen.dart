@@ -14,6 +14,7 @@ import '../payment/wave_qr_screen.dart';
 import '../payment/widgets/cash_parts.dart' show CashPaidCard;
 import '../payment/widgets/wave_parts.dart';
 import '../queue/queue_screen.dart';
+import '../report/widgets/report_entry.dart';
 import 'ride_controller.dart';
 import 'ride_format.dart';
 import 'ride_models.dart';
@@ -149,10 +150,19 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
     widget.onAvailable?.call();
   }
 
+  /// La porte « Signaler le passager » n'est offerte que pour une course qui n'est pas hélée
+  /// ici, et dont le cœur a servi une origine connue autre que `HELEE` : une course hélée reprise
+  /// après un redémarrage n'a plus le drapeau [RideScreen.hailed], mais garde son origine.
+  bool _canReport(DriverRide ride) => !widget.hailed && ride.passengerReportable;
+
   /// Route de l'encaissement en espèces de la course [ride] (`TERMINEE`).
   Route<void> _cashRoute(DriverRide ride) => MaterialPageRoute<void>(
-    builder: (BuildContext routeContext) =>
-        CashPaymentScreen(ride: ride, onAvailable: () => _backToAvailable(routeContext)),
+    builder: (BuildContext routeContext) => CashPaymentScreen(
+      ride: ride,
+      onAvailable: () => _backToAvailable(routeContext),
+      // Course hélée (ou d'origine inconnue) : pas de porte « Signaler le passager ».
+      canReport: _canReport(ride),
+    ),
   );
 
   /// Route de « Paiement par Wave » (QR fixe du marchand) de la course [ride] (`TERMINEE`) :
@@ -161,6 +171,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
     builder: (BuildContext routeContext) => WaveQrScreen(
       ride: ride,
       onAvailable: () => _backToAvailable(routeContext),
+      canReport: _canReport(ride),
       onCash: () => unawaited(Navigator.of(routeContext).pushReplacement<void, void>(_cashRoute(ride))),
     ),
   );
@@ -504,6 +515,10 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
             actions: <Widget>[
               if (widget.onAvailable != null)
                 RideButton(label: l10n.cashAvailable, onPressed: widget.onAvailable),
+              // « Course payée » d'une course d'un passager : porte secondaire, sous « Je suis
+              // disponible » (L1-SAF-02). Jamais pour une course hélée.
+              if (widget.onAvailable != null && _canReport(ride))
+                ReportPaidEntry(rideId: ride.id, pickupLabel: ride.pickupLabel),
             ],
           );
         }
@@ -822,11 +837,21 @@ class _CompletedBlock extends StatelessWidget {
   }
 }
 
-/// Pastille du statut (jaune, blanche ou verte « Payée »), avec son point (maquette).
+/// Pastille du statut (jaune, blanche, grise « Annulée » ou verte « Payée »), avec son point
+/// (maquette).
 class RideStatusPill extends StatelessWidget {
-  const RideStatusPill({super.key, required this.label, this.light = false, this.paid = false});
+  const RideStatusPill({
+    super.key,
+    required this.label,
+    this.light = false,
+    this.paid = false,
+    this.muted = false,
+  });
 
   final String label;
+
+  /// Pastille grise « Annulée » (signalement après l'annulation, proposition 58 du design).
+  final bool muted;
 
   /// Pastille verte « Payée » (charte, paiement et encaissement).
   final bool paid;
@@ -842,6 +867,8 @@ class RideStatusPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: paid
             ? FidjuColors.green
+            : muted
+            ? FidjuColors.gray200
             : light
             ? FidjuColors.white
             : FidjuColors.yellow,

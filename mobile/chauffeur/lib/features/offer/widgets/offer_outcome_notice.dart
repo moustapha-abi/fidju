@@ -8,9 +8,13 @@ const Color _card = Color(0xFF262626);
 /// (maquette `c_offre_refusee` : message d'information au-dessus de l'état). Le
 /// message est une région vive : il est lu à voix haute à son apparition.
 class OfferOutcomeNotice extends StatelessWidget {
-  const OfferOutcomeNotice({super.key, required this.text});
+  const OfferOutcomeNotice({super.key, required this.text, this.icon = Icons.info_outline});
 
   final String text;
+
+  /// Pictogramme jaune de la carte : information par défaut, coche pour un enregistrement
+  /// réussi (« Signalement enregistré. »).
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -27,9 +31,7 @@ class OfferOutcomeNotice extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            const ExcludeSemantics(
-              child: Icon(Icons.info_outline, size: 28, color: FidjuColors.yellow),
-            ),
+            ExcludeSemantics(child: Icon(icon, size: 28, color: FidjuColors.yellow)),
             const SizedBox(width: FidjuSpacing.md),
             Expanded(
               child: Text(text, style: theme.bodyLarge!.copyWith(color: FidjuColors.white)),

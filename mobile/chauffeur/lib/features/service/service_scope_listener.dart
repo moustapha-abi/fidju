@@ -9,6 +9,7 @@ import '../payment/cash_controller.dart';
 import '../payment/cash_reminder.dart';
 import '../payment/wave_qr_controller.dart';
 import '../queue/queue_controller.dart';
+import '../report/report_controller.dart';
 import '../ride/ride_controller.dart';
 import 'close_controller.dart';
 import 'day_counters.dart';
@@ -20,7 +21,8 @@ import 'service_controller.dart';
 /// session prend fin ou change de compte : le chauffeur suivant ne retrouve rien
 /// de celui d'avant (réserve R2 de l'avis de conformité de la PR #392).
 ///
-/// Même vidage pour l'annulation (motif saisi, clé d'idempotence), l'encaissement en espèces, le paiement Wave QR et l'alerte (course,
+/// Même vidage pour l'annulation (motif saisi, clé d'idempotence), le signalement d'un passager
+/// (texte saisi, clé d'idempotence, courses déjà signalées), l'encaissement en espèces, le paiement Wave QR et l'alerte (course,
 /// montants, clés d'idempotence gardés en mémoire) et pour la vue « En attente d'envoi »
 /// (`queueControllerProvider`). Ce dernier ne vide que l'état en mémoire de l'écran : la
 /// file locale persistée sur le téléphone n'est ni supprimée ni modifiée (ADR 0014), et
@@ -56,6 +58,10 @@ class ServiceScopeListener implements UserScopeListener {
       ..invalidate(alertControllerProvider)
       // Annulation : motif saisi (donnée personnelle possible) et clé d'idempotence, en mémoire.
       ..invalidate(cancelControllerProvider)
+      // Signalement d'un passager : texte saisi (donnée personnelle possible), clé
+      // d'idempotence et courses déjà signalées, en mémoire.
+      ..invalidate(reportControllerProvider)
+      ..invalidate(reportedRidesProvider)
       // Vue de la file : état en mémoire seulement, la file persistée reste intacte.
       ..invalidate(queueControllerProvider)
       // Rappel d'un encaissement en file : course et montant du compte d'avant, en mémoire.
@@ -70,6 +76,7 @@ class ServiceScopeListener implements UserScopeListener {
     if (_ref.exists(waveQrControllerProvider)) _ref.read(waveQrControllerProvider);
     if (_ref.exists(alertControllerProvider)) _ref.read(alertControllerProvider);
     if (_ref.exists(cancelControllerProvider)) _ref.read(cancelControllerProvider);
+    if (_ref.exists(reportControllerProvider)) _ref.read(reportControllerProvider);
     if (_ref.exists(queueControllerProvider)) _ref.read(queueControllerProvider);
   }
 }

@@ -1992,5 +1992,130 @@
   "cancelFailureUnexpected": "Une erreur est survenue. Touchez de nouveau « Confirmer l’annulation » pour réessayer.",
   "@cancelFailureUnexpected": {
     "description": "Erreur interne ou réponse illisible : l’annulation a pu partir, la clé est gardée. Texte à relire par le design (absent du prototype)."
+  },
+  "reportEntry": "Signaler le passager",
+  "@reportEntry": {
+    "description": "Bouton d’entrée du signalement, sous « Je suis disponible » de « Course payée » (64 dp) et sous le message « Course annulée… » de Disponible (48 dp) (clé d.sig.entree, proposition 58 du design, L1-SAF-02). Texte validé par le titulaire le 15 décembre 2026."
+  },
+  "reportTitle": "Signaler un passager",
+  "@reportTitle": {
+    "description": "Titre de l’écran de signalement (clé d.sig.titre). Texte validé par le titulaire le 15 décembre 2026."
+  },
+  "reportFieldLabel": "Ce qui s’est passé",
+  "@reportFieldLabel": {
+    "description": "Libellé du champ libre du signalement (clé d.sig.champ). Texte validé par le titulaire le 15 décembre 2026."
+  },
+  "reportHelp": "Décrivez les faits. N’écrivez ni numéro de téléphone, ni détail de santé.",
+  "@reportHelp": {
+    "description": "Ligne d’aide permanente sous le libellé du champ (clé d.sig.aide) : demande de l’agent conformité. Texte validé par le titulaire le 15 décembre 2026."
+  },
+  "reportPlaceholder": "Écrivez ici ce qui s’est passé",
+  "@reportPlaceholder": {
+    "description": "Texte d’aide du champ du signalement (clé d.sig.placeholder)."
+  },
+  "reportCounter": "{count} / 2 000 caractères",
+  "@reportCounter": {
+    "description": "Compteur de caractères du signalement (limite du contrat : 2 000, comptés en points de code comme le cœur). Clé d.sig.compte.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "reportEmpty": "Écrivez votre signalement pour pouvoir l’envoyer.",
+  "@reportEmpty": {
+    "description": "Raison écrite au-dessus du bouton inactif tant que le champ est vide (clé d.sig.vide)."
+  },
+  "reportReady": "FIDJU recevra votre signalement.",
+  "@reportReady": {
+    "description": "Raison écrite au-dessus du bouton prêt (clé d.sig.pret). Texte validé par le titulaire le 15 décembre 2026 ; ne promet aucune suite."
+  },
+  "reportOfflineBanner": "Hors réseau",
+  "@reportOfflineBanner": {
+    "description": "Bandeau posé sous le logo de l’écran de signalement quand le téléphone n’a pas de réseau."
+  },
+  "reportOfflineReason": "Pas de réseau : le signalement ne peut pas partir pour le moment. Il n’est pas gardé sur le téléphone.",
+  "@reportOfflineReason": {
+    "description": "Sans réseau : « Envoyer » est inactif, rien n’est gardé sur le téléphone ni mis en file (clé d.sig.hl, décision du 15 décembre 2026)."
+  },
+  "reportSend": "Envoyer le signalement",
+  "@reportSend": {
+    "description": "Bouton d’envoi du signalement (clé d.sig.envoyer). Texte validé par le titulaire le 15 décembre 2026."
+  },
+  "reportSendBusy": "Envoi en cours…",
+  "@reportSendBusy": {
+    "description": "Libellé du bouton d’envoi pendant l’envoi (clé d.sig.envoi)."
+  },
+  "reportSendingText": "Envoi du signalement en cours. Patientez un instant.",
+  "@reportSendingText": {
+    "description": "Raison écrite pendant l’envoi (clé d.sig.envoiTexte)."
+  },
+  "reportBack": "Revenir à la course",
+  "@reportBack": {
+    "description": "Bouton secondaire de l’écran de signalement et des refus : ferme l’écran sans rien envoyer (clé d.ann.revenir, repris tel quel)."
+  },
+  "reportDone": "Signalement enregistré. FIDJU l’a reçu.",
+  "@reportDone": {
+    "description": "Message affiché sur « Course payée » (à la place de la porte d’entrée) et sur Disponible (à la place de « Course annulée… ») une fois le signalement enregistré par le cœur (clé d.sig.fait)."
+  },
+  "reportStatusCancelled": "Annulée",
+  "@reportStatusCancelled": {
+    "description": "Pastille grise de l’écran de signalement d’une course annulée par le chauffeur (clé d.st.annulee)."
+  },
+  "reportNotReportableTitle": "Signalement impossible",
+  "@reportNotReportableTitle": {
+    "description": "Titre du refus 409 RIDE_NOT_FINISHED (clé d.sig.refus409Titre)."
+  },
+  "reportNotReportableText": "Dans son état actuel, cette course ne peut pas faire l’objet d’un signalement.",
+  "@reportNotReportableText": {
+    "description": "Texte du refus 409 RIDE_NOT_FINISHED (clé d.sig.refus409Texte)."
+  },
+  "reportForbiddenTitle": "Signalement refusé",
+  "@reportForbiddenTitle": {
+    "description": "Titre du refus 403 (clé d.sig.refus403Titre)."
+  },
+  "reportForbiddenText": "Vous n’avez pas accès à cette course.",
+  "@reportForbiddenText": {
+    "description": "Texte du refus 403 (clé d.sig.refus403Texte)."
+  },
+  "reportNotFoundTitle": "Course introuvable",
+  "@reportNotFoundTitle": {
+    "description": "Titre du refus 404 (clé d.sig.refus404Titre)."
+  },
+  "reportNotFoundText": "FIDJU ne retrouve pas cette course.",
+  "@reportNotFoundText": {
+    "description": "Texte du refus 404 (clé d.sig.refus404Texte)."
+  },
+  "reportDeclinedNext": "Rien n’a été envoyé.",
+  "@reportDeclinedNext": {
+    "description": "Consigne sous les refus 409, 403 et 404 (clé d.sig.refusSuite)."
+  },
+  "reportOfflineUncertain": "Pas de réseau : le signalement n’est pas confirmé. Au retour du réseau, touchez de nouveau « Envoyer le signalement » pour le renvoyer.",
+  "@reportOfflineUncertain": {
+    "description": "Connexion perdue pendant l’envoi du signalement : le cœur a pu l’enregistrer, l’écran n’affirme ni l’envoi ni le non-envoi ; même clé d’idempotence au renvoi. Calque de cancelOfflineUncertain ; texte absent de la maquette, à valider par le design."
+  },
+  "reportFailureBusy": "Le signalement n’est pas confirmé. Touchez de nouveau « Envoyer le signalement » pour le renvoyer.",
+  "@reportFailureBusy": {
+    "description": "Issue incertaine (panne passagère du cœur 5xx, 429, ou délai dépassé sans réponse) : même clé d’idempotence au renvoi. Calque de cancelFailureBusy ; texte absent de la maquette, à valider par le design."
+  },
+  "reportFailureInProgress": "Le signalement est en cours de traitement. Touchez de nouveau « Envoyer le signalement » dans un instant.",
+  "@reportFailureInProgress": {
+    "description": "Le cœur traite déjà une demande de même clé (IDEMPOTENCY_REQUEST_IN_PROGRESS). Calque de cancelFailureInProgress ; texte absent de la maquette, à valider par le design."
+  },
+  "reportFailureRefused": "FIDJU a refusé le signalement. Revenez à la course pour voir son état.",
+  "@reportFailureRefused": {
+    "description": "Refus définitif sans code connu (400, 422, autre 4xx). Calque de cancelFailureRefused ; texte absent de la maquette, à valider par le design."
+  },
+  "reportFailureUnexpected": "Une erreur est survenue. Touchez de nouveau « Envoyer le signalement » pour réessayer.",
+  "@reportFailureUnexpected": {
+    "description": "Erreur interne ou réponse illisible : le signalement a pu partir, la clé est gardée. Calque de cancelFailureUnexpected ; texte absent de la maquette, à valider par le design."
+  },
+  "reportDeclinedUnconfirmed": "Votre premier envoi a peut-être été enregistré : FIDJU ne peut pas le confirmer.",
+  "@reportDeclinedUnconfirmed": {
+    "description": "Consigne sous le refus 403 reçu au renvoi d’un envoi non confirmé : le premier envoi a pu être enregistré, l’écran ne dit pas « Rien n’a été envoyé. ». Texte absent de la maquette, à valider par le design."
+  },
+  "reportFailureRefusedUnconfirmed": "FIDJU a refusé le renvoi. Le premier envoi a peut-être été enregistré. Touchez de nouveau « Envoyer le signalement ».",
+  "@reportFailureRefusedUnconfirmed": {
+    "description": "Refus sans code connu reçu au renvoi d’un envoi non confirmé : la clé et le texte sont gardés. Texte absent de la maquette, à valider par le design."
   }
 }

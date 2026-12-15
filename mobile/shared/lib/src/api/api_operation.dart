@@ -211,6 +211,16 @@ class ApiOperation {
     path: '/api/v1/rides/{rideId}/payments/wave-qr',
   );
 
+  /// Signalement d'un problème après la course (`DRIVER` ou `PASSENGER`) : course `TERMINEE`,
+  /// `PAYEE`, ou `ANNULEE` après attribution (sinon `409 RIDE_NOT_FINISHED`). La course est dans
+  /// le corps (`rideId`), pas dans le chemin. Porte `Idempotency-Key`, obligatoire. L'app
+  /// chauffeur l'envoie en appel direct, jamais en file locale.
+  static const ApiOperation reportRideIssue = ApiOperation(
+    operationId: 'reportRideIssue',
+    method: 'POST',
+    path: '/api/v1/safety/reports',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -240,6 +250,7 @@ class ApiOperation {
     declineDispatchOffer,
     recordCashPayment,
     declareWaveQrPayment,
+    reportRideIssue,
   ];
 
   @override

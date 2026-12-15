@@ -17,6 +17,9 @@ import 'package:chauffeur/features/payment/wave_qr_controller.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
 import 'package:chauffeur/features/payment/wave_qr_state.dart';
 import 'package:chauffeur/features/queue/queue_controller.dart';
+import 'package:chauffeur/features/report/report_controller.dart';
+import 'package:chauffeur/features/report/report_gateway.dart';
+import 'package:chauffeur/features/report/report_state.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_state.dart';
@@ -39,6 +42,7 @@ import '../offer/offer_fakes.dart' as offer show FakeOfferGateway, FakeTimer, de
 import '../payment/cash_fakes.dart' show FakeCashGateway, completedRide;
 import '../payment/wave_qr_fakes.dart' show FakeWaveQrGateway;
 import '../queue/queue_fakes.dart' show FakeQueueGateway, cashAction, completeAction;
+import '../report/report_fakes.dart' show FakeReportGateway, demoReportText;
 import '../ride/ride_fakes.dart' as ride show FakeRideGateway, demoNow, demoRideId;
 import 'service_fakes.dart';
 
@@ -421,6 +425,73 @@ void main() {
 
         expect(c.read(hailedControllerProvider).phase, HailedPhase.idle);
         expect(c.read(hailedControllerProvider).ride, isNull);
+      });
+    }
+  });
+
+  group('signalement d\'un passager', () {
+    for (final bool expired in <bool>[false, true]) {
+      final String event = expired ? 'une session expirée' : 'un changement de compte';
+
+      test('$event vide le texte, la clé d\'idempotence et les courses déjà signalées', () async {
+        final FakeReportGateway reports = FakeReportGateway()
+          ..results.add(const ReportRetry(offline: false, failure: ReportFailure.serverBusy));
+        final ProviderContainer c = serviceContainer(
+          FakeShiftGateway(),
+          extra: <Override>[
+            reportGatewayProvider.overrideWithValue(reports),
+            reportNetworkPollProvider.overrideWithValue(const Duration(hours: 1)),
+          ],
+        );
+        c.read(reportedRidesProvider.notifier).add('autre-course');
+        c.read(reportControllerProvider.notifier)
+          ..open(rideId: ride.demoRideId, origin: ReportOrigin.paid, pickupLabel: 'Boucotte')
+          ..setText(demoReportText);
+        await pumpEventQueue();
+        await c.read(reportControllerProvider.notifier).send();
+        expect(c.read(reportControllerProvider).textLocked, isTrue);
+        final String firstKey = reports.calls.single.key;
+
+        await (expired ? c.read(listenerProvider).onSessionExpired() : c.read(listenerProvider).onUserChanged());
+
+        expect(c.read(reportControllerProvider).rideId, isNull);
+        expect(c.read(reportControllerProvider).text, '');
+        expect(c.read(reportControllerProvider).textLocked, isFalse);
+        expect(c.read(reportedRidesProvider), isEmpty);
+        // Le chauffeur suivant, même course et même texte : jamais la clé du précédent.
+        c.read(reportControllerProvider.notifier)
+          ..open(rideId: ride.demoRideId, origin: ReportOrigin.paid)
+          ..setText(demoReportText);
+        await pumpEventQueue();
+        await c.read(reportControllerProvider.notifier).send();
+        expect(reports.calls, hasLength(2));
+        expect(reports.calls[1].key, isNot(firstKey));
+        await pumpEventQueue();
+      });
+
+      test('$event : la réponse du signalement partie avant la fin de session est ignorée', () async {
+        final FakeReportGateway reports = FakeReportGateway()..gate = Completer<void>();
+        final ProviderContainer c = serviceContainer(
+          FakeShiftGateway(),
+          extra: <Override>[
+            reportGatewayProvider.overrideWithValue(reports),
+            reportNetworkPollProvider.overrideWithValue(const Duration(hours: 1)),
+          ],
+        );
+        c.read(reportControllerProvider.notifier)
+          ..open(rideId: ride.demoRideId, origin: ReportOrigin.cancelled)
+          ..setText(demoReportText);
+        await pumpEventQueue();
+        final Future<void> sending = c.read(reportControllerProvider.notifier).send();
+
+        await (expired ? c.read(listenerProvider).onSessionExpired() : c.read(listenerProvider).onUserChanged());
+        reports.gate!.complete();
+        await sending;
+
+        expect(c.read(reportControllerProvider).rideId, isNull);
+        expect(c.read(reportControllerProvider).phase, ReportPhase.editing);
+        expect(c.read(reportedRidesProvider), isEmpty, reason: 'rien n\'est noté pour le chauffeur suivant');
+        await pumpEventQueue();
       });
     }
   });

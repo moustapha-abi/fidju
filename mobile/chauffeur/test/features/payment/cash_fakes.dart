@@ -17,9 +17,15 @@ import 'package:flutter_test/flutter_test.dart';
 import '../ride/ride_fakes.dart';
 
 /// Course `TERMINEE` fictive : montant dû 500 FCFA servi par le cœur, révision 5.
-DriverRide completedRide({int? amount = 500, int revision = 5, RideStatus status = RideStatus.completed}) =>
+DriverRide completedRide({
+  int? amount = 500,
+  int revision = 5,
+  RideStatus status = RideStatus.completed,
+  RideOrigin? origin = RideOrigin.app,
+}) =>
     demoRide(
       status: status,
+      origin: origin,
       revision: revision,
       amountDueXof: amount,
       // Mode espèces : l'attente du paiement Wave (L1-PAY-02) est testée à part.

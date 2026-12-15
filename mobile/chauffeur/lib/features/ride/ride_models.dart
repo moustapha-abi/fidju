@@ -109,6 +109,26 @@ enum RideAction {
   complete,
 }
 
+/// Origine de la course (`Ride.origin`) : qui l'a créée.
+enum RideOrigin {
+  /// `APP` : commandée par le passager dans l'app.
+  app,
+
+  /// `OPERATEUR` : créée par l'opérateur au back-office.
+  dispatcher,
+
+  /// `HELEE` : prise au bord de la route par le chauffeur, sans passager de l'app.
+  hailed;
+
+  /// Lit l'origine du contrat ; `null` si elle est absente ou inconnue de cette version.
+  static RideOrigin? fromWire(Object? value) => switch (value) {
+    'APP' => RideOrigin.app,
+    'OPERATEUR' => RideOrigin.dispatcher,
+    'HELEE' => RideOrigin.hailed,
+    _ => null,
+  };
+}
+
 /// Course vue par le chauffeur (`Ride` du contrat, vue `DRIVER`). Ne garde que ce
 /// que les écrans « Vers le passager », « Sur place », « En course » et « Course
 /// terminée » montrent : le contrat n'y sert pas l'identifiant du compte passager
@@ -126,6 +146,7 @@ class DriverRide {
     this.paymentStatus,
     this.mobilePaymentDeadlineAt,
     this.revision,
+    this.origin,
   });
 
   final String id;
@@ -166,6 +187,14 @@ class DriverRide {
   /// Jeton d'ordre de la course (`revision`).
   final int? revision;
 
+  /// Origine de la course (`origin`) ; `null` si elle est absente ou inconnue de cette
+  /// version.
+  final RideOrigin? origin;
+
+  /// Le chauffeur peut signaler le passager de cette course (L1-SAF-02) : seulement si son
+  /// origine est connue et n'est pas `HELEE`. Origine absente ou inconnue : non.
+  bool get passengerReportable => origin == RideOrigin.app || origin == RideOrigin.dispatcher;
+
   /// La même course au statut `PAYEE` : un paiement vient d'être enregistré par le cœur.
   /// Le jeton d'ordre est gardé : la prochaine lecture du cœur, plus récente, la remplace.
   DriverRide asPaid() => DriverRide(
@@ -180,6 +209,7 @@ class DriverRide {
     paymentStatus: paymentStatus,
     mobilePaymentDeadlineAt: mobilePaymentDeadlineAt,
     revision: revision,
+    origin: origin,
   );
 
   /// Lit une `Ride` ; `null` si la valeur n'en est pas une (identifiant ou statut
@@ -201,6 +231,7 @@ class DriverRide {
       paymentStatus: RidePaymentStatus.fromWire(json['paymentStatus']),
       mobilePaymentDeadlineAt: _instant(json['mobilePaymentDeadlineAt']),
       revision: json['revision'] is int ? json['revision'] as int : null,
+      origin: RideOrigin.fromWire(json['origin']),
     );
   }
 
