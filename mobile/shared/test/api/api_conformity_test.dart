@@ -84,6 +84,14 @@ void main() {
     );
   });
 
+  test('signalement après la course : déclaré, la course est dans le corps', () {
+    expect(ApiOperation.reportRideIssue.operationId, 'reportRideIssue');
+    expect(ApiOperation.reportRideIssue.method, 'POST');
+    expect(ApiOperation.reportRideIssue.path, '/api/v1/safety/reports');
+    expect(ApiOperation.reportRideIssue.isModification, isTrue);
+    expect(ApiOperation.declared, contains(ApiOperation.reportRideIssue));
+  });
+
   test('le test échoue pour une opération absente, une méthode ou un chemin faux', () {
     const ApiOperation absent = ApiOperation(
       operationId: 'operationQuiNExistePas', method: 'GET', path: '/api/v1/inconnu',
