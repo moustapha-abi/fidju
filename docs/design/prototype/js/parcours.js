@@ -296,7 +296,7 @@
     init: function () { return { km: '12486', service: [], kmSuite: 'dispo', debut: '07:04' }; },
     chemin: ['connexion', 'planning', 'controle', 'km-debut', 'dispo'],
     etapes: {
-      'connexion': { app: 'chf', ecran: 'c_connexion', titre: 'Connexion chauffeur', heure: '07:02', set: { recette: false },
+      'connexion': { app: 'chf', ecran: 'c_connexion', titre: 'Connexion chauffeur', heure: '07:02', set: { recette: false, msPerdue: false },
         note: 'Téléphone en portrait, une colonne (ADR 0056). Matricule et mot de passe créés par l\'administrateur ; pas de code SMS (ADR 0010). Les champs, le bouton et les messages d\'échec forment la page Keycloak intégrée ; le logo, l\'heure, le tricycle et les rappels sont natifs (ADR 0055). En production, les deux champs sont vides à chaque affichage ; matricule ni mémorisé ni prérempli (ADR 0055, décision 3, exigences maintenues). Les valeurs affichées (DEMO-002, mot de passe) sont fictives. Un échec ne dit pas lequel des deux est faux.',
         hl: 'Sans réseau : l\'app ne charge pas la page de connexion ; elle affiche son propre message et un bouton « Réessayer » (ADR 0055, règle 4 i).',
         variantes: [{ label: 'Matricule ou mot de passe incorrect', go: 'connexion', set: { loginErreur: true, loginTrop: false }, erreur: true },
@@ -345,7 +345,7 @@
       'desactive': { app: 'chf', ecran: 'c_desactive', titre: 'Téléphone désactivé', heure: '07:02',
         note: 'Le gestionnaire de flotte a révoqué le téléphone (vol, perte) : le serveur refuse tous ses jetons (403 TABLET_REVOKED) et l\'app affiche ce refus sans réessayer en boucle. Aucune action : seule la remise en service par le gestionnaire et le technicien, non décidée, y mettra fin.' },
       /* Mise en service du téléphone de test (recette seulement), ADR 0087 : hors du chemin principal, atteinte depuis la connexion. */
-      'ms-saisie': { app: 'chf', ecran: 'c_ms_saisie', titre: 'Recette : saisie de l\'identifiant de la fiche', heure: '07:00', set: function (d) { d.recette = true; d.msErr = false; },
+      'ms-saisie': { app: 'chf', ecran: 'c_ms_saisie', titre: 'Recette : saisie de l\'identifiant de la fiche', heure: '07:00', set: function (d) { d.recette = true; d.msPerdue = false; d.msErr = false; },
         note: 'Premier lancement de l\'APK de recette (ADR 0087, décision 1) : l\'écran demande l\'identifiant de la fiche créée au back-office, au format fidju-tablette-<UUID>. « Valider l\'identifiant » reste inactif tant que le champ est vide, avec la raison écrite au-dessus. Aucune adresse n\'est demandée (figées à la compilation). Identifiant fictif.',
         hl: 'Sans réseau : cet écran n\'utilise pas le réseau, rien ne change à part la barre d\'état.',
         variantes: [{ label: 'Identifiant collé, au bon format', go: 'ms-saisie-pret', aide: 'Puis « Valider l\'identifiant ».' },
@@ -365,7 +365,7 @@
       'ms-cle': { app: 'chf', ecran: 'c_ms_cle', titre: 'Recette : clé publique et empreinte', heure: '07:01', set: function (d) { d.recette = true; if (!d.msId) d.msId = window.MS_ID; },
         note: 'Premier lancement seulement (ADR 0040, Conséquences : écran « réservé à la mise en service et absent de l\'usage courant »). Données affichées : l\'identifiant (verrouillé), l\'empreinte et la clé publique au format PEM. Le technicien lit l\'empreinte SUR CET ÉCRAN et la compare, caractère par caractère, à celle qu\'il calcule sur le fichier cle.pem reçu : une empreinte envoyée avec la clé ne prouve rien. Il compare aussi l\'identifiant à celui de la fiche. « Copier la clé publique » met le PEM dans le presse-papiers (choix 1, à valider). Valeurs fictives.',
         variantes: [{ label: 'La clé a disparu après le verrouillage', go: 'ms-cle-perdue', erreur: true }] },
-      'ms-cle-perdue': { app: 'chf', ecran: 'c_ms_cle_perdue', titre: 'Recette : clé remplacée, téléphone à enrôler de nouveau', heure: '07:45', set: function (d) { d.recette = true; if (!d.msId) d.msId = window.MS_ID; },
+      'ms-cle-perdue': { app: 'chf', ecran: 'c_ms_cle_perdue', titre: 'Recette : clé remplacée, téléphone à enrôler de nouveau', heure: '07:45', set: function (d) { d.recette = true; d.msPerdue = true; if (!d.msId) d.msId = window.MS_ID; },
         note: 'L\'identifiant est verrouillé mais la clé du Keystore a disparu : le canal de plateforme en recrée une sans prévenir (TabletKeyChannel.ensureKey). La clé est contrôlée à chaque démarrage, avant la connexion, contre l\'empreinte enregistrée au verrouillage ; en cas d\'écart, cet écran remplace la connexion, l\'alerte persiste après redémarrage et par la porte, et prend fin à la première connexion réussie. L\'empreinte et la clé affichées sont celles de la nouvelle clé (valeurs fictives différentes de celles de « Clé créée »).' },
       'ms-verrouille': { app: 'chf', ecran: 'c_ms_verrouille', titre: 'Recette : identifiant et clé (porte de la connexion)', heure: '07:31', set: function (d) { d.recette = true; if (!d.msId) d.msId = window.MS_ID; },
         note: 'Ouvert par la porte « Identifiant et clé » de la connexion de recette, après la mise en service (choix de l\'ADR 0040 : l\'écran n\'est pas montré à chaque démarrage). Identifiant verrouillé, aucune saisie. Même écran que « Clé publique et empreinte », sans la coche « Clé créée ».' },

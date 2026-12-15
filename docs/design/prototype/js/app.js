@@ -99,7 +99,7 @@
     'promo-retirer': function (v, d) { d.promo = null; d.promoSaisie = false; },
     paiement: function (v, d) { d.paiement = v; },
     note: function (v, d) { d.note = +v; },
-    connexion: function (v, d) { d.loginErreur = false; d.loginTrop = false; d.deconnecte = false; },
+    connexion: function (v, d) { d.msPerdue = false; d.loginErreur = false; d.loginTrop = false; d.deconnecte = false; },
     check: function (v, d) { d.checks = d.checks || {}; d.checks[v] = !d.checks[v]; },
     km: function (v, d) {
       var cle = S.step === 'km-fin' ? 'kmFin' : 'km';

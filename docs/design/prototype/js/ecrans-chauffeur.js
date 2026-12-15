@@ -984,7 +984,8 @@
   }
   E.c_ms_cle = function (c, d) { return ecranCle(c, d, 'nouvelle'); };
   E.c_ms_cle_perdue = function (c, d) { return ecranCle(c, d, 'perdue'); };
-  E.c_ms_verrouille = function (c, d) { return ecranCle(c, d, 'relue'); };
+  /* Après un remplacement de la clé, l'alerte persiste par la porte jusqu'à la première connexion réussie (d.msPerdue) */
+  E.c_ms_verrouille = function (c, d) { return ecranCle(c, d, d.msPerdue ? 'perdue' : 'relue'); };
 
   /* Connexion refusée tant que l'enrôlement n'est pas fait. Le message est celui de l'app (loginServerError) ; la ligne « Recette » est
      ajoutée en recette seulement, avec la porte vers la clé. L'app ne sait pas dire la cause : « si ce téléphone n'est pas encore enrôlé ». */
