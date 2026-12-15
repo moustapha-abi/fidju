@@ -2,9 +2,17 @@ name: Mobile
 
 # Analyse, tests et compilations de débogage des applications Flutter
 # (story L0-04, issues #40 et #55). Ne signe rien et ne publie rien.
+#
+# Coût (issue #631) : sur pull request, seuls les paquets touchés sont vérifiés
+# (règle dans mobile/scripts/choisir-paquets.sh, détaillée dans mobile/README.md)
+# et la compilation iOS (macOS, minutes décomptées 10 fois) n'a lieu que si la PR
+# porte l'étiquette `ci-ios`. Sur push vers main et workflow_dispatch : les trois
+# paquets, comme avant.
 
 on:
   pull_request:
+    # `labeled` : relancer la CI quand l'étiquette `ci-ios` est posée après coup.
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
@@ -23,9 +31,18 @@ on:
 permissions:
   contents: read
 
+# Une exécution remplacée n'est annulée que sur pull request (la poussée suivante
+# la recouvre). Sur main, chaque exécution va au bout : l'APK de recette et la
+# preuve iOS en dépendent. Le groupe porte l'événement, pour qu'une exécution
+# manuelle et un push vers main ne s'annulent pas entre eux. Une étiquette autre
+# que `ci-ios` tombe dans un groupe à part : elle ne doit rien annuler (toutes ses
+# tâches sont sautées).
 concurrency:
-  group: mobile-${{ github.ref }}
-  cancel-in-progress: true
+  group: >-
+    mobile-${{ github.event_name }}-${{ github.ref }}${{
+    github.event.action == 'labeled' && github.event.label.name != 'ci-ios'
+    && format('-etiquette-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Version exacte de Flutter (canal stable). La changer ici et dans
@@ -34,23 +51,72 @@ env:
   FLUTTER_VERSION: "3.47.7"
 
 jobs:
+  # Quels paquets vérifier, et la compilation iOS est-elle concernée ? Sur pull
+  # request, le dépôt est récupéré sur le commit de fusion de la PR, dont le
+  # premier parent est la pointe de la branche de base : `git diff HEAD^1 HEAD`
+  # donne exactement les fichiers changés. Si ce calcul échoue, l'étape échoue
+  # et la CI est rouge : rien n'est sauté en silence. Le contenu de la PR (noms
+  # de fichiers) ne passe que par un tube vers le script, jamais par un `run`.
+  perimetre:
+    name: périmètre
+    # Une étiquette autre que `ci-ios` ne relance rien.
+    if: >-
+      !(github.event.action == 'labeled' && github.event.label.name != 'ci-ios')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      paquets: ${{ steps.choix.outputs.paquets }}
+      ios: ${{ steps.choix.outputs.ios }}
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Tester le choix des paquets
+        run: mobile/scripts/tester-choisir-paquets.sh
+
+      - name: Choisir les paquets à vérifier
+        id: choix
+        env:
+          EVENEMENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENEMENT" = "pull_request" ]; then
+            # Le commit de fusion doit avoir deux parents, sinon le diff serait faux.
+            git rev-parse --verify --quiet 'HEAD^2' >/dev/null \
+              || { echo "::error::HEAD n'est pas un commit de fusion : changements de la PR illisibles."; exit 1; }
+            fichiers="$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)"
+            echo "Fichiers changés par la PR :"
+            printf '%s\n' "$fichiers"
+            sortie="$(printf '%s\n' "$fichiers" | mobile/scripts/choisir-paquets.sh --fichiers)"
+          else
+            echo "Événement $EVENEMENT : tous les paquets."
+            sortie="$(mobile/scripts/choisir-paquets.sh --tout)"
+          fi
+          printf '%s\n' "$sortie"
+          printf '%s\n' "$sortie" >>"$GITHUB_OUTPUT"
+          {
+            echo "### Périmètre de la CI mobile"
+            echo
+            printf '%s\n' "$sortie" | sed 's/^/- /'
+          } >>"$GITHUB_STEP_SUMMARY"
+
   verifier:
     name: ${{ matrix.package }}
+    needs: [perimetre]
+    # Une matrice vide ferait échouer le job : sans paquet à vérifier, il est sauté
+    # (la condition est évaluée avant l'expansion de la matrice). Si « périmètre »
+    # échoue, ce job est sauté et la CI est rouge à cause de « périmètre ».
+    if: needs.perimetre.outputs.paquets != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - package: shared
-            l10n: false
-            platforms: ""
-          - package: passager
-            l10n: true
-            platforms: "android,ios"
-          - package: chauffeur
-            l10n: true
-            platforms: "android"
+        # shared, passager et/ou chauffeur (liste choisie par « périmètre »).
+        package: ${{ fromJSON(needs.perimetre.outputs.paquets) }}
     defaults:
       run:
         working-directory: mobile/${{ matrix.package }}
@@ -63,7 +129,7 @@ jobs:
       # La compilation Android avec MapLibre Native (ADR 0068) dépasse l'espace
       # disque libre du runner : même nettoyage que mobile-captures.yml.
       - name: Libérer de l'espace disque
-        if: matrix.platforms != ''
+        if: matrix.package != 'shared'
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup \
@@ -73,7 +139,7 @@ jobs:
           df -h /
 
       - name: Installer Java 17 (compilation Android)
-        if: matrix.platforms != ''
+        if: matrix.package != 'shared'
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -96,7 +162,7 @@ jobs:
         run: flutter pub get --enforce-lockfile
 
       - name: Génération des traductions (fr)
-        if: matrix.l10n
+        if: matrix.package != 'shared'
         run: flutter gen-l10n
 
       # ADR 0014 : génération de code (Riverpod, drift) puis contrôle que les
@@ -137,11 +203,11 @@ jobs:
         run: flutter test
 
       - name: Compilation Android de débogage
-        if: matrix.platforms != ''
+        if: matrix.package != 'shared'
         run: flutter build apk --debug
 
       - name: Publier l'APK de débogage (artefact de CI)
-        if: matrix.platforms != ''
+        if: matrix.package != 'shared'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fidju-${{ matrix.package }}-debug-apk
@@ -185,9 +251,10 @@ jobs:
       # (mobile/scripts/appliquer-reglages-plateforme.sh). Le script affiche
       # les fichiers manquants et le diff des fichiers différents.
       - name: Vérifier les dossiers de plateforme (flutter create)
-        if: ${{ !cancelled() && matrix.platforms != '' }}
+        if: ${{ !cancelled() && matrix.package != 'shared' }}
         env:
-          PLATFORMS: ${{ matrix.platforms }}
+          # passager : Android et iOS ; chauffeur : Android seul (shared n'a pas de plateforme).
+          PLATFORMS: ${{ matrix.package == 'passager' && 'android,ios' || 'android' }}
           PACKAGE: ${{ matrix.package }}
         run: ../scripts/verifier-dossiers-plateforme.sh "$PACKAGE" "$PLATFORMS"
 
@@ -278,51 +345,24 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # Sur pull_request seulement : la PR touche-t-elle l'app passager,
-  # mobile/shared ou ce workflow ? Le dépôt est récupéré sur le commit de
-  # fusion de la PR, dont le premier parent est la pointe de la branche de
-  # base : `git diff HEAD^1 HEAD` donne exactement les fichiers changés.
-  changements:
-    name: changements (iOS)
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      passager: ${{ steps.filtre.outputs.passager }}
-    steps:
-      - name: Récupérer le dépôt
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-
-      - name: Fichiers changés par la PR
-        id: filtre
-        run: |
-          fichiers="$(git diff --name-only HEAD^1 HEAD)"
-          echo "$fichiers"
-          if printf '%s\n' "$fichiers" \
-            | grep -Eq '^(mobile/passager/|mobile/shared/|\.github/workflows/mobile\.yml$)'; then
-            passager=true
-          else
-            passager=false
-          fi
-          echo "Compilation iOS nécessaire : $passager"
-          echo "passager=$passager" >>"$GITHUB_OUTPUT"
-
   # Preuve de compilation iOS de l'app passager, sans signature, lancée
   # seulement après la réussite de l'analyse et des tests (minute macOS
   # décomptée 10 fois). Sur push vers main : toujours. Sur workflow_dispatch :
-  # si l'entrée « ios » est cochée. Sur pull_request : si l'app passager,
-  # mobile/shared ou ce workflow changent.
+  # si l'entrée « ios » est cochée. Sur pull_request : seulement si la PR porte
+  # l'étiquette `ci-ios` ET touche l'app passager, mobile/shared ou ce workflow
+  # (sortie `ios` de « périmètre »).
   ios:
     name: passager (iOS)
-    needs: [verifier, changements]
+    needs: [perimetre, verifier]
+    # `!cancelled()` : « verifier » peut être sauté ; on exige donc explicitement
+    # sa réussite et celle de « périmètre ».
     if: >-
-      !cancelled() && needs.verifier.result == 'success' && (
+      !cancelled() && needs.perimetre.result == 'success' && needs.verifier.result == 'success' && (
         github.event_name == 'push' ||
         (github.event_name == 'workflow_dispatch' && inputs.ios) ||
-        (github.event_name == 'pull_request' && needs.changements.outputs.passager == 'true')
+        (github.event_name == 'pull_request' &&
+          contains(github.event.pull_request.labels.*.name, 'ci-ios') &&
+          needs.perimetre.outputs.ios == 'true')
       )
     runs-on: macos-15
     timeout-minutes: 45
