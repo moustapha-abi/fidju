@@ -131,7 +131,8 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
                         entry.getValue().firstName(),
                         entry.getValue().lastName(),
                         entry.getValue().email(),
-                        entry.getValue().roles()));
+                        entry.getValue().roles(),
+                        !disabled.contains(entry.getKey())));
     }
 
     /**

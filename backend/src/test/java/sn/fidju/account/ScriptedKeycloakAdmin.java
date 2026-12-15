@@ -33,6 +33,8 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
     private volatile boolean failUpdate;
     private volatile boolean failRoleRemoval;
     private volatile LostCreation lostCreation = LostCreation.NONE;
+    private volatile Set<Role> concurrentCreationRoles;
+    private volatile Runnable onSearch;
 
     ScriptedKeycloakAdmin(Clock clock) {
         super(clock);
@@ -90,6 +92,19 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         lostCreation = lost;
     }
 
+    /**
+     * Le prochain {@link #createUser} perd la course contre un autre appelant : le compte est créé par celui-ci, avec
+     * ces rôles, puis la création reçoit {@code 409} (nom d'utilisateur déjà pris). {@code null} pour l'arrêter.
+     */
+    void concurrentCreationWithRoles(Set<Role> roles) {
+        concurrentCreationRoles = roles;
+    }
+
+    /** Exécuté au début de chaque recherche de compte (par exemple pour sonder les verrous de la base) ; {@code null} pour l'arrêter. */
+    void onSearch(Runnable action) {
+        onSearch = action;
+    }
+
     /** Aucun compte, aucun échec programmé. */
     void reset() {
         failRoleAssignment = false;
@@ -103,6 +118,8 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         failUpdate = false;
         failRoleRemoval = false;
         lostCreation = LostCreation.NONE;
+        concurrentCreationRoles = null;
+        onSearch = null;
         clear();
     }
 
@@ -124,6 +141,13 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
 
     @Override
     public UUID createUser(NewKeycloakUser user) {
+        Set<Role> winnerRoles = concurrentCreationRoles;
+        if (winnerRoles != null) {
+            concurrentCreationRoles = null;
+            UUID winner = super.createUser(user);
+            super.assignRealmRoles(winner, winnerRoles);
+            throw KeycloakAdminException.conflict(KeycloakAdminException.Conflict.USERNAME);
+        }
         switch (lostCreation) {
             case NONE -> {
                 return super.createUser(user);
@@ -144,6 +168,10 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
 
     @Override
     public Optional<ExistingKeycloakUser> findUserByUsername(String username) {
+        Runnable probe = onSearch;
+        if (probe != null) {
+            probe.run();
+        }
         if (failSearch) {
             throw new KeycloakAdminException("Échec simulé : recherche du compte.", 503);
         }

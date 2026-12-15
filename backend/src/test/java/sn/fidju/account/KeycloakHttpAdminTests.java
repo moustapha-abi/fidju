@@ -206,7 +206,44 @@ class KeycloakHttpAdminTests {
         assertThat(found.lastName()).isEqualTo("Diatta");
         assertThat(found.email()).isEqualTo("awa@fidju.test");
         assertThat(found.realmRoles()).containsExactly(Role.OPERATOR);
+        assertThat(found.enabled()).isTrue();
         assertThat(found.toString()).doesNotContain("Awa", "Diatta", "awa@fidju.test");
+        server.verify();
+    }
+
+    /** Un compte désactivé, ou dont l'état n'est pas donné, est lu comme inactif (jamais actif par défaut). */
+    @Test
+    void readsADisabledUserOrAnUnknownStateAsNotEnabled() {
+        expectToken(TOKEN);
+        for (String state : new String[] {"\"enabled\":false,", ""}) {
+            server.expect(requestTo(USERS_URL + "?exact=true&username=%2B221770000203"))
+                    .andRespond(withSuccess(
+                            "[{\"id\":\"" + USER + "\"," + state + "\"username\":\"+221770000203\"}]",
+                            MediaType.APPLICATION_JSON));
+            server.expect(requestTo(USERS_URL + "/" + USER + "/role-mappings/realm/composite"))
+                    .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+            assertThat(admin.findUserByUsername("+221770000203").orElseThrow().enabled()).as(state).isFalse();
+        }
+        server.verify();
+    }
+
+    /** Compte passager : ni prénom, ni nom, ni courriel dans la requête (le passager les renseigne ensuite). */
+    @Test
+    void createsAPassengerAccountWithoutNameNorEmail() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.username").value("+221770000204"))
+                .andExpect(jsonPath("$.firstName").doesNotExist())
+                .andExpect(jsonPath("$.lastName").doesNotExist())
+                .andExpect(jsonPath("$.email").doesNotExist())
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andRespond(withCreatedEntity(URI.create(USERS_URL + "/" + USER)));
+
+        UUID id = admin.createUser(new KeycloakAdmin.NewKeycloakUser("+221770000204", null, null, null));
+
+        assertThat(id).isEqualTo(USER);
         server.verify();
     }
 
