@@ -94,8 +94,7 @@
  * servi dans les vues du back-office seulement ({@link sn.fidju.account.UserDirectory}, lu par {@code RideDrivers}) ; ni
  * numéro à appeler ni note ; {@code null} pour le passager, le chauffeur, une course sans chauffeur ou un chauffeur inconnu.
  *
- * <p>Pas encore : annulation de la course par le passager ({@code cancelRide} en rôle {@code PASSENGER},
- * suite de L1-RID-01), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
+ * <p>Pas encore : messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_STATUS_CHANGED}, vues du passager et du chauffeur
  * sur {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
  * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), autres

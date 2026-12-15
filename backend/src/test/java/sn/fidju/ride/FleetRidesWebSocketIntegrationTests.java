@@ -981,10 +981,9 @@ class FleetRidesWebSocketIntegrationTests {
     /**
      * Arrivée du chauffeur sur une course de l'app : le chauffeur, le passager et le back-office reçoivent le même
      * message, chacun sa vue. Le chauffeur n'a jamais {@code passenger.id} ; le passager et le back-office gardent leur
-     * vue. Le cœur refuse encore l'annulation par le passager ({@code RideRules.cancellationRole} : 404, {@code
-     * RideCancellationApiIntegrationTests}) :
-     * le masquage de l'auteur passager ({@code actor.userId}, {@code cancelledBy.userId}) est prouvé par {@code
-     * RideDriverRealtimeMessagesTests}.
+     * vue. Le masquage de l'auteur passager ({@code actor.userId}, {@code cancelledBy.userId}) est prouvé de bout en bout
+     * par {@link #aCancellationByThePassengerIsPushedToTheDriverWithoutThePassengerAccount}, et sur les messages seuls par
+     * {@code RideDriverRealtimeMessagesTests}.
      */
     @Test
     void anArrivalIsPushedToTheDriverWithoutThePassengerAccount() throws Exception {
@@ -1057,6 +1056,74 @@ class FleetRidesWebSocketIntegrationTests {
                 .isEqualTo(operator.toString());
         assertThat(data.get("ride").get("passenger").has("id")).isFalse();
         assertThat(body).doesNotContain(passenger.toString());
+    }
+
+    /**
+     * Annulation par le passager (cancelRide en rôle PASSENGER, issue #646) : le chauffeur attribué, le passager et le
+     * back-office reçoivent le même message, chacun sa vue. Le chauffeur n'a aucun identifiant de compte passager :
+     * ni {@code data.actor.userId}, ni {@code data.ride.cancellation.cancelledBy.userId}, ni {@code
+     * data.ride.passenger.id} (ADR 0069, décision 3) ; le rôle de l'auteur reste. Le passager ne reçoit que le rôle de
+     * l'auteur (ADR 0076, décision 3) ; le back-office reçoit le compte de l'auteur.
+     */
+    @Test
+    void aCancellationByThePassengerIsPushedToTheDriverWithoutThePassengerAccount() throws Exception {
+        UUID passenger = UUID.randomUUID();
+        UUID ride = insertAppRide(passenger, "ACCEPTEE");
+        Inbox onDriver = subscribedDriverInbox(statusOf(ride));
+        Inbox onPassenger = subscribedPassengerInbox(passenger, statusOf(ride));
+        Inbox onBackOffice = subscribedInbox("SUPPORT", statusOf(ride));
+        Inbox onFleet = subscribedInbox("OPERATOR");
+
+        mvc.perform(post("/api/v1/rides/" + ride + "/cancel")
+                        .header(HttpHeaders.AUTHORIZATION, passengerToken(passenger))
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + REASON + "\"}"))
+                .andExpect(status().isOk());
+
+        String driverBody = onDriver.next("RIDE_STATUS_CHANGED").body();
+        JsonNode driverMessage = JSON.readTree(driverBody);
+        JsonNode passengerMessage = JSON.readTree(onPassenger.next("RIDE_STATUS_CHANGED").body());
+        JsonNode backOffice = JSON.readTree(onBackOffice.next("RIDE_STATUS_CHANGED").body());
+        // Même message : mêmes type, messageId, sentAt et revision.
+        assertThat(driverMessage.get("messageId").asText()).isEqualTo(backOffice.get("messageId").asText());
+        assertThat(driverMessage.get("messageId").asText()).isEqualTo(passengerMessage.get("messageId").asText());
+        assertThat(driverMessage.get("sentAt").asText()).isEqualTo(backOffice.get("sentAt").asText());
+        assertThat(driverMessage.get("data").get("revision").asLong())
+                .isEqualTo(backOffice.get("data").get("revision").asLong());
+        JsonNode data = driverMessage.get("data");
+        assertThat(data.get("fromStatus").asText()).isEqualTo("ACCEPTEE");
+        assertThat(data.get("toStatus").asText()).isEqualTo("ANNULEE");
+
+        // Vue du chauffeur : le rôle PASSENGER, jamais le compte ; aucune trace du compte passager dans la trame.
+        assertThat(data.get("actor").get("role").asText()).isEqualTo("PASSENGER");
+        assertThat(data.get("actor").has("userId")).isFalse();
+        JsonNode cancelledBy = data.get("ride").get("cancellation").get("cancelledBy");
+        assertThat(cancelledBy.get("role").asText()).isEqualTo("PASSENGER");
+        assertThat(cancelledBy.has("userId")).isFalse();
+        assertThat(data.get("ride").get("passenger").has("id")).isFalse();
+        assertThat(driverBody).doesNotContain(passenger.toString());
+        // C'est la vue que getRide sert au chauffeur.
+        assertThat(data.get("ride")).isEqualTo(getRideAsDriver(ride));
+
+        // Vue du passager : le rôle de l'auteur seulement, son propre compte dans passenger.id.
+        JsonNode viewed = passengerMessage.get("data");
+        assertThat(viewed.get("actor").get("role").asText()).isEqualTo("PASSENGER");
+        assertThat(absentOrNull(viewed.get("actor"), "userId")).isTrue();
+        assertThat(absentOrNull(viewed.get("ride").get("cancellation").get("cancelledBy"), "userId")).isTrue();
+        assertThat(viewed.get("ride").get("passenger").get("id").asText()).isEqualTo(passenger.toString());
+        assertThat(viewed.get("ride")).isEqualTo(getRideAsPassenger(ride, passenger));
+
+        // Vue du back-office : le compte de l'auteur.
+        assertThat(backOffice.get("data").get("actor").get("userId").asText()).isEqualTo(passenger.toString());
+        assertThat(backOffice.get("data").get("ride").get("cancellation").get("cancelledBy").get("userId").asText())
+                .isEqualTo(passenger.toString());
+
+        // Aucune trame ne porte l'en-tête interne de catégorie.
+        assertThat(onDriver.leaks).isEmpty();
+        assertThat(onPassenger.leaks).isEmpty();
+        assertThat(onBackOffice.leaks).isEmpty();
+        assertThat(onFleet.leaks).isEmpty();
     }
 
     /** Cycle du paiement : le chauffeur reçoit chaque message dans sa vue, sans le compte du passager. */
