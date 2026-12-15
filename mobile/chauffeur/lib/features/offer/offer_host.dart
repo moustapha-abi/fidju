@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../report/report_controller.dart';
+import '../report/report_state.dart';
 import '../ride/ride_controller.dart';
 import '../ride/ride_live.dart';
 import '../ride/ride_models.dart';
@@ -54,7 +56,11 @@ const Duration offerNoticeDuration = Duration(seconds: 8);
 /// - proposition ouverte : l'écran « Course proposée » remplace Disponible ;
 /// - acceptation confirmée par le cœur : `RideScreen` sur la course rendue ;
 /// - fin de proposition (refusée, délai écoulé, plus disponible) : message seul sur
-///   Disponible, sans bouton, puis retour automatique après [offerNoticeDuration].
+///   Disponible, sans bouton, puis retour automatique après [offerNoticeDuration]. Après
+///   l'annulation de la course par le chauffeur, le message porte la porte d'entrée
+///   « Signaler le passager » (L1-SAF-02) : tant que l'écran de signalement est ouvert, le
+///   retour automatique attend, et le délai repart à sa fermeture ; un signalement enregistré
+///   change le message en « Signalement enregistré. FIDJU l'a reçu. » ;
 ///
 /// - lecture en échec : sur Disponible, un message court et « Actualiser » (geste du
 ///   chauffeur, y compris après un 401 ou un 403 ; inactif, raison écrite, tant qu'un
@@ -282,7 +288,11 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
     if (state.outcome != null && state.outcome != OfferOutcome.none) {
       _noticeTimer ??= Timer(offerNoticeDuration, () {
         _noticeTimer = null;
-        if (mounted) unawaited(_controller.acknowledge());
+        if (!mounted) return;
+        // Écran de signalement ouvert par-dessus : le message attend, le délai repart à sa
+        // fermeture (voir l'écoute de `reportControllerProvider` dans `build`).
+        if (ref.read(reportControllerProvider).rideId != null) return;
+        unawaited(_controller.acknowledge());
       });
     } else {
       _noticeTimer?.cancel();
@@ -302,6 +312,13 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
         _rideLive = null;
       }
     });
+    // L'écran de signalement se ferme : le message de fin, resté à l'écran, reprend son délai.
+    ref.listen<bool>(reportControllerProvider.select((ReportState s) => s.rideId != null), (
+      bool? wasOpen,
+      bool isOpen,
+    ) {
+      if (wasOpen == true && !isOpen && mounted) _syncNotice(ref.read(offerControllerProvider));
+    });
     final OfferState state = ref.watch(offerControllerProvider);
     final String? rideId = state.rideId;
     if (state.phase == OfferPhase.accepted && rideId != null) {
@@ -311,13 +328,21 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
         initialRide: _controller.resumedRideFor(rideId),
         onAvailable: () => unawaited(_controller.acknowledge()),
         // Annulation enregistrée par le cœur : Disponible, avec son message.
-        onCancelled: _controller.rideCancelled,
+        onCancelled: () => _controller.rideCancelled(rideId: rideId),
       );
     }
     if (state.isOffering || state.phase == OfferPhase.accepted) return const OfferScreen();
     final OfferOutcome? outcome = state.outcome;
+    // Course annulée dont le signalement est enregistré : le message le dit à la place de
+    // « Course annulée… », et la porte d'entrée a disparu (L1-SAF-02).
+    final bool reported =
+        outcome == OfferOutcome.rideCancelled &&
+        rideId != null &&
+        ref.watch(reportedRidesProvider).contains(rideId);
     final String? notice = outcome == null || outcome == OfferOutcome.none
         ? null
+        : reported
+        ? AppLocalizations.of(context).reportDone
         : offerOutcomeMessage(AppLocalizations.of(context), outcome);
     Widget? loadFailure;
     if (state.phase == OfferPhase.loadFailed) {

@@ -8,6 +8,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../offer/offer_format.dart';
 import '../offer/offer_models.dart' show OfferPaymentMethod;
 import '../queue/queue_screen.dart';
+import '../report/widgets/report_entry.dart';
 import '../ride/ride_controller.dart';
 import '../ride/ride_models.dart';
 import '../ride/ride_state.dart';
@@ -37,9 +38,15 @@ class CashPaymentScreen extends ConsumerStatefulWidget {
     required this.ride,
     required this.onAvailable,
     this.followPayment = false,
+    this.canReport = false,
   });
 
   final DriverRide ride;
+
+  /// Vrai quand « Course payée » offre « Signaler le passager » sous « Je suis disponible »
+  /// (L1-SAF-02) : course d'un passager, jamais une course hélée, jamais l'ouverture depuis
+  /// la fin de service ni depuis le rappel d'un encaissement en file.
+  final bool canReport;
 
   /// « Je suis disponible » : l'appelant revient à l'état Disponible.
   final VoidCallback onAvailable;
@@ -342,6 +349,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
           ),
           actions: <Widget>[
             RideButton(label: l10n.cashAvailable, onPressed: widget.onAvailable),
+            if (widget.canReport)
+              ReportPaidEntry(rideId: widget.ride.id, pickupLabel: widget.ride.pickupLabel),
           ],
         );
       case CashPhase.waveQueued:

@@ -671,6 +671,23 @@ void main() {
       expect(read(env).isOffering, isFalse);
     });
 
+    test('« rideCancelled(rideId) » garde la course annulée pour « Signaler le passager » (L1-SAF-02)', () async {
+      final OfferEnv env = OfferEnv();
+      await env.start();
+      await env.controller.accept();
+      final String? rideId = read(env).rideId;
+      expect(rideId, isNotNull);
+
+      env.controller.rideCancelled(rideId: rideId);
+
+      expect(read(env).phase, OfferPhase.rideCancelled);
+      expect(read(env).rideId, rideId);
+      expect(read(env).isOffering, isFalse);
+
+      await env.controller.acknowledge();
+      expect(read(env).rideId, isNull, reason: 'le message passé, la porte aussi');
+    });
+
     test('le message n\'est pas effacé par une lecture tardive, mais par « acknowledge »', () async {
       final OfferEnv env = OfferEnv();
       await env.start();

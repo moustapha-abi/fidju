@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../offer/offer_format.dart';
 import '../queue/queue_screen.dart';
+import '../report/widgets/report_entry.dart';
 import '../ride/ride_controller.dart';
 import '../ride/ride_models.dart';
 import '../ride/ride_state.dart';
@@ -38,9 +39,14 @@ class WaveQrScreen extends ConsumerStatefulWidget {
     required this.ride,
     required this.onAvailable,
     required this.onCash,
+    this.canReport = false,
   });
 
   final DriverRide ride;
+
+  /// Vrai quand « Course payée » offre « Signaler le passager » sous « Je suis disponible »
+  /// (L1-SAF-02) : course d'un passager, jamais une course hélée.
+  final bool canReport;
 
   /// « Je suis disponible » : l'appelant revient à l'état Disponible.
   final VoidCallback onAvailable;
@@ -327,7 +333,11 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
               const DayCountersView(key: ValueKey<String>('compteurs-payee')),
             ],
           ),
-          actions: <Widget>[RideButton(label: l10n.cashAvailable, onPressed: widget.onAvailable)],
+          actions: <Widget>[
+            RideButton(label: l10n.cashAvailable, onPressed: widget.onAvailable),
+            if (widget.canReport)
+              ReportPaidEntry(rideId: widget.ride.id, pickupLabel: widget.ride.pickupLabel),
+          ],
         );
       case WaveQrPhase.notDeclarable:
         return scaffold(

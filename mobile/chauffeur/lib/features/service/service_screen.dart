@@ -12,6 +12,7 @@ import '../offer/offer_host.dart';
 import '../offer/widgets/offer_outcome_notice.dart';
 import '../payment/widgets/cash_queued_reminder_card.dart';
 import '../queue/queue_screen.dart';
+import '../report/widgets/report_entry.dart';
 import '../tracking/position_problem_view.dart';
 import '../tracking/tracking_providers.dart';
 import 'close_controller.dart';
@@ -659,8 +660,15 @@ Widget _available(
         if (notice != null)
           Padding(
             padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
-            child: OfferOutcomeNotice(text: notice),
+            child: OfferOutcomeNotice(
+              text: notice,
+              // Signalement enregistré : coche, comme les autres enregistrements réussis.
+              icon: notice == l10n.reportDone ? Icons.check_circle_outline : Icons.info_outline,
+            ),
           ),
+        // Après l'annulation de la course : porte d'entrée « Signaler le passager », sous le
+        // message, au-dessus de « Course hélée » (L1-SAF-02). Absente dans tout autre cas.
+        if (notice != null) const ReportCancelledEntry(),
         // Lecture de la proposition en échec : message court et « Actualiser ».
         if (loadFailure != null)
           Padding(
