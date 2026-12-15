@@ -99,7 +99,11 @@ class StaffUserRepository {
      * seul) ; première connexion du passager (3 seul, puis une insertion d'une nouvelle ligne) ; idempotence : verrou
      * pris sans attendre ({@code pg_try_advisory_xact_lock}), jamais une attente. Pas de cycle : une attente d'un niveau
      * ne peut dépendre que d'une transaction qui tient un niveau antérieur ou le même niveau et n'a besoin, pour finir,
-     * que de niveaux postérieurs. La désactivation (2 seul) finit sans rien attendre d'autre ; la connexion (3) n'attend
+     * que de niveaux postérieurs. La désactivation et la réactivation (2) n'attendent, hors la ligne du compte, que la ligne du service ouvert du chauffeur
+     * ({@code DriverAccountDeactivationGuard}, module {@code driver}, {@code FOR UPDATE}) : aucune transaction qui tient
+     * cette ligne n'attend une ligne de {@code users}, l'annuaire ou un verrou de numéro (seul le module {@code account}
+     * écrit ou verrouille {@code users} et prend ces verrous ; les autres modules ne lisent les comptes que par
+     * {@code UserDirectory}, lecture simple qui n'attend aucun verrou) ; la connexion (3) n'attend
      * jamais une ligne de compte du personnel (elle n'écrit qu'une nouvelle ligne, et l'unicité du numéro ne peut
      * l'opposer qu'à une transaction qui tient déjà le verrou de ce même numéro) ; la modification, qui attend le niveau 3
      * en tenant 1 et 2, n'est attendue par aucune transaction qui tienne 3 et réclame 1 ou 2.

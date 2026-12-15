@@ -34,8 +34,9 @@ import sn.fidju.account.security.AccountSessions;
  * <ol>
  *   <li>verrou consultatif de l'annuaire : les créations passent l'une après l'autre ; puis verrou du numéro, le même
  *       que celui de la première connexion d'un passager ({@link PassengerAccounts}) : une création et une première
- *       connexion du même numéro passent l'une après l'autre, et aucun compte Keycloak {@code PASSENGER} ne reste sans
- *       ligne locale (ordre des verrous : {@link StaffUserRepository#lockPhoneNumber}) ;
+ *       connexion du même numéro passent l'une après l'autre : une connexion qui aboutit ou est refusée ne laisse aucun
+ *       compte Keycloak {@code PASSENGER} sans ligne locale (reste : un échec de la connexion après la création dans
+ *       Keycloak, voir {@link PassengerAccounts}) (ordre des verrous : {@link StaffUserRepository#lockPhoneNumber}) ;
  *   <li>unicité vérifiée dans la table locale, avant tout appel à Keycloak : matricule
  *       ({@code 409 EMPLOYEE_NUMBER_ALREADY_EXISTS}), puis numéro et courriel ({@code 409 USER_ALREADY_EXISTS}) ;
  *   <li>création du compte dans Keycloak ; un nom d'utilisateur ou un courriel déjà pris dans Keycloak donne les mêmes
