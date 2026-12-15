@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chauffeur/features/alert/widgets/alert_entry_button.dart';
 import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/hailed/hailed_models.dart';
 import 'package:chauffeur/features/hailed/hailed_state.dart';
@@ -161,6 +162,12 @@ void main() {
       expect(find.text(fr.rideTrace('T-9')), findsOneWidget);
       expect(button(fr.hailedAddDropoff), findsOneWidget);
       expect(button(fr.rideRefresh), findsOneWidget);
+      // La course est encore « En course » : « Alerte » reste le dernier bouton.
+      expect(find.byType(AlertEntryButton), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byType(AlertEntryButton)).dy,
+        greaterThan(tester.getTopLeft(button(fr.rideRefresh)).dy),
+      );
 
       await tester.tap(button(fr.hailedAddDropoff));
       await tester.pumpAndSettle();
@@ -184,7 +191,8 @@ void main() {
       tester,
     ) async {
       final FakeHailedGateway hailed = FakeHailedGateway()
-        ..dropoffAnswer = ((Landmark _) => const HailedRefused(HailedFailure.dropoffNotEditable));
+        ..dropoffAnswer = ((Landmark _) =>
+            const HailedRefused(HailedFailure.dropoffNotEditable, traceId: 'T-78'));
       final FakeRideGateway rides = refusingWithoutDropoff(hailed);
       await pumpResumed(tester, rides, hailed);
       await tester.tap(button(fr.rideComplete));
@@ -198,7 +206,55 @@ void main() {
       expect(find.text(fr.hailedDropoffRefusedTitle), findsOneWidget);
       expect(find.text(fr.hailedFailureDropoffNotEditable), findsOneWidget);
       expect(find.text(fr.hailedDropoffRequired), findsOneWidget);
+      expect(find.text(fr.rideTrace('T-78')), findsOneWidget);
       expect(button(fr.hailedAddDropoff), findsOneWidget);
+    });
+
+    testWidgets('destination en file purgée sans résultat, puis 422 : la liste des repères s\'ouvre', (
+      tester,
+    ) async {
+      final FakeHailedGateway hailed = FakeHailedGateway()..pendingDropoff = 'k-avant';
+      final FakeRideGateway rides = FakeRideGateway(ride: hailedRide())
+        ..answer = ((RideAction _) => const RideActionRefused(RideFailure.dropoffRequired));
+      await pumpResumed(tester, rides, hailed);
+      await tester.tap(button(fr.rideComplete));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.hailedDropoffQueuedNote), findsOneWidget);
+      expect(button(fr.hailedAddDropoff), findsOneWidget);
+
+      // La clé a quitté la file sans résultat (purge par âge).
+      hailed.pendingDropoff = null;
+      await tester.tap(button(fr.hailedAddDropoff));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.hailedDropoffPickerTitle), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('destination encore en file ou file illisible, puis 422 : le bouton réagit', (
+      tester,
+    ) async {
+      final FakeHailedGateway hailed = FakeHailedGateway()..pendingDropoff = 'k-avant';
+      final FakeRideGateway rides = FakeRideGateway(ride: hailedRide())
+        ..answer = ((RideAction _) => const RideActionRefused(RideFailure.dropoffRequired));
+      await pumpResumed(tester, rides, hailed);
+      await tester.tap(button(fr.rideComplete));
+      await tester.pumpAndSettle();
+
+      await tester.tap(button(fr.hailedAddDropoff));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.text(fr.hailedDropoffPickerTitle), findsNothing);
+
+      // File illisible : même réaction, l'attente est gardée.
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+      hailed.pendingDropoffError = StateError('file');
+      await tester.tap(button(fr.hailedAddDropoff));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.text(fr.hailedDropoffPickerTitle), findsNothing);
     });
 
     testWidgets('destination mise en file (réseau coupé) : refus levé, la fin de course reste possible', (
@@ -280,7 +336,8 @@ void main() {
       tester,
     ) async {
       final FakeHailedGateway hailed = FakeHailedGateway()
-        ..dropoffAnswer = ((Landmark _) => const HailedRefused(HailedFailure.dropoffNotEditable));
+        ..dropoffAnswer = ((Landmark _) =>
+            const HailedRefused(HailedFailure.dropoffNotEditable, traceId: 'T-77'));
       final ProviderContainer c = await pumpResumed(
         tester,
         FakeRideGateway(ride: hailedRide()),
@@ -294,6 +351,7 @@ void main() {
 
       expect(find.text(fr.hailedDropoffRefusedTitle), findsOneWidget);
       expect(find.text(fr.hailedFailureDropoffNotEditable), findsOneWidget);
+      expect(find.text(fr.rideTrace('T-77')), findsOneWidget);
       expect(button(fr.hailedAddDropoff), findsOneWidget);
       expect(button(fr.rideComplete), findsOneWidget);
       expect(c.read(rideControllerProvider).ride!.dropoffLabel, isNull);
@@ -442,6 +500,42 @@ void main() {
       await controller.openPicker();
       expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.queued);
       expect(hailed.landmarkReads, 0);
+    });
+
+    test('destination en file purgée sans résultat : « non enregistrée », la saisie est refaite', () async {
+      final FakeHailedGateway hailed = FakeHailedGateway()..pendingDropoff = 'k-avant';
+      final (ProviderContainer c, ResumedDropoffController controller) = await opened(hailed);
+
+      hailed.pendingDropoff = null;
+      await controller.checkQueue();
+
+      final ResumedDropoffState state = c.read(resumedDropoffControllerProvider);
+      expect(state.step, DropoffStep.refused);
+      expect(state.failure, HailedFailure.dropoffNotSent);
+      expect(await controller.openPicker(), isTrue);
+      expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.choosing);
+    });
+
+    test('résultat en vol au moment de la relecture : il l\'emporte sur « non enregistrée »', () async {
+      final FakeHailedGateway hailed = FakeHailedGateway()..pendingDropoff = 'k-avant';
+      final (ProviderContainer c, ResumedDropoffController controller) = await opened(hailed);
+
+      hailed.emit('k-avant', HailedDone(hailedRide(revision: 2, dropoffLabel: 'Gare routière')));
+      await controller.checkQueue();
+
+      expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.none);
+      expect(c.read(rideControllerProvider).ride!.dropoffLabel, 'Gare routière');
+    });
+
+    test('file illisible ou toujours en file : l\'attente est gardée, la liste ne s\'ouvre pas', () async {
+      final FakeHailedGateway hailed = FakeHailedGateway()..pendingDropoff = 'k-avant';
+      final (ProviderContainer c, ResumedDropoffController controller) = await opened(hailed);
+
+      expect(await controller.openPicker(), isFalse);
+      hailed.pendingDropoffError = StateError('file');
+      expect(await controller.openPicker(), isFalse);
+
+      expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.queued);
     });
 
     test('deux touchers pendant l\'envoi : une seule destination, une seule clé', () async {

@@ -217,6 +217,39 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
   /// de toute origine, ADR 0082).
   void _openWaveQr(DriverRide ride) => unawaited(Navigator.of(context).push<void>(_waveQrRoute(ride)));
 
+  /// « Ajouter la destination » : ouvre la liste des repères. Destination encore en file (ou file
+  /// illisible) : la liste ne s'ouvre pas et le chauffeur en est averti.
+  Future<void> _openDropoff(
+    AppLocalizations l10n,
+    ResumedDropoffController dropoffController,
+  ) async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final bool opened = await dropoffController.openPicker();
+    if (opened || !mounted) return;
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(l10n.hailedDropoffQueuedNote)));
+  }
+
+  /// Message « Destination non enregistrée » avec sa référence pour le support.
+  Widget _dropoffRefusedMessage(AppLocalizations l10n, ResumedDropoffState dropoff) {
+    final TextTheme theme = FidjuTypography.of(context);
+    final String? traceId = dropoff.traceId;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        HailedMessage(
+          title: l10n.hailedDropoffRefusedTitle,
+          text: dropoffFailureText(l10n, dropoff.failure, reading: false),
+        ),
+        if (traceId != null) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.sm),
+          Text(l10n.rideTrace(traceId), style: theme.bodySmall!.copyWith(color: FidjuColors.gray200)),
+        ],
+      ],
+    );
+  }
+
   /// « Ajouter la destination » : geste secondaire sous « Terminer la course ».
   Widget _addDropoffButton(
     AppLocalizations l10n,
@@ -226,7 +259,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
     label: l10n.hailedAddDropoff,
     icon: Icons.add,
     secondary: true,
-    onPressed: disabled ? null : () => unawaited(dropoffController.openPicker()),
+    onPressed: disabled ? null : () => unawaited(_openDropoff(l10n, dropoffController)),
   );
 
   /// Course hélée reprise sans destination (L1-RID-03) : « En course », origine `HELEE` connue du
@@ -352,10 +385,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
           dropoffNote: dropoffQueued ? l10n.hailedDropoffQueuedNote : null,
         );
         final Widget? dropoffRefused = pending?.step == DropoffStep.refused
-            ? HailedMessage(
-                title: l10n.hailedDropoffRefusedTitle,
-                text: dropoffFailureText(l10n, pending?.failure, reading: false),
-              )
+            ? _dropoffRefusedMessage(l10n, dropoff)
             : null;
         return scaffold(
           // La consigne de l'échec de lecture peut dépasser l'écran (texte agrandi) : indice.
@@ -526,12 +556,13 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
         // (L1-RID-03, décision du 6 décembre 2026, option A, #541).
         final bool dropoffMissing =
             state.failure == RideFailure.dropoffRequired && ride != null && _canAddDropoff(ride);
-        // La destination envoyée a été refusée par le cœur : le message le dit au-dessus du refus.
+        // La destination envoyée a été refusée par le cœur : le message le dit au-dessus du refus ;
+        // encore en file, la légende dit où elle est.
+        final bool sameRide = ride != null && dropoff.rideId == ride.id;
         final bool dropoffNotSaved =
-            ride != null &&
-            dropoffMissing &&
-            dropoff.rideId == ride.id &&
-            dropoff.step == DropoffStep.refused;
+            dropoffMissing && sameRide && dropoff.step == DropoffStep.refused;
+        final bool dropoffWaiting =
+            dropoffMissing && sameRide && dropoff.step == DropoffStep.queued;
         final Widget refusal = _Notice(
           icon: Icons.error_outline,
           title: l10n.rideRefusedTitle,
@@ -539,15 +570,15 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
           traceId: state.traceId,
         );
         return scaffold(
-          scrollHint: dropoffNotSaved,
-          body: dropoffNotSaved
+          scrollHint: dropoffNotSaved || dropoffWaiting,
+          body: dropoffNotSaved || dropoffWaiting
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    HailedMessage(
-                      title: l10n.hailedDropoffRefusedTitle,
-                      text: dropoffFailureText(l10n, dropoff.failure, reading: false),
-                    ),
+                    if (dropoffNotSaved)
+                      _dropoffRefusedMessage(l10n, dropoff)
+                    else
+                      HailedMessage(text: l10n.hailedDropoffQueuedNote),
                     const SizedBox(height: FidjuSpacing.md),
                     refusal,
                   ],
@@ -559,9 +590,11 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
               RideButton(
                 label: l10n.hailedAddDropoff,
                 icon: Icons.add,
-                onPressed: () => unawaited(dropoffController.openPicker()),
+                onPressed: () => unawaited(_openDropoff(l10n, dropoffController)),
               ),
               refreshSecondary,
+              // La course est encore `EN_COURSE` : « Alerte » reste le dernier bouton.
+              ..._alertWhileInProgress(ride),
             ] else
               refresh,
           ],

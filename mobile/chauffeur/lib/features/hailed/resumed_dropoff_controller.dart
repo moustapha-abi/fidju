@@ -83,16 +83,28 @@ class ResumedDropoffController extends Notifier<ResumedDropoffState> {
   /// Suit le résultat de la destination restée en file, et d'elle seule.
   StreamSubscription<HailedResult>? _watch;
 
+  /// Clé de la destination suivie par [_watch], `null` sans attente suivie.
+  String? _queuedKey;
+
+  /// Suit le retour du réseau, seulement tant qu'une destination reste en file : la file est
+  /// alors relue ([checkQueue]).
+  StreamSubscription<bool>? _networkWatch;
+
   /// Change à chaque ouverture : une réponse arrivée après un changement de course est
   /// ignorée.
   int _generation = 0;
 
   @override
   ResumedDropoffState build() {
-    ref.onDispose(() => unawaited(_watch?.cancel()));
+    ref.onDispose(() {
+      unawaited(_watch?.cancel());
+      unawaited(_networkWatch?.cancel());
+    });
     // `invalidate` relance `build()` sur la MÊME instance : les champs privés survivent.
     _generation++;
     _watch = null;
+    _queuedKey = null;
+    _networkWatch = null;
     return const ResumedDropoffState();
   }
 
@@ -130,8 +142,17 @@ class ResumedDropoffController extends Notifier<ResumedDropoffState> {
 
   /// « Ajouter la destination » : lit les repères et les propose. La destination est
   /// facultative et sans effet sur le prix.
-  Future<void> openPicker() async {
-    if (!_canOpen) return;
+  ///
+  /// Une destination encore en file ferme la saisie : la file est relue d'abord. Si la clé a quitté
+  /// la file sans résultat (purge par âge), la saisie peut être refaite ; sinon (toujours en file,
+  /// ou file illisible) rien n'est ouvert et le résultat est faux : l'appelant le dit au chauffeur.
+  /// Rend vrai quand la lecture des repères est lancée.
+  Future<bool> openPicker() async {
+    if (state.step == DropoffStep.queued) {
+      await checkQueue();
+      if (state.step == DropoffStep.queued) return false;
+    }
+    if (!_canOpen) return false;
     final int generation = _generation;
     state = ResumedDropoffState(rideId: state.rideId, step: DropoffStep.loading);
     try {
@@ -152,6 +173,35 @@ class ResumedDropoffController extends Notifier<ResumedDropoffState> {
       if (!_current(generation) || state.step != DropoffStep.loading) return;
       state = state.copyWith(step: DropoffStep.loadFailed, failure: HailedFailure.unexpected);
     }
+    return true;
+  }
+
+  /// Relit la file du téléphone : une destination suivie qui l'a quittée **sans résultat** (purge
+  /// par âge de `OutboxProcessor`) ne sera jamais envoyée et aucun résultat ne viendra. L'attente
+  /// se termine alors par « Destination non enregistrée » (`dropoffNotSent`), sans rien affirmer
+  /// sur le serveur, et la saisie peut être refaite. File illisible : l'attente est gardée.
+  Future<void> checkQueue() async {
+    final String? key = _queuedKey;
+    final String? rideId = state.rideId;
+    if (state.step != DropoffStep.queued || key == null || rideId == null) return;
+    final int generation = _generation;
+    final String? pending;
+    try {
+      pending = await _gateway.pendingDropoffKey(rideId);
+    } on Object {
+      return;
+    }
+    if (pending == key) return;
+    // Un résultat tout juste publié arrive dans le tour d'événements qui suit la sortie de la
+    // file : on le laisse passer avant de conclure à une disparition.
+    await Future<void>.delayed(Duration.zero);
+    if (!_current(generation) || _queuedKey != key || state.step != DropoffStep.queued) return;
+    _stopWatch();
+    state = state.copyWith(
+      step: DropoffStep.refused,
+      clearChosen: true,
+      failure: HailedFailure.dropoffNotSent,
+    );
   }
 
   /// « Plus tard » : referme la liste des repères sans rien envoyer.
@@ -224,12 +274,38 @@ class ResumedDropoffController extends Notifier<ResumedDropoffState> {
   void _watchQueued(String? idempotencyKey) {
     _stopWatch();
     if (idempotencyKey == null) return;
+    _queuedKey = idempotencyKey;
     _watch = _gateway.queuedOutcomes(idempotencyKey).listen(_onOutcome);
+    _listenNetwork();
   }
 
   void _stopWatch() {
     unawaited(_watch?.cancel());
     _watch = null;
+    _queuedKey = null;
+    unawaited(_networkWatch?.cancel());
+    _networkWatch = null;
+  }
+
+  void _listenNetwork() {
+    if (_networkWatch != null) return;
+    try {
+      _networkWatch = ref
+          .read(networkStatusProvider)
+          .onlineChanges
+          .listen(
+            (bool online) {
+              if (online && ref.mounted) unawaited(checkQueue());
+            },
+            // Source de réseau en panne : on ne s'y fie plus.
+            onError: (Object _) {
+              unawaited(_networkWatch?.cancel());
+              _networkWatch = null;
+            },
+          );
+    } on Object {
+      _networkWatch = null;
+    }
   }
 
   void _onOutcome(HailedResult result) {
