@@ -42,7 +42,9 @@ Future<void> _shoot(WidgetTester tester, String name) async {
 
 void main() {
   setUpAll(() async {
-    if (_capture) await loadCaptureFonts();
+    // Vraie police même sans capture : les mesures « atteignable au bas » portent sur la
+    // vraie mise en page (Ahem, la police des tests, est bien plus large qu'Outfit).
+    await loadCaptureFonts();
   });
 
   for (final (String percent, double scale) in _scales) {

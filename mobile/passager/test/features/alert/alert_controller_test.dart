@@ -265,6 +265,58 @@ void main() {
     expect(state().offline, isTrue);
   });
 
+  test('réseau perdu pendant l\'envoi puis échec : le renvoi est inactif, avec sa raison', () async {
+    gateway.gate = Completer<void>();
+    gateway.answer = () => const AlertRetry(AlertFailure.network);
+    controller().open(rideId);
+    await settle();
+
+    final Future<void> sending = controller().send();
+    await settle();
+    network.changes.add(false);
+    await settle();
+
+    // L'état affiché ne bouge pas pendant l'envoi.
+    expect(state().phase, AlertPhase.sending);
+    expect(state().offline, isFalse);
+
+    gateway.gate!.complete();
+    await sending;
+
+    expect(state().phase, AlertPhase.failed);
+    expect(state().failure, AlertFailure.network);
+    expect(state().offline, isTrue);
+    expect(state().canSend, isFalse);
+    await controller().send();
+    expect(gateway.sent, hasLength(1), reason: 'aucun renvoi sans réseau');
+
+    // Le retour du réseau réactive le renvoi, avec la même clé.
+    network.changes.add(true);
+    await settle();
+    expect(state().canSend, isTrue);
+  });
+
+  test('réseau perdu puis revenu pendant l\'envoi : le renvoi reste possible', () async {
+    gateway.gate = Completer<void>();
+    gateway.answer = () => const AlertRetry(AlertFailure.network);
+    controller().open(rideId);
+    await settle();
+
+    final Future<void> sending = controller().send();
+    await settle();
+    network.changes.add(false);
+    await settle();
+    network.changes.add(true);
+    await settle();
+
+    gateway.gate!.complete();
+    await sending;
+
+    expect(state().phase, AlertPhase.failed);
+    expect(state().offline, isFalse);
+    expect(state().canSend, isTrue);
+  });
+
   test('état du réseau illisible : le passager n\'est pas bloqué', () async {
     network.error = StateError('illisible');
     controller().open(rideId);

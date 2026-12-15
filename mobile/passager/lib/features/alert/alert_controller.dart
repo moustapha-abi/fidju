@@ -29,6 +29,11 @@ class AlertController extends Notifier<AlertState> {
 
   StreamSubscription<bool>? _network;
 
+  /// Dernier état du réseau reçu pendant un envoi (`true` : sans réseau). L'état affiché
+  /// ne bouge pas pendant l'appel ; ce dernier état est appliqué à sa fin, pour que le
+  /// renvoi soit inactif, avec sa raison, si le réseau a été perdu entre-temps.
+  bool? _offlineDuringSend;
+
   /// Compte connecté connu : un autre compte vide l'état.
   String? _userId;
 
@@ -47,6 +52,7 @@ class AlertController extends Notifier<AlertState> {
     _key = null;
     _keyedRideId = null;
     _network = null;
+    _offlineDuringSend = null;
     // Fin de session ou autre compte : même purge que le suivi et la commande. Le
     // contrôleur ne dépend d'aucun écran pour oublier la course et la clé.
     ref.listen(sessionControllerProvider, (
@@ -76,6 +82,7 @@ class AlertController extends Notifier<AlertState> {
     _generation++;
     _key = null;
     _keyedRideId = null;
+    _offlineDuringSend = null;
     unawaited(_network?.cancel());
     _network = null;
     state = const AlertState();
@@ -92,6 +99,7 @@ class AlertController extends Notifier<AlertState> {
       _keyedRideId = rideId;
     }
     state = AlertState(rideId: rideId);
+    _offlineDuringSend = null;
     unawaited(_network?.cancel());
     _network = null;
     try {
@@ -127,10 +135,25 @@ class AlertController extends Notifier<AlertState> {
   }
 
   void _setOffline(bool offline) {
-    if (state.rideId == null || state.offline == offline) return;
-    // Pendant l'envoi ou une fois l'alerte envoyée, l'état du réseau ne change rien.
-    if (state.phase == AlertPhase.sending || state.phase == AlertPhase.sent) return;
+    if (state.rideId == null) return;
+    // Pendant l'envoi, l'état affiché ne change pas, mais le dernier état du réseau est
+    // retenu : il s'applique à la fin de l'appel (voir [_endSend]).
+    if (state.phase == AlertPhase.sending) {
+      _offlineDuringSend = offline;
+      return;
+    }
+    if (state.offline == offline) return;
+    // Une fois l'alerte envoyée, l'état du réseau ne change rien.
+    if (state.phase == AlertPhase.sent) return;
     state = state.copyWith(offline: offline);
+  }
+
+  /// Fin de l'appel : l'état du réseau le plus récent, reçu pendant l'envoi ou, à
+  /// défaut, celui déjà affiché.
+  bool _endSend() {
+    final bool offline = _offlineDuringSend ?? state.offline;
+    _offlineDuringSend = null;
+    return offline;
   }
 
   /// « Oui, envoyer l'alerte » (ou « Réessayer l'envoi » après un échec qui ne tranche
@@ -140,6 +163,7 @@ class AlertController extends Notifier<AlertState> {
     final String rideId = state.rideId!;
     final String key = _key ??= IdempotencyKey.generate();
     final int generation = _generation;
+    _offlineDuringSend = null;
     // Posé avant tout `await` : un second toucher pendant l'envoi est ignoré.
     state = state.copyWith(phase: AlertPhase.sending, clearFailure: true);
     final AlertResult result;
@@ -151,27 +175,40 @@ class AlertController extends Notifier<AlertState> {
       // clé n'est jamais rejouée sous une autre session.
       _key = null;
       _keyedRideId = null;
-      state = state.copyWith(phase: AlertPhase.failed, failure: AlertFailure.sessionRequired);
+      state = state.copyWith(
+        phase: AlertPhase.failed,
+        failure: AlertFailure.sessionRequired,
+        offline: _endSend(),
+      );
       return;
     } on Object {
       if (!ref.mounted || generation != _generation) return;
       // Erreur interne : l'alerte a pu partir, on n'affirme rien et la clé est gardée.
-      state = state.copyWith(phase: AlertPhase.failed, failure: AlertFailure.unexpected);
+      state = state.copyWith(
+        phase: AlertPhase.failed,
+        failure: AlertFailure.unexpected,
+        offline: _endSend(),
+      );
       return;
     }
     if (!ref.mounted || generation != _generation || state.rideId != rideId) return;
+    final bool offline = _endSend();
     switch (result) {
       case AlertSent():
         _key = null;
-        state = state.copyWith(phase: AlertPhase.sent, clearFailure: true);
+        state = state.copyWith(phase: AlertPhase.sent, clearFailure: true, offline: offline);
       case AlertRefused(:final AlertFailure failure):
         // Refus définitif : la clé de cet essai est épuisée.
         _key = null;
-        state = state.copyWith(phase: AlertPhase.failed, failure: failure);
+        state = state.copyWith(phase: AlertPhase.failed, failure: failure, offline: offline);
       case AlertRetry(:final AlertFailure failure):
-        state = state.copyWith(phase: AlertPhase.failed, failure: failure);
+        state = state.copyWith(phase: AlertPhase.failed, failure: failure, offline: offline);
       case AlertUnconfirmed():
-        state = state.copyWith(phase: AlertPhase.failed, failure: AlertFailure.unexpected);
+        state = state.copyWith(
+          phase: AlertPhase.failed,
+          failure: AlertFailure.unexpected,
+          offline: offline,
+        );
     }
   }
 }

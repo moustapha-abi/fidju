@@ -10,6 +10,7 @@ import 'package:passager/features/alert/alert_models.dart';
 import 'package:passager/features/alert/alert_sent_screen.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
+import '../../support/capture_fonts.dart';
 import '../ride/order/support.dart' show FakeSession, pumpFrames;
 import '../ride/tracking/support.dart';
 import 'alert_fakes.dart';
@@ -17,6 +18,12 @@ import 'alert_fakes.dart';
 void main() {
   final AppLocalizations fr = frTexts();
   late FakeAlertGateway gateway;
+
+  // Vraie police Outfit : les tests utilisent sinon Ahem, dont chaque lettre est aussi
+  // large que le corps (à 200 %, la raison d'indisponibilité y prendrait presque toute la
+  // hauteur de l'écran, loin de la réalité). Les mesures « atteignable au bas » portent sur la vraie mise
+  // en page.
+  setUpAll(loadCaptureFonts);
 
   setUp(() => gateway = FakeAlertGateway());
 
