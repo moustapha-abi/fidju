@@ -61,6 +61,10 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
 
   final TextEditingController _text = TextEditingController();
 
+  /// Garde le champ (et son focus) quand le gabarit change : l'ouverture du clavier replie la
+  /// pastille et la carte, et sans cette clé le champ serait recréé et le clavier se fermerait.
+  final GlobalKey _fieldKey = GlobalKey();
+
   /// Une proposition de course, ou une course attribuée par l'opérateur, est arrivée pendant
   /// la rédaction : elle passe devant, l'écran se ferme et le texte est perdu.
   bool _offerFirst = false;
@@ -238,6 +242,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
             hint: l10n.reportHelp,
             textField: true,
             child: TextField(
+              key: _fieldKey,
               controller: _text,
               enabled: !sending && !state.textLocked,
               minLines: 3,

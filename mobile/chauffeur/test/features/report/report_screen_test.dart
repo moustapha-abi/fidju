@@ -583,6 +583,26 @@ void main() {
       });
     }
 
+    testWidgets('le clavier s\'ouvre sur le champ touché : le champ garde son focus et son texte', (tester) async {
+      await pumpReport(tester, gateway);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.tap(field());
+      await tester.pump();
+      await type(tester, 'Le passager a');
+      final EditableTextState before = tester.state<EditableTextState>(find.byType(EditableText));
+      expect(before.widget.focusNode.hasFocus, isTrue);
+
+      // Le clavier du système monte : le gabarit change sous le champ déjà touché.
+      tester.view.viewInsets = FakeViewPadding(bottom: 300 * tester.view.devicePixelRatio);
+      await tester.pumpAndSettle();
+
+      final EditableTextState after = tester.state<EditableTextState>(find.byType(EditableText));
+      expect(after, same(before), reason: 'le champ ne doit pas être recréé');
+      expect(after.widget.focusNode.hasFocus, isTrue);
+      expect(find.text('Le passager a'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('texte à 100 %, clavier ouvert : pastille et carte repliées, champ au-dessus du clavier', (tester) async {
       await pumpReport(tester, gateway, keyboard: 300);
       await type(tester, demoReportText);
