@@ -102,6 +102,9 @@ class FakeHailedGateway implements HailedGateway {
   String? pendingDropoff;
   Object? pendingDropoffError;
 
+  /// Si posé, [pendingDropoffKey] attend ce signal : la lecture de la file est retenue.
+  Completer<void>? pendingDropoffGate;
+
   final List<({double latitude, double longitude, DateTime occurredAt})> created =
       <({double latitude, double longitude, DateTime occurredAt})>[];
   final List<(String, Landmark, DateTime)> dropoffs = <(String, Landmark, DateTime)>[];
@@ -164,6 +167,7 @@ class FakeHailedGateway implements HailedGateway {
 
   @override
   Future<String?> pendingDropoffKey(String rideId) async {
+    if (pendingDropoffGate != null) await pendingDropoffGate!.future;
     if (pendingDropoffError != null) throw pendingDropoffError!;
     return pendingDropoff;
   }

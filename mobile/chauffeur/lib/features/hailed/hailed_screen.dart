@@ -17,9 +17,15 @@ import '../ride/widgets/offline_strip.dart';
 import '../ride/widgets/ride_button.dart';
 import '../ride/widgets/ride_scaffold.dart';
 import 'hailed_controller.dart';
+import 'hailed_failure_text.dart';
 import 'hailed_models.dart';
 import 'hailed_state.dart';
+import 'widgets/dropoff_step.dart';
 import 'widgets/hailed_parts.dart';
+
+// Les textes d'échec vivent à part (évite un import circulaire avec `dropoff_step.dart`) ;
+// réexportés pour les appelants existants.
+export 'hailed_failure_text.dart';
 
 /// Parcours de la course hélée de l'app chauffeur (L1-RID-03, partie mobile 1) :
 /// lecture de la position, création de la course, écran « En course · hélée »,
@@ -192,101 +198,20 @@ class HailedView extends ConsumerWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextTheme theme = FidjuTypography.of(context);
     final HailedPill pill = HailedPill(label: l10n.hailedStatusActive);
-    switch (state.dropoffStep) {
-      case DropoffStep.loading:
-        return scaffold(
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              pill,
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: FidjuSpacing.xxxl),
-                child: Center(child: HailedBusy(message: l10n.hailedLandmarksLoading)),
-              ),
-            ],
-          ),
-        );
-      case DropoffStep.sending:
-        return scaffold(
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              pill,
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: FidjuSpacing.xxxl),
-                child: Center(child: HailedBusy(message: l10n.hailedDropoffSending)),
-              ),
-            ],
-          ),
-        );
-      case DropoffStep.loadFailed:
-        return scaffold(
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              pill,
-              const SizedBox(height: FidjuSpacing.lg),
-              HailedNotice(
-                icon: Icons.error_outline,
-                title: l10n.hailedLandmarksFailedTitle,
-                text: dropoffFailureText(l10n, state.dropoffFailure, reading: true),
-                traceId: state.dropoffTraceId,
-              ),
-            ],
-          ),
-          actions: <Widget>[
-            RideButton(
-              label: l10n.hailedRetry,
-              onPressed: () => unawaited(controller.openDropoff()),
-            ),
-            HailedOutlineButton(label: l10n.hailedDropoffLater, onPressed: controller.closeDropoff),
-          ],
-        );
-      case DropoffStep.choosing:
-        return scaffold(
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              pill,
-              const SizedBox(height: FidjuSpacing.lg),
-              Semantics(
-                header: true,
-                child: Text(
-                  l10n.hailedDropoffPickerTitle,
-                  style: theme.headlineLarge!.copyWith(color: FidjuColors.white),
-                ),
-              ),
-              const SizedBox(height: FidjuSpacing.xs),
-              Text(
-                l10n.hailedDropoffPickerHint,
-                style: theme.bodyLarge!.copyWith(color: FidjuColors.gray200),
-              ),
-              const SizedBox(height: FidjuSpacing.lg),
-              if (state.landmarks.isEmpty)
-                Text(
-                  l10n.hailedLandmarksEmpty,
-                  style: theme.bodyLarge!.copyWith(color: FidjuColors.white),
-                ),
-              for (final Landmark landmark in state.landmarks) ...<Widget>[
-                HailedLandmarkRow(
-                  name: landmark.name,
-                  neighborhood: landmark.neighborhood,
-                  semanticLabel: l10n.hailedLandmarkChoose(landmark.name),
-                  onPressed: () => unawaited(controller.chooseDropoff(landmark)),
-                ),
-                const SizedBox(height: FidjuSpacing.sm),
-              ],
-            ],
-          ),
-          actions: <Widget>[
-            HailedOutlineButton(label: l10n.hailedDropoffLater, onPressed: controller.closeDropoff),
-          ],
-        );
-      case DropoffStep.none:
-      case DropoffStep.queued:
-      case DropoffStep.refused:
-        break;
-    }
+    // Lecture des repères, liste, envoi : même écran que « En course » d'une course hélée
+    // reprise (`dropoffStepContent`).
+    final DropoffStepContent? step = dropoffStepContent(
+      context,
+      step: state.dropoffStep,
+      landmarks: state.landmarks,
+      failure: state.dropoffFailure,
+      traceId: state.dropoffTraceId,
+      pill: pill,
+      onRetry: () => unawaited(controller.openDropoff()),
+      onLater: controller.closeDropoff,
+      onChoose: (Landmark landmark) => unawaited(controller.chooseDropoff(landmark)),
+    );
+    if (step != null) return scaffold(body: step.body, actions: step.actions);
 
     final bool queuedDropoff = state.dropoffStep == DropoffStep.queued;
     final String? dropoffLabel = ride.dropoffLabel ?? (queuedDropoff ? state.chosen?.name : null);
@@ -355,35 +280,6 @@ class HailedView extends ConsumerWidget {
     );
   }
 }
-
-/// Texte d'un refus ou d'un échec de la course hélée, d'après le fichier de
-/// traduction.
-String hailedFailureText(AppLocalizations l10n, HailedFailure? failure) => switch (failure) {
-  HailedFailure.noOpenShift => l10n.hailedFailureNoOpenShift,
-  HailedFailure.rideInProgress => l10n.hailedFailureRideInProgress,
-  HailedFailure.forbidden => l10n.hailedFailureForbidden,
-  HailedFailure.sessionRequired => l10n.hailedFailureSessionRequired,
-  HailedFailure.outsideServiceArea => l10n.hailedFailureOutsideServiceArea,
-  HailedFailure.dropoffNotEditable => l10n.hailedFailureDropoffNotEditable,
-  HailedFailure.notFound => l10n.hailedFailureNotFound,
-  HailedFailure.refused => l10n.hailedFailureRefused,
-  HailedFailure.network => l10n.hailedFailureNetwork,
-  HailedFailure.dropoffNotSent => l10n.hailedFailureDropoffNotSent,
-  // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ».
-  HailedFailure.unexpected || null => l10n.hailedFailureUnexpected,
-};
-
-/// Texte d'un échec de la destination, propre à son contexte : la course est déjà
-/// démarrée. [reading] : lecture des repères (rien n'a été envoyé) ; sinon,
-/// enregistrement de la destination.
-String dropoffFailureText(AppLocalizations l10n, HailedFailure? failure, {required bool reading}) =>
-    switch (failure) {
-      HailedFailure.forbidden => l10n.hailedFailureDropoffForbidden,
-      HailedFailure.network => l10n.hailedFailureNetwork,
-      HailedFailure.unexpected || HailedFailure.refused || null when reading =>
-        l10n.hailedFailureLandmarksUnexpected,
-      _ => hailedFailureText(l10n, failure),
-    };
 
 /// Montant dû et mode de paiement, tels que le cœur les a rendus (jamais calculés
 /// ici) ; les deux cartes s'empilent quand le texte est agrandi.
