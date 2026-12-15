@@ -64,8 +64,9 @@ import sn.fidju.shared.PhoneNumber;
  * l'opération du personnel est validée d'abord, et la connexion trouve la ligne locale du compte du personnel et est
  * refusée sans appel à Keycloak. Aucun compte Keycloak {@code PASSENGER} ne reste sans ligne locale (un compte du
  * personnel dont le matricule est le nom d'utilisateur n'était pas arrêté par le conflit de nom d'utilisateur de
- * Keycloak). Ordre des verrous du module : annuaire, puis numéros (clé croissante), puis lignes de {@code users} ; cette
- * méthode ne prend que le verrou de son numéro, donc ne peut fermer aucun cycle. L'annuaire n'est pas pris ici : ses
+ * Keycloak). Ordre réel des verrous du module : annuaire, puis ligne du compte du personnel, puis numéros (clé
+ * croissante), voir {@link StaffUserRepository#lockPhoneNumber} ; cette méthode ne prend que le verrou de son numéro,
+ * donc ne peut fermer aucun cycle. L'annuaire n'est pas pris ici : ses
  * attentes tiendraient chacune une connexion pendant les appels à Keycloak. Contrepartie : une création du personnel,
  * qui tient l'annuaire, attend la fin d'une première connexion du même numéro (appels à Keycloak bornés par leurs délais).
  *

@@ -92,9 +92,17 @@ class StaffUserRepository {
      * (première connexion d'un passager, création d'un compte du personnel, changement de numéro d'un compte du
      * personnel) passe l'un après l'autre, sans empêcher les autres numéros. Rendu à la fin de la transaction.
      *
-     * <p>Ordre des verrous du module : verrou de l'annuaire ({@link #lockDirectory}) d'abord, puis verrous de numéros
-     * (dans l'ordre croissant de leur clé, voir {@link #lockPhoneNumbers}), puis lignes de {@code users}. La connexion
-     * du passager ne prend que le verrou de son numéro. Aucune attente ne remonte cet ordre : pas d'interblocage.
+     * <p>Ordre réel des verrous du module, le même partout : (1) verrou de l'annuaire ({@link #lockDirectory}) ; (2) ligne
+     * du compte du personnel ({@link #lockStaffById}, {@code FOR UPDATE}) ; (3) verrous de numéros, dans l'ordre croissant
+     * de leur clé ({@link #lockPhoneNumbers}). Une transaction ne prend que certains de ces niveaux, toujours dans cet
+     * ordre : création du personnel (1, 3) ; modification d'un compte (1, 2, 3) ; désactivation et réactivation (2
+     * seul) ; première connexion du passager (3 seul, puis une insertion d'une nouvelle ligne) ; idempotence : verrou
+     * pris sans attendre ({@code pg_try_advisory_xact_lock}), jamais une attente. Pas de cycle : une attente d'un niveau
+     * ne peut dépendre que d'une transaction qui tient un niveau antérieur ou le même niveau et n'a besoin, pour finir,
+     * que de niveaux postérieurs. La désactivation (2 seul) finit sans rien attendre d'autre ; la connexion (3) n'attend
+     * jamais une ligne de compte du personnel (elle n'écrit qu'une nouvelle ligne, et l'unicité du numéro ne peut
+     * l'opposer qu'à une transaction qui tient déjà le verrou de ce même numéro) ; la modification, qui attend le niveau 3
+     * en tenant 1 et 2, n'est attendue par aucune transaction qui tienne 3 et réclame 1 ou 2.
      */
     void lockPhoneNumber(PhoneNumber phoneNumber) {
         lockPhoneNumbers(List.of(phoneNumber));
