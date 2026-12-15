@@ -188,6 +188,9 @@ La page de connexion que la tablette ouvre dans une vue web intégrée (ADR 0055
 ```sh
 # Secret du compte de service d'administration sur l'entrée standard, jamais en argument.
 # creer : crée ou remet à l'état voulu ; controler : vérifie sans rien changer ; desactiver : révoque.
+# <identifiant> : celui de la fiche du back-office, `fidju-tablette-<UUID>` (ADR 0087) ou l'<UUID> seul ;
+# dans les deux cas le client visé est fidju-tablette-<UUID>. Préfixe doublé, préfixe seul, valeur vide,
+# majuscule, espace ou retour à la ligne : refusés avant tout appel réseau (code 2).
 scripts/enroler-tablette.sh creer <identifiant> --cle-publique cle-pub.pem http://localhost:8180/auth <client de service> < secret
 scripts/enroler-tablette.sh controler <identifiant> http://localhost:8180/auth <client de service> < secret
 # controler-tous : refuse tout client fidju-tablette-* public, à connexion directe ou à fullScopeAllowed true (#523)
@@ -195,6 +198,8 @@ scripts/enroler-tablette.sh controler-tous http://localhost:8180/auth <client de
 ```
 
 Le compte de service des clients de tablette n'est pas activé en recette ni en production (ADR 0065) ; `scripts/controler-royaume-recette.sh` et `scripts/enroler-tablette.sh controler` le vérifient.
+
+Pas à pas d'un téléphone de test en recette (fiche, installation, mise en service, clé, empreinte, essai, fin d'essai) : [`docs/backlog/actions/recette-enrolement-telephone-test.md`](../docs/backlog/actions/recette-enrolement-telephone-test.md). Le format de l'identifiant est essayé sans Keycloak, contre un faux serveur d'administration local, par `scripts/tester-enroler-tablette.sh` (lancé par la CI) ; `scripts/essayer-connexion-chauffeur.sh` rejoue en plus, sur le vrai Keycloak de la CI, un réenrôlement et une désactivation avec la forme préfixée.
 
 Essais, sur une pile démarrée (outils : `curl`, `jq`, `openssl`, `python3` ; `node` 22 et Chrome pour `--navigateur`) :
 
