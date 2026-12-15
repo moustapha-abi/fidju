@@ -14,6 +14,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.ProxySelector;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
@@ -195,6 +197,8 @@ class KeycloakPassengerTokenIssuerTests {
         assertThat(((PassengerLoginException) failure).reason())
                 .isEqualTo(PassengerLoginException.Reason.NOT_A_PASSENGER_ACCOUNT);
         assertThat(((PassengerLoginException) failure).code()).isEqualTo("FORBIDDEN");
+        assertThat(warnings()).containsExactly("Keycloak a refusé l'échange du ticket du passager (motif : ACCOUNT_NOT_PASSENGER,"
+                + " compte : " + ACCOUNT + ").");
     }
 
     @Test
@@ -204,6 +208,8 @@ class KeycloakPassengerTokenIssuerTests {
         assertThat(failure).isInstanceOf(PassengerLoginException.class);
         assertThat(((PassengerLoginException) failure).reason()).isEqualTo(PassengerLoginException.Reason.ACCOUNT_DISABLED);
         assertThat(((PassengerLoginException) failure).code()).isEqualTo("ACCOUNT_DISABLED");
+        assertThat(warnings()).containsExactly("Keycloak a refusé l'échange du ticket du passager (motif : ACCOUNT_DISABLED,"
+                + " compte : " + ACCOUNT + ").");
     }
 
     static Stream<Arguments> otherFailures() {
@@ -432,23 +438,87 @@ class KeycloakPassengerTokenIssuerTests {
             assertThat(logs).doesNotContain(secret);
         }
         // Les échecs sont bien journalisés, par leur seul motif.
-        assertThat(logbackEvents.list).extracting(ILoggingEvent::getFormattedMessage)
-                .contains("Échange du ticket du passager en échec (motif : TICKET_REFUSED).",
-                        "Échange du ticket du passager en échec (motif : SERVER_ERROR).");
+        assertThat(warnings()).contains(
+                "Échange du ticket du passager en échec (motif : TICKET_REFUSED, compte : " + ACCOUNT + ").",
+                "Échange du ticket du passager en échec (motif : SERVER_ERROR, compte : " + ACCOUNT + ").");
+    }
+
+    // --- Taille et mandataire -------------------------------------------------------------------------------------
+
+    @Test
+    void aResponseOverTheCapIsAFailureWithAClosedReason() throws Exception {
+        String big = "{\"a\":\"" + "x".repeat(KeycloakPassengerTokenIssuer.MAX_RESPONSE_BYTES) + "\"}";
+        Endpoint keycloak = endpoint(200, big);
+
+        Throwable failure = catchThrowable(() -> issuer(keycloak.uri(), Duration.ofSeconds(2), Duration.ofSeconds(5)).issueFor(ACCOUNT));
+
+        assertThat(failure).isInstanceOf(KeycloakAdminException.class).hasNoCause();
+        assertThat(failure.getMessage()).isEqualTo("Keycloak injoignable : échange du ticket du passager.");
+        assertThat(warnings()).containsExactly(
+                "Échange du ticket du passager en échec (motif : RESPONSE_TOO_LARGE, compte : " + ACCOUNT + ").");
+    }
+
+    @Test
+    void anEndlessBodyIsAbandonedQuicklyWithoutExhaustingMemory() throws Exception {
+        RawServer server = rawServer(new AtomicInteger(), new AtomicInteger(), (in, out, count) -> {
+            out.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            byte[] chunk = ("2000\r\n" + "x".repeat(8192) + "\r\n").getBytes(StandardCharsets.US_ASCII);
+            for (int i = 0; i < 100_000; i++) {
+                out.write(chunk);
+            }
+            return false;
+        });
+        long start = System.nanoTime();
+
+        Throwable failure = catchThrowable(() -> issuer(server.uri(), Duration.ofSeconds(2), Duration.ofSeconds(5)).issueFor(ACCOUNT));
+
+        assertThat(failure).isInstanceOf(KeycloakAdminException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(4));
+        assertThat(warnings()).contains(
+                "Échange du ticket du passager en échec (motif : RESPONSE_TOO_LARGE, compte : " + ACCOUNT + ").");
+    }
+
+    /** Le mandataire par défaut du JDK est piégé : la fabrique du client ne doit jamais le consulter. */
+    @Test
+    void theHttpClientNeverUsesTheDefaultProxySelector() throws Exception {
+        Endpoint keycloak = endpoint(200, COMPLETE);
+        ProxySelector before = ProxySelector.getDefault();
+        AtomicInteger consulted = new AtomicInteger();
+        ProxySelector.setDefault(new ProxySelector() {
+            @Override
+            public List<Proxy> select(URI uri) {
+                consulted.incrementAndGet();
+                return List.of(new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", 1)));
+            }
+
+            @Override
+            public void connectFailed(URI uri, java.net.SocketAddress address, IOException failure) {}
+        });
+        try {
+            PassengerTokens tokens = issuer(keycloak.uri(), Duration.ofSeconds(2), Duration.ofSeconds(5)).issueFor(ACCOUNT);
+
+            assertThat(tokens.accessToken()).isEqualTo(ACCESS_TOKEN);
+            assertThat(consulted.get()).isZero();
+        } finally {
+            ProxySelector.setDefault(before);
+        }
     }
 
     // --- Aides ---------------------------------------------------------------------------------------------------
 
+    /** Avertissements écrits depuis le début du test. */
+    private List<String> warnings() {
+        return logbackEvents.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+    }
+
     private KeycloakPassengerTokenIssuer issuer(URI tokenUri, Duration connectTimeout, Duration readTimeout) {
         PassengerTicketSigner signer = PassengerTicketSigner.create(PassengerTicketTestKeys.encodedPrivateKey(pair),
                 PassengerTicketTestKeys.ISSUER, PassengerTicketTestKeys.AUDIENCE);
-        // Même construction que PassengerTicketConfiguration : ni redirection, ni mandataire, HTTP/1.1.
-        HttpClient http = HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .proxy(HttpClient.Builder.NO_PROXY)
-                .connectTimeout(connectTimeout)
-                .build();
+        // Même fabrique que PassengerTicketConfiguration.
+        HttpClient http = KeycloakPassengerTokenIssuer.newHttpClient(connectTimeout);
         return new KeycloakPassengerTokenIssuer(signer, http, tokenUri, connectTimeout, readTimeout,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }

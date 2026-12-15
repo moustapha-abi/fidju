@@ -34,14 +34,7 @@ class PassengerTicketConfiguration {
         URI tokenUri = tokenUri(properties);
         Duration connectTimeout = timeout("connect-timeout", properties.connectTimeout());
         Duration readTimeout = timeout("read-timeout", properties.readTimeout());
-        // Le ticket ne doit jamais passer par un mandataire ni être renvoyé à une autre adresse : aucun mandataire,
-        // aucune redirection (ADR 0086 : « le cœur, par le réseau interne »). HTTP/1.1 : pas de montée en version.
-        HttpClient http = HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .proxy(HttpClient.Builder.NO_PROXY)
-                .connectTimeout(connectTimeout)
-                .build();
+        HttpClient http = KeycloakPassengerTokenIssuer.newHttpClient(connectTimeout);
         return new KeycloakPassengerTokenIssuer(signer, http, tokenUri, connectTimeout, readTimeout, clock);
     }
 

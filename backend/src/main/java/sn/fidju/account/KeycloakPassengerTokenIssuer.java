@@ -12,8 +12,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
+import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Flow;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -50,8 +53,14 @@ import org.slf4j.LoggerFactory;
  * résultat (autre refus, dont {@code fidju_ticket_refused} et {@code fidju_account_action_required}, {@code 5xx},
  * redirection, délai dépassé, coupure, corps illisible ou incomplet) : {@link KeycloakAdminException} à message fixe.
  *
- * <p><b>Journaux</b> : ni ticket, ni jeton, ni clé, ni numéro, ni texte de Keycloak. Un échec écrit un avertissement avec
- * son seul motif, pris dans la liste fermée {@link Failure}. Les messages d'exception sont fixes, sans cause chaînée (le
+ * <p><b>Taille</b> : la réponse est lue en mémoire jusqu'à {@link #MAX_RESPONSE_BYTES} (64 Kio) ; au premier octet de trop, la
+ * lecture est abandonnée et l'échange échoue (motif {@link Failure#RESPONSE_TOO_LARGE}). Le délai total (connexion plus
+ * réponse) couvre aussi le corps.
+ *
+ * <p><b>Journaux</b> : ni ticket, ni jeton, ni clé, ni numéro, ni texte de Keycloak. Un refus de compte par Keycloak
+ * ({@code fidju_account_not_passenger}, {@code fidju_account_disabled}) et chaque échec écrivent un avertissement avec leur
+ * seul motif, pris dans la liste fermée {@link Failure}, et l'identifiant opaque du compte ; le refus dit qu'il vient de
+ * Keycloak. Les messages d'exception sont fixes, sans cause chaînée (le
  * message d'une exception du client HTTP peut reprendre l'adresse appelée).
  */
 final class KeycloakPassengerTokenIssuer implements PassengerTokenIssuer {
@@ -70,8 +79,14 @@ final class KeycloakPassengerTokenIssuer implements PassengerTokenIssuer {
     private static final Logger log = LoggerFactory.getLogger(KeycloakPassengerTokenIssuer.class);
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /** Taille maximale d'une réponse lue (64 Kio) : au-delà, la lecture est abandonnée et l'échange échoue. */
+    static final int MAX_RESPONSE_BYTES = 64 * 1024;
+
     /** Motifs d'échec journalisés : liste fermée, jamais un texte de Keycloak. */
     enum Failure {
+        ACCOUNT_NOT_PASSENGER,
+        ACCOUNT_DISABLED,
+        RESPONSE_TOO_LARGE,
         UNREACHABLE,
         TIMED_OUT,
         INTERRUPTED,
@@ -84,6 +99,19 @@ final class KeycloakPassengerTokenIssuer implements PassengerTokenIssuer {
         INCOMPLETE_TOKENS
     }
 
+    /**
+     * Client HTTP de l'échange, unique : utilisé par {@link PassengerTicketConfiguration} et par les tests. HTTP/1.1, aucune
+     * redirection, aucun mandataire (le ticket ne passe que par la connexion directe au Keycloak interne).
+     */
+    static HttpClient newHttpClient(Duration connectTimeout) {
+        return HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .proxy(HttpClient.Builder.NO_PROXY)
+                .connectTimeout(connectTimeout)
+                .build();
+    }
+
     private final PassengerTicketSigner signer;
     private final HttpClient http;
     private final URI tokenUri;
@@ -92,7 +120,7 @@ final class KeycloakPassengerTokenIssuer implements PassengerTokenIssuer {
     private final Clock clock;
 
     /**
-     * @param http client construit sans redirection ni mandataire (voir {@link PassengerTicketConfiguration})
+     * @param http client de {@link #newHttpClient}
      */
     KeycloakPassengerTokenIssuer(
             PassengerTicketSigner signer,
@@ -124,32 +152,35 @@ final class KeycloakPassengerTokenIssuer implements PassengerTokenIssuer {
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(form))
                 .build();
-        HttpResponse<byte[]> response = exchange(request);
-        return interpret(response.statusCode(), response.body());
+        HttpResponse<byte[]> response = exchange(request, userId);
+        return interpret(response.statusCode(), response.body(), userId);
     }
 
-    /** Un seul envoi, borné dans le temps (connexion et réponse, corps compris). */
-    private HttpResponse<byte[]> exchange(HttpRequest request) {
-        CompletableFuture<HttpResponse<byte[]>> pending = http.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
+    /** Un seul envoi, borné dans le temps (connexion et réponse, corps compris) et en taille. */
+    private HttpResponse<byte[]> exchange(HttpRequest request, UUID userId) {
+        CompletableFuture<HttpResponse<byte[]>> pending =
+                http.sendAsync(request, info -> new LimitedBody(MAX_RESPONSE_BYTES));
         try {
             return pending.get(connectTimeout.plus(readTimeout).toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             pending.cancel(true);
-            throw failure(Failure.TIMED_OUT, null);
+            throw failure(Failure.TIMED_OUT, null, userId);
         } catch (InterruptedException e) {
             pending.cancel(true);
             Thread.currentThread().interrupt();
-            throw failure(Failure.INTERRUPTED, null);
+            throw failure(Failure.INTERRUPTED, null, userId);
         } catch (ExecutionException e) {
             // Coupure, connexion refusée, délai du client : jamais de nouvel envoi. Ni message ni cause gardés.
-            throw failure(e.getCause() instanceof java.net.http.HttpTimeoutException ? Failure.TIMED_OUT
-                    : Failure.UNREACHABLE, null);
+            Throwable cause = e.getCause();
+            throw failure(cause instanceof BodyTooLarge ? Failure.RESPONSE_TOO_LARGE
+                    : cause instanceof java.net.http.HttpTimeoutException ? Failure.TIMED_OUT : Failure.UNREACHABLE,
+                    null, userId);
         }
     }
 
-    private PassengerTokens interpret(int status, byte[] body) {
+    private PassengerTokens interpret(int status, byte[] body, UUID userId) {
         if (status == 200) {
-            return tokens(body);
+            return tokens(body, userId);
         }
         if (status == 400) {
             JsonNode error = parse(body);
@@ -157,33 +188,37 @@ final class KeycloakPassengerTokenIssuer implements PassengerTokenIssuer {
                 String code = error.path("error_description").isTextual() ? error.get("error_description").textValue() : "";
                 switch (code) {
                     case ACCOUNT_NOT_PASSENGER:
+                        log.warn("Keycloak a refusé l'échange du ticket du passager (motif : {}, compte : {}).",
+                                Failure.ACCOUNT_NOT_PASSENGER, userId);
                         throw new PassengerLoginException(PassengerLoginException.Reason.NOT_A_PASSENGER_ACCOUNT);
                     case ACCOUNT_DISABLED:
+                        log.warn("Keycloak a refusé l'échange du ticket du passager (motif : {}, compte : {}).",
+                                Failure.ACCOUNT_DISABLED, userId);
                         throw new PassengerLoginException(PassengerLoginException.Reason.ACCOUNT_DISABLED);
                     case TICKET_REFUSED:
-                        throw failure(Failure.TICKET_REFUSED, status);
+                        throw failure(Failure.TICKET_REFUSED, status, userId);
                     case ACCOUNT_ACTION_REQUIRED:
-                        throw failure(Failure.ACCOUNT_ACTION_REQUIRED, status);
+                        throw failure(Failure.ACCOUNT_ACTION_REQUIRED, status, userId);
                     default:
-                        throw failure(Failure.OTHER_REFUSAL, status);
+                        throw failure(Failure.OTHER_REFUSAL, status, userId);
                 }
             }
-            throw failure(Failure.OTHER_REFUSAL, status);
+            throw failure(Failure.OTHER_REFUSAL, status, userId);
         }
-        throw failure(status >= 500 ? Failure.SERVER_ERROR : Failure.UNEXPECTED_STATUS, status);
+        throw failure(status >= 500 ? Failure.SERVER_ERROR : Failure.UNEXPECTED_STATUS, status, userId);
     }
 
-    private PassengerTokens tokens(byte[] body) {
+    private PassengerTokens tokens(byte[] body, UUID userId) {
         JsonNode json = parse(body);
         if (json == null) {
-            throw failure(Failure.UNREADABLE_RESPONSE, 200);
+            throw failure(Failure.UNREADABLE_RESPONSE, 200, userId);
         }
         String accessToken = text(json, "access_token");
         String refreshToken = text(json, "refresh_token");
         Integer expiresIn = positiveSeconds(json, "expires_in");
         Integer refreshExpiresIn = positiveSeconds(json, "refresh_expires_in");
         if (accessToken == null || refreshToken == null || expiresIn == null || refreshExpiresIn == null) {
-            throw failure(Failure.INCOMPLETE_TOKENS, 200);
+            throw failure(Failure.INCOMPLETE_TOKENS, 200, userId);
         }
         return new PassengerTokens(accessToken, refreshToken, text(json, "id_token"), expiresIn, refreshExpiresIn);
     }
@@ -213,11 +248,72 @@ final class KeycloakPassengerTokenIssuer implements PassengerTokenIssuer {
     }
 
     /** Échec à message fixe, sans cause ; le seul motif est journalisé. */
-    private static KeycloakAdminException failure(Failure reason, Integer status) {
-        log.warn("Échange du ticket du passager en échec (motif : {}).", reason);
+    private static KeycloakAdminException failure(Failure reason, Integer status, UUID userId) {
+        log.warn("Échange du ticket du passager en échec (motif : {}, compte : {}).", reason, userId);
         String message = status == null
                 ? "Keycloak injoignable : échange du ticket du passager."
                 : "Échec de Keycloak : échange du ticket du passager (statut " + status + ").";
         return new KeycloakAdminException(message, status);
+    }
+
+    /** Réponse plus grande que {@link #MAX_RESPONSE_BYTES} : lecture abandonnée. */
+    private static final class BodyTooLarge extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        BodyTooLarge() {
+            super("Réponse trop grande.", null, false, false);
+        }
+    }
+
+    /**
+     * Corps lu en mémoire jusqu'à {@code max} octets. Au premier octet de trop, la lecture est annulée (la connexion est
+     * abandonnée) et l'échange échoue par {@link BodyTooLarge} ; jamais plus de {@code max} octets gardés. Le délai total
+     * de {@link #exchange} couvre la lecture du corps.
+     */
+    private static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
+
+        private final int max;
+        private final java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+        private final CompletableFuture<byte[]> body = new CompletableFuture<>();
+        private Flow.Subscription subscription;
+
+        LimitedBody(int max) {
+            this.max = max;
+        }
+
+        @Override
+        public void onSubscribe(Flow.Subscription subscription) {
+            this.subscription = subscription;
+            subscription.request(Long.MAX_VALUE);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> items) {
+            for (ByteBuffer item : items) {
+                if (buffer.size() + item.remaining() > max) {
+                    subscription.cancel();
+                    body.completeExceptionally(new BodyTooLarge());
+                    return;
+                }
+                byte[] chunk = new byte[item.remaining()];
+                item.get(chunk);
+                buffer.write(chunk, 0, chunk.length);
+            }
+        }
+
+        @Override
+        public void onError(Throwable throwable) {
+            body.completeExceptionally(throwable);
+        }
+
+        @Override
+        public void onComplete() {
+            body.complete(buffer.toByteArray());
+        }
+
+        @Override
+        public java.util.concurrent.CompletionStage<byte[]> getBody() {
+            return body;
+        }
     }
 }

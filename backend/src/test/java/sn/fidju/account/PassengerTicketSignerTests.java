@@ -117,21 +117,28 @@ class PassengerTicketSignerTests {
     }
 
     @Test
-    void theKidIsDerivedFromAnyKeyEvenWhenItsPublicPartHasALeadingZeroByte() throws Exception {
-        // Beaucoup de clés : couvre les coordonnées dont la représentation entière est plus courte que 32 octets.
-        for (int i = 0; i < 100; i++) {
-            KeyPair other = PassengerTicketTestKeys.newPair();
-            PassengerTicketSigner s = PassengerTicketSigner.create(
-                    PassengerTicketTestKeys.encodedPrivateKey(other), PassengerTicketTestKeys.ISSUER, PassengerTicketTestKeys.AUDIENCE);
-            String ticket = s.sign(ACCOUNT, NOW);
-            String[] parts = ticket.split("\\.");
-
-            assertThat(decode(parts[0]).get("kid").textValue()).isEqualTo(PassengerTicketSigner.thumbprint((ECPublicKey) other.getPublic()));
-            Signature verifier = Signature.getInstance("SHA256withECDSAinP1363Format");
-            verifier.initVerify(other.getPublic());
-            verifier.update((parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII));
-            assertThat(verifier.verify(Base64.getUrlDecoder().decode(parts[2]))).isTrue();
+    void theKidIsDerivedEvenWhenACoordinateOfThePublicKeyIsShorterThan32Bytes() throws Exception {
+        // Tire des clés jusqu'à en trouver une dont une coordonnée tient sur moins de 32 octets (environ 1 sur 128) :
+        // la coordonnée doit être complétée par des zéros à gauche pour l'empreinte.
+        KeyPair shortCoordinate = null;
+        for (int i = 0; i < 20_000 && shortCoordinate == null; i++) {
+            KeyPair candidate = PassengerTicketTestKeys.newPair();
+            ECPublicKey key = (ECPublicKey) candidate.getPublic();
+            if (key.getW().getAffineX().bitLength() <= 247 || key.getW().getAffineY().bitLength() <= 247) {
+                shortCoordinate = candidate;
+            }
         }
+        assertThat(shortCoordinate).as("une clé à coordonnée courte a été trouvée").isNotNull();
+        PassengerTicketSigner s = PassengerTicketSigner.create(
+                PassengerTicketTestKeys.encodedPrivateKey(shortCoordinate), PassengerTicketTestKeys.ISSUER, PassengerTicketTestKeys.AUDIENCE);
+        String[] parts = s.sign(ACCOUNT, NOW).split("\\.");
+
+        assertThat(decode(parts[0]).get("kid").textValue())
+                .isEqualTo(PassengerTicketSigner.thumbprint((ECPublicKey) shortCoordinate.getPublic()));
+        Signature verifier = Signature.getInstance("SHA256withECDSAinP1363Format");
+        verifier.initVerify(shortCoordinate.getPublic());
+        verifier.update((parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII));
+        assertThat(verifier.verify(Base64.getUrlDecoder().decode(parts[2]))).isTrue();
     }
 
     @Test
@@ -171,10 +178,9 @@ class PassengerTicketSignerTests {
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasNoCause()
                     .satisfies(failure -> {
-                        if (key != null && !key.isBlank()) {
-                            assertThat(failure.getMessage()).doesNotContain(key);
-                        }
-                        assertThat(failure.getMessage()).doesNotContain(rsa).doesNotContain(p384);
+                        // Message fixe exact : il ne peut donc reprendre aucun octet de la clé.
+                        assertThat(failure.getMessage()).isEqualTo("Clé privée illisible : une clé EC de la courbe P-256 au"
+                                + " format PKCS#8 en Base64 est attendue.");
                     });
         }
     }

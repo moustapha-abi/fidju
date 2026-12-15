@@ -13,8 +13,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * nomme la propriété (jamais la valeur de la clé). Les contrôles sont faits à la création du bean
  * ({@link PassengerTicketConfiguration}), pas ici : une erreur de liaison de Spring recopierait la valeur refusée.
  *
- * <p>Tous les champs sont du texte, pour qu'aucune conversion de Spring ne puisse échouer sur la clé et la recopier dans son
- * message. La clé n'a pas de valeur par défaut et ne vient que de l'environnement (ou d'un secret monté) ;
+ * <p>La clé et les réglages voisins sont du texte, pour qu'aucune conversion de Spring ne puisse échouer sur la clé et la
+ * recopier dans son message ; seuls les deux délais sont des {@link Duration}, sans lien avec la clé. La clé n'a pas de valeur par défaut et ne vient que de l'environnement (ou d'un secret monté) ;
  * {@link #toString()} ne la montre jamais. Aucune route Actuator autre que la santé n'est exposée.
  *
  * @param privateKey clé privée de signature du ticket : EC P-256, PKCS#8 en Base64 (enveloppe PEM admise) ; générée sur le
