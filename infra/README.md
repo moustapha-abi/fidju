@@ -130,6 +130,10 @@ Pour le cœur :
 - Keycloak met les noms d'utilisateur en minuscules et les compare sans tenir compte de la casse : le matricule `FDJ-0001` devient l'identifiant `fdj-0001`, et l'un comme l'autre permet de se connecter.
 - Jetons de renouvellement : aucun jeton hors ligne (le rôle `offline_access` est retiré des rôles par défaut et la portée `offline_access` n'est offerte à aucun client des apps), conformément à l'ADR 0010 : rien ne survit à la déconnexion de la tablette partagée. Rotation active : chaque renouvellement délivre un nouveau jeton de renouvellement, et la réutilisation d'un jeton déjà utilisé est refusée (`revokeRefreshToken`, aucune réutilisation permise). Les apps doivent donc toujours garder le dernier jeton reçu.
 
+### Extension Keycloak du passager (L1-ACC-01, partie 1)
+
+`keycloak/extension-ticket/` contient l'extension qui échange le ticket signé par le cœur contre les jetons du passager (ADR 0077 et 0086), son image Docker (Keycloak 26.7.5, tests de l'extension compris) et un essai rejouable de ses garde-fous sur un royaume d'essai à clés jetables. **Aucun environnement n'est modifié par cette partie** : ni cette pile, ni la recette, ni les royaumes réels n'utilisent encore l'extension (partie 2 de l'issue #669). Contrat du ticket, réglages, essai et montée de version : `keycloak/extension-ticket/README.md`. Essai local sans Docker : `keycloak/extension-ticket/essai/essayer-ticket.sh --distribution <keycloak-26.7.5> --jar <jar>`. CI : workflow « Keycloak ticket passager ».
+
 ## Comptes de test
 
 Valeurs de développement uniquement, publiques, sans rapport avec la recette ou la production. Mot de passe commun des comptes utilisateurs : variable `FIDJU_KC_TEST_USERS_PASSWORD` de `infra/.env.example`. Secrets des clients : variables indiquées ci-dessous.
