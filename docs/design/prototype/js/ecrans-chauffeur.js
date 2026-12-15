@@ -60,9 +60,11 @@
         msg +
         '<button type="button" class="btn btn-p tab-btn" ' + (trop ? 'disabled' : 'data-act="connexion" data-go="planning"') + '>' + c.t('d.cnx.btn') + '</button>' +
         '<p class="aide">' + c.t('d.cnx.oubli') + '</p>' +
-        (d.recette ? '<button type="button" class="ms-porte" data-go="ms-verrouille">' + ic('cadenas', 22) + c.t('d.ms.porte') + '</button>' : '') + '</div>';
+        '</div>';
     }
-    return ui.barreChf(c) + '<div class="chf-cnx">' + nat + '<div class="chf-bas">' + zone + '</div></div>';
+    /* Porte « Identifiant et clé » (recette seulement) : native, hors de la page Keycloak, visible quel que soit l'état de la page et du réseau */
+    var porte = d.recette ? '<button type="button" class="ms-porte" data-go="ms-verrouille">' + ic('cadenas', 22) + c.t('d.ms.porte') + '</button>' : '';
+    return ui.barreChf(c) + '<div class="chf-cnx">' + nat + '<div class="chf-bas">' + zone + porte + '</div></div>';
   };
 
   /* ------------------------------------------------------------------------------------------------
@@ -903,6 +905,8 @@
      ------------------------------------------------------------------------------------------------ */
   var MS_ID = 'fidju-tablette-00000000-0000-4000-8000-00000000de01';
   var MS_EMPREINTE = ['de000001', 'de000002', 'de000003', 'de000004', 'de000005', 'de000006', 'de000007', 'de000008'];
+  var MS_EMPREINTE_2 = ['de0000f1', 'de0000f2', 'de0000f3', 'de0000f4', 'de0000f5', 'de0000f6', 'de0000f7', 'de0000f8'];
+  var MS_CLE_2 = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE' + new Array(22).join('FAKE') + 'FA==';
   var MS_CLE = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE' + new Array(22).join('DEMO') + 'DE==';
   window.MS_ID = MS_ID;
 
@@ -963,9 +967,10 @@
   function ecranCle(c, d, mode) {
     var nouvelle = mode === 'nouvelle', perdue = mode === 'perdue';
     var id = d.msId || MS_ID;
+    var E2 = perdue ? MS_EMPREINTE_2 : MS_EMPREINTE, K2 = perdue ? MS_CLE_2 : MS_CLE;
     var emp = '';
-    for (var i = 0; i < MS_EMPREINTE.length; i += 2) emp += '<span>' + MS_EMPREINTE[i] + ' ' + MS_EMPREINTE[i + 1] + '</span>';
-    var pem = '-----BEGIN PUBLIC KEY-----\n' + MS_CLE.slice(0, 64) + '\n' + MS_CLE.slice(64) + '\n-----END PUBLIC KEY-----';
+    for (var i = 0; i < E2.length; i += 2) emp += '<span>' + E2[i] + ' ' + E2[i + 1] + '</span>';
+    var pem = '-----BEGIN PUBLIC KEY-----\n' + K2.slice(0, 64) + '\n' + K2.slice(64) + '\n-----END PUBLIC KEY-----';
     var defile = (nouvelle ? '<h1 class="chf-h1 ms-ok" role="status">' + ic('valide', 28) + c.t('d.ms.cleCreee') + '</h1>' : perdue ? '<h1 class="chf-h1 ms-ok ms-noir" role="alert">' + ic('alerte', 28) + c.t('d.ms.perdueTitre') + '</h1>' : '<h1 class="chf-h1">' + c.t('d.ms.cleTitre') + '</h1>') +
       '<div class="ms-carte"><span class="ms-lbl">' + ic('cadenas', 20) + c.t('d.ms.verrouille') + '</span><span class="ms-id">' + idMs(id) + '</span>' +
       '<span class="ms-leg">' + c.t('d.ms.idLegende') + '</span></div>' +
@@ -973,7 +978,7 @@
       '<span class="ms-leg">' + c.t('d.ms.empLegende') + '</span></div>' +
       '<div class="ms-carte"><span class="ms-lbl">' + ic('note', 20) + c.t('d.ms.cle') + '</span><pre class="ms-pem">' + pem + '</pre>' +
       '<button type="button" class="btn btn-s tab-btn2" data-toast="' + ui.esc(c.t('d.ms.copiee')) + '">' + ic('copier', 24) + c.t('d.ms.copier') + '</button></div>';
-    var actions = '<p class="chf-raison ms-enrol" role="status">' + ic('alerte', 22) + '<span>' + c.t(perdue ? 'd.ms.perdue' : 'd.ms.enrol') + '</span></p>' +
+    var actions = '<p class="chf-raison ms-enrol" role="status">' + ic('alerte', 22) + '<span>' + c.t(perdue ? 'd.ms.perdue' : mode === 'relue' ? 'd.ms.enrolSi' : 'd.ms.enrol') + '</span></p>' +
       '<button type="button" class="btn btn-p tab-btn" data-go="ms-connexion">' + c.t('d.ms.aller') + '</button>';
     return ecranRecette(c, d, zoneDefile(defile), actions);
   }
@@ -984,9 +989,9 @@
   /* Connexion refusée tant que l'enrôlement n'est pas fait. Le message est celui de l'app (loginServerError) ; la ligne « Recette » est
      ajoutée en recette seulement, avec la porte vers la clé. L'app ne sait pas dire la cause : « si ce téléphone n'est pas encore enrôlé ». */
   E.c_ms_refus = function (c, d) {
-    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('erreur', 36) + '</span>' +
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('alerte', 36) + '</span>' +
       '<h1 class="chf-h1">' + c.t('d.ms.refusTitre') + '</h1><p class="chf-texte">' + c.t('d.ms.refusTexte') + '</p></div>' +
-      '<p class="msg msg-av grand" role="status">' + ic('info', 24) + '<span>' + c.t('d.ms.refusRecette') + '</span></p>';
+      '<p class="msg msg-av grand" role="status">' + ic('alerte', 24) + '<span>' + c.t('d.ms.refusRecette') + '</span></p>';
     var actions = '<button type="button" class="btn btn-p tab-btn" data-go="ms-connexion">' + ic('actualiser', 26) + c.t('d.ms.reessayer') + '</button>' +
       '<button type="button" class="btn btn-s tab-btn2" data-go="ms-verrouille">' + c.t('d.ms.voir') + '</button>';
     return ecranRecette(c, d, corps, actions);
