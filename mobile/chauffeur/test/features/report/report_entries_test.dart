@@ -535,6 +535,27 @@ void main() {
       expect(door(), findsNothing);
     });
 
+    testWidgets('écran refermé avant la fin du premier délai : le message garde son délai entier', (tester) async {
+      await pumpAfterCancellation(tester, reports);
+      await tester.tap(door());
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.tap(button(fr.reportBack));
+      await tester.pumpAndSettle();
+      await tester.pump();
+
+      // Plus de 8 s depuis l'annulation, moins de 8 s depuis la fermeture.
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.text(fr.cancelDone), findsOneWidget);
+      expect(door(), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 3));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.cancelDone), findsNothing);
+      expect(door(), findsNothing);
+    });
+
     testWidgets('sans course annulée connue, ou pour un autre message de fin : aucune porte', (tester) async {
       final ProviderContainer container = await pumpAfterCancellation(tester, reports);
       expect(door(), findsOneWidget);

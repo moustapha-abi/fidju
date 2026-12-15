@@ -317,7 +317,11 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
       bool? wasOpen,
       bool isOpen,
     ) {
-      if (wasOpen == true && !isOpen && mounted) _syncNotice(ref.read(offerControllerProvider));
+      if (wasOpen != true || isOpen || !mounted) return;
+      // Le délai repart en entier, même si le premier n'était pas encore écoulé.
+      _noticeTimer?.cancel();
+      _noticeTimer = null;
+      _syncNotice(ref.read(offerControllerProvider));
     });
     final OfferState state = ref.watch(offerControllerProvider);
     final String? rideId = state.rideId;
