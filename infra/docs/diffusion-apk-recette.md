@@ -11,7 +11,7 @@ Après chaque fusion sur `main` qui touche `mobile/` ou le workflow `mobile.yml`
 | `fidju-passager-recette.apk` | App passager, `FIDJU_API_BASE_URL=https://recette.fidju.sn`, `FIDJU_KEYCLOAK_ISSUER=https://recette.fidju.sn/auth/realms/fidju` |
 | `fidju-chauffeur-recette.apk` | App chauffeur, mêmes adresses |
 
-- Compilation de débogage : Android signe lui-même avec une clé de débogage générée sur l'agent de CI. Aucune clé du projet, aucun secret ; une APK de débogage ne se publie pas sur Google Play.
+- Compilation de débogage : Android signe lui-même avec une clé de débogage générée sur l'agent de CI. Aucune clé du projet, aucun secret ; une APK de débogage ne se publie pas sur Google Play. Pour l'app chauffeur, cette clé est remplacée à la publication par la clé stable de recette quand elle est en service (section « Signature de l'APK chauffeur »).
 - Les fichiers sont déposés tels quels (sans zip), conservés 30 jours. Pour les télécharger, il faut un compte GitHub ayant accès au dépôt : c'est le manque que les canaux ci-dessous comblent.
 - Les adresses sont publiques et les APK ne contiennent aucun secret.
 
@@ -56,7 +56,9 @@ Firebase App Distribution est écarté : il ajoute un compte et une clé de serv
 
 ## Limites de l'APK de débogage
 
-- La clé de débogage est régénérée à chaque compilation : chaque version doit être désinstallée avant d'installer la suivante (données locales perdues).
+- **App passager** : la clé de débogage est régénérée à chaque compilation, donc chaque version doit être désinstallée avant d'installer la suivante (données locales perdues). L'usage de la clé stable pour l'app passager n'est pas tranché (ADR 0087).
+- **App chauffeur** : la clé change à chaque version tant que la signature stable n'est pas en service ; une fois en service, une seule désinstallation (passage de la clé de débogage à la clé stable), puis des mises à jour sans désinstaller.
+- **APK débogable par `adb`**, dans les deux cas : re-signer l'APK chauffeur ne change pas son caractère débogable. L'ADR 0087 laisse ce point ouvert : comptes fictifs seulement et débogage USB coupé sur les téléphones de test.
 - Même identifiant d'application que la production (`sn.fidju.passager`, `sn.fidju.chauffeur`) : ne pas installer sur un téléphone qui recevra la version de production.
 - APK débogable : testeurs nommés et peu nombreux, données fictives seulement, installation par le lien officiel seulement (jamais un fichier recopié ou relayé).
 - L'APK chauffeur ne va pas sur un téléphone de flotte en service sans que les chauffeurs en soient informés.
@@ -66,8 +68,22 @@ Firebase App Distribution est écarté : il ajoute un compte et une clé de serv
 
 - **Adresses** (stables d'une version à l'autre) : `https://recette.fidju.sn/apk/` (page d'index en français : deux boutons, empreintes SHA-256, date et commit de compilation), `/apk/fidju-passager-recette.apk`, `/apk/fidju-chauffeur-recette.apk`, `/apk/SHA256SUMS`. Compte `testeur`, mot de passe transmis séparément.
 - **Publication** : après chaque exécution réussie de « Mobile » sur `main`, le workflow `.github/workflows/apk-recette.yml` (environnement `recette`) télécharge les deux artefacts de cette exécution, contrôle (deux archives zip avec `AndroidManifest.xml`), écrit `SHA256SUMS` et `index.html` (`infra/recette/apk/generer-index.sh`) et envoie le tout, avec l'empreinte du mot de passe, par SSH, par la clé et les secrets `RECETTE_*` du déploiement. Aucune nouvelle voie d'accès au serveur.
+- **Signature de l'APK chauffeur** : voir la section suivante.
 - **Côté serveur** : l'opération `publier-apk <id>` de la commande imposée (`infra/scripts/fidju-deploiement.sh`) accepte une archive de 600 Mo au plus, à plat, dont les noms sont une liste fermée ; elle relit les empreintes SHA-256, refuse une version plus ancienne que celle en ligne, dépose les fichiers dans `/opt/fidju/apk/versions/<numéro>-<commit>` puis remplace le lien symbolique `courant` par un `rename` : la version en ligne est toujours complète, sans instant intermédiaire. Elle garde la version en ligne et la précédente. Si l'empreinte du mot de passe a changé, elle l'écrit dans le secret du frontal et recharge sa configuration (signal `SIGUSR1`, sans coupure).
 - **Arrêt** : désactiver le workflow « APK recette » (onglet Actions) arrête les publications ; vider le secret `APK_BASIC_AUTH_HASH` n'ôte pas l'ancien mot de passe du serveur. Pour couper l'accès tout de suite, saisir une nouvelle empreinte (voir « Changer ou retirer le mot de passe »).
+
+## Signature de l'APK chauffeur (ADR 0087, décision 2)
+
+Une clé de signature **stable, réservée à la recette, jamais celle des stores**, pour l'app chauffeur seulement. Elle supprime la désinstallation avant chaque version (qui effaçait la clé de l'appareil et obligeait à refaire l'enrôlement). Gestes du titulaire, pas à pas : `docs/backlog/actions/recette-signature-apk-chauffeur.md`.
+
+- **Où** : le job `signature` de `.github/workflows/apk-recette.yml` re-signe l'APK de débogage produit par « Mobile », avant « publier ». `mobile/` et Gradle ne changent pas : la clé ne côtoie ni Gradle, ni Flutter, ni dépendance tierce, seulement `apksigner` et `zipalign` des build-tools du SDK Android du poste d'exécution (version nommée dans le workflow, `FIDJU_BUILD_TOOLS_VERSION`). La logique est dans `infra/scripts/signer-apk-recette.sh`, essayée avec une clé jetable par `infra/scripts/tester-signer-apk-recette.sh` (job « Signature de l'APK chauffeur de recette » de `infra.yml`).
+- **Environnement** : `recette-signature`, distinct de `recette`, limité à `main`. Deux secrets, `SIGNATURE_RECETTE_KEYSTORE_B64` (magasin PKCS12 en base64) et `SIGNATURE_RECETTE_KEYSTORE_PASSWORD`. Les secrets ne sont posés que sur l'étape de signature, passés à `apksigner` par `env:` (jamais en argument), le magasin déchiffré est écrit en `umask 077` et effacé en fin de job.
+- **Interrupteur** : la variable de dépôt `SIGNATURE_RECETTE_CERT_SHA256`, empreinte SHA-256 publique attendue du certificat. Tant qu'elle est absente, le job est sauté et l'environnement n'est jamais référencé (GitHub crée sans restriction de branche un environnement inexistant qu'un workflow nomme) : l'APK reste en clé de débogage, avec un avertissement dans le résumé de l'exécution. La variable se saisit **après** l'environnement, sa restriction et les secrets.
+- **Contrôles** : après la signature, `apksigner verify --print-certs` doit donner un seul signataire, à l'empreinte attendue, pour le paquet `sn.fidju.chauffeur`, avec un contenu identique à l'APK de « Mobile » (hors signatures) ; « publier » refait le contrôle sur le fichier qu'il publie. Toute erreur (secret absent, empreinte différente ou mal formée, signature invalide, plusieurs signataires, autre paquet) fait échouer et rien n'est publié : « publier » ne tourne que si la signature a réussi ou a été sautée, jamais si elle a échoué ou été annulée.
+- **Artefact intermédiaire** : `signature-chauffeur-intermediaire`, conservé un jour, nom hors du motif `fidju-*-recette.apk` pour ne jamais être pris pour un APK de « Mobile ».
+- **Conséquence pour les testeurs** : une dernière désinstallation au passage de la clé de débogage à la clé stable, puis des mises à jour par-dessus. Le maintien de la clé de l'appareil et de l'identifiant lors d'une mise à jour reste à confirmer sur un téléphone (ADR 0087).
+- **Première version signée** : celle de la prochaine fusion sur `main` qui touche `mobile/` (nouveau numéro d'exécution). Ne pas relancer une exécution existante : voir « Points ouverts », relance.
+- **Clé perdue ou compromise** : voir la fiche des gestes ; une nouvelle clé coûte une nouvelle désinstallation.
 
 ## Mise en service : gestes du product owner titulaire et d'un administrateur
 
@@ -83,7 +99,7 @@ Firebase App Distribution est écarté : il ajoute un compte et une clé de serv
    ```
    L'empreinte (60 caractères, commence par `$2a$10$`) n'est pas le mot de passe : on ne saisit dans GitHub que l'empreinte.
 4. **Saisir le secret** : GitHub, dépôt, Settings, Environments, `recette`, Environment secrets, nouveau secret `APK_BASIC_AUTH_HASH`, valeur = l'empreinte (même fiche que les secrets `RECETTE_*` : pull request #75).
-5. **Lancer la première publication** : le workflow « APK recette » ne se lance pas à la main (il est déclenché par « Mobile »). Le plus simple : relancer la dernière exécution de « Mobile » sur `main` (« Re-run all jobs »), ou fusionner le prochain changement de `mobile/`. Le contrôle final du workflow vérifie que `/apk/` refuse (401) sans mot de passe.
+5. **Lancer la première publication** : le workflow « APK recette » ne se lance pas à la main (il est déclenché par « Mobile »). Le plus simple : relancer la dernière exécution de « Mobile » sur `main` (« Re-run all jobs »), ou fusionner le prochain changement de `mobile/`. La relance ne vaut que pour la toute première publication, quand rien n'est en ligne : ensuite, une version déjà en ligne n'est pas remplacée par une relance (voir « Points ouverts », relance d'une exécution). Le contrôle final du workflow vérifie que `/apk/` refuse (401) sans mot de passe.
 6. **Transmettre** aux testeurs, par deux canaux différents : le lien `https://recette.fidju.sn/apk/` d'un côté, le compte `testeur` et le mot de passe de l'autre (message chiffré, appel ou en main propre ; jamais dans le même message que le lien). Informer chaque testeur des limites de la section « Limites de l'APK de débogage » (la page d'index les rappelle aussi).
 7. **Contrôle à la main** (critère d'acceptation de #433) : sur un téléphone Android sans compte GitHub, ouvrir le lien, saisir les identifiants, télécharger et installer chaque app, comparer l'empreinte affichée à celle de la page (par exemple avec une application de calcul d'empreinte). Joindre le résultat à la pull request ou à l'issue.
 
@@ -109,7 +125,8 @@ Le script réécrit le fichier `/opt/fidju/secrets/apk_basic_auth_hash` **sur pl
 - Liste des testeurs et canal de remise du mot de passe (issue #441) : qui, combien, qui change le mot de passe à chaque départ ?
 - Ordre avec le suivi #353 (SMS réel vers une liste fermée) : sans lui, un testeur ne peut pas se connecter à l'app passager ; le lien peut être livré avant, mais les apps ne seront pas utilisables bout en bout.
 - Téléphones de la flotte : l'APK chauffeur y est-il installé par ce lien, et les chauffeurs concernés sont-ils informés ? La question reste à #441.
-- Clé de recette stable : chaque APK de débogage est signé par une clé nouvelle, donc désinstallation obligatoire entre deux versions (perte des données locales). Une clé de recette stable, gardée dans un secret GitHub, supprimerait cette gêne ; elle suppose un geste du titulaire et n'est pas décidée.
+- ~~Clé de recette stable~~ : tranché par l'ADR 0087 (décision 2) pour l'app chauffeur, mise en œuvre ci-dessus ; elle attend les gestes du titulaire. Reste ouvert : l'usage de cette clé pour l'APK passager, et le caractère débogable de l'APK de recette.
+- Relance d'une exécution « Mobile » : même numéro d'exécution et même commit, donc même identifiant de version. Le serveur (`fidju-deploiement.sh`, « même version redéposée : rien à changer ») garde alors les fichiers déjà en ligne et répond quand même « en ligne » : une relance ne publie ni signature nouvelle ni changement de clé. Le workflow l'annonce par un avertissement dès la deuxième tentative (sans bloquer : une relance après un échec est normale). Suite possible, hors de cette partie car elle demande un geste d'administrateur : que `publier-apk` refuse, ou signale à la CI, une version redéposée dont les empreintes diffèrent de celles en ligne.
 - Place disque du serveur : deux versions d'environ 100 à 200 Mo par app sont gardées ; à confirmer avec la taille réelle du disque.
 - Deux publications en même temps qu'un déploiement de la recette ne sont pas sérialisées entre elles (groupes de concurrence séparés pour ne pas annuler un déploiement en attente) ; au pire, le rechargement du frontal tombe pendant la bascule du déploiement.
 

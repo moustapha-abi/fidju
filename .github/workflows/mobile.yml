@@ -262,7 +262,10 @@ jobs:
   # après la réussite de l'analyse et des tests. Les deux apps Android sont
   # compilées en débogage (clé de débogage générée par Android, aucune clé de
   # signature du projet) avec l'adresse de la recette, pour être installées sur
-  # un vrai téléphone. Aucun secret : les adresses sont publiques. Les
+  # un vrai téléphone. Aucun secret : les adresses sont publiques. Rien ne
+  # change ici pour la signature : l'APK chauffeur est re-signé ensuite, hors
+  # de ce workflow, par apk-recette.yml (clé stable de recette, ADR 0087) quand
+  # le titulaire l'a mise en service ; sinon il reste en clé de débogage. Les
   # artefacts sont déposés tels quels (pas de zip dans un zip) sous un nom
   # explicite. Le canal de diffusion (lien d'installation sans compte GitHub)
   # est un choix humain : voir infra/docs/diffusion-apk-recette.md.
