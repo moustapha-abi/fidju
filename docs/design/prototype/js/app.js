@@ -255,13 +255,15 @@
       d.paDepuis = v; d.paRefus = null;
       /* Doute gardé : une annulation restée non confirmée n'est effacée que par une relecture réussie de la course. Rouvrir l'écran avant
          cela montre de nouveau « Annulation non confirmée », avec la même raison et la même clé d'idempotence, jamais « votre course n'est pas annulée ». */
-      if (d.paIncertain) return 'annuler-incertain';
+      if (d.paIncertain || d.paDoute) { d.paIncertain = d.paIncertain || d.paDoute; return 'annuler-incertain'; }
       d.paMotif = ''; d.paRenvoi = false; return 'annuler';
     },
     annulerConfirmer: function (v, d) {
       if (!S.online || (!d.paMotif && !d.paIncertain)) return false;
       /* Renvoi après une annulation non confirmée : un refus reçu ensuite ne peut pas dire que le premier envoi n'est pas parti */
       var renvoi = !!d.paIncertain;
+      /* Le doute survit au renvoi : un refus reçu ensuite (401, 403, 404, 400, 409) ne le lève pas, seule une relecture réussie le fait */
+      if (renvoi) d.paDoute = d.paIncertain;
       d.paIncertain = null;
       return renvoi ? 'annuler-renvoi' : 'annuler-envoi';
     },
@@ -269,8 +271,8 @@
        la relecture échoue : le doute est gardé (non confirmée, même raison, même clé). */
     annulerRetour: function (v, d) {
       d.paRefus = null;
-      if (d.paIncertain && !S.online) return;
-      d.paMotif = ''; d.paIncertain = null; d.paRenvoi = false;
+      if ((d.paIncertain || d.paDoute) && !S.online) return;
+      d.paMotif = ''; d.paIncertain = null; d.paDoute = null; d.paRenvoi = false;
     },
     annRetour: function (v, d) { d.annSimule409 = false; d.annSimuleIncertain = null; d.annIncertain = null; d.annMotif = ''; },
     noop: function () { return false; }

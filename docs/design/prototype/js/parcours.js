@@ -571,11 +571,11 @@
       variantes: [{ label: 'Raison choisie', go: 'annuler-choisi', aide: 'Le bouton devient actif ; « Confirmer l\'annulation » envoie la demande.' },
         { label: 'Sans réseau', net: false, go: 'annuler-choisi', erreur: true }] };
     o['annuler-choisi'] = { app: 'tel', ecran: 'p_annuler', ref: 3, statut: statut, titre: 'Annuler : raison choisie', heure: heure,
-      set: function (d) { if (!DEP[d.paDepuis]) d.paDepuis = 'vers'; if (!d.paMotif) d.paMotif = 'avis'; d.paIncertain = null; },
+      set: function (d) { if (!DEP[d.paDepuis]) d.paDepuis = 'vers'; if (!d.paMotif) d.paMotif = 'avis'; d.paIncertain = null; d.paDoute = null; },
       note: 'Raison d\'exemple choisie (« J\'ai changé d\'avis »). Le texte du bas annonce la suite : « Votre chauffeur sera prévenu. » (course attribuée) ou « Votre demande de course sera arrêtée. » (recherche, attente de l\'opérateur). « Confirmer l\'annulation » envoie la demande et passe à « Annulation en cours ».',
       hl: HL, variantes: [{ label: 'Sans réseau', net: false, go: 'annuler-choisi', erreur: true }] };
     o['annuler-envoi'] = { app: 'tel', ecran: 'p_annuler_envoi', ref: 3, statut: statut, titre: 'Annuler : annulation en cours', heure: heure,
-      set: function (d) { if (!DEP[d.paDepuis]) d.paDepuis = 'vers'; if (!d.paMotif) d.paMotif = 'avis'; d.paIncertain = null; d.paRenvoi = false; },
+      set: function (d) { if (!DEP[d.paDepuis]) d.paDepuis = 'vers'; if (!d.paMotif) d.paMotif = 'avis'; d.paIncertain = null; d.paDoute = null; d.paRenvoi = false; },
       note: 'Demande partie (même clé d\'idempotence en cas de renvoi), réponse du cœur attendue : la liste est verrouillée, le bouton est inactif, « Retour au suivi » aussi : le passager ne quitte pas l\'écran sans savoir. Le bouton d\'événement joue la réponse « course annulée » ; les variantes jouent les refus du contrat et les réponses qui n\'arrivent pas.',
       evt: { label: 'Le cœur répond : course annulée', go: 'annulee', set: { paPar: 'passager' } },
       variantes: [{ label: 'Refus 409 : déjà prise en charge', go: 'annuler-refus-409', erreur: true, aide: 'RIDE_NOT_CANCELLABLE : course déjà en cours, terminée ou annulée par un autre acteur.' },
