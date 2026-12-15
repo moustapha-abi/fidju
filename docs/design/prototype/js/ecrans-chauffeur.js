@@ -237,7 +237,8 @@
       carte({ w: 360, h: h, vue: vue, tricycles: [{ x: 560, y: 470, n: '02', grand: true }], reperes: ['marche<'] }) + hl(c, d) + '</div>' +
       '<div class="chf-pan">' +
       '<div class="chf-ident"><span class="avatar">MD</span><div><b>Modou DÉMO</b><span>' + c.t('d.tete.service', { n: '02', h: d.debut || '07:04' }) + '</span></div></div>' +
-      (msg ? '<p class="msg msg-info sombre" role="status">' + ic('info', 22) + '<span>' + c.t(msg.cle) + '</span></p>' : '') +
+      (msg ? '<div class="msg-bloc"><p class="msg msg-info sombre" role="status">' + ic(msg.cle === 'd.sig.fait' ? 'valide' : 'info', 22) + '<span>' + c.t(msg.cle) + '</span></p>' +
+        (msg.signaler ? '<button type="button" class="btn btn-contour-blanc chf-sig-lien" data-act="sigOuvrir" data-v="c-annulee">' + c.t('d.sig.entree') + '</button>' : '') + '</div>' : '') +
       rap + etat + compteurs(c, d) +
       '<button type="button" class="btn btn-p tres-grand" data-act="helee" data-go="helee">' + ic('tricycle', 36) + '<span class="chf-helee"><b>' + c.t('d.dispo.helee') + '</b><span>' + c.t('d.dispo.heleeSous') + '</span></span></button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="km-fin">' + ic('deconnexion', 24) + c.t('d.fermerService') + '</button>' +
@@ -588,8 +589,13 @@
         (paye !== du ? '<span>' + c.t('d.paye.ecart', { du: ui.fcfa(du), e: ui.fcfa(du - paye) }) + '</span>' : '') + '</div>' +
         consigne + '</div>';
     }
+    /* Signalement du passager (L1-SAF-02, proposition 58) : porte d'entrée secondaire sous « Je suis disponible », qui reste le geste principal.
+       Une fois le signalement enregistré, la porte se change en message. */
     corps += compteurs(c, d) +
-      '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.apresPaye || 'fin') + '">' + c.t(d.apresPaye === 'recap' ? 'd.paye.retourFin' : 'd.paye.retour') + '</button>';
+      '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.apresPaye || 'fin') + '">' + c.t(d.apresPaye === 'recap' ? 'd.paye.retourFin' : 'd.paye.retour') + '</button>' +
+      (d.sigOffert ? (d.sigFait
+        ? '<p class="msg msg-info sombre" role="status">' + ic('valide', 22) + '<span>' + c.t('d.sig.fait') + '</span></p>'
+        : '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="sigOuvrir" data-v="paye">' + c.t('d.sig.entree') + '</button>') : '');
     return ecranCourse(c, d, { carte: carteArrivee(d, 250), corps: corps });
   };
 
@@ -827,6 +833,63 @@
   };
 
   /* Annulation enregistrée : retour à « Disponible » avec un message court */
-  E.c_annulee = function (c, d) { return dispo(c, d, { cle: 'd.ann.fait' }); };
+  E.c_annulee = function (c, d) { return dispo(c, d, { cle: d.sigFait ? 'd.sig.fait' : 'd.ann.fait', signaler: !!d.sigOffert && !d.sigFait }); };
+
+  /* ------------------------------------------------------------------------------------------------
+     Signalement d'un passager par le chauffeur (L1-SAF-02, issue #635, proposition 58), gabarit « course » comme l'annulation :
+     carte courte, panneau noir, statut et repère de la course rappelés, champ libre de 1 à 2 000 caractères
+     (ReportCreate.description) avec compteur, « Envoyer le signalement » (jaune, 72 dp) inactif tant que le champ est vide,
+     « Revenir à la course » qui n'envoie rien. Offert après une course payée (PAYEE) et après une course annulée après attribution
+     (ANNULEE) ; le contrat admet aussi TERMINEE, mais l'écran « Course terminée » mène au paiement et ne porte pas la porte d'entrée.
+     Aucune identité du passager n'est affichée (ADR 0069, question 4 de l'issue), aucune note de 1 à 5 (question 1), pas de rouge.
+     Sans réseau (question 3, à valider) : option prudente, comme l'annulation : bouton inactif, rien gardé sur le téléphone.
+     États : saisie, envoi en cours (champ verrouillé), enregistré (retour à l'écran d'origine avec un message), refus 409, 403, 404.
+     ------------------------------------------------------------------------------------------------ */
+  function ecranSignaler(c, d, envoi) {
+    var annulee = d.sigDepuis === 'c-annulee';
+    var operateur = d.origine === 'operateur';
+    var texte = d.sigTexte || '';
+    var vide = !texte.trim();
+    var inactif = !c.online || vide || envoi;
+    var raison;
+    if (envoi) raison = { ic: 'attente', t: 'd.sig.envoiTexte' };
+    else if (!c.online) raison = { ic: 'horsreseau', t: 'd.sig.hl' };
+    else raison = vide ? { ic: 'info', t: 'd.sig.vide' } : { ic: 'valide', t: 'd.sig.pret' };
+    var r = ui.course(d, d.courseId);
+    var lieu = operateur ? c.t('d.lieu.gare') : c.t('p.departLieu');
+    var defile = ligneStatut(c, annulee ? 'd.st.annulee' : 'd.st.payee', annulee ? 'gris' : 'vert') +
+      lieuChf(c.t('d.vers.prise'), lieu, r ? r.id : d.courseId) +
+      '<h1 class="chf-h2">' + c.t('d.sig.titre') + '</h1>' +
+      '<label class="ann-lbl" for="sig-texte">' + c.t('d.sig.champ') + '</label>' +
+      '<p class="sig-aide" id="sig-aide">' + c.t('d.sig.aide') + '</p>' +
+      '<div class="champ ann zone' + (envoi ? ' verrou' : '') + '"><textarea id="sig-texte" data-sig maxlength="2000" rows="3"' + (envoi ? ' disabled' : '') + ' placeholder="' + ui.esc(c.t('d.sig.placeholder')) + '" aria-describedby="sig-aide sig-raison">' + ui.esc(texte) + '</textarea></div>' +
+      '<p class="ann-compte" id="sig-compte">' + c.t('d.sig.compte', { n: texte.length }) + '</p>';
+    var fixe = '<p class="chf-raison" id="sig-raison" role="status">' + ic(raison.ic, 22) + '<span>' + c.t(raison.t) + '</span></p>' +
+      '<button type="button" class="btn btn-p tab-btn" data-sig-ok data-act="sigEnvoyer"' + (inactif ? ' disabled aria-disabled="true"' : '') + '>' + c.t(envoi ? 'd.sig.envoi' : 'd.sig.envoyer') + (envoi ? '…' : '') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="sigRetour" data-go="' + (d.sigDepuis || 'paye') + '"' + (envoi ? ' disabled aria-disabled="true"' : '') + '>' + c.t('d.ann.revenir') + '</button>';
+    var corps = '<div class="chf-defwrap"><div class="chf-defile" data-defile>' + defile + '</div>' +
+      '<div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div>' +
+      '<div class="chf-fixe">' + fixe + '</div>';
+    var h = 150;
+    var pp = operateur ? W.gare : W.moi;
+    var carteS = carteChf({ vue: vueChf(pp[0], pp[1], 1.6, h), depart: { p: pp }, tricycles: [{ x: pp[0] + 26, y: pp[1] + 6, n: '02', grand: true }] }, h);
+    var bandeau = c.online ? '' : '<div class="tab-hl" role="status">' + ic('horsreseau', 22) + '<span><b>' + c.t('d.hl.titre') + '</b></span></div>';
+    return ecranCourse(c, d, { carte: carteS + bandeau, corps: corps, sansHl: true, cls: 'chf-ann' });
+  }
+  E.c_signaler = function (c, d) { return ecranSignaler(c, d, false); };
+  E.c_signaler_envoi = function (c, d) { return ecranSignaler(c, d, true); };
+
+  /* Refus du contrat : 409 (statut non admis), 403 (course d'un autre chauffeur), 404 (course introuvable). Gabarit « formulaire »,
+     comme le refus de l'annulation. « Revenir à la course » rouvre l'écran d'origine, dont l'app relit la course. */
+  E.c_signaler_refus = function (c, d) {
+    var k = d.sigRefus || '409';
+    var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('info', 36) + '</span>' +
+      '<h1 class="chf-h1">' + c.t('d.sig.refus' + k + 'Titre') + '</h1><p class="chf-texte">' + c.t('d.sig.refus' + k + 'Texte') + '</p></div>' +
+      '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.sig.refusSuite') + '</span></p>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="sigRetour" data-go="' + (d.sigDepuis || 'paye') + '">' + c.t('d.ann.revenir') + '</button>';
+    return ecranChf(c, d, corps, actions);
+  };
+  /* Signalement enregistré : retour à l'écran d'origine (course payée, ou Disponible après l'annulation) avec un message */
+  E.c_signaler_fait = function (c, d) { return d.sigDepuis === 'c-annulee' ? E.c_annulee(c, d) : E.c_paye(c, d); };
 
 })();

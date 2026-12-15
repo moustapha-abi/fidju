@@ -67,7 +67,7 @@
     id: 'p1', num: 1, titre: 'Commande par le passager', acteur: 'Passager', appareils: ['tel', 'chf'],
     resume: 'Départ détecté, destination par repère, code promo, prix et montant dû, intention de paiement, attribution, suivi, paiement Wave après la course, reçu et notation.',
     erreurs: ['Aucun chauffeur', 'Course refusée par le chauffeur', 'Paiement Wave refusé', 'Paiement en espèces choisi à la commande', 'Montant encaissé différent', 'Code promo invalide', 'Alerte pendant le suivi', 'Perte de réseau'],
-    init: function () { return { dest: 'marche', paiement: 'wave', promo: null, origine: 'app', service: matinee(), courseId: 'C-DEMO-1024', apresPaye: 'recu' }; },
+    init: function () { return { dest: 'marche', paiement: 'wave', promo: null, origine: 'app', service: matinee(), courseId: 'C-DEMO-1024', apresPaye: 'recu', sigOffert: true }; },
     chemin: ['accueil', 'prix', 'recherche', 'c-offre', 'vers', 'suivi-surplace', 'suivi-encourse', 'arrivee', 'wave-attente', 'recu'],
     etapes: {
       'accueil': { app: 'tel', ecran: 'p_accueil', ref: 1, titre: 'Accueil : où allez-vous ?', heure: '10:24',
@@ -151,7 +151,8 @@
         variantes: [{ label: 'Le montant reçu est différent', go: 'encaisser', set: { ecart: true, motif: null }, erreur: true, aide: 'Choisissez un motif : « Confirmer » reste inactif tant qu\'aucun motif n\'est choisi.' }] },
       'paye': { app: 'chf', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Téléphone : course payée', heure: '10:42',
         note: 'La course passe à PAYEE, dans le mode confirmé (espèces encaissées par le chauffeur, ou Wave). Les espèces comptent dans le montant attendu de la remise de caisse. Sans réseau (choix C, 9 décembre 2026, issue #562) : la pastille dit « Payée · en file », mais l\'écran ne dit pas « Course payée » ; il dit « Encaissement en file, pas encore reçu par FIDJU » (espèces) ou « Déclaration en file, pas encore reçue par FIDJU » (Wave, QR), avec la consigne « Gardez le téléphone allumé. ».',
-        evt: { label: 'Voir le reçu du passager', go: 'recu' } },
+        evt: { label: 'Voir le reçu du passager', go: 'recu' },
+        variantes: [{ label: 'Signaler le passager', go: 'c-signaler', aide: 'Porte d\'entrée secondaire sous « Je suis disponible » (L1-SAF-02, issue #635).' }] },
       'recu': { app: 'tel', ecran: 'p_recu', ref: 3, statut: 'PAYEE', titre: 'Reçu et notation', heure: '10:42',
         note: 'Reçu (L1-PAY-04) : date au fuseau Africa/Dakar, prix annoncé, réduction, montant payé, mode, référence de transaction fictive. En espèces, le montant payé est celui que le chauffeur a confirmé ; s\'il diffère du montant dû, celui-ci est rappelé (proposition). Envoi par SMS, note de 1 à 5 et commentaire facultatif.' },
       'alerte-confirm': { app: 'tel', ecran: 'p_alerte_confirm', ref: 3, statut: statutSuivi, titre: 'Alerte : confirmation', heure: heureSuivi,
@@ -168,7 +169,7 @@
     id: 'p2', num: 2, titre: 'Commande par l\'opérateur', acteur: 'Opérateur d\'exploitation', appareils: ['bo', 'chf'],
     resume: 'Un client sans smartphone appelle : l\'opérateur saisit téléphone, départ et destination, voit le tarif unique, et la course suit le même cycle avec SMS au client.',
     erreurs: ['Aucun chauffeur : attribution manuelle', 'Course refusée par le chauffeur', 'Montant encaissé différent', 'Perte de réseau (tablette)'],
-    init: function () { return { origine: 'operateur', paiement: 'especes', service: matinee(), courseId: 'C-DEMO-1025', apresPaye: 'bo-course-payee', apresAttrib: 'vers' }; },
+    init: function () { return { origine: 'operateur', paiement: 'especes', service: matinee(), courseId: 'C-DEMO-1025', apresPaye: 'bo-course-payee', sigOffert: true, apresAttrib: 'vers' }; },
     chemin: ['bo-flotte', 'bo-creer', 'bo-course-recherche', 'c-offre', 'vers', 'paiement', 'encaisser', 'paye', 'bo-course-payee'],
     etapes: {
       'bo-flotte': { app: 'bo', ecran: 'bo_flotte', ref: 5, titre: 'Flotte en direct', heure: '10:24',
@@ -213,7 +214,8 @@
       'encaisser': { app: 'chf', ecran: 'c_encaisser', ref: 4, statut: 'TERMINEE', titre: 'Téléphone : confirmer l\'encaissement', heure: '10:42',
         note: 'Montant dû proposé ; un écart exige un motif. Le montant confirmé est celui du reçu envoyé par SMS au client.',
         hl: 'Sans réseau : l\'encaissement est mis en file et rejoué au retour du réseau, sans doublon.' },
-      'paye': { app: 'chf', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Téléphone : course payée', heure: '10:42', note: 'Course payée en espèces, ou en deux parts si une part a été payée par Wave (le reçu SMS d\'une course en deux parts reste à décrire : question 7 de l\'ADR 0081). Sans réseau (choix C, 9 décembre 2026, issue #562) : la pastille dit « Payée · en file », mais l\'écran ne dit pas « Course payée » ; il dit « Encaissement en file, pas encore reçu par FIDJU » (espèces) ou « Déclaration en file, pas encore reçue par FIDJU » (Wave, QR), avec la consigne « Gardez le téléphone allumé. ».' },
+      'paye': { app: 'chf', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Téléphone : course payée', heure: '10:42', note: 'Course payée en espèces, ou en deux parts si une part a été payée par Wave (le reçu SMS d\'une course en deux parts reste à décrire : question 7 de l\'ADR 0081). Sans réseau (choix C, 9 décembre 2026, issue #562) : la pastille dit « Payée · en file », mais l\'écran ne dit pas « Course payée » ; il dit « Encaissement en file, pas encore reçu par FIDJU » (espèces) ou « Déclaration en file, pas encore reçue par FIDJU » (Wave, QR), avec la consigne « Gardez le téléphone allumé. ».' ,
+        variantes: [{ label: 'Signaler le passager', go: 'c-signaler', aide: 'Porte d\'entrée secondaire sous « Je suis disponible » (L1-SAF-02, issue #635).' }] },
       'bo-course-payee': { app: 'bo', ecran: 'bo_course_payee', ref: 5, statut: 'PAYEE', titre: 'Course payée, reçu par SMS', heure: '10:42',
         note: 'Le reçu part par SMS au numéro saisi par l\'opérateur (L1-PAY-04) : numéro de reçu, date, montant payé et mode, sans départ ni arrivée. Le montant payé est celui que le chauffeur a confirmé à l\'encaissement. Contenu des SMS en attente de l\'arbitrage de l\'issue #31.' }
     }
@@ -499,9 +501,44 @@
     e['c-annuler-refus'] = { app: 'chf', ecran: 'c_annuler_refus', ref: 4, titre: 'Téléphone : annulation impossible (409)', heure: hSp,
       note: 'Refus 409 RIDE_NOT_CANCELLABLE : course déjà prise en charge, terminée ou annulée par un autre acteur. Rien n\'est annulé ; « Revenir à la course » rouvre la course, dont l\'app relit l\'état (le prototype revient à l\'étape d\'origine).' };
     e['c-annulee'] = { app: 'chf', ecran: 'c_annulee', ref: 4, statut: 'ANNULEE', titre: 'Téléphone : course annulée, disponible', heure: hSp,
-      note: 'Annulation enregistrée : la course est ANNULEE, le passager est informé, le chauffeur redevient disponible. L\'effet sur les compteurs du jour n\'est pas décidé (README).' };
+      note: 'Annulation enregistrée : la course est ANNULEE, le passager est informé, le chauffeur redevient disponible. L\'effet sur les compteurs du jour n\'est pas décidé (README).',
+      variantes: [{ label: 'Signaler le passager', go: 'c-signaler-an', aide: 'Porte d\'entrée secondaire dans le message de l\'annulation (L1-SAF-02, issue #635) : le contrat admet ANNULEE après attribution.' }] };
     return e;
   }
+  /* Signalement d'un passager par le chauffeur (L1-SAF-02, issue #635, proposition 58). Deux portes d'entrée : la course payée
+     (étapes « c-signaler… », retour à « paye ») et la course annulée après attribution (étapes « c-signaler-an… », retour à
+     « c-annulee »). L'envoi passe par « envoi en cours », dont la réponse se joue au bouton d'événement du panneau (enregistré) ou
+     aux variantes (409, 403, 404). Texte d'exemple fictif. */
+  function etapesSignalement(h) {
+    var EX = 'Le passager a insulté le chauffeur pendant la course.';
+    var NOTE = 'Champ libre de 1 à 2 000 caractères (reportRideIssue, ReportCreate.description) : « Envoyer le signalement » reste inactif tant que le champ est vide. Aucune identité du passager (ADR 0069, question 4 de l\'issue #635), aucune note de 1 à 5 (question 1). Pas de rouge : réservé à l\'alerte.';
+    var HL = 'Sans réseau (question 3 de l\'issue #635, à valider) : option prudente, comme l\'annulation. « Envoyer le signalement » est inactif et l\'écran le dit. Le signalement n\'est pas gardé sur le téléphone, n\'apparaît pas dans « Actions en attente d\'envoi » et n\'est jamais présenté comme envoyé. L\'autre option, la mise en file comme l\'encaissement (clé d\'idempotence déjà exigée par le contrat), n\'est pas dessinée.';
+    function jeu(an) {
+      var dep = an ? 'c-annulee' : 'paye', k = an ? 'c-signaler-an' : 'c-signaler', st = an ? 'ANNULEE' : 'PAYEE', o = {};
+      var base = { sigDepuis: dep, sigFait: false, sigRefus: null };
+      o[k] = { app: 'chf', ecran: 'c_signaler', ref: 4, statut: st, titre: 'Téléphone : signaler un passager' + (an ? ' (course annulée)' : ''), heure: h,
+        set: Object.assign({ sigTexte: '' }, base), note: NOTE, hl: HL,
+        variantes: [{ label: 'Texte saisi', go: k + '-saisi', aide: 'Le bouton devient actif.' }, { label: 'Sans réseau', net: false, go: k + '-saisi', erreur: true }] };
+      o[k + '-saisi'] = { app: 'chf', ecran: 'c_signaler', ref: 4, statut: st, titre: 'Téléphone : signalement saisi', heure: h,
+        set: Object.assign({ sigTexte: EX }, base), note: 'Texte d\'exemple fictif. « Envoyer le signalement » envoie la demande et passe à « envoi en cours ».', hl: HL,
+        variantes: [{ label: 'Sans réseau', net: false, go: k + '-saisi', erreur: true }] };
+      o[k + '-envoi'] = { app: 'chf', ecran: 'c_signaler_envoi', ref: 4, statut: st, titre: 'Téléphone : envoi du signalement en cours', heure: h,
+        set: function (d) { Object.assign(d, base); if (!(d.sigTexte || '').trim()) d.sigTexte = EX; },
+        note: 'Demande partie, réponse du cœur attendue : le champ est verrouillé, le bouton affiche « Envoi en cours… » et reste inactif, « Revenir à la course » aussi. Le bouton d\'événement du panneau joue la réponse « enregistré » ; les variantes jouent les refus du contrat.',
+        evt: { label: 'Le cœur répond : signalement enregistré', go: k + '-fait', set: { sigFait: true } },
+        variantes: [{ label: 'Refus 409 : statut non admis', go: k + '-409', set: { sigRefus: '409' }, erreur: true }, { label: 'Refus 403 : course d\'un autre chauffeur', go: k + '-403', set: { sigRefus: '403' }, erreur: true }, { label: 'Refus 404 : course introuvable', go: k + '-404', set: { sigRefus: '404' }, erreur: true }] };
+      o[k + '-fait'] = { app: 'chf', ecran: 'c_signaler_fait', ref: 4, statut: st, titre: 'Téléphone : signalement enregistré', heure: h,
+        set: function (d) { Object.assign(d, base, { sigFait: true }); }, note: 'Signalement enregistré (201) : retour à ' + (an ? '« Disponible »' : '« Course payée »') + ' avec le message « Signalement enregistré. FIDJU l\'a reçu. ». La porte d\'entrée disparaît : le contrat ne dit pas si une course admet un second signalement (question ouverte du README, proposition 58). Le traitement par le support relève du lot 2 : l\'écran ne promet aucune suite.' };
+      ['409', '403', '404'].forEach(function (q) {
+        o[k + '-' + q] = { app: 'chf', ecran: 'c_signaler_refus', ref: 4, titre: 'Téléphone : signalement refusé (' + q + ')', heure: h, set: function (d) { Object.assign(d, base, { sigRefus: q }); },
+          note: { '409': 'Refus 409 : la course n\'est pas dans un statut qui admet un signalement (le contrat n\'admet que TERMINEE, PAYEE, ANNULEE après attribution).', '403': 'Refus 403 : cette course n\'est pas celle de ce chauffeur.', '404': 'Refus 404 : la course n\'existe pas.' }[q] + ' Rien n\'est envoyé ; « Revenir à la course » rouvre l\'écran d\'origine, dont l\'app relit la course.' };
+      });
+      return o;
+    }
+    return Object.assign(jeu(false), jeu(true));
+  }
+  Object.assign(P[0].etapes, etapesSignalement('10:43'));
+  Object.assign(P[1].etapes, etapesSignalement('10:43'));
   Object.assign(P[0].etapes, etapesAnnulation('10:26', '10:29'));
   Object.assign(P[1].etapes, etapesAnnulation('10:27', '10:31'));
 

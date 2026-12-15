@@ -10,6 +10,7 @@ import '../hailed/hailed_screen.dart';
 import '../hailed/hailed_state.dart';
 import '../offer/offer_host.dart';
 import '../offer/widgets/offer_outcome_notice.dart';
+import '../payment/widgets/cash_queued_reminder_card.dart';
 import '../queue/queue_screen.dart';
 import '../tracking/position_problem_view.dart';
 import '../tracking/tracking_providers.dart';
@@ -666,6 +667,9 @@ Widget _available(
             padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
             child: loadFailure,
           ),
+        // Encaissement en espèces encore en file : rappel au-dessus de l'état, sans rien
+        // désactiver (L1-PAY-01, proposition 52).
+        const CashQueuedReminderCard(),
         Semantics(
           liveRegion: true,
           container: true,
