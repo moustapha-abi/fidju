@@ -285,6 +285,7 @@ Côté passager, les étapes Acceptée, Sur place et En course forment un indica
 
 - **Bascule de langue FR · WO** : abandonnée (ADR 0057, français seul). Aucune bascule n'est affichée dans les apps ; le composant n'est pas à développer. Le prototype ne la montre plus (retirée de l'app passager le 5 décembre 2026).
 - **Dialogue de confirmation** : voile noir à 55 %, carte blanche, icône dans un cercle, titre, conséquence en une phrase, action confirmée en couleur, « Annuler » en secondaire. Obligatoire avant une alerte. Sur le téléphone du chauffeur, la confirmation de l'alerte est un écran plein (section 4), pour la même raison : un seul geste, des boutons de 96 et 64 dp, rien à toucher par erreur derrière.
+- **Ligne de choix** (motif d'annulation du passager, proposition 59) : bouton pleine largeur de 56 dp au moins, rond à cocher de 24 dp (anneau gris `#5A5D55`, 6,71 : 1 sur blanc) puis libellé 600 de 16,5 px, coins de 16 px. La ligne choisie prend un contour noir de 2,5 px, un fond `#FFF8E1` et un point noir dans le rond : la sélection ne repose jamais sur la couleur seule. Verrouillée (envoi en cours, réponse non confirmée), la ligne choisie reste noire et les autres passent en gris `#5A5D55`. Prototype : `.motif`.
 - **Message éphémère** : pastille noire, texte blanc, 2,5 s, au-dessus de la barre de navigation.
 - **Pavé numérique** (tablette) : touches de 52 px minimum sur fond `#262626`, chiffres de 28 px, touche d'effacement.
 

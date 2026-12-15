@@ -248,6 +248,32 @@
       return d.sigDepuis === 'c-annulee' ? 'c-signaler-an-envoi' : 'c-signaler-envoi';
     },
     sigRetour: function (v, d) { d.sigTexte = ''; d.sigFait = false; },
+    /* Annulation par le passager (L1-RID-04, issue #652, proposition 59) : la porte d'entrée pose l'étape d'origine (recherche, attente de
+       l'opérateur, ACCEPTEE ou SUR_PLACE), efface les états d'une annulation précédente et ouvre la confirmation. Sans réseau ou sans
+       motif, rien ne part ; l'envoi passe par « annulation en cours », dont la réponse (annulée, refus, non confirmée) est jouée par le parcours. */
+    annulerOuvrir: function (v, d) {
+      d.paDepuis = v; d.paRefus = null;
+      /* Doute gardé : une annulation restée non confirmée n'est effacée que par une relecture réussie de la course. Rouvrir l'écran avant
+         cela montre de nouveau « Annulation non confirmée », avec la même raison et la même clé d'idempotence, jamais « votre course n'est pas annulée ». */
+      if (d.paIncertain || d.paDoute) { d.paIncertain = d.paIncertain || d.paDoute; return 'annuler-incertain'; }
+      d.paMotif = ''; d.paRenvoi = false; return 'annuler';
+    },
+    annulerConfirmer: function (v, d) {
+      if (!S.online || (!d.paMotif && !d.paIncertain)) return false;
+      /* Renvoi après une annulation non confirmée : un refus reçu ensuite ne peut pas dire que le premier envoi n'est pas parti */
+      var renvoi = !!d.paIncertain;
+      /* Le doute survit au renvoi : un refus reçu ensuite (401, 403, 404, 400, 409) ne le lève pas, seule une relecture réussie le fait */
+      if (renvoi) d.paDoute = d.paIncertain;
+      d.paIncertain = null;
+      return renvoi ? 'annuler-renvoi' : 'annuler-envoi';
+    },
+    /* « Retour au suivi » relit la course. Relecture réussie (réseau présent) : l'état de la course fait foi, le doute est levé. Sans réseau,
+       la relecture échoue : le doute est gardé (non confirmée, même raison, même clé). */
+    annulerRetour: function (v, d) {
+      d.paRefus = null;
+      if ((d.paIncertain || d.paDoute) && !S.online) return;
+      d.paMotif = ''; d.paIncertain = null; d.paDoute = null; d.paRenvoi = false;
+    },
     annRetour: function (v, d) { d.annSimule409 = false; d.annSimuleIncertain = null; d.annIncertain = null; d.annMotif = ''; },
     noop: function () { return false; }
   };
@@ -264,6 +290,18 @@
     if (cpt) cpt.textContent = t('d.ann.compte', { n: el.value.length });
     var rs = document.getElementById('ann-raison');
     if (rs && S.online) rs.innerHTML = ic(vide ? 'info' : 'valide', 22) + '<span>' + t(vide ? 'd.ann.vide' : 'd.ann.pret') + '</span>';
+  });
+
+  /* Choix du motif de l'annulation du passager : mise à jour du choix, du bouton et de la raison sans refaire le rendu (la zone garde son défilement) */
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest && ev.target.closest('[data-motif-choix]');
+    if (!el || el.disabled) return;
+    S.d.paMotif = el.getAttribute('data-motif-choix');
+    document.querySelectorAll('[data-motif-choix]').forEach(function (b) { var on = b === el; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+    var btn = document.querySelector('[data-ann-ok]');
+    if (btn) { btn.disabled = !S.online; btn.setAttribute('aria-disabled', String(!S.online)); }
+    var rs = document.getElementById('ann-raison'), pg = document.querySelector('.p-annuler');
+    if (rs && S.online) rs.innerHTML = ic('valide', 22) + '<span>' + t(pg && pg.getAttribute('data-attribuee') === 'true' ? 'p.ann.preteCourse' : 'p.ann.preteDemande') + '</span>';
   });
 
   /* Saisie du signalement : mise à jour du bouton et du compteur sans refaire le rendu (le champ garde le focus) */

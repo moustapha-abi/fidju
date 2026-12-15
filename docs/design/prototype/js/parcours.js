@@ -11,6 +11,8 @@
   };
 
   var P = [];
+  /* Le doute d'une annulation est propre à une course : une course annulée ou terminée l'efface, avec sa raison et le renvoi */
+  function razAnnulation(d) { d.paMotif = ''; d.paIncertain = null; d.paDoute = null; d.paRenvoi = false; }
 
   /* Courses fictives du service en cours : la source des compteurs de la tablette,
      du récapitulatif de fin de service et de la remise de caisse (ADR 0012). */
@@ -66,7 +68,7 @@
   P.push({
     id: 'p1', num: 1, titre: 'Commande par le passager', acteur: 'Passager', appareils: ['tel', 'chf'],
     resume: 'Départ détecté, destination par repère, code promo, prix et montant dû, intention de paiement, attribution, suivi, paiement Wave après la course, reçu et notation.',
-    erreurs: ['Aucun chauffeur', 'Course refusée par le chauffeur', 'Paiement Wave refusé', 'Paiement en espèces choisi à la commande', 'Montant encaissé différent', 'Code promo invalide', 'Alerte pendant le suivi', 'Perte de réseau'],
+    erreurs: ['Aucun chauffeur', 'Course refusée par le chauffeur', 'Paiement Wave refusé', 'Paiement en espèces choisi à la commande', 'Montant encaissé différent', 'Code promo invalide', 'Alerte pendant le suivi', 'Perte de réseau', 'Annulation par le passager', 'Annulation par le chauffeur ou l\'opérateur'],
     init: function () { return { dest: 'marche', paiement: 'wave', promo: null, origine: 'app', service: matinee(), courseId: 'C-DEMO-1024', apresPaye: 'recu', sigOffert: true }; },
     chemin: ['accueil', 'prix', 'recherche', 'c-offre', 'vers', 'suivi-surplace', 'suivi-encourse', 'arrivee', 'wave-attente', 'recu'],
     etapes: {
@@ -83,10 +85,13 @@
       'recherche': { app: 'tel', ecran: 'p_recherche', ref: 3, statut: 'RECHERCHE', titre: 'Recherche d\'un chauffeur', heure: '10:25',
         note: 'La course passe à DEMANDEE puis RECHERCHE. Elle est proposée au tricycle le plus proche en temps d\'arrivée.',
         evt: { label: 'Le tricycle 02 reçoit la proposition', go: 'c-offre' },
-        variantes: [{ label: 'Aucun chauffeur disponible', go: 'aucun', erreur: true }] },
+        variantes: [{ label: 'Aucun chauffeur disponible', go: 'aucun', erreur: true },
+          { label: 'Annuler la demande', go: 'annuler', act: 'annulerOuvrir', v: 'recherche', erreur: true, aide: 'Confirmation, motif à choisir, puis envoi (L1-RID-04, proposition 59).' }] },
       'aucun': { app: 'tel', ecran: 'p_aucun', ref: 3, statut: 'DISPATCH_OPERATEUR', titre: 'Aucun chauffeur : relais opérateur', heure: '10:26',
         note: 'Faute de candidat, la course bascule chez l\'opérateur, qui l\'attribue à la main ou rappelle le client (L1-DSP-02). Le côté back-office se joue dans le parcours 2.',
-        evt: { label: 'L\'opérateur attribue le tricycle 02', go: 'vers' } },
+        evt: { label: 'L\'opérateur attribue le tricycle 02', go: 'vers' },
+        variantes: [{ label: 'Annuler la demande', go: 'annuler', act: 'annulerOuvrir', v: 'aucun', erreur: true, aide: 'Même confirmation que depuis la recherche (proposition 59).' },
+          { label: 'L\'opérateur annule la demande', go: 'annulee-operateur', erreur: true, aide: 'Ce que voit le passager quand l\'opérateur annule (proposition 59).' }] },
       'c-offre': { app: 'chf', ecran: 'c_offre', ref: 4, statut: 'RECHERCHE', titre: 'Le chauffeur reçoit la course', heure: '10:25',
         note: 'Téléphone du tricycle 02 : prise en charge, arrivée, montant dû, mode de paiement, barre de temps restant (le délai de réponse est un paramètre d\'administration, L1-DSP-01). « Accepter » fait passer la course à ACCEPTEE ; « Refuser » la propose à un autre tricycle.',
         hl: 'Sans réseau : la réponse ne peut pas partir, « Accepter » et « Refuser » sont inactifs et l\'écran le dit ; sans réponse, la course passe à un autre tricycle.',
@@ -116,18 +121,26 @@
         note: 'Bandeau noir avec le temps d\'arrivée, étapes Acceptée, Sur place, En course, chauffeur (prénom, initiale, tricycle, note moyenne sur 12 mois « 4,8 ★ », ou « Nouveau chauffeur » sous 5 notes, ADR 0033), boutons Appeler, Partager (lien SMS) et Alerte. Annulation possible jusqu\'à la prise en charge. Le bouton Alerte ouvre la confirmation du parcours 6.',
         hl: 'Sans réseau : la dernière position reste affichée en grisé avec son âge ; le partage est mis en file.',
         evt: { label: 'Le chauffeur arrive au point de départ', go: 'suivi-surplace' },
-        variantes: [{ label: 'Perte de réseau pendant le suivi', net: false, go: 'vers', erreur: true },
+        variantes: [{ label: 'Annuler la course', go: 'annuler', act: 'annulerOuvrir', v: 'vers', erreur: true, aide: 'Lien « Annuler » du suivi : confirmation, motif, envoi (proposition 59).' },
+          { label: 'Perte de réseau pendant le suivi', net: false, go: 'vers', erreur: true },
           { label: 'Chauffeur avec moins de 5 notes', go: 'vers', set: { nouveauChauffeur: true }, aide: 'La note n\'est pas affichée : « Nouveau chauffeur » (ADR 0033).' },
           { label: 'Chauffeur avec 5 notes ou plus', go: 'vers', set: { nouveauChauffeur: false }, aide: 'Note moyenne sur 12 mois glissants : « 4,8 ★ ».' }] },
       'suivi-surplace': { app: 'tel', ecran: 'p_suivi_surplace', ref: 3, statut: 'SUR_PLACE', titre: 'Suivi : chauffeur sur place', heure: '10:29',
         note: 'Le chauffeur a signalé son arrivée. Le passager reçoit une notification (SMS de secours si l\'app n\'est pas joignable).',
-        evt: { label: 'Le passager monte, la course démarre', go: 'suivi-encourse' } },
+        evt: { label: 'Le passager monte, la course démarre', go: 'suivi-encourse' },
+        variantes: [{ label: 'Annuler la course', go: 'annuler', act: 'annulerOuvrir', v: 'suivi-surplace', erreur: true, aide: 'Offerte aussi avec le chauffeur sur place (proposition 59).' }] },
       'suivi-encourse': { app: 'tel', ecran: 'p_suivi_encourse', ref: 3, statut: 'EN_COURSE', titre: 'Suivi : en course', heure: '10:31',
-        note: 'Trajet vers la destination. L\'annulation n\'est plus proposée après la prise en charge.',
+        note: 'Trajet vers la destination. L\'annulation n\'est plus proposée après la prise en charge : le lien « Annuler » a disparu (proposition 59).',
         evt: { label: 'Arrivée : le chauffeur termine la course', go: 'arrivee' } },
-      'annulee': { app: 'tel', ecran: 'p_annulee', statut: 'ANNULEE', titre: 'Course annulée', heure: '10:26',
-        note: 'Annulation avant la prise en charge : aucun remboursement, rien n\'ayant été débité (ADR 0009).' },
-      'arrivee': { app: 'tel', ecran: 'p_arrivee', ref: 3, statut: 'TERMINEE', titre: 'Arrivée : montant dû', heure: '10:41',
+      'annulee': { app: 'tel', ecran: 'p_annulee', statut: 'ANNULEE', titre: 'Course annulée', heure: '10:26', set: function (d) { d.paPar = 'passager'; razAnnulation(d); },
+        note: 'Annulation avant la prise en charge : aucun remboursement, rien n\'ayant été débité (ADR 0009). Textes de l\'app, repris mot pour mot.',
+        variantes: [{ label: 'Annulée par le chauffeur', go: 'annulee-chauffeur', aide: 'Ce que voit le passager quand le chauffeur annule (proposition 59).' },
+          { label: 'Annulée par l\'opérateur', go: 'annulee-operateur', aide: 'Ce que voit le passager quand l\'opérateur annule (proposition 59).' }] },
+      'annulee-chauffeur': { app: 'tel', ecran: 'p_annulee', statut: 'ANNULEE', titre: 'Course annulée par le chauffeur', heure: '10:27', set: function (d) { d.paPar = 'chauffeur'; razAnnulation(d); },
+        note: 'Le passager est informé par notification (cancelRide) et l\'écran de suivi passe à ANNULEE : le rôle de l\'auteur est rendu (cancellation.cancelledBy.role). Une seule phrase nouvelle, « Votre chauffeur a annulé la course. » ; ni le motif saisi par le chauffeur, ni aucune donnée du chauffeur ne sont ajoutés (choix ouvert, proposition 59). Aucun remboursement : rien n\'a été débité.' },
+      'annulee-operateur': { app: 'tel', ecran: 'p_annulee', statut: 'ANNULEE', titre: 'Course annulée par l\'opérateur', heure: '10:27', set: function (d) { d.paPar = 'operateur'; razAnnulation(d); },
+        note: 'Même écran quand l\'opérateur annule la demande (par exemple depuis « Demandes sans chauffeur ») : « Un opérateur FIDJU a annulé la course. ». Le motif saisi par l\'opérateur n\'est pas montré (choix ouvert, proposition 59).' },
+      'arrivee': { app: 'tel', ecran: 'p_arrivee', ref: 3, statut: 'TERMINEE', titre: 'Arrivée : montant dû', heure: '10:41', set: razAnnulation,
         note: 'La course passe à TERMINEE : le passager voit le montant dû et valide le paiement Wave. Il peut aussi payer en espèces au chauffeur. Si « Espèces » a été choisi à la commande, l\'app attend la confirmation du chauffeur : la suite se joue sur le téléphone du chauffeur.',
         hl: 'Sans réseau : le paiement Wave est impossible, l\'app invite à payer en espèces au chauffeur.',
         evt: { label: 'Voir le téléphone du chauffeur', go: 'paiement', si: function (d) { return d.paiement === 'especes'; } } },
@@ -502,7 +515,7 @@
       note: 'Refus 409 RIDE_NOT_CANCELLABLE : course déjà prise en charge, terminée ou annulée par un autre acteur. Rien n\'est annulé ; « Revenir à la course » rouvre la course, dont l\'app relit l\'état (le prototype revient à l\'étape d\'origine).' };
     e['c-annulee'] = { app: 'chf', ecran: 'c_annulee', ref: 4, statut: 'ANNULEE', titre: 'Téléphone : course annulée, disponible', heure: hSp,
       note: 'Annulation enregistrée : la course est ANNULEE, le passager est informé, le chauffeur redevient disponible. L\'effet sur les compteurs du jour n\'est pas décidé (README).',
-      variantes: [{ label: 'Signaler le passager', go: 'c-signaler-an', aide: 'Porte d\'entrée secondaire dans le message de l\'annulation (L1-SAF-02, issue #635) : le contrat admet ANNULEE après attribution.' }] };
+      variantes: [{ label: 'Voir l\'écran du passager', go: 'annulee-chauffeur', aide: 'Ce que voit le passager quand le chauffeur annule (proposition 59).' },{ label: 'Signaler le passager', go: 'c-signaler-an', aide: 'Porte d\'entrée secondaire dans le message de l\'annulation (L1-SAF-02, issue #635) : le contrat admet ANNULEE après attribution.' }] };
     return e;
   }
   /* Signalement d'un passager par le chauffeur (L1-SAF-02, issue #635, proposition 58). Deux portes d'entrée : la course payée
@@ -541,6 +554,73 @@
   Object.assign(P[1].etapes, etapesSignalement('10:43'));
   Object.assign(P[0].etapes, etapesAnnulation('10:26', '10:29'));
   Object.assign(P[1].etapes, etapesAnnulation('10:27', '10:31'));
+
+  /* Annulation par le passager (L1-RID-04, issue #652, proposition 59), parcours 1 : confirmation ouverte depuis la recherche, l'attente de
+     l'opérateur, ACCEPTEE et SUR_PLACE (jamais EN_COURSE). Étapes hors chemin principal, jouées depuis les écrans d'origine. La réponse du
+     cœur est jouée depuis « Annulation en cours » : annulée (bouton d'événement), refus du contrat ou réponse qui n'arrive pas (variantes). */
+  function etapesAnnulationPassager() {
+    var DEP = { recherche: ['RECHERCHE', '10:25'], aucun: ['DISPATCH_OPERATEUR', '10:26'], vers: ['ACCEPTEE', '10:26'], 'suivi-surplace': ['SUR_PLACE', '10:30'] };
+    function dep(d) { return DEP[d.paDepuis] ? d.paDepuis : 'vers'; }
+    function statut(d) { return DEP[dep(d)][0]; }
+    function heure(d) { return DEP[dep(d)][1]; }
+    var HL = 'Sans réseau : « Confirmer l\'annulation » est inactif et l\'écran dit que la course n\'est pas annulée. L\'annulation n\'est pas gardée sur le téléphone et n\'entre dans aucune file (option prudente, comme l\'alerte ; choix ouvert, proposition 59). Le bandeau du haut dit seulement « Pas de réseau » : la phrase « Vos actions seront envoyées au retour du réseau » serait fausse ici.';
+    var HL_INC = 'Hors réseau : le bouton est inactif et le texte dit que l\'annulation n\'est pas confirmée, jamais qu\'elle n\'est pas partie : la demande a peut-être été reçue. Réseau de retour : « Réessayer l\'envoi » redevient actif.';
+    var o = {};
+    o['annuler'] = { app: 'tel', ecran: 'p_annuler', ref: 3, statut: statut, titre: 'Annuler : confirmation et motif', heure: heure,
+      set: function (d) { if (!DEP[d.paDepuis]) d.paDepuis = 'vers'; },
+      note: 'Ouverte depuis la recherche, l\'attente de l\'opérateur, ACCEPTEE ou SUR_PLACE ; jamais en EN_COURSE. Le motif est obligatoire au contrat (RideCancellation.reason) : liste courte à toucher, sans saisie ; le libellé touché est envoyé comme motif. Libellés à valider. « Confirmer l\'annulation » reste inactif tant qu\'aucune raison n\'est choisie ; « Retour au suivi » n\'annule rien. Aucune donnée du chauffeur n\'est ajoutée à l\'écran, aucun frais ni délai (ADR 0009).',
+      hl: HL,
+      variantes: [{ label: 'Raison choisie', go: 'annuler-choisi', aide: 'Le bouton devient actif ; « Confirmer l\'annulation » envoie la demande.' },
+        { label: 'Sans réseau', net: false, go: 'annuler-choisi', erreur: true }] };
+    o['annuler-choisi'] = { app: 'tel', ecran: 'p_annuler', ref: 3, statut: statut, titre: 'Annuler : raison choisie', heure: heure,
+      set: function (d) { if (!DEP[d.paDepuis]) d.paDepuis = 'vers'; if (!d.paMotif) d.paMotif = 'avis'; d.paIncertain = null; d.paDoute = null; },
+      note: 'Raison d\'exemple choisie (« J\'ai changé d\'avis »). Le texte du bas annonce la suite : « Votre chauffeur sera prévenu. » (course attribuée) ou « Votre demande de course sera arrêtée. » (recherche, attente de l\'opérateur). « Confirmer l\'annulation » envoie la demande et passe à « Annulation en cours ».',
+      hl: HL, variantes: [{ label: 'Sans réseau', net: false, go: 'annuler-choisi', erreur: true }] };
+    o['annuler-envoi'] = { app: 'tel', ecran: 'p_annuler_envoi', ref: 3, statut: statut, titre: 'Annuler : annulation en cours', heure: heure,
+      set: function (d) { if (!DEP[d.paDepuis]) d.paDepuis = 'vers'; if (!d.paMotif) d.paMotif = 'avis'; d.paIncertain = null; d.paDoute = null; d.paRenvoi = false; },
+      note: 'Demande partie (même clé d\'idempotence en cas de renvoi), réponse du cœur attendue : la liste est verrouillée, le bouton est inactif, « Retour au suivi » aussi : le passager ne quitte pas l\'écran sans savoir. Le bouton d\'événement joue la réponse « course annulée » ; les variantes jouent les refus du contrat et les réponses qui n\'arrivent pas.',
+      evt: { label: 'Le cœur répond : course annulée', go: 'annulee', set: { paPar: 'passager' } },
+      variantes: [{ label: 'Refus 409 : déjà prise en charge', go: 'annuler-refus-409', erreur: true, aide: 'RIDE_NOT_CANCELLABLE : course déjà en cours, terminée ou annulée par un autre acteur.' },
+        { label: 'Refus 401 : session terminée', go: 'annuler-refus-401', erreur: true },
+        { label: 'Refus 403 : compte sans droit d\'annulation', go: 'annuler-refus-403', erreur: true },
+        { label: 'Refus 404 : course introuvable ou d\'un autre compte', go: 'annuler-refus-404', erreur: true, aide: 'Le cœur répond 404, jamais 403, pour la course d\'un autre compte (RideRules.cancellationRole).' },
+        { label: 'Refus 400 : demande refusée', go: 'annuler-refus-400', erreur: true },
+        { label: 'Réponse perdue : réseau coupé pendant l\'envoi', net: false, go: 'annuler-incertain', set: { paIncertain: 'reseau' }, erreur: true, aide: 'Non confirmée : on ne sait pas si l\'annulation est partie.' },
+        { label: 'Réponse perdue : serveur occupé', go: 'annuler-incertain', set: { paIncertain: 'occupe' }, erreur: true },
+        { label: 'Renvoi : déjà en cours de traitement', go: 'annuler-incertain', set: { paIncertain: 'cours' }, erreur: true }] };
+    o['annuler-incertain'] = { app: 'tel', ecran: 'p_annuler', ref: 3, statut: statut, titre: 'Annuler : annulation non confirmée', heure: heure,
+      set: function (d) { if (!DEP[d.paDepuis]) d.paDepuis = 'vers'; if (!d.paMotif) d.paMotif = 'avis'; if (!d.paIncertain) d.paIncertain = 'occupe'; },
+      note: 'La demande est partie mais sa réponse n\'est pas arrivée. L\'écran ne dit ni « annulée » ni « pas annulée » : l\'annulation n\'est pas confirmée. La raison reste choisie, verrouillée (un renvoi porte le même motif). « Réessayer l\'envoi » renvoie sous la même clé d\'idempotence : un seul effet, même si la première demande était arrivée. « Retour au suivi » relit la course, qui dira si elle est annulée. Textes de l\'alerte du passager, adaptés. Consigne pour `mobile` : le doute n\'est levé que par une relecture réussie de la course. « Retour au suivi » sans réseau (relecture échouée), puis « Annuler » : l\'écran revient en « Annulation non confirmée », même raison, même clé d\'idempotence, jamais « votre course n\'est pas annulée ». Joué : réseau coupé, « Retour au suivi », « Annuler ».',
+      hl: HL_INC,
+      variantes: [{ label: 'Réseau coupé', net: false, go: 'annuler-incertain', set: { paIncertain: 'reseau' }, erreur: true },
+        { label: 'Réseau de retour', net: true, go: 'annuler-incertain', set: { paIncertain: 'reseau' }, aide: 'Le bouton redevient actif.' },
+        { label: 'Serveur occupé', go: 'annuler-incertain', set: { paIncertain: 'occupe' }, erreur: true },
+        { label: 'Renvoi : déjà en cours de traitement', go: 'annuler-incertain', set: { paIncertain: 'cours' }, erreur: true }] };
+    ['409', '401', '403', '404', '400'].forEach(function (q) {
+      o['annuler-refus-' + q] = { app: 'tel', ecran: 'p_annuler_refus', ref: 3, statut: statut, titre: 'Annuler : refus ' + q, heure: heure, set: { paRefus: q, paRenvoi: false },
+        note: { '409': 'Refus 409 RIDE_NOT_CANCELLABLE : la course est déjà prise en charge, terminée ou annulée par un autre acteur. « Votre demande n\'a rien annulé. » ; « Retour au suivi » relit la course (le prototype rouvre le suivi « en course », cas d\'une prise en charge entre-temps ; si un autre acteur avait annulé, le suivi montrerait « Course annulée »).',
+          '401': 'Refus 401 : session terminée. La demande est partie et a été refusée : « Votre demande n\'a rien annulé. ». L\'app demande de se reconnecter (parcours de connexion, hors maquette).',
+          '403': 'Refus 403 : rôle sans droit d\'annulation (x-roles). La demande est partie et a été refusée : « Votre demande n\'a rien annulé. ».',
+          '404': 'Refus 404 : la course n\'existe pas, ou n\'est pas celle de ce compte (le cœur répond 404 dans les deux cas, RideRules.cancellationRole). La demande est partie et a été refusée : « Votre demande n\'a rien annulé. ».',
+          '400': 'Refus 400 : demande refusée par le cœur (ne devrait pas arriver avec une liste de motifs). La demande est partie et a été refusée : « Votre demande n\'a rien annulé. ».' }[q] };
+    });
+    /* Renvoi après une annulation non confirmée : le premier envoi a pu aboutir. Un refus reçu au renvoi ne dit donc jamais « l'annulation n'a pas été
+       envoyée » ni « rien n'a été annulé » ; il dit que le premier envoi a peut-être été enregistré, et « Retour au suivi » relit la course. */
+    var rv = Object.assign({}, o['annuler-envoi']);
+    rv.titre = 'Annuler : renvoi en cours';
+    rv.set = function (d) { if (!DEP[d.paDepuis]) d.paDepuis = 'vers'; if (!d.paMotif) d.paMotif = 'avis'; d.paIncertain = null; d.paRenvoi = true; };
+    rv.note = 'Renvoi de « Réessayer l\'envoi », sous la même clé d\'idempotence, après une annulation non confirmée. Même écran que l\'envoi. Les refus joués ici (variantes) se lisent autrement qu\'au premier envoi : le premier envoi a peut-être abouti (proposition 59).';
+    rv.variantes = o['annuler-envoi'].variantes.map(function (v) { return v.go.indexOf('annuler-refus-') === 0 ? Object.assign({}, v, { go: v.go.replace('annuler-refus-', 'annuler-renvoi-refus-') }) : v; });
+    o['annuler-renvoi'] = rv;
+    ['409', '401', '403', '404', '400'].forEach(function (q) {
+      o['annuler-renvoi-refus-' + q] = Object.assign({}, o['annuler-refus-' + q], { titre: 'Annuler : refus ' + q + ' au renvoi', set: { paRefus: q, paRenvoi: true },
+        note: 'Refus ' + q + ' reçu au renvoi, après un premier envoi non confirmé : le premier envoi a peut-être été enregistré (course annulée ou non). ' + (q === '409' ? 'Le 409 ne dit donc pas « Rien n\'a été annulé par votre demande » : « Votre premier envoi a peut-être été enregistré. Le suivi affiche l\'état à jour de votre course. »' : 'L\'écran ne dit pas « l\'annulation n\'a pas été envoyée » : titre « Annulation non confirmée », texte « Votre premier envoi a peut-être été enregistré… ».') + ' « Retour au suivi » relit la course.' });
+    });
+    return o;
+  }
+  Object.assign(P[0].etapes, etapesAnnulationPassager());
+  /* Parcours 2 : course saisie par l'opérateur, sans app passager : pas d'écran « vu par le passager » */
+  P[1].etapes['c-annulee'].variantes = P[1].etapes['c-annulee'].variantes.filter(function (v) { return v.go !== 'annulee-chauffeur'; });
 
   window.PARCOURS = P;
   window.PARCOURS_REF = REF;

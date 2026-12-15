@@ -22,11 +22,13 @@
   }
   E.destNom = destNom;
 
+  /* Logo du client (docs/design/logo/vectoriel), jamais le nom en texte (CLAUDE.md, ressources du client) */
+  var LOGO_P = '<span class="marque marque-logo"><img src="../logo/vectoriel/logo-fidju-sans-slogan.svg" alt="FIDJU" height="32"></span>';
   function entete(c, opts) {
     opts = opts || {};
     return '<div class="p-entete">' +
       (opts.retour ? '<button type="button" class="pastille" data-go="' + opts.retour + '">' + ic('retour', 22) + '<span>' + c.t('commun.retour') + '</span></button>'
-        : '<span class="marque" aria-label="FIDJU">FIDJU</span>') +
+        : LOGO_P) +
       '<span class="p-entete-d">' +
       (opts.retour ? '' : '<button type="button" class="avatar-btn" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '" aria-label="' + c.t('p.nav.compte') + '">AD</button>') +
       '</span></div>';
@@ -131,7 +133,7 @@
       '<section class="volet volet-court">' +
       '<div class="attente-ligne">' + ui.spinner(44) + '<div><h1 class="titre-volet">' + c.t('p.rech.titre') + '</h1><p>' + c.t('p.rech.texte') + '</p></div></div>' +
       '<div class="recap-mini">' + ic('drapeau', 20) + '<span>' + destNom(c, d) + '</span><b>' + ui.fcfa(ui.du(d)) + ' · ' + modeLib(c, d) + '</b></div>' +
-      '<button type="button" class="btn btn-s" data-go="annulee">' + c.t('p.rech.annuler') + '</button>' +
+      '<button type="button" class="btn btn-s" data-act="annulerOuvrir" data-v="recherche">' + c.t('p.rech.annuler') + '</button>' +
       '</section>';
   };
 
@@ -145,16 +147,76 @@
       '<p class="texte">' + c.t('p.aucun.texte') + '</p>' +
       '<div class="recap-mini">' + ic('drapeau', 20) + '<span>' + destNom(c, d) + '</span><b>' + ui.fcfa(ui.du(d)) + ' · ' + modeLib(c, d) + '</b></div>' +
       '<div class="rangee-btn"><button type="button" class="btn btn-s" data-toast="' + ui.esc(c.t('p.aucun.appel')) + '">' + ic('telephone', 22) + c.t('p.aucun.appeler') + '</button>' +
-      '<button type="button" class="btn btn-s" data-go="annulee">' + c.t('commun.annuler') + '</button></div>' +
+      '<button type="button" class="btn btn-s" data-act="annulerOuvrir" data-v="aucun">' + c.t('p.rech.annuler') + '</button></div>' +
       '</section>';
   };
 
-  /* ANNULEE */
+  /* ANNULEE : par le passager (texte de l'app), par le chauffeur ou par l'opérateur (d.paPar). Le motif saisi par le chauffeur ou
+     l'opérateur n'est pas montré au passager (proposition 59, choix ouvert) ; aucune donnée du chauffeur n'est ajoutée. */
   E.p_annulee = function (c, d) {
+    var par = { chauffeur: 'p.annul.parChauffeur', operateur: 'p.annul.parOperateur' }[d.paPar];
     return ui.barreTel(c) + '<div class="p-plein centre">' +
       '<div class="icone-ronde gris">' + ic('fermer', 30) + '</div>' +
-      '<h1 class="titre-page">' + c.t('p.annul.titre') + '</h1><p class="texte">' + c.t('p.annul.texte') + '</p>' +
+      '<h1 class="titre-page">' + c.t('p.annul.titre') + '</h1>' + (par ? '<p class="texte">' + c.t(par) + '</p>' : '') + '<p class="texte">' + c.t('p.annul.texte') + '</p>' +
       '<button type="button" class="btn btn-p" data-go="accueil">' + c.t('p.retourAccueil') + '</button></div>';
+  };
+
+  /* Annulation par le passager (L1-RID-04, issue #652, proposition 59). Page de confirmation ouverte depuis la recherche, l'attente de
+     l'opérateur, ACCEPTEE et SUR_PLACE (jamais EN_COURSE). Motif obligatoire au contrat (RideCancellation.reason, 1 à 500 caractères) :
+     liste courte à toucher, sans saisie ; le libellé touché remplit `reason`. Zone qui défile (titre, rappel, question, choix) avec l'indice
+     de défilement de l'app ; raison et boutons fixés en bas. États : choix vide, choix fait, envoi en cours, sans réseau,
+     non confirmée (réseau, serveur occupé, déjà en cours de traitement). Rien n'est gardé sans réseau (option prudente, comme l'alerte). */
+  var MOTIFS = [['avis', 'p.ann.m.avis'], ['attente', 'p.ann.m.attente'], ['trajet', 'p.ann.m.trajet'], ['autre', 'p.ann.m.autre'], ['autreRaison', 'p.ann.m.autreRaison']];
+  var ANN_DEPUIS = { recherche: 1, aucun: 1, vers: 1, 'suivi-surplace': 1 };
+  function annDepuis(d) { return ANN_DEPUIS[d.paDepuis] ? d.paDepuis : 'vers'; }
+  E.annDepuis = annDepuis;
+  function ecranAnnuler(c, d, envoi) {
+    var depuis = annDepuis(d);
+    var attribuee = depuis === 'vers' || depuis === 'suivi-surplace';
+    var inc = d.paIncertain || null;
+    var motif = d.paMotif || '';
+    var verrou = envoi || !!inc;
+    var inactif = !c.online || (!motif && !inc) || envoi;
+    var raison;
+    if (envoi) raison = { sp: true, t: 'p.ann.envoi' };
+    else if (!c.online) raison = { ic: 'horsreseau', t: inc ? 'p.ann.incertainHl' : 'p.ann.hl' };
+    else if (inc) raison = { ic: 'erreur', t: { reseau: 'p.ann.incertainReseau', occupe: 'p.ann.incertainOccupe', cours: 'p.ann.incertainCours' }[inc] };
+    else raison = motif ? { ic: 'valide', t: attribuee ? 'p.ann.preteCourse' : 'p.ann.preteDemande' } : { ic: 'info', t: 'p.ann.vide' };
+    var titre = inc ? 'p.ann.titreIncertain' : (attribuee ? 'p.ann.titreCourse' : 'p.ann.titreDemande');
+    var liste = '<div class="motifs" role="radiogroup" aria-labelledby="ann-q">' + MOTIFS.map(function (m) {
+      var on = motif === m[0];
+      return '<button type="button" role="radio" aria-checked="' + on + '" class="motif' + (on ? ' on' : '') + '" data-motif-choix="' + m[0] + '"' + (verrou ? ' disabled' : '') + '>' +
+        '<span class="radio" aria-hidden="true"></span><span>' + c.t(m[1]) + '</span></button>';
+    }).join('') + '</div>';
+    var defile = '<h1 class="titre-page" id="ann-titre">' + c.t(titre) + '</h1>' +
+      '<div class="recap-mini">' + ic('drapeau', 20) + '<span>' + destNom(c, d) + '</span><b>' + ui.fcfa(ui.du(d)) + ' · ' + modeLib(c, d) + '</b></div>' +
+      '<h2 class="sous-titre" id="ann-q">' + c.t('p.ann.question') + '</h2>' + liste;
+    var etat = '<p class="msg msg-info grand" id="ann-raison" role="status">' + (raison.sp ? '<span class="disque-noir">' + ui.spinner(20, true) + '</span>' : ic(raison.ic, 22)) + '<span>' + c.t(raison.t) + '</span></p>';
+    var btn = '<button type="button" class="btn btn-p" data-ann-ok data-act="annulerConfirmer"' + (inactif ? ' disabled aria-disabled="true"' : '') + '>' + c.t(inc ? 'p.ann.reessayer' : 'p.ann.confirmer') + '</button>' +
+      '<button type="button" class="btn btn-s" data-act="annulerRetour" data-go="' + depuis + '"' + (envoi ? ' disabled aria-disabled="true"' : '') + '>' + c.t('p.ann.retour') + '</button>';
+    return ui.barreTel(c) + '<div class="p-plein p-annuler" data-attribuee="' + attribuee + '">' +
+      ui.horsLigne(c, 'commun.sansReseau') +
+      '<div class="ann-defwrap"><div class="ann-defile" data-defile>' + defile + '</div><div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div>' +
+      '<div class="ann-fixe">' + etat + btn + '</div></div>';
+  }
+  E.p_annuler = function (c, d) { return ecranAnnuler(c, d, false); };
+  E.p_annuler_envoi = function (c, d) { return ecranAnnuler(c, d, true); };
+
+  /* Refus de l'annulation : 409 RIDE_NOT_CANCELLABLE (déjà prise en charge, terminée ou annulée par un autre acteur) et autres refus du
+     contrat (401, 403, 404, 400). Gabarit « formulaire » : pastille, titre, texte ; « Retour au suivi » relit la course (jamais en rouge). */
+  E.p_annuler_refus = function (c, d) {
+    var q = d.paRefus || '409';
+    var est409 = q === '409';
+    /* Refus reçu au renvoi, après un premier envoi non confirmé : le premier envoi a pu aboutir, l'écran ne dit jamais « n'a pas été envoyée » ni « rien n'a été annulé » */
+    var renvoi = !!d.paRenvoi;
+    var texte = est409 ? c.t('p.ann.refusTexte') : c.t('p.ann.r' + q + (renvoi ? 'Renvoi' : ''));
+    return ui.barreTel(c) + '<div class="p-plein centre p-annuler-refus">' +
+      ui.horsLigne(c, 'commun.sansReseau') +
+      '<div class="icone-ronde jaune">' + ic(est409 ? 'info' : 'erreur', 30) + '</div>' +
+      '<h1 class="titre-page">' + c.t(est409 ? 'p.ann.refusTitre' : (renvoi ? 'p.ann.titreIncertain' : 'p.ann.nonEnvoyee')) + '</h1>' +
+      '<p class="texte">' + texte + '</p>' +
+      (est409 ? '<p class="texte">' + c.t(renvoi ? 'p.ann.refusSuiteRenvoi' : 'p.ann.refusSuite') + '</p>' : '') +
+      '<button type="button" class="btn btn-p" data-act="annulerRetour" data-go="' + (est409 ? 'suivi-encourse' : annDepuis(d)) + '">' + c.t('p.ann.retour') + '</button></div>';
   };
 
   /* Écran 3 — Suivi du chauffeur (ACCEPTEE, SUR_PLACE, EN_COURSE) */
@@ -194,7 +256,7 @@
       '<button type="button" class="act rouge" data-act="alerteDepuis" data-v="' + ETAPE_SUIVI[etape] + '" data-go="alerte-confirm">' + ic('alerte', 24) + '<span>' + c.t('p.suivi.alerte') + '</span></button>' +
       '</div>' +
       '<div class="pied-suivi"><span>' + ic(d.paiement === 'especes' ? 'especes' : 'mobile', 20) + '<span><b>' + ui.fcfa(ui.du(d)) + '</b> · ' + modeLib(c, d) + ' · ' + c.t('p.suivi.apres') + '</span></span>' +
-      (etape !== 'encourse' ? '<button type="button" class="lien" data-go="annulee">' + c.t('commun.annuler') + '</button>' : '') + '</div>' +
+      (etape !== 'encourse' ? '<button type="button" class="lien" data-act="annulerOuvrir" data-v="' + ETAPE_SUIVI[etape] + '">' + c.t('commun.annuler') + '</button>' : '') + '</div>' +
       '</section>';
   };
   /* Étape du parcours qui affiche chaque état du suivi : l'alerte y ramène après annulation ou envoi */
@@ -298,7 +360,7 @@
     lignes.push([c.t('p.recu.mode'), mode]);
     lignes.push([c.t('p.recu.ref'), ref]);
     return ui.barreTel(c) + '<div class="p-plein recu-page">' +
-      '<div class="p-entete statique"><span class="marque">FIDJU</span></div>' +
+      '<div class="p-entete statique">' + LOGO_P + '</div>' +
       ui.horsLigne(c, 'p.hl.recu') +
       '<div class="succes-bandeau">' + ic('valide', 26) + '<div><b>' + c.t('p.recu.titre') + '</b><span>' + c.t('p.recu.sous') + '</span></div></div>' +
       '<div class="recu"><div class="recu-tete"><span>' + c.t('p.recu.recu') + ' · C-DEMO-1024</span><b>' + ui.fcfa(paye) + '</b></div>' +
