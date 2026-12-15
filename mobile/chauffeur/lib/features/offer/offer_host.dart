@@ -42,8 +42,8 @@ const Duration offerNoticeDuration = Duration(seconds: 8);
 ///   `/topic/rides/{rideId}/status` de CETTE course, et d'elle seule : le changement de course
 ///   ferme l'ancien abonnement et ouvre le nouveau ; le retour à Disponible, l'annulation par le
 ///   chauffeur et la destruction de l'hôte le ferment. Il reste ouvert sur « Course terminée »
-///   (cycle du paiement, section 3.4) jusqu'au retour à Disponible. Les messages du statut se fusionnent par
-///   `revision` ([OfferController.onLiveRide], [RideController.onLiveRide]), si bien qu'une
+///   (cycle du paiement, section 3.4) jusqu'au retour à Disponible. Les messages du statut se
+///   fusionnent par `revision` ([OfferController.onLiveRide], [RideController.onLiveRide]), si bien qu'une
 ///   annulation reçue en direct ferme la course à l'écran. L'abonnement est ouvert AVANT la
 ///   relecture de la course par `getRide` (section 5) : l'écran relit à son ouverture, après
 ///   l'abonnement ; un client pas encore connecté envoie l'abonnement au `CONNECTED`, qui relit
