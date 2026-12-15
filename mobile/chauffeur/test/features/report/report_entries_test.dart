@@ -365,7 +365,7 @@ void main() {
       Map<String, Object?> json(Object? origin) => <String, Object?>{
         'id': demoRideId,
         'status': 'PAYEE',
-        if (origin != null) 'origin': origin,
+        'origin': ?origin,
       };
       expect(DriverRide.tryParse(json('APP'))!.origin, RideOrigin.app);
       expect(DriverRide.tryParse(json('OPERATEUR'))!.origin, RideOrigin.dispatcher);
