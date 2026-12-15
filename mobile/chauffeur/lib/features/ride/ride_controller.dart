@@ -381,8 +381,10 @@ class RideController extends Notifier<RideState> {
   /// à la course initiale) : elle remplace l'état, sauf si elle est plus ancienne ou égale à
   /// celle déjà appliquée, ou si une action en file n'a rien changé au statut
   /// (l'attente reste affichée).
-  void _onFreshRide(DriverRide ride, {bool read = false}) {
+  void _onFreshRide(DriverRide incoming, {bool read = false}) {
     final DriverRide? known = state.ride;
+    // Un message direct peut arriver sans `origin` : l'origine déjà connue n'est pas perdue.
+    final DriverRide ride = incoming.keepingOriginOf(known);
     switch (_orderOf(ride)) {
       case _Order.older:
         // Lecture dépassée (arrivée après un résultat plus récent) : rien ne change,
@@ -631,7 +633,8 @@ class RideController extends Notifier<RideState> {
         // Résultat plus ancien ou égal à la course déjà appliquée (une lecture a
         // pris les devants) : on garde la course connue, mais l'action est
         // terminée, donc l'envoi ou l'attente se termine aussi.
-        _settle(known != null && _orderOf(ride) != _Order.newer ? known : ride);
+        final bool older = known != null && _orderOf(ride) != _Order.newer;
+        _settle(older ? known : ride.keepingOriginOf(known));
       case RideActionQueued(:final String? idempotencyKey):
         state = state.copyWith(phase: RidePhase.queued, offline: true, clearFailure: true);
         _watch(idempotencyKey);

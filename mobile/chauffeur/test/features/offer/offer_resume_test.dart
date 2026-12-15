@@ -153,6 +153,30 @@ void main() {
       expect(env.controller.resumedRideFor(demoRideId)?.revision, 5);
       expect(env.controller.resumedRideFor(demoRideId)?.status, RideStatus.onSite);
     });
+
+    test('message direct plus récent sans origine : la course transmise garde l\'origine lue', () async {
+      rides.ride = rd.demoRide(
+        id: demoRideId,
+        status: RideStatus.inProgress,
+        revision: 3,
+        origin: RideOrigin.hailed,
+      );
+      final Completer<void> gate = Completer<void>();
+      rides.loadGate = gate;
+      final OfferEnv env = envFor();
+      await env.start();
+      env.controller.markResumeReady();
+      final Future<void> reading = env.controller.catchUp();
+      await pumpEventQueue();
+      env.controller.onLiveRide(
+        rd.demoRide(id: demoRideId, status: RideStatus.inProgress, revision: 5, origin: null),
+      );
+      gate.complete();
+      await reading;
+
+      expect(env.controller.resumedRideFor(demoRideId)?.revision, 5);
+      expect(env.controller.resumedRideFor(demoRideId)?.origin, RideOrigin.hailed);
+    });
   });
 
   group('sans course en cours', () {

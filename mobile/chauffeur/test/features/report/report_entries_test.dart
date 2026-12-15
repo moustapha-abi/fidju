@@ -99,7 +99,7 @@ void main() {
     });
 
     testWidgets('course hélée : aucune porte, ni en espèces ni par Wave (aucun passager de l\'app)', (tester) async {
-      await pumpPaidFromRide(tester, reports, hailed: true);
+      await pumpPaidFromRide(tester, reports, hailed: true, origin: null);
       await payInCash(tester);
       expect(find.text(fr.cashPaidTitle), findsOneWidget);
       expect(button(fr.cashAvailable), findsOneWidget);
@@ -110,7 +110,7 @@ void main() {
     });
 
     testWidgets('course hélée payée par Wave : aucune porte', (tester) async {
-      await pumpPaidFromRide(tester, reports, hailed: true);
+      await pumpPaidFromRide(tester, reports, hailed: true, origin: null);
 
       await payByWaveQr(tester);
 

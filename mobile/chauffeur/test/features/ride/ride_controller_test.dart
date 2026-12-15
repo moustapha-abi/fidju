@@ -410,6 +410,82 @@ void main() {
     });
   });
 
+  group('origine de la course conservée à la fusion d\'états (L1-SAF-01)', () {
+    DriverRide hailedInProgress({int revision = 4, RideOrigin? origin = RideOrigin.hailed}) =>
+        demoRide(status: RideStatus.inProgress, revision: revision, origin: origin);
+
+    test('message direct plus récent sans origine : l\'origine connue est gardée', () async {
+      await openWith(FakeRideGateway(ride: hailedInProgress()));
+
+      controller().onLiveRide(hailedInProgress(revision: 5, origin: null));
+
+      expect(state().ride!.revision, 5);
+      expect(state().ride!.origin, RideOrigin.hailed);
+    });
+
+    test('message direct avec une autre origine : l\'origine du message est prise', () async {
+      await openWith(FakeRideGateway(ride: hailedInProgress(origin: null)));
+
+      controller().onLiveRide(hailedInProgress(revision: 5));
+
+      expect(state().ride!.origin, RideOrigin.hailed);
+    });
+
+    test('relecture sans origine : l\'origine connue est gardée', () async {
+      await openWith(FakeRideGateway(ride: hailedInProgress()));
+      gateway.ride = hailedInProgress(revision: 5, origin: null);
+
+      await controller().reload();
+
+      expect(state().ride!.revision, 5);
+      expect(state().ride!.origin, RideOrigin.hailed);
+    });
+
+    test('course initiale (reprise) avec origine, relecture sans origine : gardée', () async {
+      gateway = FakeRideGateway(ride: hailedInProgress(revision: 5, origin: null));
+      container = rideContainer(gateway);
+
+      await controller().open(demoRideId, initial: hailedInProgress());
+
+      expect(state().ride!.revision, 5);
+      expect(state().ride!.origin, RideOrigin.hailed);
+    });
+
+    test('réponse d\'une action sans origine : l\'origine connue est gardée', () async {
+      await openWith(
+        FakeRideGateway(ride: demoRide(status: RideStatus.onSite, origin: RideOrigin.dispatcher))
+          ..answer = (RideAction _) => RideActionDone(
+            demoRide(status: RideStatus.inProgress, revision: 4, origin: null),
+          ),
+      );
+
+      await controller().start();
+
+      expect(state().ride!.status, RideStatus.inProgress);
+      expect(state().ride!.origin, RideOrigin.dispatcher);
+    });
+
+    test('une autre course reçue en direct n\'emprunte pas l\'origine de la course ouverte', () {
+      final DriverRide other = demoRide(id: 'autre', origin: null);
+
+      expect(other.keepingOriginOf(hailedInProgress()).origin, isNull);
+    });
+
+    test('course payée en local (asPaid) : l\'origine est gardée', () {
+      expect(hailedInProgress().asPaid().origin, RideOrigin.hailed);
+      expect(hailedInProgress().asPaid().status, RideStatus.paid);
+    });
+
+    test('règle unique : l\'origine connue prime sur le drapeau', () {
+      expect(isHailedOrigin(RideOrigin.hailed), isTrue);
+      expect(isHailedOrigin(RideOrigin.hailed, flag: true), isTrue);
+      expect(isHailedOrigin(RideOrigin.app, flag: true), isFalse);
+      expect(isHailedOrigin(RideOrigin.dispatcher, flag: true), isFalse);
+      expect(isHailedOrigin(null, flag: true), isTrue);
+      expect(isHailedOrigin(null), isFalse);
+    });
+  });
+
   group('ordre des états (revision)', () {
     Future<void> queueArrival() async {
       await openWith(FakeRideGateway()..answer = (RideAction _) => const RideActionQueued('k1'));

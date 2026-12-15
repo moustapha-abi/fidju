@@ -4,12 +4,14 @@ import 'package:chauffeur/features/alert/alert_gateway.dart';
 import 'package:chauffeur/features/alert/alert_models.dart';
 import 'package:chauffeur/features/alert/alert_screen.dart';
 import 'package:chauffeur/features/alert/widgets/alert_button.dart';
+import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/features/service/widgets/service_button.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'alert_fakes.dart';
@@ -152,6 +154,140 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expectVisibleWithoutScrolling(tester, danger(fr.alertSend), minHeight: 96);
+    });
+  });
+
+  group('texte de la confirmation selon l\'origine de la course (reprise, L1-SAF-01)', () {
+    const NetworkUnavailable offline = NetworkUnavailable(NetworkFailure.unreachable);
+
+    for (final (RideOrigin origin, bool hailedText) in <(RideOrigin, bool)>[
+      (RideOrigin.hailed, true),
+      (RideOrigin.app, false),
+      (RideOrigin.dispatcher, false),
+    ]) {
+      final String texte = hailedText ? '« Vous » seul' : '« Vous et le passager »';
+
+      testWidgets('${origin.name}, lue par le cœur, sans drapeau : $texte', (tester) async {
+        await pumpAlert(
+          tester,
+          FakeAlertGateway(),
+          rides: FakeRideGateway(
+            ride: demoRide(status: RideStatus.inProgress, revision: 4, origin: origin),
+          ),
+        );
+
+        expect(find.text(fr.alertReceivesDriverOnly), hailedText ? findsOneWidget : findsNothing);
+        expect(find.text(fr.alertReceivesPeople), hailedText ? findsNothing : findsOneWidget);
+      });
+
+      testWidgets('${origin.name}, reprise hors réseau, sans drapeau : $texte', (tester) async {
+        final DriverRide resumed = demoRide(
+          status: RideStatus.inProgress,
+          revision: 4,
+          origin: origin,
+        );
+        await pumpAlert(
+          tester,
+          FakeAlertGateway(),
+          rides: FakeRideGateway(ride: resumed)..loadError = offline,
+          initialRide: resumed,
+        );
+
+        expect(find.text(fr.alertReceivesDriverOnly), hailedText ? findsOneWidget : findsNothing);
+        expect(find.text(fr.alertReceivesPeople), hailedText ? findsNothing : findsOneWidget);
+      });
+    }
+
+    testWidgets('origine absente, sans drapeau : « Vous et le passager » (comportement d\'avant)', (
+      tester,
+    ) async {
+      await pumpAlert(
+        tester,
+        FakeAlertGateway(),
+        rides: FakeRideGateway(
+          ride: demoRide(status: RideStatus.inProgress, revision: 4, origin: null),
+        ),
+      );
+
+      expect(find.text(fr.alertReceivesPeople), findsOneWidget);
+      expect(find.text(fr.alertReceivesDriverOnly), findsNothing);
+    });
+
+    testWidgets('origine absente, drapeau posé par l\'écran « Course hélée » : « Vous » seul', (
+      tester,
+    ) async {
+      await pumpAlert(
+        tester,
+        FakeAlertGateway(),
+        hailed: true,
+        rides: FakeRideGateway(
+          ride: demoRide(status: RideStatus.inProgress, revision: 4, origin: null),
+        ),
+      );
+
+      expect(find.text(fr.alertReceivesDriverOnly), findsOneWidget);
+      expect(find.text(fr.alertReceivesPeople), findsNothing);
+    });
+
+    testWidgets('origine connue et drapeau contradictoires : l\'origine du cœur prime', (
+      tester,
+    ) async {
+      await pumpAlert(
+        tester,
+        FakeAlertGateway(),
+        hailed: true,
+        rides: FakeRideGateway(
+          ride: demoRide(status: RideStatus.inProgress, revision: 4, origin: RideOrigin.app),
+        ),
+      );
+
+      expect(find.text(fr.alertReceivesPeople), findsOneWidget);
+      expect(find.text(fr.alertReceivesDriverOnly), findsNothing);
+    });
+
+    testWidgets('l\'origine arrive écran d\'alerte ouvert : le texte passe à « Vous » seul', (
+      tester,
+    ) async {
+      final ProviderContainer container = await pumpAlert(
+        tester,
+        FakeAlertGateway(),
+        rides: FakeRideGateway(
+          ride: demoRide(status: RideStatus.inProgress, revision: 4, origin: null),
+        ),
+      );
+      expect(find.text(fr.alertReceivesPeople), findsOneWidget);
+
+      container
+          .read(rideControllerProvider.notifier)
+          .onLiveRide(
+            demoRide(status: RideStatus.inProgress, revision: 5, origin: RideOrigin.hailed),
+          );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertScreen), findsOneWidget);
+      expect(find.text(fr.alertReceivesDriverOnly), findsOneWidget);
+      expect(find.text(fr.alertReceivesPeople), findsNothing);
+    });
+
+    testWidgets('un message direct sans origine, écran ouvert, ne rend pas le « passager »', (
+      tester,
+    ) async {
+      final ProviderContainer container = await pumpAlert(
+        tester,
+        FakeAlertGateway(),
+        rides: FakeRideGateway(
+          ride: demoRide(status: RideStatus.inProgress, revision: 4, origin: RideOrigin.hailed),
+        ),
+      );
+      expect(find.text(fr.alertReceivesDriverOnly), findsOneWidget);
+
+      container
+          .read(rideControllerProvider.notifier)
+          .onLiveRide(demoRide(status: RideStatus.inProgress, revision: 5, origin: null));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.alertReceivesDriverOnly), findsOneWidget);
+      expect(find.text(fr.alertReceivesPeople), findsNothing);
     });
   });
 

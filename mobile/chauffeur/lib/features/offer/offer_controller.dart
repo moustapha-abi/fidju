@@ -293,7 +293,7 @@ class OfferController extends Notifier<OfferState> {
       final int? known = _resumeLive?.revision;
       final int? incoming = ride.revision;
       if (_resumeLive == null || (incoming != null && (known == null || incoming > known))) {
-        _resumeLive = ride;
+        _resumeLive = ride.keepingOriginOf(_resumeLive);
       }
       return;
     }
@@ -309,7 +309,7 @@ class OfferController extends Notifier<OfferState> {
       final int? known = held?.revision;
       final int? incoming = ride.revision;
       if (held == null || incoming == null || known == null || incoming > known) {
-        _resumedRide = ride;
+        _resumedRide = ride.keepingOriginOf(held);
         // Un écran déjà construit sur l'ancien état initial est reconstruit avec le nouveau.
         state = state.copyWith();
       }
@@ -353,7 +353,7 @@ class OfferController extends Notifier<OfferState> {
       final int? readRevision = read.revision;
       final DriverRide ride =
           live != null && liveRevision != null && readRevision != null && liveRevision > readRevision
-          ? live
+          ? live.keepingOriginOf(read)
           : read;
       _settleResume();
       if (ride.id == rideId && _resumable(ride.status)) {

@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../ride/ride_controller.dart';
+import '../ride/ride_models.dart';
+import '../ride/ride_state.dart';
 import '../ride/widgets/ride_button.dart';
 import '../ride/widgets/ride_scaffold.dart';
 import '../service/widgets/offline_strip.dart';
@@ -39,7 +42,8 @@ class AlertScreen extends ConsumerWidget {
   const AlertScreen({super.key, this.hailed = false});
 
   /// Course hélée : aucun passager n'est identifié dans FIDJU, la confirmation ne
-  /// montre que « Vous ».
+  /// montre que « Vous ». Ne sert que tant que l'origine de la course n'est pas connue : celle
+  /// du cœur prime ([isHailedOrigin]) et, si elle arrive écran ouvert, le texte suit.
   final bool hailed;
 
   @override
@@ -47,10 +51,24 @@ class AlertScreen extends ConsumerWidget {
     final AlertState state = ref.watch(alertControllerProvider);
     final AlertController controller = ref.read(alertControllerProvider.notifier);
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final String? alertRideId = state.rideId;
+    final RideOrigin? origin = ref.watch(
+      rideControllerProvider.select(
+        (RideState rides) => rides.ride?.id == alertRideId ? rides.ride?.origin : null,
+      ),
+    );
+    final bool hailedRide = isHailedOrigin(origin, flag: hailed);
     void back() => unawaited(Navigator.of(context).maybePop());
 
     final Widget screen = switch (state.phase) {
-      AlertPhase.confirm || AlertPhase.sending => _confirm(context, state, controller, l10n, back),
+      AlertPhase.confirm || AlertPhase.sending => _confirm(
+        context,
+        state,
+        controller,
+        l10n,
+        back,
+        hailedRide,
+      ),
       AlertPhase.failed => _failed(context, state, controller, l10n, back),
       AlertPhase.sent => _sent(context, l10n, back),
     };
@@ -65,6 +83,7 @@ class AlertScreen extends ConsumerWidget {
     AlertController controller,
     AppLocalizations l10n,
     VoidCallback back,
+    bool hailedRide,
   ) {
     final TextTheme theme = FidjuTypography.of(context);
     final bool sending = state.phase == AlertPhase.sending;
@@ -94,8 +113,8 @@ class AlertScreen extends ConsumerWidget {
           _ReceivesRow(icon: Icons.format_list_bulleted, label: l10n.alertReceivesRide),
           const SizedBox(height: FidjuSpacing.sm),
           _ReceivesRow(
-            icon: hailed ? Icons.person_outline : Icons.group_outlined,
-            label: hailed ? l10n.alertReceivesDriverOnly : l10n.alertReceivesPeople,
+            icon: hailedRide ? Icons.person_outline : Icons.group_outlined,
+            label: hailedRide ? l10n.alertReceivesDriverOnly : l10n.alertReceivesPeople,
           ),
         ],
       ),
