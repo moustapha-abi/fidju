@@ -1,0 +1,108 @@
+name: Keycloak ticket passager
+
+# Extension Keycloak « ticket passager » (L1-ACC-01, issue #669, ADR 0077 et 0086) : tests de l'extension,
+# construction de l'image Keycloak 26.7.5 qui l'embarque, puis essai des garde-fous sur un royaume d'essai
+# à clés jetables (infra/keycloak/extension-ticket/essai/essayer-ticket.sh). Aucun secret du dépôt ni de
+# l'environnement GitHub n'est utilisé ; l'image n'est pas publiée.
+
+on:
+  pull_request:
+    paths:
+      - 'infra/keycloak/extension-ticket/**'
+      - 'infra/docker-compose.yml'
+      - 'infra/recette/compose.yaml'
+      - '.github/workflows/keycloak-ticket-passager.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keycloak-ticket-passager-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests de l'extension
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: infra/keycloak/extension-ticket
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Contrôler les scripts et la version de Keycloak
+        run: |
+          shellcheck -x essai/essayer-ticket.sh
+          bash -n essai/essayer-ticket.sh
+          # Une seule version de Keycloak partout : pom, Dockerfile, compose de développement et de recette,
+          # et le condensé du Dockerfile est celui de la recette.
+          pom="$(sed -n 's|.*<keycloak.version>\(.*\)</keycloak.version>.*|\1|p' pom.xml)"
+          docker_tag="$(sed -n 's|^FROM quay.io/keycloak/keycloak:\([0-9.]*\)@.*|\1|p' Dockerfile)"
+          dev_tag="$(sed -n 's|^[[:space:]]*image:[[:space:]]*quay.io/keycloak/keycloak:\([0-9.]*\).*|\1|p' ../../docker-compose.yml | head -n 1)"
+          recette_tag="$(sed -n 's|^[[:space:]]*image:[[:space:]]*quay.io/keycloak/keycloak:\([0-9.]*\)@.*|\1|p' ../../recette/compose.yaml | head -n 1)"
+          docker_digest="$(sed -n 's|^FROM quay.io/keycloak/keycloak:[0-9.]*@\(sha256:[0-9a-f]*\).*|\1|p' Dockerfile)"
+          recette_digest="$(sed -n 's|^[[:space:]]*image:[[:space:]]*quay.io/keycloak/keycloak:[0-9.]*@\(sha256:[0-9a-f]*\).*|\1|p' ../../recette/compose.yaml | head -n 1)"
+          echo "pom=$pom Dockerfile=$docker_tag développement=$dev_tag recette=$recette_tag"
+          [ -n "$pom" ] && [ "$pom" = "$docker_tag" ] && [ "$pom" = "$dev_tag" ] && [ "$pom" = "$recette_tag" ] \
+            || { echo "Versions de Keycloak différentes : l'extension et son essai sont à refaire sur la version en service." >&2; exit 1; }
+          [ -n "$docker_digest" ] && [ "$docker_digest" = "$recette_digest" ] \
+            || { echo "Le condensé de l'image Keycloak du Dockerfile diffère de celui de la recette." >&2; exit 1; }
+
+      - name: Installer le JDK 21 (Temurin) avec cache Maven
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: |
+            infra/keycloak/extension-ticket/pom.xml
+            infra/keycloak/extension-ticket/.mvn/wrapper/maven-wrapper.properties
+
+      - name: Compiler et lancer les tests
+        run: ./mvnw --batch-mode --no-transfer-progress verify
+
+      - name: Conserver les rapports de tests
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rapports-tests-keycloak-ticket
+          path: infra/keycloak/extension-ticket/target/surefire-reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  image-et-essai:
+    name: Image et essai des garde-fous
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Construire l'image (les tests tournent dans la construction)
+        timeout-minutes: 15
+        run: docker build --tag fidju-keycloak-ticket:ci infra/keycloak/extension-ticket
+
+      - name: Jouer l'essai sur un royaume d'essai
+        timeout-minutes: 12
+        run: |
+          infra/keycloak/extension-ticket/essai/essayer-ticket.sh --image fidju-keycloak-ticket:ci \
+            --sortie "$RUNNER_TEMP/resultats.md" --journal "$RUNNER_TEMP/journal.log"
+
+      - name: Résultats de l'essai
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: resultats-essai-keycloak-ticket
+          path: |
+            ${{ runner.temp }}/resultats.md
+            ${{ runner.temp }}/journal.log
+          if-no-files-found: ignore
+          retention-days: 14
