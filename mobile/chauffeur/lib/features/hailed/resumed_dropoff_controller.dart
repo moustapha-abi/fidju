@@ -83,6 +83,9 @@ class ResumedDropoffController extends Notifier<ResumedDropoffState> {
   /// Suit le résultat de la destination restée en file, et d'elle seule.
   StreamSubscription<HailedResult>? _watch;
 
+  /// Lecture de la file lancée par [attach], encore en cours ; `null` sinon.
+  Future<void>? _attaching;
+
   /// Clé de la destination suivie par [_watch], `null` sans attente suivie.
   String? _queuedKey;
 
@@ -105,6 +108,7 @@ class ResumedDropoffController extends Notifier<ResumedDropoffState> {
     _watch = null;
     _queuedKey = null;
     _networkWatch = null;
+    _attaching = null;
     return const ResumedDropoffState();
   }
 
@@ -117,19 +121,27 @@ class ResumedDropoffController extends Notifier<ResumedDropoffState> {
   /// Suit la course hélée [rideId] ouverte à l'écran : repart de zéro, puis retrouve une
   /// destination restée dans la file du téléphone (application relancée). File illisible :
   /// rien n'est affirmé, le bouton « Ajouter la destination » reste offert.
-  Future<void> attach(String rideId) async {
+  Future<void> attach(String rideId) {
     final int generation = ++_generation;
     _stopWatch();
     state = ResumedDropoffState(rideId: rideId);
-    final String? key;
+    final Future<void> reading = _readPending(rideId, generation);
+    _attaching = reading;
+    return reading;
+  }
+
+  /// Lecture de la file lancée par [attach] ; ne lève jamais (file illisible : rien d'affirmé).
+  Future<void> _readPending(String rideId, int generation) async {
     try {
-      key = await _gateway.pendingDropoffKey(rideId);
+      final String? key = await _gateway.pendingDropoffKey(rideId);
+      if (!_current(generation) || key == null || state.step != DropoffStep.none) return;
+      state = state.copyWith(step: DropoffStep.queued);
+      _watchQueued(key);
     } on Object {
-      return;
+      // File illisible : l'attente n'est pas affirmée, la saisie reste possible.
+    } finally {
+      if (_generation == generation) _attaching = null;
     }
-    if (!_current(generation) || key == null || state.step != DropoffStep.none) return;
-    state = state.copyWith(step: DropoffStep.queued);
-    _watchQueued(key);
   }
 
   /// Vrai si la liste des repères peut être (re)lue : ni lecture, ni envoi, ni attente en cours.
@@ -148,6 +160,14 @@ class ResumedDropoffController extends Notifier<ResumedDropoffState> {
   /// ou file illisible) rien n'est ouvert et le résultat est faux : l'appelant le dit au chauffeur.
   /// Rend vrai quand la lecture des repères est lancée.
   Future<bool> openPicker() async {
+    // Destination peut-être déjà en file : la lecture de [attach] est attendue avant de décider
+    // (clé trouvée : « en file », jamais un second envoi ; sinon la liste).
+    final Future<void>? reading = _attaching;
+    if (reading != null) {
+      final int started = _generation;
+      await reading;
+      if (!_current(started)) return false;
+    }
     if (state.step == DropoffStep.queued) {
       final int before = _generation;
       await checkQueue();

@@ -584,6 +584,78 @@ void main() {
       expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.queued);
     });
 
+    group('lecture de la file retenue par attach', () {
+      test('clé trouvée : « en file », la liste ne s\'ouvre pas, aucun second envoi', () async {
+        final FakeHailedGateway hailed = FakeHailedGateway()
+          ..pendingDropoff = 'k-avant'
+          ..pendingDropoffGate = Completer<void>();
+        final ProviderContainer c = container(FakeRideGateway(ride: hailedRide()), hailed);
+        final ResumedDropoffController controller = c.read(resumedDropoffControllerProvider.notifier);
+
+        final Future<void> attaching = controller.attach(demoRideId);
+        final Future<bool> opening = controller.openPicker();
+        hailed.pendingDropoffGate!.complete();
+        await attaching;
+
+        expect(await opening, isFalse);
+        expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.queued);
+        expect(hailed.landmarkReads, 0);
+        expect(hailed.dropoffs, isEmpty);
+      });
+
+      test('aucune clé ou file illisible : la liste s\'ouvre, sans attente sans fin', () async {
+        for (final Object? error in <Object?>[null, StateError('file')]) {
+          final FakeHailedGateway hailed = FakeHailedGateway()
+            ..pendingDropoffError = error
+            ..pendingDropoffGate = Completer<void>();
+          final ProviderContainer c = container(FakeRideGateway(ride: hailedRide()), hailed);
+          final ResumedDropoffController controller = c.read(
+            resumedDropoffControllerProvider.notifier,
+          );
+
+          unawaited(controller.attach(demoRideId));
+          final Future<bool> opening = controller.openPicker();
+          hailed.pendingDropoffGate!.complete();
+
+          expect(await opening, isTrue);
+          expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.choosing);
+        }
+      });
+
+      test('double toucher pendant l\'attente : une seule ouverture', () async {
+        final FakeHailedGateway hailed = FakeHailedGateway()
+          ..pendingDropoffGate = Completer<void>();
+        final ProviderContainer c = container(FakeRideGateway(ride: hailedRide()), hailed);
+        final ResumedDropoffController controller = c.read(resumedDropoffControllerProvider.notifier);
+
+        unawaited(controller.attach(demoRideId));
+        final Future<bool> first = controller.openPicker();
+        final Future<bool> second = controller.openPicker();
+        hailed.pendingDropoffGate!.complete();
+        final List<bool> results = await Future.wait(<Future<bool>>[first, second]);
+
+        expect(results.where((bool opened) => opened), hasLength(1));
+        expect(hailed.landmarkReads, 1);
+        expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.choosing);
+      });
+
+      test('changement de course pendant l\'attente : rien n\'est ouvert', () async {
+        final FakeHailedGateway hailed = FakeHailedGateway()
+          ..pendingDropoffGate = Completer<void>();
+        final ProviderContainer c = container(FakeRideGateway(ride: hailedRide()), hailed);
+        final ResumedDropoffController controller = c.read(resumedDropoffControllerProvider.notifier);
+
+        unawaited(controller.attach(demoRideId));
+        final Future<bool> opening = controller.openPicker();
+        unawaited(controller.attach('11111111-2222-4333-8444-555555555555'));
+        hailed.pendingDropoffGate!.complete();
+
+        expect(await opening, isFalse);
+        expect(hailed.landmarkReads, 0);
+        expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.none);
+      });
+    });
+
     test('deux touchers pendant l\'envoi : une seule destination, une seule clé', () async {
       final FakeHailedGateway hailed = FakeHailedGateway()..dropoffGate = Completer<void>();
       final (ProviderContainer c, ResumedDropoffController controller) = await opened(hailed);
