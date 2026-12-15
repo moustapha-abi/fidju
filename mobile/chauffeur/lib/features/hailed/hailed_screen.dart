@@ -17,10 +17,15 @@ import '../ride/widgets/offline_strip.dart';
 import '../ride/widgets/ride_button.dart';
 import '../ride/widgets/ride_scaffold.dart';
 import 'hailed_controller.dart';
+import 'hailed_failure_text.dart';
 import 'hailed_models.dart';
 import 'hailed_state.dart';
 import 'widgets/dropoff_step.dart';
 import 'widgets/hailed_parts.dart';
+
+// Les textes d'échec vivent à part (évite un import circulaire avec `dropoff_step.dart`) ;
+// réexportés pour les appelants existants.
+export 'hailed_failure_text.dart';
 
 /// Parcours de la course hélée de l'app chauffeur (L1-RID-03, partie mobile 1) :
 /// lecture de la position, création de la course, écran « En course · hélée »,
@@ -275,35 +280,6 @@ class HailedView extends ConsumerWidget {
     );
   }
 }
-
-/// Texte d'un refus ou d'un échec de la course hélée, d'après le fichier de
-/// traduction.
-String hailedFailureText(AppLocalizations l10n, HailedFailure? failure) => switch (failure) {
-  HailedFailure.noOpenShift => l10n.hailedFailureNoOpenShift,
-  HailedFailure.rideInProgress => l10n.hailedFailureRideInProgress,
-  HailedFailure.forbidden => l10n.hailedFailureForbidden,
-  HailedFailure.sessionRequired => l10n.hailedFailureSessionRequired,
-  HailedFailure.outsideServiceArea => l10n.hailedFailureOutsideServiceArea,
-  HailedFailure.dropoffNotEditable => l10n.hailedFailureDropoffNotEditable,
-  HailedFailure.notFound => l10n.hailedFailureNotFound,
-  HailedFailure.refused => l10n.hailedFailureRefused,
-  HailedFailure.network => l10n.hailedFailureNetwork,
-  HailedFailure.dropoffNotSent => l10n.hailedFailureDropoffNotSent,
-  // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ».
-  HailedFailure.unexpected || null => l10n.hailedFailureUnexpected,
-};
-
-/// Texte d'un échec de la destination, propre à son contexte : la course est déjà
-/// démarrée. [reading] : lecture des repères (rien n'a été envoyé) ; sinon,
-/// enregistrement de la destination.
-String dropoffFailureText(AppLocalizations l10n, HailedFailure? failure, {required bool reading}) =>
-    switch (failure) {
-      HailedFailure.forbidden => l10n.hailedFailureDropoffForbidden,
-      HailedFailure.network => l10n.hailedFailureNetwork,
-      HailedFailure.unexpected || HailedFailure.refused || null when reading =>
-        l10n.hailedFailureLandmarksUnexpected,
-      _ => hailedFailureText(l10n, failure),
-    };
 
 /// Montant dû et mode de paiement, tels que le cœur les a rendus (jamais calculés
 /// ici) ; les deux cartes s'empilent quand le texte est agrandi.

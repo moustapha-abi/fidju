@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../ride/widgets/ride_button.dart';
 import '../hailed_models.dart';
-import '../hailed_screen.dart' show dropoffFailureText;
+import '../hailed_failure_text.dart';
 import '../hailed_state.dart';
 import 'hailed_parts.dart';
 

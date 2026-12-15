@@ -355,7 +355,9 @@ void main() {
 
     testWidgets('« Terminer la course » termine, sans passer par la destination', (tester) async {
       final FakeHailedGateway hailed = FakeHailedGateway();
-      final FakeRideGateway rides = FakeRideGateway(ride: hailedRide(dropoffLabel: 'Marché Saint-Maur'));
+      final FakeRideGateway rides = FakeRideGateway(
+        ride: hailedRide(dropoffLabel: 'Marché Saint-Maur'),
+      );
       final ProviderContainer c = await pumpResumed(tester, rides, hailed);
 
       await tester.tap(button(fr.rideComplete));
@@ -610,7 +612,9 @@ void main() {
     test('sans course ouverte : sans effet', () async {
       final ProviderContainer c = container(FakeRideGateway(), FakeHailedGateway());
 
-      c.read(rideControllerProvider.notifier).dropoffAdded(hailedRide(dropoffLabel: 'Gare routière'));
+      c
+          .read(rideControllerProvider.notifier)
+          .dropoffAdded(hailedRide(dropoffLabel: 'Gare routière'));
 
       expect(c.read(rideControllerProvider).ride, isNull);
     });

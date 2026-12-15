@@ -8,7 +8,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../alert/widgets/alert_entry_button.dart';
 import '../cancel/cancel_screen.dart';
 import '../hailed/hailed_models.dart' show Landmark;
-import '../hailed/hailed_screen.dart' show dropoffFailureText;
+import '../hailed/hailed_failure_text.dart' show dropoffFailureText;
 import '../hailed/hailed_state.dart' show DropoffStep;
 import '../hailed/resumed_dropoff_controller.dart';
 import '../hailed/widgets/dropoff_step.dart';
@@ -98,6 +98,21 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
     super.initState();
     _controller = ref.read(rideControllerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
+    // Course hélée reprise : sa destination en file (avant le redémarrage) est retrouvée dès que
+    // le cœur a servi son origine, jamais pour une autre course. Fermée avec l'état du widget.
+    ref.listenManual<String?>(
+      rideControllerProvider.select(
+        (RideState s) => s.ride?.origin == RideOrigin.hailed ? s.ride?.id : null,
+      ),
+      (String? previous, String? next) {
+        if (next == null || widget.hailed) return;
+        // Hors de la construction : un provider ne se modifie pas pendant `build`.
+        scheduleMicrotask(() {
+          if (mounted) unawaited(ref.read(resumedDropoffControllerProvider.notifier).attach(next));
+        });
+      },
+      fireImmediately: true,
+    );
     _open();
   }
 
@@ -239,21 +254,6 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
     final RideState state = ref.watch(rideControllerProvider);
     final RideController controller = ref.read(rideControllerProvider.notifier);
     final AppLocalizations l10n = AppLocalizations.of(context);
-    // Course hélée reprise : sa destination en file (avant le redémarrage) est retrouvée dès que
-    // le cœur a servi son origine, jamais pour une autre course.
-    ref.listen<String?>(
-      rideControllerProvider.select(
-        (RideState s) => s.ride?.origin == RideOrigin.hailed ? s.ride?.id : null,
-      ),
-      (String? previous, String? next) {
-        if (next == null || widget.hailed) return;
-        // Hors de la construction : un provider ne se modifie pas pendant `build`.
-        scheduleMicrotask(() {
-          if (mounted) unawaited(ref.read(resumedDropoffControllerProvider.notifier).attach(next));
-        });
-      },
-      fireImmediately: true,
-    );
     final ResumedDropoffState dropoff = ref.watch(resumedDropoffControllerProvider);
     final ResumedDropoffController dropoffController = ref.read(
       resumedDropoffControllerProvider.notifier,
@@ -399,7 +399,8 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
             },
             // Course hélée reprise sans destination : « Terminer la course » reste le geste
             // principal, la destination s'ajoute dessous (comme dans l'écran « Course hélée »).
-            if (canAddDropoff && !dropoffQueued) _addDropoffButton(l10n, dropoffController, sending),
+            if (canAddDropoff && !dropoffQueued)
+              _addDropoffButton(l10n, dropoffController, sending),
             if (readFailed) refreshSecondary,
             // Annulation par le chauffeur (L1-RID-04) : avant la prise en charge seulement,
             // jamais en `EN_COURSE`. Bouton secondaire sous le geste principal.
