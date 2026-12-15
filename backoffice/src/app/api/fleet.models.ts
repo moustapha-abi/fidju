@@ -94,6 +94,18 @@ export function isRevoked(tablet: Pick<Tablet, 'revokedAt'>): boolean {
   return !!tablet.revokedAt;
 }
 
+/**
+ * Préfixe de l'identifiant du client Keycloak d'une tablette, repris de
+ * `TabletDirectory.CLIENT_PREFIX` (backend, ADR 0040 point 1). Seul endroit du back-office où il
+ * est écrit.
+ */
+export const TABLET_CLIENT_PREFIX = 'fidju-tablette-';
+
+/** Identifiant du client Keycloak de la tablette, à coller dans l'écran de mise en service (ADR 0087). */
+export function tabletClientId(tablet: Pick<Tablet, 'id'>): string {
+  return `${TABLET_CLIENT_PREFIX}${tablet.id}`;
+}
+
 /** `components.schemas.TabletCreate`. */
 export interface TabletCreate {
   /** 15 chiffres. */
