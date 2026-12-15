@@ -245,6 +245,66 @@ class PassengerAccountsTests {
         verify(keycloak, never()).assignRealmRoles(any(), any(), any());
     }
 
+    // ---------------------------------------------------------------- compte du personnel laissé sans rôle
+
+    /** Compte sans rôle mais avec un nom ou un courriel (personnel laissé sans rôle) : refusé, aucune écriture. */
+    @Test
+    void anAccountWithoutRoleButWithAnIdentityIsNeverResumed() {
+        for (ExistingKeycloakUser staff : List.of(
+                new ExistingKeycloakUser(ACCOUNT, NOW, "Awa", "Diatta", null, Set.of(), true),
+                new ExistingKeycloakUser(ACCOUNT, NOW, "Awa", null, null, Set.of(), true),
+                new ExistingKeycloakUser(ACCOUNT, NOW, null, null, "awa@fidju.test", Set.of(), true),
+                new ExistingKeycloakUser(ACCOUNT, NOW, "Awa", "Diatta", null, Set.of(), false))) {
+            when(keycloak.findUserByUsername(ACTOR, PHONE.value())).thenReturn(Optional.of(staff));
+
+            assertThatThrownBy(() -> accounts.findOrCreate(PHONE)).isInstanceOfSatisfying(PassengerLoginException.class,
+                    e -> assertThat(e.reason()).isEqualTo(Reason.NOT_A_PASSENGER_ACCOUNT));
+        }
+        verify(keycloak, never()).assignRealmRoles(any(), any(), any());
+        verify(keycloak, never()).createUser(any(), any());
+        verify(users, never()).insertPassenger(any(), any(), any());
+    }
+
+    /** Même refus quand le compte à nom n'apparaît qu'après un conflit {@code 409}. */
+    @Test
+    void anAccountWithoutRoleButWithAnIdentityFoundAfterAConflictIsNeverResumed() {
+        when(keycloak.findUserByUsername(ACTOR, PHONE.value()))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new ExistingKeycloakUser(ACCOUNT, NOW, "Awa", "Diatta", null, Set.of(), true)));
+        when(keycloak.createUser(any(), any())).thenThrow(KeycloakAdminException.conflict(KeycloakAdminException.Conflict.USERNAME));
+
+        assertThatThrownBy(() -> accounts.findOrCreate(PHONE)).isInstanceOfSatisfying(PassengerLoginException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.NOT_A_PASSENGER_ACCOUNT));
+        verify(keycloak, never()).assignRealmRoles(any(), any(), any());
+        verify(users, never()).insertPassenger(any(), any(), any());
+    }
+
+    /** Identifiant déjà en base sous un autre numéro : refusé proprement, avec ou sans le rôle, sans écriture. */
+    @Test
+    void anAccountWhoseIdIsAlreadyInTheDirectoryUnderAnotherNumberIsRefused() {
+        when(users.findById(ACCOUNT)).thenReturn(Optional.of(local(Set.of(Role.PASSENGER), true)));
+        for (Set<Role> roles : List.of(Set.of(), Set.of(Role.PASSENGER))) {
+            when(keycloak.findUserByUsername(ACTOR, PHONE.value())).thenReturn(Optional.of(remote(roles, true)));
+
+            assertThatThrownBy(() -> accounts.findOrCreate(PHONE))
+                    .as("rôles %s", roles)
+                    .isInstanceOfSatisfying(PassengerLoginException.class,
+                            e -> assertThat(e.reason()).isEqualTo(Reason.NOT_A_PASSENGER_ACCOUNT));
+        }
+        verify(keycloak, never()).assignRealmRoles(any(), any(), any());
+        verify(users, never()).insertPassenger(any(), any(), any());
+    }
+
+    /** Écriture refusée (identifiant pris entre-temps) sans ligne pour ce numéro : refus, pas d'exception opaque. */
+    @Test
+    void aRefusedInsertWithoutAnyRowForTheNumberIsARefusalNotAnOpaqueError() {
+        when(keycloak.findUserByUsername(ACTOR, PHONE.value())).thenReturn(Optional.of(remote(Set.of(Role.PASSENGER), true)));
+        when(users.insertPassenger(ACCOUNT, PHONE, NOW_MILLIS)).thenReturn(false);
+
+        assertThatThrownBy(() -> accounts.findOrCreate(PHONE)).isInstanceOfSatisfying(PassengerLoginException.class,
+                e -> assertThat(e.reason()).isEqualTo(Reason.NOT_A_PASSENGER_ACCOUNT));
+    }
+
     // ---------------------------------------------------------------- compte désactivé
 
     @Test

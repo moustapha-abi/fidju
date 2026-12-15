@@ -16,7 +16,7 @@ import sn.fidju.shared.PhoneNumber;
  * @param phoneNumber numéro de téléphone
  * @param firstName prénom ; {@code null} pour un passager qui ne l'a pas renseigné (jamais pour un chauffeur ou un
  *     compte du back-office)
- * @param lastName nom ; {@code null} dans le même cas, toujours avec le prénom
+ * @param lastName nom ; {@code null} dans le même cas, indépendamment du prénom (un passager peut ne renseigner que l'un des deux)
  * @param language langue des notifications et des SMS, ou {@code null} si elle n'a pas été saisie
  * @param roles rôles du compte (jamais {@link Role#TABLET})
  * @param enabled compte actif

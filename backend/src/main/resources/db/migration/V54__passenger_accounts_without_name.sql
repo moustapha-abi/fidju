@@ -24,3 +24,14 @@ ALTER TABLE users ADD CONSTRAINT users_names_ck CHECK (
 
 COMMENT ON COLUMN users.first_name IS 'Prénom ; absent pour un passager qui ne l''a pas encore renseigné.';
 COMMENT ON COLUMN users.last_name IS 'Nom ; absent pour un passager qui ne l''a pas encore renseigné.';
+
+-- La table accueille désormais aussi les comptes passagers, créés par la connexion par code SMS (L1-ACC-01, partie 2a) :
+-- les commentaires de V17 qui la réservaient aux comptes de L1-ACC-02 sont corrigés.
+COMMENT ON TABLE users IS
+    'Comptes gérés par le module account : chauffeurs et back-office (L1-ACC-02), passagers (L1-ACC-01) ; identifiant = identifiant Keycloak.';
+COMMENT ON COLUMN users.created_by_id IS
+    'Auteur de la création : identifiant du compte Keycloak de l''administrateur, ou le compte lui-même pour un passager.';
+COMMENT ON COLUMN users.updated_by_id IS
+    'Auteur de la dernière modification (égal à l''auteur de la création à la création) : l''administrateur, ou le passager lui-même.';
+COMMENT ON COLUMN keycloak_admin_calls.actor_id IS
+    'Auteur : identifiant du compte Keycloak de l''administrateur ; UUID nul (00000000-0000-0000-0000-000000000000) pour un appel fait par la connexion d''un passager (aucun administrateur).';

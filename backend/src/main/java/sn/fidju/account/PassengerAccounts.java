@@ -50,14 +50,15 @@ import sn.fidju.shared.PhoneNumber;
  *       Aucune compensation : supprimer un compte dont l'issue est incertaine risquerait de détruire un compte réel.
  * </ul>
  *
- * <p>Un compte Keycloak sans rôle du contrat, de ce nom d'utilisateur et sans ligne locale est donc repris comme compte
- * passager : le numéro vient d'être prouvé par le code SMS. Un compte qui porte un rôle du contrat autre que
- * {@code PASSENGER} n'est jamais repris. Limite connue : si une création de compte du personnel pour ce même numéro est
- * en cours au même instant (compte Keycloak créé, rôles pas encore attribués), son compte peut être repris à tort ; la
- * création du personnel échoue alors sur l'unicité du numéro ({@code users_phone_number_uk}) et sa compensation supprime
- * ce compte Keycloak. Le verrou de l'annuaire, qui l'exclurait, n'est pas pris ici : ses attentes tiendraient chacune
- * une connexion pendant les appels à Keycloak. Le cas suppose un numéro de passager que l'administrateur s'apprête à
- * enregistrer comme personnel au même instant.
+ * <p>Un compte Keycloak sans ligne locale pour ce numéro n'est repris que s'il est sûr que c'est un compte passager :
+ * rôles exactement {@code PASSENGER}, ou aucun rôle et ni prénom, ni nom, ni courriel ; et son identifiant n'est pas déjà
+ * dans {@code users} (ligne d'un autre numéro). Un compte du personnel laissé sans rôle par une modification interrompue
+ * ({@code StaffUserUpdateService}) porte un nom : il est refusé ({@code 403 FORBIDDEN}), sans écriture ni rôle attribué,
+ * comme tout compte qui porte un rôle du contrat autre que {@code PASSENGER}. Une création du personnel en cours au même
+ * instant est refusée de la même façon : son compte Keycloak porte déjà prénom et nom. Fenêtre restante : le compte
+ * Keycloak créé par cette connexion (sans nom) pourrait être celui qu'une création du personnel du même numéro, lancée
+ * entre-temps, trouverait déjà pris : elle échoue alors sur l'unicité du numéro. Le verrou de l'annuaire n'est pas pris
+ * ici : ses attentes tiendraient chacune une connexion pendant les appels à Keycloak.
  *
  * <p>L'appelant ne tient aucun verrou de {@code otp_phone_states} pendant ces appels ({@link PassengerLoginService}).
  *
@@ -110,7 +111,7 @@ class PassengerAccounts {
         }
 
         ExistingKeycloakUser remote = findOrCreateInKeycloak(phoneNumber);
-        requireUsable(remote.id(), remote.realmRoles(), remote.enabled());
+        requireResumable(remote);
         if (remote.realmRoles().isEmpty()) {
             keycloak.assignRealmRoles(LOGIN_ACTOR, remote.id(), PASSENGER_ONLY);
         }
@@ -120,8 +121,9 @@ class PassengerAccounts {
             return new Account(remote.id(), true);
         }
         // Ligne écrite entre-temps par un appelant qui n'a pas pris le verrou : relecture, sans doublon.
+        // Aucune ligne pour ce numéro : l'identifiant est pris par une ligne d'un autre numéro, jamais repris.
         StoredUser written = users.findByPhoneNumber(phoneNumber)
-                .orElseThrow(() -> new IllegalStateException("Compte passager ni écrit ni retrouvé."));
+                .orElseThrow(() -> refuse(remote.id(), PassengerLoginException.Reason.NOT_A_PASSENGER_ACCOUNT));
         return known(written);
     }
 
@@ -130,15 +132,39 @@ class PassengerAccounts {
         return new Account(user.id(), false);
     }
 
-    /** Rôles exactement {@code PASSENGER} (ou aucun, pour un compte Keycloak repris) et compte actif. */
-    private static void requireUsable(UUID id, Set<Role> roles, boolean enabled) {
+    /**
+     * Compte Keycloak sans ligne locale pour ce numéro, repris seulement s'il est sûr que c'est un compte passager :
+     * rôles exactement {@code PASSENGER}, ou aucun rôle <b>et</b> ni prénom, ni nom, ni courriel (un compte du personnel
+     * laissé sans rôle par une modification interrompue en porte au moins un) ; et dans les deux cas identifiant absent
+     * de {@code users} (sinon il appartient à une ligne d'un autre numéro). Tout autre cas : refus, aucune écriture ni
+     * attribution de rôle. L'état actif n'est contrôlé qu'ensuite, pour ne pas distinguer un compte du personnel.
+     */
+    private void requireResumable(ExistingKeycloakUser remote) {
+        Set<Role> roles = remote.realmRoles();
         if (!roles.isEmpty() && !roles.equals(PASSENGER_ONLY)) {
-            log.warn("Connexion par code refusée : le compte {} n'est pas un compte passager seul.", id);
-            throw new PassengerLoginException(PassengerLoginException.Reason.NOT_A_PASSENGER_ACCOUNT);
+            throw refuse(remote.id(), PassengerLoginException.Reason.NOT_A_PASSENGER_ACCOUNT);
+        }
+        boolean identified = remote.firstName() != null || remote.lastName() != null || remote.email() != null;
+        if ((roles.isEmpty() && identified) || users.findById(remote.id()).isPresent()) {
+            throw refuse(remote.id(), PassengerLoginException.Reason.NOT_A_PASSENGER_ACCOUNT);
+        }
+        if (!remote.enabled()) {
+            throw refuse(remote.id(), PassengerLoginException.Reason.ACCOUNT_DISABLED);
+        }
+    }
+
+    private static PassengerLoginException refuse(UUID id, PassengerLoginException.Reason reason) {
+        log.warn("Connexion par code refusée ({}) : compte {}.", reason, id);
+        return new PassengerLoginException(reason);
+    }
+
+    /** Rôles exactement {@code PASSENGER} et compte actif (ligne locale). */
+    private static void requireUsable(UUID id, Set<Role> roles, boolean enabled) {
+        if (!roles.equals(PASSENGER_ONLY)) {
+            throw refuse(id, PassengerLoginException.Reason.NOT_A_PASSENGER_ACCOUNT);
         }
         if (!enabled) {
-            log.warn("Connexion par code refusée : le compte {} est désactivé.", id);
-            throw new PassengerLoginException(PassengerLoginException.Reason.ACCOUNT_DISABLED);
+            throw refuse(id, PassengerLoginException.Reason.ACCOUNT_DISABLED);
         }
     }
 
