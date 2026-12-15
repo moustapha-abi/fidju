@@ -12,8 +12,15 @@
 #   printf '%s' "$SECRET" | infra/scripts/enroler-tablette.sh desactiver <id> <adresse> <client de service>
 #   printf '%s' "$SECRET" | infra/scripts/enroler-tablette.sh controler-tous <adresse> <client de service>
 #
-#   <id>              identifiant FIDJU de la fiche `Tablet` (UUID en minuscules) ; le client s'appelle
-#                     fidju-tablette-<id> (motif `^fidju-tablette-[a-z0-9-]+$` du cœur) ;
+#   <id>              identifiant de la fiche `Tablet`, tel que le copie le back-office : `fidju-tablette-<UUID>`
+#                     (ADR 0087), ou l'<UUID> seul. Dans les deux cas le client visé est le même,
+#                     fidju-tablette-<UUID> (motif `^fidju-tablette-[a-z0-9-]+$` du cœur), nom affiché, kid
+#                     et JWKS compris. Un seul préfixe est retiré. Sont refusés, avant tout appel réseau (code 2) :
+#                     valeur vide, préfixe seul, préfixe doublé, majuscule, espace, retour à la ligne, tout
+#                     caractère hors minuscules, chiffres et tirets. Le script n'exige pas la forme UUID
+#                     (identifiants courts de essayer-connexion-chauffeur.sh, `dev-1` du développement). L'<id>
+#                     vient de la fiche du back-office, jamais du message qui porte la clé. Pas-à-pas :
+#                     docs/backlog/actions/recette-enrolement-telephone-test.md ;
 #   --cle-publique    clé publique de la tablette, EC P-256, au format PEM (SubjectPublicKeyInfo) : celle
 #                     que génère l'Android Keystore. Keycloak ne connaît que la clé publique ;
 #   <adresse>         adresse de l'API d'administration : http://localhost:8180/auth (tunnel SSH, recette)
@@ -76,14 +83,26 @@ admin="${positionnels[0]:-}"
 client_service="${positionnels[1]:-}"
 
 usage() {
-  echo "usage : printf '%s' \"\$SECRET\" | $0 creer|controler|desactiver <id> [--cle-publique cle.pem] <adresse /auth> <client de service> (ou controler-tous <adresse /auth> <client de service>)" >&2
+  echo "usage : printf '%s' \"\$SECRET\" | $0 creer|controler|desactiver <id : fidju-tablette-<UUID> ou <UUID>> [--cle-publique cle.pem] <adresse /auth> <client de service> (ou controler-tous <adresse /auth> <client de service>)" >&2
   exit 2
 }
 [[ "$action" =~ ^(creer|controler|desactiver|controler-tous)$ ]] || usage
 if [ "$action" = controler-tous ]; then
   [ -z "$cle_publique" ] || usage
 else
-  [[ "$id_tablette" =~ ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$ ]] || { echo "identifiant de tablette invalide (minuscules, chiffres et tirets)" >&2; exit 2; }
+  # Identifiant copié du back-office (fidju-tablette-<UUID>) ou UUID seul : un seul préfixe est retiré, de sorte
+  # que le client visé est toujours fidju-tablette-<UUID>. Tout est refusé ici, avant le moindre appel réseau.
+  id_saisi="$id_tablette"
+  id_tablette="${id_saisi#fidju-tablette-}"
+  if [ -z "$id_saisi" ]; then
+    echo "identifiant de tablette vide : copiez-le depuis la fiche du back-office (fidju-tablette-<UUID>)" >&2; exit 2
+  elif [ -z "$id_tablette" ] || [ "$id_tablette" = fidju-tablette ]; then
+    echo "identifiant de tablette incomplet : le préfixe fidju-tablette- seul ne suffit pas, il manque l'UUID de la fiche" >&2; exit 2
+  elif [[ "$id_tablette" == fidju-tablette-* ]]; then
+    echo "identifiant de tablette invalide : le préfixe fidju-tablette- est répété ($(printf '%q' "$id_saisi")) ; collez l'identifiant de la fiche une seule fois" >&2; exit 2
+  elif ! [[ "$id_tablette" =~ ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$ ]]; then
+    echo "identifiant de tablette invalide ($(printf '%q' "$id_saisi")) : fidju-tablette-<UUID> ou <UUID> seul, en minuscules, chiffres et tirets, sans espace ni retour à la ligne" >&2; exit 2
+  fi
 fi
 [[ "$admin" =~ ^http://(localhost|127\.0\.0\.1):[0-9]+(/auth)?$ ]] || usage
 [ -n "$client_service" ] || usage
