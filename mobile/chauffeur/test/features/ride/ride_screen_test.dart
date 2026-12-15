@@ -339,11 +339,14 @@ void main() {
     testWidgets('« Vers le passager » puis lecture en 5xx : course gardée, message, « Actualiser », aucun bandeau (#642)', (tester) async {
       final FakeRideGateway gateway = FakeRideGateway();
       final ProviderContainer container = await pumpRide(tester, gateway);
+      expect(find.textContaining('Arrivée estimée'), findsOneWidget);
 
       gateway.loadError = const ApiProblem(status: 503, code: 'SERVICE_UNAVAILABLE');
       await container.read(rideControllerProvider.notifier).reload();
       await tester.pumpAndSettle();
 
+      // Le temps estimé n'est plus à jour : il disparaît aussi sans le bandeau.
+      expect(find.textContaining('Arrivée estimée'), findsNothing);
       expect(find.text(fr.rideStatusToPassenger), findsOneWidget);
       expect(find.text(fr.rideFailureUnexpected), findsOneWidget);
       expect(find.text(fr.rideOfflineBanner), findsNothing);
@@ -354,6 +357,23 @@ void main() {
       await tester.ensureVisible(button(fr.rideRefresh));
       await tester.tap(button(fr.rideRefresh));
       await tester.pumpAndSettle();
+      expect(find.text(fr.rideFailureUnexpected), findsNothing);
+      expect(button(fr.rideRefresh), findsNothing);
+      expect(button(fr.rideArrive), findsOneWidget);
+    });
+
+    testWidgets('5xx puis absence de réponse : bandeau « Hors réseau », sans le message de lecture', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway();
+      final ProviderContainer container = await pumpRide(tester, gateway);
+      final RideController controller = container.read(rideControllerProvider.notifier);
+
+      gateway.loadError = const ApiProblem(status: 503);
+      await controller.reload();
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      await controller.reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.rideOfflineBanner), findsOneWidget);
       expect(find.text(fr.rideFailureUnexpected), findsNothing);
       expect(button(fr.rideRefresh), findsNothing);
       expect(button(fr.rideArrive), findsOneWidget);

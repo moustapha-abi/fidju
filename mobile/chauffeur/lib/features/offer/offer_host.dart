@@ -131,13 +131,13 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   /// reprise et que son statut n'arrive pas en direct (direct indisponible ou abonnement de
   /// course abandonné), arrêté sinon (section 5, dernier alinéa).
   void _syncRestFollow() {
-    // Course gardée après un échec de lecture du cœur : relue jusqu'à une lecture réussie ou un
-    // refus définitif (le suivi périodique s'arrête de lui-même après celui-ci), même si le
-    // direct est connecté.
-    final bool readFailed = _rideOpen && ref.read(rideControllerProvider).readFailed;
+    // Course gardée après un échec de lecture (mauvaise réponse ou aucune réponse du cœur) :
+    // relue jusqu'à une lecture réussie ou un refus définitif (le suivi périodique s'arrête de
+    // lui-même après celui-ci), même si le direct est connecté.
+    final bool rereadPending = _rideOpen && ref.read(rideControllerProvider).rereadPending;
     final bool wanted = mounted &&
         (_rideOpen || _controller.resumePending) &&
-        (_directDown || _rideSubscriptionAbandoned || readFailed);
+        (_directDown || _rideSubscriptionAbandoned || rereadPending);
     if (!wanted) {
       _stopRestFollow();
       return;
@@ -360,7 +360,7 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
       _syncRideLive(next);
     });
     ref.listen<bool>(
-      rideControllerProvider.select((RideState ride) => ride.readFailed),
+      rideControllerProvider.select((RideState ride) => ride.rereadPending),
       (bool? previous, bool next) => _syncRestFollow(),
     );
     final OfferState state = ref.watch(offerControllerProvider);

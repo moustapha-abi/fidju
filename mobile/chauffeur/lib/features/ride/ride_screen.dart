@@ -200,7 +200,9 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       required Widget body,
       List<Widget> actions = const <Widget>[],
       bool showOfflineStrip = true,
+      bool scrollHint = false,
     }) => RideScaffold(
+      scrollHint: scrollHint,
       banner: state.offline && showOfflineStrip
           ? RideOfflineStrip(
               message: l10n.rideOfflineBanner,
@@ -253,17 +255,21 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
         final bool sending = state.phase == RidePhase.sending;
         // Course gardée après un échec de lecture du cœur : message et « Actualiser ».
         final bool readFailed = state.readFailed && !sending;
+        // Temps d'arrivée estimé : retiré quand le cœur n'a pas répondu à la dernière lecture.
+        final bool showEta = !state.offline && !state.rereadPending;
         return scaffold(
+          // La consigne de l'échec de lecture peut dépasser l'écran (texte agrandi) : indice.
+          scrollHint: readFailed,
           body: readFailed
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    _RideBlock(ride: ride, showEta: !state.offline),
+                    _RideBlock(ride: ride, showEta: showEta),
                     const SizedBox(height: FidjuSpacing.xl),
                     readFailureNotice,
                   ],
                 )
-              : _RideBlock(ride: ride, showEta: !state.offline),
+              : _RideBlock(ride: ride, showEta: showEta),
           actions: <Widget>[
             switch (ride.status) {
               RideStatus.inProgress => RideButton(
@@ -356,10 +362,15 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       case RidePhase.expired:
         if (ride == null) return scaffold(body: const SizedBox.shrink());
         return scaffold(
+          scrollHint: state.readFailed,
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              _RideBlock(ride: ride, showEta: !state.offline, showCard: false),
+              _RideBlock(
+                ride: ride,
+                showEta: !state.offline && !state.rereadPending,
+                showCard: false,
+              ),
               const SizedBox(height: FidjuSpacing.xl),
               _Notice(
                 icon: Icons.error_outline,

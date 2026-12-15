@@ -577,6 +577,67 @@ void main() {
       expect(rides.loaded.length, loads);
     });
 
+    testWidgets('503, puis délai dépassé, puis lecture réussie : la relecture continue, puis s\'arrête', (tester) async {
+      final ProviderContainer container = await openRide(tester);
+      rides.loadError = const ApiProblem(status: 503);
+      await container.read(rideControllerProvider.notifier).reload();
+      await settle(tester);
+
+      rides.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      int loads = rides.loaded.length;
+      await after(tester, tick);
+      expect(rides.loaded.length, loads + 1);
+      // Bandeau « Hors réseau », sans le message de lecture, relecture toujours à poursuivre.
+      expect(find.text(fr.rideOfflineBanner), findsOneWidget);
+      expect(find.text(fr.rideFailureUnexpected), findsNothing);
+      expect(container.read(rideControllerProvider).rereadPending, isTrue);
+
+      await after(tester, tick);
+      expect(rides.loaded.length, loads + 2);
+
+      rides.loadError = null;
+      await after(tester, tick);
+      expect(container.read(rideControllerProvider).rereadPending, isFalse);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+
+      loads = rides.loaded.length;
+      await after(tester, tick * 3);
+      expect(rides.loaded.length, loads);
+    });
+
+    testWidgets('délai dépassé seul, sans 5xx avant : même relecture', (tester) async {
+      final ProviderContainer container = await openRide(tester);
+      rides.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      await container.read(rideControllerProvider.notifier).reload();
+      await settle(tester);
+
+      final int loads = rides.loaded.length;
+      await after(tester, tick);
+
+      expect(rides.loaded.length, loads + 1);
+      expect(container.read(rideControllerProvider).rereadPending, isTrue);
+    });
+
+    testWidgets('aucune relecture automatique tant qu\'une autre lecture est en cours', (tester) async {
+      final ProviderContainer container = await openRide(tester);
+      rides.loadError = const ApiProblem(status: 503);
+      await container.read(rideControllerProvider.notifier).reload();
+      await settle(tester);
+
+      rides.loadGate = Completer<void>();
+      unawaited(container.read(rideControllerProvider.notifier).reload());
+      await settle(tester);
+      final int loads = rides.loaded.length;
+
+      await after(tester, tick * 3);
+      expect(rides.loaded.length, loads);
+
+      rides.loadGate!.complete();
+      await settle(tester);
+      await after(tester, tick);
+      expect(rides.loaded.length, loads + 1);
+    });
+
     testWidgets('refus définitif pendant la relecture : l\'erreur s\'affiche et la relecture s\'arrête', (tester) async {
       final ProviderContainer container = await openRide(tester);
       rides.loadError = const ApiProblem(status: 503);
