@@ -224,8 +224,10 @@ class KeycloakHttpAdminTests {
                     .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
 
             assertThat(admin.findUserByUsername("+221770000203").orElseThrow().enabled()).as(state).isFalse();
+            server.verify();
+            // Nouvelles attentes pour l'état suivant ; le jeton du compte de service est gardé.
+            server.reset();
         }
-        server.verify();
     }
 
     /** Compte passager : ni prénom, ni nom, ni courriel dans la requête (le passager les renseigne ensuite). */
