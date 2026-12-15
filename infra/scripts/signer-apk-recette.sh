@@ -11,7 +11,7 @@
 #   signer-apk-recette.sh verifier <apk> [<apk-source>]
 #       contrôle un APK déjà signé : une seule signature valide, certificat à l'empreinte attendue,
 #       paquet sn.fidju.chauffeur ; avec <apk-source>, contenu identique à celui de la source
-#       (seules les signatures, dans META-INF/, peuvent différer).
+#       (seuls les fichiers de signature à la racine de META-INF/ peuvent différer : MANIFEST.MF, *.SF, *.RSA, *.DSA, *.EC).
 #
 # Entrées (variables d'environnement, jamais des arguments de commande) :
 #   FIDJU_SIGNATURE_CERT_SHA256   empreinte SHA-256 publique attendue du certificat : 64 caractères
@@ -94,9 +94,18 @@ paquet_de() {
   fi
 }
 
-# Contenu (CRC et nom de chaque entrée) hors signatures. Les APK compilés n'ont pas de nom avec espace.
+# Contenu : CRC et nom COMPLET (espaces compris) de chaque entrée, hors fichiers de signature de la
+# RACINE de META-INF/ (MANIFEST.MF, *.SF, *.RSA, *.DSA, *.EC) que la re-signature réécrit. Tout autre
+# fichier, dont META-INF/services/*, doit rester identique.
 contenu_de() {
-  unzip -v "$1" | awk 'NR > 3 && $8 != "" && $8 !~ /^META-INF\// { print $7, $8 }' | LC_ALL=C sort
+  unzip -v "$1" | awk '
+    NR > 3 {
+      crc = $7; nom = $0
+      for (i = 0; i < 7; i++) sub(/^ *[^ ]+ +/, "", nom)
+      if (NF < 8 || nom == "") next
+      if (nom ~ /^META-INF\/MANIFEST\.MF$/ || nom ~ /^META-INF\/[^\/]+\.(SF|RSA|DSA|EC)$/) next
+      print crc, nom
+    }' | LC_ALL=C sort
 }
 
 verifier() {

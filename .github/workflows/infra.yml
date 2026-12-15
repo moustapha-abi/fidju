@@ -232,9 +232,6 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      # Même version que dans apk-recette.yml (contrôlée par une étape ci-dessous).
-      FIDJU_BUILD_TOOLS_VERSION: "35.0.0"
 
     steps:
       - name: Récupérer le dépôt
@@ -267,7 +264,9 @@ jobs:
       - name: Essayer la signature avec les build-tools du SDK
         timeout-minutes: 5
         env:
-          FIDJU_BUILD_TOOLS_VERSION: ${{ env.FIDJU_BUILD_TOOLS_VERSION }}
+          # Même version que dans apk-recette.yml (contrôlée par l'étape précédente). Posée sur cette
+          # étape seulement : la première passe doit rester sur les outils d'Ubuntu.
+          FIDJU_BUILD_TOOLS_VERSION: "35.0.0"
         run: infra/scripts/tester-signer-apk-recette.sh
 
   # Sauvegarde et restauration à un instant donné par pgBackRest (L1-OPS-01) sur la pile de

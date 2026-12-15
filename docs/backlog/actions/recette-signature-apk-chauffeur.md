@@ -80,10 +80,10 @@ Pas dans le dépôt (les fichiers `.p12` y sont ignorés par `.gitignore`, mais 
 L'empreinte est un identifiant **public** de la clé : elle permet à GitHub de vérifier qu'on utilise la bonne, sans révéler la clé.
 
 ```sh
-keytool -list -v -keystore ~/fidju-cle-recette/fidju-recette.p12 -alias fidju-recette | grep 'SHA256:'
+keytool -list -v -keystore ~/fidju-cle-recette/fidju-recette.p12 -alias fidju-recette
 ```
 
-Saisir le mot de passe quand il est demandé. La ligne affichée ressemble à `SHA256: 5B:BB:66:...:68` : 32 groupes de deux caractères séparés par des deux-points. Copier la partie après `SHA256: ` (les deux-points sont acceptés, les majuscules aussi). Ne pas confondre avec l'empreinte du **fichier APK** affichée sur la page de téléchargement : ce sont deux choses différentes.
+Saisir le mot de passe quand il est demandé. La sortie est longue : chercher la ligne qui commence par `SHA256:` (sous « Certificate fingerprints »). Elle ressemble à `SHA256: 5B:BB:66:...:68` : 32 groupes de deux caractères séparés par des deux-points. Copier la partie après `SHA256: ` (les deux-points sont acceptés, les majuscules aussi). Ne pas confondre avec l'empreinte du **fichier APK** affichée sur la page de téléchargement : ce sont deux choses différentes.
 
 ## 5. Encoder la clé pour GitHub
 
@@ -151,16 +151,33 @@ Ensuite, chaque nouvelle version se pose par-dessus la précédente, **sans dés
 
 ## Si la clé est perdue (fichier ou mot de passe)
 
-Aucune réparation possible : on ne retrouve pas un mot de passe. Il faut une nouvelle clé : refaire les étapes 2 à 7 (nouvelle empreinte), attendre la prochaine fusion touchant `mobile/` (étape 8 : une relance ne suffit pas), puis, **sur chaque téléphone de test, une nouvelle désinstallation** (étape 9). Entre la saisie des secrets et celle de la variable, les publications échouent avec « empreinte du certificat … attendue » : c'est le contrôle qui fait son travail ; aucune version incohérente n'est publiée.
+Aucune réparation possible : on ne retrouve pas un mot de passe. Il faut une nouvelle clé.
+
+1. **Mettre l'ancien fichier de côté**, sinon `keytool` refuse (« alias already exists », ou « keystore password was incorrect » si le mot de passe est oublié) :
+
+   ```sh
+   mv ~/fidju-cle-recette/fidju-recette.p12 ~/fidju-cle-recette/ancienne-fidju-recette.p12
+   ```
+
+   (Si le fichier est perdu, il n'y a rien à déplacer. Le dossier `~/fidju-cle-recette` doit exister : `mkdir -p` de l'étape 2.)
+2. Refaire les étapes 2 à 7 (nouvelle clé, nouvelle empreinte). Entre la saisie des secrets et celle de la variable, les publications échouent avec « empreinte du certificat … attendue » : c'est le contrôle qui fait son travail ; aucune version incohérente n'est publiée.
+3. Attendre la prochaine fusion touchant `mobile/` (étape 8 : une relance ne suffit pas). Tant que la page sert l'ancienne version, elle porte l'ancienne clé.
+4. Sur chaque téléphone de test, **une nouvelle désinstallation** (étape 9), puis réinstaller depuis la page.
 
 ## Si la clé est compromise (fuite, fichier égaré, doute)
 
 Une clé de recette qui fuit permet de fabriquer une fausse app chauffeur qui s'installe par-dessus la vraie sur les téléphones de test.
 
 1. Supprimer aussitôt les deux secrets de `recette-signature` (le workflow ne signera plus, la publication s'arrête).
-2. Générer une nouvelle clé (étapes 2 à 7) ; ne jamais réutiliser l'ancienne. La nouvelle clé n'est en ligne qu'à la prochaine fusion touchant `mobile/` (étape 8).
-3. Prévenir les testeurs : désinstaller l'app chauffeur, la réinstaller depuis la page.
-4. Détruire l'ancien fichier et ses copies, retirer l'ancien mot de passe du gestionnaire.
+2. **Détruire l'ancien fichier et toutes ses copies** (dossier, clé USB, gestionnaire de mots de passe), sinon `keytool` refuse de créer la nouvelle clé au même endroit :
+
+   ```sh
+   rm -P ~/fidju-cle-recette/fidju-recette.p12
+   ```
+
+   Retirer aussi l'ancien mot de passe du gestionnaire.
+3. Générer une nouvelle clé (étapes 2 à 7) ; ne jamais réutiliser l'ancienne. La nouvelle clé n'est en ligne qu'à la prochaine fusion touchant `mobile/` (étape 8).
+4. **Désinstaller l'app chauffeur tout de suite** sur chaque téléphone de test, et prévenir les testeurs de ne pas la réinstaller : la page `/apk/` sert encore l'APK signé par la clé compromise jusqu'à la prochaine version. Ne réinstaller que lorsque la page montre la version signée par la nouvelle clé : le **commit** et l'**empreinte du fichier chauffeur** de la page doivent être ceux du résumé de l'exécution qui a signé avec la nouvelle clé (étape 8).
 5. Écrire l'incident dans l'issue #641 (sans la clé ni le mot de passe) et prévenir l'agent `conformite`.
 
 La clé ne touche à aucune application publiée : elle n'est pas celle des stores.

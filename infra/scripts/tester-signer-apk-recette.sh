@@ -57,11 +57,16 @@ cert_de() { # empreinte du certificat d'un magasin
 attendue="$(cert_de "$essai/recette.p12")"
 [[ "$attendue" =~ ^[0-9a-f]{64}$ ]] || { echo "ÉCHEC : empreinte du magasin jetable illisible." >&2; exit 1; }
 
-faux_apk() { # faux_apk <sortie> <paquet> <contenu> : APK signé par la clé de « débogage », comme celui de Mobile
-  local sortie="$1" paquet="$2" contenu="$3" d
+SERVICE_ORIGINE="service original"
+command -v zip >/dev/null || { echo "zip requis pour fabriquer les APK d'essai." >&2; exit 2; }
+faux_apk() { # faux_apk <sortie> <paquet> <contenu> [<service> [<nom de ressource>]] : APK signé par la clé de « débogage », comme celui de Mobile
+  local sortie="$1" paquet="$2" contenu="$3" service="${4:-$SERVICE_ORIGINE}" ressource="${5:-nom avec espace.txt}" d
   d="$(mktemp -d -p "$essai")"
   mkdir "$d/assets"
   printf '%s' "$contenu" >"$d/assets/donnee.txt"
+  printf '%s' "$contenu" >"$d/assets/$ressource"
+  mkdir -p "$d/META-INF/services"
+  printf '%s' "$service" >"$d/META-INF/services/x.Y"
   cat >"$d/AndroidManifest.xml" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$paquet" android:versionCode="1" android:versionName="1">
@@ -70,12 +75,15 @@ faux_apk() { # faux_apk <sortie> <paquet> <contenu> : APK signé par la clé de 
 </manifest>
 XML
   "$T_AAPT" package -f -M "$d/AndroidManifest.xml" -A "$d/assets" -I "$jar" -F "$d/brut.apk" >/dev/null
+  (cd "$d" && zip -q "brut.apk" META-INF/services/x.Y) # fichier de META-INF autre qu'une signature
   "$T_APKSIGNER" sign --ks "$essai/debug.p12" --ks-pass "env:FIDJU_SIGNATURE_KEYSTORE_PASSWORD" \
     --ks-key-alias fidju-recette --key-pass "env:FIDJU_SIGNATURE_KEYSTORE_PASSWORD" --out "$sortie" "$d/brut.apk" >/dev/null 2>&1
 }
 faux_apk "$essai/chauffeur-v1.apk" sn.fidju.chauffeur "version 1"
 faux_apk "$essai/chauffeur-v2.apk" sn.fidju.chauffeur "version 2, autre contenu"
 faux_apk "$essai/passager.apk" sn.fidju.passager "version 1"
+faux_apk "$essai/chauffeur-service.apk" sn.fidju.chauffeur "version 1" "service MODIFIÉ"
+faux_apk "$essai/chauffeur-nom.apk" sn.fidju.chauffeur "version 1" "$SERVICE_ORIGINE" "nom autre espace.txt"
 
 # --- Outils d'essai -----------------------------------------------------------------------------------
 journal="$essai/journal.txt"
@@ -165,6 +173,13 @@ echo "ok : deux versions signées avec la même clé ont le même certificat (mi
 # Contrôle seul (celui de « publier »).
 verifier() { lancer FIDJU_SIGNATURE_CERT_SHA256="$1" "$script" verifier "${@:2}"; }
 doit_reussir "contrôle d'un APK signé, contenu identique à la source" verifier "$attendue" "$essai/signe-v1.apk" "$essai/chauffeur-v1.apk"
+# META-INF/services/x.Y (hors fichiers de signature de la racine de META-INF/) fait partie du contenu :
+# modifié, même signé par la bonne clé, il est refusé ; le cas normal (présent, identique) passe plus haut.
+unzip -l "$essai/signe-v1.apk" | grep -q 'META-INF/services/x.Y' || { echo "ÉCHEC : META-INF/services/x.Y retiré par la signature." >&2; exit 1; }
+signer_avec "$b64_recette" "$attendue" "$essai/chauffeur-service.apk" "$essai/signe-service.apk"
+doit_echouer "contrôle : META-INF/services modifié refusé" "diffère" verifier "$attendue" "$essai/signe-service.apk" "$essai/chauffeur-v1.apk"
+signer_avec "$b64_recette" "$attendue" "$essai/chauffeur-nom.apk" "$essai/signe-nom.apk"
+doit_echouer "contrôle : nom d'entrée avec espace différent refusé" "diffère" verifier "$attendue" "$essai/signe-nom.apk" "$essai/chauffeur-v1.apk"
 doit_echouer "contrôle : contenu d'une autre version refusé" "diffère" verifier "$attendue" "$essai/signe-v2.apk" "$essai/chauffeur-v1.apk"
 doit_echouer "contrôle : APK signé par la clé de débogage refusé" "empreinte du certificat" verifier "$attendue" "$essai/chauffeur-v1.apk"
 doit_echouer "contrôle : empreinte différente refusée" "empreinte du certificat" verifier "$mauvaise" "$essai/signe-v1.apk"
