@@ -3,6 +3,7 @@
 - Statut : acceptée
 - Date : 15 décembre 2026
 - Décideur : Moustapha, product owner titulaire. Réponse écrite du 15 décembre 2026, dans la session de travail : « #657 A A A A A, #644 AAA, #512 1A 2A 3A, #641 A A ». La présente ADR consigne la partie « #641 A A ». Options, recommandation et garanties : commentaire de l'agent `product-owner` du 15 décembre 2026 dans #641. Chaque réponse suit la recommandation.
+- Exception à, en recette seulement : ADR 0055, décision 3, règle 4 c, pour la source de l'adresse de Keycloak : fixée à la compilation, et non lue dans la configuration gérée. Le texte de l'ADR 0055 n'est pas modifié.
 - Complète : ADR 0040 (client par appareil, écran de la clé publique, enrôlement par le technicien d'ABI), ADR 0055 (connexion du chauffeur), ADR 0072, décision 4 (page protégée des APK) et son point ouvert sur la clé de signature de recette.
 - Numérotation : 0087 était libre sur `main` et sur les branches distantes le 15 décembre 2026 (précédente : 0086, même branche).
 - Issues et pull requests : #641, #433 (diffusion des APK), PR #648 (débogage de la vue web coupé en recette).
@@ -33,7 +34,7 @@ Elles accompagnaient l'option « A + A » et s'imposent aux pull requests de mis
 
 ## Précisions de l'équipe
 
-- **Adresse de Keycloak.** L'ADR 0055 (décision 3, règle c) la fait lire dans la configuration gérée. Sans MDM, l'APK de recette la reçoit à la compilation. La liste blanche de navigation est inchangée, et la règle de l'ADR 0055 reste celle de la flotte.
+- **Adresse de Keycloak.** L'ADR 0055 (décision 3, règle 4 c) la fait lire dans la configuration gérée. Sans MDM, l'APK de recette la reçoit à la compilation, comme le demande la garantie « adresses figées ». C'est une dérogation limitée à la recette : la liste blanche de navigation et les autres règles restent inchangées, et la flotte suit l'ADR 0055.
 - **Fin d'essai.** Le script n'a aucune action de réactivation et refuse de recréer un client désactivé. Un nouvel essai sur le même téléphone demande donc une nouvelle fiche, un nouvel identifiant et une nouvelle mise en service.
 
 ## Ce qui reste ouvert

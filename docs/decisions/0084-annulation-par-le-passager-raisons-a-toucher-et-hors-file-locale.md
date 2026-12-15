@@ -47,6 +47,6 @@ Les autres textes nouveaux ou adaptés de la proposition 59 sont retenus avec la
 - Agent `backend` : appliquer ce retrait après le contrat, avec un test par vue.
 - Agent `mobile` : écran de l'app passager ; aucune écriture de l'annulation dans la file locale (test) ; aucune `position` envoyée (test) ; doute gardé après un refus au renvoi (test) ; bandeau « Vos actions seront envoyées au retour du réseau » corrigé, car faux pour l'annulation.
 - Agent `design` : proposition 59, marquer les choix comme tranchés ; relecture des captures de l'app.
-- Agent `conformite` : registre T2, politique de confidentialité et note des chauffeurs : motif du passager et ses lecteurs.
+- Agent `conformite` : registre T2, politique de confidentialité et note des chauffeurs : motif du passager et ses lecteurs. **Position** : la politique (« En bref » et §3.1, et la page publiée `site/confidentialite.html`) et le registre T2 disent que l'app envoie la position du passager à l'annulation ; à corriger selon la décision 5.
 - Agent `qa` : scénarios sans réseau, réponse perdue, refus au renvoi.
 - Aucune autre ADR n'est modifiée.
