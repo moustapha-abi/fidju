@@ -126,3 +126,5 @@ Dossier `lib/features/service/` : `day_counters.dart` (contrôleur et état), `w
 - **Session** : un 401 ou un 403 passe par la gestion de session du client d'API ; l'état des compteurs est vidé par `ServiceScopeListener` à la fin de session ou au changement de compte.
 - **Hors périmètre** : mise à jour optimiste, encaissement encore en file (#286) : les compteurs restent à la valeur du cœur.
 - **Captures** : `test/features/service/day_counters_captures_test.dart`, dossier `docs/design/captures/2026-12-09-chauffeur-compteurs-du-jour/`, produites par l'action `captures-tests` du workflow `mobile-outillage.yml`.
+
+- Débogage de la vue web de connexion : coupé par défaut, y compris en `--debug` (APK de recette). Pour l'inspecter en développement : `flutter run --dart-define=FIDJU_WEBVIEW_DEBUG=true` (sans effet dans une version publiée). ADR 0055, règle 4 g.

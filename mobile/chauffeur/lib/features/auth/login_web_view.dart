@@ -13,11 +13,20 @@ import 'login_navigation_policy.dart';
 class LoginWebViewSettings {
   const LoginWebViewSettings({required this.debuggingEnabled});
 
-  /// Réglages d'une version donnée. Le débogage de la vue web n'est admis que
-  /// dans une version de développement ; toute version publiée, recette comprise,
-  /// le désactive.
-  factory LoginWebViewSettings.forBuild({bool developmentBuild = kDebugMode}) =>
-      LoginWebViewSettings(debuggingEnabled: developmentBuild);
+  /// Drapeau explicite de développement (`--dart-define=FIDJU_WEBVIEW_DEBUG=true`),
+  /// faux par défaut. Il ne suffit pas : le débogage exige aussi une compilation
+  /// de débogage.
+  static const bool developmentFlag = bool.fromEnvironment('FIDJU_WEBVIEW_DEBUG');
+
+  /// Réglages d'une version donnée. Le débogage de la vue web est coupé par
+  /// défaut, y compris dans une compilation de débogage : l'APK de recette est
+  /// compilé en débogage et le débogage y est interdit (ADR 0055, règle 4 g).
+  /// Il ne s'active que si la compilation est de débogage ET que le drapeau
+  /// explicite [developmentFlag] est passé.
+  factory LoginWebViewSettings.forBuild({
+    bool debugMode = kDebugMode,
+    bool explicitFlag = developmentFlag,
+  }) => LoginWebViewSettings(debuggingEnabled: debugMode && explicitFlag);
 
   /// Le JavaScript de la page est actif : la bascule « Afficher » du mot de passe
   /// est le script du thème Keycloak (ADR 0059). Ce n'est pas une interface au
@@ -90,6 +99,13 @@ class LoginWebViewGate {
   }
 }
 
+/// Transmet à Android le réglage d'inspection du contenu web, `false` compris.
+/// [enable] est remplaçable pour les tests.
+Future<void> applyWebViewDebugging(
+  LoginWebViewSettings settings, {
+  Future<void> Function(bool enabled) enable = AndroidWebViewController.enableDebugging,
+}) => enable(settings.debuggingEnabled);
+
 /// Paramètres de la fabrique de la vue web.
 class LoginWebViewParams {
   const LoginWebViewParams({
@@ -159,7 +175,10 @@ class _LoginWebViewState extends State<LoginWebView> {
     ));
     final Object platform = controller.platform;
     if (platform is AndroidWebViewController) {
-      unawaited(AndroidWebViewController.enableDebugging(settings.debuggingEnabled));
+      // Toujours appelé, avec `false` par défaut : une app Android débogable
+      // active sinon l'inspection de la vue web d'elle-même. Appelé avant tout
+      // chargement.
+      unawaited(applyWebViewDebugging(settings));
       // Ni fichiers locaux, ni fournisseurs de contenu (content://) : la page de
       // connexion n'en a pas besoin (règle 4 b). Géolocalisation refusée.
       unawaited(platform.setAllowFileAccess(false));
