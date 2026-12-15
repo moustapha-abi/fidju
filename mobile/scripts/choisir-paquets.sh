@@ -13,12 +13,15 @@
 #   ios=true|false                               la PR touche passager, shared ou le workflow
 #
 # Règle (premier motif qui correspond) :
-#   mobile/**/*.md et mobile/captures/**   ignorés (aucune analyse, test ni compilation ne les lit)
+#   **/*.md et mobile/captures/**          ignorés (aucune analyse, test ni compilation ne les lit)
 #   mobile/passager/**                     passager (et iOS)
 #   mobile/chauffeur/**                    chauffeur
 #   mobile/shared/**                       shared, passager et chauffeur (les deux apps dépendent
 #                                          de shared par chemin et lisent ses polices) ; iOS
 #   .github/workflows/mobile.yml           les trois paquets ; iOS
+#   docs/design/captures/<date>-[mobile-]chauffeur-*   chauffeur (images de référence de ses tests)
+#   docs/design/captures/<date>-[mobile-]passager-*    passager, sans iOS
+#   docs/design/captures/<date>-backoffice-*           ignorées (aucun test mobile ne les lit)
 #   tout autre chemin (mobile/scripts/, mobile/ inconnu, hors de mobile/) : les trois paquets
 #
 # Liste vide ou illisible : les trois paquets. Une liste vide n'arrive pas sur une pull
@@ -55,7 +58,14 @@ case "$1" in
       [ -n "$fichier" ] || continue
       vus=$((vus + 1))
       case "$fichier" in
-        mobile/*.md | mobile/captures/*) ;;
+        *.md | mobile/captures/*) ;;
+        docs/design/captures/????-??-??-backoffice-*) ;;
+        docs/design/captures/????-??-??-chauffeur-* | docs/design/captures/????-??-??-mobile-chauffeur-*)
+          chauffeur=1
+          ;;
+        docs/design/captures/????-??-??-passager-* | docs/design/captures/????-??-??-mobile-passager-*)
+          passager=1
+          ;;
         mobile/passager/*)
           passager=1
           ios=1

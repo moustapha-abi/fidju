@@ -58,6 +58,20 @@ verifier "chemin inconnu sous mobile/" "$TOUS" false \
   mobile/nouveau/fichier.txt
 verifier "chemin hors de mobile/" "$TOUS" false \
   docs/api/openapi.yaml
+verifier "PR d'écran chauffeur avec ses captures et la documentation" 'paquets=["chauffeur"]' false \
+  mobile/chauffeur/lib/main.dart docs/design/README.md \
+  docs/design/captures/2026-12-05-chauffeur-course-vers-passager/01.png \
+  docs/design/captures/2026-12-07-mobile-chauffeur-position/01.png
+verifier "captures du passager seules : pas d'iOS" 'paquets=["passager"]' false \
+  docs/design/captures/2026-12-10-passager-attente-dispatch-operateur/01.png
+verifier "captures du back-office" 'paquets=["chauffeur"]' false \
+  mobile/chauffeur/lib/main.dart docs/design/captures/2026-12-01-backoffice-courses/01.png
+verifier "captures du socle partagé, lues par shared" "$TOUS" false \
+  docs/design/captures/2026-11-22-mobile-socle-charte/galerie.png
+verifier "captures au nom sans app" "$TOUS" false \
+  docs/design/captures/2026-12-06-mobile-suivi-course/01.png
+verifier "logo, lu par shared" "$TOUS" false \
+  docs/design/logo/logo-fidju-x.png
 verifier "autre workflow" "$TOUS" false \
   .github/workflows/mobile-captures.yml
 verifier "nom de fichier avec espace" 'paquets=["chauffeur"]' false \

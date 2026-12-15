@@ -31,10 +31,10 @@ on:
 permissions:
   contents: read
 
-# Une exécution remplacée n'est annulée que sur pull request (la poussée suivante
-# la recouvre). Sur main, chaque exécution va au bout : l'APK de recette et la
-# preuve iOS en dépendent. Le groupe porte l'événement, pour qu'une exécution
-# manuelle et un push vers main ne s'annulent pas entre eux. Une étiquette autre
+# Une exécution remplacée est annulée : la suivante la recouvre (sur main, elle
+# vérifie toujours les trois paquets, l'APK de recette et iOS). Le groupe porte
+# l'événement, pour qu'une exécution manuelle sans iOS et un push vers main ne
+# s'annulent pas entre eux. Une étiquette autre
 # que `ci-ios` tombe dans un groupe à part : elle ne doit rien annuler (toutes ses
 # tâches sont sautées).
 concurrency:
@@ -42,7 +42,7 @@ concurrency:
     mobile-${{ github.event_name }}-${{ github.ref }}${{
     github.event.action == 'labeled' && github.event.label.name != 'ci-ios'
     && format('-etiquette-{0}', github.run_id) || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 env:
   # Version exacte de Flutter (canal stable). La changer ici et dans

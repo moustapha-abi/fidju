@@ -56,9 +56,12 @@ Le workflow `mobile.yml` pesait environ 86 % des minutes Actions (passager 13 mi
 | `mobile/passager/` seulement | `passager` |
 | `mobile/chauffeur/` seulement | `chauffeur` |
 | `mobile/shared/` (les deux apps en dépendent par chemin et lisent ses polices) | `shared`, `passager`, `chauffeur` |
-| `.github/workflows/mobile.yml`, `mobile/scripts/`, tout autre chemin de `mobile/` ou hors de `mobile/` | `shared`, `passager`, `chauffeur` (par prudence) |
+| `.github/workflows/mobile.yml`, `mobile/scripts/`, tout autre chemin de `mobile/` | `shared`, `passager`, `chauffeur` (par prudence) |
 | Markdown sous `mobile/` (`*.md`) et `mobile/captures/` seulement | aucun : seul « périmètre » tourne |
 | Passager et chauffeur ensemble | les deux |
+| Captures `docs/design/captures/<date>-chauffeur-*` ou `<date>-passager-*` (avec ou sans `mobile-`) | l'app du nom, sans iOS |
+| Captures `<date>-backoffice-*` et Markdown hors de `mobile/` | ignorés |
+| Autres fichiers hors de `mobile/` (contrat d'API, logo, autres captures) | `shared`, `passager`, `chauffeur` (par prudence) |
 
 Sur push vers `main` et en `workflow_dispatch`, les trois paquets sont toujours vérifiés (l'APK de recette en dépend). Si la liste des fichiers est vide ou illisible, les trois paquets sont vérifiés ; si le calcul échoue, la CI est rouge. La règle se teste sans Flutter : `mobile/scripts/tester-choisir-paquets.sh` (lancé aussi par le job « périmètre »).
 
@@ -66,7 +69,7 @@ Limite connue : des tests de `shared` lisent aussi `docs/api/openapi.yaml`, `doc
 
 **Compilation iOS sur une pull request** : seulement si la PR porte l'étiquette `ci-ios` **et** touche `mobile/passager/` (hors Markdown), `mobile/shared/` ou `.github/workflows/mobile.yml`. Sans l'étiquette, la compilation iOS est sautée. Poser l'étiquette avant la dernière poussée évite une exécution de plus : poser `ci-ios` relance la CI de la PR (analyse et tests des paquets touchés, puis iOS), et l'exécution en cours est remplacée. Toute autre étiquette ne relance rien. Sur push vers `main`, la compilation iOS reste systématique.
 
-**Exécutions remplacées** : sur pull request, une nouvelle poussée annule l'exécution précédente de la même PR. Sur `main` et en `workflow_dispatch`, aucune annulation : une exécution en cours va à son terme et une seule exécution suivante peut attendre (la plus récente), car l'APK de recette et la preuve iOS en dépendent.
+**Exécutions remplacées** : une nouvelle poussée annule l'exécution précédente de la même branche ou de la même PR. Sur `main`, l'exécution suivante vérifie toujours les trois paquets, l'APK de recette et iOS. Une exécution manuelle et une poussée ne s'annulent pas entre elles.
 
 En local, avec Flutter 3.47.7, depuis la racine du dépôt (dossiers complets : dernier commit ; contenu conforme : arbre de travail, modifications non committées comprises) :
 
