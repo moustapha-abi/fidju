@@ -272,6 +272,14 @@ refus "tiret au début" "-$uuid" "invalide"
 refus "caractère hors alphabet" "fidju-tablette-$uuid;ls" "invalide"
 refus "option prise pour l'identifiant" "--cle-publique" "invalide"
 
+# Locale du poste : le refus des majuscules ne dépend pas de la langue (si une locale UTF-8 est installée).
+for loc in fr_FR.UTF-8 fr_FR.utf8 C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+  locale -a 2>/dev/null | grep -qx "$loc" || continue
+  avant="$(nb)"
+  sortie="$(printf '%s' "$secret" | LC_ALL="$loc" "$outil" controler "FIDJU-TABLETTE-$uuid" "$admin" fidju-essai 2>&1)"; code=$?
+  if [ "$code" = 2 ] && [ "$(nb)" = "$avant" ] && grep -q 'invalide' <<<"$sortie"; then ok "locale $loc : majuscules refusées avant tout appel"; else ko "locale $loc : majuscules (code $code ; sortie : $sortie)"; fi
+done
+
 # controler-tous n'a pas d'<id> : il reste accepté, et ne fabrique aucun client.
 remettre_a_zero
 sortie="$(printf '%s' "$secret" | "$outil" controler-tous "$admin" fidju-essai 2>&1)"; code=$?

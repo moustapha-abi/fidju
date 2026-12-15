@@ -82,6 +82,10 @@ done
 admin="${positionnels[0]:-}"
 client_service="${positionnels[1]:-}"
 
+# Les classes [a-z] dépendent de la langue du poste (tri de la locale) : les motifs d'identifiants se
+# contrôlent en locale C, sans toucher à l'affichage des accents du reste du script.
+motif_c() { local LC_ALL=C; [[ "$1" =~ $2 ]]; }
+
 usage() {
   echo "usage : printf '%s' \"\$SECRET\" | $0 creer|controler|desactiver <id : fidju-tablette-<UUID> ou <UUID>> [--cle-publique cle.pem] <adresse /auth> <client de service> (ou controler-tous <adresse /auth> <client de service>)" >&2
   exit 2
@@ -100,15 +104,15 @@ else
     echo "identifiant de tablette incomplet : le préfixe fidju-tablette- seul ne suffit pas, il manque l'UUID de la fiche" >&2; exit 2
   elif [[ "$id_tablette" == fidju-tablette-* ]]; then
     echo "identifiant de tablette invalide : le préfixe fidju-tablette- est répété ($(printf '%q' "$id_saisi")) ; collez l'identifiant de la fiche une seule fois" >&2; exit 2
-  elif ! [[ "$id_tablette" =~ ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$ ]]; then
+  elif ! motif_c "$id_tablette" '^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$'; then
     echo "identifiant de tablette invalide ($(printf '%q' "$id_saisi")) : fidju-tablette-<UUID> ou <UUID> seul, en minuscules, chiffres et tirets, sans espace ni retour à la ligne" >&2; exit 2
   fi
 fi
 [[ "$admin" =~ ^http://(localhost|127\.0\.0\.1):[0-9]+(/auth)?$ ]] || usage
 [ -n "$client_service" ] || usage
-[[ "$royaume" =~ ^[a-z0-9-]+$ ]] || usage
+motif_c "$royaume" '^[a-z0-9-]+$' || usage
 # Adresse de retour : schéma privé de l'app seulement, chemin exact, ni joker ni paramètre.
-[[ "$adresse_retour" =~ ^sn\.fidju\.chauffeur:/[a-z0-9-]+$ ]] || { echo "adresse de retour invalide : schéma sn.fidju.chauffeur: et chemin exact seulement" >&2; exit 2; }
+motif_c "$adresse_retour" '^sn\.fidju\.chauffeur:/[a-z0-9-]+$' || { echo "adresse de retour invalide : schéma sn.fidju.chauffeur: et chemin exact seulement" >&2; exit 2; }
 if [ "$action" = creer ] && [ -z "$cle_publique" ]; then echo "--cle-publique obligatoire pour creer" >&2; exit 2; fi
 if [ -n "$cle_publique" ] && [ ! -s "$cle_publique" ]; then echo "clé publique illisible : $cle_publique" >&2; exit 2; fi
 
