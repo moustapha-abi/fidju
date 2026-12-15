@@ -265,8 +265,11 @@ tags:
          ADR 0086). Les jetons sont émis et signés par Keycloak, jamais par le cœur. Le ticket ne
          sort pas du serveur : il ne figure dans aucune réponse et l'app n'en voit rien.
       3. Le renouvellement se fait directement auprès du point de jeton Keycloak
-         (`grant_type=refresh_token`) avec le client public de l'app passager ; la déconnexion
-         par le point de fin de session Keycloak. Le cœur n'expose pas ces routes.
+         (`grant_type=refresh_token`) avec le client public de l'app passager ; la déconnexion se
+         fait aussi directement auprès de Keycloak, avec le jeton de renouvellement. Elle doit
+         révoquer la session hors ligne : après elle, ce jeton est refusé. Le point de Keycloak à
+         appeler (fin de session ou révocation) est confirmé par l'essai prévu par l'ADR 0086. Le
+         cœur n'expose pas ces routes.
       4. **Durée de session** (ADR 0086, décision 1) : 30 jours d'inactivité, 90 jours au plus
          depuis la saisie du code. Keycloak compte l'inactivité depuis le dernier renouvellement :
          l'app renouvelle donc ses jetons à chaque ouverture, dès que le réseau le permet, même si
@@ -274,11 +277,14 @@ tags:
          90 jours. Chaque jeton de renouvellement ne sert qu'une fois : l'app garde celui de la
          dernière réponse et abandonne le précédent, que Keycloak refuse désormais. Quand Keycloak
          refuse le renouvellement (session finie ou révoquée), l'app efface ses jetons et revient à
-         l'écran du numéro ; une panne de réseau ou de Keycloak ne met pas fin à la session.
+         l'écran du numéro ; une panne de réseau ou de Keycloak ne suffit pas à effacer les jetons :
+         l'app réessaie plus tard. Seule exception : si Keycloak a renouvelé les jetons mais que sa
+         réponse s'est perdue, l'ancien jeton est refusé et le passager redemande un code.
 
       Le code SMS ne sert qu'aux passagers. Aucun code n'est envoyé à un numéro rattaché à un compte
       chauffeur ou back-office (la réponse de `requestOtp` reste identique, pour ne rien révéler),
-      et `verifyOtp` ne délivre jamais de jeton à un compte qui porte un autre rôle que `PASSENGER`.
+      et `verifyOtp` ne délivre jamais de jeton à un compte qui n'est pas un compte passager
+      (description de l'opération).
 
       **Essais erronés, blocage et limites du code SMS** (L1-ACC-01)
 
@@ -775,8 +781,8 @@ paths:
         Vérifie le code. En cas de succès, crée le compte passager s'il n'existait pas et renvoie les
         jetons du client `fidju-passenger-app`, émis par Keycloak. Le cœur ne signe jamais de jeton :
         il échange auprès de Keycloak un ticket signé à usage unique, qui ne sort pas du serveur
-        (ADR 0077). Ne délivre jamais de jeton à un compte qui porte un autre rôle que `PASSENGER` :
-        les chauffeurs se connectent par identifiant et mot de passe (ADR 0010).
+        (ADR 0077). Ne délivre jamais de jeton à un compte qui n'est pas un compte passager (défini
+        ci-dessous) : les chauffeurs se connectent par identifiant et mot de passe (ADR 0010).
 
         **Session** (ADR 0086) : 30 jours d'inactivité, 90 jours au plus ; renouvellement et fin de
         session dans la description du tag `account`, « Flux de connexion du passager », point 4.
@@ -798,10 +804,12 @@ paths:
         est contrôlé par le cœur, puis par Keycloak au moment de l'échange ; la réponse est la même
         quel que soit celui des deux qui refuse :
 
-        - **Compte portant un autre rôle que `PASSENGER`**, seul ou en plus de lui (ADR 0010,
-          ADR 0077) : `403 FORBIDDEN`. Le message ne donne ni le rôle ni la raison. Ce contrôle passe
-          avant celui du compte désactivé : un compte du personnel reçoit la même réponse, actif ou
-          non. L'app affiche un refus sans en supposer la cause.
+        - **Compte qui n'est pas un compte passager** : il porte un autre rôle que `PASSENGER`, seul
+          ou en plus de lui, ou n'est pas reconnu comme compte passager (ADR 0010, ADR 0077) :
+          `403 FORBIDDEN`. Les deux rôles techniques admis par l'ADR 0086 (`default-roles-fidju` et
+          `offline_access`) ne comptent pas comme un autre rôle. Le message ne donne ni le
+          rôle ni la raison. Ce contrôle passe avant celui du compte désactivé : un compte du
+          personnel reçoit la même réponse, actif ou non. L'app affiche un refus sans en supposer la cause.
         - **Compte passager désactivé** : `403 ACCOUNT_DISABLED`.
         - **Échec de Keycloak** : `502 IDENTITY_PROVIDER_ERROR` quand Keycloak ne répond pas, échoue
           (création du compte ou échange), refuse l'échange pour une autre raison que les deux
@@ -809,7 +817,9 @@ paths:
           essai erroné n'est compté. Un compte déjà créé est conservé et retrouvé à la connexion
           suivante. L'app ne renvoie pas la même vérification, qui recevrait `422 OTP_EXPIRED` : elle
           affiche que le service est momentanément indisponible et propose de demander un nouveau
-          code, selon les délais et limites habituels de `requestOtp`.
+          code, selon les délais et limites habituels de `requestOtp`. Le message est un texte fixe,
+          sans élément de la réponse de Keycloak. Ni le ticket, ni les jetons, ni le numéro complet
+          ne figurent dans les journaux.
 
         **Route fermée.** Tant que la clé de signature du ticket manque sur le serveur (ADR 0086), la
         route n'est pas servie : `401 UNAUTHENTICATED`, comme toute route non ouverte. Rien n'est
