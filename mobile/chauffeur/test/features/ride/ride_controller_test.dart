@@ -915,4 +915,149 @@ void main() {
       expect(gateway.performed, hasLength(1));
     });
   });
+
+  group('course reçue en direct pendant la lecture de la file (#642)', () {
+    const NetworkUnavailable offline = NetworkUnavailable(NetworkFailure.unreachable);
+    const PendingRideAction pendingArrive =
+        PendingRideAction(action: RideAction.arrive, idempotencyKey: 'k1');
+
+    /// Ouvre la course avec une action en file dont la lecture attend [gate], reçoit [live] en
+    /// direct pendant cette attente, puis libère la lecture.
+    Future<void> openWithLive(
+      _GatedPendingGateway fake,
+      Completer<void> gate,
+      DriverRide live, {
+      DriverRide? initial,
+    }) async {
+      gateway = fake;
+      container = rideContainer(fake);
+      final Future<void> opening = controller().open(demoRideId, initial: initial);
+      await settle();
+      controller().onLiveRide(live);
+      gate.complete();
+      await opening;
+    }
+
+    test('annulation reçue pendant la lecture, relecture REST en échec : « annulée » reste à l\'écran', () async {
+      final Completer<void> gate = Completer<void>();
+      await openWithLive(
+        _GatedPendingGateway(gate)
+          ..pending = pendingArrive
+          ..loadError = offline,
+        gate,
+        demoRide(status: RideStatus.cancelled, revision: 5),
+      );
+
+      expect(state().ride!.status, RideStatus.cancelled);
+      expect(state().ride!.revision, 5);
+      expect(state().phase, RidePhase.closed);
+      expect(state().offline, isTrue);
+    });
+
+    test('statut plus récent que la course initiale : le plus haut revision s\'affiche, lecture en échec', () async {
+      final Completer<void> gate = Completer<void>();
+      await openWithLive(
+        _GatedPendingGateway(gate)
+          ..pending = pendingArrive
+          ..loadError = offline,
+        gate,
+        demoRide(status: RideStatus.onSite, revision: 4),
+        initial: demoRide(revision: 3),
+      );
+
+      expect(state().ride!.status, RideStatus.onSite);
+      expect(state().ride!.revision, 4);
+      expect(state().phase, RidePhase.ready);
+    });
+
+    test('message plus ancien que la course initiale : ignoré', () async {
+      final Completer<void> gate = Completer<void>();
+      await openWithLive(
+        _GatedPendingGateway(gate)
+          ..pending = pendingArrive
+          ..loadError = offline,
+        gate,
+        demoRide(revision: 2),
+        initial: demoRide(status: RideStatus.onSite, revision: 4),
+      );
+
+      expect(state().ride!.status, RideStatus.onSite);
+      expect(state().ride!.revision, 4);
+    });
+
+    test('même statut, révision plus récente : l\'action en file reste suivie par sa clé', () async {
+      final Completer<void> gate = Completer<void>();
+      await openWithLive(
+        _GatedPendingGateway(gate)
+          ..pending = pendingArrive
+          ..loadError = offline,
+        gate,
+        demoRide(revision: 4),
+      );
+
+      expect(state().phase, RidePhase.queued);
+      expect(state().action, RideAction.arrive);
+      expect(state().ride!.revision, 4);
+
+      gateway.emit('k1', RideActionDone(demoRide(status: RideStatus.onSite, revision: 5)));
+      await settle();
+      expect(state().phase, RidePhase.ready);
+      expect(state().ride!.status, RideStatus.onSite);
+    });
+
+    test('changement de course pendant la lecture : rien de l\'ancienne course n\'est affiché', () async {
+      final Completer<void> gate = Completer<void>();
+      final _GatedPendingGateway fake = _GatedPendingGateway(gate)
+        ..pending = pendingArrive
+        ..ride = demoRide(id: 'autre-course');
+      gateway = fake;
+      container = rideContainer(gateway);
+      final Future<void> opening = controller().open(demoRideId);
+      await settle();
+      controller().onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
+      fake
+        ..gate = null
+        ..pending = null;
+      await controller().open('autre-course');
+      gate.complete();
+      await opening;
+
+      expect(state().rideId, 'autre-course');
+      expect(state().ride!.id, 'autre-course');
+      expect(state().ride!.status, RideStatus.accepted);
+      expect(gateway.loaded, <String>['autre-course']);
+    });
+
+    test('changement de compte pendant la lecture : état vide, aucune lecture', () async {
+      final Completer<void> gate = Completer<void>();
+      gateway = _GatedPendingGateway(gate)..pending = pendingArrive;
+      container = rideContainer(gateway);
+      final Future<void> opening = controller().open(demoRideId);
+      await settle();
+      controller().onLiveRide(demoRide(status: RideStatus.cancelled, revision: 5));
+      container.invalidate(rideControllerProvider);
+      container.read(rideControllerProvider);
+      gate.complete();
+      await opening;
+
+      expect(state().rideId, isNull);
+      expect(state().ride, isNull);
+      expect(gateway.loaded, isEmpty);
+    });
+  });
+}
+
+/// Faux accès dont la lecture de la file attend [gate] (une seule fois) : la course peut
+/// recevoir un message en direct pendant cette attente.
+class _GatedPendingGateway extends FakeRideGateway {
+  _GatedPendingGateway(this.gate);
+
+  Completer<void>? gate;
+
+  @override
+  Future<PendingRideAction?> pendingAction(String rideId) async {
+    final Completer<void>? held = gate;
+    if (held != null) await held.future;
+    return super.pendingAction(rideId);
+  }
 }
