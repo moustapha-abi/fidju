@@ -432,6 +432,54 @@ class StaffUserUpdateServiceTests {
         assertThat(transactional.readOnly()).isFalse();
     }
 
+    /**
+     * Changement de numéro (L1-ACC-01, issue #653) : verrou de l'annuaire, ligne du compte, puis verrou de l'ancien et du
+     * nouveau numéro (celui de la première connexion d'un passager), avant l'unicité et tout appel à Keycloak.
+     */
+    @Test
+    void aChangeOfNumberLocksTheOldAndTheNewNumberBeforeAnyCheckOrKeycloakCall() {
+        StoredUser driver = driver();
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(driver));
+        when(users.findById(ACCOUNT)).thenReturn(Optional.of(driver));
+
+        service.update(ACCOUNT, parse("{\"phoneNumber\":\"+221770000977\"}"), ADMIN);
+
+        InOrder order = inOrder(users, keycloak);
+        order.verify(users).lockDirectory();
+        order.verify(users).lockStaffById(ACCOUNT);
+        order.verify(users).lockPhoneNumbers(List.of(PhoneNumber.of("+221770000901"), PhoneNumber.of("+221770000977")));
+        order.verify(users).phoneNumberTakenByOther(PhoneNumber.of("+221770000977"), ACCOUNT);
+        order.verify(users).update(eq(ACCOUNT), any(StaffUserUpdate.Result.class), eq(ADMIN), eq(NOW_MILLIS));
+    }
+
+    /** Un numéro refusé (déjà pris) a tout de même été verrouillé avant la vérification : elle reste vraie jusqu'à la fin. */
+    @Test
+    void theNumberIsLockedBeforeTheUniquenessCheckThatRefusesIt() {
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(driver()));
+        when(users.phoneNumberTakenByOther(PhoneNumber.of("+221770000999"), ACCOUNT)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.update(ACCOUNT, parse("{\"phoneNumber\":\"+221770000999\"}"), ADMIN))
+                .isInstanceOf(AccountException.class);
+
+        InOrder order = inOrder(users);
+        order.verify(users).lockPhoneNumbers(List.of(PhoneNumber.of("+221770000901"), PhoneNumber.of("+221770000999")));
+        order.verify(users).phoneNumberTakenByOther(PhoneNumber.of("+221770000999"), ACCOUNT);
+    }
+
+    /** Aucun verrou de numéro quand le numéro ne change pas (champ absent, ou valeur identique). */
+    @Test
+    void noNumberLockWithoutAChangeOfNumber() {
+        StoredUser driver = driver();
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(driver));
+        when(users.findById(ACCOUNT)).thenReturn(Optional.of(driver));
+
+        service.update(ACCOUNT, parse("{\"firstName\":\"Nouveau\"}"), ADMIN);
+        service.update(ACCOUNT, parse("{\"phoneNumber\":\"+221770000901\"}"), ADMIN);
+
+        verify(users, never()).lockPhoneNumbers(any());
+        verify(users, never()).lockPhoneNumber(any());
+    }
+
     private static StaffUserUpdate parse(String body) {
         try {
             return StaffUserRules.userUpdate(JSON.readTree(body));

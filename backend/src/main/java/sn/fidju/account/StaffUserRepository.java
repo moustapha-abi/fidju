@@ -11,6 +11,7 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
@@ -87,15 +88,48 @@ class StaffUserRepository {
     }
 
     /**
-     * Verrou consultatif de transaction propre à un numéro : les créations du compte passager d'un même numéro passent
-     * l'une après l'autre, sans empêcher celles des autres numéros ni les créations de comptes du personnel (qui tiennent
-     * {@link #lockDirectory}). Rendu à la fin de la transaction.
+     * Verrou consultatif de transaction propre à un numéro : tout ce qui crée un compte pour ce numéro ou le lui attribue
+     * (première connexion d'un passager, création d'un compte du personnel, changement de numéro d'un compte du
+     * personnel) passe l'un après l'autre, sans empêcher les autres numéros. Rendu à la fin de la transaction.
+     *
+     * <p>Ordre réel des verrous du module, le même partout : (1) verrou de l'annuaire ({@link #lockDirectory}) ; (2) ligne
+     * du compte du personnel ({@link #lockStaffById}, {@code FOR UPDATE}) ; (3) verrous de numéros, dans l'ordre croissant
+     * de leur clé ({@link #lockPhoneNumbers}). Une transaction ne prend que certains de ces niveaux, toujours dans cet
+     * ordre : création du personnel (1, 3) ; modification d'un compte (1, 2, 3) ; désactivation et réactivation (2
+     * seul) ; première connexion du passager (3 seul, puis une insertion d'une nouvelle ligne) ; idempotence : verrou
+     * pris sans attendre ({@code pg_try_advisory_xact_lock}), jamais une attente. Pas de cycle : une attente d'un niveau
+     * ne peut dépendre que d'une transaction qui tient un niveau antérieur ou le même niveau et n'a besoin, pour finir,
+     * que de niveaux postérieurs. La désactivation et la réactivation (2) n'attendent, hors la ligne du compte, que la ligne du service ouvert du chauffeur
+     * ({@code DriverAccountDeactivationGuard}, module {@code driver}, {@code FOR UPDATE}) : aucune transaction qui tient
+     * cette ligne n'attend une ligne de {@code users}, l'annuaire ou un verrou de numéro (seul le module {@code account}
+     * écrit ou verrouille {@code users} et prend ces verrous ; les autres modules ne lisent les comptes que par
+     * {@code UserDirectory}, lecture simple qui n'attend aucun verrou) ; la connexion (3) n'attend
+     * jamais une ligne de compte du personnel (elle n'écrit qu'une nouvelle ligne, et l'unicité du numéro ne peut
+     * l'opposer qu'à une transaction qui tient déjà le verrou de ce même numéro) ; la modification, qui attend le niveau 3
+     * en tenant 1 et 2, n'est attendue par aucune transaction qui tienne 3 et réclame 1 ou 2.
      */
     void lockPhoneNumber(PhoneNumber phoneNumber) {
-        jdbc.queryForObject(
-                "SELECT count(*) FROM (SELECT pg_advisory_xact_lock(:key)) AS phone_number_lock",
-                new MapSqlParameterSource("key", lockKey("account:passenger:" + phoneNumber.value())),
-                Long.class);
+        lockPhoneNumbers(List.of(phoneNumber));
+    }
+
+    /**
+     * Prend le verrou de chacun de ces numéros, dans l'ordre croissant de la clé de verrou et sans doublon : deux
+     * transactions qui visent les mêmes numéros (changement croisé A vers B et B vers A, par exemple) les prennent dans
+     * le même ordre, donc ne s'attendent jamais en cercle.
+     */
+    void lockPhoneNumbers(Collection<PhoneNumber> phoneNumbers) {
+        phoneNumbers.stream()
+                .map(StaffUserRepository::phoneLockKey)
+                .distinct()
+                .sorted()
+                .forEach(key -> jdbc.queryForObject(
+                        "SELECT count(*) FROM (SELECT pg_advisory_xact_lock(:key)) AS phone_number_lock",
+                        new MapSqlParameterSource("key", key),
+                        Long.class));
+    }
+
+    static long phoneLockKey(PhoneNumber phoneNumber) {
+        return lockKey("account:passenger:" + phoneNumber.value());
     }
 
     boolean employeeNumberExists(String employeeNumber) {

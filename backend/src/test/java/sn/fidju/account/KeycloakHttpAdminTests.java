@@ -264,6 +264,34 @@ class KeycloakHttpAdminTests {
         server.verify();
     }
 
+    /**
+     * Échec sans réponse (L1-ACC-01, issue #653) : le message de l'exception d'origine reprend l'adresse appelée, donc le
+     * numéro cherché. La cause gardée est réduite à des noms de classes, avec la trace de la cause racine ; le conteneur
+     * l'écrirait sinon avec la trace d'une exception non traitée.
+     */
+    @Test
+    void keepsNoAddressOrPhoneNumberInTheCauseOfAFailureWithoutResponse() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "?exact=true&username=%2B221770001601")).andRespond(request -> {
+            throw new java.io.IOException("connexion coupée vers " + request.getURI());
+        });
+
+        KeycloakAdminException failure = failure(() -> admin.findUserByUsername("+221770001601"));
+
+        assertThat(failure.httpStatus()).isNull();
+        assertThat(failure.getCause()).isNotNull();
+        for (Throwable t = failure; t != null; t = t.getCause()) {
+            assertThat(String.valueOf(t.getMessage())).doesNotContain("221770001601", "username=", "/users");
+        }
+        assertThat(failure.getCause().getMessage())
+                .contains("ResourceAccessException")
+                .contains("java.io.IOException");
+        java.io.StringWriter trace = new java.io.StringWriter();
+        failure.printStackTrace(new java.io.PrintWriter(trace));
+        assertThat(trace.toString()).doesNotContain("221770001601");
+        server.verify();
+    }
+
     @Test
     void reportsAFailedSearchWithoutTheResponseBody() {
         expectToken(TOKEN);
