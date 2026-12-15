@@ -41,6 +41,7 @@ import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -73,6 +74,10 @@ import sn.fidju.shared.RealtimeAudience;
  *
  * <p><strong>Données de test fictives</strong> : points arbitraires autour du point 0, 0 (départ 0,1 ; 0,2), numéro et
  * nom de test qui ne désignent personne.
+ *
+ * <p>Tâche d'expiration à 200 ms pour ce test seulement (les autres classes la coupent, application.yml de test) : le
+ * contexte est fermé après la classe ({@code @DirtiesContext}), pour que sa tâche ne clôture plus les propositions
+ * échues des classes suivantes sur la base partagée (#650).
  */
 @SpringBootTest(
         webEnvironment = WebEnvironment.RANDOM_PORT,
@@ -82,6 +87,7 @@ import sn.fidju.shared.RealtimeAudience;
         })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
+@DirtiesContext
 class DispatchOffersWebSocketIntegrationTests {
 
     private static final String QUEUE = "/user/queue/dispatch/offers";

@@ -7,8 +7,17 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.bind.PropertySourcesPlaceholdersResolver;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /** Tâche d'expiration des propositions (L1-DSP-01, partie 4a), sans base : attribution et transactions simulées. */
@@ -57,5 +66,28 @@ class OfferExpiryTests {
         assertThatThrownBy(() -> new OfferExpiryProperties(Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new OfferExpiryProperties(Duration.ofSeconds(-1)))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /**
+     * La tâche reste active en production : le fichier de réglages du cœur (celui de production, pas celui des tests)
+     * donne 5 s, et sans aucune valeur la propriété prend aussi 5 s. Seuls les tests la coupent (P365D, fichier de test).
+     */
+    @Test
+    void productionKeepsTheExpiryTaskActiveEveryFiveSeconds() throws IOException {
+        List<PropertySource<?>> loaded = new YamlPropertySourceLoader()
+                .load("production", new ClassPathResource("application.yml"));
+        MutablePropertySources sources = new MutablePropertySources();
+        loaded.forEach(sources::addLast);
+        Binder binder =
+                new Binder(ConfigurationPropertySources.from(sources), new PropertySourcesPlaceholdersResolver(sources));
+
+        Duration configured = binder.bind("fidju.dispatch.offer-expiry.interval", Duration.class)
+                .orElseThrow(() -> new AssertionError("intervalle absent du fichier de production"));
+        assertThat(configured).isEqualTo(Duration.ofSeconds(5));
+
+        Binder empty = new Binder(ConfigurationPropertySources.from(new MutablePropertySources()));
+        OfferExpiryProperties withoutAnyValue = empty
+                .bindOrCreate("fidju.dispatch.offer-expiry", OfferExpiryProperties.class);
+        assertThat(withoutAnyValue.interval()).isEqualTo(Duration.ofSeconds(5));
     }
 }
