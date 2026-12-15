@@ -283,7 +283,7 @@ class PassengerAccountsTests {
     @Test
     void anAccountWhoseIdIsAlreadyInTheDirectoryUnderAnotherNumberIsRefused() {
         when(users.findById(ACCOUNT)).thenReturn(Optional.of(local(Set.of(Role.PASSENGER), true)));
-        for (Set<Role> roles : List.of(Set.of(), Set.of(Role.PASSENGER))) {
+        for (Set<Role> roles : List.of(Set.<Role>of(), Set.of(Role.PASSENGER))) {
             when(keycloak.findUserByUsername(ACTOR, PHONE.value())).thenReturn(Optional.of(remote(roles, true)));
 
             assertThatThrownBy(() -> accounts.findOrCreate(PHONE))
