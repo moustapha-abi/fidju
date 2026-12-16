@@ -267,10 +267,15 @@ if [ -z "${FIDJU_KC_PASSENGER_TICKET_PUBLIC_KEYS:-}" ] && command -v openssl >/d
     . "$infra_dir/keycloak/extension-ticket/essai/ticket-lib.sh"
     nouvelle_cle_ec cle
     fabriquer cle "$(kid_de cle)" "$passenger_id"
-  ) > "$work/ticket" 2>/dev/null
+  ) > "$work/ticket" 2>/dev/null || true
+  ticket_ok=0
+  # Un ticket vide recevrait le même refus : le contrôle ne vaut que pour un vrai ticket (trois segments) d'un vrai compte.
+  if [ -n "$passenger_id" ] && grep -Eq '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$' "$work/ticket"; then ticket_ok=1; fi
   response="$(http -d grant_type=password -d client_id=fidju-passenger-app --data-urlencode "fidju_ticket@$work/ticket" "$token_url")"
   rm -rf "$work"
-  if printf '%s' "$response" | jq -e '.error == "invalid_grant" and .error_description == "fidju_ticket_refused" and (.access_token == null)' >/dev/null 2>&1; then
+  if [ "$ticket_ok" != 1 ]; then
+    ko "fidju-passenger-app : ticket d'essai non fabriqué, contrôle « fermé par défaut » impossible"
+  elif printf '%s' "$response" | jq -e '.error == "invalid_grant" and .error_description == "fidju_ticket_refused" and (.access_token == null)' >/dev/null 2>&1; then
     ok "fidju-passenger-app : aucune clé publique configurée, ticket signé d'une clé valide refusé (fermé par défaut)"
   else
     ko "fidju-passenger-app : un ticket est accepté ou mal refusé sans clé publique configurée (réponse : $(printf '%s' "$response" | jq -c '{error, error_description, jeton: (.access_token != null)}' 2>/dev/null))"

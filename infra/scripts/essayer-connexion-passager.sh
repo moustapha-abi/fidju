@@ -121,7 +121,7 @@ PUBLIQUE="$(sed -n 's/^FIDJU_KC_PASSENGER_TICKET_PUBLIC_KEYS=//p' "$WORK/env-gen
 nouvelle_cle_ec cle-autre
 KID_DEV="$(kid_de cle-dev)"
 KID_AUTRE="$(kid_de cle-autre)"
-masquer "$(cat "$WORK/cle-dev.pem")"
+# La clé privée n'est jamais affichée, pas même pour la masquer : `::add-mask::` ne prend que la première ligne.
 
 # ---------------------------------------------------------------------------------------------
 # Démarrage, arrêt, journal de Keycloak : comme le service du compose (même script, mêmes variables)
