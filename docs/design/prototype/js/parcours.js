@@ -622,6 +622,53 @@
   /* Parcours 2 : course saisie par l'opérateur, sans app passager : pas d'écran « vu par le passager » */
   P[1].etapes['c-annulee'].variantes = P[1].etapes['c-annulee'].variantes.filter(function (v) { return v.go !== 'annulee-chauffeur'; });
 
+  /* Course annulée par le passager ou par l'opérateur, vue du chauffeur (L1-RID-04, issue #654, proposition 60). Jouée depuis « vers le
+     passager » (ACCEPTEE) et « sur place » (SUR_PLACE) ; « Je suis disponible » ramène à « Disponible », puis une nouvelle proposition
+     s'affiche. Le cas d'une annulation apprise après une coupure de réseau montre le même écran et le même geste ; le redémarrage après l'annulation n'est pas couvert (README 60). */
+  function etapesAnnuleeAutre(avecPassager) {
+    var NOTE = 'Annulation reçue pendant la course (message du cœur ou relecture). Même gabarit que « Course payée » : pastille « Annulée », carte blanche qui dit l\'annulation en grand, puis « Je suis disponible » (jaune, 72 dp), le seul geste. Le chauffeur voit l\'annulation avant de repartir : l\'écran ne se ferme pas à l\'heure ; en revanche une proposition ou une attribution reçue passe devant (option A, proposition 60, variantes ci-dessous). Titre et texte sans auteur repris de l\'app (« Course annulée », « Cette course a été annulée. ») ; l\'auteur (« Le passager a annulé la course. », « Un opérateur FIDJU a annulé la course. ») est un texte proposé, à valider : le contrat rend le rôle de l\'auteur (cancellation.cancelledBy.role) au chauffeur, l\'app ne le lit pas encore. Aucun motif affiché (point non décidé), aucun frais, délai ni compteur, pas de rouge. Pas de « Signaler le passager » ici : suite possible (proposition 60). Pas d\'épingle de prise en charge : la position du passager ne reste pas affichée après l\'annulation.';
+    var HL = 'Sans réseau : le bandeau « Pas de réseau » se pose sur la carte ; l\'écran, le texte et le bouton ne changent pas. « Je suis disponible » ne demande pas de réseau : l\'app oublie la course et revient à « Disponible », qui dit alors « Pas de réseau : aucune nouvelle course pour le moment. ». Les propositions sont relues au retour du réseau. Rien n\'est mis en file.';
+    var REP = { label: 'Annulation apprise après une coupure de réseau', go: null, aide: 'Même écran, même geste. Le redémarrage après l\'annulation n\'est pas couvert (proposition 60).' };
+    function etape(auteur, titre, h, reprise) {
+      var k = 'c-annulee-' + auteur + (reprise ? '-reprise' : '');
+      var e = { app: 'chf', ecran: 'c_annulee_autre', ref: 4, statut: 'ANNULEE', titre: titre, heure: h,
+        set: { annAuteur: auteur, annAutreSuite: 'c-dispo-apres' },
+        note: reprise ? 'Annulation apprise après une coupure de réseau : au retour du réseau, l\'app relit la course (ANNULEE) et affiche le même écran, avec le même geste. Le cas « redémarrage après l\'annulation » n\'est pas couvert : l\'app arrive sur « Disponible » sans écran ni message (proposition 60, question ouverte). ' + NOTE : NOTE, hl: HL, variantes: [] };
+      if (!reprise) e.variantes.push({ label: 'Sans réseau', net: false, go: k, erreur: true, aide: 'Le bouton reste actif : le geste est local.' },
+        { label: REP.label, go: k + '-reprise', aide: REP.aide });
+      else e.variantes.push({ label: 'Sans réseau', net: false, go: k, erreur: true });
+      e.variantes.push({ label: 'Une nouvelle proposition arrive sur cet écran', go: 'c-offre-apres', aide: 'Option A : la proposition passe devant l\'écran, comme après une annulation par le chauffeur.' },
+        { label: 'Une course est attribuée par l\'opérateur', go: 'c-vers', aide: 'Option A : la course attribuée (déjà ACCEPTEE) passe devant et s\'ouvre à « Vers le passager » (le prototype reprend l\'écran du parcours).' });
+      if (avecPassager && auteur === 'passager') e.variantes.push({ label: 'Voir l\'écran du passager', go: 'annulee', aide: 'Ce que voit le passager qui annule (proposition 59).' });
+      if (avecPassager && auteur === 'operateur') e.variantes.push({ label: 'Voir l\'écran du passager', go: 'annulee-operateur', aide: 'Ce que voit le passager quand l\'opérateur annule (proposition 59).' });
+      return e;
+    }
+    var o = {};
+    if (avecPassager) { o['c-annulee-passager'] = etape('passager', 'Téléphone : course annulée par le passager', '10:27', false); o['c-annulee-passager-reprise'] = etape('passager', 'Téléphone : annulation apprise après une coupure de réseau (passager)', '10:27', true); }
+    o['c-annulee-operateur'] = etape('operateur', 'Téléphone : course annulée par l\'opérateur', '10:27', false);
+    o['c-annulee-operateur-reprise'] = etape('operateur', 'Téléphone : annulation apprise après une coupure de réseau (opérateur)', '10:27', true);
+    o['c-annulee-sans-auteur'] = { app: 'chf', ecran: 'c_annulee_autre', ref: 4, statut: 'ANNULEE', titre: 'Téléphone : course annulée, auteur non précisé', heure: '10:27',
+      set: { annAuteur: null, annAutreSuite: 'c-dispo-apres' }, hl: HL,
+      note: 'Auteur autre que le passager ou l\'opérateur (gestionnaire de flotte, support, administrateur, système), ou rôle non lu : l\'écran dit seulement « Cette course a été annulée. » (texte de l\'app, repris mot pour mot). Même geste.',
+      variantes: [{ label: 'Sans réseau', net: false, go: 'c-annulee-sans-auteur', erreur: true }] };
+    o['c-dispo-apres'] = { app: 'chf', ecran: 'c_dispo', ref: 4, titre: 'Téléphone : disponible après l\'annulation', heure: '10:28', set: { annAuteur: null },
+      note: 'Après « Je suis disponible » : le téléphone redevient disponible, sans message (comme après « Course payée »). Une nouvelle proposition s\'affiche (étape suivante). Sans réseau, l\'écran Disponible dit « Pas de réseau : aucune nouvelle course pour le moment. ».',
+      evt: { label: 'Une nouvelle proposition arrive', go: 'c-offre-apres' } };
+    var base = P[0].etapes['c-offre'];
+    o['c-offre-apres'] = { app: 'chf', ecran: base.ecran, ref: 4, statut: 'RECHERCHE', titre: 'Téléphone : nouvelle proposition après l\'annulation', heure: '10:31',
+      note: 'Le téléphone est de nouveau disponible : la proposition suivante s\'affiche comme à l\'ordinaire (« Accepter », « Refuser »). Sans ce retour à « Disponible », l\'app se croyait toujours en course et ignorait les propositions (constat de l\'issue #654).' };
+    return o;
+  }
+  Object.assign(P[0].etapes, etapesAnnuleeAutre(true));
+  Object.assign(P[1].etapes, etapesAnnuleeAutre(false));
+  [P[0], P[1]].forEach(function (pc, i) {
+    ['c-vers', 'c-surplace'].forEach(function (k) {
+      var v = pc.etapes[k].variantes = pc.etapes[k].variantes || [];
+      if (i === 0) v.push({ label: 'Le passager annule', go: 'c-annulee-passager', erreur: true, aide: 'Écran « Course annulée » du chauffeur (proposition 60).' });
+      v.push({ label: 'L\'opérateur annule la course', go: 'c-annulee-operateur', erreur: true, aide: 'Même écran, auteur « opérateur » (proposition 60).' });
+    });
+  });
+
   window.PARCOURS = P;
   window.PARCOURS_REF = REF;
 })();
