@@ -87,8 +87,9 @@ void main() {
       expect(find.text(fr.trackingSearchingText), findsOneWidget);
       expect(find.text('Gare routière'), findsOneWidget);
       expect(find.text(fr.trackingSummary('500', 'Wave')), findsOneWidget);
-      // Pas d'écran provisoire ni de bouton qui promet une fonction absente.
-      expect(find.text('Annuler la demande'), findsNothing);
+      // L'annulation de la demande est offerte dès la recherche (L1-RID-04) ; rien ne part
+      // avant « Confirmer l'annulation ».
+      expect(find.text(fr.cancelRequestButton), findsOneWidget);
     });
 
     testWidgets('« Retour » du système depuis le suivi ne ramène pas au prix', (

@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:passager/core/live_providers.dart';
+import 'package:passager/features/cancel/cancel_route.dart';
+import 'package:passager/features/cancel/cancel_screen.dart';
 import 'package:passager/features/ride/order/order_controller.dart';
 import 'package:passager/features/ride/order/order_models.dart';
 import 'package:passager/features/ride/order/ride_api.dart';
@@ -185,6 +187,10 @@ Future<ProviderContainer> pumpTracking(
       GoRoute(
         path: trackingRoutePath,
         builder: (BuildContext context, GoRouterState state) => const SearchingScreen(),
+      ),
+      GoRoute(
+        path: cancelRoutePath,
+        builder: (BuildContext context, GoRouterState state) => const CancelScreen(),
       ),
     ],
   );

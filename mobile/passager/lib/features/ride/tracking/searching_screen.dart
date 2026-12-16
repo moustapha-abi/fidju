@@ -8,9 +8,11 @@ import 'package:go_router/go_router.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../alert/alert_flow.dart';
 import '../../auth/return_location.dart';
+import '../../cancel/cancel_route.dart';
 import '../order/order_controller.dart';
 import '../price/price_providers.dart';
 import '../price/xof_format.dart';
+import 'ride_summary.dart';
 import 'ride_tracking.dart';
 import 'tracked_ride.dart';
 import 'tracking_route.dart';
@@ -28,8 +30,12 @@ import 'tracking_route.dart';
 /// - `TERMINEE` : arrivée et montant dû (maquette `p_arrivee`) ;
 /// - `PAYEE` et `ANNULEE` : message de fin (maquette `p_annulee` pour `ANNULEE`).
 ///
+/// L'annulation est offerte avant la prise en charge (L1-RID-04, ADR 0084) :
+/// « Annuler la demande » en recherche et en attente de l'opérateur, lien « Annuler » en
+/// `ACCEPTEE` et `SUR_PLACE`, rien en `EN_COURSE` et après.
+///
 /// Page pleine, sans carte : la position du chauffeur, le temps d'arrivée
-/// estimé, l'annulation, le partage, le paiement Wave et la notation
+/// estimé, le partage, le paiement Wave et la notation
 /// sont d'autres parties de L1-RID-04 et des stories de paiement : aucun bouton
 /// ne les promet d'ici là. Sans réseau, l'écran garde le dernier état connu et
 /// le dit par un bandeau.
@@ -255,7 +261,7 @@ class _Body extends StatelessWidget {
         children: <Widget>[
           StatusBanner(message: l10n.trackingUnknownStatus, variant: StatusBannerVariant.warning),
           const SizedBox(height: FidjuSpacing.lg),
-          _Summary(ride: ride, text: text),
+          RideSummary(ride: ride, text: text),
         ],
       ),
     };
@@ -342,10 +348,30 @@ class _Searching extends StatelessWidget {
           ),
         ),
         const SizedBox(height: FidjuSpacing.lg),
-        _Summary(ride: ride, text: text),
+        RideSummary(ride: ride, text: text),
+        // L1-RID-04 : l'annulation est offerte avant la prise en charge. Elle ouvre
+        // l'écran de confirmation ; rien ne part avant « Confirmer l'annulation ».
+        const SizedBox(height: FidjuSpacing.lg),
+        _CancelRequestButton(rideId: ride.id),
       ],
     );
   }
+}
+
+/// « Annuler la demande » : bouton à contour noir, commun à la recherche et à l'attente de
+/// l'opérateur (maquette, proposition 59).
+class _CancelRequestButton extends StatelessWidget {
+  const _CancelRequestButton({required this.rideId});
+
+  final String rideId;
+
+  @override
+  Widget build(BuildContext context) => FidjuButton(
+    key: const ValueKey<String>('tracking-cancel-request'),
+    label: AppLocalizations.of(context).cancelRequestButton,
+    variant: FidjuButtonVariant.secondary,
+    onPressed: () => openCancellation(context, rideId),
+  );
 }
 
 /// `DISPATCH_OPERATEUR` : icône d'attente sur disque jaune, titre, texte et rappel
@@ -399,73 +425,16 @@ class _OperatorDispatch extends StatelessWidget {
           ),
         ),
         const SizedBox(height: FidjuSpacing.lg),
-        _Summary(ride: ride, text: text),
+        RideSummary(ride: ride, text: text),
+        const SizedBox(height: FidjuSpacing.lg),
+        _CancelRequestButton(rideId: ride.id),
       ],
     );
   }
 }
 
-/// Rappel de la destination, du montant dû et du mode de paiement.
-class _Summary extends StatelessWidget {
-  const _Summary({required this.ride, required this.text});
-
-  final TrackedRide ride;
-  final TextTheme text;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final String method = switch (ride.paymentMethod) {
-      PassengerPaymentMethod.wave => l10n.pricePaymentWave,
-      PassengerPaymentMethod.cash => l10n.pricePaymentCash,
-    };
-    final String summary = l10n.trackingSummary(
-      formatXofNumber(ride.amountDueXof),
-      method,
-    );
-    return Semantics(
-      container: true,
-      label: l10n.trackingSummaryLabel,
-      child: DecoratedBox(
-        key: const ValueKey<String>('tracking-summary'),
-        decoration: BoxDecoration(
-          color: FidjuColors.gray50,
-          borderRadius: BorderRadius.circular(FidjuRadii.card),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(FidjuSpacing.md),
-          child: Row(
-            children: <Widget>[
-              // Sans nom d'arrivée, pas de drapeau : il désignerait une arrivée absente.
-              ExcludeSemantics(
-                child: Icon(
-                  ride.destinationName != null
-                      ? Icons.flag_outlined
-                      : (ride.paymentMethod == PassengerPaymentMethod.wave
-                            ? Icons.smartphone_outlined
-                            : Icons.payments_outlined),
-                ),
-              ),
-              const SizedBox(width: FidjuSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    if (ride.destinationName != null) ...<Widget>[
-                      Text(ride.destinationName!, style: text.labelLarge),
-                      Text(summary, style: text.bodyMedium),
-                    ] else
-                      Text(summary, style: text.labelLarge),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
+/// Au-delà de cette taille de texte, le lien « Annuler » passe sous le rappel de la course.
+const double _linkBesideSummaryMaxScale = 1.3;
 
 /// `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` : bandeau noir, trois étapes, carte du
 /// chauffeur, rappel du montant et bouton Alerte (maquette `p_suivi`, sans carte ni boutons des
@@ -527,7 +496,30 @@ class _Following extends StatelessWidget {
           _DriverCard(driver: ride.driver, vehicle: ride.vehicle, text: text),
           const SizedBox(height: FidjuSpacing.lg),
         ],
-        _Summary(ride: ride, text: text),
+        // L1-RID-04 : le lien « Annuler » est offert en `ACCEPTEE` et `SUR_PLACE`, jamais en
+        // `EN_COURSE` (le cœur refuse `409` après la prise en charge). Il ouvre l'écran de
+        // confirmation ; rien ne part avant « Confirmer l'annulation ».
+        if (ride.stage == TrackingStage.inProgress)
+          RideSummary(ride: ride, text: text)
+        else if (MediaQuery.textScalerOf(context).scale(10) / 10 > _linkBesideSummaryMaxScale)
+          // Texte très agrandi : le lien passe sous le rappel, à droite, au lieu de le
+          // comprimer.
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              RideSummary(ride: ride, text: text),
+              Align(alignment: Alignment.centerRight, child: _CancelRideLink(rideId: ride.id)),
+            ],
+          )
+        else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              Expanded(child: RideSummary(ride: ride, text: text)),
+              const SizedBox(width: FidjuSpacing.sm),
+              _CancelRideLink(rideId: ride.id),
+            ],
+          ),
         // ADR 0024 : l'alerte est offerte dès `ACCEPTEE`, jusqu'à `EN_COURSE` seulement.
         // Rouge de la charte, dernier geste de l'écran (maquette `p_suivi`).
         const SizedBox(height: FidjuSpacing.lg),
@@ -539,6 +531,48 @@ class _Following extends StatelessWidget {
           onPressed: () => unawaited(openPassengerAlert(context, ride.id)),
         ),
       ],
+    );
+  }
+}
+
+/// Lien « Annuler » du suivi (maquette `p_suivi`) : texte souligné, zone tactile de 48 dp au
+/// moins. Un lecteur d'écran lit « Annuler la course ».
+class _CancelRideLink extends StatelessWidget {
+  const _CancelRideLink({required this.rideId});
+
+  final String rideId;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final TextStyle style = FidjuTypography.of(context).labelLarge!.copyWith(
+      fontWeight: FontWeight.w600,
+      decoration: TextDecoration.underline,
+      color: FidjuColors.black,
+    );
+    return Semantics(
+      button: true,
+      label: l10n.cancelRideLinkSemantics,
+      excludeSemantics: true,
+      onTap: () => openCancellation(context, rideId),
+      child: TextButton(
+        key: const ValueKey<String>('tracking-cancel-ride'),
+        onPressed: () => openCancellation(context, rideId),
+        style: ButtonStyle(
+          minimumSize: WidgetStatePropertyAll<Size>(
+            Size(FidjuMetrics.touchTarget(context), FidjuMetrics.touchTarget(context)),
+          ),
+          padding: const WidgetStatePropertyAll<EdgeInsets>(
+            EdgeInsets.symmetric(horizontal: FidjuSpacing.md, vertical: FidjuSpacing.sm),
+          ),
+          foregroundColor: const WidgetStatePropertyAll<Color>(FidjuColors.black),
+          textStyle: WidgetStatePropertyAll<TextStyle>(style),
+          shape: WidgetStatePropertyAll<OutlinedBorder>(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(FidjuRadii.small)),
+          ),
+        ),
+        child: Text(l10n.cancelRideLink, style: style),
+      ),
     );
   }
 }
