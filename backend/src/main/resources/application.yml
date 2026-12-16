@@ -196,6 +196,13 @@ fidju:
   # Conservation de la trace d'accès aux encaissements d'une remise de caisse (listCashHandoverPayments ;
   # sn.fidju.driver.CashHandoverAccessTracePurge) : 3 mois après la consultation, fixé par l'ADR 0046 (point 6), valeur
   # par défaut dans CashHandoverAccessTraceProperties. Purge une fois par heure.
+  # Conservation du nom d'utilisateur Keycloak retenu pour le numéro d'une première connexion échouée
+  # (passenger_keycloak_usernames ; sn.fidju.account.PassengerUsernamePurge) : 30 jours après la réservation, décision du
+  # product owner titulaire du 16 décembre 2026 (PR #673, choix A), valeur par défaut dans
+  # PassengerUsernameRetentionProperties. Purge une fois par heure. Ne se change pas sans nouvelle décision.
+  # account:
+  #   passenger-usernames:
+  #     retention: 30d
   # driver:
   #   planned-shift-journal:
   #     retention: P12M

@@ -842,6 +842,31 @@
   "@rideClosedCancelledText": {
     "description": "Texte quand la course lue est ANNULEE."
   },
+  "rideCancelledByPassenger": "Le passager a annulé la course.",
+  "@rideCancelledByPassenger": {
+    "description": "Phrase de « Course annulée » quand le rôle de l’auteur de l’annulation est PASSENGER (L1-RID-04, proposition 60 du design, choix 2). Ne dit rien du motif."
+  },
+  "rideCancelledByOperator": "Un opérateur FIDJU a annulé la course.",
+  "@rideCancelledByOperator": {
+    "description": "Phrase de « Course annulée » quand le rôle de l’auteur de l’annulation est OPERATOR. Même formule que l’app passager."
+  },
+  "rideCancelledPickup": "Prise en charge : {place}",
+  "@rideCancelledPickup": {
+    "description": "Repère de prise en charge, en texte, sous la phrase de « Course annulée » : le chauffeur reconnaît la course. Aucune position, aucune épingle.",
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "rideStatusCancelled": "Annulée",
+  "@rideStatusCancelled": {
+    "description": "Pastille grise de « Course annulée » par le passager ou l’opérateur."
+  },
+  "rideCancelledOffline": "Hors réseau",
+  "@rideCancelledOffline": {
+    "description": "Bandeau de « Course annulée » sans réseau : « Hors réseau » seul, rien n’est à envoyer depuis cet écran (choix 3 de la proposition 60)."
+  },
   "rideClosedOtherTitle": "Course à une autre étape",
   "@rideClosedOtherTitle": {
     "description": "Titre quand la course n’est ni ACCEPTEE ni SUR_PLACE."
