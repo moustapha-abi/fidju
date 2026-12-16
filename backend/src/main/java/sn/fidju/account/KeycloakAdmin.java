@@ -25,7 +25,8 @@ interface KeycloakAdmin {
      * Compte à créer. Ni mot de passe ni attribut : le numéro de téléphone, la langue et le profil chauffeur restent
      * dans la table locale du module.
      *
-     * @param username nom d'utilisateur (identifiant de connexion)
+     * @param username nom d'utilisateur (identifiant de connexion) : le matricule d'un chauffeur, le numéro d'un compte
+     *     du personnel sans matricule, un nom opaque pour un passager ({@link PassengerUsernames})
      * @param firstName prénom, ou {@code null} pour un passager qui ne l'a pas renseigné (non envoyé à Keycloak)
      * @param lastName nom, ou {@code null} (même cas)
      * @param email courriel, ou {@code null}
@@ -50,6 +51,7 @@ interface KeycloakAdmin {
      * @param email courriel, ou {@code null}
      * @param realmRoles rôles de royaume du contrat portés par le compte (rôles effectifs) ; les autres rôles du royaume
      *     ({@code default-roles-fidju}…) sont ignorés
+     * @param technicalRoles rôles techniques ({@link TechnicalRole}) portés par le compte (rôles effectifs)
      * @param enabled compte actif dans Keycloak
      */
     record ExistingKeycloakUser(
@@ -59,18 +61,32 @@ interface KeycloakAdmin {
             String lastName,
             String email,
             Set<Role> realmRoles,
+            Set<TechnicalRole> technicalRoles,
             boolean enabled) {
 
         public ExistingKeycloakUser {
             Objects.requireNonNull(id, "id");
             realmRoles = Set.copyOf(realmRoles);
+            technicalRoles = Set.copyOf(technicalRoles);
+        }
+
+        /** Compte sans rôle technique. */
+        ExistingKeycloakUser(
+                UUID id,
+                Instant createdAt,
+                String firstName,
+                String lastName,
+                String email,
+                Set<Role> realmRoles,
+                boolean enabled) {
+            this(id, createdAt, firstName, lastName, email, realmRoles, Set.of(), enabled);
         }
 
         /** Sans le nom ni le courriel. */
         @Override
         public String toString() {
             return "ExistingKeycloakUser[id=" + id + ", createdAt=" + createdAt + ", realmRoles=" + realmRoles
-                    + ", enabled=" + enabled + "]";
+                    + ", technicalRoles=" + technicalRoles + ", enabled=" + enabled + "]";
         }
     }
 
@@ -114,18 +130,29 @@ interface KeycloakAdmin {
      * Cherche le compte de ce nom d'utilisateur exact (sans tenir compte de la casse, comme Keycloak) : sert à
      * réconcilier une création à l'issue inconnue.
      *
-     * @return le compte, ses rôles du contrat et son état actif, ou vide s'il n'existe pas
+     * @return le compte, ses rôles du contrat, ses rôles techniques et son état actif, ou vide s'il n'existe pas
      * @throws KeycloakAdminException échec de Keycloak
      */
     Optional<ExistingKeycloakUser> findUserByUsername(String username);
 
     /**
-     * Attribue au compte ces rôles de royaume. Un rôle déjà attribué n'est pas une erreur (renvoi d'une modification
-     * interrompue).
+     * Attribue au compte ces rôles de royaume du contrat, <b>sans rôle technique</b> : c'est le seul chemin des comptes du
+     * personnel, qui ne reçoivent donc jamais {@link TechnicalRole#OFFLINE_ACCESS} (ADR 0086).
      *
-     * @throws KeycloakAdminException rôle introuvable dans le royaume, ou échec de Keycloak
+     * @throws KeycloakAdminException voir {@link #assignRealmRoles(UUID, Set, Set)}
      */
-    void assignRealmRoles(UUID userId, Set<Role> roles);
+    default void assignRealmRoles(UUID userId, Set<Role> roles) {
+        assignRealmRoles(userId, roles, Set.of());
+    }
+
+    /**
+     * Attribue au compte ces rôles de royaume, du contrat et techniques, <b>en une seule requête</b> : tous ou aucun
+     * (un rôle introuvable dans le royaume refuse l'ensemble avant toute écriture). Un rôle déjà attribué n'est pas une
+     * erreur (renvoi d'une modification interrompue).
+     *
+     * @throws KeycloakAdminException rôle introuvable dans le royaume (le message nomme le rôle), ou échec de Keycloak
+     */
+    void assignRealmRoles(UUID userId, Set<Role> roles, Set<TechnicalRole> technicalRoles);
 
     /**
      * Retire au compte ces rôles de royaume ({@code updateUser}). Un rôle qu'il n'a pas n'est pas une erreur (renvoi

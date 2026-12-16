@@ -157,6 +157,7 @@ class StaffUserUpdateApiIntegrationTests {
         }
         assertThat(firstName(driver)).isEqualTo("PrenomU4");
         assertThat(keycloak.rolesOf(driver)).containsExactly(Role.DRIVER);
+        assertThat(keycloak.technicalRolesOf(driver)).isEmpty();
         assertThat(auditTrail()).hasSize(callsBefore);
         assertThat(changes()).isEmpty();
         assertThat(storedResponses()).isZero();

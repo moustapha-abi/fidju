@@ -3,7 +3,9 @@ package sn.fidju.account;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
@@ -48,6 +50,8 @@ class KeycloakHttpAdminTests {
     private static final String TOKEN_URL = BASE + "/realms/fidju/protocol/openid-connect/token";
     private static final String USERS_URL = BASE + "/admin/realms/fidju/users";
     private static final UUID USER = UUID.fromString("5f0c2a7e-3b1d-4c2a-9e8f-0a1b2c3d4e5f");
+    /** Nom d'utilisateur opaque d'un passager : un UUID tiré au hasard, sans lien avec son numéro. */
+    private static final String OPAQUE = "0c3e9a52-7b6d-4f1a-9d0e-5a8b2c4d6e01";
 
     private MockRestServiceServer server;
     private MutableClock clock;
@@ -206,6 +210,8 @@ class KeycloakHttpAdminTests {
         assertThat(found.lastName()).isEqualTo("Diatta");
         assertThat(found.email()).isEqualTo("awa@fidju.test");
         assertThat(found.realmRoles()).containsExactly(Role.OPERATOR);
+        // Rôle technique lu à part des rôles du contrat ; default-roles-fidju est ignoré.
+        assertThat(found.technicalRoles()).containsExactly(TechnicalRole.OFFLINE_ACCESS);
         assertThat(found.enabled()).isTrue();
         assertThat(found.toString()).doesNotContain("Awa", "Diatta", "awa@fidju.test");
         server.verify();
@@ -230,20 +236,24 @@ class KeycloakHttpAdminTests {
         }
     }
 
-    /** Compte passager : ni prénom, ni nom, ni courriel dans la requête (le passager les renseigne ensuite). */
+    /**
+     * Compte passager : nom d'utilisateur opaque (jamais le numéro), ni prénom, ni nom, ni courriel dans la requête (le
+     * passager les renseigne ensuite).
+     */
     @Test
     void createsAPassengerAccountWithoutNameNorEmail() {
         expectToken(TOKEN);
         server.expect(requestTo(USERS_URL))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(jsonPath("$.username").value("+221770000204"))
+                .andExpect(jsonPath("$.username").value(OPAQUE))
+                .andExpect(content().string(not(containsString("221"))))
                 .andExpect(jsonPath("$.firstName").doesNotExist())
                 .andExpect(jsonPath("$.lastName").doesNotExist())
                 .andExpect(jsonPath("$.email").doesNotExist())
                 .andExpect(jsonPath("$.enabled").value(true))
                 .andRespond(withCreatedEntity(URI.create(USERS_URL + "/" + USER)));
 
-        UUID id = admin.createUser(new KeycloakAdmin.NewKeycloakUser("+221770000204", null, null, null));
+        UUID id = admin.createUser(new KeycloakAdmin.NewKeycloakUser(OPAQUE, null, null, null));
 
         assertThat(id).isEqualTo(USER);
         server.verify();
@@ -328,6 +338,93 @@ class KeycloakHttpAdminTests {
                 .andRespond(withNoContent());
 
         admin.assignRealmRoles(USER, EnumSet.of(Role.DRIVER, Role.OPERATOR));
+        server.verify();
+    }
+
+    /** Compte passager : {@code PASSENGER} et {@code offline_access} partent ensemble, en une seule requête. */
+    @Test
+    void assignsPassengerAndOfflineAccessTogetherInASingleRequest() {
+        expectToken(TOKEN);
+        String mappings = USERS_URL + "/" + USER + "/role-mappings/realm";
+        server.expect(requestTo(mappings + "/available"))
+                .andRespond(withSuccess(
+                        "[{\"id\":\"r-offline\",\"name\":\"offline_access\"},"
+                                + "{\"id\":\"r-passenger\",\"name\":\"PASSENGER\"},"
+                                + "{\"id\":\"r-driver\",\"name\":\"DRIVER\"}]",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(mappings))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer " + TOKEN))
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].id").value("r-passenger"))
+                .andExpect(jsonPath("$[0].name").value("PASSENGER"))
+                .andExpect(jsonPath("$[1].id").value("r-offline"))
+                .andExpect(jsonPath("$[1].name").value("offline_access"))
+                .andRespond(withNoContent());
+
+        admin.assignRealmRoles(USER, Set.of(Role.PASSENGER), Set.of(TechnicalRole.OFFLINE_ACCESS));
+        server.verify();
+    }
+
+    /**
+     * Rôle {@code offline_access} absent du royaume : échec qui le nomme, <b>aucune écriture</b> (pas même
+     * {@code PASSENGER}) : le test échouerait sur toute requête {@code POST} non attendue.
+     */
+    @Test
+    void refusesEverythingWhenOfflineAccessIsMissingFromTheRealm() {
+        expectToken(TOKEN);
+        String mappings = USERS_URL + "/" + USER + "/role-mappings/realm";
+        server.expect(requestTo(mappings + "/available"))
+                .andRespond(withSuccess("[{\"id\":\"r-passenger\",\"name\":\"PASSENGER\"}]",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(mappings))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() ->
+                        admin.assignRealmRoles(USER, Set.of(Role.PASSENGER), Set.of(TechnicalRole.OFFLINE_ACCESS)))
+                .isInstanceOf(KeycloakAdminException.class)
+                .hasMessageContaining("offline_access")
+                .hasMessageNotContaining(USER.toString());
+        server.verify();
+    }
+
+    /** Compte repris qui a déjà {@code PASSENGER} : seul {@code offline_access} est écrit. */
+    @Test
+    void assignsOnlyTheMissingRoleOfAResumedPassenger() {
+        expectToken(TOKEN);
+        String mappings = USERS_URL + "/" + USER + "/role-mappings/realm";
+        server.expect(requestTo(mappings + "/available"))
+                .andRespond(withSuccess("[{\"id\":\"r-offline\",\"name\":\"offline_access\"}]",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(mappings))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].name").value("offline_access"))
+                .andRespond(withNoContent());
+
+        admin.assignRealmRoles(USER, Set.of(), Set.of(TechnicalRole.OFFLINE_ACCESS));
+        server.verify();
+    }
+
+    /** Un compte lu sans {@code offline_access} (ni autre rôle technique du royaume) n'a aucun rôle technique. */
+    @Test
+    void readsNoTechnicalRoleWhenTheAccountHasNone() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "?exact=true&username=" + OPAQUE))
+                .andRespond(withSuccess(
+                        "[{\"id\":\"" + USER + "\",\"username\":\"" + OPAQUE + "\",\"enabled\":true}]",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(USERS_URL + "/" + USER + "/role-mappings/realm/composite"))
+                .andRespond(withSuccess(
+                        "[{\"id\":\"r-passenger\",\"name\":\"PASSENGER\"},"
+                                + "{\"id\":\"r-uma\",\"name\":\"uma_authorization\"}]",
+                        MediaType.APPLICATION_JSON));
+
+        KeycloakAdmin.ExistingKeycloakUser found = admin.findUserByUsername(OPAQUE).orElseThrow();
+
+        assertThat(found.realmRoles()).containsExactly(Role.PASSENGER);
+        assertThat(found.technicalRoles()).isEmpty();
         server.verify();
     }
 
