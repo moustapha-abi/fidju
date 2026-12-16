@@ -2117,5 +2117,29 @@
   "reportFailureRefusedUnconfirmed": "FIDJU a refusé le renvoi. Le premier envoi a peut-être été enregistré. Touchez de nouveau « Envoyer le signalement ».",
   "@reportFailureRefusedUnconfirmed": {
     "description": "Refus sans code connu reçu au renvoi d’un envoi non confirmé : la clé et le texte sont gardés. Texte absent de la maquette, à valider par le design."
+  },
+  "localDatabaseErrorTitle": "Données du téléphone inaccessibles",
+  "@localDatabaseErrorTitle": {
+    "description": "Titre de l’écran plein affiché au démarrage quand la base chiffrée du téléphone ne s’ouvre pas (clé absente, Keystore illisible, base illisible). Texte à valider par le design et le product owner (issue #674, question 1)."
+  },
+  "localDatabaseErrorText": "L’application n’arrive pas à ouvrir les données qu’elle garde sur ce téléphone. Vous ne pouvez pas prendre votre service pour le moment. Touchez « Réessayer ».",
+  "@localDatabaseErrorText": {
+    "description": "Phrase de l’écran d’échec d’ouverture de la base : ne cite ni chemin, ni clé, ni code technique."
+  },
+  "localDatabaseErrorAgainText": "La nouvelle ouverture a échoué. L’application n’arrive toujours pas à lire les données gardées sur ce téléphone. Touchez « Réessayer ».",
+  "@localDatabaseErrorAgainText": {
+    "description": "Phrase affichée après un « Réessayer » qui a lui aussi échoué."
+  },
+  "localDatabaseErrorAdvice": "Si le message revient, prévenez votre gestionnaire de flotte. N’effacez pas les données de l’application et ne la désinstallez pas : des actions pas encore envoyées peuvent s’y trouver.",
+  "@localDatabaseErrorAdvice": {
+    "description": "Consigne de l’écran d’échec d’ouverture de la base. Ne dit pas que rien n’est perdu : on ne le sait pas."
+  },
+  "localDatabaseRetry": "Réessayer",
+  "@localDatabaseRetry": {
+    "description": "Bouton de l’écran d’échec d’ouverture de la base : tente une nouvelle ouverture sans redémarrer l’application."
+  },
+  "localDatabaseRetrying": "Ouverture en cours…",
+  "@localDatabaseRetrying": {
+    "description": "Libellé du bouton « Réessayer » pendant la nouvelle ouverture de la base (bouton inactif)."
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chauffeur/core/outbox_wiring.dart';
 import 'package:chauffeur/features/alert/alert_controller.dart';
 import 'package:chauffeur/features/alert/alert_gateway.dart';
 import 'package:chauffeur/features/alert/alert_state.dart';
@@ -389,7 +390,8 @@ void main() {
     final List<UserScopeListener> listeners = c.read(chauffeurUserScopeListeners);
 
     expect(listeners.whereType<ServiceScopeListener>(), hasLength(1));
-    expect(listeners, hasLength(2));
+    expect(listeners.whereType<OutboxUserScopeListener>(), hasLength(1));
+    expect(listeners, hasLength(3));
   });
 
   group('course hélée', () {

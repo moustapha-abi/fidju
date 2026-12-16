@@ -131,9 +131,9 @@ class OutboxShiftTransport implements ShiftTransport {
 }
 
 /// [ShiftTransport] qui lit le socle (client d'API, file locale) à chaque appel
-/// plutôt qu'à la création : tant que l'app ne fournit pas la base locale (mission
-/// 6), l'échec se produit dans l'appel, où l'écran le traite (« Lecture impossible »
-/// et déconnexion possible), et non à la construction de l'écran.
+/// plutôt qu'à la création : un échec (base ou réseau) se produit dans l'appel, où
+/// l'écran le traite (« Lecture impossible » et déconnexion possible), et non à la
+/// construction de l'écran.
 class ProviderShiftTransport implements ShiftTransport {
   const ProviderShiftTransport(this._ref);
 

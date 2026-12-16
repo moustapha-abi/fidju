@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:http/http.dart' as http;
 
+import '../data/local/local_databases.dart';
 import '../features/auth/auth_providers.dart';
 import '../features/auth/driver_auth_config.dart';
 import '../features/auth/tablet_token_client.dart';
 import '../features/offer/offer_live.dart';
 import 'api_providers.dart';
+import 'outbox_config.dart';
 
 /// Surcharges de la racine de l'app, communes à `main()` et au test d'assemblage.
 ///
@@ -17,17 +19,24 @@ import 'api_providers.dart';
 /// REST, sans jeton en clair. Le cœur publiera `DISPATCH_OFFER` et `DISPATCH_OFFER_CLOSED`
 /// avec l'issue #619 (en cours) ; sans ces messages, le rattrapage REST reste la seule source.
 ///
-/// Reste à brancher (parties suivantes de L1-MOB-00f) : la file locale
-/// (`outboxRepositoryProvider`, `outboxConfigProvider`, base chiffrée) et les paramètres
-/// du suivi.
+/// File locale : [databases] (bases chiffrées déjà ouvertes, voir `LocalDatabaseGate`)
+/// fournit la base des actions et celle des positions ; la file lit les réglages de
+/// [chauffeurOutboxConfig] et le compte courant de la session du socle. Le suivi des
+/// positions n'est PAS branché (`trackingConfigRefreshIntervalProvider` reste absent) :
+/// aucune position n'est mesurée ni envoyée (ADR 0087, C34).
 ///
 /// [keycloakHttpClient] : transport des appels à Keycloak (doublure en test ;
 /// celui du système par défaut).
 List<Override> chauffeurAppOverrides({
   required DriverAuthConfig authConfig,
   required ApiConfig apiConfig,
+  required LocalDatabases databases,
   http.Client? keycloakHttpClient,
 }) => <Override>[
+      ...localDatabasesOverrides(databases),
+      outboxConfigProvider.overrideWithValue(chauffeurOutboxConfig),
+      // Une action n'est envoyée que sous la session de son auteur (ADR 0014, point 7).
+      currentUserSourceProvider.overrideWith((Ref ref) => ref.watch(sessionCurrentUserSourceProvider)),
       driverAuthConfigProvider.overrideWithValue(authConfig),
       apiConfigProvider.overrideWithValue(apiConfig),
       userScopeListenersProvider.overrideWith((Ref ref) => ref.watch(chauffeurUserScopeListeners)),

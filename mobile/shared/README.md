@@ -67,7 +67,7 @@ Vérifications : `flutter pub get`, `flutter analyze`, `flutter test`. Voir `../
 
 ## File locale hors ligne (`lib/src/outbox/`)
 
-File persistée des actions de modification, commune aux deux apps (ADR 0014, points 4 et 7 ; issue #284). Le paquet ne fournit pas de moteur SQLite : l'app passe l'exécuteur à `OutboxDatabase` (mission 6 pour le chauffeur), les tests une base en mémoire (`drift/native.dart`).
+File persistée des actions de modification, commune aux deux apps (ADR 0014, points 4 et 7 ; issue #284). Le paquet ne fournit pas de moteur SQLite : l'app passe l'exécuteur à `OutboxDatabase` (base chiffrée ouverte avant `runApp` pour le chauffeur, voir `mobile/chauffeur/README.md`), les tests une base en mémoire (`drift/native.dart`).
 
 - **Enregistrer** : `OutboxRepository.enqueue(operation:, path:, body:)` génère la `Idempotency-Key`, écrit l'action AVANT l'envoi, tente l'envoi et rend `Sent`, `Rejected` ou `Queued`. Une route d'authentification (`/api/v1/auth/…`, `requestOtp`, `verifyOtp`) ou une lecture lève `OutboxRefusedException` sans rien écrire. `occurredAt` est conservé en base à titre d'information : l'appelant le place lui-même dans le corps quand la route l'accepte.
 - **Renvoyer** : `OutboxProcessor`, dans l'ordre de création, une action à la fois ; 2xx ou 4xx définitive : action supprimée et résultat publié sur `outcomes` ; 5xx, 429, 409 `IDEMPOTENCY_REQUEST_IN_PROGRESS`, coupure : gardée, même clé, attente croissante (`OutboxConfig`, aucune valeur de production dans le paquet) ; 401 : pause jusqu'à `resume()`. `OutboxRunner` relance au démarrage, au retour du réseau (`NetworkStatus`) et à intervalle régulier.
