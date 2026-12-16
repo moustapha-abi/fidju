@@ -529,4 +529,133 @@ void main() {
       expect(queuedReadFailureText(fr, null), isNull);
     });
   });
+
+  group('« Course annulée » par le passager ou l\'opérateur (L1-RID-04)', () {
+    Future<ProviderContainer> pumpCancelled(
+      WidgetTester tester, {
+      RideCancelAuthor? by,
+      String? label = 'Boucotte, près de la pharmacie',
+      double textScale = 1.0,
+      FakeRideGateway? gateway,
+      VoidCallback? onAvailable,
+    }) => pumpRide(
+      tester,
+      gateway ??
+          FakeRideGateway(
+            ride: demoRide(status: RideStatus.cancelled, cancelledBy: by, label: label),
+          ),
+      textScale: textScale,
+      onAvailable: onAvailable ?? () {},
+    );
+
+    testWidgets('annulée par le passager : sa phrase, le repère en texte, un seul geste de 72 dp', (tester) async {
+      await pumpCancelled(tester, by: RideCancelAuthor.passenger);
+
+      expect(find.text(fr.rideStatusCancelled), findsOneWidget);
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+      expect(find.text('Le passager a annulé la course.'), findsOneWidget);
+      expect(find.text(fr.rideCancelledByOperator), findsNothing);
+      expect(find.text(fr.rideClosedCancelledText), findsNothing);
+      expect(find.text('Prise en charge\u00a0: Boucotte, près de la pharmacie'), findsOneWidget);
+      // Un seul bouton, « Je suis disponible », jaune, 72 dp au moins, visible sans défiler.
+      expect(find.byType(RideButton), findsOneWidget);
+      expect(button(fr.cashAvailable), findsOneWidget);
+      expectVisibleWithoutScrolling(tester, button(fr.cashAvailable));
+      // Ni la position ni le nom du passager, ni la référence de la course.
+      expect(find.textContaining('Awa'), findsNothing);
+      expect(find.byIcon(Icons.cancel_outlined), findsNothing);
+      expect(find.textContaining('MOTIF'), findsNothing);
+    });
+
+    testWidgets('annulée par un opérateur : « Un opérateur FIDJU a annulé la course. »', (tester) async {
+      await pumpCancelled(tester, by: RideCancelAuthor.operator);
+
+      expect(find.text('Un opérateur FIDJU a annulé la course.'), findsOneWidget);
+      expect(find.text(fr.rideCancelledByPassenger), findsNothing);
+      expect(find.text(fr.rideClosedCancelledText), findsNothing);
+    });
+
+    testWidgets('autre rôle ou rôle inconnu : « Cette course a été annulée. »', (tester) async {
+      for (final String role in <String>['DRIVER', 'SUPPORT', 'SYSTEM', 'ROLE_DU_FUTUR']) {
+        // Écran neuf à chaque tour : un autre conteneur ne rouvre pas la course d'un écran déjà là.
+        await tester.pumpWidget(const SizedBox());
+        await pumpCancelled(
+          tester,
+          gateway: FakeRideGateway(ride: cancelledRide(id: demoRideId, role: role)),
+        );
+
+        expect(find.text('Cette course a été annulée.'), findsOneWidget, reason: role);
+        expect(find.text(fr.rideCancelledByPassenger), findsNothing, reason: role);
+        expect(find.text(fr.rideCancelledByOperator), findsNothing, reason: role);
+        expect(find.textContaining('MOTIF'), findsNothing, reason: role);
+        expect(button(fr.cashAvailable), findsOneWidget, reason: role);
+      }
+    });
+
+    testWidgets('« Je suis disponible » appelle onAvailable, une fois par toucher', (tester) async {
+      int taps = 0;
+      await pumpCancelled(tester, by: RideCancelAuthor.passenger, onAvailable: () => taps++);
+
+      await tester.tap(button(fr.cashAvailable));
+      await tester.pumpAndSettle();
+
+      expect(taps, 1);
+    });
+
+    testWidgets('sans appelant, l\'écran n\'offre aucun geste', (tester) async {
+      await pumpRide(tester, FakeRideGateway(ride: demoRide(status: RideStatus.cancelled)));
+
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+      expect(find.byType(RideButton), findsNothing);
+    });
+
+    testWidgets('lieu de prise en charge absent : la ligne n\'est pas écrite, rien n\'est inventé', (tester) async {
+      await pumpCancelled(tester, by: RideCancelAuthor.passenger, label: null);
+
+      expect(find.textContaining('Prise en charge'), findsNothing);
+      expect(find.text(fr.ridePickupUnknown), findsNothing);
+      expect(find.text(fr.rideCancelledByPassenger), findsOneWidget);
+    });
+
+    testWidgets('sans réseau : « Hors réseau » seul, sans lien ni phrase d\'envoi, et le geste reste actif', (tester) async {
+      final FakeRideGateway gateway = FakeRideGateway(
+        ride: demoRide(status: RideStatus.cancelled, cancelledBy: RideCancelAuthor.passenger),
+      );
+      int taps = 0;
+      final ProviderContainer container = await pumpCancelled(
+        tester,
+        gateway: gateway,
+        onAvailable: () => taps++,
+      );
+      expect(find.text(fr.rideCancelledOffline), findsNothing);
+
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await container.read(rideControllerProvider.notifier).reload();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hors réseau'), findsOneWidget);
+      expect(find.text(fr.rideOfflineBanner), findsNothing);
+      expect(find.text(fr.queueSee), findsNothing);
+      expect(find.text(fr.rideCancelledByPassenger), findsOneWidget);
+      expect(tester.widget<RideButton>(button(fr.cashAvailable)).onPressed, isNotNull);
+      await tester.tap(button(fr.cashAvailable));
+      await tester.pumpAndSettle();
+      expect(taps, 1, reason: 'le geste est local : il ne demande pas de réseau');
+    });
+
+    testWidgets('texte à 130 % : tout est lisible, le bouton reste visible sans défiler', (tester) async {
+      for (final RideCancelAuthor? by in <RideCancelAuthor?>[
+        RideCancelAuthor.passenger,
+        RideCancelAuthor.operator,
+        null,
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        await pumpCancelled(tester, by: by, textScale: 1.3);
+
+        expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+        expectVisibleWithoutScrolling(tester, button(fr.cashAvailable));
+        expect(tester.takeException(), isNull);
+      }
+    });
+  });
 }

@@ -39,6 +39,10 @@ import 'widgets/ride_scaffold.dart';
 /// du passager : parties suivantes. L'annulation par le chauffeur (L1-RID-04) est offerte en
 /// `ACCEPTEE` et `SUR_PLACE` et ouvre `CancelScreen`.
 ///
+/// Course rendue `ANNULEE` par le cœur (passager, opérateur, autre) : « Course annulée » avec
+/// l'auteur d'après le seul rôle, le repère de prise en charge en texte et « Je suis
+/// disponible », qui appelle [onAvailable] sans réseau. L'écran ne se ferme pas à l'heure.
+///
 /// « Course terminée » mène à l'encaissement en espèces (L1-PAY-01) : le bouton
 /// « Encaisser en espèces » ouvre [CashPaymentScreen]. À « Je suis disponible »,
 /// l'écran d'encaissement se ferme, la course est relue et l'appelant est averti
@@ -299,15 +303,19 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       List<Widget> actions = const <Widget>[],
       bool showOfflineStrip = true,
       bool scrollHint = false,
+      String? offlineMessage,
     }) => RideScaffold(
       scrollHint: scrollHint,
       banner: state.offline && showOfflineStrip
-          ? RideOfflineStrip(
-              message: l10n.rideOfflineBanner,
-              onSee: () => unawaited(openQueueScreen(context, fromRide: true)),
-              seeLabel: l10n.queueSee,
-              seeSemanticLabel: l10n.queueSeeSemantics,
-            )
+          ? offlineMessage != null
+                // Bandeau court, sans lien : rien n'est à envoyer depuis cet écran.
+                ? RideOfflineStrip(message: offlineMessage)
+                : RideOfflineStrip(
+                    message: l10n.rideOfflineBanner,
+                    onSee: () => unawaited(openQueueScreen(context, fromRide: true)),
+                    seeLabel: l10n.queueSee,
+                    seeSemanticLabel: l10n.queueSeeSemantics,
+                  )
           : null,
       body: body,
       actions: actions,
@@ -718,12 +726,24 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
           ],
         );
       case RidePhase.closed:
-        final bool cancelled = ride?.status == RideStatus.cancelled;
+        if (ride != null && ride.status == RideStatus.cancelled) {
+          // Course annulée par le passager ou l'opérateur (L1-RID-04, proposition 60 du design) :
+          // un seul geste, « Je suis disponible ». Le geste est local : il ne demande pas de
+          // réseau, d'où le bandeau « Hors réseau » seul.
+          return scaffold(
+            offlineMessage: l10n.rideCancelledOffline,
+            body: _CancelledBlock(ride: ride),
+            actions: <Widget>[
+              if (widget.onAvailable != null)
+                RideButton(label: l10n.cashAvailable, onPressed: widget.onAvailable),
+            ],
+          );
+        }
         return scaffold(
           body: _Notice(
-            icon: cancelled ? Icons.cancel_outlined : Icons.info_outline,
-            title: cancelled ? l10n.rideClosedCancelledTitle : l10n.rideClosedOtherTitle,
-            text: cancelled ? l10n.rideClosedCancelledText : l10n.rideClosedOtherText,
+            icon: Icons.info_outline,
+            title: l10n.rideClosedOtherTitle,
+            text: l10n.rideClosedOtherText,
           ),
         );
     }
@@ -1027,6 +1047,108 @@ class _CompletedBlock extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// « Course annulée » par le passager ou l'opérateur (charte, gabarit « course » : carte blanche
+/// sans couleur d'état). Pastille grise « Annulée », icône à croix sur disque noir doublée du
+/// titre, la phrase qui dit qui a annulé, un filet, puis le repère de prise en charge en texte.
+///
+/// Ni position ni épingle du passager, ni motif, ni référence de course, ni rouge. L'auteur ne
+/// vient que de `cancelledBy.role` : tout autre rôle, ou un rôle inconnu, garde « Cette course a
+/// été annulée. ».
+class _CancelledBlock extends StatelessWidget {
+  const _CancelledBlock({required this.ride});
+
+  final DriverRide ride;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final TextTheme theme = FidjuTypography.of(context);
+    final String who = switch (ride.cancelledBy) {
+      RideCancelAuthor.passenger => l10n.rideCancelledByPassenger,
+      RideCancelAuthor.operator => l10n.rideCancelledByOperator,
+      null => l10n.rideClosedCancelledText,
+    };
+    final String? place = ride.pickupLabel;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: RideStatusPill(label: l10n.rideStatusCancelled, muted: true),
+        ),
+        const SizedBox(height: FidjuSpacing.lg),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: FidjuColors.white,
+            borderRadius: BorderRadius.circular(FidjuRadii.card),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(FidjuSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    const ExcludeSemantics(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(color: FidjuColors.black, shape: BoxShape.circle),
+                        child: SizedBox.square(
+                          dimension: 48,
+                          child: Icon(Icons.close, size: 28, color: FidjuColors.white),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: FidjuSpacing.mdPlus),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        liveRegion: true,
+                        child: Text(
+                          l10n.rideClosedCancelledTitle,
+                          style: theme.headlineLarge!.copyWith(
+                            color: FidjuColors.black,
+                            fontSize: 30,
+                            fontWeight: FontWeight.w800,
+                            height: 1.1,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: FidjuSpacing.md),
+                Text(
+                  who,
+                  style: theme.bodyLarge!.copyWith(
+                    color: FidjuColors.black,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
+                    height: 1.3,
+                  ),
+                ),
+                if (place != null) ...<Widget>[
+                  const SizedBox(height: FidjuSpacing.md),
+                  const Divider(height: 2, thickness: 2, color: FidjuColors.gray200),
+                  const SizedBox(height: FidjuSpacing.md),
+                  Text(
+                    l10n.rideCancelledPickup(place),
+                    style: theme.bodyLarge!.copyWith(
+                      color: FidjuColors.black,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ],
     );
