@@ -17,6 +17,9 @@
   "accessTokenLifespan": 300,
   "revokeRefreshToken": true,
   "refreshTokenMaxReuse": 0,
+  "offlineSessionIdleTimeout": 2592000,
+  "offlineSessionMaxLifespanEnabled": true,
+  "offlineSessionMaxLifespan": 7776000,
   "internationalizationEnabled": true,
   "supportedLocales": ["fr"],
   "defaultLocale": "fr",
@@ -28,7 +31,7 @@
   "loginTheme": "fidju",
   "eventsEnabled": true,
   "eventsExpiration": 7776000,
-  "eventsListeners": ["jboss-logging"],
+  "eventsListeners": [],
   "adminEventsEnabled": true,
   "adminEventsDetailsEnabled": true,
   "attributes": {
