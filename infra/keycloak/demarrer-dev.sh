@@ -68,22 +68,28 @@ reglages() {
   # clients qu'il crée (account, account-console, admin-cli, broker, realm-management, security-admin-console) et
   # à tout client créé ensuite : retrait ici, sinon un compte qui porte le rôle (un passager) obtiendrait une session
   # hors ligne par admin-cli et son mot de passe.
-  local kc="$home/bin/kcadm.sh" id_offline ligne ret=0
+  local kc="$home/bin/kcadm.sh" id_offline clients portees ligne ret=0
   id_offline="$("$kc" get client-scopes -r "$royaume" --config "$config" --fields id,name --format csv --noquotes 2>/dev/null |
     sed -n 's/^\([^,]*\),offline_access$/\1/p')"
   if [ -z "$id_offline" ]; then
     journal "ATTENTION : portée offline_access introuvable, portée facultative non retirée des autres clients."
     rm -f "$config"; exit 1
   fi
+  clients="$("$kc" get clients -r "$royaume" --config "$config" --fields id,clientId --format csv --noquotes 2>/dev/null)"
+  if ! grep -q ',fidju-passenger-app$' <<<"$clients"; then
+    journal "ATTENTION : liste des clients illisible, portée facultative non retirée des autres clients."
+    rm -f "$config"; exit 1
+  fi
   while IFS= read -r ligne; do
     # realm-management : client interne, réservé aux jetons (bearer-only) ; Keycloak refuse d'en modifier les portées (403).
     case "$ligne" in ''|*,fidju-passenger-app|*,realm-management) continue ;; esac
-    portees=$("$kc" get "clients/${ligne%%,*}/optional-client-scopes" -r "$royaume" --config "$config" --fields id 2>/dev/null || true)
+    # Une lecture en échec compte comme un échec : sans elle, rien ne prouve que la portée est retirée.
+    portees=$("$kc" get "clients/${ligne%%,*}/optional-client-scopes" -r "$royaume" --config "$config" --fields id 2>/dev/null) || { ret=1; continue; }
     if grep -q "$id_offline" <<<"$portees"; then
       "$kc" delete "clients/${ligne%%,*}/optional-client-scopes/$id_offline" -r "$royaume" --config "$config" >/dev/null 2>&1 || ret=1
     fi
-  done < <("$kc" get clients -r "$royaume" --config "$config" --fields id,clientId --format csv --noquotes 2>/dev/null)
-  portees=$("$kc" get default-optional-client-scopes -r "$royaume" --config "$config" --fields id 2>/dev/null || true)
+  done <<<"$clients"
+  portees=$("$kc" get default-optional-client-scopes -r "$royaume" --config "$config" --fields id 2>/dev/null) || ret=1
   if grep -q "$id_offline" <<<"$portees"; then
     "$kc" delete "default-optional-client-scopes/$id_offline" -r "$royaume" --config "$config" >/dev/null 2>&1 || ret=1
   fi
