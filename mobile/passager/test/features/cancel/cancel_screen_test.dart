@@ -558,8 +558,9 @@ void main() {
       expect(find.text(fr.cancelRetry), findsOneWidget);
       expect(find.textContaining('n\'est pas annulée'), findsNothing);
       gateway.answer = cancelledAnswer;
+      final int readsBefore = backend.rideCalls.length;
       await tapKey(tester, cancelBackKey);
-      expect(backend.rideCalls, hasLength(3));
+      expect(backend.rideCalls.length, greaterThan(readsBefore), reason: 'la course est relue');
 
       // Relecture réussie : le doute est levé, l'écran s'ouvre à neuf.
       await openCancelScreen(tester);

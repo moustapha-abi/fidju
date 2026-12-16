@@ -433,6 +433,9 @@ class _OperatorDispatch extends StatelessWidget {
   }
 }
 
+/// Au-delà de cette taille de texte, le lien « Annuler » passe sous le rappel de la course.
+const double _linkBesideSummaryMaxScale = 1.3;
+
 /// `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` : bandeau noir, trois étapes, carte du
 /// chauffeur, rappel du montant et bouton Alerte (maquette `p_suivi`, sans carte ni boutons des
 /// parties suivantes).
@@ -498,6 +501,16 @@ class _Following extends StatelessWidget {
         // confirmation ; rien ne part avant « Confirmer l'annulation ».
         if (ride.stage == TrackingStage.inProgress)
           RideSummary(ride: ride, text: text)
+        else if (MediaQuery.textScalerOf(context).scale(10) / 10 > _linkBesideSummaryMaxScale)
+          // Texte très agrandi : le lien passe sous le rappel, à droite, au lieu de le
+          // comprimer.
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              RideSummary(ride: ride, text: text),
+              Align(alignment: Alignment.centerRight, child: _CancelRideLink(rideId: ride.id)),
+            ],
+          )
         else
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
