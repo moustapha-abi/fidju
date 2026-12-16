@@ -7,6 +7,7 @@ import 'package:passager/features/cancel/cancel_controller.dart';
 import 'package:passager/features/cancel/cancel_gateway.dart';
 import 'package:passager/features/cancel/cancel_models.dart';
 import 'package:passager/features/cancel/cancel_state.dart';
+import 'package:passager/features/ride/tracking/ride_tracking.dart';
 
 import 'cancel_fakes.dart';
 

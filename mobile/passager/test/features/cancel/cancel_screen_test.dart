@@ -1,3 +1,7 @@
+// `containsSemantics` est déclaré obsolète au profit de `isSemantics` ; la migration est à faire
+// avec le reste des tests de l'app quand elle sera décidée.
+// ignore_for_file: deprecated_member_use
+
 import 'dart:async';
 
 import 'package:fidju_shared/fidju_shared.dart';
