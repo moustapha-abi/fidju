@@ -218,7 +218,8 @@ class TrackedRide {
   final bool anonymized;
 
   /// Auteur de l'annulation quand c'est le chauffeur ou un opérateur ; `null`
-  /// sinon (passager, autre rôle, donnée absente ou illisible, course anonymisée).
+  /// sinon (passager, autre rôle, donnée absente ou illisible). Une course anonymisée
+  /// garde son auteur (contrat, `Ride` : seul le motif est effacé).
   final CancellationAuthor? cancelledBy;
 
   /// Étape à montrer.

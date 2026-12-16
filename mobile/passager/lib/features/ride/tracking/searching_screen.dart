@@ -988,10 +988,10 @@ class _Closed extends StatelessWidget {
             children: <Widget>[
               Text(title, style: text.headlineLarge, textAlign: TextAlign.center),
               if (lead != null) ...<Widget>[
-                const SizedBox(height: FidjuSpacing.sm),
+                const SizedBox(height: FidjuSpacing.lg),
                 Text(lead!, style: text.bodyLarge, textAlign: TextAlign.center),
               ],
-              const SizedBox(height: FidjuSpacing.sm),
+              SizedBox(height: lead == null ? FidjuSpacing.sm : FidjuSpacing.lg),
               Text(message, style: text.bodyLarge, textAlign: TextAlign.center),
             ],
           ),

@@ -692,6 +692,24 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('course anonymisée annulée par le chauffeur, sans motif : la ligne reste', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.add(
+          trackedRideJson(
+            status: 'ANNULEE',
+            anonymized: true,
+            cancellation: cancellationJson('DRIVER', reason: null),
+          ),
+        );
+      await pumpTracking(tester, backend: backend);
+
+      expect(find.text(fr.trackingCancelledByDriver), findsOneWidget);
+      expect(find.text(fr.trackingCancelledText), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     test('le statut n\'est jamais perdu par une annulation illisible', () {
       for (final Object? bad in <Object?>[null, 3, 'x', <Object?>[], <String, Object?>{}]) {
         final TrackedRide ride = TrackedRide.fromJson(
