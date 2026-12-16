@@ -62,8 +62,12 @@ class _CommissioningEntryScreenState extends State<CommissioningEntryScreen> {
       // Un refus qu'on ne voit pas n'est pas annoncé : la feuille défile jusqu'au message, au-dessus du pied fixe.
       WidgetsBinding.instance.addPostFrameCallback((Duration _) {
         final BuildContext? target = _refusal.currentContext;
-        if (!mounted || target == null) return;
-        unawaited(Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 150), alignment: 0.5));
+        final RenderObject? box = target?.findRenderObject();
+        final ScrollableState? scrollable = target == null ? null : Scrollable.maybeOf(target);
+        if (!mounted || target == null || box is! RenderBox || scrollable == null) return;
+        // Centré quand il tient dans la zone visible ; sinon le haut du message (son titre) est aligné en haut.
+        final double alignment = box.size.height > scrollable.position.viewportDimension ? 0 : 0.5;
+        unawaited(Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 150), alignment: alignment));
       });
     }
     _wasRefused = refused;
