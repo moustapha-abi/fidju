@@ -110,7 +110,7 @@ final class CancelControllerProvider
   }
 }
 
-String _$cancelControllerHash() => r'322565383fe7390de8e0fbf2ad8e1b36ce5882df';
+String _$cancelControllerHash() => r'6df369b3f6414538cd3d66af1f00efdb2f873612';
 
 /// Annulation de la demande ou de la course par le passager (L1-RID-04, issue #652,
 /// partie 1 ; maquette : proposition 59 du design ; règle : ADR 0084).
