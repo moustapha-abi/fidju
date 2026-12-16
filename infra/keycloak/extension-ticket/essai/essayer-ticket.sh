@@ -90,14 +90,9 @@ if [ -n "$IMAGE" ]; then command -v docker >/dev/null || { echo "Outil manquant 
 
 masquer() { if [ "${GITHUB_ACTIONS:-}" = true ]; then echo "::add-mask::$1"; fi; }
 aleatoire() { openssl rand -hex 24; }
-nouvel_id() { cat /proc/sys/kernel/random/uuid; }
-b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
-b64url_decode() {
-  local s="${1//-/+}"; s="${s//_//}"
-  while [ $(( ${#s} % 4 )) -ne 0 ]; do s="${s}="; done
-  printf '%s' "$s" | openssl base64 -d -A 2>/dev/null
-}
-maintenant() { date +%s; }
+# Fabrication de tickets, clés et outils JWT : bibliothèque commune (aussi sourcée par infra/scripts/essayer-connexion-passager.sh).
+# shellcheck source-path=SCRIPTDIR source=ticket-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/ticket-lib.sh"
 
 # ---------------------------------------------------------------------------------------------
 # Secrets jetables et clés
@@ -108,21 +103,11 @@ aleatoire | tr -d '\n' > "$WORK/mdp-passager"; masquer "$(cat "$WORK/mdp-passage
 aleatoire | tr -d '\n' > "$WORK/mdp-temoin"; masquer "$(cat "$WORK/mdp-temoin")"
 aleatoire | tr -d '\n' > "$WORK/mdp-force-brute"; masquer "$(cat "$WORK/mdp-force-brute")"
 
-nouvelle_cle_ec() { openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$WORK/$1.pem" 2>/dev/null; openssl pkey -in "$WORK/$1.pem" -pubout -out "$WORK/$1.pub.pem"; chmod 0600 "$WORK/$1.pem"; }
 nouvelle_cle_ec cle-a
 nouvelle_cle_ec cle-b
 nouvelle_cle_ec cle-autre
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$WORK/cle-rsa.pem" 2>/dev/null
 
-spki_b64() { openssl pkey -pubin -in "$WORK/$1.pub.pem" -outform DER | openssl base64 -A; }
-# Empreinte RFC 7638 calculée ici, à part du code Java : SHA-256 de {"crv","kty","x","y"}.
-kid_de() {
-  local xy x y
-  xy="$(openssl pkey -pubin -in "$WORK/$1.pub.pem" -outform DER | tail -c 64 | openssl base64 -A)"
-  x="$(printf '%s' "$xy" | openssl base64 -d -A | head -c 32 | b64url)"
-  y="$(printf '%s' "$xy" | openssl base64 -d -A | tail -c 32 | b64url)"
-  printf '{"crv":"P-256","kty":"EC","x":"%s","y":"%s"}' "$x" "$y" | openssl dgst -sha256 -binary | b64url
-}
 KID_A="$(kid_de cle-a)"; KID_B="$(kid_de cle-b)"; KID_AUTRE="$(kid_de cle-autre)"
 
 # ---------------------------------------------------------------------------------------------
@@ -234,31 +219,10 @@ resume() {
 }
 # Résumé court : code HTTP et champ « error » (le texte libre de Keycloak n'est pas un contrat).
 resume_court() { echo "$HTTP $(printf '%s' "$CORPS" | jq -r '.error // "-"' 2>/dev/null || echo illisible)"; }
-champ_jwt() { b64url_decode "$(printf '%s' "$1" | cut -d. -f2)" | jq -r "$2"; }
 
 # ---------------------------------------------------------------------------------------------
 # Fabrication de tickets ES256 (openssl) : filtres jq sur les revendications et sur l'en-tête
 # ---------------------------------------------------------------------------------------------
-sig_der_vers_brute() { # DER (entrée) -> R||S sur 64 octets (sortie), format JWS
-  local ints r s
-  mapfile -t ints < <(openssl asn1parse -inform DER | sed -n 's/.*INTEGER *:\([0-9A-Fa-f]*\)$/\1/p')
-  r="${ints[0]}"; s="${ints[1]}"
-  while [ "${#r}" -gt 64 ]; do r="${r:2}"; done
-  while [ "${#s}" -gt 64 ]; do s="${s:2}"; done
-  printf '%064s%064s' "$r" "$s" | tr ' ' 0 | perl -pe '$_=pack("H*",$_)'
-}
-# fabriquer CLE KID SUB [FILTRE_REVENDICATIONS [FILTRE_ENTETE]] : écrit le ticket sur la sortie standard.
-fabriquer() {
-  local cle="$1" kid="$2" sub="$3" fc="${4:-.}" fh="${5:-.}" iat claims entete entree ticket
-  iat="$(maintenant)"
-  claims="$(jq -nc --arg iss "$ISSUER" --arg aud "$AUD" --arg sub "$sub" --arg jti "$(nouvel_id)" --argjson iat "$iat" \
-    '{iss:$iss,aud:$aud,sub:$sub,iat:$iat,exp:($iat+60),jti:$jti}' | jq -c "$fc")"
-  entete="$(jq -nc --arg kid "$kid" '{alg:"ES256",kid:$kid,typ:"JWT"}' | jq -c "$fh")"
-  entree="$(printf '%s' "$entete" | b64url).$(printf '%s' "$claims" | b64url)"
-  ticket="$entree.$(printf '%s' "$entree" | openssl dgst -sha256 -sign "$WORK/$cle.pem" | sig_der_vers_brute | b64url)"
-  printf '%s\n' "$ticket" >> "$WORK/tickets.txt"
-  printf '%s' "$ticket"
-}
 # Ticket nominal signé par la clé A pour l'utilisateur donné (id Keycloak).
 ticket_a() { fabriquer cle-a "$KID_A" "$1" "${2:-.}" "${3:-.}"; }
 # Ticket sans signature valide : en-tête et revendications, signature fournie.

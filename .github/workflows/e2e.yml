@@ -121,13 +121,14 @@ jobs:
       - name: Tirer les images
         timeout-minutes: 10
         working-directory: infra
-        run: docker compose pull --quiet postgres postgres-roles keycloak
+        run: docker compose pull --quiet --ignore-buildable postgres postgres-roles keycloak
 
       # Base neuve : aucun volume n'existe sur un poste d'exécution tout neuf. PostgreSQL démarre avec
       # postgres-depot et postgres-roles (rôles fidju_migration et fidju_app, schéma fidju) ; Keycloak
       # importe le royaume `fidju`.
       - name: Démarrer PostgreSQL, les rôles du cœur et Keycloak
-        timeout-minutes: 10
+        # Construit d'abord l'image Keycloak de l'extension « ticket passager » (tests de l'extension compris).
+        timeout-minutes: 20
         working-directory: infra
         run: docker compose up -d postgres postgres-roles keycloak
 
