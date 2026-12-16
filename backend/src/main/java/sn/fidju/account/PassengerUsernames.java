@@ -28,7 +28,7 @@ import sn.fidju.shared.PhoneNumber;
  * <b>validé dans une transaction séparée</b> ({@link #reserve}, {@code REQUIRES_NEW}) avant tout appel qui crée le
  * compte : si la transaction de la connexion est annulée ensuite, la réservation reste. Elle est relue à la reprise
  * ({@link #reserve} rend le nom déjà retenu), et <b>supprimée dans la transaction qui écrit la ligne locale</b>
- * ({@link #release}) : un numéro qui a son compte n'a plus de réservation.
+ * ({@link #release}) : un numéro qui a son compte passager n'a plus de réservation.
  *
  * <p><b>Connexions.</b> {@link #reserve} prend une seconde connexion de la base pendant que l'appelante tient la
  * sienne et le verrou consultatif du numéro. C'est déjà le cas de chaque ligne du journal d'audit Keycloak

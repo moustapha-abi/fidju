@@ -13,7 +13,7 @@
 -- reprise cherche le même compte au lieu d'en créer un second.
 --
 -- Une ligne par numéro dont la première connexion est en cours ou a échoué. Elle est supprimée dans la transaction qui
--- écrit la ligne locale du compte (users) : un numéro qui a son compte n'a plus de ligne ici. Une ligne qui reste est la
+-- écrit la ligne locale du compte (users) : un numéro qui a son compte passager n'a plus de ligne ici. Une ligne qui reste est la
 -- trace d'un compte Keycloak possible sans ligne locale. Aucune durée de conservation n'est fixée (question ouverte) :
 -- effacer la ligne d'un compte Keycloak qui existe peut-être ferait créer un doublon à la connexion suivante.
 

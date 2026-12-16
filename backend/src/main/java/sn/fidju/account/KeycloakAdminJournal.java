@@ -24,10 +24,9 @@ import sn.fidju.shared.IdGenerator;
 
 /**
  * Seul point d'appel de {@link KeycloakAdmin} : chaque appel d'administration, réussi ou non, est inscrit au journal
- * d'audit (table {@code keycloak_admin_calls}, migrations V17, V29 et V30 ; C22, issue #52 ; dossier de conception, section
- * 8) avec
- * l'auteur, l'action, le compte visé, les rôles attribués (noms de royaume, techniques compris), le résultat, le statut HTTP d'un échec et l'heure du serveur
- * (UTC), et journalisé ({@code INFO} ou {@code WARN}) avec les mêmes champs.
+ * d'audit (table {@code keycloak_admin_calls}, migrations V17, V29 et V30 ; C22, issue #52 ; dossier de conception,
+ * section 8) avec l'auteur, l'action, le compte visé, les rôles attribués (noms de royaume, techniques compris), le
+ * résultat, le statut HTTP d'un échec et l'heure du serveur (UTC), et journalisé ({@code INFO} ou {@code WARN}) avec les mêmes champs.
  *
  * <p>Ni mot de passe, ni secret, ni jeton, ni nom, ni numéro, ni courriel : seulement des identifiants et des rôles.
  *
@@ -198,7 +197,7 @@ class KeycloakAdminJournal {
         record(actorId, Action.DELETE_USER, userId, null, null);
     }
 
-    /** Noms de royaume, triés (stables d'une ligne à l'autre) ; {@code null} sans aucun rôle (action sans rôles). */
+    /** Noms de royaume, triés (stables d'une ligne à l'autre) ; liste vide sans aucun rôle. */
     private static List<String> names(Set<Role> roles, Set<TechnicalRole> technicalRoles) {
         return Stream.concat(roles.stream().map(Role::name), technicalRoles.stream().map(TechnicalRole::realmRoleName))
                 .sorted()

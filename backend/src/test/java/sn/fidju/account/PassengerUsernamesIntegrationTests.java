@@ -28,7 +28,7 @@ import sn.fidju.shared.PhoneNumber;
  * transaction validée à part, relu à la reprise, supprimé avec la transaction de l'appelante ; contraintes et droits de la
  * table.
  *
- * <p><strong>Données de test fictives</strong> : numéros inventés, de la forme {@code +2217700015xx}.
+ * <p><strong>Données de test fictives</strong> : numéros inventés, de la forme {@code +2217700016xx}.
  */
 @SpringBootTest
 @Import(TestDatabaseConfiguration.class)

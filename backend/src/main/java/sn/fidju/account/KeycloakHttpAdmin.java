@@ -55,7 +55,8 @@ import org.springframework.web.util.UriUtils;
  * {@code RealtimeLogLevelsTests}) ; le client du JDK ({@code sun.net.www.protocol.http.HttpURLConnection}, qui écrit
  * l'adresse complète à {@code FINE}) est fixé à {@code INFO} par {@link KeycloakAdminConfiguration} ; la cause d'un échec
  * sans réponse est réduite à des noms de classes ({@link #failure}). Contrôle de bout en bout :
- * {@code KeycloakLogRedactionTests}, {@code PassengerKeycloakRequestsTests}.
+ * {@code KeycloakLogRedactionTests} (numéro d'un compte du personnel) et
+ * {@code PassengerKeycloakRequestsTests} (numéro et nom opaque d'un passager, racine à {@code DEBUG}).
  */
 final class KeycloakHttpAdmin implements KeycloakAdmin {
 

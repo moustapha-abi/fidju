@@ -21,8 +21,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import sn.fidju.FidjuApplication;
@@ -40,8 +44,11 @@ import sn.fidju.shared.PhoneNumber;
  * quand la réponse de création est perdue (connexion coupée après le traitement) : un seul compte dans Keycloak, repris
  * par le même nom.
  *
+ * <p>Le journal du cœur, racine à {@code DEBUG}, ne contient ni le numéro ni le nom opaque (première connexion).
+ *
  * <p><strong>Données de test fictives</strong> : numéros inventés, de la forme {@code +2217700017xx}.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class PassengerKeycloakRequestsTests {
 
     private static final String PHONE = "+221770001701";
@@ -198,9 +205,17 @@ class PassengerKeycloakRequestsTests {
         }
     }
 
+    /** La base est partagée par toute la JVM : l'état de départ ne dépend pas de l'ordre des classes de test. */
+    @BeforeEach
+    void cleanBefore() {
+        for (String phone : List.of(PHONE, LOST_RESPONSE_PHONE, NO_OFFLINE_PHONE)) {
+            clean(phone);
+        }
+    }
+
     /** Première connexion : recherche, création, attribution des deux rôles, ligne locale ; aucun numéro dans aucune requête. */
     @Test
-    void aFirstLoginSendsAnOpaqueUsernameAndBothRolesAndNeverTheNumber() throws Exception {
+    void aFirstLoginSendsAnOpaqueUsernameAndBothRolesAndNeverTheNumber(CapturedOutput output) throws Exception {
         FakeKeycloak keycloak = new FakeKeycloak();
         try (ConfigurableApplicationContext context = run(keycloak)) {
             PassengerAccounts accounts = context.getBean(PassengerAccounts.class);
@@ -238,6 +253,13 @@ class PassengerKeycloakRequestsTests {
             int before = requests.size();
             assertThat(accounts.findOrCreate(PhoneNumber.of(PHONE)).created()).isFalse();
             assertThat(keycloak.requests()).hasSize(before);
+
+            // Journal du cœur à DEBUG : ni le numéro ni le nom opaque (le serveur simulé écrit ses propres lignes).
+            assertThat(output.getAll()).contains(" DEBUG ");
+            String logs = output.getAll().lines()
+                    .filter(line -> !line.contains("com.sun.net.httpserver"))
+                    .collect(Collectors.joining("\n"));
+            assertThat(logs).doesNotContain(DIGITS).doesNotContain(username);
         } finally {
             keycloak.stop();
             clean(PHONE);
@@ -339,6 +361,7 @@ class PassengerKeycloakRequestsTests {
     private static ConfigurableApplicationContext run(FakeKeycloak keycloak) {
         List<String> arguments = new ArrayList<>();
         arguments.add("--server.port=0");
+        arguments.add("--logging.level.root=DEBUG");
         arguments.addAll(List.of(TestDatabase.commandLineArguments()));
         arguments.add("--fidju.account.keycloak-admin.provider=keycloak");
         arguments.add("--fidju.account.keycloak-admin.server-url=http://127.0.0.1:" + keycloak.port() + "/auth");
