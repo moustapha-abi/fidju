@@ -68,6 +68,9 @@ class FakeTracking extends RideTrackingController {
   /// Réponse de [reload] et de [refresh] : la relecture réussit-elle ?
   bool readSucceeds = true;
 
+  /// Si posé, [reload] attend ce signal : la relecture du « Retour au suivi » est en cours.
+  Completer<void>? reloadGate;
+
   /// Appels reçus, dans l'ordre : `reload`, `refresh`, `apply`.
   final List<String> calls = <String>[];
 
@@ -77,6 +80,8 @@ class FakeTracking extends RideTrackingController {
   @override
   Future<bool> reload() async {
     calls.add('reload');
+    final Completer<void>? held = reloadGate;
+    if (held != null) await held.future;
     return readSucceeds;
   }
 

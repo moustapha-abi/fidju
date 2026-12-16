@@ -136,6 +136,10 @@ class ApiCancelGateway implements CancelGateway {
       if (problem.status == 409 && problem.code == rideNotCancellableCode) {
         return const CancelNotCancellable();
       }
+      // Redirection ou délai d'attente (408) : le cœur a pu recevoir et traiter l'annulation.
+      if (problem.status == 408 || (problem.status >= 300 && problem.status <= 399)) {
+        return const CancelUnconfirmed(CancelDoubtCause.network);
+      }
       if (problem.canRetryWithSameKey) {
         return CancelUnconfirmed(
           problem.code == ApiProblem.keyInProgress

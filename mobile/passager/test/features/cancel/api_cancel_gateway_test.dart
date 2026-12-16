@@ -186,6 +186,23 @@ void main() {
     expect(result, isA<CancelRefused>());
   });
 
+  test('3xx et 408 : le cœur a pu enregistrer l\'annulation, jamais « rien annulé »', () async {
+    for (final int status in <int>[301, 302, 307, 408]) {
+      transport.script
+        ..clear()
+        ..add(ApiProblem(status: status));
+
+      expect(await send(), isA<CancelUnconfirmed>(), reason: '$status');
+    }
+    for (final int status in <int>[301, 302, 304]) {
+      transport.script
+        ..clear()
+        ..add(reply(status, null));
+
+      expect(await send(), isA<CancelUnconfirmed>(), reason: 'réponse $status');
+    }
+  });
+
   test('5xx et 429 : le cœur a pu enregistrer l\'annulation, la clé peut être rejouée', () async {
     for (final int status in <int>[500, 502, 503, 429]) {
       transport.script

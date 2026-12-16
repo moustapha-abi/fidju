@@ -187,13 +187,9 @@ void main() {
       await _shoot(tester, '20-confirmation-sans-raison-texte-130');
     });
 
-    testWidgets('capture : raison choisie, bas de la zone', (WidgetTester tester) async {
+    testWidgets('capture : raison choisie', (WidgetTester tester) async {
       await open(tester, reason: CancelReason.other, textScale: scale);
-      await tester.ensureVisible(
-        find.byKey(ValueKey<String>('cancel-reason-${CancelReason.other.name}')),
-      );
-      await tester.pump();
-      await _shoot(tester, '21-confirmation-raison-choisie-texte-130-bas');
+      await _shoot(tester, '21-confirmation-raison-choisie-texte-130');
     });
 
     testWidgets('capture : annulation non confirmée', (WidgetTester tester) async {

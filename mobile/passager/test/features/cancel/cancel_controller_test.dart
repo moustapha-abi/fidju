@@ -702,6 +702,179 @@ void main() {
     });
   });
 
+  group('fermeture, réouverture et compte (revues)', () {
+    test('écran fermé pendant l\'envoi : le parcours est libéré, la course suivante s\'ouvre', () async {
+      gateway.gate = Completer<void>();
+      await openAndChoose();
+      final int screen = controller().token;
+      final Future<void> sending = controller().confirm();
+      await settle();
+      expect(state().phase, CancelPhase.sending);
+
+      // Le direct annonce ANNULEE avant la réponse HTTP : l'écran se ferme.
+      tracking.setRide(trackedRide(status: 'ANNULEE', revision: 9));
+      await controller().leave(screen);
+
+      expect(controller().isOpen, isFalse);
+      controller().open(otherRide);
+      await settle();
+      expect(controller().isOpen, isTrue);
+      expect(state().rideId, otherRide);
+      expect(state().phase, CancelPhase.choosing);
+      // La réponse tardive ne touche pas l'écran de l'autre ouverture ; la course est
+      // finie : aucun doute n'est gardé.
+      gateway
+        ..answer = () => const CancelUnconfirmed(CancelDoubtCause.network)
+        ..gate!.complete();
+      await sending;
+      expect(state().rideId, otherRide);
+      expect(state().phase, CancelPhase.choosing);
+      expect(state().doubt, isNull);
+      await controller().leave();
+      controller().open(rideId);
+      await settle();
+      expect(state().doubt, isNull);
+    });
+
+    test('écran fermé pendant l\'envoi, course non finie : la réponse tardive garde le doute', () async {
+      gateway
+        ..gate = Completer<void>()
+        ..answer = () => const CancelUnconfirmed(CancelDoubtCause.network);
+      await openAndChoose();
+      final int screen = controller().token;
+      final Future<void> sending = controller().confirm();
+      await settle();
+      await controller().leave(screen);
+
+      gateway.gate!.complete();
+      await sending;
+
+      expect(controller().isOpen, isFalse);
+      controller().open(rideId);
+      await settle();
+      expect(state().doubt, CancelDoubtCause.network);
+      expect(state().reason, CancelReason.waitTooLong);
+    });
+
+    test('même course rouverte pendant l\'envoi : la réponse tardive met l\'état à jour du doute', () async {
+      gateway
+        ..gate = Completer<void>()
+        ..answer = () => const CancelUnconfirmed(CancelDoubtCause.network);
+      await openAndChoose();
+      final int first = controller().token;
+      final Future<void> sending = controller().confirm();
+      await settle();
+      await controller().leave(first);
+      controller().open(rideId);
+      await settle();
+      expect(state().doubt, isNull);
+
+      gateway.gate!.complete();
+      await sending;
+
+      // L'état affiché et le doute gardé ne divergent pas : le renvoi part à l'identique.
+      expect(state().doubt, CancelDoubtCause.network);
+      expect(state().reason, CancelReason.waitTooLong);
+      gateway
+        ..gate = null
+        ..answer = () => const CancelRefused(CancelRefusal.notFound);
+      await controller().confirm();
+      expect(gateway.sent, hasLength(2));
+      expect(gateway.sent[1].$3, gateway.sent[0].$3);
+      expect(state().resent, isTrue);
+    });
+
+    test('réouverture pendant la relecture du retour : le doute et la clé restent', () async {
+      gateway.answer = () => const CancelUnconfirmed(CancelDoubtCause.network);
+      await openAndChoose();
+      await controller().confirm();
+      tracking.reloadGate = Completer<void>();
+      final int screen = controller().token;
+      final Future<void> leaving = controller().leave(screen);
+      await settle();
+
+      controller().open(rideId);
+      await settle();
+      tracking.reloadGate!.complete();
+      await leaving;
+
+      expect(state().doubt, CancelDoubtCause.network);
+      gateway.answer = () => const CancelRefused(CancelRefusal.notFound);
+      await controller().confirm();
+      expect(gateway.sent, hasLength(2));
+      expect(gateway.sent[1].$3, gateway.sent[0].$3, reason: 'même clé');
+      expect(state().resent, isTrue);
+    });
+
+    test('fermeture tardive d\'un ancien écran : la nouvelle ouverture reste ouverte', () async {
+      controller().open(rideId);
+      await settle();
+      final int oldScreen = controller().token;
+      await controller().leave(oldScreen);
+      controller().open(rideId);
+      await settle();
+      final int newScreen = controller().token;
+      expect(newScreen, isNot(oldScreen));
+
+      await controller().leave(oldScreen);
+
+      expect(controller().isOpen, isTrue);
+      expect(state().rideId, rideId);
+      await controller().leave(newScreen);
+      expect(controller().isOpen, isFalse);
+    });
+
+    // Pas de `container.listen` sur le contrôleur : l'écoute de la session est en pause
+    // quand l'écran est fermé (Riverpod 3).
+    final FakeTracking closedTracking = FakeTracking(trackedRide());
+    ProviderContainer closedContainer(FakeSession fake) => cancelContainer(
+      gateway,
+      network: FakeNetworkStatus(),
+      session: fake,
+      tracking: closedTracking,
+    );
+
+    test('autre compte écran fermé : l\'ouverture suivante repart à neuf', () async {
+      final FakeSession fake = FakeSession(signedInSession());
+      final ProviderContainer closed = closedContainer(fake);
+      CancelController c() => closed.read(cancelControllerProvider.notifier);
+      gateway.answer = () => const CancelUnconfirmed(CancelDoubtCause.network);
+      c().open(rideId);
+      await settle();
+      c().choose(CancelReason.waitTooLong, label);
+      await c().confirm();
+      closedTracking.readSucceeds = false;
+      await c().leave(c().token);
+
+      fake.openSession(userId: 'u-2');
+      c().open(rideId);
+      await settle();
+
+      expect(closed.read(cancelControllerProvider).doubt, isNull);
+      expect(closed.read(cancelControllerProvider).reason, isNull);
+      c().choose(CancelReason.waitTooLong, label);
+      gateway.answer = null;
+      await c().confirm();
+      expect(gateway.sent, hasLength(2));
+      expect(gateway.sent[1].$3, isNot(gateway.sent[0].$3), reason: 'clé neuve pour le nouveau compte');
+    });
+
+    test('autre compte entre le choix et l\'envoi : rien ne part', () async {
+      final FakeSession fake = FakeSession(signedInSession());
+      final ProviderContainer closed = closedContainer(fake);
+      CancelController c() => closed.read(cancelControllerProvider.notifier);
+      c().open(rideId);
+      await settle();
+      c().choose(CancelReason.waitTooLong, label);
+
+      fake.openSession(userId: 'u-2');
+      await c().confirm();
+
+      expect(gateway.sent, isEmpty);
+      expect(closed.read(cancelControllerProvider).rideId, isNull);
+    });
+  });
+
   group('rien d\'écrit', () {
     test('l\'état n\'écrit pas la raison', () async {
       await openAndChoose(text: otherLabel);

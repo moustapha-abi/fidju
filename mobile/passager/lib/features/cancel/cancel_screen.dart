@@ -64,6 +64,9 @@ class CancelScreen extends ConsumerStatefulWidget {
 class _CancelScreenState extends ConsumerState<CancelScreen> {
   late final CancelController _controller;
 
+  /// Jeton de l'ouverture que cet écran montre : sa fermeture ne quitte que celle-là.
+  late final int _token;
+
   /// L'écran se ferme une seule fois : deux fermetures dépileraient aussi le suivi.
   bool _closing = false;
 
@@ -75,13 +78,14 @@ class _CancelScreenState extends ConsumerState<CancelScreen> {
   void initState() {
     super.initState();
     _controller = ref.read(cancelControllerProvider.notifier);
+    _token = _controller.token;
   }
 
   @override
   void dispose() {
     // Quelle que soit la façon dont l'écran se ferme, le parcours est quitté (sans effet
     // s'il l'est déjà).
-    unawaited(_controller.leave());
+    unawaited(_controller.leave(_token));
     super.dispose();
   }
 
@@ -101,7 +105,7 @@ class _CancelScreenState extends ConsumerState<CancelScreen> {
   /// refusée ; rien n'est annulé.
   void _back() {
     if (!ref.read(cancelControllerProvider).canGoBack) return;
-    unawaited(_controller.leave());
+    unawaited(_controller.leave(_token));
     _close();
   }
 
@@ -112,7 +116,19 @@ class _CancelScreenState extends ConsumerState<CancelScreen> {
     final CancelState state = ref.watch(cancelControllerProvider);
     final TrackedRide? ride = ref.watch(rideTrackingProvider.select((TrackingState s) => s.ride));
     if (ride != null) {
-      _assigned = ride.stage == TrackingStage.accepted || ride.stage == TrackingStage.arrived;
+      // Un chauffeur est attribué dès `ACCEPTEE`, y compris si la course passe `EN_COURSE`
+      // écran ouvert ; il ne l'est plus quand la course retourne en recherche.
+      switch (ride.stage) {
+        case TrackingStage.accepted:
+        case TrackingStage.arrived:
+        case TrackingStage.inProgress:
+          _assigned = true;
+        case TrackingStage.searching:
+        case TrackingStage.operatorDispatch:
+          _assigned = false;
+        default:
+          break;
+      }
     }
 
     ref.listen<CancelState>(cancelControllerProvider, (CancelState? previous, CancelState next) {
@@ -146,7 +162,7 @@ class _CancelScreenState extends ConsumerState<CancelScreen> {
     return PopScope(
       canPop: state.canGoBack,
       onPopInvokedWithResult: (bool didPop, Object? result) {
-        if (didPop) unawaited(_controller.leave());
+        if (didPop) unawaited(_controller.leave(_token));
       },
       child: Scaffold(
         backgroundColor: FidjuColors.white,
@@ -571,7 +587,7 @@ class _StatusLine extends StatelessWidget {
                         dimension: 20,
                         child: CircularProgressIndicator(
                           color: FidjuColors.yellow,
-                          backgroundColor: FidjuColors.black,
+                          backgroundColor: FidjuColors.gray600,
                           strokeWidth: 3,
                         ),
                       ),

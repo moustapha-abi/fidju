@@ -379,6 +379,27 @@ void main() {
       expect(gateway.sent.single.$2, fr.cancelReasonWaitTooLong);
     });
 
+    testWidgets('l\'anneau d\'attente a une piste visible sur le disque noir', (
+      WidgetTester tester,
+    ) async {
+      gateway.gate = Completer<void>();
+      await openWithReason(tester);
+
+      await tapKey(tester, cancelConfirmKey);
+
+      final CircularProgressIndicator ring = tester.widget<CircularProgressIndicator>(
+        find.descendant(
+          of: find.byKey(cancelStatusKey),
+          matching: find.byType(CircularProgressIndicator),
+        ),
+      );
+      expect(ring.color, FidjuColors.yellow);
+      expect(ring.backgroundColor, isNot(FidjuColors.black), reason: 'piste noire sur disque noir');
+      expect(ring.backgroundColor, FidjuColors.gray600);
+      gateway.gate!.complete();
+      await pumpFrames(tester);
+    });
+
     testWidgets('200 : le suivi dit « Course annulée », l\'écran d\'annulation est fermé', (
       WidgetTester tester,
     ) async {
@@ -741,6 +762,51 @@ void main() {
       expect(find.byKey(cancelTitleKey), findsNothing);
       expect(find.text(fr.trackingCancelledTitle), findsOneWidget);
       expect(gateway.sent, isEmpty);
+    });
+
+    testWidgets('la course passe EN_COURSE écran ouvert : le texte reste celui d\'une course', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.addAll(<Object>[
+          trackedRideJson(driver: driverJson(), vehicle: vehicleJson()),
+          trackedRideJson(
+            status: 'EN_COURSE',
+            revision: 5,
+            driver: driverJson(),
+            vehicle: vehicleJson(),
+          ),
+        ]);
+      await openWithReason(tester, backend: backend);
+
+      await elapse(tester, pollInterval);
+
+      expect(tester.widget<Text>(find.byKey(cancelTitleKey)).data, fr.cancelTitleRide);
+      expect(statusText(tester), fr.cancelHintRide);
+      expect(find.text(fr.cancelTitleRequest), findsNothing);
+      expect(find.text(fr.cancelHintRequest), findsNothing);
+    });
+
+    testWidgets('annulée sous l\'écran pendant l\'envoi : l\'écran se ferme et le parcours est libéré', (
+      WidgetTester tester,
+    ) async {
+      final TrackingBackend backend = TrackingBackend()
+        ..rideScript.addAll(<Object>[
+          trackedRideJson(driver: driverJson(), vehicle: vehicleJson()),
+          trackedRideJson(status: 'ANNULEE', revision: 5),
+        ]);
+      gateway.gate = Completer<void>();
+      final ProviderContainer container = await openWithReason(tester, backend: backend);
+      await tapKey(tester, cancelConfirmKey);
+      expect(statusText(tester), fr.cancelSending);
+
+      await elapse(tester, pollInterval);
+
+      expect(find.byKey(cancelTitleKey), findsNothing);
+      expect(container.read(cancelControllerProvider.notifier).isOpen, isFalse);
+      gateway.gate!.complete();
+      await pumpFrames(tester);
+      expect(container.read(cancelControllerProvider.notifier).isOpen, isFalse);
     });
 
     testWidgets('fin de session : l\'écran se ferme, rien n\'est envoyé', (

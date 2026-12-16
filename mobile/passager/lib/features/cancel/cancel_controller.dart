@@ -90,12 +90,18 @@ class CancelController extends _$CancelController {
   /// Avance à chaque `build()` et à chaque purge : une réponse partie avant est ignorée.
   int _generation = 0;
 
+  /// Jeton de l'ouverture en cours : une ouverture neuve ou une purge l'avance. Un écran
+  /// ne quitte le parcours qu'avec le jeton de SON ouverture ([leave]) : la fermeture
+  /// tardive d'un ancien écran ne ferme pas la nouvelle ouverture.
+  int _token = 0;
+
   @override
   CancelState build() {
     ref.onDispose(() => unawaited(_network?.cancel()));
     // `build()` peut être rejoué sur la MÊME instance (fournisseur invalidé) : les champs
     // privés survivent, donc le doute d'un essai ne doit pas servir au suivant.
     _generation++;
+    _token++;
     _doubt = null;
     _active = false;
     _network = null;
@@ -105,19 +111,7 @@ class CancelController extends _$CancelController {
       AsyncValue<SessionState> next,
     ) {
       final SessionState? session = next.value;
-      if (session == null) return;
-      if (session is SessionSignedIn) {
-        final bool switched = _userId != null && _userId != session.userId;
-        _userId = session.userId;
-        if (switched) _purge();
-        return;
-      }
-      // Session expirée (le `401` d'un renvoi la termine) : le doute du même compte est
-      // gardé, l'identité aussi, pour reconnaître un autre compte à la reconnexion.
-      if (session is SessionExpired) return;
-      // Déconnexion volontaire : rien de l'ancien compte ne reste.
-      _userId = null;
-      _purge();
+      if (session != null) _onSession(session);
     });
     // Fin de la course : le doute n'a plus d'objet (« fin de la course », ADR 0084).
     ref.listen(rideTrackingProvider, (TrackingState? previous, TrackingState next) {
@@ -132,11 +126,36 @@ class CancelController extends _$CancelController {
     return const CancelState();
   }
 
+  /// Compte connecté : un autre compte, ou une déconnexion volontaire, vide tout.
+  void _onSession(SessionState session) {
+    if (session is SessionSignedIn) {
+      final bool switched = _userId != null && _userId != session.userId;
+      _userId = session.userId;
+      if (switched) _purge();
+      return;
+    }
+    // Session expirée (le `401` d'un renvoi la termine) : le doute du même compte est
+    // gardé, l'identité aussi, pour reconnaître un autre compte à la reconnexion.
+    if (session is SessionExpired) return;
+    // Déconnexion volontaire : rien de l'ancien compte ne reste.
+    _userId = null;
+    _purge();
+  }
+
+  /// Relit le compte connecté. L'écoute de la session est mise en pause quand personne
+  /// n'écoute ce contrôleur (écran fermé) : un changement de compte passé alors n'a pas été
+  /// vu. À appeler à l'ouverture et avant chaque envoi.
+  void _syncAccount() {
+    final SessionState? session = ref.read(sessionControllerProvider).value;
+    if (session != null) _onSession(session);
+  }
+
   /// Oublie tout : doute, clé, raison, écoute du réseau. Une réponse d'envoi encore
   /// attendue est écartée (génération). L'écran ouvert se ferme en voyant la course
   /// disparaître de l'état.
   void _purge() {
     _generation++;
+    _token++;
     _doubt = null;
     _active = false;
     _offlineDuringSend = null;
@@ -150,11 +169,16 @@ class CancelController extends _$CancelController {
   /// L'écran d'annulation est ouvert ([open] sans [leave] depuis).
   bool get isOpen => _active;
 
+  /// Jeton de l'ouverture en cours, à rendre à [leave] par l'écran qui la montre.
+  int get token => _token;
+
   /// Ouvre l'écran d'annulation de la course [rideId]. Une annulation non confirmée de la
   /// MÊME course, du même compte, est reprise telle quelle (même raison, même clé) ;
   /// sinon l'écran s'ouvre à neuf, raison vide.
   void open(String rideId) {
-    if (state.rideId == rideId && state.phase == CancelPhase.sending) return;
+    _syncAccount();
+    if (_active && state.rideId == rideId && state.phase == CancelPhase.sending) return;
+    _token++;
     final _Doubt? doubt = _doubt;
     final bool keep = doubt != null && doubt.rideId == rideId && doubt.userId == _userId;
     if (!keep) _doubt = null;
@@ -227,6 +251,9 @@ class CancelController extends _$CancelController {
   /// confirmée (même clé, même raison). Sans effet sans raison, sans réseau, ou si un
   /// envoi est en cours ([CancelState.canConfirm]).
   Future<void> confirm() async {
+    // Un autre compte s'est peut-être connecté sans que l'écoute l'ait vu : rien ne part
+    // sous la clé d'un autre compte.
+    _syncAccount();
     if (!state.canConfirm) return;
     final String rideId = state.rideId!;
     final _Doubt? doubt = _doubt;
@@ -236,6 +263,7 @@ class CancelController extends _$CancelController {
     final String key = doubt?.key ?? IdempotencyKey.generate();
     final String? userId = _userId;
     final int generation = _generation;
+    final int token = _token;
     _offlineDuringSend = null;
     // Posé avant tout `await` : un second toucher pendant l'envoi est ignoré.
     state = state.copyWith(phase: CancelPhase.sending);
@@ -252,12 +280,14 @@ class CancelController extends _$CancelController {
     }
     if (!ref.mounted || generation != _generation) return;
     final bool offline = _endSend();
-    final bool shown = _active && state.rideId == rideId;
+    // Écran de cette ouverture encore là ; ou, à défaut, la même course rouverte depuis.
+    final bool shown = _active && state.rideId == rideId && token == _token;
+    final bool sameRideShown = _active && state.rideId == rideId;
     switch (result) {
       case CancelDone(:final TrackedRide? ride):
         // Succès : le doute est levé, la clé est épuisée.
         _doubt = null;
-        if (shown) {
+        if (sameRideShown) {
           state = state.copyWith(phase: CancelPhase.done, clearDoubt: true, offline: offline);
         }
         _showCancelledRide(ride);
@@ -281,7 +311,15 @@ class CancelController extends _$CancelController {
           );
         }
       case CancelUnconfirmed(:final CancelDoubtCause cause):
-        // La clé et la raison sont gardées : le renvoi repart à l'identique.
+        // La clé et la raison sont gardées : le renvoi repart à l'identique. Réponse reçue
+        // après la fermeture de l'écran : le doute n'est gardé que si la course n'est pas
+        // finie et si une autre course n'a pas son propre doute.
+        final TrackedRide? followed = ref.read(rideTrackingProvider).ride;
+        final bool finished =
+            followed != null && followed.id == rideId && cancelRideEnded(followed);
+        final _Doubt? other = _doubt;
+        final bool otherRideDoubt = other != null && other.rideId != rideId;
+        if (finished || (!sameRideShown && otherRideDoubt)) break;
         _doubt =
             doubt?.withCause(cause) ??
             _Doubt(
@@ -292,8 +330,15 @@ class CancelController extends _$CancelController {
               label: label,
               cause: cause,
             );
-        if (shown) {
-          state = state.copyWith(phase: CancelPhase.choosing, doubt: cause, offline: offline);
+        if (sameRideShown) {
+          // L'état affiché suit toujours le doute gardé : même raison, même cause.
+          state = state.copyWith(
+            reason: reason,
+            reasonLabel: label,
+            phase: CancelPhase.choosing,
+            doubt: cause,
+            offline: offline,
+          );
         }
     }
   }
@@ -309,8 +354,21 @@ class CancelController extends _$CancelController {
   /// Quitte l'écran (« Retour au suivi », geste « retour » du système). Sans effet pendant
   /// l'envoi. Après une annulation non confirmée ou un refus, la course est relue : une
   /// relecture RÉUSSIE de la course levée le doute ; sans réseau, il reste.
-  Future<void> leave() async {
-    if (!_active || state.phase == CancelPhase.sending) return;
+  ///
+  /// [token] : jeton de l'ouverture de l'écran qui quitte ([CancelController.token] à son
+  /// ouverture). Sans effet si une ouverture plus récente a pris le relais. Fermé pendant
+  /// l'envoi (la course a fini sous l'écran), le parcours est libéré tout de suite : la
+  /// réponse attendue sera traitée plus tard, sans toucher un autre écran.
+  Future<void> leave([int? token]) async {
+    if (!_active || (token != null && token != _token)) return;
+    final int mine = _token;
+    if (state.phase == CancelPhase.sending) {
+      _active = false;
+      _token++;
+      unawaited(_network?.cancel());
+      _network = null;
+      return;
+    }
     final CancelPhase phase = state.phase;
     // Seul le doute de la course de cet écran compte ici.
     final _Doubt? kept = _doubt;
@@ -323,7 +381,8 @@ class CancelController extends _$CancelController {
     }
     final RideTrackingController tracking = ref.read(rideTrackingProvider.notifier);
     final bool read = await tracking.reload();
-    if (!read || !ref.mounted) return;
+    // Écran rouvert pendant la relecture : il montre le doute, le doute reste (même clé).
+    if (!read || !ref.mounted || mine != _token) return;
     // La relecture a répondu pour la course suivie : l'état du cœur fait foi.
     if (doubt != null &&
         identical(_doubt, doubt) &&
