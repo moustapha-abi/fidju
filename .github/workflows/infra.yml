@@ -10,6 +10,7 @@ on:
       - 'infra/**'
       - '.github/workflows/infra.yml'
       - '.github/workflows/recette.yml'
+      - '.github/workflows/apk-recette.yml'
   # Remplissage du cache de l'extrait OSM sur la branche par défaut, lisible par toutes les
   # pull requests (un cache écrit depuis une pull request ne l'est pas par les autres). Chaque
   # lundi, et à la demande (Actions > Infra > Run workflow) quand Geofabrik était injoignable.
@@ -43,7 +44,7 @@ jobs:
       - name: Contrôler les fichiers
         run: |
           jq empty keycloak/realm-fidju.json
-          shellcheck -x scripts/*.sh osrm/*.sh postgres/initdb/*.sh
+          shellcheck -x scripts/*.sh osrm/*.sh postgres/initdb/*.sh keycloak/demarrer-dev.sh
           # Royaume de développement, connexion du chauffeur (issue #294, ADR 0055) : thème FIDJU,
           # politique CSP de même origine avec, dans form-action, le back-office de développement et le schéma privé, clients de tablette
           # sans connexion directe ni flux implicite, PKCE, retour limité au schéma privé.
@@ -130,13 +131,15 @@ jobs:
           path: ${{ runner.temp }}/osrm-data/extract
           key: osm-extract-senegal-${{ env.OSM_EXTRACT_WEEK }}
 
+      # Le service keycloak est construit (image de l'extension « ticket passager »), pas tiré.
       - name: Tirer les images
         timeout-minutes: 15
-        run: docker compose pull --quiet
+        run: docker compose pull --quiet --ignore-buildable
 
       - name: Démarrer la pile
-        # Bloque jusqu'à la fin du téléchargement et de la préparation OSRM.
-        timeout-minutes: 35
+        # Construit l'image Keycloak de l'extension (tests compris), puis bloque jusqu'à la fin du
+        # téléchargement et de la préparation OSRM.
+        timeout-minutes: 40
         run: docker compose up -d
 
       - name: Vérifier les services
@@ -221,6 +224,53 @@ jobs:
           path: ${{ runner.temp }}/osrm-data/extract
           key: osm-extract-senegal-${{ env.OSM_EXTRACT_WEEK }}
 
+  # Signature de l'APK chauffeur de recette (ADR 0087, décision 2) : infra/scripts/signer-apk-recette.sh
+  # essayé avec une clé JETABLE fabriquée par l'essai (signature réussie, empreinte différente, secret
+  # absent, mot de passe faux, autre paquet, deux versions de même certificat, secrets absents des
+  # sorties). Outils : paquets Ubuntu apksigner, aapt, zipalign et android.jar de l'API 23, de quoi
+  # fabriquer de faux APK ; la signature réelle utilise les build-tools du SDK du poste d'exécution.
+  signature-apk-recette:
+    name: Signature de l'APK chauffeur de recette
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer les outils Android
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apksigner aapt zipalign libandroid-23-java
+
+      - name: Contrôler les scripts
+        run: shellcheck -x infra/scripts/signer-apk-recette.sh infra/scripts/tester-signer-apk-recette.sh
+
+      - name: Essayer la signature avec les outils d'Ubuntu et une clé jetable
+        timeout-minutes: 5
+        run: infra/scripts/tester-signer-apk-recette.sh
+
+      # Seconde passe avec les outils de la vraie signature : apksigner, zipalign et aapt2 des
+      # build-tools du SDK du poste d'exécution. La version essayée doit être celle d'apk-recette.yml.
+      - name: Contrôler que la version des build-tools est celle d'apk-recette.yml
+        run: |
+          set -euo pipefail
+          reelle="$(sed -n 's/^ *FIDJU_BUILD_TOOLS_VERSION: "\([0-9.]*\)"$/\1/p' .github/workflows/apk-recette.yml)"
+          essayee="$(sed -n 's/^ *FIDJU_BUILD_TOOLS_VERSION: "\([0-9.]*\)"$/\1/p' .github/workflows/infra.yml)"
+          echo "apk-recette.yml : ${reelle:-absente} ; essai : ${essayee:-absente}"
+          [ -n "$reelle" ] && [ "$reelle" = "$essayee" ] || { echo "Les deux versions de build-tools doivent être présentes et identiques." >&2; exit 1; }
+
+      - name: Essayer la signature avec les build-tools du SDK
+        timeout-minutes: 5
+        env:
+          # Même version que dans apk-recette.yml (contrôlée par l'étape précédente). Posée sur cette
+          # étape seulement : la première passe doit rester sur les outils d'Ubuntu.
+          FIDJU_BUILD_TOOLS_VERSION: "35.0.0"
+        run: infra/scripts/tester-signer-apk-recette.sh
+
   # Sauvegarde et restauration à un instant donné par pgBackRest (L1-OPS-01) sur la pile de
   # développement, avec des données fictives : sauvegarde complète et incrémentale, WAL, restauration
   # à un instant visé dans un conteneur jetable (infra/scripts/tester-restauration-pgbackrest.sh).
@@ -301,7 +351,8 @@ jobs:
           shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh \
             infra/recette/images/*.sh infra/recette/apk/*.sh infra/recette/sauvegarde/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh \
             infra/scripts/essayer-connexion-chauffeur.sh infra/scripts/enroler-tablette.sh \
-            infra/scripts/controler-clients-tablette.sh infra/scripts/tester-controler-clients-tablette.sh
+            infra/scripts/controler-clients-tablette.sh infra/scripts/tester-controler-clients-tablette.sh \
+            infra/scripts/tester-enroler-tablette.sh
           # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 10 ou 14 (le mot de passe d'origine est détruit).
           grep -Eq '^\$2a\$(10|14)\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
           infra/scripts/controler-royaume-recette.sh
@@ -311,6 +362,9 @@ jobs:
           infra/scripts/tester-nettoyer-images.sh
           # Clients fidju-tablette-* du royaume déployé : règle essayée sur des listes fournies (#523).
           infra/scripts/tester-controler-clients-tablette.sh
+          # Enrôlement d'un téléphone : `fidju-tablette-<UUID>` ou `<UUID>` visent le même client, formes
+          # douteuses refusées avant tout appel réseau, faux serveur d'administration local (L1-OPS-02a).
+          infra/scripts/tester-enroler-tablette.sh
 
       # Extraction du fond de carte (L1-TRK-03), essayée sans réseau : source PMTiles et paquet de
       # glyphes factices. Dépendance vérifiée par empreinte (--require-hashes).

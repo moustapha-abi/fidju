@@ -179,6 +179,18 @@ fidju:
       realm: ${FIDJU_KC_ADMIN_REALM:fidju}
       client-id: ${FIDJU_KC_BACKEND_CLIENT_ID:fidju-backend}
       client-secret: ${FIDJU_KC_BACKEND_CLIENT_SECRET:}
+    # Ticket du passager et échange avec Keycloak (L1-ACC-01, #671 ; ADR 0077 et 0086). Détail : backend/README.md,
+    # « Connexion du passager : ticket et échange avec Keycloak ». Sans private-key, rien n'est actif : aucun émetteur de
+    # jetons, le cœur démarre. Avec une clé, issuer, audience et server-url sont obligatoires (aucune valeur par défaut :
+    # ils doivent être ceux de l'extension Keycloak) et tout réglage invalide empêche le démarrage. La clé (EC P-256,
+    # PKCS#8, Base64) ne vient que de l'environnement ou d'un secret monté, n'a aucune valeur par défaut et n'est jamais
+    # journalisée. server-url : adresse interne de Keycloak, sans le chemin du royaume (recette : http://keycloak:8080/auth).
+    passenger-ticket:
+      private-key: ${FIDJU_ACCOUNT_PASSENGER_TICKET_PRIVATE_KEY:}
+      issuer: ${FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER:}
+      audience: ${FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE:}
+      server-url: ${FIDJU_ACCOUNT_PASSENGER_TICKET_SERVER_URL:}
+      realm: ${FIDJU_ACCOUNT_PASSENGER_TICKET_REALM:fidju}
   # Conservation du journal des créneaux planifiés (sn.fidju.driver.PlannedShiftJournalPurge) : 12 mois après l'action,
   # fixé par l'ADR 0038 (point 3), valeur par défaut dans PlannedShiftJournalProperties. Purge une fois par heure.
   # Conservation de la trace d'accès aux encaissements d'une remise de caisse (listCashHandoverPayments ;

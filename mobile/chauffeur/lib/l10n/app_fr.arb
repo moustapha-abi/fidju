@@ -2117,5 +2117,42 @@
   "reportFailureRefusedUnconfirmed": "FIDJU a refusé le renvoi. Le premier envoi a peut-être été enregistré. Touchez de nouveau « Envoyer le signalement ».",
   "@reportFailureRefusedUnconfirmed": {
     "description": "Refus sans code connu reçu au renvoi d’un envoi non confirmé : la clé et le texte sont gardés. Texte absent de la maquette, à valider par le design."
+  },
+  "localDatabaseErrorTitle": "Données du téléphone inaccessibles",
+  "@localDatabaseErrorTitle": {
+    "description": "Titre de l’écran plein affiché au démarrage quand la base chiffrée du téléphone ne s’ouvre pas (clé absente, Keystore illisible, base illisible). Texte à valider par le design et le product owner (issue #674, question 1)."
+  },
+  "localDatabaseErrorText": "L’application n’arrive pas à ouvrir les données de ce téléphone. Vous ne pouvez pas prendre votre service pour le moment.",
+  "@localDatabaseErrorText": {
+    "description": "Phrase de l’écran d’échec d’ouverture de la base : ne cite ni chemin, ni clé, ni code technique."
+  },
+  "localDatabaseErrorAgainText": "Toujours impossible d’ouvrir les données de ce téléphone. Vous ne pouvez pas prendre votre service pour le moment.",
+  "@localDatabaseErrorAgainText": {
+    "description": "Phrase affichée après un « Réessayer » qui a lui aussi échoué."
+  },
+  "localDatabaseErrorAdvice": "Si cela continue, prévenez votre gestionnaire de flotte. N’effacez pas les données de l’application et ne la désinstallez pas : des informations de vos courses pas encore envoyées peuvent s’y trouver.",
+  "@localDatabaseErrorAdvice": {
+    "description": "Consigne de l’écran d’échec d’ouverture de la base. Ne dit pas que rien n’est perdu : on ne le sait pas."
+  },
+  "localDatabaseRetry": "Réessayer",
+  "@localDatabaseRetry": {
+    "description": "Bouton de l’écran d’échec d’ouverture de la base : tente une nouvelle ouverture sans redémarrer l’application."
+  },
+  "localDatabaseRetrying": "Ouverture en cours…",
+  "@localDatabaseRetrying": {
+    "description": "Libellé du bouton « Réessayer » pendant la nouvelle ouverture de la base (bouton inactif)."
+  },
+  "serviceSignOutPending": "{count, plural, =1{1 action n’a pas encore été envoyée à FIDJU : elle sera perdue si vous vous déconnectez.} other{{count} actions n’ont pas encore été envoyées à FIDJU : elles seront perdues si vous vous déconnectez.}}",
+  "@serviceSignOutPending": {
+    "description": "Avertissement de la confirmation de « Me déconnecter » quand des actions gardées sur le téléphone n’ont pas encore été envoyées : la déconnexion purge la file (ADR 0014, point 7).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "serviceSignOutPendingUnknown": "Impossible de savoir si des actions attendent d’être envoyées à FIDJU. Si c’est le cas, elles seront perdues si vous vous déconnectez.",
+  "@serviceSignOutPendingUnknown": {
+    "description": "Avertissement prudent de la confirmation de « Me déconnecter » quand le nombre d’actions en attente est illisible."
   }
 }

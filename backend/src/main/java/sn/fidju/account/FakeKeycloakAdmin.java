@@ -24,7 +24,13 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
     private static final Logger log = LoggerFactory.getLogger(FakeKeycloakAdmin.class);
 
     private record Account(
-            String username, String firstName, String lastName, String email, Instant createdAt, Set<Role> roles) {}
+            String username,
+            String firstName,
+            String lastName,
+            String email,
+            Instant createdAt,
+            Set<Role> roles,
+            Set<TechnicalRole> technicalRoles) {}
 
     private final Map<UUID, Account> accounts = new HashMap<>();
     private final Set<UUID> disabled = new HashSet<>();
@@ -50,7 +56,13 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
         }
         UUID id = UUID.randomUUID();
         accounts.put(id, new Account(
-                username, user.firstName(), user.lastName(), email, clock.instant(), EnumSet.noneOf(Role.class)));
+                username,
+                user.firstName(),
+                user.lastName(),
+                email,
+                clock.instant(),
+                EnumSet.noneOf(Role.class),
+                EnumSet.noneOf(TechnicalRole.class)));
         log.info("Faux Keycloak : compte {} créé (aucun compte réel).", id);
         return id;
     }
@@ -60,13 +72,14 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
      * rôle déjà attribué non plus.
      */
     @Override
-    public synchronized void assignRealmRoles(UUID userId, Set<Role> roles) {
+    public synchronized void assignRealmRoles(UUID userId, Set<Role> roles, Set<TechnicalRole> technicalRoles) {
         Account account = accounts.get(userId);
         if (account == null) {
             log.info("Faux Keycloak : rôles du compte {} non retenus, compte inconnu (aucun compte réel).", userId);
             return;
         }
         account.roles().addAll(roles);
+        account.technicalRoles().addAll(technicalRoles);
     }
 
     /** Un compte inconnu ou un rôle absent ne sont pas des erreurs (voir {@link #assignRealmRoles}). */
@@ -115,7 +128,8 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
                 change.lastName() == null ? account.lastName() : change.lastName(),
                 email,
                 account.createdAt(),
-                account.roles()));
+                account.roles(),
+                account.technicalRoles()));
         log.info("Faux Keycloak : compte {} modifié ({}, aucun compte réel).", userId, change);
     }
 
@@ -132,6 +146,7 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
                         entry.getValue().lastName(),
                         entry.getValue().email(),
                         entry.getValue().roles(),
+                        entry.getValue().technicalRoles(),
                         !disabled.contains(entry.getKey())));
     }
 
@@ -182,6 +197,30 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
     synchronized Set<Role> rolesOf(UUID userId) {
         Account account = accounts.get(userId);
         return account == null ? Set.of() : Set.copyOf(account.roles());
+    }
+
+    /** Rôles techniques attribués au compte, vide s'il est inconnu (pour les tests). */
+    synchronized Set<TechnicalRole> technicalRolesOf(UUID userId) {
+        Account account = accounts.get(userId);
+        return account == null ? Set.of() : Set.copyOf(account.technicalRoles());
+    }
+
+    /** Identifiants des comptes qui portent ce rôle du contrat (pour les tests). */
+    synchronized Set<UUID> idsWithRole(Role role) {
+        Set<UUID> ids = new HashSet<>();
+        accounts.forEach((id, account) -> {
+            if (account.roles().contains(role)) {
+                ids.add(id);
+            }
+        });
+        return ids;
+    }
+
+    /** Noms d'utilisateur de tous les comptes, en minuscules (pour les tests). */
+    synchronized Set<String> usernames() {
+        Set<String> names = new HashSet<>();
+        accounts.values().forEach(account -> names.add(account.username()));
+        return names;
     }
 
     /** Nom d'utilisateur du compte (en minuscules, comme Keycloak), ou vide s'il est inconnu (pour les tests). */

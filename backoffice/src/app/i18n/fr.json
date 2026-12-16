@@ -205,7 +205,13 @@
       "since": "depuis le {{date}}",
       "createdAt": "Enregistrée le",
       "revoked": "Révoquée",
-      "revokedOn": "le {{date}}"
+      "revokedOn": "le {{date}}",
+      "clientId": "Identifiant du téléphone",
+      "clientIdHelp": "À coller dans l'écran de mise en service du téléphone de test. Il ne peut pas être modifié.",
+      "copyClientId": "Copier l'identifiant",
+      "clientIdCopied": "Identifiant copié dans le presse-papiers.",
+      "clientIdCopyRefused": "Le navigateur a refusé la copie. Sélectionnez l'identifiant ci-dessus et copiez-le à la main.",
+      "clientIdCopyUnavailable": "La copie n'est pas disponible dans ce contexte (page non sécurisée). Sélectionnez l'identifiant ci-dessus et copiez-le à la main."
     },
     "revocation": {
       "title": "Révoquer la tablette",

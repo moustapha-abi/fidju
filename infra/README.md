@@ -128,7 +128,35 @@ Pour le cœur :
 - Rôles : rôles de royaume, dans `realm_access.roles` du jeton d'accès (`PASSENGER`, `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`, `TABLET`, comme `x-roles` du contrat d'API).
 - Audience : les jetons des apps, des tablettes et du client de développement portent l'audience `fidju-backend`, que le cœur peut exiger.
 - Keycloak met les noms d'utilisateur en minuscules et les compare sans tenir compte de la casse : le matricule `FDJ-0001` devient l'identifiant `fdj-0001`, et l'un comme l'autre permet de se connecter.
-- Jetons de renouvellement : aucun jeton hors ligne (le rôle `offline_access` est retiré des rôles par défaut et la portée `offline_access` n'est offerte à aucun client des apps), conformément à l'ADR 0010 : rien ne survit à la déconnexion de la tablette partagée. Rotation active : chaque renouvellement délivre un nouveau jeton de renouvellement, et la réutilisation d'un jeton déjà utilisé est refusée (`revokeRefreshToken`, aucune réutilisation permise). Les apps doivent donc toujours garder le dernier jeton reçu.
+- Jetons de renouvellement : seul `fidju-passenger-app` obtient un jeton hors ligne (`offline_access`, ADR 0077 et 0086) ; ni chauffeur, ni back-office, ni tablette, ni aucun autre client n'en reçoit, et `default-roles-fidju` est vide (pas de rôle `account/*`, pas d'`offline_access`). Rotation active : chaque renouvellement délivre un nouveau jeton, la réutilisation d'un jeton déjà utilisé est refusée (jeton hors ligne compris). Les apps doivent toujours garder le dernier jeton reçu.
+- Durées : session du passager 30 jours d'inactivité et 90 jours au plus, portée par la session hors ligne du client `fidju-passenger-app` (`refresh_expires_in` toujours renseigné) ; plafond du back-office inchangé (10 h, 30 min d'inactivité). Journal des connexions de Keycloak gardé 90 jours en base, sans ticket, jeton ni numéro. Le journal d'administration n'est pas réglé (question ouverte pour le product owner).
+
+### Connexion du passager par ticket (L1-ACC-01, partie 2a, développement)
+
+Le service `keycloak` tourne sur l'image construite depuis `keycloak/extension-ticket/` (`fidju-keycloak-ticket:26.7.5`, Keycloak 26.7.5 épinglé). `docker compose up` la construit au premier lancement (ajouter `--build` après une modification de l'extension). Le client `fidju-passenger-app` n'accepte que le flux dédié `fidju-ticket-passager` (une seule exécution obligatoire) : le cœur signe un ticket, Keycloak le vérifie et délivre les jetons. Aucun autre mode (navigateur, appareil, CIBA, mot de passe sans ticket, échange de jeton) n'y est ouvert ; personne ne les utilisait (l'app mobile ne fait que renouveler et se déconnecter).
+
+**Clés : aucune dans le dépôt.** Sans clé publique, Keycloak démarre et aucun ticket n'est accepté. Pour obtenir une connexion passager sur votre poste :
+
+```sh
+infra/scripts/generer-cle-ticket.sh          # une fois
+docker compose -f infra/docker-compose.yml up -d
+```
+
+Le script crée la clé privée EC P-256 `infra/secrets/ticket-passager/cle-privee.pem` (droits 0600, dossier ignoré par git) et écrit la clé publique dans `infra/.env` (`FIDJU_KC_PASSENGER_TICKET_PUBLIC_KEYS`, ignoré par git). Il affiche ensuite les variables à donner au cœur :
+
+```sh
+set -a; . infra/.env.example; . infra/.env; set +a
+export FIDJU_ACCOUNT_PASSENGER_TICKET_PRIVATE_KEY="$(cat infra/secrets/ticket-passager/cle-privee.pem)"
+export FIDJU_ACCOUNT_PASSENGER_TICKET_SERVER_URL=http://localhost:8180
+```
+
+`--renouveler` change la paire. La clé publique n'est lue qu'à l'import du royaume : après sa génération ou son renouvellement, réimporter le royaume (voir ci-dessous).
+
+**`iss` et `aud`** : `FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER` (`fidju-coeur-dev`) et `FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE` (`fidju-flux-passager-dev`) sont définies dans `infra/.env.example`. Keycloak les lit à l'import (`realm-fidju.json`) et le cœur sous les mêmes noms (`fidju.account.passenger-ticket.issuer` et `.audience` de `backend/src/main/resources/application.yml`, sans valeur par défaut) : exporter les mêmes valeurs avant de lancer le cœur (commande ci-dessus). Valeurs de développement choisies faute de décision écrite.
+
+**Royaume déjà importé** : Keycloak ne réimporte pas un royaume existant. Après récupération de ces changements, ou après avoir généré la clé, réinitialiser seulement Keycloak (voir [Réinitialiser](#réinitialiser)). Le service `keycloak` applique après l'import des réglages que le fichier ne peut pas porter (rôles par défaut vidés, `offline_access` retiré des autres clients) puis pose un repère ; il n'est « sain » qu'ensuite.
+
+**Essai rejouable sur le vrai royaume** : `infra/scripts/essayer-connexion-passager.sh --image fidju-keycloak-ticket:26.7.5` (ou `--distribution <keycloak-26.7.5> --jar <jar>` sans Docker). Il démarre un Keycloak jetable avec `realm-fidju.json`, trois fois (clé absente, vide, présente), et contrôle : ticket valide et durées, rejeu refusé, refus des autres modes et des comptes non passagers, passager promu `ADMIN` renouvelé sans `ADMIN`, `offline_access` refusé aux autres clients, connexions du back-office, du chauffeur et de la tablette intactes, aucun ticket ni numéro dans les journaux. CI : workflow « Keycloak ticket passager ». Le reste du contrat et ce qui reste à faire en recette : `keycloak/extension-ticket/README.md`.
 
 ## Comptes de test
 
@@ -136,7 +164,7 @@ Valeurs de développement uniquement, publiques, sans rapport avec la recette ou
 
 | Rôle | Compte | Connexion prévue | Secret ou mot de passe |
 | --- | --- | --- | --- |
-| `PASSENGER` | `passager-test` | Code SMS, par le cœur (non disponible, voir plus bas) | `FIDJU_KC_TEST_USERS_PASSWORD`, pour le client `fidju-dev-cli` seulement |
+| `PASSENGER` | `passager-test` | Ticket signé par le cœur (voir [Connexion du passager par ticket](#connexion-du-passager-par-ticket-l1-acc-01-partie-2a-développement)) ; `offline_access` | `FIDJU_KC_TEST_USERS_PASSWORD`, pour le client `fidju-dev-cli` seulement |
 | `DRIVER` | `fdj-0001` (matricule) | App chauffeur, client `fidju-driver-app` | `FIDJU_KC_TEST_USERS_PASSWORD` |
 | `OPERATOR` | `operateur-test` | Back-office, client `fidju-backoffice` | `FIDJU_KC_TEST_USERS_PASSWORD` |
 | `FLEET_MANAGER` | `gestionnaire-test` | Back-office | `FIDJU_KC_TEST_USERS_PASSWORD` |
@@ -150,14 +178,14 @@ Valeurs de développement uniquement, publiques, sans rapport avec la recette ou
 
 | Client | Type | Flux autorisés | Mode de connexion reflété |
 | --- | --- | --- | --- |
-| `fidju-passenger-app` | public | aucun flux de connexion ; renouvellement et déconnexion | Passager par code SMS (contrat d'API, tag `account`). Le cœur vérifie le code puis obtient les jetons du passager auprès de Keycloak. Le mécanisme Keycloak (échange de jeton ou authentificateur dédié) reste à fixer par ADR : **aucun authentificateur SMS n'existe encore dans ce royaume**. En attendant, un développeur obtient un jeton passager par `fidju-dev-cli`. |
+| `fidju-passenger-app` | public | connexion directe réservée au flux `fidju-ticket-passager` ; renouvellement et déconnexion | Passager par code SMS vérifié par le cœur, qui signe un ticket que Keycloak échange contre les jetons (ADR 0077 et 0086). Portée limitée à `PASSENGER` et `offline_access` (`fullScopeAllowed: false`) ; seul client à obtenir `offline_access`. Ni navigateur, ni appareil, ni CIBA, ni mot de passe sans ticket. |
 | `fidju-driver-app` | public | code d'autorisation avec PKCE (S256) obligatoire | Chauffeur par matricule et mot de passe, auprès de Keycloak, sans code SMS (ADR 0010). Adresse de retour `sn.fidju.chauffeur:/*`, à aligner sur l'identifiant de l'app chauffeur. |
 | `fidju-backoffice` | public | code d'autorisation avec PKCE (S256) obligatoire | Back-office par mot de passe, double facteur prévu (voir ci-dessous). Adresse de retour `http://localhost:4200/*`. |
 | `fidju-tablette-dev-1` à `-3` | confidentiel | code d'autorisation avec PKCE (S256) ; client credentials (développement seulement) | Connexion du chauffeur sur la tablette, par la page de Keycloak (ADR 0055) : adresse de retour exacte `sn.fidju.chauffeur:/retour`, ni connexion directe par mot de passe ni flux implicite, portée limitée au rôle `DRIVER`. Le compte de service (rôle `TABLET`, ADR 0011) reste ouvert en développement pour les essais du cœur ; en recette et en production il est fermé (ADR 0065), voir [Connexion du chauffeur](#connexion-du-chauffeur-thème-fidju). |
 | `fidju-backend` | confidentiel | client credentials | Cœur : gestion des comptes Keycloak. |
 | `fidju-dev-cli` | public | mot de passe (connexion directe) | **Développement uniquement**, ne sera pas repris en recette ni en production : jeton de n'importe quel compte de test en ligne de commande. |
 
-Les clients `fidju-passenger-app`, `fidju-driver-app` et `fidju-backoffice` refusent la connexion directe par mot de passe ; le script de vérification le contrôle.
+Les clients `fidju-driver-app` et `fidju-backoffice` refusent la connexion directe par mot de passe ; `fidju-passenger-app` la refuse sans ticket valide. Le script de vérification le contrôle.
 
 Obtenir un jeton en ligne de commande :
 
@@ -188,6 +216,9 @@ La page de connexion que la tablette ouvre dans une vue web intégrée (ADR 0055
 ```sh
 # Secret du compte de service d'administration sur l'entrée standard, jamais en argument.
 # creer : crée ou remet à l'état voulu ; controler : vérifie sans rien changer ; desactiver : révoque.
+# <identifiant> : celui de la fiche du back-office, `fidju-tablette-<UUID>` (ADR 0087) ou l'<UUID> seul ;
+# dans les deux cas le client visé est fidju-tablette-<UUID>. Préfixe doublé, préfixe seul, valeur vide,
+# majuscule, espace ou retour à la ligne : refusés avant tout appel réseau (code 2).
 scripts/enroler-tablette.sh creer <identifiant> --cle-publique cle-pub.pem http://localhost:8180/auth <client de service> < secret
 scripts/enroler-tablette.sh controler <identifiant> http://localhost:8180/auth <client de service> < secret
 # controler-tous : refuse tout client fidju-tablette-* public, à connexion directe ou à fullScopeAllowed true (#523)
@@ -195,6 +226,8 @@ scripts/enroler-tablette.sh controler-tous http://localhost:8180/auth <client de
 ```
 
 Le compte de service des clients de tablette n'est pas activé en recette ni en production (ADR 0065) ; `scripts/controler-royaume-recette.sh` et `scripts/enroler-tablette.sh controler` le vérifient.
+
+Pas à pas d'un téléphone de test en recette (fiche, installation, mise en service, clé, empreinte, essai, fin d'essai) : [`docs/backlog/actions/recette-enrolement-telephone-test.md`](../docs/backlog/actions/recette-enrolement-telephone-test.md). Le format de l'identifiant est essayé sans Keycloak, contre un faux serveur d'administration local, par `scripts/tester-enroler-tablette.sh` (lancé par la CI) ; `scripts/essayer-connexion-chauffeur.sh` rejoue en plus, sur le vrai Keycloak de la CI, un réenrôlement et une désactivation avec la forme préfixée.
 
 Essais, sur une pile démarrée (outils : `curl`, `jq`, `openssl`, `python3` ; `node` 22 et Chrome pour `--navigateur`) :
 
@@ -257,7 +290,7 @@ Ces valeurs se discutent avec le product owner après les premiers essais terrai
 `infra/scripts/check-stack.sh` contrôle :
 
 - PostgreSQL : extensions `postgis` et `timescaledb` actives dans `fidju` ; service `postgres-roles` terminé avec succès ; `fidju_migration` crée dans le schéma `fidju` une hypertable avec une colonne `geography(Point, 4326)` ; `fidju_app` y insère, modifie, lit (distance calculée) et supprime des lignes, mais ne peut ni créer, ni modifier, ni vider, ni supprimer de table ; la table est enfin supprimée par `fidju_migration` ;
-- Keycloak : royaume publié avec le bon émetteur ; un jeton par compte de test, avec son rôle et l'audience `fidju-backend`, sans `offline_access` ; refus de la portée `offline_access` ; rotation des jetons de renouvellement (réutilisation refusée) ; un jeton `TABLET` par tablette ; le compte de service du cœur ; refus de la connexion directe par mot de passe sur les clients des apps ;
+- Keycloak : royaume publié avec le bon émetteur ; un jeton par compte de test, avec son rôle et l'audience `fidju-backend`, avec `offline_access` pour le seul passager et sans rôle `account` ; refus de la portée `offline_access` aux autres clients ; refus du mot de passe sans ticket et de tout ticket tant qu'aucune clé n'est configurée ; rotation des jetons de renouvellement (réutilisation refusée) ; un jeton `TABLET` par tablette ; le compte de service du cœur ; refus de la connexion directe par mot de passe sur les clients du chauffeur et du back-office ;
 - OSRM : itinéraire plausible (entre 1 et 15 km) de l'Escale à l'aéroport de Ziguinchor.
 
 La CI (`.github/workflows/infra.yml`) le lance sur chaque pull request qui touche `infra/**` ou ce workflow, après avoir validé `docker compose config` et vérifié que chaque image a une version exacte. Les données de routage sont recalculées à chaque exécution.

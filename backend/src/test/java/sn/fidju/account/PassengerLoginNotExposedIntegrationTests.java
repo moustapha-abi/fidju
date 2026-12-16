@@ -16,9 +16,11 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 import sn.fidju.TestDatabaseConfiguration;
 
 /**
- * État du cœur à la partie 2a de L1-ACC-01 : aucun émetteur de jetons du passager (ADR 0077 : clé, algorithme, durée et
- * rejeu non tranchés), donc aucune route {@code verifyOtp} et aucune connexion possible ; le code n'est pas consommé
- * par une tentative qui ne peut pas aboutir. Ce test est à retirer avec la partie qui ajoute l'émetteur et la route.
+ * État du cœur sans clé de signature du ticket (L1-ACC-01 ; ADR 0086 : « clé absente : route fermée ») : aucun émetteur de
+ * jetons du passager, donc aucune connexion possible ; le code n'est pas consommé par une tentative qui ne peut pas
+ * aboutir. De plus, la route {@code verifyOtp} n'existe pas encore (partie 2, issue #671) : le test sur les routes est à
+ * retirer avec la partie qui l'ajoute. Les tests de configuration ne règlent aucune clé : {@link PassengerTicketStartupTests}
+ * couvre le cœur avec une clé.
  */
 @SpringBootTest
 @Import({TestDatabaseConfiguration.class, OtpTestConfiguration.class})

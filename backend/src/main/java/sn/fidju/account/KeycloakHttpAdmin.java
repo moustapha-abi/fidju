@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -44,14 +45,18 @@ import org.springframework.web.util.UriUtils;
  * ni le jeton d'accès, ni le corps d'une réponse de Keycloak ne sont journalisés ni recopiés dans un message d'erreur.
  * Aucun mot de passe n'est jamais envoyé (ADR 0010).
  *
- * <p><b>Numéros de téléphone</b> : le nom d'utilisateur d'un passager (ou d'un compte du personnel sans matricule) est
- * son numéro ; il voyage dans l'adresse de la recherche et dans le corps de la création. Aucune ligne de journal du cœur
- * ne le reprend, même au niveau {@code DEBUG} : le client de Spring ({@code org.springframework.web.client}, qui écrit le
- * corps des requêtes) est fixé à {@code INFO} dans {@code application.yml} et {@code application-recette.yml} (contrôle :
+ * <p><b>Numéros de téléphone</b> : le cœur n'envoie jamais le numéro d'un passager à Keycloak. Le nom d'utilisateur d'un
+ * passager est un nom opaque, sans lien avec son numéro ({@link PassengerUsernames}) : c'est lui qui voyage dans
+ * l'adresse de la recherche et dans le corps de la création. Le nom d'utilisateur d'un compte du personnel sans matricule
+ * reste son numéro (choix provisoire de {@code createUser}) : il voyage dans le corps de la création et dans l'adresse de
+ * la recherche d'une création à l'issue inconnue. Aucune ligne de journal du cœur ne reprend un nom d'utilisateur, même
+ * au niveau {@code DEBUG} : le client de Spring ({@code org.springframework.web.client}, qui écrit le corps des requêtes)
+ * est fixé à {@code INFO} dans {@code application.yml} et {@code application-recette.yml} (contrôle :
  * {@code RealtimeLogLevelsTests}) ; le client du JDK ({@code sun.net.www.protocol.http.HttpURLConnection}, qui écrit
  * l'adresse complète à {@code FINE}) est fixé à {@code INFO} par {@link KeycloakAdminConfiguration} ; la cause d'un échec
  * sans réponse est réduite à des noms de classes ({@link #failure}). Contrôle de bout en bout :
- * {@code KeycloakLogRedactionTests}.
+ * {@code KeycloakLogRedactionTests} (numéro d'un compte du personnel) et
+ * {@code PassengerKeycloakRequestsTests} (numéro et nom opaque d'un passager, racine à {@code DEBUG}).
  */
 final class KeycloakHttpAdmin implements KeycloakAdmin {
 
@@ -183,8 +188,12 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
                     .retrieve()
                     .body(ROLE_LIST);
             Set<Role> roles = EnumSet.noneOf(Role.class);
+            Set<TechnicalRole> technicalRoles = EnumSet.noneOf(TechnicalRole.class);
             if (mapped != null) {
-                mapped.forEach(role -> Role.fromName(role.name()).ifPresent(roles::add));
+                mapped.forEach(role -> {
+                    Role.fromName(role.name()).ifPresent(roles::add);
+                    TechnicalRole.fromName(role.name()).ifPresent(technicalRoles::add);
+                });
             }
             return Optional.of(new ExistingKeycloakUser(
                     id,
@@ -193,6 +202,7 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
                     match.lastName(),
                     match.email(),
                     roles,
+                    technicalRoles,
                     Boolean.TRUE.equals(match.enabled())));
         } catch (RestClientException e) {
             throw failure("recherche du compte", e);
@@ -202,10 +212,11 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
     /**
      * Rôles choisis parmi les rôles attribuables au compte ({@code role-mappings/realm/available}). Un rôle absent de
      * cette liste est cherché parmi les rôles déjà attribués ({@code role-mappings/realm}) : déjà attribué, il est
-     * ignoré (renvoi d'une modification interrompue) ; sinon, refus.
+     * ignoré (renvoi d'une modification interrompue) ; sinon, refus de l'ensemble, <b>avant toute écriture</b> (le
+     * message nomme le rôle, jamais le compte). Les rôles retenus partent en une seule requête : tous ou aucun.
      */
     @Override
-    public void assignRealmRoles(UUID userId, Set<Role> roles) {
+    public void assignRealmRoles(UUID userId, Set<Role> roles, Set<TechnicalRole> technicalRoles) {
         String mappings = adminRealmUrl + "/users/" + userId + "/role-mappings/realm";
         try {
             List<RealmRole> available = rest.get()
@@ -215,7 +226,11 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
                     .body(ROLE_LIST);
             List<RealmRole> selected = new ArrayList<>();
             List<RealmRole> assigned = null;
-            for (Role role : roles) {
+            List<String> wanted = Stream.concat(
+                            roles.stream().map(Role::name),
+                            technicalRoles.stream().map(TechnicalRole::realmRoleName))
+                    .toList();
+            for (String role : wanted) {
                 RealmRole match = named(available, role);
                 if (match == null) {
                     if (assigned == null) {
@@ -225,7 +240,7 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
                         continue;
                     }
                     throw new KeycloakAdminException(
-                            "Rôle de royaume " + role.name() + " introuvable ou non attribuable dans Keycloak.", (Integer) null);
+                            "Rôle de royaume " + role + " introuvable ou non attribuable dans Keycloak.", (Integer) null);
                 }
                 selected.add(match);
             }
@@ -256,7 +271,7 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
             List<RealmRole> assigned = rest.get().uri(mappings).headers(bearer()).retrieve().body(ROLE_LIST);
             List<RealmRole> selected = new ArrayList<>();
             for (Role role : roles) {
-                RealmRole match = named(assigned, role);
+                RealmRole match = named(assigned, role.name());
                 if (match != null) {
                     selected.add(match);
                 }
@@ -344,10 +359,10 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
         return representation;
     }
 
-    private static RealmRole named(List<RealmRole> roles, Role role) {
+    private static RealmRole named(List<RealmRole> roles, String name) {
         return roles == null
                 ? null
-                : roles.stream().filter(candidate -> role.name().equals(candidate.name())).findFirst().orElse(null);
+                : roles.stream().filter(candidate -> name.equals(candidate.name())).findFirst().orElse(null);
     }
 
     /**

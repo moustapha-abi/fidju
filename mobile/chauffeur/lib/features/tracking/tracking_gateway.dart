@@ -64,9 +64,9 @@ class ApiTrackingTransport implements TrackingTransport {
   );
 }
 
-/// [TrackingTransport] qui lit le socle à chaque appel plutôt qu'à la création : tant
-/// que l'app ne fournit pas le client d'API et la session (mission 6), l'échec se
-/// produit dans l'appel, où le suivi le traite (points gardés), et non au démarrage.
+/// [TrackingTransport] qui lit le socle à chaque appel plutôt qu'à la création : un
+/// échec (client d'API, session) se produit dans l'appel, où le suivi le traite
+/// (points gardés), et non au démarrage.
 class ProviderTrackingTransport implements TrackingTransport {
   const ProviderTrackingTransport(this._ref);
 

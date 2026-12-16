@@ -89,6 +89,38 @@ class StaffUserUpdateServiceTests {
     }
 
     /**
+     * Aucun compte du personnel ne reçoit un rôle technique (ADR 0086, {@code offline_access} pour les seuls passagers) :
+     * la modification n'appelle que l'attribution des rôles du contrat, jamais celle qui porte des rôles techniques.
+     */
+    @Test
+    void aStaffUpdateNeverAssignsATechnicalRole() {
+        StoredUser operator = operator();
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(operator));
+        when(users.findById(ACCOUNT)).thenReturn(Optional.of(operator));
+
+        service.update(ACCOUNT, parse("{\"roles\":[\"OPERATOR\",\"SUPPORT\",\"ADMIN\",\"FLEET_MANAGER\"]}"), ADMIN);
+
+        verify(keycloak).assignRealmRoles(eq(ADMIN), eq(ACCOUNT), any());
+        verify(keycloak, never()).assignRealmRoles(any(), any(), any(), any());
+    }
+
+    /**
+     * Un compte passager seul ne devient pas un compte du personnel par {@code updateUser} : la ligne du compte est
+     * cherchée parmi les comptes du personnel seulement ({@code lockStaffById}), un passager seul est inconnu ({@code 404}),
+     * sans aucun appel à Keycloak : il ne reçoit aucun rôle du personnel, et il n'y a donc rien à lui retirer.
+     */
+    @Test
+    void aPassengerAccountIsNotFoundByAnUpdateAndKeycloakIsNeverCalled() {
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.update(
+                        ACCOUNT, parse("{\"roles\":[\"ADMIN\"],\"firstName\":\"Nouveau\"}"), ADMIN))
+                .isInstanceOfSatisfying(AccountException.class,
+                        e -> assertThat(e.code()).isEqualTo(AccountException.Code.RESOURCE_NOT_FOUND));
+        verifyNoInteractions(keycloak);
+    }
+
+    /**
      * Sessions révoquées à tout changement de rôles (décision du product owner du 12 novembre 2026), une seule fois
      * après le changement quand aucun rôle du back-office n'est ajouté ; jamais sans changement de rôles.
      */

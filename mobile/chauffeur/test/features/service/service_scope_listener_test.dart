@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chauffeur/core/outbox_wiring.dart';
 import 'package:chauffeur/features/alert/alert_controller.dart';
 import 'package:chauffeur/features/alert/alert_gateway.dart';
 import 'package:chauffeur/features/alert/alert_state.dart';
@@ -7,6 +8,7 @@ import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/hailed/hailed_controller.dart';
 import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/hailed/hailed_state.dart';
+import 'package:chauffeur/features/hailed/resumed_dropoff_controller.dart';
 import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_state.dart';
 import 'package:chauffeur/features/payment/cash_controller.dart';
@@ -36,7 +38,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../hailed/hailed_fakes.dart'
-    show FakeHailedGateway, FakeLocationReader, hailedContainer, hailedRide;
+    show FakeHailedGateway, FakeLocationReader, demoRideId, hailedContainer, hailedRide;
 import '../alert/alert_fakes.dart' show FakeAlertGateway;
 import '../offer/offer_fakes.dart' as offer show FakeOfferGateway, FakeTimer, demoNow;
 import '../payment/cash_fakes.dart' show FakeCashGateway, completedRide;
@@ -388,7 +390,10 @@ void main() {
     final List<UserScopeListener> listeners = c.read(chauffeurUserScopeListeners);
 
     expect(listeners.whereType<ServiceScopeListener>(), hasLength(1));
-    expect(listeners, hasLength(2));
+    expect(listeners.whereType<OutboxUserScopeListener>(), hasLength(1));
+    expect(listeners, hasLength(3));
+    // La file d'abord : isolée ou purgée avant l'effacement de la vue web et des écrans.
+    expect(listeners.first, isA<OutboxUserScopeListener>());
   });
 
   group('course hélée', () {
@@ -425,6 +430,22 @@ void main() {
 
         expect(c.read(hailedControllerProvider).phase, HailedPhase.idle);
         expect(c.read(hailedControllerProvider).ride, isNull);
+      });
+
+      test('$event vide la destination en file d\'une course hélée reprise : un résultat tardif n\'est pas appliqué', () async {
+        final FakeHailedGateway gateway = FakeHailedGateway()..pendingDropoff = 'k-avant';
+        final ProviderContainer c = hailedContainer(gateway, reader: FakeLocationReader());
+        await c.read(rideControllerProvider.notifier).open(demoRideId);
+        await c.read(resumedDropoffControllerProvider.notifier).attach(demoRideId);
+        expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.queued);
+
+        await reset(c, expired);
+        gateway.emit('k-avant', HailedDone(hailedRide(revision: 2, dropoffLabel: 'Gare routière')));
+        await pumpEventQueue();
+
+        expect(c.read(resumedDropoffControllerProvider).rideId, isNull);
+        expect(c.read(resumedDropoffControllerProvider).step, DropoffStep.none);
+        expect(c.read(rideControllerProvider).ride, isNull);
       });
     }
   });

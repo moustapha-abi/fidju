@@ -520,6 +520,14 @@ window.I18N = {
        (« Revenir à la course »). Adaptés de l'annulation : d.sig.compte, d.sig.vide, d.sig.hl, d.sig.placeholder. Tous les autres
        sont proposés, à valider par le product owner. */
     'd.st.annulee': 'Annulée',
+    /* Course annulée par le passager ou l'opérateur, vue du chauffeur (L1-RID-04, issue #654, proposition 60). Repris mot pour mot de l'app :
+       « Course annulée » (rideClosedCancelledTitle), « Cette course a été annulée. » (rideClosedCancelledText), « Je suis disponible »
+       (d.paye.retour). Textes proposés, à valider : « Le passager a annulé la course. » ; « Un opérateur FIDJU a annulé la course. »
+       (déjà proposé côté passager, proposition 59). */
+    'd.annAutre.titre': 'Course annulée',
+    'd.annAutre.passager': 'Le passager a annulé la course.',
+    'd.annAutre.operateur': 'Un opérateur FIDJU a annulé la course.',
+    'd.annAutre.sans': 'Cette course a été annulée.',
     'd.sig.entree': 'Signaler le passager',
     'd.sig.titre': 'Signaler un passager',
     'd.sig.champ': 'Ce qui s’est passé',

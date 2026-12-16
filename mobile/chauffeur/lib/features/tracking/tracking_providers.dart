@@ -64,7 +64,7 @@ final Provider<TrackingInputs> trackingInputsProvider = Provider<TrackingInputs>
 });
 
 /// [PositionStore] qui lit la base locale à chaque appel : tant que l'app ne la fournit
-/// pas (mission 6), l'échec se produit dans l'appel, où le suivi le traite (rien n'est
+/// pas, l'échec se produit dans l'appel, où le suivi le traite (rien n'est
 /// mesuré), et non au démarrage.
 class ProviderPositionStore implements PositionStore {
   const ProviderPositionStore(this._ref);
@@ -147,7 +147,8 @@ PositionProblem? positionProblemOf(TrackingStatus status) => switch (status) {
   TrackingStatus.tabletRevoked => null,
 };
 
-/// Le suivi s'il est fourni par l'app, `null` sinon (limite connue, #286) : la lecture est
+/// Le suivi s'il est fourni par l'app, `null` sinon (l'app ne fournit pas encore ses paramètres,
+/// ADR 0087, C34) : la lecture est
 /// synchrone et ne lève jamais.
 final Provider<PositionTracker?> optionalPositionTrackerProvider = Provider<PositionTracker?>((Ref ref) {
   try {

@@ -1,4 +1,46 @@
 <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  @if (clientId(); as id) {
+    <div class="field">
+      <label class="field-label" for="tablet-client-id">
+        {{ 'fleet.tablet.clientId' | translate }}
+      </label>
+      <textarea
+        id="tablet-client-id"
+        class="field-input client-id"
+        rows="2"
+        readonly
+        spellcheck="false"
+        data-testid="tablet-client-id"
+        aria-describedby="tablet-client-id-help"
+        [value]="id"
+      ></textarea>
+      <p class="field-help" id="tablet-client-id-help">
+        {{ 'fleet.tablet.clientIdHelp' | translate }}
+      </p>
+      <div class="client-id-actions">
+        <button
+          type="button"
+          class="btn btn-secondary btn-small"
+          data-copy-client-id
+          (click)="copyClientId()"
+        >
+          {{ 'fleet.tablet.copyClientId' | translate }}
+        </button>
+      </div>
+      <!-- Zone d'annonce présente dès l'ouverture : un lecteur d'écran n'annonce que ses changements. -->
+      <p
+        class="copy-status"
+        role="status"
+        data-testid="client-id-copy-status"
+        [class.copy-status--failed]="copy.current() !== null && copy.current() !== 'clientIdCopied'"
+      >
+        @if (copy.current(); as outcome) {
+          {{ 'fleet.tablet.' + outcome | translate }}
+        }
+      </p>
+    </div>
+  }
+
   @if (!tablet()) {
     <div class="field">
       <label class="field-label" for="tablet-imei">{{ 'fleet.tablet.imei' | translate }}</label>

@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:passager/core/live_providers.dart';
+import 'package:passager/features/cancel/cancel_route.dart';
+import 'package:passager/features/cancel/cancel_screen.dart';
 import 'package:passager/features/ride/order/order_controller.dart';
 import 'package:passager/features/ride/order/order_models.dart';
 import 'package:passager/features/ride/order/ride_api.dart';
@@ -55,6 +57,7 @@ Map<String, Object?> trackedRideJson({
   Map<String, Object?>? driver,
   Map<String, Object?>? vehicle,
   bool anonymized = false,
+  Object? cancellation,
 }) => <String, Object?>{
   'id': id,
   'origin': 'APP',
@@ -80,7 +83,20 @@ Map<String, Object?> trackedRideJson({
   'paymentMethod': method,
   'createdAt': '2026-12-06T10:00:00Z',
   'anonymizedAt': anonymized ? '2027-12-07T00:00:00Z' : null,
+  'cancellation': ?cancellation,
 };
+
+/// Motif distinctif des tests d'annulation : il ne doit jamais apparaître à l'écran.
+const String cancellationReasonProbe = 'MOTIF-SECRET-4711';
+
+/// `RideCancellationInfo` du contrat, vue du passager (`userId` écrit à `null`).
+Map<String, Object?> cancellationJson(String role, {String? reason = cancellationReasonProbe}) =>
+    <String, Object?>{
+      'cancelledBy': <String, Object?>{'userId': null, 'role': role, 'displayName': 'NOM-SECRET'},
+      'reason': ?reason,
+      'fromStatus': 'ACCEPTEE',
+      'cancelledAt': '2026-12-06T10:05:00Z',
+    };
 
 /// Faux cœur du suivi : rend les réponses successives de `getRide` (une course,
 /// une erreur à lever, ou un `Completer` pour retenir la réponse). Le dernier
@@ -185,6 +201,10 @@ Future<ProviderContainer> pumpTracking(
       GoRoute(
         path: trackingRoutePath,
         builder: (BuildContext context, GoRouterState state) => const SearchingScreen(),
+      ),
+      GoRoute(
+        path: cancelRoutePath,
+        builder: (BuildContext context, GoRouterState state) => const CancelScreen(),
       ),
     ],
   );

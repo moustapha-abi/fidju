@@ -1050,6 +1050,15 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .p-annuler-refus .texte { max-width: 300px; }
 .p-annuler .btn:disabled { color: #4A4D45; box-shadow: inset 0 0 0 2px var(--gris-400); }
 
+/* Course annulée par le passager ou l'opérateur (L1-RID-04, issue #654) : carte blanche qui porte l'annulation, lisible en plein soleil ;
+   pas de rouge (réservé à l'alerte) ; l'icône est doublée du titre. */
+.paie-carte.annulee { gap: 12px; padding: 18px; }
+.paie-carte.annulee .paie-tete { gap: 14px; }
+.paie-carte.annulee .paie-tete b { font-size: 30px; line-height: 1.1; }
+.paie-carte.annulee .icone-noire { flex: none; width: 48px; height: 48px; border-radius: 50%; background: var(--noir); color: var(--blanc); display: flex; align-items: center; justify-content: center; }
+.chf-course .paie-carte.annulee p.annulee-qui { font-size: 21px; font-weight: 700; line-height: 1.3; }
+.chf-course .paie-carte.annulee p.annulee-lieu { display: flex; flex-direction: column; gap: 2px; padding-top: 10px; border-top: 2px solid var(--gris-200, #E2E4DB); font-size: 18px; font-weight: 600; line-height: 1.35; color: var(--noir); }
+
 /* ---------- Mise en service du téléphone de test, recette seulement (ADR 0087, proposition 61) ----------
    Partie haute noire avec le logo et la pastille « Recette » ; feuille blanche ; zone qui défile avec l'indice de l'app, actions fixées en bas. */
 .pastille-recette { display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 20px; background: var(--jaune); color: var(--noir); font-size: 15px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }

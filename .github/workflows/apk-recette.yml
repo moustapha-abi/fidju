@@ -8,6 +8,20 @@ name: APK recette
 # et fidju-chauffeur-recette.apk du job apk-recette (compilation de débogage, aucun secret dedans).
 # Rien n'est compilé ici, et rien ne vient d'ailleurs que de cette exécution sur main.
 #
+# Signature de l'APK chauffeur (ADR 0087, décision 2) : une clé stable, réservée à la recette, jamais
+# celle des stores. Le job « signature » re-signe l'APK chauffeur de débogage, seul, court, sans
+# Gradle ni Flutter ni dépendance tierce, dans l'environnement GitHub `recette-signature` (réservé à
+# main, distinct de `recette`). Il ne s'exécute que si la variable de dépôt SIGNATURE_RECETTE_CERT_SHA256
+# (empreinte SHA-256 publique du certificat) est renseignée : c'est l'interrupteur, et le contrôle.
+# Pourquoi une variable : GitHub crée sans restriction de branche un environnement qui n'existe pas
+# encore et qu'un workflow référence ; tant que le titulaire n'a pas créé `recette-signature` et
+# restreint à main, rien ne doit s'y référer. Gestes : docs/backlog/actions/recette-signature-apk-chauffeur.md
+# (environnement, restriction, secrets, puis la variable EN DERNIER).
+#   - Variable absente : comportement d'avant, APK en clé de débogage, avertissement dans le résumé.
+#   - Variable présente : toute erreur (secret absent, empreinte différente ou mal formée, signature
+#     invalide, plus d'un signataire, autre paquet que sn.fidju.chauffeur) fait échouer et rien n'est publié.
+# L'APK passager n'est pas touché (question ouverte de l'ADR 0087).
+#
 # Publication par le mécanisme de déploiement de la recette, sans nouvelle voie d'accès : même
 # environnement GitHub `recette` (réservé à main), mêmes secrets RECETTE_HOST, RECETTE_SSH_KEY et
 # RECETTE_KNOWN_HOSTS, même clé SSH, même commande imposée (infra/scripts/fidju-deploiement.sh),
@@ -39,12 +53,98 @@ concurrency:
 
 env:
   FIDJU_DOMAIN: recette.fidju.sn
+  # Version des build-tools du SDK Android du poste d'exécution, choisie explicitement (apksigner,
+  # zipalign, aapt2). Si l'image du poste ne l'a plus, le job échoue et la liste des versions
+  # présentes est affichée : changer ce numéro par pull request.
+  FIDJU_BUILD_TOOLS_VERSION: "35.0.0"
 
 jobs:
+  # Re-signature de l'APK chauffeur par la clé stable de recette. Les secrets ne sont lus que par
+  # l'étape de signature ; le job ne publie rien : il dépose l'APK signé en artefact intermédiaire
+  # (nom hors du motif fidju-*-recette.apk, conservé un jour), que « publier » contrôle de nouveau.
+  signature:
+    name: Signer l'APK chauffeur (clé de recette)
+    # Mêmes gardes que « publier », plus l'interrupteur : variable de dépôt non vide.
+    if: >-
+      vars.SIGNATURE_RECETTE_CERT_SHA256 != '' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: recette-signature
+    permissions:
+      contents: read
+      actions: read # lecture de l'artefact de l'exécution « Mobile »
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Contrôler que le commit est sur main
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Commit illisible." >&2; exit 1; }
+          etat="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${HEAD_SHA}" --jq .status)"
+          case "$etat" in identical | behind) ;; *) echo "Le commit $HEAD_SHA n'est pas sur main (état : $etat)." >&2; exit 1 ;; esac
+
+      - name: Récupérer l'APK chauffeur de l'exécution Mobile
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: fidju-chauffeur-recette.apk
+          path: telechargement
+          merge-multiple: true
+          run-id: ${{ github.event.workflow_run.id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
+      # Les deux secrets ne sont posés que sur cette étape, en variables d'environnement : le script
+      # les passe à apksigner par « env: », jamais en argument, et n'écrit jamais leur valeur.
+      - name: Signer
+        env:
+          FIDJU_SIGNATURE_CERT_SHA256: ${{ vars.SIGNATURE_RECETTE_CERT_SHA256 }}
+          FIDJU_SIGNATURE_KEYSTORE_B64: ${{ secrets.SIGNATURE_RECETTE_KEYSTORE_B64 }}
+          FIDJU_SIGNATURE_KEYSTORE_PASSWORD: ${{ secrets.SIGNATURE_RECETTE_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [ -f telechargement/fidju-chauffeur-recette.apk ] || { echo "APK chauffeur de l'exécution Mobile absent." >&2; exit 1; }
+          export FIDJU_SIGNATURE_TMP="$RUNNER_TEMP/signature"
+          mkdir -p "$FIDJU_SIGNATURE_TMP" signe
+          infra/scripts/signer-apk-recette.sh signer telechargement/fidju-chauffeur-recette.apk signe/fidju-chauffeur-recette.apk | tee signature.txt
+          {
+            echo "### Signature de l'APK chauffeur"
+            echo
+            echo "Clé stable de recette (jamais celle des stores). $(cat signature.txt)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Déposer l'APK signé (artefact intermédiaire)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signature-chauffeur-intermediaire
+          path: signe/fidju-chauffeur-recette.apk
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Effacer le dossier de signature
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/signature"
+
   publier:
     name: Publier les APK sur /apk/
+    needs: [signature]
+    # « signature » est sautée tant que la variable n'est pas renseignée : « publier » tourne alors
+    # (comportement d'avant). Elle ne tourne jamais si la signature a échoué ou a été annulée.
     # Exécution de main seulement, après un push (pas une pull request), du dépôt lui-même, réussie.
     if: >-
+      !cancelled() &&
+      (needs.signature.result == 'success' || needs.signature.result == 'skipped') &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
@@ -73,11 +173,21 @@ jobs:
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
 
+      - name: Récupérer l'APK chauffeur signé
+        if: needs.signature.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signature-chauffeur-intermediaire
+          path: signe
+
       - name: Préparer la version (contrôles, empreintes, index)
         id: version
         env:
+          SIGNATURE: ${{ needs.signature.result }}
+          FIDJU_SIGNATURE_CERT_SHA256: ${{ vars.SIGNATURE_RECETTE_CERT_SHA256 }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           NUMERO: ${{ github.event.workflow_run.run_number }}
+          TENTATIVE: ${{ github.event.workflow_run.run_attempt }}
           DEBUT: ${{ github.event.workflow_run.run_started_at }}
           APK_BASIC_AUTH_HASH: ${{ secrets.APK_BASIC_AUTH_HASH }}
           GH_TOKEN: ${{ github.token }}
@@ -85,6 +195,7 @@ jobs:
           set -euo pipefail
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Commit illisible." >&2; exit 1; }
           [[ "$NUMERO" =~ ^[0-9]{1,9}$ ]] || { echo "Numéro d'exécution illisible." >&2; exit 1; }
+          [[ "$TENTATIVE" =~ ^[0-9]{1,4}$ ]] || { echo "Numéro de tentative illisible." >&2; exit 1; }
           # Le commit compilé est bien sur main : « identical » ou « behind » (ancêtre de main).
           etat="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${HEAD_SHA}" --jq .status)"
           case "$etat" in identical | behind) ;; *) echo "Le commit $HEAD_SHA n'est pas sur main (état : $etat)." >&2; exit 1 ;; esac
@@ -111,6 +222,28 @@ jobs:
               exit 1
             }
           done
+          # Clé stable de recette (ADR 0087, décision 2) : l'APK chauffeur publié est celui de la
+          # signature, contrôlé de nouveau ici tel qu'il sera publié, et identique à celui de Mobile.
+          if [ "$SIGNATURE" = success ]; then
+            [ -n "$FIDJU_SIGNATURE_CERT_SHA256" ] || { echo "Variable SIGNATURE_RECETTE_CERT_SHA256 vidée en cours d'exécution : rien n'est publié." >&2; exit 1; }
+            [ "$(find signe -type f -printf '%f ')" = "fidju-chauffeur-recette.apk " ] || { echo "Artefact de signature inattendu : $(find signe -printf '%P ')" >&2; exit 1; }
+            export FIDJU_BUILD_TOOLS_VERSION
+            infra/scripts/signer-apk-recette.sh verifier signe/fidju-chauffeur-recette.apk apk/fidju-chauffeur-recette.apk
+            cp -- signe/fidju-chauffeur-recette.apk apk/fidju-chauffeur-recette.apk
+            infra/scripts/signer-apk-recette.sh verifier apk/fidju-chauffeur-recette.apk | tee verification.txt
+            avis="APK chauffeur signé avec la clé stable de recette : $(cat verification.txt)"
+          else
+            [ -z "$FIDJU_SIGNATURE_CERT_SHA256" ] || { echo "La variable SIGNATURE_RECETTE_CERT_SHA256 est renseignée mais la signature n'a pas tourné : rien n'est publié." >&2; exit 1; }
+            echo "::warning title=APK chauffeur en clé de débogage::Signature stable non en service (variable SIGNATURE_RECETTE_CERT_SHA256 absente) : la clé change à chaque version, désinstaller l'app avant chaque mise à jour."
+            avis="ATTENTION : APK chauffeur en clé de débogage, clé différente à chaque version (désinstallation avant chaque mise à jour). Clé stable non en service : docs/backlog/actions/recette-signature-apk-chauffeur.md."
+          fi
+          # Relance d'une exécution (« Re-run ») : même numéro et même commit, donc même identifiant de
+          # version. Si cette version est déjà en ligne, le serveur garde les fichiers précédents
+          # (« même version redéposée : rien à changer ») et répond quand même « en ligne ».
+          if [ "$TENTATIVE" -gt 1 ]; then
+            echo "::warning title=Relance de la publication::Tentative ${TENTATIVE} : si cette version (${NUMERO}-${HEAD_SHA:0:12}) était déjà en ligne, le serveur a gardé les fichiers précédents. Comparer les empreintes de la page /apk/ avec celles de ce résumé."
+            avis="$avis"$'\n\n'"ATTENTION, tentative ${TENTATIVE} (relance) : si cette version était déjà en ligne, le serveur a gardé les fichiers précédents, même signature comprise. Comparer le commit et les empreintes de la page /apk/ avec ce résumé."
+          fi
           infra/recette/apk/generer-index.sh apk "$HEAD_SHA" "$DEBUT" "$NUMERO"
           printf '%s' "$APK_BASIC_AUTH_HASH" > apk/acces.hash
           echo "id=${NUMERO}-${HEAD_SHA:0:12}" >> "$GITHUB_OUTPUT"
@@ -118,6 +251,8 @@ jobs:
             echo "### APK de recette"
             echo
             echo "Commit \`${HEAD_SHA:0:12}\`, exécution Mobile n° ${NUMERO}."
+            echo
+            echo "$avis"
             echo
             echo '```'
             cat apk/SHA256SUMS

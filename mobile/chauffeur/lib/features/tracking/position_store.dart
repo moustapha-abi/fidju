@@ -140,7 +140,7 @@ class InMemoryPositionStore implements PositionStore {
 }
 
 /// Base locale des positions. L'exécuteur SQLite est fourni par l'app (comme celui de
-/// la file des actions, mission 6) ; les tests utilisent une base en mémoire ou un
+/// la file des actions, ouverte par `LocalDatabaseGate`) ; les tests utilisent une base en mémoire ou un
 /// fichier temporaire. Écrite sans génération de code : une table, du SQL direct.
 class PositionDatabase extends GeneratedDatabase {
   PositionDatabase(super.executor);
@@ -291,7 +291,7 @@ class DriftPositionStore implements PositionStore {
 }
 
 /// Base locale des positions : l'app la fournit avec la base de la file des actions
-/// (mission 6). Tant qu'elle manque, la lecture lève et le suivi reste à l'arrêt.
+/// (`localDatabasesOverrides`). Tant qu'elle manque, la lecture lève et le suivi reste à l'arrêt.
 final Provider<PositionStore> positionStoreProvider = Provider<PositionStore>(
   (Ref ref) => throw UnimplementedError('positionStoreProvider doit être fourni par l\'app'),
 );

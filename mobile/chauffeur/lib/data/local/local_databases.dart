@@ -77,7 +77,15 @@ class LocalDatabases {
     }
   }
 
+  bool _closed = false;
+
+  /// Vrai une fois [close] appelée.
+  bool get isClosed => _closed;
+
+  /// Ferme les deux bases. Sans effet si elles sont déjà fermées.
   Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
     await outbox.close();
     await positions.close();
   }
@@ -105,7 +113,7 @@ final Provider<LocalDatabases> localDatabasesProvider = Provider<LocalDatabases>
 );
 
 /// Remplacements de providers à passer au `ProviderScope` : la base de la file des
-/// actions (`outboxDatabaseProvider`, mission 4) et celle des positions
+/// actions (`outboxDatabaseProvider`) et celle des positions
 /// (`positionStoreProvider`) viennent des bases chiffrées de [databases].
 List<Override> localDatabasesOverrides(LocalDatabases databases) => <Override>[
   localDatabasesProvider.overrideWithValue(databases),

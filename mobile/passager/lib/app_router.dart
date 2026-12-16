@@ -4,6 +4,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'features/auth/login_screen.dart';
 import 'features/auth/return_location.dart';
+import 'features/cancel/cancel_route.dart';
+import 'features/cancel/cancel_screen.dart';
 import 'features/ride/destination/destination_screen.dart';
 import 'features/ride/price/price_route.dart';
 import 'features/ride/price/price_screen.dart';
@@ -48,6 +50,12 @@ GoRouter appRouter(Ref ref) => createFidjuRouter(
     GoRoute(
       path: trackingRoutePath,
       builder: (context, state) => const SearchingScreen(),
+    ),
+    // Annulation par le passager (L1-RID-04) : écran plein ouvert par-dessus le suivi, qui
+    // reste monté dessous. Rien ne passe par l'adresse : ni course, ni raison, ni clé.
+    GoRoute(
+      path: cancelRoutePath,
+      builder: (context, state) => const CancelScreen(),
     ),
   ],
 );

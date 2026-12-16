@@ -7,7 +7,6 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -27,7 +26,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
-import sn.fidju.account.KeycloakAdmin.ExistingKeycloakUser;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
@@ -130,6 +128,7 @@ class PhoneNumberLockIntegrationTests {
             jdbc.update("DELETE FROM fidju.users WHERE phone_number = ?", phone);
         }
         jdbc.update("DELETE FROM fidju.keycloak_admin_calls");
+        jdbc.update("DELETE FROM fidju.passenger_keycloak_usernames");
     }
 
     // ---------------------------------------------------------------- première connexion en cours
@@ -156,6 +155,8 @@ class PhoneNumberLockIntegrationTests {
         assertThat(count("SELECT count(*) FROM fidju.users WHERE phone_number = ?", PHONE)).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM fidju.users WHERE id = ?", account.id())).isEqualTo(1);
         assertThat(keycloak.size()).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM fidju.passenger_keycloak_usernames WHERE phone_number = ?", PHONE))
+                .isZero();
         assertNoPassengerAccountWithoutLocalRow();
     }
 
@@ -216,6 +217,9 @@ class PhoneNumberLockIntegrationTests {
         assertThat(count("SELECT count(*) FROM fidju.users WHERE phone_number = ?", PHONE)).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM fidju.keycloak_admin_calls WHERE actor_id = ?",
                         PassengerAccounts.LOGIN_ACTOR))
+                .isZero();
+        // Refusée sur la ligne locale du chauffeur : aucun nom n'a été retenu.
+        assertThat(count("SELECT count(*) FROM fidju.passenger_keycloak_usernames WHERE phone_number = ?", PHONE))
                 .isZero();
         assertNoPassengerAccountWithoutLocalRow();
     }
@@ -304,6 +308,50 @@ class PhoneNumberLockIntegrationTests {
         assertNoPassengerAccountWithoutLocalRow();
     }
 
+    // ---------------------------------------------------------------- numéro pris après une première connexion interrompue
+
+    /**
+     * Première connexion interrompue après la création dans Keycloak (compte complet, aucune ligne locale, nom retenu),
+     * puis un compte du personnel prend le numéro. Le nom d'utilisateur du passager étant opaque, Keycloak ne refuse plus
+     * la création du personnel par un conflit de nom : la table locale et le verrou suffisent, la création aboutit. La
+     * connexion suivante est refusée sur la ligne locale du personnel, sans appel à Keycloak ni nouvelle réservation. Le
+     * compte laissé dans Keycloak reste, comme avant, à supprimer à la main ; le nom retenu permet de le retrouver. Le
+     * compte du personnel ne reçoit pas {@code offline_access}.
+     */
+    @Test
+    void aStaffAccountTakingTheNumberOfAnInterruptedFirstLoginLeavesTheOrphanFindable() {
+        keycloak.failAfterRoleAssignment(true);
+        Throwable interrupted = catchThrowable(() -> passengers.findOrCreate(PhoneNumber.of(PHONE)));
+        assertThat(interrupted).isInstanceOf(KeycloakAdminException.class);
+        keycloak.failAfterRoleAssignment(false);
+        String reserved = jdbc.queryForObject(
+                "SELECT username::text FROM fidju.passenger_keycloak_usernames WHERE phone_number = ?",
+                String.class,
+                PHONE);
+        UUID orphan = keycloak.findUserByUsername(reserved).orElseThrow().id();
+
+        UUID operator = staff.create(operator(PHONE), admin).id();
+
+        assertThat(keycloak.size()).isEqualTo(2);
+        assertThat(keycloak.technicalRolesOf(operator)).isEmpty();
+        assertThat(count("SELECT count(*) FROM fidju.users WHERE id = ?", orphan)).isZero();
+        long callsBefore = count("SELECT count(*) FROM fidju.keycloak_admin_calls WHERE actor_id = ?",
+                PassengerAccounts.LOGIN_ACTOR);
+
+        assertThat(catchThrowable(() -> passengers.findOrCreate(PhoneNumber.of(PHONE))))
+                .isInstanceOfSatisfying(PassengerLoginException.class,
+                        e -> assertThat(e.reason()).isEqualTo(PassengerLoginException.Reason.NOT_A_PASSENGER_ACCOUNT));
+
+        assertThat(count("SELECT count(*) FROM fidju.keycloak_admin_calls WHERE actor_id = ?",
+                        PassengerAccounts.LOGIN_ACTOR))
+                .isEqualTo(callsBefore);
+        assertThat(jdbc.queryForObject(
+                        "SELECT username::text FROM fidju.passenger_keycloak_usernames WHERE phone_number = ?",
+                        String.class,
+                        PHONE))
+                .isEqualTo(reserved);
+    }
+
     // ---------------------------------------------------------------- outils
 
     private static NewStaffUser driver(String phone, String employeeNumber) {
@@ -357,15 +405,17 @@ class PhoneNumberLockIntegrationTests {
         return jdbc.queryForObject(sql, Long.class, arguments);
     }
 
-    /** Aucun compte Keycloak {@code PASSENGER} dont l'identifiant n'est pas dans la table locale, pour ces numéros. */
+    /**
+     * Aucun compte Keycloak {@code PASSENGER} dont l'identifiant n'est pas dans la table locale. Le nom d'utilisateur d'un
+     * passager étant opaque, on ne le cherche plus par numéro : tous les comptes {@code PASSENGER} du faux Keycloak sont
+     * examinés (la base de test ne contient que ceux de ce test, nettoyée avant et après).
+     */
     private void assertNoPassengerAccountWithoutLocalRow() {
         keycloak.onSearch(null);
-        for (String phone : PHONES) {
-            Optional<ExistingKeycloakUser> account = keycloak.findUserByUsername(phone);
-            account.filter(found -> found.realmRoles().contains(Role.PASSENGER))
-                    .ifPresent(found -> assertThat(count("SELECT count(*) FROM fidju.users WHERE id = ?", found.id()))
-                            .as("ligne locale du compte Keycloak PASSENGER du numéro " + phone)
-                            .isEqualTo(1));
+        for (UUID id : keycloak.idsWithRole(Role.PASSENGER)) {
+            assertThat(count("SELECT count(*) FROM fidju.users WHERE id = ?", id))
+                    .as("ligne locale du compte Keycloak PASSENGER " + id)
+                    .isEqualTo(1);
         }
     }
 }

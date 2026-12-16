@@ -27,8 +27,10 @@ import sn.fidju.TestDatabase;
 
 /**
  * Aucun numéro de téléphone dans les journaux du cœur, même au niveau {@code DEBUG}, quand un compte est cherché ou créé
- * dans Keycloak (L1-ACC-01, issue #653) : le nom d'utilisateur d'un passager est son numéro, et il voyage dans l'adresse
- * de la recherche et dans le corps de la création.
+ * dans Keycloak (L1-ACC-01, issue #653) : le nom d'utilisateur d'un compte du personnel sans matricule est son numéro, et
+ * il voyage dans l'adresse de la recherche et dans le corps de la création. Un passager n'envoie plus son numéro (nom
+ * d'utilisateur opaque, ADR 0086) : {@link PassengerKeycloakRequestsTests}. Ce contrôle reste la protection du numéro d'un
+ * compte du personnel, et de tout nom d'utilisateur.
  *
  * <p>Le cœur démarre comme en recette (configuration des fichiers, racine des journaux à {@code DEBUG}) avec le vrai
  * client {@link KeycloakHttpAdmin}, face à un serveur HTTP local qui joue Keycloak. Avant le correctif, le client HTTP du

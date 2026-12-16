@@ -644,6 +644,28 @@ void main() {
       expect(await rows(), hasLength(1), reason: 'isolée : la connexion de B ne la purge pas');
     });
 
+    test('expiration sans compte connu pendant un premier enregistrement : l’action est isolée aussi', () async {
+      final Future<EnqueueResult> pending = h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      await h.repository.onCurrentSessionExpired();
+      await pending;
+
+      expect((await rows()).single.isolated, isTrue);
+      h.users.userId = 'chauffeur-b';
+      await h.repository.onUserChanged(null);
+      expect(await rows(), hasLength(1), reason: 'la connexion de B ne la purge pas');
+    });
+
+    test('expiration sans compte connu : actions gardées à l’écart, puis envoyées à leur auteur', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      await h.repository.onCurrentSessionExpired();
+      expect((await rows()).single.isolated, isTrue);
+
+      h.online();
+      await h.repository.onUserChanged('chauffeur-a');
+      expect(await h.repository.process(force: true), hasLength(1));
+      expect(await rows(), isEmpty);
+    });
+
     test('enregistrement après l’expiration de la session : refusé', () async {
       await h.repository.onSessionExpired('chauffeur-a');
       await expectLater(

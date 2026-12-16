@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../alert/alert_controller.dart';
 import '../cancel/cancel_controller.dart';
 import '../hailed/hailed_controller.dart';
+import '../hailed/resumed_dropoff_controller.dart';
 import '../offer/offer_controller.dart';
 import '../payment/cash_controller.dart';
 import '../payment/cash_reminder.dart';
@@ -47,6 +48,8 @@ class ServiceScopeListener implements UserScopeListener {
       // Les compteurs du jour du chauffeur d'avant ne sont jamais montrés au suivant.
       ..invalidate(dayCountersProvider)
       ..invalidate(hailedControllerProvider)
+      // Destination d'une course hélée reprise : repère et clé d'idempotence du compte d'avant.
+      ..invalidate(resumedDropoffControllerProvider)
       ..invalidate(offerControllerProvider)
       // La course à reprendre du chauffeur d'avant n'est jamais reprise par le suivant.
       ..invalidate(offerResumeRideIdProvider)
@@ -72,6 +75,7 @@ class ServiceScopeListener implements UserScopeListener {
     // avancer leur génération ; ceux jamais créés ne le sont pas ici.
     if (_ref.exists(rideControllerProvider)) _ref.read(rideControllerProvider);
     if (_ref.exists(hailedControllerProvider)) _ref.read(hailedControllerProvider);
+    if (_ref.exists(resumedDropoffControllerProvider)) _ref.read(resumedDropoffControllerProvider);
     if (_ref.exists(cashControllerProvider)) _ref.read(cashControllerProvider);
     if (_ref.exists(waveQrControllerProvider)) _ref.read(waveQrControllerProvider);
     if (_ref.exists(alertControllerProvider)) _ref.read(alertControllerProvider);

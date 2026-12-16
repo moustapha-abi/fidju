@@ -728,6 +728,14 @@
   "@trackingCancelledText": {
     "description": "Texte de la course annulée : le paiement a lieu après la course (ADR 0009)."
   },
+  "trackingCancelledByDriver": "Votre chauffeur a annulé la course.",
+  "@trackingCancelledByDriver": {
+    "description": "Ligne sous « Course annulée » quand le chauffeur a annulé la course (cancellation.cancelledBy.role DRIVER ; proposition 59 du design, ADR 0084)."
+  },
+  "trackingCancelledByOperator": "Un opérateur FIDJU a annulé la course.",
+  "@trackingCancelledByOperator": {
+    "description": "Ligne sous « Course annulée » quand un opérateur a annulé la course (cancellation.cancelledBy.role OPERATOR ; proposition 59 du design, ADR 0084)."
+  },
   "trackingUnknownStatus": "Votre course est en cours de traitement.",
   "@trackingUnknownStatus": {
     "description": "Statut que cette version de l'app ne connaît pas."
@@ -855,5 +863,157 @@
   "alertFailureUnexpected": "L'envoi n'est pas confirmé. Touchez « Réessayer l'envoi ».",
   "@alertFailureUnexpected": {
     "description": "Réponse illisible, succès hors 201 ou erreur interne."
+  },
+  "cancelRequestButton": "Annuler la demande",
+  "@cancelRequestButton": {
+    "description": "Bouton de la recherche et de l'attente de l'opérateur (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`) : ouvre l'écran d'annulation (L1-RID-04, proposition 59 du design). Rien ne part avant « Confirmer l'annulation »."
+  },
+  "cancelRideLink": "Annuler",
+  "@cancelRideLink": {
+    "description": "Lien du suivi en `ACCEPTEE` et `SUR_PLACE` : ouvre l'écran d'annulation. Absent en `EN_COURSE` et après."
+  },
+  "cancelRideLinkSemantics": "Annuler la course",
+  "@cancelRideLinkSemantics": {
+    "description": "Nom du lien « Annuler » pour un lecteur d'écran ; contient le libellé visible."
+  },
+  "cancelTitleRide": "Annuler la course ?",
+  "@cancelTitleRide": {
+    "description": "Titre de l'écran d'annulation quand un chauffeur est attribué (`ACCEPTEE`, `SUR_PLACE`)."
+  },
+  "cancelTitleRequest": "Annuler la demande ?",
+  "@cancelTitleRequest": {
+    "description": "Titre de l'écran d'annulation avant l'attribution (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`)."
+  },
+  "cancelQuestion": "Pourquoi annulez-vous ?",
+  "@cancelQuestion": {
+    "description": "Question au-dessus des cinq raisons ; nom du groupe de choix pour un lecteur d'écran."
+  },
+  "cancelReasonChangedMind": "J'ai changé d'avis",
+  "@cancelReasonChangedMind": {
+    "description": "Raison à toucher (ADR 0084, décision 1). Ce libellé est aussi le motif envoyé au cœur (`RideCancellation.reason`)."
+  },
+  "cancelReasonWaitTooLong": "L'attente est trop longue",
+  "@cancelReasonWaitTooLong": {
+    "description": "Raison à toucher ; libellé envoyé tel quel comme motif."
+  },
+  "cancelReasonWrongRoute": "Le trajet n'est pas le bon",
+  "@cancelReasonWrongRoute": {
+    "description": "Raison à toucher ; libellé envoyé tel quel comme motif."
+  },
+  "cancelReasonOtherTransport": "J'ai trouvé un autre moyen de transport",
+  "@cancelReasonOtherTransport": {
+    "description": "Raison à toucher ; libellé envoyé tel quel comme motif."
+  },
+  "cancelReasonOther": "Autre raison",
+  "@cancelReasonOther": {
+    "description": "Raison à toucher ; libellé envoyé tel quel comme motif, sans précision."
+  },
+  "cancelHintChoose": "Choisissez une raison pour pouvoir confirmer.",
+  "@cancelHintChoose": {
+    "description": "Ligne d'état tant qu'aucune raison n'est choisie : dit pourquoi « Confirmer l'annulation » est inactif."
+  },
+  "cancelHintRide": "Votre chauffeur sera prévenu.",
+  "@cancelHintRide": {
+    "description": "Ligne d'état, raison choisie, chauffeur attribué."
+  },
+  "cancelHintRequest": "Votre demande de course sera arrêtée.",
+  "@cancelHintRequest": {
+    "description": "Ligne d'état, raison choisie, avant l'attribution."
+  },
+  "cancelConfirm": "Confirmer l'annulation",
+  "@cancelConfirm": {
+    "description": "Bouton jaune de l'écran d'annulation : le seul geste qui envoie la demande. Inactif sans raison choisie ou sans réseau."
+  },
+  "cancelRetry": "Réessayer l'envoi",
+  "@cancelRetry": {
+    "description": "Bouton après une annulation non confirmée : renvoie la demande avec la même clé d'idempotence et la même raison."
+  },
+  "cancelBack": "Retour au suivi",
+  "@cancelBack": {
+    "description": "Bouton qui quitte l'écran d'annulation sans rien envoyer et relit la course quand une annulation reste incertaine ou refusée."
+  },
+  "cancelSending": "Annulation en cours…",
+  "@cancelSending": {
+    "description": "Ligne d'état pendant l'envoi : la liste et les deux boutons sont verrouillés."
+  },
+  "cancelOfflineBanner": "Pas de réseau",
+  "@cancelOfflineBanner": {
+    "description": "Bandeau noir de l'écran d'annulation sans réseau. Ne dit pas que les actions seront envoyées au retour du réseau : l'annulation n'est jamais gardée (ADR 0084, décision 2)."
+  },
+  "cancelOfflineReason": "Pas de réseau : l'annulation ne peut pas partir pour le moment. Elle n'est pas gardée sur le téléphone : votre course n'est pas annulée.",
+  "@cancelOfflineReason": {
+    "description": "Ligne d'état sans réseau, avant tout envoi : rien n'est gardé, la course n'est pas annulée."
+  },
+  "cancelUncertainTitle": "Annulation non confirmée",
+  "@cancelUncertainTitle": {
+    "description": "Titre quand la demande est partie sans réponse (ou quand un refus arrive au renvoi) : on ne sait pas si la course est annulée."
+  },
+  "cancelUncertainNetwork": "FIDJU n'a pas répondu : nous ne savons pas si l'annulation est partie. Touchez « Réessayer l'envoi ».",
+  "@cancelUncertainNetwork": {
+    "description": "Cause : aucune réponse du cœur (coupure, délai dépassé, réponse illisible)."
+  },
+  "cancelUncertainServerBusy": "FIDJU est occupé : nous ne savons pas si l'annulation est partie. Touchez « Réessayer l'envoi ».",
+  "@cancelUncertainServerBusy": {
+    "description": "Cause : panne passagère du cœur (5xx, trop de demandes)."
+  },
+  "cancelUncertainInProgress": "FIDJU traite déjà l'annulation. Patientez un instant, puis touchez « Réessayer l'envoi ».",
+  "@cancelUncertainInProgress": {
+    "description": "Cause : le cœur traite déjà une requête de même clé."
+  },
+  "cancelUncertainOffline": "Pas de réseau : nous ne savons pas si l'annulation est partie. Au retour du réseau, touchez « Réessayer l'envoi ».",
+  "@cancelUncertainOffline": {
+    "description": "Ligne d'état quand le réseau manque pendant un doute : bouton inactif, jamais « votre course n'est pas annulée »."
+  },
+  "cancelNotCancellableTitle": "Annulation impossible",
+  "@cancelNotCancellableTitle": {
+    "description": "Titre du refus `409 RIDE_NOT_CANCELLABLE`."
+  },
+  "cancelNotCancellableText": "Cette course ne peut plus être annulée : elle est déjà en cours, terminée ou annulée.",
+  "@cancelNotCancellableText": {
+    "description": "Texte du refus `409 RIDE_NOT_CANCELLABLE`."
+  },
+  "cancelNotCancellableNext": "Le suivi affiche l'état à jour de votre course. Votre demande n'a rien annulé.",
+  "@cancelNotCancellableNext": {
+    "description": "Suite du refus 409 au premier envoi."
+  },
+  "cancelNotCancellableNextResent": "Votre premier envoi a peut-être été enregistré. Le suivi affiche l'état à jour de votre course.",
+  "@cancelNotCancellableNextResent": {
+    "description": "Suite du refus 409 reçu au renvoi : le premier envoi a pu aboutir."
+  },
+  "cancelRefusedTitle": "Annulation refusée",
+  "@cancelRefusedTitle": {
+    "description": "Titre d'un refus 401, 403, 404 ou 400 au premier envoi."
+  },
+  "cancelRefusedSession": "Votre session a pris fin. Votre demande n'a rien annulé. Connectez-vous de nouveau.",
+  "@cancelRefusedSession": {
+    "description": "Refus 401 au premier envoi."
+  },
+  "cancelRefusedForbidden": "Votre compte ne peut pas annuler cette course. Votre demande n'a rien annulé.",
+  "@cancelRefusedForbidden": {
+    "description": "Refus 403 au premier envoi."
+  },
+  "cancelRefusedNotFound": "Cette course est introuvable. Votre demande n'a rien annulé.",
+  "@cancelRefusedNotFound": {
+    "description": "Refus 404 au premier envoi (course inconnue ou d'un autre compte : le cœur répond 404 dans les deux cas)."
+  },
+  "cancelRefusedOther": "FIDJU a refusé l'annulation. Votre demande n'a rien annulé.",
+  "@cancelRefusedOther": {
+    "description": "Refus 400 ou autre refus définitif au premier envoi."
+  },
+  "cancelResentSession": "Votre session a pris fin. Votre premier envoi a peut-être été enregistré. Connectez-vous de nouveau pour voir l'état de votre course.",
+  "@cancelResentSession": {
+    "description": "Refus 401 reçu au renvoi."
+  },
+  "cancelResentForbidden": "Votre compte ne peut pas annuler cette course. Votre premier envoi a peut-être été enregistré : touchez « Retour au suivi ».",
+  "@cancelResentForbidden": {
+    "description": "Refus 403 reçu au renvoi."
+  },
+  "cancelResentNotFound": "Cette course est introuvable. Votre premier envoi a peut-être été enregistré : touchez « Retour au suivi ».",
+  "@cancelResentNotFound": {
+    "description": "Refus 404 reçu au renvoi."
+  },
+  "cancelResentOther": "FIDJU a refusé ce nouvel envoi. Votre premier envoi a peut-être été enregistré : touchez « Retour au suivi ».",
+  "@cancelResentOther": {
+    "description": "Refus 400 ou autre reçu au renvoi."
   }
 }

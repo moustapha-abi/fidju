@@ -65,7 +65,7 @@ code { word-break: break-all; font-size: 0.8rem; }
 
 <div class="note">
 <p><strong>Avant d'installer.</strong> Ces applications sont des versions de test, branchées sur la recette, avec des données fictives seulement. Ne les installez pas sur un téléphone qui recevra la version de production.</p>
-<p>Si une version est déjà installée, désinstallez-la d'abord : chaque version de test est signée avec une clé différente. Android demandera d'autoriser l'installation depuis ce navigateur.</p>
+<p>Si Android refuse d'installer la nouvelle version par-dessus l'ancienne, désinstallez d'abord l'ancienne : les données enregistrées par l'application sur le téléphone sont effacées. Cela peut arriver à chaque nouvelle version. Android demandera aussi d'autoriser l'installation depuis ce navigateur.</p>
 <p>Installez uniquement depuis cette page, jamais depuis un fichier recopié ou transmis par un tiers.</p>
 <p>Ne saisissez aucune donnée réelle dans ces applications, hormis votre numéro de téléphone s'il figure sur la liste fermée des testeurs.</p>
 <p>Une fois l'installation terminée, retirez l'autorisation d'installer des applications de sources inconnues donnée à votre navigateur.</p>

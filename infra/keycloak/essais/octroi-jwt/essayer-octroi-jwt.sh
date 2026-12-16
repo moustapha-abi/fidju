@@ -3,7 +3,7 @@
 # pour la connexion du passager après le code SMS (issue #590, ADR 0077 décision 2).
 #
 # Le script :
-#   1. démarre un Keycloak éphémère (même image que infra/docker-compose.yml, `start-dev`, base H2 jetable) ;
+#   1. démarre un Keycloak éphémère (image Keycloak de base du compose de développement (Dockerfile de l'extension), `start-dev`, base H2 jetable) ;
 #   2. y crée, par l'API d'administration, un royaume d'ESSAI (jamais un royaume fidju), les rôles, des
 #      comptes de test, le fournisseur d'identité « jwt-authorization-grant » (clé publique de TEST générée
 #      à la volée par openssl) et les clients de test ;
@@ -19,7 +19,7 @@
 #   --sortie F   écrit aussi le tableau des résultats (Markdown) dans F ;
 #   --garder     ne supprime pas le conteneur à la fin (déboguer à la main ; à supprimer ensuite).
 # Variables : FIDJU_ESSAI_PORT (port local, 18080 par défaut), FIDJU_ESSAI_IMAGE (image Keycloak ; par
-#   défaut celle du docker-compose.yml de développement).
+#   défaut celle du Dockerfile de l'extension, base du compose de développement).
 # Sortie : 0 si chaque résultat est conforme à l'attendu, 1 sinon (le tableau dit lesquels).
 # Dépendances : docker, curl, jq, openssl, base64.
 
@@ -36,8 +36,10 @@ while [ "$#" -gt 0 ]; do
 done
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-COMPOSE="$DIR/../../../docker-compose.yml"
-IMAGE="${FIDJU_ESSAI_IMAGE:-$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(quay\.io\/keycloak\/keycloak:[^[:space:]]*\).*/\1/p' "$COMPOSE" | head -n 1)}"
+# Depuis L1-ACC-01 (partie 2a), le service keycloak du compose est construit : l'image Keycloak de base est celle du
+# Dockerfile de l'extension (même version que le compose de développement).
+COMPOSE="$DIR/../../extension-ticket/Dockerfile"
+IMAGE="${FIDJU_ESSAI_IMAGE:-$(sed -n 's/^FROM \(quay\.io\/keycloak\/keycloak:[0-9.]*\)@.*/\1/p' "$COMPOSE" | head -n 1)}"
 if ! [[ "$IMAGE" =~ ^[a-z0-9./_-]+:[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "Image Keycloak sans version exacte : « $IMAGE » (latest et étiquettes flottantes refusés)." >&2
   exit 2

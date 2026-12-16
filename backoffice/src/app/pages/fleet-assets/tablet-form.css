@@ -1,0 +1,35 @@
+/*
+ * Identifiant du téléphone (51 caractères) : chasse fixe, retour à la ligne dans le volet de
+ * 460 px, jamais de défilement horizontal. Le champ reste focalisable pour une sélection au
+ * clavier.
+ */
+.client-id {
+  min-height: 0;
+  padding: 10px 14px;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+
+.client-id-actions {
+  display: flex;
+  margin-top: 4px;
+}
+
+/* Vide, la zone n'occupe aucune place : elle est tout de même dans le document. */
+.copy-status {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--fj-green);
+}
+
+.copy-status:empty {
+  display: none;
+}
+
+.copy-status--failed {
+  color: var(--fj-red);
+}
