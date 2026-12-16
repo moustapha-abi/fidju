@@ -520,7 +520,7 @@ void main() {
       expect(tracking.calls, <String>['reload']);
     });
 
-    test('« Retour au suivi » est sans effet pendant l\'envoi', () async {
+    test('fermé pendant l\'envoi (le bouton est inactif, la course a fini) : pas de relecture, parcours libéré', () async {
       gateway.gate = Completer<void>();
       await openAndChoose();
       final Future<void> sending = controller().confirm();
@@ -529,7 +529,7 @@ void main() {
       await controller().leave();
 
       expect(tracking.calls, isEmpty);
-      expect(controller().isOpen, isTrue);
+      expect(controller().isOpen, isFalse);
       gateway.gate!.complete();
       await sending;
     });
