@@ -21,7 +21,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -205,19 +204,13 @@ class PassengerKeycloakRequestsTests {
         }
     }
 
-    /** La base est partagée par toute la JVM : l'état de départ ne dépend pas de l'ordre des classes de test. */
-    @BeforeEach
-    void cleanBefore() {
-        for (String phone : List.of(PHONE, LOST_RESPONSE_PHONE, NO_OFFLINE_PHONE)) {
-            clean(phone);
-        }
-    }
-
     /** Première connexion : recherche, création, attribution des deux rôles, ligne locale ; aucun numéro dans aucune requête. */
     @Test
     void aFirstLoginSendsAnOpaqueUsernameAndBothRolesAndNeverTheNumber(CapturedOutput output) throws Exception {
         FakeKeycloak keycloak = new FakeKeycloak();
         try (ConfigurableApplicationContext context = run(keycloak)) {
+            // Base partagée par toute la JVM : nettoyée une fois les tables créées par le démarrage du cœur.
+            clean(PHONE);
             PassengerAccounts accounts = context.getBean(PassengerAccounts.class);
 
             PassengerAccounts.Account account = accounts.findOrCreate(PhoneNumber.of(PHONE));
@@ -272,6 +265,8 @@ class PassengerKeycloakRequestsTests {
         FakeKeycloak keycloak = new FakeKeycloak();
         keycloak.dropNextCreationResponse();
         try (ConfigurableApplicationContext context = run(keycloak)) {
+            // Base partagée par toute la JVM : nettoyée une fois les tables créées par le démarrage du cœur.
+            clean(LOST_RESPONSE_PHONE);
             PassengerAccounts accounts = context.getBean(PassengerAccounts.class);
 
             PassengerAccounts.Account account = accounts.findOrCreate(PhoneNumber.of(LOST_RESPONSE_PHONE));
@@ -299,6 +294,8 @@ class PassengerKeycloakRequestsTests {
         FakeKeycloak keycloak = new FakeKeycloak();
         keycloak.realmWithoutOfflineAccess();
         try (ConfigurableApplicationContext context = run(keycloak)) {
+            // Base partagée par toute la JVM : nettoyée une fois les tables créées par le démarrage du cœur.
+            clean(NO_OFFLINE_PHONE);
             PassengerAccounts accounts = context.getBean(PassengerAccounts.class);
 
             assertThatThrownBy(() -> accounts.findOrCreate(PhoneNumber.of(NO_OFFLINE_PHONE)))
