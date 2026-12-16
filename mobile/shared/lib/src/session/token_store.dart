@@ -49,9 +49,22 @@ class FlutterSecureKeyValueStore implements SecureKeyValueStore {
   Future<void> delete(String key) => _storage.delete(key: key);
 }
 
+/// Des jetons sont enregistrés mais illisibles (contenu mal formé). Distinct de
+/// leur absence : la session ne peut pas être rétablie, mais les actions que le
+/// chauffeur avait en file ne doivent pas être confondues avec celles d'un compte
+/// disparu. Ne porte aucun contenu du stockage.
+class TokenStoreUnreadable implements Exception {
+  const TokenStoreUnreadable();
+
+  @override
+  String toString() => 'TokenStoreUnreadable';
+}
+
 /// Persistance des jetons de la session.
 abstract interface class TokenStore {
-  /// Jetons enregistrés ; `null` s'il n'y en a pas ou s'ils sont illisibles.
+  /// Jetons enregistrés ; `null` s'il n'y en a pas. Lève une erreur (le stockage
+  /// lui-même, ou [TokenStoreUnreadable]) si des jetons sont présents mais
+  /// illisibles : l'appelant ne doit pas la prendre pour une absence de session.
   Future<SessionTokens?> read();
 
   /// Remplace les jetons enregistrés et retient leur utilisateur comme dernier
