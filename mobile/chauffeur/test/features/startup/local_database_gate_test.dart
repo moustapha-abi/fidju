@@ -65,6 +65,18 @@ void main() {
       await dbs.close();
     });
 
+    test('ouverture réelle : la clé va dans le stockage sécurisé fourni, jamais ailleurs', () async {
+      final FakeSecureStore store = FakeSecureStore();
+
+      final LocalDatabases dbs = await openLocalDatabases(
+        keyStore: store,
+        directory: Directory(p.join(tmp.path, 'fidju_db')),
+      );
+
+      expect(store.writtenKeys, <String>[databaseKeyStorageName]);
+      await dbs.close();
+    });
+
     test('toute exception d\'ouverture donne null, sans rien relancer ni journaliser', () async {
       final List<String> printed = <String>[];
       final List<Object> failures = <Object>[
@@ -237,6 +249,44 @@ void main() {
 
       expect(opens, 2);
       expect(find.text(fr.localDatabaseErrorAgainText), findsOneWidget);
+    });
+
+    testWidgets('pendant un nouvel essai après un échec : texte de base, pas « Toujours impossible » ; résultat annoncé',
+        (tester) async {
+      phone(tester);
+      Completer<LocalDatabases>? pending;
+      int opens = 0;
+      await tester.pumpWidget(
+        gate(
+          open: () {
+            opens++;
+            return opens == 1 ? Future<LocalDatabases>.error(StateError('x')) : (pending = Completer<LocalDatabases>()).future;
+          },
+          opened: null,
+        ),
+      );
+      Finder live(String text) => find.ancestor(
+        of: find.text(text),
+        matching: find.byWidgetPredicate((Widget w) => w is Semantics && w.properties.liveRegion == true),
+      );
+
+      await tester.tap(retryButton());
+      await tester.pumpAndSettle();
+      expect(find.text(fr.localDatabaseErrorAgainText), findsOneWidget);
+      expect(live(fr.localDatabaseErrorAgainText), findsOneWidget);
+
+      await tester.tap(retryButton());
+      await tester.pump();
+
+      expect(find.text(fr.localDatabaseErrorAgainText), findsNothing);
+      expect(find.text(fr.localDatabaseErrorText), findsOneWidget);
+      expect(live(fr.localDatabaseErrorText), findsOneWidget);
+
+      pending!.completeError(StateError('encore'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.localDatabaseErrorAgainText), findsOneWidget);
+      expect(opens, 2);
     });
 
     testWidgets('l\'écran d\'échec n\'est pas effacé par une reconstruction du parent', (tester) async {

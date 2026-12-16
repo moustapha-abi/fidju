@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:chauffeur/core/api_providers.dart';
 import 'package:chauffeur/core/app_overrides.dart';
+import 'package:chauffeur/core/secure_store.dart';
 import 'package:chauffeur/data/local/local_databases.dart';
 import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/auth/tablet_token_client.dart';
@@ -97,7 +98,7 @@ void main() {
           }),
         ),
         clientAssertionSignerProvider.overrideWithValue(signer),
-        tokenStoreProvider.overrideWithValue(SecureTokenStore(storage)),
+        chauffeurSecureStoreProvider.overrideWithValue(storage),
         sessionClockProvider.overrideWithValue(clock.call),
         // Les écouteurs réels de `chauffeurAppOverrides` restent en place ; seule la vue web
         // (sans plateforme en test) est remplacée.

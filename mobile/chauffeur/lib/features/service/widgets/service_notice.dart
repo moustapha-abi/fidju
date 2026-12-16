@@ -60,6 +60,7 @@ class ServiceNotice extends StatelessWidget {
     required this.text,
     this.extra,
     this.traceId,
+    this.announceText = false,
   }) : assert(icon != null || glyph != null, 'un pictogramme est requis (icon ou glyph)');
 
   final IconData? icon;
@@ -69,6 +70,9 @@ class ServiceNotice extends StatelessWidget {
   final Color iconColor;
   final String title;
   final String text;
+
+  /// La phrase est annoncée par les lecteurs d'écran quand elle change (résultat d'un nouvel essai).
+  final bool announceText;
   final String? extra;
   final String? traceId;
 
@@ -87,7 +91,10 @@ class ServiceNotice extends StatelessWidget {
           child: Text(title, textAlign: TextAlign.center, style: theme.headlineLarge),
         ),
         const SizedBox(height: FidjuSpacing.md),
-        Text(text, textAlign: TextAlign.center, style: theme.bodyLarge),
+        Semantics(
+          liveRegion: announceText,
+          child: Text(text, textAlign: TextAlign.center, style: theme.bodyLarge),
+        ),
         if (extra != null) ...<Widget>[
           const SizedBox(height: FidjuSpacing.lg),
           ReasonLine(text: extra!),

@@ -392,6 +392,8 @@ void main() {
     expect(listeners.whereType<ServiceScopeListener>(), hasLength(1));
     expect(listeners.whereType<OutboxUserScopeListener>(), hasLength(1));
     expect(listeners, hasLength(3));
+    // La file d'abord : isolée ou purgée avant l'effacement de la vue web et des écrans.
+    expect(listeners.first, isA<OutboxUserScopeListener>());
   });
 
   group('course hélée', () {

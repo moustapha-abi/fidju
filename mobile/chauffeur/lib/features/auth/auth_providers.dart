@@ -52,8 +52,11 @@ final Provider<LoginWebViewBuilder> loginWebViewBuilderProvider = Provider<Login
 /// et file locale (purge au changement de compte, mise à l'écart à l'expiration).
 final Provider<List<UserScopeListener>> chauffeurUserScopeListeners = Provider<List<UserScopeListener>>(
   (Ref ref) => <UserScopeListener>[
+    // La file d'abord : les actions du compte précédent sont purgées ou mises à l'écart avant
+    // que la vue web soit effacée et que les écrans relisent leur état. Les deux autres
+    // écouteurs ne dépendent pas de l'ordre entre eux ni de celui de la file.
+    OutboxUserScopeListener(ref),
     WebSessionScopeListener(ref.watch(webSessionCleanerProvider)),
     ServiceScopeListener(ref),
-    OutboxUserScopeListener(ref),
   ],
 );

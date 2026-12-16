@@ -6,6 +6,7 @@ import 'package:chauffeur/core/api_providers.dart';
 import 'package:chauffeur/core/app_overrides.dart';
 import 'package:chauffeur/core/outbox_config.dart';
 import 'package:chauffeur/core/outbox_wiring.dart';
+import 'package:chauffeur/core/secure_store.dart';
 import 'package:chauffeur/data/local/local_databases.dart';
 import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/auth/tablet_token_client.dart';
@@ -65,7 +66,7 @@ class _Phone {
   List<http.Request> get shiftCalls =>
       core.where((http.Request r) => r.method == 'POST' && r.url.path == _shiftsPath).toList();
 
-  Future<ProviderContainer> start() async {
+  Future<ProviderContainer> start({List<Override> extra = const <Override>[]}) async {
     final LocalDatabases opened = await LocalDatabases.open(directory: dir, keyStore: keyStore);
     databases = opened;
     final ProviderContainer c = ProviderContainer(
@@ -88,10 +89,11 @@ class _Phone {
           }),
         ),
         clientAssertionSignerProvider.overrideWithValue(_Signer()),
-        tokenStoreProvider.overrideWithValue(SecureTokenStore(tokenStorage)),
+        chauffeurSecureStoreProvider.overrideWithValue(tokenStorage),
         sessionClockProvider.overrideWithValue(() => now),
         webSessionCleanerProvider.overrideWithValue(FakeCleaner(CallLog())),
         networkStatusProvider.overrideWithValue(network),
+        ...extra,
       ],
     );
     container = c;
@@ -137,6 +139,43 @@ Future<void> settle() async {
     await Future<void>.delayed(const Duration(milliseconds: 5));
   }
 }
+
+/// Dépôt dont les premières libérations de [failing] échouent (panne passagère de la base).
+class _FlakyRepository extends OutboxRepository {
+  _FlakyRepository({
+    required super.store,
+    required super.processor,
+    required super.users,
+    required this.failing,
+    required this.failures,
+    super.now,
+  });
+
+  final String failing;
+  int failures;
+  final List<String?> calls = <String?>[];
+
+  @override
+  Future<void> onUserChanged(String? newUserId) {
+    calls.add(newUserId);
+    if (newUserId == failing && failures > 0) {
+      failures--;
+      return Future<void>.error(StateError('base momentanément indisponible'));
+    }
+    return super.onUserChanged(newUserId);
+  }
+}
+
+Override flaky(_FlakyRepository Function(Ref ref) build) => outboxRepositoryProvider.overrideWith(build);
+
+_FlakyRepository _flaky(Ref ref, {required String failing, required int failures}) => _FlakyRepository(
+  store: ref.watch(outboxStoreProvider),
+  processor: ref.watch(outboxProcessorProvider),
+  users: ref.watch(currentUserSourceProvider),
+  now: ref.watch(outboxClockProvider),
+  failing: failing,
+  failures: failures,
+);
 
 String? _key(http.Request request) => request.headers['Idempotency-Key'];
 
@@ -366,6 +405,112 @@ void main() {
       await phone.session.signOut();
 
       expect(await phone.store.all(), isEmpty);
+    });
+  });
+
+  group('stockage sécurisé : aucun effacement sur erreur du Keystore', () {
+    test('clé de la base et jetons : même stockage, resetOnError à false', () async {
+      final SecureKeyValueStore store = createChauffeurSecureStore();
+
+      expect(store, isA<FlutterSecureKeyValueStore>());
+      expect((store as FlutterSecureKeyValueStore).storage.aOptions.resetOnError, isFalse);
+      final ProviderContainer c = ProviderContainer();
+      addTearDown(c.dispose);
+      final SecureKeyValueStore provided = c.read(chauffeurSecureStoreProvider);
+      expect((provided as FlutterSecureKeyValueStore).storage.aOptions.resetOnError, isFalse);
+    });
+
+    test('les jetons de la session sont écrits dans ce stockage (jamais dans un autre)', () async {
+      await phone.start();
+
+      await phone.signIn('chauffeur-A');
+
+      expect(phone.tokenStorage.values.keys, contains(SecureTokenStore.tokensKey));
+    });
+
+    test('lecture des jetons en panne : pas de session, sans blocage ; connexion et déconnexion restent gérées', () async {
+      phone.tokenStorage.failReads = true;
+      final ProviderContainer c = await phone.start();
+
+      expect(c.read(sessionControllerProvider).value, isA<SessionSignedOut>());
+      await expectLater(phone.signIn('chauffeur-A'), throwsA(isA<SessionException>()));
+      expect(c.read(sessionControllerProvider).value, isA<SessionSignedOut>());
+
+      phone.tokenStorage.failReads = false;
+      phone.tokenStorage.failWrites = true;
+      await expectLater(phone.signIn('chauffeur-A'), throwsA(isA<SessionException>()));
+      expect(c.read(sessionControllerProvider).value, isA<SessionSignedOut>());
+
+      phone.tokenStorage.failWrites = false;
+      await phone.signIn('chauffeur-A');
+      expect(c.read(sessionControllerProvider).value, isA<SessionSignedIn>());
+
+      phone.tokenStorage.failReads = true;
+      await phone.session.signOut().timeout(const Duration(seconds: 5));
+      expect(c.read(sessionControllerProvider).value, isA<SessionSignedOut>());
+    });
+  });
+
+  group('libération à la connexion : nouvel essai', () {
+    Duration shortWait() => const Duration(milliseconds: 20);
+
+    test('si la libération échoue, elle est refaite et l\'action part', () async {
+      late _FlakyRepository repo;
+      final ProviderContainer c = await phone.start(
+        extra: <Override>[
+          outboxReleaseRetryDelayProvider.overrideWithValue(shortWait()),
+          flaky((Ref ref) => repo = _flaky(ref, failing: 'chauffeur-A', failures: 0)),
+        ],
+      );
+      c.read(outboxLifecycleProvider);
+      await phone.signIn('chauffeur-A');
+      phone.offline = true;
+      final String key = await phone.queueOpenShift();
+      await phone.session.endBecause(SessionEndReason.refreshRejected);
+      phone.offline = false;
+      phone.core.clear();
+      repo.failures = 2;
+      repo.calls.clear();
+
+      await phone.signIn('chauffeur-A', marker: 'b');
+      await settle();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      // Deux échecs, puis la libération aboutit : trois appels pour ce chauffeur, bornés.
+      expect(repo.calls.where((String? id) => id == 'chauffeur-A'), hasLength(3));
+      expect(phone.shiftCalls.map(_key), <String?>[key]);
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('abandonnée si la session a changé : plus aucun essai', () async {
+      late _FlakyRepository repo;
+      final ProviderContainer c = await phone.start(
+        extra: <Override>[
+          outboxReleaseRetryDelayProvider.overrideWithValue(shortWait()),
+          flaky((Ref ref) => repo = _flaky(ref, failing: 'chauffeur-A', failures: 100)),
+        ],
+      );
+      c.read(outboxLifecycleProvider);
+      await phone.signIn('chauffeur-A');
+      await phone.session.signOut();
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+
+      expect(repo.calls.where((String? id) => id == 'chauffeur-A'), hasLength(1));
+    });
+
+    test('toujours en échec : nombre d\'essais borné', () async {
+      late _FlakyRepository repo;
+      final ProviderContainer c = await phone.start(
+        extra: <Override>[
+          outboxReleaseRetryDelayProvider.overrideWithValue(const Duration(milliseconds: 1)),
+          flaky((Ref ref) => repo = _flaky(ref, failing: 'chauffeur-A', failures: 1000)),
+        ],
+      );
+      c.read(outboxLifecycleProvider);
+      await phone.signIn('chauffeur-A');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+
+      expect(repo.calls.where((String? id) => id == 'chauffeur-A'), hasLength(outboxReleaseMaxRetries + 1));
     });
   });
 

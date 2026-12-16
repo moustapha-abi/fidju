@@ -37,14 +37,33 @@ class OutboxUserScopeListener implements UserScopeListener {
   }
 }
 
+/// Attente avant le premier nouvel essai d'une libération qui a échoué ; elle double à
+/// chaque essai. Remplaçable en test.
+final Provider<Duration> outboxReleaseRetryDelayProvider = Provider<Duration>((Ref ref) => const Duration(seconds: 5));
+
+/// Nombre de nouveaux essais d'une libération qui a échoué (5 s, 10 s, 20 s, 40 s : 75 s au
+/// plus). Au-delà, les actions restent gardées : le chauffeur peut se reconnecter, et le
+/// prochain démarrage de l'app refait la libération.
+const int outboxReleaseMaxRetries = 4;
+
 /// Vie de la file locale pendant que l'app tourne : relance au démarrage, au retour du
 /// réseau et par cycles réguliers (`OutboxRunner`), et, à chaque connexion d'un chauffeur,
 /// libération de ses actions mises à l'écart puis envoi aussitôt, sous son nouveau jeton et
 /// avec leurs clés d'origine. Sans cette libération, le compte d'une session expirée resterait
-/// refusé et ses actions gardées sans jamais partir. Lu par [OutboxHost].
+/// refusé et ses actions gardées sans jamais partir. Si la libération échoue, elle est refaite
+/// (voir [outboxReleaseMaxRetries]) tant que le même chauffeur est connecté. Lu par [OutboxHost].
 final Provider<void> outboxLifecycleProvider = Provider<void>((Ref ref) {
   final OutboxRepository repository = ref.watch(outboxRepositoryProvider);
+  final Duration retryDelay = ref.watch(outboxReleaseRetryDelayProvider);
   ref.watch(outboxRunnerProvider);
+  bool disposed = false;
+  ref.onDispose(() => disposed = true);
+  bool signedInAs(String userId) {
+    if (disposed) return false;
+    final SessionState? now = ref.read(sessionControllerProvider).value;
+    return now is SessionSignedIn && now.userId == userId;
+  }
+
   ref.listen<AsyncValue<SessionState>>(sessionControllerProvider, (
     AsyncValue<SessionState>? previous,
     AsyncValue<SessionState> next,
@@ -54,16 +73,33 @@ final Provider<void> outboxLifecycleProvider = Provider<void>((Ref ref) {
     final SessionState? before = previous?.value;
     // Un renouvellement de jeton republie la session sans changer de chauffeur.
     if (before is SessionSignedIn && before.userId == now.userId) return;
-    unawaited(_releaseFor(repository, now.userId));
+    final String userId = now.userId;
+    unawaited(_releaseFor(repository, userId, retryDelay, () => signedInAs(userId)));
   }, fireImmediately: true);
 });
 
-Future<void> _releaseFor(OutboxRepository repository, String userId) async {
-  try {
-    await repository.onUserChanged(userId);
-    await repository.process(force: true);
-  } on Object {
-    // Le prochain cycle réessaie ; rien n'est journalisé (aucune donnée d'action).
+/// Libère les actions de [userId] et lance un envoi. En cas d'échec, recommence après une
+/// attente qui double ([outboxReleaseMaxRetries] fois au plus), sans boucle serrée, et
+/// abandonne dès que [stillCurrent] est faux (déconnexion, autre compte, app arrêtée).
+Future<void> _releaseFor(
+  OutboxRepository repository,
+  String userId,
+  Duration firstDelay,
+  bool Function() stillCurrent,
+) async {
+  Duration wait = firstDelay;
+  for (int attempt = 0; attempt <= outboxReleaseMaxRetries; attempt++) {
+    if (!stillCurrent()) return;
+    try {
+      await repository.onUserChanged(userId);
+      await repository.process(force: true);
+      return;
+    } on Object {
+      // Rien n'est journalisé (aucune donnée d'action).
+    }
+    if (attempt == outboxReleaseMaxRetries) return;
+    await Future<void>.delayed(wait);
+    wait *= 2;
   }
 }
 

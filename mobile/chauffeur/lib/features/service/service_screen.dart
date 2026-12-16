@@ -393,11 +393,27 @@ Widget _checklist(
   );
 }
 
+/// Nombre d'actions gardées sur le téléphone et pas encore envoyées (file locale) ; lève si
+/// la file est illisible. Remplaçable en test.
+final Provider<Future<int> Function()> pendingActionCountProvider = Provider<Future<int> Function()>(
+  (Ref ref) => () => ref.read(outboxRepositoryProvider).pendingCount(),
+);
+
 /// « Me déconnecter » sur l'écran de lecture impossible : le chauffeur est prévenu
 /// que son service éventuellement ouvert le reste, puis la session prend fin.
 /// Si elle échoue, une fenêtre le dit.
 Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
-  final bool? confirmed = await _showSignOutConfirmation(context);
+  // Les actions pas encore envoyées sont perdues à la déconnexion (ADR 0014, point 7) :
+  // le chauffeur en est prévenu avant de confirmer. `null` : nombre illisible.
+  final Future<int> Function() countPending = ref.read(pendingActionCountProvider);
+  int? pending;
+  try {
+    pending = await countPending();
+  } on Object {
+    pending = null;
+  }
+  if (!context.mounted) return;
+  final bool? confirmed = await _showSignOutConfirmation(context, pending);
   if (confirmed != true || !context.mounted) return;
   // Lu avant l'attente : la fin de session invalide d'autres états.
   final Future<void> Function() signOut = ref.read(driverSignOutProvider);
@@ -409,7 +425,7 @@ Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
   }
 }
 
-Future<bool?> _showSignOutConfirmation(BuildContext context) {
+Future<bool?> _showSignOutConfirmation(BuildContext context, int? pending) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
   return showDialog<bool>(
@@ -426,6 +442,14 @@ Future<bool?> _showSignOutConfirmation(BuildContext context) {
             Semantics(header: true, child: Text(l10n.serviceSignOutConfirmTitle, style: text.titleLarge)),
             const SizedBox(height: FidjuSpacing.md),
             Text(l10n.serviceSignOutConfirmText, style: text.bodyLarge),
+            if (pending == null || pending > 0) ...<Widget>[
+              const SizedBox(height: FidjuSpacing.md),
+              ReasonLine(
+                text: pending == null
+                    ? l10n.serviceSignOutPendingUnknown
+                    : l10n.serviceSignOutPending(pending),
+              ),
+            ],
             const SizedBox(height: FidjuSpacing.xl),
             // « Annuler » est le geste principal : c'est le moins risqué.
             ServiceButton(

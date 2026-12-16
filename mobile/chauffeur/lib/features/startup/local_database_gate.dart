@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/secure_store.dart';
 import '../../data/local/local_databases.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../service/widgets/service_button.dart';
@@ -14,10 +16,11 @@ typedef LocalDatabasesOpener = Future<LocalDatabases> Function();
 
 /// Ouverture réelle : dossier de l'app, clé de l'Android Keystore (créée au premier
 /// lancement seulement). Voir [LocalDatabases.open] : rien n'est effacé ni ouvert en clair.
-Future<LocalDatabases> openLocalDatabases() async => LocalDatabases.open(
-  directory: await LocalDatabases.defaultDirectory(),
-  keyStore: FlutterSecureKeyValueStore(),
-);
+Future<LocalDatabases> openLocalDatabases({SecureKeyValueStore? keyStore, Directory? directory}) async =>
+    LocalDatabases.open(
+      directory: directory ?? await LocalDatabases.defaultDirectory(),
+      keyStore: keyStore ?? createChauffeurSecureStore(),
+    );
 
 /// Première ouverture, avant `runApp` : `null` si elle échoue, quelle que soit l'erreur
 /// (clé absente, Keystore illisible, base illisible, dossier inaccessible). L'erreur n'est ni
@@ -150,7 +153,10 @@ class LocalDatabaseErrorApp extends StatelessWidget {
             icon: Icons.error_outline,
             iconColor: FidjuColors.red,
             title: l10n.localDatabaseErrorTitle,
-            text: failedAgain ? l10n.localDatabaseErrorAgainText : l10n.localDatabaseErrorText,
+            // Pendant un nouvel essai, le texte de base : « Toujours impossible » ne reste pas
+            // affiché pendant que l'app réessaie. Le résultat est annoncé quand il arrive.
+            text: failedAgain && !retrying ? l10n.localDatabaseErrorAgainText : l10n.localDatabaseErrorText,
+            announceText: true,
             extra: l10n.localDatabaseErrorAdvice,
           ),
           actions: <Widget>[

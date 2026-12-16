@@ -10,6 +10,7 @@ import '../features/auth/tablet_token_client.dart';
 import '../features/offer/offer_live.dart';
 import 'api_providers.dart';
 import 'outbox_config.dart';
+import 'secure_store.dart';
 
 /// Surcharges de la racine de l'app, communes à `main()` et au test d'assemblage.
 ///
@@ -37,6 +38,8 @@ List<Override> chauffeurAppOverrides({
       outboxConfigProvider.overrideWithValue(chauffeurOutboxConfig),
       // Une action n'est envoyée que sous la session de son auteur (ADR 0014, point 7).
       currentUserSourceProvider.overrideWith((Ref ref) => ref.watch(sessionCurrentUserSourceProvider)),
+      // Jetons dans le même stockage que la clé de la base : sans effacement sur erreur du Keystore.
+      tokenStoreProvider.overrideWith((Ref ref) => SecureTokenStore(ref.watch(chauffeurSecureStoreProvider))),
       driverAuthConfigProvider.overrideWithValue(authConfig),
       apiConfigProvider.overrideWithValue(apiConfig),
       userScopeListenersProvider.overrideWith((Ref ref) => ref.watch(chauffeurUserScopeListeners)),
