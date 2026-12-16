@@ -96,11 +96,14 @@ class SecureTokenStore implements TokenStore {
   Future<SessionTokens?> read() async {
     final String? raw = await _storage.read(tokensKey);
     if (raw == null) return null;
+    final SessionTokens? tokens;
     try {
-      return SessionTokens.tryFromJson(jsonDecode(raw));
+      tokens = SessionTokens.tryFromJson(jsonDecode(raw));
     } on FormatException {
-      return null;
+      throw const TokenStoreUnreadable();
     }
+    if (tokens == null) throw const TokenStoreUnreadable();
+    return tokens;
   }
 
   @override

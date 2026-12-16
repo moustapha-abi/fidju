@@ -20,6 +20,13 @@ import 'outbox_types.dart';
 ///   gardée et renvoyée avec la même clé, après une attente croissante ; elle
 ///   retient celles qui la suivent ;
 /// - 401 : pause jusqu'à [resume] (nouveau jeton) ;
+/// - 403 `ACCOUNT_DISABLED` ou `TABLET_REVOKED` : le cœur ne mémorise pas ces
+///   refus (ils précèdent la lecture de la clé), donc l'action n'est pas
+///   supprimée (ADR 0014, point 7). Elle est gardée à l'écart avec sa clé
+///   d'origine, comme à l'expiration d'une session (arbitrage 3) : ni renvoyée,
+///   ni montrée, jusqu'à la reconnexion de son auteur (`OutboxRepository.onUserChanged`)
+///   ou l'âge maximal. Les actions suivantes du même compte la suivent à l'écart,
+///   pour que l'ordre soit conservé ; aucun résultat n'est publié sur [outcomes] ;
 /// - une action de plus de `OutboxConfig.maxAge` est purgée sans envoi, au
 ///   début de chaque cycle.
 ///
@@ -119,6 +126,10 @@ class OutboxProcessor {
       await _finish(entry, Sent(response));
       return OutboxOutcome(entry.idempotencyKey, Sent(response));
     } on ApiProblem catch (problem) {
+      if (problem.isAccessRefusal) {
+        await _holdAside(entry, problem.code ?? '${problem.status}');
+        return null;
+      }
       switch (problem.kind) {
         case ApiErrorKind.retryNow:
           await _keep(entry, problem.code ?? '${problem.status}', _backoff(entry.attempts + 1));
@@ -156,6 +167,17 @@ class OutboxProcessor {
     _notBefore.remove(entry.idempotencyKey);
     await _store.delete(entry.idempotencyKey);
     _outcomes.add(OutboxOutcome(entry.idempotencyKey, result));
+  }
+
+  /// Met à l'écart les actions de l'auteur de [entry] après un refus du compte ou
+  /// du téléphone : aucune n'est supprimée ni renvoyée. Mises à l'écart par la
+  /// même voie que l'expiration de la session, elles ne repartent qu'à la
+  /// reconnexion de leur auteur. Aucune attente croissante : rien ne reprend
+  /// avant cette reconnexion, donc aucune boucle, même après un redémarrage.
+  Future<void> _holdAside(OutboxEntry entry, String errorCode) async {
+    _notBefore.remove(entry.idempotencyKey);
+    await _store.isolate(entry.userId);
+    await _store.recordAttempt(entry, errorCode);
   }
 
   Future<void> _keep(OutboxEntry entry, String errorCode, Duration wait) async {
