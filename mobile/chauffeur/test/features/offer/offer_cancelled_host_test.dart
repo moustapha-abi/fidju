@@ -5,6 +5,7 @@ import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/offer/offer_state.dart' show OfferPhase;
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
+import 'package:chauffeur/features/ride/ride_models.dart' show DriverRide;
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -15,7 +16,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../ride/ride_fakes.dart' as rd show FakeRideGateway, cancelledRide, demoRide;
-import '../service/service_fakes.dart' as svc show FakeShiftGateway, demoShift, pumpService;
+import '../service/service_fakes.dart' as svc show FakeShiftGateway, demoShift, demoVehicle, pumpService;
 import 'offer_fakes.dart';
 
 /// État du réseau dont le test fait varier le retour.
@@ -29,6 +30,23 @@ class _ControlledNetwork implements NetworkStatus {
   Stream<bool> get onlineChanges => changes.stream;
 }
 
+/// Accès à la course qui rend la course choisie par son identifiant : la course annulée et la
+/// course attribuée se lisent chacune à leur tour, comme au cœur.
+class _RidesById extends rd.FakeRideGateway {
+  _RidesById() : super(ride: rd.demoRide(id: demoRideId));
+
+  final Map<String, DriverRide> byId = <String, DriverRide>{};
+
+  @override
+  Future<DriverRide> loadRide(String rideId) async {
+    final DriverRide? known = byId[rideId];
+    if (known == null) return super.loadRide(rideId);
+    loaded.add(rideId);
+    if (loadError != null) throw loadError!;
+    return known;
+  }
+}
+
 /// Autre course que [demoRideId], attribuée par l'opérateur.
 const String _otherRideId = '0192b6f0-8888-7000-8000-000000000008';
 
@@ -40,12 +58,14 @@ void main() {
   final AppLocalizations fr = frTexts();
 
   late FakeOfferGateway offers;
-  late rd.FakeRideGateway rides;
+  late _RidesById rides;
+  late svc.FakeShiftGateway shifts;
   late _ControlledNetwork network;
 
   setUp(() {
     offers = FakeOfferGateway();
-    rides = rd.FakeRideGateway(ride: rd.demoRide(id: demoRideId));
+    rides = _RidesById();
+    shifts = svc.FakeShiftGateway(context: ServiceContext(openShift: svc.demoShift()));
     network = _ControlledNetwork();
   });
 
@@ -69,7 +89,7 @@ void main() {
   Future<ProviderContainer> acceptedRide(WidgetTester tester, {double textScale = 1.0}) async {
     final ProviderContainer container = await svc.pumpService(
       tester,
-      svc.FakeShiftGateway(context: ServiceContext(openShift: svc.demoShift())),
+      shifts,
       offers: offers,
       network: network,
       extra: extra(),
@@ -109,6 +129,30 @@ void main() {
       extra: <String, Object?>{'id': '0192b6f5-9999-7000-8000-00000000000a'},
     ),
   )!;
+
+  /// Service ouvert dont la course en cours est [rideId] (`Shift.currentRideId`).
+  ServiceContext serviceWith(String? rideId) => ServiceContext(
+    openShift: Shift(
+      id: '11111111-2222-4333-8444-555555555555',
+      startedAt: demoNow,
+      vehicle: svc.demoVehicle,
+      startOdometerKm: 12486,
+      currentRideId: rideId,
+    ),
+  );
+
+  /// Le cœur a attribué la course B au chauffeur : elle est la course en cours du service.
+  void assignB() {
+    rides.byId[_otherRideId] = rd.demoRide(id: _otherRideId, revision: 5);
+    shifts.context = serviceWith(_otherRideId);
+  }
+
+  void expectBOpen(WidgetTester tester, ProviderContainer container) {
+    expect(find.text(fr.rideClosedCancelledTitle), findsNothing);
+    expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+    expect(container.read(offerControllerProvider).rideId, _otherRideId);
+    expect(rides.loaded, contains(_otherRideId));
+  }
 
   /// Ferme l'hôte : plus de minuterie de relecture en attente à la fin du test.
   Future<void> finish(WidgetTester tester) => tester.pumpWidget(const SizedBox());
@@ -418,6 +462,112 @@ void main() {
       await tester.tap(available());
       await settle(tester);
       expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+      await finish(tester);
+    });
+  });
+
+  group('course en cours du service retrouvée (shifts/current, #654)', () {
+    testWidgets('attribution reçue AVANT l\'annulation : retrouvée dès que « Course annulée » apparaît', (tester) async {
+      final ProviderContainer container = await acceptedRide(tester);
+      assignB();
+      // Le message arrive pendant la course A : il est noté et ignoré, comme sur main.
+      controllerOf(container).onLiveAssigned(_otherRideId, 5);
+      await settle(tester);
+      expect(container.read(offerControllerProvider).rideId, demoRideId);
+
+      await cancelled(tester, container);
+
+      expectBOpen(tester, container);
+      await finish(tester);
+    });
+
+    testWidgets('attribution manquée pendant une coupure : retrouvée à l\'annulation, au retour du réseau', (tester) async {
+      final ProviderContainer container = await acceptedRide(tester);
+      shifts.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      await cancelled(tester, container);
+      // Sans réseau, la lecture échoue : « Course annulée » reste, rien n'est affirmé.
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+
+      // L'attribution a eu lieu sans que le message arrive ; le réseau revient.
+      shifts.loadError = null;
+      assignB();
+      network.changes.add(true);
+      await settle(tester);
+
+      expectBOpen(tester, container);
+      await finish(tester);
+    });
+
+    testWidgets('attribution survenue sous « Course annulée » : retrouvée au toucher de « Je suis disponible »', (tester) async {
+      final ProviderContainer container = await acceptedRide(tester);
+      await cancelled(tester, container);
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+
+      assignB();
+      await tester.tap(available());
+      await settle(tester);
+
+      expectBOpen(tester, container);
+      await finish(tester);
+    });
+
+    testWidgets('la lecture rend encore la course annulée (réponse périmée) : jamais rouverte', (tester) async {
+      final ProviderContainer container = await acceptedRide(tester);
+      // Le service dit encore la course A en cours, et la lecture de A la rend « acceptée ».
+      shifts.context = serviceWith(demoRideId);
+      rides.byId[demoRideId] = rd.demoRide(id: demoRideId, revision: 3);
+
+      await cancelled(tester, container);
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+
+      await tester.tap(available());
+      await settle(tester);
+
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+      expect(find.text(fr.rideStatusToPassenger), findsNothing);
+      expect(container.read(offerControllerProvider).rideId, isNull);
+      await finish(tester);
+    });
+
+    testWidgets('échec de lecture : le geste mène tout de suite à Disponible, la course est relue au retour du réseau', (tester) async {
+      final ProviderContainer container = await acceptedRide(tester);
+      shifts.loadError = const ApiProblem(status: 503);
+      await cancelled(tester, container);
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+
+      await tester.tap(available());
+      await settle(tester);
+
+      // Aucun message d'erreur de cette lecture : Disponible, comme sans elle.
+      expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
+      expect(find.text(fr.rideClosedCancelledTitle), findsNothing);
+
+      shifts.loadError = null;
+      assignB();
+      network.changes.add(true);
+      await settle(tester);
+
+      expectBOpen(tester, container);
+      await finish(tester);
+    });
+
+    testWidgets('changement de session pendant la lecture : la réponse tardive n\'ouvre rien', (tester) async {
+      final ProviderContainer container = await acceptedRide(tester);
+      assignB();
+      shifts.loadGate = Completer<void>();
+
+      await cancelled(tester, container);
+      // La lecture du service est en cours ; la session change (fin de session, autre compte).
+      container.invalidate(offerControllerProvider);
+      await settle(tester);
+
+      shifts.loadGate!.complete();
+      await settle(tester);
+
+      expect(container.read(offerControllerProvider).rideId, isNull);
+      expect(container.read(offerControllerProvider).phase, isNot(OfferPhase.accepted));
+      expect(rides.loaded, isNot(contains(_otherRideId)));
       await finish(tester);
     });
   });

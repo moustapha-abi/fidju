@@ -1080,7 +1080,7 @@ class _CancelledBlock extends StatelessWidget {
       children: <Widget>[
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: RideStatusPill(label: l10n.rideStatusCancelled, muted: true),
+          child: RideStatusPill(label: l10n.rideStatusCancelled, muted: true, live: false),
         ),
         const SizedBox(height: FidjuSpacing.lg),
         DecoratedBox(
@@ -1093,43 +1093,52 @@ class _CancelledBlock extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    const ExcludeSemantics(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(color: FidjuColors.black, shape: BoxShape.circle),
-                        child: SizedBox.square(
-                          dimension: 48,
-                          child: Icon(Icons.close, size: 28, color: FidjuColors.white),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: FidjuSpacing.mdPlus),
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        liveRegion: true,
-                        child: Text(
-                          l10n.rideClosedCancelledTitle,
-                          style: theme.headlineLarge!.copyWith(
-                            color: FidjuColors.black,
-                            fontSize: 30,
-                            fontWeight: FontWeight.w800,
-                            height: 1.1,
+                // Titre et phrase de l'auteur : une seule région vive, lue d'un trait.
+                Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          const ExcludeSemantics(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: FidjuColors.black,
+                                shape: BoxShape.circle,
+                              ),
+                              child: SizedBox.square(
+                                dimension: 48,
+                                child: Icon(Icons.close, size: 28, color: FidjuColors.white),
+                              ),
+                            ),
                           ),
+                          const SizedBox(width: FidjuSpacing.mdPlus),
+                          Expanded(
+                            child: Text(
+                              l10n.rideClosedCancelledTitle,
+                              style: theme.headlineLarge!.copyWith(
+                                color: FidjuColors.black,
+                                fontSize: 30,
+                                fontWeight: FontWeight.w800,
+                                height: 1.1,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: FidjuSpacing.md),
+                      Text(
+                        who,
+                        style: theme.bodyLarge!.copyWith(
+                          color: FidjuColors.black,
+                          fontSize: 21,
+                          fontWeight: FontWeight.w700,
+                          height: 1.3,
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: FidjuSpacing.md),
-                Text(
-                  who,
-                  style: theme.bodyLarge!.copyWith(
-                    color: FidjuColors.black,
-                    fontSize: 21,
-                    fontWeight: FontWeight.w700,
-                    height: 1.3,
+                    ],
                   ),
                 ),
                 if (place != null) ...<Widget>[
@@ -1164,9 +1173,14 @@ class RideStatusPill extends StatelessWidget {
     this.light = false,
     this.paid = false,
     this.muted = false,
+    this.live = true,
   });
 
   final String label;
+
+  /// Région vive pour le lecteur d'écran. Faux sur « Course annulée » : le titre et la phrase de
+  /// l'auteur forment déjà la seule annonce de l'écran.
+  final bool live;
 
   /// Pastille grise « Annulée » (signalement après l'annulation, proposition 58 du design).
   final bool muted;
@@ -1179,7 +1193,7 @@ class RideStatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    liveRegion: true,
+    liveRegion: live,
     container: true,
     child: DecoratedBox(
       decoration: BoxDecoration(

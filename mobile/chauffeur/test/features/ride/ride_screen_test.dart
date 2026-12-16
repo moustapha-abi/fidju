@@ -643,6 +643,23 @@ void main() {
       expect(taps, 1, reason: 'le geste est local : il ne demande pas de réseau');
     });
 
+    testWidgets('lecteur d\'écran : titre et phrase de l\'auteur dans une seule région vive, pastille muette', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await pumpCancelled(tester, by: RideCancelAuthor.passenger);
+
+      final SemanticsNode title = tester.getSemantics(find.text(fr.rideClosedCancelledTitle));
+      final SemanticsNode who = tester.getSemantics(find.text(fr.rideCancelledByPassenger));
+      final SemanticsNode pill = tester.getSemantics(find.text(fr.rideStatusCancelled));
+
+      expect(who.id, title.id, reason: 'une seule annonce');
+      expect(title.label, contains(fr.rideClosedCancelledTitle));
+      expect(title.label, contains(fr.rideCancelledByPassenger));
+      expect(title.flagsCollection.isLiveRegion, isTrue);
+      expect(pill.id, isNot(title.id));
+      expect(pill.flagsCollection.isLiveRegion, isFalse);
+      handle.dispose();
+    });
+
     testWidgets('texte à 130 % : tout est lisible, le bouton reste visible sans défiler', (tester) async {
       for (final RideCancelAuthor? by in <RideCancelAuthor?>[
         RideCancelAuthor.passenger,

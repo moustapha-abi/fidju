@@ -13,3 +13,5 @@ Régénérer : action `captures-tests` du workflow `mobile-outillage.yml` (test 
 | 05 à 08 | `05` à `08-…-texte-130.png` | Les quatre mêmes écrans à 130 % de taille de texte |
 
 La carte de la maquette n'existe pas encore dans l'app : le haut de l'écran est le panneau noir sans carte, donc sans épingle ni position du passager.
+
+Le logo en haut à gauche vient du gabarit commun des écrans de course de l'app (`RideScaffold`), comme sur les autres écrans ; il n'est pas propre à cet écran.

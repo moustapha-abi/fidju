@@ -395,7 +395,11 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
         (RideState ride) => ride.phase == RidePhase.closed && ride.ride?.status == RideStatus.cancelled,
       ),
       (bool? previous, bool next) {
-        if (next && previous != true && mounted) unawaited(_controller.catchUp());
+        if (next && previous != true && mounted) {
+          unawaited(_controller.catchUp());
+          // Course attribuée avant l'annulation, ou message manqué : relue sur le service.
+          unawaited(_controller.recoverCurrentRide());
+        }
       },
     );
     final OfferState state = ref.watch(offerControllerProvider);
