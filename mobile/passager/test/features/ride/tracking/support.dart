@@ -83,7 +83,7 @@ Map<String, Object?> trackedRideJson({
   'paymentMethod': method,
   'createdAt': '2026-12-06T10:00:00Z',
   'anonymizedAt': anonymized ? '2027-12-07T00:00:00Z' : null,
-  if (cancellation != null) 'cancellation': cancellation,
+  'cancellation': ?cancellation,
 };
 
 /// Motif distinctif des tests d'annulation : il ne doit jamais apparaître à l'écran.
