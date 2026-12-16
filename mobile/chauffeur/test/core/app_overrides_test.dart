@@ -219,7 +219,7 @@ void main() {
       expect(refresh.url.toString(), 'https://keycloak.exemple.test/auth/realms/fidju/protocol/openid-connect/token');
       expect(refresh.bodyFields, <String, String>{
         'grant_type': 'refresh_token',
-        'client_id': 'fidju-tablette-test',
+        'client_id': 'fidju-tablette-00000000-0000-4000-8000-000000000001',
         'client_assertion_type': clientAssertionType,
         'client_assertion': 'assertion-1',
         'refresh_token': 'refresh-1',
@@ -354,7 +354,7 @@ void main() {
       final http.Request logout = keycloakRequests.single;
       expect(logout.url, testConfig.logoutEndpoint);
       expect(logout.bodyFields['refresh_token'], 'refresh-1');
-      expect(logout.bodyFields['client_id'], 'fidju-tablette-test');
+      expect(logout.bodyFields['client_id'], 'fidju-tablette-00000000-0000-4000-8000-000000000001');
       expect(logout.bodyFields['client_assertion'], 'assertion-1');
       expect(c.read(sessionControllerProvider).value, isA<SessionSignedOut>());
     });

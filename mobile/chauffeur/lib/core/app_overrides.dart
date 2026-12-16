@@ -28,11 +28,16 @@ import 'secure_store.dart';
 ///
 /// [keycloakHttpClient] : transport des appels à Keycloak (doublure en test ;
 /// celui du système par défaut).
+///
+/// [extraOverrides] : surcharges ajoutées en dernier, dans le même `ProviderScope` (un seul
+/// niveau). Vides hors recette ; la compilation de recette y passe le mode recette et le
+/// contrôle de la clé (ADR 0087).
 List<Override> chauffeurAppOverrides({
   required DriverAuthConfig authConfig,
   required ApiConfig apiConfig,
   required LocalDatabases databases,
   http.Client? keycloakHttpClient,
+  List<Override> extraOverrides = const <Override>[],
 }) => <Override>[
       ...localDatabasesOverrides(databases),
       outboxConfigProvider.overrideWithValue(chauffeurOutboxConfig),
@@ -64,4 +69,5 @@ List<Override> chauffeurAppOverrides({
         ref.onDispose(ender.close);
         return ender;
       }),
+      ...extraOverrides,
     ];

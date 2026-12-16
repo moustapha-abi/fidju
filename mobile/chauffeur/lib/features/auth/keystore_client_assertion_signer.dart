@@ -5,6 +5,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/services.dart';
 
 import 'driver_auth_config.dart';
+import 'pkce.dart' show sha256;
 import 'tablet_token_client.dart';
 
 /// Canal de la clé EC P-256 de la tablette (Android Keystore, `TabletKeyChannel.kt`).
@@ -21,6 +22,47 @@ class TabletKeyException implements Exception {
 
   @override
   String toString() => 'TabletKeyException';
+}
+
+/// Clé publique de la tablette, telle que la rend l'Android Keystore (X.509
+/// SubjectPublicKeyInfo, DER). Seule donnée de la clé qui sort du téléphone : la
+/// clé privée n'en sort jamais (ADR 0040).
+class TabletPublicKey {
+  /// [der] est contrôlé : EC P-256, `SubjectPublicKeyInfo` de 91 octets.
+  TabletPublicKey.fromDer(Uint8List der) : der = Uint8List.fromList(der) {
+    if (!_isP256PublicKeyInfo(this.der)) throw const TabletKeyException();
+  }
+
+  /// Octets DER de la clé.
+  final Uint8List der;
+
+  /// PEM de la clé, à enregistrer dans `cle.pem` pour `enroler-tablette.sh`.
+  String get pem => publicKeyInfoToPem(der);
+
+  /// Empreinte : SHA-256 des octets DER, 64 caractères hexadécimaux minuscules
+  /// (définition de la proposition 61 du design, validée par `conformite`).
+  /// Calculée sur la clé rendue par le Keystore, jamais sur un texte copié.
+  String get fingerprint {
+    final StringBuffer out = StringBuffer();
+    for (final int byte in sha256(der)) {
+      out.write(byte.toRadixString(16).padLeft(2, '0'));
+    }
+    return out.toString();
+  }
+}
+
+/// Lit la clé publique de la tablette par [channel] ; le Keystore la crée si elle
+/// manque. [TabletKeyException] si le canal échoue ou rend autre chose qu'une
+/// clé EC P-256.
+Future<TabletPublicKey> readTabletPublicKey([MethodChannel channel = tabletKeyChannel]) async {
+  final Uint8List? der;
+  try {
+    der = await channel.invokeMethod<Uint8List>('publicKey');
+  } on Object {
+    throw const TabletKeyException();
+  }
+  if (der == null) throw const TabletKeyException();
+  return TabletPublicKey.fromDer(der);
 }
 
 /// Signataire de l'assertion JWT du client Keycloak de la tablette (RFC 7523,
@@ -82,16 +124,7 @@ class KeystoreClientAssertionSigner implements ClientAssertionSigner {
 
   /// Clé publique de la tablette au format PEM (`-----BEGIN PUBLIC KEY-----`),
   /// à passer à `enroler-tablette.sh --cle-publique`. Génère la clé si besoin.
-  Future<String> publicKeyPem() async {
-    final Uint8List? der;
-    try {
-      der = await channel.invokeMethod<Uint8List>('publicKey');
-    } on Object {
-      throw const TabletKeyException();
-    }
-    if (der == null || !_isP256PublicKeyInfo(der)) throw const TabletKeyException();
-    return publicKeyInfoToPem(der);
-  }
+  Future<String> publicKeyPem() async => (await readTabletPublicKey(channel)).pem;
 
   String _randomId() {
     final StringBuffer out = StringBuffer();
