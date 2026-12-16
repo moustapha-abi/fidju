@@ -252,6 +252,11 @@ class _Body extends StatelessWidget {
         iconColor: FidjuColors.gray600,
         title: l10n.trackingCancelledTitle,
         message: l10n.trackingCancelledText,
+        lead: switch (ride.cancelledBy) {
+          CancellationAuthor.driver => l10n.trackingCancelledByDriver,
+          CancellationAuthor.operator => l10n.trackingCancelledByOperator,
+          null => null,
+        },
         text: text,
         onBackHome: onBackHome,
       ),
@@ -952,6 +957,7 @@ class _Closed extends StatelessWidget {
     required this.iconColor,
     required this.title,
     required this.message,
+    this.lead,
     required this.text,
     required this.onBackHome,
   });
@@ -960,6 +966,9 @@ class _Closed extends StatelessWidget {
   final Color iconColor;
   final String title;
   final String message;
+
+  /// Ligne sous le titre, avant [message] (qui a annulé la course) ; `null` sans elle.
+  final String? lead;
   final TextTheme text;
   final VoidCallback onBackHome;
 
@@ -978,6 +987,10 @@ class _Closed extends StatelessWidget {
           child: Column(
             children: <Widget>[
               Text(title, style: text.headlineLarge, textAlign: TextAlign.center),
+              if (lead != null) ...<Widget>[
+                const SizedBox(height: FidjuSpacing.sm),
+                Text(lead!, style: text.bodyLarge, textAlign: TextAlign.center),
+              ],
               const SizedBox(height: FidjuSpacing.sm),
               Text(message, style: text.bodyLarge, textAlign: TextAlign.center),
             ],

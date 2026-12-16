@@ -31,6 +31,18 @@ enum TrackingStage {
   unknown,
 }
 
+/// Qui a annulé la course, quand ce n'est ni le passager ni un rôle que l'écran
+/// nomme (L1-RID-04, ADR 0084 décision 3). Le passager, un autre rôle, un rôle
+/// inconnu ou une donnée absente ou illisible ne donnent aucune valeur : l'écran
+/// reste celui d'une annulation sans auteur.
+enum CancellationAuthor {
+  /// `cancellation.cancelledBy.role` vaut `DRIVER`.
+  driver,
+
+  /// `cancellation.cancelledBy.role` vaut `OPERATOR`.
+  operator,
+}
+
 /// Chauffeur de la course tel que le contrat le sert au passager
 /// (`DriverSummary`) : le prénom et la note seulement. Le numéro à appeler n'est
 /// pas repris ici.
@@ -96,6 +108,7 @@ class TrackedRide {
     this.driver,
     this.vehicle,
     this.anonymized = false,
+    this.cancelledBy,
   });
 
   /// Course créée ou retrouvée, avant la première relecture : sa révision vaut 0,
@@ -139,7 +152,22 @@ class TrackedRide {
       driver: _readDriver(json['driver']),
       vehicle: _readVehicle(json['vehicle']),
       anonymized: json['anonymizedAt'] != null,
+      cancelledBy: _readCancelledBy(json['cancellation']),
     );
+  }
+
+  /// Lit le seul rôle de l'auteur de l'annulation. Le motif (`reason`) et le reste de
+  /// `cancellation` ne sont jamais lus. Tout ce qui n'est pas `DRIVER` ou `OPERATOR`,
+  /// ou qui est illisible, vaut `null`, sans erreur.
+  static CancellationAuthor? _readCancelledBy(Object? cancellation) {
+    if (cancellation is! Map<String, Object?>) return null;
+    final Object? actor = cancellation['cancelledBy'];
+    if (actor is! Map<String, Object?>) return null;
+    return switch (actor['role']) {
+      'DRIVER' => CancellationAuthor.driver,
+      'OPERATOR' => CancellationAuthor.operator,
+      _ => null,
+    };
   }
 
   static TrackedDriver? _readDriver(Object? json) {
@@ -188,6 +216,10 @@ class TrackedRide {
 
   /// Vrai pour une course anonymisée (`anonymizedAt` renseigné).
   final bool anonymized;
+
+  /// Auteur de l'annulation quand c'est le chauffeur ou un opérateur ; `null`
+  /// sinon (passager, autre rôle, donnée absente ou illisible, course anonymisée).
+  final CancellationAuthor? cancelledBy;
 
   /// Étape à montrer.
   TrackingStage get stage => switch (status) {
