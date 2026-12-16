@@ -6,6 +6,9 @@ name: Recette
 #    registre GitHub (GHCR), désignées ensuite par leur empreinte. Image du fond de carte
 #    (fidju-carte, L1-TRK-03) : extraite et construite une seule fois par version de ses sources
 #    (infra/recette/images/image-carte.sh), puis reprise ; le serveur ne télécharge aucune carte.
+#    Image Keycloak (fidju-keycloak, L1-ACC-01, extension « ticket passager ») : construite une seule fois par
+#    version de infra/keycloak/extension-ticket (infra/recette/images/image-keycloak.sh), publiée et reprise
+#    de la même façon, désignée par empreinte dans .env (FIDJU_KEYCLOAK_IMAGE).
 # 2. Déploie par SSH sur le serveur de recette, compte `deploy` (sans sudo, membre du groupe
 #    docker). La clé n'ouvre que la commande imposée /usr/local/sbin/fidju-deploiement
 #    (infra/scripts/fidju-deploiement.sh), qui accepte deux opérations : « recevoir » (archive
@@ -43,6 +46,8 @@ on:
       - 'backend/mvnw'
       - 'backend/pom.xml'
       - 'backend/src/**'
+      # Image Keycloak : l'extension « ticket passager » (sources, tests, Dockerfile) et le script d'image.
+      - 'infra/keycloak/extension-ticket/**'
       # Image du back-office : backoffice/ entier, copié pour `npm run build`.
       - 'backoffice/**'
       # Pile envoyée au serveur (archive « recevoir ») : compose.yaml, deployer.sh,
@@ -98,6 +103,7 @@ jobs:
       coeur: ${{ steps.publier.outputs.coeur }}
       backoffice: ${{ steps.publier.outputs.backoffice }}
       carte: ${{ steps.publier.outputs.carte }}
+      keycloak: ${{ steps.publier.outputs.keycloak }}
     steps:
       - name: Récupérer le code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -133,6 +139,12 @@ jobs:
           [[ "$carte" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] || { echo "Référence illisible pour fidju-carte." >&2; exit 1; }
           echo "carte=${carte}" >> "$GITHUB_OUTPUT"
           echo "- \`${carte}\`" >> "$GITHUB_STEP_SUMMARY"
+          # Keycloak avec l'extension « ticket passager » (L1-ACC-01) : construit une seule fois par version de
+          # infra/keycloak/extension-ticket (tests de l'extension compris), puis repris.
+          keycloak="$(infra/recette/images/image-keycloak.sh "ghcr.io/${proprietaire}/fidju-keycloak" fidju-keycloak:recette --publier | tail -n 1)"
+          [[ "$keycloak" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] || { echo "Référence illisible pour fidju-keycloak." >&2; exit 1; }
+          echo "keycloak=${keycloak}" >> "$GITHUB_OUTPUT"
+          echo "- \`${keycloak}\`" >> "$GITHUB_STEP_SUMMARY"
           docker logout ghcr.io
 
   deployer:
@@ -185,6 +197,7 @@ jobs:
           FIDJU_CORE_IMAGE: ${{ needs.images.outputs.coeur }}
           FIDJU_BACKOFFICE_IMAGE: ${{ needs.images.outputs.backoffice }}
           FIDJU_CARTE_IMAGE: ${{ needs.images.outputs.carte }}
+          FIDJU_KEYCLOAK_IMAGE: ${{ needs.images.outputs.keycloak }}
         run: |
           set -euo pipefail
           paquet="${RUNNER_TEMP}/paquet"
@@ -197,6 +210,7 @@ jobs:
             echo "FIDJU_CORE_IMAGE=${FIDJU_CORE_IMAGE}"
             echo "FIDJU_BACKOFFICE_IMAGE=${FIDJU_BACKOFFICE_IMAGE}"
             echo "FIDJU_CARTE_IMAGE=${FIDJU_CARTE_IMAGE}"
+            echo "FIDJU_KEYCLOAK_IMAGE=${FIDJU_KEYCLOAK_IMAGE}"
             echo "FIDJU_SECRETS_DIR=/opt/fidju/secrets"
             echo "FIDJU_BACKUP_RETENTION_DAYS=28"
             echo "FIDJU_APK_DIR=/opt/fidju/apk"
