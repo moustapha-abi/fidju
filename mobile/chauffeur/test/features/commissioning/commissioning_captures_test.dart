@@ -292,6 +292,8 @@ void main() {
     }, skip: !capture);
 
     testWidgets('19 clé publique copiée', (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (MethodCall call) async => null);
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
       await pumpKeyBottom(tester, 1);
       await tester.tap(find.text(fr.commissioningCopy));
       await tester.pump();
