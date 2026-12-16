@@ -8,6 +8,7 @@ import 'package:chauffeur/features/commissioning/recette_build.dart';
 import 'package:chauffeur/features/commissioning/tablet_key_source.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart' show addTearDown;
 
 /// Valeurs fictives : aucun identifiant, aucune clé ni aucune adresse d'un appareil réel.
 const String fakeClientId = 'fidju-tablette-00000000-0000-4000-8000-00000000de01';

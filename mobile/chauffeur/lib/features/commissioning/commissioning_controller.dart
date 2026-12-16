@@ -95,12 +95,14 @@ class CommissioningController extends ChangeNotifier {
   CommissioningController({
     required this.store,
     required this.keys,
-    required RecetteBuildConfig buildConfig,
-  }) : _buildConfig = buildConfig;
+    required this.buildConfig,
+  });
 
   final CommissioningStore store;
   final TabletKeySource keys;
-  final RecetteBuildConfig _buildConfig;
+
+  /// Origine de Keycloak et adresse de retour figées à la compilation.
+  final RecetteBuildConfig buildConfig;
 
   CommissioningState _state = const CommissioningState(phase: CommissioningPhase.checking);
 
@@ -196,7 +198,7 @@ class CommissioningController extends ChangeNotifier {
 
   void _enter(String clientId) {
     try {
-      final DriverAuthConfig config = _buildConfig.withClientId(clientId);
+      final DriverAuthConfig config = buildConfig.withClientId(clientId);
       _set(CommissioningState(phase: CommissioningPhase.ready, clientId: clientId, config: config));
     } on DriverAuthConfigException {
       _set(const CommissioningState(phase: CommissioningPhase.unreadable));

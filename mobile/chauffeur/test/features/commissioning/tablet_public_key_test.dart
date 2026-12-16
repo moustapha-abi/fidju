@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:chauffeur/features/auth/keystore_client_assertion_signer.dart';
 import 'package:chauffeur/features/commissioning/tablet_key_source.dart';

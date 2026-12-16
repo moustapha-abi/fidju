@@ -5,7 +5,6 @@ import 'package:chauffeur/features/commissioning/recette_build.dart';
 import 'package:chauffeur/features/commissioning/startup_root.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 

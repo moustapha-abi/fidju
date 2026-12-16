@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../auth/configuration_error_app.dart';
 import '../auth/driver_auth_config.dart';
-import '../../core/secure_store.dart';
 import 'recette_build.dart';
 import 'recette_gate.dart';
 import 'tablet_key_source.dart';
