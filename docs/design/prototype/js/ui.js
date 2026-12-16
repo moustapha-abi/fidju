@@ -107,7 +107,7 @@
       if (window.ResizeObserver) {
         var ro = new ResizeObserver(maj);
         ro.observe(z);
-        if (z.firstElementChild) ro.observe(z.firstElementChild);
+        Array.prototype.forEach.call(z.children, function (f) { ro.observe(f); });
       }
       maj();
     });
