@@ -702,6 +702,46 @@ void main() {
     });
   });
 
+    test('réponse « annulée » tardive d\'une autre course : le doute gardé de la course suivie reste', () async {
+      bool firstAnswered = false;
+      final Completer<void> firstGate = Completer<void>();
+      gateway
+        ..gate = firstGate
+        ..answer = () => firstAnswered
+            ? const CancelDone(null)
+            : const CancelUnconfirmed(CancelDoubtCause.network);
+      await openAndChoose();
+      final int screen = controller().token;
+      final Future<void> first = controller().confirm();
+      await settle();
+      await controller().leave(screen);
+
+      // Seconde course : sa demande part sans réponse, le doute est gardé pour elle.
+      gateway.gate = null;
+      tracking.setRide(trackedRide(id: otherRide));
+      await openAndChoose(ride: otherRide, text: otherLabel);
+      await controller().confirm();
+      expect(state().doubt, CancelDoubtCause.network);
+
+      // La réponse « annulée » de la première course arrive enfin : le doute de la
+      // seconde course n'est pas effacé.
+      firstAnswered = true;
+      firstGate.complete();
+      await first;
+      expect(state().rideId, otherRide);
+      expect(state().doubt, CancelDoubtCause.network);
+      // Sans relecture réussie au retour, le doute reste gardé.
+      tracking.readSucceeds = false;
+      await controller().leave();
+      controller().open(otherRide);
+      await settle();
+      expect(state().doubt, CancelDoubtCause.network);
+      expect(state().reasonLabel, otherLabel);
+      final String key = gateway.sent.last.$3;
+      await controller().confirm();
+      expect(gateway.sent.last.$3, key, reason: 'renvoi à l\'identique, même clé');
+    });
+
   group('fermeture, réouverture et compte (revues)', () {
     test('écran fermé pendant l\'envoi : le parcours est libéré, la course suivante s\'ouvre', () async {
       gateway.gate = Completer<void>();

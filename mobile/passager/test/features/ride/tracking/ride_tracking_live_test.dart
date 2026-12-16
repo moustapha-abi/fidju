@@ -415,6 +415,45 @@ void main() {
       });
     }
 
+    testWidgets('acceptée puis annulée par le chauffeur en direct : la ligne s\'affiche, un état plus ancien ne la retire pas', (
+      WidgetTester tester,
+    ) async {
+      final (ProviderContainer container, TrackingBackend backend, LiveHarness live) =
+          await pumpLive(tester);
+      live.serverConnected();
+      await pumpFrames(tester);
+      live.serverMessage(
+        'RIDE_STATUS_CHANGED',
+        trackedRideJson(status: 'ACCEPTEE', revision: 3, driver: driverJson()),
+        messageId: 'm-acc',
+        revision: 3,
+      );
+      await pumpFrames(tester);
+      expect(find.text(fr.trackingCancelledByDriver), findsNothing);
+
+      live.serverMessage(
+        'RIDE_STATUS_CHANGED',
+        trackedRideJson(
+          status: 'ANNULEE',
+          revision: 4,
+          cancellation: cancellationJson('DRIVER'),
+        ),
+        messageId: 'm-ann',
+        revision: 4,
+      );
+      await pumpFrames(tester);
+      expect(find.text(fr.trackingCancelledByDriver), findsOneWidget);
+      expect(find.text(fr.trackingCancelledText), findsOneWidget);
+      expect(find.textContaining(cancellationReasonProbe), findsNothing);
+
+      container
+          .read(rideTrackingProvider.notifier)
+          .applyRide(TrackedRide.fromJson(trackedRideJson(revision: 3, driver: driverJson())));
+      await pumpFrames(tester);
+      expect(find.text(fr.trackingCancelledByDriver), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('course close vue par la relecture : le direct est fermé', (
       WidgetTester tester,
     ) async {

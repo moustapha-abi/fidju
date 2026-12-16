@@ -728,6 +728,14 @@
   "@trackingCancelledText": {
     "description": "Texte de la course annulée : le paiement a lieu après la course (ADR 0009)."
   },
+  "trackingCancelledByDriver": "Votre chauffeur a annulé la course.",
+  "@trackingCancelledByDriver": {
+    "description": "Ligne sous « Course annulée » quand le chauffeur a annulé la course (cancellation.cancelledBy.role DRIVER ; proposition 59 du design, ADR 0084)."
+  },
+  "trackingCancelledByOperator": "Un opérateur FIDJU a annulé la course.",
+  "@trackingCancelledByOperator": {
+    "description": "Ligne sous « Course annulée » quand un opérateur a annulé la course (cancellation.cancelledBy.role OPERATOR ; proposition 59 du design, ADR 0084)."
+  },
   "trackingUnknownStatus": "Votre course est en cours de traitement.",
   "@trackingUnknownStatus": {
     "description": "Statut que cette version de l'app ne connaît pas."
