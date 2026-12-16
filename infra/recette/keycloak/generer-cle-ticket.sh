@@ -13,7 +13,7 @@
 #     secret est un montage de fichier) dans <secrets>/passenger_ticket_public_keys. Keycloak la lit à son démarrage ;
 #   - une clé privée déjà présente n'est JAMAIS remplacée : le script ne fait alors que remettre la clé publique
 #     qui en découle. Pas de rotation ici (elle demande deux clés à la fois : ADR 0086, rotation annuelle) ;
-#   - redémarrage de Keycloak (sauf --sans-redemarrage), puis attente de la ligne « clé(s) publique(s) réglée(s) ».
+#   - redémarrage de Keycloak (sauf --sans-redemarrage), puis attente de la ligne « clé(s) publique(s) réglée(s) » (son absence fait échouer le script).
 # Écrit seulement l'empreinte (kid) de la clé publique : pas un secret, utile pour reconnaître la clé.
 # FIDJU_RACINE (défaut /opt/fidju) ne sert qu'aux essais.
 set -euo pipefail
@@ -86,4 +86,7 @@ while :; do
   sleep 5
 done
 grep -F '[fidju-keycloak] ticket passager' <<<"$journal" || true
+# « réglages terminés » s'écrit aussi quand le fichier est vide ou illisible : seule cette ligne prouve la clé acceptée.
+grep -qF 'clé(s) publique(s) réglée(s)' <<<"$journal" ||
+  die "Keycloak a démarré mais n'a pas réglé la clé publique (fichier vide ou illisible : voir les lignes « ticket passager » ci-dessus)."
 log "terminé : Keycloak accepte désormais les tickets signés par la clé privée du serveur."

@@ -106,7 +106,7 @@ L'essai démarre un Keycloak éphémère (`start-dev`, base H2 jetable), crée l
 
 L'interface « authentificateur » de Keycloak est **interne** (`KC-SERVICES0047` au démarrage : « may change without notice »). À chaque montée de version :
 
-1. changer d'un seul geste `keycloak.version` du `pom.xml`, l'image du `Dockerfile` (étiquette et condensé), `infra/docker-compose.yml` et `infra/recette/compose.yaml` : le workflow refuse des versions différentes, ou un condensé du `Dockerfile` différent de la recette ;
+1. changer d'un seul geste `keycloak.version` du `pom.xml`, l'image du `Dockerfile` (étiquette et condensé) et `infra/docker-compose.yml` : le workflow refuse des versions différentes. La recette n'a pas de version à part : son image est construite depuis ce même `Dockerfile` (`infra/recette/images/image-keycloak.sh`) et son compose la reçoit par `FIDJU_KEYCLOAK_IMAGE` ;
 2. vérifier que les `provided` du `pom.xml` suivent la distribution (Jackson, `jakarta.ws.rs-api`) ;
 3. laisser la CI refaire les tests et l'essai ; tout écart se corrige avant la fusion, jamais en assouplissant l'essai.
 

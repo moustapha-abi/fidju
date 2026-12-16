@@ -9,18 +9,18 @@
 # X-Forwarded-*, comme les pose Caddy). Deux lignées :
 #   A. ROYAUME NEUF avec la version de la branche : sans clé (démarrage, rejeu), puis clé posée par le vrai script
 #      de génération (infra/recette/keycloak/generer-cle-ticket.sh), rejeu avec clé, puis clé retirée ;
-#   B. ROYAUME DÉJÀ EN SERVICE : importé et réglé par la version de `main` (image Keycloak d'origine, sans
-#      l'extension), garni de comptes de travail (chauffeur avec mot de passe et session ouverte, compte du
+#   B. ROYAUME DÉJÀ EN SERVICE : importé et réglé par la version d'origine (commit figé de `main` d'avant l'extension,
+#      image Keycloak d'origine sans
 #      back-office, client de tablette), puis mis à jour par la version de la branche, sans réimport. Rien ne doit
 #      être perdu ; sans clé le démarrage réussit et tout ticket est refusé.
 # Un écart fait échouer le script (code 1) ; le tableau des résultats dit lequel.
 #
 # Usage : essayer-connexion-passager-recette.sh --ancienne-pile DIR (--image NOM --image-ancienne NOM |
 #           --distribution DIR --jar FICHIER) [--sortie F.md] [--journal F.log]
-#   --ancienne-pile DIR   dossier infra/recette de `main` (au moins keycloak/demarrer.sh et
-#                         keycloak/realm-fidju-recette.json), ex. : git archive origin/main infra/recette | tar -x -C DIR ;
+#   --ancienne-pile DIR   dossier infra/recette de la version d'origine (au moins keycloak/demarrer.sh et
+#                         keycloak/realm-fidju-recette.json), ex. : git archive <commit-d-origine> infra/recette | tar -x -C DIR ;
 #   --image NOM           image Keycloak de la branche (infra/recette/images/image-keycloak.sh) ;
-#   --image-ancienne NOM  image Keycloak d'origine de `main` (celle que `main` nomme dans infra/recette/compose.yaml) ;
+#   --image-ancienne NOM  image Keycloak d'origine (celle que le commit d'origine nomme dans infra/recette/compose.yaml) ;
 #   --distribution DIR --jar FICHIER   poste sans Docker : distribution Keycloak décompressée (même version) et jar
 #                         de l'extension ; la même distribution sert aux deux versions (le jar n'est posé que pour la nouvelle) ;
 #   --sortie F    écrit aussi le tableau des résultats (Markdown) dans F ;
@@ -51,7 +51,7 @@ if [ -n "$IMAGE" ] && [ -n "$IMAGE_ANCIENNE" ] && [ -z "$DIST" ]; then MODE=imag
 elif [ -n "$DIST" ] && [ -x "$DIST/bin/kc.sh" ] && [ -f "${JAR:-/inexistant}" ] && [ -z "$IMAGE$IMAGE_ANCIENNE" ]; then MODE=dist
 else echo "Donner --image et --image-ancienne, ou --distribution (bin/kc.sh) et --jar." >&2; exit 2; fi
 for f in keycloak/demarrer.sh keycloak/realm-fidju-recette.json; do
-  [ -f "$ANCIENNE_PILE/$f" ] || { echo "--ancienne-pile doit contenir $f (infra/recette de main)." >&2; exit 2; }
+  [ -f "$ANCIENNE_PILE/$f" ] || { echo "--ancienne-pile doit contenir $f (infra/recette de la version d'origine)." >&2; exit 2; }
 done
 for outil in curl jq openssl perl python3; do command -v "$outil" >/dev/null || { echo "Outil manquant : $outil" >&2; exit 2; }; done
 [ "$MODE" = dist ] || command -v docker >/dev/null || { echo "Outil manquant : docker" >&2; exit 2; }
@@ -290,6 +290,8 @@ verifier_reglages() { # verifier_reglages "étiquette" cle-posee(0|1)
     "$(jq -r '[.publicClient, .fullScopeAllowed, .standardFlowEnabled, .implicitFlowEnabled, .serviceAccountsEnabled,
       (.attributes["oauth2.device.authorization.grant.enabled"] == "true"), (.attributes["oidc.ciba.grant.enabled"] == "true"),
       (.attributes["standard.token.exchange.enabled"] == "true")] | join(" ")' <<<"$cl")"
+  cas "$1 : aucune adresse de retour ni origine web, aucun flux de navigateur propre au client" "0 0 vide" \
+    "$(jq -r '[(.redirectUris // [] | length), (.webOrigins // [] | length), ((.authenticationFlowBindingOverrides.browser // "") | if . == "" then "vide" else . end)] | join(" ")' <<<"$cl")"
   cas "$1 : portée de rôles = PASSENGER et offline_access seulement, aucun rôle de client" "PASSENGER,offline_access 0" \
     "$(lire "/$REALM/clients/$pax/scope-mappings" | jq -r '[((.realmMappings // []) | map(.name) | sort | join(",")), ((.clientMappings // {}) | length)] | join(" ")')"
   cas "$1 : offline_access seule portée facultative ; portées par défaut acr basic email profile roles web-origins" \
@@ -457,15 +459,15 @@ presenter "$(fabriquer cle-serveur "$KID_SERVEUR" "$U0")"
 cas "Fichier de clé illisible : ticket refusé" "$REFUS" "$(resume)"
 
 # ---------------------------------------------------------------------------------------------
-# LIGNÉE B : royaume déjà en service, importé et réglé par la version de main
+# LIGNÉE B : royaume déjà en service, importé et réglé par la version d'origine
 # ---------------------------------------------------------------------------------------------
 repartir_a_zero; preparer_version ancienne
 : > "$SECRETS/passenger_ticket_public_keys"
-section "Lignée B : royaume importé et réglé par la version actuelle de main (sans extension)"
+section "Lignée B : royaume importé et réglé par la version d'origine (sans extension)"
 demarrer
-cas "Version de main : réglages terminés (le royaume est « en service »)" "oui" "$(lignes_reglages | grep -qF 'réglages terminés' && echo oui || echo non)"
+cas "Version d'origine : réglages terminés (le royaume est « en service »)" "oui" "$(lignes_reglages | grep -qF 'réglages terminés' && echo oui || echo non)"
 amorcer_compte_essai; demarrer
-cas "Version de main : compte sans prénom ni nom refusé par l'API d'administration (profil de main)" "400" "$(api POST "/$REALM/users" '{"username":"sans-nom-avant","enabled":true}')"
+cas "Version d'origine : compte sans prénom ni nom refusé par l'API d'administration (profil d'origine)" "400" "$(api POST "/$REALM/users" '{"username":"sans-nom-avant","enabled":true}')"
 CHAUFFEUR="chauffeur-$(openssl rand -hex 3)"; OPERATEUR="operateur-$(openssl rand -hex 3)"
 api_ok POST "/$REALM/users" "$(jq -nc --arg u "$CHAUFFEUR" '{username:$u,enabled:true,firstName:"Essai",lastName:"Chauffeur"}')"; DRV="$(id_cree)"
 api_ok POST "/$REALM/users" "$(jq -nc --arg u "$OPERATEUR" '{username:$u,enabled:true,firstName:"Essai",lastName:"Operateur"}')"; BO="$(id_cree)"
@@ -475,12 +477,12 @@ done
 printf '%s' "$(cat "$WORK/secret-essai")" | "$SCRIPT_DIR/enroler-tablette.sh" creer "$(nouvel_id)" --cle-publique "$WORK/cle-tablette.pub.pem" "$BASE" fidju-essai-recette >/dev/null
 cas "Client de tablette enrôlé par le vrai script (comme en recette)" "1" "$(lire "/$REALM/clients?max=100" | jq '[.[] | select(.clientId | startswith("fidju-tablette-"))] | length')"
 jeton -d grant_type=password -d client_id=admin-cli --data-urlencode "username=$CHAUFFEUR" --data-urlencode "password@$WORK/mdp-tests"
-cas "Version de main : le chauffeur ouvre une session (mot de passe, admin-cli)" "200 jetons" "$(resume)"
+cas "Version d'origine : le chauffeur ouvre une session (mot de passe, admin-cli)" "200 jetons" "$(resume)"
 RT_CHAUFFEUR="$(printf '%s' "$CORPS" | jq -r .refresh_token)"
 PROFIL_AVANT="$(profil_admin_cli "$CHAUFFEUR" "$OPERATEUR")"
-constat "Version de main : mot de passe sur admin-cli (chauffeur, compte du back-office sans second facteur)" "$PROFIL_AVANT"
+constat "Version d'origine : mot de passe sur admin-cli (chauffeur, compte du back-office sans second facteur)" "$PROFIL_AVANT"
 instantane b0
-cas "Version de main : le client fidju-passenger-app n'existe pas" "0" "$(lire "/$REALM/clients?clientId=$CLIENT" | jq length)"
+cas "Version d'origine : le client fidju-passenger-app n'existe pas" "0" "$(lire "/$REALM/clients?clientId=$CLIENT" | jq length)"
 
 section "Lignée B : mise à jour par la version de la branche, SANS réimport, sans clé"
 preparer_version nouvelle
@@ -495,7 +497,7 @@ verifier_reglages "B1 mise à jour sans clé" 0
 jeton -d grant_type=refresh_token -d client_id=admin-cli --data-urlencode "refresh_token=$RT_CHAUFFEUR"
 cas "Mise à jour : la session ouverte par le chauffeur avant la mise à jour est conservée (renouvellement accepté)" "200 jetons" "$(resume)"
 PROFIL_APRES="$(profil_admin_cli "$CHAUFFEUR" "$OPERATEUR")"
-cas "Mise à jour : le chauffeur se connecte et le compte du back-office est refusé sans second facteur, EXACTEMENT comme avec la version de main" "$PROFIL_AVANT" "$PROFIL_APRES"
+cas "Mise à jour : le chauffeur se connecte et le compte du back-office est refusé sans second facteur, EXACTEMENT comme avec la version d'origine" "$PROFIL_AVANT" "$PROFIL_APRES"
 cas "Mise à jour : compte du back-office sans second facteur toujours refusé" "bo=refusé" "bo=${PROFIL_APRES##*bo=}"
 printf '%s' "$(cat "$WORK/secret-essai")" | "$SCRIPT_DIR/enroler-tablette.sh" controler-tous "$BASE" fidju-essai-recette >/dev/null
 cas "Mise à jour : contrôle de tous les clients fidju-tablette-* du royaume déployé (scripts du dépôt)" "0" "$?"

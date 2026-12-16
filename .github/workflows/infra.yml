@@ -745,24 +745,27 @@ jobs:
           echo "Appel interne : ticket refusé (400, fidju_ticket_refused), sans exigence de HTTPS."
 
       # Connexion du passager par ticket sur le VRAI royaume de recette (L1-ACC-01, ADR 0077 et 0086) : royaume
-      # neuf, puis royaume déjà en service par la version de `main` (image d'origine) mis à jour par cette
-      # version. Seul ce script démarre ses propres conteneurs Keycloak (base H2 jetable), sur son port.
+      # neuf, puis royaume déjà en service par la version d'origine (commit figé de `main`, antérieur à la
+      # pull request qui a introduit l'extension : image Keycloak officielle, sans extension) mis à jour par
+      # cette version. Le commit est figé : après la fusion, `main` ne porte plus l'image d'origine.
+      # Seul ce script démarre ses propres conteneurs Keycloak (base H2 jetable), sur son port.
       - name: Connexion du passager par ticket (royaume neuf et royaume déjà en service)
         timeout-minutes: 30
         shell: bash
         env:
           GITHUB_TOKEN_LECTURE: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_ORIGINE: d83170917ed322985182dd48685c84461ac321f1
         run: |
           set -euo pipefail
           entete="$(printf 'x-access-token:%s' "$GITHUB_TOKEN_LECTURE" | base64 -w0)"
           echo "::add-mask::$entete"
-          git -c "http.extraheader=AUTHORIZATION: basic $entete" fetch --quiet --depth=1 origin main
+          git -c "http.extraheader=AUTHORIZATION: basic $entete" fetch --quiet --depth=1 origin "$COMMIT_ORIGINE"
           ancienne="$RUNNER_TEMP/ancienne-pile"
           rm -rf "$ancienne"; mkdir -p "$ancienne"
           git archive FETCH_HEAD infra/recette | tar -x -C "$ancienne"
           image_ancienne="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(quay\.io\/keycloak\/keycloak:[^[:space:]]*\).*$/\1/p' "$ancienne/infra/recette/compose.yaml" | head -n 1)"
-          [ -n "$image_ancienne" ] || { echo "Image Keycloak de main introuvable dans son compose.yaml." >&2; exit 1; }
-          echo "Image de main : $image_ancienne"
+          [ -n "$image_ancienne" ] || { echo "Image Keycloak d'origine introuvable dans le compose.yaml du commit $COMMIT_ORIGINE." >&2; exit 1; }
+          echo "Image d'origine ($COMMIT_ORIGINE) : $image_ancienne"
           docker pull --quiet "$image_ancienne" >/dev/null
           FIDJU_ESSAI_PORT=18083 infra/scripts/essayer-connexion-passager-recette.sh \
             --ancienne-pile "$ancienne/infra/recette" --image "$FIDJU_KEYCLOAK_IMAGE" --image-ancienne "$image_ancienne" \

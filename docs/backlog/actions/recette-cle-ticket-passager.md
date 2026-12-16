@@ -43,7 +43,7 @@ Le passager se connecte sans mot de passe : après avoir saisi le code reçu par
    ```
 
 3. Le script travaille une minute environ : il crée la clé, la pose pour Keycloak, redémarre Keycloak et attend qu'il l'ait acceptée. Il écrit quelques lignes préfixées `[cle-ticket]`, dont une **empreinte** de la clé (une suite de lettres et de chiffres). L'empreinte n'est pas un secret : elle sert seulement à reconnaître la clé. Aucune clé n'est affichée.
-4. La dernière ligne doit dire que la clé publique est acceptée. Si le script s'arrête avec « ERREUR », ne rien refaire d'autre et noter la ligne : l'agent `devops` saura la lire.
+4. La dernière ligne doit être « terminé : Keycloak accepte désormais les tickets… ». Le script ne l'écrit que si Keycloak a bien réglé la clé (ligne « clé(s) publique(s) réglée(s) ») : si la clé est absente ou illisible, il s'arrête avec « ERREUR ». Dans ce cas, ne rien refaire d'autre et noter la ligne : l'agent `devops` saura la lire.
 
 Le script est rejouable sans risque : il ne remplace jamais une clé privée existante, il remet seulement la clé publique qui en découle.
 
@@ -52,7 +52,7 @@ Le script est rejouable sans risque : il ne remplace jamais une clé privée exi
 Toujours sur le serveur :
 
 ```sh
-cd /opt/fidju/infra && sudo -u deploy docker compose -f compose.yaml logs keycloak | grep '\[fidju-keycloak\] ticket passager' | tail -n 1
+sudo -u deploy bash -c 'cd /opt/fidju/infra/recette && docker compose logs --no-color keycloak' | grep '\[fidju-keycloak\] ticket passager' | tail -n 1
 ```
 
 La ligne doit dire « 1 clé(s) publique(s) réglée(s) ». Si elle dit « aucune clé publique posée », l'étape 1 n'a pas abouti.
@@ -62,6 +62,26 @@ Puis fermer la session : `exit`.
 ## 3. Phrase de confirmation
 
 Ajouter à l'issue #669 une phrase du type : « Clé du ticket passager posée sur la recette, Keycloak l'a acceptée (empreinte : XXXX). » avec l'empreinte affichée par le script, et rien d'autre.
+
+## En cas de soupçon sur la clé (ADR 0086)
+
+Si vous pensez que la clé privée a été vue, copiée ou collée quelque part, **fermer la porte tout de suite**, sans attendre l'agent `devops`. Sur le serveur (`ssh prenom@<ADRESSE>`), deux commandes, dans cet ordre :
+
+1. Vider le fichier de la clé publique, sur place (même fichier, pour que Keycloak le voie) :
+
+   ```sh
+   sudo -u deploy bash -c 'f=/opt/fidju/secrets/passenger_ticket_public_keys; chmod u+w "$f" && : > "$f" && chmod 0444 "$f"'
+   ```
+
+2. Redémarrer Keycloak, qui relit le fichier vide et n'accepte plus aucun ticket :
+
+   ```sh
+   sudo -u deploy bash -c 'cd /opt/fidju/infra/recette && docker compose restart keycloak'
+   ```
+
+Puis, **ne pas relancer `generer-cle-ticket.sh`** : il remettrait en service la clé soupçonnée (il ne remplace jamais une clé privée existante). Prévenir l'agent `devops` : la nouvelle paire de clés se prépare avec lui (rotation, ADR 0086).
+
+Après une minute, la ligne de l'étape 2 doit dire « aucune clé publique posée ». Attention : **les sessions déjà ouvertes ne sont pas révoquées** par ce geste. Un passager déjà connecté (jeton hors ligne) le reste jusqu'à l'expiration de sa session, au plus 30 jours d'inactivité ou 90 jours en tout ; ce geste empêche seulement d'en ouvrir de nouvelles avec un ticket forgé.
 
 ## Ce que ce geste ne couvre pas
 

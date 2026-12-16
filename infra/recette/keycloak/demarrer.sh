@@ -614,7 +614,9 @@ client_passager_json() { # $1 : id du flux dédié
   "authorizationServicesEnabled": false,
   "frontchannelLogout": false,
   "fullScopeAllowed": false,
-  "authenticationFlowBindingOverrides": {"direct_grant": "$1"},
+  "redirectUris": [],
+  "webOrigins": [],
+  "authenticationFlowBindingOverrides": {"browser": "", "direct_grant": "$1"},
   "attributes": {
     "client.offline.session.idle.timeout": "$passager_inactivite",
     "client.offline.session.max.lifespan": "$passager_maximum",
