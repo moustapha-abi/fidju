@@ -12,7 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 ///   précédent sont purgées avant toute nouvelle action (`onUserChanged(null)`) ;
 /// - session expirée : les actions en attente sont mises à l'écart, ni envoyées ni
 ///   montrées, jusqu'à la reconnexion de leur auteur ou les 72 heures. Le compte n'est pas
-///   donné par le socle : la file n'en garde qu'un seul non isolé à la fois, on le relit.
+///   donné par le socle : la file le relit elle-même (`onCurrentSessionExpired`).
 ///
 /// Aucune exception ne reprend d'identifiant ni de contenu d'action.
 class OutboxUserScopeListener implements UserScopeListener {
@@ -24,17 +24,7 @@ class OutboxUserScopeListener implements UserScopeListener {
   Future<void> onUserChanged() => _ref.read(outboxRepositoryProvider).onUserChanged(null);
 
   @override
-  Future<void> onSessionExpired() async {
-    final OutboxRepository repository = _ref.read(outboxRepositoryProvider);
-    final List<OutboxEntry> entries = await _ref.read(outboxStoreProvider).all();
-    final Set<String> users = <String>{
-      for (final OutboxEntry entry in entries)
-        if (!entry.isolated) entry.userId,
-    };
-    for (final String userId in users) {
-      await repository.onSessionExpired(userId);
-    }
-  }
+  Future<void> onSessionExpired() => _ref.read(outboxRepositoryProvider).onCurrentSessionExpired();
 }
 
 /// Attente avant le premier nouvel essai d'une libération qui a échoué ; elle double à
