@@ -9,7 +9,9 @@
 #     migration crée dans le schéma fidju une hypertable avec une colonne geography, le rôle
 #     d'exécution y lit et écrit mais ne peut ni créer ni supprimer de table.
 #   - Keycloak : royaume `fidju` publié, un jeton par compte de test avec le bon rôle, jetons des
-#     tablettes (client credentials, rôle TABLET), flux interdits refusés.
+#     tablettes (client credentials, rôle TABLET), flux interdits refusés ; client du passager : mot de
+#     passe sans ticket refusé, aucun ticket accepté tant qu'aucune clé publique n'est posée. L'essai
+#     complet de la connexion du passager est infra/scripts/essayer-connexion-passager.sh.
 #   - OSRM : itinéraire entre deux points de Ziguinchor.
 #
 # Outils requis sur le poste : docker (avec compose), curl, jq, base64.
@@ -188,10 +190,16 @@ for entry in "${users[@]}"; do
     ko "$username : pas de jeton"
     continue
   fi
-  if jwt_payload "$token" | jq -e --arg r "$role" '(.realm_access.roles | index($r)) and ((.aud | if type == "array" then . else [.] end) | index("fidju-backend")) and ((.realm_access.roles | index("offline_access")) | not)' >/dev/null; then
-    ok "$username : jeton avec le rôle $role et l'audience fidju-backend, sans offline_access"
+  # offline_access : donné aux seuls comptes passagers (ADR 0086), jamais au chauffeur ni au back-office (C20).
+  if [ "$role" = PASSENGER ]; then want_offline=true; else want_offline=false; fi
+  if jwt_payload "$token" | jq -e --arg r "$role" --argjson off "$want_offline" '(.realm_access.roles | index($r)) and ((.aud | if type == "array" then . else [.] end) | index("fidju-backend")) and (((.realm_access.roles | index("offline_access")) != null) == $off) and ((.resource_access // {}) | has("account") | not)' >/dev/null; then
+    if [ "$want_offline" = true ]; then
+      ok "$username : jeton avec le rôle $role, offline_access (compte passager) et l'audience fidju-backend, sans rôle de la console de compte"
+    else
+      ok "$username : jeton avec le rôle $role et l'audience fidju-backend, sans offline_access ni rôle de la console de compte"
+    fi
   else
-    ko "$username : rôle $role ou audience fidju-backend absent du jeton, ou rôle offline_access présent"
+    ko "$username : rôle $role ou audience fidju-backend absent du jeton, ou rôle offline_access mal placé, ou rôle de la console de compte présent"
   fi
 done
 
@@ -236,8 +244,45 @@ else
 fi
 
 # Le mot de passe ne doit pas être accepté directement par les clients des apps (ADR 0010 :
-# code SMS pour le passager, page de connexion Keycloak pour le chauffeur et le back-office).
-for client in fidju-passenger-app fidju-driver-app fidju-backoffice; do
+# page de connexion Keycloak pour le chauffeur et le back-office ; ADR 0077 : ticket du cœur pour le passager).
+# Le client du passager n'a plus le flux de mot de passe de Keycloak : son flux dédié ne lit que le ticket.
+response="$(http -d grant_type=password -d client_id=fidju-passenger-app -d username=passager-test \
+  --data-urlencode "password=${FIDJU_KC_TEST_USERS_PASSWORD}" "$token_url")"
+if printf '%s' "$response" | jq -e '.error == "invalid_grant" and .error_description == "fidju_ticket_refused" and (.access_token == null)' >/dev/null 2>&1; then
+  ok "fidju-passenger-app : mot de passe valide sans ticket refusé par le flux du ticket"
+else
+  ko "fidju-passenger-app : mot de passe sans ticket non refusé par le flux du ticket (réponse : $(printf '%s' "$response" | jq -c '{error, error_description, jeton: (.access_token != null)}' 2>/dev/null))"
+fi
+
+# Fermé par défaut : tant qu'aucune clé publique n'est posée (infra/.env.example, vide), aucun ticket n'est accepté,
+# même signé par une clé valide. Le ticket est fabriqué par la bibliothèque de l'essai de l'extension.
+if [ -z "${FIDJU_KC_PASSENGER_TICKET_PUBLIC_KEYS:-}" ] && command -v openssl >/dev/null && command -v perl >/dev/null; then
+  work="$(mktemp -d)"
+  chmod 0700 "$work"
+  passenger_id="$(http -d grant_type=password -d client_id=fidju-dev-cli -d username=passager-test \
+    --data-urlencode "password=${FIDJU_KC_TEST_USERS_PASSWORD}" "$token_url" | jq -r '.access_token // empty' | { read -r t; jwt_payload "$t" | jq -r '.sub // empty'; })"
+  (
+    WORK="$work" ISSUER="${FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER:-}" AUD="${FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE:-}"
+    # shellcheck source-path=SCRIPTDIR/../keycloak/extension-ticket/essai source=ticket-lib.sh
+    . "$infra_dir/keycloak/extension-ticket/essai/ticket-lib.sh"
+    nouvelle_cle_ec cle
+    fabriquer cle "$(kid_de cle)" "$passenger_id"
+  ) > "$work/ticket" 2>/dev/null || true
+  ticket_ok=0
+  # Un ticket vide recevrait le même refus : le contrôle ne vaut que pour un vrai ticket (trois segments) d'un vrai compte.
+  if [ -n "$passenger_id" ] && grep -Eq '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$' "$work/ticket"; then ticket_ok=1; fi
+  response="$(http -d grant_type=password -d client_id=fidju-passenger-app --data-urlencode "fidju_ticket@$work/ticket" "$token_url")"
+  rm -rf "$work"
+  if [ "$ticket_ok" != 1 ]; then
+    ko "fidju-passenger-app : ticket d'essai non fabriqué, contrôle « fermé par défaut » impossible"
+  elif printf '%s' "$response" | jq -e '.error == "invalid_grant" and .error_description == "fidju_ticket_refused" and (.access_token == null)' >/dev/null 2>&1; then
+    ok "fidju-passenger-app : aucune clé publique configurée, ticket signé d'une clé valide refusé (fermé par défaut)"
+  else
+    ko "fidju-passenger-app : un ticket est accepté ou mal refusé sans clé publique configurée (réponse : $(printf '%s' "$response" | jq -c '{error, error_description, jeton: (.access_token != null)}' 2>/dev/null))"
+  fi
+fi
+
+for client in fidju-driver-app fidju-backoffice; do
   error="$(http -d grant_type=password -d "client_id=${client}" -d username=fdj-0001 \
     --data-urlencode "password=${FIDJU_KC_TEST_USERS_PASSWORD}" "$token_url" | jq -r '.error // empty' 2>/dev/null)"
   if [ "$error" = "unauthorized_client" ]; then

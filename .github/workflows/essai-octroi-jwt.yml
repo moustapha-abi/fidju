@@ -10,6 +10,7 @@ on:
     paths:
       - 'infra/keycloak/essais/octroi-jwt/**'
       - 'infra/docker-compose.yml'
+      - 'infra/keycloak/extension-ticket/Dockerfile'
       - 'infra/recette/compose.yaml'
       - '.github/workflows/essai-octroi-jwt.yml'
   workflow_dispatch:
@@ -38,10 +39,10 @@ jobs:
           shellcheck -x infra/keycloak/essais/octroi-jwt/essayer-octroi-jwt.sh
           bash -n infra/keycloak/essais/octroi-jwt/essayer-octroi-jwt.sh
 
-      - name: Tirer l'image Keycloak du compose de développement
+      - name: Tirer l'image Keycloak de base du développement (Dockerfile de l'extension)
         timeout-minutes: 10
         run: |
-          image="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(quay\.io\/keycloak\/keycloak:[^[:space:]]*\).*/\1/p' infra/docker-compose.yml | head -n 1)"
+          image="$(sed -n 's/^FROM \(quay\.io\/keycloak\/keycloak:[0-9.]*\)@.*/\1/p' infra/keycloak/extension-ticket/Dockerfile | head -n 1)"
           echo "Image : $image"
           docker pull --quiet "$image"
 

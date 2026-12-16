@@ -5,7 +5,7 @@
   "sslRequired": "external",
   "registrationAllowed": false,
   "registrationEmailAsUsername": false,
-  "loginWithEmailAllowed": true,
+  "loginWithEmailAllowed": false,
   "duplicateEmailsAllowed": false,
   "resetPasswordAllowed": false,
   "editUsernameAllowed": false,
@@ -17,6 +17,11 @@
   "accessTokenLifespan": 300,
   "revokeRefreshToken": true,
   "refreshTokenMaxReuse": 0,
+  "offlineSessionIdleTimeout": 2592000,
+  "offlineSessionMaxLifespanEnabled": true,
+  "offlineSessionMaxLifespan": 7776000,
+  "eventsEnabled": true,
+  "eventsExpiration": 7776000,
   "internationalizationEnabled": true,
   "supportedLocales": ["fr"],
   "defaultLocale": "fr",
@@ -68,26 +73,58 @@
       },
       {
         "name": "default-roles-fidju",
-        "description": "Rôles attribués à tout compte. Sans offline_access : aucun jeton de renouvellement hors ligne (ADR 0010, tablette partagée).",
-        "composite": true,
-        "composites": {
-          "client": {
-            "account": ["view-profile", "manage-account"]
-          }
-        }
+        "description": "Rôles attribués à tout compte : aucun. Ni offline_access (C20 : aucun jeton hors ligne, ADR 0010 pour la tablette partagée), ni rôles de la console de compte (C21). offline_access est donné compte par compte aux seuls passagers (ADR 0086).",
+        "composite": false
       }
     ]
+  },
+  "authenticationFlows": [
+    {
+      "id": "f3a1c9d2-5b7e-4c60-9d1e-7a2b8c4e6f10",
+      "alias": "fidju-ticket-passager",
+      "description": "Flux de connexion directe de fidju-passenger-app (ADR 0077) : une seule exécution, l'authentificateur Ticket passager FIDJU, obligatoire. Aucun identifiant, mot de passe ni code n'est lu.",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "fidju-passenger-ticket",
+          "authenticatorConfig": "fidju-ticket-passager",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false
+        }
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "alias": "fidju-ticket-passager",
+      "config": {
+        "issuer": "${FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER:}",
+        "audience": "${FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE:}",
+        "client_id": "fidju-passenger-app",
+        "public_keys": "${FIDJU_KC_PASSENGER_TICKET_PUBLIC_KEYS:}"
+      }
+    }
+  ],
+  "defaultRole": {
+    "name": "default-roles-fidju",
+    "composite": false,
+    "clientRole": false
   },
   "scopeMappings": [
     { "client": "fidju-tablette-dev-1", "roles": ["DRIVER", "TABLET"] },
     { "client": "fidju-tablette-dev-2", "roles": ["DRIVER", "TABLET"] },
-    { "client": "fidju-tablette-dev-3", "roles": ["DRIVER", "TABLET"] }
+    { "client": "fidju-tablette-dev-3", "roles": ["DRIVER", "TABLET"] },
+    { "client": "fidju-passenger-app", "roles": ["PASSENGER", "offline_access"] }
   ],
   "clients": [
     {
       "clientId": "fidju-backend",
       "name": "Cœur FIDJU",
-      "description": "Client confidentiel du cœur Spring Boot : gestion des comptes (création, désactivation) et, plus tard, obtention des jetons des passagers après vérification du code SMS.",
+      "description": "Client confidentiel du cœur Spring Boot : gestion des comptes (création, désactivation). Il n'obtient pas les jetons des passagers : le cœur les obtient par le flux du ticket de fidju-passenger-app (ADR 0077).",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
@@ -104,18 +141,28 @@
     {
       "clientId": "fidju-passenger-app",
       "name": "App passager",
-      "description": "Client public de l'app passager. Les jetons sont obtenus par le cœur après vérification du code SMS (mécanisme à fixer par ADR) ; l'app ne fait que les renouveler et se déconnecter.",
+      "description": "Client public de l'app passager. Seul mode de connexion : le ticket signé par le cœur, par le flux dédié fidju-ticket-passager (ADR 0077 et 0086). Session hors ligne : 30 jours d'inactivité, 90 jours au plus.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
+      "directAccessGrantsEnabled": true,
       "serviceAccountsEnabled": false,
       "frontchannelLogout": false,
-      "fullScopeAllowed": true,
+      "fullScopeAllowed": false,
       "defaultClientScopes": ["acr", "basic", "email", "profile", "roles", "web-origins"],
-      "optionalClientScopes": [],
+      "optionalClientScopes": ["offline_access"],
+      "authenticationFlowBindingOverrides": {
+        "direct_grant": "f3a1c9d2-5b7e-4c60-9d1e-7a2b8c4e6f10"
+      },
+      "attributes": {
+        "client.offline.session.idle.timeout": "2592000",
+        "client.offline.session.max.lifespan": "7776000",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "standard.token.exchange.enabled": "false"
+      },
       "protocolMappers": [
         {
           "name": "audience-fidju-backend",
@@ -367,7 +414,7 @@
           "temporary": false
         }
       ],
-      "realmRoles": ["default-roles-fidju", "PASSENGER"]
+      "realmRoles": ["default-roles-fidju", "PASSENGER", "offline_access"]
     },
     {
       "username": "fdj-0001",

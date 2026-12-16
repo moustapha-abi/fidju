@@ -1,14 +1,22 @@
 name: Keycloak ticket passager
 
 # Extension Keycloak « ticket passager » (L1-ACC-01, issue #669, ADR 0077 et 0086) : tests de l'extension,
-# construction de l'image Keycloak 26.7.5 qui l'embarque, puis essai des garde-fous sur un royaume d'essai
-# à clés jetables (infra/keycloak/extension-ticket/essai/essayer-ticket.sh). Aucun secret du dépôt ni de
+# construction de l'image Keycloak 26.7.5 qui l'embarque, puis deux essais : les garde-fous de l'extension sur un
+# royaume d'essai à clés jetables (infra/keycloak/extension-ticket/essai/essayer-ticket.sh), et la connexion du
+# passager sur le VRAI royaume de développement (infra/keycloak/realm-fidju.json), avec l'image construite par
+# infra/docker-compose.yml (infra/scripts/essayer-connexion-passager.sh). Aucun secret du dépôt ni de
 # l'environnement GitHub n'est utilisé ; l'image n'est pas publiée.
 
 on:
   pull_request:
     paths:
       - 'infra/keycloak/extension-ticket/**'
+      - 'infra/keycloak/realm-fidju.json'
+      - 'infra/keycloak/demarrer-dev.sh'
+      - 'infra/scripts/essayer-connexion-passager.sh'
+      - 'infra/scripts/generer-cle-ticket.sh'
+      - 'infra/.env.example'
+      - 'backend/src/main/resources/application.yml'
       - 'infra/docker-compose.yml'
       - 'infra/recette/compose.yaml'
       - '.github/workflows/keycloak-ticket-passager.yml'
@@ -37,13 +45,17 @@ jobs:
 
       - name: Contrôler les scripts et la version de Keycloak
         run: |
-          shellcheck -x essai/essayer-ticket.sh
+          shellcheck -x essai/essayer-ticket.sh essai/ticket-lib.sh ../../scripts/essayer-connexion-passager.sh \
+            ../../scripts/generer-cle-ticket.sh ../demarrer-dev.sh ../../scripts/check-stack.sh
           bash -n essai/essayer-ticket.sh
           # Une seule version de Keycloak partout : pom, Dockerfile, compose de développement et de recette,
           # et le condensé du Dockerfile est celui de la recette.
           pom="$(sed -n 's|.*<keycloak.version>\(.*\)</keycloak.version>.*|\1|p' pom.xml)"
           docker_tag="$(sed -n 's|^FROM quay.io/keycloak/keycloak:\([0-9.]*\)@.*|\1|p' Dockerfile)"
-          dev_tag="$(sed -n 's|^[[:space:]]*image:[[:space:]]*quay.io/keycloak/keycloak:\([0-9.]*\).*|\1|p' ../../docker-compose.yml | head -n 1)"
+          # Développement : le service keycloak est construit depuis ce dossier ; son étiquette porte la version.
+          dev_tag="$(sed -n 's|^[[:space:]]*image:[[:space:]]*fidju-keycloak-ticket:\([0-9.]*\)[[:space:]]*$|\1|p' ../../docker-compose.yml | head -n 1)"
+          grep -q 'context: ./keycloak/extension-ticket' ../../docker-compose.yml \
+            || { echo "Le service keycloak du compose de développement doit être construit depuis keycloak/extension-ticket." >&2; exit 1; }
           recette_tag="$(sed -n 's|^[[:space:]]*image:[[:space:]]*quay.io/keycloak/keycloak:\([0-9.]*\)@.*|\1|p' ../../recette/compose.yaml | head -n 1)"
           docker_digest="$(sed -n 's|^FROM quay.io/keycloak/keycloak:[0-9.]*@\(sha256:[0-9a-f]*\).*|\1|p' Dockerfile)"
           recette_digest="$(sed -n 's|^[[:space:]]*image:[[:space:]]*quay.io/keycloak/keycloak:[0-9.]*@\(sha256:[0-9a-f]*\).*|\1|p' ../../recette/compose.yaml | head -n 1)"
@@ -76,10 +88,10 @@ jobs:
           retention-days: 14
 
   image-et-essai:
-    name: Image et essai des garde-fous
+    name: Image et essais
     needs: tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,13 +102,13 @@ jobs:
         timeout-minutes: 15
         run: docker build --tag fidju-keycloak-ticket:ci infra/keycloak/extension-ticket
 
-      - name: Jouer l'essai sur un royaume d'essai
+      - name: Jouer l'essai des garde-fous sur un royaume d'essai
         timeout-minutes: 12
         run: |
           infra/keycloak/extension-ticket/essai/essayer-ticket.sh --image fidju-keycloak-ticket:ci \
             --sortie "$RUNNER_TEMP/resultats.md" --journal "$RUNNER_TEMP/journal.log"
 
-      - name: Résultats de l'essai
+      - name: Résultats de l'essai des garde-fous
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -104,5 +116,33 @@ jobs:
           path: |
             ${{ runner.temp }}/resultats.md
             ${{ runner.temp }}/journal.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Même image que celle de la pile de développement : `docker compose build` rejoue le Dockerfile de
+      # l'extension (couches en cache, donc sans nouvelle compilation) et donne l'étiquette du compose.
+      - name: Construire l'image du compose de développement
+        timeout-minutes: 15
+        working-directory: infra
+        run: docker compose build keycloak
+
+      # Vrai royaume realm-fidju.json, même script de démarrage et mêmes réglages que le service du compose ;
+      # clés, mots de passe et secrets jetables (aucun secret du dépôt). Trois démarrages de Keycloak.
+      - name: Jouer l'essai de la connexion du passager sur le royaume de développement
+        timeout-minutes: 20
+        run: |
+          image="$(sed -n 's|^[[:space:]]*image:[[:space:]]*\(fidju-keycloak-ticket:[0-9.]*\)[[:space:]]*$|\1|p' infra/docker-compose.yml | head -n 1)"
+          echo "Image : $image"
+          infra/scripts/essayer-connexion-passager.sh --image "$image" \
+            --sortie "$RUNNER_TEMP/resultats-royaume-dev.md" --journal "$RUNNER_TEMP/journal-royaume-dev.log"
+
+      - name: Résultats de l'essai du royaume de développement
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: resultats-essai-royaume-dev-passager
+          path: |
+            ${{ runner.temp }}/resultats-royaume-dev.md
+            ${{ runner.temp }}/journal-royaume-dev.log
           if-no-files-found: ignore
           retention-days: 14

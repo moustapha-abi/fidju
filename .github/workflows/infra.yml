@@ -44,7 +44,7 @@ jobs:
       - name: Contrôler les fichiers
         run: |
           jq empty keycloak/realm-fidju.json
-          shellcheck -x scripts/*.sh osrm/*.sh postgres/initdb/*.sh
+          shellcheck -x scripts/*.sh osrm/*.sh postgres/initdb/*.sh keycloak/demarrer-dev.sh
           # Royaume de développement, connexion du chauffeur (issue #294, ADR 0055) : thème FIDJU,
           # politique CSP de même origine avec, dans form-action, le back-office de développement et le schéma privé, clients de tablette
           # sans connexion directe ni flux implicite, PKCE, retour limité au schéma privé.
@@ -131,13 +131,15 @@ jobs:
           path: ${{ runner.temp }}/osrm-data/extract
           key: osm-extract-senegal-${{ env.OSM_EXTRACT_WEEK }}
 
+      # Le service keycloak est construit (image de l'extension « ticket passager »), pas tiré.
       - name: Tirer les images
         timeout-minutes: 15
-        run: docker compose pull --quiet
+        run: docker compose pull --quiet --ignore-buildable
 
       - name: Démarrer la pile
-        # Bloque jusqu'à la fin du téléchargement et de la préparation OSRM.
-        timeout-minutes: 35
+        # Construit l'image Keycloak de l'extension (tests compris), puis bloque jusqu'à la fin du
+        # téléchargement et de la préparation OSRM.
+        timeout-minutes: 40
         run: docker compose up -d
 
       - name: Vérifier les services
