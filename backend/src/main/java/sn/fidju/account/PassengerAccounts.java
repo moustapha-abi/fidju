@@ -83,7 +83,8 @@ import sn.fidju.shared.PhoneNumber;
  * connexion suivante est refusée : à supprimer à la main. Le nom retenu pour ce numéro ({@code
  * passenger_keycloak_usernames}) donne alors le nom d'utilisateur du compte à chercher, sans autre trace du numéro dans
  * Keycloak ; cette ligne n'est pas touchée par le personnel (aucune cascade : elle reste, voir {@link
- * PassengerUsernames}). Le verrou ne couvre pas cette suite d'un échec. Ordre réel des verrous du module : annuaire, puis
+ * PassengerUsernames}), mais {@link PassengerUsernamePurge} la supprime 30 jours après sa création : passé ce délai, le
+ * compte Keycloak sans ligne locale n'est plus rattachable à un numéro. Le verrou ne couvre pas cette suite d'un échec. Ordre réel des verrous du module : annuaire, puis
  * ligne du compte du personnel, puis numéros (clé croissante), voir {@link StaffUserRepository#lockPhoneNumber} ; cette
  * méthode ne prend que le verrou de son numéro, donc ne peut fermer aucun cycle. L'annuaire n'est pas pris ici : ses
  * attentes tiendraient chacune une connexion pendant les appels à Keycloak. Contrepartie : une création du personnel,
@@ -145,7 +146,8 @@ class PassengerAccounts {
         }
 
         // Nom d'utilisateur retenu et validé avant tout appel qui crée le compte dans Keycloak : une reprise cherche le
-        // même compte.
+        // même compte. Le verrou du numéro, tenu jusqu'à la fin, empêche PassengerUsernamePurge de supprimer ce nom
+        // pendant la connexion.
         String username = usernames.reserve(phoneNumber);
         ExistingKeycloakUser remote = findOrCreateInKeycloak(username);
         requireResumable(remote);
