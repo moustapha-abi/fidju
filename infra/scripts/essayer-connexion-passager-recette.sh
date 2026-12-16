@@ -72,7 +72,7 @@ RAPPORT="$WORK/rapport.md"
 valeur_compose() { sed -n "s/^[[:space:]]*$1:[[:space:]]*//p" "$NOUVELLE_PILE/compose.yaml" | head -n 1; }
 ISSUER="$(valeur_compose FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER)"
 AUD="$(valeur_compose FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE)"
-[ -n "$ISSUER" ] && [ -n "$AUD" ] || { echo "Émetteur ou audience du ticket absents de infra/recette/compose.yaml." >&2; exit 2; }
+if [ -z "$ISSUER" ] || [ -z "$AUD" ]; then echo "Émetteur ou audience du ticket absents de infra/recette/compose.yaml." >&2; exit 2; fi
 # shellcheck source-path=SCRIPTDIR/../keycloak/extension-ticket/essai source=ticket-lib.sh
 . "$INFRA_DIR/keycloak/extension-ticket/essai/ticket-lib.sh"
 
