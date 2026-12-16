@@ -141,7 +141,10 @@ printf 'Royaume fidju : connexion du passager, phase %s (API d administration pa
 compose_yaml="$infra_dir/recette/compose.yaml"
 ISSUER="$(sed -n 's/^[[:space:]]*FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER:[[:space:]]*//p' "$compose_yaml" | head -n 1)"
 AUD="$(sed -n 's/^[[:space:]]*FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE:[[:space:]]*//p' "$compose_yaml" | head -n 1)"
-[ -n "$ISSUER" ] && [ -n "$AUD" ] && [ "$ISSUER" != "$AUD" ] || { echo "émetteur ou audience du ticket absents de recette/compose.yaml" >&2; exit 2; }
+if [ -z "$ISSUER" ] || [ -z "$AUD" ] || [ "$ISSUER" = "$AUD" ]; then
+  echo "émetteur ou audience du ticket absents de recette/compose.yaml" >&2
+  exit 2
+fi
 
 id="$(id_client "$client")"
 if [ -z "$id" ]; then ko "client $client absent"; exit 1; fi
