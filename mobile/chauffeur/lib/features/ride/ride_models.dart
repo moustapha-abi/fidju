@@ -136,6 +136,32 @@ enum RideOrigin {
 bool isHailedOrigin(RideOrigin? origin, {bool flag = false}) =>
     origin == null ? flag : origin == RideOrigin.hailed;
 
+/// Qui a annulé la course, quand c'est le passager ou un opérateur (L1-RID-04, proposition 60
+/// du design, choix 2). Tout autre rôle (chauffeur, gestionnaire de flotte, support,
+/// administrateur, système), un rôle inconnu de cette version ou une donnée absente ou
+/// illisible ne donnent aucune valeur : l'écran garde alors sa phrase générale.
+enum RideCancelAuthor {
+  /// `cancellation.cancelledBy.role` vaut `PASSENGER`.
+  passenger,
+
+  /// `cancellation.cancelledBy.role` vaut `OPERATOR`.
+  operator;
+
+  /// Lit le seul rôle de l'auteur dans `Ride.cancellation`. Le motif (`reason`), l'heure, le
+  /// statut de départ et l'identifiant de l'auteur ne sont jamais lus : aucune donnée
+  /// personnelle n'est gardée (conformité, ADR 0084).
+  static RideCancelAuthor? fromCancellation(Object? cancellation) {
+    if (cancellation is! Map<String, Object?>) return null;
+    final Object? actor = cancellation['cancelledBy'];
+    if (actor is! Map<String, Object?>) return null;
+    return switch (actor['role']) {
+      'PASSENGER' => RideCancelAuthor.passenger,
+      'OPERATOR' => RideCancelAuthor.operator,
+      _ => null,
+    };
+  }
+}
+
 /// Course vue par le chauffeur (`Ride` du contrat, vue `DRIVER`). Ne garde que ce
 /// que les écrans « Vers le passager », « Sur place », « En course » et « Course
 /// terminée » montrent : le contrat n'y sert pas l'identifiant du compte passager
@@ -154,6 +180,7 @@ class DriverRide {
     this.mobilePaymentDeadlineAt,
     this.revision,
     this.origin,
+    this.cancelledBy,
   });
 
   final String id;
@@ -198,15 +225,27 @@ class DriverRide {
   /// version.
   final RideOrigin? origin;
 
+  /// Auteur de l'annulation quand c'est le passager ou un opérateur ; `null` sinon (autre
+  /// rôle, rôle inconnu, course non annulée, donnée absente ou illisible).
+  final RideCancelAuthor? cancelledBy;
+
   /// Le chauffeur peut signaler le passager de cette course (L1-SAF-02) : seulement si son
   /// origine est connue et n'est pas `HELEE`. Origine absente ou inconnue : non.
   bool get passengerReportable => origin == RideOrigin.app || origin == RideOrigin.dispatcher;
 
   /// Cette course, avec l'origine de [known] si elle n'en porte pas : un message direct peut
-  /// arriver sans `origin`, la course déjà connue (même `id`) la garde alors.
+  /// arriver sans `origin`, la course déjà connue (même `id`) la garde alors. Même règle pour
+  /// l'auteur de l'annulation, entre deux états `ANNULEE` de la même course.
   DriverRide keepingOriginOf(DriverRide? known) {
-    final RideOrigin? kept = known?.origin;
-    if (origin != null || kept == null || known!.id != id) return this;
+    if (known == null || known.id != id) return this;
+    final RideOrigin? keptOrigin = origin == null ? known.origin : null;
+    final RideCancelAuthor? keptAuthor =
+        cancelledBy == null &&
+            status == RideStatus.cancelled &&
+            known.status == RideStatus.cancelled
+        ? known.cancelledBy
+        : null;
+    if (keptOrigin == null && keptAuthor == null) return this;
     return DriverRide(
       id: id,
       status: status,
@@ -219,7 +258,8 @@ class DriverRide {
       paymentStatus: paymentStatus,
       mobilePaymentDeadlineAt: mobilePaymentDeadlineAt,
       revision: revision,
-      origin: kept,
+      origin: origin ?? keptOrigin,
+      cancelledBy: cancelledBy ?? keptAuthor,
     );
   }
 
@@ -238,6 +278,7 @@ class DriverRide {
     mobilePaymentDeadlineAt: mobilePaymentDeadlineAt,
     revision: revision,
     origin: origin,
+    cancelledBy: cancelledBy,
   );
 
   /// Lit une `Ride` ; `null` si la valeur n'en est pas une (identifiant ou statut
@@ -260,6 +301,7 @@ class DriverRide {
       mobilePaymentDeadlineAt: _instant(json['mobilePaymentDeadlineAt']),
       revision: json['revision'] is int ? json['revision'] as int : null,
       origin: RideOrigin.fromWire(json['origin']),
+      cancelledBy: RideCancelAuthor.fromCancellation(json['cancellation']),
     );
   }
 

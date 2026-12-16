@@ -39,9 +39,12 @@ import sn.fidju.shared.PhoneNumber;
  * rien n'a été créé, la reprise est sans effet. Contrairement à une ligne du journal d'audit, un échec ici n'est pas
  * avalé : sans nom retenu, aucun compte ne doit être créé.
  *
- * <p><b>Conservation.</b> Une réservation laissée par un échec garde le numéro tant que le compte n'est pas écrit : aucune
- * durée n'est fixée et aucune purge n'existe (voir V55). La supprimer plus tôt ferait créer un doublon si le compte existe
- * dans Keycloak.
+ * <p><b>Conservation.</b> Une réservation laissée par un échec garde le numéro tant que le compte n'est pas écrit, mais
+ * 30 jours au plus après sa création ({@code reserved_at}, qu'une reprise ne renouvelle pas) : {@link
+ * PassengerUsernamePurge} la supprime ensuite (décision du product owner titulaire du 16 décembre 2026, pull request
+ * #673). La supprimer ne fait pas perdre de compte, mais une connexion qui reprend après la purge tire un nouveau nom : si
+ * un compte Keycloak existait sous l'ancien nom, il n'est plus retrouvé et reste sans ligne locale, un second compte étant
+ * créé. La purge ne touche jamais un numéro dont une connexion est en cours (verrou du numéro).
  *
  * <p>Journaux : jamais le numéro. Le nom lui-même n'est pas journalisé non plus (il identifie le compte dans Keycloak).
  */

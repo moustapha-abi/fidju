@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../ride/ride_controller.dart';
 import '../ride/ride_gateway.dart';
 import '../ride/ride_models.dart';
+import '../ride/ride_state.dart' show RidePhase, RideState;
+import '../service/shift_gateway.dart' show shiftGatewayProvider;
+import '../service/shift_models.dart' show ServiceContext;
 import 'offer_gateway.dart';
 import 'offer_models.dart';
 import 'offer_state.dart';
@@ -101,6 +104,16 @@ class OfferController extends Notifier<OfferState> {
   /// initial (avec sa `revision`) : un échec de sa propre lecture n'efface pas ce qui est connu.
   DriverRide? _resumedRide;
 
+  /// Courses vues annulées par le passager ou l'opérateur sous « Course annulée » : la lecture
+  /// du service ne les rouvre jamais, même si sa réponse est périmée. Borné, en mémoire seulement.
+  final Set<String> _cancelledRideIds = <String>{};
+
+  /// La course en cours du service n'a pas encore été relue depuis l'annulation (ou la lecture
+  /// a échoué) : elle est relue au retour du réseau ([catchUp]).
+  bool _recoverPending = false;
+  bool _recovering = false;
+  bool _recoverAgain = false;
+
   /// Nombre de propositions reçues en direct : une lecture partie avant elle et rendue `204`
   /// après ne la retire pas.
   int _liveOffers = 0;
@@ -133,6 +146,10 @@ class OfferController extends Notifier<OfferState> {
     _replayHalted = false;
     _retryUntil = null;
     _dismissedOfferId = null;
+    _cancelledRideIds.clear();
+    _recoverPending = false;
+    _recovering = false;
+    _recoverAgain = false;
     _liveClosedIds.clear();
     _assignedRevisions.clear();
     _liveOffers = 0;
@@ -185,6 +202,15 @@ class OfferController extends Notifier<OfferState> {
   /// `Retry-After`. Sans effet sur une acceptation en suspens : un `204` ou une panne de
   /// lecture ne la concluent pas.
   Future<void> catchUp() async {
+    // Sous « Course annulée », la course en cours du service est relue à chaque rattrapage, même
+    // si une lecture précédente avait abouti : une attribution a pu être manquée pendant une
+    // nouvelle coupure (contrat, `docs/api/websocket.md`, section 5). Ailleurs, seule une lecture
+    // restée sans réponse est refaite.
+    if (_cancelledOnScreen) {
+      unawaited(recoverCurrentRide());
+    } else if (_recoverPending) {
+      unawaited(_recoverNow());
+    }
     if (_loadHalted) return;
     if (_reading) {
       // Une lecture est en cours (par exemple partie avant l'abonnement) : une seconde part
@@ -211,8 +237,13 @@ class OfferController extends Notifier<OfferState> {
     // proposition passe devant : le message est un simple repos de l'écran Disponible.
     if (!_readApplies && state.phase != OfferPhase.rideCancelled) return;
     // Un message en double ou tardif de la proposition de la course annulée ne la ressuscite
-    // pas (`_closeOffer` garde `_keyedOfferId`).
-    if (state.phase == OfferPhase.rideCancelled && offer.id == _keyedOfferId) return;
+    // pas (`_closeOffer` garde `_keyedOfferId`). Même règle sous « Course annulée » par le
+    // passager ou l'opérateur ([_cancelledOnScreen]), où la proposition de la course annulée est
+    // celle qui l'a ouverte ; [_present] écarte aussi les propositions déjà vues.
+    if ((state.phase == OfferPhase.rideCancelled || _cancelledOnScreen) &&
+        offer.id == _keyedOfferId) {
+      return;
+    }
     _liveOffers++;
     _present(CurrentOffer(offer: offer, serverTime: sentAt?.toUtc()));
   }
@@ -229,7 +260,11 @@ class OfferController extends Notifier<OfferState> {
     if (_assignedRevisions.length >= 16) _assignedRevisions.remove(_assignedRevisions.keys.first);
     _assignedRevisions[rideId] = revision;
     final bool open = switch (state.phase) {
-      OfferPhase.offered || OfferPhase.sending || OfferPhase.accepted => false,
+      OfferPhase.offered || OfferPhase.sending => false,
+      // Sous « Course annulée » par le passager ou l'opérateur, une autre course attribuée passe
+      // devant (L1-RID-04, proposition 60, choix 1 A) : aucune course perdue. La course déjà
+      // ouverte (même identifiant) n'est jamais rouverte.
+      OfferPhase.accepted => _cancelledOnScreen && state.rideId != rideId,
       _ => true,
     };
     if (!open) {
@@ -239,6 +274,7 @@ class OfferController extends Notifier<OfferState> {
     // Une lecture partie avant ce message ne le défait pas.
     _liveOffers++;
     _closeOffer();
+    _resumedRide = null;
     state = OfferState(phase: OfferPhase.accepted, rideId: rideId);
   }
 
@@ -454,10 +490,18 @@ class OfferController extends Notifier<OfferState> {
   /// Le message de fin de proposition a été vu (ou la course acceptée est finie) : la
   /// proposition est oubliée et le cœur est relu.
   Future<void> acknowledge() async {
+    // « Je suis disponible » sous « Course annulée » : la course annulée n'est plus jamais
+    // rouverte, et la course en cours du service est relue juste après le retour à Disponible.
+    final bool fromCancelled = _cancelledOnScreen;
+    if (fromCancelled) _rememberCancelled(state.rideId!);
     _dismissedOfferId = _keyedOfferId;
     _closeOffer();
     _resumedRide = null;
     state = const OfferState();
+    if (fromCancelled) {
+      _recoverPending = true;
+      unawaited(_recoverNow());
+    }
     // Un `Retry-After` de lecture encore en cours : pas de lecture avant son terme.
     if (_loadWaiting) return;
     await _load();
@@ -475,12 +519,107 @@ class OfferController extends Notifier<OfferState> {
     state = OfferState(phase: OfferPhase.rideCancelled, rideId: rideId);
   }
 
+  void _rememberCancelled(String rideId) {
+    if (_cancelledRideIds.length >= 16) _cancelledRideIds.remove(_cancelledRideIds.first);
+    _cancelledRideIds.add(rideId);
+  }
+
+  /// « Course annulée » apparaît : la course en cours du service est relue (`shifts/current`,
+  /// `Shift.currentRideId`). Le cœur n'assure pas l'ordre des messages et le rattrapage des
+  /// propositions ne rend jamais une course déjà `ACCEPTEE` : une course attribuée avant cette
+  /// annulation, ou dont le message a été manqué pendant une coupure, n'est retrouvée que par
+  /// cette lecture (contrat, `docs/api/websocket.md`, sections 2 et 5). Sans effet hors de cet
+  /// écran.
+  Future<void> recoverCurrentRide() async {
+    if (!ref.mounted || !_cancelledOnScreen) return;
+    _rememberCancelled(state.rideId!);
+    _recoverPending = true;
+    await _recoverNow();
+  }
+
+  /// Une seule relecture à la fois ; une demande arrivée pendant l'une d'elles la fait repartir.
+  Future<void> _recoverNow() async {
+    if (!ref.mounted) return;
+    if (_recovering) {
+      _recoverAgain = true;
+      return;
+    }
+    final int generation = _generation;
+    _recovering = true;
+    try {
+      do {
+        _recoverAgain = false;
+        await _recoverOnce(generation);
+      } while (_recoverAgain && _current(generation));
+    } finally {
+      if (_current(generation)) _recovering = false;
+    }
+  }
+
+  /// La course peut-elle s'ouvrir maintenant ? Sous « Course annulée » (une autre course), ou sur
+  /// Disponible sans proposition affichée. Jamais une course annulée vue, ni la course déjà ouverte.
+  bool _canOpenRecovered(String rideId) {
+    if (_cancelledRideIds.contains(rideId) || state.rideId == rideId) return false;
+    return switch (state.phase) {
+      OfferPhase.accepted => _cancelledOnScreen,
+      OfferPhase.none || OfferPhase.loadFailed || OfferPhase.loading => true,
+      _ => false,
+    };
+  }
+
+  Future<void> _recoverOnce(int generation) async {
+    try {
+      final ServiceContext context = await ref.read(shiftGatewayProvider).loadContext();
+      if (!_current(generation)) return;
+      final String? rideId = context.openShift?.currentRideId;
+      if (rideId == null || !_canOpenRecovered(rideId)) {
+        _recoverPending = false;
+        return;
+      }
+      final DriverRide ride = await ref.read(rideGatewayProvider).loadRide(rideId);
+      if (!_current(generation)) return;
+      // Réponse périmée ou autre course : rien n'est rouvert.
+      if (ride.id != rideId || !_resumable(ride.status) || !_canOpenRecovered(rideId)) {
+        _recoverPending = false;
+        return;
+      }
+      _recoverPending = false;
+      final int? revision = ride.revision;
+      if (revision != null) _assignedRevisions[rideId] = revision;
+      _liveOffers++;
+      _closeOffer();
+      _resumedRide = ride;
+      state = OfferState(phase: OfferPhase.accepted, rideId: rideId);
+    } on Object {
+      // Sans réseau ou refus : rien n'est affirmé, la lecture est refaite au retour du réseau.
+      if (_current(generation)) _recoverPending = true;
+    }
+  }
+
   /// La lecture ne remplace l'état que s'il n'y a ni envoi, ni course acceptée, ni message de
   /// fin à l'écran (une lecture tardive ne défait pas une réponse).
   bool get _readApplies => switch (state.phase) {
     OfferPhase.loading || OfferPhase.loadFailed || OfferPhase.none || OfferPhase.offered => true,
+    // Sous « Course annulée » par le passager ou l'opérateur, seule une proposition en attente
+    // et nouvelle remplace l'écran ([_present]) ; tout le reste le laisse en place.
+    OfferPhase.accepted => _cancelledOnScreen,
     _ => false,
   };
+
+  /// Vrai quand l'écran de la course ouverte ([OfferPhase.accepted]) montre « Course annulée »
+  /// parce que le cœur a rendu cette course `ANNULEE` (par le passager ou l'opérateur ; par le
+  /// chauffeur, l'écran n'est pas affiché : [rideCancelled] ramène à Disponible). L'état du
+  /// parcours de la course est la seule source : rien n'est copié ici.
+  bool get _cancelledOnScreen {
+    final String? rideId = state.rideId;
+    if (state.phase != OfferPhase.accepted || rideId == null) return false;
+    // Parcours jamais ouvert : aucun écran de course, donc rien d'annulé à l'écran.
+    if (!ref.exists(rideControllerProvider)) return false;
+    final RideState ride = ref.read(rideControllerProvider);
+    return ride.rideId == rideId &&
+        ride.phase == RidePhase.closed &&
+        ride.ride?.status == RideStatus.cancelled;
+  }
 
   /// Le cœur a demandé d'attendre (`Retry-After`) avant une nouvelle lecture.
   bool get _loadWaiting {
@@ -515,9 +654,11 @@ class OfferController extends Notifier<OfferState> {
       // Proposition déjà annoncée close en direct : une réponse plus ancienne qui la rend
       // encore en attente ne la rouvre pas.
       if (current == null) {
-        _noOffer();
+        // Sous « Course annulée », « aucune proposition » ne retire pas l'écran.
+        if (!_cancelledOnScreen) _noOffer();
         return;
       }
+      if (_cancelledOnScreen && _liveClosedIds.contains(current.offer.id)) return;
       if (_liveClosedIds.contains(current.offer.id)) {
         // Close déjà annoncée : ne touche qu'à l'état de repos ou à cette même proposition.
         final String? shown = state.offer?.id;
@@ -579,6 +720,15 @@ class OfferController extends Notifier<OfferState> {
 
   void _present(CurrentOffer current) {
     final DispatchOffer offer = current.offer;
+    // Sous « Course annulée » : seule une proposition en attente, nouvelle et encore ouverte passe
+    // devant l'écran ; une proposition déjà vue, finie ou expirée le laisse tel quel.
+    final bool overCancelled = _cancelledOnScreen;
+    if (overCancelled &&
+        (offer.id == _keyedOfferId ||
+            offer.id == _dismissedOfferId ||
+            offer.status != OfferStatus.pending)) {
+      return;
+    }
     // Acceptation en suspens : seule la même proposition, encore en attente, est relue ; le
     // reste attend le rejeu (réserve R4).
     if (_acceptKey != null && (offer.id != _keyedOfferId || offer.status != OfferStatus.pending)) {
@@ -606,6 +756,11 @@ class OfferController extends Notifier<OfferState> {
     final DateTime? serverTime = current.serverTime;
     _clockOffset = serverTime == null ? Duration.zero : serverTime.difference(_now());
     final Duration remaining = _remaining(offer);
+    if (overCancelled) {
+      if (remaining == Duration.zero) return;
+      // La proposition passe devant « Course annulée » : la course annulée n'a plus d'écran.
+      _resumedRide = null;
+    }
     // Une acceptation en suspens n'expire pas en local : seul son rejeu tranche.
     if (remaining == Duration.zero && _acceptKey == null) {
       _stopTimer();
