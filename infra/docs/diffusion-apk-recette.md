@@ -9,7 +9,7 @@ Après chaque fusion sur `main` qui touche `mobile/` ou le workflow `mobile.yml`
 | Artefact | Contenu |
 | --- | --- |
 | `fidju-passager-recette.apk` | App passager, `FIDJU_API_BASE_URL=https://recette.fidju.sn`, `FIDJU_KEYCLOAK_ISSUER=https://recette.fidju.sn/auth/realms/fidju` |
-| `fidju-chauffeur-recette.apk` | App chauffeur, mêmes adresses, plus, figés à la compilation (ADR 0087) : l'écran de mise en service (`FIDJU_RECETTE_MISE_EN_SERVICE=true`), l'origine de Keycloak `https://recette.fidju.sn` (`FIDJU_DRIVER_KEYCLOAK_ORIGIN`) et l'adresse de retour `sn.fidju.chauffeur:/retour` (`FIDJU_DRIVER_REDIRECT_URI`). Aucun identifiant de client : il se saisit sur le téléphone (`docs/backlog/actions/recette-enrolement-telephone-test.md`). L'APK passager ne reçoit aucun de ces réglages. |
+| `fidju-chauffeur-recette.apk` | App chauffeur, mêmes adresses |
 
 - Compilation de débogage : Android signe lui-même avec une clé de débogage générée sur l'agent de CI. Aucune clé du projet, aucun secret ; une APK de débogage ne se publie pas sur Google Play. Pour l'app chauffeur, cette clé est remplacée à la publication par la clé stable de recette quand elle est en service (section « Signature de l'APK chauffeur »).
 - Les fichiers sont déposés tels quels (sans zip), conservés 30 jours. Pour les télécharger, il faut un compte GitHub ayant accès au dépôt : c'est le manque que les canaux ci-dessous comblent.

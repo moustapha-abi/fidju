@@ -5,6 +5,7 @@ import 'package:chauffeur/features/auth/keystore_client_assertion_signer.dart';
 import 'package:chauffeur/features/commissioning/commissioning_widgets.dart';
 import 'package:chauffeur/features/commissioning/recette_build.dart';
 import 'package:chauffeur/features/commissioning/startup_root.dart';
+import 'package:chauffeur/features/service/widgets/service_scaffold.dart' show HintedScroll;
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
@@ -151,6 +152,27 @@ void main() {
       await enter(tester, 'fidju-tablette-tes');
       expect(find.text(fr.commissioningRefusedTitle), findsNothing);
     });
+
+    for (final double scale in <double>[1, 1.3, 2]) {
+      testWidgets('format refusé à ${(scale * 100).round()} % : le message est amené dans la zone visible', (tester) async {
+        usePhone(tester, scale: scale);
+        await pumpGate(tester);
+
+        await enter(tester, '00000000-0000-4000-8000-00000000de01');
+        await tapLabel(tester, fr.commissioningValidate);
+        await tester.pumpAndSettle();
+
+        final Finder scroll = find.descendant(
+          of: find.byType(HintedScroll),
+          matching: find.byType(SingleChildScrollView),
+        );
+        final Rect viewport = tester.getRect(scroll);
+        final Rect message = tester.getRect(find.text(fr.commissioningRefusedTitle));
+        expect(message.top, greaterThanOrEqualTo(viewport.top));
+        expect(message.bottom, lessThanOrEqualTo(viewport.bottom));
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('UUID collé seul ou avec majuscules : refusé, jamais converti', (tester) async {
       usePhone(tester);

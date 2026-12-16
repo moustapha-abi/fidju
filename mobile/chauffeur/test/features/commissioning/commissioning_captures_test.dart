@@ -8,6 +8,7 @@ import 'package:chauffeur/features/auth/driver_login_failure.dart';
 import 'package:chauffeur/features/commissioning/commissioning_store.dart';
 import 'package:chauffeur/features/commissioning/recette_build.dart';
 import 'package:chauffeur/features/commissioning/startup_root.dart';
+import 'package:chauffeur/features/service/widgets/service_scaffold.dart' show HintedScroll;
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
@@ -124,6 +125,24 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Fait défiler la feuille blanche jusqu'en bas : la dernière carte (« Clé publique ») est entière.
+  Future<void> scrollToEnd(WidgetTester tester) async {
+    final Finder scroll = find.descendant(of: find.byType(HintedScroll), matching: find.byType(SingleChildScrollView));
+    final ScrollableState state = tester.state<ScrollableState>(
+      find.descendant(of: scroll, matching: find.byType(Scrollable)).first,
+    );
+    state.position.jumpTo(state.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+  }
+
+  /// Clé créée, feuille défilée au bas.
+  Future<void> pumpKeyBottom(WidgetTester tester, double scale) async {
+    await pumpGate(tester, scale: scale);
+    await enter(tester, fakeClientId);
+    await validate(tester);
+    await scrollToEnd(tester);
+  }
+
   Future<void> pumpLogin(WidgetTester tester, {bool online = true, double scale = 1}) async {
     usePhone(tester, scale);
     await CommissioningStore(store).lock(clientId: fakeClientId, fingerprint: keys.current.fingerprint);
@@ -141,6 +160,34 @@ void main() {
         container: container,
         child: const RepaintBoundary(key: ValueKey('capture'), child: ChauffeurApp()),
       ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// Connexion de recette dont l'échange du code est refusé par le serveur.
+  Future<void> pumpRefusedLogin(WidgetTester tester, double scale) async {
+    usePhone(tester, scale);
+    await CommissioningStore(store).lock(clientId: fakeClientId, fingerprint: keys.current.fingerprint);
+    final AuthHarness harness = AuthHarness();
+    final ProviderContainer container = ProviderContainer(
+      overrides: <Override>[
+        ...harness.overrides,
+        ...commissioningOverrides(store, keys),
+        sessionClockProvider.overrideWithValue(() => DateTime.utc(2026, 11, 22, 10, 42)),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const RepaintBoundary(key: ValueKey('capture'), child: ChauffeurApp()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final Uri url = container.read(driverLoginControllerProvider).requireValue.authorizationUrl!;
+    harness.exchanger.failWith = const DriverLoginException(DriverLoginFailure.serverError);
+    harness.webView.params!.onReturn(
+      Uri.parse('sn.fidju.chauffeur:/retour-test?code=c&state=${url.queryParameters['state']}'),
     );
     await tester.pumpAndSettle();
   }
@@ -233,6 +280,56 @@ void main() {
     }, skip: !capture);
   });
 
+  group('bas de l’écran de la clé', () {
+    testWidgets('17 bas de la clé', (tester) async {
+      await pumpKeyBottom(tester, 1);
+      await shoot(tester, '17-cle-bas-de-zone');
+    }, skip: !capture);
+
+    testWidgets('18 bas de la clé à 130 %', (tester) async {
+      await pumpKeyBottom(tester, 1.3);
+      await shoot(tester, '18-cle-bas-de-zone-texte-130');
+    }, skip: !capture);
+
+    testWidgets('19 clé publique copiée', (tester) async {
+      await pumpKeyBottom(tester, 1);
+      await tester.tap(find.text(fr.commissioningCopy));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text(fr.commissioningCopied), findsOneWidget);
+      await shoot(tester, '19-cle-publique-copiee');
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+    }, skip: !capture);
+  });
+
+  group('captures à 130 % manquantes', () {
+    testWidgets('20 préparation de la clé à 130 %', (tester) async {
+      await pumpGate(tester, scale: 1.3);
+      keys.gate = Completer<void>();
+      await enter(tester, fakeClientId);
+      await tester.tap(find.text(fr.commissioningValidate));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await shoot(tester, '20-preparation-de-la-cle-texte-130');
+      keys.gate!.complete();
+      await tester.pumpAndSettle();
+    }, skip: !capture);
+
+    testWidgets('21 échec de création de la clé à 130 %', (tester) async {
+      await pumpGate(tester, scale: 1.3);
+      keys.failing = true;
+      await enter(tester, fakeClientId);
+      await validate(tester);
+      await shoot(tester, '21-echec-de-creation-de-la-cle-texte-130');
+    }, skip: !capture);
+
+    testWidgets('22 connexion refusée à 130 %', (tester) async {
+      await pumpRefusedLogin(tester, 1.3);
+      await shoot(tester, '22-connexion-refusee-texte-130');
+    }, skip: !capture);
+  });
+
   group('connexion de recette', () {
     testWidgets('07 connexion avec la porte', (tester) async {
       await pumpLogin(tester);
@@ -247,30 +344,7 @@ void main() {
     }, skip: !capture);
 
     testWidgets('09 connexion refusée', (tester) async {
-      usePhone(tester, 1);
-      await CommissioningStore(store).lock(clientId: fakeClientId, fingerprint: keys.current.fingerprint);
-      final AuthHarness harness = AuthHarness();
-      final ProviderContainer container = ProviderContainer(
-        overrides: <Override>[
-          ...harness.overrides,
-          ...commissioningOverrides(store, keys),
-          sessionClockProvider.overrideWithValue(() => DateTime.utc(2026, 11, 22, 10, 42)),
-        ],
-      );
-      addTearDown(container.dispose);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const RepaintBoundary(key: ValueKey('capture'), child: ChauffeurApp()),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final Uri url = container.read(driverLoginControllerProvider).requireValue.authorizationUrl!;
-      harness.exchanger.failWith = const DriverLoginException(DriverLoginFailure.serverError);
-      harness.webView.params!.onReturn(
-        Uri.parse('sn.fidju.chauffeur:/retour-test?code=c&state=${url.queryParameters['state']}'),
-      );
-      await tester.pumpAndSettle();
+      await pumpRefusedLogin(tester, 1);
       await shoot(tester, '09-connexion-refusee');
     }, skip: !capture);
 

@@ -24,6 +24,8 @@ class CommissioningEntryScreen extends StatefulWidget {
 
 class _CommissioningEntryScreenState extends State<CommissioningEntryScreen> {
   late final TextEditingController _text;
+  final GlobalKey _refusal = GlobalKey();
+  bool _wasRefused = false;
 
   CommissioningController get _controller => widget.controller;
 
@@ -56,6 +58,15 @@ class _CommissioningEntryScreenState extends State<CommissioningEntryScreen> {
     final CommissioningController controller = _controller;
     final bool empty = _text.text.trim().isEmpty;
     final bool refused = controller.state.formatRefused && !empty;
+    if (refused && !_wasRefused) {
+      // Un refus qu'on ne voit pas n'est pas annoncé : la feuille défile jusqu'au message, au-dessus du pied fixe.
+      WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+        final BuildContext? target = _refusal.currentContext;
+        if (!mounted || target == null) return;
+        unawaited(Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 150), alignment: 0.5));
+      });
+    }
+    _wasRefused = refused;
     return RecetteScaffold(
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -100,7 +111,10 @@ class _CommissioningEntryScreenState extends State<CommissioningEntryScreen> {
           ),
           if (refused) ...<Widget>[
             const SizedBox(height: FidjuSpacing.md),
-            RecetteWarning(title: l10n.commissioningRefusedTitle, text: l10n.commissioningRefusedText),
+            KeyedSubtree(
+              key: _refusal,
+              child: RecetteWarning(title: l10n.commissioningRefusedTitle, text: l10n.commissioningRefusedText),
+            ),
           ],
           const SizedBox(height: FidjuSpacing.md),
           const ExpectedFormat(),
