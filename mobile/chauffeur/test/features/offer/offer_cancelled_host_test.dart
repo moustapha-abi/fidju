@@ -499,6 +499,33 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('première lecture sans course, puis nouvelle coupure : attribution manquée retrouvée au retour du réseau', (tester) async {
+      final ProviderContainer container = await acceptedRide(tester);
+      final int before = shifts.loadCount;
+
+      await cancelled(tester, container);
+      // La lecture aboutit et ne rend aucune course : une seule lecture, l'écran reste.
+      expect(shifts.loadCount, before + 1);
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+
+      // Nouvelle coupure : l'opérateur attribue la course B, le message n'arrive jamais.
+      assignB();
+      await settle(tester);
+      expect(shifts.loadCount, before + 1, reason: 'aucune lecture sans événement');
+      expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+
+      network.changes.add(true);
+      await settle(tester);
+
+      expectBOpen(tester, container);
+      // Une lecture pour ce retour du réseau, et plus aucune une fois la course B ouverte.
+      expect(shifts.loadCount, before + 2);
+      network.changes.add(true);
+      await settle(tester);
+      expect(shifts.loadCount, before + 2);
+      await finish(tester);
+    });
+
     testWidgets('attribution survenue sous « Course annulée » : retrouvée au toucher de « Je suis disponible »', (tester) async {
       final ProviderContainer container = await acceptedRide(tester);
       await cancelled(tester, container);

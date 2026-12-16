@@ -202,8 +202,15 @@ class OfferController extends Notifier<OfferState> {
   /// `Retry-After`. Sans effet sur une acceptation en suspens : un `204` ou une panne de
   /// lecture ne la concluent pas.
   Future<void> catchUp() async {
-    // Course en cours du service non relue (coupure) : relue d'abord, au retour du réseau.
-    if (_recoverPending) unawaited(_recoverNow());
+    // Sous « Course annulée », la course en cours du service est relue à chaque rattrapage, même
+    // si une lecture précédente avait abouti : une attribution a pu être manquée pendant une
+    // nouvelle coupure (contrat, `docs/api/websocket.md`, section 5). Ailleurs, seule une lecture
+    // restée sans réponse est refaite.
+    if (_cancelledOnScreen) {
+      unawaited(recoverCurrentRide());
+    } else if (_recoverPending) {
+      unawaited(_recoverNow());
+    }
     if (_loadHalted) return;
     if (_reading) {
       // Une lecture est en cours (par exemple partie avant l'abonnement) : une seconde part
