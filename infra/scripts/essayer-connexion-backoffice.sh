@@ -193,16 +193,15 @@ if [ "$(jq -r '.passwordPolicy // empty' <<<"$royaume")" = 'length(12) and notUs
 else
   ko "politique de mot de passe inattendue ($(jq -r '.passwordPolicy // "aucune"' <<<"$royaume"))"
 fi
-# Profil utilisateur (C72) : modifiable par l'administrateur seul, adresse facultative, prénom et
-# nom exigés de l'administrateur seulement, attributs non déclarés refusés.
+# Profil utilisateur (C72) : modifiable par l'administrateur seul, adresse, prénom et nom facultatifs
+# (issue #669 partie 2b : un passager n'a ni prénom ni nom), attributs non déclarés refusés.
 if api GET fidju/users/profile | jq -e '
     (.unmanagedAttributePolicy // "") == ""
     and ([.attributes[].name] | sort) == ["email", "firstName", "lastName", "username"]
     and all(.attributes[]; .permissions.edit == ["admin"])
-    and ([.attributes[] | select(.name == "email") | .required] == [null])
-    and all(.attributes[] | select(.name == "firstName" or .name == "lastName"); .required == {roles: ["admin"]})' \
+    and ([.attributes[] | select(.name == "email" or .name == "firstName" or .name == "lastName") | .required] == [null, null, null])' \
   >/dev/null 2>&1; then
-  ok "profil utilisateur : modifiable par l'administrateur seul, adresse facultative, attributs non déclarés refusés"
+  ok "profil utilisateur : modifiable par l'administrateur seul, adresse, prénom et nom facultatifs, attributs non déclarés refusés"
 else
   ko "profil utilisateur : réglage inattendu"
 fi

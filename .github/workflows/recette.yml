@@ -6,6 +6,8 @@ name: Recette
 #    registre GitHub (GHCR), désignées ensuite par leur empreinte. Image du fond de carte
 #    (fidju-carte, L1-TRK-03) : extraite et construite une seule fois par version de ses sources
 #    (infra/recette/images/image-carte.sh), puis reprise ; le serveur ne télécharge aucune carte.
+#    Image de Keycloak (fidju-keycloak, L1-ACC-01) : Keycloak 26.7.5 épinglé par empreinte avec l'extension
+#    « ticket passager » (infra/keycloak/extension-ticket/Dockerfile), construite et publiée comme les autres.
 # 2. Déploie par SSH sur le serveur de recette, compte `deploy` (sans sudo, membre du groupe
 #    docker). La clé n'ouvre que la commande imposée /usr/local/sbin/fidju-deploiement
 #    (infra/scripts/fidju-deploiement.sh), qui accepte deux opérations : « recevoir » (archive
@@ -45,6 +47,8 @@ on:
       - 'backend/src/**'
       # Image du back-office : backoffice/ entier, copié pour `npm run build`.
       - 'backoffice/**'
+      # Image de Keycloak : l'extension « ticket passager » (L1-ACC-01) et son Dockerfile ; l'essai et la documentation n'y sont pas.
+      - 'infra/keycloak/extension-ticket/**'
       # Pile envoyée au serveur (archive « recevoir ») : compose.yaml, deployer.sh,
       # nettoyer-images.sh, configurations ; Dockerfiles des images ; verifier.sh, lancé ici.
       - 'infra/recette/**'
@@ -54,6 +58,8 @@ on:
       # Documentation seule : sans effet sur les images ni sur la pile.
       - '!backoffice/README.md'
       - '!infra/recette/README.md'
+      - '!infra/keycloak/extension-ticket/README.md'
+      - '!infra/keycloak/extension-ticket/essai/**'
       # Tests seuls : sans effet sur les images. L'image du cœur ne garde que le jar, qui ne
       # contient que src/main (les tests sont compilés, pas lancés, et restent hors du jar).
       # Le back-office se construit avec tsconfig.app.json, qui exclut src/**/*.spec.ts ;
@@ -98,6 +104,7 @@ jobs:
       coeur: ${{ steps.publier.outputs.coeur }}
       backoffice: ${{ steps.publier.outputs.backoffice }}
       carte: ${{ steps.publier.outputs.carte }}
+      keycloak: ${{ steps.publier.outputs.keycloak }}
     steps:
       - name: Récupérer le code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -127,6 +134,20 @@ jobs:
             echo "${app}=${image}@${empreinte}" >> "$GITHUB_OUTPUT"
             echo "- \`${image}@${empreinte}\`" >> "$GITHUB_STEP_SUMMARY"
           done
+          # Keycloak avec l'extension « ticket passager » (L1-ACC-01, ADR 0077 et 0086) : image construite depuis
+          # infra/keycloak/extension-ticket (Keycloak épinglé par empreinte, tests de l'extension joués à la
+          # construction : pas d'image si un test échoue), publiée et désignée par empreinte comme les autres.
+          image="ghcr.io/${proprietaire}/fidju-keycloak"
+          docker build \
+            --label "org.opencontainers.image.source=${source}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --tag "${image}:sha-${GITHUB_SHA}" \
+            infra/keycloak/extension-ticket
+          docker push --quiet "${image}:sha-${GITHUB_SHA}"
+          empreinte="$(docker buildx imagetools inspect "${image}:sha-${GITHUB_SHA}" --format '{{json .Manifest}}' | jq -r '.digest')"
+          [[ "$empreinte" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Empreinte illisible pour ${image}." >&2; exit 1; }
+          echo "keycloak=${image}@${empreinte}" >> "$GITHUB_OUTPUT"
+          echo "- \`${image}@${empreinte}\`" >> "$GITHUB_STEP_SUMMARY"
           # Fond de carte (L1-TRK-03) : extrait et construit une seule fois par version de ses
           # sources (étiquette source-<empreinte>), repris ensuite tel quel.
           carte="$(infra/recette/images/image-carte.sh "ghcr.io/${proprietaire}/fidju-carte" fidju-carte:recette --publier | tail -n 1)"
@@ -185,6 +206,7 @@ jobs:
           FIDJU_CORE_IMAGE: ${{ needs.images.outputs.coeur }}
           FIDJU_BACKOFFICE_IMAGE: ${{ needs.images.outputs.backoffice }}
           FIDJU_CARTE_IMAGE: ${{ needs.images.outputs.carte }}
+          FIDJU_KEYCLOAK_IMAGE: ${{ needs.images.outputs.keycloak }}
         run: |
           set -euo pipefail
           paquet="${RUNNER_TEMP}/paquet"
@@ -197,6 +219,7 @@ jobs:
             echo "FIDJU_CORE_IMAGE=${FIDJU_CORE_IMAGE}"
             echo "FIDJU_BACKOFFICE_IMAGE=${FIDJU_BACKOFFICE_IMAGE}"
             echo "FIDJU_CARTE_IMAGE=${FIDJU_CARTE_IMAGE}"
+            echo "FIDJU_KEYCLOAK_IMAGE=${FIDJU_KEYCLOAK_IMAGE}"
             echo "FIDJU_SECRETS_DIR=/opt/fidju/secrets"
             echo "FIDJU_BACKUP_RETENTION_DAYS=28"
             echo "FIDJU_APK_DIR=/opt/fidju/apk"

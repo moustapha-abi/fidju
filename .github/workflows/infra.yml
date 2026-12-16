@@ -337,6 +337,7 @@ jobs:
       FIDJU_CORE_IMAGE: fidju-coeur:ci
       FIDJU_BACKOFFICE_IMAGE: fidju-backoffice:ci
       FIDJU_CARTE_IMAGE: fidju-carte:ci
+      FIDJU_KEYCLOAK_IMAGE: fidju-keycloak:ci
       FIDJU_OSRM_EXTRACT_URL: https://download.geofabrik.de/africa/senegal-and-gambia-latest.osm.pbf
       COMPOSE_FILE: infra/recette/compose.yaml
 
@@ -349,7 +350,7 @@ jobs:
       - name: Contrôler les fichiers
         run: |
           shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh \
-            infra/recette/images/*.sh infra/recette/apk/*.sh infra/recette/sauvegarde/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh \
+            infra/recette/images/*.sh infra/recette/apk/*.sh infra/recette/sauvegarde/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/essayer-connexion-passager-recette.sh infra/scripts/attendre-reglages-keycloak.sh \
             infra/scripts/essayer-connexion-chauffeur.sh infra/scripts/enroler-tablette.sh \
             infra/scripts/controler-clients-tablette.sh infra/scripts/tester-controler-clients-tablette.sh \
             infra/scripts/tester-enroler-tablette.sh
@@ -430,12 +431,17 @@ jobs:
           image_caddy="$(docker compose config --images | grep '^caddy:')"
           docker run --rm "$image_caddy" caddy hash-password --algorithm bcrypt --bcrypt-cost 10 --plaintext "$mot_de_passe_apk" | tr -d '\n' > "$secrets_dir/apk_basic_auth_hash"
           chmod 0444 "$secrets_dir/apk_basic_auth_hash"
+          # Clés publiques du ticket du passager : fichier VIDE, comme celui que crée deployer.sh quand il manque
+          # (connexion du passager fermée, aucun secret nouveau).
+          install -m 0444 /dev/null "$secrets_dir/passager_ticket_cles_publiques"
           docker compose config --quiet
           # Variables obligatoires sans valeur par défaut (R14) : sans elles, configuration refusée.
-          if env -u FIDJU_CORE_IMAGE docker compose config --quiet 2>/dev/null; then
-            echo "FIDJU_CORE_IMAGE devrait être obligatoire." >&2
-            exit 1
-          fi
+          for v in FIDJU_CORE_IMAGE FIDJU_KEYCLOAK_IMAGE; do
+            if env -u "$v" docker compose config --quiet 2>/dev/null; then
+              echo "$v devrait être obligatoire." >&2
+              exit 1
+            fi
+          done
           # Seul le frontal publie sur toutes les adresses ; tout autre port reste sur 127.0.0.1.
           docker compose config --format json |
             jq -e '[.services | to_entries[] | .key as $s | (.value.ports // [])[]
@@ -566,6 +572,12 @@ jobs:
           docker build --file infra/recette/images/coeur.Dockerfile --tag "$FIDJU_CORE_IMAGE" .
           docker build --file infra/recette/images/backoffice.Dockerfile --tag "$FIDJU_BACKOFFICE_IMAGE" .
 
+      # Keycloak avec l'extension « ticket passager » : même Dockerfile que le workflow « Recette » (tests de
+      # l'extension joués à la construction).
+      - name: Construire l'image Keycloak (extension du ticket du passager)
+        timeout-minutes: 15
+        run: docker build --tag "$FIDJU_KEYCLOAK_IMAGE" infra/keycloak/extension-ticket
+
       # Fond de carte : image publiée par le workflow « Recette » reprise si les sources de la
       # carte n'ont pas changé ; sinon, extraction réelle (build Protomaps, glyphes) et
       # construction, sans publication. Connexion à GHCR en lecture seule, jeton éphémère.
@@ -598,7 +610,7 @@ jobs:
 
       - name: Tirer les images tierces
         timeout-minutes: 10
-        run: docker compose pull --quiet frontal postgres keycloak
+        run: docker compose pull --quiet frontal postgres
 
       - name: Démarrer la pile (sans OSRM)
         run: docker compose up -d frontal
@@ -684,6 +696,52 @@ jobs:
           infra/scripts/attendre-reglages-keycloak.sh "$debut" | tee "$RUNNER_TEMP/controles/reglages-3.log"
           infra/recette/verifier.sh https://localhost --insecure --journal-compose | tee "$RUNNER_TEMP/controles/verifier-2.log"
           essai verifier royaume-importe
+
+      # Connexion du passager par ticket (L1-ACC-01, issue #669 partie 2b). Trois temps sur la pile de recette :
+      # (1) royaume ramené à l'état d'AVANT cette version (client et flux du passager supprimés, offline_access de
+      # nouveau offert), redémarrage de Keycloak, qui doit tout remettre, sans clé : réglages lus, compte sans nom
+      # accepté, rien n'est accepté sans clé ; (2) un second redémarrage sans rien changer : mêmes réglages, sans
+      # écart ; (3) clé publique posée dans le secret comme sur le serveur, redémarrage, puis ticket accepté pour
+      # un passager, refusé pour tout autre rôle, rejeu et session hors ligne refusés aux autres clients, ni ticket
+      # ni jeton dans les journaux. Clé jetable, aucun secret du dépôt.
+      - name: Connexion du passager (royaume déjà importé, sans clé puis avec clé)
+        timeout-minutes: 20
+        shell: bash
+        env:
+          FIDJU_VERIFIER_DELAI: '420'
+        run: |
+          passager() {
+            infra/scripts/essayer-connexion-passager-recette.sh "$@" https://localhost http://localhost:8180/auth fidju-essai-ci \
+              --insecure --journal-compose < "$RUNNER_TEMP/essai-ci"
+          }
+          passager_avec_cle() {
+            infra/scripts/essayer-connexion-passager-recette.sh ouverte https://localhost http://localhost:8180/auth fidju-essai-ci \
+              --insecure --journal-compose --cle-privee "$RUNNER_TEMP/cle-ticket.pem" < "$RUNNER_TEMP/essai-ci"
+          }
+          redemarrer() { # redémarre Keycloak et attend la fin des réglages de ce démarrage
+            debut="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            docker compose restart keycloak
+            infra/scripts/attendre-reglages-keycloak.sh "$debut" | tee "$RUNNER_TEMP/controles/reglages-passager-$1.log"
+          }
+          # (1) état d'avant la version, puis redémarrage
+          infra/scripts/essayer-connexion-passager-recette.sh defaire https://localhost http://localhost:8180/auth fidju-essai-ci \
+            < "$RUNNER_TEMP/essai-ci" | tee "$RUNNER_TEMP/controles/passager-defaire.log"
+          redemarrer 1
+          passager fermee | tee "$RUNNER_TEMP/controles/passager-fermee-1.log"
+          # (2) redémarrage sans changement
+          redemarrer 2
+          passager fermee | tee "$RUNNER_TEMP/controles/passager-fermee-2.log"
+          # (3) clé publique posée dans le secret (même inode : le montage de Docker voit le nouveau contenu), redémarrage
+          umask 077
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$RUNNER_TEMP/cle-ticket.pem"
+          openssl pkey -in "$RUNNER_TEMP/cle-ticket.pem" -pubout -outform DER | openssl base64 -A > "$FIDJU_SECRETS_DIR/passager_ticket_cles_publiques"
+          redemarrer 3
+          passager_avec_cle | tee "$RUNNER_TEMP/controles/passager-ouverte.log"
+          # Sans la clé, de nouveau fermé (retour au fichier vide) : aucun ticket accepté après un redémarrage.
+          : > "$FIDJU_SECRETS_DIR/passager_ticket_cles_publiques"
+          redemarrer 4
+          passager fermee | tee "$RUNNER_TEMP/controles/passager-fermee-3.log"
+          rm -f "$RUNNER_TEMP/cle-ticket.pem"
 
       # Connexion du chauffeur par la page de Keycloak (issue #294, ADR 0055 et 0065) : enrôlement d'un
       # client de tablette par infra/scripts/enroler-tablette.sh, page de connexion et politique CSP,

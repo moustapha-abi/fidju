@@ -7,8 +7,10 @@
 #   printf '%s' "$JETON_GHCR" | ssh recette "deployer <compte-ghcr>"
 #
 # Étapes :
-#   1. contrôles : secrets présents, .env écrit par le workflow, images du cœur, du back-office et
-#      du fond de carte épinglées par empreinte, configuration docker compose valide ;
+#   1. contrôles : secrets présents, .env écrit par le workflow, images du cœur, du back-office, de
+#      Keycloak (avec l'extension « ticket passager ») et du fond de carte épinglées par empreinte,
+#      configuration docker compose valide ; fichier des clés publiques du ticket du passager créé
+#      VIDE s'il manque (aucun secret nouveau : vide, la connexion du passager reste fermée) ;
 #   2. téléchargement des images (connexion à GHCR avec le jeton éphémère du workflow, lu sur
 #      l'entrée standard, dans un dossier de configuration Docker temporaire supprimé aussitôt) ;
 #   3. bascule : la version en service devient /opt/fidju/infra.precedent, la nouvelle
@@ -67,7 +69,7 @@ secrets_dir="$(valeur_env FIDJU_SECRETS_DIR)"
 for s in "${secrets_requis[@]}"; do
   [ -s "$secrets_dir/$s" ] || die "secret manquant : $secrets_dir/$s. Lancer infra/scripts/preparer-deploiement.sh (compte d'administration)."
 done
-for v in FIDJU_CORE_IMAGE FIDJU_BACKOFFICE_IMAGE FIDJU_CARTE_IMAGE; do
+for v in FIDJU_CORE_IMAGE FIDJU_BACKOFFICE_IMAGE FIDJU_CARTE_IMAGE FIDJU_KEYCLOAK_IMAGE; do
   [[ "$(valeur_env "$v")" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] ||
     die "$v doit désigner une image GHCR par empreinte (…@sha256:…)."
 done
@@ -84,6 +86,16 @@ chmod 0755 "$apk_dir" "$apk_dir/versions"  # lisible par le frontal (sans CAP_DA
 if [ ! -s "$secrets_dir/apk_basic_auth_hash" ]; then
   install -m 0444 "$nouveau/recette/apk/acces-verrouille.hash" "$secrets_dir/apk_basic_auth_hash"
   log "   secret apk_basic_auth_hash créé, verrouillé (aucun mot de passe valable)"
+fi
+
+# Clés PUBLIQUES du ticket du passager (L1-ACC-01, issue #669 partie 2b) : fichier lu par Keycloak
+# (keycloak/demarrer.sh) et monté sous /run/secrets. Ce n'est pas un secret, mais il vit avec les autres
+# fichiers du serveur. Créé VIDE s'il manque : le déploiement réussit sans clé, Keycloak n'accepte alors aucun ticket
+# (fermé par défaut). Un humain y pose la clé publique du cœur, puis relance le déploiement ou redémarre Keycloak
+# (docs/backlog/actions/recette-cle-ticket-passager.md). Jamais écrasé ici : une clé déjà posée est gardée.
+if [ ! -e "$secrets_dir/passager_ticket_cles_publiques" ]; then
+  install -m 0444 /dev/null "$secrets_dir/passager_ticket_cles_publiques"
+  log "   fichier passager_ticket_cles_publiques créé, vide : connexion du passager fermée (aucune clé posée)"
 fi
 
 # Fichiers compose : avec l'extension de sauvegarde si la phrase de chiffrement est posée (ADR 0074).

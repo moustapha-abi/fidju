@@ -2,9 +2,10 @@
 # Construite par la CI depuis ce dossier :
 #   docker build --tag fidju-keycloak:ci infra/keycloak/extension-ticket
 # Les tests de l'extension tournent pendant la construction : pas d'image si un test échoue.
-# Versions : Keycloak 26.7.5 (même condensé que infra/recette/compose.yaml) ; JDK de construction : celui du
+# Versions : Keycloak 26.7.5 (la recette déploie l'image construite depuis ce fichier, donc le même condensé) ; JDK de construction : celui du
 # Dockerfile du cœur (infra/recette/images/coeur.Dockerfile). Maven vient du wrapper (mvnw), comme pour le cœur.
-# Pas publiée dans cette partie ; l'utilisation par le développement et la recette est la partie 2 de l'issue #669.
+# Utilisée par le développement (construite par docker compose) et par la recette (construite et publiée sur GHCR par
+# le workflow « Recette », désignée par empreinte : infra/recette/compose.yaml, FIDJU_KEYCLOAK_IMAGE) : issue #669, partie 2.
 
 FROM eclipse-temurin:21.0.12.1_1-jdk-noble@sha256:107215954359f1ab0be058a247d7c64ed6e69c71c1682d471d38ef751ec8e964 AS construction
 WORKDIR /src

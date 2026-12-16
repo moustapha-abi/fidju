@@ -37,7 +37,7 @@
 #    (L1-ACC-02, ADR 0020, #50, #51) :
 #    a. royaume : sessions de 30 minutes sans activité et de 10 heures au plus (C62, C69),
 #       politique de mot de passe (C73), profil utilisateur modifiable par l'administrateur seul,
-#       adresse électronique facultative, attributs non déclarés refusés (C72) ; rôle par défaut
+#       prénom, nom et adresse électronique facultatifs, attributs non déclarés refusés (C72) ; rôle par défaut
 #       `default-roles-fidju` vidé (offline_access, uma_authorization et rôles de la console de
 #       compte, ajoutés d'office par Keycloak à l'import ; C20, C21) ;
 #    b. rôle technique `fidju-double-facteur`, contenu dans les quatre rôles du back-office
@@ -68,6 +68,16 @@
 #       applique form-action à la redirection qui suit : sans le schéma privé, le retour vers l'app
 #       est refusé), `object-src 'none'`, `base-uri 'self'`, aucun cadre ni cadre parent. Le thème
 #       n'a aucun script ni style en ligne : il tient sous cette politique ;
+#    f. connexion du passager par ticket (L1-ACC-01, issue #669 partie 2b ; ADR 0077 et 0086), avec l'image
+#       de l'extension infra/keycloak/extension-ticket (même réglages qu'en développement, voir
+#       infra/keycloak/demarrer-dev.sh) : `offline_access` retiré du rôle par défaut et de tous les clients
+#       sauf `fidju-passenger-app` (le tout PREMIER réglage du royaume, pour fermer au plus tôt la fenêtre
+#       qui suit un import) ; session hors ligne de 30 jours d'inactivité et 90 jours au plus, journal des
+#       connexions gardé 90 jours ; flux dédié `fidju-ticket-passager` (le seul authentificateur du ticket) ;
+#       client public `fidju-passenger-app` (portée de rôles PASSENGER et offline_access, flux dédié, aucun
+#       autre mode de connexion). Les clés publiques du ticket se lisent dans le secret facultatif
+#       `passager_ticket_cles_publiques` : absent ou vide, le déploiement réussit et aucun ticket n'est
+#       accepté (fermé par défaut). Le plafond de 10 heures du back-office et le royaume master ne bougent pas ;
 #    Une ligne `[fidju-keycloak] réglages terminés` marque la fin ; `deployer.sh` l'attend.
 #
 # Variables d'essai hors conteneur (valeurs par défaut : celles de l'image) : KC_HOME,
@@ -102,12 +112,38 @@ readonly theme_connexion=fidju
 # Politique de mot de passe du royaume fidju (C73).
 readonly politique_mot_de_passe='length(12) and notUsername and notEmail and passwordHistory(3)'
 
+# Connexion du passager (ADR 0077 et 0086). Durées en secondes : session hors ligne de 30 jours d'inactivité et
+# 90 jours au plus (décision 1 de l'ADR 0086), journal des connexions gardé 90 jours (décision 2).
+readonly client_passager=fidju-passenger-app
+readonly flux_passager=fidju-ticket-passager
+readonly authentificateur_passager=fidju-passenger-ticket
+readonly roles_passager=(PASSENGER offline_access)
+readonly portees_passager=" acr basic email profile roles web-origins "
+readonly hors_ligne_inactivite=2592000
+readonly hors_ligne_maximum=7776000
+readonly connexions_conservation=7776000
+readonly secret_cles_ticket=passager_ticket_cles_publiques
+# Émetteur (iss) et audience (aud) du ticket : valeurs identiques à celles du cœur (mêmes noms de variables). Vides,
+# aucun ticket n'est accepté. Elles entrent dans du JSON ci-dessous : caractères limités.
+emetteur_ticket="${FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER:-}"
+audience_ticket="${FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE:-}"
+
 # Nom de site seul (ex. recette.fidju.sn, localhost en CI) : il entre dans du JSON ci-dessous.
 if [[ ! "$domaine" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
   echo "FIDJU_DOMAIN invalide : $domaine (nom de site attendu, sans https://)." >&2
   exit 1
 fi
 readonly url_publique="https://$domaine"
+# Valeur invalide : jamais écrite dans le JSON, le flux reste fermé et le réglage du passager est signalé
+# (ligne ATTENTION) sans arrêter Keycloak.
+reglage_ticket_invalide=0
+for valeur in "$emetteur_ticket" "$audience_ticket"; do
+  if [[ ! "$valeur" =~ ^[A-Za-z0-9._:/-]{0,200}$ ]]; then
+    reglage_ticket_invalide=1
+    emetteur_ticket=""
+    audience_ticket=""
+  fi
+done
 
 lire_secret() {
   local fichier="$secrets_mount/$1"
@@ -214,9 +250,11 @@ fidju_royaume() {
 }
 
 # Profil utilisateur (C72, C21) : nom d'utilisateur, prénom, nom et adresse modifiables par
-# l'administrateur seul ; prénom et nom exigés à la création par l'administrateur (et donc jamais
-# demandés à l'utilisateur) ; adresse électronique facultative ; aucun attribut non déclaré
-# (unmanagedAttributePolicy absent : attributs non déclarés refusés). Remplacé en entier.
+# l'administrateur seul ; prénom, nom et adresse électronique FACULTATIFS (issue #669 partie 2b : un passager
+# n'a ni prénom ni nom, et avec un prénom et un nom exigés Keycloak refusait la création du compte et sa
+# connexion, « Account is not fully set up ». Keycloak ne sait pas exiger ces champs du seul personnel : le
+# personnel et les chauffeurs les ont aussi facultatifs, voir « choix à trancher » de la pull request) ; aucun
+# attribut non déclaré (unmanagedAttributePolicy absent : attributs non déclarés refusés). Remplacé en entier.
 fidju_profil() {
   kc update users/profile -r fidju -f - >/dev/null <<'JSON'
 {
@@ -234,13 +272,11 @@ fidju_profil() {
     {
       "name": "firstName", "displayName": "${firstName}", "multivalued": false,
       "validations": {"length": {"max": 255}, "person-name-prohibited-characters": {}},
-      "required": {"roles": ["admin"]},
       "permissions": {"view": ["admin", "user"], "edit": ["admin"]}
     },
     {
       "name": "lastName", "displayName": "${lastName}", "multivalued": false,
       "validations": {"length": {"max": 255}, "person-name-prohibited-characters": {}},
-      "required": {"roles": ["admin"]},
       "permissions": {"view": ["admin", "user"], "edit": ["admin"]}
     }
   ],
@@ -457,14 +493,220 @@ fidju_client() {
   done
 }
 
+# --- Connexion du passager par ticket (L1-ACC-01, issue #669 partie 2b ; ADR 0077 et 0086) ------------------
+
+# Retire `offline_access` des clients autres que fidju-passenger-app, de la liste des portées facultatives
+# offertes d'office aux nouveaux clients, et vérifie que le rôle par défaut est vide : ni chauffeur, ni
+# back-office, ni client créé plus tard ne peut obtenir de session hors ligne (ADR 0086, C20). Rejouable, sans
+# effet quand c'est fait. Premier réglage du royaume : à l'import d'un royaume, Keycloak ajoute d'office
+# offline_access et uma_authorization au rôle par défaut et offre offline_access à ses clients intégrés
+# (account, admin-cli, security-admin-console…) ; la fenêtre ne dure que jusqu'ici.
+# realm-management : client interne, réservé aux jetons (bearer-only), dont Keycloak refuse de modifier les portées.
+fidju_hors_ligne() {
+  local id_offline cid nom portees ret=0
+  id_offline="$(kc get client-scopes -r fidju --fields id,name --format csv --noquotes | sed -n 's/^\([^,]*\),offline_access$/\1/p')"
+  [ -n "$id_offline" ] || { journal "portée offline_access introuvable."; return 1; }
+  portees="$(kc get default-optional-client-scopes -r fidju --fields id --format csv --noquotes)" || return 1
+  if grep -qx "$id_offline" <<<"$portees"; then
+    kc delete "default-optional-client-scopes/$id_offline" -r fidju >/dev/null || return 1
+  fi
+  while IFS=, read -r cid nom; do
+    case "$nom" in '' | "$client_passager" | realm-management) continue ;; esac
+    # Une lecture en échec compte comme un échec : sans elle, rien ne prouve que la portée est retirée.
+    portees="$(kc get "clients/$cid/optional-client-scopes" -r fidju --fields id --format csv --noquotes)" || { ret=1; continue; }
+    if grep -qx "$id_offline" <<<"$portees"; then
+      kc delete "clients/$cid/optional-client-scopes/$id_offline" -r fidju >/dev/null || ret=1
+    fi
+  done < <(kc get clients -r fidju --fields id,clientId --format csv --noquotes)
+  [ "$(kc get roles/default-roles-fidju/composites -r fidju --fields name --format csv --noquotes | grep -c .)" = 0 ] || ret=1
+  return "$ret"
+}
+
+# Royaume : session hors ligne (ADR 0086, décision 1) et journal des connexions (décision 2). Le journal
+# d'administration (adminEvents) n'est pas touché : sa durée reste à décider. Le plafond de 10 heures du
+# back-office (ssoSession*, client.session.*) n'est pas touché non plus.
+fidju_passager_royaume() {
+  kc update realms/fidju -s "offlineSessionIdleTimeout=$hors_ligne_inactivite" \
+    -s offlineSessionMaxLifespanEnabled=true -s "offlineSessionMaxLifespan=$hors_ligne_maximum" \
+    -s eventsEnabled=true -s "eventsExpiration=$connexions_conservation" >/dev/null
+}
+
+# Clés publiques du ticket : secret facultatif, une ou plusieurs clés séparées par `##` (rotation). Imprime la valeur
+# sans espaces ni retours à la ligne. Fichier absent ou vide : rien (fermé). Contenu qui n'est pas du Base64 : code 1.
+cles_ticket() {
+  local fichier="$secrets_mount/$secret_cles_ticket" valeur
+  [ -s "$fichier" ] || return 0
+  valeur="$(tr -d ' \t\r\n' <"$fichier")"
+  [[ "$valeur" =~ ^[A-Za-z0-9+/=#]*$ ]] || return 1
+  printf '%s' "$valeur"
+}
+
+# Flux dédié : une seule exécution, l'authentificateur du ticket, obligatoire, et sa configuration. Tout autre
+# élément du flux est supprimé. Aucune clé n'est jamais écrite ici : elle vient du secret facultatif.
+fidju_flux_passager() {
+  local lignes id fournisseur priorite config id_exec="" id_config="" cles corps ok=0
+  if ! cles="$(cles_ticket)"; then
+    journal "ATTENTION : $secret_cles_ticket n'est pas une suite de clés en Base64 séparées par ## : aucune clé posée, connexion du passager fermée."
+    cles=""
+    ok=1
+  fi
+  if [ "$reglage_ticket_invalide" = 1 ]; then
+    journal "ATTENTION : émetteur ou audience du ticket invalide : connexion du passager fermée."
+    ok=1
+  fi
+  lignes="$(kc get authentication/flows -r fidju --fields alias --format csv --noquotes)" || return 1
+  if ! grep -qx "$flux_passager" <<<"$lignes"; then
+    kc create authentication/flows -r fidju -s "alias=$flux_passager" -s providerId=basic-flow -s topLevel=true \
+      -s builtIn=false \
+      -s "description=Flux de connexion directe de $client_passager (ADR 0077) : une seule exécution, le ticket signé par le cœur. Aucun identifiant, mot de passe ni code n'est lu. Réglé par infra/recette/keycloak/demarrer.sh." \
+      >/dev/null || return 1
+  fi
+  lignes="$(kc get "authentication/flows/$flux_passager/executions" -r fidju \
+    --fields id,providerId,priority,authenticationConfig --format csv --noquotes)" || return 1
+  while IFS=, read -r id fournisseur priorite config; do
+    [ -n "$id" ] || continue
+    if [ "$fournisseur" = "$authentificateur_passager" ] && [ -z "$id_exec" ]; then
+      id_exec="$id"
+      id_config="$config"
+    else
+      kc delete "authentication/executions/$id" -r fidju >/dev/null || return 1
+    fi
+  done <<<"$lignes"
+  if [ -z "$id_exec" ]; then
+    id_exec="$(kc create "authentication/flows/$flux_passager/executions/execution" -r fidju \
+      -s "provider=$authentificateur_passager" -i)" || return 1
+    [ -n "$id_exec" ] || return 1
+    id_config=""
+  fi
+  exigence "$flux_passager" "$id_exec" REQUIRED 10 || return 1
+  corps="{\"alias\":\"$flux_passager\",\"config\":{\"issuer\":\"$emetteur_ticket\",\"audience\":\"$audience_ticket\",\"client_id\":\"$client_passager\",\"public_keys\":\"$cles\"}}"
+  if [ -n "$id_config" ]; then
+    kc update "authentication/config/$id_config" -r fidju -b "${corps%\}},\"id\":\"$id_config\"}" >/dev/null || return 1
+  else
+    kc create "authentication/executions/$id_exec/config" -r fidju -b "$corps" >/dev/null || return 1
+  fi
+  if [ -n "$cles" ]; then
+    journal "connexion du passager : $(awk -F'##' '{print NF}' <<<"$cles") clé(s) publique(s) du ticket posée(s)."
+  else
+    journal "connexion du passager : aucune clé publique du ticket (secret $secret_cles_ticket absent ou vide) : fermée, aucun ticket accepté."
+  fi
+  return "$ok"
+}
+
+client_passager_json() { # identifiant du flux dédié
+  cat <<JSON
+{
+  "clientId": "$client_passager",
+  "name": "App passager",
+  "description": "App passager (ADR 0077 et 0086) : ticket du cœur par le flux $flux_passager, session hors ligne 30 et 90 jours. Réglé par demarrer.sh : la console n'y change rien durablement.",
+  "enabled": true,
+  "protocol": "openid-connect",
+  "publicClient": true,
+  "bearerOnly": false,
+  "consentRequired": false,
+  "standardFlowEnabled": false,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": true,
+  "serviceAccountsEnabled": false,
+  "authorizationServicesEnabled": false,
+  "frontchannelLogout": false,
+  "fullScopeAllowed": false,
+  "authenticationFlowBindingOverrides": {"browser": "", "direct_grant": "$1"},
+  "redirectUris": [],
+  "webOrigins": [],
+  "attributes": {
+    "client.offline.session.idle.timeout": "$hors_ligne_inactivite",
+    "client.offline.session.max.lifespan": "$hors_ligne_maximum",
+    "oauth2.device.authorization.grant.enabled": "false",
+    "oidc.ciba.grant.enabled": "false",
+    "standard.token.exchange.enabled": "false"
+  }
+}
+JSON
+}
+
+# Portées d'un client : exactement les portées par défaut $2 et facultatives $3 (listes entourées d'espaces).
+portees_exactes() { # identifiant du client, portées par défaut, portées facultatives
+  local genre voulues pid nom lignes
+  for genre in default optional; do
+    [ "$genre" = default ] && voulues="$2" || voulues="$3"
+    while IFS=, read -r pid nom; do
+      [ -n "$pid" ] || continue
+      [[ "$voulues" == *" $nom "* ]] || kc delete "clients/$1/$genre-client-scopes/$pid" -r fidju >/dev/null || return 1
+    done < <(kc get "clients/$1/$genre-client-scopes" -r fidju --fields id,name --format csv --noquotes)
+    lignes="$(kc get "clients/$1/$genre-client-scopes" -r fidju --fields name --format csv --noquotes)" || return 1
+    for nom in $voulues; do
+      grep -qx "$nom" <<<"$lignes" && continue
+      pid="$(kc get client-scopes -r fidju --fields id,name --format csv --noquotes | sed -n "s/^\([^,]*\),$nom\$/\1/p")"
+      [ -n "$pid" ] || return 1
+      kc update "clients/$1/$genre-client-scopes/$pid" -r fidju >/dev/null || return 1
+    done
+  done
+}
+
+fidju_client_passager() {
+  local id flux nom role mid pid lignes
+  flux="$(kc get authentication/flows -r fidju --fields id,alias --format csv --noquotes | sed -n "s/^\([^,]*\),$flux_passager\$/\1/p")"
+  [ -n "$flux" ] || return 1
+  id="$(kc get clients -r fidju -q "clientId=$client_passager" --fields id --format csv --noquotes)" || return 1
+  if [ -z "$id" ]; then
+    client_passager_json "$flux" | kc create clients -r fidju -f - >/dev/null || return 1
+    id="$(kc get clients -r fidju -q "clientId=$client_passager" --fields id --format csv --noquotes)" || return 1
+  else
+    client_passager_json "$flux" | kc update "clients/$id" -r fidju -f - >/dev/null || return 1
+  fi
+  [ -n "$id" ] || return 1
+  # `offline_access` : portée facultative de ce seul client ; les autres portées de la liste de développement.
+  portees_exactes "$id" "$portees_passager" " offline_access " || return 1
+
+  # Audience fidju-backend, et aucun autre mappeur (un mappeur ajouté pourrait écrire des rôles dans le jeton).
+  pid=""
+  while IFS=, read -r mid nom; do
+    [ -n "$mid" ] || continue
+    if [ "$nom" = audience-fidju-backend ]; then
+      pid="$mid"
+    else
+      kc delete "clients/$id/protocol-mappers/models/$mid" -r fidju >/dev/null || return 1
+    fi
+  done < <(kc get "clients/$id/protocol-mappers/models" -r fidju --fields id,name --format csv --noquotes)
+  if [ -z "$pid" ]; then
+    kc create "clients/$id/protocol-mappers/models" -r fidju -b "{$mappeur_audience}" >/dev/null || return 1
+  else
+    kc update "clients/$id/protocol-mappers/models/$pid" -r fidju -b "{\"id\":\"$pid\",$mappeur_audience}" >/dev/null || return 1
+  fi
+
+  # Portée de rôles : PASSENGER et offline_access, et eux seuls. Sans cette limite, un passager devenu
+  # administrateur recevrait ce rôle au renouvellement de sa session hors ligne.
+  lignes="$(kc get "clients/$id/scope-mappings/realm" -r fidju --fields name --format csv --noquotes)" || return 1
+  while read -r role; do
+    [ -n "$role" ] || continue
+    [[ " ${roles_passager[*]} " == *" $role "* ]] && continue
+    kc delete "clients/$id/scope-mappings/realm" -r fidju -b "[$(kc get "roles/$role" -r fidju)]" >/dev/null || return 1
+  done <<<"$lignes"
+  for role in "${roles_passager[@]}"; do
+    grep -qx "$role" <<<"$lignes" && continue
+    kc create "clients/$id/scope-mappings/realm" -r fidju -b "[$(kc get "roles/$role" -r fidju)]" >/dev/null || return 1
+  done
+}
+
 regler_fidju() {
+  local statut_passager=0
+  # Fermer d'abord la fenêtre qui suit l'import : rôle par défaut vide et offline_access retiré des clients.
+  fidju_role_par_defaut || { journal "royaume fidju : rôle par défaut non vidé."; return 1; }
+  fidju_hors_ligne || { journal "royaume fidju : offline_access non retiré des clients autres que $client_passager."; return 1; }
   fidju_royaume || { journal "royaume fidju : sessions et politique de mot de passe non réglées."; return 1; }
   fidju_profil || { journal "royaume fidju : profil utilisateur non réglé."; return 1; }
-  fidju_role_par_defaut || { journal "royaume fidju : rôle par défaut non vidé."; return 1; }
   fidju_role_double_facteur || { journal "royaume fidju : rôle technique du double facteur non réglé."; return 1; }
   fidju_flux || { journal "royaume fidju : flux de connexion avec double facteur non réglés."; return 1; }
   fidju_client || { journal "royaume fidju : client $client_back_office non réglé."; return 1; }
   journal "royaume fidju réglé : sessions, mot de passe, thème $theme_connexion et politique CSP, profil, rôle par défaut vide, double facteur exigé pour les rôles du back-office, client $client_back_office ($url_publique/)."
+  # Connexion du passager : en dernier, pour qu'une erreur ici ne retarde pas les réglages du back-office, déjà en place.
+  fidju_passager_royaume || { journal "royaume fidju : session hors ligne et journal des connexions non réglés."; return 1; }
+  # Un réglage invalide (clé mal formée, émetteur ou audience) laisse le flux fermé : le client est réglé quand même.
+  fidju_flux_passager || { statut_passager=1; journal "royaume fidju : flux $flux_passager non réglé ou fermé par une valeur invalide."; }
+  fidju_client_passager || { statut_passager=1; journal "royaume fidju : client $client_passager non réglé."; }
+  [ "$statut_passager" = 0 ] || return 1
+  journal "royaume fidju réglé pour le passager : client $client_passager, flux $flux_passager, session hors ligne de 30 jours d'inactivité et 90 jours au plus, journal des connexions de 90 jours."
 }
 
 # Supprime les comptes de service temporaires du royaume master (celui-ci compris, en dernier).
