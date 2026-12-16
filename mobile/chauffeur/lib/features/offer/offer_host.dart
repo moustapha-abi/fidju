@@ -354,7 +354,8 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
         // Écran de signalement ouvert par-dessus : le message attend, le délai repart à sa
         // fermeture (voir l'écoute de `reportControllerProvider` dans `build`).
         if (ref.read(reportControllerProvider).rideId != null) return;
-        unawaited(_controller.acknowledge());
+        // Retour automatique : pas un geste du chauffeur, il ne lève pas l'arrêt sur 401 ou 403.
+        unawaited(_controller.acknowledge(gesture: false));
       });
     } else {
       _noticeTimer?.cancel();
@@ -434,6 +435,22 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
         refreshLabel: l10n.offerRefresh,
         waitText: state.retryWait ? l10n.offerNoticeRetryWait : null,
         onRefresh: state.retryWait ? null : () => unawaited(_controller.reload()),
+      );
+    }
+    // Lecture des propositions réussie, mais relecture du service en échec et encore due :
+    // même bouton « Actualiser », mêmes textes (L1-DSP-01).
+    final OfferRecoverNotice? recover = ref.watch(offerRecoverNoticeProvider);
+    if (loadFailure == null && recover != null && state.phase == OfferPhase.none) {
+      final AppLocalizations l10n = AppLocalizations.of(context);
+      loadFailure = OfferLoadFailureNotice(
+        text: offerLoadFailedMessage(
+          l10n,
+          OfferState(phase: OfferPhase.none, offline: recover.offline, failure: recover.failure),
+        ),
+        offline: recover.offline,
+        refreshLabel: l10n.offerRefresh,
+        waitText: recover.waiting ? l10n.offerNoticeRetryWait : null,
+        onRefresh: recover.waiting ? null : () => unawaited(_controller.reload()),
       );
     }
     return widget.available(context, notice, loadFailure);

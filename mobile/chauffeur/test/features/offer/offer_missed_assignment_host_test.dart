@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chauffeur/features/offer/offer_controller.dart';
+import 'package:chauffeur/features/offer/offer_host.dart' show offerNoticeDuration;
 import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/offer/offer_state.dart' show OfferPhase;
 import 'package:chauffeur/features/ride/ride_gateway.dart';
@@ -431,6 +432,210 @@ void main() {
       await controllerOf(container).enter();
       await settle(tester);
 
+      expectOpen(container);
+      await finish(tester);
+    });
+  });
+
+  group('corrections de la revue conformité (#681)', () {
+    Future<ProviderContainer> pumpOffered(WidgetTester tester) async {
+      offers.current = CurrentOffer(offer: demoOffer());
+      final ProviderContainer container = await pumpAvailable(tester);
+      expect(find.text(fr.offerTitle), findsOneWidget);
+      return container;
+    }
+
+    // Point 1 : « Actualiser » visible tant que la relecture du service est due et en échec.
+    testWidgets('relecture du service en échec, propositions lues : « Actualiser » est là et la refait', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      expect(find.text(fr.offerRefresh), findsNothing);
+
+      shifts.loadError = const ApiProblem(status: 503);
+      network.changes.add(true);
+      await settle(tester);
+
+      expect(container.read(offerControllerProvider).phase, OfferPhase.none);
+      expect(find.text(fr.offerRefresh), findsOneWidget);
+      expect(find.text(fr.offerLoadFailed), findsOneWidget);
+
+      shifts.loadError = null;
+      assign();
+      await tester.tap(find.text(fr.offerRefresh));
+      await settle(tester);
+
+      expectOpen(container);
+      await finish(tester);
+    });
+
+    testWidgets('relecture du service en échec sans réseau : texte « pas de réseau » et « Actualiser »', (tester) async {
+      await pumpAvailable(tester);
+      shifts.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      network.changes.add(true);
+      await settle(tester);
+
+      expect(find.text(fr.offerRefresh), findsOneWidget);
+      expect(find.text(fr.offerLoadFailedOffline), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('Retry-After : « Actualiser » inactif, une seule relance au terme, puis plus de boucle', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      shifts.loadError = const ApiProblem(status: 503, retryAfter: Duration(seconds: 30));
+      final int before = shifts.loadCount;
+      network.changes.add(true);
+      await settle(tester);
+      expect(shifts.loadCount, before + 1);
+      expect(find.text(fr.offerNoticeRetryWait), findsOneWidget);
+
+      // Inactif : un toucher ne relit rien.
+      await tester.tap(find.text(fr.offerRefresh), warnIfMissed: false);
+      await settle(tester);
+      expect(shifts.loadCount, before + 1);
+
+      // Au terme du délai, une relance : elle aboutit.
+      shifts.loadError = null;
+      assign();
+      now = now.add(const Duration(seconds: 31));
+      await tester.pump(const Duration(seconds: 31));
+      await settle(tester);
+
+      expectOpen(container);
+      await finish(tester);
+    });
+
+    testWidgets('Retry-After : la relance échoue autrement, aucune boucle ; un nouveau délai repousse', (tester) async {
+      await pumpAvailable(tester);
+      shifts.loadError = const ApiProblem(status: 503, retryAfter: Duration(seconds: 30));
+      final int before = shifts.loadCount;
+      network.changes.add(true);
+      await settle(tester);
+
+      // Premier terme : nouveau délai du cœur, la relance est repoussée.
+      now = now.add(const Duration(seconds: 31));
+      await tester.pump(const Duration(seconds: 31));
+      await settle(tester);
+      expect(shifts.loadCount, before + 2);
+      expect(find.text(fr.offerNoticeRetryWait), findsOneWidget);
+
+      // Second terme : autre erreur, plus de relance automatique.
+      shifts.loadError = const ApiProblem(status: 500);
+      now = now.add(const Duration(seconds: 31));
+      await tester.pump(const Duration(seconds: 31));
+      await settle(tester);
+      expect(shifts.loadCount, before + 3);
+      expect(find.text(fr.offerRefresh), findsOneWidget);
+      expect(find.text(fr.offerNoticeRetryWait), findsNothing);
+
+      now = now.add(const Duration(minutes: 5));
+      await tester.pump(const Duration(minutes: 5));
+      await settle(tester);
+      expect(shifts.loadCount, before + 3, reason: 'pas de boucle');
+      await finish(tester);
+    });
+
+    testWidgets('minuterie de relance annulée au démontage : aucune relecture après', (tester) async {
+      await pumpAvailable(tester);
+      shifts.loadError = const ApiProblem(status: 503, retryAfter: Duration(seconds: 30));
+      network.changes.add(true);
+      await settle(tester);
+      final int reads = shifts.loadCount;
+
+      await finish(tester);
+      now = now.add(const Duration(seconds: 31));
+      await tester.pump(const Duration(seconds: 31));
+
+      expect(shifts.loadCount, reads);
+    });
+
+    // Point 2 : retour du réseau pendant une proposition, un message de fin.
+    testWidgets('retour du réseau pendant une proposition, message perdu : la course s\'ouvre à sa fin', (tester) async {
+      final ProviderContainer container = await pumpOffered(tester);
+      // Aucun message RIDE_ASSIGNED n'arrive : seul le réseau revient.
+      assign();
+      network.changes.add(true);
+      await settle(tester);
+      expect(find.text(fr.offerTitle), findsOneWidget);
+
+      final Finder decline = find.widgetWithText(TextButton, fr.offerDecline);
+      await tester.ensureVisible(decline);
+      await tester.tap(decline);
+      await settle(tester);
+
+      expectOpen(container);
+      await finish(tester);
+    });
+
+    testWidgets('retour du réseau sous un message de fin, message perdu : la course s\'ouvre', (tester) async {
+      final ProviderContainer container = await pumpOffered(tester);
+      final Finder decline = find.widgetWithText(TextButton, fr.offerDecline);
+      await tester.ensureVisible(decline);
+      await tester.tap(decline);
+      await settle(tester);
+      expect(container.read(offerControllerProvider).phase, OfferPhase.declined);
+
+      assign();
+      network.changes.add(true);
+      await settle(tester);
+
+      expectOpen(container);
+      await finish(tester);
+    });
+
+    // Point 3 : une réponse partie avant l'attribution n'efface pas l'attente.
+    testWidgets('relecture en vol, proposition, RIDE_ASSIGNED : la réponse sans course ne l\'efface pas', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      shifts.loadGate = Completer<void>();
+      network.changes.add(true);
+      await settle(tester);
+
+      controllerOf(container).onLiveOffer(demoOffer());
+      await settle(tester);
+      expect(find.text(fr.offerTitle), findsOneWidget);
+      controllerOf(container).onLiveAssigned(_assignedRideId, 5);
+
+      // La réponse partie avant l'attribution arrive : aucune course.
+      shifts.loadGate!.complete();
+      shifts.loadGate = null;
+      await settle(tester);
+      expect(find.text(fr.offerTitle), findsOneWidget);
+
+      assign();
+      final Finder decline = find.widgetWithText(TextButton, fr.offerDecline);
+      await tester.ensureVisible(decline);
+      await tester.tap(decline);
+      await settle(tester);
+
+      expectOpen(container);
+      await finish(tester);
+    });
+
+    // Point 4 : le retour automatique n'est pas un geste.
+    testWidgets('retour automatique après le message de fin : l\'arrêt sur 401 n\'est pas levé', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      shifts.loadError = const ApiProblem(status: 401);
+      network.changes.add(true);
+      await settle(tester);
+      final int reads = shifts.loadCount;
+
+      controllerOf(container).onLiveOffer(demoOffer());
+      await settle(tester);
+      final Finder decline = find.widgetWithText(TextButton, fr.offerDecline);
+      await tester.ensureVisible(decline);
+      await tester.tap(decline);
+      await settle(tester);
+      expect(container.read(offerControllerProvider).phase, OfferPhase.declined);
+
+      // Le délai du message s'écoule : retour automatique à Disponible.
+      shifts.loadError = null;
+      assign();
+      await tester.pump(offerNoticeDuration + const Duration(seconds: 1));
+      await settle(tester);
+      expect(container.read(offerControllerProvider).phase, isNot(OfferPhase.accepted));
+      expect(shifts.loadCount, reads, reason: 'arrêt sur 401 gardé sans geste');
+
+      // Un vrai geste le lève.
+      await controllerOf(container).acknowledge();
+      await settle(tester);
       expectOpen(container);
       await finish(tester);
     });
