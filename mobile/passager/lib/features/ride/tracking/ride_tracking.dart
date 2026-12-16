@@ -96,6 +96,9 @@ class TrackingState {
 class RideTrackingController extends Notifier<TrackingState> {
   Timer? _timer;
   bool _reading = false;
+
+  /// Terminé quand la lecture en cours finit ; `null` sans lecture en cours.
+  Completer<void>? _readDone;
   bool _active = false;
   int _skippedTicks = 0;
 
@@ -278,50 +281,78 @@ class RideTrackingController extends Notifier<TrackingState> {
     return math.max(1, (safety / poll).ceil());
   }
 
-  /// Relit la course et applique l'état reçu s'il est plus récent.
+  /// Relit la course et applique l'état reçu s'il est plus récent. Rend `true` quand
+  /// le cœur a répondu pour la course suivie (relecture réussie), `false` sinon :
+  /// échec, course close, lecture déjà en cours ou course changée entre-temps.
   ///
   /// [resync] : relecture demandée par le direct après (ré)abonnement ; si une
   /// lecture est déjà en cours, une autre repart derrière elle, car la lecture en
   /// cours a pu partir avant l'abonnement.
-  Future<void> refresh({bool resync = false}) async {
-    if (!ref.mounted) return;
+  Future<bool> refresh({bool resync = false}) async {
+    if (!ref.mounted) return false;
     final TrackedRide? current = state.ride;
-    if (current == null || current.isClosed) return;
+    if (current == null || current.isClosed) return false;
     if (_reading) {
       if (resync) _resyncPending = true;
-      return;
+      return false;
     }
     _reading = true;
+    final Completer<void> done = _readDone = Completer<void>();
+    bool read = false;
     final int epoch = ref.read(sessionControllerProvider.notifier).sessionEpoch;
     try {
       final TrackedRide fresh = await ref.read(rideApiProvider).getRide(current.id);
-      if (!ref.mounted) return;
+      if (!ref.mounted) return false;
       final TrackedRide? known = state.ride;
       // La course suivie a changé pendant la lecture : cette réponse n'est plus la bonne.
-      if (known == null || known.id != fresh.id) return;
+      if (known == null || known.id != fresh.id) return false;
       final TrackedRide applied = fresh.revision > known.revision ? fresh : known;
       state = TrackingState(ride: applied);
+      read = true;
       if (applied.isClosed) {
         _cancelTimer();
         _closeLive();
       }
     } on TrackingFailure catch (failure) {
-      if (!ref.mounted || _staleRead(current, epoch)) return;
+      if (!ref.mounted || _staleRead(current, epoch)) return false;
       _fail(failure);
     } on Object {
       // Cause imprévue : dernier état connu gardé, la relecture continue.
-      if (!ref.mounted || _staleRead(current, epoch)) return;
+      if (!ref.mounted || _staleRead(current, epoch)) return false;
       final TrackedRide? known = state.ride;
-      if (known == null || known.id != current.id) return;
+      if (known == null || known.id != current.id) return false;
       state = TrackingState(ride: known, issue: TrackingIssue.unavailable);
     } finally {
       _reading = false;
+      if (identical(_readDone, done)) _readDone = null;
+      if (!done.isCompleted) done.complete();
       // Relecture différée : seulement si le suivi est encore actif au premier plan.
       if (_resyncPending) {
         _resyncPending = false;
         if (ref.mounted && _active && !_paused) unawaited(refresh());
       }
     }
+    return read;
+  }
+
+  /// Relit la course à la demande du passager (« Retour au suivi » après une annulation
+  /// dont l'issue est incertaine). Une lecture déjà partie a pu précéder l'annulation :
+  /// elle est attendue, puis une lecture neuve part. Rend `true` seulement si le cœur a
+  /// répondu pour la course suivie.
+  Future<bool> reload() async {
+    final Completer<void>? pending = _readDone;
+    if (pending != null) await pending.future;
+    return refresh();
+  }
+
+  /// Applique une course reçue en réponse à une demande du passager (`200` de
+  /// `cancelRide`), avec la règle de fusion du contrat : un état dont la `revision`
+  /// n'est pas plus grande que celle déjà appliquée est ignoré.
+  void applyRide(TrackedRide incoming) {
+    if (!ref.mounted) return;
+    final TrackedRide? known = state.ride;
+    if (known == null || known.id != incoming.id || incoming.revision <= known.revision) return;
+    _applyIncoming(incoming);
   }
 
   // --- direct (STOMP) ---------------------------------------------------------
@@ -397,8 +428,13 @@ class RideTrackingController extends Notifier<TrackingState> {
     if (incoming == null || known == null) return;
     if (known.id != rideId || incoming.id != known.id) return;
     if (incoming.revision <= known.revision) return;
-    // Un message prouve que le réseau répond : un bandeau « hors ligne » ou
-    // « indisponible » tombe ; un motif de fin de session reste.
+    _applyIncoming(incoming);
+  }
+
+  /// Applique une course plus récente que la connue. Une réponse du cœur prouve que le
+  /// réseau répond : un bandeau « hors ligne » ou « indisponible » tombe ; un motif de
+  /// fin de session reste.
+  void _applyIncoming(TrackedRide incoming) {
     final TrackingIssue? issue = state.issue;
     final bool transient = issue == TrackingIssue.offline || issue == TrackingIssue.unavailable;
     state = TrackingState(ride: incoming, issue: transient ? null : issue);
