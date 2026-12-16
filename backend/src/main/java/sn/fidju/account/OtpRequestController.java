@@ -27,7 +27,7 @@ import sn.fidju.shared.PhoneNumber;
 /**
  * {@code requestOtp} du contrat ({@code POST /api/v1/auth/otp/requests}, tag {@code account}, L1-ACC-01) : route
  * publique ({@code security: []}, {@code x-roles: []}), sans {@code @PreAuthorize} (voir
- * {@code ApiRoutesDeclareRolesTests.PUBLIC_API_ROUTES}). {@code verifyOtp} n'est pas servie ici.
+ * {@code ApiRoutesDeclareRolesTests.PUBLIC_API_ROUTES}). {@code verifyOtp} est servie par {@link VerifyOtpController}.
  *
  * <p>Ordre : limite par adresse IP (filtre de sécurité, avant tout) ; corps (numéro, langue) ; en-tête
  * {@code Idempotency-Key} ({@code 400 IDEMPOTENCY_KEY_MISSING} si absent, {@code 400 VALIDATION_ERROR} si ce n'est pas un

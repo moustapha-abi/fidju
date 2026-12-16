@@ -16,7 +16,7 @@ class AccountException extends RuntimeException {
 
     static final String TYPE_BASE = "https://fidju.sn/problems/";
 
-    /** Codes {@code ErrorCode} du contrat rendus par les routes {@code /api/v1/admin/users}. */
+    /** Codes {@code ErrorCode} du contrat rendus par les routes {@code /api/v1/admin/users} et par {@code verifyOtp}. */
     enum Code {
         VALIDATION_ERROR(400, "Requête invalide"),
         IDEMPOTENCY_KEY_MISSING(400, "Clé d'idempotence absente"),
@@ -26,7 +26,8 @@ class AccountException extends RuntimeException {
         EMPLOYEE_NUMBER_ALREADY_EXISTS(409, "Matricule déjà utilisé"),
         RIDE_IN_PROGRESS(409, "Course en cours"),
         IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
-        DRIVER_PROFILE_REQUIRED(422, "Profil chauffeur obligatoire");
+        DRIVER_PROFILE_REQUIRED(422, "Profil chauffeur obligatoire"),
+        IDENTITY_PROVIDER_ERROR(502, "Service d'identité indisponible");
 
         private final int httpStatus;
         private final String title;
