@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../ride/ride_controller.dart';
 import '../ride/ride_gateway.dart';
 import '../ride/ride_models.dart';
+import '../ride/ride_state.dart' show RidePhase, RideState;
 import 'offer_gateway.dart';
 import 'offer_models.dart';
 import 'offer_state.dart';
@@ -211,8 +212,13 @@ class OfferController extends Notifier<OfferState> {
     // proposition passe devant : le message est un simple repos de l'écran Disponible.
     if (!_readApplies && state.phase != OfferPhase.rideCancelled) return;
     // Un message en double ou tardif de la proposition de la course annulée ne la ressuscite
-    // pas (`_closeOffer` garde `_keyedOfferId`).
-    if (state.phase == OfferPhase.rideCancelled && offer.id == _keyedOfferId) return;
+    // pas (`_closeOffer` garde `_keyedOfferId`). Même règle sous « Course annulée » par le
+    // passager ou l'opérateur ([_cancelledOnScreen]), où la proposition de la course annulée est
+    // celle qui l'a ouverte ; [_present] écarte aussi les propositions déjà vues.
+    if ((state.phase == OfferPhase.rideCancelled || _cancelledOnScreen) &&
+        offer.id == _keyedOfferId) {
+      return;
+    }
     _liveOffers++;
     _present(CurrentOffer(offer: offer, serverTime: sentAt?.toUtc()));
   }
@@ -229,7 +235,11 @@ class OfferController extends Notifier<OfferState> {
     if (_assignedRevisions.length >= 16) _assignedRevisions.remove(_assignedRevisions.keys.first);
     _assignedRevisions[rideId] = revision;
     final bool open = switch (state.phase) {
-      OfferPhase.offered || OfferPhase.sending || OfferPhase.accepted => false,
+      OfferPhase.offered || OfferPhase.sending => false,
+      // Sous « Course annulée » par le passager ou l'opérateur, une autre course attribuée passe
+      // devant (L1-RID-04, proposition 60, choix 1 A) : aucune course perdue. La course déjà
+      // ouverte (même identifiant) n'est jamais rouverte.
+      OfferPhase.accepted => _cancelledOnScreen && state.rideId != rideId,
       _ => true,
     };
     if (!open) {
@@ -239,6 +249,7 @@ class OfferController extends Notifier<OfferState> {
     // Une lecture partie avant ce message ne le défait pas.
     _liveOffers++;
     _closeOffer();
+    _resumedRide = null;
     state = OfferState(phase: OfferPhase.accepted, rideId: rideId);
   }
 
@@ -479,8 +490,26 @@ class OfferController extends Notifier<OfferState> {
   /// fin à l'écran (une lecture tardive ne défait pas une réponse).
   bool get _readApplies => switch (state.phase) {
     OfferPhase.loading || OfferPhase.loadFailed || OfferPhase.none || OfferPhase.offered => true,
+    // Sous « Course annulée » par le passager ou l'opérateur, seule une proposition en attente
+    // et nouvelle remplace l'écran ([_present]) ; tout le reste le laisse en place.
+    OfferPhase.accepted => _cancelledOnScreen,
     _ => false,
   };
+
+  /// Vrai quand l'écran de la course ouverte ([OfferPhase.accepted]) montre « Course annulée »
+  /// parce que le cœur a rendu cette course `ANNULEE` (par le passager ou l'opérateur ; par le
+  /// chauffeur, l'écran n'est pas affiché : [rideCancelled] ramène à Disponible). L'état du
+  /// parcours de la course est la seule source : rien n'est copié ici.
+  bool get _cancelledOnScreen {
+    final String? rideId = state.rideId;
+    if (state.phase != OfferPhase.accepted || rideId == null) return false;
+    // Parcours jamais ouvert : aucun écran de course, donc rien d'annulé à l'écran.
+    if (!ref.exists(rideControllerProvider)) return false;
+    final RideState ride = ref.read(rideControllerProvider);
+    return ride.rideId == rideId &&
+        ride.phase == RidePhase.closed &&
+        ride.ride?.status == RideStatus.cancelled;
+  }
 
   /// Le cœur a demandé d'attendre (`Retry-After`) avant une nouvelle lecture.
   bool get _loadWaiting {
@@ -515,9 +544,11 @@ class OfferController extends Notifier<OfferState> {
       // Proposition déjà annoncée close en direct : une réponse plus ancienne qui la rend
       // encore en attente ne la rouvre pas.
       if (current == null) {
-        _noOffer();
+        // Sous « Course annulée », « aucune proposition » ne retire pas l'écran.
+        if (!_cancelledOnScreen) _noOffer();
         return;
       }
+      if (_cancelledOnScreen && _liveClosedIds.contains(current.offer.id)) return;
       if (_liveClosedIds.contains(current.offer.id)) {
         // Close déjà annoncée : ne touche qu'à l'état de repos ou à cette même proposition.
         final String? shown = state.offer?.id;
@@ -579,6 +610,15 @@ class OfferController extends Notifier<OfferState> {
 
   void _present(CurrentOffer current) {
     final DispatchOffer offer = current.offer;
+    // Sous « Course annulée » : seule une proposition en attente, nouvelle et encore ouverte passe
+    // devant l'écran ; une proposition déjà vue, finie ou expirée le laisse tel quel.
+    final bool overCancelled = _cancelledOnScreen;
+    if (overCancelled &&
+        (offer.id == _keyedOfferId ||
+            offer.id == _dismissedOfferId ||
+            offer.status != OfferStatus.pending)) {
+      return;
+    }
     // Acceptation en suspens : seule la même proposition, encore en attente, est relue ; le
     // reste attend le rejeu (réserve R4).
     if (_acceptKey != null && (offer.id != _keyedOfferId || offer.status != OfferStatus.pending)) {
@@ -606,6 +646,11 @@ class OfferController extends Notifier<OfferState> {
     final DateTime? serverTime = current.serverTime;
     _clockOffset = serverTime == null ? Duration.zero : serverTime.difference(_now());
     final Duration remaining = _remaining(offer);
+    if (overCancelled) {
+      if (remaining == Duration.zero) return;
+      // La proposition passe devant « Course annulée » : la course annulée n'a plus d'écran.
+      _resumedRide = null;
+    }
     // Une acceptation en suspens n'expire pas en local : seul son rejeu tranche.
     if (remaining == Duration.zero && _acceptKey == null) {
       _stopTimer();

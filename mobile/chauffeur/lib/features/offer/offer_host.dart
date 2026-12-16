@@ -11,7 +11,7 @@ import '../ride/ride_controller.dart';
 import '../ride/ride_live.dart';
 import '../ride/ride_models.dart';
 import '../ride/ride_screen.dart';
-import '../ride/ride_state.dart' show RideState;
+import '../ride/ride_state.dart' show RidePhase, RideState;
 import 'offer_controller.dart';
 import 'offer_live.dart';
 import 'offer_messages.dart';
@@ -65,6 +65,9 @@ const Duration offerNoticeDuration = Duration(seconds: 8);
 /// - à l'affichage de Disponible, à la reprise de l'app au premier plan et au retour du
 ///   réseau, la proposition en attente est lue par `getCurrentDispatchOffer`
 ///   ([OfferController.enter], [OfferController.catchUp]) ; aucune lecture périodique ;
+/// - « Course annulée » par le passager ou l'opérateur (L1-RID-04, proposition 60) : l'écran ne
+///   se ferme pas à l'heure ; « Je suis disponible » ramène à Disponible, et une proposition ou une
+///   attribution reçue passe devant (direct ou rattrapage), sans course perdue ;
 /// - proposition ouverte : l'écran « Course proposée » remplace Disponible ;
 /// - acceptation confirmée par le cœur : `RideScreen` sur la course rendue ;
 /// - fin de proposition (refusée, délai écoulé, plus disponible) : message seul sur
@@ -383,6 +386,17 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
     ref.listen<bool>(
       rideControllerProvider.select((RideState ride) => ride.rereadPending),
       (bool? previous, bool next) => _syncRestFollow(),
+    );
+    // « Course annulée » par le passager ou l'opérateur apparaît (message direct, relecture,
+    // retour du réseau) : la proposition en attente est lue tout de suite, pour qu'elle passe
+    // devant l'écran au lieu d'attendre le prochain rattrapage (L1-RID-04, proposition 60).
+    ref.listen<bool>(
+      rideControllerProvider.select(
+        (RideState ride) => ride.phase == RidePhase.closed && ride.ride?.status == RideStatus.cancelled,
+      ),
+      (bool? previous, bool next) {
+        if (next && previous != true && mounted) unawaited(_controller.catchUp());
+      },
     );
     final OfferState state = ref.watch(offerControllerProvider);
     final String? rideId = state.rideId;
