@@ -110,15 +110,23 @@ L'interface « authentificateur » de Keycloak est **interne** (`KC-SERVICES0047
 2. vérifier que les `provided` du `pom.xml` suivent la distribution (Jackson, `jakarta.ws.rs-api`) ;
 3. laisser la CI refaire les tests et l'essai ; tout écart se corrige avant la fusion, jamais en assouplissant l'essai.
 
-## Limites et partie 2
+## Développement (partie 2a) et reste à faire
 
-Hors de cette partie (aucun environnement n'est modifié) :
+Fait dans l'environnement de développement (`infra/docker-compose.yml`, `infra/keycloak/realm-fidju.json`, `infra/keycloak/demarrer-dev.sh`) :
 
-- **`fullScopeAllowed: false` et portée limitée à `PASSENGER` et `offline_access` sur `fidju-passenger-app`** : à appliquer à `realm-fidju.json` (`fullScopeAllowed: true` aujourd'hui) et au royaume de recette ;
+- image de cette extension utilisée par le service `keycloak` ; flux `fidju-ticket-passager` lié au client `fidju-passenger-app` ; `fullScopeAllowed: false`, portée `PASSENGER` et `offline_access` ; autres modes de connexion fermés ;
+- `default-roles-fidju` vidé (constat C21 corrigé, `offline_access` absent) ; `offline_access` donné aux comptes passagers de test et retiré des autres clients ;
+- durées 30 jours d'inactivité et 90 jours au plus sur la session hors ligne de ce client, plafond du back-office inchangé ; journal des connexions gardé 90 jours en base ;
+- clé publique par la variable `FIDJU_KC_PASSENGER_TICKET_PUBLIC_KEYS` (vide par défaut, fermé sans clé), paire générée sur le poste par `infra/scripts/generer-cle-ticket.sh` ; `iss` et `aud` par `FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER` et `_AUDIENCE`, mêmes noms que le cœur ;
+- essai rejouable sur le vrai royaume : `infra/scripts/essayer-connexion-passager.sh`.
+
+Reste à faire (recette, non modifiée par cette partie) :
+
+- royaume et clients de recette (`infra/recette/`), mêmes réglages, `default-roles` vidé, clés publiques réelles saisies par un humain ;
+- journal d'administration : durée à décider par le product owner ;
+- création d'un compte sans nom (le profil de recette exige prénom et nom : sans eux, Keycloak refuse « Account is not fully set up ») ; nom d'utilisateur opaque (#671, partie 3) ;
 - débit du point de jeton à limiter (chaque requête anonyme, ticket absent ou faux, écrit un événement) ;
-- clients `fidju-passenger-app` et `fidju-backend` dans les royaumes de développement et de recette, flux dédié et clés publiques réelles ; l'image n'est pas publiée ni utilisée par les deux environnements ;
-- durées de session (30 jours d'inactivité, 90 jours au plus), plafond de 10 heures du back-office inchangé, journal des connexions à 90 jours, journaux du conteneur à 30 jours ;
-- **`realm-fidju.json` (développement) : `default-roles-fidju` contient les rôles de client `account/view-profile` et `account/manage-account` (constat C21) : avec cette extension, aucun passager n'y serait accepté** (refus `fidju_account_not_passenger`). À vider en partie 2, avec `offline_access` donné à chaque compte passager et absent des rôles par défaut ;
-- création d'un compte sans nom (le profil de recette exige prénom et nom : sans eux, Keycloak refuse « Account is not fully set up ») ; nom d'utilisateur opaque ;
-- durées réelles de 30 et 90 jours, renouvellement à l'ouverture de l'app ; déconnexion, suppression et désactivation (L1-ACC-03). L'essai en donne déjà un premier constat : compte désactivé ou supprimé, jeton hors ligne refusé ; déconnexion par le point de fin de session avec le jeton hors ligne, session bien révoquée dans cet essai ;
-- la protection contre la force brute de Keycloak ne s'applique pas à ce flux (il n'y a ni mot de passe ni identifiant à deviner, et un compte verrouillé par des échecs sur un autre flux n'est pas refusé ici) ; la limite des essais de code est celle du cœur.
+- journaux du conteneur à 30 jours au plus ;
+- adresse IP du passager : Keycloak ne voit que celle du cœur (le ticket est présenté par le cœur) ; à traiter avec le cœur ;
+- déconnexion, suppression et désactivation (L1-ACC-03). L'essai de l'extension en donne déjà un premier constat : compte désactivé ou supprimé, jeton hors ligne refusé ; déconnexion par le point de fin de session avec le jeton hors ligne, session bien révoquée ;
+- la protection contre la force brute de Keycloak ne s'applique pas à ce flux (ni mot de passe ni identifiant à deviner, et un compte verrouillé sur un autre flux n'est pas refusé ici) ; la limite des essais de code est celle du cœur.
