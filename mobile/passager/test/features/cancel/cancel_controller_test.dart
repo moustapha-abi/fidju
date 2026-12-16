@@ -723,9 +723,8 @@ void main() {
       expect(state().phase, CancelPhase.choosing);
       // La réponse tardive ne touche pas l'écran de l'autre ouverture ; la course est
       // finie : aucun doute n'est gardé.
-      gateway
-        ..answer = () => const CancelUnconfirmed(CancelDoubtCause.network)
-        ..gate!.complete();
+      gateway.answer = () => const CancelUnconfirmed(CancelDoubtCause.network);
+      gateway.gate!.complete();
       await sending;
       expect(state().rideId, otherRide);
       expect(state().phase, CancelPhase.choosing);
