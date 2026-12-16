@@ -325,11 +325,31 @@ jobs:
       - name: Génération des traductions (fr)
         run: flutter gen-l10n
 
+      # App chauffeur seulement (ADR 0087) : l'écran de mise en service et les deux
+      # adresses figées à la compilation. Origine de Keycloak sans chemin
+      # (DriverAuthConfig.validateOriginAndRedirect) ; adresse de retour : celle que
+      # pose infra/scripts/enroler-tablette.sh (--adresse-retour, défaut). Aucun
+      # FIDJU_DRIVER_CLIENT_ID : l'identifiant vient de la mise en service sur le
+      # téléphone, jamais de l'APK. L'app passager ne reçoit rien de tout cela.
       - name: Compilation Android de débogage pour la recette
+        env:
+          PACKAGE: ${{ matrix.package }}
+          FIDJU_DRIVER_KEYCLOAK_ORIGIN: https://recette.fidju.sn
+          FIDJU_DRIVER_REDIRECT_URI: sn.fidju.chauffeur:/retour
         run: |
+          set -euo pipefail
+          reglages=()
+          if [ "$PACKAGE" = "chauffeur" ]; then
+            reglages+=(
+              --dart-define=FIDJU_RECETTE_MISE_EN_SERVICE=true
+              --dart-define=FIDJU_DRIVER_KEYCLOAK_ORIGIN="$FIDJU_DRIVER_KEYCLOAK_ORIGIN"
+              --dart-define=FIDJU_DRIVER_REDIRECT_URI="$FIDJU_DRIVER_REDIRECT_URI"
+            )
+          fi
           flutter build apk --debug \
             --dart-define=FIDJU_API_BASE_URL="$FIDJU_API_BASE_URL" \
-            --dart-define=FIDJU_KEYCLOAK_ISSUER="$FIDJU_KEYCLOAK_ISSUER"
+            --dart-define=FIDJU_KEYCLOAK_ISSUER="$FIDJU_KEYCLOAK_ISSUER" \
+            "${reglages[@]}"
 
       - name: Nommer l'APK
         env:
