@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/offer/offer_state.dart' show OfferPhase;
-import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart' show DriverRide, RideStatus;
 import 'package:chauffeur/features/service/shift_models.dart';
