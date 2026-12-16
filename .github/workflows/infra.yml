@@ -16,7 +16,14 @@ on:
   # lundi, et à la demande (Actions > Infra > Run workflow) quand Geofabrik était injoignable.
   schedule:
     - cron: '17 4 * * 1'
+  # À la demande, une branche sans pull request peut faire jouer la seule pile de recette (case cochée) : la pile est
+  # alors essayée sur la branche choisie, sans remplir le cache de l'extrait OSM.
   workflow_dispatch:
+    inputs:
+      pile-recette:
+        description: "Jouer la pile de recette sur la branche choisie (sans remplir le cache OSM)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -165,7 +172,7 @@ jobs:
   # relancer le job à la main quand Geofabrik répond de nouveau.
   cache-osm:
     name: Cache de l'extrait OSM
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && inputs.pile-recette != true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -325,7 +332,7 @@ jobs:
   # OSRM n'est pas démarré ici : sa préparation est déjà vérifiée par le job de développement.
   pile-recette:
     name: Pile de recette
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || inputs.pile-recette == true
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Lecture de l'image du fond de carte déjà publiée sur GHCR (image-carte.sh).
