@@ -533,14 +533,15 @@ void main() {
       await finish(tester);
     });
 
-    testWidgets('minuterie de relance annulée au démontage : aucune relecture après', (tester) async {
-      await pumpAvailable(tester);
+    testWidgets('minuterie de relance annulée à la fin de session : aucune relecture après', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
       shifts.loadError = const ApiProblem(status: 503, retryAfter: Duration(seconds: 30));
       network.changes.add(true);
       await settle(tester);
       final int reads = shifts.loadCount;
 
       await finish(tester);
+      container.invalidate(offerControllerProvider);
       now = now.add(const Duration(seconds: 31));
       await tester.pump(const Duration(seconds: 31));
 
@@ -591,6 +592,8 @@ void main() {
       controllerOf(container).onLiveOffer(demoOffer());
       await settle(tester);
       expect(find.text(fr.offerTitle), findsOneWidget);
+      // Le rattrapage que l'attribution lance relit la proposition, toujours en attente.
+      offers.current = CurrentOffer(offer: demoOffer());
       controllerOf(container).onLiveAssigned(_assignedRideId, 5);
 
       // La réponse partie avant l'attribution arrive : aucune course.
