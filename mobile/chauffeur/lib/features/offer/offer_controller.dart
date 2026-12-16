@@ -114,6 +114,14 @@ class OfferController extends Notifier<OfferState> {
   bool _recovering = false;
   bool _recoverAgain = false;
 
+  /// Le cœur a répondu 401 ou 403 à la relecture du service : plus de relecture automatique
+  /// jusqu'à un geste du chauffeur (« Actualiser », « Je suis disponible ») ou un nouvel
+  /// affichage de Disponible ([enter]).
+  bool _recoverHalted = false;
+
+  /// Pas de relecture du service avant cet instant (`Retry-After`, même d'un geste).
+  DateTime? _recoverNotBefore;
+
   /// Nombre de propositions reçues en direct : une lecture partie avant elle et rendue `204`
   /// après ne la retire pas.
   int _liveOffers = 0;
@@ -150,6 +158,8 @@ class OfferController extends Notifier<OfferState> {
     _recoverPending = false;
     _recovering = false;
     _recoverAgain = false;
+    _recoverHalted = false;
+    _recoverNotBefore = null;
     _liveClosedIds.clear();
     _assignedRevisions.clear();
     _liveOffers = 0;
@@ -171,6 +181,8 @@ class OfferController extends Notifier<OfferState> {
   /// Geste du chauffeur : il relève l'arrêt sur 401 ou 403, mais pas un `Retry-After` du
   /// cœur encore en cours (le bouton est alors inactif, la raison écrite).
   Future<void> reload() async {
+    // La relecture du service en échec est refaite par ce geste (sauf `Retry-After` en cours).
+    if (_recoverPending || _restsOnAvailable) unawaited(_recoverNow(gesture: true));
     if (_acceptKey != null || _loadWaiting) return;
     _loadHalted = false;
     _loadNotBefore = null;
@@ -185,6 +197,7 @@ class OfferController extends Notifier<OfferState> {
   /// d'un affichage précédent est périmé : il est oublié avant la lecture.
   Future<void> enter() async {
     _loadHalted = false;
+    _recoverHalted = false;
     switch (state.phase) {
       case OfferPhase.declined ||
           OfferPhase.expired ||
@@ -204,11 +217,13 @@ class OfferController extends Notifier<OfferState> {
   Future<void> catchUp() async {
     // Sous « Course annulée », la course en cours du service est relue à chaque rattrapage, même
     // si une lecture précédente avait abouti : une attribution a pu être manquée pendant une
-    // nouvelle coupure (contrat, `docs/api/websocket.md`, section 5). Ailleurs, seule une lecture
-    // restée sans réponse est refaite.
+    // nouvelle coupure (contrat, `docs/api/websocket.md`, section 5). Sur Disponible au repos, de
+    // même ; ailleurs, seule une lecture restée sans réponse est refaite.
     if (_cancelledOnScreen) {
       unawaited(recoverCurrentRide());
-    } else if (_recoverPending) {
+    } else if (_recoverPending || _restsOnAvailable) {
+      // Sur Disponible aussi : une attribution manquée pendant une coupure est retrouvée au
+      // retour du réseau ou du direct, sans attendre un redémarrage (L1-DSP-01).
       unawaited(_recoverNow());
     }
     if (_loadHalted) return;
@@ -268,6 +283,11 @@ class OfferController extends Notifier<OfferState> {
       _ => true,
     };
     if (!open) {
+      // Proposition affichée ou envoi en cours : l'attribution n'est pas perdue, la course du
+      // service est relue dès que la proposition se termine ([_offerEnded]).
+      if (state.phase == OfferPhase.offered || state.phase == OfferPhase.sending) {
+        _recoverPending = true;
+      }
       if (state.rideId != rideId) unawaited(catchUp());
       return;
     }
@@ -485,6 +505,7 @@ class OfferController extends Notifier<OfferState> {
       clearGesture: true,
       clearFailure: true,
     );
+    _offerEnded();
   }
 
   /// Le message de fin de proposition a été vu (ou la course acceptée est finie) : la
@@ -498,10 +519,8 @@ class OfferController extends Notifier<OfferState> {
     _closeOffer();
     _resumedRide = null;
     state = const OfferState();
-    if (fromCancelled) {
-      _recoverPending = true;
-      unawaited(_recoverNow());
-    }
+    if (fromCancelled) _recoverPending = true;
+    if (_recoverPending) unawaited(_recoverNow(gesture: true));
     // Un `Retry-After` de lecture encore en cours : pas de lecture avant son terme.
     if (_loadWaiting) return;
     await _load();
@@ -538,8 +557,13 @@ class OfferController extends Notifier<OfferState> {
   }
 
   /// Une seule relecture à la fois ; une demande arrivée pendant l'une d'elles la fait repartir.
-  Future<void> _recoverNow() async {
+  Future<void> _recoverNow({bool gesture = false}) async {
     if (!ref.mounted) return;
+    // Un geste du chauffeur relève l'arrêt sur 401 ou 403, jamais un `Retry-After` en cours.
+    if (gesture) _recoverHalted = false;
+    if (_recoverHalted || _recoverWaiting) return;
+    // Proposition affichée : la relecture attend sa fin ([_offerEnded]).
+    if (_holdsOffer) return;
     if (_recovering) {
       _recoverAgain = true;
       return;
@@ -550,7 +574,7 @@ class OfferController extends Notifier<OfferState> {
       do {
         _recoverAgain = false;
         await _recoverOnce(generation);
-      } while (_recoverAgain && _current(generation));
+      } while (_recoverAgain && _current(generation) && !_recoverHalted && !_recoverWaiting);
     } finally {
       if (_current(generation)) _recovering = false;
     }
@@ -562,22 +586,60 @@ class OfferController extends Notifier<OfferState> {
     if (_cancelledRideIds.contains(rideId) || state.rideId == rideId) return false;
     return switch (state.phase) {
       OfferPhase.accepted => _cancelledOnScreen,
-      OfferPhase.none || OfferPhase.loadFailed || OfferPhase.loading => true,
+      // Comme une attribution reçue en direct : elle passe devant un message de fin.
+      OfferPhase.none ||
+      OfferPhase.loadFailed ||
+      OfferPhase.loading ||
+      OfferPhase.declined ||
+      OfferPhase.expired ||
+      OfferPhase.unavailable => true,
       _ => false,
     };
+  }
+
+  /// Une proposition est affichée ou en cours d'envoi : la course attribuée n'y est pas ouverte.
+  bool get _holdsOffer => state.phase == OfferPhase.offered || state.phase == OfferPhase.sending;
+
+  /// Disponible au repos (aucune proposition, lecture en échec), sans reprise en attente : la
+  /// course en cours du service y est relue à chaque rattrapage.
+  bool get _restsOnAvailable =>
+      _resumeRideId == null &&
+      (state.phase == OfferPhase.none || state.phase == OfferPhase.loadFailed);
+
+  /// Le cœur a demandé d'attendre (`Retry-After`) avant une nouvelle relecture du service.
+  bool get _recoverWaiting {
+    final DateTime? notBefore = _recoverNotBefore;
+    return notBefore != null && _now().isBefore(notBefore);
+  }
+
+  /// La proposition affichée vient de se terminer (refusée, expirée, retirée) : une attribution
+  /// reçue pendant son affichage est retrouvée maintenant.
+  void _offerEnded() {
+    if (_recoverPending) unawaited(_recoverNow());
   }
 
   Future<void> _recoverOnce(int generation) async {
     try {
       final ServiceContext context = await ref.read(shiftGatewayProvider).loadContext();
       if (!_current(generation)) return;
+      _recoverHalted = false;
+      _recoverNotBefore = null;
       final String? rideId = context.openShift?.currentRideId;
+      // Proposition affichée entre-temps : la course est gardée à relire à sa fin.
+      if (rideId != null && _holdsOffer && !_cancelledRideIds.contains(rideId)) {
+        _recoverPending = true;
+        return;
+      }
       if (rideId == null || !_canOpenRecovered(rideId)) {
         _recoverPending = false;
         return;
       }
       final DriverRide ride = await ref.read(rideGatewayProvider).loadRide(rideId);
       if (!_current(generation)) return;
+      if (_holdsOffer && ride.id == rideId && _resumable(ride.status)) {
+        _recoverPending = true;
+        return;
+      }
       // Réponse périmée ou autre course : rien n'est rouvert.
       if (ride.id != rideId || !_resumable(ride.status) || !_canOpenRecovered(rideId)) {
         _recoverPending = false;
@@ -590,8 +652,16 @@ class OfferController extends Notifier<OfferState> {
       _closeOffer();
       _resumedRide = ride;
       state = OfferState(phase: OfferPhase.accepted, rideId: rideId);
+    } on ApiProblem catch (problem) {
+      // Refus ou erreur du cœur : rien n'est affirmé, la lecture reste due. 401 ou 403 : plus de
+      // relecture automatique ; `Retry-After` : pas avant son terme.
+      if (!_current(generation)) return;
+      _recoverPending = true;
+      if (problem.status == 401 || problem.status == 403) _recoverHalted = true;
+      final Duration? wait = problem.retryAfter;
+      if (wait != null) _recoverNotBefore = _now().add(wait);
     } on Object {
-      // Sans réseau ou refus : rien n'est affirmé, la lecture est refaite au retour du réseau.
+      // Sans réseau : rien n'est affirmé, la lecture est refaite au retour du réseau.
       if (_current(generation)) _recoverPending = true;
     }
   }
@@ -712,6 +782,7 @@ class OfferController extends Notifier<OfferState> {
       // La proposition affichée n'est plus en attente côté cœur.
       _closeOffer();
       state = state.copyWith(phase: OfferPhase.unavailable, clearFailure: true);
+      _offerEnded();
       return;
     }
     _stopTimer();
@@ -751,6 +822,7 @@ class OfferController extends Notifier<OfferState> {
       state = OfferState(
         phase: offer.status == OfferStatus.expired ? OfferPhase.expired : OfferPhase.unavailable,
       );
+      _offerEnded();
       return;
     }
     final DateTime? serverTime = current.serverTime;
@@ -765,6 +837,7 @@ class OfferController extends Notifier<OfferState> {
     if (remaining == Duration.zero && _acceptKey == null) {
       _stopTimer();
       state = OfferState(phase: OfferPhase.expired, offer: offer);
+      _offerEnded();
       return;
     }
     _unreachableTicks = 0;
@@ -822,6 +895,7 @@ class OfferController extends Notifier<OfferState> {
     if (current.phase == OfferPhase.offered && remaining == Duration.zero && !current.acceptPending) {
       _stopTimer();
       state = current.copyWith(phase: OfferPhase.expired, remaining: Duration.zero);
+      _offerEnded();
       return;
     }
     // Fin du délai demandé par `Retry-After` : les boutons repartent.
@@ -942,6 +1016,17 @@ class OfferController extends Notifier<OfferState> {
   }
 
   void _apply(OfferAnswerResult result, OfferGesture gesture, DispatchOffer offer) {
+    _applyAnswer(result, gesture, offer);
+    // Proposition refusée, expirée ou retirée : une attribution reçue pendant son affichage est
+    // retrouvée.
+    if (state.phase == OfferPhase.declined ||
+        state.phase == OfferPhase.expired ||
+        state.phase == OfferPhase.unavailable) {
+      _offerEnded();
+    }
+  }
+
+  void _applyAnswer(OfferAnswerResult result, OfferGesture gesture, DispatchOffer offer) {
     final bool accepting = gesture == OfferGesture.accept;
     if (result is! OfferAnswerRetry) _retryUntil = null;
     if (result is OfferAnswerRefused &&
