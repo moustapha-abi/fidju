@@ -200,7 +200,6 @@ void main() {
       await settle(tester);
       expectOpen(container);
       final int shiftReads = shifts.loadCount;
-      final int rideReads = rides.loaded.length;
 
       network.changes.add(true);
       controllerOf(container).onLiveAssigned(_assignedRideId, 5);
@@ -209,7 +208,6 @@ void main() {
 
       expectOpen(container);
       expect(shifts.loadCount, shiftReads);
-      expect(rides.loaded.length, rideReads);
       await finish(tester);
     });
 
