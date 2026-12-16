@@ -18,13 +18,24 @@ abstract interface class SecureKeyValueStore {
 ///
 /// Sous iOS, les valeurs ne sont lisibles qu'après le premier déverrouillage de
 /// l'appareil et ne quittent pas l'appareil (ni sauvegarde, ni iCloud).
+///
+/// [resetOnError] (Android) : `true` par défaut, réglage du paquet (une erreur du
+/// Keystore efface le stockage). Une app qui garde dans ce stockage une clé sans
+/// laquelle ses données deviennent illisibles (app chauffeur : clé de la base) passe
+/// `false` : une panne passagère du Keystore lève alors une erreur au lieu d'effacer.
+/// Sans effet si [storage] est fourni.
 class FlutterSecureKeyValueStore implements SecureKeyValueStore {
-  FlutterSecureKeyValueStore({FlutterSecureStorage? storage})
-    : _storage =
-          storage ??
-          const FlutterSecureStorage(
-            iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
-          );
+  FlutterSecureKeyValueStore({FlutterSecureStorage? storage, this.resetOnError = true})
+    : _storage = storage ?? _defaultStorage(resetOnError: resetOnError);
+
+  static const IOSOptions _iosOptions = IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device);
+
+  static FlutterSecureStorage _defaultStorage({required bool resetOnError}) => resetOnError
+      ? const FlutterSecureStorage(iOptions: _iosOptions)
+      : FlutterSecureStorage(aOptions: const AndroidOptions(resetOnError: false), iOptions: _iosOptions);
+
+  /// Réglage demandé (sans effet si un [storage] a été fourni) : lu par les tests de configuration.
+  final bool resetOnError;
 
   final FlutterSecureStorage _storage;
 

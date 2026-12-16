@@ -5,8 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'core/app_overrides.dart';
+import 'core/outbox_wiring.dart';
+import 'data/local/local_databases.dart';
 import 'features/auth/configuration_error_app.dart';
 import 'features/auth/driver_auth_config.dart';
+import 'features/startup/local_database_gate.dart';
 import 'features/tracking/tracking_providers.dart';
 
 Future<void> main() async {
@@ -34,12 +37,21 @@ Future<void> main() async {
     runApp(const ConfigurationErrorApp());
     return;
   }
+  // Bases chiffrées ouvertes avant `runApp` : la file locale est fournie à tous les écrans.
+  // Si l'ouverture échoue, la porte affiche l'écran d'échec et propose de réessayer ; rien
+  // n'est effacé, ouvert en clair ni contourné.
+  final LocalDatabases? firstOpening = await tryOpenLocalDatabases(openLocalDatabases);
   runApp(
-    ProviderScope(
-      overrides: chauffeurAppOverrides(authConfig: authConfig, apiConfig: apiConfig),
-      // Suivi des positions pendant le service (L1-TRK-01) : sans paramètres fournis par
-      // l'app (mission 6), il reste à l'arrêt.
-      child: const TrackingHost(child: ChauffeurApp()),
+    LocalDatabaseGate(
+      open: openLocalDatabases,
+      opened: firstOpening,
+      builder: (BuildContext context, LocalDatabases opened) => ProviderScope(
+        overrides: chauffeurAppOverrides(authConfig: authConfig, apiConfig: apiConfig, databases: opened),
+        // La file locale se relance au démarrage, au retour du réseau et à la connexion.
+        // Suivi des positions (L1-TRK-01) : sans `trackingConfigRefreshIntervalProvider`,
+        // fourni par aucune app, il reste à l'arrêt : aucune position mesurée ni envoyée.
+        child: const TrackingHost(child: OutboxHost(child: ChauffeurApp())),
+      ),
     ),
   );
 }

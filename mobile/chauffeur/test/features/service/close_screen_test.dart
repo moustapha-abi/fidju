@@ -657,14 +657,16 @@ void main() {
     });
   });
 
-  group('app sans base locale (mission 6, #286)', () {
-    /// Ni file locale ni client d'API fournis, comme dans main.dart aujourd'hui.
-    Future<void> pumpLoadFailed(WidgetTester tester) async {
+  group('lecture impossible et déconnexion', () {
+    /// Ni file locale ni client d'API fournis : la lecture du service échoue. [pending] :
+    /// nombre d'actions en attente lu avant la confirmation (0 par défaut).
+    Future<void> pumpLoadFailed(WidgetTester tester, {Future<int> Function()? pending}) async {
       usePhonePortrait(tester);
       final ProviderContainer container = ProviderContainer(
         overrides: [
           closeGatewayProvider.overrideWithValue(close),
           driverSignOutProvider.overrideWithValue(signOut.call),
+          pendingActionCountProvider.overrideWithValue(pending ?? () async => 0),
         ],
       );
       addTearDown(container.dispose);
@@ -735,6 +737,62 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(fr.serviceSignOutFailed), findsNothing);
       expect(find.text(fr.serviceLoadFailedTitle), findsOneWidget);
+    });
+
+    group('actions en attente annoncées avant la confirmation (ADR 0014, point 7)', () {
+      Future<void> openConfirmation(WidgetTester tester, {Future<int> Function()? pending}) async {
+        await pumpLoadFailed(tester, pending: pending);
+        await tester.tap(button(fr.serviceSignOut));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('aucune action en attente : pas d\'avertissement', (tester) async {
+        await openConfirmation(tester);
+
+        expect(find.text(fr.serviceSignOutConfirmText), findsOneWidget);
+        expect(find.text(fr.serviceSignOutPending(1)), findsNothing);
+        expect(find.text(fr.serviceSignOutPendingUnknown), findsNothing);
+      });
+
+      testWidgets('plusieurs actions : le nombre et la perte sont annoncés ; confirmer déconnecte quand même', (tester) async {
+        await openConfirmation(tester, pending: () async => 3);
+
+        expect(find.text(fr.serviceSignOutPending(3)), findsOneWidget);
+        expect(fr.serviceSignOutPending(3), allOf(contains('3 actions'), contains('perdues')));
+        expect(signOut.calls, 0);
+
+        await tester.tap(inDialog(fr.serviceSignOut));
+        await tester.pumpAndSettle();
+
+        expect(signOut.calls, 1);
+      });
+
+      testWidgets('une action : singulier', (tester) async {
+        await openConfirmation(tester, pending: () async => 1);
+
+        expect(find.text(fr.serviceSignOutPending(1)), findsOneWidget);
+        expect(fr.serviceSignOutPending(1), allOf(contains('1 action '), contains('perdue')));
+      });
+
+      testWidgets('annuler garde la session et la file : rien n\'est déconnecté', (tester) async {
+        await openConfirmation(tester, pending: () async => 2);
+
+        await tester.tap(inDialog(fr.serviceSignOutCancel));
+        await tester.pumpAndSettle();
+
+        expect(signOut.calls, 0);
+        expect(find.text(fr.serviceSignOutPending(2)), findsNothing);
+      });
+
+      testWidgets('nombre illisible : avertissement prudent', (tester) async {
+        await openConfirmation(tester, pending: () async => throw StateError('base illisible'));
+
+        expect(find.text(fr.serviceSignOutPendingUnknown), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.tap(inDialog(fr.serviceSignOut));
+        await tester.pumpAndSettle();
+        expect(signOut.calls, 1);
+      });
     });
   });
 

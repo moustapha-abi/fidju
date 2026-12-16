@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:chauffeur/core/api_providers.dart';
 import 'package:chauffeur/core/app_overrides.dart';
+import 'package:chauffeur/core/secure_store.dart';
+import 'package:chauffeur/data/local/local_databases.dart';
 import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/auth/tablet_token_client.dart';
 import 'package:chauffeur/features/offer/offer_live.dart';
@@ -10,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
 
 import '../features/auth/auth_fakes.dart';
 
@@ -66,6 +70,8 @@ void main() {
   final DateTime start = DateTime.utc(2026, 12, 10, 8);
 
   late _MemoryStore storage;
+  late Directory databaseDirectory;
+  late LocalDatabases databases;
   late _Clock clock;
   late _FakeSigner signer;
   late List<http.Request> coreRequests;
@@ -79,6 +85,7 @@ void main() {
         ...chauffeurAppOverrides(
           authConfig: testConfig,
           apiConfig: apiConfig,
+          databases: databases,
           keycloakHttpClient: MockClient((http.Request request) async {
             keycloakRequests.add(request);
             return keycloakAnswer(request);
@@ -91,7 +98,7 @@ void main() {
           }),
         ),
         clientAssertionSignerProvider.overrideWithValue(signer),
-        tokenStoreProvider.overrideWithValue(SecureTokenStore(storage)),
+        chauffeurSecureStoreProvider.overrideWithValue(storage),
         sessionClockProvider.overrideWithValue(clock.call),
         // Les écouteurs réels de `chauffeurAppOverrides` restent en place ; seule la vue web
         // (sans plateforme en test) est remplacée.
@@ -109,7 +116,12 @@ void main() {
     refreshExpiresIn: 1800,
   );
 
-  setUp(() {
+  setUp(() async {
+    databaseDirectory = Directory.systemTemp.createTempSync('fidju_overrides_test_');
+    databases = await LocalDatabases.open(
+      directory: Directory(p.join(databaseDirectory.path, 'fidju_db')),
+      keyStore: _MemoryStore(),
+    );
     storage = _MemoryStore();
     clock = _Clock(start);
     signer = _FakeSigner();
@@ -117,6 +129,11 @@ void main() {
     keycloakRequests = <http.Request>[];
     keycloakAnswer = (http.Request request) => _json(500, <String, Object?>{});
     coreAnswer = (http.Request request) => _json(200, <String, Object?>{'ok': true});
+  });
+
+  tearDown(() async {
+    await databases.close();
+    if (databaseDirectory.existsSync()) databaseDirectory.deleteSync(recursive: true);
   });
 
   group('assemblage', () {
@@ -134,7 +151,7 @@ void main() {
     ProviderContainer containerFor(ApiConfig config) {
       final ProviderContainer c = ProviderContainer(
         overrides: [
-          ...chauffeurAppOverrides(authConfig: testConfig, apiConfig: config),
+          ...chauffeurAppOverrides(authConfig: testConfig, apiConfig: config, databases: databases),
           webSessionCleanerProvider.overrideWithValue(FakeCleaner(CallLog())),
         ],
       );

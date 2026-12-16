@@ -2,6 +2,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api_providers.dart';
+import '../../core/outbox_wiring.dart';
 import '../service/service_scope_listener.dart';
 import 'driver_auth_config.dart';
 import 'driver_login_failure.dart';
@@ -47,10 +48,14 @@ final Provider<LoginWebViewBuilder> loginWebViewBuilderProvider = Provider<Login
 );
 
 /// Écouteurs des changements de session pour l'app chauffeur : effacement de la
-/// session web à chaque déconnexion et à chaque fin de session. La file locale
-/// (mission 4) s'ajoute à cette liste quand elle est branchée.
+/// session web à chaque déconnexion et à chaque fin de session, état en mémoire des écrans
+/// et file locale (purge au changement de compte, mise à l'écart à l'expiration).
 final Provider<List<UserScopeListener>> chauffeurUserScopeListeners = Provider<List<UserScopeListener>>(
   (Ref ref) => <UserScopeListener>[
+    // La file d'abord : les actions du compte précédent sont purgées ou mises à l'écart avant
+    // que la vue web soit effacée et que les écrans relisent leur état. Les deux autres
+    // écouteurs ne dépendent pas de l'ordre entre eux ni de celui de la file.
+    OutboxUserScopeListener(ref),
     WebSessionScopeListener(ref.watch(webSessionCleanerProvider)),
     ServiceScopeListener(ref),
   ],

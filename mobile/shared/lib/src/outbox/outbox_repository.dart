@@ -233,6 +233,21 @@ class OutboxRepository {
     await _store.isolate(userId);
   });
 
+  /// Comme [onSessionExpired], quand l'app ne sait pas quel compte a expiré : met à
+  /// l'écart toutes les actions pas encore isolées. Les comptes sont lus dans le même
+  /// bloc que l'isolement : une action en cours d'enregistrement passe avant et est
+  /// isolée aussi. À appeler une fois la session fermée : plus rien ne s'ajoute ensuite.
+  Future<void> onCurrentSessionExpired() => _serialized(() async {
+    final Set<String> users = <String>{
+      for (final OutboxEntry entry in await _store.all())
+        if (!entry.isolated) entry.userId,
+    };
+    _expiredUsers.addAll(users);
+    for (final String userId in users) {
+      await _store.isolate(userId);
+    }
+  });
+
   static void _refuseIfForbidden(ApiOperation operation, String path) {
     if (!operation.isModification) {
       throw const OutboxRefusedException('lecture : jamais mise en file');
