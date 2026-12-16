@@ -32,6 +32,7 @@ DriverRide demoRide({
   OfferPaymentMethod? paymentMethod = OfferPaymentMethod.wave,
   int revision = 3,
   RideOrigin? origin = RideOrigin.app,
+  RideCancelAuthor? cancelledBy,
 }) => DriverRide(
   id: id,
   status: status,
@@ -43,7 +44,32 @@ DriverRide demoRide({
   paymentMethod: paymentMethod,
   revision: revision,
   origin: origin,
+  cancelledBy: cancelledBy,
 );
+
+/// Course `ANNULEE` telle que le cœur la sert au chauffeur (`Ride` du contrat) : [role] est
+/// `cancellation.cancelledBy.role` (`null` : pas de `cancellation`), [reason] le motif saisi à
+/// l'annulation, que l'app ne doit jamais lire. Lue par `DriverRide.tryParse`, comme en production.
+DriverRide cancelledRide({
+  String id = demoRideId,
+  String? role = 'PASSENGER',
+  String? reason = 'MOTIF-SECRET-A-NE-JAMAIS-LIRE',
+  int revision = 9,
+}) => DriverRide.tryParse(<String, Object?>{
+  'id': id,
+  'status': 'ANNULEE',
+  'revision': revision,
+  'origin': 'APP',
+  'passenger': <String, Object?>{'displayName': 'Awa'},
+  'pickup': <String, Object?>{'label': 'Boucotte, près de la pharmacie'},
+  if (role != null)
+    'cancellation': <String, Object?>{
+      'cancelledBy': <String, Object?>{'role': role},
+      'reason': ?reason,
+      'fromStatus': 'ACCEPTEE',
+      'cancelledAt': '2026-12-05T10:30:00Z',
+    },
+})!;
 
 /// Échéance fixe du délai d'attente Wave des tests : 10:35, soit 10 minutes après
 /// [demoNow]. Valeur de test seulement, fixée par le cœur dans l'app réelle.
