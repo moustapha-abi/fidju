@@ -995,7 +995,7 @@
     var defile = (nouvelle ? '<h1 class="chf-h1 ms-ok" role="status">' + ic('valide', 28) + c.t('d.ms.cleCreee') + '</h1>' : perdue ? '<h1 class="chf-h1 ms-ok ms-noir" role="alert">' + ic('alerte', 28) + c.t('d.ms.perdueTitre') + '</h1>' : '<h1 class="chf-h1">' + c.t('d.ms.cleTitre') + '</h1>') +
       '<div class="ms-carte"><span class="ms-lbl">' + ic('cadenas', 20) + c.t('d.ms.verrouille') + '</span><span class="ms-id">' + idMs(id) + '</span>' +
       '<span class="ms-leg">' + c.t('d.ms.idLegende') + '</span></div>' +
-      '<div class="ms-carte"><span class="ms-lbl">' + ic('bouclier', 20) + c.t('d.ms.empreinte') + '</span><span class="ms-emp" aria-label="' + MS_EMPREINTE.join(' ') + '">' + emp + '</span>' +
+      '<div class="ms-carte"><span class="ms-lbl">' + ic('bouclier', 20) + c.t('d.ms.empreinte') + '</span><span class="ms-emp" aria-label="' + E2.join(' ') + '">' + emp + '</span>' +
       '<span class="ms-leg">' + c.t('d.ms.empLegende') + '</span></div>' +
       '<div class="ms-carte"><span class="ms-lbl">' + ic('note', 20) + c.t('d.ms.cle') + '</span><pre class="ms-pem">' + pem + '</pre>' +
       '<button type="button" class="btn btn-s tab-btn2" data-toast="' + ui.esc(c.t('d.ms.copiee')) + '">' + ic('copier', 24) + c.t('d.ms.copier') + '</button></div>';
