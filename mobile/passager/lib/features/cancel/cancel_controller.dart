@@ -285,8 +285,9 @@ class CancelController extends _$CancelController {
     final bool sameRideShown = _active && state.rideId == rideId;
     switch (result) {
       case CancelDone(:final TrackedRide? ride):
-        // Succès : le doute est levé, la clé est épuisée.
-        _doubt = null;
+        // Succès : le doute de CETTE course est levé, la clé est épuisée. Une réponse
+        // tardive d'une autre course ne touche pas le doute gardé pour la course suivie.
+        if (_doubt?.rideId == rideId) _doubt = null;
         if (sameRideShown) {
           state = state.copyWith(phase: CancelPhase.done, clearDoubt: true, offline: offline);
         }
