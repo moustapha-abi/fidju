@@ -166,7 +166,7 @@ class _FlakyRepository extends OutboxRepository {
   }
 }
 
-Override flaky(_FlakyRepository Function(Ref ref) build) => outboxRepositoryProvider.overrideWith(build);
+Override _flakyOverride(_FlakyRepository Function(Ref ref) build) => outboxRepositoryProvider.overrideWith(build);
 
 _FlakyRepository _flaky(Ref ref, {required String failing, required int failures}) => _FlakyRepository(
   store: ref.watch(outboxStoreProvider),
@@ -413,11 +413,11 @@ void main() {
       final SecureKeyValueStore store = createChauffeurSecureStore();
 
       expect(store, isA<FlutterSecureKeyValueStore>());
-      expect((store as FlutterSecureKeyValueStore).storage.aOptions.resetOnError, isFalse);
+      expect((store as FlutterSecureKeyValueStore).resetOnError, isFalse);
       final ProviderContainer c = ProviderContainer();
       addTearDown(c.dispose);
       final SecureKeyValueStore provided = c.read(chauffeurSecureStoreProvider);
-      expect((provided as FlutterSecureKeyValueStore).storage.aOptions.resetOnError, isFalse);
+      expect((provided as FlutterSecureKeyValueStore).resetOnError, isFalse);
     });
 
     test('les jetons de la session sont écrits dans ce stockage (jamais dans un autre)', () async {
@@ -459,7 +459,7 @@ void main() {
       final ProviderContainer c = await phone.start(
         extra: <Override>[
           outboxReleaseRetryDelayProvider.overrideWithValue(shortWait()),
-          flaky((Ref ref) => repo = _flaky(ref, failing: 'chauffeur-A', failures: 0)),
+          _flakyOverride((Ref ref) => repo = _flaky(ref, failing: 'chauffeur-A', failures: 0)),
         ],
       );
       c.read(outboxLifecycleProvider);
@@ -487,7 +487,7 @@ void main() {
       final ProviderContainer c = await phone.start(
         extra: <Override>[
           outboxReleaseRetryDelayProvider.overrideWithValue(shortWait()),
-          flaky((Ref ref) => repo = _flaky(ref, failing: 'chauffeur-A', failures: 100)),
+          _flakyOverride((Ref ref) => repo = _flaky(ref, failing: 'chauffeur-A', failures: 100)),
         ],
       );
       c.read(outboxLifecycleProvider);
@@ -503,7 +503,7 @@ void main() {
       final ProviderContainer c = await phone.start(
         extra: <Override>[
           outboxReleaseRetryDelayProvider.overrideWithValue(const Duration(milliseconds: 1)),
-          flaky((Ref ref) => repo = _flaky(ref, failing: 'chauffeur-A', failures: 1000)),
+          _flakyOverride((Ref ref) => repo = _flaky(ref, failing: 'chauffeur-A', failures: 1000)),
         ],
       );
       c.read(outboxLifecycleProvider);

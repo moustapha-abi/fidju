@@ -8,11 +8,11 @@ void main() {
 
   group('FlutterSecureKeyValueStore : réglage Android resetOnError', () {
     test('par défaut : réglage du paquet inchangé (app passager)', () {
-      expect(FlutterSecureKeyValueStore().storage.aOptions.resetOnError, isTrue);
+      expect(FlutterSecureKeyValueStore().resetOnError, isTrue);
     });
 
     test('resetOnError: false : une panne du Keystore n\'efface rien', () {
-      expect(FlutterSecureKeyValueStore(resetOnError: false).storage.aOptions.resetOnError, isFalse);
+      expect(FlutterSecureKeyValueStore(resetOnError: false).resetOnError, isFalse);
     });
   });
 

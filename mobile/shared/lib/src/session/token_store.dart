@@ -25,7 +25,7 @@ abstract interface class SecureKeyValueStore {
 /// `false` : une panne passagère du Keystore lève alors une erreur au lieu d'effacer.
 /// Sans effet si [storage] est fourni.
 class FlutterSecureKeyValueStore implements SecureKeyValueStore {
-  FlutterSecureKeyValueStore({FlutterSecureStorage? storage, bool resetOnError = true})
+  FlutterSecureKeyValueStore({FlutterSecureStorage? storage, this.resetOnError = true})
     : _storage = storage ?? _defaultStorage(resetOnError: resetOnError);
 
   static const IOSOptions _iosOptions = IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device);
@@ -34,8 +34,8 @@ class FlutterSecureKeyValueStore implements SecureKeyValueStore {
       ? const FlutterSecureStorage(iOptions: _iosOptions)
       : FlutterSecureStorage(aOptions: const AndroidOptions(resetOnError: false), iOptions: _iosOptions);
 
-  /// Stockage sous-jacent : lu par les tests de configuration (réglages Android).
-  FlutterSecureStorage get storage => _storage;
+  /// Réglage demandé (sans effet si un [storage] a été fourni) : lu par les tests de configuration.
+  final bool resetOnError;
 
   final FlutterSecureStorage _storage;
 
