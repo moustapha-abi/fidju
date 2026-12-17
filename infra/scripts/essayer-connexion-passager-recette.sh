@@ -161,13 +161,19 @@ demarrer() { # demarrer : un démarrage, comme `docker compose up` (conteneur re
 }
 journal_courant() { if [ "$MODE" = image ]; then docker logs "$CONTENEUR" 2>&1; else cat "$WORK/kc-$ETAPE.log"; fi; }
 arreter() {
-  if [ "$MODE" = image ]; then docker rm -f "$CONTENEUR" >/dev/null 2>&1 || true; fi
+  if [ "$MODE" = image ]; then
+    # Arrêt propre (SIGTERM, comme `docker compose down`) : un SIGKILL perdrait les dernières écritures de la base H2
+    # (délai d'écriture de 0,5 s) ; le journal est lu AVANT la suppression du conteneur, sinon il est perdu.
+    docker stop -t 60 "$CONTENEUR" >/dev/null 2>&1 || true
+    if [ "$ETAPE" -gt 0 ] && [ "$DEMARRE" = 1 ]; then journal_courant >> "$WORK/journal-total.log" 2>/dev/null || true; fi
+    docker rm -f "$CONTENEUR" >/dev/null 2>&1 || true
+  fi
   if [ "$MODE" = dist ] && [ -d "$WORK/kc" ]; then
     pkill -f "kc.home.dir=$WORK/kc" 2>/dev/null || true
     local i; for i in $(seq 1 60); do pgrep -f "kc.home.dir=$WORK/kc" >/dev/null 2>&1 || break; sleep 1; done
     pkill -9 -f "kc.home.dir=$WORK/kc" 2>/dev/null || true
   fi
-  if [ "$ETAPE" -gt 0 ] && [ "$DEMARRE" = 1 ]; then journal_courant >> "$WORK/journal-total.log" 2>/dev/null || true; fi
+  if [ "$MODE" = dist ] && [ "$ETAPE" -gt 0 ] && [ "$DEMARRE" = 1 ]; then journal_courant >> "$WORK/journal-total.log" 2>/dev/null || true; fi
   DEMARRE=0
 }
 lignes_reglages() { journal_courant | grep -F '[fidju-keycloak]' || true; }
@@ -539,7 +545,10 @@ arreter
 LOG="$WORK/journal-total.log"
 cas "Journal non vide (le contrôle a de quoi chercher)" "oui" "$([ "$(wc -l < "$LOG")" -gt 200 ] && echo oui || echo non)"
 cas "Un identifiant et une adresse d'un échec de connexion NE SONT PAS copiés dans le journal du conteneur" "0" "$(grep -cF -e "$TEMOIN" -e '198.51.100.20' -e '203.0.113.77' "$LOG" || true)"
-cas "…mais ils sont dans le journal des connexions en base (90 jours), lu après un nouveau démarrage" "oui" "$(demarrer; lire "/$REALM/events?max=2000&type=LOGIN_ERROR" | jq -r --arg t "$TEMOIN" 'if any(.[]; .details.username == $t) then "oui" else "non" end')"
+demarrer
+cas "…mais ils sont dans le journal des connexions en base (90 jours), lu après un nouveau démarrage" "oui" "$(lire "/$REALM/events?max=2000&type=LOGIN_ERROR" | jq -r --arg t "$TEMOIN" 'if any(.[]; .details.username == $t) then "oui" else "non" end')"
+# Le démarrage en cours n'est pas encore dans le journal cumulé (ajouté à l'arrêt) : il est joint à une copie.
+cp "$LOG" "$WORK/journal-verif.log"; journal_courant >> "$WORK/journal-verif.log" 2>/dev/null || true; LOG="$WORK/journal-verif.log"
 trouves=0
 while IFS= read -r motif; do [ -n "$motif" ] || continue; if grep -qF -- "$motif" "$LOG"; then trouves=$((trouves + 1)); fi; done < <(
   while IFS= read -r t; do [ -n "$t" ] || continue; echo "$t"; echo "${t#*.}"; echo "${t##*.}"; done < "$WORK/tickets.txt"
