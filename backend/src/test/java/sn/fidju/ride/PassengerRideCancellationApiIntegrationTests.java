@@ -330,6 +330,8 @@ class PassengerRideCancellationApiIntegrationTests {
         String replay = cancel(passenger, ride, key, body)
                 .andExpect(status().isOk())
                 .andExpect(header().string(RideIdempotency.REPLAYED_HEADER, "true"))
+                // ADR 0084, décision 3 : le passager rejoue sa propre annulation, donc relit son propre motif.
+                .andExpect(jsonPath("$.cancellation.reason").value(REASON))
                 .andExpect(jsonPath("$.cancellation.cancelledBy.role").value("PASSENGER"))
                 .andExpect(jsonPath("$.cancellation.cancelledBy.userId").doesNotExist())
                 // ADR 0069 : le masquage du compte ne touche que le chauffeur ; le passager garde le sien au rejeu.
@@ -394,6 +396,126 @@ class PassengerRideCancellationApiIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
         assertThat((String) JsonPath.read(asOperator, "$.cancellation.cancelledBy.userId"))
                 .isEqualTo(passenger.toString());
+    }
+
+    // ---------------------------------------------------------------- motif du chauffeur ou de l'opérateur
+
+    private static final String OTHER_REASON = "Motif fictif saisi par le chauffeur ou l'opérateur";
+
+    /**
+     * ADR 0084, décision 3 (contrat 3.25.0), de bout en bout : le chauffeur attribué annule avec un motif ; il le
+     * relit dans sa réponse et dans ses lectures (chauffeur et back-office inchangés), le passager ne le reçoit ni dans
+     * le détail, ni dans la liste, ni dans le journal, mais voit toujours le rôle de l'auteur, le statut de départ et
+     * l'heure. Le motif reste en base.
+     */
+    @Test
+    void theReasonOfTheDriverWhoCancelledNeverReachesThePassenger() throws Exception {
+        UUID ride = insertAppRide(passenger, RideStatus.ACCEPTEE);
+
+        String driverResponse = mvc.perform(post(RIDES + "/" + ride + "/cancel")
+                        .header(HttpHeaders.AUTHORIZATION, driverBearer())
+                        .header(KEY, UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(OTHER_REASON, false)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat((String) JsonPath.read(driverResponse, "$.cancellation.reason")).isEqualTo(OTHER_REASON);
+
+        assertThatThePassengerNeverGetsTheReason(ride, "DRIVER");
+        assertThat(jdbc.queryForObject("SELECT cancellation_reason FROM fidju.rides WHERE id = ?", String.class, ride))
+                .isEqualTo(OTHER_REASON);
+        // Le chauffeur et le back-office relisent le motif.
+        for (String bearer : List.of(driverBearer(), TestTokens.tokenFor("OPERATOR").bearer())) {
+            String detail = mvc.perform(get(RIDES + "/" + ride).header(HttpHeaders.AUTHORIZATION, bearer))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            String journal = mvc.perform(get(RIDES + "/" + ride + "/events").header(HttpHeaders.AUTHORIZATION, bearer))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertThat((String) JsonPath.read(detail, "$.cancellation.reason")).isEqualTo(OTHER_REASON);
+            for (JsonNode item : JSON.readTree(journal).get("items")) {
+                if ("ANNULEE".equals(item.get("toStatus").asText())) {
+                    assertThat(item.get("reason").asText()).isEqualTo(OTHER_REASON);
+                }
+            }
+        }
+    }
+
+    /** Même chose pour l'opérateur, qui annule une course du passager et relit son motif dans sa propre réponse. */
+    @Test
+    void theReasonOfTheOperatorWhoCancelledNeverReachesThePassenger() throws Exception {
+        UUID ride = insertAppRide(passenger, RideStatus.RECHERCHE);
+
+        String operatorResponse = mvc.perform(post(RIDES + "/" + ride + "/cancel")
+                        .header(HttpHeaders.AUTHORIZATION, TestTokens.tokenFor("OPERATOR").bearer())
+                        .header(KEY, UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(OTHER_REASON, false)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat((String) JsonPath.read(operatorResponse, "$.cancellation.reason")).isEqualTo(OTHER_REASON);
+
+        assertThatThePassengerNeverGetsTheReason(ride, "OPERATOR");
+    }
+
+    /**
+     * Rejeu (contrat 3.25.0 : aucune exception au rejeu à l'identique) : la seule réponse mémorisée pour le passager
+     * est celle de sa commande, écrite avant toute annulation ; rejouée après l'annulation par l'opérateur, elle est
+     * rendue telle quelle, sans motif ni annulation.
+     */
+    @Test
+    void aReplayedAnswerOfThePassengerNeverCarriesTheReasonOfAnotherAuthor() throws Exception {
+        UUID orderKey = UUID.randomUUID();
+        String orderBody = body(insertEstimate(passenger));
+        String created = order(orderKey, orderBody).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID ride = UUID.fromString(JsonPath.read(created, "$.id"));
+        mvc.perform(post(RIDES + "/" + ride + "/cancel")
+                        .header(HttpHeaders.AUTHORIZATION, TestTokens.tokenFor("OPERATOR").bearer())
+                        .header(KEY, UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(OTHER_REASON, false)))
+                .andExpect(status().isOk());
+
+        String replay = order(orderKey, orderBody)
+                .andExpect(status().isCreated())
+                .andExpect(header().string(RideIdempotency.REPLAYED_HEADER, "true"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(replay).doesNotContain(OTHER_REASON);
+        assertThat(JSON.readTree(replay)).isEqualTo(JSON.readTree(created));
+        awaitDelivered(ride.toString());
+    }
+
+    /** Détail, liste et journal du passager d'une course annulée par {@code authorRole} (chauffeur ou opérateur). */
+    private void assertThatThePassengerNeverGetsTheReason(UUID ride, String authorRole) throws Exception {
+        String detail = mvc.perform(get(RIDES + "/" + ride).header(HttpHeaders.AUTHORIZATION, passengerBearer(passenger)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String list = mvc.perform(get(RIDES).header(HttpHeaders.AUTHORIZATION, passengerBearer(passenger)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String journal = mvc.perform(get(RIDES + "/" + ride + "/events")
+                        .header(HttpHeaders.AUTHORIZATION, passengerBearer(passenger)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        for (JsonNode cancellation : List.of(
+                JSON.readTree(detail).get("cancellation"), JSON.readTree(list).get("items").get(0).get("cancellation"))) {
+            assertThat(cancellation.has("reason")).as("clé reason").isFalse();
+            assertThat(cancellation.get("cancelledBy").get("role").asText()).isEqualTo(authorRole);
+            assertThat(cancellation.get("fromStatus").asText()).isNotEmpty();
+            assertThat(cancellation.get("cancelledAt").asText()).isNotEmpty();
+        }
+        JsonNode cancelEvent = null;
+        for (JsonNode item : JSON.readTree(journal).get("items")) {
+            assertThat(item.get("reason").isNull()).as("motif du journal").isTrue();
+            if ("ANNULEE".equals(item.get("toStatus").asText())) {
+                cancelEvent = item;
+            }
+        }
+        assertThat(cancelEvent).isNotNull();
+        assertThat(cancelEvent.get("actor").get("role").asText()).isEqualTo(authorRole);
+        assertThat(cancelEvent.get("fromStatus").asText()).isNotEmpty();
+        assertThat(cancelEvent.get("occurredAt").asText()).isNotEmpty();
+        for (String received : List.of(detail, list, journal)) {
+            assertThat(received).doesNotContain(OTHER_REASON);
+        }
     }
 
     // ---------------------------------------------------------------- journaux
