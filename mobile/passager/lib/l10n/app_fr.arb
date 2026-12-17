@@ -348,6 +348,10 @@
   "@loginOfflineBannerVerify": {
     "description": "Bandeau affiché quand aucun réseau n’est disponible au moment de vérifier le code."
   },
+  "loginSessionEndedBanner": "Votre session a pris fin. Saisissez votre numéro pour vous reconnecter.",
+  "@loginSessionEndedBanner": {
+    "description": "Bandeau d’information en haut de l’écran du numéro quand il s’ouvre parce que la session a pris fin sans que le passager l’ait demandé (30 jours sans ouvrir l’app, 90 jours, refus du serveur d’identité). Absent à l’étape du code, après une déconnexion volontaire, à la première installation et pour un compte désactivé."
+  },
   "loginPhoneSemanticsLabel": "Numéro de téléphone, 9 chiffres après +221",
   "@loginPhoneSemanticsLabel": {
     "description": "Libellé lu par le lecteur d’écran pour le champ du numéro : le préfixe +221 est fixe."

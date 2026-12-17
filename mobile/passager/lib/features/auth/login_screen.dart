@@ -81,6 +81,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final DateTime now = _now();
     final TextTheme text = FidjuTypography.of(context);
     final bool codeStep = login.step == LoginStep.code;
+    final SessionState? session = ref.watch(sessionControllerProvider).value;
+    final bool offlineBanner =
+        login.error == LoginError.offline && login.codeStatus == CodeStatus.usable;
+    // Écran ouvert parce que la session a pris fin : il le dit, à l'étape du numéro seulement.
+    // Un compte désactivé garde son message ; un seul bandeau vif à la fois (« Pas de réseau »
+    // passe devant, le texte revient avec lui).
+    final bool sessionEndedBanner =
+        !codeStep &&
+        !offlineBanner &&
+        session is SessionExpired &&
+        session.reason != SessionEndReason.accountDisabled;
 
     return PopScope(
       canPop: !codeStep,
@@ -99,9 +110,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   child: FidjuLogo(semanticLabel: l10n.appTitle, width: 140),
                 ),
                 const SizedBox(height: FidjuSpacing.xxxl),
-                if (login.error == LoginError.offline && login.codeStatus == CodeStatus.usable) ...<Widget>[
+                if (offlineBanner) ...<Widget>[
                   OfflineBanner(
                     message: codeStep ? l10n.loginOfflineBannerVerify : l10n.loginOfflineBanner,
+                  ),
+                  const SizedBox(height: FidjuSpacing.lg),
+                ] else if (sessionEndedBanner) ...<Widget>[
+                  StatusBanner(
+                    key: const ValueKey<String>('login-session-ended'),
+                    message: l10n.loginSessionEndedBanner,
+                    variant: StatusBannerVariant.warning,
                   ),
                   const SizedBox(height: FidjuSpacing.lg),
                 ],

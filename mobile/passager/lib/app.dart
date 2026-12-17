@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_router.dart';
+import 'features/auth/session_end_login.dart';
+import 'features/auth/session_opening.dart';
 import 'features/ride/tracking/ride_recovery.dart';
 import 'l10n/generated/app_localizations.dart';
 
@@ -14,8 +16,13 @@ class PassagerApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Course en cours retrouvée au lancement : ouvre le suivi (L1-RID-01, L1-RID-04).
+    // Course en cours retrouvée à l'ouverture d'une session : ouvre le suivi (L1-RID-01,
+    // L1-RID-04, L1-ACC-01).
     ref.watch(rideRecoveryProvider);
+    // Session renouvelée à l'ouverture de l'app et à chaque retour au premier plan, écran du
+    // numéro ouvert quand elle prend fin (L1-ACC-01, ADR 0086).
+    ref.watch(sessionOpeningProvider);
+    ref.watch(sessionEndLoginProvider);
     return MaterialApp.router(
       onGenerateTitle: (BuildContext context) => AppLocalizations.of(context).appTitle,
       theme: FidjuTheme.light(),
