@@ -405,8 +405,11 @@ jobs:
           # Redémarre Keycloak et attend la fin de ses réglages (ou une ligne ATTENTION : code 1).
           redemarrer_keycloak() {
             local depuis
-            depuis="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             docker compose restart keycloak >/dev/null
+            # Instant de démarrage du nouveau processus, pas l'heure d'avant l'arrêt : sinon les dernières lignes
+            # de l'ancien (réglages encore en cours, coupés par l'arrêt) passent pour celles du nouveau.
+            depuis="$(docker inspect --format '{{.State.StartedAt}}' "$(docker compose ps -q keycloak)")"
+            [ -n "$depuis" ] || { echo "Heure de démarrage de Keycloak introuvable." >&2; return 1; }
             infra/scripts/attendre-reglages-keycloak.sh "$depuis"
           }
           essayer() { # mode [ancien secret]
