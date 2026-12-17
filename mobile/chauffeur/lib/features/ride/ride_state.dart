@@ -55,6 +55,7 @@ class RideState {
     this.paidAfterWait = false,
     this.readFailed = false,
     this.rereadPending = false,
+    this.waveReadStopped = false,
   });
 
   /// Course suivie, donnée à l'ouverture de l'écran.
@@ -99,6 +100,12 @@ class RideState {
   /// ou un refus définitif (401, 403, 404).
   final bool rereadPending;
 
+  /// Vrai quand la relecture du paiement Wave s'est arrêtée sur un refus définitif du cœur
+  /// (401, 403, 404) : l'écran le dit et offre « Actualiser », l'encaissement reste possible.
+  /// Remis à faux par une lecture réussie ; une autre course, la fin de session ou la sortie de
+  /// l'étape Wave (course payée, annulée) le remettent à zéro avec l'état.
+  final bool waveReadStopped;
+
   RideState copyWith({
     RidePhase? phase,
     DriverRide? ride,
@@ -113,6 +120,7 @@ class RideState {
     bool? paidAfterWait,
     bool? readFailed,
     bool? rereadPending,
+    bool? waveReadStopped,
   }) => RideState(
     rideId: rideId,
     phase: phase ?? this.phase,
@@ -127,5 +135,6 @@ class RideState {
     paidAfterWait: paidAfterWait ?? this.paidAfterWait,
     readFailed: readFailed ?? this.readFailed,
     rereadPending: rereadPending ?? this.rereadPending,
+    waveReadStopped: waveReadStopped ?? this.waveReadStopped,
   );
 }

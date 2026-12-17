@@ -20,6 +20,7 @@ class WavePaymentCard extends StatelessWidget {
     this.amountLabel,
     this.amount,
     this.offlineHint,
+    this.stopped = false,
   });
 
   /// Attente en cours (anneau animé) ; sinon, paiement refusé (croix).
@@ -35,6 +36,10 @@ class WavePaymentCard extends StatelessWidget {
 
   /// Montant dû, unité comprise (`500 FCFA`) ; absent si le cœur n'a pas servi de montant.
   final String? amount;
+
+  /// La relecture du paiement est arrêtée : en attente, l'anneau ne tourne plus et un sablier
+  /// immobile le remplace.
+  final bool stopped;
 
   /// Indication « Pas de réseau », avec son pictogramme ; absente quand le réseau répond.
   final String? offlineHint;
@@ -55,7 +60,9 @@ class WavePaymentCard extends StatelessWidget {
             Row(
               children: <Widget>[
                 ExcludeSemantics(
-                  child: waiting
+                  child: waiting && stopped
+                      ? const Icon(Icons.hourglass_top, size: 34, color: FidjuColors.yellow)
+                      : waiting
                       ? const SizedBox.square(
                           dimension: 34,
                           child: CircularProgressIndicator(

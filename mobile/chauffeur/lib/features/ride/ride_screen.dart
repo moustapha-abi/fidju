@@ -618,8 +618,13 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
           final int? due = ride.amountDueXof;
           final String? dueText = due == null ? null : l10n.offerAmountValue(formatXof(due));
           final bool waiting = wave == RideWaveStage.waiting;
+          // Relecture arrêtée par un refus du cœur : le message et « Actualiser » remplacent
+          // l'indication « Pas de réseau », l'encaissement reste offert à la même place.
+          final bool stopped = state.waveReadStopped;
           return scaffold(
             showOfflineStrip: false,
+            // Carte, message et trois boutons peuvent dépasser l'écran (texte agrandi) : indice.
+            scrollHint: stopped,
             body: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
@@ -640,10 +645,15 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                   amount: dueText,
                   text: waiting ? l10n.waveWaitingText : l10n.waveCashText,
                   // Hors attente, la consigne n'affirme rien sur le paiement.
-                  offlineHint: state.offline
+                  offlineHint: state.offline && !stopped
                       ? (waiting ? l10n.waveWaitingOffline : l10n.waveFallbackOffline)
                       : null,
+                  stopped: stopped,
                 ),
+                if (stopped) ...<Widget>[
+                  const SizedBox(height: FidjuSpacing.xl),
+                  readFailureNotice,
+                ],
               ],
             ),
             actions: <Widget>[
@@ -672,6 +682,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                   secondary: true,
                   onPressed: () => _openWaveQr(ride),
                 ),
+              if (stopped) refreshSecondary,
             ],
           );
         }
