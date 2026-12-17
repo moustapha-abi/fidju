@@ -98,8 +98,9 @@
 #       - secret POSÉ : client créé ou remis à l'état voulu à chaque démarrage, avec ce secret : confidentiel,
 #         compte de service seul (ni code, ni connexion directe, ni implicite, ni appareil, ni CIBA, ni échange
 #         de jetons), jeton de 300 secondes, `fullScopeAllowed` faux, aucun mappeur, aucune portée facultative
-#         (ni `offline_access`), aucune portée de rôle de royaume, et les seuls rôles `manage-users` et
-#         `view-users` du client `realm-management` : ceux que le cœur emploie (KeycloakHttpAdmin), jamais
+#         (ni `offline_access`), aucune portée de rôle de royaume, et les seuls rôles attribués `manage-users` et
+#         `view-users` du client `realm-management` (view-users inclut query-users et query-groups : ce sont les
+#         rôles effectifs du jeton) : ceux que le cœur emploie (KeycloakHttpAdmin), jamais
 #         `realm-admin` ni `impersonation`. Le compte de service ne garde aucun autre rôle ni groupe : un droit
 #         ajouté à la main est retiré au démarrage suivant. Le client est écrit DÉSACTIVÉ, réglé, ses droits sont
 #         RELUS et comparés à la liste voulue, et il n'est activé qu'à la fin : tout échec le laisse désactivé.

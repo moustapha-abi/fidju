@@ -12,8 +12,8 @@
 #
 # Modes :
 #   sans-secret    secret absent : aucun client actif (inexistant ou désactivé), aucun jeton, rien d'autre ne bouge ;
-#   controle       secret posé : client exactement réglé (confidentiel, compte de service seul, droits strictement
-#                  manage-users et view-users), jeton de service et ses revendications, suite d'appels du cœur
+#   controle       secret posé : client exactement réglé (confidentiel, compte de service seul, droits attribués strictement
+#                  manage-users et view-users, droits effectifs ces deux-là et les deux que view-users inclut), jeton de service et ses revendications, suite d'appels du cœur
 #                  (créer un compte DRIVER, lui donner son rôle, le chercher, le désactiver, révoquer ses sessions,
 #                  retirer son rôle, le supprimer), refus attendus, audience fidju-backend des autres clients ;
 #   derive         ajoute à la main des droits en trop et des flux ouverts, et prouve qu'ils sont réels (jeton) ;
@@ -214,7 +214,7 @@ if [ "$mode" = controle ]; then
   verifie "client activé, confidentiel, authentifié par secret, compte de service activé, pas bearer-only" "true false client-secret true false" \
     "$(jq -r '[.enabled, .publicClient, .clientAuthenticatorType, .serviceAccountsEnabled, .bearerOnly] | map(tostring) | join(" ")' <<<"$client")"
   verifie "ni code d'autorisation, ni implicite, ni connexion directe, ni autorisations fines : un seul flux, le compte de service" "false false false false" \
-    "$(jq -r '[.standardFlowEnabled, .implicitFlowEnabled, .directAccessGrantsEnabled, .authorizationServicesEnabled] | map(tostring) | join(" ")' <<<"$client")"
+    "$(jq -r '[.standardFlowEnabled, .implicitFlowEnabled, .directAccessGrantsEnabled, (.authorizationServicesEnabled // false)] | map(tostring) | join(" ")' <<<"$client")"
   verifie "ni appareil, ni CIBA, ni échange de jetons ; aucun jeton de renouvellement pour le compte de service" "false false false false" \
     "$(jq -r '[(.attributes["oauth2.device.authorization.grant.enabled"] // "false"), (.attributes["oidc.ciba.grant.enabled"] // "false"), (.attributes["standard.token.exchange.enabled"] // "false"), (.attributes["client_credentials.use_refresh_token"] // "false")] | join(" ")' <<<"$client")"
   verifie "portée de rôles limitée (fullScopeAllowed faux)" "false" "$(jq -r '.fullScopeAllowed' <<<"$client")"
@@ -227,9 +227,20 @@ if [ "$mode" = controle ]; then
   verifie "portée de rôles de royaume : aucune" "0" "$(jq '(.realmMappings // []) | length' <<<"$portees")"
   verifie "portée de rôles de clients : realm-management seul, manage-users et view-users seuls" "realm-management manage-users view-users" \
     "$(jq -r '(.clientMappings // {}) as $c | ($c | keys | join(",")) + " " + ([($c["realm-management"].mappings // [])[].name] | sort | join(" "))' <<<"$portees")"
+  # Keycloak n'émet authorizationServicesEnabled que lorsqu'il est activé (champ absent sinon) : absent vaut faux, vrai reste vrai.
+  # view-users est un rôle composite de Keycloak : il contient query-users et query-groups. Les rôles DIRECTEMENT attribués
+  # sont manage-users et view-users seuls (contrôlés plus bas) ; les rôles EFFECTIFS, ceux du jeton, sont ces deux-là et
+  # leurs rôles inclus, soit quatre rôles, et pas un de plus.
+  verifie "view-users est composite : il inclut query-groups et query-users, rien d'autre" "query-groups query-users" \
+    "$(api GET "fidju/clients/$id_gestion/roles/view-users/composites" | jq -r '[.[].name] | sort | join(" ")')"
+  verifie "manage-users n'inclut aucun rôle hors query-groups et query-users" "0" \
+    "$(api GET "fidju/clients/$id_gestion/roles/manage-users/composites" | jq '[.[].name | select(. != "query-groups" and . != "query-users")] | length')"
   uid_compte="$(api GET "fidju/clients/$id_coeur/service-account-user" | jq -r '.id')"
   verifie "compte de service : aucun rôle de royaume hors rôle par défaut (aucun rôle de l'application), realm-management : manage-users et view-users, rien d'autre" \
     "gestion:manage-users gestion:view-users royaume:default-roles-fidju" "$(roles_du_compte "$uid_compte" "$id_gestion" | tr '\n' ' ' | sed 's/ $//')"
+  verifie "compte de service : rôles effectifs de realm-management : les deux attribués et leurs rôles inclus, quatre rôles, rien d'autre" \
+    "manage-users query-groups query-users view-users" \
+    "$(api GET "fidju/users/$uid_compte/role-mappings/clients/$id_gestion/composite" | jq -r '[.[].name] | sort | join(" ")')"
   verifie "compte de service : aucun rôle d'un autre client que realm-management" "0" \
     "$(api GET "fidju/users/$uid_compte/role-mappings" | jq '[(.clientMappings // {}) | to_entries[] | select(.key != "realm-management")] | length')"
   verifie "compte de service : aucun groupe" "0" "$(api GET "fidju/users/$uid_compte/groups" | jq 'length')"
@@ -249,7 +260,7 @@ if [ "$mode" = controle ]; then
     ok "jeton de service obtenu par client_credentials avec le secret du serveur"
     charge "$dossier/jeton-coeur" >"$dossier/charge.json"
     verifie "  … azp fidju-backend, émetteur du royaume fidju" "fidju-backend oui" "$(jq -r '.azp + " " + (if (.iss | test("/auth/realms/fidju$")) then "oui" else "non" end)' "$dossier/charge.json")"
-    verifie "  … droits dans le jeton : realm-management seul, manage-users et view-users seuls" "realm-management manage-users view-users" \
+    verifie "  … droits dans le jeton : realm-management seul, les quatre rôles effectifs (manage-users, view-users et les deux que view-users inclut), ni realm-admin ni impersonation" "realm-management manage-users query-groups query-users view-users" \
       "$(jq -r '(.resource_access // {}) as $r | ($r | keys | join(",")) + " " + ([($r["realm-management"].roles // [])[]] | sort | join(" "))' "$dossier/charge.json")"
     verifie "  … aucun rôle de l'application, ni offline_access, dans le jeton" "0" \
       "$(jq '[(.realm_access.roles // [])[] | select(. == "PASSENGER" or . == "DRIVER" or . == "OPERATOR" or . == "FLEET_MANAGER" or . == "SUPPORT" or . == "ADMIN" or . == "TABLET" or . == "fidju-double-facteur" or . == "offline_access")] | length' "$dossier/charge.json")"
