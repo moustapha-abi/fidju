@@ -9,6 +9,7 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../alert/alert_flow.dart';
 import '../../auth/return_location.dart';
 import '../../cancel/cancel_route.dart';
+import '../../rating/rate_view.dart';
 import '../order/order_controller.dart';
 import '../price/price_providers.dart';
 import '../price/xof_format.dart';
@@ -28,7 +29,9 @@ import 'tracking_route.dart';
 /// - `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` : étapes Acceptée, Sur place, En course
 ///   et carte du chauffeur (maquette `p_suivi`), avec le bouton Alerte (ADR 0024) ;
 /// - `TERMINEE` : arrivée et montant dû (maquette `p_arrivee`) ;
-/// - `PAYEE` et `ANNULEE` : message de fin (maquette `p_annulee` pour `ANNULEE`).
+/// - `PAYEE` : « Course payée » et la note de la course (L1-SAF-02, `RateRideView`, maquette
+///   `p_payee`) ;
+/// - `ANNULEE` : message de fin (maquette `p_annulee`).
 ///
 /// L'annulation est offerte avant la prise en charge (L1-RID-04, ADR 0084) :
 /// « Annuler la demande » en recherche et en attente de l'opérateur, lien « Annuler » en
@@ -94,6 +97,13 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
       // L'adresse change d'abord : l'écran ne passe pas par « Aucune course en cours ».
       GoRouter.maybeOf(context)?.go('/');
       ref.read(orderProvider.notifier).finish();
+    }
+
+    // « Course payée » : écran de la note (maquette `p_payee`, L1-SAF-02), sans logo.
+    if (ride != null &&
+        ride.stage == TrackingStage.paid &&
+        tracking.issue != TrackingIssue.notFound) {
+      return RateRideView(key: const ValueKey<String>('tracking-paid'), onBackHome: backHome);
     }
 
     return Scaffold(

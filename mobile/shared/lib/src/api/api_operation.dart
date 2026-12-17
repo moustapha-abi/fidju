@@ -221,6 +221,16 @@ class ApiOperation {
     path: '/api/v1/safety/reports',
   );
 
+  /// Le passager note la course : note de 1 à 5 et commentaire facultatif, course `TERMINEE` ou
+  /// `PAYEE` (sinon `409 RIDE_NOT_FINISHED`) ; une note par personne et par course (`409
+  /// RATING_ALREADY_SUBMITTED`). La course est dans le corps (`rideId`). Porte `Idempotency-Key`,
+  /// obligatoire. L'app passager l'envoie en appel direct, jamais en file locale.
+  static const ApiOperation rateRide = ApiOperation(
+    operationId: 'rateRide',
+    method: 'POST',
+    path: '/api/v1/safety/ratings',
+  );
+
   /// Toutes les opérations déclarées par le client. Chaque partie suivante du
   /// socle et chaque écran y ajoute les siennes ; le test de conformité les
   /// vérifie toutes.
@@ -251,6 +261,7 @@ class ApiOperation {
     recordCashPayment,
     declareWaveQrPayment,
     reportRideIssue,
+    rateRide,
   ];
 
   @override
