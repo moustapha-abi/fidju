@@ -162,10 +162,14 @@ class _RateRideViewState extends ConsumerState<RateRideView> {
     if (state.rideId == null) return const Scaffold(backgroundColor: FidjuColors.white);
 
     final bool finished = state.phase == RatePhase.saved || state.phase == RatePhase.refused;
-    // Pendant l'envoi, le geste « retour » du système ne quitte pas l'écran : le passager ne
-    // le quitte pas sans savoir.
+    // Le geste « retour » du système vaut « Retour à l'accueil » : il termine le suivi, pour que
+    // la note ne soit jamais reproposée. Pendant l'envoi il reste bloqué (clavier ouvert, le
+    // système ferme d'abord le clavier).
     return PopScope(
-      canPop: state.canGoBack,
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop) _back();
+      },
       child: Scaffold(
         backgroundColor: FidjuColors.white,
         body: SafeArea(

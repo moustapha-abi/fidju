@@ -7,9 +7,11 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:passager/features/rating/rate_gateway.dart';
 import 'package:passager/features/rating/rate_models.dart';
 import 'package:passager/features/ride/price/xof_format.dart';
+import 'package:passager/features/ride/tracking/tracking_route.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
 import '../../support/capture_fonts.dart';
@@ -570,6 +572,67 @@ void main() {
 
       expect(find.text('accueil'), findsOneWidget);
       expect(gateway.sent, hasLength(1));
+    });
+  });
+
+  group('retour système', () {
+    Future<void> systemBack(WidgetTester tester) async {
+      await tester.binding.handlePopRoute();
+      await pumpFrames(tester);
+    }
+
+    testWidgets('en saisie : comme « Retour à l\'accueil », puis /suivi ne repropose rien', (
+      WidgetTester tester,
+    ) async {
+      await pumpRate(tester, gateway: gateway);
+      await rateFour(tester);
+      await typeComment(tester, 'Pas envoyé.');
+
+      await systemBack(tester);
+
+      expect(find.text('accueil'), findsOneWidget);
+      expect(gateway.sent, isEmpty);
+      GoRouter.of(tester.element(find.byType(Scaffold).first)).go(trackingRoutePath);
+      await pumpFrames(tester);
+      expect(find.byKey(starsKey), findsNothing);
+      expect(find.byKey(commentKey), findsNothing);
+      expect(find.text(fr.rateTitle), findsNothing);
+    });
+
+    testWidgets('après « Note enregistrée » : retour à l\'accueil', (WidgetTester tester) async {
+      await pumpRate(tester, gateway: gateway);
+      await rateFour(tester);
+      await tapKey(tester, sendKey);
+
+      await systemBack(tester);
+
+      expect(find.text('accueil'), findsOneWidget);
+    });
+
+    testWidgets('note refusée ou non confirmée : retour à l\'accueil', (WidgetTester tester) async {
+      gateway.answer = () => const RateUnconfirmed(RateDoubtCause.network);
+      await pumpRate(tester, gateway: gateway);
+      await rateFour(tester);
+      await tapKey(tester, sendKey);
+
+      await systemBack(tester);
+
+      expect(find.text('accueil'), findsOneWidget);
+      expect(gateway.sent, hasLength(1));
+    });
+
+    testWidgets('pendant l\'envoi : bloqué', (WidgetTester tester) async {
+      gateway.gate = Completer<void>();
+      await pumpRate(tester, gateway: gateway);
+      await rateFour(tester);
+      await tapKey(tester, sendKey);
+
+      await systemBack(tester);
+
+      expect(find.text('accueil'), findsNothing);
+      expect(find.byKey(starsKey), findsOneWidget);
+      gateway.gate!.complete();
+      await pumpFrames(tester);
     });
   });
 
