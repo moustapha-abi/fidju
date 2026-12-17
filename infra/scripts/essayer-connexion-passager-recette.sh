@@ -446,12 +446,17 @@ presenter "$(fabriquer cle-serveur "$KID_SERVEUR" "$(id_util "$(lire "/$REALM/us
 cas "Rejeu avec clé : un ticket neuf est accepté (la clé survit au redémarrage)" "200 jetons" "$(resume)"
 
 section "Lignée A : clé retirée du serveur"
-: > "$SECRETS/passenger_ticket_public_keys"
+# Geste de la fiche « en cas de soupçon sur la clé » (docs/backlog/actions/recette-cle-ticket-passager.md), mot pour mot
+# sauf le chemin : le fichier est en 0444, vidé sur place (même inode, car monté dans le conteneur).
+INODE_AVANT="$(stat -c %i "$SECRETS/passenger_ticket_public_keys")"
+bash -c 'f="$1"; chmod u+w "$f" && : > "$f" && chmod 0444 "$f"' _ "$SECRETS/passenger_ticket_public_keys"
+cas "Geste de la fiche (soupçon sur la clé) : fichier vidé sur place, même fichier, 0444" "0 oui 444" \
+  "$(stat -c %s "$SECRETS/passenger_ticket_public_keys") $([ "$INODE_AVANT" = "$(stat -c %i "$SECRETS/passenger_ticket_public_keys")" ] && echo oui || echo non) $(stat -c %a "$SECRETS/passenger_ticket_public_keys")"
 redemarrer
 verifier_reglages "A5 clé retirée" 0
 presenter "$(fabriquer cle-serveur "$KID_SERVEUR" "$(id_util "$(lire "/$REALM/users?max=500" | jq -r '[.[] | select(.enabled == true and (.username | test("^[0-9a-f-]{36}$")))][0].username')")")" offline_access
 cas "Clé retirée : le ticket autrefois valide est refusé" "$REFUS" "$(resume)"
-printf 'ceci n est pas une cle' > "$SECRETS/passenger_ticket_public_keys"
+chmod u+w "$SECRETS/passenger_ticket_public_keys"; printf 'ceci n est pas une cle' > "$SECRETS/passenger_ticket_public_keys"
 redemarrer
 cas "Fichier de clé illisible : le démarrage RÉUSSIT, le script l'écrit, aucun ticket accepté" "1 0" \
   "$(lignes_reglages | grep -cF 'fichier de clés publiques illisible') $(lignes_reglages | grep -cF ATTENTION || true)"
@@ -462,7 +467,7 @@ cas "Fichier de clé illisible : ticket refusé" "$REFUS" "$(resume)"
 # LIGNÉE B : royaume déjà en service, importé et réglé par la version d'origine
 # ---------------------------------------------------------------------------------------------
 repartir_a_zero; preparer_version ancienne
-: > "$SECRETS/passenger_ticket_public_keys"
+chmod u+w "$SECRETS/passenger_ticket_public_keys"; : > "$SECRETS/passenger_ticket_public_keys"
 section "Lignée B : royaume importé et réglé par la version d'origine (sans extension)"
 demarrer
 cas "Version d'origine : réglages terminés (le royaume est « en service »)" "oui" "$(lignes_reglages | grep -qF 'réglages terminés' && echo oui || echo non)"
