@@ -105,16 +105,84 @@ void main() {
     );
   });
 
-  test('une réponse 2xx hors contrat est une panne du serveur, sans détail', () async {
+  test('requestOtp : une réponse 2xx hors contrat est une panne du serveur, sans détail', () async {
     final PassengerAuthApi api = _api((http.Request request) async => _json(202, <String, Object?>{}));
     await expectLater(
       api.requestOtp(phoneNumber: '+221771234567', idempotencyKey: IdempotencyKey.generate()),
-      throwsA(isA<ApiProblem>().having((ApiProblem p) => p.kind, 'kind', ApiErrorKind.retryNow)),
+      throwsA(isA<ApiProblem>()
+          .having((ApiProblem p) => p.kind, 'kind', ApiErrorKind.retryNow)
+          .having((ApiProblem p) => p.code, 'code', isNull)),
     );
-    final PassengerAuthApi api2 = _api((http.Request request) async => _json(200, <String, Object?>{'accessToken': 'a'}));
+  });
+
+  test('verifyOtp : un succès illisible est distinct d’un 502 du frontal (code consommé)', () async {
+    final List<http.Response Function()> unreadable = <http.Response Function()>[
+      () => _json(200, <String, Object?>{'accessToken': 'a'}),
+      () => _json(200, <String, Object?>{}),
+      () => _json(200, <String, Object?>{
+        'accessToken': 'a', 'refreshToken': 'r', 'expiresIn': '300', 'refreshExpiresIn': 1800,
+      }),
+      () => http.Response('<html>pas du JSON</html>', 200),
+      () => http.Response('', 204),
+    ];
+    for (final http.Response Function() response in unreadable) {
+      final PassengerAuthApi api = _api((http.Request request) async => response());
+      await expectLater(
+        api.verifyOtp(otpRequestId: 'a', phoneNumber: '+221771234567', code: '1234'),
+        throwsA(isA<OtpVerificationUnreadable>()),
+      );
+    }
+    expect(const OtpVerificationUnreadable().toString(), 'OtpVerificationUnreadable()');
+    expect(const OtpVerificationUnreadable(), isNot(isA<ApiProblem>()));
+  });
+
+  test('verifyOtp : 502 du frontal sans code reste un ApiProblem, 502 IDENTITY_PROVIDER_ERROR garde son code', () async {
+    final PassengerAuthApi frontal = _api((http.Request request) async =>
+        http.Response('<html>Bad gateway</html>', 502));
     await expectLater(
-      api2.verifyOtp(otpRequestId: 'a', phoneNumber: '+221771234567', code: '1234'),
-      throwsA(isA<ApiProblem>()),
+      frontal.verifyOtp(otpRequestId: 'a', phoneNumber: '+221771234567', code: '1234'),
+      throwsA(isA<ApiProblem>()
+          .having((ApiProblem p) => p.status, 'status', 502)
+          .having((ApiProblem p) => p.code, 'code', isNull)),
     );
+    final PassengerAuthApi identity = _api((http.Request request) async => http.Response(
+      jsonEncode(<String, Object?>{
+        'type': 'x', 'title': 'x', 'status': 502, 'code': 'IDENTITY_PROVIDER_ERROR',
+        'detail': 'texte du serveur 771234567',
+      }),
+      502,
+      headers: <String, String>{'content-type': 'application/problem+json'},
+    ));
+    await expectLater(
+      identity.verifyOtp(otpRequestId: 'a', phoneNumber: '+221771234567', code: '1234'),
+      throwsA(isA<ApiProblem>()
+          .having((ApiProblem p) => p.status, 'status', 502)
+          .having((ApiProblem p) => p.code, 'code', 'IDENTITY_PROVIDER_ERROR')
+          .having((ApiProblem p) => p.toString(), 'toString', isNot(contains('771234567')))),
+    );
+  });
+
+  test('verifyOtp : 403 garde son code (ou son absence), 401 est une authentification requise sans jeton envoyé', () async {
+    for (final String? code in <String?>['ACCOUNT_DISABLED', 'FORBIDDEN', null]) {
+      final PassengerAuthApi api = _api((http.Request request) async => _json(403, <String, Object?>{
+        'type': 'x', 'title': 'x', 'status': 403, 'code': ?code,
+      }));
+      await expectLater(
+        api.verifyOtp(otpRequestId: 'a', phoneNumber: '+221771234567', code: '1234'),
+        throwsA(isA<ApiProblem>()
+            .having((ApiProblem p) => p.status, 'status', 403)
+            .having((ApiProblem p) => p.code, 'code', code)),
+      );
+    }
+    late http.Request seen;
+    final PassengerAuthApi closed = _api((http.Request request) async {
+      seen = request;
+      return _json(401, <String, Object?>{'type': 'x', 'title': 'x', 'status': 401, 'code': 'UNAUTHENTICATED'});
+    });
+    await expectLater(
+      closed.verifyOtp(otpRequestId: 'a', phoneNumber: '+221771234567', code: '1234'),
+      throwsA(isA<ApiProblem>().having((ApiProblem p) => p.kind, 'kind', ApiErrorKind.authRequired)),
+    );
+    expect(seen.headers.containsKey('Authorization'), isFalse);
   });
 }

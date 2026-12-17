@@ -31,8 +31,16 @@ enum LoginError {
   /// `OTP_RESEND_TOO_SOON` : un code vient d'être envoyé.
   resendTooSoon,
 
-  /// `ACCOUNT_DISABLED`.
+  /// `403 ACCOUNT_DISABLED`.
   accountDisabled,
+
+  /// Tout autre `403` (`FORBIDDEN`, ou sans code) : refus sans en supposer la cause
+  /// (ni rôle, ni compte désactivé), le contrat ne donnant ni l'un ni l'autre.
+  accountRefused,
+
+  /// `502 IDENTITY_PROVIDER_ERROR` sur `verifyOtp`, ou succès illisible : le code est
+  /// consommé, le service est indisponible, un nouveau code est à demander.
+  verifyServiceDown,
 
   /// Fournisseur SMS ou serveur en erreur : ne dit rien du numéro, la demande peut être refaite.
   serviceUnavailable,
@@ -45,6 +53,21 @@ enum LoginError {
 
   /// Toute autre erreur.
   generic,
+}
+
+/// Ce qu'il reste du code saisi : un code consommé ne se renvoie jamais à `verifyOtp`
+/// (il recevrait `422 OTP_EXPIRED`, sans rien dire de la vraie cause).
+enum CodeStatus {
+  /// Le code peut être saisi (ou ressaisi).
+  usable,
+
+  /// Code correct mais compte refusé (`403`) : le code est consommé et un nouveau
+  /// code donnerait le même refus. Seul « Changer de numéro » est proposé.
+  spentRefused,
+
+  /// Code correct mais service d'identité en panne : le code est consommé, seul un
+  /// nouveau code (après l'heure de renvoi) permet de continuer.
+  spentRetryable,
 }
 
 /// État de la connexion. Le numéro et le code ne vivent qu'en mémoire, le temps
@@ -62,6 +85,7 @@ class LoginState {
     this.blockedUntil,
     this.codeResets = 0,
     this.signedIn = false,
+    this.codeStatus = CodeStatus.usable,
   });
 
   final LoginStep step;
@@ -86,6 +110,9 @@ class LoginState {
   /// Vrai quand la session est ouverte : l'écran passe à la route de retour.
   final bool signedIn;
 
+  /// Le code de la demande en cours est-il encore utilisable ?
+  final CodeStatus codeStatus;
+
   LoginState copyWith({
     LoginStep? step,
     String? Function()? phoneNumber,
@@ -98,6 +125,7 @@ class LoginState {
     DateTime? Function()? blockedUntil,
     int? codeResets,
     bool? signedIn,
+    CodeStatus? codeStatus,
   }) => LoginState(
     step: step ?? this.step,
     phoneNumber: phoneNumber != null ? phoneNumber() : this.phoneNumber,
@@ -110,6 +138,7 @@ class LoginState {
     blockedUntil: blockedUntil != null ? blockedUntil() : this.blockedUntil,
     codeResets: codeResets ?? this.codeResets,
     signedIn: signedIn ?? this.signedIn,
+    codeStatus: codeStatus ?? this.codeStatus,
   );
 
   /// Ne reprend ni le numéro, ni le code.
@@ -153,9 +182,22 @@ class LoginController extends Notifier<LoginState> {
   }
 
   /// Redemande un code pour le même numéro (après l'heure de renvoi, ou si le code a expiré).
+  ///
+  /// Refusé sans appel quand le compte est refusé après un code correct (un nouveau
+  /// code donnerait le même refus), et, quand le service d'identité était en panne,
+  /// tant que l'heure de renvoi n'est pas atteinte.
   Future<void> resend() async {
     final String? phone = state.phoneNumber;
     if (state.busy || phone == null) return;
+    switch (state.codeStatus) {
+      case CodeStatus.spentRefused:
+        return;
+      case CodeStatus.spentRetryable:
+        final DateTime? at = state.resendAvailableAt;
+        if (at != null && _now().isBefore(at)) return;
+      case CodeStatus.usable:
+        break;
+    }
     await _requestCode(phone);
   }
 
@@ -172,6 +214,8 @@ class LoginController extends Notifier<LoginState> {
     final String? phone = state.phoneNumber;
     final String? requestId = state.otpRequestId;
     if (state.busy || phone == null || requestId == null) return;
+    // Code déjà consommé (refus ou panne après un code correct) : jamais renvoyé.
+    if (state.codeStatus != CodeStatus.usable) return;
     if (_isBlocked()) return;
     final String code = raw.replaceAll(RegExp(r'\s'), '');
     if (!_codePattern.hasMatch(code)) {
@@ -192,7 +236,7 @@ class LoginController extends Notifier<LoginState> {
     try {
       grant = await api.verifyOtp(otpRequestId: requestId, phoneNumber: phone, code: code);
     } on Object catch (error) {
-      if (ref.mounted && attempt == _attempt) _fail(error);
+      if (ref.mounted && attempt == _attempt) _fail(error, requesting: false);
       return;
     }
     // Tentative remplacée (« Changer de numéro » pendant l'appel) : ses jetons ne
@@ -237,7 +281,7 @@ class LoginController extends Notifier<LoginState> {
         idempotencyKey: _requestKey!,
       );
     } on Object catch (error) {
-      if (ref.mounted && attempt == _attempt) _fail(error, phone: phone);
+      if (ref.mounted && attempt == _attempt) _fail(error, requesting: true);
       return;
     }
     if (!ref.mounted || attempt != _attempt) return;
@@ -253,11 +297,14 @@ class LoginController extends Notifier<LoginState> {
   }
 
   /// Classe l'erreur et met l'état à jour. Aucun texte du serveur n'est gardé.
-  void _fail(Object error, {String? phone}) {
+  /// [requesting] : la demande de code (`requestOtp`) ; sinon la vérification (`verifyOtp`).
+  void _fail(Object error, {required bool requesting}) {
     LoginError kind = LoginError.generic;
     Duration? retryAfter;
     if (error is NetworkUnavailable) {
       kind = LoginError.offline;
+    } else if (error is OtpVerificationUnreadable) {
+      kind = LoginError.verifyServiceDown;
     } else if (error is ApiProblem) {
       retryAfter = error.retryAfter;
       kind = switch (error.code) {
@@ -268,10 +315,14 @@ class LoginController extends Notifier<LoginState> {
         'OTP_RESEND_TOO_SOON' => LoginError.resendTooSoon,
         'ACCOUNT_DISABLED' => LoginError.accountDisabled,
         'INVALID_PHONE_NUMBER' => LoginError.invalidPhone,
+        // Seul `verifyOtp` consomme le code avant d'échouer chez Keycloak : sur
+        // `requestOtp`, ce code (hors contrat) reste une panne du serveur.
+        'IDENTITY_PROVIDER_ERROR' when !requesting && error.status == 502 =>
+          LoginError.verifyServiceDown,
         _ => switch (error.status) {
           429 => LoginError.rateLimited,
-          400 || 422 => phone != null ? LoginError.invalidPhone : LoginError.otpInvalid,
-          403 => LoginError.accountDisabled,
+          400 || 422 => requesting ? LoginError.invalidPhone : LoginError.otpInvalid,
+          403 => LoginError.accountRefused,
           _ when error.kind == ApiErrorKind.retryNow || error.kind == ApiErrorKind.retryAfter =>
             LoginError.serviceUnavailable,
           _ => LoginError.generic,
@@ -280,6 +331,14 @@ class LoginController extends Notifier<LoginState> {
     }
     final DateTime now = _now();
     final bool blocks = kind == LoginError.otpLocked || kind == LoginError.rateLimited;
+    // Après un code correct (vérification seulement), le code est consommé.
+    final CodeStatus? spent = requesting
+        ? null
+        : switch (kind) {
+            LoginError.accountDisabled || LoginError.accountRefused => CodeStatus.spentRefused,
+            LoginError.verifyServiceDown => CodeStatus.spentRetryable,
+            _ => null,
+          };
     state = state.copyWith(
       busy: false,
       error: () => kind,
@@ -288,8 +347,9 @@ class LoginController extends Notifier<LoginState> {
       resendAvailableAt: kind == LoginError.resendTooSoon && retryAfter != null
           ? () => now.add(retryAfter!)
           : null,
-      // Un code incorrect (ou jugé tel) ou un blocage : la saisie est effacée.
-      codeResets: kind == LoginError.otpInvalid || kind == LoginError.otpLocked
+      codeStatus: spent,
+      // Un code incorrect (ou jugé tel), un blocage ou un code consommé : la saisie est effacée.
+      codeResets: kind == LoginError.otpInvalid || kind == LoginError.otpLocked || spent != null
           ? state.codeResets + 1
           : null,
     );
