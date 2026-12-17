@@ -366,8 +366,18 @@ void main() {
       final ProviderContainer container = await acceptedRide(tester);
       await cancelled(tester, container);
 
+      // La course attribuée est la course en cours du service : l'attribution illisible la relit par là.
       rides.ride = rd.demoRide(id: _otherRideId, revision: 5);
-      await controllerOf(container).recoverAssignment(_otherRideId);
+      shifts.context = ServiceContext(
+        openShift: Shift(
+          id: '11111111-2222-4333-8444-555555555555',
+          startedAt: demoNow,
+          vehicle: svc.demoVehicle,
+          startOdometerKm: 12486,
+          currentRideId: _otherRideId,
+        ),
+      );
+      await controllerOf(container).onLiveAssignmentUnreadable();
       await settle(tester);
 
       expect(find.text(fr.rideClosedCancelledTitle), findsNothing);

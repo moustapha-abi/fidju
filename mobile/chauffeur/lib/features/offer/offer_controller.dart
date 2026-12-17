@@ -99,6 +99,10 @@ class OfferController extends Notifier<OfferState> {
   /// la course relue.
   DriverRide? _resumeLive;
 
+  /// Une attribution illisible est arrivée pendant la reprise : si la reprise n'ouvre aucune
+  /// course, le service est relu à sa fin pour retrouver la nouvelle course.
+  bool _resumeUnreadable = false;
+
   /// Course relue et fusionnée par la reprise, ou reçue en direct entre l'acceptation (ou
   /// l'attribution) et l'ouverture de l'écran, transmise à l'écran de la course comme état
   /// initial (avec sa `revision`) : un échec de sa propre lecture n'efface pas ce qui est connu.
@@ -203,6 +207,7 @@ class OfferController extends Notifier<OfferState> {
     _resumeRideId = ref.read(offerResumeRideIdProvider);
     _resumeReady = false;
     _resumeLive = null;
+    _resumeUnreadable = false;
     _resumedRide = null;
     unawaited(_load());
     return const OfferState();
@@ -359,32 +364,24 @@ class OfferController extends Notifier<OfferState> {
     state = OfferState(phase: OfferPhase.accepted, rideId: rideId);
   }
 
-  /// `RIDE_ASSIGNED` illisible mais avec son [rideId] : le rattrapage REST ne rend jamais
-  /// une course déjà `ACCEPTEE`, la course est donc relue par `getRide`. Si la réponse est
-  /// valide, de même `id` et au statut `ACCEPTEE`, elle passe par [onLiveAssigned] (mêmes
-  /// règles : pas d'écrasement, doublons écartés). Tout autre cas (404, 403, autre statut,
-  /// réponse illisible, hors réseau, session terminée entre-temps) n'ajoute rien : ni
-  /// journal ni copie du contenu.
-  Future<void> recoverAssignment(String rideId) async {
+  /// `RIDE_ASSIGNED` illisible (contenu non gardé) : la course attribuée est la course en cours
+  /// du service, relue par le même chemin que toute attribution manquée ([_recoverNow]) : une
+  /// seule lecture (par [catchUp]), `Retry-After` et arrêt sur 401 ou 403 respectés, « Actualiser »
+  /// montré si elle échoue, relance au retour du réseau. Une course déjà ouverte (hors « Course
+  /// annulée ») ne marque rien : la sortie de la course ([acknowledge]) relit le service. Pendant
+  /// une reprise en attente, l'attente n'est pas marquée tout de suite (le rattrapage pourrait
+  /// ouvrir l'ancienne course avant que la reprise soit réglée) : elle est notée ([_resumeUnreadable])
+  /// et la relecture part à la fin d'une reprise qui n'ouvre rien ([_resume]).
+  Future<void> onLiveAssignmentUnreadable() async {
     if (!ref.mounted) return;
-    final int generation = _generation;
-    final RideGateway gateway;
-    try {
-      gateway = ref.read(rideGatewayProvider);
-    } on Object {
-      return;
+    if (_resumeRideId != null) {
+      _resumeUnreadable = true;
+    } else if (state.phase != OfferPhase.accepted || _cancelledOnScreen) {
+      _recoverPending = true;
+      // Une réponse partie avant ce message ne l'efface pas ([_pendingEpoch]).
+      _pendingEpoch++;
     }
-    final DriverRide ride;
-    try {
-      ride = await gateway.loadRide(rideId);
-    } on Object {
-      return;
-    }
-    // Réponse arrivée après la fin de session ou le changement de compte : écartée.
-    if (!_current(generation)) return;
-    final int? revision = ride.revision;
-    if (ride.id != rideId || ride.status != RideStatus.accepted || revision == null) return;
-    onLiveAssigned(rideId, revision);
+    await catchUp();
   }
 
   /// Course gardée pour l'écran de la course ouverte sur [rideId] ; `null` sinon.
@@ -478,6 +475,7 @@ class OfferController extends Notifier<OfferState> {
         _liveOffers++;
         _closeOffer();
         _resumedRide = ride;
+        _resumeUnreadable = false;
         state = OfferState(phase: OfferPhase.accepted, rideId: rideId);
         return;
       }
@@ -536,6 +534,14 @@ class OfferController extends Notifier<OfferState> {
       // Un rattrapage demandé pendant cette lecture (retour de CONNECTED) ne se perd pas :
       // même consommation et mêmes gardes que `_load()`.
       unawaited(_load());
+    }
+    // Reprise réglée sans course à ouvrir, alors qu'une attribution illisible est arrivée : la
+    // nouvelle course est la course en cours du service, relue maintenant.
+    if (fallBack && _current(generation) && _resumeUnreadable) {
+      _resumeUnreadable = false;
+      _recoverPending = true;
+      _pendingEpoch++;
+      unawaited(_recoverNow());
     }
   }
 

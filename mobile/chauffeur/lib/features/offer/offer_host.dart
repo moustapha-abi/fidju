@@ -131,12 +131,13 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   bool get _rideOpen => ref.read(offerControllerProvider).phase == OfferPhase.accepted;
 
   /// Relit la course ouverte, par REST, sans dépendre de l'abonnement à son statut. [follow] :
-  /// relecture du minuteur de suivi, qui respecte un refus définitif ; sinon « Actualiser »,
-  /// retour du réseau ou autre événement, qui relit toujours.
+  /// relecture du minuteur de suivi, qui respecte un refus définitif ; sinon retour du réseau, du
+  /// direct ou du premier plan. Ces relectures automatiques attendent la fin d'un `Retry-After`
+  /// et ne partent pas après un 401 ou un 403 ; « Actualiser » (geste) les relit toujours.
   void _reloadOpenRide({bool follow = false}) {
     if (!mounted || !_rideOpen) return;
     final RideController rides = ref.read(rideControllerProvider.notifier);
-    unawaited(follow ? rides.followReload() : rides.reload());
+    unawaited(follow ? rides.followReload() : rides.autoReload());
   }
 
   /// Un seul minuteur de suivi REST à la fois : démarré quand une course est ouverte ou en
@@ -228,11 +229,10 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
         _controller.onLiveClosed(offerId, status);
       case OfferLiveAssigned(:final String rideId, :final int revision):
         _controller.onLiveAssigned(rideId, revision);
-      case OfferLiveAssignmentUnreadable(:final String rideId):
-        // Contenu non gardé : rattrapage REST, puis relecture de la course par `getRide`
+      case OfferLiveAssignmentUnreadable():
+        // Contenu non gardé : la course en cours du service est relue, avec le rattrapage REST
         // (le rattrapage ne rend jamais une course déjà acceptée).
-        unawaited(_controller.catchUp());
-        unawaited(_controller.recoverAssignment(rideId));
+        unawaited(_controller.onLiveAssignmentUnreadable());
     }
   }
 

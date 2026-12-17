@@ -81,6 +81,17 @@ class RideController extends Notifier<RideState> {
 
   bool get _waveAllowed => !_screenClosed && !_inBackground && !_waveGaveUp;
 
+  /// Le cœur a répondu 401 ou 403 à une lecture de la course ouverte : aucune relecture
+  /// AUTOMATIQUE (suivi, retour du réseau ou du premier plan, Wave) jusqu'à un geste du chauffeur
+  /// ([reload]) ou une nouvelle ouverture. En mémoire seulement.
+  bool _autoHalted = false;
+
+  /// Pas de relecture automatique avant cet instant (`Retry-After` du cœur), et le délai demandé :
+  /// un délai restant plus long que celui-là (horloge reculée) est tenu pour écoulé. Jamais
+  /// pour une action du chauffeur, ni pour « Actualiser ». Effacé par une lecture réussie.
+  DateTime? _autoNotBefore;
+  Duration _autoWait = Duration.zero;
+
   @override
   RideState build() {
     ref.watch(rideGatewayProvider);
@@ -98,6 +109,7 @@ class RideController extends Notifier<RideState> {
     _screenClosed = false;
     _inBackground = false;
     _waveGaveUp = false;
+    _resetAutoReads();
     _reads.clear();
     return const RideState();
   }
@@ -123,6 +135,7 @@ class RideController extends Notifier<RideState> {
     _stopWave();
     _screenClosed = false;
     _waveGaveUp = false;
+    _resetAutoReads();
     state = RideState(rideId: rideId);
     PendingRideAction? pending;
     try {
@@ -152,6 +165,7 @@ class RideController extends Notifier<RideState> {
     _generation++;
     _sendToken++;
     _stopWatching();
+    _resetAutoReads();
     state = RideState(rideId: ride.id, phase: RidePhase.ready, ride: ride);
   }
 
@@ -184,6 +198,25 @@ class RideController extends Notifier<RideState> {
   /// dernière course connue reste affichée, avec le bandeau « Hors réseau » si le
   /// cœur n'a pas répondu.
   Future<void> reload() async {
+    // Geste du chauffeur : il lève l'arrêt sur 401 ou 403, jamais retardé par un `Retry-After`.
+    _autoHalted = false;
+    await _reloadNow();
+  }
+
+  /// Relecture déclenchée par un événement (retour du réseau, du direct ou du premier plan), non
+  /// par le chauffeur : elle attend la fin d'un `Retry-After` et ne part pas après un 401 ou un
+  /// 403. Sautée pendant le délai, elle reste due ([RideState.rereadPending]) : l'hôte la
+  /// relance au premier battement qui suit l'échéance.
+  Future<void> autoReload() async {
+    if (state.rideId == null) return;
+    if (_autoBlocked) {
+      if (!_autoHalted) _keepRereadDue();
+      return;
+    }
+    await _reloadNow();
+  }
+
+  Future<void> _reloadNow() async {
     final String? rideId = state.rideId;
     if (rideId == null) return;
     final int generation = _generation;
@@ -211,15 +244,57 @@ class RideController extends Notifier<RideState> {
 
   /// Relecture du suivi périodique (REST de secours), distincte de « Actualiser » : sans effet
   /// après un refus définitif du cœur, et sans remettre à faux l'indicateur d'abandon de la
-  /// relecture du paiement Wave. Les relectures d'un geste ou d'un événement passent par [reload].
+  /// relecture du paiement Wave. « Actualiser » passe par [reload], les événements (réseau, direct, premier plan) par [autoReload].
   Future<void> followReload() async {
-    if (state.rideId == null || _definitiveFailure || _reads.isNotEmpty) return;
+    if (state.rideId == null || _definitiveFailure || _autoBlocked || _reads.isNotEmpty) return;
     await _load(_generation);
   }
 
   /// Une action attend une réponse (envoi ou file) : un échec de lecture ne
   /// l'efface pas.
   bool get _waiting => state.phase == RidePhase.queued || state.phase == RidePhase.sending;
+
+  void _resetAutoReads() {
+    _autoHalted = false;
+    _autoNotBefore = null;
+    _autoWait = Duration.zero;
+  }
+
+  /// Une relecture automatique doit-elle attendre ? Après un 401 ou un 403, ou pendant un
+  /// `Retry-After` : le délai restant ne dépasse jamais le délai demandé (horloge reculée).
+  bool get _autoBlocked {
+    if (_autoHalted) return true;
+    final DateTime? until = _autoNotBefore;
+    if (until == null) return false;
+    final Duration left = until.difference(ref.read(rideClockProvider)());
+    if (left > Duration.zero && left <= _autoWait) return true;
+    _autoNotBefore = null;
+    return false;
+  }
+
+  /// Note le refus (401, 403) ou le délai (`Retry-After` positif ; nul ou négatif : ignoré, pas
+  /// de boucle) d'une lecture de la course ouverte. Rend vrai si un délai est en cours.
+  bool _noteReadProblem(ApiProblem problem) {
+    if (problem.status == 401 || problem.status == 403) _autoHalted = true;
+    final Duration? wait = problem.retryAfter;
+    if (wait == null || wait <= Duration.zero) return false;
+    _autoWait = wait;
+    _autoNotBefore = ref.read(rideClockProvider)().add(wait);
+    return true;
+  }
+
+  /// Lecture réussie : plus d'arrêt ni de délai.
+  void _clearAutoReads() {
+    _autoHalted = false;
+    _autoNotBefore = null;
+  }
+
+  /// Une relecture sautée pendant un délai reste due : l'hôte relit à intervalle régulier tant
+  /// que [RideState.rereadPending] est vrai. Pendant l'attente Wave, sa propre relecture suffit.
+  void _keepRereadDue() {
+    if (state.rideId == null || state.rereadPending || state.waveStage != null) return;
+    state = state.copyWith(rereadPending: true);
+  }
 
   Future<void> _load(int generation) async {
     final String? rideId = state.rideId;
@@ -248,6 +323,7 @@ class RideController extends Notifier<RideState> {
       final DriverRide ride = await _gateway.loadRide(rideId);
       if (!_current(generation)) return;
       if (seq > _lastSuccessSeq) _lastSuccessSeq = seq;
+      _clearAutoReads();
       _onFreshRide(ride, read: true);
       // Lecture réussie : « Actualiser » et la relecture automatique ont fait leur travail.
       if (state.readFailed || state.rereadPending) {
@@ -271,6 +347,7 @@ class RideController extends Notifier<RideState> {
             );
     } on ApiProblem catch (problem) {
       if (!_current(generation) || _superseded(seq)) return;
+      final bool delayed = _noteReadProblem(problem);
       final RideFailure failure = rideFailureFromProblem(problem);
       if (_keepsKnownRide(failure)) {
         _keepAfterReadFailure();
@@ -284,7 +361,8 @@ class RideController extends Notifier<RideState> {
         traceId: problem.traceId,
         clearTraceId: problem.traceId == null,
         readFailed: false,
-        rereadPending: false,
+        // Délai du cœur sur un échec non définitif : la relecture reste due, après le délai.
+        rereadPending: delayed && !_isDefinitive(failure) && state.waveStage == null,
       );
     } on Object {
       if (!_current(generation) || _superseded(seq)) return;
@@ -522,11 +600,14 @@ class RideController extends Notifier<RideState> {
     if (!_waveAllowed || _waveReading || rideId == null || state.phase != RidePhase.completed) {
       return;
     }
+    // `Retry-After` en cours : ce battement est sauté, le suivant (après le délai) relit.
+    if (_autoBlocked) return;
     _waveReading = true;
     final int generation = _generation;
     try {
       final DriverRide ride = await _gateway.loadRide(rideId);
       if (!_current(generation) || !_waveAllowed) return;
+      _clearAutoReads();
       _onFreshRide(ride, read: true);
     } on NetworkUnavailable {
       if (_current(generation) && !state.offline) state = state.copyWith(offline: true);
@@ -534,10 +615,12 @@ class RideController extends Notifier<RideState> {
       // 401, 403 et 404 sont définitifs : ni session, ni droit, ni course. On n'insiste pas.
       // Seulement pour la course encore ouverte : le refus tardif d'une course A ne
       // touche ni aux indicateurs ni aux minuteurs de la course B ouverte depuis.
-      if (_current(generation) &&
-          (problem.status == 401 || problem.status == 403 || problem.status == 404)) {
-        _waveGaveUp = true;
-        _stopWave();
+      if (_current(generation)) {
+        _noteReadProblem(problem);
+        if (problem.status == 401 || problem.status == 403 || problem.status == 404) {
+          _waveGaveUp = true;
+          _stopWave();
+        }
       }
     } on Object {
       // Réponse refusée ou illisible : l'état affiché reste, la prochaine relecture réessaie.
@@ -602,6 +685,8 @@ class RideController extends Notifier<RideState> {
     if ((state.phase != RidePhase.ready && state.phase != RidePhase.expired) || ride == null || ride.status != expected) return;
     final int generation = _generation;
     final int token = ++_sendToken;
+    // Une action est un geste du chauffeur : elle lève l'arrêt sur 401 ou 403 (pas un `Retry-After`).
+    _autoHalted = false;
     state = state.copyWith(phase: RidePhase.sending, action: action, clearFailure: true);
     final RideActionResult result;
     try {
