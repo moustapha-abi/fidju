@@ -70,9 +70,9 @@ void main() {
     keys = FakeKeySource(fakeKey(1));
   });
 
-  void usePhone(WidgetTester tester, double scale) {
+  void usePhone(WidgetTester tester, double scale, {Size size = const Size(360, 800)}) {
     tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(360, 800);
+    tester.view.physicalSize = size;
     tester.platformDispatcher.textScaleFactorTestValue = scale;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
@@ -91,8 +91,8 @@ void main() {
     await expectLater(find.byKey(const ValueKey('capture')), matchesGoldenFile('$folder/$name.png'));
   }
 
-  Future<void> pumpGate(WidgetTester tester, {double scale = 1}) async {
-    usePhone(tester, scale);
+  Future<void> pumpGate(WidgetTester tester, {double scale = 1, Size size = const Size(360, 800)}) async {
+    usePhone(tester, scale, size: size);
     await tester.pumpWidget(
       RepaintBoundary(
         key: const ValueKey('capture'),
@@ -329,6 +329,34 @@ void main() {
     testWidgets('22 connexion refusée à 130 %', (tester) async {
       await pumpRefusedLogin(tester, 1.3);
       await shoot(tester, '22-connexion-refusee-texte-130');
+    }, skip: !capture);
+  });
+
+  group('refus de format sur une zone courte, clé illisible', () {
+    // Écran court à 200 % : le message de refus est plus haut que la zone défilante, son titre reste en haut.
+    testWidgets('23 format refusé à 200 %, écran court', (tester) async {
+      await pumpGate(tester, scale: 2, size: const Size(360, 480));
+      await enter(tester, '00000000-0000-4000-8000-00000000de01');
+      await validate(tester);
+      await shoot(tester, '23-format-refuse-texte-200-ecran-court');
+    }, skip: !capture);
+
+    Future<void> openUnreadableKey(WidgetTester tester, double scale) async {
+      await pumpLogin(tester, scale: scale);
+      keys.failing = true;
+      await tester.tap(find.text(fr.commissioningDoor));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.commissioningKeyUnreadableTitle), findsOneWidget);
+    }
+
+    testWidgets('24 clé illisible', (tester) async {
+      await openUnreadableKey(tester, 1);
+      await shoot(tester, '24-cle-illisible');
+    }, skip: !capture);
+
+    testWidgets('25 clé illisible à 130 %', (tester) async {
+      await openUnreadableKey(tester, 1.3);
+      await shoot(tester, '25-cle-illisible-texte-130');
     }, skip: !capture);
   });
 
