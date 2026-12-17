@@ -58,6 +58,9 @@ void main() {
 
   testWidgets('capture service non lu texte 130', (tester) async {
     await pumpService(tester, unread(), boundaryKey: boundary, textScale: 1.3);
+    // Avec les vraies polices (la police de test, plus large, ferait défiler le corps) :
+    // le vide de 32 dp sous le texte ne fait pas apparaître l'indice de défilement à 130 %.
+    expect(find.byKey(const ValueKey<String>('scroll-hint')), findsNothing);
     await shoot(tester, '02-service-non-lu-texte-130');
   }, skip: !capture);
 

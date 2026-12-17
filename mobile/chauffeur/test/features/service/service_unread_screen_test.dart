@@ -170,14 +170,14 @@ void main() {
   });
 
   group('texte agrandi : aucun débordement, « Actualiser » atteignable', () {
-    for (final double scale in <double>[1.0, 1.3]) {
-      testWidgets('${(scale * 100).round()} % : le vide sous le texte ne fait pas apparaître l\'indice de défilement', (tester) async {
-        await pumpService(tester, unreadGateway(), textScale: scale);
-        await tester.pumpAndSettle();
+    // À 130 %, la police de test (plus large qu'Outfit) fait défiler le corps : l'absence
+    // d'indice est vérifiée avec les vraies polices, dans `service_unread_captures_test.dart`.
+    testWidgets('100 % : le vide sous le texte ne fait pas apparaître l\'indice de défilement', (tester) async {
+      await pumpService(tester, unreadGateway());
+      await tester.pumpAndSettle();
 
-        expect(find.byKey(const ValueKey<String>('scroll-hint')), findsNothing);
-      });
-    }
+      expect(find.byKey(const ValueKey<String>('scroll-hint')), findsNothing);
+    });
 
     testWidgets('130 % : aucun débordement, « Actualiser » visible sans défiler', (tester) async {
       await pumpService(tester, unreadGateway(), textScale: 1.3);
