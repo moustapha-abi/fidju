@@ -517,7 +517,7 @@ void main() {
 
     test('écran fermé pendant l\'envoi : réponse écartée sans erreur, rien ne reste', () async {
       gateway.gate = Completer<void>();
-      final ProviderContainer c = rateContainer(gateway, network: network, tracking: tracking);
+      final ProviderContainer c = rateContainer(gateway, network: network);
       final ProviderSubscription<RateState> screen = c.listen(
         rateRideProvider,
         (RateState? _, RateState _) {},
@@ -547,6 +547,84 @@ void main() {
     });
   });
 
+  group('fin de session', () {
+    test('pendant l\'envoi : « Note refusée » (session), sans note ni commentaire, réponse tardive écartée', () async {
+      gateway.gate = Completer<void>();
+      session.endsSession = true;
+      await ready();
+      controller().setScore(4);
+      controller().setComment('Fictif.');
+      final Future<void> sending = controller().send();
+      await settle();
+
+      await session.endBecause(SessionEndReason.unauthorized);
+      tracking.setRide(null);
+      await settle();
+
+      expect(state().rideId, rideId);
+      expect(state().phase, RatePhase.refused);
+      expect(state().refusal, RateRefusal.sessionRequired);
+      expect(state().resent, isFalse);
+      expect(state().score, isNull);
+      expect(state().comment, isEmpty);
+      expect(state().canSend, isFalse);
+      gateway.gate!.complete();
+      await sending;
+      expect(state().phase, RatePhase.refused);
+      expect(state().refusal, RateRefusal.sessionRequired);
+    });
+
+    test('note non confirmée puis session terminée : variante prudente (renvoi)', () async {
+      gateway.answer = () => const RateUnconfirmed(RateDoubtCause.network);
+      session.endsSession = true;
+      await ready();
+      controller().setScore(4);
+      await controller().send();
+
+      await session.endBecause(SessionEndReason.unauthorized);
+      tracking.setRide(null);
+      await settle();
+
+      expect(state().phase, RatePhase.refused);
+      expect(state().refusal, RateRefusal.sessionRequired);
+      expect(state().resent, isTrue);
+      expect(state().score, isNull);
+    });
+
+    test('pendant la saisie : rien n\'est parti, « pas enregistrée » est vrai', () async {
+      session.endsSession = true;
+      await ready();
+      controller().setScore(4);
+
+      await session.endBecause(SessionEndReason.unauthorized);
+      tracking.setRide(null);
+      await settle();
+
+      expect(state().refusal, RateRefusal.sessionRequired);
+      expect(state().resent, isFalse);
+      expect(gateway.sent, isEmpty);
+    });
+
+    test('la session suivante, même compte ou autre, repart à neuf : aucun trou entre deux comptes', () async {
+      session.endsSession = true;
+      await ready();
+      controller().setScore(4);
+      await session.endBecause(SessionEndReason.unauthorized);
+      tracking.setRide(null);
+      await settle();
+      expect(state().phase, RatePhase.refused);
+
+      session.openSession(userId: 'u-2');
+      await settle();
+
+      expect(state().rideId, isNull);
+      expect(state().phase, RatePhase.editing);
+      expect(state().refusal, isNull);
+      expect(state().score, isNull);
+      expect(state().comment, isEmpty);
+    });
+  });
+
   group('aucune trace', () {
     test('l\'état ne montre ni la note ni le commentaire quand on l\'écrit', () async {
       await ready();
@@ -560,7 +638,7 @@ void main() {
 
     test('libéré sans écouteur : la note, le commentaire et la clé ne survivent pas', () async {
       gateway.answer = () => const RateUnconfirmed(RateDoubtCause.network);
-      final ProviderContainer c = rateContainer(gateway, network: network, tracking: tracking);
+      final ProviderContainer c = rateContainer(gateway, network: network);
       final ProviderSubscription<RateState> screen = c.listen(
         rateRideProvider,
         (RateState? _, RateState _) {},

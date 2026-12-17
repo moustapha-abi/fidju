@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:passager/features/rating/rate_gateway.dart';
@@ -149,6 +150,17 @@ void main() {
       );
       semantics.dispose();
     });
+  });
+
+  testWidgets('le champ coupe la correction et les suggestions du clavier', (
+    WidgetTester tester,
+  ) async {
+    await pumpRate(tester, gateway: gateway);
+
+    final TextField field = tester.widget<TextField>(find.byKey(commentKey));
+    expect(field.autocorrect, isFalse);
+    expect(field.enableSuggestions, isFalse);
+    expect(field.enableIMEPersonalizedLearning, isFalse);
   });
 
   group('étoiles choisies', () {
@@ -572,6 +584,53 @@ void main() {
 
       expect(find.text('accueil'), findsOneWidget);
       expect(gateway.sent, hasLength(1));
+    });
+  });
+
+  group('fin de session', () {
+    testWidgets('401 définitif pendant l\'envoi : le passager lit que sa note n\'a pas été enregistrée', (
+      WidgetTester tester,
+    ) async {
+      gateway.gate = Completer<void>();
+      final ProviderContainer container = await pumpRate(tester, gateway: gateway);
+      await rateFour(tester);
+      await typeComment(tester, 'Fictif.');
+      await tapKey(tester, sendKey);
+
+      final FakeSession session = container.read(sessionControllerProvider.notifier) as FakeSession;
+      await session.endBecause(SessionEndReason.unauthorized);
+      await pumpFrames(tester);
+
+      expect(textOf(tester, resultTitleKey), fr.rateRefusedTitle);
+      expect(textOf(tester, resultTextKey), fr.rateRefusedSession);
+      expect(textOf(tester, resultTextKey), contains('n’a pas été enregistrée'));
+      expect(find.byKey(starsKey), findsNothing);
+      expect(find.byKey(commentKey), findsNothing);
+      expect(find.textContaining('Fictif'), findsNothing);
+
+      gateway.gate!.complete();
+      await pumpFrames(tester);
+      expect(textOf(tester, resultTitleKey), fr.rateRefusedTitle);
+
+      await tapKey(tester, backKey);
+      expect(find.text('accueil'), findsOneWidget);
+    });
+
+    testWidgets('session terminée après une note non confirmée : variante prudente', (
+      WidgetTester tester,
+    ) async {
+      gateway.answer = () => const RateUnconfirmed(RateDoubtCause.network);
+      final ProviderContainer container = await pumpRate(tester, gateway: gateway);
+      await rateFour(tester);
+      await tapKey(tester, sendKey);
+
+      final FakeSession session = container.read(sessionControllerProvider.notifier) as FakeSession;
+      await session.endBecause(SessionEndReason.unauthorized);
+      await pumpFrames(tester);
+
+      expect(textOf(tester, resultTitleKey), fr.rateUncertainTitle);
+      expect(textOf(tester, resultTextKey), fr.rateResentSession);
+      expect(textOf(tester, resultTextKey), isNot(contains('n’a pas été enregistrée')));
     });
   });
 

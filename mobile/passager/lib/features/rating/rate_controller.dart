@@ -21,7 +21,8 @@ int rateCommentLength(String comment) => comment.runes.length;
 ///
 /// Règles :
 /// - la note n'est offerte que sur « Course payée » (`PAYEE`) : l'état suit la course
-///   suivie et repart à neuf quand elle change ou que la session change ;
+///   suivie et repart à neuf quand elle change ou que le compte change ; une session qui
+///   prend fin le remplace par « Note refusée » (session), sans note ni commentaire ;
 /// - la note part en appel direct, jamais en file locale : sans réseau, « Envoyer et
 ///   terminer » est inactif et rien n'est gardé ([RateState.canSend] est le seul endroit de
 ///   cette règle) ;
@@ -50,6 +51,22 @@ class RateRideController extends Notifier<RateState> {
   /// session).
   int _generation = 0;
 
+  /// Compte connecté connu : un autre compte, ou une déconnexion, repart à neuf.
+  String? _userId;
+
+  /// La session a pris fin (`401` définitif, compte désactivé) : la prochaine ouverture de
+  /// session, du même compte ou d'un autre, repart à neuf.
+  bool _expired = false;
+
+  /// L'envoi en cours est un renvoi sous une clé déjà partie.
+  bool _resendInFlight = false;
+
+  /// Course payée suivie ; `null` sinon.
+  static String? _paidId(TrackingState s) {
+    final TrackedRide? ride = s.ride;
+    return ride != null && ride.stage == TrackingStage.paid ? ride.id : null;
+  }
+
   @override
   RateState build() {
     ref.onDispose(() => unawaited(_network?.cancel()));
@@ -57,20 +74,23 @@ class RateRideController extends Notifier<RateState> {
     _key = null;
     _network = null;
     _offlineDuringSend = null;
-    // La course payée suivie : une autre course, ou aucune, repart à neuf.
-    final String? rideId = ref.watch(
-      rideTrackingProvider.select((TrackingState s) {
-        final TrackedRide? ride = s.ride;
-        return ride != null && ride.stage == TrackingStage.paid ? ride.id : null;
-      }),
-    );
-    // Le compte connecté : une autre session ne reprend jamais la note ni sa clé.
-    ref.watch(
-      sessionControllerProvider.select((AsyncValue<SessionState> s) {
-        final SessionState? session = s.value;
-        return session is SessionSignedIn ? session.userId : null;
-      }),
-    );
+    _resendInFlight = false;
+    final SessionState? session = ref.read(sessionControllerProvider).value;
+    _userId = session is SessionSignedIn ? session.userId : null;
+    _expired = session is SessionExpired;
+    // Écoutes, pas de `watch` : la fin de session vide le suivi, et l'état ne doit pas être
+    // remis à neuf avant d'avoir dit « Votre note n'a pas été enregistrée ».
+    ref.listen(sessionControllerProvider, (
+      AsyncValue<SessionState>? previous,
+      AsyncValue<SessionState> next,
+    ) {
+      final SessionState? current = next.value;
+      if (current != null) _onSession(current);
+    });
+    ref.listen<String?>(rideTrackingProvider.select(_paidId), (String? previous, String? next) {
+      _onPaidRide(next);
+    });
+    final String? rideId = _paidId(ref.read(rideTrackingProvider));
     if (rideId == null) return const RateState();
     try {
       _network = ref
@@ -82,6 +102,58 @@ class RateRideController extends Notifier<RateState> {
     }
     unawaited(_syncNetwork());
     return RateState(rideId: rideId);
+  }
+
+  /// Une autre course payée, ou plus aucune : état neuf, autre clé. Sauf si le suivi s'est
+  /// vidé parce que la session a pris fin : le passager lit alors ce qui est arrivé à sa note.
+  void _onPaidRide(String? next) {
+    if (next == state.rideId) return;
+    if (next == null &&
+        state.rideId != null &&
+        ref.read(sessionControllerProvider).value is SessionExpired) {
+      _endedBySession();
+      return;
+    }
+    ref.invalidateSelf();
+  }
+
+  void _onSession(SessionState session) {
+    if (session is SessionSignedIn) {
+      final bool switched = _userId != null && _userId != session.userId;
+      _userId = session.userId;
+      // Reconnexion ou autre compte : jamais la clé, la note ni le doute d'avant.
+      if (_expired || switched) ref.invalidateSelf();
+      return;
+    }
+    if (session is SessionExpired) {
+      _endedBySession();
+      return;
+    }
+    // Déconnexion volontaire : rien de l'ancien compte ne reste.
+    _userId = null;
+    ref.invalidateSelf();
+  }
+
+  /// La session a pris fin pendant la saisie, l'envoi ou le doute : « Note refusée » (session),
+  /// ou sa variante prudente si une note était déjà partie. Ni la note, ni le commentaire, ni la
+  /// clé ne sont gardés, et une réponse tardive est écartée.
+  void _endedBySession() {
+    _expired = true;
+    final String? rideId = state.rideId;
+    if (rideId == null || (state.phase != RatePhase.editing && state.phase != RatePhase.sending)) {
+      return;
+    }
+    _generation++;
+    final bool resent = state.phase == RatePhase.sending ? _resendInFlight : _key != null;
+    _key = null;
+    _offlineDuringSend = null;
+    state = RateState(
+      rideId: rideId,
+      phase: RatePhase.refused,
+      refusal: RateRefusal.sessionRequired,
+      resent: resent,
+      offline: state.offline,
+    );
   }
 
   RateGateway get _gateway => ref.read(rateGatewayProvider);
@@ -148,6 +220,7 @@ class RateRideController extends Notifier<RateState> {
     final int score = state.score!;
     final String? comment = rateCommentToSend(state.comment);
     final bool resend = _key != null;
+    _resendInFlight = resend;
     // Créée à la première tentative, reprise telle quelle au renvoi.
     final String key = _key ??= IdempotencyKey.generate();
     final int generation = _generation;
@@ -174,11 +247,12 @@ class RateRideController extends Notifier<RateState> {
       case RateRefused(:final RateRefusal refusal):
         // Refus définitif : la clé de cet envoi est épuisée.
         _key = null;
-        state = state.copyWith(
+        // Ni la note ni le commentaire ne sont gardés.
+        state = RateState(
+          rideId: rideId,
           phase: RatePhase.refused,
           refusal: refusal,
           resent: resend,
-          clearDoubt: true,
           offline: offline,
         );
       case RateUnconfirmed(:final RateDoubtCause cause):

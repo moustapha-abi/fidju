@@ -9,6 +9,9 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../alert/alert_flow.dart';
 import '../../auth/return_location.dart';
 import '../../cancel/cancel_route.dart';
+import '../../rating/rate_controller.dart';
+import '../../rating/rate_models.dart';
+import '../../rating/rate_state.dart';
 import '../../rating/rate_view.dart';
 import '../order/order_controller.dart';
 import '../price/price_providers.dart';
@@ -38,7 +41,7 @@ import 'tracking_route.dart';
 /// `ACCEPTEE` et `SUR_PLACE`, rien en `EN_COURSE` et après.
 ///
 /// Page pleine, sans carte : la position du chauffeur, le temps d'arrivée
-/// estimé, le partage, le paiement Wave et la notation
+/// estimé, le partage et le paiement Wave
 /// sont d'autres parties de L1-RID-04 et des stories de paiement : aucun bouton
 /// ne les promet d'ici là. Sans réseau, l'écran garde le dernier état connu et
 /// le dit par un bandeau.
@@ -100,9 +103,20 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
     }
 
     // « Course payée » : écran de la note (maquette `p_payee`, L1-SAF-02), sans logo.
-    if (ride != null &&
-        ride.stage == TrackingStage.paid &&
-        tracking.issue != TrackingIssue.notFound) {
+    // Session terminée pendant la note : le suivi est vide, mais le passager lit encore que sa
+    // note n'a pas été enregistrée.
+    final bool sessionEndedOnRating = ref.watch(
+      rateRideProvider.select(
+        (RateState s) =>
+            s.rideId != null &&
+            s.phase == RatePhase.refused &&
+            s.refusal == RateRefusal.sessionRequired,
+      ),
+    );
+    if (sessionEndedOnRating ||
+        (ride != null &&
+            ride.stage == TrackingStage.paid &&
+            tracking.issue != TrackingIssue.notFound)) {
       return RateRideView(key: const ValueKey<String>('tracking-paid'), onBackHome: backHome);
     }
 

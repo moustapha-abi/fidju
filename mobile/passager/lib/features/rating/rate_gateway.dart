@@ -39,8 +39,8 @@ final class RateUnconfirmed extends RateResult {
 
 /// Accès de l'écran de note au cœur. Remplaçable en test ([rateGatewayProvider]).
 ///
-/// La note part en APPEL DIRECT, jamais en file locale (proposition 62 du design, choix 2,
-/// option prudente : exception à l'ADR 0014).
+/// La note part en APPEL DIRECT, jamais en file locale (ADR 0088, exception à l'ADR 0014 ;
+/// proposition 62 du design, choix 2).
 abstract interface class RateGateway {
   /// Envoie la note [score] (1 à 5) de la course [rideId], avec [comment] s'il y en a un
   /// (jamais vide ni blanc : l'appelant l'omet). [idempotencyKey] est générée une fois par
@@ -128,7 +128,7 @@ class ApiRateGateway implements RateGateway {
         body: <String, Object>{
           'rideId': rideId,
           'score': score,
-          if (comment != null) 'comment': comment,
+          'comment': ?comment,
         },
         idempotencyKey: idempotencyKey,
       );

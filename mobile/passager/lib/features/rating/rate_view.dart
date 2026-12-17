@@ -423,6 +423,8 @@ class _FormView extends StatelessWidget {
                       keyboardType: TextInputType.multiline,
                       textCapitalization: TextCapitalization.sentences,
                       enableIMEPersonalizedLearning: false,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       inputFormatters: const <TextInputFormatter>[_CommentFormatter()],
                       onChanged: onComment,
                       style: text.bodyLarge,

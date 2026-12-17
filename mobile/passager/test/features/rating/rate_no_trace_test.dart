@@ -71,7 +71,7 @@ void main() {
     final String gateway = source('rate_gateway.dart');
     expect(gateway, contains("'rideId': rideId"));
     expect(gateway, contains("'score': score"));
-    expect(gateway, contains("if (comment != null) 'comment': comment"));
+    expect(gateway, contains("'comment': ?comment"));
     expect(gateway.contains('position'), isFalse);
     expect(gateway.contains('occurredAt'), isFalse);
     expect(gateway.contains('createdAt'), isFalse);
