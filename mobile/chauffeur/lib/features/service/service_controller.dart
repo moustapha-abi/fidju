@@ -68,9 +68,15 @@ class ServiceController extends Notifier<ServiceState> {
   ServiceState build() {
     _generation++;
     _onlineDuringLoad = false;
+    // Rien du chauffeur d'avant ne survit à la reconstruction : ni son relevé confirmé,
+    // ni la relecture du relevé qu'il avait lancée, ni le suivi de son ouverture en file.
+    _highReadingConfirmed = false;
+    _readingRefresh = null;
     ref.watch(shiftGatewayProvider);
     ref.onDispose(() {
       unawaited(_queuedWatch?.cancel());
+      _queuedWatch = null;
+      _queuedKey = null;
       _stopNetworkWatch();
     });
     unawaited(_load());
@@ -477,13 +483,15 @@ class ServiceController extends Notifier<ServiceState> {
       state = state.copyWith(failure: ServiceFailure.odometerMissing);
       return;
     }
+    final int generation = _generation;
     // La relecture du dernier relevé finit avant toute décision d'avertir : elle
     // peut aussi montrer un service déjà ouvert, ou le chauffeur peut avoir quitté
-    // la saisie pendant l'attente.
+    // la saisie pendant l'attente (ou la session avoir pris fin : rien n'est alors
+    // décidé ni envoyé pour le chauffeur suivant).
     final Future<void>? reading = _readingRefresh;
     if (reading != null) {
       await reading;
-      if (!ref.mounted || state.phase != ServicePhase.odometer) return;
+      if (!_current(generation) || state.phase != ServicePhase.odometer) return;
       if (state.odometerKm == null) {
         // Relevé effacé pendant l'attente.
         state = state.copyWith(failure: ServiceFailure.odometerMissing);
@@ -521,16 +529,20 @@ class ServiceController extends Notifier<ServiceState> {
     final int? km = state.odometerKm;
     if (km == null || state.phase == ServicePhase.sending) return;
     state = state.copyWith(phase: ServicePhase.sending, clearFailure: true);
+    // Réponse tardive : si la session a fini, ou si un autre chauffeur s'est connecté
+    // avant elle, elle n'est appliquée ni à son écran ni à son état. L'action, elle,
+    // reste dans la file du téléphone, sous le compte qui l'a envoyée (ADR 0014).
+    final int generation = _generation;
     final OpenShiftResult result;
     try {
       result = await _gateway.openShift(startOdometerKm: km, occurredAt: ref.read(serviceClockProvider)());
     } on Object {
-      if (!ref.mounted) return;
+      if (!_current(generation)) return;
       // Erreur interne : l'ouverture a pu être mise en file, on n'affirme rien.
       state = state.copyWith(phase: ServicePhase.uncertain, clearFailure: true);
       return;
     }
-    if (!ref.mounted) return;
+    if (!_current(generation)) return;
     _apply(result);
   }
 

@@ -49,8 +49,16 @@ class CloseController extends Notifier<CloseState> {
   @override
   CloseState build() {
     _generation++;
+    // Rien du chauffeur d'avant ne survit à la reconstruction : ni son relevé confirmé,
+    // ni la relecture du relevé qu'il avait lancée, ni le suivi de sa fermeture en file.
+    _highReadingConfirmed = false;
+    _readingRefresh = null;
     ref.watch(closeGatewayProvider);
-    ref.onDispose(() => unawaited(_queuedWatch?.cancel()));
+    ref.onDispose(() {
+      unawaited(_queuedWatch?.cancel());
+      _queuedWatch = null;
+      _queuedKey = null;
+    });
     return const CloseState();
   }
 
@@ -61,6 +69,7 @@ class CloseController extends Notifier<CloseState> {
   Future<void> attach(Shift shift) async {
     // Fermeture en file déjà connue : le chauffeur est revenu au service exprès.
     if (state.phase != ClosePhase.idle || state.queuedAside) return;
+    final int generation = _generation;
     String? key;
     try {
       key = await _gateway.pendingCloseKey(shift.id);
@@ -68,7 +77,7 @@ class CloseController extends Notifier<CloseState> {
       // File illisible : l'écran « Disponible » reste proposé.
       return;
     }
-    if (!ref.mounted || state.phase != ClosePhase.idle || state.queuedAside) return;
+    if (!_current(generation) || state.phase != ClosePhase.idle || state.queuedAside) return;
     if (key == null) {
       // Aucune clé en file ne prouve pas qu'aucune fermeture n'a eu lieu : la file a
       // pu rejouer la fermeture (et publier son résultat) avant tout abonnement.
@@ -107,6 +116,7 @@ class CloseController extends Notifier<CloseState> {
   Future<bool> resumeQueuedAtStart(String shiftId) async {
     if (state.phase == ClosePhase.queued) return true;
     if (state.phase != ClosePhase.idle || state.queuedAside) return false;
+    final int generation = _generation;
     String? key;
     try {
       key = await _gateway.pendingCloseKey(shiftId);
@@ -114,7 +124,7 @@ class CloseController extends Notifier<CloseState> {
       // File illisible : rien n'est affirmé.
       return false;
     }
-    if (!ref.mounted || state.phase != ClosePhase.idle || state.queuedAside) return false;
+    if (!_current(generation) || state.phase != ClosePhase.idle || state.queuedAside) return false;
     if (key == null) return false;
     state = state.copyWith(phase: ClosePhase.queued, queuedShiftId: shiftId, clearFailure: true);
     _watchQueued(key);
@@ -222,10 +232,11 @@ class CloseController extends Notifier<CloseState> {
     // La relecture du dernier relevé finit avant toute décision d'avertir ; elle
     // ne lève jamais (repli sur le kilométrage de début en cas d'échec). Le
     // chauffeur peut avoir quitté la saisie ou effacé le relevé pendant l'attente.
+    final int generation = _generation;
     final Future<void>? reading = _readingRefresh;
     if (reading != null) {
       await reading;
-      if (!ref.mounted || state.phase != ClosePhase.odometer) return;
+      if (!_current(generation) || state.phase != ClosePhase.odometer) return;
       if (state.odometerKm == null) {
         state = state.copyWith(failure: CloseFailure.odometerMissing);
         return;
@@ -257,6 +268,11 @@ class CloseController extends Notifier<CloseState> {
     final int? km = state.odometerKm;
     if (shift == null || km == null || state.phase == ClosePhase.sending) return;
     state = state.copyWith(phase: ClosePhase.sending, clearFailure: true);
+    // Réponse tardive : si la session a fini, ou si un autre chauffeur s'est connecté
+    // avant elle, elle n'est appliquée ni à son écran ni à son état, et surtout ne
+    // lance ni récapitulatif ni fin de session pour le chauffeur suivant. L'action
+    // reste dans la file du téléphone, sous le compte qui l'a envoyée (ADR 0014).
+    final int generation = _generation;
     final CloseShiftResult result;
     try {
       result = await _gateway.closeShift(
@@ -265,12 +281,12 @@ class CloseController extends Notifier<CloseState> {
         occurredAt: ref.read(serviceClockProvider)(),
       );
     } on Object {
-      if (!ref.mounted) return;
+      if (!_current(generation)) return;
       // Erreur interne : la fermeture a pu être mise en file, on n'affirme rien.
       state = state.copyWith(phase: ClosePhase.uncertain, clearFailure: true);
       return;
     }
-    if (!ref.mounted) return;
+    if (!_current(generation)) return;
     _apply(result, replayed: false);
   }
 
