@@ -13,10 +13,10 @@
 # argument d'une commande, et rien de la réponse n'est affiché hors le code HTTP et le champ `error`.
 set -uo pipefail
 
-[ "$#" -ge 1 ] && [ "$#" -le 2 ] || {
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
   echo "usage : $0 <dossier des secrets> [adresse de Keycloak]" >&2
   exit 2
-}
+fi
 fichier="$1/fidju_backend_client_secret"
 adresse="${2:-http://127.0.0.1:8180/auth}"
 

@@ -6,7 +6,7 @@
 # manage-users et view-users sont demandés. L'essai avec un vrai Keycloak est infra/scripts/essayer-client-coeur-recette.sh.
 # Usage : infra/scripts/tester-client-coeur-demarrer.sh
 # Variables posées par `eval` d'après le script réel, et fonctions de remplacement appelées par les fonctions extraites.
-# shellcheck disable=SC2154,SC2329,SC2337
+# shellcheck disable=SC2154,SC2317,SC2329,SC2337
 set -uo pipefail
 
 racine="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
