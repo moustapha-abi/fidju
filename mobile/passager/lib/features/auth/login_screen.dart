@@ -261,7 +261,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 : blocked
                 ? _blockedReason(l10n, login, now)
                 : spentRetryable && resendWaiting
-                ? l10n.loginResendIn(formatRemaining(l10n, resendAt!.difference(now)))
+                ? l10n.loginResendIn(formatRemaining(l10n, resendAt.difference(now)))
                 : l10n.loginSending,
           )
         else
