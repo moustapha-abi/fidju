@@ -47,6 +47,13 @@ void main() {
     await pumpEventQueue();
   }
 
+  /// La session de A prend fin, mais personne n'a encore relu les contrôleurs : ils sont
+  /// invalidés, pas reconstruits. `ref.mounted` est encore vrai à ce moment (riverpod 3.0.3).
+  Future<void> invalidateOnly(ProviderContainer c) async {
+    await c.read(listenerProvider).onSessionExpired();
+    await c.read(listenerProvider).onUserChanged();
+  }
+
   group('ouverture du service', () {
     ServiceController controllerOf(ProviderContainer c) => c.read(serviceControllerProvider.notifier);
     ServiceState stateOf(ProviderContainer c) => c.read(serviceControllerProvider);
@@ -170,6 +177,30 @@ void main() {
       expect(gateway.openedWith, isEmpty);
       expect(stateOf(c).phase, ServicePhase.odometer);
       expect(stateOf(c).odometerDigits, '12600');
+      expect(signOut.calls, 0);
+    });
+
+    test('la réponse de A arrive après l’invalidation et avant toute relecture : rien n’est appliqué, B repart de zéro', () async {
+      final FakeSignOut signOut = FakeSignOut();
+      final FakeShiftGateway gateway = FakeShiftGateway()..gate = Completer<void>();
+      final ProviderContainer c = await startedOffDuty(gateway, signOut);
+      reachOdometer(c);
+      enter(c, '12500');
+      final Future<void> sending = controllerOf(c).validateOdometer();
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ServicePhase.sending);
+
+      await invalidateOnly(c);
+      gateway.gate!.complete();
+      await sending;
+      await pumpEventQueue();
+
+      // B se connecte seulement maintenant : son contrôleur est neuf, rien de A.
+      expect(stateOf(c).phase, ServicePhase.loading);
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(stateOf(c).shift, isNull);
+      expect(gateway.openedWith, <int>[12500]);
       expect(signOut.calls, 0);
     });
 
@@ -391,6 +422,29 @@ void main() {
       await pumpEventQueue();
       expect(stateOf(c).phase, ClosePhase.idle);
       expect(signOut.calls, 0);
+    });
+
+    test('la réponse de A arrive après l’invalidation et avant toute relecture : ni récapitulatif ni fin de session', () async {
+      final FakeSignOut signOut = FakeSignOut();
+      final FakeCloseGateway close = FakeCloseGateway()..gate = Completer<void>();
+      final ProviderContainer c = container(close, signOut);
+      controllerOf(c).start(demoShift());
+      enter(c, '12538');
+      final Future<void> closing = controllerOf(c).validateOdometer();
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ClosePhase.sending);
+
+      await invalidateOnly(c);
+      close.gate!.complete();
+      await closing;
+      await pumpEventQueue();
+
+      // Aucune fin de session n'a été lancée pour le chauffeur qui se connecte ensuite.
+      expect(signOut.calls, 0);
+      expect(c.read(closedRecapProvider), isNull);
+      expect(stateOf(c).phase, ClosePhase.idle);
+      expect(stateOf(c).shift, isNull);
+      expect(close.closedShiftIds, <String>[demoShift().id]);
     });
 
     test('même chauffeur : la réponse tardive s’applique (récapitulatif et fin de session)', () async {

@@ -74,6 +74,11 @@ class ServiceController extends Notifier<ServiceState> {
     _readingRefresh = null;
     ref.watch(shiftGatewayProvider);
     ref.onDispose(() {
+      // `invalidate` (fin de session) exécute ce rappel tout de suite mais ne passe
+      // `ref.mounted` à faux qu'à la destruction réelle, et `build` ne tourne qu'à la
+      // relecture suivante : la génération avance donc ici, pour qu'une réponse arrivée
+      // entre l'invalidation et la reconstruction soit déjà tenue pour tardive.
+      _generation++;
       unawaited(_queuedWatch?.cancel());
       _queuedWatch = null;
       _queuedKey = null;
@@ -530,8 +535,9 @@ class ServiceController extends Notifier<ServiceState> {
     if (km == null || state.phase == ServicePhase.sending) return;
     state = state.copyWith(phase: ServicePhase.sending, clearFailure: true);
     // Réponse tardive : si la session a fini, ou si un autre chauffeur s'est connecté
-    // avant elle, elle n'est appliquée ni à son écran ni à son état. L'action, elle,
-    // reste dans la file du téléphone, sous le compte qui l'a envoyée (ADR 0014).
+    // avant elle, elle n'est appliquée ni à son écran ni à son état. L'action n'est pas
+    // touchée ici : gardée sous le compte qui l'a envoyée si la session expire ; supprimée
+    // à la déconnexion volontaire et après 72 heures (ADR 0014, point 7).
     final int generation = _generation;
     final OpenShiftResult result;
     try {

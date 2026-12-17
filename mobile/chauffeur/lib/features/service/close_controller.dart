@@ -55,6 +55,11 @@ class CloseController extends Notifier<CloseState> {
     _readingRefresh = null;
     ref.watch(closeGatewayProvider);
     ref.onDispose(() {
+      // `invalidate` (fin de session) exécute ce rappel tout de suite mais ne passe
+      // `ref.mounted` à faux qu'à la destruction réelle, et `build` ne tourne qu'à la
+      // relecture suivante : la génération avance donc ici, pour qu'une réponse arrivée
+      // entre l'invalidation et la reconstruction soit déjà tenue pour tardive.
+      _generation++;
       unawaited(_queuedWatch?.cancel());
       _queuedWatch = null;
       _queuedKey = null;
@@ -270,8 +275,9 @@ class CloseController extends Notifier<CloseState> {
     state = state.copyWith(phase: ClosePhase.sending, clearFailure: true);
     // Réponse tardive : si la session a fini, ou si un autre chauffeur s'est connecté
     // avant elle, elle n'est appliquée ni à son écran ni à son état, et surtout ne
-    // lance ni récapitulatif ni fin de session pour le chauffeur suivant. L'action
-    // reste dans la file du téléphone, sous le compte qui l'a envoyée (ADR 0014).
+    // lance ni récapitulatif ni fin de session pour le chauffeur suivant. L'action n'est
+    // pas touchée ici : gardée sous le compte qui l'a envoyée si la session expire ;
+    // supprimée à la déconnexion volontaire et après 72 heures (ADR 0014, point 7).
     final int generation = _generation;
     final CloseShiftResult result;
     try {
