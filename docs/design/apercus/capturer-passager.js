@@ -54,7 +54,7 @@ const NOTER = [
   { lot: 'noter', f: '15-refus-403-compte-sans-droit', hash: 'p1/payee', clics: ENVOI_N, variante: N.r403 },
   { lot: 'noter', f: '16-refus-400-note-refusee', hash: 'p1/payee', clics: ENVOI_N, variante: N.r400 },
   { lot: 'noter', f: '17-renvoi-refus-404-premier-envoi-peut-etre-enregistre', hash: 'p1/payee', clics: ENVOI_N, variante: N.perdu, suite: ['[data-net]', '[data-note-ok]', VAR(3)] },
-  { lot: 'noter', f: '18-renvoi-note-enregistree', hash: 'p1/payee', clics: ENVOI_N, variante: N.perdu, suite: ['[data-net]', '[data-note-ok]'] },
+  { lot: 'noter', f: '18-renvoi-note-enregistree', hash: 'p1/payee', clics: ENVOI_N, variante: N.perdu, suite: ['[data-net]', '[data-note-ok]'], evtFin: true },
   { lot: 'noter', f: '20-texte-130-aucune-etoile', hash: 'p1/payee', texte: 1.3 },
   { lot: 'noter', f: '21-texte-130-etoiles-choisies-bas', hash: 'p1/payee', clics: [ETOILES, { fill: ['#note-comm', COMM] }], texte: 1.3, defiler: 'fin' },
   { lot: 'noter', f: '22-texte-130-clavier-ouvert', hash: 'p1/payee', clics: [ETOILES, { fill: ['#note-comm', COMM] }], texte: 1.3, clavier: true },
@@ -203,6 +203,7 @@ function controleDansLaPage({ L, H, texte }) {
     if (cap.variante != null) await page.click(VAR(cap.variante));
     if (cap.evt) await page.click('[data-evt]');
     for (const a of cap.suite || []) await agir(a);
+    if (cap.evtFin) await page.click('[data-evt]');
     await page.waitForSelector('.appareil.app-tel');
     if (cap.texte) {
       // Taille de texte à N × : chaque élément qui porte du texte voit sa taille multipliée (les boîtes de hauteur fixe restent)
