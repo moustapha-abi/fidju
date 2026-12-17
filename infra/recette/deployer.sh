@@ -274,8 +274,8 @@ case "$etat_coeur" in
     # d'administration échouent (jamais le faux annuaire). La preuve de fermeture est redemandée.
     verification="$(bash verifier-client-coeur.sh "$secrets_dir" 2>&1)" || {
       printf '%s\n' "$verification" >&2
-      echo "::error title=Cœur : client fidju-backend fermé mais encore actif::Keycloak accorde un jeton alors que le secret est fermé."
-      die "client fidju-backend : fermeture non effective (cause ci-dessus)."
+      echo "::error title=Cœur : fermeture du client fidju-backend non prouvée::Le secret est fermé, mais Keycloak ne refuse pas clairement le client (cause dans le journal)."
+      die "client fidju-backend : fermeture non prouvée (cause ci-dessus)."
     }
     log "COEUR : $verification"
     case "$etat_mode_coeur" in

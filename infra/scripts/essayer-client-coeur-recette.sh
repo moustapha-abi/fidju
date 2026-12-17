@@ -98,7 +98,8 @@ jeton() { # fichier de secret [champs de formulaire…] : code HTTP dans $code_j
   code_jeton="$(curl --silent --max-time 20 --noproxy '*' --output "$dossier/reponse-jeton" --write-out '%{http_code}' \
     --data client_id=fidju-backend --data-urlencode "client_secret@$f" "$@" "$oidc/token")" || code_jeton=000
 }
-sans_jeton() { # la dernière réponse ne contient aucun jeton d'accès
+sans_jeton() { # la dernière réponse est un refus (400, 401 ou 403 ; une panne n'en est pas un), sans jeton d'accès
+  case "$code_jeton" in 400 | 401 | 403) ;; *) return 1 ;; esac
   ! jq -e '.access_token // empty' "$dossier/reponse-jeton" >/dev/null 2>&1
 }
 coeur() { # méthode chemin-après-admin/realms [corps] : appel avec le jeton du cœur ; code dans $code, corps dans r, en-têtes dans h

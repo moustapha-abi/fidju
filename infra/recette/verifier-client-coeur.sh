@@ -9,12 +9,15 @@
 #
 # Premier usage, selon le contenu de fidju_backend_client_secret :
 #   - absent, vide ou de blancs (secret jamais posé) : rien à contrôler, code 0 ;
-#   - valeur réservée FERME (geste d'urgence) : PREUVE de la fermeture, un jeton demandé avec cette valeur doit être
-#     refusé : refusé = code 0, accepté = code 1 (la valeur réservée ne doit jamais valoir secret) ;
+#   - valeur réservée FERME (geste d'urgence) : PREUVE de la fermeture. Seule la réponse `invalid_client` (client
+#     désactivé ou absent) vaut preuve : code 0. Jeton accordé, ou `unauthorized_client` (client encore ACTIF, qui
+#     refuse seulement cette valeur) : code 1 ;
 #   - secret posé : un jeton de service doit être accordé : accordé = code 0, refusé = code 1.
 # Second usage (--refuse) : le secret du fichier donné doit être REFUSÉ (ancien secret après une rotation ou une
-# fermeture) : refusé = code 0, accepté = code 1.
-# Code 2 : usage, ou Keycloak injoignable.
+# fermeture) : refusé = code 0, accepté = code 1. Un refus est une réponse 400 ou 401 avec l'erreur `invalid_client` ou
+# `unauthorized_client`.
+# Code 2 : usage, Keycloak injoignable, ou réponse qui ne prouve rien (erreur 5xx, réponse inattendue) : une panne
+# n'est jamais prise pour un refus.
 # Le secret est lu par curl dans un fichier (`--data-urlencode client_secret@fichier`) : il ne passe jamais en
 # argument d'une commande, et rien de la réponse n'est affiché hors le code HTTP et le champ `error`.
 set -uo pipefail
@@ -56,6 +59,18 @@ fi
 accorde=0
 if [ "$code" = 200 ] && grep -q '"access_token"' "$reponse"; then accorde=1; fi
 erreur="$(sed -n 's/.*"error":"\([^"]*\)".*/\1/p' "$reponse" | head -n 1)"
+# Refus explicite du client ou de son secret, seul à valoir preuve.
+refus=""
+case "$code:$erreur" in 400:invalid_client | 401:invalid_client | 400:unauthorized_client | 401:unauthorized_client) refus="$erreur" ;; esac
+if [ "$mode" != pose ] && [ "$accorde" = 0 ] && [ -z "$refus" ]; then
+  echo "client fidju-backend : RIEN DE PROUVÉ, Keycloak ne répond ni par un jeton ni par un refus (HTTP $code, error=${erreur:-inconnue}). Attendre que le service keycloak soit prêt, puis relancer." >&2
+  exit 2
+fi
+if [ "$mode" = ferme ] && [ "$refus" = unauthorized_client ]; then
+  echo "client fidju-backend : ÉCHEC DE LA FERMETURE, le client est encore actif : Keycloak refuse la valeur réservée, pas le client (HTTP $code, error=$erreur)." >&2
+  echo "  Remède immédiat : console Keycloak, royaume fidju, Clients, fidju-backend, Enabled sur Off, puis Credentials, Regenerate. Voir docs/backlog/actions/recette-secret-coeur-keycloak.md." >&2
+  exit 1
+fi
 
 case "$mode:$accorde" in
   pose:1)

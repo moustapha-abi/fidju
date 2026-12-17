@@ -81,8 +81,12 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 valeur="$(cat "$secret")"
-if [ -n "$valeur" ] && grep -qxF -- "$valeur" "$FAUX_ETAT/accepte" 2>/dev/null; then
+if [ -e "$FAUX_ETAT/jetons-en-panne" ]; then
+  echo '{"error":"temporarily_unavailable"}' >"$sortie"; printf 503
+elif [ -n "$valeur" ] && grep -qxF -- "$valeur" "$FAUX_ETAT/accepte" 2>/dev/null; then
   echo '{"access_token":"x"}' >"$sortie"; printf 200
+elif [ ! -s "$FAUX_ETAT/accepte" ]; then # client désactivé ou absent
+  echo '{"error":"invalid_client"}' >"$sortie"; printf 401
 else
   echo '{"error":"unauthorized_client"}' >"$sortie"; printf 401
 fi
@@ -140,6 +144,21 @@ printf '%s\n' "$(cat "$fichier")" >"$etat/accepte"
 lancer --fermer
 verifie "client encore actif après la fermeture : code 1, aucune preuve annoncée" "1 non" "$code $(contient 'client FERMÉ et prouvé')"
 rm -f "$etat/fermeture-sans-effet"
+
+lancer --fermer
+echo unautresecret >"$etat/accepte"; touch "$etat/fermeture-sans-effet"
+lancer --fermer
+verifie "relance de la fermeture, client encore actif sous un autre secret : code 1, aucune preuve" "1 non" "$code $(contient 'client FERMÉ et prouvé')"
+rm -f "$etat/fermeture-sans-effet"
+
+echo "Keycloak répond 503 à la demande de jeton : une panne n'est pas un refus"
+touch "$etat/jetons-en-panne"
+lancer --fermer
+verifie "fermeture : code 1, rien de prouvé" "1 non oui" "$code $(contient 'client FERMÉ et prouvé') $(contient 'RIEN DE PROUVÉ')"
+printf x >"$tmp/vieux"
+PATH="$bin:$PATH" FAUX_ETAT="$etat" bash "$racine/infra/recette/verifier-client-coeur.sh" --refuse "$tmp/vieux" >/dev/null 2>&1
+verifie "ancien secret (--refuse) : code 2, jamais 0" "2" "$?"
+rm -f "$etat/jetons-en-panne"
 
 echo "Réouverture après fermeture"
 lancer --fermer

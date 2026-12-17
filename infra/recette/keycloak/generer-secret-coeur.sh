@@ -132,7 +132,7 @@ redemarrer_coeur() {
 # l'écriture du fichier (il ne lit le secret qu'à son démarrage), vrai jeton demandé, et, s'il y en a un, ancien
 # secret refusé.
 controler() {
-  local voulu="$1" ligne_kc ligne_coeur id sante debut_coeur
+  local voulu="$1" ligne_kc ligne_coeur id sante debut_coeur ecrit
   ligne_kc="$(dc logs --no-color keycloak 2>/dev/null | grep -F '[fidju-keycloak] client fidju-backend :' | tail -n 1 || true)"
   ligne_coeur="$(dc logs --no-color coeur 2>/dev/null | grep -F '[fidju-coeur] administration des comptes' | tail -n 1 || true)"
   if [ "$voulu" = pose ]; then
@@ -143,8 +143,11 @@ controler() {
     grep -qF 'FERMÉ' <<<"$ligne_coeur" || { log "contrôle : le cœur n'a pas annoncé le client fermé (${ligne_coeur:-aucune annonce})."; return 1; }
   fi
   # Rotation interrompue avant le redémarrage du cœur : Keycloak accepte le nouveau secret, le cœur garde l'ancien.
+  # Une heure illisible vaut un échec, jamais un contrôle sauté.
   debut_coeur="$(demarre_a coeur)"
-  if [ -z "$debut_coeur" ] || [ "$(date -d "$debut_coeur" +%s%N)" -le "$(date -r "$fichier" +%s%N)" ]; then
+  [ -z "$debut_coeur" ] || debut_coeur="$(date -d "$debut_coeur" +%s%N 2>/dev/null || true)"
+  ecrit="$(date -r "$fichier" +%s%N 2>/dev/null || true)"
+  if ! [[ "$debut_coeur" =~ ^[0-9]+$ && "$ecrit" =~ ^[0-9]+$ ]] || [ "$debut_coeur" -le "$ecrit" ]; then
     log "contrôle : le cœur n'a pas redémarré depuis l'écriture du fichier du secret."
     return 1
   fi
@@ -153,7 +156,7 @@ controler() {
   [ "$sante" = healthy ] || { log "contrôle : le cœur n'est pas en bonne santé ($sante)."; return 1; }
   bash "$pile/verifier-client-coeur.sh" "$secrets" || { log "contrôle : le jeton ne se comporte pas comme attendu (message ci-dessus)."; return 1; }
   if [ -n "$ancien" ]; then
-    bash "$pile/verifier-client-coeur.sh" --refuse "$ancien" || { log "contrôle : l'ancien secret vaut encore (message ci-dessus)."; return 1; }
+    bash "$pile/verifier-client-coeur.sh" --refuse "$ancien" || { log "contrôle : le refus de l'ancien secret n'est pas prouvé (message ci-dessus)."; return 1; }
   fi
 }
 
