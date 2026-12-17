@@ -658,7 +658,7 @@
   function etapesNoteCourse() {
     var o = {};
     var H = '10:42';
-    var HL = 'Sans réseau : « Envoyer et terminer » est inactif, l\'écran dit que la note n\'est pas gardée (option prudente, choix 2 de la proposition 62 ; l\'ADR 0014 met toute action en file : exception à décider). Les étoiles et le commentaire restent à l\'écran tant qu\'il est ouvert ; « Retour à l\'accueil » reste possible et perd la note. Le bandeau dit seulement « Pas de réseau ».';
+    var HL = 'Sans réseau : « Envoyer et terminer » est inactif, l\'écran dit que la note n\'est pas gardée (choix 2 de la proposition 62, tranché : exception à l\'ADR 0014, ADR 0088). Les étoiles et le commentaire restent à l\'écran tant qu\'il est ouvert ; « Retour à l\'accueil » reste possible et perd la note. Le bandeau dit seulement « Pas de réseau ».';
     var HL_INC = 'Hors réseau : le bouton est inactif et le texte dit que la note n\'est pas confirmée, jamais qu\'elle n\'est pas partie : elle a peut-être été reçue. Réseau de retour : « Réessayer l\'envoi » redevient actif.';
     function reprise(d) { d.note = d.note || 4; d.noIncertain = null; d.noRenvoi = false; }
     o['payee'] = { app: 'tel', ecran: 'p_payee', ref: 3, statut: 'PAYEE', titre: 'Course payée : noter la course', heure: H,
