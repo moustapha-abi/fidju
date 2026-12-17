@@ -45,6 +45,15 @@ class OfferController extends Notifier<OfferState> {
   String? _acceptKey;
   String? _declineKey;
 
+  /// Une acceptation est partie et n'a pas encore de réponse (phase `sending`).
+  bool _acceptSending = false;
+
+  /// L'acceptation est à trancher : en vol, ou sans réponse (`acceptPending`), le cœur a pu
+  /// l'enregistrer. Une clé gardée seule n'en est pas une : après `neverRecorded` (Keycloak en
+  /// panne), la clé est gardée pour le renvoi mais rien n'a pu être enregistré, la proposition
+  /// se comporte alors comme avant le geste.
+  bool get _acceptUnsettled => _acceptSending || (_acceptKey != null && state.acceptPending);
+
   /// Proposition à laquelle appartiennent les clés gardées.
   String? _keyedOfferId;
 
@@ -170,6 +179,7 @@ class OfferController extends Notifier<OfferState> {
     _generation++;
     _clockOffset = Duration.zero;
     _acceptKey = null;
+    _acceptSending = false;
     _declineKey = null;
     _keyedOfferId = null;
     _unreachableTicks = 0;
@@ -225,7 +235,7 @@ class OfferController extends Notifier<OfferState> {
   Future<void> reload() async {
     // La relecture du service en échec est refaite par ce geste (sauf `Retry-After` en cours).
     if (_recoverPending || _restsOnAvailable) unawaited(_recoverNow(gesture: true));
-    if (_acceptKey != null || _loadWaiting) return;
+    if (_acceptUnsettled || _loadWaiting) return;
     _loadHalted = false;
     _loadNotBefore = null;
     _stopTimer();
@@ -563,7 +573,7 @@ class OfferController extends Notifier<OfferState> {
     _liveClosedIds.add(offerId);
     final OfferState current = state;
     if (current.phase != OfferPhase.offered || current.offer?.id != offerId) return;
-    if (_acceptKey != null) return;
+    if (_acceptUnsettled) return;
     _closeOffer();
     state = current.copyWith(
       phase: status == 'EXPIRED' ? OfferPhase.expired : OfferPhase.unavailable,
@@ -953,7 +963,7 @@ class OfferController extends Notifier<OfferState> {
   /// `204` : aucune proposition en attente.
   void _noOffer() {
     // Acceptation en suspens : le cœur a pu l'enregistrer, un `204` ne dit rien (réserve R4).
-    if (_acceptKey != null) return;
+    if (_acceptUnsettled) return;
     if (state.phase == OfferPhase.offered) {
       // La proposition affichée n'est plus en attente côté cœur.
       _closeOffer();
@@ -978,7 +988,7 @@ class OfferController extends Notifier<OfferState> {
     }
     // Acceptation en suspens : seule la même proposition, encore en attente, est relue ; le
     // reste attend le rejeu (réserve R4).
-    if (_acceptKey != null && (offer.id != _keyedOfferId || offer.status != OfferStatus.pending)) {
+    if (_acceptUnsettled && (offer.id != _keyedOfferId || offer.status != OfferStatus.pending)) {
       return;
     }
     if (offer.id == _dismissedOfferId) {
@@ -1010,7 +1020,7 @@ class OfferController extends Notifier<OfferState> {
       _resumedRide = null;
     }
     // Une acceptation en suspens n'expire pas en local : seul son rejeu tranche.
-    if (remaining == Duration.zero && _acceptKey == null) {
+    if (remaining == Duration.zero && !_acceptUnsettled) {
       _stopTimer();
       state = OfferState(phase: OfferPhase.expired, offer: offer);
       _offerEnded();
@@ -1023,7 +1033,7 @@ class OfferController extends Notifier<OfferState> {
       offer: offer,
       remaining: remaining,
       // Une acceptation partie sans réponse reste à trancher, clé gardée.
-      acceptPending: _acceptKey != null,
+      acceptPending: _acceptUnsettled,
       retryWait: retryUntil != null && _now().isBefore(retryUntil),
     );
     _startTimer();
@@ -1161,7 +1171,11 @@ class OfferController extends Notifier<OfferState> {
     final OfferState before = state;
     final DispatchOffer offer = before.offer!;
     final int generation = _generation;
+    // Session de l'envoi : une réponse arrivée après une fin de session ou un changement de
+    // compte est écartée, même si l'invalidation du contrôleur n'a pas encore eu lieu.
+    final int epoch = ref.read(offerSessionEpochProvider)();
     final String key = _keyFor(gesture);
+    if (gesture == OfferGesture.accept) _acceptSending = true;
     // Posé avant tout `await` : un second appui pendant l'envoi est ignoré.
     state = before.copyWith(
       phase: OfferPhase.sending,
@@ -1174,7 +1188,8 @@ class OfferController extends Notifier<OfferState> {
           ? await _gateway.accept(offer.id, idempotencyKey: key)
           : await _gateway.decline(offer.id, idempotencyKey: key);
     } on Object {
-      if (!_current(generation)) return;
+      if (!_current(generation) || epoch != ref.read(offerSessionEpochProvider)()) return;
+      _acceptSending = false;
       // Exception imprévue sur « Accepter » : le cœur a pu enregistrer l'acceptation, elle reste
       // en suspens comme après une coupure (clé gardée, pas de « délai écoulé » local).
       state = state.copyWith(
@@ -1187,7 +1202,8 @@ class OfferController extends Notifier<OfferState> {
       return;
     }
     // Réponse d'une session passée (fin de session, changement de compte) : écartée.
-    if (!_current(generation)) return;
+    if (!_current(generation) || epoch != ref.read(offerSessionEpochProvider)()) return;
+    _acceptSending = false;
     _apply(result, gesture, offer);
   }
 
@@ -1304,6 +1320,7 @@ class OfferController extends Notifier<OfferState> {
   void _closeOffer() {
     _stopTimer();
     _acceptKey = null;
+    _acceptSending = false;
     _declineKey = null;
     _retryUntil = null;
     _replayHalted = false;
@@ -1366,6 +1383,13 @@ class OfferResumeRideId extends Notifier<String?> {
 
 final NotifierProvider<OfferResumeRideId, String?> offerResumeRideIdProvider =
     NotifierProvider<OfferResumeRideId, String?>(OfferResumeRideId.new);
+
+/// Époque de la session (change à chaque connexion, déconnexion ou fin de session), branchée
+/// par l'app sur `SessionController.sessionEpoch`. Sans session (tests de contrôleur), elle ne
+/// change jamais.
+final Provider<int Function()> offerSessionEpochProvider = Provider<int Function()>(
+  (Ref ref) => () => 0,
+);
 
 /// Horloge du téléphone, remplaçable en test.
 final Provider<DateTime Function()> offerClockProvider = Provider<DateTime Function()>(

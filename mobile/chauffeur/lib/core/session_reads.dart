@@ -19,7 +19,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// traitent déjà : [SessionChanged] (déconnexion, expiration ou autre compte pendant l'appel)
 /// devient un `401`. C'est ce que dit le runner quand il refuse de rejouer sous une autre
 /// session ; les écrans arrêtent leurs relectures automatiques sur un `401` et sont vidés à
-/// chaque fin de session, ce qui écarte aussi la réponse tardive d'un envoi.
+/// chaque fin de session. La réponse tardive d'un envoi n'est jamais montrée au chauffeur suivant :
+/// annulation et signalement sont vidés par `ServiceScopeListener`, la réponse à une proposition
+/// compare l'époque de la session prise à l'envoi (`offerSessionEpochProvider`) à l'époque courante.
 ///
 /// Les autres exceptions du renouvellement remontent telles quelles, en particulier
 /// [TokenRefreshUnavailable] (point de jeton en panne, 5xx, assertion impossible à signer,

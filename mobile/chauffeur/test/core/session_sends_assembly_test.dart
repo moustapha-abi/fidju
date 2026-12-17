@@ -541,11 +541,10 @@ void main() {
       expect(core.where((http.Request r) => r.method == 'POST'), hasLength(1), reason: 'l\'envoi de A attend');
       await c.read(sessionControllerProvider.notifier).signOut();
       await signInB(c);
-      // Le vidage des écrans par `ServiceScopeListener` (invalidation, puis reconstruction des
-      // contrôleurs écoutés) se fait pendant ce délai ; la réponse du cœur arrive toujours après.
-      await _settle();
-      if (bReadsFirst) readB();
-      await _settle();
+      if (bReadsFirst) {
+        readB();
+        await _settle();
+      }
       release.complete();
       await _settle();
       if (!bReadsFirst) {
@@ -610,9 +609,7 @@ void main() {
         test('acceptation : $what tardif de A, $when : la course de A n\'est pas ouverte pour B', () async {
           final ProviderContainer c = await signedIn();
           answers(late401 ? _problem(401, 'UNAUTHENTICATED') : _json(200, rideJson()));
-          // Comme dans l'app : `OfferHost` (écran Service) écoute le contrôleur tant que le chauffeur
-          // est connecté, la fin de session le reconstruit donc tout de suite.
-          c.listen<OfferState>(offerControllerProvider, (OfferState? previous, OfferState next) {});
+          c.read(offerControllerProvider);
           await _settle();
           expect(c.read(offerControllerProvider).phase, OfferPhase.offered);
 
