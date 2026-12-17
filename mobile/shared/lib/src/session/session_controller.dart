@@ -139,7 +139,7 @@ class SessionController extends AsyncNotifier<SessionState> {
       // Les actions que le chauffeur avait en file sont mises à l'écart comme à
       // l'expiration d'une session : sans cela, la connexion d'un autre chauffeur les
       // purgerait (ADR 0014, point 7 et arbitrage 3). Aucun jeton à effacer ici.
-      await _notifyExpired();
+      if (ref.read(userScopeListenersProvider).isNotEmpty) await _notifyExpired();
       return const SessionExpired(SessionEndReason.refreshExpired);
     }
     if (stored == null) return const SessionSignedOut();
