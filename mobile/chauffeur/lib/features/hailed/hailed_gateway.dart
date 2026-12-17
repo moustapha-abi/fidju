@@ -1,6 +1,7 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/session_reads.dart';
 import '../ride/ride_models.dart';
 import 'hailed_models.dart';
 
@@ -113,14 +114,17 @@ abstract interface class HailedTransport {
 
 /// [HailedTransport] du socle : client d'API de la session et file locale.
 class OutboxHailedTransport implements HailedTransport {
-  const OutboxHailedTransport({required this.client, required this.outbox});
+  const OutboxHailedTransport({required this.client, required this.outbox, required this.reads});
 
   final ApiClient client;
   final OutboxRepository outbox;
 
+  /// Lectures sous la gestion de session (`401`, `403 TABLET_REVOKED` : fin de session).
+  final SessionReads reads;
+
   @override
   Future<ApiResponse> get(String path, {Map<String, String>? query}) =>
-      client.get(path, query: query);
+      reads.get(client, path, query: query);
 
   @override
   Future<EnqueueResult> enqueue({
@@ -282,6 +286,7 @@ final Provider<HailedGateway> hailedGatewayProvider = Provider<HailedGateway>(
     OutboxHailedTransport(
       client: ref.watch(outboxApiClientProvider),
       outbox: ref.watch(outboxRepositoryProvider),
+      reads: ref.watch(sessionReadsProvider),
     ),
   ),
 );
