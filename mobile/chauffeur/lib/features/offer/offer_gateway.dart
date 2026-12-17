@@ -47,6 +47,7 @@ final class OfferAnswerRetry extends OfferAnswerResult {
   const OfferAnswerRetry({
     required this.offline,
     this.inProgress = false,
+    this.neverRecorded = false,
     this.traceId,
     this.retryAfter,
   });
@@ -56,6 +57,12 @@ final class OfferAnswerRetry extends OfferAnswerResult {
 
   /// Vrai si le cœur traite déjà une requête de même clé (`IDEMPOTENCY_REQUEST_IN_PROGRESS`).
   final bool inProgress;
+
+  /// Vrai si le cœur n'a certainement rien enregistré : le renouvellement du jeton a échoué
+  /// (point de jeton de Keycloak en panne) après un `401`, ou avant tout envoi. Une acceptation
+  /// n'est alors PAS « en suspens » : l'écran dit que la réponse n'est pas partie, sans rejeu
+  /// automatique ; la clé est gardée.
+  final bool neverRecorded;
   final String? traceId;
 
   /// Délai demandé par le cœur (`Retry-After`) avant de renvoyer, s'il l'a donné : le
@@ -106,8 +113,8 @@ class ApiOfferTransport implements OfferTransport {
 
   final ApiClient client;
 
-  /// Lectures sous la gestion de session (`401`, `403 TABLET_REVOKED` : fin de session).
-  /// Les envois ([post]) restent directs, sans cette gestion.
+  /// Lectures ET envois sous la gestion de session (`401`, `403 TABLET_REVOKED` : fin de
+  /// session). L'envoi rejoué après un renouvellement garde sa clé d'idempotence et son corps.
   final SessionReads reads;
 
   @override
@@ -115,7 +122,7 @@ class ApiOfferTransport implements OfferTransport {
 
   @override
   Future<ApiResponse> post(String path, {required String idempotencyKey}) =>
-      client.post(path, idempotencyKey: idempotencyKey);
+      reads.run(() => client.post(path, idempotencyKey: idempotencyKey));
 }
 
 /// Codes d'erreur d'`acceptDispatchOffer` et `declineDispatchOffer` rangés pour
@@ -199,6 +206,10 @@ class ApiOfferGateway implements OfferGateway {
       );
     } on NetworkUnavailable {
       return const OfferAnswerRetry(offline: true);
+    } on TokenRefreshUnavailable {
+      // Point de jeton de Keycloak en panne (ADR 0040, point 7) : la session reste ouverte et
+      // le geste se renvoie avec la même clé. Le cœur n'a rien enregistré (`401` ou aucun envoi).
+      return const OfferAnswerRetry(offline: false, neverRecorded: true);
     } on ApiProblem catch (problem) {
       if (problem.canRetryWithSameKey) {
         return OfferAnswerRetry(

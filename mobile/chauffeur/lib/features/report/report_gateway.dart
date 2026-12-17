@@ -1,6 +1,7 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/session_reads.dart';
 import '../ride/ride_gateway.dart' show rideFailureFromProblem;
 import '../ride/ride_models.dart' show RideFailure;
 
@@ -128,13 +129,17 @@ abstract interface class ReportTransport {
 
 /// [ReportTransport] du socle : client d'API de la session.
 class ApiReportTransport implements ReportTransport {
-  const ApiReportTransport(this.client);
+  const ApiReportTransport(this.client, {required this.reads});
 
   final ApiClient client;
 
+  /// Envoi sous la gestion de session (`401`, `403 TABLET_REVOKED` : fin de session). L'envoi
+  /// rejoué après un renouvellement garde sa clé d'idempotence et son corps.
+  final SessionReads reads;
+
   @override
   Future<ApiResponse> post(String path, {required Object body, required String idempotencyKey}) =>
-      client.post(path, body: body, idempotencyKey: idempotencyKey);
+      reads.run(() => client.post(path, body: body, idempotencyKey: idempotencyKey));
 }
 
 /// Signalement d'après le contrat : `reportRideIssue` (`docs/api/openapi.yaml`), schéma
@@ -170,6 +175,10 @@ class ApiReportGateway implements ReportGateway {
         return const ReportRetry(offline: false, failure: ReportFailure.serverBusy);
       }
       return const ReportRetry(offline: true);
+    } on TokenRefreshUnavailable {
+      // Point de jeton de Keycloak en panne (ADR 0040, point 7) : la session reste ouverte, la
+      // demande se renvoie avec la même clé, « pas confirmé » (jamais « pas de réseau »).
+      return const ReportRetry(offline: false, failure: ReportFailure.serverBusy);
     } on ApiProblem catch (problem) {
       if (problem.status == 409 && problem.code == notReportableCode) {
         return ReportDeclined(ReportDecline.notReportable, traceId: problem.traceId);
@@ -210,5 +219,7 @@ class ApiReportGateway implements ReportGateway {
 /// (`outboxApiClientProvider`) que l'app fournit ; aucune file locale. Les tests
 /// remplacent ce provider par un faux.
 final Provider<ReportGateway> reportGatewayProvider = Provider<ReportGateway>(
-  (Ref ref) => ApiReportGateway(ApiReportTransport(ref.watch(outboxApiClientProvider))),
+  (Ref ref) => ApiReportGateway(
+    ApiReportTransport(ref.watch(outboxApiClientProvider), reads: ref.watch(sessionReadsProvider)),
+  ),
 );

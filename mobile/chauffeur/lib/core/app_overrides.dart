@@ -7,6 +7,7 @@ import '../data/local/local_databases.dart';
 import '../features/auth/auth_providers.dart';
 import '../features/auth/driver_auth_config.dart';
 import '../features/auth/tablet_token_client.dart';
+import '../features/offer/offer_controller.dart' show offerSessionEpochProvider;
 import '../features/offer/offer_live.dart';
 import 'api_providers.dart';
 import 'outbox_config.dart';
@@ -68,6 +69,11 @@ List<Override> chauffeurAppOverrides({
         );
         ref.onDispose(ender.close);
         return ender;
+      }),
+      // Une réponse d'envoi arrivée après un changement de session n'est jamais appliquée.
+      offerSessionEpochProvider.overrideWith((Ref ref) {
+        final SessionController session = ref.read(sessionControllerProvider.notifier);
+        return () => session.sessionEpoch;
       }),
       ...extraOverrides,
     ];
