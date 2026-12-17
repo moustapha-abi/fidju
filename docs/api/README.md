@@ -436,7 +436,7 @@ Le contrat 3.21.0 porte la décision 1 de l'ADR 0081, étendue à toute course p
 91. **`requestOtp` ouverte alors que `verifyOtp` est fermée.** Les deux routes ont chacune leurs conditions d'ouverture : si la clé de signature du ticket manque, un SMS peut partir pour un code que rien ne vérifie. À décider : fermer aussi `requestOtp` dans ce cas, ou l'empêcher par un contrôle de déploiement. Le contrat ne décrit pas non plus la fermeture de `requestOtp` faute de limites paramétrées.
 92. **Langue du passager.** `UserProfile.language` est obligatoire en sortie, mais un compte créé par `verifyOtp` n'a pas de langue en base. Valeur à rendre à décider (l'ADR 0057 retient le français seul) avant que `getMyProfile` serve un passager.
 
-**Note et question ouverte du contrat 3.25.0 (L1-RID-04, issue #696 ; ADR 0084, décision 3)**
+**Notes du contrat 3.25.0 (L1-RID-04, issue #696 ; ADR 0084, décision 3)**
 
 93. **Propre motif du passager** (note, rien à trancher pour cette version). Le passager qui a lui-même annulé relit son propre motif. Comportement inchangé depuis 3.24.0 et hors de la décision 3 de l'ADR 0084, qui ne retire que le motif du chauffeur ou de l'opérateur. Le cœur le lui rend (`getRide`, `listRides`, `listRideEvents`, réponse de `cancelRide` et messages) ; c'est l'un des cinq libellés de l'app (ADR 0084, décision 1) ; l'app passager ne le lit pas.
 

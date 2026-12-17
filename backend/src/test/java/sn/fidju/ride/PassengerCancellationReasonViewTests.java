@@ -180,7 +180,7 @@ class PassengerCancellationReasonViewTests {
 
     // ---------------------------------------------------------------- messages temps réel
 
-    /** Tout type de message porte {@code data.ride} : la vue du passager n'a pas le motif, les autres l'ont. */
+    /** Messages de transition et de mise à jour : la vue du passager n'a pas le motif, les autres l'ont. */
     @ParameterizedTest(name = "annulation par {0}")
     @EnumSource(value = Role.class, names = {"DRIVER", "OPERATOR"})
     void everyMessageOfTheStatusTopicHidesTheReasonFromThePassengerOnly(Role author) {
@@ -221,6 +221,46 @@ class PassengerCancellationReasonViewTests {
         commit();
 
         for (String type : List.of("PAYMENT_AWAITED", "PAYMENT_TIMEOUT")) {
+            assertThat(json(single(ride, RealtimeAudience.PASSENGER, type)).path("ride").path("cancellation").has("reason"))
+                    .as(type)
+                    .isFalse();
+            assertThat(json(single(ride, RealtimeAudience.BACK_OFFICE, type)).path("ride").path("cancellation")
+                            .path("reason").asText())
+                    .as(type)
+                    .isEqualTo(REASON);
+        }
+    }
+
+    @Test
+    void thePaymentReceivedAndStatusChangedMessagesHideTheReasonFromThePassengerToo() {
+        StoredRide ride = cancelledBy(Role.DRIVER, REASON);
+        RidePaymentUpdates.PaymentMessage payment = new RidePaymentUpdates.PaymentMessage(
+                UUID.fromString("0190d0a0-0000-7000-8000-0000000007d4"),
+                ride.id(),
+                "WAVE",
+                "ONLINE_CHECKOUT",
+                "CANCELLED",
+                2L,
+                500L,
+                500L,
+                500L,
+                0L,
+                0L,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                NOW,
+                null);
+        TransactionSynchronizationManager.initSynchronization();
+
+        messages.paymentReceived(ride, payment);
+        messages.paymentStatusChanged(ride, payment);
+        commit();
+
+        for (String type : List.of("PAYMENT_RECEIVED", "PAYMENT_STATUS_CHANGED")) {
             assertThat(json(single(ride, RealtimeAudience.PASSENGER, type)).path("ride").path("cancellation").has("reason"))
                     .as(type)
                     .isFalse();

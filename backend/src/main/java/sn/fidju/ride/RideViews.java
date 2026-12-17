@@ -106,8 +106,9 @@ final class RideViews {
 
     /**
      * Schéma {@code RideCancellationInfo}. Servi à tout lecteur de la course (back-office, chauffeur attribué,
-     * passager) : le contrat ne restreint pas ce champ selon le rôle, hors {@code cancelledBy.userId}, que le passager
-     * ne reçoit pas (contrat muet : lecture la plus restrictive). Le motif est <b>absent</b> (clé non écrite) pour une
+     * passager), sauf deux restrictions par rôle : {@code cancelledBy.userId}, que le passager ne reçoit pas, et
+     * {@code reason}, que le passager ne reçoit pas non plus quand l'auteur de l'annulation est le chauffeur ou
+     * l'opérateur (contrat 3.25.0). Le motif est <b>absent</b> (clé non écrite) pour une
      * course anonymisée, dont il est effacé (V38, contrat 3.12.0), et dans la vue du passager quand l'auteur de
      * l'annulation n'est pas le passager ({@link RideReader#hidesCancellationReasonOf}, ADR 0084, décision 3, contrat
      * 3.25.0). Le motif est un texte libre : {@link #toString()} ne le montre
