@@ -299,6 +299,26 @@ void main() {
       expect(find.text(fr.commissioningCopied), findsOneWidget);
     });
 
+    testWidgets('« Clé publique copiée. » se pose au-dessus de « Aller à la connexion », sans le recouvrir', (tester) async {
+      usePhone(tester);
+      await pumpGate(tester);
+      await enter(tester, fakeClientId);
+      await tapLabel(tester, fr.commissioningValidate);
+      await tester.pumpAndSettle();
+
+      await tapLabel(tester, fr.commissioningCopy);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      final Rect message = tester.getRect(find.byType(SnackBar));
+      final Rect goToLogin = tester.getRect(find.text(fr.commissioningGoToLogin));
+      expect(message.bottom, lessThanOrEqualTo(goToLogin.top));
+      expect(find.text(fr.commissioningCopied), findsOneWidget);
+      // Laisse le message se retirer avant la fin du test.
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('échec de création : rien de verrouillé, réessayer, puis clé créée', (tester) async {
       usePhone(tester);
       keys.failing = true;

@@ -116,17 +116,25 @@ class RecetteScaffold extends StatelessWidget {
                   builder: (BuildContext context, BoxConstraints constraints) => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
+                      // Un messager et un échafaudage propres à la zone défilante : un message passager
+                      // (« Clé publique copiée. ») se pose au pied de cette zone, au-dessus des actions
+                      // fixes, et ne recouvre pas « Aller à la connexion ».
                       Expanded(
-                        child: HintedScroll(
-                          hint: true,
-                          background: FidjuColors.white,
-                          padding: const EdgeInsets.fromLTRB(
-                            FidjuSpacing.lg,
-                            FidjuSpacing.xl,
-                            FidjuSpacing.lg,
-                            FidjuSpacing.sm,
+                        child: ScaffoldMessenger(
+                          child: Scaffold(
+                            backgroundColor: Colors.transparent,
+                            body: HintedScroll(
+                              hint: true,
+                              background: FidjuColors.white,
+                              padding: const EdgeInsets.fromLTRB(
+                                FidjuSpacing.lg,
+                                FidjuSpacing.xl,
+                                FidjuSpacing.lg,
+                                FidjuSpacing.sm,
+                              ),
+                              child: body,
+                            ),
                           ),
-                          child: body,
                         ),
                       ),
                       // Les actions ne prennent jamais plus de 55 % de la feuille : au-delà elles défilent.
