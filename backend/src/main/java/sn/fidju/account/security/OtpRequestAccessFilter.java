@@ -30,6 +30,15 @@ final class OtpRequestAccessFilter extends OncePerRequestFilter {
     /** Chemin de l'opération {@code requestOtp} ; la règle d'autorisation l'ouvre sans jeton. */
     static final String PATH = "/api/v1/auth/otp/requests";
 
+    /**
+     * Attribut de requête posé quand l'appel a passé ce filtre (jeton absent, route ouverte, limite respectée) ; exigé par la
+     * règle d'autorisation du chemin ({@code SecurityConfiguration#anonymousAdmittedBy}). Propre à ce filtre : l'attribut
+     * de l'autre route n'ouvre pas celle-ci. Le filtre compare le chemin brut de la requête, alors que l'autorisation
+     * s'applique au chemin décodé : un chemin écrit autrement (pourcentage, point-virgule, barre) n'est pas admis ici, ne
+     * porte donc pas l'attribut, et reçoit {@code 401}.
+     */
+    static final String ADMITTED = OtpRequestAccessFilter.class.getName() + ".ADMITTED";
+
     private final OtpRequestAccess access;
     private final ProblemResponses problems;
 
@@ -58,6 +67,7 @@ final class OtpRequestAccessFilter extends OncePerRequestFilter {
             problems.rateLimited(request, response, decision.retryAfterSeconds());
             return;
         }
+        request.setAttribute(ADMITTED, Boolean.TRUE);
         chain.doFilter(request, response);
     }
 

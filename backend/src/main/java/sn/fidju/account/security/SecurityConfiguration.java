@@ -540,11 +540,13 @@ class SecurityConfiguration {
                         // requestOtp (x-roles [], security [] : route publique, tag account) : chemin exact et méthode du
                         // contrat seulement, sous la limite par adresse de OtpRequestAccessFilter (fermée sans valeur
                         // configurée).
-                        .requestMatchers(HttpMethod.POST, OtpRequestAccessFilter.PATH).access(anonymousOnly())
+                        .requestMatchers(HttpMethod.POST, OtpRequestAccessFilter.PATH)
+                        .access(anonymousAdmittedBy(OtpRequestAccessFilter.ADMITTED))
                         // verifyOtp (x-roles [], security [] : route publique, tag account) : chemin exact et méthode du
                         // contrat seulement, sous sa propre limite par adresse de PassengerLoginAccessFilter (fermée sans
                         // valeur configurée, et sans clé de signature du ticket).
-                        .requestMatchers(HttpMethod.POST, PassengerLoginAccessFilter.PATH).access(anonymousOnly())
+                        .requestMatchers(HttpMethod.POST, PassengerLoginAccessFilter.PATH)
+                        .access(anonymousAdmittedBy(PassengerLoginAccessFilter.ADMITTED))
                         // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps (même principe que C57).
                         // createPriceEstimate (ADR 0061, décision 3) : aussi sans jeton, au chemin exact seulement,
@@ -752,14 +754,19 @@ class SecurityConfiguration {
     }
 
     /**
-     * Règle de {@code requestOtp} et de {@code verifyOtp} ({@code x-roles} vide) : sans authentification, l'appel passe (la limite et la
-     * fermeture sont celles de {@link OtpRequestAccessFilter} et de {@link PassengerLoginAccessFilter}) ; un appel authentifié, quel que soit son rôle, est refusé
-     * ({@code 403}), en complément du refus du filtre.
+     * Règle de {@code requestOtp} et de {@code verifyOtp} ({@code x-roles} vide) : un appel sans authentification n'est
+     * admis que si le filtre de la route l'a admis, c'est-à-dire a posé son attribut {@code admittedAttribute} (route
+     * ouverte, limite par adresse respectée) ; sinon {@code 401}. Le filtre compare le chemin brut, cette règle s'applique
+     * au chemin décodé : sans cet attribut, un chemin écrit autrement ({@code /verificat%69ons}) passerait la règle sans
+     * jamais traverser la limite ni la fermeture. L'attribut est propre à chaque route : celui de l'une n'ouvre pas
+     * l'autre. Un appel authentifié, quel que soit son rôle, est refusé ({@code 403}), en complément du refus du filtre.
      */
-    static AuthorizationManager<RequestAuthorizationContext> anonymousOnly() {
+    static AuthorizationManager<RequestAuthorizationContext> anonymousAdmittedBy(String admittedAttribute) {
         return (authentication, context) -> {
             Authentication current = authentication.get();
-            return new AuthorizationDecision(current == null || current instanceof AnonymousAuthenticationToken);
+            boolean withoutAccount = current == null || current instanceof AnonymousAuthenticationToken;
+            return new AuthorizationDecision(withoutAccount
+                    && Boolean.TRUE.equals(context.getRequest().getAttribute(admittedAttribute)));
         };
     }
 

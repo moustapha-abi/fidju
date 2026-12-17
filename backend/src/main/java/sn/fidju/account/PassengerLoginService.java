@@ -38,8 +38,12 @@ import sn.fidju.account.PassengerAccounts.Account;
  * sécurité garde la route fermée sans émetteur de jetons ({@link PassengerLoginAvailability}) ou sans limite par
  * adresse IP configurée. <b>Connexions</b> : la vérification du code se valide avant tout appel à Keycloak, et
  * l'émission des jetons (le ticket et son échange) se fait hors de toute transaction. La création d'un compte à la
- * première connexion tient en revanche une transaction et le verrou du numéro pendant ses appels d'administration à
- * Keycloak ({@link PassengerAccounts}) ; un passager déjà connu n'en fait aucun.
+ * première connexion tient en revanche, pendant ses appels d'administration à Keycloak ({@link PassengerAccounts}), une
+ * connexion PostgreSQL, sa transaction et le verrou consultatif du numéro ; et {@code PassengerUsernames.reserve} puis
+ * chaque ligne de {@code KeycloakAdminJournal} demandent une <b>seconde</b> connexion ({@code REQUIRES_NEW}) pendant que
+ * la première est tenue. Chaque première connexion en cours occupe donc jusqu'à deux connexions : un afflux de premières
+ * connexions peut épuiser le pool ({@code HikariCP}) et faire attendre, voire échouer, les autres routes. À traiter hors
+ * de cette route avant l'ouverture au public ; un passager déjà connu ne fait aucun appel à Keycloak.
  *
  * <p>Journaux : identifiants seulement ; jamais le code, ni un jeton, ni le numéro complet.
  */
