@@ -175,6 +175,27 @@ void main() {
   });
 
   group('tout est envoyé (critère 3)', () {
+    testWidgets('une action purgée sans résultat : ni « Tout est envoyé » ni « Les actions ont été envoyées »', (tester) async {
+      final FakeQueueGateway gateway = FakeQueueGateway(<OutboxPendingAction>[
+        completeAction(),
+        cashAction(),
+      ]);
+      await pumpQueue(tester, gateway);
+      gateway.onRetry = () async {
+        // Purgée par la file sans résultat (âge maximal) ; l'autre part.
+        gateway.items.removeWhere((OutboxPendingAction a) => a.idempotencyKey == 'k-complete');
+        gateway.publish();
+        return <OutboxOutcome>[gateway.deliver('k-cash')];
+      };
+      await tester.tap(service(fr.queueRetry));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.queueTitleDone), findsNothing);
+      expect(find.text(fr.queueSubDone), findsNothing);
+      expect(find.text(fr.queueTitleEnded), findsOneWidget);
+      expect(find.text(fr.queueTagSent), findsOneWidget);
+    });
+
     testWidgets('au retour du réseau, la file se vide : « Tout est envoyé », lignes « Envoyée »', (tester) async {
       final FakeQueueGateway gateway = FakeQueueGateway(<OutboxPendingAction>[
         completeAction(),

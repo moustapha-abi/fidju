@@ -29,6 +29,10 @@
   "@serviceOffDutyTitle": {
     "description": "Titre de l'accueil du chauffeur sans service ouvert."
   },
+  "serviceUnreadTitle": "Votre service",
+  "@serviceUnreadTitle": {
+    "description": "Titre neutre de la carte d'accueil tant que le service n'a pas pu être lu après une coupure au démarrage : ni « Hors service » ni « en service », le service peut être déjà ouvert (option B du 17 décembre 2026, proposition 63, d.hs.titreNeutre)."
+  },
   "serviceOffDutyPosition": "Hors service, le téléphone n’envoie pas sa position à FIDJU.",
   "@serviceOffDutyPosition": {
     "description": "Rappel sur l'accueil hors service (ADR 0065, point 2)."
@@ -1309,13 +1313,13 @@
   "@cashQueuedTitle": {
     "description": "Titre de la carte verte tant que l'encaissement en espèces est en file sur le téléphone : la course n'est pas dite payée, le cœur ne l'a pas reçu et peut encore le refuser. Même traitement que la déclaration Wave en file, avec la pastille « Payée · en file » (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
   },
-  "cashQueuedNotPaid": "Encaissement enregistré sur le téléphone : envoi au retour du réseau. Gardez le téléphone allumé.",
+  "cashQueuedNotPaid": "Encaissement enregistré sur le téléphone. Il partira seul dès que possible. Gardez le téléphone allumé.",
   "@cashQueuedNotPaid": {
-    "description": "Texte de la carte tant que l'encaissement en espèces est en file : enregistré sur le téléphone, envoyé au retour du réseau, jamais dit payé ni reçu (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
+    "description": "Texte de la carte tant que l'encaissement en espèces est en file : enregistré sur le téléphone, parti seul dès que possible (formule vraie avec ou sans réseau, option A du 17 décembre 2026, proposition 63), jamais dit payé ni reçu (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
   },
   "cashReminderQueuedText": "Gardez le téléphone allumé.",
   "@cashReminderQueuedText": {
-    "description": "Texte de la carte de rappel sur « Disponible » quand un encaissement en espèces est en file : 2e phrase de cashQueuedNotPaid, reprise telle quelle (maquette 2026-12-10, proposition 52)."
+    "description": "Texte de la carte de rappel sur « Disponible » quand un encaissement en espèces est en file : dernière phrase de cashQueuedNotPaid, reprise telle quelle (maquette 2026-12-10, proposition 52)."
   },
   "cashReminderSee": "Voir la course",
   "@cashReminderSee": {
@@ -1808,18 +1812,18 @@
   "@queueTitleEmpty": {
     "description": "Titre quand la file est vide à l’ouverture de l’écran. Texte ajouté, à valider avec le design."
   },
-  "queueSubWaiting": "{count, plural, =1{1 action est gardée sur le téléphone. Elle part dès le retour du réseau.} other{{count} actions sont gardées sur le téléphone. Elles partent dès le retour du réseau.}}",
+  "queueSubWaiting": "{count, plural, =1{1 action est gardée sur le téléphone. Elle part seule dès que possible.} other{{count} actions sont gardées sur le téléphone. Elles partent seules dès que possible.}}",
   "@queueSubWaiting": {
-    "description": "Sous-titre : nombre d’actions gardées (d.file.sous).",
+    "description": "Sous-titre : nombre d’actions gardées (d.file.sous). Formule vraie avec ou sans réseau : aucune durée, aucun « retour du réseau » (proposition 63, option A).",
     "placeholders": {
       "count": {
         "type": "int"
       }
     }
   },
-  "queueSubDone": "Le réseau est revenu et les actions ont été envoyées.",
+  "queueSubDone": "Les actions ont été envoyées.",
   "@queueSubDone": {
-    "description": "Sous-titre quand tout est parti (d.file.sousOk)."
+    "description": "Sous-titre quand tout est parti (d.file.sousOk). Ne dit plus que le réseau est revenu : la file part aussi pendant une panne du service de connexion (proposition 63)."
   },
   "queueSubRefused": "{count, plural, =1{Le serveur n’a pas accepté 1 action.} other{Le serveur n’a pas accepté {count} actions.}}",
   "@queueSubRefused": {
@@ -2056,9 +2060,9 @@
   "@waveQrQueuedTitle": {
     "description": "Titre de la carte verte tant que la déclaration Wave est en file sur le téléphone : la course n'est pas dite payée, le cœur ne l'a pas reçue et peut encore la refuser (choix C du product owner titulaire, 9 décembre 2026, PR 564)."
   },
-  "waveQrQueuedText": "Déclaration enregistrée sur le téléphone : envoi au retour du réseau. Gardez le téléphone allumé.",
+  "waveQrQueuedText": "Déclaration enregistrée sur le téléphone. Elle partira seule dès que possible. Gardez le téléphone allumé.",
   "@waveQrQueuedText": {
-    "description": "Texte de la carte verte tant que la déclaration Wave est en file : enregistrée sur le téléphone, envoyée au retour du réseau, avec la consigne de garder le téléphone allumé ; jamais dite payée ni reçue (choix C du product owner titulaire, 9 décembre 2026, PR 564 ; texte identique au prototype, d.paye.fileTexteWave, aligné par la PR 574). L'espace avant les deux-points est insécable (U+00A0)."
+    "description": "Texte de la carte verte tant que la déclaration Wave est en file : enregistrée sur le téléphone, partie seule dès que possible (formule vraie avec ou sans réseau, option A du 17 décembre 2026, proposition 63), avec la consigne de garder le téléphone allumé ; jamais dite payée ni reçue (choix C du product owner titulaire, 9 décembre 2026, PR 564 ; texte identique au prototype, d.paye.fileTexteWave, aligné par la PR 574)."
   },
   "waveQrPaidAlready": "Cette course est déjà payée : il n’y a rien à déclarer.",
   "@waveQrPaidAlready": {
@@ -2101,17 +2105,17 @@
   "@waveQrOtherQueuedTitle": {
     "description": "Titre de l'état où un encaissement en espèces de la course est déjà en file sur le téléphone."
   },
-  "waveQrOtherQueuedText": "Un encaissement en espèces de cette course est déjà en file sur le téléphone : il partira au retour du réseau. Ne déclarez pas de paiement Wave.",
+  "waveQrOtherQueuedText": "Un encaissement en espèces de cette course est déjà en file sur le téléphone. Il partira seul dès que possible. Ne déclarez pas de paiement Wave.",
   "@waveQrOtherQueuedText": {
-    "description": "Texte de l'état précédent."
+    "description": "Texte de l'état précédent : un encaissement en espèces de la course est déjà en file ; formule unique « partira seul dès que possible » (proposition 63, option A)."
   },
   "cashWaveQueuedTitle": "Paiement déjà en file",
   "@cashWaveQueuedTitle": {
     "description": "Titre de l'état où une déclaration Wave de la course est déjà en file sur le téléphone."
   },
-  "cashWaveQueuedText": "Une déclaration Wave de cette course est déjà en file sur le téléphone : elle partira au retour du réseau. N’encaissez pas en espèces.",
+  "cashWaveQueuedText": "Une déclaration Wave de cette course est déjà en file sur le téléphone. Elle partira seule dès que possible. N’encaissez pas en espèces.",
   "@cashWaveQueuedText": {
-    "description": "Texte de l'état précédent."
+    "description": "Texte de l'état précédent : une déclaration Wave de la course est déjà en file ; formule unique « partira seule dès que possible » (proposition 63, option A)."
   },
   "waveQrNotDeclarableTitle": "Déclaration impossible",
   "@waveQrNotDeclarableTitle": {

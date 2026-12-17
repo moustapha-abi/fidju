@@ -140,10 +140,10 @@ void main() {
       expect(find.text(fr.rideOfflineBanner), findsOneWidget);
       expect(find.text(fr.cashQueuedTitle), findsOneWidget);
       expect(find.text(fr.cashQueuedNotPaid), findsOneWidget);
-      // Texte exact du prototype (d.paye.fileTexteEsp), espace insécable avant « : ».
+      // Texte exact du prototype (d.paye.fileTexteEsp), formule unique (proposition 63, option A).
       expect(
         fr.cashQueuedNotPaid,
-        'Encaissement enregistré sur le téléphone : envoi au retour du réseau. Gardez le téléphone allumé.',
+        'Encaissement enregistré sur le téléphone. Il partira seul dès que possible. Gardez le téléphone allumé.',
       );
       expect(find.text(fr.offerPaymentCash), findsOneWidget);
       expect(find.text(xof(500)), findsOneWidget);
