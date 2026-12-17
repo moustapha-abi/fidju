@@ -359,32 +359,21 @@ class OfferController extends Notifier<OfferState> {
     state = OfferState(phase: OfferPhase.accepted, rideId: rideId);
   }
 
-  /// `RIDE_ASSIGNED` illisible mais avec son [rideId] : le rattrapage REST ne rend jamais
-  /// une course déjà `ACCEPTEE`, la course est donc relue par `getRide`. Si la réponse est
-  /// valide, de même `id` et au statut `ACCEPTEE`, elle passe par [onLiveAssigned] (mêmes
-  /// règles : pas d'écrasement, doublons écartés). Tout autre cas (404, 403, autre statut,
-  /// réponse illisible, hors réseau, session terminée entre-temps) n'ajoute rien : ni
-  /// journal ni copie du contenu.
-  Future<void> recoverAssignment(String rideId) async {
+  /// `RIDE_ASSIGNED` illisible (contenu non gardé) : la course attribuée est la course en cours
+  /// du service, relue par le même chemin que toute attribution manquée ([_recoverNow]) : une
+  /// seule lecture (par [catchUp]), `Retry-After` et arrêt sur 401 ou 403 respectés, « Actualiser »
+  /// montré si elle échoue, relance au retour du réseau. Une course déjà ouverte (hors « Course
+  /// annulée ») ou une reprise en attente ne marquent rien : la sortie de la course
+  /// ([acknowledge]) ou la reprise lit déjà le service.
+  Future<void> onLiveAssignmentUnreadable() async {
     if (!ref.mounted) return;
-    final int generation = _generation;
-    final RideGateway gateway;
-    try {
-      gateway = ref.read(rideGatewayProvider);
-    } on Object {
-      return;
+    final bool covered = _resumeRideId != null || (state.phase == OfferPhase.accepted && !_cancelledOnScreen);
+    if (!covered) {
+      _recoverPending = true;
+      // Une réponse partie avant ce message ne l'efface pas ([_pendingEpoch]).
+      _pendingEpoch++;
     }
-    final DriverRide ride;
-    try {
-      ride = await gateway.loadRide(rideId);
-    } on Object {
-      return;
-    }
-    // Réponse arrivée après la fin de session ou le changement de compte : écartée.
-    if (!_current(generation)) return;
-    final int? revision = ride.revision;
-    if (ride.id != rideId || ride.status != RideStatus.accepted || revision == null) return;
-    onLiveAssigned(rideId, revision);
+    await catchUp();
   }
 
   /// Course gardée pour l'écran de la course ouverte sur [rideId] ; `null` sinon.

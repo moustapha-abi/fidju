@@ -7,11 +7,14 @@ import 'package:chauffeur/features/offer/offer_live.dart';
 import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/offer/offer_state.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
+import 'package:chauffeur/features/service/shift_gateway.dart' show shiftGatewayProvider;
+import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../ride/ride_fakes.dart' as rd show FakeRideGateway, demoRide;
+import '../service/service_fakes.dart' as svc show FakeShiftGateway, demoVehicle;
 import 'offer_fakes.dart';
 
 /// Propositions reçues en direct (L1-DSP-01, partie mobile chauffeur 3) : lecture des
@@ -40,6 +43,20 @@ void main() {
   )!;
 
   OfferEnv emptyEnv() => OfferEnv(gateway: FakeOfferGateway()..current = null);
+
+  /// Service dont la course en cours est [demoRideId] : la course attribuée dont le message est
+  /// illisible se retrouve par là.
+  svc.FakeShiftGateway shiftOnRide() => svc.FakeShiftGateway(
+    context: ServiceContext(
+      openShift: Shift(
+        id: '11111111-2222-4333-8444-555555555555',
+        startedAt: demoNow,
+        vehicle: svc.demoVehicle,
+        startOdometerKm: 12486,
+        currentRideId: demoRideId,
+      ),
+    ),
+  );
 
   group('lecture des messages', () {
     test('DISPATCH_OFFER rend la proposition et l\'heure du serveur', () {
@@ -234,25 +251,30 @@ void main() {
     });
 
     test('relecture de la course : réponse tardive après une fin de session, écartée', () async {
-      final rd.FakeRideGateway rides = rd.FakeRideGateway(ride: rd.demoRide(id: demoRideId, revision: 5))
-        ..loadGate = Completer<void>();
+      final rd.FakeRideGateway rides = rd.FakeRideGateway(ride: rd.demoRide(id: demoRideId, revision: 5));
+      final svc.FakeShiftGateway shifts = shiftOnRide()..loadGate = Completer<void>();
       final OfferEnv env = OfferEnv(
         gateway: FakeOfferGateway()..current = null,
-        extraOverrides: <Override>[rideGatewayProvider.overrideWithValue(rides)],
+        extraOverrides: <Override>[
+          rideGatewayProvider.overrideWithValue(rides),
+          shiftGatewayProvider.overrideWithValue(shifts),
+        ],
       );
       await env.start();
       final OfferController controller = env.controller;
 
-      final Future<void> recovering = controller.recoverAssignment(demoRideId);
+      final Future<void> recovering = controller.onLiveAssignmentUnreadable();
       await pumpEventQueue();
-      expect(rides.loaded, <String>[demoRideId]);
+      expect(shifts.loadCount, 1);
 
       // Fin de session pendant l'appel : même instance, `ref` neuf.
       env.container.invalidate(offerControllerProvider);
       await env.start();
-      rides.loadGate!.complete();
+      shifts.loadGate!.complete();
       await recovering;
       await pumpEventQueue();
+
+      expect(rides.loaded, isEmpty);
 
       expect(read(env).rideId, isNull);
       expect(read(env).phase, OfferPhase.none);
@@ -284,11 +306,15 @@ void main() {
       final rd.FakeRideGateway rides = rd.FakeRideGateway(ride: rd.demoRide(id: demoRideId, revision: 5));
       final OfferEnv env = OfferEnv(
         gateway: FakeOfferGateway()..current = null,
-        extraOverrides: <Override>[rideGatewayProvider.overrideWithValue(rides)],
+        extraOverrides: <Override>[
+          rideGatewayProvider.overrideWithValue(rides),
+          shiftGatewayProvider.overrideWithValue(shiftOnRide()),
+        ],
       );
       await env.start();
 
-      await env.controller.recoverAssignment(demoRideId);
+      await env.controller.onLiveAssignmentUnreadable();
+      await pumpEventQueue();
 
       expect(read(env).phase, OfferPhase.accepted);
       expect(read(env).rideId, demoRideId);

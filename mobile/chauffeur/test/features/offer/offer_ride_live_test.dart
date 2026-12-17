@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_live.dart';
 import 'package:chauffeur/features/offer/offer_models.dart' show CurrentOffer;
+import 'package:chauffeur/features/ride/ride_controller.dart' show rideControllerProvider, waveRefreshIntervalProvider;
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
@@ -102,7 +103,11 @@ void main() {
   late List<_Transport> transports;
   late List<void Function()> timerCallbacks;
 
+  /// Horloge de la course, que le test fait avancer (délai d'un `Retry-After`).
+  late DateTime rideNow;
+
   setUp(() {
+    rideNow = demoNow;
     timerCallbacks = <void Function()>[];
     _events.clear();
     offers = FakeOfferGateway();
@@ -131,7 +136,8 @@ void main() {
       (Duration period, void Function(Timer timer) callback) => FakeTimer(),
     ),
     rideGatewayProvider.overrideWithValue(rides),
-    rideClockProvider.overrideWithValue(() => demoNow),
+    rideClockProvider.overrideWithValue(() => rideNow),
+    waveRefreshIntervalProvider.overrideWithValue(const Duration(seconds: 5)),
     offerLiveClientProvider.overrideWithValue(client),
   ];
 
@@ -148,10 +154,14 @@ void main() {
     currentRideId: currentRideId,
   );
 
+  /// Faux accès au service de la dernière construction : le test fait évoluer la course en cours.
+  late svc.FakeShiftGateway shifts;
+
   Future<ProviderContainer> pumpAvailable(WidgetTester tester, {String? currentRideId}) async {
+    shifts = svc.FakeShiftGateway(context: ServiceContext(openShift: shiftWith(currentRideId: currentRideId)));
     final ProviderContainer container = await svc.pumpService(
       tester,
-      svc.FakeShiftGateway(context: ServiceContext(openShift: shiftWith(currentRideId: currentRideId))),
+      shifts,
       offers: offers,
       extra: extra(),
     );
@@ -314,9 +324,11 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('RIDE_ASSIGNED mal formé, course relue ACCEPTEE (recoverAssignment) : abonné, annulation en direct', (tester) async {
+    testWidgets('RIDE_ASSIGNED mal formé, course en cours du service relue ACCEPTEE : abonné, annulation en direct', (tester) async {
       await pumpAvailable(tester);
       await connected(tester);
+      // Le message est perdu, mais le cœur a bien fait de cette course la course en cours du service.
+      shifts.context = ServiceContext(openShift: shiftWith(currentRideId: demoRideId));
 
       await serverMessage(
         tester,
@@ -332,6 +344,53 @@ void main() {
       await cancelledByCore(tester, demoRideId, 'm-annulee-4');
 
       expect(find.text(fr.rideClosedCancelledTitle), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('RIDE_ASSIGNED mal formé : une seule lecture du service et une seule des propositions', (tester) async {
+      await pumpAvailable(tester);
+      await connected(tester);
+      shifts.context = ServiceContext(openShift: shiftWith(currentRideId: demoRideId));
+      final int shiftReads = shifts.loadCount;
+      final int offerReads = offers.loadCount;
+
+      await serverMessage(
+        tester,
+        offerQueueDestination,
+        'RIDE_ASSIGNED',
+        assignedData(demoRideId, status: 'EN_COURSE'),
+        'm-attrib-mal-2',
+      );
+
+      expect(shifts.loadCount, shiftReads + 1);
+      expect(offers.loadCount, offerReads + 1);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('course ouverte, lecture en échec avec Retry-After, direct connecté : le suivi relit après le délai, pas avant', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      await connected(tester);
+      await serverMessage(tester, offerQueueDestination, 'RIDE_ASSIGNED', assignedData(demoRideId), 'm-attrib-d');
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
+
+      rides.loadError = const ApiProblem(status: 503, retryAfter: Duration(seconds: 30));
+      unawaited(container.read(rideControllerProvider.notifier).reload());
+      await settle(tester);
+      final int reads = count('getRide');
+
+      // Pendant le délai, le suivi bat mais ne relit pas.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 5));
+      expect(count('getRide'), reads);
+
+      // Après le délai, la relecture repart toute seule, direct connecté.
+      rides.loadError = null;
+      rideNow = rideNow.add(const Duration(seconds: 31));
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+
+      expect(count('getRide'), reads + 1);
+      expect(find.text(fr.rideStatusToPassenger), findsWidgets);
       await tester.pumpWidget(const SizedBox());
     });
   });
