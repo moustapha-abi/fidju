@@ -651,13 +651,6 @@ void main() {
   });
 
   group('corrections de la revue conformité, seconde passe (#681)', () {
-    Future<ProviderContainer> pumpOffered(WidgetTester tester) async {
-      offers.current = CurrentOffer(offer: demoOffer());
-      final ProviderContainer container = await pumpAvailable(tester);
-      expect(find.text(fr.offerTitle), findsOneWidget);
-      return container;
-    }
-
     Future<void> declineOffer(WidgetTester tester) async {
       final Finder decline = find.widgetWithText(TextButton, fr.offerDecline);
       await tester.ensureVisible(decline);
