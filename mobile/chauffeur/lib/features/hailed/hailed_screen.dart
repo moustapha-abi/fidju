@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../alert/widgets/alert_entry_button.dart';
+import '../alert/widgets/alert_status_strip.dart';
 import '../offer/offer_format.dart';
 import '../offer/offer_models.dart' show OfferPaymentMethod;
 import '../queue/queue_screen.dart';
@@ -44,15 +45,22 @@ class HailedView extends ConsumerWidget {
     final HailedController controller = ref.read(hailedControllerProvider.notifier);
     final AppLocalizations l10n = AppLocalizations.of(context);
 
+    final Widget? alertStrip = alertStatusStrip(
+      ref,
+      canResend: state.ride?.status == RideStatus.inProgress,
+    );
     Widget scaffold({required Widget body, List<Widget> actions = const <Widget>[]}) => RideScaffold(
-      banner: state.offline
-          ? RideOfflineStrip(
-              message: l10n.rideOfflineBanner,
-              onSee: () => unawaited(openQueueScreen(context, fromRide: true)),
-              seeLabel: l10n.queueSee,
-              seeSemanticLabel: l10n.queueSeeSemantics,
-            )
-          : null,
+      banner: stackBanners(
+        alertStrip,
+        state.offline
+            ? RideOfflineStrip(
+                message: l10n.rideOfflineBanner,
+                onSee: () => unawaited(openQueueScreen(context, fromRide: true)),
+                seeLabel: l10n.queueSee,
+                seeSemanticLabel: l10n.queueSeeSemantics,
+              )
+            : null,
+      ),
       body: body,
       actions: actions,
     );

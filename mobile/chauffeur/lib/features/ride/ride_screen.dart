@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../alert/widgets/alert_entry_button.dart';
+import '../alert/widgets/alert_status_strip.dart';
 import '../cancel/cancel_screen.dart';
 import '../hailed/hailed_models.dart' show Landmark;
 import '../hailed/hailed_failure_text.dart' show dropoffFailureText;
@@ -298,6 +299,10 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       resumedDropoffControllerProvider.notifier,
     );
 
+    final Widget? alertStrip = alertStatusStrip(
+      ref,
+      canResend: state.ride?.status == RideStatus.inProgress,
+    );
     Widget scaffold({
       required Widget body,
       List<Widget> actions = const <Widget>[],
@@ -305,18 +310,25 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       bool scrollHint = false,
       String? offlineMessage,
     }) => RideScaffold(
-      scrollHint: scrollHint,
-      banner: state.offline && showOfflineStrip
-          ? offlineMessage != null
-                // Bandeau court, sans lien : rien n'est à envoyer depuis cet écran.
-                ? RideOfflineStrip(message: offlineMessage)
-                : RideOfflineStrip(
-                    message: l10n.rideOfflineBanner,
-                    onSee: () => unawaited(openQueueScreen(context, fromRide: true)),
-                    seeLabel: l10n.queueSee,
-                    seeSemanticLabel: l10n.queueSeeSemantics,
-                  )
-          : null,
+      // Le bandeau de l'alerte prend de la place : sans indice, la carte coupée à 130 % passe
+      // pour complète (charte).
+      scrollHint: scrollHint || alertStrip != null,
+      // L'état de l'alerte (gardée, envoyée plus tard, refusée) se lit ici même écran d'alerte
+      // fermé, sans bloquer aucun geste de la course (L1-SAF-01).
+      banner: stackBanners(
+        alertStrip,
+        state.offline && showOfflineStrip
+            ? offlineMessage != null
+                  // Bandeau court, sans lien : rien n'est à envoyer depuis cet écran.
+                  ? RideOfflineStrip(message: offlineMessage)
+                  : RideOfflineStrip(
+                      message: l10n.rideOfflineBanner,
+                      onSee: () => unawaited(openQueueScreen(context, fromRide: true)),
+                      seeLabel: l10n.queueSee,
+                      seeSemanticLabel: l10n.queueSeeSemantics,
+                    )
+            : null,
+      ),
       body: body,
       actions: actions,
     );

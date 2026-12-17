@@ -15,6 +15,7 @@ enum QueueActionKind {
   declineOffer,
   cashPayment,
   waveQrPayment,
+  safetyAlert,
   other,
 }
 
@@ -32,6 +33,7 @@ QueueActionKind queueActionKindOf(String method, String path) {
   if (method == 'POST' && path == '/api/v1/driver/shifts') return QueueActionKind.openShift;
   if (method == 'POST' && path == '/api/v1/driver/hailed-rides') return QueueActionKind.hailedRide;
   if (method == 'POST' && path == '/api/v1/payments/cash') return QueueActionKind.cashPayment;
+  if (method == 'POST' && path == '/api/v1/safety/alerts') return QueueActionKind.safetyAlert;
   if (method == 'POST' && _waveQrPath.hasMatch(path)) return QueueActionKind.waveQrPayment;
   if (method == 'POST' && _closeShiftPath.hasMatch(path)) return QueueActionKind.closeShift;
   if (method == 'POST' && _arrivedPath.hasMatch(path)) return QueueActionKind.arrived;

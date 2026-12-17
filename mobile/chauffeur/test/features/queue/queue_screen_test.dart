@@ -53,6 +53,21 @@ void main() {
       expect(find.text(fr.queueTitleDone), findsNothing);
     });
 
+    testWidgets('une alerte de sécurité gardée a son libellé, sans montant ni course affichée', (tester) async {
+      await pumpQueue(tester, FakeQueueGateway(<OutboxPendingAction>[alertAction()]));
+
+      expect(find.text(fr.queueActionAlert), findsOneWidget);
+      expect(find.text(fr.queueActionOther), findsNothing);
+      expect(find.text(fr.queueTagWaiting), findsOneWidget);
+      expect(find.text('10:09'), findsOneWidget);
+    });
+
+    testWidgets('une action autre que l\'alerte n\'est pas prise pour une alerte', (tester) async {
+      await pumpQueue(tester, FakeQueueGateway(<OutboxPendingAction>[completeAction()]));
+
+      expect(find.text(fr.queueActionAlert), findsNothing);
+    });
+
     testWidgets('une seule action : le sous-titre est au singulier', (tester) async {
       await pumpQueue(tester, FakeQueueGateway(<OutboxPendingAction>[completeAction()]));
       expect(find.text(fr.queueSubWaiting(1)), findsOneWidget);

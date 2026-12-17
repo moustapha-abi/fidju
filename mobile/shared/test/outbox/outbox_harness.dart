@@ -118,7 +118,7 @@ http.Response problem(int status, String code, {Map<String, String>? headers}) =
 /// Tout ce qu'il faut pour tester la file, avec une base en mémoire, une
 /// horloge réglable et un faux serveur.
 class OutboxHarness {
-  OutboxHarness({String? user = 'chauffeur-a'}) : users = FakeUsers(user) {
+  OutboxHarness({String? user = 'chauffeur-a', OutboxConfig config = testConfig}) : users = FakeUsers(user) {
     database = OutboxDatabase(NativeDatabase.memory());
     store = OutboxStore(database);
     client = ApiClient(
@@ -135,7 +135,7 @@ class OutboxHarness {
       store: store,
       client: client,
       users: users,
-      config: testConfig,
+      config: config,
       now: () => now,
     );
     repository = OutboxRepository(store: store, processor: processor, users: users, now: () => now);

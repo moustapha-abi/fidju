@@ -40,8 +40,15 @@ class CloseController extends Notifier<CloseState> {
   /// l'attend avant de décider de l'avertissement.
   Future<void>? _readingRefresh;
 
+  /// Avancé à chaque (re)construction : une lecture lancée sous une session précédente
+  /// n'applique jamais sa réponse à la suivante, même quand `ref.mounted` est redevenu vrai.
+  int _generation = 0;
+
+  bool _current(int generation) => ref.mounted && generation == _generation;
+
   @override
   CloseState build() {
+    _generation++;
     ref.watch(closeGatewayProvider);
     ref.onDispose(() => unawaited(_queuedWatch?.cancel()));
     return const CloseState();
@@ -78,6 +85,7 @@ class CloseController extends Notifier<CloseState> {
   /// s'il est fermé (et c'est bien ce service), même chemin que le succès :
   /// récapitulatif et fin de session. Sinon, ou sans lecture possible, rien ne change.
   Future<void> settleQueuedAtStart(String shiftId) async {
+    final int generation = _generation;
     if (state.phase != ClosePhase.idle || state.queuedAside) return;
     final ShiftSummary? summary;
     try {
@@ -86,7 +94,7 @@ class CloseController extends Notifier<CloseState> {
       // Coupure ou refus : rien de nouveau, rien n'est affirmé.
       return;
     }
-    if (!ref.mounted || state.phase != ClosePhase.idle || state.queuedAside) return;
+    if (!_current(generation) || state.phase != ClosePhase.idle || state.queuedAside) return;
     if (summary == null || !summary.closed || summary.shiftId != shiftId) return;
     _showClosed(summary);
   }
@@ -116,6 +124,7 @@ class CloseController extends Notifier<CloseState> {
   /// Relit le service quand aucune fermeture n'est en file : si le cœur l'a fermé
   /// (fermeture rejouée pendant le chargement), même chemin que le succès.
   Future<void> _reconcileClosed(Shift shift) async {
+    final int generation = _generation;
     final ShiftSummary? summary;
     try {
       summary = await _gateway.readSummary(shift.id);
@@ -123,7 +132,7 @@ class CloseController extends Notifier<CloseState> {
       // Coupure ou refus : rien de nouveau, l'écran « Disponible » reste proposé.
       return;
     }
-    if (!ref.mounted || state.phase != ClosePhase.idle || state.queuedAside) return;
+    if (!_current(generation) || state.phase != ClosePhase.idle || state.queuedAside) return;
     if (summary == null || !summary.closed || summary.shiftId != shift.id) return;
     state = state.copyWith(shift: shift, clearFailure: true);
     _showClosed(summary);
@@ -132,13 +141,14 @@ class CloseController extends Notifier<CloseState> {
   /// Relit le dernier relevé du véhicule pour la saisie de fin. En cas d'échec, le
   /// kilométrage de début reste la référence et la saisie n'est jamais bloquée.
   Future<void> _loadLastReading(Shift shift) async {
+    final int generation = _generation;
     final int? last;
     try {
       last = await _gateway.readLastOdometerKm();
     } on Object {
       return;
     }
-    if (!ref.mounted || last == null || state.shift?.id != shift.id) return;
+    if (!_current(generation) || last == null || state.shift?.id != shift.id) return;
     if (state.phase != ClosePhase.odometer && state.phase != ClosePhase.odometerWarning) return;
     state = state.copyWith(lastReadingKm: last);
   }
@@ -319,6 +329,7 @@ class CloseController extends Notifier<CloseState> {
   /// lecture du service, et une action disparue sans résultat n'est jamais
   /// confondue avec elle.
   Future<void> reload() async {
+    final int generation = _generation;
     if (state.phase != ClosePhase.queued && state.phase != ClosePhase.uncertain) return;
     final String? shiftId = state.shiftId;
     if (shiftId == null) return;
@@ -330,9 +341,9 @@ class CloseController extends Notifier<CloseState> {
         // File illisible : sans cette lecture, rien n'est tranché.
         return;
       }
-      if (!ref.mounted || !_waiting) return;
+      if (!_current(generation) || !_waiting) return;
       final ShiftSummary? summary = await _gateway.readSummary(shiftId);
-      if (!ref.mounted || !_waiting || summary == null) return;
+      if (!_current(generation) || !_waiting || summary == null) return;
       if (summary.closed) {
         _showClosed(summary);
       } else if (pending != null) {

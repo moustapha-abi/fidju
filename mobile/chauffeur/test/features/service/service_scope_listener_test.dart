@@ -240,25 +240,32 @@ void main() {
         await pumpEventQueue();
       });
 
-      test('$event vide l\'alerte : ni course ni clé d\'idempotence gardée', () async {
-        alert.error = StateError('coupure');
+      test('$event vide l\'alerte : ni course, ni alerte gardée suivie, ni clé d\'idempotence', () async {
+        alert.answer = () => const AlertQueued('cle-1');
         final AlertController controller = c.read(alertControllerProvider.notifier)..open(ride.demoRideId);
         await pumpEventQueue();
         await controller.send();
-        expect(c.read(alertControllerProvider).phase, AlertPhase.failed);
-        expect(alert.sent, hasLength(1));
+        expect(c.read(alertControllerProvider).phase, AlertPhase.queued);
+        expect(alert.created, hasLength(1));
 
+        // La file du compte n'est plus lue : purgée ou mise à l'écart par l'écouteur de la file.
+        alert.clearForSessionEnd();
         await endSession(expired);
 
         expect(c.read(alertControllerProvider).rideId, isNull);
         expect(c.read(alertControllerProvider).phase, AlertPhase.confirm);
+        expect(c.read(alertControllerProvider).showsNotice, isFalse);
+        // Le résultat de l'alerte du chauffeur précédent n'écrit rien chez le suivant.
+        alert.publish(const AlertOutcome('cle-1', AlertSent()));
+        await pumpEventQueue();
+        expect(c.read(alertControllerProvider).rideId, isNull);
         // Un chauffeur suivant sur la même course n'hérite pas de la clé du précédent.
-        alert.error = null;
+        alert.answer = null;
         c.read(alertControllerProvider.notifier).open(ride.demoRideId);
         await pumpEventQueue();
         await c.read(alertControllerProvider.notifier).send();
-        expect(alert.sent, hasLength(2));
-        expect(alert.sent[1].$2, isNot(alert.sent[0].$2));
+        expect(alert.created, hasLength(2));
+        expect(alert.created[1].$2, isNot('cle-1'));
       });
 
       test('$event vide la vue de la file, sans toucher la file locale ni relancer un envoi', () async {

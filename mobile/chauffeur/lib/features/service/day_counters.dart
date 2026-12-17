@@ -42,7 +42,12 @@ class DayCountersController extends Notifier<DayCounters> {
   int _generation = 0;
 
   @override
-  DayCounters build() => const DayCounters();
+  DayCounters build() {
+    // Une lecture lancée sous une session précédente n'est jamais appliquée à la suivante :
+    // le rang avance aussi à chaque reconstruction.
+    _generation++;
+    return const DayCounters();
+  }
 
   /// Relit les compteurs du service [shiftId]. Un autre service que celui connu
   /// repart de rien : les valeurs d'un service précédent ne sont jamais montrées.

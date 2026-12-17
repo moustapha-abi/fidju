@@ -1,4 +1,5 @@
 import '../api/api_client.dart';
+import '../api/api_operation.dart';
 import '../api/api_problem.dart';
 
 /// Résultat d'une action mise en file.
@@ -94,6 +95,7 @@ class OutboxConfig {
     required this.maxBackoff,
     required this.defaultRetryAfter,
     required this.cycleInterval,
+    this.independentOperations = const <ApiOperation>[],
   });
 
   /// Âge maximal d'une action : au-delà, purgée sans renvoi (ADR 0014, arbitrage 1).
@@ -110,6 +112,14 @@ class OutboxConfig {
 
   /// Intervalle entre deux cycles de la file lancés par `OutboxRunner`.
   final Duration cycleInterval;
+
+  /// Opérations que l'app déclare indépendantes des autres actions (par exemple l'alerte de
+  /// sécurité, que le cœur accepte sans rien d'autre en amont). Vide par défaut : ordre strict.
+  /// Une action de ces opérations n'attend pas les actions créées avant elle, mais les actions
+  /// créées après elle l'attendent (ordre strict : une fin de course ne double jamais une alerte
+  /// en échec). Même méthode, même chemin exact. Ni sa clé, ni son compte, ni son âge maximal, ni
+  /// ses règles d'erreur ne changent.
+  final List<ApiOperation> independentOperations;
 }
 
 /// Tentative d'enregistrer une route qui ne doit jamais être mise en file
