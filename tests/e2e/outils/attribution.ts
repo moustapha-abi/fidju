@@ -118,16 +118,37 @@ export async function attendreStatutCourse(
 /**
  * Libère le passager de test : une course restée ouverte par un essai interrompu l'empêcherait de commander
  * (`409 PASSENGER_RIDE_ALREADY_OPEN`). Chaque course ouverte qu'il lit est annulée par l'opérateur, au mieux : une
- * course `EN_COURSE` ou `TERMINEE` ne s'annule pas et l'erreur est ignorée (le test qui commande le dira).
+ * course `EN_COURSE` ou `TERMINEE` ne s'annule pas. Si le client du chauffeur de test est donné, une telle course
+ * (attribuée au chauffeur de test, en espèces) est menée à `PAYEE` : fin de course si besoin, puis encaissement du
+ * montant dû. Sans lui, l'erreur est ignorée (le test qui commande le dira).
  */
-export async function libererPassager(passager: ClientApi, operateur: ClientApi): Promise<void> {
+export async function libererPassager(
+  passager: ClientApi,
+  operateur: ClientApi,
+  chauffeur?: ClientApi,
+): Promise<void> {
   for (const statut of STATUTS_OUVERTS) {
     const page = await passager.get<{ items: Course[] }>('/api/v1/rides', { status: statut, limit: 100 });
     if (page.statut !== 200) {
       continue;
     }
     for (const course of page.corps.items) {
-      await operateur.annulerCourse(course.id, 'Nettoyage du scénario e2e (passager de test)');
+      const annulation = await operateur.annulerCourse(course.id, 'Nettoyage du scénario e2e (passager de test)');
+      if (annulation.statut === 200 || !chauffeur) {
+        continue;
+      }
+      // Course non annulable (EN_COURSE ou TERMINEE) : le chauffeur de test la termine et l'encaisse, au mieux.
+      let due = course.amountDueXof;
+      if (course.status === 'EN_COURSE') {
+        const fin = await chauffeur.terminerCourse(course.id);
+        if (fin.statut !== 200) {
+          continue;
+        }
+        due = fin.corps.amountDueXof;
+      }
+      if (course.paymentMethod === 'CASH' && due > 0) {
+        await chauffeur.encaisserEspeces(course.id, due);
+      }
     }
   }
 }

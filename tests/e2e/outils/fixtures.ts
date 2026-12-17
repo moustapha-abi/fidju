@@ -255,10 +255,12 @@ export const test = base.extend<FixturesTest, FixturesTravailleur>({
 export { expect };
 
 /**
- * Nettoyage au mieux d'une course du scénario encore `EN_COURSE` : le chauffeur la termine (`completeRide`, avec la destination de secours du décor si la course hélée n'en a pas,
- * sinon `422 DROPOFF_REQUIRED`), puis
- * encaisse les espèces (`recordCashPayment`, `TERMINEE` vers `PAYEE`). Les statuts actifs `ACCEPTEE` et `SUR_PLACE`
- * restent annulés par l'opérateur ; `TERMINEE` n'est plus active pour le chauffeur. Ne lève jamais d'erreur.
+ * Nettoyage au mieux d'une course du scénario encore `EN_COURSE` ou `TERMINEE` : le chauffeur la termine si besoin
+ * (`completeRide`, avec la destination de secours du décor si la course hélée n'en a pas, sinon `422 DROPOFF_REQUIRED`),
+ * puis encaisse les espèces (`recordCashPayment`, `TERMINEE` vers `PAYEE`). Une course `TERMINEE` non payée ne
+ * s'annule pas (`RIDE_NOT_CANCELLABLE`) et bloquerait son passager sans limite de durée (`PASSENGER_RIDE_ALREADY_OPEN`,
+ * ADR 0069) : elle est donc encaissée aussi. Les statuts actifs `ACCEPTEE` et `SUR_PLACE` restent annulés par
+ * l'opérateur. Ne lève jamais d'erreur.
  */
 async function sortirDeLEtatActif(
   chauffeur: ClientApi,
@@ -268,15 +270,19 @@ async function sortirDeLEtatActif(
 ): Promise<void> {
   try {
     const lue = await lecteur.lireCourse(rideId);
-    if (lue.statut !== 200 || lue.corps.status !== 'EN_COURSE') {
+    if (lue.statut !== 200 || (lue.corps.status !== 'EN_COURSE' && lue.corps.status !== 'TERMINEE')) {
       return;
     }
-    const terminee = await chauffeur.terminerCourse(rideId, undefined, destinationDeSecours(lue.corps, decor));
-    if (terminee.statut !== 200) {
-      return;
+    let terminee = lue.corps;
+    if (lue.corps.status === 'EN_COURSE') {
+      const fin = await chauffeur.terminerCourse(rideId, undefined, destinationDeSecours(lue.corps, decor));
+      if (fin.statut !== 200) {
+        return;
+      }
+      terminee = fin.corps;
     }
-    const montant = terminee.corps.amountDueXof;
-    if (terminee.corps.paymentMethod === 'CASH' && montant > 0) {
+    const montant = terminee.amountDueXof;
+    if (terminee.paymentMethod === 'CASH' && montant > 0) {
       await chauffeur.encaisserEspeces(rideId, montant);
     }
   } catch {

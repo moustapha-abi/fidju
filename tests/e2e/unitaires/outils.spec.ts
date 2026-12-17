@@ -7,7 +7,15 @@ import { attendreJusqua } from '../outils/attente';
 import { lireConfig, wsUrlDepuis, type Config } from '../outils/config';
 import { corpsDemandeJeton, viderCacheJetons } from '../outils/jetons';
 import { decoderMessage, ErreurStomp, SessionStomp } from '../outils/stomp';
-import { destinationDeSecours, pointDansPolygone, pointsDeSecoursDansZone, type Polygone, type Zone } from '../outils/zone';
+import {
+  destinationDeSecours,
+  lieuHorsZone,
+  pointDansPolygone,
+  pointsDeSecoursDansZone,
+  pointDansUneZone,
+  type Polygone,
+  type Zone,
+} from '../outils/zone';
 import { MOTIF_NUMERO, NUMEROS_FICTIFS } from '../donnees/numeros-fictifs';
 
 /**
@@ -91,6 +99,34 @@ test.describe('géométrie de la zone', () => {
     expect(a).not.toEqual(b);
     expect(pointDansPolygone(a, carre)).toBe(true);
     expect(pointDansPolygone(b, carre)).toBe(true);
+  });
+
+  test('lieu hors zone : hors de toutes les zones, y compris à deux zones côte à côte, jamais écrit en dur', () => {
+    const zone: Zone = { id: 'z', name: 'z', type: 'SERVICE', geometry: carre };
+    const voisine: Zone = {
+      id: 'v',
+      name: 'v',
+      type: 'SERVICE',
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-16.2, 12.5],
+            [-16.2, 12.6],
+            [-16.1, 12.6],
+            [-16.1, 12.5],
+            [-16.2, 12.5],
+          ],
+        ],
+      },
+    };
+    for (const zones of [[zone], [zone, voisine]]) {
+      const lieu = lieuHorsZone(zones);
+      expect(lieu).toBeDefined();
+      expect(pointDansUneZone((lieu as { point: { lat: number; lng: number } }).point, zones)).toBe(false);
+      expect(Math.abs((lieu as { point: { lat: number } }).point.lat)).toBeLessThanOrEqual(90);
+    }
+    expect(lieuHorsZone([])).toBeUndefined();
   });
 });
 

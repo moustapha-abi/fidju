@@ -66,6 +66,34 @@ export function pointsDeSecoursDansZone(zone: Zone): [Point, Point] | undefined 
 }
 
 /**
+ * Un lieu hors de toutes les zones données, calculé depuis leurs contours : un point à deux fois la hauteur de
+ * l'emprise au-delà de son bord nord, puis au-delà de son bord sud, de son bord est et de son bord ouest, jusqu'au
+ * premier qui n'est dans aucune zone. Rendu `undefined` si aucun candidat ne convient (zones qui couvrent tout).
+ * Jamais de coordonnées écrites en dur : le point vient des zones lues au cœur (catalogue, préalable P4).
+ */
+export function lieuHorsZone(zones: Zone[]): Lieu | undefined {
+  const couples = zones.flatMap((zone) => zone.geometry.coordinates[0] ?? []);
+  if (couples.length === 0) {
+    return undefined;
+  }
+  const longitudes = couples.map((couple) => couple[0] as number);
+  const latitudes = couples.map((couple) => couple[1] as number);
+  const [minLng, maxLng] = [Math.min(...longitudes), Math.max(...longitudes)];
+  const [minLat, maxLat] = [Math.min(...latitudes), Math.max(...latitudes)];
+  const hauteur = Math.max(maxLat - minLat, 0.01);
+  const largeur = Math.max(maxLng - minLng, 0.01);
+  const milieu: Point = { lat: (minLat + maxLat) / 2, lng: (minLng + maxLng) / 2 };
+  const candidats: Point[] = [
+    { lat: maxLat + 2 * hauteur, lng: milieu.lng },
+    { lat: minLat - 2 * hauteur, lng: milieu.lng },
+    { lat: milieu.lat, lng: maxLng + 2 * largeur },
+    { lat: milieu.lat, lng: minLng - 2 * largeur },
+  ].filter((point) => Math.abs(point.lat) <= 90 && Math.abs(point.lng) <= 180);
+  const point = candidats.find((candidat) => !pointDansUneZone(candidat, zones));
+  return point ? { point, label: "Point d essai hors zone" } : undefined;
+}
+
+/**
  * Zone d'essai créée quand la base de développement n'a aucune zone de service (le cœur refuse alors toute estimation
  * avec `422 OUTSIDE_SERVICE_AREA`, `backend/README.md`, « Estimation du prix »). Rectangle sur la ville de Ziguinchor,
  * qui contient le centre-ville.
