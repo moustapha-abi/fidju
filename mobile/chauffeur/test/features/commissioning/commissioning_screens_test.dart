@@ -31,9 +31,9 @@ void main() {
     received = null;
   });
 
-  void usePhone(WidgetTester tester, {double scale = 1}) {
+  void usePhone(WidgetTester tester, {double scale = 1, Size size = const Size(360, 800)}) {
     tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(360, 800);
+    tester.view.physicalSize = size;
     tester.platformDispatcher.textScaleFactorTestValue = scale;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -170,6 +170,33 @@ void main() {
         final Rect message = tester.getRect(find.text(fr.commissioningRefusedTitle));
         expect(message.top, greaterThanOrEqualTo(viewport.top));
         expect(message.bottom, lessThanOrEqualTo(viewport.bottom));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    // Zone défilante plus courte que le message (texte à 200 % ou téléphone court) : le titre du refus
+    // reste visible, le message est aligné sur le haut de la zone (et non centré, ce qui le couperait).
+    for (final Size size in <Size>[const Size(360, 360), const Size(360, 480)]) {
+      testWidgets('format refusé, message plus haut que la zone (${size.height.round()} dp, 200 %) : le titre reste visible', (tester) async {
+        usePhone(tester, scale: 2, size: size);
+        await pumpGate(tester);
+
+        await enter(tester, '00000000-0000-4000-8000-00000000de01');
+        await tapLabel(tester, fr.commissioningValidate);
+        await tester.pumpAndSettle();
+
+        final Finder scroll = find.descendant(
+          of: find.byType(HintedScroll),
+          matching: find.byType(SingleChildScrollView),
+        );
+        final Rect viewport = tester.getRect(scroll);
+        final Rect warning = tester.getRect(find.byType(RecetteWarning));
+        // Condition de la branche testée : le message ne tient pas dans la zone.
+        expect(warning.height, greaterThan(viewport.height));
+        final Rect title = tester.getRect(find.text(fr.commissioningRefusedTitle));
+        expect(title.top, greaterThanOrEqualTo(viewport.top));
+        expect(title.bottom, lessThanOrEqualTo(viewport.bottom));
+        expect(warning.top, closeTo(viewport.top, 1));
         expect(tester.takeException(), isNull);
       });
     }
