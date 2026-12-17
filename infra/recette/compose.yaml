@@ -103,6 +103,9 @@ services:
   # Cœur Spring Boot (image construite par la CI).
   coeur:
     image: ${FIDJU_CORE_IMAGE:?FIDJU_CORE_IMAGE manquant (image GHCR épinglée par empreinte)}
+    # Choix de l'administration des comptes Keycloak selon la présence du secret du client fidju-backend, à chaque
+    # démarrage du conteneur (coeur/demarrer.sh), puis lancement du cœur (même commande que l'image).
+    entrypoint: ["/bin/bash", "/opt/fidju/demarrer.sh", "java", "-jar", "/app/fidju-core.jar"]
     environment:
       SPRING_PROFILES_ACTIVE: recette
       # Faux fournisseurs, valeurs fixées ici et non dans .env : une modification de .env ne peut
@@ -125,11 +128,19 @@ services:
       FIDJU_OIDC_ISSUER_URI: https://${FIDJU_DOMAIN:?FIDJU_DOMAIN manquant}/auth/realms/fidju
       FIDJU_OIDC_JWK_SET_URI: http://keycloak:8080/auth/realms/fidju/protocol/openid-connect/certs
       FIDJU_OIDC_AUDIENCE: fidju-backend
+      # Administration des comptes Keycloak (L1-ACC-02, C22, #52, #702) : FIDJU_KC_ADMIN_PROVIDER et
+      # FIDJU_KC_ADMIN_SERVER_URL ne sont PAS fixés ici, mais par coeur/demarrer.sh d'après le secret ci-dessous
+      # (fake sans secret, keycloak avec). Le secret du client est un fichier monté sous le nom de la propriété
+      # Spring, lu par configtree : jamais une variable d'environnement.
     secrets:
       - source: fidju_db_app_password
         target: spring.datasource.password
       - source: fidju_db_migration_password
         target: spring.flyway.password
+      - source: fidju_backend_client_secret
+        target: fidju.account.keycloak-admin.client-secret
+    volumes:
+      - ./coeur/demarrer.sh:/opt/fidju/demarrer.sh:ro
     networks:
       - public
       - donnees
@@ -196,6 +207,7 @@ services:
       - keycloak_db_password
       - keycloak_admin_password
       - passenger_ticket_public_keys
+      - fidju_backend_client_secret
     ports:
       - "127.0.0.1:8180:8080"
     volumes:
@@ -375,6 +387,11 @@ secrets:
   # deployer.sh s'il manque ; rempli par docs/backlog/actions/recette-cle-ticket-passager.md.
   passenger_ticket_public_keys:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/passenger_ticket_public_keys
+  # Secret du client fidju-backend (cœur, C22, #702). Fichier créé vide par deployer.sh s'il manque ; rempli par
+  # keycloak/generer-secret-coeur.sh, sur le serveur (docs/backlog/actions/recette-secret-coeur-keycloak.md). Lu
+  # par Keycloak (keycloak/demarrer.sh, qui règle le client) et par le cœur (configtree). Vide : faux annuaire.
+  fidju_backend_client_secret:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_backend_client_secret
   fidju_db_migration_password:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_db_migration_password
   fidju_db_app_password:
