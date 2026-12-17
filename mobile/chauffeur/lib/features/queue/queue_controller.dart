@@ -39,6 +39,10 @@ class QueueController extends Notifier<QueueState> {
   /// Clés encore gardées dans la file à la dernière lecture.
   Set<String> _present = <String>{};
 
+  /// Une action vue a été retirée de [_known] sans résultat (âge maximal dépassé) : la
+  /// trace ne s'efface pas avec elle. Remis à zéro avec [_known] (ouverture, fin de session).
+  bool _leftUnsent = false;
+
   /// Avance à chaque `build()` : un renvoi parti avant un rebuild est ignoré à son retour.
   int _generation = 0;
 
@@ -48,6 +52,7 @@ class QueueController extends Notifier<QueueState> {
     // `invalidate` relance `build()` sur la MÊME instance : les champs privés survivent.
     _generation++;
     _known.clear();
+    _leftUnsent = false;
     _final.clear();
     _early.clear();
     _present = <String>{};
@@ -66,6 +71,7 @@ class QueueController extends Notifier<QueueState> {
   void open() {
     _cancel();
     _known.clear();
+    _leftUnsent = false;
     _final.clear();
     _early.clear();
     _present = <String>{};
@@ -125,6 +131,9 @@ class QueueController extends Notifier<QueueState> {
       loaded: loaded,
       retrying: retrying,
       notice: notice,
+      // Une action sortie de la liste sans résultat, retirée ou encore cachée en attente
+      // de son résultat, interdit « tout est envoyé ».
+      leftUnsent: _leftUnsent || _known.any((OutboxPendingAction a) => !_shown(a)),
       lines: <QueueLine>[
         for (final OutboxPendingAction action in _known.where(_shown))
           QueueLine.fromAction(
@@ -152,6 +161,7 @@ class QueueController extends Notifier<QueueState> {
     outcomes.forEach(_record);
     // Une action sortie de la file sans résultat (âge maximal dépassé) n'est pas
     // « envoyée » : elle ne figure plus dans la liste.
+    if (_known.any((OutboxPendingAction a) => !_shown(a))) _leftUnsent = true;
     _known.removeWhere((OutboxPendingAction a) => !_shown(a));
     bool online;
     try {

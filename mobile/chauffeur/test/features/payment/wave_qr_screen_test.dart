@@ -213,10 +213,10 @@ void main() {
       expect(find.text(fr.waveQrPaidMode), findsOneWidget);
       expect(find.text(xof(500)), findsOneWidget);
       expect(find.text(fr.waveQrQueuedText), findsOneWidget);
-      // Texte exact du prototype (d.paye.fileTexteWave), espace insécable avant « : ».
+      // Texte exact du prototype (d.paye.fileTexteWave), formule unique (proposition 63, option A).
       expect(
         fr.waveQrQueuedText,
-        'Déclaration enregistrée sur le téléphone : envoi au retour du réseau. Gardez le téléphone allumé.',
+        'Déclaration enregistrée sur le téléphone. Elle partira seule dès que possible. Gardez le téléphone allumé.',
       );
       expect(find.text(fr.rideOfflineBanner), findsOneWidget);
       expect(find.textContaining('confirmé'), findsNothing);

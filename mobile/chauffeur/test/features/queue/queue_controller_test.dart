@@ -337,6 +337,61 @@ void main() {
       expect(statuses(), <QueueLineStatus>[QueueLineStatus.waiting]);
     });
 
+    test('une action purgée sans résultat interdit « tout est envoyé », même après le renvoi', () async {
+      await opened();
+      gateway.onRetry = () async {
+        gateway.items.removeWhere((OutboxPendingAction a) => a.idempotencyKey == 'k-complete');
+        gateway.publish();
+        await pumpEventQueue();
+        return <OutboxOutcome>[sentOutcome('k-cash')];
+      };
+      gateway.items.removeWhere((OutboxPendingAction a) => a.idempotencyKey == 'k-cash');
+      await controller.retry();
+      // Une seule ligne reste, « envoyée » : l'autre a quitté la liste sans résultat.
+      expect(statuses(), <QueueLineStatus>[QueueLineStatus.sent]);
+      expect(read().leftUnsent, isTrue);
+      expect(read().allSent, isFalse);
+
+      // La trace survit aux publications suivantes de la liste.
+      gateway.publish();
+      await pumpEventQueue();
+      expect(read().allSent, isFalse);
+    });
+
+    test('une action cachée en attente de son résultat interdit « tout est envoyé » jusqu’à ce qu’il arrive', () async {
+      await opened();
+      gateway.deliver('k-cash');
+      gateway.items.removeWhere((OutboxPendingAction a) => a.idempotencyKey == 'k-complete');
+      gateway.publish();
+      await pumpEventQueue();
+      expect(statuses(), <QueueLineStatus>[QueueLineStatus.sent]);
+      expect(read().allSent, isFalse);
+
+      gateway.emit(sentOutcome('k-complete'));
+      await pumpEventQueue();
+      expect(read().allSent, isTrue);
+    });
+
+    test('la trace d’une action sortie sans résultat est remise à zéro à la réouverture', () async {
+      await opened();
+      gateway.onRetry = () async {
+        gateway.items.removeWhere((OutboxPendingAction a) => a.idempotencyKey == 'k-complete');
+        gateway.publish();
+        await pumpEventQueue();
+        return <OutboxOutcome>[];
+      };
+      await controller.retry();
+      expect(read().leftUnsent, isTrue);
+
+      gateway.onRetry = null;
+      controller.open();
+      await pumpEventQueue();
+      expect(read().leftUnsent, isFalse);
+      gateway.deliver('k-cash');
+      await pumpEventQueue();
+      expect(read().allSent, isTrue);
+    });
+
     test('sans lecture de la file, « Réessayer » ne fait rien', () async {
       gateway = FakeQueueGateway();
       container = queueContainer(gateway);
