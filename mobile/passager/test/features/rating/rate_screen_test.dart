@@ -768,12 +768,11 @@ void main() {
     testWidgets('champ visible au-dessus du clavier, « Envoyer et terminer » en dessous, ligne prête et retour masqués', (
       WidgetTester tester,
     ) async {
-      await pumpRate(tester, gateway: gateway, keyboard: 300);
+      await pumpRate(tester, gateway: gateway);
       await rateFour(tester);
       await typeComment(tester, 'Course rapide et sans histoire, merci.');
 
-      await tester.tap(find.byKey(commentKey));
-      await pumpFrames(tester);
+      await openKeyboard(tester);
 
       final Rect field = tester.getRect(find.byKey(commentKey));
       final Rect send = tester.getRect(find.byKey(sendKey));
@@ -790,10 +789,9 @@ void main() {
     testWidgets('la ligne d\'état qui explique le bouton inactif reste visible', (
       WidgetTester tester,
     ) async {
-      await pumpRate(tester, gateway: gateway, keyboard: 300);
+      await pumpRate(tester, gateway: gateway);
 
-      await tester.tap(find.byKey(commentKey));
-      await pumpFrames(tester);
+      await openKeyboard(tester);
 
       expect(find.byKey(statusKey), findsOneWidget);
       expect(statusText(tester), fr.rateChoose);
@@ -807,11 +805,10 @@ void main() {
     testWidgets('l\'avertissement est au-dessus du champ ; le champ est entièrement visible', (
       WidgetTester tester,
     ) async {
-      await pumpRate(tester, gateway: gateway, keyboard: 300);
+      await pumpRate(tester, gateway: gateway);
       await rateFour(tester);
 
-      await tester.tap(find.byKey(commentKey));
-      await pumpFrames(tester);
+      await openKeyboard(tester);
 
       final Rect notice = tester.getRect(find.byKey(const ValueKey<String>('rate-notice')));
       final Rect field = tester.getRect(find.byKey(commentKey));
@@ -900,11 +897,10 @@ void main() {
     testWidgets('clavier ouvert : champ et envoi visibles au-dessus du clavier', (
       WidgetTester tester,
     ) async {
-      await pumpRate(tester, gateway: gateway, textScale: scale, keyboard: 300);
+      await pumpRate(tester, gateway: gateway, textScale: scale);
       await rateFour(tester);
 
-      await tester.tap(find.byKey(commentKey));
-      await pumpFrames(tester);
+      await openKeyboard(tester);
 
       expect(tester.takeException(), isNull);
       final Rect field = tester.getRect(find.byKey(commentKey));

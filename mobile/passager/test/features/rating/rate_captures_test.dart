@@ -44,14 +44,12 @@ void main() {
     String? comment,
     FakeNetworkStatus? network,
     double textScale = 1,
-    double keyboard = 0,
   }) async {
     await pumpRate(
       tester,
       gateway: gateway,
       network: network,
       textScale: textScale,
-      keyboard: keyboard,
     );
     if (stars != null) await pickStars(tester, stars);
     if (comment != null) await typeComment(tester, comment);
@@ -74,9 +72,8 @@ void main() {
     });
 
     testWidgets('capture : clavier ouvert', (WidgetTester tester) async {
-      await open(tester, stars: 4, comment: _comment, keyboard: 300);
-      await tester.tap(find.byKey(commentKey));
-      await pumpFrames(tester);
+      await open(tester, stars: 4, comment: _comment);
+      await openKeyboard(tester);
       await _shoot(tester, '04-clavier-ouvert-commentaire');
     });
 
@@ -174,9 +171,8 @@ void main() {
     });
 
     testWidgets('capture : clavier ouvert', (WidgetTester tester) async {
-      await open(tester, stars: 4, comment: _comment, textScale: scale, keyboard: 300);
-      await tester.tap(find.byKey(commentKey));
-      await pumpFrames(tester);
+      await open(tester, stars: 4, comment: _comment, textScale: scale);
+      await openKeyboard(tester);
       await _shoot(tester, '22-texte-130-clavier-ouvert');
     });
 

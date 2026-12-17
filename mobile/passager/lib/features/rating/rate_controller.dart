@@ -47,8 +47,8 @@ class RateRideController extends Notifier<RateState> {
   /// Dernier état du réseau reçu pendant un envoi (`true` : sans réseau), appliqué à la fin.
   bool? _offlineDuringSend;
 
-  /// Avance à chaque `build()` : une réponse partie avant est ignorée (autre course, autre
-  /// session).
+  /// Avance à chaque `build()`, et dès qu'une reconstruction est demandée (autre course, autre
+  /// session) : une réponse partie avant est ignorée.
   int _generation = 0;
 
   /// Compte connecté connu : un autre compte, ou une déconnexion, repart à neuf.

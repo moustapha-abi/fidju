@@ -327,6 +327,8 @@ void main() {
   group('réseau', () {
     test('sans réseau : bouton inactif, rien ne part, étoiles et texte restent', () async {
       network.online = false;
+      // Le réseau est lu à l'ouverture de l'écran : le contrôleur est rouvert hors réseau.
+      container.invalidate(rateRideProvider);
       await ready();
 
       controller().setScore(4);
@@ -342,6 +344,8 @@ void main() {
 
     test('le réseau revient : le bouton redevient actif avec la même note', () async {
       network.online = false;
+      // Le réseau est lu à l'ouverture de l'écran : le contrôleur est rouvert hors réseau.
+      container.invalidate(rateRideProvider);
       await ready();
       controller().setScore(4);
       expect(state().canSend, isFalse);
@@ -480,6 +484,31 @@ void main() {
       expect(state().phase, RatePhase.editing);
       expect(state().doubt, isNull);
       expect(state().score, isNull);
+    });
+
+    test('réponse reçue juste après la connexion d\'un autre compte : état neuf', () async {
+      session.endsSession = true;
+      gateway.gate = Completer<void>();
+      gateway.answer = () => const RateRefused(RateRefusal.notFound);
+      await ready();
+      controller().setScore(5);
+      controller().setComment('Commentaire.');
+      final Future<void> sending = controller().send();
+      await settle();
+      await session.endBecause(SessionEndReason.unauthorized);
+      await settle();
+      expect(state().phase, RatePhase.refused);
+
+      // La réponse arrive avant la reconstruction du contrôleur.
+      session.openSession(userId: 'u-2');
+      gateway.gate!.complete();
+      await sending;
+      await settle();
+
+      expect(state().phase, RatePhase.editing);
+      expect(state().refusal, isNull);
+      expect(state().score, isNull);
+      expect(state().comment, isEmpty);
     });
 
     test('session fermée : la note et la clé sont oubliées', () async {

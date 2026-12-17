@@ -77,20 +77,15 @@ ProviderContainer rateContainer(
 }
 
 /// Suivi d'une course au [status] donné (« Course payée » par défaut), avec ses faux accès au
-/// cœur de la note et au réseau. Cadre de 360 × 800 dp ; [keyboard] dp réservés au clavier.
+/// cœur de la note et au réseau. Cadre de 360 × 800 dp.
 Future<ProviderContainer> pumpRate(
   WidgetTester tester, {
   required FakeRateGateway gateway,
   FakeNetworkStatus? network,
   String status = 'PAYEE',
   double textScale = 1,
-  double keyboard = 0,
   List<Override> overrides = const <Override>[],
 }) {
-  if (keyboard > 0) {
-    tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
-    addTearDown(tester.view.resetViewInsets);
-  }
   final TrackingBackend backend = TrackingBackend()
     ..rideScript.add(trackedRideJson(status: status));
   return pumpTracking(
@@ -121,6 +116,15 @@ Finder starFinder(int n) => find.byKey(ValueKey<String>('rate-star-$n'));
 /// Touche l'étoile [n].
 Future<void> pickStars(WidgetTester tester, int n) =>
     tapKey(tester, ValueKey<String>('rate-star-$n'));
+
+/// Touche le champ du commentaire puis ouvre le clavier ([height] dp), dans l'ordre d'un vrai
+/// téléphone : le clavier ne s'ouvre qu'une fois le champ touché.
+Future<void> openKeyboard(WidgetTester tester, {double height = 300}) async {
+  await tapKey(tester, commentKey);
+  tester.view.viewInsets = FakeViewPadding(bottom: height);
+  addTearDown(tester.view.resetViewInsets);
+  await pumpFrames(tester);
+}
 
 /// Écrit [text] dans le champ du commentaire.
 Future<void> typeComment(WidgetTester tester, String text) async {
