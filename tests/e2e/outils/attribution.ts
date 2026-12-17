@@ -127,6 +127,8 @@ export async function libererPassager(
   operateur: ClientApi,
   chauffeur?: ClientApi,
 ): Promise<void> {
+  // Garde-fou avant toute écriture (annulation, fin de course, encaissement) : pile de développement seulement.
+  exigerPileLocale(lireConfig());
   for (const statut of STATUTS_OUVERTS) {
     const page = await passager.get<{ items: Course[] }>('/api/v1/rides', { status: statut, limit: 100 });
     if (page.statut !== 200) {

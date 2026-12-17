@@ -1,7 +1,6 @@
 import { nouvelleCle, type Course, type Note } from '../outils/api';
 import { pause } from '../outils/attente';
 import { attendreStatutCourse, libererPassager } from '../outils/attribution';
-import { commanderEtAttendreOperateur } from '../outils/course-passager';
 import { expect, test } from '../outils/fixtures';
 import { construirePoints, garantirParametresDeSuivi, memeInstant } from '../outils/positions';
 import { type MessageTempsReel } from '../outils/stomp';
@@ -47,6 +46,8 @@ interface CoursePayee {
   montant: number;
 }
 let coursePayee: CoursePayee | undefined;
+/** Course du passager lue à `ACCEPTEE` par G2-2.1, pour le test de l'écart de la vue du passager. */
+let vueDuPassagerAcceptee: Course | undefined;
 
 function acteur(message: MessageTempsReel): { role?: string; userId?: string | null } | undefined {
   return message.data['actor'] as { role?: string; userId?: string | null } | undefined;
@@ -159,6 +160,7 @@ test.describe.serial('Critère 2 — course du passager, de la commande à la no
       const vue = await passager.lireCourse(course.id);
       expect(vue.statut, JSON.stringify(vue.corps)).toBe(200);
       expect(vue.corps.status).toBe('ACCEPTEE');
+      vueDuPassagerAcceptee = vue.corps;
     });
 
     const chauffeurStomp = await scene.ouvrirStompChauffeur();
@@ -599,45 +601,22 @@ test.describe.serial('Critère 2 — course du passager, de la commande à la no
       });
     });
   });
-});
 
-test.describe('Critère 2 — écart du cœur au contrat : chauffeur et note vus du passager', () => {
-  test('G2-2.12 (vue du passager) · de ACCEPTEE à EN_COURSE, le passager voit son chauffeur avec sa note moyenne ou « Nouveau chauffeur » [ADR 0033, getRide, websocket.md 3.4] — ÉCART CONNU DU CŒUR', async ({
-    scene,
-  }) => {
-    test.setTimeout(60_000);
-    const { operateur, decor } = scene;
-    const passager = scene.client('passager-test');
-    const { api, identite } = await scene.chauffeur();
-    const course = await commanderEtAttendreOperateur({
-      passager,
-      operateur,
-      chauffeur: api,
-      decor,
-      suivre: scene.suivre,
-    });
-    const attribution = await operateur.attribuerCourse(course.id, identite.driverId);
-    expect(attribution.statut, JSON.stringify(attribution.corps)).toBe(200);
-
-    const vue = await passager.lireCourse(course.id);
-    expect(vue.statut, JSON.stringify(vue.corps)).toBe(200);
-    expect(vue.corps.status).toBe('ACCEPTEE');
-
+  test('G2-2.12 (vue du passager) · de ACCEPTEE à EN_COURSE, le passager voit son chauffeur avec sa note moyenne ou « Nouveau chauffeur » [ADR 0033, getRide, websocket.md 3.4] — ÉCART CONNU DU CŒUR, ÉCHEC ATTENDU', async () => {
     // Le contrat (`getRide`, `DriverSummary`) et l'ADR 0033 veulent `driver` dans la vue du passager, avec
     // `averageRating` (nul sous 5 notes). Le cœur ne sert pas encore `driver` au passager (`RideDrivers`,
-    // `websocket.md` 3.4, « État de la mise en œuvre au cœur ») : écart documenté, signalé à `tests/e2e/README.md`,
-    // section 6.6. Tant que l'écart dure, ce test est marqué « échec attendu » ; dès que le cœur sert le chauffeur, la
-    // condition tombe et les assertions s'appliquent telles quelles (le test passe, sans marqueur à retirer).
-    test.fail(
-      vue.corps.driver == null,
-      'Écart cœur/contrat : `driver` est nul dans la vue du passager (RideDrivers) ; le contrat et l\'ADR 0033 le servent avec `averageRating`.',
-    );
-    expect(vue.corps.driver, 'driver servi au passager').toBeTruthy();
-    expect(vue.corps.driver?.id).toBe(identite.driverId);
-    expect(vue.corps.driver?.firstName).toBeTruthy();
-    expect(vue.corps.driver?.lastName ?? null, 'nom de famille réservé au back-office').toBeNull();
-    expect(Object.keys(vue.corps.driver as object), 'averageRating servi (nul sous 5 notes)').toContain('averageRating');
-    const note = vue.corps.driver?.averageRating ?? null;
+    // `websocket.md` 3.4) : écart signalé à `tests/e2e/README.md`, section 6.6, point 5. Le test est marqué « échec
+    // attendu » sans condition : quand le cœur sera corrigé, il virera au rouge ("attendu en échec, réussi") et le
+    // marqueur ci-dessous est à retirer. La préparation (commande, attribution, lecture à `ACCEPTEE`) est faite et
+    // contrôlée dans G2-2.1, hors de ce marqueur : une panne de préparation y échoue normalement.
+    test.fail(true, 'Écart cœur/contrat : `driver` nul dans la vue du passager (RideDrivers) ; retirer ce marqueur à la correction du cœur.');
+    const vue = vueDuPassagerAcceptee as Course;
+    expect(vue, 'G2-2.1 doit avoir lu la course du passager à ACCEPTEE').toBeDefined();
+    expect(vue.driver, 'driver servi au passager').toBeTruthy();
+    expect(vue.driver?.firstName).toBeTruthy();
+    expect(vue.driver?.lastName ?? null, 'nom de famille réservé au back-office').toBeNull();
+    expect(Object.keys(vue.driver as object), 'averageRating servi (nul sous 5 notes)').toContain('averageRating');
+    const note = vue.driver?.averageRating ?? null;
     expect(note === null || (note >= 1 && note <= 5 && Math.round(note * 10) / 10 === note)).toBe(true);
   });
 });

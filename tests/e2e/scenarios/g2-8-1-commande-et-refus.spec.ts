@@ -187,6 +187,21 @@ test.describe('Critère 2 — rejeu de la commande et refus de commander', () =>
       expect(annulation.statut, JSON.stringify(annulation.corps)).toBe(200);
       expect(annulation.corps.status).toBe('ANNULEE');
 
+      // ADR 0084, décision 3 : le motif de l'opérateur est absent de la vue du passager, le rôle de l'auteur est rendu.
+      const motif = 'Annulation d\'essai (e2e)';
+      const vuePassager = await passager.lireCourse(apresPaiement.reponse.corps.id);
+      expect(vuePassager.statut, JSON.stringify(vuePassager.corps)).toBe(200);
+      expect(vuePassager.corps.cancellation?.cancelledBy.role).toBe('OPERATOR');
+      expect(Object.keys(vuePassager.corps.cancellation ?? {}), 'getRide : motif absent pour le passager').not.toContain('reason');
+      expect(JSON.stringify(vuePassager.corps)).not.toContain(motif);
+      const journalPassager = await passager.listerEvenementsCourse(apresPaiement.reponse.corps.id);
+      expect(journalPassager.statut, JSON.stringify(journalPassager.corps)).toBe(200);
+      const evenementAnnulation = journalPassager.corps.items.find((e) => e.toStatus === 'ANNULEE');
+      expect(evenementAnnulation?.actor.role, 'listRideEvents : le rôle de l\'auteur est rendu').toBe('OPERATOR');
+      expect(JSON.stringify(journalPassager.corps), 'listRideEvents : motif absent pour le passager').not.toContain(motif);
+      // Le back-office, lui, garde le motif.
+      expect(annulation.corps.cancellation?.reason).toBe(motif);
+
       const apresAnnulation = await tenterDeCommander(passager, decor);
       expect(apresAnnulation.reponse.statut, JSON.stringify(apresAnnulation.reponse.corps)).toBe(201);
       scene.suivre(apresAnnulation.reponse.corps.id);
