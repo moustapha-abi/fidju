@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.24.0
+  version: 3.25.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -164,6 +164,47 @@ info:
     y compris une réponse mémorisée avant 3.15.0 : le masquage est appliqué à la restitution, pas
     au corps stocké (exception au point 2 de la section « Idempotence »). Les vues du passager (son propre compte) et du
     back-office ne changent pas.
+
+    **Vue du passager : motif d'annulation du chauffeur ou de l'opérateur absent** (ADR 0084,
+    décision 3 ; depuis 3.25.0). Aucune réponse ni aucun message destiné au passager ne porte le
+    motif, texte libre, saisi par le chauffeur ou l'opérateur qui a annulé sa course. Le rôle de
+    l'auteur (`cancelledBy.role`, `actor.role`) reste rendu : l'écran du passager dit qui a annulé.
+    La règle porte sur les champs, sans schéma propre au passager, et dépend du rôle de l'auteur de
+    l'annulation :
+
+    - `RideCancellationInfo.reason` (champ facultatif) : **absent** (clé non écrite) dès que
+      `cancelledBy.role` n'est pas `PASSENGER` ; `cancelledBy`, `fromStatus` et `cancelledAt`
+      restent rendus ;
+    - `RideEvent.reason` (champ facultatif et nullable) de l'événement vers `ANNULEE` : `null` dès
+      que `actor.role` n'est pas `PASSENGER`.
+
+    **Propre motif du passager** : quand il a lui-même annulé (`cancelledBy.role` `PASSENGER`), il
+    relit le motif qu'il a envoyé, tel quel, dans les mêmes champs. L'ADR 0084 ne le dit pas : règle
+    appliquée en attendant la réponse à la question 93 de `docs/api/README.md`.
+
+    Un motif retiré n'est jamais remplacé par une autre valeur ni par un texte qui annonce son
+    retrait, et aucun type ne change. Le client traite un motif absent ou `null` comme inconnu, ce
+    qu'il fait déjà pour une course anonymisée.
+
+    Endroits concernés, relevés dans le contrat 3.25.0 :
+
+    - objet `Ride` (`cancellation.reason`) rendu au passager par `getRide` et `listRides`, et par
+      toute autre opération qui lui rend une course : `cancelRide` (où l'auteur est le passager
+      lui-même), `createPassengerRide` et `changeRidePaymentMethod` (où la course n'est jamais
+      `ANNULEE`) ;
+    - `RideEvent.reason` (`listRideEvents`) ;
+    - messages WebSocket reçus par le passager : `data.ride.cancellation.reason` de tout message de
+      `/topic/rides/{rideId}/status` ; une vue par catégorie d'abonné, `websocket.md`, section 3.4 ;
+    - notification push ou SMS qui informe le passager ou le client de l'annulation
+      (`cancelRide`) : le texte ne reprend pas le motif.
+
+    La liste n'est pas limitative : tout champ ajouté plus tard qui porte ce motif suit la même
+    règle dans les vues du passager. **Réponses rejouées** : la règle vaut aussi pour une réponse
+    rejouée au passager avec une clé d'idempotence. La seule réponse mémorisée pour lui qui porte un
+    motif est celle de son propre `cancelRide`, donc le sien : elle est rejouée telle quelle, sans
+    exception au point 2 de la section « Idempotence ». Les vues du back-office (ADR 0046) et du
+    chauffeur ne changent pas : elles rendent le motif quel que soit l'auteur. La lecture du motif du
+    passager par le chauffeur reste une question ouverte de l'ADR 0084.
 
     Un compte désactivé (chauffeur ou back-office) est refusé par l'API (`403 ACCOUNT_DISABLED`)
     même si son jeton n'a pas encore expiré.
@@ -3901,6 +3942,9 @@ paths:
         `status`, `origin`, `driverId`, `vehicleId`, `shiftId`, `from` et `to` la trouvent comme
         avant ; `customerPhone` ne la trouve plus. Supprimée à l'échéance légale (décision 17),
         elle disparaît de la liste.
+
+        Pour le passager, `cancellation.reason` est absent de chaque course annulée par le chauffeur
+        ou l'opérateur (ADR 0084, décision 3 ; même règle que `getRide`).
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -4171,7 +4215,9 @@ paths:
         l'objet `Ride` rendu au chauffeur par toutes les autres opérations et par les messages
         WebSocket. Pour le passager, `cancellation.cancelledBy.userId` vaut `null` quel que soit
         l'auteur de l'annulation (même règle que l'ADR 0076, décision 3, déjà appliquée par le
-        cœur).
+        cœur), et `cancellation.reason` est absent quand l'auteur est le chauffeur ou l'opérateur ;
+        `cancelledBy.role` reste rendu (ADR 0084, décision 3, section « Vue du passager : motif
+        d'annulation du chauffeur ou de l'opérateur absent » ; depuis 3.25.0).
 
         **Course anonymisée** (ADR 0063, depuis 3.12.0) : `200` avec la course sous la forme décrite
         dans `Ride` (« Course anonymisée »), pour les mêmes rôles et avec les mêmes règles d'accès :
@@ -4368,6 +4414,11 @@ paths:
         (push, ou SMS pour une course saisie par l'opérateur), le chauffeur attribué aussi. Rien
         n'ayant été débité (paiement après la course, ADR 0009), l'annulation n'entraîne aucun
         remboursement ; l'usage d'un code promotionnel est libéré.
+
+        Le motif saisi par le chauffeur ou l'opérateur n'est jamais rendu au passager, ni repris dans
+        le push ou le SMS qui l'informe ; le passager qui annule relit son propre motif (ADR 0084,
+        décision 3, section « Vue du passager : motif d'annulation du chauffeur ou de l'opérateur
+        absent » ; depuis 3.25.0).
       x-roles: [PASSENGER, DRIVER, OPERATOR]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -4450,7 +4501,9 @@ paths:
 
         Pour le passager, `actor.userId` vaut `null` dans tous les événements, quel que soit
         l'auteur ; `role` reste rendu (même règle que l'ADR 0076, décision 3, déjà appliquée par
-        le cœur).
+        le cœur). Pour lui, `reason` de l'événement vers `ANNULEE` vaut `null` quand l'auteur est le
+        chauffeur ou l'opérateur (ADR 0084, décision 3, section « Vue du passager : motif
+        d'annulation du chauffeur ou de l'opérateur absent » ; depuis 3.25.0).
 
         **Course anonymisée** (ADR 0063, décisions 12 et 15 ; depuis 3.12.0) : les événements
         restent tous rendus, avec leurs statuts, auteurs et heures ; `position` et `reason` valent
@@ -8978,8 +9031,14 @@ components:
           type: string
           description: |
             Motif d'annulation saisi à l'annulation (`RideCancellation.reason`). Toujours présent,
-            sauf pour une course anonymisée : **absent** (ADR 0063, décision 15 ; depuis 3.12.0,
-            `reason` n'est plus dans `required`). Le client traite un champ absent comme `null`.
+            sauf dans deux cas où il est **absent** :
+            - course anonymisée (ADR 0063, décision 15 ; depuis 3.12.0, `reason` n'est plus dans
+              `required`) ;
+            - vue du passager, quand `cancelledBy.role` n'est pas `PASSENGER` (annulation par le
+              chauffeur ou l'opérateur ; ADR 0084, décision 3, depuis 3.25.0 ; messages WebSocket
+              compris).
+
+            Le client traite un champ absent comme `null`.
         fromStatus:
           $ref: '#/components/schemas/RideStatus'
         cancelledAt:
@@ -8994,7 +9053,9 @@ components:
         Dans toute vue du chauffeur (rôle `DRIVER`), `passenger.id` est absent, ainsi que
         `cancellation.cancelledBy.userId` d'une annulation par le passager (ADR 0069, depuis
         3.15.0 ; section « Vue du chauffeur : identifiant du compte passager masqué » de la
-        description générale).
+        description générale). Dans toute vue du passager, `cancellation.reason` est absent quand le
+        chauffeur ou l'opérateur a annulé (ADR 0084, décision 3, depuis 3.25.0 ; section « Vue du
+        passager : motif d'annulation du chauffeur ou de l'opérateur absent »).
 
         **Course anonymisée** (ADR 0063, décisions 11 à 17 ; ADR 0061, décision 8 ; depuis 3.12.0).
         Une course est anonymisée une seule fois, 12 mois après sa création (`createdAt`), quel que
@@ -9279,7 +9340,9 @@ components:
           type: string
           minLength: 1
           maxLength: 500
-          description: Motif d'annulation, obligatoire.
+          description: |
+            Motif d'annulation, obligatoire. Saisi par le chauffeur ou l'opérateur, il n'est jamais
+            rendu au passager (ADR 0084, décision 3).
         position:
           $ref: '#/components/schemas/Point'
         occurredAt:
@@ -9324,7 +9387,10 @@ components:
             `RideCancellation.position`). `null` pour une course anonymisée (ADR 0063, décision 12).
         reason:
           type: [string, 'null']
-          description: Motif (annulation). `null` pour une course anonymisée (ADR 0063, décision 15).
+          description: |
+            Motif (annulation). `null` pour une course anonymisée (ADR 0063, décision 15), et dans la
+            vue du passager quand `actor.role` n'est pas `PASSENGER` (annulation par le chauffeur ou
+            l'opérateur ; ADR 0084, décision 3, depuis 3.25.0).
         occurredAt:
           type: string
           format: date-time
