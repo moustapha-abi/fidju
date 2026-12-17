@@ -548,8 +548,9 @@ void main() {
   });
 
   group('fin de session', () {
-    test('pendant l\'envoi : « Note refusée » (session), sans note ni commentaire, réponse tardive écartée', () async {
+    test('pendant l\'envoi : variante prudente, puis précisée par le refus de cet envoi', () async {
       gateway.gate = Completer<void>();
+      gateway.answer = () => const RateRefused(RateRefusal.sessionRequired);
       session.endsSession = true;
       await ready();
       controller().setScore(4);
@@ -564,14 +565,52 @@ void main() {
       expect(state().rideId, rideId);
       expect(state().phase, RatePhase.refused);
       expect(state().refusal, RateRefusal.sessionRequired);
-      expect(state().resent, isFalse);
+      // Le refus de CET envoi n'est pas encore reçu : rien n'est affirmé.
+      expect(state().resent, isTrue);
       expect(state().score, isNull);
       expect(state().comment, isEmpty);
       expect(state().canSend, isFalse);
+
       gateway.gate!.complete();
       await sending;
       expect(state().phase, RatePhase.refused);
       expect(state().refusal, RateRefusal.sessionRequired);
+      expect(state().resent, isFalse);
+      expect(state().score, isNull);
+    });
+
+    test('pendant l\'envoi, le cœur répond ensuite 201 : jamais « enregistrée », variante prudente', () async {
+      gateway.gate = Completer<void>();
+      session.endsSession = true;
+      await ready();
+      controller().setScore(4);
+      final Future<void> sending = controller().send();
+      await settle();
+      await session.endBecause(SessionEndReason.unauthorized);
+      tracking.setRide(null);
+      await settle();
+
+      gateway.gate!.complete();
+      await sending;
+
+      expect(state().phase, RatePhase.refused);
+      expect(state().refusal, RateRefusal.sessionRequired);
+      expect(state().resent, isTrue);
+    });
+
+    test('compte désactivé : refus « compte sans droit », jamais « connectez-vous »', () async {
+      session.endsSession = true;
+      await ready();
+      controller().setScore(4);
+
+      await session.endBecause(SessionEndReason.accountDisabled);
+      tracking.setRide(null);
+      await settle();
+
+      expect(state().phase, RatePhase.refused);
+      expect(state().refusal, RateRefusal.forbidden);
+      expect(state().resent, isFalse);
+      expect(state().score, isNull);
     });
 
     test('note non confirmée puis session terminée : variante prudente (renvoi)', () async {

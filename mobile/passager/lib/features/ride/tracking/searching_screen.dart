@@ -10,7 +10,6 @@ import '../../alert/alert_flow.dart';
 import '../../auth/return_location.dart';
 import '../../cancel/cancel_route.dart';
 import '../../rating/rate_controller.dart';
-import '../../rating/rate_models.dart';
 import '../../rating/rate_state.dart';
 import '../../rating/rate_view.dart';
 import '../order/order_controller.dart';
@@ -107,10 +106,7 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
     // note n'a pas été enregistrée.
     final bool sessionEndedOnRating = ref.watch(
       rateRideProvider.select(
-        (RateState s) =>
-            s.rideId != null &&
-            s.phase == RatePhase.refused &&
-            s.refusal == RateRefusal.sessionRequired,
+        (RateState s) => s.rideId != null && s.phase == RatePhase.refused,
       ),
     );
     if (sessionEndedOnRating ||

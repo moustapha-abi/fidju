@@ -607,10 +607,11 @@ void main() {
   });
 
   group('fin de session', () {
-    testWidgets('401 définitif pendant l\'envoi : le passager lit que sa note n\'a pas été enregistrée', (
+    testWidgets('401 définitif pendant l\'envoi : prudent, puis « pas enregistrée » au refus', (
       WidgetTester tester,
     ) async {
       gateway.gate = Completer<void>();
+      gateway.answer = () => const RateRefused(RateRefusal.sessionRequired);
       final ProviderContainer container = await pumpRate(tester, gateway: gateway);
       await rateFour(tester);
       await typeComment(tester, 'Fictif.');
@@ -620,9 +621,8 @@ void main() {
       await session.endBecause(SessionEndReason.unauthorized);
       await pumpFrames(tester);
 
-      expect(textOf(tester, resultTitleKey), fr.rateRefusedTitle);
-      expect(textOf(tester, resultTextKey), fr.rateRefusedSession);
-      expect(textOf(tester, resultTextKey), contains('n’a pas été enregistrée'));
+      expect(textOf(tester, resultTitleKey), fr.rateUncertainTitle);
+      expect(textOf(tester, resultTextKey), fr.rateResentSession);
       expect(find.byKey(starsKey), findsNothing);
       expect(find.byKey(commentKey), findsNothing);
       expect(find.textContaining('Fictif'), findsNothing);
@@ -630,9 +630,47 @@ void main() {
       gateway.gate!.complete();
       await pumpFrames(tester);
       expect(textOf(tester, resultTitleKey), fr.rateRefusedTitle);
+      expect(textOf(tester, resultTextKey), fr.rateRefusedSession);
+      expect(textOf(tester, resultTextKey), contains('n’a pas été enregistrée'));
 
       await tapKey(tester, backKey);
       expect(find.text('accueil'), findsOneWidget);
+    });
+
+    testWidgets('compte désactivé : « Votre compte ne peut pas noter cette course »', (
+      WidgetTester tester,
+    ) async {
+      final ProviderContainer container = await pumpRate(tester, gateway: gateway);
+      await rateFour(tester);
+
+      final FakeSession session = container.read(sessionControllerProvider.notifier) as FakeSession;
+      await session.endBecause(SessionEndReason.accountDisabled);
+      await pumpFrames(tester);
+
+      expect(textOf(tester, resultTitleKey), fr.rateRefusedTitle);
+      expect(textOf(tester, resultTextKey), fr.rateRefusedForbidden);
+      expect(textOf(tester, resultTextKey), isNot(contains('Connectez-vous')));
+    });
+
+    testWidgets('la connexion ouverte par-dessus (ADR 0086) : le message est lu au retour', (
+      WidgetTester tester,
+    ) async {
+      final ProviderContainer container = await pumpRate(tester, gateway: gateway);
+      await rateFour(tester);
+      final FakeSession session = container.read(sessionControllerProvider.notifier) as FakeSession;
+      await session.endBecause(SessionEndReason.unauthorized);
+      await pumpFrames(tester);
+
+      // `sessionEndLoginProvider` pousse l'écran du numéro dès l'image suivante.
+      final GoRouter router = GoRouter.of(tester.element(find.byType(Scaffold).first));
+      unawaited(router.push<void>('/'));
+      await pumpFrames(tester);
+      expect(find.text('accueil'), findsOneWidget);
+
+      router.pop();
+      await pumpFrames(tester);
+      expect(textOf(tester, resultTitleKey), fr.rateRefusedTitle);
+      expect(textOf(tester, resultTextKey), fr.rateRefusedSession);
     });
 
     testWidgets('session terminée après une note non confirmée : variante prudente', (

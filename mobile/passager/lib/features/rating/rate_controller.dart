@@ -61,6 +61,10 @@ class RateRideController extends Notifier<RateState> {
   /// L'envoi en cours est un renvoi sous une clé déjà partie.
   bool _resendInFlight = false;
 
+  /// La session a pris fin pendant l'envoi en cours : l'état dit déjà « refusé » ; la réponse de
+  /// CET envoi, quand elle arrive, ne peut que préciser le texte.
+  bool _endedInFlight = false;
+
   /// Course payée suivie ; `null` sinon.
   static String? _paidId(TrackingState s) {
     final TrackedRide? ride = s.ride;
@@ -75,6 +79,7 @@ class RateRideController extends Notifier<RateState> {
     _network = null;
     _offlineDuringSend = null;
     _resendInFlight = false;
+    _endedInFlight = false;
     final SessionState? session = ref.read(sessionControllerProvider).value;
     _userId = session is SessionSignedIn ? session.userId : null;
     _expired = session is SessionExpired;
@@ -108,10 +113,9 @@ class RateRideController extends Notifier<RateState> {
   /// vidé parce que la session a pris fin : le passager lit alors ce qui est arrivé à sa note.
   void _onPaidRide(String? next) {
     if (next == state.rideId) return;
-    if (next == null &&
-        state.rideId != null &&
-        ref.read(sessionControllerProvider).value is SessionExpired) {
-      _endedBySession();
+    final SessionState? session = ref.read(sessionControllerProvider).value;
+    if (next == null && state.rideId != null && session is SessionExpired) {
+      _endedBySession(session);
       return;
     }
     ref.invalidateSelf();
@@ -126,7 +130,7 @@ class RateRideController extends Notifier<RateState> {
       return;
     }
     if (session is SessionExpired) {
-      _endedBySession();
+      _endedBySession(session);
       return;
     }
     // Déconnexion volontaire : rien de l'ancien compte ne reste.
@@ -134,23 +138,33 @@ class RateRideController extends Notifier<RateState> {
     ref.invalidateSelf();
   }
 
-  /// La session a pris fin pendant la saisie, l'envoi ou le doute : « Note refusée » (session),
-  /// ou sa variante prudente si une note était déjà partie. Ni la note, ni le commentaire, ni la
-  /// clé ne sont gardés, et une réponse tardive est écartée.
-  void _endedBySession() {
+  /// La session a pris fin pendant la saisie, l'envoi ou le doute : « Note refusée » (session ou,
+  /// pour un compte désactivé, compte sans droit), ou sa variante prudente si une note a pu
+  /// partir. Pendant un envoi, la variante prudente tient tant que le refus de CET envoi n'est
+  /// pas reçu. Ni la note, ni le commentaire, ni la clé ne sont gardés.
+  void _endedBySession(SessionExpired session) {
     _expired = true;
     final String? rideId = state.rideId;
     if (rideId == null || (state.phase != RatePhase.editing && state.phase != RatePhase.sending)) {
       return;
     }
-    _generation++;
-    final bool resent = state.phase == RatePhase.sending ? _resendInFlight : _key != null;
+    final bool sending = state.phase == RatePhase.sending;
+    // Une réponse reçue plus tard ne peut que préciser ce texte (voir [send]) ; sans envoi en
+    // cours, il n'y en a pas.
+    if (sending) {
+      _endedInFlight = true;
+    } else {
+      _generation++;
+    }
+    final bool resent = sending || _key != null;
     _key = null;
     _offlineDuringSend = null;
     state = RateState(
       rideId: rideId,
       phase: RatePhase.refused,
-      refusal: RateRefusal.sessionRequired,
+      refusal: session.reason == SessionEndReason.accountDisabled
+          ? RateRefusal.forbidden
+          : RateRefusal.sessionRequired,
       resent: resent,
       offline: state.offline,
     );
@@ -239,6 +253,21 @@ class RateRideController extends Notifier<RateState> {
       result = const RateUnconfirmed(RateDoubtCause.network);
     }
     if (!ref.mounted || generation != _generation) return;
+    if (_endedInFlight) {
+      // La session a pris fin pendant cet envoi : l'état dit déjà « refusé ». Un refus reçu de
+      // ce premier envoi précise qu'il n'a pas été enregistré ; toute autre réponse (un 201
+      // tardif compris) laisse la variante prudente.
+      _endedInFlight = false;
+      if (!resend && result is RateRefused && result.refusal != RateRefusal.alreadyRated) {
+        state = RateState(
+          rideId: rideId,
+          phase: RatePhase.refused,
+          refusal: state.refusal,
+          offline: state.offline,
+        );
+      }
+      return;
+    }
     final bool offline = _endSend();
     switch (result) {
       case RateDone():
