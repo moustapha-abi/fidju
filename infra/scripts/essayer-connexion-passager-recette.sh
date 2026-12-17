@@ -10,8 +10,8 @@
 #   A. ROYAUME NEUF avec la version de la branche : sans clé (démarrage, rejeu), puis clé posée par le vrai script
 #      de génération (infra/recette/keycloak/generer-cle-ticket.sh), rejeu avec clé, puis clé retirée ;
 #   B. ROYAUME DÉJÀ EN SERVICE : importé et réglé par la version d'origine (commit figé de `main` d'avant l'extension,
-#      image Keycloak d'origine sans
-#      back-office, client de tablette), puis mis à jour par la version de la branche, sans réimport. Rien ne doit
+#      image Keycloak d'origine, sans extension), avec des données en service (compte du back-office, client de
+#      tablette), puis mis à jour par la version de la branche, sans réimport. Rien ne doit
 #      être perdu ; sans clé le démarrage réussit et tout ticket est refusé.
 # Un écart fait échouer le script (code 1) ; le tableau des résultats dit lequel.
 #

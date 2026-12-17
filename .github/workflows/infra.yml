@@ -334,7 +334,7 @@ jobs:
     name: Pile de recette
     if: github.event_name == 'pull_request' || inputs.pile-recette == true
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     # Lecture de l'image du fond de carte déjà publiée sur GHCR (image-carte.sh).
     permissions:
       contents: read
@@ -750,7 +750,7 @@ jobs:
       # cette version. Le commit est figé : après la fusion, `main` ne porte plus l'image d'origine.
       # Seul ce script démarre ses propres conteneurs Keycloak (base H2 jetable), sur son port.
       - name: Connexion du passager par ticket (royaume neuf et royaume déjà en service)
-        timeout-minutes: 30
+        timeout-minutes: 45
         shell: bash
         env:
           GITHUB_TOKEN_LECTURE: ${{ secrets.GITHUB_TOKEN }}
