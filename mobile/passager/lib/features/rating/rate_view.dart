@@ -413,37 +413,45 @@ class _FormView extends StatelessWidget {
                   child: Semantics(
                     label: l10n.rateCommentLabel,
                     hint: l10n.rateCommentNotice,
-                    child: TextField(
-                      key: const ValueKey<String>('rate-comment'),
-                      controller: textController,
-                      focusNode: focus,
-                      readOnly: state.locked,
-                      minLines: 3,
-                      maxLines: 3,
-                      keyboardType: TextInputType.multiline,
-                      textCapitalization: TextCapitalization.sentences,
-                      enableIMEPersonalizedLearning: false,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      inputFormatters: const <TextInputFormatter>[_CommentFormatter()],
-                      onChanged: onComment,
-                      style: text.bodyLarge,
-                      decoration: InputDecoration(
-                        contentPadding: const EdgeInsets.all(FidjuSpacing.lg),
-                        filled: true,
-                        fillColor: state.locked ? FidjuColors.gray50 : FidjuColors.white,
-                        enabledBorder: OutlineInputBorder(
+                    // Au repos et vide : fond gris clair et filet clair ; au focus ou rempli : blanc à
+                    // contour noir ; verrouillé : fond gris et filet clair (maquette 02, 03, 04, 08).
+                    child: ListenableBuilder(
+                      listenable: focus,
+                      builder: (BuildContext context, Widget? child) {
+                        final bool active =
+                            !state.locked && (focus.hasFocus || state.comment.isNotEmpty);
+                        OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
                           borderRadius: BorderRadius.circular(FidjuRadii.field),
-                          borderSide: BorderSide(
-                            color: state.locked ? FidjuColors.gray600 : FidjuColors.black,
-                            width: 2,
+                          borderSide: BorderSide(color: color, width: width),
+                        );
+                        return TextField(
+                          key: const ValueKey<String>('rate-comment'),
+                          controller: textController,
+                          focusNode: focus,
+                          readOnly: state.locked,
+                          minLines: 3,
+                          maxLines: 3,
+                          keyboardType: TextInputType.multiline,
+                          textCapitalization: TextCapitalization.sentences,
+                          enableIMEPersonalizedLearning: false,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          inputFormatters: const <TextInputFormatter>[_CommentFormatter()],
+                          onChanged: onComment,
+                          style: text.bodyLarge,
+                          decoration: InputDecoration(
+                            contentPadding: const EdgeInsets.all(FidjuSpacing.lg),
+                            filled: true,
+                            fillColor: active ? FidjuColors.white : FidjuColors.gray50,
+                            enabledBorder: active
+                                ? border(FidjuColors.black, 2)
+                                : border(FidjuColors.gray200, 1.5),
+                            focusedBorder: state.locked
+                                ? border(FidjuColors.gray200, 1.5)
+                                : border(FidjuColors.black, 2),
                           ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(FidjuRadii.field),
-                          borderSide: const BorderSide(color: FidjuColors.black, width: 3),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -534,8 +542,9 @@ class _ResultView extends StatelessWidget {
                   width: 80,
                   height: 80,
                   decoration: BoxDecoration(
-                    color: saved ? FidjuColors.greenLight : FidjuColors.yellow,
+                    color: saved ? FidjuColors.greenLight : FidjuColors.yellowLight,
                     shape: BoxShape.circle,
+                    border: saved ? null : Border.all(color: FidjuColors.yellow, width: 2),
                   ),
                   child: Icon(
                     saved ? Icons.check : (info ? Icons.info_outline : Icons.error_outline),

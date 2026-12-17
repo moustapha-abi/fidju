@@ -163,6 +163,25 @@ void main() {
     expect(field.enableIMEPersonalizedLearning, isFalse);
   });
 
+  testWidgets('champ : gris clair au repos et vide, blanc à contour noir rempli, gris verrouillé', (
+    WidgetTester tester,
+  ) async {
+    Color? fill() => tester
+        .widget<TextField>(find.byKey(commentKey))
+        .decoration!
+        .fillColor;
+    gateway.answer = () => const RateUnconfirmed(RateDoubtCause.network);
+    await pumpRate(tester, gateway: gateway);
+
+    expect(fill(), FidjuColors.gray50);
+    await rateFour(tester);
+    await typeComment(tester, 'Bien.');
+    expect(fill(), FidjuColors.white);
+    await tapKey(tester, sendKey);
+    expect(isFieldLocked(tester), isTrue);
+    expect(fill(), FidjuColors.gray50);
+  });
+
   group('étoiles choisies', () {
     testWidgets('4 étoiles : valeur écrite, 4 pleines, envoi actif, « Votre note sera envoyée »', (
       WidgetTester tester,
