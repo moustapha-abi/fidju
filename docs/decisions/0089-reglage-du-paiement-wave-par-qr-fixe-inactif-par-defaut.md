@@ -29,6 +29,7 @@ Ces points ne sont pas dans la réponse du titulaire. Ils découlent des sources
 
 - **Où vit le réglage.** Variable de configuration du déploiement, lue au démarrage du cœur : `FIDJU_PAYMENT_WAVE_QR_ENABLED`, `false` si elle est absente. Ni écran, ni route pour la changer : aucune n'est demandée.
 - **Refus.** `422 PAYMENT_PROVIDER_NOT_AVAILABLE`, code existant (« moyen de paiement non ouvert »). Rien n'est écrit : la course reste `TERMINEE`, un paiement Wave en ligne en attente n'est pas annulé, l'encaissement en espèces reste possible.
+- **Ordre et mémorisation du refus.** Contrôle fait après « course déjà payée » et « statut qui n'autorise pas le paiement », avant le montant. Le refus est mémorisé avec la clé d'idempotence, comme toute erreur métier : la même clé rejouée reçoit le même refus, même si le réglage est devenu actif ; un nouveau geste porte une nouvelle clé.
 - **Déclaration déjà enregistrée, rejouée après la coupure.** La réponse d'origine est rendue (règle d'idempotence du contrat).
 - **Déclaration gardée sur le téléphone, jamais reçue par le cœur.** La déclaration passe par la file locale (ADR 0014). Reçue quand le réglage est inactif, elle est refusée comme les autres.
 - **Bouton.** L'app lit `Shift.waveQrPaymentEnabled` avec son service ouvert. Champ absent ou `false` : bouton masqué. Si le réglage change pendant le service, le refus du cœur fait foi.
@@ -36,8 +37,10 @@ Ces points ne sont pas dans la réponse du titulaire. Ils découlent des sources
 
 ## Ce qui reste ouvert
 
+D'ici la réponse du titulaire à ces deux questions, le réglage reste à sa valeur par défaut, inactif, en production.
+
 - Qui décide d'activer le réglage, et à quelles conditions au-delà de l'ouverture du compte marchand (ADR 0081, question 22 : rapprochement comme condition de mise en service).
-- Passager qui a réellement payé par le QR alors que sa déclaration, restée sur le téléphone, est refusée après une coupure du réglage : proche des questions 3 et 10 de l'ADR 0081. Aucune règle n'est supposée.
+- Argent versé puis déclaration refusée : un passager a réellement payé par le QR, et la déclaration du chauffeur arrive au cœur quand le réglage est inactif. Le refus est appliqué : il découle de la décision 2. Seul le sort de l'argent déjà versé reste ouvert (proche des questions 3 et 10 de l'ADR 0081), **à trancher avant la première activation du réglage**. Le cas ne peut pas se produire avec le compte de Kanuuren tant que ce compte n'existe pas.
 
 ## Conséquences
 

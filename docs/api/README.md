@@ -447,3 +447,10 @@ Le contrat 3.21.0 porte la décision 1 de l'ADR 0081, étendue à toute course p
     - **B, majeure 4.0.0**, qui demanderait `/api/v2` ou une nouvelle exception à la règle 2 (ADR 0037).
 
     Recommandation de l'architecte : A. **Tranchée : choix A du titulaire, 17 décembre 2026 : version mineure 3.25.0** (PR #701). Le contrat garde le numéro 3.25.0.
+
+**Questions ouvertes du contrat 3.26.0 (L1-RID-03, issue #634 ; ADR 0089)**
+
+D'ici la réponse du titulaire à ces deux questions, le réglage « paiement Wave par QR fixe actif » reste à sa valeur par défaut, inactif, en production.
+
+95. **Activation du réglage.** Qui la décide, et à quelles conditions au-delà de l'ouverture du compte marchand Wave (#12) : le rapprochement avec le relevé Wave est-il une condition de mise en service (ADR 0081, question 22 ; question 85 ci-dessus) ?
+96. **Argent versé puis déclaration refusée.** Un passager a payé par le QR, et la déclaration est reçue quand le réglage est inactif (déclaration restée dans la file locale, par exemple). Le refus `422 PAYMENT_PROVIDER_NOT_AVAILABLE` est appliqué (ADR 0089, décision 2). Reste ouvert le sort de l'argent déjà versé, à trancher avant la première activation. Le cas ne peut pas se produire avec le compte de Kanuuren tant que ce compte n'existe pas.
