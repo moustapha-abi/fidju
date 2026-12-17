@@ -366,8 +366,72 @@
       '<div class="recu"><div class="recu-tete"><span>' + c.t('p.recu.recu') + ' · C-DEMO-1024</span><b>' + ui.fcfa(paye) + '</b></div>' +
       '<dl>' + lignes.map(function (l) { return '<div><dt>' + l[0] + '</dt><dd>' + l[1] + '</dd></div>'; }).join('') + '</dl>' +
       '<button type="button" class="lien-ligne" data-toast="' + ui.esc(c.online ? c.t('p.recu.smsToast') : c.t('p.recu.smsFile')) + '">' + ic('sms', 20) + '<span>' + c.t('p.recu.sms') + '</span>' + ic('suivant', 20) + '</button></div>' +
-      '<h2 class="sous-titre centre">' + c.t('p.note.titre') + '</h2>' + ui.etoiles(d.note || 0, 'note') +
-      '<label class="champ zone">' + '<textarea rows="2" placeholder="' + ui.esc(c.t('p.note.comm')) + '" aria-label="' + ui.esc(c.t('p.note.comm')) + '"></textarea></label>' +
-      '<button type="button" class="btn btn-p" data-go="fin">' + c.t('p.note.envoyer') + '</button></div>';
+      '<button type="button" class="btn btn-p" data-go="fin">' + c.t('p.retourAccueil') + '</button></div>';
+  };
+
+  /* PAYEE — « Course payée » et note de la course (L1-SAF-02, issue #704, proposition 62), sans le reçu (L1-PAY-04, reporté, ADR 0064).
+     Gabarit des écrans de saisie de l'app (propositions 58 et 59) : zone qui défile avec l'indice de défilement, ligne d'état et boutons fixés en bas.
+     La note est facultative : « Retour à l'accueil » repart sans rien envoyer. Contrat rateRide : score de 1 à 5 obligatoire, commentaire de 1 000 caractères
+     au plus, facultatif ; la clé d'idempotence est posée à la première tentative et reprise au renvoi (« Réessayer l'envoi »). Étoiles et commentaire
+     sont verrouillés pendant l'envoi et tant que la réponse n'est pas confirmée : un renvoi de contenu différent sous la même clé serait refusé (422).
+     Rien n'est gardé sans réseau (option prudente, choix 2 de la proposition 62). */
+  var CAUSES_NOTE = { reseau: 'p.note.incertainReseau', occupe: 'p.note.incertainOccupe', cours: 'p.note.incertainCours' };
+  function ecranNoter(c, d, envoi) {
+    var inc = d.noIncertain || null;
+    var n = d.note || 0;
+    var verrou = envoi || !!inc;
+    var inactif = !c.online || (!n && !inc) || envoi;
+    var raison;
+    if (envoi) raison = { sp: true, t: 'p.note.envoi' };
+    else if (!c.online) raison = { ic: 'horsreseau', t: inc ? 'p.note.incertainHl' : 'p.note.hl' };
+    else if (inc) raison = { ic: 'erreur', t: CAUSES_NOTE[inc] };
+    else raison = n ? { ic: 'valide', t: 'p.note.prete' } : { ic: 'info', t: 'p.note.vide' };
+    var comm = d.noComm || '';
+    var defile = '<div class="succes-ligne">' + ic('valide', 24) + '<div><h1 class="titre-volet">' + c.t('p.payee.titre') + '</h1><span>' + c.t('p.payee.texte') + '</span></div></div>' +
+      '<h2 class="sous-titre" id="note-t">' + c.t(inc ? 'p.note.titreIncertain' : 'p.note.titre') + '</h2>' +
+      ui.etoiles(c, n, 'note', { titre: 'note-t', verrou: verrou }) +
+      '<p class="note-valeur' + (n ? ' choisie' : '') + '" id="note-valeur" role="status">' + (n ? ui.noteLib(c, n) : c.t('p.note.aucune')) + '</p>' +
+      '<div class="note-comm"><div class="note-lib"><label for="note-comm">' + c.t('p.note.comm') + '</label><span id="note-compte" aria-hidden="true">' + c.t('p.note.compte', { n: comm.length }) + '</span></div>' +
+      '<label class="champ zone' + (verrou ? ' verrou' : '') + '"><textarea id="note-comm" data-note-comm rows="3" maxlength="1000" aria-describedby="note-aide"' + (verrou ? ' readonly' : '') + '>' + ui.esc(comm) + '</textarea></label>' +
+      '<p class="aide note-aide" id="note-aide">' + ic('info', 18) + '<span>' + c.t('p.note.aide') + '</span></p></div>';
+    var etat = '<p class="msg msg-info grand' + (!envoi && c.online && !inc && n ? ' pret' : '') + '" id="note-raison" role="status">' + (raison.sp ? '<span class="disque-noir">' + ui.spinner(20, true) + '</span>' : ic(raison.ic, 22)) + '<span>' + c.t(raison.t) + '</span></p>';
+    var btn = '<button type="button" class="btn btn-p" data-note-ok data-act="noterEnvoyer"' + (inactif ? ' disabled aria-disabled="true"' : '') + '>' + c.t(inc ? 'p.ann.reessayer' : 'p.note.envoyer') + '</button>' +
+      '<button type="button" class="btn btn-s" data-note-quitter data-go="accueil"' + (envoi ? ' disabled aria-disabled="true"' : '') + '>' + c.t('p.retourAccueil') + '</button>';
+    return ui.barreTel(c) + '<div class="p-plein p-annuler p-noter">' +
+      ui.horsLigne(c, 'commun.sansReseau') +
+      '<div class="ann-defwrap"><div class="ann-defile" data-defile>' + defile + '</div><div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div>' +
+      '<div class="ann-fixe">' + etat + btn + '</div></div>';
+  }
+  E.p_payee = function (c, d) { return ecranNoter(c, d, false); };
+  E.p_payee_envoi = function (c, d) { return ecranNoter(c, d, true); };
+
+  /* Note enregistrée (201) : l'écran dit ce qui est vrai et rien de plus (aucune promesse sur le chauffeur) ; la seule suite est « Retour à l'accueil ». */
+  E.p_payee_ok = function (c, d) {
+    var n = d.note || 4;
+    var etoiles = '<div class="etoiles lecture" aria-hidden="true">' + [1, 2, 3, 4, 5].map(function (i) { return '<span class="' + (i <= n ? 'on' : '') + '">' + ic('etoile', 30) + '</span>'; }).join('') + '</div>';
+    return ui.barreTel(c) + '<div class="p-plein centre p-noter-ok">' +
+      ui.horsLigne(c, 'commun.sansReseau') +
+      '<div class="icone-ronde vert">' + ic('valide', 30) + '</div>' +
+      '<h1 class="titre-page" role="status">' + c.t('p.note.okTitre') + '</h1>' +
+      '<p class="texte">' + c.t('p.note.okTexte') + '</p>' +
+      etoiles + '<p class="note-valeur choisie">' + c.t('p.note.okVotre', { l: ui.noteLib(c, n) }) + '</p>' +
+      '<button type="button" class="btn btn-p" data-go="accueil">' + c.t('p.retourAccueil') + '</button></div>';
+  };
+
+  /* Refus du contrat : 409 RATING_ALREADY_SUBMITTED (déjà notée), 409 RIDE_NOT_FINISHED, 401, 403, 404, 400. Gabarit « formulaire » comme le refus de l'annulation.
+     Refus reçu au renvoi (après « Note non confirmée ») : le premier envoi a pu aboutir, l'écran ne dit jamais « n'a pas été enregistrée ». */
+  E.p_payee_refus = function (c, d) {
+    var q = d.noRefus || 'deja';
+    var renvoi = !!d.noRenvoi;
+    var titre, texte, icone = 'erreur';
+    if (q === 'deja') { titre = 'p.note.dejaTitre'; texte = 'p.note.dejaTexte'; icone = 'info'; }
+    else if (q === 'nonfini') { titre = 'p.note.nonFiniTitre'; texte = 'p.note.nonFiniTexte'; icone = 'info'; }
+    else { titre = renvoi ? 'p.note.titreIncertain' : 'p.note.refusTitre'; texte = 'p.note.r' + q + (renvoi ? 'Renvoi' : ''); }
+    return ui.barreTel(c) + '<div class="p-plein centre p-annuler-refus">' +
+      ui.horsLigne(c, 'commun.sansReseau') +
+      '<div class="icone-ronde jaune">' + ic(icone, 30) + '</div>' +
+      '<h1 class="titre-page">' + c.t(titre) + '</h1>' +
+      '<p class="texte">' + c.t(texte) + '</p>' +
+      '<button type="button" class="btn btn-p" data-go="accueil">' + c.t('p.retourAccueil') + '</button></div>';
   };
 })();

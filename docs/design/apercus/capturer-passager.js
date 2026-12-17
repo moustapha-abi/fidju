@@ -1,10 +1,14 @@
 // Captures des écrans de l'app passager rendus depuis le prototype cliquable, au gabarit de l'app (téléphone 360 × 800 dp, densité 2).
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-passager.js <dossier de sortie> [--lot=annulation|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-passager.js <dossier de sortie> [--lot=annulation|noter|tout] [--sans-outfit]
 //
 // Lot « annulation » (L1-RID-04, issue #652, proposition 59) : portes d'entrée, confirmation et motif, envoi, sans réseau, réponse non
 // confirmée, refus du contrat, course annulée par le passager, par le chauffeur et par l'opérateur, et des captures à 130 % de taille de texte.
+//
+// Lot « noter » (L1-SAF-02, issue #704, proposition 62) : « Course payée » avec la note de la course (aucune étoile, étoiles choisies avec et sans commentaire,
+// clavier ouvert, envoi, enregistrée, sans réseau, non confirmée, refus du contrat, renvoi) et les mêmes états à 130 % de taille de texte. Le clavier est
+// simulé : le script réserve 300 dp en bas du cadre et pose la classe `clavier-sim` ; il vérifie que le champ et « Envoyer et terminer » restent visibles.
 //
 // Le prototype affiche l'app passager dans un cadre de 390 × 844 ; le script le ramène à 360 × 800 pour la capture (les écrans à plein cadre
 // suivent le cadre ; les cartes sont rognées sur le côté droit). Chaque capture est contrôlée : aucun élément ne déborde du cadre, zones tactiles
@@ -27,6 +31,38 @@ const VAR = (i) => '.pn-bloc .var >> nth=' + i;
 // Réponses jouées depuis « Annulation en cours » (ordre des variantes de l'étape annuler-envoi)
 const V = { r409: 0, r401: 1, r403: 2, r404: 3, r400: 4, perdu: 5, occupe: 6, cours: 7 };
 const ENVOI = [OUVRIR, MOTIF('attente'), OK];
+const ETOILES = '[data-act="note"][data-v="4"]';
+const COMM = 'Course rapide et sans histoire, merci.';
+const ENVOI_N = [ETOILES, { fill: ['#note-comm', COMM] }, '[data-note-ok]'];
+// Réponses jouées depuis « Envoi de la note » (ordre des variantes de l'étape payee-envoi)
+const N = { deja: 0, nonfini: 1, r401: 2, r403: 3, r404: 4, r400: 5, perdu: 6, occupe: 7, cours: 8 };
+const NOTER = [
+  { lot: 'noter', f: '01-course-payee-aucune-etoile', hash: 'p1/payee' },
+  { lot: 'noter', f: '02-etoiles-choisies-sans-commentaire', hash: 'p1/payee', clics: [ETOILES] },
+  { lot: 'noter', f: '03-etoiles-choisies-avec-commentaire', hash: 'p1/payee', clics: [ETOILES, { fill: ['#note-comm', COMM] }] },
+  { lot: 'noter', f: '04-clavier-ouvert-commentaire', hash: 'p1/payee', clics: [ETOILES, { fill: ['#note-comm', COMM] }], clavier: true },
+  { lot: 'noter', f: '05-envoi-en-cours', hash: 'p1/payee', clics: ENVOI_N },
+  { lot: 'noter', f: '06-note-enregistree', hash: 'p1/payee', clics: ENVOI_N, evt: true },
+  { lot: 'noter', f: '07-sans-reseau', hash: 'p1/payee', clics: [ETOILES, { fill: ['#note-comm', COMM] }], horsLigne: true },
+  { lot: 'noter', f: '08-non-confirmee-serveur-occupe', hash: 'p1/payee', clics: ENVOI_N, variante: N.occupe },
+  { lot: 'noter', f: '09-non-confirmee-reseau-coupe', hash: 'p1/payee', clics: ENVOI_N, variante: N.perdu },
+  { lot: 'noter', f: '10-non-confirmee-en-cours-de-traitement', hash: 'p1/payee', clics: ENVOI_N, variante: N.cours },
+  { lot: 'noter', f: '11-refus-409-deja-notee', hash: 'p1/payee', clics: ENVOI_N, variante: N.deja },
+  { lot: 'noter', f: '12-refus-409-course-non-terminee', hash: 'p1/payee', clics: ENVOI_N, variante: N.nonfini },
+  { lot: 'noter', f: '13-refus-404-course-introuvable', hash: 'p1/payee', clics: ENVOI_N, variante: N.r404 },
+  { lot: 'noter', f: '14-refus-401-session-terminee', hash: 'p1/payee', clics: ENVOI_N, variante: N.r401 },
+  { lot: 'noter', f: '15-refus-403-compte-sans-droit', hash: 'p1/payee', clics: ENVOI_N, variante: N.r403 },
+  { lot: 'noter', f: '16-refus-400-note-refusee', hash: 'p1/payee', clics: ENVOI_N, variante: N.r400 },
+  { lot: 'noter', f: '17-renvoi-refus-404-premier-envoi-peut-etre-enregistre', hash: 'p1/payee', clics: ENVOI_N, variante: N.perdu, suite: ['[data-net]', '[data-note-ok]', VAR(3)] },
+  { lot: 'noter', f: '18-renvoi-note-enregistree', hash: 'p1/payee', clics: ENVOI_N, variante: N.perdu, suite: ['[data-net]', '[data-note-ok]'] },
+  { lot: 'noter', f: '20-texte-130-aucune-etoile', hash: 'p1/payee', texte: 1.3 },
+  { lot: 'noter', f: '21-texte-130-etoiles-choisies-bas', hash: 'p1/payee', clics: [ETOILES, { fill: ['#note-comm', COMM] }], texte: 1.3, defiler: 'fin' },
+  { lot: 'noter', f: '22-texte-130-clavier-ouvert', hash: 'p1/payee', clics: [ETOILES, { fill: ['#note-comm', COMM] }], texte: 1.3, clavier: true },
+  { lot: 'noter', f: '23-texte-130-sans-reseau', hash: 'p1/payee', clics: [ETOILES, { fill: ['#note-comm', COMM] }], texte: 1.3, horsLigne: true, defiler: 'fin' },
+  { lot: 'noter', f: '24-texte-130-non-confirmee', hash: 'p1/payee', clics: ENVOI_N, variante: N.occupe, texte: 1.3, defiler: 'fin' },
+  { lot: 'noter', f: '25-texte-130-note-enregistree', hash: 'p1/payee', clics: ENVOI_N, evt: true, texte: 1.3 },
+  { lot: 'noter', f: '26-texte-130-refus-deja-notee', hash: 'p1/payee', clics: ENVOI_N, variante: N.deja, texte: 1.3 }
+];
 const CAPTURES = [
   { lot: 'annulation', f: '01-portes-recherche', hash: 'p1/recherche' },
   { lot: 'annulation', f: '02-portes-attente-operateur', hash: 'p1/aucun' },
@@ -57,7 +93,7 @@ const CAPTURES = [
   { lot: 'annulation', f: '21-confirmation-raison-choisie-texte-130-bas', hash: 'p1/vers', clics: [OUVRIR, MOTIF('autreRaison')], texte: 1.3, defiler: 'fin' },
   { lot: 'annulation', f: '22-non-confirmee-texte-130', hash: 'p1/vers', clics: ENVOI, variante: V.occupe, texte: 1.3 },
   { lot: 'annulation', f: '23-refus-409-texte-130', hash: 'p1/vers', clics: ENVOI, variante: V.r409, texte: 1.3 }
-];
+].concat(NOTER);
 
 function controleDansLaPage({ L, H, texte }) {
   const app = document.querySelector('.appareil.app-tel');
@@ -86,15 +122,25 @@ function controleDansLaPage({ L, H, texte }) {
     const visible = !!ind && !ind.hidden && ind.getBoundingClientRect().height > 0;
     if (!ind) pb.push('indice de défilement absent');
     else if (visible !== reste) pb.push('indice de défilement ' + (visible ? 'visible sans contenu dessous' : 'absent alors qu\'il reste du contenu'));
-    if (!texte && !hl && z.scrollHeight > z.clientHeight + 1) pb.push('la zone des choix défile à la taille de texte par défaut (' + z.scrollHeight + ' > ' + z.clientHeight + ')');
+    if (!texte && !hl && !app.classList.contains('clavier-sim') && z.scrollHeight > z.clientHeight + 1) pb.push('la zone des choix défile à la taille de texte par défaut (' + z.scrollHeight + ' > ' + z.clientHeight + ')');
   });
+  // Clavier ouvert (simulé) : le champ du commentaire est entièrement visible dans la zone qui défile, « Envoyer et terminer » reste au-dessus du clavier
+  if (app.classList.contains('clavier-sim')) {
+    const ta = app.querySelector('.champ.zone'), zone = app.querySelector('.ann-defile'), ok = app.querySelector('[data-note-ok]');
+    if (ta && zone) {
+      const r = ta.getBoundingClientRect(), zr = zone.getBoundingClientRect();
+      if (r.top < zr.top - 0.5 || r.bottom + 24 > zr.bottom + 0.5) pb.push('clavier ouvert : le champ du commentaire n\'est pas entièrement visible');
+    }
+    if (ok && ok.getBoundingClientRect().bottom > boite.bottom - 300 + 0.5) pb.push('clavier ouvert : « Envoyer et terminer » passe sous le clavier');
+    if (app.querySelector('[data-note-quitter]') && app.querySelector('[data-note-quitter]').getBoundingClientRect().width) pb.push('clavier ouvert : « Retour à l\'accueil » devrait être masqué');
+  }
   const tactiles = [];
   app.querySelectorAll('button, input').forEach((el) => {
     const r = el.getBoundingClientRect();
     if (!r.width) return;
     const z = coupe(el);
     if (z) { const zr = z.getBoundingClientRect(); if (r.bottom <= zr.top || r.top >= zr.bottom) return; }
-    const mini = el.classList.contains('motif') ? 56 : (el.classList.contains('btn') && !el.classList.contains('btn-court') ? 60 : 48);
+    const mini = el.classList.contains('motif') || el.closest('.etoiles') ? 56 : (el.classList.contains('btn') && !el.classList.contains('btn-court') ? 60 : 48);
     tactiles.push(decrit(el) + ' : ' + Math.round(r.width) + ' × ' + Math.round(r.height) + ' (mini ' + mini + ')');
     // Une ligne de choix ou un bouton coupé par la zone qui défile n'est contrôlé que s'il est entier dans la zone
     const entier = !z || (r.top >= z.getBoundingClientRect().top - 0.5 && r.bottom <= z.getBoundingClientRect().bottom + 0.5);
@@ -152,10 +198,11 @@ function controleDansLaPage({ L, H, texte }) {
     }
     await page.addStyleTag({ content: '.appareil.app-tel { width: 360px !important; height: 800px !important; box-shadow: none !important; border-radius: 0 !important; } .echelle { transform: none !important; width: 360px !important; } .spinner { animation: none !important; }' });
     if (cap.horsLigne) await page.click('[data-net]');
-    for (const sel of cap.clics || []) await page.click(sel);
+    const agir = async (a) => { if (typeof a === 'string') await page.click(a); else await page.fill(a.fill[0], a.fill[1]); };
+    for (const a of cap.clics || []) await agir(a);
     if (cap.variante != null) await page.click(VAR(cap.variante));
     if (cap.evt) await page.click('[data-evt]');
-    for (const sel of cap.suite || []) await page.click(sel);
+    for (const a of cap.suite || []) await agir(a);
     await page.waitForSelector('.appareil.app-tel');
     if (cap.texte) {
       // Taille de texte à N × : chaque élément qui porte du texte voit sa taille multipliée (les boîtes de hauteur fixe restent)
@@ -166,6 +213,12 @@ function controleDansLaPage({ L, H, texte }) {
         els.forEach((e, i) => { e.style.fontSize = (tailles[i] * k) + 'px'; });
       }, cap.texte);
       await page.addStyleTag({ content: '.appareil.app-tel .btn { height: auto; min-height: 60px; padding-top: 10px; padding-bottom: 10px; } .appareil.app-tel .motif { height: auto; }' });
+    }
+    if (cap.clavier) {
+      await page.evaluate(() => { document.querySelector('.appareil.app-tel').classList.add('clavier-sim'); });
+      await page.focus('#note-comm');
+      // Comme `Scrollable.ensureVisible` avec une marge de 24 dp : le champ entier (bordure comprise) reste au-dessus de l'indice de défilement
+      await page.evaluate(() => { const z = document.querySelector('.ann-defile'), c = document.querySelector('.champ.zone'); if (z && c) { const d = c.getBoundingClientRect().bottom + 24 - z.getBoundingClientRect().bottom; if (d > 0) z.scrollTop += d; } });
     }
     if (cap.defiler === 'fin') await page.evaluate(() => { document.querySelectorAll('.appareil.app-tel .ann-defile').forEach((z) => { z.scrollTop = z.scrollHeight; }); });
     await page.mouse.move(0, 0);

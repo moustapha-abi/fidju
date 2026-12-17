@@ -85,11 +85,18 @@
     return '<span class="spinner' + (sombre ? ' sombre' : '') + '" style="width:' + taille + 'px;height:' + taille + 'px" aria-hidden="true"></span>';
   };
 
-  ui.etoiles = function (n, act) {
-    var s = '<div class="etoiles" role="radiogroup">';
+  /* Libellé d'une note, lu par le lecteur d'écran et écrit à l'écran : « 1 étoile sur 5 », « 4 étoiles sur 5 » */
+  ui.noteLib = function (c, n) { return n === 1 ? c.t('p.note.etoile1') : c.t('p.note.etoiles', { n: n }); };
+
+  /* Cinq étoiles de 56 dp (composant « note », charte section 4). Groupe de boutons radio nommé par le titre qui précède (labelledby) ;
+     chaque étoile dit sa valeur (« 4 étoiles sur 5 »). Les étoiles jusqu'à la note choisie sont pleines (jaune, contour noir), les autres
+     vides (contour gris foncé) : la valeur ne repose pas sur la couleur seule. Verrouillées pendant l'envoi. */
+  ui.etoiles = function (c, n, act, opt) {
+    opt = opt || {};
+    var s = '<div class="etoiles"' + (opt.titre ? ' role="radiogroup" aria-labelledby="' + opt.titre + '"' : ' role="radiogroup"') + '>';
     for (var i = 1; i <= 5; i++) {
-      s += '<button type="button" role="radio" aria-checked="' + (i === n) + '" aria-label="' + i + ' / 5" class="' + (i <= n ? 'on' : '') + '" data-act="' + act + '" data-v="' + i + '">' +
-        ic('etoile', 34) + '</button>';
+      s += '<button type="button" role="radio" aria-checked="' + (i === n) + '" aria-label="' + ui.esc(ui.noteLib(c, i)) + '" class="' + (i <= n ? 'on' : '') + '" data-act="' + act + '" data-v="' + i + '"' + (opt.verrou ? ' disabled' : '') + '>' +
+        ic('etoile', 36) + '</button>';
     }
     return s + '</div>';
   };

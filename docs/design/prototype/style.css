@@ -332,10 +332,15 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .recu dd { margin: 0; font-weight: 600; text-align: right; }
 .recu .recu-paye { font-weight: 800; }
 .recu .lien-ligne { border-top: 1px solid var(--gris-100); }
-.etoiles { display: flex; justify-content: center; gap: 4px; }
-.etoiles button { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; color: var(--gris-400); border-radius: 12px; }
+.etoiles { display: flex; justify-content: center; gap: 8px; }
+.etoiles button { width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--gris-600); border-radius: 14px; }
 .etoiles button.on { color: var(--noir); }
 .etoiles button.on svg path { fill: var(--jaune); }
+.etoiles button:disabled { cursor: default; }
+.etoiles.lecture { gap: 6px; }
+.etoiles.lecture span { display: flex; color: var(--gris-600); }
+.etoiles.lecture span.on { color: var(--noir); }
+.etoiles.lecture span.on svg path { fill: var(--jaune); }
 
 /* ---------- App chauffeur : composants communs aux écrans en portrait (statuts, compteurs, boutons de 64, 72 et 96 dp) ---------- */
 .tab-hl { position: absolute; top: 16px; left: 16px; right: 16px; z-index: 6; display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-radius: 16px; background: var(--noir); color: var(--blanc); font-size: 17px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
@@ -1116,3 +1121,24 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .chf-rec:has(.ms-pem) .ms-pem { padding: 6px 10px; font-size: 12px; line-height: 1.35; }
 .chf-rec:has(.ms-pem) .ms-leg { font-size: 14px; line-height: 1.25; }
 .chf-h1.ms-noir { color: var(--noir); }
+
+/* Noter la course (L1-SAF-02, issue #704, proposition 62). Même gabarit que l'annulation (.p-annuler) : zone qui défile, ligne d'état et boutons fixés. */
+.p-noter .ann-defile { gap: 12px; }
+.note-valeur { text-align: center; font-size: 16.5px; font-weight: 700; line-height: 1.3; color: var(--gris-600); min-height: 22px; font-variant-numeric: tabular-nums; }
+.note-valeur.choisie { color: var(--noir); }
+.note-comm { display: flex; flex-direction: column; gap: 8px; }
+.note-lib { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 15px; font-weight: 600; line-height: 1.3; }
+.note-lib span { font-size: 13.5px; font-weight: 500; color: var(--gris-600); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.p-noter .champ.zone { padding: 10px 14px; font-size: 16.5px; }
+.p-noter .champ.zone.verrou { background: var(--gris-50); border-color: var(--gris-400); }
+.p-noter .champ.zone textarea { color: var(--noir); -webkit-text-fill-color: var(--noir); opacity: 1; }
+.p-noter .note-aide { align-items: flex-start; }
+.p-noter .note-aide .ic { margin-top: 1px; }
+.p-noter .succes-ligne h1 { line-height: 1.15; }
+.p-noter-ok .etoiles.lecture { margin-top: 2px; }
+.p-noter-ok .note-valeur { margin-top: -4px; }
+/* Clavier ouvert (simulé pour les captures : le script pose la classe) : la page garde la place au-dessus d'un clavier de 300 dp ; « Retour à l'accueil »
+   et la ligne d'état « Votre note sera envoyée à FIDJU. » disparaissent le temps de la saisie (elles reviennent à la fermeture du clavier) pour laisser la place au champ ; « Envoyer et terminer » reste, et la ligne d'état reste aussi quand elle explique pourquoi il est inactif ou ce qui a échoué. */
+.appareil.clavier-sim .p-noter { bottom: 300px; padding-bottom: 12px; }
+.appareil.clavier-sim .p-noter [data-note-quitter], .appareil.clavier-sim .p-noter .msg.pret { display: none; }
+.appareil.clavier-sim::before { content: 'Clavier (simulé)'; position: absolute; left: 0; right: 0; bottom: 0; height: 300px; z-index: 60; display: flex; align-items: center; justify-content: center; background: #CFD3CA; color: #2E302B; font-size: 16px; font-weight: 600; }

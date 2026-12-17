@@ -67,10 +67,10 @@
   /* ---------- Parcours 1 : commande par le passager ---------- */
   P.push({
     id: 'p1', num: 1, titre: 'Commande par le passager', acteur: 'Passager', appareils: ['tel', 'chf'],
-    resume: 'Départ détecté, destination par repère, code promo, prix et montant dû, intention de paiement, attribution, suivi, paiement Wave après la course, reçu et notation.',
-    erreurs: ['Aucun chauffeur', 'Course refusée par le chauffeur', 'Paiement Wave refusé', 'Paiement en espèces choisi à la commande', 'Montant encaissé différent', 'Code promo invalide', 'Alerte pendant le suivi', 'Perte de réseau', 'Annulation par le passager', 'Annulation par le chauffeur ou l\'opérateur'],
-    init: function () { return { dest: 'marche', paiement: 'wave', promo: null, origine: 'app', service: matinee(), courseId: 'C-DEMO-1024', apresPaye: 'recu', sigOffert: true }; },
-    chemin: ['accueil', 'prix', 'recherche', 'c-offre', 'vers', 'suivi-surplace', 'suivi-encourse', 'arrivee', 'wave-attente', 'recu'],
+    resume: 'Départ détecté, destination par repère, code promo, prix et montant dû, intention de paiement, attribution, suivi, paiement Wave après la course, « Course payée » et note de la course.',
+    erreurs: ['Aucun chauffeur', 'Course refusée par le chauffeur', 'Paiement Wave refusé', 'Paiement en espèces choisi à la commande', 'Montant encaissé différent', 'Code promo invalide', 'Alerte pendant le suivi', 'Perte de réseau', 'Annulation par le passager', 'Annulation par le chauffeur ou l\'opérateur', 'Note de la course : sans réseau, non confirmée, refus'],
+    init: function () { return { dest: 'marche', paiement: 'wave', promo: null, origine: 'app', service: matinee(), courseId: 'C-DEMO-1024', apresPaye: 'payee', sigOffert: true }; },
+    chemin: ['accueil', 'prix', 'recherche', 'c-offre', 'vers', 'suivi-surplace', 'suivi-encourse', 'arrivee', 'wave-attente', 'payee'],
     etapes: {
       'accueil': { app: 'tel', ecran: 'p_accueil', ref: 1, titre: 'Accueil : où allez-vous ?', heure: '10:24',
         note: 'La position de départ est détectée. Le passager choisit une destination par repère (Marché Saint-Maur), par la recherche ou sur la carte.',
@@ -146,7 +146,7 @@
         evt: { label: 'Voir le téléphone du chauffeur', go: 'paiement', si: function (d) { return d.paiement === 'especes'; } } },
       'wave-attente': { app: 'tel', ecran: 'p_wave_attente', ref: 3, statut: 'TERMINEE', titre: 'Paiement Wave en cours', heure: '10:41',
         note: 'Le passager confirme dans Wave. La notification serveur de Wave fait passer la course à PAYEE. Délai d\'attente : paramètre à fixer.',
-        evt: { label: 'Wave confirme le paiement', go: 'recu', set: { modeFinal: 'wave' } },
+        evt: { label: 'Wave confirme le paiement', go: 'payee', set: { modeFinal: 'wave' } },
         variantes: [{ label: 'Paiement Wave refusé', go: 'wave-refuse', erreur: true }] },
       'wave-refuse': { app: 'tel', ecran: 'p_wave_refuse', ref: 3, statut: 'TERMINEE', titre: 'Paiement refusé : repli espèces', heure: '10:42',
         note: 'Paiement refusé, abandonné ou délai dépassé : l\'app invite à payer en espèces ; le téléphone propose « Encaisser en espèces » (ADR 0009).',
@@ -164,10 +164,10 @@
         variantes: [{ label: 'Le montant reçu est différent', go: 'encaisser', set: { ecart: true, motif: null }, erreur: true, aide: 'Choisissez un motif : « Confirmer » reste inactif tant qu\'aucun motif n\'est choisi.' }] },
       'paye': { app: 'chf', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Téléphone : course payée', heure: '10:42',
         note: 'La course passe à PAYEE, dans le mode confirmé (espèces encaissées par le chauffeur, ou Wave). Les espèces comptent dans le montant attendu de la remise de caisse. Sans réseau (choix C, 9 décembre 2026, issue #562) : la pastille dit « Payée · en file », mais l\'écran ne dit pas « Course payée » ; il dit « Encaissement en file, pas encore reçu par FIDJU » (espèces) ou « Déclaration en file, pas encore reçue par FIDJU » (Wave, QR), avec la consigne « Gardez le téléphone allumé. ».',
-        evt: { label: 'Voir le reçu du passager', go: 'recu' },
+        evt: { label: 'Voir l\'écran du passager', go: 'payee' },
         variantes: [{ label: 'Signaler le passager', go: 'c-signaler', aide: 'Porte d\'entrée secondaire sous « Je suis disponible » (L1-SAF-02, issue #635).' }] },
-      'recu': { app: 'tel', ecran: 'p_recu', ref: 3, statut: 'PAYEE', titre: 'Reçu et notation', heure: '10:42',
-        note: 'Reçu (L1-PAY-04) : date au fuseau Africa/Dakar, prix annoncé, réduction, montant payé, mode, référence de transaction fictive. En espèces, le montant payé est celui que le chauffeur a confirmé ; s\'il diffère du montant dû, celui-ci est rappelé (proposition). Envoi par SMS, note de 1 à 5 et commentaire facultatif.' },
+      'recu': { app: 'tel', ecran: 'p_recu', ref: 3, statut: 'PAYEE', titre: 'Reçu (L1-PAY-04, reporté)', heure: '10:42',
+        note: 'Reçu (L1-PAY-04), reporté après le 22 décembre (ADR 0064) : il n\'est pas dans le parcours principal. Date au fuseau Africa/Dakar, prix annoncé, réduction, montant payé, mode, référence de transaction fictive. En espèces, le montant payé est celui que le chauffeur a confirmé ; s\'il diffère du montant dû, celui-ci est rappelé (proposition). Envoi par SMS. La note de la course n\'est plus sur cette page : elle est sur « Course payée » (proposition 62).' },
       'alerte-confirm': { app: 'tel', ecran: 'p_alerte_confirm', ref: 3, statut: statutSuivi, titre: 'Alerte : confirmation', heure: heureSuivi,
         note: 'Même écran que le parcours 6 : une confirmation évite les déclenchements accidentels (L1-SAF-01). « Annuler » ramène à l\'étape du suivi d\'où part l\'alerte.' },
       'alerte-envoyee': { app: 'tel', ecran: 'p_alerte_envoyee', ref: 3, statut: statutSuivi, titre: 'Alerte envoyée', heure: heureSuivi,
@@ -651,6 +651,71 @@
     return o;
   }
   Object.assign(P[0].etapes, etapesAnnulationPassager());
+
+  /* Noter la course (L1-SAF-02, issue #704, proposition 62), parcours 1 : « Course payée » avec la note, sans le reçu. Étapes hors chemin principal pour
+     les états ; la réponse du cœur est jouée depuis « Envoi de la note » : enregistrée (bouton d'événement), refus du contrat ou réponse qui n'arrive pas
+     (variantes). Même gabarit et mêmes principes que l'annulation (proposition 59) : rien de gardé sans réseau, renvoi sous la même clé d'idempotence. */
+  function etapesNoteCourse() {
+    var o = {};
+    var H = '10:42';
+    var HL = 'Sans réseau : « Envoyer et terminer » est inactif, l\'écran dit que la note n\'est pas gardée (option prudente, choix 2 de la proposition 62 ; l\'ADR 0014 met toute action en file : exception à décider). Les étoiles et le commentaire restent à l\'écran tant qu\'il est ouvert ; « Retour à l\'accueil » reste possible et perd la note. Le bandeau dit seulement « Pas de réseau ».';
+    var HL_INC = 'Hors réseau : le bouton est inactif et le texte dit que la note n\'est pas confirmée, jamais qu\'elle n\'est pas partie : elle a peut-être été reçue. Réseau de retour : « Réessayer l\'envoi » redevient actif.';
+    function reprise(d) { d.note = d.note || 4; d.noIncertain = null; d.noRenvoi = false; }
+    o['payee'] = { app: 'tel', ecran: 'p_payee', ref: 3, statut: 'PAYEE', titre: 'Course payée : noter la course', heure: H,
+      set: function (d) { d.note = 0; d.noComm = ''; d.noIncertain = null; d.noRenvoi = false; d.noRefus = null; },
+      note: 'Course payée (PAYEE), sans le reçu (L1-PAY-04 reporté, ADR 0064). Le passager touche de 1 à 5 étoiles, écrit un commentaire facultatif (1 000 caractères au plus) ou repart sans noter : « Retour à l\'accueil » n\'envoie rien. « Envoyer et terminer » reste inactif tant qu\'aucune étoile n\'est choisie, et la ligne d\'état le dit. Chaque étoile fait 56 dp et dit sa valeur (« 4 étoiles sur 5 ») ; la valeur choisie est aussi écrite sous les étoiles. Textes validés repris : « Notez votre course », « Un commentaire ? (facultatif) », « Envoyer et terminer », « Course payée », « Votre paiement est enregistré. », « Retour à l\'accueil ». Tapez dans le commentaire pour voir le compteur.',
+      hl: HL,
+      variantes: [{ label: 'Étoiles choisies (4)', go: 'payee-choisie', aide: 'Le bouton devient actif ; « Envoyer et terminer » envoie la note.' },
+        { label: 'Sans réseau', net: false, go: 'payee-choisie', erreur: true },
+        { label: 'Voir le reçu (L1-PAY-04, reporté)', go: 'recu', aide: 'Le reçu n\'est pas dans le parcours du pilote ; la note reste sur « Course payée ».' }] };
+    o['payee-choisie'] = { app: 'tel', ecran: 'p_payee', ref: 3, statut: 'PAYEE', titre: 'Course payée : étoiles choisies', heure: H,
+      set: function (d) { d.note = d.note || 4; d.noIncertain = null; d.noRenvoi = false; },
+      note: 'Quatre étoiles choisies pour l\'exemple : les étoiles jusqu\'à la note sont pleines, les autres vides (la valeur ne repose pas sur la couleur seule), et « 4 étoiles sur 5 » est écrit dessous. La ligne d\'état annonce la suite : « Votre note sera envoyée à FIDJU. ». Le commentaire reste facultatif : la note part seule s\'il est vide ou ne contient que des espaces (le cœur le traite comme absent).',
+      hl: HL, variantes: [{ label: 'Sans réseau', net: false, go: 'payee-choisie', erreur: true }] };
+    o['payee-envoi'] = { app: 'tel', ecran: 'p_payee_envoi', ref: 3, statut: 'PAYEE', titre: 'Course payée : envoi de la note', heure: H, set: reprise,
+      note: 'Requête partie avec sa clé d\'idempotence, réponse du cœur attendue : étoiles et commentaire verrouillés, « Envoyer et terminer » et « Retour à l\'accueil » inactifs : le passager ne quitte pas l\'écran sans savoir. Le bouton d\'événement joue la réponse « note enregistrée » ; les variantes jouent les refus du contrat et les réponses qui n\'arrivent pas.',
+      evt: { label: 'Le cœur répond : note enregistrée (201)', go: 'payee-ok' },
+      variantes: [{ label: 'Refus 409 : déjà notée', go: 'payee-refus-deja', erreur: true, aide: 'RATING_ALREADY_SUBMITTED : une note par personne et par course.' },
+        { label: 'Refus 409 : course non terminée', go: 'payee-refus-nonfini', erreur: true, aide: 'RIDE_NOT_FINISHED : ne devrait pas arriver sur « Course payée ».' },
+        { label: 'Refus 401 : session terminée', go: 'payee-refus-401', erreur: true },
+        { label: 'Refus 403 : compte sans droit de noter', go: 'payee-refus-403', erreur: true },
+        { label: 'Refus 404 : course introuvable ou d\'un autre compte', go: 'payee-refus-404', erreur: true },
+        { label: 'Refus 400 : note refusée', go: 'payee-refus-400', erreur: true },
+        { label: 'Réponse perdue : réseau coupé pendant l\'envoi', net: false, go: 'payee-incertain', set: { noIncertain: 'reseau' }, erreur: true, aide: 'Non confirmée : on ne sait pas si la note est partie.' },
+        { label: 'Réponse perdue : serveur occupé', go: 'payee-incertain', set: { noIncertain: 'occupe' }, erreur: true },
+        { label: 'Renvoi : déjà en cours de traitement', go: 'payee-incertain', set: { noIncertain: 'cours' }, erreur: true, aide: '409 IDEMPOTENCY_REQUEST_IN_PROGRESS.' }] };
+    o['payee-incertain'] = { app: 'tel', ecran: 'p_payee', ref: 3, statut: 'PAYEE', titre: 'Course payée : note non confirmée', heure: H,
+      set: function (d) { d.note = d.note || 4; if (!d.noIncertain) d.noIncertain = 'occupe'; },
+      note: 'La requête est partie mais sa réponse n\'est pas arrivée. L\'écran ne dit ni « enregistrée » ni « pas enregistrée » : la note n\'est pas confirmée. Étoiles et commentaire restent verrouillés : un renvoi de contenu différent sous la même clé serait refusé (422 IDEMPOTENCY_KEY_REUSED). « Réessayer l\'envoi » renvoie sous la même clé d\'idempotence : une seule note, même si la première requête était arrivée (le cœur rejoue la réponse). « Retour à l\'accueil » reste possible. Consigne pour `mobile` : la clé est gardée en mémoire tant que l\'écran est ouvert ; elle n\'est pas écrite sur le téléphone.',
+      hl: HL_INC,
+      variantes: [{ label: 'Réseau coupé', net: false, go: 'payee-incertain', set: { noIncertain: 'reseau' }, erreur: true },
+        { label: 'Réseau de retour', net: true, go: 'payee-incertain', set: { noIncertain: 'reseau' }, aide: 'Le bouton redevient actif.' },
+        { label: 'Serveur occupé', go: 'payee-incertain', set: { noIncertain: 'occupe' }, erreur: true },
+        { label: 'Renvoi : déjà en cours de traitement', go: 'payee-incertain', set: { noIncertain: 'cours' }, erreur: true }] };
+    ['deja', 'nonfini', '401', '403', '404', '400'].forEach(function (q) {
+      o['payee-refus-' + q] = { app: 'tel', ecran: 'p_payee_refus', ref: 3, statut: 'PAYEE', titre: 'Note : refus ' + ({ deja: '409 déjà notée', nonfini: '409 course non terminée' }[q] || q), heure: H, set: { noRefus: q, noRenvoi: false },
+        note: { deja: 'Refus 409 RATING_ALREADY_SUBMITTED : ce compte a déjà noté cette course (autre téléphone, ou envoi précédent dont la clé a été perdue). L\'écran ne dit pas laquelle des deux : « Vous avez déjà noté cette course. », et que la première note est gardée (le cœur n\'a pas de modification). Aucune nouvelle tentative proposée.',
+          nonfini: 'Refus 409 RIDE_NOT_FINISHED : la course n\'est ni TERMINEE ni PAYEE. Ne devrait pas arriver sur « Course payée » ; dessiné parce que le contrat le prévoit. « Votre note n\'a pas été enregistrée. »',
+          '401': 'Refus 401 : session terminée. La requête est partie et a été refusée : « Votre note n\'a pas été enregistrée. ». L\'app demande de se reconnecter (parcours de connexion, hors maquette).',
+          '403': 'Refus 403 : rôle sans droit de noter (x-roles : passager et chauffeur seulement). « Votre note n\'a pas été enregistrée. »',
+          '404': 'Refus 404 : la course n\'existe pas, ou n\'est pas celle de ce compte (le cœur répond 404 dans les deux cas). « Votre note n\'a pas été enregistrée. »',
+          '400': 'Refus 400 VALIDATION_ERROR : note hors de 1 à 5, commentaire de plus de 1 000 caractères ou caractère nul. Ne devrait pas arriver avec ce formulaire (note imposée par les étoiles, commentaire borné par le champ). « Votre note n\'a pas été enregistrée. »' }[q] };
+    });
+    var rv = Object.assign({}, o['payee-envoi']);
+    rv.titre = 'Course payée : renvoi en cours';
+    rv.set = function (d) { d.note = d.note || 4; d.noIncertain = null; d.noRenvoi = true; };
+    rv.note = 'Renvoi de « Réessayer l\'envoi », sous la même clé d\'idempotence, après une note non confirmée. Même écran que l\'envoi. Les refus joués ici se lisent autrement qu\'au premier envoi : le premier envoi a peut-être abouti (« Votre premier envoi a peut-être été enregistré. »).';
+    rv.variantes = o['payee-envoi'].variantes.filter(function (v) { return v.go !== 'payee-refus-nonfini'; }).map(function (v) { return v.go.indexOf('payee-refus-') === 0 ? Object.assign({}, v, { go: v.go.replace('payee-refus-', 'payee-renvoi-refus-') }) : v; });
+    o['payee-renvoi'] = rv;
+    ['deja', '401', '403', '404', '400'].forEach(function (q) {
+      o['payee-renvoi-refus-' + q] = Object.assign({}, o['payee-refus-' + q], { titre: 'Note : refus ' + (q === 'deja' ? '409 déjà notée' : q) + ' au renvoi', set: { noRefus: q, noRenvoi: true },
+        note: 'Refus ' + q + ' reçu au renvoi, après un premier envoi non confirmé : le premier envoi a peut-être été enregistré. ' + (q === 'deja' ? 'Le texte « Vous avez déjà noté cette course. » reste vrai dans les deux cas (c\'est peut-être la note du premier envoi).' : 'L\'écran ne dit pas « n\'a pas été enregistrée » : titre « Note non confirmée », texte « Votre premier envoi a peut-être été enregistré. ».') });
+    });
+    o['payee-ok'] = { app: 'tel', ecran: 'p_payee_ok', ref: 3, statut: 'PAYEE', titre: 'Note enregistrée', heure: H, set: function (d) { d.note = d.note || 4; d.noIncertain = null; },
+      note: 'Réponse 201 (ou rejouée avec la même clé : même écran, une seule note). « Note enregistrée. FIDJU l\'a reçue. Merci. » et la note rappelée ; le commentaire n\'est pas rappelé. L\'écran ne promet rien sur le chauffeur (note moyenne montrée à partir de 5 notes, ADR 0033) et ne dit pas qui lira le commentaire. Seule suite : « Retour à l\'accueil ».' };
+    return o;
+  }
+  Object.assign(P[0].etapes, etapesNoteCourse());
   /* Parcours 2 : course saisie par l'opérateur, sans app passager : pas d'écran « vu par le passager » */
   P[1].etapes['c-annulee'].variantes = P[1].etapes['c-annulee'].variantes.filter(function (v) { return v.go !== 'annulee-chauffeur'; });
 
