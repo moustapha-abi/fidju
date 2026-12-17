@@ -337,7 +337,11 @@ void main() {
     testWidgets('23 format refusé à 200 %, écran court', (tester) async {
       await pumpGate(tester, scale: 2, size: const Size(360, 480));
       await enter(tester, '00000000-0000-4000-8000-00000000de01');
-      await validate(tester);
+      // Sur cet écran court, « Valider l'identifiant » est dans la zone des actions, qui défile : l'amener avant de toucher.
+      await tester.ensureVisible(find.text(fr.commissioningValidate));
+      await tester.tap(find.text(fr.commissioningValidate));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.commissioningRefusedTitle), findsOneWidget);
       await shoot(tester, '23-format-refuse-texte-200-ecran-court');
     }, skip: !capture);
 
