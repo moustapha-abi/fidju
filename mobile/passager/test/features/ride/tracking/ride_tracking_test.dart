@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/ride/order/order_controller.dart';
 import 'package:passager/features/ride/order/ride_api.dart';
@@ -12,6 +13,7 @@ import 'package:passager/features/ride/tracking/ride_tracking.dart';
 import 'package:passager/features/ride/tracking/tracked_ride.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
+import '../../alert/alert_fakes.dart' show FakeNetworkStatus;
 import '../order/support.dart' show FakeSession, listedRide, pumpFrames, rideId, ridePage;
 import '../price/support.dart';
 import 'support.dart';
@@ -542,7 +544,11 @@ void main() {
           trackedRideJson(status: 'TERMINEE', revision: 5),
           trackedRideJson(status: 'PAYEE', revision: 6),
         ]);
-      await pumpTracking(tester, backend: backend);
+      await pumpTracking(
+        tester,
+        backend: backend,
+        overrides: <Override>[networkStatusProvider.overrideWithValue(FakeNetworkStatus())],
+      );
       expect(find.text(fr.trackingCompletedTitle), findsOneWidget);
 
       await elapse(tester, pollInterval);
