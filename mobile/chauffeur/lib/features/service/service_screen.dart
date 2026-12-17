@@ -80,6 +80,7 @@ class ServiceScreen extends ConsumerWidget {
       dark: dark,
       scrollHint: scrollHint,
       banner: stackBanners(
+        alertStrip,
         offlineBanner
             ? OfflineStrip(
                 message: l10n.serviceOfflineBanner,
@@ -88,7 +89,6 @@ class ServiceScreen extends ConsumerWidget {
                 seeSemanticLabel: l10n.queueSeeSemantics,
               )
             : null,
-        alertStrip,
       ),
     );
 

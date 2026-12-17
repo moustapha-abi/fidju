@@ -18,9 +18,13 @@ import '../alert_state.dart';
 /// « Compris » retire un résultat lu ; une alerte gardée se retire seule quand elle part. Le
 /// bandeau ne bloque aucun geste de la course.
 class AlertStatusStrip extends ConsumerWidget {
-  const AlertStatusStrip({super.key, required this.state});
+  const AlertStatusStrip({super.key, required this.state, this.canResend = false});
 
   final AlertState state;
+
+  /// Vrai quand l'écran qui porte le bandeau offre le bouton « Alerte » (course en cours) : le
+  /// texte d'un envoi non confirmé invite alors à le toucher. Faux sur « Disponible ».
+  final bool canResend;
 
   static const Color _background = Color(0xFF262626);
 
@@ -34,7 +38,7 @@ class AlertStatusStrip extends ConsumerWidget {
       AlertPhase.failed when failure.canRetry => (
         Icons.help_outline,
         l10n.alertUncertainTitle,
-        l10n.alertStripUnconfirmed,
+        canResend ? l10n.alertStripUnconfirmed : l10n.alertStripUnconfirmedNoButton,
       ),
       AlertPhase.failed => (
         Icons.error_outline,
@@ -134,18 +138,19 @@ class AlertStatusStrip extends ConsumerWidget {
 
 /// Bandeau de l'alerte à poser dans le `banner` d'un écran, `null` quand il n'y a rien à dire
 /// (aucune alerte, ou l'écran d'alerte est ouvert).
-Widget? alertStatusStrip(WidgetRef ref) {
+Widget? alertStatusStrip(WidgetRef ref, {bool canResend = false}) {
   final AlertState state = ref.watch(alertControllerProvider);
-  return state.showsNotice ? AlertStatusStrip(state: state) : null;
+  return state.showsNotice ? AlertStatusStrip(state: state, canResend: canResend) : null;
 }
 
-/// Empile deux bandeaux (réseau, alerte) ; `null` s'il n'y en a aucun.
-Widget? stackBanners(Widget? first, Widget? second) {
-  if (first == null) return second;
-  if (second == null) return first;
+/// Empile deux bandeaux, [top] au-dessus de [bottom] ; `null` s'il n'y en a aucun. L'alerte va
+/// au-dessus de « Hors réseau » : c'est la plus urgente.
+Widget? stackBanners(Widget? top, Widget? bottom) {
+  if (top == null) return bottom;
+  if (bottom == null) return top;
   return Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: <Widget>[first, const SizedBox(height: FidjuSpacing.sm), second],
+    children: <Widget>[top, const SizedBox(height: FidjuSpacing.sm), bottom],
   );
 }

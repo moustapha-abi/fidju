@@ -299,7 +299,10 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       resumedDropoffControllerProvider.notifier,
     );
 
-    final Widget? alertStrip = alertStatusStrip(ref);
+    final Widget? alertStrip = alertStatusStrip(
+      ref,
+      canResend: state.ride?.status == RideStatus.inProgress,
+    );
     Widget scaffold({
       required Widget body,
       List<Widget> actions = const <Widget>[],
@@ -307,10 +310,13 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       bool scrollHint = false,
       String? offlineMessage,
     }) => RideScaffold(
-      scrollHint: scrollHint,
+      // Le bandeau de l'alerte prend de la place : sans indice, la carte coupée à 130 % passe
+      // pour complète (charte).
+      scrollHint: scrollHint || alertStrip != null,
       // L'état de l'alerte (gardée, envoyée plus tard, refusée) se lit ici même écran d'alerte
       // fermé, sans bloquer aucun geste de la course (L1-SAF-01).
       banner: stackBanners(
+        alertStrip,
         state.offline && showOfflineStrip
             ? offlineMessage != null
                   // Bandeau court, sans lien : rien n'est à envoyer depuis cet écran.
@@ -322,7 +328,6 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                       seeSemanticLabel: l10n.queueSeeSemantics,
                     )
             : null,
-        alertStrip,
       ),
       body: body,
       actions: actions,

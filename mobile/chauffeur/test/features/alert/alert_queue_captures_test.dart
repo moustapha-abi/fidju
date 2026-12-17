@@ -1,9 +1,13 @@
 import 'package:chauffeur/features/alert/alert_gateway.dart';
 import 'package:chauffeur/features/alert/alert_models.dart';
 import 'package:chauffeur/features/alert/widgets/alert_button.dart';
+import 'package:chauffeur/features/ride/ride_controller.dart';
+import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
+import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../ride/ride_captures_test.dart' show capture, loadFonts;
@@ -44,11 +48,22 @@ void main() {
   FakeAlertGateway queuing() => FakeAlertGateway()..answer = (() => const AlertQueued('cle-1'));
 
   /// Alerte envoyée sans réseau, puis retour à la course.
-  Future<FakeAlertGateway> queuedThenBack(WidgetTester tester, {double textScale = 1.0}) async {
-    final FakeAlertGateway gateway = queuing();
-    await pumpAlert(
+  ///
+  /// La course ne sait pas le réseau par elle-même : « Hors réseau » n'y apparaît que quand sa
+  /// propre lecture échoue, comme sur le téléphone. [rideOffline] la fait échouer, d'où les deux
+  /// bandeaux empilés (alerte au-dessus de « Hors réseau »).
+  Future<FakeAlertGateway> queuedThenBack(
+    WidgetTester tester, {
+    double textScale = 1.0,
+    bool rideOffline = false,
+    FakeAlertGateway? using,
+  }) async {
+    final FakeAlertGateway gateway = using ?? queuing();
+    final FakeRideGateway rides = FakeRideGateway(ride: demoRide(status: RideStatus.inProgress, revision: 4));
+    final ProviderContainer container = await pumpAlert(
       tester,
       gateway,
+      rides: rides,
       network: FakeNetworkStatus()..online = false,
       boundaryKey: boundary,
       textScale: textScale,
@@ -57,6 +72,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(RideButton, fr.alertBackToRide));
     await tester.pumpAndSettle();
+    if (rideOffline) {
+      rides.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      await container.read(rideControllerProvider.notifier).reload();
+      await tester.pumpAndSettle();
+      expect(find.text(fr.rideOfflineBanner), findsOneWidget, reason: '« Hors réseau » doit se voir');
+    }
     return gateway;
   }
 
@@ -83,8 +104,8 @@ void main() {
   }, skip: !capture);
 
   testWidgets('capture en course, alerte en attente', (tester) async {
-    await queuedThenBack(tester);
-    await shoot(tester, '03-en-course-alerte-en-attente');
+    await queuedThenBack(tester, rideOffline: true);
+    await shoot(tester, '03-en-course-hors-reseau-alerte-en-attente');
   }, skip: !capture);
 
   testWidgets('capture en course, alerte partie plus tard', (tester) async {
@@ -115,7 +136,34 @@ void main() {
   }, skip: !capture);
 
   testWidgets('capture en course, alerte en attente, texte a 130 %', (tester) async {
-    await queuedThenBack(tester, textScale: 1.3);
-    await shoot(tester, '07-en-course-alerte-en-attente-texte-130');
+    await queuedThenBack(tester, textScale: 1.3, rideOffline: true);
+    await shoot(tester, '07-en-course-hors-reseau-alerte-en-attente-texte-130');
+  }, skip: !capture);
+
+  testWidgets('capture en course, envoi non confirme', (tester) async {
+    await pumpAlert(
+      tester,
+      FakeAlertGateway()..answer = (() => const AlertUnconfirmed()),
+      boundaryKey: boundary,
+    );
+    await tester.tap(danger(fr.alertSend));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(RideButton, fr.alertBackToRide));
+    await tester.pumpAndSettle();
+    await shoot(tester, '08-en-course-envoi-non-confirme');
+  }, skip: !capture);
+
+  testWidgets('capture alerte en attente avec reseau', (tester) async {
+    await pumpAlert(tester, queuing(), boundaryKey: boundary);
+    await tester.tap(danger(fr.alertSend));
+    await tester.pumpAndSettle();
+    await shoot(tester, '09-alerte-en-attente-avec-reseau');
+  }, skip: !capture);
+
+  testWidgets('capture en course, hors reseau, alerte en attente, texte a 130 % (bas de page)', (tester) async {
+    await queuedThenBack(tester, textScale: 1.3, rideOffline: true);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await shoot(tester, '10-en-course-hors-reseau-alerte-en-attente-texte-130-defile');
   }, skip: !capture);
 }

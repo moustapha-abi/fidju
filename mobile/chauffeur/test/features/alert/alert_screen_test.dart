@@ -3,16 +3,18 @@ import 'dart:async';
 import 'package:chauffeur/features/alert/alert_gateway.dart';
 import 'package:chauffeur/features/alert/alert_models.dart';
 import 'package:chauffeur/features/alert/alert_screen.dart';
+import 'package:chauffeur/features/alert/alert_state.dart';
 import 'package:chauffeur/features/alert/widgets/alert_button.dart';
 import 'package:chauffeur/features/alert/widgets/alert_status_strip.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
+import 'package:chauffeur/features/ride/widgets/ride_scaffold.dart';
 import 'package:chauffeur/features/service/widgets/service_button.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer, UncontrolledProviderScope;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'alert_fakes.dart';
@@ -664,5 +666,125 @@ void main() {
       expect(rect.height, greaterThanOrEqualTo(48));
       expect(rect.width, greaterThanOrEqualTo(48));
     });
+  });
+
+  group('relecture design : bandeau, ordre, textes', () {
+    Future<ProviderContainer> queuedBackOffline(WidgetTester tester, FakeRideGateway rides) async {
+      final FakeAlertGateway gateway = FakeAlertGateway()
+        ..answer = (() => const AlertQueued('cle-1'));
+      final ProviderContainer container = await pumpAlert(
+        tester,
+        gateway,
+        rides: rides,
+        network: FakeNetworkStatus()..online = false,
+      );
+      await tester.tap(danger(fr.alertSend));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(RideButton, fr.alertBackToRide));
+      await tester.pumpAndSettle();
+      rides.loadError = const NetworkUnavailable(NetworkFailure.timeout);
+      await container.read(rideControllerProvider.notifier).reload();
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    testWidgets('course hors réseau : le bandeau d\'alerte est AU-DESSUS de « Hors réseau »', (tester) async {
+      await queuedBackOffline(
+        tester,
+        FakeRideGateway(ride: demoRide(status: RideStatus.inProgress, revision: 4)),
+      );
+
+      expect(find.text(fr.rideOfflineBanner), findsOneWidget);
+      expect(find.byType(AlertStatusStrip), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byType(AlertStatusStrip)).dy,
+        lessThan(tester.getTopLeft(find.text(fr.rideOfflineBanner)).dy),
+      );
+    });
+
+    testWidgets('bandeau d\'alerte affiché : la course a l\'indice de défilement', (tester) async {
+      await pumpAlert(tester, FakeAlertGateway()..keep(demoRideId, 'cle-1'), open: false);
+
+      expect(find.byType(AlertStatusStrip), findsOneWidget);
+      expect(tester.widget<RideScaffold>(find.byType(RideScaffold)).scrollHint, isTrue);
+    });
+
+    testWidgets('sans bandeau d\'alerte : pas d\'indice imposé', (tester) async {
+      await pumpAlert(tester, FakeAlertGateway(), open: false);
+
+      expect(tester.widget<RideScaffold>(find.byType(RideScaffold)).scrollHint, isFalse);
+    });
+
+    testWidgets('sans réseau : la confirmation dit « recevra » sans « aussitôt »', (tester) async {
+      await pumpAlert(tester, FakeAlertGateway(), network: FakeNetworkStatus()..online = false);
+
+      expect(find.text(fr.alertConfirmTextOffline), findsOneWidget);
+      expect(find.text(fr.alertConfirmText), findsNothing);
+      expect(fr.alertConfirmTextOffline, isNot(contains('aussitôt')));
+      expect(fr.alertConfirmText, contains('aussitôt'));
+    });
+
+    testWidgets('en attente : « Gardez le téléphone allumé. » sur l\'écran hors réseau et sur le bandeau', (
+      tester,
+    ) async {
+      final FakeAlertGateway gateway = FakeAlertGateway()
+        ..answer = (() => const AlertQueued('cle-1'));
+      await pumpAlert(tester, gateway, network: FakeNetworkStatus()..online = false);
+      await tester.tap(danger(fr.alertSend));
+      await tester.pumpAndSettle();
+      expect(find.text(fr.alertQueuedTextOffline), findsOneWidget);
+      expect(fr.alertQueuedTextOffline, endsWith('Gardez le téléphone allumé.'));
+      expect(fr.alertQueuedTextOnline, isNot(contains('Gardez')));
+
+      await tester.tap(find.widgetWithText(RideButton, fr.alertBackToRide));
+      await tester.pumpAndSettle();
+      expect(fr.alertStripQueuedText, endsWith('Gardez le téléphone allumé.'));
+      expect(find.text(fr.alertStripQueuedText), findsOneWidget);
+    });
+
+    testWidgets('envoi non confirmé sur la course : le bandeau invite à toucher « Alerte »', (tester) async {
+      final FakeAlertGateway gateway = FakeAlertGateway()..answer = (() => const AlertUnconfirmed());
+      await pumpAlert(tester, gateway);
+      await tester.tap(danger(fr.alertSend));
+      await tester.pumpAndSettle();
+      await tester.tap(service(fr.alertBackToRide));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.alertStripUnconfirmed), findsOneWidget);
+      expect(fr.alertStripUnconfirmed, contains('\u00a0Alerte\u00a0'));
+      expect(danger(fr.alertButton), findsOneWidget, reason: 'le bouton cité est bien là');
+    });
+
+    for (final bool canResend in <bool>[true, false]) {
+      testWidgets('bandeau « non confirmé », bouton Alerte ${canResend ? 'offert' : 'absent (Disponible)'}', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: alertContainer(FakeAlertGateway()),
+            child: MaterialApp(
+              theme: FidjuTheme.light(tablet: true),
+              locale: const Locale('fr'),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              home: Scaffold(
+                body: AlertStatusStrip(
+                  canResend: canResend,
+                  state: const AlertState(
+                    rideId: demoRideId,
+                    phase: AlertPhase.failed,
+                    failure: AlertFailure.unexpected,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text(fr.alertStripUnconfirmed), canResend ? findsOneWidget : findsNothing);
+        expect(find.text(fr.alertStripUnconfirmedNoButton), canResend ? findsNothing : findsOneWidget);
+        expect(fr.alertStripUnconfirmedNoButton, isNot(contains('Touchez')));
+      });
+    }
   });
 }

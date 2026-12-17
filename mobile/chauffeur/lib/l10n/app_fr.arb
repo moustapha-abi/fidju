@@ -1640,6 +1640,10 @@
   "@alertConfirmText": {
     "description": "Phrase d’introduction des deux lignes de ce que l’opérateur reçoit."
   },
+  "alertConfirmTextOffline": "L’opérateur de FIDJU recevra :",
+  "@alertConfirmTextOffline": {
+    "description": "Phrase d’introduction de la confirmation de l’alerte sans réseau : sans « aussitôt », l’alerte est gardée sur le téléphone et part au retour du réseau."
+  },
   "alertReceivesRide": "La course en cours",
   "@alertReceivesRide": {
     "description": "Ligne de la confirmation : l’opérateur reçoit la course."
@@ -1680,7 +1684,7 @@
   "@alertQueuedTitle": {
     "description": "Titre de la carte de l’écran « Alerte en attente d’envoi » et du bandeau de la course (maquette d.al.hl)."
   },
-  "alertQueuedTextOffline": "L’opérateur n’a pas encore reçu l’alerte. Elle partira dès le retour du réseau.",
+  "alertQueuedTextOffline": "L’opérateur n’a pas encore reçu l’alerte. Elle partira dès le retour du réseau. Gardez le téléphone allumé.",
   "@alertQueuedTextOffline": {
     "description": "Texte de la carte « en attente d’envoi » sans réseau : maquette d.al.hlTexte sans « Appelez-le sans attendre » (aucun numéro n’est servi à l’app)."
   },
@@ -1688,13 +1692,17 @@
   "@alertQueuedTextOnline": {
     "description": "Texte de la carte « en attente d’envoi » quand le téléphone a du réseau (serveur occupé, alerte retenue derrière une autre action) : ne promet aucune durée."
   },
-  "alertStripQueuedText": "L’opérateur ne l’a pas encore reçue. Elle partira seule, sans rien refaire.",
+  "alertStripQueuedText": "L’opérateur ne l’a pas encore reçue. Elle partira seule, sans rien refaire. Gardez le téléphone allumé.",
   "@alertStripQueuedText": {
     "description": "Texte du bandeau de la course quand une alerte est gardée sur le téléphone."
   },
-  "alertStripUnconfirmed": "L’envoi n’est pas confirmé : nous ne savons pas si l’alerte est partie.",
+  "alertStripUnconfirmed": "L’envoi n’est pas confirmé : nous ne savons pas si l’alerte est partie. Touchez « Alerte » pour la renvoyer.",
   "@alertStripUnconfirmed": {
     "description": "Texte du bandeau de la course quand l’issue d’un envoi d’alerte est inconnue."
+  },
+  "alertStripUnconfirmedNoButton": "L’envoi n’est pas confirmé : nous ne savons pas si l’alerte est partie.",
+  "@alertStripUnconfirmedNoButton": {
+    "description": "Texte du bandeau d’un envoi d’alerte dont l’issue est inconnue, sur un écran qui n’offre pas le bouton « Alerte » (« Disponible »)."
   },
   "alertStripSeen": "Compris",
   "@alertStripSeen": {

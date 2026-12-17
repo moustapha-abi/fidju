@@ -45,9 +45,13 @@ class HailedView extends ConsumerWidget {
     final HailedController controller = ref.read(hailedControllerProvider.notifier);
     final AppLocalizations l10n = AppLocalizations.of(context);
 
-    final Widget? alertStrip = alertStatusStrip(ref);
+    final Widget? alertStrip = alertStatusStrip(
+      ref,
+      canResend: state.ride?.status == RideStatus.inProgress,
+    );
     Widget scaffold({required Widget body, List<Widget> actions = const <Widget>[]}) => RideScaffold(
       banner: stackBanners(
+        alertStrip,
         state.offline
             ? RideOfflineStrip(
                 message: l10n.rideOfflineBanner,
@@ -56,7 +60,6 @@ class HailedView extends ConsumerWidget {
                 seeSemanticLabel: l10n.queueSeeSemantics,
               )
             : null,
-        alertStrip,
       ),
       body: body,
       actions: actions,
