@@ -1,9 +1,11 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
 import '../../../support/capture_fonts.dart';
+import '../../alert/alert_fakes.dart' show FakeNetworkStatus;
 import '../destination/support.dart' show captureFrameKey;
 import '../order/support.dart' show pumpFrames;
 import '../price/support.dart' show problem;
@@ -196,7 +198,11 @@ void main() {
   testWidgets('capture : course payée', (WidgetTester tester) async {
     final TrackingBackend backend = TrackingBackend()
       ..rideScript.add(trackedRideJson(status: 'PAYEE'));
-    await pumpTracking(tester, backend: backend);
+    await pumpTracking(
+      tester,
+      backend: backend,
+      overrides: <Override>[networkStatusProvider.overrideWithValue(FakeNetworkStatus())],
+    );
     expect(find.text(fr.trackingPaidTitle), findsOneWidget);
     await _shoot(tester, '14-payee');
   });

@@ -1027,5 +1027,159 @@
   "cancelResentOther": "FIDJU a refusé ce nouvel envoi. Votre premier envoi a peut-être été enregistré : touchez « Retour au suivi ».",
   "@cancelResentOther": {
     "description": "Refus 400 ou autre reçu au renvoi."
+  },
+  "rateTitle": "Notez votre course",
+  "@rateTitle": {
+    "description": "Intitulé de la saisie de la note, sur « Course payée » (L1-SAF-02, proposition 62 du design). Nomme aussi les cinq étoiles pour le lecteur d’écran."
+  },
+  "rateUncertainTitle": "Note non confirmée",
+  "@rateUncertainTitle": {
+    "description": "Intitulé quand la note est partie sans réponse : étoiles et commentaire sont verrouillés, le renvoi garde la même clé d’idempotence. Titre aussi d’un refus reçu au renvoi."
+  },
+  "rateStars": "{count, plural, =1{1 étoile sur 5} other{{count} étoiles sur 5}}",
+  "@rateStars": {
+    "description": "Valeur d’une note, écrite sous les étoiles et lue par le lecteur d’écran pour chaque étoile.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "rateNoStar": "Aucune étoile choisie",
+  "@rateNoStar": {
+    "description": "Valeur écrite sous les étoiles tant qu’aucune n’est choisie."
+  },
+  "rateCommentLabel": "Un commentaire ? (facultatif)",
+  "@rateCommentLabel": {
+    "description": "Libellé du champ du commentaire."
+  },
+  "rateCommentCounter": "{count} / 1 000",
+  "@rateCommentCounter": {
+    "description": "Compteur de caractères du commentaire ; {count} est déjà groupé par trois chiffres.",
+    "placeholders": {
+      "count": {
+        "type": "String",
+        "example": "38"
+      }
+    }
+  },
+  "rateCommentNotice": "FIDJU peut lire votre commentaire. Le chauffeur ne le voit pas dans son application, mais il peut demander à le connaître. N’écrivez ni nom, ni numéro de téléphone, ni détail de santé.",
+  "@rateCommentNotice": {
+    "description": "Avertissement permanent entre le libellé et le champ (formule demandée par conformité, proposition 62, choix 3)."
+  },
+  "rateReady": "Votre note sera envoyée à FIDJU.",
+  "@rateReady": {
+    "description": "Ligne d’état quand la note peut partir. Masquée clavier ouvert."
+  },
+  "rateChoose": "Choisissez une note pour pouvoir envoyer. Vous pouvez aussi repartir sans noter.",
+  "@rateChoose": {
+    "description": "Ligne d’état sans étoile : dit pourquoi le bouton est inactif."
+  },
+  "rateSending": "Envoi de la note…",
+  "@rateSending": {
+    "description": "Ligne d’état pendant l’envoi."
+  },
+  "rateOfflineBanner": "Pas de réseau",
+  "@rateOfflineBanner": {
+    "description": "Bandeau noir de l’écran de note sans réseau."
+  },
+  "rateOfflineNotice": "Pas de réseau : la note ne peut pas partir. Elle n’est pas gardée : si vous quittez cet écran, elle est perdue.",
+  "@rateOfflineNotice": {
+    "description": "Ligne d’état sans réseau : la note n’est jamais mise en file (proposition 62, choix 2)."
+  },
+  "rateSend": "Envoyer et terminer",
+  "@rateSend": {
+    "description": "Bouton d’envoi de la note."
+  },
+  "rateRetry": "Réessayer l’envoi",
+  "@rateRetry": {
+    "description": "Bouton après une note non confirmée : renvoie la même note avec la même clé d’idempotence."
+  },
+  "rateSavedTitle": "Note enregistrée",
+  "@rateSavedTitle": {
+    "description": "Titre de la réponse `201`."
+  },
+  "rateSavedText": "FIDJU l’a reçue. Merci.",
+  "@rateSavedText": {
+    "description": "Texte de la note enregistrée : rien sur le chauffeur ni sur une suite."
+  },
+  "rateSavedYours": "Votre note : {value}",
+  "@rateSavedYours": {
+    "description": "Rappel de la note enregistrée ; {value} est la valeur écrite en toutes lettres (« 4 étoiles sur 5 »).",
+    "placeholders": {
+      "value": {
+        "type": "String",
+        "example": "4 étoiles sur 5"
+      }
+    }
+  },
+  "rateUncertainNetwork": "FIDJU n’a pas répondu : nous ne savons pas si la note est partie. Touchez « Réessayer l’envoi ».",
+  "@rateUncertainNetwork": {
+    "description": "Cause : aucune réponse du cœur (coupure, délai dépassé, réponse illisible)."
+  },
+  "rateUncertainOffline": "Pas de réseau : nous ne savons pas si la note est partie. Au retour du réseau, touchez « Réessayer l’envoi ».",
+  "@rateUncertainOffline": {
+    "description": "Note non confirmée et téléphone sans réseau."
+  },
+  "rateUncertainServerBusy": "FIDJU est occupé : nous ne savons pas si la note est partie. Touchez « Réessayer l’envoi ».",
+  "@rateUncertainServerBusy": {
+    "description": "Cause : panne passagère du cœur (5xx, trop de demandes)."
+  },
+  "rateUncertainInProgress": "FIDJU traite déjà votre note. Patientez un instant, puis touchez « Réessayer l’envoi ».",
+  "@rateUncertainInProgress": {
+    "description": "Cause : `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`."
+  },
+  "rateAlreadyTitle": "Course déjà notée",
+  "@rateAlreadyTitle": {
+    "description": "Titre du refus `409 RATING_ALREADY_SUBMITTED`."
+  },
+  "rateAlreadyText": "Vous avez déjà noté cette course. Une course ne se note qu’une fois : la première note est gardée.",
+  "@rateAlreadyText": {
+    "description": "Texte vrai que le refus arrive au premier envoi ou au renvoi."
+  },
+  "rateNotFinishedTitle": "Note impossible",
+  "@rateNotFinishedTitle": {
+    "description": "Titre du refus `409 RIDE_NOT_FINISHED`."
+  },
+  "rateNotFinishedText": "Cette course n’est pas encore terminée. Votre note n’a pas été enregistrée.",
+  "@rateNotFinishedText": {
+    "description": "Texte du refus `409 RIDE_NOT_FINISHED` (sans variante au renvoi : le premier envoi aurait reçu le même refus)."
+  },
+  "rateRefusedTitle": "Note refusée",
+  "@rateRefusedTitle": {
+    "description": "Titre des refus 401, 403, 404, 400 au premier envoi."
+  },
+  "rateRefusedSession": "Votre session a pris fin. Votre note n’a pas été enregistrée. Connectez-vous de nouveau.",
+  "@rateRefusedSession": {
+    "description": "Refus `401` au premier envoi."
+  },
+  "rateRefusedForbidden": "Votre compte ne peut pas noter cette course. Votre note n’a pas été enregistrée.",
+  "@rateRefusedForbidden": {
+    "description": "Refus `403` au premier envoi."
+  },
+  "rateRefusedNotFound": "Cette course est introuvable. Votre note n’a pas été enregistrée.",
+  "@rateRefusedNotFound": {
+    "description": "Refus `404` au premier envoi (aussi pour la course d’un autre compte)."
+  },
+  "rateRefusedOther": "FIDJU a refusé la note. Votre note n’a pas été enregistrée.",
+  "@rateRefusedOther": {
+    "description": "Refus `400` ou autre au premier envoi."
+  },
+  "rateResentSession": "Votre session a pris fin. Votre premier envoi a peut-être été enregistré. Connectez-vous de nouveau.",
+  "@rateResentSession": {
+    "description": "Refus `401` reçu au renvoi : jamais « n’a pas été enregistrée »."
+  },
+  "rateResentForbidden": "Votre compte ne peut pas noter cette course. Votre premier envoi a peut-être été enregistré.",
+  "@rateResentForbidden": {
+    "description": "Refus `403` reçu au renvoi."
+  },
+  "rateResentNotFound": "Cette course est introuvable. Votre premier envoi a peut-être été enregistré.",
+  "@rateResentNotFound": {
+    "description": "Refus `404` reçu au renvoi."
+  },
+  "rateResentOther": "FIDJU a refusé ce nouvel envoi. Votre premier envoi a peut-être été enregistré.",
+  "@rateResentOther": {
+    "description": "Refus `400` ou autre reçu au renvoi."
   }
 }
