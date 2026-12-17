@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/auth/session_opening.dart';
 
@@ -64,6 +65,17 @@ void main() {
         'renouvellement-3',
       ]);
       expect(rig.session, isA<SessionSignedIn>());
+    });
+
+    test('inactive puis resumed (volet de notifications, demande d\'autorisation) : aucun appel', () async {
+      final SessionRig rig = await open();
+      expect(rig.refresher.calls, 1);
+
+      await sendLifecycle(binding, AppLifecycleState.inactive);
+      await sendLifecycle(binding, AppLifecycleState.resumed);
+      await pumpEventQueue();
+
+      expect(rig.refresher.calls, 1);
     });
 
     test('la session republiée par le renouvellement n\'en lance pas un autre', () async {

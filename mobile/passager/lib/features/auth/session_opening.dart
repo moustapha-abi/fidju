@@ -50,8 +50,20 @@ class _SessionOpening {
   bool _running = false;
   bool _disposed = false;
 
+  /// L'app a été masquée (`hidden`, `paused`) depuis le dernier retour au premier plan.
+  bool _hidden = false;
+
   void start() {
-    _lifecycle = AppLifecycleListener(onResume: _renew);
+    // Un vrai passage en arrière-plan : `hidden` ou `paused`. `inactive` puis `resumed` (volet
+    // de notifications, demande d'autorisation du système) n'est pas une ouverture de l'app.
+    _lifecycle = AppLifecycleListener(
+      onHide: () => _hidden = true,
+      onResume: () {
+        if (!_hidden) return;
+        _hidden = false;
+        _renew();
+      },
+    );
     _ref.listen<AsyncValue<SessionState>>(sessionControllerProvider, (
       AsyncValue<SessionState>? previous,
       AsyncValue<SessionState> next,
@@ -86,7 +98,7 @@ class _SessionOpening {
     bool failed = false;
     try {
       final SessionController session = _ref.read(sessionControllerProvider.notifier);
-      await session.future;
+      await _ref.read(sessionControllerProvider.future);
       // Relevées juste avant l'appel : la version courante évite le raccourci « déjà renouvelé ».
       await session.renewAfterUnauthorized(epoch: session.sessionEpoch, version: session.tokenVersion);
     } on Object {
