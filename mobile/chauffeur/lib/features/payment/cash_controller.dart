@@ -155,7 +155,9 @@ class CashController extends Notifier<CashState> {
   /// reçue de l'écran précédent a pu être payée depuis (encaissement déjà fait, retour
   /// Android, autre appareil). Sans réseau, la course la plus récente connue du téléphone
   /// tranche (payée : aucun geste ; `TERMINEE` sans paiement en file : geste, qui part dans
-  /// la file locale). Un refus ou une erreur du cœur laisse « Actualiser » seul.
+  /// la file locale). Un refus ou une erreur du cœur laisse « Actualiser » seul ; une panne du
+  /// point de jeton de Keycloak (`TokenRefreshUnavailable`) n'est pas un refus : elle se traite
+  /// comme l'absence de réseau.
   Future<void> _readFresh(DriverRide ride, int generation) async {
     CashFailure failure;
     String? traceId;
@@ -165,10 +167,13 @@ class CashController extends Notifier<CashState> {
       _settle(_paidElsewhere ?? fresh);
       if (state.phase == CashPhase.paid) _notifyPaid(ride.id);
       return;
-    } on NetworkUnavailable {
+    } on Object catch (error) when (error is NetworkUnavailable || error is TokenRefreshUnavailable) {
       if (!_current(generation)) return;
-      // Pas de réseau : la file locale doit rester utilisable. La protection contre un
-      // second paiement se rabat sur la course la plus récente connue du téléphone.
+      // Pas de réseau, ou point de jeton de Keycloak en panne (5xx, délai, assertion
+      // impossible à signer : ADR 0040, point 7, jamais un refus) : la file locale doit
+      // rester utilisable. La protection contre un second paiement se rabat sur la course
+      // la plus récente connue du téléphone. Un vrai refus (401 définitif, téléphone
+      // révoqué, compte désactivé) arrive en `ApiProblem` et ne passe pas ici.
       final DriverRide local = _latestLocal(ride);
       _settle(_paidElsewhere ?? local);
       if (state.phase == CashPhase.paid) {

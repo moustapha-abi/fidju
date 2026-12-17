@@ -11,6 +11,10 @@ import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/auth/tablet_token_client.dart';
 import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/offer/offer_gateway.dart';
+import 'package:chauffeur/features/payment/cash_controller.dart';
+import 'package:chauffeur/features/payment/cash_state.dart';
+import 'package:chauffeur/features/payment/wave_qr_controller.dart';
+import 'package:chauffeur/features/payment/wave_qr_state.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
@@ -34,6 +38,7 @@ import 'package:path/path.dart' as p;
 
 import '../data/local/database_key_test.dart' show FakeSecureStore;
 import '../features/auth/auth_fakes.dart';
+import '../features/payment/api_cash_gateway_test.dart' show paymentJson;
 import '../features/ride/api_ride_gateway_test.dart' show rideJson;
 import '../features/ride/ride_fakes.dart' show demoRideId;
 import '../features/service/api_close_gateway_test.dart' show summaryJson;
@@ -574,6 +579,113 @@ void main() {
 
       expect(sessionOf(c), isA<SessionSignedIn>());
       expect(renewals(), 0);
+    });
+  });
+
+  group('encaissement pendant une panne de Keycloak, réseau actif (#699)', () {
+    /// Le cœur ne sert que sous le jeton renouvelé : `401` sinon, ce qui oblige à passer par Keycloak.
+    void coreServesOnlyRenewed({required String method}) {
+      coreAnswer = (http.Request request) {
+        if (request.headers['Authorization'] != 'Bearer $renewedToken') return _problem(401, 'UNAUTHENTICATED');
+        return request.method == 'GET'
+            ? _json(200, rideJson(status: 'TERMINEE'))
+            : http.Response(
+                jsonEncode(paymentJson(method: method)),
+                201,
+                headers: <String, String>{'content-type': 'application/json'},
+              );
+      };
+    }
+
+    DriverRide terminee() => DriverRide.tryParse(rideJson(status: 'TERMINEE'))!;
+
+    List<http.Request> posts() => core.where((http.Request r) => r.method == 'POST').toList();
+
+    Set<String?> postKeys() => posts().map((http.Request r) => r.headers['Idempotency-Key']).toSet();
+
+    test('espèces : geste offert à l\'ouverture, action gardée, renvoyée sous la même clé au retour de Keycloak', () async {
+      final ProviderContainer c = await signedIn();
+      coreServesOnlyRenewed(method: 'CASH');
+      keycloakAnswer = (http.Request request) => _json(503, <String, Object?>{'error': 'unavailable'});
+
+      await c.read(cashControllerProvider.notifier).open(terminee());
+      await _settle();
+
+      expect(c.read(cashControllerProvider).phase, CashPhase.ready);
+      expect(c.read(cashControllerProvider).shownAmountXof, 500);
+      expect(sessionOf(c), isA<SessionSignedIn>());
+
+      await c.read(cashControllerProvider.notifier).confirm();
+      await _settle();
+
+      expect(c.read(cashControllerProvider).phase, CashPhase.queued);
+      final List<OutboxEntry> kept = await c.read(outboxStoreProvider).all();
+      expect(kept, hasLength(1));
+      expect(kept.single.isolated, isFalse);
+      expect(sessionOf(c), isA<SessionSignedIn>());
+
+      keycloakAnswer = (http.Request request) => _tokens(renewedToken);
+      await c.read(outboxRepositoryProvider).process(force: true);
+      await _settle();
+
+      expect(postKeys(), <String?>{kept.single.idempotencyKey}, reason: 'une seule clé, à chaque renvoi');
+      expect(await c.read(outboxStoreProvider).all(), isEmpty);
+      expect(c.read(cashControllerProvider).phase, CashPhase.paid);
+    });
+
+    test('Wave : geste offert à l\'ouverture, déclaration gardée, renvoyée sous la même clé au retour de Keycloak', () async {
+      final ProviderContainer c = await signedIn();
+      coreServesOnlyRenewed(method: 'WAVE');
+      keycloakAnswer = (http.Request request) => _json(503, <String, Object?>{'error': 'unavailable'});
+
+      await c.read(waveQrControllerProvider.notifier).open(terminee());
+      await _settle();
+
+      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.ready);
+      expect(c.read(waveQrControllerProvider).shownAmountXof, 500);
+      expect(sessionOf(c), isA<SessionSignedIn>());
+
+      await c.read(waveQrControllerProvider.notifier).declare();
+      await _settle();
+
+      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.queued);
+      final List<OutboxEntry> kept = await c.read(outboxStoreProvider).all();
+      expect(kept, hasLength(1));
+
+      keycloakAnswer = (http.Request request) => _tokens(renewedToken);
+      await c.read(outboxRepositoryProvider).process(force: true);
+      await _settle();
+
+      expect(postKeys(), <String?>{kept.single.idempotencyKey});
+      expect(await c.read(outboxStoreProvider).all(), isEmpty);
+      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.paid);
+    });
+
+    test('Keycloak refuse le jeton de renouvellement (invalid_grant) : session terminée, aucun geste', () async {
+      final ProviderContainer c = await signedIn();
+      coreServesOnlyRenewed(method: 'CASH');
+      keycloakAnswer = (http.Request request) => _json(400, <String, Object?>{'error': 'invalid_grant'});
+
+      await c.read(cashControllerProvider.notifier).open(terminee());
+      await c.read(waveQrControllerProvider.notifier).open(terminee());
+      await _settle();
+
+      expect(c.read(cashControllerProvider).phase, CashPhase.notCollectable);
+      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.notDeclarable);
+      expect(sessionOf(c), const SessionExpired(SessionEndReason.refreshRejected));
+    });
+
+    test('403 TABLET_REVOKED du cœur : session terminée, aucun geste', () async {
+      final ProviderContainer c = await signedIn();
+      coreAnswer = (http.Request request) => _problem(403, 'TABLET_REVOKED');
+
+      await c.read(cashControllerProvider.notifier).open(terminee());
+      await c.read(waveQrControllerProvider.notifier).open(terminee());
+      await _settle();
+
+      expect(c.read(cashControllerProvider).phase, CashPhase.notCollectable);
+      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.notDeclarable);
+      expect(sessionOf(c), const SessionExpired(SessionEndReason.tabletRevoked));
     });
   });
 }
