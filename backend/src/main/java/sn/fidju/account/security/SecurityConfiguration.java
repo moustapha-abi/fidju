@@ -48,6 +48,7 @@ import org.springframework.security.oauth2.server.resource.web.authentication.Be
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import sn.fidju.account.OtpService;
+import sn.fidju.account.PassengerLoginAvailability;
 import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
 import sn.fidju.fleet.TabletDirectory;
@@ -72,7 +73,11 @@ import sn.fidju.fleet.TabletDirectory;
  *       de {@link AnonymousAccessFilter} ; une autre route reste refusée sans jeton (ADR 0063, décision 8) ;
  *   <li>{@code POST /api/v1/auth/otp/requests} ({@code requestOtp}, route publique) : ouverte sans jeton, à ce seul
  *       chemin exact, sous la limite par adresse IP de {@link OtpRequestAccessFilter} ; fermée ({@code 401}) tant que
- *       cette limite et la limite globale de SMS ne sont pas configurées ; {@code verifyOtp} n'est pas ouverte ;
+ *       cette limite et la limite globale de SMS ne sont pas configurées ;
+ *   <li>{@code POST /api/v1/auth/otp/verifications} ({@code verifyOtp}, route publique) : ouverte sans jeton, à ce seul
+ *       chemin exact, sous sa propre limite par adresse IP ({@link PassengerLoginAccessFilter}, indépendante de celle de
+ *       {@code requestOtp}) ; fermée ({@code 401}, code non consommé) tant que cette limite n'est pas configurée ou
+ *       qu'aucune clé de signature du ticket n'est réglée (aucun émetteur de jetons du passager) ;
  *   <li>{@code /api/v1/zones/**} : en plus, en {@code GET}, l'un des rôles de lecture des zones (tous sauf
  *       {@code TABLET}) ; avec toute autre méthode, {@code FLEET_MANAGER} ou {@code ADMIN} ; vérifiés par le filtre de la
  *       même façon ;
@@ -177,7 +182,8 @@ import sn.fidju.fleet.TabletDirectory;
 @EnableConfigurationProperties({
     FidjuSecurityProperties.class,
     AnonymousAccessProperties.class,
-    OtpRequestAccessProperties.class
+    OtpRequestAccessProperties.class,
+    PassengerLoginAccessProperties.class
 })
 class SecurityConfiguration {
 
@@ -507,7 +513,8 @@ class SecurityConfiguration {
             TabletEntryControls tabletEntryControls,
             UserDirectory userDirectory,
             AnonymousAccess anonymousAccess,
-            OtpRequestAccess otpRequestAccess)
+            OtpRequestAccess otpRequestAccess,
+            PassengerLoginAccess passengerLoginAccess)
             throws Exception {
         // Refus par défaut de TABLET : la règle générale de /api/** ne l'admet pas (voir la classe).
         String[] contractRolesExceptTablet = Arrays.stream(Role.values())
@@ -532,8 +539,14 @@ class SecurityConfiguration {
                         .requestMatchers(USER_ADMIN_PATHS).hasRole(Role.ADMIN.name())
                         // requestOtp (x-roles [], security [] : route publique, tag account) : chemin exact et méthode du
                         // contrat seulement, sous la limite par adresse de OtpRequestAccessFilter (fermée sans valeur
-                        // configurée) ; verifyOtp n'est pas ouverte ici.
-                        .requestMatchers(HttpMethod.POST, OtpRequestAccessFilter.PATH).access(anonymousOnly())
+                        // configurée).
+                        .requestMatchers(HttpMethod.POST, OtpRequestAccessFilter.PATH)
+                        .access(anonymousAdmittedBy(OtpRequestAccessFilter.ADMITTED))
+                        // verifyOtp (x-roles [], security [] : route publique, tag account) : chemin exact et méthode du
+                        // contrat seulement, sous sa propre limite par adresse de PassengerLoginAccessFilter (fermée sans
+                        // valeur configurée, et sans clé de signature du ticket).
+                        .requestMatchers(HttpMethod.POST, PassengerLoginAccessFilter.PATH)
+                        .access(anonymousAdmittedBy(PassengerLoginAccessFilter.ADMITTED))
                         // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps (même principe que C57).
                         // createPriceEstimate (ADR 0061, décision 3) : aussi sans jeton, au chemin exact seulement,
@@ -673,6 +686,10 @@ class SecurityConfiguration {
                 // requestOtp : limite par adresse IP, route fermée tant que ses limites ne sont pas configurées.
                 .addFilterAfter(
                         new OtpRequestAccessFilter(otpRequestAccess, problemResponses), AnonymousAccessFilter.class)
+                // verifyOtp : limite par adresse IP propre, route fermée sans valeur ni émetteur de jetons.
+                .addFilterAfter(
+                        new PassengerLoginAccessFilter(passengerLoginAccess, problemResponses),
+                        OtpRequestAccessFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -709,6 +726,16 @@ class SecurityConfiguration {
     }
 
     /**
+     * Limite par adresse IP de {@code verifyOtp}, distincte de celle de {@code requestOtp}. Route fermée si cette limite
+     * n'est pas configurée ou si aucune clé de signature du ticket n'est réglée.
+     */
+    @Bean
+    PassengerLoginAccess passengerLoginAccess(
+            PassengerLoginAccessProperties properties, Clock clock, PassengerLoginAvailability availability) {
+        return new PassengerLoginAccess(properties, clock, availability::isTokenIssuerConfigured);
+    }
+
+    /**
      * Règle d'une opération ouverte sans compte : un appel sans authentification n'est admis que si
      * {@link AnonymousAccessFilter} l'a admis (limite de débit comprise) ; un appel authentifié doit porter l'un des
      * {@code roles} ({@code 403} sinon). Un appel sans authentification refusé reçoit {@code 401}.
@@ -727,14 +754,19 @@ class SecurityConfiguration {
     }
 
     /**
-     * Règle de {@code requestOtp} ({@code x-roles} vide) : sans authentification, l'appel passe (la limite et la
-     * fermeture sont celles de {@link OtpRequestAccessFilter}) ; un appel authentifié, quel que soit son rôle, est refusé
-     * ({@code 403}), en complément du refus du filtre.
+     * Règle de {@code requestOtp} et de {@code verifyOtp} ({@code x-roles} vide) : un appel sans authentification n'est
+     * admis que si le filtre de la route l'a admis, c'est-à-dire a posé son attribut {@code admittedAttribute} (route
+     * ouverte, limite par adresse respectée) ; sinon {@code 401}. Le filtre compare le chemin brut, cette règle s'applique
+     * au chemin décodé : sans cet attribut, un chemin écrit autrement ({@code /verificat%69ons}) passerait la règle sans
+     * jamais traverser la limite ni la fermeture. L'attribut est propre à chaque route : celui de l'une n'ouvre pas
+     * l'autre. Un appel authentifié, quel que soit son rôle, est refusé ({@code 403}), en complément du refus du filtre.
      */
-    static AuthorizationManager<RequestAuthorizationContext> anonymousOnly() {
+    static AuthorizationManager<RequestAuthorizationContext> anonymousAdmittedBy(String admittedAttribute) {
         return (authentication, context) -> {
             Authentication current = authentication.get();
-            return new AuthorizationDecision(current == null || current instanceof AnonymousAuthenticationToken);
+            boolean withoutAccount = current == null || current instanceof AnonymousAuthenticationToken;
+            return new AuthorizationDecision(withoutAccount
+                    && Boolean.TRUE.equals(context.getRequest().getAttribute(admittedAttribute)));
         };
     }
 

@@ -283,6 +283,14 @@ fidju:
     request-otp:
       per-ip-limit: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT:}
       per-ip-window: ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW:}
+    # verifyOtp (route publique) : limite par adresse IP seulement, refus compris, avec son propre compteur (aucun lien
+    # avec celui de requestOtp). AUCUNE VALEUR DÉCIDÉE : question ouverte au product owner (issue #671 ; l'ADR 0078 ne fixe
+    # que requestOtp). Aucune valeur dans ce dépôt, profil dev compris. Sans les deux
+    # valeurs, ou sans clé de signature du ticket (fidju.account.passenger-ticket.private-key), la route reste FERMÉE :
+    # 401 UNAUTHENTICATED, code SMS non consommé, rien compté. À saisir dans la configuration de l'environnement.
+    verify-otp:
+      per-ip-limit: ${FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT:}
+      per-ip-window: ${FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW:}
   tracking:
     # La taille maximale d'un lot et le délai de la tablette silencieuse ne sont plus configurés ici : ils viennent des
     # paramètres de suivi saisis par un administrateur (updateTrackingSettings, table tracking_settings), sans valeur de repli.

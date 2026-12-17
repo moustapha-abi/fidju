@@ -10,7 +10,8 @@ import java.util.UUID;
  * <p><b>Implémentation</b> : {@link KeycloakPassengerTokenIssuer}, créée par {@link PassengerTicketConfiguration} <b>seulement
  * si la clé de signature du ticket est réglée</b> ({@code fidju.account.passenger-ticket.private-key}, ADR 0086 : « clé
  * absente : route fermée »). Sans clé, aucun bean de ce type n'existe : le cœur démarre, {@link PassengerLoginService} refuse
- * de démarrer une connexion avant de toucher au code, et la route {@code verifyOtp} n'est pas exposée. Le cœur ne fournit
+ * de démarrer une connexion avant de toucher au code, et la route {@code verifyOtp} reste fermée ({@code 401
+ * UNAUTHENTICATED}, {@link PassengerLoginAvailability}). Le cœur ne fournit
  * pas de faux émetteur qui rendrait des jetons factices ; la connexion en développement et en recette avec le faux
  * fournisseur SMS reste à décider (ADR 0077, « Ce qui reste ouvert »).
  *
