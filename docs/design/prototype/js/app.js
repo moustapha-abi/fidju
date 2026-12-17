@@ -188,10 +188,12 @@
       var r = ui.course(d, d.courseId);
       if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
       r.du = du; r.recu = du; r.mode = 'waveqr'; r.partWave = null; r.statut = 'PAYEE'; r.motif = null;
-      if (!S.online) d.file = (d.file || 0) + 1;
+      if (!S.online || d.panneCnx) d.file = (d.file || 0) + 1;
     },
     /* Déclaration de la part Wave d'un paiement en deux parts : le solde reste à encaisser en espèces */
-    declarerPart: function (v, d) { d.partDeclaree = true; if (!S.online) d.file = (d.file || 0) + 1; },
+    declarerPart: function (v, d) { d.partDeclaree = true; if (!S.online || d.panneCnx) d.file = (d.file || 0) + 1; },
+    /* « Réessayer l'envoi » avec du réseau et le service de connexion en panne : les actions n'ont pas pu partir (README 63) */
+    fileEssai: function (v, d) { d.fileEssai = true; return false; },
     encaisser: function (v, d) {
       var du = duCourse(d), pw = d.partWave || 0, m = du - pw - (d.ecart ? ui.ecartExemple(du - pw) : 0);
       d.montantPaye = m; d.modeFinal = pw ? 'mixte' : 'especes';
@@ -199,7 +201,7 @@
       var r = ui.course(d, d.courseId);
       if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
       r.du = du; r.recu = m; r.mode = pw ? 'mixte' : 'especes'; r.partWave = pw || null; r.statut = 'PAYEE'; r.motif = d.ecart ? d.motif : null;
-      if (!S.online) d.file = (d.file || 0) + 1;
+      if (!S.online || d.panneCnx) d.file = (d.file || 0) + 1;
       d.ecart = false; d.motif = null;
     },
     ecart: function (v, d) { d.ecart = true; d.motif = null; return false; },
@@ -274,6 +276,14 @@
       if ((d.paIncertain || d.paDoute) && !S.online) return;
       d.paMotif = ''; d.paIncertain = null; d.paDoute = null; d.paRenvoi = false;
     },
+    /* Note de la course (L1-SAF-02, issue #704, proposition 62) : sans réseau ou sans étoile, rien ne part (« Envoyer et terminer » inactif) ; l'envoi passe par
+       « Envoi de la note… », dont la réponse (enregistrée, refus, non confirmée) est jouée par le parcours. « Réessayer l'envoi » reprend la même clé d'idempotence. */
+    noterEnvoyer: function (v, d) {
+      if (!S.online || (!d.note && !d.noIncertain)) return false;
+      var renvoi = !!d.noIncertain;
+      d.noIncertain = null;
+      return renvoi ? 'payee-renvoi' : 'payee-envoi';
+    },
     annRetour: function (v, d) { d.annSimule409 = false; d.annSimuleIncertain = null; d.annIncertain = null; d.annMotif = ''; },
     /* Mise en service du téléphone de test (recette, ADR 0087, proposition 61). « Coller » : le prototype ne lit pas le presse-papiers, il colle
        un identifiant fictif. « Valider » : l'identifiant doit avoir la forme fidju-tablette-<UUID en minuscules> ; sinon rien n'est enregistré. */
@@ -311,6 +321,15 @@
     if (btn) { btn.disabled = !S.online; btn.setAttribute('aria-disabled', String(!S.online)); }
     var rs = document.getElementById('ann-raison'), pg = document.querySelector('.p-annuler');
     if (rs && S.online) rs.innerHTML = ic('valide', 22) + '<span>' + t(pg && pg.getAttribute('data-attribuee') === 'true' ? 'p.ann.preteCourse' : 'p.ann.preteDemande') + '</span>';
+  });
+
+  /* Saisie du commentaire de la note : le compteur se met à jour sans refaire le rendu (le champ garde le focus) ; le commentaire reste facultatif */
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-note-comm')) return;
+    S.d.noComm = el.value;
+    var cpt = document.getElementById('note-compte');
+    if (cpt) cpt.textContent = t('p.note.compte', { n: el.value.length });
   });
 
   /* Saisie de l'identifiant de la mise en service : le bouton, la raison et le refus se mettent à jour sans refaire le rendu (le champ garde le focus) */
@@ -361,6 +380,7 @@
       var ev = evtDe(trouve(S.pid).etapes[S.step]);
       if (!ev) return;
       assigne(S.d, ev.set);
+      if (ev.net === true) S.online = true; else if (ev.net === false) S.online = false;
       return va(ev.go);
     }
     if (el.hasAttribute('data-toast')) { toast(el.getAttribute('data-toast')); return; }
@@ -466,6 +486,7 @@
       '<span class="tag-ref">' + (e.ref ? 'Écran de référence ' + e.ref + ' · ' + window.PARCOURS_REF[e.ref] : 'Écran complémentaire') + '</span></div>' +
       '<p>' + e.note + '</p>' +
       (!S.online && e.hl ? '<p class="pn-hl">' + ic('horsreseau', 18) + '<span>' + e.hl + '</span></p>' : '') +
+      (S.d.panneCnx && e.panne ? '<p class="pn-hl">' + ic('info', 18) + '<span>' + e.panne + '</span></p>' : '') +
       (fin ? '' : (evt ? '<button type="button" class="btn btn-n pn-evt" data-evt>' + ic('actualiser', 20) + '<span>' + evt.label + '</span></button>' : '') +
         (estDernier ? '<button type="button" class="btn btn-p pn-evt" data-go="fin">' + ic('valide', 20) + 'Terminer le parcours</button>' : '') +
         (!evt && !estDernier ? '<p class="pn-aide">' + ic('info', 16) + 'Continuez en touchant l\'écran.</p>' : '')) +

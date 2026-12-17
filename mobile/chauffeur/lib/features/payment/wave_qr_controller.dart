@@ -142,10 +142,14 @@ class WaveQrController extends Notifier<WaveQrState> {
   /// déjà faite, retour Android, autre appareil). Sans réseau, la course la plus récente
   /// connue du téléphone tranche (payée : aucun geste ; `TERMINEE` sans paiement en file :
   /// geste, qui part dans la file locale). Un refus ou une erreur du cœur laisse
-  /// « Actualiser » seul.
+  /// « Actualiser » seul ; une panne du point de jeton de Keycloak (`TokenRefreshUnavailable` :
+  /// 5xx, 408, 429, réponse illisible, assertion impossible à signer, `invalid_client` ou `unauthorized_client`,
+  /// ADR 0040, point 7) n'est pas un refus : elle se traite comme l'absence de réseau (un délai
+  /// dépassé ou une coupure donne déjà `NetworkUnavailable`).
   Future<void> _readFresh(DriverRide ride, int generation, {required bool offline}) async {
-    WaveQrFailure failure;
+    WaveQrFailure failure = WaveQrFailure.unexpected;
     String? traceId;
+    bool unreachable = false;
     try {
       final DriverRide fresh = await _rides.loadRide(ride.id);
       if (!_current(generation)) return;
@@ -154,19 +158,27 @@ class WaveQrController extends Notifier<WaveQrState> {
       if (offline && state.phase == WaveQrPhase.ready) state = state.copyWith(offline: true);
       return;
     } on NetworkUnavailable {
-      if (!_current(generation)) return;
-      // Pas de réseau : la file locale doit rester utilisable. La protection contre un
-      // second paiement se rabat sur la course la plus récente connue du téléphone.
-      _settle(_paidElsewhere ?? _latestLocal(ride));
-      if (state.phase == WaveQrPhase.paid) _notifyPaid(ride.id);
-      if (offline && state.phase == WaveQrPhase.ready) state = state.copyWith(offline: true);
-      return;
+      unreachable = true;
+    } on TokenRefreshUnavailable {
+      unreachable = true;
     } on ApiProblem catch (problem) {
       // Refus ou erreur du cœur (401, 403, 404, 5xx...) : rien n'est affirmé, pas de geste.
       failure = waveQrFailureFromProblem(problem);
       traceId = problem.traceId;
     } on Object {
       failure = WaveQrFailure.unexpected;
+    }
+    if (unreachable) {
+      if (!_current(generation)) return;
+      // Pas de réseau (coupure, délai dépassé), ou point de jeton de Keycloak en panne
+      // (`TokenRefreshUnavailable` : 5xx, 408, 429, réponse illisible, assertion impossible à signer, `invalid_client` ou `unauthorized_client`,
+      // ADR 0040, point 7, jamais un refus) : la file locale doit
+      // rester utilisable. La protection contre un second paiement se rabat sur la course
+      // la plus récente connue du téléphone. Un vrai refus arrive en `ApiProblem`.
+      _settle(_paidElsewhere ?? _latestLocal(ride));
+      if (state.phase == WaveQrPhase.paid) _notifyPaid(ride.id);
+      if (offline && state.phase == WaveQrPhase.ready) state = state.copyWith(offline: true);
+      return;
     }
     if (!_current(generation)) return;
     final DriverRide? paid = _paidElsewhere;

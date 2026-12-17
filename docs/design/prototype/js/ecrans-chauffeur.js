@@ -86,6 +86,8 @@
     /* Sans chauffeur connecté (session expirée, téléphone désactivé) : le tricycle, pas le nom */
     var qui = sansNom ? '<b>' + c.t('d.cnx.tricycle', { n: d.tri || '02' }) + '</b><span>DEMO-ZG-' + (d.tri || '02') + '</span>'
       : '<b>Modou DÉMO</b><span>' + c.t('d.cnx.tricycle', { n: '02' }) + '</span>';
+    /* Service pas encore lu (démarrage sans réseau) : le véhicule est inconnu, le côté droit de l'en-tête reste vide (comme l'app) */
+    if (d.vehiculeInconnu) qui = '';
     return '<div class="chf-nat">' +
       '<div class="chf-haut"><span class="chf-logo"><img src="' + LOGO + '" alt="FIDJU" height="32"></span>' +
       '<div class="chf-qui">' + qui + '</div></div>' +
@@ -97,6 +99,14 @@
   function ecranChf(c, d, corps, actions, sansNom) {
     return ui.barreChf(c) + '<div class="chf-cnx chf-serv">' + enteteChf(c, d, sansNom) +
       '<div class="chf-bas"><div class="chf-corps">' + corps + '</div><div class="chf-actions">' + actions + '</div></div></div>';
+  }
+
+  /* Gabarit « formulaire » dont le corps défile avec l'indice de défilement, comme ServiceScaffold de l'app (texte agrandi : le corps
+     défile, les actions restent visibles et prennent 55 % du panneau au plus). Même mécanique que l'écran de mise en service. */
+  function ecranChfDefile(c, d, corps, actions, sansNom) {
+    return ui.barreChf(c) + '<div class="chf-cnx chf-serv chf-def">' + enteteChf(c, d, sansNom) +
+      '<div class="chf-bas"><div class="chf-corps"><div class="chf-defwrap"><div class="chf-defile" data-defile>' + corps + '</div>' +
+      '<div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div></div><div class="chf-actions">' + actions + '</div></div></div>';
   }
 
   /* Planning du chauffeur — L1-DRV-04 */
@@ -578,7 +588,8 @@
     var r = ui.course(d, d.courseId);
     var du = r ? r.du : duChf(d);
     var corps;
-    var file = !c.online;
+    /* En file : sans réseau, ou service de connexion en panne alors que le réseau marche (README 63) : même carte, même texte */
+    var file = !c.online || !!d.panneCnx;
     var tete = ligneStatut(c, file ? 'd.st.payeeFile' : 'd.st.payee', 'vert');
     /* En file (sans réseau), choix C du 9 décembre 2026 (issue #562) : la pastille garde « Payée · en file », mais l'écran
        ne dit pas « Course payée » : il dit que l'encaissement ou la déclaration est en file, pas encore reçu par FIDJU.
@@ -776,7 +787,9 @@
   /* Actions en attente d'envoi : la file locale (ADR 0014, point 4), vue depuis le bandeau « Hors réseau ». Sans réseau, les actions
      sont gardées et partent au retour du réseau ; réseau revenu, l'écran dit que tout est parti. Aucune action ne se supprime ici. */
   E.c_file = function (c, d) {
-    var en = c.online;
+    /* Réseau présent mais service de connexion en panne (README 63) : les actions restent gardées, rien n'est dit sur le réseau */
+    var panne = c.online && !!d.panneCnx;
+    var en = c.online && !panne;
     var lignes = [['drapeau', 'd.file.a1', 'C-DEMO-1015 · 10:09'], ['especes', 'd.file.a2', ui.fcfa(500) + ' · 10:12']];
     var dd = {}; for (var k in d) dd[k] = d[k]; dd.file = lignes.length;
     var corps = '<h1 class="chf-h1">' + c.t(en ? 'd.file.titreOk' : 'd.file.titre') + '</h1>' +
@@ -788,11 +801,41 @@
       (en ? '' : '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.ferme.hlConsigne') + '</span></p>');
     /* Retour : l'étape d'origine fixée par le parcours (fileRetour, la course en cours), à défaut le service disponible */
     var retour = d.fileRetour || 'dispo', libRetour = c.t(d.fileRetour ? 'd.al.retour' : 'd.file.retour');
+    /* Après « Réessayer l'envoi » avec du réseau, les actions n'ont pas pu partir : texte queueStillWaiting de l'app */
+    var essai = panne && d.fileEssai ? '<p class="chf-raison" role="status">' + ic('info', 22) + '<span>' + c.t('d.file.encore') + '</span></p>' : '';
     var actions = en
       ? '<button type="button" class="btn btn-p tab-btn" data-go="' + retour + '">' + libRetour + '</button>'
-      : '<button type="button" class="btn btn-p tab-btn" data-toast="' + ui.esc(c.t('d.cnx.toujours')) + '">' + ic('actualiser', 26) + c.t('d.file.reessayer') + '</button>' +
+      : essai + '<button type="button" class="btn btn-p tab-btn" ' + (panne ? 'data-act="fileEssai"' : 'data-toast="' + ui.esc(c.t('d.cnx.toujours')) + '"') + '>' + ic('actualiser', 26) + c.t('d.file.reessayer') + '</button>' +
         '<button type="button" class="btn btn-s tab-btn2" data-go="' + retour + '">' + libRetour + '</button>';
     return ecranChf(c, dd, corps, actions);
+  };
+
+  /* Accueil « Hors service » de l'app (serviceOffDuty) : carte grise « Hors service », rappel de position (ADR 0065, point 2), consigne,
+     « Prendre mon service » en geste principal. Démarrage sans réseau (d.hsIncertain, README 63) : le service n'a pas pu être lu,
+     donc le véhicule est inconnu (en-tête vide), la phrase de lecture impossible est écrite au-dessus des boutons et « Actualiser »
+     est offert en secondaire. Ouvrir son service reste possible : l'ouverture est alors gardée sur le téléphone (ADR 0014, point 4). */
+  E.c_hors_service = function (c, d) {
+    var inc = !!d.hsIncertain, neutre = inc && !d.hsA;
+    var dd = { hlCourt: true, vehiculeInconnu: inc, tri: d.tri };
+    /* Service non lu, option B (README 63, choix 2, recommandée) : titre neutre, ni « Hors service » ni « en service », sans rappel de
+       position ; la phrase de l'app (serviceLoadFailedText) suffit, sans la consigne d'ouverture. Option A (d.hsA) : accueil actuel. */
+    var corps = neutre
+      ? '<div class="hs-carte">' + ic('info', 32) + '<h1 class="chf-h1">' + c.t('d.hs.titreNeutre') + '</h1></div>' +
+        '<p class="chf-texte">' + c.t('d.hs.illisible') + '</p>'
+      : '<div class="hs-carte">' + ic('arret', 32) + '<h1 class="chf-h1">' + c.t('d.st.horsService') + '</h1></div>' +
+        '<p class="chf-raison">' + ic('info', 22) + '<span>' + c.t('d.cnx.horsService') + '</span></p>' +
+        '<p class="chf-texte">' + c.t('d.hs.indice') + '</p>';
+    var actions = (inc && !neutre ? '<p class="chf-raison" role="status">' + ic('info', 22) + '<span>' + c.t('d.hs.illisible') + '</span></p>' : '') +
+      '<button type="button" class="btn btn-p tab-btn" data-go="controle">' + c.t('d.hs.prendre') + '</button>' +
+      (inc ? '<button type="button" class="btn btn-s tab-btn2" data-go="hs-lecture">' + ic('actualiser', 24) + c.t('d.offre.actualiser') + '</button>' : '');
+    return ecranChfDefile(c, dd, corps, actions, true);
+  };
+
+  /* « Lecture de votre service… » (serviceLoading) : écran de l'app pendant la lecture du service ; sans réseau, il revient à l'accueil. */
+  E.c_lecture_service = function (c, d) {
+    var dd = { hlCourt: true, vehiculeInconnu: !!d.hsIncertain, tri: d.tri };
+    var corps = '<div class="chf-centre">' + ui.spinner(64) + '<h1 class="chf-h1">' + c.t('d.hs.lecture') + '</h1></div>';
+    return ecranChfDefile(c, dd, corps, '', true);
   };
 
   /* ------------------------------------------------------------------------------------------------

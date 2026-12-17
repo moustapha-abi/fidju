@@ -155,10 +155,15 @@ class CashController extends Notifier<CashState> {
   /// reçue de l'écran précédent a pu être payée depuis (encaissement déjà fait, retour
   /// Android, autre appareil). Sans réseau, la course la plus récente connue du téléphone
   /// tranche (payée : aucun geste ; `TERMINEE` sans paiement en file : geste, qui part dans
-  /// la file locale). Un refus ou une erreur du cœur laisse « Actualiser » seul.
+  /// la file locale). Un refus ou une erreur du cœur laisse « Actualiser » seul ; une panne du
+  /// point de jeton de Keycloak (`TokenRefreshUnavailable` : 5xx, 408, 429, réponse illisible,
+  /// assertion impossible à signer, `invalid_client` ou `unauthorized_client`, ADR 0040, point 7) n'est pas un
+  /// refus : elle se traite comme l'absence de réseau (un délai dépassé ou une coupure donne déjà
+  /// `NetworkUnavailable`).
   Future<void> _readFresh(DriverRide ride, int generation) async {
-    CashFailure failure;
+    CashFailure failure = CashFailure.unexpected;
     String? traceId;
+    bool unreachable = false;
     try {
       final DriverRide fresh = await _rides.loadRide(ride.id);
       if (!_current(generation)) return;
@@ -166,9 +171,24 @@ class CashController extends Notifier<CashState> {
       if (state.phase == CashPhase.paid) _notifyPaid(ride.id);
       return;
     } on NetworkUnavailable {
+      unreachable = true;
+    } on TokenRefreshUnavailable {
+      unreachable = true;
+    } on ApiProblem catch (problem) {
+      // Refus ou erreur du cœur (401, 403, 404, 5xx...) : rien n'est affirmé, pas de geste.
+      failure = cashFailureFromProblem(problem);
+      traceId = problem.traceId;
+    } on Object {
+      failure = CashFailure.unexpected;
+    }
+    if (unreachable) {
       if (!_current(generation)) return;
-      // Pas de réseau : la file locale doit rester utilisable. La protection contre un
-      // second paiement se rabat sur la course la plus récente connue du téléphone.
+      // Pas de réseau (coupure, délai dépassé), ou point de jeton de Keycloak en panne
+      // (`TokenRefreshUnavailable` : 5xx, 408, 429, réponse illisible, assertion impossible à signer, `invalid_client` ou `unauthorized_client`,
+      // ADR 0040, point 7, jamais un refus) : la file locale doit
+      // rester utilisable. La protection contre un second paiement se rabat sur la course
+      // la plus récente connue du téléphone. Un vrai refus (401 définitif, téléphone
+      // révoqué, compte désactivé) arrive en `ApiProblem` et ne passe pas ici.
       final DriverRide local = _latestLocal(ride);
       _settle(_paidElsewhere ?? local);
       if (state.phase == CashPhase.paid) {
@@ -179,12 +199,6 @@ class CashController extends Notifier<CashState> {
         if (offline) state = state.copyWith(offline: true);
       }
       return;
-    } on ApiProblem catch (problem) {
-      // Refus ou erreur du cœur (401, 403, 404, 5xx...) : rien n'est affirmé, pas de geste.
-      failure = cashFailureFromProblem(problem);
-      traceId = problem.traceId;
-    } on Object {
-      failure = CashFailure.unexpected;
     }
     if (!_current(generation)) return;
     final DriverRide? paid = _paidElsewhere;
