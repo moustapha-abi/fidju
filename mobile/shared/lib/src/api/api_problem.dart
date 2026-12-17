@@ -139,13 +139,16 @@ class ApiProblem implements Exception {
   /// Téléphone (tablette) révoqué (`403 TABLET_REVOKED`).
   static const String tabletRevoked = 'TABLET_REVOKED';
 
-  /// Vrai pour `403 ACCOUNT_DISABLED` et `403 TABLET_REVOKED` : le refus vise le
-  /// compte ou le téléphone, pas l'action. Le cœur le rend avant de lire la clé
+  /// Téléphone non reconnu comme tablette de la flotte (`403 TABLET_IDENTITY_REQUIRED`).
+  static const String tabletIdentityRequired = 'TABLET_IDENTITY_REQUIRED';
+
+  /// Vrai pour `403 ACCOUNT_DISABLED`, `403 TABLET_REVOKED` et `403 TABLET_IDENTITY_REQUIRED` :
+  /// le refus vise le compte ou le téléphone, pas l'action. Le cœur le rend avant de lire la clé
   /// `Idempotency-Key` et ne le mémorise jamais (contrat, section « Sécurité et
   /// rôles ») : l'action n'a pas été jugée et ne doit pas être supprimée de la file
-  /// (ADR 0014, point 7). Les autres `403` (`FORBIDDEN`, `TABLET_IDENTITY_REQUIRED`)
-  /// ne sont pas concernés.
-  bool get isAccessRefusal => status == 403 && (code == accountDisabled || code == tabletRevoked);
+  /// (ADR 0014, point 7). Les autres `403` (`FORBIDDEN`) ne sont pas concernés.
+  bool get isAccessRefusal =>
+      status == 403 && (code == accountDisabled || code == tabletRevoked || code == tabletIdentityRequired);
 
   /// Classement pour l'interface, d'après le contrat (section « Idempotence »)
   /// puis le statut :

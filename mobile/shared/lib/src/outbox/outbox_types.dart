@@ -20,7 +20,7 @@ class Rejected extends EnqueueResult {
 
 /// Gardée dans la file : coupure, panne du serveur, attente, ou action qui en
 /// suit une autre. Aussi : action gardée à l'écart après un refus `403
-/// ACCOUNT_DISABLED` ou `TABLET_REVOKED` du cœur, qui repart à la reconnexion de
+/// ACCOUNT_DISABLED`, `TABLET_REVOKED` ou `TABLET_IDENTITY_REQUIRED` du cœur, qui repart à la reconnexion de
 /// son auteur dans la limite de l'âge maximal. Ni refus définitif ni envoi : aucun
 /// résultat n'est publié sur `OutboxRepository.outcomes` tant qu'elle n'est pas
 /// partie ou purgée.

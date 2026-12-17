@@ -20,7 +20,7 @@ import 'outbox_types.dart';
 ///   gardée et renvoyée avec la même clé, après une attente croissante ; elle
 ///   retient celles qui la suivent ;
 /// - 401 : pause jusqu'à [resume] (nouveau jeton) ;
-/// - 403 `ACCOUNT_DISABLED` ou `TABLET_REVOKED` : le cœur ne mémorise pas ces
+/// - 403 `ACCOUNT_DISABLED`, `TABLET_REVOKED` ou `TABLET_IDENTITY_REQUIRED` : le cœur ne mémorise pas ces
 ///   refus (ils précèdent la lecture de la clé), donc l'action n'est pas
 ///   supprimée (ADR 0014, point 7). Elle est gardée à l'écart avec sa clé
 ///   d'origine, comme à l'expiration d'une session (arbitrage 3) : ni renvoyée,

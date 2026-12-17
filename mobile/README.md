@@ -302,8 +302,8 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
   sont mises à l'écart avant la connexion d'un autre chauffeur, qui ne les purge pas.
   Si cette mise à l'écart échoue chez un écouteur, elle est refaite à la connexion d'un
   autre compte, et la connexion échoue si elle échoue encore (L1-MOB-00f).
-- **Refus du compte ou du téléphone** : un `403 ACCOUNT_DISABLED` ou `403 TABLET_REVOKED`
-  reçu par la file locale ne supprime pas l'action (le cœur ne mémorise pas ces refus,
+- **Refus du compte ou du téléphone** : un `403 ACCOUNT_DISABLED`, `403 TABLET_REVOKED` ou
+  `403 TABLET_IDENTITY_REQUIRED` reçu par la file locale ne supprime pas l'action (le cœur ne mémorise pas ces refus,
   ADR 0014 point 7). `OutboxProcessor` la met à l'écart avec les actions suivantes du
   même compte, clé d'idempotence d'origine gardée : elle n'est ni renvoyée en boucle, ni
   montrée, et repart à la reconnexion de son auteur (`OutboxRepository.onUserChanged`),

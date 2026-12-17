@@ -17,7 +17,7 @@ void main() {
 
   Future<List<OutboxEntry>> rows() => h.store.all();
 
-  const List<String> codes = <String>['ACCOUNT_DISABLED', 'TABLET_REVOKED'];
+  const List<String> codes = <String>['ACCOUNT_DISABLED', 'TABLET_REVOKED', 'TABLET_IDENTITY_REQUIRED'];
 
   for (final String code in codes) {
     group('403 $code', () {
@@ -51,6 +51,30 @@ void main() {
         expect(await rows(), hasLength(1));
         expect(await h.repository.pendingCount(), 0, reason: 'isolée : non affichée');
         expect(await h.repository.pendingActions(), isEmpty);
+      });
+
+      test('une action ajoutée après la mise à l’écart, session encore ouverte : jamais supprimée', () async {
+        h.reply = (SeenRequest _) => problem(403, code);
+        final EnqueueResult first = await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 1});
+        final EnqueueResult later = await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 2});
+
+        expect(later, isA<Queued>());
+        final List<OutboxEntry> stored = await rows();
+        expect(stored.map((OutboxEntry e) => e.idempotencyKey), <String>[
+          (first as Queued).idempotencyKey!,
+          (later as Queued).idempotencyKey!,
+        ]);
+        expect(stored.every((OutboxEntry e) => e.isolated), isTrue);
+        expect(stored.last.lastErrorCode, code);
+
+        // Retour de l'auteur : les deux repartent, dans l'ordre, avec leurs clés.
+        h.requests.clear();
+        h.online();
+        await h.repository.onUserChanged('chauffeur-a');
+        final List<OutboxOutcome> outcomes = await h.repository.process(force: true);
+        expect(outcomes, hasLength(2));
+        expect(h.requests.map((SeenRequest r) => r.key), stored.map((OutboxEntry e) => e.idempotencyKey));
+        expect(await rows(), isEmpty);
       });
 
       test('l’action suivante dans la file n’est ni envoyée ni supprimée', () async {
@@ -256,11 +280,11 @@ void main() {
       expect(await rows(), isEmpty);
     });
 
-    test('ApiProblem.isAccessRefusal : seulement 403 ACCOUNT_DISABLED et TABLET_REVOKED', () {
+    test('ApiProblem.isAccessRefusal : seulement 403 ACCOUNT_DISABLED, TABLET_REVOKED et TABLET_IDENTITY_REQUIRED', () {
       expect(const ApiProblem(status: 403, code: 'ACCOUNT_DISABLED').isAccessRefusal, isTrue);
       expect(const ApiProblem(status: 403, code: 'TABLET_REVOKED').isAccessRefusal, isTrue);
       expect(const ApiProblem(status: 403, code: 'FORBIDDEN').isAccessRefusal, isFalse);
-      expect(const ApiProblem(status: 403, code: 'TABLET_IDENTITY_REQUIRED').isAccessRefusal, isFalse);
+      expect(const ApiProblem(status: 403, code: 'TABLET_IDENTITY_REQUIRED').isAccessRefusal, isTrue);
       expect(const ApiProblem(status: 403).isAccessRefusal, isFalse);
       expect(const ApiProblem(status: 409, code: 'ACCOUNT_DISABLED').isAccessRefusal, isFalse);
     });

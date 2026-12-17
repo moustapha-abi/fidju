@@ -97,6 +97,7 @@ void main() {
   const Map<String, SessionEndReason> reasons = <String, SessionEndReason>{
     'ACCOUNT_DISABLED': SessionEndReason.accountDisabled,
     'TABLET_REVOKED': SessionEndReason.tabletRevoked,
+    'TABLET_IDENTITY_REQUIRED': SessionEndReason.tabletIdentityRequired,
   };
 
   for (final MapEntry<String, SessionEndReason> refusal in reasons.entries) {
