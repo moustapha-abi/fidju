@@ -244,7 +244,7 @@ class RideController extends Notifier<RideState> {
 
   /// Relecture du suivi périodique (REST de secours), distincte de « Actualiser » : sans effet
   /// après un refus définitif du cœur, et sans remettre à faux l'indicateur d'abandon de la
-  /// relecture du paiement Wave. Les relectures d'un geste ou d'un événement passent par [reload].
+  /// relecture du paiement Wave. « Actualiser » passe par [reload], les événements (réseau, direct, premier plan) par [autoReload].
   Future<void> followReload() async {
     if (state.rideId == null || _definitiveFailure || _autoBlocked || _reads.isNotEmpty) return;
     await _load(_generation);
@@ -685,6 +685,8 @@ class RideController extends Notifier<RideState> {
     if ((state.phase != RidePhase.ready && state.phase != RidePhase.expired) || ride == null || ride.status != expected) return;
     final int generation = _generation;
     final int token = ++_sendToken;
+    // Une action est un geste du chauffeur : elle lève l'arrêt sur 401 ou 403 (pas un `Retry-After`).
+    _autoHalted = false;
     state = state.copyWith(phase: RidePhase.sending, action: action, clearFailure: true);
     final RideActionResult result;
     try {

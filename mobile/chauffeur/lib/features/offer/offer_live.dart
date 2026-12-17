@@ -74,8 +74,8 @@ final class OfferLiveAssigned extends OfferLiveEvent {
 }
 
 /// `RIDE_ASSIGNED` mal formé (sans `data.ride`, statut autre qu'`ACCEPTEE`, révision
-/// illisible) mais avec un `rideId` : rien du contenu n'est gardé, la course se relit par
-/// le rattrapage REST.
+/// illisible) mais avec un `rideId` : rien du contenu n'est gardé, la course en cours du
+/// service est relue (le `rideId` n'est pas utilisé pour la lecture).
 final class OfferLiveAssignmentUnreadable extends OfferLiveEvent {
   const OfferLiveAssignmentUnreadable(this.rideId);
 

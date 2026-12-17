@@ -4,7 +4,7 @@ import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/offer/offer_state.dart' show OfferPhase;
 import 'package:chauffeur/features/ride/ride_gateway.dart';
-import 'package:chauffeur/features/ride/ride_models.dart' show RideStatus;
+import 'package:chauffeur/features/ride/ride_models.dart' show DriverRide, RideStatus;
 import 'package:chauffeur/features/service/shift_gateway.dart' show shiftGatewayProvider;
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -27,6 +27,30 @@ class _ControlledNetwork implements NetworkStatus {
 
   @override
   Stream<bool> get onlineChanges => changes.stream;
+}
+
+/// Reprise de la course X après un redémarrage.
+class _Resume extends OfferResumeRideId {
+  _Resume(this.rideId);
+
+  final String? rideId;
+
+  @override
+  String? build() => rideId;
+}
+
+/// Accès à la course qui rend la course choisie par son identifiant, ou son erreur.
+class _RidesById extends rd.FakeRideGateway {
+  final Map<String, DriverRide> byId = <String, DriverRide>{};
+  final Map<String, Object> errors = <String, Object>{};
+
+  @override
+  Future<DriverRide> loadRide(String rideId) async {
+    loaded.add(rideId);
+    final Object? error = errors[rideId];
+    if (error != null) throw error;
+    return byId[rideId]!;
+  }
 }
 
 /// Course attribuée par l'opérateur, dont le message `RIDE_ASSIGNED` est illisible.
@@ -277,6 +301,96 @@ void main() {
 
       expectOpen(container);
       await finish(tester);
+    });
+  });
+
+  group('attribution illisible pendant une reprise (course X reprise, course Y attribuée)', () {
+    const String resumedRideId = demoRideId;
+    late _RidesById byId;
+    late svc.FakeShiftGateway service;
+
+    setUp(() {
+      byId = _RidesById();
+      byId.byId[_assignedRideId] = rd.demoRide(id: _assignedRideId, revision: 5);
+      service = svc.FakeShiftGateway(
+        context: ServiceContext(
+          openShift: Shift(
+            id: '11111111-2222-4333-8444-555555555555',
+            startedAt: demoNow,
+            vehicle: svc.demoVehicle,
+            startOdometerKm: 12486,
+            currentRideId: _assignedRideId,
+          ),
+        ),
+      );
+    });
+
+    OfferEnv resumeEnv() => OfferEnv(
+      gateway: FakeOfferGateway()..current = null,
+      extraOverrides: <Override>[
+        rideGatewayProvider.overrideWithValue(byId),
+        shiftGatewayProvider.overrideWithValue(service),
+        offerResumeRideIdProvider.overrideWith(() => _Resume(resumedRideId)),
+      ],
+    );
+
+    Future<void> unreadableDuringResume(OfferEnv env) async {
+      await env.start();
+      env.controller.markResumeReady();
+      await env.controller.onLiveAssignmentUnreadable();
+      await pumpEventQueue();
+    }
+
+    test('X annulée : la reprise ne l\'ouvre pas, Y est relue par le service et s\'ouvre', () async {
+      byId.byId[resumedRideId] = rd.demoRide(id: resumedRideId, status: RideStatus.cancelled, revision: 9);
+      final OfferEnv env = resumeEnv();
+
+      await unreadableDuringResume(env);
+
+      expect(env.container.read(offerControllerProvider).phase, OfferPhase.accepted);
+      expect(env.container.read(offerControllerProvider).rideId, _assignedRideId);
+      expect(service.loadCount, 1);
+    });
+
+    test('X en 404 : de même, Y s\'ouvre', () async {
+      byId.errors[resumedRideId] = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND');
+      final OfferEnv env = resumeEnv();
+
+      await unreadableDuringResume(env);
+
+      expect(env.container.read(offerControllerProvider).rideId, _assignedRideId);
+    });
+
+    test('la relecture du service échoue : « Actualiser » (notice), puis le geste retrouve Y', () async {
+      byId.byId[resumedRideId] = rd.demoRide(id: resumedRideId, status: RideStatus.cancelled, revision: 9);
+      service.loadError = const ApiProblem(status: 503);
+      final OfferEnv env = resumeEnv();
+
+      await unreadableDuringResume(env);
+
+      expect(env.container.read(offerControllerProvider).rideId, isNull);
+      expect(env.container.read(offerRecoverNoticeProvider), isNotNull);
+
+      service.loadError = null;
+      await env.controller.reload();
+      await pumpEventQueue();
+
+      expect(env.container.read(offerControllerProvider).rideId, _assignedRideId);
+    });
+
+    test('X rouverte par la reprise : rien n\'est lu tout de suite, la sortie de X relit le service et ouvre Y', () async {
+      byId.byId[resumedRideId] = rd.demoRide(id: resumedRideId, revision: 4);
+      final OfferEnv env = resumeEnv();
+
+      await unreadableDuringResume(env);
+
+      expect(env.container.read(offerControllerProvider).rideId, resumedRideId);
+      expect(service.loadCount, 0);
+
+      await env.controller.acknowledge();
+      await pumpEventQueue();
+
+      expect(env.container.read(offerControllerProvider).rideId, _assignedRideId);
     });
   });
 }

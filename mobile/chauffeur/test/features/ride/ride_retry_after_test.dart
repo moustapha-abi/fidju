@@ -174,6 +174,31 @@ void main() {
       expect(state().phase, RidePhase.ready);
     });
 
+    test('une action du chauffeur lève l\'arrêt sur 403, mais pas le Retry-After', () async {
+      await openWith(FakeRideGateway(ride: demoRide(revision: 2)));
+      gateway.loadError = const ApiProblem(status: 403);
+      await controller().reload();
+      // Un message direct plus récent rend l'écran prêt, l'arrêt reste.
+      controller().onLiveRide(demoRide(revision: 3));
+      expect(state().phase, RidePhase.ready);
+      final int loads = gateway.loaded.length;
+      gateway.loadError = null;
+      await controller().autoReload();
+      expect(gateway.loaded, hasLength(loads), reason: 'arrêt après un refus d\'accès');
+
+      await controller().arrive();
+      await controller().autoReload();
+      expect(gateway.loaded, hasLength(loads + 1), reason: 'l\'action a levé l\'arrêt');
+
+      // Un délai en cours n'est pas levé par une action.
+      gateway.loadError = delayed;
+      await controller().reload();
+      final int delayedLoads = gateway.loaded.length;
+      await controller().start();
+      await controller().autoReload();
+      expect(gateway.loaded, hasLength(delayedLoads));
+    });
+
     test('horloge reculée pendant le délai : les relectures ne sont pas bloquées pour toujours', () async {
       await openWith(FakeRideGateway());
       gateway.loadError = delayed;
