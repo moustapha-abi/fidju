@@ -305,7 +305,23 @@
           { label: 'Téléphone désactivé par le gestionnaire', go: 'desactive', erreur: true, aide: 'Le serveur refuse le téléphone après sa révocation (ADR 0040, point 9).' },
           { label: 'Recette : première mise en service du téléphone de test', go: 'ms-saisie', aide: 'Écran présent dans l\'APK de recette seulement (ADR 0087, proposition 61).' }] },
       'planning': { app: 'chf', ecran: 'c_planning', titre: 'Planning du chauffeur', heure: '07:03',
-        note: 'Le chauffeur voit son planning (L1-DRV-04) et prend son service d\'un geste. « Ce n\'est pas moi » ramène à la connexion. Sans réseau : dernière version reçue, avec sa date.' },
+        note: 'Le chauffeur voit son planning (L1-DRV-04) et prend son service d\'un geste. « Ce n\'est pas moi » ramène à la connexion. Sans réseau : dernière version reçue, avec sa date.',
+        variantes: [{ label: 'Accueil « Hors service » (service lu)', go: 'hors-service', aide: 'Accueil de l\'app livrée, sans service ouvert (proposition 63).' },
+          { label: 'Démarrage sans réseau : accueil « Hors service »', net: false, go: 'hs-coupure', erreur: true, aide: 'Le service n\'a pas pu être lu (proposition 63, issue #699).' }] },
+      /* Accueil « Hors service » de l'app et sa variante après une coupure du réseau au démarrage (README 63, issue #699) */
+      'hors-service': { app: 'chf', ecran: 'c_hors_service', titre: 'Accueil « Hors service »', heure: '07:03', set: { hsIncertain: false },
+        note: 'Accueil du chauffeur sans service ouvert : carte « Hors service », rappel de position (ADR 0065, point 2), « Prendre mon service » en geste principal. Le service a été lu : le véhicule est connu et s\'affiche en haut à droite. Textes de l\'app livrée (serviceOffDuty*). « Prendre mon service » ouvre le contrôle avant service.',
+        variantes: [{ label: 'Le téléphone démarre sans réseau', net: false, go: 'hs-coupure', erreur: true, aide: 'Le service ne peut pas être lu : voir l\'accueil « Hors service » après une coupure.' }] },
+      'hs-coupure': { app: 'chf', ecran: 'c_hors_service', titre: 'Accueil « Hors service » après une coupure au démarrage', heure: '07:03', set: { hsIncertain: true },
+        note: 'Cible (proposition 63) : le réseau est coupé au démarrage, le service n\'a pas pu être lu. L\'app livrée affiche aujourd\'hui cet accueil sans « Actualiser » et ne relit rien au retour du réseau. Cible : « Actualiser » en secondaire, la phrase « Impossible de lire l\'état du service. » au-dessus des boutons, et une relecture automatique, sans geste, au retour du réseau. « Prendre mon service » reste le geste principal : l\'ouverture est gardée sur le téléphone (ADR 0014, point 4). Le véhicule est inconnu : l\'en-tête reste vide.',
+        hl: 'Réseau coupé : bandeau « Hors réseau » sans phrase (serviceOfflineBanner). Rien n\'est dit de ce qui sera envoyé tant que le chauffeur n\'a rien demandé.',
+        evt: { label: 'Le réseau revient : le téléphone relit le service seul', go: 'hs-lecture', net: true },
+        variantes: [{ label: 'Toucher « Actualiser » sans réseau', go: 'hs-lecture', aide: 'La lecture échoue de nouveau : l\'écran revient ici.' }] },
+      'hs-lecture': { app: 'chf', ecran: 'c_lecture_service', titre: 'Lecture de votre service…', heure: '07:03', set: { hsIncertain: true },
+        note: 'Écran de l\'app pendant la lecture du service (serviceLoading), sans geste. Il suit « Actualiser » ou le retour du réseau. L\'issue de la lecture est choisie ci-contre.',
+        evt: { label: 'La lecture aboutit : service fermé', go: 'hors-service', net: true },
+        variantes: [{ label: 'La lecture aboutit : le service était déjà ouvert', go: 'dispo', net: true, set: { serviceOuvert: true }, aide: 'Le téléphone passe à « Disponible ».' },
+          { label: 'La lecture échoue : toujours pas de réseau', go: 'hs-coupure', net: false, erreur: true }] },
       'controle': { app: 'chf', ecran: 'c_controle', titre: 'Contrôle avant service', heure: '07:03',
         note: 'Contrôle prévu au parcours 4 du dossier ; liste des quatre points proposée, à valider par le product owner (aucune story ne la détaille). « Tout est en ordre » reste inactif tant que les quatre points ne sont pas touchés, avec la raison écrite au-dessus et le compte (« 2 sur 4 ») ; il ne coche rien à la place du chauffeur (choix du product owner du 12 novembre 2026, ADR 0060). « Signaler un problème » reste toujours possible.' },
       'km-debut': { app: 'chf', ecran: 'c_km_debut', titre: 'Relevé du kilométrage', heure: '07:04',
@@ -763,6 +779,26 @@
       var v = pc.etapes[k].variantes = pc.etapes[k].variantes || [];
       if (i === 0) v.push({ label: 'Le passager annule', go: 'c-annulee-passager', erreur: true, aide: 'Écran « Course annulée » du chauffeur (proposition 60).' });
       v.push({ label: 'L\'opérateur annule la course', go: 'c-annulee-operateur', erreur: true, aide: 'Même écran, auteur « opérateur » (proposition 60).' });
+    });
+  });
+
+  /* Service de connexion en panne alors que le réseau marche (proposition 63, issue #699) : sur l'encaissement en espèces, la
+     déclaration Wave (QR du tricycle) et l'écran des actions en attente, un cas à tester pose `panneCnx`. Aucun bandeau « Hors réseau » :
+     le réseau marche. Le geste reste offert et l'action est gardée sur le téléphone, comme sans réseau (ADR 0040, point 7). */
+  P.forEach(function (pc) {
+    Object.keys(pc.etapes).forEach(function (k) {
+      var e = pc.etapes[k];
+      if (e.app !== 'chf') return;
+      var v = e.variantes = e.variantes || [];
+      if (e.ecran === 'c_encaisser' || e.ecran === 'c_wave_qr') {
+        e.panne = 'Service de connexion en panne, réseau présent : le geste reste offert avec le montant déjà connu du téléphone, aucun bandeau « Hors réseau ». L\'action est gardée sur le téléphone et part seule quand le service revient ; l\'écran ne dit ni « payé » ni « reçu » avant la réponse du cœur.';
+        v.push({ label: 'Le service de connexion est en panne (le réseau marche)', go: k, set: { panneCnx: true }, erreur: true,
+          aide: e.ecran === 'c_wave_qr' ? 'Puis « Le passager a payé par Wave » : la déclaration est gardée sur le téléphone.' : 'Puis « Confirmer 500 FCFA encaissés » : l\'encaissement est gardé sur le téléphone.' });
+      }
+      if (e.ecran === 'c_file') {
+        e.panne = 'Service de connexion en panne, réseau présent : les actions restent gardées, « Réessayer l\'envoi » ne les fait pas partir.';
+        v.push({ label: 'Réseau revenu, service de connexion en panne', go: k, net: true, set: { panneCnx: true, fileEssai: false }, erreur: true, aide: 'Puis « Réessayer l\'envoi ».' });
+      }
     });
   });
 
