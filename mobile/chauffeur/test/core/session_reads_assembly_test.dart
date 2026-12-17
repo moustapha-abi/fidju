@@ -94,6 +94,9 @@ void main() {
   late List<http.Request> core;
   late List<http.Request> keycloak;
 
+  /// Horloge du téléphone ; avancée pour faire expirer le jeton d'accès.
+  late DateTime clockNow;
+
   /// Retient la réponse du cœur tant qu'il n'est pas terminé (lecture en vol).
   Completer<void>? gate;
 
@@ -115,6 +118,7 @@ void main() {
     tokenStorage = FakeSecureStore();
     core = <http.Request>[];
     keycloak = <http.Request>[];
+    clockNow = start;
     gate = null;
     coreAnswer = (http.Request request) {
       if (request.method != 'GET') throw http.ClientException('coupé');
@@ -152,7 +156,7 @@ void main() {
         ),
         clientAssertionSignerProvider.overrideWithValue(_Signer()),
         chauffeurSecureStoreProvider.overrideWithValue(tokenStorage),
-        sessionClockProvider.overrideWithValue(() => start),
+        sessionClockProvider.overrideWithValue(() => clockNow),
         webSessionCleanerProvider.overrideWithValue(FakeCleaner(CallLog())),
         ...extra,
       ],
@@ -606,6 +610,50 @@ void main() {
 
     Set<String?> postKeys() => posts().map((http.Request r) => r.headers['Idempotency-Key']).toSet();
 
+    /// Fin de session : `ServiceScopeListener` remet les deux contrôleurs à zéro avant que le refus
+    /// ne remonte (état `loading`, sans course). Aucun geste n'est offert ni ne part.
+    Future<void> expectNoGesture(ProviderContainer c) async {
+      expect(c.read(cashControllerProvider).phase, isNot(CashPhase.ready));
+      expect(c.read(waveQrControllerProvider).phase, isNot(WaveQrPhase.ready));
+      await c.read(cashControllerProvider.notifier).confirm();
+      await c.read(waveQrControllerProvider.notifier).declare();
+      await _settle();
+      expect(posts(), isEmpty);
+      expect(await c.read(outboxStoreProvider).all(), isEmpty);
+    }
+
+    test('jeton d\'accès réellement expiré sur le téléphone, Keycloak en panne : geste offert (espèces et Wave), rien n\'est lu au cœur', () async {
+      final ProviderContainer c = await signedIn(extra: <Override>[networkStatusProvider.overrideWithValue(FakeNetworkStatus())]);
+      coreServesOnlyRenewed(method: 'CASH');
+      keycloakAnswer = (http.Request request) => _json(503, <String, Object?>{'error': 'unavailable'});
+      clockNow = start.add(const Duration(minutes: 10));
+
+      await c.read(cashControllerProvider.notifier).open(terminee());
+      await c.read(waveQrControllerProvider.notifier).open(terminee());
+      await _settle();
+
+      expect(c.read(cashControllerProvider).phase, CashPhase.ready);
+      expect(c.read(cashControllerProvider).shownAmountXof, 500);
+      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.ready);
+      expect(gets(), 0, reason: 'sans jeton valable, aucune lecture ne part');
+      expect(renewals(), greaterThan(0));
+      expect(sessionOf(c), isA<SessionSignedIn>());
+    });
+
+    test('invalid_client à l\'ouverture (ADR 0040, point 7) : traité comme une panne, geste offert, session gardée', () async {
+      final ProviderContainer c = await signedIn(extra: <Override>[networkStatusProvider.overrideWithValue(FakeNetworkStatus())]);
+      coreServesOnlyRenewed(method: 'CASH');
+      keycloakAnswer = (http.Request request) => _json(401, <String, Object?>{'error': 'invalid_client'});
+
+      await c.read(cashControllerProvider.notifier).open(terminee());
+      await c.read(waveQrControllerProvider.notifier).open(terminee());
+      await _settle();
+
+      expect(c.read(cashControllerProvider).phase, CashPhase.ready);
+      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.ready);
+      expect(sessionOf(c), isA<SessionSignedIn>());
+    });
+
     test('espèces : geste offert à l\'ouverture, action gardée, renvoyée sous la même clé au retour de Keycloak', () async {
       final ProviderContainer c = await signedIn(extra: <Override>[networkStatusProvider.overrideWithValue(FakeNetworkStatus())]);
       coreServesOnlyRenewed(method: 'CASH');
@@ -673,8 +721,7 @@ void main() {
       await c.read(waveQrControllerProvider.notifier).open(terminee());
       await _settle();
 
-      expect(c.read(cashControllerProvider).phase, CashPhase.notCollectable);
-      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.notDeclarable);
+      await expectNoGesture(c);
       expect(sessionOf(c), const SessionExpired(SessionEndReason.refreshRejected));
     });
 
@@ -686,8 +733,7 @@ void main() {
       await c.read(waveQrControllerProvider.notifier).open(terminee());
       await _settle();
 
-      expect(c.read(cashControllerProvider).phase, CashPhase.notCollectable);
-      expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.notDeclarable);
+      await expectNoGesture(c);
       expect(sessionOf(c), const SessionExpired(SessionEndReason.tabletRevoked));
     });
   });

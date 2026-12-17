@@ -142,8 +142,10 @@ class WaveQrController extends Notifier<WaveQrState> {
   /// déjà faite, retour Android, autre appareil). Sans réseau, la course la plus récente
   /// connue du téléphone tranche (payée : aucun geste ; `TERMINEE` sans paiement en file :
   /// geste, qui part dans la file locale). Un refus ou une erreur du cœur laisse
-  /// « Actualiser » seul ; une panne du point de jeton de Keycloak (`TokenRefreshUnavailable`)
-  /// n'est pas un refus : elle se traite comme l'absence de réseau.
+  /// « Actualiser » seul ; une panne du point de jeton de Keycloak (`TokenRefreshUnavailable` :
+  /// 5xx, 408, 429, réponse illisible, assertion impossible à signer, `invalid_client` ou `unauthorized_client`,
+  /// ADR 0040, point 7) n'est pas un refus : elle se traite comme l'absence de réseau (un délai
+  /// dépassé ou une coupure donne déjà `NetworkUnavailable`).
   Future<void> _readFresh(DriverRide ride, int generation, {required bool offline}) async {
     WaveQrFailure failure = WaveQrFailure.unexpected;
     String? traceId;
@@ -168,8 +170,9 @@ class WaveQrController extends Notifier<WaveQrState> {
     }
     if (unreachable) {
       if (!_current(generation)) return;
-      // Pas de réseau, ou point de jeton de Keycloak en panne (5xx, délai, assertion
-      // impossible à signer : ADR 0040, point 7, jamais un refus) : la file locale doit
+      // Pas de réseau (coupure, délai dépassé), ou point de jeton de Keycloak en panne
+      // (`TokenRefreshUnavailable` : 5xx, 408, 429, réponse illisible, assertion impossible à signer, `invalid_client` ou `unauthorized_client`,
+      // ADR 0040, point 7, jamais un refus) : la file locale doit
       // rester utilisable. La protection contre un second paiement se rabat sur la course
       // la plus récente connue du téléphone. Un vrai refus arrive en `ApiProblem`.
       _settle(_paidElsewhere ?? _latestLocal(ride));
