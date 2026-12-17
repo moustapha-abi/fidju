@@ -495,6 +495,14 @@ Critères d'acceptation
 - Étant donné une tablette sans réseau, quand le chauffeur déclare « payé par Wave », alors la déclaration est mise en file et rejouée au retour du réseau, sans doublon grâce à son identifiant client unique.
 - Paiement d'une course hélée en deux parts, Wave et espèces : voir L1-PAY-01 (ADR 0081, décision 2).
 
+Réglage « paiement Wave par QR fixe actif » (ADR 0089, toutes les courses ; contrat 3.26.0)
+- Cœur : étant donné un déploiement qui ne configure pas le réglage, alors il est inactif. Il se change par la configuration du déploiement, sans écran.
+- Cœur : étant donné le réglage inactif, quand le chauffeur déclare « payé par Wave » une course `TERMINEE`, alors la déclaration est refusée (`422 PAYMENT_PROVIDER_NOT_AVAILABLE`) et rien n'est enregistré : la course reste `TERMINEE`, un paiement Wave en ligne en attente n'est pas annulé, l'encaissement en espèces est accepté.
+- Cœur : étant donné une déclaration enregistrée avant que le réglage devienne inactif, quand elle est rejouée avec la même clé, alors la réponse d'origine est rendue, sans second paiement. Les déclarations passées restent lisibles et inchangées.
+- Cœur : le réglage, actif ou inactif, ne change rien au paiement Wave en ligne (L1-PAY-02).
+- App chauffeur : étant donné un service dont le champ `waveQrPaymentEnabled` est absent ou `false`, quand une course est terminée, alors le bouton de paiement par Wave (QR fixe) n'est affiché sur aucun écran ; « Encaisser en espèces » reste affiché. Avec `true`, le bouton est affiché.
+- App chauffeur : étant donné un bouton encore affiché alors que le réglage est devenu inactif, ou une déclaration gardée sur le téléphone et envoyée ensuite, quand le cœur la refuse, alors l'app dit que le paiement par Wave n'est pas disponible, ne présente pas la course comme payée et laisse encaisser en espèces.
+
 Questions ouvertes
 - Ce que le chauffeur doit voir à l'écran du passager avant de déclarer (montant, heure, nom du marchand, référence), et saisie ou non d'une référence de transaction (ADR 0081, question 2).
 - Correction d'une déclaration « payé par Wave » faite par erreur : possible ou non, jusqu'à quand, avec quelle trace (ADR 0081, question 10).
