@@ -92,6 +92,91 @@ void main() {
     });
   });
 
+  group('suivi REST de l’hôte et cause de l’arrêt', () {
+    for (final int status in <int>[401, 403, 404]) {
+      waveTest('$status à l’étape Wave : le suivi périodique ne relit pas, « Actualiser » réussi le relance', (tester) async {
+        await stopWith(tester, status);
+        final int loads = gateway.loaded.length;
+        gateway.loadError = null;
+
+        await controller().followReload();
+        await controller().followReload();
+        expect(gateway.loaded, hasLength(loads), reason: 'arrêt $status');
+
+        await controller().reload();
+        expect(gateway.loaded, hasLength(loads + 1));
+        await controller().followReload();
+        expect(gateway.loaded, hasLength(loads + 2), reason: 'le suivi repart');
+      });
+    }
+
+    waveTest('404 : une relecture automatique d’un événement relit encore (comme hors étape Wave) et lève l’arrêt', (tester) async {
+      await stopWith(tester, 404);
+      final int loads = gateway.loaded.length;
+      gateway.loadError = null;
+      await controller().autoReload();
+      expect(gateway.loaded, hasLength(loads + 1));
+      expect(state().waveReadStopped, isFalse);
+    });
+
+    final Map<int, RideFailure> causes = <int, RideFailure>{
+      401: RideFailure.sessionRequired,
+      403: RideFailure.forbidden,
+      404: RideFailure.notFound,
+    };
+    for (final MapEntry<int, RideFailure> cause in causes.entries) {
+      waveTest('${cause.key} de la relecture automatique : la cause est gardée (${cause.value.name})', (tester) async {
+        await stopWith(tester, cause.key);
+
+        expect(state().waveStopCause, cause.value);
+      });
+      waveTest('${cause.key} de « Actualiser » : la cause suit le dernier refus', (tester) async {
+        await stopWith(tester, 404);
+        gateway.loadError = ApiProblem(status: cause.key);
+
+        await controller().reload();
+
+        expect(state().waveStopCause, cause.value);
+        expect(state().phase, RidePhase.completed);
+      });
+    }
+
+    waveTest('« Actualiser » en échec réseau ou 5xx : la cause dit cette réponse, sans autre message', (tester) async {
+      await stopWith(tester, 403);
+
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await controller().reload();
+      expect(state().waveStopCause, RideFailure.network);
+
+      gateway.loadError = const ApiProblem(status: 503);
+      await controller().reload();
+      expect(state().waveStopCause, RideFailure.unexpected);
+
+      gateway.loadError = const FormatException('illisible');
+      await controller().reload();
+      expect(state().waveStopCause, RideFailure.unexpected);
+      expect(state().waveReadStopped, isTrue);
+    });
+
+    waveTest('la cause survit à un message direct et disparaît à la lecture réussie', (tester) async {
+      await stopWith(tester, 403);
+
+      controller().onLiveRide(
+        waveCompleted(paymentStatus: RidePaymentStatus.failed, deadline: demoDeadline, revision: 6),
+      );
+      expect(state().waveStopCause, RideFailure.forbidden);
+
+      gateway.loadError = null;
+      gateway.ride = waveCompleted(
+        paymentStatus: RidePaymentStatus.failed,
+        deadline: demoDeadline,
+        revision: 6,
+      );
+      await controller().reload();
+      expect(state().waveStopCause, isNull);
+    });
+  });
+
   group('« Actualiser » réussi', () {
     waveTest('même révision : message retiré, relecture automatique reprise', (tester) async {
       await stopWith(tester, 404);

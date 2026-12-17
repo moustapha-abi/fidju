@@ -35,7 +35,12 @@ void main() {
     await expectLater(find.byKey(boundary), matchesGoldenFile('$folder/$name.png'));
   }
 
-  Future<void> stopped(WidgetTester tester, DriverRide ride, {double textScale = 1.0}) async {
+  Future<void> stopped(
+    WidgetTester tester,
+    DriverRide ride, {
+    double textScale = 1.0,
+    int status = 404,
+  }) async {
     final FakeRideGateway gateway = FakeRideGateway(ride: ride);
     await pumpRide(
       tester,
@@ -45,7 +50,7 @@ void main() {
       textScale: textScale,
       waveInterval: interval,
     );
-    gateway.loadError = const ApiProblem(status: 404);
+    gateway.loadError = ApiProblem(status: status);
     await tester.pump(interval);
     await tester.pump(const Duration(milliseconds: 100));
   }
@@ -53,6 +58,21 @@ void main() {
   testWidgets('capture attente Wave, relecture arretee', (tester) async {
     await stopped(tester, waveCompleted(deadline: demoDeadline));
     await shoot(tester, '01-attente-relecture-arretee');
+  }, skip: !capture);
+
+  testWidgets('capture attente Wave, relecture arretee, 401', (tester) async {
+    await stopped(tester, waveCompleted(deadline: demoDeadline), status: 401);
+    await shoot(tester, '04-attente-relecture-arretee-401');
+  }, skip: !capture);
+
+  testWidgets('capture attente Wave, relecture arretee, 403', (tester) async {
+    await stopped(tester, waveCompleted(deadline: demoDeadline), status: 403);
+    await shoot(tester, '05-attente-relecture-arretee-403');
+  }, skip: !capture);
+
+  testWidgets('capture attente Wave, relecture arretee, 403, texte a 130 %', (tester) async {
+    await stopped(tester, waveCompleted(deadline: demoDeadline), status: 403, textScale: 1.3);
+    await shoot(tester, '06-attente-relecture-arretee-403-texte-130');
   }, skip: !capture);
 
   testWidgets('capture attente Wave, relecture arretee, texte a 130 %', (tester) async {

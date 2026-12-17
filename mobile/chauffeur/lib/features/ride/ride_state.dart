@@ -55,7 +55,7 @@ class RideState {
     this.paidAfterWait = false,
     this.readFailed = false,
     this.rereadPending = false,
-    this.waveReadStopped = false,
+    this.waveStopCause,
   });
 
   /// Course suivie, donnée à l'ouverture de l'écran.
@@ -104,7 +104,12 @@ class RideState {
   /// (401, 403, 404) : l'écran le dit et offre « Actualiser », l'encaissement reste possible.
   /// Remis à faux par une lecture réussie ; une autre course, la fin de session ou la sortie de
   /// l'étape Wave (course payée, annulée) le remettent à zéro avec l'état.
-  final bool waveReadStopped;
+  bool get waveReadStopped => waveStopCause != null;
+
+  /// Cause de l'arrêt (dernier refus définitif lu, puis, si « Actualiser » échoue ensuite, la
+  /// dernière réponse : réseau ou erreur du cœur) : le message de l'écran est `failureText` de
+  /// cette cause. `null` : relecture non arrêtée.
+  final RideFailure? waveStopCause;
 
   RideState copyWith({
     RidePhase? phase,
@@ -120,7 +125,8 @@ class RideState {
     bool? paidAfterWait,
     bool? readFailed,
     bool? rereadPending,
-    bool? waveReadStopped,
+    RideFailure? waveStopCause,
+    bool clearWaveStop = false,
   }) => RideState(
     rideId: rideId,
     phase: phase ?? this.phase,
@@ -135,6 +141,6 @@ class RideState {
     paidAfterWait: paidAfterWait ?? this.paidAfterWait,
     readFailed: readFailed ?? this.readFailed,
     rereadPending: rereadPending ?? this.rereadPending,
-    waveReadStopped: waveReadStopped ?? this.waveReadStopped,
+    waveStopCause: clearWaveStop ? null : waveStopCause ?? this.waveStopCause,
   );
 }

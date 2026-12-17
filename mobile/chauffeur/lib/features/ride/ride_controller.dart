@@ -255,7 +255,14 @@ class RideController extends Notifier<RideState> {
   /// après un refus définitif du cœur, et sans remettre à faux l'indicateur d'abandon de la
   /// relecture du paiement Wave. « Actualiser » passe par [reload], les événements (réseau, direct, premier plan) par [autoReload].
   Future<void> followReload() async {
-    if (state.rideId == null || _definitiveFailure || _autoBlocked || _reads.isNotEmpty) return;
+    // Relecture Wave arrêtée par un refus (401, 403, 404) : le suivi périodique ne relit pas non plus.
+    if (state.rideId == null ||
+        _definitiveFailure ||
+        state.waveReadStopped ||
+        _autoBlocked ||
+        _reads.isNotEmpty) {
+      return;
+    }
     await _load(_generation);
   }
 
@@ -338,7 +345,7 @@ class RideController extends Notifier<RideState> {
       _onFreshRide(ride, read: true);
       // Lecture réussie : « Actualiser » et la relecture automatique ont fait leur travail.
       if (state.readFailed || state.rereadPending || state.waveReadStopped) {
-        state = state.copyWith(readFailed: false, rereadPending: false, waveReadStopped: false);
+        state = state.copyWith(readFailed: false, rereadPending: false, clearWaveStop: true);
       }
       // Relecture du paiement Wave arrêtée par un refus : elle reprend (une course plus récente
       // l'a déjà relancée par [_settle]).
@@ -349,6 +356,7 @@ class RideController extends Notifier<RideState> {
       if (keyGone && _queuedKey == trackedKey) _expireWaiting();
     } on NetworkUnavailable {
       if (!_current(generation) || _superseded(seq)) return;
+      _noteWaveStopCause(RideFailure.network);
       // Course déjà connue : on la garde, l'écran dit seulement que le réseau manque, et la
       // relecture automatique continue (hors attente Wave, qui relit déjà de son côté).
       state = state.ride == null
@@ -369,7 +377,7 @@ class RideController extends Notifier<RideState> {
       if (_inWaveStage && _isDefinitive(failure)) {
         // Paiement Wave : le refus ne fait pas perdre l'encaissement. La course, le montant et
         // les gestes restent, la relecture s'arrête et l'écran le dit (« Actualiser »).
-        _giveUpWave();
+        _giveUpWave(failure);
         state = state.copyWith(offline: false, readFailed: false, rereadPending: false);
         return;
       }
@@ -409,6 +417,7 @@ class RideController extends Notifier<RideState> {
   /// et n'affiche rien, [RideState.readFailed] ouvre le message et « Actualiser », et
   /// [RideState.rereadPending] la relecture automatique de l'hôte.
   void _keepAfterReadFailure() {
+    _noteWaveStopCause(RideFailure.unexpected);
     final bool wave = state.waveStage != null;
     state = state.copyWith(offline: false, readFailed: !wave, rereadPending: !wave);
   }
@@ -421,10 +430,18 @@ class RideController extends Notifier<RideState> {
 
   /// Refus définitif (401, 403, 404) pendant l'étape Wave : plus de relecture automatique, et
   /// l'écran le dit.
-  void _giveUpWave() {
+  void _giveUpWave(RideFailure cause) {
     _waveGaveUp = true;
     _stopWave();
-    if (_inWaveStage && !state.waveReadStopped) state = state.copyWith(waveReadStopped: true);
+    if (_inWaveStage && state.waveStopCause != cause) state = state.copyWith(waveStopCause: cause);
+  }
+
+  /// « Actualiser » (ou une relecture automatique) a échoué sans refus définitif alors que la
+  /// relecture Wave est arrêtée : le message dit la dernière réponse, sans second message.
+  void _noteWaveStopCause(RideFailure cause) {
+    if (state.waveReadStopped && state.waveStopCause != cause) {
+      state = state.copyWith(waveStopCause: cause);
+    }
   }
 
   /// Un refus définitif du cœur (401, 403, 404) : ni session, ni droit, ni course.
@@ -592,7 +609,7 @@ class RideController extends Notifier<RideState> {
       waveStage: stage,
       // Relecture arrêtée : le message reste tant que la course est à l'étape Wave et
       // qu'aucune lecture n'a réussi (un état reçu en direct ne prouve pas que le refus est levé).
-      waveReadStopped: stage != null && _waveGaveUp,
+      waveStopCause: stage != null && _waveGaveUp ? state.waveStopCause : null,
       // Une course vue en attente de Wave puis `PAYEE` : « Course payée » s'affiche.
       paidAfterWait:
           ride.status == RideStatus.paid && (state.waveStage != null || state.paidAfterWait),
@@ -661,7 +678,7 @@ class RideController extends Notifier<RideState> {
       if (_current(generation)) {
         _noteReadProblem(problem);
         if (problem.status == 401 || problem.status == 403 || problem.status == 404) {
-          _giveUpWave();
+          _giveUpWave(rideFailureFromProblem(problem));
         }
       }
     } on Object {

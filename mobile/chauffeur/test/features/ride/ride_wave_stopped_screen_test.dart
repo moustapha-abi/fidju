@@ -68,7 +68,14 @@ void main() {
           await pumpStopped(tester, stage.value, status: status);
 
           expect(find.text(fr.rideLoadFailedTitle), findsOneWidget);
-          expect(find.text(fr.rideFailureUnexpected), findsOneWidget);
+          expect(
+            find.text(switch (status) {
+              401 => fr.rideFailureSessionRequired,
+              403 => fr.rideFailureForbidden,
+              _ => fr.rideFailureNotFound,
+            }),
+            findsOneWidget,
+          );
           expect(button(fr.rideRefresh), findsOneWidget);
           expect(button(fr.waveQrTitle), findsOneWidget);
           expect(find.byType(CircularProgressIndicator), findsNothing, reason: 'l’anneau ne tourne plus');
@@ -186,6 +193,23 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('échec réseau puis 5xx : un seul message, exact', (tester) async {
+      final FakeRideGateway gateway = await pumpStopped(tester, stages['attente']!, status: 403);
+      expect(find.text(fr.rideFailureForbidden), findsOneWidget);
+
+      gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+      await tapRefresh(tester);
+      expect(find.text(fr.rideFailureNetwork), findsOneWidget);
+      expect(find.text(fr.rideFailureForbidden), findsNothing);
+      expect(find.text(fr.rideLoadFailedTitle), findsOneWidget);
+
+      gateway.loadError = const ApiProblem(status: 503);
+      await tapRefresh(tester);
+      expect(find.text(fr.rideFailureUnexpected), findsOneWidget);
+      expect(find.text(fr.rideFailureNetwork), findsNothing);
+      expect(find.text(fr.rideLoadFailedTitle), findsOneWidget);
+    });
 
     testWidgets('double toucher : une seule lecture', (tester) async {
       final FakeRideGateway gateway = await pumpStopped(tester, stages['attente']!);

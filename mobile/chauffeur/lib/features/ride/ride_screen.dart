@@ -649,8 +649,9 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                       ? (waiting ? l10n.waveWaitingOffline : l10n.waveFallbackOffline)
                       : null,
                   // Le message reprend les textes de la lecture impossible (comme `readFailureNotice`).
+                  // Texte de la cause : session, accès, course introuvable, réseau ou lecture.
                   stoppedTitle: stopped ? l10n.rideLoadFailedTitle : null,
-                  stoppedText: stopped ? failureText(l10n, RideFailure.unexpected) : null,
+                  stoppedText: stopped ? failureText(l10n, state.waveStopCause) : null,
                 ),
               ],
             ),
