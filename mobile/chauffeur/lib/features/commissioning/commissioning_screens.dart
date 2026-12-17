@@ -364,11 +364,14 @@ class CommissioningKeyDetails extends StatelessWidget {
             label: l10n.commissioningPublicKey,
             children: <Widget>[
               PemBox(publicKey.pem),
-              FidjuButton(
-                label: l10n.commissioningCopy,
-                icon: Icons.content_copy,
-                variant: FidjuButtonVariant.secondary,
-                onPressed: () => unawaited(_copy(context)),
+              // Builder : le message est confié au messager de la zone défilante (RecetteScaffold), non à celui de l'écran.
+              Builder(
+                builder: (BuildContext inner) => FidjuButton(
+                  label: l10n.commissioningCopy,
+                  icon: Icons.content_copy,
+                  variant: FidjuButtonVariant.secondary,
+                  onPressed: () => unawaited(_copy(inner)),
+                ),
               ),
             ],
           ),
