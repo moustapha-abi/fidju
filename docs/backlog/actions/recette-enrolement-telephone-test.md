@@ -5,7 +5,7 @@
 - Durée : une heure environ (estimation, non mesurée)
 - Lecteur : une personne qui sait ouvrir un Terminal et recopier une commande. Remplacer seulement ce qui est entre `<` et `>`.
 
-> **Cette fiche n'est pas utilisable avant la livraison de l'écran de mise en service dans l'APK de recette.** L'écran n'est pas dans l'app : sa maquette est en revue (#662, proposition 61 de `docs/design/README.md`) et le choix de la façon dont la clé quitte le téléphone (copie ou code QR) est ouvert. Les étapes 4 et 5 décrivent l'écran d'après la maquette, sans trancher. Ne rien essayer avant que l'issue #641 dise que l'écran est livré.
+> **Cette fiche n'est utilisable qu'avec un APK chauffeur de recette qui porte l'écran de mise en service.** L'écran est écrit (app chauffeur, `mobile/chauffeur/lib/features/commissioning/`) et la compilation de recette l'active (`mobile.yml`, job `apk-recette`), mais l'APK n'est compilé que sur un push vers `main` : tant que la pull request de #641 n'est pas fusionnée et que l'APK publié n'en est pas issu, rien de ce qui suit ne peut être essayé. Le choix de la copie de la clé (et non d'un code QR) est fait : choix A du product owner titulaire, 16 décembre 2026. Les libellés ci-dessous sont ceux de l'app (`mobile/chauffeur/lib/l10n/app_fr.arb`, clés `commissioning*`) ; l'écran n'a jamais été vu sur un téléphone.
 
 Aucun mot de passe, clé ni adresse IP dans cette fiche. `<ADRESSE>` est l'adresse IPv4 du serveur de recette, reçue hors dépôt ; `prenom` est votre compte d'administration sur le serveur (comme dans `recette-deploiement.md`). **Ne publiez dans l'issue ni l'IMEI du téléphone, ni l'adresse du serveur, ni le secret.**
 
@@ -54,20 +54,20 @@ Sur le téléphone, ouvrir `https://recette.fidju.sn/apk/`, se connecter avec `t
 
 ## 4. Mise en service sur le téléphone
 
-D'après la maquette, **libellés à valider à la livraison** :
+Libellés de l'app :
 
-1. Au premier lancement, l'écran de mise en service s'ouvre (pastille jaune « RECETTE »).
-2. Y coller l'identifiant de la fiche (« Coller l'identifiant »). Pour l'amener sur le téléphone, envoyez-le-vous par message, puis copiez-le : **ce message ne sert qu'à cette saisie, jamais à l'étape 9**.
-3. « Valider l'identifiant » : l'app contrôle le format et crée la clé. **L'identifiant ne peut plus être changé sur ce téléphone** : relisez-le avant.
-4. L'écran « Clé créée » montre l'identifiant verrouillé, l'empreinte (8 groupes de 8 caractères) et la clé publique. **Laissez-le ouvert** pour l'étape 6.
+1. Au premier lancement, l'écran « Mise en service du téléphone de test » s'ouvre (pastille « Recette »).
+2. Y coller l'identifiant de la fiche : toucher « Coller l'identifiant » (champ « Identifiant de la fiche », forme attendue `fidju-tablette-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`). Pour l'amener sur le téléphone, envoyez-le-vous par message, puis copiez-le : **ce message ne sert qu'à cette saisie, jamais à l'étape 9**.
+3. Toucher « Valider l'identifiant » : l'app contrôle le format et crée la clé. Si elle affiche « Format refusé », rien n'est enregistré : recopier l'identifiant depuis la fiche (minuscules, préfixe `fidju-tablette-`). Si elle affiche « La clé n'a pas pu être créée », rien n'est verrouillé : réessayer. **Une fois la clé créée, l'identifiant ne peut plus être changé sur ce téléphone** : relisez-le avant.
+4. L'écran « Clé du téléphone » (« Clé créée », « Identifiant verrouillé ») montre l'identifiant, l'« Empreinte de la clé publique » (8 groupes de 8 caractères) et la « Clé publique ». Il dit : « Tant que ce téléphone n'est pas enrôlé, aucun chauffeur ne peut se connecter. » **Laissez-le ouvert** pour l'étape 6. Aux lancements suivants, il se rouvre par la porte « Identifiant et clé » de l'écran de connexion.
 
 ## 5. Récupérer la clé publique dans `cle.pem`
 
-Le choix copie ou code QR n'est pas fait (#662). Quelle que soit la façon retenue, il faut un fichier `cle.pem`, hors du dépôt, en texte brut, de quatre lignes : `-----BEGIN PUBLIC KEY-----`, une ligne de 64 caractères, une de 60, `-----END PUBLIC KEY-----`.
+Sur l'écran « Clé du téléphone », toucher « Copier la clé publique » (message « Clé publique copiée. ») : l'app met **la clé publique seule**, au format PEM, dans le presse-papiers du téléphone. L'amener sur l'ordinateur (message à soi-même, courriel à soi-même), sans y joindre l'empreinte ni l'identifiant, puis l'enregistrer en `cle.pem`, hors du dépôt, en texte brut. Le fichier fait quatre lignes : `-----BEGIN PUBLIC KEY-----`, une ligne de 64 caractères, une de 60, `-----END PUBLIC KEY-----`.
 
 ```sh
 mkdir -p ~/fidju-enrolement && cd ~/fidju-enrolement
-# enregistrer le texte de la clé en cle.pem (si elle est dans le presse-papiers du Mac : pbpaste > cle.pem)
+# enregistrer le texte de la clé en cle.pem (s'il est dans le presse-papiers du Mac : pbpaste > cle.pem)
 openssl pkey -pubin -in cle.pem -noout -text
 ```
 
@@ -88,11 +88,11 @@ c09653f3 745571f9
 2f523299 bdc9c2a1
 ```
 
-Comparez **les 8 groupes** avec ceux de **l'écran du téléphone**. Une seule différence, même d'un caractère : **pas de `creer`** ; `rm ~/fidju-enrolement/cle.pem`, refaire l'étape 5 ; si l'écart persiste, le canal n'est pas sûr : arrêter et prévenir `devops`. Une empreinte reçue avec la clé ne compte pas.
+Comparez **les 8 groupes** avec ceux de **l'écran du téléphone** (« Empreinte de la clé publique », que l'app invite à comparer « avant de lancer le script »). Une seule différence, même d'un caractère : **pas de `creer`** ; `rm ~/fidju-enrolement/cle.pem`, refaire l'étape 5 ; si l'écart persiste, le canal n'est pas sûr : arrêter et prévenir `devops`. Une empreinte reçue avec la clé ne compte pas.
 
 ## 7. Recopier l'identifiant depuis la fiche
 
-Sur la fiche (étape 2), **Copier l'identifiant** ; vérifiez qu'il est identique à celui, verrouillé, de l'écran du téléphone. Puis, dans le Terminal, entre apostrophes :
+Sur la fiche (étape 2), **Copier l'identifiant** ; vérifiez qu'il est identique à celui, verrouillé, de l'écran du téléphone (l'écran met en gras la partie que le script lit, l'UUID ; le script accepte aussi l'identifiant complet). Puis, dans le Terminal, entre apostrophes :
 
 ```sh
 ID='<identifiant copié depuis la fiche du back-office>'
@@ -198,7 +198,8 @@ Ne collez dans l'issue ni le secret, ni l'historique du Terminal, ni une capture
 
 ## Ce qui n'est pas vérifié
 
-- **L'écran de mise en service n'existe pas** : libellés de la maquette (#662, « à valider »), choix copie ou QR ouvert. Aucune étape n'a été jouée sur un téléphone ni sur le serveur de recette.
+- **L'écran de mise en service n'a jamais tourné sur un téléphone** : libellés relus dans `app_fr.arb`, pas à l'écran. L'APK de recette qui le porte n'est compilé que sur `main` (job `apk-recette`, non essayé avant fusion). Aucune étape n'a été jouée sur un téléphone ni sur le serveur de recette.
+- **Adresse de retour de l'APK** : `sn.fidju.chauffeur:/retour`, la valeur par défaut de `--adresse-retour` du script, donc celle que le client reçoit. Si l'option est changée au `creer`, l'APK ne correspond plus.
 - **Le script n'a tourné que contre un faux serveur d'administration** (`tester-enroler-tablette.sh`) ; contre un vrai Keycloak, seule la CI le rejoue (`essayer-connexion-chauffeur.sh`, forme préfixée pour le réenrôlement et la désactivation). Docker n'était pas disponible pour le préparer.
 - **La saisie du secret par `read -rs`** (étape 8) diffère de la procédure « Reprise » et n'a pas été rejouée.
 - **La désactivation par la console** (étape 12, point 2) est l'équivalent de `desactiver` d'après le code du script (`enabled = false`) ; les libellés exacts de la console ne sont pas relus ici.
