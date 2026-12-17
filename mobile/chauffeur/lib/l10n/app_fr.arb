@@ -1618,7 +1618,7 @@
   },
   "hailedFailureUnexpected": "Impossible de confirmer la destination : elle a peut-être été enregistrée. Touchez « Ajouter la destination » pour la refaire.",
   "@hailedFailureUnexpected": {
-    "description": "Réponse illisible ou erreur interne."
+    "description": "Réponse illisible, erreur interne ou alerte sortie de la file sans réponse du cœur."
   },
   "hailedFailureLandmarksUnexpected": "Les repères n’ont pas pu être lus. La destination pourra être ajoutée plus tard.",
   "@hailedFailureLandmarksUnexpected": {
@@ -1639,6 +1639,10 @@
   "alertConfirmText": "L’opérateur de FIDJU recevra aussitôt :",
   "@alertConfirmText": {
     "description": "Phrase d’introduction des deux lignes de ce que l’opérateur reçoit."
+  },
+  "alertConfirmTextOffline": "L’opérateur de FIDJU recevra :",
+  "@alertConfirmTextOffline": {
+    "description": "Phrase d’introduction de la confirmation de l’alerte sans réseau : sans « aussitôt », l’alerte est gardée sur le téléphone et part au retour du réseau."
   },
   "alertReceivesRide": "La course en cours",
   "@alertReceivesRide": {
@@ -1668,9 +1672,45 @@
   "@alertOfflineBanner": {
     "description": "Bandeau « Hors réseau » de l’écran d’alerte, court comme sur les autres écrans ; la raison est écrite au-dessus du bouton."
   },
-  "alertOfflineReason": "Pas de réseau : l’alerte ne peut pas partir pour le moment. Elle n’est pas gardée sur le téléphone.",
+  "alertOfflineReason": "Pas de réseau : l’alerte sera mise en file et partira dès le retour du réseau.",
   "@alertOfflineReason": {
-    "description": "Raison écrite au-dessus du bouton d’envoi inactif quand le téléphone n’a pas de réseau (la mise en file de l’alerte n’existe pas encore)."
+    "description": "Raison écrite au-dessus du bouton d’envoi, qui reste actif, quand le téléphone n’a pas de réseau : l’alerte est gardée dans la file locale (maquette c_alerte, texte d.al.cfHl)."
+  },
+  "alertQueuedPill": "Alerte en attente",
+  "@alertQueuedPill": {
+    "description": "Pastille rouge de l’écran « Alerte en attente d’envoi » : l’alerte est gardée sur le téléphone, jamais « envoyée » (maquette d.st.alerteFile)."
+  },
+  "alertQueuedTitle": "Alerte en attente d’envoi",
+  "@alertQueuedTitle": {
+    "description": "Titre de la carte de l’écran « Alerte en attente d’envoi » et du bandeau de la course (maquette d.al.hl)."
+  },
+  "alertQueuedTextOffline": "L’opérateur n’a pas encore reçu l’alerte. Elle partira dès le retour du réseau. Gardez le téléphone allumé.",
+  "@alertQueuedTextOffline": {
+    "description": "Texte de la carte « en attente d’envoi » sans réseau : maquette d.al.hlTexte sans « Appelez-le sans attendre » (aucun numéro n’est servi à l’app)."
+  },
+  "alertQueuedTextOnline": "L’opérateur n’a pas encore reçu l’alerte. Elle partira dès que le téléphone pourra l’envoyer.",
+  "@alertQueuedTextOnline": {
+    "description": "Texte de la carte « en attente d’envoi » quand le téléphone a du réseau (serveur occupé, alerte retenue derrière une autre action) : ne promet aucune durée."
+  },
+  "alertStripQueuedText": "L’opérateur ne l’a pas encore reçue. Elle partira seule, sans rien refaire. Gardez le téléphone allumé.",
+  "@alertStripQueuedText": {
+    "description": "Texte du bandeau de la course quand une alerte est gardée sur le téléphone."
+  },
+  "alertStripUnconfirmed": "L’envoi n’est pas confirmé : nous ne savons pas si l’alerte est partie. Touchez « Alerte » pour la renvoyer.",
+  "@alertStripUnconfirmed": {
+    "description": "Texte du bandeau de la course quand l’issue d’un envoi d’alerte est inconnue."
+  },
+  "alertStripUnconfirmedNoButton": "L’envoi n’est pas confirmé : nous ne savons pas si l’alerte est partie.",
+  "@alertStripUnconfirmedNoButton": {
+    "description": "Texte du bandeau d’un envoi d’alerte dont l’issue est inconnue, sur un écran qui n’offre pas le bouton « Alerte » (« Disponible »)."
+  },
+  "alertStripSeen": "Compris",
+  "@alertStripSeen": {
+    "description": "Bouton du bandeau de la course : le chauffeur a lu que l’alerte est partie ou ne l’est pas, le bandeau se retire."
+  },
+  "alertStripSeenSemantics": "Compris, fermer le message sur l’alerte",
+  "@alertStripSeenSemantics": {
+    "description": "Libellé accessible du bouton « Compris » du bandeau de l’alerte."
   },
   "alertSentPill": "Alerte envoyée",
   "@alertSentPill": {
@@ -1690,7 +1730,7 @@
   },
   "alertRetry": "Réessayer l’envoi",
   "@alertRetry": {
-    "description": "Bouton après un échec qui ne dit pas si l’alerte est partie : renvoie avec la même clé d’idempotence."
+    "description": "Bouton après un envoi dont l’issue est inconnue : refait le geste et crée une nouvelle alerte (nouvelle clé d’idempotence)."
   },
   "alertFailedTitle": "Alerte non envoyée",
   "@alertFailedTitle": {
@@ -1698,7 +1738,7 @@
   },
   "alertUncertainTitle": "Envoi non confirmé",
   "@alertUncertainTitle": {
-    "description": "Titre quand le cœur n’a pas répondu : on ne sait pas si l’alerte est partie."
+    "description": "Titre quand l’issue de l’envoi est inconnue : on ne sait pas si l’alerte est partie."
   },
   "alertFailureNotActive": "Cette course n’est pas en cours : l’alerte n’a pas été envoyée.",
   "@alertFailureNotActive": {
@@ -1720,21 +1760,9 @@
   "@alertFailureRefused": {
     "description": "Autre refus définitif du cœur, code inconnu compris."
   },
-  "alertFailureNetwork": "Le serveur n’a pas répondu : nous ne savons pas si l’alerte est partie. Touchez « Réessayer l’envoi ».",
-  "@alertFailureNetwork": {
-    "description": "Coupure ou délai dépassé pendant l’envoi."
-  },
-  "alertFailureServerBusy": "Le serveur est occupé : nous ne savons pas si l’alerte est partie. Touchez « Réessayer l’envoi ».",
-  "@alertFailureServerBusy": {
-    "description": "Panne passagère du cœur (5xx, trop de demandes)."
-  },
-  "alertFailureInProgress": "Le serveur traite déjà l’alerte. Patientez un instant, puis touchez « Réessayer l’envoi ».",
-  "@alertFailureInProgress": {
-    "description": "Requête de même clé déjà en cours."
-  },
   "alertFailureUnexpected": "L’envoi n’est pas confirmé. Touchez « Réessayer l’envoi ».",
   "@alertFailureUnexpected": {
-    "description": "Réponse illisible ou erreur interne."
+    "description": "Réponse illisible, erreur interne ou alerte sortie de la file sans réponse du cœur."
   },
   "sessionExpiredTitle": "Votre session a expiré",
   "@sessionExpiredTitle": {
@@ -1906,6 +1934,10 @@
   "queueActionCash": "Encaissement en espèces",
   "@queueActionCash": {
     "description": "Action de la file : encaissement en espèces (d.file.a2)."
+  },
+  "queueActionAlert": "Alerte de sécurité",
+  "@queueActionAlert": {
+    "description": "Action de la file : alerte de sécurité du chauffeur (L1-SAF-01)."
   },
   "queueActionOther": "Autre action",
   "@queueActionOther": {

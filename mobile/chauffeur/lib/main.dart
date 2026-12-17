@@ -8,6 +8,7 @@ import 'app.dart';
 import 'core/app_overrides.dart';
 import 'core/outbox_wiring.dart';
 import 'data/local/local_databases.dart';
+import 'features/alert/alert_host.dart';
 import 'features/auth/configuration_error_app.dart';
 import 'features/auth/driver_auth_config.dart';
 import 'features/commissioning/recette_build.dart';
@@ -61,7 +62,7 @@ Future<void> main() async {
       // La file locale se relance au démarrage, au retour du réseau et à la connexion.
       // Suivi des positions (L1-TRK-01) : sans `trackingConfigRefreshIntervalProvider`,
       // fourni par aucune app, il reste à l'arrêt : aucune position mesurée ni envoyée.
-      child: const TrackingHost(child: OutboxHost(child: ChauffeurApp())),
+      child: const TrackingHost(child: AlertHost(child: OutboxHost(child: ChauffeurApp()))),
     ),
   );
   runApp(chauffeurRoot(plan: plan, app: app));

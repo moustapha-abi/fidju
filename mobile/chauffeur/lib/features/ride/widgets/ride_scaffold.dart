@@ -9,7 +9,7 @@ const double _actionsMaxShare = 0.5;
 
 /// Part maximale de la hauteur de l'écran réservée au bandeau du haut : au-delà
 /// (texte à 200 %), il défile, pour ne jamais pousser le panneau hors de l'écran.
-const double _bannerMaxShare = 0.35;
+const double _bannerMaxShare = 0.40;
 
 /// Gabarit des écrans de course (maquette du chauffeur en portrait) : le haut de
 /// l'écran porte le logo et, quand le réseau manque, le bandeau « Hors réseau » ;

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../alert/widgets/alert_status_strip.dart';
 import '../hailed/hailed_controller.dart';
 import '../hailed/hailed_screen.dart';
 import '../hailed/hailed_state.dart';
@@ -63,6 +64,8 @@ class ServiceScreen extends ConsumerWidget {
         : vehicle.plateNumber;
     final String? vehicleSubtitle = vehicle?.fleetNumber == null ? null : vehicle!.plateNumber;
 
+    // Alerte restée dans la file ou refusée après la course : lue aussi sur « Disponible ».
+    final Widget? alertStrip = alertStatusStrip(ref);
     Widget scaffold({
       required Widget body,
       List<Widget> actions = const <Widget>[],
@@ -76,14 +79,17 @@ class ServiceScreen extends ConsumerWidget {
       actions: actions,
       dark: dark,
       scrollHint: scrollHint,
-      banner: offlineBanner
-          ? OfflineStrip(
-              message: l10n.serviceOfflineBanner,
-              onSee: () => unawaited(openQueueScreen(context)),
-              seeLabel: l10n.queueSee,
-              seeSemanticLabel: l10n.queueSeeSemantics,
-            )
-          : null,
+      banner: stackBanners(
+        alertStrip,
+        offlineBanner
+            ? OfflineStrip(
+                message: l10n.serviceOfflineBanner,
+                onSee: () => unawaited(openQueueScreen(context)),
+                seeLabel: l10n.queueSee,
+                seeSemanticLabel: l10n.queueSeeSemantics,
+              )
+            : null,
+      ),
     );
 
     final Widget screen = switch (state.phase) {
