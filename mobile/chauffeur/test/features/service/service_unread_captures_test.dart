@@ -63,6 +63,8 @@ void main() {
 
   testWidgets('capture service non lu texte 200', (tester) async {
     await pumpService(tester, unread(), boundaryKey: boundary, textScale: 2.0);
+    // Preuve exacte, avec les vraies polices : « Actualiser » est visible sans défiler.
+    expect(tester.getRect(find.widgetWithText(ServiceButton, fr.serviceRefresh)).bottom, lessThanOrEqualTo(800));
     await shoot(tester, '03-service-non-lu-texte-200');
   }, skip: !capture);
 

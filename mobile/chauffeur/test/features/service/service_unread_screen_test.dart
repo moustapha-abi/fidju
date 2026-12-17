@@ -169,21 +169,46 @@ void main() {
     });
   });
 
-  group('texte agrandi : le corps défile, les deux boutons restent visibles', () {
-    for (final double scale in <double>[1.3, 2.0]) {
-      testWidgets('${(scale * 100).round()} % : aucun débordement, « Actualiser » visible', (tester) async {
-        await pumpService(tester, unreadGateway(), textScale: scale);
+  group('texte agrandi : aucun débordement, « Actualiser » atteignable', () {
+    testWidgets('130 % : aucun débordement, « Actualiser » visible sans défiler', (tester) async {
+      await pumpService(tester, unreadGateway(), textScale: 1.3);
 
-        expect(tester.takeException(), isNull);
-        expect(find.text(fr.serviceUnreadTitle), findsOneWidget);
-        expect(button(fr.serviceStart), findsOneWidget);
-        expect(button(fr.serviceRefresh), findsOneWidget);
-        final Rect refresh = tester.getRect(button(fr.serviceRefresh));
-        expect(refresh.bottom, lessThanOrEqualTo(800));
-        expect(refresh.top, greaterThanOrEqualTo(0));
-        expect(refresh.height, greaterThanOrEqualTo(64));
-        expect(tester.getRect(button(fr.serviceStart)).height, greaterThanOrEqualTo(72));
-      });
-    }
+      expect(tester.takeException(), isNull);
+      expect(find.text(fr.serviceUnreadTitle), findsOneWidget);
+      expect(button(fr.serviceStart), findsOneWidget);
+      expect(button(fr.serviceRefresh), findsOneWidget);
+      final Rect refresh = tester.getRect(button(fr.serviceRefresh));
+      expect(refresh.bottom, lessThanOrEqualTo(800));
+      expect(refresh.top, greaterThanOrEqualTo(0));
+      expect(refresh.height, greaterThanOrEqualTo(64));
+      expect(tester.getRect(button(fr.serviceStart)).height, greaterThanOrEqualTo(72));
+    });
+
+    // La police des tests est plus large que Outfit : à 200 %, le bouton peut y demander un
+    // défilement. Avec les vraies polices, la capture 03
+    // (`service_unread_captures_test.dart`) montre le bouton visible sans défiler.
+    testWidgets('200 % : aucun débordement, « Actualiser » atteignable et il relance la lecture', (tester) async {
+      final FakeShiftGateway gateway = unreadGateway();
+      await pumpService(tester, gateway, textScale: 2.0);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(fr.serviceUnreadTitle), findsOneWidget);
+      expect(button(fr.serviceStart), findsOneWidget);
+      expect(button(fr.serviceRefresh), findsOneWidget);
+
+      await tester.ensureVisible(button(fr.serviceRefresh));
+      await tester.pumpAndSettle();
+      final Rect refresh = tester.getRect(button(fr.serviceRefresh));
+      expect(refresh.top, greaterThanOrEqualTo(0));
+      expect(refresh.bottom, lessThanOrEqualTo(800));
+      expect(refresh.height, greaterThanOrEqualTo(64));
+      expect(tester.getRect(button(fr.serviceStart)).height, greaterThanOrEqualTo(72));
+
+      expect(gateway.loadCount, 1);
+      await tester.tap(button(fr.serviceRefresh));
+      await tester.pumpAndSettle();
+      expect(gateway.loadCount, 2);
+      expect(tester.takeException(), isNull);
+    });
   });
 }
