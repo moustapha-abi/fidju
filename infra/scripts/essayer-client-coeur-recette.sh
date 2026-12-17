@@ -19,8 +19,8 @@
 #   derive         ajoute à la main des droits en trop et des flux ouverts, et prouve qu'ils sont réels (jeton) ;
 #                  à suivre d'un redémarrage de Keycloak puis du mode « controle » (ils doivent avoir disparu) ;
 #   ancien-refuse  le secret du <fichier de l'ancien secret> est refusé, le secret courant accepté (rotation) ;
-#   ferme          client désactivé, fichier de secret vidé, le secret du <fichier de l'ancien secret> est refusé
-#                  (geste d'urgence) ;
+#   ferme          client désactivé, fichier de secret contenant la valeur réservée FERME, le secret du <fichier de
+#                  l'ancien secret> est refusé, la valeur réservée aussi (geste d'urgence) ;
 #   desactive      client désactivé, le secret du <fichier de l'ancien secret> est refusé (secret illisible) ;
 #   supprimer-client  supprime le client (simule un client absent ; le redémarrage de Keycloak le recrée).
 # Aucune valeur secrète ne passe en argument d'une commande (visible dans `ps`) : fichiers d'un dossier privé, lus par
@@ -167,7 +167,9 @@ if [ "$mode" = ancien-refuse ] || [ "$mode" = ferme ] || [ "$mode" = desactive ]
     [ -n "$id_coeur" ] || ko "client fidju-backend introuvable (il devait être désactivé, pas supprimé)"
     verifie "client désactivé" "false" "$([ -n "$id_coeur" ] && api GET "fidju/clients/$id_coeur" | jq -r '.enabled')"
     if [ "$mode" = ferme ]; then
-      verifie "fichier de secret vidé" "0" "$([ -s "$fichier_secret" ] && echo 1 || echo 0)"
+      verifie "fichier de secret : valeur réservée FERME" "FERME" "$(cat "$fichier_secret")"
+      jeton "$fichier_secret" --data grant_type=client_credentials
+      sans_jeton && ok "la valeur réservée FERME n'est jamais un secret accepté (HTTP $code_jeton)" || ko "la valeur réservée donne un jeton"
     fi
   fi
 fi
@@ -180,7 +182,7 @@ if [ "$mode" = derive ]; then
   api POST "fidju/clients/$id_coeur/scope-mappings/clients/$id_gestion" "[$(api GET "fidju/clients/$id_gestion/roles/realm-admin")]" >/dev/null
   api POST "fidju/users/$uid_compte/role-mappings/realm" "[$(api GET fidju/roles/ADMIN)]" >/dev/null
   api POST "fidju/clients/$id_coeur/scope-mappings/realm" "[$(api GET fidju/roles/ADMIN)]" >/dev/null
-  api PUT "fidju/clients/$id_coeur" '{"directAccessGrantsEnabled":true,"implicitFlowEnabled":true,"attributes":{"standard.token.exchange.enabled":"true","oidc.ciba.grant.enabled":"true"}}' >/dev/null
+  api PUT "fidju/clients/$id_coeur" '{"directAccessGrantsEnabled":true,"implicitFlowEnabled":true,"attributes":{"standard.token.exchange.enabled":"true","oidc.ciba.grant.enabled":"true","access.token.lifespan":"36000"}}' >/dev/null
   scope_offline="$(api GET fidju/client-scopes | jq -r '.[] | select(.name == "offline_access") | .id')"
   [ -z "$scope_offline" ] || api PUT "fidju/clients/$id_coeur/optional-client-scopes/$scope_offline" >/dev/null
   api POST "fidju/clients/$id_coeur/protocol-mappers/models" \
@@ -198,6 +200,7 @@ if [ "$mode" = derive ]; then
   else
     ko "plus de jeton de service après les dérives (HTTP $code_jeton)"
   fi
+  verifie "durée du jeton d'accès portée à 36000 secondes" "36000" "$(api GET "fidju/clients/$id_coeur" | jq -r '.attributes["access.token.lifespan"] // "absent"')"
   verifie "connexion directe par mot de passe ouverte sur le client" "true" "$(api GET "fidju/clients/$id_coeur" | jq -r '.directAccessGrantsEnabled')"
   verifie "portée facultative offline_access ajoutée" "oui" "$(api GET "fidju/clients/$id_coeur/optional-client-scopes" | jq -r 'map(.name) | if index("offline_access") then "oui" else "non" end')"
   verifie "mappeur ajouté à la main" "1" "$(api GET "fidju/clients/$id_coeur/protocol-mappers/models" | jq 'length')"
@@ -215,6 +218,7 @@ if [ "$mode" = controle ]; then
   verifie "ni appareil, ni CIBA, ni échange de jetons ; aucun jeton de renouvellement pour le compte de service" "false false false false" \
     "$(jq -r '[(.attributes["oauth2.device.authorization.grant.enabled"] // "false"), (.attributes["oidc.ciba.grant.enabled"] // "false"), (.attributes["standard.token.exchange.enabled"] // "false"), (.attributes["client_credentials.use_refresh_token"] // "false")] | join(" ")' <<<"$client")"
   verifie "portée de rôles limitée (fullScopeAllowed faux)" "false" "$(jq -r '.fullScopeAllowed' <<<"$client")"
+  verifie "durée du jeton d'accès : 300 secondes (fixée dans le client, pas héritée du royaume)" "300" "$(jq -r '.attributes["access.token.lifespan"] // "absent"' <<<"$client")"
   verifie "aucune adresse de retour, aucune origine admise" "0 0" "$(jq -r '[(.redirectUris // [] | length), (.webOrigins // [] | length)] | join(" ")' <<<"$client")"
   verifie "portées par défaut : acr, basic, roles (et service_account de Keycloak), aucune facultative (ni offline_access)" "oui 0" \
     "$(api GET "fidju/clients/$id_coeur/default-client-scopes" | jq -r 'map(.name) | if (. - ["acr","basic","roles","service_account"] | length) == 0 and index("roles") then "oui" else "non" end') $(api GET "fidju/clients/$id_coeur/optional-client-scopes" | jq 'length')"
@@ -309,6 +313,25 @@ if [ "$mode" = controle ]; then
     verifie "  … nom du royaume inchangé" "0" "$(api GET fidju | jq '(.displayName // "") | select(test("pirate"))' | wc -l | tr -d ' ')"
     coeur POST fidju/roles '{"name":"INTRUS"}'
     verifie "créer un rôle de royaume : refusé" "403" "$code"
+    role_realm_admin="$(api GET "fidju/clients/$id_gestion/roles/realm-admin")"
+    coeur POST "fidju/users/$uid/role-mappings/clients/$id_gestion" "[$role_realm_admin]"
+    verifie "donner realm-admin à un compte : refusé" "403" "$code"
+    [ "$code" != 204 ] || api DELETE "fidju/users/$uid/role-mappings/clients/$id_gestion" "[$role_realm_admin]" >/dev/null
+    coeur POST "fidju/users/$uid_compte/role-mappings/clients/$id_gestion" "[$role_realm_admin]"
+    verifie "donner realm-admin à son propre compte de service : refusé" "403" "$code"
+    [ "$code" != 204 ] || api DELETE "fidju/users/$uid_compte/role-mappings/clients/$id_gestion" "[$role_realm_admin]" >/dev/null
+    # Limite C22 connue, écrite ici pour ne pas être oubliée : avec manage-users, le cœur peut attribuer le rôle ADMIN
+    # de l'application (et réinitialiser un mot de passe). Keycloak ne sait pas restreindre les rôles attribuables sans
+    # les autorisations fines, non branchées. Le résultat est donc ENREGISTRÉ, sans faire échouer l'essai ; un 403
+    # signifierait que la limite a disparu.
+    role_admin_app="$(api GET fidju/roles/ADMIN)"
+    coeur POST "fidju/users/$uid/role-mappings/realm" "[$role_admin_app]"
+    case "$code" in
+      204) ok "LIMITE C22 CONNUE : donner le rôle ADMIN de l'application à un compte est ACCEPTÉ (204) avec manage-users" ;;
+      403) ok "donner le rôle ADMIN : refusé (403) : la limite C22 n'existe plus, la fiche est à corriger" ;;
+      *) ko "donner le rôle ADMIN : HTTP $code (204 ou 403 attendu)" ;;
+    esac
+    [ "$code" != 204 ] || coeur DELETE "fidju/users/$uid/role-mappings/realm" "[$role_admin_app]"
     coeur GET fidju/events
     verifie "lire le journal des événements : refusé" "403" "$code"
     coeur GET master/users

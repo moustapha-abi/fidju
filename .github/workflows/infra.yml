@@ -365,10 +365,11 @@ jobs:
       - name: Contrôler les scripts
         run: |
           shellcheck -x infra/recette/coeur/demarrer.sh infra/recette/keycloak/*.sh infra/recette/verifier-client-coeur.sh \
-            infra/recette/deployer.sh infra/scripts/essayer-client-coeur-recette.sh infra/scripts/tester-client-coeur-demarrer.sh \
+            infra/recette/deployer.sh infra/scripts/essayer-client-coeur-recette.sh infra/scripts/tester-client-coeur-demarrer.sh infra/scripts/tester-generer-secret-coeur.sh \
             infra/scripts/controler-royaume-recette.sh
           infra/scripts/controler-royaume-recette.sh
           infra/scripts/tester-client-coeur-demarrer.sh
+          infra/scripts/tester-generer-secret-coeur.sh
 
       # Secrets jetables comme le serveur les a : le secret du client fidju-backend est VIDE (créé ainsi par
       # deployer.sh). Fonctions d'attente partagées par les étapes suivantes.
@@ -522,7 +523,7 @@ jobs:
           apres="$(docker compose logs --no-color coeur | grep -c 'faux fournisseur Keycloak actif' || true)"
           [ "$apres" = "$avant" ] || { echo "Le cœur a de nouveau annoncé le faux annuaire après la pose du secret." >&2; exit 1; }
           # Aucune trace du secret : lignes de commande relevées, journaux de tous les services, configuration des conteneurs.
-          grep -qiE 'kcadm|KcAdmMain|org.keycloak.client' "$RUNNER_TEMP/echantillons-ps.txt" || { echo "Le relevé des processus n'a vu aucun kcadm : essai sans valeur ( lignes relevées)." >&2; exit 1; }
+          grep -qiE 'kcadm|KcAdmMain|org.keycloak.client' "$RUNNER_TEMP/echantillons-ps.txt" || { echo "Le relevé des processus n'a vu aucun kcadm : essai sans valeur ($(wc -l < "$RUNNER_TEMP/echantillons-ps.txt") lignes relevées)." >&2; exit 1; }
           echo "Relevé des processus de Keycloak : $(grep -ciE 'kcadm|KcAdmMain|org.keycloak.client' "$RUNNER_TEMP/echantillons-ps.txt") lignes kcadm vues."
           if grep -qF -f "$fichier" "$RUNNER_TEMP/echantillons-ps.txt"; then echo "SECRET DANS UNE LIGNE DE COMMANDE." >&2; exit 1; fi
           journaux="$(docker compose logs --no-color 2>&1)"
@@ -567,16 +568,42 @@ jobs:
           bash infra/recette/keycloak/generer-secret-coeur.sh --remplacer | tee "$RUNNER_TEMP/controles/generer-rotation.log"
           essayer ancien-refuse "$RUNNER_TEMP/ancien-secret" | tee "$RUNNER_TEMP/controles/essai-rotation.log"
           attendre_sain coeur
-          # Geste d'urgence : un seul script, le secret est retiré, le client désactivé, le cœur revient au faux annuaire.
+          grep -qF "l'ancien secret est refusé" "$RUNNER_TEMP/controles/generer-rotation.log"
+          # Geste d'urgence : un seul script. Le fichier reçoit la valeur réservée FERME, le client est désactivé, le cœur
+          # RESTE en mode Keycloak (jamais le faux annuaire), et le script finit par une preuve (jeton refusé).
           cp "$fichier" "$RUNNER_TEMP/secret-soupconne"
           bash infra/recette/keycloak/generer-secret-coeur.sh --fermer | tee "$RUNNER_TEMP/controles/generer-fermer.log"
-          grep -qF '[fidju-coeur] administration des comptes : faux annuaire' "$RUNNER_TEMP/controles/generer-fermer.log"
+          grep -qF 'FERMÉ' "$RUNNER_TEMP/controles/generer-fermer.log"
+          grep -qF "l'ancien secret est refusé" "$RUNNER_TEMP/controles/generer-fermer.log"
+          if grep -qF 'faux annuaire' "$RUNNER_TEMP/controles/generer-fermer.log"; then echo "Le cœur ne doit jamais revenir au faux annuaire après une fermeture." >&2; exit 1; fi
           essayer ferme "$RUNNER_TEMP/secret-soupconne" | tee "$RUNNER_TEMP/controles/essai-ferme.log"
-          infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR"
-          # Nouveau secret après la fermeture (le script ne remplace jamais, mais le fichier est vide : il en pose un).
+          infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR" | tee "$RUNNER_TEMP/controles/verifier-ferme.log"
+          grep -qF 'FERMÉ, preuve' "$RUNNER_TEMP/controles/verifier-ferme.log"
+          # Rejouable : « échec puis relance ». Relancé alors que le fichier est déjà fermé (c'est l'état d'une
+          # relance après une coupure), --fermer ne dit pas « rien à fermer » : il refait les redémarrages et finit par
+          # la même preuve.
+          bash infra/recette/keycloak/generer-secret-coeur.sh --fermer | tee "$RUNNER_TEMP/controles/generer-fermer-2.log"
+          grep -qF 'redémarrage de Keycloak' "$RUNNER_TEMP/controles/generer-fermer-2.log"
+          grep -qF 'client FERMÉ et prouvé' "$RUNNER_TEMP/controles/generer-fermer-2.log"
+          # Nouveau secret après la fermeture : le fichier est fermé, le script en pose un.
           bash infra/recette/keycloak/generer-secret-coeur.sh | tee "$RUNNER_TEMP/controles/generer-reouverture.log"
-          grep -qF '[fidju-coeur] administration des comptes : Keycloak' "$RUNNER_TEMP/controles/generer-reouverture.log"
-          essayer ancien-refuse "$RUNNER_TEMP/secret-soupconne"
+          grep -qF '[fidju-coeur] administration des comptes : Keycloak (secret du client fidju-backend posé)' "$RUNNER_TEMP/controles/generer-reouverture.log"
+          essayer ancien-refuse "$RUNNER_TEMP/secret-soupconne" | tee "$RUNNER_TEMP/controles/essai-reouverture.log"
+          attendre_sain coeur
+          # Pose rejouable : un secret est écrit dans le fichier sans que Keycloak redémarre (script interrompu après
+          # l'écriture). Relancé sans option, le script garde le secret, voit que le contrôle échoue, refait les
+          # redémarrages, puis conclut. Un secret conforme n'est PAS touché : seconde relance sans redémarrage.
+          chmod u+w "$fichier"; printf '%s' "$(openssl rand -hex 32)" > "$fichier"; chmod 0444 "$fichier"
+          cp "$fichier" "$RUNNER_TEMP/secret-interrompu"
+          bash infra/recette/keycloak/generer-secret-coeur.sh | tee "$RUNNER_TEMP/controles/generer-reprise.log"
+          grep -qF 'secret déjà posé : gardé' "$RUNNER_TEMP/controles/generer-reprise.log"
+          grep -qF 'redémarrages repris' "$RUNNER_TEMP/controles/generer-reprise.log"
+          cmp "$fichier" "$RUNNER_TEMP/secret-interrompu"
+          bash infra/recette/keycloak/generer-secret-coeur.sh | tee "$RUNNER_TEMP/controles/generer-rien.log"
+          grep -qF 'rien à refaire' "$RUNNER_TEMP/controles/generer-rien.log"
+          if grep -qF 'redémarrage de Keycloak' "$RUNNER_TEMP/controles/generer-rien.log"; then echo "Un état conforme ne doit rien redémarrer." >&2; exit 1; fi
+          cmp "$fichier" "$RUNNER_TEMP/secret-interrompu"
+          essayer controle | tee "$RUNNER_TEMP/controles/essai-controle-2.log"
 
       # La cause se lit : secret différent de celui que Keycloak a retenu, client absent, secret illisible.
       - name: Mauvais secret, client absent, secret illisible
@@ -666,7 +693,7 @@ jobs:
             infra/scripts/essayer-connexion-chauffeur.sh infra/scripts/enroler-tablette.sh \
             infra/scripts/controler-clients-tablette.sh infra/scripts/tester-controler-clients-tablette.sh \
             infra/scripts/tester-enroler-tablette.sh infra/scripts/essayer-connexion-passager-recette.sh \
-            infra/recette/coeur/demarrer.sh infra/scripts/essayer-client-coeur-recette.sh infra/scripts/tester-client-coeur-demarrer.sh
+            infra/recette/coeur/demarrer.sh infra/scripts/essayer-client-coeur-recette.sh infra/scripts/tester-client-coeur-demarrer.sh infra/scripts/tester-generer-secret-coeur.sh
           # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 10 ou 14 (le mot de passe d'origine est détruit).
           grep -Eq '^\$2a\$(10|14)\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
           infra/scripts/controler-royaume-recette.sh
@@ -681,6 +708,7 @@ jobs:
           infra/scripts/tester-enroler-tablette.sh
           # Client du cœur (#702) : logique de demarrer.sh et choix de l'annuaire, jouées sans Keycloak.
           infra/scripts/tester-client-coeur-demarrer.sh
+          infra/scripts/tester-generer-secret-coeur.sh
 
       # Extraction du fond de carte (L1-TRK-03), essayée sans réseau : source PMTiles et paquet de
       # glyphes factices. Dépendance vérifiée par empreinte (--require-hashes).
