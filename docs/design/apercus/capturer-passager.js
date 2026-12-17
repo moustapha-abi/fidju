@@ -129,8 +129,12 @@ function controleDansLaPage({ L, H, texte }) {
     const ta = app.querySelector('.champ.zone'), zone = app.querySelector('.ann-defile'), ok = app.querySelector('[data-note-ok]');
     if (ta && zone) {
       const r = ta.getBoundingClientRect(), zr = zone.getBoundingClientRect();
-      if (r.top < zr.top - 0.5 || r.bottom + 24 > zr.bottom + 0.5) pb.push('clavier ouvert : le champ du commentaire n\'est pas entièrement visible');
+      const ind = zone.parentElement.querySelector('.indice-defile'), marge = ind && !ind.hidden ? 24 : 0;
+      if (r.top < zr.top - 0.5 || r.bottom + marge > zr.bottom + 0.5) pb.push('clavier ouvert : le champ du commentaire n\'est pas entièrement visible');
     }
+    // À 100 %, la ligne d'avertissement (entre le libellé et le champ) reste entièrement visible clavier ouvert ; à 130 % elle peut défiler, le champ reste visible
+    const av = app.querySelector('.note-aide');
+    if (av && !texte && av.getBoundingClientRect().top < zone.getBoundingClientRect().top - 0.5) pb.push('clavier ouvert : la ligne d\'avertissement sort de la zone visible');
     if (ok && ok.getBoundingClientRect().bottom > boite.bottom - 300 + 0.5) pb.push('clavier ouvert : « Envoyer et terminer » passe sous le clavier');
     if (app.querySelector('[data-note-quitter]') && app.querySelector('[data-note-quitter]').getBoundingClientRect().width) pb.push('clavier ouvert : « Retour à l\'accueil » devrait être masqué');
   }

@@ -181,7 +181,7 @@ window.I18N = {
     'p.note.etoiles': '{n} étoiles sur 5',
     'p.note.aucune': 'Aucune étoile choisie',
     'p.note.compte': '{n}\u00a0/\u00a01\u00a0000',
-    'p.note.aide': 'Votre commentaire peut être lu par FIDJU, pas par le chauffeur. N’écrivez ni nom, ni numéro de téléphone, ni détail de santé.',
+    'p.note.aide': 'FIDJU peut lire votre commentaire. Le chauffeur ne le voit pas dans son application, mais il peut demander à le connaître. N’écrivez ni nom, ni numéro de téléphone, ni détail de santé.',
     'p.note.vide': 'Choisissez une note pour pouvoir envoyer. Vous pouvez aussi repartir sans noter.',
     'p.note.prete': 'Votre note sera envoyée à FIDJU.',
     'p.note.envoi': 'Envoi de la note…',

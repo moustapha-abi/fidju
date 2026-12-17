@@ -392,8 +392,9 @@
       ui.etoiles(c, n, 'note', { titre: 'note-t', verrou: verrou }) +
       '<p class="note-valeur' + (n ? ' choisie' : '') + '" id="note-valeur" role="status">' + (n ? ui.noteLib(c, n) : c.t('p.note.aucune')) + '</p>' +
       '<div class="note-comm"><div class="note-lib"><label for="note-comm">' + c.t('p.note.comm') + '</label><span id="note-compte" aria-hidden="true">' + c.t('p.note.compte', { n: comm.length }) + '</span></div>' +
+      '<p class="aide note-aide" id="note-aide">' + ic('info', 18) + '<span>' + c.t('p.note.aide') + '</span></p>' +
       '<label class="champ zone' + (verrou ? ' verrou' : '') + '"><textarea id="note-comm" data-note-comm rows="3" maxlength="1000" aria-describedby="note-aide"' + (verrou ? ' readonly' : '') + '>' + ui.esc(comm) + '</textarea></label>' +
-      '<p class="aide note-aide" id="note-aide">' + ic('info', 18) + '<span>' + c.t('p.note.aide') + '</span></p></div>';
+      '</div>';
     var etat = '<p class="msg msg-info grand' + (!envoi && c.online && !inc && n ? ' pret' : '') + '" id="note-raison" role="status">' + (raison.sp ? '<span class="disque-noir">' + ui.spinner(20, true) + '</span>' : ic(raison.ic, 22)) + '<span>' + c.t(raison.t) + '</span></p>';
     var btn = '<button type="button" class="btn btn-p" data-note-ok data-act="noterEnvoyer"' + (inactif ? ' disabled aria-disabled="true"' : '') + '>' + c.t(inc ? 'p.ann.reessayer' : 'p.note.envoyer') + '</button>' +
       '<button type="button" class="btn btn-s" data-note-quitter data-go="accueil"' + (envoi ? ' disabled aria-disabled="true"' : '') + '>' + c.t('p.retourAccueil') + '</button>';

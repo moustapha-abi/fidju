@@ -6,7 +6,7 @@ Captures du prototype (`docs/design/prototype/index.html`, parcours 1, étapes `
 | --- | --- |
 | `01-course-payee-aucune-etoile.png` | « Course payée » : aucune étoile, envoi inactif, « Vous pouvez aussi repartir sans noter. » |
 | `02-etoiles-choisies-sans-commentaire.png` | 4 étoiles, « 4 étoiles sur 5 », envoi actif |
-| `03-etoiles-choisies-avec-commentaire.png` | Avec commentaire et compteur, ligne d'avertissement |
+| `03-etoiles-choisies-avec-commentaire.png` | Avec commentaire et compteur ; ligne d'avertissement entre le libellé et le champ |
 | `04-clavier-ouvert-commentaire.png` | Clavier ouvert : champ visible, « Envoyer et terminer » au-dessus du clavier |
 | `05-envoi-en-cours.png` | Envoi : tout verrouillé |
 | `06-note-enregistree.png` | `201` : « Note enregistrée » |
