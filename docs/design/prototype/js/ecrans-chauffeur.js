@@ -815,12 +815,17 @@
      donc le véhicule est inconnu (en-tête vide), la phrase de lecture impossible est écrite au-dessus des boutons et « Actualiser »
      est offert en secondaire. Ouvrir son service reste possible : l'ouverture est alors gardée sur le téléphone (ADR 0014, point 4). */
   E.c_hors_service = function (c, d) {
-    var inc = !!d.hsIncertain;
+    var inc = !!d.hsIncertain, neutre = inc && !d.hsA;
     var dd = { hlCourt: true, vehiculeInconnu: inc, tri: d.tri };
-    var corps = '<div class="hs-carte">' + ic('arret', 32) + '<h1 class="chf-h1">' + c.t('d.st.horsService') + '</h1></div>' +
-      '<p class="chf-raison">' + ic('info', 22) + '<span>' + c.t('d.cnx.horsService') + '</span></p>' +
-      '<p class="chf-texte">' + c.t('d.hs.indice') + '</p>';
-    var actions = (inc ? '<p class="chf-raison" role="status">' + ic('info', 22) + '<span>' + c.t('d.hs.illisible') + '</span></p>' : '') +
+    /* Service non lu, option B (README 63, choix 2, recommandée) : titre neutre, ni « Hors service » ni « en service », sans rappel de
+       position ; la phrase de l'app (serviceLoadFailedText) suffit, sans la consigne d'ouverture. Option A (d.hsA) : accueil actuel. */
+    var corps = neutre
+      ? '<div class="hs-carte">' + ic('info', 32) + '<h1 class="chf-h1">' + c.t('d.hs.titreNeutre') + '</h1></div>' +
+        '<p class="chf-texte">' + c.t('d.hs.illisible') + '</p>'
+      : '<div class="hs-carte">' + ic('arret', 32) + '<h1 class="chf-h1">' + c.t('d.st.horsService') + '</h1></div>' +
+        '<p class="chf-raison">' + ic('info', 22) + '<span>' + c.t('d.cnx.horsService') + '</span></p>' +
+        '<p class="chf-texte">' + c.t('d.hs.indice') + '</p>';
+    var actions = (inc && !neutre ? '<p class="chf-raison" role="status">' + ic('info', 22) + '<span>' + c.t('d.hs.illisible') + '</span></p>' : '') +
       '<button type="button" class="btn btn-p tab-btn" data-go="controle">' + c.t('d.hs.prendre') + '</button>' +
       (inc ? '<button type="button" class="btn btn-s tab-btn2" data-go="hs-lecture">' + ic('actualiser', 24) + c.t('d.offre.actualiser') + '</button>' : '');
     return ecranChfDefile(c, dd, corps, actions, true);

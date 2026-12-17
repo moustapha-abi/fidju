@@ -253,6 +253,7 @@ window.I18N = {
     'd.cnx.tricycle': 'Tricycle {n}',
     'd.cnx.tablette': 'téléphone',
     'd.hs.indice': 'Touchez «\u00a0Prendre mon service\u00a0» pour contrôler le véhicule et ouvrir votre service.',
+    'd.hs.titreNeutre': 'Votre service',
     'd.hs.prendre': 'Prendre mon service',
     'd.hs.illisible': 'Impossible de lire l’état du service. Touchez «\u00a0Actualiser\u00a0».',
     'd.hs.lecture': 'Lecture de votre service…',
