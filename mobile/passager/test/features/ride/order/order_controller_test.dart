@@ -399,6 +399,49 @@ void main() {
       expect(r.state.failure, OrderFailureKind.rideAlreadyOpen);
     });
 
+    test('deux demandes en même temps (lancement et suivi) : une seule lecture, même résultat', () async {
+      final Rig r = await start();
+      final Completer<ApiResponse> page = Completer<ApiResponse>();
+      r.backend.listScript.add(page);
+
+      final Future<bool> first = r.controller.recoverOpenRide();
+      final Future<bool> second = r.controller.reopenOpenRide();
+      page.complete(ridePage(<Map<String, Object?>>[listedRide()]));
+
+      expect(await first, isTrue);
+      expect(await second, isTrue);
+      expect(r.backend.listCalls, hasLength(1));
+      expect(r.state.phase, OrderPhase.placed);
+    });
+
+    test('une lecture partie sous une autre session n\'est pas partagée avec la nouvelle', () async {
+      final Rig r = await start();
+      final Completer<ApiResponse> stale = Completer<ApiResponse>();
+      r.backend.listScript
+        ..add(stale)
+        ..add(ridePage(<Map<String, Object?>>[listedRide()]));
+
+      final Future<bool> before = r.controller.recoverOpenRide();
+      r.fakeSession.epoch++;
+      final Future<bool> after = r.controller.recoverOpenRide();
+      stale.complete(ridePage(<Map<String, Object?>>[]));
+
+      expect(await before, isFalse);
+      expect(await after, isTrue);
+      expect(r.backend.listCalls, hasLength(2));
+      expect(r.state.phase, OrderPhase.placed);
+    });
+
+    test('une lecture terminée n\'empêche pas la suivante', () async {
+      final Rig r = await start();
+      r.backend.listScript.add(ridePage(<Map<String, Object?>>[]));
+
+      expect(await r.controller.recoverOpenRide(), isFalse);
+      expect(await r.controller.recoverOpenRide(), isFalse);
+
+      expect(r.backend.listCalls, hasLength(2));
+    });
+
     test('au lancement : une commande déjà en cours n\'est pas écrasée, aucune lecture', () async {
       final Rig r = await start();
       await r.controller.order(signedIn: true);
