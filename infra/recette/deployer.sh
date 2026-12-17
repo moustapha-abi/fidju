@@ -38,6 +38,12 @@
 # Si les sauvegardes sont activées, ajouter COMPOSE_FILE=compose.yaml:compose.sauvegarde.yaml devant
 # `docker compose` (sans cela, la base repart sans archivage des WAL) ; une version précédente qui n'a pas
 # le fichier compose.sauvegarde.yaml revient sans sauvegarde.
+# Client `fidju-backend` du cœur (#702) : une version précédente qui ne connaît pas ce client ne le règle ni ne le
+# ferme plus, et son cœur n'y est plus branché (faux annuaire). Le client RESTE donc actif dans Keycloak avec son
+# secret si on ne l'a pas fermé. AVANT un retour vers une telle version, lancer
+#   sudo -u deploy bash /opt/fidju/infra/recette/keycloak/generer-secret-coeur.sh --fermer
+# (le client désactivé le reste : la version précédente ne le rouvre pas), ou, si le script n'est plus utilisable, la
+# fermeture à la main de la fiche docs/backlog/actions/recette-secret-coeur-keycloak.md, « Secours par la console ».
 set -euo pipefail
 
 readonly racine=/opt/fidju
@@ -262,6 +268,21 @@ case "$etat_coeur" in
       die "client fidju-backend : le secret posé sur le serveur n'est pas accepté par Keycloak (cause ci-dessus)."
     }
     log "COEUR : $verification"
+    ;;
+  *"client fidju-backend : fermé"*)
+    # Geste d'urgence en vigueur : le déploiement réussit, mais le cœur reste en mode Keycloak et ses appels
+    # d'administration échouent (jamais le faux annuaire). La preuve de fermeture est redemandée.
+    verification="$(bash verifier-client-coeur.sh "$secrets_dir" 2>&1)" || {
+      printf '%s\n' "$verification" >&2
+      echo "::error title=Cœur : client fidju-backend fermé mais encore actif::Keycloak accorde un jeton alors que le secret est fermé."
+      die "client fidju-backend : fermeture non effective (cause ci-dessus)."
+    }
+    log "COEUR : $verification"
+    case "$etat_mode_coeur" in
+      *FERMÉ*) ;;
+      *) echo "::warning title=Cœur : mode du cœur inattendu::Le client fidju-backend est fermé mais le cœur n'a pas annoncé le mode fermé." ;;
+    esac
+    echo "::warning title=Cœur : client fidju-backend fermé::Le geste d'urgence est en vigueur : aucun compte ne peut être créé ni modifié depuis le back-office. Pour reprendre : generer-secret-coeur.sh sans option. Voir docs/backlog/actions/recette-secret-coeur-keycloak.md."
     ;;
   *"client fidju-backend : secret absent"*)
     echo "::warning title=Cœur : faux annuaire des comptes::Le secret du client fidju-backend n'est pas posé sur le serveur : les comptes créés au back-office n'existent pas dans Keycloak et personne ne peut s'y connecter. Voir docs/backlog/actions/recette-secret-coeur-keycloak.md."
