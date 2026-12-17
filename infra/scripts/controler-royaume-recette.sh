@@ -77,6 +77,15 @@ if [ -f "$demarrer" ]; then
     'readonly roles_gestion_comptes=(manage-users view-users)'
   regle_script "client du cœur : secret lu dans le fichier fidju_backend_client_secret" \
     'readonly secret_coeur_fichier=fidju_backend_client_secret'
+  regle_script "client du cœur : valeur réservée du geste d'urgence" 'readonly secret_coeur_ferme=FERME'
+  # La fermeture du client (sans secret, fermé, illisible) passe AVANT tout autre réglage du royaume (revue C22, B2).
+  premier="$(sed -n '/^regler_fidju() {/,/^}/p' "$demarrer" | grep -v '^[[:space:]]*#' | sed -n '2p')"
+  if [[ "$premier" == *fidju_coeur_fermer_en_tete* ]]; then
+    printf '  [ok]     %s\n' "client du cœur : fermé en tête de regler_fidju, avant tout autre réglage"
+  else
+    printf '  [ÉCHEC]  %s\n' "client du cœur : la fermeture n'est pas la première étape de regler_fidju"
+    echecs=$((echecs + 1))
+  fi
   # Aucun rôle d'administration large dans le code (les commentaires peuvent les nommer pour dire qu'ils sont exclus).
   if grep -Eq 'realm-admin|impersonation|manage-clients|manage-realm|view-realm' <<<"$code_demarrer"; then
     printf '  [ÉCHEC]  %s\n' "demarrer.sh : un rôle d'administration large (realm-admin, impersonation, manage-clients, manage-realm, view-realm) figure dans le code"
