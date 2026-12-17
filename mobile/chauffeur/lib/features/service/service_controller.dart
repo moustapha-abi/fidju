@@ -48,13 +48,25 @@ class ServiceController extends Notifier<ServiceState> {
   /// même quand `ref.mounted` est redevenu vrai.
   int _generation = 0;
 
+  /// Rang du dernier chargement lancé : seul le dernier remet [_loadWatching] à faux. Un
+  /// chargement dépassé par un autre (« Actualiser », relecture au retour du réseau) ne
+  /// coupe pas le suivi du résultat que le chargement en cours attend.
+  int _loadSeq = 0;
+
+  /// Suit le retour du réseau tant que le service n'a pas pu être lu au démarrage
+  /// (accueil sans service lu). `null` hors de ce cas.
+  StreamSubscription<bool>? _networkWatch;
+
   bool _current(int generation) => ref.mounted && generation == _generation;
 
   @override
   ServiceState build() {
     _generation++;
     ref.watch(shiftGatewayProvider);
-    ref.onDispose(() => unawaited(_queuedWatch?.cancel()));
+    ref.onDispose(() {
+      unawaited(_queuedWatch?.cancel());
+      _stopNetworkWatch();
+    });
     unawaited(_load());
     return const ServiceState();
   }
@@ -63,13 +75,58 @@ class ServiceController extends Notifier<ServiceState> {
 
   /// Lit le service ouvert, le véhicule et le dernier relevé.
   Future<void> _load() async {
+    final int generation = _generation;
+    final int seq = ++_loadSeq;
     _outcomeDuringLoad = false;
     _loadWatching = false;
     try {
       await _loadBody();
     } finally {
-      _loadWatching = false;
+      // Un chargement dépassé (un autre l'a suivi, ou la session a changé) ne touche
+      // ni au suivi ni au retour du réseau de celui qui l'a remplacé.
+      if (seq == _loadSeq) {
+        _loadWatching = false;
+        if (_current(generation)) _syncNetworkWatch();
+      }
     }
+  }
+
+  bool get _serviceUnread => state.phase == ServicePhase.offDuty && state.contextUnavailable;
+
+  /// Le retour du réseau n'est suivi que tant que l'accueil n'a pas de service lu :
+  /// l'abonnement naît à la fin du chargement qui l'a laissé tel, et s'éteint dès qu'un
+  /// chargement aboutit autrement ou que le contrôleur est détruit (fin de session).
+  void _syncNetworkWatch() {
+    if (!_serviceUnread) {
+      _stopNetworkWatch();
+      return;
+    }
+    if (_networkWatch != null) return;
+    final int generation = _generation;
+    try {
+      _networkWatch = ref
+          .read(networkStatusProvider)
+          .onlineChanges
+          .listen(
+            (bool online) => _onOnlineChanged(online, generation),
+            // Un état du réseau illisible ne bloque pas le chauffeur : « Actualiser » reste.
+            onError: (Object _) => _stopNetworkWatch(),
+          );
+    } on Object {
+      _networkWatch = null;
+    }
+  }
+
+  void _stopNetworkWatch() {
+    unawaited(_networkWatch?.cancel());
+    _networkWatch = null;
+  }
+
+  /// Retour du réseau : une relecture, seulement depuis l'accueil sans service lu. Une
+  /// relecture déjà lancée (« Actualiser ») a posé la phase de chargement : rien de plus.
+  void _onOnlineChanged(bool online, int generation) {
+    if (!online || !_current(generation) || !_serviceUnread) return;
+    unawaited(reload());
   }
 
   /// La file est lue AVANT le cœur et le résultat de son ouverture suivi dès cet

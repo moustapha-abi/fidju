@@ -55,7 +55,9 @@ class ServiceScreen extends ConsumerWidget {
     // (service ouvert, aucune course). `null` quand le suivi n'est pas fourni par l'app.
     final PositionProblem? positionProblem = ref.watch(positionProblemProvider).value;
 
-    final VehicleInfo? vehicle = state.shift?.vehicle ?? state.context.tablet.vehicle;
+    // Service non lu (coupure au démarrage) : aucun véhicule affiché, rien n'est lu.
+    final bool serviceUnread = state.phase == ServicePhase.offDuty && state.contextUnavailable;
+    final VehicleInfo? vehicle = serviceUnread ? null : state.shift?.vehicle ?? state.context.tablet.vehicle;
     // Jamais de texte de remplacement : sans véhicule lu, le côté droit reste vide.
     final String? vehicleTitle = vehicle == null
         ? null
@@ -299,10 +301,10 @@ Widget _offDuty(
 ) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
+  if (state.contextUnavailable) return _offDutyUnread(context, controller, scaffold);
   // Sans véhicule associé (lecture réussie), le cœur refuserait l'ouverture.
-  final bool noVehicle = !state.contextUnavailable && state.context.tablet.vehicle == null;
+  final bool noVehicle = state.context.tablet.vehicle == null;
   return scaffold(
-    offlineBanner: state.contextUnavailable,
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -337,6 +339,55 @@ Widget _offDuty(
       ServiceButton(
         label: l10n.serviceStart,
         onPressed: noVehicle ? null : controller.startOpening,
+      ),
+    ],
+  );
+}
+
+/// Accueil quand le service n'a pas pu être lu après une coupure au démarrage (option B,
+/// proposition 63). Le service peut être déjà ouvert : ni « Hors service », ni rappel de
+/// position, ni consigne d'ouverture. « Prendre mon service » reste offert (ADR 0014,
+/// point 4) ; « Actualiser » relit le service, qui se relit aussi seul au retour du réseau.
+Widget _offDutyUnread(BuildContext context, ServiceController controller, _ScaffoldBuilder scaffold) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final TextTheme text = FidjuTypography.of(context);
+  return scaffold(
+    offlineBanner: true,
+    scrollHint: true,
+    body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Container(
+          padding: const EdgeInsets.all(FidjuSpacing.lg),
+          decoration: BoxDecoration(
+            color: FidjuColors.gray50,
+            borderRadius: BorderRadius.circular(FidjuRadii.card),
+            border: Border.all(color: FidjuColors.gray200, width: 2),
+          ),
+          child: Row(
+            children: <Widget>[
+              const ExcludeSemantics(child: Icon(Icons.info_outline, size: 32)),
+              const SizedBox(width: FidjuSpacing.md),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(l10n.serviceUnreadTitle, style: text.headlineLarge),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: FidjuSpacing.lg),
+        Text(l10n.serviceLoadFailedText, style: text.bodyLarge),
+      ],
+    ),
+    actions: <Widget>[
+      ServiceButton(label: l10n.serviceStart, onPressed: controller.startOpening),
+      ServiceButton(
+        label: l10n.serviceRefresh,
+        kind: ServiceButtonKind.secondary,
+        icon: Icons.refresh,
+        onPressed: controller.reload,
       ),
     ],
   );
