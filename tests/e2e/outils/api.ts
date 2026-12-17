@@ -37,7 +37,8 @@ export interface Course {
   discountXof: number;
   amountDueXof: number;
   paymentMethod: string;
-  driver?: { id: string } | null;
+  /** Chauffeur de la course : `averageRating` (ADR 0033) n'est servi qu'au passager, de `ACCEPTEE` à `EN_COURSE`. */
+  driver?: { id: string; firstName?: string; lastName?: string | null; averageRating?: number | null } | null;
   vehicle?: { id: string } | null;
   shiftId?: string | null;
   /** Client de la course : jamais `passenger.id` dans la vue du chauffeur (ADR 0069, décision 3). */
@@ -45,6 +46,8 @@ export interface Course {
   /** Destination (`Place`), `null` ou absente pour une course hélée dont la destination n'est pas encore donnée. */
   dropoff?: Lieu | null;
   finalPriceXof?: number | null;
+  paymentStatus?: string | null;
+  paidAt?: string | null;
   cancellation?: {
     cancelledBy: { role: string; userId?: string | null };
     reason?: string;
@@ -514,6 +517,20 @@ export class ClientApi {
     );
   }
 
+  /** `listDrivers` : parcourt toutes les pages. `averageRating` n'y figure que pour le gestionnaire et l'administrateur. */
+  listerChauffeurs(): Promise<ChauffeurDeLaListe[]> {
+    return this.parcourirPages<ChauffeurDeLaListe>('/api/v1/drivers');
+  }
+
+  /** `rateRide` (passager ou chauffeur) : note de 1 à 5, commentaire facultatif. */
+  noterCourse(rideId: string, score: number, commentaire?: string, cle?: string): Promise<ReponseApi<Note>> {
+    return this.post<Note>(
+      '/api/v1/safety/ratings',
+      { rideId, score, ...(commentaire === undefined ? {} : { comment: commentaire }) },
+      cle,
+    );
+  }
+
   /** Parcourt une liste paginée par curseur (`items`, `nextCursor`). */
   async parcourirPages<T>(chemin: string, requete: Record<string, string | number> = {}): Promise<T[]> {
     const resultat: T[] = [];
@@ -535,6 +552,26 @@ export class ClientApi {
     }
     throw new Error(`GET ${chemin} : plus de 50 pages, parcours interrompu.`);
   }
+}
+
+/** Extrait du schéma `Rating` (réponse de `rateRide`). */
+export interface Note {
+  id: string;
+  rideId: string;
+  rater: { role: string; userId?: string | null };
+  /** `null` pour un client sans compte, et dans la vue du chauffeur quand la personne notée est le passager. */
+  targetUserId: string | null;
+  score: number;
+  comment?: string | null;
+  createdAt: string;
+}
+
+/** Extrait du schéma `Driver` (élément de `listDrivers`). `averageRating` : clé absente pour l'opérateur et le support. */
+export interface ChauffeurDeLaListe {
+  id: string;
+  firstName: string;
+  lastName: string;
+  averageRating?: number | null;
 }
 
 /** Corps de `createPassengerRide` (schéma `PassengerRideCreate`). */
