@@ -46,7 +46,7 @@ D'ici la réponse du titulaire à ces deux questions, le réglage reste à sa va
 
 - **Agent `architecte`** : contrat 3.26.0 (fait avec la présente ADR).
 - **Agent `backend`** : réglage, refus avant toute écriture, champ `waveQrPaymentEnabled` de `openShift` et `getCurrentShift`. `payment` dépend déjà de `driver` : le réglage est porté par `shared`, lu par les deux modules, sans dépendance de `driver` vers `payment`. Tests avec le réglage actif, inactif et absent ; rejeu après coupure.
-- **Agent `mobile`** (chauffeur) : bouton masqué aux deux endroits de l'écran de course qui l'affichent (course terminée, attente du paiement en ligne) ; message propre au refus, avec l'encaissement en espèces.
+- **Agent `mobile`** (chauffeur) : bouton masqué aux deux endroits de l'écran de course qui l'affichent (course terminée, attente du paiement en ligne) ; message propre au refus ; l'encaissement en espèces reste possible, sans inviter à faire payer de nouveau un passager qui a déjà payé par Wave.
 - **Agent `design`** : texte du refus et captures de l'écran sans le bouton.
 - **Agent `devops`** : variable dans les fichiers `.env.example` et la configuration de déploiement, à `false`.
 - **Agent `conformite`** : revue des pull requests du cœur et de l'app (`validation-humaine`).
