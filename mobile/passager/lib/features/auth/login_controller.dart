@@ -86,6 +86,7 @@ class LoginState {
     this.codeResets = 0,
     this.signedIn = false,
     this.codeStatus = CodeStatus.usable,
+    this.spentCause,
   });
 
   final LoginStep step;
@@ -113,6 +114,11 @@ class LoginState {
   /// Le code de la demande en cours est-il encore utilisable ?
   final CodeStatus codeStatus;
 
+  /// Pourquoi le code est consommé (jamais `null` quand [codeStatus] n'est pas
+  /// `usable`) : l'écran garde ce message tant que le code ne change pas, même si un
+  /// nouveau code échoue ensuite.
+  final LoginError? spentCause;
+
   LoginState copyWith({
     LoginStep? step,
     String? Function()? phoneNumber,
@@ -126,6 +132,7 @@ class LoginState {
     int? codeResets,
     bool? signedIn,
     CodeStatus? codeStatus,
+    LoginError? spentCause,
   }) => LoginState(
     step: step ?? this.step,
     phoneNumber: phoneNumber != null ? phoneNumber() : this.phoneNumber,
@@ -139,6 +146,7 @@ class LoginState {
     codeResets: codeResets ?? this.codeResets,
     signedIn: signedIn ?? this.signedIn,
     codeStatus: codeStatus ?? this.codeStatus,
+    spentCause: spentCause ?? this.spentCause,
   );
 
   /// Ne reprend ni le numéro, ni le code.
@@ -252,7 +260,14 @@ class LoginController extends Notifier<LoginState> {
     if (!ref.mounted) return;
     if (!opened) {
       if (attempt != _attempt) return;
-      state = state.copyWith(busy: false, error: () => LoginError.sessionFailed);
+      // Le code est accepté donc consommé : seul un nouveau code permet de continuer.
+      state = state.copyWith(
+        busy: false,
+        error: () => LoginError.sessionFailed,
+        codeStatus: CodeStatus.spentRetryable,
+        spentCause: LoginError.sessionFailed,
+        codeResets: state.codeResets + 1,
+      );
       return;
     }
     if (attempt != _attempt) return;
@@ -313,7 +328,8 @@ class LoginController extends Notifier<LoginState> {
         'OTP_LOCKED' => LoginError.otpLocked,
         'RATE_LIMITED' => LoginError.rateLimited,
         'OTP_RESEND_TOO_SOON' => LoginError.resendTooSoon,
-        'ACCOUNT_DISABLED' => LoginError.accountDisabled,
+        // Sur `requestOtp` la possession du numéro n'est pas prouvée : un refus ne dit rien.
+        'ACCOUNT_DISABLED' => requesting ? LoginError.generic : LoginError.accountDisabled,
         'INVALID_PHONE_NUMBER' => LoginError.invalidPhone,
         // Seul `verifyOtp` consomme le code avant d'échouer chez Keycloak : sur
         // `requestOtp`, ce code (hors contrat) reste une panne du serveur.
@@ -322,7 +338,7 @@ class LoginController extends Notifier<LoginState> {
         _ => switch (error.status) {
           429 => LoginError.rateLimited,
           400 || 422 => requesting ? LoginError.invalidPhone : LoginError.otpInvalid,
-          403 => LoginError.accountRefused,
+          403 => requesting ? LoginError.generic : LoginError.accountRefused,
           _ when error.kind == ApiErrorKind.retryNow || error.kind == ApiErrorKind.retryAfter =>
             LoginError.serviceUnavailable,
           _ => LoginError.generic,
@@ -336,7 +352,7 @@ class LoginController extends Notifier<LoginState> {
         ? null
         : switch (kind) {
             LoginError.accountDisabled || LoginError.accountRefused => CodeStatus.spentRefused,
-            LoginError.verifyServiceDown => CodeStatus.spentRetryable,
+            LoginError.verifyServiceDown || LoginError.otpExpired => CodeStatus.spentRetryable,
             _ => null,
           };
     state = state.copyWith(
@@ -348,6 +364,7 @@ class LoginController extends Notifier<LoginState> {
           ? () => now.add(retryAfter!)
           : null,
       codeStatus: spent,
+      spentCause: spent != null ? kind : null,
       // Un code incorrect (ou jugé tel), un blocage ou un code consommé : la saisie est effacée.
       codeResets: kind == LoginError.otpInvalid || kind == LoginError.otpLocked || spent != null
           ? state.codeResets + 1

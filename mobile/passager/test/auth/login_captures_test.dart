@@ -32,7 +32,8 @@ final AppLocalizations _l10n = lookupAppLocalizations(const Locale('fr'));
 Future<AuthHarness> _open(
   WidgetTester tester, {
   required double scale,
-  required Object failure,
+  Object? failure,
+  bool opaqueToken = false,
   DateTime? now,
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -71,6 +72,7 @@ Future<AuthHarness> _open(
   await tester.pump();
   await h.controller.submitPhone('77 000 00 00');
   h.api.verifyFailure = failure;
+  h.api.opaqueToken = opaqueToken;
   await h.controller.verify('123456');
   h.api.verifyFailure = null;
   await tester.pump();
@@ -96,14 +98,9 @@ Future<void> _shoot(WidgetTester tester, String name) async {
   await expectLater(find.byKey(_frameKey), matchesGoldenFile('$_folder/$name.png'));
 }
 
-/// Fait défiler l'écran jusqu'en bas (à 200 % le bouton principal passe sous le cadre) et
-/// vérifie que le libellé de [primary] est alors entier dans la fenêtre de 800 dp.
-Future<void> _scrollToBottom(WidgetTester tester, String primary) async {
-  final ScrollableState scrollable = tester.state(
-    find.descendant(of: find.byType(SingleChildScrollView), matching: find.byType(Scrollable)).first,
-  );
-  scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
-  await tester.pump();
+/// Le libellé du bouton principal tient entièrement dans la fenêtre de 800 dp, sans défilement
+/// (à 200 % aussi) : le bandeau remplace le champ, le libellé et la ligne « Code envoyé au… ».
+void _expectPrimaryVisible(WidgetTester tester, String primary) {
   final Rect rect = tester.getRect(find.text(primary));
   expect(rect.top, greaterThanOrEqualTo(0));
   expect(rect.bottom, lessThanOrEqualTo(800));
@@ -118,25 +115,17 @@ void main() {
       await _open(tester, scale: scale, failure: problem(403, 'FORBIDDEN'));
       expect(find.text(_l10n.loginErrorAccountRefused), findsOneWidget);
       expect(find.text(_l10n.loginChangeNumber), findsOneWidget);
-      expect(find.text(_l10n.loginSubmit), findsNothing);
-      expect(find.text(_l10n.loginResend), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      _expectPrimaryVisible(tester, _l10n.loginChangeNumber);
       await _shoot(tester, '01-refus-sans-cause-$percent');
-      if (scale == 2) {
-        await _scrollToBottom(tester, _l10n.loginChangeNumber);
-        await _shoot(tester, '01-refus-sans-cause-$percent-bas');
-      }
     });
 
     testWidgets('capture : compte désactivé, texte à $percent %', (WidgetTester tester) async {
       await _open(tester, scale: scale, failure: problem(403, 'ACCOUNT_DISABLED'));
       expect(find.text(_l10n.loginErrorAccountDisabled), findsOneWidget);
-      expect(find.text(_l10n.loginChangeNumber), findsOneWidget);
-      expect(find.text(_l10n.loginSubmit), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      _expectPrimaryVisible(tester, _l10n.loginChangeNumber);
       await _shoot(tester, '02-compte-desactive-$percent');
-      if (scale == 2) {
-        await _scrollToBottom(tester, _l10n.loginChangeNumber);
-        await _shoot(tester, '02-compte-desactive-$percent-bas');
-      }
     });
 
     testWidgets('capture : service indisponible, nouveau code à demander, texte à $percent %', (
@@ -150,27 +139,47 @@ void main() {
         now: DateTime.utc(2026, 11, 22, 10, 2),
       );
       expect(find.text(_l10n.loginErrorVerifyUnavailable), findsOneWidget);
-      expect(find.text(_l10n.loginAskNewCode), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
       expect(find.text(_l10n.loginSubmit), findsNothing);
+      _expectPrimaryVisible(tester, _l10n.loginAskNewCode);
       await _shoot(tester, '03-service-indisponible-nouveau-code-$percent');
-      if (scale == 2) {
-        await _scrollToBottom(tester, _l10n.loginAskNewCode);
-        await _shoot(tester, '03-service-indisponible-nouveau-code-$percent-bas');
-      }
     });
 
     testWidgets('capture : service indisponible, délai de renvoi en cours, texte à $percent %', (
       WidgetTester tester,
     ) async {
       await _open(tester, scale: scale, failure: problem(502, 'IDENTITY_PROVIDER_ERROR'));
-      expect(find.text(_l10n.loginErrorVerifyUnavailable), findsOneWidget);
       expect(find.text(_l10n.loginResendIn(_l10n.durationMinutes(1))), findsOneWidget);
-      expect(find.text(_l10n.loginSubmit), findsNothing);
+      _expectPrimaryVisible(tester, _l10n.loginAskNewCode);
       await _shoot(tester, '04-service-indisponible-delai-$percent');
-      if (scale == 2) {
-        await _scrollToBottom(tester, _l10n.loginAskNewCode);
-        await _shoot(tester, '04-service-indisponible-delai-$percent-bas');
-      }
+    });
+
+    testWidgets('capture : code expiré, texte à $percent %', (WidgetTester tester) async {
+      await _open(
+        tester,
+        scale: scale,
+        failure: problem(422, 'OTP_EXPIRED'),
+        now: DateTime.utc(2026, 11, 22, 10, 2),
+      );
+      expect(find.text(_l10n.loginErrorOtpExpired), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      _expectPrimaryVisible(tester, _l10n.loginAskNewCode);
+      await _shoot(tester, '05-code-expire-$percent');
+    });
+
+    testWidgets('capture : connexion non ouverte après un code accepté, texte à $percent %', (
+      WidgetTester tester,
+    ) async {
+      await _open(
+        tester,
+        scale: scale,
+        opaqueToken: true,
+        now: DateTime.utc(2026, 11, 22, 10, 2),
+      );
+      expect(find.text(_l10n.loginErrorSessionFailed), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      _expectPrimaryVisible(tester, _l10n.loginAskNewCode);
+      await _shoot(tester, '06-connexion-non-ouverte-$percent');
     });
   }
 }

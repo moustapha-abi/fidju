@@ -79,20 +79,18 @@ void main() {
       expect(h.state.step, LoginStep.code, reason: 'la demande n’est jamais perdue en silence');
     });
 
-    test('403 à la demande : refus sans cause, « désactivé » seulement avec son code', () async {
-      h.api.requestFailure = problem(403, 'FORBIDDEN');
-      await h.controller.submitPhone('771234567');
-      expect(h.state.error, LoginError.accountRefused);
-      expect(h.state.step, LoginStep.phone);
-      expect(h.state.codeStatus, CodeStatus.usable, reason: 'aucun code n’a été consommé');
-
-      h.api.requestFailure = const ApiProblem(status: 403);
-      await h.controller.submitPhone('771234567');
-      expect(h.state.error, LoginError.accountRefused);
-
-      h.api.requestFailure = problem(403, 'ACCOUNT_DISABLED');
-      await h.controller.submitPhone('771234567');
-      expect(h.state.error, LoginError.accountDisabled);
+    test('403 à la demande : erreur générale, quel que soit le code (rien n’est révélé)', () async {
+      for (final ApiProblem refusal in <ApiProblem>[
+        problem(403, 'FORBIDDEN'),
+        const ApiProblem(status: 403),
+        problem(403, 'ACCOUNT_DISABLED'),
+      ]) {
+        h.api.requestFailure = refusal;
+        await h.controller.submitPhone('771234567');
+        expect(h.state.error, LoginError.generic, reason: '$refusal');
+        expect(h.state.step, LoginStep.phone);
+        expect(h.state.codeStatus, CodeStatus.usable, reason: 'aucun code n’a été consommé');
+      }
     });
 
     test('502 IDENTITY_PROVIDER_ERROR à la demande : panne du serveur, pas un code consommé', () async {
@@ -226,15 +224,33 @@ void main() {
       expect(h.state.signedIn, isTrue);
     });
 
-    test('OTP_EXPIRED : on propose de redemander un code', () async {
+    test('OTP_EXPIRED : code mort, jamais renvoyé, nouveau code après l’heure de renvoi', () async {
       h.api.verifyFailure = problem(422, 'OTP_EXPIRED');
+      final int resets = h.state.codeResets;
       await h.controller.verify('111111');
       expect(h.state.error, LoginError.otpExpired);
+      expect(h.state.codeStatus, CodeStatus.spentRetryable);
+      expect(h.state.codeResets, resets + 1);
+
       h.api.verifyFailure = null;
+      await h.controller.verify('222222');
+      expect(h.api.verifications, hasLength(1), reason: 'pas de nouvelle vérification avec le code mort');
+      await h.controller.resend();
+      expect(h.api.requests, hasLength(1), reason: 'heure de renvoi (10 h 01) pas atteinte');
+
       h.now = h.now.add(const Duration(minutes: 10));
+      h.api.requestFailure = const NetworkUnavailable(NetworkFailure.unreachable);
+      await h.controller.resend();
+      expect(h.api.requests, hasLength(2));
+      expect(h.state.codeStatus, CodeStatus.spentRetryable, reason: 'le nouveau code a échoué');
+      await h.controller.verify('222222');
+      expect(h.api.verifications, hasLength(1));
+
+      h.api.requestFailure = null;
       await h.controller.resend();
       expect(h.state.error, isNull);
-      expect(h.api.requests, hasLength(2));
+      expect(h.state.codeStatus, CodeStatus.usable);
+      expect(h.api.requests, hasLength(3));
     });
 
     test('OTP_LOCKED : saisie bloquée, temps restant tiré de Retry-After', () async {
@@ -436,14 +452,29 @@ void main() {
       expect(h.store.tokens, isNull);
     });
 
-    test('jetons inutilisables pour la session : erreur dédiée, pas de session ouverte', () async {
+    test('jetons inutilisables pour la session : code consommé, nouveau code à demander, rien gardé', () async {
       h.api.opaqueToken = true;
+      final int resets = h.state.codeResets;
       await h.controller.verify('123456');
 
       expect(h.state.error, LoginError.sessionFailed);
+      expect(h.state.codeStatus, CodeStatus.spentRetryable);
+      expect(h.state.codeResets, resets + 1);
       expect(h.state.signedIn, isFalse);
       expect(h.state.busy, isFalse);
       expect(await h.session(), isA<SessionSignedOut>());
+      expect(h.state.toString(), isNot(contains('opaque')));
+
+      await h.controller.verify('123456');
+      expect(h.api.verifications, hasLength(1), reason: 'le code accepté n’est jamais renvoyé');
+      await h.controller.resend();
+      expect(h.api.requests, hasLength(1), reason: 'avant l’heure de renvoi');
+      h.now = DateTime.utc(2026, 11, 22, 10, 1, 1);
+      h.api.opaqueToken = false;
+      await h.controller.resend();
+      expect(h.api.requests, hasLength(2));
+      await h.controller.verify('654321');
+      expect(h.state.signedIn, isTrue);
     });
   });
 

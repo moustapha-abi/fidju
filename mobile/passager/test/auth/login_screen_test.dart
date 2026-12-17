@@ -213,25 +213,6 @@ void main() {
     await _snap(tester, '04-bloque');
   });
 
-  testWidgets('code expiré : proposition de demander un nouveau code', (tester) async {
-    final AuthHarness h = AuthHarness();
-    await _pump(tester, h);
-    await _toCodeStep(tester, h);
-    h.api.verifyFailure = problem(422, 'OTP_EXPIRED');
-
-    await tester.enterText(find.byType(TextField), '111111');
-    await tester.tap(find.text(_l10n.loginSubmit));
-    await _settle(tester);
-
-    expect(find.text(_l10n.loginErrorOtpExpired), findsOneWidget);
-    expect(find.text(_l10n.loginAskNewCode), findsOneWidget);
-    await _snap(tester, '09-code-expire');
-    await tester.tap(find.text(_l10n.loginAskNewCode));
-    await _settle(tester);
-    expect(h.api.requests, hasLength(2));
-    expect(find.text(_l10n.loginErrorOtpExpired), findsNothing);
-  });
-
   testWidgets('envoi en cours : anneau jaune et raison, bouton désactivé', (tester) async {
     final AuthHarness h = AuthHarness();
     await _pump(tester, h);
@@ -253,7 +234,7 @@ void main() {
   });
 
   /// Saisit un code correct et le valide : [failure] est la réponse de `verifyOtp`.
-  Future<void> verifyWith(WidgetTester tester, AuthHarness h, Object failure) async {
+  Future<void> verifyWith(WidgetTester tester, AuthHarness h, Object? failure) async {
     await _toCodeStep(tester, h);
     h.api.verifyFailure = failure;
     await tester.enterText(find.byType(TextField), '111111');
@@ -262,25 +243,42 @@ void main() {
     h.api.verifyFailure = null;
   }
 
-  /// Saisit un code puis touche « Terminé » sur le clavier.
-  Future<void> pressDone(WidgetTester tester) async {
-    await tester.enterText(find.byType(TextField), '222222');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await _settle(tester);
+  final Finder liveRegions = find.byWidgetPredicate(
+    (Widget w) => w is Semantics && w.properties.liveRegion == true,
+  );
+
+  /// Écran d'un code consommé : ni champ, ni libellé, ni « Code envoyé au… », le clavier
+  /// fermé, une seule zone vive (le bandeau), jamais « Se connecter » ni « Renvoyer le code ».
+  void expectSpentScreen(WidgetTester tester, String banner) {
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text(_l10n.loginCodeLabel), findsNothing);
+    expect(find.textContaining('Code envoyé'), findsNothing);
+    expect(find.text(_l10n.loginCodeTitle), findsOneWidget);
+    expect(find.text(banner), findsOneWidget);
+    expect(find.byType(StatusBanner), findsOneWidget);
+    expect(find.byType(OfflineBanner), findsNothing);
+    expect(liveRegions, findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(find.text(_l10n.loginSubmit), findsNothing);
+    expect(find.text(_l10n.loginResend), findsNothing);
   }
 
-  testWidgets('compte désactivé : message en clair, seul « Changer de numéro » est proposé', (tester) async {
+  void expectTouchTargets(WidgetTester tester) {
+    expect(find.byType(TextButton), findsWidgets);
+    for (final Element element in find.byType(TextButton).evaluate()) {
+      expect(tester.getSize(find.byWidget(element.widget)).height, greaterThanOrEqualTo(48));
+    }
+  }
+
+  testWidgets('compte désactivé : bandeau, seul « Changer de numéro » est proposé', (tester) async {
     final AuthHarness h = AuthHarness();
     await _pump(tester, h);
     await verifyWith(tester, h, problem(403, 'ACCOUNT_DISABLED'));
 
-    expect(find.text(_l10n.loginErrorAccountDisabled), findsOneWidget);
-    expect(find.text(_l10n.loginSubmit), findsNothing);
-    expect(find.text(_l10n.loginResend), findsNothing);
+    expectSpentScreen(tester, _l10n.loginErrorAccountDisabled);
     expect(find.text(_l10n.loginAskNewCode), findsNothing);
     expect(find.text(_l10n.loginChangeNumber), findsOneWidget);
-    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
-    await pressDone(tester);
+    expectTouchTargets(tester);
     expect(h.api.verifications, hasLength(1));
   });
 
@@ -289,42 +287,45 @@ void main() {
     await _pump(tester, h);
     await verifyWith(tester, h, problem(403, 'FORBIDDEN'));
 
-    expect(find.text(_l10n.loginErrorAccountRefused), findsOneWidget);
-    expect(find.text(_l10n.loginErrorAccountDisabled), findsNothing);
+    expectSpentScreen(tester, _l10n.loginErrorAccountRefused);
     expect(find.textContaining('désactivé'), findsNothing);
     expect(find.textContaining('chauffeur'), findsNothing);
     expect(find.text('FORBIDDEN'), findsNothing);
-    expect(find.text(_l10n.loginSubmit), findsNothing);
-    expect(find.text(_l10n.loginResend), findsNothing);
     expect(find.text(_l10n.loginAskNewCode), findsNothing);
     expect(find.text(_l10n.loginChangeNumber), findsOneWidget);
-    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
-
-    await pressDone(tester);
-    expect(h.api.verifications, hasLength(1), reason: 'la touche « Terminé » ne renvoie pas le code');
+    expectTouchTargets(tester);
     expect(h.api.requests, hasLength(1));
-    final Finder primary = find.ancestor(of: find.text(_l10n.loginChangeNumber), matching: find.byType(TextButton));
-    expect(tester.getSize(primary).height, greaterThanOrEqualTo(48));
 
     await tester.tap(find.text(_l10n.loginChangeNumber));
     await _settle(tester);
     expect(find.text(_l10n.loginPhoneTitle), findsOneWidget);
+    expect(h.api.verifications, hasLength(1));
   });
 
-  testWidgets('panne du service d’identité : nouveau code demandé, jamais « Se connecter »', (tester) async {
+  testWidgets('403 à la demande du code : erreur générale sous le champ du numéro', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    h.api.requestFailure = problem(403, 'ACCOUNT_DISABLED');
+    await tester.enterText(find.byType(TextField), '77 123 45 67');
+    await tester.tap(find.text(_l10n.loginSendCode));
+    await _settle(tester);
+
+    expect(find.text(_l10n.loginErrorGeneric), findsOneWidget);
+    expect(find.text(_l10n.loginErrorAccountDisabled), findsNothing);
+    expect(find.text(_l10n.loginErrorAccountRefused), findsNothing);
+  });
+
+  testWidgets('panne du service d’identité : bandeau, nouveau code demandé, jamais « Se connecter »', (tester) async {
     final AuthHarness h = AuthHarness();
     await _pump(tester, h);
     await verifyWith(tester, h, problem(502, 'IDENTITY_PROVIDER_ERROR'));
 
-    expect(find.text(_l10n.loginErrorVerifyUnavailable), findsOneWidget);
-    expect(find.text(_l10n.loginSubmit), findsNothing);
-    expect(find.text(_l10n.loginResend), findsNothing);
+    expectSpentScreen(tester, _l10n.loginErrorVerifyUnavailable);
     expect(find.text(_l10n.loginChangeNumber), findsOneWidget);
-    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
     // Heure de renvoi pas atteinte : bouton inactif avec le délai restant.
     expect(_enabled(tester, _l10n.loginAskNewCode), isFalse);
     expect(find.text(_l10n.loginResendIn(_l10n.durationMinutes(1))), findsOneWidget);
-    await pressDone(tester);
+    expectTouchTargets(tester);
     expect(h.api.verifications, hasLength(1), reason: 'jamais l’ancien code');
 
     // Heure de renvoi atteinte : le bouton demande un nouveau code, l’écran redevient normal.
@@ -336,6 +337,8 @@ void main() {
     expect(h.api.requests, hasLength(2));
     expect(find.text(_l10n.loginErrorVerifyUnavailable), findsNothing);
     expect(find.text(_l10n.loginSubmit), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
     expect(h.api.verifications, hasLength(1));
   });
 
@@ -344,36 +347,71 @@ void main() {
     await _pump(tester, h);
     await verifyWith(tester, h, const OtpVerificationUnreadable());
 
-    expect(find.text(_l10n.loginErrorVerifyUnavailable), findsOneWidget);
-    expect(find.text(_l10n.loginSubmit), findsNothing);
+    expectSpentScreen(tester, _l10n.loginErrorVerifyUnavailable);
     expect(find.text(_l10n.loginAskNewCode), findsOneWidget);
   });
 
-  testWidgets('nouveau code refusé après la panne : « Se connecter » n’est jamais reproposé', (tester) async {
+  testWidgets('code expiré : bandeau, nouveau code après l’heure de renvoi', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    await verifyWith(tester, h, problem(422, 'OTP_EXPIRED'));
+
+    expectSpentScreen(tester, _l10n.loginErrorOtpExpired);
+    expect(_enabled(tester, _l10n.loginAskNewCode), isFalse);
+    expect(find.text(_l10n.loginResendIn(_l10n.durationMinutes(1))), findsOneWidget);
+    expectTouchTargets(tester);
+
+    h.now = DateTime.utc(2026, 11, 22, 10, 1, 1);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text(_l10n.loginAskNewCode));
+    await _settle(tester);
+    expect(h.api.requests, hasLength(2));
+    expect(find.text(_l10n.loginErrorOtpExpired), findsNothing);
+    expect(find.text(_l10n.loginSubmit), findsOneWidget);
+    expect(h.api.verifications, hasLength(1));
+  });
+
+  testWidgets('session non ouverte après un code accepté : bandeau, nouveau code à demander', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    h.api.opaqueToken = true;
+    await verifyWith(tester, h, null);
+
+    expectSpentScreen(tester, _l10n.loginErrorSessionFailed);
+    expect(find.textContaining('Réessayez'), findsNothing);
+    expect(find.text(_l10n.loginAskNewCode), findsOneWidget);
+    expect(h.store.tokens, isNull);
+    expectTouchTargets(tester);
+    expect(h.api.verifications, hasLength(1));
+  });
+
+  testWidgets('nouveau code refusé : un seul bandeau, « Se connecter » n’est jamais reproposé', (tester) async {
     final AuthHarness h = AuthHarness();
     await _pump(tester, h);
     await verifyWith(tester, h, problem(502, 'IDENTITY_PROVIDER_ERROR'));
     h.now = DateTime.utc(2026, 11, 22, 10, 2);
     await tester.pump(const Duration(seconds: 1));
 
-    // Coupure du réseau : le bouton reste « Demander un nouveau code », actif.
+    // Coupure du réseau : même bandeau (cause puis réseau), pas de second bandeau.
     h.api.requestFailure = const NetworkUnavailable(NetworkFailure.unreachable);
     await tester.tap(find.text(_l10n.loginAskNewCode));
     await _settle(tester);
-    expect(find.text(_l10n.loginOfflineBanner), findsOneWidget);
+    expectSpentScreen(
+      tester,
+      '${_l10n.loginErrorVerifyUnavailable} ${_l10n.loginErrorOffline}',
+    );
+    expect(find.text(_l10n.loginOfflineBanner), findsNothing);
     expect(find.text(_l10n.loginOfflineBannerVerify), findsNothing);
-    expect(find.text(_l10n.loginSubmit), findsNothing);
     expect(_enabled(tester, _l10n.loginAskNewCode), isTrue);
 
-    // Trop de demandes : bouton inactif avec le temps restant, une seule fois.
+    // Trop de demandes : bandeau de la cause, temps restant une seule fois sous le bouton.
     h.api.requestFailure = problem(429, 'RATE_LIMITED', retryAfter: const Duration(seconds: 90));
     await tester.tap(find.text(_l10n.loginAskNewCode));
     await _settle(tester);
     final String time = formatRemaining(_l10n, const Duration(seconds: 90));
+    expectSpentScreen(tester, _l10n.loginErrorVerifyUnavailable);
     expect(find.text(_l10n.loginErrorRateLimited(time)), findsOneWidget);
-    expect(find.text(_l10n.loginSubmit), findsNothing);
     expect(_enabled(tester, _l10n.loginAskNewCode), isFalse);
-    await pressDone(tester);
     expect(h.api.verifications, hasLength(1));
   });
 
@@ -387,9 +425,9 @@ void main() {
     h.api.requestFailure = problem(429, 'OTP_RESEND_TOO_SOON', retryAfter: const Duration(seconds: 30));
     await tester.tap(find.text(_l10n.loginAskNewCode));
     await _settle(tester);
+    expectSpentScreen(tester, _l10n.loginErrorVerifyUnavailable);
     expect(find.text(_l10n.loginResendIn(_l10n.durationSeconds(30))), findsOneWidget);
     expect(find.textContaining('Un code vient d’être envoyé'), findsNothing);
-    expect(find.text(_l10n.loginSubmit), findsNothing);
     expect(_enabled(tester, _l10n.loginAskNewCode), isFalse);
   });
 
@@ -400,6 +438,7 @@ void main() {
 
     expect(find.text(_l10n.loginErrorServiceUnavailable), findsOneWidget);
     expect(find.text(_l10n.loginErrorVerifyUnavailable), findsNothing);
+    expect(find.byType(StatusBanner), findsNothing);
     expect(_enabled(tester, _l10n.loginSubmit), isTrue);
     expect(find.text(_l10n.loginResend), findsOneWidget);
   });
@@ -414,10 +453,11 @@ void main() {
     expect(_enabled(tester, _l10n.loginSubmit), isTrue);
   });
 
-  testWidgets('refus et panne à 200 % : zones tactiles de 48 dp, sans débordement', (tester) async {
+  testWidgets('codes consommés à 200 % : zones tactiles de 48 dp, sans débordement', (tester) async {
     for (final Object failure in <Object>[
       problem(403, 'FORBIDDEN'),
       problem(502, 'IDENTITY_PROVIDER_ERROR'),
+      problem(422, 'OTP_EXPIRED'),
     ]) {
       final AuthHarness h = AuthHarness();
       await _pump(tester, h, textScale: 2);
@@ -425,10 +465,8 @@ void main() {
       h.api.verifyFailure = failure;
       await h.controller.verify('111111');
       await _settle(tester);
-      expect(find.byType(TextButton), findsWidgets);
-      for (final Element element in find.byType(TextButton).evaluate()) {
-        expect(tester.getSize(find.byWidget(element.widget)).height, greaterThanOrEqualTo(48));
-      }
+      expectTouchTargets(tester);
+      expect(liveRegions, findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     }
