@@ -45,12 +45,12 @@ import '../features/service/api_shift_gateway_test.dart' show shiftJson;
 ///
 /// Sans l'enveloppe de lecture (`SessionReads`), ces lectures partent sans passer par
 /// `SessionRequestRunner` : un `401` ne renouvelle rien et ne termine rien, un
-/// `403 TABLET_REVOKED` non plus. Les tests de fin de session, de renouvellement et de
-/// `ServiceController` échouent alors. Les cas `403 FORBIDDEN`, `404`, session terminée pendant
-/// la lecture, coupure ou panne du renouvellement et réponse tardive d'une session précédente
-/// sont des tests de NON-RÉGRESSION : ils passaient déjà sans le correctif (le comportement
-/// attendu y est gardé, pas créé). Les réponses tardives des contrôleurs de service, de
-/// fermeture et de compteurs (groupe final) échouent, elles, sans le compteur de génération.
+/// `403 TABLET_REVOKED` non plus. Les tests de fin de session, de renouvellement (coupure et
+/// panne du point de jeton comprises) et de `ServiceController` échouent alors. Les cas
+/// `403 FORBIDDEN`, `404` et session terminée pendant la lecture sont des tests de
+/// NON-RÉGRESSION : ils passaient déjà sans le correctif. Les réponses tardives des contrôleurs
+/// de service, de fermeture et de compteurs (groupe final) échouent sans le compteur de
+/// génération.
 
 class _Signer implements ClientAssertionSigner {
   @override
