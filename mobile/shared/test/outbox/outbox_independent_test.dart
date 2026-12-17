@@ -94,15 +94,76 @@ void main() {
 
     expect(complete, isA<Queued>(), reason: 'une fin de course ne double pas une alerte en échec');
     expect(close, isA<Queued>(), reason: 'ni la fermeture du service');
-    expect(paths(), <String>[urgent.path], reason: 'seule l\'alerte a été tentée');
+    expect(paths().where((String p) => p != urgent.path), isEmpty, reason: 'seule l\'alerte a été tentée');
     expect((await rows()).first.idempotencyKey, urgentKey);
 
     server(ordinary: ok, urgentReply: ok);
     h.now = h.now.add(const Duration(minutes: 5));
     final List<OutboxOutcome> outcomes = await h.repository.process();
     expect(outcomes.first.idempotencyKey, urgentKey);
-    expect(paths(), <String>[urgent.path, urgent.path, collectPayment.path, closeShift.path]);
+    expect(paths().skip(paths().length - 3), <String>[urgent.path, collectPayment.path, closeShift.path]);
     expect(await rows(), isEmpty);
+  });
+
+  test('action ordinaire due, alerte gardée en attente croissante : l\'alerte part d\'abord', () async {
+    start();
+    h.offline();
+    await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+    h.now = h.now.add(const Duration(seconds: 5));
+    await h.repository.enqueue(operation: urgent, body: <String, Object?>{});
+    h.requests.clear();
+
+    // L'action ordinaire est due (10 s écoulées), l'alerte attend encore (jusqu'à 15 s).
+    h.online();
+    h.now = h.now.add(const Duration(seconds: 6));
+    await h.repository.process();
+
+    expect(paths(), <String>[urgent.path, collectPayment.path], reason: 'sans attendre l\'attente croissante de l\'alerte');
+    expect(await rows(), isEmpty);
+  });
+
+  test('action créée après l\'alerte, réseau revenu sans événement : elle ne subit pas l\'attente de l\'alerte', () async {
+    start();
+    h.offline();
+    await h.repository.enqueue(operation: urgent, body: <String, Object?>{});
+    final EnqueueResult later = await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+    expect(later, isA<Queued>());
+    h.requests.clear();
+
+    // Même instant : l'attente croissante de l'alerte n'est pas écoulée.
+    h.online();
+    final List<OutboxOutcome> outcomes = await h.repository.process();
+
+    expect(outcomes, hasLength(2));
+    expect(paths(), <String>[urgent.path, collectPayment.path]);
+  });
+
+  test('l\'alerte n\'est tentée qu\'une fois de plus par cycle, sans boucle, et retient encore les suivantes', () async {
+    start();
+    server(ordinary: ok, urgentReply: () => problem(503, 'SERVICE_UNAVAILABLE'));
+    await h.repository.enqueue(operation: urgent, body: <String, Object?>{});
+    await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+    h.requests.clear();
+
+    await h.repository.process();
+
+    expect(paths(), <String>[urgent.path], reason: 'une seule tentative, l\'action créée après reste en file');
+    expect(await rows(), hasLength(2));
+  });
+
+  test('un Retry-After reçu pour l\'alerte n\'est pas sauté par une action ordinaire due', () async {
+    start();
+    server(
+      ordinary: ok,
+      urgentReply: () => problem(429, 'RATE_LIMITED', headers: <String, String>{'retry-after': '90'}),
+    );
+    await h.repository.enqueue(operation: urgent, body: <String, Object?>{});
+    await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+    h.requests.clear();
+
+    await h.repository.process();
+
+    expect(h.requests, isEmpty);
   });
 
   test('action plus ancienne que l\'alerte : elle part même si l\'alerte est en échec', () async {

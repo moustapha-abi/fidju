@@ -119,6 +119,8 @@ class OutboxProcessor {
     _serverDelayed.removeWhere((String key) => !_notBefore.containsKey(key));
     final Set<String> tried = <String>{};
     final Set<String> keptIndependent = <String>{};
+    // Indépendantes laissées par leur attente croissante : un seul essai de plus par cycle.
+    final Set<String> waitingIndependent = <String>{};
     while (true) {
       // La file est relue à chaque tour : une action indépendante créée pendant le cycle part
       // avant l'action ordinaire suivante.
@@ -129,6 +131,7 @@ class OutboxProcessor {
         if (step == _Step.stop) return outcomes;
         if (step == _Step.done) continue;
         keptIndependent.add(entry.idempotencyKey);
+        if (step == _Step.waiting) waitingIndependent.add(entry.idempotencyKey);
         if (step == _Step.kept && (_paused || _heldAside || await _users.currentUserId() != userId)) {
           return outcomes;
         }
@@ -140,6 +143,28 @@ class OutboxProcessor {
       final int blockedBy = entries.indexWhere(
         (OutboxEntry e) => keptIndependent.contains(e.idempotencyKey) && _isIndependent(e),
       );
+      // Une action ordinaire due (ou seulement retenue par l'alerte) ne passe pas avant une
+      // alerte gardée : l'alerte est tentée d'abord, sans son attente croissante (un
+      // `Retry-After` du cœur reste respecté), une seule fois par cycle.
+      final DateTime? ordinaryNotBefore = _notBefore[entries[ordinary].idempotencyKey];
+      final bool ordinaryDue = force || ordinaryNotBefore == null || !_now().isBefore(ordinaryNotBefore);
+      if (ordinaryDue && waitingIndependent.isNotEmpty) {
+        final List<OutboxEntry> toRetry = <OutboxEntry>[
+          for (final OutboxEntry e in entries)
+            if (waitingIndependent.contains(e.idempotencyKey) && !_serverDelayed.contains(e.idempotencyKey)) e,
+        ];
+        waitingIndependent.clear();
+        for (final OutboxEntry entry in toRetry) {
+          final _Step step = await _step(entry, userId, force, true, outcomes);
+          if (step == _Step.stop) return outcomes;
+          if (step == _Step.done) {
+            keptIndependent.remove(entry.idempotencyKey);
+          } else if (step == _Step.kept && (_paused || _heldAside || await _users.currentUserId() != userId)) {
+            return outcomes;
+          }
+        }
+        if (toRetry.isNotEmpty) continue;
+      }
       if (blockedBy >= 0 && blockedBy < ordinary) return outcomes;
       final _Step step = await _step(entries[ordinary], userId, force, retryIndependentNow, outcomes);
       if (step != _Step.done) return outcomes;

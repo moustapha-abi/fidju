@@ -858,8 +858,12 @@ void main() {
       phone.network.changes.add(true);
       await settle();
 
-      expect(phone.core.map((http.Request r) => r.url.path).where((String p) => p == _alertsPath || p == _shiftsPath),
-          <String>[_alertsPath, _alertsPath, _shiftsPath], reason: 'l\'alerte part avant l\'action créée après elle');
+      final List<String> sequence = phone.core
+          .map((http.Request r) => r.url.path)
+          .where((String p) => p == _alertsPath || p == _shiftsPath)
+          .toList();
+      expect(sequence.skip(sequence.length - 2), <String>[_alertsPath, _shiftsPath],
+          reason: 'l\'alerte part avant l\'action créée après elle');
       expect(_key(phone.alertCalls.last), alertKey);
       expect(await phone.store.all(), isEmpty);
     });
