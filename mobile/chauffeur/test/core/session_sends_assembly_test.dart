@@ -609,7 +609,9 @@ void main() {
         test('acceptation : $what tardif de A, $when : la course de A n\'est pas ouverte pour B', () async {
           final ProviderContainer c = await signedIn();
           answers(late401 ? _problem(401, 'UNAUTHENTICATED') : _json(200, rideJson()));
-          c.read(offerControllerProvider);
+          // Comme dans l'app : `OfferHost` (écran Service) écoute le contrôleur tant que le chauffeur
+          // est connecté, la fin de session le reconstruit donc tout de suite.
+          c.listen<OfferState>(offerControllerProvider, (OfferState? previous, OfferState next) {});
           await _settle();
           expect(c.read(offerControllerProvider).phase, OfferPhase.offered);
 
