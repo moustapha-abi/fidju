@@ -655,6 +655,18 @@ final class RideRules {
         };
     }
 
+    /**
+     * Vrai si le passager voit son chauffeur ({@code Ride.driver} : identifiant, prénom, note moyenne) au statut donné :
+     * {@code ACCEPTEE}, {@code SUR_PLACE} et {@code EN_COURSE}, les trois écrans de suivi (ADR 0033, contrat
+     * {@code DriverSummary.averageRating}). Le contrat ne dit rien des autres statuts : {@code driver} y reste nul.
+     */
+    static boolean passengerSeesDriver(RideStatus status) {
+        return switch (status) {
+            case ACCEPTEE, SUR_PLACE, EN_COURSE -> true;
+            default -> false;
+        };
+    }
+
     private static String canonical(Place place) {
         return place.point().lat() + "," + place.point().lng() + "|label=" + sized(place.label()) + "|landmarkId="
                 + (place.landmarkId() == null ? "-" : place.landmarkId());
