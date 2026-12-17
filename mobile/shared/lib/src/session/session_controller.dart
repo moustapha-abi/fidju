@@ -142,7 +142,20 @@ class SessionController extends AsyncNotifier<SessionState> {
       if (ref.read(userScopeListenersProvider).isNotEmpty) await _notifyExpired();
       return const SessionExpired(SessionEndReason.refreshExpired);
     }
-    if (stored == null) return const SessionSignedOut();
+    if (stored == null) {
+      // Aucun jeton. Une déconnexion volontaire menée à son terme a oublié le dernier
+      // compte (`clearLastUserId`, après la purge). S'il reste un compte connu, la
+      // session s'est terminée sans purge : fin d'expiration interrompue (app tuée entre
+      // l'effacement des jetons et la mise à l'écart), mise à l'écart en échec (le
+      // drapeau n'existe qu'en mémoire) ou déconnexion interrompue. Les actions de ce
+      // compte sont mises à l'écart (refaite à chaque démarrage tant que le compte reste
+      // connu), jamais laissées à la purge d'un autre chauffeur. Première installation :
+      // aucun compte connu, rien à faire. Sans écouteur (app passager), rien ne change.
+      if (ref.read(userScopeListenersProvider).isNotEmpty && await _hasKnownUser()) {
+        await _notifyExpired();
+      }
+      return const SessionSignedOut();
+    }
     if (stored.isRefreshExpired(_now())) {
       await _clearQuietly();
       await _notifyExpired();
@@ -150,6 +163,16 @@ class SessionController extends AsyncNotifier<SessionState> {
     }
     _tokens = stored;
     return _signedIn(stored);
+  }
+
+  /// Vrai s'il reste un dernier compte connu, ou si le stockage ne permet pas de le
+  /// savoir (côté prudent : les actions sont mises à l'écart).
+  Future<bool> _hasKnownUser() async {
+    try {
+      return await _store.readLastUserId() != null;
+    } on Object {
+      return true;
+    }
   }
 
   SessionSignedIn _signedIn(SessionTokens tokens) =>

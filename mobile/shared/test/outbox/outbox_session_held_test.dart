@@ -277,6 +277,50 @@ void main() {
     });
   });
 
+  group('app arrêtée entre l’effacement des jetons et la mise à l’écart (L1-MOB-00f, R1)', () {
+    Future<(_Rig, String)> restartWithoutTokens() async {
+      final FakeSecureStore store = storeWithSession(_userA, start: start);
+      final _Rig before = _Rig(store: store, start: start)..reply = (SeenRequest _) => throw http.ClientException('coupure');
+      await before.session.loaded();
+      final EnqueueResult queued = await before.repository.enqueue(
+        operation: collectPayment,
+        body: <String, Object?>{'amountXof': 4000},
+      );
+      final String key = (queued as Queued).idempotencyKey!;
+      await before.close(closeDatabase: false);
+
+      // Jetons déjà effacés, compte connu gardé, action pas encore isolée.
+      store.values.remove(SecureTokenStore.tokensKey);
+      expect(store.values[SecureTokenStore.lastUserKey], _userA);
+      final _Rig after = rig = _Rig(store: store, start: start, database: before.database);
+      expect(await after.session.loaded(), isA<SessionSignedOut>());
+      return (after, key);
+    }
+
+    test('au redémarrage, l’action est mise à l’écart ; un autre chauffeur ne la purge pas', () async {
+      final (_Rig after, String key) = await restartWithoutTokens();
+      expect((await after.rows()).single.isolated, isTrue);
+
+      await after.session.controller.signIn(grantFor(_userB));
+      expect(await after.releaseAndSend(_userB), isEmpty);
+
+      expect(after.requests, isEmpty);
+      expect((await after.rows()).single.idempotencyKey, key);
+      expect(await after.repository.pendingCount(), 0);
+    });
+
+    test('le même chauffeur retrouve son action, envoyée avec sa clé d’origine', () async {
+      final (_Rig after, String key) = await restartWithoutTokens();
+
+      await after.session.controller.signIn(grantFor(_userA, marker: 'c'));
+      final List<OutboxOutcome> outcomes = await after.releaseAndSend(_userA);
+
+      expect(outcomes.single.result, isA<Sent>());
+      expect(after.requests.single.key, key);
+      expect(await after.rows(), isEmpty);
+    });
+  });
+
   group('démarrage normal et déconnexion volontaire : comportement inchangé', () {
     test('jetons lisibles au redémarrage : les actions restent ordinaires et partent', () async {
       final FakeSecureStore store = storeWithSession(_userA, start: start);

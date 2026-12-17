@@ -300,6 +300,12 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
   en panne, contenu mal formé : `TokenStoreUnreadable`) comptent comme une expiration
   (`SessionExpired(refreshExpired)`, pas `SessionSignedOut`) : les actions du chauffeur
   sont mises à l'écart avant la connexion d'un autre chauffeur, qui ne les purge pas.
+  Même mise à l'écart au démarrage quand il n'y a plus de jetons mais qu'un dernier
+  compte est encore connu (`readLastUserId`) : seule la déconnexion volontaire menée à
+  son terme l'oublie, donc c'est une fin de session interrompue (app arrêtée entre
+  l'effacement des jetons et l'isolement, isolement en échec, jeton de renouvellement
+  échu), refaite à chaque démarrage ; l'état rendu reste `SessionSignedOut`. Première
+  installation ou déconnexion volontaire terminée : rien n'est isolé.
   Si cette mise à l'écart échoue chez un écouteur, elle est refaite à la connexion d'un
   autre compte, et la connexion échoue si elle échoue encore (L1-MOB-00f).
 - **Refus du compte ou du téléphone** : un `403 ACCOUNT_DISABLED`, `403 TABLET_REVOKED` ou
