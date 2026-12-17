@@ -330,10 +330,6 @@ jobs:
         if: always()
         run: docker compose down -v --remove-orphans
 
-  # Pile de recette (infra/recette) : fichiers, royaume, épinglage des images, puis démarrage du
-  # frontal, du back-office, du cœur, de Keycloak et de PostgreSQL avec des secrets jetables.
-  # FIDJU_DOMAIN=localhost : certificat de l'autorité interne de Caddy, aucun appel à Let's Encrypt.
-  # OSRM n'est pas démarré ici : sa préparation est déjà vérifiée par le job de développement.
   # SMS réels de la recette (#353, ADR 0062) : choix du fournisseur par le vrai coeur/demarrer.sh et script de saisie du
   # serveur, joués contre des fichiers et un faux docker jetables, avec des valeurs fictives. Aucun service démarré,
   # aucun SMS, aucun appel à LAfricaMobile. Le démarrage du vrai cœur avec les fichiers vides est contrôlé par les jobs
@@ -497,6 +493,61 @@ jobs:
           grep -qF 'fidju.account.keycloak-admin.client-secret (FIDJU_KC_BACKEND_CLIENT_SECRET) est obligatoire' <<<"$sortie" ||
             { printf '%s\n' "$sortie" | tail -n 40; echo "Message de refus attendu absent." >&2; exit 1; }
           echo "Refus attendu : « client-secret … est obligatoire avec le fournisseur keycloak »."
+
+      # SMS (#353) : le VRAI cœur, démarré en mode « lafricamobile » avec des fichiers configtree, par le vrai script de
+      # saisie du serveur (saisir-sms.sh) et des valeurs FICTIVES évidentes. Aucune demande de code, aucun envoi : le
+      # cœur n'est sollicité par aucune requête, et LAfricaMobile n'est jamais appelé. La sortie réseau n'est PAS coupée
+      # ici (le cœur n'ouvre aucune connexion sortante au démarrage ; ce n'est pas prouvé par un pare-feu).
+      - name: SMS du cœur en mode LAfricaMobile (valeurs fictives, sans envoi)
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/aide.sh"
+          export FIDJU_RACINE="$RUNNER_TEMP" FIDJU_SAISIE_SANS_TERMINAL=1 FIDJU_DELAI=420
+          saisir="infra/recette/coeur/saisir-sms.sh"
+          id=ESSAI-CI-IDENTIFIANT-FICTIF
+          mdp=essai-ci-mot-de-passe-fictif
+          num=+221000000001
+          verifier_sans_valeur() { # journaux et configuration du cœur : aucune valeur fictive, aucun envoi
+            local journaux config
+            journaux="$(docker compose logs --no-color coeur)"
+            config="$(docker inspect "$(docker compose ps -q coeur)")"
+            if grep -qE 'ESSAI-CI-IDENTIFIANT|essai-ci-mot-de-passe|\+221000000' <<<"$journaux$config$sortie"; then
+              echo "Une valeur fictive figure dans les journaux, la configuration du conteneur ou la sortie du script." >&2
+              exit 1
+            fi
+            if grep -qF 'Envoi de SMS' <<<"$journaux"; then echo "Le cœur a tenté un envoi." >&2; exit 1; fi
+          }
+          # 1. Identifiants posés, liste et plafond VIDES : lafricamobile, refus par défaut.
+          sortie="$(printf '%s\n' "$id" "$id" "$mdp" "$mdp" '' '' | "$saisir")"
+          sortie="$sortie$("$saisir" --appliquer)"
+          grep -qF 'SMS : LAfricaMobile, expéditeur Fidju (identifiants posés). Liste fermée : ABSENTE. Plafond quotidien : ABSENT. AUCUN SMS RÉEL' <<<"$sortie" ||
+            { printf '%s\n' "$sortie"; echo "Ligne attendue absente (identifiants seuls)." >&2; exit 1; }
+          attendre_sain coeur 300
+          journaux="$(docker compose logs --no-color coeur)"
+          grep -qF 'aucun SMS réel ne sera envoyé' <<<"$journaux" ||
+            { echo "Le cœur n'a pas annoncé le refus par défaut." >&2; exit 1; }
+          verifier_sans_valeur
+          echo "Étape 1 : lafricamobile, cœur sain, refus par défaut."
+          # 2. Liste et plafond posés (fictifs) : lafricamobile, plus d'avertissement de refus par défaut.
+          sortie="$(printf '%s\n' '' '' "$num" "$num" 1 | "$saisir")"
+          sortie="$sortie$("$saisir" --appliquer)"
+          grep -qF 'SMS : LAfricaMobile, expéditeur Fidju (identifiants posés). Liste fermée : posée. Plafond quotidien : posé' <<<"$sortie" ||
+            { printf '%s\n' "$sortie"; echo "Ligne attendue absente (liste et plafond)." >&2; exit 1; }
+          attendre_sain coeur 300
+          journaux="$(docker compose logs --no-color coeur)"
+          if grep -qF 'aucun SMS réel ne sera envoyé' <<<"$journaux"; then
+            echo "Le cœur annonce encore le refus par défaut, liste et plafond posés." >&2; exit 1
+          fi
+          verifier_sans_valeur
+          echo "Étape 2 : lafricamobile, cœur sain, liste et plafond posés."
+          # 3. Coupure d'urgence : retour au faux fournisseur.
+          sortie="$("$saisir" --couper)"
+          grep -qF 'SMS : faux fournisseur' <<<"$sortie" || { printf '%s\n' "$sortie"; echo "Faux fournisseur attendu après --couper." >&2; exit 1; }
+          attendre_sain coeur 300
+          verifier_sans_valeur
+          test ! -s "$FIDJU_SECRETS_DIR/fidju_sms_account_id" && test ! -s "$FIDJU_SECRETS_DIR/fidju_sms_password" && test ! -s "$FIDJU_SECRETS_DIR/fidju_sms_allowed_numbers"
+          echo "Étape 3 : --couper, faux fournisseur, fichiers vidés."
 
       # Compte de service d'essai du royaume master (pour lire le royaume par l'API d'administration), créé comme
       # dans la procédure de reprise de infra/recette/README.md, comme dans le job « Pile de recette ».
@@ -697,6 +748,10 @@ jobs:
         if: always()
         run: docker compose down -v --remove-orphans
 
+  # Pile de recette (infra/recette) : fichiers, royaume, épinglage des images, puis démarrage du
+  # frontal, du back-office, du cœur, de Keycloak et de PostgreSQL avec des secrets jetables.
+  # FIDJU_DOMAIN=localhost : certificat de l'autorité interne de Caddy, aucun appel à Let's Encrypt.
+  # OSRM n'est pas démarré ici : sa préparation est déjà vérifiée par le job de développement.
   pile-recette:
     name: Pile de recette
     if: github.event_name == 'pull_request' || inputs.pile-recette == true

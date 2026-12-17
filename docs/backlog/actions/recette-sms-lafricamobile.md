@@ -13,9 +13,9 @@ Aujourd'hui, la recette utilise un **faux fournisseur de SMS** : il n'envoie rie
 
 - **Les identifiants** du compte LAfricaMobile d'ABI (un identifiant et un mot de passe). Ils sont saisis **sur le serveur**, par un script : ils ne s'affichent pas, ne passent par aucun fichier du dépôt, aucune issue, aucune conversation.
 - **La liste fermée** des numéros de test. Seuls ces numéros reçoivent un vrai SMS. Tout autre numéro est refusé (et le refus est écrit au journal, sans le numéro complet).
-- **Le plafond quotidien** : le nombre maximum de vrais SMS par jour. **C'est vous qui le choisissez.** Aucune valeur n'est proposée ici ni écrite dans le dépôt. Le crédit d'essai de LAfricaMobile est de **80 SMS en tout** (ADR 0062) : ce plafond protège ce crédit.
+- **Le plafond quotidien** : le nombre maximum de vrais SMS par jour. **C'est vous qui le choisissez.** Aucune valeur n'est proposée ici ni écrite dans le dépôt. Le crédit de LAfricaMobile est **celui du compte d'ABI, partagé avec ses autres produits** (environ 35 000 SMS de crédit de production, d'après votre réponse du 17 décembre, issue #18) : la liste et le plafond protègent ce crédit partagé.
 
-Les trois dernières choses vont ensemble, par sécurité : **sans la liste ou sans le plafond, aucun SMS réel ne part**, même si les identifiants sont posés. Le script ne vous impose aucun ordre.
+La liste et le plafond vont ensemble, par sécurité : **sans la liste ou sans le plafond, aucun SMS réel ne part**, même si les identifiants sont posés. Le script ne vous impose aucun ordre.
 
 **Ce geste n'envoie aucun SMS.** Ni le script, ni le déploiement, ni les essais automatiques n'appellent LAfricaMobile. Le premier vrai SMS sera celui du plan de test des envois réels (agent `qa`), demandé depuis l'app par un numéro de la liste. L'écrit de Kanuuren SUARL est déjà obtenu d'après vous : cette fiche ne le redemande pas.
 
@@ -77,7 +77,7 @@ Chaque numéro s'écrit `+221` suivi de 9 chiffres, **sans espace** à l'intéri
 4. Si une valeur n'est pas valide (numéro mal écrit, plafond à 0, deux saisies différentes, identifiant sans mot de passe), le script **s'arrête sans rien écrire** et dit pourquoi, sans répéter ce que vous avez tapé : relancer la commande.
 5. À la fin, il affiche : « enregistré (aucune valeur n'est affichée) » puis l'état : identifiant « posé », mot de passe « posé », « 3 numéro(s) » (par exemple), plafond « 20 par jour » (par exemple) et « aucun SMS n'a été envoyé ».
 
-Si le plafond que vous saisissez dépasse 80, le script le signale (le crédit d'essai est de 80 SMS) mais l'accepte : c'est votre décision.
+Le script accepte tout plafond valide : c'est votre décision, il n'en propose aucun.
 
 Les valeurs sont écrites dans le dossier des secrets du serveur, que seul le compte `deploy` ouvre. Rien n'est écrit dans l'historique de commandes, ni dans les journaux.
 
@@ -98,7 +98,7 @@ Le cœur lit ses réglages quand il démarre : après la saisie, il faut le recr
 
 > SMS : LAfricaMobile, expéditeur Fidju (identifiants posés). Liste fermée : posée. Plafond quotidien : posé. Les envois réels partent vers les numéros de la liste, dans la limite du plafond.
 
-L'expéditeur est « Fidju » (casse exacte, ADR 0062) et l'adresse de l'API est `https://lamsms.lafricamobile.com/api`, **d'après les exemples de la documentation de LAfricaMobile, non confirmée par eux** (ADR 0062, décision 5 : ABI doit la confirmer). Si LAfricaMobile vous en donne une autre, le dire à l'agent `devops` : c'est une valeur de `infra/recette/coeur/demarrer.sh`, à changer par pull request.
+L'expéditeur est « Fidju » (casse exacte, ADR 0062) et l'adresse de l'API est `https://lamsms.lafricamobile.com/api`, **à utiliser selon l'issue #353 (17 décembre 2026, 22 h 13) : le compte d'ABI envoie déjà de vrais SMS par cette API**. Si LAfricaMobile vous en donne une autre, le dire à l'agent `devops` : c'est une valeur de `infra/recette/coeur/demarrer.sh`, à changer par pull request.
 
 **Les autres résultats possibles**, tous sans SMS envoyé :
 
@@ -179,9 +179,8 @@ Un déploiement fait pendant ce temps ne remet jamais les valeurs : il ne touche
 ## Ce que ce geste ne couvre pas
 
 - **L'ouverture de la route de demande de code** (`requestOtp`) : elle reste fermée côté cœur tant que ses limites ne sont pas posées dans la configuration de recette (ADR 0078 : 100 SMS par heure au total, 20 demandes par 15 minutes par adresse, durée minimale de réponse de 2 secondes) et tant que ses autres conditions (clé du ticket passager, limite de la vérification du code) ne sont pas réunies. Ce n'est pas l'objet de cette fiche : une suite est à prévoir. Sans elle, le cœur a LAfricaMobile mais l'app ne peut pas encore demander de code.
-- **Le premier SMS de test** et le plan des envois réels (80 SMS au plus) : agent `qa`.
+- **Le premier SMS de test** et le plan des envois réels : agent `qa`.
 - **L'accusé de réception du SMS** et l'appel du solde (`/credits`) : non faits par le cœur (suites du back-end). Le script ne contrôle donc pas le crédit restant : à lire dans l'espace LAfricaMobile.
-- **Confirmer l'adresse de l'API** auprès de LAfricaMobile : geste d'ABI (ADR 0062, décision 5).
 
 ## En cas de problème
 

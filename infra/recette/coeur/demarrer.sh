@@ -87,7 +87,7 @@ esac
 # La ligne d'état ne contient ni identifiant, ni mot de passe, ni numéro. Aucun appel à LAfricaMobile n'est fait ici.
 # Variable d'essai hors conteneur : FIDJU_SECRETS_SMS (dossier des fichiers, défaut /run/secrets).
 readonly sms_dossier="${FIDJU_SECRETS_SMS:-/run/secrets}"
-readonly sms_adresse_api=https://lamsms.lafricamobile.com/api # ADR 0062, décision 5 : d'après la documentation, NON confirmée par LAfricaMobile
+readonly sms_adresse_api=https://lamsms.lafricamobile.com/api # adresse à utiliser selon l'issue #353 (17 décembre 2026, 22 h 13) : le compte d'ABI envoie déjà de vrais SMS par cette API
 readonly sms_expediteur=Fidju # ADR 0062, décision 1 : casse exacte, valeur déclarée chez LAfricaMobile
 
 # Contenu brut d'un fichier de secret sms ($1 : nom), sur la sortie standard ; rien s'il est absent ou illisible.

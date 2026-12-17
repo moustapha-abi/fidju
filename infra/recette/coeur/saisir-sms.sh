@@ -215,9 +215,6 @@ saisir() {
   unset nouveau_id nouveau_mdp nouvelle_liste final_id final_mdp
   log "enregistré (aucune valeur n'est affichée) :"
   afficher_etat
-  if [ -n "$nouveau_plafond" ] && [ "$nouveau_plafond" -gt 80 ]; then
-    log "à noter : le crédit d'essai de LAfricaMobile est de 80 SMS (ADR 0062) ; ce plafond le dépasse."
-  fi
   log "aucun SMS n'a été envoyé. Pour que le cœur prenne ces réglages : lancer le workflow « Recette », ou « $0 --appliquer »."
 }
 
