@@ -868,6 +868,9 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 /* Contrôle avant service : bouton inactif, raison écrite juste au-dessus (pas seulement une couleur) */
 .chf-raison { display: flex; align-items: center; gap: 10px; padding: 0 4px; font-size: 16.5px; font-weight: 600; line-height: 1.3; color: var(--noir); }
 .chf-raison.ok { color: var(--vert); }
+/* Carte grise « Hors service » de l'accueil du chauffeur (README 63) */
+.hs-carte { display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 16px; background: var(--gris-50); border: 2px solid var(--gris-200); }
+.hs-carte .chf-h1 { margin: 0; }
 .chf-actions .btn-d:disabled { background: var(--gris-200); color: #4A4D45; box-shadow: inset 0 0 0 2px var(--gris-400); }
 .chf-actions .btn-p:disabled { background: var(--gris-200); color: #4A4D45; box-shadow: inset 0 0 0 2px var(--gris-400); }
 /* Avertissement « relevé élevé » : dernier relevé, relevé saisi, écart */
@@ -1069,26 +1072,26 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .pastille-recette { display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 20px; background: var(--jaune); color: var(--noir); font-size: 15px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
 .chf-h1.ms-ok { display: flex; align-items: center; gap: 8px; color: var(--vert); }
 .chf-rec-bande { align-self: stretch; padding: 3px 12px; border-radius: 10px; background: var(--jaune); color: var(--noir); font-size: 14px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; text-align: center; }
-.chf-rec .chf-bas { overflow: hidden; }
-.chf-rec .chf-corps { gap: 0; }
-.chf-rec .chf-defwrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.chf-rec .chf-defile { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; scrollbar-width: none; }
-.chf-rec .chf-defile > * { flex: none; }
-.chf-rec .chf-defile::-webkit-scrollbar { display: none; }
-.chf-rec .indice-defile { color: var(--noir); background: linear-gradient(to bottom, rgba(255,255,255,0), var(--blanc)); }
-.chf-rec .chf-actions { gap: 8px; padding-top: 10px; }
-.chf-rec .chf-raison { align-items: flex-start; font-size: 15px; font-weight: 600; line-height: 1.3; padding: 0 2px; }
-.chf-rec .chf-raison .ic { margin-top: 1px; }
-.chf-rec .chf-raison.ok { color: var(--vert); }
-.chf-rec .chf-sous { margin-top: -6px; }
-.chf-rec .chf-centre { gap: 10px; padding-top: 0; }
-.chf-rec .chf-centre .spinner { margin-top: 4px; }
+.chf-rec .chf-bas, .chf-def .chf-bas { overflow: hidden; }
+.chf-rec .chf-corps, .chf-def .chf-corps { gap: 0; }
+.chf-rec .chf-defwrap, .chf-def .chf-defwrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.chf-rec .chf-defile, .chf-def .chf-defile { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; scrollbar-width: none; }
+.chf-rec .chf-defile > *, .chf-def .chf-defile > * { flex: none; }
+.chf-rec .chf-defile::-webkit-scrollbar, .chf-def .chf-defile::-webkit-scrollbar { display: none; }
+.chf-rec .indice-defile, .chf-def .indice-defile { color: var(--noir); background: linear-gradient(to bottom, rgba(255,255,255,0), var(--blanc)); }
+.chf-rec .chf-actions, .chf-def .chf-actions { gap: 8px; padding-top: 10px; }
+.chf-rec .chf-raison, .chf-def .chf-raison { align-items: flex-start; font-size: 15px; font-weight: 600; line-height: 1.3; padding: 0 2px; }
+.chf-rec .chf-raison .ic, .chf-def .chf-raison .ic { margin-top: 1px; }
+.chf-rec .chf-raison.ok, .chf-def .chf-raison.ok { color: var(--vert); }
+.chf-rec .chf-sous, .chf-def .chf-sous { margin-top: -6px; }
+.chf-rec .chf-centre, .chf-def .chf-centre { gap: 10px; padding-top: 0; }
+.chf-rec .chf-centre .spinner, .chf-def .chf-centre .spinner { margin-top: 4px; }
 /* Message d'avertissement (jaune clair), jamais rouge : le rouge reste réservé à l'alerte */
 .msg-av { background: var(--jaune-clair); color: var(--noir); box-shadow: inset 0 0 0 2px var(--jaune); }
 .msg-av .ic { color: var(--noir); }
 .msg-av b { display: block; font-weight: 800; }
 /* Champ de l'identifiant : police à chasse fixe, trois lignes ; refus = contour noir épais, sans rouge */
-.chf-rec .lbl.ms-lbl-champ { margin: 2px 0 -4px; font-size: 15px; }
+.chf-rec .lbl.ms-lbl-champ, .chf-def .lbl.ms-lbl-champ { margin: 2px 0 -4px; font-size: 15px; }
 .ms-champ { height: auto; padding: 8px 12px; background: var(--gris-50); font-size: 16px; }
 .ms-champ textarea { height: 66px; line-height: 1.35; font-family: ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace; font-size: 15.5px; overflow-wrap: anywhere; }
 .ms-champ textarea::placeholder { color: var(--gris-600); opacity: 1; font-family: var(--police); }
@@ -1112,8 +1115,8 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 /* Porte discrète vers l'écran de la clé, sur la connexion de recette (ADR 0040, Conséquences) */
 .ms-porte { align-self: center; display: inline-flex; align-items: center; gap: 8px; min-height: 48px; margin-top: 4px; padding: 0 16px; font-size: 16px; font-weight: 700; text-decoration: underline; color: var(--noir); }
 /* Écran de la clé : densité resserrée pour que les trois cartes et les deux légendes tiennent à 100 % */
-.chf-rec .chf-nat { padding: 6px 16px 6px; }
-.chf-rec .chf-bas { padding-top: 12px; }
+.chf-rec .chf-nat, .chf-def .chf-nat { padding: 6px 16px 6px; }
+.chf-rec .chf-bas, .chf-def .chf-bas { padding-top: 12px; }
 .chf-rec:has(.ms-pem) .chf-defile { gap: 6px; }
 .chf-rec:has(.ms-pem) .chf-h1 { font-size: 22px; }
 .chf-rec:has(.ms-pem) .ms-carte { padding: 6px 12px; gap: 3px; }
@@ -1142,3 +1145,8 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .appareil.clavier-sim .p-noter { bottom: 300px; padding-bottom: 12px; }
 .appareil.clavier-sim .p-noter [data-note-quitter], .appareil.clavier-sim .p-noter .msg.pret { display: none; }
 .appareil.clavier-sim::before { content: 'Clavier (simulé)'; position: absolute; left: 0; right: 0; bottom: 0; height: 300px; z-index: 60; display: flex; align-items: center; justify-content: center; background: #CFD3CA; color: #2E302B; font-size: 16px; font-weight: 600; }
+
+/* Accueil « Hors service » et sa lecture (README 63) : les boutons grandissent avec le texte, le bloc d'actions défile au-delà de 55 % du panneau */
+.chf-def .chf-actions .tab-btn { height: auto; min-height: 72px; padding-block: 8px; }
+.chf-def .chf-actions .tab-btn2 { height: auto; min-height: 64px; padding-block: 6px; }
+.chf-def .chf-actions { max-height: 330px; overflow-y: auto; }

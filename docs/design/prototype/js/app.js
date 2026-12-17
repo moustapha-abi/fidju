@@ -188,10 +188,12 @@
       var r = ui.course(d, d.courseId);
       if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
       r.du = du; r.recu = du; r.mode = 'waveqr'; r.partWave = null; r.statut = 'PAYEE'; r.motif = null;
-      if (!S.online) d.file = (d.file || 0) + 1;
+      if (!S.online || d.panneCnx) d.file = (d.file || 0) + 1;
     },
     /* Déclaration de la part Wave d'un paiement en deux parts : le solde reste à encaisser en espèces */
-    declarerPart: function (v, d) { d.partDeclaree = true; if (!S.online) d.file = (d.file || 0) + 1; },
+    declarerPart: function (v, d) { d.partDeclaree = true; if (!S.online || d.panneCnx) d.file = (d.file || 0) + 1; },
+    /* « Réessayer l'envoi » avec du réseau et le service de connexion en panne : les actions n'ont pas pu partir (README 63) */
+    fileEssai: function (v, d) { d.fileEssai = true; return false; },
     encaisser: function (v, d) {
       var du = duCourse(d), pw = d.partWave || 0, m = du - pw - (d.ecart ? ui.ecartExemple(du - pw) : 0);
       d.montantPaye = m; d.modeFinal = pw ? 'mixte' : 'especes';
@@ -199,7 +201,7 @@
       var r = ui.course(d, d.courseId);
       if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
       r.du = du; r.recu = m; r.mode = pw ? 'mixte' : 'especes'; r.partWave = pw || null; r.statut = 'PAYEE'; r.motif = d.ecart ? d.motif : null;
-      if (!S.online) d.file = (d.file || 0) + 1;
+      if (!S.online || d.panneCnx) d.file = (d.file || 0) + 1;
       d.ecart = false; d.motif = null;
     },
     ecart: function (v, d) { d.ecart = true; d.motif = null; return false; },
@@ -378,6 +380,7 @@
       var ev = evtDe(trouve(S.pid).etapes[S.step]);
       if (!ev) return;
       assigne(S.d, ev.set);
+      if (ev.net === true) S.online = true; else if (ev.net === false) S.online = false;
       return va(ev.go);
     }
     if (el.hasAttribute('data-toast')) { toast(el.getAttribute('data-toast')); return; }
@@ -483,6 +486,7 @@
       '<span class="tag-ref">' + (e.ref ? 'Écran de référence ' + e.ref + ' · ' + window.PARCOURS_REF[e.ref] : 'Écran complémentaire') + '</span></div>' +
       '<p>' + e.note + '</p>' +
       (!S.online && e.hl ? '<p class="pn-hl">' + ic('horsreseau', 18) + '<span>' + e.hl + '</span></p>' : '') +
+      (S.d.panneCnx && e.panne ? '<p class="pn-hl">' + ic('info', 18) + '<span>' + e.panne + '</span></p>' : '') +
       (fin ? '' : (evt ? '<button type="button" class="btn btn-n pn-evt" data-evt>' + ic('actualiser', 20) + '<span>' + evt.label + '</span></button>' : '') +
         (estDernier ? '<button type="button" class="btn btn-p pn-evt" data-go="fin">' + ic('valide', 20) + 'Terminer le parcours</button>' : '') +
         (!evt && !estDernier ? '<p class="pn-aide">' + ic('info', 16) + 'Continuez en touchant l\'écran.</p>' : '')) +
