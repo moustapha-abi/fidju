@@ -362,6 +362,14 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
   (`https://fidju.sn/confidentialite`, ouvert dans le navigateur du système), ADR 0067.
   Pendant un blocage du numéro, le code saisi est effacé et « Renvoyer le code » n'est pas
   proposé : un nouveau code ne lève pas le blocage (contrat, `requestOtp`).
+- **Code consommé** (issue #683) : après un code correct ou jugé mort, le code ne repart jamais à `verifyOtp` (`LoginState.codeStatus`, garde dans le contrôleur, touche « Terminé » comprise). L'écran n'affiche alors ni champ, ni libellé, ni « Code envoyé au… » : un seul bandeau d'erreur (`StatusBanner`, une seule zone vive) dit pourquoi, le clavier se ferme, le champ est vidé.
+  - **Refus** : `403 ACCOUNT_DISABLED` (« Ce compte est désactivé… ») ; tout autre `403` (« La connexion est refusée pour ce numéro… », sans supposer la cause). Un nouveau code donnerait le même refus : seul « Changer de numéro » est proposé, une fois.
+  - **Nouveau code à demander** : `502 IDENTITY_PROVIDER_ERROR`, succès `2xx` illisible (`OtpVerificationUnreadable`, distinct d'un `502` du frontal), `OTP_EXPIRED`, jetons non gardés sur le téléphone (`sessionFailed`). Le geste est « Demander un nouveau code », inactif avec le délai restant tant que `resendAvailableAt` n'est pas atteint (contrôleur et écran).
+  - **Nouveau code qui échoue** (réseau, `429`, trop tôt) : le code reste consommé, « Se connecter » ne revient pas ; le texte de l'échec s'ajoute dans le même bandeau (pas de second bandeau hors connexion), le délai restant n'est dit que sous le bouton.
+  - **Autres pannes** (500, 503, 504, `502` sans ce code, coupure) : inchangées, le code reste renvoyable. `401` : erreur générale, aucune session touchée.
+  - **`requestOtp`** : tout `403` (y compris `ACCOUNT_DISABLED`) est l'erreur générale, car la possession du numéro n'est pas prouvée. Un succès illisible reste « service indisponible ».
+  - **Textes proposés, non écrits au contrat** : refus sans cause, panne d'identité, code expiré, connexion non ouverte (`app_fr.arb`).
+- **Captures** : `test/auth/login_captures_test.dart` (360 × 800, 100 % et 200 %, six états) vers `docs/design/captures/2026-12-17-passager-connexion-refus/`, produites par l'action `captures-tests`.
 - Au démarrage, l'app affiche un écran d'attente neutre, sans contenu local, tant que
   `sessionControllerProvider` lit le stockage sécurisé.
 - La configuration Keycloak est lue dans `main()` (`KeycloakConfig.fromEnvironment`,

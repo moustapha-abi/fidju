@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:passager/features/auth/durations.dart';
 import 'package:passager/features/auth/login_screen.dart';
+import 'package:passager/features/auth/passenger_auth_api.dart';
 import 'package:passager/features/auth/return_location.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
@@ -17,7 +19,12 @@ const String _captureDir = '../../../../docs/design/captures/2026-11-22-mobile-c
 
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('fr'));
 
-Future<GoRouter> _pump(WidgetTester tester, AuthHarness h, {String start = '/connexion'}) async {
+Future<GoRouter> _pump(
+  WidgetTester tester,
+  AuthHarness h, {
+  String start = '/connexion',
+  double textScale = 1,
+}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(390, 844);
   addTearDown(tester.view.reset);
@@ -47,6 +54,12 @@ Future<GoRouter> _pump(WidgetTester tester, AuthHarness h, {String start = '/con
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           routerConfig: router,
+          builder: textScale == 1
+              ? null
+              : (BuildContext context, Widget? child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+                  child: child!,
+                ),
         ),
       ),
     ),
@@ -200,25 +213,6 @@ void main() {
     await _snap(tester, '04-bloque');
   });
 
-  testWidgets('code expiré : proposition de demander un nouveau code', (tester) async {
-    final AuthHarness h = AuthHarness();
-    await _pump(tester, h);
-    await _toCodeStep(tester, h);
-    h.api.verifyFailure = problem(422, 'OTP_EXPIRED');
-
-    await tester.enterText(find.byType(TextField), '111111');
-    await tester.tap(find.text(_l10n.loginSubmit));
-    await _settle(tester);
-
-    expect(find.text(_l10n.loginErrorOtpExpired), findsOneWidget);
-    expect(find.text(_l10n.loginAskNewCode), findsOneWidget);
-    await _snap(tester, '09-code-expire');
-    await tester.tap(find.text(_l10n.loginAskNewCode));
-    await _settle(tester);
-    expect(h.api.requests, hasLength(2));
-    expect(find.text(_l10n.loginErrorOtpExpired), findsNothing);
-  });
-
   testWidgets('envoi en cours : anneau jaune et raison, bouton désactivé', (tester) async {
     final AuthHarness h = AuthHarness();
     await _pump(tester, h);
@@ -239,18 +233,243 @@ void main() {
     expect(find.text(_l10n.loginCodeTitle), findsOneWidget);
   });
 
-  testWidgets('compte désactivé : message en clair', (tester) async {
-    final AuthHarness h = AuthHarness();
-    await _pump(tester, h);
+  /// Saisit un code correct et le valide : [failure] est la réponse de `verifyOtp`.
+  Future<void> verifyWith(WidgetTester tester, AuthHarness h, Object? failure) async {
     await _toCodeStep(tester, h);
-    h.api.verifyFailure = problem(403, 'ACCOUNT_DISABLED');
-
+    h.api.verifyFailure = failure;
     await tester.enterText(find.byType(TextField), '111111');
     await tester.tap(find.text(_l10n.loginSubmit));
     await _settle(tester);
+    h.api.verifyFailure = null;
+  }
 
-    expect(find.text(_l10n.loginErrorAccountDisabled), findsOneWidget);
-    await _snap(tester, '10-compte-desactive');
+  final Finder liveRegions = find.byWidgetPredicate(
+    (Widget w) => w is Semantics && w.properties.liveRegion == true,
+  );
+
+  /// Écran d'un code consommé : ni champ, ni libellé, ni « Code envoyé au… », le clavier
+  /// fermé, une seule zone vive (le bandeau), jamais « Se connecter » ni « Renvoyer le code ».
+  void expectSpentScreen(WidgetTester tester, String banner) {
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text(_l10n.loginCodeLabel), findsNothing);
+    expect(find.textContaining('Code envoyé'), findsNothing);
+    expect(find.text(_l10n.loginCodeTitle), findsOneWidget);
+    expect(find.text(banner), findsOneWidget);
+    expect(find.byType(StatusBanner), findsOneWidget);
+    expect(find.byType(OfflineBanner), findsNothing);
+    expect(liveRegions, findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(find.text(_l10n.loginSubmit), findsNothing);
+    expect(find.text(_l10n.loginResend), findsNothing);
+  }
+
+  void expectTouchTargets(WidgetTester tester) {
+    expect(find.byType(TextButton), findsWidgets);
+    for (final Element element in find.byType(TextButton).evaluate()) {
+      expect(tester.getSize(find.byWidget(element.widget)).height, greaterThanOrEqualTo(48));
+    }
+  }
+
+  testWidgets('compte désactivé : bandeau, seul « Changer de numéro » est proposé', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    await verifyWith(tester, h, problem(403, 'ACCOUNT_DISABLED'));
+
+    expectSpentScreen(tester, _l10n.loginErrorAccountDisabled);
+    expect(find.text(_l10n.loginAskNewCode), findsNothing);
+    expect(find.text(_l10n.loginChangeNumber), findsOneWidget);
+    expectTouchTargets(tester);
+    expect(h.api.verifications, hasLength(1));
+  });
+
+  testWidgets('autre 403 : refus sans cause, code consommé, « Changer de numéro » une seule fois', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    await verifyWith(tester, h, problem(403, 'FORBIDDEN'));
+
+    expectSpentScreen(tester, _l10n.loginErrorAccountRefused);
+    expect(find.textContaining('désactivé'), findsNothing);
+    expect(find.textContaining('chauffeur'), findsNothing);
+    expect(find.text('FORBIDDEN'), findsNothing);
+    expect(find.text(_l10n.loginAskNewCode), findsNothing);
+    expect(find.text(_l10n.loginChangeNumber), findsOneWidget);
+    expectTouchTargets(tester);
+    expect(h.api.requests, hasLength(1));
+
+    await tester.tap(find.text(_l10n.loginChangeNumber));
+    await _settle(tester);
+    expect(find.text(_l10n.loginPhoneTitle), findsOneWidget);
+    expect(h.api.verifications, hasLength(1));
+  });
+
+  testWidgets('403 à la demande du code : erreur générale sous le champ du numéro', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    h.api.requestFailure = problem(403, 'ACCOUNT_DISABLED');
+    await tester.enterText(find.byType(TextField), '77 123 45 67');
+    await tester.tap(find.text(_l10n.loginSendCode));
+    await _settle(tester);
+
+    expect(find.text(_l10n.loginErrorGeneric), findsOneWidget);
+    expect(find.text(_l10n.loginErrorAccountDisabled), findsNothing);
+    expect(find.text(_l10n.loginErrorAccountRefused), findsNothing);
+  });
+
+  testWidgets('panne du service d’identité : bandeau, nouveau code demandé, jamais « Se connecter »', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    await verifyWith(tester, h, problem(502, 'IDENTITY_PROVIDER_ERROR'));
+
+    expectSpentScreen(tester, _l10n.loginErrorVerifyUnavailable);
+    expect(find.text(_l10n.loginChangeNumber), findsOneWidget);
+    // Heure de renvoi pas atteinte : bouton inactif avec le délai restant.
+    expect(_enabled(tester, _l10n.loginAskNewCode), isFalse);
+    expect(find.text(_l10n.loginResendIn(_l10n.durationMinutes(1))), findsOneWidget);
+    expectTouchTargets(tester);
+    expect(h.api.verifications, hasLength(1), reason: 'jamais l’ancien code');
+
+    // Heure de renvoi atteinte : le bouton demande un nouveau code, l’écran redevient normal.
+    h.now = DateTime.utc(2026, 11, 22, 10, 1, 1);
+    await tester.pump(const Duration(seconds: 1));
+    expect(_enabled(tester, _l10n.loginAskNewCode), isTrue);
+    await tester.tap(find.text(_l10n.loginAskNewCode));
+    await _settle(tester);
+    expect(h.api.requests, hasLength(2));
+    expect(find.text(_l10n.loginErrorVerifyUnavailable), findsNothing);
+    expect(find.text(_l10n.loginSubmit), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    expect(h.api.verifications, hasLength(1));
+  });
+
+  testWidgets('réponse illisible après un code correct : même écran que la panne d’identité', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    await verifyWith(tester, h, const OtpVerificationUnreadable());
+
+    expectSpentScreen(tester, _l10n.loginErrorVerifyUnavailable);
+    expect(find.text(_l10n.loginAskNewCode), findsOneWidget);
+  });
+
+  testWidgets('code expiré : bandeau, nouveau code après l’heure de renvoi', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    await verifyWith(tester, h, problem(422, 'OTP_EXPIRED'));
+
+    expectSpentScreen(tester, _l10n.loginErrorOtpExpired);
+    expect(_enabled(tester, _l10n.loginAskNewCode), isFalse);
+    expect(find.text(_l10n.loginResendIn(_l10n.durationMinutes(1))), findsOneWidget);
+    expectTouchTargets(tester);
+
+    h.now = DateTime.utc(2026, 11, 22, 10, 1, 1);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text(_l10n.loginAskNewCode));
+    await _settle(tester);
+    expect(h.api.requests, hasLength(2));
+    expect(find.text(_l10n.loginErrorOtpExpired), findsNothing);
+    expect(find.text(_l10n.loginSubmit), findsOneWidget);
+    expect(h.api.verifications, hasLength(1));
+  });
+
+  testWidgets('session non ouverte après un code accepté : bandeau, nouveau code à demander', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    h.api.opaqueToken = true;
+    await verifyWith(tester, h, null);
+
+    expectSpentScreen(tester, _l10n.loginErrorSessionFailed);
+    expect(find.textContaining('Réessayez'), findsNothing);
+    expect(find.text(_l10n.loginAskNewCode), findsOneWidget);
+    expect(h.store.tokens, isNull);
+    expectTouchTargets(tester);
+    expect(h.api.verifications, hasLength(1));
+  });
+
+  testWidgets('nouveau code refusé : un seul bandeau, « Se connecter » n’est jamais reproposé', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    await verifyWith(tester, h, problem(502, 'IDENTITY_PROVIDER_ERROR'));
+    h.now = DateTime.utc(2026, 11, 22, 10, 2);
+    await tester.pump(const Duration(seconds: 1));
+
+    // Coupure du réseau : même bandeau (cause puis réseau), pas de second bandeau.
+    h.api.requestFailure = const NetworkUnavailable(NetworkFailure.unreachable);
+    await tester.tap(find.text(_l10n.loginAskNewCode));
+    await _settle(tester);
+    expectSpentScreen(
+      tester,
+      '${_l10n.loginErrorVerifyUnavailable} ${_l10n.loginErrorOffline}',
+    );
+    expect(find.text(_l10n.loginOfflineBanner), findsNothing);
+    expect(find.text(_l10n.loginOfflineBannerVerify), findsNothing);
+    expect(_enabled(tester, _l10n.loginAskNewCode), isTrue);
+
+    // Trop de demandes : bandeau de la cause, temps restant une seule fois sous le bouton.
+    h.api.requestFailure = problem(429, 'RATE_LIMITED', retryAfter: const Duration(seconds: 90));
+    await tester.tap(find.text(_l10n.loginAskNewCode));
+    await _settle(tester);
+    final String time = formatRemaining(_l10n, const Duration(seconds: 90));
+    expectSpentScreen(tester, _l10n.loginErrorVerifyUnavailable);
+    expect(find.text(_l10n.loginErrorRateLimited(time)), findsOneWidget);
+    expect(_enabled(tester, _l10n.loginAskNewCode), isFalse);
+    expect(h.api.verifications, hasLength(1));
+  });
+
+  testWidgets('nouveau code demandé trop tôt après la panne : le délai n’est dit qu’une fois', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    await verifyWith(tester, h, problem(502, 'IDENTITY_PROVIDER_ERROR'));
+    h.now = DateTime.utc(2026, 11, 22, 10, 2);
+    await tester.pump(const Duration(seconds: 1));
+
+    h.api.requestFailure = problem(429, 'OTP_RESEND_TOO_SOON', retryAfter: const Duration(seconds: 30));
+    await tester.tap(find.text(_l10n.loginAskNewCode));
+    await _settle(tester);
+    expectSpentScreen(tester, _l10n.loginErrorVerifyUnavailable);
+    expect(find.text(_l10n.loginResendIn(_l10n.durationSeconds(30))), findsOneWidget);
+    expect(find.textContaining('Un code vient d’être envoyé'), findsNothing);
+    expect(_enabled(tester, _l10n.loginAskNewCode), isFalse);
+  });
+
+  testWidgets('autres pannes (503, 502 sans code) : « Se connecter » reste proposé, le code est renvoyable', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    await verifyWith(tester, h, const ApiProblem(status: 502));
+
+    expect(find.text(_l10n.loginErrorServiceUnavailable), findsOneWidget);
+    expect(find.text(_l10n.loginErrorVerifyUnavailable), findsNothing);
+    expect(find.byType(StatusBanner), findsNothing);
+    expect(_enabled(tester, _l10n.loginSubmit), isTrue);
+    expect(find.text(_l10n.loginResend), findsOneWidget);
+  });
+
+  testWidgets('401 : erreur générale, « Se connecter » reste proposé', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    await verifyWith(tester, h, problem(401, 'UNAUTHENTICATED'));
+
+    expect(find.text(_l10n.loginErrorGeneric), findsOneWidget);
+    expect(find.text('UNAUTHENTICATED'), findsNothing);
+    expect(_enabled(tester, _l10n.loginSubmit), isTrue);
+  });
+
+  testWidgets('codes consommés à 200 % : zones tactiles de 48 dp, sans débordement', (tester) async {
+    for (final Object failure in <Object>[
+      problem(403, 'FORBIDDEN'),
+      problem(502, 'IDENTITY_PROVIDER_ERROR'),
+      problem(422, 'OTP_EXPIRED'),
+    ]) {
+      final AuthHarness h = AuthHarness();
+      await _pump(tester, h, textScale: 2);
+      await h.controller.submitPhone('771234567');
+      h.api.verifyFailure = failure;
+      await h.controller.verify('111111');
+      await _settle(tester);
+      expectTouchTargets(tester);
+      expect(liveRegions, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('champs à 56 dp, sans correction du clavier, avec saisie automatique', (tester) async {

@@ -68,6 +68,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (next.signedIn && !(previous?.signedIn ?? false)) {
         context.go(safeReturnLocation(widget.returnTo));
       }
+      // Code consommé : le champ disparaît, le clavier se ferme.
+      if (next.codeStatus != CodeStatus.usable && previous?.codeStatus == CodeStatus.usable) {
+        FocusManager.instance.primaryFocus?.unfocus();
+      }
     });
     if (login.codeResets != _seenCodeResets) {
       _seenCodeResets = login.codeResets;
@@ -95,8 +99,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   child: FidjuLogo(semanticLabel: l10n.appTitle, width: 140),
                 ),
                 const SizedBox(height: FidjuSpacing.xxxl),
-                if (login.error == LoginError.offline) ...<Widget>[
-                  OfflineBanner(message: codeStep ? l10n.loginOfflineBannerVerify : l10n.loginOfflineBanner),
+                if (login.error == LoginError.offline && login.codeStatus == CodeStatus.usable) ...<Widget>[
+                  OfflineBanner(
+                    message: codeStep ? l10n.loginOfflineBannerVerify : l10n.loginOfflineBanner,
+                  ),
                   const SizedBox(height: FidjuSpacing.lg),
                 ],
                 Semantics(
@@ -107,7 +113,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: FidjuSpacing.sm),
-                if (codeStep)
+                if (codeStep && login.codeStatus != CodeStatus.usable)
+                  const SizedBox.shrink()
+                else if (codeStep)
                   Semantics(
                     label: l10n.loginCodeSentToSemantics(
                       PhoneNumber.lastTwoDigits(login.phoneNumber!),
@@ -214,31 +222,52 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final bool blocked = _blocked(login, now);
     final DateTime? resendAt = login.resendAvailableAt;
     final bool resendWaiting = resendAt != null && resendAt.isAfter(now);
-    final String? error = _errorText(l10n, login);
-    final bool expired = login.error == LoginError.otpExpired;
+    final bool refused = login.codeStatus == CodeStatus.spentRefused;
+    final bool spentRetryable = login.codeStatus == CodeStatus.spentRetryable;
+    final bool spent = refused || spentRetryable;
+    // Code consommé : ni champ, ni libellé, ni « Code envoyé au… », un seul bandeau
+    // (une seule zone vive) qui dit pourquoi, et un seul geste.
+    final Widget? banner = spent ? _spentBanner(l10n, login) : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        FidjuTextField(
-          label: l10n.loginCodeLabel,
-          icon: Icons.password_outlined,
-          hintText: l10n.loginCodeHint,
-          privateInput: true,
-          autofillHints: const <String>[AutofillHints.oneTimeCode],
-          controller: _code,
-          keyboardType: TextInputType.number,
-          textInputAction: TextInputAction.done,
-          errorText: error,
-          onSubmitted: blocked ? null : (String value) => controller.verify(value),
-        ),
+        if (banner != null)
+          banner
+        else
+          FidjuTextField(
+            label: l10n.loginCodeLabel,
+            icon: Icons.password_outlined,
+            hintText: l10n.loginCodeHint,
+            privateInput: true,
+            autofillHints: const <String>[AutofillHints.oneTimeCode],
+            controller: _code,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            errorText: _errorText(l10n, login),
+            onSubmitted: blocked ? null : (String value) => controller.verify(value),
+          ),
         const SizedBox(height: FidjuSpacing.xxl),
-        if (expired)
+        if (refused)
+          // Un nouveau code donnerait le même refus : seul le changement de numéro mène plus loin.
+          FidjuButton(
+            label: l10n.loginChangeNumber,
+            icon: Icons.edit_outlined,
+            onPressed: login.busy ? null : controller.changeNumber,
+            disabledReason: l10n.loginSending,
+          )
+        else if (spentRetryable)
           FidjuButton(
             label: l10n.loginAskNewCode,
             icon: Icons.refresh,
-            onPressed: login.busy ? null : controller.resend,
+            onPressed: login.busy || blocked || resendWaiting ? null : controller.resend,
             busy: login.busy,
-            disabledReason: l10n.loginSending,
+            disabledReason: login.busy
+                ? l10n.loginSending
+                : blocked
+                ? _blockedReason(l10n, login, now)
+                : resendWaiting
+                ? l10n.loginResendIn(formatRemaining(l10n, resendAt.difference(now)))
+                : l10n.loginSending,
           )
         else
           FidjuButton(
@@ -254,8 +283,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
         const SizedBox(height: FidjuSpacing.lg),
         // Un nouveau code ne lève pas le blocage du numéro (contrat, `requestOtp`,
-        // « Pendant le blocage ») : le renvoi n'est pas proposé tant qu'il dure.
-        if (!expired && !blocked)
+        // « Pendant le blocage ») : le renvoi n'est pas proposé tant qu'il dure. Il ne
+        // l'est pas non plus quand le code est consommé : le bouton principal le dit.
+        if (!blocked && !spent)
           FidjuButton(
             label: l10n.loginResend,
             variant: FidjuButtonVariant.link,
@@ -265,13 +295,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 : l10n.loginResendIn(formatRemaining(l10n, (resendAt ?? now).difference(now))),
           ),
         const SizedBox(height: FidjuSpacing.sm),
-        FidjuButton(
-          label: l10n.loginChangeNumber,
-          variant: FidjuButtonVariant.link,
-          onPressed: login.busy ? null : controller.changeNumber,
-          disabledReason: l10n.loginSending,
-        ),
+        // Refus : « Changer de numéro » est déjà le bouton principal, une seule fois à l'écran.
+        if (!refused)
+          FidjuButton(
+            label: l10n.loginChangeNumber,
+            variant: FidjuButtonVariant.link,
+            onPressed: login.busy ? null : controller.changeNumber,
+            disabledReason: l10n.loginSending,
+          ),
       ],
+    );
+  }
+
+  /// Bandeau d'erreur du code consommé : la cause, suivie du texte d'un échec du
+  /// nouveau code (réseau, trop de demandes…) quand il y en a un, dans un seul message
+  /// et donc une seule annonce pour le lecteur d'écran.
+  Widget _spentBanner(AppLocalizations l10n, LoginState login) {
+    final LoginError cause = login.spentCause ?? LoginError.generic;
+    final String causeText = _textFor(l10n, cause, login) ?? l10n.loginErrorGeneric;
+    final LoginError? current = login.error;
+    final String? followUp = current == null || current == cause ? null : _errorText(l10n, login);
+    return StatusBanner(
+      message: followUp == null ? causeText : '$causeText $followUp',
+      variant: StatusBannerVariant.error,
     );
   }
 
@@ -280,7 +326,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   /// bouton désactivé, avec le temps restant (voir `_blockedReason`).
   String? _errorText(AppLocalizations l10n, LoginState login) {
     final LoginError? error = login.error;
-    if (error == null) return null;
+    return error == null ? null : _textFor(l10n, error, login);
+  }
+
+  String? _textFor(AppLocalizations l10n, LoginError error, LoginState login) {
     return switch (error) {
       LoginError.invalidPhone => l10n.loginErrorInvalidPhone,
       LoginError.otpInvalid => l10n.loginErrorOtpInvalid,
@@ -288,11 +337,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       LoginError.otpLocked => login.blockedUntil != null ? null : l10n.loginErrorOtpLockedUnknown,
       LoginError.rateLimited =>
         login.blockedUntil != null ? null : l10n.loginErrorRateLimitedUnknown,
+      // Code consommé, nouveau code demandé trop tôt : le bouton principal donne le délai.
+      LoginError.resendTooSoon when login.codeStatus == CodeStatus.spentRetryable &&
+          login.retryAfter != null => null,
       LoginError.resendTooSoon =>
         login.retryAfter == null
             ? l10n.loginErrorResendTooSoonUnknown
             : l10n.loginErrorResendTooSoon(formatRemaining(l10n, login.retryAfter!)),
       LoginError.accountDisabled => l10n.loginErrorAccountDisabled,
+      LoginError.accountRefused => l10n.loginErrorAccountRefused,
+      LoginError.verifyServiceDown => l10n.loginErrorVerifyUnavailable,
       LoginError.serviceUnavailable => l10n.loginErrorServiceUnavailable,
       LoginError.offline => l10n.loginErrorOffline,
       LoginError.sessionFailed => l10n.loginErrorSessionFailed,

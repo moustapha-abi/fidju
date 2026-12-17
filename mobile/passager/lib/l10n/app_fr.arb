@@ -248,11 +248,11 @@
   },
   "loginChangeNumber": "Changer de numéro",
   "@loginChangeNumber": {
-    "description": "Lien pour revenir à la saisie du numéro."
+    "description": "Lien pour revenir à la saisie du numéro ; bouton principal quand le compte est refusé après un code correct."
   },
   "loginAskNewCode": "Demander un nouveau code",
   "@loginAskNewCode": {
-    "description": "Bouton affiché quand le code a expiré."
+    "description": "Bouton affiché quand le code a expiré, ou quand il est consommé et que le service d’identité était en panne."
   },
   "loginErrorInvalidPhone": "Ce numéro n’est pas valide. Saisissez 9 chiffres, par exemple 77 123 45 67.",
   "@loginErrorInvalidPhone": {
@@ -262,9 +262,9 @@
   "@loginErrorOtpInvalid": {
     "description": "Erreur sous le champ du code (code incorrect)."
   },
-  "loginErrorOtpExpired": "Ce code a expiré. Demandez un nouveau code.",
+  "loginErrorOtpExpired": "Ce code a expiré et n’est plus utilisable.",
   "@loginErrorOtpExpired": {
-    "description": "Erreur quand le code n’est plus valable."
+    "description": "Erreur quand le code n’est plus valable (OTP_EXPIRED à la vérification) : le code est consommé, un nouveau code est à demander."
   },
   "loginErrorOtpLocked": "Trop d’essais. La saisie est bloquée, réessayez dans {time}.",
   "@loginErrorOtpLocked": {
@@ -312,6 +312,14 @@
   "@loginErrorAccountDisabled": {
     "description": "Erreur d’un compte désactivé."
   },
+  "loginErrorAccountRefused": "La connexion est refusée pour ce numéro. Contactez le support FIDJU.",
+  "@loginErrorAccountRefused": {
+    "description": "Refus (403) après un code correct, sans le code ACCOUNT_DISABLED : le code est consommé. Ne dit ni la raison, ni le rôle du compte, ni s’il est désactivé."
+  },
+  "loginErrorVerifyUnavailable": "Le service est momentanément indisponible. Votre code n’est plus utilisable.",
+  "@loginErrorVerifyUnavailable": {
+    "description": "Panne du service d’identité (502 IDENTITY_PROVIDER_ERROR, ou réponse illisible) après un code correct : le code est consommé, un nouveau code est à demander."
+  },
   "loginErrorServiceUnavailable": "Le service est momentanément indisponible. Réessayez dans un instant.",
   "@loginErrorServiceUnavailable": {
     "description": "Erreur d’un fournisseur SMS ou d’un serveur en panne ; ne dit rien sur le numéro."
@@ -324,9 +332,9 @@
   "@loginOfflineBanner": {
     "description": "Bandeau affiché quand aucun réseau n’est disponible au moment de demander le code."
   },
-  "loginErrorSessionFailed": "La session n’a pas pu être ouverte sur ce téléphone. Réessayez.",
+  "loginErrorSessionFailed": "La connexion n’a pas pu s’ouvrir sur ce téléphone. Votre code n’est plus utilisable.",
   "@loginErrorSessionFailed": {
-    "description": "Erreur quand les jetons reçus ne peuvent pas être gardés sur l’appareil."
+    "description": "Erreur quand le code est accepté mais que les jetons reçus ne peuvent pas être gardés sur l’appareil : le code est consommé, un nouveau code est à demander."
   },
   "loginErrorGeneric": "Une erreur est survenue. Réessayez.",
   "@loginErrorGeneric": {

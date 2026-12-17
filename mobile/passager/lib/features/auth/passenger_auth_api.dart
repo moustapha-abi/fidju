@@ -17,6 +17,17 @@ class OtpRequestCreated {
   final DateTime resendAvailableAt;
 }
 
+/// Réponse `2xx` de `verifyOtp` sans jetons lisibles. Le code a été consommé côté
+/// serveur : un renvoi de la même vérification recevrait `422 OTP_EXPIRED`. À ne pas
+/// confondre avec un `502` du frontal (`ApiProblem`), dont on ignore si le code l'est.
+/// Aucun élément de la réponse n'est gardé ni affiché.
+class OtpVerificationUnreadable implements Exception {
+  const OtpVerificationUnreadable();
+
+  @override
+  String toString() => 'OtpVerificationUnreadable()';
+}
+
 /// Connexion du passager par code SMS : `requestOtp` et `verifyOtp` du contrat.
 ///
 /// Aucun des deux appels ne joint de jeton et aucun ne passe par la file locale
@@ -88,11 +99,11 @@ class PassengerAuthApi {
         );
       }
     }
-    throw _unreadable();
+    throw const OtpVerificationUnreadable();
   }
 
   static DateTime? _date(Object? value) => value is String ? DateTime.tryParse(value) : null;
 
-  /// Réponse 2xx hors contrat : traitée comme une panne du serveur.
+  /// Réponse 2xx hors contrat de `requestOtp` : traitée comme une panne du serveur.
   static ApiProblem _unreadable() => const ApiProblem(status: 502);
 }
