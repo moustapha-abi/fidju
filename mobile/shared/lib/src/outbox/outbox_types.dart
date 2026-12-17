@@ -53,6 +53,19 @@ abstract interface class CurrentUserSource {
   /// [OutboxUserChanged] sans que rien ne parte. Le jeton d'un autre compte
   /// n'est jamais joint à une action de [userId] (ADR 0014, point 7).
   Future<T> runAs<T>(String userId, Future<T> Function() send);
+
+  /// Repère opaque de la session courante, relevé sans attente juste avant
+  /// [runAs] (même instant que l'époque que [runAs] retient).
+  Object? currentSessionMark();
+
+  /// Dit si un refus d'accès (`403 ACCOUNT_DISABLED`, `TABLET_REVOKED`,
+  /// `TABLET_IDENTITY_REQUIRED`) reçu pour [userId] sous la session [mark] vise
+  /// encore l'état de la file. Faux seulement si une nouvelle session de
+  /// [userId] est ouverte depuis : le refus visait l'ancienne session, ses
+  /// actions ne sont ni isolées ni supprimées. Vrai si la session est encore la
+  /// même, si elle est terminée sans reconnexion (cas normal : le refus l'a
+  /// terminée) ou si un autre compte est connecté.
+  bool refusalStillApplies(String userId, Object? mark);
 }
 
 /// Le compte a changé pendant l'envoi d'une action : elle reste en file, sans

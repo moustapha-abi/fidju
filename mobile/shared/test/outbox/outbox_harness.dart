@@ -59,6 +59,13 @@ class FakeUsers implements CurrentUserSource, AccessTokenSource {
     return send();
   }
 
+  @override
+  Object? currentSessionMark() => 0;
+
+  /// Sans session réelle, le refus vise toujours la session courante.
+  @override
+  bool refusalStillApplies(String userId, Object? mark) => true;
+
   /// Jeton propre à l'utilisateur courant : permet de vérifier sous quel
   /// compte une requête part.
   @override

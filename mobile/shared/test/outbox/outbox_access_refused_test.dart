@@ -289,4 +289,65 @@ void main() {
       expect(const ApiProblem(status: 409, code: 'ACCOUNT_DISABLED').isAccessRefusal, isFalse);
     });
   });
+
+  group('refus reçu en retard, après une nouvelle session du même compte', () {
+    /// Source dont la réponse à `refusalStillApplies` est réglée par le test.
+    OutboxRepository withAnswers(List<bool> answers) {
+      final _ScriptedUsers users = _ScriptedUsers('chauffeur-a', answers);
+      final OutboxProcessor processor = OutboxProcessor(
+        store: h.store,
+        client: h.client,
+        users: users,
+        config: testConfig,
+        now: () => h.now,
+      );
+      addTearDown(processor.dispose);
+      return OutboxRepository(store: h.store, processor: processor, users: users, now: () => h.now);
+    }
+
+    test('déjà remplacée avant l’écriture : rien n’est isolé, l’action reste en file avec sa clé', () async {
+      final OutboxRepository repository = withAnswers(<bool>[false]);
+      h.reply = (SeenRequest _) => problem(403, 'ACCOUNT_DISABLED');
+
+      final EnqueueResult result = await repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 1});
+
+      final String key = (result as Queued).idempotencyKey!;
+      final List<OutboxEntry> stored = await rows();
+      expect(stored.single.idempotencyKey, key);
+      expect(stored.single.isolated, isFalse);
+      expect(h.requests, hasLength(1), reason: 'pas de boucle dans le cycle');
+      expect(await repository.pendingCount(), 1);
+
+      h.online();
+      final List<OutboxOutcome> outcomes = await repository.process(force: true);
+      expect(outcomes.single.result, isA<Sent>());
+      expect(h.requests.last.key, key);
+    });
+
+    test('remplacée pendant l’écriture : ce qui vient d’être isolé est aussitôt libéré', () async {
+      final OutboxRepository repository = withAnswers(<bool>[true, false]);
+      h.reply = (SeenRequest _) => problem(403, 'TABLET_REVOKED');
+
+      final EnqueueResult result = await repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 1});
+
+      final String key = (result as Queued).idempotencyKey!;
+      final List<OutboxEntry> stored = await rows();
+      expect(stored.single.idempotencyKey, key);
+      expect(stored.single.isolated, isFalse);
+      expect(stored.single.lastErrorCode, 'TABLET_REVOKED');
+
+      h.online();
+      expect((await repository.process(force: true)).single.result, isA<Sent>());
+      expect(h.requests.last.key, key);
+    });
+  });
+}
+
+class _ScriptedUsers extends FakeUsers {
+  _ScriptedUsers(super.userId, this._answers);
+
+  final List<bool> _answers;
+
+  @override
+  bool refusalStillApplies(String userId, Object? mark) => _answers.isEmpty ? true : _answers.removeAt(0);
 }

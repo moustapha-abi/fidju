@@ -26,7 +26,9 @@ import 'outbox_types.dart';
 ///   d'origine, comme à l'expiration d'une session (arbitrage 3) : ni renvoyée,
 ///   ni montrée, jusqu'à la reconnexion de son auteur (`OutboxRepository.onUserChanged`)
 ///   ou l'âge maximal. Les actions suivantes du même compte la suivent à l'écart,
-///   pour que l'ordre soit conservé ; aucun résultat n'est publié sur [outcomes] ;
+///   pour que l'ordre soit conservé ; aucun résultat n'est publié sur [outcomes].
+///   Seul le refus de la session courante isole : reçu en retard, après la
+///   reconnexion du même compte, il laisse les actions en file (voir `_holdAside`) ;
 /// - une action de plus de `OutboxConfig.maxAge` est purgée sans envoi, au
 ///   début de chaque cycle.
 ///
@@ -120,6 +122,8 @@ class OutboxProcessor {
       await _finish(entry, const Rejected(corrupted));
       return OutboxOutcome(entry.idempotencyKey, const Rejected(corrupted));
     }
+    // Repère de la session d'envoi, relevé au même instant que `runAs`.
+    final Object? sessionMark = _users.currentSessionMark();
     try {
       // Sous la session de l'auteur seulement : jamais sous le jeton d'un autre.
       final ApiResponse response = await _users.runAs(entry.userId, () => _send(entry, body));
@@ -127,7 +131,7 @@ class OutboxProcessor {
       return OutboxOutcome(entry.idempotencyKey, Sent(response));
     } on ApiProblem catch (problem) {
       if (problem.isAccessRefusal) {
-        await _holdAside(entry, problem.code ?? '${problem.status}');
+        await _holdAside(entry, problem.code ?? '${problem.status}', sessionMark);
         return null;
       }
       switch (problem.kind) {
@@ -174,10 +178,23 @@ class OutboxProcessor {
   /// même voie que l'expiration de la session, elles ne repartent qu'à la
   /// reconnexion de leur auteur. Aucune attente croissante : rien ne reprend
   /// avant cette reconnexion, donc aucune boucle, même après un redémarrage.
-  Future<void> _holdAside(OutboxEntry entry, String errorCode) async {
+  ///
+  /// Le refus ne concerne que la session qui l'a reçu ([sessionMark]). Reçu en
+  /// retard, après une déconnexion puis une reconnexion du même compte, il ne
+  /// touche pas la nouvelle session : l'action reste en file avec sa clé, non
+  /// isolée, et repart sous la nouvelle session au cycle suivant. La session
+  /// déjà terminée par ce refus, ou un autre compte connecté, n'empêchent pas
+  /// la mise à l'écart. Le contrôle est refait après l'écriture : une connexion
+  /// arrivée pendant l'écriture libère aussitôt ce qui vient d'être isolé.
+  Future<void> _holdAside(OutboxEntry entry, String errorCode, Object? sessionMark) async {
     _notBefore.remove(entry.idempotencyKey);
+    if (!_users.refusalStillApplies(entry.userId, sessionMark)) {
+      await _store.recordAttempt(entry, errorCode);
+      return;
+    }
     await _store.isolate(entry.userId);
     await _store.recordAttempt(entry, errorCode);
+    if (!_users.refusalStillApplies(entry.userId, sessionMark)) await _store.release(entry.userId);
   }
 
   Future<void> _keep(OutboxEntry entry, String errorCode, Duration wait) async {

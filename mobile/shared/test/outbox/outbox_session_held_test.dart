@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -198,6 +200,111 @@ void main() {
       expect(r.session.current, isA<SessionSignedIn>());
     });
   });
+
+  for (final String code in reasons.keys) {
+    group('refus $code reçu en retard, après la fin de la session qui l\'a provoqué', () {
+      /// A a une action en vol ; le serveur ne répond qu'à la demande du test. Pendant ce
+      /// temps la session de A se termine (`endBecause`), et la réponse arrive ensuite.
+      Future<(_Rig, Completer<http.Response>, String, Future<EnqueueResult>)> inFlightThenSessionEnded() async {
+        final _Rig r = await signedInAs(_userA);
+        final Completer<http.Response> response = Completer<http.Response>();
+        final Completer<void> arrived = Completer<void>();
+        r.reply = (SeenRequest _) {
+          if (arrived.isCompleted) return ok();
+          arrived.complete();
+          return response.future;
+        };
+        final Future<EnqueueResult> first = r.repository.enqueue(
+          operation: collectPayment,
+          body: <String, Object?>{'n': 1},
+        );
+        await arrived.future;
+        final String key = (await r.rows()).single.idempotencyKey;
+        await r.session.controller.endBecause(SessionEndReason.refreshRejected);
+        expect((await r.rows()).single.isolated, isTrue, reason: 'isolée à la fin de la session');
+        return (r, response, key, first);
+      }
+
+      test('même chauffeur reconnecté, nouvelle action en file : les deux partent, dans l\'ordre, avec leurs clés', () async {
+        final (_Rig r, Completer<http.Response> lateReply, String firstKey, Future<EnqueueResult> first) = await inFlightThenSessionEnded();
+
+        await r.session.controller.signIn(grantFor(_userA, marker: 'c'));
+        await r.repository.onUserChanged(_userA);
+        final Future<EnqueueResult> second = r.repository.enqueue(
+          operation: collectPayment,
+          body: <String, Object?>{'n': 2},
+        );
+        final Future<List<OutboxOutcome>> cycle = r.repository.process(force: true);
+
+        lateReply.complete(problem(403, code));
+        await first;
+        await second;
+        await cycle;
+        await r.repository.process(force: true);
+
+        expect(r.session.current, isA<SessionSignedIn>(), reason: 'la nouvelle session n\'est pas touchée');
+        expect(r.requests, hasLength(3), reason: 'la requête en retard, puis une seule fois chacune');
+        expect(r.requests[1].key, firstKey, reason: 'clé d\'origine');
+        expect(r.requests[1].body, <String, Object?>{'n': 1});
+        expect(r.requests[2].body, <String, Object?>{'n': 2});
+        expect(r.requests[2].key, isNot(firstKey));
+        final String renewed = 'Bearer ${grantFor(_userA, marker: 'c').accessToken}';
+        expect(r.requests[1].authorization, renewed);
+        expect(r.requests[2].authorization, renewed);
+        expect(await r.rows(), isEmpty);
+      });
+
+      test('même chauffeur reconnecté : l\'action n\'est ni isolée ni supprimée, sans boucle', () async {
+        final (_Rig r, Completer<http.Response> lateReply, String firstKey, Future<EnqueueResult> first) = await inFlightThenSessionEnded();
+
+        await r.session.controller.signIn(grantFor(_userA, marker: 'c'));
+        await r.repository.onUserChanged(_userA);
+        lateReply.complete(problem(403, code));
+        expect(await first, isA<Queued>());
+
+        final List<OutboxEntry> stored = await r.rows();
+        expect(stored.single.idempotencyKey, firstKey);
+        expect(stored.single.isolated, isFalse);
+        expect(stored.single.lastErrorCode, code);
+        expect(await r.repository.pendingCount(), 1);
+        expect(r.requests, hasLength(1), reason: 'aucun renvoi tant qu\'aucun cycle n\'est lancé');
+      });
+
+      test('un autre chauffeur se connecte : l\'action reste isolée, jamais envoyée sous son jeton', () async {
+        final (_Rig r, Completer<http.Response> lateReply, String firstKey, Future<EnqueueResult> first) = await inFlightThenSessionEnded();
+
+        await r.session.controller.signIn(grantFor(_userB));
+        final Future<List<OutboxOutcome>> cycle = r.releaseAndSend(_userB);
+        lateReply.complete(problem(403, code));
+
+        expect(await cycle, isEmpty);
+        await first;
+        expect(r.requests, hasLength(1), reason: 'seulement la requête de A');
+        final List<OutboxEntry> stored = await r.rows();
+        expect(stored.single.idempotencyKey, firstKey);
+        expect(stored.single.isolated, isTrue);
+        expect(await r.repository.pendingCount(), 0);
+        expect(await r.repository.pendingActions(), isEmpty);
+        expect(r.session.current, isA<SessionSignedIn>());
+      });
+
+      test('fin de session sans reconnexion : l\'action reste isolée, rien n\'est renvoyé', () async {
+        final (_Rig r, Completer<http.Response> lateReply, String firstKey, Future<EnqueueResult> first) = await inFlightThenSessionEnded();
+
+        lateReply.complete(problem(403, code));
+        expect(await first, isA<Queued>());
+
+        expect(r.session.current, const SessionExpired(SessionEndReason.refreshRejected));
+        final List<OutboxEntry> stored = await r.rows();
+        expect(stored.single.idempotencyKey, firstKey);
+        expect(stored.single.isolated, isTrue);
+        expect(stored.single.lastErrorCode, code);
+        expect(await r.repository.process(force: true), isEmpty);
+        expect(r.requests, hasLength(1));
+        expect(await r.repository.pendingCount(), 0);
+      });
+    });
+  }
 
   group('jetons illisibles au démarrage', () {
     /// Un chauffeur A a une action en file (réseau coupé), puis l'app redémarre avec

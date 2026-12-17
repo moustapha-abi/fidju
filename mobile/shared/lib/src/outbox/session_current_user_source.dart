@@ -14,6 +14,11 @@ import 'outbox_types.dart';
 /// jamais joint à l'action, même si le compte change pendant l'acquisition du
 /// jeton ([SessionChanged] devient [OutboxUserChanged]). Le renouvellement sur
 /// `401` est celui de [SessionRequestRunner].
+///
+/// Le repère de session est l'époque de la session ([SessionController.sessionEpoch]),
+/// la même que celle de [SessionRequestRunner] : un refus d'accès reçu en retard,
+/// après une déconnexion puis une reconnexion du même compte, ne vise plus la
+/// session courante (voir [refusalStillApplies]).
 class SessionCurrentUserSource implements CurrentUserSource {
   SessionCurrentUserSource(this._ref);
 
@@ -23,6 +28,19 @@ class SessionCurrentUserSource implements CurrentUserSource {
   Future<String?> currentUserId() async {
     final SessionState state = await _ref.read(sessionControllerProvider.future);
     return state is SessionSignedIn ? state.userId : null;
+  }
+
+  @override
+  Object? currentSessionMark() => _ref.read(sessionControllerProvider.notifier).sessionEpoch;
+
+  @override
+  bool refusalStillApplies(String userId, Object? mark) {
+    final SessionState? state = _ref.read(sessionControllerProvider).value;
+    final int epoch = _ref.read(sessionControllerProvider.notifier).sessionEpoch;
+    // Même principe que `SessionRequestRunner._endIfCurrent` : seul le refus de la
+    // session de la requête compte. Session terminée par ce refus (époque suivante,
+    // pas de nouvelle connexion) ou autre compte connecté : il s'applique encore.
+    return !(state is SessionSignedIn && state.userId == userId && mark is int && epoch != mark);
   }
 
   @override

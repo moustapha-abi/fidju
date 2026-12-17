@@ -316,6 +316,15 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
   dans la limite de 72 heures. `enqueue` rend `Queued` (ni refus définitif ni succès) et
   aucun résultat n'est publié sur `outcomes`. Les autres `403` (`FORBIDDEN`) restent des
   refus définitifs (L1-MOB-00f).
+  Le refus ne vise que la session qui l'a reçu (même principe que `_endIfCurrent` de
+  `SessionRequestRunner`, par l'époque de la session : `CurrentUserSource.currentSessionMark`
+  puis `refusalStillApplies`). Reçu en retard, après une déconnexion puis une reconnexion
+  du même compte, il n'isole rien : l'action reste en file, avec sa clé, et repart dans
+  l'ordre sous la nouvelle session au cycle suivant, sans boucle (le cycle en cours
+  s'arrête). Si la session a déjà été terminée par ce refus (cas normal), ou si un autre
+  compte est connecté, les actions sont isolées comme avant : jamais envoyées sous le
+  jeton d'un autre. Le contrôle est refait après l'écriture : une reconnexion arrivée
+  pendant l'écriture libère aussitôt ce qui vient d'être isolé.
 - **Renouvellement** : interface `TokenRefresher`, que chaque app branche par
   `tokenRefresherProvider`. `PublicClientTokenRefresher` (app passager) poste
   `grant_type=refresh_token` sur le point de jeton de l'émetteur
