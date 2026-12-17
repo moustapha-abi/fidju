@@ -541,10 +541,11 @@ void main() {
       expect(core.where((http.Request r) => r.method == 'POST'), hasLength(1), reason: 'l\'envoi de A attend');
       await c.read(sessionControllerProvider.notifier).signOut();
       await signInB(c);
-      if (bReadsFirst) {
-        readB();
-        await _settle();
-      }
+      // Le vidage des écrans par `ServiceScopeListener` (invalidation, puis reconstruction des
+      // contrôleurs écoutés) se fait pendant ce délai ; la réponse du cœur arrive toujours après.
+      await _settle();
+      if (bReadsFirst) readB();
+      await _settle();
       release.complete();
       await _settle();
       if (!bReadsFirst) {
