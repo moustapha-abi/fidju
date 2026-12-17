@@ -57,6 +57,41 @@ regle "aucune copie des journaux de connexion dans le journal du conteneur (pas 
   '(.eventsListeners // []) | index("jboss-logging") == null'
 regle "sessions hors ligne du passager : 30 jours d'inactivité, 90 jours au plus (ADR 0077)" \
   '.offlineSessionIdleTimeout == 2592000 and .offlineSessionMaxLifespanEnabled == true and .offlineSessionMaxLifespan == 7776000'
+regle "aucun client fidju-backend ni aucun compte de service dans le fichier : le client du cœur est créé par keycloak/demarrer.sh, avec le secret posé sur le serveur (#702)" \
+  '[(.clients // [])[] | select(.clientId == "fidju-backend" or .serviceAccountsEnabled == true)] | length == 0'
+
+# Client du cœur (#702) : les droits et les flux sont écrits dans keycloak/demarrer.sh, pas dans le fichier du royaume ;
+# leurs valeurs sont donc contrôlées dans le script. Fichiers voisins du royaume contrôlé.
+demarrer="$(dirname "$royaume")/demarrer.sh"
+regle_script() { # description, ligne entière qui doit figurer dans le script
+  if [ -f "$demarrer" ] && grep -qxF -- "$2" "$demarrer"; then
+    printf '  [ok]     %s\n' "$1"
+  else
+    printf '  [ÉCHEC]  %s\n' "$1"
+    echecs=$((echecs + 1))
+  fi
+}
+if [ -f "$demarrer" ]; then
+  code_demarrer="$(grep -v '^[[:space:]]*#' "$demarrer")"
+  regle_script "client du cœur : rôles de realm-management limités à manage-users et view-users" \
+    'readonly roles_gestion_comptes=(manage-users view-users)'
+  regle_script "client du cœur : secret lu dans le fichier fidju_backend_client_secret" \
+    'readonly secret_coeur_fichier=fidju_backend_client_secret'
+  # Aucun rôle d'administration large dans le code (les commentaires peuvent les nommer pour dire qu'ils sont exclus).
+  if grep -Eq 'realm-admin|impersonation|manage-clients|manage-realm|view-realm' <<<"$code_demarrer"; then
+    printf '  [ÉCHEC]  %s\n' "demarrer.sh : un rôle d'administration large (realm-admin, impersonation, manage-clients, manage-realm, view-realm) figure dans le code"
+    echecs=$((echecs + 1))
+  else
+    printf '  [ok]     %s\n' "demarrer.sh : aucun rôle d'administration large dans le code (realm-admin, impersonation, manage-clients, manage-realm, view-realm)"
+  fi
+  # Le secret du client ne figure ni dans une option de ligne de commande de kcadm, ni dans un -s.
+  if grep -Eq -- "-s[[:space:]]+[\"']?secret=|--client-secret[[:space:]]+[^:]|client_secret=" <<<"$code_demarrer"; then
+    printf '  [ÉCHEC]  %s\n' "demarrer.sh : un secret passe en argument d'une commande"
+    echecs=$((echecs + 1))
+  else
+    printf '  [ok]     %s\n' "demarrer.sh : aucun secret de client en argument de commande"
+  fi
+fi
 
 if [ "$echecs" -gt 0 ]; then
   printf '%d règle(s) non respectée(s).\n' "$echecs"

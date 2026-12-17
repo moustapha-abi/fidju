@@ -83,6 +83,22 @@
 #       - clés publiques du ticket lues dans le secret `passenger_ticket_public_keys`. Fichier vide ou absent :
 #         aucune clé n'est posée, l'extension refuse tout ticket, le démarrage réussit (ligne d'information, pas
 #         ATTENTION). Une clé posée plus tard par generer-cle-ticket.sh est prise au démarrage suivant.
+#    g. client confidentiel `fidju-backend` du cœur (C22, #52, #702), selon le secret posé par un humain dans le
+#       fichier `fidju_backend_client_secret` (docs/backlog/actions/recette-secret-coeur-keycloak.md) :
+#       - secret ABSENT ou vide : aucun client actif. Client inexistant : rien n'est créé ; client existant :
+#         désactivé et son secret remplacé par un aléa (l'ancien ne vaut plus rien). Le cœur garde alors le faux
+#         annuaire des comptes (coeur/demarrer.sh). Ligne `client fidju-backend : secret absent`, jamais un échec ;
+#       - secret POSÉ : client créé ou remis à l'état voulu à chaque démarrage, avec ce secret : confidentiel,
+#         compte de service seul (ni code, ni connexion directe, ni implicite, ni appareil, ni CIBA, ni échange
+#         de jetons), `fullScopeAllowed` faux, aucun mappeur, aucune portée facultative (ni `offline_access`),
+#         aucune portée de rôle de royaume, et les seuls rôles `manage-users` et `view-users` du client
+#         `realm-management` : ceux que le cœur emploie (KeycloakHttpAdmin), jamais `realm-admin` ni
+#         `impersonation`. Le compte de service ne garde aucun autre rôle (rôle de l'application, rôle d'un
+#         autre client) ni groupe : un droit ajouté à la main est retiré au démarrage suivant. Ligne
+#         `client fidju-backend : réglé`. Secret illisible (autre chose que lettres, chiffres, _ et -, 32 à 128
+#         caractères, sans retour à la ligne) : client désactivé et ligne ATTENTION (le déploiement échoue).
+#       Le secret n'est jamais passé en argument d'une commande (visible dans `ps`) ni écrit au journal : il
+#       voyage dans le corps JSON lu par kcadm sur son entrée standard.
 #    Une ligne `[fidju-keycloak] réglages terminés` marque la fin ; `deployer.sh` l'attend.
 #
 # Variables d'essai hors conteneur (valeurs par défaut : celles de l'image) : KC_HOME,
@@ -111,6 +127,14 @@ readonly session_back_office_inactivite=1800
 readonly session_back_office_maximum=36000
 readonly session_royaume_inactivite=1800
 readonly session_royaume_maximum=36000
+# Client du cœur (C22, #52, #702) : le secret est le fichier fidju_backend_client_secret des secrets Docker. Les
+# deux rôles sont ceux que le cœur emploie (KeycloakHttpAdmin) : manage-users (création, modification, rôles,
+# désactivation, suppression, sessions) et view-users (recherche par nom, lecture d'un compte et des rôles
+# attribuables). Aucun autre : ni view-realm, ni realm-admin, ni impersonation.
+readonly client_coeur=fidju-backend
+readonly client_gestion=realm-management
+readonly roles_gestion_comptes=(manage-users view-users)
+readonly secret_coeur_fichier=fidju_backend_client_secret
 # Schéma privé de retour de l'app chauffeur (adresse exacte posée par infra/scripts/enroler-tablette.sh).
 readonly schema_retour_chauffeur='sn.fidju.chauffeur:'
 readonly theme_connexion=fidju
@@ -428,9 +452,9 @@ client_back_office_json() {
 JSON
 }
 
-# Audience écrite telle quelle (included.custom.audience) : le royaume de recette n'a pas encore de
-# client fidju-backend (C22, #52), et la forme « included.client.audience » du développement
-# n'ajoute rien quand le client nommé n'existe pas.
+# Audience écrite telle quelle (included.custom.audience) : elle ne dépend pas de l'existence du client
+# fidju-backend (créé seulement quand son secret est posé, C22, #52, #702), alors que la forme
+# « included.client.audience » du développement n'ajoute rien quand le client nommé n'existe pas.
 readonly mappeur_audience='"name":"audience-fidju-backend","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","config":{"included.custom.audience":"fidju-backend","id.token.claim":"false","access.token.claim":"true","introspection.token.claim":"true"}'
 
 # Id interne du client $1 ; vide s'il n'existe pas.
@@ -641,6 +665,157 @@ fidju_passager() {
   portee_roles_exacte "$id" "${roles_passager[@]}"
 }
 
+# g. Client du cœur (C22, #52, #702). Voir l'en-tête, point g.
+
+# Secret du client du cœur : écrit la valeur, code 0 (rien d'écrit : fichier absent, vide ou fait de blancs), code 1
+# (fichier illisible : autre chose que 32 à 128 lettres, chiffres, _ ou -, retour à la ligne final compris : le cœur
+# lit le fichier tel quel, un retour à la ligne final ferait un secret différent de celui de Keycloak).
+lire_secret_coeur() {
+  local fichier="$secrets_mount/$secret_coeur_fichier" brut
+  [ -s "$fichier" ] || return 0
+  brut="$(
+    cat "$fichier"
+    printf x
+  )"
+  brut="${brut%x}"
+  [ -n "${brut//[[:space:]]/}" ] || return 0
+  [[ "$brut" =~ ^[A-Za-z0-9_-]{32,128}$ ]] || return 1
+  printf '%s' "$brut"
+}
+
+# Sans secret exploitable : aucun client actif. $1 : id du client (vide s'il n'existe pas), $2 : motif écrit au journal.
+client_coeur_desactiver() {
+  local id="$1"
+  if [ -z "$id" ]; then
+    journal "client $client_coeur : $2, client non créé (le cœur garde le faux annuaire des comptes)."
+    return 0
+  fi
+  printf '{"enabled":false,"secret":"%s"}' "$(alea 32)" | kc update "clients/$id" -r fidju -f - >/dev/null || return 1
+  journal "client $client_coeur : $2, client désactivé et son secret remplacé (le cœur garde le faux annuaire des comptes)."
+}
+
+client_coeur_json() { # $1 : secret
+  cat <<JSON
+{
+  "clientId": "$client_coeur",
+  "name": "Cœur FIDJU",
+  "description": "Cœur Spring Boot : administration des comptes du royaume (création, rôles, désactivation), par le compte de service seul, avec manage-users et view-users. Il n'obtient pas les jetons des passagers (ADR 0077). Réglé par demarrer.sh à chaque démarrage, selon le secret posé sur le serveur : un changement fait dans la console est défait au déploiement suivant.",
+  "enabled": true,
+  "protocol": "openid-connect",
+  "publicClient": false,
+  "clientAuthenticatorType": "client-secret",
+  "secret": "$1",
+  "bearerOnly": false,
+  "consentRequired": false,
+  "standardFlowEnabled": false,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": true,
+  "authorizationServicesEnabled": false,
+  "frontchannelLogout": false,
+  "fullScopeAllowed": false,
+  "authenticationFlowBindingOverrides": {"browser": "", "direct_grant": ""},
+  "redirectUris": [],
+  "webOrigins": [],
+  "attributes": {
+    "oauth2.device.authorization.grant.enabled": "false",
+    "oidc.ciba.grant.enabled": "false",
+    "standard.token.exchange.enabled": "false",
+    "client_credentials.use_refresh_token": "false"
+  },
+  "defaultClientScopes": ["acr", "basic", "roles"],
+  "optionalClientScopes": []
+}
+JSON
+}
+
+# Aucun mappeur sur le client $1 (id) : un mappeur ajouté dans la console pourrait écrire des rôles dans le jeton.
+aucun_mappeur() {
+  local mid
+  while read -r mid; do
+    [ -n "$mid" ] || continue
+    kc delete "clients/$1/protocol-mappers/models/$mid" -r fidju >/dev/null || return 1
+  done < <(kc get "clients/$1/protocol-mappers/models" -r fidju --fields id --format csv --noquotes)
+}
+
+# Portée de rôles de client du client $1 (id) : les rôles $3… du client $2 (id), et eux seuls ; aucun rôle des autres clients.
+portee_roles_client_exacte() {
+  local id="$1" cible="$2" cid nom role lignes
+  shift 2
+  while IFS=, read -r cid nom; do
+    [ -n "$cid" ] || continue
+    lignes="$(kc get "clients/$id/scope-mappings/clients/$cid" -r fidju --fields name --format csv --noquotes)" || return 1
+    while read -r role; do
+      [ -n "$role" ] || continue
+      if [ "$cid" = "$cible" ] && [[ " $* " == *" $role "* ]]; then continue; fi
+      kc delete "clients/$id/scope-mappings/clients/$cid" -r fidju -b "[$(kc get "clients/$cid/roles/$role" -r fidju)]" >/dev/null || return 1
+    done <<<"$lignes"
+    [ "$cid" = "$cible" ] || continue
+    for role in "$@"; do
+      if grep -qx "$role" <<<"$lignes"; then continue; fi
+      kc create "clients/$id/scope-mappings/clients/$cid" -r fidju -b "[$(kc get "clients/$cid/roles/$role" -r fidju)]" >/dev/null || return 1
+    done
+  done < <(kc get clients -r fidju --fields id,clientId --format csv --noquotes)
+}
+
+# Compte de service du client $1 (id) : les rôles $3… du client $2 (id) (realm-management), et eux seuls. Aucun rôle de
+# royaume hors rôle par défaut (donc aucun rôle de l'application), aucun rôle d'un autre client, aucun groupe.
+compte_service_coeur() {
+  local id="$1" cible="$2" uid cid nom role gid lignes
+  shift 2
+  uid="$(kc get "clients/$id/service-account-user" -r fidju --fields id --format csv --noquotes)" || return 1
+  [ -n "$uid" ] || return 1
+  while read -r role; do
+    [ -n "$role" ] || continue
+    if [ "$role" = default-roles-fidju ]; then continue; fi
+    kc remove-roles -r fidju --uid "$uid" --rolename "$role" >/dev/null || return 1
+  done < <(kc get "users/$uid/role-mappings/realm" -r fidju --fields name --format csv --noquotes)
+  while IFS=, read -r cid nom; do
+    [ -n "$cid" ] || continue
+    lignes="$(kc get "users/$uid/role-mappings/clients/$cid" -r fidju --fields name --format csv --noquotes)" || return 1
+    while read -r role; do
+      [ -n "$role" ] || continue
+      if [ "$cid" = "$cible" ] && [[ " $* " == *" $role "* ]]; then continue; fi
+      kc remove-roles -r fidju --uid "$uid" --cid "$cid" --rolename "$role" >/dev/null || return 1
+    done <<<"$lignes"
+    [ "$cid" = "$cible" ] || continue
+    for role in "$@"; do
+      if grep -qx "$role" <<<"$lignes"; then continue; fi
+      kc add-roles -r fidju --uid "$uid" --cid "$cid" --rolename "$role" >/dev/null || return 1
+    done
+  done < <(kc get clients -r fidju --fields id,clientId --format csv --noquotes)
+  while read -r gid; do
+    [ -n "$gid" ] || continue
+    kc delete "users/$uid/groups/$gid" -r fidju >/dev/null || return 1
+  done < <(kc get "users/$uid/groups" -r fidju --fields id --format csv --noquotes)
+}
+
+fidju_coeur() {
+  local id secret="" gestion voulues portees
+  id="$(id_client "$client_coeur")" || return 1
+  if ! secret="$(lire_secret_coeur)"; then
+    client_coeur_desactiver "$id" "secret illisible" || true
+    journal "ATTENTION : client $client_coeur : le fichier $secret_coeur_fichier est illisible (32 à 128 lettres, chiffres, _ ou -, sans retour à la ligne). Client désactivé. Voir docs/backlog/actions/recette-secret-coeur-keycloak.md."
+    return 1
+  fi
+  if [ -z "$secret" ]; then
+    client_coeur_desactiver "$id" "secret absent"
+    return $?
+  fi
+  id="$(client_coeur_json "$secret" | client_creer_ou_regler "$client_coeur")" || return 1
+  portees="$(kc get client-scopes -r fidju --fields name --format csv --noquotes)" || return 1
+  voulues=" acr basic roles "
+  if grep -qx service_account <<<"$portees"; then voulues=" acr basic roles service_account "; fi
+  portees_exactes "$id" "$voulues" " " || return 1
+  aucun_mappeur "$id" || return 1
+  portee_roles_exacte "$id" || return 1
+  gestion="$(id_client "$client_gestion")" || return 1
+  [ -n "$gestion" ] || return 1
+  portee_roles_client_exacte "$id" "$gestion" "${roles_gestion_comptes[@]}" || return 1
+  compte_service_coeur "$id" "$gestion" "${roles_gestion_comptes[@]}" || return 1
+  journal "client $client_coeur : réglé (confidentiel, compte de service seul, rôles ${roles_gestion_comptes[0]} et ${roles_gestion_comptes[1]} de $client_gestion, aucun rôle de l'application)."
+}
+
 regler_fidju() {
   # D'abord ce qui ferme les sessions longues : rôle par défaut vidé, portée offline_access retirée (royaume
   # neuf : le plus tôt possible après le démarrage de Keycloak ; il ne contient alors aucun compte).
@@ -652,6 +827,7 @@ regler_fidju() {
   fidju_flux || { journal "royaume fidju : flux de connexion avec double facteur non réglés."; return 1; }
   fidju_client || { journal "royaume fidju : client $client_back_office non réglé."; return 1; }
   fidju_passager || { journal "royaume fidju : connexion du passager (flux $flux_passager, client $client_passager) non réglée."; return 1; }
+  fidju_coeur || { journal "royaume fidju : client $client_coeur du cœur non réglé."; return 1; }
   journal "royaume fidju réglé : sessions, mot de passe, thème $theme_connexion et politique CSP, profil, rôle par défaut vide, double facteur exigé pour les rôles du back-office, client $client_back_office ($url_publique/), connexion du passager par ticket (client $client_passager, session hors ligne 30 et 90 jours, journal des connexions 90 jours)."
 }
 
