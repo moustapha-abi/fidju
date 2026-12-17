@@ -8,6 +8,7 @@ import 'package:chauffeur/core/secure_store.dart';
 import 'package:chauffeur/core/session_reads.dart';
 import 'package:chauffeur/data/local/local_databases.dart';
 import 'package:chauffeur/features/auth/auth_providers.dart';
+import 'package:chauffeur/features/auth/tablet_token_client.dart';
 import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/offer/offer_gateway.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
