@@ -108,10 +108,13 @@ services:
     entrypoint: ["/bin/bash", "/opt/fidju/demarrer.sh", "java", "-jar", "/app/fidju-core.jar"]
     environment:
       SPRING_PROFILES_ACTIVE: recette
-      # Faux fournisseurs, valeurs fixées ici et non dans .env : une modification de .env ne peut
-      # pas brancher un vrai fournisseur. Le cœur actuel (squelette L0-04) ne les lit pas encore ;
-      # les noms sont à confirmer par l'agent backend avec L1-NOT-01 et L1-PAY-04.
-      FIDJU_SMS_PROVIDER: fake
+      # Fournisseur de paiement : faux, valeur fixée ici et non dans .env (une modification de .env ne peut pas
+      # brancher un vrai fournisseur). Le cœur ne la lit pas encore ; le nom est à confirmer par l'agent backend
+      # avec L1-PAY-04.
+      # Fournisseur de SMS : NI fixé ici NI dans .env, mais choisi par coeur/demarrer.sh à chaque démarrage, d'après
+      # les secrets fidju_sms_* ci-dessous (faux fournisseur tant que le titulaire n'a pas posé les identifiants
+      # LAfricaMobile : coeur/saisir-sms.sh, docs/backlog/actions/recette-sms-lafricamobile.md). Ancienne variable
+      # FIDJU_SMS_PROVIDER retirée : le cœur ne la lisait pas (il lit FIDJU_NOTIFICATION_SMS_PROVIDER).
       FIDJU_PAYMENT_PROVIDER: fake
       # Base `fidju` (R16, story L1-FLT-01) : adresse et noms des rôles en variables, mots de passe
       # en secrets Docker montés sous des noms de propriétés Spring, lus par `configtree` sans code
@@ -139,6 +142,16 @@ services:
         target: spring.flyway.password
       - source: fidju_backend_client_secret
         target: fidju.account.keycloak-admin.client-secret
+      # SMS (#353, ADR 0062) : fichiers lus par configtree, posés par coeur/saisir-sms.sh ; vides tant qu'ils ne sont pas
+      # posés (le cœur reste alors sur le faux fournisseur de SMS, coeur/demarrer.sh).
+      - source: fidju_sms_account_id
+        target: fidju.notification.sms.lafricamobile.account-id
+      - source: fidju_sms_password
+        target: fidju.notification.sms.lafricamobile.password
+      - source: fidju_sms_allowed_numbers
+        target: fidju.notification.sms.allowed-numbers
+      - source: fidju_sms_daily_cap
+        target: fidju.notification.sms.daily-cap
     volumes:
       - ./coeur/demarrer.sh:/opt/fidju/demarrer.sh:ro
     networks:
@@ -392,6 +405,18 @@ secrets:
   # par Keycloak (keycloak/demarrer.sh, qui règle le client) et par le cœur (configtree). Vide : faux annuaire.
   fidju_backend_client_secret:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_backend_client_secret
+  # SMS LAfricaMobile du cœur (#353). Fichiers créés vides par deployer.sh s'ils manquent ; remplis par
+  # coeur/saisir-sms.sh, sur le serveur (docs/backlog/actions/recette-sms-lafricamobile.md). Identifiant et mot de
+  # passe : secrets du compte d'ABI. Liste fermée : numéros de testeurs, donnée personnelle hors du dépôt. Plafond :
+  # valeur fixée par le titulaire.
+  fidju_sms_account_id:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_sms_account_id
+  fidju_sms_password:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_sms_password
+  fidju_sms_allowed_numbers:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_sms_allowed_numbers
+  fidju_sms_daily_cap:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_sms_daily_cap
   fidju_db_migration_password:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_db_migration_password
   fidju_db_app_password:

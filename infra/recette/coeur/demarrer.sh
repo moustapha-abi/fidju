@@ -1,6 +1,7 @@
 #!/bin/bash
 # Démarrage du cœur en recette (service `coeur` de infra/recette/compose.yaml) : choisit l'administration des
-# comptes Keycloak d'après la PRÉSENCE du secret du client `fidju-backend`, puis lance le cœur.
+# comptes Keycloak d'après la PRÉSENCE du secret du client `fidju-backend`, choisit le fournisseur de SMS d'après la
+# PRÉSENCE des identifiants LAfricaMobile (voir plus bas), puis lance le cœur.
 #
 # Pourquoi ici : la décision est prise à CHAQUE démarrage du conteneur, donc aussi après un
 # `docker compose restart coeur` ou un `up` fait à la main, pas seulement pendant un déploiement. Le fichier
@@ -65,4 +66,94 @@ case "$etat" in
     echo "[fidju-coeur] administration des comptes : faux annuaire (secret du client fidju-backend absent : les comptes créés n'existent pas dans Keycloak)."
     ;;
 esac
+
+# --- Fournisseur de SMS (L1-ACC-01, L1-NOT-01, #353 ; ADR 0062) ---------------------------------------------------
+# Décidé à chaque démarrage, comme ci-dessus, d'après quatre fichiers montés comme secrets Docker et lus par le cœur
+# (configtree, jamais une variable d'environnement), posés par coeur/saisir-sms.sh :
+#   fidju.notification.sms.lafricamobile.account-id et .password   identifiants du compte d'ABI (secrets)
+#   fidju.notification.sms.allowed-numbers                         liste fermée des numéros de test (donnée personnelle)
+#   fidju.notification.sms.daily-cap                               plafond quotidien d'envois réels (valeur du titulaire)
+#
+#   - identifiant ET mot de passe absents (jamais posés) : FIDJU_NOTIFICATION_SMS_PROVIDER=fake, avertissement. C'est
+#     l'état d'avant, accord écrit du titulaire du 19 novembre 2026 : le faux fournisseur reste jusqu'à la saisie ;
+#   - UN SEUL des deux posé (ou illisible) : faux fournisseur aussi, avec une ligne ATTENTION qui dit lequel manque.
+#     Choisi plutôt qu'un démarrage en « lafricamobile » (que le cœur refuserait : la recette serait cassée) : jamais un
+#     SMS réel avec une configuration incomplète, et jamais un silence : la ligne devient une annotation du déploiement ;
+#   - les deux posés : « lafricamobile », adresse de l'API et expéditeur fixés ci-dessous (valeurs non secrètes). La liste
+#     et le plafond absents n'empêchent pas ce mode : le cœur applique alors le refus par défaut (aucun SMS réel), et
+#     la ligne d'état le dit ;
+#   - les deux posés mais liste ou plafond mal formés (édition à la main) : faux fournisseur et ATTENTION, car le cœur
+#     refuserait de démarrer en « lafricamobile » ; le faux fournisseur n'envoie rien.
+# La ligne d'état ne contient ni identifiant, ni mot de passe, ni numéro. Aucun appel à LAfricaMobile n'est fait ici.
+# Variable d'essai hors conteneur : FIDJU_SECRETS_SMS (dossier des fichiers, défaut /run/secrets).
+readonly sms_dossier="${FIDJU_SECRETS_SMS:-/run/secrets}"
+readonly sms_adresse_api=https://lamsms.lafricamobile.com/api # ADR 0062, décision 5 : d'après la documentation, NON confirmée par LAfricaMobile
+readonly sms_expediteur=Fidju # ADR 0062, décision 1 : casse exacte, valeur déclarée chez LAfricaMobile
+
+# Contenu brut d'un fichier de secret sms ($1 : nom), sur la sortie standard ; rien s'il est absent ou illisible.
+sms_contenu() {
+  local brut
+  brut="$(
+    cat "$sms_dossier/$1" 2>/dev/null
+    printf x
+  )"
+  printf '%s' "${brut%x}"
+}
+# absent (inexistant, vide ou blancs), pose, ou illisible.
+sms_etat() {
+  local f="$sms_dossier/$1"
+  if [ -e "$f" ] && [ ! -r "$f" ]; then
+    echo illisible
+  elif [ -n "$(sms_contenu "$1" | tr -d '[:space:]')" ]; then
+    echo pose
+  else
+    echo absent
+  fi
+}
+
+sms_id="$(sms_etat fidju.notification.sms.lafricamobile.account-id)"
+sms_mdp="$(sms_etat fidju.notification.sms.lafricamobile.password)"
+sms_liste="$(sms_etat fidju.notification.sms.allowed-numbers)"
+sms_plafond="$(sms_etat fidju.notification.sms.daily-cap)"
+
+# Mêmes formes que celles que le cœur accepte : entrées +221 et 9 chiffres séparées par des virgules (blancs tolérés,
+# virgule finale tolérée) ; entier d'au moins 1.
+sms_liste_ok=oui
+sms_plafond_ok=oui
+re_liste='^[[:space:]]*\+221[0-9]{9}[[:space:]]*(,[[:space:]]*\+221[0-9]{9}[[:space:]]*)*,?[[:space:]]*$'
+re_plafond='^[[:space:]]*0*[1-9][0-9]{0,8}[[:space:]]*$'
+if [ "$sms_liste" = pose ] && ! [[ "$(sms_contenu fidju.notification.sms.allowed-numbers)" =~ $re_liste ]]; then
+  sms_liste_ok=non
+fi
+if [ "$sms_plafond" = pose ] && ! [[ "$(sms_contenu fidju.notification.sms.daily-cap)" =~ $re_plafond ]]; then
+  sms_plafond_ok=non
+fi
+
+# Faux fournisseur : valeurs héritées de l'environnement effacées, comme pour l'adresse de Keycloak ci-dessus.
+sms_fake() {
+  export FIDJU_NOTIFICATION_SMS_PROVIDER=fake
+  unset FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_SENDER
+}
+
+if [ "$sms_id" = absent ] && [ "$sms_mdp" = absent ]; then
+  sms_fake
+  echo "[fidju-coeur] SMS : faux fournisseur (identifiants LAfricaMobile non posés : aucun SMS ne part)."
+elif [ "$sms_id" != pose ] || [ "$sms_mdp" != pose ]; then
+  sms_fake
+  echo "[fidju-coeur] SMS : ATTENTION, identifiants LAfricaMobile incomplets (identifiant : $sms_id, mot de passe : $sms_mdp) : faux fournisseur, aucun SMS ne part."
+elif [ "$sms_liste" = illisible ] || [ "$sms_plafond" = illisible ] || [ "$sms_liste_ok" = non ] || [ "$sms_plafond_ok" = non ]; then
+  sms_fake
+  echo "[fidju-coeur] SMS : ATTENTION, liste fermée ou plafond quotidien mal formé ou illisible : faux fournisseur, aucun SMS ne part."
+else
+  export FIDJU_NOTIFICATION_SMS_PROVIDER=lafricamobile
+  export FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL="$sms_adresse_api"
+  export FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_SENDER="$sms_expediteur"
+  etat_sms="LAfricaMobile, expéditeur $sms_expediteur (identifiants posés)."
+  if [ "$sms_liste" = pose ] && [ "$sms_plafond" = pose ]; then
+    etat_sms="$etat_sms Liste fermée : posée. Plafond quotidien : posé. Les envois réels partent vers les numéros de la liste, dans la limite du plafond."
+  else
+    etat_sms="$etat_sms Liste fermée : $([ "$sms_liste" = pose ] && echo posée || echo ABSENTE). Plafond quotidien : $([ "$sms_plafond" = pose ] && echo posé || echo ABSENT). AUCUN SMS RÉEL ne partira tant que les deux ne sont pas posés (refus par défaut)."
+  fi
+  echo "[fidju-coeur] SMS : $etat_sms"
+fi
 exec "$@"

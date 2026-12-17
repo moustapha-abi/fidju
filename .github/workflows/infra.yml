@@ -334,6 +334,32 @@ jobs:
   # frontal, du back-office, du cœur, de Keycloak et de PostgreSQL avec des secrets jetables.
   # FIDJU_DOMAIN=localhost : certificat de l'autorité interne de Caddy, aucun appel à Let's Encrypt.
   # OSRM n'est pas démarré ici : sa préparation est déjà vérifiée par le job de développement.
+  # SMS réels de la recette (#353, ADR 0062) : choix du fournisseur par le vrai coeur/demarrer.sh et script de saisie du
+  # serveur, joués contre des fichiers et un faux docker jetables, avec des valeurs fictives. Aucun service démarré,
+  # aucun SMS, aucun appel à LAfricaMobile. Le démarrage du vrai cœur avec les fichiers vides est contrôlé par les jobs
+  # « Client du cœur en recette » et « Pile de recette ».
+  sms-recette:
+    name: SMS de recette
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Contrôler les scripts
+        run: |
+          shellcheck -x infra/recette/coeur/demarrer.sh infra/recette/coeur/saisir-sms.sh \
+            infra/scripts/tester-coeur-sms-demarrer.sh infra/scripts/tester-saisir-sms.sh
+
+      - name: Jouer les essais
+        run: |
+          infra/scripts/tester-coeur-sms-demarrer.sh
+          infra/scripts/tester-saisir-sms.sh
+
   # Client `fidju-backend` du cœur en recette (#702, C22, #52) : le VRAI demarrer.sh, le VRAI Keycloak et le VRAI cœur
   # (image construite ici), sans le frontal, le back-office, la carte ni OSRM. Sans secret : rien ne change, le cœur
   # garde le faux annuaire. Avec secret (posé par le script du serveur, generer-secret-coeur.sh) : client réglé
@@ -384,6 +410,10 @@ jobs:
           done
           install -m 0444 /dev/null "$secrets_dir/passenger_ticket_public_keys"
           install -m 0444 /dev/null "$secrets_dir/fidju_backend_client_secret"
+          # SMS LAfricaMobile du cœur (#353) : quatre fichiers vides, comme les crée deployer.sh.
+          for s in fidju_sms_account_id fidju_sms_password fidju_sms_allowed_numbers fidju_sms_daily_cap; do
+            install -m 0444 /dev/null "$secrets_dir/$s"
+          done
           printf 'essai' > "$secrets_dir/apk_basic_auth_hash"
           chmod 0444 "$secrets_dir/apk_basic_auth_hash"
           echo "FIDJU_SECRETS_DIR=${secrets_dir}" >> "$GITHUB_ENV"
@@ -450,6 +480,8 @@ jobs:
           grep -F '[fidju-coeur] administration des comptes' <<<"$logs" | tee "$RUNNER_TEMP/controles/coeur-sans-secret.log"
           grep -qF '[fidju-coeur] administration des comptes : faux annuaire' <<<"$logs"
           grep -qF 'faux fournisseur Keycloak actif' <<<"$logs"
+          # SMS (#353) : fichiers vides montés, le vrai cœur démarre sain sur le faux fournisseur de SMS.
+          grep -qF '[fidju-coeur] SMS : faux fournisseur (identifiants LAfricaMobile non posés' <<<"$logs"
           grep -c 'faux fournisseur Keycloak actif' <<<"$logs" > "$RUNNER_TEMP/avertissements-faux-avant"
           echo "Cœur sain, faux annuaire, fichier de secret vide monté : comportement d'avant."
           # Le même fichier vide, force le fournisseur « keycloak » en contournant le choix du démarrage : le cœur
@@ -761,6 +793,10 @@ jobs:
           install -m 0444 /dev/null "$secrets_dir/passenger_ticket_public_keys"
           # Secret du client fidju-backend (#702) : fichier vide, comme le crée deployer.sh (faux annuaire des comptes).
           install -m 0444 /dev/null "$secrets_dir/fidju_backend_client_secret"
+          # SMS LAfricaMobile du cœur (#353) : quatre fichiers vides, comme les crée deployer.sh (faux fournisseur de SMS).
+          for s in fidju_sms_account_id fidju_sms_password fidju_sms_allowed_numbers fidju_sms_daily_cap; do
+            install -m 0444 /dev/null "$secrets_dir/$s"
+          done
           echo "FIDJU_SECRETS_DIR=${secrets_dir}" >> "$GITHUB_ENV"
           export FIDJU_SECRETS_DIR="$secrets_dir"
           # Page des APK de recette (L1-OPS-02a, partie 2) : fausse version publiée (deux « APK »
@@ -1006,6 +1042,8 @@ jobs:
           # existant (redéploiement) sans erreur.
           test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq postgres-roles)")" = 0
           docker compose run --rm --no-deps postgres-roles
+          # Fournisseur de SMS (#353) : fichiers vides, le cœur de la pile démarrée annonce le faux fournisseur.
+          docker compose logs --no-color coeur | grep -F '[fidju-coeur] SMS : faux fournisseur (identifiants LAfricaMobile non posés'
           # Journal du serveur PostgreSQL (L1-RID-05) : log_error_verbosity = terse, aucune ligne
           # DETAIL ni valeur d'une ligne refusée. Lancé deux fois sur le même conteneur : le second
           # passage ne doit pas être gêné par les lignes du premier.
