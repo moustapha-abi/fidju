@@ -1227,13 +1227,16 @@ class OfferController extends Notifier<OfferState> {
       case OfferAnswerRetry(
         :final bool offline,
         :final bool inProgress,
+        :final bool neverRecorded,
         :final String? traceId,
         :final Duration? retryAfter,
       ):
         // La clé est gardée : un nouvel appui sur le même geste, ou le rejeu automatique,
         // la réutilise. Une acceptation sans réponse reste « en suspens » : le cœur a pu
-        // l'enregistrer.
-        if (accepting) _replayTicks = _replayEveryTicks;
+        // l'enregistrer. Sauf si le cœur n'a certainement rien reçu (`neverRecorded`) : pas de
+        // suspens ni de rejeu automatique, un suspens déjà posé par un envoi précédent reste.
+        final bool pending = accepting && !neverRecorded;
+        if (pending) _replayTicks = _replayEveryTicks;
         // `Retry-After` : ni renvoi automatique ni bouton avant son terme.
         _retryUntil = retryAfter != null && retryAfter > Duration.zero
             ? _now().add(retryAfter)
@@ -1250,7 +1253,7 @@ class OfferController extends Notifier<OfferState> {
         } else {
           state = state.copyWith(
             phase: OfferPhase.offered,
-            acceptPending: accepting ? true : null,
+            acceptPending: pending ? true : null,
             clearGesture: true,
             failure: inProgress ? OfferFailure.inProgress : OfferFailure.serverBusy,
             traceId: traceId,

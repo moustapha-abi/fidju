@@ -1,6 +1,7 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/session_reads.dart';
 import '../ride/ride_gateway.dart' show rideFailureFromProblem;
 import '../ride/ride_models.dart' show RideFailure;
 
@@ -103,13 +104,17 @@ abstract interface class CancelTransport {
 
 /// [CancelTransport] du socle : client d'API de la session.
 class ApiCancelTransport implements CancelTransport {
-  const ApiCancelTransport(this.client);
+  const ApiCancelTransport(this.client, {required this.reads});
 
   final ApiClient client;
 
+  /// Envoi sous la gestion de session (`401`, `403 TABLET_REVOKED` : fin de session). L'envoi
+  /// rejoué après un renouvellement garde sa clé d'idempotence et son corps.
+  final SessionReads reads;
+
   @override
   Future<ApiResponse> post(String path, {required Object body, required String idempotencyKey}) =>
-      client.post(path, body: body, idempotencyKey: idempotencyKey);
+      reads.run(() => client.post(path, body: body, idempotencyKey: idempotencyKey));
 }
 
 /// Annulation d'après le contrat : `cancelRide` (`docs/api/openapi.yaml`).
@@ -147,6 +152,10 @@ class ApiCancelGateway implements CancelGateway {
         return const CancelRetry(offline: false, failure: CancelFailure.serverBusy);
       }
       return const CancelRetry(offline: true);
+    } on TokenRefreshUnavailable {
+      // Point de jeton de Keycloak en panne (ADR 0040, point 7) : la session reste ouverte, la
+      // demande se renvoie avec la même clé, « pas confirmée » (jamais « pas de réseau »).
+      return const CancelRetry(offline: false, failure: CancelFailure.serverBusy);
     } on ApiProblem catch (problem) {
       if (problem.status == 409 && problem.code == notCancellableCode) {
         return CancelNotCancellable(traceId: problem.traceId);
@@ -179,5 +188,7 @@ class ApiCancelGateway implements CancelGateway {
 /// (`outboxApiClientProvider`) que l'app fournit ; aucune file locale. Les tests
 /// remplacent ce provider par un faux.
 final Provider<CancelGateway> cancelGatewayProvider = Provider<CancelGateway>(
-  (Ref ref) => ApiCancelGateway(ApiCancelTransport(ref.watch(outboxApiClientProvider))),
+  (Ref ref) => ApiCancelGateway(
+    ApiCancelTransport(ref.watch(outboxApiClientProvider), reads: ref.watch(sessionReadsProvider)),
+  ),
 );
