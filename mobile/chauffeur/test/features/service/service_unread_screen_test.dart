@@ -170,6 +170,15 @@ void main() {
   });
 
   group('texte agrandi : aucun débordement, « Actualiser » atteignable', () {
+    for (final double scale in <double>[1.0, 1.3]) {
+      testWidgets('${(scale * 100).round()} % : le vide sous le texte ne fait pas apparaître l\'indice de défilement', (tester) async {
+        await pumpService(tester, unreadGateway(), textScale: scale);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey<String>('scroll-hint')), findsNothing);
+      });
+    }
+
     testWidgets('130 % : aucun débordement, « Actualiser » visible sans défiler', (tester) async {
       await pumpService(tester, unreadGateway(), textScale: 1.3);
 
@@ -195,6 +204,8 @@ void main() {
       expect(find.text(fr.serviceUnreadTitle), findsOneWidget);
       expect(button(fr.serviceStart), findsOneWidget);
       expect(button(fr.serviceRefresh), findsOneWidget);
+      // Le corps défile à 200 % : l'indice est là, et le vide laisse la dernière ligne le dépasser.
+      expect(find.byKey(const ValueKey<String>('scroll-hint')), findsOneWidget);
 
       await tester.ensureVisible(button(fr.serviceRefresh));
       await tester.pumpAndSettle();

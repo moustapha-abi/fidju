@@ -379,6 +379,9 @@ Widget _offDutyUnread(BuildContext context, ServiceController controller, _Scaff
         ),
         const SizedBox(height: FidjuSpacing.lg),
         Text(l10n.serviceLoadFailedText, style: text.bodyLarge),
+        // Le texte agrandi défile : la dernière ligne doit pouvoir finir au-dessus du
+        // chevron de défilement (24 dp) posé au pied du corps.
+        const SizedBox(height: FidjuSpacing.xxxl),
       ],
     ),
     actions: <Widget>[
