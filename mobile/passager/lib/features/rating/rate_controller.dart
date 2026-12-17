@@ -58,9 +58,6 @@ class RateRideController extends Notifier<RateState> {
   /// session, du même compte ou d'un autre, repart à neuf.
   bool _expired = false;
 
-  /// L'envoi en cours est un renvoi sous une clé déjà partie.
-  bool _resendInFlight = false;
-
   /// La session a pris fin pendant l'envoi en cours : l'état dit déjà « refusé » ; la réponse de
   /// CET envoi, quand elle arrive, ne peut que préciser le texte.
   bool _endedInFlight = false;
@@ -78,7 +75,6 @@ class RateRideController extends Notifier<RateState> {
     _key = null;
     _network = null;
     _offlineDuringSend = null;
-    _resendInFlight = false;
     _endedInFlight = false;
     final SessionState? session = ref.read(sessionControllerProvider).value;
     _userId = session is SessionSignedIn ? session.userId : null;
@@ -118,6 +114,7 @@ class RateRideController extends Notifier<RateState> {
       _endedBySession(session);
       return;
     }
+    _generation++;
     ref.invalidateSelf();
   }
 
@@ -126,7 +123,11 @@ class RateRideController extends Notifier<RateState> {
       final bool switched = _userId != null && _userId != session.userId;
       _userId = session.userId;
       // Reconnexion ou autre compte : jamais la clé, la note ni le doute d'avant.
-      if (_expired || switched) ref.invalidateSelf();
+      // La génération avance tout de suite : une réponse reçue avant la reconstruction est ignorée.
+      if (_expired || switched) {
+        _generation++;
+        ref.invalidateSelf();
+      }
       return;
     }
     if (session is SessionExpired) {
@@ -135,6 +136,7 @@ class RateRideController extends Notifier<RateState> {
     }
     // Déconnexion volontaire : rien de l'ancien compte ne reste.
     _userId = null;
+    _generation++;
     ref.invalidateSelf();
   }
 
@@ -234,7 +236,6 @@ class RateRideController extends Notifier<RateState> {
     final int score = state.score!;
     final String? comment = rateCommentToSend(state.comment);
     final bool resend = _key != null;
-    _resendInFlight = resend;
     // Créée à la première tentative, reprise telle quelle au renvoi.
     final String key = _key ??= IdempotencyKey.generate();
     final int generation = _generation;
