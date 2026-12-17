@@ -159,15 +159,27 @@ class CashController extends Notifier<CashState> {
   /// point de jeton de Keycloak (`TokenRefreshUnavailable`) n'est pas un refus : elle se traite
   /// comme l'absence de réseau.
   Future<void> _readFresh(DriverRide ride, int generation) async {
-    CashFailure failure;
+    CashFailure failure = CashFailure.unexpected;
     String? traceId;
+    bool unreachable = false;
     try {
       final DriverRide fresh = await _rides.loadRide(ride.id);
       if (!_current(generation)) return;
       _settle(_paidElsewhere ?? fresh);
       if (state.phase == CashPhase.paid) _notifyPaid(ride.id);
       return;
-    } on Object catch (error) when (error is NetworkUnavailable || error is TokenRefreshUnavailable) {
+    } on NetworkUnavailable {
+      unreachable = true;
+    } on TokenRefreshUnavailable {
+      unreachable = true;
+    } on ApiProblem catch (problem) {
+      // Refus ou erreur du cœur (401, 403, 404, 5xx...) : rien n'est affirmé, pas de geste.
+      failure = cashFailureFromProblem(problem);
+      traceId = problem.traceId;
+    } on Object {
+      failure = CashFailure.unexpected;
+    }
+    if (unreachable) {
       if (!_current(generation)) return;
       // Pas de réseau, ou point de jeton de Keycloak en panne (5xx, délai, assertion
       // impossible à signer : ADR 0040, point 7, jamais un refus) : la file locale doit
@@ -184,12 +196,6 @@ class CashController extends Notifier<CashState> {
         if (offline) state = state.copyWith(offline: true);
       }
       return;
-    } on ApiProblem catch (problem) {
-      // Refus ou erreur du cœur (401, 403, 404, 5xx...) : rien n'est affirmé, pas de geste.
-      failure = cashFailureFromProblem(problem);
-      traceId = problem.traceId;
-    } on Object {
-      failure = CashFailure.unexpected;
     }
     if (!_current(generation)) return;
     final DriverRide? paid = _paidElsewhere;
