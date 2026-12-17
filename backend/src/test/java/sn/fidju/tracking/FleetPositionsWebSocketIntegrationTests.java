@@ -223,6 +223,8 @@ class FleetPositionsWebSocketIntegrationTests {
         jdbc.update("DELETE FROM fidju.planned_shifts");
         TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
+        // Les alertes liées à un service (ex. hors planning, créées par les tests du module driver) le référencent : supprimées d'abord.
+        jdbc.update("DELETE FROM fidju.alerts");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");

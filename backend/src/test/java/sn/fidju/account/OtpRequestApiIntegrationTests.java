@@ -166,6 +166,7 @@ class OtpRequestApiIntegrationTests {
     @Test
     void onlyThePostOfRequestOtpIsOpenWithoutToken() throws Exception {
         mvc.perform(get(REQUESTS)).andExpect(status().isUnauthorized());
+        // verifyOtp est fermée dans ce contexte (ni clé de signature du ticket, ni limite par adresse pour elle) : 401.
         mvc.perform(post("/api/v1/auth/otp/verifications")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"otpRequestId\":\"" + UUID.randomUUID() + "\",\"phoneNumber\":\"" + UNKNOWN_PHONE

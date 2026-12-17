@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
- * Erreurs des routes {@code /api/v1/admin/users} et de {@code requestOtp} au format Problem Details (RFC 9457), type
+ * Erreurs des routes {@code /api/v1/admin/users}, de {@code requestOtp} et de {@code verifyOtp} au format Problem Details (RFC 9457), type
  * {@code application/problem+json}, avec le champ {@code code} du contrat. Les refus d'une création portant un en-tête
  * {@code Idempotency-Key} sont rendus (et mémorisés) par {@link AccountIdempotency} ; ici, les erreurs de lecture de la
  * requête et les autres refus.
@@ -27,7 +27,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * ({@link KeycloakAdminException}, ou {@link IncompleteOperationException} pour une désactivation inachevée) n'est pas
  * traduit ici : c'est une erreur serveur, jamais mémorisée.
  */
-@RestControllerAdvice(assignableTypes = {StaffUserController.class, OtpRequestController.class})
+@RestControllerAdvice(
+        assignableTypes = {StaffUserController.class, OtpRequestController.class, VerifyOtpController.class})
 class AccountProblemHandler {
 
     @ExceptionHandler(AccountException.class)
@@ -56,6 +57,24 @@ class AccountProblemHandler {
                 ResponseEntity.status(e.code().httpStatus()).contentType(MediaType.APPLICATION_PROBLEM_JSON);
         e.retryAfterSeconds().ifPresent(seconds -> response.header(HttpHeaders.RETRY_AFTER, Long.toString(seconds)));
         return response.body(body);
+    }
+
+    /**
+     * Connexion refusée après un code correct ({@code verifyOtp}) : {@code 403 FORBIDDEN} (compte qui n'est pas un compte
+     * passager) ou {@code 403 ACCOUNT_DISABLED}. Le détail est le texte fixe de l'exception : ni rôle, ni raison, ni
+     * numéro.
+     */
+    @ExceptionHandler(PassengerLoginException.class)
+    public ResponseEntity<Map<String, Object>> passengerLoginRefused(
+            PassengerLoginException e, HttpServletRequest request) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("type", AccountException.TYPE_BASE + e.code().toLowerCase(Locale.ROOT).replace('_', '-'));
+        body.put("title", e.reason() == PassengerLoginException.Reason.ACCOUNT_DISABLED ? "Compte désactivé" : "Accès refusé");
+        body.put("status", e.httpStatus());
+        body.put("detail", e.getMessage());
+        body.put("instance", request.getRequestURI());
+        body.put("code", e.code());
+        return ResponseEntity.status(e.httpStatus()).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(body);
     }
 
     private static String otpTitle(OtpErrorCode code) {

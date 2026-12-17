@@ -34,8 +34,16 @@ import sn.fidju.account.PassengerAccounts.Account;
  * réglée, {@link PassengerTicketConfiguration}) : la connexion est refusée par une {@link IllegalStateException}
  * <b>avant</b> de vérifier le code, qui n'est donc pas consommé.
  *
- * <p>Aucune route : la route {@code verifyOtp} n'est pas encore exposée, même avec un émetteur (partie 2 de L1-ACC-01,
- * issue #671).
+ * <p>Appelé par {@link VerifyOtpController} (route {@code verifyOtp}, partie 2 de L1-ACC-01, issue #671), dont la
+ * sécurité garde la route fermée sans émetteur de jetons ({@link PassengerLoginAvailability}) ou sans limite par
+ * adresse IP configurée. <b>Connexions</b> : la vérification du code se valide avant tout appel à Keycloak, et
+ * l'émission des jetons (le ticket et son échange) se fait hors de toute transaction. La création d'un compte à la
+ * première connexion tient en revanche, pendant ses appels d'administration à Keycloak ({@link PassengerAccounts}), une
+ * connexion PostgreSQL, sa transaction et le verrou consultatif du numéro ; et {@code PassengerUsernames.reserve} puis
+ * chaque ligne de {@code KeycloakAdminJournal} demandent une <b>seconde</b> connexion ({@code REQUIRES_NEW}) pendant que
+ * la première est tenue. Chaque première connexion en cours occupe donc jusqu'à deux connexions : un afflux de premières
+ * connexions peut épuiser le pool ({@code HikariCP}) et faire attendre, voire échouer, les autres routes. À traiter hors
+ * de cette route avant l'ouverture au public ; un passager déjà connu ne fait aucun appel à Keycloak.
  *
  * <p>Journaux : identifiants seulement ; jamais le code, ni un jeton, ni le numéro complet.
  */
