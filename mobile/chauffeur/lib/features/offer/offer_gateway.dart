@@ -3,6 +3,7 @@ import 'dart:io' show HttpDate;
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/session_reads.dart';
 import 'offer_models.dart';
 
 /// Résultat d'une réponse du chauffeur (« Accepter » ou « Refuser »).
@@ -101,12 +102,16 @@ abstract interface class OfferTransport {
 
 /// [OfferTransport] du socle : client d'API de la session.
 class ApiOfferTransport implements OfferTransport {
-  const ApiOfferTransport(this.client);
+  const ApiOfferTransport(this.client, {required this.reads});
 
   final ApiClient client;
 
+  /// Lectures sous la gestion de session (`401`, `403 TABLET_REVOKED` : fin de session).
+  /// Les envois ([post]) restent directs, sans cette gestion.
+  final SessionReads reads;
+
   @override
-  Future<ApiResponse> get(String path) => client.get(path);
+  Future<ApiResponse> get(String path) => reads.get(client, path);
 
   @override
   Future<ApiResponse> post(String path, {required String idempotencyKey}) =>
@@ -221,5 +226,7 @@ class ApiOfferGateway implements OfferGateway {
 /// la session (`outboxApiClientProvider`) que l'app fournit ; aucune file locale.
 /// Les tests remplacent ce provider par un faux.
 final Provider<OfferGateway> offerGatewayProvider = Provider<OfferGateway>(
-  (Ref ref) => ApiOfferGateway(ApiOfferTransport(ref.watch(outboxApiClientProvider))),
+  (Ref ref) => ApiOfferGateway(
+    ApiOfferTransport(ref.watch(outboxApiClientProvider), reads: ref.watch(sessionReadsProvider)),
+  ),
 );

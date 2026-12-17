@@ -1,6 +1,7 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/session_reads.dart';
 import 'ride_models.dart';
 
 /// Résultat d'une demande de transition de la course.
@@ -111,13 +112,16 @@ abstract interface class RideTransport {
 
 /// [RideTransport] du socle : client d'API de la session et file locale.
 class OutboxRideTransport implements RideTransport {
-  const OutboxRideTransport({required this.client, required this.outbox});
+  const OutboxRideTransport({required this.client, required this.outbox, required this.reads});
 
   final ApiClient client;
   final OutboxRepository outbox;
 
+  /// Lectures sous la gestion de session (`401`, `403 TABLET_REVOKED` : fin de session).
+  final SessionReads reads;
+
   @override
-  Future<ApiResponse> get(String path) => client.get(path);
+  Future<ApiResponse> get(String path) => reads.get(client, path);
 
   @override
   Future<EnqueueResult> enqueue({
@@ -260,6 +264,7 @@ final Provider<RideGateway> rideGatewayProvider = Provider<RideGateway>(
     OutboxRideTransport(
       client: ref.watch(outboxApiClientProvider),
       outbox: ref.watch(outboxRepositoryProvider),
+      reads: ref.watch(sessionReadsProvider),
     ),
   ),
 );
