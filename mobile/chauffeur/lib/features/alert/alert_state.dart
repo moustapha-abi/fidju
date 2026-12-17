@@ -2,11 +2,16 @@ import 'alert_models.dart';
 
 /// Écran affiché par le parcours de l'alerte.
 enum AlertPhase {
-  /// Confirmation « Déclencher une alerte ? » : rien n'est parti.
+  /// Confirmation « Déclencher une alerte ? » : rien n'est parti. Aussi l'état de repos,
+  /// sans course ([AlertState.rideId] `null`).
   confirm,
 
-  /// Envoi en cours : un second toucher est ignoré.
+  /// Enregistrement dans la file puis envoi en cours : un second toucher est ignoré.
   sending,
+
+  /// L'alerte est gardée dans la file locale, le cœur ne l'a pas encore reçue : elle part
+  /// seule. Jamais présentée comme envoyée.
+  queued,
 
   /// Le cœur a répondu `201`.
   sent,
@@ -23,9 +28,10 @@ class AlertState {
     this.failure,
     this.traceId,
     this.offline = false,
+    this.screenOpen = false,
   });
 
-  /// Course concernée, donnée à l'ouverture de l'écran.
+  /// Course concernée, donnée à l'ouverture de l'écran (ou lue dans la file au démarrage).
   final String? rideId;
 
   final AlertPhase phase;
@@ -36,17 +42,25 @@ class AlertState {
   /// Identifiant de trace du dernier refus du cœur.
   final String? traceId;
 
-  /// Vrai quand le téléphone dit n'avoir aucun réseau : l'envoi est inactif. Un échec
-  /// d'appel ne le pose pas (c'est [failure]) : le téléphone peut se croire connecté
-  /// sans joindre le cœur, et l'envoi reste alors possible.
+  /// Vrai quand le téléphone dit n'avoir aucun réseau, tant que l'écran d'alerte est ouvert :
+  /// il ne bloque plus rien (l'alerte est gardée), il change seulement le texte.
   final bool offline;
 
-  /// L'envoi (ou son renvoi) est possible : confirmation, ou échec qui ne tranche pas.
+  /// L'écran d'alerte est ouvert. Fermé, l'état de l'alerte gardée, envoyée plus tard ou
+  /// refusée reste visible sur la course ([showsNotice]).
+  final bool screenOpen;
+
+  /// Vrai si le chauffeur peut toucher « Envoyer l'alerte » (ou « Réessayer l'envoi »).
   bool get canSend =>
-      !offline &&
       rideId != null &&
-      (phase == AlertPhase.confirm ||
-          (phase == AlertPhase.failed && (failure?.canRetry ?? false)));
+      (phase == AlertPhase.confirm || (phase == AlertPhase.failed && (failure?.canRetry ?? false)));
+
+  /// Vrai si l'état de l'alerte doit se lire en dehors de l'écran d'alerte : gardée, envoyée
+  /// ou refusée pendant que le chauffeur était ailleurs, tant qu'il ne l'a pas lue.
+  bool get showsNotice =>
+      !screenOpen &&
+      rideId != null &&
+      (phase == AlertPhase.queued || phase == AlertPhase.sent || phase == AlertPhase.failed);
 
   AlertState copyWith({
     AlertPhase? phase,
@@ -54,6 +68,7 @@ class AlertState {
     String? traceId,
     bool clearFailure = false,
     bool? offline,
+    bool? screenOpen,
   }) => AlertState(
     rideId: rideId,
     phase: phase ?? this.phase,
@@ -61,5 +76,6 @@ class AlertState {
     // Une référence n'appartient qu'à son échec.
     traceId: clearFailure ? null : traceId ?? this.traceId,
     offline: offline ?? this.offline,
+    screenOpen: screenOpen ?? this.screenOpen,
   );
 }

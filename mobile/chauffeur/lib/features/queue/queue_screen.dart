@@ -125,6 +125,7 @@ String queueActionLabel(AppLocalizations l10n, QueueActionKind kind) => switch (
   QueueActionKind.declineOffer => l10n.queueActionDeclineOffer,
   QueueActionKind.cashPayment => l10n.queueActionCash,
   QueueActionKind.waveQrPayment => l10n.queueActionWaveQr,
+  QueueActionKind.safetyAlert => l10n.queueActionAlert,
   QueueActionKind.other => l10n.queueActionOther,
 };
 
@@ -140,6 +141,7 @@ IconData _iconOf(QueueActionKind kind) => switch (kind) {
   QueueActionKind.declineOffer => Icons.thumb_down_outlined,
   QueueActionKind.cashPayment => Icons.payments_outlined,
   QueueActionKind.waveQrPayment => Icons.qr_code_2,
+  QueueActionKind.safetyAlert => Icons.warning_amber_rounded,
   QueueActionKind.other => Icons.list_alt_outlined,
 };
 
