@@ -187,7 +187,7 @@ void main() {
 
   SessionState? sessionOf(ProviderContainer c) => c.read(sessionControllerProvider).value;
 
-  bool isA(http.Request request) => request.headers['Authorization'] == 'Bearer $tokenA';
+  bool fromA(http.Request request) => request.headers['Authorization'] == 'Bearer $tokenA';
 
   int gets(String path) => core.where((http.Request r) => r.method == 'GET' && r.url.path == path).length;
 
@@ -196,7 +196,7 @@ void main() {
   group('lecture de A en vol, session de A terminée avant la réponse', () {
     test('proposition en attente rendue à A après sa déconnexion : ni minuterie ni état pour B', () async {
       final ProviderContainer c = await signedIn();
-      coreAnswer = (http.Request request) => isA(request) ? _json(200, offerJson()) : http.Response('', 204);
+      coreAnswer = (http.Request request) => fromA(request) ? _json(200, offerJson()) : http.Response('', 204);
       final Completer<void> release = Completer<void>();
       gate = release;
       gatePath = offersPath;
@@ -222,7 +222,7 @@ void main() {
 
     test('même réponse arrivée pendant la fin de session, avant que les écouteurs soient prévenus (époque)', () async {
       final ProviderContainer c = await signedIn();
-      coreAnswer = (http.Request request) => isA(request) ? _json(200, offerJson()) : http.Response('', 204);
+      coreAnswer = (http.Request request) => fromA(request) ? _json(200, offerJson()) : http.Response('', 204);
       final Completer<void> release = Completer<void>();
       gate = release;
       gatePath = offersPath;
@@ -251,7 +251,7 @@ void main() {
     test('course à reprendre : la réponse tardive de A ne règle pas la reprise de B', () async {
       final ProviderContainer c = await signedIn();
       coreAnswer = (http.Request request) =>
-          isA(request) ? _problem(404, 'RIDE_NOT_FOUND') : http.Response('', 204);
+          fromA(request) ? _problem(404, 'RIDE_NOT_FOUND') : http.Response('', 204);
       c.read(offerResumeRideIdProvider.notifier).set(demoRideId);
       final OfferController controller = c.read(offerControllerProvider.notifier);
       final Completer<void> release = Completer<void>();
@@ -280,7 +280,7 @@ void main() {
     test('relecture du service en échec pour A : « Actualiser » n\'est pas montré à B', () async {
       final ProviderContainer c = await signedIn();
       coreAnswer = (http.Request request) =>
-          isA(request) && request.url.path == shiftPath ? _problem(503, 'UNAVAILABLE') : http.Response('', 204);
+          fromA(request) && request.url.path == shiftPath ? _problem(503, 'UNAVAILABLE') : http.Response('', 204);
       final OfferController controller = c.read(offerControllerProvider.notifier);
       await _settle();
       final Completer<void> release = Completer<void>();
