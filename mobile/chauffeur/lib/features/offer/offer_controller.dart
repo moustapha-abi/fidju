@@ -137,6 +137,14 @@ class OfferController extends Notifier<OfferState> {
   /// avant elle, rendue sans course, n'efface pas l'attente qu'elle a posée.
   int _pendingEpoch = 0;
 
+  /// L'hôte de l'écran Disponible est démonté (course hélée, fermeture du service, autre écran) :
+  /// aucune relecture du service ne part, aucune réponse en vol n'est appliquée. [enter] lève
+  /// l'état au retour de l'hôte ([suspendRecover]).
+  bool _recoverSuspended = false;
+
+  /// Avance à chaque démontage de l'hôte : une relecture partie avant lui est écartée.
+  int _suspendEpoch = 0;
+
   /// Nombre de propositions reçues en direct : une lecture partie avant elle et rendue `204`
   /// après ne la retire pas.
   int _liveOffers = 0;
@@ -180,6 +188,7 @@ class OfferController extends Notifier<OfferState> {
     _recoverFailure = null;
     _recoverOffline = false;
     _recoverTraceId = null;
+    _recoverSuspended = false;
     _stopRecoverTimer();
     _pendingEpoch++;
     final int built = _generation;
@@ -226,6 +235,13 @@ class OfferController extends Notifier<OfferState> {
   Future<void> enter() async {
     _loadHalted = false;
     _recoverHalted = false;
+    // Retour de l'hôte : les relectures reprennent. L'échéance d'un `Retry-After` gardée au
+    // démontage est respectée : si elle court encore, le minuteur est réarmé pour son terme.
+    _recoverSuspended = false;
+    final DateTime? notBefore = _recoverNotBefore;
+    if (_recoverPending && _recoverTimer == null && notBefore != null && _recoverWaiting) {
+      _scheduleRecoverRelaunch(notBefore.difference(_now()));
+    }
     switch (state.phase) {
       case OfferPhase.declined ||
           OfferPhase.expired ||
@@ -235,6 +251,17 @@ class OfferController extends Notifier<OfferState> {
       default:
         await catchUp();
     }
+  }
+
+  /// L'hôte de l'écran Disponible est démonté : le minuteur de relance est annulé et la relecture
+  /// du service en vol est écartée (sa réponse n'ouvrirait une course que sur un écran qui ne la
+  /// montre pas). L'échéance de `Retry-After` et l'attente sont gardées ; [enter] relit au retour.
+  void suspendRecover() {
+    if (!ref.mounted) return;
+    _recoverSuspended = true;
+    _suspendEpoch++;
+    _stopRecoverTimer();
+    if (_recovering) _recoverPending = true;
   }
 
   /// Rattrapage par `getCurrentDispatchOffer` : à l'affichage de Disponible, à la reprise
@@ -606,6 +633,7 @@ class OfferController extends Notifier<OfferState> {
   Future<void> _recoverNow({bool gesture = false}) async {
     if (!ref.mounted) return;
     // Un geste du chauffeur relève l'arrêt sur 401 ou 403, jamais un `Retry-After` en cours.
+    if (_recoverSuspended) return;
     if (gesture) _recoverHalted = false;
     if (_recoverHalted || _recoverWaiting) return;
     // Proposition affichée : la relecture attend sa fin ([_offerEnded]).
@@ -620,7 +648,11 @@ class OfferController extends Notifier<OfferState> {
       do {
         _recoverAgain = false;
         await _recoverOnce(generation);
-      } while (_recoverAgain && _current(generation) && !_recoverHalted && !_recoverWaiting);
+      } while (_recoverAgain &&
+          _current(generation) &&
+          !_recoverSuspended &&
+          !_recoverHalted &&
+          !_recoverWaiting);
     } finally {
       if (_current(generation)) {
         _recovering = false;
@@ -722,13 +754,16 @@ class OfferController extends Notifier<OfferState> {
     // Une attribution reçue pendant cette lecture rend sa réponse périmée : elle n'efface pas
     // l'attente ([_pendingEpoch]).
     final int epoch = _pendingEpoch;
+    final int suspended = _suspendEpoch;
+    // Générations de session et de montage de l'hôte : une réponse d'avant l'un ou l'autre est écartée.
+    bool stale() => !_current(generation) || _suspendEpoch != suspended;
     void settle() {
       if (_pendingEpoch == epoch) _recoverPending = false;
     }
 
     try {
       final ServiceContext context = await ref.read(shiftGatewayProvider).loadContext();
-      if (!_current(generation)) return;
+      if (stale()) return;
       _recoverHalted = false;
       _recoverNotBefore = null;
       _recoverFailed = false;
@@ -749,11 +784,11 @@ class OfferController extends Notifier<OfferState> {
       } on ApiProblem catch (problem) {
         // Course inconnue de ce chauffeur : rien à reprendre, comme [_resume].
         if (problem.status != 404) rethrow;
-        if (!_current(generation)) return;
+        if (stale()) return;
         settle();
         return;
       }
-      if (!_current(generation)) return;
+      if (stale()) return;
       if (_holdsOffer && ride.id == rideId && _resumable(ride.status)) {
         _recoverPending = true;
         return;
@@ -773,7 +808,7 @@ class OfferController extends Notifier<OfferState> {
     } on ApiProblem catch (problem) {
       // Refus ou erreur du cœur : rien n'est affirmé, la lecture reste due. 401 ou 403 : plus de
       // relecture automatique ; `Retry-After` : pas avant son terme.
-      if (!_current(generation)) return;
+      if (stale()) return;
       _recoverPending = true;
       _recoverFailed = true;
       _recoverFailure = offerFailureFromProblem(problem);
@@ -792,7 +827,7 @@ class OfferController extends Notifier<OfferState> {
       }
     } on Object catch (error) {
       // Sans réseau : rien n'est affirmé, la lecture est refaite au retour du réseau.
-      if (!_current(generation)) return;
+      if (stale()) return;
       _recoverPending = true;
       _recoverFailed = true;
       _recoverFailure = null;

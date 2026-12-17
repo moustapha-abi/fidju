@@ -331,6 +331,9 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
     _noticeTimer?.cancel();
     _stopRestFollow();
     unawaited(_network?.cancel());
+    // Hôte démonté (course hélée, fermeture, autre écran) : plus de relecture du service ; le
+    // retour de l'hôte ([OfferController.enter]) la refait.
+    if (ref.exists(offerControllerProvider)) _controller.suspendRecover();
     _closeRideLive();
     _live?.close();
     _live = null;
