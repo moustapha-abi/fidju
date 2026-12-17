@@ -654,6 +654,7 @@ class _Stars extends StatelessWidget {
             for (int n = 1; n <= _starCount; n++) ...<Widget>[
               if (n > 1) const SizedBox(width: FidjuSpacing.sm),
               Semantics(
+                key: ValueKey<String>('rate-star-$n'),
                 container: true,
                 inMutuallyExclusiveGroup: true,
                 checked: score == n,
@@ -664,7 +665,6 @@ class _Stars extends StatelessWidget {
                 child: Material(
                   type: MaterialType.transparency,
                   child: InkWell(
-                    key: ValueKey<String>('rate-star-$n'),
                     customBorder: const CircleBorder(),
                     onTap: locked ? null : () => onScore(n),
                     child: SizedBox.square(

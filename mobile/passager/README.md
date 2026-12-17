@@ -44,7 +44,7 @@ Troisième écran du parcours, à l'adresse `/suivi` (`lib/features/ride/trackin
 | `DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR` | « Recherche d'un chauffeur… » (`p_recherche`) |
 | `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` | Bandeau noir, étapes Acceptée, Sur place, En course, carte du chauffeur, rappel du montant (`p_suivi`) |
 | `TERMINEE` | « Vous êtes arrivé », montant dû, consigne en espèces si le mode est « Espèces » (`p_arrivee`) |
-| `PAYEE` | « Course payée » |
+| `PAYEE` | « Course payée » et la note de la course (voir « Noter la course » plus bas) |
 | `ANNULEE` | « Course annulée », « Rien ne vous a été débité. » (`p_annulee`) |
 | autre | Message neutre et rappel du montant : jamais d'écran vide |
 
@@ -59,6 +59,25 @@ Troisième écran du parcours, à l'adresse `/suivi` (`lib/features/ride/trackin
 | Course anonymisée | `pickup` absent, `dropoff` à `null` : pas de nom d'arrivée, pas de drapeau, aucune erreur. |
 | Fin | « Retour à l'accueil » (course terminée, payée ou annulée) arrête la relecture et remet la commande à zéro (`OrderController.finish`). |
 | Données personnelles | Rien du chauffeur au-delà de ce que le contrat sert au passager ; le numéro de contact n'est pas lu ; aucun journal. |
-| Non fait ici (autres parties de L1-RID-04 et autres stories) | Carte, position du chauffeur et temps d'arrivée estimé en direct ; annulation par le passager ; partage du trajet par SMS ; boutons Appeler et Alerte ; paiement Wave depuis l'app ; reçu et notation ; écran « tous les tricycles sont occupés » (`p_aucun`, DSP-02). |
+| Non fait ici (autres parties de L1-RID-04 et autres stories) | Carte, position du chauffeur et temps d'arrivée estimé en direct ; annulation par le passager ; partage du trajet par SMS ; boutons Appeler et Alerte ; paiement Wave depuis l'app ; reçu ; écran « tous les tricycles sont occupés » (`p_aucun`, DSP-02). |
 
 Captures des golden tests : `docs/design/captures/2026-12-06-mobile-suivi-course/` (360 × 800 dp), à générer avec `--dart-define=FIDJU_CAPTURE=true --update-goldens` (voir `test/features/ride/tracking/ride_tracking_captures_test.dart`).
+
+## Noter la course (L1-SAF-02, issue #704, partie mobile)
+
+Sur « Course payée » (`PAYEE`), le suivi montre l'écran de la note (`lib/features/rating/`, maquette `p_payee`, proposition 62 du design, sans logo). Appel : `rateRide` (`POST /api/v1/safety/ratings`, opération ajoutée à `ApiOperation` dans `mobile/shared`).
+
+| Sujet | Ce qui est fait |
+| --- | --- |
+| Moment | Sur `PAYEE` seulement (choix 1 A). Une course restée `TERMINEE` n'est pas notable par le passager. |
+| Saisie | Cinq étoiles de 56 dp (boutons radio, « 4 étoiles sur 5 » au lecteur d'écran), valeur écrite dessous, commentaire facultatif de 1 000 caractères au plus (comptés en points de code, comme le cœur), compteur, avertissement permanent entre le libellé et le champ (choix 3 B, mot pour mot). Un commentaire vide ou blanc n'est pas envoyé. Sans étoile, rien ne part. |
+| Sans réseau | Bouton inactif, rien n'est gardé (choix 2 A, exception à l'ADR 0014 : l'ADR attendue de l'architecte doit précéder la fusion). Étoiles et texte restent tant que l'écran est ouvert. Ni file locale, ni base, ni journal : `test/features/rating/rate_no_trace_test.dart` le vérifie. |
+| Envoi | Appel direct. `Idempotency-Key` créée à la première tentative, gardée en mémoire dans le contrôleur et réutilisée à chaque renvoi (« Réessayer l'envoi ») ; jamais écrite sur l'appareil, jamais dans une route. Seul `201` dit « Note enregistrée ». Coupure, délai, 5xx, 429, `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`, succès hors `201` : « Note non confirmée », étoiles et commentaire verrouillés (un autre contenu sous la même clé serait refusé). Double toucher : un seul envoi. |
+| Refus | `409 RATING_ALREADY_SUBMITTED` : « Course déjà notée » (vrai aussi au renvoi) ; `409 RIDE_NOT_FINISHED` : « Note impossible » ; `401`, `403`, `404`, `400` et autre : « Note refusée », la note n'a pas été enregistrée. Un refus reçu au renvoi dit « Note non confirmée » et « Votre premier envoi a peut-être été enregistré » : jamais « n'a pas été enregistrée ». Session fermée : fin de session comme le suivi. |
+| Réponse tardive | L'état suit la course payée suivie et le compte connecté : une autre course ou une autre session repart à neuf (nouvelle clé), et une réponse partie avant est écartée. Fermer l'écran libère l'état (fournisseur libéré avec l'écran) : la clé, la note et le commentaire sont perdus. |
+| Clavier | Clavier ouvert, « Votre note sera envoyée à FIDJU. » et « Retour à l'accueil » sont masqués ; « Envoyer et terminer » reste au-dessus du clavier ; le champ est amené entièrement à l'écran avec 24 dp de marge. Une ligne d'état qui explique un bouton inactif ou un échec reste visible. |
+| Partir sans noter | « Retour à l'accueil » n'envoie rien, sans confirmation, et termine le suivi comme avant (`OrderController.finish`). Inactif pendant l'envoi seulement. |
+| Course quittée sans note | Jamais reproposée (choix 4 A) : `PAYEE` n'est pas reprise au lancement, et l'état de la note n'est pas gardé. |
+| Données personnelles | La note et le commentaire ne sont ni dans un journal, ni dans une exception, ni dans un rapport d'erreur, ni dans `toString`. |
+
+Captures des golden tests : `docs/design/captures/2026-12-17-passager-noter-course-app/` (360 × 800 dp), à générer avec `--dart-define=FIDJU_CAPTURE=true --update-goldens` (voir `test/features/rating/rate_captures_test.dart`).
