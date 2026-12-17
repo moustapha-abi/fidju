@@ -492,13 +492,11 @@ void main() {
       expect(h.backend.rides, hasLength(2), reason: 'un seul nouvel essai');
       expect(h.backend.rides[1].idempotencyKey, testKeys[0]);
 
+      // La session est encore ouverte (la fausse session ne se ferme pas) : le bouton
+      // renvoie la commande, il ne rouvre pas l'écran de connexion.
       await tapOrder(tester);
       await pumpFrames(tester);
-      expect(fakeLoginShown(), findsOneWidget);
-      expect(h.backend.rides, hasLength(2));
-
-      await tester.tap(fakeLoginShown());
-      await pumpFrames(tester);
+      expect(fakeLoginShown(), findsNothing);
 
       expect(h.backend.rides, hasLength(3));
       expect(h.backend.rides[2].idempotencyKey, testKeys[1], reason: 'le 401 clôt la tentative');

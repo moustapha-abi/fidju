@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../app_router.dart';
 import '../../core/router_locations.dart';
 import '../cancel/cancel_route.dart';
+import '../ride/order/order_controller.dart';
 import '../ride/tracking/tracking_route.dart';
 import 'return_location.dart';
 
@@ -24,7 +25,10 @@ import 'return_location.dart';
 ///   compte (ADR 0061, décision 3). L'écran d'annulation, qui n'existe qu'au-dessus du
 ///   suivi, a le suivi pour route de retour.
 /// - Une seule fois par fin de session, et jamais si l'écran du numéro est déjà affiché
-///   (le flux de « Commander » l'ouvre lui-même) : la commande en attente n'est pas perdue.
+///   (le flux de « Commander » l'ouvre lui-même). Une commande en cours d'envoi quand la
+///   session prend fin attend cette connexion (`OrderController`, phase `awaitingLogin`) et
+///   repart seule, une fois ; si le passager revient en arrière sans se connecter, elle est
+///   abandonnée.
 ///   Une nouvelle session ouverte, puis terminée, ouvre de nouveau l'écran.
 /// - Au démarrage, le routeur n'est monté qu'une fois la session lue : l'écran n'est
 ///   ouvert qu'une fois que le routeur a sa configuration, sinon la pile n'aurait pas
@@ -74,7 +78,14 @@ void _openLogin(Ref ref) {
     return;
   }
   if (paths.contains(loginLocation)) return;
-  unawaited(router.push<void>(loginLocationFor(_returnPathFor(paths.last))));
+  final Future<void> closed = router.push<void>(loginLocationFor(_returnPathFor(paths.last)));
+  // Fermé par un retour en arrière sans connexion : une commande en attente de cette
+  // connexion est abandonnée (elle ne repartirait pas à une connexion sans rapport).
+  unawaited(
+    closed.then((_) {
+      if (ref.mounted) ref.read(orderProvider.notifier).abandonLogin();
+    }),
+  );
 }
 
 /// Route à rejoindre après la connexion : l'écran courant, sauf l'annulation, qui ne

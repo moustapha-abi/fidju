@@ -120,6 +120,14 @@ class OrderController extends Notifier<OrderState> {
   /// Lecture de la course ouverte en cours, avec l'époque de la session qui l'a lancée.
   _Recovery? _recovery;
 
+  /// Compte qui a lancé la tentative en cours (`null` : commande demandée sans session).
+  /// La commande en attente n'est jamais envoyée sous un autre compte.
+  String? _orderUser;
+
+  /// La commande attend la connexion parce que la session a pris fin pendant l'envoi (et non
+  /// parce que le passager n'avait pas de session) : abandonnée, elle redit pourquoi.
+  bool _endedMidOrder = false;
+
   @override
   OrderState build() {
     ref.listen(sessionControllerProvider, (
@@ -127,8 +135,21 @@ class OrderController extends Notifier<OrderState> {
       AsyncValue<SessionState> next,
     ) {
       final SessionState? session = next.value;
-      if (state.phase == OrderPhase.awaitingLogin && session is SessionSignedIn) {
-        unawaited(resume());
+      // Une session ouverte après la commande en attente (connexion), jamais un simple
+      // renouvellement de la session déjà ouverte.
+      if (state.phase == OrderPhase.awaitingLogin &&
+          session is SessionSignedIn &&
+          previous?.value is! SessionSignedIn) {
+        final String? owner = _orderUser;
+        if (owner != null && owner != session.userId) {
+          // Autre compte : la commande de l'ancien n'est pas envoyée sous celui-ci.
+          _attempt = null;
+          _orderUser = null;
+          _endedMidOrder = false;
+          state = const OrderState();
+        } else {
+          unawaited(resume());
+        }
       }
       // Session fermée : la course suivie est celle d'un compte qui n'est plus
       // connecté, elle n'est plus gardée (donnée personnelle).
@@ -156,12 +177,44 @@ class OrderController extends Notifier<OrderState> {
     final _Attempt attempt = known != null && known.trip == trip
         ? known
         : _Attempt(key: ref.read(orderKeyGeneratorProvider)(), trip: trip);
+    if (!signedIn && !identical(attempt, known)) _orderUser = null;
     _attempt = attempt;
     if (!signedIn) {
       state = const OrderState(phase: OrderPhase.awaitingLogin);
       return;
     }
+    _orderUser = _currentUserId();
+    _endedMidOrder = false;
     await _send(attempt);
+  }
+
+  String? _currentUserId() {
+    final SessionState? session = ref.read(sessionControllerProvider).value;
+    return session is SessionSignedIn ? session.userId : null;
+  }
+
+  /// Le passager a fermé l'écran de connexion sans se connecter : la commande en attente
+  /// est abandonnée (une connexion ultérieure, sans rapport, ne la lance pas) mais sa
+  /// tentative est gardée, donc « Commander » repart avec la même clé. Sans effet si une
+  /// session est ouverte. Quand la commande attendait à cause d'une fin de session, le
+  /// message de fin de session et « Se connecter » reviennent.
+  void abandonLogin() {
+    if (!ref.mounted || state.phase != OrderPhase.awaitingLogin) return;
+    if (_currentUserId() != null) return;
+    state = _endedMidOrder
+        ? const OrderState(phase: OrderPhase.failed, failure: OrderFailureKind.sessionExpired)
+        : const OrderState();
+  }
+
+  /// La session a pris fin pendant l'envoi : la commande attend la reconnexion, avec sa
+  /// tentative (même clé : le cœur rend la course déjà créée s'il y en a une, et n'a rien
+  /// créé après un `401` définitif). Faux si une session est ouverte (autre compte) : la
+  /// tentative n'est alors pas reprise.
+  bool _awaitReconnection() {
+    if (_currentUserId() != null) return false;
+    _endedMidOrder = true;
+    state = const OrderState(phase: OrderPhase.awaitingLogin);
+    return true;
   }
 
   /// Reprend la commande en attente de connexion, session ouverte.
@@ -234,6 +287,8 @@ class OrderController extends Notifier<OrderState> {
   /// Quitte le suivi : la prochaine commande repart de zéro.
   void finish() {
     _attempt = null;
+    _orderUser = null;
+    _endedMidOrder = false;
     state = const OrderState();
   }
 
@@ -265,11 +320,15 @@ class OrderController extends Notifier<OrderState> {
           );
       if (!ref.mounted) return;
       _attempt = null;
+      _orderUser = null;
       // Le mode est remis à zéro : la course suivante ne repart pas avec lui.
       ref.read(paymentChoiceProvider.notifier).reset();
       state = OrderState(phase: OrderPhase.placed, ride: ride);
     } on OrderFailure catch (failure) {
       if (!ref.mounted) return;
+      // Session terminée pendant l'envoi (`401` définitif, session déjà fermée) : la commande
+      // attend la reconnexion et repart seule, avec la même tentative.
+      if (failure.kind == OrderFailureKind.sessionExpired && _awaitReconnection()) return;
       // Réponse définitive : la tentative est close, la suivante aura une nouvelle clé.
       if (!failure.keepsKey) _attempt = null;
       if (failure.kind == OrderFailureKind.rideAlreadyOpen) {
@@ -287,8 +346,10 @@ class OrderController extends Notifier<OrderState> {
       }
       state = OrderState(phase: OrderPhase.failed, failure: failure.kind);
     } on SessionChanged {
-      // La session a changé pendant l'envoi : on ne rejoue pas sous un autre compte.
+      // La session a changé pendant l'envoi : on ne rejoue pas sous un autre compte. Fermée
+      // sans autre compte connecté, la commande attend la reconnexion du même compte.
       if (!ref.mounted) return;
+      if (_awaitReconnection()) return;
       _attempt = null;
       state = const OrderState(phase: OrderPhase.failed, failure: OrderFailureKind.sessionExpired);
     } on Object {

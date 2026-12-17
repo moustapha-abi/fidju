@@ -13,6 +13,7 @@ import 'package:passager/features/auth/login_controller.dart';
 import 'package:passager/features/auth/login_screen.dart';
 import 'package:passager/features/auth/return_location.dart';
 import 'package:passager/features/ride/order/order_controller.dart';
+import 'package:passager/features/ride/order/order_models.dart' show OrderFailureKind;
 import 'package:passager/features/ride/order/ride_api.dart';
 import 'package:passager/features/ride/price/price_api.dart';
 import 'package:passager/features/ride/price/price_providers.dart';
@@ -23,7 +24,7 @@ import '../features/ride/destination/support.dart'
     show clientReturning, overridesFor, sampleLandmarks, usePhoneSurface;
 import '../features/ride/order/support.dart'
     show OrderBackend, listedRide, pumpFrames, ridePage, testEstimateKeys, testKeys;
-import '../features/ride/price/support.dart' show GotCall, chooseTrip, tapVisible;
+import '../features/ride/price/support.dart' show GotCall, chooseTrip, problem, tapVisible;
 import '../support/auth_fakes.dart' show FakeAuthApi;
 import '../support/session_rig.dart';
 
@@ -94,6 +95,25 @@ Future<void> endSessionWhileUsing(WidgetTester tester, App app) async {
   app.rig.advance(const Duration(minutes: 10));
   await backToForeground(tester.binding);
   await pumpFrames(tester);
+}
+
+/// Le passager choisit son trajet et son mode de paiement, ouvre « Prix et paiement » et
+/// touche « Commander ».
+Future<void> openPriceAndOrder(WidgetTester tester, App app) async {
+  chooseTrip(app.container);
+  app.container.read(paymentChoiceProvider.notifier).choose(PassengerPaymentMethod.wave);
+  unawaited(app.router.push<void>('/prix'));
+  await tester.pumpAndSettle();
+  await tapVisible(tester, find.byKey(const ValueKey<String>('order-button')));
+  await pumpFrames(tester);
+}
+
+/// Le cœur répond `401` à l'estimation, et Keycloak refuse le renouvellement qui suit : la
+/// session prend fin pendant « Commander ».
+void endSessionDuringOrder(App app) {
+  app.backend.estimateFailure = problem(401);
+  app.backend.estimateFailureOnce = true;
+  app.rig.refresher.script.add(const TokenRefreshRejected());
 }
 
 /// Le passager tape son numéro puis le code reçu, sur l'écran de connexion ouvert.
@@ -294,6 +314,69 @@ void main() {
     });
   });
 
+  group('session finie pendant « Commander »', () {
+    testWidgets('l\'écran du numéro s\'ouvre seul, après la connexion la commande repart seule : une seule course', (
+      WidgetTester tester,
+    ) async {
+      final App app = await launch(tester);
+      endSessionDuringOrder(app);
+
+      await openPriceAndOrder(tester, app);
+
+      expect(app.rig.session, const SessionExpired(SessionEndReason.refreshRejected));
+      expect(app.paths, <String>['/', '/prix', loginLocation]);
+      expect(returnTo(tester), '/prix');
+      expect(app.container.read(orderProvider).phase, OrderPhase.awaitingLogin);
+      expect(app.backend.rides, isEmpty);
+
+      await signInThroughScreen(tester);
+
+      expect(app.rig.session, isA<SessionSignedIn>());
+      expect(app.backend.rides, hasLength(1), reason: 'une seule course, sans second appui');
+      expect(app.backend.rides.single.idempotencyKey, testKeys[0]);
+      expect(app.container.read(orderProvider).phase, OrderPhase.placed);
+      expect(find.byKey(const ValueKey<String>('tracking-content')), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('retour sans se connecter : « Commander » reste possible, une connexion sans rapport ne lance rien', (
+      WidgetTester tester,
+    ) async {
+      final App app = await launch(tester);
+      endSessionDuringOrder(app);
+      await openPriceAndOrder(tester, app);
+      expect(app.paths, <String>['/', '/prix', loginLocation]);
+
+      app.router.pop();
+      await pumpFrames(tester);
+
+      final OrderState abandoned = app.container.read(orderProvider);
+      expect(abandoned.phase, OrderPhase.failed);
+      expect(abandoned.failure, OrderFailureKind.sessionExpired);
+      expect(find.text(fr.priceOrderLogin), findsOneWidget);
+      expect(app.backend.rides, isEmpty);
+
+      // Une connexion ultérieure sans rapport (hors de l'écran de commande) ne lance rien.
+      await app.rig.controller.signIn(app.rig.refresher.grant(7));
+      await pumpFrames(tester);
+      expect(app.backend.rides, isEmpty);
+      await app.rig.controller.signOut();
+      await pumpFrames(tester);
+
+      // « Se connecter » rouvre la connexion ; la commande repart au retour.
+      await tapVisible(tester, find.byKey(const ValueKey<String>('order-button')));
+      await pumpFrames(tester);
+      expect(app.paths, <String>['/', '/prix', loginLocation]);
+      expect(app.container.read(orderProvider).phase, OrderPhase.awaitingLogin);
+
+      await signInThroughScreen(tester);
+
+      expect(app.backend.rides, hasLength(1));
+      expect(app.container.read(orderProvider).phase, OrderPhase.placed);
+      await unmount(tester);
+    });
+  });
+
   group('pas d\'ouverture de l\'écran du numéro', () {
     testWidgets('première installation : l\'accueil, rien d\'ouvert', (WidgetTester tester) async {
       final App app = await launch(tester, signedIn: false);
@@ -311,13 +394,14 @@ void main() {
 
       await app.rig.controller.signOut();
       await pumpFrames(tester);
+      final int callsAfterSignOut = app.rig.refresher.calls;
       await goToBackground(tester.binding);
       app.rig.advance(const Duration(minutes: 10));
       await backToForeground(tester.binding);
       await pumpFrames(tester);
 
       expect(app.rig.session, isA<SessionSignedOut>());
-      expect(app.rig.refresher.calls, 0);
+      expect(app.rig.refresher.calls, callsAfterSignOut, reason: 'plus de renouvellement sans session');
       expect(app.paths, <String>['/']);
       expect(find.byType(LoginScreen), findsNothing);
     });

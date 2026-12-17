@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,17 +31,26 @@ String safeReturnLocation(String? raw) {
 /// Vrai si une session est ouverte. Sinon ouvre l'écran de connexion, qui
 /// ramène à [returnTo] une fois connecté, et renvoie faux. Aucune route n'est
 /// protégée d'avance : c'est un outil, pas une redirection.
-bool requireSession(BuildContext context, WidgetRef ref, {required String returnTo}) {
+bool requireSession(
+  BuildContext context,
+  WidgetRef ref, {
+  required String returnTo,
+  VoidCallback? onLoginClosed,
+}) {
   if (ref.read(sessionControllerProvider).value is SessionSignedIn) return true;
-  pushLogin(context, returnTo: returnTo);
+  pushLogin(context, returnTo: returnTo, onClosed: onLoginClosed);
   return false;
 }
 
 /// Ouvre l'écran de connexion, qui ramène à [returnTo] une fois connecté. Sert
 /// aussi quand la session paraît ouverte mais que le cœur a refusé le jeton
 /// (`401`) : le passager se reconnecte alors sans passer par [requireSession].
-void pushLogin(BuildContext context, {required String returnTo}) {
-  context.push(loginLocationFor(returnTo));
+///
+/// [onClosed] est appelé quand l'écran est fermé par un retour en arrière (pas quand la
+/// connexion réussit et ramène à [returnTo]) : l'appelant vérifie alors la session.
+void pushLogin(BuildContext context, {required String returnTo, VoidCallback? onClosed}) {
+  final Future<void> closed = context.push<void>(loginLocationFor(returnTo));
+  if (onClosed != null) unawaited(closed.then((_) => onClosed()));
 }
 
 /// Adresse de l'écran de connexion qui ramène à [returnTo] (validée par

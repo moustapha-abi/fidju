@@ -80,7 +80,12 @@ class OrderBar extends ConsumerWidget {
     final bool busy = order.phase == OrderPhase.sending;
 
     void submit() {
-      final bool signedIn = requireSession(context, ref, returnTo: priceRoutePath);
+      final bool signedIn = requireSession(
+        context,
+        ref,
+        returnTo: priceRoutePath,
+        onLoginClosed: controller.abandonLogin,
+      );
       unawaited(controller.order(signedIn: signedIn));
     }
 
@@ -116,10 +121,8 @@ class OrderBar extends ConsumerWidget {
           key: buttonKey,
           label: l10n.priceOrderLogin,
           icon: Icons.login,
-          onPressed: () {
-            unawaited(controller.order(signedIn: false));
-            pushLogin(context, returnTo: priceRoutePath);
-          },
+          // Session ouverte : la commande repart sans rouvrir la connexion.
+          onPressed: submit,
         ),
         OrderFailureKind.offline ||
         OrderFailureKind.failed ||

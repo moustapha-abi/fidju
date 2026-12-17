@@ -14,12 +14,18 @@ final DateTime rigStart = DateTime.utc(2026, 12, 17, 9);
 
 /// Renouvellement scripté : chaque appel prend la réponse suivante du [script] (des jetons,
 /// un `Completer` qui retient la réponse, ou l'erreur à lever) ; sans script, il réussit.
-/// Les valeurs sont fictives.
+/// Les valeurs sont fictives. Comme Keycloak, il refuse (`TokenRefreshRejected`) un jeton de
+/// renouvellement déjà échangé avec succès : chaque jeton ne sert qu'une fois.
 class ScriptedRefresher implements TokenRefresher {
   final List<Object> script = <Object>[];
 
   /// Nombre d'appels reçus.
   int calls = 0;
+
+  /// Jetons de renouvellement présentés, dans l'ordre.
+  final List<String> presented = <String>[];
+
+  final Set<String> _spent = <String>{};
 
   /// Jetons fictifs du renouvellement numéro [n] (30 jours devant, jeton d'accès de 5 minutes).
   SessionGrant grant(int n) => SessionGrant(
@@ -32,25 +38,41 @@ class ScriptedRefresher implements TokenRefresher {
   @override
   Future<SessionGrant> refresh(String refreshToken) async {
     calls++;
+    presented.add(refreshToken);
+    if (_spent.contains(refreshToken)) throw const TokenRefreshRejected();
     final Object next = script.isEmpty ? grant(calls) : script.removeAt(0);
-    if (next is SessionGrant) return next;
-    if (next is Completer<SessionGrant>) return next.future;
-    throw next;
+    final SessionGrant grantReceived;
+    if (next is SessionGrant) {
+      grantReceived = next;
+    } else if (next is Completer<SessionGrant>) {
+      grantReceived = await next.future;
+    } else {
+      throw next;
+    }
+    _spent.add(refreshToken);
+    return grantReceived;
   }
 }
 
-/// Faux état du réseau : le test émet les retours du réseau, et voit si quelqu'un écoute.
+/// Faux état du réseau, comme `connectivity_plus` : l'état courant est émis à l'abonnement,
+/// puis chaque changement que le test émet par [changes].
 class FakeNetwork implements NetworkStatus {
   final StreamController<bool> changes = StreamController<bool>.broadcast();
+
+  /// État courant, émis à chaque nouvel abonnement.
+  bool online = true;
 
   /// Quelqu'un attend le retour du réseau.
   bool get listened => changes.hasListener;
 
   @override
-  Future<bool> get isOnline async => true;
+  Future<bool> get isOnline async => online;
 
   @override
-  Stream<bool> get onlineChanges => changes.stream;
+  Stream<bool> get onlineChanges async* {
+    yield online;
+    yield* changes.stream;
+  }
 }
 
 /// Session réelle (`SessionController`) sur un faux stockage, un faux renouvellement, un

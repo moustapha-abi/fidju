@@ -215,6 +215,97 @@ void main() {
       expect(r.state.phase, OrderPhase.placed);
     });
 
+    test('un simple renouvellement de la session ne lance pas la commande en attente', () async {
+      final Rig r = await start();
+      await r.controller.order(signedIn: false);
+      expect(r.state.phase, OrderPhase.awaitingLogin);
+
+      // La session déjà ouverte est republiée avec des jetons neufs : ce n'est pas une connexion.
+      r.fakeSession.openSession();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(r.backend.rides, isEmpty);
+      expect(r.state.phase, OrderPhase.awaitingLogin);
+    });
+
+    test('session finie pendant l\'envoi : la commande attend la connexion, repart une fois, même clé', () async {
+      final Rig r = await start();
+      r.fakeSession.endsSession = true;
+      r.backend.rideScript
+        ..add(problem(401))
+        ..add(problem(401));
+
+      await r.controller.order(signedIn: true);
+
+      expect(r.fakeSession.ended, <SessionEndReason>[SessionEndReason.unauthorized]);
+      expect(r.state.phase, OrderPhase.awaitingLogin);
+      expect(r.backend.rides, hasLength(2), reason: 'envoi, puis renvoi après le renouvellement');
+
+      r.fakeSession.openSession();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(r.backend.rides, hasLength(3));
+      expect(r.backend.rides[2].idempotencyKey, testKeys[0], reason: 'la même tentative, la même clé');
+      expect(r.generatedKeys, hasLength(1));
+      expect(r.state.phase, OrderPhase.placed);
+    });
+
+    test('session finie pendant l\'envoi, autre compte à la reconnexion : rien n\'est envoyé sous lui', () async {
+      final Rig r = await start();
+      r.fakeSession.endsSession = true;
+      r.backend.rideScript
+        ..add(problem(401))
+        ..add(problem(401));
+      await r.controller.order(signedIn: true);
+      expect(r.state.phase, OrderPhase.awaitingLogin);
+
+      r.fakeSession.openSession(userId: 'u-2');
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(r.backend.rides, hasLength(2));
+      expect(r.state.phase, OrderPhase.idle);
+    });
+
+    test('connexion fermée sans se connecter : la commande est abandonnée, « Commander » repart', () async {
+      final Rig r = await start();
+      r.fakeSession.endsSession = true;
+      r.backend.rideScript
+        ..add(problem(401))
+        ..add(problem(401));
+      await r.controller.order(signedIn: true);
+
+      r.controller.abandonLogin();
+
+      expect(r.state.phase, OrderPhase.failed);
+      expect(r.state.failure, OrderFailureKind.sessionExpired);
+
+      // Une connexion sans rapport ensuite ne lance rien.
+      r.fakeSession.openSession();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(r.backend.rides, hasLength(2));
+      expect(r.state.phase, OrderPhase.failed);
+    });
+
+    test('sans session au départ, connexion fermée : retour à l\'état libre, même clé au nouvel appui', () async {
+      final Rig r = await start(session: signedOutSession());
+      await r.controller.order(signedIn: false);
+
+      r.controller.abandonLogin();
+      expect(r.state.phase, OrderPhase.idle);
+
+      r.fakeSession.openSession();
+      await Future<void>.delayed(Duration.zero);
+      expect(r.backend.rides, isEmpty);
+
+      await r.controller.order(signedIn: true);
+      expect(r.generatedKeys, hasLength(1));
+      expect(r.backend.rides.single.idempotencyKey, testKeys[0]);
+    });
+
     test('une session ouverte sans commande en attente n\'envoie rien', () async {
       final Rig r = await start(session: signedOutSession());
 
@@ -424,12 +515,18 @@ void main() {
       final Future<bool> before = r.controller.recoverOpenRide();
       r.fakeSession.epoch++;
       final Future<bool> after = r.controller.recoverOpenRide();
-      stale.complete(ridePage(<Map<String, Object?>>[]));
+      // La lecture de l'ancienne session rend la course d'un autre compte.
+      stale.complete(
+        ridePage(<Map<String, Object?>>[
+          <String, Object?>{...listedRide(), 'id': 'dddddddd-1111-4222-8333-444455556666'},
+        ]),
+      );
 
       expect(await before, isFalse);
       expect(await after, isTrue);
       expect(r.backend.listCalls, hasLength(2));
       expect(r.state.phase, OrderPhase.placed);
+      expect(r.state.ride!.id, rideId, reason: 'seule la course du nouveau compte est gardée');
     });
 
     test('une lecture terminée n\'empêche pas la suivante', () async {

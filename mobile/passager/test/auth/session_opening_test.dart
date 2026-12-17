@@ -8,8 +8,10 @@ import '../support/auth_fakes.dart' show fakeJwt, testUserId;
 import '../support/session_rig.dart';
 
 /// Renouvellement de la session à l'ouverture de l'app et au retour au premier plan
-/// (L1-ACC-01, ADR 0086). Vrai `SessionController`, faux renouvellement, faux stockage, faux
-/// réseau et horloge injectée ; le routeur n'y est pour rien (voir `session_end_login_test.dart`).
+/// (L1-ACC-01, ADR 0086 ; contrat, « Durée de session » : à chaque ouverture, même si le jeton
+/// d'accès est encore valable). Vrai `SessionController`, faux renouvellement (jetons à usage
+/// unique), faux stockage, faux réseau et horloge injectée ; le routeur n'y est pour rien (voir
+/// `session_end_login_test.dart`).
 void main() {
   final TestWidgetsFlutterBinding binding = TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -34,8 +36,44 @@ void main() {
     return rig;
   }
 
-  group('jeton d\'accès expiré', () {
-    test('à l\'ouverture : un seul renouvellement, même si un appel au cœur part en même temps', () async {
+  group('à chaque ouverture, même avec un jeton d\'accès valable', () {
+    test('au démarrage : un renouvellement, le jeton de renouvellement est remplacé', () async {
+      final SessionRig rig = await open(accessLeft: const Duration(minutes: 4));
+
+      expect(rig.refresher.calls, 1);
+      expect(rig.refresher.presented, <String>['renouvellement-0']);
+      expect(rig.store.tokens!.refreshToken, 'renouvellement-1');
+      expect(rig.session, isA<SessionSignedIn>());
+    });
+
+    test('à chaque retour au premier plan : un renouvellement, jamais deux fois le même jeton', () async {
+      final SessionRig rig = await open(accessLeft: const Duration(minutes: 4));
+
+      for (int i = 0; i < 3; i++) {
+        await goToBackground(binding);
+        rig.advance(const Duration(seconds: 30));
+        await backToForeground(binding);
+        await pumpEventQueue();
+      }
+
+      expect(rig.refresher.calls, 4);
+      expect(rig.refresher.presented, <String>[
+        'renouvellement-0',
+        'renouvellement-1',
+        'renouvellement-2',
+        'renouvellement-3',
+      ]);
+      expect(rig.session, isA<SessionSignedIn>());
+    });
+
+    test('la session republiée par le renouvellement n\'en lance pas un autre', () async {
+      final SessionRig rig = await open();
+      await pumpEventQueue();
+
+      expect(rig.refresher.calls, 1);
+    });
+
+    test('un seul renouvellement même si un appel au cœur part en même temps (jeton expiré)', () async {
       final Completer<SessionGrant> gate = Completer<SessionGrant>();
       final SessionRig rig = await open(
         accessLeft: const Duration(seconds: -10),
@@ -43,7 +81,6 @@ void main() {
       );
       expect(rig.refresher.calls, 1);
 
-      // Un appel au cœur arrive pendant le renouvellement de l'ouverture.
       final Future<String?> request = rig.controller.accessToken();
       await pumpEventQueue();
       gate.complete(rig.refresher.grant(1));
@@ -51,7 +88,6 @@ void main() {
       expect(await request, isNotNull);
       await pumpEventQueue();
       expect(rig.refresher.calls, 1);
-      expect(rig.session, isA<SessionSignedIn>());
       expect(rig.store.tokens!.refreshToken, 'renouvellement-1');
     });
 
@@ -61,7 +97,7 @@ void main() {
         '${requestFirst ? 'l\'appel au cœur est parti avant' : 'le retour est avant l\'appel'}',
         () async {
           final SessionRig rig = await open();
-          expect(rig.refresher.calls, 0);
+          expect(rig.refresher.calls, 1);
 
           await goToBackground(binding);
           rig.advance(const Duration(minutes: 10));
@@ -74,23 +110,21 @@ void main() {
           await pumpEventQueue();
           if (!requestFirst) request = rig.controller.accessToken();
           await pumpEventQueue();
-          expect(rig.refresher.calls, 1);
+          expect(rig.refresher.calls, 2);
 
-          gate.complete(rig.refresher.grant(1));
+          gate.complete(rig.refresher.grant(2));
           expect(await request, isNotNull);
           await pumpEventQueue();
-          expect(rig.refresher.calls, 1);
-          expect(rig.store.tokens!.refreshToken, 'renouvellement-1');
+          expect(rig.refresher.calls, 2);
+          expect(rig.store.tokens!.refreshToken, 'renouvellement-2');
         },
       );
     }
 
     test('le retour au premier plan pendant un renouvellement n\'en lance pas un second', () async {
       final Completer<SessionGrant> gate = Completer<SessionGrant>();
-      final SessionRig rig = await open(
-        accessLeft: const Duration(seconds: -10),
-        script: <Object>[gate],
-      );
+      final SessionRig rig = await open(script: <Object>[gate]);
+      expect(rig.refresher.calls, 1);
 
       await goToBackground(binding);
       await backToForeground(binding);
@@ -102,37 +136,32 @@ void main() {
     });
   });
 
-  group('jeton d\'accès encore valable', () {
-    test('aucun renouvellement inutile, ni à l\'ouverture ni aux retours au premier plan', () async {
-      final SessionRig rig = await open(accessLeft: const Duration(minutes: 4));
-
-      for (int i = 0; i < 3; i++) {
-        await goToBackground(binding);
-        rig.advance(const Duration(seconds: 30));
-        await backToForeground(binding);
-        await pumpEventQueue();
-      }
-
+  group('juste après une connexion', () {
+    test('aucun renouvellement : les jetons sont neufs', () async {
+      final SessionRig rig = await open(signedIn: false);
       expect(rig.refresher.calls, 0);
-      expect(rig.network.listened, isFalse);
-      expect(rig.session, isA<SessionSignedIn>());
-    });
 
-    test('la marge de 60 secondes : 61 s restantes, rien ; 59 s restantes, renouvelé', () async {
-      final SessionRig fresh = await open(accessLeft: const Duration(seconds: 61));
-      expect(fresh.refresher.calls, 0);
-
-      final SessionRig expiring = await open(accessLeft: const Duration(seconds: 59));
-      expect(expiring.refresher.calls, 1);
-    });
-
-    test('le renouvellement d\'une session ouverte ne relance pas un autre renouvellement', () async {
-      final SessionRig rig = await open(accessLeft: const Duration(seconds: -10));
-      expect(rig.refresher.calls, 1);
-
+      await rig.controller.signIn(rig.refresher.grant(9));
       await pumpEventQueue();
+      expect(rig.session, isA<SessionSignedIn>());
+      expect(rig.refresher.calls, 0);
 
-      // La session republiée par le renouvellement n'est pas une nouvelle ouverture.
+      // Même avec un jeton d'accès qui expire sous 60 s : seul le retour au premier plan renouvelle.
+      await rig.controller.signOut();
+      await rig.controller.signIn(
+        SessionGrant(
+          accessToken: fakeJwt(testUserId),
+          refreshToken: 'renouvellement-9',
+          expiresIn: 30,
+          refreshExpiresIn: 2592000,
+        ),
+      );
+      await pumpEventQueue();
+      expect(rig.refresher.calls, 0);
+
+      await goToBackground(binding);
+      await backToForeground(binding);
+      await pumpEventQueue();
       expect(rig.refresher.calls, 1);
     });
   });
@@ -147,10 +176,7 @@ void main() {
 
     for (final Object failure in failures) {
       test('${failure.runtimeType} : session gardée, rien d\'affiché, renouvelée au retour du réseau', () async {
-        final SessionRig rig = await open(
-          accessLeft: const Duration(seconds: -10),
-          script: <Object>[failure],
-        );
+        final SessionRig rig = await open(script: <Object>[failure]);
 
         expect(rig.refresher.calls, 1);
         expect(rig.session, isA<SessionSignedIn>());
@@ -175,9 +201,27 @@ void main() {
       });
     }
 
+    test('réseau actif et Keycloak en panne : un seul appel jusqu\'à l\'ouverture suivante', () async {
+      final SessionRig rig = await open(
+        script: List<Object>.filled(10, const TokenRefreshUnavailable()),
+      );
+
+      // L'état courant, émis à l'abonnement, ne relance pas : pas de boucle sans pause.
+      await pumpEventQueue();
+      await pumpEventQueue();
+      expect(rig.refresher.calls, 1);
+      expect(rig.network.listened, isTrue);
+
+      // Un retour au premier plan relance une fois.
+      await goToBackground(binding);
+      await backToForeground(binding);
+      await pumpEventQueue();
+      expect(rig.refresher.calls, 2);
+      expect(rig.session, isA<SessionSignedIn>());
+    });
+
     test('une panne qui dure : chaque retour du réseau relance une fois', () async {
       final SessionRig rig = await open(
-        accessLeft: const Duration(seconds: -10),
         script: <Object>[
           const NetworkUnavailable(NetworkFailure.unreachable),
           const TokenRefreshUnavailable(),
@@ -185,21 +229,42 @@ void main() {
       );
       expect(rig.refresher.calls, 1);
 
+      rig.network.changes.add(false);
       rig.network.changes.add(true);
       await pumpEventQueue();
       expect(rig.refresher.calls, 2);
       expect(rig.session, isA<SessionSignedIn>());
       expect(rig.network.listened, isTrue);
 
+      // Un `true` sans coupure vue sur le nouvel abonnement ne relance rien.
+      rig.network.changes.add(true);
+      await pumpEventQueue();
+      expect(rig.refresher.calls, 2);
+
+      rig.network.changes.add(false);
       rig.network.changes.add(true);
       await pumpEventQueue();
       expect(rig.refresher.calls, 3);
       expect(rig.network.listened, isFalse);
     });
 
+    test('téléphone sans réseau à l\'abonnement : le retour du réseau relance', () async {
+      final SessionRig rig = SessionRig()..network.online = false;
+      addTearDown(rig.dispose);
+      rig.refresher.script.add(const NetworkUnavailable(NetworkFailure.unreachable));
+      rig.container.read(sessionOpeningProvider);
+      await rig.loaded();
+      await pumpEventQueue();
+      expect(rig.refresher.calls, 1);
+
+      rig.network.changes.add(true);
+      await pumpEventQueue();
+
+      expect(rig.refresher.calls, 2);
+    });
+
     test('l\'ouverture suivante réessaie sans attendre le réseau', () async {
       final SessionRig rig = await open(
-        accessLeft: const Duration(seconds: -10),
         script: <Object>[const NetworkUnavailable(NetworkFailure.unreachable)],
       );
       expect(rig.refresher.calls, 1);
@@ -228,15 +293,13 @@ void main() {
 
   group('fin de session', () {
     test('refus de Keycloak : la session est terminée, rien n\'est réessayé', () async {
-      final SessionRig rig = await open(
-        accessLeft: const Duration(seconds: -10),
-        script: <Object>[const TokenRefreshRejected()],
-      );
+      final SessionRig rig = await open(script: <Object>[const TokenRefreshRejected()]);
 
       expect(rig.session, const SessionExpired(SessionEndReason.refreshRejected));
       expect(rig.store.tokens, isNull);
       expect(rig.network.listened, isFalse);
 
+      rig.network.changes.add(false);
       rig.network.changes.add(true);
       await goToBackground(binding);
       await backToForeground(binding);
@@ -256,7 +319,8 @@ void main() {
     });
 
     test('jeton de renouvellement échu pendant l\'usage : fin de session au retour au premier plan', () async {
-      final SessionRig rig = await open(refreshLeft: const Duration(days: 20));
+      final SessionRig rig = await open();
+      expect(rig.refresher.calls, 1);
 
       await goToBackground(binding);
       rig.advance(const Duration(days: 31));
@@ -264,14 +328,15 @@ void main() {
       await pumpEventQueue();
 
       expect(rig.session, const SessionExpired(SessionEndReason.refreshExpired));
-      expect(rig.refresher.calls, 0);
+      expect(rig.refresher.calls, 1);
     });
 
     test('déconnexion volontaire ou première installation : aucun renouvellement', () async {
       final SessionRig first = await open(signedIn: false);
       expect(first.session, isA<SessionSignedOut>());
 
-      final SessionRig rig = await open(accessLeft: const Duration(minutes: 4));
+      final SessionRig rig = await open();
+      expect(rig.refresher.calls, 1);
       await rig.controller.signOut();
       await goToBackground(binding);
       rig.advance(const Duration(minutes: 10));
@@ -279,13 +344,12 @@ void main() {
       await pumpEventQueue();
 
       expect(first.refresher.calls, 0);
-      expect(rig.refresher.calls, 0);
+      expect(rig.refresher.calls, 1);
       expect(rig.session, isA<SessionSignedOut>());
     });
 
     test('la session fermée pendant l\'attente du réseau : l\'attente cesse', () async {
       final SessionRig rig = await open(
-        accessLeft: const Duration(seconds: -10),
         script: <Object>[const NetworkUnavailable(NetworkFailure.unreachable)],
       );
       expect(rig.network.listened, isTrue);
@@ -294,6 +358,7 @@ void main() {
       await pumpEventQueue();
 
       expect(rig.network.listened, isFalse);
+      rig.network.changes.add(false);
       rig.network.changes.add(true);
       await pumpEventQueue();
       expect(rig.refresher.calls, 1);
@@ -308,34 +373,7 @@ void main() {
       await pumpEventQueue();
 
       expect(rig.session, const SessionExpired(SessionEndReason.accountDisabled));
-      expect(rig.refresher.calls, 0);
-    });
-  });
-
-  group('reconnexion', () {
-    test('une session ouverte par la connexion : renouvelée seulement si son jeton expire', () async {
-      final SessionRig rig = await open(signedIn: false);
-      expect(rig.refresher.calls, 0);
-
-      // Jeton d'accès tout neuf : rien à renouveler.
-      await rig.controller.signIn(rig.refresher.grant(9));
-      await pumpEventQueue();
-      expect(rig.session, isA<SessionSignedIn>());
-      expect(rig.refresher.calls, 0);
-
-      // Une seconde session dont le jeton expire dans moins de 60 s : renouvelée dès l'ouverture.
-      await rig.controller.signOut();
-      await rig.controller.signIn(
-        SessionGrant(
-          accessToken: fakeJwt(testUserId),
-          refreshToken: 'renouvellement-9',
-          expiresIn: 30,
-          refreshExpiresIn: 2592000,
-        ),
-      );
-      await pumpEventQueue();
       expect(rig.refresher.calls, 1);
-      expect(rig.session, isA<SessionSignedIn>());
     });
   });
 
@@ -344,11 +382,11 @@ void main() {
       final List<String> printed = <String>[];
       await runZoned(
         () async {
-          await open(accessLeft: const Duration(seconds: -10));
+          await open();
           final SessionRig down = await open(
-            accessLeft: const Duration(seconds: -10),
             script: <Object>[const NetworkUnavailable(NetworkFailure.unreachable)],
           );
+          down.network.changes.add(false);
           down.network.changes.add(true);
           await pumpEventQueue();
         },
