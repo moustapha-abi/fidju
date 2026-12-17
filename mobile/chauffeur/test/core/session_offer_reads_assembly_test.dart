@@ -10,6 +10,7 @@ import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/auth/tablet_token_client.dart';
 import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_state.dart';
+import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -21,6 +22,9 @@ import 'package:path/path.dart' as p;
 import '../data/local/database_key_test.dart' show FakeSecureStore;
 import '../features/auth/auth_fakes.dart';
 import '../features/offer/offer_fakes.dart' show demoNow, demoRideId, offerJson;
+import '../features/ride/api_ride_gateway_test.dart' show rideJson;
+import '../features/ride/ride_fakes.dart' show demoRideId as passengerRideId;
+import '../features/service/api_shift_gateway_test.dart' show shiftJson;
 
 /// Lectures de la proposition de course et fin de session (issue #717) : vraies passerelles,
 /// vrai `SessionController`, vrai `ServiceScopeListener`, faux transport HTTP du cœur et de
@@ -296,6 +300,74 @@ void main() {
       await _settle();
 
       expect(c.read(offerRecoverNoticeProvider), isNull);
+      expect(sessionOf(c), isA<SessionSignedIn>());
+      expect(renewals(), 0);
+    });
+
+    /// Rien de A n'est visible chez B : contrôleur reconstruit au repos, aucune course transmise
+    /// à l'écran de la course, aucun parcours de course ouvert, aucun message de relecture.
+    void expectNothingOfA(ProviderContainer c) {
+      expect(c.exists(rideControllerProvider), isFalse, reason: 'aucune course ouverte chez B');
+      expect(c.read(offerRecoverNoticeProvider), isNull);
+      final OfferController controller = c.read(offerControllerProvider.notifier);
+      final OfferState state = c.read(offerControllerProvider);
+      expect(state.phase, isNot(OfferPhase.accepted));
+      expect(state.rideId, isNull);
+      expect(state.offer, isNull);
+      expect(controller.resumedRideFor(passengerRideId), isNull);
+      expect(c.exists(rideControllerProvider), isFalse);
+    }
+
+    test('course à reprendre rendue avec succès à A (passager, lieux) après la connexion de B : rien chez B', () async {
+      final ProviderContainer c = await signedIn();
+      coreAnswer = (http.Request request) =>
+          fromA(request) ? _json(200, rideJson()) : http.Response('', 204);
+      c.read(offerResumeRideIdProvider.notifier).set(passengerRideId);
+      final OfferController controller = c.read(offerControllerProvider.notifier);
+      final Completer<void> release = Completer<void>();
+      gate = release;
+      gatePath = '/api/v1/rides/$passengerRideId';
+      controller.markResumeReady();
+      unawaited(controller.catchUp());
+      await _settle();
+      expect(gets(gatePath!), 1, reason: 'la relecture de la course de A est partie et attend');
+
+      await c.read(sessionControllerProvider.notifier).signOut();
+      await signInB(c);
+      c.read(offerResumeRideIdProvider.notifier).set('0192b6f0-7777-7000-8000-0000000000bb');
+      release.complete();
+      await _settle();
+
+      expect(c.read(offerResumeRideIdProvider), '0192b6f0-7777-7000-8000-0000000000bb');
+      expectNothingOfA(c);
+      expect(sessionOf(c), isA<SessionSignedIn>());
+    });
+
+    test('course en cours du service rendue avec succès à A (sa seconde lecture) après la connexion de B : rien chez B', () async {
+      final ProviderContainer c = await signedIn();
+      coreAnswer = (http.Request request) {
+        if (!fromA(request)) return http.Response('', 204);
+        if (request.url.path == shiftPath) {
+          return _json(200, <String, Object?>{...shiftJson(), 'currentRideId': passengerRideId});
+        }
+        return _json(200, rideJson());
+      };
+      final OfferController controller = c.read(offerControllerProvider.notifier);
+      await _settle();
+      final Completer<void> release = Completer<void>();
+      gate = release;
+      gatePath = '/api/v1/rides/$passengerRideId';
+      unawaited(controller.catchUp());
+      await _settle();
+      expect(gets(shiftPath), 1, reason: 'le service de A est lu');
+      expect(gets(gatePath!), 1, reason: 'la seconde lecture, celle de la course de A, attend');
+
+      await c.read(sessionControllerProvider.notifier).signOut();
+      await signInB(c);
+      release.complete();
+      await _settle();
+
+      expectNothingOfA(c);
       expect(sessionOf(c), isA<SessionSignedIn>());
       expect(renewals(), 0);
     });
