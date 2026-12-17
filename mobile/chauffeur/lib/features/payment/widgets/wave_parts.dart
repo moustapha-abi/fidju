@@ -20,8 +20,9 @@ class WavePaymentCard extends StatelessWidget {
     this.amountLabel,
     this.amount,
     this.offlineHint,
-    this.stopped = false,
-  });
+    this.stoppedTitle,
+    this.stoppedText,
+  }) : assert((stoppedTitle == null) == (stoppedText == null));
 
   /// Attente en cours (anneau animé) ; sinon, paiement refusé (croix).
   final bool waiting;
@@ -37,9 +38,13 @@ class WavePaymentCard extends StatelessWidget {
   /// Montant dû, unité comprise (`500 FCFA`) ; absent si le cœur n'a pas servi de montant.
   final String? amount;
 
-  /// La relecture du paiement est arrêtée : en attente, l'anneau ne tourne plus et un sablier
-  /// immobile le remplace.
-  final bool stopped;
+  /// La relecture du paiement est arrêtée par un refus du cœur : titre et phrase du message,
+  /// dans la carte, sous la consigne. En attente, l'anneau ne tourne plus et un sablier immobile
+  /// le remplace. Les deux vont ensemble.
+  final String? stoppedTitle;
+  final String? stoppedText;
+
+  bool get _stopped => stoppedTitle != null;
 
   /// Indication « Pas de réseau », avec son pictogramme ; absente quand le réseau répond.
   final String? offlineHint;
@@ -60,7 +65,7 @@ class WavePaymentCard extends StatelessWidget {
             Row(
               children: <Widget>[
                 ExcludeSemantics(
-                  child: waiting && stopped
+                  child: waiting && _stopped
                       ? const Icon(Icons.hourglass_top, size: 34, color: FidjuColors.yellow)
                       : waiting
                       ? const SizedBox.square(
@@ -97,6 +102,39 @@ class WavePaymentCard extends StatelessWidget {
             ],
             const SizedBox(height: FidjuSpacing.md),
             Text(text, style: theme.bodyLarge!.copyWith(color: FidjuColors.white)),
+            if (stoppedTitle != null && stoppedText != null) ...<Widget>[
+              const SizedBox(height: FidjuSpacing.md),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const ExcludeSemantics(
+                    child: Icon(Icons.error_outline, size: 20, color: FidjuColors.yellow),
+                  ),
+                  const SizedBox(width: FidjuSpacing.sm),
+                  Expanded(
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            stoppedTitle!,
+                            style: theme.bodyMedium!.copyWith(
+                              color: FidjuColors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            stoppedText!,
+                            style: theme.bodyMedium!.copyWith(color: FidjuColors.white),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             if (offlineHint != null) ...<Widget>[
               const SizedBox(height: FidjuSpacing.md),
               Row(

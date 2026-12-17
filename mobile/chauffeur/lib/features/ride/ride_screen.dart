@@ -623,7 +623,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
           final bool stopped = state.waveReadStopped;
           return scaffold(
             showOfflineStrip: false,
-            // Carte, message et trois boutons peuvent dépasser l'écran (texte agrandi) : indice.
+            // Carte avec son message et trois boutons peuvent dépasser l'écran (texte agrandi) : indice.
             scrollHint: stopped,
             body: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -648,12 +648,10 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                   offlineHint: state.offline && !stopped
                       ? (waiting ? l10n.waveWaitingOffline : l10n.waveFallbackOffline)
                       : null,
-                  stopped: stopped,
+                  // Le message reprend les textes de la lecture impossible (comme `readFailureNotice`).
+                  stoppedTitle: stopped ? l10n.rideLoadFailedTitle : null,
+                  stoppedText: stopped ? failureText(l10n, RideFailure.unexpected) : null,
                 ),
-                if (stopped) ...<Widget>[
-                  const SizedBox(height: FidjuSpacing.xl),
-                  readFailureNotice,
-                ],
               ],
             ),
             actions: <Widget>[
