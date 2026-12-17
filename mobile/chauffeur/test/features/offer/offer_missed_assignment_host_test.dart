@@ -890,4 +890,144 @@ void main() {
       await pumpEventQueue();
     });
   });
+
+  group('hôte démonté (N1, #681)', () {
+    // Démontage de l'hôte : une course hélée, la fermeture du service ou un autre écran le
+    // remplacent, le conteneur reste.
+    Future<void> unmount(WidgetTester tester) => tester.pumpWidget(const SizedBox());
+
+    bool opened(ProviderContainer container) =>
+        container.read(offerControllerProvider).phase == OfferPhase.accepted;
+
+    testWidgets('Retry-After en cours puis hôte démonté : rien ne s\'ouvre au terme du délai', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      shifts.loadError = const ApiProblem(status: 503, retryAfter: Duration(seconds: 30));
+      network.changes.add(true);
+      await settle(tester);
+      final int reads = shifts.loadCount;
+
+      await unmount(tester);
+      shifts.loadError = null;
+      assign();
+      now = now.add(const Duration(seconds: 31));
+      await tester.pump(const Duration(seconds: 31));
+      await tester.runAsync(() => pumpEventQueue());
+
+      expect(opened(container), isFalse);
+      expect(shifts.loadCount, reads, reason: 'minuteur annulé au démontage');
+
+      // Aucun autre chemin ne relit tant que l'hôte est démonté.
+      await controllerOf(container).catchUp();
+      await tester.runAsync(() => pumpEventQueue());
+      expect(opened(container), isFalse);
+      expect(shifts.loadCount, reads);
+    });
+
+    testWidgets('retour de l\'hôte après le délai : la course attribuée due s\'ouvre', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      shifts.loadError = const ApiProblem(status: 503, retryAfter: Duration(seconds: 30));
+      network.changes.add(true);
+      await settle(tester);
+      await unmount(tester);
+
+      shifts.loadError = null;
+      assign();
+      now = now.add(const Duration(seconds: 31));
+      await controllerOf(container).enter();
+      await tester.runAsync(() => pumpEventQueue());
+
+      expect(opened(container), isTrue);
+      expect(container.read(offerControllerProvider).rideId, _assignedRideId);
+    });
+
+    testWidgets('retour de l\'hôte avant la fin du délai : l\'échéance est gardée, le minuteur réarmé', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      shifts.loadError = const ApiProblem(status: 503, retryAfter: Duration(seconds: 30));
+      network.changes.add(true);
+      await settle(tester);
+      final int reads = shifts.loadCount;
+      await unmount(tester);
+
+      shifts.loadError = null;
+      assign();
+      now = now.add(const Duration(seconds: 10));
+      await controllerOf(container).enter();
+      await tester.runAsync(() => pumpEventQueue());
+      expect(opened(container), isFalse, reason: 'le délai du cœur court encore');
+      expect(shifts.loadCount, reads);
+
+      now = now.add(const Duration(seconds: 21));
+      await tester.pump(const Duration(seconds: 22));
+      await tester.runAsync(() => pumpEventQueue());
+
+      expect(opened(container), isTrue);
+    });
+
+    testWidgets('lecture en vol au démontage : sa réponse est écartée, le retour de l\'hôte la refait', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      assign();
+      shifts.loadGate = Completer<void>();
+      network.changes.add(true);
+      await settle(tester);
+      await unmount(tester);
+
+      shifts.loadGate!.complete();
+      shifts.loadGate = null;
+      await tester.runAsync(() => pumpEventQueue());
+      expect(opened(container), isFalse);
+
+      await controllerOf(container).enter();
+      await tester.runAsync(() => pumpEventQueue());
+      expect(opened(container), isTrue);
+    });
+  });
+
+  group('sortie d\'une course hors réseau (N1, #681)', () {
+    const NetworkUnavailable offline = NetworkUnavailable(NetworkFailure.unreachable);
+
+    Future<ProviderContainer> leaveRide(WidgetTester tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      controllerOf(container).onLiveAssigned(demoRideId, 1);
+      await settle(tester);
+      expect(container.read(offerControllerProvider).rideId, demoRideId);
+      shifts.loadError = offline;
+      await controllerOf(container).acknowledge();
+      await settle(tester);
+      return container;
+    }
+
+    testWidgets('les deux lectures échouent : une seule notice, celle des propositions, puis relecture au retour', (tester) async {
+      offers.loadError = offline;
+      final ProviderContainer container = await leaveRide(tester);
+
+      expect(find.text(fr.offerLoadFailedOffline), findsOneWidget);
+      expect(find.text(fr.offerRecoverFailedOffline), findsNothing);
+      expect(find.text(fr.offerRefresh), findsOneWidget);
+
+      offers.loadError = null;
+      shifts.loadError = null;
+      assign();
+      network.changes.add(true);
+      await settle(tester);
+
+      expectOpen(container);
+      await finish(tester);
+    });
+
+    testWidgets('seule la relecture du service échoue : une seule notice, la sienne, puis relecture au retour', (tester) async {
+      final ProviderContainer container = await leaveRide(tester);
+
+      expect(find.text(fr.offerRecoverFailedOffline), findsOneWidget);
+      expect(find.text(fr.offerLoadFailedOffline), findsNothing);
+      expect(find.text(fr.offerRefresh), findsOneWidget);
+
+      shifts.loadError = null;
+      assign();
+      network.changes.add(true);
+      await settle(tester);
+
+      expectOpen(container);
+      await finish(tester);
+    });
+  });
 }
