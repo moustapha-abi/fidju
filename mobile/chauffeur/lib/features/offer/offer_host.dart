@@ -97,6 +97,9 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   /// l'hôte reste affiché. Ne s'appelle que tant que l'hôte est monté.
   OfferController get _controller => ref.read(offerControllerProvider.notifier);
 
+  /// Contrôleur du montage, gardé pour le démontage (`ref` n'y est plus utilisable).
+  OfferController? _mountedController;
+
   StreamSubscription<bool>? _network;
   Timer? _noticeTimer;
   OfferLive? _live;
@@ -175,6 +178,7 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   @override
   void initState() {
     super.initState();
+    _mountedController = ref.read(offerControllerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     try {
       _network = ref.read(networkStatusProvider).onlineChanges.listen(
@@ -333,7 +337,9 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
     unawaited(_network?.cancel());
     // Hôte démonté (course hélée, fermeture, autre écran) : plus de relecture du service ; le
     // retour de l'hôte ([OfferController.enter]) la refait.
-    if (ref.exists(offerControllerProvider)) _controller.suspendRecover();
+    // (`ref` est interdit dans `dispose` : le contrôleur gardé à la construction sert ; si la
+    // session l'a remplacé entre-temps, il est démonté et l'appel est sans effet.)
+    _mountedController?.suspendRecover();
     _closeRideLive();
     _live?.close();
     _live = null;
