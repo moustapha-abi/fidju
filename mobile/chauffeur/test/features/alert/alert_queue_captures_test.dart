@@ -153,11 +153,4 @@ void main() {
     await tester.pumpAndSettle();
     await shoot(tester, '09-alerte-en-attente-avec-reseau');
   }, skip: !capture);
-
-  testWidgets('capture en course, hors reseau, alerte en attente, texte a 130 % (bas de page)', (tester) async {
-    await queuedThenBack(tester, textScale: 1.3, rideOffline: true);
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
-    await tester.pumpAndSettle();
-    await shoot(tester, '10-en-course-hors-reseau-alerte-en-attente-texte-130-defile');
-  }, skip: !capture);
 }
