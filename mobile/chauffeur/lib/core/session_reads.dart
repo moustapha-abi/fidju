@@ -21,7 +21,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// [TokenRefreshUnavailable] (point de jeton en panne, 5xx, assertion impossible à signer,
 /// ADR 0040, point 7) : la session n'est PAS terminée, et chaque écran la traite comme toute
 /// panne inattendue de lecture (« Lecture impossible » et « Actualiser », état gardé, relecture
-/// automatique non arrêtée), et non comme une coupure du réseau.
+/// automatique non arrêtée), et non comme une coupure du réseau. Exception : à l'ouverture de
+/// « Encaisser en espèces » et de « Paiement par Wave », cette panne est traitée comme l'absence de
+/// réseau (geste offert avec le montant de la dernière lecture de la course, action gardée en file,
+/// issue #699). Elle couvre aussi `invalid_client` et `unauthorized_client` (ADR 0040, point 7). Un
+/// vrai refus garde son comportement.
 class SessionReads {
   const SessionReads(this._runner);
 
