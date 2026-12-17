@@ -96,6 +96,19 @@ Future<void> _shoot(WidgetTester tester, String name) async {
   await expectLater(find.byKey(_frameKey), matchesGoldenFile('$_folder/$name.png'));
 }
 
+/// Fait défiler l'écran jusqu'en bas (à 200 % le bouton principal passe sous le cadre) et
+/// vérifie que le libellé de [primary] est alors entier dans la fenêtre de 800 dp.
+Future<void> _scrollToBottom(WidgetTester tester, String primary) async {
+  final ScrollableState scrollable = tester.state(
+    find.descendant(of: find.byType(SingleChildScrollView), matching: find.byType(Scrollable)).first,
+  );
+  scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+  await tester.pump();
+  final Rect rect = tester.getRect(find.text(primary));
+  expect(rect.top, greaterThanOrEqualTo(0));
+  expect(rect.bottom, lessThanOrEqualTo(800));
+}
+
 void main() {
   // Vraie police même sans capture : les mesures portent sur la vraie mise en page.
   setUpAll(loadCaptureFonts);
@@ -108,6 +121,10 @@ void main() {
       expect(find.text(_l10n.loginSubmit), findsNothing);
       expect(find.text(_l10n.loginResend), findsNothing);
       await _shoot(tester, '01-refus-sans-cause-$percent');
+      if (scale == 2) {
+        await _scrollToBottom(tester, _l10n.loginChangeNumber);
+        await _shoot(tester, '01-refus-sans-cause-$percent-bas');
+      }
     });
 
     testWidgets('capture : compte désactivé, texte à $percent %', (WidgetTester tester) async {
@@ -116,6 +133,10 @@ void main() {
       expect(find.text(_l10n.loginChangeNumber), findsOneWidget);
       expect(find.text(_l10n.loginSubmit), findsNothing);
       await _shoot(tester, '02-compte-desactive-$percent');
+      if (scale == 2) {
+        await _scrollToBottom(tester, _l10n.loginChangeNumber);
+        await _shoot(tester, '02-compte-desactive-$percent-bas');
+      }
     });
 
     testWidgets('capture : service indisponible, nouveau code à demander, texte à $percent %', (
@@ -132,6 +153,10 @@ void main() {
       expect(find.text(_l10n.loginAskNewCode), findsOneWidget);
       expect(find.text(_l10n.loginSubmit), findsNothing);
       await _shoot(tester, '03-service-indisponible-nouveau-code-$percent');
+      if (scale == 2) {
+        await _scrollToBottom(tester, _l10n.loginAskNewCode);
+        await _shoot(tester, '03-service-indisponible-nouveau-code-$percent-bas');
+      }
     });
 
     testWidgets('capture : service indisponible, délai de renvoi en cours, texte à $percent %', (
@@ -142,6 +167,10 @@ void main() {
       expect(find.text(_l10n.loginResendIn(_l10n.durationMinutes(1))), findsOneWidget);
       expect(find.text(_l10n.loginSubmit), findsNothing);
       await _shoot(tester, '04-service-indisponible-delai-$percent');
+      if (scale == 2) {
+        await _scrollToBottom(tester, _l10n.loginAskNewCode);
+        await _shoot(tester, '04-service-indisponible-delai-$percent-bas');
+      }
     });
   }
 }
