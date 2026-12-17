@@ -15,8 +15,14 @@ import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/ride_state.dart';
+import 'package:chauffeur/features/service/close_controller.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/close_state.dart';
+import 'package:chauffeur/features/service/day_counters.dart';
+import 'package:chauffeur/features/service/service_controller.dart';
+import 'package:chauffeur/features/service/service_state.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
+import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/session/session_end_guard.dart';
 import 'package:chauffeur/features/tracking/tracking_gateway.dart';
 import 'package:fidju_shared/fidju_shared.dart';
@@ -30,6 +36,8 @@ import '../data/local/database_key_test.dart' show FakeSecureStore;
 import '../features/auth/auth_fakes.dart';
 import '../features/ride/api_ride_gateway_test.dart' show rideJson;
 import '../features/ride/ride_fakes.dart' show demoRideId;
+import '../features/service/api_close_gateway_test.dart' show summaryJson;
+import '../features/service/api_shift_gateway_test.dart' show shiftJson;
 
 /// Lectures directes du cœur et fin de session (issue #697) : vraies passerelles, vrai
 /// `SessionController`, vraie file locale, faux transport HTTP du cœur et de Keycloak, tout
@@ -37,7 +45,12 @@ import '../features/ride/ride_fakes.dart' show demoRideId;
 ///
 /// Sans l'enveloppe de lecture (`SessionReads`), ces lectures partent sans passer par
 /// `SessionRequestRunner` : un `401` ne renouvelle rien et ne termine rien, un
-/// `403 TABLET_REVOKED` non plus ; chaque test de ce fichier échoue alors.
+/// `403 TABLET_REVOKED` non plus. Les tests de fin de session, de renouvellement et de
+/// `ServiceController` échouent alors. Les cas `403 FORBIDDEN`, `404`, session terminée pendant
+/// la lecture, coupure ou panne du renouvellement et réponse tardive d'une session précédente
+/// sont des tests de NON-RÉGRESSION : ils passaient déjà sans le correctif (le comportement
+/// attendu y est gardé, pas créé). Les réponses tardives des contrôleurs de service, de
+/// fermeture et de compteurs (groupe final) échouent, elles, sans le compteur de génération.
 
 class _Signer implements ClientAssertionSigner {
   @override
@@ -124,7 +137,9 @@ void main() {
         apiHttpClientProvider.overrideWithValue(
           MockClient((http.Request request) async {
             core.add(request);
-            await gate?.future;
+            final Completer<void>? held = gate;
+            gate = null;
+            await held?.future;
             return coreAnswer(request);
           }),
         ),
@@ -220,11 +235,11 @@ void main() {
       expect(sessionOf(c), isA<SessionSignedIn>());
     });
 
-    test('point de jeton en panne (503) : lecture en coupure, la session n\'est PAS terminée', () async {
+    test('point de jeton en panne (503) : TokenRefreshUnavailable remonte tel quel, la session n\'est PAS terminée', () async {
       final ProviderContainer c = await signedIn();
       keycloakAnswer = (http.Request request) => _json(503, <String, Object?>{'error': 'unavailable'});
 
-      await expectLater(c.read(rideGatewayProvider).loadRide(demoRideId), throwsA(isA<NetworkUnavailable>()));
+      await expectLater(c.read(rideGatewayProvider).loadRide(demoRideId), throwsA(isA<TokenRefreshUnavailable>()));
 
       expect(sessionOf(c), isA<SessionSignedIn>());
     });
@@ -409,6 +424,128 @@ void main() {
         expect(sessionOf(c), isA<SessionSignedIn>());
       });
     }
+  });
+
+  group('Keycloak en panne : « Lecture impossible » puis « Actualiser » (ADR 0040, point 7)', () {
+    test('vrai ServiceController : 503 du point de jeton, lecture impossible, session gardée, puis « Actualiser » réussit', () async {
+      final ProviderContainer c = await signedIn();
+      coreAnswer = (http.Request request) => request.headers['Authorization'] == 'Bearer $renewedToken'
+          ? _json(200, shiftJson())
+          : _problem(401, 'UNAUTHENTICATED');
+      keycloakAnswer = (http.Request request) => _json(503, <String, Object?>{'error': 'unavailable'});
+
+      c.read(serviceControllerProvider);
+      await _settle();
+
+      final ServiceState failed = c.read(serviceControllerProvider);
+      expect(failed.phase, ServicePhase.loadFailed);
+      expect(failed.failure, ServiceFailure.unexpected);
+      expect(failed.contextUnavailable, isFalse, reason: 'pas « Hors réseau » : le téléphone a du réseau');
+      expect(sessionOf(c), isA<SessionSignedIn>());
+
+      keycloakAnswer = (http.Request request) => _tokens(renewedToken);
+      await c.read(serviceControllerProvider.notifier).reload();
+      await _settle();
+
+      expect(c.read(serviceControllerProvider).phase, ServicePhase.available);
+      expect(sessionOf(c), isA<SessionSignedIn>());
+    });
+  });
+
+  group('réponse tardive d\'une session précédente (A terminée, B connecté)', () {
+    final String tokenA = driverJwt(marker: 'a');
+
+    Future<void> signInB(ProviderContainer c) => c.read(sessionControllerProvider.notifier).signIn(
+      SessionGrant(
+        accessToken: driverJwt(sub: 'chauffeur-2', marker: 'b2'),
+        refreshToken: 'refresh-b',
+        expiresIn: 300,
+        refreshExpiresIn: 1800,
+      ),
+    );
+
+    /// A reçoit [lateForA], B reçoit « 204 » à toutes ses lectures.
+    void answers(http.Response lateForA) {
+      coreAnswer = (http.Request request) =>
+          request.headers['Authorization'] == 'Bearer $tokenA' ? lateForA : http.Response('', 204);
+    }
+
+    /// Lecture de A en vol (retenue), session de A terminée, B connecté : rend le moment où
+    /// [release] laisse arriver la réponse de A.
+    Future<void> inFlightThenSwitch(ProviderContainer c, Future<void> Function() startA, void Function() startB) async {
+      final Completer<void> release = Completer<void>();
+      gate = release;
+      unawaited(startA());
+      await _settle();
+      expect(gets(), 1, reason: 'la lecture de A est partie et attend');
+      await c.read(sessionControllerProvider.notifier).signOut();
+      await signInB(c);
+      startB();
+      await _settle();
+      release.complete();
+      await _settle();
+    }
+
+    for (final bool late401 in <bool>[false, true]) {
+      test('ServiceController : ${late401 ? '401' : '200'} tardif de A, rien n\'est appliqué à B', () async {
+        final ProviderContainer c = await signedIn();
+        answers(late401 ? _problem(401, 'UNAUTHENTICATED') : _json(200, shiftJson()));
+        late ServiceState before;
+
+        final Completer<void> release = Completer<void>();
+        gate = release;
+        c.read(serviceControllerProvider);
+        await _settle();
+        expect(gets(), 1);
+        await c.read(sessionControllerProvider.notifier).signOut();
+        await signInB(c);
+        c.read(serviceControllerProvider);
+        await _settle();
+        before = c.read(serviceControllerProvider);
+        release.complete();
+        await _settle();
+
+        final ServiceState after = c.read(serviceControllerProvider);
+        expect(after.phase, before.phase);
+        expect(after.shift, before.shift);
+        expect(after.shift, isNull);
+        expect(after.failure, before.failure);
+        expect(after.failure, isNot(ServiceFailure.sessionRequired));
+        expect(sessionOf(c), isA<SessionSignedIn>());
+        expect((sessionOf(c)! as SessionSignedIn).userId, 'chauffeur-2');
+        expect(renewals(), 0);
+      });
+    }
+
+    test('CloseController : un récapitulatif tardif de A ne ferme pas le service de B ni sa session', () async {
+      final ProviderContainer c = await signedIn();
+      answers(_json(200, summaryJson()));
+
+      await inFlightThenSwitch(
+        c,
+        () => c.read(closeControllerProvider.notifier).settleQueuedAtStart('11111111-2222-4333-8444-555555555555'),
+        () => c.read(closeControllerProvider),
+      );
+
+      expect(c.read(closeControllerProvider).phase, ClosePhase.idle);
+      expect(sessionOf(c), isA<SessionSignedIn>());
+    });
+
+    test('DayCounters : des compteurs tardifs de A ne sont pas montrés à B', () async {
+      final ProviderContainer c = await signedIn();
+      answers(_json(200, summaryJson(status: 'OPEN')));
+
+      await inFlightThenSwitch(
+        c,
+        () => c.read(dayCountersProvider.notifier).refresh('11111111-2222-4333-8444-555555555555'),
+        () => c.read(dayCountersProvider),
+      );
+
+      final DayCounters counters = c.read(dayCountersProvider);
+      expect(counters.shiftId, isNull);
+      expect(counters.rideCount, isNull);
+      expect(counters.cashCollectedXof, isNull);
+    });
   });
 
   group('SessionReads : issues du runner ramenées à ce que les écrans traitent', () {

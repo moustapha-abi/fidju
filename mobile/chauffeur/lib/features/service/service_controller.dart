@@ -43,8 +43,16 @@ class ServiceController extends Notifier<ServiceState> {
   /// Un résultat de l'ouverture suivie est arrivé pendant le chargement.
   bool _outcomeDuringLoad = false;
 
+  /// Avancé à chaque (re)construction : une lecture lancée sous une session précédente
+  /// (déconnexion, autre compte) n'applique jamais sa réponse, ni son échec, à la suivante,
+  /// même quand `ref.mounted` est redevenu vrai.
+  int _generation = 0;
+
+  bool _current(int generation) => ref.mounted && generation == _generation;
+
   @override
   ServiceState build() {
+    _generation++;
     ref.watch(shiftGatewayProvider);
     ref.onDispose(() => unawaited(_queuedWatch?.cancel()));
     unawaited(_load());
@@ -69,6 +77,7 @@ class ServiceController extends Notifier<ServiceState> {
   /// captée, au lieu d'être perdue (la clé quitte la file alors que le cœur lu
   /// plus tôt répondait « pas de service »).
   Future<void> _loadBody() async {
+    final int generation = _generation;
     String? initialKey;
     String? queuedCloseShiftId;
     try {
@@ -79,13 +88,13 @@ class ServiceController extends Notifier<ServiceState> {
       // aboutit pendant les lectures, `getCurrentShift` ne rend plus aucun service
       // et seul ce repérage permet de retrouver le récapitulatif.
       queuedCloseShiftId = await _pendingCloseShiftId();
-      if (!ref.mounted) return;
+      if (!_current(generation)) return;
       if (initialKey != null) {
         _loadWatching = true;
         _watchQueued(initialKey);
       }
       final ServiceContext context = await _gateway.loadContext();
-      if (!ref.mounted) return;
+      if (!_current(generation)) return;
       if (_outcomeDuringLoad) {
         _keepContext(context);
         return;
@@ -108,7 +117,7 @@ class ServiceController extends Notifier<ServiceState> {
       // Pas de service ouvert : une ouverture enregistrée avant un redémarrage
       // peut encore attendre dans la file du téléphone.
       final String? pendingKey = await _pendingOpeningKey();
-      if (!ref.mounted) return;
+      if (!_current(generation)) return;
       if (_outcomeDuringLoad) {
         _keepContext(context);
         return;
@@ -137,21 +146,21 @@ class ServiceController extends Notifier<ServiceState> {
         _watchQueued(pendingKey);
       }
     } on NetworkUnavailable {
-      if (!ref.mounted || _outcomeDuringLoad) return;
+      if (!_current(generation) || _outcomeDuringLoad) return;
       // Sans réseau, le chauffeur peut préparer l'ouverture : elle sera mise en
       // file (véhicule et dernier relevé inconnus, aucun avertissement possible).
       // Sauf si une ouverture attend déjà : aucune seconde demande n'est proposée.
       // Une ouverture vue en file au début puis disparue reste en attente : sans
       // réseau, rien n'est tranché.
       final String? pendingKey = await _pendingOpeningKey() ?? initialKey;
-      if (!ref.mounted || _outcomeDuringLoad) return;
+      if (!_current(generation) || _outcomeDuringLoad) return;
       final String? closeShiftId = queuedCloseShiftId;
       if (closeShiftId != null) {
         // Une fermeture attend dans la file alors que le service ne peut pas être
         // relu : aucune ouverture n'est proposée, l'attente de la fermeture est
         // affichée et son résultat tardif suivi.
         await ref.read(closeControllerProvider.notifier).resumeQueuedAtStart(closeShiftId);
-        if (!ref.mounted || _outcomeDuringLoad) return;
+        if (!_current(generation) || _outcomeDuringLoad) return;
       }
       state = state.copyWith(
         phase: pendingKey != null ? ServicePhase.queued : ServicePhase.offDuty,
@@ -164,7 +173,7 @@ class ServiceController extends Notifier<ServiceState> {
         _watchQueued(pendingKey);
       }
     } on ApiProblem catch (problem) {
-      if (!ref.mounted || _outcomeDuringLoad) return;
+      if (!_current(generation) || _outcomeDuringLoad) return;
       _stopQueuedWatch();
       state = state.copyWith(
         phase: ServicePhase.loadFailed,
@@ -172,7 +181,7 @@ class ServiceController extends Notifier<ServiceState> {
         traceId: problem.traceId,
       );
     } on Object {
-      if (!ref.mounted || _outcomeDuringLoad) return;
+      if (!_current(generation) || _outcomeDuringLoad) return;
       _stopQueuedWatch();
       state = state.copyWith(phase: ServicePhase.loadFailed, failure: ServiceFailure.unexpected);
     }
@@ -188,13 +197,14 @@ class ServiceController extends Notifier<ServiceState> {
   /// service tranche : ouvert, « Disponible » ; pas ouvert, « non envoyée »
   /// (aucun résultat ne viendra) ; lecture impossible, l'attente reste affichée.
   Future<void> _settleLeftQueue(ServiceContext first) async {
+    final int generation = _generation;
     ServiceContext? again;
     try {
       again = await _gateway.loadContext();
     } on Object {
       // Relecture impossible : `again` reste vide, l'attente est conservée.
     }
-    if (!ref.mounted || _outcomeDuringLoad) return;
+    if (!_current(generation) || _outcomeDuringLoad) return;
     if (again == null) {
       state = state.copyWith(
         phase: ServicePhase.queued,
@@ -264,11 +274,12 @@ class ServiceController extends Notifier<ServiceState> {
   /// service, et une action disparue sans résultat n'est jamais confondue avec
   /// elle. Sans réponse du cœur, ou avec une file illisible, l'attente reste affichée.
   Future<void> _reloadQueued() async {
+    final int generation = _generation;
     try {
       final String? pending = await _gateway.pendingOpeningKey();
-      if (!ref.mounted || state.phase != ServicePhase.queued) return;
+      if (!_current(generation) || state.phase != ServicePhase.queued) return;
       final ServiceContext context = await _gateway.loadContext();
-      if (!ref.mounted || state.phase != ServicePhase.queued) return;
+      if (!_current(generation) || state.phase != ServicePhase.queued) return;
       final Shift? open = context.openShift;
       if (open != null) {
         state = state.copyWith(phase: ServicePhase.available, shift: open, context: context);
@@ -346,9 +357,10 @@ class ServiceController extends Notifier<ServiceState> {
   /// démarrage (correction au back-office). Un échec réseau garde la valeur connue
   /// du démarrage, sans rien afficher ; ne lève jamais.
   Future<void> _refreshReading() async {
+    final int generation = _generation;
     try {
       final ServiceContext fresh = await _gateway.loadContext();
-      if (!ref.mounted) return;
+      if (!_current(generation)) return;
       final Shift? open = fresh.openShift;
       if (open != null) {
         state = state.copyWith(phase: ServicePhase.available, shift: open, context: fresh);

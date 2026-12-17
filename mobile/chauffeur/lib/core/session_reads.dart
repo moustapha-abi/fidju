@@ -11,16 +11,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// touchent pas à la session. Même règle que l'envoi de la file et des positions
 /// (`SessionCurrentUserSource.runAs`).
 ///
-/// Deux issues du runner n'existaient pas pour une lecture et sont ramenées à ce que les
-/// écrans traitent déjà, sans message inventé :
-/// - [SessionChanged] (déconnexion, expiration ou autre compte pendant la lecture) devient un
-///   `401` : le jeton de cette requête n'est plus valable, c'est ce que dit le runner quand il
-///   refuse de rejouer sous une autre session. Les écrans arrêtent leurs relectures
-///   automatiques sur un `401`, et la réponse n'est jamais appliquée à la session suivante
-///   (les contrôleurs sont vidés à chaque fin de session) ;
-/// - [TokenRefreshUnavailable] (point de jeton injoignable, 5xx, assertion impossible à signer)
-///   devient [NetworkUnavailable] : la session n'est PAS terminée, la lecture se refait au
-///   retour du réseau comme pour toute coupure.
+/// Une issue du runner n'existait pas pour une lecture et est ramenée à ce que les écrans
+/// traitent déjà : [SessionChanged] (déconnexion, expiration ou autre compte pendant la
+/// lecture) devient un `401`. C'est ce que dit le runner quand il refuse de rejouer sous une
+/// autre session ; les écrans arrêtent leurs relectures automatiques sur un `401` et sont vidés
+/// à chaque fin de session.
+///
+/// Les autres exceptions du renouvellement remontent telles quelles, en particulier
+/// [TokenRefreshUnavailable] (point de jeton en panne, 5xx, assertion impossible à signer,
+/// ADR 0040, point 7) : la session n'est PAS terminée, et chaque écran la traite comme toute
+/// panne inattendue de lecture (« Lecture impossible » et « Actualiser », état gardé, relecture
+/// automatique non arrêtée), et non comme une coupure du réseau.
 class SessionReads {
   const SessionReads(this._runner);
 
@@ -36,8 +37,6 @@ class SessionReads {
       return await _runner.run(read);
     } on SessionChanged {
       throw const ApiProblem(status: 401);
-    } on TokenRefreshUnavailable {
-      throw const NetworkUnavailable(NetworkFailure.unreachable);
     }
   }
 }
