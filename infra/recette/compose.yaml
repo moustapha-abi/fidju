@@ -158,9 +158,11 @@ services:
       start_period: 60s
     restart: unless-stopped
 
-  # Keycloak 26.7.5 (même version qu'en développement), mode production, servi sous /auth.
+  # Keycloak 26.7.5 (même version qu'en développement), mode production, servi sous /auth. Image construite
+  # par la CI depuis infra/keycloak/extension-ticket (Keycloak 26.7.5 épinglé par empreinte, plus l'extension
+  # « ticket passager », L1-ACC-01), publiée sur GHCR et désignée par empreinte dans .env.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.7.5@sha256:37dbaf6f0722c9ec246335f36e1ef8b2e6cb960f7c27e0d8c615121a3d475a85
+    image: ${FIDJU_KEYCLOAK_IMAGE:?FIDJU_KEYCLOAK_IMAGE manquant (image GHCR épinglée par empreinte)}
     entrypoint: ["/bin/bash", "/opt/fidju/demarrer.sh"]
     environment:
       KC_DB: postgres
@@ -185,9 +187,15 @@ services:
       # Compte d'amorçage du royaume master, à remplacer par des comptes nominatifs avec double
       # facteur après la première mise en ligne. Mot de passe : secret keycloak_admin_password.
       KC_BOOTSTRAP_ADMIN_USERNAME: amorce
+      # Ticket de connexion du passager (ADR 0086) : valeurs exactes de iss et aud, lues par
+      # keycloak/demarrer.sh ; le cœur doit signer avec les mêmes (mêmes noms de variables). Clé publique :
+      # secret passenger_ticket_public_keys, posé par un humain ; sans lui, aucun ticket n'est accepté.
+      FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER: fidju-coeur-recette
+      FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE: fidju-keycloak-passager-recette
     secrets:
       - keycloak_db_password
       - keycloak_admin_password
+      - passenger_ticket_public_keys
     ports:
       - "127.0.0.1:8180:8080"
     volumes:
@@ -363,6 +371,10 @@ secrets:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/keycloak_db_password
   keycloak_admin_password:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/keycloak_admin_password
+  # Clé PUBLIQUE du ticket du passager (aucun secret : la clé privée reste au cœur). Fichier créé vide par
+  # deployer.sh s'il manque ; rempli par docs/backlog/actions/recette-cle-ticket-passager.md.
+  passenger_ticket_public_keys:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/passenger_ticket_public_keys
   fidju_db_migration_password:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_db_migration_password
   fidju_db_app_password:

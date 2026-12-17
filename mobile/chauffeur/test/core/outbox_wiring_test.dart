@@ -303,6 +303,77 @@ void main() {
       expect(phone.core, isEmpty);
     });
 
+    test('jetons illisibles au démarrage (L1-MOB-00f) : session expirée, actions mises à l\'écart, rien ne part', () async {
+      await phone.start();
+      await phone.signIn('chauffeur-A');
+      phone.offline = true;
+      final String key = await phone.queueOpenShift();
+      await phone.stop();
+      phone.offline = false;
+      phone.core.clear();
+      phone.tokenStorage.failReads = true;
+
+      final ProviderContainer c = await phone.start();
+      c.read(outboxLifecycleProvider);
+      await settle();
+
+      expect(c.read(sessionControllerProvider).value, isA<SessionExpired>());
+      final List<OutboxEntry> kept = await phone.store.all();
+      expect(kept.map((OutboxEntry e) => e.idempotencyKey), <String>[key]);
+      expect(kept.single.isolated, isTrue);
+      expect(phone.core, isEmpty);
+    });
+
+    test('jetons illisibles puis un autre chauffeur : l\'action du premier n\'est ni envoyée, ni vue, ni perdue', () async {
+      await phone.start();
+      await phone.signIn('chauffeur-A');
+      phone.offline = true;
+      final String keyA = await phone.queueOpenShift();
+      await phone.stop();
+      phone.offline = false;
+      phone.core.clear();
+      phone.tokenStorage.failReads = true;
+      final ProviderContainer c = await phone.start();
+      c.read(outboxLifecycleProvider);
+      phone.tokenStorage.failReads = false;
+
+      final String tokenB = await phone.signIn('chauffeur-B');
+      await settle();
+      final EnqueueResult own = await phone.repository.enqueue(operation: ApiOperation.openShift);
+      await settle();
+
+      expect(own, isA<Sent>());
+      expect(phone.shiftCalls.map(_key), isNot(contains(keyA)));
+      expect(phone.shiftCalls.map((http.Request r) => r.headers['Authorization']).toSet(), <String?>{'Bearer $tokenB'});
+      expect(await phone.repository.pendingCount(), 0);
+      expect(await phone.repository.pendingActions(), isEmpty);
+      final List<OutboxEntry> kept = await phone.store.all();
+      expect(kept.map((OutboxEntry e) => e.idempotencyKey), <String>[keyA]);
+      expect(kept.single.isolated, isTrue);
+    });
+
+    test('jetons illisibles puis le même chauffeur : son action repart, sous son nouveau jeton, même clé', () async {
+      await phone.start();
+      await phone.signIn('chauffeur-A');
+      phone.offline = true;
+      final String keyA = await phone.queueOpenShift();
+      await phone.stop();
+      phone.offline = false;
+      phone.core.clear();
+      phone.tokenStorage.failReads = true;
+      final ProviderContainer c = await phone.start();
+      c.read(outboxLifecycleProvider);
+      phone.tokenStorage.failReads = false;
+
+      final String tokenA = await phone.signIn('chauffeur-A', marker: 'b');
+      await settle();
+
+      expect(phone.shiftCalls, hasLength(1));
+      expect(_key(phone.shiftCalls.single), keyA);
+      expect(phone.shiftCalls.single.headers['Authorization'], 'Bearer $tokenA');
+      expect(await phone.store.all(), isEmpty);
+    });
+
     test('connexion : l\'action d\'une session expirée est libérée et part sous le nouveau jeton, même clé', () async {
       final ProviderContainer c = await phone.start();
       c.read(outboxLifecycleProvider);
@@ -428,18 +499,19 @@ void main() {
       expect(phone.tokenStorage.values.keys, contains(SecureTokenStore.tokensKey));
     });
 
-    test('lecture des jetons en panne : pas de session, sans blocage ; connexion et déconnexion restent gérées', () async {
+    test('lecture des jetons en panne : session expirée, sans blocage ; connexion et déconnexion restent gérées', () async {
       phone.tokenStorage.failReads = true;
       final ProviderContainer c = await phone.start();
 
-      expect(c.read(sessionControllerProvider).value, isA<SessionSignedOut>());
+      // Jetons illisibles : session expirée (et non déconnexion), L1-MOB-00f.
+      expect(c.read(sessionControllerProvider).value, isA<SessionExpired>());
       await expectLater(phone.signIn('chauffeur-A'), throwsA(isA<SessionException>()));
-      expect(c.read(sessionControllerProvider).value, isA<SessionSignedOut>());
+      expect(c.read(sessionControllerProvider).value, isA<SessionExpired>());
 
       phone.tokenStorage.failReads = false;
       phone.tokenStorage.failWrites = true;
       await expectLater(phone.signIn('chauffeur-A'), throwsA(isA<SessionException>()));
-      expect(c.read(sessionControllerProvider).value, isA<SessionSignedOut>());
+      expect(c.read(sessionControllerProvider).value, isA<SessionExpired>());
 
       phone.tokenStorage.failWrites = false;
       await phone.signIn('chauffeur-A');

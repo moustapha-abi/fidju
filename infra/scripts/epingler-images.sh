@@ -5,8 +5,8 @@
 #   infra/scripts/epingler-images.sh             # contrôle (défaut), ne change rien
 #   infra/scripts/epingler-images.sh --ecrire    # ajoute l'empreinte manquante dans les fichiers
 #
-# Fichiers lus : infra/recette/compose.yaml (lignes `image:`) et infra/recette/images/*.Dockerfile
-# (lignes `FROM`). Les images désignées par une variable (${…}), celles du cœur et du back-office,
+# Fichiers lus : infra/recette/compose.yaml (lignes `image:`), infra/recette/images/*.Dockerfile et
+# infra/keycloak/extension-ticket/Dockerfile Les images désignées par une variable (${…}), celles du cœur, du back-office, de Keycloak et de la carte,
 # sont épinglées à chaque déploiement par le workflow « Recette » et ne sont pas traitées ici.
 #
 # Contrôle : chaque image doit porter une étiquette exacte (jamais `latest`) et une empreinte,
@@ -108,7 +108,7 @@ while IFS=: read -r ligne texte; do
   traiter "$compose" "$ligne" "$ref"
 done < <(grep -n -E '^[[:space:]]*image:' "$compose")
 
-for dockerfile in "$infra_dir"/recette/images/*.Dockerfile; do
+for dockerfile in "$infra_dir"/recette/images/*.Dockerfile "$infra_dir/keycloak/extension-ticket/Dockerfile"; do
   etapes=" "
   while IFS=: read -r ligne texte; do
     read -r _ ref reste <<<"$texte"

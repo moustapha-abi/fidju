@@ -16,7 +16,14 @@ on:
   # lundi, et à la demande (Actions > Infra > Run workflow) quand Geofabrik était injoignable.
   schedule:
     - cron: '17 4 * * 1'
+  # À la demande, une branche sans pull request peut faire jouer la seule pile de recette (case cochée) : la pile est
+  # alors essayée sur la branche choisie, sans remplir le cache de l'extrait OSM.
   workflow_dispatch:
+    inputs:
+      pile-recette:
+        description: "Jouer la pile de recette sur la branche choisie (sans remplir le cache OSM)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -165,7 +172,7 @@ jobs:
   # relancer le job à la main quand Geofabrik répond de nouveau.
   cache-osm:
     name: Cache de l'extrait OSM
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && inputs.pile-recette != true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -325,9 +332,9 @@ jobs:
   # OSRM n'est pas démarré ici : sa préparation est déjà vérifiée par le job de développement.
   pile-recette:
     name: Pile de recette
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || inputs.pile-recette == true
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     # Lecture de l'image du fond de carte déjà publiée sur GHCR (image-carte.sh).
     permissions:
       contents: read
@@ -337,6 +344,7 @@ jobs:
       FIDJU_CORE_IMAGE: fidju-coeur:ci
       FIDJU_BACKOFFICE_IMAGE: fidju-backoffice:ci
       FIDJU_CARTE_IMAGE: fidju-carte:ci
+      FIDJU_KEYCLOAK_IMAGE: fidju-keycloak:ci
       FIDJU_OSRM_EXTRACT_URL: https://download.geofabrik.de/africa/senegal-and-gambia-latest.osm.pbf
       COMPOSE_FILE: infra/recette/compose.yaml
 
@@ -352,7 +360,7 @@ jobs:
             infra/recette/images/*.sh infra/recette/apk/*.sh infra/recette/sauvegarde/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh \
             infra/scripts/essayer-connexion-chauffeur.sh infra/scripts/enroler-tablette.sh \
             infra/scripts/controler-clients-tablette.sh infra/scripts/tester-controler-clients-tablette.sh \
-            infra/scripts/tester-enroler-tablette.sh
+            infra/scripts/tester-enroler-tablette.sh infra/scripts/essayer-connexion-passager-recette.sh
           # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 10 ou 14 (le mot de passe d'origine est détruit).
           grep -Eq '^\$2a\$(10|14)\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
           infra/scripts/controler-royaume-recette.sh
@@ -410,6 +418,8 @@ jobs:
             openssl rand -hex 32 | tr -d '\n' > "$secrets_dir/$s"
             chmod 0444 "$secrets_dir/$s"
           done
+          # Clé publique du ticket du passager : fichier vide, comme le crée deployer.sh (aucune clé : tout ticket refusé).
+          install -m 0444 /dev/null "$secrets_dir/passenger_ticket_public_keys"
           echo "FIDJU_SECRETS_DIR=${secrets_dir}" >> "$GITHUB_ENV"
           export FIDJU_SECRETS_DIR="$secrets_dir"
           # Page des APK de recette (L1-OPS-02a, partie 2) : fausse version publiée (deux « APK »
@@ -596,9 +606,22 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Image Keycloak de la recette (extension « ticket passager ») : reprise du registre si les sources de
+      # l'extension n'ont pas changé, sinon construite (tests de l'extension dans la construction), sans publication.
+      - name: Obtenir l'image Keycloak de la recette
+        timeout-minutes: 20
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null ||
+            echo "::warning::Connexion à GHCR impossible : l'image Keycloak sera construite."
+          infra/recette/images/image-keycloak.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fidju-keycloak" "$FIDJU_KEYCLOAK_IMAGE"
+          docker logout ghcr.io >/dev/null 2>&1 || true
+
       - name: Tirer les images tierces
         timeout-minutes: 10
-        run: docker compose pull --quiet frontal postgres keycloak
+        run: docker compose pull --quiet frontal postgres
 
       - name: Démarrer la pile (sans OSRM)
         run: docker compose up -d frontal
@@ -703,6 +726,52 @@ jobs:
             infra/scripts/essayer-connexion-chauffeur.sh https://localhost/auth http://localhost:8180/auth fidju-essai-ci \
               --insecure --journal-compose --navigateur --captures "$RUNNER_TEMP/captures-chauffeur" |
             tee "$RUNNER_TEMP/controles/essai-chauffeur.log"
+
+      # Appel interne du cœur vers Keycloak (réseau Docker, HTTP, sans en-tête X-Forwarded-Proto) : le point
+      # d'accès aux jetons doit répondre par un refus de ticket (aucune clé posée), pas par « HTTPS required ».
+      - name: "Appel interne du cœur au point d'accès aux jetons (sans clé, ticket refusé)"
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          reponse="$(docker compose run --rm --no-deps -T --entrypoint bash keycloak -c '
+            corps="grant_type=password&client_id=fidju-passenger-app&fidju_ticket=ticket-bidon"
+            exec 3<>/dev/tcp/keycloak/8080
+            printf "POST /auth/realms/fidju/protocol/openid-connect/token HTTP/1.1\r\nHost: keycloak:8080\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s" "${#corps}" "$corps" >&3
+            cat <&3' | tr -d '\r')"
+          printf '%s\n' "$reponse" | head -n 1
+          printf '%s\n' "$reponse" | head -n 1 | grep -q ' 400 ' || { echo "400 attendu." >&2; exit 1; }
+          printf '%s\n' "$reponse" | grep -q 'fidju_ticket_refused' || { echo "fidju_ticket_refused attendu." >&2; exit 1; }
+          ! printf '%s\n' "$reponse" | grep -qi 'https required' || { echo "Réponse « HTTPS required »." >&2; exit 1; }
+          echo "Appel interne : ticket refusé (400, fidju_ticket_refused), sans exigence de HTTPS."
+
+      # Connexion du passager par ticket sur le VRAI royaume de recette (L1-ACC-01, ADR 0077 et 0086) : royaume
+      # neuf, puis royaume déjà en service par la version d'origine (commit figé de `main`, antérieur à la
+      # pull request qui a introduit l'extension : image Keycloak officielle, sans extension) mis à jour par
+      # cette version. Le commit est figé : après la fusion, `main` ne porte plus l'image d'origine.
+      # Seul ce script démarre ses propres conteneurs Keycloak (base H2 jetable), sur son port.
+      - name: Connexion du passager par ticket (royaume neuf et royaume déjà en service)
+        timeout-minutes: 45
+        shell: bash
+        env:
+          GITHUB_TOKEN_LECTURE: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_ORIGINE: d83170917ed322985182dd48685c84461ac321f1
+        run: |
+          set -euo pipefail
+          entete="$(printf 'x-access-token:%s' "$GITHUB_TOKEN_LECTURE" | base64 -w0)"
+          echo "::add-mask::$entete"
+          git -c "http.extraheader=AUTHORIZATION: basic $entete" fetch --quiet --depth=1 origin "$COMMIT_ORIGINE"
+          ancienne="$RUNNER_TEMP/ancienne-pile"
+          rm -rf "$ancienne"; mkdir -p "$ancienne"
+          git archive FETCH_HEAD infra/recette | tar -x -C "$ancienne"
+          image_ancienne="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(quay\.io\/keycloak\/keycloak:[^[:space:]]*\).*$/\1/p' "$ancienne/infra/recette/compose.yaml" | head -n 1)"
+          [ -n "$image_ancienne" ] || { echo "Image Keycloak d'origine introuvable dans le compose.yaml du commit $COMMIT_ORIGINE." >&2; exit 1; }
+          echo "Image d'origine ($COMMIT_ORIGINE) : $image_ancienne"
+          docker pull --quiet "$image_ancienne" >/dev/null
+          FIDJU_ESSAI_PORT=18083 infra/scripts/essayer-connexion-passager-recette.sh \
+            --ancienne-pile "$ancienne/infra/recette" --image "$FIDJU_KEYCLOAK_IMAGE" --image-ancienne "$image_ancienne" \
+            --sortie "$RUNNER_TEMP/controles/essai-passager.md" --journal "$RUNNER_TEMP/controles/keycloak-passager.log" |
+            tee "$RUNNER_TEMP/controles/essai-passager.log"
+          { echo "### Connexion du passager par ticket"; echo; cat "$RUNNER_TEMP/controles/essai-passager.md"; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Captures de la page de connexion du chauffeur
         if: always()

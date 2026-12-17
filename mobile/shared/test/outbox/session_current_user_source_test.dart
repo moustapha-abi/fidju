@@ -64,4 +64,44 @@ void main() {
     await expectLater(pending, throwsA(isA<OutboxUserChanged>()));
     expect(seen, isEmpty, reason: 'le jeton de B n’est jamais joint à l’action de A');
   });
+
+  group('refusalStillApplies (refus d\'accès reçu en retard)', () {
+    test('même session : le refus s\'applique', () {
+      final Object? mark = users.currentSessionMark();
+      expect(users.refusalStillApplies(_userA, mark), isTrue);
+    });
+
+    test('session terminée par le refus, sans reconnexion : le refus s\'applique', () async {
+      final Object? mark = users.currentSessionMark();
+      await h.controller.endBecause(SessionEndReason.accountDisabled);
+      expect(users.refusalStillApplies(_userA, mark), isTrue);
+    });
+
+    test('déconnexion volontaire sans reconnexion : le refus s\'applique', () async {
+      final Object? mark = users.currentSessionMark();
+      await h.controller.signOut();
+      expect(users.refusalStillApplies(_userA, mark), isTrue);
+    });
+
+    test('nouvelle session du même compte : le refus ne s\'applique plus', () async {
+      final Object? mark = users.currentSessionMark();
+      await h.controller.endBecause(SessionEndReason.refreshRejected);
+      await h.controller.signIn(grantFor(_userA, marker: 'c'));
+      expect(users.refusalStillApplies(_userA, mark), isFalse);
+    });
+
+    test('reconnexion après une déconnexion volontaire du même compte : ne s\'applique plus', () async {
+      final Object? mark = users.currentSessionMark();
+      await h.controller.signOut();
+      await h.controller.signIn(grantFor(_userA, marker: 'c'));
+      expect(users.refusalStillApplies(_userA, mark), isFalse);
+    });
+
+    test('un autre compte est connecté : le refus de A s\'applique à ses actions', () async {
+      final Object? mark = users.currentSessionMark();
+      await h.controller.endBecause(SessionEndReason.refreshRejected);
+      await h.controller.signIn(grantFor(_userB, marker: 'c'));
+      expect(users.refusalStillApplies(_userA, mark), isTrue);
+    });
+  });
 }

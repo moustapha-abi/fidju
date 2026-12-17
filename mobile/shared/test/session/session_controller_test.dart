@@ -35,10 +35,176 @@ void main() {
       expect(await h.controller.accessToken(), isNull);
     });
 
-    test('stockage illisible : déconnecté, sans erreur', () async {
+    test('stockage illisible : session expirée (et non déconnecté), actions mises à l’écart, sans erreur', () async {
+      final FakeQueue queue = FakeQueue();
       final FakeSecureStore store = storeWithSession(_userA, start: start)..failReads = true;
-      h = SessionHarness(store: store, start: start);
+      h = SessionHarness(store: store, listeners: <UserScopeListener>[queue], start: start);
+
+      expect(await h.loaded(), const SessionExpired(SessionEndReason.refreshExpired));
+
+      expect(await h.controller.accessToken(), isNull);
+      expect(queue.expiredCalls, 1);
+      expect(queue.userChangedCalls, 0);
+      expect(queue.ordinary, isEmpty);
+      expect(queue.isolated, <String>['a1', 'a2']);
+    });
+
+    test('jetons mal formés dans le stockage : même traitement que des jetons illisibles', () async {
+      final FakeQueue queue = FakeQueue();
+      final FakeSecureStore store = FakeSecureStore(<String, String>{
+        SecureTokenStore.tokensKey: '{pas du json',
+        SecureTokenStore.lastUserKey: _userA,
+      });
+      h = SessionHarness(store: store, listeners: <UserScopeListener>[queue], start: start);
+
+      expect(await h.loaded(), const SessionExpired(SessionEndReason.refreshExpired));
+      expect(queue.expiredCalls, 1);
+      expect(queue.isolated, <String>['a1', 'a2']);
+    });
+
+    test('sans jetons enregistrés : déconnecté, aucune action mise à l’écart', () async {
+      final FakeQueue queue = FakeQueue();
+      h = SessionHarness(listeners: <UserScopeListener>[queue], start: start);
+
       expect(await h.loaded(), isA<SessionSignedOut>());
+      expect(queue.expiredCalls, 0);
+      expect(queue.ordinary, <String>['a1', 'a2']);
+    });
+
+    test('plus de jetons mais un dernier compte connu : actions mises à l’écart, déconnecté', () async {
+      final FakeQueue queue = FakeQueue();
+      final FakeSecureStore store = storeWithSession(_userA, start: start)..values.remove(SecureTokenStore.tokensKey);
+      h = SessionHarness(store: store, listeners: <UserScopeListener>[queue], start: start);
+
+      expect(await h.loaded(), isA<SessionSignedOut>());
+
+      expect(queue.expiredCalls, 1);
+      expect(queue.isolated, <String>['a1', 'a2']);
+    });
+
+    test('jeton échu avec mise à l’écart en échec, puis redémarrage : refaite, et l’autre chauffeur ne purge rien', () async {
+      final FakeSecureStore store = storeWithSession(_userA, start: start, refreshExpiresIn: 10);
+      final _FlakyQueue first = _FlakyQueue(expiredFailures: 99);
+      h = SessionHarness(
+        store: store,
+        listeners: <UserScopeListener>[first],
+        start: start.add(const Duration(hours: 1)),
+      );
+      expect(await h.loaded(), const SessionExpired(SessionEndReason.refreshExpired), reason: 'jeton échu au démarrage');
+      expect(store.values.containsKey(SecureTokenStore.tokensKey), isFalse);
+      expect(first.log, <String>['expired'], reason: 'mise à l’écart en échec');
+      h.dispose();
+
+      final FakeQueue queue = FakeQueue();
+      h = SessionHarness(store: store, listeners: <UserScopeListener>[queue], start: start.add(const Duration(hours: 1)));
+      expect(await h.loaded(), isA<SessionSignedOut>());
+      expect(queue.expiredCalls, 1);
+
+      await h.controller.signIn(grantFor(_userB));
+
+      expect(queue.isolated, <String>['a1', 'a2']);
+      expect(queue.userChangedCalls, 1);
+    });
+
+    test('déconnexion volontaire puis redémarrage : aucun compte connu, rien n’est mis à l’écart', () async {
+      final FakeQueue queue = FakeQueue();
+      h = SessionHarness(store: storeWithSession(_userA, start: start), listeners: <UserScopeListener>[queue], start: start);
+      await h.loaded();
+      await h.controller.signOut();
+      expect(h.store.values.containsKey(SecureTokenStore.lastUserKey), isFalse);
+      final FakeSecureStore store = h.store;
+      h.dispose();
+
+      final FakeQueue restarted = FakeQueue();
+      h = SessionHarness(store: store, listeners: <UserScopeListener>[restarted], start: start);
+
+      expect(await h.loaded(), isA<SessionSignedOut>());
+      expect(restarted.expiredCalls, 0);
+      expect(restarted.ordinary, <String>['a1', 'a2']);
+    });
+
+    test('déconnexion interrompue (purge en échec) puis redémarrage : actions mises à l’écart', () async {
+      final FakeQueue failing = FakeQueue()..failure = StateError('base verrouillée');
+      h = SessionHarness(store: storeWithSession(_userA, start: start), listeners: <UserScopeListener>[failing], start: start);
+      await h.loaded();
+      await h.controller.signOut();
+      final FakeSecureStore store = h.store;
+      expect(store.values.containsKey(SecureTokenStore.lastUserKey), isTrue, reason: 'compte non oublié : purge non faite');
+      h.dispose();
+
+      final FakeQueue restarted = FakeQueue();
+      h = SessionHarness(store: store, listeners: <UserScopeListener>[restarted], start: start);
+      await h.loaded();
+
+      expect(restarted.expiredCalls, 1);
+    });
+
+    test('jetons illisibles puis un autre chauffeur se connecte : isolées d’abord, purge des autres ensuite', () async {
+      final FakeQueue queue = FakeQueue();
+      final FakeSecureStore store = storeWithSession(_userA, start: start)..failReads = true;
+      h = SessionHarness(store: store, listeners: <UserScopeListener>[queue], start: start);
+      await h.loaded();
+      store.failReads = false;
+
+      await h.controller.signIn(grantFor(_userB));
+
+      expect(queue.isolated, <String>['a1', 'a2'], reason: 'les actions du premier chauffeur survivent');
+      expect(queue.userChangedCalls, 1);
+      expect((h.current as SessionSignedIn).userId, _userB);
+    });
+
+    test('jetons illisibles puis le même chauffeur se reconnecte : aucune purge', () async {
+      final FakeQueue queue = FakeQueue();
+      final FakeSecureStore store = storeWithSession(_userA, start: start)..failReads = true;
+      h = SessionHarness(store: store, listeners: <UserScopeListener>[queue], start: start);
+      await h.loaded();
+      store.failReads = false;
+
+      await h.controller.signIn(grantFor(_userA, marker: 'c'));
+
+      expect(queue.userChangedCalls, 0);
+      expect(queue.isolated, <String>['a1', 'a2']);
+      expect((h.current as SessionSignedIn).userId, _userA);
+    });
+
+    test('mise à l’écart en échec au démarrage : refaite avant toute purge à la connexion d’un autre chauffeur', () async {
+      final _FlakyQueue queue = _FlakyQueue(expiredFailures: 1);
+      final FakeSecureStore store = storeWithSession(_userA, start: start)..failReads = true;
+      h = SessionHarness(store: store, listeners: <UserScopeListener>[queue], start: start);
+      await h.loaded();
+      store.failReads = false;
+      expect(queue.log, <String>['expired']);
+
+      await h.controller.signIn(grantFor(_userB));
+
+      expect(queue.log, <String>['expired', 'expired', 'changed']);
+      expect((h.current as SessionSignedIn).userId, _userB);
+    });
+
+    test('mise à l’écart toujours en échec : la connexion d’un autre chauffeur est refusée, rien n’est purgé', () async {
+      final _FlakyQueue queue = _FlakyQueue(expiredFailures: 99);
+      final FakeSecureStore store = storeWithSession(_userA, start: start)..failReads = true;
+      h = SessionHarness(store: store, listeners: <UserScopeListener>[queue], start: start);
+      await h.loaded();
+      store.failReads = false;
+
+      await expectLater(h.controller.signIn(grantFor(_userB)), throwsA(isA<SessionException>()));
+
+      expect(queue.log, <String>['expired', 'expired'], reason: 'onUserChanged (purge) n’est jamais appelé');
+      expect(h.current, isA<SessionExpired>());
+    });
+
+    test('mise à l’écart en échec : le même chauffeur peut se reconnecter, sans purge', () async {
+      final _FlakyQueue queue = _FlakyQueue(expiredFailures: 99);
+      final FakeSecureStore store = storeWithSession(_userA, start: start)..failReads = true;
+      h = SessionHarness(store: store, listeners: <UserScopeListener>[queue], start: start);
+      await h.loaded();
+      store.failReads = false;
+
+      await h.controller.signIn(grantFor(_userA, marker: 'c'));
+
+      expect(queue.log, <String>['expired']);
+      expect((h.current as SessionSignedIn).userId, _userA);
     });
 
     test('jeton de renouvellement échu : session expirée, jetons effacés', () async {
@@ -572,4 +738,24 @@ void main() {
       });
     });
   });
+}
+
+/// Écouteur de la file dont la mise à l'écart échoue les [expiredFailures] premières fois.
+class _FlakyQueue implements UserScopeListener {
+  _FlakyQueue({required this.expiredFailures});
+
+  int expiredFailures;
+  final List<String> log = <String>[];
+
+  @override
+  Future<void> onUserChanged() async => log.add('changed');
+
+  @override
+  Future<void> onSessionExpired() async {
+    log.add('expired');
+    if (expiredFailures > 0) {
+      expiredFailures--;
+      throw StateError('base verrouillée');
+    }
+  }
 }

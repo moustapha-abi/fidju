@@ -51,6 +51,8 @@ class ServiceScopeListener implements UserScopeListener {
       // Destination d'une course hélée reprise : repère et clé d'idempotence du compte d'avant.
       ..invalidate(resumedDropoffControllerProvider)
       ..invalidate(offerControllerProvider)
+      // « Actualiser » d'une relecture du service en échec : jamais montré au chauffeur suivant.
+      ..invalidate(offerRecoverNoticeProvider)
       // La course à reprendre du chauffeur d'avant n'est jamais reprise par le suivant.
       ..invalidate(offerResumeRideIdProvider)
       // La course et sa relecture du paiement Wave s'arrêtent avec la session.
