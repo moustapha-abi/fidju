@@ -45,7 +45,7 @@ void main() {
   const MethodChannel channel = MethodChannel('sn.fidju.chauffeur/tablet_key');
   final DriverAuthConfig config = DriverAuthConfig.parse(
     origin: 'https://id.exemple.test',
-    clientId: 'fidju-tablette-abc',
+    clientId: 'fidju-tablette-00000000-0000-4000-8000-000000000002',
     redirectUri: 'sn.fidju.chauffeur:/retour',
   );
   final DateTime fixedNow = DateTime.utc(2026, 12, 10, 8, 30, 15);
@@ -145,8 +145,8 @@ void main() {
       expect(jws, isNot(contains('=')));
       expect(decodePart(parts[0]), <String, Object?>{'alg': 'ES256', 'typ': 'JWT'});
       final Map<String, Object?> claims = decodePart(parts[1]);
-      expect(claims['iss'], 'fidju-tablette-abc');
-      expect(claims['sub'], 'fidju-tablette-abc');
+      expect(claims['iss'], 'fidju-tablette-00000000-0000-4000-8000-000000000002');
+      expect(claims['sub'], 'fidju-tablette-00000000-0000-4000-8000-000000000002');
       expect(claims['aud'], 'https://id.exemple.test/auth/realms/fidju');
       expect(claims['iat'], fixedSeconds);
       expect(claims['exp'], fixedSeconds + 60);

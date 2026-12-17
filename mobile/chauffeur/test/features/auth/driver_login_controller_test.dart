@@ -46,7 +46,7 @@ void main() {
       expect(url.path, '/auth/realms/fidju/protocol/openid-connect/auth');
       final Map<String, String> q = url.queryParameters;
       expect(q['response_type'], 'code');
-      expect(q['client_id'], 'fidju-tablette-test');
+      expect(q['client_id'], 'fidju-tablette-00000000-0000-4000-8000-000000000001');
       expect(q['redirect_uri'], 'sn.fidju.chauffeur:/retour-test');
       expect(q['code_challenge_method'], 'S256');
       expect(q['code_challenge'], matches(RegExp(r'^[A-Za-z0-9_-]{43}$')));

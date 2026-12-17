@@ -153,6 +153,11 @@ class DriverLoginController extends AsyncNotifier<DriverLoginState> {
       verifyDriverToken(grant.accessToken, clientId: config.clientId);
       await ref.read(sessionControllerProvider.notifier).signIn(grant);
       state = const AsyncData<DriverLoginState>(DriverLoginState.idle());
+      try {
+        await ref.read(signedInHookProvider)();
+      } on Object {
+        // Au mieux : la connexion est faite, un échec du contrôle n'y change rien.
+      }
     } on DriverLoginException catch (exception) {
       await _rejectGrant(grant);
       _fail(exception.failure);

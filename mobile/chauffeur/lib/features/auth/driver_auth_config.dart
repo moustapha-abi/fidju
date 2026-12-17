@@ -1,3 +1,5 @@
+import 'tablet_client_id.dart';
+
 /// Configuration invalide : le message est fixe, il ne reprend aucune valeur.
 class DriverAuthConfigException implements Exception {
   const DriverAuthConfigException(this.message);
@@ -25,19 +27,21 @@ class DriverAuthConfig {
   /// Chemin des ressources du thème (feuilles de style, police, images).
   static const String resourcesPath = '/auth/resources/';
 
-  static const String _originDefine = String.fromEnvironment('FIDJU_DRIVER_KEYCLOAK_ORIGIN');
-  static const String _clientDefine = String.fromEnvironment('FIDJU_DRIVER_CLIENT_ID');
-  static const String _redirectDefine = String.fromEnvironment('FIDJU_DRIVER_REDIRECT_URI');
+  /// Valeurs fournies à la compilation (`--dart-define`), lues telles quelles.
+  static const String buildOrigin = String.fromEnvironment('FIDJU_DRIVER_KEYCLOAK_ORIGIN');
+  static const String buildClientId = String.fromEnvironment('FIDJU_DRIVER_CLIENT_ID');
+  static const String buildRedirectUri = String.fromEnvironment('FIDJU_DRIVER_REDIRECT_URI');
 
   /// Lit les valeurs fournies à la compilation. À appeler dans `main()`, avant
   /// `runApp` : une valeur absente ou invalide arrête l'app au démarrage.
   factory DriverAuthConfig.fromEnvironment() =>
-      DriverAuthConfig.parse(origin: _originDefine, clientId: _clientDefine, redirectUri: _redirectDefine);
+      DriverAuthConfig.parse(origin: buildOrigin, clientId: buildClientId, redirectUri: buildRedirectUri);
 
   /// Valide les trois valeurs.
   ///
   /// - [origin] : origine exacte de Keycloak, en `https`, sans chemin ni paramètre ;
-  /// - [clientId] : identifiant du client de cette tablette ;
+  /// - [clientId] : identifiant du client de cette tablette, de la forme exacte
+  ///   `fidju-tablette-<UUID>` (ADR 0087) ;
   /// - [redirectUri] : adresse de retour exacte déclarée sur ce client, sans
   ///   paramètre ni fragment.
   factory DriverAuthConfig.parse({
@@ -45,6 +49,20 @@ class DriverAuthConfig {
     required String clientId,
     required String redirectUri,
   }) {
+    final (Uri keycloakOrigin, Uri redirect) = validateOriginAndRedirect(origin: origin, redirectUri: redirectUri);
+    // Le message ne reprend pas la valeur : c'est l'identifiant d'un appareil.
+    if (!isTabletClientId(clientId)) {
+      throw const DriverAuthConfigException(
+        'L\'identifiant du client de la tablette doit être de la forme fidju-tablette-<UUID>.',
+      );
+    }
+    return DriverAuthConfig._(keycloakOrigin: keycloakOrigin, clientId: clientId, redirectUri: redirect);
+  }
+
+  /// Valide l'origine de Keycloak et l'adresse de retour, sans identifiant de client :
+  /// la compilation de recette fige ces deux valeurs, l'identifiant venant de la mise en
+  /// service (ADR 0087). Mêmes règles que [DriverAuthConfig.parse].
+  static (Uri, Uri) validateOriginAndRedirect({required String origin, required String redirectUri}) {
     final Uri? originUri = Uri.tryParse(origin);
     if (originUri == null ||
         originUri.scheme != 'https' ||
@@ -56,9 +74,6 @@ class DriverAuthConfig {
       throw const DriverAuthConfigException(
         'L\'origine de Keycloak doit être une adresse https sans chemin ni paramètre.',
       );
-    }
-    if (clientId.trim().isEmpty) {
-      throw const DriverAuthConfigException('L\'identifiant du client de la tablette est absent.');
     }
     final Uri? redirect = Uri.tryParse(redirectUri);
     if (redirect == null ||
@@ -72,11 +87,7 @@ class DriverAuthConfig {
         'L\'adresse de retour doit être exacte, sans paramètre ni fragment, et d\'un schéma privé de l\'app (jamais http ni https).',
       );
     }
-    return DriverAuthConfig._(
-      keycloakOrigin: Uri(scheme: 'https', host: originUri.host, port: originUri.hasPort ? originUri.port : null),
-      clientId: clientId.trim(),
-      redirectUri: redirect,
-    );
+    return (Uri(scheme: 'https', host: originUri.host, port: originUri.hasPort ? originUri.port : null), redirect);
   }
 
   /// Origine exacte de Keycloak (schéma, hôte, port).

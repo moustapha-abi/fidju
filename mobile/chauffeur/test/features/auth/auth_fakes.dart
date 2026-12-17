@@ -20,14 +20,14 @@ import '../service/service_fakes.dart';
 /// Valeurs fictives : aucune configuration de production.
 final DriverAuthConfig testConfig = DriverAuthConfig.parse(
   origin: 'https://keycloak.exemple.test',
-  clientId: 'fidju-tablette-test',
+  clientId: 'fidju-tablette-00000000-0000-4000-8000-000000000001',
   redirectUri: 'sn.fidju.chauffeur:/retour-test',
 );
 
 /// Jeton non signé aux revendications choisies.
 String driverJwt({
   String sub = 'chauffeur-1',
-  String? azp = 'fidju-tablette-test',
+  String? azp = 'fidju-tablette-00000000-0000-4000-8000-000000000001',
   List<String> roles = const <String>['DRIVER'],
   String marker = 'a',
 }) {

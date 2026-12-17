@@ -42,7 +42,7 @@ http.Response _ok() => _json(200, <String, Object?>{
 void main() {
   final DriverAuthConfig config = DriverAuthConfig.parse(
     origin: 'https://id.example.test',
-    clientId: 'fidju-tablette-test',
+    clientId: 'fidju-tablette-00000000-0000-4000-8000-000000000001',
     redirectUri: 'sn.fidju.chauffeur:/retour',
   );
   late _Signer signer;
@@ -76,7 +76,7 @@ void main() {
     expect(request.followRedirects, isFalse);
     expect(request.bodyFields, <String, String>{
       'grant_type': 'authorization_code',
-      'client_id': 'fidju-tablette-test',
+      'client_id': 'fidju-tablette-00000000-0000-4000-8000-000000000001',
       'client_assertion_type': 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
       'client_assertion': 'assertion-secrete-1',
       'code': _code,
