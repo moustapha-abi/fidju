@@ -53,6 +53,10 @@ regle "thème de connexion FIDJU (#294)" '.loginTheme == "fidju"'
 regle "journaux de connexion activés, avec durée de conservation (R18)" '.eventsEnabled == true and (.eventsExpiration // 0) > 0'
 regle "journaux d'administration activés, avec durée de conservation (R18)" \
   '.adminEventsEnabled == true and ((.attributes.adminEventsExpiration // "0") | tonumber) > 0'
+regle "aucune copie des journaux de connexion dans le journal du conteneur (pas d'écouteur jboss-logging : adresse IP et identifiant)" \
+  '(.eventsListeners // []) | index("jboss-logging") == null'
+regle "sessions hors ligne du passager : 30 jours d'inactivité, 90 jours au plus (ADR 0077)" \
+  '.offlineSessionIdleTimeout == 2592000 and .offlineSessionMaxLifespanEnabled == true and .offlineSessionMaxLifespan == 7776000'
 
 if [ "$echecs" -gt 0 ]; then
   printf '%d règle(s) non respectée(s).\n' "$echecs"

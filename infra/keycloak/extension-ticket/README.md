@@ -106,7 +106,7 @@ L'essai démarre un Keycloak éphémère (`start-dev`, base H2 jetable), crée l
 
 L'interface « authentificateur » de Keycloak est **interne** (`KC-SERVICES0047` au démarrage : « may change without notice »). À chaque montée de version :
 
-1. changer d'un seul geste `keycloak.version` du `pom.xml`, l'image du `Dockerfile` (étiquette et condensé), `infra/docker-compose.yml` et `infra/recette/compose.yaml` : le workflow refuse des versions différentes, ou un condensé du `Dockerfile` différent de la recette ;
+1. changer d'un seul geste `keycloak.version` du `pom.xml`, l'image du `Dockerfile` (étiquette et condensé) et `infra/docker-compose.yml` : le workflow refuse des versions différentes. La recette n'a pas de version à part : son image est construite depuis ce même `Dockerfile` (`infra/recette/images/image-keycloak.sh`) et son compose la reçoit par `FIDJU_KEYCLOAK_IMAGE` ;
 2. vérifier que les `provided` du `pom.xml` suivent la distribution (Jackson, `jakarta.ws.rs-api`) ;
 3. laisser la CI refaire les tests et l'essai ; tout écart se corrige avant la fusion, jamais en assouplissant l'essai.
 
@@ -120,13 +120,10 @@ Fait dans l'environnement de développement (`infra/docker-compose.yml`, `infra/
 - clé publique par la variable `FIDJU_KC_PASSENGER_TICKET_PUBLIC_KEYS` (vide par défaut, fermé sans clé), paire générée sur le poste par `infra/scripts/generer-cle-ticket.sh` ; `iss` et `aud` par `FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER` et `_AUDIENCE`, mêmes noms que le cœur ;
 - essai rejouable sur le vrai royaume : `infra/scripts/essayer-connexion-passager.sh`.
 
-Reste à faire (recette, non modifiée par cette partie) :
+Recette (partie 2b de l'issue #669, voir `infra/recette/README.md`, « Connexion du passager par ticket ») : image publiée sur GHCR, mêmes réglages qu'en développement par `infra/recette/keycloak/demarrer.sh`, prénom et nom facultatifs, journal du conteneur sans copie des événements, clé publique posée par un humain (`docs/backlog/actions/recette-cle-ticket-passager.md`). Reste à faire :
 
-- royaume et clients de recette (`infra/recette/`), mêmes réglages, `default-roles` vidé, clés publiques réelles saisies par un humain ;
-- journal d'administration : durée à décider par le product owner ;
-- création d'un compte sans nom (le profil de recette exige prénom et nom : sans eux, Keycloak refuse « Account is not fully set up ») ; nom d'utilisateur opaque (#671, partie 3) ;
-- débit du point de jeton à limiter (chaque requête anonyme, ticket absent ou faux, écrit un événement) ;
-- journaux du conteneur à 30 jours au plus ;
-- adresse IP du passager : Keycloak ne voit que celle du cœur (le ticket est présenté par le cœur) ; à traiter avec le cœur ;
+- nom d'utilisateur opaque (#671, partie 3) ;
+- débit du point de jeton à limiter (chaque requête anonyme, ticket absent ou faux, écrit un événement) : demande une image Caddy avec `caddy-ratelimit` (#28) et des valeurs à décider par le product owner ;
+- adresse IP du passager : Keycloak ne voit que celle du cœur (le ticket est présenté par le cœur). Le cœur doit envoyer `X-Forwarded-For` avec l'adresse du passager sur l'appel au point de jeton (vérifié : Keycloak l'enregistre comme adresse de l'événement) ; l'en-tête n'est digne de confiance que si Keycloak ne le lit que du cœur (`proxy-trusted-addresses`, à régler quand le réseau interne a une plage fixe) ;
 - déconnexion, suppression et désactivation (L1-ACC-03). L'essai de l'extension en donne déjà un premier constat : compte désactivé ou supprimé, jeton hors ligne refusé ; déconnexion par le point de fin de session avec le jeton hors ligne, session bien révoquée ;
 - la protection contre la force brute de Keycloak ne s'applique pas à ce flux (ni mot de passe ni identifiant à deviner, et un compte verrouillé sur un autre flux n'est pas refusé ici) ; la limite des essais de code est celle du cœur.

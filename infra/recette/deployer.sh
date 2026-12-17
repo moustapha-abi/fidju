@@ -19,7 +19,8 @@
 #      remet à jour les rôles du cœur dans la base (postgres/roles-coeur.sh) avant le démarrage
 #      du cœur ;
 #   5. attente de la santé de chaque service, puis de la fin des réglages des royaumes Keycloak
-#      (keycloak/demarrer.sh), contrôle local de la console Keycloak (tunnel) ;
+#      (keycloak/demarrer.sh), annonce de l'état de la clé du ticket passager (absente : avertissement,
+#      jamais un échec), contrôle local de la console Keycloak (tunnel) ;
 #   5b. sauvegardes (ADR 0074) : si la phrase de chiffrement pgbackrest_cipher_pass est posée sur le
 #      serveur (geste humain), l'extension compose.sauvegarde.yaml est chargée (conservation de
 #      FIDJU_BACKUP_RETENTION_DAYS jours, archive_timeout de 5 minutes), la stanza pgBackRest est
@@ -67,7 +68,7 @@ secrets_dir="$(valeur_env FIDJU_SECRETS_DIR)"
 for s in "${secrets_requis[@]}"; do
   [ -s "$secrets_dir/$s" ] || die "secret manquant : $secrets_dir/$s. Lancer infra/scripts/preparer-deploiement.sh (compte d'administration)."
 done
-for v in FIDJU_CORE_IMAGE FIDJU_BACKOFFICE_IMAGE FIDJU_CARTE_IMAGE; do
+for v in FIDJU_CORE_IMAGE FIDJU_BACKOFFICE_IMAGE FIDJU_CARTE_IMAGE FIDJU_KEYCLOAK_IMAGE; do
   [[ "$(valeur_env "$v")" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] ||
     die "$v doit désigner une image GHCR par empreinte (…@sha256:…)."
 done
@@ -84,6 +85,15 @@ chmod 0755 "$apk_dir" "$apk_dir/versions"  # lisible par le frontal (sans CAP_DA
 if [ ! -s "$secrets_dir/apk_basic_auth_hash" ]; then
   install -m 0444 "$nouveau/recette/apk/acces-verrouille.hash" "$secrets_dir/apk_basic_auth_hash"
   log "   secret apk_basic_auth_hash créé, verrouillé (aucun mot de passe valable)"
+fi
+
+# Clé PUBLIQUE du ticket de connexion du passager (L1-ACC-01) : montée dans Keycloak (secret
+# passenger_ticket_public_keys). Créée VIDE si elle manque : un fichier absent ferait échouer le démarrage de
+# la pile. Vide, aucun ticket n'est accepté et le déploiement réussit ; le geste humain qui la remplit est
+# docs/backlog/actions/recette-cle-ticket-passager.md. Un fichier déjà rempli n'est jamais touché.
+if [ ! -e "$secrets_dir/passenger_ticket_public_keys" ]; then
+  install -m 0444 /dev/null "$secrets_dir/passenger_ticket_public_keys"
+  log "   secret passenger_ticket_public_keys créé, vide (aucun ticket passager accepté tant qu'il est vide)"
 fi
 
 # Fichiers compose : avec l'extension de sauvegarde si la phrase de chiffrement est posée (ADR 0074).
@@ -211,7 +221,15 @@ until reglages | grep -qF 'réglages terminés'; do
   fi
   sleep 5
 done
-log "   Keycloak : royaumes master et fidju réglés (double facteur du back-office, client fidju-backoffice)"
+log "   Keycloak : royaumes master et fidju réglés (double facteur du back-office, client fidju-backoffice, connexion du passager)"
+# État de la clé du ticket passager, lu dans ces mêmes lignes : sans clé, le déploiement réussit mais aucun
+# passager ne peut se connecter. Annoncé, jamais bloquant.
+etat_cle="$(reglages | sed -n 's/^.*\[fidju-keycloak\] \(ticket passager : .*\)$/\1/p' | tail -n 1)" || etat_cle=""
+log "   ${etat_cle:-ticket passager : état de la clé inconnu}"
+case "$etat_cle" in
+  *"clé(s) publique(s) réglée(s)"*) ;;
+  *) echo "::warning title=Ticket passager : aucune clé acceptée::Aucun passager ne peut se connecter à la recette : la clé publique du ticket n'est pas posée sur le serveur (ou son fichier est illisible). Voir docs/backlog/actions/recette-cle-ticket-passager.md." ;;
+esac
 
 # Console d'administration Keycloak : servie sur 127.0.0.1:8180 (tunnel SSH), jamais publique.
 # Le royaume master doit annoncer l'adresse du tunnel (réglage de keycloak/demarrer.sh), sinon la

@@ -13,6 +13,9 @@ on:
       - 'infra/keycloak/extension-ticket/**'
       - 'infra/keycloak/realm-fidju.json'
       - 'infra/keycloak/demarrer-dev.sh'
+      - 'infra/recette/keycloak/**'
+      - 'infra/recette/images/image-keycloak.sh'
+      - 'infra/scripts/essayer-connexion-passager-recette.sh'
       - 'infra/scripts/essayer-connexion-passager.sh'
       - 'infra/scripts/generer-cle-ticket.sh'
       - 'infra/.env.example'
@@ -48,22 +51,26 @@ jobs:
           shellcheck -x essai/essayer-ticket.sh essai/ticket-lib.sh ../../scripts/essayer-connexion-passager.sh \
             ../../scripts/generer-cle-ticket.sh ../demarrer-dev.sh ../../scripts/check-stack.sh
           bash -n essai/essayer-ticket.sh
-          # Une seule version de Keycloak partout : pom, Dockerfile, compose de développement et de recette,
-          # et le condensé du Dockerfile est celui de la recette.
+          # Une seule version de Keycloak partout : pom, Dockerfile et compose de développement. La recette n'a plus
+          # d'image Keycloak écrite dans son compose : elle prend l'image construite ici (FIDJU_KEYCLOAK_IMAGE, workflow
+          # « Recette »), donc le même Dockerfile, le même condensé de base.
           pom="$(sed -n 's|.*<keycloak.version>\(.*\)</keycloak.version>.*|\1|p' pom.xml)"
           docker_tag="$(sed -n 's|^FROM quay.io/keycloak/keycloak:\([0-9.]*\)@.*|\1|p' Dockerfile)"
           # Développement : le service keycloak est construit depuis ce dossier ; son étiquette porte la version.
           dev_tag="$(sed -n 's|^[[:space:]]*image:[[:space:]]*fidju-keycloak-ticket:\([0-9.]*\)[[:space:]]*$|\1|p' ../../docker-compose.yml | head -n 1)"
           grep -q 'context: ./keycloak/extension-ticket' ../../docker-compose.yml \
             || { echo "Le service keycloak du compose de développement doit être construit depuis keycloak/extension-ticket." >&2; exit 1; }
-          recette_tag="$(sed -n 's|^[[:space:]]*image:[[:space:]]*quay.io/keycloak/keycloak:\([0-9.]*\)@.*|\1|p' ../../recette/compose.yaml | head -n 1)"
-          docker_digest="$(sed -n 's|^FROM quay.io/keycloak/keycloak:[0-9.]*@\(sha256:[0-9a-f]*\).*|\1|p' Dockerfile)"
-          recette_digest="$(sed -n 's|^[[:space:]]*image:[[:space:]]*quay.io/keycloak/keycloak:[0-9.]*@\(sha256:[0-9a-f]*\).*|\1|p' ../../recette/compose.yaml | head -n 1)"
-          echo "pom=$pom Dockerfile=$docker_tag développement=$dev_tag recette=$recette_tag"
-          [ -n "$pom" ] && [ "$pom" = "$docker_tag" ] && [ "$pom" = "$dev_tag" ] && [ "$pom" = "$recette_tag" ] \
+          echo "pom=$pom Dockerfile=$docker_tag développement=$dev_tag"
+          [ -n "$pom" ] && [ "$pom" = "$docker_tag" ] && [ "$pom" = "$dev_tag" ] \
             || { echo "Versions de Keycloak différentes : l'extension et son essai sont à refaire sur la version en service." >&2; exit 1; }
-          [ -n "$docker_digest" ] && [ "$docker_digest" = "$recette_digest" ] \
-            || { echo "Le condensé de l'image Keycloak du Dockerfile diffère de celui de la recette." >&2; exit 1; }
+          # Recette : image désignée par variable, construite depuis ce dossier par le workflow « Recette ».
+          grep -qE '^[[:space:]]*image:[[:space:]]*\$\{FIDJU_KEYCLOAK_IMAGE:\?' ../../recette/compose.yaml \
+            || { echo "Le service keycloak du compose de recette doit prendre l'image \${FIDJU_KEYCLOAK_IMAGE}." >&2; exit 1; }
+          if grep -q 'quay.io/keycloak' ../../recette/compose.yaml; then
+            echo "Le compose de recette ne doit plus nommer d'image Keycloak : celle de l'extension est la seule." >&2; exit 1
+          fi
+          grep -q 'infra/keycloak/extension-ticket' ../../recette/images/image-keycloak.sh \
+            || { echo "image-keycloak.sh doit construire l'image depuis infra/keycloak/extension-ticket." >&2; exit 1; }
 
       - name: Installer le JDK 21 (Temurin) avec cache Maven
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1

@@ -37,7 +37,7 @@ Le mot de passe de ce compte du back-office est choisi et saisi par vous seul, d
 3. **Changer de royaume** : menu en haut à gauche, choisir **fidju** (et non `master`). Tout ce qui suit se fait dans le royaume **fidju**.
 4. **Users**, **Add user** :
    - **Username** : `<votre identifiant>` ;
-   - **First name** : `<votre prénom>` et **Last name** : `<votre nom>` (obligatoires : la console refuse la création sans eux) ;
+   - **First name** : `<votre prénom>` et **Last name** : `<votre nom>` (à saisir quand même pour le personnel : leur absence n'est plus contrôlée par Keycloak, mais le back-office affiche votre prénom et votre nom dans l'en-tête) ;
    - **Email** : facultatif ; `<votre adresse professionnelle>` si vous le souhaitez. La recette n'envoie aucun courriel, et l'adresse ne sert pas à se connecter ;
    - aucune action requise à cocher : le double facteur est imposé par le flux de connexion ;
    - **Create**.
