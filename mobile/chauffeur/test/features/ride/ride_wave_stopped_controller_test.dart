@@ -291,7 +291,7 @@ void main() {
       await stopWith(tester, 401);
 
       container.invalidate(rideControllerProvider);
-      await tester.pump();
+      await tester.pump(interval * 3);
 
       expect(state().waveReadStopped, isFalse);
       expect(state().ride, isNull);
