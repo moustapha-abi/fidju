@@ -699,7 +699,7 @@ client_coeur_json() { # $1 : secret
 {
   "clientId": "$client_coeur",
   "name": "Cœur FIDJU",
-  "description": "Cœur Spring Boot : administration des comptes du royaume (création, rôles, désactivation), par le compte de service seul, avec manage-users et view-users. Il n'obtient pas les jetons des passagers (ADR 0077). Réglé par demarrer.sh à chaque démarrage, selon le secret posé sur le serveur : un changement fait dans la console est défait au déploiement suivant.",
+  "description": "Cœur : administration des comptes (manage-users, view-users), compte de service seul. Réglé par demarrer.sh.",
   "enabled": true,
   "protocol": "openid-connect",
   "publicClient": false,
