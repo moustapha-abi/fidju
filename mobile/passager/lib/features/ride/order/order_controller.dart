@@ -95,6 +95,9 @@ class _Attempt {
   String? estimateKey;
 }
 
+/// Lecture de la course ouverte en cours (voir [OrderController.recoverOpenRide]).
+typedef _Recovery = ({int epoch, Future<bool> reading});
+
 /// Le trajet et le mode choisis : deux commandes qui diffèrent d'un seul champ
 /// n'ont pas la même clé.
 typedef _Trip = ({
@@ -113,6 +116,9 @@ typedef _Trip = ({
 ///   gardée, le passager la renvoie lui-même.
 class OrderController extends Notifier<OrderState> {
   _Attempt? _attempt;
+
+  /// Lecture de la course ouverte en cours, avec l'époque de la session qui l'a lancée.
+  _Recovery? _recovery;
 
   @override
   OrderState build() {
@@ -173,8 +179,26 @@ class OrderController extends Notifier<OrderState> {
   /// statuts de [RideApi.resumableStatuses]) et la met en suivi. Vrai si une course a été retrouvée. Sans réseau ou en cas
   /// d'erreur, rien ne change : l'accueil reste utilisable. Ne fait rien si une
   /// commande est déjà en cours.
+  ///
+  /// Une lecture déjà en cours pour la même session est partagée : au retour d'une
+  /// session, le lancement (`rideRecoveryProvider`) et le suivi (`reopenOpenRide`) la
+  /// demandent ensemble, et une seule lecture part. Une lecture commencée sous une autre
+  /// session n'est pas partagée (son résultat serait écarté).
   Future<bool> recoverOpenRide() async {
     if (state.phase != OrderPhase.idle) return false;
+    final int epoch = ref.read(sessionControllerProvider.notifier).sessionEpoch;
+    final _Recovery? running = _recovery;
+    if (running != null && running.epoch == epoch) return running.reading;
+    // Posée avant tout `await` : l'appel suivant trouve la lecture en cours.
+    late final Future<bool> reading;
+    reading = _readOpenRide().whenComplete(() {
+      if (identical(_recovery?.reading, reading)) _recovery = null;
+    });
+    _recovery = (epoch: epoch, reading: reading);
+    return reading;
+  }
+
+  Future<bool> _readOpenRide() async {
     final PlacedRide? ride = await _findOpenRide();
     if (!ref.mounted || ride == null || state.phase != OrderPhase.idle) return false;
     state = OrderState(phase: OrderPhase.placed, ride: ride);
