@@ -205,6 +205,28 @@ void main() {
       expect(gateway.created, isEmpty);
     });
 
+    test('rouvrir l\'écran d\'une alerte gardée relance l\'envoi tout de suite', () async {
+      gateway.keep(demoRideId, 'cle-1');
+      await settle();
+      final int before = gateway.retries;
+
+      controller().open(demoRideId);
+      await settle();
+      controller().leave();
+      controller().open(demoRideId);
+      await settle();
+
+      expect(gateway.retries, before + 2, reason: 'une relance à chaque ouverture, sans plafond ajouté');
+      expect(gateway.created, isEmpty, reason: 'même alerte, même clé : rien de recréé');
+    });
+
+    test('ouvrir l\'écran sans alerte gardée ne relance rien', () async {
+      controller().open(demoRideId);
+      await settle();
+
+      expect(gateway.retries, 0);
+    });
+
     test('alerte gardée avant le démarrage : l\'état est lu depuis la file au démarrage', () async {
       final FakeAlertGateway restarted = FakeAlertGateway()..keep(demoRideId, 'cle-9');
       container = alertContainer(restarted);

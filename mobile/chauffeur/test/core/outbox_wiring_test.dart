@@ -837,7 +837,7 @@ void main() {
       });
     }
 
-    test('alerte en échec (503) : l\'action de course part, l\'alerte reste avec sa clé', () async {
+    test('alerte en échec (503) : une action créée après elle l\'attend, l\'alerte repart d\'abord', () async {
       final ProviderContainer c = await phone.start();
       await phone.signIn('chauffeur-A');
       c.read(outboxLifecycleProvider);
@@ -850,13 +850,37 @@ void main() {
         operation: ApiOperation.openShift,
         body: <String, Object>{'startOdometerKm': 12486},
       );
+
+      expect(shift, isA<Queued>(), reason: 'jamais devant une alerte en échec');
+      expect(phone.shiftCalls, isEmpty);
+
+      phone.failAlerts = false;
+      phone.network.changes.add(true);
       await settle();
 
-      // L'ouverture de service n'est pas retenue par l'alerte qui échoue.
-      expect(shift, isA<Sent>());
+      expect(phone.core.map((http.Request r) => r.url.path).where((String p) => p == _alertsPath || p == _shiftsPath),
+          <String>[_alertsPath, _alertsPath, _shiftsPath], reason: 'l\'alerte part avant l\'action créée après elle');
+      expect(_key(phone.alertCalls.last), alertKey);
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('action plus ancienne : elle part malgré l\'alerte en échec', () async {
+      final ProviderContainer c = await phone.start();
+      await phone.signIn('chauffeur-A');
+      c.read(outboxLifecycleProvider);
+      phone.holdShifts = true;
+      final String shiftKey = await phone.queueOpenShift();
+      phone.failAlerts = true;
+      final AlertResult queued = await c.read(alertGatewayProvider).send(rideId);
+      final String alertKey = (queued as AlertQueued).idempotencyKey!;
+
+      phone.holdShifts = false;
+      phone.network.changes.add(true);
+      await settle();
+
       final List<OutboxEntry> left = await phone.store.all();
       expect(left.map((OutboxEntry e) => e.idempotencyKey), <String>[alertKey]);
-      expect(phone.shiftCalls, hasLength(1));
+      expect(phone.shiftCalls.map(_key).last, shiftKey);
     });
   });
 

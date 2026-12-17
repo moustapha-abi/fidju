@@ -33,15 +33,18 @@ import 'outbox_types.dart';
 /// - une action de plus de `OutboxConfig.maxAge` est purgée sans envoi, au
 ///   début de chaque cycle ;
 /// - exception déclarée par l'app (`OutboxConfig.independentOperations`) : une action
-///   d'une opération indépendante part en PREMIER à chaque cycle, sans attendre les actions
-///   retenues devant elle, et quand elle reste en file (coupure, 5xx, 429, `Retry-After`
-///   propre) les autres partent quand même. Chaque action indépendante est suivie par sa propre
-///   attente. Les actions ordinaires gardent entre elles l'ordre strict, jamais modifié : la
-///   mise à l'écart (refus d'accès) vise le compte entier et garde l'ordre de création ; une
-///   pause après 401, un refus d'accès ou un changement de compte pendant l'envoi d'une action
-///   indépendante arrête tout le cycle. Un cycle déjà en cours (appels lents) n'est pas
-///   interrompu : l'envoi suivant l'attend (cycles en série, `ApiClient.config.requestTimeout`
-///   par appel).
+///   d'une opération indépendante n'attend PAS les actions créées avant elle, mais toute
+///   action ordinaire créée APRÈS elle l'attend, comme dans l'ordre strict (une fin de course
+///   ne double jamais une alerte en échec). Les actions créées avant elle partent même si elle
+///   reste en file (coupure, 5xx, 429, `Retry-After` propre). Chaque action indépendante est
+///   suivie par sa propre attente. Entre deux actions d'un cycle, la file est relue : une action
+///   indépendante créée pendant le cycle part avant la suivante, et n'attend que l'appel en cours.
+///   Les actions ordinaires gardent entre elles l'ordre strict, jamais modifié : la mise à
+///   l'écart (refus d'accès) vise le compte entier et garde l'ordre de création ; une pause
+///   après 401, un refus d'accès ou un changement de compte pendant l'envoi d'une action
+///   indépendante arrête tout le cycle. Un appel déjà en cours (lent) n'est pas interrompu
+///   (`ApiClient.config.requestTimeout` par appel, 15 s par défaut) ; les appels lents d'un même
+///   cycle s'additionnent, car aucun délai ne borne le cycle entier.
 ///
 /// N'écrit aucun journal ; aucune exception ne reprend un corps de requête.
 class OutboxProcessor {
@@ -61,6 +64,10 @@ class OutboxProcessor {
 
   final StreamController<OutboxOutcome> _outcomes = StreamController<OutboxOutcome>.broadcast();
   final Map<String, DateTime> _notBefore = <String, DateTime>{};
+
+  /// Clés dont l'attente vient d'un `Retry-After` du cœur : jamais sautée par `retryIndependentNow`.
+  final Set<String> _serverDelayed = <String>{};
+  final StreamController<String> _kept = StreamController<String>.broadcast();
   Future<void> _tail = Future<void>.value();
   bool _paused = false;
 
@@ -70,6 +77,10 @@ class OutboxProcessor {
   /// Résultats définitifs (envoyée ou refusée) des actions de la file.
   Stream<OutboxOutcome> get outcomes => _outcomes.stream;
 
+  /// Clé de chaque action qui reste en file à l'issue de son essai (échec, attente pas écoulée).
+  /// Sert à rendre la main dès que le sort d'une action est connu.
+  Stream<String> get kept => _kept.stream;
+
   /// Vrai après un 401, jusqu'à [resume].
   bool get isPaused => _paused;
 
@@ -78,12 +89,13 @@ class OutboxProcessor {
 
   /// Lance un cycle (les cycles s'enchaînent, jamais en parallèle) et rend les
   /// résultats définitifs obtenus pendant ce cycle. [force] ignore les attentes
-  /// croissantes (retour du réseau).
-  Future<List<OutboxOutcome>> process({bool force = false}) {
+  /// croissantes (retour du réseau). [retryIndependentNow] ignore l'attente croissante des
+  /// actions indépendantes seulement, jamais un `Retry-After` reçu du cœur.
+  Future<List<OutboxOutcome>> process({bool force = false, bool retryIndependentNow = false}) {
     final Completer<List<OutboxOutcome>> done = Completer<List<OutboxOutcome>>();
     _tail = _tail.then((_) async {
       try {
-        done.complete(await _cycle(force: force));
+        done.complete(await _cycle(force: force, retryIndependentNow: retryIndependentNow));
       } on Object catch (error, stack) {
         done.completeError(error, stack);
       }
@@ -94,7 +106,7 @@ class OutboxProcessor {
   /// Purge les actions de plus de [OutboxConfig.maxAge] sans les envoyer.
   Future<int> purgeExpired() => _store.purgeCreatedBefore(_now().toUtc().subtract(config.maxAge));
 
-  Future<List<OutboxOutcome>> _cycle({required bool force}) async {
+  Future<List<OutboxOutcome>> _cycle({required bool force, required bool retryIndependentNow}) async {
     final List<OutboxOutcome> outcomes = <OutboxOutcome>[];
     await purgeExpired();
     if (_paused) return outcomes;
@@ -102,21 +114,36 @@ class OutboxProcessor {
     if (userId == null) return outcomes;
 
     _heldAside = false;
-    final List<OutboxEntry> entries = await _store.pendingFor(userId);
-    _notBefore.removeWhere((String key, _) => !entries.any((OutboxEntry e) => e.idempotencyKey == key));
-    // Les actions des opérations indépendantes d'abord : jamais retenues par les autres, et ne
-    // retenant pas les autres.
-    for (final OutboxEntry entry in entries.where(_isIndependent)) {
-      final _Step step = await _step(entry, userId, force, outcomes);
-      if (step == _Step.stop) return outcomes;
-      if (step == _Step.kept && (_paused || _heldAside || await _users.currentUserId() != userId)) {
-        return outcomes;
+    final List<OutboxEntry> first = await _store.pendingFor(userId);
+    _notBefore.removeWhere((String key, _) => !first.any((OutboxEntry e) => e.idempotencyKey == key));
+    _serverDelayed.removeWhere((String key) => !_notBefore.containsKey(key));
+    final Set<String> tried = <String>{};
+    final Set<String> keptIndependent = <String>{};
+    while (true) {
+      // La file est relue à chaque tour : une action indépendante créée pendant le cycle part
+      // avant l'action ordinaire suivante.
+      final List<OutboxEntry> entries = await _store.pendingFor(userId);
+      for (final OutboxEntry entry in entries.where(_isIndependent)) {
+        if (!tried.add(entry.idempotencyKey)) continue;
+        final _Step step = await _step(entry, userId, force, retryIndependentNow, outcomes);
+        if (step == _Step.stop) return outcomes;
+        if (step == _Step.done) continue;
+        keptIndependent.add(entry.idempotencyKey);
+        if (step == _Step.kept && (_paused || _heldAside || await _users.currentUserId() != userId)) {
+          return outcomes;
+        }
       }
+      // Première action ordinaire : elle n'attend pas les actions indépendantes créées après
+      // elle, mais attend celles créées avant elle qui sont restées en file.
+      final int ordinary = entries.indexWhere((OutboxEntry e) => !_isIndependent(e));
+      if (ordinary < 0) return outcomes;
+      final int blockedBy = entries.indexWhere(
+        (OutboxEntry e) => keptIndependent.contains(e.idempotencyKey) && _isIndependent(e),
+      );
+      if (blockedBy >= 0 && blockedBy < ordinary) return outcomes;
+      final _Step step = await _step(entries[ordinary], userId, force, retryIndependentNow, outcomes);
+      if (step != _Step.done) return outcomes;
     }
-    for (final OutboxEntry entry in entries.where((OutboxEntry e) => !_isIndependent(e))) {
-      if (await _step(entry, userId, force, outcomes) != _Step.done) break;
-    }
-    return outcomes;
   }
 
   bool _isIndependent(OutboxEntry entry) => config.independentOperations.any(
@@ -124,9 +151,20 @@ class OutboxProcessor {
   );
 
   /// Traite une action du cycle : attente, compte, âge maximal, envoi.
-  Future<_Step> _step(OutboxEntry entry, String userId, bool force, List<OutboxOutcome> outcomes) async {
+  Future<_Step> _step(
+    OutboxEntry entry,
+    String userId,
+    bool force,
+    bool retryIndependentNow,
+    List<OutboxOutcome> outcomes,
+  ) async {
     final DateTime? notBefore = _notBefore[entry.idempotencyKey];
-    if (!force && notBefore != null && _now().isBefore(notBefore)) return _Step.waiting;
+    final bool skipBackoff =
+        retryIndependentNow && _isIndependent(entry) && !_serverDelayed.contains(entry.idempotencyKey);
+    if (!force && !skipBackoff && notBefore != null && _now().isBefore(notBefore)) {
+      _kept.add(entry.idempotencyKey);
+      return _Step.waiting;
+    }
     // Le compte a pu changer pendant le cycle : jamais sous le jeton d'un autre.
     if (await _users.currentUserId() != userId) return _Step.stop;
     // Les envois précédents ont pu faire passer l'action au-delà de l'âge maximal : elle est
@@ -137,7 +175,10 @@ class OutboxProcessor {
       return _Step.done;
     }
     final OutboxOutcome? outcome = await _attempt(entry);
-    if (outcome == null) return _Step.kept;
+    if (outcome == null) {
+      _kept.add(entry.idempotencyKey);
+      return _Step.kept;
+    }
     outcomes.add(outcome);
     return _Step.done;
   }
@@ -171,7 +212,12 @@ class OutboxProcessor {
           await _keep(entry, problem.code ?? '${problem.status}', _backoff(entry.attempts + 1));
           return null;
         case ApiErrorKind.retryAfter:
-          await _keep(entry, problem.code ?? '${problem.status}', problem.retryAfter ?? config.defaultRetryAfter);
+          await _keep(
+            entry,
+            problem.code ?? '${problem.status}',
+            problem.retryAfter ?? config.defaultRetryAfter,
+            fromServer: true,
+          );
           return null;
         case ApiErrorKind.authRequired:
           // Le refus ne concerne que la session de l'auteur : si le compte a
@@ -201,6 +247,7 @@ class OutboxProcessor {
 
   Future<void> _finish(OutboxEntry entry, EnqueueResult result) async {
     _notBefore.remove(entry.idempotencyKey);
+    _serverDelayed.remove(entry.idempotencyKey);
     await _store.delete(entry.idempotencyKey);
     _outcomes.add(OutboxOutcome(entry.idempotencyKey, result));
   }
@@ -230,8 +277,13 @@ class OutboxProcessor {
     if (!_users.refusalStillApplies(entry.userId, sessionMark)) await _store.release(entry.userId);
   }
 
-  Future<void> _keep(OutboxEntry entry, String errorCode, Duration wait) async {
+  Future<void> _keep(OutboxEntry entry, String errorCode, Duration wait, {bool fromServer = false}) async {
     _notBefore[entry.idempotencyKey] = _now().add(wait);
+    if (fromServer) {
+      _serverDelayed.add(entry.idempotencyKey);
+    } else {
+      _serverDelayed.remove(entry.idempotencyKey);
+    }
     await _store.recordAttempt(entry, errorCode);
   }
 
@@ -261,7 +313,10 @@ class OutboxProcessor {
   }
 
   /// Libère le flux de résultats.
-  Future<void> dispose() => _outcomes.close();
+  Future<void> dispose() async {
+    await _kept.close();
+    await _outcomes.close();
+  }
 }
 
 /// Issue du traitement d'une action dans un cycle.

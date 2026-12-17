@@ -115,9 +115,10 @@ class OutboxConfig {
 
   /// Opérations que l'app déclare indépendantes des autres actions (par exemple l'alerte de
   /// sécurité, que le cœur accepte sans rien d'autre en amont). Vide par défaut : ordre strict.
-  /// Une action de ces opérations (même méthode, même chemin exact) part en premier à chaque
-  /// cycle, sans attendre les actions retenues, et son échec ne retient pas les autres. Ni sa clé,
-  /// ni son compte, ni son âge maximal, ni ses règles d'erreur ne changent.
+  /// Une action de ces opérations n'attend pas les actions créées avant elle, mais les actions
+  /// créées après elle l'attendent (ordre strict : une fin de course ne double jamais une alerte
+  /// en échec). Même méthode, même chemin exact. Ni sa clé, ni son compte, ni son âge maximal, ni
+  /// ses règles d'erreur ne changent.
   final List<ApiOperation> independentOperations;
 }
 

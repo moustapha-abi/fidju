@@ -15,6 +15,11 @@ class FakeTransport implements AlertTransport {
   Object? readError;
 
   final List<Object?> enqueued = <Object?>[];
+  int retries = 0;
+
+  @override
+  Future<void> retryNow() async => retries++;
+
   final StreamController<List<OutboxPendingAction>> pending =
       StreamController<List<OutboxPendingAction>>.broadcast();
   final StreamController<OutboxOutcome> results = StreamController<OutboxOutcome>.broadcast();
@@ -111,6 +116,8 @@ void main() {
         isA<AlertQueued>().having((AlertQueued r) => r.idempotencyKey, 'clé', 'cle-deja-la'),
       );
       expect(transport.enqueued, isEmpty);
+      await Future<void>.delayed(Duration.zero);
+      expect(transport.retries, 1, reason: 'retrouvée : relancée tout de suite');
     });
 
     test('file illisible : l\'erreur remonte, rien n\'est enregistré', () async {

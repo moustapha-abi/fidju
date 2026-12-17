@@ -35,6 +35,12 @@ class FakeAlertGateway implements AlertGateway {
   final List<String> sent = <String>[];
 
   /// Alertes réellement créées dans la file (course, clé).
+  /// Relances immédiates demandées (réouverture de l'écran d'une alerte gardée).
+  int retries = 0;
+
+  @override
+  Future<void> retryNow() async => retries++;
+
   final List<(String rideId, String key)> created = <(String, String)>[];
 
   /// Alertes gardées dans la file.

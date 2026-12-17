@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -90,6 +92,10 @@ abstract interface class AlertGateway {
   /// Résultats définitifs des alertes de la file. Les résultats des autres actions de la file
   /// y figurent aussi ; l'appelant les reconnaît par la clé.
   Stream<AlertOutcome> get outcomes;
+
+  /// Relance tout de suite l'envoi des alertes gardées, avec leur clé, sans attendre l'attente
+  /// croissante de la file ; un `Retry-After` reçu du cœur reste respecté. Ne lève pas.
+  Future<void> retryNow();
 }
 
 /// File d'envoi utilisée par [ApiAlertGateway] ; la version réelle ([OutboxAlertTransport])
@@ -108,6 +114,9 @@ abstract interface class AlertTransport {
 
   /// Résultats définitifs des actions de la file.
   Stream<OutboxOutcome> get outcomes;
+
+  /// Relance tout de suite les alertes gardées (voir [AlertGateway.retryNow]).
+  Future<void> retryNow();
 }
 
 /// [AlertTransport] du socle : file locale de la session.
@@ -131,6 +140,11 @@ class OutboxAlertTransport implements AlertTransport {
 
   @override
   Stream<OutboxOutcome> get outcomes => outbox.outcomes;
+
+  @override
+  Future<void> retryNow() async {
+    await outbox.retryIndependentNow();
+  }
 }
 
 /// Codes d'erreur de `triggerSafetyAlert` rangés pour l'interface. Un code inconnu
@@ -173,7 +187,11 @@ class ApiAlertGateway implements AlertGateway {
     // Une alerte de cette course déjà dans la file : on la retrouve, on n'en crée pas une
     // seconde. Une lecture de la file qui échoue lève : l'appelant n'affirme rien.
     final String? existing = await _transport.pendingKeyForRide(rideId);
-    if (existing != null) return AlertQueued(existing);
+    if (existing != null) {
+      // Retrouvée : on la relance tout de suite plutôt que d'attendre l'attente croissante.
+      unawaited(retryNow());
+      return AlertQueued(existing);
+    }
     final EnqueueResult result;
     try {
       result = await _transport.enqueue(body: <String, Object>{'rideId': rideId});
@@ -194,6 +212,15 @@ class ApiAlertGateway implements AlertGateway {
 
   static AlertResult _refused(ApiProblem problem) =>
       AlertRefused(alertFailureFromProblem(problem), traceId: problem.traceId);
+
+  @override
+  Future<void> retryNow() async {
+    try {
+      await _transport.retryNow();
+    } on Object {
+      // La file reste maîtresse de ses essais : rien n'est affirmé ici.
+    }
+  }
 
   @override
   Stream<List<PendingAlert>> watchPending() => _transport.watchPending().map(

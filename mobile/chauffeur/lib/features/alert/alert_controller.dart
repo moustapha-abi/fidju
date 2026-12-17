@@ -22,7 +22,9 @@ import 'alert_state.dart';
 /// - l'état est suivi tant que l'app tourne (lu au démarrage depuis la file) : l'attente, l'envoi
 ///   tardif et le refus définitif se lisent aussi sur la course, écran d'alerte fermé
 ///   ([AlertState.showsNotice]) ;
-/// - aucun renvoi manuel d'une alerte gardée : la file s'en charge. Seul un envoi dont l'issue
+/// - aucun renvoi manuel d'une alerte gardée : la file s'en charge. Rouvrir l'écran d'une
+///   alerte gardée la relance pourtant tout de suite (`AlertGateway.retryNow`), avec la même clé,
+///   sans attendre l'attente croissante et en respectant un `Retry-After` reçu. Seul un envoi dont l'issue
 ///   est inconnue ([AlertFailure.unexpected]) se refait par un geste, et crée alors une
 ///   nouvelle alerte.
 ///
@@ -104,6 +106,7 @@ class AlertController extends Notifier<AlertState> {
       for (final PendingAlert alert in alerts) {
         if (alert.rideId == state.rideId) {
           _adopt(alert);
+          if (state.screenOpen) unawaited(_gateway.retryNow());
           return;
         }
       }
@@ -168,6 +171,8 @@ class AlertController extends Notifier<AlertState> {
         }
       }
     }
+    // Alerte gardée : on rouvre l'écran, donc on relance l'envoi tout de suite, avec la même clé.
+    if (state.phase == AlertPhase.queued) unawaited(_gateway.retryNow());
     unawaited(_network?.cancel());
     _network = null;
     try {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -80,18 +82,143 @@ void main() {
     expect(await rows(), isEmpty);
   });
 
-  test('opération indépendante en échec (503) : les autres actions partent, elle reste avec sa clé', () async {
+  test('alerte en échec : les actions créées APRÈS elle l\'attendent, elle repart d\'abord au retour', () async {
     start();
     server(ordinary: ok, urgentReply: () => problem(503, 'SERVICE_UNAVAILABLE'));
     final EnqueueResult u = await h.repository.enqueue(operation: urgent, body: <String, Object?>{});
     expect(u, isA<Queued>());
     final String urgentKey = (u as Queued).idempotencyKey!;
 
-    final EnqueueResult other = await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+    final EnqueueResult complete = await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+    final EnqueueResult close = await h.repository.enqueue(operation: closeShift, body: <String, Object?>{});
 
-    expect(other, isA<Sent>(), reason: 'l’alerte en échec ne retient pas les autres');
-    final List<OutboxEntry> left = await rows();
-    expect(left.single.idempotencyKey, urgentKey);
+    expect(complete, isA<Queued>(), reason: 'une fin de course ne double pas une alerte en échec');
+    expect(close, isA<Queued>(), reason: 'ni la fermeture du service');
+    expect(paths(), <String>[urgent.path], reason: 'seule l\'alerte a été tentée');
+    expect((await rows()).first.idempotencyKey, urgentKey);
+
+    server(ordinary: ok, urgentReply: ok);
+    h.now = h.now.add(const Duration(minutes: 5));
+    final List<OutboxOutcome> outcomes = await h.repository.process();
+    expect(outcomes.first.idempotencyKey, urgentKey);
+    expect(paths(), <String>[urgent.path, urgent.path, collectPayment.path, closeShift.path]);
+    expect(await rows(), isEmpty);
+  });
+
+  test('action plus ancienne que l\'alerte : elle part même si l\'alerte est en échec', () async {
+    start();
+    h.offline();
+    await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 1});
+    await h.repository.enqueue(operation: urgent, body: <String, Object?>{});
+    h.requests.clear();
+
+    server(ordinary: ok, urgentReply: () => problem(503, 'SERVICE_UNAVAILABLE'));
+    h.now = h.now.add(const Duration(minutes: 5));
+    final List<OutboxOutcome> outcomes = await h.repository.process();
+
+    expect(paths(), <String>[urgent.path, collectPayment.path]);
+    expect(outcomes, hasLength(1));
+    expect((await rows()).single.path, urgent.path);
+  });
+
+  test('alerte créée pendant un cycle : elle part dès la fin de l\'appel en cours, avant l\'action suivante', () async {
+    start();
+    h.offline();
+    await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+    await h.repository.enqueue(operation: closeShift, body: <String, Object?>{});
+    h.requests.clear();
+
+    final Completer<void> gate = Completer<void>();
+    h.reply = (SeenRequest r) async {
+      if (r.path == collectPayment.path) await gate.future;
+      return ok();
+    };
+    final Future<List<OutboxOutcome>> cycle = h.repository.process(force: true);
+    await pumpEventQueue();
+    expect(paths(), <String>[collectPayment.path], reason: 'premier appel en cours, lent');
+
+    final Future<EnqueueResult> alert = h.repository.enqueue(operation: urgent, body: <String, Object?>{});
+    await pumpEventQueue();
+    gate.complete();
+    expect(await alert, isA<Sent>());
+    await cycle;
+
+    expect(paths(), <String>[collectPayment.path, urgent.path, closeShift.path]);
+  });
+
+  test('l\'envoi d\'une alerte rend la main dès que son sort est connu, sans attendre une action lente', () async {
+    start();
+    h.offline();
+    await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+    h.requests.clear();
+
+    final Completer<void> gate = Completer<void>();
+    h.reply = (SeenRequest r) async {
+      if (r.path == collectPayment.path) await gate.future;
+      return problem(503, 'SERVICE_UNAVAILABLE');
+    };
+    h.now = h.now.add(const Duration(minutes: 5));
+    final EnqueueResult result = await h.repository.enqueue(operation: urgent, body: <String, Object?>{});
+
+    expect(result, isA<Queued>(), reason: 'gardée : connu avant la fin de l\'action plus ancienne, encore en cours');
+    expect(gate.isCompleted, isFalse);
+    gate.complete();
+    await pumpEventQueue();
+  });
+
+  test('une action ordinaire attend toujours la fin de son cycle', () async {
+    start();
+    h.offline();
+    await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+    h.requests.clear();
+    final Completer<void> gate = Completer<void>();
+    bool done = false;
+    h.reply = (SeenRequest r) async {
+      await gate.future;
+      return ok();
+    };
+    h.now = h.now.add(const Duration(minutes: 5));
+    final Future<EnqueueResult> f = h.repository.enqueue(operation: closeShift, body: <String, Object?>{}).then((EnqueueResult r) {
+      done = true;
+      return r;
+    });
+    await pumpEventQueue();
+    expect(done, isFalse);
+    gate.complete();
+    expect(await f, isA<Sent>());
+  });
+
+  test('retryIndependentNow : relance l\'alerte gardée tout de suite, même clé, sans toucher aux autres', () async {
+    start();
+    server(ordinary: () => problem(503, 'SERVICE_UNAVAILABLE'), urgentReply: () => problem(503, 'SERVICE_UNAVAILABLE'));
+    await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+    final String urgentKey =
+        ((await h.repository.enqueue(operation: urgent, body: <String, Object?>{})) as Queued).idempotencyKey!;
+    h.requests.clear();
+
+    server(ordinary: () => problem(503, 'SERVICE_UNAVAILABLE'), urgentReply: ok);
+    final List<OutboxOutcome> outcomes = await h.repository.retryIndependentNow();
+
+    expect(outcomes.single.idempotencyKey, urgentKey);
+    expect(h.requests.single.key, urgentKey);
+    expect(paths(), <String>[urgent.path], reason: 'l\'attente croissante de l\'autre action n\'est pas sautée');
+  });
+
+  test('retryIndependentNow respecte un Retry-After reçu du cœur', () async {
+    start();
+    server(
+      ordinary: ok,
+      urgentReply: () => problem(429, 'RATE_LIMITED', headers: <String, String>{'retry-after': '90'}),
+    );
+    await h.repository.enqueue(operation: urgent, body: <String, Object?>{});
+    h.requests.clear();
+
+    expect(await h.repository.retryIndependentNow(), isEmpty);
+    expect(h.requests, isEmpty);
+
+    h.now = h.now.add(const Duration(seconds: 91));
+    h.online();
+    expect((await h.repository.retryIndependentNow()).single.result, isA<Sent>());
   });
 
   test('opération indépendante en coupure réseau : gardée, les suivantes tentent leur envoi', () async {
