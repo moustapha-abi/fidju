@@ -1,0 +1,89 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+/// Garde du workflow `mobile.yml` (ADR 0087) : les trois réglages de l'APK chauffeur de recette
+/// n'existent que pour `chauffeur`, et aucun identifiant de client n'est figé dans l'APK. Lancé depuis
+/// `mobile/chauffeur` (`flutter test`) ; `choisir-paquets.sh` lance déjà les trois paquets quand
+/// `mobile.yml` change, donc ce contrôle tourne à chaque modification du workflow.
+void main() {
+  const String stepName = 'Compilation Android de débogage pour la recette';
+  const List<String> settings = <String>[
+    'FIDJU_RECETTE_MISE_EN_SERVICE',
+    'FIDJU_DRIVER_KEYCLOAK_ORIGIN',
+    'FIDJU_DRIVER_REDIRECT_URI',
+  ];
+
+  final File workflow = File('../../.github/workflows/mobile.yml');
+
+  /// Lignes du workflow sans les commentaires entiers (les commentaires citent l'identifiant du client).
+  List<String> codeLines() => workflow
+      .readAsLinesSync()
+      .where((String line) => !line.trimLeft().startsWith('#'))
+      .toList();
+
+  /// Lignes de l'étape de compilation de recette, jusqu'à l'étape suivante.
+  List<String> buildStep() {
+    final List<String> lines = codeLines();
+    final int start = lines.indexWhere((String l) => l.contains('- name: $stepName'));
+    expect(start, isNonNegative, reason: 'étape « $stepName » introuvable dans mobile.yml');
+    final int next = lines.indexWhere((String l) => l.trimLeft().startsWith('- name:'), start + 1);
+    return lines.sublist(start, next == -1 ? lines.length : next);
+  }
+
+  /// Lignes du bloc `if [ "$PACKAGE" = "chauffeur" ]; then … fi` de l'étape.
+  List<String> chauffeurBlock() {
+    final List<String> step = buildStep();
+    final int open = step.indexWhere((String l) => RegExp(r'if \[ "\$PACKAGE" = "chauffeur" \]; then').hasMatch(l));
+    expect(open, isNonNegative, reason: 'le bloc réservé à chauffeur manque');
+    final int close = step.indexWhere((String l) => l.trim() == 'fi', open + 1);
+    expect(close, greaterThan(open), reason: 'le bloc réservé à chauffeur n\'est pas fermé');
+    return step.sublist(open + 1, close);
+  }
+
+  String defineOf(String setting) => '--dart-define=$setting=';
+
+  test('le workflow existe et l\'étape de compilation de recette est lue', () {
+    expect(workflow.existsSync(), isTrue);
+    expect(buildStep().join('\n'), contains('flutter build apk --debug'));
+  });
+
+  test('les trois réglages sont passés à chauffeur', () {
+    final String block = chauffeurBlock().join('\n');
+    for (final String setting in settings) {
+      expect(block, contains(defineOf(setting)), reason: '$setting manque pour chauffeur');
+    }
+    expect(block, contains('${defineOf('FIDJU_RECETTE_MISE_EN_SERVICE')}true'));
+  });
+
+  test('les deux adresses viennent de valeurs non vides, sans chemin pour l\'origine de Keycloak', () {
+    final String step = buildStep().join('\n');
+    final RegExpMatch? origin = RegExp(r'^\s*FIDJU_DRIVER_KEYCLOAK_ORIGIN:\s*(\S+)\s*$', multiLine: true).firstMatch(step);
+    final RegExpMatch? redirect = RegExp(r'^\s*FIDJU_DRIVER_REDIRECT_URI:\s*(\S+)\s*$', multiLine: true).firstMatch(step);
+    expect(origin, isNotNull, reason: 'origine de Keycloak non définie dans l\'étape');
+    expect(redirect, isNotNull, reason: 'adresse de retour non définie dans l\'étape');
+    expect(Uri.parse(origin!.group(1)!).path, isEmpty);
+    expect(redirect!.group(1)!, isNotEmpty);
+    final String block = chauffeurBlock().join('\n');
+    expect(block, contains(r'FIDJU_DRIVER_KEYCLOAK_ORIGIN="$FIDJU_DRIVER_KEYCLOAK_ORIGIN"'));
+    expect(block, contains(r'FIDJU_DRIVER_REDIRECT_URI="$FIDJU_DRIVER_REDIRECT_URI"'));
+  });
+
+  test('aucun des trois réglages n\'est passé à passager : un seul passage, dans le bloc de chauffeur', () {
+    final Set<String> block = chauffeurBlock().toSet();
+    for (final String setting in settings) {
+      final List<String> lines = codeLines().where((String l) => l.contains(defineOf(setting))).toList();
+      expect(lines, hasLength(1), reason: '$setting doit être passé une seule fois');
+      expect(block, contains(lines.single), reason: '$setting est passé hors du bloc réservé à chauffeur');
+    }
+    // Ni en réglage commun du job ou du workflow (env), ni dans la commande de compilation elle-même.
+    final String command = buildStep().skipWhile((String l) => !l.contains('flutter build apk')).join('\n');
+    for (final String setting in settings) {
+      expect(command, isNot(contains(setting)), reason: '$setting est dans la commande commune aux deux apps');
+    }
+  });
+
+  test('aucun identifiant de client dans l\'APK : FIDJU_DRIVER_CLIENT_ID n\'apparaît nulle part', () {
+    expect(codeLines().join('\n'), isNot(contains('FIDJU_DRIVER_CLIENT_ID')));
+  });
+}

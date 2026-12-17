@@ -667,6 +667,166 @@
   "@loginInvalidToken": {
     "description": "Jeton refusé par l'app : sans rôle chauffeur ou émis pour un autre appareil. Texte à relire par le design (absent du prototype)."
   },
+  "commissioningPill": "Recette",
+  "@commissioningPill": {
+    "description": "Pastille jaune de chaque écran de la mise en service, en majuscules à l'affichage (clé d.ms.recette du prototype, proposition 61). Compilation de recette seulement (ADR 0087)."
+  },
+  "commissioningBand": "Recette\u00a0· téléphone de test",
+  "@commissioningBand": {
+    "description": "Bande jaune sous l'en-tête de l'écran de connexion, en majuscules à l'affichage (d.ms.bande). Compilation de recette seulement."
+  },
+  "commissioningTitle": "Mise en service du téléphone de test",
+  "@commissioningTitle": {
+    "description": "Titre de l'écran de saisie de l'identifiant (d.ms.titre)."
+  },
+  "commissioningSubtitle": "Collez l’identifiant de la fiche créée au back-office pour ce téléphone.",
+  "@commissioningSubtitle": {
+    "description": "Consigne sous le titre de l'écran de saisie (d.ms.sous)."
+  },
+  "commissioningFieldLabel": "Identifiant de la fiche",
+  "@commissioningFieldLabel": {
+    "description": "Libellé du champ d'identifiant (d.ms.champ)."
+  },
+  "commissioningExpectedFormatLabel": "Forme attendue",
+  "@commissioningExpectedFormatLabel": {
+    "description": "Libellé de la forme attendue, écrite sous le champ (d.ms.forme)."
+  },
+  "commissioningExpectedFormat": "fidju-tablette-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+  "@commissioningExpectedFormat": {
+    "description": "Forme attendue de l'identifiant : préfixe puis UUID en minuscules (d.ms.formeVal). Ne contient aucune valeur réelle."
+  },
+  "commissioningHint": "Collez l’identifiant ici",
+  "@commissioningHint": {
+    "description": "Indication du champ vide (d.ms.placeholder)."
+  },
+  "commissioningPaste": "Coller l’identifiant",
+  "@commissioningPaste": {
+    "description": "Bouton qui lit le presse-papiers, au toucher seulement (d.ms.coller)."
+  },
+  "commissioningEmptyReason": "Collez l’identifiant pour continuer.",
+  "@commissioningEmptyReason": {
+    "description": "Raison affichée tant que « Valider l'identifiant » est inactif (d.ms.vide)."
+  },
+  "commissioningReadyReason": "Une fois la clé créée, l’identifiant ne peut plus être changé sur ce téléphone.",
+  "@commissioningReadyReason": {
+    "description": "Avertissement au-dessus de « Valider l'identifiant » quand le champ est rempli (d.ms.pret)."
+  },
+  "commissioningValidate": "Valider l’identifiant",
+  "@commissioningValidate": {
+    "description": "Bouton principal de l'écran de saisie (d.ms.valider)."
+  },
+  "commissioningRefusedTitle": "Format refusé",
+  "@commissioningRefusedTitle": {
+    "description": "Titre du message d'avertissement quand l'identifiant n'a pas la forme attendue (d.ms.refuseTitre)."
+  },
+  "commissioningRefusedText": "Cet identifiant doit commencer par fidju-tablette-, suivi de l’UUID en minuscules. Copiez-le de nouveau depuis la fiche. Rien n’a été enregistré.",
+  "@commissioningRefusedText": {
+    "description": "Texte du refus de format (d.ms.refuseTexte)."
+  },
+  "commissioningPreparingTitle": "Préparation de la clé",
+  "@commissioningPreparingTitle": {
+    "description": "Titre pendant la création de la clé (d.ms.prepTitre)."
+  },
+  "commissioningPreparingText": "Le téléphone crée sa clé. Patientez un instant, sans quitter cet écran.",
+  "@commissioningPreparingText": {
+    "description": "Texte pendant la création de la clé (d.ms.prepTexte)."
+  },
+  "commissioningNotLockedYet": "Identifiant pas encore verrouillé",
+  "@commissioningNotLockedYet": {
+    "description": "Libellé de la carte d'identifiant avant le verrouillage (d.ms.prepId)."
+  },
+  "commissioningPreparingButton": "Préparation en cours",
+  "@commissioningPreparingButton": {
+    "description": "Bouton inactif pendant la création de la clé (d.ms.prepBtn)."
+  },
+  "commissioningFailureTitle": "La clé n’a pas pu être créée",
+  "@commissioningFailureTitle": {
+    "description": "Titre de l'échec de création de la clé (d.ms.echecTitre)."
+  },
+  "commissioningFailureText": "Ce téléphone n’a pas pu créer sa clé. Rien n’est verrouillé\u00a0: l’identifiant peut encore être modifié.",
+  "@commissioningFailureText": {
+    "description": "Texte de l'échec de création de la clé (d.ms.echecTexte)."
+  },
+  "commissioningFailureNext": "Réessayez. Si cela recommence, prévenez l’équipe FIDJU.",
+  "@commissioningFailureNext": {
+    "description": "Consigne après l'échec de création de la clé (d.ms.echecSuite)."
+  },
+  "commissioningEditId": "Modifier l’identifiant",
+  "@commissioningEditId": {
+    "description": "Bouton qui ramène à la saisie après un échec de création (d.ms.modifier)."
+  },
+  "commissioningKeyTitle": "Clé du téléphone",
+  "@commissioningKeyTitle": {
+    "description": "Titre de l'écran de la clé ouvert par la porte « Identifiant et clé » (d.ms.cleTitre)."
+  },
+  "commissioningKeyCreated": "Clé créée",
+  "@commissioningKeyCreated": {
+    "description": "Titre de l'écran de la clé juste après la création (d.ms.cleCreee)."
+  },
+  "commissioningLocked": "Identifiant verrouillé",
+  "@commissioningLocked": {
+    "description": "Libellé de la carte d'identifiant verrouillé (d.ms.verrouille)."
+  },
+  "commissioningIdCaption": "Le script demande seulement la partie en gras. Vérifiez qu’elle est celle de la fiche.",
+  "@commissioningIdCaption": {
+    "description": "Légende de l'identifiant verrouillé : le script reçoit l'UUID, qui doit être celui de la fiche (d.ms.idLegende)."
+  },
+  "commissioningFingerprint": "Empreinte de la clé publique",
+  "@commissioningFingerprint": {
+    "description": "Libellé de la carte d'empreinte (d.ms.empreinte)."
+  },
+  "commissioningFingerprintCaption": "À comparer, sur cet écran, avec l’empreinte calculée sur le fichier reçu, avant de lancer le script.",
+  "@commissioningFingerprintCaption": {
+    "description": "Légende de l'empreinte : le technicien la compare, sur ses 64 caractères, avant l'action « creer » (d.ms.empLegende)."
+  },
+  "commissioningPublicKey": "Clé publique",
+  "@commissioningPublicKey": {
+    "description": "Libellé de la carte de la clé publique (d.ms.cle)."
+  },
+  "commissioningCopy": "Copier la clé publique",
+  "@commissioningCopy": {
+    "description": "Bouton qui met le PEM de la clé publique dans le presse-papiers (d.ms.copier). Choix A du product owner titulaire, 16 décembre 2026."
+  },
+  "commissioningCopied": "Clé publique copiée.",
+  "@commissioningCopied": {
+    "description": "Confirmation après la copie de la clé publique (d.ms.copiee)."
+  },
+  "commissioningEnrolNow": "Tant que ce téléphone n’est pas enrôlé, aucun chauffeur ne peut se connecter.",
+  "@commissioningEnrolNow": {
+    "description": "Ligne du pied de l'écran « Clé créée » (d.ms.enrol)."
+  },
+  "commissioningEnrolIf": "Si ce téléphone n’est pas enrôlé, aucun chauffeur ne peut se connecter.",
+  "@commissioningEnrolIf": {
+    "description": "Ligne du pied de l'écran de la clé rouvert par la porte (d.ms.enrolSi)."
+  },
+  "commissioningReplacedTitle": "Clé remplacée",
+  "@commissioningReplacedTitle": {
+    "description": "Titre de l'alerte quand la clé du Keystore n'est plus celle du verrouillage (d.ms.perdueTitre)."
+  },
+  "commissioningReplacedNote": "Clé disparue et recréée\u00a0: ce téléphone est à enrôler de nouveau.",
+  "@commissioningReplacedNote": {
+    "description": "Ligne du pied de l'écran « Clé remplacée » (d.ms.perdue)."
+  },
+  "commissioningDoor": "Identifiant et clé",
+  "@commissioningDoor": {
+    "description": "Porte de l'écran de connexion vers l'écran de la clé, en pied de feuille, hors de la page de Keycloak. Compilation de recette seulement (d.ms.porte)."
+  },
+  "commissioningGoToLogin": "Aller à la connexion",
+  "@commissioningGoToLogin": {
+    "description": "Bouton principal de l'écran de la clé (d.ms.aller)."
+  },
+  "commissioningLoginRefused": "Recette\u00a0: si ce téléphone n’est pas encore enrôlé, la connexion est refusée.",
+  "@commissioningLoginRefused": {
+    "description": "Message d'avertissement ajouté à l'échec de connexion, en recette seulement (d.ms.refusRecette)."
+  },
+  "commissioningKeyUnreadableTitle": "La clé n’a pas pu être lue",
+  "@commissioningKeyUnreadableTitle": {
+    "description": "Titre quand l'écran de la clé ne peut pas lire la clé du Keystore. Texte proposé par mobile, absent de la maquette."
+  },
+  "commissioningKeyUnreadableText": "Réessayez. Si cela recommence, prévenez l’équipe FIDJU.",
+  "@commissioningKeyUnreadableText": {
+    "description": "Texte quand l'écran de la clé ne peut pas lire la clé du Keystore. Texte proposé par mobile, absent de la maquette."
+  },
   "rideStatusToPassenger": "Vers le passager",
   "@rideStatusToPassenger": {
     "description": "Pastille de statut de la course acceptée (ACCEPTEE) : le chauffeur roule vers le lieu de prise en charge."

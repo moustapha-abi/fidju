@@ -29,6 +29,14 @@ final Provider<TabletCodeExchanger> tabletCodeExchangerProvider = Provider<Table
   return exchanger;
 });
 
+/// Appelé après chaque connexion réussie (session ouverte par l'échange du code). Sans
+/// effet par défaut ; la compilation de recette y branche le contrôle de l'empreinte de la clé
+/// (ADR 0087). Ne doit jamais lever : un échec ne gêne pas la connexion.
+final Provider<Future<void> Function()> signedInHookProvider = Provider<Future<void> Function()>(
+  (Ref ref) =>
+      () async {},
+);
+
 final Provider<WebSessionCleaner> webSessionCleanerProvider = Provider<WebSessionCleaner>(
   (Ref ref) => const WebViewSessionCleaner(),
 );
