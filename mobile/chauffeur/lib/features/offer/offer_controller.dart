@@ -169,11 +169,29 @@ class OfferController extends Notifier<OfferState> {
 
   bool _current(int generation) => ref.mounted && generation == _generation;
 
+  /// Époque de la session au moment de l'appel ([offerSessionEpochProvider]).
+  int get _sessionEpoch => ref.read(offerSessionEpochProvider)();
+
+  /// Une réponse partie sous [generation] et [session] est-elle tardive ? Oui si le contrôleur a
+  /// été invalidé ou reconstruit depuis, ou si la session a changé depuis (fin de session ou autre
+  /// compte), même avant que l'invalidation n'ait eu lieu : la fin de session avance l'époque
+  /// avant de prévenir `ServiceScopeListener`. Un simple renouvellement de jeton ne change ni
+  /// l'une ni l'autre.
+  bool _stale(int generation, int session) => !_current(generation) || session != _sessionEpoch;
+
   @override
   OfferState build() {
     ref.watch(offerGatewayProvider);
     ref.onDispose(_stopTimer);
     ref.onDispose(_stopRecoverTimer);
+    ref.onDispose(() {
+      // `invalidate` (fin de session) exécute ce rappel tout de suite mais ne passe `ref.mounted`
+      // à faux qu'à la destruction réelle, et `build` ne tourne qu'à la lecture suivante : la
+      // génération avance donc ici, pour qu'une réponse, une erreur ou une minuterie arrivée entre
+      // l'invalidation et la reconstruction soit déjà tenue pour tardive (même règle que
+      // `ServiceController` et `CloseController`).
+      _generation++;
+    });
     // `invalidate` relance `build()` sur la MÊME instance : les champs privés survivent.
     // Tout l'état propre à la session précédente est remis à zéro, la génération avance.
     _generation++;
@@ -458,6 +476,7 @@ class OfferController extends Notifier<OfferState> {
     final String? rideId = _resumeRideId;
     if (rideId == null || !_resumeReady || _reading || !_readApplies) return;
     final int generation = _generation;
+    final int session = _sessionEpoch;
     final RideGateway gateway;
     try {
       gateway = ref.read(rideGatewayProvider);
@@ -470,7 +489,7 @@ class OfferController extends Notifier<OfferState> {
     bool reread = false;
     try {
       final DriverRide read = await gateway.loadRide(rideId);
-      if (!_current(generation) || _resumeRideId != rideId) return;
+      if (_stale(generation, session) || _resumeRideId != rideId) return;
       // Fusion par `revision` : un message reçu pendant la lecture, plus récent, l'emporte.
       final DriverRide? live = _resumeLive;
       final int? liveRevision = live?.revision;
@@ -491,13 +510,13 @@ class OfferController extends Notifier<OfferState> {
       }
       fallBack = true;
     } on NetworkUnavailable {
-      if (!_current(generation) || _resumeRideId != rideId) return;
+      if (_stale(generation, session) || _resumeRideId != rideId) return;
       if (_failureApplies) {
         _stopTimer();
         state = const OfferState(phase: OfferPhase.loadFailed, offline: true);
       }
     } on ApiProblem catch (problem) {
-      if (!_current(generation) || _resumeRideId != rideId) return;
+      if (_stale(generation, session) || _resumeRideId != rideId) return;
       if (problem.status == 404) {
         // Course inconnue de ce chauffeur : rien à reprendre, chemin des propositions.
         _settleResume();
@@ -522,7 +541,7 @@ class OfferController extends Notifier<OfferState> {
         }
       }
     } on Object {
-      if (!_current(generation) || _resumeRideId != rideId) return;
+      if (_stale(generation, session) || _resumeRideId != rideId) return;
       if (_failureApplies) {
         _stopTimer();
         state = const OfferState(phase: OfferPhase.loadFailed, failure: OfferFailure.unexpected);
@@ -716,8 +735,11 @@ class OfferController extends Notifier<OfferState> {
   /// repousse, une autre erreur attend un geste ou le réseau.
   void _scheduleRecoverRelaunch(Duration wait) {
     _stopRecoverTimer();
+    final int generation = _generation;
     _recoverTimer = Timer(wait + const Duration(milliseconds: 250), () {
       _recoverTimer = null;
+      // Minuterie d'une session passée : jamais suivie d'une relecture sous la suivante.
+      if (!_current(generation)) return;
       // Le terme est atteint, même si l'horloge a reculé entre-temps.
       _recoverNotBefore = null;
       if (!ref.mounted || !_recoverPending) return;
@@ -771,8 +793,10 @@ class OfferController extends Notifier<OfferState> {
     // l'attente ([_pendingEpoch]).
     final int epoch = _pendingEpoch;
     final int suspended = _suspendEpoch;
-    // Générations de session et de montage de l'hôte : une réponse d'avant l'un ou l'autre est écartée.
-    bool stale() => !_current(generation) || _suspendEpoch != suspended;
+    final int session = _sessionEpoch;
+    // Session, génération du contrôleur et montage de l'hôte : une réponse d'avant l'un ou l'autre
+    // est écartée.
+    bool stale() => _stale(generation, session) || _suspendEpoch != suspended;
     void settle() {
       if (_pendingEpoch == epoch) _recoverPending = false;
     }
@@ -897,11 +921,12 @@ class OfferController extends Notifier<OfferState> {
       return;
     }
     final int generation = _generation;
+    final int session = _sessionEpoch;
     _reading = true;
     final int liveSeen = _liveOffers;
     try {
       final CurrentOffer? current = await _gateway.loadCurrent();
-      if (!_current(generation) || !_readApplies) return;
+      if (_stale(generation, session) || !_readApplies) return;
       // Une proposition est arrivée en direct pendant la lecture : cette lecture, plus
       // ancienne qu'elle, ne la remplace ni ne la retire (le rattrapage suivant tranchera).
       if (_liveOffers != liveSeen) return;
@@ -923,11 +948,11 @@ class OfferController extends Notifier<OfferState> {
       }
       _present(current);
     } on NetworkUnavailable {
-      if (!_current(generation) || !_failureApplies) return;
+      if (_stale(generation, session) || !_failureApplies) return;
       _stopTimer();
       state = const OfferState(phase: OfferPhase.loadFailed, offline: true);
     } on ApiProblem catch (problem) {
-      if (!_current(generation)) return;
+      if (_stale(generation, session)) return;
       // 401 ou 403 : plus de rattrapage automatique ; `Retry-After` : pas avant son terme.
       if (problem.status == 401 || problem.status == 403) _loadHalted = true;
       final Duration? wait = problem.retryAfter;
@@ -947,7 +972,7 @@ class OfferController extends Notifier<OfferState> {
         _stopTimer();
       }
     } on Object {
-      if (!_current(generation) || !_failureApplies) return;
+      if (_stale(generation, session) || !_failureApplies) return;
       _stopTimer();
       state = const OfferState(phase: OfferPhase.loadFailed, failure: OfferFailure.unexpected);
     } finally {
@@ -1114,6 +1139,7 @@ class OfferController extends Notifier<OfferState> {
   Future<void> _syncNetwork() async {
     if (_syncing) return;
     _syncing = true;
+    final int generation = _generation;
     try {
       bool online;
       try {
@@ -1122,7 +1148,7 @@ class OfferController extends Notifier<OfferState> {
         // État du réseau illisible : on ne bloque pas le chauffeur.
         online = true;
       }
-      if (!ref.mounted) return;
+      if (!_current(generation)) return;
       final OfferState current = state;
       if (current.phase != OfferPhase.offered) return;
       if (current.offline == !online) return;
