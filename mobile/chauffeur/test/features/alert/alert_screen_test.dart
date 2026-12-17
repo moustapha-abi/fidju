@@ -4,6 +4,7 @@ import 'package:chauffeur/features/alert/alert_gateway.dart';
 import 'package:chauffeur/features/alert/alert_models.dart';
 import 'package:chauffeur/features/alert/alert_screen.dart';
 import 'package:chauffeur/features/alert/widgets/alert_button.dart';
+import 'package:chauffeur/features/alert/widgets/alert_status_strip.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
@@ -398,18 +399,17 @@ void main() {
       });
     }
 
-    testWidgets('pas de réponse du cœur : « envoi non confirmé », « Réessayer » renvoie la même clé', (
+    testWidgets('succès hors 201 : « envoi non confirmé », « Réessayer » crée une nouvelle demande', (
       tester,
     ) async {
-      final FakeAlertGateway gateway = FakeAlertGateway()
-        ..answer = (() => const AlertRetry(AlertFailure.network));
+      final FakeAlertGateway gateway = FakeAlertGateway()..answer = (() => const AlertUnconfirmed());
       await pumpAlert(tester, gateway);
 
       await tester.tap(danger(fr.alertSend));
       await tester.pumpAndSettle();
 
       expect(find.text(fr.alertUncertainTitle), findsOneWidget);
-      expect(find.text(fr.alertFailureNetwork), findsOneWidget);
+      expect(find.text(fr.alertFailureUnexpected), findsOneWidget);
       expect(find.text(fr.alertSentPill), findsNothing);
       expectVisibleWithoutScrolling(tester, service(fr.alertRetry), minHeight: 72);
 
@@ -418,13 +418,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(gateway.sent, hasLength(2));
-      expect(gateway.sent[1].$2, gateway.sent[0].$2);
       expect(find.text(fr.alertSentPill), findsOneWidget);
     });
 
     testWidgets('« Revenir à la course » après un envoi non confirmé ne renvoie rien', (tester) async {
-      final FakeAlertGateway gateway = FakeAlertGateway()
-        ..answer = (() => const AlertRetry(AlertFailure.serverBusy));
+      final FakeAlertGateway gateway = FakeAlertGateway()..answer = (() => const AlertUnconfirmed());
       await pumpAlert(tester, gateway);
       await tester.tap(danger(fr.alertSend));
       await tester.pumpAndSettle();
@@ -448,68 +446,223 @@ void main() {
     });
   });
 
-  group('sans réseau (la mise en file est une partie suivante)', () {
-    testWidgets('confirmation : bandeau, raison, envoi inactif, « Annuler » possible', (tester) async {
+  group('sans réseau : l\'alerte est gardée sur le téléphone', () {
+    testWidgets('confirmation : bandeau, raison écrite, « Envoyer l\'alerte » reste actif', (tester) async {
       final FakeAlertGateway gateway = FakeAlertGateway();
       await pumpAlert(tester, gateway, network: FakeNetworkStatus()..online = false);
 
       expect(find.text(fr.alertOfflineBanner), findsOneWidget);
       expect(find.text(fr.alertOfflineReason), findsOneWidget);
-      // Ne promet ni file ni envoi au retour du réseau.
-      expect(find.textContaining('mise en file'), findsNothing);
-      expect(onPressed(tester, danger(fr.alertSend)), isNull);
+      // Le texte ne dit plus que l'alerte n'est pas gardée : elle l'est.
+      expect(find.textContaining('pas gardée'), findsNothing);
+      expect(find.textContaining('mise en file'), findsOneWidget);
+      expect(onPressed(tester, danger(fr.alertSend)), isNotNull);
       expectVisibleWithoutScrolling(tester, danger(fr.alertSend), minHeight: 96);
+    });
 
-      await tester.tap(danger(fr.alertSend), warnIfMissed: false);
-      await tester.pumpAndSettle();
-      expect(gateway.sent, isEmpty);
+    testWidgets('« Annuler » sans réseau revient à la course sans rien enregistrer', (tester) async {
+      final FakeAlertGateway gateway = FakeAlertGateway();
+      await pumpAlert(tester, gateway, network: FakeNetworkStatus()..online = false);
 
       await tester.tap(service(fr.alertCancel));
       await tester.pumpAndSettle();
+
       expectOnRide(fr);
+      expect(gateway.sent, isEmpty);
     });
 
-    testWidgets('le retour du réseau réactive « Envoyer l\'alerte »', (tester) async {
-      final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
-      await pumpAlert(tester, FakeAlertGateway(), network: network);
-      expect(onPressed(tester, danger(fr.alertSend)), isNull);
+    testWidgets('envoi sans réseau : « en attente d\'envoi », jamais « envoyée », pas d\'appel', (tester) async {
+      final FakeAlertGateway gateway = FakeAlertGateway()
+        ..answer = (() => const AlertQueued('cle-1'));
+      await pumpAlert(tester, gateway, network: FakeNetworkStatus()..online = false);
 
-      network.changes.add(true);
+      await tester.tap(danger(fr.alertSend));
       await tester.pumpAndSettle();
 
-      expect(onPressed(tester, danger(fr.alertSend)), isNotNull);
-      expect(find.text(fr.alertOfflineBanner), findsNothing);
+      expect(gateway.created, hasLength(1));
+      expect(find.text(fr.alertQueuedPill), findsOneWidget);
+      expect(find.text(fr.alertQueuedTitle), findsOneWidget);
+      expect(find.text(fr.alertQueuedTextOffline), findsOneWidget);
+      expect(find.text(fr.alertSentPill), findsNothing);
+      expect(find.text(fr.alertSentTitle), findsNothing);
+      expect(find.textContaining('Appel'), findsNothing);
+      expect(find.textContaining('position'), findsNothing);
+      expectVisibleWithoutScrolling(tester, find.widgetWithText(RideButton, fr.alertBackToRide), minHeight: 64);
     });
 
-    testWidgets('l\'envoi inactif porte un libellé et un contour : pas seulement une couleur', (
+    testWidgets('avec réseau mais retenue par la file : même écran, texte sans « retour du réseau »', (
       tester,
     ) async {
-      await pumpAlert(tester, FakeAlertGateway(), network: FakeNetworkStatus()..online = false);
-
-      final TextButton button = tester.widget<TextButton>(
-        find.descendant(of: danger(fr.alertSend), matching: find.byType(TextButton)),
-      );
-      final BorderSide? side = button.style!.side!.resolve(<WidgetState>{});
-      expect(side!.width, greaterThan(0));
-      expect(find.text(fr.alertSend), findsOneWidget);
-    });
-
-    testWidgets('échec sans réponse puis réseau absent : « Réessayer » inactif, raison écrite', (
-      tester,
-    ) async {
-      final FakeNetworkStatus network = FakeNetworkStatus();
       final FakeAlertGateway gateway = FakeAlertGateway()
-        ..answer = (() => const AlertRetry(AlertFailure.network));
+        ..answer = (() => const AlertQueued('cle-1'));
+      await pumpAlert(tester, gateway);
+
+      await tester.tap(danger(fr.alertSend));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.alertQueuedTitle), findsOneWidget);
+      expect(find.text(fr.alertQueuedTextOnline), findsOneWidget);
+      expect(find.text(fr.alertSentPill), findsNothing);
+    });
+
+    testWidgets('le retour du réseau puis la réponse du cœur : « Alerte envoyée » seulement alors', (
+      tester,
+    ) async {
+      final FakeNetworkStatus network = FakeNetworkStatus()..online = false;
+      final FakeAlertGateway gateway = FakeAlertGateway()
+        ..answer = (() => const AlertQueued('cle-1'));
       await pumpAlert(tester, gateway, network: network);
       await tester.tap(danger(fr.alertSend));
       await tester.pumpAndSettle();
 
-      network.changes.add(false);
+      network.changes.add(true);
+      await tester.pumpAndSettle();
+      // Le réseau est revenu mais le cœur n'a pas encore répondu.
+      expect(find.text(fr.alertQueuedTitle), findsOneWidget);
+      expect(find.text(fr.alertSentPill), findsNothing);
+
+      gateway.finish('cle-1', const AlertSent());
       await tester.pumpAndSettle();
 
-      expect(onPressed(tester, service(fr.alertRetry)), isNull);
-      expect(find.text(fr.alertOfflineReason), findsOneWidget);
-      expect(gateway.sent, hasLength(1));
+      expect(find.text(fr.alertSentPill), findsOneWidget);
+      expect(find.text(fr.alertQueuedTitle), findsNothing);
+      expect(gateway.created, hasLength(1));
+    });
+
+    testWidgets('refus du cœur à l\'écran d\'attente : « non envoyée »', (tester) async {
+      final FakeAlertGateway gateway = FakeAlertGateway()
+        ..answer = (() => const AlertQueued('cle-1'));
+      await pumpAlert(tester, gateway);
+      await tester.tap(danger(fr.alertSend));
+      await tester.pumpAndSettle();
+
+      gateway.finish('cle-1', const AlertRefused(AlertFailure.notActive, traceId: 'tr-9'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.alertFailedTitle), findsOneWidget);
+      expect(find.text(fr.alertFailureNotActive), findsOneWidget);
+      expect(find.text(fr.alertSentPill), findsNothing);
+    });
+
+    testWidgets('« Revenir à la course » : l\'alerte reste gardée, le bandeau le dit sur la course', (
+      tester,
+    ) async {
+      final FakeAlertGateway gateway = FakeAlertGateway()
+        ..answer = (() => const AlertQueued('cle-1'));
+      await pumpAlert(tester, gateway, network: FakeNetworkStatus()..online = false);
+      await tester.tap(danger(fr.alertSend));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(RideButton, fr.alertBackToRide));
+      await tester.pumpAndSettle();
+
+      expectOnRide(fr);
+      expect(find.byType(AlertStatusStrip), findsOneWidget);
+      expect(find.text(fr.alertQueuedTitle), findsOneWidget);
+      expect(find.text(fr.alertStripQueuedText), findsOneWidget);
+      expect(find.text(fr.alertSentTitle), findsNothing);
+      // La course reste utilisable : « Terminer la course » et « Alerte » sont là.
+      expect(find.text(fr.rideComplete), findsOneWidget);
+      expect(danger(fr.alertButton), findsOneWidget);
+      expect(gateway.created, hasLength(1));
+    });
+
+    testWidgets('toucher « Alerte » avec une alerte gardée : l\'état est retrouvé, aucune seconde alerte', (
+      tester,
+    ) async {
+      final FakeAlertGateway gateway = FakeAlertGateway()
+        ..answer = (() => const AlertQueued('cle-1'));
+      await pumpAlert(tester, gateway);
+      await tester.tap(danger(fr.alertSend));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(RideButton, fr.alertBackToRide));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(TextButton, fr.alertButton));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.alertQueuedTitle), findsOneWidget);
+      expect(find.text(fr.alertConfirmTitle), findsNothing);
+      expect(find.text(fr.alertSend), findsNothing);
+      expect(gateway.created, hasLength(1));
+      expect(gateway.inQueue, hasLength(1));
+    });
+  });
+
+  group('bandeau de l\'alerte sur la course', () {
+    testWidgets('envoyée plus tard : « Alerte envoyée à l\'opérateur », « Compris » le retire', (
+      tester,
+    ) async {
+      final FakeAlertGateway gateway = FakeAlertGateway()
+        ..answer = (() => const AlertQueued('cle-1'));
+      await pumpAlert(tester, gateway);
+      await tester.tap(danger(fr.alertSend));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(RideButton, fr.alertBackToRide));
+      await tester.pumpAndSettle();
+
+      gateway.finish('cle-1', const AlertSent());
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.alertSentTitle), findsOneWidget);
+      expect(find.text(fr.alertQueuedTitle), findsNothing);
+
+      await tester.tap(find.text(fr.alertStripSeen));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertStatusStrip), findsNothing);
+    });
+
+    testWidgets('refus définitif écran fermé : « Alerte non envoyée » et la raison, sans bloquer la course', (
+      tester,
+    ) async {
+      final FakeAlertGateway gateway = FakeAlertGateway()
+        ..answer = (() => const AlertQueued('cle-1'));
+      await pumpAlert(tester, gateway);
+      await tester.tap(danger(fr.alertSend));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(RideButton, fr.alertBackToRide));
+      await tester.pumpAndSettle();
+
+      gateway.finish('cle-1', const AlertRefused(AlertFailure.notActive));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.alertFailedTitle), findsOneWidget);
+      expect(find.text(fr.alertFailureNotActive), findsOneWidget);
+      expect(find.text(fr.alertSentTitle), findsNothing);
+      expect(find.text(fr.rideComplete), findsOneWidget);
+      expect(tester.widget<RideButton>(find.widgetWithText(RideButton, fr.rideComplete)).onPressed, isNotNull);
+    });
+
+    testWidgets('alerte gardée avant un redémarrage : la course le dit dès l\'ouverture', (tester) async {
+      final FakeAlertGateway gateway = FakeAlertGateway()..keep(demoRideId, 'cle-1');
+      await pumpAlert(tester, gateway, open: false);
+
+      expect(find.byType(AlertStatusStrip), findsOneWidget);
+      expect(find.text(fr.alertQueuedTitle), findsOneWidget);
+      expect(find.text(fr.alertSentTitle), findsNothing);
+    });
+
+    testWidgets('sans alerte, pas de bandeau', (tester) async {
+      await pumpAlert(tester, FakeAlertGateway(), open: false);
+
+      expect(find.byType(AlertStatusStrip), findsNothing);
+    });
+
+    testWidgets('« Compris » fait au moins 48 dp', (tester) async {
+      final FakeAlertGateway gateway = FakeAlertGateway()
+        ..answer = (() => const AlertQueued('cle-1'));
+      await pumpAlert(tester, gateway);
+      await tester.tap(danger(fr.alertSend));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(RideButton, fr.alertBackToRide));
+      await tester.pumpAndSettle();
+      gateway.finish('cle-1', const AlertSent());
+      await tester.pumpAndSettle();
+
+      final Rect rect = tester.getRect(find.widgetWithText(TextButton, fr.alertStripSeen));
+      expect(rect.height, greaterThanOrEqualTo(48));
+      expect(rect.width, greaterThanOrEqualTo(48));
     });
   });
 }

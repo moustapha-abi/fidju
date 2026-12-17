@@ -8,6 +8,10 @@ import 'package:chauffeur/core/outbox_config.dart';
 import 'package:chauffeur/core/outbox_wiring.dart';
 import 'package:chauffeur/core/secure_store.dart';
 import 'package:chauffeur/data/local/local_databases.dart';
+import 'package:chauffeur/features/alert/alert_controller.dart';
+import 'package:chauffeur/features/alert/alert_gateway.dart';
+import 'package:chauffeur/features/alert/alert_models.dart';
+import 'package:chauffeur/features/alert/alert_state.dart';
 import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/auth/tablet_token_client.dart';
 import 'package:chauffeur/features/hailed/hailed_gateway.dart';
@@ -43,6 +47,7 @@ class _Signer implements ClientAssertionSigner {
 
 final ApiConfig _apiConfig = ApiConfig(baseUrl: Uri.parse('https://core.exemple.test'), debug: false);
 const String _shiftsPath = '/api/v1/driver/shifts';
+const String _alertsPath = '/api/v1/safety/alerts';
 
 /// Un « téléphone » : dossier des bases, stockage sécurisé (clé et jetons) et faux cœur qui
 /// survivent à un redémarrage de l'app (`stop` puis `start`).
@@ -57,10 +62,17 @@ class _Phone {
 
   /// Cœur injoignable : l'appel échoue comme une coupure de réseau.
   bool offline = false;
+
+  /// Le cœur refuse les alertes : `409 RIDE_NOT_ACTIVE` (la course est terminée).
+  bool refuseAlerts = false;
   DateTime now = DateTime.utc(2026, 12, 16, 8);
 
   LocalDatabases? databases;
   ProviderContainer? container;
+
+  /// Requêtes d'alerte vues par le cœur.
+  List<http.Request> get alertCalls =>
+      core.where((http.Request r) => r.method == 'POST' && r.url.path == _alertsPath).toList();
 
   /// Requêtes d'ouverture de service vues par le cœur.
   List<http.Request> get shiftCalls =>
@@ -81,6 +93,13 @@ class _Phone {
           MockClient((http.Request request) async {
             core.add(request);
             if (offline) throw http.ClientException('coupé');
+            if (refuseAlerts && request.url.path == _alertsPath) {
+              return http.Response.bytes(
+                utf8.encode(jsonEncode(<String, Object?>{'status': 409, 'code': 'RIDE_NOT_ACTIVE', 'title': 'x'})),
+                409,
+                headers: <String, String>{'content-type': 'application/problem+json'},
+              );
+            }
             return http.Response(
               jsonEncode(<String, Object?>{'ok': true}),
               201,
@@ -618,6 +637,152 @@ void main() {
       expect(refusal, isNot(contains('x1')));
       expect(key, isNotNull);
       expect(printed, isEmpty);
+    });
+  });
+
+  group('alerte de sécurité par la file locale chiffrée (L1-SAF-01, partie chauffeur 2)', () {
+    const String rideId = 'ride-1';
+
+    AlertState alertState(ProviderContainer c) => c.read(alertControllerProvider);
+
+    test('sans réseau : gardée avant tout envoi, un double toucher la retrouve, elle part seule avec sa clé', () async {
+      final ProviderContainer c = await phone.start();
+      final String token = await phone.signIn('chauffeur-A');
+      c.read(outboxLifecycleProvider);
+      phone.offline = true;
+
+      final AlertResult first = await c.read(alertGatewayProvider).send(rideId);
+      final AlertResult second = await c.read(alertGatewayProvider).send(rideId);
+
+      expect(first, isA<AlertQueued>());
+      final String key = (first as AlertQueued).idempotencyKey!;
+      expect(second, isA<AlertQueued>().having((AlertQueued r) => r.idempotencyKey, 'clé', key));
+      // Dans la base chiffrée, une seule ligne, avec la course et rien d'autre.
+      final List<OutboxEntry> kept = await phone.store.all();
+      expect(kept.map((OutboxEntry e) => e.idempotencyKey), <String>[key]);
+      expect(kept.single.path, _alertsPath);
+      expect(jsonDecode(kept.single.body!), <String, Object?>{'rideId': rideId});
+      expect(phone.alertCalls.map(_key).toSet(), <String?>{key});
+
+      phone.offline = false;
+      phone.network.changes.add(true);
+      await settle();
+
+      expect(phone.alertCalls.map(_key).toSet(), <String?>{key}, reason: 'une seule clé, jamais une seconde');
+      expect(phone.alertCalls.last.headers['Authorization'], 'Bearer $token');
+      expect(phone.alertCalls.where((http.Request r) => r.headers['Authorization'] != 'Bearer $token'), isEmpty);
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('l\'écran dit « en attente », puis « envoyée » seulement sur la réponse du cœur', () async {
+      final ProviderContainer c = await phone.start();
+      c.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
+      await phone.signIn('chauffeur-A');
+      c.read(outboxLifecycleProvider);
+      phone.offline = true;
+
+      c.read(alertControllerProvider.notifier).open(rideId);
+      await c.read(alertControllerProvider.notifier).send();
+
+      expect(alertState(c).phase, AlertPhase.queued);
+
+      phone.offline = false;
+      phone.network.changes.add(true);
+      await settle();
+
+      expect(alertState(c).phase, AlertPhase.sent);
+      expect(phone.alertCalls.map(_key).toSet(), hasLength(1));
+    });
+
+    test('redémarrage : l\'alerte est toujours gardée, l\'état est relu depuis la file, puis elle part', () async {
+      await phone.start();
+      await phone.signIn('chauffeur-A');
+      phone.offline = true;
+      final AlertResult queued = await phone.container!.read(alertGatewayProvider).send(rideId);
+      final String key = (queued as AlertQueued).idempotencyKey!;
+      await phone.stop();
+      phone.core.clear();
+
+      final ProviderContainer c = await phone.start();
+      c.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
+      await settle();
+
+      expect(alertState(c).phase, AlertPhase.queued);
+      expect(alertState(c).rideId, rideId);
+      expect(alertState(c).showsNotice, isTrue);
+      expect((await phone.store.all()).single.idempotencyKey, key);
+
+      c.read(outboxLifecycleProvider);
+      phone.offline = false;
+      phone.network.changes.add(true);
+      await settle();
+
+      expect(phone.alertCalls.map(_key).toSet(), <String?>{key});
+      expect(alertState(c).phase, AlertPhase.sent);
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('refus définitif au renvoi (course terminée) : visible sur la course, la ligne quitte la file', () async {
+      final ProviderContainer c = await phone.start();
+      c.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
+      await phone.signIn('chauffeur-A');
+      c.read(outboxLifecycleProvider);
+      phone.offline = true;
+      c.read(alertControllerProvider.notifier).open(rideId);
+      await c.read(alertControllerProvider.notifier).send();
+      c.read(alertControllerProvider.notifier).leave();
+
+      phone.offline = false;
+      phone.refuseAlerts = true;
+      phone.network.changes.add(true);
+      await settle();
+
+      expect(alertState(c).phase, AlertPhase.failed);
+      expect(alertState(c).failure, AlertFailure.notActive);
+      expect(alertState(c).showsNotice, isTrue);
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('changement de compte : l\'alerte du chauffeur expiré n\'est ni envoyée, ni vue sous un autre jeton', () async {
+      final ProviderContainer c = await phone.start();
+      c.read(outboxLifecycleProvider);
+      await phone.signIn('chauffeur-A');
+      phone.offline = true;
+      final AlertResult queued = await c.read(alertGatewayProvider).send(rideId);
+      final String keyA = (queued as AlertQueued).idempotencyKey!;
+      await phone.session.endBecause(SessionEndReason.refreshRejected);
+      phone.offline = false;
+      phone.core.clear();
+
+      final String tokenB = await phone.signIn('chauffeur-B');
+      await settle();
+
+      expect(phone.alertCalls.map(_key), isNot(contains(keyA)));
+      expect(phone.alertCalls.where((http.Request r) => r.headers['Authorization'] != 'Bearer $tokenB'), isEmpty);
+      expect(await c.read(alertGatewayProvider).watchPending().first, isEmpty);
+      final List<OutboxEntry> kept = await phone.store.all();
+      expect(kept.map((OutboxEntry e) => e.idempotencyKey), <String>[keyA]);
+      expect(kept.single.isolated, isTrue);
+    });
+
+    test('le même chauffeur se reconnecte : son alerte repart sous son nouveau jeton, avec sa clé d\'origine', () async {
+      final ProviderContainer c = await phone.start();
+      c.read(outboxLifecycleProvider);
+      await phone.signIn('chauffeur-A');
+      phone.offline = true;
+      final AlertResult queued = await c.read(alertGatewayProvider).send(rideId);
+      final String key = (queued as AlertQueued).idempotencyKey!;
+      await phone.session.endBecause(SessionEndReason.refreshRejected);
+      phone.offline = false;
+      phone.core.clear();
+
+      final String renewed = await phone.signIn('chauffeur-A', marker: 'b');
+      await settle();
+
+      expect(phone.alertCalls, hasLength(1));
+      expect(_key(phone.alertCalls.single), key);
+      expect(phone.alertCalls.single.headers['Authorization'], 'Bearer $renewed');
+      expect(await phone.store.all(), isEmpty);
     });
   });
 

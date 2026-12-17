@@ -16,7 +16,7 @@ import 'alert_fakes.dart';
 ///
 /// Lancées seulement avec `--dart-define=FIDJU_CAPTURE=true` : sinon elles sont
 /// ignorées. La carte de la maquette n'existe pas encore : l'écran « Alerte envoyée »
-/// montre le panneau noir sans carte, et sans « Appeler l'opérateur » (partie suivante).
+/// montre le panneau noir sans carte, et sans « Appeler l'opérateur » (aucun numéro n'est servi à l'app).
 const String folder = '../../../../../docs/design/captures/2026-12-06-chauffeur-alerte';
 
 void main() {
@@ -90,7 +90,7 @@ void main() {
 
   testWidgets('capture erreur envoi non confirme', (tester) async {
     final FakeAlertGateway gateway = FakeAlertGateway()
-      ..answer = (() => const AlertRetry(AlertFailure.network));
+      ..answer = (() => const AlertUnconfirmed());
     await pumpAlert(tester, gateway, boundaryKey: boundary);
     await tester.tap(danger(fr.alertSend));
     await tester.pumpAndSettle();
