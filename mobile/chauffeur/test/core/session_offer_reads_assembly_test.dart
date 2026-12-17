@@ -23,7 +23,7 @@ import '../data/local/database_key_test.dart' show FakeSecureStore;
 import '../features/auth/auth_fakes.dart';
 import '../features/offer/offer_fakes.dart' show demoNow, demoRideId, offerJson;
 import '../features/ride/api_ride_gateway_test.dart' show rideJson;
-import '../features/ride/ride_fakes.dart' show demoRideId as passengerRideId;
+import '../features/ride/ride_fakes.dart' as ride_fakes show demoRideId;
 import '../features/service/api_shift_gateway_test.dart' show shiftJson;
 
 /// Lectures de la proposition de course et fin de session (issue #717) : vraies passerelles,
@@ -314,7 +314,7 @@ void main() {
       expect(state.phase, isNot(OfferPhase.accepted));
       expect(state.rideId, isNull);
       expect(state.offer, isNull);
-      expect(controller.resumedRideFor(passengerRideId), isNull);
+      expect(controller.resumedRideFor(ride_fakes.demoRideId), isNull);
       expect(c.exists(rideControllerProvider), isFalse);
     }
 
@@ -322,11 +322,11 @@ void main() {
       final ProviderContainer c = await signedIn();
       coreAnswer = (http.Request request) =>
           fromA(request) ? _json(200, rideJson()) : http.Response('', 204);
-      c.read(offerResumeRideIdProvider.notifier).set(passengerRideId);
+      c.read(offerResumeRideIdProvider.notifier).set(ride_fakes.demoRideId);
       final OfferController controller = c.read(offerControllerProvider.notifier);
       final Completer<void> release = Completer<void>();
       gate = release;
-      gatePath = '/api/v1/rides/$passengerRideId';
+      gatePath = '/api/v1/rides/${ride_fakes.demoRideId}';
       controller.markResumeReady();
       unawaited(controller.catchUp());
       await _settle();
@@ -348,7 +348,7 @@ void main() {
       coreAnswer = (http.Request request) {
         if (!fromA(request)) return http.Response('', 204);
         if (request.url.path == shiftPath) {
-          return _json(200, <String, Object?>{...shiftJson(), 'currentRideId': passengerRideId});
+          return _json(200, <String, Object?>{...shiftJson(), 'currentRideId': ride_fakes.demoRideId});
         }
         return _json(200, rideJson());
       };
@@ -356,7 +356,7 @@ void main() {
       await _settle();
       final Completer<void> release = Completer<void>();
       gate = release;
-      gatePath = '/api/v1/rides/$passengerRideId';
+      gatePath = '/api/v1/rides/${ride_fakes.demoRideId}';
       unawaited(controller.catchUp());
       await _settle();
       expect(gets(shiftPath), 1, reason: 'le service de A est lu');
