@@ -249,6 +249,21 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Administration des comptes par le cœur (#702), lue dans le journal du déploiement : lignes
+      # « [deployer] COEUR : … » (client fidju-backend réglé ou secret absent, mode du cœur, jeton de service).
+      # Écrit même si le déploiement a échoué ; ne contient aucun secret.
+      - name: Résumer l'administration des comptes du cœur
+        if: always()
+        run: |
+          {
+            echo "### Administration des comptes (cœur)"
+            if grep -q '^\[deployer\] COEUR' "${RUNNER_TEMP}/deploiement.log" 2>/dev/null; then
+              grep '^\[deployer\] COEUR' "${RUNNER_TEMP}/deploiement.log" | sed 's/^\[deployer\] COEUR : /- /'
+            else
+              echo "- état inconnu : le déploiement n'est pas arrivé à l'étape des réglages de Keycloak."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Contrôler le site public
         env:
           FIDJU_VERIFIER_DELAI: '300'

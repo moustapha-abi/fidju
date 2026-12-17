@@ -24,6 +24,10 @@ on:
         description: "Jouer la pile de recette sur la branche choisie (sans remplir le cache OSM)"
         type: boolean
         default: false
+      client-coeur:
+        description: "Jouer seulement l'essai du client fidju-backend du cœur (#702) sur la branche choisie (sans remplir le cache OSM)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -172,7 +176,7 @@ jobs:
   # relancer le job à la main quand Geofabrik répond de nouveau.
   cache-osm:
     name: Cache de l'extrait OSM
-    if: github.event_name != 'pull_request' && inputs.pile-recette != true
+    if: github.event_name != 'pull_request' && inputs.pile-recette != true && inputs.client-coeur != true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -330,6 +334,337 @@ jobs:
   # frontal, du back-office, du cœur, de Keycloak et de PostgreSQL avec des secrets jetables.
   # FIDJU_DOMAIN=localhost : certificat de l'autorité interne de Caddy, aucun appel à Let's Encrypt.
   # OSRM n'est pas démarré ici : sa préparation est déjà vérifiée par le job de développement.
+  # Client `fidju-backend` du cœur en recette (#702, C22, #52) : le VRAI demarrer.sh, le VRAI Keycloak et le VRAI cœur
+  # (image construite ici), sans le frontal, le back-office, la carte ni OSRM. Sans secret : rien ne change, le cœur
+  # garde le faux annuaire. Avec secret (posé par le script du serveur, generer-secret-coeur.sh) : client réglé
+  # exactement, jeton de service, suite d'appels du cœur, refus attendus, droits ajoutés à la main retirés au
+  # redémarrage, rotation, geste d'urgence, mauvais secret, client absent, secret illisible.
+  client-coeur-recette:
+    name: Client du cœur en recette
+    if: github.event_name == 'pull_request' || inputs.client-coeur == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      packages: read
+    env:
+      FIDJU_DOMAIN: localhost
+      FIDJU_CORE_IMAGE: fidju-coeur:ci
+      FIDJU_BACKOFFICE_IMAGE: fidju-backoffice:ci
+      FIDJU_CARTE_IMAGE: fidju-carte:ci
+      FIDJU_KEYCLOAK_IMAGE: fidju-keycloak:ci
+      FIDJU_OSRM_EXTRACT_URL: https://download.geofabrik.de/africa/senegal-and-gambia-latest.osm.pbf
+      COMPOSE_FILE: infra/recette/compose.yaml
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Contrôler les scripts
+        run: |
+          shellcheck -x infra/recette/coeur/demarrer.sh infra/recette/keycloak/*.sh infra/recette/verifier-client-coeur.sh \
+            infra/recette/deployer.sh infra/scripts/essayer-client-coeur-recette.sh infra/scripts/tester-client-coeur-demarrer.sh infra/scripts/tester-generer-secret-coeur.sh \
+            infra/scripts/controler-royaume-recette.sh
+          infra/scripts/controler-royaume-recette.sh
+          infra/scripts/tester-client-coeur-demarrer.sh
+          infra/scripts/tester-generer-secret-coeur.sh
+
+      # Secrets jetables comme le serveur les a : le secret du client fidju-backend est VIDE (créé ainsi par
+      # deployer.sh). Fonctions d'attente partagées par les étapes suivantes.
+      - name: Préparer les secrets
+        run: |
+          secrets_dir="${RUNNER_TEMP}/secrets"
+          mkdir -p "$secrets_dir" "$RUNNER_TEMP/controles" "${RUNNER_TEMP}/apk"
+          for s in postgres_password keycloak_db_password keycloak_admin_password \
+            fidju_db_migration_password fidju_db_app_password; do
+            openssl rand -hex 32 | tr -d '\n' > "$secrets_dir/$s"
+            chmod 0444 "$secrets_dir/$s"
+          done
+          install -m 0444 /dev/null "$secrets_dir/passenger_ticket_public_keys"
+          install -m 0444 /dev/null "$secrets_dir/fidju_backend_client_secret"
+          printf 'essai' > "$secrets_dir/apk_basic_auth_hash"
+          chmod 0444 "$secrets_dir/apk_basic_auth_hash"
+          echo "FIDJU_SECRETS_DIR=${secrets_dir}" >> "$GITHUB_ENV"
+          echo "FIDJU_APK_DIR=${RUNNER_TEMP}/apk" >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/aide.sh" <<'AIDE'
+          # État « healthy » d'un service (défaut 420 s).
+          attendre_sain() {
+            local s="$1" fin=$((SECONDS + ${2:-420})) id
+            id="$(docker compose ps -q "$s")"
+            until [ "$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null)" = healthy ]; do
+              if [ "$SECONDS" -ge "$fin" ]; then
+                docker compose logs --no-color --tail 80 "$s"
+                echo "::error::$s n'est pas en bonne santé"
+                return 1
+              fi
+              sleep 5
+            done
+          }
+          # Redémarre Keycloak et attend la fin de ses réglages (ou une ligne ATTENTION : code 1).
+          redemarrer_keycloak() {
+            local depuis
+            docker compose restart keycloak >/dev/null
+            # Instant de démarrage du nouveau processus, pas l'heure d'avant l'arrêt : sinon les dernières lignes
+            # de l'ancien (réglages encore en cours, coupés par l'arrêt) passent pour celles du nouveau.
+            depuis="$(docker inspect --format '{{.State.StartedAt}}' "$(docker compose ps -q keycloak)")"
+            [ -n "$depuis" ] || { echo "Heure de démarrage de Keycloak introuvable." >&2; return 1; }
+            infra/scripts/attendre-reglages-keycloak.sh "$depuis"
+          }
+          essayer() { # mode [ancien secret]
+            printf '%s' "$(<"$RUNNER_TEMP/essai-ci")" |
+              infra/scripts/essayer-client-coeur-recette.sh "$1" http://localhost:8180/auth fidju-essai-ci "$FIDJU_SECRETS_DIR" "${2:-}"
+          }
+          AIDE
+          bash -n "$RUNNER_TEMP/aide.sh"
+          export FIDJU_SECRETS_DIR="$secrets_dir" FIDJU_APK_DIR="${RUNNER_TEMP}/apk"
+          docker compose config --quiet
+
+      - name: Construire l'image du cœur
+        run: docker build --file infra/recette/images/coeur.Dockerfile --tag "$FIDJU_CORE_IMAGE" .
+
+      - name: Obtenir l'image Keycloak de la recette
+        timeout-minutes: 20
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null ||
+            echo "::warning::Connexion à GHCR impossible : l'image Keycloak sera construite."
+          infra/recette/images/image-keycloak.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fidju-keycloak" "$FIDJU_KEYCLOAK_IMAGE"
+          docker logout ghcr.io >/dev/null 2>&1 || true
+
+      # Premier démarrage, secret vide : le cœur est démarré AVANT que Keycloak ait réglé quoi que ce soit.
+      - name: Démarrer sans secret (comme un serveur qui n'a pas encore le geste)
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/aide.sh"
+          docker compose up -d postgres keycloak coeur
+          infra/scripts/attendre-reglages-keycloak.sh | tee "$RUNNER_TEMP/controles/reglages-sans-secret.log"
+          grep -qF 'client fidju-backend : secret absent, client non créé' "$RUNNER_TEMP/controles/reglages-sans-secret.log"
+          attendre_sain keycloak
+          attendre_sain coeur 600
+          logs="$(docker compose logs --no-color coeur)"
+          grep -F '[fidju-coeur] administration des comptes' <<<"$logs" | tee "$RUNNER_TEMP/controles/coeur-sans-secret.log"
+          grep -qF '[fidju-coeur] administration des comptes : faux annuaire' <<<"$logs"
+          grep -qF 'faux fournisseur Keycloak actif' <<<"$logs"
+          grep -c 'faux fournisseur Keycloak actif' <<<"$logs" > "$RUNNER_TEMP/avertissements-faux-avant"
+          echo "Cœur sain, faux annuaire, fichier de secret vide monté : comportement d'avant."
+          # Le même fichier vide, force le fournisseur « keycloak » en contournant le choix du démarrage : le cœur
+          # refuse de démarrer et nomme la propriété. Prouve que le fichier vide arrive au cœur comme un secret vide
+          # (il n'est ni ignoré, ni remplacé par une valeur de application.yml).
+          set +e
+          sortie="$(timeout 300 docker compose run --rm --no-deps -T --entrypoint /bin/bash coeur -c \
+            'export FIDJU_KC_ADMIN_PROVIDER=keycloak FIDJU_KC_ADMIN_SERVER_URL=http://keycloak:8080/auth; exec java -jar /app/fidju-core.jar' 2>&1)"
+          code=$?
+          set -e
+          echo "Cœur forcé en mode keycloak, secret vide : code de sortie $code"
+          [ "$code" != 0 ] && [ "$code" != 124 ] || { echo "Le cœur aurait dû refuser de démarrer." >&2; exit 1; }
+          grep -qF 'fidju.account.keycloak-admin.client-secret (FIDJU_KC_BACKEND_CLIENT_SECRET) est obligatoire' <<<"$sortie" ||
+            { printf '%s\n' "$sortie" | tail -n 40; echo "Message de refus attendu absent." >&2; exit 1; }
+          echo "Refus attendu : « client-secret … est obligatoire avec le fournisseur keycloak »."
+
+      # Compte de service d'essai du royaume master (pour lire le royaume par l'API d'administration), créé comme
+      # dans la procédure de reprise de infra/recette/README.md, comme dans le job « Pile de recette ».
+      - name: Compte de service d'essai
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/aide.sh"
+          KC_ESSAI_SECRET="$(openssl rand -hex 32)"
+          echo "::add-mask::$KC_ESSAI_SECRET"
+          export KC_ESSAI_SECRET
+          printf '%s' "$KC_ESSAI_SECRET" > "$RUNNER_TEMP/essai-ci"
+          docker compose stop keycloak
+          docker compose run --rm --no-deps -e KC_ESSAI_SECRET --entrypoint /bin/bash keycloak -c \
+            'KC_DB_PASSWORD="$(</run/secrets/keycloak_db_password)" exec env -u KC_BOOTSTRAP_ADMIN_USERNAME /opt/keycloak/bin/kc.sh bootstrap-admin service --client-id fidju-essai-ci --client-secret:env KC_ESSAI_SECRET --no-prompt'
+          debut="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          docker compose up -d keycloak
+          infra/scripts/attendre-reglages-keycloak.sh "$debut" | tee "$RUNNER_TEMP/controles/reglages-bootstrap.log"
+          attendre_sain keycloak
+
+      - name: Sans secret, rien ne change
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/aide.sh"
+          essayer sans-secret | tee "$RUNNER_TEMP/controles/essai-sans-secret.log"
+          infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR" | tee "$RUNNER_TEMP/controles/verifier-sans-secret.log"
+          grep -qF 'secret absent' "$RUNNER_TEMP/controles/verifier-sans-secret.log"
+
+      # Le geste du titulaire, avec le VRAI script du serveur (FIDJU_RACINE désigne le dossier qui contient « secrets »).
+      # Pendant ce temps, les lignes de commande des processus de Keycloak sont relevées toutes les 0,3 s : le secret
+      # ne doit figurer dans aucune (`docker top`).
+      - name: Poser le secret par le script du serveur
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/aide.sh"
+          export FIDJU_RACINE="$RUNNER_TEMP"
+          # Les processus des conteneurs sont visibles depuis l'hôte : le relevé couvre aussi ce que verrait un autre utilisateur du serveur.
+          ( while :; do ps -eo args 2>/dev/null; sleep 0.3; done >> "$RUNNER_TEMP/echantillons-ps.txt" ) &
+          echantillonneur=$!
+          bash infra/recette/keycloak/generer-secret-coeur.sh | tee "$RUNNER_TEMP/controles/generer-1.log"
+          kill "$echantillonneur" 2>/dev/null || true
+          grep -qF '[fidju-coeur] administration des comptes : Keycloak' "$RUNNER_TEMP/controles/generer-1.log"
+          grep -qF 'client fidju-backend : réglé' "$RUNNER_TEMP/controles/generer-1.log"
+          fichier="$FIDJU_SECRETS_DIR/fidju_backend_client_secret"
+          [[ "$(<"$fichier")" =~ ^[0-9a-f]{64}$ ]] && [ "$(stat -c %a "$fichier")" = 444 ]
+          echo "Secret posé (64 caractères hexadécimaux, 0444, jamais affiché)."
+          # Le cœur a lu le secret par configtree : démarré en mode keycloak sans variable FIDJU_KC_BACKEND_CLIENT_SECRET,
+          # il serait mort faute de secret (« est obligatoire ») s'il avait lu la valeur vide de application.yml.
+          attendre_sain coeur
+          # Environnement du processus du cœur (PID 1) : fournisseur et adresse posés par le démarrage, aucun secret.
+          env_coeur="$(docker compose exec -T coeur sh -c "tr '\\0' '\\n' </proc/1/environ")"
+          grep -E '^FIDJU_KC_ADMIN_(PROVIDER|SERVER_URL)=' <<<"$env_coeur"
+          grep -qx 'FIDJU_KC_ADMIN_PROVIDER=keycloak' <<<"$env_coeur"
+          grep -qx 'FIDJU_KC_ADMIN_SERVER_URL=http://keycloak:8080/auth' <<<"$env_coeur"
+          if grep -q '^FIDJU_KC_BACKEND_CLIENT_SECRET' <<<"$env_coeur"; then echo "Le secret est dans l'environnement du cœur." >&2; exit 1; fi
+          avant="$(<"$RUNNER_TEMP/avertissements-faux-avant")"
+          apres="$(docker compose logs --no-color coeur | grep -c 'faux fournisseur Keycloak actif' || true)"
+          [ "$apres" = "$avant" ] || { echo "Le cœur a de nouveau annoncé le faux annuaire après la pose du secret." >&2; exit 1; }
+          # Aucune trace du secret : lignes de commande relevées, journaux de tous les services, configuration des conteneurs.
+          grep -qiE 'kcadm|KcAdmMain|org.keycloak.client' "$RUNNER_TEMP/echantillons-ps.txt" || { echo "Le relevé des processus n'a vu aucun kcadm : essai sans valeur ($(wc -l < "$RUNNER_TEMP/echantillons-ps.txt") lignes relevées)." >&2; exit 1; }
+          echo "Relevé des processus de Keycloak : $(grep -ciE 'kcadm|KcAdmMain|org.keycloak.client' "$RUNNER_TEMP/echantillons-ps.txt") lignes kcadm vues."
+          if grep -qF -f "$fichier" "$RUNNER_TEMP/echantillons-ps.txt"; then echo "SECRET DANS UNE LIGNE DE COMMANDE." >&2; exit 1; fi
+          journaux="$(docker compose logs --no-color 2>&1)"
+          if grep -qF -f "$fichier" <<<"$journaux"; then echo "SECRET DANS UN JOURNAL." >&2; exit 1; fi
+          # shellcheck disable=SC2046
+          if docker inspect $(docker compose ps -q) | grep -qF -f "$fichier"; then echo "SECRET DANS LA CONFIGURATION D'UN CONTENEUR." >&2; exit 1; fi
+          echo "Le secret ne figure ni dans une ligne de commande, ni dans un journal, ni dans la configuration d'un conteneur."
+          # Un secret déjà posé n'est jamais remplacé en silence.
+          cp "$fichier" "$RUNNER_TEMP/secret-pose"
+          bash infra/recette/keycloak/generer-secret-coeur.sh | tee "$RUNNER_TEMP/controles/generer-2.log"
+          grep -qF 'déjà posé : gardé' "$RUNNER_TEMP/controles/generer-2.log"
+          cmp "$fichier" "$RUNNER_TEMP/secret-pose"
+          echo "Second passage du script : secret gardé, inchangé."
+
+      - name: Client réglé, jeton, appels du cœur, refus
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/aide.sh"
+          essayer controle | tee "$RUNNER_TEMP/controles/essai-controle-1.log"
+          infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR" | tee "$RUNNER_TEMP/controles/verifier-avec-secret.log"
+
+      - name: Droits ajoutés à la main, retirés au redémarrage
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/aide.sh"
+          essayer derive | tee "$RUNNER_TEMP/controles/essai-derive.log"
+          redemarrer_keycloak | tee "$RUNNER_TEMP/controles/reglages-apres-derive.log"
+          essayer controle | tee "$RUNNER_TEMP/controles/essai-controle-2.log"
+          # Même secret après le redémarrage : le cœur n'a pas à être touché.
+          infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR"
+
+      - name: Rotation du secret et geste d'urgence
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/aide.sh"
+          export FIDJU_RACINE="$RUNNER_TEMP"
+          fichier="$FIDJU_SECRETS_DIR/fidju_backend_client_secret"
+          cp "$fichier" "$RUNNER_TEMP/ancien-secret"
+          bash infra/recette/keycloak/generer-secret-coeur.sh --remplacer | tee "$RUNNER_TEMP/controles/generer-rotation.log"
+          essayer ancien-refuse "$RUNNER_TEMP/ancien-secret" | tee "$RUNNER_TEMP/controles/essai-rotation.log"
+          attendre_sain coeur
+          grep -qF "l'ancien secret est refusé" "$RUNNER_TEMP/controles/generer-rotation.log"
+          # Geste d'urgence : un seul script. Le fichier reçoit la valeur réservée FERME, le client est désactivé, le cœur
+          # RESTE en mode Keycloak (jamais le faux annuaire), et le script finit par une preuve (jeton refusé).
+          cp "$fichier" "$RUNNER_TEMP/secret-soupconne"
+          bash infra/recette/keycloak/generer-secret-coeur.sh --fermer | tee "$RUNNER_TEMP/controles/generer-fermer.log"
+          grep -qF 'FERMÉ' "$RUNNER_TEMP/controles/generer-fermer.log"
+          grep -qF "l'ancien secret est refusé" "$RUNNER_TEMP/controles/generer-fermer.log"
+          if grep -qF 'faux annuaire' "$RUNNER_TEMP/controles/generer-fermer.log"; then echo "Le cœur ne doit jamais revenir au faux annuaire après une fermeture." >&2; exit 1; fi
+          essayer ferme "$RUNNER_TEMP/secret-soupconne" | tee "$RUNNER_TEMP/controles/essai-ferme.log"
+          infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR" | tee "$RUNNER_TEMP/controles/verifier-ferme.log"
+          grep -qF 'FERMÉ, preuve' "$RUNNER_TEMP/controles/verifier-ferme.log"
+          # Rejouable : « échec puis relance ». Relancé alors que le fichier est déjà fermé (c'est l'état d'une
+          # relance après une coupure), --fermer ne dit pas « rien à fermer » : il refait les redémarrages et finit par
+          # la même preuve.
+          bash infra/recette/keycloak/generer-secret-coeur.sh --fermer | tee "$RUNNER_TEMP/controles/generer-fermer-2.log"
+          grep -qF 'redémarrage de Keycloak' "$RUNNER_TEMP/controles/generer-fermer-2.log"
+          grep -qF 'client FERMÉ et prouvé' "$RUNNER_TEMP/controles/generer-fermer-2.log"
+          # Nouveau secret après la fermeture : le fichier est fermé, le script en pose un.
+          bash infra/recette/keycloak/generer-secret-coeur.sh | tee "$RUNNER_TEMP/controles/generer-reouverture.log"
+          grep -qF '[fidju-coeur] administration des comptes : Keycloak (secret du client fidju-backend posé)' "$RUNNER_TEMP/controles/generer-reouverture.log"
+          essayer ancien-refuse "$RUNNER_TEMP/secret-soupconne" | tee "$RUNNER_TEMP/controles/essai-reouverture.log"
+          attendre_sain coeur
+          # Pose rejouable : un secret est écrit dans le fichier sans que Keycloak redémarre (script interrompu après
+          # l'écriture). Relancé sans option, le script garde le secret, voit que le contrôle échoue, refait les
+          # redémarrages, puis conclut. Un secret conforme n'est PAS touché : seconde relance sans redémarrage.
+          chmod u+w "$fichier"; printf '%s' "$(openssl rand -hex 32)" > "$fichier"; chmod 0444 "$fichier"
+          cp "$fichier" "$RUNNER_TEMP/secret-interrompu"
+          bash infra/recette/keycloak/generer-secret-coeur.sh | tee "$RUNNER_TEMP/controles/generer-reprise.log"
+          grep -qF 'secret déjà posé : gardé' "$RUNNER_TEMP/controles/generer-reprise.log"
+          grep -qF 'redémarrages repris' "$RUNNER_TEMP/controles/generer-reprise.log"
+          cmp "$fichier" "$RUNNER_TEMP/secret-interrompu"
+          bash infra/recette/keycloak/generer-secret-coeur.sh | tee "$RUNNER_TEMP/controles/generer-rien.log"
+          grep -qF 'rien à refaire' "$RUNNER_TEMP/controles/generer-rien.log"
+          if grep -qF 'redémarrage de Keycloak' "$RUNNER_TEMP/controles/generer-rien.log"; then echo "Un état conforme ne doit rien redémarrer." >&2; exit 1; fi
+          cmp "$fichier" "$RUNNER_TEMP/secret-interrompu"
+          essayer controle | tee "$RUNNER_TEMP/controles/essai-controle-2.log"
+
+      # La cause se lit : secret différent de celui que Keycloak a retenu, client absent, secret illisible.
+      - name: Mauvais secret, client absent, secret illisible
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/aide.sh"
+          fichier="$FIDJU_SECRETS_DIR/fidju_backend_client_secret"
+          cp "$fichier" "$RUNNER_TEMP/bon-secret"
+          # 1. Fichier changé sans que Keycloak redémarre : refus, cause écrite, code 1.
+          chmod u+w "$fichier"; printf '%s' "$(openssl rand -hex 32)" > "$fichier"; chmod 0444 "$fichier"
+          if infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR" > "$RUNNER_TEMP/controles/verifier-mauvais.log" 2>&1; then
+            echo "Un mauvais secret aurait dû être refusé." >&2; exit 1
+          fi
+          cat "$RUNNER_TEMP/controles/verifier-mauvais.log"
+          grep -qF 'Keycloak refuse le jeton de service (HTTP 40' "$RUNNER_TEMP/controles/verifier-mauvais.log"
+          grep -qF 'a changé sans que Keycloak redémarre' "$RUNNER_TEMP/controles/verifier-mauvais.log"
+          chmod u+w "$fichier"; cat "$RUNNER_TEMP/bon-secret" > "$fichier"; chmod 0444 "$fichier"
+          infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR"
+          # 2. Client absent : refus, cause écrite ; le redémarrage de Keycloak le recrée.
+          essayer supprimer-client
+          if infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR" > "$RUNNER_TEMP/controles/verifier-absent.log" 2>&1; then
+            echo "Un client absent aurait dû faire refuser le jeton." >&2; exit 1
+          fi
+          cat "$RUNNER_TEMP/controles/verifier-absent.log"
+          redemarrer_keycloak | tee "$RUNNER_TEMP/controles/reglages-recreation.log"
+          grep -qF 'client fidju-backend : réglé' "$RUNNER_TEMP/controles/reglages-recreation.log"
+          infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR"
+          essayer controle | tee "$RUNNER_TEMP/controles/essai-controle-3.log"
+          # 3. Secret illisible (trop court) : ligne ATTENTION, client désactivé, jeton refusé.
+          chmod u+w "$fichier"; printf '%s' 'trop-court' > "$fichier"; chmod 0444 "$fichier"
+          if redemarrer_keycloak > "$RUNNER_TEMP/controles/reglages-illisible.log" 2>&1; then
+            echo "Un secret illisible aurait dû faire échouer les réglages." >&2; exit 1
+          fi
+          cat "$RUNNER_TEMP/controles/reglages-illisible.log"
+          grep -qF 'ATTENTION : client fidju-backend : le fichier fidju_backend_client_secret est illisible' "$RUNNER_TEMP/controles/reglages-illisible.log"
+          essayer desactive "$RUNNER_TEMP/bon-secret" | tee "$RUNNER_TEMP/controles/essai-illisible.log"
+          chmod u+w "$fichier"; cat "$RUNNER_TEMP/bon-secret" > "$fichier"; chmod 0444 "$fichier"
+          redemarrer_keycloak | tee "$RUNNER_TEMP/controles/reglages-retour.log"
+          infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR"
+
+      - name: Journaux des services
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/controles/*.log; do
+            [ -f "$f" ] || continue
+            grep -E 'ÉCHEC|ATTENTION|en échec|aucune ligne' "$f" | head -n 8 |
+              while IFS= read -r l; do echo "::error title=$(basename "$f")::$l"; done
+          done
+          docker compose logs --no-color keycloak 2>/dev/null | grep -F '[fidju-keycloak]' | tail -n 8 |
+            while IFS= read -r l; do echo "::warning title=keycloak::$l"; done
+          docker compose ps -a
+          docker compose logs --no-color --timestamps --tail 120 coeur keycloak
+
+      - name: Arrêter la pile
+        if: always()
+        run: docker compose down -v --remove-orphans
+
   pile-recette:
     name: Pile de recette
     if: github.event_name == 'pull_request' || inputs.pile-recette == true
@@ -360,7 +695,8 @@ jobs:
             infra/recette/images/*.sh infra/recette/apk/*.sh infra/recette/sauvegarde/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh \
             infra/scripts/essayer-connexion-chauffeur.sh infra/scripts/enroler-tablette.sh \
             infra/scripts/controler-clients-tablette.sh infra/scripts/tester-controler-clients-tablette.sh \
-            infra/scripts/tester-enroler-tablette.sh infra/scripts/essayer-connexion-passager-recette.sh
+            infra/scripts/tester-enroler-tablette.sh infra/scripts/essayer-connexion-passager-recette.sh \
+            infra/recette/coeur/demarrer.sh infra/scripts/essayer-client-coeur-recette.sh infra/scripts/tester-client-coeur-demarrer.sh infra/scripts/tester-generer-secret-coeur.sh
           # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 10 ou 14 (le mot de passe d'origine est détruit).
           grep -Eq '^\$2a\$(10|14)\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
           infra/scripts/controler-royaume-recette.sh
@@ -373,6 +709,9 @@ jobs:
           # Enrôlement d'un téléphone : `fidju-tablette-<UUID>` ou `<UUID>` visent le même client, formes
           # douteuses refusées avant tout appel réseau, faux serveur d'administration local (L1-OPS-02a).
           infra/scripts/tester-enroler-tablette.sh
+          # Client du cœur (#702) : logique de demarrer.sh et choix de l'annuaire, jouées sans Keycloak.
+          infra/scripts/tester-client-coeur-demarrer.sh
+          infra/scripts/tester-generer-secret-coeur.sh
 
       # Extraction du fond de carte (L1-TRK-03), essayée sans réseau : source PMTiles et paquet de
       # glyphes factices. Dépendance vérifiée par empreinte (--require-hashes).
@@ -420,6 +759,8 @@ jobs:
           done
           # Clé publique du ticket du passager : fichier vide, comme le crée deployer.sh (aucune clé : tout ticket refusé).
           install -m 0444 /dev/null "$secrets_dir/passenger_ticket_public_keys"
+          # Secret du client fidju-backend (#702) : fichier vide, comme le crée deployer.sh (faux annuaire des comptes).
+          install -m 0444 /dev/null "$secrets_dir/fidju_backend_client_secret"
           echo "FIDJU_SECRETS_DIR=${secrets_dir}" >> "$GITHUB_ENV"
           export FIDJU_SECRETS_DIR="$secrets_dir"
           # Page des APK de recette (L1-OPS-02a, partie 2) : fausse version publiée (deux « APK »

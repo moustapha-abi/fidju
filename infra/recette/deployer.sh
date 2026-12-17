@@ -20,7 +20,10 @@
 #      du cœur ;
 #   5. attente de la santé de chaque service, puis de la fin des réglages des royaumes Keycloak
 #      (keycloak/demarrer.sh), annonce de l'état de la clé du ticket passager (absente : avertissement,
-#      jamais un échec), contrôle local de la console Keycloak (tunnel) ;
+#      jamais un échec), état du client `fidju-backend` du cœur (secret absent : avertissement, le cœur garde
+#      le faux annuaire des comptes, jamais un échec ; secret posé : un vrai jeton de service est demandé à
+#      Keycloak, et un refus fait échouer le déploiement avec sa cause), contrôle local de la console Keycloak
+#      (tunnel) ;
 #   5b. sauvegardes (ADR 0074) : si la phrase de chiffrement pgbackrest_cipher_pass est posée sur le
 #      serveur (geste humain), l'extension compose.sauvegarde.yaml est chargée (conservation de
 #      FIDJU_BACKUP_RETENTION_DAYS jours, archive_timeout de 5 minutes), la stanza pgBackRest est
@@ -35,6 +38,12 @@
 # Si les sauvegardes sont activées, ajouter COMPOSE_FILE=compose.yaml:compose.sauvegarde.yaml devant
 # `docker compose` (sans cela, la base repart sans archivage des WAL) ; une version précédente qui n'a pas
 # le fichier compose.sauvegarde.yaml revient sans sauvegarde.
+# Client `fidju-backend` du cœur (#702) : une version précédente qui ne connaît pas ce client ne le règle ni ne le
+# ferme plus, et son cœur n'y est plus branché (faux annuaire). Le client RESTE donc actif dans Keycloak avec son
+# secret si on ne l'a pas fermé. AVANT un retour vers une telle version, lancer
+#   sudo -u deploy bash /opt/fidju/infra/recette/keycloak/generer-secret-coeur.sh --fermer
+# (le client désactivé le reste : la version précédente ne le rouvre pas), ou, si le script n'est plus utilisable, la
+# fermeture à la main de la fiche docs/backlog/actions/recette-secret-coeur-keycloak.md, « Secours par la console ».
 set -euo pipefail
 
 readonly racine=/opt/fidju
@@ -94,6 +103,16 @@ fi
 if [ ! -e "$secrets_dir/passenger_ticket_public_keys" ]; then
   install -m 0444 /dev/null "$secrets_dir/passenger_ticket_public_keys"
   log "   secret passenger_ticket_public_keys créé, vide (aucun ticket passager accepté tant qu'il est vide)"
+fi
+
+# Secret du client `fidju-backend` du cœur (C22, #702) : monté dans Keycloak (qui règle le client) et dans le cœur
+# (qui le lit par configtree). Créé VIDE s'il manque : un fichier absent ferait échouer le démarrage de la pile. Vide,
+# aucun client actif et le cœur garde le faux annuaire des comptes (coeur/demarrer.sh) ; le déploiement réussit. Le
+# geste humain qui le remplit est docs/backlog/actions/recette-secret-coeur-keycloak.md. Un fichier déjà rempli
+# n'est jamais touché.
+if [ ! -e "$secrets_dir/fidju_backend_client_secret" ]; then
+  install -m 0444 /dev/null "$secrets_dir/fidju_backend_client_secret"
+  log "   secret fidju_backend_client_secret créé, vide (le cœur garde le faux annuaire des comptes tant qu'il est vide)"
 fi
 
 # Fichiers compose : avec l'extension de sauvegarde si la phrase de chiffrement est posée (ADR 0074).
@@ -229,6 +248,48 @@ log "   ${etat_cle:-ticket passager : état de la clé inconnu}"
 case "$etat_cle" in
   *"clé(s) publique(s) réglée(s)"*) ;;
   *) echo "::warning title=Ticket passager : aucune clé acceptée::Aucun passager ne peut se connecter à la recette : la clé publique du ticket n'est pas posée sur le serveur (ou son fichier est illisible). Voir docs/backlog/actions/recette-cle-ticket-passager.md." ;;
+esac
+
+# Client `fidju-backend` du cœur (C22, #702), lu dans les mêmes lignes. Sans secret : le déploiement réussit, le cœur
+# garde le faux annuaire des comptes (annoncé, jamais bloquant). Avec secret : un vrai jeton de service est demandé à
+# Keycloak par la boucle locale ; un refus (secret refusé, client absent ou désactivé) est une erreur du déploiement,
+# car le cœur est alors branché sur Keycloak et toute création de compte échouerait. Un secret illisible fait déjà
+# échouer l'étape précédente (ligne ATTENTION de keycloak/demarrer.sh).
+etat_coeur="$(reglages | sed -n 's/^.*\[fidju-keycloak\] \(client fidju-backend : .*\)$/\1/p' | tail -n 1)" || etat_coeur=""
+etat_mode_coeur="$(docker compose logs --no-color --since "$debut_demarrage" coeur 2>/dev/null |
+  sed -n 's/^.*\[fidju-coeur\] \(administration des comptes : .*\)$/\1/p' | tail -n 1)" || etat_mode_coeur=""
+log "COEUR : ${etat_coeur:-client fidju-backend : état inconnu}"
+log "COEUR : ${etat_mode_coeur:-administration des comptes : mode du cœur inconnu}"
+case "$etat_coeur" in
+  *"client fidju-backend : réglé"*)
+    verification="$(bash verifier-client-coeur.sh "$secrets_dir" 2>&1)" || {
+      printf '%s\n' "$verification" >&2
+      echo "::error title=Cœur : secret du client fidju-backend refusé::Keycloak refuse le jeton de service du cœur : la création de comptes échouerait. Voir docs/backlog/actions/recette-secret-coeur-keycloak.md, « En cas de problème »."
+      die "client fidju-backend : le secret posé sur le serveur n'est pas accepté par Keycloak (cause ci-dessus)."
+    }
+    log "COEUR : $verification"
+    ;;
+  *"client fidju-backend : fermé"*)
+    # Geste d'urgence en vigueur : le déploiement réussit, mais le cœur reste en mode Keycloak et ses appels
+    # d'administration échouent (jamais le faux annuaire). La preuve de fermeture est redemandée.
+    verification="$(bash verifier-client-coeur.sh "$secrets_dir" 2>&1)" || {
+      printf '%s\n' "$verification" >&2
+      echo "::error title=Cœur : fermeture du client fidju-backend non prouvée::Le secret est fermé, mais Keycloak ne refuse pas clairement le client (cause dans le journal)."
+      die "client fidju-backend : fermeture non prouvée (cause ci-dessus)."
+    }
+    log "COEUR : $verification"
+    case "$etat_mode_coeur" in
+      *FERMÉ*) ;;
+      *) echo "::warning title=Cœur : mode du cœur inattendu::Le client fidju-backend est fermé mais le cœur n'a pas annoncé le mode fermé." ;;
+    esac
+    echo "::warning title=Cœur : client fidju-backend fermé::Le geste d'urgence est en vigueur : aucun compte ne peut être créé ni modifié depuis le back-office. Pour reprendre : generer-secret-coeur.sh sans option. Voir docs/backlog/actions/recette-secret-coeur-keycloak.md."
+    ;;
+  *"client fidju-backend : secret absent"*)
+    echo "::warning title=Cœur : faux annuaire des comptes::Le secret du client fidju-backend n'est pas posé sur le serveur : les comptes créés au back-office n'existent pas dans Keycloak et personne ne peut s'y connecter. Voir docs/backlog/actions/recette-secret-coeur-keycloak.md."
+    ;;
+  *)
+    echo "::warning title=Cœur : état du client fidju-backend inconnu::Les lignes de keycloak/demarrer.sh n'indiquent pas l'état du client fidju-backend."
+    ;;
 esac
 
 # Console d'administration Keycloak : servie sur 127.0.0.1:8180 (tunnel SSH), jamais publique.

@@ -86,6 +86,6 @@ Après une minute, la ligne de l'étape 2 doit dire « aucune clé publique pos�
 ## Ce que ce geste ne couvre pas
 
 - **Le cœur n'est pas encore branché** : il ne lit pas encore la clé privée (route de vérification du code, issue #671). Ce geste ne fait donc pas encore fonctionner la connexion des passagers de bout en bout ; il prépare Keycloak.
-- **Le client `fidju-backend`** (secret du cœur, C22) n'existe pas encore dans le royaume de recette : sa création demandera un secret saisi par un humain, selon une fiche à part.
+- **Le client `fidju-backend`** (secret du cœur, C22) est traité à part : `recette-secret-coeur-keycloak.md`. Il n'a aucun lien avec cette clé : ce geste ne touche ni à son secret, ni à son client.
 - **La rotation annuelle de la clé** (ADR 0086) : elle demande deux clés acceptées en même temps, le temps de la bascule. Elle n'est pas couverte par ce script, qui refuse de remplacer une clé privée existante.
 - **Ne jamais faire** sur ce serveur : copier la clé privée hors du serveur, la coller dans une conversation, une issue ou un fichier du dépôt.
