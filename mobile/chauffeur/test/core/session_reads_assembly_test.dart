@@ -31,6 +31,7 @@ import 'package:chauffeur/features/session/session_end_guard.dart';
 import 'package:chauffeur/features/tracking/tracking_gateway.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -39,6 +40,7 @@ import 'package:path/path.dart' as p;
 import '../data/local/database_key_test.dart' show FakeSecureStore;
 import '../features/auth/auth_fakes.dart';
 import '../features/payment/api_cash_gateway_test.dart' show paymentJson;
+import '../features/payment/cash_fakes.dart' show FakeNetworkStatus;
 import '../features/ride/api_ride_gateway_test.dart' show rideJson;
 import '../features/ride/ride_fakes.dart' show demoRideId;
 import '../features/service/api_close_gateway_test.dart' show summaryJson;
@@ -127,7 +129,7 @@ void main() {
   });
 
   /// Conteneur de l'app : surcharges de `main()`, transports HTTP doublés.
-  Future<ProviderContainer> signedIn() async {
+  Future<ProviderContainer> signedIn({List<Override> extra = const <Override>[]}) async {
     final ProviderContainer c = ProviderContainer(
       overrides: [
         ...chauffeurAppOverrides(
@@ -152,6 +154,7 @@ void main() {
         chauffeurSecureStoreProvider.overrideWithValue(tokenStorage),
         sessionClockProvider.overrideWithValue(() => start),
         webSessionCleanerProvider.overrideWithValue(FakeCleaner(CallLog())),
+        ...extra,
       ],
     );
     addTearDown(c.dispose);
@@ -604,7 +607,7 @@ void main() {
     Set<String?> postKeys() => posts().map((http.Request r) => r.headers['Idempotency-Key']).toSet();
 
     test('espèces : geste offert à l\'ouverture, action gardée, renvoyée sous la même clé au retour de Keycloak', () async {
-      final ProviderContainer c = await signedIn();
+      final ProviderContainer c = await signedIn(extra: <Override>[networkStatusProvider.overrideWithValue(FakeNetworkStatus())]);
       coreServesOnlyRenewed(method: 'CASH');
       keycloakAnswer = (http.Request request) => _json(503, <String, Object?>{'error': 'unavailable'});
 
@@ -634,7 +637,7 @@ void main() {
     });
 
     test('Wave : geste offert à l\'ouverture, déclaration gardée, renvoyée sous la même clé au retour de Keycloak', () async {
-      final ProviderContainer c = await signedIn();
+      final ProviderContainer c = await signedIn(extra: <Override>[networkStatusProvider.overrideWithValue(FakeNetworkStatus())]);
       coreServesOnlyRenewed(method: 'WAVE');
       keycloakAnswer = (http.Request request) => _json(503, <String, Object?>{'error': 'unavailable'});
 
@@ -662,7 +665,7 @@ void main() {
     });
 
     test('Keycloak refuse le jeton de renouvellement (invalid_grant) : session terminée, aucun geste', () async {
-      final ProviderContainer c = await signedIn();
+      final ProviderContainer c = await signedIn(extra: <Override>[networkStatusProvider.overrideWithValue(FakeNetworkStatus())]);
       coreServesOnlyRenewed(method: 'CASH');
       keycloakAnswer = (http.Request request) => _json(400, <String, Object?>{'error': 'invalid_grant'});
 
@@ -676,7 +679,7 @@ void main() {
     });
 
     test('403 TABLET_REVOKED du cœur : session terminée, aucun geste', () async {
-      final ProviderContainer c = await signedIn();
+      final ProviderContainer c = await signedIn(extra: <Override>[networkStatusProvider.overrideWithValue(FakeNetworkStatus())]);
       coreAnswer = (http.Request request) => _problem(403, 'TABLET_REVOKED');
 
       await c.read(cashControllerProvider.notifier).open(terminee());
