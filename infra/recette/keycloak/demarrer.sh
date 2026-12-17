@@ -737,7 +737,7 @@ fidju_coeur_fermer_en_tete() {
     ferme) client_coeur_desactiver "$id" "fermé" "le cœur reste en mode Keycloak : chaque administration de compte échoue" ;;
     illisible)
       journal "ATTENTION : client $client_coeur : le fichier $secret_coeur_fichier est illisible (32 à 128 lettres, chiffres, _ ou -, sans retour à la ligne, ou la valeur réservée $secret_coeur_ferme). Client désactivé. Voir docs/backlog/actions/recette-secret-coeur-keycloak.md."
-      client_coeur_desactiver "$id" "secret illisible" "le cœur garde le faux annuaire des comptes"
+      client_coeur_desactiver "$id" "secret illisible" "le cœur reste en mode Keycloak : chaque administration de compte échoue"
       ;;
     inaccessible)
       journal "ATTENTION : client $client_coeur : le fichier $secret_coeur_fichier existe mais n'est pas lisible par Keycloak (droits du fichier). Client désactivé. Voir docs/backlog/actions/recette-secret-coeur-keycloak.md."

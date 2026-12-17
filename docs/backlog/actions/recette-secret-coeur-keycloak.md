@@ -97,7 +97,7 @@ Les jetons déjà délivrés restent valables jusqu'à 5 minutes au plus (durée
 
 Un secret volé a pu servir à créer des comptes, à donner le rôle `ADMIN` ou celui du back-office à un compte, à changer un mot de passe. Fermer empêche la suite, pas le passé. Dans la console Keycloak (tunnel SSH, comme dans `recette-compte-backoffice.md`), royaume **fidju** :
 
-1. **Roles**, `ADMIN` puis chacun des rôles du back-office (onglet **Users in role**) : lister les porteurs, **désactiver** (Enabled sur Off) tout compte que vous ne connaissez pas ;
+1. **Roles**, `ADMIN` puis chacun des rôles du back-office (onglet **Users in role**) : lister les porteurs, **désactiver** (Enabled sur Off) tout compte que vous ne connaissez pas. Puis **Clients**, `realm-management`, onglet **Roles** : même contrôle pour chacun de ses rôles, en commençant par `manage-users` et `realm-admin`. Un voleur a pu en donner un à un compte, qui le garde après la fermeture. Le seul porteur attendu de `manage-users` et `view-users` est le compte de service `service-account-fidju-backend` ; pour tout autre porteur, prévenir l'agent `devops` avant de retirer le rôle ;
 2. **Events**, onglet **Admin events** : regarder les opérations du client `fidju-backend` depuis la date présumée de la fuite (comptes créés, rôles ajoutés, mots de passe changés) ;
 3. pour chaque compte douteux ou connu : onglet **Sessions**, **Sign out** (ou, pour tout le royaume, **Sessions**, **Action**, **Sign out all active sessions**) ;
 4. revoir les mots de passe et les codes à usage unique (OTP) des comptes du back-office : demander une réinitialisation, et faire réenregistrer l'application d'authentification.
