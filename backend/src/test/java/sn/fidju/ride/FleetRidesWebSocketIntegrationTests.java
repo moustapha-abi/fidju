@@ -1059,6 +1059,41 @@ class FleetRidesWebSocketIntegrationTests {
     }
 
     /**
+     * Annulation par l'opérateur (ADR 0084, décision 3 ; contrat 3.25.0) : le passager ne reçoit pas le motif, saisi
+     * par l'opérateur, dans le message ; il garde le rôle de l'auteur. Le chauffeur attribué et le back-office le
+     * reçoivent. La vue du passager est celle que {@code getRide} lui sert.
+     */
+    @Test
+    void theReasonOfAnOperatorCancellationIsPushedToTheDriverAndTheBackOfficeButNotToThePassenger() throws Exception {
+        UUID passenger = UUID.randomUUID();
+        UUID ride = insertAppRide(passenger, "ACCEPTEE");
+        Inbox onDriver = subscribedDriverInbox(statusOf(ride));
+        Inbox onPassenger = subscribedPassengerInbox(passenger, statusOf(ride));
+        Inbox onBackOffice = subscribedInbox("SUPPORT", statusOf(ride));
+
+        as(operator, "OPERATOR", post("/api/v1/rides/" + ride + "/cancel")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + REASON + "\"}"))
+                .andExpect(status().isOk());
+
+        String passengerBody = onPassenger.next("RIDE_STATUS_CHANGED").body();
+        JsonNode viewed = JSON.readTree(passengerBody).get("data");
+        assertThat(viewed.get("actor").get("role").asText()).isEqualTo("OPERATOR");
+        JsonNode cancellation = viewed.get("ride").get("cancellation");
+        assertThat(cancellation.has("reason")).isFalse();
+        assertThat(cancellation.get("cancelledBy").get("role").asText()).isEqualTo("OPERATOR");
+        assertThat(cancellation.get("fromStatus").asText()).isEqualTo("ACCEPTEE");
+        assertThat(passengerBody).doesNotContain(REASON);
+        assertThat(viewed.get("ride")).isEqualTo(getRideAsPassenger(ride, passenger));
+
+        for (Inbox inbox : List.of(onDriver, onBackOffice)) {
+            JsonNode other = JSON.readTree(inbox.next("RIDE_STATUS_CHANGED").body()).get("data");
+            assertThat(other.get("ride").get("cancellation").get("reason").asText()).isEqualTo(REASON);
+        }
+    }
+
+    /**
      * Annulation par le passager (cancelRide en rôle PASSENGER, issue #646) : le chauffeur attribué, le passager et le
      * back-office reçoivent le même message, chacun sa vue. Le chauffeur n'a aucun identifiant de compte passager :
      * ni {@code data.actor.userId}, ni {@code data.ride.cancellation.cancelledBy.userId}, ni {@code

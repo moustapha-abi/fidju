@@ -108,7 +108,9 @@ final class RideViews {
      * Schéma {@code RideCancellationInfo}. Servi à tout lecteur de la course (back-office, chauffeur attribué,
      * passager) : le contrat ne restreint pas ce champ selon le rôle, hors {@code cancelledBy.userId}, que le passager
      * ne reçoit pas (contrat muet : lecture la plus restrictive). Le motif est <b>absent</b> (clé non écrite) pour une
-     * course anonymisée, dont il est effacé (V38, contrat 3.12.0). Le motif est un texte libre : {@link #toString()} ne le montre
+     * course anonymisée, dont il est effacé (V38, contrat 3.12.0), et dans la vue du passager quand l'auteur de
+     * l'annulation n'est pas le passager ({@link RideReader#hidesCancellationReasonOf}, ADR 0084, décision 3, contrat
+     * 3.25.0). Le motif est un texte libre : {@link #toString()} ne le montre
      * pas.
      */
     record CancellationView(
@@ -127,9 +129,14 @@ final class RideViews {
             UUID byUserId = reader.isPassengerOnly() || reader.hidesAccountOf(cancellation.byRole().name())
                     ? null
                     : cancellation.byUserId();
+            // Vue du passager : le motif du chauffeur ou de l'opérateur est absent, clé non écrite (ADR 0084,
+            // décision 3 ; contrat 3.25.0). Le passager relit le sien.
+            String reason = reader.hidesCancellationReasonOf(cancellation.byRole().name())
+                    ? null
+                    : cancellation.reason();
             return new CancellationView(
                     new ActorView(byUserId, cancellation.byRole().name(), null),
-                    cancellation.reason(),
+                    reason,
                     cancellation.fromStatus(),
                     cancellation.at());
         }
@@ -274,7 +281,8 @@ final class RideViews {
      *   <li>{@code position} : toujours {@code null}, le journal n'a pas de colonne de position (V10) ;
      *   <li>{@code reason} : motif d'annulation, sur l'événement vers {@code ANNULEE} seulement, relu sur la course
      *       (V13) et servi aux mêmes lecteurs que {@code Ride.cancellation.reason} dans {@code getRide} (tout lecteur de
-     *       la course) ; {@code null} sur tout autre événement ;
+     *       la course) ; {@code null} sur tout autre événement, et pour le passager quand l'auteur de l'événement n'est
+     *       pas le passager ({@link RideReader#hidesCancellationReasonOf}, ADR 0084, décision 3) ;
      *   <li>{@code occurredAt} : heure de l'appareil si elle a été fournie, sinon heure d'enregistrement par le serveur,
      *       comme {@link RideStatusChanged#occurredAt()}.
      * </ul>
@@ -295,7 +303,10 @@ final class RideViews {
 
         static RideEventView of(RideRepository.StoredRideEvent event, StoredRide ride, RideReader reader) {
             StoredRide.Cancellation cancellation = ride.cancellation();
-            String reason = event.toStatus() == RideStatus.ANNULEE && cancellation != null
+            // Vue du passager : null quand l'auteur n'est pas le passager (ADR 0084, décision 3).
+            String reason = event.toStatus() == RideStatus.ANNULEE
+                            && cancellation != null
+                            && !reader.hidesCancellationReasonOf(event.actorRole())
                     ? cancellation.reason()
                     : null;
             UUID actorUserId = reader.seesActorAccounts() && !reader.hidesAccountOf(event.actorRole())
