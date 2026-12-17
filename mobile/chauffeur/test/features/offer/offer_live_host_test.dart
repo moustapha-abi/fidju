@@ -21,7 +21,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../ride/ride_fakes.dart' as rd show FakeRideGateway, demoRide;
-import '../service/service_fakes.dart' as svc show FakeShiftGateway, demoShift, pumpService;
+import '../service/service_fakes.dart' as svc show FakeShiftGateway, demoShift, demoVehicle, pumpService;
 import 'offer_fakes.dart';
 import 'offer_host_test.dart' show ControlledNetwork;
 
@@ -98,8 +98,10 @@ void main() {
   late _Auth auth;
   late List<_Transport> transports;
   late rd.FakeRideGateway rides;
+  late svc.FakeShiftGateway shifts;
 
   setUp(() {
+    shifts = svc.FakeShiftGateway(context: ServiceContext(openShift: svc.demoShift()));
     offers = FakeOfferGateway()..current = null;
     transports = <_Transport>[];
     // Même identifiant que celui du message : la relecture exige le même `id`.
@@ -172,7 +174,7 @@ void main() {
   Future<ProviderContainer> pumpAvailable(WidgetTester tester, {NetworkStatus? network}) async {
     final ProviderContainer container = await svc.pumpService(
       tester,
-      svc.FakeShiftGateway(context: ServiceContext(openShift: svc.demoShift())),
+      shifts,
       offers: offers,
       network: network,
       extra: extra(),
@@ -415,8 +417,25 @@ void main() {
       expect(offers.loadCount, greaterThan(loads), reason: 'rattrapage REST relancé pour le premier');
     });
 
-    Future<void> malformed(WidgetTester tester, String id, {int revision = 3}) =>
-        serverMessage(tester, 'RIDE_ASSIGNED', assignedData(revision: revision, ride: <String, Object?>{'status': 'EN_COURSE'}), id);
+    /// Message illisible : la course attribuée est la course en cours du service ([current]) ou le
+    /// cœur n'en connaît plus (la course a été quittée entre-temps).
+    Future<void> malformed(WidgetTester tester, String id, {int revision = 3, bool current = true}) {
+      shifts.context = ServiceContext(
+        openShift: Shift(
+          id: '11111111-2222-4333-8444-555555555555',
+          startedAt: demoNow,
+          vehicle: svc.demoVehicle,
+          startOdometerKm: 12486,
+          currentRideId: current ? demoRideId : null,
+        ),
+      );
+      return serverMessage(
+        tester,
+        'RIDE_ASSIGNED',
+        assignedData(revision: revision, ride: <String, Object?>{'status': 'EN_COURSE'}),
+        id,
+      );
+    }
 
     testWidgets('mal formé, course relue `ACCEPTEE` : la course s\'ouvre à « Vers le passager »', (tester) async {
       await pumpAvailable(tester);
@@ -431,7 +450,7 @@ void main() {
     });
 
     final Map<String, void Function(rd.FakeRideGateway)> refusals = <String, void Function(rd.FakeRideGateway)>{
-      'autre statut': (g) => g.ride = rd.demoRide(id: demoRideId, status: RideStatus.inProgress),
+      'autre statut': (g) => g.ride = rd.demoRide(id: demoRideId, status: RideStatus.completed),
       'autre identifiant': (g) =>
           g.ride = const DriverRide(id: 'autre-course', status: RideStatus.accepted, revision: 3),
       '404': (g) => g.loadError = const ApiProblem(status: 404, code: 'RESOURCE_NOT_FOUND'),
@@ -450,18 +469,35 @@ void main() {
         expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
         expect(find.text(fr.rideStatusToPassenger), findsNothing);
         expect(tester.takeException(), isNull);
+        // Lecture en échec sans réponse du cœur : la course reste à retrouver, « Actualiser » le dit.
+        final bool failed = entry.key == 'hors réseau' || entry.key == 'réponse illisible';
+        expect(find.text(fr.offerRefresh), failed ? findsOneWidget : findsNothing);
       });
     }
+
+    testWidgets('mal formé, course relue en cours (EN_COURSE) : elle s\'ouvre aussi, comme une attribution manquée', (tester) async {
+      rides.ride = rd.demoRide(id: demoRideId, status: RideStatus.inProgress);
+      await pumpAvailable(tester);
+      await connected(tester);
+
+      await malformed(tester, 'm-relue-en-cours');
+
+      expect(find.byType(RideScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('mal formé deux fois, course relue `ACCEPTEE` : ouverte une seule fois', (tester) async {
       final ProviderContainer container = await pumpAvailable(tester);
       await connected(tester);
       await malformed(tester, 'm-relue-2');
       expect(find.byType(RideScreen), findsOneWidget);
+      // Course quittée : le cœur n'a plus de course en cours pour ce chauffeur.
+      shifts.context = ServiceContext(openShift: svc.demoShift());
       await container.read(offerControllerProvider.notifier).acknowledge();
       await settle(tester);
 
-      await malformed(tester, 'm-relue-3');
+      // Le cœur n'a plus de course en cours pour ce chauffeur : le message en double n'ouvre rien.
+      await malformed(tester, 'm-relue-3', current: false);
 
       expect(find.byType(RideScreen), findsNothing);
       expect(find.text(fr.serviceAvailableTitle), findsOneWidget);
