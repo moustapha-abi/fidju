@@ -89,6 +89,8 @@ void main() {
       expect(find.text(_l10n.loginSessionEndedBanner), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), '77 123 45 67');
+      // La police de test, plus large, pousse le bouton sous le bord : l'écran défile.
+      await tester.ensureVisible(find.text(_l10n.loginSendCode));
       await tester.tap(find.text(_l10n.loginSendCode));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
@@ -111,6 +113,8 @@ void main() {
       await pumpLoginScreen(tester, h);
 
       await tester.enterText(find.byType(TextField), '77 123 45 67');
+      // La police de test, plus large, pousse le bouton sous le bord : l'écran défile.
+      await tester.ensureVisible(find.text(_l10n.loginSendCode));
       await tester.tap(find.text(_l10n.loginSendCode));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
