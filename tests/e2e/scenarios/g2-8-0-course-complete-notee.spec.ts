@@ -160,6 +160,9 @@ test.describe.serial('Critère 2 — course du passager, de la commande à la no
       const vue = await passager.lireCourse(course.id);
       expect(vue.statut, JSON.stringify(vue.corps)).toBe(200);
       expect(vue.corps.status).toBe('ACCEPTEE');
+      // Hors du marqueur de l'écart : jamais le nom de famille du chauffeur au passager (`DriverSummary.lastName`,
+      // « fourni au back-office uniquement »), que `driver` soit servi ou non.
+      expect(vue.corps.driver?.lastName ?? null, 'driver.lastName absent de la vue du passager').toBeNull();
       vueDuPassagerAcceptee = vue.corps;
     });
 
@@ -611,10 +614,11 @@ test.describe.serial('Critère 2 — course du passager, de la commande à la no
     // contrôlée dans G2-2.1, hors de ce marqueur : une panne de préparation y échoue normalement.
     test.fail(true, 'Écart cœur/contrat : `driver` nul dans la vue du passager (RideDrivers) ; retirer ce marqueur à la correction du cœur.');
     const vue = vueDuPassagerAcceptee as Course;
+    const chauffeurAttribue = coursePayee?.driverId;
     expect(vue, 'G2-2.1 doit avoir lu la course du passager à ACCEPTEE').toBeDefined();
     expect(vue.driver, 'driver servi au passager').toBeTruthy();
+    expect(vue.driver?.id, 'driver.id = chauffeur attribué').toBe(chauffeurAttribue);
     expect(vue.driver?.firstName).toBeTruthy();
-    expect(vue.driver?.lastName ?? null, 'nom de famille réservé au back-office').toBeNull();
     expect(Object.keys(vue.driver as object), 'averageRating servi (nul sous 5 notes)').toContain('averageRating');
     const note = vue.driver?.averageRating ?? null;
     expect(note === null || (note >= 1 && note <= 5 && Math.round(note * 10) / 10 === note)).toBe(true);
