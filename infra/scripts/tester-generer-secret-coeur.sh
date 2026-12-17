@@ -28,6 +28,7 @@ horodate() { date -u +%s; }
 case "$args" in
   *"restart keycloak"*)
     echo x >>"$etat/redemarrages-keycloak"
+    date -u +%Y-%m-%dT%H:%M:%S.%NZ >"$etat/kc-demarre"
     : >"$etat/kc-dernier"
     if [ -e "$etat/panne-keycloak" ]; then
       echo '[fidju-keycloak] ATTENTION : réglage du royaume fidju incomplet.' >>"$etat/kc-dernier"
@@ -48,7 +49,9 @@ case "$args" in
     cat "$etat/kc-dernier" >>"$etat/kc"
     ;;
   *"restart coeur"*)
+    if [ -e "$etat/coupure-avant-coeur" ]; then echo 'faux docker : coupure' >&2; exit 1; fi
     echo x >>"$etat/redemarrages-coeur"
+    date -u +%Y-%m-%dT%H:%M:%S.%NZ >"$etat/coeur-demarre"
     FIDJU_SECRET_COEUR="$FAUX_FICHIER" bash "$FAUX_COEUR" echo demarre >"$etat/coeur-dernier" 2>&1
     cat "$etat/coeur-dernier" >>"$etat/coeur"
     ;;
@@ -57,6 +60,9 @@ case "$args" in
   *"logs"*"coeur"*)
     if [[ "$args" == *"--since"* ]]; then cat "$etat/coeur-dernier" 2>/dev/null; else cat "$etat/coeur" 2>/dev/null; fi ;;
   *"ps -q coeur"*) echo coeur-id ;;
+  *"ps -q keycloak"*) echo keycloak-id ;;
+  inspect*StartedAt*coeur-id) cat "$etat/coeur-demarre" ;;
+  inspect*StartedAt*keycloak-id) cat "$etat/kc-demarre" ;;
   inspect*)
     if [ -e "$etat/coeur-malade" ]; then echo starting; else echo healthy; fi ;;
   *) echo "faux docker : commande inattendue : $args" >&2; exit 1 ;;
@@ -148,6 +154,21 @@ touch "$etat/ancien-reste-valide"
 lancer --remplacer
 verifie "ancien secret encore accepté par Keycloak : code 1" "1" "$code"
 rm -f "$etat/ancien-reste-valide"
+
+echo "Rotation interrompue après Keycloak, avant le redémarrage du cœur"
+lancer
+cp "$fichier" "$tmp/avant-coupure"
+touch "$etat/coupure-avant-coeur"
+lancer --remplacer
+verifie "coupure : échec, nouveau secret déjà accepté par Keycloak" "1 oui oui" "$code $(cmp -s "$fichier" "$tmp/avant-coupure" && echo non || echo oui) $(grep -qxF "$(cat "$fichier")" "$etat/accepte" && echo oui || echo non)"
+rm -f "$etat/coupure-avant-coeur"
+avant="$(wc -l <"$etat/redemarrages-coeur")"
+cp "$fichier" "$tmp/nouveau"
+lancer
+verifie "relance : jamais « rien à refaire », cœur redémarré, code 0" "0 non oui" "$code $(contient 'rien à refaire') $([ "$(wc -l <"$etat/redemarrages-coeur")" -gt "$avant" ] && echo oui || echo non)"
+verifie "  … le secret n'a pas été remplacé" "oui" "$(cmp -s "$fichier" "$tmp/nouveau" && echo oui || echo non)"
+lancer
+verifie "  … puis état conforme : « rien à refaire »" "0 oui" "$code $(contient 'rien à refaire')"
 
 echo "Cœur qui ne devient pas sain"
 touch "$etat/coeur-malade"

@@ -80,13 +80,21 @@ garder_ancien() {
 umask 077
 cd "$pile"
 dc() { docker compose -f compose.yaml "$@"; }
+# Instant de démarrage (RFC 3339) du processus en cours du service $1 ; vide s'il est introuvable.
+demarre_a() {
+  local id
+  id="$(dc ps -q "$1" 2>/dev/null || true)"
+  [ -z "$id" ] || docker inspect -f '{{.State.StartedAt}}' "$id" 2>/dev/null || true
+}
 
 # Redémarre Keycloak et attend qu'il ait réglé (ou fermé) le client : ligne $1 attendue dans son journal.
 redemarrer_keycloak() {
   local attendu="$1" debut journal fin
-  debut="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   log "redémarrage de Keycloak (environ une minute) : il règle ou ferme le client fidju-backend."
   dc restart keycloak >/dev/null
+  # Journal lu depuis le démarrage du nouveau processus : les dernières lignes de l'ancien ne comptent pas.
+  debut="$(demarre_a keycloak)"
+  [ -n "$debut" ] || die "heure de démarrage de Keycloak introuvable. Le script peut être relancé tel quel."
   fin=$((SECONDS + delai))
   while :; do
     journal="$(dc logs --no-color --since "$debut" keycloak 2>/dev/null | grep -F '[fidju-keycloak]' || true)"
@@ -120,10 +128,11 @@ redemarrer_coeur() {
 }
 
 # Contrôles de l'état courant, SANS rien redémarrer. $1 : pose ou ferme. Code 0 si tout est conforme ; sinon le motif
-# est écrit et le code est 1. Dernière ligne du journal de Keycloak, dernière annonce du cœur, vrai jeton demandé,
-# et, s'il y en a un, ancien secret refusé.
+# est écrit et le code est 1. Dernière ligne du journal de Keycloak, dernière annonce du cœur, cœur démarré APRÈS
+# l'écriture du fichier (il ne lit le secret qu'à son démarrage), vrai jeton demandé, et, s'il y en a un, ancien
+# secret refusé.
 controler() {
-  local voulu="$1" ligne_kc ligne_coeur id sante
+  local voulu="$1" ligne_kc ligne_coeur id sante debut_coeur
   ligne_kc="$(dc logs --no-color keycloak 2>/dev/null | grep -F '[fidju-keycloak] client fidju-backend :' | tail -n 1 || true)"
   ligne_coeur="$(dc logs --no-color coeur 2>/dev/null | grep -F '[fidju-coeur] administration des comptes' | tail -n 1 || true)"
   if [ "$voulu" = pose ]; then
@@ -132,6 +141,12 @@ controler() {
   else
     grep -qF 'client fidju-backend : fermé' <<<"$ligne_kc" || { log "contrôle : Keycloak n'a pas fermé le client (dernière ligne : ${ligne_kc:-aucune})."; return 1; }
     grep -qF 'FERMÉ' <<<"$ligne_coeur" || { log "contrôle : le cœur n'a pas annoncé le client fermé (${ligne_coeur:-aucune annonce})."; return 1; }
+  fi
+  # Rotation interrompue avant le redémarrage du cœur : Keycloak accepte le nouveau secret, le cœur garde l'ancien.
+  debut_coeur="$(demarre_a coeur)"
+  if [ -z "$debut_coeur" ] || [ "$(date -d "$debut_coeur" +%s%N)" -le "$(date -r "$fichier" +%s%N)" ]; then
+    log "contrôle : le cœur n'a pas redémarré depuis l'écriture du fichier du secret."
+    return 1
   fi
   id="$(dc ps -q coeur)"
   sante="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null || true)"
