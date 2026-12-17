@@ -179,8 +179,9 @@ info:
       que `actor.role` n'est pas `PASSENGER`.
 
     **Propre motif du passager** : quand il a lui-même annulé (`cancelledBy.role` `PASSENGER`), il
-    relit le motif qu'il a envoyé, tel quel, dans les mêmes champs. L'ADR 0084 ne le dit pas : règle
-    appliquée en attendant la réponse à la question 93 de `docs/api/README.md`.
+    relit le motif qu'il a envoyé, tel quel, dans les mêmes champs. Comportement inchangé depuis
+    3.24.0, hors de la décision 3 de l'ADR 0084, qui ne vise que le motif du chauffeur ou de
+    l'opérateur (note 93 de `docs/api/README.md`).
 
     Un motif retiré n'est jamais remplacé par une autre valeur ni par un texte qui annonce son
     retrait, et aucun type ne change. Le client traite un motif absent ou `null` comme inconnu, ce
