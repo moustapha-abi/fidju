@@ -141,14 +141,8 @@ void main() {
   }, skip: !capture);
 
   testWidgets('capture en course, envoi non confirme', (tester) async {
-    await pumpAlert(
-      tester,
-      FakeAlertGateway()..answer = (() => const AlertUnconfirmed()),
-      boundaryKey: boundary,
-    );
-    await tester.tap(danger(fr.alertSend));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(RideButton, fr.alertBackToRide));
+    final FakeAlertGateway gateway = await queuedThenBack(tester);
+    gateway.finish('cle-1', const AlertUnconfirmed());
     await tester.pumpAndSettle();
     await shoot(tester, '08-en-course-envoi-non-confirme');
   }, skip: !capture);

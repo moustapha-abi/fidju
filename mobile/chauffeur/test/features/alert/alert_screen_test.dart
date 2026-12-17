@@ -743,11 +743,15 @@ void main() {
     });
 
     testWidgets('envoi non confirmé sur la course : le bandeau invite à toucher « Alerte »', (tester) async {
-      final FakeAlertGateway gateway = FakeAlertGateway()..answer = (() => const AlertUnconfirmed());
+      // Gardée sur le téléphone, écran fermé ; l'issue de l'envoi tardif est inconnue.
+      final FakeAlertGateway gateway = FakeAlertGateway()
+        ..answer = (() => const AlertQueued('cle-1'));
       await pumpAlert(tester, gateway);
       await tester.tap(danger(fr.alertSend));
       await tester.pumpAndSettle();
-      await tester.tap(service(fr.alertBackToRide));
+      await tester.tap(find.widgetWithText(RideButton, fr.alertBackToRide));
+      await tester.pumpAndSettle();
+      gateway.finish('cle-1', const AlertUnconfirmed());
       await tester.pumpAndSettle();
 
       expect(find.text(fr.alertStripUnconfirmed), findsOneWidget);
