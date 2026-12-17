@@ -236,6 +236,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text(fr.rideLoadFailedTitle), findsOneWidget);
       await tester.ensureVisible(button(fr.rideCollectCash));
+      // L'écran d'encaissement relit lui-même la course avant d'offrir le geste (garde contre un
+      // double paiement) : le cœur répond de nouveau.
+      rides.loadError = null;
 
       await tester.tap(button(fr.rideCollectCash));
       await tester.pump();
