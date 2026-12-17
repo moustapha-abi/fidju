@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:chauffeur/features/offer/offer_format.dart';
-import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/payment/cash_payment_screen.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
