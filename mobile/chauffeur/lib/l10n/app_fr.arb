@@ -1248,6 +1248,18 @@
   "@offerLoadFailed": {
     "description": "Lecture refusée par le cœur ou illisible. Texte à relire par le design (absent du prototype)."
   },
+  "offerRecoverFailed": "Votre course n’a pas pu être vérifiée.",
+  "@offerRecoverFailed": {
+    "description": "Relecture du service (course attribuée) refusée ou en erreur, sur Disponible. Texte à relire par le design."
+  },
+  "offerRecoverFailedOffline": "Pas de réseau : votre course ne peut pas être vérifiée.",
+  "@offerRecoverFailedOffline": {
+    "description": "Relecture du service impossible faute de réseau. Texte à relire par le design."
+  },
+  "offerRecoverForbidden": "Votre course n’a pas pu être vérifiée. Appelez le gestionnaire de flotte.",
+  "@offerRecoverForbidden": {
+    "description": "Réponse 403 du cœur à la relecture du service. Texte à relire par le design."
+  },
   "offerRefresh": "Actualiser",
   "@offerRefresh": {
     "description": "Relit la proposition en attente."

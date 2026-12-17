@@ -114,6 +114,37 @@ class OfferController extends Notifier<OfferState> {
   bool _recovering = false;
   bool _recoverAgain = false;
 
+  /// Le cœur a répondu 401 ou 403 à la relecture du service : plus de relecture automatique
+  /// jusqu'à un geste du chauffeur (« Actualiser », « Je suis disponible ») ou un nouvel
+  /// affichage de Disponible ([enter]).
+  bool _recoverHalted = false;
+
+  /// Pas de relecture du service avant cet instant (`Retry-After`, même d'un geste).
+  DateTime? _recoverNotBefore;
+
+  /// La dernière relecture du service a échoué (réseau, erreur du cœur, 401, 403, `Retry-After`) :
+  /// « Actualiser » est montré sur Disponible tant que la relecture est due ([_publishRecover]).
+  bool _recoverFailed = false;
+  OfferFailure? _recoverFailure;
+  bool _recoverOffline = false;
+  String? _recoverTraceId;
+
+  /// Relance unique au terme d'un `Retry-After` de la relecture du service. Annulée à la fin de
+  /// session, au démontage et après un succès ; un nouveau `Retry-After` la repousse.
+  Timer? _recoverTimer;
+
+  /// Avance à chaque attribution reçue pendant une proposition : une réponse de relecture partie
+  /// avant elle, rendue sans course, n'efface pas l'attente qu'elle a posée.
+  int _pendingEpoch = 0;
+
+  /// L'hôte de l'écran Disponible est démonté (course hélée, fermeture du service, autre écran) :
+  /// aucune relecture du service ne part, aucune réponse en vol n'est appliquée. [enter] lève
+  /// l'état au retour de l'hôte ([suspendRecover]).
+  bool _recoverSuspended = false;
+
+  /// Avance à chaque démontage de l'hôte : une relecture partie avant lui est écartée.
+  int _suspendEpoch = 0;
+
   /// Nombre de propositions reçues en direct : une lecture partie avant elle et rendue `204`
   /// après ne la retire pas.
   int _liveOffers = 0;
@@ -129,6 +160,7 @@ class OfferController extends Notifier<OfferState> {
   OfferState build() {
     ref.watch(offerGatewayProvider);
     ref.onDispose(_stopTimer);
+    ref.onDispose(_stopRecoverTimer);
     // `invalidate` relance `build()` sur la MÊME instance : les champs privés survivent.
     // Tout l'état propre à la session précédente est remis à zéro, la génération avance.
     _generation++;
@@ -150,6 +182,21 @@ class OfferController extends Notifier<OfferState> {
     _recoverPending = false;
     _recovering = false;
     _recoverAgain = false;
+    _recoverHalted = false;
+    _recoverNotBefore = null;
+    _recoverFailed = false;
+    _recoverFailure = null;
+    _recoverOffline = false;
+    _recoverTraceId = null;
+    _recoverSuspended = false;
+    _stopRecoverTimer();
+    _pendingEpoch++;
+    final int built = _generation;
+    // Le message « Actualiser » d'une session passée ne survit pas à la nouvelle construction
+    // (un autre fournisseur ne s'écrit pas pendant `build`).
+    Future<void>.microtask(() {
+      if (_current(built)) _publishRecover();
+    });
     _liveClosedIds.clear();
     _assignedRevisions.clear();
     _liveOffers = 0;
@@ -171,6 +218,8 @@ class OfferController extends Notifier<OfferState> {
   /// Geste du chauffeur : il relève l'arrêt sur 401 ou 403, mais pas un `Retry-After` du
   /// cœur encore en cours (le bouton est alors inactif, la raison écrite).
   Future<void> reload() async {
+    // La relecture du service en échec est refaite par ce geste (sauf `Retry-After` en cours).
+    if (_recoverPending || _restsOnAvailable) unawaited(_recoverNow(gesture: true));
     if (_acceptKey != null || _loadWaiting) return;
     _loadHalted = false;
     _loadNotBefore = null;
@@ -185,6 +234,14 @@ class OfferController extends Notifier<OfferState> {
   /// d'un affichage précédent est périmé : il est oublié avant la lecture.
   Future<void> enter() async {
     _loadHalted = false;
+    _recoverHalted = false;
+    // Retour de l'hôte : les relectures reprennent. L'échéance d'un `Retry-After` gardée au
+    // démontage est respectée : si elle court encore, le minuteur est réarmé pour son terme.
+    _recoverSuspended = false;
+    final DateTime? notBefore = _recoverNotBefore;
+    if (_recoverPending && _recoverTimer == null && notBefore != null && _recoverWaiting) {
+      _scheduleRecoverRelaunch(notBefore.difference(_now()));
+    }
     switch (state.phase) {
       case OfferPhase.declined ||
           OfferPhase.expired ||
@@ -196,6 +253,17 @@ class OfferController extends Notifier<OfferState> {
     }
   }
 
+  /// L'hôte de l'écran Disponible est démonté : le minuteur de relance est annulé et la relecture
+  /// du service en vol est écartée (sa réponse n'ouvrirait une course que sur un écran qui ne la
+  /// montre pas). L'échéance de `Retry-After` et l'attente sont gardées ; [enter] relit au retour.
+  void suspendRecover() {
+    if (!ref.mounted) return;
+    _recoverSuspended = true;
+    _suspendEpoch++;
+    _stopRecoverTimer();
+    if (_recovering) _recoverPending = true;
+  }
+
   /// Rattrapage par `getCurrentDispatchOffer` : à l'affichage de Disponible, à la reprise
   /// de l'app au premier plan et au retour du réseau. Jamais pendant un envoi, ni sur un
   /// message de fin ou une course déjà acceptée ; arrêté par un 401 ou un 403 et par un
@@ -204,11 +272,18 @@ class OfferController extends Notifier<OfferState> {
   Future<void> catchUp() async {
     // Sous « Course annulée », la course en cours du service est relue à chaque rattrapage, même
     // si une lecture précédente avait abouti : une attribution a pu être manquée pendant une
-    // nouvelle coupure (contrat, `docs/api/websocket.md`, section 5). Ailleurs, seule une lecture
-    // restée sans réponse est refaite.
+    // nouvelle coupure (contrat, `docs/api/websocket.md`, section 5). Sur Disponible au repos, de
+    // même ; ailleurs, seule une lecture restée sans réponse est refaite.
     if (_cancelledOnScreen) {
       unawaited(recoverCurrentRide());
-    } else if (_recoverPending) {
+    } else if (_recoverPending || _restsOnAvailable || _recoverBusy) {
+      // Sur Disponible aussi : une attribution manquée pendant une coupure est retrouvée au
+      // retour du réseau ou du direct, sans attendre un redémarrage (L1-DSP-01). Pendant une
+      // proposition, un message de fin ou un chargement, le message perdu est marqué à relire :
+      // la relecture part dès que l'écran le permet ([_offerEnded], [acknowledge]).
+      _recoverPending = true;
+      // Une réponse partie avant ce rattrapage ne l'efface pas ([_pendingEpoch]).
+      _pendingEpoch++;
       unawaited(_recoverNow());
     }
     if (_loadHalted) return;
@@ -268,6 +343,12 @@ class OfferController extends Notifier<OfferState> {
       _ => true,
     };
     if (!open) {
+      // Proposition affichée ou envoi en cours : l'attribution n'est pas perdue, la course du
+      // service est relue dès que la proposition se termine ([_offerEnded]).
+      if (state.phase == OfferPhase.offered || state.phase == OfferPhase.sending) {
+        _recoverPending = true;
+        _pendingEpoch++;
+      }
       if (state.rideId != rideId) unawaited(catchUp());
       return;
     }
@@ -485,23 +566,32 @@ class OfferController extends Notifier<OfferState> {
       clearGesture: true,
       clearFailure: true,
     );
+    _offerEnded();
   }
 
   /// Le message de fin de proposition a été vu (ou la course acceptée est finie) : la
   /// proposition est oubliée et le cœur est relu.
-  Future<void> acknowledge() async {
+  ///
+  /// [gesture] : vrai pour un vrai geste du chauffeur (« Je suis disponible »), qui lève l'arrêt
+  /// sur 401 ou 403 de la relecture du service ; faux pour le retour automatique après le délai
+  /// du message, qui ne le lève pas.
+  Future<void> acknowledge({bool gesture = true}) async {
     // « Je suis disponible » sous « Course annulée » : la course annulée n'est plus jamais
     // rouverte, et la course en cours du service est relue juste après le retour à Disponible.
     final bool fromCancelled = _cancelledOnScreen;
+    // Sortie d'une course (annulée, terminée, encaissée) : une autre course a pu être attribuée
+    // pendant qu'elle était ouverte, sans que rien ne l'ait marquée ; le service est relu.
+    final bool fromRide = state.phase == OfferPhase.accepted;
     if (fromCancelled) _rememberCancelled(state.rideId!);
     _dismissedOfferId = _keyedOfferId;
     _closeOffer();
     _resumedRide = null;
     state = const OfferState();
-    if (fromCancelled) {
+    if (fromRide) {
       _recoverPending = true;
-      unawaited(_recoverNow());
+      _pendingEpoch++;
     }
+    if (_recoverPending) unawaited(_recoverNow(gesture: gesture));
     // Un `Retry-After` de lecture encore en cours : pas de lecture avant son terme.
     if (_loadWaiting) return;
     await _load();
@@ -516,6 +606,8 @@ class OfferController extends Notifier<OfferState> {
     if (!ref.mounted) return;
     _closeOffer();
     _resumedRide = null;
+    // Annulée par le chauffeur : la relecture du service ne la rouvre jamais, même périmée.
+    if (rideId != null) _rememberCancelled(rideId);
     state = OfferState(phase: OfferPhase.rideCancelled, rideId: rideId);
   }
 
@@ -538,8 +630,14 @@ class OfferController extends Notifier<OfferState> {
   }
 
   /// Une seule relecture à la fois ; une demande arrivée pendant l'une d'elles la fait repartir.
-  Future<void> _recoverNow() async {
+  Future<void> _recoverNow({bool gesture = false}) async {
     if (!ref.mounted) return;
+    // Un geste du chauffeur relève l'arrêt sur 401 ou 403, jamais un `Retry-After` en cours.
+    if (_recoverSuspended) return;
+    if (gesture) _recoverHalted = false;
+    if (_recoverHalted || _recoverWaiting) return;
+    // Proposition affichée : la relecture attend sa fin ([_offerEnded]).
+    if (_holdsOffer) return;
     if (_recovering) {
       _recoverAgain = true;
       return;
@@ -550,10 +648,66 @@ class OfferController extends Notifier<OfferState> {
       do {
         _recoverAgain = false;
         await _recoverOnce(generation);
-      } while (_recoverAgain && _current(generation));
+      } while (_recoverAgain &&
+          _current(generation) &&
+          !_recoverSuspended &&
+          !_recoverHalted &&
+          !_recoverWaiting);
     } finally {
-      if (_current(generation)) _recovering = false;
+      if (_current(generation)) {
+        _recovering = false;
+        _publishRecover();
+      }
     }
+  }
+
+  /// Proposition, envoi, chargement ou message de fin à l'écran, sans reprise en attente : un
+  /// message perdu pendant une coupure y est marqué à relire au retour du réseau.
+  bool get _recoverBusy =>
+      _resumeRideId == null &&
+      switch (state.phase) {
+        OfferPhase.offered ||
+        OfferPhase.sending ||
+        OfferPhase.loading ||
+        OfferPhase.declined ||
+        OfferPhase.expired ||
+        OfferPhase.unavailable ||
+        OfferPhase.rideCancelled => true,
+        _ => false,
+      };
+
+  /// Publie ce que l'écran Disponible montre de la relecture du service : « Actualiser » tant
+  /// qu'elle est due et en échec, inactif pendant un `Retry-After`.
+  void _publishRecover() {
+    if (!ref.mounted) return;
+    final OfferRecoverNotice? notice = _recoverPending && _recoverFailed
+        ? OfferRecoverNotice(
+            failure: _recoverFailure,
+            offline: _recoverOffline,
+            traceId: _recoverTraceId,
+            waiting: _recoverWaiting,
+          )
+        : null;
+    ref.read(offerRecoverNoticeProvider.notifier).set(notice);
+  }
+
+  void _stopRecoverTimer() {
+    _recoverTimer?.cancel();
+    _recoverTimer = null;
+  }
+
+  /// Relance unique au terme d'un `Retry-After` : pas de boucle, un nouveau délai du cœur la
+  /// repousse, une autre erreur attend un geste ou le réseau.
+  void _scheduleRecoverRelaunch(Duration wait) {
+    _stopRecoverTimer();
+    _recoverTimer = Timer(wait + const Duration(milliseconds: 250), () {
+      _recoverTimer = null;
+      // Le terme est atteint, même si l'horloge a reculé entre-temps.
+      _recoverNotBefore = null;
+      if (!ref.mounted || !_recoverPending) return;
+      _publishRecover();
+      unawaited(_recoverNow());
+    });
   }
 
   /// La course peut-elle s'ouvrir maintenant ? Sous « Course annulée » (une autre course), ou sur
@@ -562,25 +716,86 @@ class OfferController extends Notifier<OfferState> {
     if (_cancelledRideIds.contains(rideId) || state.rideId == rideId) return false;
     return switch (state.phase) {
       OfferPhase.accepted => _cancelledOnScreen,
-      OfferPhase.none || OfferPhase.loadFailed || OfferPhase.loading => true,
+      // Comme une attribution reçue en direct (ADR 0085, décision 1) : elle passe devant un message
+      // de fin, « Course annulée » compris. La course annulée n'est jamais rouverte (exclue plus haut).
+      OfferPhase.none ||
+      OfferPhase.rideCancelled ||
+      OfferPhase.loadFailed ||
+      OfferPhase.loading ||
+      OfferPhase.declined ||
+      OfferPhase.expired ||
+      OfferPhase.unavailable => true,
       _ => false,
     };
   }
 
+  /// Une proposition est affichée ou en cours d'envoi : la course attribuée n'y est pas ouverte.
+  bool get _holdsOffer => state.phase == OfferPhase.offered || state.phase == OfferPhase.sending;
+
+  /// Disponible au repos (aucune proposition, lecture en échec), sans reprise en attente : la
+  /// course en cours du service y est relue à chaque rattrapage.
+  bool get _restsOnAvailable =>
+      _resumeRideId == null &&
+      (state.phase == OfferPhase.none || state.phase == OfferPhase.loadFailed);
+
+  /// Le cœur a demandé d'attendre (`Retry-After`) avant une nouvelle relecture du service.
+  bool get _recoverWaiting {
+    final DateTime? notBefore = _recoverNotBefore;
+    return notBefore != null && _now().isBefore(notBefore);
+  }
+
+  /// La proposition affichée vient de se terminer (refusée, expirée, retirée) : une attribution
+  /// reçue pendant son affichage est retrouvée maintenant.
+  void _offerEnded() {
+    if (_recoverPending) unawaited(_recoverNow());
+  }
+
   Future<void> _recoverOnce(int generation) async {
+    // Une attribution reçue pendant cette lecture rend sa réponse périmée : elle n'efface pas
+    // l'attente ([_pendingEpoch]).
+    final int epoch = _pendingEpoch;
+    final int suspended = _suspendEpoch;
+    // Générations de session et de montage de l'hôte : une réponse d'avant l'un ou l'autre est écartée.
+    bool stale() => !_current(generation) || _suspendEpoch != suspended;
+    void settle() {
+      if (_pendingEpoch == epoch) _recoverPending = false;
+    }
+
     try {
       final ServiceContext context = await ref.read(shiftGatewayProvider).loadContext();
-      if (!_current(generation)) return;
+      if (stale()) return;
+      _recoverHalted = false;
+      _recoverNotBefore = null;
+      _recoverFailed = false;
+      _stopRecoverTimer();
       final String? rideId = context.openShift?.currentRideId;
-      if (rideId == null || !_canOpenRecovered(rideId)) {
-        _recoverPending = false;
+      // Proposition affichée entre-temps : la course est gardée à relire à sa fin.
+      if (rideId != null && _holdsOffer && !_cancelledRideIds.contains(rideId)) {
+        _recoverPending = true;
         return;
       }
-      final DriverRide ride = await ref.read(rideGatewayProvider).loadRide(rideId);
-      if (!_current(generation)) return;
+      if (rideId == null || !_canOpenRecovered(rideId)) {
+        settle();
+        return;
+      }
+      final DriverRide ride;
+      try {
+        ride = await ref.read(rideGatewayProvider).loadRide(rideId);
+      } on ApiProblem catch (problem) {
+        // Course inconnue de ce chauffeur : rien à reprendre, comme [_resume].
+        if (problem.status != 404) rethrow;
+        if (stale()) return;
+        settle();
+        return;
+      }
+      if (stale()) return;
+      if (_holdsOffer && ride.id == rideId && _resumable(ride.status)) {
+        _recoverPending = true;
+        return;
+      }
       // Réponse périmée ou autre course : rien n'est rouvert.
       if (ride.id != rideId || !_resumable(ride.status) || !_canOpenRecovered(rideId)) {
-        _recoverPending = false;
+        settle();
         return;
       }
       _recoverPending = false;
@@ -590,9 +805,34 @@ class OfferController extends Notifier<OfferState> {
       _closeOffer();
       _resumedRide = ride;
       state = OfferState(phase: OfferPhase.accepted, rideId: rideId);
-    } on Object {
-      // Sans réseau ou refus : rien n'est affirmé, la lecture est refaite au retour du réseau.
-      if (_current(generation)) _recoverPending = true;
+    } on ApiProblem catch (problem) {
+      // Refus ou erreur du cœur : rien n'est affirmé, la lecture reste due. 401 ou 403 : plus de
+      // relecture automatique ; `Retry-After` : pas avant son terme.
+      if (stale()) return;
+      _recoverPending = true;
+      _recoverFailed = true;
+      _recoverFailure = offerFailureFromProblem(problem);
+      _recoverOffline = false;
+      _recoverTraceId = problem.traceId;
+      if (problem.status == 401 || problem.status == 403) _recoverHalted = true;
+      final Duration? wait = problem.retryAfter;
+      if (wait != null && wait > Duration.zero) {
+        _recoverNotBefore = _now().add(wait);
+        _scheduleRecoverRelaunch(wait);
+      } else {
+        // Pas de délai, ou un délai nul ou déjà passé : aucune relance automatique (pas de
+        // boucle), « Actualiser » reste actif.
+        _recoverNotBefore = null;
+        _stopRecoverTimer();
+      }
+    } on Object catch (error) {
+      // Sans réseau : rien n'est affirmé, la lecture est refaite au retour du réseau.
+      if (stale()) return;
+      _recoverPending = true;
+      _recoverFailed = true;
+      _recoverFailure = null;
+      _recoverOffline = error is NetworkUnavailable;
+      _recoverTraceId = null;
     }
   }
 
@@ -712,6 +952,7 @@ class OfferController extends Notifier<OfferState> {
       // La proposition affichée n'est plus en attente côté cœur.
       _closeOffer();
       state = state.copyWith(phase: OfferPhase.unavailable, clearFailure: true);
+      _offerEnded();
       return;
     }
     _stopTimer();
@@ -751,6 +992,7 @@ class OfferController extends Notifier<OfferState> {
       state = OfferState(
         phase: offer.status == OfferStatus.expired ? OfferPhase.expired : OfferPhase.unavailable,
       );
+      _offerEnded();
       return;
     }
     final DateTime? serverTime = current.serverTime;
@@ -765,6 +1007,7 @@ class OfferController extends Notifier<OfferState> {
     if (remaining == Duration.zero && _acceptKey == null) {
       _stopTimer();
       state = OfferState(phase: OfferPhase.expired, offer: offer);
+      _offerEnded();
       return;
     }
     _unreachableTicks = 0;
@@ -822,6 +1065,7 @@ class OfferController extends Notifier<OfferState> {
     if (current.phase == OfferPhase.offered && remaining == Duration.zero && !current.acceptPending) {
       _stopTimer();
       state = current.copyWith(phase: OfferPhase.expired, remaining: Duration.zero);
+      _offerEnded();
       return;
     }
     // Fin du délai demandé par `Retry-After` : les boutons repartent.
@@ -942,6 +1186,17 @@ class OfferController extends Notifier<OfferState> {
   }
 
   void _apply(OfferAnswerResult result, OfferGesture gesture, DispatchOffer offer) {
+    _applyAnswer(result, gesture, offer);
+    // Proposition refusée, expirée ou retirée : une attribution reçue pendant son affichage est
+    // retrouvée.
+    if (state.phase == OfferPhase.declined ||
+        state.phase == OfferPhase.expired ||
+        state.phase == OfferPhase.unavailable) {
+      _offerEnded();
+    }
+  }
+
+  void _applyAnswer(OfferAnswerResult result, OfferGesture gesture, DispatchOffer offer) {
     final bool accepting = gesture == OfferGesture.accept;
     if (result is! OfferAnswerRetry) _retryUntil = null;
     if (result is OfferAnswerRefused &&
@@ -1045,6 +1300,48 @@ class OfferController extends Notifier<OfferState> {
     _replayHalted = false;
   }
 }
+
+/// Ce que l'écran Disponible dit d'une relecture du service en échec : [failure] et [offline]
+/// donnent le texte (comme un échec de lecture de la proposition), [waiting] rend « Actualiser »
+/// inactif pendant un `Retry-After` du cœur.
+class OfferRecoverNotice {
+  const OfferRecoverNotice({
+    this.failure,
+    this.offline = false,
+    this.traceId,
+    this.waiting = false,
+  });
+
+  final OfferFailure? failure;
+  final bool offline;
+  final String? traceId;
+  final bool waiting;
+
+  @override
+  bool operator ==(Object other) =>
+      other is OfferRecoverNotice &&
+      other.failure == failure &&
+      other.offline == offline &&
+      other.traceId == traceId &&
+      other.waiting == waiting;
+
+  @override
+  int get hashCode => Object.hash(failure, offline, traceId, waiting);
+}
+
+/// Relecture du service en échec et encore due, `null` sinon. Écrite par [OfferController].
+class OfferRecoverNoticeController extends Notifier<OfferRecoverNotice?> {
+  @override
+  OfferRecoverNotice? build() => null;
+
+  void set(OfferRecoverNotice? notice) => state = notice;
+}
+
+final NotifierProvider<OfferRecoverNoticeController, OfferRecoverNotice?>
+offerRecoverNoticeProvider =
+    NotifierProvider<OfferRecoverNoticeController, OfferRecoverNotice?>(
+      OfferRecoverNoticeController.new,
+    );
 
 /// Course en cours à reprendre, publiée par le service ouvert (`Shift.currentRideId`,
 /// L1-RID-04) avant l'affichage de Disponible ; `null` sans reprise. Lue une fois, à la
