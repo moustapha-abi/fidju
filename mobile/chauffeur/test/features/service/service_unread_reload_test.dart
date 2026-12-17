@@ -145,6 +145,124 @@ void main() {
     });
   });
 
+  group('retour du réseau pendant une lecture', () {
+    test('la lecture échoue faute de réseau : une relecture, une seule, sans boucle', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;
+      final ProviderContainer c = await started(gateway);
+
+      // « Actualiser » : lecture en cours, qui échouera encore faute de réseau.
+      final Completer<void> release = Completer<void>();
+      gateway.loadGate = release;
+      unawaited(controllerOf(c).reload());
+      await pumpEventQueue();
+      expect(gateway.loadCount, 2);
+
+      network.changes.add(true);
+      await pumpEventQueue();
+      expect(gateway.loadCount, 2, reason: 'pas de second chargement en même temps');
+
+      release.complete();
+      await pumpEventQueue();
+      expect(gateway.loadCount, 3, reason: 'le retour du réseau reçu pendant la lecture n\'est pas perdu');
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(stateOf(c).contextUnavailable, isTrue);
+
+      // Le signal est consommé : la relecture, qui échoue aussi, n'en provoque pas une autre.
+      await pumpEventQueue();
+      expect(gateway.loadCount, 3);
+
+      // Un nouveau retour du réseau relit de nouveau, une seule fois.
+      gateway.loadError = null;
+      await networkBack();
+      expect(gateway.loadCount, 4);
+      expect(stateOf(c).contextUnavailable, isFalse);
+    });
+
+    test('la lecture réussit : le signal gardé ne relit rien', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;
+      final ProviderContainer c = await started(gateway);
+
+      final Completer<void> release = Completer<void>();
+      gateway
+        ..loadError = null
+        ..loadGate = release;
+      unawaited(controllerOf(c).reload());
+      await pumpEventQueue();
+      network.changes.add(true);
+      await pumpEventQueue();
+
+      release.complete();
+      await pumpEventQueue();
+      expect(gateway.loadCount, 2);
+      expect(stateOf(c).contextUnavailable, isFalse);
+    });
+
+    test('la session finit pendant la lecture : aucune relecture pour le suivant', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;
+      final ProviderContainer c = await started(gateway);
+
+      final Completer<void> release = Completer<void>();
+      gateway.onLoad = (int call) async {
+        if (call == 2) await release.future;
+      };
+      unawaited(controllerOf(c).reload());
+      await pumpEventQueue();
+      network.changes.add(true);
+      await pumpEventQueue();
+
+      // Le chauffeur suivant relit au démarrage et lit son service.
+      gateway.loadError = null;
+      await c.read(listenerProvider).onSessionExpired();
+      c.read(serviceControllerProvider);
+      await pumpEventQueue();
+      expect(gateway.loadCount, 3);
+      expect(stateOf(c).contextUnavailable, isFalse);
+
+      // La lecture d'avant, qui échoue faute de réseau, ne relance rien.
+      gateway.loadError = offline;
+      release.complete();
+      await pumpEventQueue();
+      expect(gateway.loadCount, 3);
+      expect(stateOf(c).contextUnavailable, isFalse);
+    });
+  });
+
+  group('réponse tardive', () {
+    test('relecture lancée par le retour du réseau, session changée avant la réponse : rien n\'est appliqué au suivant', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;
+      final ProviderContainer c = await started(gateway);
+
+      // La relecture du chauffeur précédent rendra un service ouvert, mais tardivement.
+      final Completer<void> release = Completer<void>();
+      gateway
+        ..loadError = null
+        ..context = ServiceContext(openShift: demoShift())
+        ..onLoad = (int call) async {
+          if (call == 2) await release.future;
+        };
+      await networkBack();
+      expect(gateway.loadCount, 2);
+
+      // La session change : le chauffeur suivant lit son propre service, sans service ouvert.
+      gateway.context = const ServiceContext(
+        tablet: TabletInfo(vehicle: demoVehicle, lastOdometerKm: demoLastKm),
+      );
+      await c.read(listenerProvider).onSessionExpired();
+      c.read(serviceControllerProvider);
+      await pumpEventQueue();
+      expect(gateway.loadCount, 3);
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+
+      release.complete();
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(stateOf(c).shift, isNull);
+      expect(stateOf(c).contextUnavailable, isFalse);
+      expect(gateway.loadCount, 3);
+    });
+  });
+
   group('retour du réseau, hors de l\'accueil sans service lu', () {
     test('service lu : aucun suivi du réseau, aucune relecture', () async {
       final FakeShiftGateway gateway = FakeShiftGateway();

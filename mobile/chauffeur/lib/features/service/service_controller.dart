@@ -57,11 +57,17 @@ class ServiceController extends Notifier<ServiceState> {
   /// (accueil sans service lu). `null` hors de ce cas.
   StreamSubscription<bool>? _networkWatch;
 
+  /// Un retour du réseau est arrivé, abonnement ouvert, pendant une lecture en cours.
+  /// Consommé à la fin de cette lecture (une seule relecture par signal) ; remis à zéro
+  /// à chaque reconstruction, donc jamais appliqué après la fin de session.
+  bool _onlineDuringLoad = false;
+
   bool _current(int generation) => ref.mounted && generation == _generation;
 
   @override
   ServiceState build() {
     _generation++;
+    _onlineDuringLoad = false;
     ref.watch(shiftGatewayProvider);
     ref.onDispose(() {
       unawaited(_queuedWatch?.cancel());
@@ -86,7 +92,14 @@ class ServiceController extends Notifier<ServiceState> {
       // ni au suivi ni au retour du réseau de celui qui l'a remplacé.
       if (seq == _loadSeq) {
         _loadWatching = false;
-        if (_current(generation)) _syncNetworkWatch();
+        if (_current(generation)) {
+          _syncNetworkWatch();
+          // Le réseau est revenu pendant cette lecture, qui a échoué faute de réseau :
+          // une relecture, une seule (le signal est consommé, jamais de boucle).
+          final bool networkBack = _onlineDuringLoad;
+          _onlineDuringLoad = false;
+          if (networkBack && _serviceUnread) unawaited(reload());
+        }
       }
     }
   }
@@ -123,9 +136,16 @@ class ServiceController extends Notifier<ServiceState> {
   }
 
   /// Retour du réseau : une relecture, seulement depuis l'accueil sans service lu. Une
-  /// relecture déjà lancée (« Actualiser ») a posé la phase de chargement : rien de plus.
+  /// relecture déjà lancée (« Actualiser ») a posé la phase de chargement : pas de second
+  /// chargement en même temps, mais le signal est gardé pour la fin de cette lecture, qui
+  /// relira une fois si elle laisse l'accueil sans service lu.
   void _onOnlineChanged(bool online, int generation) {
-    if (!online || !_current(generation) || !_serviceUnread) return;
+    if (!online || !_current(generation)) return;
+    if (state.phase == ServicePhase.loading) {
+      _onlineDuringLoad = true;
+      return;
+    }
+    if (!_serviceUnread) return;
     unawaited(reload());
   }
 
