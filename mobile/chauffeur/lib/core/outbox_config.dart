@@ -1,5 +1,7 @@
 import 'package:fidju_shared/fidju_shared.dart';
 
+import '../features/alert/alert_gateway.dart' show triggerSafetyAlertOperation;
+
 /// Réglages de la file locale du téléphone chauffeur : seul endroit de l'app où ils
 /// sont écrits (`outboxConfigProvider` les lit par `chauffeurAppOverrides`).
 ///
@@ -21,6 +23,11 @@ import 'package:fidju_shared/fidju_shared.dart';
 ///   filet quand ni le réseau ni une connexion ne la relancent. Un cycle ne lit que la base
 ///   locale tant que rien n'est dû ; le coût en batterie est négligeable.
 ///
+/// [OutboxConfig.independentOperations] : l'alerte de sécurité (`triggerSafetyAlert`) part en
+/// premier à chaque cycle, sans attendre une action de course retenue (503, 429, coupure), et
+/// son propre échec ne retient pas les actions de course. Sa clé, son compte, son âge maximal
+/// et ses règles d'erreur sont ceux de la file.
+///
 /// Le suivi des positions (`positionTrackerProvider`) reprend les mêmes attentes et le
 /// même âge maximal quand il sera branché.
 const OutboxConfig chauffeurOutboxConfig = OutboxConfig(
@@ -29,4 +36,5 @@ const OutboxConfig chauffeurOutboxConfig = OutboxConfig(
   maxBackoff: Duration(minutes: 5),
   defaultRetryAfter: Duration(seconds: 30),
   cycleInterval: Duration(seconds: 30),
+  independentOperations: <ApiOperation>[triggerSafetyAlertOperation],
 );

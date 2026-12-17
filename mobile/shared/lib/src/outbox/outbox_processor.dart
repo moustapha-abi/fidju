@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import '../api/api_client.dart';
 import '../api/api_problem.dart';
 import '../session/keycloak.dart' show TokenRefreshUnavailable;
+import '../api/api_operation.dart';
 import 'outbox_database.dart';
 import 'outbox_store.dart';
 import 'outbox_types.dart';
@@ -30,7 +31,17 @@ import 'outbox_types.dart';
 ///   Seul le refus de la session courante isole : reçu en retard, après la
 ///   reconnexion du même compte, il laisse les actions en file (voir `_holdAside`) ;
 /// - une action de plus de `OutboxConfig.maxAge` est purgée sans envoi, au
-///   début de chaque cycle.
+///   début de chaque cycle ;
+/// - exception déclarée par l'app (`OutboxConfig.independentOperations`) : une action
+///   d'une opération indépendante part en PREMIER à chaque cycle, sans attendre les actions
+///   retenues devant elle, et quand elle reste en file (coupure, 5xx, 429, `Retry-After`
+///   propre) les autres partent quand même. Chaque action indépendante est suivie par sa propre
+///   attente. Les actions ordinaires gardent entre elles l'ordre strict, jamais modifié : la
+///   mise à l'écart (refus d'accès) vise le compte entier et garde l'ordre de création ; une
+///   pause après 401, un refus d'accès ou un changement de compte pendant l'envoi d'une action
+///   indépendante arrête tout le cycle. Un cycle déjà en cours (appels lents) n'est pas
+///   interrompu : l'envoi suivant l'attend (cycles en série, `ApiClient.config.requestTimeout`
+///   par appel).
 ///
 /// N'écrit aucun journal ; aucune exception ne reprend un corps de requête.
 class OutboxProcessor {
@@ -52,6 +63,9 @@ class OutboxProcessor {
   final Map<String, DateTime> _notBefore = <String, DateTime>{};
   Future<void> _tail = Future<void>.value();
   bool _paused = false;
+
+  /// Vrai quand le cycle en cours a mis les actions de l'auteur à l'écart (refus d'accès).
+  bool _heldAside = false;
 
   /// Résultats définitifs (envoyée ou refusée) des actions de la file.
   Stream<OutboxOutcome> get outcomes => _outcomes.stream;
@@ -87,27 +101,45 @@ class OutboxProcessor {
     final String? userId = await _users.currentUserId();
     if (userId == null) return outcomes;
 
+    _heldAside = false;
     final List<OutboxEntry> entries = await _store.pendingFor(userId);
     _notBefore.removeWhere((String key, _) => !entries.any((OutboxEntry e) => e.idempotencyKey == key));
-    for (final OutboxEntry entry in entries) {
-      final DateTime? notBefore = _notBefore[entry.idempotencyKey];
-      if (!force && notBefore != null && _now().isBefore(notBefore)) break;
-      // Le compte a pu changer pendant le cycle : jamais sous le jeton d'un autre.
-      if (await _users.currentUserId() != userId) break;
-      // Les envois précédents ont pu faire passer l'action au-delà de l'âge
-      // maximal : elle est supprimée, jamais envoyée (la clé a pu expirer côté
-      // serveur, ADR 0014, point 7).
-      if (entry.createdAt.toUtc().isBefore(_now().toUtc().subtract(config.maxAge))) {
-        _notBefore.remove(entry.idempotencyKey);
-        await _store.delete(entry.idempotencyKey);
-        continue;
+    // Les actions des opérations indépendantes d'abord : jamais retenues par les autres, et ne
+    // retenant pas les autres.
+    for (final OutboxEntry entry in entries.where(_isIndependent)) {
+      final _Step step = await _step(entry, userId, force, outcomes);
+      if (step == _Step.stop) return outcomes;
+      if (step == _Step.kept && (_paused || _heldAside || await _users.currentUserId() != userId)) {
+        return outcomes;
       }
-
-      final OutboxOutcome? outcome = await _attempt(entry);
-      if (outcome == null) break;
-      outcomes.add(outcome);
+    }
+    for (final OutboxEntry entry in entries.where((OutboxEntry e) => !_isIndependent(e))) {
+      if (await _step(entry, userId, force, outcomes) != _Step.done) break;
     }
     return outcomes;
+  }
+
+  bool _isIndependent(OutboxEntry entry) => config.independentOperations.any(
+    (ApiOperation op) => op.method == entry.method && op.path == entry.path,
+  );
+
+  /// Traite une action du cycle : attente, compte, âge maximal, envoi.
+  Future<_Step> _step(OutboxEntry entry, String userId, bool force, List<OutboxOutcome> outcomes) async {
+    final DateTime? notBefore = _notBefore[entry.idempotencyKey];
+    if (!force && notBefore != null && _now().isBefore(notBefore)) return _Step.waiting;
+    // Le compte a pu changer pendant le cycle : jamais sous le jeton d'un autre.
+    if (await _users.currentUserId() != userId) return _Step.stop;
+    // Les envois précédents ont pu faire passer l'action au-delà de l'âge maximal : elle est
+    // supprimée, jamais envoyée (la clé a pu expirer côté serveur, ADR 0014, point 7).
+    if (entry.createdAt.toUtc().isBefore(_now().toUtc().subtract(config.maxAge))) {
+      _notBefore.remove(entry.idempotencyKey);
+      await _store.delete(entry.idempotencyKey);
+      return _Step.done;
+    }
+    final OutboxOutcome? outcome = await _attempt(entry);
+    if (outcome == null) return _Step.kept;
+    outcomes.add(outcome);
+    return _Step.done;
   }
 
   /// Envoie [entry]. Rend le résultat définitif, ou `null` si l'action reste
@@ -192,6 +224,7 @@ class OutboxProcessor {
       await _store.recordAttempt(entry, errorCode);
       return;
     }
+    _heldAside = true;
     await _store.isolate(entry.userId);
     await _store.recordAttempt(entry, errorCode);
     if (!_users.refusalStillApplies(entry.userId, sessionMark)) await _store.release(entry.userId);
@@ -229,4 +262,19 @@ class OutboxProcessor {
 
   /// Libère le flux de résultats.
   Future<void> dispose() => _outcomes.close();
+}
+
+/// Issue du traitement d'une action dans un cycle.
+enum _Step {
+  /// Envoyée, refusée ou purgée : la suivante peut partir.
+  done,
+
+  /// Attente croissante pas écoulée.
+  waiting,
+
+  /// Gardée en file après un échec.
+  kept,
+
+  /// Le compte a changé : plus rien ne part dans ce cycle.
+  stop,
 }

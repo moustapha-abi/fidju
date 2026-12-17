@@ -65,6 +65,14 @@ class _Phone {
 
   /// Le cœur refuse les alertes : `409 RIDE_NOT_ACTIVE` (la course est terminée).
   bool refuseAlerts = false;
+
+  /// Le cœur retient les ouvertures de service (action de course) : `503`, ou `429` avec
+  /// `Retry-After` quand [heldStatus] vaut 429.
+  bool holdShifts = false;
+  int heldStatus = 503;
+
+  /// Le cœur répond `503` aux alertes (la requête d'alerte échoue, le reste passe).
+  bool failAlerts = false;
   DateTime now = DateTime.utc(2026, 12, 16, 8);
 
   LocalDatabases? databases;
@@ -93,6 +101,18 @@ class _Phone {
           MockClient((http.Request request) async {
             core.add(request);
             if (offline) throw http.ClientException('coupé');
+            final bool held =
+                (holdShifts && request.url.path == _shiftsPath) || (failAlerts && request.url.path == _alertsPath);
+            if (held) {
+              return http.Response.bytes(
+                utf8.encode(jsonEncode(<String, Object?>{'status': heldStatus, 'code': 'HELD', 'title': 'x'})),
+                heldStatus,
+                headers: <String, String>{
+                  'content-type': 'application/problem+json',
+                  if (heldStatus == 429) 'retry-after': '120',
+                },
+              );
+            }
             if (refuseAlerts && request.url.path == _alertsPath) {
               return http.Response.bytes(
                 utf8.encode(jsonEncode(<String, Object?>{'status': 409, 'code': 'RIDE_NOT_ACTIVE', 'title': 'x'})),
@@ -250,6 +270,9 @@ void main() {
       expect(chauffeurOutboxConfig.maxBackoff, const Duration(minutes: 5));
       expect(chauffeurOutboxConfig.defaultRetryAfter, const Duration(seconds: 30));
       expect(chauffeurOutboxConfig.cycleInterval, const Duration(seconds: 30));
+      expect(chauffeurOutboxConfig.independentOperations.map((ApiOperation o) => o.operationId), <String>[
+        'triggerSafetyAlert',
+      ]);
       expect(chauffeurOutboxConfig.baseBackoff, lessThan(chauffeurOutboxConfig.maxBackoff));
     });
 
@@ -783,6 +806,57 @@ void main() {
       expect(_key(phone.alertCalls.single), key);
       expect(phone.alertCalls.single.headers['Authorization'], 'Bearer $renewed');
       expect(await phone.store.all(), isEmpty);
+    });
+  });
+
+  group('alerte indépendante des actions de course retenues (file réelle)', () {
+    const String rideId = 'ride-1';
+    AlertState alertState(ProviderContainer c) => c.read(alertControllerProvider);
+
+    for (final int status in <int>[503, 429]) {
+      test('ouverture de service retenue par $status : l\'alerte part tout de suite, l\'autre garde sa place', () async {
+        final ProviderContainer c = await phone.start();
+        c.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
+        final String token = await phone.signIn('chauffeur-A');
+        c.read(outboxLifecycleProvider);
+        phone.holdShifts = true;
+        phone.heldStatus = status;
+        final String shiftKey = await phone.queueOpenShift();
+        expect(await phone.repository.pendingCount(), 1);
+
+        c.read(alertControllerProvider.notifier).open(rideId);
+        await c.read(alertControllerProvider.notifier).send();
+        await settle();
+
+        expect(alertState(c).phase, AlertPhase.sent, reason: 'confirmée par le 201 du cœur, sans attendre l\'autre');
+        expect(phone.alertCalls, hasLength(1));
+        expect(phone.alertCalls.single.headers['Authorization'], 'Bearer $token');
+        final List<OutboxEntry> left = await phone.store.all();
+        expect(left.map((OutboxEntry e) => e.idempotencyKey), <String>[shiftKey], reason: 'garde sa clé et sa place');
+        expect(phone.shiftCalls.map(_key).toSet(), <String?>{shiftKey});
+      });
+    }
+
+    test('alerte en échec (503) : l\'action de course part, l\'alerte reste avec sa clé', () async {
+      final ProviderContainer c = await phone.start();
+      await phone.signIn('chauffeur-A');
+      c.read(outboxLifecycleProvider);
+      phone.failAlerts = true;
+      final AlertResult queued = await c.read(alertGatewayProvider).send(rideId);
+      expect(queued, isA<AlertQueued>());
+      final String alertKey = (queued as AlertQueued).idempotencyKey!;
+
+      final EnqueueResult shift = await phone.repository.enqueue(
+        operation: ApiOperation.openShift,
+        body: <String, Object>{'startOdometerKm': 12486},
+      );
+      await settle();
+
+      // L'ouverture de service n'est pas retenue par l'alerte qui échoue.
+      expect(shift, isA<Sent>());
+      final List<OutboxEntry> left = await phone.store.all();
+      expect(left.map((OutboxEntry e) => e.idempotencyKey), <String>[alertKey]);
+      expect(phone.shiftCalls, hasLength(1));
     });
   });
 
