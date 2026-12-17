@@ -438,15 +438,12 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
       );
     }
     // Lecture des propositions réussie, mais relecture du service en échec et encore due :
-    // même bouton « Actualiser », mêmes textes (L1-DSP-01).
+    // même bouton « Actualiser », textes propres à cette relecture (L1-DSP-01).
     final OfferRecoverNotice? recover = ref.watch(offerRecoverNoticeProvider);
     if (loadFailure == null && recover != null && state.phase == OfferPhase.none) {
       final AppLocalizations l10n = AppLocalizations.of(context);
       loadFailure = OfferLoadFailureNotice(
-        text: offerLoadFailedMessage(
-          l10n,
-          OfferState(phase: OfferPhase.none, offline: recover.offline, failure: recover.failure),
-        ),
+        text: offerRecoverMessage(l10n, offline: recover.offline, failure: recover.failure),
         offline: recover.offline,
         refreshLabel: l10n.offerRefresh,
         waitText: recover.waiting ? l10n.offerNoticeRetryWait : null,

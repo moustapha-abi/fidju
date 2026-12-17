@@ -35,3 +35,13 @@ String offerLoadFailedMessage(AppLocalizations l10n, OfferState state) {
   }
   return l10n.offerLoadFailed;
 }
+
+/// Texte d'un échec de la relecture du service (la course attribuée n'a pas pu être vérifiée) :
+/// sans réseau, session expirée, téléphone refusé, ou vérification impossible. Textes propres à
+/// cette relecture : ils ne parlent pas d'une « course proposée ». Jamais de code technique.
+String offerRecoverMessage(AppLocalizations l10n, {required bool offline, OfferFailure? failure}) {
+  if (offline) return l10n.offerRecoverFailedOffline;
+  if (failure == OfferFailure.sessionRequired) return l10n.offerNoticeSession;
+  if (failure == OfferFailure.forbidden) return l10n.offerRecoverForbidden;
+  return l10n.offerRecoverFailed;
+}

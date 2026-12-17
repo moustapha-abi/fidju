@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show HttpDate;
 
 import 'package:chauffeur/features/offer/offer_controller.dart';
 import 'package:chauffeur/features/offer/offer_host.dart' show offerNoticeDuration;
@@ -6,6 +7,8 @@ import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/offer/offer_state.dart' show OfferPhase;
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart' show DriverRide, RideStatus;
+import 'package:chauffeur/features/service/service_scope_listener.dart';
+import 'package:chauffeur/features/service/shift_gateway.dart' show shiftGatewayProvider;
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
@@ -40,6 +43,7 @@ class _RidesById extends rd.FakeRideGateway {
     final DriverRide? known = byId[rideId];
     if (known == null) return super.loadRide(rideId);
     loaded.add(rideId);
+    if (loadGate != null) await loadGate!.future;
     if (loadError != null) throw loadError!;
     return known;
   }
@@ -100,15 +104,15 @@ void main() {
       container.read(offerControllerProvider.notifier);
 
   /// Le cœur a attribué la course : elle est la course en cours du service.
-  void assign({RideStatus status = RideStatus.accepted}) {
-    rides.byId[_assignedRideId] = rd.demoRide(id: _assignedRideId, status: status, revision: 5);
+  void assign({RideStatus status = RideStatus.accepted, String id = _assignedRideId}) {
+    rides.byId[id] = rd.demoRide(id: id, status: status, revision: 5);
     shifts.context = ServiceContext(
       openShift: Shift(
         id: '11111111-2222-4333-8444-555555555555',
         startedAt: demoNow,
         vehicle: svc.demoVehicle,
         startOdometerKm: 12486,
-        currentRideId: _assignedRideId,
+        currentRideId: id,
       ),
     );
   }
@@ -456,7 +460,8 @@ void main() {
 
       expect(container.read(offerControllerProvider).phase, OfferPhase.none);
       expect(find.text(fr.offerRefresh), findsOneWidget);
-      expect(find.text(fr.offerLoadFailed), findsOneWidget);
+      expect(find.text(fr.offerRecoverFailed), findsOneWidget);
+      expect(find.text(fr.offerLoadFailed), findsNothing);
 
       shifts.loadError = null;
       assign();
@@ -474,7 +479,8 @@ void main() {
       await settle(tester);
 
       expect(find.text(fr.offerRefresh), findsOneWidget);
-      expect(find.text(fr.offerLoadFailedOffline), findsOneWidget);
+      expect(find.text(fr.offerRecoverFailedOffline), findsOneWidget);
+      expect(find.text(fr.offerLoadFailedOffline), findsNothing);
       await finish(tester);
     });
 
@@ -641,6 +647,254 @@ void main() {
       await settle(tester);
       expectOpen(container);
       await finish(tester);
+    });
+  });
+
+  group('corrections de la revue conformité, seconde passe (#681)', () {
+    Future<ProviderContainer> pumpOffered(WidgetTester tester) async {
+      offers.current = CurrentOffer(offer: demoOffer());
+      final ProviderContainer container = await pumpAvailable(tester);
+      expect(find.text(fr.offerTitle), findsOneWidget);
+      return container;
+    }
+
+    Future<void> declineOffer(WidgetTester tester) async {
+      final Finder decline = find.widgetWithText(TextButton, fr.offerDecline);
+      await tester.ensureVisible(decline);
+      await tester.tap(decline);
+      await settle(tester);
+    }
+
+    // R1 : un délai nul ou déjà passé ne relance pas la relecture en boucle.
+    final Map<String, ApiProblem Function()> zeroDelays = <String, ApiProblem Function()>{
+      'Retry-After: 0': () => const ApiProblem(status: 503, retryAfter: Duration.zero),
+      'Retry-After en date passée': () => ApiProblem.fromResponse(
+        status: 503,
+        headers: <String, String>{
+          'retry-after': HttpDate.format(demoNow.subtract(const Duration(minutes: 5))),
+        },
+        now: () => demoNow,
+      ),
+    };
+    for (final MapEntry<String, ApiProblem Function()> entry in zeroDelays.entries) {
+      testWidgets('${entry.key} : aucune relance automatique, « Actualiser » reste actif', (tester) async {
+        final ProviderContainer container = await pumpAvailable(tester);
+        shifts.loadError = entry.value();
+        final int before = shifts.loadCount;
+        network.changes.add(true);
+        await settle(tester);
+        expect(shifts.loadCount, before + 1);
+
+        for (int i = 0; i < 4; i++) {
+          now = now.add(const Duration(seconds: 2));
+          await tester.pump(const Duration(seconds: 2));
+          await settle(tester);
+        }
+        expect(shifts.loadCount, before + 1, reason: 'pas de boucle toutes les 250 ms');
+        expect(find.text(fr.offerRefresh), findsOneWidget);
+        expect(find.text(fr.offerNoticeRetryWait), findsNothing);
+
+        // Le geste du chauffeur refait la relecture.
+        shifts.loadError = null;
+        assign();
+        await tester.tap(find.text(fr.offerRefresh));
+        await settle(tester);
+        expectOpen(container);
+        await finish(tester);
+      });
+    }
+
+    // R2 : sous « Course annulée » (annulation par le chauffeur), une AUTRE course passe devant.
+    testWidgets('sous « Course annulée », une autre course lue par la relecture s\'ouvre sans attendre', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      controllerOf(container).rideCancelled(rideId: demoRideId);
+      await settle(tester);
+      expect(container.read(offerControllerProvider).phase, OfferPhase.rideCancelled);
+
+      assign();
+      network.changes.add(true);
+      await settle(tester);
+
+      expectOpen(container);
+      await finish(tester);
+    });
+
+    // R5 : la course annulée par le chauffeur n'est jamais rouverte, même si le service la rend encore.
+    testWidgets('course annulée par le chauffeur : une réponse périmée du service ne la rouvre pas', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      controllerOf(container).rideCancelled(rideId: demoRideId);
+      await settle(tester);
+
+      assign(id: demoRideId);
+      network.changes.add(true);
+      await settle(tester);
+
+      expect(container.read(offerControllerProvider).phase, OfferPhase.rideCancelled);
+      expect(rides.loaded, isNot(contains(demoRideId)));
+      expect(find.text(fr.rideStatusToPassenger), findsNothing);
+      await finish(tester);
+    });
+
+    // R3 : une course attribuée pendant qu'une autre est ouverte est relue à la sortie de celle-ci.
+    testWidgets('autre course attribuée pendant une course ouverte : relue à la sortie par « Je suis disponible »', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      controllerOf(container).onLiveAssigned(demoRideId, 1);
+      await settle(tester);
+      expect(container.read(offerControllerProvider).rideId, demoRideId);
+
+      assign();
+      controllerOf(container).onLiveAssigned(_assignedRideId, 5);
+      await settle(tester);
+      // La course ouverte n'est pas écrasée.
+      expect(container.read(offerControllerProvider).rideId, demoRideId);
+
+      await controllerOf(container).acknowledge();
+      await settle(tester);
+
+      expectOpen(container);
+      await finish(tester);
+    });
+
+    // R4 : un rattrapage pendant une proposition garde l'attente malgré une réponse partie avant.
+    testWidgets('retour du réseau pendant une proposition, réponse partie avant : l\'attente est gardée', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      shifts.loadGate = Completer<void>();
+      network.changes.add(true);
+      await settle(tester);
+
+      controllerOf(container).onLiveOffer(demoOffer());
+      await settle(tester);
+      expect(find.text(fr.offerTitle), findsOneWidget);
+      offers.current = CurrentOffer(offer: demoOffer());
+      network.changes.add(true);
+      await settle(tester);
+
+      // La réponse partie avant ce retour du réseau arrive : aucune course.
+      shifts.loadGate!.complete();
+      shifts.loadGate = null;
+      await settle(tester);
+      expect(find.text(fr.offerTitle), findsOneWidget);
+
+      assign();
+      await declineOffer(tester);
+
+      expectOpen(container);
+      await finish(tester);
+    });
+
+    // R6 : l'horloge recule pendant le délai : la relance au terme du minuteur n'est pas bloquée.
+    testWidgets('Retry-After puis horloge reculée : la relance au terme du délai a bien lieu', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      shifts.loadError = const ApiProblem(status: 503, retryAfter: Duration(seconds: 30));
+      network.changes.add(true);
+      await settle(tester);
+
+      shifts.loadError = null;
+      assign();
+      now = now.subtract(const Duration(hours: 1));
+      await tester.pump(const Duration(seconds: 31));
+      await settle(tester);
+
+      expectOpen(container);
+      await finish(tester);
+    });
+
+    // R7 : 404 sur la lecture de la course : rien à reprendre, comme la reprise.
+    testWidgets('404 sur la lecture de la course : rien à reprendre, pas d\'« Actualiser », pas de boucle', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      assign();
+      rides.loadError = const ApiProblem(status: 404);
+      network.changes.add(true);
+      await settle(tester);
+
+      expectAvailable(container);
+      expect(find.text(fr.offerRefresh), findsNothing);
+      expect(container.read(offerRecoverNoticeProvider), isNull);
+
+      final int reads = shifts.loadCount;
+      for (int i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 5));
+        await settle(tester);
+      }
+      expect(shifts.loadCount, reads);
+      await finish(tester);
+    });
+
+    // Proposition arrivée pendant la lecture de la course attribuée.
+    testWidgets('proposition arrivée pendant la lecture de la course : elle reste, la course s\'ouvre à sa fin', (tester) async {
+      final ProviderContainer container = await pumpAvailable(tester);
+      assign();
+      rides.loadGate = Completer<void>();
+      network.changes.add(true);
+      await settle(tester);
+      expect(rides.loaded, contains(_assignedRideId));
+
+      offers.current = CurrentOffer(offer: demoOffer());
+      controllerOf(container).onLiveOffer(demoOffer());
+      await settle(tester);
+      expect(find.text(fr.offerTitle), findsOneWidget);
+
+      rides.loadGate!.complete();
+      rides.loadGate = null;
+      await settle(tester);
+      // La proposition n'est pas écrasée par la course relue.
+      expect(find.text(fr.offerTitle), findsOneWidget);
+      expect(container.read(offerControllerProvider).rideId, isNull);
+
+      await declineOffer(tester);
+
+      expectOpen(container);
+      await finish(tester);
+    });
+
+    // Textes dédiés à la relecture du service.
+    testWidgets('403 : texte dédié avec « Appelez le gestionnaire de flotte », « Actualiser » actif', (tester) async {
+      await pumpAvailable(tester);
+      shifts.loadError = const ApiProblem(status: 403);
+      network.changes.add(true);
+      await settle(tester);
+
+      expect(find.text(fr.offerRecoverForbidden), findsOneWidget);
+      expect(find.text(fr.offerNoticeForbidden), findsNothing);
+      expect(find.text(fr.offerRefresh), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('401 : « Votre session a expiré », texte inchangé', (tester) async {
+      await pumpAvailable(tester);
+      shifts.loadError = const ApiProblem(status: 401);
+      network.changes.add(true);
+      await settle(tester);
+
+      expect(find.text(fr.offerNoticeSession), findsOneWidget);
+      await finish(tester);
+    });
+
+    // R8 : le message « Actualiser » d'une session n'est pas montré à la suivante.
+    test('fin de session : la notice de relecture du service est purgée', () async {
+      final svc.FakeShiftGateway shiftsFake = svc.FakeShiftGateway(
+        context: ServiceContext(openShift: svc.demoShift()),
+      );
+      final OfferEnv env = OfferEnv(
+        gateway: FakeOfferGateway()..current = null,
+        extraOverrides: <Override>[shiftGatewayProvider.overrideWithValue(shiftsFake)],
+      );
+      await env.start();
+      shiftsFake.loadError = const ApiProblem(status: 503);
+      await env.controller.catchUp();
+      await pumpEventQueue();
+      expect(env.container.read(offerRecoverNoticeProvider), isNotNull);
+
+      final Provider<ServiceScopeListener> listenerProvider = Provider<ServiceScopeListener>(
+        (Ref ref) => ServiceScopeListener(ref),
+      );
+      await env.container.read(listenerProvider).onUserChanged();
+      expect(env.container.read(offerRecoverNoticeProvider), isNull);
+
+      env.container.read(offerRecoverNoticeProvider.notifier).set(const OfferRecoverNotice(offline: true));
+      await env.container.read(listenerProvider).onSessionExpired();
+      expect(env.container.read(offerRecoverNoticeProvider), isNull);
+      await pumpEventQueue();
     });
   });
 }
