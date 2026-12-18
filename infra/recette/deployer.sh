@@ -24,6 +24,8 @@
 #      le faux annuaire des comptes, jamais un échec ; secret posé : un vrai jeton de service est demandé à
 #      Keycloak, et un refus fait échouer le déploiement avec sa cause), fournisseur de SMS du cœur (identifiants
 #      LAfricaMobile absents : faux fournisseur, avertissement, jamais un échec ; aucun appel à LAfricaMobile),
+#      état de la connexion du passager (routes requestOtp et verifyOtp ouvertes ou fermées ensemble, d'après la clé
+#      privée de signature du ticket ; jamais un échec),
 #      contrôle local de la console Keycloak (tunnel) ;
 #   5b. sauvegardes (ADR 0074) : si la phrase de chiffrement pgbackrest_cipher_pass est posée sur le
 #      serveur (geste humain), l'extension compose.sauvegarde.yaml est chargée (conservation de
@@ -104,6 +106,17 @@ fi
 if [ ! -e "$secrets_dir/passenger_ticket_public_keys" ]; then
   install -m 0444 /dev/null "$secrets_dir/passenger_ticket_public_keys"
   log "   secret passenger_ticket_public_keys créé, vide (aucun ticket passager accepté tant qu'il est vide)"
+fi
+
+# Clé PRIVÉE du ticket de connexion du passager : montée dans le cœur seul (secret passenger_ticket_private_key, lu par
+# configtree). Créée VIDE si elle manque : un fichier absent ferait échouer le démarrage de la pile. Vide, le cœur garde
+# FERMÉES les deux routes de connexion du passager (requestOtp et verifyOtp, coeur/demarrer.sh) et le déploiement
+# réussit. Un fichier déjà rempli n'est jamais touché, et ce script ne le lit pas. Le geste humain qui la remplit,
+# SUR PLACE, est docs/backlog/actions/recette-cle-ticket-passager.md (keycloak/generer-cle-ticket.sh, qui traite un fichier
+# vide comme une clé absente).
+if [ ! -e "$secrets_dir/passenger_ticket_private_key" ]; then
+  install -m 0444 /dev/null "$secrets_dir/passenger_ticket_private_key"
+  log "   secret passenger_ticket_private_key créé, vide (connexion du passager fermée tant qu'il est vide)"
 fi
 
 # Secret du client `fidju-backend` du cœur (C22, #702) : monté dans Keycloak (qui règle le client) et dans le cœur
@@ -321,6 +334,23 @@ case "$etat_sms" in
     echo "::warning title=Cœur : identifiants SMS incomplets::L'identifiant ou le mot de passe LAfricaMobile manque ou est illisible : le cœur reste sur le faux fournisseur de SMS (saisie pas finie). La cause est dans la ligne COEUR du journal. Voir docs/backlog/actions/recette-sms-lafricamobile.md." ;;
   *)
     echo "::warning title=Cœur : fournisseur de SMS inconnu::Le journal du cœur n'indique pas le fournisseur de SMS retenu." ;;
+esac
+
+# Connexion du passager (L1-ACC-01, #671), lue dans le journal du cœur (ligne écrite par coeur/demarrer.sh, qui ne contient
+# jamais la clé). Les deux routes, requestOtp et verifyOtp, sont ouvertes ou fermées ensemble. Jamais bloquant : fermée, le
+# déploiement réussit ; ouverte, il l'annonce clairement (elle n'est ouverte que par le geste du titulaire).
+etat_passager="$(docker compose logs --no-color --since "$debut_demarrage" coeur 2>/dev/null |
+  sed -n 's/^.*\[fidju-coeur\] \(connexion du passager : .*\)$/\1/p' | tail -n 1)" || etat_passager=""
+log "COEUR : ${etat_passager:-connexion du passager : état inconnu}"
+case "$etat_passager" in
+  *"connexion du passager : OUVERTE"*)
+    echo "::warning title=Connexion du passager OUVERTE::Les routes requestOtp et verifyOtp sont ouvertes sur la recette (clé de signature du ticket posée) : des SMS peuvent partir. Pour refermer : docs/backlog/actions/recette-cle-ticket-passager.md, « En cas de soupçon »." ;;
+  *"connexion du passager : FERMÉE, ATTENTION"*)
+    echo "::warning title=Connexion du passager fermée, clé ou administration des comptes en défaut::La clé de signature du ticket est posée mais mal formée, illisible, ou l'administration des comptes n'est pas sur le vrai Keycloak : requestOtp et verifyOtp restent fermées (401). La cause est dans la ligne COEUR du journal. Voir docs/backlog/actions/recette-cle-ticket-passager.md." ;;
+  *"connexion du passager : FERMÉE"*)
+    echo "::notice title=Connexion du passager fermée::La clé de signature du ticket n'est pas posée : requestOtp et verifyOtp répondent 401 (état attendu avant le geste du titulaire). Voir docs/backlog/actions/recette-cle-ticket-passager.md." ;;
+  *)
+    echo "::warning title=Connexion du passager : état inconnu::Le journal du cœur n'indique pas l'état de la connexion du passager." ;;
 esac
 
 # Console d'administration Keycloak : servie sur 127.0.0.1:8180 (tunnel SSH), jamais publique.

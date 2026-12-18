@@ -1,21 +1,29 @@
 #!/usr/bin/env bash
 # Génère, SUR LE SERVEUR DE RECETTE, la paire de clés du ticket de connexion du passager (L1-ACC-01, ADR 0077
-# et 0086), puis redémarre Keycloak pour qu'il l'accepte. Geste humain : docs/backlog/actions/recette-cle-ticket-passager.md.
+# et 0086), puis redémarre Keycloak pour qu'il l'accepte, puis le cœur pour qu'il la signe. Geste humain :
+# docs/backlog/actions/recette-cle-ticket-passager.md.
 #
 # Usage, sur le serveur, par le compte `deploy` (propriétaire du dossier des secrets) :
 #   sudo -u deploy bash /opt/fidju/infra/recette/keycloak/generer-cle-ticket.sh [--sans-redemarrage]
 #
 #   - clé PRIVÉE : EC P-256, PKCS#8, PEM, dans <secrets>/passenger_ticket_private_key (0444, comme les autres
 #     secrets : le dossier est en 0700, donc illisible pour les autres comptes). Elle ne quitte jamais le serveur
-#     et n'est jamais affichée. Elle est destinée au cœur seul (variable FIDJU_ACCOUNT_PASSENGER_TICKET_PRIVATE_KEY
-#     ou secret monté, à brancher avec la route verifyOtp, #671) : Keycloak n'en a pas besoin ;
+#     et n'est jamais affichée. Elle est destinée au cœur seul, qui la lit dans ce fichier (secret monté, propriété
+#     fidju.account.passenger-ticket.private-key) : Keycloak n'en a pas besoin. deployer.sh crée ce fichier VIDE : un
+#     fichier vide ou fait de blancs compte comme une clé ABSENTE, et la clé est alors écrite SUR PLACE (même fichier,
+#     donc même inode : le cœur le voit sans être recréé) ;
 #   - clé PUBLIQUE : X.509 SubjectPublicKeyInfo en Base64, écrite SUR PLACE (même fichier, donc même inode : le
 #     secret est un montage de fichier) dans <secrets>/passenger_ticket_public_keys. Keycloak la lit à son démarrage ;
 #   - une clé privée déjà présente n'est JAMAIS remplacée : le script ne fait alors que remettre la clé publique
 #     qui en découle. Pas de rotation ici (elle demande deux clés à la fois : ADR 0086, rotation annuelle) ;
-#   - redémarrage de Keycloak (sauf --sans-redemarrage), puis attente de la ligne « clé(s) publique(s) réglée(s) » (son absence fait échouer le script).
+#   - redémarrage de Keycloak (sauf --sans-redemarrage), puis attente de la ligne « clé(s) publique(s) réglée(s) » (son absence fait
+#     échouer le script) ; PUIS redémarrage du cœur, qui relit la clé et décide d'ouvrir ou non la connexion du passager
+#     (coeur/demarrer.sh : requestOtp et verifyOtp s'ouvrent ensemble, seulement si le client fidju-backend est posé).
+#     Le cœur n'est redémarré qu'après Keycloak : il ne signe jamais avant que Keycloak accepte la clé. Le script écrit la ligne
+#     « connexion du passager » du cœur : OUVERTE, ou FERMÉE avec sa cause (ce n'est pas une erreur du script) ;
 # Écrit seulement l'empreinte (kid) de la clé publique : pas un secret, utile pour reconnaître la clé.
-# FIDJU_RACINE (défaut /opt/fidju) ne sert qu'aux essais.
+# FIDJU_RACINE (défaut /opt/fidju), FIDJU_ATTENTE (secondes entre deux relevés, défaut 5) et FIDJU_DELAI (secondes
+# d'attente au plus, défaut 300) ne servent qu'aux essais.
 set -euo pipefail
 
 racine="${FIDJU_RACINE:-/opt/fidju}"
@@ -24,6 +32,8 @@ pile="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 privee="$secrets/passenger_ticket_private_key"
 publique="$secrets/passenger_ticket_public_keys"
 redemarrer=1
+attente="${FIDJU_ATTENTE:-5}"
+delai="${FIDJU_DELAI:-300}"
 case "${1:-}" in
   '') ;;
   --sans-redemarrage) redemarrer=0 ;;
@@ -38,15 +48,24 @@ command -v openssl >/dev/null || die "openssl est absent."
 [ -w "$secrets" ] || die "dossier des secrets non modifiable par ce compte : lancer ce script avec « sudo -u deploy »."
 
 umask 077
-if [ -e "$privee" ]; then
+# Une clé privée existe si le fichier a un contenu autre que des blancs : le fichier VIDE créé par deployer.sh n'est pas une clé.
+if [ -e "$privee" ] && [ -n "$(tr -d '[:space:]' <"$privee")" ]; then
   log "clé privée déjà présente : gardée (jamais remplacée par ce script)."
 else
   tmp="$(mktemp "$secrets/.cle-ticket.XXXXXX")"
   trap 'rm -f "$tmp"' EXIT
   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$tmp" 2>/dev/null
   [ -s "$tmp" ] || die "génération de la clé impossible."
-  chmod 0444 "$tmp"
-  mv "$tmp" "$privee"
+  if [ -e "$privee" ]; then
+    # Fichier vide déjà monté dans le cœur : écriture sur place, un renommage ne serait vu que par un conteneur recréé.
+    [ -w "$privee" ] || chmod u+w "$privee" 2>/dev/null || die "$privee non modifiable par ce compte : lancer ce script avec « sudo -u deploy »."
+    cat "$tmp" >"$privee"
+    chmod 0444 "$privee"
+    rm -f "$tmp"
+  else
+    chmod 0444 "$tmp"
+    mv "$tmp" "$privee"
+  fi
   trap - EXIT
   log "clé privée générée : $privee (jamais affichée)."
 fi
@@ -67,7 +86,7 @@ kid="$(printf '{"crv":"P-256","kty":"EC","x":"%s","y":"%s"}' "$x" "$y" | openssl
 log "clé publique écrite : $publique. Empreinte de la clé (kid) : $kid"
 
 if [ "$redemarrer" = 0 ]; then
-  log "Keycloak non redémarré (--sans-redemarrage) : il lira la clé à son prochain démarrage."
+  log "Keycloak et cœur non redémarrés (--sans-redemarrage) : ils liront la clé à leur prochain démarrage (Keycloak d'abord)."
   exit 0
 fi
 cd "$pile"
@@ -89,4 +108,30 @@ grep -F '[fidju-keycloak] ticket passager' <<<"$journal" || true
 # « réglages terminés » s'écrit aussi quand le fichier est vide ou illisible : seule cette ligne prouve la clé acceptée.
 grep -qF 'clé(s) publique(s) réglée(s)' <<<"$journal" ||
   die "Keycloak a démarré mais n'a pas réglé la clé publique (fichier vide ou illisible : voir les lignes « ticket passager » ci-dessus)."
-log "terminé : Keycloak accepte désormais les tickets signés par la clé privée du serveur."
+log "Keycloak accepte désormais les tickets signés par la clé privée du serveur."
+
+# Cœur : redémarré seulement maintenant, pour qu'il ne signe pas avant que Keycloak accepte la clé. Même fichier, même
+# inode (écriture sur place) : le conteneur le voit sans être recréé.
+log "redémarrage du cœur : il relit la clé et décide d'ouvrir ou non la connexion du passager."
+debut_coeur="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+docker compose -f compose.yaml restart coeur >/dev/null
+id_coeur="$(docker compose -f compose.yaml ps -q coeur)"
+[ -n "$id_coeur" ] || die "le service coeur n'existe pas."
+fin=$((SECONDS + delai))
+until [ "$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id_coeur" 2>/dev/null)" = healthy ]; do
+  if [ "$SECONDS" -ge "$fin" ]; then
+    docker compose -f compose.yaml logs --no-color --tail 40 coeur || true
+    die "le cœur n'est pas en bonne santé après son redémarrage (journal ci-dessus). Keycloak accepte déjà la clé ; le script peut être relancé tel quel."
+  fi
+  sleep "$attente"
+done
+ligne="$(docker compose -f compose.yaml logs --no-color --since "$debut_coeur" coeur 2>/dev/null | grep -F '[fidju-coeur] connexion du passager' | tail -n 1 || true)"
+log "${ligne:-[fidju-coeur] connexion du passager : état inconnu (ligne absente du journal du cœur)}"
+case "$ligne" in
+  *"connexion du passager : OUVERTE"*)
+    log "terminé : la connexion du passager est OUVERTE sur la recette (requestOtp et verifyOtp ensemble). Pour la refermer : fiche, « En cas de soupçon »." ;;
+  *"connexion du passager : FERMÉE"*)
+    log "terminé : la clé est posée et Keycloak l'accepte, mais la connexion du passager reste FERMÉE (cause ci-dessus ; requestOtp et verifyOtp répondent 401). Ce n'est pas une erreur du script : la corriger, puis relancer ce script, qui redémarre le cœur." ;;
+  *)
+    die "le cœur n'a pas annoncé l'état de la connexion du passager. Le script peut être relancé tel quel." ;;
+esac

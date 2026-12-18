@@ -4,21 +4,28 @@
 # Vérifie que le service `coeur` reçoit, avec ces valeurs exactes :
 #   FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT=60   FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW=15m   (ADR 0090)
 #   FIDJU_PAYMENT_WAVE_QR_ENABLED=false                                                           (ADR 0089)
-# et, dans cette configuration seulement, que ce changement n'ouvre rien de plus :
-#   - aucune limite de requestOtp (ADR 0078 : conditionnées à la livraison de #516) ;
-#   - aucune clé de signature du ticket dans le cœur (sans elle, verifyOtp reste fermée, ADR 0086) ;
+# et que l'OUVERTURE de la connexion du passager (routes requestOtp et verifyOtp, ensemble) ne dépend que de la présence
+# de la clé de signature du ticket, décidée par infra/recette/coeur/demarrer.sh :
+#   - la clé privée est un secret monté sous le nom de la propriété Spring (jamais une variable) ;
+#   - le cœur ne reçoit de compose.yaml NI limite de requestOtp, NI adresse de Keycloak pour le ticket, NI aucun autre
+#     réglage du passager que l'émetteur et l'audience du ticket (aucun second interrupteur, aucune limite posée sans clé) ;
+#   - émetteur et audience du ticket : non vides et identiques à ceux de Keycloak ;
+#   - demarrer.sh transmet, à l'ouverture, exactement les limites de l'ADR 0078 (20 par 15m, 100 par 1h, 2s) et l'adresse
+#     interne de Keycloak, chacune une seule fois ;
 #   - le Caddyfile ne déclare ni proxy de confiance ni réécriture de X-Forwarded-For (le cœur compte par adresse IP).
-# Ce contrôle lit la configuration ; il ne démarre aucune pile et ne prouve pas le comportement de bout en bout.
+# Ce contrôle lit la configuration ; il ne démarre aucune pile. Le comportement du script de démarrage est prouvé par
+# tester-coeur-ticket-demarrer.sh, et celui du vrai cœur par le job « Client du cœur en recette ».
 #
 # Usage : infra/scripts/controler-reglages-coeur-recette.sh [rendu.json]
 #   sans argument : rend infra/recette/compose.yaml (ou COMPOSE_FILE) avec `docker compose config --format json`,
 #                   donc les variables obligatoires (FIDJU_DOMAIN, FIDJU_CORE_IMAGE...) doivent être posées ;
 #   avec un fichier : contrôle ce rendu (essai des refus : tester-controler-reglages-coeur-recette.sh).
-# Variable d'essai : FIDJU_CADDYFILE (Caddyfile à contrôler). Code de sortie : 0 conforme, 1 écart, 2 usage ou outil absent.
+# Variables d'essai : FIDJU_CADDYFILE (Caddyfile à contrôler), FIDJU_DEMARRER_COEUR (script de démarrage du cœur à contrôler). Code de sortie : 0 conforme, 1 écart, 2 usage ou outil absent.
 set -euo pipefail
 
 racine="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 caddyfile="${FIDJU_CADDYFILE:-$racine/infra/recette/caddy/Caddyfile}"
+demarrer="${FIDJU_DEMARRER_COEUR:-$racine/infra/recette/coeur/demarrer.sh}"
 command -v jq >/dev/null || { echo "jq est requis." >&2; exit 2; }
 
 rendu="$(mktemp)"
@@ -48,18 +55,52 @@ exige FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT 60 "ADR 0090"
 exige FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW 15m "ADR 0090"
 exige FIDJU_PAYMENT_WAVE_QR_ENABLED false "ADR 0089"
 
-# Rien d'autre n'est ouvert.
-trouvees="$(jq -r '.services.coeur.environment | keys[] | select(test("^FIDJU_ANONYMOUS_REQUEST_OTP_|^FIDJU_ACCOUNT_OTP_"))' "$rendu")"
+# Connexion du passager : la clé seule décide, par demarrer.sh.
+trouvees="$(jq -r '.services.coeur.environment | keys[] | select(test("^FIDJU_ANONYMOUS_REQUEST_OTP_|^FIDJU_ACCOUNT_OTP_|PASSENGER_?TICKET_?(PRIVATE|SERVER)"; "i"))' "$rendu")"
 if [ -z "$trouvees" ]; then
-  ok "aucune limite de requestOtp ni de SMS de code posée (ADR 0078, en attente de #516)"
+  ok "aucune limite de requestOtp, adresse de Keycloak ni clé du ticket en variable du cœur (posées par demarrer.sh à l'ouverture)"
 else
-  ko "limites de requestOtp posées avant la livraison de #516 (ADR 0078) : $(tr '\n' ' ' <<<"$trouvees")"
+  ko "réglage de la connexion du passager posé par compose.yaml, hors de demarrer.sh : $(tr '\n' ' ' <<<"$trouvees")"
 fi
-cle="$(jq -r '[(.services.coeur.environment | keys[] | select(test("PASSENGER_?TICKET_?PRIVATE"; "i")))] + [(.services.coeur.secrets // [])[] | .target // .source | select(test("passenger[-_.]?ticket"; "i"))] | join(" ")' "$rendu")"
-if [ -z "$cle" ]; then
-  ok "aucune clé de signature du ticket dans le cœur : verifyOtp reste fermée"
+autres="$(jq -r '.services.coeur.environment | keys[] | select(test("PASSENGER|LOGIN|REQUEST_OTP|ACCOUNT_OTP"; "i")) | select(. != "FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER" and . != "FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE")' "$rendu")"
+if [ -z "$autres" ]; then
+  ok "aucun autre réglage du passager que l'émetteur et l'audience du ticket (aucun second interrupteur)"
 else
-  ko "clé de signature du ticket fournie au cœur ($cle) : verifyOtp pourrait s'ouvrir"
+  ko "réglage du passager inattendu dans le cœur (l'ouverture ne dépend que de la clé) : $(tr '\n' ' ' <<<"$autres")"
+fi
+cles="$(jq -r '[(.services.coeur.secrets // [])[] | select((.target // .source) | test("passenger[-_.]?ticket"; "i")) | .source + ">" + (.target // .source)] | sort | join(" ")' "$rendu")"
+attendue=passenger_ticket_private_key'>'fidju.account.passenger-ticket.private-key
+if [ "$cles" = "$attendue" ]; then
+  ok "clé privée du ticket : secret passenger_ticket_private_key monté sous fidju.account.passenger-ticket.private-key"
+else
+  ko "secrets du ticket dans le cœur : « ${cles:-aucun} » au lieu de « $attendue »"
+fi
+fichier_cle="$(jq -r '.secrets.passenger_ticket_private_key.file // "absent"' "$rendu")"
+if [ "${fichier_cle##*/}" = passenger_ticket_private_key ]; then
+  ok "le secret vient du fichier passenger_ticket_private_key du dossier des secrets"
+else
+  ko "le secret passenger_ticket_private_key vient de « $fichier_cle »"
+fi
+for v in FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE; do
+  c="$(valeur "$v")"
+  k="$(jq -r --arg v "$v" '.services.keycloak.environment[$v] // "absente"' "$rendu")"
+  if [ "$c" != absente ] && [ -n "$c" ] && [ "$c" = "$k" ]; then ok "$v : même valeur pour le cœur et pour Keycloak"; else ko "$v : cœur « $c », Keycloak « $k » (non vide et identique attendu)"; fi
+done
+if [ ! -r "$demarrer" ]; then
+  ko "script de démarrage du cœur illisible : $demarrer"
+else
+  sans_commentaires="$(grep -vE '^[[:space:]]*#' "$demarrer" || true)"
+  for reglage in FIDJU_ACCOUNT_PASSENGER_TICKET_SERVER_URL=http://keycloak:8080/auth \
+    FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT=20 FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW=15m \
+    FIDJU_ACCOUNT_OTP_GLOBAL_SMS_LIMIT=100 FIDJU_ACCOUNT_OTP_GLOBAL_SMS_WINDOW=1h FIDJU_ACCOUNT_OTP_MIN_RESPONSE_TIME=2s; do
+    nom="${reglage%%=*}"
+    posees="$(grep -E "^[[:space:]]*(export[[:space:]]+)?$nom=" <<<"$sans_commentaires" || true)"
+    if [ "$(grep -c . <<<"$posees")" = 1 ] && [ "$(sed -E 's/^[[:space:]]*(export[[:space:]]+)?//; s/[[:space:]]+$//' <<<"$posees")" = "$reglage" ]; then
+      ok "demarrer.sh transmet $reglage à l'ouverture, une seule fois (ADR 0078, 0086)"
+    else
+      ko "demarrer.sh ne transmet pas exactement $reglage une seule fois (ADR 0078, 0086) : « $(tr '\n' ' ' <<<"$posees") »"
+    fi
+  done
 fi
 
 # Adresse du client : le frontal doit écraser X-Forwarded-For, donc ne déclarer aucun proxy de confiance.

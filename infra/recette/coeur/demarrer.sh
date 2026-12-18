@@ -1,7 +1,8 @@
 #!/bin/bash
 # Démarrage du cœur en recette (service `coeur` de infra/recette/compose.yaml) : choisit l'administration des
 # comptes Keycloak d'après la PRÉSENCE du secret du client `fidju-backend`, choisit le fournisseur de SMS d'après la
-# PRÉSENCE des identifiants LAfricaMobile (voir plus bas), puis lance le cœur.
+# PRÉSENCE des identifiants LAfricaMobile (voir plus bas), ouvre ou ferme la connexion du passager d'après la clé de
+# signature du ticket (voir tout en bas), puis lance le cœur.
 #
 # Pourquoi ici : la décision est prise à CHAQUE démarrage du conteneur, donc aussi après un
 # `docker compose restart coeur` ou un `up` fait à la main, pas seulement pendant un déploiement. Le fichier
@@ -22,6 +23,7 @@
 # démarrer avant que keycloak/demarrer.sh ait créé le client ne l'arrête pas ; seul le premier appel échoue.
 #
 # Variable d'essai hors conteneur : FIDJU_SECRET_COEUR (chemin du fichier de secret).
+# Les sections SMS et connexion du passager ont leurs propres variables d'essai (FIDJU_SECRETS_SMS, FIDJU_SECRETS_TICKET).
 set -euo pipefail
 
 fichier="${FIDJU_SECRET_COEUR:-/run/secrets/fidju.account.keycloak-admin.client-secret}"
@@ -163,5 +165,97 @@ else
     etat_sms="$etat_sms Liste fermée : $([ "$sms_liste" = pose ] && echo posée || echo ABSENTE). Plafond quotidien : $([ "$sms_plafond" = pose ] && echo posé || echo ABSENT). AUCUN SMS RÉEL ne partira tant que les deux ne sont pas posés (refus par défaut)."
   fi
   echo "[fidju-coeur] SMS : $etat_sms"
+fi
+# --- Connexion du passager (L1-ACC-01, #671 ; ADR 0077, 0078, 0086 et 0090) --------------------------------------
+# Les DEUX routes publiques, requestOtp (demande du code SMS) et verifyOtp (vérification du code), s'ouvrent ensemble
+# ou restent fermées ensemble (question 91 de docs/api/README.md : jamais un SMS pour un code que rien ne vérifie).
+# Le cœur ouvre chaque route de lui-même d'après sa configuration : verifyOtp avec la clé de signature du ticket,
+# requestOtp avec ses limites (ADR 0078). Ce script ne touche donc qu'à la configuration, à chaque démarrage :
+#   - OUVERTE : le fichier fidju.account.passenger-ticket.private-key (secret passenger_ticket_private_key, posé par
+#     keycloak/generer-cle-ticket.sh) contient une clé EC P-256 au format PKCS#8 bien formée, ET l'administration des
+#     comptes est sur le vrai Keycloak avec le secret du client fidju-backend POSÉ (état « pose » plus haut : faux
+#     annuaire ou client fermé, une première connexion créerait de faux comptes ou échouerait après avoir consommé le
+#     code, ADR 0090). Le cœur reçoit alors l'adresse interne de Keycloak, et les limites de requestOtp : 20 demandes
+#     par adresse et par 15 minutes, 100 SMS par heure, 2 secondes au moins par réponse (ADR 0078). La clé elle-même est
+#     lue par le cœur dans ce fichier (configtree, propriété fidju.account.passenger-ticket.private-key), jamais par une
+#     variable d'environnement ni par un argument. Émetteur et audience du ticket viennent de compose.yaml, les mêmes
+#     que Keycloak ;
+#   - FERMÉE dans tous les autres cas : aucune limite de requestOtp n'est transmise (elle répond 401), et la clé est
+#     neutralisée par un argument de ligne de commande vide, que Spring Boot place avant les fichiers configtree
+#     (comme pour les SMS) : verifyOtp répond 401 aussi, et le cœur démarre même si le fichier de la clé est mal formé
+#     (il refuserait de démarrer avec une clé invalide). Une ligne ATTENTION dit pourquoi, sans jamais écrire le
+#     contenu du fichier.
+# Seule la présence d'une clé bien formée décide, avec l'état de l'administration des comptes : aucun interrupteur.
+# Variable d'essai hors conteneur : FIDJU_SECRETS_TICKET (dossier du fichier de la clé, défaut /run/secrets).
+readonly ticket_fichier="${FIDJU_SECRETS_TICKET:-/run/secrets}/fidju.account.passenger-ticket.private-key"
+readonly ticket_propriete=fidju.account.passenger-ticket.private-key
+readonly ticket_variables_limites=(FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW
+  FIDJU_ACCOUNT_OTP_GLOBAL_SMS_LIMIT FIDJU_ACCOUNT_OTP_GLOBAL_SMS_WINDOW FIDJU_ACCOUNT_OTP_MIN_RESPONSE_TIME)
+
+# Forme de la clé, sans OpenSSL (absent de l'image) : PEM ou Base64 nu, DER PKCS#8 d'une clé EC de la courbe P-256
+# (identifiant d'algorithme id-ecPublicKey + prime256v1), longueur déclarée égale à la longueur réelle. Même forme que
+# celle que le cœur exige (PassengerTicketSigner) ; une clé d'une autre courbe ou d'un autre type, tronquée ou mal
+# encodée est « mauvaise ». Ne vérifie pas le contenu de la clé elle-même (un fichier de ce gabarit mais à valeur
+# interdite, fabriqué à la main, ferait refuser le démarrage : la clé du serveur vient d'openssl genpkey).
+# Sortie : absente (inexistante, vide ou blancs), illisible, mauvaise ou bien-formee. N'écrit jamais le contenu.
+ticket_etat_cle() {
+  local f="$ticket_fichier" brut corps hex prefixe longueur entete
+  if [ -e "$f" ] && [ ! -r "$f" ]; then echo illisible; return; fi
+  [ -s "$f" ] || { echo absente; return; }
+  brut="$(
+    cat "$f" 2>/dev/null
+    printf x
+  )"
+  corps="${brut%x}"
+  corps="${corps//-----BEGIN PRIVATE KEY-----/}"
+  corps="${corps//-----END PRIVATE KEY-----/}"
+  corps="${corps//[[:space:]]/}"
+  [ -n "$corps" ] || { echo absente; return; }
+  if ! [[ "$corps" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] || [ $((${#corps} % 4)) -ne 0 ]; then echo mauvaise; return; fi
+  hex="$(printf '%s' "$corps" | base64 -d 2>/dev/null | od -An -v -tx1 | tr -d ' \n')"
+  if ! [[ "$hex" =~ ^30(81[89a-f][0-9a-f]|82[0-9a-f]{4}|[0-7][0-9a-f])020100301306072a8648ce3d020106082a8648ce3d03010704[0-9a-f]+$ ]]; then
+    echo mauvaise
+    return
+  fi
+  prefixe="${BASH_REMATCH[1]}"
+  case "${#prefixe}" in
+    2) entete=2 longueur=$((16#$prefixe)) ;;
+    4) entete=3 longueur=$((16#${prefixe:2})) ;;
+    *) entete=4 longueur=$((16#${prefixe:2})) ;;
+  esac
+  if [ $((${#hex} / 2)) -eq $((entete + longueur)) ]; then echo bien-formee; else echo mauvaise; fi
+}
+
+ticket_etat="$(ticket_etat_cle)"
+ticket_raison=""
+case "$ticket_etat" in
+  absente) ticket_raison="clé de signature du ticket absente (fichier absent, vide ou fait de blancs : geste du titulaire pas encore fait)" ;;
+  illisible) ticket_raison="ATTENTION, le fichier de la clé de signature du ticket existe mais n'est pas lisible (droits du fichier)" ;;
+  mauvaise) ticket_raison="ATTENTION, le fichier de la clé de signature du ticket n'est pas une clé EC P-256 au format PKCS#8 bien formée (son contenu n'est pas écrit ici)" ;;
+  bien-formee)
+    case "$etat" in
+      pose)
+        if [ -z "${FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER:-}" ] || [ -z "${FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE:-}" ]; then
+          ticket_raison="ATTENTION, clé de signature posée mais émetteur ou audience du ticket absents de la configuration du cœur (compose.yaml)"
+        fi
+        ;;
+      ferme) ticket_raison="ATTENTION, clé de signature posée mais le client fidju-backend est FERMÉ (geste d'urgence en vigueur) : une première connexion échouerait après avoir consommé le code" ;;
+      *) ticket_raison="ATTENTION, clé de signature posée mais l'administration des comptes n'est pas sur le vrai Keycloak (secret du client fidju-backend non posé ou illisible) : une première connexion créerait un faux compte (ADR 0090)" ;;
+    esac
+    ;;
+esac
+if [ "$ticket_etat" = bien-formee ] && [ -z "$ticket_raison" ]; then
+  export FIDJU_ACCOUNT_PASSENGER_TICKET_SERVER_URL=http://keycloak:8080/auth
+  export FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT=20
+  export FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW=15m
+  export FIDJU_ACCOUNT_OTP_GLOBAL_SMS_LIMIT=100
+  export FIDJU_ACCOUNT_OTP_GLOBAL_SMS_WINDOW=1h
+  export FIDJU_ACCOUNT_OTP_MIN_RESPONSE_TIME=2s
+  unset FIDJU_ACCOUNT_PASSENGER_TICKET_PRIVATE_KEY
+  echo "[fidju-coeur] connexion du passager : OUVERTE (clé de signature du ticket bien formée, administration des comptes sur Keycloak) : requestOtp et verifyOtp acceptent les appels, limites de requestOtp de l'ADR 0078 posées."
+else
+  unset FIDJU_ACCOUNT_PASSENGER_TICKET_PRIVATE_KEY FIDJU_ACCOUNT_PASSENGER_TICKET_SERVER_URL "${ticket_variables_limites[@]}"
+  arguments_coeur+=("--$ticket_propriete=")
+  echo "[fidju-coeur] connexion du passager : FERMÉE, $ticket_raison : requestOtp et verifyOtp répondent 401."
 fi
 exec "$@" "${arguments_coeur[@]}"

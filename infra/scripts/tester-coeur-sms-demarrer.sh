@@ -37,7 +37,7 @@ etat() {
 # Joue le vrai script ; sortie : annonce [fidju-coeur] SMS, puis « fournisseur | adresse | expéditeur | arguments ».
 # L'environnement hérité porte déjà une valeur trompeuse, qui doit être écrasée.
 jouer() {
-  FIDJU_SECRETS_SMS="$d" FIDJU_SECRET_COEUR="$tmp/absent" \
+  FIDJU_SECRETS_SMS="$d" FIDJU_SECRETS_TICKET="$tmp/sans-cle" FIDJU_SECRET_COEUR="$tmp/absent" \
     FIDJU_NOTIFICATION_SMS_PROVIDER=heritee FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL=heritee FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_SENDER=heritee \
     bash "$coeur" bash -c 'echo "FINAL ${FIDJU_NOTIFICATION_SMS_PROVIDER-sans} ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL-sans} ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_SENDER-sans} $0${1:+ $*}"; env' arg1 >"$tmp/sortie" 2>&1
 }
@@ -54,10 +54,13 @@ sans_fuite() { # aucune valeur fictive dans ce que le script a écrit, ni dans l
 }
 
 adresse=https://lamsms.lafricamobile.com/api
-fournisseur_fake="fake sans sans arg1"
-fournisseur_reel="lafricamobile $adresse Fidju arg1"
+# Sans clé de signature du ticket (aucun fichier dans /run/secrets ici), le script ajoute en dernier l'argument qui garde
+# la connexion du passager fermée (tester-coeur-ticket-demarrer.sh) : il ne change rien aux SMS.
+ticket="--fidju.account.passenger-ticket.private-key="
+fournisseur_fake="fake sans sans arg1 $ticket"
+fournisseur_reel="lafricamobile $adresse Fidju arg1 $ticket"
 # Liste et plafond mal formés : lafricamobile, les deux neutralisés par deux arguments vides (refus par défaut).
-fournisseur_neutre="$fournisseur_reel --fidju.notification.sms.allowed-numbers= --fidju.notification.sms.daily-cap="
+fournisseur_neutre="lafricamobile $adresse Fidju arg1 --fidju.notification.sms.allowed-numbers= --fidju.notification.sms.daily-cap= $ticket"
 
 echo "Cœur : choix du fournisseur de SMS d'après les fichiers"
 etat - - - -; jouer
