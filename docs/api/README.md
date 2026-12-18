@@ -248,7 +248,7 @@ Réponses du product owner titulaire du 5 novembre 2026 (`docs/decisions/0041-ar
 47. **Destination hors zone pour la course opérateur et la course hélée** (ADR 0061, « Ce qui reste ouvert »). Le contrat antérieur à l'ADR refuse déjà une arrivée hors zone pour ces deux courses : `createPriceEstimate` (appelée par l'opérateur et le chauffeur) et `setRideDropoff` renvoient `422 OUTSIDE_SERVICE_AREA`, et le cœur l'applique à `createOperatorRide` et `createHailedRide`. L'ADR dit pourtant ces règles non tranchées (« si un passager veut aller hors zone, il appelle l'opérateur »). Le contrat 3.8.0 ne les modifie pas ; le product owner dit si l'opérateur doit pouvoir créer une course hors zone.
 48. **Véhicule rendu au rôle `TABLET`** (`TabletReportingConfig.vehicle`, proposition de l'architecte). L'écran de connexion affiche le tricycle avant toute connexion du chauffeur (ADR 0055, décision 3, point 1), sous la seule identité `TABLET`, limitée à deux routes (ADR 0040, point 5). Le contrat ajoute l'immatriculation et le numéro de parc à l'une de ces deux routes, plutôt qu'une route nouvelle. **Avis favorable de la conformité** (revue du commit `80f9bc4`) : champ limité au `VehicleSummary` du véhicule de la tablette appelante (identifiant, immatriculation, numéro de parc), sans donnée du chauffeur ni du service.
 49. **Contrôle côté cœur du relevé élevé** (ADR 0060, « Ce qui reste ouvert »). Proposition de l'architecte dans le contrat 3.8.0 : aucun ; l'avertissement au-delà de 300 km reste un contrôle de l'app, le cœur ne reçoit pas la confirmation du chauffeur et n'en garde aucune trace. À revoir si le titulaire remplace le seuil par une estimation fondée sur les positions, ou décide une trace du contrôle avant service.
-50. **Fermeture d'un service oublié** (issue #24, ADR 0061, décision 5), condition avant toute donnée réelle : **levée pour la fermeture par le gestionnaire** (`closeShiftByManager`, 3.27.0, issue #735). **Reste ouverte** la fermeture automatique de l'ADR 0021 (issue #24) : tolérance de fin de créneau et cas d'une course en cours, à fixer par le titulaire.
+50. **Fermeture d'un service oublié** (issue #24, ADR 0061, décision 5), condition avant toute donnée réelle : **levée pour la fermeture par le gestionnaire** (`closeShiftByManager`, 3.27.0, issue #735). **La condition n'est pas remplie** pour un service dont une course est restée `EN_COURSE` : sa fermeture est refusée (question 97). **Restent ouvertes** les fermetures automatiques de l'ADR 0021 (issue #24) : à la fin du créneau planifié plus la tolérance, à la durée maximale, et à l'expiration de la session. La tolérance et le cas d'une course en cours sont à fixer par le titulaire.
 
 **Questions ouvertes du contrat 3.9.0 (issue #323, partie 4 ; ADR 0061, décision 3)**
 
@@ -460,20 +460,24 @@ D'ici la réponse du titulaire à ces deux questions, le réglage « paiement Wa
 
 **Questions ouvertes du contrat 3.27.0 (L1-DRV-01, issue #735 ; ADR 0021)**
 
-Ces trois questions portent sur des suites. D'ici leur réponse, le contrat garde la règle déjà écrite pour `closeShift`.
+Ces trois questions portent sur des suites. D'ici leur réponse, le contrat garde la règle déjà écrite pour `closeShift`. Échéances : question 97, avant toute donnée réelle ; question 99, avant le pilote.
 
-97. **Course `EN_COURSE` sur un téléphone perdu ou en panne.** Seul le chauffeur termine une course, depuis le téléphone du tricycle, et un téléphone de rechange ne s'associe pas à un véhicule en service (`409 VEHICLE_IN_SHIFT`). La fermeture du service reste donc refusée (`409 RIDE_IN_PROGRESS`), sans issue dans le contrat. `revokeTablet` arrête aussitôt les positions, mais ni la course, ni le service, ni la caisse ne se closent.
-    - **A** : rien de plus au lot 1 ; le cas se règle hors de l'application, par le support technique.
+97. **Course restée `EN_COURSE`, chauffeur parti ou téléphone perdu.** À trancher **avant toute donnée réelle** (ADR 0061, décision 5). Seul le chauffeur termine une course, depuis le téléphone du tricycle (`completeRide`). Une course `EN_COURSE` ne s'annule pas (`409 RIDE_NOT_CANCELLABLE`), et le service ne se ferme pas tant qu'elle dure (`409 RIDE_IN_PROGRESS`).
+    - **Téléphone en marche, chauffeur parti sans terminer la course** : le téléphone continue d'envoyer la position, à la cadence de course, tant que la session du chauffeur dure (12 heures au plus selon l'ADR 0021, réglage de Keycloak), et de nouveau s'il se reconnecte. Le gestionnaire n'a aucun moyen de fermer le service. Le seul geste du contrat qui arrête les positions est `revokeTablet` : il est définitif (ADR 0041, point 2), ne ferme ni la course, ni le service, ni la caisse, et les encaissements restés en file sur ce téléphone ne sont plus acceptés (`403 TABLET_REVOKED`), donc perdus pour la plateforme.
+    - **Téléphone perdu ou en panne** : un téléphone de rechange ne s'associe pas à un véhicule en service (`409 VEHICLE_IN_SHIFT`) ; le chauffeur ne peut donc pas terminer la course.
+
+    Options :
+    - **A** : rien de plus au contrat. Aucune route ne permet de terminer la course à la place du chauffeur : il faut une intervention directe dans la base, sans journal prévu.
     - **B** : une opération du back-office, journalisée, termine la course à la place du chauffeur ; rôle, prix et paiement à fixer. Le gestionnaire ferme ensuite le service.
 
-    Recommandation de l'architecte : B, dans une story séparée, avant l'ouverture au public.
+    Recommandation de l'architecte : B, dans une story séparée, avant toute donnée réelle.
 98. **Course hélée commencée sans réseau, reçue après la fermeture par le gestionnaire.** `createHailedRide` exige un service ouvert (`409 NO_OPEN_SHIFT`) : la course et son encaissement ne sont pas enregistrés, et les espèces reçues manquent au montant attendu de la remise.
     - **A** : règle inchangée ; l'écran du back-office invite le gestionnaire à joindre le chauffeur avant de fermer, et l'écart se traite à la validation de la remise (commentaire obligatoire).
     - **B** : accepter une course hélée dont l'heure sur l'appareil précède la fermeture, tant que la remise n'est pas validée ; cela change `createHailedRide` et fait foi à l'heure de l'appareil.
 
     Recommandation de l'architecte : A pour le pilote.
-99. **Alerte `TABLET_SILENT` d'un service fermé**, par le chauffeur comme par le gestionnaire. Elle reste ouverte ou accusée jusqu'au retour des positions du véhicule : le tricycle reste signalé silencieux (`VehicleLiveStatus.silent`) et aucune nouvelle alerte de ce type n'est créée pour lui (issue #202, question 2).
-    - **A** : règle inchangée ; le gestionnaire accuse réception.
+99. **Alerte `TABLET_SILENT` d'un service fermé**, par le chauffeur comme par le gestionnaire. À trancher **avant le pilote** : tant que l'alerte reste ouverte ou accusée, c'est-à-dire jusqu'au retour des positions du véhicule, aucune nouvelle alerte de ce type n'est créée pour ce tricycle, même pour un autre service ; il reste aussi signalé silencieux (`VehicleLiveStatus.silent`) (issue #202, question 2).
+    - **A** : règle inchangée ; le gestionnaire accuse réception, ce qui ne lève pas le blocage.
     - **B** : la fermeture du service passe l'alerte `RESOLVED`, dans les deux opérations.
 
     Recommandation de l'architecte : B, dans une pull request séparée, puisqu'elle change aussi `closeShift`.

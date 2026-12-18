@@ -456,7 +456,9 @@ tags:
         service est la fermeture du service. Le gestionnaire de flotte ferme un service oublié par
         `closeShiftByManager` (ADR 0021, depuis 3.27.0). La fermeture automatique (issue #24)
         n'existe pas encore dans le contrat. La fermeture d'un service oublié est une condition
-        avant toute donnée réelle.
+        avant toute donnée réelle ; elle n'est pas remplie pour un service dont une course est
+        restée `EN_COURSE` : sa fermeture est refusée (`409 RIDE_IN_PROGRESS`, question 97 de
+        `docs/api/README.md`).
       - Les positions hors service ne sont ni diffusées en direct ni renvoyées par les routes de
         dernière position : elles servent uniquement à détecter la circulation hors service.
       - L'alerte `OFF_DUTY_MOVEMENT` et sa position ne sont visibles que du gestionnaire de flotte
@@ -2286,7 +2288,9 @@ paths:
 
         **Effets**, dans une seule écriture :
         - le service passe `CLOSED` ; `endedAt` est l'heure de réception par le serveur. La
-          fermeture n'est pas rétroactive : aucune autre heure de fin ne se saisit ;
+          fermeture n'est pas rétroactive : aucune autre heure de fin ne se saisit. C'est l'heure de
+          la fermeture, pas celle de la fin du travail : elle n'établit pas, à elle seule, le temps
+          de travail du chauffeur ;
         - `endOdometerKm` est enregistré sur le service et comme relevé de fin de service du
           véhicule (`SHIFT_END`), avec le gestionnaire pour auteur (`OdometerReading.recordedBy`,
           rendu au gestionnaire et à l'administrateur par `listOdometerReadings`) ;
@@ -2308,8 +2312,8 @@ paths:
         4. `409 RIDE_IN_PROGRESS` : course du chauffeur `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE` (« un
            service ne peut pas être fermé pendant une course en cours », L1-DRV-01). Une course
            `ACCEPTEE` ou `SUR_PLACE` s'annule par `cancelRide` (opérateur) ; une course `EN_COURSE`
-           ne se termine que par le chauffeur (`completeRide`) ; téléphone perdu : question 97 de
-           `docs/api/README.md` ;
+           ne se termine que par le chauffeur (`completeRide`) ; chauffeur parti ou téléphone perdu :
+           question 97 de `docs/api/README.md` ;
         5. `409 WAVE_PAYMENT_PENDING` : même définition et même corps que pour `closeShift`
            (`pendingWaveRides`, sans donnée du passager ; ADR 0061, décision 6). Le refus tombe au
            plus tard à l'échéance de chaque course (`mobilePaymentDeadlineAt`). Le gestionnaire ne
@@ -7749,7 +7753,9 @@ components:
             `FLEET_MANAGER` (`closeShiftByManager`, ADR 0021). `null` pour un service ouvert. Un
             service fermé avant cette version l'a été par son chauffeur : `DRIVER`. Rendu à tous les
             rôles qui lisent le service, chauffeur compris, sans l'identité du gestionnaire
-            (minimisation). Absent (réponse mémorisée avant 3.27.0), il est traité comme inconnu ;
+            (minimisation). Avec `FLEET_MANAGER`, `endedAt` est l'heure de la fermeture, pas celle de
+            la fin du travail : elle n'établit pas, à elle seule, le temps de travail du chauffeur.
+            Absent (réponse mémorisée avant 3.27.0), il est traité comme inconnu ;
             le client tolère aussi une valeur inconnue.
         currentRideId:
           type: [string, 'null']
