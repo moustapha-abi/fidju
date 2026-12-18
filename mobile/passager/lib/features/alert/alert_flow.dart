@@ -59,8 +59,9 @@ class _AlertDialog extends ConsumerWidget {
         Navigator.of(context).pop(true);
       }
       // Fin de session ou autre compte : l'état est vidé, la fenêtre se ferme.
+      // Déjà fermée (201, puis remise à zéro par `close`) : rien à refermer.
       if (next.rideId == null && previous?.rideId != null) {
-        Navigator.of(context).pop(false);
+        if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop(false);
         return;
       }
       // 409 RIDE_NOT_ACTIVE : la course est relue, le suivi montrera son vrai statut.

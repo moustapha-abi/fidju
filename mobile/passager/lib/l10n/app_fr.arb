@@ -912,7 +912,7 @@
   "@alertStripSeenSemantics": {
     "description": "Libellé accessible du bouton « Compris » du bandeau de l'alerte."
   },
-  "alertFailureExpired": "L'alerte est restée trop longtemps sur le téléphone : elle n'a pas été envoyée.",
+  "alertFailureExpired": "L'alerte est restée trop longtemps sur le téléphone : elle n'a pas été envoyée.",
   "@alertFailureExpired": {
     "description": "Alerte gardée au-delà de l'âge maximal de la file (72 heures, ADR 0014) : purgée sans envoi."
   },
