@@ -94,9 +94,6 @@ class ServiceController extends Notifier<ServiceState> {
   /// téléphone ([ServiceToSettleStore]) pour qu'un redémarrage de l'app reprenne le solde ([_restoreSettle]).
   _ToSettle? _toSettle;
 
-  /// La trace du téléphone a été lue pour cette construction ; remis à faux à chaque reconstruction.
-  bool _settleRestored = false;
-
   /// Essai de [_trySettle] en cours ; un événement reçu pendant lui en commande un autre à son retour.
   Future<SettleOutcome>? _settleInFlight;
   bool _settleAgain = false;
@@ -116,7 +113,6 @@ class ServiceController extends Notifier<ServiceState> {
     _onlineInFlow = false;
     _rechecking = false;
     _settleInFlight = null;
-    _settleRestored = false;
     _clearSettle();
     // Rien du chauffeur d'avant ne survit à la reconstruction : ni son relevé confirmé,
     // ni la relecture du relevé qu'il avait lancée, ni le suivi de son ouverture en file.
@@ -135,6 +131,8 @@ class ServiceController extends Notifier<ServiceState> {
       _stopNetworkWatch();
       _clearSettle();
     });
+    // Lue à part : un stockage lent ou illisible ne retarde jamais la lecture du service.
+    unawaited(_restoreSettle());
     unawaited(_load());
     return const ServiceState();
   }
@@ -301,12 +299,11 @@ class ServiceController extends Notifier<ServiceState> {
     unawaited(_trySettle());
   }
 
-  /// Après un redémarrage : reprend le service à solder gardé sur le téléphone pour CE compte. La lecture
-  /// du service qui suit dit où en est le solde ([_runSettle]) : récapitulatif puis fin de session, ou
-  /// abandon si le service n'est pas fermé. Une trace illisible ou d'un autre compte n'est jamais appliquée.
+  /// Après un redémarrage (à chaque construction) : reprend le service à solder gardé sur le téléphone
+  /// pour CE compte. L'essai de solde ([_runSettle]) attend la fin de la lecture du service, puis dit où en
+  /// est le solde : récapitulatif puis fin de session, ou abandon si le service n'est pas fermé. Une trace
+  /// illisible ou d'un autre compte n'est jamais appliquée.
   Future<void> _restoreSettle() async {
-    if (_settleRestored) return;
-    _settleRestored = true;
     final int generation = _generation;
     String? shiftId;
     try {
@@ -317,6 +314,7 @@ class ServiceController extends Notifier<ServiceState> {
     }
     if (shiftId == null || !_current(generation) || _toSettle != null) return;
     _toSettle = _ToSettle(shiftId);
+    _retrySettle();
   }
 
   void _rememberSettle(String shiftId) {
@@ -483,7 +481,6 @@ class ServiceController extends Notifier<ServiceState> {
     try {
       // L'heure d'ouverture s'affiche en heure de Dakar (ADR 0015).
       await DakarTime.ensureInitialized();
-      await _restoreSettle();
       initialKey = await _pendingOpeningKey();
       // Une fermeture en file est repérée AVANT la lecture du service : si son renvoi
       // aboutit pendant les lectures, `getCurrentShift` ne rend plus aucun service

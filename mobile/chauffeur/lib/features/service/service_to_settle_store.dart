@@ -98,10 +98,29 @@ class SecureServiceToSettleStore implements ServiceToSettleStore {
   }
 }
 
-/// Trace du service à solder. Remplaçable en test.
+/// Rien n'est gardé : réglage par défaut des composants et des tests sans branchement. L'app branche le
+/// stockage sécurisé par [secureServiceToSettleStore] (`chauffeurAppOverrides`).
+class NoServiceToSettleStore implements ServiceToSettleStore {
+  const NoServiceToSettleStore();
+
+  @override
+  Future<String?> read() async => null;
+
+  @override
+  Future<void> write(String shiftId) async {}
+
+  @override
+  Future<void> clear() async {}
+}
+
+/// Trace du service à solder. Sans branchement, rien n'est gardé ; remplaçable en test.
 final Provider<ServiceToSettleStore> serviceToSettleStoreProvider = Provider<ServiceToSettleStore>(
-  (Ref ref) => SecureServiceToSettleStore(ref.watch(chauffeurSecureStoreProvider), () async {
-    final SessionState? session = await ref.read(sessionControllerProvider.future);
-    return session is SessionSignedIn ? session.userId : null;
-  }),
+  (Ref ref) => const NoServiceToSettleStore(),
 );
+
+/// Branchement de l'app : stockage sécurisé du téléphone (celui des jetons), compte de la session.
+ServiceToSettleStore secureServiceToSettleStore(Ref ref) =>
+    SecureServiceToSettleStore(ref.watch(chauffeurSecureStoreProvider), () async {
+      final SessionState? session = await ref.read(sessionControllerProvider.future);
+      return session is SessionSignedIn ? session.userId : null;
+    });
