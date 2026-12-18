@@ -29,6 +29,16 @@ export interface Config {
    * (`FIDJU_E2E_SILENT_CHECK_SECONDS`) pour ne pas conclure trop tôt.
    */
   silentTabletCheckSeconds: number;
+  /**
+   * Port du bouchon local de l'API de LAfricaMobile (`outils/faux-sms.ts`), sur `127.0.0.1`. Le cœur est lancé avec
+   * l'adresse `http://127.0.0.1:<port>/` (`FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL`) : même valeur des deux côtés.
+   */
+  smsBouchonPort: number;
+  /**
+   * Chemin du journal du cœur (`FIDJU_E2E_JOURNAL_COEUR`), si le scénario de connexion du passager peut le relire pour
+   * y chercher un jeton, un code ou un numéro. Absent : cette partie du critère 5 n'est pas jouée et le rapport le dit.
+   */
+  journalCoeur: string | undefined;
 }
 
 function sansBarreFinale(valeur: string): string {
@@ -65,5 +75,7 @@ export function lireConfig(env: NodeJS.ProcessEnv = process.env): Config {
     kcAdminUser: env['FIDJU_E2E_KC_ADMIN_USER'] ?? 'admin',
     kcAdminPassword: env['FIDJU_E2E_KC_ADMIN_PASSWORD'],
     silentTabletCheckSeconds: entierPositif(env['FIDJU_E2E_SILENT_CHECK_SECONDS'], 30),
+    smsBouchonPort: entierPositif(env['FIDJU_E2E_SMS_STUB_PORT'], 18090),
+    journalCoeur: env['FIDJU_E2E_JOURNAL_COEUR'] || undefined,
   };
 }
