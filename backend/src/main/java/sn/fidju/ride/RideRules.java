@@ -658,7 +658,7 @@ final class RideRules {
     /**
      * Vrai si le passager voit son chauffeur ({@code Ride.driver} : identifiant, prénom, note moyenne) au statut donné :
      * {@code ACCEPTEE}, {@code SUR_PLACE} et {@code EN_COURSE}, les trois écrans de suivi (ADR 0033, contrat
-     * {@code DriverSummary.averageRating}). Le contrat ne dit rien des autres statuts : {@code driver} y reste nul.
+     * {@code DriverSummary.averageRating}). Limité aux trois statuts de suivi par l'issue #714 ; {@code driver} reste nul dans les autres statuts (le contrat rend pourtant {@code contactPhoneNumber} visible jusqu'à {@code TERMINEE} : à traiter avec #56).
      */
     static boolean passengerSeesDriver(RideStatus status) {
         return switch (status) {

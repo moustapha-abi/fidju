@@ -149,9 +149,42 @@ class PassengerRideReadApiIntegrationTests {
                 .andExpect(jsonPath("$.customerLanguage").value(nullValue()))
                 .andExpect(jsonPath("$.cancellation").value(nullValue()))
                 .andReturn().getResponse().getContentAsString();
-        // Aucune donnée d'un autre acteur : ni le compte du chauffeur, ni sa note.
+        // Chauffeur inconnu de l'annuaire des comptes : driver nul, sans erreur, et aucun identifiant de service.
         assertThat(body).doesNotContain(driver.toString()).doesNotContain(shift.toString());
         assertThat(JSON.readTree(body).path("driver").isNull()).isTrue();
+    }
+
+    @Test
+    void aPassengerReadsTheIdTheFirstNameAndANullRatingOfAKnownDriverOfItsAcceptedRide() throws Exception {
+        java.sql.Timestamp at = java.sql.Timestamp.from(java.time.Instant.parse("2026-10-01T08:00:00Z"));
+        jdbc.update(
+                "INSERT INTO fidju.users (id, phone_number, first_name, last_name, roles, enabled, created_at,"
+                        + " created_by_id, updated_at, updated_by_id)"
+                        + " VALUES (?, '+221700000052', 'Prenomfictif', 'Nomfictif', ARRAY['DRIVER']::varchar(20)[],"
+                        + " true, ?, ?, ?, ?)",
+                driver,
+                at,
+                driver,
+                at,
+                driver);
+        try {
+            UUID ride = insertAppRide(passenger, "ACCEPTEE", "2026-10-30T08:00:00Z", true);
+
+            String body = as(passenger, get(RIDES + "/" + ride))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+
+            JsonNode node = JSON.readTree(body).path("driver");
+            assertThat(node.path("id").asText()).isEqualTo(driver.toString());
+            assertThat(node.path("firstName").asText()).isEqualTo("Prenomfictif");
+            // Aucune note : moins de 5 notes, clé écrite à null.
+            assertThat(node.has("averageRating")).isTrue();
+            assertThat(node.path("averageRating").isNull()).isTrue();
+            assertThat(node.size()).isEqualTo(3);
+            assertThat(body).doesNotContain("Nomfictif").doesNotContain("700000052").doesNotContain(shift.toString());
+        } finally {
+            jdbc.update("DELETE FROM fidju.users WHERE id = ?", driver);
+        }
     }
 
     @Test

@@ -194,8 +194,8 @@ final class RideViews {
      *       {@code firstName} et {@code lastName} ({@link StaffDriver}) ; au passager, pendant {@code ACCEPTEE},
      *       {@code SUR_PLACE} et {@code EN_COURSE} seulement, {@code id}, {@code firstName} et {@code averageRating}
      *       ({@link PassengerDriver}, ADR 0033), jamais le nom de famille. {@code null} pour une course sans chauffeur,
-     *       pour un chauffeur inconnu de l'annuaire, pour le passager dans tout autre statut (le contrat ne dit rien
-     *       d'autre) et toujours pour le chauffeur. Une course anonymisée garde son chauffeur (pseudonymisée, ADR 0063).
+     *       pour un chauffeur inconnu de l'annuaire, pour le passager dans tout autre statut (limité aux trois statuts de suivi par
+     *       l'issue #714 ; {@code TERMINEE} à traiter avec #56) et toujours pour le chauffeur. Une course anonymisée garde son chauffeur (pseudonymisée, ADR 0063).
      *       {@code driver.contactPhoneNumber} n'est jamais écrit (#56) ;
      *   <li>{@code promoCode} : codes promotionnels non réalisés (L1-PRC-02) ;
      * </ul>
