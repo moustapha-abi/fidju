@@ -365,7 +365,7 @@ jobs:
     name: Client du cœur en recette
     if: github.event_name == 'pull_request' || inputs.client-coeur == true
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 65
     permissions:
       contents: read
       packages: read
@@ -676,7 +676,8 @@ jobs:
           infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR"
 
       - name: Rotation du secret et geste d'urgence
-        timeout-minutes: 15
+        # Plusieurs redémarrages de Keycloak (3 à 4 min chacun en CI) : 14 min mesurées le 18 décembre 2026.
+        timeout-minutes: 25
         shell: bash
         run: |
           source "$RUNNER_TEMP/aide.sh"
