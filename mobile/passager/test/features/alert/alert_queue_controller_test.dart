@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/alert/alert_controller.dart';
 import 'package:passager/features/alert/alert_gateway.dart';
 import 'package:passager/features/alert/alert_models.dart';
+import 'package:passager/features/alert/alert_queue.dart';
 import 'package:passager/features/alert/alert_state.dart';
 
 import '../ride/order/support.dart' show FakeSession, signedInSession;

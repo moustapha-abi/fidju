@@ -59,7 +59,7 @@ class _AlertStrip extends ConsumerWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextTheme theme = FidjuTypography.of(context);
     final AlertFailure failure = state.failure ?? AlertFailure.unexpected;
-    final (IconData icon, String title, String? text) = switch (state.phase) {
+    final (IconData icon, String title, String text) = switch (state.phase) {
       AlertPhase.sent => (Icons.verified_user_outlined, l10n.alertSentTitle, l10n.alertSentText),
       AlertPhase.failed when failure.canRetry => (
         Icons.help_outline,
@@ -105,14 +105,12 @@ class _AlertStrip extends ConsumerWidget {
                             style: theme.titleLarge!.copyWith(color: FidjuColors.black),
                           ),
                         ),
-                        if (text != null) ...<Widget>[
-                          const SizedBox(height: FidjuSpacing.xs),
-                          Text(
-                            text,
-                            key: const ValueKey<String>('alert-notice-text'),
-                            style: theme.bodyLarge!.copyWith(color: FidjuColors.black),
-                          ),
-                        ],
+                        const SizedBox(height: FidjuSpacing.xs),
+                        Text(
+                          text,
+                          key: const ValueKey<String>('alert-notice-text'),
+                          style: theme.bodyLarge!.copyWith(color: FidjuColors.black),
+                        ),
                       ],
                     ),
                   ),
