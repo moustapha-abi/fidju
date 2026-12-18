@@ -52,7 +52,7 @@ depart() { # $1 : contenu initial de la clé privée ("-" : fichier absent), $2 
   rm -rf "$etat"; mkdir -p "$etat/sms"; rm -f "$privee" "$publique" "$admin" "$interrupteur"
   install -m 0444 /dev/null "$interrupteur"
   install -m 0444 /dev/null "$publique"
-  if [ "$1" != "-" ]; then install -m 0444 /dev/null "$privee"; printf '%b' "$1" >"$privee"; fi
+  if [ "$1" != "-" ]; then install -m 0644 /dev/null "$privee"; printf '%b' "$1" >"$privee"; chmod 0444 "$privee"; fi
   if [ "$2" = pose ]; then printf '%s' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef >"$admin"; else install -m 0444 /dev/null "$admin"; fi
 }
 jouer() { # arguments du script ; sortie dans $tmp/sortie, code dans $code
