@@ -3,6 +3,7 @@ import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/payment/wave_qr_availability.dart';
 import 'package:chauffeur/features/payment/wave_qr_controller.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
+import 'package:chauffeur/features/payment/wave_qr_state.dart' show WaveQrPhase;
 import 'package:chauffeur/features/payment/widgets/wave_qr_refused_notice_card.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
@@ -15,8 +16,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
-import '../ride/ride_fakes.dart' as ride show FakeRideGateway, demoNow, demoRideId;
-import '../service/service_fakes.dart' show FakeShiftGateway, demoShift, serviceContainer;
+import '../ride/ride_fakes.dart' as ride show FakeRideGateway, demoNow, demoRide, demoRideId;
+import '../service/service_fakes.dart' show FakeShiftGateway, demoShift, demoShiftId, serviceContainer;
 import 'cash_fakes.dart' show FakeCashGateway, completedRide;
 import 'wave_qr_fakes.dart' show FakeWaveQrGateway;
 
@@ -64,6 +65,41 @@ void main() {
     expect(notice?.rideId, ride.demoRideId);
     expect(notice?.amountXof, 500);
     expect(notice?.completedAt, completedAt);
+  });
+
+  test('course vue payée en ligne avant le refus : aucun avis, le refus reste retenu pour le service', () async {
+    final (ProviderContainer c, FakeWaveQrGateway waveQr, _) = await queued();
+    c.read(waveQrControllerProvider.notifier).ridePaidElsewhere(completedRide(status: RideStatus.paid));
+
+    waveQr.emit('k1', refusal);
+    await pumpEventQueue();
+
+    expect(c.read(waveQrRefusedNoticeProvider), isNull);
+    expect(c.read(waveQrControllerProvider).phase, WaveQrPhase.paid);
+    expect(c.read(waveQrRefusedShiftProvider), demoShiftId);
+  });
+
+  test('avis affiché puis course vue payée en ligne : l’avis de cette course disparaît', () async {
+    final (ProviderContainer c, FakeWaveQrGateway waveQr, _) = await queued();
+    waveQr.emit('k1', refusal);
+    await pumpEventQueue();
+    expect(c.read(waveQrRefusedNoticeProvider)?.rideId, ride.demoRideId);
+
+    c.read(waveQrControllerProvider.notifier).ridePaidElsewhere(completedRide(status: RideStatus.paid));
+
+    expect(c.read(waveQrRefusedNoticeProvider), isNull);
+  });
+
+  test('l’avis d’une autre course n’est pas retiré par une course payée', () async {
+    final (ProviderContainer c, FakeWaveQrGateway waveQr, _) = await queued();
+    waveQr.emit('k1', refusal);
+    await pumpEventQueue();
+
+    c.read(waveQrControllerProvider.notifier).ridePaidElsewhere(
+      ride.demoRide(id: 'autre-course', status: RideStatus.paid),
+    );
+
+    expect(c.read(waveQrRefusedNoticeProvider)?.rideId, ride.demoRideId);
   });
 
   test('refus reçu écran ouvert : le message est à l’écran, pas d’avis', () async {

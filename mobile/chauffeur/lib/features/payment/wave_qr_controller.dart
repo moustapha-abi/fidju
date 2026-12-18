@@ -242,6 +242,7 @@ class WaveQrController extends Notifier<WaveQrState> {
   /// la course payée est retenue : le geste ne revient pas.
   void ridePaidElsewhere(DriverRide paid) {
     if (!ref.mounted || paid.status != RideStatus.paid) return;
+    _clearNotice(paid.id);
     if (paid.id != state.ride?.id) return;
     switch (state.phase) {
       case WaveQrPhase.loading:
@@ -333,8 +334,6 @@ class WaveQrController extends Notifier<WaveQrState> {
         // même si la déclaration vient de la file et que le chauffeur a quitté l'écran.
         if (failure == WaveQrFailure.providerNotAvailable) {
           _markProviderRefused();
-          final DriverRide? refused = state.ride;
-          if (!screenOpen && refused != null) _announceRefusal(refused);
         }
         if (state.ride?.status == RideStatus.paid) {
           // Course vue payée entre-temps : aucun refus ni geste ne s'affiche.
@@ -348,6 +347,12 @@ class WaveQrController extends Notifier<WaveQrState> {
           final String? rideId = state.ride?.id;
           if (rideId != null) _notifyPaid(rideId);
           return;
+        }
+        // L'avis « la course n'est pas payée » seulement une fois la course exclue payée : les
+        // chemins qui la disent payée (course vue payée, `alreadyCompleted`) sont sortis plus haut.
+        if (failure == WaveQrFailure.providerNotAvailable && !screenOpen && !_knownPaid(state.ride)) {
+          final DriverRide? refused = state.ride;
+          if (refused != null) _announceRefusal(refused);
         }
         state = state.copyWith(
           phase: WaveQrPhase.refused,
@@ -368,6 +373,29 @@ class WaveQrController extends Notifier<WaveQrState> {
       if (shiftId != null) ref.read(waveQrRefusedShiftProvider.notifier).mark(shiftId);
     } on Object {
       // Service illisible : le bouton reste masqué faute de service lu.
+    }
+  }
+
+  /// Course connue payée du contrôleur : retenue payée (`_paidElsewhere`), vue payée, état
+  /// payé, ou vue payée par l'écran de la course.
+  bool _knownPaid(DriverRide? ride) {
+    if (ride == null) return false;
+    if (ride.status == RideStatus.paid || state.phase == WaveQrPhase.paid) return true;
+    final DriverRide? elsewhere = _paidElsewhere;
+    if (elsewhere != null && elsewhere.id == ride.id) return true;
+    try {
+      final DriverRide? seen = ref.read(rideControllerProvider).ride;
+      return seen != null && seen.id == ride.id && seen.status == RideStatus.paid;
+    } on Object {
+      return false;
+    }
+  }
+
+  void _clearNotice(String rideId) {
+    try {
+      ref.read(waveQrRefusedNoticeProvider.notifier).clear(rideId: rideId);
+    } on Object {
+      // Avis illisible : rien à retirer.
     }
   }
 
@@ -499,6 +527,7 @@ class WaveQrController extends Notifier<WaveQrState> {
       // vient d'être enregistrée, son mode et son montant restent affichés.
       _stopWatching();
       state = WaveQrState(ride: fresh, phase: WaveQrPhase.paid, payment: state.payment);
+      _clearNotice(fresh.id);
       _notifyPaid(fresh.id);
       return;
     }
