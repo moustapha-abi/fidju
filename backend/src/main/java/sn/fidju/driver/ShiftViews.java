@@ -27,7 +27,8 @@ final class ShiftViews {
      * service ouvert ({@link ShiftCurrentRides}), {@code null} sinon. {@code waveQrPaymentEnabled} (ADR 0089, contrat
      * 3.26.0) : rendu par {@code openShift} et {@code getCurrentShift} seulement ({@link #withWaveQrPaymentEnabled}) ;
      * {@code null}, donc absent de la réponse, partout ailleurs ({@code closeShift}, {@code getShiftSummary}, {@code
-     * listShifts}).
+     * listShifts}). {@code closedByRole} (contrat 3.27.0) : rôle de l'auteur de la fermeture, {@code null} pour un
+     * service ouvert ; rendu par toutes les lectures du service, sans l'identité du gestionnaire.
      */
     record Shift(
             UUID id,
@@ -41,9 +42,13 @@ final class ShiftViews {
             UUID plannedShiftId,
             boolean offSchedule,
             UUID currentRideId,
+            ShiftClosedBy closedByRole,
             @JsonInclude(JsonInclude.Include.NON_NULL) Boolean waveQrPaymentEnabled) {
 
-        /** Service sans le champ du réglage (absent de la réponse). */
+        /**
+         * Service sans le rôle de l'auteur de la fermeture ni le champ du réglage (ce dernier absent de la réponse) :
+         * forme des tests sans base.
+         */
         Shift(
                 UUID id,
                 UUID driverId,
@@ -57,7 +62,7 @@ final class ShiftViews {
                 boolean offSchedule,
                 UUID currentRideId) {
             this(id, driverId, vehicle, status, startedAt, endedAt, startOdometerKm, endOdometerKm, plannedShiftId,
-                    offSchedule, currentRideId, null);
+                    offSchedule, currentRideId, null, null);
         }
 
         static Shift of(ShiftEntity shift, VehicleSummary vehicle, UUID currentRideId) {
@@ -73,6 +78,7 @@ final class ShiftViews {
                     null,
                     false,
                     currentRideId,
+                    shift.closedBy(),
                     null);
         }
 
@@ -90,6 +96,7 @@ final class ShiftViews {
                     plannedShiftId,
                     offSchedule,
                     currentRideId,
+                    closedByRole,
                     enabled);
         }
     }

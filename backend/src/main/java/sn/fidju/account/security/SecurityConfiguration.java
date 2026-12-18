@@ -149,6 +149,8 @@ import sn.fidju.fleet.TabletDirectory;
  *       de la même façon ; {@code FLEET_MANAGER} ou {@code ADMIN} seulement sous
  *       {@code /api/v1/cash-handovers/*}{@code /cash-payments}, {@code FLEET_MANAGER} seul sous
  *       {@code /api/v1/cash-handovers/*}{@code /validate} ;
+ *   <li>{@code /api/v1/shifts/{shiftId}/close} ({@code closeShiftByManager}, tag {@code driver}, ADR 0021) : en plus,
+ *       quelle que soit la méthode, le rôle {@code FLEET_MANAGER} seul, vérifié par le filtre de la même façon ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>{@code GET /ws} : public, poignée de main du point de connexion STOMP, jamais authentifiée (un en-tête
  *       {@code Authorization} y est ignoré) ; le jeton est vérifié à la trame {@code CONNECT} par
@@ -470,6 +472,13 @@ class SecurityConfiguration {
     };
 
     /**
+     * Fermeture d'un service par le gestionnaire ({@code closeShiftByManager}, ADR 0021, contrat 3.27.0) :
+     * {@code x-roles: [FLEET_MANAGER]}, {@code ADMIN} non admis. Les autres routes sous {@code /api/v1/shifts/{shiftId}}
+     * ({@code getShiftSummary}) gardent leurs rôles.
+     */
+    static final String[] SHIFT_CLOSE_PATHS = {"/api/v1/shifts/*/close", "/api/v1/shifts/*/close/**"};
+
+    /**
      * Remises de caisse (tag {@code driver}, L1-DRV-02) : {@code listCashHandovers}, {@code getCashHandover},
      * {@code listCashHandoverPayments} et {@code validateCashHandover}, seules routes sous ce chemin.
      */
@@ -654,6 +663,10 @@ class SecurityConfiguration {
                         // ensuite chaque route. Validation (validateCashHandover, x-roles [FLEET_MANAGER]) : DRIVER et
                         // ADMIN aussi refusés au filtre, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
                         .requestMatchers(CASH_HANDOVER_VALIDATE_PATHS).hasRole(Role.FLEET_MANAGER.name())
+                        // Fermeture d'un service oublié (closeShiftByManager, x-roles [FLEET_MANAGER]) : tout autre rôle,
+                        // ADMIN et TABLET compris, refusé au filtre, avant toute lecture de l'en-tête Idempotency-Key ou
+                        // du corps et quelle que soit la méthode (même principe que C57).
+                        .requestMatchers(SHIFT_CLOSE_PATHS).hasRole(Role.FLEET_MANAGER.name())
                         .requestMatchers(CASH_HANDOVER_PAYMENTS_PATHS).hasAnyRole(CASH_HANDOVER_PAYMENTS_ROLES)
                         .requestMatchers(CASH_HANDOVER_PATHS).hasAnyRole(CASH_HANDOVER_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)

@@ -946,7 +946,7 @@ class DispatchOfferApiIntegrationTests {
 
     private void closeShift(UUID shift) {
         jdbc.update(
-                "UPDATE fidju.shifts SET status = 'CLOSED', ended_at = now(), end_odometer_km = start_odometer_km"
+                "UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = now(), end_odometer_km = start_odometer_km"
                         + " WHERE id = ?",
                 shift);
     }

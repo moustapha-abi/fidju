@@ -221,8 +221,8 @@ class RideListApiIntegrationTests {
         UUID earlierShift = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km, ended_at,"
-                        + " end_odometer_km) VALUES (?, ?, ?, 'CLOSED', '2026-10-29T06:00:00Z', 1000,"
-                        + " '2026-10-29T18:00:00Z', 1010)",
+                        + " end_odometer_km, closed_by_role) VALUES (?, ?, ?, 'CLOSED', '2026-10-29T06:00:00Z', 1000,"
+                        + " '2026-10-29T18:00:00Z', 1010, 'DRIVER')",
                 earlierShift,
                 driverA,
                 V2);

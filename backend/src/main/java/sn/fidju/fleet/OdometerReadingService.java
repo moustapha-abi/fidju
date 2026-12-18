@@ -241,6 +241,38 @@ public class OdometerReadingService {
             long odometerKm,
             UUID driverId,
             Instant recordedAt) {
+        return recordShiftReading(
+                vehicleId, shiftId, kind, odometerKm, new FleetActor.Author(driverId, FleetActor.DRIVER), recordedAt);
+    }
+
+    /**
+     * Enregistre le relevé de fin ({@code SHIFT_END}) d'un service fermé par le gestionnaire de flotte
+     * ({@code closeShiftByManager}, ADR 0021) : même relevé que celui de la fermeture par le chauffeur, auteur le
+     * gestionnaire ({@code recordedBy}, rôle {@code FLEET_MANAGER}). Mêmes conditions que
+     * {@link #recordShiftReading(UUID, UUID, OdometerReadingSource, long, UUID, Instant)}.
+     *
+     * @param managerId gestionnaire, {@code sub} du jeton
+     * @param recordedAt heure de réception de la fermeture par le serveur
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public OdometerReading recordShiftEndByManager(
+            UUID vehicleId, UUID shiftId, long odometerKm, UUID managerId, Instant recordedAt) {
+        return recordShiftReading(
+                vehicleId,
+                shiftId,
+                OdometerReadingSource.SHIFT_END,
+                odometerKm,
+                new FleetActor.Author(managerId, FleetActor.FLEET_MANAGER),
+                recordedAt);
+    }
+
+    private OdometerReading recordShiftReading(
+            UUID vehicleId,
+            UUID shiftId,
+            OdometerReadingSource kind,
+            long odometerKm,
+            FleetActor.Author author,
+            Instant recordedAt) {
         VehicleEntity vehicle = vehicles.findByIdForUpdate(vehicleId)
                 .orElseThrow(() -> new IllegalStateException("Véhicule du service inconnu."));
         OdometerReadingEntity reading = ledger.append(vehicle, OdometerReadingEntity.shift(
@@ -249,7 +281,7 @@ public class OdometerReadingService {
                 shiftId,
                 kind,
                 odometerKm,
-                new FleetActor.Author(driverId, FleetActor.DRIVER),
+                author,
                 recordedAt.truncatedTo(ChronoUnit.MILLIS),
                 now()));
         return reading.toView();
