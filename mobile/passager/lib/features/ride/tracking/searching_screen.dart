@@ -196,7 +196,7 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
                                 ride: ride,
                                 text: text,
                                 onBackHome: backHome,
-                                position: _leftForeground ? null : tracking.position,
+                                position: tracking.position,
                                 positionLive: tracking.positionLive,
                                 positionHidden: _leftForeground,
                                 positionUnavailable: tracking.positionUnavailable,
@@ -533,7 +533,9 @@ class _Following extends StatelessWidget {
   final DriverPosition? position;
   final bool positionLive;
 
-  /// Vrai quand l'app a quitté le premier plan : ni carte, ni position, ni ligne d'attente.
+  /// Vrai quand l'app a quitté le premier plan : ni carte, ni position, ni heure, ni durée ne
+  /// sont dessinées, mais leur place est gardée (un cadre vide), pour que « Alerte » et les
+  /// autres boutons ne bougent pas.
   final bool positionHidden;
 
   /// Vrai quand la position n'est plus demandée (refus consécutifs du direct).
@@ -543,8 +545,22 @@ class _Following extends StatelessWidget {
   /// avec la position reçue en direct (jamais une durée inventée, jamais « 0 min », jamais un
   /// temps resté d'avant une coupure du direct) ; sinon « Votre chauffeur arrive ».
   String _acceptedTitle(AppLocalizations l10n) {
-    final int? minutes = positionLive ? etaMinutes(position?.pickupEtaSeconds) : null;
+    final int? minutes = positionLive && !positionHidden
+        ? etaMinutes(position?.pickupEtaSeconds)
+        : null;
     return minutes == null ? l10n.trackingAcceptedTitle : l10n.trackingAcceptedEtaTitle(minutes);
+  }
+
+  /// Hauteur de [value] écrit avec [style] sur [width] dp, à la taille de texte du téléphone.
+  double _textHeight(BuildContext context, String value, TextStyle style, double width) {
+    final TextPainter painter = TextPainter(
+      text: TextSpan(text: value, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width);
+    final double height = painter.height;
+    painter.dispose();
+    return height;
   }
 
   @override
@@ -561,6 +577,13 @@ class _Following extends StatelessWidget {
       ),
       _ => (_acceptedTitle(l10n), Icons.schedule_outlined, 0),
     };
+    // Titre qu'aurait le bandeau avec la durée : sa hauteur seulement est gardée, jamais son texte.
+    final int? hiddenMinutes = positionHidden && ride.stage == TrackingStage.accepted && positionLive
+        ? etaMinutes(position?.pickupEtaSeconds)
+        : null;
+    final String? reservedTitle = hiddenMinutes == null
+        ? null
+        : l10n.trackingAcceptedEtaTitle(hiddenMinutes);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -581,9 +604,23 @@ class _Following extends StatelessWidget {
                   ExcludeSemantics(child: Icon(icon, color: FidjuColors.yellow, size: 28)),
                   const SizedBox(width: FidjuSpacing.md),
                   Expanded(
-                    child: Text(
-                      title,
-                      style: text.titleLarge!.copyWith(color: FidjuColors.white),
+                    child: LayoutBuilder(
+                      builder: (BuildContext context, BoxConstraints constraints) {
+                        final TextStyle style = text.titleLarge!.copyWith(color: FidjuColors.white);
+                        return ConstrainedBox(
+                          // Position masquée : le bandeau garde la hauteur qu'avait le titre
+                          // avec la durée, qui n'est pas écrite.
+                          constraints: BoxConstraints(
+                            minHeight: reservedTitle == null
+                                ? 0
+                                : _textHeight(context, reservedTitle, style, constraints.maxWidth),
+                          ),
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(title, style: style),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -593,9 +630,12 @@ class _Following extends StatelessWidget {
         ),
         const SizedBox(height: FidjuSpacing.lg),
         if (position != null) ...<Widget>[
-          TrackingMapCard(ride: ride, position: position!, live: positionLive),
+          if (positionHidden)
+            TrackingMapPlaceholder(position: position!, live: positionLive)
+          else
+            TrackingMapCard(ride: ride, position: position!, live: positionLive),
           const SizedBox(height: FidjuSpacing.lg),
-        ] else if (!positionHidden) ...<Widget>[
+        ] else ...<Widget>[
           _PositionWaiting(text: text, unavailable: positionUnavailable),
           const SizedBox(height: FidjuSpacing.lg),
         ],

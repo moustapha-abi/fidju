@@ -240,10 +240,7 @@ class _TrackingMapCardState extends ConsumerState<TrackingMapCard> {
     final TrackingMapBuilder buildMap = ref.watch(trackingMapBuilderProvider);
     final bool toDestination = ride.stage == TrackingStage.inProgress;
     final GeoPoint? target = ride.mapTargetPoint;
-    final String? time = position.recordedAtLabel;
-    final String freshness = live
-        ? (time != null ? l10n.trackingPositionAt(time) : l10n.trackingPositionLive)
-        : (time != null ? l10n.trackingPositionOldAt(time) : l10n.trackingPositionOld);
+    final String freshness = trackingFreshnessText(l10n, position, live);
     final String? place = ride.mapTargetName;
     final String semantics = <String>[
       l10n.trackingMapSemantics,
@@ -337,6 +334,60 @@ class _TrackingMapCardState extends ConsumerState<TrackingMapCard> {
         if (!overlaid) ...<Widget>[
           const SizedBox(height: FidjuSpacing.sm),
           _PositionLine(text: freshness, live: live, overlaid: false),
+        ],
+      ],
+    );
+  }
+}
+
+/// Texte de la ligne de position : l'heure de la mesure, en direct ou comme position ancienne.
+String trackingFreshnessText(AppLocalizations l10n, DriverPosition position, bool live) {
+  final String? time = position.recordedAtLabel;
+  return live
+      ? (time != null ? l10n.trackingPositionAt(time) : l10n.trackingPositionLive)
+      : (time != null ? l10n.trackingPositionOldAt(time) : l10n.trackingPositionOld);
+}
+
+/// Cadre vide qui tient la place de [TrackingMapCard] quand l'app a quitté le premier plan
+/// (`inactive`) : même hauteur, y compris la ligne de position quand elle est sous la carte,
+/// pour que les boutons de l'écran ne bougent pas. Il ne montre ni carte, ni position, ni
+/// heure, ni durée : [position] ne sert qu'à mesurer la hauteur de la ligne.
+class TrackingMapPlaceholder extends StatelessWidget {
+  /// Crée le cadre.
+  const TrackingMapPlaceholder({super.key, required this.position, required this.live});
+
+  /// Position gardée en mémoire : seule la longueur de son texte est mesurée.
+  final DriverPosition position;
+
+  /// Vrai quand la position venait du direct ouvert.
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    return Column(
+      key: const ValueKey<String>('tracking-map-placeholder'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        SizedBox(height: trackingMapHeightFor(scaler)),
+        if (!trackingLineOverlaid(scaler)) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.sm),
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final AppLocalizations l10n = AppLocalizations.of(context);
+              final TextPainter painter = TextPainter(
+                text: TextSpan(
+                  text: trackingFreshnessText(l10n, position, live),
+                  style: FidjuTypography.of(context).bodyMedium,
+                ),
+                textDirection: Directionality.of(context),
+                textScaler: scaler,
+              )..layout(maxWidth: math.max(0, constraints.maxWidth - 20 - FidjuSpacing.sm));
+              final double height = math.max(20.0, painter.height);
+              painter.dispose();
+              return SizedBox(height: height);
+            },
+          ),
         ],
       ],
     );

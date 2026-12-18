@@ -248,6 +248,7 @@ void main() {
       expect(find.byKey(const ValueKey<String>('tracking-map-double')), findsNothing);
       expect(find.byKey(_line), findsNothing);
       expect(find.byKey(const ValueKey<String>('tracking-position-waiting')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('tracking-map-placeholder')), findsOneWidget);
       expect(find.text(fr.trackingPositionAt('10:41')), findsNothing);
       expect(minutesTexts(), findsNothing);
       expect(bannerTitle(fr.trackingAcceptedTitle), findsOneWidget);
@@ -263,5 +264,49 @@ void main() {
       expect(bannerTitle(fr.trackingAcceptedEtaTitle(3)), findsOneWidget);
       await unmount(tester);
     });
+
+    for (final double scale in <double>[1, 2]) {
+      testWidgets('les boutons ne bougent pas en resumed, inactive, resumed (texte à ${(scale * 100).round()} %)', (
+        WidgetTester tester,
+      ) async {
+        // Durée servie : le titre du bandeau est sur deux lignes à 100 %.
+        final Rig rig = await pumpPosition(tester, textScale: scale);
+        rig.$3.serverConnected();
+        await pumpFrames(tester);
+        rig.$3.serverPosition(messageId: 'p-1', pickupEtaSeconds: 125);
+        await pumpFrames(tester);
+        expect(bannerTitle(fr.trackingAcceptedEtaTitle(3)), findsOneWidget);
+
+        Map<String, Rect> rects() => <String, Rect>{
+          'alerte': tester.getRect(find.byKey(_alert)),
+          'annuler': tester.getRect(find.byKey(_cancel)),
+          'bandeau': tester.getRect(find.byKey(trackingTitleKey)),
+          'étapes': tester.getRect(find.byKey(const ValueKey<String>('tracking-steps'))),
+        };
+        void expectSame(Map<String, Rect> expected, Map<String, Rect> actual, String when) {
+          for (final String name in expected.keys) {
+            final Rect a = expected[name]!;
+            final Rect b = actual[name]!;
+            expect(b.left, closeTo(a.left, 0.5), reason: '$name $when');
+            expect(b.top, closeTo(a.top, 0.5), reason: '$name $when : $a puis $b');
+            expect(b.width, closeTo(a.width, 0.5), reason: '$name $when');
+            expect(b.height, closeTo(a.height, 0.5), reason: '$name $when : $a puis $b');
+          }
+        }
+
+        final Map<String, Rect> before = rects();
+        await sendLifecycle(tester, AppLifecycleState.inactive);
+        expect(find.byKey(_card), findsNothing);
+        expect(find.byKey(const ValueKey<String>('tracking-map-placeholder')), findsOneWidget);
+        expect(minutesTexts(), findsNothing);
+        expect(find.text(fr.trackingPositionAt('10:41')), findsNothing);
+        expectSame(before, rects(), 'en inactive');
+
+        await sendLifecycle(tester, AppLifecycleState.resumed);
+        expect(find.byKey(_card), findsOneWidget);
+        expectSame(before, rects(), 'au retour en resumed');
+        await unmount(tester);
+      });
+    }
   });
 }
