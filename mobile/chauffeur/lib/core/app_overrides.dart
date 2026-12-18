@@ -7,8 +7,12 @@ import '../data/local/local_databases.dart';
 import '../features/auth/auth_providers.dart';
 import '../features/auth/driver_auth_config.dart';
 import '../features/auth/tablet_token_client.dart';
+import '../features/hailed/hailed_gateway.dart' show hailedLocationReaderProvider;
 import '../features/offer/offer_controller.dart' show offerSessionEpochProvider;
 import '../features/offer/offer_live.dart';
+import '../features/tracking/driver_position_config.dart';
+import '../features/tracking/tracking_providers.dart'
+    show trackingConfigRefreshIntervalProvider, trackingLocationReaderProvider;
 import 'api_providers.dart';
 import 'outbox_config.dart';
 import 'secure_store.dart';
@@ -23,9 +27,15 @@ import 'secure_store.dart';
 ///
 /// File locale : [databases] (bases chiffrées déjà ouvertes, voir `LocalDatabaseGate`)
 /// fournit la base des actions et celle des positions ; la file lit les réglages de
-/// [chauffeurOutboxConfig] et le compte courant de la session du socle. Le suivi des
-/// positions n'est PAS branché (`trackingConfigRefreshIntervalProvider` reste absent) :
-/// aucune position n'est mesurée ni envoyée (ADR 0087, C34).
+/// [chauffeurOutboxConfig] et le compte courant de la session du socle.
+///
+/// Positions du chauffeur : [positionConfig] (réglage de compilation, `DriverPositionConfig`).
+/// Éteint (défaut) : le suivi reste à l'arrêt (`trackingConfigRefreshIntervalProvider` absent)
+/// et la course hélée n'a pas de lecteur (`hailedLocationReaderProvider` absent) : aucune
+/// position ni autorisation demandée, mesurée, gardée ni envoyée (ADR 0087, C34). Allumé : les
+/// deux fournisseurs sont donnés, et la course hélée lit la position par le même lecteur
+/// que le suivi (`trackingLocationReaderProvider`). Même alors, rien n'est mesuré sans service
+/// ouvert (ADR 0065) ni sans cadences du cœur.
 ///
 /// [keycloakHttpClient] : transport des appels à Keycloak (doublure en test ;
 /// celui du système par défaut).
@@ -37,6 +47,7 @@ List<Override> chauffeurAppOverrides({
   required DriverAuthConfig authConfig,
   required ApiConfig apiConfig,
   required LocalDatabases databases,
+  DriverPositionConfig positionConfig = DriverPositionConfig.off,
   http.Client? keycloakHttpClient,
   List<Override> extraOverrides = const <Override>[],
 }) => <Override>[
@@ -75,5 +86,19 @@ List<Override> chauffeurAppOverrides({
         final SessionController session = ref.read(sessionControllerProvider.notifier);
         return () => session.sessionEpoch;
       }),
+      ...positionOverrides(positionConfig),
       ...extraOverrides,
     ];
+
+/// Fournisseurs des positions du chauffeur : aucun quand elles sont éteintes (le suivi reste
+/// à l'arrêt et la course hélée sans lecteur, comportement de `main` avant ce réglage), les
+/// deux quand elles sont allumées.
+List<Override> positionOverrides(DriverPositionConfig config) {
+  final Duration? refreshInterval = config.configRefreshInterval;
+  if (refreshInterval == null) return const <Override>[];
+  return <Override>[
+    trackingConfigRefreshIntervalProvider.overrideWithValue(refreshInterval),
+    // Même lecteur que le suivi : un seul objet, remplaçable en test à un seul endroit.
+    hailedLocationReaderProvider.overrideWith((Ref ref) => ref.watch(trackingLocationReaderProvider)),
+  ];
+}

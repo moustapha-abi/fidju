@@ -17,12 +17,18 @@ import '../service/shift_models.dart';
 import 'geolocator_location_reader.dart';
 import 'position_store.dart';
 import 'position_tracker.dart';
+import 'shared_access_location_reader.dart';
 import 'tracking_gateway.dart';
 import 'tracking_models.dart';
 
-/// Lecteur de position du suivi. Remplaçable en test.
+/// Lecteur de position du téléphone. Remplaçable en test.
+///
+/// Un seul pour toute l'app : le suivi et, quand les positions sont allumées, la course
+/// hélée (`hailedLocationReaderProvider`, branché dans `chauffeurAppOverrides`) le lisent.
+/// Les demandes d'autorisation simultanées n'en font qu'une ([SharedAccessLocationReader]).
+/// Tant que les positions sont éteintes (`DriverPositionConfig`), personne ne le lit.
 final Provider<LocationReader> trackingLocationReaderProvider = Provider<LocationReader>(
-  (Ref ref) => const GeolocatorLocationReader(),
+  (Ref ref) => SharedAccessLocationReader(const GeolocatorLocationReader()),
 );
 
 /// Horloge du suivi (heure de la mesure), remplaçable en test.
@@ -31,7 +37,8 @@ final Provider<DateTime Function()> trackingClockProvider = Provider<DateTime Fu
 );
 
 /// Intervalle entre deux relectures de la configuration d'envoi. Paramètre fourni par
-/// l'app (aucune valeur n'est fixée au contrat ni dans ce code) : tant qu'il manque,
+/// l'app quand les positions sont allumées (`DriverPositionConfig`, réglage de compilation ;
+/// aucune valeur n'est fixée au contrat ni dans ce code) : tant qu'il manque,
 /// le suivi reste à l'arrêt.
 final Provider<Duration> trackingConfigRefreshIntervalProvider = Provider<Duration>(
   (Ref ref) => throw UnimplementedError('trackingConfigRefreshIntervalProvider doit être fourni par l\'app'),
@@ -147,9 +154,8 @@ PositionProblem? positionProblemOf(TrackingStatus status) => switch (status) {
   TrackingStatus.tabletRevoked => null,
 };
 
-/// Le suivi s'il est fourni par l'app, `null` sinon (l'app ne fournit pas encore ses paramètres,
-/// ADR 0087, C34) : la lecture est
-/// synchrone et ne lève jamais.
+/// Le suivi s'il est fourni par l'app, `null` sinon (positions éteintes à la compilation,
+/// ADR 0087, C34) : la lecture est synchrone et ne lève jamais.
 final Provider<PositionTracker?> optionalPositionTrackerProvider = Provider<PositionTracker?>((Ref ref) {
   try {
     return ref.watch(positionTrackerProvider);
