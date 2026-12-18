@@ -15,9 +15,11 @@ import '../../rating/rate_view.dart';
 import '../order/order_controller.dart';
 import '../price/price_providers.dart';
 import '../price/xof_format.dart';
+import 'driver_position.dart';
 import 'ride_summary.dart';
 import 'ride_tracking.dart';
 import 'tracked_ride.dart';
+import 'tracking_map.dart';
 import 'tracking_route.dart';
 
 /// Suivi de la course, troisième écran du parcours (destination, prix et
@@ -39,11 +41,11 @@ import 'tracking_route.dart';
 /// « Annuler la demande » en recherche et en attente de l'opérateur, lien « Annuler » en
 /// `ACCEPTEE` et `SUR_PLACE`, rien en `EN_COURSE` et après.
 ///
-/// Page pleine, sans carte : la position du chauffeur, le temps d'arrivée
-/// estimé, le partage et le paiement Wave
-/// sont d'autres parties de L1-RID-04 et des stories de paiement : aucun bouton
-/// ne les promet d'ici là. Sans réseau, l'écran garde le dernier état connu et
-/// le dit par un bandeau.
+/// De `ACCEPTEE` à `EN_COURSE`, la carte montre le tricycle et son repère dès qu'une position
+/// arrive, et le bandeau de `ACCEPTEE` dit le temps d'arrivée en minutes quand le cœur le sert
+/// (L1-RID-04, `docs/api/websocket.md`, section 3.5). Le partage, l'appel et le paiement Wave
+/// sont d'autres stories : aucun bouton ne les promet d'ici là. Sans réseau, l'écran garde le
+/// dernier état connu et le dit par un bandeau.
 class SearchingScreen extends ConsumerStatefulWidget {
   /// Crée l'écran.
   const SearchingScreen({super.key});
@@ -165,7 +167,13 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
                                 text: text,
                                 onBackHome: backHome,
                               )
-                            : _Body(ride: ride, text: text, onBackHome: backHome)),
+                            : _Body(
+                                ride: ride,
+                                text: text,
+                                onBackHome: backHome,
+                                position: tracking.position,
+                                positionLive: tracking.positionLive,
+                              )),
                 ),
               ),
             ),
@@ -241,11 +249,19 @@ class _IssueBanner extends StatelessWidget {
 }
 
 class _Body extends StatelessWidget {
-  const _Body({required this.ride, required this.text, required this.onBackHome});
+  const _Body({
+    required this.ride,
+    required this.text,
+    required this.onBackHome,
+    required this.position,
+    required this.positionLive,
+  });
 
   final TrackedRide ride;
   final TextTheme text;
   final VoidCallback onBackHome;
+  final DriverPosition? position;
+  final bool positionLive;
 
   @override
   Widget build(BuildContext context) {
@@ -255,7 +271,12 @@ class _Body extends StatelessWidget {
       TrackingStage.operatorDispatch => _OperatorDispatch(ride: ride, text: text),
       TrackingStage.accepted ||
       TrackingStage.arrived ||
-      TrackingStage.inProgress => _Following(ride: ride, text: text),
+      TrackingStage.inProgress => _Following(
+        ride: ride,
+        text: text,
+        position: position,
+        positionLive: positionLive,
+      ),
       TrackingStage.completed => _Completed(ride: ride, text: text, onBackHome: onBackHome),
       TrackingStage.paid => _Closed(
         key: const ValueKey<String>('tracking-paid'),
@@ -465,10 +486,25 @@ const double _linkBesideSummaryMaxScale = 1.3;
 /// chauffeur, rappel du montant et bouton Alerte (maquette `p_suivi`, sans carte ni boutons des
 /// parties suivantes).
 class _Following extends StatelessWidget {
-  const _Following({required this.ride, required this.text});
+  const _Following({
+    required this.ride,
+    required this.text,
+    required this.position,
+    required this.positionLive,
+  });
 
   final TrackedRide ride;
   final TextTheme text;
+  final DriverPosition? position;
+  final bool positionLive;
+
+  /// Bandeau de `ACCEPTEE` : le temps d'arrivée en minutes seulement quand le cœur l'a servi
+  /// avec la position reçue en direct (jamais une durée inventée, jamais « 0 min », jamais un
+  /// temps resté d'avant une coupure du direct) ; sinon « Votre chauffeur arrive ».
+  String _acceptedTitle(AppLocalizations l10n) {
+    final int? minutes = positionLive ? etaMinutes(position?.pickupEtaSeconds) : null;
+    return minutes == null ? l10n.trackingAcceptedTitle : l10n.trackingAcceptedEtaTitle(minutes);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -482,7 +518,7 @@ class _Following extends StatelessWidget {
         Icons.navigation_outlined,
         2,
       ),
-      _ => (l10n.trackingAcceptedTitle, Icons.schedule_outlined, 0),
+      _ => (_acceptedTitle(l10n), Icons.schedule_outlined, 0),
     };
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -515,6 +551,13 @@ class _Following extends StatelessWidget {
           ),
         ),
         const SizedBox(height: FidjuSpacing.lg),
+        if (position != null) ...<Widget>[
+          TrackingMapCard(ride: ride, position: position!, live: positionLive),
+          const SizedBox(height: FidjuSpacing.lg),
+        ] else ...<Widget>[
+          _PositionWaiting(text: text),
+          const SizedBox(height: FidjuSpacing.lg),
+        ],
         _Steps(current: current, text: text),
         const SizedBox(height: FidjuSpacing.lg),
         if (ride.driver != null || ride.vehicle != null) ...<Widget>[
@@ -554,6 +597,35 @@ class _Following extends StatelessWidget {
           icon: Icons.warning_amber_rounded,
           variant: FidjuButtonVariant.danger,
           onPressed: () => unawaited(openPassengerAlert(context, ride.id)),
+        ),
+      ],
+    );
+  }
+}
+
+/// Ligne qui dit que la position du tricycle n'est pas encore arrivée : la carte n'apparaît
+/// qu'avec la première position, et l'écran reste complet sans elle.
+class _PositionWaiting extends StatelessWidget {
+  const _PositionWaiting({required this.text});
+
+  final TextTheme text;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return Row(
+      key: const ValueKey<String>('tracking-position-waiting'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const ExcludeSemantics(
+          child: Icon(Icons.location_searching, size: 20, color: FidjuColors.gray600),
+        ),
+        const SizedBox(width: FidjuSpacing.sm),
+        Expanded(
+          child: Text(
+            l10n.trackingPositionWaiting,
+            style: text.bodyMedium!.copyWith(color: FidjuColors.gray600),
+          ),
         ),
       ],
     );

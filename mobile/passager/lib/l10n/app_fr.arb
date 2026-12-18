@@ -598,7 +598,16 @@
   },
   "trackingAcceptedTitle": "Votre chauffeur arrive",
   "@trackingAcceptedTitle": {
-    "description": "Bandeau noir du suivi, statut ACCEPTEE. Le temps d'arrivée estimé viendra avec les positions du chauffeur."
+    "description": "Bandeau noir du suivi, statut ACCEPTEE, quand le cœur ne sert pas de temps d'arrivée (ou que le direct est coupé) : jamais de durée inventée."
+  },
+  "trackingAcceptedEtaTitle": "Votre chauffeur arrive dans {minutes} min",
+  "@trackingAcceptedEtaTitle": {
+    "description": "Bandeau noir du suivi, statut ACCEPTEE, avec le temps d'arrivée servi par le cœur, en minutes entières (arrondi à la minute supérieure, jamais 0).",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
   },
   "trackingArrivedTitle": "Votre chauffeur est arrivé",
   "@trackingArrivedTitle": {
@@ -616,6 +625,62 @@
         "type": "String"
       }
     }
+  },
+  "trackingMapSemantics": "Carte du suivi : position du tricycle.",
+  "@trackingMapSemantics": {
+    "description": "Début du texte lu par le lecteur d'écran pour la carte du suivi (équivalent texte de la carte)."
+  },
+  "trackingMapSemanticsPickup": "Point de départ : {place}.",
+  "@trackingMapSemanticsPickup": {
+    "description": "Suite du texte de la carte du suivi, avant la prise en charge, avec le nom du point de départ.",
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingMapSemanticsDropoff": "Destination : {place}.",
+  "@trackingMapSemanticsDropoff": {
+    "description": "Suite du texte de la carte du suivi, en course, avec le nom de la destination.",
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingPositionAt": "Position du tricycle à {time}.",
+  "@trackingPositionAt": {
+    "description": "Ligne sous la carte du suivi quand la position vient du direct ; l'heure est celle de la mesure, en heure de Dakar.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingPositionLive": "Position du tricycle reçue en direct.",
+  "@trackingPositionLive": {
+    "description": "Même ligne quand l'heure de la mesure ne peut pas être écrite."
+  },
+  "trackingPositionOldAt": "Direct coupé. Dernière position connue à {time}.",
+  "@trackingPositionOldAt": {
+    "description": "Ligne sous la carte du suivi quand le direct est coupé : la position est ancienne, pas actuelle ; l'heure est celle de la mesure, en heure de Dakar.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingPositionOld": "Direct coupé. Dernière position connue.",
+  "@trackingPositionOld": {
+    "description": "Même ligne quand l'heure de la mesure ne peut pas être écrite."
+  },
+  "trackingPositionWaiting": "La position du tricycle n'est pas encore arrivée.",
+  "@trackingPositionWaiting": {
+    "description": "Ligne du suivi (de ACCEPTEE à EN_COURSE) tant qu'aucune position du chauffeur n'a été reçue, ou quand le direct de la position est refusé ou en panne."
+  },
+  "trackingMapUnavailable": "La carte ne s'affiche pas pour le moment. Le suivi de votre course continue.",
+  "@trackingMapUnavailable": {
+    "description": "Message sur la carte du suivi quand elle ne peut pas démarrer (configuration ou style) ; les étapes et les boutons restent utilisables."
   },
   "trackingStepAccepted": "Acceptée",
   "@trackingStepAccepted": {
