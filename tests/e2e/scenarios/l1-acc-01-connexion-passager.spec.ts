@@ -16,7 +16,7 @@ import {
 } from '../outils/connexion-passager';
 import { lireConfig } from '../outils/config';
 import { FauxLAfricaMobile } from '../outils/faux-sms';
-import { AdminKeycloak, attributsObligatoires, profilDeLaRecette } from '../outils/keycloak-admin';
+import { AdminKeycloak, attributsObligatoires, exigerPileDeDeveloppement, profilDeLaRecette } from '../outils/keycloak-admin';
 import { revendicationsDuJeton } from '../outils/chauffeur';
 import { masquerNumero, numerosDeConnexion } from '../donnees/numeros-fictifs';
 
@@ -86,6 +86,11 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
   let comptesAvant = 0;
 
   test.beforeAll(async () => {
+    // Garde-fou AVANT tout le reste (bouchon SMS, connexion administrateur, écriture du profil Keycloak) : ce scénario
+    // écrit dans Keycloak et crée des comptes ; il ne se joue que sur la pile de développement locale (cœur sur un hôte
+    // de développement, Keycloak sans chemin, royaume `fidju`, émetteur OIDC attendu). Un `FIDJU_E2E_API_URL` ou
+    // `FIDJU_E2E_KEYCLOAK_URL` qui vise la recette est refusé ici, sans aucune requête d'écriture.
+    await exigerPileDeDeveloppement(config);
     const tires = numerosDeConnexion(4);
     numeroA = tires[0] as string;
     numeroB = tires[1] as string;
