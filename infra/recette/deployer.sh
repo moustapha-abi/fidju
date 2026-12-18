@@ -22,8 +22,9 @@
 #      (keycloak/demarrer.sh), annonce de l'état de la clé du ticket passager (absente : avertissement,
 #      jamais un échec), état du client `fidju-backend` du cœur (secret absent : avertissement, le cœur garde
 #      le faux annuaire des comptes, jamais un échec ; secret posé : un vrai jeton de service est demandé à
-#      Keycloak, et un refus fait échouer le déploiement avec sa cause), contrôle local de la console Keycloak
-#      (tunnel) ;
+#      Keycloak, et un refus fait échouer le déploiement avec sa cause), fournisseur de SMS du cœur (identifiants
+#      LAfricaMobile absents : faux fournisseur, avertissement, jamais un échec ; aucun appel à LAfricaMobile),
+#      contrôle local de la console Keycloak (tunnel) ;
 #   5b. sauvegardes (ADR 0074) : si la phrase de chiffrement pgbackrest_cipher_pass est posée sur le
 #      serveur (geste humain), l'extension compose.sauvegarde.yaml est chargée (conservation de
 #      FIDJU_BACKUP_RETENTION_DAYS jours, archive_timeout de 5 minutes), la stanza pgBackRest est
@@ -114,6 +115,18 @@ if [ ! -e "$secrets_dir/fidju_backend_client_secret" ]; then
   install -m 0444 /dev/null "$secrets_dir/fidju_backend_client_secret"
   log "   secret fidju_backend_client_secret créé, vide (le cœur garde le faux annuaire des comptes tant qu'il est vide)"
 fi
+
+# SMS LAfricaMobile du cœur (#353, ADR 0062) : identifiants, liste fermée des numéros de test et plafond quotidien, lus
+# par le cœur (configtree). Créés VIDES s'ils manquent (un fichier absent ferait échouer le démarrage de la pile). Vides,
+# le cœur garde le faux fournisseur de SMS et le déploiement réussit ; le geste humain qui les remplit est
+# docs/backlog/actions/recette-sms-lafricamobile.md (infra/recette/coeur/saisir-sms.sh). Un fichier déjà rempli n'est
+# jamais touché, et ce script n'en lit aucun.
+for s in fidju_sms_account_id fidju_sms_password fidju_sms_allowed_numbers fidju_sms_daily_cap; do
+  if [ ! -e "$secrets_dir/$s" ]; then
+    install -m 0444 /dev/null "$secrets_dir/$s"
+    log "   secret $s créé, vide (le cœur garde le faux fournisseur de SMS tant que les identifiants ne sont pas posés)"
+  fi
+done
 
 # Fichiers compose : avec l'extension de sauvegarde si la phrase de chiffrement est posée (ADR 0074).
 # Les messages (état, avertissement) vont sur la sortie d'erreur, le choix sur la sortie standard.
@@ -290,6 +303,24 @@ case "$etat_coeur" in
   *)
     echo "::warning title=Cœur : état du client fidju-backend inconnu::Les lignes de keycloak/demarrer.sh n'indiquent pas l'état du client fidju-backend."
     ;;
+esac
+
+# Fournisseur de SMS du cœur (#353), lu dans le journal du cœur (ligne écrite par coeur/demarrer.sh, sans identifiant,
+# mot de passe ni numéro). Jamais bloquant : sans identifiants, le déploiement réussit avec le faux fournisseur (accord
+# écrit du titulaire du 19 novembre 2026), annoncé en annotation. Ce script n'appelle jamais LAfricaMobile.
+etat_sms="$(docker compose logs --no-color --since "$debut_demarrage" coeur 2>/dev/null |
+  sed -n 's/^.*\[fidju-coeur\] \(SMS : .*\)$/\1/p' | tail -n 1)" || etat_sms=""
+log "COEUR : ${etat_sms:-SMS : fournisseur du cœur inconnu}"
+case "$etat_sms" in
+  *"SMS : LAfricaMobile"*"AUCUN SMS RÉEL"*)
+    echo "::warning title=Cœur : SMS réels refusés, liste ou plafond absent ou mal formé::Le cœur est sur LAfricaMobile, mais la liste fermée ou le plafond quotidien est absent ou mal formé : il refuse tout envoi réel (refus par défaut, refus journalisés). Voir docs/backlog/actions/recette-sms-lafricamobile.md." ;;
+  *"SMS : LAfricaMobile"*) ;;
+  *"SMS : faux fournisseur"*)
+    echo "::warning title=Cœur : faux fournisseur de SMS::Les identifiants LAfricaMobile ne sont pas posés sur le serveur : aucun SMS ne part et personne ne peut se connecter par SMS. Voir docs/backlog/actions/recette-sms-lafricamobile.md." ;;
+  *"SMS : ATTENTION"*)
+    echo "::warning title=Cœur : identifiants SMS incomplets::L'identifiant ou le mot de passe LAfricaMobile manque ou est illisible : le cœur reste sur le faux fournisseur de SMS (saisie pas finie). La cause est dans la ligne COEUR du journal. Voir docs/backlog/actions/recette-sms-lafricamobile.md." ;;
+  *)
+    echo "::warning title=Cœur : fournisseur de SMS inconnu::Le journal du cœur n'indique pas le fournisseur de SMS retenu." ;;
 esac
 
 # Console d'administration Keycloak : servie sur 127.0.0.1:8180 (tunnel SSH), jamais publique.

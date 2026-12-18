@@ -20,6 +20,7 @@ La pile de recette et sa mise en ligne automatique sur https://recette.fidju.sn 
 | Mise en ligne : construction, publication sur GHCR, déploiement par SSH, contrôle | `.github/workflows/recette.yml`, `infra/recette/deployer.sh`, `infra/recette/verifier.sh` |
 | Compte `deploy`, dossier de la pile, secrets générés sur le serveur | `infra/scripts/preparer-deploiement.sh` |
 | Épinglage des images par empreinte | `infra/scripts/epingler-images.sh` |
+| SMS réels de la recette : identifiants LAfricaMobile, liste fermée et plafond saisis par le titulaire sur le serveur (faux fournisseur tant qu'ils manquent) | `infra/recette/coeur/saisir-sms.sh`, `infra/recette/coeur/demarrer.sh`, fiche `docs/backlog/actions/recette-sms-lafricamobile.md`, essais `infra/scripts/tester-coeur-sms-demarrer.sh` et `infra/scripts/tester-saisir-sms.sh` |
 
 Rien de la pile de développement ne s'y reprend tel quel : mode de production de Keycloak, variables obligatoires sans valeur par défaut, mots de passe en secrets Docker, images épinglées par empreinte, seuls les ports 80 et 443 ouverts. La CI (`.github/workflows/infra.yml`, job « Pile de recette ») construit les deux images et démarre la pile, sans OSRM, à chaque pull request qui touche `infra/`.
 
