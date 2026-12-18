@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -192,6 +193,26 @@ class ShiftManagerCloseApiIntegrationTests {
         assertThat((String) JsonPath.read(response.getContentAsString(), "$.code")).isEqualTo("FORBIDDEN");
         assertShiftUntouched(shift);
         assertThat(count("driver_idempotent_requests")).isZero();
+    }
+
+    /** {@code ADMIN} n'est pas admis, quelle que soit la méthode et le sous-chemin : refus au filtre. */
+    @Test
+    void anAdminIsRefusedOnEveryMethodAndSubPathOfTheCloseRoute() throws Exception {
+        String admin = bearerOf("ADMIN");
+        for (MockHttpServletRequestBuilder request : List.of(
+                put(closePath(shift)),
+                post(closePath(shift) + "/"),
+                post(closePath(shift) + "/x"))) {
+            var response = mvc.perform(request
+                            .header(HttpHeaders.AUTHORIZATION, admin)
+                            .header(KEY, UUID.randomUUID().toString())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body(1010)))
+                    .andReturn().getResponse();
+            assertThat(response.getStatus()).isEqualTo(403);
+            assertThat((String) JsonPath.read(response.getContentAsString(), "$.code")).isEqualTo("FORBIDDEN");
+        }
+        assertShiftUntouched(shift);
     }
 
     /** Le chauffeur du service, depuis la tablette de son véhicule, ne ferme pas son service par cette route. */
