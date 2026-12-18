@@ -322,7 +322,7 @@ jobs:
             tests/e2e/playwright-report tests/e2e/test-results "$JOURNAUX"
           code=$?
           if [ "$code" -ne 0 ]; then
-            echo "Un jeton, un ticket ou un numéro de la connexion du passager a été trouvé (ou le contrôle a échoué) : aucun artefact n'est déposé." >&2
+            echo "Un jeton, un ticket ou un numéro de la connexion du passager a été trouvé, ou un fichier n'a pas pu être contrôlé en entier (ou le contrôle a échoué) : aucun artefact n'est déposé." >&2
           else
             echo "Aucune forme de jeton ni numéro de la connexion du passager dans les rapports et les journaux (décodés : base64, zip, gzip)."
           fi
@@ -332,7 +332,7 @@ jobs:
       - name: Fin du journal du cœur et avertissements de Keycloak (masqués)
         if: ${{ failure() && steps.controle-fuites.outcome == 'success' }}
         run: |
-          masquer() { sed -E 's/eyJ[A-Za-z0-9_.-]+/[jeton masqué]/g; s/\+?22100000[0-9]{7}/[numéro masqué]/g'; }
+          masquer() { sed -E 's/eyJ[A-Za-z0-9_.-]+/[jeton masqué]/g; s/\+?22100000[0-9]{4}/[numéro masqué]/g'; }
           echo "Fin du journal du cœur :"
           tail -n 100 "$JOURNAUX/coeur.log" 2>/dev/null | masquer || true
           echo "Avertissements et erreurs de Keycloak :"

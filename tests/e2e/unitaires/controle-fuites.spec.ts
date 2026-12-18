@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { deflateRawSync, gzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
-import { controler } from '../outils/controle-fuites.cjs';
+import { NUMEROS_CHAUFFEURS_FICTIFS, NUMEROS_CONNEXION_FICTIFS, NUMEROS_FICTIFS } from '../donnees/numeros-fictifs';
+import { execFileSync } from 'node:child_process';
+import { controler, controlerComplet } from '../outils/controle-fuites.cjs';
 
 /**
  * Contrôle de fuite de l'étape finale du workflow (`outils/controle-fuites.cjs`, critère 5 de #671). Données fictives :
@@ -126,6 +128,55 @@ test.describe('contrôle de fuite du workflow', () => {
     expect(controler([dossier]).map((x) => x.fichier).sort()).toEqual([f1, f2].sort());
   });
 
+  test('base64 coupé en lignes, ou collé à d\'autres caractères (quatre décalages)', () => {
+    const encode = base64(`{"jeton":"${FAUX_JWT}","n":"${NUMERO}"}`);
+    const coupe = encode.replace(/(.{20})/g, '$1\n');
+    const f1 = poser('coupe.txt', `debut\n${coupe}\nfin`);
+    expect(controler([dossier])).toEqual([{ fichier: f1, jwt: 1, numeros: 1 }]);
+    rmSync(f1);
+    for (const prefixe of ['a', 'ab', 'abc', 'abcd']) {
+      const f = poser(`colle-${prefixe}.txt`, `${prefixe}${encode}`);
+      expect(controler([dossier]), prefixe).toEqual([{ fichier: f, jwt: 1, numeros: 1 }]);
+      rmSync(f);
+    }
+  });
+
+  test('contrôle incomplet : budget dépassé, archive illisible, trop de niveaux ; jamais « aucune fuite »', () => {
+    const gros = poser('gros.txt', base64('x'.repeat(5000)));
+    const resultat = controlerComplet([dossier], { budget: 1000 });
+    expect(resultat.fuites).toEqual([]);
+    expect(resultat.incomplets).toEqual([{ fichier: gros, raisons: ['budget de décodage dépassé'] }]);
+    rmSync(gros);
+
+    const gzipCasse = poser('casse.gz', Buffer.concat([Buffer.from([0x1f, 0x8b, 8, 0]), Buffer.from('pas du gzip')]));
+    expect(controlerComplet([dossier]).incomplets).toEqual([{ fichier: gzipCasse, raisons: ['gzip illisible'] }]);
+    rmSync(gzipCasse);
+
+    let profond = `numéro ${NUMERO}`;
+    for (let i = 0; i < 7; i++) {
+      profond = base64(profond);
+    }
+    const f = poser('profond.txt', profond);
+    const r = controlerComplet([dossier]);
+    expect(r.fuites).toEqual([]);
+    expect(r.incomplets).toEqual([{ fichier: f, raisons: ['plus de cinq niveaux de décodage'] }]);
+  });
+
+  test('en ligne de commande : code 1 et fichier supprimé quand le contrôle est incomplet', () => {
+    const f = poser('casse.gz', Buffer.concat([Buffer.from([0x1f, 0x8b, 8, 0]), Buffer.from('pas du gzip')]));
+    let code = 0;
+    let sortie = '';
+    try {
+      execFileSync('node', [resolve(__dirname, '..', 'outils', 'controle-fuites.cjs'), '--supprimer', dossier], { encoding: 'utf8' });
+    } catch (e) {
+      code = (e as { status: number }).status;
+      sortie = String((e as { stdout: string }).stdout);
+    }
+    expect(code).toBe(1);
+    expect(sortie).toContain('CONTRÔLE INCOMPLET');
+    expect(existsSync(f)).toBe(false);
+  });
+
   test('--supprimer retire le fichier en cause, garde les autres, et une cible absente est ignorée', () => {
     const mauvais = poser('mauvais.log', `numéro ${NUMERO}`);
     const bon = poser('bon.log', 'propre');
@@ -154,12 +205,27 @@ test.describe('étape de contrôle du workflow', () => {
     }
   });
 
+  test('le masque du workflow, appliqué à de vrais numéros fictifs des trois familles, les masque', () => {
+    const ligne = workflow.split('\n').find((l) => l.includes('masquer() {')) as string;
+    const expression = /sed -E '([^']*)'/.exec(ligne)?.[1] as string;
+    expect(expression).toContain('[numéro masqué]');
+    const numeros = [...NUMEROS_FICTIFS, ...NUMEROS_CHAUFFEURS_FICTIFS, ...NUMEROS_CONNEXION_FICTIFS];
+    expect(numeros).toHaveLength(8 + 3 + 100);
+    const entree = numeros.map((n) => `tel ${n} et ${n.slice(1)} ${FAUX_JWT}`).join('\n');
+    const sortie = execFileSync('sed', ['-E', expression], { input: entree, encoding: 'utf8' });
+    expect(sortie).not.toMatch(/22100000[0-9]{4}/);
+    expect(sortie).not.toContain(FAUX_JWT);
+    expect(sortie).toContain('[numéro masqué]');
+    // Un numéro réel (hors du préfixe fictif) n'est pas touché.
+    expect(execFileSync('sed', ['-E', expression], { input: '+221771234567\n', encoding: 'utf8' })).toBe('+221771234567\n');
+  });
+
   test('les journaux du cœur ne sont affichés qu\'après le contrôle, jetons et numéros masqués', () => {
     const affichage = workflow.indexOf('tail -n 100 "$JOURNAUX/coeur.log"');
     expect(affichage).toBeGreaterThan(workflow.indexOf('id: controle-fuites'));
     expect(workflow.slice(affichage, affichage + 80)).toContain('| masquer');
     const definition = workflow.slice(workflow.indexOf('masquer() {'), affichage);
     expect(definition).toContain('[jeton masqué]');
-    expect(definition).toContain('22100000[0-9]{7}');
+    expect(definition).toContain('22100000[0-9]{4}');
   });
 });
