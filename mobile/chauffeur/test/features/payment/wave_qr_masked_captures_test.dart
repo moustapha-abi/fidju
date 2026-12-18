@@ -4,6 +4,7 @@ import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
+import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../ride/ride_captures_test.dart' show capture, loadFonts;
 import '../ride/ride_fakes.dart';
-import '../service/service_fakes.dart' show FakeCloseGateway, FakeShiftGateway;
+import '../service/service_fakes.dart' show FakeCloseGateway, FakeShiftGateway, demoShift, pumpService;
 import 'cash_fakes.dart';
 import 'wave_qr_fakes.dart';
 
@@ -117,6 +118,19 @@ void main() {
       expect(find.text(fr.waveQrExpiredTitle), findsOneWidget);
       expect(button(fr.waveQrDeclare), findsNothing);
       await shoot(tester, '04-declaration-non-prise-en-compte-$suffix');
+    }, skip: !capture);
+
+    testWidgets('capture avis declaration refusee sur disponible, texte $suffix', (tester) async {
+      final ProviderContainer container = await pumpService(
+        tester,
+        FakeShiftGateway(context: ServiceContext(openShift: demoShift())),
+        boundaryKey: boundary,
+        textScale: scale,
+      );
+      container.read(waveQrRefusedNoticeProvider.notifier).show('course-demo');
+      await tester.pumpAndSettle();
+      expect(find.text(fr.waveQrUnavailableTitle), findsOneWidget);
+      await shoot(tester, '05-avis-declaration-refusee-disponible-$suffix');
     }, skip: !capture);
   }
 }

@@ -35,6 +35,10 @@ class WaveQrController extends Notifier<WaveQrState> {
   /// ignorée.
   int _generation = 0;
 
+  /// Vrai tant que l'écran « Paiement par Wave » est affiché : un refus du réglage inactif
+  /// reçu écran quitté est alors annoncé sur l'accueil. Simple drapeau, sans état.
+  bool screenOpen = false;
+
   /// Course vue `PAYEE` par l'écran de la course pendant l'ouverture (file en lecture).
   DriverRide? _paidElsewhere;
 
@@ -327,7 +331,11 @@ class WaveQrController extends Notifier<WaveQrState> {
         _stopWatching();
         // Réglage du cœur inactif (ADR 0089) : le refus fait foi pour le reste du service,
         // même si la déclaration vient de la file et que le chauffeur a quitté l'écran.
-        if (failure == WaveQrFailure.providerNotAvailable) _markProviderRefused();
+        if (failure == WaveQrFailure.providerNotAvailable) {
+          _markProviderRefused();
+          final String? rideId = state.ride?.id;
+          if (!screenOpen && rideId != null) _announceRefusal(rideId);
+        }
         if (state.ride?.status == RideStatus.paid) {
           // Course vue payée entre-temps : aucun refus ni geste ne s'affiche.
           state = WaveQrState(ride: state.ride, phase: WaveQrPhase.paid);
@@ -360,6 +368,16 @@ class WaveQrController extends Notifier<WaveQrState> {
       if (shiftId != null) ref.read(waveQrRefusedShiftProvider.notifier).mark(shiftId);
     } on Object {
       // Service illisible : le bouton reste masqué faute de service lu.
+    }
+  }
+
+  /// Écran quitté (« Je suis disponible », retour) : l'accueil dit que la déclaration n'a pas
+  /// été enregistrée.
+  void _announceRefusal(String rideId) {
+    try {
+      ref.read(waveQrRefusedNoticeProvider.notifier).show(rideId);
+    } on Object {
+      // Avis impossible : le bouton reste masqué, rien d'autre.
     }
   }
 

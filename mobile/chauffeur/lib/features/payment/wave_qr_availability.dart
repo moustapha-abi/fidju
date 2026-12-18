@@ -21,6 +21,26 @@ class WaveQrRefusedShift extends Notifier<String?> {
 final NotifierProvider<WaveQrRefusedShift, String?> waveQrRefusedShiftProvider =
     NotifierProvider<WaveQrRefusedShift, String?>(WaveQrRefusedShift.new);
 
+/// Course dont la déclaration, gardée sur le téléphone, a été refusée par le cœur
+/// (`422 PAYMENT_PROVIDER_NOT_AVAILABLE`) alors que l'écran « Paiement par Wave » était déjà
+/// quitté : l'accueil le dit (`WaveQrRefusedNoticeCard`) jusqu'à ce que le chauffeur ferme
+/// l'avis ou encaisse la course. `null` sans avis. En mémoire seulement, remis à zéro à la fin
+/// de session et au changement de compte.
+class WaveQrRefusedNotice extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void show(String rideId) => state = rideId;
+
+  /// Ferme l'avis ; [rideId] : seulement s'il concerne cette course.
+  void clear({String? rideId}) {
+    if (rideId == null || state == rideId) state = null;
+  }
+}
+
+final NotifierProvider<WaveQrRefusedNotice, String?> waveQrRefusedNoticeProvider =
+    NotifierProvider<WaveQrRefusedNotice, String?>(WaveQrRefusedNotice.new);
+
 /// Vrai si l'app offre le paiement Wave par le QR fixe du marchand (ADR 0089).
 ///
 /// Il faut que le service ouvert, lu par `getCurrentShift` ou `openShift`, porte

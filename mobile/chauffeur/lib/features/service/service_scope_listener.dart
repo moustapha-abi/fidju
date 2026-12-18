@@ -63,6 +63,7 @@ class ServiceScopeListener implements UserScopeListener {
       ..invalidate(waveQrControllerProvider)
       // Refus du cœur de la déclaration Wave (réglage inactif) : propre au chauffeur d'avant.
       ..invalidate(waveQrRefusedShiftProvider)
+      ..invalidate(waveQrRefusedNoticeProvider)
       ..invalidate(alertControllerProvider)
       // Annulation : motif saisi (donnée personnelle possible) et clé d'idempotence, en mémoire.
       ..invalidate(cancelControllerProvider)

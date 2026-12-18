@@ -66,10 +66,20 @@ class WaveQrScreen extends ConsumerStatefulWidget {
 }
 
 class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
+  late final WaveQrController _controller = ref.read(waveQrControllerProvider.notifier);
+
   @override
   void initState() {
     super.initState();
+    _controller.screenOpen = true;
     _open();
+  }
+
+  @override
+  void dispose() {
+    // Écran quitté : un refus tardif est annoncé sur l'accueil (ADR 0089).
+    _controller.screenOpen = false;
+    super.dispose();
   }
 
   @override

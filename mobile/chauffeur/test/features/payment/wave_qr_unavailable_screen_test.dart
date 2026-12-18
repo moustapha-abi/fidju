@@ -1,11 +1,9 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:chauffeur/features/payment/wave_qr_availability.dart';
 import 'package:chauffeur/features/payment/wave_qr_controller.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
-import 'package:chauffeur/features/payment/wave_qr_state.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
@@ -94,6 +92,9 @@ void main() {
       expect(text, contains('non payée'));
       expect(text, contains('espèces'));
       expect(text, contains('gestionnaire de flotte'));
+      // Le cas « déjà payé » passe avant les espèces.
+      expect(text.indexOf('déjà payé'), lessThan(text.indexOf('encaisser en espèces')));
+      expect(text, endsWith('Si le passager a déjà payé par Wave, prévenez le gestionnaire de flotte. Sinon, vous pouvez encaisser en espèces.'));
       // Aucune invitation à faire payer de nouveau (ni à déclarer de nouveau).
       for (final String forbidden in <String>['de nouveau', 'à nouveau', 'recommenc', 'réessay', 'Déclarez']) {
         expect(text, isNot(contains(forbidden)), reason: forbidden);
@@ -177,6 +178,8 @@ void main() {
       expect(text, contains('pas payée'));
       expect(text, contains('espèces'));
       expect(text, contains('gestionnaire de flotte'));
+      expect(text.indexOf('déjà payé'), lessThan(text.indexOf('encaisser en espèces')));
+      expect(text, endsWith('Si le passager a déjà payé par Wave, prévenez le gestionnaire de flotte. Sinon, vous pouvez encaisser en espèces.'));
       for (final String forbidden in <String>['de nouveau', 'à nouveau', 'Déclarez']) {
         expect(text, isNot(contains(forbidden)), reason: forbidden);
       }
