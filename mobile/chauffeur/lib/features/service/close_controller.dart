@@ -117,6 +117,9 @@ class CloseController extends Notifier<CloseState> {
     }
     if (!_current(generation) || state.phase != ClosePhase.idle || state.queuedAside) return;
     if (summary == null || !summary.closed || summary.shiftId != shiftId) return;
+    // Fermé par le cœur (peut-être par le gestionnaire) : la file peut garder des encaissements.
+    if (!await _noActionWaiting(shiftId)) return;
+    if (!_current(generation) || state.phase != ClosePhase.idle || state.queuedAside) return;
     _showClosed(summary);
   }
 
@@ -156,6 +159,8 @@ class CloseController extends Notifier<CloseState> {
     }
     if (!_current(generation) || state.phase != ClosePhase.idle || state.queuedAside) return;
     if (summary == null || !summary.closed || summary.shiftId != shift.id) return;
+    if (!await _noActionWaiting(shift.id)) return;
+    if (!_current(generation) || state.phase != ClosePhase.idle || state.queuedAside) return;
     state = state.copyWith(shift: shift, clearFailure: true);
     _showClosed(summary);
   }
@@ -372,7 +377,7 @@ class CloseController extends Notifier<CloseState> {
       state = state.copyWith(phase: ClosePhase.uncertain, clearFailure: true);
       return;
     }
-    final bool nothingWaiting = await _noActionWaiting();
+    final bool nothingWaiting = await _noActionWaiting(summary.shiftId);
     if (!_current(generation)) return;
     if (nothingWaiting) {
       _showClosed(summary);
@@ -395,7 +400,7 @@ class CloseController extends Notifier<CloseState> {
     if (!free()) return;
     final ShiftSummary? summary = await _readClosedSummary(shift.id);
     if (!free() || summary == null) return;
-    final bool nothingWaiting = await _noActionWaiting();
+    final bool nothingWaiting = await _noActionWaiting(shift.id);
     if (!free() || !nothingWaiting) return;
     state = state.copyWith(shift: shift, clearFailure: true);
     _showClosed(summary);
@@ -425,12 +430,15 @@ class CloseController extends Notifier<CloseState> {
   }
 
   /// Vrai si la file locale du compte courant ne garde aucune action (encaissement, fin de course,
-  /// alerte…). La fin de session supprime la file (`OutboxRepository.onUserChanged`) : elle n'a pas
-  /// lieu tant qu'une action attend, et une file illisible ne prouve rien.
-  Future<bool> _noActionWaiting() async {
+  /// alerte…) autre que la fermeture de [shiftId] elle-même, qui n'empêche pas la fin. La fin de
+  /// session supprime la file (`OutboxRepository.onUserChanged`) : elle n'a pas lieu tant qu'une action
+  /// attend, et une file illisible ne prouve rien. Garde commune à tout chemin qui lit un récapitulatif
+  /// fermé que ce téléphone n'a pas fermé lui-même en direct.
+  Future<bool> _noActionWaiting(String shiftId) async {
     try {
       final List<OutboxPendingAction> pending = await ref.read(queueGatewayProvider).watchPending().first;
-      return pending.isEmpty;
+      final String ownClose = closeShiftPath(shiftId);
+      return pending.every((OutboxPendingAction action) => action.path == ownClose);
     } on Object {
       return false;
     }
@@ -458,6 +466,9 @@ class CloseController extends Notifier<CloseState> {
       final ShiftSummary? summary = await _gateway.readSummary(shiftId);
       if (!_current(generation) || !_waiting || summary == null) return;
       if (summary.closed) {
+        // Une action en file (encaissement…) serait supprimée par la fin de session : l'attente reste.
+        if (!await _noActionWaiting(shiftId)) return;
+        if (!_current(generation) || !_waiting) return;
         _showClosed(summary);
       } else if (pending != null) {
         // Toujours ouvert et toujours en file : la fermeture attend son tour.
