@@ -150,7 +150,9 @@ if [ "$redemarrer" = 0 ]; then
   exit 0
 fi
 cd "$pile"
-debut="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+# Instant à la nanoseconde : à la seconde près, « réglages terminés » d'un démarrage précédent, écrit pendant la même seconde,
+# passerait pour celui de ce redémarrage.
+debut="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
 log "redémarrage de Keycloak (environ une minute)."
 docker compose -f compose.yaml restart keycloak >/dev/null
 fin=$((SECONDS + 300))
@@ -181,7 +183,7 @@ log "interrupteur d'ouverture écrit : $interrupteur."
 # Cœur : redémarré seulement maintenant, pour qu'il ne signe pas avant que Keycloak accepte la clé. Même fichier, même
 # inode (écriture sur place) : le conteneur le voit sans être recréé.
 log "redémarrage du cœur : il relit la clé et décide d'ouvrir ou non la connexion du passager."
-debut_coeur="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+debut_coeur="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
 docker compose -f compose.yaml restart coeur >/dev/null
 id_coeur="$(docker compose -f compose.yaml ps -q coeur)"
 [ -n "$id_coeur" ] || die "le service coeur n'existe pas."
