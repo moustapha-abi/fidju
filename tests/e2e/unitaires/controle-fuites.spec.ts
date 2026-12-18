@@ -295,29 +295,62 @@ test.describe('contrôle des codes et des jetons exacts', () => {
     expect(controler([cible()], { secrets: SECRETS })).toEqual([]);
   });
 
-  test('faux positifs : un code dans du binaire décodé ou au coeur d\'une longue suite base64 n\'est pas compté', () => {
-    // Binaire (octets non imprimables autour du nombre) : en clair, puis en base64.
-    const binaire = Buffer.concat([Buffer.from([0x00, 0xff, 0xfe, 0x80, 0x01, 0x90, 0xa1, 0xb2, 0xc3, 0xd4]), Buffer.from(` ${CODE} `), Buffer.from([0xe5, 0xf6, 0x07, 0x88, 0x99, 0x00, 0xaa, 0xbb, 0xcc, 0xdd])]);
-    poser('piece.bin', binaire);
-    poser('piece.json', JSON.stringify({ body: base64(binaire) }));
-    // Suite base64 : « +734918/ » au milieu de 60 caractères de l'alphabet.
-    poser('blob.txt', `x ${'A'.repeat(30)}+${CODE}/${'B'.repeat(30)} y`);
-    expect(controler([cible()], { secrets: SECRETS })).toEqual([]);
+  test('trois cas de la revue : phrase avec « vérifié », ligne à plusieurs « ✓ », chemin d\'URL', () => {
+    const phrase = poser('a.log', `Le numéro a été vérifié, code ${CODE} déjà utilisé, réessayez\n`);
+    const coches = poser('b.log', `✓ connexion ✓ ${CODE} ✓ jeton obtenu ✓ fin\n`);
+    const chemin = poser('c.log', `GET /api/v1/auth/otp/requests/3f2b8c1e-9d4a-4e7b-8a1c-5d6e7f8a9b0c/${CODE} 404\n`);
+    const trouves = controler([cible()], { secrets: SECRETS });
+    expect(trouves.map((t) => t.fichier).sort()).toEqual([phrase, coches, chemin].sort());
+    expect(trouves.every((t) => t.codes === 1)).toBe(true);
   });
 
-  test('un fichier binaire de 8 Mo pseudo-aléatoire ne donne pas de faux positif (nombres à six chiffres compris)', () => {
-    // Octets imprimables mélangés à des octets quelconques : de nombreux nombres à six chiffres, jamais en contexte de texte.
-    const taille = 8 * 1024 * 1024;
+  test('un code entouré d\'octets non imprimables est trouvé, en clair comme en base64', () => {
+    const binaire = Buffer.concat([Buffer.from([0x00, 0xff, 0xfe, 0x80, 0x01, 0x90, 0xa1, 0xb2, 0xc3, 0xd4]), Buffer.from(` ${CODE} `), Buffer.from([0xe5, 0xf6, 0x07, 0x88, 0x99, 0x00, 0xaa, 0xbb, 0xcc, 0xdd])]);
+    const brut = poser('piece.bin', binaire);
+    const encode = poser('piece.json', JSON.stringify({ body: base64(binaire) }));
+    const blob = poser('blob.txt', `x ${'A'.repeat(30)}+${CODE}/${'B'.repeat(30)} y`);
+    const trouves = controler([cible()], { secrets: SECRETS });
+    expect(trouves.map((t) => t.fichier).sort()).toEqual([brut, encode, blob].sort());
+  });
+
+  /** Octets pseudo-aléatoires déterministes (générateur congruentiel linéaire). */
+  function pseudoAleatoire(taille: number, graine: number): Buffer {
     const octets = Buffer.alloc(taille);
-    let etat = 123456789;
+    let etat = graine;
     for (let i = 0; i < taille; i++) {
       etat = (Math.imul(etat, 1103515245) + 12345) >>> 0;
       octets[i] = etat >>> 24;
     }
-    const chiffres = Buffer.from(`\u0000${CODE}\u0001 ${AUTRE_CODE}\u0002`);
-    chiffres.copy(octets, 4096);
+    return octets;
+  }
+
+  test('faux positifs : du binaire et du base64 déterministes qui ne contiennent pas le code ne donnent rien', () => {
+    const binaire = pseudoAleatoire(64 * 1024, 42);
+    const encode = base64(binaire);
+    // Garde-fou du test : ni le contenu, ni son base64 ne portent le code (sinon le test ne prouverait rien).
+    for (const secret of [CODE, AUTRE_CODE]) {
+      expect(binaire.toString('latin1')).not.toContain(secret);
+      expect(encode).not.toContain(secret);
+    }
+    poser('piece.bin', binaire);
+    poser('piece.json', JSON.stringify({ body: encode }));
+    poser('blob.txt', `x ${'A'.repeat(30)}+${'0123456789'.repeat(3)}/${'B'.repeat(30)} y`);
+    expect(controler([cible()], { secrets: SECRETS })).toEqual([]);
+  });
+
+  test('un fichier binaire de 8 Mo pseudo-aléatoire sans le code ne donne pas de faux positif', () => {
+    const octets = pseudoAleatoire(8 * 1024 * 1024, 123456789);
+    expect(octets.toString('latin1')).not.toContain(CODE);
+    expect(octets.toString('latin1')).not.toContain(AUTRE_CODE);
     poser('trace.bin', octets);
     expect(controler([cible()], { secrets: SECRETS })).toEqual([]);
+  });
+
+  test('une suite base64 de 20 Mo ne fait pas planter le script', () => {
+    poser('gros.b64', base64(pseudoAleatoire(15 * 1024 * 1024, 7)));
+    const { code, sortie } = lancer([cible()]);
+    expect(sortie).not.toContain('Maximum call stack');
+    expect(code).toBe(0);
   });
 
   test('jeton exact : trouvé en clair, en base64 et sans avoir la forme d\'un JWT', () => {

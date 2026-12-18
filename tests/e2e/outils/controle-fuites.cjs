@@ -19,8 +19,8 @@
  * Secrets exacts (option `--secrets <fichier>`) : le scénario de la connexion du passager écrit chaque code SMS et chaque
  * jeton connu, dès qu'il l'a, dans un fichier temporaire hors des dossiers déposés (voir `lireSecrets`). Le contrôle
  * cherche ces valeurs exactes dans les contenus bruts et décodés, sans jamais les afficher. Un code est cherché seul
- * (ni chiffre ni lettre autour, même règle que `chercherFuites` des tests) et seulement dans du texte : voir
- * `chercherCodes` pour les faux positifs d'un nombre à 6 chiffres dans un décodage binaire. Avec `--exiger-secrets`, un
+ * (ni chiffre ni lettre autour, même règle que `chercherFuites` des tests), partout, sans autre filtre : voir
+ * `chercherCodes`. Avec `--exiger-secrets`, un
  * fichier absent ou illisible fait échouer le contrôle (le scénario a commencé : il n'est pas un succès silencieux) ;
  * sans cette option, un fichier absent est toléré (le scénario n'a pas commencé : les journaux restent disponibles).
  * Le fichier des secrets est supprimé après lecture.
@@ -37,66 +37,62 @@ const MOTIFS = {
   jwt: /eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g,
   numeros: /\+?2210000030[0-9]{2}/g,
 };
-/** Suite de caractères base64 (ou base64url) assez longue pour valoir un décodage. */
-const SUITE_BASE64 = /[A-Za-z0-9+/_-]{16,}={0,2}/g;
-/** Longueur d'une suite de caractères base64 à partir de laquelle un nombre qu'elle contient n'est pas un code. */
-const SUITE_BLOB_MIN = 40;
-const CARACTERE_BASE64 = /[A-Za-z0-9+/_=-]/;
+/** Longueur minimale d'une suite de caractères base64 (ou base64url) pour valoir un décodage. */
+const SUITE_BASE64_MIN = 16;
 const PROFONDEUR_MAX = 5;
 const OCTETS_DECODES_MAX = 512 * 1024 * 1024;
+
+/**
+ * Suites de caractères base64 ou base64url (`A-Za-z0-9+/_-`, puis jusqu'à deux `=`) d'au moins `SUITE_BASE64_MIN`
+ * caractères. Parcours à la main : une expression régulière `{16,}` sur une suite de 20 Mo épuise la pile de V8.
+ */
+function suitesBase64(texte) {
+  const suites = [];
+  const n = texte.length;
+  let i = 0;
+  while (i < n) {
+    if (!estBase64(texte.charCodeAt(i))) {
+      i++;
+      continue;
+    }
+    const debut = i;
+    while (i < n && estBase64(texte.charCodeAt(i))) {
+      i++;
+    }
+    let fin = i;
+    while (fin < n && fin - i < 2 && texte.charCodeAt(fin) === 0x3d) {
+      fin++;
+    }
+    if (i - debut >= SUITE_BASE64_MIN) {
+      suites.push(texte.slice(debut, fin));
+    }
+    i = fin;
+  }
+  return suites;
+}
+
+function estBase64(c) {
+  return (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || c === 0x2b || c === 0x2f || c === 0x5f || c === 0x2d;
+}
 
 function compter(texte, motif) {
   const trouves = texte.match(new RegExp(motif.source, 'g'));
   return trouves === null ? 0 : trouves.length;
 }
 
-/** Part de caractères imprimables (ASCII visible, espace, tabulation, saut de ligne) d'un morceau de texte latin1. */
-function partImprimable(texte) {
-  if (texte.length === 0) {
-    return 1;
-  }
-  let bons = 0;
-  for (let i = 0; i < texte.length; i++) {
-    const c = texte.charCodeAt(i);
-    if ((c >= 0x20 && c < 0x7f) || c === 9 || c === 10 || c === 13) {
-      bons++;
-    }
-  }
-  return bons / texte.length;
-}
-
 /**
- * Nombre d'occurrences des codes connus dans un texte. Un code est cherché seul (ni chiffre ni lettre autour). Pour ne
- * pas confondre un code de 6 chiffres avec un nombre du décodage binaire (un contenu binaire de 100 Mo en contient des
- * dizaines de milliers de ce format), une occurrence ne compte que si :
- * - le texte autour d'elle (32 caractères de chaque côté) est du texte : au moins 85 % de caractères imprimables, ce
- *   que du binaire aléatoire n'atteint jamais, et ce que le journal, un JSON ou un rapport atteignent toujours ;
- * - elle n'est pas au coeur d'une longue suite de base64 (40 caractères ou plus de l'alphabet base64, tirets et
- *   soulignés compris) : un nombre de six chiffres y est un hasard, et la suite est de toute façon décodée puis cherchée.
- * Un code en clair dans une ligne de journal, une valeur JSON ou une phrase répond aux deux conditions.
+ * Nombre d'occurrences des codes connus dans un texte : le code seul (ni chiffre ni lettre autour), sans autre filtre.
+ * Un code en clair est toujours compté, où qu'il soit : phrase, JSON, ligne de journal, chemin d'URL, ligne à
+ * plusieurs symboles, ou nombre isolé dans un décodage. Un nombre de six chiffres peut apparaître par hasard dans un
+ * décodage binaire (probabilité très faible par position, sur des dizaines de mégaoctets), mais un filtre qui ignore
+ * une partie des contenus laisserait passer de vrais codes : on préfère un faux positif rare à une fuite manquée.
  */
 function chercherCodes(texte, motifCodes) {
   if (motifCodes === undefined) {
     return 0;
   }
   let total = 0;
-  for (const m of texte.matchAll(motifCodes)) {
-    const debut = m.index;
-    const fin = debut + m[0].length;
-    if (partImprimable(texte.slice(Math.max(0, debut - 32), Math.min(texte.length, fin + 32))) < 0.85) {
-      continue;
-    }
-    let a = debut;
-    while (a > 0 && debut - a < SUITE_BLOB_MIN && CARACTERE_BASE64.test(texte[a - 1])) {
-      a--;
-    }
-    let b = fin;
-    while (b < texte.length && b - fin < SUITE_BLOB_MIN && CARACTERE_BASE64.test(texte[b])) {
-      b++;
-    }
-    if ((debut - a) + (b - fin) + m[0].length >= SUITE_BLOB_MIN) {
-      continue;
-    }
+  for (const _ of texte.matchAll(motifCodes)) {
     total++;
   }
   return total;
@@ -115,7 +111,7 @@ function motifDesCodes(codes) {
 function chercherJetons(texte, jetons) {
   let total = 0;
   for (const jeton of jetons) {
-    total += compter(texte, new RegExp(jeton.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'));
+    total += texte.split(jeton).length - 1;
   }
   return total;
 }
@@ -241,7 +237,7 @@ function chercherDansContenu(contenu, profondeur, budget) {
   // aux quatre décalages (un base64 collé à d'autres caractères ne commence pas sur une frontière de quatre).
   const versions = /[\r\n]/.test(texte) ? [texte, texte.replace(/\r?\n/g, '')] : [texte];
   for (const version of versions) {
-    for (const suite of version.match(SUITE_BASE64) ?? []) {
+    for (const suite of suitesBase64(version)) {
       const normale = suite.replace(/-/g, '+').replace(/_/g, '/');
       for (let decalage = 0; decalage < 4 && normale.length - decalage >= 16; decalage++) {
         const decode = Buffer.from(normale.slice(decalage), 'base64');
