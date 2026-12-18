@@ -179,7 +179,7 @@ class LafricaMobileSmsGatewayTests {
 
         assertThatCode(() -> send(gateway())).doesNotThrowAnyException();
 
-        assertThat(output.getAll()).contains("12345666").contains("+22177*****01");
+        assertThat(output.getAll()).contains("12345666").contains("+221*******01");
         assertNothingSensitive(output.getAll());
     }
 
@@ -242,7 +242,7 @@ class LafricaMobileSmsGatewayTests {
         send(gateway());
 
         // Preuve positive : l'envoi a bien eu lieu et a été journalisé (numéro masqué, identifiant d'envoi).
-        assertThat(output.getAll()).contains("+22177*****01").contains("12345666");
+        assertThat(output.getAll()).contains("+221*******01").contains("12345666");
         assertNothingSensitive(output.getAll());
         assertThat(output.getAll()).doesNotContain(ACCOUNT).doesNotContain("Ne le donnez a personne");
     }
@@ -316,7 +316,7 @@ class LafricaMobileSmsGatewayTests {
                 .containsEntry("sender", "Fidju")
                 .containsEntry("to", NUMBER)
                 .containsEntry("text", RIDE_TEXT);
-        assertThat(output.getAll()).contains("+22177*****01").contains("12345666");
+        assertThat(output.getAll()).contains("+221*******01").contains("12345666");
         assertNoNumberNoText(output.getAll());
     }
 
@@ -369,7 +369,7 @@ class LafricaMobileSmsGatewayTests {
                 .containsEntry("sender", "Fidju")
                 .containsEntry("to", NUMBER)
                 .containsEntry("text", ESCALATION_TEXT);
-        assertThat(output.getAll()).contains("+22177*****01").contains("12345666");
+        assertThat(output.getAll()).contains("+221*******01").contains("12345666");
         assertThat(output.getAll()).doesNotContain(NUMBER).doesNotContain(ESCALATION_TEXT).doesNotContain(PASSWORD);
     }
 
@@ -444,6 +444,9 @@ class LafricaMobileSmsGatewayTests {
     private static void assertNothingSensitive(String text) {
         assertThat(text).doesNotContain(CODE)
                 .doesNotContain(NUMBER)
+                // ADR 0062, décision 4 : ni le numéro ni le préfixe de l'opérateur, seulement +221 et les deux derniers chiffres.
+                .doesNotContain("+22177")
+                .doesNotContain("770000")
                 .doesNotContain(PASSWORD)
                 .doesNotContain(ACCOUNT)
                 .doesNotContain(ESCALATION_TEXT);
