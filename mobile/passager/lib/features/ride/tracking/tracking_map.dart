@@ -168,10 +168,18 @@ class TrackingMapCard extends ConsumerWidget {
                     ),
                   ),
                 ),
+                // Largeur bornée à celle de la carte : à 200 % le texte passe à la ligne au lieu
+                // d'être coupé, l'attribution reste lisible en entier.
                 Positioned(
                   left: FidjuSpacing.sm,
+                  right: FidjuSpacing.sm,
                   bottom: FidjuSpacing.sm,
-                  child: MapAttribution(onTap: () => unawaited(openMapCopyright(context, ref))),
+                  child: Align(
+                    alignment: AlignmentDirectional.bottomStart,
+                    child: MapAttribution(
+                      onTap: () => unawaited(openMapCopyright(context, ref)),
+                    ),
+                  ),
                 ),
               ],
             ),
