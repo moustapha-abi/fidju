@@ -187,15 +187,15 @@ void main() {
     await tester.pump();
 
     expect(find.text(fr.waveQrUnavailableTitle), findsOneWidget);
-    expect(find.text('Course de 500 FCFA terminée à 14:32'), findsOneWidget);
+    expect(find.text('Course de 500\u00a0FCFA terminée à 14:32'), findsOneWidget);
     expect(find.text(fr.waveQrFailureUnavailable), findsOneWidget);
     // Le titre, puis la course, puis le texte.
     expect(
       tester.getTopLeft(find.text(fr.waveQrUnavailableTitle)).dy,
-      lessThan(tester.getTopLeft(find.text('Course de 500 FCFA terminée à 14:32')).dy),
+      lessThan(tester.getTopLeft(find.text('Course de 500\u00a0FCFA terminée à 14:32')).dy),
     );
     expect(
-      tester.getTopLeft(find.text('Course de 500 FCFA terminée à 14:32')).dy,
+      tester.getTopLeft(find.text('Course de 500\u00a0FCFA terminée à 14:32')).dy,
       lessThan(tester.getTopLeft(find.text(fr.waveQrFailureUnavailable)).dy),
     );
     expect(fr.waveQrNoticeRead, 'J’ai lu');
@@ -216,7 +216,7 @@ void main() {
     c.read(waveQrRefusedNoticeProvider.notifier).show(WaveQrRefusedRide(rideId: ride.demoRideId, amountXof: 1400));
     await tester.pump();
 
-    expect(find.text('Course de 1\u00a0400 FCFA'), findsOneWidget);
+    expect(find.text('Course de 1\u00a0400\u00a0FCFA'), findsOneWidget);
     expect(find.textContaining('terminée'), findsNothing);
     expect(find.text(fr.waveQrFailureUnavailable), findsOneWidget);
   });
