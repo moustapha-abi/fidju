@@ -1,11 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { deflateRawSync, gzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { NUMEROS_CHAUFFEURS_FICTIFS, NUMEROS_CONNEXION_FICTIFS, NUMEROS_FICTIFS } from '../donnees/numeros-fictifs';
 import { execFileSync } from 'node:child_process';
-import { controler, controlerComplet } from '../outils/controle-fuites.cjs';
+import { controler, controlerComplet, lireSecrets } from '../outils/controle-fuites.cjs';
+import { FichierDesSecrets, VARIABLE_FICHIER_SECRETS } from '../outils/secrets-scenario';
 
 /**
  * Contrôle de fuite de l'étape finale du workflow (`outils/controle-fuites.cjs`, critère 5 de #671). Données fictives :
@@ -101,7 +102,7 @@ test.describe('contrôle de fuite du workflow', () => {
 
   test('forme de jeton et numéro en clair, dans un fichier à octet nul (grep -I l\'ignorait)', () => {
     const f = poser('journal.log', Buffer.from(`début\u0000jeton=${FAUX_JWT}\nnuméro ${NUMERO}\n`));
-    expect(controler([dossier])).toEqual([{ fichier: f, jwt: 1, numeros: 1 }]);
+    expect(controler([dossier])).toEqual([{ fichier: f, jwt: 1, numeros: 1, codes: 0, jetons: 0 }]);
   });
 
   test('zip en base64 dans un index HTML, deux niveaux (zip puis pièce jointe en base64)', () => {
@@ -119,7 +120,7 @@ test.describe('contrôle de fuite du workflow', () => {
       'test-results/rapport.json',
       JSON.stringify({ suites: [{ attachments: [{ name: 'JRN', contentType: 'application/json', body: base64(`{"to":"${NUMERO.slice(1)}"}`) }] }] }),
     );
-    expect(controler([dossier])).toEqual([{ fichier: f, jwt: 0, numeros: 1 }]);
+    expect(controler([dossier])).toEqual([{ fichier: f, jwt: 0, numeros: 1, codes: 0, jetons: 0 }]);
   });
 
   test('base64url et gzip', () => {
@@ -132,11 +133,11 @@ test.describe('contrôle de fuite du workflow', () => {
     const encode = base64(`{"jeton":"${FAUX_JWT}","n":"${NUMERO}"}`);
     const coupe = encode.replace(/(.{20})/g, '$1\n');
     const f1 = poser('coupe.txt', `debut\n${coupe}\nfin`);
-    expect(controler([dossier])).toEqual([{ fichier: f1, jwt: 1, numeros: 1 }]);
+    expect(controler([dossier])).toEqual([{ fichier: f1, jwt: 1, numeros: 1, codes: 0, jetons: 0 }]);
     rmSync(f1);
     for (const prefixe of ['a', 'ab', 'abc', 'abcd']) {
       const f = poser(`colle-${prefixe}.txt`, `${prefixe}${encode}`);
-      expect(controler([dossier]), prefixe).toEqual([{ fichier: f, jwt: 1, numeros: 1 }]);
+      expect(controler([dossier]), prefixe).toEqual([{ fichier: f, jwt: 1, numeros: 1, codes: 0, jetons: 0 }]);
       rmSync(f);
     }
   });
@@ -198,7 +199,8 @@ test.describe('étape de contrôle du workflow', () => {
 
   test('le contrôle a un id, lit les rapports et les journaux, et les artefacts ne partent que s\'il a réussi', () => {
     expect(workflow).toContain('id: controle-fuites');
-    expect(workflow).toContain('node tests/e2e/outils/controle-fuites.cjs --supprimer');
+    expect(workflow).toContain('node tests/e2e/outils/controle-fuites.cjs "${options[@]}"');
+    expect(workflow).toContain('options=(--supprimer --secrets "$fichier_secrets")');
     for (const etape of ['Conserver les rapports Playwright', 'Conserver les journaux']) {
       const condition = new RegExp(`- name: ${etape}\\n\\s+if: (.*)\\n`).exec(workflow)?.[1];
       expect(condition, etape).toBe("${{ always() && steps.controle-fuites.outcome == 'success' }}");
@@ -227,5 +229,259 @@ test.describe('étape de contrôle du workflow', () => {
     const definition = workflow.slice(workflow.indexOf('masquer() {'), affichage);
     expect(definition).toContain('[jeton masqué]');
     expect(definition).toContain('22100000[0-9]{4}');
+  });
+});
+
+// Codes SMS et jetons exacts, lus dans le fichier des secrets du scénario (critère 5 de #671, tranche du 18 décembre 2026).
+const CODE = '734918';
+const AUTRE_CODE = '205861';
+const JETON_OPAQUE = 'jeton-opaque-de-renouvellement-0123456789abcdef';
+const SCRIPT = resolve(__dirname, '..', 'outils', 'controle-fuites.cjs');
+
+test.describe('contrôle des codes et des jetons exacts', () => {
+  let dossier: string;
+  let secretsFichier: string;
+
+  test.beforeEach(() => {
+    dossier = mkdtempSync(join(tmpdir(), 'controle-secrets-'));
+    secretsFichier = join(dossier, 'hors-depot', 'secrets.txt');
+    mkdirSync(resolve(secretsFichier, '..'), { recursive: true });
+  });
+  test.afterEach(() => {
+    rmSync(dossier, { recursive: true, force: true });
+  });
+
+  function poser(nom: string, contenu: string | Buffer): string {
+    const chemin = join(dossier, 'depose', nom);
+    mkdirSync(resolve(chemin, '..'), { recursive: true });
+    writeFileSync(chemin, contenu);
+    return chemin;
+  }
+  const SECRETS = { codes: [CODE, AUTRE_CODE], jetons: [JETON_OPAQUE] };
+  const cible = (): string => join(dossier, 'depose');
+
+  /** Lance le script comme le workflow ; rend code de sortie et sortie complète (standard + erreur). */
+  function lancer(args: string[]): { code: number; sortie: string } {
+    try {
+      const sortie = execFileSync('node', [SCRIPT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      return { code: 0, sortie };
+    } catch (e) {
+      const erreur = e as { status: number; stdout: string; stderr: string };
+      return { code: erreur.status, sortie: `${erreur.stdout}${erreur.stderr}` };
+    }
+  }
+  function ecrireSecrets(contenu: string): void {
+    writeFileSync(secretsFichier, contenu, { mode: 0o600 });
+  }
+
+  test('code dans un journal : trouvé, entre deux caractères qui ne sont ni chiffre ni lettre', () => {
+    const f = poser('coeur.log', `2026-12-18 INFO sms envoyé\nVotre code FIDJU : ${CODE}. Ne le donnez pas\n{"otp":"${AUTRE_CODE}"}\n`);
+    expect(controler([cible()], { secrets: SECRETS })).toEqual([{ fichier: f, jwt: 0, numeros: 0, codes: 2, jetons: 0 }]);
+  });
+
+  test('code dans une pièce jointe encodée (base64 de rapport.json) et dans le zip de l\'index HTML', () => {
+    const f1 = poser('test-results/rapport.json', JSON.stringify({ attachments: [{ body: base64(`{"sms":"code ${CODE} reçu"}`) }] }));
+    const f2 = poser('playwright-report/index.html', `<script>data:application/zip;base64,${base64(zip({ 'r.json': `{"c":"${AUTRE_CODE}"}` }))}</script>`);
+    const trouves = controler([cible()], { secrets: SECRETS });
+    expect(trouves.map((t) => t.fichier).sort()).toEqual([f1, f2].sort());
+    expect(trouves.every((t) => t.codes >= 1)).toBe(true);
+  });
+
+  test('un nombre plus long ou collé à une lettre n\'est pas le code', () => {
+    poser(
+      'coeur.log',
+      [`id ${CODE}0`, `id 9${CODE}`, `ref abc${CODE}`, `ref ${CODE}xyz`, `suite ${CODE}${AUTRE_CODE}`, `heure 12:${CODE.slice(0, 2)}:${CODE.slice(2, 4)}`].join('\n'),
+    );
+    expect(controler([cible()], { secrets: SECRETS })).toEqual([]);
+  });
+
+  test('faux positifs : un code dans du binaire décodé ou au coeur d\'une longue suite base64 n\'est pas compté', () => {
+    // Binaire (octets non imprimables autour du nombre) : en clair, puis en base64.
+    const binaire = Buffer.concat([Buffer.from([0x00, 0xff, 0xfe, 0x80, 0x01, 0x90, 0xa1, 0xb2, 0xc3, 0xd4]), Buffer.from(` ${CODE} `), Buffer.from([0xe5, 0xf6, 0x07, 0x88, 0x99, 0x00, 0xaa, 0xbb, 0xcc, 0xdd])]);
+    poser('piece.bin', binaire);
+    poser('piece.json', JSON.stringify({ body: base64(binaire) }));
+    // Suite base64 : « +734918/ » au milieu de 60 caractères de l'alphabet.
+    poser('blob.txt', `x ${'A'.repeat(30)}+${CODE}/${'B'.repeat(30)} y`);
+    expect(controler([cible()], { secrets: SECRETS })).toEqual([]);
+  });
+
+  test('un fichier binaire de 8 Mo pseudo-aléatoire ne donne pas de faux positif (nombres à six chiffres compris)', () => {
+    // Octets imprimables mélangés à des octets quelconques : de nombreux nombres à six chiffres, jamais en contexte de texte.
+    const taille = 8 * 1024 * 1024;
+    const octets = Buffer.alloc(taille);
+    let etat = 123456789;
+    for (let i = 0; i < taille; i++) {
+      etat = (Math.imul(etat, 1103515245) + 12345) >>> 0;
+      octets[i] = etat >>> 24;
+    }
+    const chiffres = Buffer.from(`\u0000${CODE}\u0001 ${AUTRE_CODE}\u0002`);
+    chiffres.copy(octets, 4096);
+    poser('trace.bin', octets);
+    expect(controler([cible()], { secrets: SECRETS })).toEqual([]);
+  });
+
+  test('jeton exact : trouvé en clair, en base64 et sans avoir la forme d\'un JWT', () => {
+    poser('a.log', `refresh ${JETON_OPAQUE} fin`);
+    poser('b.json', JSON.stringify({ body: base64(`{"refresh_token":"${JETON_OPAQUE}"}`) }));
+    const trouves = controler([cible()], { secrets: SECRETS });
+    expect(trouves).toHaveLength(2);
+    expect(trouves.every((t) => t.jetons >= 1 && t.jwt === 0)).toBe(true);
+  });
+
+  test('en ligne de commande : code trouvé, fichier fautif supprimé, sortie 1, rien d\'affiché, fichier des secrets supprimé', () => {
+    ecrireSecrets(`debut\ncode ${CODE}\ncode ${AUTRE_CODE}\njeton ${JETON_OPAQUE}\n`);
+    const fautif = poser('coeur.log', `ligne\nsms ${CODE}\n`);
+    const propre = poser('compose.log', 'rien\n');
+    const { code, sortie } = lancer(['--supprimer', '--secrets', secretsFichier, '--exiger-secrets', cible()]);
+    expect(code).toBe(1);
+    expect(sortie).toContain('FUITE');
+    expect(sortie).toContain('codes de test : 1');
+    for (const secret of [CODE, AUTRE_CODE, JETON_OPAQUE]) {
+      expect(sortie).not.toContain(secret);
+    }
+    expect(existsSync(fautif)).toBe(false);
+    expect(existsSync(propre)).toBe(true);
+    expect(existsSync(secretsFichier)).toBe(false);
+  });
+
+  test('en ligne de commande : un contenu propre réussit, sans rien afficher des secrets, et supprime le fichier des secrets', () => {
+    ecrireSecrets(`debut\ncode ${CODE}\njeton ${JETON_OPAQUE}\n`);
+    poser('coeur.log', 'journal sans secret\n');
+    const { code, sortie } = lancer(['--supprimer', '--secrets', secretsFichier, '--exiger-secrets', cible()]);
+    expect(code).toBe(0);
+    expect(sortie).not.toContain(CODE);
+    expect(existsSync(secretsFichier)).toBe(false);
+  });
+
+  test('fichier des secrets absent alors que les scénarios ont été joués : échec ; sinon les journaux restent disponibles', () => {
+    const journal = poser('coeur.log', 'journal sans secret\n');
+    const exige = lancer(['--supprimer', '--secrets', secretsFichier, '--exiger-secrets', cible()]);
+    expect(exige.code).toBe(1);
+    expect(exige.sortie).toContain('CONTRÔLE INCOMPLET');
+    expect(exige.sortie).toContain('absent');
+    const tolere = lancer(['--supprimer', '--secrets', secretsFichier, cible()]);
+    expect(tolere.code).toBe(0);
+    expect(existsSync(journal)).toBe(true);
+    // Les contrôles de forme gardent leur effet sans le fichier des secrets.
+    const fautif = poser('jeton.log', `x ${FAUX_JWT}`);
+    expect(lancer(['--supprimer', '--secrets', secretsFichier, cible()]).code).toBe(1);
+    expect(existsSync(fautif)).toBe(false);
+  });
+
+  test('fichier des secrets sans marque de début : le scénario n\'a pas commencé, rien à chercher, les journaux restent', () => {
+    ecrireSecrets('');
+    const journal = poser('coeur.log', `un nombre ${CODE} sans lien\n`);
+    const { code, sortie } = lancer(['--supprimer', '--secrets', secretsFichier, '--exiger-secrets', cible()]);
+    expect(code).toBe(0);
+    expect(sortie).toContain('n\'a pas commencé');
+    expect(existsSync(journal)).toBe(true);
+    expect(existsSync(secretsFichier)).toBe(false);
+  });
+
+  test('fichier des secrets mal formé ou illisible : échec, sans afficher la ligne', () => {
+    ecrireSecrets(`debut\ncode ${CODE} en trop\n`);
+    poser('coeur.log', 'journal\n');
+    const mal = lancer(['--secrets', secretsFichier, '--exiger-secrets', cible()]);
+    expect(mal.code).toBe(1);
+    expect(mal.sortie).toContain('mal formée');
+    expect(mal.sortie).not.toContain(CODE);
+    // Un dossier à la place du fichier : illisible.
+    mkdirSync(join(dossier, 'dossier'));
+    const illisible = lancer(['--secrets', join(dossier, 'dossier'), '--exiger-secrets', cible()]);
+    expect(illisible.code).toBe(1);
+    expect(illisible.sortie).toContain('illisible');
+  });
+
+  test('lireSecrets : lignes valides, marque de début, aucune valeur dans l\'erreur', () => {
+    ecrireSecrets(`debut\ncode ${CODE}\njeton ${JETON_OPAQUE}\n\n`);
+    expect(lireSecrets(secretsFichier)).toEqual({ present: true, debut: true, codes: [CODE], jetons: [JETON_OPAQUE], erreur: undefined });
+    expect(lireSecrets(join(dossier, 'absent')).present).toBe(false);
+    ecrireSecrets(`debut\ncode 12\n`);
+    expect(JSON.stringify(lireSecrets(secretsFichier))).not.toContain('"12"');
+    expect(lireSecrets(secretsFichier).erreur).toContain('ligne 2');
+  });
+});
+
+test.describe('fichier des secrets écrit par le scénario', () => {
+  let dossier: string;
+  test.beforeEach(() => {
+    dossier = mkdtempSync(join(tmpdir(), 'fichier-secrets-'));
+  });
+  test.afterEach(() => {
+    rmSync(dossier, { recursive: true, force: true });
+  });
+
+  test('écrit la marque de début puis chaque secret, en droits 0600, lisible par le contrôle', () => {
+    const chemin = join(dossier, 's.txt');
+    const f = FichierDesSecrets.ouvrir({ [VARIABLE_FICHIER_SECRETS]: chemin });
+    f.noter('code', CODE);
+    f.noter('jeton', JETON_OPAQUE);
+    expect(statSync(chemin).mode & 0o777).toBe(0o600);
+    expect(lireSecrets(chemin)).toEqual({ present: true, debut: true, codes: [CODE], jetons: [JETON_OPAQUE], erreur: undefined });
+  });
+
+  test('garde les droits 0600 d\'un fichier créé d\'avance par le workflow', () => {
+    const chemin = join(dossier, 's.txt');
+    writeFileSync(chemin, '', { mode: 0o600 });
+    FichierDesSecrets.ouvrir({ [VARIABLE_FICHIER_SECRETS]: chemin }).noter('code', CODE);
+    expect(statSync(chemin).mode & 0o777).toBe(0o600);
+  });
+
+  test('en CI la variable est exigée ; hors CI, sans variable, rien n\'est écrit ; une valeur avec espace est refusée', () => {
+    expect(() => FichierDesSecrets.ouvrir({ CI: 'true' })).toThrow(VARIABLE_FICHIER_SECRETS);
+    expect(() => FichierDesSecrets.ouvrir({}).noter('code', CODE)).not.toThrow();
+    const f = FichierDesSecrets.ouvrir({ [VARIABLE_FICHIER_SECRETS]: join(dossier, 's.txt') });
+    expect(() => f.noter('code', 'deux mots')).toThrow('espace');
+    expect(() => f.noter('code', 'deux mots')).not.toThrow(CODE);
+  });
+});
+
+test.describe('conditions du workflow pour les codes et les jetons exacts', () => {
+  const workflow = readFileSync(resolve(__dirname, '..', '..', '..', '.github', 'workflows', 'e2e.yml'), 'utf8');
+
+  test('le fichier des secrets est sous RUNNER_TEMP, en 0600, hors des dossiers déposés, créé avant les scénarios', () => {
+    const prepare = workflow.indexOf('- name: Préparer le fichier des secrets du scénario de connexion');
+    const scenarios = workflow.indexOf('- name: Jouer les scénarios');
+    const controle = workflow.indexOf('id: controle-fuites');
+    expect(prepare).toBeGreaterThan(0);
+    expect(prepare).toBeLessThan(scenarios);
+    expect(scenarios).toBeLessThan(controle);
+    const bloc = workflow.slice(prepare, scenarios);
+    expect(bloc).toContain('umask 077');
+    expect(bloc).toContain('chmod 600');
+    expect(bloc).toContain('fichier="$RUNNER_TEMP/secrets-e2e.txt"');
+    expect(bloc).toContain(`${VARIABLE_FICHIER_SECRETS}=$fichier`);
+    expect(bloc).toContain('"$GITHUB_ENV"');
+    // Les dossiers déposés (artefacts) ne contiennent pas RUNNER_TEMP.
+    const depots = [...workflow.matchAll(/uses: actions\/upload-artifact[\s\S]*?retention-days/g)].map((m) => m[0]).join('\n');
+    expect(depots).not.toContain('RUNNER_TEMP');
+    expect(depots).not.toContain('secrets-e2e');
+    expect(workflow).toContain('id: scenarios');
+  });
+
+  test('le contrôle lit les secrets, les exige si les scénarios ont été joués, et supprime le fichier', () => {
+    const debut = workflow.indexOf('id: controle-fuites');
+    const bloc = workflow.slice(debut, workflow.indexOf('# Affichage de diagnostic'));
+    expect(bloc).toContain('if: always()');
+    expect(bloc).toContain('ISSUE_DES_SCENARIOS: ${{ steps.scenarios.outcome }}');
+    expect(bloc).toContain('options=(--supprimer --secrets "$fichier_secrets")');
+    expect(bloc).toContain('--exiger-secrets');
+    // Les scénarios sautés (pile en échec avant) ne doivent PAS exiger le fichier : les journaux restent disponibles.
+    const condition = /if \[ (.*) \]; then\n\s+options\+=\(--exiger-secrets\)/.exec(bloc)?.[1] as string;
+    expect(condition).toContain('success');
+    expect(condition).toContain('failure');
+    expect(condition).not.toContain('skipped');
+    expect(bloc).toContain('rm -f "$fichier_secrets"');
+    // Les cibles contrôlées restent les mêmes ; le fichier des secrets n'en fait pas partie.
+    expect(bloc).toContain('tests/e2e/playwright-report tests/e2e/test-results "$JOURNAUX"');
+  });
+
+  test('aucun affichage de journal avant le contrôle, et rien ne l\'affiche dans les étapes qui ont lu les secrets', () => {
+    const debut = workflow.indexOf('id: controle-fuites');
+    const avant = workflow.slice(0, debut);
+    expect(avant).not.toMatch(/cat "?\$(FIDJU_E2E_SECRETS_FICHIER|RUNNER_TEMP)/);
+    expect(avant).not.toContain('tail -n 100 "$JOURNAUX/coeur.log"');
+    const bloc = workflow.slice(debut, workflow.indexOf('# Affichage de diagnostic'));
+    expect(bloc).not.toMatch(/\bcat\b|\bechoer\b|printf/);
   });
 });

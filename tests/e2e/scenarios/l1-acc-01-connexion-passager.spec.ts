@@ -16,6 +16,7 @@ import {
 } from '../outils/connexion-passager';
 import { lireConfig } from '../outils/config';
 import { FauxLAfricaMobile } from '../outils/faux-sms';
+import { FichierDesSecrets, type CategorieSecret } from '../outils/secrets-scenario';
 import { AdminKeycloak, attributsObligatoires, exigerPileDeDeveloppement, profilDeLaRecette } from '../outils/keycloak-admin';
 import { revendicationsDuJeton } from '../outils/chauffeur';
 import { masquerNumero, numerosDeConnexion } from '../donnees/numeros-fictifs';
@@ -73,6 +74,7 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
   const client = new ClientConnexionPassager(config);
   const secrets: Secrets = { codes: [], jetons: [], numeros: [] };
   let sms: FauxLAfricaMobile;
+  let fichierSecrets: FichierDesSecrets;
   let admin: AdminKeycloak;
   let numeroA = '';
   let numeroB = '';
@@ -85,19 +87,35 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
   let premiere: Jetons | undefined;
   let comptesAvant = 0;
 
+  /**
+   * Retient un secret pour les recherches du scénario ET l'écrit, tout de suite, dans le fichier des secrets que le
+   * contrôle de fuite du workflow lit (`outils/secrets-scenario.ts`) : ainsi un code ou un jeton est cherché même si
+   * le dernier test est sauté. Rien n'est affiché.
+   */
+  function noter(categorie: CategorieSecret, ...valeurs: string[]): void {
+    for (const valeur of valeurs) {
+      secrets[categorie === 'code' ? 'codes' : 'jetons'].push(valeur);
+      fichierSecrets.noter(categorie, valeur);
+    }
+  }
+
   test.beforeAll(async () => {
     // Garde-fou AVANT tout le reste (bouchon SMS, connexion administrateur, écriture du profil Keycloak) : ce scénario
     // écrit dans Keycloak et crée des comptes ; il ne se joue que sur la pile de développement locale (cœur sur un hôte
     // de développement, Keycloak sans chemin, royaume `fidju`, émetteur OIDC attendu). Un `FIDJU_E2E_API_URL` ou
     // `FIDJU_E2E_KEYCLOAK_URL` qui vise la recette est refusé ici, sans aucune requête d'écriture.
     await exigerPileDeDeveloppement(config);
+    // Aussitôt après le garde-fou : ouvrir le fichier des secrets (marque de début). Le contrôle de fuite sait ainsi que
+    // le scénario a commencé et que le fichier doit exister ; un code SMS est noté dès qu'il arrive au bouchon. Une pile
+    // refusée par le garde-fou n'a manipulé aucun secret : pas de marque, rien à chercher.
+    fichierSecrets = FichierDesSecrets.ouvrir();
     const tires = numerosDeConnexion(4);
     numeroA = tires[0] as string;
     numeroB = tires[1] as string;
     numeroC = tires[2] as string;
     numeroD = tires[3] as string;
     secrets.numeros.push(...tires);
-    sms = await FauxLAfricaMobile.demarrer(config.smsBouchonPort);
+    sms = await FauxLAfricaMobile.demarrer(config.smsBouchonPort, (code) => noter('code', code));
     admin = await AdminKeycloak.ouvrir(config);
 
     // Préalable : le profil utilisateur de la recette (prénom, nom et adresse facultatifs). Le cœur crée un passager sans
@@ -137,12 +155,12 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     const demande = await client.demanderCode(numero);
     expect(demande.statut, `requestOtp : ${detail(demande)}`).toBe(202);
     const code = await sms.attendreCode(numero, dejaRecus);
-    secrets.codes.push(code);
+    noter('code', code);
     const verification = await client.verifierCode(demande.corps.otpRequestId, numero, code);
     if (verification.statut === 200) {
-      secrets.jetons.push(verification.corps.accessToken, verification.corps.refreshToken);
+      noter('jeton', verification.corps.accessToken, verification.corps.refreshToken);
       if (verification.corps.idToken) {
-        secrets.jetons.push(verification.corps.idToken);
+        noter('jeton', verification.corps.idToken);
       }
     }
     return { demande, code, verification };
@@ -174,16 +192,16 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
 
     // Étape 2 : le SMS part après la réponse (ADR 0076) ; le bouchon lit le code (6 chiffres, ADR 0031).
     const code = await sms.attendreCode(numeroA, dejaRecus);
-    secrets.codes.push(code);
+    noter('code', code);
     exiger(/^[0-9]{6}$/.test(code), 'le code du SMS doit compter 6 chiffres (ADR 0031)');
 
     // Étape 3 : verifyOtp, le cœur signe le ticket, Keycloak l'accepte et rend les jetons.
     const verification = await client.verifierCode(demande.corps.otpRequestId, numeroA, code);
     expect(verification.statut, `verifyOtp : ${detail(verification)}`).toBe(200);
     const jetons = verification.corps;
-    secrets.jetons.push(jetons.accessToken, jetons.refreshToken);
+    noter('jeton', jetons.accessToken, jetons.refreshToken);
     if (jetons.idToken) {
-      secrets.jetons.push(jetons.idToken);
+      noter('jeton', jetons.idToken);
     }
     premiere = jetons;
     expect(jetons.tokenType).toBe('Bearer');
@@ -239,7 +257,7 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     const renouvellement = await client.renouveler(depart.refreshToken);
     expect(renouvellement.statut, `renouvellement : ${detail(renouvellement)}`).toBe(200);
     const nouveau = renouvellement.corps;
-    secrets.jetons.push(nouveau.access_token, nouveau.refresh_token);
+    noter('jeton', nouveau.access_token, nouveau.refresh_token);
     exiger(nouveau.access_token !== depart.accessToken, "le jeton d'accès doit être nouveau");
     exiger(nouveau.refresh_token !== depart.refreshToken, 'le jeton de renouvellement tourne : chaque jeton ne sert qu\'une fois');
     exiger(nouveau.refresh_expires_in > 0 && nouveau.refresh_expires_in <= 30 * JOURS, 'refresh_expires_in hors de 1 s à 30 jours');
@@ -304,9 +322,9 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     const demande = await client.demanderCode(numeroB);
     expect(demande.statut, `requestOtp : ${detail(demande)}`).toBe(202);
     const code = await sms.attendreCode(numeroB, dejaRecus);
-    secrets.codes.push(code);
+    noter('code', code);
     const faux = codeDifferent(code);
-    secrets.codes.push(faux);
+    noter('code', faux);
     const idDemande = demande.corps.otpRequestId;
 
     // Code faux : 422 OTP_INVALID, aucun jeton.
@@ -331,7 +349,7 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     // Le bon code marche encore (un seul essai erroné compté, loin du blocage).
     const bon = await client.verifierCode(idDemande, numeroB, code);
     expect(bon.statut, `bon code après un essai erroné : ${detail(bon)}`).toBe(200);
-    secrets.jetons.push(bon.corps.accessToken, bon.corps.refreshToken);
+    noter('jeton', bon.corps.accessToken, bon.corps.refreshToken);
     expect(bon.corps.newAccount).toBe(true);
 
     // Code déjà consommé : 422 OTP_EXPIRED, ni second compte ni nouveaux jetons.
@@ -348,9 +366,9 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     const demande = await client.demanderCode(numeroC);
     expect(demande.statut, `requestOtp : ${detail(demande)}`).toBe(202);
     const code = await sms.attendreCode(numeroC, dejaRecus);
-    secrets.codes.push(code);
+    noter('code', code);
     const faux = codeDifferent(code);
-    secrets.codes.push(faux);
+    noter('code', faux);
     const idDemande = demande.corps.otpRequestId;
 
     for (let essai = 1; essai <= 4; essai++) {

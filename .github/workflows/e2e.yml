@@ -281,9 +281,22 @@ jobs:
         working-directory: tests/e2e
         run: npm ci --no-audit --no-fund
 
+      # Fichier des secrets exacts du scénario de connexion du passager (codes SMS, jetons ; critère 5 de #671). Il est
+      # HORS des dossiers déposés en artefact (RUNNER_TEMP), en droits 0600, créé ici, avant les scénarios : le scénario y
+      # écrit chaque code et chaque jeton dès qu'il l'a, et le contrôle de fuite le lit puis le supprime. Jamais affiché.
+      - name: Préparer le fichier des secrets du scénario de connexion
+        run: |
+          set -euo pipefail
+          umask 077
+          fichier="$RUNNER_TEMP/secrets-e2e.txt"
+          : > "$fichier"
+          chmod 600 "$fichier"
+          echo "FIDJU_E2E_SECRETS_FICHIER=$fichier" >> "$GITHUB_ENV"
+
       # FIDJU_E2E_JOURNAL_COEUR : le scénario de connexion du passager relit le journal du cœur pour y chercher les
       # codes, jetons et numéros qu'il a manipulés (critère 5 de #671). FIDJU_E2E_SMS_STUB_PORT vient de l'env du job.
       - name: Jouer les scénarios
+        id: scenarios
         timeout-minutes: 20
         working-directory: tests/e2e
         env:
@@ -309,22 +322,34 @@ jobs:
       # fichiers en binaire (un octet nul n'en cache pas le contenu) et décode ce qu'un grep ne voit pas : base64 des
       # pièces jointes de rapport.json, zip en base64 de playwright-report/index.html, gzip. Il n'affiche JAMAIS le
       # contenu trouvé, seulement le fichier et des nombres ; il supprime le fichier en cause et l'étape échoue.
-      # Limites : les codes à 6 chiffres et les valeurs exactes des jetons ne sont pas connus ici ; le scénario les
-      # cherche lui-même, dans son dernier test, qui est sauté si un test échoue avant. Les numéros fictifs des autres
-      # scénarios ne sont pas cherchés. Les deux dépôts d'artefacts suivants n'ont lieu que si ce contrôle a réussi,
-      # même quand les scénarios ont échoué.
-      - name: Contrôler l'absence de jeton et de numéro de la connexion dans les rapports et les journaux
+      # Codes SMS et valeurs exactes des jetons : le scénario les écrit, dès qu'il les a, dans le fichier des secrets
+      # (étape précédente), et le contrôle les cherche lui-même (--secrets), même si le dernier test du scénario est sauté
+      # ou échoue. Un code est cherché seul (ni chiffre ni lettre autour) et seulement dans du texte, pour ne pas le
+      # confondre avec un nombre d'un décodage binaire. Si les scénarios ont été joués (étape « scenarios » ni sautée
+      # ni absente), le fichier doit exister : sinon le contrôle échoue (--exiger-secrets) ; si les scénarios n'ont pas
+      # été joués (pile en échec avant), il n'y a aucun secret à chercher et les journaux restent disponibles. Le fichier
+      # est supprimé ensuite. Les numéros fictifs des autres scénarios ne sont pas cherchés. Les deux dépôts d'artefacts
+      # suivants n'ont lieu que si ce contrôle a réussi, même quand les scénarios ont échoué.
+      - name: Contrôler l'absence de jeton, de code et de numéro de la connexion dans les rapports et les journaux
         id: controle-fuites
         if: always()
+        env:
+          ISSUE_DES_SCENARIOS: ${{ steps.scenarios.outcome }}
         run: |
           set -uo pipefail
-          node tests/e2e/outils/controle-fuites.cjs --supprimer \
+          fichier_secrets="${FIDJU_E2E_SECRETS_FICHIER:-$RUNNER_TEMP/secrets-e2e.txt}"
+          options=(--supprimer --secrets "$fichier_secrets")
+          if [ "$ISSUE_DES_SCENARIOS" = success ] || [ "$ISSUE_DES_SCENARIOS" = failure ] || [ "$ISSUE_DES_SCENARIOS" = cancelled ]; then
+            options+=(--exiger-secrets)
+          fi
+          node tests/e2e/outils/controle-fuites.cjs "${options[@]}" \
             tests/e2e/playwright-report tests/e2e/test-results "$JOURNAUX"
           code=$?
+          rm -f "$fichier_secrets"
           if [ "$code" -ne 0 ]; then
-            echo "Un jeton, un ticket ou un numéro de la connexion du passager a été trouvé, ou un fichier n'a pas pu être contrôlé en entier (ou le contrôle a échoué) : aucun artefact n'est déposé." >&2
+            echo "Un jeton, un code, un ticket ou un numéro de la connexion du passager a été trouvé, ou un fichier n'a pas pu être contrôlé en entier, ou le fichier des secrets manque (ou le contrôle a échoué) : aucun artefact n'est déposé." >&2
           else
-            echo "Aucune forme de jeton ni numéro de la connexion du passager dans les rapports et les journaux (décodés : base64, zip, gzip)."
+            echo "Aucune forme de jeton, aucun code ni jeton exact, aucun numéro de la connexion du passager dans les rapports et les journaux (décodés : base64, zip, gzip)."
           fi
           exit "$code"
 
