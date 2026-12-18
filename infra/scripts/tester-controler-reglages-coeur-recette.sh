@@ -15,7 +15,10 @@ echecs=0
 ok() { printf '  [ok]     %s\n' "$*"; }
 ko() { printf '  [ÉCHEC]  %s\n' "$*"; echecs=$((echecs + 1)); }
 
-command -v docker >/dev/null && command -v jq >/dev/null || { echo "docker (compose) et jq sont requis." >&2; exit 2; }
+if ! command -v docker >/dev/null || ! command -v jq >/dev/null; then
+  echo "docker (compose) et jq sont requis." >&2
+  exit 2
+fi
 export COMPOSE_FILE="$racine/infra/recette/compose.yaml"
 : "${FIDJU_DOMAIN:=localhost}" "${FIDJU_CORE_IMAGE:=fidju-coeur:essai}" "${FIDJU_BACKOFFICE_IMAGE:=fidju-backoffice:essai}"
 : "${FIDJU_CARTE_IMAGE:=fidju-carte:essai}" "${FIDJU_KEYCLOAK_IMAGE:=fidju-keycloak:essai}"
