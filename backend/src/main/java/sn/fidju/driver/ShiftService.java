@@ -28,6 +28,7 @@ import sn.fidju.fleet.OdometerReadingSource;
 import sn.fidju.fleet.Vehicle;
 import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.IdGenerator;
+import sn.fidju.shared.WaveQrPaymentSetting;
 
 /**
  * Services des chauffeurs (L1-DRV-01, partie 1) : ouverture, service ouvert, fermeture et liste.
@@ -83,6 +84,7 @@ class ShiftService {
     private final ShiftWavePayments waveRides;
     private final ObjectProvider<DriverRideActivity> rideActivities;
     private final ShiftCurrentRides currentRides;
+    private final WaveQrPaymentSetting waveQrSetting;
 
     ShiftService(
             ShiftRepository shifts,
@@ -97,7 +99,8 @@ class ShiftService {
             ShiftSummaries summaries,
             ShiftWavePayments waveRides,
             ObjectProvider<DriverRideActivity> rideActivities,
-            ShiftCurrentRides currentRides) {
+            ShiftCurrentRides currentRides,
+            WaveQrPaymentSetting waveQrSetting) {
         this.shifts = shifts;
         this.insertion = insertion;
         this.fleet = fleet;
@@ -111,6 +114,7 @@ class ShiftService {
         this.waveRides = waveRides;
         this.rideActivities = rideActivities;
         this.currentRides = currentRides;
+        this.waveQrSetting = waveQrSetting;
     }
 
     /** Ouverture du service du chauffeur sur le véhicule ; publie {@link ShiftOpened}. */
@@ -149,7 +153,8 @@ class ShiftService {
                 vehicleId, shiftId, OdometerReadingSource.SHIFT_START, startOdometerKm, driverId, startedAt);
         log.info("Service {} ouvert par le chauffeur {} sur le véhicule {}.", shiftId, driverId, vehicleId);
         events.publishEvent(new ShiftOpened(shiftId, driverId, vehicleId, null, false, startedAt));
-        return Shift.of(shift, VehicleSummary.of(vehicle), currentRides.of(shift));
+        return Shift.of(shift, VehicleSummary.of(vehicle), currentRides.of(shift))
+                .withWaveQrPaymentEnabled(waveQrSetting.isEnabled());
     }
 
     /**
@@ -216,7 +221,8 @@ class ShiftService {
     public Optional<Shift> current(UUID driverId, CallingTablet tablet) {
         return shifts.findByDriverIdAndStatus(driverId, ShiftStatus.OPEN)
                 .filter(shift -> tablet.isOn(shift.vehicleId()))
-                .map(shift -> Shift.of(shift, vehicleSummary(shift.vehicleId()), currentRides.of(shift)));
+                .map(shift -> Shift.of(shift, vehicleSummary(shift.vehicleId()), currentRides.of(shift))
+                        .withWaveQrPaymentEnabled(waveQrSetting.isEnabled()));
     }
 
     /** Vrai si un service est ouvert sur le véhicule (SPI {@code VehicleShiftGuard} du module Flotte). */

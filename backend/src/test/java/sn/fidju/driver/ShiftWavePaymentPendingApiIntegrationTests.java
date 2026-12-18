@@ -45,7 +45,12 @@ import sn.fidju.account.security.TestTokens;
  * service ouvert du chauffeur ; il les laisse vides. <strong>Données de test fictives</strong> : aucune donnée du
  * passager n'existe, les courses sont hélées.
  */
-@SpringBootTest(properties = "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER)
+// Réglage « paiement Wave par QR fixe actif » : inactif par défaut (ADR 0089), activé ici pour la déclaration.
+@SpringBootTest(
+        properties = {
+            "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
+            "fidju.payment.wave-qr.enabled=true"
+        })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
 @ExtendWith(OutputCaptureExtension.class)
