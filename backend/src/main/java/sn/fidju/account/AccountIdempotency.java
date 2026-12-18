@@ -23,6 +23,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.request.async.DeferredResult;
 import sn.fidju.shared.IdGenerator;
 
 /**
@@ -47,10 +48,12 @@ import sn.fidju.shared.IdGenerator;
  * </ol>
  *
  * <p><b>Attente minimale hors transaction</b> ({@link Hold}, {@code requestOtp}) : l'attente se fait après la
- * validation de la transaction, connexion rendue au pool et verrou consultatif libéré. Pour que rien ne distingue la
- * demande attendue d'une demande en cours de traitement, un marqueur en mémoire (appelant, clé) est posé avant la
- * transaction et retiré à la fin de l'attente ; tant qu'il existe, tout autre appel de même clé reçoit {@code 409
- * IDEMPOTENCY_REQUEST_IN_PROGRESS}, avant la lecture de la réponse mémorisée. Le marqueur est propre à l'instance : le
+ * validation de la transaction, connexion rendue au pool et verrou consultatif libéré, et <b>aucun fil du serveur
+ * n'est tenu</b> (réserve R5, issue #516) : la réponse est asynchrone ({@link DeferredResult}), achevée à l'échéance
+ * par {@link OtpResponseTimer}. Pour que rien ne distingue la demande attendue d'une demande en cours de traitement, un
+ * marqueur en mémoire (appelant, clé) est posé avant la transaction et retiré à l'échéance, ou plus tôt si la réponse
+ * se termine autrement (délai du conteneur, client parti, erreur) ; tant qu'il existe, tout autre appel de même clé
+ * reçoit {@code 409 IDEMPOTENCY_REQUEST_IN_PROGRESS}, avant la lecture de la réponse mémorisée. Le marqueur est propre à l'instance : le
  * pilote n'en compte qu'une (à revoir avant d'en exploiter plusieurs).
  *
  * <p>Les réponses du module ne contiennent aucun secret (ni mot de passe ni jeton). Conservation : 30 jours après la
@@ -61,6 +64,9 @@ class AccountIdempotency {
 
     static final String HEADER = "Idempotency-Key";
     static final String REPLAYED_HEADER = "Idempotent-Replayed";
+
+    /** Marge du délai asynchrone du conteneur au-delà de l'échéance de l'attente minimale. */
+    static final Duration ASYNC_TIMEOUT_MARGIN = Duration.ofSeconds(30);
 
     private final NamedParameterJdbcTemplate jdbc;
     private final TransactionTemplate transaction;
@@ -94,7 +100,7 @@ class AccountIdempotency {
 
     /**
      * Attente minimale d'une demande, comptée depuis {@code startedAtNanos} ({@link System#nanoTime()}), faite après la
-     * transaction. Elle n'a lieu que si l'opération a été traitée jusqu'au bout : {@link #due()} est appelée par
+     * transaction, sans fil tenu. Elle n'a lieu que si l'opération a été traitée jusqu'au bout : {@link #due()} est appelée par
      * l'opération pour une réponse servie ou un refus propre au numéro ; pas pour un rejeu, la
      * limite par adresse ou un {@code 409}.
      */
@@ -135,40 +141,70 @@ class AccountIdempotency {
 
     /**
      * Comme {@link #execute(Call, Supplier)}, avec l'attente minimale de {@code hold} faite après la transaction, sous
-     * un marqueur en mémoire (voir la description de la classe).
+     * un marqueur en mémoire (voir la description de la classe), <b>sans tenir de fil du serveur</b> : l'attente n'est
+     * pas un sommeil, elle est achevée par {@code timer} à l'échéance.
+     *
+     * @param whenFinished exécuté une fois, à la vraie fin de la réponse attendue (écrite, délai du conteneur ou client
+     *     parti) ; jamais appelé quand aucune attente ne reste (la méthode rend alors la réponse ou lance l'exception)
+     * @return la réponse ({@link ResponseEntity}) quand aucune attente ne reste (rejeu, {@code 409}, échéance déjà
+     *     passée, opération non traitée jusqu'au bout) ; sinon un {@link DeferredResult} que le planificateur achève à
+     *     l'échéance, avec la même réponse, ou avec la même exception qu'aurait lancée un appel immédiat (rendue alors
+     *     par {@link AccountProblemHandler}). Une exception lancée sans attente due remonte aussitôt.
      */
-    ResponseEntity<JsonNode> execute(Call call, Supplier<?> action, Hold hold) {
+    Object execute(Call call, Supplier<?> action, Hold hold, OtpResponseTimer timer, Runnable whenFinished) {
         String markerKey = call.callerId() + ":" + call.key();
         Marker mine = new Marker();
         Marker current = inFlight.compute(markerKey, (k, existing) -> existing != null && !existing.expired() ? existing : mine);
         if (current != mine) {
             return problem(inProgress(), call.instance());
         }
+        ResponseEntity<JsonNode> response = null;
+        RuntimeException failure = null;
         try {
-            try {
-                return transactional(call, action);
-            } finally {
-                // Transaction terminée (validée ou annulée), connexion rendue : l'attente ne tient plus rien.
-                if (hold.due) {
-                    mine.deadlineNanos = hold.deadline();
-                    sleepUntil(hold.deadline());
-                }
-            }
-        } finally {
+            response = transactional(call, action);
+        } catch (RuntimeException e) {
+            failure = e;
+        } catch (Error e) {
             inFlight.remove(markerKey, mine);
+            throw e;
         }
-    }
-
-    private static void sleepUntil(long deadlineNanos) {
-        long remaining = deadlineNanos - System.nanoTime();
+        // Transaction terminée (validée ou annulée), connexion rendue : l'attente ne tient plus rien.
+        long remaining = hold.due ? hold.deadline() - System.nanoTime() : 0;
         if (remaining <= 0) {
-            return;
+            inFlight.remove(markerKey, mine);
+            if (failure != null) {
+                throw failure;
+            }
+            return response;
         }
-        try {
-            Thread.sleep(remaining / 1_000_000, (int) (remaining % 1_000_000));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
+        mine.deadlineNanos = hold.deadline();
+        // Délai du conteneur : toujours nettement au-delà de l'échéance, quelle que soit min-response-time, pour qu'il ne
+        // se déclenche jamais en fonctionnement normal (il reste un filet : 503 si l'achèvement n'a jamais lieu).
+        DeferredResult<ResponseEntity<JsonNode>> deferred =
+                new DeferredResult<>(Duration.ofNanos(remaining).plus(ASYNC_TIMEOUT_MARGIN).toMillis());
+        ResponseEntity<JsonNode> served = response;
+        RuntimeException refused = failure;
+        OtpResponseTimer.Waiting waiting = timer.schedule(remaining, () -> {
+            inFlight.remove(markerKey, mine);
+            if (refused != null) {
+                deferred.setErrorResult(refused);
+            } else {
+                deferred.setResult(served);
+            }
+        });
+        // Quelle que soit la fin (réponse écrite, délai du conteneur, client parti, erreur d'écriture) : marqueur retiré
+        // (sans effet s'il l'est déjà, et sans toucher celui d'une demande ultérieure) et échéance abandonnée.
+        Runnable release = () -> {
+            inFlight.remove(markerKey, mine);
+            waiting.cancel();
+        };
+        deferred.onTimeout(release);
+        deferred.onError(error -> release.run());
+        deferred.onCompletion(() -> {
+            release.run();
+            whenFinished.run();
+        });
+        return deferred;
     }
 
     private static AccountException inProgress() {

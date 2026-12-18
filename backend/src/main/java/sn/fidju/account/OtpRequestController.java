@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.async.DeferredResult;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
@@ -56,11 +57,21 @@ import sn.fidju.shared.PhoneNumber;
  * consulté avant la réponse mémorisée : un appel concurrent de même clé reçoit {@code 409
  * IDEMPOTENCY_REQUEST_IN_PROGRESS} pendant ce temps, passager ou non. Un rejeu servi depuis la mémoire, un {@code 409}
  * et le {@code 429 RATE_LIMITED} par adresse (filtre, indépendant du rôle) n'attendent pas. Sans valeur, aucune attente.
- * Le fil de la requête reste tenu pendant cette attente (réserve R5, issue #516) : 2 s au lieu de 9 s.
  *
- * <p><b>Métriques</b> : {@code fidju.account.otp.request.duration} (durée de chaque réponse) et {@code
- * fidju.account.otp.request.overrun} (réponses ayant dépassé {@code min-response-time} de plus de {@link
- * #OVERRUN_MARGIN} : la durée trahirait alors le chemin suivi).
+ * <p><b>L'attente ne tient aucun fil du serveur</b> (réserve R5, issue #516) : la réponse est asynchrone. Une demande
+ * qui doit attendre rend la main au conteneur avec un {@link org.springframework.web.context.request.async.DeferredResult},
+ * que {@link OtpResponseTimer} (deux fils dédiés) achève à l'échéance, avec la réponse prévue ou l'exception prévue
+ * (rendue alors par {@link AccountProblemHandler}, même format). Le fil Tomcat sert donc d'autres appels pendant les 2 s.
+ * Le travail de la requête (corps, clé, transaction) reste dans le fil de la requête, avant l'attente. Le conteneur
+ * repasse ensuite la requête dans la chaîne de sécurité (second passage, répartition {@code ASYNC}) : les filtres de
+ * route, dont la limite par adresse, ne rejouent pas (filtres à passage unique) ; la règle d'autorisation du chemin
+ * exige toujours l'attribut posé au premier passage, qui reste porté par la requête. Délai du conteneur : échéance
+ * restante plus {@link AccountIdempotency#ASYNC_TIMEOUT_MARGIN}, quelle que soit {@code min-response-time}.
+ *
+ * <p><b>Métriques</b> : {@code fidju.account.otp.request.duration} (durée de chaque réponse, mesurée jusqu'à la fin de
+ * la réponse, et non jusqu'au retour du contrôleur) et {@code fidju.account.otp.request.overrun} (réponses ayant
+ * dépassé {@code min-response-time} de plus de {@link #OVERRUN_MARGIN} : la durée trahirait alors le chemin suivi) ;
+ * {@code fidju.account.otp.request.waiting} (demandes en attente de leur durée minimale).
  *
  * <p>Jamais le code ni le numéro complet dans un journal ou un message d'erreur ; les erreurs sont rendues par
  * {@link AccountProblemHandler}.
@@ -83,6 +94,7 @@ class OtpRequestController {
 
     private final OtpService otp;
     private final AccountIdempotency idempotency;
+    private final OtpResponseTimer timer;
     private final OtpProperties properties;
     private final ObjectMapper mapper;
     private final Timer duration;
@@ -91,11 +103,13 @@ class OtpRequestController {
     OtpRequestController(
             OtpService otp,
             AccountIdempotency idempotency,
+            OtpResponseTimer timer,
             OtpProperties properties,
             ObjectMapper mapper,
             MeterRegistry meters) {
         this.otp = otp;
         this.idempotency = idempotency;
+        this.timer = timer;
         this.properties = properties;
         this.mapper = mapper;
         this.duration = Timer.builder(METER_DURATION)
@@ -107,18 +121,29 @@ class OtpRequestController {
                 .register(meters);
     }
 
-    /** {@code requestOtp} : {@code 202} et {@link OtpRequestCreated}. */
+    /**
+     * {@code requestOtp} : {@code 202} et {@link OtpRequestCreated}. Retourne la réponse ({@link ResponseEntity}), ou un
+     * {@link DeferredResult} quand l'attente minimale reste à courir (voir la description de la classe).
+     */
     @PostMapping(REQUESTS)
-    public ResponseEntity<?> requestOtp(
+    public Object requestOtp(
             @RequestHeader(name = AccountIdempotency.HEADER, required = false) String idempotencyKey,
             @RequestBody OtpRequestBody body,
             HttpServletRequest http) {
         long startedAt = System.nanoTime();
+        Object outcome;
         try {
-            return serve(idempotencyKey, body, http, startedAt);
-        } finally {
+            outcome = serve(idempotencyKey, body, http, startedAt);
+        } catch (RuntimeException | Error e) {
+            recordDuration(startedAt);
+            throw e;
+        }
+        // Réponse attendue : la durée est mesurée à sa vraie fin (écrite, expirée ou abandonnée, voir serve), pas au retour
+        // d'ici.
+        if (!(outcome instanceof DeferredResult)) {
             recordDuration(startedAt);
         }
+        return outcome;
     }
 
     private void recordDuration(long startedAt) {
@@ -131,7 +156,7 @@ class OtpRequestController {
         }
     }
 
-    private ResponseEntity<?> serve(String idempotencyKey, OtpRequestBody body, HttpServletRequest http, long startedAt) {
+    private Object serve(String idempotencyKey, OtpRequestBody body, HttpServletRequest http, long startedAt) {
         PhoneNumber phone = body.phone();
         Language language = body.parsedLanguage();
         UUID key = requiredKey(idempotencyKey);
@@ -143,9 +168,10 @@ class OtpRequestController {
                 fingerprint(phone, language),
                 HttpStatus.ACCEPTED.value(),
                 http.getRequestURI());
-        // L'attente minimale se fait APRÈS la transaction (connexion rendue au pool, verrou libéré), sous un marqueur en
-        // mémoire de AccountIdempotency : un appel concurrent de même clé reçoit le même 409 pendant tout ce temps, pour
-        // un passager comme pour un numéro du personnel, sans que l'attente tienne une connexion PostgreSQL.
+        // L'attente minimale se fait APRÈS la transaction (connexion rendue au pool, verrou libéré, fil du serveur rendu),
+        // sous un marqueur en mémoire de AccountIdempotency : un appel concurrent de même clé reçoit le même 409 pendant
+        // tout ce temps, pour un passager comme pour un numéro du personnel, sans que l'attente tienne une connexion
+        // PostgreSQL ni un fil.
         Duration minimum = properties.minResponseTime();
         AccountIdempotency.Hold hold = minimum == null ? null : new AccountIdempotency.Hold(minimum, startedAt);
         Supplier<OtpRequestCreated> action = () -> {
@@ -164,7 +190,11 @@ class OtpRequestController {
                 throw e;
             }
         };
-        return hold == null ? idempotency.execute(call, action) : idempotency.execute(call, action, hold);
+        if (hold == null) {
+            return idempotency.execute(call, action);
+        }
+        // Réponse attendue sans fil tenu ; la durée est mesurée à sa vraie fin.
+        return idempotency.execute(call, action, hold, timer, () -> recordDuration(startedAt));
     }
 
     private static UUID requiredKey(String header) {
