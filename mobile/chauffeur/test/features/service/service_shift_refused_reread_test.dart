@@ -767,9 +767,32 @@ void main() {
       expect(controllerOf(c).shiftToSettleId, isNull);
     });
 
+    test('récapitulatif mal formé ou d\'un autre service : service gardé à solder, aucune ouverture', () async {
+      final FakeShiftGateway gateway = openGateway();
+      // `readSummary` rend `null` pour une réponse mal formée ou d'un autre service.
+      final FakeCloseGateway close = FakeCloseGateway()..summary = null;
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, close: close, signOut: signOut);
+      gateway.context = closedContext;
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+
+      expect(controllerOf(c).shiftToSettleId, demoShift().id);
+      controllerOf(c).startOpening();
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(signOut.calls, 0);
+
+      close.summary = demoSummary();
+      await controllerOf(c).reload();
+      await pumpEventQueue();
+
+      expect(signOut.calls, 1);
+      expect(controllerOf(c).shiftToSettleId, isNull);
+    });
+
     test('récapitulatif lu « pas fermé » : essai abandonné, l\'ouverture reste possible', () async {
       final FakeShiftGateway gateway = openGateway();
-      final FakeCloseGateway close = FakeCloseGateway()..summary = null;
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoOpenSummary();
       final FakeSignOut signOut = FakeSignOut();
       final ProviderContainer c = await started(gateway, close: close, signOut: signOut);
       gateway.context = closedContext;

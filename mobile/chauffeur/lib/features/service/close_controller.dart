@@ -454,13 +454,14 @@ class CloseController extends Notifier<CloseState> {
   Future<ShiftSummary?> _readClosedSummary(String shiftId) async => (await _readSummary(shiftId)).summary;
 
   /// Lit le récapitulatif de [shiftId] : [summary] s'il est lu, concerne ce service et le dit fermé ;
-  /// sinon `null`, avec [unreadable] vrai si la lecture a échoué (coupure, refus du cœur) et faux si elle
-  /// a réussi et dit le service pas fermé.
+  /// sinon `null`, avec [unreadable] faux seulement si un récapitulatif lisible de ce service le dit pas
+  /// fermé. Une coupure, un refus du cœur, une réponse mal formée ou d'un autre service (`null` de
+  /// [CloseGateway.readSummary]) ne disent rien du service : [unreadable] est vrai.
   Future<({ShiftSummary? summary, bool unreadable})> _readSummary(String shiftId) async {
     try {
       final ShiftSummary? summary = await _gateway.readSummary(shiftId);
-      final bool closed = summary != null && summary.closed && summary.shiftId == shiftId;
-      return (summary: closed ? summary : null, unreadable: false);
+      if (summary == null || summary.shiftId != shiftId) return (summary: null, unreadable: true);
+      return (summary: summary.closed ? summary : null, unreadable: false);
     } on Object {
       return (summary: null, unreadable: true);
     }
