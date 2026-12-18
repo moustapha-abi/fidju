@@ -73,8 +73,9 @@ const double _minZoom = 12;
 const double _maxZoom = 17;
 
 /// Cadrage qui montre le tricycle et, s'il existe, son repère : le milieu des deux, et le
-/// zoom le plus fort qui garde les deux dans une zone de 100 dp (la carte fait 220 dp de haut
-/// et plus de 300 dp de large : les repères restent au-dessus de l'attribution de 48 dp, en bas).
+/// zoom le plus fort qui garde les deux dans une zone de 80 dp (la carte fait 220 dp de haut
+/// et plus de 300 dp de large : les repères restent à 40 dp au plus du centre, donc au-dessus
+/// de l'attribution de 48 dp, en bas).
 /// Calcul d'affichage, sans règle métier.
 MapFraming trackingFraming(GeoPoint driver, GeoPoint? target) {
   if (target == null) return MapFraming(driver, _soloZoom);
@@ -90,7 +91,7 @@ MapFraming trackingFraming(GeoPoint driver, GeoPoint? target) {
   );
   if (span <= 0) return MapFraming(center, _maxZoom);
   // Une carte de zoom z fait 512 × 2^z dp pour 360 degrés.
-  final double zoom = math.log(100 * 360 / (512 * span)) / math.ln2;
+  final double zoom = math.log(80 * 360 / (512 * span)) / math.ln2;
   return MapFraming(center, zoom.clamp(_minZoom, _maxZoom).toDouble());
 }
 
