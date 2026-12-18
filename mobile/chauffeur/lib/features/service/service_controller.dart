@@ -190,11 +190,11 @@ class ServiceController extends Notifier<ServiceState> {
   /// Le cœur a dit « aucun service ouvert » (refus `NO_OPEN_SHIFT` d'une action, points rejetés
   /// hors de la période du service) alors que le téléphone est sur « Disponible » : le service
   /// a pu être fermé ailleurs (par le gestionnaire, ADR 0021). Relit le service UNE fois, par le
-  /// chemin de la lecture du démarrage ([ShiftGateway.loadContext]), et applique le résultat
-  /// comme [applyShiftRead]. Sans effet hors de « Disponible », pour un autre service que
-  /// [shiftId] s'il est donné, ou pendant une relecture déjà lancée (pas de boucle, pas de
-  /// doublon). Une lecture qui échoue (réseau, 5xx, réponse illisible) n'affirme rien : l'écran
-  /// reste tel quel. Une réponse arrivée après la fin de session n'est jamais appliquée.
+  /// chemin de la lecture du démarrage ([ShiftGateway.loadContext]), et applique le résultat comme
+  /// [applyShiftRead]. Sans effet hors de « Disponible », pour un autre service que [shiftId] s'il est
+  /// donné, ou pendant une relecture déjà lancée. Une lecture qui échoue n'affirme rien et n'est pas
+  /// répétée ; une réponse tardive (fin de session, autre service affiché entre-temps) n'est jamais
+  /// appliquée.
   Future<void> recheckOpenShift({String? shiftId}) async {
     final Shift? shown = state.shift;
     if (state.phase != ServicePhase.available || shown == null) return;
@@ -205,7 +205,7 @@ class ServiceController extends Notifier<ServiceState> {
     try {
       final ServiceContext context = await _gateway.loadContext();
       if (!_current(generation)) return;
-      applyShiftRead(context);
+      applyShiftRead(context, shiftIdAtStart: shown.id);
     } on Object {
       // Lecture impossible : rien n'est affirmé sur le service.
     } finally {
@@ -214,13 +214,17 @@ class ServiceController extends Notifier<ServiceState> {
   }
 
   /// Applique à « Disponible » une lecture RÉUSSIE du service faite par un autre chemin (relecture
-  /// de la course en cours au retour au premier plan ou du réseau, relecture après un refus) :
-  /// sans service ouvert, le service lu plus tôt est clos (règle de [_clearsShift]) ; l'accueil
-  /// « Hors service » s'affiche et le suivi des positions s'arrête (ADR 0065). Un service
-  /// ouvert, ou un écran autre que « Disponible », ne change rien. La file des actions n'est ni
-  /// lue ni modifiée, les positions déjà gardées partent comme avant.
-  void applyShiftRead(ServiceContext context) {
-    if (state.phase != ServicePhase.available || state.shift == null) return;
+  /// de la course en cours au retour au premier plan ou du réseau, relecture après un refus).
+  /// [shiftIdAtStart] est le service affiché AU DÉPART de la lecture : si l'écran en montre un autre
+  /// à l'arrivée de la réponse, elle est écartée. Sans service ouvert, le service lu plus tôt est
+  /// clos : l'accueil « Hors service » s'affiche et la mesure des positions s'arrête (ADR 0065) tout
+  /// de suite, puis [CloseController.settleClosedElsewhere] relit le récapitulatif et met fin à la
+  /// session comme après une fermeture (ADR 0010), sauf cas listés là. Un service ouvert, ou un
+  /// écran autre que « Disponible », ne change rien. La file des actions n'est ni modifiée ici
+  /// ni vidée, les positions déjà gardées partent comme avant.
+  void applyShiftRead(ServiceContext context, {required String shiftIdAtStart}) {
+    final Shift? shown = state.shift;
+    if (state.phase != ServicePhase.available || shown == null || shown.id != shiftIdAtStart) return;
     if (context.openShift != null) return;
     state = state.copyWith(
       phase: ServicePhase.offDuty,
@@ -229,6 +233,9 @@ class ServiceController extends Notifier<ServiceState> {
       clearFailure: true,
       clearShift: true,
     );
+    if (ref.exists(closeControllerProvider)) {
+      unawaited(ref.read(closeControllerProvider.notifier).settleClosedElsewhere(shown));
+    }
   }
 
   /// Le chauffeur est dans le parcours d'ouverture : contrôle, kilométrage, envoi, refus, ou

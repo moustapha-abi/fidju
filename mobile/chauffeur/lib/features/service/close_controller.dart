@@ -1,6 +1,13 @@
 import 'dart:async';
 
+import 'package:fidju_shared/fidju_shared.dart' show OutboxPendingAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../hailed/hailed_controller.dart' show hailedControllerProvider;
+import '../hailed/hailed_state.dart' show HailedPhase;
+import '../offer/offer_controller.dart' show offerControllerProvider;
+import '../offer/offer_state.dart' show OfferPhase;
+import '../queue/queue_gateway.dart' show queueGatewayProvider;
 
 import 'close_gateway.dart';
 import 'close_state.dart';
@@ -349,38 +356,84 @@ class CloseController extends Notifier<CloseState> {
     }
   }
 
-  /// `409 NO_OPEN_SHIFT` : le cœur n'a plus de service ouvert pour ce téléphone. Relit le service
-  /// (une fois, par le chemin de la lecture du démarrage) :
-  /// - aucun service ouvert : la fermeture n'est pas montrée comme refusée, l'accueil « Hors
-  ///   service » s'affiche (le service lu plus tôt est effacé, le suivi des positions s'arrête) ;
-  /// - lecture impossible (réseau, 5xx) ou service encore ouvert : rien n'est affirmé, l'état est
-  ///   « incertain » et « Actualiser » (récapitulatif du service) tranche.
-  /// Une réponse arrivée après la fin de session n'est jamais appliquée.
+  /// `409 NO_OPEN_SHIFT` : le service est déjà fermé (par le gestionnaire, par exemple). Ce n'est pas
+  /// un échec de la fermeture : le récapitulatif du service est relu, et s'il est fermé le chemin est
+  /// celui d'un succès (récapitulatif puis fin de session, ADR 0010), sous réserve de [_noActionWaiting].
+  /// - lecture impossible, ou service pas fermé selon le récapitulatif : état « incertain », rien n'est
+  ///   affirmé, « Actualiser » tranche ;
+  /// - service fermé mais une action attend dans la file : la session n'est PAS terminée (la fin de
+  ///   session supprimerait cette action), l'accueil relit le service et dit « Hors service ».
   Future<void> _settleAlreadyClosed() async {
     final int generation = _generation;
-    final bool serviceRead = state.shift != null;
-    ServiceContext? context;
-    try {
-      context = await ref.read(shiftGatewayProvider).loadContext();
-    } on Object {
-      // Lecture impossible : rien n'est affirmé sur le service.
-    }
+    final String? shiftId = state.shiftId;
+    final ShiftSummary? summary = shiftId == null ? null : await _readClosedSummary(shiftId);
     if (!_current(generation)) return;
-    if (context == null || context.openShift != null) {
+    if (summary == null) {
       state = state.copyWith(phase: ClosePhase.uncertain, clearFailure: true);
       return;
     }
-    if (ref.exists(serviceControllerProvider)) {
-      final ServiceController service = ref.read(serviceControllerProvider.notifier);
-      // Sans service lu (fermeture reprise hors réseau), l'accueil relit le service lui-même.
-      if (serviceRead) {
-        service.applyShiftRead(context);
-      } else {
-        unawaited(service.reload());
-      }
+    final bool nothingWaiting = await _noActionWaiting();
+    if (!_current(generation)) return;
+    if (nothingWaiting) {
+      _showClosed(summary);
+      return;
     }
     _stopWatch();
     state = const CloseState();
+    if (ref.exists(serviceControllerProvider)) unawaited(ref.read(serviceControllerProvider.notifier).reload());
+  }
+
+  /// « Disponible » vient d'apprendre, par une lecture réussie, qu'aucun service n'est ouvert pour
+  /// [shift] (fermé ailleurs). L'accueil est déjà « Hors service » et la mesure arrêtée. Relit le
+  /// récapitulatif : fermé, c'est le chemin d'un succès (récapitulatif puis fin de session, ADR 0010).
+  /// Aucune fin de session, et rien d'autre n'est affirmé, si : une fermeture est en cours ou en file,
+  /// une course ou un paiement est à l'écran (la fin de session n'est pas rattrapée plus tard), une action
+  /// attend dans la file ([_noActionWaiting]) ou le récapitulatif est illisible.
+  Future<void> settleClosedElsewhere(Shift shift) async {
+    final int generation = _generation;
+    bool free() => _current(generation) && state.phase == ClosePhase.idle && !state.queuedAside && !_rideOnScreen;
+    if (!free()) return;
+    final ShiftSummary? summary = await _readClosedSummary(shift.id);
+    if (!free() || summary == null) return;
+    final bool nothingWaiting = await _noActionWaiting();
+    if (!free() || !nothingWaiting) return;
+    state = state.copyWith(shift: shift, clearFailure: true);
+    _showClosed(summary);
+  }
+
+  /// Une course (hélée, proposée ou ouverte) est à l'écran : le chauffeur n'est pas coupé.
+  bool get _rideOnScreen {
+    if (ref.exists(hailedControllerProvider) && ref.read(hailedControllerProvider).phase != HailedPhase.idle) {
+      return true;
+    }
+    if (!ref.exists(offerControllerProvider)) return false;
+    return switch (ref.read(offerControllerProvider).phase) {
+      OfferPhase.offered || OfferPhase.sending || OfferPhase.accepted => true,
+      _ => false,
+    };
+  }
+
+  /// Récapitulatif de [shiftId] s'il est lisible, concerne ce service et le dit fermé ; `null` sinon
+  /// (coupure, refus du cœur, service pas fermé).
+  Future<ShiftSummary?> _readClosedSummary(String shiftId) async {
+    try {
+      final ShiftSummary? summary = await _gateway.readSummary(shiftId);
+      return summary != null && summary.closed && summary.shiftId == shiftId ? summary : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Vrai si la file locale du compte courant ne garde aucune action (encaissement, fin de course,
+  /// alerte…). La fin de session supprime la file (`OutboxRepository.onUserChanged`) : elle n'a pas
+  /// lieu tant qu'une action attend, et une file illisible ne prouve rien.
+  Future<bool> _noActionWaiting() async {
+    try {
+      final List<OutboxPendingAction> pending = await ref.read(queueGatewayProvider).watchPending().first;
+      return pending.isEmpty;
+    } on Object {
+      return false;
+    }
   }
 
   /// « Actualiser » : relit le service. Une fermeture déjà acceptée est retrouvée

@@ -802,6 +802,11 @@ class OfferController extends Notifier<OfferState> {
       if (_pendingEpoch == epoch) _recoverPending = false;
     }
 
+    // Service affiché au départ de la lecture : une lecture lente n'efface jamais un autre service.
+    final String? shownShiftId = ref.exists(serviceControllerProvider)
+        ? ref.read(serviceControllerProvider).shift?.id
+        : null;
+
     try {
       final ServiceContext context = await ref.read(shiftGatewayProvider).loadContext();
       if (stale()) return;
@@ -811,8 +816,8 @@ class OfferController extends Notifier<OfferState> {
       _stopRecoverTimer();
       // Cette lecture du service (retour de l'app au premier plan, retour du réseau) sert aussi
       // à « Disponible » : sans service ouvert, le service a été fermé ailleurs.
-      if (context.openShift == null && ref.exists(serviceControllerProvider)) {
-        ref.read(serviceControllerProvider.notifier).applyShiftRead(context);
+      if (context.openShift == null && shownShiftId != null && ref.exists(serviceControllerProvider)) {
+        ref.read(serviceControllerProvider.notifier).applyShiftRead(context, shiftIdAtStart: shownShiftId);
       }
       final String? rideId = context.openShift?.currentRideId;
       // Proposition affichée entre-temps : la course est gardée à relire à sa fin.

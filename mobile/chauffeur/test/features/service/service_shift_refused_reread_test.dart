@@ -9,6 +9,7 @@ import 'package:chauffeur/features/offer/offer_state.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/service/close_controller.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/closed_recap.dart';
 import 'package:chauffeur/features/service/close_screen.dart';
 import 'package:chauffeur/features/service/close_state.dart';
 import 'package:chauffeur/features/service/service_controller.dart';
@@ -24,6 +25,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../auth/auth_fakes.dart';
+import '../queue/queue_fakes.dart' show FakeQueueGateway, cashAction;
 import '../hailed/hailed_fakes.dart' as hf show FakeHailedGateway, FakeLocationReader;
 import '../ride/ride_fakes.dart' show FakeRideGateway;
 import 'service_fakes.dart';
@@ -80,10 +82,14 @@ void main() {
     FakeShiftGateway gateway, {
     FakeCloseGateway? close,
     hf.FakeHailedGateway? hailed,
+    FakeSignOut? signOut,
+    FakeQueueGateway? queue,
   }) async {
     final ProviderContainer c = serviceContainer(
       gateway,
       close: close,
+      signOut: signOut,
+      queue: queue,
       extra: trackingOverrides(hailed: hailed),
     );
     await c.read(sessionControllerProvider.future);
@@ -91,6 +97,14 @@ void main() {
     await pumpEventQueue();
     return c;
   }
+
+  /// Autre service ouvert du même chauffeur (autre identifiant).
+  Shift otherShift() => Shift(
+    id: '99999999-2222-4333-8444-555555555555',
+    startedAt: demoNow,
+    vehicle: demoVehicle,
+    startOdometerKm: 12486,
+  );
 
   FakeShiftGateway openGateway() => FakeShiftGateway(context: ServiceContext(openShift: demoShift()));
 
@@ -209,6 +223,28 @@ void main() {
       expect(measuredShift(c), demoShift().id);
     });
 
+    test('lecture lente qui arrive quand un autre service est affiché : jamais appliquée', () async {
+      final _ScriptedShiftGateway gateway = _ScriptedShiftGateway(context: ServiceContext(openShift: demoShift()));
+      final ProviderContainer c = await started(gateway);
+      final Completer<ServiceContext> slow = Completer<ServiceContext>();
+      gateway.scripted.add(slow);
+
+      final Future<void> rechecking = controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+      gateway.context = ServiceContext(openShift: otherShift());
+      await controllerOf(c).reload();
+      await pumpEventQueue();
+      expect(stateOf(c).shift?.id, otherShift().id);
+
+      slow.complete(closedContext);
+      await rechecking;
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.available);
+      expect(stateOf(c).shift?.id, otherShift().id);
+      expect(measuredShift(c), otherShift().id);
+    });
+
     test('la file des actions n\'est ni lue ni modifiée', () async {
       final FakeShiftGateway gateway = openGateway();
       final FakeCloseGateway close = FakeCloseGateway();
@@ -237,34 +273,34 @@ void main() {
       await pumpEventQueue();
     }
 
-    test('le service est relu : l\'accueil « Hors service » s\'affiche, jamais un refus de fermeture', () async {
+    FakeCloseGateway refusing() => FakeCloseGateway()
+      ..answer = ((int km) => const CloseRefused(CloseFailure.shiftAlreadyClosed))
+      ..summary = demoSummary();
+
+    test('récapitulatif fermé : chemin d\'un succès (récapitulatif, fin de session), jamais un refus', () async {
       final FakeShiftGateway gateway = openGateway();
-      final FakeCloseGateway close = FakeCloseGateway()
-        ..answer = ((int km) => const CloseRefused(CloseFailure.shiftAlreadyClosed));
-      final ProviderContainer c = await started(gateway, close: close);
+      final FakeCloseGateway close = refusing();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, close: close, signOut: signOut);
       final List<ClosePhase> phases = <ClosePhase>[];
       c.listen<CloseState>(closeControllerProvider, (CloseState? _, CloseState next) => phases.add(next.phase));
-      gateway.context = closedContext;
 
       await closeWith(c, '12538');
 
-      expect(close.closedShiftIds, hasLength(1), reason: 'la demande est partie une fois');
+      expect(close.closedShiftIds, hasLength(1));
+      expect(close.summaryReads, 1);
       expect(phases, isNot(contains(ClosePhase.refused)));
-      expect(closeOf(c).phase, ClosePhase.idle);
+      expect(closeOf(c).phase, ClosePhase.closed);
       expect(closeOf(c).failure, isNull);
-      expect(stateOf(c).phase, ServicePhase.offDuty);
-      expect(stateOf(c).contextUnavailable, isFalse);
-      expect(stateOf(c).shift, isNull);
-      expect(measuredShift(c), isNull);
-      expect(gateway.loadCount, 2, reason: 'une seule relecture');
+      expect(c.read(closedRecapProvider)?.summary.shiftId, demoShift().id);
+      expect(signOut.calls, 1);
+      expect(measuredShift(c), isNull, reason: 'plus aucune position après la fermeture');
     });
 
-    test('lecture impossible : l\'état reste incertain, rien n\'est affirmé, une seule tentative', () async {
-      final FakeShiftGateway gateway = openGateway();
-      final FakeCloseGateway close = FakeCloseGateway()
-        ..answer = ((int km) => const CloseRefused(CloseFailure.shiftAlreadyClosed));
-      final ProviderContainer c = await started(gateway, close: close);
-      gateway.loadError = offline;
+    test('lecture du récapitulatif impossible : incertain, rien n\'est affirmé, pas de fin de session', () async {
+      final FakeCloseGateway close = refusing()..summaryError = offline;
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(openGateway(), close: close, signOut: signOut);
 
       await closeWith(c, '12538');
 
@@ -273,61 +309,69 @@ void main() {
       expect(closeFailureText(fr, closeOf(c)), fr.closeUncertainText);
       expect(stateOf(c).phase, ServicePhase.available, reason: 'rien n\'est dit sur le service');
       expect(measuredShift(c), demoShift().id);
-      expect(gateway.loadCount, 2);
+      expect(close.summaryReads, 1, reason: 'une seule lecture');
+      expect(signOut.calls, 0);
     });
 
-    test('lecture qui rend encore un service ouvert : incertain, rien n\'est affirmé', () async {
-      final FakeShiftGateway gateway = openGateway();
-      final FakeCloseGateway close = FakeCloseGateway()
-        ..answer = ((int km) => const CloseRefused(CloseFailure.shiftAlreadyClosed));
-      final ProviderContainer c = await started(gateway, close: close);
+    test('récapitulatif qui dit le service encore ouvert : incertain, pas de fin de session', () async {
+      final FakeCloseGateway close = refusing()..summary = demoOpenSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(openGateway(), close: close, signOut: signOut);
 
       await closeWith(c, '12538');
 
       expect(closeOf(c).phase, ClosePhase.uncertain);
-      expect(stateOf(c).phase, ServicePhase.available);
-      expect(gateway.loadCount, 2);
+      expect(signOut.calls, 0);
     });
 
-    test('fermeture mise en file, refusée au renvoi : même résultat, la file n\'est pas touchée', () async {
-      final FakeShiftGateway gateway = openGateway();
-      final FakeCloseGateway close = FakeCloseGateway()..answer = ((int km) => const CloseQueued('k-ferm'));
-      final ProviderContainer c = await started(gateway, close: close);
+    test('fermeture mise en file, refusée au renvoi : même résultat', () async {
+      final FakeCloseGateway close = refusing()..answer = ((int km) => const CloseQueued('k-ferm'));
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(openGateway(), close: close, signOut: signOut);
       await closeWith(c, '12538');
       expect(closeOf(c).phase, ClosePhase.queued);
 
-      gateway.context = closedContext;
       close.emit('k-ferm', const CloseRefused(CloseFailure.shiftAlreadyClosed));
       await pumpEventQueue();
 
-      expect(closeOf(c).phase, ClosePhase.idle);
-      expect(closeOf(c).queuedAside, isFalse);
-      expect(closeOf(c).failure, isNull);
-      expect(stateOf(c).phase, ServicePhase.offDuty);
-      expect(measuredShift(c), isNull);
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(signOut.calls, 1);
       expect(close.closedShiftIds, hasLength(1), reason: 'aucun renvoi, aucune autre fermeture');
     });
 
-    test('fermeture reprise hors réseau (service non lu) : l\'accueil relit le service lui-même', () async {
+    test('un encaissement en espèces attend dans la file : session non terminée, rien de perdu', () async {
+      final FakeShiftGateway gateway = openGateway();
+      final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, close: refusing(), signOut: signOut, queue: queue);
+      gateway.context = closedContext;
+
+      await closeWith(c, '12538');
+
+      expect(signOut.calls, 0, reason: 'la fin de session supprimerait l\'encaissement en file');
+      expect(c.read(closedRecapProvider), isNull);
+      expect(closeOf(c).phase, ClosePhase.idle);
+      expect(stateOf(c).phase, ServicePhase.offDuty, reason: 'l\'accueil dit « Hors service »');
+      expect(queue.items, hasLength(1));
+      expect(queue.retries, 0);
+    });
+
+    test('fermeture reprise hors réseau (service non lu) : même chemin', () async {
       final FakeCloseGateway close = FakeCloseGateway()
         ..pendingShiftId = demoShift().id
-        ..pendingKey = 'k-avant';
+        ..pendingKey = 'k-avant'
+        ..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
       final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;
-      final ProviderContainer c = await started(gateway, close: close);
+      final ProviderContainer c = await started(gateway, close: close, signOut: signOut);
       expect(closeOf(c).phase, ClosePhase.queued);
-      expect(stateOf(c).contextUnavailable, isTrue);
 
-      gateway
-        ..loadError = null
-        ..context = closedContext;
       close.pendingShiftId = null;
       close.emit('k-avant', const CloseRefused(CloseFailure.shiftAlreadyClosed));
       await pumpEventQueue();
 
-      expect(closeOf(c).phase, ClosePhase.idle);
-      expect(stateOf(c).phase, ServicePhase.offDuty);
-      expect(stateOf(c).contextUnavailable, isFalse);
-      expect(stateOf(c).shift, isNull);
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(signOut.calls, 1);
     });
 
     test('le texte du refus n\'est jamais celui d\'un échec de fermeture', () {
@@ -337,17 +381,90 @@ void main() {
     });
   });
 
+  group('« Disponible » apprend que le service est fermé : récapitulatif et fin de session', () {
+    test('récapitulatif fermé, rien ne gêne : mesure arrêtée tout de suite, puis fin de session', () async {
+      final FakeShiftGateway gateway = openGateway();
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, close: close, signOut: signOut);
+      gateway.context = closedContext;
+
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(measuredShift(c), isNull);
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(c.read(closedRecapProvider)?.summary.shiftId, demoShift().id);
+      expect(signOut.calls, 1);
+      expect(close.summaryReads, 1);
+    });
+
+    test('récapitulatif illisible : l\'accueil « Hors service » reste, rien d\'autre n\'est affirmé', () async {
+      final FakeShiftGateway gateway = openGateway();
+      final FakeCloseGateway close = FakeCloseGateway()..summaryError = offline;
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, close: close, signOut: signOut);
+      gateway.context = closedContext;
+
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(measuredShift(c), isNull);
+      expect(closeOf(c).phase, ClosePhase.idle);
+      expect(signOut.calls, 0);
+    });
+
+    test('un encaissement en espèces attend dans la file : pas de fin de session', () async {
+      final FakeShiftGateway gateway = openGateway();
+      final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, close: close, signOut: signOut, queue: queue);
+      gateway.context = closedContext;
+
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(signOut.calls, 0);
+      expect(c.read(closedRecapProvider), isNull);
+      expect(queue.items, hasLength(1));
+    });
+
+    test('une fermeture en cours n\'est pas doublée', () async {
+      final FakeShiftGateway gateway = openGateway();
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, close: close, signOut: signOut);
+      c.read(closeControllerProvider.notifier).start(demoShift());
+      gateway.context = closedContext;
+
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+
+      expect(close.summaryReads, 0);
+      expect(signOut.calls, 0);
+      expect(closeOf(c).phase, ClosePhase.odometer);
+    });
+  });
+
   group('course hélée refusée par 409 NO_OPEN_SHIFT', () {
     test('le service est relu ; sans service ouvert, l\'accueil attend derrière le refus', () async {
       final FakeShiftGateway gateway = openGateway();
       final hf.FakeHailedGateway hailed = hf.FakeHailedGateway()
         ..createAnswer = (() => const HailedRefused(HailedFailure.noOpenShift, traceId: 'T-409'));
-      final ProviderContainer c = await started(gateway, hailed: hailed);
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, hailed: hailed, close: close, signOut: signOut);
       gateway.context = closedContext;
 
       await c.read(hailedControllerProvider.notifier).start();
       await pumpEventQueue();
 
+      // L'écran du refus est à l'écran : le chauffeur n'est pas coupé, la session n'est pas terminée.
+      expect(signOut.calls, 0);
       final HailedState hailedState = c.read(hailedControllerProvider);
       expect(hailedState.phase, HailedPhase.refused);
       expect(hailedState.failure, HailedFailure.noOpenShift);
@@ -387,7 +504,9 @@ void main() {
   group('relecture déjà faite au retour au premier plan ou du réseau (OfferController.catchUp)', () {
     test('sans service ouvert : même résultat, accueil « Hors service », plus aucun service mesuré', () async {
       final FakeShiftGateway gateway = openGateway();
-      final ProviderContainer c = await started(gateway);
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, close: close, signOut: signOut);
       c.read(offerControllerProvider);
       await pumpEventQueue();
       expect(c.read(offerControllerProvider).phase, OfferPhase.none);
@@ -400,6 +519,38 @@ void main() {
       expect(stateOf(c).phase, ServicePhase.offDuty);
       expect(stateOf(c).shift, isNull);
       expect(measuredShift(c), isNull);
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(signOut.calls, 1);
+    });
+
+    test('lecture lente qui arrive quand un autre service est affiché : jamais appliquée', () async {
+      final _ScriptedShiftGateway gateway = _ScriptedShiftGateway(context: ServiceContext(openShift: demoShift()));
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, signOut: signOut);
+      c.read(offerControllerProvider);
+      await pumpEventQueue();
+      final Completer<ServiceContext> slow = Completer<ServiceContext>();
+      gateway.scripted.add(slow);
+
+      final Future<void> catching = c.read(offerControllerProvider.notifier).catchUp();
+      await pumpEventQueue();
+      final int readsBefore = gateway.loadCount;
+
+      // Entre-temps l'écran montre un autre service (même chauffeur, nouvelle lecture).
+      gateway.context = ServiceContext(openShift: otherShift());
+      await controllerOf(c).reload();
+      await pumpEventQueue();
+      expect(stateOf(c).shift?.id, otherShift().id);
+
+      slow.complete(closedContext);
+      await catching;
+      await pumpEventQueue();
+
+      expect(readsBefore, greaterThanOrEqualTo(2));
+      expect(stateOf(c).phase, ServicePhase.available);
+      expect(stateOf(c).shift?.id, otherShift().id, reason: 'une lecture lente n\'efface pas un service ouvert');
+      expect(measuredShift(c), otherShift().id);
+      expect(signOut.calls, 0);
     });
 
     test('service ouvert, ou lecture qui échoue : rien ne change', () async {
@@ -422,12 +573,13 @@ void main() {
   });
 
   group('écran', () {
-    testWidgets('fermeture refusée par NO_OPEN_SHIFT : accueil « Hors service », aucun texte d\'échec', (
+    testWidgets('fermeture refusée par NO_OPEN_SHIFT : récapitulatif du service, aucun texte d\'échec', (
       tester,
     ) async {
       final FakeShiftGateway gateway = openGateway();
       final FakeCloseGateway close = FakeCloseGateway()
-        ..answer = ((int km) => const CloseRefused(CloseFailure.shiftAlreadyClosed));
+        ..answer = ((int km) => const CloseRefused(CloseFailure.shiftAlreadyClosed))
+        ..summary = demoSummary();
       await pumpService(tester, gateway, close: close);
       gateway.context = closedContext;
 
@@ -437,8 +589,7 @@ void main() {
       await tester.tap(find.widgetWithText(ServiceButton, fr.serviceOdometerValidate));
       await tester.pumpAndSettle();
 
-      expect(find.text(fr.serviceOffDutyTitle), findsWidgets);
-      expect(find.text(fr.serviceOffDutyPosition), findsWidgets);
+      expect(find.text(fr.closeRecapTitle), findsWidgets);
       expect(find.text(fr.closeRefusedTitle), findsNothing);
       expect(find.text(fr.closeRefusedStaysOpen), findsNothing);
       expect(find.text(fr.closeUncertainText), findsNothing);
