@@ -6,6 +6,7 @@ import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
+import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -29,6 +30,7 @@ const String folder = '../../../../../docs/design/captures/2026-12-18-chauffeur-
 
 void main() {
   setUpAll(() async {
+    await DakarTime.ensureInitialized();
     if (capture) await loadFonts();
   });
 
@@ -127,7 +129,9 @@ void main() {
         boundaryKey: boundary,
         textScale: scale,
       );
-      container.read(waveQrRefusedNoticeProvider.notifier).show('course-demo');
+      container
+          .read(waveQrRefusedNoticeProvider.notifier)
+          .show(WaveQrRefusedRide(rideId: 'course-demo', amountXof: 500, completedAt: DateTime.utc(2026, 12, 18, 14, 32)));
       await tester.pumpAndSettle();
       expect(find.text(fr.waveQrUnavailableTitle), findsOneWidget);
       await shoot(tester, '05-avis-declaration-refusee-disponible-$suffix');

@@ -3,12 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
+import '../../offer/offer_format.dart' show formatXof;
 import '../wave_qr_availability.dart';
 
 /// Avis sur « Disponible » : une déclaration « payé par Wave » gardée sur le téléphone a été
 /// refusée par le cœur (`422 PAYMENT_PROVIDER_NOT_AVAILABLE`, réglage inactif, ADR 0089) alors
 /// que le chauffeur avait quitté l'écran. Même titre et même texte que le refus affiché à
-/// l'écran « Paiement par Wave ». Reste jusqu'à « Fermer » ou jusqu'à l'encaissement de la
+/// l'écran « Paiement par Wave ». Reste jusqu'à « J'ai lu » ou jusqu'à l'encaissement de la
 /// course ; remis à zéro au changement de chauffeur. Absent sans refus : aucun bouton n'est
 /// désactivé.
 class WaveQrRefusedNoticeCard extends ConsumerWidget {
@@ -16,9 +17,11 @@ class WaveQrRefusedNoticeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (ref.watch(waveQrRefusedNoticeProvider) == null) return const SizedBox.shrink();
+    final WaveQrRefusedRide? refused = ref.watch(waveQrRefusedNoticeProvider);
+    if (refused == null) return const SizedBox.shrink();
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextTheme text = FidjuTypography.of(context);
+    final String? rideLine = _rideLine(l10n, refused);
     return Padding(
       padding: const EdgeInsets.only(bottom: FidjuSpacing.md),
       child: Semantics(
@@ -55,6 +58,18 @@ class WaveQrRefusedNoticeCard extends ConsumerWidget {
                     ),
                   ],
                 ),
+                if (rideLine != null) ...<Widget>[
+                  const SizedBox(height: FidjuSpacing.xs),
+                  Text(
+                    rideLine,
+                    key: const ValueKey<String>('avis-declaration-wave-course'),
+                    style: text.bodyMedium!.copyWith(
+                      color: FidjuColors.white,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: FidjuSpacing.sm),
                 Text(
                   l10n.waveQrFailureUnavailable,
@@ -69,7 +84,7 @@ class WaveQrRefusedNoticeCard extends ConsumerWidget {
                     ),
                     onPressed: () => ref.read(waveQrRefusedNoticeProvider.notifier).clear(),
                     child: Text(
-                      l10n.serviceClose,
+                      l10n.waveQrNoticeRead,
                       style: text.bodyMedium!.copyWith(
                         color: FidjuColors.yellow,
                         fontWeight: FontWeight.w800,
@@ -84,5 +99,16 @@ class WaveQrRefusedNoticeCard extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// « Course de 500 FCFA terminée à 14:32 » (heure de Dakar), « Course de 500 FCFA » sans
+  /// heure ; `null` sans montant : pas de ligne. Aucune donnée du passager.
+  static String? _rideLine(AppLocalizations l10n, WaveQrRefusedRide ride) {
+    final int? amount = ride.amountXof;
+    if (amount == null) return null;
+    final String amountText = l10n.offerAmountValue(formatXof(amount));
+    final DateTime? completedAt = ride.completedAt;
+    if (completedAt == null) return l10n.waveQrNoticeRide(amountText);
+    return l10n.waveQrNoticeRideAt(amountText, DakarTime.formatTime(completedAt));
   }
 }

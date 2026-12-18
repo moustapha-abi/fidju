@@ -85,16 +85,16 @@ void main() {
       expect(button(fr.rideCollectCash), findsOneWidget);
     });
 
-    test('le message dit : pas enregistrée, course non payée, espèces possibles, gestionnaire', () {
+    test('le message dit : Wave indisponible, rien d’enregistré, course non payée, gestionnaire, espèces', () {
       final String text = fr.waveQrFailureUnavailable;
 
-      expect(text, contains('pas enregistrée'));
-      expect(text, contains('non payée'));
-      expect(text, contains('espèces'));
-      expect(text, contains('gestionnaire de flotte'));
+      expect(
+        text,
+        'Wave n’est pas disponible pour le moment. Rien n’est enregistré\u00a0: la course n’est pas payée. '
+        'Le passager a déjà payé par Wave\u00a0? Prévenez le gestionnaire de flotte. Sinon, encaissez en espèces.',
+      );
       // Le cas « déjà payé » passe avant les espèces.
-      expect(text.indexOf('déjà payé'), lessThan(text.indexOf('encaisser en espèces')));
-      expect(text, endsWith('Si le passager a déjà payé par Wave, prévenez le gestionnaire de flotte. Sinon, vous pouvez encaisser en espèces.'));
+      expect(text.indexOf('déjà payé'), lessThan(text.indexOf('encaissez en espèces')));
       // Aucune invitation à faire payer de nouveau (ni à déclarer de nouveau).
       for (final String forbidden in <String>['de nouveau', 'à nouveau', 'recommenc', 'réessay', 'Déclarez']) {
         expect(text, isNot(contains(forbidden)), reason: forbidden);
@@ -174,12 +174,12 @@ void main() {
       expect(find.byType(RideButton), findsOneWidget);
       expect(tester.getSize(button(fr.rideCollectCash)).height, greaterThanOrEqualTo(96));
       final String text = fr.waveQrExpiredClosedText;
-      expect(text, contains('n’a pas été enregistrée'));
-      expect(text, contains('pas payée'));
-      expect(text, contains('espèces'));
-      expect(text, contains('gestionnaire de flotte'));
-      expect(text.indexOf('déjà payé'), lessThan(text.indexOf('encaisser en espèces')));
-      expect(text, endsWith('Si le passager a déjà payé par Wave, prévenez le gestionnaire de flotte. Sinon, vous pouvez encaisser en espèces.'));
+      expect(
+        text,
+        'Ce que vous aviez déclaré sur le téléphone n’a pas été enregistré. La course n’est pas payée. '
+        'Le passager a déjà payé par Wave\u00a0? Prévenez le gestionnaire de flotte. Sinon, encaissez en espèces.',
+      );
+      expect(text.indexOf('déjà payé'), lessThan(text.indexOf('encaissez en espèces')));
       for (final String forbidden in <String>['de nouveau', 'à nouveau', 'Déclarez']) {
         expect(text, isNot(contains(forbidden)), reason: forbidden);
       }
@@ -237,12 +237,12 @@ void main() {
         expect(value.toLowerCase(), isNot(contains('confirmé')), reason: key);
         // Deux-points précédé d'une espace insécable, jamais d'une espace ordinaire.
         expect(value, isNot(contains(' :')), reason: key);
+        expect(value, isNot(contains(' ?')), reason: key);
+        expect(arb['@$key'].toString(), isNot(contains('relire par le design')), reason: key);
         expect(arb['@$key'], isNotNull, reason: key);
       }
-      expect(
-        arb['waveQrExpiredClosedText']! as String,
-        contains('FIDJU\u00a0:'),
-      );
+      expect(arb['waveQrFailureUnavailable']! as String, contains('enregistré\u00a0:'));
+      expect(arb['waveQrExpiredClosedText']! as String, contains('Wave\u00a0?'));
     });
   });
 }

@@ -5,6 +5,7 @@ import 'package:chauffeur/features/payment/wave_qr_controller.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
 import 'package:chauffeur/features/payment/widgets/wave_qr_refused_notice_card.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
+import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/service/service_scope_listener.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -28,7 +29,8 @@ void main() {
     (Ref ref) => ServiceScopeListener(ref),
   );
 
-  Future<(ProviderContainer, FakeWaveQrGateway, FakeCashGateway)> queued() async {
+  Future<(ProviderContainer, FakeWaveQrGateway, FakeCashGateway)> queued({DateTime? completedAt}) async {
+    final DriverRide shown = completedRide(completedAt: completedAt);
     final FakeWaveQrGateway waveQr = FakeWaveQrGateway()
       ..answer = (String _, int _) => const WaveQrQueued('k1');
     final FakeCashGateway cash = FakeCashGateway();
@@ -37,11 +39,11 @@ void main() {
       extra: <Override>[
         waveQrGatewayProvider.overrideWithValue(waveQr),
         cashGatewayProvider.overrideWithValue(cash),
-        rideGatewayProvider.overrideWithValue(ride.FakeRideGateway(ride: completedRide())),
+        rideGatewayProvider.overrideWithValue(ride.FakeRideGateway(ride: shown)),
         rideClockProvider.overrideWithValue(() => ride.demoNow),
       ],
     );
-    await c.read(waveQrControllerProvider.notifier).open(completedRide());
+    await c.read(waveQrControllerProvider.notifier).open(shown);
     await pumpEventQueue();
     await c.read(waveQrControllerProvider.notifier).declare();
     await pumpEventQueue();
@@ -50,14 +52,18 @@ void main() {
 
   const WaveQrRefused refusal = WaveQrRefused(WaveQrFailure.providerNotAvailable);
 
-  test('refus reçu écran quitté : l’avis désigne la course', () async {
-    final (ProviderContainer c, FakeWaveQrGateway waveQr, _) = await queued();
+  test('refus reçu écran quitté : l’avis désigne la course, son montant dû et son heure de fin', () async {
+    final DateTime completedAt = DateTime.utc(2026, 12, 18, 14, 32);
+    final (ProviderContainer c, FakeWaveQrGateway waveQr, _) = await queued(completedAt: completedAt);
     expect(c.read(waveQrRefusedNoticeProvider), isNull);
 
     waveQr.emit('k1', refusal);
     await pumpEventQueue();
 
-    expect(c.read(waveQrRefusedNoticeProvider), ride.demoRideId);
+    final WaveQrRefusedRide? notice = c.read(waveQrRefusedNoticeProvider);
+    expect(notice?.rideId, ride.demoRideId);
+    expect(notice?.amountXof, 500);
+    expect(notice?.completedAt, completedAt);
   });
 
   test('refus reçu écran ouvert : le message est à l’écran, pas d’avis', () async {
@@ -84,7 +90,7 @@ void main() {
       final (ProviderContainer c, FakeWaveQrGateway waveQr, _) = await queued();
       waveQr.emit('k1', refusal);
       await pumpEventQueue();
-      expect(c.read(waveQrRefusedNoticeProvider), ride.demoRideId);
+      expect(c.read(waveQrRefusedNoticeProvider)?.rideId, ride.demoRideId);
 
       final ServiceScopeListener l = c.read(listenerProvider);
       await (expired ? l.onSessionExpired() : l.onUserChanged());
@@ -99,7 +105,7 @@ void main() {
     await pumpEventQueue();
 
     c.read(waveQrRefusedNoticeProvider.notifier).clear(rideId: 'autre-course');
-    expect(c.read(waveQrRefusedNoticeProvider), ride.demoRideId);
+    expect(c.read(waveQrRefusedNoticeProvider)?.rideId, ride.demoRideId);
 
     await c.read(cashControllerProvider.notifier).open(completedRide());
     await pumpEventQueue();
@@ -109,8 +115,7 @@ void main() {
     expect(c.read(waveQrRefusedNoticeProvider), isNull);
   });
 
-  testWidgets('la carte dit le même titre et le même texte, et « Fermer » la retire', (tester) async {
-    final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
+  Future<ProviderContainer> pumpCard(WidgetTester tester) async {
     final ProviderContainer c = ProviderContainer();
     addTearDown(c.dispose);
     await tester.pumpWidget(
@@ -125,19 +130,66 @@ void main() {
         ),
       ),
     );
+    return c;
+  }
+
+  testWidgets('la carte dit le titre, la course et le texte, et « J’ai lu » la retire', (tester) async {
+    final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
+    final ProviderContainer c = await pumpCard(tester);
     expect(find.text(fr.waveQrUnavailableTitle), findsNothing);
 
-    c.read(waveQrRefusedNoticeProvider.notifier).show(ride.demoRideId);
+    c
+        .read(waveQrRefusedNoticeProvider.notifier)
+        .show(WaveQrRefusedRide(rideId: ride.demoRideId, amountXof: 500, completedAt: DateTime.utc(2026, 12, 18, 14, 32)));
     await tester.pump();
 
     expect(find.text(fr.waveQrUnavailableTitle), findsOneWidget);
+    expect(find.text('Course de 500 FCFA terminée à 14:32'), findsOneWidget);
     expect(find.text(fr.waveQrFailureUnavailable), findsOneWidget);
-    expect(tester.getSize(find.widgetWithText(TextButton, fr.serviceClose)).height, greaterThanOrEqualTo(48));
+    // Le titre, puis la course, puis le texte.
+    expect(
+      tester.getTopLeft(find.text(fr.waveQrUnavailableTitle)).dy,
+      lessThan(tester.getTopLeft(find.text('Course de 500 FCFA terminée à 14:32')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('Course de 500 FCFA terminée à 14:32')).dy,
+      lessThan(tester.getTopLeft(find.text(fr.waveQrFailureUnavailable)).dy),
+    );
+    expect(fr.waveQrNoticeRead, 'J’ai lu');
+    expect(find.text(fr.serviceClose), findsNothing);
+    expect(tester.getSize(find.widgetWithText(TextButton, fr.waveQrNoticeRead)).height, greaterThanOrEqualTo(48));
 
-    await tester.tap(find.widgetWithText(TextButton, fr.serviceClose));
+    await tester.tap(find.widgetWithText(TextButton, fr.waveQrNoticeRead));
     await tester.pump();
 
     expect(find.text(fr.waveQrUnavailableTitle), findsNothing);
     expect(c.read(waveQrRefusedNoticeProvider), isNull);
+  });
+
+  testWidgets('heure de fin absente : « Course de 500 FCFA » seulement', (tester) async {
+    final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
+    final ProviderContainer c = await pumpCard(tester);
+
+    c.read(waveQrRefusedNoticeProvider.notifier).show(WaveQrRefusedRide(rideId: ride.demoRideId, amountXof: 1400));
+    await tester.pump();
+
+    expect(find.text('Course de 1\u00a0400 FCFA'), findsOneWidget);
+    expect(find.textContaining('terminée'), findsNothing);
+    expect(find.text(fr.waveQrFailureUnavailable), findsOneWidget);
+  });
+
+  testWidgets('montant absent : pas de ligne de course, le reste de l’avis est là', (tester) async {
+    final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
+    final ProviderContainer c = await pumpCard(tester);
+
+    c
+        .read(waveQrRefusedNoticeProvider.notifier)
+        .show(WaveQrRefusedRide(rideId: ride.demoRideId, completedAt: DateTime.utc(2026, 12, 18, 14, 32)));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey<String>('avis-declaration-wave-course')), findsNothing);
+    expect(find.textContaining('Course de'), findsNothing);
+    expect(find.text(fr.waveQrUnavailableTitle), findsOneWidget);
+    expect(find.text(fr.waveQrFailureUnavailable), findsOneWidget);
   });
 }

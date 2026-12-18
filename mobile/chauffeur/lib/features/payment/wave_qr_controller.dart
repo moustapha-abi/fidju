@@ -333,8 +333,8 @@ class WaveQrController extends Notifier<WaveQrState> {
         // même si la déclaration vient de la file et que le chauffeur a quitté l'écran.
         if (failure == WaveQrFailure.providerNotAvailable) {
           _markProviderRefused();
-          final String? rideId = state.ride?.id;
-          if (!screenOpen && rideId != null) _announceRefusal(rideId);
+          final DriverRide? refused = state.ride;
+          if (!screenOpen && refused != null) _announceRefusal(refused);
         }
         if (state.ride?.status == RideStatus.paid) {
           // Course vue payée entre-temps : aucun refus ni geste ne s'affiche.
@@ -373,9 +373,14 @@ class WaveQrController extends Notifier<WaveQrState> {
 
   /// Écran quitté (« Je suis disponible », retour) : l'accueil dit que la déclaration n'a pas
   /// été enregistrée.
-  void _announceRefusal(String rideId) {
+  void _announceRefusal(DriverRide ride) {
     try {
-      ref.read(waveQrRefusedNoticeProvider.notifier).show(rideId);
+      final WaveQrRefusedRide refused = WaveQrRefusedRide(
+        rideId: ride.id,
+        amountXof: ride.amountDueXof,
+        completedAt: ride.completedAt,
+      );
+      ref.read(waveQrRefusedNoticeProvider.notifier).show(refused);
     } on Object {
       // Avis impossible : le bouton reste masqué, rien d'autre.
     }

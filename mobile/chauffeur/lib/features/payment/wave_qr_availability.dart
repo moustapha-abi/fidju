@@ -21,25 +21,40 @@ class WaveQrRefusedShift extends Notifier<String?> {
 final NotifierProvider<WaveQrRefusedShift, String?> waveQrRefusedShiftProvider =
     NotifierProvider<WaveQrRefusedShift, String?>(WaveQrRefusedShift.new);
 
+/// Course dont la déclaration a été refusée, telle que l'avis de l'accueil la nomme : son
+/// identifiant, son montant dû et l'heure de fin que le cœur a servis. Aucune donnée du
+/// passager.
+class WaveQrRefusedRide {
+  const WaveQrRefusedRide({required this.rideId, this.amountXof, this.completedAt});
+
+  final String rideId;
+
+  /// Montant dû en francs CFA entiers (`amountDueXof`) ; `null` s'il n'est pas connu.
+  final int? amountXof;
+
+  /// Heure de fin de la course (`completedAt`) ; `null` si le cœur ne la sert pas.
+  final DateTime? completedAt;
+}
+
 /// Course dont la déclaration, gardée sur le téléphone, a été refusée par le cœur
 /// (`422 PAYMENT_PROVIDER_NOT_AVAILABLE`) alors que l'écran « Paiement par Wave » était déjà
-/// quitté : l'accueil le dit (`WaveQrRefusedNoticeCard`) jusqu'à ce que le chauffeur ferme
-/// l'avis ou encaisse la course. `null` sans avis. En mémoire seulement, remis à zéro à la fin
-/// de session et au changement de compte.
-class WaveQrRefusedNotice extends Notifier<String?> {
+/// quitté : l'accueil le dit (`WaveQrRefusedNoticeCard`) jusqu'à ce que le chauffeur marque
+/// l'avis comme lu ou encaisse la course. `null` sans avis. En mémoire seulement (montant et
+/// heure compris), remis à zéro à la fin de session et au changement de compte.
+class WaveQrRefusedNotice extends Notifier<WaveQrRefusedRide?> {
   @override
-  String? build() => null;
+  WaveQrRefusedRide? build() => null;
 
-  void show(String rideId) => state = rideId;
+  void show(WaveQrRefusedRide ride) => state = ride;
 
   /// Ferme l'avis ; [rideId] : seulement s'il concerne cette course.
   void clear({String? rideId}) {
-    if (rideId == null || state == rideId) state = null;
+    if (rideId == null || state?.rideId == rideId) state = null;
   }
 }
 
-final NotifierProvider<WaveQrRefusedNotice, String?> waveQrRefusedNoticeProvider =
-    NotifierProvider<WaveQrRefusedNotice, String?>(WaveQrRefusedNotice.new);
+final NotifierProvider<WaveQrRefusedNotice, WaveQrRefusedRide?> waveQrRefusedNoticeProvider =
+    NotifierProvider<WaveQrRefusedNotice, WaveQrRefusedRide?>(WaveQrRefusedNotice.new);
 
 /// Vrai si l'app offre le paiement Wave par le QR fixe du marchand (ADR 0089).
 ///

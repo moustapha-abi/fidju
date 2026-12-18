@@ -34,6 +34,7 @@ DriverRide demoRide({
   int revision = 3,
   RideOrigin? origin = RideOrigin.app,
   RideCancelAuthor? cancelledBy,
+  DateTime? completedAt,
 }) => DriverRide(
   id: id,
   status: status,
@@ -46,6 +47,7 @@ DriverRide demoRide({
   revision: revision,
   origin: origin,
   cancelledBy: cancelledBy,
+  completedAt: completedAt,
 );
 
 /// Course `ANNULEE` telle que le cœur la sert au chauffeur (`Ride` du contrat) : [role] est

@@ -2090,15 +2090,40 @@
   },
   "waveQrUnavailableTitle": "Paiement par Wave indisponible",
   "@waveQrUnavailableTitle": {
-    "description": "Titre du refus 422 PAYMENT_PROVIDER_NOT_AVAILABLE de la déclaration « payé par Wave » (réglage du cœur inactif, ADR 0089), direct ou reçu après une mise en file, et de l'écran prêt dont le réglage est devenu inactif. Distinct du refus générique « Déclaration refusée ». À relire par le design."
+    "description": "Titre du refus 422 PAYMENT_PROVIDER_NOT_AVAILABLE de la déclaration « payé par Wave » (réglage du cœur inactif, ADR 0089), direct ou reçu après une mise en file, et de l'écran prêt dont le réglage est devenu inactif. Distinct du refus générique « Déclaration refusée »."
   },
-  "waveQrFailureUnavailable": "La déclaration n’est pas enregistrée\u00a0: la course reste non payée. Si le passager a déjà payé par Wave, prévenez le gestionnaire de flotte. Sinon, vous pouvez encaisser en espèces.",
+  "waveQrFailureUnavailable": "Wave n’est pas disponible pour le moment. Rien n’est enregistré\u00a0: la course n’est pas payée. Le passager a déjà payé par Wave\u00a0? Prévenez le gestionnaire de flotte. Sinon, encaissez en espèces.",
   "@waveQrFailureUnavailable": {
-    "description": "Texte du refus 422 PAYMENT_PROVIDER_NOT_AVAILABLE (ADR 0089) : déclaration non enregistrée, course non payée, espèces possibles. N'invite jamais à faire payer de nouveau un passager qui a déjà payé par Wave : le chauffeur prévient son gestionnaire. À relire par le design."
+    "description": "Texte du refus 422 PAYMENT_PROVIDER_NOT_AVAILABLE (ADR 0089) : déclaration non enregistrée, course non payée, espèces possibles. N'invite jamais à faire payer de nouveau un passager qui a déjà payé par Wave : le chauffeur prévient son gestionnaire."
   },
-  "waveQrExpiredClosedText": "La déclaration gardée sur le téléphone n’a pas été enregistrée par FIDJU\u00a0: la course n’est pas payée. Le paiement par Wave n’est pas disponible pour le moment. Si le passager a déjà payé par Wave, prévenez le gestionnaire de flotte. Sinon, vous pouvez encaisser en espèces.",
+  "waveQrExpiredClosedText": "Ce que vous aviez déclaré sur le téléphone n’a pas été enregistré. La course n’est pas payée. Le passager a déjà payé par Wave\u00a0? Prévenez le gestionnaire de flotte. Sinon, encaissez en espèces.",
   "@waveQrExpiredClosedText": {
-    "description": "Texte de « Déclaration non prise en compte » quand le paiement Wave par QR n'est plus offert (réglage inactif, ADR 0089) : remplace « Déclarez-la de nouveau », sans bouton de déclaration. À relire par le design."
+    "description": "Texte de « Déclaration non prise en compte » quand le paiement Wave par QR n'est plus offert (réglage inactif, ADR 0089) : remplace « Déclarez-la de nouveau », sans bouton de déclaration."
+  },
+  "waveQrNoticeRead": "J’ai lu",
+  "@waveQrNoticeRead": {
+    "description": "Bouton de l'avis « Paiement par Wave indisponible » sur « Disponible » : retire l'avis. Distinct de « Fermer », qui se confond avec « Fermer mon service »."
+  },
+  "waveQrNoticeRideAt": "Course de {amount} terminée à {time}",
+  "@waveQrNoticeRideAt": {
+    "description": "Ligne de l'avis sur « Disponible » qui nomme la course dont la déclaration a été refusée : montant dû et heure de fin (heure de Dakar), sans donnée du passager.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "waveQrNoticeRide": "Course de {amount}",
+  "@waveQrNoticeRide": {
+    "description": "Même ligne quand l'heure de fin de la course n'est pas connue.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
   },
   "waveQrFailureRefused": "La déclaration n’a pas été acceptée. Prévenez le gestionnaire de flotte.",
   "@waveQrFailureRefused": {
