@@ -308,7 +308,8 @@ class ServiceController extends Notifier<ServiceState> {
   void _watchSettle() {
     final Shift? shift = _toSettle;
     if (shift == null || _settleWatches.isNotEmpty || _settleQueueWatch != null) return;
-    void retry() => unawaited(_trySettle());
+    // Hors de la notification en cours : l'essai peut changer l'état du service et de la fermeture.
+    void retry() => scheduleMicrotask(() => unawaited(_trySettle()));
     if (ref.exists(hailedControllerProvider)) {
       _settleWatches.add(ref.listen(hailedControllerProvider.select((HailedState s) => s.phase), (_, _) => retry()));
     }

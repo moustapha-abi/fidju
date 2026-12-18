@@ -75,6 +75,10 @@ class FakeShiftGateway implements ShiftGateway {
   final StreamController<(String, OpenShiftResult)> queued =
       StreamController<(String, OpenShiftResult)>.broadcast();
 
+  /// Vrai : un service ouvert accepté est rendu par les lectures suivantes du service, comme le cœur
+  /// (les écrans d'ouverture le posent ; les tests de session ne le veulent pas).
+  bool reflectsOpened = false;
+
   /// Résultat tardif de l'action de clé [key] (retour du réseau).
   void emit(String key, OpenShiftResult result) {
     _reflectOpened(result);
@@ -83,7 +87,7 @@ class FakeShiftGateway implements ShiftGateway {
 
   /// Comme le cœur : un service ouvert est rendu par les lectures suivantes du service.
   void _reflectOpened(OpenShiftResult result) {
-    if (result is ShiftOpened) context = ServiceContext(openShift: result.shift, tablet: context.tablet);
+    if (reflectsOpened && result is ShiftOpened) context = ServiceContext(openShift: result.shift, tablet: context.tablet);
   }
 
   @override
@@ -350,6 +354,7 @@ Future<ProviderContainer> pumpService(
   List<Override> extra = const <Override>[],
 }) async {
   usePhonePortrait(tester);
+  gateway.reflectsOpened = true;
   final ProviderContainer container = serviceContainer(
     gateway,
     close: close,

@@ -687,10 +687,11 @@ void main() {
     ) async {
       final FakeShiftGateway gateway = openGateway();
       final FakeCloseGateway close = FakeCloseGateway()
-        ..answer = ((int km) => const CloseRefused(CloseFailure.shiftAlreadyClosed))
-        ..summary = demoSummary();
+        ..answer = ((int km) => const CloseRefused(CloseFailure.shiftAlreadyClosed));
       await pumpService(tester, gateway, close: close);
+      // Le service est fermé ailleurs : le cœur le dit à partir de maintenant.
       gateway.context = closedContext;
+      close.summary = demoSummary();
 
       await tester.tap(find.widgetWithText(ServiceButton, fr.serviceCloseShift));
       await tester.pumpAndSettle();
