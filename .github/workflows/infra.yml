@@ -780,6 +780,13 @@ jobs:
           fi
           cat "$RUNNER_TEMP/controles/reglages-illisible.log"
           grep -qF 'ATTENTION : client fidju-backend : le fichier fidju_backend_client_secret est illisible' "$RUNNER_TEMP/controles/reglages-illisible.log"
+          # La ligne ATTENTION s'écrit AVANT la désactivation du client : attendre la fin des réglages du nouveau processus
+          # avant de lire l'état du client (sinon la lecture arrive parfois entre les deux).
+          depuis="$(docker inspect --format '{{.State.StartedAt}}' "$(docker compose ps -q keycloak)")"
+          for _ in $(seq 1 60); do
+            [ -z "$(docker compose logs --no-color --since "$depuis" keycloak 2>&1 | grep -F 'réglages terminés' || true)" ] || break
+            sleep 2
+          done
           essayer desactive "$RUNNER_TEMP/bon-secret" | tee "$RUNNER_TEMP/controles/essai-illisible.log"
           chmod u+w "$fichier"; cat "$RUNNER_TEMP/bon-secret" > "$fichier"; chmod 0444 "$fichier"
           redemarrer_keycloak | tee "$RUNNER_TEMP/controles/reglages-retour.log"
