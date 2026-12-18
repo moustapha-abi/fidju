@@ -160,6 +160,8 @@ class WaveQrPaymentSettingApiIntegrationTests {
             UUID ride = insertRide("HELEE", rideStatus, driverA, V1, shiftA, 0, "CASH");
             expectProblem(declare(ride, UUID.randomUUID(), body(1)), 409, "PAYMENT_NOT_ALLOWED_IN_STATUS");
             assertThat(rideStatus(ride)).isEqualTo(rideStatus);
+            // Une seule course active par chauffeur (rides_active_driver_uk) : place au statut suivant.
+            jdbc.update("DELETE FROM fidju.rides WHERE id = ?", ride);
         }
     }
 
