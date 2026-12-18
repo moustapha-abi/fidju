@@ -651,6 +651,7 @@ window.I18N = {
     'bo.fs.toastDeconnexion': 'Déconnexion non prototypée',
     'bo.fs.toastCourses': 'Écran «\u00a0Courses\u00a0» non prototypé à ce stade',
     'bo.fs.toastAccueil': 'Accueil du back-office non prototypé à ce stade',
+    'bo.fs.toastAutreService': 'La maquette se joue avec le service de {nom}',
     'bo.fs.titreServices': 'Chauffeurs et services',
     'bo.fs.introPage': 'Le planning des services prévus, puis les services ouverts par les chauffeurs et fermés par eux ou par un gestionnaire de flotte. Les heures sont celles de Dakar.',
     'bo.fs.planning': 'Planning des services',

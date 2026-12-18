@@ -58,7 +58,7 @@
     if (l.ferme) {
       statut = '<span class="fsb-badge fsb-b-ferme">' + t('bo.fs.ferme') + '</span>' + (l.par === 'FLEET_MANAGER' ? '<span class="fsb-sub">' + t('bo.fs.parGestionnaire') + '</span>' : '');
     } else {
-      statut = '<span class="fsb-badge fsb-b-ouvert">' + t('bo.fs.ouvert') + '</span>' + (o.action ? '<button type="button" class="fsb-lienact" data-go="fs-volet" aria-label="' + t('bo.fs.fermerAria', { nom: l.chauffeur, jour: jh(l.ouvert).jour, heure: jh(l.ouvert).heure }) + '">' + t('bo.fs.fermerService') + '</button>' : '');
+      statut = '<span class="fsb-badge fsb-b-ouvert">' + t('bo.fs.ouvert') + '</span>' + (o.action ? '<button type="button" class="fsb-lienact" ' + (l.joue ? 'data-go="fs-volet"' : 'data-toast="' + t('bo.fs.toastAutreService', { nom: PAPE.nom }) + '"') + ' aria-label="' + t('bo.fs.fermerAria', { nom: l.chauffeur, jour: jh(l.ouvert).jour, heure: jh(l.ouvert).heure }) + '">' + t('bo.fs.fermerService') + '</button>' : '');
     }
     var fin = l.ferme ? l.fin + (l.par === 'FLEET_MANAGER' ? '<span class="fsb-sub">' + t('bo.fs.heureFermeture') + '</span>' : '') : '<span class="fsb-mute">' + t('bo.fs.enCours') + '</span>';
     var duree = l.ferme ? l.duree + (l.par === 'FLEET_MANAGER' ? '<span class="fsb-sub">' + t('bo.fs.jusquaFermeture') + '</span>' : '') : '<span class="fsb-mute">—</span>';
@@ -69,9 +69,9 @@
 
   function pageServices(o) {
     o = o || {};
-    var pape = { ouvert: PAPE.ouvert, chauffeur: PAPE.nom, plaque: PAPE.plaque, parc: PAPE.parc, kmDebut: PAPE.kmDebut, mis: !!o.mis };
+    var pape = { ouvert: PAPE.ouvert, chauffeur: PAPE.nom, plaque: PAPE.plaque, parc: PAPE.parc, kmDebut: PAPE.kmDebut, mis: !!o.mis, joue: true };
     if (o.papeFerme) {
-      pape.ferme = true; pape.par = o.papeFerme; pape.kmFin = o.papeFerme === 'FLEET_MANAGER' ? 12540 : 12538;
+      pape.ferme = true; pape.par = o.papeFerme; pape.kmFin = o.papeFerme === 'FLEET_MANAGER' ? parseInt(o.kmFin || '12540', 10) : 12538;
       pape.fin = o.papeFerme === 'FLEET_MANAGER' ? '18/12/2026 · 18:43' : '18/12/2026 · 18:31';
       pape.duree = o.papeFerme === 'FLEET_MANAGER' ? '11 h 39' : '11 h 27';
     }
@@ -111,7 +111,7 @@
     return coque({ role: 'admin', actif: 'chauffeurs', contenu: pageServices({ sansAction: true, mis: true }) });
   });
   E.fs_liste_apres = ecran(function (c, d) {
-    return coque({ role: 'gestionnaire', actif: 'chauffeurs', liens: { caisse: 'fs-caisse' }, contenu: pageServices({ papeFerme: 'FLEET_MANAGER', mis: true }) });
+    return coque({ role: 'gestionnaire', actif: 'chauffeurs', liens: { caisse: 'fs-caisse' }, contenu: pageServices({ papeFerme: 'FLEET_MANAGER', kmFin: d.fsKm, mis: true }) });
   });
   E.fs_liste_deja = ecran(function (c, d) {
     return coque({ role: 'gestionnaire', actif: 'chauffeurs', liens: { caisse: 'fs-caisse' }, contenu: pageServices({ papeFerme: 'DRIVER', mis: true }) });
