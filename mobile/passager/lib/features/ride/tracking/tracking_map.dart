@@ -13,9 +13,15 @@ import '../destination/landmark.dart';
 import 'driver_position.dart';
 import 'tracked_ride.dart';
 
-/// Hauteur de la carte du suivi (dp). Fixe : le texte agrandi n'étire pas la carte, et la page
-/// défile pour atteindre les boutons.
+/// Hauteur de la carte du suivi (dp) au texte de taille normale. La page défile pour atteindre
+/// les boutons : la carte ne s'étire pas avec la page.
 const double trackingMapHeight = 220;
+
+/// Hauteur de la carte pour une taille de texte donnée : une ligne de texte de plus (24 dp à
+/// 100 %) par tranche de 100 % au-delà de la normale, pour que l'attribution, qui passe à la
+/// ligne quand le texte grossit, ne recouvre pas le tricycle.
+double trackingMapHeightFor(TextScaler scaler) =>
+    trackingMapHeight + math.max(0.0, scaler.scale(24) - 24);
 
 /// Ce que l'écran demande à la carte du suivi. La carte réelle ([MapLibreTrackingMap]) et le
 /// double des tests ([TrackingMapBuilder]) reçoivent les mêmes paramètres.
@@ -146,7 +152,7 @@ class TrackingMapCard extends ConsumerWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(FidjuRadii.card),
           child: SizedBox(
-            height: trackingMapHeight,
+            height: trackingMapHeightFor(MediaQuery.textScalerOf(context)),
             child: Stack(
               fit: StackFit.expand,
               children: <Widget>[
