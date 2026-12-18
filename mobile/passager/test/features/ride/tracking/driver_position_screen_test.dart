@@ -31,6 +31,10 @@ Future<void> expectButtonsReachable(WidgetTester tester) async {
   expect(find.byKey(const ValueKey<String>('tracking-steps')), findsOneWidget);
 }
 
+/// Riverpod relance un fournisseur en échec (nouvelles tentatives à délai croissant) avant de
+/// le déclarer en erreur : la carte garde son fond tant que le style n'est pas définitivement refusé.
+Future<void> waitForMapStyleFailure(WidgetTester tester) => elapse(tester, const Duration(seconds: 90));
+
 void main() {
   setUpAll(DakarTime.ensureInitialized);
 
@@ -81,6 +85,7 @@ void main() {
       await pumpFrames(tester);
       rig.$3.serverPosition(messageId: 'p-1');
       await pumpFrames(tester);
+      await waitForMapStyleFailure(tester);
 
       expect(find.text(fr.trackingMapUnavailable), findsOneWidget);
       expect(find.text(fr.trackingPositionAt('10:41')), findsOneWidget);

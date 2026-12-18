@@ -248,6 +248,8 @@ void main() {
     await pumpFrames(tester);
     rig.$3.serverPosition(messageId: 'p-1', point: _nearPoint, pickupEtaSeconds: 185);
     await pumpFrames(tester);
+    // Riverpod relance un fournisseur en échec avant de le déclarer en erreur.
+    await elapse(tester, const Duration(seconds: 90));
     expect(find.text(fr.trackingMapUnavailable), findsOneWidget);
     await _shoot(tester, '07-carte-en-echec');
     await unmount(tester);

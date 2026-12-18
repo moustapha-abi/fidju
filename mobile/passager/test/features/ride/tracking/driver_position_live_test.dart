@@ -565,10 +565,11 @@ void main() {
 
       expect(trackingState(container).position, isNull);
       expect(trackingState(container).positionLive, isFalse);
-      expect(find.byKey(const ValueKey<String>('tracking-map-double')), findsNothing);
+      // En arrière-plan le système suspend les images : la mémoire est vidée, pas l'écran.
       expect(live.transports.first.commands.last, 'DISCONNECT');
 
       await sendLifecycle(tester, AppLifecycleState.resumed);
+      expect(find.byKey(const ValueKey<String>('tracking-map-double')), findsNothing);
       live.serverConnected();
       await pumpFrames(tester);
 

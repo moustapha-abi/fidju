@@ -626,11 +626,11 @@
       }
     }
   },
-  "trackingMapSemantics": "Carte du suivi : position du tricycle.",
+  "trackingMapSemantics": "Carte du suivi : position du tricycle.",
   "@trackingMapSemantics": {
     "description": "Début du texte lu par le lecteur d'écran pour la carte du suivi (équivalent texte de la carte)."
   },
-  "trackingMapSemanticsPickup": "Point de départ : {place}.",
+  "trackingMapSemanticsPickup": "Point de départ : {place}.",
   "@trackingMapSemanticsPickup": {
     "description": "Suite du texte de la carte du suivi, avant la prise en charge, avec le nom du point de départ.",
     "placeholders": {
@@ -639,7 +639,7 @@
       }
     }
   },
-  "trackingMapSemanticsDropoff": "Destination : {place}.",
+  "trackingMapSemanticsDropoff": "Destination : {place}.",
   "@trackingMapSemanticsDropoff": {
     "description": "Suite du texte de la carte du suivi, en course, avec le nom de la destination.",
     "placeholders": {
