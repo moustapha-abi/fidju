@@ -479,10 +479,22 @@ class CloseController extends Notifier<CloseState> {
     if (!await _noActionWaiting(shiftId)) return blocked() ?? SettleOutcome.waitingQueue;
     stop = blocked();
     if (stop != null) return stop;
-    if (!_serviceStillToSettle(shiftId)) return SettleOutcome.done;
+    if (!_serviceStillToSettle(shiftId)) {
+      // Le service est en cours de relecture (« Actualiser », retour du réseau) ou sa lecture a échoué : il
+      // reste à solder, et la fin de la lecture relance l'essai. Jamais « soldé » (la trace serait effacée).
+      return _serviceBeingRead() ? SettleOutcome.waitingClose : SettleOutcome.done;
+    }
     state = state.copyWith(shift: shift, clearFailure: true);
     _showClosed(summary);
     return SettleOutcome.done;
+  }
+
+  /// Le service est en cours de lecture ou sa lecture a échoué : l'accueil n'est pas dans un état qui dise
+  /// que ce service n'est plus à solder.
+  bool _serviceBeingRead() {
+    if (!ref.exists(serviceControllerProvider)) return false;
+    final ServicePhase phase = ref.read(serviceControllerProvider).phase;
+    return phase == ServicePhase.loading || phase == ServicePhase.loadFailed;
   }
 
   /// L'accueil est « Hors service » sans service, et c'est bien [shiftId] qui reste à solder.

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -36,17 +38,26 @@ class ServiceScopeListener implements UserScopeListener {
 
   final Ref _ref;
 
-  /// Déconnexion volontaire ou autre compte : la trace du service à solder s'efface avant la
-  /// reconstruction du service (elle ne survit pas à la fin de session). Une session expirée la garde :
-  /// le même chauffeur qui se reconnecte reprend le solde, un autre compte ne la lit jamais.
+  /// Déconnexion volontaire ou autre compte : la trace du service à solder est effacée. L'effacement est mis en
+  /// file d'abord (le stockage passe les opérations dans l'ordre : toute relecture de la trace après la
+  /// reconstruction passe après lui), puis les contrôleurs sont remis à zéro tout de suite, sans attendre le
+  /// stockage, et l'effacement est attendu en dernier.
   @override
   Future<void> onUserChanged() async {
-    await _ref.read(serviceToSettleStoreProvider).clear();
+    final Future<void> cleared = _ref.read(serviceToSettleStoreProvider).clear();
     _reset();
+    await cleared;
   }
 
   @override
-  Future<void> onSessionExpired() async => _reset();
+  Future<void> onSessionExpired() async {
+    // Session expirée : la trace ne survit pas non plus (aucune source écrite ne dit qu'un chauffeur qui se
+    // reconnecte plus tard reprend un solde). Mise en file avant la remise à zéro, mais NON attendue : cet appel
+    // peut venir de la construction du contrôleur de session (jetons illisibles au démarrage), et une relecture
+    // de la trace déjà en file attend la fin de cette construction : l'attendre ici bloquerait les deux.
+    unawaited(_ref.read(serviceToSettleStoreProvider).clear());
+    _reset();
+  }
 
   void _reset() {
     _ref

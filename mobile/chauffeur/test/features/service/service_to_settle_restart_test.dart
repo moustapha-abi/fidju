@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chauffeur/features/service/close_controller.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/close_state.dart';
@@ -310,14 +312,71 @@ void main() {
       expect(trace.raw, isNull);
     });
 
-    test('session expirée : la trace est gardée pour le même chauffeur', () async {
+    test('session expirée : la trace est effacée aussi', () async {
       final SettleTrace trace = SettleTrace();
       await learnClosedWithQueuedCash(trace);
       final ProviderContainer c = await launch(trace, FakeShiftGateway(context: closedContext));
 
       await c.read(listenerProvider).onSessionExpired();
+      await pumpEventQueue();
 
-      expect(trace.raw, isNotNull);
+      expect(trace.raw, isNull);
+    });
+  });
+
+  group('relecture du service qui croise l\'essai de solde', () {
+    /// Service appris fermé, récapitulatif lent (retenu), puis « Actualiser » : la relecture est en cours.
+    Future<({ProviderContainer c, FakeShiftGateway gateway, FakeCloseGateway close, FakeSignOut signOut, SettleTrace trace})>
+    crossing() async {
+      final SettleTrace trace = SettleTrace();
+      final FakeShiftGateway gateway = FakeShiftGateway(context: ServiceContext(openShift: demoShift()));
+      final FakeCloseGateway close = FakeCloseGateway()
+        ..summary = demoSummary()
+        ..summaryGate = Completer<void>();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(trace, gateway, close: close, signOut: signOut);
+      gateway.context = closedContext;
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+      expect(close.summaryReads, 1);
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      gateway.loadGate = Completer<void>();
+      unawaited(controllerOf(c).reload());
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ServicePhase.loading);
+      return (c: c, gateway: gateway, close: close, signOut: signOut, trace: trace);
+    }
+
+    test('le récapitulatif arrive pendant la relecture : le service reste à solder, la fin de la lecture solde', () async {
+      final r = await crossing();
+
+      r.close.summaryGate!.complete();
+      await pumpEventQueue();
+
+      expect(controllerOf(r.c).shiftToSettleId, shiftId, reason: 'jamais soldé pendant la relecture');
+      expect(r.trace.raw, contains(shiftId));
+      expect(r.signOut.calls, 0);
+
+      r.gateway.loadGate!.complete();
+      await pumpEventQueue();
+
+      expect(closeOf(r.c).phase, ClosePhase.closed);
+      expect(r.signOut.calls, 1);
+    });
+
+    test('la relecture finit avant le récapitulatif : le même essai solde', () async {
+      final r = await crossing();
+
+      r.gateway.loadGate!.complete();
+      await pumpEventQueue();
+      expect(r.signOut.calls, 0);
+      expect(controllerOf(r.c).shiftToSettleId, shiftId);
+
+      r.close.summaryGate!.complete();
+      await pumpEventQueue();
+
+      expect(closeOf(r.c).phase, ClosePhase.closed);
+      expect(r.signOut.calls, 1);
     });
   });
 
