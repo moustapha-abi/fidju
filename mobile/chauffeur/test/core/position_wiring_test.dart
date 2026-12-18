@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:chauffeur/core/api_providers.dart';
 import 'package:chauffeur/core/app_overrides.dart';
 import 'package:chauffeur/data/local/local_databases.dart';
-import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/hailed/hailed_controller.dart';
 import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/hailed/hailed_models.dart';
@@ -35,8 +34,6 @@ import '../features/tracking/tracking_fakes.dart' show FakeLocationReader, FakeT
 
 /// Lecteur d'essai qui compte aussi les lectures de l'état de l'autorisation.
 class _CountingReader extends FakeLocationReader {
-  _CountingReader({super.access, super.afterRequest});
-
   int checks = 0;
 
   @override
