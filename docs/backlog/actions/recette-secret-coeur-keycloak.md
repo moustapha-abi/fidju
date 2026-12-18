@@ -147,7 +147,7 @@ L'agent `devops` ne prépare pas ce script : il touche au modèle de données (a
 
 ## Ce que ce geste ne couvre pas
 
-- **L'ouverture de la connexion du passager** (clé privée du ticket lue par le cœur, route `verifyOtp`) : partie 2 de #702, avec la réponse du titulaire sur les limites d'envoi de code (#671). Ce geste n'y touche pas.
+- **L'ouverture de la connexion du passager** (clé privée du ticket lue par le cœur, route `verifyOtp`) : partie 2 de #702, avec la limite de vérifications de code par adresse IP, fixée par l'ADR 0090 (#671). Ce geste n'y touche pas.
 - **Changer un identifiant de connexion** : le profil utilisateur de Keycloak interdit de modifier le nom d'utilisateur (`editUsernameAllowed` faux). Une fois le cœur branché, **changer un matricule** (ou le numéro d'un compte sans profil chauffeur), qui change l'identifiant de connexion, échoue, et Keycloak peut déjà avoir pris le nom ou le courriel (`backend/README.md`, « Modification »). Limite connue, à traiter dans une suite par l'agent `backend` ; en attendant, ne pas changer de matricule sur la recette.
 - **La remise du mot de passe** d'un compte créé par le cœur (question ouverte 23) : le cœur n'en définit aucun.
 - **Les permissions fines d'administration de Keycloak 26** (limiter les rôles que le cœur peut attribuer, par exemple jamais `ADMIN`) : non branchées. Tant que ce n'est pas fait, le secret vaut administration de tous les comptes (C22).

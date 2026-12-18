@@ -90,7 +90,7 @@ L'ADR 0004 prévoit une migration possible vers une région africaine d'OVHcloud
 - **Sous-traitants** : ABI, OVHcloud, passerelle SMS (envoi du code), FCM (installation push, T6).
 - **Transferts** : Europe (OVHcloud) ; pays de la passerelle SMS (à vérifier).
 - **Conservation** : **à décider, pas d'issue ouverte**. Proposition : compte conservé tant qu'il est utilisé, supprimé à la demande du passager ou après 24 mois sans connexion ; traces des demandes de code 30 jours ; clés d'idempotence sans jeton dans le corps mémorisé (constat B2 de la revue du contrat v1), durée courte à fixer.
-- **Mesures de sécurité** : Keycloak (OIDC), code SMS réservé au rôle `PASSENGER` (ADR 0010), blocage temporaire après essais erronés, limites par numéro, par adresse IP et globales à fixer (B3), TLS 1.2 minimum, chiffrement au repos.
+- **Mesures de sécurité** : Keycloak (OIDC), code SMS réservé au rôle `PASSENGER` (ADR 0010), blocage temporaire après essais erronés, limites de demandes de code par numéro (ADR 0031), par adresse IP et globale (ADR 0078), limite de vérifications de code par adresse IP (ADR 0090), TLS 1.2 minimum, chiffrement au repos.
 - **Information des personnes** : politique de confidentialité des apps passager et chauffeur, publiée sur `https://fidju.sn/confidentialite` (exigée aussi par les stores) ; projet rédigé dans `politique-confidentialite-site.md` (L0-08, #81), à valider.
 - **Points ouverts** : droit d'accès et de suppression du compte depuis l'app, sans story ni issue (constat B5 de la revue du contrat v1, exigence de l'App Store) ; paramètres du code SMS (question 3 de la même revue).
 
