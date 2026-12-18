@@ -19,9 +19,11 @@ void main() {
     final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
     final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
     final c = await pumpService(tester, gateway, close: close, queue: queue);
+    log.writeln('before: vehicle=${c.read(serviceControllerProvider).context.tablet.vehicle} loads=${gateway.loadCount}');
     gateway.context = const ServiceContext(tablet: TabletInfo(vehicle: demoVehicle, lastOdometerKm: demoLastKm));
     await c.read(serviceControllerProvider.notifier).recheckOpenShift();
     await tester.pumpAndSettle();
+    log.writeln('loads=${gateway.loadCount} vehicle=${c.read(serviceControllerProvider).context.tablet.vehicle}');
     log.writeln('capture=$capture after recheck: phase=${c.read(serviceControllerProvider).phase} toSettle=${c.read(serviceControllerProvider.notifier).shiftToSettleId} unavailable=${c.read(serviceControllerProvider).contextUnavailable}');
     log.writeln('texts: ${find.byType(Text).evaluate().map((e) => (e.widget as Text).data).toList()}');
     await tester.tap(find.widgetWithText(ServiceButton, fr.serviceStart));
