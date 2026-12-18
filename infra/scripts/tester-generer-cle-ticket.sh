@@ -29,6 +29,7 @@ args="$*"
 case "$args" in
   *"restart keycloak"*)
     echo keycloak >>"$etat/ordre"
+    if [ -e "$etat/panne-keycloak" ]; then echo '[fidju-keycloak] ATTENTION : panne simulée' >"$etat/kc"; exit 0; fi
     if [ -s "$FAUX_PUBLIQUE" ]; then echo '[fidju-keycloak] ticket passager : 1 clé(s) publique(s) réglée(s)' >"$etat/kc"; else echo '[fidju-keycloak] ticket passager : aucune clé publique posée' >"$etat/kc"; fi
     echo '[fidju-keycloak] réglages terminés.' >>"$etat/kc" ;;
   *"restart coeur"*)
@@ -61,6 +62,12 @@ jouer() { # arguments du script ; sortie dans $tmp/sortie, code dans $code
   code=$?
 }
 sans_cle_affichee() { grep -qE 'PRIVATE KEY|MIG[HJ]AgEA' "$tmp/sortie" && echo fuite || echo propre; }
+# Le cœur redémarre après coup (pose du secret fidju-backend, puis redémarrage), avec le vrai demarrer.sh.
+coeur_apres_pose() { # $1 : "pose" pour poser le secret fidju-backend avant le redémarrage
+  if [ "$1" = pose ]; then chmod u+w "$admin"; printf '%s' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef >"$admin"; fi
+  PATH="$bin:$PATH" FAUX_ETAT="$etat" FAUX_PRIVEE="$privee" FAUX_INTERRUPTEUR="$interrupteur" FAUX_ADMIN="$admin" FAUX_COEUR="$coeur" docker compose restart coeur
+  grep -o 'connexion du passager : [A-ZÉ]*' "$etat/coeur" | head -n 1
+}
 ordre() { if [ -e "$etat/ordre" ]; then tr '\n' ' ' <"$etat/ordre" | sed 's/ $//'; else echo -; fi; }
 
 echo "Fichier vide créé par deployer.sh, administration des comptes sur Keycloak"
@@ -97,19 +104,43 @@ depart '' -
 jouer
 verifie "le script réussit (clé posée, Keycloak l'accepte)" 0 "$code"
 verifie "mais la connexion reste FERMÉE, avec la cause" "oui" "$(grep -q 'connexion du passager : FERMÉE, ATTENTION, clé de signature posée mais l.administration des comptes' "$tmp/sortie" && grep -q 'reste FERMÉE' <<<"$(tail -n 1 "$tmp/sortie")" && echo oui || echo non)"
+verifie "fin FERMÉE : interrupteur vidé sur place (même inode, 0444), ni cœur redémarré en plus" "0 $inode_interr 444 keycloak coeur" "$(stat -c %s "$interrupteur") $(stat -c %i "$interrupteur") $(stat -c %a "$interrupteur") $(ordre)"
+verifie "secret fidju-backend posé APRÈS : le cœur redémarré reste FERMÉ (aucun geste d'ouverture)" "connexion du passager : FERMÉE" "$(coeur_apres_pose pose)"
 
 echo "--sans-redemarrage"
 depart '' pose
 jouer --sans-redemarrage
 verifie "aucun redémarrage, clé posée, interrupteur NON écrit" "- oui 0" "$(ordre) $([ -s "$privee" ] && echo oui || echo non) $(stat -c %s "$interrupteur")"
+verifie "secret fidju-backend posé après : le cœur reste FERMÉ" "connexion du passager : FERMÉE" "$(coeur_apres_pose pose)"
+depart '' pose; chmod u+w "$interrupteur"; printf OUVERT >"$interrupteur"; chmod 0444 "$interrupteur"
+jouer --sans-redemarrage
+verifie "interrupteur OUVERT au départ : vidé dès le début même sans redémarrage, avec la commande de fermeture du cœur" "0 oui" "$(stat -c %s "$interrupteur") $(grep -q 'docker compose -f compose.yaml restart coeur' "$tmp/sortie" && echo oui || echo non)"
 
 echo "Échecs"
 depart '' pose; : >"$etat/coeur-malade"
 jouer
 verifie "cœur jamais sain : échec avec message (Keycloak accepte déjà la clé)" "1 oui" "$code $(grep -q 'ERREUR : le cœur n.est pas en bonne santé' "$tmp/sortie" && echo oui || echo non)"
+verifie "cœur jamais sain : interrupteur vidé, cœur redémarré une fois pour fermer, FERMÉ" "0 keycloak coeur coeur connexion du passager : FERMÉE" "$(stat -c %s "$interrupteur") $(ordre) $(grep -o 'connexion du passager : [A-ZÉ]*' "$etat/coeur" | head -n 1)"
+verifie "cœur jamais sain, puis secret fidju-backend posé : toujours FERMÉ" "connexion du passager : FERMÉE" "$(coeur_apres_pose pose)"
 depart '' pose; : >"$etat/journal-vide"
 jouer
 verifie "ligne du cœur absente : échec, jamais « terminé »" "1 non" "$code $(grep -q 'terminé' "$tmp/sortie" && echo oui || echo non)"
+verifie "ligne du cœur absente : interrupteur vidé, cœur redémarré une fois" "0 keycloak coeur coeur" "$(stat -c %s "$interrupteur") $(ordre)"
+verifie "ligne du cœur absente, puis secret fidju-backend posé : FERMÉ" "connexion du passager : FERMÉE" "$(coeur_apres_pose pose)"
+depart '' pose; : >"$etat/panne-keycloak"
+jouer
+verifie "Keycloak refuse la clé : échec, interrupteur vide, cœur non touché" "1 0 keycloak" "$code $(stat -c %s "$interrupteur") $(ordre)"
+verifie "Keycloak en panne, puis secret fidju-backend posé : FERMÉ" "connexion du passager : FERMÉE" "$(coeur_apres_pose pose)"
+depart '' pose; chmod u+w "$interrupteur"; printf OUVERT >"$interrupteur"; chmod 0444 "$interrupteur"; : >"$etat/panne-keycloak"
+jouer
+verifie "ouvert au départ puis Keycloak en panne : interrupteur vidé et cœur redémarré pour se fermer" "1 0 keycloak coeur" "$code $(stat -c %s "$interrupteur") $(ordre)"
+depart '' pose; : >"$etat/coeur-malade"
+PATH="$bin:$PATH" FIDJU_RACINE="$tmp/fidju" FIDJU_ATTENTE=1 FIDJU_DELAI=60 FAUX_ETAT="$etat" FAUX_PUBLIQUE="$publique" \
+  FAUX_PRIVEE="$privee" FAUX_INTERRUPTEUR="$interrupteur" FAUX_ADMIN="$admin" FAUX_COEUR="$coeur" bash "$script" >"$tmp/sortie" 2>&1 &
+pid=$!
+for _ in $(seq 1 100); do [ "$(cat "$interrupteur" 2>/dev/null)" = OUVERT ] && break; sleep 0.1; done
+kill -TERM "$pid"; wait "$pid"; code=$?
+verifie "interruption pendant l'attente du cœur : interrupteur vidé, cœur redémarré fermé" "143 0 FERMÉE" "$code $(stat -c %s "$interrupteur") $(grep -o 'connexion du passager : FERMÉE' "$etat/coeur" | head -n 1 | sed 's/.*: //')"
 depart 'pas une clé' pose
 jouer
 verifie "contenu existant qui n'est pas une clé : refusé sans être remplacé ni affiché" "1 pas une clé" "$code $(cat "$privee")"

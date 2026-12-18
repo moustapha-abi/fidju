@@ -365,7 +365,7 @@ jobs:
     name: Client du cœur en recette
     if: github.event_name == 'pull_request' || inputs.client-coeur == true
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 80
     permissions:
       contents: read
       packages: read
@@ -785,13 +785,13 @@ jobs:
           redemarrer_keycloak | tee "$RUNNER_TEMP/controles/reglages-retour.log"
           infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR"
 
-      # Connexion du passager (#671, question 91) : les DEUX routes s'ouvrent ensemble avec le VRAI script de génération de la
+      # Connexion du passager (#671 ; choix de configuration de la recette, la question 91 reste ouverte) : les DEUX routes s'ouvrent ensemble avec le VRAI script de génération de la
       # clé (generer-cle-ticket.sh), le VRAI cœur, le VRAI Keycloak ; fermées toutes les deux sans clé, avec une clé mal formée
       # (le cœur ne tombe pas) et avec le faux annuaire. Corps invalides : jamais de code généré, jamais de SMS, aucun appel à
       # LAfricaMobile. Clé jetable, créée sur le runner.
       - name: Connexion du passager, routes fermées puis ouvertes ensemble
-        # Un redémarrage de Keycloak (3 à 4 min) par le script de génération, quatre redémarrages du cœur.
-        timeout-minutes: 25
+        # Deux redémarrages de Keycloak (3 à 4 min chacun) par le script de génération, plusieurs redémarrages du cœur.
+        timeout-minutes: 35
         shell: bash
         run: |
           source "$RUNNER_TEMP/aide.sh"
@@ -869,6 +869,15 @@ jobs:
           chmod u+w "$interr"; : > "$interr"; chmod 0444 "$interr"
           docker compose restart coeur >/dev/null
           attendu_fermees "clé de signature posée mais le geste d'ouverture n'est pas fait" "5. interrupteur vidé (urgence)"
+          # 6. Le vrai script va jusqu'à une fin FERMÉE (faux annuaire) : il vide l'interrupteur ; poser ensuite le secret du client
+          # fidju-backend et redémarrer le cœur n'ouvre rien sans un nouveau passage complet.
+          chmod u+w "$admin"; : > "$admin"; chmod 0444 "$admin"
+          bash infra/recette/keycloak/generer-cle-ticket.sh | tee "$RUNNER_TEMP/controles/generer-cle-ticket-fermee.log"
+          grep -qF 'reste FERMÉE' "$RUNNER_TEMP/controles/generer-cle-ticket-fermee.log" || { echo "6. le script devait finir sur « reste FERMÉE »." >&2; exit 1; }
+          [ ! -s "$interr" ] || { echo "6. l'interrupteur devrait être vidé après une fin FERMÉE du script." >&2; exit 1; }
+          chmod u+w "$admin"; cat "$RUNNER_TEMP/admin-essai" > "$admin"; chmod 0444 "$admin"
+          docker compose restart coeur >/dev/null
+          attendu_fermees "clé de signature posée mais le geste d'ouverture n'est pas fait" "6. fin FERMÉE puis secret fidju-backend posé"
 
       - name: Journaux des services
         if: failure()
@@ -940,7 +949,7 @@ jobs:
           # Client du cœur (#702) : logique de demarrer.sh et choix de l'annuaire, jouées sans Keycloak.
           infra/scripts/tester-client-coeur-demarrer.sh
           infra/scripts/tester-generer-secret-coeur.sh
-          # Connexion du passager (#671) : ouverture des deux routes d'après la clé seule, jouée sans Keycloak ; génération de la clé.
+          # Connexion du passager (#671) : ouverture des deux routes d'après la clé, l'interrupteur et le client fidju-backend, jouée sans Keycloak ; génération de la clé.
           infra/scripts/tester-coeur-ticket-demarrer.sh
           infra/scripts/tester-generer-cle-ticket.sh
 
@@ -1032,8 +1041,8 @@ jobs:
                     | select(.host_ip != "127.0.0.1" and ($s != "frontal" or ((.published | tostring) | IN("80", "443") | not)))]
                    | length == 0'
           # Réglages décidés du cœur (ADR 0078, 0089, 0090) : les trois valeurs sont dans le rendu ; l'ouverture de la
-          # connexion du passager ne dépend que de la clé (secret monté, aucune limite de requestOtp ni second interrupteur
-          # dans le rendu, limites de l'ADR 0078 posées par demarrer.sh) ; le Caddyfile ne déclare ni proxy de confiance ni
+          # connexion du passager est décidée par demarrer.sh seul (clé et interrupteur montés en secrets, point d'entrée du cœur
+          # /opt/fidju/demarrer.sh, aucune limite de requestOtp ni variable d'ouverture dans le rendu, limites de l'ADR 0078 posées par demarrer.sh) ; le Caddyfile ne déclare ni proxy de confiance ni
           # réécriture de X-Forwarded-For. Lecture de la configuration seulement : le comportement est prouvé plus bas.
           infra/scripts/controler-reglages-coeur-recette.sh
           # Le contrôle échoue quand une valeur manque ou change ; un .env ou le shell ne change pas les valeurs.

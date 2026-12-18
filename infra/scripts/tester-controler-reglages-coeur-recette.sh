@@ -66,7 +66,7 @@ refuse "paiement Wave par QR actif" "$dossier/wave-actif.json" "au lieu de « fa
 modifie sans-environnement 'del(.services.coeur.environment)'
 refuse "service sans aucune variable" "$dossier/sans-environnement.json" "« absente »" "$caddyfile_reel"
 
-echo "L'ouverture ne dépend que de la clé, décidée par demarrer.sh"
+echo "L'ouverture est décidée par demarrer.sh seul (fichiers montés : clé, interrupteur, client fidju-backend)"
 for v in FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT=20 FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW=15m FIDJU_ACCOUNT_OTP_GLOBAL_SMS_LIMIT=100 \
   FIDJU_ACCOUNT_OTP_GLOBAL_SMS_WINDOW=1h FIDJU_ACCOUNT_OTP_MIN_RESPONSE_TIME=2s FIDJU_ACCOUNT_PASSENGER_TICKET_SERVER_URL=http://keycloak:8080/auth \
   FIDJU_ACCOUNT_PASSENGER_TICKET_PRIVATE_KEY=x FIDJU_ACCOUNT_PASSENGERTICKET_PRIVATEKEY=x; do
@@ -74,13 +74,17 @@ for v in FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT=20 FIDJU_ANONYMOUS_REQUEST_OTP
   refuse "${v%%=*} posée par compose.yaml" "$dossier/env-${v%%=*}.json" "hors de demarrer.sh" "$caddyfile_reel"
 done
 modifie interrupteur '.services.coeur.environment.FIDJU_PASSENGER_LOGIN_ENABLED = "true"'
-refuse "second interrupteur de la connexion du passager" "$dossier/interrupteur.json" "l'ouverture ne dépend que de la clé" "$caddyfile_reel"
+refuse "second interrupteur de la connexion du passager" "$dossier/interrupteur.json" "l'ouverture est décidée par demarrer.sh seul" "$caddyfile_reel"
 modifie sans-secret-cle 'del(.services.coeur.secrets[] | select(.source == "passenger_ticket_private_key"))'
 refuse "clé du ticket non montée dans le cœur" "$dossier/sans-secret-cle.json" "« aucun » au lieu de" "$caddyfile_reel"
 modifie sans-interrupteur 'del(.services.coeur.secrets[] | select(.source == "passenger_login_open"))'
 refuse "interrupteur d'ouverture non monté dans le cœur" "$dossier/sans-interrupteur.json" "passenger_login_open absent du cœur" "$caddyfile_reel"
 modifie interrupteur-fichier '.secrets.passenger_login_open.file = "/opt/fidju/secrets/autre"'
 refuse "interrupteur lu dans un autre fichier" "$dossier/interrupteur-fichier.json" "passenger_login_open absent du cœur ou mal monté" "$caddyfile_reel"
+modifie sans-point-entree 'del(.services.coeur.entrypoint)'
+refuse "cœur sans le point d'entrée demarrer.sh" "$dossier/sans-point-entree.json" "point d'entrée du cœur : « aucun »" "$caddyfile_reel"
+modifie autre-point-entree '.services.coeur.entrypoint = ["java", "-jar", "/app/fidju-core.jar"]'
+refuse "cœur lancé directement, sans demarrer.sh" "$dossier/autre-point-entree.json" "au lieu de « /bin/bash /opt/fidju/demarrer.sh »" "$caddyfile_reel"
 sed "s/!= OUVERT/!= PRET/" "$demarrer_reel" >"$dossier/demarrer-sans-ouvert.sh"
 refuse "demarrer.sh n'exige plus le contenu exact OUVERT" "$dossier/base.json" "n'exige plus le contenu exact OUVERT" "$caddyfile_reel" "$dossier/demarrer-sans-ouvert.sh"
 modifie cle-autre-nom '(.services.coeur.secrets[] | select(.source == "passenger_ticket_private_key") | .target) = "fidju.account.passenger-ticket.private-keys"'

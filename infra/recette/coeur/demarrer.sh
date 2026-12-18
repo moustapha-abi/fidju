@@ -168,7 +168,8 @@ else
 fi
 # --- Connexion du passager (L1-ACC-01, #671 ; ADR 0077, 0078, 0086 et 0090) --------------------------------------
 # Les DEUX routes publiques, requestOtp (demande du code SMS) et verifyOtp (vérification du code), s'ouvrent ensemble
-# ou restent fermées ensemble (question 91 de docs/api/README.md : jamais un SMS pour un code que rien ne vérifie).
+# ou restent fermées ensemble (choix de configuration de la recette, pour qu'aucun SMS ne parte pour un code que rien ne vérifie ; la question 91
+# de docs/api/README.md reste ouverte).
 # Le cœur ouvre chaque route de lui-même d'après sa configuration : verifyOtp avec la clé de signature du ticket,
 # requestOtp avec ses limites (ADR 0078). Ce script ne touche donc qu'à la configuration, à chaque démarrage :
 #   - OUVERTE : le fichier fidju.account.passenger-ticket.private-key (secret passenger_ticket_private_key, posé par
@@ -244,15 +245,15 @@ case "$ticket_etat" in
     if [ "${brut_interrupteur%x}" != OUVERT ]; then
       ticket_raison="clé de signature posée mais le geste d'ouverture n'est pas fait (interrupteur passenger_login_open absent, vide ou différent de OUVERT : il est écrit par generer-cle-ticket.sh)"
     else
-    case "$etat" in
-      pose)
-        if [ -z "${FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER:-}" ] || [ -z "${FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE:-}" ]; then
-          ticket_raison="ATTENTION, clé de signature posée mais émetteur ou audience du ticket absents de la configuration du cœur (compose.yaml)"
-        fi
-        ;;
-      ferme) ticket_raison="ATTENTION, clé de signature posée mais le client fidju-backend est FERMÉ (geste d'urgence en vigueur) : une première connexion échouerait après avoir consommé le code" ;;
-      *) ticket_raison="ATTENTION, clé de signature posée mais l'administration des comptes n'est pas sur le vrai Keycloak (secret du client fidju-backend non posé ou illisible) : une première connexion créerait un faux compte (ADR 0090)" ;;
-    esac
+      case "$etat" in
+        pose)
+          if [ -z "${FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER:-}" ] || [ -z "${FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE:-}" ]; then
+            ticket_raison="ATTENTION, clé de signature posée mais émetteur ou audience du ticket absents de la configuration du cœur (compose.yaml)"
+          fi
+          ;;
+        ferme) ticket_raison="ATTENTION, clé de signature posée mais le client fidju-backend est FERMÉ (geste d'urgence en vigueur) : une première connexion échouerait après avoir consommé le code" ;;
+        *) ticket_raison="ATTENTION, clé de signature posée mais l'administration des comptes n'est pas sur le vrai Keycloak (secret du client fidju-backend non posé ou illisible) : une première connexion créerait un faux compte (ADR 0090)" ;;
+      esac
     fi
     ;;
 esac

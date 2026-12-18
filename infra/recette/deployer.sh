@@ -351,9 +351,11 @@ etat_passager="$(docker compose logs --no-color --since "$debut_demarrage" coeur
 log "COEUR : ${etat_passager:-connexion du passager : état inconnu}"
 case "$etat_passager" in
   *"connexion du passager : OUVERTE"*)
-    echo "::warning title=Connexion du passager OUVERTE::Les routes requestOtp et verifyOtp sont ouvertes sur la recette (clé de signature du ticket posée) : des SMS peuvent partir. Pour refermer : docs/backlog/actions/recette-cle-ticket-passager.md, « En cas de soupçon »." ;;
+    echo "::warning title=Connexion du passager OUVERTE::Les routes requestOtp et verifyOtp sont ouvertes sur la recette (clé de signature du ticket posée et geste d'ouverture fait) : des SMS peuvent partir si les identifiants SMS sont posés. Pour refermer : docs/backlog/actions/recette-cle-ticket-passager.md, « En cas de soupçon »." ;;
   *"connexion du passager : FERMÉE, ATTENTION"*)
     echo "::warning title=Connexion du passager fermée, clé ou administration des comptes en défaut::La clé de signature du ticket est posée mais mal formée, illisible, ou l'administration des comptes n'est pas sur le vrai Keycloak : requestOtp et verifyOtp restent fermées (401). La cause est dans la ligne COEUR du journal. Voir docs/backlog/actions/recette-cle-ticket-passager.md." ;;
+  *"connexion du passager : FERMÉE, clé de signature posée mais le geste d'ouverture n'est pas fait"*)
+    echo "::notice title=Connexion du passager fermée, clé posée sans geste d'ouverture::La clé de signature du ticket est posée, mais l'interrupteur d'ouverture n'est pas à OUVERT : requestOtp et verifyOtp répondent 401. Le geste du titulaire (generer-cle-ticket.sh, passage complet) l'écrit. Voir docs/backlog/actions/recette-cle-ticket-passager.md." ;;
   *"connexion du passager : FERMÉE"*)
     echo "::notice title=Connexion du passager fermée::La clé de signature du ticket n'est pas posée : requestOtp et verifyOtp répondent 401 (état attendu avant le geste du titulaire). Voir docs/backlog/actions/recette-cle-ticket-passager.md." ;;
   *)

@@ -3,8 +3,8 @@
 # infra/recette/coeur/demarrer.sh (L1-ACC-01, #671 ; ADR 0078, 0086 et 0090) : le VRAI script est joué contre des fichiers
 # de secrets FICTIFS et des clés JETABLES (openssl), dans tous les états de la clé de signature du ticket et de
 # l'administration des comptes. Prouve que :
-#   - les deux routes (requestOtp, verifyOtp) s'ouvrent ENSEMBLE, seulement avec une clé EC P-256 PKCS#8 bien formée ET le
-#     secret du client fidju-backend posé ; sinon elles restent fermées ensemble (aucune limite de requestOtp transmise,
+#   - les deux routes (requestOtp, verifyOtp) s'ouvrent ENSEMBLE, seulement avec une clé EC P-256 PKCS#8 bien formée, le
+#     secret du client fidju-backend posé ET l'interrupteur passenger_login_open égal à OUVERT ; sinon elles restent fermées ensemble (aucune limite de requestOtp transmise,
 #     clé neutralisée par un argument vide) ;
 #   - ouvert, le cœur reçoit l'adresse interne de Keycloak, l'émetteur et l'audience de compose.yaml, et exactement les
 #     limites de l'ADR 0078 (20 par 15m, 100 par 1h, 2s) ;
@@ -90,7 +90,7 @@ cmd_cle() { # le contenu de la clé ne figure ni dans la sortie ni dans l'enviro
   sans_fuite
 }
 
-echo "Connexion du passager : ouverte seulement avec une clé bien formée et le vrai Keycloak"
+echo "Connexion du passager : ouverte seulement avec une clé bien formée, le vrai Keycloak et l'interrupteur OUVERT"
 etat "$tmp/p256.pem" pose; jouer
 verifie "clé PEM d'OpenSSL et secret fidju-backend posé : OUVERTE, adresse de Keycloak et limites de l'ADR 0078" "oui" "$(ouverte)"
 verifie "  … la clé n'est ni dans la sortie ni dans l'environnement du cœur (ni argument ni variable)" "propre" "$(cmd_cle)"
@@ -176,11 +176,11 @@ else
   echo "  [omis]   fichier illisible : l'essai tourne en root, qui lit tout"
 fi
 
-echo "Rien d'autre ne décide de l'ouverture"
+echo "Aucune variable d'environnement ne décide de l'ouverture"
 etat "$tmp/p256.pem" pose
 FIDJU_PASSENGER_LOGIN=off FIDJU_SECRETS_TICKET="$d" FIDJU_SECRETS_SMS="$tmp/sms" FIDJU_SECRET_COEUR="$admin" \
   FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER=a FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE=b bash "$coeur" bash -c 'echo "FINAL ${FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT-sans}"' >"$tmp/sortie" 2>&1
-verifie "une variable d'environnement quelconque ne ferme ni n'ouvre : la clé décide seule" "oui" "$(grep -qx 'FINAL 20' "$tmp/sortie" && echo oui || echo non)"
+verifie "une variable d'environnement quelconque ne ferme ni n'ouvre : les fichiers montés décident" "oui" "$(grep -qx 'FINAL 20' "$tmp/sortie" && echo oui || echo non)"
 etat - pose
 sortie_cmd="$(FIDJU_SECRETS_TICKET="$d" FIDJU_SECRETS_SMS="$tmp/sms" FIDJU_SECRET_COEUR="$admin" bash "$coeur" bash -c 'echo "commande lancée : $0"' arg-du-coeur 2>&1 | tail -n 1)"
 verifie "la commande du cœur est lancée avec ses arguments (clé absente)" "commande lancée : arg-du-coeur" "$sortie_cmd"

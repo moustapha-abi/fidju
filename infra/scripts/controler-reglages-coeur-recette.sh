@@ -4,11 +4,13 @@
 # Vérifie que le service `coeur` reçoit, avec ces valeurs exactes :
 #   FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT=60   FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW=15m   (ADR 0090)
 #   FIDJU_PAYMENT_WAVE_QR_ENABLED=false                                                           (ADR 0089)
-# et que l'OUVERTURE de la connexion du passager (routes requestOtp et verifyOtp, ensemble) ne dépend que de la présence
-# de la clé de signature du ticket, décidée par infra/recette/coeur/demarrer.sh :
+# et que l'OUVERTURE de la connexion du passager (routes requestOtp et verifyOtp, ensemble) est décidée par le seul
+# infra/recette/coeur/demarrer.sh, d'après des fichiers montés (clé de signature, interrupteur, secret fidju-backend) :
 #   - la clé privée est un secret monté sous le nom de la propriété Spring (jamais une variable), et l'interrupteur
 #     d'ouverture passenger_login_open (écrit par le seul geste du titulaire) est un secret monté lui aussi : la clé
 #     seule n'ouvre rien, demarrer.sh exige le contenu exact OUVERT ;
+#   - le point d'entrée du service coeur reste /opt/fidju/demarrer.sh : sans lui, la clé montée par configtree serait lue
+#     par Spring sans aucune des vérifications ci-dessus ;
 #   - le cœur ne reçoit de compose.yaml NI limite de requestOtp, NI adresse de Keycloak pour le ticket, NI aucun autre
 #     réglage du passager que l'émetteur et l'audience du ticket (aucun second interrupteur, aucune limite posée sans clé) ;
 #   - émetteur et audience du ticket : non vides et identiques à ceux de Keycloak ;
@@ -57,7 +59,7 @@ exige FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT 60 "ADR 0090"
 exige FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW 15m "ADR 0090"
 exige FIDJU_PAYMENT_WAVE_QR_ENABLED false "ADR 0089"
 
-# Connexion du passager : la clé seule décide, par demarrer.sh.
+# Connexion du passager : décidée par demarrer.sh seul (clé, interrupteur et client fidju-backend lus dans des fichiers montés).
 trouvees="$(jq -r '.services.coeur.environment | keys[] | select(test("^FIDJU_ANONYMOUS_REQUEST_OTP_|^FIDJU_ACCOUNT_OTP_|PASSENGER_?TICKET_?(PRIVATE|SERVER)"; "i"))' "$rendu")"
 if [ -z "$trouvees" ]; then
   ok "aucune limite de requestOtp, adresse de Keycloak ni clé du ticket en variable du cœur (posées par demarrer.sh à l'ouverture)"
@@ -68,7 +70,7 @@ autres="$(jq -r '.services.coeur.environment | keys[] | select(test("PASSENGER|L
 if [ -z "$autres" ]; then
   ok "aucun autre réglage du passager que l'émetteur et l'audience du ticket (aucun second interrupteur)"
 else
-  ko "réglage du passager inattendu dans le cœur (l'ouverture ne dépend que de la clé) : $(tr '\n' ' ' <<<"$autres")"
+  ko "réglage du passager inattendu dans le cœur (l'ouverture est décidée par demarrer.sh seul) : $(tr '\n' ' ' <<<"$autres")"
 fi
 cles="$(jq -r '[(.services.coeur.secrets // [])[] | select((.target // .source) | test("passenger[-_.]?ticket"; "i")) | .source + ">" + (.target // .source)] | sort | join(" ")' "$rendu")"
 attendue=passenger_ticket_private_key'>'fidju.account.passenger-ticket.private-key
@@ -83,6 +85,12 @@ if [ "$interr" = passenger_login_open ] && [ "${fichier_interr##*/}" = passenger
   ok "interrupteur d'ouverture : secret passenger_login_open monté dans le cœur, fichier du dossier des secrets"
 else
   ko "interrupteur d'ouverture passenger_login_open absent du cœur ou mal monté (« ${interr:-aucun} », fichier « $fichier_interr »)"
+fi
+entree="$(jq -r '(.services.coeur.entrypoint // []) | .[0:2] | join(" ")' "$rendu")"
+if [ "$entree" = "/bin/bash /opt/fidju/demarrer.sh" ]; then
+  ok "point d'entrée du cœur : /opt/fidju/demarrer.sh (la clé montée par configtree n'est lue qu'après ses vérifications)"
+else
+  ko "point d'entrée du cœur : « ${entree:-aucun} » au lieu de « /bin/bash /opt/fidju/demarrer.sh » : sans demarrer.sh, la clé montée serait lue par Spring sans les vérifications d'ouverture"
 fi
 fichier_cle="$(jq -r '.secrets.passenger_ticket_private_key.file // "absent"' "$rendu")"
 if [ "${fichier_cle##*/}" = passenger_ticket_private_key ]; then

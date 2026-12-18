@@ -7,7 +7,7 @@
 
 Cette fiche ne contient ni clé, ni mot de passe, ni adresse. Comme dans la fiche de déploiement (`recette-deploiement.md`), `<ADRESSE>` est l'adresse IPv4 du serveur de recette reçue hors dépôt, et `prenom` est votre compte d'administration nominatif sur le serveur.
 
-> **Ordre à respecter** : ne faire ce geste qu'après la preuve de bout en bout par `qa` et la preuve de l'adresse IP derrière Caddy, suivies dans #671.
+> **Ordre à respecter** : ne faire ce geste qu'après la preuve de bout en bout par `qa` et la preuve de l'adresse IP derrière Caddy, faites et réussies, chacune dite par un commentaire de #671.
 
 ## À quoi sert ce geste
 
@@ -16,7 +16,7 @@ Le passager se connecte sans mot de passe : après avoir saisi le code reçu par
 - la partie **publique** est posée pour Keycloak : elle ne sert qu'à vérifier ;
 - la partie **privée** reste sur le serveur, dans le dossier des secrets : seul le cœur la lit, pour signer. Vous ne la voyez jamais, vous ne la copiez nulle part, vous ne la collez nulle part : ni dans une issue, ni dans une pull request, ni dans un message.
 
-**Ce geste ouvre la connexion des passagers sur la recette, et lui seul.** Le script écrit à la fin un fichier « interrupteur » : sans lui, même une clé déjà présente sur le serveur n'ouvre rien, et un déploiement ne l'écrit jamais. Les deux routes (« demander un code par SMS » et « vérifier le code ») s'ouvrent **ensemble**, dès que le script a fini. Tant que la clé n'est pas posée, elles restent fermées **toutes les deux** : aucun SMS ne part pour un code que rien ne pourrait vérifier. Elles restent aussi fermées si la clé est posée mais que le secret du client `fidju-backend` ne l'est pas (sinon une première connexion créerait de faux comptes) : voir `recette-secret-coeur-keycloak.md`. Les SMS réels ne partent que vers la liste fermée de numéros de test (`recette-sms-lafricamobile.md`).
+**Ce geste ouvre la connexion des passagers sur la recette, et lui seul.** Le script écrit à la fin un fichier « interrupteur » : sans lui, même une clé déjà présente sur le serveur n'ouvre rien, et un déploiement ne l'écrit jamais. Le script vide cet interrupteur dès son début et chaque fois qu'il ne va pas au bout (fin « FERMÉE », erreur, interruption) : poser le secret du client `fidju-backend` après coup n'ouvre donc jamais rien tout seul. Les deux routes (« demander un code par SMS » et « vérifier le code ») s'ouvrent **ensemble**, dès que le script a fini. Tant que la clé n'est pas posée, elles restent fermées **toutes les deux** : aucun SMS ne part pour un code que rien ne pourrait vérifier. Elles restent aussi fermées si la clé est posée mais que le secret du client `fidju-backend` ne l'est pas (sinon une première connexion créerait de faux comptes) : voir `recette-secret-coeur-keycloak.md`. Les SMS réels ne partent que vers la liste fermée de numéros de test (`recette-sms-lafricamobile.md`). **Sans identifiants SMS posés**, l'état est bien « OUVERTE » mais aucun code n'arrive : le cœur reste sur le faux fournisseur de SMS (même fiche).
 
 **Tant que ce geste n'est pas fait, rien ne casse** : le déploiement réussit, la connexion du back-office et celle des chauffeurs fonctionnent comme avant, et tout ticket de passager est refusé.
 
@@ -24,8 +24,8 @@ Le passager se connecte sans mot de passe : après avoir saisi le code reçu par
 
 Cocher chaque case. Si une case ne peut pas être cochée, **ne pas continuer**.
 
-- [ ] La preuve de bout en bout par `qa` (connexion du passager avec le vrai cœur et le vrai Keycloak) est suivie dans l'issue #671.
-- [ ] La preuve de l'adresse IP comptée derrière Caddy est suivie dans l'issue #671.
+- [ ] La preuve de bout en bout par `qa` (connexion du passager avec le vrai cœur et le vrai Keycloak) est faite et réussie : un commentaire de l'issue #671 le dit.
+- [ ] La preuve de l'adresse IP comptée derrière Caddy est faite et réussie : un commentaire de l'issue #671 le dit.
 - [ ] Le secret du client `fidju-backend` est posé (fiche `recette-secret-coeur-keycloak.md`, terminée).
 - [ ] Le dernier déploiement de la recette est **vert** (onglet **Actions** du dépôt). Dans son résumé, une annotation « Connexion du passager fermée » est **normale** tant que ce geste n'est pas fait.
 - [ ] Vous avez la connexion SSH habituelle vers le serveur (fiche `recette-deploiement.md`).
@@ -78,35 +78,33 @@ Ajouter aux issues #669 et #671 une phrase du type : « Clé du ticket passager 
 
 ## En cas de soupçon sur la clé : refermer tout de suite (ADR 0086)
 
-Si vous pensez que la clé privée a été vue, copiée ou collée quelque part, **fermer la porte tout de suite**, sans attendre l'agent `devops`. Il faut fermer **les deux** côtés : Keycloak n'accepte plus aucun ticket, **et** le cœur ne signe plus (ce qui ferme aussi la demande de code). Sur le serveur (`ssh prenom@<ADRESSE>`) :
+Si vous pensez que la clé privée a été vue, copiée ou collée quelque part, **fermer la porte tout de suite**, sans attendre l'agent `devops`. Il faut fermer **les deux** côtés : Keycloak n'accepte plus aucun ticket, **et** le cœur ne signe plus (ce qui ferme aussi la demande de code). **Keycloak d'abord** : son point d'échange de ticket est public, c'est lui qui, une fois fermé, rend la clé soupçonnée inutilisable. Sur le serveur (`ssh prenom@<ADRESSE>`), dans cet ordre :
 
-1. **Commande qui ferme tout de suite le cœur** : vider l'interrupteur d'ouverture, sur place, puis redémarrer le cœur. Les deux routes répondent alors « non authentifié » :
+1. **Fermer Keycloak** : vider le fichier de la clé publique, sur place (même fichier, pour que Keycloak le voie), et redémarrer Keycloak, qui relit le fichier vide et n'accepte plus aucun ticket. Une seule commande :
+
+   ```sh
+   sudo -u deploy bash -c 'f=/opt/fidju/secrets/passenger_ticket_public_keys; chmod u+w "$f" && : > "$f" && chmod 0444 "$f" && cd /opt/fidju/infra/recette && docker compose restart keycloak'
+   ```
+
+2. **Fermer le cœur** : vider l'interrupteur d'ouverture, sur place, puis redémarrer le cœur. Les deux routes répondent alors « non authentifié » :
 
    ```sh
    sudo -u deploy bash -c 'f=/opt/fidju/secrets/passenger_login_open; chmod u+w "$f" && : > "$f" && chmod 0444 "$f" && cd /opt/fidju/infra/recette && docker compose restart coeur'
    ```
 
-2. Vider le fichier de la clé publique, sur place (même fichier, pour que Keycloak le voie) :
-
-   ```sh
-   sudo -u deploy bash -c 'f=/opt/fidju/secrets/passenger_ticket_public_keys; chmod u+w "$f" && : > "$f" && chmod 0444 "$f"'
-   ```
-
-3. Redémarrer Keycloak, qui relit le fichier vide et n'accepte plus aucun ticket :
-
-   ```sh
-   sudo -u deploy bash -c 'cd /opt/fidju/infra/recette && docker compose restart keycloak'
-   ```
-
-4. Vider le fichier de la clé privée, sur place. **La clé soupçonnée est alors détruite** :
+3. **Détruire la clé soupçonnée** : vider le fichier de la clé privée, sur place :
 
    ```sh
    sudo -u deploy bash -c 'f=/opt/fidju/secrets/passenger_ticket_private_key; chmod u+w "$f" && : > "$f" && chmod 0444 "$f"'
    ```
 
-Après une minute, la ligne du cœur de l'étape 2 doit dire « FERMÉE » (« le geste d'ouverture n'est pas fait »), et celle de Keycloak « aucune clé publique posée ».
+Après quelques minutes (Keycloak met environ une minute à redémarrer), la ligne du cœur de l'étape 2 doit dire « FERMÉE » (« le geste d'ouverture n'est pas fait »), et celle de Keycloak « aucune clé publique posée ».
 
 Puis, **ne pas relancer `generer-cle-ticket.sh` avant d'avoir prévenu l'agent `devops`** : le fichier de la clé étant vide, il fabriquerait une **nouvelle** paire et rouvrirait aussitôt la connexion (il réécrit l'interrupteur). C'est la bonne suite (rotation, ADR 0086), mais elle se décide avec lui.
+
+## Arrêter seulement les demandes de code
+
+Sans aucun soupçon sur la clé (par exemple pour couper les SMS de la recette), un seul geste suffit : vider l'interrupteur et redémarrer le cœur, c'est la commande de l'étape 2 ci-dessus. La clé reste posée et Keycloak l'accepte toujours ; les deux routes répondent « non authentifié ». Pour rouvrir : relancer `generer-cle-ticket.sh` (passage complet). **Ne pas se contenter de fermer puis de reposer le secret `fidju-backend` ou de redéployer** : tant que l'interrupteur est à `OUVERT`, le cœur rouvre les routes dès qu'il redémarre avec ce secret posé.
 
 Attention : **les sessions déjà ouvertes ne sont pas révoquées** par ce geste. Un passager déjà connecté (jeton hors ligne) le reste jusqu'à l'expiration de sa session, au plus 30 jours d'inactivité ou 90 jours en tout ; ce geste empêche seulement d'en ouvrir de nouvelles avec un ticket forgé ou signé par la clé soupçonnée.
 
