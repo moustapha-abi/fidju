@@ -190,7 +190,7 @@ void main() {
       expect(framing.zoom, 16);
       // Quelques dp au plus : la ligne du haut est plus haute que l'attribution du bas.
       expect((framing.center.lat - driver.lat).abs(), lessThan(0.0002));
-      expect(framing.center.lng, driver.lng);
+      expect(framing.center.lng, closeTo(driver.lng, 1e-9));
     });
 
     test('avec repère : zoom plus faible quand ils sont éloignés, dans les bornes', () {

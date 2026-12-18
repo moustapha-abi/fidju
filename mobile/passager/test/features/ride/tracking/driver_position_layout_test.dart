@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/ride/departure/departure_map.dart';
 import 'package:passager/features/ride/tracking/tracking_map.dart';
 
+import '../../../support/capture_fonts.dart';
 import '../order/support.dart' show pumpFrames;
 import 'position_support.dart';
 import 'support.dart';
@@ -102,7 +103,12 @@ final List<_Scenario> _scenarios = <_Scenario>[
 ];
 
 void main() {
-  setUpAll(DakarTime.ensureInitialized);
+  setUpAll(() async {
+    await DakarTime.ensureInitialized();
+    // Vraies fontes : avec la police de test (Ahem) les textes sont bien plus larges et le
+    // résultat ne dit rien de l'écran réel.
+    await loadCaptureFonts();
+  });
 
   group('boutons visibles sans défiler, 360 × 800 dp, texte à 100 %', () {
     for (final _Scenario scenario in _scenarios) {
