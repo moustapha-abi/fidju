@@ -522,6 +522,9 @@ test.describe('conditions du workflow pour les codes et les jetons exacts', () =
     expect(condition).toContain('failure');
     expect(condition).not.toContain('skipped');
     expect(bloc).toContain('rm -f "$fichier_secrets"');
+    // Le shell de l'étape est `bash -e` : sans « || », un contrôle en échec l'arrêterait avant la suppression des rapports.
+    expect(bloc).toContain('"$JOURNAUX" || code=$?');
+    expect(bloc).toContain('rm -rf tests/e2e/playwright-report tests/e2e/test-results');
     // Les cibles contrôlées restent les mêmes ; le fichier des secrets n'en fait pas partie.
     expect(bloc).toContain('tests/e2e/playwright-report tests/e2e/test-results "$JOURNAUX"');
   });

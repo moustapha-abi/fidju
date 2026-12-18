@@ -348,9 +348,10 @@ jobs:
           if [ "$ISSUE_DES_SCENARIOS" = success ] || [ "$ISSUE_DES_SCENARIOS" = failure ] || [ "$ISSUE_DES_SCENARIOS" = cancelled ]; then
             options+=(--exiger-secrets)
           fi
+          # « || » : le shell de l'étape s'arrête à la première erreur (bash -e), la suite doit pourtant s'exécuter.
+          code=0
           node tests/e2e/outils/controle-fuites.cjs "${options[@]}" \
-            tests/e2e/playwright-report tests/e2e/test-results "$JOURNAUX"
-          code=$?
+            tests/e2e/playwright-report tests/e2e/test-results "$JOURNAUX" || code=$?
           rm -f "$fichier_secrets"
           if [ "$code" -ne 0 ]; then
             # index.html est compressé et le script écarte déjà le fichier fautif : par prudence, les deux dossiers de
