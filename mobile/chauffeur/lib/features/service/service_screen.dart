@@ -141,7 +141,7 @@ class ServiceScreen extends ConsumerWidget {
           ServiceButton(label: l10n.serviceRefresh, onPressed: controller.reload),
         ],
       ),
-      ServicePhase.offDuty => _offDuty(context, state, controller, scaffold),
+      ServicePhase.offDuty => _offDuty(context, ref, state, controller, scaffold),
       ServicePhase.checklist => _checklist(context, state, controller, scaffold),
       ServicePhase.odometer => _odometer(context, state, controller, scaffold),
       ServicePhase.odometerWarning => _warning(context, state, controller, scaffold),
@@ -295,13 +295,14 @@ typedef _ScaffoldBuilder =
 
 Widget _offDuty(
   BuildContext context,
+  WidgetRef ref,
   ServiceState state,
   ServiceController controller,
   _ScaffoldBuilder scaffold,
 ) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
-  if (state.contextUnavailable) return _offDutyUnread(context, controller, scaffold);
+  if (state.contextUnavailable) return _offDutyUnread(context, ref, controller, scaffold);
   // Sans véhicule associé (lecture réussie), le cœur refuserait l'ouverture.
   final bool noVehicle = state.context.tablet.vehicle == null;
   return scaffold(
@@ -348,7 +349,14 @@ Widget _offDuty(
 /// proposition 63). Le service peut être déjà ouvert : ni « Hors service », ni rappel de
 /// position, ni consigne d'ouverture. « Prendre mon service » reste offert (ADR 0014,
 /// point 4) ; « Actualiser » relit le service, qui se relit aussi seul au retour du réseau.
-Widget _offDutyUnread(BuildContext context, ServiceController controller, _ScaffoldBuilder scaffold) {
+/// Quand un service fermé ailleurs reste à solder (récapitulatif illisible), « Me déconnecter » est
+/// offert comme sur « Lecture impossible » : le chauffeur n'est jamais bloqué sur cet écran.
+Widget _offDutyUnread(
+  BuildContext context,
+  WidgetRef ref,
+  ServiceController controller,
+  _ScaffoldBuilder scaffold,
+) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
   return scaffold(
@@ -392,6 +400,15 @@ Widget _offDutyUnread(BuildContext context, ServiceController controller, _Scaff
         icon: Icons.refresh,
         onPressed: controller.reload,
       ),
+      if (controller.shiftToSettleId != null)
+        ServiceButton(
+          label: l10n.serviceSignOut,
+          kind: ServiceButtonKind.secondary,
+          icon: Icons.logout,
+          // Même confirmation et même logique que sur « Lecture impossible » : les actions pas encore
+          // envoyées sont comptées et annoncées avant de confirmer.
+          onPressed: () => unawaited(_confirmSignOut(context, ref)),
+        ),
     ],
   );
 }

@@ -8,6 +8,7 @@ import 'package:chauffeur/data/local/local_databases.dart';
 import 'package:chauffeur/features/auth/auth_providers.dart';
 import 'package:chauffeur/features/auth/tablet_token_client.dart';
 import 'package:chauffeur/features/offer/offer_live.dart';
+import 'package:chauffeur/features/service/service_to_settle_store.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -144,6 +145,35 @@ void main() {
       expect(c.read(tokenRefresherProvider), isA<TabletTokenRefresher>());
       expect(c.read(sessionEnderProvider), isA<TabletSessionEnder>());
       expect(identical(c.read(outboxApiClientProvider), c.read(apiClientProvider)), isTrue);
+    });
+  });
+
+  group('service à solder gardé sur le téléphone', () {
+    test('gardé dans le stockage sécurisé pour le compte de la session, effacé à la déconnexion', () async {
+      final ProviderContainer c = container();
+      await c.read(sessionControllerProvider.future);
+      await c.read(sessionControllerProvider.notifier).signIn(grant());
+      final ServiceToSettleStore store = c.read(serviceToSettleStoreProvider);
+
+      await store.write('shift-1');
+
+      expect(store, isA<SecureServiceToSettleStore>());
+      expect(storage.values[SecureServiceToSettleStore.key], contains('shift-1'));
+      expect(await store.read(), 'shift-1');
+
+      keycloakAnswer = (http.Request request) => http.Response('', 204);
+      await c.read(sessionControllerProvider.notifier).signOut();
+
+      expect(storage.values.containsKey(SecureServiceToSettleStore.key), isFalse);
+    });
+
+    test('sans session connue : rien n\'est écrit', () async {
+      final ProviderContainer c = container();
+      await c.read(sessionControllerProvider.future);
+
+      await c.read(serviceToSettleStoreProvider).write('shift-1');
+
+      expect(storage.values.containsKey(SecureServiceToSettleStore.key), isFalse);
     });
   });
 

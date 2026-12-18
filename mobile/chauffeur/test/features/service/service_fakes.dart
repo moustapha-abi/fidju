@@ -5,6 +5,7 @@ import 'package:chauffeur/features/queue/queue_gateway.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/closed_recap_screen.dart';
 import 'package:chauffeur/features/service/service_screen.dart';
+import 'package:chauffeur/features/service/service_to_settle_store.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/shift_summary.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../commissioning/commissioning_fakes.dart' show MemorySecureStore;
 import '../offer/offer_fakes.dart' show FakeNetwork, FakeOfferGateway;
 import '../queue/queue_fakes.dart' show FakeQueueGateway;
 
@@ -292,6 +294,21 @@ class FakeSignOut {
   }
 }
 
+/// Trace du service à solder sur le téléphone : vrai magasin ([SecureServiceToSettleStore]) sur un
+/// stockage en mémoire, avec un compte connecté réglable. Un redémarrage de l'app se simule en gardant
+/// la même trace pour un nouveau conteneur ; un autre chauffeur, en changeant [userId].
+class SettleTrace {
+  SettleTrace({this.userId = 'chauffeur-1'});
+
+  /// Compte connecté ; `null` : session pas connue.
+  String? userId;
+  final MemorySecureStore secure = MemorySecureStore();
+  late final SecureServiceToSettleStore store = SecureServiceToSettleStore(secure, () async => userId);
+
+  /// Contenu brut gardé ; `null` : rien.
+  String? get raw => secure.values[SecureServiceToSettleStore.key];
+}
+
 /// Conteneur de test : faux accès au cœur, horloge fixe. Sans [offers], aucune proposition
 /// n'est en attente (`204`) : l'écran « Disponible » reste tel quel.
 ProviderContainer serviceContainer(
@@ -304,10 +321,14 @@ ProviderContainer serviceContainer(
   FakeOfferGateway? offers,
   NetworkStatus? network,
   QueueGateway? queue,
+  SettleTrace? trace,
+  ServiceToSettleStore? settleStore,
   List<Override> extra = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
+      // Trace du service à solder en mémoire : jamais le stockage sécurisé du téléphone.
+      serviceToSettleStoreProvider.overrideWithValue(settleStore ?? (trace ?? SettleTrace()).store),
       offerGatewayProvider.overrideWithValue(offers ?? (FakeOfferGateway()..current = null)),
       // « Disponible » lit la file locale (rappel d'encaissement) : file vide par défaut,
       // la base chiffrée n'étant pas fournie aux tests de l'écran.
@@ -351,6 +372,7 @@ Future<ProviderContainer> pumpService(
   FakeOfferGateway? offers,
   NetworkStatus? network,
   QueueGateway? queue,
+  SettleTrace? trace,
   List<Override> extra = const <Override>[],
 }) async {
   usePhonePortrait(tester);
@@ -365,6 +387,7 @@ Future<ProviderContainer> pumpService(
     offers: offers,
     network: network,
     queue: queue,
+    trace: trace,
     extra: extra,
   );
   Widget app = MaterialApp(
