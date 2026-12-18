@@ -916,8 +916,9 @@ jobs:
             jq -e '[.services | to_entries[] | .key as $s | (.value.ports // [])[]
                     | select(.host_ip != "127.0.0.1" and ($s != "frontal" or ((.published | tostring) | IN("80", "443") | not)))]
                    | length == 0'
-          # Réglages décidés du cœur (ADR 0089 et 0090) : les trois valeurs sont dans le rendu, rien d'autre ne
-          # s'ouvre (pas de limite de requestOtp, pas de clé du ticket, frontal sans proxy de confiance).
+          # Réglages décidés du cœur (ADR 0089 et 0090) : les trois valeurs sont dans le rendu ; le rendu ne contient
+          # ni limite de requestOtp ni clé du ticket ; le Caddyfile ne déclare ni proxy de confiance ni réécriture de
+          # X-Forwarded-For. Lecture de la configuration seulement : aucun comportement de pile n'est prouvé ici.
           infra/scripts/controler-reglages-coeur-recette.sh
           # Le contrôle échoue quand une valeur manque ou change ; un .env ou le shell ne change pas les valeurs.
           infra/scripts/tester-controler-reglages-coeur-recette.sh

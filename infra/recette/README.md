@@ -299,7 +299,7 @@ Les valeurs ne passent jamais par une variable d'environnement : le cœur les li
 
 ### Limites des codes SMS et paiement Wave par QR (L1-ACC-01, #671 ; #634)
 
-Trois réglages du cœur sont fixés dans `compose.yaml`, comme `FIDJU_PAYMENT_PROVIDER`. Un fichier `.env` ou une variable du shell ne peut pas les changer : pour les modifier, il faut une pull request.
+Trois réglages du cœur sont fixés dans `compose.yaml`, comme `FIDJU_PAYMENT_PROVIDER`. Ces valeurs n'ont pas à être mises dans `.env`, et un fichier `.env` ou une variable du shell ne peut pas les changer : pour les modifier, il faut une pull request.
 
 | Variable | Valeur | Décision |
 | --- | --- | --- |
@@ -310,8 +310,8 @@ Trois réglages du cœur sont fixés dans `compose.yaml`, comme `FIDJU_PAYMENT_P
 - **`verifyOtp` reste fermée.** Poser les deux limites n'ouvre rien : sans la clé de signature du ticket (ADR 0086), le cœur répond `401`. La clé n'est pas fournie au cœur par `compose.yaml`.
 - **`requestOtp` : limites non posées.** L'ADR 0078 les conditionne à la livraison de #516. Elles viendront alors, par une autre pull request.
 - **Paiement Wave par QR : inactif.** Le cœur refuse la déclaration. L'activer demande la décision du product owner titulaire.
-- **Adresse comptée par le cœur.** Le frontal Caddy remplace `X-Forwarded-For` par l'adresse réelle du client (aucun proxy de confiance déclaré) ; le cœur la lit grâce à `server.forward-headers-strategy: native` (profil `recette`), seulement d'un proxy du réseau Docker. La limite est donc bien par client, pas commune à tous. Garde-fous : ne pas ajouter `trusted_proxies` au Caddyfile ; ne pas ajouter d'enregistrement DNS AAAA sans l'avoir essayé (selon la configuration de Docker, le cœur y verrait l'adresse de la passerelle, la même pour tous). Écart connu : aucun essai ne lance une pile pour prouver, de bout en bout, l'adresse vue par le cœur ; la CI contrôle le Caddyfile, pas le comportement.
-- **Contrôle en CI** (job « Pile de recette ») : `infra/scripts/controler-reglages-coeur-recette.sh` lit le rendu de `docker compose config` et échoue si une valeur manque ou change, si une limite de `requestOtp` ou la clé du ticket apparaît, ou si le Caddyfile déclare des proxys de confiance. `infra/scripts/tester-controler-reglages-coeur-recette.sh` prouve ces échecs.
+- **Adresse comptée par le cœur.** Le frontal Caddy remplace `X-Forwarded-For` par l'adresse réelle du client (aucun proxy de confiance déclaré) ; le cœur la lit grâce à `server.forward-headers-strategy: native` (profil `recette`), seulement d'un proxy du réseau Docker. La limite compte par adresse IP publique, que plusieurs abonnés d'un même opérateur peuvent partager ; ce n'est pas une limite commune à toute la recette. Garde-fous : ne pas ajouter `trusted_proxies` au Caddyfile, ni de directive qui réécrit `X-Forwarded-For` ; ne pas ajouter d'enregistrement DNS AAAA sans l'avoir essayé (le frontal publie sur `0.0.0.0`, donc en IPv4 seulement : une connexion IPv6 échouerait plutôt que d'être mal comptée ; la consigne reste, tant que cela n'est pas essayé). Écart connu : aucun essai ne lance une pile pour prouver, de bout en bout, l'adresse vue par le cœur ; la CI contrôle le Caddyfile, pas le comportement.
+- **Contrôle en CI** (job « Pile de recette ») : `infra/scripts/controler-reglages-coeur-recette.sh` lit le rendu de `docker compose config` et échoue si une valeur manque ou change, si une limite de `requestOtp` ou la clé du ticket apparaît, ou si le Caddyfile déclare des proxys de confiance ou réécrit `X-Forwarded-For`. `infra/scripts/tester-controler-reglages-coeur-recette.sh` prouve ces échecs.
 
 ## PostgreSQL (R16)
 

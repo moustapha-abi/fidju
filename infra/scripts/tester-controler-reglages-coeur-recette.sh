@@ -71,6 +71,23 @@ modifie cle-secret '.services.coeur.secrets += [{"source": "passenger_ticket_pri
 refuse "clé du ticket en secret monté" "$dossier/cle-secret.json" "clé de signature du ticket" "$caddyfile_reel"
 printf '{\n\tservers {\n\t\ttrusted_proxies static private_ranges\n\t}\n}\n' >"$dossier/Caddyfile-confiant"
 refuse "Caddyfile avec proxys de confiance" "$dossier/base.json" "proxys de confiance" "$dossier/Caddyfile-confiant"
+i=0
+for d in 'header_up X-Forwarded-For {header.X-Forwarded-For}' 'header_up +X-Forwarded-For {header.X-Forwarded-For}' \
+  'header_up -X-Forwarded-For' 'HEADER_UP x-forwarded-for {http.request.header.X-Forwarded-For}' 'header_up @autre X-Forwarded-For 1.2.3.4' \
+  'request_header X-Forwarded-For 1.2.3.4' 'request_header -x-forwarded-for' 'request_header {' ; do
+  i=$((i + 1))
+  if [ "$d" = 'request_header {' ]; then
+    printf ':443 {\n\treverse_proxy coeur:8080 {\n\t\theader_up {\n\t\t\tX-Forwarded-For 1.2.3.4\n\t\t}\n\t}\n}\n' >"$dossier/Caddyfile-xff-$i"
+    d='bloc header_up avec X-Forwarded-For'
+  else
+    printf ':443 {\n\treverse_proxy coeur:8080 {\n\t\t%s\n\t}\n}\n' "$d" >"$dossier/Caddyfile-xff-$i"
+  fi
+  refuse "Caddyfile : $d" "$dossier/base.json" "réécrit X-Forwarded-For" "$dossier/Caddyfile-xff-$i"
+done
+printf ':443 {\n\treverse_proxy coeur:8080 {\n\t\t# header_up X-Forwarded-For 1.2.3.4\n\t\theader_up X-Real-IP {remote_host}\n\t}\n}\n' >"$dossier/Caddyfile-xff-commentaire"
+passe "réécriture de X-Forwarded-For citée en commentaire seulement, autre en-tête admis" "$dossier/base.json" "$dossier/Caddyfile-xff-commentaire"
+modifie cle-spring '.services.coeur.environment.FIDJU_ACCOUNT_PASSENGERTICKET_PRIVATEKEY = "x"'
+refuse "clé du ticket, forme Spring sans tirets" "$dossier/cle-spring.json" "clé de signature du ticket" "$caddyfile_reel"
 printf '# trusted_proxies : cité en commentaire seulement\n{\n}\n' >"$dossier/Caddyfile-commentaire"
 passe "mot cité en commentaire seulement" "$dossier/base.json" "$dossier/Caddyfile-commentaire"
 

@@ -4,10 +4,11 @@
 # Vérifie que le service `coeur` reçoit, avec ces valeurs exactes :
 #   FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT=60   FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW=15m   (ADR 0090)
 #   FIDJU_PAYMENT_WAVE_QR_ENABLED=false                                                           (ADR 0089)
-# et que ce changement n'ouvre rien :
+# et, dans cette configuration seulement, que ce changement n'ouvre rien de plus :
 #   - aucune limite de requestOtp (ADR 0078 : conditionnées à la livraison de #516) ;
 #   - aucune clé de signature du ticket dans le cœur (sans elle, verifyOtp reste fermée, ADR 0086) ;
-#   - le frontal ne fait confiance à aucun en-tête X-Forwarded-For venu du client (le cœur compte par adresse IP).
+#   - le Caddyfile ne déclare ni proxy de confiance ni réécriture de X-Forwarded-For (le cœur compte par adresse IP).
+# Ce contrôle lit la configuration ; il ne démarre aucune pile et ne prouve pas le comportement de bout en bout.
 #
 # Usage : infra/scripts/controler-reglages-coeur-recette.sh [rendu.json]
 #   sans argument : rend infra/recette/compose.yaml (ou COMPOSE_FILE) avec `docker compose config --format json`,
@@ -54,7 +55,7 @@ if [ -z "$trouvees" ]; then
 else
   ko "limites de requestOtp posées avant la livraison de #516 (ADR 0078) : $(tr '\n' ' ' <<<"$trouvees")"
 fi
-cle="$(jq -r '[(.services.coeur.environment | keys[] | select(test("PASSENGER_TICKET_PRIVATE")))] + [(.services.coeur.secrets // [])[] | .target // .source | select(test("passenger-ticket|passenger_ticket"))] | join(" ")' "$rendu")"
+cle="$(jq -r '[(.services.coeur.environment | keys[] | select(test("PASSENGER_?TICKET_?PRIVATE"; "i")))] + [(.services.coeur.secrets // [])[] | .target // .source | select(test("passenger[-_.]?ticket"; "i"))] | join(" ")' "$rendu")"
 if [ -z "$cle" ]; then
   ok "aucune clé de signature du ticket dans le cœur : verifyOtp reste fermée"
 else
@@ -64,10 +65,15 @@ fi
 # Adresse du client : le frontal doit écraser X-Forwarded-For, donc ne déclarer aucun proxy de confiance.
 if [ ! -r "$caddyfile" ]; then
   ko "Caddyfile illisible : $caddyfile"
-elif grep -vE '^[[:space:]]*#' "$caddyfile" | grep -qE '(^|[[:space:]])(trusted_proxies|trusted_proxies_strict|client_ip_headers)([[:space:]]|$)'; then
-  ko "le Caddyfile déclare des proxys de confiance : un client pourrait choisir l'adresse comptée par le cœur"
 else
-  ok "le Caddyfile ne fait confiance à aucun X-Forwarded-For du client"
+  sans_commentaires="$(grep -vE '^[[:space:]]*#' "$caddyfile" || true)"
+  if grep -qE '(^|[[:space:]])(trusted_proxies|trusted_proxies_strict|client_ip_headers)([[:space:]]|$)' <<<"$sans_commentaires"; then
+    ko "le Caddyfile déclare des proxys de confiance : un client pourrait choisir l'adresse comptée par le cœur"
+  elif grep -qiE '(header_up|request_header|header)[[:space:]]+([^[:space:]]+[[:space:]]+)?[-+]?"?x-forwarded-for|^[[:space:]]*[-+?>]?"?x-forwarded-for"?([[:space:]]|$)' <<<"$sans_commentaires"; then
+    ko "le Caddyfile réécrit X-Forwarded-For : un client pourrait choisir l'adresse comptée par le cœur"
+  else
+    ok "le Caddyfile ne déclare aucun proxy de confiance ni réécriture de X-Forwarded-For"
+  fi
 fi
 
 if [ "$echecs" -ne 0 ]; then
