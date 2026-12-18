@@ -1,5 +1,5 @@
 /* FIDJU — prototype : fermeture d'un service oublié par le gestionnaire de flotte (issue #735, L1-DRV-01 et L1-TRK-01, partie 3, maquette).
-   Écran «&nbsp;Chauffeurs et services&nbsp;» du back-office réel (1280 × 800), son volet de fermeture, ses états et la ligne après fermeture.
+   Écran « Chauffeurs et services » du back-office réel (1280 × 800), son volet de fermeture, ses états et la ligne après fermeture.
    Textes d'interface dans i18n.js (clés bo.fs.*), lus par c.t(), en français seul (ADR 0057), comme les textes des apps ;
    restent écrits ici les données fictives et les formats (noms, plaques, dates, chiffres).
    Contrat : closeShiftByManager (ADR 0021), ShiftManagerClose, ShiftSummary, ShiftCloseProblem. Aucune règle métier ajoutée :
@@ -50,10 +50,10 @@
       (o.volet ? '<div class="fsb-voile"></div>' + o.volet : '') + '</div>';
   }
 
-  /* ---------- Page «&nbsp;Chauffeurs et services&nbsp;» ---------- */
+  /* ---------- Page « Chauffeurs et services » ---------- */
 
   function ligne(l, o) {
-    /* Statut : «&nbsp;Ouvert&nbsp;» avec l'action, ou «&nbsp;Fermé&nbsp;» avec, pour un service fermé par un gestionnaire, la mention du rôle (closedByRole) */
+    /* Statut : « Ouvert » avec l'action, ou « Fermé » avec, pour un service fermé par un gestionnaire, la mention du rôle (closedByRole) */
     var statut;
     if (l.ferme) {
       statut = '<span class="fsb-badge fsb-b-ferme">' + t('bo.fs.ferme') + '</span>' + (l.par === 'FLEET_MANAGER' ? '<span class="fsb-sub">' + t('bo.fs.parGestionnaire') + '</span>' : '');
@@ -91,7 +91,7 @@
       '<th scope="col">' + t('bo.fs.col.ouverture') + '</th><th scope="col">' + t('bo.fs.col.chauffeur') + '</th><th scope="col">' + t('bo.fs.col.vehicule') + '</th><th scope="col">' + t('bo.fs.col.statut') + '</th><th scope="col">' + t('bo.fs.col.fin') + '</th><th scope="col" class="fsb-num">' + t('bo.fs.col.duree') + '</th><th scope="col" class="fsb-num">' + t('bo.fs.col.kmDebut') + '</th><th scope="col" class="fsb-num">' + t('bo.fs.col.kmFin') + '</th></tr></thead><tbody>' +
       lignes.map(function (l) { return ligne(l, { action: action }); }).join('') + '</tbody></table></div></section>' +
       '<section class="fsb-bloc fsb-planning" aria-labelledby="fs-ch"><h2 id="fs-ch">' + t('bo.fs.chauffeurs') + '</h2><p class="fsb-mute">' + t('bo.fs.blocInchange') + '</p></section>';
-    /* La page s'ouvre sur le bloc «&nbsp;Services&nbsp;» : le planning, au-dessus, défile hors de l'écran */
+    /* La page s'ouvre sur le bloc « Services » : le planning, au-dessus, défile hors de l'écran */
     setTimeout(function () {
       var c = document.getElementById('fsb-contenu'), s = document.getElementById('fs-services');
       if (c && s && !c.getAttribute('data-defile-fait')) { c.setAttribute('data-defile-fait', '1'); c.scrollTop = s.offsetTop - 16; }
