@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.26.1
+  version: 3.27.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -390,7 +390,9 @@ tags:
          crée le compte ; la remise du mot de passe initial est une question ouverte).
       3. **Fin de service** : la déconnexion est obligatoire, la tablette étant partagée entre les
          chauffeurs d'un même tricycle. Après `closeShift`, l'app met fin à la session par le point
-         de fin de session Keycloak et revient à l'écran de connexion.
+         de fin de session Keycloak et revient à l'écran de connexion. Service fermé par le
+         gestionnaire (`closeShiftByManager`, depuis 3.27.0) : même fin de session, quand l'app
+         l'apprend (« Sur le téléphone », description de cette opération).
       4. **Expiration de session** : une session laissée ouverte expire selon la durée maximale et
          la durée d'inactivité réglées dans Keycloak sur le client de chaque tablette (valeurs de
          l'ADR 0021, réglées par client selon l'ADR 0040, point 6). Le renouvellement devient alors
@@ -451,9 +453,10 @@ tags:
         mesuré en dehors des heures d'ouverture est rejeté. Les heures d'ouverture ne limitent que
         l'envoi hors service.
       - Conséquence reconnue par l'ADR 0061 (décision 5) : la seule borne de la géolocalisation en
-        service est la fermeture du service. La fermeture automatique ou forcée d'un service oublié
-        (issue #24) n'existe pas encore dans le contrat ; elle est une condition avant toute donnée
-        réelle.
+        service est la fermeture du service. Le gestionnaire de flotte ferme un service oublié par
+        `closeShiftByManager` (ADR 0021, depuis 3.27.0). La fermeture automatique (issue #24)
+        n'existe pas encore dans le contrat. La fermeture d'un service oublié est une condition
+        avant toute donnée réelle.
       - Les positions hors service ne sont ni diffusées en direct ni renvoyées par les routes de
         dernière position : elles servent uniquement à détecter la circulation hors service.
       - L'alerte `OFF_DUTY_MOVEMENT` et sa position ne sont visibles que du gestionnaire de flotte
@@ -1536,8 +1539,8 @@ paths:
       operationId: listOdometerReadings
       summary: Historique des relevés de kilométrage d'un véhicule
       description: |
-        Relevés pris à chaque prise et fin de service (`openShift`, `closeShift`), à chaque entretien
-        réalisé, à la main par le gestionnaire et par correction (`correctOdometerReading`). Le
+        Relevés pris à chaque prise et fin de service (`openShift`, `closeShift`,
+        `closeShiftByManager`), à chaque entretien réalisé, à la main par le gestionnaire et par correction (`correctOdometerReading`). Le
         relevé initial écrit à la création du véhicule (`createVehicle`, origine `MANUAL`, daté de la
         création, depuis 3.20.0) y figure ; pour un véhicule enregistré avant 3.20.0 sans relevé
         valide, ce relevé a été repris sans auteur (`recordedBy` à `null`). Les
@@ -2026,6 +2029,10 @@ paths:
         (`RIDE_STATUS_CHANGED`) et se fusionne par `revision` (`websocket.md`, section 5). Une course
         `TERMINEE` en attente d'encaissement n'est pas désignée par ce champ (question 89 de
         `docs/api/README.md`).
+
+        **Service fermé par le gestionnaire** (`closeShiftByManager`, depuis 3.27.0) : `204`, comme
+        après `closeShift`. L'app qui croyait le service ouvert applique « Sur le téléphone » de
+        cette opération.
       x-roles: [DRIVER]
       responses:
         '200':
@@ -2264,6 +2271,133 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/shifts/{shiftId}/close:
+    parameters:
+      - $ref: '#/components/parameters/ShiftId'
+    post:
+      tags: [driver]
+      operationId: closeShiftByManager
+      summary: Fermer le service oublié d'un chauffeur
+      description: |
+        Le gestionnaire de flotte ferme, depuis le back-office, un service que le chauffeur n'a pas
+        fermé (ADR 0021, « Fermeture par le gestionnaire, par une route dédiée » ; issue #735 ;
+        depuis 3.27.0). Les effets et les refus sont ceux de `closeShift`, sauf ce qui est écrit
+        ici. La fermeture ne passe outre ni une course en cours, ni un paiement Wave en attente.
+
+        **Effets**, dans une seule écriture :
+        - le service passe `CLOSED` ; `endedAt` est l'heure de réception par le serveur. La
+          fermeture n'est pas rétroactive : aucune autre heure de fin ne se saisit ;
+        - `endOdometerKm` est enregistré sur le service et comme relevé de fin de service du
+          véhicule (`SHIFT_END`), avec le gestionnaire pour auteur (`OdometerReading.recordedBy`,
+          rendu au gestionnaire et à l'administrateur par `listOdometerReadings`) ;
+        - le chauffeur passe `OFF_DUTY`, son tricycle redevient libre pour un autre service ;
+        - la remise de caisse est créée au statut `PENDING_VALIDATION` (ADR 0012 et 0021), même à
+          montant attendu nul ; son identifiant est dans `cashHandoverId` ;
+        - `Shift.closedByRole` vaut `FLEET_MANAGER`.
+
+        **Kilométrage** : obligatoire, comme pour `closeShift`. Une valeur égale au dernier relevé
+        valide du véhicule (`Vehicle.odometerKm`) est acceptée ; un relevé erroné se corrige ensuite
+        par `correctOdometerReading`.
+
+        **Ordre des refus métier**, celui de `closeShift` sans la condition de la tablette appelante :
+
+        1. `404 RESOURCE_NOT_FOUND` : service inconnu ;
+        2. `409 NO_OPEN_SHIFT` : service déjà fermé, par le chauffeur ou par un gestionnaire ;
+        3. `422 ODOMETER_INVALID` : kilométrage inférieur au dernier relevé valide du véhicule ou au
+           kilométrage de début du service ;
+        4. `409 RIDE_IN_PROGRESS` : course du chauffeur `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE` (« un
+           service ne peut pas être fermé pendant une course en cours », L1-DRV-01). Une course
+           `ACCEPTEE` ou `SUR_PLACE` s'annule par `cancelRide` (opérateur) ; une course `EN_COURSE`
+           ne se termine que par le chauffeur (`completeRide`) ; téléphone perdu : question 97 de
+           `docs/api/README.md` ;
+        5. `409 WAVE_PAYMENT_PENDING` : même définition et même corps que pour `closeShift`
+           (`pendingWaveRides`, sans donnée du passager ; ADR 0061, décision 6). Le refus tombe au
+           plus tard à l'échéance de chaque course (`mobilePaymentDeadlineAt`). Le gestionnaire ne
+           déclare aucun encaissement à la place du chauffeur.
+
+        Sur refus, rien n'est écrit. Deux fermetures simultanées du même service, par le chauffeur
+        et par le gestionnaire : une seule réussit et crée la remise, l'autre reçoit
+        `409 NO_OPEN_SHIFT`.
+
+        **Idempotence** : en-tête facultatif mais recommandé, règles communes (section
+        « Idempotence »). Rejouée avec la même clé, la demande ne ferme le service qu'une fois et
+        rend la réponse mémorisée, refus compris ; après un refus, une nouvelle demande porte une
+        nouvelle clé.
+
+        **Rôle** : `FLEET_MANAGER` seul, celui que nomme l'ADR 0021, comme `validateCashHandover` et
+        `correctOdometerReading`. `ADMIN` n'est pas admis : aucune décision ne le prévoit
+        (`revokeTablet` ne lui est ouverte que par l'ADR 0041, point 1). Il voit la fermeture par
+        `listShifts` et `getShiftSummary`. Tout autre rôle : `403 FORBIDDEN`.
+
+        **Action journalisée** (ADR 0021) : auteur (identifiant technique, `sub` du jeton), son
+        rôle, heure de fermeture et service. Ni nom, ni matricule, ni numéro, ni position. Les
+        lectures du service ne donnent que le rôle de l'auteur (`Shift.closedByRole`).
+
+        **Actions et positions restées en file sur le téléphone**, reçues après la fermeture :
+        - **positions** mesurées pendant le service : acceptées et rattachées au service fermé
+          (`submitPositions`, ADR 0065, décision 1, L1-TRK-01) ; celles mesurées après `endedAt`
+          sont rejetées (`OUTSIDE_SHIFT_PERIOD`) et ne sont pas conservées ;
+        - **encaissement en espèces** (`recordCashPayment`) : accepté tant que la remise est
+          `PENDING_VALIDATION`, dont le montant attendu est recalculé ; après sa validation,
+          `409 CASH_HANDOVER_ALREADY_VALIDATED` et la course reste dans `listUnpaidRides`
+          (ADR 0012) ;
+        - **fermeture par le chauffeur** (`closeShift`) : `409 NO_OPEN_SHIFT` ; son kilométrage
+          n'est pas enregistré et aucune seconde remise n'est créée ;
+        - **course hélée** commencée sans réseau (`createHailedRide`) : `409 NO_OPEN_SHIFT`, règle de
+          cette opération ; la course n'est pas créée (question 98 de `docs/api/README.md`) ;
+        - **déclaration Wave par le QR fixe** (`declareWaveQrPayment`) : question 79, inchangée.
+
+        **Alerte `TABLET_SILENT`** encore ouverte ou accusée : la fermeture ne la change pas, comme
+        `closeShift`. Elle se ferme au retour des positions (`acknowledgeAlert`) ; question 99 de
+        `docs/api/README.md`.
+
+        **Sur le téléphone** : le cœur ne met pas fin à la session du chauffeur et n'envoie aucun
+        message. L'app apprend la fermeture à sa prochaine lecture de `getCurrentShift` (`204`),
+        qu'elle refait aussitôt quand une réponse montre que le service n'est plus ouvert :
+        `409 NO_OPEN_SHIFT`, ou point rejeté `OUTSIDE_SHIFT_PERIOD` par `submitPositions`. Dès lors :
+        - elle cesse de mesurer la position (ADR 0065, décision 1) ;
+        - elle envoie ce qui reste en file pour ce service, puis met fin à la session Keycloak et
+          revient à l'écran de connexion, comme après `closeShift` (ADR 0010 ; ADR 0014, point 4) ;
+        - elle peut relire le service fermé par `getShiftSummary`, dont `closedByRole` ;
+        - le chauffeur peut se reconnecter et ouvrir un nouveau service (`openShift`).
+
+        Sans réseau, l'app ne peut pas le savoir : elle continue de mesurer, et les points postérieurs
+        à la fermeture sont rejetés à leur envoi.
+      x-roles: [FLEET_MANAGER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShiftManagerClose'
+      responses:
+        '200':
+          description: Service fermé ; récapitulatif, avec l'identifiant de la remise de caisse.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShiftSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Conflit avec l'état courant. Le `code` précise le cas : `NO_OPEN_SHIFT`,
+            `RIDE_IN_PROGRESS`, `WAVE_PAYMENT_PENDING` (avec `pendingWaveRides`),
+            `IDEMPOTENCY_REQUEST_IN_PROGRESS`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ShiftCloseProblem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/cash-handovers:
     get:
       tags: [driver]
@@ -2957,9 +3091,10 @@ paths:
         heures d'ouverture, avec l'un ou l'autre rôle ; il n'est jamais rejeté ni supprimé sur le
         critère des heures d'ouverture. Seuls les points hors service (aucun service du véhicule à
         l'heure du point) mesurés en dehors des heures d'ouverture sont rejetés
-        (`OUTSIDE_OPERATING_HOURS`). La fermeture automatique ou forcée d'un service oublié, seule
-        borne prévue à l'envoi des positions en service (issue #24), reste à faire : elle n'est pas
-        dans ce contrat.
+        (`OUTSIDE_OPERATING_HOURS`). Un service oublié est fermé par le gestionnaire de flotte
+        (`closeShiftByManager`, depuis 3.27.0) : les points mesurés après cette fermeture sont
+        rejetés (`OUTSIDE_SHIFT_PERIOD`) et l'app relit alors `getCurrentShift`. La fermeture
+        automatique (issue #24) n'est pas dans ce contrat.
 
         Le véhicule retenu est celui de la tablette au moment de la réception. Une tablette ne change
         pas de véhicule pendant un service (`assignTabletToVehicle` refusé, `409 VEHICLE_IN_SHIFT`).
@@ -6359,7 +6494,8 @@ components:
           type: string
     ShiftCloseProblem:
       description: |
-        Refus `409` de `closeShift` (depuis 3.22.0, issue #583). Problem étendu du champ
+        Refus `409` de `closeShift` (depuis 3.22.0, issue #583) et de `closeShiftByManager`
+        (depuis 3.27.0). Problem étendu du champ
         `pendingWaveRides`, présent si et seulement si `code` vaut `WAVE_PAYMENT_PENDING` ; absent
         pour tout autre code. Les clients ignorent un champ inconnu (règle 2 du README du contrat).
       allOf:
@@ -6379,8 +6515,8 @@ components:
     PendingWaveRide:
       type: object
       description: |
-        Course désignée par le refus `409 WAVE_PAYMENT_PENDING` de `closeShift` (depuis 3.22.0).
-        Vue du chauffeur : aucune donnée du passager (ADR 0069).
+        Course désignée par le refus `409 WAVE_PAYMENT_PENDING` de `closeShift` (depuis 3.22.0) et
+        de `closeShiftByManager` (depuis 3.27.0). Aucune donnée du passager (ADR 0069).
       required: [rideId, amountDueXof, mobilePaymentDeadlineAt]
       properties:
         rideId:
@@ -6448,7 +6584,7 @@ components:
         | `ODOMETER_READING_ALREADY_INVALIDATED` | 409 | Relevé de kilométrage déjà invalidé par une correction |
         | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
         | `PASSENGER_RIDE_ALREADY_OPEN` | 409 | Le passager a déjà une course ouverte (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE`, course terminée pas encore payée comprise) : nouvelle commande refusée, aucune course créée (`createPassengerRide`, ADR 0069). Distinct de `IDEMPOTENCY_REQUEST_IN_PROGRESS` |
-        | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`) ; l'encaissement en espèces reste permis et lève le refus, de même que la déclaration par le QR fixe du marchand depuis 3.21.0 ; la réponse désigne toutes les courses en attente (`pendingWaveRides`, schéma `ShiftCloseProblem`, depuis 3.22.0) (`closeShift`, ADR 0061, décision 6 ; ADR 0082, décision 2) |
+        | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`) ; l'encaissement en espèces reste permis et lève le refus, de même que la déclaration par le QR fixe du marchand depuis 3.21.0 ; la réponse désigne toutes les courses en attente (`pendingWaveRides`, schéma `ShiftCloseProblem`, depuis 3.22.0) (`closeShift`, et `closeShiftByManager` depuis 3.27.0 ; ADR 0061, décision 6 ; ADR 0082, décision 2) |
         | `CASH_HANDOVER_ALREADY_VALIDATED` | 409 | Remise déjà validée |
         | `DISCREPANCY_COMMENT_REQUIRED` | 422 | Écart de caisse non nul sans commentaire |
         | `DOCUMENT_FILE_INVALID` | 422 | Fichier de pièce d'un format non accepté ou trop volumineux |
@@ -7605,6 +7741,16 @@ components:
         offSchedule:
           type: boolean
           description: Vrai si le service a été ouvert hors planning (alerte `OFF_SCHEDULE_SHIFT`).
+        closedByRole:
+          type: [string, 'null']
+          enum: [DRIVER, FLEET_MANAGER, null]
+          description: |
+            Rôle de l'auteur de la fermeture (depuis 3.27.0) : `DRIVER` (`closeShift`) ou
+            `FLEET_MANAGER` (`closeShiftByManager`, ADR 0021). `null` pour un service ouvert. Un
+            service fermé avant cette version l'a été par son chauffeur : `DRIVER`. Rendu à tous les
+            rôles qui lisent le service, chauffeur compris, sans l'identité du gestionnaire
+            (minimisation). Absent (réponse mémorisée avant 3.27.0), il est traité comme inconnu ;
+            le client tolère aussi une valeur inconnue.
         currentRideId:
           type: [string, 'null']
           format: uuid
@@ -7622,8 +7768,8 @@ components:
               à un chauffeur sans service ouvert. Le rejeu d'une même clé d'idempotence rend la
               réponse mémorisée, donc la valeur de la première exécution : l'app ne s'en sert pas
               pour reprendre une course et appelle `getCurrentShift` ;
-            - `closeShift` (`ShiftSummary.shift`), `getShiftSummary` et `listShifts` (services
-              `CLOSED`) : `null` pour un service fermé ; un service ouvert dans `getShiftSummary`
+            - `closeShift` et `closeShiftByManager` (`ShiftSummary.shift`), `getShiftSummary` et
+              `listShifts` (services `CLOSED`) : `null` pour un service fermé ; un service ouvert dans `getShiftSummary`
               suit la règle de `getCurrentShift`.
 
             Une course `TERMINEE` en attente d'encaissement n'est jamais désignée par ce champ
@@ -7668,6 +7814,18 @@ components:
         occurredAt:
           type: string
           format: date-time
+    ShiftManagerClose:
+      type: object
+      description: |
+        Fermeture d'un service par le gestionnaire de flotte (`closeShiftByManager`, depuis 3.27.0).
+        Ni heure de fin, ni motif, ni montant.
+      required: [endOdometerKm]
+      properties:
+        endOdometerKm:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Kilométrage de fin, mêmes contrôles que `ShiftClose.endOdometerKm` (`422 ODOMETER_INVALID`).
     ShiftSummary:
       type: object
       required: [shift, rideCount, ridesByOrigin, cancelledRideCount, cashCollectedXof, mobileMoneyCollectedXof, unpaidRideCount]
