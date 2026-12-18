@@ -166,10 +166,14 @@ void main() {
       await app.start(positions: DriverPositionConfig.off, serviceOpen: true);
 
       final TrackingRunner? runner = app.startTracking();
-      app.container.read(trackingInputsProvider);
+      // Écoute gardée : sans elle, la session puis le service ne sont relus qu'à la lecture suivante.
+      app.container.listen(trackingInputsProvider, (_, _) {});
+      await waitUntil(
+        () => app.container.read(trackingInputsProvider).shiftId == demoShift().id,
+        reason: 'service ouvert lu',
+      );
       await idle();
 
-      expect(app.container.read(trackingInputsProvider).shiftId, demoShift().id);
       expect(() => app.container.read(trackingConfigRefreshIntervalProvider), throwsA(anything));
       expect(runner, isNull);
       expect(app.container.read(optionalPositionTrackerProvider), isNull);
