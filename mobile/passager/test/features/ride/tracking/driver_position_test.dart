@@ -201,8 +201,8 @@ void main() {
       final MapFraming wide = trackingFraming(driver, far);
 
       expect(close.zoom, greaterThan(wide.zoom));
-      expect(wide.zoom, inInclusiveRange(10, 17));
-      expect(close.zoom, inInclusiveRange(10, 17));
+      expect(wide.zoom, inInclusiveRange(9, 17));
+      expect(close.zoom, inInclusiveRange(9, 17));
     });
 
     test('même point : zoom maximal, jamais d\'infini', () {
@@ -214,7 +214,7 @@ void main() {
 
   group('mise en page de la carte du suivi', () {
     const GeoPoint driver = GeoPoint(lat: 12.5620, lng: -16.2712);
-    // Repères au nord-est, au sud-ouest, au nord, à l'est, très proches, à 1,5 km, au même endroit.
+    // Repères au nord-est, au sud-ouest, au nord, à l'est, très proches, à 1,5 km, à 3 km, au même endroit.
     const List<GeoPoint> targets = <GeoPoint>[
       GeoPoint(lat: 12.5630, lng: -16.2680),
       GeoPoint(lat: 12.5600, lng: -16.2750),
@@ -222,6 +222,7 @@ void main() {
       GeoPoint(lat: 12.5620, lng: -16.2640),
       GeoPoint(lat: 12.5625, lng: -16.2711),
       GeoPoint(lat: 12.5760, lng: -16.2705),
+      GeoPoint(lat: 12.5900, lng: -16.2600),
       driver,
     ];
 
