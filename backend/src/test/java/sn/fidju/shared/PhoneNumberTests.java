@@ -37,11 +37,22 @@ class PhoneNumberTests {
     }
 
     @Test
-    void maskKeepsCountryOperatorAndLastTwoDigits() {
+    void maskKeepsOnlyCountryCodeAndLastTwoDigits() {
+        for (String operatorDigits : new String[] {"70", "75", "76", "77", "78", "33"}) {
+            PhoneNumber phone = PhoneNumber.of("+221" + operatorDigits + "0004567");
+
+            assertThat(phone.masked()).isEqualTo("+221*******67");
+            assertThat(phone.toString()).isEqualTo("+221*******67").doesNotContain("00045").doesNotContain("+221" + operatorDigits);
+            assertThat("" + phone).doesNotContain(operatorDigits + "000");
+        }
+    }
+
+    @Test
+    void escalationAuditFormKeepsTheContractShapeWithOperatorPrefix() {
         PhoneNumber phone = PhoneNumber.of("+221770004567");
 
-        assertThat(phone.masked()).isEqualTo("+22177*****67");
-        assertThat(phone.toString()).isEqualTo("+22177*****67").doesNotContain("00045");
+        assertThat(phone.escalationAuditMasked()).isEqualTo("+22177*****67");
+        assertThat(phone.masked()).isNotEqualTo(phone.escalationAuditMasked());
     }
 
     @Test

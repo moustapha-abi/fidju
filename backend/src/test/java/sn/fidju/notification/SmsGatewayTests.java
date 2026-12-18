@@ -45,7 +45,9 @@ class SmsGatewayTests {
         new FakeSmsGateway().sendLoginCode(PhoneNumber.of("+221770000301"), new LoginCode("53142768"), null);
 
         assertThat(output.getAll())
-                .contains("+22177*****01")
+                .contains("+221*******01")
+                .doesNotContain("+22177")
+                .doesNotContain("770000")
                 .contains("langue wo")
                 .contains("langue non précisée")
                 .doesNotContain("90817263")
