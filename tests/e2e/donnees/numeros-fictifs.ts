@@ -38,3 +38,43 @@ export function numeroFictif(): string {
  * compte est unique). Même format et mêmes réserves que ci-dessus : à faire valider par le titulaire.
  */
 export const NUMEROS_CHAUFFEURS_FICTIFS: readonly string[] = ['+221000000101', '+221000000102', '+221000000103'];
+
+/**
+ * Numéros fictifs de la connexion du passager (L1-ACC-01, #671, scénario `scenarios/l1-acc-01-connexion-passager.spec.ts`).
+ *
+ * Ce scénario fait envoyer de VRAIS codes par l'adaptateur LAfricaMobile du cœur... vers un bouchon local du test
+ * (`outils/faux-sms.ts`), jamais vers le fournisseur. Le cœur n'envoie qu'aux numéros d'une liste fermée
+ * (`FIDJU_NOTIFICATION_SMS_ALLOWED_NUMBERS`, ADR 0062, décision 4) : cette liste est donc la liste ci-dessous, rien de
+ * plus, pour que les autres scénarios (numéros de clients fictifs ci-dessus) ne déclenchent aucun envoi, même vers le
+ * bouchon. Le workflow `.github/workflows/e2e.yml` construit la même liste (`+2210000030` suivi de `00` à `99`) ; un
+ * test des utilitaires vérifie l'accord.
+ *
+ * Même convention que les numéros ci-dessus : les neuf chiffres après l'indicatif commencent par 0, aucune ligne attribuée.
+ * Un numéro identifie un passager pour toute la vie de la base : le premier passage d'un numéro crée le compte. Le
+ * scénario tire donc ses numéros au hasard dans cette liste et exige une base neuve (README, section 6.16).
+ */
+export const PREFIXE_NUMEROS_CONNEXION = '+2210000030';
+
+export const NUMEROS_CONNEXION_FICTIFS: readonly string[] = Array.from(
+  { length: 100 },
+  (_, rang) => `${PREFIXE_NUMEROS_CONNEXION}${String(rang).padStart(2, '0')}`,
+);
+
+/** Tire des numéros distincts de `NUMEROS_CONNEXION_FICTIFS` (mélange de Fisher-Yates ; `hasard` est injectable pour les tests). */
+export function numerosDeConnexion(nombre: number, hasard: () => number = Math.random): string[] {
+  if (!Number.isInteger(nombre) || nombre < 1 || nombre > NUMEROS_CONNEXION_FICTIFS.length) {
+    throw new Error(`Nombre de numéros demandé hors bornes : ${nombre}.`);
+  }
+  const reste = [...NUMEROS_CONNEXION_FICTIFS];
+  const tires: string[] = [];
+  for (let i = 0; i < nombre; i++) {
+    const index = Math.min(reste.length - 1, Math.floor(hasard() * reste.length));
+    tires.push(reste.splice(index, 1)[0] as string);
+  }
+  return tires;
+}
+
+/** Numéro masqué pour les preuves : l'indicatif et les deux derniers chiffres seulement. */
+export function masquerNumero(numero: string): string {
+  return numero.replace(/^(\+221)[0-9]{7}([0-9]{2})$/, '$1*******$2');
+}

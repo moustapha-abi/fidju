@@ -385,6 +385,25 @@ export class AdminKeycloak {
     }
   }
 
+  /**
+   * Nombre d'utilisateurs auxquels le rôle de royaume est attribué directement (lecture seule). Sert à prouver qu'une
+   * seconde connexion du même numéro ne crée pas de second compte : le nom d'utilisateur d'un passager est opaque
+   * (ADR 0086), on ne le retrouve pas par son numéro. Aucun nom ni identifiant n'est rendu.
+   */
+  async compterUtilisateursDuRole(nom: string): Promise<number> {
+    const page = 200;
+    let total = 0;
+    for (let debut = 0; ; debut += page) {
+      const lus = (
+        await this.appeler('GET', `/roles/${encodeURIComponent(nom)}/users?first=${debut}&max=${page}`)
+      ).corps as unknown[];
+      total += lus.length;
+      if (lus.length < page) {
+        return total;
+      }
+    }
+  }
+
   /** Utilisateur de ce nom (comparaison exacte, sans tenir compte de la casse), ou `undefined`. */
   async trouverUtilisateur(username: string): Promise<UtilisateurExistant | undefined> {
     const trouves = (
