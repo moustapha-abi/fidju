@@ -78,6 +78,8 @@ class DriverSchemaIntegrationTests {
                                 + " WHERE table_schema = 'fidju' AND table_name = 'shifts' ORDER BY column_name",
                         String.class))
                 .containsExactly(
+                        "closed_by_role:character varying",
+                        "closed_by_user_id:uuid",
                         "driver_id:uuid",
                         "end_occurred_at:timestamp with time zone",
                         "end_odometer_km:bigint",
