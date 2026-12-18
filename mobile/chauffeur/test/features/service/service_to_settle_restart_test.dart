@@ -1,0 +1,423 @@
+import 'package:chauffeur/features/service/close_controller.dart';
+import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/close_state.dart';
+import 'package:chauffeur/features/service/closed_recap.dart';
+import 'package:chauffeur/features/service/service_controller.dart';
+import 'package:chauffeur/features/service/service_scope_listener.dart';
+import 'package:chauffeur/features/service/service_state.dart';
+import 'package:chauffeur/features/service/service_to_settle_store.dart';
+import 'package:chauffeur/features/service/shift_models.dart';
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../queue/queue_fakes.dart' show FakeQueueGateway, cashAction;
+import 'service_fakes.dart';
+
+// Service fermé ailleurs dont la fin de session reste à faire, gardé sur le téléphone (issue #699) : une
+// app tuée puis relancée reprend le solde (récapitulatif puis fin de session) au lieu de laisser la
+// session ouverte, et n'ouvre aucun service sous le compte du chauffeur parti. Un redémarrage est
+// simulé par un nouveau conteneur qui garde la même trace ([SettleTrace]).
+void main() {
+  setUpAll(DakarTime.ensureInitialized);
+
+  const NetworkUnavailable offline = NetworkUnavailable(NetworkFailure.unreachable);
+  const ServiceContext closedContext = ServiceContext(
+    tablet: TabletInfo(vehicle: demoVehicle, lastOdometerKm: demoLastKm),
+  );
+  final String shiftId = demoShift().id;
+  final Provider<ServiceScopeListener> listenerProvider = Provider<ServiceScopeListener>(ServiceScopeListener.new);
+
+  ServiceController controllerOf(ProviderContainer c) => c.read(serviceControllerProvider.notifier);
+  ServiceState stateOf(ProviderContainer c) => c.read(serviceControllerProvider);
+  CloseState closeOf(ProviderContainer c) => c.read(closeControllerProvider);
+
+  /// Une « vie » de l'app : conteneur neuf sur la trace donnée, service lu par [gateway].
+  Future<ProviderContainer> launch(
+    SettleTrace trace,
+    FakeShiftGateway gateway, {
+    FakeCloseGateway? close,
+    FakeSignOut? signOut,
+    FakeQueueGateway? queue,
+  }) async {
+    final ProviderContainer c = serviceContainer(
+      gateway,
+      close: close,
+      signOut: signOut,
+      queue: queue,
+      trace: trace,
+    );
+    c.read(serviceControllerProvider);
+    await pumpEventQueue();
+    return c;
+  }
+
+  /// Première vie : service ouvert, puis appris fermé ailleurs avec une action gardée dans la file.
+  Future<void> learnClosedWithQueuedCash(SettleTrace trace) async {
+    final FakeShiftGateway gateway = FakeShiftGateway(context: ServiceContext(openShift: demoShift()));
+    final ProviderContainer c = await launch(
+      trace,
+      gateway,
+      close: FakeCloseGateway()..summary = demoSummary(),
+      queue: FakeQueueGateway(<OutboxPendingAction>[cashAction()]),
+    );
+    expect(stateOf(c).phase, ServicePhase.available);
+    gateway.context = closedContext;
+    await controllerOf(c).recheckOpenShift();
+    await pumpEventQueue();
+    expect(controllerOf(c).shiftToSettleId, shiftId);
+  }
+
+  group('trace du service à solder gardée sur le téléphone', () {
+    test('un service appris fermé ailleurs est gardé pour le compte connecté, rien d\'autre', () async {
+      final SettleTrace trace = SettleTrace();
+
+      await learnClosedWithQueuedCash(trace);
+
+      expect(trace.raw, isNotNull);
+      expect(trace.raw, contains('chauffeur-1'));
+      expect(trace.raw, contains(shiftId));
+      expect(trace.secure.values.length, 1, reason: 'une seule entrée');
+      expect(trace.raw!.length, lessThan(120), reason: 'un compte et un service, pas plus');
+    });
+
+    test('app relancée avec un encaissement en file : le solde reprend, aucun service ouvert, rien perdu', () async {
+      final SettleTrace trace = SettleTrace();
+      await learnClosedWithQueuedCash(trace);
+
+      // L'app est tuée puis relancée : le cœur ne rend plus de service ouvert, l'encaissement attend encore.
+      final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(
+        trace,
+        FakeShiftGateway(context: closedContext),
+        close: FakeCloseGateway()..summary = demoSummary(),
+        signOut: signOut,
+        queue: queue,
+      );
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(controllerOf(c).shiftToSettleId, shiftId, reason: 'service à solder repris');
+      expect(signOut.calls, 0, reason: 'la fin de session supprimerait l\'encaissement');
+      expect(c.read(closedRecapProvider), isNull);
+
+      // « Prendre mon service » n'ouvre rien : l'écran « En attente d'envoi » s'ouvre.
+      expect(await controllerOf(c).requestStart(), StartOutcome.showQueue);
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+
+      // L'encaissement part : récapitulatif puis fin de session, sans autre geste.
+      queue.items.clear();
+      queue.publish();
+      await pumpEventQueue();
+
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(c.read(closedRecapProvider)?.summary.shiftId, shiftId);
+      expect(signOut.calls, 1);
+    });
+
+    test('app relancée, file vide : récapitulatif puis fin de session sans geste', () async {
+      final SettleTrace trace = SettleTrace();
+      await learnClosedWithQueuedCash(trace);
+
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(
+        trace,
+        FakeShiftGateway(context: closedContext),
+        close: FakeCloseGateway()..summary = demoSummary(),
+        signOut: signOut,
+      );
+
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(c.read(closedRecapProvider)?.summary.shiftId, shiftId);
+      expect(signOut.calls, 1);
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+    });
+
+    test('app relancée hors réseau : « Votre service », aucun service ouvert, le retour du réseau solde', () async {
+      final SettleTrace trace = SettleTrace();
+      await learnClosedWithQueuedCash(trace);
+
+      final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;
+      final FakeCloseGateway close = FakeCloseGateway()..summaryError = offline;
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(trace, gateway, close: close, signOut: signOut);
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(stateOf(c).contextUnavailable, isTrue);
+      expect(controllerOf(c).shiftToSettleId, shiftId);
+      await controllerOf(c).requestStart();
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ServicePhase.offDuty, reason: 'aucune ouverture sous le compte du chauffeur parti');
+      expect(signOut.calls, 0);
+
+      // Le réseau revient : « Actualiser » relit, puis solde.
+      gateway
+        ..loadError = null
+        ..context = closedContext;
+      close
+        ..summaryError = null
+        ..summary = demoSummary();
+      await controllerOf(c).reload();
+      await pumpEventQueue();
+
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(signOut.calls, 1);
+    });
+
+    test('un autre chauffeur connecté après le redémarrage : la trace n\'est jamais appliquée, et effacée', () async {
+      final SettleTrace trace = SettleTrace();
+      await learnClosedWithQueuedCash(trace);
+      trace.userId = 'chauffeur-2';
+
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(trace, FakeShiftGateway(context: closedContext), close: close, signOut: signOut);
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(controllerOf(c).shiftToSettleId, isNull);
+      expect(close.summaryReads, 0, reason: 'le service d\'un autre chauffeur n\'est pas lu');
+      expect(signOut.calls, 0);
+      expect(trace.raw, isNull, reason: 'effacée');
+      // Son accueil est normal : il peut prendre son service.
+      expect(await controllerOf(c).requestStart(), StartOutcome.handled);
+      expect(stateOf(c).phase, ServicePhase.checklist);
+    });
+
+    test('stockage illisible : l\'accueil n\'est pas bloqué et aucun service n\'est soldé à tort', () async {
+      final SettleTrace trace = SettleTrace();
+      await learnClosedWithQueuedCash(trace);
+      trace.secure.failReads = true;
+
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(trace, FakeShiftGateway(context: closedContext), close: close, signOut: signOut);
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(controllerOf(c).shiftToSettleId, isNull);
+      expect(signOut.calls, 0);
+      expect(close.summaryReads, 0);
+      expect(await controllerOf(c).requestStart(), StartOutcome.handled);
+      expect(stateOf(c).phase, ServicePhase.checklist);
+    });
+
+    test('contenu mal formé : ignoré et effacé, accueil normal', () async {
+      final SettleTrace trace = SettleTrace();
+      trace.secure.values[SecureServiceToSettleStore.key] = '{pas du json';
+
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(
+        trace,
+        FakeShiftGateway(context: closedContext),
+        close: FakeCloseGateway()..summary = demoSummary(),
+        signOut: signOut,
+      );
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(controllerOf(c).shiftToSettleId, isNull);
+      expect(signOut.calls, 0);
+      expect(trace.raw, isNull);
+    });
+
+    test('écriture impossible : le solde de cette vie se fait quand même', () async {
+      final SettleTrace trace = SettleTrace();
+      trace.secure.failWrites = true;
+      final FakeShiftGateway gateway = FakeShiftGateway(context: ServiceContext(openShift: demoShift()));
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(
+        trace,
+        gateway,
+        close: FakeCloseGateway()..summary = demoSummary(),
+        signOut: signOut,
+      );
+      gateway.context = closedContext;
+
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(signOut.calls, 1);
+    });
+
+    test('le cœur rend un service ouvert au redémarrage : la trace est abandonnée, rien n\'est soldé', () async {
+      final SettleTrace trace = SettleTrace();
+      await learnClosedWithQueuedCash(trace);
+
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(
+        trace,
+        FakeShiftGateway(context: ServiceContext(openShift: demoShift())),
+        close: FakeCloseGateway()..summary = demoSummary(),
+        signOut: signOut,
+      );
+
+      expect(stateOf(c).phase, ServicePhase.available);
+      expect(controllerOf(c).shiftToSettleId, isNull);
+      expect(signOut.calls, 0);
+      expect(trace.raw, isNull);
+    });
+
+    test('le récapitulatif dit le service pas fermé : la trace est effacée tout de suite', () async {
+      final SettleTrace trace = SettleTrace();
+      final FakeShiftGateway gateway = FakeShiftGateway(context: ServiceContext(openShift: demoShift()));
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(
+        trace,
+        gateway,
+        close: FakeCloseGateway()..summary = demoOpenSummary(),
+        signOut: signOut,
+      );
+      gateway.context = closedContext;
+
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+
+      expect(signOut.calls, 0);
+      expect(controllerOf(c).shiftToSettleId, isNull);
+      expect(trace.raw, isNull);
+    });
+
+    test('service soldé normalement : la fin de session n\'en laisse rien, et le chauffeur suivant ne la voit pas', () async {
+      final SettleTrace trace = SettleTrace();
+      final FakeShiftGateway gateway = FakeShiftGateway(context: ServiceContext(openShift: demoShift()));
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(
+        trace,
+        gateway,
+        close: FakeCloseGateway()..summary = demoSummary(),
+        signOut: signOut,
+      );
+      gateway.context = closedContext;
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+      expect(signOut.calls, 1);
+      expect(trace.raw, isNotNull, reason: 'gardée tant que la fin de session n\'a pas abouti');
+
+      // La session prend fin pour de bon : le socle prévient les écouteurs.
+      await c.read(listenerProvider).onUserChanged();
+
+      expect(trace.raw, isNull);
+      expect(await trace.store.read(), isNull);
+    });
+
+    test('déconnexion ou autre compte : la trace est effacée avant la reconstruction de l\'accueil', () async {
+      final SettleTrace trace = SettleTrace();
+      await learnClosedWithQueuedCash(trace);
+      final ProviderContainer c = await launch(trace, FakeShiftGateway(context: closedContext));
+      expect(trace.raw, isNotNull);
+
+      await c.read(listenerProvider).onUserChanged();
+
+      expect(trace.raw, isNull);
+    });
+
+    test('session expirée : la trace est gardée pour le même chauffeur', () async {
+      final SettleTrace trace = SettleTrace();
+      await learnClosedWithQueuedCash(trace);
+      final ProviderContainer c = await launch(trace, FakeShiftGateway(context: closedContext));
+
+      await c.read(listenerProvider).onSessionExpired();
+
+      expect(trace.raw, isNotNull);
+    });
+  });
+
+  group('fermeture reprise de la file hors réseau, refusée parce que le service est déjà fermé', () {
+    /// Démarrage hors réseau avec la fermeture du service en file (service pas lu).
+    Future<({ProviderContainer c, FakeCloseGateway close, FakeSignOut signOut, FakeQueueGateway queue})> resumed(
+      SettleTrace trace, {
+      required List<OutboxPendingAction> queued,
+    }) async {
+      final FakeCloseGateway close = FakeCloseGateway()
+        ..pendingShiftId = shiftId
+        ..pendingKey = 'k-ferm'
+        ..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final FakeQueueGateway queue = FakeQueueGateway(queued);
+      final ProviderContainer c = await launch(
+        trace,
+        FakeShiftGateway()..loadError = offline,
+        close: close,
+        signOut: signOut,
+        queue: queue,
+      );
+      expect(closeOf(c).phase, ClosePhase.queued, reason: 'attente de la fermeture enregistrée');
+      return (c: c, close: close, signOut: signOut, queue: queue);
+    }
+
+    test('un encaissement attend : le service est à solder et gardé, la session se termine après l\'envoi', () async {
+      final SettleTrace trace = SettleTrace();
+      final r = await resumed(trace, queued: <OutboxPendingAction>[cashAction()]);
+
+      r.close.emit('k-ferm', const CloseRefused(CloseFailure.shiftAlreadyClosed));
+      await pumpEventQueue();
+
+      expect(controllerOf(r.c).shiftToSettleId, shiftId);
+      expect(trace.raw, contains(shiftId));
+      expect(r.signOut.calls, 0, reason: 'la fin de session supprimerait l\'encaissement');
+      expect(closeOf(r.c).phase, ClosePhase.idle);
+
+      r.queue.items.clear();
+      r.queue.publish();
+      await pumpEventQueue();
+
+      expect(closeOf(r.c).phase, ClosePhase.closed);
+      expect(r.signOut.calls, 1);
+    });
+
+    test('un encaissement attend, puis l\'app redémarre : le solde reprend', () async {
+      final SettleTrace trace = SettleTrace();
+      final r = await resumed(trace, queued: <OutboxPendingAction>[cashAction()]);
+      r.close.emit('k-ferm', const CloseRefused(CloseFailure.shiftAlreadyClosed));
+      await pumpEventQueue();
+
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(
+        trace,
+        FakeShiftGateway(context: closedContext),
+        close: FakeCloseGateway()..summary = demoSummary(),
+        signOut: signOut,
+        queue: FakeQueueGateway(<OutboxPendingAction>[cashAction()]),
+      );
+
+      expect(controllerOf(c).shiftToSettleId, shiftId);
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(signOut.calls, 0);
+    });
+
+    test('récapitulatif illisible au refus : l\'attente reste, et un redémarrage ne laisse pas la session ouverte', () async {
+      final SettleTrace trace = SettleTrace();
+      final r = await resumed(trace, queued: const <OutboxPendingAction>[]);
+      r.close.summaryError = offline;
+
+      r.close.emit('k-ferm', const CloseRefused(CloseFailure.shiftAlreadyClosed));
+      await pumpEventQueue();
+
+      expect(closeOf(r.c).phase, ClosePhase.uncertain);
+      expect(r.signOut.calls, 0);
+      expect(trace.raw, contains(shiftId));
+
+      // App tuée puis relancée avant la lecture : le solde reprend, aucun service n'est ouvert.
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(
+        trace,
+        FakeShiftGateway(context: closedContext),
+        close: FakeCloseGateway()..summary = demoSummary(),
+        signOut: signOut,
+      );
+
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(signOut.calls, 1);
+    });
+
+    test('rien n\'attend dans la file : récapitulatif puis fin de session, comme avant', () async {
+      final SettleTrace trace = SettleTrace();
+      final r = await resumed(trace, queued: const <OutboxPendingAction>[]);
+
+      r.close.emit('k-ferm', const CloseRefused(CloseFailure.shiftAlreadyClosed));
+      await pumpEventQueue();
+
+      expect(closeOf(r.c).phase, ClosePhase.closed);
+      expect(r.signOut.calls, 1);
+    });
+  });
+}

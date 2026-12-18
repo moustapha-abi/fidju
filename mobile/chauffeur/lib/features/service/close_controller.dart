@@ -131,7 +131,11 @@ class CloseController extends Notifier<CloseState> {
     if (!_current(generation) || state.phase != ClosePhase.idle || state.queuedAside) return;
     if (!nothingWaiting) {
       final Shift? closedShift = _closedShiftOf(summary);
-      if (closedShift != null) _settleLater(closedShift);
+      if (closedShift != null) {
+        _settleLater(closedShift);
+      } else {
+        _keepToSettle(shiftId);
+      }
       return;
     }
     _showClosed(summary);
@@ -393,6 +397,8 @@ class CloseController extends Notifier<CloseState> {
     if (!_current(generation)) return;
     if (summary == null) {
       state = state.copyWith(phase: ClosePhase.uncertain, clearFailure: true);
+      // Le cœur a dit « aucun service ouvert » : si l'app redémarre avant la lecture, la session ne reste pas ouverte.
+      if (shiftId != null) _keepToSettle(shiftId);
       return;
     }
     final bool nothingWaiting = await _noActionWaiting(summary.shiftId);
@@ -407,8 +413,16 @@ class CloseController extends Notifier<CloseState> {
       _settleLater(closedShift);
       return;
     }
+    // Sans service lu (fermeture reprise hors réseau) : l'accueil le solde, la session reste le temps de l'envoi.
     _stopWatch();
     state = const CloseState();
+    _keepToSettle(summary.shiftId);
+  }
+
+  void _keepToSettle(String shiftId) {
+    if (ref.exists(serviceControllerProvider)) {
+      ref.read(serviceControllerProvider.notifier).markShiftToSettle(shiftId);
+    }
   }
 
   /// Service fermé décrit par son récapitulatif, sans service lu (démarrage) : le véhicule est celui du
@@ -431,7 +445,7 @@ class CloseController extends Notifier<CloseState> {
     ref.read(serviceControllerProvider.notifier).markClosedElsewhere(shift);
   }
 
-  /// Le cœur a dit, par une lecture réussie, qu'aucun service n'est ouvert pour [shift] (fermé ailleurs,
+  /// Le cœur a dit, par une lecture réussie, qu'aucun service n'est ouvert pour [shiftId] (fermé ailleurs,
   /// par le gestionnaire par exemple) : relit le récapitulatif et, s'il est fermé, suit le chemin d'un
   /// succès (récapitulatif puis fin de session, ADR 0010). Appelée par [ServiceController] à chaque
   /// événement utile (voir `shiftToSettleId`). Le résultat dit s'il reste quelque chose à faire
@@ -440,8 +454,9 @@ class CloseController extends Notifier<CloseState> {
   /// la supprimerait, ADR 0014 point 4 : d'abord l'envoi, puis la fin), ou réessayer un récapitulatif
   /// illisible. Seule une lecture qui dit le service pas fermé met fin à l'essai. Juste avant d'afficher
   /// le récapitulatif, le service est revérifié : « Hors service » et le même service, sinon une
-  /// réponse lente d'un service désormais ancien mettrait fin à la session d'un service neuf.
-  Future<SettleOutcome> settleClosedElsewhere(Shift shift) async {
+  /// réponse lente d'un service désormais ancien mettrait fin à la session d'un service neuf. [shift] est le
+  /// service lu, s'il l'a été (absent après un redémarrage : le récapitulatif suffit).
+  Future<SettleOutcome> settleClosedElsewhere(String shiftId, {Shift? shift}) async {
     final int generation = _generation;
     SettleOutcome? blocked() {
       if (!_current(generation) || state.phase == ClosePhase.closed) return SettleOutcome.done;
@@ -452,31 +467,31 @@ class CloseController extends Notifier<CloseState> {
 
     SettleOutcome? stop = blocked();
     if (stop != null) return stop;
-    if (!await _noActionWaiting(shift.id)) return blocked() ?? SettleOutcome.waitingQueue;
+    if (!await _noActionWaiting(shiftId)) return blocked() ?? SettleOutcome.waitingQueue;
     stop = blocked();
     if (stop != null) return stop;
-    final ({ShiftSummary? summary, bool unreadable}) read = await _readSummary(shift.id);
+    final ({ShiftSummary? summary, bool unreadable}) read = await _readSummary(shiftId);
     stop = blocked();
     if (stop != null) return stop;
     if (read.unreadable) return SettleOutcome.unreadable;
     final ShiftSummary? summary = read.summary;
     if (summary == null) return SettleOutcome.done;
-    if (!await _noActionWaiting(shift.id)) return blocked() ?? SettleOutcome.waitingQueue;
+    if (!await _noActionWaiting(shiftId)) return blocked() ?? SettleOutcome.waitingQueue;
     stop = blocked();
     if (stop != null) return stop;
-    if (!_serviceStillToSettle(shift)) return SettleOutcome.done;
+    if (!_serviceStillToSettle(shiftId)) return SettleOutcome.done;
     state = state.copyWith(shift: shift, clearFailure: true);
     _showClosed(summary);
     return SettleOutcome.done;
   }
 
-  /// L'accueil est « Hors service » sans service, et c'est bien [shift] qui reste à solder.
-  bool _serviceStillToSettle(Shift shift) {
+  /// L'accueil est « Hors service » sans service, et c'est bien [shiftId] qui reste à solder.
+  bool _serviceStillToSettle(String shiftId) {
     if (!ref.exists(serviceControllerProvider)) return false;
     final ServiceState service = ref.read(serviceControllerProvider);
     return service.phase == ServicePhase.offDuty &&
         service.shift == null &&
-        ref.read(serviceControllerProvider.notifier).shiftToSettleId == shift.id;
+        ref.read(serviceControllerProvider.notifier).shiftToSettleId == shiftId;
   }
 
   /// Récapitulatif de [shiftId] s'il est lisible, concerne ce service et le dit fermé ; `null` sinon

@@ -15,6 +15,7 @@ import '../ride/ride_controller.dart';
 import 'close_controller.dart';
 import 'day_counters.dart';
 import 'service_controller.dart';
+import 'service_to_settle_store.dart';
 
 /// Vide l'état du service (service ouvert, relevé saisi, récapitulatif, course hélée),
 /// celui de la proposition de course (dont les clés d'idempotence, gardées en mémoire
@@ -35,8 +36,14 @@ class ServiceScopeListener implements UserScopeListener {
 
   final Ref _ref;
 
+  /// Déconnexion volontaire ou autre compte : la trace du service à solder s'efface avant la
+  /// reconstruction du service (elle ne survit pas à la fin de session). Une session expirée la garde :
+  /// le même chauffeur qui se reconnecte reprend le solde, un autre compte ne la lit jamais.
   @override
-  Future<void> onUserChanged() async => _reset();
+  Future<void> onUserChanged() async {
+    await _ref.read(serviceToSettleStoreProvider).clear();
+    _reset();
+  }
 
   @override
   Future<void> onSessionExpired() async => _reset();
