@@ -467,6 +467,8 @@ void main() {
       await networkBack();
       expect(gateway.loadCount, 1, reason: 'l\'attente de l\'ouverture n\'est pas remplacée');
 
+      // Comme la vraie file : l'action refusée en est retirée avant que le résultat ne soit émis.
+      gateway.pendingKey = null;
       gateway.emit('cle-ouverture', const ShiftRefused(ServiceFailure.vehicleInShift));
       await pumpEventQueue();
       expect(stateOf(c).phase, ServicePhase.refused);
