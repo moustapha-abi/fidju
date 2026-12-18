@@ -7,10 +7,12 @@ import 'package:chauffeur/features/service/closed_recap.dart';
 import 'package:chauffeur/features/service/service_controller.dart';
 import 'package:chauffeur/features/service/service_scope_listener.dart';
 import 'package:chauffeur/features/service/service_state.dart';
+import 'package:chauffeur/features/service/shift_gateway.dart' show ShiftRefused;
 import 'package:chauffeur/features/service/service_to_settle_store.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../queue/queue_fakes.dart' show FakeQueueGateway, cashAction;
@@ -324,6 +326,120 @@ void main() {
     });
   });
 
+  group('trace lue plus lentement que le service : le chauffeur est déjà dans l\'ouverture', () {
+    /// Trace gardée, lue seulement quand [gate] est libéré ; le service est lu tout de suite (fermé).
+    Future<({ProviderContainer c, FakeShiftGateway gateway, FakeSignOut signOut, SettleTrace trace, Completer<void> gate})>
+    slowTrace() async {
+      final SettleTrace trace = SettleTrace();
+      trace.secure.values[SecureServiceToSettleStore.key] = '{"user":"chauffeur-1","shift":"$shiftId"}';
+      final Completer<void> gate = Completer<void>();
+      final FakeShiftGateway gateway = FakeShiftGateway(context: closedContext);
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = serviceContainer(
+        gateway,
+        close: FakeCloseGateway()..summary = demoSummary(),
+        signOut: signOut,
+        trace: trace,
+        extra: <Override>[serviceToSettleStoreProvider.overrideWithValue(_SlowRead(trace.store, gate.future))],
+      );
+      c.read(serviceControllerProvider);
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(controllerOf(c).shiftToSettleId, isNull, reason: 'la trace n\'est pas encore arrivée');
+      return (c: c, gateway: gateway, signOut: signOut, trace: trace, gate: gate);
+    }
+
+    void tickAll(ProviderContainer c) {
+      for (final ChecklistPoint point in ChecklistPoint.values) {
+        controllerOf(c).togglePoint(point);
+      }
+    }
+
+    void expectSettled(({ProviderContainer c, FakeShiftGateway gateway, FakeSignOut signOut, SettleTrace trace, Completer<void> gate}) r) {
+      expect(closeOf(r.c).phase, ClosePhase.closed);
+      expect(r.signOut.calls, 1);
+      expect(r.trace.raw, isNotNull, reason: 'gardée jusqu\'à la fin de session');
+    }
+
+    test('en contrôle avant service : le parcours est abandonné, la trace gardée, le solde reprend', () async {
+      final r = await slowTrace();
+      controllerOf(r.c).startOpening();
+      expect(stateOf(r.c).phase, ServicePhase.checklist);
+
+      r.gate.complete();
+      await pumpEventQueue();
+
+      expect(stateOf(r.c).phase, ServicePhase.offDuty);
+      expectSettled(r);
+    });
+
+    test('en saisie du kilométrage : le parcours est abandonné, la trace gardée, le solde reprend', () async {
+      final r = await slowTrace();
+      controllerOf(r.c).startOpening();
+      tickAll(r.c);
+      controllerOf(r.c).confirmChecklist();
+      expect(stateOf(r.c).phase, ServicePhase.odometer);
+
+      r.gate.complete();
+      await pumpEventQueue();
+
+      expect(stateOf(r.c).phase, ServicePhase.offDuty);
+      expect(stateOf(r.c).odometerDigits, isEmpty);
+      expectSettled(r);
+    });
+
+    Future<void> toSending(({ProviderContainer c, FakeShiftGateway gateway, FakeSignOut signOut, SettleTrace trace, Completer<void> gate}) r) async {
+      r.gateway.gate = Completer<void>();
+      controllerOf(r.c).startOpening();
+      tickAll(r.c);
+      controllerOf(r.c).confirmChecklist();
+      for (final String d in '12500'.split('')) {
+        controllerOf(r.c).typeDigit(d);
+      }
+      unawaited(controllerOf(r.c).validateOdometer());
+      await pumpEventQueue();
+      expect(stateOf(r.c).phase, ServicePhase.sending);
+    }
+
+    test('pendant l\'envoi, puis ouverture acceptée : le service ouvert l\'emporte, trace effacée, rien soldé', () async {
+      final r = await slowTrace();
+      await toSending(r);
+
+      r.gate.complete();
+      await pumpEventQueue();
+      expect(stateOf(r.c).phase, ServicePhase.sending, reason: 'l\'envoi n\'est pas interrompu');
+      expect(controllerOf(r.c).shiftToSettleId, shiftId);
+      expect(r.trace.raw, contains(shiftId), reason: 'tant que le cœur n\'a pas répondu');
+      expect(r.signOut.calls, 0);
+
+      r.gateway.gate!.complete();
+      await pumpEventQueue();
+
+      expect(stateOf(r.c).phase, ServicePhase.available);
+      expect(controllerOf(r.c).shiftToSettleId, isNull);
+      expect(r.trace.raw, isNull);
+      expect(r.signOut.calls, 0);
+      expect(closeOf(r.c).phase, ClosePhase.idle);
+    });
+
+    test('pendant l\'envoi, puis ouverture refusée : retour à l\'accueil et solde, trace gardée jusqu\'à la fin', () async {
+      final r = await slowTrace();
+      r.gateway.answer = (int km) => const ShiftRefused(ServiceFailure.vehicleInShift);
+      await toSending(r);
+
+      r.gate.complete();
+      await pumpEventQueue();
+      expect(r.trace.raw, contains(shiftId));
+      expect(r.signOut.calls, 0);
+
+      r.gateway.gate!.complete();
+      await pumpEventQueue();
+
+      expect(stateOf(r.c).phase, ServicePhase.offDuty);
+      expectSettled(r);
+    });
+  });
+
   group('relecture du service qui croise l\'essai de solde', () {
     /// Service appris fermé, récapitulatif lent (retenu), puis « Actualiser » : la relecture est en cours.
     Future<({ProviderContainer c, FakeShiftGateway gateway, FakeCloseGateway close, FakeSignOut signOut, SettleTrace trace})>
@@ -479,4 +595,24 @@ void main() {
       expect(r.signOut.calls, 1);
     });
   });
+}
+
+/// Trace dont la lecture n'aboutit qu'une fois [gate] terminé (stockage lent).
+class _SlowRead implements ServiceToSettleStore {
+  _SlowRead(this._inner, this._gate);
+
+  final ServiceToSettleStore _inner;
+  final Future<void> _gate;
+
+  @override
+  Future<String?> read() async {
+    await _gate;
+    return _inner.read();
+  }
+
+  @override
+  Future<void> write(String shiftId) => _inner.write(shiftId);
+
+  @override
+  Future<void> clear() => _inner.clear();
 }

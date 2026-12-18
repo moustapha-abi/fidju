@@ -377,6 +377,23 @@ class ServiceController extends Notifier<ServiceState> {
   Future<SettleOutcome> _runSettle() async {
     final _ToSettle? shift = _toSettle;
     if (shift == null) return SettleOutcome.done;
+    // La trace est arrivée (ou le service appris fermé) pendant une ouverture : jamais effacée pour cela.
+    // - avant tout envoi (contrôle, kilométrage, refus, ouverture expirée) : le parcours est abandonné par
+    //   le chemin de « Retour » et le solde reprend à l'accueil ;
+    // - ouverture partie (envoi, en file, incertaine) : le service reste à solder, la trace reste ; seule la
+    //   réponse du cœur tranche ([_apply] : service ouvert accepté = trace effacée ; refus ou fin de lecture
+    //   = nouvel essai).
+    switch (state.phase) {
+      case ServicePhase.checklist ||
+          ServicePhase.odometer ||
+          ServicePhase.odometerWarning ||
+          ServicePhase.refused ||
+          ServicePhase.expired:
+        cancelOpening();
+      case ServicePhase.sending || ServicePhase.queued || ServicePhase.uncertain:
+        return SettleOutcome.waitingClose;
+      default:
+    }
     final bool stillShown = state.shift?.id == shift.id && state.shiftClosed;
     final bool alreadyOff = state.shift == null && state.phase == ServicePhase.offDuty;
     // Relecture du service en cours, ou échouée (« Actualiser » relit) : le service reste à solder et
@@ -741,7 +758,8 @@ class ServiceController extends Notifier<ServiceState> {
     if (state.phase != ServicePhase.checklist &&
         state.phase != ServicePhase.odometer &&
         state.phase != ServicePhase.odometerWarning &&
-        state.phase != ServicePhase.refused) {
+        state.phase != ServicePhase.refused &&
+        state.phase != ServicePhase.expired) {
       return;
     }
     state = state.copyWith(
@@ -916,6 +934,8 @@ class ServiceController extends Notifier<ServiceState> {
           traceId: traceId,
         );
     }
+    // Un service à solder attendait la réponse de cette ouverture : un refus ramène à l'accueil et au solde.
+    if (_toSettle != null) _retrySettle();
   }
 }
 
