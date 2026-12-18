@@ -257,7 +257,7 @@ class ServiceController extends Notifier<ServiceState> {
         context: context,
         contextUnavailable: false,
         clearFailure: true,
-        clearShift: _clearsShift(context),
+        clearShift: true,
         phase: pendingKey != null ? ServicePhase.queued : ServicePhase.offDuty,
       );
       if (pendingKey == null) {
@@ -338,7 +338,7 @@ class ServiceController extends Notifier<ServiceState> {
         context: first,
         contextUnavailable: false,
         clearFailure: true,
-        clearShift: _clearsShift(first),
+        clearShift: true,
       );
       return;
     }
@@ -347,7 +347,7 @@ class ServiceController extends Notifier<ServiceState> {
     state = state.copyWith(
       phase: open != null ? ServicePhase.available : ServicePhase.expired,
       shift: open,
-      clearShift: _clearsShift(again),
+      clearShift: open == null,
       context: again,
       contextUnavailable: false,
       clearFailure: true,
