@@ -48,7 +48,7 @@ Ces points ne sont pas dans les réponses du titulaire.
 - La fenêtre est fixe : elle part du premier appel de l'adresse. Le compteur est en mémoire et repart de zéro au redémarrage du cœur. Une adresse IPv6 est comptée par préfixe de 64 bits.
 - Sans l'une des deux valeurs, ou sans clé de signature du ticket (ADR 0086), la route est fermée : `401 UNAUTHENTICATED`, code non consommé, rien compté.
 
-**Effet sur les essais d'un attaquant** (calcul de l'équipe, non présenté au titulaire). Une adresse peut faire environ 240 vérifications par heure, soit 5 760 par jour. Avec un code de 6 chiffres, cela donne au plus 0,6 % de chance par jour environ de trouver un code, sur des numéros variés. Plusieurs adresses ensemble peuvent faire plus ; la limite globale de 100 SMS par heure (ADR 0078) et le blocage du numéro restent les autres freins.
+**Effet sur les essais d'un attaquant** (calcul de l'équipe, non présenté au titulaire). Une adresse peut faire environ 240 vérifications par heure, soit 5 760 par jour. Avec un code de 6 chiffres, cela donne au plus 0,6 % de chance par jour environ de trouver un code, sur des numéros variés. Plusieurs adresses ensemble peuvent faire plus, mais la limite globale de 100 SMS par heure (ADR 0078) et les 5 essais par numéro plafonnent le total à 500 essais par heure environ, soit 1,2 % par jour au plus.
 
 **Contrat.** Il ne fixe aucune valeur de limite. Il retire seulement la limite « par numéro » de `verifyOtp`. Le blocage `429 OTP_LOCKED` et la limite de demandes par numéro de `requestOtp` restent.
 
