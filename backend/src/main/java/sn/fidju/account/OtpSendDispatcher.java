@@ -47,7 +47,7 @@ import sn.fidju.shared.PhoneNumber;
  * <p>Un numéro de chauffeur ou du back-office suit le même chemin (mise en file) ; le travail de l'exécuteur
  * est vide pour lui.
  *
- * <p>Journaux et métriques : jamais le code ni le numéro, même masqué (le préfixe révèle l'opérateur, ADR 0062, décision 4) : l'identifiant de la demande seul ; pour une exception, son seul nom de classe.
+ * <p>Journaux et métriques : jamais le code ni le numéro, même masqué (ADR 0062, décision 4 : au plus les deux derniers chiffres, et l'identifiant de la demande suffit ici) : l'identifiant de la demande seul ; pour une exception, son seul nom de classe.
  * Le code en attente dans la file n'existe qu'en mémoire ; un arrêt du cœur le perd (le passager redemande).
  */
 @Component

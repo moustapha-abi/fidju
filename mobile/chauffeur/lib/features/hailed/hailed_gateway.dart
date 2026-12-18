@@ -293,10 +293,11 @@ final Provider<HailedGateway> hailedGatewayProvider = Provider<HailedGateway>(
 
 /// Lecture de la position du téléphone pour le départ de la course hélée.
 ///
-/// **Non fournie par l'app tant que l'envoi des positions du chauffeur n'est pas
-/// livré** (L1-TRK-01, partie mobile) : le lecteur de position du téléphone n'existe
-/// pas encore dans l'app chauffeur. Sans lui, la lecture échoue (« Position
-/// introuvable ») et aucune course n'est créée : jamais de position inventée.
+/// **Fournie par l'app seulement quand les positions sont allumées à la compilation**
+/// (`DriverPositionConfig`, `chauffeurAppOverrides`) : c'est alors le lecteur du suivi
+/// (`trackingLocationReaderProvider`). Éteintes (par défaut, ADR 0087), elle n'est pas
+/// fournie : la lecture échoue (« Position introuvable »), aucune autorisation n'est
+/// demandée et aucune course n'est créée : jamais de position inventée.
 final Provider<LocationReader> hailedLocationReaderProvider = Provider<LocationReader>(
   (Ref ref) => throw UnimplementedError(
     'hailedLocationReaderProvider doit être fourni par l\'app (L1-TRK-01, partie mobile)',
