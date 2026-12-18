@@ -172,6 +172,7 @@ log "Keycloak accepte désormais les tickets signés par la clé privée du serv
 
 # Interrupteur d'ouverture, écrit sur place (le fichier est monté dans le cœur) seulement après l'acceptation de la clé.
 # Dès cette écriture, le cœur qui démarre peut ouvrir : toute sortie sans OUVERTE le referme (fonction sortie).
+chmod u+w "$interrupteur" 2>/dev/null || true
 printf 'OUVERT' >"$interrupteur" || die "écriture de l'interrupteur impossible : $interrupteur."
 chmod 0444 "$interrupteur"
 coeur_peut_etre_ouvert=1
