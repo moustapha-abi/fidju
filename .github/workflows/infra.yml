@@ -388,12 +388,15 @@ jobs:
         run: |
           shellcheck -x infra/recette/coeur/demarrer.sh infra/recette/keycloak/*.sh infra/recette/verifier-client-coeur.sh \
             infra/recette/deployer.sh infra/scripts/essayer-client-coeur-recette.sh infra/scripts/tester-client-coeur-demarrer.sh infra/scripts/tester-generer-secret-coeur.sh \
-            infra/scripts/controler-royaume-recette.sh infra/scripts/tester-coeur-ticket-demarrer.sh infra/scripts/tester-generer-cle-ticket.sh
+            infra/scripts/controler-royaume-recette.sh infra/scripts/tester-coeur-ticket-demarrer.sh infra/scripts/tester-generer-cle-ticket.sh \
+            infra/scripts/essayer-adresse-client-recette.sh infra/scripts/tester-essayer-adresse-client-recette.sh
           infra/scripts/controler-royaume-recette.sh
           infra/scripts/tester-client-coeur-demarrer.sh
           infra/scripts/tester-generer-secret-coeur.sh
           infra/scripts/tester-coeur-ticket-demarrer.sh
           infra/scripts/tester-generer-cle-ticket.sh
+          # Essai de l'adresse du client (#671) : la logique du script, jouée contre un faux serveur (réussit, et échoue sur chaque panne).
+          infra/scripts/tester-essayer-adresse-client-recette.sh
 
       # Secrets jetables comme le serveur les a : le secret du client fidju-backend est VIDE (créé ainsi par
       # deployer.sh). Fonctions d'attente partagées par les étapes suivantes.
@@ -885,6 +888,38 @@ jobs:
           chmod u+w "$admin"; cat "$RUNNER_TEMP/admin-essai" > "$admin"; chmod 0444 "$admin"
           docker compose restart coeur >/dev/null
           attendu_fermees "clé de signature posée mais le geste d'ouverture n'est pas fait" "6. fin FERMÉE puis secret fidju-backend posé"
+
+      # Adresse du client comptée par le cœur derrière le frontal (L1-ACC-01, #671 ; ADR 0078 et 0090). Le comportement, pas la
+      # configuration : le VRAI cœur ouvert (clé jetable, faux fournisseur de SMS), le VRAI Caddyfile de la recette, le VRAI réseau
+      # docker compose (service `frontal`, démarré ici sans ses dépendances). Des clients d'adresses différentes ont des compteurs
+      # distincts sur requestOtp (20) et verifyOtp (60) ; un client qui change X-Forwarded-For, Forwarded ou X-Real-IP à chaque appel
+      # reste compté sous son adresse réelle ; avec une copie du Caddyfile qui déclare trusted_proxies, l'essai détecte la panne.
+      # Corps invalides : jamais de code généré, jamais de SMS. Les adresses source sont des alias du pont Docker (sudo ip addr).
+      - name: Adresse réelle du client derrière le frontal (compteurs par adresse, contre-épreuve)
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/aide.sh"
+          interr="$FIDJU_SECRETS_DIR/passenger_login_open"
+          debut_etape=$SECONDS
+          # L'étape précédente finit sur « fermée » (interrupteur vidé) : le geste du titulaire est rejoué (interrupteur écrit,
+          # cœur redémarré). La clé et le secret du client fidju-backend sont encore posés.
+          chmod u+w "$interr"; printf 'OUVERT' > "$interr"; chmod 0444 "$interr"
+          docker compose restart coeur >/dev/null
+          attendre_sain coeur 300
+          case "$(statuts_passager)" in
+            *401*|"") echo "Routes ouvertes attendues avant l'essai, reçu : $(statuts_passager)" >&2; exit 1 ;;
+          esac
+          # Empreinte bcrypt valide pour le Caddyfile (le frontal lit le secret de la page des APK au démarrage).
+          hash_apk="$FIDJU_SECRETS_DIR/apk_basic_auth_hash"
+          chmod u+w "$hash_apk"
+          docker run --rm "$(docker compose config --images | grep '^caddy:')" caddy hash-password --algorithm bcrypt --bcrypt-cost 10 \
+            --plaintext "$(openssl rand -hex 24)" | tr -d '\n' > "$hash_apk"
+          chmod 0444 "$hash_apk"
+          infra/scripts/essayer-adresse-client-recette.sh --sortie "$RUNNER_TEMP/controles/essai-adresse-client.md" |
+            tee "$RUNNER_TEMP/controles/essai-adresse-client.log"
+          { echo "### Adresse du client comptée par le cœur derrière le frontal"; echo; cat "$RUNNER_TEMP/controles/essai-adresse-client.md"
+            echo; echo "Durée de l'étape (ouverture, essai, contre-épreuve) : $((SECONDS - debut_etape)) s."; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Journaux des services
         if: failure()
