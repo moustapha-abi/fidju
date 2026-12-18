@@ -411,6 +411,8 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     exiger(sms.refus.identifiants + sms.refus.corps + sms.refus.methode === 0, `le bouchon a refusé des envois : ${JSON.stringify(sms.refus)}`);
 
     if (config.journalCoeur === undefined) {
+      // En CI, ne pas relire le journal serait une preuve manquante, pas un cas toléré.
+      exiger(!process.env['CI'], 'FIDJU_E2E_JOURNAL_COEUR est exigé en CI : le journal du cœur doit être relu (critère 5)');
       await testInfo.attach('JOURNAL-COEUR', {
         body: "FIDJU_E2E_JOURNAL_COEUR absent : le journal du cœur n'a pas été relu par ce scénario.",
         contentType: 'text/plain',
@@ -421,6 +423,12 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     const journal = readFileSync(config.journalCoeur, 'utf8');
     const lignes = journal.split('\n').length;
     const fuites = chercherFuites(journal, secrets);
+    exiger(lignes > 100, `le journal du cœur semble vide ou tronqué (${lignes} lignes)`);
+    // Sans secret : un nombre de lignes et de secrets cherchés, visibles dans le journal de la CI.
+    console.log(
+      `Journal du cœur relu : ${lignes} lignes ; recherché : ${secrets.codes.length} codes, ${secrets.jetons.length} jetons, ` +
+        `${secrets.numeros.length} numéros ; trouvé : ${fuites.length === 0 ? 'rien' : JSON.stringify(fuites)}.`,
+    );
     await testInfo.attach('JOURNAL-COEUR', {
       body: JSON.stringify({ lignesLues: lignes, fuites, numerosVusMasques: secrets.numeros.map(masquerNumero) }, null, 2),
       contentType: 'application/json',
