@@ -365,7 +365,7 @@ jobs:
     name: Client du cœur en recette
     if: github.event_name == 'pull_request' || inputs.client-coeur == true
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 65
     permissions:
       contents: read
       packages: read
@@ -676,7 +676,8 @@ jobs:
           infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR"
 
       - name: Rotation du secret et geste d'urgence
-        timeout-minutes: 15
+        # Plusieurs redémarrages de Keycloak (3 à 4 min chacun en CI) : 14 min mesurées le 18 décembre 2026.
+        timeout-minutes: 25
         shell: bash
         run: |
           source "$RUNNER_TEMP/aide.sh"
@@ -815,7 +816,8 @@ jobs:
             infra/scripts/essayer-connexion-chauffeur.sh infra/scripts/enroler-tablette.sh \
             infra/scripts/controler-clients-tablette.sh infra/scripts/tester-controler-clients-tablette.sh \
             infra/scripts/tester-enroler-tablette.sh infra/scripts/essayer-connexion-passager-recette.sh \
-            infra/recette/coeur/demarrer.sh infra/scripts/essayer-client-coeur-recette.sh infra/scripts/tester-client-coeur-demarrer.sh infra/scripts/tester-generer-secret-coeur.sh
+            infra/recette/coeur/demarrer.sh infra/scripts/essayer-client-coeur-recette.sh infra/scripts/tester-client-coeur-demarrer.sh infra/scripts/tester-generer-secret-coeur.sh \
+            infra/scripts/controler-reglages-coeur-recette.sh infra/scripts/tester-controler-reglages-coeur-recette.sh
           # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 10 ou 14 (le mot de passe d'origine est détruit).
           grep -Eq '^\$2a\$(10|14)\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
           infra/scripts/controler-royaume-recette.sh
@@ -915,6 +917,12 @@ jobs:
             jq -e '[.services | to_entries[] | .key as $s | (.value.ports // [])[]
                     | select(.host_ip != "127.0.0.1" and ($s != "frontal" or ((.published | tostring) | IN("80", "443") | not)))]
                    | length == 0'
+          # Réglages décidés du cœur (ADR 0089 et 0090) : les trois valeurs sont dans le rendu ; le rendu ne contient
+          # ni limite de requestOtp ni clé du ticket ; le Caddyfile ne déclare ni proxy de confiance ni réécriture de
+          # X-Forwarded-For. Lecture de la configuration seulement : aucun comportement de pile n'est prouvé ici.
+          infra/scripts/controler-reglages-coeur-recette.sh
+          # Le contrôle échoue quand une valeur manque ou change ; un .env ou le shell ne change pas les valeurs.
+          infra/scripts/tester-controler-reglages-coeur-recette.sh
 
       # Extension de sauvegarde pgBackRest (L1-OPS-01), activée en recette par le déploiement (ADR 0074) :
       # les fichiers s'assemblent, la durée de conservation est obligatoire et vaut 28 jours dans le
