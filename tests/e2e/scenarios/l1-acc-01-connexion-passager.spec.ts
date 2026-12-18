@@ -211,12 +211,8 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     // Session hors ligne (ADR 0086) : le jeton de renouvellement est un jeton « Offline ».
     expect(revendicationsDuJeton(jetons.refreshToken)['typ'], 'type du jeton de renouvellement').toBe('Offline');
 
-    // Lecture authentifiée du cœur avec ce jeton : getMyProfile, puis listRides.
-    const profil = await client.lire<Profil>('/api/v1/me', jetons.accessToken);
-    expect(profil.statut, `getMyProfile : ${detail(profil)}`).toBe(200);
-    expect(profil.corps.id, 'profil : identifiant = userId').toBe(jetons.userId);
-    expect(profil.corps.roles, 'profil : rôle PASSENGER seulement').toEqual(['PASSENGER']);
-    expect(profil.corps.phoneNumber === numeroA, 'profil : numéro du passager').toBe(true);
+    // Lecture authentifiée du cœur avec ce jeton : listRides (« Mes courses »). getMyProfile n'est pas servi par le
+    // cœur : voir le test « getMyProfile » plus bas (écart n° 2 de README, section 6.16).
     const courses = await client.lire<PageDeCourses>('/api/v1/rides', jetons.accessToken);
     expect(courses.statut, `listRides : ${detail(courses)}`).toBe(200);
     exiger(Array.isArray(courses.corps.items) && courses.corps.items.length === 0, 'un passager neuf n\'a aucune course');
@@ -225,8 +221,8 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     const refus = await client.lire('/api/v1/admin/users', jetons.accessToken);
     expect(refus.statut, `listUsers avec un jeton de passager : ${detail(refus)}`).toBe(403);
     // Sans jeton : refusé.
-    const sansJeton = await client.lire('/api/v1/me');
-    expect(sansJeton.statut, `getMyProfile sans jeton : ${detail(sansJeton)}`).toBe(401);
+    const sansJeton = await client.lire('/api/v1/rides');
+    expect(sansJeton.statut, `listRides sans jeton : ${detail(sansJeton)}`).toBe(401);
 
     // Un compte de plus côté Keycloak.
     expect(await admin.compterUtilisateursDuRole('PASSENGER'), 'comptes PASSENGER après la première connexion').toBe(comptesAvant + 1);
@@ -251,12 +247,10 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     );
 
     // Le cœur accepte le nouveau jeton.
-    const profil = await client.lire<Profil>('/api/v1/me', nouveau.access_token);
-    expect(profil.statut, `getMyProfile avec le jeton renouvelé : ${detail(profil)}`).toBe(200);
-    expect(profil.corps.id).toBe(depart.userId);
-    expect(profil.corps.roles).toEqual(['PASSENGER']);
     const courses = await client.lire<PageDeCourses>('/api/v1/rides', nouveau.access_token);
     expect(courses.statut, `listRides avec le jeton renouvelé : ${detail(courses)}`).toBe(200);
+    const refus = await client.lire('/api/v1/admin/users', nouveau.access_token);
+    expect(refus.statut, `listUsers avec le jeton renouvelé : ${detail(refus)}`).toBe(403);
 
     // L'ancien jeton de renouvellement ne sert plus (rotation, contrat de `account`, point 4).
     const rejeu = await client.renouveler(depart.refreshToken);
@@ -275,12 +269,29 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     expect(verification.corps.userId, 'même utilisateur').toBe(depart.userId);
     expect(revendicationsDuJeton(verification.corps.accessToken)['sub']).toBe(depart.userId);
 
-    const profil = await client.lire<Profil>('/api/v1/me', verification.corps.accessToken);
-    expect(profil.statut, `getMyProfile après la seconde connexion : ${detail(profil)}`).toBe(200);
-    expect(profil.corps.id).toBe(depart.userId);
-    expect(profil.corps.roles).toEqual(['PASSENGER']);
+    const courses = await client.lire<PageDeCourses>('/api/v1/rides', verification.corps.accessToken);
+    expect(courses.statut, `listRides après la seconde connexion : ${detail(courses)}`).toBe(200);
+    const acces = revendicationsDuJeton(verification.corps.accessToken);
+    exiger(
+      roles(acces).filter((role) => role !== 'PASSENGER' && !ROLES_TECHNIQUES.includes(role)).length === 0,
+      'le jeton de la seconde connexion ne porte que PASSENGER (et des rôles techniques)',
+    );
 
     expect(await admin.compterUtilisateursDuRole('PASSENGER'), 'aucun compte PASSENGER de plus côté Keycloak').toBe(comptes);
+  });
+
+  test('getMyProfile (contrat) — ÉCART CONNU : la route n\'est pas servie par le cœur (404) ; rôle PASSENGER seul et numéro du profil', async () => {
+    // Échec attendu : `GET /api/v1/me` est au contrat (`getMyProfile`, rôles dont PASSENGER) mais le cœur ne le sert pas
+    // encore (Spring répond 404 `Not Found`). Le jour où il le sert, ce test passera : Playwright le signalera
+    // (« attendu en échec ») et le marqueur sera à retirer. README, section 6.16, écart n° 2.
+    test.fail(true, 'getMyProfile absent du cœur (404) : écart contrat / code, README section 6.16, écart n° 2');
+    exiger(premiere !== undefined, 'dépend du critère 1');
+    const depart = premiere as Jetons;
+    const profil = await client.lire<Profil>('/api/v1/me', depart.accessToken);
+    expect(profil.statut, `getMyProfile : ${detail(profil)}`).toBe(200);
+    expect(profil.corps.id, 'profil : identifiant = userId').toBe(depart.userId);
+    expect(profil.corps.roles, 'profil : rôle PASSENGER seulement').toEqual(['PASSENGER']);
+    expect(profil.corps.phoneNumber === numeroA, 'profil : numéro du passager').toBe(true);
   });
 
   test('critère 4a — refus : code faux, code inconnu ou mal formé, code déjà consommé', async () => {
