@@ -4,7 +4,7 @@
 # jamais LAfricaMobile.
 #
 # Usage, sur le serveur, par le compte `deploy` (propriétaire du dossier des secrets) :
-#   sudo -u deploy bash /opt/fidju/infra/recette/coeur/saisir-sms.sh [--etat | --appliquer | --supprimer-liste | --couper]
+#   sudo -u deploy bash /opt/fidju/infra/recette/coeur/saisir-sms.sh [--etat | --appliquer | --couper]
 #
 #   (sans option)       saisie dans un terminal : identifiant et mot de passe du compte LAfricaMobile, liste fermée des
 #                       numéros de test, plafond quotidien. Chaque valeur laissée vide reste inchangée : le même geste
@@ -15,9 +15,10 @@
 #                       déploiement (workflow « Recette ») ou `--appliquer` recrée le cœur, qui relit les fichiers ;
 #   --etat              dit ce qui est posé (jamais une valeur), sans rien modifier ;
 #   --appliquer         recrée le cœur seul, sans attendre un déploiement, et affiche la ligne d'état des SMS ;
-#   --supprimer-liste   fin de recette : vide la liste fermée des numéros de test (donnée personnelle), puis applique ;
-#   --couper            urgence : vide l'identifiant, le mot de passe ET la liste, puis applique : le cœur repart sur le
-#                       faux fournisseur, aucun SMS réel ne part. Ne défait pas une fuite : voir la fiche.
+#   --couper            vide la liste fermée des numéros de test (donnée personnelle), puis applique : le cœur reste sur
+#                       LAfricaMobile, identifiants gardés, mais refuse tout envoi réel (liste vide : refus par défaut,
+#                       ADR 0062, décision 4). Sert à l'urgence ET à la fin de la recette. N'arrête que FIDJU : un mot de
+#                       passe volé reste valable chez LAfricaMobile, il faut le changer là-bas (voir la fiche).
 #
 # Écriture : fichier temporaire créé dans le dossier des secrets (0600), complété, passé en 0444 puis RENOMMÉ sur le fichier
 # visé : un lecteur ne voit jamais un fichier à moitié écrit, et une coupure laisse l'ancien fichier. 0444 comme les autres
@@ -46,10 +47,9 @@ case "${1:-}" in
   '') ;;
   --etat) mode=etat ;;
   --appliquer) mode=appliquer ;;
-  --supprimer-liste) mode=supprimer ;;
   --couper) mode=couper ;;
   *)
-    echo "usage : $0 [--etat | --appliquer | --supprimer-liste | --couper]" >&2
+    echo "usage : $0 [--etat | --appliquer | --couper]" >&2
     exit 2
     ;;
 esac
@@ -168,7 +168,7 @@ normaliser_liste() {
     case ",$sortie," in *",$e,"*) continue ;; esac
     sortie="${sortie:+$sortie,}$e"
   done
-  [ -n "$sortie" ] || die "la liste est vide. Pour la vider : $0 --supprimer-liste."
+  [ -n "$sortie" ] || die "la liste est vide. Pour la vider : $0 --couper."
   printf '%s' "$sortie"
 }
 
@@ -191,6 +191,7 @@ saisir() {
   lire_masque "Numéros de la liste fermée (+221 et 9 chiffres, séparés par des virgules ou des espaces ; REMPLACE la liste actuelle)"
   [ -z "$reponse" ] || nouvelle_liste="$(normaliser_liste "$reponse")"
 
+  echo "Le compteur du plafond repart à zéro à chaque recréation du cœur (déploiement, --appliquer) : le total d'un jour peut dépasser le plafond." >&2
   IFS= read -r -p "Plafond d'envois réels par jour (entier d'au moins 1, à fixer par vous ; Entrée : ne rien changer) : " nouveau_plafond || true
   [ -z "$nouveau_plafond" ] || [[ "$nouveau_plafond" =~ ^[1-9][0-9]{0,5}$ ]] || die "le plafond doit être un entier d'au moins 1, sans zéro au début. Rien n'a été écrit."
   reponse=""
@@ -224,19 +225,11 @@ case "$mode" in
     afficher_etat
     appliquer
     ;;
-  supprimer)
+  couper)
     ecrire "$f_liste" ""
     log "liste fermée vidée dans le fichier."
     appliquer
-    log "terminé : plus aucun SMS réel ne peut partir (liste vide : refus par défaut)."
-    ;;
-  couper)
-    ecrire "$f_mdp" ""
-    ecrire "$f_id" ""
-    ecrire "$f_liste" ""
-    log "identifiants et liste vidés dans les fichiers."
-    appliquer
-    log "terminé : le cœur est sur le faux fournisseur, aucun SMS réel ne part. Si le mot de passe a pu fuiter : le changer chez LAfricaMobile (voir la fiche)."
+    log "terminé : plus aucun SMS réel ne peut partir depuis FIDJU (liste vide : refus par défaut). Les identifiants sont gardés. Si le mot de passe a pu fuiter, ceci ne suffit pas : le changer chez LAfricaMobile (voir la fiche)."
     ;;
   saisir) saisir ;;
 esac

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Essai, sans Docker en marche et sans réseau, du choix du fournisseur de SMS par infra/recette/coeur/demarrer.sh
 # (#353, ADR 0062) : le VRAI script est joué contre des fichiers de secrets FICTIFS, dans tous les états (absents, vides,
-# un seul identifiant, complets, liste ou plafond absents ou mal formés). Prouve le fournisseur retenu, l'adresse de l'API
+# un seul identifiant, complets, liste ou plafond absents ou mal formés). Prouve le fournisseur retenu (jamais le faux fournisseur une fois les identifiants posés : liste ou plafond mal formés sont neutralisés), l'adresse de l'API
 # et l'expéditeur (« Fidju », casse exacte), que rien de sensible ne sort ni sur la sortie ni dans l'environnement du
 # cœur, et que la commande du cœur est bien lancée. Si `docker compose` et `jq` sont là, contrôle aussi compose.yaml
 # (secrets montés sous les noms des propriétés Spring, ancienne variable sans effet retirée). N'appelle jamais LAfricaMobile.
@@ -39,7 +39,7 @@ etat() {
 jouer() {
   FIDJU_SECRETS_SMS="$d" FIDJU_SECRET_COEUR="$tmp/absent" \
     FIDJU_NOTIFICATION_SMS_PROVIDER=heritee FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL=heritee FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_SENDER=heritee \
-    bash "$coeur" bash -c 'echo "FINAL ${FIDJU_NOTIFICATION_SMS_PROVIDER-sans} ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL-sans} ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_SENDER-sans} $0"; env' arg1 >"$tmp/sortie" 2>&1
+    bash "$coeur" bash -c 'echo "FINAL ${FIDJU_NOTIFICATION_SMS_PROVIDER-sans} ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL-sans} ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_SENDER-sans} $0${1:+ $*}"; env' arg1 >"$tmp/sortie" 2>&1
 }
 ligne_sms() { grep -F -m1 '[fidju-coeur] SMS :' "$tmp/sortie"; }
 # oui si l'annonce contient l'expression régulière $1 (et, si $2 est donné, si la ligne FINAL est exactement $2).
@@ -56,6 +56,8 @@ sans_fuite() { # aucune valeur fictive dans ce que le script a écrit, ni dans l
 adresse=https://lamsms.lafricamobile.com/api
 fournisseur_fake="fake sans sans arg1"
 fournisseur_reel="lafricamobile $adresse Fidju arg1"
+# Liste et plafond mal formés : lafricamobile, les deux neutralisés par deux arguments vides (refus par défaut).
+fournisseur_neutre="$fournisseur_reel --fidju.notification.sms.allowed-numbers= --fidju.notification.sms.daily-cap="
 
 echo "Cœur : choix du fournisseur de SMS d'après les fichiers"
 etat - - - -; jouer
@@ -89,14 +91,16 @@ verifie "plafond posé, liste absente : lafricamobile, annonce AUCUN SMS RÉEL" 
 etat "$id_fictif" "$mdp_fictif" "$num1, $num2,\n" '12\n'; jouer
 verifie "liste avec espace, virgule et retour à la ligne finaux, plafond avec retour à la ligne : acceptés" "$fournisseur_reel" "$(final)"
 
-# Formes refusées par le cœur au démarrage : le script retient le faux fournisseur, pour que la recette démarre.
-for liste in '0612345678' "$num1 $num2" "$num1;$num2" '+22177123456' '+2217712345678' "$num1,,$num2" 'abc'; do
+# Formes refusées par le cœur au démarrage : PAS de retour au faux fournisseur (ADR 0062, décision 4) ; liste et plafond
+# sont tous deux neutralisés, donc refus par défaut.
+neutralise() { annonce 'ATTENTION, liste fermée ou plafond quotidien mal formé ou illisible : les deux sont NEUTRALISÉS, AUCUN SMS RÉEL' "$fournisseur_neutre"; }
+for liste in '0612345678' "$num1 $num2" "$num1;$num2" '+22177123456' '+2217712345678' "$num1,,$num2" 'abc' '   ' ' \n'; do
   etat "$id_fictif" "$mdp_fictif" "$liste" '5'; jouer
-  verifie "liste mal formée (« ${liste//[0-9]/9} ») : faux fournisseur et ATTENTION" "oui" "$(annonce 'ATTENTION, liste fermée ou plafond quotidien mal formé' "$fournisseur_fake")"
+  verifie "liste mal formée (« ${liste//[0-9]/9} ») : lafricamobile, liste et plafond neutralisés" "oui" "$(neutralise)"
 done
-for plafond in 0 00 abc -3 5.5 '2 3' 1234567890 '+4'; do
+for plafond in 0 00 abc -3 5.5 '2 3' 1234567890 '+4' ' ' '   \n'; do
   etat "$id_fictif" "$mdp_fictif" "$num1" "$plafond"; jouer
-  verifie "plafond mal formé (« $plafond ») : faux fournisseur et ATTENTION" "oui" "$(annonce 'ATTENTION, liste fermée ou plafond quotidien mal formé' "$fournisseur_fake")"
+  verifie "plafond mal formé (« ${plafond//[0-9]/9} ») : lafricamobile, liste et plafond neutralisés" "oui" "$(neutralise)"
 done
 verifie "  … rien de sensible dans la dernière sortie (liste ou plafond mal formé)" "propre" "$(sans_fuite)"
 
@@ -105,6 +109,10 @@ if [ "$(id -u)" != 0 ]; then
   chmod 000 "$d/$p.lafricamobile.password"
   jouer
   verifie "mot de passe illisible : faux fournisseur et ATTENTION « illisible »" "oui" "$(annonce 'mot de passe : illisible' "$fournisseur_fake")"
+  etat "$id_fictif" "$mdp_fictif" "$num1" '5'
+  chmod 000 "$d/$p.allowed-numbers"
+  jouer
+  verifie "liste illisible : lafricamobile, liste et plafond neutralisés" "oui" "$(neutralise)"
 else
   echo "  [omis]   fichier illisible : l'essai tourne en root, qui lit tout"
 fi

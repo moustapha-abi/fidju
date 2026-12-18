@@ -3,7 +3,7 @@
 # joué dans un dossier de secrets jetable, avec un faux `docker` qui enregistre ses appels et rejoue le VRAI
 # coeur/demarrer.sh pour son annonce. Valeurs FICTIVES évidentes ; LAfricaMobile n'est jamais appelé et aucun SMS n'est envoyé.
 # Prouve : saisie complète, saisie partielle, rotation, valeurs refusées (rien n'est écrit), écriture par renommage avec
-# droits 0444 et sans reste, suppression de la liste, coupure d'urgence, échec de l'application annoncé, et qu'aucune valeur
+# droits 0444 et sans reste, coupure (liste vidée, identifiants gardés), échec de l'application annoncé, et qu'aucune valeur
 # ne figure ni dans la sortie, ni dans les arguments des commandes lancées.
 # Usage : infra/scripts/tester-saisir-sms.sh
 set -uo pipefail
@@ -159,24 +159,18 @@ verifie "  … la ligne d'état du cœur est reprise (LAfricaMobile, expéditeur
 verifie "  … aucune valeur dans la sortie ni dans les arguments des commandes" "0" "$(fuite)"
 
 : >"$etat/appels"
-lancer "" --supprimer-liste
-verifie "--supprimer-liste : liste vidée, le reste intact, cœur recréé" "oui" \
-  "$([ "$(empreinte)" = "$id1|$mdp1||9" ] && grep -qF 'force-recreate coeur' "$etat/appels" && echo oui || echo non)"
-verifie "  … le cœur annonce AUCUN SMS RÉEL (refus par défaut)" "oui" "$(sortie_a 'AUCUN SMS RÉEL')"
-
-lancer "$id1\n$id1\n$mdp1\n$mdp1\n$n1\n$n1\n\n"
-: >"$etat/appels"
 lancer "" --couper
-verifie "--couper : identifiant, mot de passe et liste vidés ; plafond conservé" "|||9" "$(empreinte)"
-verifie "  … cœur recréé, faux fournisseur annoncé" "oui" "$(grep -qF 'force-recreate coeur' "$etat/appels" && sortie_a 'faux fournisseur' || echo non)"
+verifie "--couper : liste vidée, identifiants et plafond gardés, cœur recréé" "oui" \
+  "$([ "$(empreinte)" = "$id1|$mdp1||9" ] && grep -qF 'force-recreate coeur' "$etat/appels" && echo oui || echo non)"
+verifie "  … le cœur reste sur LAfricaMobile et annonce AUCUN SMS RÉEL (refus par défaut, jamais le faux fournisseur)" "oui" "$(grep -qF 'LAfricaMobile, expéditeur Fidju' "$tmp/sortie" && grep -qF 'AUCUN SMS RÉEL' "$tmp/sortie" && ! grep -qF 'faux fournisseur' "$tmp/sortie" && echo oui || echo non)"
 verifie "  … aucune valeur dans la sortie" "0" "$(fuite)"
 
 echo "Échecs"
 lancer "$id1\n$id1\n$mdp1\n$mdp1\n$n1\n$n1\n3\n"
 touch "$etat/echec-up"
 lancer "" --couper
-verifie "--couper quand la recréation échoue : fichiers vidés, échec annoncé, ancien réglage signalé" "oui" \
-  "$([ "$code" != 0 ] && [ "$(empreinte)" = "|||3" ] && sortie_a 'ANCIEN réglage' || echo non)"
+verifie "--couper quand la recréation échoue : liste vidée, échec annoncé, ancien réglage signalé" "oui" \
+  "$([ "$code" != 0 ] && [ "$(empreinte)" = "$id1|$mdp1||3" ] && sortie_a 'ANCIEN réglage' || echo non)"
 rm -f "$etat/echec-up"
 rm -f "$f_plafond"
 lancer "" --etat

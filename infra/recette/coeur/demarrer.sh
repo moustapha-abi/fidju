@@ -67,23 +67,26 @@ case "$etat" in
     ;;
 esac
 
-# --- Fournisseur de SMS (L1-ACC-01, L1-NOT-01, #353 ; ADR 0062) ---------------------------------------------------
+# --- Fournisseur de SMS (L1-ACC-01, L1-NOT-01, #353 ; ADR 0061 et 0062) -------------------------------------------
 # Décidé à chaque démarrage, comme ci-dessus, d'après quatre fichiers montés comme secrets Docker et lus par le cœur
 # (configtree, jamais une variable d'environnement), posés par coeur/saisir-sms.sh :
-#   fidju.notification.sms.lafricamobile.account-id et .password   identifiants du compte d'ABI (secrets)
+#   fidju.notification.sms.lafricamobile.account-id et .password   identifiants du compte (secrets)
 #   fidju.notification.sms.allowed-numbers                         liste fermée des numéros de test (donnée personnelle)
 #   fidju.notification.sms.daily-cap                               plafond quotidien d'envois réels (valeur du titulaire)
 #
+# Le faux fournisseur ne reste que si la saisie n'est pas faite ou pas finie (ADR 0062, décision 4 : pas de faux
+# fournisseur en recette une fois la saisie faite) :
 #   - identifiant ET mot de passe absents (jamais posés) : FIDJU_NOTIFICATION_SMS_PROVIDER=fake, avertissement. C'est
 #     l'état d'avant, accord écrit du titulaire du 19 novembre 2026 : le faux fournisseur reste jusqu'à la saisie ;
-#   - UN SEUL des deux posé (ou illisible) : faux fournisseur aussi, avec une ligne ATTENTION qui dit lequel manque.
-#     Choisi plutôt qu'un démarrage en « lafricamobile » (que le cœur refuserait : la recette serait cassée) : jamais un
-#     SMS réel avec une configuration incomplète, et jamais un silence : la ligne devient une annotation du déploiement ;
-#   - les deux posés : « lafricamobile », adresse de l'API et expéditeur fixés ci-dessous (valeurs non secrètes). La liste
-#     et le plafond absents n'empêchent pas ce mode : le cœur applique alors le refus par défaut (aucun SMS réel), et
-#     la ligne d'état le dit ;
-#   - les deux posés mais liste ou plafond mal formés (édition à la main) : faux fournisseur et ATTENTION, car le cœur
-#     refuserait de démarrer en « lafricamobile » ; le faux fournisseur n'envoie rien.
+#   - UN SEUL des deux posé (ou illisible) : faux fournisseur aussi (saisie pas finie), avec une ligne ATTENTION qui dit
+#     lequel manque. Choisi plutôt qu'un démarrage en « lafricamobile » que le cœur refuserait (recette cassée) : jamais
+#     un SMS réel avec une configuration incomplète, et jamais un silence : la ligne devient une annotation du déploiement ;
+#   - les deux posés : TOUJOURS « lafricamobile », adresse de l'API et expéditeur fixés ci-dessous (valeurs non secrètes).
+#     Liste ou plafond absents (fichier vide) : le cœur applique le refus par défaut (aucun SMS réel, refus journalisés).
+#     Liste ou plafond mal formés ou illisibles (édition à la main, plafond fait de blancs) : le cœur refuserait de
+#     démarrer ; les DEUX sont alors neutralisés par deux arguments de ligne de commande, de valeur vide, que Spring Boot
+#     place avant les fichiers configtree (ordre de priorité documenté) : même refus par défaut, sans retour au faux
+#     fournisseur. Le contenu du fichier n'est ni lu par le cœur ni écrit nulle part.
 # La ligne d'état ne contient ni identifiant, ni mot de passe, ni numéro. Aucun appel à LAfricaMobile n'est fait ici.
 # Variable d'essai hors conteneur : FIDJU_SECRETS_SMS (dossier des fichiers, défaut /run/secrets).
 readonly sms_dossier="${FIDJU_SECRETS_SMS:-/run/secrets}"
@@ -99,7 +102,7 @@ sms_contenu() {
   )"
   printf '%s' "${brut%x}"
 }
-# absent (inexistant, vide ou blancs), pose, ou illisible.
+# Identifiants : absent (inexistant, vide ou blancs), pose, ou illisible.
 sms_etat() {
   local f="$sms_dossier/$1"
   if [ -e "$f" ] && [ ! -r "$f" ]; then
@@ -110,24 +113,28 @@ sms_etat() {
     echo absent
   fi
 }
+# Liste et plafond : absent (fichier inexistant ou VIDE : le cœur lit une valeur vide), pose (forme acceptée par le
+# cœur : entrées +221 et 9 chiffres séparées par des virgules, blancs et virgule finale tolérés ; entier d'au moins 1),
+# ou mauvais (illisible, fait de blancs, ou autre forme : le cœur refuserait de démarrer).
+sms_etat_forme() { # $1 nom du fichier, $2 expression régulière
+  local f="$sms_dossier/$1"
+  if [ -e "$f" ] && [ ! -r "$f" ]; then
+    echo mauvais
+  elif [ ! -s "$f" ]; then
+    echo absent
+  elif [[ "$(sms_contenu "$1")" =~ $2 ]]; then
+    echo pose
+  else
+    echo mauvais
+  fi
+}
+re_liste='^[[:space:]]*\+221[0-9]{9}[[:space:]]*(,[[:space:]]*\+221[0-9]{9}[[:space:]]*)*,?[[:space:]]*$'
+re_plafond='^[[:space:]]*0*[1-9][0-9]{0,8}[[:space:]]*$'
 
 sms_id="$(sms_etat fidju.notification.sms.lafricamobile.account-id)"
 sms_mdp="$(sms_etat fidju.notification.sms.lafricamobile.password)"
-sms_liste="$(sms_etat fidju.notification.sms.allowed-numbers)"
-sms_plafond="$(sms_etat fidju.notification.sms.daily-cap)"
-
-# Mêmes formes que celles que le cœur accepte : entrées +221 et 9 chiffres séparées par des virgules (blancs tolérés,
-# virgule finale tolérée) ; entier d'au moins 1.
-sms_liste_ok=oui
-sms_plafond_ok=oui
-re_liste='^[[:space:]]*\+221[0-9]{9}[[:space:]]*(,[[:space:]]*\+221[0-9]{9}[[:space:]]*)*,?[[:space:]]*$'
-re_plafond='^[[:space:]]*0*[1-9][0-9]{0,8}[[:space:]]*$'
-if [ "$sms_liste" = pose ] && ! [[ "$(sms_contenu fidju.notification.sms.allowed-numbers)" =~ $re_liste ]]; then
-  sms_liste_ok=non
-fi
-if [ "$sms_plafond" = pose ] && ! [[ "$(sms_contenu fidju.notification.sms.daily-cap)" =~ $re_plafond ]]; then
-  sms_plafond_ok=non
-fi
+sms_liste="$(sms_etat_forme fidju.notification.sms.allowed-numbers "$re_liste")"
+sms_plafond="$(sms_etat_forme fidju.notification.sms.daily-cap "$re_plafond")"
 
 # Faux fournisseur : valeurs héritées de l'environnement effacées, comme pour l'adresse de Keycloak ci-dessus.
 sms_fake() {
@@ -135,25 +142,26 @@ sms_fake() {
   unset FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_SENDER
 }
 
+arguments_coeur=()
 if [ "$sms_id" = absent ] && [ "$sms_mdp" = absent ]; then
   sms_fake
   echo "[fidju-coeur] SMS : faux fournisseur (identifiants LAfricaMobile non posés : aucun SMS ne part)."
 elif [ "$sms_id" != pose ] || [ "$sms_mdp" != pose ]; then
   sms_fake
   echo "[fidju-coeur] SMS : ATTENTION, identifiants LAfricaMobile incomplets (identifiant : $sms_id, mot de passe : $sms_mdp) : faux fournisseur, aucun SMS ne part."
-elif [ "$sms_liste" = illisible ] || [ "$sms_plafond" = illisible ] || [ "$sms_liste_ok" = non ] || [ "$sms_plafond_ok" = non ]; then
-  sms_fake
-  echo "[fidju-coeur] SMS : ATTENTION, liste fermée ou plafond quotidien mal formé ou illisible : faux fournisseur, aucun SMS ne part."
 else
   export FIDJU_NOTIFICATION_SMS_PROVIDER=lafricamobile
   export FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL="$sms_adresse_api"
   export FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_SENDER="$sms_expediteur"
   etat_sms="LAfricaMobile, expéditeur $sms_expediteur (identifiants posés)."
-  if [ "$sms_liste" = pose ] && [ "$sms_plafond" = pose ]; then
+  if [ "$sms_liste" = mauvais ] || [ "$sms_plafond" = mauvais ]; then
+    arguments_coeur=(--fidju.notification.sms.allowed-numbers= --fidju.notification.sms.daily-cap=)
+    etat_sms="$etat_sms ATTENTION, liste fermée ou plafond quotidien mal formé ou illisible : les deux sont NEUTRALISÉS, AUCUN SMS RÉEL ne partira (refus par défaut, refus journalisés)."
+  elif [ "$sms_liste" = pose ] && [ "$sms_plafond" = pose ]; then
     etat_sms="$etat_sms Liste fermée : posée. Plafond quotidien : posé. Les envois réels partent vers les numéros de la liste, dans la limite du plafond."
   else
     etat_sms="$etat_sms Liste fermée : $([ "$sms_liste" = pose ] && echo posée || echo ABSENTE). Plafond quotidien : $([ "$sms_plafond" = pose ] && echo posé || echo ABSENT). AUCUN SMS RÉEL ne partira tant que les deux ne sont pas posés (refus par défaut)."
   fi
   echo "[fidju-coeur] SMS : $etat_sms"
 fi
-exec "$@"
+exec "$@" "${arguments_coeur[@]}"
