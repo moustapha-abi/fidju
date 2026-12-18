@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chauffeur/features/offer/offer_models.dart';
+import 'package:chauffeur/features/payment/wave_qr_availability.dart';
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
@@ -211,13 +212,19 @@ class FakeRideGateway implements RideGateway {
 }
 
 /// Conteneur de test : faux accès au cœur, horloge fixe.
+///
+/// [waveQrOffered] dit si le réglage du cœur « paiement Wave par QR fixe » est actif (ADR 0089,
+/// `Shift.waveQrPaymentEnabled`) : les tests de ce socle qui parcourent le paiement par le QR
+/// le gardent actif, les tests du réglage inactif passent `false`.
 ProviderContainer rideContainer(
   FakeRideGateway gateway, {
   DateTime Function()? clock,
   Duration? waveInterval,
+  bool waveQrOffered = true,
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
+      waveQrOfferedProvider.overrideWithValue(waveQrOffered),
       rideGatewayProvider.overrideWithValue(gateway),
       rideClockProvider.overrideWithValue(clock ?? () => demoNow),
       if (waveInterval != null) waveRefreshIntervalProvider.overrideWithValue(waveInterval),
@@ -245,9 +252,15 @@ Future<ProviderContainer> pumpRide(
   DateTime Function()? clock,
   Duration? waveInterval,
   VoidCallback? onAvailable,
+  bool waveQrOffered = true,
 }) async {
   usePhonePortrait(tester);
-  final ProviderContainer container = rideContainer(gateway, clock: clock, waveInterval: waveInterval);
+  final ProviderContainer container = rideContainer(
+    gateway,
+    clock: clock,
+    waveInterval: waveInterval,
+    waveQrOffered: waveQrOffered,
+  );
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: FidjuTheme.light(tablet: true),

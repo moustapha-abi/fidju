@@ -26,12 +26,18 @@ const int demoLastKm = 12480;
 /// Instant fixe de l'action sur le téléphone : 07:04 à Dakar (UTC+0 en hiver).
 final DateTime demoNow = DateTime.utc(2026, 12, 5, 7, 4);
 
-Shift demoShift({int km = 12486}) => Shift(
-  id: '11111111-2222-4333-8444-555555555555',
+/// Service ouvert fictif. [waveQrPaymentEnabled] : réglage du cœur « paiement Wave par QR
+/// fixe » lu avec le service (ADR 0089) ; inactif par défaut, comme le cœur.
+Shift demoShift({int km = 12486, bool waveQrPaymentEnabled = false, String id = demoShiftId}) => Shift(
+  id: id,
   startedAt: demoNow,
   vehicle: demoVehicle,
   startOdometerKm: km,
+  waveQrPaymentEnabled: waveQrPaymentEnabled,
 );
+
+/// Identifiant du service fictif.
+const String demoShiftId = '11111111-2222-4333-8444-555555555555';
 
 /// Faux accès au cœur : le test décide de chaque réponse.
 class FakeShiftGateway implements ShiftGateway {

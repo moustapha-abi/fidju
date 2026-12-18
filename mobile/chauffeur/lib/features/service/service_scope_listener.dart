@@ -8,6 +8,7 @@ import '../hailed/resumed_dropoff_controller.dart';
 import '../offer/offer_controller.dart';
 import '../payment/cash_controller.dart';
 import '../payment/cash_reminder.dart';
+import '../payment/wave_qr_availability.dart';
 import '../payment/wave_qr_controller.dart';
 import '../queue/queue_controller.dart';
 import '../report/report_controller.dart';
@@ -60,6 +61,8 @@ class ServiceScopeListener implements UserScopeListener {
       // Encaissement, paiement Wave QR, alerte : course, montants et clés d'idempotence.
       ..invalidate(cashControllerProvider)
       ..invalidate(waveQrControllerProvider)
+      // Refus du cœur de la déclaration Wave (réglage inactif) : propre au chauffeur d'avant.
+      ..invalidate(waveQrRefusedShiftProvider)
       ..invalidate(alertControllerProvider)
       // Annulation : motif saisi (donnée personnelle possible) et clé d'idempotence, en mémoire.
       ..invalidate(cancelControllerProvider)

@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../ride/ride_controller.dart' show rideControllerProvider;
 import '../ride/ride_gateway.dart';
 import '../ride/ride_models.dart';
+import '../service/service_controller.dart' show serviceControllerProvider;
 import 'cash_gateway.dart' show cashGatewayProvider;
 import 'cash_models.dart' show CashPayment;
+import 'wave_qr_availability.dart';
 import 'wave_qr_gateway.dart';
 import 'wave_qr_state.dart';
 
@@ -323,6 +325,9 @@ class WaveQrController extends Notifier<WaveQrState> {
         state = state.copyWith(phase: WaveQrPhase.uncertain, clearFailure: true);
       case WaveQrRefused(:final WaveQrFailure failure, :final String? traceId):
         _stopWatching();
+        // Réglage du cœur inactif (ADR 0089) : le refus fait foi pour le reste du service,
+        // même si la déclaration vient de la file et que le chauffeur a quitté l'écran.
+        if (failure == WaveQrFailure.providerNotAvailable) _markProviderRefused();
         if (state.ride?.status == RideStatus.paid) {
           // Course vue payée entre-temps : aucun refus ni geste ne s'affiche.
           state = WaveQrState(ride: state.ride, phase: WaveQrPhase.paid);
@@ -344,6 +349,17 @@ class WaveQrController extends Notifier<WaveQrState> {
           clearTraceId: traceId == null,
           clearReadFailure: true,
         );
+    }
+  }
+
+  /// Retient, pour le service courant, que le cœur n'accepte plus la déclaration. Sans
+  /// service lu, rien n'est retenu : le bouton n'est de toute façon pas offert.
+  void _markProviderRefused() {
+    try {
+      final String? shiftId = ref.read(serviceControllerProvider).shift?.id;
+      if (shiftId != null) ref.read(waveQrRefusedShiftProvider.notifier).mark(shiftId);
+    } on Object {
+      // Service illisible : le bouton reste masqué faute de service lu.
     }
   }
 
