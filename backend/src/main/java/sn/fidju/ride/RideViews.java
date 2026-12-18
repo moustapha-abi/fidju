@@ -1,6 +1,7 @@
 package sn.fidju.ride;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -42,11 +43,44 @@ final class RideViews {
     }
 
     /**
-     * Schéma {@code DriverSummary}, vue du back-office : identifiant, prénom et nom. {@code contactPhoneNumber} (passager
-     * seulement) et {@code averageRating} (jamais servie au back-office) ne sont pas écrits : le contrat les rend
-     * facultatifs.
+     * Schéma {@code DriverSummary}, sous l'une de ses deux vues ({@code id} et {@code firstName} sont requis par le
+     * contrat) : {@link StaffDriver} pour le back-office, {@link PassengerDriver} pour le passager. Aucun {@code
+     * toString()} ne montre le prénom ni le nom.
      */
-    record DriverSummary(UUID id, String firstName, String lastName) {}
+    sealed interface DriverSummary permits StaffDriver, PassengerDriver {
+
+        UUID id();
+
+        String firstName();
+    }
+
+    /**
+     * Vue du back-office : identifiant, prénom et nom. {@code contactPhoneNumber} et {@code averageRating} ne sont pas
+     * écrits : le contrat les rend facultatifs, et la note n'est jamais servie au back-office.
+     */
+    record StaffDriver(UUID id, String firstName, String lastName) implements DriverSummary {
+
+        @Override
+        public String toString() {
+            return "DriverSummary[id=" + id + ", nom masqué]";
+        }
+    }
+
+    /**
+     * Vue du passager, pendant {@code ACCEPTEE}, {@code SUR_PLACE} et {@code EN_COURSE} (ADR 0033) : identifiant, prénom
+     * et note moyenne ({@code averageRating}, écrite à {@code null} sous le seuil de 5 notes). Ni nom de famille, ni
+     * numéro à appeler ({@code contactPhoneNumber} : décision ouverte, #56), ni nombre de notes, ni commentaire : ces
+     * clés ne sont pas écrites.
+     */
+    record PassengerDriver(
+            UUID id, String firstName, @JsonInclude(JsonInclude.Include.ALWAYS) BigDecimal averageRating)
+            implements DriverSummary {
+
+        @Override
+        public String toString() {
+            return "DriverSummary[id=" + id + ", prénom et note masqués]";
+        }
+    }
 
     /** Schéma {@code VehicleSummary}. */
     record VehicleSummary(UUID id, String plateNumber, String fleetNumber) {
@@ -156,12 +190,13 @@ final class RideViews {
      *   <li>{@code passenger} d'une course hélée : ni compte passager ni client saisi ;
      *   <li>{@code shiftId} : {@code null} pour le passager (avis de la conformité : identifiant du service du
      *       chauffeur, sans usage pour lui) ; servi aux autres lecteurs ;
-     *   <li>{@code driver} : servi au back-office seulement ({@link RideDrivers}) : {@code id}, {@code firstName} et
-     *       {@code lastName} du chauffeur de la course, lus dans l'annuaire des comptes ; {@code null} pour une course
-     *       sans chauffeur et pour un chauffeur inconnu de l'annuaire. Une course anonymisée garde son chauffeur
-     *       (pseudonymisée, ADR 0063). Toujours {@code null} pour le passager et le chauffeur (numéro à appeler et note,
-     *       ADR 0033 : décisions ouvertes). {@code driver.contactPhoneNumber} et {@code driver.averageRating} ne sont
-     *       jamais écrits ;
+     *   <li>{@code driver} ({@link RideDrivers}), lu dans l'annuaire des comptes : au back-office, {@code id},
+     *       {@code firstName} et {@code lastName} ({@link StaffDriver}) ; au passager, pendant {@code ACCEPTEE},
+     *       {@code SUR_PLACE} et {@code EN_COURSE} seulement, {@code id}, {@code firstName} et {@code averageRating}
+     *       ({@link PassengerDriver}, ADR 0033), jamais le nom de famille. {@code null} pour une course sans chauffeur,
+     *       pour un chauffeur inconnu de l'annuaire, pour le passager dans tout autre statut (limité aux trois statuts de suivi par
+     *       l'issue #714 ; {@code TERMINEE} à traiter avec #56) et toujours pour le chauffeur. Une course anonymisée garde son chauffeur (pseudonymisée, ADR 0063).
+     *       {@code driver.contactPhoneNumber} n'est jamais écrit (#56) ;
      *   <li>{@code promoCode} : codes promotionnels non réalisés (L1-PRC-02) ;
      * </ul>
      *

@@ -3,7 +3,6 @@ package sn.fidju.ride;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.BiFunction;
@@ -122,9 +121,9 @@ class RideRealtimeMessages {
     }
 
     /** Vue du back-office de {@code ride}, chauffeur compris (un seul message pour tous les abonnés du back-office). */
-    private RideView backOfficeView(StoredRide ride, VehicleSummary vehicle) {
+    private RideView backOfficeView(StoredRide ride, VehicleSummary vehicle, RideDrivers.Lookups lookups) {
         RideReader audience = RideReader.FLEET_RIDES_AUDIENCE;
-        return RideView.of(ride, vehicle, drivers.of(ride, audience, new HashMap<>()), audience);
+        return RideView.of(ride, vehicle, drivers.of(ride, audience, lookups), audience);
     }
 
     /** Destination STOMP du statut de la course {@code rideId}. */
@@ -157,13 +156,18 @@ class RideRealtimeMessages {
         // Le véhicule existe toujours : clé étrangère rides_vehicle_fk, et la flotte ne supprime aucun véhicule.
         VehicleSummary vehicle =
                 ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
+        // Un seul jeu de lectures pour les vues du message : le chauffeur et sa note ne sont lus qu'une fois.
+        RideDrivers.Lookups lookups = drivers.lookups();
         List<Delivery> deliveries = new ArrayList<>(3);
         deliveries.add(new Delivery(
                 RealtimeAudience.BACK_OFFICE,
                 staffDestinations,
-                data.apply(backOfficeView(ride, vehicle), RealtimeAudience.BACK_OFFICE)));
+                data.apply(backOfficeView(ride, vehicle, lookups), RealtimeAudience.BACK_OFFICE)));
         if (ride.passengerId() != null) {
-            RideView passengerView = RideView.of(ride, vehicle, RideReader.passengerOf(ride.passengerId()));
+            // Prénom et note du chauffeur pendant ACCEPTEE, SUR_PLACE et EN_COURSE (ADR 0033) : dans cette vue seulement,
+            // jamais dans celle du back-office ni du chauffeur (construite plus bas sans chauffeur).
+            RideReader passenger = RideReader.passengerOf(ride.passengerId());
+            RideView passengerView = RideView.of(ride, vehicle, drivers.of(ride, passenger, lookups), passenger);
             deliveries.add(new Delivery(
                     RealtimeAudience.PASSENGER,
                     List.of(statusDestination(ride.id())),

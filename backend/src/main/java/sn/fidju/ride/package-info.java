@@ -90,9 +90,13 @@
  * ({@code RidePaymentUpdates.PaymentMessage}, sans motif d'écart ni lien de paiement). Une course qui n'est pas
  * {@code TERMINEE} n'émet rien.
  *
- * <p>Chauffeur de la course (L1-RID-04, partie cœur) : {@code Ride.driver} ({@code id}, {@code firstName}, {@code lastName}) est
- * servi dans les vues du back-office seulement ({@link sn.fidju.account.UserDirectory}, lu par {@code RideDrivers}) ; ni
- * numéro à appeler ni note ; {@code null} pour le passager, le chauffeur, une course sans chauffeur ou un chauffeur inconnu.
+ * <p>Chauffeur de la course (L1-RID-04, partie cœur ; issue #714, ADR 0033) : {@code Ride.driver} est lu dans
+ * {@link sn.fidju.account.UserDirectory} par {@code RideDrivers}. Vue du back-office : {@code id}, {@code firstName},
+ * {@code lastName}, jamais la note. Vue du passager de la course : {@code id}, {@code firstName} et {@code averageRating}
+ * pendant {@code ACCEPTEE}, {@code SUR_PLACE} et {@code EN_COURSE} seulement, jamais le nom de famille ni le numéro à
+ * appeler ; la note est lue par l'API publique du module Chauffeurs ({@link sn.fidju.driver.DriverRatings#averageAt},
+ * le calcul de {@code listDrivers}), {@code null} sous le seuil. {@code null} pour le chauffeur, pour une course sans
+ * chauffeur, pour un chauffeur inconnu de l'annuaire et, pour le passager, dans tout autre statut.
  *
  * <p>Pas encore : messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_STATUS_CHANGED}, vues du passager et du chauffeur
@@ -103,7 +107,7 @@
  * {@code landmarkId} d'un lieu de course.
  *
  * <p>Dépend, par leur API publique, des modules Comptes (rôles du contrat), Chauffeurs ({@code ShiftQueries} : service
- * ouvert, verrouillé ; {@code DriverAvailability} : chauffeur disponible, verrouillé), Flotte (résumé du véhicule),
+ * ouvert, verrouillé ; {@code DriverAvailability} : chauffeur disponible, verrouillé ; {@code DriverRatings} : note moyenne), Flotte (résumé du véhicule),
  * Tarification (tarif en vigueur, ADR 0007 ; contrôle d'une estimation, {@code PriceEstimates}) et Suivi (zone de
  * service), et du paquet technique partagé ({@code docs/conception/evenements-modules.md}, section 2).
  */

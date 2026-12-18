@@ -18,12 +18,14 @@ import sn.fidju.driver.DriverRatingProvider.RatingTotals;
  * l'instant de lecture, borne haute exclue : {@code [lecture - fenêtre, lecture[}. Le calcul de la fenêtre se fait en
  * UTC (ADR 0015).
  *
- * <p>Lue pour la liste des chauffeurs du back-office ({@code listDrivers}), pour {@code FLEET_MANAGER} et
- * {@code ADMIN} seulement : l'appelant n'appelle jamais ce service pour un autre rôle, et la note n'entre ni dans
- * l'attribution automatique ni dans l'attribution manuelle. Aucun journal : ni note, ni somme, ni commentaire.
+ * <p>API publique du module {@code driver}, lue par la liste des chauffeurs du back-office ({@code listDrivers}), pour
+ * {@code FLEET_MANAGER} et {@code ADMIN} seulement, et par le module {@code ride} pour la vue du passager d'une course
+ * {@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE} (ADR 0033) : l'appelant n'appelle jamais ce service pour un
+ * autre lecteur, et la note n'entre ni dans l'attribution automatique ni dans l'attribution manuelle. Aucun journal :
+ * ni note, ni somme, ni commentaire.
  */
 @Service
-class DriverRatings {
+public class DriverRatings {
 
     private final DriverRatingProvider provider;
     private final DriverRatingProperties properties;
@@ -39,7 +41,7 @@ class DriverRatings {
      * @param readAt instant de lecture, fin (exclue) de la fenêtre
      * @return la note, une décimale ({@code 4.4}), ou vide sous le seuil
      */
-    Optional<BigDecimal> averageAt(UUID driverId, Instant readAt) {
+    public Optional<BigDecimal> averageAt(UUID driverId, Instant readAt) {
         Instant from = readAt.atOffset(ZoneOffset.UTC).minus(properties.window()).toInstant();
         RatingTotals totals = provider.totals(driverId, from, readAt);
         return DriverRatingRules.average(totals, properties.minimumRatings());
