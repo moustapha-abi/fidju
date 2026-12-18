@@ -297,6 +297,22 @@ Les valeurs ne passent jamais par une variable d'environnement : le cœur les li
 
 **Contrôles.** `infra/scripts/tester-coeur-sms-demarrer.sh` (le vrai `coeur/demarrer.sh` contre des fichiers fictifs, dans tous les états ; secrets montés par `compose.yaml` sous le nom des propriétés ; aucune variable de SMS dans l'environnement du cœur) et `infra/scripts/tester-saisir-sms.sh` (le vrai script de saisie contre un faux `docker` : saisie, rotation, valeurs refusées, droits, renommage, coupure (liste vidée, identifiants gardés), échec annoncé, aucune valeur dans la sortie ni dans les commandes) sont joués par le job « SMS de recette » de `infra.yml`. Les jobs « Client du cœur en recette » et « Pile de recette » démarrent en plus le vrai cœur avec les quatre fichiers vides et vérifient qu'il annonce le faux fournisseur de SMS. Le job « Client du cœur en recette » joue aussi le vrai `saisir-sms.sh` et le vrai cœur en mode `lafricamobile` avec des valeurs fictives : identifiants seuls (refus par défaut annoncé), puis liste et plafond posés, puis fichiers mal formés (neutralisation prouvée), puis `--couper`, puis identifiants vidés ; aucune demande de code, aucun envoi, aucune valeur fictive dans les journaux ni la configuration du conteneur. La sortie réseau n'est pas coupée dans cet essai. **Non essayé** : un envoi réel (jamais fait par un script) et le démarrage du cœur avec de vraies valeurs.
 
+### Limites des codes SMS et paiement Wave par QR (L1-ACC-01, #671 ; #634)
+
+Trois réglages du cœur sont fixés dans `compose.yaml`, comme `FIDJU_PAYMENT_PROVIDER`. Un fichier `.env` ou une variable du shell ne peut pas les changer : pour les modifier, il faut une pull request.
+
+| Variable | Valeur | Décision |
+| --- | --- | --- |
+| `FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT` | `60` | ADR 0090 |
+| `FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW` | `15m` | ADR 0090 |
+| `FIDJU_PAYMENT_WAVE_QR_ENABLED` | `false` | ADR 0089 |
+
+- **`verifyOtp` reste fermée.** Poser les deux limites n'ouvre rien : sans la clé de signature du ticket (ADR 0086), le cœur répond `401`. La clé n'est pas fournie au cœur par `compose.yaml`.
+- **`requestOtp` : limites non posées.** L'ADR 0078 les conditionne à la livraison de #516. Elles viendront alors, par une autre pull request.
+- **Paiement Wave par QR : inactif.** Le cœur refuse la déclaration. L'activer demande la décision du product owner titulaire.
+- **Adresse comptée par le cœur.** Le frontal Caddy remplace `X-Forwarded-For` par l'adresse réelle du client (aucun proxy de confiance déclaré) ; le cœur la lit grâce à `server.forward-headers-strategy: native` (profil `recette`), seulement d'un proxy du réseau Docker. La limite est donc bien par client, pas commune à tous. Garde-fous : ne pas ajouter `trusted_proxies` au Caddyfile ; ne pas ajouter d'enregistrement DNS AAAA sans l'avoir essayé (selon la configuration de Docker, le cœur y verrait l'adresse de la passerelle, la même pour tous). Écart connu : aucun essai ne lance une pile pour prouver, de bout en bout, l'adresse vue par le cœur ; la CI contrôle le Caddyfile, pas le comportement.
+- **Contrôle en CI** (job « Pile de recette ») : `infra/scripts/controler-reglages-coeur-recette.sh` lit le rendu de `docker compose config` et échoue si une valeur manque ou change, si une limite de `requestOtp` ou la clé du ticket apparaît, ou si le Caddyfile déclare des proxys de confiance. `infra/scripts/tester-controler-reglages-coeur-recette.sh` prouve ces échecs.
+
 ## PostgreSQL (R16)
 
 - Base `keycloak`, propriété du rôle `keycloak`, fermée aux autres rôles : `REVOKE ALL ON DATABASE keycloak FROM PUBLIC`.
