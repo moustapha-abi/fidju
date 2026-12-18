@@ -118,7 +118,9 @@ void main() {
   group('relecture après un refus : ServiceController.recheckOpenShift', () {
     test('service clos ailleurs : accueil « Hors service », plus aucun service mesuré, une seule lecture', () async {
       final FakeShiftGateway gateway = openGateway();
-      final ProviderContainer c = await started(gateway);
+      // Le cœur rend aussi le récapitulatif du service fermé (absent, il serait illisible).
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final ProviderContainer c = await started(gateway, close: close);
       expect(stateOf(c).phase, ServicePhase.available);
       expect(measuredShift(c), demoShift().id);
       expect(gateway.loadCount, 1);
