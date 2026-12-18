@@ -914,6 +914,79 @@ void main() {
     });
   });
 
+  group('récapitulatif fermé, une action attend : mesure arrêtée, fin de session à la file vide', () {
+    Future<void> expectSettledWhenQueueEmpties(ProviderContainer c, FakeQueueGateway queue, FakeSignOut signOut) async {
+      expect(signOut.calls, 0);
+      expect(queue.items, hasLength(1), reason: 'l\'encaissement est gardé');
+      expect(controllerOf(c).shiftToSettleId, demoShift().id);
+      expect(measuredShift(c), isNull);
+      controllerOf(c).startOpening();
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+
+      queue.items.clear();
+      queue.publish();
+      await pumpEventQueue();
+
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(signOut.calls, 1);
+    }
+
+    test('« Disponible » s\'affiche, service fermé entre-temps (attach)', () async {
+      final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(openGateway(), close: close, signOut: signOut, queue: queue);
+      expect(measuredShift(c), demoShift().id);
+
+      await c.read(closeControllerProvider.notifier).attach(demoShift());
+      await pumpEventQueue();
+
+      await expectSettledWhenQueueEmpties(c, queue, signOut);
+    });
+
+    test('« Actualiser » d\'une fermeture incertaine (reload)', () async {
+      final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
+      final FakeCloseGateway close = FakeCloseGateway()
+        ..answer = ((int km) => const CloseRefused(CloseFailure.shiftAlreadyClosed))
+        ..summaryError = offline;
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(openGateway(), close: close, signOut: signOut, queue: queue);
+      final CloseController closing = c.read(closeControllerProvider.notifier)..start(demoShift());
+      for (final String digit in '12538'.split('')) {
+        closing.typeDigit(digit);
+      }
+      await pumpEventQueue();
+      await closing.validateOdometer();
+      await pumpEventQueue();
+      expect(closeOf(c).phase, ClosePhase.uncertain);
+
+      close.summaryError = null;
+      close.summary = demoSummary();
+      await closing.reload();
+      await pumpEventQueue();
+
+      await expectSettledWhenQueueEmpties(c, queue, signOut);
+    });
+
+    test('fermeture retrouvée au démarrage, sans service lu (settleQueuedAtStart)', () async {
+      final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(
+        FakeShiftGateway(context: closedContext),
+        close: close,
+        signOut: signOut,
+        queue: queue,
+      );
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+
+      await c.read(closeControllerProvider.notifier).settleQueuedAtStart(demoShift().id);
+      await pumpEventQueue();
+
+      await expectSettledWhenQueueEmpties(c, queue, signOut);
+    });
+  });
+
   group('écran', () {
     testWidgets('fermeture refusée par NO_OPEN_SHIFT : récapitulatif du service, aucun texte d\'échec', (
       tester,

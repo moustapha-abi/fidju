@@ -127,8 +127,13 @@ class CloseController extends Notifier<CloseState> {
     if (!_current(generation) || state.phase != ClosePhase.idle || state.queuedAside) return;
     if (summary == null || !summary.closed || summary.shiftId != shiftId) return;
     // Fermé par le cœur (peut-être par le gestionnaire) : la file peut garder des encaissements.
-    if (!await _noActionWaiting(shiftId)) return;
+    final bool nothingWaiting = await _noActionWaiting(shiftId);
     if (!_current(generation) || state.phase != ClosePhase.idle || state.queuedAside) return;
+    if (!nothingWaiting) {
+      final Shift? closedShift = _closedShiftOf(summary);
+      if (closedShift != null) _settleLater(closedShift);
+      return;
+    }
     _showClosed(summary);
   }
 
@@ -168,8 +173,12 @@ class CloseController extends Notifier<CloseState> {
     }
     if (!_current(generation) || state.phase != ClosePhase.idle || state.queuedAside) return;
     if (summary == null || !summary.closed || summary.shiftId != shift.id) return;
-    if (!await _noActionWaiting(shift.id)) return;
+    final bool nothingWaiting = await _noActionWaiting(shift.id);
     if (!_current(generation) || state.phase != ClosePhase.idle || state.queuedAside) return;
+    if (!nothingWaiting) {
+      _settleLater(shift);
+      return;
+    }
     state = state.copyWith(shift: shift, clearFailure: true);
     _showClosed(summary);
   }
@@ -394,11 +403,32 @@ class CloseController extends Notifier<CloseState> {
     }
     // Une action attend : le service est à solder, la session se terminera quand la file sera vide.
     final Shift? closedShift = state.shift;
+    if (closedShift != null && ref.exists(serviceControllerProvider)) {
+      _settleLater(closedShift);
+      return;
+    }
     _stopWatch();
     state = const CloseState();
-    if (closedShift != null && ref.exists(serviceControllerProvider)) {
-      ref.read(serviceControllerProvider.notifier).markClosedElsewhere(closedShift);
-    }
+  }
+
+  /// Service fermé décrit par son récapitulatif, sans service lu (démarrage) : le véhicule est celui du
+  /// téléphone, le cœur ne rendant au chauffeur que les services de ce véhicule. `null` s'il manque.
+  Shift? _closedShiftOf(ShiftSummary summary) {
+    if (!ref.exists(serviceControllerProvider)) return null;
+    final VehicleInfo? vehicle = ref.read(serviceControllerProvider).context.tablet.vehicle;
+    final int? startKm = summary.startOdometerKm;
+    if (vehicle == null || startKm == null) return null;
+    return Shift(id: summary.shiftId, startedAt: summary.startedAt, vehicle: vehicle, startOdometerKm: startKm);
+  }
+
+  /// [shift] est fermé selon son récapitulatif, mais une action attend dans la file : la mesure des
+  /// positions s'arrête tout de suite (ADR 0065) et le service est mis « à solder » ; la session se
+  /// terminera quand la file sera vide (`ServiceController.markClosedElsewhere`).
+  void _settleLater(Shift shift) {
+    if (!ref.exists(serviceControllerProvider)) return;
+    _stopWatch();
+    state = const CloseState();
+    ref.read(serviceControllerProvider.notifier).markClosedElsewhere(shift);
   }
 
   /// Le cœur a dit, par une lecture réussie, qu'aucun service n'est ouvert pour [shift] (fermé ailleurs,
@@ -504,10 +534,16 @@ class CloseController extends Notifier<CloseState> {
       final ShiftSummary? summary = await _gateway.readSummary(shiftId);
       if (!_current(generation) || !_waiting || summary == null) return;
       if (summary.closed) {
-        // Une action en file (encaissement…) serait supprimée par la fin de session : l'attente reste.
-        if (!await _noActionWaiting(shiftId)) return;
+        final bool nothingWaiting = await _noActionWaiting(shiftId);
         if (!_current(generation) || !_waiting) return;
-        _showClosed(summary);
+        if (nothingWaiting) {
+          _showClosed(summary);
+          return;
+        }
+        // Une action en file (encaissement…) serait supprimée par la fin de session : le service est
+        // à solder. Sans service lu (reprise hors réseau), l'attente reste affichée.
+        final Shift? closedShift = state.shift;
+        if (closedShift != null) _settleLater(closedShift);
       } else if (pending != null) {
         // Toujours ouvert et toujours en file : la fermeture attend son tour.
         state = state.copyWith(phase: ClosePhase.queued, clearFailure: true);
