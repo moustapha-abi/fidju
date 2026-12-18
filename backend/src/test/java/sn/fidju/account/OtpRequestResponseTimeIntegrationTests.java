@@ -90,7 +90,7 @@ class OtpRequestResponseTimeIntegrationTests {
 
     private Duration call(String phone) throws Exception {
         long started = System.nanoTime();
-        mvc.perform(post("/api/v1/auth/otp/requests")
+        OtpAsync.perform(mvc, post("/api/v1/auth/otp/requests")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"phoneNumber\":\"" + phone + "\"}")
                         .header("Idempotency-Key", UUID.randomUUID().toString())

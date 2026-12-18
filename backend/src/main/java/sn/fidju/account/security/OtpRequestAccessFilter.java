@@ -22,6 +22,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * UNAUTHENTICATED}. Seuil dépassé : {@code 429 RATE_LIMITED} avec {@code Retry-After}. Un jeton présenté est contrôlé
  * avant ce filtre, comme sur toute route (invalide : {@code 401}).
  *
+ * <p><b>Passage unique</b> : une demande qui attend sa durée minimale sans fil tenu (réponse asynchrone, issue #516) repasse
+ * dans la chaîne de sécurité en répartition {@code ASYNC} ; ce filtre ne la rejoue pas (la limite par adresse n'est
+ * comptée qu'une fois), et la règle d'autorisation du chemin retrouve l'attribut {@link #ADMITTED} posé au premier
+ * passage, porté par la requête.
+ *
  * <p>Les limites par numéro et globale de SMS, et l'idempotence, sont appliquées par le service et le contrôleur du
  * module : un rejeu servi depuis la mémoire compte ici, et nulle part ailleurs.
  */

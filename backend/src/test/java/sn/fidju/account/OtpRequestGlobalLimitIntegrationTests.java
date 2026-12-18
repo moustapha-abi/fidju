@@ -171,7 +171,7 @@ class OtpRequestGlobalLimitIntegrationTests {
     }
 
     private ResultActions request(String phone, String key) throws Exception {
-        return mvc.perform(post(REQUESTS)
+        return OtpAsync.perform(mvc, post(REQUESTS)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"phoneNumber\":\"" + phone + "\"}")
                 .header("Idempotency-Key", key)

@@ -170,7 +170,7 @@ class OtpRequestAsyncSendIntegrationTests {
     }
 
     private MvcResult callOtp(String phone, UUID key) throws Exception {
-        return mvc.perform(post("/api/v1/auth/otp/requests")
+        return OtpAsync.perform(mvc, post("/api/v1/auth/otp/requests")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"phoneNumber\":\"" + phone + "\"}")
                         .header("Idempotency-Key", key.toString())

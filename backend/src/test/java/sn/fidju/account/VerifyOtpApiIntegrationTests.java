@@ -628,7 +628,7 @@ class VerifyOtpApiIntegrationTests {
     }
 
     private ResultActions requestOtp(String phone, String address) throws Exception {
-        return mvc.perform(post(REQUESTS)
+        return OtpAsync.perform(mvc, post(REQUESTS)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"phoneNumber\":\"" + phone + "\"}")
                 .header("Idempotency-Key", UUID.randomUUID().toString())

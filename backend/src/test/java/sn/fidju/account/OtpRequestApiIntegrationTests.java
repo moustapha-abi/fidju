@@ -538,7 +538,7 @@ class OtpRequestApiIntegrationTests {
     }
 
     private ResultActions request(String phone, String language, String key, String address) throws Exception {
-        return mvc.perform(withBody(phone, language, key, address));
+        return OtpAsync.perform(mvc, withBody(phone, language, key, address));
     }
 
     private static MockHttpServletRequestBuilder withBody(String phone, String language, String key, String address) {
