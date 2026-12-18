@@ -41,6 +41,33 @@ enum ServicePhase {
   available,
 }
 
+/// Résultat d'un essai de solde d'un service fermé ailleurs (`ServiceController`).
+enum SettleOutcome {
+  /// Soldé (récapitulatif et fin de session lancés) ou sans objet : rien à garder.
+  done,
+
+  /// Une course, son paiement ou son refus est à l'écran : l'essai attend qu'elle parte.
+  waitingRide,
+
+  /// Une action attend dans la file : elle part d'abord, la fin de session la supprimerait.
+  waitingQueue,
+
+  /// Une fermeture est en cours ou en file sur ce téléphone : elle a son propre chemin.
+  waitingClose,
+
+  /// Le récapitulatif n'a pas pu être lu : rien n'est affirmé, le service reste à solder.
+  unreadable,
+}
+
+/// Résultat de l'appui sur « Prendre mon service » (`ServiceController.requestStart`).
+enum StartOutcome {
+  /// Le contrôle avant service est ouvert, ou le geste est pris en charge à l'écran.
+  handled,
+
+  /// Un service fermé ailleurs attend l'envoi d'une action : l'écran « En attente d'envoi » s'ouvre.
+  showQueue,
+}
+
 /// Points du contrôle avant service. La liste est à valider par le titulaire
 /// (ADR 0060, question ouverte) : ne rien ajouter ni retirer sans sa décision.
 enum ChecklistPoint { tiresAndBrakes, lightsAndHorn, cleanCabin, phoneMountedAndPowered }
@@ -63,6 +90,7 @@ class ServiceState {
     this.failure,
     this.traceId,
     this.shift,
+    this.shiftClosed = false,
   });
 
   final ServicePhase phase;
@@ -88,6 +116,12 @@ class ServiceState {
 
   /// Service ouvert, une fois accepté par le cœur.
   final Shift? shift;
+
+  /// Le cœur a dit, par une lecture réussie, que [shift] n'est plus ouvert (fermé ailleurs), mais une
+  /// course ou une action en file garde encore l'écran : la mesure des positions est déjà arrêtée,
+  /// l'accueil « Hors service » et la fin de session suivent dès que la course est close et la file vide.
+  /// Retombe à faux dès qu'un autre service est donné ou que le service est effacé.
+  final bool shiftClosed;
 
   /// Vrai quand le chauffeur a touché chacun des points.
   bool get allChecked => checked.length == ChecklistPoint.values.length;
@@ -116,6 +150,7 @@ class ServiceState {
     String? traceId,
     Shift? shift,
     bool clearShift = false,
+    bool? shiftClosed,
   }) => ServiceState(
     phase: phase ?? this.phase,
     context: context ?? this.context,
@@ -127,5 +162,6 @@ class ServiceState {
     // Une lecture qui ne trouve aucun service ouvert l'efface : le suivi des positions
     // lit ce service (ADR 0065), il ne doit pas survivre à sa clôture.
     shift: clearShift ? null : shift ?? this.shift,
+    shiftClosed: clearShift || shift != null ? false : shiftClosed ?? this.shiftClosed,
   );
 }

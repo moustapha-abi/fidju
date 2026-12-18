@@ -176,8 +176,10 @@ String closeFailureText(AppLocalizations l10n, CloseState state) => switch (stat
   CloseFailure.tabletRefused => l10n.closeFailureTabletRefused,
   CloseFailure.accountDisabled => l10n.serviceFailureAccountDisabled,
   CloseFailure.refused => l10n.closeFailureRefused,
-  // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ».
-  CloseFailure.unexpected || null => l10n.closeUncertainText,
+  // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ». Le service déjà
+  // fermé n'est jamais montré comme un refus (le contrôleur relit le service) ; sans lecture, c'est
+  // l'état incertain.
+  CloseFailure.unexpected || CloseFailure.shiftAlreadyClosed || null => l10n.closeUncertainText,
 };
 
 Widget _odometer(

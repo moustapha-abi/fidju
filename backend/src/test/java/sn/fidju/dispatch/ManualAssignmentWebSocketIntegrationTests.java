@@ -312,7 +312,7 @@ class ManualAssignmentWebSocketIntegrationTests {
     void aRefusedAssignmentSendsNothing() throws Exception {
         Driver driver = driverOnShift("ZG-AS-5");
         Driver offDuty = driverOnShift("ZG-AS-6");
-        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = now(), end_odometer_km = 0"
+        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = now(), end_odometer_km = 0"
                 + " WHERE driver_id = ?", offDuty.id());
         Inbox inbox = subscribed(driver);
         Inbox offDutyInbox = subscribed(offDuty);

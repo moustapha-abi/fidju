@@ -10,6 +10,8 @@ import 'package:chauffeur/features/hailed/hailed_models.dart';
 import 'package:chauffeur/features/hailed/hailed_state.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
+import 'package:chauffeur/features/service/service_controller.dart';
+import 'package:chauffeur/features/service/service_state.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/tracking/driver_position_config.dart';
@@ -29,7 +31,8 @@ import '../features/auth/auth_fakes.dart';
 import '../features/hailed/hailed_fakes.dart' show FakeHailedGateway;
 import '../features/payment/cash_fakes.dart' show FakeNetworkStatus;
 import '../features/ride/ride_fakes.dart' show FakeRideGateway;
-import '../features/service/service_fakes.dart' show FakeCloseGateway, FakeShiftGateway, FakeSignOut, demoShift;
+import '../features/service/service_fakes.dart'
+    show FakeCloseGateway, FakeShiftGateway, FakeSignOut, demoLastKm, demoShift, demoVehicle;
 import '../features/tracking/tracking_fakes.dart' show FakeLocationReader, FakeTrackingGateway, testIntervals;
 
 /// Lecteur d'essai qui compte aussi les lectures de l'état de l'autorisation.
@@ -68,11 +71,15 @@ class _App {
   late final LocalDatabases databases;
   late final ProviderContainer container;
 
+  /// Faux cœur du service : le test le « ferme » en changeant [FakeShiftGateway.context].
+  late final FakeShiftGateway shifts;
+
   Future<void> start({required DriverPositionConfig positions, required bool serviceOpen}) async {
     databases = await LocalDatabases.open(
       directory: Directory(p.join(tmp.path, 'fidju_db')),
       keyStore: FakeSecureStore(),
     );
+    shifts = FakeShiftGateway(context: ServiceContext(openShift: serviceOpen ? demoShift() : null));
     container = ProviderContainer(
       overrides: [
         ...chauffeurAppOverrides(
@@ -88,9 +95,7 @@ class _App {
           }),
         ),
         sessionControllerProvider.overrideWith(() => FakeSessionController(signedInState())),
-        shiftGatewayProvider.overrideWithValue(
-          FakeShiftGateway(context: ServiceContext(openShift: serviceOpen ? demoShift() : null)),
-        ),
+        shiftGatewayProvider.overrideWithValue(shifts),
         closeGatewayProvider.overrideWithValue(FakeCloseGateway()),
         driverSignOutProvider.overrideWithValue(FakeSignOut().call),
         rideGatewayProvider.overrideWithValue(FakeRideGateway()),
@@ -182,6 +187,7 @@ void main() {
       expect(app.tracking.submitted, isEmpty);
       expect(app.core.where(trackingRequest), isEmpty);
       expect(await app.storedCount(), 0);
+      expect(app.shifts.loadCount, 1, reason: 'le service n\'est lu qu\'une fois : aucune relecture sans suivi');
     });
 
     test('course hélée : « Position introuvable », ni lecture ni demande d\'autorisation, aucune course', () async {
@@ -278,6 +284,45 @@ void main() {
       await idle();
 
       expect(await app.storedCount(), 1);
+    });
+
+    test('points rejetés hors de la période du service : service relu une fois, mesure arrêtée', () async {
+      // Un point par lot : le point gardé part en premier et est rejeté, celui de la mesure le suit.
+      app.tracking.config = const TrackingConfig(intervals: testIntervals, maxBatchSize: 1);
+      app.tracking.script.add(
+        const BatchAccepted(
+          rejected: <RejectedPosition>[RejectedPosition(index: 0, reason: 'OUTSIDE_SHIFT_PERIOD')],
+          carriesIntervals: true,
+          intervals: testIntervals,
+        ),
+      );
+      await app.start(positions: allumees, serviceOpen: true);
+      app.container.listen(trackingInputsProvider, (_, _) {});
+      await waitUntil(
+        () => app.container.read(trackingInputsProvider).shiftId == demoShift().id,
+        reason: 'service ouvert lu',
+      );
+      expect(app.shifts.loadCount, 1);
+      await app.container.read(positionStoreProvider).add(_oldPoint);
+
+      // Le gestionnaire ferme le service pendant que le téléphone reste sur « Disponible ».
+      app.shifts.context = const ServiceContext(tablet: TabletInfo(vehicle: demoVehicle, lastOdometerKm: demoLastKm));
+      expect(app.startTracking(), isNotNull);
+
+      await waitUntil(
+        () => app.container.read(trackingInputsProvider).shiftId == null,
+        reason: 'service relu : plus de service mesuré',
+      );
+      expect(app.container.read(serviceControllerProvider).phase, ServicePhase.offDuty);
+      await waitUntil(() => app.tracking.submitted.length == 2, reason: 'les deux points gardés sont envoyés');
+      await waitUntil(() => app.storedCountSync == 0, reason: 'file vidée');
+
+      // Cadence dépassée largement : plus aucune mesure, plus aucune lecture du service.
+      app.now = app.now.add(const Duration(minutes: 10));
+      await idle();
+      expect(app.reader.reads, 1);
+      expect(app.tracking.submitted, hasLength(2));
+      expect(app.shifts.loadCount, 2, reason: 'une seule relecture du service');
     });
 
     test('la course hélée et le suivi lisent le même lecteur', () async {

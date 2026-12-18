@@ -759,14 +759,16 @@ class PositionApiIntegrationTests {
         UUID id = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km, ended_at,"
-                        + " end_odometer_km) VALUES (?, ?, ?, ?, ?::timestamptz, 0, ?::timestamptz, ?)",
+                        + " end_odometer_km, closed_by_role)"
+                        + " VALUES (?, ?, ?, ?, ?::timestamptz, 0, ?::timestamptz, ?, ?)",
                 id,
                 driver,
                 vehicle,
                 endedAt == null ? "OPEN" : "CLOSED",
                 startedAt.toString(),
                 endedAt == null ? null : endedAt.toString(),
-                endedAt == null ? null : 10L);
+                endedAt == null ? null : 10L,
+                endedAt == null ? null : "DRIVER");
         return id.toString();
     }
 

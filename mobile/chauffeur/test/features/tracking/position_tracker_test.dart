@@ -434,6 +434,102 @@ void main() {
     });
   });
 
+  group('service peut-être fermé ailleurs (points rejetés hors de la période du service)', () {
+    const BatchAccepted outsidePeriod = BatchAccepted(
+      rejected: <RejectedPosition>[RejectedPosition(index: 0, reason: 'OUTSIDE_SHIFT_PERIOD')],
+      carriesIntervals: true,
+      intervals: testIntervals,
+    );
+
+    test('rejet pour la période d\'un service tenu pour ouvert : signalé une fois, avec ce service', () async {
+      final TrackerHarness h = TrackerHarness();
+      await h.addPoint(0);
+      await h.addPoint(1);
+      h.gateway.script.add(outsidePeriod);
+
+      await h.advance(Duration.zero);
+      await h.advance(const Duration(minutes: 1));
+
+      expect(h.shiftPeriodRefusals, <String>[demoShiftId]);
+      expect(h.memory.rows, isEmpty, reason: 'les points rejetés quittent la file comme avant');
+    });
+
+    test('un autre motif de rejet ne signale rien', () async {
+      final TrackerHarness h = TrackerHarness();
+      await h.addPoint(0);
+      h.gateway.script.add(
+        const BatchAccepted(
+          rejected: <RejectedPosition>[
+            RejectedPosition(index: 0, reason: 'BEFORE_TABLET_ASSOCIATION'),
+            RejectedPosition(index: 1, reason: 'OUTSIDE_OPERATING_HOURS'),
+          ],
+          carriesIntervals: true,
+          intervals: testIntervals,
+        ),
+      );
+
+      await h.advance(Duration.zero);
+
+      expect(h.shiftPeriodRefusals, isEmpty);
+    });
+
+    test('lot sans rejet : rien n\'est signalé', () async {
+      final TrackerHarness h = TrackerHarness();
+      await h.addPoint(0);
+
+      await h.advance(Duration.zero);
+
+      expect(h.gateway.submitted, hasLength(1));
+      expect(h.shiftPeriodRefusals, isEmpty);
+    });
+
+    test('service plus tenu pour ouvert (rattrapage après la fermeture) : rien n\'est signalé', () async {
+      final TrackerHarness h = TrackerHarness(input: closedShift);
+      await h.addPoint(0);
+      h.gateway.script.add(outsidePeriod);
+
+      await h.advance(Duration.zero);
+
+      expect(h.gateway.submitted, hasLength(1));
+      expect(h.shiftPeriodRefusals, isEmpty);
+    });
+
+    test('réponse arrivée après un changement de chauffeur : jamais signalée au suivant', () async {
+      final TrackerHarness h = TrackerHarness();
+      await h.addPoint(0);
+      h.gateway.script.add(outsidePeriod);
+      h.gateway.onSubmit = (Submitted _) {
+        h.input = const TrackingInputs(userId: 'chauffeur-2', shiftId: demoShiftId);
+      };
+
+      await h.advance(Duration.zero);
+
+      expect(h.gateway.submitted, hasLength(1));
+      expect(h.shiftPeriodRefusals, isEmpty);
+    });
+
+    test('les points mesurés pendant le service et encore en file partent après le signalement', () async {
+      final TrackerHarness h = TrackerHarness(
+        config: const TrackingConfig(intervals: testIntervals, maxBatchSize: 1),
+      );
+      await h.addPoint(0);
+      await h.addPoint(1);
+      await h.addPoint(2);
+      h.gateway.script.add(outsidePeriod);
+      // Le service est relu et trouvé clos entre le premier et le deuxième lot.
+      h.gateway.onSubmit = (Submitted _) {
+        if (h.gateway.submitted.length == 2) h.input = closedShift;
+      };
+
+      await h.advance(Duration.zero);
+
+      // Les trois points gardés et celui de la première mesure : un lot chacun, tous envoyés.
+      expect(h.gateway.submitted.map((Submitted lot) => lot.size), <int>[1, 1, 1, 1]);
+      expect(h.memory.rows, isEmpty);
+      expect(h.shiftPeriodRefusals, <String>[demoShiftId], reason: 'seul le premier lot est signalé');
+    });
+  });
+
   group('purge d\'un lot déjà tenté', () {
     test('purge d\'âge partielle : les survivants repartent sous une nouvelle clé, sans être supprimés', () async {
       final TrackerHarness h = TrackerHarness(input: closedShift);

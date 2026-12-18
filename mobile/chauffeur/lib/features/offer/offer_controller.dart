@@ -7,6 +7,7 @@ import '../ride/ride_controller.dart';
 import '../ride/ride_gateway.dart';
 import '../ride/ride_models.dart';
 import '../ride/ride_state.dart' show RidePhase, RideState;
+import '../service/service_controller.dart' show serviceControllerProvider;
 import '../service/shift_gateway.dart' show shiftGatewayProvider;
 import '../service/shift_models.dart' show ServiceContext;
 import 'offer_gateway.dart';
@@ -182,6 +183,13 @@ class OfferController extends Notifier<OfferState> {
   @override
   OfferState build() {
     ref.watch(offerGatewayProvider);
+    // Une proposition ou une course qui apparaît ou quitte l'écran relance le solde d'un service
+    // fermé ailleurs (`ServiceController.retrySettle`).
+    listenSelf((OfferState? previous, OfferState next) {
+      if (previous != null && previous.phase != next.phase && ref.exists(serviceControllerProvider)) {
+        ref.read(serviceControllerProvider.notifier).retrySettle();
+      }
+    });
     ref.onDispose(_stopTimer);
     ref.onDispose(_stopRecoverTimer);
     ref.onDispose(() {
@@ -801,6 +809,11 @@ class OfferController extends Notifier<OfferState> {
       if (_pendingEpoch == epoch) _recoverPending = false;
     }
 
+    // Service affiché au départ de la lecture : une lecture lente n'efface jamais un autre service.
+    final String? shownShiftId = ref.exists(serviceControllerProvider)
+        ? ref.read(serviceControllerProvider).shift?.id
+        : null;
+
     try {
       final ServiceContext context = await ref.read(shiftGatewayProvider).loadContext();
       if (stale()) return;
@@ -808,6 +821,11 @@ class OfferController extends Notifier<OfferState> {
       _recoverNotBefore = null;
       _recoverFailed = false;
       _stopRecoverTimer();
+      // Cette lecture du service (retour de l'app au premier plan, retour du réseau) sert aussi
+      // à « Disponible » : sans service ouvert, le service a été fermé ailleurs.
+      if (context.openShift == null && shownShiftId != null && ref.exists(serviceControllerProvider)) {
+        ref.read(serviceControllerProvider.notifier).applyShiftRead(context, shiftIdAtStart: shownShiftId);
+      }
       final String? rideId = context.openShift?.currentRideId;
       // Proposition affichée entre-temps : la course est gardée à relire à sa fin.
       if (rideId != null && _holdsOffer && !_cancelledRideIds.contains(rideId)) {
