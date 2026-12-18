@@ -50,7 +50,14 @@ void main() {
     FakeQueueGateway? queue,
     double textScale = 1.0,
   }) async {
-    final FakeShiftGateway gateway = FakeShiftGateway(context: ServiceContext(openShift: demoShift()));
+    // Le véhicule est lu dès le démarrage : « Prendre mon service » n'est pas grisé, quel que soit le chemin
+    // par lequel le service est appris fermé (relecture, ou récapitulatif lu à l'affichage de « Disponible »).
+    final FakeShiftGateway gateway = FakeShiftGateway(
+      context: ServiceContext(
+        openShift: demoShift(),
+        tablet: const TabletInfo(vehicle: demoVehicle, lastOdometerKm: demoLastKm),
+      ),
+    );
     final ProviderContainer c = await pumpService(
       tester,
       gateway,
