@@ -730,6 +730,9 @@ class ServiceController extends Notifier<ServiceState> {
     } on Object {
       // Rien de nouveau : l'ouverture reste en attente.
     }
+    // Un service à solder attendait cette relecture : ouverture purgée (« expirée », sans autre geste que
+    // « Prendre mon service », bloqué), service neuf rendu (l'ancien n'est plus à solder) ou service clos.
+    if (_current(generation) && _toSettle != null) _retrySettle();
   }
 
   /// « Prendre mon service » : ouvre le contrôle avant service, tous points à faire.

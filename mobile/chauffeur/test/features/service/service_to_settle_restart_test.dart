@@ -439,6 +439,96 @@ void main() {
     });
   });
 
+  group('ouverture en file et service à solder (« Actualiser », refus)', () {
+    /// Redémarrage avec une ouverture restée en file (clé `k1`) et la trace du service fermé.
+    Future<({ProviderContainer c, FakeShiftGateway gateway, FakeSignOut signOut, SettleTrace trace})> queuedWithTrace() async {
+      final SettleTrace trace = SettleTrace();
+      trace.secure.values[SecureServiceToSettleStore.key] = '{"user":"chauffeur-1","shift":"$shiftId"}';
+      final FakeShiftGateway gateway = FakeShiftGateway(context: closedContext)..pendingKey = 'k1';
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await launch(
+        trace,
+        gateway,
+        close: FakeCloseGateway()..summary = demoSummary(),
+        signOut: signOut,
+      );
+      expect(stateOf(c).phase, ServicePhase.queued);
+      expect(controllerOf(c).shiftToSettleId, shiftId);
+      expect(signOut.calls, 0);
+      return (c: c, gateway: gateway, signOut: signOut, trace: trace);
+    }
+
+    test('ouverture purgée de la file : « Actualiser » ne laisse pas « expirée », le solde reprend', () async {
+      final r = await queuedWithTrace();
+      r.gateway.pendingKey = null;
+
+      await controllerOf(r.c).reload();
+      await pumpEventQueue();
+
+      expect(closeOf(r.c).phase, ClosePhase.closed);
+      expect(r.signOut.calls, 1);
+      expect(stateOf(r.c).phase, ServicePhase.offDuty);
+    });
+
+    test('service neuf rendu : l\'ancien n\'est plus à solder, une fermeture du neuf est prise en compte', () async {
+      final r = await queuedWithTrace();
+      final Shift other = Shift(
+        id: '99999999-2222-4333-8444-555555555555',
+        startedAt: demoNow,
+        vehicle: demoVehicle,
+        startOdometerKm: 12486,
+      );
+      r.gateway.context = ServiceContext(openShift: other, tablet: closedContext.tablet);
+
+      await controllerOf(r.c).reload();
+      await pumpEventQueue();
+
+      expect(stateOf(r.c).phase, ServicePhase.available);
+      expect(controllerOf(r.c).shiftToSettleId, isNull);
+      expect(r.trace.raw, isNull);
+      expect(r.signOut.calls, 0);
+
+      r.gateway.context = closedContext;
+      await controllerOf(r.c).recheckOpenShift();
+      await pumpEventQueue();
+
+      expect(controllerOf(r.c).shiftToSettleId, other.id, reason: 'la fermeture du service neuf n\'est plus ignorée');
+    });
+
+    test('trace arrivée en phase « en file », puis ouverture refusée : retour à l\'accueil et solde', () async {
+      final SettleTrace trace = SettleTrace();
+      trace.secure.values[SecureServiceToSettleStore.key] = '{"user":"chauffeur-1","shift":"$shiftId"}';
+      final Completer<void> gate = Completer<void>();
+      final FakeShiftGateway gateway = FakeShiftGateway(context: closedContext)..pendingKey = 'k1';
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = serviceContainer(
+        gateway,
+        close: FakeCloseGateway()..summary = demoSummary(),
+        signOut: signOut,
+        trace: trace,
+        settleStore: _SlowRead(trace.store, gate.future),
+      );
+      c.read(serviceControllerProvider);
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ServicePhase.queued);
+      expect(controllerOf(c).shiftToSettleId, isNull);
+
+      gate.complete();
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ServicePhase.queued, reason: 'l\'ouverture est partie : seule la réponse du cœur tranche');
+      expect(controllerOf(c).shiftToSettleId, shiftId);
+      expect(signOut.calls, 0);
+
+      gateway.emit('k1', const ShiftRefused(ServiceFailure.vehicleInShift));
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(signOut.calls, 1);
+      expect(trace.raw, isNotNull, reason: 'gardée jusqu\'à la fin de session');
+    });
+  });
+
   group('relecture du service qui croise l\'essai de solde', () {
     /// Service appris fermé, récapitulatif lent (retenu), puis « Actualiser » : la relecture est en cours.
     Future<({ProviderContainer c, FakeShiftGateway gateway, FakeCloseGateway close, FakeSignOut signOut, SettleTrace trace})>
