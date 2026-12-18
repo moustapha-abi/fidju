@@ -57,6 +57,13 @@ class HailedController extends Notifier<HailedState> {
 
   @override
   HailedState build() {
+    // L'écran de la course hélée (ou de son refus) qui apparaît ou quitte l'écran relance le solde
+    // d'un service fermé ailleurs (`ServiceController.onRideScreenChanged`).
+    listenSelf((HailedState? previous, HailedState next) {
+      if (previous != null && previous.phase != next.phase && ref.exists(serviceControllerProvider)) {
+        ref.read(serviceControllerProvider.notifier).onRideScreenChanged();
+      }
+    });
     ref.onDispose(() {
       unawaited(_createWatch?.cancel());
       unawaited(_dropoffWatch?.cancel());

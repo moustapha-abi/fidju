@@ -3,10 +3,7 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../hailed/hailed_controller.dart' show hailedControllerProvider;
-import '../hailed/hailed_state.dart' show HailedState;
-import '../offer/offer_controller.dart' show offerControllerProvider, offerResumeRideIdProvider;
-import '../offer/offer_state.dart' show OfferState;
+import '../offer/offer_controller.dart' show offerResumeRideIdProvider;
 import '../queue/queue_gateway.dart' show queueGatewayProvider;
 import 'close_controller.dart';
 import 'close_gateway.dart';
@@ -89,7 +86,6 @@ class ServiceController extends Notifier<ServiceState> {
   bool _settling = false;
   bool _settleAgain = false;
 
-  final List<ProviderSubscription<Object?>> _settleWatches = <ProviderSubscription<Object?>>[];
   StreamSubscription<List<OutboxPendingAction>>? _settleQueueWatch;
 
   /// Identifiant du service à solder, `null` s'il n'y en a pas : sert à écarter la réponse tardive
@@ -302,24 +298,25 @@ class ServiceController extends Notifier<ServiceState> {
     }
   }
 
-  /// Relance [_trySettle] quand la course ou son refus quitte l'écran, ou quand la file se vide (à la
-  /// fermeture de ce service près, qui n'empêche pas la fin). Abonnements ouverts une seule fois par
-  /// service à solder, fermés par [_clearSettle].
+  /// La course, son paiement ou son écran de refus vient d'apparaître ou de quitter l'écran : appelé par
+  /// `OfferController` et `HailedController` (le sens contraire créerait une dépendance circulaire entre
+  /// les fournisseurs). Relance l'essai du service à solder, s'il y en a un, hors de la notification en cours.
+  void onRideScreenChanged() {
+    if (_toSettle != null) _retrySettle();
+  }
+
+  void _retrySettle() => scheduleMicrotask(() => unawaited(_trySettle()));
+
+  /// Relance [_trySettle] quand la file se vide (à la fermeture de ce service près, qui n'empêche pas la
+  /// fin). Abonnement ouvert une seule fois par service à solder, fermé par [_clearSettle] ; la course
+  /// qui quitte l'écran relance l'essai par [onRideScreenChanged].
   void _watchSettle() {
     final Shift? shift = _toSettle;
-    if (shift == null || _settleWatches.isNotEmpty || _settleQueueWatch != null) return;
-    // Hors de la notification en cours : l'essai peut changer l'état du service et de la fermeture.
-    void retry() => scheduleMicrotask(() => unawaited(_trySettle()));
-    if (ref.exists(hailedControllerProvider)) {
-      _settleWatches.add(ref.listen(hailedControllerProvider.select((HailedState s) => s.phase), (_, _) => retry()));
-    }
-    if (ref.exists(offerControllerProvider)) {
-      _settleWatches.add(ref.listen(offerControllerProvider.select((OfferState s) => s.phase), (_, _) => retry()));
-    }
+    if (shift == null || _settleQueueWatch != null) return;
     try {
       final String ownClose = closeShiftPath(shift.id);
       _settleQueueWatch = ref.read(queueGatewayProvider).watchPending().listen((List<OutboxPendingAction> pending) {
-        if (pending.every((OutboxPendingAction action) => action.path == ownClose)) retry();
+        if (pending.every((OutboxPendingAction action) => action.path == ownClose)) _retrySettle();
       }, onError: (Object _) {});
     } on Object {
       // File illisible : seuls les événements de la course relancent l'essai.
@@ -329,10 +326,6 @@ class ServiceController extends Notifier<ServiceState> {
   void _clearSettle() {
     _toSettle = null;
     _settleAgain = false;
-    for (final ProviderSubscription<Object?> watch in _settleWatches) {
-      watch.close();
-    }
-    _settleWatches.clear();
     unawaited(_settleQueueWatch?.cancel());
     _settleQueueWatch = null;
   }
