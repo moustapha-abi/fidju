@@ -4,8 +4,8 @@
  * À FAIRE VALIDER PAR LE TITULAIRE COMME N'APPARTENANT À PERSONNE (catalogue, section 5, point 6). Tant que cette
  * validation n'est pas donnée, ces numéros ne servent que sur la pile de développement, où aucun SMS réel ne part :
  * en local, le fournisseur de SMS est `fake` ; dans la CI (`.github/workflows/e2e.yml`), le cœur utilise l'adaptateur
- * LAfricaMobile pointé vers une adresse locale, que seul le scénario de connexion du passager écoute (bouchon
- * `outils/faux-sms.ts`). Ils ne doivent jamais être utilisés en recette avec un fournisseur réel.
+ * LAfricaMobile pointé vers une adresse locale, que le scénario de connexion du passager n'écoute qu'à partir de son
+ * `beforeAll` (bouchon `outils/faux-sms.ts`) : avant, un SMS d'un autre scénario échoue (connexion refusée). Ils ne doivent jamais être utilisés en recette avec un fournisseur réel.
  *
  * Format du contrat (`PhoneNumber`) : `^\+221[0-9]{9}$`. Les neuf chiffres suivant l'indicatif commencent par 0, ce qui
  * n'est pas un début de numéro d'abonné sénégalais (mobiles en 7, fixes en 3) : les numéros ne correspondent à aucune

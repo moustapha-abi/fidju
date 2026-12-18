@@ -22,6 +22,7 @@ export const MOTIF_JWT = /eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g
 const MOTIF_NUMERO_COMPLET = /\+221[0-9]{9}/g;
 const CLES_DE_JETON = new Set(['accessToken', 'refreshToken', 'idToken', 'access_token', 'refresh_token', 'id_token']);
 const CLES_DE_NUMERO = new Set(['phoneNumber', 'customerPhone', 'contactPhoneNumber']);
+const MOTIF_CODE_SMS = /^[0-9]{4,8}$/;
 const MASQUE_JETON = '[jeton masqué]';
 
 /** Copie d'un corps JSON sans secret : voir le commentaire du fichier. Ne modifie pas son argument. */
@@ -38,7 +39,8 @@ export function masquerCorps(valeur: unknown): unknown {
       if (CLES_DE_JETON.has(cle)) {
         copie[cle] = contenu === null || contenu === undefined ? contenu : MASQUE_JETON;
       } else if (cle === 'code') {
-        copie[cle] = typeof contenu === 'string' ? `[code masqué, ${contenu.length} chiffres]` : contenu;
+        // Un code SMS (chiffres) est masqué ; un code d'erreur textuel (OTP_LOCKED, RATE_LIMITED...) reste lisible.
+        copie[cle] = typeof contenu === 'string' && MOTIF_CODE_SMS.test(contenu) ? `[code masqué, ${contenu.length} chiffres]` : masquerCorps(contenu);
       } else if (CLES_DE_NUMERO.has(cle) && typeof contenu === 'string') {
         copie[cle] = masquerNumero(contenu);
       } else {

@@ -339,6 +339,12 @@ jobs:
           set -uo pipefail
           fichier_secrets="${FIDJU_E2E_SECRETS_FICHIER:-$RUNNER_TEMP/secrets-e2e.txt}"
           options=(--supprimer --secrets "$fichier_secrets")
+          # Une ligne du corps de la clé privée jetable est cherchée comme un jeton exact (jamais affichée). Ajoutée
+          # seulement si le fichier existe : son absence doit rester visible pour --exiger-secrets.
+          if [ -f "$fichier_secrets" ] && [ -s infra/secrets/ticket-passager/cle-privee.pem ]; then
+            # La ligne est écrite par sed directement dans le fichier (aucune variable, aucun affichage).
+            sed -n -E '2{/^[A-Za-z0-9+\/=]{20,}$/s/^/jeton /p}' infra/secrets/ticket-passager/cle-privee.pem >> "$fichier_secrets"
+          fi
           if [ "$ISSUE_DES_SCENARIOS" = success ] || [ "$ISSUE_DES_SCENARIOS" = failure ] || [ "$ISSUE_DES_SCENARIOS" = cancelled ]; then
             options+=(--exiger-secrets)
           fi
@@ -347,6 +353,9 @@ jobs:
           code=$?
           rm -f "$fichier_secrets"
           if [ "$code" -ne 0 ]; then
+            # index.html est compressé et le script écarte déjà le fichier fautif : par prudence, les deux dossiers de
+            # rapports sont supprimés en entier (aucun artefact de rapport n'est déposé non plus).
+            rm -rf tests/e2e/playwright-report tests/e2e/test-results
             echo "Un jeton, un code, un ticket ou un numéro de la connexion du passager a été trouvé, ou un fichier n'a pas pu être contrôlé en entier, ou le fichier des secrets manque (ou le contrôle a échoué) : aucun artefact n'est déposé." >&2
           else
             echo "Aucune forme de jeton, aucun code ni jeton exact, aucun numéro de la connexion du passager dans les rapports et les journaux (décodés : base64, zip, gzip)."
@@ -357,9 +366,13 @@ jobs:
       - name: Fin du journal du cœur et avertissements de Keycloak (masqués)
         if: ${{ failure() && steps.controle-fuites.outcome == 'success' }}
         run: |
-          masquer() { sed -E 's/eyJ[A-Za-z0-9_.-]+/[jeton masqué]/g; s/\+?22100000[0-9]{4}/[numéro masqué]/g'; }
+          masquer() { sed -E 's/eyJ[A-Za-z0-9_.-]+/[jeton masqué]/g; s/\+?22100000[0-9]{4}/[numéro masqué]/g; s/(Votre code FIDJU : )[0-9]+/\1[code masqué]/g; s/("?(otp|code)"?[:=] ?"?)[0-9]{4,8}/\1[code masqué]/g; s/BEGIN [A-Z ]*PRIVATE KEY/[clé masquée]/g'; }
           echo "Fin du journal du cœur :"
-          tail -n 100 "$JOURNAUX/coeur.log" 2>/dev/null | masquer || true
+          if [ -f "$JOURNAUX/coeur.log" ]; then
+            tail -n 100 "$JOURNAUX/coeur.log" | masquer || true
+          else
+            echo "(journal du cœur écarté par le contrôle)"
+          fi
           echo "Avertissements et erreurs de Keycloak :"
           grep -aE ' (WARN|ERROR) ' "$JOURNAUX/keycloak.log" 2>/dev/null | tail -n 60 | masquer || true
 
@@ -374,10 +387,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      # Journaux du cœur et de Keycloak conservés à chaque exécution dont le contrôle a réussi : la preuve du critère 5
-      # se relit dans l'artefact.
+      # Journaux du cœur et de Keycloak conservés seulement en cas d'échec, et seulement si le contrôle a réellement
+      # réussi (il a lu les fichiers et le fichier des secrets) : ils servent à comprendre l'échec.
       - name: Conserver les journaux
-        if: ${{ always() && steps.controle-fuites.outcome == 'success' }}
+        if: ${{ failure() && steps.controle-fuites.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: journaux-e2e

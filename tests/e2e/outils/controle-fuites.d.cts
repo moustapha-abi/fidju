@@ -2,6 +2,8 @@ export interface FuiteDeFichier {
   fichier: string;
   jwt: number;
   numeros: number;
+  cle: number;
+  sms: number;
   codes: number;
   jetons: number;
 }
@@ -27,7 +29,7 @@ export function chercherDansContenu(
   contenu: Buffer,
   profondeur: number,
   budget: { octets: number; max?: number; raisons?: Set<string>; secrets?: SecretsExacts },
-): { jwt: number; numeros: number; codes: number; jetons: number };
+): { jwt: number; numeros: number; cle: number; sms: number; codes: number; jetons: number };
 export function entreesZip(buf: Buffer, incomplet?: (raison: string) => void): Buffer[];
 export function lireSecrets(chemin: string): {
   present: boolean;
