@@ -1,9 +1,15 @@
 /* FIDJU — prototype : parcours 8, fermeture d'un service oublié par le gestionnaire de flotte (issue #735, L1-DRV-01 et L1-TRK-01, partie 3).
    Hors des sept parcours clés du dossier de conception : il s'ajoute après eux, sans toucher à leurs étapes ni à leurs écrans.
-   Les écrans sont dans ecrans-fermeture-service.js ; les propositions et choix ouverts, dans la proposition 64 du README de design. */
+   Les écrans sont dans ecrans-fermeture-service.js, leurs textes dans i18n.js (clés bo.fs.*) ; les propositions et choix ouverts, dans la proposition 64 du README de design. */
 (function () {
   /* Plus bas que ce kilométrage, le serveur refuse la fermeture (422 ODOMETER_INVALID) : dernier relevé lu du tricycle (exemple fictif) */
   var DERNIER_RELEVE = 12486;
+
+  /* Message d'interface du prototype (texte dans i18n.js, clé bo.fs.*) ; l'action ne change pas d'écran */
+  function toastFs(cle) {
+    setTimeout(function () { var z = document.querySelector('.appareil .toast'); if (z) { z.textContent = window.FIDJU.t(cle); z.classList.add('vu'); setTimeout(function () { z.classList.remove('vu'); }, 2600); } }, 0);
+    return false;
+  }
 
   /* Actions des écrans du parcours 8, appelées par app.js (window.ACTS_EXT). Elles ne contrôlent que ce que le navigateur sait :
      champ vide ou non numérique. Le contrôle du kilométrage est celui du serveur, qui fait foi. */
@@ -23,8 +29,8 @@
       d.fsErr = null;
       return 'fs-envoi';
     },
-    fsCourses: function () { setTimeout(function () { var z = document.querySelector('.appareil .toast'); if (z) { z.textContent = 'Écran «\u00a0Courses\u00a0» non prototypé à ce stade'; z.classList.add('vu'); setTimeout(function () { z.classList.remove('vu'); }, 2600); } }, 0); return false; },
-    fsAccueil: function () { setTimeout(function () { var z = document.querySelector('.appareil .toast'); if (z) { z.textContent = 'Accueil du back-office non prototypé à ce stade'; z.classList.add('vu'); setTimeout(function () { z.classList.remove('vu'); }, 2600); } }, 0); return false; }
+    fsCourses: function () { return toastFs('bo.fs.toastCourses'); },
+    fsAccueil: function () { return toastFs('bo.fs.toastAccueil'); }
   };
 
   /* Saisie du kilométrage : l'état suit le champ sans refaire le rendu (il garde le focus) ; Entrée vérifie la fermeture */
