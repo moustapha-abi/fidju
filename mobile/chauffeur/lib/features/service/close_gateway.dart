@@ -24,6 +24,10 @@ enum CloseFailure {
   /// `404 RESOURCE_NOT_FOUND` : service inconnu de ce téléphone.
   shiftNotFound,
 
+  /// `409 NO_OPEN_SHIFT` : le service est déjà fermé (par le gestionnaire, ADR 0021). Jamais
+  /// montré comme un échec de la fermeture : le contrôleur relit le service.
+  shiftAlreadyClosed,
+
   /// `401` ou aucune session ouverte : reconnexion nécessaire.
   sessionRequired,
 
@@ -150,6 +154,8 @@ CloseFailure closeFailureFromProblem(ApiProblem problem) {
       return CloseFailure.odometerInvalid;
     case 'RESOURCE_NOT_FOUND':
       return CloseFailure.shiftNotFound;
+    case 'NO_OPEN_SHIFT':
+      return CloseFailure.shiftAlreadyClosed;
     case 'TABLET_REVOKED':
     case 'TABLET_IDENTITY_REQUIRED':
       return CloseFailure.tabletRefused;

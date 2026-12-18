@@ -62,7 +62,7 @@ class CashHandoverValidationSchemaIntegrationTests {
         shift = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km, ended_at,"
-                        + " end_odometer_km) VALUES (?, ?, ?, 'CLOSED', now() - interval '10 hours', 100, now(), 110)",
+                        + " end_odometer_km, closed_by_role) VALUES (?, ?, ?, 'CLOSED', now() - interval '10 hours', 100, now(), 110, 'DRIVER')",
                 shift,
                 DRIVER,
                 V1);

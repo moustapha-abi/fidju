@@ -111,7 +111,11 @@ class OtpConfiguredParametersIntegrationTests {
         assertThat(codes).allSatisfy(code -> assertThat(output.getAll()).doesNotContain(code));
         assertThat(output.getAll())
                 .doesNotContain(PHONE)
-                .contains("+22177*****01")
-                .contains("bloqué");
+                // ADR 0062, décision 4 : demande, blocage et vérification n'écrivent que +221 et les deux derniers chiffres.
+                .doesNotContain("+22177")
+                .doesNotContain("770000")
+                .contains("+221*******01")
+                .contains("bloqué")
+                .contains("vérifié par code de connexion");
     }
 }

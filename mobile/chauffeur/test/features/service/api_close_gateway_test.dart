@@ -258,6 +258,23 @@ void main() {
       expect(result.pendingWaveRides, isEmpty);
     });
 
+    test('closeShift : 409 NO_OPEN_SHIFT (service déjà fermé), envoi direct ou renvoi de la file', () async {
+      transport.enqueueResult = const Rejected(ApiProblem(status: 409, code: 'NO_OPEN_SHIFT'));
+      final CloseShiftResult direct = await gateway.closeShift(
+        shiftId: shiftId,
+        endOdometerKm: 12538,
+        occurredAt: at,
+      );
+      expect((direct as CloseRefused).failure, CloseFailure.shiftAlreadyClosed);
+
+      final Future<CloseShiftResult> replayed = gateway.queuedOutcomes('k2', shiftId).first;
+      await pumpEventQueue();
+      transport.outcomeController.add(
+        OutboxOutcome('k2', const Rejected(ApiProblem(status: 409, code: 'NO_OPEN_SHIFT'))),
+      );
+      expect(((await replayed) as CloseRefused).failure, CloseFailure.shiftAlreadyClosed);
+    });
+
     test('fermeture rejouée : le refus rejoué porte la liste', () async {
       final Future<CloseShiftResult> first = gateway.queuedOutcomes('k1', shiftId).first;
       await pumpEventQueue();
@@ -277,6 +294,7 @@ void main() {
       expect(of(409, 'WAVE_PAYMENT_PENDING'), CloseFailure.wavePaymentPending);
       expect(of(422, 'ODOMETER_INVALID'), CloseFailure.odometerInvalid);
       expect(of(404, 'RESOURCE_NOT_FOUND'), CloseFailure.shiftNotFound);
+      expect(of(409, 'NO_OPEN_SHIFT'), CloseFailure.shiftAlreadyClosed);
       expect(of(403, 'TABLET_REVOKED'), CloseFailure.tabletRefused);
       expect(of(403, 'TABLET_IDENTITY_REQUIRED'), CloseFailure.tabletRefused);
       expect(of(403, 'ACCOUNT_DISABLED'), CloseFailure.accountDisabled);

@@ -147,7 +147,8 @@ class SafetySettingsStore {
                 .addValue("changedAt", changedAt.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE);
     }
 
+    /** Forme du contrat d'API (« +22177*****67 »), voir {@link PhoneNumber#escalationAuditMasked()} : trace d'audit seulement. */
     private static String masked(List<PhoneNumber> numbers) {
-        return String.join(SEPARATOR, numbers.stream().map(PhoneNumber::masked).toList());
+        return String.join(SEPARATOR, numbers.stream().map(PhoneNumber::escalationAuditMasked).toList());
     }
 }

@@ -50,15 +50,21 @@ export class FauxLAfricaMobile {
   private numeroDEnvoi = 1_000_000;
   readonly refus: Refus = { identifiants: 0, corps: 0, methode: 0 };
 
-  private constructor(private readonly port: number) {
+  private constructor(
+    private readonly port: number,
+    private readonly surCode?: (code: string) => void,
+  ) {
     this.serveur = createServer((requete, reponse) => {
       void this.traiter(requete, reponse);
     });
   }
 
-  /** Démarre le bouchon sur `127.0.0.1:port` (port 0 : un port libre, pour les tests des utilitaires). */
-  static async demarrer(port: number): Promise<FauxLAfricaMobile> {
-    const faux = new FauxLAfricaMobile(port);
+  /**
+   * Démarre le bouchon sur `127.0.0.1:port` (port 0 : un port libre, pour les tests des utilitaires). `surCode` est
+   * appelé avec chaque code reçu, dès sa réception (le scénario l'écrit dans son fichier des secrets).
+   */
+  static async demarrer(port: number, surCode?: (code: string) => void): Promise<FauxLAfricaMobile> {
+    const faux = new FauxLAfricaMobile(port, surCode);
     await new Promise<void>((resolve, reject) => {
       faux.serveur.once('error', reject);
       faux.serveur.listen(port, '127.0.0.1', () => {
@@ -176,6 +182,7 @@ export class FauxLAfricaMobile {
     const liste = this.recus.get(numero) ?? [];
     liste.push(code);
     this.recus.set(numero, liste);
+    this.surCode?.(code);
     repondre(200, String(++this.numeroDEnvoi));
   }
 }

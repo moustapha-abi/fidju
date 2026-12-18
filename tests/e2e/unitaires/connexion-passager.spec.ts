@@ -11,7 +11,7 @@ import {
   type Secrets,
 } from '../outils/connexion-passager';
 import { lireConfig, type Config } from '../outils/config';
-import { attributsObligatoires, profilDeLaRecette } from '../outils/keycloak-admin';
+import { attributsObligatoires, exigerPileDeDeveloppement, profilDeLaRecette } from '../outils/keycloak-admin';
 import { codeDuTexte, FauxLAfricaMobile, IDENTIFIANTS_SMS_FACTICES } from '../outils/faux-sms';
 import {
   masquerNumero,
@@ -399,5 +399,49 @@ test.describe('profil utilisateur de la recette', () => {
         attributes: [{ name: 'username', required: { roles: ['user'] } }, { name: 'email' }, { name: 'firstName', required: null }],
       }),
     ).toEqual(['username']);
+  });
+});
+
+test.describe('garde-fou du scénario de connexion du passager', () => {
+  const scenario = readFileSync(resolve(__dirname, '..', 'scenarios', 'l1-acc-01-connexion-passager.spec.ts'), 'utf8');
+
+  test('beforeAll appelle exigerPileDeDeveloppement(config) en première instruction, avant le bouchon SMS et la connexion administrateur', () => {
+    const debut = scenario.indexOf('test.beforeAll(async () => {');
+    expect(debut).toBeGreaterThan(0);
+    const corps = scenario.slice(debut + 'test.beforeAll(async () => {'.length);
+    // Première instruction, commentaires exclus.
+    const premiere = corps
+      .split('\n')
+      .map((ligne) => ligne.trim())
+      .find((ligne) => ligne !== '' && !ligne.startsWith('//'));
+    expect(premiere).toBe('await exigerPileDeDeveloppement(config);');
+    expect(corps.indexOf('exigerPileDeDeveloppement(config)')).toBeLessThan(corps.indexOf('FauxLAfricaMobile.demarrer'));
+    expect(corps.indexOf('exigerPileDeDeveloppement(config)')).toBeLessThan(corps.indexOf('AdminKeycloak.ouvrir'));
+  });
+
+  test('refus, sans aucune requête, d\'un cœur distant et d\'un Keycloak en /auth', async () => {
+    let requetes = 0;
+    const serveur = createServer((_req, res) => {
+      requetes++;
+      res.statusCode = 500;
+      res.end();
+    });
+    await new Promise<void>((ok) => serveur.listen(0, '127.0.0.1', ok));
+    const port = (serveur.address() as AddressInfo).port;
+    try {
+      const local = `http://127.0.0.1:${port}`;
+      await expect(
+        exigerPileDeDeveloppement(lireConfig({ FIDJU_E2E_API_URL: 'https://recette.fidju.sn', FIDJU_E2E_KEYCLOAK_URL: local })),
+      ).rejects.toThrow(/cœur/);
+      await expect(
+        exigerPileDeDeveloppement(lireConfig({ FIDJU_E2E_API_URL: local, FIDJU_E2E_KEYCLOAK_URL: `${local}/auth` })),
+      ).rejects.toThrow(/chemin/);
+      await expect(
+        exigerPileDeDeveloppement(lireConfig({ FIDJU_E2E_API_URL: local, FIDJU_E2E_KEYCLOAK_URL: 'https://recette.fidju.sn/auth' })),
+      ).rejects.toThrow();
+      expect(requetes).toBe(0);
+    } finally {
+      await new Promise<void>((ok) => serveur.close(() => ok()));
+    }
   });
 });

@@ -202,7 +202,7 @@ class ShiftCurrentRideApiIntegrationTests {
     @Test
     void theSummaryOfAClosedShiftHasNoRide() throws Exception {
         jdbc.update(
-                "UPDATE fidju.shifts SET status = 'CLOSED', ended_at = '2026-11-05T18:00:00Z', end_odometer_km = 1010"
+                "UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = '2026-11-05T18:00:00Z', end_odometer_km = 1010"
                         + " WHERE id = ?",
                 shift);
         insertRide("EN_COURSE", driver, shift);
@@ -217,8 +217,8 @@ class ShiftCurrentRideApiIntegrationTests {
         UUID closedShift = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, ended_at, start_odometer_km,"
-                        + " end_odometer_km) VALUES (?, ?, ?, 'CLOSED', '2026-11-04T06:00:00Z',"
-                        + " '2026-11-04T18:00:00Z', 900, 1000)",
+                        + " end_odometer_km, closed_by_role) VALUES (?, ?, ?, 'CLOSED', '2026-11-04T06:00:00Z',"
+                        + " '2026-11-04T18:00:00Z', 900, 1000, 'DRIVER')",
                 closedShift,
                 driver,
                 V1);

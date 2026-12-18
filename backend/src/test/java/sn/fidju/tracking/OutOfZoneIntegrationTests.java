@@ -387,7 +387,7 @@ class OutOfZoneIntegrationTests {
     void aNewShiftIsIndependentOfThePreviousOne() throws Exception {
         submit(point(60, INSIDE), point(120, OUTSIDE));
         assertThat(count()).isEqualTo(1);
-        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = ?::timestamptz, end_odometer_km = 10"
+        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = ?::timestamptz, end_odometer_km = 10"
                 + " WHERE id = ?", t0.plusSeconds(150).toString(), shift);
         UUID second = UUID.randomUUID();
         jdbc.update("INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km)"
@@ -416,7 +416,7 @@ class OutOfZoneIntegrationTests {
     void aFirstPointOutsideInANewShiftRaisesOneAlertOfThatShift() throws Exception {
         submit(point(60, INSIDE), point(120, OUTSIDE));
         assertThat(count()).isEqualTo(1);
-        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = ?::timestamptz, end_odometer_km = 10"
+        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = ?::timestamptz, end_odometer_km = 10"
                 + " WHERE id = ?", t0.plusSeconds(150).toString(), shift);
         UUID second = UUID.randomUUID();
         jdbc.update("INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km)"
@@ -537,7 +537,7 @@ class OutOfZoneIntegrationTests {
     }
 
     private void closeShift(long secondsAfterStart) {
-        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = ?::timestamptz, end_odometer_km = 10"
+        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = ?::timestamptz, end_odometer_km = 10"
                 + " WHERE id = ?", t0.plusSeconds(secondsAfterStart).toString(), shift);
     }
 
@@ -611,7 +611,7 @@ class OutOfZoneIntegrationTests {
                 new org.springframework.transaction.support.TransactionTemplate(transactions);
         for (int round = 0; round < 8; round++) {
             emptyAlertsAndPositions();
-            jdbc.update("UPDATE fidju.shifts SET status = 'OPEN', ended_at = NULL, end_odometer_km = NULL WHERE id = ?",
+            jdbc.update("UPDATE fidju.shifts SET status = 'OPEN', closed_by_role = NULL, ended_at = NULL, end_odometer_km = NULL WHERE id = ?",
                     shift);
             ExecutorService pool = Executors.newFixedThreadPool(2);
             java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
@@ -625,7 +625,7 @@ class OutOfZoneIntegrationTests {
                     go.await();
                     tx.executeWithoutResult(status -> {
                         closingLocks();
-                        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = now(),"
+                        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = now(),"
                                 + " end_odometer_km = 10 WHERE id = ?", shift);
                     });
                     return null;
@@ -788,7 +788,7 @@ class OutOfZoneIntegrationTests {
                 new org.springframework.transaction.support.TransactionTemplate(transactions);
         for (int round = 0; round < 8; round++) {
             emptyAlertsAndPositions();
-            jdbc.update("UPDATE fidju.shifts SET status = 'OPEN', ended_at = NULL, end_odometer_km = NULL WHERE id = ?",
+            jdbc.update("UPDATE fidju.shifts SET status = 'OPEN', closed_by_role = NULL, ended_at = NULL, end_odometer_km = NULL WHERE id = ?",
                     shift);
             submit(point(60, INSIDE), point(120, OUTSIDE));
             ExecutorService pool = Executors.newFixedThreadPool(3);
@@ -808,7 +808,7 @@ class OutOfZoneIntegrationTests {
                     go.await();
                     tx.executeWithoutResult(status -> {
                         closingLocks();
-                        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = now(),"
+                        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = now(),"
                                 + " end_odometer_km = 10 WHERE id = ?", shift);
                     });
                     return null;
@@ -866,7 +866,7 @@ class OutOfZoneIntegrationTests {
             Future<Void> closing = pool.submit(() -> {
                 tx.executeWithoutResult(status -> {
                     closingLocks();
-                    jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = now(),"
+                    jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = now(),"
                             + " end_odometer_km = 10 WHERE id = ?", shift);
                 });
                 return null;
