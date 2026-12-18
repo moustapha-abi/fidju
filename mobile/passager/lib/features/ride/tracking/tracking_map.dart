@@ -126,7 +126,7 @@ class MapFraming {
 /// Zoom quand seul le tricycle est connu (même niveau que le départ, `positionZoom`).
 const double _soloZoom = 16;
 const double _minZoom = 9;
-const double _maxZoom = 17;
+const double _maxZoom = 18;
 
 /// Écart le plus grand, en dp, entre le tricycle et son repère : à l'horizontale, la place de
 /// la légende reste libre ; à la verticale, le tricycle et son repère restent dans la bande

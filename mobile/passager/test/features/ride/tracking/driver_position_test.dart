@@ -201,14 +201,14 @@ void main() {
       final MapFraming wide = trackingFraming(driver, far);
 
       expect(close.zoom, greaterThan(wide.zoom));
-      expect(wide.zoom, inInclusiveRange(9, 17));
-      expect(close.zoom, inInclusiveRange(9, 17));
+      expect(wide.zoom, inInclusiveRange(9, 18));
+      expect(close.zoom, inInclusiveRange(9, 18));
     });
 
     test('même point : zoom maximal, jamais d\'infini', () {
       final MapFraming framing = trackingFraming(driver, driver);
 
-      expect(framing.zoom, 17);
+      expect(framing.zoom, 18);
     });
   });
 
