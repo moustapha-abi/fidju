@@ -782,6 +782,60 @@ void main() {
       expect(signOut.calls, 0);
     });
 
+    test('récapitulatif en erreur puis « Actualiser » en 503 : service gardé à solder', () async {
+      final FakeShiftGateway gateway = openGateway();
+      final FakeCloseGateway close = FakeCloseGateway()..summaryError = offline;
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, close: close, signOut: signOut);
+      gateway.context = closedContext;
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+      expect(controllerOf(c).shiftToSettleId, demoShift().id);
+
+      gateway.loadError = const ApiProblem(status: 503);
+      await controllerOf(c).reload();
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ServicePhase.loadFailed);
+      expect(controllerOf(c).shiftToSettleId, demoShift().id, reason: 'la lecture échouée n\'abandonne pas');
+
+      // Le serveur revient : le service est lu sans service ouvert, le récapitulatif aussi.
+      gateway.loadError = null;
+      close.summaryError = null;
+      close.summary = demoSummary();
+      await controllerOf(c).reload();
+      await pumpEventQueue();
+
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(signOut.calls, 1);
+      expect(controllerOf(c).shiftToSettleId, isNull);
+    });
+
+    test('événement pendant un essai qui attend la file : relancé, file suivie, fin à la file vide', () async {
+      final FakeShiftGateway gateway = openGateway();
+      final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()])
+        ..firstListGate = Completer<void>();
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, close: close, signOut: signOut, queue: queue);
+      gateway.context = closedContext;
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+
+      // L'essai attend la lecture de la file ; un événement arrive pendant lui.
+      controllerOf(c).retrySettle();
+      await pumpEventQueue();
+      queue.firstListGate!.complete();
+      await pumpEventQueue();
+      expect(signOut.calls, 0, reason: 'l\'action attend toujours');
+
+      queue.items.clear();
+      queue.publish();
+      await pumpEventQueue();
+
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(signOut.calls, 1);
+    });
+
     test('appris fermé pendant la saisie du kilométrage de fin : « Retour » termine la session', () async {
       final FakeShiftGateway gateway = openGateway();
       final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();

@@ -322,8 +322,11 @@ class ServiceController extends Notifier<ServiceState> {
     if (shift == null) return SettleOutcome.done;
     final bool stillShown = state.shift?.id == shift.id && state.shiftClosed;
     final bool alreadyOff = state.shift == null && state.phase == ServicePhase.offDuty;
-    // Relecture du service en cours : elle relance l'essai à sa fin ([_load]).
-    if (state.phase == ServicePhase.loading) return SettleOutcome.waitingClose;
+    // Relecture du service en cours, ou échouée (« Actualiser » relit) : le service reste à solder et
+    // la lecture réussie relance l'essai à sa fin ([_load]).
+    if (state.phase == ServicePhase.loading || state.phase == ServicePhase.loadFailed) {
+      return SettleOutcome.waitingClose;
+    }
     if (!stillShown && !alreadyOff) {
       _clearSettle();
       return SettleOutcome.done;
@@ -354,11 +357,10 @@ class ServiceController extends Notifier<ServiceState> {
           _syncNetworkWatch();
         }
       case SettleOutcome.waitingRide || SettleOutcome.waitingQueue || SettleOutcome.waitingClose:
-        if (again) {
-          unawaited(_trySettle());
-        } else {
-          _watchSettle();
-        }
+        // L'essai qui s'achève n'est plus « en cours » : l'événement reçu pendant lui en lance un autre.
+        _settleInFlight = null;
+        if (again) unawaited(_trySettle());
+        _watchSettle();
     }
     return outcome;
   }
