@@ -212,8 +212,9 @@ jobs:
       # - limites de verifyOtp de l'ADR 0090 : 60 par 15 minutes ;
       # - SMS : adaptateur LAfricaMobile vers le bouchon du scénario (127.0.0.1, http:// admis en profil dev),
       #   identifiants factices, liste fermée des numéros fictifs (ADR 0062, décision 4). Les numéros fictifs des
-      #   autres scénarios y figurent aussi : leurs éventuels SMS partent vers le bouchon et réussissent comme avec
-      #   le faux fournisseur, au lieu d'être refusés par la liste. Aucun numéro réel, aucun appel sortant.
+      #   autres scénarios y figurent aussi, mais le bouchon ne démarre qu'avec le scénario de connexion (le dernier) : un
+      #   éventuel SMS d'un autre scénario part vers une adresse locale sans écoute, échoue, sans effet sur la course (un SMS en
+      #   échec n'est pas retenté). Aucun numéro réel, aucun appel sortant.
       # Les variables de infra/.env.example ne sont pas toutes données au cœur : seules les trois lues ci-dessous.
       - name: Démarrer le cœur en profil dev
         timeout-minutes: 6
@@ -295,57 +296,50 @@ jobs:
         run: |
           docker compose ps -a > "$JOURNAUX/compose-ps.log" 2>&1 || true
           # Keycloak à part : il peut écrire un numéro ou un ticket dans ses journaux (#671) ; le contrôle suivant les lit.
+          # Rien n'est affiché ici : l'affichage vient après le contrôle.
           docker compose logs --no-color --timestamps keycloak > "$JOURNAUX/keycloak.log" 2>&1 || true
           if [ "${{ job.status }}" != success ]; then
             docker compose logs --no-color --timestamps --tail 1000 > "$JOURNAUX/compose.log" 2>&1 || true
-            echo "Fin du journal du cœur :"
-            tail -n 100 "$JOURNAUX/coeur.log" || true
-            # Avertissements et erreurs de Keycloak, jetons et numéros masqués à l'affichage (le fichier reste contrôlé
-            # par l'étape suivante).
-            echo "Avertissements et erreurs de Keycloak :"
-            grep -E ' (WARN|ERROR) ' "$JOURNAUX/keycloak.log" | tail -n 60 \
-              | sed -E 's/eyJ[A-Za-z0-9_.-]+/[jeton masqué]/g; s/\+?2210000030[0-9]{2}/[numéro masqué]/g' || true
           fi
 
-      # Critère 5 de #671 : aucun jeton, ticket ni numéro de test complet dans les rapports Playwright et dans les
-      # journaux conservés en artefact (cœur, Keycloak, services). Motifs : forme d'un JWT (jeton ou ticket) et numéros
-      # fictifs de la connexion du passager (tests/e2e/donnees/numeros-fictifs.ts), avec ou sans « + ». Les codes et les
-      # valeurs exactes des jetons sont cherchés par le scénario lui-même, dans le journal du cœur. Le contenu trouvé
-      # n'est JAMAIS affiché : seuls le fichier et le nombre de lignes le sont. Un fichier en cause est supprimé avant
-      # le dépôt des artefacts, et l'étape échoue.
-      - name: Contrôler l'absence de jeton et de numéro dans les rapports et les journaux
+      # Critère 5 de #671 : aucun jeton, ticket ni numéro de la connexion du passager dans les rapports Playwright et
+      # dans les journaux (cœur, Keycloak, services) AVANT de les déposer en artefact. Motifs : forme d'un JWT (jeton ou
+      # ticket) et numéros fictifs de la connexion du passager (tests/e2e/donnees/numeros-fictifs.ts), avec ou sans « + ».
+      # Le script (tests/e2e/outils/controle-fuites.cjs, testé par tests/e2e/unitaires/controle-fuites.spec.ts) lit les
+      # fichiers en binaire (un octet nul n'en cache pas le contenu) et décode ce qu'un grep ne voit pas : base64 des
+      # pièces jointes de rapport.json, zip en base64 de playwright-report/index.html, gzip. Il n'affiche JAMAIS le
+      # contenu trouvé, seulement le fichier et des nombres ; il supprime le fichier en cause et l'étape échoue.
+      # Limites : les codes à 6 chiffres et les valeurs exactes des jetons ne sont pas connus ici ; le scénario les
+      # cherche lui-même, dans son dernier test, qui est sauté si un test échoue avant. Les numéros fictifs des autres
+      # scénarios ne sont pas cherchés. Les deux dépôts d'artefacts suivants n'ont lieu que si ce contrôle a réussi,
+      # même quand les scénarios ont échoué.
+      - name: Contrôler l'absence de jeton et de numéro de la connexion dans les rapports et les journaux
+        id: controle-fuites
         if: always()
-        shell: bash
         run: |
           set -uo pipefail
-          jwt='eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*'
-          numeros='\+?2210000030[0-9]{2}'
-          cibles=(tests/e2e/playwright-report tests/e2e/test-results "$JOURNAUX")
-          fuites=0
-          for cible in "${cibles[@]}"; do
-            if [ ! -e "$cible" ]; then
-              echo "Absent, rien à contrôler : $cible"
-              continue
-            fi
-            for nom in jwt numeros; do
-              motif="${!nom}"
-              while IFS= read -r fichier; do
-                [ -n "$fichier" ] || continue
-                lignes="$(grep -cE -- "$motif" "$fichier" || true)"
-                echo "FUITE (${nom}) : ${fichier}, ${lignes} ligne(s). Contenu non affiché ; fichier supprimé."
-                rm -f -- "$fichier"
-                fuites=$((fuites + 1))
-              done < <(grep -rIlE -- "$motif" "$cible" || true)
-            done
-          done
-          if [ "$fuites" -gt 0 ]; then
-            echo "$fuites fichier(s) portaient un jeton, un ticket ou un numéro de test complet." >&2
-            exit 1
+          node tests/e2e/outils/controle-fuites.cjs --supprimer \
+            tests/e2e/playwright-report tests/e2e/test-results "$JOURNAUX"
+          code=$?
+          if [ "$code" -ne 0 ]; then
+            echo "Un jeton, un ticket ou un numéro de la connexion du passager a été trouvé (ou le contrôle a échoué) : aucun artefact n'est déposé." >&2
+          else
+            echo "Aucune forme de jeton ni numéro de la connexion du passager dans les rapports et les journaux (décodés : base64, zip, gzip)."
           fi
-          echo "Aucun jeton, ticket ni numéro de test complet dans les rapports et les journaux."
+          exit "$code"
+
+      # Affichage de diagnostic, seulement après un contrôle réussi, jetons et numéros fictifs masqués.
+      - name: Fin du journal du cœur et avertissements de Keycloak (masqués)
+        if: ${{ failure() && steps.controle-fuites.outcome == 'success' }}
+        run: |
+          masquer() { sed -E 's/eyJ[A-Za-z0-9_.-]+/[jeton masqué]/g; s/\+?22100000[0-9]{7}/[numéro masqué]/g'; }
+          echo "Fin du journal du cœur :"
+          tail -n 100 "$JOURNAUX/coeur.log" 2>/dev/null | masquer || true
+          echo "Avertissements et erreurs de Keycloak :"
+          grep -aE ' (WARN|ERROR) ' "$JOURNAUX/keycloak.log" 2>/dev/null | tail -n 60 | masquer || true
 
       - name: Conserver les rapports Playwright
-        if: always()
+        if: ${{ always() && steps.controle-fuites.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: rapports-e2e-scenarios
@@ -355,10 +349,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      # Journal du cœur et de Keycloak conservés à chaque exécution (contrôlés par l'étape précédente) : la preuve
-      # du critère 5 se relit dans l'artefact.
+      # Journaux du cœur et de Keycloak conservés à chaque exécution dont le contrôle a réussi : la preuve du critère 5
+      # se relit dans l'artefact.
       - name: Conserver les journaux
-        if: always()
+        if: ${{ always() && steps.controle-fuites.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: journaux-e2e
