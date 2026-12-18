@@ -30,6 +30,7 @@
 # Usage (sans docker, pour essayer le script lui-même, voir tester-essayer-adresse-client-recette.sh) :
 #     essayer-adresse-client-recette.sh --sans-docker URL --sources "IP1 IP2 IP3 IP4 IP5 IP6" [--sortie F.md]
 #   Phase 1 seulement : le code de sortie dit si la protection tient.
+# Le mode docker n'est lancé que par la CI (GITHUB_ACTIONS=true) : sinon, code 2 avant toute action.
 # Codes de sortie : 0 tout est conforme ; 1 écart (le tableau dit lequel) ; 2 emploi ou précondition (route fermée, pas de pile).
 # Dépendances : curl, jq, python3 ; docker et ip (droits root ou sudo sans mot de passe) en mode docker.
 set -euo pipefail
@@ -47,7 +48,12 @@ while [ "$#" -gt 0 ]; do
     *) echo "Argument inconnu : $1" >&2; exit 2 ;;
   esac
 done
-for outil in curl jq python3; do command -v "$outil" >/dev/null || { echo "Outil manquant : $outil" >&2; exit 2; }; done
+# Le mode docker pose des alias d'adresse (sudo ip), recrée le frontal et modifie son Caddyfile : réservé au runner de la CI.
+if [ -z "$SANS_DOCKER" ] && [ "${GITHUB_ACTIONS:-}" != true ]; then
+  echo "Mode docker refusé hors CI (GITHUB_ACTIONS n'est pas « true ») : rien n'a été fait." >&2
+  exit 2
+fi
+for outil in curl jq python3 openssl; do command -v "$outil" >/dev/null || { echo "Outil manquant : $outil" >&2; exit 2; }; done
 
 # Limites de l'ADR 0078 (requestOtp) et de l'ADR 0090 (verifyOtp) : valeurs décidées, pas lues d'une configuration à prouver.
 readonly LIMITE_DEMANDE=20 LIMITE_VERIFICATION=60
@@ -183,21 +189,25 @@ frontal_pret() { # attend que le frontal réponde sur /actuator/health, via le c
   done
 }
 adresse_frontal() {
-  local id; id="$(compose ps -q frontal)"
+  local id; id="$(compose ps -q frontal)" || return 1
   docker inspect "$id" | jq -r '.[0].NetworkSettings.Networks | to_entries[0].value.IPAddress'
 }
 demarrer_frontal() { # [fichiers compose supplémentaires] ; le Caddyfile monté est celui du compose passé
-  compose up -d --no-deps --force-recreate frontal >/dev/null
-  local ip; ip="$(adresse_frontal)"
+  compose up -d --no-deps --force-recreate frontal >/dev/null || return 1
+  local ip; ip="$(adresse_frontal)" || return 1
   if [ -z "$ip" ] || [ "$ip" = null ]; then echo "Adresse du frontal introuvable." >&2; return 1; fi
   RESOLVE=(--resolve "localhost:443:$ip")
-  frontal_pret
+  frontal_pret || return 1
 }
+# Appelée sous `||` (arrêt de l'essai) : set -e n'y agit pas, chaque étape se termine donc par `|| return 1`.
 rendre_le_vrai_caddyfile() {
   local ancien="$COMPOSE_FILE"
   COMPOSE_FILE="${COMPOSE_FILE_ORIGINE:-$ancien}"; export COMPOSE_FILE
-  demarrer_frontal
-  [ "$(compose exec -T frontal sh -c 'grep -c trusted_proxies /etc/caddy/Caddyfile || true')" = 0 ]
+  demarrer_frontal || return 1
+  if [ "$(compose exec -T frontal sh -c 'grep -c trusted_proxies /etc/caddy/Caddyfile || true')" != 0 ]; then
+    echo "Le frontal porte encore la copie avec la panne." >&2
+    return 1
+  fi
   FRONTAL_MODIFIE=0
 }
 preparer_docker() {
@@ -223,7 +233,7 @@ preparer_docker() {
     grep -qxF "$v" <<<"$env_coeur" || { echo "Le cœur ne porte pas $v : l'essai attend les limites des ADR 0078 et 0090." >&2; exit 2; }
   done
   # Le vrai Caddyfile, tel que le compose le monte.
-  demarrer_frontal
+  demarrer_frontal || { echo "Le frontal n'a pas démarré." >&2; exit 2; }
   [ "$(compose exec -T frontal sh -c 'grep -c trusted_proxies /etc/caddy/Caddyfile || true')" = 0 ] ||
     { echo "Le Caddyfile monté déclare trusted_proxies : ce n'est pas celui de la recette." >&2; exit 2; }
   cmp -s "$CADDYFILE" <(compose exec -T frontal cat /etc/caddy/Caddyfile) || { echo "Le Caddyfile monté diffère de infra/recette/caddy/Caddyfile." >&2; exit 2; }
@@ -253,7 +263,7 @@ installer_la_panne() {
   printf 'services:\n  frontal:\n    volumes:\n      - %s:/etc/caddy/Caddyfile:ro\n' "$pile/Caddyfile" > "$pile/surcharge.yaml"
   FRONTAL_MODIFIE=1
   COMPOSE_FILE="$COMPOSE_FILE_ORIGINE:$pile/surcharge.yaml"; export COMPOSE_FILE
-  demarrer_frontal
+  demarrer_frontal || { echo "Le frontal n'a pas redémarré avec la copie portant la panne." >&2; exit 2; }
   [ "$(compose exec -T frontal sh -c 'grep -c "trusted_proxies static private_ranges" /etc/caddy/Caddyfile || true')" = 1 ] ||
     { echo "Le frontal n'a pas pris la copie avec la panne." >&2; exit 2; }
 }
@@ -277,6 +287,22 @@ phase_une_route "requestOtp" "$CHEMIN_DEMANDE" "$LIMITE_DEMANDE"
 phase_une_route "verifyOtp" "$CHEMIN_VERIFICATION" "$LIMITE_VERIFICATION"
 
 if [ "$MODE" = docker ]; then
+  # Format réel du journal de Caddy : une requête GET /actuator/health?preuve=<mot> (mot tiré au hasard) depuis le client A ;
+  # la ligne du journal du frontal qui porte ce mot doit porter l'adresse source de A dans remote_ip. L'adresse n'est jamais écrite.
+  mot="adresse$(openssl rand -hex 8)"
+  appeler_get() { curl --silent --max-time 30 --output /dev/null --write-out '%{http_code}' "${TLS[@]}" "${RESOLVE[@]}" --interface "$1" "$BASE_URL$2" || true; }
+  section "Journal du frontal"
+  cas "requête GET /actuator/health?preuve=… depuis A : code" 200 "$(appeler_get "$SRC_A" "/actuator/health?preuve=$mot")"
+  ligne="absente"
+  for _ in 1 2 3 4 5; do
+    ligne="$(compose logs --no-color --no-log-prefix frontal 2>&1 | grep -F "preuve=$mot" | tail -n 1 || true)"
+    [ -z "$ligne" ] || break
+    sleep 1
+  done
+  if [ -z "$ligne" ]; then resultat="ligne absente du journal"
+  elif grep -qF "\"remote_ip\":\"$SRC_A\"" <<<"$ligne"; then resultat="conforme"
+  else resultat="non conforme"; fi
+  cas "journal du frontal : remote_ip de la ligne ?preuve= égale à l'adresse source de A" "conforme" "$resultat"
   # Journal du cœur : aucune adresse utilisée par l'essai (sources, adresses de documentation annoncées).
   journal="$(compose logs --no-color --since "$DEBUT" coeur 2>&1)"
   trouve="aucune"

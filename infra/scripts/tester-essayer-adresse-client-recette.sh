@@ -82,7 +82,7 @@ jouer() { # mode ; sortie dans $dossier/sortie, code dans $code
 }
 attendu() { # description, code attendu, motif attendu dans la sortie (facultatif)
   if [ "$code" != "$2" ]; then ko "$1 : code $code au lieu de $2"; sed 's/^/           /' "$dossier/sortie" | tail -n 25; return; fi
-  if [ -n "${3:-}" ] && ! grep -qF -- "$3" "$dossier/sortie"; then ko "$1 : motif « $3 » absent"; sed 's/^/           /' "$dossier/sortie" | tail -n 25; return; fi
+  if [ -n "${3:-}" ] && ! grep -qE -- "$3" "$dossier/sortie"; then ko "$1 : motif « $3 » absent"; sed 's/^/           /' "$dossier/sortie" | tail -n 25; return; fi
   ok "$1"
 }
 
@@ -95,17 +95,24 @@ done
 
 echo "Pannes : l'essai doit échouer"
 jouer xff
-attendu "le compteur suit X-Forwarded-For" 1 "client C qui change"
+attendu "le compteur suit X-Forwarded-For" 1 "ÉCART +[a-zA-Z]+, client C qui change"
 jouer realip
-attendu "le compteur suit X-Real-IP" 1 "client C qui change"
+attendu "le compteur suit X-Real-IP" 1 "ÉCART +[a-zA-Z]+, client C qui change"
 jouer forwarded
-attendu "le compteur suit Forwarded" 1 "client C qui change"
+attendu "le compteur suit Forwarded" 1 "ÉCART +[a-zA-Z]+, client C qui change"
 jouer partage
-attendu "un seul compteur pour tous les clients" 1 "client B (autre adresse)"
+attendu "un seul compteur pour tous les clients" 1 "ÉCART +[a-zA-Z]+, client B \\(autre adresse\\)"
 
 echo "Précondition"
 jouer ferme
 attendu "route fermée (401) : arrêt sans conclusion" 2 "Route fermée ou cœur absent"
+
+echo "Mode docker réservé à la CI"
+for valeur in "" false; do
+  if [ -z "$valeur" ]; then env -u GITHUB_ACTIONS "$essai" > "$dossier/sortie" 2>&1; else GITHUB_ACTIONS="$valeur" "$essai" > "$dossier/sortie" 2>&1; fi
+  code=$?
+  attendu "hors CI (GITHUB_ACTIONS=« $valeur ») : refus avant toute action" 2 "refusé hors CI"
+done
 
 echo
 if [ "$echecs" -eq 0 ]; then echo "Tous les essais sont passés."; else echo "$echecs essai(s) en échec." >&2; exit 1; fi
