@@ -338,7 +338,7 @@ Widget _offDuty(
       if (noVehicle) ReasonLine(text: l10n.serviceStartDisabledNoVehicle),
       ServiceButton(
         label: l10n.serviceStart,
-        onPressed: noVehicle ? null : controller.startOpening,
+        onPressed: noVehicle ? null : () => unawaited(_start(context, controller)),
       ),
     ],
   );
@@ -385,7 +385,7 @@ Widget _offDutyUnread(BuildContext context, ServiceController controller, _Scaff
       ],
     ),
     actions: <Widget>[
-      ServiceButton(label: l10n.serviceStart, onPressed: controller.startOpening),
+      ServiceButton(label: l10n.serviceStart, onPressed: () => unawaited(_start(context, controller))),
       ServiceButton(
         label: l10n.serviceRefresh,
         kind: ServiceButtonKind.secondary,
@@ -691,6 +691,13 @@ Widget _warning(
       ),
     ],
   );
+}
+
+/// « Prendre mon service » : tant qu'un service fermé ailleurs est à solder, l'ouverture ne démarre pas ;
+/// une action en attente d'envoi ouvre l'écran « En attente d'envoi ».
+Future<void> _start(BuildContext context, ServiceController controller) async {
+  final StartOutcome outcome = await controller.requestStart();
+  if (outcome == StartOutcome.showQueue && context.mounted) await openQueueScreen(context);
 }
 
 Widget _available(
