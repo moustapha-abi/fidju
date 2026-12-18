@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:chauffeur/features/tracking/driver_position_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Garde du workflow `mobile.yml` (ADR 0087) : les trois réglages de l'APK chauffeur de recette
@@ -85,5 +86,23 @@ void main() {
 
   test('aucun identifiant de client dans l\'APK : FIDJU_DRIVER_CLIENT_ID n\'apparaît nulle part', () {
     expect(codeLines().join('\n'), isNot(contains('FIDJU_DRIVER_CLIENT_ID')));
+  });
+
+  test('aucun workflow ne pose le réglage des positions : elles restent éteintes (ADR 0087, C34)', () {
+    final Directory workflows = Directory('../../.github/workflows');
+    expect(workflows.existsSync(), isTrue);
+    final List<File> files = workflows
+        .listSync()
+        .whereType<File>()
+        .where((File f) => f.path.endsWith('.yml') || f.path.endsWith('.yaml'))
+        .toList();
+    expect(files, isNotEmpty);
+    for (final File file in files) {
+      expect(
+        file.readAsStringSync(),
+        isNot(contains(DriverPositionConfig.settingName)),
+        reason: '${file.path} pose le réglage des positions : il faut l\'option A de C34 ou une décision écrite',
+      );
+    }
   });
 }
