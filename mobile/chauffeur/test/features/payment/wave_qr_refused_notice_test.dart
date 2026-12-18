@@ -8,6 +8,7 @@ import 'package:chauffeur/features/payment/widgets/wave_qr_refused_notice_card.d
 import 'package:chauffeur/features/ride/ride_controller.dart' show rideControllerProvider;
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
+import 'package:chauffeur/features/service/service_controller.dart' show serviceControllerProvider;
 import 'package:chauffeur/features/service/service_scope_listener.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -45,6 +46,9 @@ void main() {
         rideClockProvider.overrideWithValue(() => ride.demoNow),
       ],
     );
+    // Service lu d'abord : le refus est retenu pour ce service.
+    c.read(serviceControllerProvider);
+    await pumpEventQueue();
     await c.read(waveQrControllerProvider.notifier).open(shown);
     await pumpEventQueue();
     await c.read(waveQrControllerProvider.notifier).declare();
@@ -153,7 +157,9 @@ void main() {
   });
 
   Future<ProviderContainer> pumpCard(WidgetTester tester) async {
-    final ProviderContainer c = ProviderContainer();
+    final ProviderContainer c = ProviderContainer(
+      overrides: <Override>[rideGatewayProvider.overrideWithValue(ride.FakeRideGateway())],
+    );
     addTearDown(c.dispose);
     await tester.pumpWidget(
       UncontrolledProviderScope(

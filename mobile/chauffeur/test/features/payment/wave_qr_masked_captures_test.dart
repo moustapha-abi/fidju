@@ -1,6 +1,7 @@
 import 'package:chauffeur/features/payment/wave_qr_availability.dart';
 import 'package:chauffeur/features/payment/wave_qr_controller.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
+import 'package:chauffeur/features/ride/ride_gateway.dart' show rideGatewayProvider;
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/shift_gateway.dart';
@@ -128,6 +129,7 @@ void main() {
         FakeShiftGateway(context: ServiceContext(openShift: demoShift())),
         boundaryKey: boundary,
         textScale: scale,
+        extra: <Override>[rideGatewayProvider.overrideWithValue(FakeRideGateway())],
       );
       container
           .read(waveQrRefusedNoticeProvider.notifier)
