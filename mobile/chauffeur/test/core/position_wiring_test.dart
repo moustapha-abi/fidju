@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:chauffeur/core/api_providers.dart';
@@ -116,7 +117,25 @@ class _App {
   TrackingRunner? startTracking() => container.read(trackingRunnerProvider);
 
   Future<int> storedCount() => container.read(positionStoreProvider).count();
+
+  /// Dernier nombre lu par [storedCountSync] (relu en tâche de fond à chaque appel).
+  int _lastCount = -1;
+
+  /// Pour [waitUntil], qui n'attend pas de Future : lance une relecture et rend la précédente.
+  int get storedCountSync {
+    unawaited(storedCount().then((int n) => _lastCount = n));
+    return _lastCount;
+  }
 }
+
+/// Un point resté dans la file des positions (gardé par une version allumée).
+final StoredPosition _oldPoint = StoredPosition(
+  userId: 'chauffeur-1',
+  shiftId: '11111111-2222-4333-8444-555555555555',
+  recordedAt: DateTime.utc(2026, 12, 17, 9),
+  latitude: 12.5,
+  longitude: -16.2,
+);
 
 /// Attend, en temps réel, que [condition] soit vraie.
 Future<void> waitUntil(bool Function() condition, {String? reason}) async {
@@ -177,6 +196,31 @@ void main() {
       expect(app.hailed.created, isEmpty);
     });
 
+    test('démarrage éteint : la file des positions gardées est vidée, sans lecture ni envoi', () async {
+      await app.start(positions: DriverPositionConfig.off, serviceOpen: true);
+      await app.container.read(positionStoreProvider).add(_oldPoint);
+      expect(await app.storedCount(), 1);
+
+      app.container.read(positionQueueCleanupProvider);
+      await waitUntil(() => app.storedCountSync == 0, reason: 'file vidée');
+
+      expect(app.reader.untouched, isTrue);
+      expect(app.tracking.configReads, 0);
+      expect(app.tracking.submitted, isEmpty);
+      expect(app.core.where(trackingRequest), isEmpty);
+    });
+
+    test('démarrage éteint : la file des actions n\'est pas touchée', () async {
+      await app.start(positions: DriverPositionConfig.off, serviceOpen: true);
+      final int before = (await app.container.read(outboxStoreProvider).all()).length;
+      await app.container.read(positionStoreProvider).add(_oldPoint);
+
+      app.container.read(positionQueueCleanupProvider);
+      await waitUntil(() => app.storedCountSync == 0, reason: 'file vidée');
+
+      expect((await app.container.read(outboxStoreProvider).all()).length, before);
+    });
+
     test('un réglage illisible, nul ou négatif donne le même état éteint', () async {
       for (final String raw in <String>['', 'abc', '0', '-30', '1.5']) {
         expect(DriverPositionConfig.parse(raw).enabled, isFalse, reason: raw);
@@ -234,6 +278,16 @@ void main() {
       expect(app.reader.requests, 0);
       expect(app.tracking.submitted, isEmpty);
       expect(await app.storedCount(), 0);
+    });
+
+    test('démarrage allumé : la file des positions n\'est pas vidée', () async {
+      await app.start(positions: allumees, serviceOpen: false);
+      await app.container.read(positionStoreProvider).add(_oldPoint);
+
+      app.container.read(positionQueueCleanupProvider);
+      await idle();
+
+      expect(await app.storedCount(), 1);
     });
 
     test('la course hélée et le suivi lisent le même lecteur', () async {

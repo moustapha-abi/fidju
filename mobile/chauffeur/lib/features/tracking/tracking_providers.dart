@@ -109,6 +109,9 @@ class ProviderPositionStore implements PositionStore {
   Future<int> removeNotOwnedBy(String userId) async => _real.removeNotOwnedBy(userId);
 
   @override
+  Future<int> removeAll() async => _real.removeAll();
+
+  @override
   Future<int> count() async => _real.count();
 }
 
@@ -234,6 +237,32 @@ final Provider<TrackingRunner?> trackingRunnerProvider = Provider<TrackingRunner
   return runner;
 });
 
+/// Positions éteintes à la compilation : vide, une fois au démarrage, la file des positions
+/// que l'app aurait gardées quand elles étaient allumées (leurs purges par âge et par compte
+/// vivent dans `PositionTracker`, jamais créé ici). Sans lecture GPS, sans demande
+/// d'autorisation, sans envoi, et sans toucher à la file des actions (autre base).
+///
+/// Allumées (`trackingConfigRefreshIntervalProvider` fourni), ne fait rien : le suivi gère
+/// lui-même sa file. Un échec (base illisible) ne bloque pas l'app et n'est pas retenté avant
+/// le prochain démarrage : les points restent alors sur le téléphone, chiffrés.
+final Provider<void> positionQueueCleanupProvider = Provider<void>((Ref ref) {
+  try {
+    ref.read(trackingConfigRefreshIntervalProvider);
+    return;
+  } on Object {
+    // Pas de paramètre : positions éteintes.
+  }
+  unawaited(_clearPositionQueue(ref));
+});
+
+Future<void> _clearPositionQueue(Ref ref) async {
+  try {
+    await ref.read(positionStoreProvider).removeAll();
+  } on Object {
+    // Rien n'est dit ni affiché : l'app démarre, la file sera revue au prochain démarrage.
+  }
+}
+
 /// Place le suivi dans l'arbre de l'app (`main.dart`) : le lanceur vit tant que l'app.
 /// Absent des tests des écrans, qui n'ont donc ni minuteur ni écoute du réseau.
 class TrackingHost extends ConsumerWidget {
@@ -244,6 +273,7 @@ class TrackingHost extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(trackingRunnerProvider);
+    ref.watch(positionQueueCleanupProvider);
     return child;
   }
 }

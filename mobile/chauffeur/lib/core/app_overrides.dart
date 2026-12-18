@@ -34,8 +34,11 @@ import 'secure_store.dart';
 /// et la course hélée n'a pas de lecteur (`hailedLocationReaderProvider` absent) : aucune
 /// position ni autorisation demandée, mesurée, gardée ni envoyée (ADR 0087, C34). Allumé : les
 /// deux fournisseurs sont donnés, et la course hélée lit la position par le même lecteur
-/// que le suivi (`trackingLocationReaderProvider`). Même alors, rien n'est mesuré sans service
-/// ouvert (ADR 0065) ni sans cadences du cœur.
+/// que le suivi (`trackingLocationReaderProvider`). Même alors, seul le suivi ne mesure rien sans
+/// service ouvert (ADR 0065) ni sans cadences du cœur ; la course hélée lit la position à chaque
+/// geste du chauffeur, sans garde de service (le cœur refuse la création sans service ouvert,
+/// `409 NO_OPEN_SHIFT`). Éteint, `TrackingHost` vide la file des positions gardées par une
+/// version allumée (`positionQueueCleanupProvider`).
 ///
 /// [keycloakHttpClient] : transport des appels à Keycloak (doublure en test ;
 /// celui du système par défaut).
