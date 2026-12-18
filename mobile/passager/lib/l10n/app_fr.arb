@@ -814,7 +814,7 @@
   },
   "alertOfflineReason": "Pas de réseau : l'alerte ne peut pas être envoyée pour le moment. Elle n'est pas gardée sur le téléphone.",
   "@alertOfflineReason": {
-    "description": "Raison écrite sous le bouton d'envoi inactif quand le téléphone n'a pas de réseau. Ne promet aucun envoi ultérieur (la file locale n'existe pas encore)."
+    "description": "Raison écrite sous le bouton d'envoi inactif quand le téléphone n'a pas de réseau. Sans base locale seulement (elle ne s'est pas ouverte) : ne promet aucun envoi ultérieur."
   },
   "alertRetry": "Réessayer l'envoi",
   "@alertRetry": {
@@ -875,6 +875,46 @@
   "alertFailureUnexpected": "L'envoi n'est pas confirmé. Touchez « Réessayer l'envoi ».",
   "@alertFailureUnexpected": {
     "description": "Réponse illisible, succès hors 201 ou erreur interne."
+  },
+  "alertOfflineQueuedReason": "Pas de réseau : l'alerte sera mise en file et partira dès le retour du réseau.",
+  "@alertOfflineQueuedReason": {
+    "description": "Raison écrite sous le texte de la confirmation quand le téléphone n'a pas de réseau et que la base locale est ouverte : le bouton reste actif, l'alerte est gardée sur le téléphone (formulation validée de l'app chauffeur, L1-SAF-01 partie 2)."
+  },
+  "alertQueuedTitle": "Alerte en attente d'envoi",
+  "@alertQueuedTitle": {
+    "description": "Titre de la fenêtre et du bandeau du suivi quand l'alerte est gardée sur le téléphone : jamais « envoyée » tant que le cœur n'a pas répondu 201."
+  },
+  "alertQueuedTextOffline": "L'opérateur n'a pas encore reçu l'alerte. Elle partira dès le retour du réseau. Gardez le téléphone allumé.",
+  "@alertQueuedTextOffline": {
+    "description": "Texte de la fenêtre « en attente d'envoi » quand le téléphone n'a pas de réseau."
+  },
+  "alertQueuedTextOnline": "L'opérateur n'a pas encore reçu l'alerte. Elle partira dès que le téléphone pourra l'envoyer.",
+  "@alertQueuedTextOnline": {
+    "description": "Texte de la fenêtre « en attente d'envoi » quand le téléphone a du réseau (cœur occupé, essai en attente) : ne promet aucune durée."
+  },
+  "alertStripQueuedText": "L'opérateur ne l'a pas encore reçue. Elle partira seule, sans rien refaire. Gardez le téléphone allumé.",
+  "@alertStripQueuedText": {
+    "description": "Texte du bandeau du suivi quand une alerte est gardée sur le téléphone."
+  },
+  "alertStripUnconfirmed": "L'envoi n'est pas confirmé : nous ne savons pas si l'alerte est partie. Touchez « Alerte » pour la renvoyer.",
+  "@alertStripUnconfirmed": {
+    "description": "Texte du bandeau du suivi quand l'issue d'un envoi d'alerte est inconnue et que le bouton « Alerte » est visible."
+  },
+  "alertStripUnconfirmedNoButton": "L'envoi n'est pas confirmé : nous ne savons pas si l'alerte est partie.",
+  "@alertStripUnconfirmedNoButton": {
+    "description": "Texte du bandeau du suivi quand l'issue d'un envoi est inconnue et que le bouton « Alerte » n'est plus offert (course close)."
+  },
+  "alertStripSeen": "Compris",
+  "@alertStripSeen": {
+    "description": "Bouton du bandeau du suivi : le passager a lu que l'alerte est partie ou ne l'est pas, le bandeau se retire."
+  },
+  "alertStripSeenSemantics": "Compris, fermer le message sur l'alerte",
+  "@alertStripSeenSemantics": {
+    "description": "Libellé accessible du bouton « Compris » du bandeau de l'alerte."
+  },
+  "alertFailureExpired": "L'alerte est restée trop longtemps sur le téléphone : elle n'a pas été envoyée.",
+  "@alertFailureExpired": {
+    "description": "Alerte gardée au-delà de l'âge maximal de la file (72 heures, ADR 0014) : purgée sans envoi."
   },
   "cancelRequestButton": "Annuler la demande",
   "@cancelRequestButton": {

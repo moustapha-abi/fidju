@@ -6,16 +6,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../data/local/local_databases.dart';
+import '../features/alert/alert_queue.dart';
 import 'api_providers.dart';
 import 'outbox_config.dart';
 
 /// Surcharges de la file locale de l'app passager (ADR 0014, point 7), à ajouter à celles de
-/// `main()`. Sans base ouverte ([databases] `null`), aucune : la file n'existe pas.
+/// `main()`. Sans base ouverte ([databases] `null`), aucune : la file n'existe pas, et l'alerte
+/// garde son fonctionnement direct (`alertQueueProvider` reste vide).
 ///
 /// Avec la base : réglages de [passengerOutboxConfig], compte courant lu dans la session du
 /// socle (une action n'est envoyée que sous la session de son auteur), client d'API de l'app,
 /// écouteur de session de la file (purge au changement de compte, mise à l'écart à
-/// l'expiration).
+/// l'expiration) et file de l'alerte de sécurité.
 List<Override> passengerOutboxOverrides(LocalDatabases? databases) {
   if (databases == null) return const <Override>[];
   return <Override>[
@@ -25,6 +27,13 @@ List<Override> passengerOutboxOverrides(LocalDatabases? databases) {
     outboxApiClientProvider.overrideWith((Ref ref) => ref.watch(apiClientProvider)),
     userScopeListenersProvider.overrideWith(
       (Ref ref) => <UserScopeListener>[OutboxUserScopeListener(ref)],
+    ),
+    alertQueueProvider.overrideWith(
+      (Ref ref) => OutboxAlertQueue(
+        outbox: ref.watch(outboxRepositoryProvider),
+        maxAge: ref.watch(outboxConfigProvider).maxAge,
+        now: ref.watch(outboxClockProvider),
+      ),
     ),
   ];
 }

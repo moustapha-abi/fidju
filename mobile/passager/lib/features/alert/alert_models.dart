@@ -1,7 +1,8 @@
 /// Raison pour laquelle l'alerte n'est pas (ou pas sûrement) partie.
 ///
 /// Les cinq premières sont des refus du cœur (4xx) : l'alerte n'a pas été créée et
-/// l'essai est terminé. Les quatre suivantes ne tranchent pas : le cœur a pu
+/// l'essai est terminé. [expired] est une alerte gardée sur le téléphone, purgée sans être
+/// envoyée. Les quatre suivantes ne tranchent pas : le cœur a pu
 /// enregistrer l'alerte sans que la réponse arrive, l'envoi peut être refait avec
 /// la même clé d'idempotence ([AlertFailure.canRetry]).
 enum AlertFailure {
@@ -19,6 +20,10 @@ enum AlertFailure {
 
   /// Tout autre refus définitif du cœur (code inconnu de cette version compris).
   refused,
+
+  /// Alerte gardée sur le téléphone au-delà de l'âge maximal de la file (72 heures, ADR 0014) :
+  /// purgée sans être envoyée. Une alerte plus ancienne ne doit pas laisser croire qu'elle part.
+  expired,
 
   /// Aucune réponse du cœur (coupure, délai dépassé).
   network,

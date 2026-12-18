@@ -10,6 +10,11 @@ import 'package:passager/core/api_providers.dart';
 import 'package:passager/core/outbox_config.dart';
 import 'package:passager/core/outbox_wiring.dart';
 import 'package:passager/data/local/local_databases.dart';
+import 'package:passager/features/alert/alert_controller.dart';
+import 'package:passager/features/alert/alert_gateway.dart';
+import 'package:passager/features/alert/alert_models.dart';
+import 'package:passager/features/alert/alert_queue.dart';
+import 'package:passager/features/alert/alert_state.dart';
 import 'package:path/path.dart' as p;
 
 import '../support/auth_fakes.dart' show MemoryTokenStore;
@@ -104,6 +109,7 @@ class _Phone {
 
   SessionController get session => container!.read(sessionControllerProvider.notifier);
   OutboxStore get store => container!.read(outboxStoreProvider);
+  AlertQueue get queue => container!.read(alertQueueProvider)!;
 
   /// Connexion de [user] ; rend le jeton d'accès de cette connexion.
   Future<String> signIn(String user, {String marker = 'a'}) async {
@@ -146,7 +152,7 @@ void main() {
   });
 
   group('assemblage des surcharges de main()', () {
-    test('la base, les réglages, le compte courant et le relanceur se résolvent', () async {
+    test('la base, les réglages, le compte courant, le relanceur et la file de l\'alerte se résolvent', () async {
       final ProviderContainer c = await phone.start();
 
       expect(c.read(outboxDatabaseProvider), same(phone.databases!.outbox));
@@ -155,6 +161,7 @@ void main() {
       expect(c.read(outboxApiClientProvider), same(c.read(apiClientProvider)));
       expect(c.read(outboxRepositoryProvider), isA<OutboxRepository>());
       expect(c.read(outboxRunnerProvider), isA<OutboxRunner>());
+      expect(c.read(alertQueueProvider), isA<OutboxAlertQueue>());
       expect(c.read(userScopeListenersProvider).whereType<OutboxUserScopeListener>(), hasLength(1));
       // Le cycle de vie de la file se lit sans exception.
       c.read(outboxLifecycleProvider);
@@ -172,22 +179,23 @@ void main() {
       );
     });
 
-    test('sans base ouverte : aucune surcharge, la file n\'existe pas', () {
+    test('sans base ouverte : aucune surcharge, la file n\'existe pas, l\'alerte reste directe', () {
       final ProviderContainer c = ProviderContainer();
       addTearDown(c.dispose);
 
       expect(passengerOutboxOverrides(null), isEmpty);
+      expect(c.read(alertQueueProvider), isNull);
       expect(c.read(userScopeListenersProvider), isEmpty);
     });
 
-    test('main.dart ouvre la base sans bloquer le démarrage et branche la file', () {
+    test('main.dart ouvre la base sans bloquer le démarrage et branche la file et le suivi de l\'alerte', () {
       final String source = File('lib/main.dart').readAsStringSync();
 
       expect(source, contains('Future<void> main() async'));
       expect(source, contains('await tryOpenLocalDatabases()'));
       expect(source, contains('passengerOutboxOverrides(databases)'));
       expect(source, contains('passengerSessionAndFirstLaunchOverrides()'));
-      expect(source, contains('OutboxHost(child: PassagerApp())'));
+      expect(source, contains('AlertHost(child: OutboxHost('));
       // Sans base, ni file ni suivi : l'app est montée telle quelle.
       expect(source, contains('databases == null'));
     });
@@ -196,6 +204,217 @@ void main() {
       await phone.start();
 
       expect(File(p.join(phone.dir.path, outboxDatabaseFileName)).existsSync(), isTrue);
+    });
+  });
+
+  group('alerte gardée sans réseau', () {
+    test('gardée avant tout envoi, un double geste la retrouve, elle part seule avec sa clé au retour du réseau', () async {
+      final ProviderContainer c = await phone.start();
+      final String token = await phone.signIn(_userA);
+      c.read(outboxLifecycleProvider);
+      phone.offline = true;
+
+      final AlertResult first = await phone.queue.send(_rideId);
+      final AlertResult second = await phone.queue.send(_rideId);
+
+      expect(first, isA<AlertQueued>());
+      final String key = (first as AlertQueued).idempotencyKey!;
+      expect(second, isA<AlertQueued>().having((AlertQueued r) => r.idempotencyKey, 'clé', key));
+      // Dans la base, une seule ligne, avec la course et rien d'autre (position non jointe).
+      final List<OutboxEntry> kept = await phone.store.all();
+      expect(kept.map((OutboxEntry e) => e.idempotencyKey), <String>[key]);
+      expect(kept.single.path, _alertsPath);
+      expect(jsonDecode(kept.single.body!), <String, Object?>{'rideId': _rideId});
+      expect(phone.alertCalls.map(_key).toSet(), <String?>{key});
+
+      await phone.networkBack();
+
+      expect(phone.alertCalls.map(_key).toSet(), <String?>{key}, reason: 'une seule clé, jamais une seconde');
+      expect(phone.alertCalls.last.headers['Authorization'], 'Bearer $token');
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('l\'écran dit « en attente », puis « envoyée » seulement sur la réponse 201 du cœur', () async {
+      final ProviderContainer c = await phone.start();
+      c.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
+      await phone.signIn(_userA);
+      c.read(outboxLifecycleProvider);
+      phone.offline = true;
+
+      c.read(alertControllerProvider.notifier).open(_rideId);
+      await c.read(alertControllerProvider.notifier).send();
+
+      expect(c.read(alertControllerProvider).phase, AlertPhase.queued);
+      expect(c.read(alertControllerProvider).showsNotice, isFalse, reason: 'la fenêtre est ouverte');
+
+      await phone.networkBack();
+
+      expect(c.read(alertControllerProvider).phase, AlertPhase.sent);
+      expect(phone.alertCalls.map(_key).toSet(), hasLength(1));
+    });
+
+    test('redémarrage : l\'alerte est toujours gardée, relue depuis la file, puis elle part avec sa clé d\'origine', () async {
+      await phone.start();
+      final String token = await phone.signIn(_userA);
+      phone.offline = true;
+      final AlertResult queued = await phone.queue.send(_rideId);
+      final String key = (queued as AlertQueued).idempotencyKey!;
+      await phone.stop();
+      phone.core.clear();
+
+      final ProviderContainer c = await phone.start();
+      c.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
+      await settle();
+
+      expect(c.read(alertControllerProvider).phase, AlertPhase.queued);
+      expect(c.read(alertControllerProvider).rideId, _rideId);
+      expect(c.read(alertControllerProvider).showsNotice, isTrue);
+      expect((await phone.store.all()).single.idempotencyKey, key);
+
+      phone.offline = false;
+      c.read(outboxLifecycleProvider);
+      await settle();
+
+      expect(phone.alertCalls.map(_key).toSet(), <String?>{key});
+      expect(phone.alertCalls.single.headers['Authorization'], 'Bearer $token');
+      expect(c.read(alertControllerProvider).phase, AlertPhase.sent);
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('refus définitif au renvoi (course terminée) : lisible au suivi, la ligne quitte la file', () async {
+      final ProviderContainer c = await phone.start();
+      c.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
+      await phone.signIn(_userA);
+      c.read(outboxLifecycleProvider);
+      phone.offline = true;
+      c.read(alertControllerProvider.notifier).open(_rideId);
+      await c.read(alertControllerProvider.notifier).send();
+      c.read(alertControllerProvider.notifier).close();
+
+      phone.refuseAlerts = true;
+      await phone.networkBack();
+
+      expect(c.read(alertControllerProvider).phase, AlertPhase.failed);
+      expect(c.read(alertControllerProvider).failure, AlertFailure.notActive);
+      expect(c.read(alertControllerProvider).showsNotice, isTrue);
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('refus au premier essai, réseau présent : « non envoyée », rien n\'est gardé', () async {
+      await phone.start();
+      await phone.signIn(_userA);
+      phone.refuseAlerts = true;
+
+      final AlertResult result = await phone.queue.send(_rideId);
+
+      expect(result, isA<AlertRefused>().having((AlertRefused r) => r.failure, 'raison', AlertFailure.notActive));
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('sans session ouverte : rien n\'est enregistré, « non envoyée »', () async {
+      await phone.start();
+
+      final AlertResult result = await phone.queue.send(_rideId);
+
+      expect(result, isA<AlertRefused>().having((AlertRefused r) => r.failure, 'raison', AlertFailure.sessionRequired));
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('au-delà de 72 heures : purgée sans être envoyée, donnée comme trop ancienne', () async {
+      final ProviderContainer c = await phone.start();
+      await phone.signIn(_userA);
+      phone.offline = true;
+      await phone.queue.send(_rideId);
+      phone.core.clear();
+      phone.offline = false;
+
+      phone.now = phone.now.add(const Duration(hours: 73));
+      expect(phone.queue.isExpired(DateTime.utc(2026, 12, 18, 8)), isTrue);
+      expect(phone.queue.isExpired(phone.now.subtract(const Duration(hours: 71))), isFalse);
+      await c.read(outboxRepositoryProvider).process(force: true);
+
+      expect(phone.alertCalls, isEmpty, reason: 'jamais envoyée au-delà de l\'âge maximal');
+      expect(await phone.store.all(), isEmpty);
+    });
+  });
+
+  group('changement de compte', () {
+    test('l\'alerte du premier compte (session expirée) n\'est ni envoyée, ni vue sous le second', () async {
+      final ProviderContainer c = await phone.start();
+      c.read(outboxLifecycleProvider);
+      await phone.signIn(_userA);
+      phone.offline = true;
+      final String keyA = ((await phone.queue.send(_rideId)) as AlertQueued).idempotencyKey!;
+      await phone.session.endBecause(SessionEndReason.refreshRejected);
+      phone.offline = false;
+      phone.core.clear();
+
+      final String tokenB = await phone.signIn(_userB);
+      await settle();
+
+      expect(phone.alertCalls.map(_key), isNot(contains(keyA)));
+      expect(phone.alertCalls.where((http.Request r) => r.headers['Authorization'] != 'Bearer $tokenB'), isEmpty);
+      expect(await phone.queue.watchPending().first, isEmpty);
+      final List<OutboxEntry> kept = await phone.store.all();
+      expect(kept.map((OutboxEntry e) => e.idempotencyKey), <String>[keyA]);
+      expect(kept.single.isolated, isTrue);
+    });
+
+    test('déconnexion volontaire puis autre compte : l\'alerte du premier est purgée, jamais envoyée', () async {
+      final ProviderContainer c = await phone.start();
+      c.read(outboxLifecycleProvider);
+      await phone.signIn(_userA);
+      phone.offline = true;
+      await phone.queue.send(_rideId);
+      await phone.session.signOut();
+      phone.offline = false;
+      phone.core.clear();
+
+      await phone.signIn(_userB);
+      await settle();
+
+      expect(phone.alertCalls, isEmpty);
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('l\'écran du second compte ne reprend pas l\'alerte du premier', () async {
+      final ProviderContainer c = await phone.start();
+      c.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
+      c.read(outboxLifecycleProvider);
+      await phone.signIn(_userA);
+      phone.offline = true;
+      c.read(alertControllerProvider.notifier).open(_rideId);
+      await c.read(alertControllerProvider.notifier).send();
+      c.read(alertControllerProvider.notifier).close();
+      expect(c.read(alertControllerProvider).phase, AlertPhase.queued);
+      await phone.session.endBecause(SessionEndReason.refreshRejected);
+      await settle();
+      expect(c.read(alertControllerProvider).rideId, isNull, reason: 'fin de session : rien n\'est promis');
+
+      await phone.signIn(_userB);
+      await settle();
+
+      expect(c.read(alertControllerProvider).rideId, isNull);
+      expect(c.read(alertControllerProvider).showsNotice, isFalse);
+    });
+
+    test('le même compte se reconnecte : son alerte repart sous son nouveau jeton, avec sa clé d\'origine', () async {
+      final ProviderContainer c = await phone.start();
+      c.read(outboxLifecycleProvider);
+      await phone.signIn(_userA);
+      phone.offline = true;
+      final String key = ((await phone.queue.send(_rideId)) as AlertQueued).idempotencyKey!;
+      await phone.session.endBecause(SessionEndReason.refreshRejected);
+      phone.offline = false;
+      phone.core.clear();
+
+      final String renewed = await phone.signIn(_userA, marker: 'b');
+      await settle();
+
+      expect(phone.alertCalls, hasLength(1));
+      expect(_key(phone.alertCalls.single), key);
+      expect(phone.alertCalls.single.headers['Authorization'], 'Bearer $renewed');
+      expect(await phone.store.all(), isEmpty);
     });
   });
 }

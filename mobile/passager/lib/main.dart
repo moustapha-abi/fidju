@@ -8,6 +8,7 @@ import 'core/first_launch.dart';
 import 'core/live_providers.dart';
 import 'core/outbox_wiring.dart';
 import 'data/local/local_databases.dart';
+import 'features/alert/alert_host.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,9 +30,11 @@ Future<void> main() async {
         ...passengerLiveOverrides(),
         ...passengerOutboxOverrides(databases),
       ],
-      // La file se relance au démarrage, au retour du réseau et à la connexion. Sans base
-      // ouverte, elle n'existe pas.
-      child: databases == null ? const PassagerApp() : const OutboxHost(child: PassagerApp()),
+      // La file se relance au démarrage, au retour du réseau et à la connexion ; le suivi de
+      // l'alerte gardée la précède. Sans base ouverte, ni l'un ni l'autre.
+      child: databases == null
+          ? const PassagerApp()
+          : const AlertHost(child: OutboxHost(child: PassagerApp())),
     ),
   );
 }
