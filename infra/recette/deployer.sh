@@ -307,7 +307,7 @@ esac
 
 # Fournisseur de SMS du cœur (#353), lu dans le journal du cœur (ligne écrite par coeur/demarrer.sh, sans identifiant,
 # mot de passe ni numéro). Jamais bloquant : sans identifiants, le déploiement réussit avec le faux fournisseur (accord
-# écrit du titulaire du 19 novembre 2026), annoncé en annotation. Aucun appel à LAfricaMobile, aucun SMS envoyé.
+# écrit du titulaire du 19 novembre 2026), annoncé en annotation. Ce script n'appelle jamais LAfricaMobile.
 etat_sms="$(docker compose logs --no-color --since "$debut_demarrage" coeur 2>/dev/null |
   sed -n 's/^.*\[fidju-coeur\] \(SMS : .*\)$/\1/p' | tail -n 1)" || etat_sms=""
 log "COEUR : ${etat_sms:-SMS : fournisseur du cœur inconnu}"
@@ -318,7 +318,7 @@ case "$etat_sms" in
   *"SMS : faux fournisseur"*)
     echo "::warning title=Cœur : faux fournisseur de SMS::Les identifiants LAfricaMobile ne sont pas posés sur le serveur : aucun SMS ne part et personne ne peut se connecter par SMS. Voir docs/backlog/actions/recette-sms-lafricamobile.md." ;;
   *"SMS : ATTENTION"*)
-    echo "::warning title=Cœur : identifiants SMS incomplets::Un seul des deux identifiants LAfricaMobile est posé : le cœur reste sur le faux fournisseur de SMS (saisie pas finie). La cause est dans la ligne COEUR du journal. Voir docs/backlog/actions/recette-sms-lafricamobile.md." ;;
+    echo "::warning title=Cœur : identifiants SMS incomplets::L'identifiant ou le mot de passe LAfricaMobile manque ou est illisible : le cœur reste sur le faux fournisseur de SMS (saisie pas finie). La cause est dans la ligne COEUR du journal. Voir docs/backlog/actions/recette-sms-lafricamobile.md." ;;
   *)
     echo "::warning title=Cœur : fournisseur de SMS inconnu::Le journal du cœur n'indique pas le fournisseur de SMS retenu." ;;
 esac

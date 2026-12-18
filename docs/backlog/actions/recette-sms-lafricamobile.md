@@ -13,7 +13,7 @@ Aujourd'hui la recette a un **faux fournisseur de SMS** : il n'envoie rien, donc
 
 - **les identifiants** LAfricaMobile (un identifiant et un mot de passe), saisis sur le serveur, jamais dans le dépôt ni dans une conversation ;
 - **la liste fermée** des numéros de test : seuls ces numéros reçoivent un vrai SMS, tout autre est refusé ;
-- **le plafond quotidien** : le nombre maximum de vrais SMS par jour. **C'est vous qui le choisissez** ; aucune valeur n'est proposée. Le crédit est celui du compte d'ABI, partagé avec ses autres produits (environ 35 000 SMS, issue #18) : la liste et le plafond le protègent. **Attention :** le compteur du plafond repart à zéro **à chaque recréation du cœur** (chaque déploiement, chaque `--appliquer`). Exemple : avec un plafond de N et trois recréations dans la journée, jusqu'à 3 × N SMS réels peuvent partir ce jour-là.
+- **le plafond quotidien** : le nombre maximum de vrais SMS par jour. **C'est vous qui le choisissez** ; aucune valeur n'est proposée. Le crédit est celui du compte d'ABI, partagé avec ses autres produits (environ 35 000 SMS, issue #18) : la liste et le plafond le protègent. **Attention :** le compteur du plafond repart à zéro **à chaque recréation du cœur** (chaque déploiement, chaque `--appliquer`). Exemple : avec un plafond de N et trois recréations dans la journée, jusqu'à 4 × N SMS réels peuvent partir ce jour-là (N avant la première, puis N après chacune).
 
 La liste et le plafond vont ensemble : **sans l'un des deux, ou si l'un est mal écrit, aucun SMS réel ne part** (refus par défaut, refus écrits au journal), même avec les identifiants posés.
 
@@ -34,6 +34,8 @@ Ni le script, ni le déploiement, ni les essais automatiques n'appellent LAfrica
 5. Ayez sous la main : les deux identifiants, la liste des numéros, le plafond choisi.
 
 ### Où lire les identifiants
+
+**N'utilisez ces valeurs que si LAfricaMobile vous a confirmé qu'elles sont propres à FIDJU. Sinon, arrêtez-vous (point 2 ci-dessus).**
 
 Espace LAfricaMobile, **profil**, onglet **« Accès API »**, section **« API SMS »** : deux valeurs, **ACCESS KEY** et **ACCESS PASSWORD**. **L'équipe suppose, sans l'avoir confirmé,** que ACCESS KEY est l'**identifiant** (`accountid`) et ACCESS PASSWORD le **mot de passe** (`password`). Vous le constaterez au premier envoi : s'il est **refusé** (le code n'arrive pas alors que le numéro est dans la liste), la correspondance est peut-être fausse. Ne copiez ces valeurs nulle part ailleurs que dans la saisie.
 
