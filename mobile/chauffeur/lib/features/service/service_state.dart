@@ -63,6 +63,7 @@ class ServiceState {
     this.failure,
     this.traceId,
     this.shift,
+    this.shiftClosed = false,
   });
 
   final ServicePhase phase;
@@ -88,6 +89,12 @@ class ServiceState {
 
   /// Service ouvert, une fois accepté par le cœur.
   final Shift? shift;
+
+  /// Le cœur a dit, par une lecture réussie, que [shift] n'est plus ouvert (fermé ailleurs), mais une
+  /// course ou une action en file garde encore l'écran : la mesure des positions est déjà arrêtée,
+  /// l'accueil « Hors service » et la fin de session suivent dès que la course est close et la file vide.
+  /// Retombe à faux dès qu'un autre service est donné ou que le service est effacé.
+  final bool shiftClosed;
 
   /// Vrai quand le chauffeur a touché chacun des points.
   bool get allChecked => checked.length == ChecklistPoint.values.length;
@@ -116,6 +123,7 @@ class ServiceState {
     String? traceId,
     Shift? shift,
     bool clearShift = false,
+    bool? shiftClosed,
   }) => ServiceState(
     phase: phase ?? this.phase,
     context: context ?? this.context,
@@ -127,5 +135,6 @@ class ServiceState {
     // Une lecture qui ne trouve aucun service ouvert l'efface : le suivi des positions
     // lit ce service (ADR 0065), il ne doit pas survivre à sa clôture.
     shift: clearShift ? null : shift ?? this.shift,
+    shiftClosed: clearShift || shift != null ? false : shiftClosed ?? this.shiftClosed,
   );
 }

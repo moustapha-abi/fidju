@@ -76,7 +76,15 @@ class FakeShiftGateway implements ShiftGateway {
       StreamController<(String, OpenShiftResult)>.broadcast();
 
   /// Résultat tardif de l'action de clé [key] (retour du réseau).
-  void emit(String key, OpenShiftResult result) => queued.add((key, result));
+  void emit(String key, OpenShiftResult result) {
+    _reflectOpened(result);
+    queued.add((key, result));
+  }
+
+  /// Comme le cœur : un service ouvert est rendu par les lectures suivantes du service.
+  void _reflectOpened(OpenShiftResult result) {
+    if (result is ShiftOpened) context = ServiceContext(openShift: result.shift, tablet: context.tablet);
+  }
 
   @override
   Future<ServiceContext> loadContext() async {
@@ -100,6 +108,7 @@ class FakeShiftGateway implements ShiftGateway {
         answer == null ? ShiftOpened(demoShift(km: startOdometerKm)) : answer!(startOdometerKm);
     // Une ouverture mise en file reste dans la file du téléphone jusqu'à son envoi.
     if (result is ShiftQueued && result.idempotencyKey != null) pendingKey = result.idempotencyKey;
+    _reflectOpened(result);
     return result;
   }
 
@@ -184,6 +193,9 @@ class FakeCloseGateway implements CloseGateway {
   /// Exception levée par [readSummary] (coupure, refus du cœur).
   Object? summaryError;
 
+  /// Si posé, [readSummary] attend ce signal : la lecture lente est visible.
+  Completer<void>? summaryGate;
+
   /// Rendu par [readLastOdometerKm] ; `null` : le cœur ne rend aucun relevé.
   int? lastKm;
 
@@ -249,6 +261,7 @@ class FakeCloseGateway implements CloseGateway {
   @override
   Future<ShiftSummary?> readSummary(String shiftId) async {
     summaryReads++;
+    if (summaryGate != null) await summaryGate!.future;
     if (summaryError != null) throw summaryError!;
     return summary;
   }

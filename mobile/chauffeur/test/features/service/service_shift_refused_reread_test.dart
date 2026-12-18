@@ -27,6 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../auth/auth_fakes.dart';
 import '../queue/queue_fakes.dart' show FakeQueueGateway, cashAction;
 import '../hailed/hailed_fakes.dart' as hf show FakeHailedGateway, FakeLocationReader;
+import '../offer/offer_fakes.dart' show FakeOfferGateway, FakeTimer;
 import '../ride/ride_fakes.dart' show FakeRideGateway;
 import 'service_fakes.dart';
 
@@ -84,13 +85,19 @@ void main() {
     hf.FakeHailedGateway? hailed,
     FakeSignOut? signOut,
     FakeQueueGateway? queue,
+    FakeOfferGateway? offers,
   }) async {
     final ProviderContainer c = serviceContainer(
       gateway,
       close: close,
       signOut: signOut,
       queue: queue,
-      extra: trackingOverrides(hailed: hailed),
+      offers: offers,
+      extra: <Override>[
+        ...trackingOverrides(hailed: hailed),
+        offerClockProvider.overrideWithValue(() => demoNow),
+        offerTimerFactoryProvider.overrideWithValue((Duration period, void Function(Timer) cb) => FakeTimer()),
+      ],
     );
     await c.read(sessionControllerProvider.future);
     c.read(serviceControllerProvider);
@@ -451,7 +458,7 @@ void main() {
   });
 
   group('course hélée refusée par 409 NO_OPEN_SHIFT', () {
-    test('le service est relu ; sans service ouvert, l\'accueil attend derrière le refus', () async {
+    test('refus à l\'écran : mesure arrêtée, session gardée ; « Retour » solde le service (ADR 0010)', () async {
       final FakeShiftGateway gateway = openGateway();
       final hf.FakeHailedGateway hailed = hf.FakeHailedGateway()
         ..createAnswer = (() => const HailedRefused(HailedFailure.noOpenShift, traceId: 'T-409'));
@@ -463,15 +470,25 @@ void main() {
       await c.read(hailedControllerProvider.notifier).start();
       await pumpEventQueue();
 
-      // L'écran du refus est à l'écran : le chauffeur n'est pas coupé, la session n'est pas terminée.
-      expect(signOut.calls, 0);
+      // L'écran du refus est à l'écran : le chauffeur n'est pas coupé, la mesure est arrêtée.
       final HailedState hailedState = c.read(hailedControllerProvider);
       expect(hailedState.phase, HailedPhase.refused);
       expect(hailedState.failure, HailedFailure.noOpenShift);
-      expect(stateOf(c).phase, ServicePhase.offDuty);
-      expect(stateOf(c).shift, isNull);
+      expect(stateOf(c).shiftClosed, isTrue);
       expect(measuredShift(c), isNull);
       expect(gateway.loadCount, 2);
+      expect(signOut.calls, 0);
+
+      // « Retour » : la session se termine, même sans autre événement, jamais pour le chauffeur suivant.
+      c.read(hailedControllerProvider.notifier).leave();
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(stateOf(c).shift, isNull);
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(c.read(closedRecapProvider)?.summary.shiftId, demoShift().id);
+      expect(signOut.calls, 1);
+      expect(gateway.loadCount, 2, reason: 'aucune relecture de plus');
     });
 
     test('service encore ouvert à la relecture : rien ne change sur l\'accueil', () async {
@@ -569,6 +586,98 @@ void main() {
       expect(stateOf(c).phase, ServicePhase.available);
       expect(stateOf(c).shift?.id, demoShift().id);
       expect(measuredShift(c), demoShift().id);
+    });
+  });
+
+  group('fin de session rattrapée quand l\'obstacle disparaît (file, course, récapitulatif lent)', () {
+    test('une action attend dans la file : elle part d\'abord, la session se termine ensuite', () async {
+      final FakeShiftGateway gateway = openGateway();
+      final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, close: close, signOut: signOut, queue: queue);
+      gateway.context = closedContext;
+
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(measuredShift(c), isNull);
+      expect(signOut.calls, 0);
+      expect(controllerOf(c).shiftToSettleId, demoShift().id, reason: 'service à solder gardé en mémoire');
+
+      // L'encaissement part : la file se vide, la fin de session est rattrapée sans autre geste.
+      queue.items.clear();
+      queue.publish();
+      await pumpEventQueue();
+
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(c.read(closedRecapProvider)?.summary.shiftId, demoShift().id);
+      expect(signOut.calls, 1);
+      expect(controllerOf(c).shiftToSettleId, isNull, reason: 'mémoire effacée une fois le service soldé');
+    });
+
+    test('course acceptée à l\'écran : elle reste, mesure arrêtée, session terminée à la sortie', () async {
+      final FakeShiftGateway gateway = openGateway();
+      final FakeOfferGateway offers = FakeOfferGateway();
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, close: close, signOut: signOut, offers: offers);
+      c.read(offerControllerProvider);
+      await pumpEventQueue();
+      await c.read(offerControllerProvider.notifier).accept();
+      await pumpEventQueue();
+      expect(c.read(offerControllerProvider).phase, OfferPhase.accepted);
+      offers.current = null;
+      gateway.context = closedContext;
+
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+
+      // La course (et « Encaisser en espèces ») reste atteignable : « Disponible » n'est pas démonté.
+      expect(stateOf(c).phase, ServicePhase.available);
+      expect(stateOf(c).shift?.id, demoShift().id);
+      expect(stateOf(c).shiftClosed, isTrue);
+      expect(measuredShift(c), isNull, reason: 'la mesure s\'arrête tout de suite (ADR 0065)');
+      expect(signOut.calls, 0);
+
+      await c.read(offerControllerProvider.notifier).acknowledge();
+      await pumpEventQueue();
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(stateOf(c).shift, isNull);
+      expect(closeOf(c).phase, ClosePhase.closed);
+      expect(signOut.calls, 1);
+    });
+
+    test('récapitulatif lent arrivé après l\'ouverture d\'un autre service : session non terminée', () async {
+      final FakeShiftGateway gateway = openGateway();
+      final FakeCloseGateway close = FakeCloseGateway()
+        ..summary = demoSummary()
+        ..summaryGate = Completer<void>();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await started(gateway, close: close, signOut: signOut);
+      gateway.context = closedContext;
+
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(close.summaryReads, 1);
+
+      // Entre-temps le chauffeur a ouvert un autre service sous ce compte.
+      gateway.context = ServiceContext(openShift: otherShift());
+      await controllerOf(c).reload();
+      await pumpEventQueue();
+      expect(stateOf(c).shift?.id, otherShift().id);
+
+      close.summaryGate!.complete();
+      await pumpEventQueue();
+
+      expect(closeOf(c).phase, ClosePhase.idle);
+      expect(c.read(closedRecapProvider), isNull);
+      expect(signOut.calls, 0);
+      expect(stateOf(c).phase, ServicePhase.available);
+      expect(measuredShift(c), otherShift().id);
     });
   });
 

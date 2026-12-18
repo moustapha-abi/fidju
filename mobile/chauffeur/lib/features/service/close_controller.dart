@@ -388,34 +388,38 @@ class CloseController extends Notifier<CloseState> {
     if (ref.exists(serviceControllerProvider)) unawaited(ref.read(serviceControllerProvider.notifier).reload());
   }
 
-  /// « Disponible » vient d'apprendre, par une lecture réussie, qu'aucun service n'est ouvert pour
-  /// [shift] (fermé ailleurs). L'accueil est déjà « Hors service » et la mesure arrêtée. Relit le
-  /// récapitulatif : fermé, c'est le chemin d'un succès (récapitulatif puis fin de session, ADR 0010).
-  /// Aucune fin de session, et rien d'autre n'est affirmé, si : une fermeture est en cours ou en file,
-  /// une course ou un paiement est à l'écran (la fin de session n'est pas rattrapée plus tard), une action
-  /// attend dans la file ([_noActionWaiting]) ou le récapitulatif est illisible.
-  Future<void> settleClosedElsewhere(Shift shift) async {
+  /// Le cœur a dit, par une lecture réussie, qu'aucun service n'est ouvert pour [shift] (fermé ailleurs,
+  /// par le gestionnaire par exemple) : relit le récapitulatif et, s'il est fermé, suit le chemin d'un
+  /// succès (récapitulatif puis fin de session, ADR 0010). Appelée par [ServiceController] à chaque
+  /// événement utile (voir `shiftToSettleId`). Renvoie vrai quand il n'y a plus rien à faire (terminé,
+  /// sans objet, ou récapitulatif illisible : rien n'est affirmé), faux quand il faut attendre :
+  /// une course ou un paiement est à l'écran (le chauffeur n'est pas coupé), ou une action attend dans la
+  /// file (la fin de session la supprimerait, ADR 0014 point 4 : d'abord l'envoi, puis la fin).
+  /// Une fermeture en cours ou en file de ce téléphone rend l'appel sans objet. Juste avant d'afficher
+  /// le récapitulatif, le service est revérifié : « Hors service » et le même service, sinon une
+  /// réponse lente d'un service désormais ancien mettrait fin à la session d'un service neuf.
+  Future<bool> settleClosedElsewhere(Shift shift) async {
     final int generation = _generation;
-    bool free() => _current(generation) && state.phase == ClosePhase.idle && !state.queuedAside && !_rideOnScreen;
-    if (!free()) return;
+    bool obsolete() => !_current(generation) || state.phase != ClosePhase.idle || state.queuedAside;
+    if (obsolete()) return true;
+    if (driverRideOnScreen(ref) || !await _noActionWaiting(shift.id)) return obsolete();
+    if (obsolete()) return true;
     final ShiftSummary? summary = await _readClosedSummary(shift.id);
-    if (!free() || summary == null) return;
-    final bool nothingWaiting = await _noActionWaiting(shift.id);
-    if (!free() || !nothingWaiting) return;
+    if (summary == null || obsolete()) return true;
+    if (driverRideOnScreen(ref) || !await _noActionWaiting(shift.id)) return obsolete();
+    if (obsolete() || !_serviceStillToSettle(shift)) return true;
     state = state.copyWith(shift: shift, clearFailure: true);
     _showClosed(summary);
+    return true;
   }
 
-  /// Une course (hélée, proposée ou ouverte) est à l'écran : le chauffeur n'est pas coupé.
-  bool get _rideOnScreen {
-    if (ref.exists(hailedControllerProvider) && ref.read(hailedControllerProvider).phase != HailedPhase.idle) {
-      return true;
-    }
-    if (!ref.exists(offerControllerProvider)) return false;
-    return switch (ref.read(offerControllerProvider).phase) {
-      OfferPhase.offered || OfferPhase.sending || OfferPhase.accepted => true,
-      _ => false,
-    };
+  /// L'accueil est « Hors service » sans service, et c'est bien [shift] qui reste à solder.
+  bool _serviceStillToSettle(Shift shift) {
+    if (!ref.exists(serviceControllerProvider)) return false;
+    final ServiceState service = ref.read(serviceControllerProvider);
+    return service.phase == ServicePhase.offDuty &&
+        service.shift == null &&
+        ref.read(serviceControllerProvider.notifier).shiftToSettleId == shift.id;
   }
 
   /// Récapitulatif de [shiftId] s'il est lisible, concerne ce service et le dit fermé ; `null` sinon
@@ -521,3 +525,16 @@ class CloseController extends Notifier<CloseState> {
 /// État du parcours de fermeture du service.
 final NotifierProvider<CloseController, CloseState> closeControllerProvider =
     NotifierProvider<CloseController, CloseState>(CloseController.new);
+
+/// Une course (hélée, proposée ou ouverte, y compris le refus qui la remplace à l'écran) ou son paiement
+/// est à l'écran : le chauffeur n'est pas coupé tant qu'elle y est.
+bool driverRideOnScreen(Ref ref) {
+  if (ref.exists(hailedControllerProvider) && ref.read(hailedControllerProvider).phase != HailedPhase.idle) {
+    return true;
+  }
+  if (!ref.exists(offerControllerProvider)) return false;
+  return switch (ref.read(offerControllerProvider).phase) {
+    OfferPhase.offered || OfferPhase.sending || OfferPhase.accepted => true,
+    _ => false,
+  };
+}
