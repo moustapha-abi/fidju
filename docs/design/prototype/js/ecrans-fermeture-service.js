@@ -192,7 +192,7 @@
     var n = parseInt(d.fsKm || '12540', 10);
     var corps = '<div class="fsb-msg fsb-msg-ok" role="status">' + ic('valide', 22) + '<div><b>Service fermé à ' + RESUME.fermeA + '.</b> ' + PAPE.nom + ' n\u2019est plus en service.</div></div>' +
       recap([['Tricycle', PAPE.plaque + ' · N° ' + PAPE.parc, 'de nouveau libre'], ['Kilométrage de fin', km(n)], ['Courses du service', String(RESUME.courses)], ['Espèces à remettre', f(RESUME.especes)], ['Paiements mobiles', f(RESUME.mobile), 'à titre d\u2019information, rien à remettre'], ['Courses non payées', String(RESUME.nonPayees)]]) +
-      '<p class="fsb-note"><b>Ce montant peut encore changer si le téléphone a des encaissements à envoyer. Vérifiez avec le chauffeur avant de valider la remise.</b></p>' +
+      '<p class="fsb-note"><b>Le montant des espèces à remettre peut encore changer si le téléphone a des encaissements à envoyer. Vérifiez avec le chauffeur avant de valider la remise.</b></p>' +
       '<div class="fsb-remise"><div><b>Remise de caisse créée</b><span>Elle attend sa validation dans «&nbsp;Caisse&nbsp;».</span></div><span class="fsb-badge fsb-b-valider">À valider</span></div>' +
       '<p class="fsb-note">Le téléphone de ' + PAPE.nom + ' l\u2019apprendra à sa prochaine lecture du service, ou à son retour au réseau.</p>' +
       actions([bs('Revenir à la liste', 'fs-liste-apres'), bp('Voir la remise de caisse', 'fs-caisse')]);
