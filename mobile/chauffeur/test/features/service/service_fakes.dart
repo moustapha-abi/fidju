@@ -322,12 +322,13 @@ ProviderContainer serviceContainer(
   NetworkStatus? network,
   QueueGateway? queue,
   SettleTrace? trace,
+  ServiceToSettleStore? settleStore,
   List<Override> extra = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
       // Trace du service à solder en mémoire : jamais le stockage sécurisé du téléphone.
-      serviceToSettleStoreProvider.overrideWithValue((trace ?? SettleTrace()).store),
+      serviceToSettleStoreProvider.overrideWithValue(settleStore ?? (trace ?? SettleTrace()).store),
       offerGatewayProvider.overrideWithValue(offers ?? (FakeOfferGateway()..current = null)),
       // « Disponible » lit la file locale (rappel d'encaissement) : file vide par défaut,
       // la base chiffrée n'étant pas fournie aux tests de l'écran.

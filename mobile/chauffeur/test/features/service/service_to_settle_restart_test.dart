@@ -12,7 +12,6 @@ import 'package:chauffeur/features/service/service_to_settle_store.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../queue/queue_fakes.dart' show FakeQueueGateway, cashAction;
@@ -340,7 +339,7 @@ void main() {
         close: FakeCloseGateway()..summary = demoSummary(),
         signOut: signOut,
         trace: trace,
-        extra: <Override>[serviceToSettleStoreProvider.overrideWithValue(_SlowRead(trace.store, gate.future))],
+        settleStore: _SlowRead(trace.store, gate.future),
       );
       c.read(serviceControllerProvider);
       await pumpEventQueue();
