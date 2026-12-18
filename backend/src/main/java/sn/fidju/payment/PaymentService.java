@@ -18,6 +18,7 @@ import sn.fidju.ride.RidePaymentUpdates.SucceededPayment;
 import sn.fidju.ride.RideStatus;
 import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.IdGenerator;
+import sn.fidju.shared.WaveQrPaymentSetting;
 
 /**
  * Paiements : encaissement en espèces d'une course terminée ({@code recordCashPayment}, L1-PAY-01, partie 1) et déclaration
@@ -40,18 +41,21 @@ class PaymentService {
     private final PaymentRepository payments;
     private final IdGenerator ids;
     private final Clock clock;
+    private final WaveQrPaymentSetting waveQrSetting;
 
     PaymentService(
             RidePaymentUpdates rides,
             CashHandovers cashHandovers,
             PaymentRepository payments,
             IdGenerator ids,
-            Clock clock) {
+            Clock clock,
+            WaveQrPaymentSetting waveQrSetting) {
         this.rides = rides;
         this.cashHandovers = cashHandovers;
         this.payments = payments;
         this.ids = ids;
         this.clock = clock;
+        this.waveQrSetting = waveQrSetting;
     }
 
     /**
@@ -161,6 +165,9 @@ class PaymentService {
      *       appelante : {@code 404 RESOURCE_NOT_FOUND} ;
      *   <li>course déjà {@code PAYEE}, quel que soit le mode du paiement réussi : {@code 409 PAYMENT_ALREADY_COMPLETED} ;
      *   <li>course qui n'est pas {@code TERMINEE} : {@code 409 PAYMENT_NOT_ALLOWED_IN_STATUS} ;
+     *   <li>réglage « paiement Wave par QR fixe actif » inactif ({@link WaveQrPaymentSetting}, ADR 0089) : {@code 422
+     *       PAYMENT_PROVIDER_NOT_AVAILABLE}, rien n'est écrit (course toujours {@code TERMINEE}, paiement Wave en ligne en
+     *       attente non annulé, aucun message), le refus étant seulement mémorisé avec la clé d'idempotence ;
      *   <li>montant déclaré différent du montant dû : {@code 422 PAYMENT_AMOUNT_MISMATCH}, rien n'est écrit ;
      *   <li>paiements Wave en ligne {@code PENDING} de la course annulés ({@code CANCELLED}, révision avancée), comme un
      *       encaissement en espèces le fait (ADR 0009, ADR 0082, décision 2) ;
@@ -190,6 +197,11 @@ class PaymentService {
             throw new PaymentException(
                     PaymentErrorCode.PAYMENT_NOT_ALLOWED_IN_STATUS,
                     "La course n'est pas terminée : elle ne peut pas être déclarée payée.");
+        }
+        if (!waveQrSetting.isEnabled()) {
+            throw new PaymentException(
+                    PaymentErrorCode.PAYMENT_PROVIDER_NOT_AVAILABLE,
+                    "Le paiement Wave par le QR fixe du marchand n'est pas ouvert.");
         }
         if (PaymentRules.amountMismatch(order.amountXof(), ride.amountDueXof())) {
             throw new PaymentException(

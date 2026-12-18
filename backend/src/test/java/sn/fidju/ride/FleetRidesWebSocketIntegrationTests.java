@@ -95,7 +95,9 @@ import sn.fidju.shared.RealtimeAudience;
         properties = {
             "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
             // Valeur d'essai des tests (aucune valeur décidée, issue #117), comme OperatorRideApiIntegrationTests.
-            "fidju.pricing.estimate-validity=10m"
+            "fidju.pricing.estimate-validity=10m",
+            // Réglage « paiement Wave par QR fixe actif » : inactif par défaut (ADR 0089), activé pour la déclaration.
+            "fidju.payment.wave-qr.enabled=true"
         })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})

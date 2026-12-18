@@ -1,5 +1,6 @@
 package sn.fidju.driver;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
@@ -23,7 +24,10 @@ final class ShiftViews {
     /**
      * Schéma {@code Shift}. Le planning (L1-DRV-04) n'existe pas encore : {@code plannedShiftId} vaut toujours
      * {@code null} et {@code offSchedule} toujours {@code false}. {@code currentRideId} : course en cours du chauffeur d'un
-     * service ouvert ({@link ShiftCurrentRides}), {@code null} sinon.
+     * service ouvert ({@link ShiftCurrentRides}), {@code null} sinon. {@code waveQrPaymentEnabled} (ADR 0089, contrat
+     * 3.26.0) : rendu par {@code openShift} et {@code getCurrentShift} seulement ({@link #withWaveQrPaymentEnabled}) ;
+     * {@code null}, donc absent de la réponse, partout ailleurs ({@code closeShift}, {@code getShiftSummary}, {@code
+     * listShifts}).
      */
     record Shift(
             UUID id,
@@ -36,7 +40,25 @@ final class ShiftViews {
             Long endOdometerKm,
             UUID plannedShiftId,
             boolean offSchedule,
-            UUID currentRideId) {
+            UUID currentRideId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean waveQrPaymentEnabled) {
+
+        /** Service sans le champ du réglage (absent de la réponse). */
+        Shift(
+                UUID id,
+                UUID driverId,
+                VehicleSummary vehicle,
+                ShiftStatus status,
+                Instant startedAt,
+                Instant endedAt,
+                long startOdometerKm,
+                Long endOdometerKm,
+                UUID plannedShiftId,
+                boolean offSchedule,
+                UUID currentRideId) {
+            this(id, driverId, vehicle, status, startedAt, endedAt, startOdometerKm, endOdometerKm, plannedShiftId,
+                    offSchedule, currentRideId, null);
+        }
 
         static Shift of(ShiftEntity shift, VehicleSummary vehicle, UUID currentRideId) {
             return new Shift(
@@ -50,7 +72,25 @@ final class ShiftViews {
                     shift.endOdometerKm(),
                     null,
                     false,
-                    currentRideId);
+                    currentRideId,
+                    null);
+        }
+
+        /** Le même service avec la valeur du réglage « paiement Wave par QR fixe actif » à la lecture. */
+        Shift withWaveQrPaymentEnabled(boolean enabled) {
+            return new Shift(
+                    id,
+                    driverId,
+                    vehicle,
+                    status,
+                    startedAt,
+                    endedAt,
+                    startOdometerKm,
+                    endOdometerKm,
+                    plannedShiftId,
+                    offSchedule,
+                    currentRideId,
+                    enabled);
         }
     }
 

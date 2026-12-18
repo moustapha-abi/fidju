@@ -61,7 +61,12 @@ import sn.fidju.ride.RideStatusChanged;
  * <p><strong>Données de test fictives</strong> : points arbitraires autour du point 0, 0, numéro de test
  * ({@code +22170000000x}), nom inventé qui ne désigne personne.
  */
-@SpringBootTest(properties = "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER)
+// Réglage « paiement Wave par QR fixe actif » : inactif par défaut (ADR 0089), activé ici pour la déclaration.
+@SpringBootTest(
+        properties = {
+            "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
+            "fidju.payment.wave-qr.enabled=true"
+        })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
 @RecordApplicationEvents

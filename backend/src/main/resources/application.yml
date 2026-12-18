@@ -123,6 +123,15 @@ fidju:
   #   heartbeat:
   #     outgoing: 10s
   #     incoming: 10s
+  # Réglage « paiement Wave par QR fixe actif » (ADR 0089, issue #634 ; sn.fidju.shared.WaveQrPaymentSetting), INACTIF par
+  # défaut : variable d'environnement FIDJU_PAYMENT_WAVE_QR_ENABLED, lue au démarrage seulement. Absente ou vide : inactif.
+  # Autre valeur que true ou false : le démarrage échoue. Inactif, declareWaveQrPayment est refusé (422
+  # PAYMENT_PROVIDER_NOT_AVAILABLE) et Shift.waveQrPaymentEnabled vaut false. Aucune route ne le change. À ne passer à
+  # true qu'après décision du product owner titulaire (questions 95 et 96 de docs/api/README.md). Détail :
+  # backend/README.md, « Réglage du paiement Wave par QR fixe ».
+  payment:
+    wave-qr:
+      enabled: ${FIDJU_PAYMENT_WAVE_QR_ENABLED:false}
   # Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
   security:
     oidc:
