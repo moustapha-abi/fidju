@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
+import '../../ride/ride_controller.dart' show rideControllerProvider;
+import '../../ride/ride_models.dart';
+import '../../ride/ride_state.dart' show RideState;
 import '../../offer/offer_format.dart' show formatXof;
 import '../wave_qr_availability.dart';
 
@@ -19,6 +22,16 @@ class WaveQrRefusedNoticeCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final WaveQrRefusedRide? refused = ref.watch(waveQrRefusedNoticeProvider);
     if (refused == null) return const SizedBox.shrink();
+    // Course vue payée par l'écran de la course : l'avis n'a plus lieu d'être. Rien n'est
+    // modifié pendant la construction : l'avis est caché tout de suite et retiré après l'image.
+    final DriverRide? seen = ref.watch(rideControllerProvider.select((RideState s) => s.ride));
+    if (seen != null && seen.id == refused.rideId && seen.status == RideStatus.paid) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        ref.read(waveQrRefusedNoticeProvider.notifier).clear(rideId: refused.rideId);
+      });
+      return const SizedBox.shrink();
+    }
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextTheme text = FidjuTypography.of(context);
     final String? rideLine = _rideLine(l10n, refused);

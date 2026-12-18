@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ride/ride_controller.dart' show rideControllerProvider;
 import '../ride/ride_models.dart';
-import '../ride/ride_state.dart' show RideState;
 import '../service/service_controller.dart';
 import '../service/service_state.dart';
 
@@ -46,14 +45,7 @@ class WaveQrRefusedRide {
 /// heure compris), remis à zéro à la fin de session et au changement de compte.
 class WaveQrRefusedNotice extends Notifier<WaveQrRefusedRide?> {
   @override
-  WaveQrRefusedRide? build() {
-    // Course vue payée par l'écran de la course (paiement Wave en ligne abouti, relecture) :
-    // la course n'est plus « non payée », l'avis qui la nomme disparaît.
-    ref.listen<DriverRide?>(rideControllerProvider.select((RideState s) => s.ride), (DriverRide? _, DriverRide? next) {
-      if (next != null && next.status == RideStatus.paid) clear(rideId: next.id);
-    });
-    return null;
-  }
+  WaveQrRefusedRide? build() => null;
 
   /// Publie l'avis, sauf si l'écran de la course voit déjà cette course payée.
   void show(WaveQrRefusedRide ride) {

@@ -5,6 +5,7 @@ import 'package:chauffeur/features/payment/wave_qr_controller.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
 import 'package:chauffeur/features/payment/wave_qr_state.dart' show WaveQrPhase;
 import 'package:chauffeur/features/payment/widgets/wave_qr_refused_notice_card.dart';
+import 'package:chauffeur/features/ride/ride_controller.dart' show rideControllerProvider;
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/service/service_scope_listener.dart';
@@ -227,5 +228,65 @@ void main() {
     expect(find.textContaining('Course de'), findsNothing);
     expect(find.text(fr.waveQrUnavailableTitle), findsOneWidget);
     expect(find.text(fr.waveQrFailureUnavailable), findsOneWidget);
+  });
+
+  Future<ProviderContainer> rideSeenContainer() async {
+    final ProviderContainer c = serviceContainer(
+      FakeShiftGateway(context: ServiceContext(openShift: demoShift(waveQrPaymentEnabled: true))),
+      extra: <Override>[
+        rideGatewayProvider.overrideWithValue(ride.FakeRideGateway(ride: completedRide())),
+        rideClockProvider.overrideWithValue(() => ride.demoNow),
+      ],
+    );
+    await c.read(rideControllerProvider.notifier).open(ride.demoRideId);
+    await pumpEventQueue();
+    return c;
+  }
+
+  Future<void> pumpCardIn(WidgetTester tester, ProviderContainer c) => tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: c,
+      child: MaterialApp(
+        theme: FidjuTheme.light(tablet: true),
+        locale: const Locale('fr'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: const Scaffold(body: WaveQrRefusedNoticeCard()),
+      ),
+    ),
+  );
+
+  testWidgets('avis publié carte absente, course vue payée, puis carte affichée : pas d’avis, pas d’exception', (tester) async {
+    final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
+    final ProviderContainer c = await rideSeenContainer();
+    c.read(waveQrRefusedNoticeProvider.notifier).show(WaveQrRefusedRide(rideId: ride.demoRideId, amountXof: 500));
+    expect(c.read(waveQrRefusedNoticeProvider), isNotNull);
+
+    c.read(rideControllerProvider.notifier).paymentRecorded(ride.demoRideId);
+    expect(c.read(rideControllerProvider).ride?.status, RideStatus.paid);
+
+    await pumpCardIn(tester, c);
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text(fr.waveQrUnavailableTitle), findsNothing);
+    expect(c.read(waveQrRefusedNoticeProvider), isNull);
+  });
+
+  testWidgets('carte affichée, puis course vue payée : l’avis disparaît sans exception', (tester) async {
+    final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
+    final ProviderContainer c = await rideSeenContainer();
+    await pumpCardIn(tester, c);
+    c.read(waveQrRefusedNoticeProvider.notifier).show(WaveQrRefusedRide(rideId: ride.demoRideId, amountXof: 500));
+    await tester.pump();
+    expect(find.text(fr.waveQrUnavailableTitle), findsOneWidget);
+
+    c.read(rideControllerProvider.notifier).paymentRecorded(ride.demoRideId);
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text(fr.waveQrUnavailableTitle), findsNothing);
+    expect(c.read(waveQrRefusedNoticeProvider), isNull);
   });
 }
