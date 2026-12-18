@@ -110,8 +110,8 @@ class _Send {
   final bool Function(Object result) isRetryOffline;
 
   /// Réseau coupé AVANT que la requête ne parte (jeton à renouveler, renouvellement après un
-  /// `401`) : le cœur n'a rien reçu. Pour une réponse à une proposition, c'est le résultat
-  /// « pas partie » (jamais « envoyée, en attente de confirmation ») ; l'annulation et le
+  /// `401`) : le cœur n'a rien reçu. Pour une réponse à une proposition, c'est « sans réseau »
+  /// sans suspens (jamais « envoyée, en attente de confirmation ») ; l'annulation et le
   /// signalement disent déjà « pas de réseau, rien n'est parti ».
   final bool Function(Object result) isRetryNotSent;
 
@@ -140,7 +140,7 @@ final List<_Send> _sends = <_Send>[
     isSessionRefusal: (Object r) => _offerRefused(r, OfferFailure.sessionRequired),
     isForbidden: (Object r) => _offerRefused(r, OfferFailure.forbidden),
     isRetryOffline: (Object r) => r is OfferAnswerRetry && r.offline,
-    isRetryNotSent: (Object r) => r is OfferAnswerRetry && !r.offline && r.neverRecorded,
+    isRetryNotSent: (Object r) => r is OfferAnswerRetry && r.offline && r.neverRecorded,
     isRetryUnconfirmed: (Object r) => r is OfferAnswerRetry && !r.offline && r.neverRecorded,
   ),
   _Send(
@@ -154,7 +154,7 @@ final List<_Send> _sends = <_Send>[
     isSessionRefusal: (Object r) => _offerRefused(r, OfferFailure.sessionRequired),
     isForbidden: (Object r) => _offerRefused(r, OfferFailure.forbidden),
     isRetryOffline: (Object r) => r is OfferAnswerRetry && r.offline,
-    isRetryNotSent: (Object r) => r is OfferAnswerRetry && !r.offline && r.neverRecorded,
+    isRetryNotSent: (Object r) => r is OfferAnswerRetry && r.offline && r.neverRecorded,
     isRetryUnconfirmed: (Object r) => r is OfferAnswerRetry && !r.offline && r.neverRecorded,
   ),
   _Send(
@@ -567,7 +567,7 @@ void main() {
     });
   });
 
-  group('offre : réseau coupé pendant le renouvellement du jeton, l\'acceptation n\'est pas « envoyée »', () {
+  group('offre : réseau coupé pendant le renouvellement du jeton, l\'acceptation n\'est pas « envoyée » (état « sans réseau »)', () {
     /// Le cœur ne sert que sous le jeton renouvelé ; la proposition se lit sans jeton neuf.
     void coreServesOffer() {
       coreAnswer = (http.Request request) {
@@ -584,17 +584,17 @@ void main() {
 
     void expectNotSent(OfferState state) {
       expect(state.phase, OfferPhase.offered);
-      expect(state.failure, OfferFailure.serverBusy, reason: 'texte « Votre réponse n\'est pas partie »');
+      expect(state.offline, isTrue, reason: 'état validé « sans réseau » (offerOfflineReason)');
       expect(state.acceptPending, isFalse, reason: 'jamais « Réponse envoyée, en attente de confirmation »');
-      expect(state.offline, isFalse);
-      expect(state.canAccept, isTrue, reason: 'le chauffeur peut refaire le geste');
+      expect(state.failure, isNull);
+      expect(state.canAccept, isFalse);
     }
 
     for (final bool expired in <bool>[true, false]) {
       test(
         expired
-            ? 'jeton expiré : pas de suspens, texte « pas partie », même clé au renvoi'
-            : 'renouvellement après un 401 : pas de suspens, texte « pas partie », même clé au renvoi',
+            ? 'jeton expiré : « sans réseau », pas de suspens, bouton de retour avec le réseau, même clé au renvoi'
+            : 'renouvellement après un 401 : « sans réseau », pas de suspens, bouton de retour avec le réseau, même clé au renvoi',
         () async {
           final ProviderContainer c = await signedIn();
           coreServesOffer();
@@ -613,6 +613,16 @@ void main() {
           expect(sessionOf(c), isA<SessionSignedIn>());
           final int afterFirst = core.where((http.Request r) => r.method == 'POST').length;
           expect(afterFirst, expired ? 0 : 1);
+
+          // Le réseau est de retour (l'état du réseau du téléphone dit « en ligne ») : la minuterie
+          // réaligne l'indicateur, le bouton revient sans geste, aucun rejeu automatique n'a eu lieu.
+          for (int i = 0; i < 6; i++) {
+            c.read(offerControllerProvider.notifier).tick();
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+          expect(c.read(offerControllerProvider).offline, isFalse);
+          expect(c.read(offerControllerProvider).canAccept, isTrue);
+          expect(core.where((http.Request r) => r.method == 'POST').length, afterFirst);
 
           keycloakAnswer = (http.Request request) => _tokens(renewedToken);
           await c.read(offerControllerProvider.notifier).accept();

@@ -7,6 +7,7 @@ import 'package:chauffeur/features/service/close_gateway.dart';
 import 'package:chauffeur/features/service/close_state.dart';
 import 'package:chauffeur/features/service/service_controller.dart';
 import 'package:chauffeur/features/service/service_state.dart';
+import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/tracking/tracking_providers.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
@@ -152,6 +153,126 @@ void main() {
       expect(stateOf(c).phase, ServicePhase.expired);
       expect(stateOf(c).shift, isNull);
       expect(measuredShift(c), isNull);
+    });
+  });
+
+  group('toute lecture réussie sans service ouvert efface le service lu (S1 clos pendant une coupure)', () {
+    /// S1 est lu, puis une relecture échoue faute de réseau : S1 reste lu (et mesuré), le téléphone
+    /// est sans service lu. Le gestionnaire clôt ensuite S1.
+    Future<(ProviderContainer, FakeShiftGateway)> s1ThenCut() async {
+      final FakeShiftGateway gateway = FakeShiftGateway(context: ServiceContext(openShift: demoShift()));
+      final ProviderContainer c = await started(gateway);
+      gateway.loadError = offline;
+      await controllerOf(c).reload();
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(stateOf(c).contextUnavailable, isTrue);
+      expect(measuredShift(c), demoShift().id, reason: 'sans lecture, S1 reste le service connu');
+      return (c, gateway);
+    }
+
+    void touchAll(ServiceController controller) {
+      for (final ChecklistPoint point in ChecklistPoint.values) {
+        controller.togglePoint(point);
+      }
+    }
+
+    test('_reloadQueued : ouverture encore en file, le cœur répond « aucun service »', () async {
+      final (ProviderContainer c, FakeShiftGateway gateway) = await s1ThenCut();
+      gateway.answer = (int km) => const ShiftQueued('k');
+      controllerOf(c).startOpening();
+      touchAll(controllerOf(c));
+      controllerOf(c).confirmChecklist();
+      await pumpEventQueue();
+      for (final String d in '12486'.split('')) {
+        controllerOf(c).typeDigit(d);
+      }
+      await controllerOf(c).validateOdometer();
+      expect(stateOf(c).phase, ServicePhase.queued);
+
+      gateway
+        ..loadError = null
+        ..context = closedContext;
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ServicePhase.queued, reason: 'l\'ouverture attend toujours');
+      expect(stateOf(c).shift, isNull);
+      expect(measuredShift(c), isNull);
+    });
+
+    test('_refreshReading : le chauffeur quitte le kilométrage avant la fin de la lecture', () async {
+      final (ProviderContainer c, FakeShiftGateway gateway) = await s1ThenCut();
+      controllerOf(c).startOpening();
+      touchAll(controllerOf(c));
+      final Completer<void> release = Completer<void>();
+      gateway
+        ..loadError = null
+        ..context = closedContext
+        ..loadGate = release;
+      controllerOf(c).confirmChecklist();
+      await pumpEventQueue();
+      controllerOf(c).cancelOpening();
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+
+      release.complete();
+      await pumpEventQueue();
+
+      expect(stateOf(c).shift, isNull);
+      expect(measuredShift(c), isNull);
+      expect(stateOf(c).contextUnavailable, isFalse, reason: 'la lecture a réussi');
+    });
+
+    test('_settleLeftQueue : première lecture « aucun service », seconde en échec', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway(context: ServiceContext(openShift: demoShift()));
+      final ProviderContainer c = await started(gateway);
+      expect(measuredShift(c), demoShift().id);
+
+      // Une ouverture attendait en file ; elle en sort pendant la première lecture, sans résultat.
+      gateway
+        ..context = closedContext
+        ..pendingKey = 'k'
+        ..onLoad = (int call) async {
+          if (call == 2) gateway.pendingKey = null;
+          if (call == 3) gateway.loadError = offline;
+        };
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ServicePhase.queued, reason: 'rien n\'est tranché sans seconde lecture');
+      expect(stateOf(c).shift, isNull);
+      expect(measuredShift(c), isNull);
+    });
+
+    test('_keepContext : ouverture refusée pendant le chargement, S1 clos', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway(context: ServiceContext(openShift: demoShift()));
+      final ProviderContainer c = await started(gateway);
+      gateway
+        ..context = closedContext
+        ..pendingKey = 'k'
+        ..onLoad = (int call) async {
+          if (call != 2) return;
+          gateway.emit('k', const ShiftRefused(ServiceFailure.vehicleInShift));
+          await Future<void>.delayed(Duration.zero);
+        };
+
+      await controllerOf(c).reload();
+
+      expect(stateOf(c).phase, ServicePhase.refused);
+      expect(stateOf(c).contextUnavailable, isFalse);
+      expect(stateOf(c).shift, isNull);
+      expect(measuredShift(c), isNull);
+    });
+
+    test('_keepContext : ouverture ACCEPTÉE pendant la lecture, le nouveau service est gardé et mesuré', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway(context: closedContext)..pendingKey = 'k';
+      gateway.onLoad = (int call) async {
+        if (call != 1) return;
+        gateway.emit('k', ShiftOpened(demoShift()));
+        await Future<void>.delayed(Duration.zero);
+      };
+      final ProviderContainer c = await started(gateway);
+
+      expect(stateOf(c).phase, ServicePhase.available);
+      expect(stateOf(c).shift?.id, demoShift().id);
+      expect(measuredShift(c), demoShift().id, reason: 'la lecture, plus ancienne que l\'ouverture, ne l\'efface pas');
     });
   });
 

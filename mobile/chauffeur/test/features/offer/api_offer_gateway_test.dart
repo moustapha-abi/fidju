@@ -221,7 +221,7 @@ void main() {
       expect(await gateway.decline(demoOfferId, idempotencyKey: key), isA<OfferAnswerRetry>());
     });
 
-    test('coupure avant le départ (jeton à renouveler) : « pas partie », jamais hors réseau en suspens', () async {
+    test('coupure avant le départ (jeton à renouveler) : sans réseau et jamais enregistrée, donc pas de suspens', () async {
       for (final NetworkFailure reason in NetworkFailure.values) {
         transport.postError = RequestNotSent(reason);
 
@@ -230,7 +230,7 @@ void main() {
 
         for (final OfferAnswerResult result in <OfferAnswerResult>[accepted, declined]) {
           expect(result, isA<OfferAnswerRetry>(), reason: '$reason');
-          expect((result as OfferAnswerRetry).offline, isFalse, reason: '$reason');
+          expect((result as OfferAnswerRetry).offline, isTrue, reason: '$reason');
           expect(result.neverRecorded, isTrue, reason: '$reason');
         }
       }

@@ -132,7 +132,9 @@ class ServiceController extends Notifier<ServiceState> {
   /// l'abonnement naît à la fin du chargement qui l'a laissé tel, et s'éteint dès qu'un
   /// chargement aboutit autrement ou que le contrôleur est détruit (fin de session).
   void _syncNetworkWatch() {
-    if (!_serviceUnread) {
+    // Le signal est aussi gardé quand une ouverture attend en file sans service lu : si le cœur la
+    // refuse au renvoi, « Retour » relit le service au lieu de laisser « Impossible de lire ».
+    if (!_serviceUnread && !(state.phase == ServicePhase.queued && state.contextUnavailable)) {
       _stopNetworkWatch();
       return;
     }
@@ -175,8 +177,15 @@ class ServiceController extends Notifier<ServiceState> {
     if (state.contextUnavailable && _inOpeningFlow) _onlineInFlow = true;
   }
 
-  /// Le chauffeur est dans le parcours d'ouverture : contrôle, kilométrage, envoi ou refus.
+  /// Règle commune (ADR 0065) : une lecture RÉUSSIE qui ne trouve aucun service ouvert efface le
+  /// service lu plus tôt, que le suivi des positions lit, sauf si une ouverture vient d'être
+  /// acceptée pendant cette lecture (phase « Disponible » : ce service-là est le bon).
+  bool _clearsShift(ServiceContext read) => read.openShift == null && state.phase != ServicePhase.available;
+
+  /// Le chauffeur est dans le parcours d'ouverture : contrôle, kilométrage, envoi, refus, ou
+  /// ouverture en attente (qui peut encore être refusée au renvoi).
   bool get _inOpeningFlow => switch (state.phase) {
+    ServicePhase.queued ||
     ServicePhase.checklist ||
     ServicePhase.odometer ||
     ServicePhase.odometerWarning ||
@@ -248,7 +257,7 @@ class ServiceController extends Notifier<ServiceState> {
         context: context,
         contextUnavailable: false,
         clearFailure: true,
-        clearShift: true,
+        clearShift: _clearsShift(context),
         phase: pendingKey != null ? ServicePhase.queued : ServicePhase.offDuty,
       );
       if (pendingKey == null) {
@@ -307,7 +316,7 @@ class ServiceController extends Notifier<ServiceState> {
   /// Un résultat de l'ouverture suivie est arrivé pendant le chargement et a déjà
   /// été appliqué : on garde seulement le contexte lu.
   void _keepContext(ServiceContext context) {
-    state = state.copyWith(context: context, contextUnavailable: false);
+    state = state.copyWith(context: context, contextUnavailable: false, clearShift: _clearsShift(context));
   }
 
   /// L'ouverture suivie a quitté la file sans résultat vu. Une relecture du
@@ -323,11 +332,13 @@ class ServiceController extends Notifier<ServiceState> {
     }
     if (!_current(generation) || _outcomeDuringLoad) return;
     if (again == null) {
+      // La première lecture a réussi sans service ouvert : il est effacé même si la seconde échoue.
       state = state.copyWith(
         phase: ServicePhase.queued,
         context: first,
         contextUnavailable: false,
         clearFailure: true,
+        clearShift: _clearsShift(first),
       );
       return;
     }
@@ -336,7 +347,7 @@ class ServiceController extends Notifier<ServiceState> {
     state = state.copyWith(
       phase: open != null ? ServicePhase.available : ServicePhase.expired,
       shift: open,
-      clearShift: open == null,
+      clearShift: _clearsShift(again),
       context: again,
       contextUnavailable: false,
       clearFailure: true,
@@ -393,6 +404,8 @@ class ServiceController extends Notifier<ServiceState> {
   /// elle. Sans réponse du cœur, ou avec une file illisible, l'attente reste affichée.
   Future<void> _reloadQueued() async {
     final int generation = _generation;
+    // Cette lecture tient compte d'un retour du réseau déjà arrivé.
+    _onlineInFlow = false;
     try {
       final String? pending = await _gateway.pendingOpeningKey();
       if (!_current(generation) || state.phase != ServicePhase.queued) return;
@@ -415,9 +428,11 @@ class ServiceController extends Notifier<ServiceState> {
           clearFailure: true,
           clearShift: true,
         );
-      } else if (pending != _queuedKey) {
+      } else {
+        // Ouverture encore en file et aucun service ouvert : le service lu plus tôt est clos.
+        state = state.copyWith(context: context, contextUnavailable: false, clearShift: _clearsShift(context));
         // Une autre ouverture attend sous une autre clé : c'est elle qu'on suit.
-        _watchQueued(pending);
+        if (pending != _queuedKey) _watchQueued(pending);
       }
     } on Object {
       // Rien de nouveau : l'ouverture reste en attente.
@@ -493,7 +508,8 @@ class ServiceController extends Notifier<ServiceState> {
       final Shift? open = fresh.openShift;
       if (open != null) {
         state = state.copyWith(phase: ServicePhase.available, shift: open, context: fresh);
-      } else if (state.phase == ServicePhase.odometer || state.phase == ServicePhase.odometerWarning) {
+      } else if (_clearsShift(fresh)) {
+        // Lecture réussie sans service ouvert, même si le chauffeur a quitté la saisie entre-temps.
         state = state.copyWith(context: fresh, contextUnavailable: false, clearShift: true);
       }
     } on Object {

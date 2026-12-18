@@ -62,7 +62,8 @@ final class OfferAnswerRetry extends OfferAnswerResult {
   /// (point de jeton de Keycloak en panne, ou réseau coupé pendant ce renouvellement) après un
   /// `401`, ou avant tout envoi. Une acceptation
   /// n'est alors PAS « en suspens » : l'écran dit que la réponse n'est pas partie, sans rejeu
-  /// automatique ; la clé est gardée.
+  /// automatique ; la clé est gardée. Avec [offline], c'est une coupure du réseau avant le départ
+  /// de la requête : l'état « sans réseau » s'affiche, sans suspens.
   final bool neverRecorded;
   final String? traceId;
 
@@ -207,8 +208,10 @@ class ApiOfferGateway implements OfferGateway {
       );
     } on RequestNotSent {
       // Coupure pendant le renouvellement du jeton, avant tout envoi : le cœur n'a rien reçu.
-      // Jamais « réponse envoyée » : même issue qu'un point de jeton en panne, la clé est gardée.
-      return const OfferAnswerRetry(offline: false, neverRecorded: true);
+      // État « sans réseau » validé (le réseau est bien coupé), jamais « réponse envoyée » : ni
+      // suspens ni rejeu automatique, la clé est gardée. L'indicateur se réaligne sur le réseau
+      // à chaque seconde de la minuterie : le bouton revient dès que le réseau est de retour.
+      return const OfferAnswerRetry(offline: true, neverRecorded: true);
     } on NetworkUnavailable {
       return const OfferAnswerRetry(offline: true);
     } on TokenRefreshUnavailable {

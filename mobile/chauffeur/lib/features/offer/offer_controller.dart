@@ -1288,7 +1288,8 @@ class OfferController extends Notifier<OfferState> {
           state = state.copyWith(
             phase: OfferPhase.offered,
             offline: true,
-            acceptPending: accepting ? true : null,
+            // Rien n'est parti (`neverRecorded`) : « sans réseau », jamais « envoyée ».
+            acceptPending: pending ? true : null,
             clearGesture: true,
             clearFailure: true,
           );

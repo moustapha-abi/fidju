@@ -301,7 +301,8 @@ void main() {
 
       expect(gateway.loadCount, 1);
       expect(stateOf(c).phase, ServicePhase.queued);
-      expect(network.changes.hasListener, isFalse);
+      // Le signal reste suivi (sans rien relire) : un refus au renvoi relira au « Retour ».
+      expect(network.changes.hasListener, isTrue);
     });
 
     test('lecture impossible (échec autre que le réseau) : pas de relecture automatique', () async {
@@ -452,6 +453,45 @@ void main() {
       await pumpEventQueue();
 
       expect(gateway.loadCount, 2, reason: 'aucun nouveau retour du réseau, aucune relecture');
+    });
+
+    test('ouverture en file, réseau revenu, refus du cœur, « Retour » : le service est relu', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()
+        ..loadError = offline
+        ..pendingKey = 'cle-ouverture';
+      final ProviderContainer c = await started(gateway);
+      expect(stateOf(c).phase, ServicePhase.queued);
+      expect(stateOf(c).contextUnavailable, isTrue);
+
+      gateway.loadError = null;
+      await networkBack();
+      expect(gateway.loadCount, 1, reason: 'l\'attente de l\'ouverture n\'est pas remplacée');
+
+      gateway.emit('cle-ouverture', const ShiftRefused(ServiceFailure.vehicleInShift));
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ServicePhase.refused);
+
+      controllerOf(c).cancelOpening();
+      await pumpEventQueue();
+
+      expect(gateway.loadCount, 2);
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(stateOf(c).contextUnavailable, isFalse, reason: 'plus de « Impossible de lire l\'état du service »');
+    });
+
+    test('ouverture en file, réseau non revenu, refus : « Retour » ne relit rien', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()
+        ..loadError = offline
+        ..pendingKey = 'cle-ouverture';
+      final ProviderContainer c = await started(gateway);
+
+      gateway.emit('cle-ouverture', const ShiftRefused(ServiceFailure.vehicleInShift));
+      await pumpEventQueue();
+      controllerOf(c).cancelOpening();
+      await pumpEventQueue();
+
+      expect(gateway.loadCount, 1);
+      expect(stateOf(c).contextUnavailable, isTrue);
     });
 
     test('la session finit pendant le contrôle : aucune relecture pour le suivant', () async {
