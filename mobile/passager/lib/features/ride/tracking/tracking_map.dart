@@ -348,19 +348,38 @@ String trackingFreshnessText(AppLocalizations l10n, DriverPosition position, boo
       : (time != null ? l10n.trackingPositionOldAt(time) : l10n.trackingPositionOld);
 }
 
+/// Ce que l'écran garde d'une position quand l'app a quitté le premier plan : les seuls textes
+/// dont la hauteur est mesurée pour tenir leur place, sans aucune coordonnée.
+class HiddenPosition {
+  /// Crée les textes à mesurer.
+  const HiddenPosition({required this.freshness, this.minutes});
+
+  /// Textes de [position], ou `null` sans position.
+  static HiddenPosition? of(AppLocalizations l10n, DriverPosition? position, {required bool live}) {
+    if (position == null) return null;
+    return HiddenPosition(
+      freshness: trackingFreshnessText(l10n, position, live),
+      minutes: live ? etaMinutes(position.pickupEtaSeconds) : null,
+    );
+  }
+
+  /// Texte de la ligne de position.
+  final String freshness;
+
+  /// Minutes du bandeau, ou `null` quand il n'en disait pas.
+  final int? minutes;
+}
+
 /// Cadre vide qui tient la place de [TrackingMapCard] quand l'app a quitté le premier plan
 /// (`inactive`) : même hauteur, y compris la ligne de position quand elle est sous la carte,
 /// pour que les boutons de l'écran ne bougent pas. Il ne montre ni carte, ni position, ni
-/// heure, ni durée : [position] ne sert qu'à mesurer la hauteur de la ligne.
+/// heure, ni durée : [freshness] ne sert qu'à mesurer la hauteur de la ligne.
 class TrackingMapPlaceholder extends StatelessWidget {
   /// Crée le cadre.
-  const TrackingMapPlaceholder({super.key, required this.position, required this.live});
+  const TrackingMapPlaceholder({super.key, required this.freshness});
 
-  /// Position gardée en mémoire : seule la longueur de son texte est mesurée.
-  final DriverPosition position;
-
-  /// Vrai quand la position venait du direct ouvert.
-  final bool live;
+  /// Texte de la ligne de position, jamais dessiné : seule sa hauteur est mesurée.
+  final String freshness;
 
   @override
   Widget build(BuildContext context) {
@@ -369,15 +388,22 @@ class TrackingMapPlaceholder extends StatelessWidget {
       key: const ValueKey<String>('tracking-map-placeholder'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        SizedBox(height: trackingMapHeightFor(scaler)),
+        SizedBox(
+          height: trackingMapHeightFor(scaler),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: mapBackgroundColor,
+              borderRadius: BorderRadius.circular(FidjuRadii.card),
+            ),
+          ),
+        ),
         if (!trackingLineOverlaid(scaler)) ...<Widget>[
           const SizedBox(height: FidjuSpacing.sm),
           LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
-              final AppLocalizations l10n = AppLocalizations.of(context);
               final TextPainter painter = TextPainter(
                 text: TextSpan(
-                  text: trackingFreshnessText(l10n, position, live),
+                  text: freshness,
                   // Comme `Text` : le style du texte se pose sur celui dont il hérite.
                   style: DefaultTextStyle.of(context).style.merge(FidjuTypography.of(context).bodyMedium),
                 ),
