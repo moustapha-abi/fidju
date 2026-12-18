@@ -158,7 +158,14 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
                 ),
               ),
             Expanded(
-              child: Center(
+              child: Align(
+                // Le suivi (de ACCEPTEE à EN_COURSE) commence sous le logo : centré, il laisserait un
+                // grand vide au-dessus du bandeau quand la page tient dans l'écran.
+                alignment: ride != null &&
+                        ride.hasDriverPosition &&
+                        tracking.issue != TrackingIssue.notFound
+                    ? Alignment.topCenter
+                    : Alignment.center,
                 child: SingleChildScrollView(
                   key: const ValueKey<String>('tracking-content'),
                   padding: const EdgeInsets.fromLTRB(
