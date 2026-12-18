@@ -119,6 +119,13 @@ if [ ! -e "$secrets_dir/passenger_ticket_private_key" ]; then
   log "   secret passenger_ticket_private_key créé, vide (connexion du passager fermée tant qu'il est vide)"
 fi
 
+# Interrupteur d'ouverture de la connexion du passager : créé VIDE s'il manque, jamais touché s'il existe. Seul le geste du
+# titulaire (keycloak/generer-cle-ticket.sh) y écrit OUVERT : une clé déjà présente sur le serveur n'ouvre rien sans lui.
+if [ ! -e "$secrets_dir/passenger_login_open" ]; then
+  install -m 0444 /dev/null "$secrets_dir/passenger_login_open"
+  log "   secret passenger_login_open créé, vide (connexion du passager fermée tant qu'il n'est pas écrit par le geste du titulaire)"
+fi
+
 # Secret du client `fidju-backend` du cœur (C22, #702) : monté dans Keycloak (qui règle le client) et dans le cœur
 # (qui le lit par configtree). Créé VIDE s'il manque : un fichier absent ferait échouer le démarrage de la pile. Vide,
 # aucun client actif et le cœur garde le faux annuaire des comptes (coeur/demarrer.sh) ; le déploiement réussit. Le

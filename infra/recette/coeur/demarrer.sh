@@ -173,7 +173,9 @@ fi
 # requestOtp avec ses limites (ADR 0078). Ce script ne touche donc qu'à la configuration, à chaque démarrage :
 #   - OUVERTE : le fichier fidju.account.passenger-ticket.private-key (secret passenger_ticket_private_key, posé par
 #     keycloak/generer-cle-ticket.sh) contient une clé EC P-256 au format PKCS#8 bien formée, ET l'administration des
-#     comptes est sur le vrai Keycloak avec le secret du client fidju-backend POSÉ (état « pose » plus haut : faux
+#     comptes est sur le vrai Keycloak avec le secret du client fidju-backend POSÉ, ET l'interrupteur d'ouverture (secret
+#     passenger_login_open) contient exactement OUVERT : seul le geste du titulaire (generer-cle-ticket.sh) l'écrit, après que
+#     Keycloak a accepté la clé. Une clé déjà présente sur le serveur n'ouvre donc rien à elle seule (état « pose » plus haut : faux
 #     annuaire ou client fermé, une première connexion créerait de faux comptes ou échouerait après avoir consommé le
 #     code, ADR 0090). Le cœur reçoit alors l'adresse interne de Keycloak, et les limites de requestOtp : 20 demandes
 #     par adresse et par 15 minutes, 100 SMS par heure, 2 secondes au moins par réponse (ADR 0078). La clé elle-même est
@@ -185,9 +187,10 @@ fi
 #     (comme pour les SMS) : verifyOtp répond 401 aussi, et le cœur démarre même si le fichier de la clé est mal formé
 #     (il refuserait de démarrer avec une clé invalide). Une ligne ATTENTION dit pourquoi, sans jamais écrire le
 #     contenu du fichier.
-# Seule la présence d'une clé bien formée décide, avec l'état de l'administration des comptes : aucun interrupteur.
+# Les trois conditions sont lues dans des fichiers du serveur ; aucune variable d'environnement ne peut ouvrir.
 # Variable d'essai hors conteneur : FIDJU_SECRETS_TICKET (dossier du fichier de la clé, défaut /run/secrets).
 readonly ticket_fichier="${FIDJU_SECRETS_TICKET:-/run/secrets}/fidju.account.passenger-ticket.private-key"
+readonly ticket_interrupteur="${FIDJU_SECRETS_TICKET:-/run/secrets}/passenger_login_open"
 readonly ticket_propriete=fidju.account.passenger-ticket.private-key
 readonly ticket_variables_limites=(FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW
   FIDJU_ACCOUNT_OTP_GLOBAL_SMS_LIMIT FIDJU_ACCOUNT_OTP_GLOBAL_SMS_WINDOW FIDJU_ACCOUNT_OTP_MIN_RESPONSE_TIME)
@@ -233,6 +236,14 @@ case "$ticket_etat" in
   illisible) ticket_raison="ATTENTION, le fichier de la clé de signature du ticket existe mais n'est pas lisible (droits du fichier)" ;;
   mauvaise) ticket_raison="ATTENTION, le fichier de la clé de signature du ticket n'est pas une clé EC P-256 au format PKCS#8 bien formée (son contenu n'est pas écrit ici)" ;;
   bien-formee)
+    # Interrupteur : contenu EXACT « OUVERT », sinon (absent, vide, autre texte, illisible) le geste n'est pas fait.
+    brut_interrupteur="$(
+      cat "$ticket_interrupteur" 2>/dev/null
+      printf x
+    )"
+    if [ "${brut_interrupteur%x}" != OUVERT ]; then
+      ticket_raison="clé de signature posée mais le geste d'ouverture n'est pas fait (interrupteur passenger_login_open absent, vide ou différent de OUVERT : il est écrit par generer-cle-ticket.sh)"
+    else
     case "$etat" in
       pose)
         if [ -z "${FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER:-}" ] || [ -z "${FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE:-}" ]; then
@@ -242,6 +253,7 @@ case "$ticket_etat" in
       ferme) ticket_raison="ATTENTION, clé de signature posée mais le client fidju-backend est FERMÉ (geste d'urgence en vigueur) : une première connexion échouerait après avoir consommé le code" ;;
       *) ticket_raison="ATTENTION, clé de signature posée mais l'administration des comptes n'est pas sur le vrai Keycloak (secret du client fidju-backend non posé ou illisible) : une première connexion créerait un faux compte (ADR 0090)" ;;
     esac
+    fi
     ;;
 esac
 if [ "$ticket_etat" = bien-formee ] && [ -z "$ticket_raison" ]; then
@@ -252,7 +264,7 @@ if [ "$ticket_etat" = bien-formee ] && [ -z "$ticket_raison" ]; then
   export FIDJU_ACCOUNT_OTP_GLOBAL_SMS_WINDOW=1h
   export FIDJU_ACCOUNT_OTP_MIN_RESPONSE_TIME=2s
   unset FIDJU_ACCOUNT_PASSENGER_TICKET_PRIVATE_KEY
-  echo "[fidju-coeur] connexion du passager : OUVERTE (clé de signature du ticket bien formée, administration des comptes sur Keycloak) : requestOtp et verifyOtp acceptent les appels, limites de requestOtp de l'ADR 0078 posées."
+  echo "[fidju-coeur] connexion du passager : OUVERTE (clé de signature du ticket bien formée, interrupteur posé, administration des comptes sur Keycloak) : requestOtp et verifyOtp acceptent les appels, limites de requestOtp de l'ADR 0078 posées."
 else
   unset FIDJU_ACCOUNT_PASSENGER_TICKET_PRIVATE_KEY FIDJU_ACCOUNT_PASSENGER_TICKET_SERVER_URL "${ticket_variables_limites[@]}"
   arguments_coeur+=("--$ticket_propriete=")

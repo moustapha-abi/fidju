@@ -6,7 +6,9 @@
 #   FIDJU_PAYMENT_WAVE_QR_ENABLED=false                                                           (ADR 0089)
 # et que l'OUVERTURE de la connexion du passager (routes requestOtp et verifyOtp, ensemble) ne dépend que de la présence
 # de la clé de signature du ticket, décidée par infra/recette/coeur/demarrer.sh :
-#   - la clé privée est un secret monté sous le nom de la propriété Spring (jamais une variable) ;
+#   - la clé privée est un secret monté sous le nom de la propriété Spring (jamais une variable), et l'interrupteur
+#     d'ouverture passenger_login_open (écrit par le seul geste du titulaire) est un secret monté lui aussi : la clé
+#     seule n'ouvre rien, demarrer.sh exige le contenu exact OUVERT ;
 #   - le cœur ne reçoit de compose.yaml NI limite de requestOtp, NI adresse de Keycloak pour le ticket, NI aucun autre
 #     réglage du passager que l'émetteur et l'audience du ticket (aucun second interrupteur, aucune limite posée sans clé) ;
 #   - émetteur et audience du ticket : non vides et identiques à ceux de Keycloak ;
@@ -75,6 +77,13 @@ if [ "$cles" = "$attendue" ]; then
 else
   ko "secrets du ticket dans le cœur : « ${cles:-aucun} » au lieu de « $attendue »"
 fi
+interr="$(jq -r '[(.services.coeur.secrets // [])[] | select(.source == "passenger_login_open") | (.target // .source)] | join(" ")' "$rendu")"
+fichier_interr="$(jq -r '.secrets.passenger_login_open.file // "absent"' "$rendu")"
+if [ "$interr" = passenger_login_open ] && [ "${fichier_interr##*/}" = passenger_login_open ]; then
+  ok "interrupteur d'ouverture : secret passenger_login_open monté dans le cœur, fichier du dossier des secrets"
+else
+  ko "interrupteur d'ouverture passenger_login_open absent du cœur ou mal monté (« ${interr:-aucun} », fichier « $fichier_interr »)"
+fi
 fichier_cle="$(jq -r '.secrets.passenger_ticket_private_key.file // "absent"' "$rendu")"
 if [ "${fichier_cle##*/}" = passenger_ticket_private_key ]; then
   ok "le secret vient du fichier passenger_ticket_private_key du dossier des secrets"
@@ -90,6 +99,11 @@ if [ ! -r "$demarrer" ]; then
   ko "script de démarrage du cœur illisible : $demarrer"
 else
   sans_commentaires="$(grep -vE '^[[:space:]]*#' "$demarrer" || true)"
+  if grep -qF 'passenger_login_open' <<<"$sans_commentaires" && grep -qF '!= OUVERT' <<<"$sans_commentaires"; then
+    ok "demarrer.sh exige le contenu exact OUVERT de l'interrupteur passenger_login_open"
+  else
+    ko "demarrer.sh n'exige plus le contenu exact OUVERT de l'interrupteur passenger_login_open"
+  fi
   for reglage in FIDJU_ACCOUNT_PASSENGER_TICKET_SERVER_URL=http://keycloak:8080/auth \
     FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT=20 FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW=15m \
     FIDJU_ACCOUNT_OTP_GLOBAL_SMS_LIMIT=100 FIDJU_ACCOUNT_OTP_GLOBAL_SMS_WINDOW=1h FIDJU_ACCOUNT_OTP_MIN_RESPONSE_TIME=2s; do

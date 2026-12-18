@@ -166,6 +166,10 @@ services:
       # fait ; coeur/demarrer.sh décide alors de l'ouverture des deux routes.
       - source: passenger_ticket_private_key
         target: fidju.account.passenger-ticket.private-key
+      # Interrupteur d'ouverture : le contenu exact OUVERT, écrit par le geste du titulaire (generer-cle-ticket.sh), est
+      # exigé en plus de la clé. Lu par coeur/demarrer.sh seulement.
+      - source: passenger_login_open
+        target: passenger_login_open
       # SMS (#353, ADR 0062) : fichiers lus par configtree, posés par coeur/saisir-sms.sh ; vides tant qu'ils ne sont pas
       # posés (le cœur reste alors sur le faux fournisseur de SMS, coeur/demarrer.sh).
       - source: fidju_sms_account_id
@@ -429,6 +433,10 @@ secrets:
   # (docs/backlog/actions/recette-cle-ticket-passager.md). Vide : connexion du passager fermée (coeur/demarrer.sh).
   passenger_ticket_private_key:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/passenger_ticket_private_key
+  # Interrupteur d'ouverture de la connexion du passager : créé vide par deployer.sh, écrit sur place (OUVERT) par
+  # keycloak/generer-cle-ticket.sh une fois la clé acceptée par Keycloak. Vide : routes fermées même si la clé est posée.
+  passenger_login_open:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/passenger_login_open
   # Secret du client fidju-backend (cœur, C22, #702). Fichier créé vide par deployer.sh s'il manque ; rempli par
   # keycloak/generer-secret-coeur.sh, sur le serveur (docs/backlog/actions/recette-secret-coeur-keycloak.md). Lu
   # par Keycloak (keycloak/demarrer.sh, qui règle le client) et par le cœur (configtree). Vide : faux annuaire.

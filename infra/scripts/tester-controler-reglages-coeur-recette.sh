@@ -77,6 +77,12 @@ modifie interrupteur '.services.coeur.environment.FIDJU_PASSENGER_LOGIN_ENABLED 
 refuse "second interrupteur de la connexion du passager" "$dossier/interrupteur.json" "l'ouverture ne dépend que de la clé" "$caddyfile_reel"
 modifie sans-secret-cle 'del(.services.coeur.secrets[] | select(.source == "passenger_ticket_private_key"))'
 refuse "clé du ticket non montée dans le cœur" "$dossier/sans-secret-cle.json" "« aucun » au lieu de" "$caddyfile_reel"
+modifie sans-interrupteur 'del(.services.coeur.secrets[] | select(.source == "passenger_login_open"))'
+refuse "interrupteur d'ouverture non monté dans le cœur" "$dossier/sans-interrupteur.json" "passenger_login_open absent du cœur" "$caddyfile_reel"
+modifie interrupteur-fichier '.secrets.passenger_login_open.file = "/opt/fidju/secrets/autre"'
+refuse "interrupteur lu dans un autre fichier" "$dossier/interrupteur-fichier.json" "passenger_login_open absent du cœur ou mal monté" "$caddyfile_reel"
+sed "s/!= OUVERT/!= PRET/" "$demarrer_reel" >"$dossier/demarrer-sans-ouvert.sh"
+refuse "demarrer.sh n'exige plus le contenu exact OUVERT" "$dossier/base.json" "n'exige plus le contenu exact OUVERT" "$caddyfile_reel" "$dossier/demarrer-sans-ouvert.sh"
 modifie cle-autre-nom '(.services.coeur.secrets[] | select(.source == "passenger_ticket_private_key") | .target) = "fidju.account.passenger-ticket.private-keys"'
 refuse "clé du ticket montée sous un autre nom" "$dossier/cle-autre-nom.json" "au lieu de" "$caddyfile_reel"
 modifie cle-doublee '.services.coeur.secrets += [{"source": "passenger_ticket_public_keys", "target": "passenger_ticket_public_keys"}]'

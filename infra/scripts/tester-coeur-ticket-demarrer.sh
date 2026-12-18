@@ -50,9 +50,11 @@ morceau="$(sed -n 2p "$tmp/p256.pem")"
 
 # Pose un état. $1 : fichier de la clé ("-" absent ; sinon chemin d'un fichier à copier, ou « = » suivi du contenu, interprété
 # par printf %b) ; $2 : secret du client fidju-backend ("-" absent, « pose », « ferme » ou contenu brut).
+interr=OUVERT # contenu de l'interrupteur passenger_login_open posé par etat ("-" : fichier absent)
 etat() {
   rm -rf "$d" "$admin"
   mkdir -p "$d"
+  [ "$interr" = "-" ] || printf '%b' "$interr" >"$d/passenger_login_open"
   case "$1" in
     -) ;;
     =*) printf '%b' "${1#=}" >"$d/$cle" ;;
@@ -103,6 +105,19 @@ verifie "clé PEM avec fins de ligne Windows et lignes vides : OUVERTE" "oui" "$
 { printf '\n  '; cat "$tmp/p256.pem"; printf '  \n'; } >"$tmp/espaces.pem"
 etat "$tmp/espaces.pem" pose; jouer
 verifie "clé PEM entourée de blancs : OUVERTE" "oui" "$(ouverte)"
+
+echo "Interrupteur d'ouverture (geste du titulaire) : exigé en plus de la clé"
+for i in - '' ' \n' ouvert OUVERT\\n ' OUVERT' oui OUVERTE; do
+  interr="$i"; etat "$tmp/p256.pem" pose; jouer
+  verifie "clé et secret fidju-backend posés, interrupteur « ${i//\\n/\\n} » : FERMÉE, le geste n'est pas fait" "oui" "$(fermee "le geste d'ouverture n'est pas fait")"
+done
+interr=-; etat - pose; jouer
+verifie "interrupteur sans clé : FERMÉE (clé absente)" "oui" "$(fermee 'clé de signature du ticket absente')"
+interr=OUVERT; etat - pose; jouer
+verifie "interrupteur OUVERT sans clé : FERMÉE (clé absente)" "oui" "$(fermee 'clé de signature du ticket absente')"
+etat "$tmp/p256.pem" -; jouer
+verifie "interrupteur OUVERT, clé posée, faux annuaire : FERMÉE" "oui" "$(fermee 'faux compte')"
+interr=OUVERT
 
 echo "Clé absente : les deux routes restent fermées, ensemble"
 etat - pose; jouer

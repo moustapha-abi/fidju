@@ -20,7 +20,7 @@ verifie() { if [ "$2" = "$3" ]; then ok "$1"; else ko "$1 (attendu « $2 », obt
 
 bin="$tmp/bin"; etat="$tmp/etat"; secrets="$tmp/fidju/secrets"
 mkdir -p "$bin" "$etat" "$secrets"
-privee="$secrets/passenger_ticket_private_key"; publique="$secrets/passenger_ticket_public_keys"; admin="$secrets/fidju_backend_client_secret"
+interrupteur="$secrets/passenger_login_open"; privee="$secrets/passenger_ticket_private_key"; publique="$secrets/passenger_ticket_public_keys"; admin="$secrets/fidju_backend_client_secret"
 
 cat >"$bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
@@ -34,7 +34,7 @@ case "$args" in
   *"restart coeur"*)
     echo coeur >>"$etat/ordre"
     # Le cœur lit la clé sous le nom de la propriété Spring : lien vers le fichier du serveur (même contenu, même inode).
-    mkdir -p "$etat/montage"; ln -sf "$FAUX_PRIVEE" "$etat/montage/fidju.account.passenger-ticket.private-key"
+    mkdir -p "$etat/montage"; ln -sf "$FAUX_PRIVEE" "$etat/montage/fidju.account.passenger-ticket.private-key"; ln -sf "$FAUX_INTERRUPTEUR" "$etat/montage/passenger_login_open"
     FIDJU_SECRETS_TICKET="$etat/montage" FIDJU_SECRETS_SMS="$etat/sms" FIDJU_SECRET_COEUR="$FAUX_ADMIN" \
       FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER=a FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE=b bash "$FAUX_COEUR" echo demarre >"$etat/coeur" 2>&1 ;;
   *"logs"*"keycloak"*) cat "$etat/kc" ;;
@@ -49,14 +49,15 @@ chmod +x "$bin/docker"
 
 # État de départ : comme après deployer.sh (fichiers vides en 0444).
 depart() { # $1 : contenu initial de la clé privée ("-" : fichier absent), $2 : secret fidju-backend ("-" absent, "pose")
-  rm -rf "$etat"; mkdir -p "$etat/sms"; rm -f "$privee" "$publique" "$admin"
+  rm -rf "$etat"; mkdir -p "$etat/sms"; rm -f "$privee" "$publique" "$admin" "$interrupteur"
+  install -m 0444 /dev/null "$interrupteur"
   install -m 0444 /dev/null "$publique"
   if [ "$1" != "-" ]; then install -m 0444 /dev/null "$privee"; printf '%b' "$1" >"$privee"; fi
   if [ "$2" = pose ]; then printf '%s' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef >"$admin"; else install -m 0444 /dev/null "$admin"; fi
 }
 jouer() { # arguments du script ; sortie dans $tmp/sortie, code dans $code
   PATH="$bin:$PATH" FIDJU_RACINE="$tmp/fidju" FIDJU_ATTENTE=0 FIDJU_DELAI=2 FAUX_ETAT="$etat" FAUX_PUBLIQUE="$publique" \
-    FAUX_PRIVEE="$privee" FAUX_ADMIN="$admin" FAUX_COEUR="$coeur" bash "$script" "$@" >"$tmp/sortie" 2>&1
+    FAUX_PRIVEE="$privee" FAUX_INTERRUPTEUR="$interrupteur" FAUX_ADMIN="$admin" FAUX_COEUR="$coeur" bash "$script" "$@" >"$tmp/sortie" 2>&1
   code=$?
 }
 sans_cle_affichee() { grep -qE 'PRIVATE KEY|MIG[HJ]AgEA' "$tmp/sortie" && echo fuite || echo propre; }
@@ -64,10 +65,11 @@ ordre() { if [ -e "$etat/ordre" ]; then tr '\n' ' ' <"$etat/ordre" | sed 's/ $//
 
 echo "Fichier vide créé par deployer.sh, administration des comptes sur Keycloak"
 depart '' pose
-inode="$(stat -c %i "$privee")"
+inode="$(stat -c %i "$privee")"; inode_interr="$(stat -c %i "$interrupteur")"
 jouer
 verifie "code de sortie 0" 0 "$code"
 verifie "clé générée dans le fichier vide, SUR PLACE (même inode)" "$inode" "$(stat -c %i "$privee")"
+verifie "interrupteur : OUVERT écrit sur place (même inode, 0444)" "OUVERT $inode_interr 444" "$(cat "$interrupteur") $(stat -c %i "$interrupteur") $(stat -c %a "$interrupteur")"
 verifie "droits 0444, comme les autres secrets" 444 "$(stat -c %a "$privee")"
 verifie "le fichier contient une clé EC P-256 PKCS#8" "oui" "$(grep -qE 'prime256v1|P-256' <<<"$(openssl pkey -in "$privee" -noout -text 2>/dev/null)" && echo oui || echo non)"
 verifie "clé publique posée pour Keycloak, comme avant" "oui" "$([ -s "$publique" ] && echo oui || echo non)"
@@ -99,7 +101,7 @@ verifie "mais la connexion reste FERMÉE, avec la cause" "oui" "$(grep -q 'conne
 echo "--sans-redemarrage"
 depart '' pose
 jouer --sans-redemarrage
-verifie "aucun redémarrage, clé posée" "- oui" "$(ordre) $([ -s "$privee" ] && echo oui || echo non)"
+verifie "aucun redémarrage, clé posée, interrupteur NON écrit" "- oui 0" "$(ordre) $([ -s "$privee" ] && echo oui || echo non) $(stat -c %s "$interrupteur")"
 
 echo "Échecs"
 depart '' pose; : >"$etat/coeur-malade"

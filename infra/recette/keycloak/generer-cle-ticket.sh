@@ -16,6 +16,10 @@
 #     secret est un montage de fichier) dans <secrets>/passenger_ticket_public_keys. Keycloak la lit à son démarrage ;
 #   - une clé privée déjà présente n'est JAMAIS remplacée : le script ne fait alors que remettre la clé publique
 #     qui en découle. Pas de rotation ici (elle demande deux clés à la fois : ADR 0086, rotation annuelle) ;
+#   - interrupteur d'ouverture <secrets>/passenger_login_open : le script y écrit OUVERT SUR PLACE (même inode, 0444) une fois
+#     Keycloak ayant accepté la clé, juste avant de redémarrer le cœur ; sans ce contenu exact, le cœur garde les deux routes
+#     fermées (coeur/demarrer.sh). Avec --sans-redemarrage il n'est PAS écrit : Keycloak n'a pas encore lu la clé, et ouvrir
+#     sans redémarrage coupé du cœur n'aurait pas de sens ; il sera écrit par le prochain passage complet ;
 #   - redémarrage de Keycloak (sauf --sans-redemarrage), puis attente de la ligne « clé(s) publique(s) réglée(s) » (son absence fait
 #     échouer le script) ; PUIS redémarrage du cœur, qui relit la clé et décide d'ouvrir ou non la connexion du passager
 #     (coeur/demarrer.sh : requestOtp et verifyOtp s'ouvrent ensemble, seulement si le client fidju-backend est posé).
@@ -109,6 +113,14 @@ grep -F '[fidju-keycloak] ticket passager' <<<"$journal" || true
 grep -qF 'clé(s) publique(s) réglée(s)' <<<"$journal" ||
   die "Keycloak a démarré mais n'a pas réglé la clé publique (fichier vide ou illisible : voir les lignes « ticket passager » ci-dessus)."
 log "Keycloak accepte désormais les tickets signés par la clé privée du serveur."
+
+# Interrupteur d'ouverture, écrit sur place (le fichier est monté dans le cœur) seulement après l'acceptation de la clé.
+interrupteur="$secrets/passenger_login_open"
+[ -e "$interrupteur" ] || install -m 0444 /dev/null "$interrupteur"
+[ -w "$interrupteur" ] || chmod u+w "$interrupteur" 2>/dev/null || die "$interrupteur non modifiable par ce compte : lancer ce script avec « sudo -u deploy »."
+printf 'OUVERT' >"$interrupteur"
+chmod 0444 "$interrupteur"
+log "interrupteur d'ouverture écrit : $interrupteur."
 
 # Cœur : redémarré seulement maintenant, pour qu'il ne signe pas avant que Keycloak accepte la clé. Même fichier, même
 # inode (écriture sur place) : le conteneur le voit sans être recréé.
