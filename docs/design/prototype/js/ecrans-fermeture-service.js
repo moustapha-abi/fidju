@@ -1,5 +1,5 @@
 /* FIDJU — prototype : fermeture d'un service oublié par le gestionnaire de flotte (issue #735, L1-DRV-01 et L1-TRK-01, partie 3, maquette).
-   Écran « Chauffeurs et services » du back-office réel (1280 × 800), son volet de fermeture, ses états et la ligne après fermeture.
+   Écran «&nbsp;Chauffeurs et services&nbsp;» du back-office réel (1280 × 800), son volet de fermeture, ses états et la ligne après fermeture.
    Textes écrits ici, en français seul (ADR 0057) ; dans le back-office Angular ils passeront par les fichiers de traduction.
    Contrat : closeShiftByManager (ADR 0021), ShiftManagerClose, ShiftSummary, ShiftCloseProblem. Aucune règle métier ajoutée :
    ni durée, ni seuil, ni délai (proposition 64 du README de design). */
@@ -14,8 +14,8 @@
   /* Données fictives. Le service de Pape DÉMO est le service oublié ; ses chiffres viennent de la liste des véhicules
      (Vehicle.odometerKm, lu à l'ouverture de la page) et de la liste des chauffeurs (Driver.phoneNumber). */
   var PAPE = { nom: 'Pape DÉMO', tel: '77 000 00 03', plaque: 'DEMO-ZG-03', parc: '03', ouvert: '18/12/2026 · 07:04', kmDebut: 12480, dernier: 12486 };
-  /* Course du service fermé : 6 courses, 4 payées en espèces (1 900 FCFA), 2 payées par Wave (1 000 FCFA) */
-  var RESUME = { courses: 6, especes: 1900, mobile: 1000, nonPayees: 0, fermeA: '18:43' };
+  /* Course du service fermé : 6 courses, 4 payées en espèces (4 × 500 = 2 000 FCFA), 2 payées par Wave (1 000 FCFA) */
+  var RESUME = { courses: 6, especes: 2000, mobile: 1000, nonPayees: 0, fermeA: '18:43' };
 
   /* Menu du back-office réel (backoffice/src/app/layout/navigation.ts), selon le rôle */
   var NAV = {
@@ -44,10 +44,10 @@
       (o.volet ? '<div class="fsb-voile"></div>' + o.volet : '') + '</div>';
   }
 
-  /* ---------- Page « Chauffeurs et services » ---------- */
+  /* ---------- Page «&nbsp;Chauffeurs et services&nbsp;» ---------- */
 
   function ligne(l, o) {
-    /* Statut : « Ouvert » avec l'action, ou « Fermé » avec, pour un service fermé par un gestionnaire, la mention du rôle (closedByRole) */
+    /* Statut : «&nbsp;Ouvert&nbsp;» avec l'action, ou «&nbsp;Fermé&nbsp;» avec, pour un service fermé par un gestionnaire, la mention du rôle (closedByRole) */
     var statut;
     if (l.ferme) {
       statut = '<span class="fsb-badge fsb-b-ferme">Fermé</span>' + (l.par === 'FLEET_MANAGER' ? '<span class="fsb-sub">par un gestionnaire de flotte</span>' : '');
@@ -77,15 +77,15 @@
       { ouvert: '17/12/2026 · 07:03', chauffeur: 'Lamine DÉMO', plaque: 'DEMO-ZG-01', parc: '01', kmDebut: 12244, ferme: true, par: 'DRIVER', fin: '17/12/2026 · 15:04', duree: '8 h 01', kmFin: 12301 }
     ];
     var action = !o.sansAction;
-    var corps = '<header class="fsb-entete"><h1>Chauffeurs et services</h1><p>Le planning des services prévus, puis les services ouverts et fermés par les chauffeurs sur la tablette. Les heures sont celles de Dakar.</p></header>' +
+    var corps = '<header class="fsb-entete"><h1>Chauffeurs et services</h1><p>Le planning des services prévus, puis les services ouverts par les chauffeurs et fermés par eux ou par un gestionnaire de flotte. Les heures sont celles de Dakar.</p></header>' +
       '<section class="fsb-bloc fsb-planning" aria-labelledby="fs-pl"><h2 id="fs-pl">Planning des services</h2><p class="fsb-mute">Bloc inchangé, non redessiné dans cette maquette.</p></section>' +
-      '<section class="fsb-bloc" id="fs-services" aria-labelledby="fs-sv"><h2 id="fs-sv">Services</h2>' + (o.papeFerme === 'FLEET_MANAGER' ? bandeauOk() : '') + '<p class="fsb-intro">Services ouverts et fermés sur la tablette, du plus récent au plus ancien.</p>' +
+      '<section class="fsb-bloc" id="fs-services" aria-labelledby="fs-sv"><h2 id="fs-sv">Services</h2>' + (o.papeFerme === 'FLEET_MANAGER' ? bandeauOk() : '') + '<p class="fsb-intro">Services ouverts par les chauffeurs, fermés par eux ou par un gestionnaire de flotte, du plus récent au plus ancien.</p>' +
       '<div class="fsb-filtres" aria-hidden="true"><span>Statut : Tous les statuts</span><span>Véhicule : Tous les véhicules</span><span>Du … au …</span></div>' +
       '<div class="fsb-tableau" role="region" aria-label="Services" tabindex="0"><table class="fsb-table"><caption class="fsb-cache">Services des chauffeurs, du plus récemment ouvert au plus ancien</caption><thead><tr>' +
       '<th scope="col">Ouverture</th><th scope="col">Chauffeur</th><th scope="col">Véhicule</th><th scope="col">Statut</th><th scope="col">Fin</th><th scope="col" class="fsb-num">Durée</th><th scope="col" class="fsb-num">Km au début</th><th scope="col" class="fsb-num">Km à la fin</th></tr></thead><tbody>' +
       lignes.map(function (l) { return ligne(l, { action: action }); }).join('') + '</tbody></table></div></section>' +
       '<section class="fsb-bloc fsb-planning" aria-labelledby="fs-ch"><h2 id="fs-ch">Chauffeurs</h2><p class="fsb-mute">Bloc inchangé, non redessiné dans cette maquette.</p></section>';
-    /* La page s'ouvre sur le bloc « Services » : le planning, au-dessus, défile hors de l'écran */
+    /* La page s'ouvre sur le bloc «&nbsp;Services&nbsp;» : le planning, au-dessus, défile hors de l'écran */
     setTimeout(function () {
       var c = document.getElementById('fsb-contenu'), s = document.getElementById('fs-services');
       if (c && s && !c.getAttribute('data-defile-fait')) { c.setAttribute('data-defile-fait', '1'); c.scrollTop = s.offsetTop - 16; }
@@ -95,7 +95,7 @@
 
   /* Bandeau de page après fermeture (zone de message de la page, annoncée aux lecteurs d'écran) */
   function bandeauOk() {
-    return '<div class="fsb-msg fsb-msg-ok" role="status">' + ic('valide', 22) + '<div><b>Service fermé : ' + PAPE.nom + ', ' + PAPE.plaque + '.</b> La remise de caisse est créée, à valider dans « Caisse ».</div></div>';
+    return '<div class="fsb-msg fsb-msg-ok" role="status">' + ic('valide', 22) + '<div><b>Service fermé : ' + PAPE.nom + ', ' + PAPE.plaque + '.</b> La remise de caisse est créée, à valider dans «&nbsp;Caisse&nbsp;».</div></div>';
   }
 
   E.fs_liste = function (c, d) {
@@ -116,7 +116,7 @@
   function volet(o) {
     return '<section class="fsb-volet" role="dialog" aria-modal="true" aria-labelledby="fs-vt"' + (o.busy ? ' aria-busy="true"' : '') + '>' +
       '<header class="fsb-vtete"><div><h2 id="fs-vt">' + o.titre + '</h2>' + (o.sous ? '<p>' + o.sous + '</p>' : '') + '</div>' +
-      '<button type="button" class="fsb-b fsb-b-s fsb-b-petit" data-go="' + (o.ferme || 'fs-liste') + '"' + (o.busy ? ' disabled' : '') + '>Fermer</button></header>' +
+      '<button type="button" class="fsb-b fsb-b-s fsb-b-petit" data-go="' + (o.ferme || 'fs-liste') + '"' + (o.busy ? ' disabled' : '') + '>Revenir à la liste</button></header>' +
       '<div class="fsb-vcorps">' + o.corps + '</div></section>';
   }
   function sousTitre() { return 'Tricycle ' + PAPE.plaque + ' · service ouvert le ' + PAPE.ouvert.replace(' · ', ' à ') + (' (heure de Dakar)'); }
@@ -126,9 +126,13 @@
       return '<div><dt>' + l[0] + '</dt><dd>' + l[1] + (l[2] ? '<small>' + l[2] + '</small>' : '') + '</dd></div>';
     }).join('') + '</dl>';
   }
-  /* Message d'avertissement de la charte (jaune clair) : rouge réservé à l'alerte de sécurité */
+  /* Message d'avertissement de la charte (jaune clair), pour les refus du serveur autres que la saisie */
   function avert(titre, texte, extra) {
     return '<div class="fsb-msg fsb-msg-av" tabindex="-1" role="group">' + ic('alerte', 22) + '<div><b>' + titre + '</b>' + (texte ? '<p>' + texte + '</p>' : '') + (extra || '') + '</div></div>';
+  }
+  /* Erreur de saisie (charte : rouge clair, texte rouge, contour du champ rouge) */
+  function erreur(titre, texte, extra) {
+    return '<div class="fsb-msg fsb-msg-er" tabindex="-1" role="alert">' + ic('alerte', 22) + '<div><b>' + titre + '</b>' + (texte ? '<p>' + texte + '</p>' : '') + (extra || '') + '</div></div>';
   }
   function actions(l) { return '<div class="fsb-actions">' + l.join('') + '</div>'; }
   function bs(txt, go, o) { o = o || {}; return '<button type="button" class="fsb-b fsb-b-s"' + (go ? ' data-go="' + go + '"' : '') + (o.act ? ' data-act="' + o.act + '"' : '') + (o.dis ? ' disabled' : '') + '>' + txt + '</button>'; }
@@ -147,12 +151,12 @@
     var valeur = d.fsKm != null ? d.fsKm : '';
     var aide = d.fsLu === false
       ? 'Entier, sans espace. Le serveur refuse un kilométrage inférieur au dernier relevé du tricycle ou au début du service.'
-      : 'Entier, sans espace. Au moins ' + km(PAPE.dernier) + ', le dernier relevé lu : une valeur égale est acceptée. Une erreur se corrige ensuite dans « Relevés de kilométrage ».';
+      : 'Entier, sans espace. Au moins ' + km(PAPE.dernier) + ', le dernier relevé lu : une valeur égale est acceptée. Une erreur se corrige ensuite dans «&nbsp;Relevés de kilométrage&nbsp;».';
     var msgChamp = err === 'vide' ? 'Saisissez le kilométrage de fin pour continuer.' : (err === 'format' ? 'Le kilométrage est un nombre entier, sans espace ni lettre.' : '');
     var corps = recapService(d) +
       (km422 ? '' : '<div class="fsb-msg fsb-msg-av"><span class="fsb-ico">' + ic('telephone', 22) + '</span><div><b>Joignez d\u2019abord le chauffeur</b>' +
       '<p>Appelez ' + PAPE.nom + ' avant de fermer son service. Il peut lire le compteur du tricycle, et dire s\u2019il a une course hélée commencée sans réseau : après la fermeture, cette course serait refusée et les espèces reçues manqueraient à sa remise de caisse.</p></div></div>') +
-      (km422 ? avert('Kilométrage refusé : rien n\u2019a été enregistré', 'Il est inférieur au dernier relevé du tricycle ou au kilométrage de début du service. Vérifiez le compteur, puis corrigez la saisie.', '<p class="fsb-dr">Dernier relevé lu : ' + km(PAPE.dernier) + ' · début du service : ' + km(PAPE.kmDebut) + '.</p>') : '') +
+      (km422 ? erreur('Kilométrage refusé : rien n\u2019a été enregistré', 'Il est inférieur au dernier relevé du tricycle ou au kilométrage de début du service. Vérifiez le compteur, puis corrigez la saisie.', '<p class="fsb-dr">Dernier relevé lu : ' + km(PAPE.dernier) + ' · début du service : ' + km(PAPE.kmDebut) + '.</p>') : '') +
       '<div class="fsb-champ"><label for="fs-km">Kilométrage de fin <span class="fsb-mute">(compteur du tricycle)</span></label>' +
       '<div class="fsb-saisie' + (err ? ' fsb-inv' : '') + '"><input id="fs-km" data-fs-km type="text" inputmode="numeric" autocomplete="off" value="' + esc(valeur) + '" aria-required="true" aria-describedby="fs-km-aide' + (msgChamp ? ' fs-km-err' : '') + '"' + (err ? ' aria-invalid="true"' : '') + '><span class="fsb-unite" aria-hidden="true">km</span></div>' +
       (msgChamp ? '<p class="fsb-fe" id="fs-km-err" role="alert">' + ic('info', 18) + '<span>' + msgChamp + '</span></p>' : '') +
@@ -164,17 +168,16 @@
   /* Étape 2 : confirmation, ce que produit la fermeture */
   function etapeConfirme(c, d, busy) {
     var n = parseInt(d.fsKm || '0', 10);
-    var corps = '<h3 class="fsb-confirm">Confirmer la fermeture</h3>' +
+    var corps = '<p class="fsb-confirm">Un service fermé ne se rouvre pas.</p>' +
       recap([['Chauffeur', PAPE.nom], ['Tricycle', PAPE.plaque + ' · N° ' + PAPE.parc], ['Kilométrage de fin', km(n), (n >= PAPE.kmDebut ? km(n - PAPE.kmDebut) + ' depuis la prise de service' : '')]]) +
       '<h4 class="fsb-h4">Ce que fait la fermeture</h4>' +
       '<ul class="fsb-effets">' +
-      '<li>' + PAPE.nom + ' n\u2019est plus en service ; le tricycle ' + PAPE.plaque + ' est libre pour un autre service.</li>' +
-      '<li>L\u2019heure de fin est celle de votre demande. Elle ne se saisit pas, et ce n\u2019est pas l\u2019heure à laquelle le chauffeur a fini de travailler.</li>' +
-      '<li>Le kilométrage devient le relevé de fin de service, à votre nom.</li>' +
-      '<li>Une remise de caisse est créée, à valider dans « Caisse », même si aucune course n\u2019a été payée en espèces.</li>' +
-      '<li>La fermeture est journalisée à votre nom ; les listes montrent seulement « fermé par un gestionnaire de flotte ».</li></ul>' +
+      '<li>' + PAPE.nom + ' n\u2019est plus en service ; le tricycle est libre.</li>' +
+      '<li>L\u2019heure de fin est celle de votre demande : elle ne se saisit pas.</li>' +
+      '<li>Le kilométrage devient le relevé de fin, et la fermeture est journalisée, à votre nom.</li>' +
+      '<li>Une remise de caisse est créée, à valider dans «\u00a0Caisse\u00a0», même sans espèces.</li></ul>' +
       '<div class="fsb-msg fsb-msg-in"><span class="fsb-ico">' + ic('tablette', 22) + '</span><div><b>Sur le téléphone du chauffeur</b>' +
-      '<p>Il ne l\u2019apprend pas tout de suite : à sa prochaine lecture du service, ou quand il retrouve le réseau. Jusque-là il peut encore mesurer sa position ; les points mesurés après la fermeture sont refusés et non conservés. Il revient ensuite à l\u2019écran de connexion. Un service fermé ne se rouvre pas : le chauffeur en ouvre un nouveau.</p></div></div>' +
+      '<p>Il l\u2019apprend à sa prochaine lecture du service ou au retour du réseau. Les points mesurés d\u2019ici là sont refusés.</p></div></div>' +
       (busy ? '<p class="fsb-attente" role="status"><span class="fsb-spin" aria-hidden="true"></span>Fermeture en cours…</p>' : '') +
       actions([bs('Modifier la saisie', 'fs-volet', { dis: busy }), busy ? '<button type="button" class="fsb-b fsb-b-p" aria-disabled="true" disabled>Fermeture en cours…</button>' : bp('Fermer le service', null, { act: 'fsConfirmer' })]);
     return volet({ titre: 'Fermer le service de ' + PAPE.nom, sous: sousTitre(), corps: corps, busy: busy });
@@ -189,9 +192,9 @@
     var n = parseInt(d.fsKm || '12540', 10);
     var corps = '<div class="fsb-msg fsb-msg-ok" role="status">' + ic('valide', 22) + '<div><b>Service fermé à ' + RESUME.fermeA + '.</b> ' + PAPE.nom + ' n\u2019est plus en service.</div></div>' +
       recap([['Tricycle', PAPE.plaque + ' · N° ' + PAPE.parc, 'de nouveau libre'], ['Kilométrage de fin', km(n)], ['Courses du service', String(RESUME.courses)], ['Espèces à remettre', f(RESUME.especes)], ['Paiements mobiles', f(RESUME.mobile), 'à titre d\u2019information, rien à remettre'], ['Courses non payées', String(RESUME.nonPayees)]]) +
-      '<div class="fsb-remise"><div><b>Remise de caisse créée</b><span>Elle attend sa validation dans « Caisse ».</span></div><span class="fsb-badge fsb-b-valider">À valider</span></div>' +
+      '<div class="fsb-remise"><div><b>Remise de caisse créée</b><span>Elle attend sa validation dans «&nbsp;Caisse&nbsp;».</span></div><span class="fsb-badge fsb-b-valider">À valider</span></div>' +
       '<p class="fsb-note">Le téléphone de ' + PAPE.nom + ' l\u2019apprendra à sa prochaine lecture du service, ou à son retour au réseau.</p>' +
-      actions([bs('Fermer', 'fs-liste-apres'), bp('Voir la remise de caisse', 'fs-caisse')]);
+      actions([bs('Revenir à la liste', 'fs-liste-apres'), bp('Voir la remise de caisse', 'fs-caisse')]);
     return coque({ role: 'gestionnaire', actif: 'chauffeurs', contenu: pageServices({ mis: true }), volet: volet({ titre: 'Service fermé', sous: PAPE.nom + ' · ' + PAPE.plaque, corps: corps, ferme: 'fs-liste-apres' }) });
   };
 
@@ -210,19 +213,19 @@
     return voletRefus('Fermer le service de ' + PAPE.nom,
       avert('Ce service est déjà fermé', 'Le chauffeur ou un autre gestionnaire l\u2019a fermé avant votre demande. Votre kilométrage n\u2019a pas été enregistré, et aucune seconde remise de caisse n\u2019a été créée.') +
       '<p class="fsb-texte">Actualisez la liste pour voir le service fermé.</p>' +
-      actions([bs('Fermer', 'fs-liste'), bp('Actualiser la liste', 'fs-liste-deja')]));
+      actions([bs('Revenir à la liste', 'fs-liste'), bp('Actualiser la liste', 'fs-liste-deja')]));
   };
 
   /* 409 RIDE_IN_PROGRESS : le refus ne dit pas l'état de la course ; les deux cas sont écrits */
   E.fs_course = function (c, d) {
     return voletRefus('Fermer le service de ' + PAPE.nom,
       avert('Fermeture refusée : une course est en cours', 'Un service ne se ferme pas pendant une course. Le service reste ouvert, rien n\u2019a été enregistré.') +
-      '<h4 class="fsb-h4">Que faire ?</h4><p class="fsb-texte">« Courses » donne l\u2019état de la course de ' + PAPE.nom + '.</p>' +
+      '<h4 class="fsb-h4">Que faire ?</h4><p class="fsb-texte">«&nbsp;Courses&nbsp;» donne l\u2019état de la course de ' + PAPE.nom + '.</p>' +
       '<div class="fsb-cas"><b>Le passager n\u2019est pas encore monté</b><span>Course acceptée, ou chauffeur sur place</span>' +
-      '<p>Demandez à l\u2019opérateur d\u2019exploitation d\u2019annuler la course dans « Courses » : le gestionnaire de flotte ne peut pas l\u2019annuler. Puis refaites la fermeture.</p></div>' +
+      '<p>Demandez à l\u2019opérateur d\u2019exploitation d\u2019annuler la course dans «&nbsp;Courses&nbsp;» : le gestionnaire de flotte ne peut pas l\u2019annuler. Puis refaites la fermeture.</p></div>' +
       '<div class="fsb-cas"><b>Le passager est à bord</b><span>Course en cours</span>' +
       '<p>Seul le chauffeur peut terminer la course, depuis le téléphone du tricycle : joignez-le. Si vous ne pouvez pas le joindre, le back-office n\u2019a pas encore de geste pour ce cas.</p></div>' +
-      actions([bs('Ouvrir « Courses »', null, { act: 'fsCourses' }), bp('Réessayer la fermeture', 'fs-confirme')]));
+      actions([bs('Ouvrir «&nbsp;Courses&nbsp;»', null, { act: 'fsCourses' }), bp('Réessayer la fermeture', 'fs-confirme')]));
   };
 
   /* 409 WAVE_PAYMENT_PENDING : courses en attente, sans donnée du passager (ADR 0069) */
@@ -236,7 +239,7 @@
       '<ul class="fsb-effets"><li>Le chauffeur peut encaisser la course en espèces depuis son téléphone : le refus est alors levé.</li>' +
       '<li>Sinon, le refus cesse au plus tard à l\u2019échéance de chaque course, ici 18:58.</li>' +
       '<li>Vous ne pouvez pas déclarer un encaissement à la place du chauffeur.</li></ul>' +
-      actions([bs('Fermer', 'fs-liste'), bp('Réessayer la fermeture', 'fs-confirme')]));
+      actions([bs('Revenir à la liste', 'fs-liste'), bp('Réessayer la fermeture', 'fs-confirme')]));
   };
 
   /* Réponse non reçue : même demande, même clé d'idempotence, donc jamais deux fermetures */
@@ -251,7 +254,7 @@
   E.fs_403 = function (c, d) {
     return voletRefus('Fermer le service de ' + PAPE.nom,
       avert('Accès refusé', 'Votre compte n\u2019a pas le droit d\u2019effectuer cette action ou de voir ces données. Seul le gestionnaire de flotte ferme le service d\u2019un chauffeur. Rien n\u2019a été enregistré.') +
-      actions([bs('Fermer', 'fs-liste'), bp('Retour à l\u2019accueil', null, { act: 'fsAccueil' })]));
+      actions([bs('Revenir à la liste', 'fs-liste'), bp('Retour à l\u2019accueil', null, { act: 'fsAccueil' })]));
   };
 
   /* Caisse : la remise créée à la fermeture, en tête de la liste */
@@ -266,7 +269,7 @@
         return '<tr' + (l[5] ? ' class="fsb-mis"' : '') + '><th scope="row" class="fsb-fort">' + l[0] + '</th><td class="fsb-fort">' + l[1] + '</td><td>' + l[2] + '</td><td class="fsb-num">' + l[3] + '</td><td class="fsb-num fsb-fort">' + f(l[4]) + '</td>' +
           '<td>' + (l[5] ? '<span class="fsb-badge fsb-b-valider">À valider</span><span class="fsb-sub">créée à la fermeture du service</span>' : '<span class="fsb-badge fsb-b-ferme">Validée</span>') + '</td></tr>';
       }).join('') + '</tbody></table></div></section>' +
-      '<div class="fsb-fin"><button type="button" class="fsb-b fsb-b-s" data-go="fs-liste-apres">Retour à « Chauffeurs et services »</button></div>';
+      '<div class="fsb-fin"><button type="button" class="fsb-b fsb-b-s" data-go="fs-liste-apres">Retour à «&nbsp;Chauffeurs et services&nbsp;»</button></div>';
     return coque({ role: 'gestionnaire', actif: 'caisse', liens: { chauffeurs: 'fs-liste-apres' }, contenu: corps });
   };
 })();

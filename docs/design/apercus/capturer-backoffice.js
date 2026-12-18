@@ -27,7 +27,7 @@ const ETATS = [
   { f: '06-confirmation', etape: 'fs-volet', gestes: [{ clic: '[data-act="fsControler"]' }], note: 'Volet, étape 2 : ce que produit la fermeture, ce que fait le téléphone' },
   { f: '07-envoi-en-cours', etape: 'fs-volet', gestes: [{ clic: '[data-act="fsControler"]' }, { clic: '[data-act="fsConfirmer"]' }], note: 'Envoi en cours : volet verrouillé' },
   { f: '08-reussite', etape: 'fs-volet', gestes: [{ clic: '[data-act="fsControler"]' }, { clic: '[data-act="fsConfirmer"]' }, { evt: true }], note: 'Service fermé : récapitulatif et remise de caisse créée' },
-  { f: '09-liste-apres-fermeture', etape: 'fs-volet', gestes: [{ clic: '[data-act="fsControler"]' }, { clic: '[data-act="fsConfirmer"]' }, { evt: true }, { texte: 'Fermer', dans: '.fsb-actions' }], note: 'Liste après fermeture : « fermé par un gestionnaire de flotte »' },
+  { f: '09-liste-apres-fermeture', etape: 'fs-volet', gestes: [{ clic: '[data-act="fsControler"]' }, { clic: '[data-act="fsConfirmer"]' }, { evt: true }, { texte: 'Revenir à la liste', dans: '.fsb-actions' }], note: 'Liste après fermeture : « fermé par un gestionnaire de flotte »' },
   { f: '10-caisse-remise-creee', etape: 'fs-volet', gestes: [{ clic: '[data-act="fsControler"]' }, { clic: '[data-act="fsConfirmer"]' }, { evt: true }, { texte: 'Voir la remise de caisse' }], note: 'Caisse : la remise créée à la fermeture, À valider' },
   { f: '11-kilometrage-refuse-422', etape: 'fs-volet', gestes: [{ remplir: ['#fs-km', '12400'] }, { clic: '[data-act="fsControler"]' }, { clic: '[data-act="fsConfirmer"]' }], note: '422 ODOMETER_INVALID : retour à la saisie, valeur gardée' },
   { f: '12-service-deja-ferme-409', etape: 'fs-envoi', gestes: [{ variante: 'Service déjà fermé' }], note: '409 NO_OPEN_SHIFT' },

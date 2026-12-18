@@ -1244,7 +1244,7 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .fsb-saisie input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border: 0; background: transparent; font-size: 17px; font-variant-numeric: tabular-nums; }
 .fsb-saisie input:focus-visible { outline: none; }
 .fsb-unite { padding-right: 14px; color: var(--gris-600); font-weight: 600; }
-/* Champ refusé : contour noir épais, icône et phrase noires ; la couleur ne porte pas seule le refus */
+/* Champ refusé : contour épais, icône et phrase ; la couleur ne porte pas seule le refus */
 .fsb-inv { background: #FFFFFF; box-shadow: inset 0 0 0 3px var(--noir); }
 .fsb-fe { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
 .fsb-aide { font-size: 14px; color: var(--gris-600); }
@@ -1269,3 +1269,10 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .fsb-mini th, .fsb-mini td { padding: 7px 8px; border-bottom: 1px solid var(--gris-200); text-align: left; vertical-align: top; }
 .fsb-mini thead th { color: var(--gris-600); font-size: 12.8px; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .fsb-spin { animation-duration: 3s; } }
+/* Erreur de saisie du volet (charte : rouge clair, texte et contour du champ rouges ; le refus reste lisible sans la couleur par l'icône et le titre) */
+.fsb-msg-er { background: var(--rouge-clair); color: var(--rouge); box-shadow: inset 0 0 0 1.5px var(--rouge); }
+.fsb-msg-er p { color: var(--rouge); }
+.fsb-saisie.fsb-inv { background: #FFFFFF; box-shadow: inset 0 0 0 3px var(--rouge); }
+.fsb-fe { color: var(--rouge); }
+.fsb-msg-er .fsb-dr { font-size: 14px; font-weight: 600; margin: 6px 0 0; }
+.fsb-confirm { font-size: 20px; font-weight: 800; margin: 0; }
