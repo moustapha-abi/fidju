@@ -365,7 +365,7 @@ jobs:
     name: Client du cœur en recette
     if: github.event_name == 'pull_request' || inputs.client-coeur == true
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 80
     permissions:
       contents: read
       packages: read
@@ -388,10 +388,12 @@ jobs:
         run: |
           shellcheck -x infra/recette/coeur/demarrer.sh infra/recette/keycloak/*.sh infra/recette/verifier-client-coeur.sh \
             infra/recette/deployer.sh infra/scripts/essayer-client-coeur-recette.sh infra/scripts/tester-client-coeur-demarrer.sh infra/scripts/tester-generer-secret-coeur.sh \
-            infra/scripts/controler-royaume-recette.sh
+            infra/scripts/controler-royaume-recette.sh infra/scripts/tester-coeur-ticket-demarrer.sh infra/scripts/tester-generer-cle-ticket.sh
           infra/scripts/controler-royaume-recette.sh
           infra/scripts/tester-client-coeur-demarrer.sh
           infra/scripts/tester-generer-secret-coeur.sh
+          infra/scripts/tester-coeur-ticket-demarrer.sh
+          infra/scripts/tester-generer-cle-ticket.sh
 
       # Secrets jetables comme le serveur les a : le secret du client fidju-backend est VIDE (créé ainsi par
       # deployer.sh). Fonctions d'attente partagées par les étapes suivantes.
@@ -405,6 +407,10 @@ jobs:
             chmod 0444 "$secrets_dir/$s"
           done
           install -m 0444 /dev/null "$secrets_dir/passenger_ticket_public_keys"
+          # Clé PRIVÉE du ticket (cœur) : fichier vide, comme le crée deployer.sh (connexion du passager fermée).
+          install -m 0444 /dev/null "$secrets_dir/passenger_ticket_private_key"
+          # Interrupteur d'ouverture : vide, comme le crée deployer.sh (écrit OUVERT par le seul geste du titulaire).
+          install -m 0444 /dev/null "$secrets_dir/passenger_login_open"
           install -m 0444 /dev/null "$secrets_dir/fidju_backend_client_secret"
           # SMS LAfricaMobile du cœur (#353) : quatre fichiers vides, comme les crée deployer.sh.
           for s in fidju_sms_account_id fidju_sms_password fidju_sms_allowed_numbers fidju_sms_daily_cap; do
@@ -438,6 +444,17 @@ jobs:
             [ -n "$depuis" ] || { echo "Heure de démarrage de Keycloak introuvable." >&2; return 1; }
             infra/scripts/attendre-reglages-keycloak.sh "$depuis"
           }
+          # Code HTTP d'un POST sans jeton vers le cœur, fait depuis son conteneur (pas de curl dans l'image). Corps
+          # volontairement INVALIDES : fermée, la route répond 401 avant de lire le corps ; ouverte, elle le refuse en 400
+          # sans générer de code, sans envoyer de SMS (le numéro et l'identifiant sont rejetés à la validation).
+          statut_coeur() { # chemin, corps JSON
+            docker compose exec -T coeur bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "POST %s HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s" "$1" "${#2}" "$2" >&3 && head -n 1 <&3' _ "$1" "$2" | tr -d '\r' | awk '{print $2}'
+          }
+          # « requestOtp verifyOtp » : les deux codes HTTP, dans cet ordre.
+          statuts_passager() {
+            echo "$(statut_coeur /api/v1/auth/otp/requests '{"phoneNumber":"pas-un-numero"}') $(statut_coeur /api/v1/auth/otp/verifications '{"otpRequestId":"pas-un-uuid"}')"
+          }
+          ligne_passager() { docker compose logs --no-color coeur | grep -F '[fidju-coeur] connexion du passager' | tail -n 1; }
           essayer() { # mode [ancien secret]
             printf '%s' "$(<"$RUNNER_TEMP/essai-ci")" |
               infra/scripts/essayer-client-coeur-recette.sh "$1" http://localhost:8180/auth fidju-essai-ci "$FIDJU_SECRETS_DIR" "${2:-}"
@@ -478,6 +495,10 @@ jobs:
           grep -qF 'faux fournisseur Keycloak actif' <<<"$logs"
           # SMS (#353) : fichiers vides montés, le vrai cœur démarre sain sur le faux fournisseur de SMS.
           grep -qF '[fidju-coeur] SMS : faux fournisseur (identifiants LAfricaMobile non posés' <<<"$logs"
+          # Connexion du passager (#671) : clé privée VIDE montée, les DEUX routes répondent 401 (sans appel réel : corps invalides).
+          grep -qF '[fidju-coeur] connexion du passager : FERMÉE, clé de signature du ticket absente' <<<"$logs"
+          statuts="$(statuts_passager)"
+          [ "$statuts" = "401 401" ] || { echo "requestOtp et verifyOtp devraient répondre 401 sans clé, reçu : $statuts" >&2; exit 1; }
           grep -c 'faux fournisseur Keycloak actif' <<<"$logs" > "$RUNNER_TEMP/avertissements-faux-avant"
           echo "Cœur sain, faux annuaire, fichier de secret vide monté : comportement d'avant."
           # Le même fichier vide, force le fournisseur « keycloak » en contournant le choix du démarrage : le cœur
@@ -759,10 +780,111 @@ jobs:
           fi
           cat "$RUNNER_TEMP/controles/reglages-illisible.log"
           grep -qF 'ATTENTION : client fidju-backend : le fichier fidju_backend_client_secret est illisible' "$RUNNER_TEMP/controles/reglages-illisible.log"
+          # La ligne ATTENTION s'écrit AVANT la désactivation du client : attendre la fin des réglages du nouveau processus
+          # avant de lire l'état du client (sinon la lecture arrive parfois entre les deux).
+          depuis="$(docker inspect --format '{{.State.StartedAt}}' "$(docker compose ps -q keycloak)")"
+          for _ in $(seq 1 60); do
+            [ -z "$(docker compose logs --no-color --since "$depuis" keycloak 2>&1 | grep -F 'réglages terminés' || true)" ] || break
+            sleep 2
+          done
           essayer desactive "$RUNNER_TEMP/bon-secret" | tee "$RUNNER_TEMP/controles/essai-illisible.log"
           chmod u+w "$fichier"; cat "$RUNNER_TEMP/bon-secret" > "$fichier"; chmod 0444 "$fichier"
           redemarrer_keycloak | tee "$RUNNER_TEMP/controles/reglages-retour.log"
           infra/recette/verifier-client-coeur.sh "$FIDJU_SECRETS_DIR"
+
+      # Connexion du passager (#671 ; choix de configuration de la recette, la question 91 reste ouverte) : les DEUX routes s'ouvrent ensemble avec le VRAI script de génération de la
+      # clé (generer-cle-ticket.sh), le VRAI cœur, le VRAI Keycloak ; fermées toutes les deux sans clé, avec une clé mal formée
+      # (le cœur ne tombe pas) et avec le faux annuaire. Corps invalides : jamais de code généré, jamais de SMS, aucun appel à
+      # LAfricaMobile. Clé jetable, créée sur le runner.
+      - name: Connexion du passager, routes fermées puis ouvertes ensemble
+        # Deux redémarrages de Keycloak (3 à 4 min chacun) par le script de génération, plusieurs redémarrages du cœur.
+        timeout-minutes: 35
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/aide.sh"
+          export FIDJU_RACINE="$RUNNER_TEMP"
+          cle="$FIDJU_SECRETS_DIR/passenger_ticket_private_key"
+          interr="$FIDJU_SECRETS_DIR/passenger_login_open"
+          admin="$FIDJU_SECRETS_DIR/fidju_backend_client_secret"
+          attendu_fermees() { # motif de la ligne du cœur, étape
+            attendre_sain coeur 300
+            local statuts ligne
+            statuts="$(statuts_passager)"
+            ligne="$(ligne_passager)"
+            [ "$statuts" = "401 401" ] || { echo "$2 : les deux routes devraient répondre 401, reçu : $statuts" >&2; exit 1; }
+            grep -qF "connexion du passager : FERMÉE, $1" <<<"$ligne" || { echo "$2 : ligne attendue « FERMÉE, $1 », reçu : $ligne" >&2; exit 1; }
+            echo "$2 : 401 sur requestOtp et verifyOtp ; $ligne"
+          }
+          [ ! -s "$interr" ] || { echo "L'interrupteur devrait être vide (comme le crée deployer.sh)." >&2; exit 1; }
+          [ ! -s "$cle" ] || { echo "Le fichier de la clé privée devrait être vide (comme le crée deployer.sh)." >&2; exit 1; }
+          # 1. Secret du client fidju-backend posé, clé absente : fermées.
+          attendu_fermees 'clé de signature du ticket absente' "1. sans clé"
+          # 2. Le geste du titulaire : le vrai script écrit la clé SUR PLACE dans le fichier vide, Keycloak l'accepte, puis le
+          # cœur est redémarré et ouvre les deux routes.
+          inode="$(stat -c %i "$cle")"; inode_interr="$(stat -c %i "$interr")"
+          bash infra/recette/keycloak/generer-cle-ticket.sh | tee "$RUNNER_TEMP/controles/generer-cle-ticket.log"
+          [ "$(stat -c %i "$cle")" = "$inode" ] && [ "$(stat -c %a "$cle")" = 444 ] || { echo "La clé doit être écrite sur place, en 0444." >&2; exit 1; }
+          [ "$(<"$interr")" = OUVERT ] && [ "$(stat -c %i "$interr")" = "$inode_interr" ] || { echo "L'interrupteur doit contenir OUVERT, écrit sur place." >&2; exit 1; }
+          grep -qF 'terminé : la connexion du passager est OUVERTE' "$RUNNER_TEMP/controles/generer-cle-ticket.log"
+          if grep -q 'PRIVATE KEY' "$RUNNER_TEMP/controles/generer-cle-ticket.log"; then echo "Le script a affiché la clé." >&2; exit 1; fi
+          attendre_sain coeur 300
+          statuts="$(statuts_passager)"
+          case "$statuts" in
+            *401*|"") echo "Ouvertes : ni 401 ni réponse vide attendus sur les deux routes, reçu : $statuts" >&2; exit 1 ;;
+            4[0-9][0-9]\ 4[0-9][0-9]) echo "2. clé posée : requestOtp et verifyOtp répondent $statuts (corps invalides refusés à la validation : aucun code, aucun SMS)." ;;
+            *) echo "Ouvertes : 4xx attendu sur les deux routes (corps invalides), reçu : $statuts" >&2; exit 1 ;;
+          esac
+          # La clé est lue dans le fichier (configtree), jamais dans une variable ni un argument ; le cœur a reçu l'adresse de
+          # Keycloak et exactement les limites de l'ADR 0078.
+          env_coeur="$(docker compose exec -T coeur sh -c "tr '\\0' '\\n' </proc/1/environ")"
+          args_coeur="$(docker compose exec -T coeur sh -c "tr '\\0' ' ' </proc/1/cmdline")"
+          for v in FIDJU_ACCOUNT_PASSENGER_TICKET_SERVER_URL=http://keycloak:8080/auth FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_LIMIT=20 \
+            FIDJU_ANONYMOUS_REQUEST_OTP_PER_IP_WINDOW=15m FIDJU_ACCOUNT_OTP_GLOBAL_SMS_LIMIT=100 FIDJU_ACCOUNT_OTP_GLOBAL_SMS_WINDOW=1h \
+            FIDJU_ACCOUNT_OTP_MIN_RESPONSE_TIME=2s FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER=fidju-coeur-recette \
+            FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE=fidju-keycloak-passager-recette; do
+            grep -qxF "$v" <<<"$env_coeur" || { echo "Variable attendue absente du cœur : $v" >&2; exit 1; }
+          done
+          if grep -q 'PRIVATE_KEY' <<<"$env_coeur" || grep -qF 'passenger-ticket' <<<"$args_coeur"; then echo "La clé est dans l'environnement ou les arguments du cœur." >&2; exit 1; fi
+          morceau="$(sed -n 2p "$cle")"
+          [ "${#morceau}" -ge 40 ] || { echo "Clé inattendue." >&2; exit 1; }
+          journaux="$(docker compose logs --no-color 2>&1)"
+          if grep -qF -- "$morceau" <<<"$journaux"; then echo "CLÉ DANS UN JOURNAL." >&2; exit 1; fi
+          # shellcheck disable=SC2046
+          if docker inspect $(docker compose ps -q) | grep -qF -- "$morceau"; then echo "CLÉ DANS LA CONFIGURATION D'UN CONTENEUR." >&2; exit 1; fi
+          cp "$cle" "$RUNNER_TEMP/cle-essai"
+          # 2b. Clé posée et bien formée, MAIS interrupteur vide (clé déjà sur le serveur sans le geste) : fermées.
+          chmod u+w "$interr"; : > "$interr"; chmod 0444 "$interr"
+          docker compose restart coeur >/dev/null
+          attendu_fermees "clé de signature posée mais le geste d'ouverture n'est pas fait" "2b. clé sans interrupteur"
+          chmod u+w "$interr"; printf 'OUVERT' > "$interr"; chmod 0444 "$interr"
+          # 3. Faux annuaire (secret du client fidju-backend vidé, clé bien posée) : fermées, avec la cause.
+          cp "$admin" "$RUNNER_TEMP/admin-essai"
+          chmod u+w "$admin"; : > "$admin"; chmod 0444 "$admin"
+          docker compose restart coeur >/dev/null
+          attendu_fermees "ATTENTION, clé de signature posée mais l'administration des comptes n'est pas sur le vrai Keycloak" "3. faux annuaire"
+          chmod u+w "$admin"; cat "$RUNNER_TEMP/admin-essai" > "$admin"; chmod 0444 "$admin"
+          # 4. Clé mal formée : le cœur démarre (jamais de recette qui tombe), fermées, contenu jamais écrit.
+          chmod u+w "$cle"; printf '%s' 'ESSAI-CI-CLE-MAL-FORMEE' > "$cle"; chmod 0444 "$cle"
+          docker compose restart coeur >/dev/null
+          attendu_fermees "ATTENTION, le fichier de la clé de signature du ticket n'est pas une clé EC P-256" "4. clé mal formée"
+          if docker compose logs --no-color coeur | grep -qF 'ESSAI-CI-CLE-MAL-FORMEE'; then echo "Le contenu du fichier figure dans le journal." >&2; exit 1; fi
+          # 5. Geste d'urgence : l'interrupteur vidé sur place puis le cœur redémarré suffisent à fermer les deux routes.
+          chmod u+w "$cle"; cat "$RUNNER_TEMP/cle-essai" > "$cle"; chmod 0444 "$cle"
+          docker compose restart coeur >/dev/null
+          attendre_sain coeur 300
+          case "$(statuts_passager)" in *401*) echo "Clé rétablie : les routes devraient s'ouvrir." >&2; exit 1 ;; esac
+          chmod u+w "$interr"; : > "$interr"; chmod 0444 "$interr"
+          docker compose restart coeur >/dev/null
+          attendu_fermees "clé de signature posée mais le geste d'ouverture n'est pas fait" "5. interrupteur vidé (urgence)"
+          # 6. Le vrai script va jusqu'à une fin FERMÉE (faux annuaire) : il vide l'interrupteur ; poser ensuite le secret du client
+          # fidju-backend et redémarrer le cœur n'ouvre rien sans un nouveau passage complet.
+          chmod u+w "$admin"; : > "$admin"; chmod 0444 "$admin"
+          bash infra/recette/keycloak/generer-cle-ticket.sh | tee "$RUNNER_TEMP/controles/generer-cle-ticket-fermee.log"
+          grep -qF 'reste FERMÉE' "$RUNNER_TEMP/controles/generer-cle-ticket-fermee.log" || { echo "6. le script devait finir sur « reste FERMÉE »." >&2; exit 1; }
+          [ ! -s "$interr" ] || { echo "6. l'interrupteur devrait être vidé après une fin FERMÉE du script." >&2; exit 1; }
+          chmod u+w "$admin"; cat "$RUNNER_TEMP/admin-essai" > "$admin"; chmod 0444 "$admin"
+          docker compose restart coeur >/dev/null
+          attendu_fermees "clé de signature posée mais le geste d'ouverture n'est pas fait" "6. fin FERMÉE puis secret fidju-backend posé"
 
       - name: Journaux des services
         if: failure()
@@ -817,7 +939,8 @@ jobs:
             infra/scripts/controler-clients-tablette.sh infra/scripts/tester-controler-clients-tablette.sh \
             infra/scripts/tester-enroler-tablette.sh infra/scripts/essayer-connexion-passager-recette.sh \
             infra/recette/coeur/demarrer.sh infra/scripts/essayer-client-coeur-recette.sh infra/scripts/tester-client-coeur-demarrer.sh infra/scripts/tester-generer-secret-coeur.sh \
-            infra/scripts/controler-reglages-coeur-recette.sh infra/scripts/tester-controler-reglages-coeur-recette.sh
+            infra/scripts/controler-reglages-coeur-recette.sh infra/scripts/tester-controler-reglages-coeur-recette.sh \
+            infra/scripts/tester-coeur-ticket-demarrer.sh infra/scripts/tester-generer-cle-ticket.sh
           # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 10 ou 14 (le mot de passe d'origine est détruit).
           grep -Eq '^\$2a\$(10|14)\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
           infra/scripts/controler-royaume-recette.sh
@@ -833,6 +956,9 @@ jobs:
           # Client du cœur (#702) : logique de demarrer.sh et choix de l'annuaire, jouées sans Keycloak.
           infra/scripts/tester-client-coeur-demarrer.sh
           infra/scripts/tester-generer-secret-coeur.sh
+          # Connexion du passager (#671) : ouverture des deux routes d'après la clé, l'interrupteur et le client fidju-backend, jouée sans Keycloak ; génération de la clé.
+          infra/scripts/tester-coeur-ticket-demarrer.sh
+          infra/scripts/tester-generer-cle-ticket.sh
 
       # Extraction du fond de carte (L1-TRK-03), essayée sans réseau : source PMTiles et paquet de
       # glyphes factices. Dépendance vérifiée par empreinte (--require-hashes).
@@ -880,6 +1006,10 @@ jobs:
           done
           # Clé publique du ticket du passager : fichier vide, comme le crée deployer.sh (aucune clé : tout ticket refusé).
           install -m 0444 /dev/null "$secrets_dir/passenger_ticket_public_keys"
+          # Clé PRIVÉE du ticket (cœur) : fichier vide, comme le crée deployer.sh (connexion du passager fermée).
+          install -m 0444 /dev/null "$secrets_dir/passenger_ticket_private_key"
+          # Interrupteur d'ouverture : vide, comme le crée deployer.sh (écrit OUVERT par le seul geste du titulaire).
+          install -m 0444 /dev/null "$secrets_dir/passenger_login_open"
           # Secret du client fidju-backend (#702) : fichier vide, comme le crée deployer.sh (faux annuaire des comptes).
           install -m 0444 /dev/null "$secrets_dir/fidju_backend_client_secret"
           # SMS LAfricaMobile du cœur (#353) : quatre fichiers vides, comme les crée deployer.sh (faux fournisseur de SMS).
@@ -917,9 +1047,10 @@ jobs:
             jq -e '[.services | to_entries[] | .key as $s | (.value.ports // [])[]
                     | select(.host_ip != "127.0.0.1" and ($s != "frontal" or ((.published | tostring) | IN("80", "443") | not)))]
                    | length == 0'
-          # Réglages décidés du cœur (ADR 0089 et 0090) : les trois valeurs sont dans le rendu ; le rendu ne contient
-          # ni limite de requestOtp ni clé du ticket ; le Caddyfile ne déclare ni proxy de confiance ni réécriture de
-          # X-Forwarded-For. Lecture de la configuration seulement : aucun comportement de pile n'est prouvé ici.
+          # Réglages décidés du cœur (ADR 0078, 0089, 0090) : les trois valeurs sont dans le rendu ; l'ouverture de la
+          # connexion du passager est décidée par demarrer.sh seul (clé et interrupteur montés en secrets, point d'entrée du cœur
+          # /opt/fidju/demarrer.sh, aucune limite de requestOtp ni variable d'ouverture dans le rendu, limites de l'ADR 0078 posées par demarrer.sh) ; le Caddyfile ne déclare ni proxy de confiance ni
+          # réécriture de X-Forwarded-For. Lecture de la configuration seulement : le comportement est prouvé plus bas.
           infra/scripts/controler-reglages-coeur-recette.sh
           # Le contrôle échoue quand une valeur manque ou change ; un .env ou le shell ne change pas les valeurs.
           infra/scripts/tester-controler-reglages-coeur-recette.sh

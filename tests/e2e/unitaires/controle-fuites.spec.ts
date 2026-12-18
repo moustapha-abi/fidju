@@ -102,7 +102,7 @@ test.describe('contrôle de fuite du workflow', () => {
 
   test('forme de jeton et numéro en clair, dans un fichier à octet nul (grep -I l\'ignorait)', () => {
     const f = poser('journal.log', Buffer.from(`début\u0000jeton=${FAUX_JWT}\nnuméro ${NUMERO}\n`));
-    expect(controler([dossier])).toEqual([{ fichier: f, jwt: 1, numeros: 1, codes: 0, jetons: 0 }]);
+    expect(controler([dossier])).toEqual([{ fichier: f, jwt: 1, numeros: 1, codes: 0, jetons: 0, cle: 0, sms: 0 }]);
   });
 
   test('zip en base64 dans un index HTML, deux niveaux (zip puis pièce jointe en base64)', () => {
@@ -120,7 +120,7 @@ test.describe('contrôle de fuite du workflow', () => {
       'test-results/rapport.json',
       JSON.stringify({ suites: [{ attachments: [{ name: 'JRN', contentType: 'application/json', body: base64(`{"to":"${NUMERO.slice(1)}"}`) }] }] }),
     );
-    expect(controler([dossier])).toEqual([{ fichier: f, jwt: 0, numeros: 1, codes: 0, jetons: 0 }]);
+    expect(controler([dossier])).toEqual([{ fichier: f, jwt: 0, numeros: 1, codes: 0, jetons: 0, cle: 0, sms: 0 }]);
   });
 
   test('base64url et gzip', () => {
@@ -133,13 +133,25 @@ test.describe('contrôle de fuite du workflow', () => {
     const encode = base64(`{"jeton":"${FAUX_JWT}","n":"${NUMERO}"}`);
     const coupe = encode.replace(/(.{20})/g, '$1\n');
     const f1 = poser('coupe.txt', `debut\n${coupe}\nfin`);
-    expect(controler([dossier])).toEqual([{ fichier: f1, jwt: 1, numeros: 1, codes: 0, jetons: 0 }]);
+    expect(controler([dossier])).toEqual([{ fichier: f1, jwt: 1, numeros: 1, codes: 0, jetons: 0, cle: 0, sms: 0 }]);
     rmSync(f1);
     for (const prefixe of ['a', 'ab', 'abc', 'abcd']) {
       const f = poser(`colle-${prefixe}.txt`, `${prefixe}${encode}`);
-      expect(controler([dossier]), prefixe).toEqual([{ fichier: f, jwt: 1, numeros: 1, codes: 0, jetons: 0 }]);
+      expect(controler([dossier]), prefixe).toEqual([{ fichier: f, jwt: 1, numeros: 1, codes: 0, jetons: 0, cle: 0, sms: 0 }]);
       rmSync(f);
     }
+  });
+
+  test('clé privée (en-tête PEM) et texte exact du SMS : trouvés, y compris dans du base64, sans afficher le contenu', () => {
+    const pem = poser('cle.txt', '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----');
+    const ec = poser('ec.txt', '-----BEGIN EC PRIVATE KEY-----');
+    const sms = poser('sms.log', 'envoi : Votre code FIDJU : 654321. Ne le donnez a personne.');
+    const code = poser('encode.json', JSON.stringify({ corps: base64('Votre code FIDJU : 1234') }));
+    poser('propre.log', 'BEGIN PUBLIC KEY et Votre code FIDJU : ABC ne sont pas des fuites');
+    const trouves = controler([dossier]);
+    expect(trouves.map((t) => t.fichier).sort()).toEqual([pem, ec, sms, code].sort());
+    expect(trouves.find((t) => t.fichier === pem)).toMatchObject({ cle: 1, sms: 0 });
+    expect(trouves.find((t) => t.fichier === sms)).toMatchObject({ cle: 0, sms: 1 });
   });
 
   test('contrôle incomplet : budget dépassé, archive illisible, trop de niveaux ; jamais « aucune fuite »', () => {
@@ -201,9 +213,14 @@ test.describe('étape de contrôle du workflow', () => {
     expect(workflow).toContain('id: controle-fuites');
     expect(workflow).toContain('node tests/e2e/outils/controle-fuites.cjs "${options[@]}"');
     expect(workflow).toContain('options=(--supprimer --secrets "$fichier_secrets")');
-    for (const etape of ['Conserver les rapports Playwright', 'Conserver les journaux']) {
+    const conditions: Record<string, string> = {
+      'Conserver les rapports Playwright': "${{ always() && steps.controle-fuites.outcome == 'success' }}",
+      // Les journaux ne sont déposés qu'en cas d'échec.
+      'Conserver les journaux': "${{ failure() && steps.controle-fuites.outcome == 'success' }}",
+    };
+    for (const [etape, attendue] of Object.entries(conditions)) {
       const condition = new RegExp(`- name: ${etape}\\n\\s+if: (.*)\\n`).exec(workflow)?.[1];
-      expect(condition, etape).toBe("${{ always() && steps.controle-fuites.outcome == 'success' }}");
+      expect(condition, etape).toBe(attendue);
     }
   });
 
@@ -276,7 +293,7 @@ test.describe('contrôle des codes et des jetons exacts', () => {
 
   test('code dans un journal : trouvé, entre deux caractères qui ne sont ni chiffre ni lettre', () => {
     const f = poser('coeur.log', `2026-12-18 INFO sms envoyé\nVotre code FIDJU : ${CODE}. Ne le donnez pas\n{"otp":"${AUTRE_CODE}"}\n`);
-    expect(controler([cible()], { secrets: SECRETS })).toEqual([{ fichier: f, jwt: 0, numeros: 0, codes: 2, jetons: 0 }]);
+    expect(controler([cible()], { secrets: SECRETS })).toEqual([{ fichier: f, jwt: 0, numeros: 0, codes: 2, jetons: 0, cle: 0, sms: 1 }]);
   });
 
   test('code dans une pièce jointe encodée (base64 de rapport.json) et dans le zip de l\'index HTML', () => {
@@ -505,6 +522,9 @@ test.describe('conditions du workflow pour les codes et les jetons exacts', () =
     expect(condition).toContain('failure');
     expect(condition).not.toContain('skipped');
     expect(bloc).toContain('rm -f "$fichier_secrets"');
+    // Le shell de l'étape est `bash -e` : sans « || », un contrôle en échec l'arrêterait avant la suppression des rapports.
+    expect(bloc).toContain('"$JOURNAUX" || code=$?');
+    expect(bloc).toContain('rm -rf tests/e2e/playwright-report tests/e2e/test-results');
     // Les cibles contrôlées restent les mêmes ; le fichier des secrets n'en fait pas partie.
     expect(bloc).toContain('tests/e2e/playwright-report tests/e2e/test-results "$JOURNAUX"');
   });

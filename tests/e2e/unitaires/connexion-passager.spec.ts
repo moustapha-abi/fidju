@@ -132,6 +132,13 @@ test.describe('masquage et recherche de fuites', () => {
     expect(lu['phoneNumber']).toBe('+221*******07');
   });
 
+  test('masquerCorps : un code d\'erreur textuel reste lisible, un code à chiffres est masqué', () => {
+    for (const code of ['OTP_LOCKED', 'OTP_INVALID', 'OTP_EXPIRED', 'RATE_LIMITED']) {
+      expect((masquerCorps({ code }) as Record<string, unknown>)['code']).toBe(code);
+    }
+    expect((masquerCorps({ code: '1234' }) as Record<string, unknown>)['code']).toBe('[code masqué, 4 chiffres]');
+  });
+
   test('chercherFuites : codes seuls, jetons, numéros avec ou sans +, forme de jeton ; jamais une valeur dans le résultat', () => {
     const texte = [
       'code=123456 fini',

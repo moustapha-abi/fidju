@@ -36,6 +36,8 @@ const zlib = require('node:zlib');
 const MOTIFS = {
   jwt: /eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g,
   numeros: /\+?2210000030[0-9]{2}/g,
+  cle: /BEGIN [A-Z ]*PRIVATE KEY/g,
+  sms: /Votre code FIDJU : [0-9]{4,8}/g,
 };
 /** Longueur minimale d'une suite de caractères base64 (ou base64url) pour valoir un décodage. */
 const SUITE_BASE64_MIN = 16;
@@ -191,18 +193,17 @@ function entreesZip(buf, incomplet = () => {}) {
 }
 
 /**
- * Cherche dans un contenu (Buffer) puis dans tout ce qu'on peut en décoder. Rend `{ jwt, numeros, codes, jetons }` :
+ * Cherche dans un contenu (Buffer) puis dans tout ce qu'on peut en décoder. Rend `{ jwt, numeros, cle, sms, codes, jetons }` :
  * nombres de trouvailles, tous niveaux confondus. `budget.secrets` (`{ codes, jetons }`) donne les valeurs exactes.
  */
 function chercherDansContenu(contenu, profondeur, budget) {
   budget.raisons = budget.raisons ?? new Set();
   const incomplet = (raison) => budget.raisons.add(raison);
-  const total = { jwt: 0, numeros: 0, codes: 0, jetons: 0 };
+  const total = { jwt: 0, numeros: 0, cle: 0, sms: 0, codes: 0, jetons: 0 };
   const ajouter = (autre) => {
-    total.jwt += autre.jwt;
-    total.numeros += autre.numeros;
-    total.codes += autre.codes;
-    total.jetons += autre.jetons;
+    for (const nom of Object.keys(total)) {
+      total[nom] += autre[nom];
+    }
   };
   const secrets = budget.secrets ?? { codes: [], jetons: [] };
   budget.motifCodes = budget.motifCodes ?? motifDesCodes(secrets.codes);
@@ -276,7 +277,7 @@ function fichiersDe(cibles) {
 }
 
 /**
- * Contrôle des cibles. Rend `{ fuites, incomplets }` : `fuites` = `[{ fichier, jwt, numeros }]`, `incomplets` =
+ * Contrôle des cibles. Rend `{ fuites, incomplets }` : `fuites` = `[{ fichier, jwt, numeros, cle, sms, codes, jetons }]`, `incomplets` =
  * `[{ fichier, raisons }]` pour les fichiers qui n'ont pas pu être contrôlés en entier (jamais un contenu).
  * `options.budget` (octets décodés au plus, par fichier) sert aux tests ; `options.secrets` (`{ codes, jetons }`) donne les
  * valeurs exactes à chercher.
@@ -288,9 +289,9 @@ function controlerComplet(cibles, options = {}) {
     const budget = { octets: 0, max: options.budget, secrets: options.secrets };
     const trouve = chercherDansContenu(fs.readFileSync(fichier), 0, budget);
     const raisons = [...(budget.raisons ?? [])];
-    const fautif = trouve.jwt > 0 || trouve.numeros > 0 || trouve.codes > 0 || trouve.jetons > 0;
+    const fautif = Object.values(trouve).some((n) => n > 0);
     if (fautif) {
-      fuites.push({ fichier, jwt: trouve.jwt, numeros: trouve.numeros, codes: trouve.codes, jetons: trouve.jetons });
+      fuites.push({ fichier, ...trouve });
     }
     if (raisons.length > 0) {
       incomplets.push({ fichier, raisons });
@@ -355,7 +356,7 @@ if (require.main === module) {
   const { fuites, incomplets } = controlerComplet(cibles, { supprimer, secrets });
   for (const f of fuites) {
     console.log(
-      `FUITE : ${f.fichier} (forme de jeton : ${f.jwt}, numéros de test : ${f.numeros}, codes de test : ${f.codes}, ` +
+      `FUITE : ${f.fichier} (forme de jeton : ${f.jwt}, numéros de test : ${f.numeros}, clé privée : ${f.cle}, SMS : ${f.sms}, codes de test : ${f.codes}, ` +
         `jetons exacts : ${f.jetons}). Contenu non affiché${supprimer ? ' ; fichier supprimé' : ''}.`,
     );
   }
