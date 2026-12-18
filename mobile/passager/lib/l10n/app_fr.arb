@@ -676,9 +676,21 @@
   },
   "trackingPositionWaiting": "La position du tricycle n'est pas encore arrivée.",
   "@trackingPositionWaiting": {
-    "description": "Ligne du suivi (de ACCEPTEE à EN_COURSE) tant qu'aucune position du chauffeur n'a été reçue, ou quand le direct de la position est refusé ou en panne."
+    "description": "Ligne du suivi (de ACCEPTEE à EN_COURSE) tant qu'aucune position du chauffeur n'a été reçue, ou quand le direct de la position est coupé avant la première position."
   },
-  "trackingMapUnavailable": "La carte ne s'affiche pas pour le moment. Le suivi de votre course continue.",
+  "trackingPositionUnavailable": "La position du tricycle n'est pas disponible pour le moment.",
+  "@trackingPositionUnavailable": {
+    "description": "Ligne du suivi (de ACCEPTEE à EN_COURSE) quand la position du chauffeur n'est plus demandée après les refus consécutifs du direct : le suivi du statut continue."
+  },
+  "trackingMapLabelPickup": "Départ",
+  "@trackingMapLabelPickup": {
+    "description": "Légende du repère de départ sur la carte du suivi (épingle noire), lisible sans la couleur."
+  },
+  "trackingMapLabelDropoff": "Destination",
+  "@trackingMapLabelDropoff": {
+    "description": "Légende du repère de destination sur la carte du suivi (épingle verte), lisible sans la couleur."
+  },
+  "trackingMapUnavailable": "La carte ne s'affiche pas. Le suivi continue.",
   "@trackingMapUnavailable": {
     "description": "Message sur la carte du suivi quand elle ne peut pas démarrer (configuration ou style) ; les étapes et les boutons restent utilisables."
   },

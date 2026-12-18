@@ -57,6 +57,11 @@ class SearchingScreen extends ConsumerStatefulWidget {
 class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsBindingObserver {
   late final RideTrackingController _tracking;
 
+  /// L'app n'est plus au premier plan (`inactive`, `hidden`, `paused`) : la carte et la
+  /// position sont retirées de l'écran, pour que l'image gardée par le système (aperçu des
+  /// apps récentes) n'en montre aucune.
+  bool _leftForeground = false;
+
   @override
   void initState() {
     super.initState();
@@ -70,17 +75,25 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Arrière-plan : relecture suspendue et direct fermé. Premier plan : reprise,
-    // relecture immédiate. `inactive` (volet, appel) est passager : sans effet.
+    // relecture immédiate. `inactive` (volet, appel, aperçu des apps récentes) est passager :
+    // le direct continue, mais la carte et la position ne sont plus dessinées.
     switch (state) {
       case AppLifecycleState.resumed:
+        _setLeftForeground(false);
         _tracking.resume();
+      case AppLifecycleState.inactive:
+        _setLeftForeground(true);
       case AppLifecycleState.hidden ||
           AppLifecycleState.paused ||
           AppLifecycleState.detached:
+        _setLeftForeground(true);
         _tracking.pause();
-      case AppLifecycleState.inactive:
-        break;
     }
+  }
+
+  void _setLeftForeground(bool value) {
+    if (_leftForeground == value || !mounted) return;
+    setState(() => _leftForeground = value);
   }
 
   @override
@@ -148,7 +161,12 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
               child: Center(
                 child: SingleChildScrollView(
                   key: const ValueKey<String>('tracking-content'),
-                  padding: const EdgeInsets.all(FidjuSpacing.xl),
+                  padding: const EdgeInsets.fromLTRB(
+                    FidjuSpacing.xl,
+                    FidjuSpacing.sm,
+                    FidjuSpacing.xl,
+                    FidjuSpacing.xl,
+                  ),
                   child: ride == null
                       ? _NoRide(
                           text: text,
@@ -171,8 +189,10 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
                                 ride: ride,
                                 text: text,
                                 onBackHome: backHome,
-                                position: tracking.position,
+                                position: _leftForeground ? null : tracking.position,
                                 positionLive: tracking.positionLive,
+                                positionHidden: _leftForeground,
+                                positionUnavailable: tracking.positionUnavailable,
                               )),
                 ),
               ),
@@ -255,6 +275,8 @@ class _Body extends StatelessWidget {
     required this.onBackHome,
     required this.position,
     required this.positionLive,
+    required this.positionHidden,
+    required this.positionUnavailable,
   });
 
   final TrackedRide ride;
@@ -262,6 +284,8 @@ class _Body extends StatelessWidget {
   final VoidCallback onBackHome;
   final DriverPosition? position;
   final bool positionLive;
+  final bool positionHidden;
+  final bool positionUnavailable;
 
   @override
   Widget build(BuildContext context) {
@@ -276,6 +300,8 @@ class _Body extends StatelessWidget {
         text: text,
         position: position,
         positionLive: positionLive,
+        positionHidden: positionHidden,
+        positionUnavailable: positionUnavailable,
       ),
       TrackingStage.completed => _Completed(ride: ride, text: text, onBackHome: onBackHome),
       TrackingStage.paid => _Closed(
@@ -491,12 +517,20 @@ class _Following extends StatelessWidget {
     required this.text,
     required this.position,
     required this.positionLive,
+    required this.positionHidden,
+    required this.positionUnavailable,
   });
 
   final TrackedRide ride;
   final TextTheme text;
   final DriverPosition? position;
   final bool positionLive;
+
+  /// Vrai quand l'app a quitté le premier plan : ni carte, ni position, ni ligne d'attente.
+  final bool positionHidden;
+
+  /// Vrai quand la position n'est plus demandée (refus consécutifs du direct).
+  final bool positionUnavailable;
 
   /// Bandeau de `ACCEPTEE` : le temps d'arrivée en minutes seulement quand le cœur l'a servi
   /// avec la position reçue en direct (jamais une durée inventée, jamais « 0 min », jamais un
@@ -554,8 +588,8 @@ class _Following extends StatelessWidget {
         if (position != null) ...<Widget>[
           TrackingMapCard(ride: ride, position: position!, live: positionLive),
           const SizedBox(height: FidjuSpacing.lg),
-        ] else ...<Widget>[
-          _PositionWaiting(text: text),
+        ] else if (!positionHidden) ...<Widget>[
+          _PositionWaiting(text: text, unavailable: positionUnavailable),
           const SizedBox(height: FidjuSpacing.lg),
         ],
         _Steps(current: current, text: text),
@@ -603,12 +637,14 @@ class _Following extends StatelessWidget {
   }
 }
 
-/// Ligne qui dit que la position du tricycle n'est pas encore arrivée : la carte n'apparaît
-/// qu'avec la première position, et l'écran reste complet sans elle.
+/// Ligne qui dit que la position du tricycle n'est pas encore arrivée, ou, quand elle n'est
+/// plus demandée, qu'elle n'est pas disponible : la carte n'apparaît qu'avec la première
+/// position, et l'écran reste complet sans elle.
 class _PositionWaiting extends StatelessWidget {
-  const _PositionWaiting({required this.text});
+  const _PositionWaiting({required this.text, required this.unavailable});
 
   final TextTheme text;
+  final bool unavailable;
 
   @override
   Widget build(BuildContext context) {
@@ -623,7 +659,7 @@ class _PositionWaiting extends StatelessWidget {
         const SizedBox(width: FidjuSpacing.sm),
         Expanded(
           child: Text(
-            l10n.trackingPositionWaiting,
+            unavailable ? l10n.trackingPositionUnavailable : l10n.trackingPositionWaiting,
             style: text.bodyMedium!.copyWith(color: FidjuColors.gray600),
           ),
         ),

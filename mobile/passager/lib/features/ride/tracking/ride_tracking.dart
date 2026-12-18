@@ -57,7 +57,13 @@ enum TrackingIssue {
 /// Tout état construit sans elle l'efface : course changée, session fermée, fin de course.
 class TrackingState {
   /// Crée un état.
-  const TrackingState({this.ride, this.issue, this.position, this.positionLive = false});
+  const TrackingState({
+    this.ride,
+    this.issue,
+    this.position,
+    this.positionLive = false,
+    this.positionUnavailable = false,
+  });
 
   /// Dernier état connu de la course ; `null` sans course commandée ou sans session.
   final TrackedRide? ride;
@@ -74,9 +80,19 @@ class TrackingState {
   /// position connue reste montrée, présentée comme ancienne, jamais comme actuelle.
   final bool positionLive;
 
+  /// Vrai quand la position n'est plus demandée pour cette course : le plafond de refus
+  /// consécutifs est atteint (étape 8). Le suivi du statut continue seul ; l'écran dit que la
+  /// position n'est pas disponible, et non qu'elle n'est « pas encore arrivée ».
+  final bool positionUnavailable;
+
   /// Même position, autre course ou autre problème.
-  TrackingState withRide(TrackedRide? ride, TrackingIssue? issue) =>
-      TrackingState(ride: ride, issue: issue, position: position, positionLive: positionLive);
+  TrackingState withRide(TrackedRide? ride, TrackingIssue? issue) => TrackingState(
+    ride: ride,
+    issue: issue,
+    position: position,
+    positionLive: positionLive,
+    positionUnavailable: positionUnavailable,
+  );
 
   /// Aucune coordonnée dans le texte (journaux, rapports d'erreur).
   @override
@@ -571,7 +587,19 @@ class RideTrackingController extends Notifier<TrackingState> {
       _positionRefusals = 0;
     }
     _positionRefusals++;
-    if (_positionRefusals >= client.maxConsecutiveRefusals) _positionGaveUpRideId = rideId;
+    if (_positionRefusals >= client.maxConsecutiveRefusals) {
+      _positionGaveUpRideId = rideId;
+      final TrackingState current = state;
+      if (current.ride?.id == rideId) {
+        state = TrackingState(
+          ride: current.ride,
+          issue: current.issue,
+          position: current.position,
+          positionUnavailable: true,
+        );
+        return;
+      }
+    }
     _markPositionOld();
   }
 
@@ -586,14 +614,19 @@ class RideTrackingController extends Notifier<TrackingState> {
   /// La position gardée n'est plus en direct : elle est montrée comme ancienne.
   void _markPositionOld() {
     if (!ref.mounted || !state.positionLive) return;
-    state = TrackingState(ride: state.ride, issue: state.issue, position: state.position);
+    state = TrackingState(
+      ride: state.ride,
+      issue: state.issue,
+      position: state.position,
+      positionUnavailable: state.positionUnavailable,
+    );
   }
 
   /// Efface la position de l'état.
   void _clearPosition() {
     if (!ref.mounted) return;
     final TrackingState current = state;
-    if (current.position == null && !current.positionLive) return;
+    if (current.position == null && !current.positionLive && !current.positionUnavailable) return;
     state = TrackingState(ride: current.ride, issue: current.issue);
   }
 

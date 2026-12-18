@@ -13,15 +13,60 @@ import '../destination/landmark.dart';
 import 'driver_position.dart';
 import 'tracked_ride.dart';
 
-/// Hauteur de la carte du suivi (dp) au texte de taille normale. La page défile pour atteindre
-/// les boutons : la carte ne s'étire pas avec la page.
-const double trackingMapHeight = 220;
+/// Marge entre un bord de la carte et ce qui s'y superpose (ligne de position, attribution).
+const double _edge = FidjuSpacing.sm;
 
-/// Hauteur de la carte pour une taille de texte donnée : une ligne de texte de plus (24 dp à
-/// 100 %) par tranche de 100 % au-delà de la normale, pour que l'attribution, qui passe à la
-/// ligne quand le texte grossit, ne recouvre pas le tricycle.
+/// Hauteur libre, entre la ligne du haut et l'attribution, pour le tricycle (halo de 20 dp)
+/// et son repère.
+const double _freeBand = 80;
+
+/// Bande libre : plus haute quand le texte est très agrandi, pour que le message de la carte en
+/// échec y tienne. Le défilement est admis à 200 %.
+double _freeBandFor(TextScaler scaler) {
+  final double over = ((_scaleOf(scaler) - _overlayMaxScale) / 0.7).clamp(0.0, 1.0).toDouble();
+  return _freeBand + 90 * over;
+}
+
+/// Au-delà de ce facteur de texte, la ligne de position quitte la carte et passe dessous : à
+/// 200 % elle y prendrait la moitié de la hauteur. À la taille normale et jusqu'à 130 %
+/// (« plus grand » d'Android), elle est posée sur la carte, sur fond blanc.
+const double _overlayMaxScale = 1.3;
+
+/// Place réservée, à côté du repère, à sa légende (« Destination » à 130 % tient dedans).
+const double trackingLabelRoom = 124;
+
+/// Écart entre le centre du repère et sa légende : hors du halo du tricycle (20 dp).
+const double _labelGap = 24;
+
+/// Facteur de texte au-delà duquel la légende du repère cesse de grossir (elle doit tenir
+/// dans [trackingLabelRoom]). Le texte complet de la carte reste lu par le lecteur d'écran.
+const double _labelMaxScale = 1.3;
+
+double _scaleOf(TextScaler scaler) => scaler.scale(10) / 10;
+
+/// Vrai quand la ligne de position est posée sur la carte (sinon, sous la carte).
+bool trackingLineOverlaid(TextScaler scaler) => _scaleOf(scaler) <= _overlayMaxScale;
+
+/// Espace réservé en haut de la carte : la ligne de position sur deux lignes au plus, quand
+/// elle est posée sur la carte.
+double trackingTopInset(TextScaler scaler) {
+  if (!trackingLineOverlaid(scaler)) return _edge;
+  return _edge + 2 * 20 * _scaleOf(scaler) + 12;
+}
+
+/// Espace réservé en bas de la carte : l'attribution (48 dp au moins, plus quand elle passe
+/// à la ligne), qui reste toujours visible.
+double trackingBottomInset(TextScaler scaler) {
+  final double scale = _scaleOf(scaler);
+  final int lines = scale <= 1.15 ? 1 : (scale <= 1.5 ? 2 : 3);
+  return _edge + math.max(48.0, lines * 17 * scale + 12);
+}
+
+/// Hauteur de la carte du suivi : la bande libre du tricycle et de son repère, plus les deux
+/// espaces réservés. 196 dp au texte de taille normale, qui laisse le bouton « Alerte » dans
+/// un écran de 360 × 800 dp ; elle grandit avec le texte parce que les espaces réservés grandissent.
 double trackingMapHeightFor(TextScaler scaler) =>
-    trackingMapHeight + math.max(0.0, scaler.scale(24) - 24);
+    trackingTopInset(scaler) + _freeBandFor(scaler) + trackingBottomInset(scaler);
 
 /// Ce que l'écran demande à la carte du suivi. La carte réelle ([MapLibreTrackingMap]) et le
 /// double des tests ([TrackingMapBuilder]) reçoivent les mêmes paramètres.
@@ -32,6 +77,7 @@ class TrackingMapParams {
     required this.target,
     required this.targetIsDestination,
     required this.live,
+    this.unavailable,
   });
 
   /// Position du tricycle.
@@ -46,6 +92,10 @@ class TrackingMapParams {
 
   /// Vrai quand la position vient du direct ouvert ; faux : marqueur atténué (position ancienne).
   final bool live;
+
+  /// La carte y écrit « vrai » quand elle ne peut pas s'afficher : l'écran retire alors les
+  /// légendes des repères, qui n'ont plus de repère à légender.
+  final ValueNotifier<bool>? unavailable;
 
   /// Aucune coordonnée dans le texte (journaux, rapports d'erreur).
   @override
@@ -75,39 +125,81 @@ class MapFraming {
 
 /// Zoom quand seul le tricycle est connu (même niveau que le départ, `positionZoom`).
 const double _soloZoom = 16;
-const double _minZoom = 12;
+const double _minZoom = 10;
 const double _maxZoom = 17;
 
-/// Cadrage qui montre le tricycle et, s'il existe, son repère : le milieu des deux, et le
-/// zoom le plus fort qui garde les deux dans une zone de 80 dp (la carte fait 220 dp de haut
-/// et plus de 300 dp de large : les repères restent à 40 dp au plus du centre, donc au-dessus
-/// de l'attribution de 48 dp, en bas).
-/// Calcul d'affichage, sans règle métier.
-MapFraming trackingFraming(GeoPoint driver, GeoPoint? target) {
-  if (target == null) return MapFraming(driver, _soloZoom);
-  final GeoPoint center = GeoPoint(
-    lat: (driver.lat + target.lat) / 2,
-    lng: (driver.lng + target.lng) / 2,
-  );
-  final double cosLat = math.cos(center.lat * math.pi / 180).abs().clamp(0.2, 1.0).toDouble();
-  // Projection de Mercator : un degré de latitude est étiré de 1 / cos(latitude).
-  final double span = math.max(
-    (driver.lng - target.lng).abs(),
-    (driver.lat - target.lat).abs() / cosLat,
-  );
-  if (span <= 0) return MapFraming(center, _maxZoom);
-  // Une carte de zoom z fait 512 × 2^z dp pour 360 degrés.
-  final double zoom = math.log(80 * 360 / (512 * span)) / math.ln2;
-  return MapFraming(center, zoom.clamp(_minZoom, _maxZoom).toDouble());
+/// Écart le plus grand, en dp, entre le tricycle et son repère : à l'horizontale, la place de
+/// la légende reste libre ; à la verticale, le tricycle et son repère restent dans la bande
+/// libre (halo compris).
+const double _spanX = 90;
+const double _spanY = 36;
+
+/// Pixels du monde à un zoom : 512 dp × 2^zoom (projection de Mercator, comme MapLibre).
+Offset _world(GeoPoint point, double zoom) {
+  final double scale = 512 * math.pow(2, zoom).toDouble();
+  final double x = (point.lng + 180) / 360 * scale;
+  final double sin = math.sin(point.lat * math.pi / 180).clamp(-0.9999, 0.9999).toDouble();
+  final double y = (0.5 - math.log((1 + sin) / (1 - sin)) / (4 * math.pi)) * scale;
+  return Offset(x, y);
 }
 
-/// Carte du suivi (L1-RID-04) : fond de FIDJU, le tricycle, le repère, l'attribution
-/// OpenStreetMap et le texte qui dit la même chose que la carte (lecteur d'écran, heure de la
-/// mesure en heure de Dakar).
+GeoPoint _geo(Offset world, double zoom) {
+  final double scale = 512 * math.pow(2, zoom).toDouble();
+  final double lng = world.dx / scale * 360 - 180;
+  final double n = math.pi * (1 - 2 * world.dy / scale);
+  final double lat = math.atan((math.exp(n) - math.exp(-n)) / 2) * 180 / math.pi;
+  return GeoPoint(lat: lat, lng: lng);
+}
+
+/// Vrai quand la légende du repère se pose à droite du repère : le tricycle est alors à sa
+/// gauche (ou au même endroit), jamais du côté de la légende.
+bool trackingLabelOnRight(GeoPoint driver, GeoPoint target) => target.lng >= driver.lng;
+
+/// Cadrage qui montre le tricycle et, s'il existe, son repère, sans rien sous les superpositions
+/// de la carte : le zoom le plus fort qui garde l'écart dans [_spanX] et [_spanY] ; le centre
+/// décalé pour que le tout (halo du tricycle, repère, légende) soit centré dans la bande libre,
+/// entre la ligne du haut et l'attribution.
+/// Calcul d'affichage, sans règle métier.
+MapFraming trackingFraming(
+  GeoPoint driver,
+  GeoPoint? target, {
+  TextScaler scaler = TextScaler.noScaling,
+}) {
+  // Décalage vertical : la bande libre n'est pas centrée dans la carte.
+  final double down = (trackingTopInset(scaler) - trackingBottomInset(scaler)) / 2;
+  if (target == null) {
+    final Offset world = _world(driver, _soloZoom);
+    return MapFraming(_geo(world - Offset(0, down), _soloZoom), _soloZoom);
+  }
+  final Offset a = _world(driver, 0);
+  final Offset b = _world(target, 0);
+  final double spanX = (a.dx - b.dx).abs();
+  final double spanY = (a.dy - b.dy).abs();
+  final List<double> zooms = <double>[
+    if (spanX > 0) math.log(_spanX / spanX) / math.ln2,
+    if (spanY > 0) math.log(_spanY / spanY) / math.ln2,
+  ];
+  final double zoom = zooms.isEmpty
+      ? _maxZoom
+      : zooms.reduce(math.min).clamp(_minZoom, _maxZoom).toDouble();
+  final Offset middle = (_world(driver, zoom) + _world(target, zoom)) / 2;
+  // Le tout est halo + écart + légende : le milieu du couple est décalé du côté opposé.
+  final double side = (trackingLabelRoom + _labelGap - 20) / 2;
+  final double right = trackingLabelOnRight(driver, target) ? -side : side;
+  return MapFraming(_geo(middle - Offset(right, down), zoom), zoom);
+}
+
+/// Position, dans la carte de [size], d'un point du cadrage [framing].
+Offset trackingMarkerOffset(MapFraming framing, GeoPoint point, Size size) =>
+    size.center(Offset.zero) + (_world(point, framing.zoom) - _world(framing.center, framing.zoom));
+
+/// Carte du suivi (L1-RID-04) : fond de FIDJU, le tricycle, le repère et sa légende, la ligne
+/// de position, l'attribution OpenStreetMap, et le texte qui dit la même chose que la carte
+/// (lecteur d'écran, heure de la mesure en heure de Dakar).
 ///
 /// Aucune fraîcheur n'est calculée avec l'horloge du téléphone : la carte dit l'heure de la
 /// mesure et marque la position comme ancienne quand le direct est coupé ([live] faux).
-class TrackingMapCard extends ConsumerWidget {
+class TrackingMapCard extends ConsumerStatefulWidget {
   /// Crée la carte.
   const TrackingMapCard({
     super.key,
@@ -126,9 +218,25 @@ class TrackingMapCard extends ConsumerWidget {
   final bool live;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TrackingMapCard> createState() => _TrackingMapCardState();
+}
+
+class _TrackingMapCardState extends ConsumerState<TrackingMapCard> {
+  final ValueNotifier<bool> _unavailable = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _unavailable.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final TextTheme text = FidjuTypography.of(context);
+    final TrackedRide ride = widget.ride;
+    final DriverPosition position = widget.position;
+    final bool live = widget.live;
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
     final TrackingMapBuilder buildMap = ref.watch(trackingMapBuilderProvider);
     final bool toDestination = ride.stage == TrackingStage.inProgress;
     final GeoPoint? target = ride.mapTargetPoint;
@@ -145,6 +253,9 @@ class TrackingMapCard extends ConsumerWidget {
             : l10n.trackingMapSemanticsPickup(place),
       freshness,
     ].join(' ');
+    final bool overlaid = trackingLineOverlaid(scaler);
+    final double height = trackingMapHeightFor(scaler);
+    final MapFraming framing = trackingFraming(position.point, target, scaler: scaler);
     return Column(
       key: const ValueKey<String>('tracking-map-card'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -152,69 +263,187 @@ class TrackingMapCard extends ConsumerWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(FidjuRadii.card),
           child: SizedBox(
-            height: trackingMapHeightFor(MediaQuery.textScalerOf(context)),
-            child: Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                Semantics(
-                  label: semantics,
-                  container: true,
-                  child: ExcludeSemantics(
-                    // La carte ne prend aucun geste : la page défile par-dessus.
-                    child: IgnorePointer(
-                      child: buildMap(
-                        context,
-                        TrackingMapParams(
-                          driver: position.point,
-                          target: target,
-                          targetIsDestination: toDestination,
-                          live: live,
+            height: height,
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                final Size size = Size(constraints.maxWidth, height);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    Semantics(
+                      label: semantics,
+                      container: true,
+                      child: ExcludeSemantics(
+                        // La carte ne prend aucun geste : la page défile par-dessus.
+                        child: IgnorePointer(
+                          child: buildMap(
+                            context,
+                            TrackingMapParams(
+                              driver: position.point,
+                              target: target,
+                              targetIsDestination: toDestination,
+                              live: live,
+                              unavailable: _unavailable,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-                // Largeur bornée à celle de la carte : à 200 % le texte passe à la ligne au lieu
-                // d'être coupé, l'attribution reste lisible en entier.
-                Positioned(
-                  left: FidjuSpacing.sm,
-                  right: FidjuSpacing.sm,
-                  bottom: FidjuSpacing.sm,
-                  child: Align(
-                    alignment: AlignmentDirectional.bottomStart,
-                    child: MapAttribution(
-                      onTap: () => unawaited(openMapCopyright(context, ref)),
+                    if (target != null)
+                      ValueListenableBuilder<bool>(
+                        valueListenable: _unavailable,
+                        builder: (BuildContext context, bool unavailable, Widget? child) =>
+                            unavailable ? const SizedBox.shrink() : child!,
+                        child: _TargetLabel(
+                          key: const ValueKey<String>('tracking-map-label'),
+                          destination: toDestination,
+                          onRight: trackingLabelOnRight(position.point, target),
+                          at: trackingMarkerOffset(framing, target, size),
+                          width: size.width,
+                        ),
+                      ),
+                    if (overlaid)
+                      Positioned(
+                        top: _edge,
+                        left: _edge,
+                        right: _edge,
+                        child: Align(
+                          alignment: AlignmentDirectional.topStart,
+                          // Le texte est déjà dans l'équivalent texte de la carte.
+                          child: ExcludeSemantics(
+                            child: _PositionLine(text: freshness, live: live, overlaid: true),
+                          ),
+                        ),
+                      ),
+                    // Largeur bornée à celle de la carte : à 200 % le texte passe à la ligne au
+                    // lieu d'être coupé, l'attribution reste lisible en entier.
+                    Positioned(
+                      left: _edge,
+                      right: _edge,
+                      bottom: _edge,
+                      child: Align(
+                        alignment: AlignmentDirectional.bottomStart,
+                        child: MapAttribution(
+                          onTap: () => unawaited(openMapCopyright(context, ref)),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         ),
-        const SizedBox(height: FidjuSpacing.sm),
-        Row(
-          key: const ValueKey<String>('tracking-position-line'),
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            ExcludeSemantics(
-              child: Icon(
-                live ? Icons.my_location : Icons.history,
-                size: 20,
-                color: live ? FidjuColors.black : FidjuColors.gray600,
-              ),
-            ),
-            const SizedBox(width: FidjuSpacing.sm),
-            Expanded(
+        if (!overlaid) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.sm),
+          _PositionLine(text: freshness, live: live, overlaid: false),
+        ],
+      ],
+    );
+  }
+}
+
+/// Ligne « Position du tricycle à 10:41. » ou « Direct coupé… » : sur la carte, sur fond blanc,
+/// à la taille normale ; sous la carte quand le texte est très agrandi.
+class _PositionLine extends StatelessWidget {
+  const _PositionLine({required this.text, required this.live, required this.overlaid});
+
+  final String text;
+  final bool live;
+  final bool overlaid;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme theme = FidjuTypography.of(context);
+    final Color color = live ? FidjuColors.black : FidjuColors.gray600;
+    final Widget row = Row(
+      key: const ValueKey<String>('tracking-position-line'),
+      mainAxisSize: overlaid ? MainAxisSize.min : MainAxisSize.max,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        ExcludeSemantics(
+          child: Icon(live ? Icons.my_location : Icons.history, size: 20, color: color),
+        ),
+        const SizedBox(width: FidjuSpacing.sm),
+        Flexible(
+          child: Text(text, style: theme.bodyMedium!.copyWith(color: color)),
+        ),
+      ],
+    );
+    if (!overlaid) return row;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xF2FFFFFF),
+        borderRadius: BorderRadius.circular(FidjuRadii.small),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.md, vertical: 6),
+        child: row,
+      ),
+    );
+  }
+}
+
+/// Légende du repère, écrite sur la carte : « Départ » en noir, « Destination » en vert. Elle se
+/// lit sans la couleur. Posée du côté opposé au tricycle, hors de son halo.
+class _TargetLabel extends StatelessWidget {
+  const _TargetLabel({
+    super.key,
+    required this.destination,
+    required this.onRight,
+    required this.at,
+    required this.width,
+  });
+
+  final bool destination;
+  final bool onRight;
+
+  /// Centre du repère, dans la carte.
+  final Offset at;
+
+  /// Largeur de la carte.
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final Color color = destination ? FidjuColors.green : FidjuColors.black;
+    final Widget chip = MediaQuery.withClampedTextScaling(
+      maxScaleFactor: _labelMaxScale,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: trackingLabelRoom),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xF2FFFFFF),
+            borderRadius: BorderRadius.circular(FidjuRadii.small),
+            border: Border.all(color: color, width: 1.5),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
               child: Text(
-                freshness,
-                style: text.bodyMedium!.copyWith(
-                  color: live ? FidjuColors.black : FidjuColors.gray600,
+                destination ? l10n.trackingMapLabelDropoff : l10n.trackingMapLabelPickup,
+                maxLines: 1,
+                style: FidjuTypography.of(context).labelMedium!.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: color,
                 ),
               ),
             ),
-          ],
+          ),
         ),
-      ],
+      ),
+    );
+    return Positioned(
+      top: at.dy,
+      left: onRight ? at.dx + _labelGap : null,
+      right: onRight ? null : width - (at.dx - _labelGap),
+      // Centrée sur le repère, à la verticale.
+      child: FractionalTranslation(
+        translation: const Offset(0, -0.5),
+        child: ExcludeSemantics(child: IgnorePointer(child: chip)),
+      ),
     );
   }
 }
@@ -249,8 +478,17 @@ class _MapLibreTrackingMapState extends ConsumerState<MapLibreTrackingMap> {
   @override
   void didUpdateWidget(MapLibreTrackingMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final MapFraming before = trackingFraming(oldWidget.params.driver, oldWidget.params.target);
-    final MapFraming after = trackingFraming(widget.params.driver, widget.params.target);
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    final MapFraming before = trackingFraming(
+      oldWidget.params.driver,
+      oldWidget.params.target,
+      scaler: scaler,
+    );
+    final MapFraming after = trackingFraming(
+      widget.params.driver,
+      widget.params.target,
+      scaler: scaler,
+    );
     if (before.center != after.center || before.zoom != after.zoom) unawaited(_reframe(after));
   }
 
@@ -269,6 +507,15 @@ class _MapLibreTrackingMapState extends ConsumerState<MapLibreTrackingMap> {
     }
   }
 
+  /// Dit à l'écran que la carte ne s'affiche pas (les légendes des repères disparaissent).
+  void _reportUnavailable(bool value) {
+    final ValueNotifier<bool>? notifier = widget.params.unavailable;
+    if (notifier == null || notifier.value == value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) notifier.value = value;
+    });
+  }
+
   void _setProblem(bool value) {
     if (_problem == value || !mounted) return;
     setState(() => _problem = value);
@@ -279,52 +526,74 @@ class _MapLibreTrackingMapState extends ConsumerState<MapLibreTrackingMap> {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<String> style = ref.watch(mapStyleProvider);
     final TrackingMapParams params = widget.params;
-    final MapFraming framing = trackingFraming(params.driver, params.target);
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    final MapFraming framing = trackingFraming(params.driver, params.target, scaler: scaler);
     return style.when(
-      loading: () => const ColoredBox(color: mapBackgroundColor, child: SizedBox.expand()),
-      error: (Object error, StackTrace stackTrace) => ColoredBox(
-        color: mapBackgroundColor,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: Padding(
-            padding: const EdgeInsets.all(FidjuSpacing.md),
-            child: StatusBanner(
-              message: l10n.trackingMapUnavailable,
-              variant: StatusBannerVariant.warning,
-            ),
-          ),
-        ),
-      ),
-      data: (String json) => Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          MapLibreMap(
-            options: MapOptions(
-              style: MapStyle.json(json),
-              initCamera: CameraUpdate.position(
-                center: Geographic(lon: framing.center.lng, lat: framing.center.lat),
-                zoom: framing.zoom,
+      loading: () {
+        _reportUnavailable(false);
+        return const ColoredBox(color: mapBackgroundColor, child: SizedBox.expand());
+      },
+      error: (Object error, StackTrace stackTrace) {
+        _reportUnavailable(true);
+        return ColoredBox(
+          color: mapBackgroundColor,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              // Entre la ligne de position, en haut, et l'attribution, en bas.
+              padding: EdgeInsets.fromLTRB(
+                FidjuSpacing.md,
+                trackingTopInset(scaler),
+                FidjuSpacing.md,
+                trackingBottomInset(scaler),
               ),
-              minZoom: 10,
-              maxZoom: 18,
-              movements: const MapMovements(rotate: false, pitch: false),
-            ),
-            onMapCreated: (MapController controller) => _controller = controller,
-            onCameraMoveStart: (MapEventCameraMoveStart event) => _setProblem(false),
-            // Le message d'erreur de la plateforme n'est ni lu ni journalisé : il peut citer des adresses.
-            onError: (MapEventError event) => _setProblem(true),
-            layers: <CircleLayer>[..._targetLayers(params), ..._driverLayers(params)],
-          ),
-          if (_problem)
-            Align(
-              alignment: Alignment.topCenter,
-              child: Padding(
-                padding: const EdgeInsets.all(FidjuSpacing.sm),
-                child: OfflineBanner(message: l10n.mapPartial),
+              child: StatusBanner(
+                message: l10n.trackingMapUnavailable,
+                variant: StatusBannerVariant.warning,
               ),
             ),
-        ],
-      ),
+          ),
+        );
+      },
+      data: (String json) {
+        _reportUnavailable(false);
+        return Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            MapLibreMap(
+              options: MapOptions(
+                style: MapStyle.json(json),
+                initCamera: CameraUpdate.position(
+                  center: Geographic(lon: framing.center.lng, lat: framing.center.lat),
+                  zoom: framing.zoom,
+                ),
+                minZoom: 10,
+                maxZoom: 18,
+                movements: const MapMovements(rotate: false, pitch: false),
+              ),
+              onMapCreated: (MapController controller) => _controller = controller,
+              onCameraMoveStart: (MapEventCameraMoveStart event) => _setProblem(false),
+              // Le message d'erreur de la plateforme n'est ni lu ni journalisé : il peut citer des adresses.
+              onError: (MapEventError event) => _setProblem(true),
+              layers: <CircleLayer>[..._targetLayers(params), ..._driverLayers(params)],
+            ),
+            if (_problem)
+              Align(
+                alignment: Alignment.topCenter,
+                child: Padding(
+                  // Sous la ligne de position, qui reste lisible.
+                  padding: EdgeInsets.fromLTRB(
+                    FidjuSpacing.sm,
+                    trackingTopInset(scaler),
+                    FidjuSpacing.sm,
+                    0,
+                  ),
+                  child: OfflineBanner(message: l10n.mapPartial),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 

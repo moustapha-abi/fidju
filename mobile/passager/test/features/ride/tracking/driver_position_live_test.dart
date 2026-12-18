@@ -487,6 +487,11 @@ void main() {
         expect(trackingState(container).issue, isNull);
         await reconnect(tester, live, seconds: 1 << attempt);
         expect(live.client.status, StompStatus.connected, reason: 'après le refus $attempt');
+        if (attempt < 3) {
+          // Les demandes continuent : la position « n'est pas encore arrivée ».
+          expect(find.text(fr.trackingPositionWaiting), findsOneWidget, reason: 'refus $attempt');
+          expect(trackingState(container).positionUnavailable, isFalse);
+        }
         expect(
           live.subscribedDestinations,
           attempt < 3 ? <String>[statusTopic, positionTopic] : <String>[statusTopic],
@@ -510,6 +515,10 @@ void main() {
 
       expect(bannerTitle(fr.trackingArrivedTitle), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('tracking-position-waiting')), findsOneWidget);
+      // Les demandes sont arrêtées : « pas encore arrivée » serait faux.
+      expect(trackingState(container).positionUnavailable, isTrue);
+      expect(find.text(fr.trackingPositionUnavailable), findsOneWidget);
+      expect(find.text(fr.trackingPositionWaiting), findsNothing);
       await unmount(tester);
     });
 
@@ -561,11 +570,16 @@ void main() {
       await pumpFrames(tester);
       expect(trackingState(container).position, isNotNull);
 
+      // Le système passe par `inactive` avant `paused` : la carte et la position sortent de
+      // l'écran tant que Flutter dessine encore, donc avant l'image de l'aperçu des apps récentes.
+      await sendLifecycle(tester, AppLifecycleState.inactive);
+      expect(find.byKey(const ValueKey<String>('tracking-map-card')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('tracking-map-double')), findsNothing);
+
       await sendLifecycle(tester, AppLifecycleState.paused);
 
       expect(trackingState(container).position, isNull);
       expect(trackingState(container).positionLive, isFalse);
-      // En arrière-plan le système suspend les images : la mémoire est vidée, pas l'écran.
       expect(live.transports.first.commands.last, 'DISCONNECT');
 
       await sendLifecycle(tester, AppLifecycleState.resumed);

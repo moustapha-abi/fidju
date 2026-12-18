@@ -229,8 +229,10 @@ void main() {
     expect(captured, 0);
     expect(tester.getTopLeft(map).dy, lessThan(before));
     expect(tester.getSize(map).height, trackingMapHeightFor(const TextScaler.linear(2)));
-    expect(trackingMapHeightFor(const TextScaler.linear(2)), trackingMapHeight + 24);
-    expect(trackingMapHeightFor(TextScaler.noScaling), trackingMapHeight);
+    expect(
+      trackingMapHeightFor(const TextScaler.linear(2)),
+      greaterThan(trackingMapHeightFor(TextScaler.noScaling)),
+    );
     await unmount(tester);
   });
 }

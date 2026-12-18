@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -53,30 +51,21 @@ Future<void> _shoot(WidgetTester tester, String name) async {
 /// Schéma de la carte : fond `--carte`, tricycle et repère aux positions de la vraie carte.
 Widget _schematicMap(BuildContext context, TrackingMapParams params) => CustomPaint(
   key: const ValueKey<String>('tracking-map-double'),
-  painter: _SchematicMapPainter(params),
+  painter: _SchematicMapPainter(params, MediaQuery.textScalerOf(context)),
   child: const SizedBox.expand(),
 );
 
 class _SchematicMapPainter extends CustomPainter {
-  _SchematicMapPainter(this.params);
+  _SchematicMapPainter(this.params, this.scaler);
 
   final TrackingMapParams params;
-
-  /// Pixels du monde à un zoom : 512 dp × 2^zoom (projection de Mercator, comme MapLibre).
-  Offset _world(GeoPoint point, double zoom) {
-    final double scale = 512 * math.pow(2, zoom).toDouble();
-    final double x = (point.lng + 180) / 360 * scale;
-    final double sin = math.sin(point.lat * math.pi / 180);
-    final double y = (0.5 - math.log((1 + sin) / (1 - sin)) / (4 * math.pi)) * scale;
-    return Offset(x, y);
-  }
+  final TextScaler scaler;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = mapBackgroundColor);
-    final MapFraming framing = trackingFraming(params.driver, params.target);
-    final Offset origin = _world(framing.center, framing.zoom);
-    Offset at(GeoPoint point) => size.center(Offset.zero) + (_world(point, framing.zoom) - origin);
+    final MapFraming framing = trackingFraming(params.driver, params.target, scaler: scaler);
+    Offset at(GeoPoint point) => trackingMarkerOffset(framing, point, size);
 
     final GeoPoint? target = params.target;
     if (target != null) {
@@ -277,6 +266,32 @@ void main() {
     expect(alert.top >= 0 && alert.bottom <= 800, isTrue);
     expect(cancel.top >= 0 && cancel.bottom <= 800, isTrue);
     await _shoot(tester, '09-texte-200-bas');
+    await unmount(tester);
+  });
+
+  testWidgets('capture : app inactive, ni carte ni position (aperçu des apps récentes)', (
+    WidgetTester tester,
+  ) async {
+    final Rig rig = await _pump(tester);
+    rig.$3.serverPosition(messageId: 'p-1', point: _nearPoint, pickupEtaSeconds: 185);
+    await pumpFrames(tester);
+    await sendLifecycle(tester, AppLifecycleState.inactive);
+    expect(find.byKey(const ValueKey<String>('tracking-map-card')), findsNothing);
+    await _shoot(tester, '10-inactive-sans-carte');
+    await unmount(tester);
+  });
+
+  testWidgets('capture : position plus demandée après les refus du direct', (
+    WidgetTester tester,
+  ) async {
+    final Rig rig = await _pump(tester);
+    for (int attempt = 1; attempt <= 3; attempt++) {
+      rig.$3.serverError('FORBIDDEN');
+      await pumpFrames(tester);
+      await reconnect(tester, rig.$3, seconds: 1 << attempt);
+    }
+    expect(find.text(fr.trackingPositionUnavailable), findsOneWidget);
+    await _shoot(tester, '11-position-indisponible');
     await unmount(tester);
   });
 }

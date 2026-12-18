@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/ride/destination/landmark.dart';
 import 'package:passager/features/ride/tracking/driver_position.dart';
@@ -183,30 +184,86 @@ void main() {
   group('trackingFraming', () {
     const GeoPoint driver = GeoPoint(lat: 12.5620, lng: -16.2712);
 
-    test('sans repère : centré sur le tricycle', () {
+    test('sans repère : zoom du départ, centré sur le tricycle (au décalage des bandes près)', () {
       final MapFraming framing = trackingFraming(driver, null);
 
-      expect(framing.center, driver);
       expect(framing.zoom, 16);
+      // Quelques dp au plus : la ligne du haut est plus haute que l'attribution du bas.
+      expect((framing.center.lat - driver.lat).abs(), lessThan(0.0002));
+      expect(framing.center.lng, driver.lng);
     });
 
-    test('avec repère : centre au milieu, zoom plus faible quand ils sont éloignés', () {
+    test('avec repère : zoom plus faible quand ils sont éloignés, dans les bornes', () {
       const GeoPoint near = GeoPoint(lat: 12.5630, lng: -16.2720);
       const GeoPoint far = GeoPoint(lat: 12.6200, lng: -16.2000);
 
       final MapFraming close = trackingFraming(driver, near);
       final MapFraming wide = trackingFraming(driver, far);
 
-      expect(close.center, GeoPoint(lat: (12.5620 + 12.5630) / 2, lng: (-16.2712 + -16.2720) / 2));
       expect(close.zoom, greaterThan(wide.zoom));
-      expect(wide.zoom, inInclusiveRange(12, 17));
-      expect(close.zoom, inInclusiveRange(12, 17));
+      expect(wide.zoom, inInclusiveRange(10, 17));
+      expect(close.zoom, inInclusiveRange(10, 17));
     });
 
     test('même point : zoom maximal, jamais d\'infini', () {
       final MapFraming framing = trackingFraming(driver, driver);
 
       expect(framing.zoom, 17);
+    });
+  });
+
+  group('mise en page de la carte du suivi', () {
+    const GeoPoint driver = GeoPoint(lat: 12.5620, lng: -16.2712);
+    // Repères au nord-est, au sud-ouest, au nord, à l'est, très proches, à 1,5 km, au même endroit.
+    const List<GeoPoint> targets = <GeoPoint>[
+      GeoPoint(lat: 12.5630, lng: -16.2680),
+      GeoPoint(lat: 12.5600, lng: -16.2750),
+      GeoPoint(lat: 12.5700, lng: -16.2712),
+      GeoPoint(lat: 12.5620, lng: -16.2640),
+      GeoPoint(lat: 12.5625, lng: -16.2711),
+      GeoPoint(lat: 12.5760, lng: -16.2705),
+      driver,
+    ];
+
+    test('à la taille normale la carte fait 196 dp, jamais plus de 200', () {
+      expect(trackingMapHeightFor(TextScaler.noScaling), 196);
+      expect(trackingMapHeightFor(TextScaler.noScaling), lessThanOrEqualTo(200));
+      expect(
+        trackingMapHeightFor(const TextScaler.linear(2)),
+        greaterThan(trackingMapHeightFor(TextScaler.noScaling)),
+      );
+    });
+
+    test('tricycle, halo, repère et légende restent entre la ligne du haut et l\'attribution', () {
+      for (final double scale in <double>[1, 1.15, 1.3, 2]) {
+        final TextScaler scaler = TextScaler.linear(scale);
+        final double height = trackingMapHeightFor(scaler);
+        final Size size = Size(320, height);
+        final double top = trackingTopInset(scaler);
+        final double bottom = trackingBottomInset(scaler);
+        for (final GeoPoint target in targets) {
+          final MapFraming framing = trackingFraming(driver, target, scaler: scaler);
+          final Offset car = trackingMarkerOffset(framing, driver, size);
+          final Offset pin = trackingMarkerOffset(framing, target, size);
+          final String why = 'texte ${(scale * 100).round()} %, repère $target';
+
+          // Halo du tricycle (20 dp) et épingle (12 dp, trait compris).
+          expect(car.dy - 20, greaterThanOrEqualTo(top - 0.01), reason: 'halo en haut, $why');
+          expect(car.dy + 20, lessThanOrEqualTo(height - bottom + 0.01), reason: 'halo en bas, $why');
+          expect(pin.dy - 12, greaterThanOrEqualTo(top - 0.01), reason: 'repère en haut, $why');
+          expect(pin.dy + 12, lessThanOrEqualTo(height - bottom + 0.01), reason: 'repère en bas, $why');
+          expect(car.dx - 20, greaterThanOrEqualTo(0), reason: 'halo à gauche, $why');
+          expect(car.dx + 20, lessThanOrEqualTo(size.width), reason: 'halo à droite, $why');
+
+          // Légende : du côté opposé au tricycle, hors de son halo, dans la carte.
+          final bool onRight = trackingLabelOnRight(driver, target);
+          final double from = onRight ? pin.dx + 24 : pin.dx - 24 - trackingLabelRoom;
+          expect(from, greaterThanOrEqualTo(0), reason: 'légende à gauche, $why');
+          expect(from + trackingLabelRoom, lessThanOrEqualTo(size.width), reason: 'légende à droite, $why');
+          final bool overlapsHalo = from < car.dx + 20 && from + trackingLabelRoom > car.dx - 20;
+          expect(overlapsHalo, isFalse, reason: 'la légende ne couvre pas le tricycle, $why');
+        }
+      }
     });
   });
 }
