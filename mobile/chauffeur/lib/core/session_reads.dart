@@ -1,6 +1,34 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// Coupure du réseau survenue AVANT que la requête ne parte : le jeton d'accès devait être
+/// renouvelé, ou son renouvellement après un `401` a échoué. Le cœur n'a rien reçu, ni rien
+/// enregistré. C'est une [NetworkUnavailable] pour tout le code qui ne distingue pas : lectures,
+/// file locale et écrans la traitent comme avant. Seul un envoi direct dont l'issue compte
+/// (réponse à une proposition) s'en sert pour ne pas dire « envoyée » (issue #699).
+class RequestNotSent extends NetworkUnavailable {
+  const RequestNotSent(super.reason);
+}
+
+/// [AccessTokenSource] du client d'API : une coupure du réseau pendant le renouvellement du jeton
+/// devient une [RequestNotSent], puisque la requête n'est alors pas partie.
+class UnsentAwareTokenSource implements AccessTokenSource {
+  const UnsentAwareTokenSource(this._inner);
+
+  final AccessTokenSource _inner;
+
+  @override
+  Future<String?> accessToken() async {
+    try {
+      return await _inner.accessToken();
+    } on RequestNotSent {
+      rethrow;
+    } on NetworkUnavailable catch (unavailable) {
+      throw RequestNotSent(unavailable.reason);
+    }
+  }
+}
+
 /// Appels directs du cœur (jamais mis en file) sous la gestion de session du socle : les
 /// lectures et les envois directs (réponse à une proposition, annulation, signalement).
 ///
@@ -34,6 +62,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// résultat « renvoyable avec la même clé » (jamais « pas de réseau », jamais un refus). Elle
 /// couvre aussi `invalid_client` et `unauthorized_client` (ADR 0040, point 7). Un vrai refus
 /// garde son comportement.
+///
+/// [send] sert aux envois dont l'issue compte pour le chauffeur : une coupure du réseau pendant le
+/// renouvellement du jeton, avant que la requête ne parte, y remonte en [RequestNotSent] (le cœur
+/// n'a rien reçu), distincte d'une coupure pendant l'envoi lui-même (issue incertaine).
 class SessionReads {
   const SessionReads(this._runner);
 
@@ -51,6 +83,33 @@ class SessionReads {
       return await _runner.run(request);
     } on SessionChanged {
       throw const ApiProblem(status: 401);
+    }
+  }
+
+  /// Comme [run], pour un envoi direct dont le chauffeur doit savoir s'il est parti : une coupure
+  /// survenue avant le départ de la requête (jeton à renouveler, renouvellement après un `401`)
+  /// remonte en [RequestNotSent]. Une coupure ou un délai dépassé pendant l'envoi lui-même reste
+  /// une [NetworkUnavailable] ordinaire : le cœur a pu enregistrer l'action.
+  Future<T> send<T>(Future<T> Function() request) async {
+    // Vrai dès que la requête elle-même a échoué faute de réseau, après son départ.
+    bool leftTheDevice = false;
+    try {
+      return await run(() async {
+        try {
+          return await request();
+        } on RequestNotSent {
+          rethrow;
+        } on NetworkUnavailable {
+          leftTheDevice = true;
+          rethrow;
+        }
+      });
+    } on RequestNotSent {
+      rethrow;
+    } on NetworkUnavailable catch (unavailable) {
+      // Hors de la requête : le renouvellement des jetons après un `401` a échoué.
+      if (leftTheDevice) rethrow;
+      throw RequestNotSent(unavailable.reason);
     }
   }
 }

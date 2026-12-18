@@ -153,6 +153,39 @@ void main() {
     });
   });
 
+  group('réseau revenu pendant le contrôle du véhicule', () {
+    testWidgets('le contrôle reste tel quel ; au retour à l\'accueil, le service est relu et l\'accueil complet revient', (
+      tester,
+    ) async {
+      final FakeNetworkStatus network = FakeNetworkStatus();
+      final FakeShiftGateway gateway = unreadGateway();
+      final ProviderContainer container = await pumpService(tester, gateway, network: network);
+
+      await tester.tap(button(fr.serviceStart));
+      await tester.pumpAndSettle();
+      await tapPoint(tester, fr.serviceCheckTiresAndBrakes);
+
+      gateway.loadError = null;
+      network.changes.add(true);
+      await tester.pumpAndSettle();
+
+      expect(gateway.loadCount, 1, reason: 'la relecture ne remplace pas le contrôle');
+      expect(find.text(fr.serviceChecklistTitle), findsOneWidget);
+      expect(container.read(serviceControllerProvider).checked, <ChecklistPoint>{ChecklistPoint.tiresAndBrakes});
+
+      container.read(serviceControllerProvider.notifier).cancelOpening();
+      await tester.pumpAndSettle();
+
+      expect(gateway.loadCount, 2);
+      expect(find.text(fr.serviceOffDutyTitle), findsOneWidget);
+      expect(find.text(fr.serviceOffDutyPosition), findsOneWidget);
+      expect(find.text('Tricycle 02'), findsOneWidget);
+      expect(find.text(fr.serviceUnreadTitle), findsNothing);
+      expect(button(fr.serviceRefresh), findsNothing);
+      expect(find.byType(OfflineStrip), findsNothing);
+    });
+  });
+
   group('service lu : accueil inchangé', () {
     testWidgets('« Hors service » complet, véhicule en en-tête, un seul bouton', (tester) async {
       await pumpService(tester, FakeShiftGateway());

@@ -124,6 +124,93 @@ void main() {
     });
   });
 
+  group('coupure du réseau avant le départ (renouvellement du jeton) : « sans réseau », rien d\'envoyé', () {
+    const OfferAnswerRetry cutBeforeSend = OfferAnswerRetry(offline: true, neverRecorded: true);
+
+    Future<OfferEnv> cut() async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.add(cutBeforeSend);
+      await env.start();
+      await env.controller.accept();
+      return env;
+    }
+
+    test('état : sans réseau, aucun suspens, aucun message d\'envoi, aucun rejeu automatique', () async {
+      final OfferEnv env = await cut();
+
+      expect(read(env).phase, OfferPhase.offered);
+      expect(read(env).offline, isTrue);
+      expect(read(env).acceptPending, isFalse);
+      expect(read(env).failure, isNull);
+      expect(read(env).canAccept, isFalse);
+
+      env.network.online = false;
+      await env.advance(20);
+      expect(env.gateway.accepts, hasLength(1), reason: 'aucun renvoi sans geste du chauffeur');
+      expect(read(env).acceptPending, isFalse);
+    });
+
+    test('réseau de retour : l\'indicateur se réaligne seul, le bouton revient, même clé au renvoi', () async {
+      final OfferEnv env = await cut();
+      expect(read(env).canAccept, isFalse);
+
+      // L'état du réseau du téléphone dit « en ligne » : jamais de bouton grisé durablement.
+      await env.advance(6);
+
+      expect(read(env).offline, isFalse);
+      expect(read(env).canAccept, isTrue);
+      expect(read(env).canDecline, isTrue);
+      expect(read(env).acceptPending, isFalse);
+      expect(env.gateway.accepts, hasLength(1));
+      await env.controller.accept();
+      expect(env.gateway.accepts, hasLength(2));
+      expect(env.gateway.accepts[1].$2, env.gateway.accepts[0].$2);
+    });
+
+    test('réseau réellement coupé : le bouton reste inactif, il revient dès le retour du réseau', () async {
+      final OfferEnv env = await cut();
+      env.network.online = false;
+
+      await env.advance(10);
+      expect(read(env).offline, isTrue);
+
+      env.network.online = true;
+      await env.advance(2);
+      expect(read(env).offline, isFalse);
+      expect(read(env).canAccept, isTrue);
+    });
+
+    test('suspens déjà posé par un envoi précédent : il reste', () async {
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults
+        ..add(const OfferAnswerRetry(offline: false))
+        ..add(cutBeforeSend);
+      await env.start();
+      await env.controller.accept();
+      expect(read(env).acceptPending, isTrue);
+      await env.controller.accept();
+
+      expect(read(env).acceptPending, isTrue);
+      expect(read(env).offline, isTrue);
+    });
+
+    testWidgets('texte : « Pas de réseau : vous ne pouvez pas répondre », jamais « Réponse envoyée »', (tester) async {
+      final AppLocalizations fr = frTexts();
+      final OfferEnv env = OfferEnv();
+      env.gateway.acceptResults.add(cutBeforeSend);
+      await pumpOffer(tester, env);
+
+      await tester.tap(find.widgetWithText(TextButton, fr.offerAccept));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.offerOfflineReason), findsOneWidget);
+      expect(find.text(fr.offerAcceptPending), findsNothing);
+      expect(find.text(fr.offerAcceptPendingOffline), findsNothing);
+      expect(find.text(fr.offerNoticeServerBusy), findsNothing);
+      expect(find.text(fr.offerVerify), findsNothing);
+    });
+  });
+
   group('acceptation en vol : comportement inchangé', () {
     test('clôture en direct, 204 et autre proposition attendent la réponse', () async {
       final OfferEnv env = OfferEnv();
