@@ -43,8 +43,14 @@ class DayCountersController extends Notifier<DayCounters> {
 
   @override
   DayCounters build() {
-    // Une lecture lancée sous une session précédente n'est jamais appliquée à la suivante :
-    // le rang avance aussi à chaque reconstruction.
+    ref.onDispose(() {
+      // `invalidate` (fin de session) exécute ce rappel tout de suite mais ne passe
+      // `ref.mounted` à faux qu'à la destruction réelle, et `build` ne tourne qu'à la
+      // lecture suivante : le rang avance donc ici, pour qu'une réponse arrivée entre
+      // l'invalidation et la reconstruction soit déjà tenue pour tardive.
+      _generation++;
+    });
+    // Le rang avance aussi à chaque reconstruction.
     _generation++;
     return const DayCounters();
   }
