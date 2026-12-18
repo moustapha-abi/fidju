@@ -119,6 +119,60 @@ void main() {
     await databases.close();
   });
 
+  group('ouverture au démarrage (tryOpenLocalDatabases)', () {
+    test('base ouverte : elle est rendue', () async {
+      final LocalDatabases? databases = await tryOpenLocalDatabases(
+        () => LocalDatabases.open(directory: directory, backupExclusion: _RecordingExclusion()),
+      );
+
+      expect(databases, isNotNull);
+      await databases!.close();
+    });
+
+    test('une erreur quelconque donne null, sans lever : l\'app démarre sans file', () async {
+      final LocalDatabases? databases = await tryOpenLocalDatabases(
+        () => throw StateError('erreur citant ${directory.path}'),
+      );
+
+      expect(databases, isNull);
+    });
+
+    test('exclusion des sauvegardes refusée : null, rien n\'est supprimé', () async {
+      final LocalDatabases? databases = await tryOpenLocalDatabases(
+        () => LocalDatabases.open(directory: directory, backupExclusion: _RecordingExclusion(failing: true)),
+      );
+
+      expect(databases, isNull);
+      expect(File('${directory.path}/$outboxDatabaseFileName').existsSync(), isTrue);
+    });
+
+    test('dossier impossible à créer : null, le fichier qui bloque reste intact', () async {
+      final File blocking = File('${temp.path}/bloque')..writeAsStringSync('contenu');
+      final Directory impossible = Directory('${blocking.path}/$localDatabaseDirectoryName');
+
+      final LocalDatabases? databases = await tryOpenLocalDatabases(
+        () => LocalDatabases.open(directory: impossible, backupExclusion: _RecordingExclusion()),
+      );
+
+      expect(databases, isNull);
+      expect(blocking.readAsStringSync(), 'contenu');
+    });
+
+    test('fichier de base illisible : null, le fichier est laissé tel quel', () async {
+      directory.createSync(recursive: true);
+      final File broken = File('${directory.path}/$outboxDatabaseFileName');
+      final List<int> garbage = List<int>.filled(2048, 120);
+      broken.writeAsBytesSync(garbage);
+
+      final LocalDatabases? databases = await tryOpenLocalDatabases(
+        () => LocalDatabases.open(directory: directory, backupExclusion: _RecordingExclusion()),
+      );
+
+      expect(databases, isNull);
+      expect(broken.readAsBytesSync(), garbage, reason: 'rien n\'est effacé ni réinitialisé');
+    });
+  });
+
   test('sans surcharge, le provider lève : rien n\'est ouvert par défaut', () {
     final ProviderContainer container = ProviderContainer();
     addTearDown(container.dispose);
