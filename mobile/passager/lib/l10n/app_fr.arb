@@ -648,7 +648,7 @@
       }
     }
   },
-  "trackingPositionAt": "Position du tricycle à {time}.",
+  "trackingPositionAt": "Position du tricycle à {time}.",
   "@trackingPositionAt": {
     "description": "Ligne sous la carte du suivi quand la position vient du direct ; l'heure est celle de la mesure, en heure de Dakar.",
     "placeholders": {
@@ -661,7 +661,7 @@
   "@trackingPositionLive": {
     "description": "Même ligne quand l'heure de la mesure ne peut pas être écrite."
   },
-  "trackingPositionOldAt": "Direct coupé. Dernière position connue à {time}.",
+  "trackingPositionOldAt": "Direct coupé. Dernière position connue à {time}.",
   "@trackingPositionOldAt": {
     "description": "Ligne sous la carte du suivi quand le direct est coupé : la position est ancienne, pas actuelle ; l'heure est celle de la mesure, en heure de Dakar.",
     "placeholders": {
