@@ -230,7 +230,8 @@ void main() {
     expect(find.text(fr.waveQrFailureUnavailable), findsOneWidget);
   });
 
-  Future<ProviderContainer> rideSeenContainer() async {
+  // Lecture de la course hors du temps simulé de `testWidgets` : `pumpEventQueue` n'y finirait jamais.
+  Future<ProviderContainer> rideSeenContainer(WidgetTester tester) async {
     final ProviderContainer c = serviceContainer(
       FakeShiftGateway(context: ServiceContext(openShift: demoShift(waveQrPaymentEnabled: true))),
       extra: <Override>[
@@ -238,8 +239,10 @@ void main() {
         rideClockProvider.overrideWithValue(() => ride.demoNow),
       ],
     );
-    await c.read(rideControllerProvider.notifier).open(ride.demoRideId);
-    await pumpEventQueue();
+    await tester.runAsync(() async {
+      await c.read(rideControllerProvider.notifier).open(ride.demoRideId);
+      await pumpEventQueue();
+    });
     return c;
   }
 
@@ -258,11 +261,11 @@ void main() {
 
   testWidgets('avis publié carte absente, course vue payée, puis carte affichée : pas d’avis, pas d’exception', (tester) async {
     final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
-    final ProviderContainer c = await rideSeenContainer();
+    final ProviderContainer c = await rideSeenContainer(tester);
     c.read(waveQrRefusedNoticeProvider.notifier).show(WaveQrRefusedRide(rideId: ride.demoRideId, amountXof: 500));
     expect(c.read(waveQrRefusedNoticeProvider), isNotNull);
 
-    c.read(rideControllerProvider.notifier).paymentRecorded(ride.demoRideId);
+    await tester.runAsync(() async => c.read(rideControllerProvider.notifier).paymentRecorded(ride.demoRideId));
     expect(c.read(rideControllerProvider).ride?.status, RideStatus.paid);
 
     await pumpCardIn(tester, c);
@@ -275,13 +278,13 @@ void main() {
 
   testWidgets('carte affichée, puis course vue payée : l’avis disparaît sans exception', (tester) async {
     final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
-    final ProviderContainer c = await rideSeenContainer();
+    final ProviderContainer c = await rideSeenContainer(tester);
     await pumpCardIn(tester, c);
     c.read(waveQrRefusedNoticeProvider.notifier).show(WaveQrRefusedRide(rideId: ride.demoRideId, amountXof: 500));
     await tester.pump();
     expect(find.text(fr.waveQrUnavailableTitle), findsOneWidget);
 
-    c.read(rideControllerProvider.notifier).paymentRecorded(ride.demoRideId);
+    await tester.runAsync(() async => c.read(rideControllerProvider.notifier).paymentRecorded(ride.demoRideId));
     await tester.pump();
     await tester.pump();
 
