@@ -99,6 +99,9 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     }
   }
 
+  /** Profil utilisateur du royaume avant que le scénario le remplace ; rendu en `afterAll`. */
+  let profilInitial: Awaited<ReturnType<AdminKeycloak['lireProfilUtilisateur']>> | undefined;
+
   test.beforeAll(async () => {
     // Garde-fou AVANT tout le reste (bouchon SMS, connexion administrateur, écriture du profil Keycloak) : ce scénario
     // écrit dans Keycloak et crée des comptes ; il ne se joue que sur la pile de développement locale (cœur sur un hôte
@@ -123,6 +126,7 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     // garde, la connexion est refusée : « Account is not fully set up » (`LOGIN_ERROR resolve_required_actions`), donc
     // `502 IDENTITY_PROVIDER_ERROR`. Voir le rapport du scénario et `README.md`, section 6.16, écart n° 1.
     const profilAvant = await admin.lireProfilUtilisateur();
+    profilInitial = profilAvant;
     profilKeycloak.obligatoiresAvant = attributsObligatoires(profilAvant);
     const script = readFileSync(resolve(__dirname, '..', '..', '..', 'infra', 'recette', 'keycloak', 'demarrer.sh'), 'utf8');
     await admin.remplacerProfilUtilisateur(profilDeLaRecette(script));
@@ -130,6 +134,14 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
   });
 
   test.afterAll(async () => {
+    // Le profil du royaume est rendu tel qu'il était avant le scénario (royaume de développement jetable).
+    if (admin !== undefined && profilInitial !== undefined) {
+      try {
+        await admin.remplacerProfilUtilisateur(profilInitial);
+      } catch {
+        console.warn('Profil utilisateur du royaume non restauré (le royaume de développement est jetable).');
+      }
+    }
     await sms?.arreter();
   });
 
@@ -188,7 +200,7 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     exiger(UUID.test(demande.corps.otpRequestId), 'otpRequestId doit être un UUID');
     exiger(Date.parse(demande.corps.expiresAt) > Date.now(), 'expiresAt doit être dans le futur');
     exiger(Number.isFinite(Date.parse(demande.corps.resendAvailableAt)), 'resendAvailableAt doit être une date');
-    expect(JSON.stringify(demande.corps), 'requestOtp ne rend ni code ni numéro').not.toMatch(/code|phone|\+221/i);
+    exiger(!/code|phone|\+221/i.test(JSON.stringify(demande.corps)), 'requestOtp ne doit rendre ni code ni numéro');
 
     // Étape 2 : le SMS part après la réponse (ADR 0076) ; le bouchon lit le code (6 chiffres, ADR 0031).
     const code = await sms.attendreCode(numeroA, dejaRecus);
@@ -303,18 +315,15 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     expect(await admin.compterUtilisateursDuRole('PASSENGER'), 'aucun compte PASSENGER de plus côté Keycloak').toBe(comptes);
   });
 
-  test('getMyProfile (contrat) — ÉCART CONNU : la route n\'est pas servie par le cœur (404) ; rôle PASSENGER seul et numéro du profil', async () => {
-    // Échec attendu : `GET /api/v1/me` est au contrat (`getMyProfile`, rôles dont PASSENGER) mais le cœur ne le sert pas
-    // encore (Spring répond 404 `Not Found`). Le jour où il le sert, ce test passera : Playwright le signalera
-    // (« attendu en échec ») et le marqueur sera à retirer. README, section 6.16, écart n° 2.
-    test.fail(true, 'getMyProfile absent du cœur (404) : écart contrat / code, README section 6.16, écart n° 2');
+  test('getMyProfile (contrat) — ÉCART CONNU : la route n\'est pas servie par le cœur, réponse attendue 404', async () => {
+    // `GET /api/v1/me` est au contrat (`getMyProfile`, rôles dont PASSENGER) mais le cœur ne le sert pas encore (Spring
+    // répond 404 `Not Found`). Le test attend EXPLICITEMENT ce 404 : le jour où la route existe il devient rouge, et il
+    // faut le remplacer par les attentes du contrat (200, id = userId, rôle PASSENGER seul, numéro du passager).
+    // README, section 6.16, écart n° 2.
     exiger(premiere !== undefined, 'dépend du critère 1');
     const depart = premiere as Jetons;
     const profil = await client.lire<Profil>('/api/v1/me', depart.accessToken);
-    expect(profil.statut, `getMyProfile : ${detail(profil)}`).toBe(200);
-    expect(profil.corps.id, 'profil : identifiant = userId').toBe(depart.userId);
-    expect(profil.corps.roles, 'profil : rôle PASSENGER seulement').toEqual(['PASSENGER']);
-    expect(profil.corps.phoneNumber === numeroA, 'profil : numéro du passager').toBe(true);
+    expect(profil.statut, 'GET /api/v1/me : 404 attendu tant que le cœur ne sert pas la route (écart n° 2) ; si la route est servie, remplacer ce test par les attentes du contrat').toBe(404);
   });
 
   test('critère 4a — refus : code faux, code inconnu ou mal formé, code déjà consommé', async () => {
