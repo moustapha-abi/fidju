@@ -105,11 +105,13 @@ class OtpRequestAsyncLifecycleIntegrationTests {
         mvc.perform(call(key))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_REQUEST_IN_PROGRESS"));
-        assertThat(durations()).as("aucune durée avant la fin de la réponse").isEqualTo(before);
+        assertThat(durations())
+                .as("durée du seul refus 409, rendu aussitôt : aucune pour la demande en attente")
+                .isEqualTo(before + 1);
 
         end(pending, new IOException("Broken pipe"));
 
-        assertThat(durations()).as("durée mesurée à la fin de la réponse").isEqualTo(before + 1);
+        assertThat(durations()).as("durée mesurée à la fin de la réponse").isEqualTo(before + 2);
     }
 
     @Test
