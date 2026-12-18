@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../ride/ride_controller.dart';
 import '../ride/ride_models.dart';
 import '../ride/ride_state.dart';
+import '../service/service_controller.dart' show serviceControllerProvider;
 import 'hailed_gateway.dart';
 import 'hailed_models.dart';
 import 'hailed_state.dart';
@@ -168,6 +169,12 @@ class HailedController extends Notifier<HailedState> {
       case HailedRefused(:final HailedFailure failure, :final String? traceId):
         _stopCreateWatch();
         state = _refusedState(failure, traceId, startedAt);
+        // `409 NO_OPEN_SHIFT` : le service a pu être fermé ailleurs alors que « Disponible » est
+        // affiché. Le service est relu une fois ; sans service ouvert, « Retour » mène à l'accueil
+        // « Hors service ».
+        if (failure == HailedFailure.noOpenShift && ref.exists(serviceControllerProvider)) {
+          unawaited(ref.read(serviceControllerProvider.notifier).recheckOpenShift());
+        }
     }
   }
 

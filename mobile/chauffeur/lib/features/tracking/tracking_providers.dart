@@ -128,6 +128,12 @@ final Provider<PositionTracker> positionTrackerProvider = Provider<PositionTrack
     baseBackoff: outbox.baseBackoff,
     maxBackoff: outbox.maxBackoff,
     maxAge: outbox.maxAge,
+    // Points rejetés hors de la période du service que l'app tient pour ouvert : le service a pu
+    // être fermé ailleurs, il est relu une fois (`ServiceController.recheckOpenShift`).
+    onShiftPeriodRefused: (String shiftId) {
+      if (!ref.exists(serviceControllerProvider)) return;
+      unawaited(ref.read(serviceControllerProvider.notifier).recheckOpenShift(shiftId: shiftId));
+    },
   );
   ref.onDispose(() => unawaited(tracker.dispose()));
   return tracker;

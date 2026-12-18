@@ -327,6 +327,10 @@ class CloseController extends Notifier<CloseState> {
         _watchQueued(idempotencyKey);
       case CloseUnknown():
         state = state.copyWith(phase: ClosePhase.uncertain, clearFailure: true);
+      case CloseRefused(failure: CloseFailure.shiftAlreadyClosed):
+        // Le service est déjà fermé (par le gestionnaire, par exemple) : ce n'est pas un échec de la
+        // fermeture. Le service est relu, une fois ; l'écran ne dit rien d'ici là.
+        unawaited(_settleAlreadyClosed());
       case CloseRefused(
         :final CloseFailure failure,
         :final String? traceId,
@@ -343,6 +347,40 @@ class CloseController extends Notifier<CloseState> {
           pendingWaveRides: pendingWaveRides,
         );
     }
+  }
+
+  /// `409 NO_OPEN_SHIFT` : le cœur n'a plus de service ouvert pour ce téléphone. Relit le service
+  /// (une fois, par le chemin de la lecture du démarrage) :
+  /// - aucun service ouvert : la fermeture n'est pas montrée comme refusée, l'accueil « Hors
+  ///   service » s'affiche (le service lu plus tôt est effacé, le suivi des positions s'arrête) ;
+  /// - lecture impossible (réseau, 5xx) ou service encore ouvert : rien n'est affirmé, l'état est
+  ///   « incertain » et « Actualiser » (récapitulatif du service) tranche.
+  /// Une réponse arrivée après la fin de session n'est jamais appliquée.
+  Future<void> _settleAlreadyClosed() async {
+    final int generation = _generation;
+    final bool serviceRead = state.shift != null;
+    ServiceContext? context;
+    try {
+      context = await ref.read(shiftGatewayProvider).loadContext();
+    } on Object {
+      // Lecture impossible : rien n'est affirmé sur le service.
+    }
+    if (!_current(generation)) return;
+    if (context == null || context.openShift != null) {
+      state = state.copyWith(phase: ClosePhase.uncertain, clearFailure: true);
+      return;
+    }
+    if (ref.exists(serviceControllerProvider)) {
+      final ServiceController service = ref.read(serviceControllerProvider.notifier);
+      // Sans service lu (fermeture reprise hors réseau), l'accueil relit le service lui-même.
+      if (serviceRead) {
+        service.applyShiftRead(context);
+      } else {
+        unawaited(service.reload());
+      }
+    }
+    _stopWatch();
+    state = const CloseState();
   }
 
   /// « Actualiser » : relit le service. Une fermeture déjà acceptée est retrouvée

@@ -109,6 +109,9 @@ class RejectedPosition {
   /// Position du point dans le lot envoyé.
   final int index;
   final String reason;
+
+  /// `OUTSIDE_SHIFT_PERIOD` : le point est hors de la période du service désigné.
+  bool get isOutsideShiftPeriod => reason == 'OUTSIDE_SHIFT_PERIOD';
 }
 
 /// Résultat de l'envoi d'un lot, rangé pour le suivi.
