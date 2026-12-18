@@ -189,7 +189,7 @@ adresse_frontal() {
 demarrer_frontal() { # [fichiers compose supplémentaires] ; le Caddyfile monté est celui du compose passé
   compose up -d --no-deps --force-recreate frontal >/dev/null
   local ip; ip="$(adresse_frontal)"
-  [ -n "$ip" ] && [ "$ip" != null ] || { echo "Adresse du frontal introuvable." >&2; return 1; }
+  if [ -z "$ip" ] || [ "$ip" = null ]; then echo "Adresse du frontal introuvable." >&2; return 1; fi
   RESOLVE=(--resolve "localhost:443:$ip")
   frontal_pret
 }
