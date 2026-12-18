@@ -210,17 +210,6 @@ void main() {
       expect(app.core.where(trackingRequest), isEmpty);
     });
 
-    test('démarrage éteint : la file des actions n\'est pas touchée', () async {
-      await app.start(positions: DriverPositionConfig.off, serviceOpen: true);
-      final int before = (await app.container.read(outboxStoreProvider).all()).length;
-      await app.container.read(positionStoreProvider).add(_oldPoint);
-
-      app.container.read(positionQueueCleanupProvider);
-      await waitUntil(() => app.storedCountSync == 0, reason: 'file vidée');
-
-      expect((await app.container.read(outboxStoreProvider).all()).length, before);
-    });
-
     test('un réglage illisible, nul ou négatif donne le même état éteint', () async {
       for (final String raw in <String>['', 'abc', '0', '-30', '1.5']) {
         expect(DriverPositionConfig.parse(raw).enabled, isFalse, reason: raw);

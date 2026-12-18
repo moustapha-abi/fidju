@@ -22,6 +22,7 @@ import 'package:chauffeur/features/service/shift_gateway.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/tracking/position_store.dart';
 import 'package:chauffeur/features/tracking/position_tracker.dart';
+import 'package:chauffeur/features/tracking/tracking_models.dart';
 import 'package:chauffeur/features/tracking/tracking_providers.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/widgets.dart';
@@ -893,6 +894,18 @@ void main() {
       final Directory dir = Directory(p.join(tmp.path, 'fidju_db'));
       final LocalDatabases? databases = await tester.runAsync(
         () => LocalDatabases.open(directory: dir, keyStore: FakeSecureStore()),
+      );
+      // Un point gardé par une version allumée : `TrackingHost` vide la file au démarrage (#731).
+      await tester.runAsync(
+        () => DriftPositionStore(databases!.positions).add(
+          StoredPosition(
+            userId: 'chauffeur-1',
+            shiftId: demoShift().id,
+            recordedAt: DateTime.utc(2026, 12, 17, 9),
+            latitude: 12.5,
+            longitude: -16.2,
+          ),
+        ),
       );
       final FakeLocationReader reader = FakeLocationReader();
       final List<http.Request> core = <http.Request>[];
