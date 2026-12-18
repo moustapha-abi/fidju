@@ -72,7 +72,7 @@ lancer() {
 fuite() { cat "$tmp/sortie" "$etat/appels" 2>/dev/null | grep -cE "$id1|$mdp1|$mdp2|\+221000000" || true; }
 contenu() { cat "$1"; }
 empreinte() { printf '%s|%s|%s|%s' "$(contenu "$f_id")" "$(contenu "$f_mdp")" "$(contenu "$f_liste")" "$(contenu "$f_plafond")"; }
-appels() { cat "$etat/appels" 2>/dev/null | wc -l; }
+appels() { if [ -e "$etat/appels" ]; then wc -l <"$etat/appels"; else echo 0; fi; }
 sortie_a() { grep -qF -- "$1" "$tmp/sortie" && echo oui || echo non; }
 # Ce que le VRAI demarrer.sh annonce pour les fichiers du moment : oui si la ligne contient $1.
 annonce_coeur() {
