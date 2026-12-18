@@ -184,10 +184,10 @@ class OfferController extends Notifier<OfferState> {
   OfferState build() {
     ref.watch(offerGatewayProvider);
     // Une proposition ou une course qui apparaît ou quitte l'écran relance le solde d'un service
-    // fermé ailleurs (`ServiceController.onRideScreenChanged`).
+    // fermé ailleurs (`ServiceController.retrySettle`).
     listenSelf((OfferState? previous, OfferState next) {
       if (previous != null && previous.phase != next.phase && ref.exists(serviceControllerProvider)) {
-        ref.read(serviceControllerProvider.notifier).onRideScreenChanged();
+        ref.read(serviceControllerProvider.notifier).retrySettle();
       }
     });
     ref.onDispose(_stopTimer);

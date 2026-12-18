@@ -41,6 +41,33 @@ enum ServicePhase {
   available,
 }
 
+/// Résultat d'un essai de solde d'un service fermé ailleurs (`ServiceController`).
+enum SettleOutcome {
+  /// Soldé (récapitulatif et fin de session lancés) ou sans objet : rien à garder.
+  done,
+
+  /// Une course, son paiement ou son refus est à l'écran : l'essai attend qu'elle parte.
+  waitingRide,
+
+  /// Une action attend dans la file : elle part d'abord, la fin de session la supprimerait.
+  waitingQueue,
+
+  /// Une fermeture est en cours ou en file sur ce téléphone : elle a son propre chemin.
+  waitingClose,
+
+  /// Le récapitulatif n'a pas pu être lu : rien n'est affirmé, le service reste à solder.
+  unreadable,
+}
+
+/// Résultat de l'appui sur « Prendre mon service » (`ServiceController.requestStart`).
+enum StartOutcome {
+  /// Le contrôle avant service est ouvert, ou le geste est pris en charge à l'écran.
+  handled,
+
+  /// Un service fermé ailleurs attend l'envoi d'une action : l'écran « En attente d'envoi » s'ouvre.
+  showQueue,
+}
+
 /// Points du contrôle avant service. La liste est à valider par le titulaire
 /// (ADR 0060, question ouverte) : ne rien ajouter ni retirer sans sa décision.
 enum ChecklistPoint { tiresAndBrakes, lightsAndHorn, cleanCabin, phoneMountedAndPowered }

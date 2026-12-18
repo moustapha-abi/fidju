@@ -82,8 +82,8 @@ class ServiceController extends Notifier<ServiceState> {
   /// service et dès que l'accueil ne montre plus ce service.
   Shift? _toSettle;
 
-  /// Un essai de [_trySettle] est en cours ; un événement reçu pendant lui en commande un autre à son retour.
-  bool _settling = false;
+  /// Essai de [_trySettle] en cours ; un événement reçu pendant lui en commande un autre à son retour.
+  Future<SettleOutcome>? _settleInFlight;
   bool _settleAgain = false;
 
   StreamSubscription<List<OutboxPendingAction>>? _settleQueueWatch;
@@ -100,7 +100,7 @@ class ServiceController extends Notifier<ServiceState> {
     _onlineDuringLoad = false;
     _onlineInFlow = false;
     _rechecking = false;
-    _settling = false;
+    _settleInFlight = null;
     _clearSettle();
     // Rien du chauffeur d'avant ne survit à la reconstruction : ni son relevé confirmé,
     // ni la relecture du relevé qu'il avait lancée, ni le suivi de son ouverture en file.
@@ -147,6 +147,8 @@ class ServiceController extends Notifier<ServiceState> {
           final bool networkBack = _onlineDuringLoad;
           _onlineDuringLoad = false;
           if (networkBack && _serviceUnread) unawaited(reload());
+          // Un service fermé ailleurs attendait cette lecture (« Actualiser », retour du réseau).
+          if (_toSettle != null) _retrySettle();
         }
       }
     }
@@ -246,62 +248,126 @@ class ServiceController extends Notifier<ServiceState> {
     final Shift? shown = state.shift;
     if (state.phase != ServicePhase.available || shown == null || shown.id != shiftIdAtStart) return;
     if (context.openShift != null || state.shiftClosed) return;
-    _toSettle = shown;
-    state = state.copyWith(context: context, contextUnavailable: false, clearFailure: true, shiftClosed: true);
+    state = state.copyWith(context: context, contextUnavailable: false, clearFailure: true);
+    markClosedElsewhere(shown);
+  }
+
+  /// [shift] est fermé (le cœur l'a dit par une lecture du service ou du récapitulatif) : la mesure des
+  /// positions s'arrête, le service est « à solder » et [_trySettle] est lancé. Sans effet si un autre
+  /// service est déjà à solder, si l'écran montre un autre service que [shift], ou hors de « Disponible »
+  /// et de l'accueil « Hors service ».
+  void markClosedElsewhere(Shift shift) {
+    if (_toSettle != null) return;
+    final Shift? shown = state.shift;
+    if (shown != null) {
+      if (state.phase != ServicePhase.available || shown.id != shift.id || state.shiftClosed) return;
+      _toSettle = shown;
+      state = state.copyWith(clearFailure: true, shiftClosed: true);
+    } else if (state.phase == ServicePhase.offDuty) {
+      _toSettle = shift;
+    } else {
+      return;
+    }
     unawaited(_trySettle());
+  }
+
+  /// « Prendre mon service » : tant qu'un service fermé ailleurs est à solder, l'ouverture ne démarre
+  /// pas (la session serait celle du chauffeur d'avant). L'appui relance l'essai :
+  /// - une action attend dans la file : [StartOutcome.showQueue], l'écran existant « En attente d'envoi » ;
+  /// - récapitulatif illisible : l'accueil dit « Votre service » (lecture impossible), « Actualiser »
+  ///   relance l'essai ; si l'accueil le disait déjà, l'appui relit le service ;
+  /// - sinon le résultat est à l'écran (récapitulatif, fin de session).
+  Future<StartOutcome> requestStart() async {
+    if (_toSettle == null) {
+      startOpening();
+      return StartOutcome.handled;
+    }
+    if (state.phase != ServicePhase.offDuty) return StartOutcome.handled;
+    if (state.contextUnavailable) {
+      unawaited(reload());
+      return StartOutcome.handled;
+    }
+    final SettleOutcome outcome = await _trySettle();
+    return outcome == SettleOutcome.waitingQueue ? StartOutcome.showQueue : StartOutcome.handled;
   }
 
   /// Solde le service fermé ailleurs : « Hors service » puis récapitulatif et fin de session (ADR 0010),
   /// dans cet ordre et seulement quand rien ne reste à faire :
   /// - une course ou son paiement est à l'écran : l'écran « Disponible » reste (la course et
   ///   « Encaisser en espèces » restent atteignables), la mesure est déjà arrêtée ;
+  /// - une fermeture est en cours (saisie du kilométrage de fin comprise) : elle a son chemin ;
   /// - une action attend dans la file : elle part d'abord, la fin de session la supprimerait
-  ///   (ADR 0014, point 4).
-  /// Dans ces deux cas l'essai est relancé par l'événement qui lève l'obstacle ([_watchSettle]).
-  Future<void> _trySettle() async {
-    final Shift? shift = _toSettle;
-    if (shift == null) return;
-    if (_settling) {
+  ///   (ADR 0014, point 4) ;
+  /// - le récapitulatif est illisible : le service reste à solder, l'accueil le dit.
+  /// Dans ces cas l'essai est relancé par l'événement qui lève l'obstacle ([retrySettle], file vidée,
+  /// « Actualiser », retour du réseau). Seule une lecture qui dit le service pas fermé l'abandonne.
+  Future<SettleOutcome> _trySettle() {
+    final Future<SettleOutcome>? running = _settleInFlight;
+    if (running != null) {
       _settleAgain = true;
-      return;
+      return running;
     }
+    final Future<SettleOutcome> run = _runSettle();
+    _settleInFlight = run;
+    unawaited(
+      run.whenComplete(() {
+        if (identical(_settleInFlight, run)) _settleInFlight = null;
+      }),
+    );
+    return run;
+  }
+
+  Future<SettleOutcome> _runSettle() async {
+    final Shift? shift = _toSettle;
+    if (shift == null) return SettleOutcome.done;
     final bool stillShown = state.shift?.id == shift.id && state.shiftClosed;
     final bool alreadyOff = state.shift == null && state.phase == ServicePhase.offDuty;
+    // Relecture du service en cours : elle relance l'essai à sa fin ([_load]).
+    if (state.phase == ServicePhase.loading) return SettleOutcome.waitingClose;
     if (!stillShown && !alreadyOff) {
       _clearSettle();
-      return;
+      return SettleOutcome.done;
     }
     if (driverRideOnScreen(ref)) {
       _watchSettle();
-      return;
+      return SettleOutcome.waitingRide;
     }
     if (stillShown) state = state.copyWith(phase: ServicePhase.offDuty, clearShift: true);
     final int generation = _generation;
-    _settling = true;
-    bool done = true;
+    SettleOutcome outcome;
     try {
-      done = await ref.read(closeControllerProvider.notifier).settleClosedElsewhere(shift);
+      outcome = await ref.read(closeControllerProvider.notifier).settleClosedElsewhere(shift);
     } on Object {
-      // Rien n'est affirmé : le service n'est pas soldé, l'accueil reste « Hors service ».
-    } finally {
-      if (_current(generation)) _settling = false;
+      outcome = SettleOutcome.unreadable;
     }
-    if (!_current(generation) || _toSettle?.id != shift.id) return;
+    if (!_current(generation) || _toSettle?.id != shift.id) return outcome;
     final bool again = _settleAgain;
     _settleAgain = false;
-    if (done) {
-      _clearSettle();
-    } else if (again) {
-      unawaited(_trySettle());
-    } else {
-      _watchSettle();
+    switch (outcome) {
+      case SettleOutcome.done:
+        _clearSettle();
+      case SettleOutcome.unreadable:
+        // Rien n'est affirmé : « Votre service » (lecture impossible) avec « Actualiser » et le retour du
+        // réseau, qui relancent l'essai ; le service reste à solder.
+        if (state.phase == ServicePhase.offDuty && state.shift == null) {
+          state = state.copyWith(contextUnavailable: true);
+          _syncNetworkWatch();
+        }
+      case SettleOutcome.waitingRide || SettleOutcome.waitingQueue || SettleOutcome.waitingClose:
+        if (again) {
+          unawaited(_trySettle());
+        } else {
+          _watchSettle();
+        }
     }
+    return outcome;
   }
 
-  /// La course, son paiement ou son écran de refus vient d'apparaître ou de quitter l'écran : appelé par
-  /// `OfferController` et `HailedController` (le sens contraire créerait une dépendance circulaire entre
-  /// les fournisseurs). Relance l'essai du service à solder, s'il y en a un, hors de la notification en cours.
-  void onRideScreenChanged() {
+  /// La course, son paiement, son écran de refus ou la fermeture vient d'apparaître ou de quitter l'écran :
+  /// appelé par `OfferController`, `HailedController` et `CloseController` (le sens contraire créerait une
+  /// dépendance circulaire entre les fournisseurs). Relance l'essai du service à solder, s'il y en a un,
+  /// hors de la notification en cours.
+  void retrySettle() {
     if (_toSettle != null) _retrySettle();
   }
 
@@ -309,7 +375,7 @@ class ServiceController extends Notifier<ServiceState> {
 
   /// Relance [_trySettle] quand la file se vide (à la fermeture de ce service près, qui n'empêche pas la
   /// fin). Abonnement ouvert une seule fois par service à solder, fermé par [_clearSettle] ; la course
-  /// qui quitte l'écran relance l'essai par [onRideScreenChanged].
+  /// qui quitte l'écran relance l'essai par [retrySettle].
   void _watchSettle() {
     final Shift? shift = _toSettle;
     if (shift == null || _settleQueueWatch != null) return;
@@ -596,8 +662,10 @@ class ServiceController extends Notifier<ServiceState> {
     final CloseState close = ref.read(closeControllerProvider);
     if (close.phase == ClosePhase.queued || close.queuedAside) return;
     _highReadingConfirmed = false;
+    // Un service fermé ailleurs est encore à solder : l'ouverture n'est pas ouverte sous ce compte
+    // (voir [requestStart]).
+    if (_toSettle != null) return;
     _onlineInFlow = false;
-    _clearSettle();
     state = state.copyWith(
       phase: ServicePhase.checklist,
       checked: const <ChecklistPoint>{},

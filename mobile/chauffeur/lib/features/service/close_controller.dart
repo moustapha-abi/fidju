@@ -71,6 +71,15 @@ class CloseController extends Notifier<CloseState> {
       _queuedWatch = null;
       _queuedKey = null;
     });
+    // La fermeture qui s'achève, s'annule ou se met de côté relance le solde d'un service fermé
+    // ailleurs qui l'attendait (`ServiceController.retrySettle`).
+    listenSelf((CloseState? previous, CloseState next) {
+      if (previous != null &&
+          (previous.phase != next.phase || previous.queuedAside != next.queuedAside) &&
+          ref.exists(serviceControllerProvider)) {
+        ref.read(serviceControllerProvider.notifier).retrySettle();
+      }
+    });
     return const CloseState();
   }
 
@@ -383,34 +392,52 @@ class CloseController extends Notifier<CloseState> {
       _showClosed(summary);
       return;
     }
+    // Une action attend : le service est à solder, la session se terminera quand la file sera vide.
+    final Shift? closedShift = state.shift;
     _stopWatch();
     state = const CloseState();
-    if (ref.exists(serviceControllerProvider)) unawaited(ref.read(serviceControllerProvider.notifier).reload());
+    if (closedShift != null && ref.exists(serviceControllerProvider)) {
+      ref.read(serviceControllerProvider.notifier).markClosedElsewhere(closedShift);
+    }
   }
 
   /// Le cœur a dit, par une lecture réussie, qu'aucun service n'est ouvert pour [shift] (fermé ailleurs,
   /// par le gestionnaire par exemple) : relit le récapitulatif et, s'il est fermé, suit le chemin d'un
   /// succès (récapitulatif puis fin de session, ADR 0010). Appelée par [ServiceController] à chaque
-  /// événement utile (voir `shiftToSettleId`). Renvoie vrai quand il n'y a plus rien à faire (terminé,
-  /// sans objet, ou récapitulatif illisible : rien n'est affirmé), faux quand il faut attendre :
-  /// une course ou un paiement est à l'écran (le chauffeur n'est pas coupé), ou une action attend dans la
-  /// file (la fin de session la supprimerait, ADR 0014 point 4 : d'abord l'envoi, puis la fin).
-  /// Une fermeture en cours ou en file de ce téléphone rend l'appel sans objet. Juste avant d'afficher
+  /// événement utile (voir `shiftToSettleId`). Le résultat dit s'il reste quelque chose à faire
+  /// ([SettleOutcome]) : attendre une course ou un paiement à l'écran (le chauffeur n'est pas coupé), une
+  /// fermeture en cours (saisie du kilométrage de fin comprise), une action dans la file (la fin de session
+  /// la supprimerait, ADR 0014 point 4 : d'abord l'envoi, puis la fin), ou réessayer un récapitulatif
+  /// illisible. Seule une lecture qui dit le service pas fermé met fin à l'essai. Juste avant d'afficher
   /// le récapitulatif, le service est revérifié : « Hors service » et le même service, sinon une
   /// réponse lente d'un service désormais ancien mettrait fin à la session d'un service neuf.
-  Future<bool> settleClosedElsewhere(Shift shift) async {
+  Future<SettleOutcome> settleClosedElsewhere(Shift shift) async {
     final int generation = _generation;
-    bool obsolete() => !_current(generation) || state.phase != ClosePhase.idle || state.queuedAside;
-    if (obsolete()) return true;
-    if (driverRideOnScreen(ref) || !await _noActionWaiting(shift.id)) return obsolete();
-    if (obsolete()) return true;
-    final ShiftSummary? summary = await _readClosedSummary(shift.id);
-    if (summary == null || obsolete()) return true;
-    if (driverRideOnScreen(ref) || !await _noActionWaiting(shift.id)) return obsolete();
-    if (obsolete() || !_serviceStillToSettle(shift)) return true;
+    SettleOutcome? blocked() {
+      if (!_current(generation) || state.phase == ClosePhase.closed) return SettleOutcome.done;
+      if (state.phase != ClosePhase.idle || state.queuedAside) return SettleOutcome.waitingClose;
+      if (driverRideOnScreen(ref)) return SettleOutcome.waitingRide;
+      return null;
+    }
+
+    SettleOutcome? stop = blocked();
+    if (stop != null) return stop;
+    if (!await _noActionWaiting(shift.id)) return blocked() ?? SettleOutcome.waitingQueue;
+    stop = blocked();
+    if (stop != null) return stop;
+    final ({ShiftSummary? summary, bool unreadable}) read = await _readSummary(shift.id);
+    stop = blocked();
+    if (stop != null) return stop;
+    if (read.unreadable) return SettleOutcome.unreadable;
+    final ShiftSummary? summary = read.summary;
+    if (summary == null) return SettleOutcome.done;
+    if (!await _noActionWaiting(shift.id)) return blocked() ?? SettleOutcome.waitingQueue;
+    stop = blocked();
+    if (stop != null) return stop;
+    if (!_serviceStillToSettle(shift)) return SettleOutcome.done;
     state = state.copyWith(shift: shift, clearFailure: true);
     _showClosed(summary);
-    return true;
+    return SettleOutcome.done;
   }
 
   /// L'accueil est « Hors service » sans service, et c'est bien [shift] qui reste à solder.
@@ -424,12 +451,18 @@ class CloseController extends Notifier<CloseState> {
 
   /// Récapitulatif de [shiftId] s'il est lisible, concerne ce service et le dit fermé ; `null` sinon
   /// (coupure, refus du cœur, service pas fermé).
-  Future<ShiftSummary?> _readClosedSummary(String shiftId) async {
+  Future<ShiftSummary?> _readClosedSummary(String shiftId) async => (await _readSummary(shiftId)).summary;
+
+  /// Lit le récapitulatif de [shiftId] : [summary] s'il est lu, concerne ce service et le dit fermé ;
+  /// sinon `null`, avec [unreadable] vrai si la lecture a échoué (coupure, refus du cœur) et faux si elle
+  /// a réussi et dit le service pas fermé.
+  Future<({ShiftSummary? summary, bool unreadable})> _readSummary(String shiftId) async {
     try {
       final ShiftSummary? summary = await _gateway.readSummary(shiftId);
-      return summary != null && summary.closed && summary.shiftId == shiftId ? summary : null;
+      final bool closed = summary != null && summary.closed && summary.shiftId == shiftId;
+      return (summary: closed ? summary : null, unreadable: false);
     } on Object {
-      return null;
+      return (summary: null, unreadable: true);
     }
   }
 
