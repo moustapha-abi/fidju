@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, test, type TestInfo } from '@playwright/test';
 import {
   ClientConnexionPassager,
@@ -15,7 +16,7 @@ import {
 } from '../outils/connexion-passager';
 import { lireConfig } from '../outils/config';
 import { FauxLAfricaMobile } from '../outils/faux-sms';
-import { AdminKeycloak } from '../outils/keycloak-admin';
+import { AdminKeycloak, attributsObligatoires, profilDeLaRecette } from '../outils/keycloak-admin';
 import { revendicationsDuJeton } from '../outils/chauffeur';
 import { masquerNumero, numerosDeConnexion } from '../donnees/numeros-fictifs';
 
@@ -78,6 +79,7 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
   let numeroC = '';
   let numeroD = '';
   let dejaJoint = 0;
+  const profilKeycloak: { obligatoiresAvant: string[]; obligatoiresApres: string[] } = { obligatoiresAvant: [], obligatoiresApres: [] };
 
   // État transmis d'un test au suivant (la suite est en série).
   let premiere: Jetons | undefined;
@@ -92,6 +94,16 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
     secrets.numeros.push(...tires);
     sms = await FauxLAfricaMobile.demarrer(config.smsBouchonPort);
     admin = await AdminKeycloak.ouvrir(config);
+
+    // Préalable : le profil utilisateur de la recette (prénom, nom et adresse facultatifs). Le cœur crée un passager sans
+    // aucun des trois (`backend/README.md`) ; avec le profil par défaut de Keycloak que le royaume de développement
+    // garde, la connexion est refusée : « Account is not fully set up » (`LOGIN_ERROR resolve_required_actions`), donc
+    // `502 IDENTITY_PROVIDER_ERROR`. Voir le rapport du scénario et `README.md`, section 6.16, écart n° 1.
+    const profilAvant = await admin.lireProfilUtilisateur();
+    profilKeycloak.obligatoiresAvant = attributsObligatoires(profilAvant);
+    const script = readFileSync(resolve(__dirname, '..', '..', '..', 'infra', 'recette', 'keycloak', 'demarrer.sh'), 'utf8');
+    await admin.remplacerProfilUtilisateur(profilDeLaRecette(script));
+    profilKeycloak.obligatoiresApres = attributsObligatoires(await admin.lireProfilUtilisateur());
   });
 
   test.afterAll(async () => {
@@ -132,6 +144,18 @@ test.describe("L1-ACC-01 — connexion du passager : vrai cœur, vrai Keycloak, 
   }
 
   test('critère 1 — première connexion : code par SMS, jetons du client fidju-passenger-app, lecture authentifiée, rôle PASSENGER seul', async () => {
+    await test.info().attach('PROFIL-KEYCLOAK (préalable)', {
+      body: JSON.stringify(
+        {
+          attributsObligatoiresAvant: profilKeycloak.obligatoiresAvant,
+          attributsObligatoiresApres: profilKeycloak.obligatoiresApres,
+          note: 'Profil de la recette appliqué au royaume de développement : voir README, section 6.16, écart n° 1.',
+        },
+        null,
+        2,
+      ),
+      contentType: 'application/json',
+    });
     comptesAvant = await admin.compterUtilisateursDuRole('PASSENGER');
 
     // Étape 1 : requestOtp, contrat de la réponse.

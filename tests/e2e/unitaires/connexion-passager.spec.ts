@@ -11,6 +11,7 @@ import {
   type Secrets,
 } from '../outils/connexion-passager';
 import { lireConfig, type Config } from '../outils/config';
+import { attributsObligatoires, profilDeLaRecette } from '../outils/keycloak-admin';
 import { codeDuTexte, FauxLAfricaMobile, IDENTIFIANTS_SMS_FACTICES } from '../outils/faux-sms';
 import {
   masquerNumero,
@@ -375,5 +376,28 @@ test.describe('client de la connexion du passager', () => {
         expect(reponse.code).toBe('invalid_grant');
       },
     );
+  });
+});
+
+test.describe('profil utilisateur de la recette', () => {
+  test('lu dans demarrer.sh : prénom, nom et adresse facultatifs, nom d\'utilisateur déclaré', () => {
+    const script = readFileSync(resolve(__dirname, '..', '..', '..', 'infra', 'recette', 'keycloak', 'demarrer.sh'), 'utf8');
+    const profil = profilDeLaRecette(script);
+    expect(profil.attributes.map((attribut) => attribut.name)).toEqual(['username', 'email', 'firstName', 'lastName']);
+    expect(attributsObligatoires(profil)).toEqual([]);
+  });
+
+  test('un script sans la commande, ou sans fin de document, est refusé', () => {
+    expect(() => profilDeLaRecette('echo rien')).toThrow(/introuvable/);
+    expect(() => profilDeLaRecette("kc update users/profile -r fidju -f - >/dev/null <<'JSON'\n{}\n")).toThrow(/fin du document/);
+    expect(() => profilDeLaRecette("kc update users/profile -r fidju -f - >/dev/null <<'JSON'\n{\"attributes\": []}\nJSON\n")).toThrow(/aucun attribut/);
+  });
+
+  test('attributsObligatoires : les attributs qui déclarent une exigence', () => {
+    expect(
+      attributsObligatoires({
+        attributes: [{ name: 'username', required: { roles: ['user'] } }, { name: 'email' }, { name: 'firstName', required: null }],
+      }),
+    ).toEqual(['username']);
   });
 });

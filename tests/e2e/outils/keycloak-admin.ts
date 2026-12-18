@@ -232,6 +232,46 @@ export function corpsImportPartielUtilisateur(utilisateur: UtilisateurKeycloak):
   };
 }
 
+/** Attribut du profil utilisateur de Keycloak (extrait : nom et exigence). */
+export interface AttributProfil {
+  name: string;
+  required?: unknown;
+  [autre: string]: unknown;
+}
+
+/** Profil utilisateur déclaratif d'un royaume (`GET /users/profile`). */
+export interface ProfilUtilisateur {
+  attributes: AttributProfil[];
+  [autre: string]: unknown;
+}
+
+/**
+ * Profil utilisateur de la RECETTE, lu dans `infra/recette/keycloak/demarrer.sh` (fonction `fidju_profil`, document JSON
+ * du `kc update users/profile`) : prénom, nom et adresse facultatifs, parce que le cœur crée le compte d'un passager sans
+ * aucun des trois. On lit le script plutôt que de recopier le document, pour suivre la recette sans dérive.
+ */
+export function profilDeLaRecette(script: string): ProfilUtilisateur {
+  const debut = /kc update users\/profile -r fidju -f - >\/dev\/null <<'JSON'\r?\n/.exec(script);
+  if (!debut) {
+    throw new Error('Profil utilisateur introuvable dans demarrer.sh : la commande « kc update users/profile » a changé.');
+  }
+  const apres = script.slice(debut.index + debut[0].length);
+  const fin = apres.search(/^JSON\s*$/m);
+  if (fin < 0) {
+    throw new Error('Profil utilisateur de demarrer.sh : fin du document JSON introuvable.');
+  }
+  const profil = JSON.parse(apres.slice(0, fin)) as ProfilUtilisateur;
+  if (!Array.isArray(profil.attributes) || profil.attributes.length === 0) {
+    throw new Error('Profil utilisateur de demarrer.sh : aucun attribut.');
+  }
+  return profil;
+}
+
+/** Noms des attributs que le profil déclare obligatoires (pour tout contexte, utilisateur ou administrateur). */
+export function attributsObligatoires(profil: ProfilUtilisateur): string[] {
+  return profil.attributes.filter((attribut) => attribut.required !== undefined && attribut.required !== null).map((attribut) => attribut.name);
+}
+
 interface ClientKeycloak {
   id: string;
   clientId: string;
@@ -402,6 +442,22 @@ export class AdminKeycloak {
         return total;
       }
     }
+  }
+
+  /** Profil utilisateur déclaratif du royaume de développement (`GET /users/profile`). */
+  async lireProfilUtilisateur(): Promise<ProfilUtilisateur> {
+    return (await this.appeler('GET', '/users/profile')).corps as ProfilUtilisateur;
+  }
+
+  /**
+   * Remplace le profil utilisateur du royaume de DÉVELOPPEMENT (`PUT /users/profile`). Refus de tout autre royaume.
+   * Sert à donner à la pile de développement le profil de la recette, où le prénom et le nom du passager sont
+   * facultatifs (voir `profilDeLaRecette`).
+   */
+  async remplacerProfilUtilisateur(profil: ProfilUtilisateur): Promise<void> {
+    exigerRoyaumeDeDeveloppement(this.config.realm);
+    await this.appeler('PUT', '/users/profile', profil, [200, 204]);
+    this.traces.push('profil utilisateur du royaume remplacé par celui de la recette');
   }
 
   /** Utilisateur de ce nom (comparaison exacte, sans tenir compte de la casse), ou `undefined`. */
