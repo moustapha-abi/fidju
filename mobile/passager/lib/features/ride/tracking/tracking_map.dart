@@ -378,7 +378,8 @@ class TrackingMapPlaceholder extends StatelessWidget {
               final TextPainter painter = TextPainter(
                 text: TextSpan(
                   text: trackingFreshnessText(l10n, position, live),
-                  style: FidjuTypography.of(context).bodyMedium,
+                  // Comme `Text` : le style du texte se pose sur celui dont il hérite.
+                  style: DefaultTextStyle.of(context).style.merge(FidjuTypography.of(context).bodyMedium),
                 ),
                 textDirection: Directionality.of(context),
                 textScaler: scaler,

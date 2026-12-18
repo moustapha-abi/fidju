@@ -554,7 +554,8 @@ class _Following extends StatelessWidget {
   /// Hauteur de [value] écrit avec [style] sur [width] dp, à la taille de texte du téléphone.
   double _textHeight(BuildContext context, String value, TextStyle style, double width) {
     final TextPainter painter = TextPainter(
-      text: TextSpan(text: value, style: style),
+      // Comme `Text` : le style du texte se pose sur celui dont il hérite.
+      text: TextSpan(text: value, style: DefaultTextStyle.of(context).style.merge(style)),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
     )..layout(maxWidth: width);
