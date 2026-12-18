@@ -144,7 +144,7 @@ class SafetySettingsAdministrationTests {
 
     @Test
     void theTextFormOfTheSettingsShowsNoClearNumber() {
-        assertThat(SECOND.toString()).doesNotContain("770000002", "770000003").contains("+22177*****02");
+        assertThat(SECOND.toString()).doesNotContain("770000002", "770000003", "+22177").contains("+221*******02");
         assertThat(SafetySettings.of(SECOND).toString()).doesNotContain("77000000");
         assertThat(List.of(SECOND).toString()).doesNotContain("770000002");
     }

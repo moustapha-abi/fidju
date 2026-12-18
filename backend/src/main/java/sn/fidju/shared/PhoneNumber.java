@@ -9,12 +9,14 @@ import java.util.regex.Pattern;
  *
  * <p>Donnée personnelle : {@link #toString()} renvoie la forme masquée ({@link #masked()}), pour qu'un numéro écrit
  * par mégarde dans un journal ou un message d'erreur ne s'y trouve jamais en clair. Le numéro complet ne s'obtient
- * que par {@link #value()}.
+ * que par {@link #value()}. Les journaux ne montrent que l'indicatif +221 (le même pour tous) et les deux derniers
+ * chiffres, jamais le préfixe de l'opérateur (ADR 0062, décision 4).
  */
 public final class PhoneNumber {
 
     private static final Pattern FORMAT = Pattern.compile("\\+221[0-9]{9}");
-    private static final int VISIBLE_PREFIX = 6; // « +221 » et les deux chiffres de l'opérateur
+    private static final int COUNTRY_CODE_LENGTH = 4; // « +221 », identique pour tous les numéros
+    private static final int OPERATOR_PREFIX_LENGTH = 2; // chiffres qui révèlent l'opérateur (« 77 », « 78 », « 70 »...)
     private static final int VISIBLE_SUFFIX = 2;
 
     private final String value;
@@ -43,10 +45,27 @@ public final class PhoneNumber {
         return value;
     }
 
-    /** Forme masquée pour les journaux : préfixe pays et opérateur, deux derniers chiffres (« +22177*****67 »). */
+    /**
+     * Forme masquée pour les journaux : l'indicatif +221 et les deux derniers chiffres seulement (« +221*******67 »).
+     * Le préfixe de l'opérateur n'y figure pas (ADR 0062, décision 4). C'est aussi la forme de {@link #toString()}.
+     */
     public String masked() {
-        int hidden = value.length() - VISIBLE_PREFIX - VISIBLE_SUFFIX;
-        return value.substring(0, VISIBLE_PREFIX) + "*".repeat(hidden) + value.substring(value.length() - VISIBLE_SUFFIX);
+        int hidden = value.length() - COUNTRY_CODE_LENGTH - VISIBLE_SUFFIX;
+        return value.substring(0, COUNTRY_CODE_LENGTH) + "*".repeat(hidden) + value.substring(value.length() - VISIBLE_SUFFIX);
+    }
+
+    /**
+     * Forme de la seule trace d'audit des numéros d'escalade de sécurité (« +22177*****67 ») : l'indicatif, les deux
+     * chiffres de l'opérateur et les deux derniers chiffres, comme le décrit le contrat d'API
+     * ({@code updateSafetySettings}) et comme les lignes déjà écrites, qui doivent rester comparables.
+     *
+     * <p>Ces numéros sont ceux du personnel d'escalade, pas ceux de passagers. À n'employer nulle part ailleurs :
+     * ni journal applicatif, ni message d'erreur, ni métrique ; ceux-là utilisent {@link #masked()}.
+     */
+    public String escalationAuditMasked() {
+        int visiblePrefix = COUNTRY_CODE_LENGTH + OPERATOR_PREFIX_LENGTH;
+        int hidden = value.length() - visiblePrefix - VISIBLE_SUFFIX;
+        return value.substring(0, visiblePrefix) + "*".repeat(hidden) + value.substring(value.length() - VISIBLE_SUFFIX);
     }
 
     @Override

@@ -116,6 +116,14 @@ services:
       # LAfricaMobile : coeur/saisir-sms.sh, docs/backlog/actions/recette-sms-lafricamobile.md). Ancienne variable
       # FIDJU_SMS_PROVIDER retirée : le cœur ne la lisait pas (il lit FIDJU_NOTIFICATION_SMS_PROVIDER).
       FIDJU_PAYMENT_PROVIDER: fake
+      # Paiement Wave par QR fixe (ADR 0089) : INACTIF, écrit explicitement et fixé ici, pas dans .env. Inactif, le cœur
+      # refuse declareWaveQrPayment. À activer seulement sur décision du product owner titulaire, par pull request.
+      FIDJU_PAYMENT_WAVE_QR_ENABLED: "false"
+      # Limite de verifyOtp par adresse IP (ADR 0090) : 60 vérifications par 15 minutes. Fixée ici, pas dans .env. Elle
+      # n'ouvre pas la route : sans la clé de signature du ticket (ADR 0086), le cœur la garde fermée. Les limites de
+      # requestOtp (ADR 0078) ne sont PAS posées : elles attendent #516 (README de la recette, « Limites des codes SMS »).
+      FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT: "60"
+      FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW: 15m
       # Base `fidju` (R16, story L1-FLT-01) : adresse et noms des rôles en variables, mots de passe
       # en secrets Docker montés sous des noms de propriétés Spring, lus par `configtree` sans code
       # (infra/recette/README.md, « PostgreSQL »). Le cœur actuel n'a pas de base : il les ignore.

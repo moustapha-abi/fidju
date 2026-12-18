@@ -42,6 +42,10 @@ abstract interface class PositionStore {
   /// détachement des points restants d'un lot entamé que [removeOlderThan].
   Future<int> removeNotOwnedBy(String userId);
 
+  /// Supprime tous les points, tous chauffeurs (positions éteintes à la compilation).
+  /// Rend le nombre de points supprimés.
+  Future<int> removeAll();
+
   /// Nombre de points en attente, tous chauffeurs.
   Future<int> count();
 }
@@ -109,6 +113,9 @@ class InMemoryPositionStore implements PositionStore {
 
   @override
   Future<int> removeNotOwnedBy(String userId) async => _purge((StoredPosition row) => row.userId != userId);
+
+  @override
+  Future<int> removeAll() async => _purge((StoredPosition row) => true);
 
   /// Supprime les lignes visées et détache les survivantes des lots entamés.
   int _purge(bool Function(StoredPosition row) doomed) {
@@ -261,6 +268,9 @@ class DriftPositionStore implements PositionStore {
   @override
   Future<int> removeNotOwnedBy(String userId) =>
       _purge('user_id <> ?', <Variable<Object>>[Variable.withString(userId)]);
+
+  @override
+  Future<int> removeAll() => _purge('1 = 1', const <Variable<Object>>[]);
 
   /// Détache les points qui survivent d'un lot entamé, puis supprime les points visés par
   /// [condition] ; le tout dans une transaction.
