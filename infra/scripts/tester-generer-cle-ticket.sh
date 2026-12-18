@@ -101,6 +101,7 @@ verifie "clé créée, 0444" "444" "$(stat -c %a "$privee" 2>/dev/null)"
 
 echo "Administration des comptes encore sur le faux annuaire"
 depart '' -
+inode_interr="$(stat -c %i "$interrupteur")"
 jouer
 verifie "le script réussit (clé posée, Keycloak l'accepte)" 0 "$code"
 verifie "mais la connexion reste FERMÉE, avec la cause" "oui" "$(grep -q 'connexion du passager : FERMÉE, ATTENTION, clé de signature posée mais l.administration des comptes' "$tmp/sortie" && grep -q 'reste FERMÉE' <<<"$(tail -n 1 "$tmp/sortie")" && echo oui || echo non)"
