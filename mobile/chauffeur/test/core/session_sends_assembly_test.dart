@@ -82,6 +82,7 @@ class _Send {
     required this.isSessionRefusal,
     required this.isForbidden,
     required this.isRetryOffline,
+    required this.isRetryNotSent,
     required this.isRetryUnconfirmed,
   });
 
@@ -108,6 +109,12 @@ class _Send {
   /// Coupure du réseau, à renvoyer avec la même clé.
   final bool Function(Object result) isRetryOffline;
 
+  /// Réseau coupé AVANT que la requête ne parte (jeton à renouveler, renouvellement après un
+  /// `401`) : le cœur n'a rien reçu. Pour une réponse à une proposition, c'est le résultat
+  /// « pas partie » (jamais « envoyée, en attente de confirmation ») ; l'annulation et le
+  /// signalement disent déjà « pas de réseau, rien n'est parti ».
+  final bool Function(Object result) isRetryNotSent;
+
   /// Envoi non confirmé, à renvoyer avec la même clé, sans parler de réseau.
   final bool Function(Object result) isRetryUnconfirmed;
 }
@@ -133,6 +140,7 @@ final List<_Send> _sends = <_Send>[
     isSessionRefusal: (Object r) => _offerRefused(r, OfferFailure.sessionRequired),
     isForbidden: (Object r) => _offerRefused(r, OfferFailure.forbidden),
     isRetryOffline: (Object r) => r is OfferAnswerRetry && r.offline,
+    isRetryNotSent: (Object r) => r is OfferAnswerRetry && !r.offline && r.neverRecorded,
     isRetryUnconfirmed: (Object r) => r is OfferAnswerRetry && !r.offline && r.neverRecorded,
   ),
   _Send(
@@ -146,6 +154,7 @@ final List<_Send> _sends = <_Send>[
     isSessionRefusal: (Object r) => _offerRefused(r, OfferFailure.sessionRequired),
     isForbidden: (Object r) => _offerRefused(r, OfferFailure.forbidden),
     isRetryOffline: (Object r) => r is OfferAnswerRetry && r.offline,
+    isRetryNotSent: (Object r) => r is OfferAnswerRetry && !r.offline && r.neverRecorded,
     isRetryUnconfirmed: (Object r) => r is OfferAnswerRetry && !r.offline && r.neverRecorded,
   ),
   _Send(
@@ -159,6 +168,7 @@ final List<_Send> _sends = <_Send>[
     isSessionRefusal: (Object r) => _cancelRefused(r, CancelFailure.sessionRequired),
     isForbidden: (Object r) => _cancelRefused(r, CancelFailure.forbidden),
     isRetryOffline: (Object r) => r is CancelRetry && r.offline,
+    isRetryNotSent: (Object r) => r is CancelRetry && r.offline,
     isRetryUnconfirmed: (Object r) =>
         r is CancelRetry && !r.offline && r.failure == CancelFailure.serverBusy,
   ),
@@ -173,6 +183,7 @@ final List<_Send> _sends = <_Send>[
     isSessionRefusal: (Object r) => r is ReportRefused && r.failure == ReportFailure.sessionRequired,
     isForbidden: (Object r) => r is ReportDeclined && r.decline == ReportDecline.forbidden,
     isRetryOffline: (Object r) => r is ReportRetry && r.offline,
+    isRetryNotSent: (Object r) => r is ReportRetry && r.offline,
     isRetryUnconfirmed: (Object r) =>
         r is ReportRetry && !r.offline && r.failure == ReportFailure.serverBusy,
   ),
@@ -187,6 +198,9 @@ void main() {
   late FakeSecureStore tokenStorage;
   late List<http.Request> core;
   late List<http.Request> keycloak;
+
+  /// Horloge du téléphone ; avancée pour faire expirer le jeton d'accès.
+  late DateTime clockNow;
 
   /// Retient la réponse du cœur tant qu'il n'est pas terminé (envoi en vol).
   Completer<void>? gate;
@@ -210,6 +224,7 @@ void main() {
     tokenStorage = FakeSecureStore();
     core = <http.Request>[];
     keycloak = <http.Request>[];
+    clockNow = start;
     gate = null;
     coreAnswer = (http.Request request) => throw http.ClientException('coupé');
     keycloakAnswer = (http.Request request) => _tokens(renewedToken);
@@ -244,7 +259,7 @@ void main() {
         ),
         clientAssertionSignerProvider.overrideWithValue(_Signer()),
         chauffeurSecureStoreProvider.overrideWithValue(tokenStorage),
-        sessionClockProvider.overrideWithValue(() => start),
+        sessionClockProvider.overrideWithValue(() => clockNow),
         webSessionCleanerProvider.overrideWithValue(FakeCleaner(CallLog())),
         networkStatusProvider.overrideWithValue(FakeNetworkStatus()),
         offerClockProvider.overrideWithValue(() => demoNow),
@@ -400,8 +415,46 @@ void main() {
         final Object result = await gesture.send(c, IdempotencyKey.generate());
         await _settle();
 
-        expect(gesture.isRetryOffline(result), isTrue, reason: '$result');
+        // Le premier envoi a reçu un `401` (rien d'enregistré), le renouvellement a échoué faute
+        // de réseau : rien n'est parti, la réponse à une proposition ne dit pas « envoyée ».
+        expect(gesture.isRetryNotSent(result), isTrue, reason: '$result');
         expect(sent(gesture), hasLength(1));
+        expect(sessionOf(c), isA<SessionSignedIn>());
+      });
+
+      test('jeton expiré sur le téléphone, réseau coupé pendant son renouvellement : rien ne part', () async {
+        final ProviderContainer c = await signedIn();
+        coreServesOnlyRenewed(gesture);
+        keycloakAnswer = (http.Request request) => throw http.ClientException('coupé');
+        clockNow = start.add(const Duration(minutes: 10));
+        final String key = IdempotencyKey.generate();
+
+        final Object result = await gesture.send(c, key);
+        await _settle();
+
+        expect(gesture.isRetryNotSent(result), isTrue, reason: '$result');
+        expect(sent(gesture), isEmpty, reason: 'la requête n\'est pas partie');
+        expect(sessionOf(c), isA<SessionSignedIn>());
+
+        // Le réseau revient : le même geste repart sous la même clé.
+        keycloakAnswer = (http.Request request) => _tokens(renewedToken);
+        final Object again = await gesture.send(c, key);
+
+        expect(gesture.isDone(again), isTrue);
+        expect(sent(gesture).map((http.Request r) => r.headers['Idempotency-Key']).toSet(), <String?>{key});
+      });
+
+      test('coupure pendant l\'envoi lui-même (jeton valable) : issue incertaine, jamais « pas partie »', () async {
+        final ProviderContainer c = await signedIn();
+        coreAnswer = (http.Request request) => throw http.ClientException('coupé');
+
+        final Object result = await gesture.send(c, IdempotencyKey.generate());
+        await _settle();
+
+        expect(gesture.isRetryOffline(result), isTrue, reason: '$result');
+        if (result is OfferAnswerRetry) expect(result.neverRecorded, isFalse);
+        expect(sent(gesture), hasLength(1), reason: 'la requête est partie, le cœur a pu la recevoir');
+        expect(renewals(), 0);
         expect(sessionOf(c), isA<SessionSignedIn>());
       });
 
@@ -512,6 +565,65 @@ void main() {
       expect(posts, hasLength(3));
       expect(posts.map((http.Request r) => r.headers['Idempotency-Key']).toSet(), hasLength(1));
     });
+  });
+
+  group('offre : réseau coupé pendant le renouvellement du jeton, l\'acceptation n\'est pas « envoyée »', () {
+    /// Le cœur ne sert que sous le jeton renouvelé ; la proposition se lit sans jeton neuf.
+    void coreServesOffer() {
+      coreAnswer = (http.Request request) {
+        if (request.method == 'GET') {
+          return request.url.path == ApiOperation.getCurrentDispatchOffer.path
+              ? _json(200, offerJson())
+              : http.Response('', 204);
+        }
+        return request.headers['Authorization'] == 'Bearer $renewedToken'
+            ? _json(200, rideJson())
+            : _problem(401, 'UNAUTHENTICATED');
+      };
+    }
+
+    void expectNotSent(OfferState state) {
+      expect(state.phase, OfferPhase.offered);
+      expect(state.failure, OfferFailure.serverBusy, reason: 'texte « Votre réponse n\'est pas partie »');
+      expect(state.acceptPending, isFalse, reason: 'jamais « Réponse envoyée, en attente de confirmation »');
+      expect(state.offline, isFalse);
+      expect(state.canAccept, isTrue, reason: 'le chauffeur peut refaire le geste');
+    }
+
+    for (final bool expired in <bool>[true, false]) {
+      test(
+        expired
+            ? 'jeton expiré : pas de suspens, texte « pas partie », même clé au renvoi'
+            : 'renouvellement après un 401 : pas de suspens, texte « pas partie », même clé au renvoi',
+        () async {
+          final ProviderContainer c = await signedIn();
+          coreServesOffer();
+          keycloakAnswer = (http.Request request) => throw http.ClientException('coupé');
+          c.read(offerControllerProvider);
+          await _settle();
+          expect(c.read(offerControllerProvider).phase, OfferPhase.offered);
+          // Jeton expiré : le renouvellement est tenté avant l'envoi. Sinon le jeton est encore
+          // valable pour le téléphone, le cœur répond `401` et le renouvellement échoue ensuite.
+          if (expired) clockNow = start.add(const Duration(minutes: 10));
+
+          await c.read(offerControllerProvider.notifier).accept();
+          await _settle();
+
+          expectNotSent(c.read(offerControllerProvider));
+          expect(sessionOf(c), isA<SessionSignedIn>());
+          final int afterFirst = core.where((http.Request r) => r.method == 'POST').length;
+          expect(afterFirst, expired ? 0 : 1);
+
+          keycloakAnswer = (http.Request request) => _tokens(renewedToken);
+          await c.read(offerControllerProvider.notifier).accept();
+          await _settle();
+
+          expect(c.read(offerControllerProvider).phase, OfferPhase.accepted);
+          final List<http.Request> posts = core.where((http.Request r) => r.method == 'POST').toList();
+          expect(posts.map((http.Request r) => r.headers['Idempotency-Key']).toSet(), hasLength(1));
+        },
+      );
+    }
   });
 
   group('réponse tardive d\'une session précédente (A terminée, B connecté), contrôleurs réels', () {

@@ -1,5 +1,6 @@
 import 'dart:io' show HttpDate;
 
+import 'package:chauffeur/core/session_reads.dart' show RequestNotSent;
 import 'package:chauffeur/features/offer/offer_gateway.dart';
 import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:fidju_shared/fidju_shared.dart';
@@ -218,6 +219,31 @@ void main() {
 
       transport.postError = const NetworkUnavailable(NetworkFailure.timeout);
       expect(await gateway.decline(demoOfferId, idempotencyKey: key), isA<OfferAnswerRetry>());
+    });
+
+    test('coupure avant le départ (jeton à renouveler) : « pas partie », jamais hors réseau en suspens', () async {
+      for (final NetworkFailure reason in NetworkFailure.values) {
+        transport.postError = RequestNotSent(reason);
+
+        final OfferAnswerResult accepted = await gateway.accept(demoOfferId, idempotencyKey: key);
+        final OfferAnswerResult declined = await gateway.decline(demoOfferId, idempotencyKey: key);
+
+        for (final OfferAnswerResult result in <OfferAnswerResult>[accepted, declined]) {
+          expect(result, isA<OfferAnswerRetry>(), reason: '$reason');
+          expect((result as OfferAnswerRetry).offline, isFalse, reason: '$reason');
+          expect(result.neverRecorded, isTrue, reason: '$reason');
+        }
+      }
+    });
+
+    test('coupure pendant l\'envoi : toujours incertaine, le cœur a pu enregistrer', () async {
+      transport.postError = const NetworkUnavailable(NetworkFailure.unreachable);
+
+      final OfferAnswerRetry result =
+          await gateway.accept(demoOfferId, idempotencyKey: key) as OfferAnswerRetry;
+
+      expect(result.offline, isTrue);
+      expect(result.neverRecorded, isFalse);
     });
 
     test('5xx, 429 et requête de même clé en cours : à renvoyer avec la même clé', () async {

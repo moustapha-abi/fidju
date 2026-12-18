@@ -59,7 +59,8 @@ final class OfferAnswerRetry extends OfferAnswerResult {
   final bool inProgress;
 
   /// Vrai si le cœur n'a certainement rien enregistré : le renouvellement du jeton a échoué
-  /// (point de jeton de Keycloak en panne) après un `401`, ou avant tout envoi. Une acceptation
+  /// (point de jeton de Keycloak en panne, ou réseau coupé pendant ce renouvellement) après un
+  /// `401`, ou avant tout envoi. Une acceptation
   /// n'est alors PAS « en suspens » : l'écran dit que la réponse n'est pas partie, sans rejeu
   /// automatique ; la clé est gardée.
   final bool neverRecorded;
@@ -122,7 +123,7 @@ class ApiOfferTransport implements OfferTransport {
 
   @override
   Future<ApiResponse> post(String path, {required String idempotencyKey}) =>
-      reads.run(() => client.post(path, idempotencyKey: idempotencyKey));
+      reads.send(() => client.post(path, idempotencyKey: idempotencyKey));
 }
 
 /// Codes d'erreur d'`acceptDispatchOffer` et `declineDispatchOffer` rangés pour
@@ -204,6 +205,10 @@ class ApiOfferGateway implements OfferGateway {
         pathFor(operation, offerId),
         idempotencyKey: idempotencyKey,
       );
+    } on RequestNotSent {
+      // Coupure pendant le renouvellement du jeton, avant tout envoi : le cœur n'a rien reçu.
+      // Jamais « réponse envoyée » : même issue qu'un point de jeton en panne, la clé est gardée.
+      return const OfferAnswerRetry(offline: false, neverRecorded: true);
     } on NetworkUnavailable {
       return const OfferAnswerRetry(offline: true);
     } on TokenRefreshUnavailable {

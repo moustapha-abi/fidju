@@ -62,12 +62,21 @@ class ServiceController extends Notifier<ServiceState> {
   /// à chaque reconstruction, donc jamais appliqué après la fin de session.
   bool _onlineDuringLoad = false;
 
+  /// Le réseau est revenu pendant l'ouverture du service (contrôle du véhicule, kilométrage,
+  /// envoi, refus) alors que le service n'avait pas pu être lu. La relecture n'a pas lieu à ce
+  /// moment : elle remplacerait l'écran que le chauffeur est en train de remplir. Elle est faite
+  /// au retour à l'accueil ([cancelOpening]), une seule fois par signal. Remis à zéro à chaque
+  /// reconstruction, à chaque nouvelle ouverture, à chaque lecture et dès que le relevé est relu
+  /// (la lecture faite à l'entrée du kilométrage a déjà tenu compte du signal).
+  bool _onlineInFlow = false;
+
   bool _current(int generation) => ref.mounted && generation == _generation;
 
   @override
   ServiceState build() {
     _generation++;
     _onlineDuringLoad = false;
+    _onlineInFlow = false;
     // Rien du chauffeur d'avant ne survit à la reconstruction : ni son relevé confirmé,
     // ni la relecture du relevé qu'il avait lancée, ni le suivi de son ouverture en file.
     _highReadingConfirmed = false;
@@ -94,6 +103,8 @@ class ServiceController extends Notifier<ServiceState> {
   Future<void> _load() async {
     final int generation = _generation;
     final int seq = ++_loadSeq;
+    // Cette lecture tient compte d'un retour du réseau arrivé pendant l'ouverture.
+    _onlineInFlow = false;
     _outcomeDuringLoad = false;
     _loadWatching = false;
     try {
@@ -156,9 +167,23 @@ class ServiceController extends Notifier<ServiceState> {
       _onlineDuringLoad = true;
       return;
     }
-    if (!_serviceUnread) return;
-    unawaited(reload());
+    if (_serviceUnread) {
+      unawaited(reload());
+      return;
+    }
+    // Ouverture en cours sans service lu : le signal est gardé pour le retour à l'accueil.
+    if (state.contextUnavailable && _inOpeningFlow) _onlineInFlow = true;
   }
+
+  /// Le chauffeur est dans le parcours d'ouverture : contrôle, kilométrage, envoi ou refus.
+  bool get _inOpeningFlow => switch (state.phase) {
+    ServicePhase.checklist ||
+    ServicePhase.odometer ||
+    ServicePhase.odometerWarning ||
+    ServicePhase.sending ||
+    ServicePhase.refused => true,
+    _ => false,
+  };
 
   /// La file est lue AVANT le cœur et le résultat de son ouverture suivi dès cet
   /// instant : une ouverture acceptée pendant les lectures réseau est alors
@@ -216,10 +241,14 @@ class ServiceController extends Notifier<ServiceState> {
         await _settleLeftQueue(context);
         return;
       }
+      // Le cœur ne rend aucun service ouvert : celui lu plus tôt (clos depuis, par le
+      // gestionnaire par exemple) n'est plus le service courant. Il ne reste pas dans l'état,
+      // que lit le suivi des positions : rien n'est plus mesuré (ADR 0065, décision 1).
       state = state.copyWith(
         context: context,
         contextUnavailable: false,
         clearFailure: true,
+        clearShift: true,
         phase: pendingKey != null ? ServicePhase.queued : ServicePhase.offDuty,
       );
       if (pendingKey == null) {
@@ -307,6 +336,7 @@ class ServiceController extends Notifier<ServiceState> {
     state = state.copyWith(
       phase: open != null ? ServicePhase.available : ServicePhase.expired,
       shift: open,
+      clearShift: open == null,
       context: again,
       contextUnavailable: false,
       clearFailure: true,
@@ -383,6 +413,7 @@ class ServiceController extends Notifier<ServiceState> {
           context: context,
           contextUnavailable: false,
           clearFailure: true,
+          clearShift: true,
         );
       } else if (pending != _queuedKey) {
         // Une autre ouverture attend sous une autre clé : c'est elle qu'on suit.
@@ -402,6 +433,7 @@ class ServiceController extends Notifier<ServiceState> {
     final CloseState close = ref.read(closeControllerProvider);
     if (close.phase == ClosePhase.queued || close.queuedAside) return;
     _highReadingConfirmed = false;
+    _onlineInFlow = false;
     state = state.copyWith(
       phase: ServicePhase.checklist,
       checked: const <ChecklistPoint>{},
@@ -424,6 +456,12 @@ class ServiceController extends Notifier<ServiceState> {
       odometerDigits: '',
       clearFailure: true,
     );
+    // Le réseau est revenu pendant l'ouverture et le service n'a pas été relu depuis : il
+    // l'est maintenant, avant que l'accueil ne reste sur « Votre service » faute de lecture.
+    if (_onlineInFlow && state.contextUnavailable) {
+      _onlineInFlow = false;
+      unawaited(reload());
+    }
   }
 
   /// Le chauffeur touche un point : il le marque vérifié, ou retire sa marque.
@@ -446,6 +484,9 @@ class ServiceController extends Notifier<ServiceState> {
   /// du démarrage, sans rien afficher ; ne lève jamais.
   Future<void> _refreshReading() async {
     final int generation = _generation;
+    // Cette lecture tient compte d'un retour du réseau déjà arrivé : un échec n'en réclame
+    // pas une autre, le prochain retour du réseau en gardera une.
+    _onlineInFlow = false;
     try {
       final ServiceContext fresh = await _gateway.loadContext();
       if (!_current(generation)) return;
@@ -453,7 +494,7 @@ class ServiceController extends Notifier<ServiceState> {
       if (open != null) {
         state = state.copyWith(phase: ServicePhase.available, shift: open, context: fresh);
       } else if (state.phase == ServicePhase.odometer || state.phase == ServicePhase.odometerWarning) {
-        state = state.copyWith(context: fresh, contextUnavailable: false);
+        state = state.copyWith(context: fresh, contextUnavailable: false, clearShift: true);
       }
     } on Object {
       // Rien de nouveau : le relevé connu au démarrage reste affiché.

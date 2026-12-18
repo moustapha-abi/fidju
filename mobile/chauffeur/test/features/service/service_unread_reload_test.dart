@@ -327,6 +327,155 @@ void main() {
     });
   });
 
+  group('retour du réseau pendant l\'ouverture du service (contrôle du véhicule)', () {
+    /// Touche chaque point du contrôle.
+    void touchAll(ServiceController controller) {
+      for (final ChecklistPoint point in ChecklistPoint.values) {
+        controller.togglePoint(point);
+      }
+    }
+
+    test('le contrôle n\'est pas remplacé ; au retour à l\'accueil, le service est relu, une seule fois', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;
+      final ProviderContainer c = await started(gateway);
+      controllerOf(c).startOpening();
+      controllerOf(c).togglePoint(ChecklistPoint.tiresAndBrakes);
+
+      gateway.loadError = null;
+      await networkBack();
+      await networkBack();
+
+      expect(gateway.loadCount, 1, reason: 'rien n\'est relu pendant le contrôle');
+      expect(stateOf(c).phase, ServicePhase.checklist);
+      expect(stateOf(c).checked, <ChecklistPoint>{ChecklistPoint.tiresAndBrakes}, reason: 'ce qui est touché reste');
+
+      controllerOf(c).cancelOpening();
+      await pumpEventQueue();
+
+      expect(gateway.loadCount, 2, reason: 'un seul retour du réseau utile, une seule relecture');
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(stateOf(c).contextUnavailable, isFalse);
+      expect(stateOf(c).context.tablet.vehicle, demoVehicle);
+      expect(network.changes.hasListener, isFalse);
+    });
+
+    test('service ouvert entre-temps : « Disponible » au retour à l\'accueil', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;
+      final ProviderContainer c = await started(gateway);
+      controllerOf(c).startOpening();
+
+      gateway
+        ..loadError = null
+        ..context = ServiceContext(openShift: demoShift());
+      await networkBack();
+      controllerOf(c).cancelOpening();
+      await pumpEventQueue();
+
+      expect(gateway.loadCount, 2);
+      expect(stateOf(c).phase, ServicePhase.available);
+      expect(stateOf(c).shift?.startOdometerKm, 12486);
+    });
+
+    test('retour du réseau pendant la saisie du kilométrage : relu au retour à l\'accueil', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;
+      final ProviderContainer c = await started(gateway);
+      controllerOf(c).startOpening();
+      touchAll(controllerOf(c));
+      // La lecture du dernier relevé, à l'entrée de la saisie, échoue encore faute de réseau.
+      controllerOf(c).confirmChecklist();
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ServicePhase.odometer);
+      expect(gateway.loadCount, 2);
+
+      gateway.loadError = null;
+      await networkBack();
+      controllerOf(c).typeDigit('1');
+      expect(gateway.loadCount, 2, reason: 'la saisie n\'est pas interrompue');
+      expect(stateOf(c).odometerDigits, '1');
+
+      controllerOf(c).cancelOpening();
+      await pumpEventQueue();
+
+      expect(gateway.loadCount, 3);
+      expect(stateOf(c).contextUnavailable, isFalse);
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+    });
+
+    test('le réseau est revenu AVANT l\'entrée du kilométrage : la lecture de l\'entrée suffit, pas de seconde', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;
+      final ProviderContainer c = await started(gateway);
+      controllerOf(c).startOpening();
+      touchAll(controllerOf(c));
+
+      gateway.loadError = null;
+      await networkBack();
+      controllerOf(c).confirmChecklist();
+      await pumpEventQueue();
+      expect(gateway.loadCount, 2, reason: 'lecture du dernier relevé à l\'entrée de la saisie');
+      expect(stateOf(c).contextUnavailable, isFalse);
+
+      controllerOf(c).cancelOpening();
+      await pumpEventQueue();
+
+      expect(gateway.loadCount, 2, reason: 'pas de double lecture : le service vient d\'être lu');
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(stateOf(c).contextUnavailable, isFalse);
+    });
+
+    test('le réseau n\'est pas revenu : le retour à l\'accueil ne relit rien', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;
+      final ProviderContainer c = await started(gateway);
+      controllerOf(c).startOpening();
+
+      network.changes.add(false);
+      await pumpEventQueue();
+      controllerOf(c).cancelOpening();
+      await pumpEventQueue();
+
+      expect(gateway.loadCount, 1);
+      expect(stateOf(c).contextUnavailable, isTrue);
+    });
+
+    test('un signal déjà servi n\'est pas rejoué à l\'ouverture suivante', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;
+      final ProviderContainer c = await started(gateway);
+      controllerOf(c).startOpening();
+      await networkBack();
+      // La relecture au retour à l\'accueil échoue encore faute de réseau.
+      controllerOf(c).cancelOpening();
+      await pumpEventQueue();
+      expect(gateway.loadCount, 2);
+      expect(stateOf(c).contextUnavailable, isTrue);
+
+      controllerOf(c).startOpening();
+      controllerOf(c).cancelOpening();
+      await pumpEventQueue();
+
+      expect(gateway.loadCount, 2, reason: 'aucun nouveau retour du réseau, aucune relecture');
+    });
+
+    test('la session finit pendant le contrôle : aucune relecture pour le suivant', () async {
+      final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;
+      final ProviderContainer c = await started(gateway);
+      controllerOf(c).startOpening();
+      await networkBack();
+
+      await c.read(listenerProvider).onSessionExpired();
+      await pumpEventQueue();
+      expect(gateway.loadCount, 1, reason: 'personne n\'a relu le contrôleur');
+
+      c.read(serviceControllerProvider);
+      await pumpEventQueue();
+      expect(gateway.loadCount, 2, reason: 'lecture du démarrage du chauffeur suivant, une seule');
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+
+      controllerOf(c).startOpening();
+      controllerOf(c).cancelOpening();
+      await pumpEventQueue();
+      expect(gateway.loadCount, 2, reason: 'le signal du chauffeur précédent n\'est pas rejoué');
+    });
+  });
+
   group('fin de session', () {
     test('le suivi du réseau est annulé avec le contrôleur : aucune relecture après la fin de session', () async {
       final FakeShiftGateway gateway = FakeShiftGateway()..loadError = offline;

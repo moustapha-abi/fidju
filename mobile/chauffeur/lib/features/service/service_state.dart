@@ -115,6 +115,7 @@ class ServiceState {
     bool clearFailure = false,
     String? traceId,
     Shift? shift,
+    bool clearShift = false,
   }) => ServiceState(
     phase: phase ?? this.phase,
     context: context ?? this.context,
@@ -123,6 +124,8 @@ class ServiceState {
     odometerDigits: odometerDigits ?? this.odometerDigits,
     failure: clearFailure ? null : failure ?? this.failure,
     traceId: clearFailure ? null : traceId ?? this.traceId,
-    shift: shift ?? this.shift,
+    // Une lecture qui ne trouve aucun service ouvert l'efface : le suivi des positions
+    // lit ce service (ADR 0065), il ne doit pas survivre à sa clôture.
+    shift: clearShift ? null : shift ?? this.shift,
   );
 }

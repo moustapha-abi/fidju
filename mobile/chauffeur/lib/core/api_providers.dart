@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../features/auth/auth_providers.dart';
 import '../features/auth/keystore_client_assertion_signer.dart';
 import '../features/auth/tablet_token_client.dart';
+import 'session_reads.dart' show UnsentAwareTokenSource;
 
 /// Adresse du cœur : fournie par `main()` après lecture de
 /// `--dart-define=FIDJU_API_BASE_URL` (une valeur invalide arrête l'app avant `runApp`).
@@ -21,7 +22,7 @@ final Provider<ApiClient> apiClientProvider = Provider<ApiClient>((Ref ref) {
   final ApiClient client = ApiClient(
     config: ref.watch(apiConfigProvider),
     httpClient: ref.watch(apiHttpClientProvider),
-    tokens: ref.watch(sessionAccessTokenSourceProvider),
+    tokens: UnsentAwareTokenSource(ref.watch(sessionAccessTokenSourceProvider)),
   );
   ref.onDispose(client.close);
   return client;
