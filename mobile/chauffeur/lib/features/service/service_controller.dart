@@ -310,14 +310,10 @@ class ServiceController extends Notifier<ServiceState> {
     if (shift == null || _settleWatches.isNotEmpty || _settleQueueWatch != null) return;
     void retry() => unawaited(_trySettle());
     if (ref.exists(hailedControllerProvider)) {
-      _settleWatches.add(
-        ref.listenManual(hailedControllerProvider.select((HailedState s) => s.phase), (_, _) => retry()),
-      );
+      _settleWatches.add(ref.listen(hailedControllerProvider.select((HailedState s) => s.phase), (_, _) => retry()));
     }
     if (ref.exists(offerControllerProvider)) {
-      _settleWatches.add(
-        ref.listenManual(offerControllerProvider.select((OfferState s) => s.phase), (_, _) => retry()),
-      );
+      _settleWatches.add(ref.listen(offerControllerProvider.select((OfferState s) => s.phase), (_, _) => retry()));
     }
     try {
       final String ownClose = closeShiftPath(shift.id);
