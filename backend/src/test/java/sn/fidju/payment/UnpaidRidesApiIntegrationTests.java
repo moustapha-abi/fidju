@@ -639,13 +639,15 @@ class UnpaidRidesApiIntegrationTests {
         UUID id = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km, ended_at,"
-                        + " end_odometer_km) VALUES (?, ?, ?, ?, '2026-11-05T06:00:00Z', 1000,"
+                        + " end_odometer_km, closed_by_role) VALUES (?, ?, ?, ?, '2026-11-05T06:00:00Z', 1000,"
                         + " CASE WHEN ? THEN CAST('2026-11-05T18:00:00Z' AS timestamptz) END,"
-                        + " CASE WHEN ? THEN 1050 END)",
+                        + " CASE WHEN ? THEN 1050 END,"
+                        + " CASE WHEN ? THEN 'DRIVER' END)",
                 id,
                 driver,
                 vehicle,
                 closed ? "CLOSED" : "OPEN",
+                closed,
                 closed,
                 closed);
         return id;

@@ -4,6 +4,11 @@
  * <p>L1-DRV-01, partie 1 : prise et fin de service (routes {@code /api/v1/driver/shifts},
  * {@code /api/v1/driver/shifts/current}, {@code /api/v1/driver/shifts/{shiftId}/close} et {@code /api/v1/shifts}).
  *
+ * <p>L1-DRV-01 et L1-TRK-01, fermeture d'un service oublié par le gestionnaire de flotte (route
+ * {@code /api/v1/shifts/{shiftId}/close}, {@code closeShiftByManager}, ADR 0021, issue #735) : le chemin de
+ * {@code closeShift}, sans la condition de la tablette appelante ; l'auteur de la fermeture est gardé sur le service
+ * ({@code Shift.closedByRole}, V56).
+ *
  * <p>L1-DRV-01, récapitulatif d'un service (route {@code /api/v1/shifts/{shiftId}/summary}, {@code getShiftSummary},
  * et réponse de {@code closeShift}) : courses lues par la SPI {@link sn.fidju.driver.ShiftRideStatistics}, espèces à
  * remettre égales au montant attendu de la remise de caisse (ADR 0012), paiements mobiles lus par la SPI
@@ -68,8 +73,8 @@
  * {@code /api/v1/drivers}, {@code listDrivers}), lue dans l'annuaire du module Comptes.
  *
  * <p>L1-FLT-02, partie 5a : les relevés de kilométrage de prise et de fin de service sont enregistrés dans le module
- * Flotte ({@link sn.fidju.fleet.OdometerReadingService#recordShiftReading}), dans la transaction de {@code openShift} et
- * de {@code closeShift}, et le kilométrage saisi est contrôlé contre le dernier relevé valide du véhicule.
+ * Flotte ({@link sn.fidju.fleet.OdometerReadingService#recordShiftReading}), dans la transaction de {@code openShift},
+ * de {@code closeShift} et de {@code closeShiftByManager}, et le kilométrage saisi est contrôlé contre le dernier relevé valide du véhicule.
  *
  * <p>Dépend du module Flotte par son API publique ({@link sn.fidju.fleet.FleetService}, {@link sn.fidju.fleet.Vehicle},
  * {@link sn.fidju.fleet.VehicleStatus}, {@link sn.fidju.fleet.VehicleShiftGuard},
