@@ -1,14 +1,18 @@
+import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/alert/alert_gateway.dart';
 import 'package:passager/features/alert/alert_models.dart';
 import 'package:passager/features/alert/alert_queue.dart';
+import 'package:passager/home/home_screen.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
 import '../../support/capture_fonts.dart';
+import '../rating/rate_fakes.dart' show FakeRateGateway, pumpRate;
 import '../ride/destination/support.dart' show captureFrameKey;
-import '../ride/order/support.dart' show pumpFrames;
+import '../ride/order/support.dart' show FakeSession, pumpFrames, signedInSession;
 import 'alert_fakes.dart';
 
 /// Captures de l'alerte gardée sans réseau (L1-SAF-01, partie passager 2), golden tests au
@@ -142,6 +146,59 @@ void main() {
       );
       expect(find.text(fr.alertFailureExpired), findsOneWidget);
       await _shoot(tester, '07-suivi-alerte-trop-ancienne-$percent');
+    });
+  }
+
+  for (final (String percent, double scale) in _scales) {
+    testWidgets('capture : course payée, alerte refusée, texte à $percent %', (
+      WidgetTester tester,
+    ) async {
+      queue.setPending(<PendingAlert>[pendingAlert(rideId)]);
+      await pumpRate(tester, gateway: FakeRateGateway(), textScale: scale, overrides: <Override>[
+        alertQueueProvider.overrideWithValue(queue),
+      ]);
+      queue.emit(FakeAlertQueue.keyOf(rideId), const AlertRefused(AlertFailure.notActive));
+      queue.setPending(<PendingAlert>[]);
+      await pumpFrames(tester);
+      expect(find.text(fr.alertFailureNotActive), findsOneWidget);
+      await _shoot(tester, '08-course-payee-alerte-refusee-$percent');
+    });
+
+    testWidgets('capture : accueil, alerte en attente d\'envoi, texte à $percent %', (
+      WidgetTester tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 800);
+      addTearDown(tester.view.reset);
+      queue.setPending(<PendingAlert>[pendingAlert(rideId)]);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            sessionControllerProvider.overrideWith(() => FakeSession(signedInSession())),
+            alertQueueProvider.overrideWithValue(queue),
+            networkStatusProvider.overrideWithValue(FakeNetworkStatus()),
+          ],
+          child: MaterialApp(
+            theme: FidjuTheme.light(),
+            locale: const Locale('fr'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            builder: (BuildContext context, Widget? child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+              child: RepaintBoundary(key: captureFrameKey, child: child!),
+            ),
+            home: const HomeScreen(),
+          ),
+        ),
+      );
+      await pumpFrames(tester);
+      expect(find.text(fr.alertQueuedTitle), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      if (!_capture) return;
+      await expectLater(
+        find.byKey(captureFrameKey),
+        matchesGoldenFile('$_folder/09-accueil-alerte-en-attente-$percent.png'),
+      );
     });
   }
 

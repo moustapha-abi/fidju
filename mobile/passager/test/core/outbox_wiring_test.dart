@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -72,7 +74,8 @@ class _Phone {
     );
   }
 
-  Future<ProviderContainer> start() async {
+  /// [awaitSession] faux : rend la main avant la lecture de la session, comme `main()`.
+  Future<ProviderContainer> start({bool awaitSession = true}) async {
     final LocalDatabases opened = await LocalDatabases.open(directory: dir);
     databases = opened;
     final ApiConfig config = ApiConfig(baseUrl: Uri.parse('https://core.exemple.test'), debug: false);
@@ -95,7 +98,7 @@ class _Phone {
       ],
     );
     container = c;
-    await c.read(sessionControllerProvider.future);
+    if (awaitSession) await c.read(sessionControllerProvider.future);
     return c;
   }
 
@@ -126,6 +129,16 @@ class _Phone {
     network.changes.add(true);
     await settle();
   }
+}
+
+/// Session dont la lecture au démarrage se termine quand le test le décide.
+class _SlowSession extends SessionController {
+  _SlowSession(this.read);
+
+  final Future<SessionState> read;
+
+  @override
+  Future<SessionState> build() => read;
 }
 
 /// Laisse les envois et nettoyages lancés en arrière-plan se terminer (entrées-sorties réelles).
@@ -207,6 +220,32 @@ void main() {
     });
   });
 
+  group('OutboxHost', () {
+    testWidgets('la file ne démarre qu\'une fois la session lue', (WidgetTester tester) async {
+      final Completer<SessionState> session = Completer<SessionState>();
+      int started = 0;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionControllerProvider.overrideWith(() => _SlowSession(session.future)),
+            outboxLifecycleProvider.overrideWith((Ref ref) {
+              started++;
+            }),
+          ],
+          child: const OutboxHost(child: SizedBox()),
+        ),
+      );
+      expect(started, 0);
+
+      session.complete(const SessionSignedOut());
+      await tester.pump();
+      await tester.pump();
+
+      expect(started, 1);
+    });
+  });
+
   group('alerte gardée sans réseau', () {
     test('gardée avant tout envoi, un double geste la retrouve, elle part seule avec sa clé au retour du réseau', () async {
       final ProviderContainer c = await phone.start();
@@ -279,6 +318,50 @@ void main() {
       expect(phone.alertCalls.single.headers['Authorization'], 'Bearer $token');
       expect(c.read(alertControllerProvider).phase, AlertPhase.sent);
       expect(await phone.store.all(), isEmpty);
+    });
+
+    test('redémarrage, suivi posé avant la lecture de la session : le refus de l\'envoi est lu', () async {
+      await phone.start();
+      await phone.signIn(_userA);
+      phone.offline = true;
+      await phone.queue.send(_rideId);
+      await phone.stop();
+      phone.offline = false;
+      phone.refuseAlerts = true;
+
+      final ProviderContainer c = await phone.start(awaitSession: false);
+      c.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
+      await c.read(sessionControllerProvider.future);
+      c.read(outboxLifecycleProvider);
+      await settle();
+
+      expect(c.read(alertControllerProvider).phase, AlertPhase.failed);
+      expect(c.read(alertControllerProvider).failure, AlertFailure.notActive);
+      expect(c.read(alertControllerProvider).showsNotice, isTrue);
+    });
+
+    test('redémarrage après 72 heures : jamais envoyée, et dite non envoyée', () async {
+      await phone.start();
+      await phone.signIn(_userA);
+      phone.offline = true;
+      await phone.queue.send(_rideId);
+      await phone.stop();
+      phone.core.clear();
+      phone.offline = false;
+      phone.now = phone.now.add(const Duration(hours: 73));
+
+      final ProviderContainer c = await phone.start(awaitSession: false);
+      c.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
+      await c.read(sessionControllerProvider.future);
+      // Ordre de `OutboxHost` : la file démarre après la lecture de la session.
+      c.read(outboxLifecycleProvider);
+      await settle();
+
+      expect(phone.alertCalls, isEmpty);
+      expect(await phone.store.all(), isEmpty);
+      expect(c.read(alertControllerProvider).phase, AlertPhase.failed);
+      expect(c.read(alertControllerProvider).failure, AlertFailure.expired);
+      expect(c.read(alertControllerProvider).showsNotice, isTrue);
     });
 
     test('refus définitif au renvoi (course terminée) : lisible au suivi, la ligne quitte la file', () async {

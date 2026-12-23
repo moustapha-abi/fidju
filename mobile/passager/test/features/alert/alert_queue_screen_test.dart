@@ -1,16 +1,19 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/alert/alert_controller.dart';
 import 'package:passager/features/alert/alert_gateway.dart';
 import 'package:passager/features/alert/alert_models.dart';
 import 'package:passager/features/alert/alert_queue.dart';
 import 'package:passager/features/alert/alert_sent_screen.dart';
+import 'package:passager/home/home_screen.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
 import '../../support/capture_fonts.dart';
-import '../ride/order/support.dart' show FakeSession, pumpFrames;
+import '../rating/rate_fakes.dart' show FakeRateGateway, pumpRate;
+import '../ride/order/support.dart' show FakeSession, pumpFrames, signedInSession;
 import '../ride/tracking/support.dart';
 import 'alert_fakes.dart';
 
@@ -315,6 +318,86 @@ void main() {
       expect(noticeText(fr.alertUncertainTitle), findsOneWidget);
       expect(noticeText(fr.alertStripUnconfirmedNoButton), findsOneWidget);
       expect(find.byKey(alertButtonKey), findsNothing);
+    });
+  });
+
+  group('après la course', () {
+    testWidgets('« Course payée » : une alerte gardée puis refusée se lit sur l\'écran de la note', (
+      WidgetTester tester,
+    ) async {
+      queue.setPending(<PendingAlert>[pendingAlert(rideId)]);
+      await pumpRate(tester, gateway: FakeRateGateway(), overrides: <Override>[
+        alertQueueProvider.overrideWithValue(queue),
+      ]);
+
+      expect(noticeText(fr.alertQueuedTitle), findsOneWidget);
+
+      queue.emit(FakeAlertQueue.keyOf(rideId), const AlertRefused(AlertFailure.notActive));
+      queue.setPending(<PendingAlert>[]);
+      await pumpFrames(tester);
+
+      expect(noticeText(fr.alertFailedTitle), findsOneWidget);
+      expect(noticeText(fr.alertFailureNotActive), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    /// Accueil seul : l'app rouverte après la fin de la course n'ouvre plus le suivi.
+    Future<void> pumpHome(WidgetTester tester, {double textScale = 1}) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 800);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            sessionControllerProvider.overrideWith(() => FakeSession(signedInSession())),
+            alertQueueProvider.overrideWithValue(queue),
+            networkStatusProvider.overrideWithValue(FakeNetworkStatus()),
+          ],
+          child: MaterialApp(
+            theme: FidjuTheme.light(),
+            locale: const Locale('fr'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            builder: (BuildContext context, Widget? child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+              child: child!,
+            ),
+            home: const HomeScreen(),
+          ),
+        ),
+      );
+      await pumpFrames(tester);
+    }
+
+    testWidgets('accueil : alerte gardée « en attente », puis son refus, jusqu\'à « Compris »', (
+      WidgetTester tester,
+    ) async {
+      queue.setPending(<PendingAlert>[pendingAlert(rideId)]);
+      await pumpHome(tester);
+
+      expect(noticeText(fr.alertQueuedTitle), findsOneWidget);
+
+      queue.emit(FakeAlertQueue.keyOf(rideId), const AlertRefused(AlertFailure.notActive));
+      queue.setPending(<PendingAlert>[]);
+      await pumpFrames(tester);
+
+      expect(noticeText(fr.alertFailureNotActive), findsOneWidget);
+      await tester.tap(find.byKey(seenKey));
+      await pumpFrames(tester);
+      expect(find.byKey(noticeKey), findsNothing);
+    });
+
+    testWidgets('accueil sans alerte : rien n\'est ajouté ; à 200 % le bandeau ne déborde pas', (
+      WidgetTester tester,
+    ) async {
+      await pumpHome(tester, textScale: 2);
+      expect(find.byKey(noticeKey), findsNothing);
+
+      queue.setPending(<PendingAlert>[pendingAlert(rideId)]);
+      await pumpFrames(tester);
+
+      expect(find.byKey(noticeKey), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 

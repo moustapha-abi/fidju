@@ -1,6 +1,7 @@
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 
+import '../features/alert/alert_status_strip.dart';
 import '../l10n/generated/app_localizations.dart';
 
 /// Écran d'accueil provisoire de l'app passager, sans fonction métier.
@@ -25,6 +26,8 @@ class HomeScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
+                // Alerte gardée, envoyée plus tard ou non envoyée (L1-SAF-01).
+                const HomeAlertNotice(),
                 Semantics(
                   header: true,
                   child: Text(

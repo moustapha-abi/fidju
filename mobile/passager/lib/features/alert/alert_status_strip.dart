@@ -9,23 +9,26 @@ import '../ride/tracking/ride_tracking.dart';
 import 'alert_controller.dart';
 import 'alert_flow.dart' show alertFailureText;
 import 'alert_models.dart';
+import 'alert_queue.dart';
 import 'alert_state.dart';
 
-/// État de l'alerte de la course [rideId], lisible sur le suivi quand la confirmation est
-/// fermée et après un redémarrage (L1-SAF-01, partie passager 2) :
+/// État de l'alerte de la course [rideId] (`null` : quelle que soit la course), lisible quand la
+/// confirmation est fermée et après un redémarrage (L1-SAF-01, partie passager 2). Posé sur le
+/// suivi, sur « Course payée » et, sans course, sur l'accueil ([HomeAlertNotice]) :
 /// - alerte gardée sur le téléphone : « Alerte en attente d'envoi » (jamais « envoyée ») ;
 /// - alerte partie plus tard, sur la réponse `201` du cœur : « Alerte envoyée » ;
 /// - refus définitif (course terminée entre-temps, par exemple), alerte trop ancienne, ou envoi
 ///   dont l'issue est inconnue : « Alerte non envoyée » ou « Envoi non confirmé », et la raison.
 ///
-/// Vide quand il n'y a rien à dire, ou que l'alerte suivie est celle d'une autre course.
+/// Vide quand il n'y a rien à dire, ou que l'alerte suivie est celle d'une autre course que
+/// [rideId].
 /// [canResend] : le suivi offre encore le bouton « Alerte » (course `ACCEPTEE` à `EN_COURSE`).
 /// « Compris » retire un résultat lu ; une alerte gardée se retire seule quand elle part. Le
 /// bandeau ne bloque aucun geste du suivi.
 class AlertNotice extends ConsumerWidget {
   const AlertNotice({super.key, required this.rideId, this.canResend = false});
 
-  final String rideId;
+  final String? rideId;
   final bool canResend;
 
   @override
@@ -33,19 +36,35 @@ class AlertNotice extends ConsumerWidget {
     // 409 RIDE_NOT_ACTIVE reçu écran d'alerte fermé : la course est relue, le suivi montrera son
     // vrai statut (la fenêtre d'alerte le fait déjà quand elle est ouverte).
     ref.listen<AlertState>(alertControllerProvider, (AlertState? previous, AlertState next) {
-      if (!next.screenOpen &&
+      // Sans course (accueil), il n'y a pas de suivi à relire.
+      if (rideId != null &&
+          !next.screenOpen &&
           next.failure == AlertFailure.notActive &&
           previous?.failure != AlertFailure.notActive) {
         unawaited(ref.read(rideTrackingProvider.notifier).refresh());
       }
     });
     final AlertState state = ref.watch(alertControllerProvider);
-    if (!state.showsNotice || state.rideId != rideId) return const SizedBox.shrink();
+    if (!state.showsNotice || (rideId != null && state.rideId != rideId)) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: FidjuSpacing.lg),
       child: _AlertStrip(state: state, canResend: canResend),
     );
   }
+}
+
+/// [AlertNotice] de l'accueil : la course d'une alerte gardée peut être close quand l'app est
+/// rouverte, et le suivi ne s'ouvre alors plus ; le passager doit quand même lire que son alerte
+/// attend, qu'elle est partie ou qu'elle ne l'est pas. Vide sans file locale.
+class HomeAlertNotice extends ConsumerWidget {
+  const HomeAlertNotice({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ref.watch(alertQueueProvider) == null
+      ? const SizedBox.shrink()
+      : const AlertNotice(rideId: null);
 }
 
 class _AlertStrip extends ConsumerWidget {
