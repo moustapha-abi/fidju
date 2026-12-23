@@ -60,7 +60,13 @@ class _AlertDialog extends ConsumerWidget {
       }
       // Fin de session ou autre compte : l'état est vidé, la fenêtre se ferme.
       // Déjà fermée (201, puis remise à zéro par `close`) : rien à refermer.
-      if (next.rideId == null && previous?.rideId != null) {
+      // Session expirée avec une alerte en attente : la fenêtre laisse la place à l'écran du
+      // numéro, où le bandeau la dit.
+      final bool cleared = next.rideId == null && previous?.rideId != null;
+      final bool awaitingLogin =
+          next.session == AlertSessionStatus.awaitingLogin &&
+          previous?.session != AlertSessionStatus.awaitingLogin;
+      if (cleared || awaitingLogin) {
         if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop(false);
         return;
       }
@@ -75,7 +81,8 @@ class _AlertDialog extends ConsumerWidget {
     // Gardée sur le téléphone, pas encore reçue par le cœur : jamais présentée comme envoyée.
     final bool queued = state.phase == AlertPhase.queued;
     final AlertFailure? failure = state.failure;
-    final bool canRetry = failed && (failure?.canRetry ?? false);
+    final bool canRetry =
+        failed && state.session == AlertSessionStatus.open && (failure?.canRetry ?? false);
     final String title = queued
         ? l10n.alertQueuedTitle
         : failed
@@ -305,6 +312,7 @@ String alertFailureText(AppLocalizations l10n, AlertFailure failure) => switch (
   AlertFailure.sessionRequired => l10n.alertFailureSessionRequired,
   AlertFailure.notFound => l10n.alertFailureNotFound,
   AlertFailure.refused => l10n.alertFailureRefused,
+  AlertFailure.accountDisabled => l10n.alertFailureAccountDisabled,
   AlertFailure.expired => l10n.alertFailureExpired,
   AlertFailure.network => l10n.alertFailureNetwork,
   AlertFailure.serverBusy => l10n.alertFailureServerBusy,

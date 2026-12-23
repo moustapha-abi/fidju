@@ -3,9 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:passager/features/alert/alert_controller.dart';
 import 'package:passager/features/alert/alert_gateway.dart';
 import 'package:passager/features/alert/alert_models.dart';
 import 'package:passager/features/alert/alert_queue.dart';
+import 'package:passager/features/alert/alert_state.dart';
+import 'package:passager/features/auth/login_screen.dart';
 import 'package:passager/home/home_screen.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
 
@@ -44,6 +47,17 @@ Future<void> _shoot(WidgetTester tester, String name) async {
   });
   await tester.pump(const Duration(milliseconds: 300));
   await expectLater(find.byKey(captureFrameKey), matchesGoldenFile('$_folder/$name.png'));
+}
+
+/// Alerte gardée d'une session expirée, telle que le contrôleur la laisse.
+class _AwaitingAlert extends AlertController {
+  @override
+  AlertState build() => const AlertState(
+    rideId: rideId,
+    phase: AlertPhase.queued,
+    keepsOffline: true,
+    session: AlertSessionStatus.awaitingLogin,
+  );
 }
 
 void main() {
@@ -199,6 +213,55 @@ void main() {
         find.byKey(captureFrameKey),
         matchesGoldenFile('$_folder/09-accueil-alerte-en-attente-$percent.png'),
       );
+    });
+  }
+
+  for (final (String percent, double scale) in _scales) {
+    testWidgets('capture : compte désactivé, fenêtre puis suivi, texte à $percent %', (
+      WidgetTester tester,
+    ) async {
+      final ProviderContainer container = await pumpOffline(tester, scale);
+      await tapInDialog(tester, 'alert-send');
+      await (container.read(sessionControllerProvider.notifier) as FakeSession).endBecause(
+        SessionEndReason.accountDisabled,
+      );
+      await pumpFrames(tester);
+      expect(find.text(fr.alertFailureAccountDisabled), findsOneWidget);
+      await _shoot(tester, '10-compte-desactive-fenetre-$percent');
+      await tapInDialog(tester, 'alert-cancel');
+      await _shoot(tester, '11-compte-desactive-suivi-$percent');
+    });
+
+    testWidgets('capture : écran du numéro, session expirée avec une alerte, texte à $percent %', (
+      WidgetTester tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 800);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            sessionControllerProvider.overrideWith(
+              () => FakeSession(const SessionExpired(SessionEndReason.refreshRejected)),
+            ),
+            alertControllerProvider.overrideWith(_AwaitingAlert.new),
+          ],
+          child: MaterialApp(
+            theme: FidjuTheme.light(),
+            locale: const Locale('fr'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            builder: (BuildContext context, Widget? child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+              child: RepaintBoundary(key: captureFrameKey, child: child!),
+            ),
+            home: const LoginScreen(),
+          ),
+        ),
+      );
+      await pumpFrames(tester);
+      expect(find.text(fr.alertStripAwaitingLoginText), findsOneWidget);
+      await _shoot(tester, '12-numero-alerte-en-attente-$percent');
     });
   }
 

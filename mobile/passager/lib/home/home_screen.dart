@@ -27,7 +27,7 @@ class HomeScreen extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 // Alerte gardée, envoyée plus tard ou non envoyée (L1-SAF-01).
-                const HomeAlertNotice(),
+                const AlertNotice(rideId: null),
                 Semantics(
                   header: true,
                   child: Text(

@@ -347,6 +347,78 @@ void main() {
     });
   });
 
+  group('session perdue avec une alerte en attente', () {
+    setUp(() async {
+      queue.setPending(<PendingAlert>[pendingAlert(rideId)]);
+      await start();
+      expect(state().phase, AlertPhase.queued);
+      session.endsSession = true;
+    });
+
+    test('compte désactivé, fenêtre fermée : « non envoyée », lisible jusqu\'à la connexion suivante', () async {
+      await session.endBecause(SessionEndReason.accountDisabled);
+      await settle();
+
+      expect(state().phase, AlertPhase.failed);
+      expect(state().failure, AlertFailure.accountDisabled);
+      expect(state().showsNotice, isTrue);
+      expect(state().canSend, isFalse);
+
+      queue.setPending(<PendingAlert>[]);
+      session.openSession(userId: 'u-2');
+      await settle();
+
+      expect(state().rideId, isNull);
+      expect(state().showsNotice, isFalse);
+    });
+
+    test('compte désactivé, fenêtre ouverte : la fenêtre garde la course et dit « non envoyée »', () async {
+      controller().open(rideId);
+      await settle();
+
+      await session.endBecause(SessionEndReason.accountDisabled);
+      await settle();
+
+      expect(state().rideId, rideId);
+      expect(state().screenOpen, isTrue);
+      expect(state().failure, AlertFailure.accountDisabled);
+    });
+
+    test('session expirée : « en attente de reconnexion », et l\'alerte revient au même compte', () async {
+      await session.endBecause(SessionEndReason.refreshRejected);
+      await settle();
+
+      expect(state().phase, AlertPhase.queued);
+      expect(state().session, AlertSessionStatus.awaitingLogin);
+      expect(state().showsNotice, isTrue);
+      expect(state().canSend, isFalse);
+
+      session.openSession();
+      await settle();
+
+      expect(state().phase, AlertPhase.queued);
+      expect(state().session, AlertSessionStatus.open);
+    });
+
+    test('session expirée puis autre compte : rien n\'est montré', () async {
+      await session.endBecause(SessionEndReason.refreshRejected);
+      await settle();
+      queue.setPending(<PendingAlert>[]);
+      session.openSession(userId: 'u-2');
+      await settle();
+
+      expect(state().rideId, isNull);
+      expect(state().showsNotice, isFalse);
+    });
+
+    test('déconnexion volontaire : rien n\'est dit', () async {
+      session.closeSession();
+      await settle();
+
+      expect(state().showsNotice, isFalse);
+    });
+  });
+
   group('fin de session et changement de compte', () {
     setUp(() async {
       queue.setPending(<PendingAlert>[pendingAlert(rideId)]);
