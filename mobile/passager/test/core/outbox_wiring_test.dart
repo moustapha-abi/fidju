@@ -587,7 +587,12 @@ void main() {
       expect(c.read(alertControllerProvider).phase, AlertPhase.queued);
       await phone.session.endBecause(SessionEndReason.refreshRejected);
       await settle();
-      expect(c.read(alertControllerProvider).rideId, isNull, reason: 'fin de session : rien n\'est promis');
+      expect(
+        c.read(alertControllerProvider).session,
+        AlertSessionStatus.awaitingLogin,
+        reason: 'session expirée : « en attente de reconnexion », jamais « envoyée »',
+      );
+      expect(c.read(alertControllerProvider).phase, AlertPhase.queued);
 
       await phone.signIn(_userB);
       await settle();
