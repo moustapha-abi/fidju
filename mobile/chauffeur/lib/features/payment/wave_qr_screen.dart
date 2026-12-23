@@ -16,6 +16,7 @@ import '../ride/widgets/ride_button.dart';
 import '../ride/widgets/ride_scaffold.dart';
 import '../service/widgets/day_counters_view.dart';
 import 'cash_models.dart' show CashPayment;
+import 'wave_qr_availability.dart';
 import 'wave_qr_controller.dart';
 import 'wave_qr_gateway.dart';
 import 'wave_qr_state.dart';
@@ -33,6 +34,12 @@ import 'widgets/wave_qr_parts.dart';
 ///
 /// Un seul toucher déclare, sans confirmation ni saisie (proposition 43). Le paiement
 /// « une partie par Wave » n'est pas proposé : le contrat ne l'ouvre pas (question 83).
+///
+/// Réglage du cœur inactif (ADR 0089) : l'écran n'offre plus la déclaration. Un refus
+/// `422 PAYMENT_PROVIDER_NOT_AVAILABLE` (déclaration directe, ou gardée sur le téléphone puis
+/// refusée), une déclaration « non prise en compte » ou un écran prêt dont le réglage est
+/// devenu inactif disent que la course reste non payée et ne laissent que « Encaisser en
+/// espèces », sans inviter à faire payer de nouveau un passager qui a déjà payé par Wave.
 class WaveQrScreen extends ConsumerStatefulWidget {
   const WaveQrScreen({
     super.key,
@@ -59,10 +66,20 @@ class WaveQrScreen extends ConsumerStatefulWidget {
 }
 
 class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
+  late final WaveQrController _controller = ref.read(waveQrControllerProvider.notifier);
+
   @override
   void initState() {
     super.initState();
+    _controller.screenOpen = true;
     _open();
+  }
+
+  @override
+  void dispose() {
+    // Écran quitté : un refus tardif est annoncé sur l'accueil (ADR 0089).
+    _controller.screenOpen = false;
+    super.dispose();
   }
 
   @override
@@ -82,6 +99,7 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
   Widget build(BuildContext context) {
     final WaveQrState state = ref.watch(waveQrControllerProvider);
     final WaveQrController controller = ref.read(waveQrControllerProvider.notifier);
+    final bool offered = ref.watch(waveQrOfferedProvider);
     final AppLocalizations l10n = AppLocalizations.of(context);
 
     // Le paiement Wave en ligne aboutit pendant que l'écran est ouvert : l'écran de la
@@ -144,6 +162,20 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
       ],
     );
 
+    // Déclaration plus offerte (ADR 0089) : « Encaisser en espèces » est le seul geste. Le
+    // message ne dit jamais de faire payer de nouveau un passager qui a déjà payé par Wave.
+    Widget unavailable({required String title, required String text, String? traceId}) => scaffold(
+      body: notice(icon: Icons.info_outline, title: title, text: text, traceId: traceId),
+      actions: <Widget>[
+        RideButton(
+          label: l10n.rideCollectCash,
+          icon: Icons.payments_outlined,
+          keyGesture: true,
+          onPressed: widget.onCash,
+        ),
+      ],
+    );
+
     switch (state.phase) {
       case WaveQrPhase.loading:
         return scaffold(
@@ -156,6 +188,14 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
       case WaveQrPhase.sending:
         if (amountText == null) return scaffold(body: const SizedBox.shrink());
         final bool sending = state.phase == WaveQrPhase.sending;
+        // Réglage devenu inactif écran ouvert : plus de déclaration (un envoi en cours suit son cours).
+        if (!offered && !sending) {
+          return unavailable(
+            title: l10n.waveQrUnavailableTitle,
+            text: l10n.waveQrFailureUnavailable,
+            traceId: readTrace,
+          );
+        }
         return scaffold(
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -260,6 +300,13 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
           actions: <Widget>[refresh],
         );
       case WaveQrPhase.refused:
+        if (state.failure == WaveQrFailure.providerNotAvailable) {
+          return unavailable(
+            title: l10n.waveQrUnavailableTitle,
+            text: l10n.waveQrFailureUnavailable,
+            traceId: state.traceId,
+          );
+        }
         return scaffold(
           body: notice(
             icon: Icons.error_outline,
@@ -276,6 +323,15 @@ class _WaveQrScreenState extends ConsumerState<WaveQrScreen> {
           },
         );
       case WaveQrPhase.expired:
+        // La déclaration gardée n'a pas été enregistrée et le réglage est inactif : « Déclarez-la
+        // de nouveau » n'est plus dit, la déclaration n'est plus offerte.
+        if (!offered) {
+          return unavailable(
+            title: l10n.waveQrExpiredTitle,
+            text: l10n.waveQrExpiredClosedText,
+            traceId: readTrace,
+          );
+        }
         return scaffold(
           body: notice(
             icon: Icons.error_outline,
@@ -361,6 +417,7 @@ String waveQrFailureText(AppLocalizations l10n, WaveQrFailure? failure) => switc
   WaveQrFailure.notFound => l10n.cashFailureNotFound,
   WaveQrFailure.forbidden => l10n.rideFailureForbidden,
   WaveQrFailure.sessionRequired => l10n.rideFailureSessionRequired,
+  WaveQrFailure.providerNotAvailable => l10n.waveQrFailureUnavailable,
   WaveQrFailure.refused => l10n.waveQrFailureRefused,
   WaveQrFailure.network => l10n.rideFailureNetwork,
   // Hors d'un refus du cœur, l'état est incertain : on n'affirme pas « refusé ».

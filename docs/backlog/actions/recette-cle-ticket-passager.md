@@ -7,7 +7,7 @@
 
 Cette fiche ne contient ni clé, ni mot de passe, ni adresse. Comme dans la fiche de déploiement (`recette-deploiement.md`), `<ADRESSE>` est l'adresse IPv4 du serveur de recette reçue hors dépôt, et `prenom` est votre compte d'administration nominatif sur le serveur.
 
-> **Ordre à respecter** : ne faire ce geste qu'après la preuve de bout en bout par `qa` et la preuve de l'adresse IP derrière Caddy, faites et réussies, chacune dite par un commentaire de #671.
+> **Ordre à respecter** : ne faire ce geste qu'après la preuve de bout en bout par `qa` et la preuve de l'adresse IP derrière Caddy, faites et réussies, chacune dite par un commentaire de #671. La preuve de l'adresse comprend deux parties : l'essai en CI (étape « Adresse réelle du client derrière le frontal ») ET la vérification sur le serveur décrite dans `infra/recette/README.md` (« Limites des codes SMS », « Vérification sur le serveur »). Le commentaire dit seulement « conforme » ou « non conforme », jamais l'adresse.
 
 ## À quoi sert ce geste
 

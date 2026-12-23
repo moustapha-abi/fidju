@@ -9,6 +9,7 @@ import '../ride/ride_models.dart';
 import 'cash_gateway.dart';
 import 'cash_models.dart';
 import 'cash_state.dart';
+import 'wave_qr_availability.dart' show waveQrRefusedNoticeProvider;
 import 'wave_qr_gateway.dart' show waveQrGatewayProvider;
 
 /// Encaissement en espèces d'une course `TERMINEE` (L1-PAY-01, partie chauffeur 1).
@@ -234,6 +235,12 @@ class CashController extends Notifier<CashState> {
   /// course la voit payée, que cet écran se ferme par « Je suis disponible » ou par le
   /// retour Android.
   void _notifyPaid(String rideId) {
+    try {
+      // Course encaissée : l'avis « déclaration refusée » de cette course n'a plus lieu d'être.
+      ref.read(waveQrRefusedNoticeProvider.notifier).clear(rideId: rideId);
+    } on Object {
+      // Avis indisponible : sans effet sur l'encaissement.
+    }
     try {
       ref.read(rideControllerProvider.notifier).paymentRecorded(rideId);
     } on Object {
