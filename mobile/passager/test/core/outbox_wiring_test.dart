@@ -115,10 +115,15 @@ class _Phone {
   AlertQueue get queue => container!.read(alertQueueProvider)!;
 
   /// Connexion de [user] ; rend le jeton d'accès de cette connexion.
-  Future<String> signIn(String user, {String marker = 'a'}) async {
+  Future<String> signIn(String user, {String marker = 'a', int refreshExpiresIn = 1800}) async {
     final String token = _jwt(user, marker);
     await session.signIn(
-      SessionGrant(accessToken: token, refreshToken: 'renouvellement-$user', expiresIn: 300, refreshExpiresIn: 1800),
+      SessionGrant(
+        accessToken: token,
+        refreshToken: 'renouvellement-$user',
+        expiresIn: 300,
+        refreshExpiresIn: refreshExpiresIn,
+      ),
     );
     return token;
   }
@@ -342,7 +347,8 @@ void main() {
 
     test('redémarrage après 72 heures : jamais envoyée, et dite non envoyée', () async {
       await phone.start();
-      await phone.signIn(_userA);
+      // Session de 30 jours, comme au cœur : elle est encore ouverte après 72 heures.
+      await phone.signIn(_userA, refreshExpiresIn: 2592000);
       phone.offline = true;
       await phone.queue.send(_rideId);
       await phone.stop();
@@ -353,7 +359,8 @@ void main() {
       final ProviderContainer c = await phone.start(awaitSession: false);
       c.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
       await c.read(sessionControllerProvider.future);
-      // Ordre de `OutboxHost` : la file démarre après la lecture de la session.
+      // Ordre de `OutboxHost` : la file démarre à l'image qui suit la lecture de la session.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
       c.read(outboxLifecycleProvider);
       await settle();
 
