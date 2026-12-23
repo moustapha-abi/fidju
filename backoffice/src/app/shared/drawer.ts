@@ -51,6 +51,7 @@ let nextId = 0;
     <dialog
       #dialog
       class="drawer"
+      [class.drawer-fill]="fill()"
       [attr.aria-labelledby]="titleId"
       [attr.aria-describedby]="subtitle() ? subtitleId : null"
       (cancel)="onCancel($event)"
@@ -69,7 +70,7 @@ let nextId = 0;
           [disabled]="busy()"
           (click)="requestClose()"
         >
-          {{ 'common.close' | translate }}
+          {{ closeLabelKey() | translate }}
         </button>
       </header>
       <div #body class="drawer-body" [attr.aria-busy]="busy() || null">
@@ -94,6 +95,12 @@ export class Drawer implements OnDestroy {
    * (compte désactivé, par exemple) ; annoncé à la place de « Enregistrement terminé ».
    */
   readonly doneAnnouncement = input<string | null>(null);
+  /** Libellé du bouton d'en-tête, quand le volet n'emploie pas « Fermer ». */
+  readonly closeLabelKey = input('common.close');
+  /** Texte annoncé pendant l'envoi : le même que celui du bouton occupé. */
+  readonly savingKey = input('common.saving');
+  /** Volet dont le contenu occupe toute la hauteur (actions en pied de volet). */
+  readonly fill = input(false);
   readonly closed = output<void>();
 
   protected readonly titleId = `fj-drawer-title-${++nextId}`;
@@ -141,7 +148,7 @@ export class Drawer implements OnDestroy {
     this.wasBusy = busy;
     if (busy) {
       // Même texte que le bouton occupé (`fjBusy`) : un seul libellé pour cet état.
-      this.announcement.set('common.saving');
+      this.announcement.set(this.savingKey());
       return;
     }
     // Phase « read » : après le rendu du message d'erreur et le focus posé par le formulaire.
