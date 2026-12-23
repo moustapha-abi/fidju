@@ -5,10 +5,9 @@ import '../features/alert/alert_gateway.dart' show triggerSafetyAlertOperation;
 /// Réglages de la file locale du téléphone passager : seul endroit de l'app où ils sont
 /// écrits (`passengerOutboxOverrides` les fournit à `outboxConfigProvider`).
 ///
-/// Mêmes valeurs que l'app chauffeur (`chauffeurOutboxConfig`), en attente de la décision du
-/// product owner (issue #674, question 2, reprise par l'issue #744). Seul l'âge maximal est
-/// décidé : 72 heures (ADR 0014, arbitrage 1). Les autres valeurs sont des choix de prudence,
-/// à confirmer ou à remplacer ici, sans autre changement :
+/// Mêmes valeurs que l'app chauffeur (`chauffeurOutboxConfig`). Elles sont décidées : âge
+/// maximal 72 heures (ADR 0014, arbitrage 1) ; rythme des renvois choisi par le product owner
+/// titulaire le 16 décembre 2026 (#678, question 2, réponse « A » de « 678 A A ») :
 ///
 /// - [OutboxConfig.baseBackoff], 5 s : attente avant le deuxième essai ; le retour du réseau
 ///   relance de toute façon la file sans attendre.

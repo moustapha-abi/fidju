@@ -50,6 +50,9 @@ class _Phone {
   /// Le cœur refuse les alertes : `409 RIDE_NOT_ACTIVE` (la course est terminée).
   bool refuseAlerts = false;
 
+  /// Réponse imposée aux alertes (statut, code, en-têtes).
+  (int, String, Map<String, String>)? alertProblem;
+
   DateTime now = DateTime.utc(2026, 12, 18, 8);
   LocalDatabases? databases;
   ProviderContainer? container;
@@ -60,6 +63,14 @@ class _Phone {
   Future<http.Response> _answer(http.Request request) async {
     core.add(request);
     if (offline) throw http.ClientException('coupé');
+    final (int, String, Map<String, String>)? imposed = alertProblem;
+    if (imposed != null && request.url.path == _alertsPath) {
+      return http.Response.bytes(
+        utf8.encode(jsonEncode(<String, Object?>{'status': imposed.$1, 'code': imposed.$2, 'title': 'x'})),
+        imposed.$1,
+        headers: <String, String>{'content-type': 'application/problem+json', ...imposed.$3},
+      );
+    }
     if (refuseAlerts && request.url.path == _alertsPath) {
       return http.Response.bytes(
         utf8.encode(jsonEncode(<String, Object?>{'status': 409, 'code': 'RIDE_NOT_ACTIVE', 'title': 'x'})),
@@ -425,6 +436,103 @@ void main() {
 
       expect(phone.alertCalls, isEmpty, reason: 'jamais envoyée au-delà de l\'âge maximal');
       expect(await phone.store.all(), isEmpty);
+    });
+  });
+
+  group('retour au premier plan', () {
+    test('après une coupure : l\'alerte gardée repart sans attendre l\'attente croissante', () async {
+      final ProviderContainer c = await phone.start();
+      await phone.signIn(_userA);
+      phone.offline = true;
+      await phone.queue.send(_rideId);
+      phone.offline = false;
+      phone.core.clear();
+
+      await c.read(outboxForegroundRetryProvider)();
+      await settle();
+
+      expect(phone.alertCalls, hasLength(1));
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('un Retry-After du cœur reste respecté', () async {
+      final ProviderContainer c = await phone.start();
+      await phone.signIn(_userA);
+      phone.alertProblem = (429, 'RATE_LIMITED', <String, String>{'retry-after': '120'});
+      await phone.queue.send(_rideId);
+      await settle();
+      phone.alertProblem = null;
+      phone.core.clear();
+
+      await c.read(outboxForegroundRetryProvider)();
+      await settle();
+
+      expect(phone.alertCalls, isEmpty);
+      expect(await phone.store.all(), hasLength(1));
+    });
+
+    testWidgets('OutboxHost relance la file quand l\'app revient au premier plan', (WidgetTester tester) async {
+      int retries = 0;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionControllerProvider.overrideWith(
+              () => _SlowSession(Future<SessionState>.value(const SessionSignedOut())),
+            ),
+            outboxLifecycleProvider.overrideWith((Ref ref) {}),
+            outboxForegroundRetryProvider.overrideWithValue(() async {
+              retries++;
+            }),
+          ],
+          child: const OutboxHost(child: SizedBox()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(retries, 0);
+
+      for (final AppLifecycleState state in <AppLifecycleState>[
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+
+      expect(retries, 1);
+    });
+  });
+
+  group('compte désactivé avec une alerte en attente', () {
+    test('« non envoyée » est dite, l\'action reste à l\'écart, rien sous un autre compte', () async {
+      final ProviderContainer c = await phone.start();
+      c.listen(alertControllerProvider, (AlertState? _, AlertState _) {});
+      await phone.signIn(_userA);
+      c.read(outboxLifecycleProvider);
+      phone.offline = true;
+      c.read(alertControllerProvider.notifier).open(_rideId);
+      await c.read(alertControllerProvider.notifier).send();
+      c.read(alertControllerProvider.notifier).close();
+
+      phone.alertProblem = (403, 'ACCOUNT_DISABLED', <String, String>{});
+      await phone.networkBack();
+
+      expect(c.read(alertControllerProvider).failure, AlertFailure.accountDisabled);
+      expect(c.read(alertControllerProvider).showsNotice, isTrue);
+      expect((await phone.store.all()).single.isolated, isTrue);
+
+      phone.alertProblem = null;
+      phone.core.clear();
+      await phone.signIn(_userB);
+      await settle();
+
+      expect(c.read(alertControllerProvider).showsNotice, isFalse);
+      expect(phone.alertCalls, isEmpty);
     });
   });
 

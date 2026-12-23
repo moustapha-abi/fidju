@@ -876,7 +876,7 @@
   "@alertFailureUnexpected": {
     "description": "Réponse illisible, succès hors 201 ou erreur interne."
   },
-  "alertOfflineQueuedReason": "Pas de réseau : l'alerte sera mise en file et partira dès le retour du réseau.",
+  "alertOfflineQueuedReason": "Pas de réseau : l'alerte sera gardée sur le téléphone et partira au retour du réseau, si FIDJU reste ouverte.",
   "@alertOfflineQueuedReason": {
     "description": "Raison écrite sous le texte de la confirmation quand le téléphone n'a pas de réseau et que la base locale est ouverte : le bouton reste actif, l'alerte est gardée sur le téléphone (formulation validée de l'app chauffeur, L1-SAF-01 partie 2)."
   },
@@ -884,15 +884,15 @@
   "@alertQueuedTitle": {
     "description": "Titre de la fenêtre et du bandeau du suivi quand l'alerte est gardée sur le téléphone : jamais « envoyée » tant que le cœur n'a pas répondu 201."
   },
-  "alertQueuedTextOffline": "L'opérateur n'a pas encore reçu l'alerte. Elle partira dès le retour du réseau. Gardez le téléphone allumé.",
+  "alertQueuedTextOffline": "L'opérateur n'a pas encore reçu l'alerte. Gardez FIDJU ouverte : l'alerte partira au retour du réseau.",
   "@alertQueuedTextOffline": {
     "description": "Texte de la fenêtre « en attente d'envoi » quand le téléphone n'a pas de réseau."
   },
-  "alertQueuedTextOnline": "L'opérateur n'a pas encore reçu l'alerte. Elle partira dès que le téléphone pourra l'envoyer.",
+  "alertQueuedTextOnline": "L'opérateur n'a pas encore reçu l'alerte. Gardez FIDJU ouverte : l'alerte partira dès que possible.",
   "@alertQueuedTextOnline": {
     "description": "Texte de la fenêtre « en attente d'envoi » quand le téléphone a du réseau (cœur occupé, essai en attente) : ne promet aucune durée."
   },
-  "alertStripQueuedText": "L'opérateur ne l'a pas encore reçue. Elle partira seule, sans rien refaire. Gardez le téléphone allumé.",
+  "alertStripQueuedText": "L'opérateur ne l'a pas encore reçue. Gardez FIDJU ouverte : elle partira sans rien refaire.",
   "@alertStripQueuedText": {
     "description": "Texte du bandeau du suivi quand une alerte est gardée sur le téléphone."
   },
@@ -915,6 +915,14 @@
   "alertFailureExpired": "L'alerte est restée trop longtemps sur le téléphone : elle n'a pas été envoyée.",
   "@alertFailureExpired": {
     "description": "Alerte gardée au-delà de l'âge maximal de la file (72 heures, ADR 0014) : purgée sans envoi."
+  },
+  "alertStripAwaitingLoginText": "L'opérateur ne l'a pas encore reçue. Reconnectez-vous avec le même compte et gardez FIDJU ouverte : elle partira sans rien refaire.",
+  "@alertStripAwaitingLoginText": {
+    "description": "Texte du bandeau quand la session a pris fin avec une alerte gardée : elle reste à l'écart et ne part qu'à la reconnexion de son auteur (ADR 0014, arbitrage 3)."
+  },
+  "alertFailureAccountDisabled": "Ce compte est désactivé : l'alerte n'a pas été envoyée.",
+  "@alertFailureAccountDisabled": {
+    "description": "403 ACCOUNT_DISABLED avec une alerte en attente ou en cours d'envoi."
   },
   "cancelRequestButton": "Annuler la demande",
   "@cancelRequestButton": {

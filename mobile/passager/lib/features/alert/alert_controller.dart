@@ -19,7 +19,9 @@ import 'alert_state.dart';
 ///   est suivi tant que l'app tourne (relu dans la file au démarrage) : attente, envoi tardif et
 ///   refus se lisent aussi sur le suivi ([AlertState.showsNotice]). Une alerte gardée plus de
 ///   72 heures est dite non envoyée ([AlertFailure.expired]). Fin de session ou autre compte :
-///   tout est oublié ici, rien n'est promis (la file garde l'alerte à l'écart de l'autre compte) ;
+///   tout est oublié ici (la file garde l'alerte à l'écart de l'autre compte). Exception : une
+///   session expirée ou un compte désactivé avec une alerte en attente le dit au passager
+///   ([AlertState.session]) jusqu'à la prochaine connexion ;
 /// - **sans file** (la base ne s'est pas ouverte) : envoi direct, comme en partie 1, décrit
 ///   ci-dessous.
 ///
@@ -34,7 +36,9 @@ import 'alert_state.dart';
 ///   coupure, la réutilise, donc une seule alerte est créée ;
 /// - aucun renvoi automatique : chaque renvoi est un geste du passager ;
 /// - à la fin de session ou au changement de compte, tout est oublié (course, clé,
-///   état) : aucune clé ni course d'un compte ne sert au suivant (donnée personnelle).
+///   état) : aucune clé ni course d'un compte ne sert au suivant (donnée personnelle). Seule
+///   exception, le compte désactivé pendant l'envoi : « non envoyée » reste lisible jusqu'à la
+///   prochaine connexion.
 class AlertController extends Notifier<AlertState> {
   String? _key;
 
@@ -89,11 +93,16 @@ class AlertController extends Notifier<AlertState> {
       if (session == null) return;
       if (session is! SessionSignedIn) {
         _userId = null;
-        _purge();
+        if (session is SessionExpired) {
+          _loseSession(session.reason);
+        } else {
+          _purge();
+        }
         return;
       }
       if (_userId == session.userId) return;
-      final bool switched = _userId != null;
+      // Ce qui a été dit d'une session perdue ne se montre pas à la suivante.
+      final bool switched = _userId != null || state.session != AlertSessionStatus.open;
       _userId = session.userId;
       if (switched) _purge();
       // Le suivi de la file repart à chaque ouverture de session : il relit la file du compte
@@ -154,6 +163,60 @@ class AlertController extends Notifier<AlertState> {
     state = _fresh();
   }
 
+  /// Fin de session non demandée ([reason]). Une alerte en attente ou en cours d'envoi n'est
+  /// pas effacée sans un mot : le passager lit qu'elle n'est pas partie (compte désactivé) ou
+  /// qu'elle partira après reconnexion (session expirée, avec la file locale). La file garde
+  /// l'action à l'écart ; la clé et le suivi de la file sont oubliés ici.
+  void _loseSession(SessionEndReason reason) {
+    // Déjà dit : une seconde fin de session n'y change rien.
+    if (state.session != AlertSessionStatus.open) return;
+    final bool disabled = reason == SessionEndReason.accountDisabled;
+    final bool sending = state.phase == AlertPhase.sending;
+    final bool kept = state.phase == AlertPhase.queued;
+    if (state.rideId == null || !(sending || kept) || (!disabled && _queue == null)) {
+      _purge();
+      return;
+    }
+    final AlertSessionStatus lost = disabled
+        ? AlertSessionStatus.accountDisabled
+        : AlertSessionStatus.awaitingLogin;
+    _key = null;
+    _keyedRideId = null;
+    _createdAt = null;
+    _inQueue = const <PendingAlert>[];
+    _offlineDuringSend = null;
+    _cancelAll();
+    if (sending) {
+      // La réponse de l'envoi en cours dira ce qu'il en est (voir [_settleLostSession]).
+      state = state.copyWith(session: lost);
+    } else {
+      state = state.copyWith(
+        session: lost,
+        phase: disabled ? AlertPhase.failed : AlertPhase.queued,
+        failure: disabled ? AlertFailure.accountDisabled : null,
+        offline: false,
+      );
+    }
+  }
+
+  /// Résultat d'un envoi dont la session a pris fin entre-temps.
+  void _settleLostSession(AlertResult result) {
+    final bool disabled = state.session == AlertSessionStatus.accountDisabled;
+    switch (result) {
+      case AlertSent():
+        state = state.copyWith(phase: AlertPhase.sent, clearFailure: true);
+      case AlertQueued() when !disabled:
+        state = state.copyWith(phase: AlertPhase.queued, clearFailure: true);
+      case AlertQueued() || AlertRefused() when disabled:
+        state = state.copyWith(phase: AlertPhase.failed, failure: AlertFailure.accountDisabled);
+      case AlertRefused(:final AlertFailure failure):
+        state = state.copyWith(phase: AlertPhase.failed, failure: failure);
+      case AlertQueued() || AlertRetry() || AlertUnconfirmed():
+        // Sans réponse du cœur, rien n'est affirmé.
+        state = state.copyWith(phase: AlertPhase.failed, failure: AlertFailure.unexpected);
+    }
+  }
+
   AlertGateway get _gateway => ref.read(alertGatewayProvider);
 
   /// Ouvre la confirmation de l'alerte de la course [rideId]. Une clé gardée d'un essai
@@ -167,7 +230,7 @@ class AlertController extends Notifier<AlertState> {
         _key = null;
         _keyedRideId = rideId;
       }
-      state = AlertState(rideId: rideId);
+      state = AlertState(rideId: rideId, screenOpen: true);
     } else {
       final bool same = state.rideId == rideId;
       if (same && (state.phase == AlertPhase.queued || state.phase == AlertPhase.sending)) {
@@ -203,7 +266,11 @@ class AlertController extends Notifier<AlertState> {
   void close() {
     unawaited(_network?.cancel());
     _network = null;
-    if (_queue == null || !ref.mounted || state.rideId == null) return;
+    if (!ref.mounted ||
+        state.rideId == null ||
+        (_queue == null && state.session != AlertSessionStatus.accountDisabled)) {
+      return;
+    }
     switch (state.phase) {
       case AlertPhase.confirm || AlertPhase.sent:
         _key = null;
@@ -367,6 +434,10 @@ class AlertController extends Notifier<AlertState> {
       // clé n'est jamais rejouée sous une autre session.
       _key = null;
       _keyedRideId = null;
+      if (state.session != AlertSessionStatus.open) {
+        _settleLostSession(const AlertRefused(AlertFailure.sessionRequired));
+        return;
+      }
       state = state.copyWith(
         phase: AlertPhase.failed,
         failure: AlertFailure.sessionRequired,
@@ -376,6 +447,10 @@ class AlertController extends Notifier<AlertState> {
     } on Object {
       if (!ref.mounted || generation != _generation) return;
       // Erreur interne : l'alerte a pu partir, on n'affirme rien et la clé est gardée.
+      if (state.session != AlertSessionStatus.open) {
+        _settleLostSession(const AlertUnconfirmed());
+        return;
+      }
       state = state.copyWith(
         phase: AlertPhase.failed,
         failure: AlertFailure.unexpected,
@@ -385,6 +460,10 @@ class AlertController extends Notifier<AlertState> {
     }
     if (!ref.mounted || generation != _generation || state.rideId != rideId) return;
     final bool offline = _endSend();
+    if (state.session != AlertSessionStatus.open) {
+      _settleLostSession(result);
+      return;
+    }
     switch (result) {
       case AlertSent():
         _key = null;

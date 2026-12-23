@@ -119,25 +119,67 @@ Future<void> _releaseFor(
   }
 }
 
+/// Relance de l'alerte gardée au retour de l'app au premier plan : l'app n'envoie rien en
+/// arrière-plan. L'attente croissante est sautée, jamais un `Retry-After` reçu du cœur.
+final Provider<Future<void> Function()> outboxForegroundRetryProvider =
+    Provider<Future<void> Function()>(
+      (Ref ref) => () async {
+        try {
+          await ref.read(outboxRepositoryProvider).retryIndependentNow();
+        } on Object {
+          // La file reste maîtresse de ses essais : rien n'est journalisé.
+        }
+      },
+    );
+
 /// Place la vie de la file dans l'arbre de l'app (`main.dart`), seulement quand la base est
 /// ouverte. Absent des tests des écrans, qui n'ont donc ni minuteur ni écoute du réseau.
 ///
 /// La file ne démarre qu'une fois la session lue : son premier cycle purge les actions de plus
 /// de 72 heures, et le suivi de l'alerte, qui attend la session, doit les avoir lues avant pour
 /// dire au passager que son alerte n'est pas partie.
-class OutboxHost extends ConsumerWidget {
+class OutboxHost extends ConsumerStatefulWidget {
   const OutboxHost({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OutboxHost> createState() => _OutboxHostState();
+}
+
+class _OutboxHostState extends ConsumerState<OutboxHost> {
+  late final AppLifecycleListener _lifecycle;
+
+  /// La file a démarré (session lue).
+  bool _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (_started) unawaited(ref.read(outboxForegroundRetryProvider)());
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final bool readingSession = ref.watch(
       sessionControllerProvider.select(
         (AsyncValue<SessionState> session) => !session.hasValue && !session.hasError,
       ),
     );
-    if (!readingSession) ref.watch(outboxLifecycleProvider);
-    return child;
+    if (!readingSession) {
+      ref.watch(outboxLifecycleProvider);
+      _started = true;
+    }
+    return widget.child;
   }
 }

@@ -153,15 +153,16 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
                       // État de l'alerte gardée, envoyée plus tard ou refusée (L1-SAF-01).
-                      if (ride != null)
-                        AlertNotice(
-                          rideId: ride.id,
-                          canResend:
-                              tracking.issue != TrackingIssue.notFound &&
-                              (ride.stage == TrackingStage.accepted ||
-                                  ride.stage == TrackingStage.arrived ||
-                                  ride.stage == TrackingStage.inProgress),
-                        ),
+                      // Sans course (session perdue), l'alerte en attente se lit encore.
+                      AlertNotice(
+                        rideId: ride?.id,
+                        canResend:
+                            ride != null &&
+                            tracking.issue != TrackingIssue.notFound &&
+                            (ride.stage == TrackingStage.accepted ||
+                                ride.stage == TrackingStage.arrived ||
+                                ride.stage == TrackingStage.inProgress),
+                      ),
                       ride == null
                           ? _NoRide(
                               text: text,

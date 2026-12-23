@@ -9,12 +9,12 @@ import '../ride/tracking/ride_tracking.dart';
 import 'alert_controller.dart';
 import 'alert_flow.dart' show alertFailureText;
 import 'alert_models.dart';
-import 'alert_queue.dart';
 import 'alert_state.dart';
 
 /// État de l'alerte de la course [rideId] (`null` : quelle que soit la course), lisible quand la
 /// confirmation est fermée et après un redémarrage (L1-SAF-01, partie passager 2). Posé sur le
-/// suivi, sur « Course payée » et, sans course, sur l'accueil ([HomeAlertNotice]) :
+/// suivi, sur « Course payée » et, avec [rideId] `null`, sur l'accueil (la course d'une alerte
+/// gardée peut être close à la réouverture) et sur l'écran du numéro (session expirée) :
 /// - alerte gardée sur le téléphone : « Alerte en attente d'envoi » (jamais « envoyée ») ;
 /// - alerte partie plus tard, sur la réponse `201` du cœur : « Alerte envoyée » ;
 /// - refus définitif (course terminée entre-temps, par exemple), alerte trop ancienne, ou envoi
@@ -55,18 +55,6 @@ class AlertNotice extends ConsumerWidget {
   }
 }
 
-/// [AlertNotice] de l'accueil : la course d'une alerte gardée peut être close quand l'app est
-/// rouverte, et le suivi ne s'ouvre alors plus ; le passager doit quand même lire que son alerte
-/// attend, qu'elle est partie ou qu'elle ne l'est pas. Vide sans file locale.
-class HomeAlertNotice extends ConsumerWidget {
-  const HomeAlertNotice({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => ref.watch(alertQueueProvider) == null
-      ? const SizedBox.shrink()
-      : const AlertNotice(rideId: null);
-}
-
 class _AlertStrip extends ConsumerWidget {
   const _AlertStrip({required this.state, required this.canResend});
 
@@ -90,7 +78,13 @@ class _AlertStrip extends ConsumerWidget {
         l10n.alertFailedTitle,
         alertFailureText(l10n, failure),
       ),
-      _ => (Icons.schedule, l10n.alertQueuedTitle, l10n.alertStripQueuedText),
+      _ => (
+        Icons.schedule,
+        l10n.alertQueuedTitle,
+        state.session == AlertSessionStatus.awaitingLogin
+            ? l10n.alertStripAwaitingLoginText
+            : l10n.alertStripQueuedText,
+      ),
     };
     final bool seen = state.phase == AlertPhase.sent || state.phase == AlertPhase.failed;
     return Semantics(

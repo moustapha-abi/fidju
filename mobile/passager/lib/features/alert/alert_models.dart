@@ -21,6 +21,10 @@ enum AlertFailure {
   /// Tout autre refus définitif du cœur (code inconnu de cette version compris).
   refused,
 
+  /// Compte désactivé (`403 ACCOUNT_DISABLED`) alors qu'une alerte attendait ou partait : la
+  /// session se ferme et l'alerte n'est pas partie.
+  accountDisabled,
+
   /// Alerte gardée sur le téléphone au-delà de l'âge maximal de la file (72 heures, ADR 0014) :
   /// purgée sans être envoyée. Une alerte plus ancienne ne doit pas laisser croire qu'elle part.
   expired,

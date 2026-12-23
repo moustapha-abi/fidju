@@ -401,6 +401,54 @@ void main() {
     });
   });
 
+  group('session perdue avec une alerte en attente', () {
+    Future<void> lose(WidgetTester tester, ProviderContainer container, SessionEndReason reason) async {
+      await (container.read(sessionControllerProvider.notifier) as FakeSession).endBecause(reason);
+      await pumpFrames(tester);
+    }
+
+    testWidgets('compte désactivé, fenêtre ouverte : elle dit que l\'alerte n\'est pas partie, puis le suivi', (
+      WidgetTester tester,
+    ) async {
+      final ProviderContainer container = await queueOffline(tester);
+
+      await lose(tester, container, SessionEndReason.accountDisabled);
+
+      expect(dialogText(fr.alertFailedTitle), findsOneWidget);
+      expect(dialogText(fr.alertFailureAccountDisabled), findsOneWidget);
+      expect(find.byKey(sendKey), findsNothing);
+      await tapInDialog(tester, 'alert-cancel');
+      expect(noticeText(fr.alertFailureAccountDisabled), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('compte désactivé, fenêtre fermée : le bandeau le dit sur le suivi', (
+      WidgetTester tester,
+    ) async {
+      final ProviderContainer container = await queueOffline(tester);
+      await tapInDialog(tester, 'alert-cancel');
+
+      await lose(tester, container, SessionEndReason.accountDisabled);
+
+      expect(noticeText(fr.alertFailedTitle), findsOneWidget);
+      expect(noticeText(fr.alertFailureAccountDisabled), findsOneWidget);
+    });
+
+    testWidgets('session expirée, fenêtre ouverte : elle se ferme, le bandeau dit d\'attendre la reconnexion', (
+      WidgetTester tester,
+    ) async {
+      final ProviderContainer container = await queueOffline(tester);
+
+      await lose(tester, container, SessionEndReason.refreshRejected);
+
+      expect(find.byKey(dialogKey), findsNothing);
+      expect(noticeText(fr.alertQueuedTitle), findsOneWidget);
+      expect(noticeText(fr.alertStripAwaitingLoginText), findsOneWidget);
+      expect(find.text(fr.alertSentTitle), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('fin de session et changement de compte', () {
     testWidgets('la session se ferme, fenêtre ouverte : elle se ferme sans rien promettre', (
       WidgetTester tester,

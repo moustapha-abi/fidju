@@ -19,6 +19,18 @@ enum AlertPhase {
   failed,
 }
 
+/// Ce qu'est devenue la session de l'auteur d'une alerte encore en attente.
+enum AlertSessionStatus {
+  /// Session ouverte.
+  open,
+
+  /// Session expirée : l'alerte gardée ne partira qu'à la reconnexion du même compte.
+  awaitingLogin,
+
+  /// Compte désactivé : l'alerte n'est pas partie.
+  accountDisabled,
+}
+
 /// État du parcours de l'alerte.
 class AlertState {
   const AlertState({
@@ -28,6 +40,7 @@ class AlertState {
     this.offline = false,
     this.keepsOffline = false,
     this.screenOpen = false,
+    this.session = AlertSessionStatus.open,
   });
 
   /// Course concernée, donnée à l'ouverture de la confirmation (ou lue dans la file).
@@ -51,20 +64,29 @@ class AlertState {
   /// lisible sur le suivi ([showsNotice]).
   final bool screenOpen;
 
+  /// Autre que [AlertSessionStatus.open] : la session a pris fin avec cette alerte en attente.
+  /// Ce qui en est dit reste jusqu'à la prochaine connexion, qui l'oublie.
+  final AlertSessionStatus session;
+
   /// L'envoi (ou son renvoi) est possible : confirmation, ou échec qui ne tranche pas.
   bool get canSend =>
+      session == AlertSessionStatus.open &&
       (!offline || keepsOffline) &&
       rideId != null &&
       (phase == AlertPhase.confirm ||
           (phase == AlertPhase.failed && (failure?.canRetry ?? false)));
 
   /// Vrai si l'état de l'alerte doit se lire sur le suivi : gardée, envoyée plus tard ou
-  /// refusée, tant que le passager ne l'a pas lue. Seulement avec la file locale.
+  /// refusée, tant que le passager ne l'a pas lue. Avec la file locale ; sans elle, seulement
+  /// quand le compte a été désactivé pendant l'envoi.
   bool get showsNotice =>
-      keepsOffline &&
       !screenOpen &&
       rideId != null &&
-      (phase == AlertPhase.queued || phase == AlertPhase.sent || phase == AlertPhase.failed);
+      ((keepsOffline &&
+              (phase == AlertPhase.queued ||
+                  phase == AlertPhase.sent ||
+                  phase == AlertPhase.failed)) ||
+          (session == AlertSessionStatus.accountDisabled && phase == AlertPhase.failed));
 
   AlertState copyWith({
     AlertPhase? phase,
@@ -72,6 +94,7 @@ class AlertState {
     bool clearFailure = false,
     bool? offline,
     bool? screenOpen,
+    AlertSessionStatus? session,
   }) => AlertState(
     rideId: rideId,
     phase: phase ?? this.phase,
@@ -79,5 +102,6 @@ class AlertState {
     offline: offline ?? this.offline,
     keepsOffline: keepsOffline,
     screenOpen: screenOpen ?? this.screenOpen,
+    session: session ?? this.session,
   );
 }
