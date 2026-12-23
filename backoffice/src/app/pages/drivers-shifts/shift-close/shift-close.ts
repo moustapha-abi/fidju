@@ -5,6 +5,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   ElementRef,
   inject,
   Injector,
@@ -14,7 +15,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -119,6 +120,7 @@ export class ShiftClose implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly key = new IdempotencyKey();
 
   protected readonly form = inject(NonNullableFormBuilder).group({ endOdometerKm: '' });
@@ -170,10 +172,14 @@ export class ShiftClose implements OnInit {
   }
 
   ngOnInit(): void {
-    this.driverApi.getDriverPhoneNumber(this.shift().driverId).subscribe({
-      next: (value) => this.phone.set({ kind: 'loaded', value }),
-      error: () => this.phone.set({ kind: 'error' }),
-    });
+    // Volet fermé avant la réponse : la lecture est abandonnée, pages suivantes comprises.
+    this.driverApi
+      .getDriverPhoneNumber(this.shift().driverId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (value) => this.phone.set({ kind: 'loaded', value }),
+        error: () => this.phone.set({ kind: 'error' }),
+      });
   }
 
   /** Étape 1 : une valeur saisie, faite de chiffres seulement. */

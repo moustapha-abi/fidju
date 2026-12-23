@@ -48,6 +48,8 @@ describe("Chauffeurs et services : fermeture d'un service oublié", () => {
   let fixture: ComponentFixture<DriversShifts>;
   let http: HttpTestingController;
   let root: HTMLElement;
+  /** Lectures de `/drivers` faites à l'ouverture de la page. */
+  let driverReadsAtLoad = 0;
 
   async function settle() {
     fixture.detectChanges();
@@ -86,7 +88,9 @@ describe("Chauffeurs et services : fermeture d'un service oublié", () => {
       .expectOne((r) => r.url === SHIFTS_URL)
       .flush({ items: [OPEN, BY_DRIVER, BY_MANAGER], nextCursor: null });
     // Noms de la liste des services, puis bloc « Chauffeurs ».
-    for (const request of http.match((r) => r.url === DRIVERS_URL)) {
+    const driverReads = http.match((r) => r.url === DRIVERS_URL);
+    driverReadsAtLoad = driverReads.length;
+    for (const request of driverReads) {
       request.flush({ items: [driver({ phoneNumber: PHONE } as never)], nextCursor: null });
     }
     await settle();
@@ -153,14 +157,19 @@ describe("Chauffeurs et services : fermeture d'un service oublié", () => {
     );
   });
 
-  it.each<[string, readonly BackofficeRole[]]>([
-    ['administrateur', ['ADMIN']],
-    ['opérateur', ['OPERATOR']],
-  ])('%s : aucun geste de fermeture', async (_name, roles) => {
+  it.each<[string, readonly BackofficeRole[], number]>([
+    ['administrateur', ['ADMIN'], 3],
+    ['opérateur', ['OPERATOR'], 2],
+  ])('%s : aucun geste de fermeture', async (_name, roles, pageReads) => {
     await load(roles);
 
     expect(links()).toHaveLength(0);
+    expect(drawer()).toBeNull();
     expect(text(root)).not.toContain('Fermer le service');
+    // Seules lectures de `/drivers`, propres à la page : les noms des services, le bloc
+    // « Chauffeurs » et, pour l'administrateur, le planning. Aucune lecture pour un numéro.
+    expect(driverReadsAtLoad).toBe(pageReads);
+    http.expectNone((r) => r.url === DRIVERS_URL);
   });
 
   it('marque seulement la ligne fermée par un gestionnaire', async () => {
@@ -198,6 +207,29 @@ describe("Chauffeurs et services : fermeture d'un service oublié", () => {
     expect(text(root.querySelector('[data-testid="shift-close-phone"]'))).toBe(
       'numéro non renseigné',
     );
+  });
+
+  it('dit « non lu » pour un chauffeur absent de la liste', async () => {
+    await load();
+    links()[0].click();
+    await settle();
+    http.expectOne((r) => r.url === DRIVERS_URL).flush({ items: [], nextCursor: null });
+    await settle();
+
+    expect(text(root.querySelector('[data-testid="shift-close-phone"]'))).toBe('non lu');
+  });
+
+  it('volet fermé avant la réponse : la lecture du numéro est abandonnée', async () => {
+    await load();
+    links()[0].click();
+    await settle();
+    const read = http.expectOne((r) => r.url === DRIVERS_URL);
+
+    await click('Annuler');
+
+    expect(drawer()).toBeNull();
+    expect(read.cancelled).toBe(true);
+    http.expectNone((r) => r.url === DRIVERS_URL);
   });
 
   it('refuse un champ vide ou non numérique sans rien envoyer', async () => {
