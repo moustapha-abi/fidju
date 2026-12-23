@@ -12,6 +12,7 @@ import '../hailed/hailed_state.dart';
 import '../offer/offer_host.dart';
 import '../offer/widgets/offer_outcome_notice.dart';
 import '../payment/widgets/cash_queued_reminder_card.dart';
+import '../payment/widgets/wave_qr_refused_notice_card.dart';
 import '../queue/queue_screen.dart';
 import '../report/widgets/report_entry.dart';
 import '../tracking/position_problem_view.dart';
@@ -769,6 +770,8 @@ Widget _available(
         // Encaissement en espèces encore en file : rappel au-dessus de l'état, sans rien
         // désactiver (L1-PAY-01, proposition 52).
         const CashQueuedReminderCard(),
+        // Déclaration Wave gardée puis refusée (réglage inactif, ADR 0089) : avis jusqu'à sa fermeture.
+        const WaveQrRefusedNoticeCard(),
         Semantics(
           liveRegion: true,
           container: true,

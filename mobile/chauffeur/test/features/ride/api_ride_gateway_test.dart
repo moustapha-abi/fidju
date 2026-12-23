@@ -155,6 +155,24 @@ void main() {
       expect(ride.mobilePaymentDeadlineAt, DateTime.utc(2026, 12, 5, 10, 35));
     });
 
+    test('heure de fin de course : lue en UTC, absente ou illisible = null', () async {
+      transport.getResponse = okResponse(<String, Object?>{
+        ...rideJson(status: 'TERMINEE'),
+        'completedAt': '2026-12-05T10:32:00Z',
+      });
+      DriverRide ride = await gateway.loadRide(demoRideId);
+      expect(ride.completedAt, DateTime.utc(2026, 12, 5, 10, 32));
+
+      for (final Object? value in <Object?>[null, 'pas une date', 42]) {
+        transport.getResponse = okResponse(<String, Object?>{
+          ...rideJson(status: 'TERMINEE'),
+          'completedAt': value,
+        });
+        ride = await gateway.loadRide(demoRideId);
+        expect(ride.completedAt, isNull);
+      }
+    });
+
     test('paiement absent, nul ou inconnu : aucun statut ni échéance inventés', () async {
       transport.getResponse = okResponse(<String, Object?>{
         ...rideJson(status: 'TERMINEE'),

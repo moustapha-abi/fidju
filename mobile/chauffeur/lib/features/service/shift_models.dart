@@ -28,6 +28,7 @@ class Shift {
     required this.vehicle,
     required this.startOdometerKm,
     this.currentRideId,
+    this.waveQrPaymentEnabled = false,
   });
 
   final String id;
@@ -42,6 +43,13 @@ class Shift {
   /// redémarrage. `null` sans course dans ces statuts, et pour un champ absent (cœur plus
   /// ancien que 3.23.0) ou illisible : l'app suit alors le chemin des propositions.
   final String? currentRideId;
+
+  /// Réglage du cœur « paiement Wave par QR fixe actif » à la lecture du service
+  /// (`Shift.waveQrPaymentEnabled`, contrat 3.26.0, ADR 0089). Rendu par `getCurrentShift` et
+  /// `openShift`. Absent, `null`, `false` ou illisible : `false`, le bouton « Paiement par
+  /// Wave » n'est pas offert. Aucun message n'annonce un changement du réglage : le refus
+  /// `422 PAYMENT_PROVIDER_NOT_AVAILABLE` de la déclaration fait foi si la valeur est périmée.
+  final bool waveQrPaymentEnabled;
 
   /// Lit un `Shift` ouvert ; `null` si la valeur n'en est pas un (statut autre
   /// que `OPEN`, champ obligatoire absent ou mal typé).
@@ -61,6 +69,8 @@ class Shift {
       vehicle: vehicle,
       startOdometerKm: odometer,
       currentRideId: _rideId(json['currentRideId']),
+      // Seul un booléen `true` active : tout autre contenu vaut « inactif » (ADR 0089).
+      waveQrPaymentEnabled: json['waveQrPaymentEnabled'] == true,
     );
   }
 

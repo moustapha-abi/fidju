@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chauffeur/features/offer/offer_models.dart';
 import 'package:chauffeur/features/payment/cash_gateway.dart';
 import 'package:chauffeur/features/payment/cash_models.dart';
+import 'package:chauffeur/features/payment/wave_qr_availability.dart';
 import 'package:chauffeur/features/payment/wave_qr_gateway.dart';
 import 'package:chauffeur/features/payment/wave_qr_screen.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
@@ -78,16 +79,20 @@ class FakeWaveQrGateway implements WaveQrGateway {
 }
 
 /// Conteneur de test : faux accès au cœur (déclaration, encaissement et lecture de la
-/// course), faux état du réseau, horloge fixe.
+/// course), faux état du réseau, horloge fixe. [waveQrOffered] : réglage du cœur « paiement
+/// Wave par QR fixe » actif (ADR 0089), comme l'exigent les tests de ce parcours ; `false`
+/// pour le réglage inactif ; `null` quand [extraOverrides] fournit lui-même le réglage.
 ProviderContainer waveQrContainer(
   FakeWaveQrGateway waveQr,
   FakeRideGateway rides, {
   FakeNetworkStatus? network,
   FakeCashGateway? cash,
+  bool? waveQrOffered = true,
   List<Override> extraOverrides = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
+      if (waveQrOffered != null) waveQrOfferedProvider.overrideWithValue(waveQrOffered),
       waveQrGatewayProvider.overrideWithValue(waveQr),
       cashGatewayProvider.overrideWithValue(cash ?? FakeCashGateway()),
       rideGatewayProvider.overrideWithValue(rides),
@@ -112,6 +117,7 @@ Future<ProviderContainer> pumpWaveQr(
   VoidCallback? onCash,
   double textScale = 1.0,
   Key? boundaryKey,
+  bool? waveQrOffered = true,
   List<Override> extra = const <Override>[],
 }) async {
   usePhonePortrait(tester);
@@ -121,6 +127,7 @@ Future<ProviderContainer> pumpWaveQr(
     rides ?? FakeRideGateway(ride: shown),
     network: network,
     cash: cash,
+    waveQrOffered: waveQrOffered,
     extraOverrides: extra,
   );
   Widget app = MaterialApp(

@@ -181,6 +181,7 @@ class DriverRide {
     this.revision,
     this.origin,
     this.cancelledBy,
+    this.completedAt,
   });
 
   final String id;
@@ -229,6 +230,10 @@ class DriverRide {
   /// rôle, rôle inconnu, course non annulée, donnée absente ou illisible).
   final RideCancelAuthor? cancelledBy;
 
+  /// Heure de fin de la course (`completedAt`), en UTC ; `null` si le cœur ne la sert pas
+  /// (course pas terminée, donnée absente ou illisible).
+  final DateTime? completedAt;
+
   /// Le chauffeur peut signaler le passager de cette course (L1-SAF-02) : seulement si son
   /// origine est connue et n'est pas `HELEE`. Origine absente ou inconnue : non.
   bool get passengerReportable => origin == RideOrigin.app || origin == RideOrigin.dispatcher;
@@ -260,6 +265,7 @@ class DriverRide {
       revision: revision,
       origin: origin ?? keptOrigin,
       cancelledBy: cancelledBy ?? keptAuthor,
+      completedAt: completedAt,
     );
   }
 
@@ -279,6 +285,7 @@ class DriverRide {
     revision: revision,
     origin: origin,
     cancelledBy: cancelledBy,
+    completedAt: completedAt,
   );
 
   /// Lit une `Ride` ; `null` si la valeur n'en est pas une (identifiant ou statut
@@ -302,6 +309,7 @@ class DriverRide {
       revision: json['revision'] is int ? json['revision'] as int : null,
       origin: RideOrigin.fromWire(json['origin']),
       cancelledBy: RideCancelAuthor.fromCancellation(json['cancellation']),
+      completedAt: _instant(json['completedAt']),
     );
   }
 
