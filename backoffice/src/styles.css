@@ -404,6 +404,19 @@ body {
   box-shadow: -20px 0 40px rgb(0 0 0 / 18%);
 }
 
+/* Volet à actions en pied (fermeture d'un service) : le contenu occupe la hauteur et défile seul. */
+.drawer-fill[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.drawer-fill .drawer-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .drawer::backdrop {
   background: rgb(20 20 20 / 55%);
 }
@@ -415,6 +428,12 @@ body {
   gap: 12px;
   padding: 20px 22px 14px;
   border-bottom: 1px solid var(--fj-border);
+}
+
+/* Libellé long (« Revenir à la liste ») sur une seule ligne : le titre cède la place. */
+.drawer-head > .btn {
+  flex: none;
+  white-space: nowrap;
 }
 
 .drawer-title {

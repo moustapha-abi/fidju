@@ -82,3 +82,17 @@ Sur « Course payée » (`PAYEE`), le suivi montre l'écran de la note (`lib/fea
 | Données personnelles | La note et le commentaire ne sont ni dans un journal, ni dans une exception, ni dans un rapport d'erreur, ni dans `toString`. |
 
 Captures des golden tests : `docs/design/captures/2026-12-17-passager-noter-course-app/` (360 × 800 dp), à générer avec `--dart-define=FIDJU_CAPTURE=true --update-goldens` (voir `test/features/rating/rate_captures_test.dart`).
+
+## Alerte de sécurité et file locale (L1-SAF-01, partie passager 2, issue #744)
+
+`main()` ouvre la base locale avant `runApp` (`tryOpenLocalDatabases`). Ouverte, elle porte la file des actions (`fidju_shared`) et l'alerte de sécurité y est gardée sans réseau, puis envoyée au retour du réseau, avec sa clé d'origine. Si elle ne s'ouvre pas, l'app démarre quand même et l'alerte garde son envoi direct.
+
+| Sujet | Ce qui est fait |
+| --- | --- |
+| Réglages | `lib/core/outbox_config.dart` : mêmes valeurs que l'app chauffeur, âge maximal 72 heures (ADR 0014). |
+| Branchement | `lib/core/outbox_wiring.dart` : surcharges (`passengerOutboxOverrides`), relance de la file au démarrage, au retour du réseau et à la connexion (`OutboxHost`). |
+| Alerte | `lib/features/alert/` : `alert_queue.dart` (file de l'alerte), `alert_controller.dart` (deux modes : file ouverte ou envoi direct), `alert_status_strip.dart` (état sur le suivi). Détail : `../README.md`, section « Alerte de sécurité du passager ». |
+| Textes | `lib/l10n/app_fr.arb` seul ; formulations de l'app chauffeur reprises, adaptées au passager. Aucune promesse de rappel, pas de « Appeler l'opérateur » (numéro non fourni). |
+| Tests | `test/features/alert/alert_queue_*_test.dart`, `test/core/outbox_wiring_test.dart`, `test/data/local/local_databases_test.dart`. |
+
+Captures des golden tests : `docs/design/captures/2026-12-18-passager-alerte-hors-reseau/` (360 × 800 dp), à générer avec `--dart-define=FIDJU_CAPTURE=true --update-goldens` (voir `test/features/alert/alert_queue_captures_test.dart`).

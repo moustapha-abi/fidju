@@ -814,7 +814,7 @@
   },
   "alertOfflineReason": "Pas de réseau : l'alerte ne peut pas être envoyée pour le moment. Elle n'est pas gardée sur le téléphone.",
   "@alertOfflineReason": {
-    "description": "Raison écrite sous le bouton d'envoi inactif quand le téléphone n'a pas de réseau. Ne promet aucun envoi ultérieur (la file locale n'existe pas encore)."
+    "description": "Raison écrite sous le bouton d'envoi inactif quand le téléphone n'a pas de réseau. Sans base locale seulement (elle ne s'est pas ouverte) : ne promet aucun envoi ultérieur."
   },
   "alertRetry": "Réessayer l'envoi",
   "@alertRetry": {
@@ -875,6 +875,54 @@
   "alertFailureUnexpected": "L'envoi n'est pas confirmé. Touchez « Réessayer l'envoi ».",
   "@alertFailureUnexpected": {
     "description": "Réponse illisible, succès hors 201 ou erreur interne."
+  },
+  "alertOfflineQueuedReason": "Pas de réseau : l'alerte sera gardée sur le téléphone et partira au retour du réseau, si FIDJU reste ouverte.",
+  "@alertOfflineQueuedReason": {
+    "description": "Raison écrite sous le texte de la confirmation quand le téléphone n'a pas de réseau et que la base locale est ouverte : le bouton reste actif, l'alerte est gardée sur le téléphone (formulation validée de l'app chauffeur, L1-SAF-01 partie 2)."
+  },
+  "alertQueuedTitle": "Alerte en attente d'envoi",
+  "@alertQueuedTitle": {
+    "description": "Titre de la fenêtre et du bandeau du suivi quand l'alerte est gardée sur le téléphone : jamais « envoyée » tant que le cœur n'a pas répondu 201."
+  },
+  "alertQueuedTextOffline": "L'opérateur n'a pas encore reçu l'alerte. Gardez FIDJU ouverte : l'alerte partira au retour du réseau.",
+  "@alertQueuedTextOffline": {
+    "description": "Texte de la fenêtre « en attente d'envoi » quand le téléphone n'a pas de réseau."
+  },
+  "alertQueuedTextOnline": "L'opérateur n'a pas encore reçu l'alerte. Gardez FIDJU ouverte : l'alerte partira dès que possible.",
+  "@alertQueuedTextOnline": {
+    "description": "Texte de la fenêtre « en attente d'envoi » quand le téléphone a du réseau (cœur occupé, essai en attente) : ne promet aucune durée."
+  },
+  "alertStripQueuedText": "L'opérateur ne l'a pas encore reçue. Gardez FIDJU ouverte : elle partira sans rien refaire.",
+  "@alertStripQueuedText": {
+    "description": "Texte du bandeau du suivi quand une alerte est gardée sur le téléphone."
+  },
+  "alertStripUnconfirmed": "L'envoi n'est pas confirmé : nous ne savons pas si l'alerte est partie. Touchez « Alerte » pour la renvoyer.",
+  "@alertStripUnconfirmed": {
+    "description": "Texte du bandeau du suivi quand l'issue d'un envoi d'alerte est inconnue et que le bouton « Alerte » est visible."
+  },
+  "alertStripUnconfirmedNoButton": "L'envoi n'est pas confirmé : nous ne savons pas si l'alerte est partie.",
+  "@alertStripUnconfirmedNoButton": {
+    "description": "Texte du bandeau du suivi quand l'issue d'un envoi est inconnue et que le bouton « Alerte » n'est plus offert (course close)."
+  },
+  "alertStripSeen": "Compris",
+  "@alertStripSeen": {
+    "description": "Bouton du bandeau du suivi : le passager a lu que l'alerte est partie ou ne l'est pas, le bandeau se retire."
+  },
+  "alertStripSeenSemantics": "Compris, fermer le message sur l'alerte",
+  "@alertStripSeenSemantics": {
+    "description": "Libellé accessible du bouton « Compris » du bandeau de l'alerte."
+  },
+  "alertFailureExpired": "L'alerte est restée trop longtemps sur le téléphone : elle n'a pas été envoyée.",
+  "@alertFailureExpired": {
+    "description": "Alerte gardée au-delà de l'âge maximal de la file (72 heures, ADR 0014) : purgée sans envoi."
+  },
+  "alertStripAwaitingLoginText": "L'opérateur ne l'a pas encore reçue. Reconnectez-vous avec le même compte et gardez FIDJU ouverte : elle partira sans rien refaire.",
+  "@alertStripAwaitingLoginText": {
+    "description": "Texte du bandeau quand la session a pris fin avec une alerte gardée : elle reste à l'écart et ne part qu'à la reconnexion de son auteur (ADR 0014, arbitrage 3)."
+  },
+  "alertFailureAccountDisabled": "Ce compte est désactivé : l'alerte n'a pas été envoyée.",
+  "@alertFailureAccountDisabled": {
+    "description": "403 ACCOUNT_DISABLED avec une alerte en attente ou en cours d'envoi."
   },
   "cancelRequestButton": "Annuler la demande",
   "@cancelRequestButton": {

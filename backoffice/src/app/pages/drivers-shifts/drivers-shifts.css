@@ -212,3 +212,30 @@
   justify-content: center;
   margin-top: 14px;
 }
+
+/* Huit colonnes et l'action « Fermer le service » : marges resserrées pour tenir dans 1280 px. */
+.table th,
+.table td {
+  padding-inline: 8px;
+}
+
+.closed-notice:not(:empty) {
+  margin-bottom: 12px;
+}
+
+/* Marques d'un service fermé par un gestionnaire : sur deux lignes, pour rester dans 1280 px. */
+.table .mark {
+  max-width: 150px;
+  white-space: normal;
+  font-weight: 400;
+}
+
+.table .num .mark {
+  margin-left: auto;
+}
+
+/* Action sous le statut : zone de 48 px, alignée sur le badge. */
+.close-link {
+  display: flex;
+  margin-left: -8px;
+}

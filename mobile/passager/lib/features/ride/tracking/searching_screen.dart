@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
 import '../../alert/alert_flow.dart';
+import '../../alert/alert_status_strip.dart';
 import '../../auth/return_location.dart';
 import '../../cancel/cancel_route.dart';
 import '../../rating/rate_controller.dart';
@@ -147,25 +148,42 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
                 child: SingleChildScrollView(
                   key: const ValueKey<String>('tracking-content'),
                   padding: const EdgeInsets.all(FidjuSpacing.xl),
-                  child: ride == null
-                      ? _NoRide(
-                          text: text,
-                          // Le bandeau de fin de session porte déjà son action.
-                          showBackHome:
-                              tracking.issue != TrackingIssue.sessionExpired &&
-                              tracking.issue != TrackingIssue.accountDisabled,
-                        )
-                      : (tracking.issue == TrackingIssue.notFound
-                            ? _Closed(
-                                key: const ValueKey<String>('tracking-not-found'),
-                                icon: Icons.search_off,
-                                iconColor: FidjuColors.gray600,
-                                title: l10n.trackingNotFoundTitle,
-                                message: l10n.trackingNotFoundText,
-                                text: text,
-                                onBackHome: backHome,
-                              )
-                            : _Body(ride: ride, text: text, onBackHome: backHome)),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      // État de l'alerte gardée, envoyée plus tard ou refusée (L1-SAF-01).
+                      // Sans course (session perdue), l'alerte en attente se lit encore.
+                      AlertNotice(
+                        rideId: ride?.id,
+                        canResend:
+                            ride != null &&
+                            tracking.issue != TrackingIssue.notFound &&
+                            (ride.stage == TrackingStage.accepted ||
+                                ride.stage == TrackingStage.arrived ||
+                                ride.stage == TrackingStage.inProgress),
+                      ),
+                      ride == null
+                          ? _NoRide(
+                              text: text,
+                              // Le bandeau de fin de session porte déjà son action.
+                              showBackHome:
+                                  tracking.issue != TrackingIssue.sessionExpired &&
+                                  tracking.issue != TrackingIssue.accountDisabled,
+                            )
+                          : (tracking.issue == TrackingIssue.notFound
+                                ? _Closed(
+                                    key: const ValueKey<String>('tracking-not-found'),
+                                    icon: Icons.search_off,
+                                    iconColor: FidjuColors.gray600,
+                                    title: l10n.trackingNotFoundTitle,
+                                    message: l10n.trackingNotFoundText,
+                                    text: text,
+                                    onBackHome: backHome,
+                                  )
+                                : _Body(ride: ride, text: text, onBackHome: backHome)),
+                    ],
+                  ),
                 ),
               ),
             ),

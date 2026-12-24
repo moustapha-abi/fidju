@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../alert/alert_status_strip.dart';
 import '../ride/price/xof_format.dart';
 import 'rate_controller.dart';
 import 'rate_models.dart';
@@ -162,6 +163,9 @@ class _RateRideViewState extends ConsumerState<RateRideView> {
     if (state.rideId == null) return const Scaffold(backgroundColor: FidjuColors.white);
 
     final bool finished = state.phase == RatePhase.saved || state.phase == RatePhase.refused;
+    // Alerte de cette course encore en attente, partie plus tard ou non envoyée (L1-SAF-01) :
+    // elle se lit aussi ici, en tête de la zone qui défile. Vide sans alerte.
+    final Widget alertNotice = AlertNotice(rideId: state.rideId);
     // Le geste « retour » du système vaut « Retour à l'accueil » : il termine le suivi, pour que
     // la note ne soit jamais reproposée. Pendant l'envoi il reste bloqué (clavier ouvert, le
     // système ferme d'abord le clavier).
@@ -194,8 +198,9 @@ class _RateRideViewState extends ConsumerState<RateRideView> {
                   ),
                 Expanded(
                   child: finished
-                      ? _ResultView(state: state, text: text, onBack: _back)
+                      ? _ResultView(state: state, text: text, onBack: _back, notice: alertNotice)
                       : _FormView(
+                          notice: alertNotice,
                           state: state,
                           text: text,
                           textController: _text,
@@ -233,8 +238,10 @@ class _FormView extends StatelessWidget {
     required this.onComment,
     required this.onSend,
     required this.onBack,
+    required this.notice,
   });
 
+  final Widget notice;
   final RateState state;
   final TextTheme text;
   final TextEditingController textController;
@@ -298,6 +305,7 @@ class _FormView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
+                notice,
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: <Widget>[
@@ -509,7 +517,14 @@ class _FormView extends StatelessWidget {
 /// et « Retour à l'accueil » (jaune, jamais rouge). L'écran ne rappelle pas le commentaire et
 /// ne promet rien sur le chauffeur.
 class _ResultView extends StatelessWidget {
-  const _ResultView({required this.state, required this.text, required this.onBack});
+  const _ResultView({
+    required this.state,
+    required this.text,
+    required this.onBack,
+    required this.notice,
+  });
+
+  final Widget notice;
 
   final RateState state;
   final TextTheme text;
@@ -536,6 +551,7 @@ class _ResultView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
+            notice,
             Center(
               child: ExcludeSemantics(
                 child: Container(

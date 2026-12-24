@@ -8,9 +8,20 @@ import '../queue/queue_gateway.dart' show queueGatewayProvider;
 import 'close_controller.dart';
 import 'close_gateway.dart';
 import 'close_state.dart';
+import 'closed_recap.dart' show closedRecapProvider;
 import 'service_state.dart';
+import 'service_to_settle_store.dart';
 import 'shift_gateway.dart';
 import 'shift_models.dart';
+
+/// Service fermé ailleurs dont la fin de session reste à faire : son identifiant, et le service lu quand
+/// il l'a été (véhicule et relevé de début du récapitulatif ; absent après un redémarrage).
+class _ToSettle {
+  const _ToSettle(this.id, [this.shift]);
+
+  final String id;
+  final Shift? shift;
+}
 
 /// Parcours d'ouverture du service : accueil « Hors service », contrôle avant
 /// service, kilométrage, envoi au cœur, puis « Disponible ».
@@ -79,8 +90,9 @@ class ServiceController extends Notifier<ServiceState> {
   /// reste à faire : « service à solder ». Gardé en mémoire tant qu'une course est à l'écran ou qu'une
   /// action attend dans la file ; l'essai est relancé par les événements qui lèvent l'obstacle (course
   /// close, file vidée), jamais par un délai. Effacé à la fin de session, à l'ouverture d'un autre
-  /// service et dès que l'accueil ne montre plus ce service.
-  Shift? _toSettle;
+  /// service et dès que l'accueil ne montre plus ce service. L'identifiant est aussi gardé sur le
+  /// téléphone ([ServiceToSettleStore]) pour qu'un redémarrage de l'app reprenne le solde ([_restoreSettle]).
+  _ToSettle? _toSettle;
 
   /// Essai de [_trySettle] en cours ; un événement reçu pendant lui en commande un autre à son retour.
   Future<SettleOutcome>? _settleInFlight;
@@ -119,6 +131,8 @@ class ServiceController extends Notifier<ServiceState> {
       _stopNetworkWatch();
       _clearSettle();
     });
+    // Lue à part : un stockage lent ou illisible ne retarde jamais la lecture du service.
+    unawaited(_restoreSettle());
     unawaited(_load());
     return const ServiceState();
   }
@@ -261,14 +275,57 @@ class ServiceController extends Notifier<ServiceState> {
     final Shift? shown = state.shift;
     if (shown != null) {
       if (state.phase != ServicePhase.available || shown.id != shift.id || state.shiftClosed) return;
-      _toSettle = shown;
+      _toSettle = _ToSettle(shown.id, shown);
       state = state.copyWith(clearFailure: true, shiftClosed: true);
     } else if (state.phase == ServicePhase.offDuty) {
-      _toSettle = shift;
+      _toSettle = _ToSettle(shift.id, shift);
     } else {
       return;
     }
+    _rememberSettle(shift.id);
     unawaited(_trySettle());
+  }
+
+  /// Le cœur a refusé la fermeture du service [shiftId] (`409 NO_OPEN_SHIFT`) alors que ce téléphone ne
+  /// l'a pas lu (fermeture reprise de la file hors réseau après un redémarrage) : le service est fermé et
+  /// la fin de session reste à faire. Sur l'accueil « Hors service » sans service lu, il devient « à
+  /// solder » comme par [markClosedElsewhere] ; ailleurs seule la trace du téléphone est gardée, pour qu'un
+  /// redémarrage ne laisse pas la session ouverte.
+  void markShiftToSettle(String shiftId) {
+    if (_toSettle != null) return;
+    _rememberSettle(shiftId);
+    if (state.shift != null || state.phase != ServicePhase.offDuty) return;
+    _toSettle = _ToSettle(shiftId);
+    unawaited(_trySettle());
+  }
+
+  /// Après un redémarrage (à chaque construction) : reprend le service à solder gardé sur le téléphone
+  /// pour CE compte. L'essai de solde ([_runSettle]) attend la fin de la lecture du service, puis dit où en
+  /// est le solde : récapitulatif puis fin de session, ou abandon si le service n'est pas fermé. Une trace
+  /// illisible ou d'un autre compte n'est jamais appliquée.
+  Future<void> _restoreSettle() async {
+    final int generation = _generation;
+    String? shiftId;
+    try {
+      shiftId = await ref.read(serviceToSettleStoreProvider).read();
+    } on Object {
+      // Trace illisible : rien n'est repris, l'accueil n'est ni bloqué ni changé.
+      return;
+    }
+    if (shiftId == null || !_current(generation) || _toSettle != null) return;
+    _toSettle = _ToSettle(shiftId);
+    _retrySettle();
+  }
+
+  void _rememberSettle(String shiftId) {
+    if (ref.mounted) unawaited(ref.read(serviceToSettleStoreProvider).write(shiftId));
+  }
+
+  /// Le service n'est plus à solder (soldé, service pas fermé, autre service ouvert) : plus rien à garder
+  /// en mémoire ni sur le téléphone. Seulement quand la réponse concerne encore la session courante.
+  void _forgetSettle() {
+    _clearSettle();
+    if (ref.mounted) unawaited(ref.read(serviceToSettleStoreProvider).clear());
   }
 
   /// « Prendre mon service » : tant qu'un service fermé ailleurs est à solder, l'ouverture ne démarre
@@ -318,8 +375,25 @@ class ServiceController extends Notifier<ServiceState> {
   }
 
   Future<SettleOutcome> _runSettle() async {
-    final Shift? shift = _toSettle;
+    final _ToSettle? shift = _toSettle;
     if (shift == null) return SettleOutcome.done;
+    // La trace est arrivée (ou le service appris fermé) pendant une ouverture : jamais effacée pour cela.
+    // - avant tout envoi (contrôle, kilométrage, refus, ouverture expirée) : le parcours est abandonné par
+    //   le chemin de « Retour » et le solde reprend à l'accueil ;
+    // - ouverture partie (envoi, en file, incertaine) : le service reste à solder, la trace reste ; seule la
+    //   réponse du cœur tranche ([_apply] : service ouvert accepté = trace effacée ; refus ou fin de lecture
+    //   = nouvel essai).
+    switch (state.phase) {
+      case ServicePhase.checklist ||
+          ServicePhase.odometer ||
+          ServicePhase.odometerWarning ||
+          ServicePhase.refused ||
+          ServicePhase.expired:
+        cancelOpening();
+      case ServicePhase.sending || ServicePhase.queued || ServicePhase.uncertain:
+        return SettleOutcome.waitingClose;
+      default:
+    }
     final bool stillShown = state.shift?.id == shift.id && state.shiftClosed;
     final bool alreadyOff = state.shift == null && state.phase == ServicePhase.offDuty;
     // Relecture du service en cours, ou échouée (« Actualiser » relit) : le service reste à solder et
@@ -328,7 +402,7 @@ class ServiceController extends Notifier<ServiceState> {
       return SettleOutcome.waitingClose;
     }
     if (!stillShown && !alreadyOff) {
-      _clearSettle();
+      _forgetSettle();
       return SettleOutcome.done;
     }
     if (driverRideOnScreen(ref)) {
@@ -350,7 +424,7 @@ class ServiceController extends Notifier<ServiceState> {
     final int generation = _generation;
     SettleOutcome outcome;
     try {
-      outcome = await ref.read(closeControllerProvider.notifier).settleClosedElsewhere(shift);
+      outcome = await ref.read(closeControllerProvider.notifier).settleClosedElsewhere(shift.id, shift: shift.shift);
     } on Object {
       outcome = SettleOutcome.unreadable;
     }
@@ -360,6 +434,9 @@ class ServiceController extends Notifier<ServiceState> {
     switch (outcome) {
       case SettleOutcome.done:
         _clearSettle();
+        // Récapitulatif montré : la fin de session efface la trace (`ServiceScopeListener`) ; tant qu'elle
+        // n'a pas abouti, la trace reste. Sans récapitulatif (service pas fermé), elle est effacée ici.
+        if (ref.read(closedRecapProvider) == null) unawaited(ref.read(serviceToSettleStoreProvider).clear());
       case SettleOutcome.unreadable:
         // Rien n'est affirmé : « Votre service » (lecture impossible) avec « Actualiser » et le retour du
         // réseau, qui relancent l'essai ; le service reste à solder.
@@ -390,7 +467,7 @@ class ServiceController extends Notifier<ServiceState> {
   /// fin). Abonnement ouvert une seule fois par service à solder, fermé par [_clearSettle] ; la course
   /// qui quitte l'écran relance l'essai par [retrySettle].
   void _watchSettle() {
-    final Shift? shift = _toSettle;
+    final _ToSettle? shift = _toSettle;
     if (shift == null || _settleQueueWatch != null) return;
     try {
       final String ownClose = closeShiftPath(shift.id);
@@ -664,6 +741,9 @@ class ServiceController extends Notifier<ServiceState> {
     } on Object {
       // Rien de nouveau : l'ouverture reste en attente.
     }
+    // Un service à solder attendait cette relecture : ouverture purgée (« expirée », sans autre geste que
+    // « Prendre mon service », bloqué), service neuf rendu (l'ancien n'est plus à solder) ou service clos.
+    if (_current(generation) && _toSettle != null) _retrySettle();
   }
 
   /// « Prendre mon service » : ouvre le contrôle avant service, tous points à faire.
@@ -692,7 +772,8 @@ class ServiceController extends Notifier<ServiceState> {
     if (state.phase != ServicePhase.checklist &&
         state.phase != ServicePhase.odometer &&
         state.phase != ServicePhase.odometerWarning &&
-        state.phase != ServicePhase.refused) {
+        state.phase != ServicePhase.refused &&
+        state.phase != ServicePhase.expired) {
       return;
     }
     state = state.copyWith(
@@ -852,7 +933,7 @@ class ServiceController extends Notifier<ServiceState> {
   void _apply(OpenShiftResult result) {
     switch (result) {
       case ShiftOpened(:final Shift shift):
-        _clearSettle();
+        _forgetSettle();
         state = state.copyWith(phase: ServicePhase.available, shift: shift, clearFailure: true);
       case ShiftQueued(:final String? idempotencyKey):
         state = state.copyWith(phase: ServicePhase.queued, clearFailure: true);
@@ -867,6 +948,8 @@ class ServiceController extends Notifier<ServiceState> {
           traceId: traceId,
         );
     }
+    // Un service à solder attendait la réponse de cette ouverture : un refus ramène à l'accueil et au solde.
+    if (_toSettle != null) _retrySettle();
   }
 }
 
