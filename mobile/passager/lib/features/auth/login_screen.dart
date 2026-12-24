@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../alert/alert_status_strip.dart';
 import 'durations.dart';
 import 'login_controller.dart';
 import 'phone_number.dart';
@@ -123,6 +124,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: FidjuSpacing.lg),
                 ],
+                // Session expirée avec une alerte en attente (L1-SAF-01).
+                const AlertNotice(rideId: null),
                 Semantics(
                   header: true,
                   child: Text(

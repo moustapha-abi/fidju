@@ -7,8 +7,9 @@ import 'alert_models.dart';
 /// `triggerSafetyAlert` (`docs/api/openapi.yaml`, `POST /api/v1/safety/alerts`),
 /// rôles `PASSENGER` et `DRIVER`, `Idempotency-Key` obligatoire.
 ///
-/// Déclarée ici, dans l'app passager, comme dans l'app chauffeur : l'appel part en
-/// direct, sans file locale. Son déplacement dans `mobile/shared` est un choix ouvert
+/// Déclarée ici, dans l'app passager, comme dans l'app chauffeur. Sans base locale,
+/// l'appel part en direct (cette passerelle) ; avec elle, l'alerte passe par la file
+/// (`alert_queue.dart`). Son déplacement dans `mobile/shared` est un choix ouvert
 /// (point 8 de l'issue #545).
 const ApiOperation triggerSafetyAlertOperation = ApiOperation(
   operationId: 'triggerSafetyAlert',
@@ -39,6 +40,15 @@ final class AlertRetry extends AlertResult {
   const AlertRetry(this.failure);
 
   final AlertFailure failure;
+}
+
+/// L'alerte est gardée dans la file locale du téléphone (`AlertQueue`) : **elle n'est pas
+/// envoyée** tant que le cœur n'a pas répondu `201`. Jamais rendue par l'appel direct.
+final class AlertQueued extends AlertResult {
+  const AlertQueued([this.idempotencyKey]);
+
+  /// Clé de l'alerte gardée : seul son résultat concerne cette alerte.
+  final String? idempotencyKey;
 }
 
 /// Succès hors `201` : l'app n'en déduit rien et ne dit pas « envoyée ».
@@ -98,7 +108,7 @@ AlertFailure alertFailureFromProblem(ApiProblem problem) {
   };
 }
 
-/// Alerte de sécurité d'après le contrat : `triggerSafetyAlert`.
+/// Alerte de sécurité d'après le contrat : `triggerSafetyAlert`, envoi direct.
 ///
 /// Le corps ne porte que `rideId` : la position n'est pas jointe (question ouverte,
 /// réserve R1 de l'issue #545, même choix que l'app chauffeur).
@@ -133,8 +143,8 @@ class ApiAlertGateway implements AlertGateway {
   }
 }
 
-/// Accès au cœur de l'alerte : le client d'API de l'app et l'enveloppe de session.
-/// Aucune file locale. Les tests remplacent ce provider par un faux.
+/// Accès direct au cœur : le client d'API de l'app et l'enveloppe de session, sans file
+/// locale (repli quand la base ne s'ouvre pas). Les tests remplacent ce provider par un faux.
 final Provider<AlertGateway> alertGatewayProvider = Provider<AlertGateway>(
   (Ref ref) => ApiAlertGateway(
     ApiAlertTransport(
