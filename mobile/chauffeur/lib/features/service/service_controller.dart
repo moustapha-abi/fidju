@@ -409,7 +409,19 @@ class ServiceController extends Notifier<ServiceState> {
       _watchSettle();
       return SettleOutcome.waitingRide;
     }
-    if (stillShown) state = state.copyWith(phase: ServicePhase.offDuty, clearShift: true);
+    if (stillShown) {
+      // Un service lu ouvert est rendu sans la configuration du téléphone : sans le véhicule du
+      // service, l'accueil dirait « Aucun véhicule » et « Prendre mon service », inactif,
+      // n'ouvrirait plus l'écran « En attente d'envoi ».
+      final VehicleInfo? vehicle = state.shift?.vehicle ?? shift.shift?.vehicle;
+      state = state.copyWith(
+        phase: ServicePhase.offDuty,
+        clearShift: true,
+        context: state.context.tablet.vehicle == null && vehicle != null
+            ? ServiceContext(tablet: TabletInfo(vehicle: vehicle))
+            : null,
+      );
+    }
     final int generation = _generation;
     SettleOutcome outcome;
     try {
