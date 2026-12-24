@@ -39,8 +39,9 @@ class WavePaymentCard extends StatelessWidget {
   final String? amount;
 
   /// La relecture du paiement est arrêtée par un refus du cœur : titre et phrase du message,
-  /// dans la carte, sous la consigne. En attente, l'anneau ne tourne plus et un sablier immobile
-  /// le remplace. Les deux vont ensemble.
+  /// dans la carte, au-dessus de la consigne, et le montant est écrit plus petit pour que le
+  /// message se lise sans défiler (issue #755). En attente, l'anneau ne tourne plus et un sablier
+  /// immobile le remplace. Les deux vont ensemble.
   final String? stoppedTitle;
   final String? stoppedText;
 
@@ -97,11 +98,13 @@ class WavePaymentCard extends StatelessWidget {
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: AlignmentDirectional.centerStart,
-                child: Text(amount!, style: theme.displayLarge!.copyWith(color: FidjuColors.white)),
+                child: Text(
+                  amount!,
+                  style: (_stopped ? theme.headlineLarge! : theme.displayLarge!)
+                      .copyWith(color: FidjuColors.white),
+                ),
               ),
             ],
-            const SizedBox(height: FidjuSpacing.md),
-            Text(text, style: theme.bodyLarge!.copyWith(color: FidjuColors.white)),
             if (stoppedTitle != null && stoppedText != null) ...<Widget>[
               const SizedBox(height: FidjuSpacing.md),
               Row(
@@ -135,6 +138,8 @@ class WavePaymentCard extends StatelessWidget {
                 ],
               ),
             ],
+            const SizedBox(height: FidjuSpacing.md),
+            Text(text, style: theme.bodyLarge!.copyWith(color: FidjuColors.white)),
             if (offlineHint != null) ...<Widget>[
               const SizedBox(height: FidjuSpacing.md),
               Row(
