@@ -128,7 +128,7 @@ class OutboxProcessor {
     _heldAside = false;
     // Une attente n'est oubliée que si son action a quitté la base : une action à l'écart ou
     // d'un autre compte garde son `Retry-After` pour la reconnexion de son auteur.
-    final Set<String> stored = <String>{for (final OutboxEntry e in await _store.all()) e.idempotencyKey};
+    final Set<String> stored = await _store.keys();
     _notBefore.removeWhere((String key, _) => !stored.contains(key));
     _serverDelayed.removeWhere((String key) => !_notBefore.containsKey(key));
     final Set<String> tried = <String>{};

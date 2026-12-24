@@ -49,6 +49,7 @@ class _Signer implements ClientAssertionSigner {
 final ApiConfig _apiConfig = ApiConfig(baseUrl: Uri.parse('https://core.exemple.test'), debug: false);
 const String _shiftsPath = '/api/v1/driver/shifts';
 const String _alertsPath = '/api/v1/safety/alerts';
+const String _cashPath = '/api/v1/payments/cash';
 
 /// Un « téléphone » : dossier des bases, stockage sécurisé (clé et jetons) et faux cœur qui
 /// survivent à un redémarrage de l'app (`stop` puis `start`).
@@ -74,6 +75,9 @@ class _Phone {
 
   /// Le cœur répond `503` aux alertes (la requête d'alerte échoue, le reste passe).
   bool failAlerts = false;
+
+  /// Le cœur retient les encaissements, avec [heldStatus] comme les ouvertures de service.
+  bool holdCash = false;
   DateTime now = DateTime.utc(2026, 12, 16, 8);
 
   LocalDatabases? databases;
@@ -82,6 +86,10 @@ class _Phone {
   /// Requêtes d'alerte vues par le cœur.
   List<http.Request> get alertCalls =>
       core.where((http.Request r) => r.method == 'POST' && r.url.path == _alertsPath).toList();
+
+  /// Requêtes d'encaissement vues par le cœur.
+  List<http.Request> get cashCalls =>
+      core.where((http.Request r) => r.method == 'POST' && r.url.path == _cashPath).toList();
 
   /// Requêtes d'ouverture de service vues par le cœur.
   List<http.Request> get shiftCalls =>
@@ -103,7 +111,9 @@ class _Phone {
             core.add(request);
             if (offline) throw http.ClientException('coupé');
             final bool held =
-                (holdShifts && request.url.path == _shiftsPath) || (failAlerts && request.url.path == _alertsPath);
+                (holdShifts && request.url.path == _shiftsPath) ||
+                (failAlerts && request.url.path == _alertsPath) ||
+                (holdCash && request.url.path == _cashPath);
             if (held) {
               return http.Response.bytes(
                 utf8.encode(jsonEncode(<String, Object?>{'status': heldStatus, 'code': 'HELD', 'title': 'x'})),
@@ -303,6 +313,42 @@ void main() {
       expect(phone.shiftCalls.map(_key).toSet(), <String?>{key});
       expect(phone.shiftCalls.last.headers['Authorization'], 'Bearer $token');
       expect(await phone.repository.pendingCount(), 0);
+    });
+
+    test('encaissement en 429 : rien à la connexion ni au retour du réseau avant le Retry-After', () async {
+      final ProviderContainer c = await phone.start(
+        extra: <Override>[outboxClockProvider.overrideWithValue(() => phone.now)],
+      );
+      c.read(outboxLifecycleProvider);
+      await phone.signIn('chauffeur-A');
+      phone.holdCash = true;
+      phone.heldStatus = 429;
+      final EnqueueResult queued = await phone.repository.enqueue(
+        operation: ApiOperation.recordCashPayment,
+        body: <String, Object>{'rideId': 'ride-1', 'amountXof': 500},
+      );
+      expect(queued, isA<Queued>());
+      final String key = (queued as Queued).idempotencyKey!;
+      phone.holdCash = false;
+      phone.core.clear();
+
+      phone.now = phone.now.add(const Duration(seconds: 10));
+      await phone.session.endBecause(SessionEndReason.refreshRejected);
+      final String renewed = await phone.signIn('chauffeur-A', marker: 'b');
+      await settle();
+      expect(phone.cashCalls, isEmpty);
+      phone.network.changes.add(true);
+      await settle();
+      expect(phone.cashCalls, isEmpty);
+
+      phone.now = phone.now.add(const Duration(seconds: 111));
+      phone.network.changes.add(true);
+      await settle();
+
+      expect(phone.cashCalls, hasLength(1));
+      expect(_key(phone.cashCalls.single), key);
+      expect(phone.cashCalls.single.headers['Authorization'], 'Bearer $renewed');
+      expect(await phone.store.all(), isEmpty);
     });
 
     test('redémarrage de l\'app : l\'action gardée part au premier cycle, avec sa clé d\'origine', () async {

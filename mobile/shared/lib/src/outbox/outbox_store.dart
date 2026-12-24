@@ -32,7 +32,14 @@ class OutboxStore {
             ]))
           .watch();
 
-  /// Toutes les lignes, isolées comprises (diagnostic et tests).
+  /// Clés de toutes les actions, isolées et autres comptes compris ; ne lit que cette colonne.
+  Future<Set<String>> keys() async {
+    final JoinedSelectStatement<$OutboxActionsTable, OutboxEntry> query = _db.selectOnly(_table)
+      ..addColumns(<Expression<Object>>[_table.idempotencyKey]);
+    return <String>{for (final TypedResult row in await query.get()) row.read(_table.idempotencyKey)!};
+  }
+
+  /// Toutes les lignes, isolées comprises (mise à l'écart, diagnostic et tests).
   Future<List<OutboxEntry>> all() =>
       (_db.select(_table)..orderBy(<OrderingTerm Function($OutboxActionsTable)>[
             ($OutboxActionsTable t) => OrderingTerm.asc(t.id),

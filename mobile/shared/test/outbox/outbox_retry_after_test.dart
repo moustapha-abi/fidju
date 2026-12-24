@@ -106,6 +106,26 @@ void main() {
     expect(h.requests.last.key, key);
   });
 
+  test('action sortie de la base : son délai est oublié au cycle suivant', () async {
+    final String key = await queue(rateLimited);
+    final OutboxEntry row = (await h.store.all()).single;
+    await h.store.delete(key);
+    await h.repository.process();
+
+    // La même clé remise en base ne traîne plus l'ancienne attente.
+    await h.store.insert(
+      OutboxActionsCompanion.insert(
+        idempotencyKey: key,
+        userId: row.userId,
+        method: row.method,
+        path: row.path,
+        createdAt: row.createdAt,
+      ),
+    );
+    expect((await h.repository.process()).single.result, isA<Sent>());
+    expect(h.requests.last.key, key);
+  });
+
   test('geste explicite (force) : le Retry-After est sauté, même clé', () async {
     final String key = await queue(rateLimited);
 
