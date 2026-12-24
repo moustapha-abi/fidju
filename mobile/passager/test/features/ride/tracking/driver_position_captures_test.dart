@@ -3,14 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:passager/features/alert/alert_queue.dart';
 import 'package:passager/features/ride/departure/departure_map.dart';
 import 'package:passager/features/ride/destination/landmark.dart';
 import 'package:passager/features/ride/tracking/driver_position.dart';
 import 'package:passager/features/ride/tracking/tracking_map.dart';
 
 import '../../../support/capture_fonts.dart';
+import '../../alert/alert_fakes.dart'
+    show FakeAlertQueue, FakeNetworkStatus, pendingAlert, tapInDialog;
 import '../destination/support.dart' show captureFrameKey;
-import '../order/support.dart' show pumpFrames;
+import '../order/support.dart' show pumpFrames, rideId;
 import 'position_support.dart';
 import 'support.dart';
 
@@ -135,7 +138,8 @@ Future<Rig> _pump(
 void main() {
   setUpAll(() async {
     await DakarTime.ensureInitialized();
-    if (_capture) await loadCaptureFonts();
+    // Aussi sans capture : les mesures « visible sans défiler » demandent les vraies fontes.
+    await loadCaptureFonts();
   });
 
   testWidgets('capture : chauffeur en route, temps d\'arrivée servi', (WidgetTester tester) async {
@@ -318,6 +322,59 @@ void main() {
       expect(find.text(fr.trackingPositionStaleAt('10:41')), findsOneWidget);
       expect(bannerTitle(fr.trackingAcceptedTitle), findsOneWidget);
       await _shoot(tester, name);
+      await unmount(tester);
+    });
+  }
+
+  for (final (double scale, String name) in <(double, String)>[
+    (1, '14-alerte-en-attente-et-carte'),
+    (2, '15-alerte-en-attente-et-carte-texte-200'),
+  ]) {
+    testWidgets('capture : alerte en attente et carte, texte à ${(scale * 100).round()} %', (
+      WidgetTester tester,
+    ) async {
+      final FakeAlertQueue queue = FakeAlertQueue()
+        ..setPending(<PendingAlert>[pendingAlert(rideId)]);
+      final Rig rig = await _pump(
+        tester,
+        textScale: scale,
+        overrides: <Override>[
+          alertQueueProvider.overrideWithValue(queue),
+          networkStatusProvider.overrideWithValue(FakeNetworkStatus()),
+        ],
+      );
+      rig.$3.serverPosition(messageId: 'p-1', point: _nearPoint, pickupEtaSeconds: 185);
+      await pumpFrames(tester);
+
+      const ValueKey<String> noticeKey = ValueKey<String>('alert-notice');
+      final Finder notice = find.byKey(noticeKey);
+      final Finder card = find.byKey(const ValueKey<String>('tracking-map-card'));
+      final Finder alert = find.byKey(const ValueKey<String>('tracking-alert'));
+      expect(bannerTitle(fr.trackingAcceptedEtaTitle(4)), findsOneWidget);
+      expect(find.text(fr.alertQueuedTitle), findsOneWidget);
+      expect(card, findsOneWidget);
+      // « Alerte » est entier à l'écran et touchable, sans défiler, aux deux tailles.
+      expect(alert.hitTestable(), findsOneWidget);
+      final Rect button = tester.getRect(alert);
+      expect(button.top >= 0 && button.bottom <= 800, isTrue, reason: '$button');
+      expect(button.left >= 0 && button.right <= 360, isTrue, reason: '$button');
+      if (scale == 1) {
+        final Rect view = tester.getRect(find.byKey(const ValueKey<String>('tracking-content')));
+        for (final Finder finder in <Finder>[notice, card]) {
+          final Rect rect = tester.getRect(finder);
+          expect(rect.top >= view.top && rect.bottom <= view.bottom, isTrue, reason: '$rect');
+        }
+      }
+      await _shoot(tester, name);
+
+      // Le bouton épinglé ouvre la fenêtre ; refermée, le bandeau et le bouton reviennent.
+      await tester.tap(alert);
+      await pumpFrames(tester);
+      expect(find.byKey(const ValueKey<String>('alert-dialog')), findsOneWidget);
+      await tapInDialog(tester, 'alert-cancel');
+      expect(notice, findsOneWidget);
+      expect(alert.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
       await unmount(tester);
     });
   }

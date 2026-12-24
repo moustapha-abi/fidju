@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
+import '../../alert/alert_controller.dart';
 import '../../alert/alert_flow.dart';
+import '../../alert/alert_state.dart';
 import '../../alert/alert_status_strip.dart';
 import '../../auth/return_location.dart';
 import '../../cancel/cancel_route.dart';
@@ -47,6 +49,9 @@ import 'tracking_route.dart';
 /// (L1-RID-04, `docs/api/websocket.md`, section 3.5). Le partage, l'appel et le paiement Wave
 /// sont d'autres stories : aucun bouton ne les promet d'ici là. Sans réseau, l'écran garde le
 /// dernier état connu et le dit par un bandeau.
+///
+/// Quand le bandeau de l'alerte ([AlertNotice]) et la carte sont à l'écran ensemble, le bouton
+/// Alerte est épinglé sous la zone défilante : sinon le bandeau le pousserait sous le pli.
 class SearchingScreen extends ConsumerStatefulWidget {
   /// Crée l'écran.
   const SearchingScreen({super.key});
@@ -131,6 +136,15 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
             tracking.issue != TrackingIssue.notFound)) {
       return RateRideView(key: const ValueKey<String>('tracking-paid'), onBackHome: backHome);
     }
+
+    final bool pinAlert =
+        ride != null &&
+        ride.hasDriverPosition &&
+        tracking.issue != TrackingIssue.notFound &&
+        tracking.position != null &&
+        ref.watch(
+          alertControllerProvider.select((AlertState s) => s.showsNotice && s.rideId == ride.id),
+        );
 
     return Scaffold(
       backgroundColor: FidjuColors.white,
@@ -225,12 +239,23 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
                                           )
                                         : null,
                                     positionUnavailable: tracking.positionUnavailable,
+                                    alertPinned: pinAlert,
                                   )),
                     ],
                   ),
                 ),
               ),
             ),
+            if (pinAlert)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  FidjuSpacing.xl,
+                  FidjuSpacing.sm,
+                  FidjuSpacing.xl,
+                  FidjuSpacing.lg,
+                ),
+                child: SizedBox(width: double.infinity, child: _AlertButton(rideId: ride.id)),
+              ),
           ],
         ),
       ),
@@ -312,6 +337,7 @@ class _Body extends StatelessWidget {
     required this.positionStale,
     required this.hiddenPosition,
     required this.positionUnavailable,
+    required this.alertPinned,
   });
 
   final TrackedRide ride;
@@ -322,6 +348,7 @@ class _Body extends StatelessWidget {
   final bool positionStale;
   final HiddenPosition? hiddenPosition;
   final bool positionUnavailable;
+  final bool alertPinned;
 
   @override
   Widget build(BuildContext context) {
@@ -339,6 +366,7 @@ class _Body extends StatelessWidget {
         positionStale: positionStale,
         hiddenPosition: hiddenPosition,
         positionUnavailable: positionUnavailable,
+        alertPinned: alertPinned,
       ),
       TrackingStage.completed => _Completed(ride: ride, text: text, onBackHome: onBackHome),
       TrackingStage.paid => _Closed(
@@ -557,6 +585,7 @@ class _Following extends StatelessWidget {
     required this.positionStale,
     required this.hiddenPosition,
     required this.positionUnavailable,
+    required this.alertPinned,
   });
 
   final TrackedRide ride;
@@ -575,6 +604,9 @@ class _Following extends StatelessWidget {
 
   /// Vrai quand la position n'est plus demandée (refus consécutifs du direct).
   final bool positionUnavailable;
+
+  /// Vrai quand le bouton « Alerte » est épinglé par l'écran, hors de cette colonne.
+  final bool alertPinned;
 
   /// Bandeau de `ACCEPTEE` : le temps d'arrivée en minutes seulement quand le cœur l'a servi
   /// avec la position reçue en direct (jamais une durée inventée, jamais « 0 min », jamais un
@@ -709,19 +741,30 @@ class _Following extends StatelessWidget {
               _CancelRideLink(rideId: ride.id),
             ],
           ),
-        // ADR 0024 : l'alerte est offerte dès `ACCEPTEE`, jusqu'à `EN_COURSE` seulement.
-        // Rouge de la charte, dernier geste de l'écran (maquette `p_suivi`).
-        const SizedBox(height: FidjuSpacing.lg),
-        FidjuButton(
-          key: const ValueKey<String>('tracking-alert'),
-          label: l10n.alertButton,
-          icon: Icons.warning_amber_rounded,
-          variant: FidjuButtonVariant.danger,
-          onPressed: () => unawaited(openPassengerAlert(context, ride.id)),
-        ),
+        if (!alertPinned) ...<Widget>[
+          const SizedBox(height: FidjuSpacing.lg),
+          _AlertButton(rideId: ride.id),
+        ],
       ],
     );
   }
+}
+
+/// Bouton « Alerte ». ADR 0024 : l'alerte est offerte dès `ACCEPTEE`, jusqu'à `EN_COURSE`
+/// seulement. Rouge de la charte, dernier geste de l'écran (maquette `p_suivi`).
+class _AlertButton extends StatelessWidget {
+  const _AlertButton({required this.rideId});
+
+  final String rideId;
+
+  @override
+  Widget build(BuildContext context) => FidjuButton(
+    key: const ValueKey<String>('tracking-alert'),
+    label: AppLocalizations.of(context).alertButton,
+    icon: Icons.warning_amber_rounded,
+    variant: FidjuButtonVariant.danger,
+    onPressed: () => unawaited(openPassengerAlert(context, rideId)),
+  );
 }
 
 /// Ligne qui dit que la position du tricycle n'est pas encore arrivée, ou, quand elle n'est
