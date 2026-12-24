@@ -413,11 +413,12 @@ class ServiceController extends Notifier<ServiceState> {
       // Un service lu ouvert est rendu sans la configuration du téléphone : sans le véhicule du
       // service, l'accueil dirait « Aucun véhicule » et « Prendre mon service », inactif,
       // n'ouvrirait plus l'écran « En attente d'envoi ».
+      final VehicleInfo? vehicle = state.shift?.vehicle ?? shift.shift?.vehicle;
       state = state.copyWith(
         phase: ServicePhase.offDuty,
         clearShift: true,
-        context: state.context.tablet.vehicle == null
-            ? ServiceContext(tablet: TabletInfo(vehicle: shift.vehicle))
+        context: state.context.tablet.vehicle == null && vehicle != null
+            ? ServiceContext(tablet: TabletInfo(vehicle: vehicle))
             : null,
       );
     }
