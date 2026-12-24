@@ -35,6 +35,23 @@ export interface Shift {
   plannedShiftId?: Uuid | null;
   /** Vrai si le service a été ouvert hors planning. */
   offSchedule?: boolean;
+  /**
+   * Rôle de l'auteur de la fermeture (3.27.0), `null` pour un service ouvert. Absent ou inconnu,
+   * il est traité comme inconnu : la ligne ne porte aucune mention.
+   */
+  closedByRole?: 'DRIVER' | 'FLEET_MANAGER' | null;
+}
+
+/** `components.schemas.ShiftManagerClose` : corps de `closeShiftByManager` (3.27.0). */
+export interface ShiftManagerClose {
+  endOdometerKm: number;
+}
+
+/** `components.schemas.PendingWaveRide` : course qui bloque la fermeture (aucune donnée passager). */
+export interface PendingWaveRide {
+  rideId: Uuid;
+  amountDueXof: number;
+  mobilePaymentDeadlineAt: DateTimeUtc | null;
 }
 
 /** `components.schemas.ShiftPage`. */

@@ -20,6 +20,7 @@ import {
   PlannedShiftUpdate,
   RatedDriver,
   RatedDriverPage,
+  ShiftManagerClose,
   ShiftPage,
   ShiftStatus,
   ShiftSummary,
@@ -155,6 +156,49 @@ export class DriverApi {
   /** `getShiftSummary` : récapitulatif d'un service, ouvert ou fermé. */
   getShiftSummary(shiftId: Uuid): Observable<ShiftSummary> {
     return this.http.get<ShiftSummary>(`${API_BASE}/shifts/${encodeURIComponent(shiftId)}/summary`);
+  }
+
+  /**
+   * `closeShiftByManager` (FLEET_MANAGER seul, ADR 0021) : ferme le service oublié d'un chauffeur.
+   * Refus : `404`, `409 NO_OPEN_SHIFT`, `422 ODOMETER_INVALID`, `409 RIDE_IN_PROGRESS`,
+   * `409 WAVE_PAYMENT_PENDING` (avec `pendingWaveRides`).
+   */
+  closeShiftByManager(
+    shiftId: Uuid,
+    body: ShiftManagerClose,
+    idempotencyKey?: string,
+  ): Observable<ShiftSummary> {
+    return this.http.post<ShiftSummary>(
+      `${API_BASE}/shifts/${encodeURIComponent(shiftId)}/close`,
+      body,
+      { headers: idempotencyHeaders(idempotencyKey) },
+    );
+  }
+
+  /**
+   * Numéro de téléphone d'un chauffeur, pour le seul volet de fermeture d'un service, ouvert au
+   * seul `FLEET_MANAGER` (maquette, proposition 64). Le contrat n'a pas de lecture d'un chauffeur :
+   * les pages de `listDrivers` sont suivies jusqu'à lui, et seul son numéro est rendu (`null` s'il
+   * n'est pas renseigné). Chauffeur absent de la liste : erreur. Rien n'est gardé ici, et les
+   * autres lectures continuent d'écarter le numéro.
+   */
+  getDriverPhoneNumber(driverId: Uuid): Observable<string | null> {
+    return collectPages((cursor) =>
+      this.http
+        .get<{ nextCursor?: string | null; items?: (Driver & { phoneNumber?: string })[] }>(
+          `${API_BASE}/drivers`,
+          { params: toParams({ cursor, limit: MAX_PAGE_SIZE }) },
+        )
+        .pipe(map((page) => ({ nextCursor: page.nextCursor ?? null, items: page.items ?? [] }))),
+    ).pipe(
+      map((drivers) => {
+        const found = drivers.find((item) => item.id === driverId);
+        if (!found) {
+          throw new Error('driver not found');
+        }
+        return found.phoneNumber || null;
+      }),
+    );
   }
 
   /**
