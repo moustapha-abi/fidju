@@ -76,6 +76,9 @@ const Duration offerNoticeDuration = Duration(seconds: 8);
 ///   « Signaler le passager » (L1-SAF-02) : tant que l'écran de signalement est ouvert, le
 ///   retour automatique attend, et le délai repart à sa fermeture ; un signalement enregistré
 ///   change le message en « Signalement enregistré. FIDJU l'a reçu. » ;
+/// - écran de signalement ouvert (depuis « Disponible » ou « Course payée ») : une proposition
+///   ou une course attribuée passe devant ; sans direct, elles sont lues à intervalle régulier
+///   tant que l'écran est ouvert ;
 ///
 /// - lecture en échec : sur Disponible, un message court et « Actualiser » (geste du
 ///   chauffeur, y compris après un 401 ou un 403 ; inactif, raison écrite, tant qu'un
@@ -102,6 +105,11 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
 
   StreamSubscription<bool>? _network;
   Timer? _noticeTimer;
+
+  /// Ouverture et fermeture de l'écran de signalement. Abonnement au conteneur et non
+  /// `ref.listen` : sous « Course payée », cet hôte est hors écran et ses écoutes sont
+  /// suspendues.
+  ProviderSubscription<bool>? _report;
   OfferLive? _live;
 
   /// Client du direct, `null` sans direct branché.
@@ -130,6 +138,11 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
 
   bool get _rideOpen => ref.read(offerControllerProvider).phase == OfferPhase.accepted;
 
+  /// Signalement ouvert et pas de direct : proposition et course attribuée ne sont connues que
+  /// par REST, à intervalle régulier (contrat, `docs/api/websocket.md`, section 5).
+  bool get _reportFollow =>
+      (_client == null || _directDown) && ref.read(reportControllerProvider).rideId != null;
+
   /// Relit la course ouverte, par REST, sans dépendre de l'abonnement à son statut. [follow] :
   /// relecture du minuteur de suivi, qui respecte un refus définitif ; sinon retour du réseau, du
   /// direct ou du premier plan. Ces relectures automatiques attendent la fin d'un `Retry-After`
@@ -149,14 +162,15 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
     // lui-même après celui-ci), même si le direct est connecté.
     final bool rereadPending = _rideOpen && ref.read(rideControllerProvider).rereadPending;
     final bool wanted = mounted &&
-        (_rideOpen || _controller.resumePending) &&
-        (_directDown || _rideSubscriptionAbandoned || rereadPending);
+        (_reportFollow ||
+            ((_rideOpen || _controller.resumePending) &&
+                (_directDown || _rideSubscriptionAbandoned || rereadPending)));
     if (!wanted) {
       _stopRestFollow();
       return;
     }
     _restFollow ??= Timer.periodic(ref.read(waveRefreshIntervalProvider), (Timer timer) {
-      if (!mounted || (!_rideOpen && !_controller.resumePending)) {
+      if (!mounted || (!_rideOpen && !_controller.resumePending && !_reportFollow)) {
         _stopRestFollow();
         return;
       }
@@ -164,6 +178,8 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
       // concurrente (une lecture en cours en met une seconde en file, derrière elle).
       if (_controller.resumePending) {
         _controller.markResumeReady();
+        unawaited(_controller.catchUp());
+      } else if (_reportFollow) {
         unawaited(_controller.catchUp());
       }
       // Suivi périodique : s'arrête de lui-même après un refus définitif du cœur.
@@ -195,6 +211,10 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
     } on Object {
       _network = null;
     }
+    _report = ProviderScope.containerOf(context, listen: false).listen<bool>(
+      reportControllerProvider.select((ReportState s) => s.rideId != null),
+      (bool? wasOpen, bool isOpen) => _syncRestFollow(),
+    );
     final StompClient? client = ref.read(offerLiveClientProvider);
     final String? resumeRideId = ref.read(offerResumeRideIdProvider);
     _client = client;
@@ -333,6 +353,7 @@ class _OfferHostState extends ConsumerState<OfferHost> with WidgetsBindingObserv
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _noticeTimer?.cancel();
+    _report?.close();
     _stopRestFollow();
     unawaited(_network?.cancel());
     // Hôte démonté (course hélée, fermeture, autre écran) : plus de relecture du service ; le

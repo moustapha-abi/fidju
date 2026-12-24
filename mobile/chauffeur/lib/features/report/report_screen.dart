@@ -34,8 +34,12 @@ Future<void> openReportScreen(
   ProviderScope.containerOf(context, listen: false)
       .read(reportControllerProvider.notifier)
       .open(rideId: rideId, origin: origin, pickupLabel: pickupLabel);
+  // Écran d'origine : retiré avec le signalement si une course passe devant.
+  final ModalRoute<Object?>? originRoute = ModalRoute.of(context);
   return Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (BuildContext routeContext) => const ReportScreen()),
+    MaterialPageRoute<void>(
+      builder: (BuildContext routeContext) => ReportScreen(originRoute: originRoute),
+    ),
   );
 }
 
@@ -46,7 +50,11 @@ Future<void> openReportScreen(
 /// Ne fait aucun appel réseau : tout passe par [ReportController]. « Revenir à la course »
 /// ferme l'écran sans rien envoyer. Aucune identité du passager n'est affichée.
 class ReportScreen extends ConsumerStatefulWidget {
-  const ReportScreen({super.key});
+  const ReportScreen({super.key, this.originRoute});
+
+  /// Route de l'écran d'origine. Quand elle est poussée par-dessus l'accueil (encaissement,
+  /// paiement Wave), elle cacherait la course proposée ou attribuée : elle est retirée aussi.
+  final ModalRoute<Object?>? originRoute;
 
   @override
   ConsumerState<ReportScreen> createState() => _ReportScreenState();
@@ -95,8 +103,11 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   /// avant de fermer ([_onState]). Seule cette route est retirée.
   void _onOffer(OfferState? previous, OfferState next) {
     final bool arrived = next.isOffering || next.phase == OfferPhase.accepted;
+    // Sur « Course payée », la course est déjà « acceptée » : une AUTRE course est une arrivée.
     final bool already =
-        previous != null && (previous.isOffering || previous.phase == OfferPhase.accepted);
+        previous != null &&
+        (previous.isOffering ||
+            (previous.phase == OfferPhase.accepted && previous.rideId == next.rideId));
     if (!arrived || already) return;
     _offerFirst = true;
     _closeForOffer();
@@ -108,8 +119,12 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     _text.clear();
     // Retrait direct, comme `_CloseOnOffer` : aucune image à attendre, la proposition est
     // montrée tout de suite (un post-frame que rien ne programme la laisserait cachée).
+    final NavigatorState navigator = Navigator.of(context);
     final ModalRoute<Object?>? route = ModalRoute.of(context);
-    if (route != null && route.isActive) Navigator.of(context).removeRoute(route);
+    if (route != null && route.isActive) navigator.removeRoute(route);
+    // L'accueil (première route) n'est jamais retiré : il porte la course qui arrive.
+    final ModalRoute<Object?>? origin = widget.originRoute;
+    if (origin != null && origin.isActive && !origin.isFirst) navigator.removeRoute(origin);
   }
 
   /// Le parcours a changé hors de la saisie : fin d'envoi, ou purge de session.
@@ -125,7 +140,12 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       return;
     }
     if (previous?.phase != ReportPhase.done && next.phase == ReportPhase.done) {
-      Navigator.of(context).pop();
+      // Une course attendait la réponse : l'écran d'origine est retiré avec celui-ci.
+      if (_offerFirst) {
+        _closeForOffer();
+      } else {
+        Navigator.of(context).pop();
+      }
       return;
     }
     // Réponse reçue alors qu'une proposition attendait : l'écran se ferme (texte perdu).
