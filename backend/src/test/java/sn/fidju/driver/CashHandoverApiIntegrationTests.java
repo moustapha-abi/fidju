@@ -571,8 +571,8 @@ class CashHandoverApiIntegrationTests {
         UUID shift = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km, ended_at,"
-                        + " end_odometer_km) VALUES (?, ?, ?, 'CLOSED', ?::timestamptz - interval '10 hours', 900,"
-                        + " ?::timestamptz, 1000)",
+                        + " end_odometer_km, closed_by_role) VALUES (?, ?, ?, 'CLOSED', ?::timestamptz - interval '10 hours', 900,"
+                        + " ?::timestamptz, 1000, 'DRIVER')",
                 shift,
                 driver,
                 vehicle,

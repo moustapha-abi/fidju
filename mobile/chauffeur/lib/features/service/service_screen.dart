@@ -12,6 +12,7 @@ import '../hailed/hailed_state.dart';
 import '../offer/offer_host.dart';
 import '../offer/widgets/offer_outcome_notice.dart';
 import '../payment/widgets/cash_queued_reminder_card.dart';
+import '../payment/widgets/wave_qr_refused_notice_card.dart';
 import '../queue/queue_screen.dart';
 import '../report/widgets/report_entry.dart';
 import '../tracking/position_problem_view.dart';
@@ -338,7 +339,7 @@ Widget _offDuty(
       if (noVehicle) ReasonLine(text: l10n.serviceStartDisabledNoVehicle),
       ServiceButton(
         label: l10n.serviceStart,
-        onPressed: noVehicle ? null : controller.startOpening,
+        onPressed: noVehicle ? null : () => unawaited(_start(context, controller)),
       ),
     ],
   );
@@ -385,7 +386,7 @@ Widget _offDutyUnread(BuildContext context, ServiceController controller, _Scaff
       ],
     ),
     actions: <Widget>[
-      ServiceButton(label: l10n.serviceStart, onPressed: controller.startOpening),
+      ServiceButton(label: l10n.serviceStart, onPressed: () => unawaited(_start(context, controller))),
       ServiceButton(
         label: l10n.serviceRefresh,
         kind: ServiceButtonKind.secondary,
@@ -693,6 +694,13 @@ Widget _warning(
   );
 }
 
+/// « Prendre mon service » : tant qu'un service fermé ailleurs est à solder, l'ouverture ne démarre pas ;
+/// une action en attente d'envoi ouvre l'écran « En attente d'envoi ».
+Future<void> _start(BuildContext context, ServiceController controller) async {
+  final StartOutcome outcome = await controller.requestStart();
+  if (outcome == StartOutcome.showQueue && context.mounted) await openQueueScreen(context);
+}
+
 Widget _available(
   BuildContext context,
   ServiceState state,
@@ -762,6 +770,8 @@ Widget _available(
         // Encaissement en espèces encore en file : rappel au-dessus de l'état, sans rien
         // désactiver (L1-PAY-01, proposition 52).
         const CashQueuedReminderCard(),
+        // Déclaration Wave gardée puis refusée (réglage inactif, ADR 0089) : avis jusqu'à sa fermeture.
+        const WaveQrRefusedNoticeCard(),
         Semantics(
           liveRegion: true,
           container: true,

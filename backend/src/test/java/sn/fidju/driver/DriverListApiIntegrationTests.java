@@ -670,14 +670,15 @@ class DriverListApiIntegrationTests {
         UUID id = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km, ended_at,"
-                        + " end_odometer_km) VALUES (?, ?, ?, ?, '2026-10-30T07:00:00Z'::timestamptz, 1000,"
-                        + " ?::timestamptz, ?)",
+                        + " end_odometer_km, closed_by_role) VALUES (?, ?, ?, ?, '2026-10-30T07:00:00Z'::timestamptz,"
+                        + " 1000, ?::timestamptz, ?, ?)",
                 id,
                 driver,
                 vehicle,
                 endedAt == null ? "OPEN" : "CLOSED",
                 endedAt,
-                endedAt == null ? null : 1010L);
+                endedAt == null ? null : 1010L,
+                endedAt == null ? null : "DRIVER");
         shifts.add(id);
         return id;
     }

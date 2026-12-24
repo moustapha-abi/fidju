@@ -530,7 +530,7 @@ class CashHandoverValidationApiIntegrationTests {
                 lock.executeQuery().close();
             }
             try (PreparedStatement close = closing.prepareStatement(
-                    "UPDATE fidju.shifts SET status = 'CLOSED', ended_at = now(), end_odometer_km = 1010 WHERE id = ?")) {
+                    "UPDATE fidju.shifts SET status = 'CLOSED', closed_by_role = 'DRIVER', ended_at = now(), end_odometer_km = 1010 WHERE id = ?")) {
                 close.setObject(1, shiftA);
                 close.executeUpdate();
             }

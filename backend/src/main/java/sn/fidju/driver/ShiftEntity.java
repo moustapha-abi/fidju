@@ -52,6 +52,14 @@ class ShiftEntity {
     @Column(name = "end_occurred_at")
     private Instant endOccurredAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "closed_by_role", length = 20)
+    private ShiftClosedBy closedBy;
+
+    /** Gestionnaire auteur de la fermeture ; jamais rendu par l'API (journal de la fermeture, V56). */
+    @Column(name = "closed_by_user_id")
+    private UUID closedByUserId;
+
     protected ShiftEntity() {
         // Pour JPA.
     }
@@ -71,11 +79,23 @@ class ShiftEntity {
     }
 
     /**
-     * Ferme le service ouvert. Les contrôles (service ouvert, chauffeur, kilométrage) sont faits par {@link ShiftRules}
+     * Ferme le service ouvert, par son chauffeur ({@code closeShift}). Les contrôles (service ouvert, chauffeur, kilométrage) sont faits par {@link ShiftRules}
      * et {@link ShiftService} avant l'appel ; l'heure de fin n'est jamais antérieure au début, même si l'horloge du
      * serveur a reculé.
      */
     void close(Instant receivedAt, long endKm, Instant occurredAt) {
+        close(receivedAt, endKm, occurredAt, ShiftClosedBy.DRIVER, null);
+    }
+
+    /**
+     * Ferme le service ouvert par un gestionnaire de flotte ({@code closeShiftByManager}) : pas d'heure sur l'appareil,
+     * l'heure de fin est celle de la réception par le serveur. Mêmes contrôles préalables que {@link #close}.
+     */
+    void closeByManager(Instant receivedAt, long endKm, UUID managerId) {
+        close(receivedAt, endKm, null, ShiftClosedBy.FLEET_MANAGER, Objects.requireNonNull(managerId, "managerId"));
+    }
+
+    private void close(Instant receivedAt, long endKm, Instant occurredAt, ShiftClosedBy by, UUID managerId) {
         if (status != ShiftStatus.OPEN) {
             throw new IllegalStateException("Service déjà fermé.");
         }
@@ -86,6 +106,8 @@ class ShiftEntity {
         endedAt = receivedAt.isBefore(startedAt) ? startedAt : receivedAt;
         endOdometerKm = endKm;
         endOccurredAt = occurredAt;
+        closedBy = by;
+        closedByUserId = managerId;
     }
 
     /**
@@ -160,5 +182,15 @@ class ShiftEntity {
 
     Instant endOccurredAt() {
         return endOccurredAt;
+    }
+
+    /** Rôle de l'auteur de la fermeture ; {@code null} pour un service ouvert. */
+    ShiftClosedBy closedBy() {
+        return closedBy;
+    }
+
+    /** Gestionnaire auteur de la fermeture ; {@code null} sauf fermeture par un gestionnaire. */
+    UUID closedByUserId() {
+        return closedByUserId;
     }
 }

@@ -120,8 +120,14 @@ services:
       # refuse declareWaveQrPayment. À activer seulement sur décision du product owner titulaire, par pull request.
       FIDJU_PAYMENT_WAVE_QR_ENABLED: "false"
       # Limite de verifyOtp par adresse IP (ADR 0090) : 60 vérifications par 15 minutes. Fixée ici, pas dans .env. Elle
-      # n'ouvre pas la route : sans la clé de signature du ticket (ADR 0086), le cœur la garde fermée. Les limites de
-      # requestOtp (ADR 0078) ne sont PAS posées : elles attendent #516 (README de la recette, « Limites des codes SMS »).
+      # n'ouvre pas la route : sans la clé de signature du ticket (ADR 0086), le cœur la garde fermée.
+      # Connexion du passager : les DEUX routes (requestOtp et verifyOtp) s'ouvrent ensemble, d'après la clé de signature
+      # du ticket (secret passenger_ticket_private_key ci-dessous) et l'état de l'administration des comptes, décidés par
+      # coeur/demarrer.sh à chaque démarrage. Les limites de requestOtp (ADR 0078) ne sont donc PAS écrites ici : le
+      # script ne les transmet que lorsqu'il ouvre (README de la recette, « Limites des codes SMS »). Émetteur et audience
+      # du ticket : les mêmes que ceux de Keycloak (service keycloak ci-dessous ; la CI contrôle qu'ils sont identiques), sans effet tant que la clé manque.
+      FIDJU_ACCOUNT_PASSENGER_TICKET_ISSUER: fidju-coeur-recette
+      FIDJU_ACCOUNT_PASSENGER_TICKET_AUDIENCE: fidju-keycloak-passager-recette
       FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_LIMIT: "60"
       FIDJU_ANONYMOUS_VERIFY_OTP_PER_IP_WINDOW: 15m
       # Base `fidju` (R16, story L1-FLT-01) : adresse et noms des rôles en variables, mots de passe
@@ -150,6 +156,15 @@ services:
         target: spring.flyway.password
       - source: fidju_backend_client_secret
         target: fidju.account.keycloak-admin.client-secret
+      # Clé PRIVÉE de signature du ticket du passager : fichier lu par configtree (propriété
+      # fidju.account.passenger-ticket.private-key), jamais une variable. Vide tant que le geste du titulaire n'est pas
+      # fait ; coeur/demarrer.sh décide alors de l'ouverture des deux routes.
+      - source: passenger_ticket_private_key
+        target: fidju.account.passenger-ticket.private-key
+      # Interrupteur d'ouverture : le contenu exact OUVERT, écrit par le geste du titulaire (generer-cle-ticket.sh), est
+      # exigé en plus de la clé. Lu par coeur/demarrer.sh seulement.
+      - source: passenger_login_open
+        target: passenger_login_open
       # SMS (#353, ADR 0062) : fichiers lus par configtree, posés par coeur/saisir-sms.sh ; vides tant qu'ils ne sont pas
       # posés (le cœur reste alors sur le faux fournisseur de SMS, coeur/demarrer.sh).
       - source: fidju_sms_account_id
@@ -408,6 +423,15 @@ secrets:
   # deployer.sh s'il manque ; rempli par docs/backlog/actions/recette-cle-ticket-passager.md.
   passenger_ticket_public_keys:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/passenger_ticket_public_keys
+  # Clé PRIVÉE du ticket du passager : lue par le cœur seul (Keycloak n'a besoin que de la clé publique ci-dessus). Fichier
+  # créé vide par deployer.sh s'il manque ; rempli SUR PLACE par keycloak/generer-cle-ticket.sh, sur le serveur
+  # (docs/backlog/actions/recette-cle-ticket-passager.md). Vide : connexion du passager fermée (coeur/demarrer.sh).
+  passenger_ticket_private_key:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/passenger_ticket_private_key
+  # Interrupteur d'ouverture de la connexion du passager : créé vide par deployer.sh, écrit sur place (OUVERT) par
+  # keycloak/generer-cle-ticket.sh une fois la clé acceptée par Keycloak. Vide : routes fermées même si la clé est posée.
+  passenger_login_open:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/passenger_login_open
   # Secret du client fidju-backend (cœur, C22, #702). Fichier créé vide par deployer.sh s'il manque ; rempli par
   # keycloak/generer-secret-coeur.sh, sur le serveur (docs/backlog/actions/recette-secret-coeur-keycloak.md). Lu
   # par Keycloak (keycloak/demarrer.sh, qui règle le client) et par le cœur (configtree). Vide : faux annuaire.

@@ -64,7 +64,7 @@
     lireHash();
   });
   function lireHash() {
-    var m = /^#(p[1-7])(?:\/([\w-]+))?$/.exec(location.hash);
+    var m = /^#(p[1-8])(?:\/([\w-]+))?$/.exec(location.hash);
     if (!m) { S.pid = null; return rendu(); }
     if (S.pid !== m[1]) { S.pid = m[1]; var p = trouve(m[1]); S.d = p.init(); S.hist = []; S.online = true; }
     var p2 = trouve(m[1]);
@@ -85,6 +85,8 @@
   function duCourse(d) { return d.origine === 'app' ? ui.du(d) : 500; }
   /* Au-delà de cet écart avec le dernier relevé, l'écran avertit avant d'enregistrer (sans refuser) */
   var KM_ECART = 300;
+  /* Actions ajoutées par un fichier à part (window.ACTS_EXT) : parcours 8, fermeture d'un service par le gestionnaire */
+  function acte(nom) { return ACTS[nom] || (window.ACTS_EXT || {})[nom]; }
   var ACTS = {
     dest: function (v, d) { d.dest = v; d.promo = null; d.promoSaisie = false; d.promoErreur = null; },
     'promo-ouvrir': function (v, d) { d.promoSaisie = true; d.promoErreur = null; },
@@ -372,7 +374,7 @@
       var e = trouve(S.pid).etapes[S.step];
       var vr = e.variantes[+el.getAttribute('data-variante')];
       assigne(S.d, vr.set);
-      if (vr.act) ACTS[vr.act](vr.v, S.d);
+      if (vr.act) acte(vr.act)(vr.v, S.d);
       if (vr.net === false) S.online = false; else if (vr.net === true) S.online = true;
       return va(vr.go);
     }
@@ -386,7 +388,7 @@
     if (el.hasAttribute('data-toast')) { toast(el.getAttribute('data-toast')); return; }
     var suite = el.getAttribute('data-go');
     if (el.hasAttribute('data-act')) {
-      var f = ACTS[el.getAttribute('data-act')];
+      var f = acte(el.getAttribute('data-act'));
       if (!f) { console.error('Action inconnue : ' + el.getAttribute('data-act')); return; }
       var r = f(el.getAttribute('data-v'), S.d);
       if (r === false) return rendu();
@@ -420,16 +422,19 @@
 
   function pageAccueil() {
     var P = window.PARCOURS;
-    var cartes = P.map(function (p) {
+    var cartesDe = function (liste) { return liste.map(function (p) {
       var apps = p.appareils.map(function (a) { return '<span class="puce-app">' + ic(a === 'bo' ? 'carte' : 'mobile', 16) + { tel: 'Passager', chf: 'Chauffeur', bo: 'Back-office' }[a] + '</span>'; }).join('');
       return '<article class="carte-parcours"><div class="cp-tete"><span class="cp-num">' + p.num + '</span><div><h3>' + p.titre + '</h3><small>' + p.acteur + '</small></div></div>' +
         '<p>' + p.resume + '</p><div class="cp-apps">' + apps + '</div>' +
         '<div class="cp-err"><b>Cas à tester</b><ul>' + p.erreurs.map(function (e) { return '<li>' + e + '</li>'; }).join('') + '</ul></div>' +
         '<button type="button" class="btn btn-p cp-btn" data-demarre="' + p.id + '">Jouer le parcours ' + p.num + ic('suivant', 20) + '</button></article>';
-    }).join('');
+    }).join(''); };
+    /* Les sept parcours clés, puis les écrans complémentaires (parcours 8 et suivants), hors de la matrice des cinq écrans de référence */
+    var cartes = cartesDe(P.filter(function (p) { return p.num <= 7; }));
+    var complementaires = cartesDe(P.filter(function (p) { return p.num > 7; }));
     var refs = window.PARCOURS_REF;
     var matrice = '<table class="matrice"><thead><tr><th>Parcours</th>' + [1, 2, 3, 4, 5].map(function (i) { return '<th>' + i + '. ' + refs[i] + '</th>'; }).join('') + '<th>Écrans complémentaires</th></tr></thead><tbody>' +
-      P.map(function (p) {
+      P.filter(function (p) { return p.num <= 7; }).map(function (p) {
         var c = couverture(p);
         var compl = Object.keys(p.etapes).filter(function (k) { return !p.etapes[k].ref; }).length;
         return '<tr><th>' + p.num + '. ' + p.titre + '</th>' + [1, 2, 3, 4, 5].map(function (i) { return '<td>' + (c[i] ? '<span class="oui" aria-label="oui">' + ic('valide', 18) + '</span>' : '<span class="non" aria-label="non">—</span>') + '</td>'; }).join('') + '<td>' + (compl || '—') + '</td></tr>';
@@ -440,6 +445,7 @@
       '<section class="pa-intro"><p>Les cinq écrans de référence de <code>docs/conception/maquettes.md</code> sont déclinés pour les sept parcours clés de la section 2 du dossier de conception, cas d\'erreur compris. Chaque parcours se joue au clic, dans des cadres aux dimensions réelles : téléphone du passager 390 × 844, téléphone du chauffeur en portrait 360 × 800 (ADR 0056), back-office 1280 × 800. Le panneau de droite donne le statut de course, les événements système à déclencher, les cas d\'erreur et la bascule réseau.</p>' +
       '<ul class="pa-reperes"><li>' + ic('langue', 18) + 'Textes en français seul (ADR 0057)</li><li>' + ic('carte', 18) + 'Plan schématique de Ziguinchor, non à l\'échelle</li><li>' + ic('cadenas', 18) + 'Données fictives uniquement (noms « DÉMO », numéros 77 000 00 xx, plaques DEMO-ZG-xx)</li></ul></section>' +
       '<h2 class="pa-h2">Les sept parcours clés</h2><div class="grille-parcours">' + cartes + '</div>' +
+      (complementaires ? '<h2 class="pa-h2">Écran complémentaire, hors des sept parcours</h2><div class="grille-parcours">' + complementaires + '</div>' : '') +
       '<h2 class="pa-h2">Couverture des cinq écrans de référence</h2>' + matrice +
       '<p class="pa-pied">Les décisions appliquées sont celles de <code>docs/decisions/</code> (0007 tarif unique, 0009 paiement après la course, 0010 connexion du chauffeur, 0011 positions hors service, 0012 remise de caisse automatique, 0013 fonctions ajoutées au lot 1). Les points ouverts sont listés dans <code>docs/design/README.md</code>.</p>' +
       '<div class="toast-page" role="status"></div></div>';

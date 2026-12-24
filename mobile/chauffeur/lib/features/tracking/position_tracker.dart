@@ -54,6 +54,7 @@ class PositionTracker {
     required this.maxBackoff,
     required this.maxAge,
     this.keepOtherAccountsPoints = false,
+    this.onShiftPeriodRefused,
     this.positionTimeLimit = const Duration(seconds: 10),
     String Function()? newKey,
   }) : _newKey = newKey ?? IdempotencyKey.generate;
@@ -82,6 +83,13 @@ class PositionTracker {
   /// d'un autre compte, les points du compte précédent sont supprimés. Mettre `true`
   /// pour les garder jusqu'à l'âge maximal.
   final bool keepOtherAccountsPoints;
+
+  /// Appelé avec le service quand le cœur rejette des points de ce service pour
+  /// `OUTSIDE_SHIFT_PERIOD` alors que l'app le tient encore pour ouvert (même chauffeur, même
+  /// service) : le service a pu être fermé ailleurs. Le suivi n'en déduit rien lui-même ; l'app
+  /// relit le service. Jamais appelé pour un autre chauffeur, un service que l'app ne tient plus
+  /// pour ouvert ou un lot sans point rejeté pour ce motif.
+  final void Function(String shiftId)? onShiftPeriodRefused;
 
   /// Délai technique d'une lecture de position (pas une règle métier).
   final Duration positionTimeLimit;
@@ -363,7 +371,7 @@ class PositionTracker {
         points: lot.points,
         idempotencyKey: lot.key,
       );
-      if (!await _apply(lot, outcome)) return;
+      if (!await _apply(userId, lot, outcome)) return;
     }
   }
 
@@ -394,15 +402,26 @@ class PositionTracker {
   ];
 
   /// Applique le résultat d'un lot. Rend vrai s'il reste à envoyer sans attendre.
-  Future<bool> _apply(_Lot lot, PositionBatchOutcome outcome) async {
+  Future<bool> _apply(String userId, _Lot lot, PositionBatchOutcome outcome) async {
     switch (outcome) {
-      case BatchAccepted(:final bool carriesIntervals, :final ReportingIntervals? intervals):
+      case BatchAccepted(
+        :final bool carriesIntervals,
+        :final ReportingIntervals? intervals,
+        :final List<RejectedPosition> rejected,
+      ):
         // Enregistrés, doublons et points rejetés quittent tous la file : un renvoi
         // ne changerait rien (`OUTSIDE_SHIFT_PERIOD`, `BEFORE_TABLET_ASSOCIATION`…).
         await _store.remove(_ids(lot.points));
         if (carriesIntervals) _config = _config?.withIntervals(intervals);
         _sendFailures = 0;
         _sendNotBefore = null;
+        // Un point hors de la période d'un service que l'app tient pour ouvert : il a pu être
+        // fermé ailleurs. Une alerte par lot, seulement si c'est toujours le service mesuré du
+        // même chauffeur (la réponse d'un chauffeur précédent n'est jamais suivie d'effet).
+        if (rejected.any((RejectedPosition point) => point.isOutsideShiftPeriod) &&
+            _sameService(userId, lot.shiftId)) {
+          onShiftPeriodRefused?.call(lot.shiftId);
+        }
         return true;
       case BatchTooLarge():
         await _store.clearKeys(_ids(lot.points));

@@ -60,12 +60,13 @@ final Provider<TrackingInputs> trackingInputsProvider = Provider<TrackingInputs>
   final SessionState? session = ref.watch(sessionControllerProvider).value;
   if (session is! SessionSignedIn) return const TrackingInputs();
   final Shift? shift = ref.watch(serviceControllerProvider.select((ServiceState state) => state.shift));
+  final bool shiftClosed = ref.watch(serviceControllerProvider.select((ServiceState state) => state.shiftClosed));
   final ClosePhase closePhase = ref.watch(closeControllerProvider.select((CloseState state) => state.phase));
   final RideStatus? rideStatus = ref.watch(rideControllerProvider.select((RideState state) => state.ride?.status));
   final RideStatus? hailedStatus = ref.watch(
     hailedControllerProvider.select((HailedState state) => state.ride?.status),
   );
-  final bool open = shift != null && closePhase != ClosePhase.closed;
+  final bool open = shift != null && !shiftClosed && closePhase != ClosePhase.closed;
   final bool onRide = rideStatus == RideStatus.inProgress || hailedStatus == RideStatus.inProgress;
   return TrackingInputs(userId: session.userId, shiftId: open ? shift.id : null, onRide: open && onRide);
 });
@@ -128,6 +129,12 @@ final Provider<PositionTracker> positionTrackerProvider = Provider<PositionTrack
     baseBackoff: outbox.baseBackoff,
     maxBackoff: outbox.maxBackoff,
     maxAge: outbox.maxAge,
+    // Points rejetés hors de la période du service que l'app tient pour ouvert : le service a pu
+    // être fermé ailleurs, il est relu une fois (`ServiceController.recheckOpenShift`).
+    onShiftPeriodRefused: (String shiftId) {
+      if (!ref.exists(serviceControllerProvider)) return;
+      unawaited(ref.read(serviceControllerProvider.notifier).recheckOpenShift(shiftId: shiftId));
+    },
   );
   ref.onDispose(() => unawaited(tracker.dispose()));
   return tracker;

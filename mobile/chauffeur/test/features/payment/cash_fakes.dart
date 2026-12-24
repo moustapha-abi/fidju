@@ -22,12 +22,14 @@ DriverRide completedRide({
   int revision = 5,
   RideStatus status = RideStatus.completed,
   RideOrigin? origin = RideOrigin.app,
+  DateTime? completedAt,
 }) =>
     demoRide(
       status: status,
       origin: origin,
       revision: revision,
       amountDueXof: amount,
+      completedAt: completedAt,
       // Mode espèces : l'attente du paiement Wave (L1-PAY-02) est testée à part.
       paymentMethod: OfferPaymentMethod.cash,
     );

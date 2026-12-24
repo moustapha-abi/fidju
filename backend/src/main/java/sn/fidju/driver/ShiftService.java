@@ -58,6 +58,11 @@ import sn.fidju.shared.WaveQrPaymentSetting;
  * kilométrage, course en cours, paiement Wave en attente. Chaque refus est mémorisé avec la clé d'idempotence ; rien
  * n'est écrit sur refus. Le service fermé, sa remise de caisse est créée dans la même transaction (L1-DRV-02, ADR 0012).
  *
+ * <p>Fermeture par le gestionnaire ({@code closeShiftByManager}, ADR 0021, contrat 3.27.0) : le même chemin que
+ * {@code closeShift}, sans la condition de la tablette appelante ; le service peut être celui de n'importe quel
+ * chauffeur. Mêmes refus dans le même ordre, mêmes effets, avec le gestionnaire pour auteur du relevé de fin et du
+ * journal de la fermeture ({@link ShiftEntity#closeByManager}).
+ *
  * <p>Kilométrage (L1-FLT-02) : les relevés de prise et de fin de service sont enregistrés dans le module Flotte
  * ({@link OdometerReadingService#recordShiftReading}), dans la même transaction, et deviennent le kilométrage du
  * véhicule ; le « dernier relevé valide » est lu là-bas, sous le verrou du véhicule. L'ouverture et la fermeture
@@ -166,6 +171,26 @@ class ShiftService {
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = DriverException.class)
     public ShiftSummary close(
             UUID driverId, CallingTablet tablet, UUID shiftId, long endOdometerKm, Instant occurredAt) {
+        return closeShift(shiftId, endOdometerKm, Closure.byDriver(driverId, tablet, occurredAt));
+    }
+
+    /**
+     * Fermeture d'un service oublié par le gestionnaire de flotte ({@code closeShiftByManager}, ADR 0021, contrat
+     * 3.27.0) : le chemin de {@link #close}, sans la condition de la tablette appelante (le service est celui de
+     * n'importe quel chauffeur). Mêmes effets, mêmes refus dans le même ordre, mêmes verrous ; l'heure de fin est celle
+     * de la réception par le serveur, et le relevé de fin a le gestionnaire pour auteur.
+     *
+     * <p>S'exécute dans la transaction de {@link ShiftIdempotency} quand l'appel porte une clé d'idempotence, dans la sienne
+     * sinon (la clé est facultative) ; un refus ne l'annule pas, rien n'ayant été écrit.
+     *
+     * @param managerId gestionnaire appelant ({@code sub} du jeton)
+     */
+    @Transactional(noRollbackFor = DriverException.class)
+    public ShiftSummary closeByManager(UUID managerId, UUID shiftId, long endOdometerKm) {
+        return closeShift(shiftId, endOdometerKm, Closure.byManager(managerId));
+    }
+
+    private ShiftSummary closeShift(UUID shiftId, long endOdometerKm, Closure closure) {
         // Véhicule verrouillé avant le service (ordre de la correction d'un relevé) : le véhicule d'un service ne
         // change pas, il se lit sans verrou.
         UUID vehicleId = shifts.findVehicleIdById(shiftId).orElseThrow(ShiftService::shiftNotFound);
@@ -173,8 +198,7 @@ class ShiftService {
             throw shiftNotFound();
         }
         ShiftEntity shift = shifts.findByIdForUpdate(shiftId)
-                .filter(found -> found.belongsTo(driverId))
-                .filter(found -> tablet.isOn(found.vehicleId()))
+                .filter(closure::mayClose)
                 .orElseThrow(ShiftService::shiftNotFound);
         if (!shift.isOpen()) {
             throw new DriverException(DriverErrorCode.NO_OPEN_SHIFT, "Ce service est déjà fermé.");
@@ -185,12 +209,15 @@ class ShiftService {
         ShiftRules.requireNotBelowShiftStart(endOdometerKm, shift.startOdometerKm());
 
         // Course en cours (contrat : ACCEPTEE, SUR_PLACE, EN_COURSE), lue sous le verrou du service déjà pris : avant le
-        // refus Wave, et avant toute écriture.
+        // refus Wave, et avant toute écriture. Le chauffeur est celui du service, quel que soit l'auteur de la fermeture.
+        UUID driverId = shift.driverId();
         if (rideActivities.orderedStream().anyMatch(activity -> activity.hasActiveRide(driverId))) {
             log.info("Fermeture du service {} refusée (RIDE_IN_PROGRESS) : chauffeur {}.", shiftId, driverId);
             throw new DriverException(
                     DriverErrorCode.RIDE_IN_PROGRESS,
-                    "Fermeture refusée : une course est en cours. Terminez-la avant de fermer le service.");
+                    closure.role() == ShiftClosedBy.FLEET_MANAGER
+                            ? "Fermeture refusée : une course du chauffeur est en cours."
+                            : "Fermeture refusée : une course est en cours. Terminez-la avant de fermer le service.");
         }
 
         Instant receivedAt = now();
@@ -204,13 +231,59 @@ class ShiftService {
                     pendingWave.stream().map(PendingWaveRide::rideId).toList());
             throw DriverException.wavePaymentPending(pendingWave);
         }
-        shift.close(receivedAt, endOdometerKm, ShiftRules.truncated(occurredAt));
+        closure.apply(shift, receivedAt, endOdometerKm);
         shifts.saveAndFlush(shift);
-        odometer.recordShiftReading(
-                vehicleId, shiftId, OdometerReadingSource.SHIFT_END, endOdometerKm, driverId, shift.endedAt());
+        if (closure.role() == ShiftClosedBy.FLEET_MANAGER) {
+            odometer.recordShiftEndByManager(vehicleId, shiftId, endOdometerKm, closure.authorId(), shift.endedAt());
+        } else {
+            odometer.recordShiftReading(
+                    vehicleId, shiftId, OdometerReadingSource.SHIFT_END, endOdometerKm, driverId, shift.endedAt());
+        }
         CashHandoverEntity handover = cashHandovers.createAtClose(shift, receivedAt);
-        log.info("Service {} fermé par le chauffeur {} sur le véhicule {}.", shiftId, driverId, shift.vehicleId());
+        if (closure.role() == ShiftClosedBy.FLEET_MANAGER) {
+            // Journal de la fermeture forcée (ADR 0021) : auteur (sub), rôle, heure et service ; ni nom, ni matricule,
+            // ni numéro, ni position.
+            log.info(
+                    "Service {} fermé par le compte {} (rôle {}) à {}.",
+                    shiftId,
+                    closure.authorId(),
+                    closure.role(),
+                    shift.endedAt());
+        } else {
+            log.info("Service {} fermé par le chauffeur {} sur le véhicule {}.", shiftId, driverId, shift.vehicleId());
+        }
         return summaries.summaryOf(shift, handover);
+    }
+
+    /**
+     * Auteur d'une fermeture : le chauffeur sur sa tablette ({@code closeShift}, service du chauffeur et du véhicule de
+     * la tablette appelante, heure de l'action sur l'appareil) ou le gestionnaire ({@code closeShiftByManager}, tout
+     * service, aucune heure d'appareil).
+     */
+    private record Closure(
+            ShiftClosedBy role, UUID authorId, CallingTablet tablet, Instant occurredAt) {
+
+        static Closure byDriver(UUID driverId, CallingTablet tablet, Instant occurredAt) {
+            return new Closure(ShiftClosedBy.DRIVER, driverId, tablet, ShiftRules.truncated(occurredAt));
+        }
+
+        static Closure byManager(UUID managerId) {
+            return new Closure(ShiftClosedBy.FLEET_MANAGER, managerId, null, null);
+        }
+
+        /** Le service est-il dans le périmètre de l'auteur ? Hors périmètre : même refus qu'un service inconnu. */
+        boolean mayClose(ShiftEntity shift) {
+            return role == ShiftClosedBy.FLEET_MANAGER
+                    || (shift.belongsTo(authorId) && tablet.isOn(shift.vehicleId()));
+        }
+
+        void apply(ShiftEntity shift, Instant receivedAt, long endOdometerKm) {
+            if (role == ShiftClosedBy.FLEET_MANAGER) {
+                shift.closeByManager(receivedAt, endOdometerKm, authorId);
+            } else {
+                shift.close(receivedAt, endOdometerKm, occurredAt);
+            }
+        }
     }
 
     /**

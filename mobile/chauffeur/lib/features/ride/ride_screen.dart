@@ -17,6 +17,7 @@ import '../hailed/widgets/hailed_parts.dart' show HailedMessage;
 import '../offer/offer_format.dart';
 import '../offer/offer_models.dart' show OfferPaymentMethod;
 import '../payment/cash_payment_screen.dart';
+import '../payment/wave_qr_availability.dart';
 import '../payment/wave_qr_screen.dart';
 import '../payment/widgets/cash_parts.dart' show CashPaidCard;
 import '../payment/widgets/wave_parts.dart';
@@ -293,6 +294,8 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
   Widget build(BuildContext context) {
     final RideState state = ref.watch(rideControllerProvider);
     final RideController controller = ref.read(rideControllerProvider.notifier);
+    // Paiement par le QR fixe : offert seulement si le réglage du cœur est actif (ADR 0089).
+    final bool waveQrOffered = ref.watch(waveQrOfferedProvider);
     final AppLocalizations l10n = AppLocalizations.of(context);
     final ResumedDropoffState dropoff = ref.watch(resumedDropoffControllerProvider);
     final ResumedDropoffController dropoffController = ref.read(
@@ -686,7 +689,8 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                 ),
               // La déclaration « payé par Wave » est offerte pendant l'attente du paiement en
               // ligne comme après son échec (ADR 0082) : la déclaration l'annule côté cœur.
-              if (due != null)
+              // Réglage du cœur inactif (ADR 0089) : aucune entrée, « Encaisser en espèces » reste seul.
+              if (due != null && waveQrOffered)
                 RideButton(
                   label: l10n.waveQrTitle,
                   icon: Icons.qr_code_2,
@@ -738,7 +742,9 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
               ),
             // Choix du mode (maquette 01) : Wave par le QR fixe, pour toute origine. Le
             // paiement « une partie par Wave » n'est pas proposé (contrat non écrit).
-            if (ride.status == RideStatus.completed && ride.amountDueXof != null)
+            // Réglage du cœur inactif (ADR 0089) : le bouton n'est pas offert, « Encaisser en
+            // espèces » (geste clé) reste seul.
+            if (waveQrOffered && ride.status == RideStatus.completed && ride.amountDueXof != null)
               RideButton(
                 label: l10n.waveQrTitle,
                 icon: Icons.qr_code_2,

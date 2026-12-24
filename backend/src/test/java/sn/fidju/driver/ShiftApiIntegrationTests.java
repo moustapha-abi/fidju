@@ -831,14 +831,16 @@ class ShiftApiIntegrationTests {
         UUID id = UUID.randomUUID();
         jdbc.update(
                 "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km, ended_at,"
-                        + " end_odometer_km) VALUES (?, ?, ?, ?, ?::timestamptz, 100, ?::timestamptz, ?)",
+                        + " end_odometer_km, closed_by_role)"
+                        + " VALUES (?, ?, ?, ?, ?::timestamptz, 100, ?::timestamptz, ?, ?)",
                 id,
                 driver,
                 vehicle,
                 endedAt == null ? "OPEN" : "CLOSED",
                 startedAt,
                 endedAt,
-                endedAt == null ? null : 110L);
+                endedAt == null ? null : 110L,
+                endedAt == null ? null : "DRIVER");
         return id.toString();
     }
 
