@@ -218,7 +218,7 @@ void main() {
     });
 
     testWidgets('aucune légende quand la carte ne s\'affiche pas', (WidgetTester tester) async {
-      await _scenarios[5].setup(tester);
+      await _scenarios.firstWhere((_Scenario s) => s.name == 'carte en échec').setup(tester);
 
       expect(find.byKey(_label), findsNothing);
       expect(find.text(fr.trackingMapLabelPickup), findsNothing);
