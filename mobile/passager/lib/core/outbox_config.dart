@@ -10,7 +10,7 @@ import '../features/alert/alert_gateway.dart' show triggerSafetyAlertOperation;
 /// titulaire le 16 décembre 2026 (#678, question 2, réponse « A » de « 678 A A ») :
 ///
 /// - [OutboxConfig.baseBackoff], 5 s : attente avant le deuxième essai ; le retour du réseau
-///   relance de toute façon la file sans attendre.
+///   relance de toute façon la file sans attendre, sauf `Retry-After` du cœur pas encore échu.
 /// - [OutboxConfig.maxBackoff], 5 min : plafond de l'attente doublée à chaque échec.
 /// - [OutboxConfig.defaultRetryAfter], 30 s : attente quand le cœur répond 409
 ///   (`IDEMPOTENCY_REQUEST_IN_PROGRESS`) ou 429 sans `Retry-After`.

@@ -271,6 +271,13 @@ Règles :
 - **Android.** `INTERNET` est déclarée dans le manifeste principal des deux apps,
   avec une `network_security_config` qui interdit le trafic en clair (défense
   complémentaire : elle ne couvre pas `dart:io`).
+- **File locale : attentes avant un renvoi.** Après une coupure ou un 5xx, l'attente est
+  croissante et locale. Après un 429 ou un 409 `IDEMPOTENCY_REQUEST_IN_PROGRESS`, elle est celle
+  du cœur (`Retry-After`, sinon `OutboxConfig.defaultRetryAfter`). Au retour du réseau et à la
+  connexion (`OutboxRepository.retryBackoffNow`), seule l'attente croissante est sautée : le délai
+  du cœur pas encore échu est respecté, et l'action retient les suivantes comme en cycle
+  ordinaire. « Réessayer » de l'app chauffeur (`process(force: true)`) saute toutes les attentes.
+  Ces délais sont en mémoire : après un redémarrage de l'app, l'action repart aussitôt.
 ## Session et jetons (`mobile/shared/lib/src/session/`)
 
 Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de

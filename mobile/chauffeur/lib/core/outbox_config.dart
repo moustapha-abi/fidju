@@ -12,7 +12,7 @@ import '../features/alert/alert_gateway.dart' show triggerSafetyAlertOperation;
 /// - [OutboxConfig.baseBackoff], 5 s : attente avant le deuxième essai après une coupure
 ///   ou une panne du cœur. Assez courte pour qu'un tunnel ou un trou de réseau de quelques
 ///   secondes ne retarde pas l'encaissement ; le retour du réseau relance de toute façon
-///   la file sans attendre (`OutboxRunner`, `force`).
+///   la file sans attendre (`OutboxRunner`), sauf `Retry-After` du cœur pas encore échu.
 /// - [OutboxConfig.maxBackoff], 5 min : plafond de l'attente doublée à chaque échec (5 s,
 ///   10 s, 20 s ... 5 min). Au-delà, un chauffeur croirait l'action perdue ; en deçà, huit
 ///   téléphones insistant sur un cœur en panne le chargeraient inutilement.

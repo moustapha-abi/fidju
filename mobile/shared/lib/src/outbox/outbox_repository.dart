@@ -241,8 +241,14 @@ class OutboxRepository {
     return settled.isCompleted ? settled.future : Queued(idempotencyKey: key);
   }
 
-  /// Lance un cycle d'envoi ([force] : sans attendre les attentes croissantes).
+  /// Lance un cycle d'envoi. [force] ignore toutes les attentes, `Retry-After` du cœur compris :
+  /// réservé au geste explicite (« Réessayer »). Une relance automatique passe par
+  /// [retryBackoffNow].
   Future<List<OutboxOutcome>> process({bool force = false}) => _processor.process(force: force);
+
+  /// Relance automatique (retour du réseau, connexion) : sans attendre les attentes
+  /// croissantes ; un `Retry-After` reçu du cœur et pas encore échu reste respecté.
+  Future<List<OutboxOutcome>> retryBackoffNow() => _processor.process(retryBackoffNow: true);
 
   /// Relance tout de suite les actions des opérations indépendantes gardées en file, avec leur
   /// clé, sans attendre l'attente croissante ; un `Retry-After` reçu du cœur reste respecté.

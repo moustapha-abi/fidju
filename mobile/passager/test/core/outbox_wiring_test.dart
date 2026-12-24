@@ -471,6 +471,30 @@ void main() {
       expect(await phone.store.all(), hasLength(1));
     });
 
+    test('un Retry-After du cœur reste respecté à la connexion et au retour du réseau', () async {
+      final ProviderContainer c = await phone.start();
+      c.read(outboxLifecycleProvider);
+      await phone.signIn(_userA);
+      phone.alertProblem = (429, 'RATE_LIMITED', <String, String>{'retry-after': '120'});
+      await phone.queue.send(_rideId);
+      await settle();
+      phone.alertProblem = null;
+      phone.core.clear();
+
+      phone.now = phone.now.add(const Duration(seconds: 10));
+      await phone.session.endBecause(SessionEndReason.refreshRejected);
+      await phone.signIn(_userA, marker: 'b');
+      await settle();
+      expect(phone.alertCalls, isEmpty);
+      await phone.networkBack();
+      expect(phone.alertCalls, isEmpty);
+
+      phone.now = phone.now.add(const Duration(seconds: 111));
+      await phone.networkBack();
+      expect(phone.alertCalls, hasLength(1));
+      expect(await phone.store.all(), isEmpty);
+    });
+
     testWidgets('OutboxHost relance la file quand l\'app revient au premier plan', (WidgetTester tester) async {
       int retries = 0;
 

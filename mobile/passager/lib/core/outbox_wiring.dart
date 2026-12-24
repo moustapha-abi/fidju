@@ -108,7 +108,7 @@ Future<void> _releaseFor(
     if (!stillCurrent()) return;
     try {
       await repository.onUserChanged(userId);
-      await repository.process(force: true);
+      await repository.retryBackoffNow();
       return;
     } on Object {
       // Aucune donnée d'action dans les journaux.
