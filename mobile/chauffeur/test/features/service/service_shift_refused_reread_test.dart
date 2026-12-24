@@ -712,6 +712,28 @@ void main() {
       expect(signOut.calls, 1);
     });
 
+    testWidgets('service déjà fermé quand « Disponible » s\'affiche : « Prendre mon service » reste actif', (
+      tester,
+    ) async {
+      // Comme le cœur : un service lu ouvert est rendu sans la configuration du téléphone, et le
+      // récapitulatif dit déjà le service fermé. Aucune relecture du service ne suit.
+      final FakeShiftGateway gateway = openGateway();
+      final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final FakeSignOut signOut = FakeSignOut();
+      final ProviderContainer c = await pumpService(tester, gateway, close: close, signOut: signOut, queue: queue);
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(gateway.loadCount, 1);
+      expect(find.text(fr.serviceStartDisabledNoVehicle), findsNothing);
+
+      await tester.tap(find.widgetWithText(ServiceButton, fr.serviceStart));
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.queueBackToService), findsOneWidget, reason: 'écran « En attente d\'envoi »');
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(signOut.calls, 0);
+    });
+
     testWidgets('« Prendre mon service » puis « Revenir au service » avec un encaissement en file', (tester) async {
       final FakeShiftGateway gateway = openGateway();
       final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
