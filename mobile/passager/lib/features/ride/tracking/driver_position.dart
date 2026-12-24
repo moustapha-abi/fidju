@@ -10,6 +10,14 @@ String driverPositionTopic(String rideId) => '/topic/rides/$rideId/driver-positi
 /// Type du seul message de [driverPositionTopic]. Tout autre type est ignoré (section 2).
 const String driverPositionType = 'DRIVER_POSITION';
 
+/// Durée sans nouvelle position, direct du passager ouvert, au bout de laquelle la position
+/// montrée est ancienne : tricycle gris et durée d'arrivée retirée, jusqu'à la position
+/// suivante. Arbitrage écrit du product owner du 24 décembre 2026 sur la PR #737.
+///
+/// Elle se compte à partir de la réception du message, par une minuterie : ni `recordedAt`
+/// ni l'horloge du téléphone ne sont comparés.
+const Duration driverPositionStaleDelay = Duration(seconds: 60);
+
 /// Position du chauffeur d'un message `DRIVER_POSITION`, réduite à ce que le suivi montre :
 /// le point, l'heure de la mesure et le temps d'arrivée au départ.
 ///

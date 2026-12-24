@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/ride/departure/departure_map.dart';
 import 'package:passager/features/ride/destination/landmark.dart';
+import 'package:passager/features/ride/tracking/driver_position.dart';
 import 'package:passager/features/ride/tracking/tracking_map.dart';
 
 import '../../../support/capture_fonts.dart';
@@ -239,6 +240,14 @@ void main() {
     await pumpFrames(tester);
     // Riverpod relance un fournisseur en échec avant de le déclarer en erreur.
     await elapse(tester, const Duration(seconds: 90));
+    // L'attente a dépassé le délai de péremption : une nouvelle position remet le direct.
+    rig.$3.serverPosition(
+      messageId: 'p-2',
+      recordedAt: '2026-12-18T10:41:20Z',
+      point: _nearPoint,
+      pickupEtaSeconds: 185,
+    );
+    await pumpFrames(tester);
     expect(find.text(fr.trackingMapUnavailable), findsOneWidget);
     await _shoot(tester, '07-carte-en-echec');
     await unmount(tester);
@@ -294,4 +303,22 @@ void main() {
     await _shoot(tester, '11-position-indisponible');
     await unmount(tester);
   });
+
+  for (final (double scale, String name) in <(double, String)>[
+    (1, '12-sans-position-depuis-60-s'),
+    (2, '13-sans-position-depuis-60-s-texte-200'),
+  ]) {
+    testWidgets('capture : aucune nouvelle position depuis 60 s, texte à ${(scale * 100).round()} %', (
+      WidgetTester tester,
+    ) async {
+      final Rig rig = await _pump(tester, textScale: scale);
+      rig.$3.serverPosition(messageId: 'p-1', point: _nearPoint, pickupEtaSeconds: 185);
+      await pumpFrames(tester);
+      await elapse(tester, driverPositionStaleDelay);
+      expect(find.text(fr.trackingPositionStaleAt('10:41')), findsOneWidget);
+      expect(bannerTitle(fr.trackingAcceptedTitle), findsOneWidget);
+      await _shoot(tester, name);
+      await unmount(tester);
+    });
+  }
 }

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/ride/departure/departure_map.dart';
+import 'package:passager/features/ride/tracking/driver_position.dart';
 import 'package:passager/features/ride/tracking/tracking_map.dart';
 
 import '../../../support/capture_fonts.dart';
@@ -67,6 +68,12 @@ final List<_Scenario> _scenarios = <_Scenario>[
     await pumpFrames(tester);
     return rig;
   }),
+  _Scenario('sans nouvelle position depuis 60 s', (WidgetTester tester) async {
+    final Rig rig = await _withPosition(tester);
+    await elapse(tester, driverPositionStaleDelay);
+    expect(find.text(fr.trackingPositionStaleAt('10:41')), findsOneWidget);
+    return rig;
+  }),
   _Scenario(
     'sur place',
     (WidgetTester tester) => _withPosition(tester, status: 'SUR_PLACE', eta: null),
@@ -91,6 +98,9 @@ final List<_Scenario> _scenarios = <_Scenario>[
     rig.$3.serverPosition(messageId: 'p-1');
     await pumpFrames(tester);
     await elapse(tester, const Duration(seconds: 90));
+    // L'attente a dépassé le délai de péremption : une nouvelle position remet le direct.
+    rig.$3.serverPosition(messageId: 'p-2', recordedAt: '2026-12-18T10:41:20Z');
+    await pumpFrames(tester);
     expect(find.text(fr.trackingMapUnavailable), findsOneWidget);
     return rig;
   }),

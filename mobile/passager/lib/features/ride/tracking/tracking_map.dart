@@ -198,7 +198,8 @@ Offset trackingMarkerOffset(MapFraming framing, GeoPoint point, Size size) =>
 /// (lecteur d'écran, heure de la mesure en heure de Dakar).
 ///
 /// Aucune fraîcheur n'est calculée avec l'horloge du téléphone : la carte dit l'heure de la
-/// mesure et marque la position comme ancienne quand le direct est coupé ([live] faux).
+/// mesure et marque la position comme ancienne ([live] faux) quand le suivi le lui dit : direct
+/// coupé, ou aucune nouvelle position depuis [driverPositionStaleDelay].
 class TrackingMapCard extends ConsumerStatefulWidget {
   /// Crée la carte.
   const TrackingMapCard({
@@ -206,6 +207,7 @@ class TrackingMapCard extends ConsumerStatefulWidget {
     required this.ride,
     required this.position,
     required this.live,
+    this.stale = false,
   });
 
   /// Course suivie (repère et libellé du repère).
@@ -214,8 +216,11 @@ class TrackingMapCard extends ConsumerStatefulWidget {
   /// Dernière position du tricycle.
   final DriverPosition position;
 
-  /// Vrai quand [position] vient du direct ouvert.
+  /// Vrai quand [position] vient du direct ouvert et n'est pas périmée.
   final bool live;
+
+  /// Vrai quand [position] est ancienne faute de nouvelle position (direct ouvert).
+  final bool stale;
 
   @override
   ConsumerState<TrackingMapCard> createState() => _TrackingMapCardState();
@@ -240,7 +245,7 @@ class _TrackingMapCardState extends ConsumerState<TrackingMapCard> {
     final TrackingMapBuilder buildMap = ref.watch(trackingMapBuilderProvider);
     final bool toDestination = ride.stage == TrackingStage.inProgress;
     final GeoPoint? target = ride.mapTargetPoint;
-    final String freshness = trackingFreshnessText(l10n, position, live);
+    final String freshness = trackingFreshnessText(l10n, position, live, stale: widget.stale);
     final String? place = ride.mapTargetName;
     final String semantics = <String>[
       l10n.trackingMapSemantics,
@@ -341,11 +346,19 @@ class _TrackingMapCardState extends ConsumerState<TrackingMapCard> {
 }
 
 /// Texte de la ligne de position : l'heure de la mesure, en direct ou comme position ancienne.
-String trackingFreshnessText(AppLocalizations l10n, DriverPosition position, bool live) {
+/// [stale] distingue l'absence de nouvelle position (direct ouvert) de la coupure du direct.
+String trackingFreshnessText(
+  AppLocalizations l10n,
+  DriverPosition position,
+  bool live, {
+  bool stale = false,
+}) {
   final String? time = position.recordedAtLabel;
-  return live
-      ? (time != null ? l10n.trackingPositionAt(time) : l10n.trackingPositionLive)
-      : (time != null ? l10n.trackingPositionOldAt(time) : l10n.trackingPositionOld);
+  if (live) return time != null ? l10n.trackingPositionAt(time) : l10n.trackingPositionLive;
+  if (stale) {
+    return time != null ? l10n.trackingPositionStaleAt(time) : l10n.trackingPositionStale;
+  }
+  return time != null ? l10n.trackingPositionOldAt(time) : l10n.trackingPositionOld;
 }
 
 /// Ce que l'écran garde d'une position quand l'app a quitté le premier plan : les seuls textes
@@ -355,10 +368,15 @@ class HiddenPosition {
   const HiddenPosition({required this.freshness, this.minutes});
 
   /// Textes de [position], ou `null` sans position.
-  static HiddenPosition? of(AppLocalizations l10n, DriverPosition? position, {required bool live}) {
+  static HiddenPosition? of(
+    AppLocalizations l10n,
+    DriverPosition? position, {
+    required bool live,
+    bool stale = false,
+  }) {
     if (position == null) return null;
     return HiddenPosition(
-      freshness: trackingFreshnessText(l10n, position, live),
+      freshness: trackingFreshnessText(l10n, position, live, stale: stale),
       minutes: live ? etaMinutes(position.pickupEtaSeconds) : null,
     );
   }
@@ -527,7 +545,7 @@ class _TargetLabel extends StatelessWidget {
 }
 
 /// Couleurs du tricycle : jaune cerclé de noir en direct, gris atténué pour une position
-/// ancienne (charte, section 7 : « marqueur grisé si la position est ancienne »).
+/// ancienne (direct coupé ou position périmée) (charte, section 7 : « marqueur grisé si la position est ancienne »).
 const Color _driverLive = Color(0xFFF6C21C);
 const Color _driverLiveHalo = Color(0x55F6C21C);
 const Color _driverOld = Color(0xFFB9BBB3);

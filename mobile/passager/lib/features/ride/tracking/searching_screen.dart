@@ -199,11 +199,13 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
                                 // Hors du premier plan, aucun widget ne garde de coordonnée.
                                 position: _leftForeground ? null : tracking.position,
                                 positionLive: tracking.positionLive,
+                                positionStale: tracking.positionStale,
                                 hiddenPosition: _leftForeground
                                     ? HiddenPosition.of(
                                         l10n,
                                         tracking.position,
                                         live: tracking.positionLive,
+                                        stale: tracking.positionStale,
                                       )
                                     : null,
                                 positionUnavailable: tracking.positionUnavailable,
@@ -289,6 +291,7 @@ class _Body extends StatelessWidget {
     required this.onBackHome,
     required this.position,
     required this.positionLive,
+    required this.positionStale,
     required this.hiddenPosition,
     required this.positionUnavailable,
   });
@@ -298,6 +301,7 @@ class _Body extends StatelessWidget {
   final VoidCallback onBackHome;
   final DriverPosition? position;
   final bool positionLive;
+  final bool positionStale;
   final HiddenPosition? hiddenPosition;
   final bool positionUnavailable;
 
@@ -314,6 +318,7 @@ class _Body extends StatelessWidget {
         text: text,
         position: position,
         positionLive: positionLive,
+        positionStale: positionStale,
         hiddenPosition: hiddenPosition,
         positionUnavailable: positionUnavailable,
       ),
@@ -531,6 +536,7 @@ class _Following extends StatelessWidget {
     required this.text,
     required this.position,
     required this.positionLive,
+    required this.positionStale,
     required this.hiddenPosition,
     required this.positionUnavailable,
   });
@@ -539,6 +545,9 @@ class _Following extends StatelessWidget {
   final TextTheme text;
   final DriverPosition? position;
   final bool positionLive;
+
+  /// Vrai quand la position est ancienne faute de nouvelle position (direct ouvert).
+  final bool positionStale;
 
   /// Présent quand l'app a quitté le premier plan avec une position connue : ni carte, ni
   /// position, ni heure, ni durée ne sont dessinées, mais leur place est gardée (un cadre
@@ -551,7 +560,8 @@ class _Following extends StatelessWidget {
 
   /// Bandeau de `ACCEPTEE` : le temps d'arrivée en minutes seulement quand le cœur l'a servi
   /// avec la position reçue en direct (jamais une durée inventée, jamais « 0 min », jamais un
-  /// temps resté d'avant une coupure du direct) ; sinon « Votre chauffeur arrive ».
+  /// temps resté d'avant une coupure du direct ou d'une position périmée) ; sinon
+  /// « Votre chauffeur arrive ».
   String _acceptedTitle(AppLocalizations l10n) {
     final int? minutes = positionLive ? etaMinutes(position?.pickupEtaSeconds) : null;
     return minutes == null ? l10n.trackingAcceptedTitle : l10n.trackingAcceptedEtaTitle(minutes);
@@ -640,7 +650,12 @@ class _Following extends StatelessWidget {
           TrackingMapPlaceholder(freshness: hiddenPosition!.freshness),
           const SizedBox(height: FidjuSpacing.lg),
         ] else if (position != null) ...<Widget>[
-          TrackingMapCard(ride: ride, position: position!, live: positionLive),
+          TrackingMapCard(
+            ride: ride,
+            position: position!,
+            live: positionLive,
+            stale: positionStale,
+          ),
           const SizedBox(height: FidjuSpacing.lg),
         ] else ...<Widget>[
           _PositionWaiting(text: text, unavailable: positionUnavailable),

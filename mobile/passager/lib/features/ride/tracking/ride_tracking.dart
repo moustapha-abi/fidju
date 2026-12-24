@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/live_providers.dart';
@@ -62,6 +63,7 @@ class TrackingState {
     this.issue,
     this.position,
     this.positionLive = false,
+    this.positionStale = false,
     this.positionUnavailable = false,
   });
 
@@ -75,10 +77,16 @@ class TrackingState {
   /// arrivée, et après toute fin de suivi.
   final DriverPosition? position;
 
-  /// Vrai quand [position] a été reçue sur l'abonnement actuellement ouvert : la position
-  /// est alors « en direct ». Faux dès que le direct est coupé ou fermé : la dernière
-  /// position connue reste montrée, présentée comme ancienne, jamais comme actuelle.
+  /// Vrai quand [position] a été reçue sur l'abonnement actuellement ouvert, depuis moins de
+  /// [driverPositionStaleDelay] : la position est alors « en direct ». Faux dès que le direct
+  /// est coupé ou fermé, ou que ce délai est passé : la dernière position connue reste
+  /// montrée, présentée comme ancienne, jamais comme actuelle.
   final bool positionLive;
+
+  /// Vrai quand [position] est ancienne parce qu'aucune nouvelle position n'est arrivée
+  /// pendant [driverPositionStaleDelay], le direct restant ouvert. Une coupure du direct le
+  /// remet à faux : l'écran dit alors « Direct coupé ».
+  final bool positionStale;
 
   /// Vrai quand la position n'est plus demandée pour cette course : le plafond de refus
   /// consécutifs est atteint (étape 8). Le suivi du statut continue seul ; l'écran dit que la
@@ -91,6 +99,7 @@ class TrackingState {
     issue: issue,
     position: position,
     positionLive: positionLive,
+    positionStale: positionStale,
     positionUnavailable: positionUnavailable,
   );
 
@@ -161,6 +170,13 @@ class RideTrackingController extends Notifier<TrackingState> {
   /// Abonnement à la position du chauffeur (facultatif, ouvert après la relecture REST).
   StompSubscription? _positionSubscription;
   String? _positionRideId;
+
+  /// Court depuis la dernière position reçue en direct ([driverPositionStaleDelay]).
+  Timer? _staleTimer;
+
+  /// Vrai tant que le délai de péremption d'une position court.
+  @visibleForTesting
+  bool get staleTimerPending => _staleTimer?.isActive ?? false;
 
   /// Numéro de la connexion ouverte : il change à chaque `CONNECTED`.
   int _connectionEpoch = 0;
@@ -479,6 +495,7 @@ class RideTrackingController extends Notifier<TrackingState> {
     final StompSubscription? position = _positionSubscription;
     _positionSubscription = null;
     _positionRideId = null;
+    _cancelStaleTimer();
     _positionRefusals = 0;
     _refusedRideId = null;
     _positionGaveUpRideId = null;
@@ -572,6 +589,26 @@ class RideTrackingController extends Notifier<TrackingState> {
       position: incoming,
       positionLive: true,
     );
+    _cancelStaleTimer();
+    _staleTimer = Timer(driverPositionStaleDelay, _onPositionStale);
+  }
+
+  /// Aucune nouvelle position depuis [driverPositionStaleDelay] : la dernière reste montrée,
+  /// comme ancienne. L'abonnement reste ouvert, la position suivante la remet en direct.
+  void _onPositionStale() {
+    _staleTimer = null;
+    if (!ref.mounted || !state.positionLive) return;
+    state = TrackingState(
+      ride: state.ride,
+      issue: state.issue,
+      position: state.position,
+      positionStale: true,
+    );
+  }
+
+  void _cancelStaleTimer() {
+    _staleTimer?.cancel();
+    _staleTimer = null;
   }
 
   /// Refus de la position (`FORBIDDEN`, étape 8) : le client a déjà résilié l'abonnement et
@@ -581,6 +618,7 @@ class RideTrackingController extends Notifier<TrackingState> {
   void _onPositionRefused(String rideId, StompClient client) {
     _positionSubscription = null;
     _positionRideId = null;
+    _cancelStaleTimer();
     if (!ref.mounted) return;
     if (_refusedRideId != rideId) {
       _refusedRideId = rideId;
@@ -608,12 +646,14 @@ class RideTrackingController extends Notifier<TrackingState> {
     final StompSubscription? subscription = _positionSubscription;
     _positionSubscription = null;
     _positionRideId = null;
+    _cancelStaleTimer();
     if (subscription != null && subscription.isActive) _liveClient?.unsubscribe(subscription);
   }
 
   /// La position gardée n'est plus en direct : elle est montrée comme ancienne.
   void _markPositionOld() {
-    if (!ref.mounted || !state.positionLive) return;
+    // Une position périmée redevient « Direct coupé » quand le direct se coupe ensuite.
+    if (!ref.mounted || (!state.positionLive && !state.positionStale)) return;
     state = TrackingState(
       ride: state.ride,
       issue: state.issue,

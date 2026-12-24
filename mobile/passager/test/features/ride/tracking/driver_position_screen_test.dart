@@ -86,6 +86,9 @@ void main() {
       rig.$3.serverPosition(messageId: 'p-1');
       await pumpFrames(tester);
       await waitForMapStyleFailure(tester);
+      // L'attente a dépassé le délai de péremption : une nouvelle position remet le direct.
+      rig.$3.serverPosition(messageId: 'p-2', recordedAt: '2026-12-18T10:41:20Z');
+      await pumpFrames(tester);
 
       expect(find.text(fr.trackingMapUnavailable), findsOneWidget);
       expect(find.text(fr.trackingPositionAt('10:41')), findsOneWidget);

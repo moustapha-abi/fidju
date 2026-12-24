@@ -674,6 +674,19 @@
   "@trackingPositionOld": {
     "description": "Même ligne quand l'heure de la mesure ne peut pas être écrite."
   },
+  "trackingPositionStaleAt": "Pas de nouvelle position. Dernière connue à {time}.",
+  "@trackingPositionStaleAt": {
+    "description": "Ligne de la carte du suivi quand le direct est ouvert mais qu'aucune nouvelle position n'est arrivée depuis 60 secondes (PR #737) ; l'heure est celle de la dernière mesure, en heure de Dakar.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingPositionStale": "Pas de nouvelle position. Dernière position connue.",
+  "@trackingPositionStale": {
+    "description": "Même ligne quand l'heure de la mesure ne peut pas être écrite."
+  },
   "trackingPositionWaiting": "La position du tricycle n'est pas encore arrivée.",
   "@trackingPositionWaiting": {
     "description": "Ligne du suivi (de ACCEPTEE à EN_COURSE) tant qu'aucune position du chauffeur n'a été reçue, ou quand le direct de la position est coupé avant la première position."

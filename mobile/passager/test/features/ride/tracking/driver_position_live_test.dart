@@ -471,6 +471,130 @@ void main() {
     });
   });
 
+  group('aucune nouvelle position, direct ouvert (délai de 60 s, PR #737)', () {
+    // Temps écoulé par `pumpFrames` après la réception d'une position.
+    const Duration framesTime = Duration(milliseconds: 800);
+    const Duration oneSecond = Duration(seconds: 1);
+
+    testWidgets('en direct à 59 s ; à 60 s gris et sans durée ; la position suivante rétablit', (
+      WidgetTester tester,
+    ) async {
+      final (ProviderContainer container, TrackingBackend _, LiveHarness live, MapRecorder map) =
+          await pumpConnected(tester);
+      expect(driverPositionStaleDelay, const Duration(seconds: 60));
+      live.serverPosition(messageId: 'p-1', pickupEtaSeconds: 120);
+      await pumpFrames(tester);
+
+      await tester.pump(driverPositionStaleDelay - oneSecond - framesTime);
+
+      expect(trackingState(container).positionLive, isTrue);
+      expect(map.last.live, isTrue);
+      expect(bannerTitle(fr.trackingAcceptedEtaTitle(2)), findsOneWidget);
+
+      await tester.pump(oneSecond);
+      await tester.pump();
+
+      expect(trackingState(container).position, isNotNull);
+      expect(trackingState(container).positionLive, isFalse);
+      expect(trackingState(container).positionStale, isTrue);
+      expect(map.last.live, isFalse);
+      expect(bannerTitle(fr.trackingAcceptedTitle), findsOneWidget);
+      expect(minutesTexts(), findsNothing);
+      expect(find.text(fr.trackingPositionStaleAt('10:41')), findsOneWidget);
+      expect(find.text(fr.trackingPositionOldAt('10:41')), findsNothing);
+      expect(live.client.status, StompStatus.connected);
+
+      live.serverPosition(
+        messageId: 'p-2',
+        recordedAt: '2026-12-18T10:43:00Z',
+        pickupEtaSeconds: 180,
+      );
+      await pumpFrames(tester);
+
+      expect(trackingState(container).positionLive, isTrue);
+      expect(trackingState(container).positionStale, isFalse);
+      expect(map.last.live, isTrue);
+      expect(bannerTitle(fr.trackingAcceptedEtaTitle(3)), findsOneWidget);
+      expect(find.text(fr.trackingPositionAt('10:43')), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('chaque nouvelle position relance le délai ; une position plus ancienne non', (
+      WidgetTester tester,
+    ) async {
+      final (ProviderContainer container, TrackingBackend _, LiveHarness live, MapRecorder _) =
+          await pumpConnected(tester);
+      live.serverPosition(messageId: 'p-1', recordedAt: '2026-12-18T10:41:00Z');
+      await pumpFrames(tester);
+      await elapse(tester, const Duration(seconds: 40));
+      live.serverPosition(messageId: 'p-2', recordedAt: '2026-12-18T10:41:40Z');
+      await pumpFrames(tester);
+      await elapse(tester, const Duration(seconds: 40));
+
+      expect(trackingState(container).positionLive, isTrue);
+
+      live.serverPosition(messageId: 'p-old', recordedAt: '2026-12-18T10:40:00Z');
+      await pumpFrames(tester);
+      await elapse(tester, const Duration(seconds: 20));
+
+      expect(trackingState(container).positionStale, isTrue);
+      await unmount(tester);
+    });
+
+    testWidgets('direct coupé après le délai : le texte redevient « Direct coupé »', (
+      WidgetTester tester,
+    ) async {
+      final (ProviderContainer container, TrackingBackend _, LiveHarness live, MapRecorder _) =
+          await pumpConnected(tester);
+      live.serverPosition(messageId: 'p-1');
+      await pumpFrames(tester);
+      await elapse(tester, driverPositionStaleDelay);
+
+      live.last.serverCloses();
+      await pumpFrames(tester);
+
+      expect(trackingState(container).positionLive, isFalse);
+      expect(trackingState(container).positionStale, isFalse);
+      expect(find.text(fr.trackingPositionOldAt('10:41')), findsOneWidget);
+      await unmount(tester);
+    });
+
+    final Map<String, Future<void> Function(WidgetTester, Rig)> ends =
+        <String, Future<void> Function(WidgetTester, Rig)>{
+          'fin de course': (WidgetTester tester, Rig rig) async {
+            rig.$3.serverMessage(
+              'RIDE_STATUS_CHANGED',
+              trackedRideJson(status: 'TERMINEE', revision: 9),
+              messageId: 'm-end',
+              revision: 9,
+            );
+            await pumpFrames(tester);
+          },
+          'fin de session': (WidgetTester tester, Rig rig) async {
+            (rig.$1.read(sessionControllerProvider.notifier) as FakeSession).closeSession();
+            await pumpFrames(tester);
+          },
+          'arrière-plan': (WidgetTester tester, Rig rig) =>
+              sendLifecycle(tester, AppLifecycleState.paused),
+          'écran fermé': (WidgetTester tester, Rig rig) => unmount(tester),
+        };
+    for (final MapEntry<String, Future<void> Function(WidgetTester, Rig)> end in ends.entries) {
+      testWidgets('${end.key} : minuterie annulée', (WidgetTester tester) async {
+        final Rig rig = await pumpConnected(tester);
+        rig.$3.serverPosition(messageId: 'p-1');
+        await pumpFrames(tester);
+        final RideTrackingController controller = rig.$1.read(rideTrackingProvider.notifier);
+        expect(controller.staleTimerPending, isTrue);
+
+        await end.value(tester, rig);
+
+        expect(controller.staleTimerPending, isFalse);
+        if (end.key == 'arrière-plan') await sendLifecycle(tester, AppLifecycleState.resumed);
+        await unmount(tester);
+      });
+    }
+  });
+
   group('refus de la position (section 5, étape 8)', () {
     testWidgets('refus : le statut continue en direct, la position est réessayée puis abandonnée', (
       WidgetTester tester,
