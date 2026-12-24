@@ -10,6 +10,8 @@ import '../features/auth/tablet_token_client.dart';
 import '../features/hailed/hailed_gateway.dart' show hailedLocationReaderProvider;
 import '../features/offer/offer_controller.dart' show offerSessionEpochProvider;
 import '../features/offer/offer_live.dart';
+import '../features/service/service_to_settle_store.dart'
+    show secureServiceToSettleStore, serviceToSettleStoreProvider;
 import '../features/tracking/driver_position_config.dart';
 import '../features/tracking/tracking_providers.dart'
     show trackingConfigRefreshIntervalProvider, trackingLocationReaderProvider;
@@ -60,6 +62,8 @@ List<Override> chauffeurAppOverrides({
       currentUserSourceProvider.overrideWith((Ref ref) => ref.watch(sessionCurrentUserSourceProvider)),
       // Jetons dans le même stockage que la clé de la base : sans effacement sur erreur du Keystore.
       tokenStoreProvider.overrideWith((Ref ref) => SecureTokenStore(ref.watch(chauffeurSecureStoreProvider))),
+      // Service fermé ailleurs à solder : identifiant et compte, gardés dans le même stockage que les jetons.
+      serviceToSettleStoreProvider.overrideWith(secureServiceToSettleStore),
       driverAuthConfigProvider.overrideWithValue(authConfig),
       apiConfigProvider.overrideWithValue(apiConfig),
       userScopeListenersProvider.overrideWith((Ref ref) => ref.watch(chauffeurUserScopeListeners)),
