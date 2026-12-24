@@ -716,14 +716,18 @@ void main() {
       tester,
     ) async {
       // Comme le cœur : un service lu ouvert est rendu sans la configuration du téléphone, et le
-      // récapitulatif dit déjà le service fermé. Aucune relecture du service ne suit.
+      // récapitulatif dit déjà le service fermé.
       final FakeShiftGateway gateway = openGateway();
       final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
       final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
       final FakeSignOut signOut = FakeSignOut();
       final ProviderContainer c = await pumpService(tester, gateway, close: close, signOut: signOut, queue: queue);
       expect(stateOf(c).phase, ServicePhase.offDuty);
-      expect(gateway.loadCount, 1);
+      // Deux lectures : celle du démarrage, puis celle de la course en cours à l'affichage de
+      // « Disponible ». La seconde rend le même service ouvert : elle n'apporte pas le véhicule.
+      expect(gateway.loadCount, 2);
+      expect(stateOf(c).context.tablet.vehicle, demoVehicle, reason: 'véhicule repris du service');
+      expect(stateOf(c).context.tablet.lastOdometerKm, isNull, reason: 'configuration du téléphone jamais lue');
       expect(find.text(fr.serviceStartDisabledNoVehicle), findsNothing);
 
       await tester.tap(find.widgetWithText(ServiceButton, fr.serviceStart));
@@ -732,6 +736,23 @@ void main() {
       expect(find.text(fr.queueBackToService), findsOneWidget, reason: 'écran « En attente d\'envoi »');
       expect(stateOf(c).phase, ServicePhase.offDuty);
       expect(signOut.calls, 0);
+    });
+
+    testWidgets('service déjà fermé, véhicule du téléphone déjà connu : il n\'est pas remplacé', (tester) async {
+      const VehicleInfo phoneVehicle = VehicleInfo(plateNumber: 'DEMO-ZG-03', fleetNumber: '03');
+      final FakeShiftGateway gateway = FakeShiftGateway(
+        context: ServiceContext(
+          openShift: demoShift(),
+          tablet: const TabletInfo(vehicle: phoneVehicle, lastOdometerKm: demoLastKm),
+        ),
+      );
+      final FakeQueueGateway queue = FakeQueueGateway(<OutboxPendingAction>[cashAction()]);
+      final FakeCloseGateway close = FakeCloseGateway()..summary = demoSummary();
+      final ProviderContainer c = await pumpService(tester, gateway, close: close, queue: queue);
+
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(stateOf(c).context.tablet.vehicle, phoneVehicle);
+      expect(stateOf(c).context.tablet.lastOdometerKm, demoLastKm);
     });
 
     testWidgets('« Prendre mon service » puis « Revenir au service » avec un encaissement en file', (tester) async {
