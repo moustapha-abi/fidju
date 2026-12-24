@@ -144,6 +144,8 @@ void main() {
       await pumpKept(tester, scale);
       await leavesQueue(tester, null);
       expect(find.text(fr.alertStripUnconfirmed), findsOneWidget);
+      // Sans position du chauffeur : « Alerte » est entier à l'écran, sans défiler.
+      expect(fitsInFrame(tester, find.byKey(alertButtonKey)), isTrue);
       await _shoot(tester, '06-suivi-envoi-non-confirme-$percent');
     });
 

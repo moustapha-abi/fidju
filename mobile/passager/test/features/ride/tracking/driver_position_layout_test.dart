@@ -148,6 +148,42 @@ void main() {
     }
   });
 
+  group('bandeau réseau : « Alerte » visible sans défiler, 360 × 800 dp, texte à 100 %', () {
+    for (final bool withPosition in <bool>[true, false]) {
+      testWidgets(withPosition ? 'avec la carte' : 'sans position', (WidgetTester tester) async {
+        final Rig rig;
+        if (withPosition) {
+          rig = await _withPosition(tester);
+        } else {
+          rig = await pumpPosition(tester);
+          rig.$3.serverConnected();
+          await pumpFrames(tester);
+        }
+        // Direct coupé, puis relecture sans réseau : le bandeau s'affiche.
+        rig.$2.rideScript
+          ..clear()
+          ..add(const NetworkUnavailable(NetworkFailure.unreachable));
+        rig.$3.last.serverCloses();
+        await pumpFrames(tester);
+        await elapse(tester, pollInterval);
+
+        expect(find.byKey(const ValueKey<String>('tracking-offline')), findsOneWidget);
+        expect(find.byKey(_card), withPosition ? findsOneWidget : findsNothing);
+        final Finder alert = find.byKey(_alert);
+        expect(alert.hitTestable(), findsOneWidget);
+        final Rect rect = tester.getRect(alert);
+        expect(
+          _screen.contains(rect.topLeft) &&
+              _screen.contains(rect.bottomRight - const Offset(0.01, 0.01)),
+          isTrue,
+          reason: 'le bouton « Alerte » est entier dans l\'écran : $rect',
+        );
+        expect(tester.takeException(), isNull);
+        await unmount(tester);
+      });
+    }
+  });
+
   group('légende des repères', () {
     Future<void> expectLabel(
       WidgetTester tester, {

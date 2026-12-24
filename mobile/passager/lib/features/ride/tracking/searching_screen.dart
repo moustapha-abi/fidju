@@ -50,8 +50,9 @@ import 'tracking_route.dart';
 /// sont d'autres stories : aucun bouton ne les promet d'ici là. Sans réseau, l'écran garde le
 /// dernier état connu et le dit par un bandeau.
 ///
-/// Quand le bandeau de l'alerte ([AlertNotice]) et la carte sont à l'écran ensemble, le bouton
-/// Alerte est épinglé sous la zone défilante : sinon le bandeau le pousserait sous le pli.
+/// De `ACCEPTEE` à `EN_COURSE`, dès qu'un bandeau est affiché (réseau, session, compte ou
+/// alerte, [AlertNotice]), le bouton Alerte est épinglé sous la zone défilante, avec ou sans
+/// carte : sinon le bandeau le pousserait sous le pli.
 class SearchingScreen extends ConsumerStatefulWidget {
   /// Crée l'écran.
   const SearchingScreen({super.key});
@@ -141,10 +142,12 @@ class _SearchingScreenState extends ConsumerState<SearchingScreen> with WidgetsB
         ride != null &&
         ride.hasDriverPosition &&
         tracking.issue != TrackingIssue.notFound &&
-        tracking.position != null &&
-        ref.watch(
-          alertControllerProvider.select((AlertState s) => s.showsNotice && s.rideId == ride.id),
-        );
+        (tracking.issue != null ||
+            ref.watch(
+              alertControllerProvider.select(
+                (AlertState s) => s.showsNotice && s.rideId == ride.id,
+              ),
+            ));
 
     return Scaffold(
       backgroundColor: FidjuColors.white,
