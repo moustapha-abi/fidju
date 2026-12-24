@@ -59,8 +59,15 @@ class _AlertDialog extends ConsumerWidget {
         Navigator.of(context).pop(true);
       }
       // Fin de session ou autre compte : l'état est vidé, la fenêtre se ferme.
-      if (next.rideId == null && previous?.rideId != null) {
-        Navigator.of(context).pop(false);
+      // Déjà fermée (201, puis remise à zéro par `close`) : rien à refermer.
+      // Session expirée avec une alerte en attente : la fenêtre laisse la place à l'écran du
+      // numéro, où le bandeau la dit.
+      final bool cleared = next.rideId == null && previous?.rideId != null;
+      final bool awaitingLogin =
+          next.session == AlertSessionStatus.awaitingLogin &&
+          previous?.session != AlertSessionStatus.awaitingLogin;
+      if (cleared || awaitingLogin) {
+        if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop(false);
         return;
       }
       // 409 RIDE_NOT_ACTIVE : la course est relue, le suivi montrera son vrai statut.
@@ -71,14 +78,23 @@ class _AlertDialog extends ConsumerWidget {
 
     final bool sending = state.phase == AlertPhase.sending;
     final bool failed = state.phase == AlertPhase.failed;
+    // Gardée sur le téléphone, pas encore reçue par le cœur : jamais présentée comme envoyée.
+    final bool queued = state.phase == AlertPhase.queued;
     final AlertFailure? failure = state.failure;
-    final bool canRetry = failed && (failure?.canRetry ?? false);
-    final String title = failed
+    final bool canRetry =
+        failed && state.session == AlertSessionStatus.open && (failure?.canRetry ?? false);
+    final String title = queued
+        ? l10n.alertQueuedTitle
+        : failed
         ? (canRetry ? l10n.alertUncertainTitle : l10n.alertFailedTitle)
         : l10n.alertConfirmTitle;
-    final String body = failed
+    final String body = queued
+        ? (state.offline ? l10n.alertQueuedTextOffline : l10n.alertQueuedTextOnline)
+        : failed
         ? alertFailureText(l10n, failure ?? AlertFailure.unexpected)
         : l10n.alertConfirmText;
+    // Sans réseau, avec la file locale : le bouton reste actif et la raison le dit.
+    final bool offlineKept = !failed && !queued && state.keepsOffline && state.offline;
 
     // Pendant l'envoi, le geste « retour » du système ne ferme pas la fenêtre : le
     // passager verrait le suivi sans savoir si l'alerte est partie.
@@ -102,7 +118,15 @@ class _AlertDialog extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  Center(child: _RoundIcon(failed: failed, retry: canRetry)),
+                  Center(
+                    child: _RoundIcon(
+                      icon: queued
+                          ? Icons.schedule
+                          : !failed
+                          ? Icons.warning_amber_rounded
+                          : (canRetry ? Icons.help_outline : Icons.error_outline),
+                    ),
+                  ),
                   const SizedBox(height: FidjuSpacing.lg),
                   Semantics(
                     header: true,
@@ -115,8 +139,17 @@ class _AlertDialog extends ConsumerWidget {
                     textAlign: TextAlign.center,
                     style: text.bodyLarge,
                   ),
+                  if (offlineKept) ...<Widget>[
+                    const SizedBox(height: FidjuSpacing.md),
+                    Text(
+                      l10n.alertOfflineQueuedReason,
+                      key: const ValueKey<String>('alert-dialog-offline-reason'),
+                      textAlign: TextAlign.center,
+                      style: text.bodyLarge!.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ],
                   const SizedBox(height: FidjuSpacing.xxl),
-                  if (!failed || canRetry) ...<Widget>[
+                  if (!queued && (!failed || canRetry)) ...<Widget>[
                     if (state.canSend)
                       FidjuButton(
                         key: const ValueKey<String>('alert-send'),
@@ -139,7 +172,7 @@ class _AlertDialog extends ConsumerWidget {
                   if (!sending)
                     FidjuButton(
                       key: const ValueKey<String>('alert-cancel'),
-                      label: failed ? l10n.alertBackToTracking : l10n.alertCancel,
+                      label: failed || queued ? l10n.alertBackToTracking : l10n.alertCancel,
                       variant: FidjuButtonVariant.secondary,
                       onPressed: () => Navigator.of(context).pop(false),
                     ),
@@ -249,19 +282,16 @@ class _InactiveSendButton extends StatelessWidget {
   }
 }
 
-/// Pastille ronde de la fenêtre : alerte à la confirmation, point d'interrogation
-/// quand l'envoi n'est pas confirmé, point d'exclamation quand il est refusé.
+/// Pastille ronde de la fenêtre : alerte à la confirmation, horloge quand l'alerte est gardée,
+/// point d'interrogation quand l'envoi n'est pas confirmé, point d'exclamation quand il est
+/// refusé.
 class _RoundIcon extends StatelessWidget {
-  const _RoundIcon({required this.failed, required this.retry});
+  const _RoundIcon({required this.icon});
 
-  final bool failed;
-  final bool retry;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
-    final IconData icon = !failed
-        ? Icons.warning_amber_rounded
-        : (retry ? Icons.help_outline : Icons.error_outline);
     return ExcludeSemantics(
       child: DecoratedBox(
         decoration: const BoxDecoration(color: FidjuColors.redLight, shape: BoxShape.circle),
@@ -282,6 +312,8 @@ String alertFailureText(AppLocalizations l10n, AlertFailure failure) => switch (
   AlertFailure.sessionRequired => l10n.alertFailureSessionRequired,
   AlertFailure.notFound => l10n.alertFailureNotFound,
   AlertFailure.refused => l10n.alertFailureRefused,
+  AlertFailure.accountDisabled => l10n.alertFailureAccountDisabled,
+  AlertFailure.expired => l10n.alertFailureExpired,
   AlertFailure.network => l10n.alertFailureNetwork,
   AlertFailure.serverBusy => l10n.alertFailureServerBusy,
   AlertFailure.inProgress => l10n.alertFailureInProgress,

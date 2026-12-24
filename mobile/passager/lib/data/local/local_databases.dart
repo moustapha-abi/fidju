@@ -87,10 +87,27 @@ class LocalDatabases {
   Future<void> close() => outbox.close();
 }
 
-/// Base locale ouverte. L'app l'ouvrira avant `runApp` (`LocalDatabases.open`) et la
-/// fournira par [localDatabasesOverrides] ; tant qu'elle ne l'est pas, la lecture lève.
-/// Pas encore branchée dans `main.dart` : la commande en file hors ligne attend une
-/// décision (issue #287).
+/// Ouvre la base du dossier de l'app (`LocalDatabases.open`). Remplaçable en test.
+typedef LocalDatabasesOpener = Future<LocalDatabases> Function();
+
+/// Ouverture réelle, dans le dossier de support de l'app.
+Future<LocalDatabases> openLocalDatabases() async =>
+    LocalDatabases.open(directory: await LocalDatabases.defaultDirectory());
+
+/// Ouverture au démarrage : `null` si elle échoue, quelle que soit l'erreur (dossier
+/// inaccessible, base illisible, exclusion de sauvegarde refusée). L'app démarre alors sans
+/// file locale. L'erreur n'est ni gardée ni journalisée (elle pourrait citer un chemin) et
+/// rien n'est effacé.
+Future<LocalDatabases?> tryOpenLocalDatabases([LocalDatabasesOpener open = openLocalDatabases]) async {
+  try {
+    return await open();
+  } on Object {
+    return null;
+  }
+}
+
+/// Base locale ouverte. `main()` l'ouvre avant `runApp` ([tryOpenLocalDatabases]) et la
+/// fournit par [localDatabasesOverrides] ; tant qu'elle ne l'est pas, la lecture lève.
 final Provider<LocalDatabases> localDatabasesProvider = Provider<LocalDatabases>(
   (Ref ref) => throw UnimplementedError('localDatabasesProvider doit être fourni par l\'app'),
 );

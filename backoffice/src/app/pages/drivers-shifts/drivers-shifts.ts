@@ -1,8 +1,12 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
+  Injector,
+  OnDestroy,
   OnInit,
   signal,
 } from '@angular/core';
@@ -12,22 +16,28 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
 import { DriverApi, ShiftListQuery } from '../../api/driver-api.service';
-import { Driver, Shift, SHIFT_STATUSES, ShiftStatus } from '../../api/driver.models';
+import { Driver, Shift, SHIFT_STATUSES, ShiftStatus, ShiftSummary } from '../../api/driver.models';
 import { FleetApi } from '../../api/fleet-api.service';
 import { Vehicle } from '../../api/fleet.models';
 import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
 import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
 import { dakarDayStartUtc, durationParts } from '../../shared/dakar-time';
+import { Drawer } from '../../shared/drawer';
 import { ErrorAlert } from '../../shared/error-alert';
-import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
+import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../shared/format.pipes';
+import { LiveMessage } from '../../shared/live-message';
 import { DriversList } from './drivers/drivers-list';
 import { PlannedShifts } from './planning/planned-shifts';
 import { driverDisplayName, PLANNED_SHIFT_ROLES } from './planning/planning-format';
 import { BackHome } from '../../shared/back-home';
+import { ShiftClose } from './shift-close/shift-close';
 
 /** Rôles du contrat (`x-roles`) de `listShifts`. */
 export const SHIFT_READ_ROLES: readonly BackofficeRole[] = ['OPERATOR', 'FLEET_MANAGER', 'ADMIN'];
+
+/** Rôle du contrat (`x-roles`) de `closeShiftByManager` : l'administrateur n'est pas admis. */
+export const SHIFT_CLOSE_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER'];
 
 /** Taille d'une page de services (`limit`, de 1 à 100 dans le contrat). */
 export const SHIFT_PAGE_SIZE = 20;
@@ -72,8 +82,9 @@ type PeriodError = 'invalidFrom' | 'invalidTo' | 'toBeforeFrom';
 
 /**
  * « Chauffeurs et services », partie services (L1-DRV-01, partie 2) : liste des services ouverts
- * et fermés, filtrée par statut, véhicule et période, page par page. Lecture seule. Le chauffeur
- * est désigné par son nom (`listDrivers`), à défaut par son identifiant (`driverId`).
+ * et fermés, filtrée par statut, véhicule et période, page par page. Le chauffeur est désigné par
+ * son nom (`listDrivers`), à défaut par son identifiant (`driverId`). Seule action : le
+ * gestionnaire de flotte ferme un service oublié, dans un volet (`ShiftClose`).
  *
  * Au-dessus, le planning des services (L1-DRV-04), montré au seul gestionnaire de flotte et à
  * l'administrateur (`x-roles` des créneaux planifiés) : l'opérateur ne voit que les services.
@@ -92,16 +103,20 @@ type PeriodError = 'invalidFrom' | 'invalidTo' | 'toBeforeFrom';
     ErrorAlert,
     PlannedShifts,
     DriversList,
+    Drawer,
+    ShiftClose,
   ],
   templateUrl: './drivers-shifts.html',
   styleUrl: './drivers-shifts.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class DriversShifts implements OnInit {
+export class DriversShifts implements OnInit, OnDestroy {
   private readonly driverApi = inject(DriverApi);
   private readonly fleetApi = inject(FleetApi);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   private shiftsRequest?: Subscription;
   private vehiclesRequest?: Subscription;
   private driversRequest?: Subscription;
@@ -141,6 +156,18 @@ export class DriversShifts implements OnInit {
 
   protected readonly errorKey = errorMessageKey;
 
+  /** Geste « Fermer le service » : gestionnaire de flotte seulement. */
+  protected readonly canClose = computed(() => this.auth.hasAnyRole(SHIFT_CLOSE_ROLES));
+  /** Service dont le volet de fermeture est ouvert. */
+  protected readonly closing = signal<Shift | null>(null);
+  protected readonly closeSending = signal(false);
+  /** Réponse de la fermeture réussie, affichée par le volet. */
+  protected readonly closeDone = signal<ShiftSummary | null>(null);
+  /** La liste affichée est peut-être dépassée : relue à la fermeture du volet. */
+  private listStale = false;
+  /** Message de page après une fermeture réussie. */
+  protected readonly closedNotice = new LiveMessage<{ name: string; plate: string }>();
+
   /** Planning des services : gestionnaire de flotte et administrateur seulement. */
   protected readonly canPlan = computed(() => this.auth.hasAnyRole(PLANNED_SHIFT_ROLES));
 
@@ -148,6 +175,96 @@ export class DriversShifts implements OnInit {
     this.loadVehicles();
     this.loadDrivers();
     this.loadShifts();
+  }
+
+  ngOnDestroy(): void {
+    this.closedNotice.cancel();
+  }
+
+  protected openClose(shift: Shift): void {
+    this.closedNotice.set(null);
+    this.closeDone.set(null);
+    this.listStale = false;
+    this.closing.set(shift);
+  }
+
+  /** Jour et heure de Dakar de l'ouverture d'un service. */
+  protected startedParts(shift: Shift): { day: string; time: string } {
+    const [day, time] = formatDakarDateTime(shift.startedAt).split(' · ');
+    return { day, time };
+  }
+
+  protected displayName(shift: Shift): string {
+    return this.driverName(shift) ?? shift.driverId;
+  }
+
+  /** Dernier relevé du tricycle du service, `null` s'il n'est pas lu. */
+  protected lastReading(shift: Shift): number | null {
+    return this.vehicleItems().find((item) => item.id === shift.vehicle.id)?.odometerKm ?? null;
+  }
+
+  /** Fermeture réussie : la ligne prend la réponse du serveur, le relevé du tricycle aussi. */
+  protected shiftClosed(summary: ShiftSummary): void {
+    const closed = summary.shift;
+    this.closeDone.set(summary);
+    const state = this.shifts();
+    const items =
+      this.applied.status === 'OPEN'
+        ? state.items.filter((item) => item.id !== closed.id)
+        : state.items.map((item) => (item.id === closed.id ? closed : item));
+    this.shifts.set({ ...state, items });
+    // La liste filtrée sur « Ouvert » avec une page suivante est relue : une liste vide serait
+    // fausse.
+    if (items.length === 0 && state.nextCursor) {
+      this.listStale = true;
+    }
+    const vehicles = this.vehicles();
+    if (vehicles.kind === 'loaded' && typeof closed.endOdometerKm === 'number') {
+      const odometerKm = closed.endOdometerKm;
+      this.vehicles.set({
+        kind: 'loaded',
+        items: vehicles.items.map((item) =>
+          item.id === closed.vehicle.id ? { ...item, odometerKm } : item,
+        ),
+      });
+    }
+  }
+
+  protected closeListStale(): void {
+    this.listStale = true;
+  }
+
+  /** Sortie du volet ; `refresh` relit la liste. */
+  protected leaveClose(refresh = false): void {
+    const shift = this.closing();
+    if (!shift || this.closeSending()) {
+      return;
+    }
+    const done = this.closeDone();
+    this.closing.set(null);
+    this.closeDone.set(null);
+    if (done) {
+      this.closedNotice.set({ name: this.displayName(shift), plate: shift.vehicle.plateNumber });
+    }
+    if (refresh || this.listStale) {
+      this.listStale = false;
+      this.loadShifts();
+    }
+    this.restoreFocus(shift.id);
+  }
+
+  /** Si le lien qui a ouvert le volet a disparu, le focus va au titre du bloc « Services ». */
+  private restoreFocus(shiftId: string): void {
+    afterNextRender(
+      () => {
+        const root = this.host.nativeElement;
+        const link = Array.from(root.querySelectorAll<HTMLElement>('[data-shift-close]')).find(
+          (item) => item.dataset['shiftClose'] === shiftId,
+        );
+        (link ?? root.querySelector<HTMLElement>('#shifts-title'))?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   /** Chauffeurs, toutes les pages de `listDrivers` (note moyenne jamais lue), pour les noms. */
@@ -180,6 +297,7 @@ export class DriversShifts implements OnInit {
    * compris) est abandonnée : ses lignes ne rejoignent jamais la nouvelle liste.
    */
   protected loadShifts(): void {
+    this.closedNotice.set(null);
     this.shifts.set({ ...INITIAL_SHIFTS });
     this.shiftsRequest?.unsubscribe();
     this.shiftsRequest = this.driverApi

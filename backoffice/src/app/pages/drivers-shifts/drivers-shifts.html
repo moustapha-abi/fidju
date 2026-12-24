@@ -15,7 +15,15 @@
 <!-- Services -->
 <section class="block" aria-labelledby="shifts-title">
   <div class="block-head">
-    <h2 id="shifts-title" class="block-title">{{ 'shifts.title' | translate }}</h2>
+    <h2 id="shifts-title" class="block-title" tabindex="-1">{{ 'shifts.title' | translate }}</h2>
+  </div>
+  <div class="closed-notice" role="status">
+    @if (closedNotice.current(); as notice) {
+      <p class="alert alert-success">
+        <strong>{{ 'shifts.close.pageDoneTitle' | translate: notice }}</strong>
+        {{ 'shifts.close.pageDoneText' | translate }}
+      </p>
+    }
   </div>
   <p class="block-intro">{{ 'shifts.servicesIntro' | translate }}</p>
 
@@ -205,10 +213,35 @@
                 <span class="badge" [class]="'status-' + shift.status">
                   {{ statusKey(shift.status) | translate }}
                 </span>
+                @if (shift.status === 'CLOSED' && shift.closedByRole === 'FLEET_MANAGER') {
+                  <span class="sub mark">{{ 'shifts.table.closedByManager' | translate }}</span>
+                }
+                @if (shift.status === 'OPEN' && canClose()) {
+                  <button
+                    type="button"
+                    class="btn btn-link close-link"
+                    [attr.data-shift-close]="shift.id"
+                    [attr.aria-label]="
+                      'shifts.close.actionLabel'
+                        | translate
+                          : {
+                              name: displayName(shift),
+                              day: startedParts(shift).day,
+                              time: startedParts(shift).time,
+                            }
+                    "
+                    (click)="openClose(shift)"
+                  >
+                    {{ 'shifts.close.action' | translate }}
+                  </button>
+                }
               </td>
               <td>
                 @if (shift.endedAt) {
                   {{ shift.endedAt | fjDateTime }}
+                  @if (shift.closedByRole === 'FLEET_MANAGER') {
+                    <span class="sub mark">{{ 'shifts.table.closingTime' | translate }}</span>
+                  }
                 } @else {
                   <span class="muted">{{ 'shifts.table.notEnded' | translate }}</span>
                 }
@@ -216,6 +249,9 @@
               <td class="num">
                 @if (duration(shift); as length) {
                   {{ 'shifts.table.durationValue' | translate: length }}
+                  @if (shift.closedByRole === 'FLEET_MANAGER') {
+                    <span class="sub mark">{{ 'shifts.table.untilClosing' | translate }}</span>
+                  }
                 } @else {
                   <span class="muted">{{ 'shifts.table.noValue' | translate }}</span>
                 }
@@ -270,3 +306,40 @@
 
 <!-- Chauffeurs et leur disponibilité (L1-DSP-02, partie 2c) -->
 <fj-drivers-list />
+
+<!-- Fermeture d'un service oublié : gestionnaire de flotte seulement (ADR 0021) -->
+@if (canClose() && closing(); as shift) {
+  <fj-drawer
+    [title]="(closeDone() ? 'shifts.close.doneTitle' : 'shifts.close.title') | translate"
+    [subtitle]="
+      closeDone()
+        ? ('shifts.close.doneSubtitle'
+          | translate: { name: displayName(shift), plate: shift.vehicle.plateNumber })
+        : ('shifts.close.subtitle'
+          | translate
+            : {
+                name: displayName(shift),
+                plate: shift.vehicle.plateNumber,
+                day: startedParts(shift).day,
+                time: startedParts(shift).time,
+              })
+    "
+    closeLabelKey="shifts.close.backToList"
+    savingKey="shifts.close.sending"
+    doneAnnouncement="shifts.close.doneTitle"
+    [fill]="true"
+    [busy]="closeSending()"
+    (closed)="leaveClose()"
+  >
+    <fj-shift-close
+      [shift]="shift"
+      [driverName]="displayName(shift)"
+      [lastReadingKm]="lastReading(shift)"
+      [readingFailed]="vehicles().kind === 'error'"
+      (sending)="closeSending.set($event)"
+      (closed)="shiftClosed($event)"
+      (stale)="closeListStale()"
+      (leave)="leaveClose($event === 'refresh')"
+    />
+  </fj-drawer>
+}

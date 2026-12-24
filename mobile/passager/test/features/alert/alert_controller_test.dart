@@ -327,6 +327,57 @@ void main() {
     expect(state().phase, AlertPhase.sent);
   });
 
+  group('compte désactivé pendant l\'envoi direct', () {
+    /// Lance un envoi retenu, puis désactive le compte. L'envoi est rendu dans un
+    /// enregistrement : une fonction `async` ne peut pas rendre un futur sans l'attendre.
+    Future<({Future<void> sending})> sendThenDisable() async {
+      gateway.gate = Completer<void>();
+      controller().open(rideId);
+      await settle();
+      final Future<void> sending = controller().send();
+      session.endsSession = true;
+      await session.endBecause(SessionEndReason.accountDisabled);
+      return (sending: sending);
+    }
+
+    test('refus du cœur : « non envoyée », lisible, sans renvoi ; effacé au compte suivant', () async {
+      gateway.answer = () => const AlertRefused(AlertFailure.forbidden);
+      final Future<void> sending = (await sendThenDisable()).sending;
+      gateway.gate!.complete();
+      await sending;
+
+      expect(state().phase, AlertPhase.failed);
+      expect(state().failure, AlertFailure.accountDisabled);
+      expect(state().canSend, isFalse);
+      controller().close();
+      expect(state().showsNotice, isTrue);
+
+      session.openSession(userId: 'u-2');
+      await settle();
+
+      expect(state().rideId, isNull);
+      expect(state().showsNotice, isFalse);
+    });
+
+    test('201 arrivé malgré tout : « envoyée », jamais « non envoyée »', () async {
+      final Future<void> sending = (await sendThenDisable()).sending;
+      gateway.gate!.complete();
+      await sending;
+
+      expect(state().phase, AlertPhase.sent);
+    });
+
+    test('aucune réponse : rien n\'est affirmé', () async {
+      gateway.answer = () => const AlertRetry(AlertFailure.network);
+      final Future<void> sending = (await sendThenDisable()).sending;
+      gateway.gate!.complete();
+      await sending;
+
+      expect(state().failure, AlertFailure.unexpected);
+      expect(state().canSend, isFalse);
+    });
+  });
+
   group('fin de session et changement de compte', () {
     test('la session se ferme : course, clé et état sont oubliés, aucun renvoi', () async {
       gateway.answer = () => const AlertRetry(AlertFailure.network);
