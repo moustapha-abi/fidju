@@ -9,6 +9,7 @@ import { Observable } from 'rxjs';
 import {
   ActivatedRouteSnapshot,
   provideRouter,
+  Router,
   RouterStateSnapshot,
   UrlTree,
 } from '@angular/router';
@@ -20,6 +21,8 @@ import {
   VehiclePositionData,
 } from '../../../testing/fake-realtime';
 import { problem } from '../../../testing/fleet-fixtures';
+import { priceEstimate } from '../../../testing/pricing-fixtures';
+import { FakePlaceMap, ride } from '../../../testing/ride-fixtures';
 import {
   FakeFleetMap,
   liveStatus,
@@ -50,6 +53,8 @@ import {
   LiveFleet,
 } from './live-fleet';
 import { driverName, formatPositionTime, markerState, positionAge } from './live-fleet-format';
+import { PLACE_MAP_FACTORY } from '../rides/new-ride/place-map-adapter';
+import { CreatedRideHandoff } from '../rides/created-ride-handoff';
 import { expectBackHome } from '../../../testing/back-home';
 import { UNASSIGNED_REFRESH_SECONDS } from '../unassigned-rides/unassigned-rides';
 
@@ -124,6 +129,7 @@ describe('Flotte en direct', () => {
   let root: HTMLElement;
   let auth: FakeAuthService;
   let map: FakeFleetMap;
+  let placeMap: FakePlaceMap;
   let realtime: FakeRealtimeService;
   /** Écouteurs encore actifs sur `/topic/fleet/positions` (messages) et sur le suivi de ses sessions. */
   let positionListeners = 0;
@@ -146,6 +152,7 @@ describe('Flotte en direct', () => {
   async function render(roles: readonly BackofficeRole[] = ['OPERATOR']) {
     auth = new FakeAuthService(roles);
     map = new FakeFleetMap();
+    placeMap = new FakePlaceMap();
     realtime = new FakeRealtimeService();
     countPositionListeners(realtime);
     TestBed.configureTestingModule({
@@ -158,6 +165,7 @@ describe('Flotte en direct', () => {
         provideFakeAuth(auth),
         provideFakeRealtime(realtime),
         { provide: FLEET_MAP_FACTORY, useValue: map.factory() },
+        { provide: PLACE_MAP_FACTORY, useValue: placeMap.factory() },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -311,6 +319,225 @@ describe('Flotte en direct', () => {
       .replace(/\s+/g, ' ')
       .trim();
   }
+
+  describe('course pour un client qui appelle (L1-RID-02)', () => {
+    const CREATE = 'Créer une course pour un client';
+    const OPERATOR_RIDES_URL = '/api/v1/operator/rides';
+    const ESTIMATES_URL = '/api/v1/pricing/estimates';
+    const PHONE = '+221770000000';
+    const CREATED = ride({
+      id: 'r-new',
+      origin: 'OPERATEUR',
+      status: 'RECHERCHE',
+      passenger: { id: null, displayName: 'Client DÉMO', phoneNumber: PHONE },
+      vehicle: null,
+      driver: null,
+    });
+
+    /** `scrollIntoView` n'existe pas dans le DOM de test : il est simulé. */
+    const nativeScrollIntoView = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      'scrollIntoView',
+    );
+
+    beforeEach(() => {
+      Object.defineProperty(Element.prototype, 'scrollIntoView', {
+        configurable: true,
+        writable: true,
+        value: vi.fn(),
+      });
+    });
+
+    /** Espionne le renvoi, sans route dans ce test. */
+    function watchNavigation() {
+      return vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    }
+
+    afterEach(() => {
+      if (nativeScrollIntoView) {
+        Object.defineProperty(Element.prototype, 'scrollIntoView', nativeScrollIntoView);
+      } else {
+        delete (Element.prototype as Partial<Element>).scrollIntoView;
+      }
+    });
+
+    function drawer(): HTMLDialogElement | null {
+      return root.querySelector('dialog');
+    }
+
+    function drawerButton(label: string): HTMLButtonElement {
+      const found = Array.from(drawer()?.querySelectorAll('button') ?? []).find(
+        (item) => text(item) === label,
+      );
+      if (!found) {
+        throw new Error(`Bouton du volet introuvable : ${label}`);
+      }
+      return found;
+    }
+
+    async function open() {
+      const opener = button(CREATE);
+      opener.focus();
+      opener.click();
+      await settle();
+    }
+
+    async function type(id: string, value: string) {
+      const input = drawer()?.querySelector(`#${id}`) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      await settle();
+    }
+
+    async function submit() {
+      drawer()?.querySelector('form')?.dispatchEvent(new Event('submit'));
+      await settle();
+    }
+
+    /** Volet ouvert, numéro et points saisis, tarif affiché, puis création envoyée. */
+    async function sendRide(): Promise<TestRequest> {
+      await open();
+      await type('new-ride-phone', '77 000 00 00');
+      placeMap.click([-16.2719, 12.5681]);
+      await settle();
+      placeMap.click([-16.2654, 12.5797]);
+      await settle();
+      await submit();
+      http
+        .expectOne((r) => r.url === ESTIMATES_URL)
+        .flush(priceEstimate(), { status: 201, statusText: 'Created' });
+      await settle();
+      await submit();
+      return http.expectOne((r) => r.method === 'POST' && r.url === OPERATOR_RIDES_URL);
+    }
+
+    it('montre le bouton à l’opérateur, dans l’en-tête', async () => {
+      await load();
+      expect(text(root.querySelector('.page-header button'))).toBe(CREATE);
+      expect(drawer()).toBeNull();
+    });
+
+    it.each(BACKOFFICE_ROLES.filter((role) => role !== 'OPERATOR'))(
+      'ne montre pas le bouton au rôle %s',
+      async (role) => {
+        await load([ON_RIDE], [role]);
+        expect(hasButton(CREATE)).toBe(false);
+      },
+    );
+
+    it('ouvre le volet sur la flotte, puis rend le focus au bouton à la fermeture, sans rien envoyer', async () => {
+      await load();
+      await open();
+      expect(text(drawer()?.querySelector('.drawer-title'))).toBe('Nouvelle course');
+      expect(text(drawer()?.querySelector('.drawer-subtitle'))).toBe('Pour un client qui appelle');
+      expect(rows()).toHaveLength(3);
+
+      drawerButton('Fermer').click();
+      await settle();
+      expect(drawer()).toBeNull();
+      expect(document.activeElement).toBe(button(CREATE));
+      http.expectNone((r) => r.method === 'POST');
+    });
+
+    it('après la création, ferme le volet et renvoie vers « Courses », sans rien de la course', async () => {
+      await load();
+      const navigate = watchNavigation();
+      const request = await sendRide();
+      request.flush(CREATED, { status: 201, statusText: 'Created' });
+      await settle();
+
+      expect(drawer()).toBeNull();
+      expect(navigate.mock.calls).toEqual([[['/courses']]]);
+      const handoff = TestBed.inject(CreatedRideHandoff);
+      expect(handoff.take()).toBe(true);
+      expect(handoff.take()).toBe(false);
+    });
+
+    it('ne ferme pas le volet pendant l’envoi ; coupure : même clé au renvoi, puis « Courses » à la fermeture, sans envoi', async () => {
+      await load();
+      const navigate = watchNavigation();
+      const first = await sendRide();
+      expect(drawerButton('Fermer').disabled).toBe(true);
+      drawer()?.dispatchEvent(new Event('cancel', { cancelable: true }));
+      await settle();
+      expect(drawer()).not.toBeNull();
+
+      first.error(new ProgressEvent('error'), { status: 0, statusText: '' });
+      await settle();
+      await submit();
+      const second = http.expectOne((r) => r.url === OPERATOR_RIDES_URL);
+      expect(second.request.headers.get('Idempotency-Key')).toBe(
+        first.request.headers.get('Idempotency-Key'),
+      );
+      second.error(new ProgressEvent('error'), { status: 0, statusText: '' });
+      await settle();
+      expect(navigate).not.toHaveBeenCalled();
+
+      drawerButton('Fermer').click();
+      await settle();
+      expect(drawer()).toBeNull();
+      expect(navigate.mock.calls).toEqual([[['/courses']]]);
+      expect(TestBed.inject(CreatedRideHandoff).take()).toBe(false);
+      http.expectNone((r) => r.method === 'POST');
+    });
+
+    it('reste sur la flotte quand le volet se ferme après un refus sans issue inconnue', async () => {
+      await load();
+      const navigate = watchNavigation();
+      const request = await sendRide();
+      request.flush(problem(422, 'INVALID_PHONE_NUMBER'), { status: 422, statusText: 'Refus' });
+      await settle();
+
+      drawerButton('Fermer').click();
+      await settle();
+      expect(drawer()).toBeNull();
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it.each([401, 403])(
+      'un refus %i à l’envoi ferme le volet, efface la flotte et affiche le refus',
+      async (status) => {
+        await load();
+        const request = await sendRide();
+        request.flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(drawer()).toBeNull();
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('[data-testid="live-fleet-error"]')).not.toBeNull();
+        expect(hasButton('Se reconnecter')).toBe(status === 401);
+        await tick();
+        http.expectNone((r) => r.url === POSITIONS_URL || r.method === 'POST');
+      },
+    );
+
+    it('abandonne la relecture en cours au refus : sa réponse ne réaffiche pas la flotte', async () => {
+      await load();
+      const request = await sendRide();
+      await tick();
+      const reread = expectPositions();
+      request.flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Refus' });
+      await settle();
+
+      expect(reread.cancelled).toBe(true);
+      expect(rows()).toHaveLength(0);
+    });
+
+    it('ferme le volet quand la relecture de la flotte est refusée', async () => {
+      await load();
+      await open();
+      await tick();
+      expectPositions().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Refus' });
+      await settle();
+
+      expect(drawer()).toBeNull();
+      expect(rows()).toHaveLength(0);
+      http.expectNone((r) => r.method === 'POST');
+    });
+  });
 
   describe('chargement', () => {
     it('lit toutes les pages de listLatestVehiclePositions, par pages de 100, puis affiche la liste', async () => {

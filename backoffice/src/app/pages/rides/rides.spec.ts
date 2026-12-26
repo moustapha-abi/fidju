@@ -23,6 +23,7 @@ import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
 import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
+import { CreatedRideHandoff } from './created-ride-handoff';
 import { KnownRides } from './ride-feed';
 import { RidesPage } from './rides-page';
 import { formatPhoneNumber } from './ride-format';
@@ -126,7 +127,10 @@ describe('Courses : liste', () => {
   let auth: FakeAuthService;
   let realtime: FakeRealtimeService;
 
-  async function render(roles: readonly BackofficeRole[] = ['OPERATOR']) {
+  async function render(
+    roles: readonly BackofficeRole[] = ['OPERATOR'],
+    beforeCreate: () => void = () => undefined,
+  ) {
     auth = new FakeAuthService(roles);
     realtime = new FakeRealtimeService();
     TestBed.configureTestingModule({
@@ -141,6 +145,7 @@ describe('Courses : liste', () => {
       ],
     });
     http = TestBed.inject(HttpTestingController);
+    beforeCreate();
     fixture = TestBed.createComponent(Rides);
     root = fixture.nativeElement as HTMLElement;
     await settle();
@@ -481,6 +486,28 @@ describe('Courses : liste', () => {
       expect(text(root.querySelector('[data-testid="rides-summary"]'))).toMatch(
         /^Aucune course affichée · liste lue le /,
       );
+    });
+  });
+
+  describe('course créée depuis « Flotte en direct » (L1-RID-02)', () => {
+    it('affiche une seule fois le message de création, avec la liste sans filtre', async () => {
+      await render(['OPERATOR'], () => TestBed.inject(CreatedRideHandoff).leave());
+      expectRides().flush({ items: [OPERATOR], nextCursor: null });
+      await settle();
+      const zone = root.querySelector('.notice-zone');
+      expect(zone?.getAttribute('role')).toBe('status');
+      expect(text(zone)).toBe('Course créée. Elle apparaît en tête de la liste, sans filtre.');
+      expect(root.querySelectorAll('.alert-success')).toHaveLength(1);
+      expect(rows()).toHaveLength(1);
+
+      // « Courses » rouvert : le message n'est plus dû.
+      fixture.destroy();
+      const again = TestBed.createComponent(Rides);
+      again.detectChanges();
+      await again.whenStable();
+      again.detectChanges();
+      expectRides().flush({ items: [OPERATOR], nextCursor: null });
+      expect(text((again.nativeElement as HTMLElement).querySelector('.notice-zone'))).toBe('');
     });
   });
 
