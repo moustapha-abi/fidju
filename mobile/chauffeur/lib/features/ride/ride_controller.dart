@@ -640,7 +640,10 @@ class RideController extends Notifier<RideState> {
     final DateTime? deadline = ride.mobilePaymentDeadlineAt;
     if (stage == RideWaveStage.waiting && deadline != null) {
       final Duration left = deadline.difference(ref.read(rideClockProvider)());
-      _waveDeadline = Timer(left.isNegative ? Duration.zero : left, _onWaveDeadline);
+      _waveDeadline = Timer(
+        left.isNegative ? Duration.zero : left,
+        () => _onWaveDeadline(ride.id),
+      );
     }
   }
 
@@ -656,10 +659,12 @@ class RideController extends Notifier<RideState> {
     _waveDeadline = null;
   }
 
-  /// L'échéance du délai d'attente est atteinte : l'écran propose l'encaissement.
-  void _onWaveDeadline() {
+  /// L'échéance du délai d'attente de la course [rideId] est atteinte : l'écran propose
+  /// l'encaissement. Sans effet si la course affichée n'est pas celle-là.
+  void _onWaveDeadline(String rideId) {
+    if (!ref.mounted || state.phase != RidePhase.completed) return;
     final DriverRide? ride = state.ride;
-    if (!ref.mounted || state.phase != RidePhase.completed || ride == null) return;
+    if (ride == null || ride.id != rideId) return;
     final RideWaveStage? stage = waveStageOf(ride, ref.read(rideClockProvider)());
     if (stage != null && stage != state.waveStage) state = state.copyWith(waveStage: stage);
   }
