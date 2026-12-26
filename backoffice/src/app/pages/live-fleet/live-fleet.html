@@ -1,6 +1,13 @@
 <header class="page-header">
   <!-- Titre ciblable : le focus y revient quand le bandeau des alertes de sécurité se vide. -->
-  <h1 id="live-fleet-title" class="page-title" tabindex="-1">{{ 'nav.fleet' | translate }}</h1>
+  <div class="page-head-row">
+    <h1 id="live-fleet-title" class="page-title" tabindex="-1">{{ 'nav.fleet' | translate }}</h1>
+    @if (canCreate()) {
+      <button type="button" class="btn btn-primary" (click)="openCreate()">
+        {{ 'rides.create' | translate }}
+      </button>
+    }
+  </div>
   <p class="page-intro" data-testid="live-fleet-intro">{{ 'liveFleet.intro' | translate }}</p>
   <!-- Mode actif (connexion en cours, positions en direct ou relecture toutes les 5 s), comme sur
        « Courses » ; son changement est annoncé une fois par la zone polie ci-dessous, jamais à
@@ -59,6 +66,12 @@
     {{ current.key | translate: current.params }}
   }
 </p>
+
+<div class="notice-zone" role="status" aria-live="polite">
+  @if (notice(); as key) {
+    <div class="alert alert-success">{{ key | translate }}</div>
+  }
+</div>
 
 <!-- Alertes de sécurité : en tête de l'écran, avant la carte, tant qu'il y en a une à suivre. -->
 <fj-safety-alerts [now]="now()" [selectedId]="selectedAlertId()" (located)="locateAlert($event)" />
@@ -263,3 +276,19 @@
     </section>
   </div>
 </div>
+
+@if (creating()) {
+  <fj-drawer
+    [title]="'rides.new.title' | translate"
+    [subtitle]="'rides.new.subtitle' | translate"
+    [busy]="savingRide()"
+    (closed)="closeCreate()"
+  >
+    <fj-new-ride-form
+      (saved)="rideCreated()"
+      (cancelled)="closeCreate()"
+      (busy)="savingRide.set($event)"
+      (denied)="accessRefused($event)"
+    />
+  </fj-drawer>
+}

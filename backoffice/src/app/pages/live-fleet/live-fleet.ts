@@ -24,6 +24,7 @@ import { Zone } from '../../api/zone.models';
 import { AuthService } from '../../auth/auth.service';
 import { BACKOFFICE_ROLES, BackofficeRole } from '../../auth/roles';
 import { FLEET_POSITIONS_TOPIC, RealtimeService } from '../../realtime/realtime.service';
+import { Drawer } from '../../shared/drawer';
 import { LiveMessage } from '../../shared/live-message';
 import {
   applyPushedPosition,
@@ -47,6 +48,8 @@ import { SafetyAlerts } from './safety-alerts';
 import { SilentTabletAlerts } from './silent-tablet-alerts';
 import { UnassignedSummary } from './unassigned-summary';
 import { UNASSIGNED_RIDE_ROLES } from '../unassigned-rides/unassigned-rides';
+import { NewRideForm } from '../rides/new-ride/new-ride-form';
+import { RIDE_CREATE_ROLES } from '../rides/rides';
 import { FleetAlertsStore } from './fleet-alerts-store';
 import { BackHome } from '../../shared/back-home';
 
@@ -154,13 +157,20 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * attente de la plus ancienne et lien vers l'écran « Demandes sans chauffeur », qui garde le détail
  * et l'attribution. Les autres rôles ne voient pas le résumé et n'appellent pas l'API.
  *
- * Hors de cet écran pour le moment (maquette 5) : « Créer une course pour un client », remises de
- * caisse, autres alertes et bouton « Appeler ».
+ * Course pour un client qui appelle (L1-RID-02, maquette 5) : bouton dans l'en-tête, pour
+ * l'opérateur seul (`RIDE_CREATE_ROLES`), qui ouvre ici le volet « Nouvelle course » de « Courses »
+ * (`NewRideForm`). La flotte reste affichée et relue dessous ; après la création, l'opérateur reste
+ * sur cet écran. Un refus 401 ou 403, du volet ou de la lecture de la flotte, ferme le volet.
+ *
+ * Hors de cet écran pour le moment (maquette 5) : remises de caisse, autres alertes et bouton
+ * « Appeler ».
  */
 @Component({
   selector: 'fj-live-fleet',
   imports: [
     BackHome,
+    Drawer,
+    NewRideForm,
     TranslatePipe,
     FleetMap,
     OutOfZoneAlerts,
@@ -170,7 +180,7 @@ function isAccessRefusal(error: ApiError | null): boolean {
   ],
   providers: [FleetAlertsStore],
   templateUrl: './live-fleet.html',
-  styleUrl: './live-fleet.css',
+  styleUrls: ['./live-fleet.css', './live-fleet-header.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LiveFleet implements OnInit {
@@ -223,6 +233,14 @@ export class LiveFleet implements OnInit {
   protected readonly live = computed(() => this.mode() === 'live');
   /** Résumé des demandes sans chauffeur : rôles de `listUnassignedRides` seulement. */
   protected readonly canSeeUnassigned = computed(() => this.auth.hasAnyRole(UNASSIGNED_RIDE_ROLES));
+  /** Bouton « Créer une course pour un client » : rôles de `createOperatorRide` seulement. */
+  protected readonly canCreate = computed(() => this.auth.hasAnyRole(RIDE_CREATE_ROLES));
+  /** Volet « Nouvelle course » ouvert. */
+  protected readonly creating = signal(false);
+  /** Création en cours : le volet ne se ferme pas. */
+  protected readonly savingRide = signal(false);
+  /** Message de page après la création d'une course. */
+  protected readonly notice = signal<string | null>(null);
   /** Accès refusé (401 ou 403) : la relecture est arrêtée, la ligne du mode ne l'annonce plus. */
   protected readonly refreshPaused = computed(() => isAccessRefusal(this.fleet().error));
   /** Annonce d'un changement de mode (zone `aria-live` polie de l'introduction). */
@@ -452,6 +470,38 @@ export class LiveFleet implements OnInit {
 
   protected reconnect(): void {
     this.auth.login(this.router.url);
+  }
+
+  protected openCreate(): void {
+    this.notice.set(null);
+    this.savingRide.set(false);
+    this.creating.set(true);
+  }
+
+  /** Fermeture refusée pendant la création. Le volet rend le focus au bouton. */
+  protected closeCreate(): void {
+    if (!this.savingRide()) {
+      this.creating.set(false);
+    }
+  }
+
+  /** Course créée : volet fermé, message de page, sans le numéro du client. */
+  protected rideCreated(): void {
+    this.savingRide.set(false);
+    this.creating.set(false);
+    this.notice.set('rides.notice.created');
+  }
+
+  /**
+   * Refus d'accès (401 ou 403) d'une requête du volet, comme sur « Courses » : volet fermé, saisie
+   * abandonnée, données de la page effacées et erreur affichée. Une relecture en cours est
+   * abandonnée : sa réponse ne les réafficherait pas.
+   */
+  protected accessRefused(error: ApiError): void {
+    this.silentRequest = false;
+    this.resyncAfterRead = false;
+    this.request?.unsubscribe();
+    this.fail(error);
   }
 
   /** Ligne de la liste choisie : la carte se centre sur le véhicule, s'il a une position. */
@@ -710,6 +760,10 @@ export class LiveFleet implements OnInit {
     this.fleet.set({ kind: 'error', items: [], error });
     this.announce(null);
     if (isAccessRefusal(error)) {
+      // Saisie du client abandonnée, jamais envoyée après un refus.
+      this.creating.set(false);
+      this.savingRide.set(false);
+      this.notice.set(null);
       // Plus aucune position ne doit être reçue ni gardée, ni aucune requête relancée par le direct.
       this.closeLive();
     }
