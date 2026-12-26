@@ -210,7 +210,16 @@
     motif: function (v, d) { d.motif = +v; return false; },
     deconnecter: function () {},
     viaDispatch: function (v, d) { d.viaDispatch = true; },
-    alerteAck: function (v, d) { d.alerteAck = true; },
+    /* Bandeau compact des alertes de sécurité (parcours 6, issue #771) : une seule alerte dépliée à la fois */
+    saDetail: function (v, d) { d.saOuvert = d.saOuvert === v ? null : v; return false; },
+    saLocaliser: function (v, d) { d.saSel = d.saSel === v ? null : v; return false; },
+    saAccuser: function (v, d) { d.saVolet = v; return false; },
+    saFermer: function (v, d) { d.saVolet = null; return false; },
+    saEnvoyer: function (v, d) {
+      d.saVolet = null;
+      if (v === 'a1') { d.alerteAck = true; return 'bo-alerte-ack'; }
+      d.saAcc = d.saAcc || {}; d.saAcc[v] = true; return false;
+    },
     /* Étape du suivi d'où part l'alerte du passager : l'annulation et le retour y ramènent */
     alerteDepuis: function (v, d) { d.alerteDepuis = v; },
     remis: function (v, d) {

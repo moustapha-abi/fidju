@@ -494,9 +494,16 @@
         evt: { label: 'L\'opérateur reçoit l\'alerte', go: 'bo-alerte', set: { alerteChauffeur: true } },
         variantes: [{ label: 'Alerte en attente (partie 2)', net: false, go: 'c-alerte-envoyee', erreur: true }] },
       'bo-alerte': { app: 'bo', ecran: 'bo_alerte', ref: 5, statut: 'EN_COURSE', titre: 'Alerte reçue au back-office', heure: '10:33',
-        note: 'Bandeau rouge immédiat avec la course, les personnes et la position ; un SMS part si personne n\'accuse réception (délai à fixer).' },
-      'bo-alerte-ack': { app: 'bo', ecran: 'bo_alerte_ack', ref: 5, statut: 'EN_COURSE', titre: 'Prise en charge de l\'alerte', heure: '10:34',
-        note: 'L\'opérateur appelle le passager et le chauffeur, puis clôt l\'alerte avec un compte rendu.' }
+        note: 'Bandeau compact au-dessus de la carte : une ligne par alerte, avec les trois gestes. « Détails » déplie les personnes, la position et le SMS d\'escalade (L1-SAF-01, issue #771 ; README, proposition 66).',
+        variantes: [
+          { label: 'Une alerte à accuser', go: 'bo-alerte', set: { saCas: 'une', alerteAck: false, saOuvert: null, saSel: null, saVolet: null, saAcc: null } },
+          { label: 'Alerte dépliée', go: 'bo-alerte', set: { saCas: 'une', alerteAck: false, saOuvert: 'a1', saSel: null, saVolet: null, saAcc: null } },
+          { label: 'Une à accuser, une accusée', go: 'bo-alerte', set: { saCas: 'deux', alerteAck: false, saOuvert: null, saSel: null, saVolet: null, saAcc: null } },
+          { label: 'Trois alertes, dont une sans position', go: 'bo-alerte', set: { saCas: 'trois', alerteAck: false, saOuvert: null, saSel: null, saVolet: null, saAcc: null } },
+          { label: 'Quatre alertes : la liste défile', go: 'bo-alerte', set: { saCas: 'quatre', alerteAck: false, saOuvert: null, saSel: null, saVolet: null, saAcc: null } }
+        ] },
+      'bo-alerte-ack': { app: 'bo', ecran: 'bo_alerte_ack', ref: 5, statut: 'EN_COURSE', titre: 'Réception accusée', heure: '10:34',
+        note: 'Réception accusée : la ligne passe en blanc cerclé de rouge et reste affichée tant que l\'alerte est ouverte ou accusée. « Détails » montre l\'heure et le rôle de l\'accusé.' }
     }
   });
 
