@@ -3287,8 +3287,13 @@ paths:
 
         **Contrôles**, après les contrôles d'accès communs (`403 TABLET_IDENTITY_REQUIRED`,
         `403 TABLET_REVOKED`, `403 FORBIDDEN`, section « Sécurité et rôles ») :
+        - `countersStartedAt` postérieur au `reportedAt` du même signalement, tel qu'envoyé (avant
+          qu'il soit ramené à l'heure de réception) : `400 VALIDATION_ERROR`, rien n'est appliqué.
+          La comparaison porte sur deux heures de la même horloge, celle du téléphone : une horloge
+          en avance ne bloque donc pas le signalement, et un départ dans le futur ne masque rien,
+          puisque le départ n'est jamais comparé à celui retenu (paragraphe « Décompte ») ;
         - un `driverId` qui ne désigne pas un compte de rôle `DRIVER` (actif ou désactivé) est
-          ignoré ;
+          ignoré, et le cœur ne retient aucun total pour cette entrée ;
         - un `shiftId` qui ne désigne pas un service de ce chauffeur est traité comme absent (`null`),
           sans refus, pour ne rien révéler ;
         - le téléphone peut n'être associé à aucun véhicule (téléphone remplacé et dissocié) : le
@@ -3304,14 +3309,28 @@ paths:
         ramené à celle-ci.
 
         **Décompte des actions supprimées, sans double comptage** : le cœur retient, par téléphone,
-        le `countersStartedAt` le plus récent reçu et, pour ce départ, par chauffeur et par type, le
-        plus haut total reçu. À chaque signalement, seul l'excédent d'un total sur ce plus haut total
-        retenu est ajouté à `Alert.expiredActions` ; un total égal ou inférieur n'ajoute rien. Un
-        `countersStartedAt` plus récent que celui retenu remet ces plus hauts totaux à zéro avant le
-        calcul ; un `countersStartedAt` plus ancien que celui retenu n'ajoute rien. Ces plus hauts
-        totaux sont gardés par le cœur indépendamment des alertes (une alerte `RESOLVED` ne les
-        efface pas) et des clés d'idempotence. Le même signalement appliqué deux fois, ou des totaux
-        renvoyés dans un signalement plus récent, ne comptent donc qu'une fois chaque suppression.
+        le `countersStartedAt` du dernier signalement appliqué et, pour ce départ, par chauffeur et
+        par type, le plus haut total reçu. `countersStartedAt` est l'identifiant d'un départ, jamais
+        une date comparée à une autre : un `countersStartedAt` différent de celui retenu, plus
+        récent ou plus ancien, remet ces plus hauts totaux à zéro avant le calcul et devient le
+        départ retenu. Chaque changement de départ est journalisé (téléphone, ancienne et nouvelle
+        valeur, par identifiants techniques). À chaque signalement, seul l'excédent d'un total sur
+        le plus haut total retenu est ajouté à `Alert.expiredActions` ; un total égal ou inférieur
+        n'ajoute rien. Ces plus hauts totaux sont gardés par le cœur indépendamment des alertes (une
+        alerte `RESOLVED` ne les efface pas) et des clés d'idempotence. Le même signalement appliqué
+        deux fois, ou des totaux renvoyés dans un signalement plus récent, ne comptent donc qu'une
+        fois chaque suppression, tant que le départ ne change pas.
+
+        **Risque restant, accepté** : un signalement d'un ancien départ reçu après le nouveau (ou un
+        faux signalement) remet les totaux à zéro, et des suppressions déjà comptées peuvent l'être
+        une seconde fois. Ce double comptage reste visible du gestionnaire dans l'alerte et dans le
+        journal des changements de départ ; il est préféré à un masquage, où des suppressions
+        réelles ne seraient jamais comptées.
+
+        **Conservation des plus hauts totaux** : gardés tant que la fiche du téléphone existe ;
+        supprimés avec elle, et, pour un chauffeur, à la suppression de son compte. Leur durée de
+        conservation est à inscrire au registre des traitements et revient au product owner
+        titulaire (question 103 de `docs/api/README.md`) : le contrat n'en fixe aucune.
 
         **Idempotence** : `Idempotency-Key` obligatoire, une clé par signalement, conservée lors des
         renvois. Rejoué avec la même clé, le signalement n'est appliqué qu'une fois et la réponse
@@ -8788,7 +8807,7 @@ components:
           type: string
           format: date-time
           description: >-
-            Heure, sur le téléphone, du départ des totaux `expiredActionTotals` : première mise en service de l'app chauffeur sur ce téléphone, ou reprise à zéro après la perte de ses données. Identique dans tous les signalements tant que les totaux sont gardés.
+            Heure, sur le téléphone, du départ des totaux `expiredActionTotals` : première mise en service de l'app chauffeur sur ce téléphone, ou reprise à zéro après la perte de ses données. Identique dans tous les signalements tant que les totaux sont gardés. Identifiant du départ : le cœur ne le compare qu'à celui retenu, par égalité (description de `reportHeldDriverActions`). Postérieur à `reportedAt` : `400 VALIDATION_ERROR`.
         drivers:
           type: array
           maxItems: 10
