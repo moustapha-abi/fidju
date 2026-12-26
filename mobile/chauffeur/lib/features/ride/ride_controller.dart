@@ -76,8 +76,9 @@ class RideController extends Notifier<RideState> {
   bool _inBackground = false;
 
   /// Le cœur a répondu 401, 403 ou 404 : ces refus sont définitifs, la relecture
-  /// s'arrête jusqu'à une lecture réussie (« Actualiser », retour du réseau, du direct ou du
-  /// premier plan) ou à la prochaine ouverture. [RideState.waveReadStopped] le dit à l'écran.
+  /// (pas le minuteur d'échéance) s'arrête jusqu'à une lecture réussie (« Actualiser », retour du
+  /// réseau, du direct ou du premier plan) ou à la prochaine ouverture.
+  /// [RideState.waveReadStopped] le dit à l'écran.
   bool _waveGaveUp = false;
 
   /// Un « Actualiser » d'une relecture Wave arrêtée est en cours : un second toucher n'en lance
@@ -172,6 +173,7 @@ class RideController extends Notifier<RideState> {
     _generation++;
     _sendToken++;
     _stopWatching();
+    _stopWave();
     _waveGaveUp = false;
     _waveManualReading = false;
     _resetAutoReads();
@@ -429,10 +431,11 @@ class RideController extends Notifier<RideState> {
       state.ride?.status == RideStatus.completed;
 
   /// Refus définitif (401, 403, 404) pendant l'étape Wave : plus de relecture automatique, et
-  /// l'écran le dit.
+  /// l'écran le dit. Le minuteur d'échéance reste : à l'échéance déjà servie par le cœur,
+  /// l'écran passe à « non reçu » sans nouvelle lecture.
   void _giveUpWave(RideFailure cause) {
     _waveGaveUp = true;
-    _stopWave();
+    _stopWaveRefresh();
     if (_inWaveStage && state.waveStopCause != cause) state = state.copyWith(waveStopCause: cause);
   }
 
@@ -618,18 +621,22 @@ class RideController extends Notifier<RideState> {
   }
 
   /// Relit la course tant qu'une course `TERMINEE` en mode Wave n'est pas `PAYEE`, et
-  /// bascule l'écran à l'échéance du délai servie par le cœur.
+  /// bascule l'écran à l'échéance du délai servie par le cœur. Relecture arrêtée par un refus :
+  /// seule l'échéance reste suivie. Écran fermé ou app en arrière-plan : ni l'un ni l'autre.
   void _syncWave(DriverRide ride, RideWaveStage? stage) {
     _stopWave();
-    if (!_waveAllowed ||
+    if (_screenClosed ||
+        _inBackground ||
         ride.status != RideStatus.completed ||
         ride.paymentMethod != OfferPaymentMethod.wave) {
       return;
     }
-    _waveRefresh = Timer.periodic(
-      ref.read(waveRefreshIntervalProvider),
-      (Timer _) => unawaited(_refreshWave()),
-    );
+    if (_waveAllowed) {
+      _waveRefresh = Timer.periodic(
+        ref.read(waveRefreshIntervalProvider),
+        (Timer _) => unawaited(_refreshWave()),
+      );
+    }
     final DateTime? deadline = ride.mobilePaymentDeadlineAt;
     if (stage == RideWaveStage.waiting && deadline != null) {
       final Duration left = deadline.difference(ref.read(rideClockProvider)());
@@ -637,9 +644,14 @@ class RideController extends Notifier<RideState> {
     }
   }
 
-  void _stopWave() {
+  void _stopWaveRefresh() {
     _waveRefresh?.cancel();
     _waveRefresh = null;
+  }
+
+  /// Arrête la relecture et le minuteur d'échéance.
+  void _stopWave() {
+    _stopWaveRefresh();
     _waveDeadline?.cancel();
     _waveDeadline = null;
   }
