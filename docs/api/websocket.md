@@ -95,7 +95,7 @@ Récapitulatif :
 | `/topic/rides/{rideId}/driver-position` | Passager de la course, back-office | `DRIVER_POSITION` |
 | `/user/queue/dispatch/offers` | Chauffeur destinataire | `DISPATCH_OFFER`, `DISPATCH_OFFER_CLOSED`, `RIDE_ASSIGNED` |
 | `/topic/alerts/driver-records` | Gestionnaire de flotte, administrateur | `ALERT_RAISED`, `ALERT_UPDATED` (alertes `DRIVER_LICENSE_EXPIRING`) |
-| `/topic/alerts/driver-activity` | Gestionnaire de flotte seulement | `ALERT_RAISED`, `ALERT_UPDATED` (alertes `OFF_DUTY_MOVEMENT` et `OFF_SCHEDULE_SHIFT`) |
+| `/topic/alerts/driver-activity` | Gestionnaire de flotte seulement | `ALERT_RAISED`, `ALERT_UPDATED` (alertes `OFF_DUTY_MOVEMENT`, `OFF_SCHEDULE_SHIFT` et `HELD_DRIVER_ACTIONS`) |
 
 Rôles du back-office : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`.
 
@@ -205,7 +205,7 @@ Un `RIDE_UPDATED` ne change pas `version` (aucune transition de statut) mais fai
 
 - **Abonnés autorisés** : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`.
 - **Émission** : création d'une alerte (`ALERT_RAISED`) et tout changement de statut, de position ou d'escalade (`ALERT_UPDATED` : accusé de réception, fermeture automatique, SMS d'escalade envoyé).
-- **Types publiés** : `TABLET_SILENT`, `OUT_OF_ZONE`, `SAFETY`, `MAINTENANCE_DUE`. Les alertes réservées à certains rôles ne passent jamais par cette destination : `DRIVER_LICENSE_EXPIRING`, qui touche au dossier chauffeur, passe uniquement par `/topic/alerts/driver-records` (section 3.7) ; `OFF_DUTY_MOVEMENT` et `OFF_SCHEDULE_SHIFT`, qui touchent au contrôle de l'activité des chauffeurs salariés, passent uniquement par `/topic/alerts/driver-activity` (section 3.8).
+- **Types publiés** : `TABLET_SILENT`, `OUT_OF_ZONE`, `SAFETY`, `MAINTENANCE_DUE`. Les alertes réservées à certains rôles ne passent jamais par cette destination : `DRIVER_LICENSE_EXPIRING`, qui touche au dossier chauffeur, passe uniquement par `/topic/alerts/driver-records` (section 3.7) ; `OFF_DUTY_MOVEMENT`, `OFF_SCHEDULE_SHIFT` et `HELD_DRIVER_ACTIONS` (contrat 3.28.0), qui touchent au contrôle de l'activité des chauffeurs salariés, passent uniquement par `/topic/alerts/driver-activity` (section 3.8).
 - **Usage** : bandeau d'alertes et signal sonore ou visuel du back-office. L'état initial se charge par `GET /api/v1/alerts?status=OPEN&status=ACKNOWLEDGED`, qui ne renvoie à chaque rôle que les alertes qu'il peut voir.
 - Une alerte de sécurité (`SAFETY`) doit être accusée par `POST /api/v1/alerts/{alertId}/acknowledge` ; la réception du message WebSocket ne vaut pas accusé de réception.
 
@@ -601,9 +601,9 @@ Type `RIDE_ASSIGNED` :
 ### 3.8 `/topic/alerts/driver-activity` — alertes sur l'activité des chauffeurs
 
 - **Abonnés autorisés** : `FLEET_MANAGER` seulement.
-- **Émission** : `ALERT_RAISED` et `ALERT_UPDATED` des seules alertes `OFF_DUTY_MOVEMENT` (L1-TRK-03) et `OFF_SCHEDULE_SHIFT` (L1-DRV-04), même format qu'en section 3.3. Ces alertes ne sont publiées sur aucune autre destination.
+- **Émission** : `ALERT_RAISED` et `ALERT_UPDATED` des seules alertes `OFF_DUTY_MOVEMENT` (L1-TRK-03), `OFF_SCHEDULE_SHIFT` (L1-DRV-04) et `HELD_DRIVER_ACTIONS` (ADR 0014, arbitrage 3 ; contrat 3.28.0), même format qu'en section 3.3. Ces alertes ne sont publiées sur aucune autre destination.
 - **Usage** : bandeau d'alertes du gestionnaire. L'état initial se charge par `GET /api/v1/alerts?status=OPEN&status=ACKNOWLEDGED`, qui ne renvoie ces alertes qu'au rôle `FLEET_MANAGER` (`listAlerts` et `getAlert` les filtrent pour les autres rôles).
-- **Pourquoi le seul gestionnaire** : l'ADR 0011 prévoit une alerte de circulation hors service « au gestionnaire », et c'est la seule voie par laquelle des positions hors service sont visibles. La prise de service hors planning, signalée au gestionnaire selon le parcours 4 du dossier, relève du même contrôle de l'activité des chauffeurs salariés. Ni `OPERATOR`, ni `SUPPORT`, ni `ADMIN` ne les reçoivent ; le courtier en mémoire ne filtrant pas un sujet selon le rôle, elles ont leur propre destination, distincte de `/topic/alerts/driver-records`, ouverte à l'administrateur.
+- **Pourquoi le seul gestionnaire** : l'ADR 0011 prévoit une alerte de circulation hors service « au gestionnaire », et c'est la seule voie par laquelle des positions hors service sont visibles. La prise de service hors planning, signalée au gestionnaire selon le parcours 4 du dossier, relève du même contrôle de l'activité des chauffeurs salariés. L'ADR 0014 (arbitrage 3) prévient de même « le gestionnaire » des actions gardées sur un téléphone, qu'il régularise seul (`closeShiftByManager`, `validateCashHandover`). Ni `OPERATOR`, ni `SUPPORT`, ni `ADMIN` ne les reçoivent ; le courtier en mémoire ne filtrant pas un sujet selon le rôle, elles ont leur propre destination, distincte de `/topic/alerts/driver-records`, ouverte à l'administrateur.
 
 **Circulation hors service** (`OFF_DUTY_MOVEMENT`, ADR 0011) : alerte créée par le serveur quand une position hors service, reçue pendant les heures d'ouverture, s'écarte du point de référence du véhicule de plus du seuil `offDutyMovementThresholdMeters` (règle complète dans la description du tag `tracking` du contrat). `driver` est le chauffeur du dernier service du véhicule, `shiftId` ce dernier service, `rideId` et `raisedBy` valent `null`. Tant que l'alerte est ouverte, chaque nouvelle position hors service du véhicule produit un `ALERT_UPDATED` avec `position` et `positionRecordedAt` à jour, sans nouvelle alerte ; l'ouverture d'un service sur le véhicule la ferme (`RESOLVED`).
 
@@ -636,6 +636,8 @@ Type `RIDE_ASSIGNED` :
 ```
 
 **Prise de service hors planning** (`OFF_SCHEDULE_SHIFT`, L1-DRV-04) : `vehicle`, `driver` et `shiftId` désignent le service ouvert sans créneau planifié correspondant ; `position` et `rideId` valent `null`. Elle se traite par accusé de réception du gestionnaire.
+
+**Actions gardées sur un téléphone pour un chauffeur déconnecté** (`HELD_DRIVER_ACTIONS`, ADR 0014, arbitrage 3 ; contrat 3.28.0) : alerte créée ou mise à jour par le cœur à la réception d'un signalement du téléphone (`reportHeldDriverActions`, rôle `TABLET`, ADR 0092 proposée). Le téléphone lui-même ne reçoit rien : `TABLET` n'ouvre aucune session. `ALERT_RAISED` au premier signalement qui nomme le chauffeur ; `ALERT_UPDATED` à chaque signalement qui change `heldActions`, `heldSince` ou `expiredActions`, et à la fermeture (`RESOLVED`, ou accusé de réception). Un signalement rejoué avec sa clé, ou qui ne change rien, n'émet aucun message. `data` porte `driver`, `shiftId`, `tabletId`, `vehicle`, `heldActions`, `heldSince`, `heldExpiresAt` et `expiredActions` : des nombres d'actions par type, jamais un montant, une course, un motif d'écart ni une donnée du passager. Règle de fermeture proposée : description de `AlertType` dans le contrat, question 101 de `README.md`.
 
 Les valeurs de l'exemple (positions, heures) sont fictives.
 

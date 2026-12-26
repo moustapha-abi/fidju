@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.27.0
+  version: 3.28.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -54,8 +54,9 @@ info:
 
     `TABLET` n'est pas un utilisateur : c'est l'identité propre de chaque tablette embarquée, le
     compte de service de son client Keycloak, qui sert uniquement à envoyer les positions hors
-    service et à lire la configuration d'envoi, quand aucun chauffeur n'est connecté (ADR 0011,
-    ADR 0040).
+    service, à lire la configuration d'envoi, quand aucun chauffeur n'est connecté (ADR 0011,
+    ADR 0040), et à signaler les actions gardées sur le téléphone pour un chauffeur déconnecté
+    (`reportHeldDriverActions`, ADR 0014, arbitrage 3 ; ADR 0092, proposée ; depuis 3.28.0).
 
     **Identité de la tablette** (ADR 0040, points 1 à 5). Chaque tablette de la flotte a son propre
     client Keycloak confidentiel, nommé `fidju-tablette-<tabletId>`, où `<tabletId>` est
@@ -95,7 +96,9 @@ info:
     jamais mémorisés. Ils suivent le contrôle du compte désactivé (`403 ACCOUNT_DISABLED`).
 
     **Refus par défaut du rôle `TABLET`** (ADR 0040, point 5 ; C11). Le rôle `TABLET` n'est autorisé
-    que par `submitPositions` et `getTabletReportingConfig`. Toute autre opération le refuse
+    que par `submitPositions`, `getTabletReportingConfig` et, depuis 3.28.0,
+    `reportHeldDriverActions` (ADR 0092, **proposée** : cette troisième opération n'est réalisée
+    qu'après son acceptation, question 100 de `docs/api/README.md`). Toute autre opération le refuse
     (`403 FORBIDDEN`), y compris une opération ajoutée plus tard qui ne le déclare pas dans
     `x-roles`, et il n'ouvre aucune session WebSocket (`websocket.md`). Ajouter `TABLET` aux rôles
     d'une autre opération demande une nouvelle décision.
@@ -231,7 +234,7 @@ info:
     à usage unique du code (voir l'opération).
 
     **Tablette appelante et idempotence** (`openShift`, `submitPositions`, `acceptDispatchOffer`,
-    `declineDispatchOffer`). Pour ces opérations,
+    `declineDispatchOffer`, `reportHeldDriverActions`). Pour ces opérations,
     l'identifiant de la tablette appelante (règle « Tablette appelante » de la section « Sécurité et
     rôles ») entre dans l'empreinte mémorisée avec la clé, au même titre que le corps de la requête.
     La même clé rejouée par le même appelant depuis une autre tablette est donc traitée comme une
@@ -465,6 +468,9 @@ tags:
         (`FLEET_MANAGER`), seul destinataire prévu par l'ADR 0011 : filtrées de `listAlerts` et
         `getAlert` pour les autres rôles, diffusées sur la seule destination WebSocket
         `/topic/alerts/driver-activity`.
+      - L'alerte `HELD_DRIVER_ACTIONS` (actions gardées sur un téléphone pour un chauffeur
+        déconnecté, `reportHeldDriverActions`, depuis 3.28.0) suit la même restriction : visible du
+        seul `FLEET_MANAGER`, diffusée sur `/topic/alerts/driver-activity` seulement.
 
       **Paramètres de suivi** (`TrackingSettings`, depuis 3.18.0). Aucune valeur n'est fixée par le
       contrat (question ouverte 12 du README du contrat). Tant qu'aucun `updateTrackingSettings`
@@ -3200,8 +3206,9 @@ paths:
         véhicule auquel la tablette appelante est associée, pour l'afficher avant l'ouverture du
         service, y compris sur l'écran de connexion du chauffeur, où seule l'identité `TABLET`
         existe (ADR 0055, décision 3, point 1). Rendu aux deux rôles ; `null` si la tablette n'est associée à
-        aucun véhicule. Aucune route n'est ajoutée pour le rôle `TABLET`, limité à `submitPositions`
-        et à cette opération (ADR 0040, point 5). Le service s'ouvre toujours sur ce véhicule,
+        aucun véhicule. Aucune route n'est ajoutée pour le rôle `TABLET` pour cet affichage : il reste
+        limité à `submitPositions`, à cette opération et à `reportHeldDriverActions` (ADR 0040,
+        point 5 ; ADR 0092, proposée). Le service s'ouvre toujours sur ce véhicule,
         déduit du jeton (`openShift`).
 
         **Dernier relevé kilométrique** (`lastOdometerKm`, depuis 3.8.0, ADR 0060 décision 2) :
@@ -3227,6 +3234,93 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/tracking/held-driver-actions:
+    put:
+      tags: [tracking]
+      operationId: reportHeldDriverActions
+      summary: Signaler les actions gardées sur le téléphone pour un chauffeur déconnecté
+      description: |
+        Le téléphone du tricycle signale au cœur, sous sa propre identité (`TABLET`), qu'il garde
+        des actions d'un chauffeur qui ne peut plus les envoyer lui-même, pour que le gestionnaire de
+        flotte régularise au besoin (encaissements en espèces, fermeture du service). Source :
+        ADR 0014, arbitrage 3 (décision du product owner titulaire du 23 octobre 2026) ; rôle
+        `TABLET` ouvert à cette opération par l'ADR 0092, **proposée** (question 100 de
+        `docs/api/README.md`) ; depuis 3.28.0.
+
+        **Actions gardées** : actions de la file locale d'un chauffeur qui n'a plus de session
+        valable sur ce téléphone (session expirée, jetons illisibles, refus `403 ACCOUNT_DISABLED`,
+        issue #677). Elles restent sur le téléphone jusqu'à la reconnexion du **même** chauffeur, qui
+        les renvoie sous son nouveau jeton avec leur `Idempotency-Key` d'origine, ou jusqu'à leurs
+        72 heures, où elles sont supprimées sans renvoi (ADR 0014). Une action reste signalée après
+        la reconnexion de son auteur, jusqu'à ce que le cœur ait répondu à son renvoi (succès ou refus
+        mémorisé), ou jusqu'à sa suppression. Les autres actions du chauffeur connecté, simplement en
+        attente du réseau, ne sont pas signalées.
+
+        **Quand le téléphone signale** : dès que le réseau le permet après chaque changement de ce
+        qu'il garde (session expirée avec des actions en file, action ajoutée à l'écart, actions
+        renvoyées après la reconnexion de leur auteur, actions supprimées à 72 heures), que l'écran
+        de connexion soit affiché ou qu'un autre chauffeur soit connecté. Le jeton `TABLET` est
+        obtenu à part (compte de service du client de la tablette, section « Sécurité et rôles »),
+        jamais avec le jeton d'un chauffeur. Rien n'est montré au chauffeur connecté : les actions
+        d'un autre chauffeur restent invisibles sur le téléphone (ADR 0014, arbitrage 3).
+
+        **Signalement complet** : le corps décrit tout ce que le téléphone garde à l'écart, par
+        chauffeur. Un chauffeur absent du corps n'a plus aucune action gardée sur ce téléphone ; une
+        liste `drivers` vide signifie que le téléphone ne garde plus rien. Le téléphone envoie ses
+        signalements un par un, dans l'ordre ; un signalement pas encore envoyé peut être remplacé
+        par un plus récent, à condition d'en additionner les `expiredActions`.
+
+        **Minimisation** : le corps ne porte que l'identifiant du chauffeur, le service, le nombre
+        d'actions par type et l'heure de la plus ancienne. Ni montant, ni motif d'écart, ni course,
+        ni donnée du passager, ni position, ni contenu des actions.
+
+        **Contrôles**, après les contrôles d'accès communs (`403 TABLET_IDENTITY_REQUIRED`,
+        `403 TABLET_REVOKED`, `403 FORBIDDEN`, section « Sécurité et rôles ») :
+        - un `driverId` qui ne désigne pas un compte de rôle `DRIVER` (actif ou désactivé) est
+          ignoré ;
+        - un `shiftId` qui ne désigne pas un service de ce chauffeur est traité comme absent (`null`),
+          sans refus, pour ne rien révéler ;
+        - le téléphone peut n'être associé à aucun véhicule (téléphone remplacé et dissocié) : le
+          signalement est accepté, sans véhicule.
+        Les entrées ignorées ne changent pas la réponse et sont journalisées par identifiants
+        techniques seulement.
+
+        **Effet** : le cœur tient au plus une alerte `HELD_DRIVER_ACTIONS` non résolue par téléphone
+        et par chauffeur (description de `AlertType`), créée ou mise à jour d'après le signalement.
+        Un signalement dont `reportedAt` est antérieur au dernier signalement appliqué pour ce
+        téléphone ne change pas les actions gardées (`heldActions`, `heldSince`), mais ses
+        `expiredActions` sont comptées. Un `reportedAt` postérieur à l'heure de réception est
+        ramené à celle-ci.
+
+        **Idempotence** : `Idempotency-Key` obligatoire, une clé par signalement, conservée lors des
+        renvois. Rejoué avec la même clé, le signalement n'est appliqué qu'une fois (les
+        `expiredActions` ne sont pas comptées deux fois) et la réponse mémorisée est rendue.
+        L'empreinte comprend l'identifiant du téléphone appelant (section « Idempotence »). Un
+        signalement resté sans réponse plus de 72 heures (conservation des clés) n'est pas renvoyé
+        avec sa clé : le téléphone envoie à la place un signalement à jour, sous une nouvelle clé, en
+        reprenant ses `expiredActions`.
+      x-roles: [TABLET]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HeldDriverActionsReport'
+      responses:
+        '204':
+          description: Signalement reçu et appliqué.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/tracking/vehicles/positions/latest:
     get:
       tags: [tracking]
@@ -3292,6 +3386,9 @@ paths:
           planning) touchent au contrôle de l'activité des chauffeurs salariés : `FLEET_MANAGER`
           seulement. L'ADR 0011 adresse l'alerte de circulation hors service au gestionnaire, et
           le parcours 4 du dossier lui signale la prise de service hors planning.
+        - `HELD_DRIVER_ACTIONS` (actions gardées sur un téléphone pour un chauffeur déconnecté,
+          depuis 3.28.0) : `FLEET_MANAGER` seulement, que l'ADR 0014 (arbitrage 3) charge de la
+          régularisation, comme `closeShiftByManager` et `validateCashHandover`.
 
         Une alerte `MAINTENANCE_DUE` porte le véhicule, le plan (`maintenancePlanId`), la nature
         de l'entretien (`maintenancePlanLabel`) et l'échéance (`dueOdometerKm`, `dueDate`), pour
@@ -3347,8 +3444,9 @@ paths:
       summary: Consulter une alerte
       description: |
         Mêmes restrictions que `listAlerts` : une alerte `DRIVER_LICENSE_EXPIRING` n'est visible que
-        des rôles `FLEET_MANAGER` et `ADMIN` ; une alerte `OFF_DUTY_MOVEMENT` ou `OFF_SCHEDULE_SHIFT`
-        n'est visible que du rôle `FLEET_MANAGER` (ADR 0011). Pour les autres rôles :
+        des rôles `FLEET_MANAGER` et `ADMIN` ; une alerte `OFF_DUTY_MOVEMENT`, `OFF_SCHEDULE_SHIFT` ou
+        `HELD_DRIVER_ACTIONS` n'est visible que du rôle `FLEET_MANAGER` (ADR 0011 ; ADR 0014,
+        arbitrage 3). Pour les autres rôles :
         `404 RESOURCE_NOT_FOUND`, pour ne pas révéler son existence.
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       responses:
@@ -3375,13 +3473,16 @@ paths:
         Passe l'alerte `OPEN` à `ACKNOWLEDGED` et journalise qui et quand. Pour une alerte de
         sécurité, l'accusé de réception arrête l'escalade par SMS. Déjà accusée :
         `409 ALERT_ALREADY_ACKNOWLEDGED`. Les alertes `DRIVER_LICENSE_EXPIRING` ne sont accusées que
-        par `FLEET_MANAGER` ou `ADMIN`, les alertes `OFF_DUTY_MOVEMENT` et `OFF_SCHEDULE_SHIFT` que
-        par `FLEET_MANAGER` ; pour les autres rôles, `404 RESOURCE_NOT_FOUND` (comme `getAlert`).
+        par `FLEET_MANAGER` ou `ADMIN`, les alertes `OFF_DUTY_MOVEMENT`, `OFF_SCHEDULE_SHIFT` et
+        `HELD_DRIVER_ACTIONS` que par `FLEET_MANAGER` ; pour les autres rôles,
+        `404 RESOURCE_NOT_FOUND` (comme `getAlert`).
 
         Fermetures automatiques (`RESOLVED`) : `TABLET_SILENT` au retour des positions ;
         `OFF_DUTY_MOVEMENT` à l'ouverture d'un service sur le véhicule ; `MAINTENANCE_DUE` à
         l'enregistrement de l'entretien ou à la désactivation du plan ; `DRIVER_LICENSE_EXPIRING` à
-        l'enregistrement d'un permis dont l'expiration sort du préavis. `OUT_OF_ZONE` n'est jamais
+        l'enregistrement d'un permis dont l'expiration sort du préavis ; `HELD_DRIVER_ACTIONS` quand
+        le téléphone ne garde plus aucune action du chauffeur et qu'aucune n'a été supprimée à
+        72 heures (règle proposée, voir `AlertType`). `OUT_OF_ZONE` n'est jamais
         fermée automatiquement : seul l'accusé de réception la ferme, et il permet une nouvelle
         alerte à la prochaine sortie du service (ADR 0063, décisions 2 et 4 ; voir `AlertType`).
       x-roles: [OPERATOR, FLEET_MANAGER, ADMIN]
@@ -6553,7 +6654,7 @@ components:
         | `WEBHOOK_PAYLOAD_INVALID` | 400 | Corps de notification illisible |
         | `UNAUTHENTICATED` | 401 | Jeton absent, invalide ou expiré, ou route `verifyOtp` fermée faute de clé de signature du ticket |
         | `WEBHOOK_SIGNATURE_INVALID` | 401 | Signature du fournisseur invalide |
-        | `FORBIDDEN` | 403 | Rôle non autorisé, y compris le rôle `TABLET` hors de `submitPositions` et `getTabletReportingConfig`, ou rôle non admis selon le flux du jeton (jeton portant `DRIVER` et `TABLET`, `TABLET` d'un jeton d'utilisateur, `DRIVER` d'un compte de service), ou compte qui ne peut pas se connecter par code SMS (`verifyOtp`) |
+        | `FORBIDDEN` | 403 | Rôle non autorisé, y compris le rôle `TABLET` hors de `submitPositions`, `getTabletReportingConfig` et `reportHeldDriverActions`, ou rôle non admis selon le flux du jeton (jeton portant `DRIVER` et `TABLET`, `TABLET` d'un jeton d'utilisateur, `DRIVER` d'un compte de service), ou compte qui ne peut pas se connecter par code SMS (`verifyOtp`) |
         | `ACCOUNT_DISABLED` | 403 | Compte désactivé |
         | `TABLET_IDENTITY_REQUIRED` | 403 | Jeton `DRIVER` ou `TABLET` qui n'identifie aucune tablette de la flotte : client émetteur qui n'est pas un client de tablette, ou client d'une tablette sans fiche (toutes les opérations, section « Sécurité et rôles », ADR 0040) |
         | `TABLET_REVOKED` | 403 | Jeton émis par le client d'une tablette révoquée (`revokeTablet`), même émis avant la révocation et pas encore expiré (toutes les opérations, ADR 0040, point 9) |
@@ -8584,6 +8685,81 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/VehicleLiveStatus'
+    HeldDriverActionType:
+      type: string
+      description: |
+        Type d'une action gardée sur le téléphone (`reportHeldDriverActions`, depuis 3.28.0), d'après
+        l'opération mise en file. Les clients tolèrent une valeur inconnue.
+
+        | Type | Opérations |
+        | --- | --- |
+        | `SHIFT_OPEN` | `openShift` |
+        | `SHIFT_CLOSE` | `closeShift` |
+        | `RIDE_STATUS` | `markRideArrived`, `startRide`, `setRideDropoff`, `completeRide` |
+        | `HAILED_RIDE` | `createHailedRide` |
+        | `DISPATCH_RESPONSE` | `acceptDispatchOffer`, `declineDispatchOffer` |
+        | `CASH_PAYMENT` | `recordCashPayment` |
+        | `WAVE_QR_DECLARATION` | `declareWaveQrPayment` |
+        | `SAFETY_ALERT` | `triggerSafetyAlert` |
+        | `OTHER` | toute autre opération |
+      enum: [SHIFT_OPEN, SHIFT_CLOSE, RIDE_STATUS, HAILED_RIDE, DISPATCH_RESPONSE, CASH_PAYMENT, WAVE_QR_DECLARATION, SAFETY_ALERT, OTHER]
+    HeldDriverActionCount:
+      type: object
+      description: Nombre d'actions d'un type (depuis 3.28.0). Un type sans action n'est pas listé.
+      required: [type, count]
+      properties:
+        type:
+          $ref: '#/components/schemas/HeldDriverActionType'
+        count:
+          type: integer
+          format: int32
+          minimum: 1
+    HeldDriverActions:
+      type: object
+      description: |
+        Actions gardées sur le téléphone pour un chauffeur (depuis 3.28.0). Au moins une liste non
+        vide parmi `heldActions` et `expiredActions`.
+      required: [driverId, heldActions, expiredActions]
+      properties:
+        driverId:
+          type: string
+          format: uuid
+          description: Compte du chauffeur auteur des actions (identifiant du compte, sujet de son jeton).
+        shiftId:
+          type: [string, 'null']
+          format: uuid
+          description: Service auquel se rattachent les actions, s'il est connu du téléphone ; `null` sinon (prise de service elle-même gardée, par exemple).
+        heldActions:
+          type: array
+          maxItems: 9
+          description: Actions encore gardées, par type, chaque type au plus une fois.
+          items:
+            $ref: '#/components/schemas/HeldDriverActionCount'
+        oldestHeldAt:
+          type: [string, 'null']
+          format: date-time
+          description: Heure, sur le téléphone, de la mise en file de la plus ancienne action encore gardée. Obligatoire et non `null` si `heldActions` n'est pas vide ; `null` sinon.
+        expiredActions:
+          type: array
+          maxItems: 9
+          description: Actions supprimées à 72 heures depuis le dernier signalement accepté (`204`), par type, chaque type au plus une fois.
+          items:
+            $ref: '#/components/schemas/HeldDriverActionCount'
+    HeldDriverActionsReport:
+      type: object
+      description: Signalement complet des actions gardées sur le téléphone appelant (`reportHeldDriverActions`, depuis 3.28.0).
+      required: [reportedAt, drivers]
+      properties:
+        reportedAt:
+          type: string
+          format: date-time
+          description: Heure du signalement sur le téléphone.
+        drivers:
+          type: array
+          maxItems: 10
+          description: Un élément par chauffeur, chaque chauffeur au plus une fois ; liste vide si le téléphone ne garde plus rien.
+          items:
+            $ref: '#/components/schemas/HeldDriverActions'
     AlertType:
       type: string
       description: |
@@ -8596,7 +8772,8 @@ components:
         | `MAINTENANCE_DUE` | Entretien dû : échéance d'un plan d'entretien atteinte ou dans son préavis | `fleet` |
         | `DRIVER_LICENSE_EXPIRING` | Permis du chauffeur expiré ou expirant dans le préavis `licenseExpiryNoticeDays` ; visible de `FLEET_MANAGER` et `ADMIN` seulement | `driver` |
         | `OFF_SCHEDULE_SHIFT` | Prise de service hors planning ; visible de `FLEET_MANAGER` seulement | `driver` |
-      enum: [TABLET_SILENT, OUT_OF_ZONE, OFF_DUTY_MOVEMENT, SAFETY, MAINTENANCE_DUE, DRIVER_LICENSE_EXPIRING, OFF_SCHEDULE_SHIFT]
+        | `HELD_DRIVER_ACTIONS` | Actions gardées sur le téléphone d'un tricycle pour un chauffeur déconnecté (ADR 0014, arbitrage 3 ; depuis 3.28.0), signalées par `reportHeldDriverActions` ; visible de `FLEET_MANAGER` seulement. Une seule alerte non résolue par téléphone et par chauffeur : créée au premier signalement qui nomme ce chauffeur, mise à jour (`ALERT_UPDATED`) à chaque signalement qui change ses comptes. Porte `driver`, `shiftId` (ou `null`), `tabletId`, `vehicle` (véhicule du téléphone à la réception, ou `null`), `heldActions`, `heldSince`, `heldExpiresAt` et `expiredActions` ; `position`, `rideId` et `raisedBy` valent `null`. **Fermeture proposée** (question 101 de `docs/api/README.md`) : `RESOLVED` quand un signalement du téléphone ne nomme plus ce chauffeur et que `expiredActions` est vide (tout a été renvoyé) ; si au moins une action a été supprimée à 72 heures, jamais de fermeture automatique : l'alerte reste à traiter et le gestionnaire la ferme par `acknowledgeAlert`. Ni la fermeture du service (`closeShift`, `closeShiftByManager`), ni la désactivation du compte, ni la révocation du téléphone ne la ferment | `tracking` |
+      enum: [TABLET_SILENT, OUT_OF_ZONE, OFF_DUTY_MOVEMENT, SAFETY, MAINTENANCE_DUE, DRIVER_LICENSE_EXPIRING, OFF_SCHEDULE_SHIFT, HELD_DRIVER_ACTIONS]
     AlertStatus:
       type: string
       description: '`OPEN` : à traiter ; `ACKNOWLEDGED` : prise en charge ; `RESOLVED` : close automatiquement (voir `acknowledgeAlert` pour les cas de fermeture).'
@@ -8694,6 +8871,36 @@ components:
           type: [string, 'null']
           format: date
           description: Échéance d'entretien (`MAINTENANCE_DUE`) ou date d'expiration du permis (`DRIVER_LICENSE_EXPIRING`).
+        tabletId:
+          type: [string, 'null']
+          format: uuid
+          description: Téléphone (fiche `Tablet`) qui garde les actions, pour une alerte `HELD_DRIVER_ACTIONS` ; `null` pour les autres types (depuis 3.28.0).
+        heldActions:
+          type: [array, 'null']
+          items:
+            $ref: '#/components/schemas/HeldDriverActionCount'
+          description: |
+            Pour une alerte `HELD_DRIVER_ACTIONS` : actions encore gardées sur le téléphone, par type,
+            d'après le dernier signalement appliqué ; liste vide quand plus rien n'est gardé. `null`
+            pour les autres types (depuis 3.28.0). Aucun montant, aucune course, aucun contenu.
+        heldSince:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            Pour une alerte `HELD_DRIVER_ACTIONS` : heure, sur le téléphone, de la plus ancienne action encore gardée ; `null` quand plus rien n'est gardé, et pour les autres types (depuis 3.28.0).
+        heldExpiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            Pour une alerte `HELD_DRIVER_ACTIONS` : `heldSince` plus 72 heures, heure à laquelle la plus ancienne action gardée sera supprimée du téléphone si son auteur ne s'est pas reconnecté (ADR 0014, arbitrage 1). Calculée par le cœur ; `null` avec `heldSince` (depuis 3.28.0).
+        expiredActions:
+          type: [array, 'null']
+          items:
+            $ref: '#/components/schemas/HeldDriverActionCount'
+          description: |
+            Pour une alerte `HELD_DRIVER_ACTIONS` : actions supprimées du téléphone à 72 heures sans
+            avoir été renvoyées, par type, cumulées depuis la création de l'alerte (issue #674) ;
+            liste vide si aucune. `null` pour les autres types (depuis 3.28.0).
     AlertAcknowledgement:
       type: object
       properties:
