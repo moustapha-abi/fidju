@@ -61,6 +61,31 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   }
 
+  group('échéance pendant la relecture arrêtée (issue #760)', () {
+    testWidgets('attente puis échéance : « Paiement Wave non reçu », message gardé, aucune lecture', (tester) async {
+      DateTime now = demoNow;
+      final FakeRideGateway gateway = FakeRideGateway(ride: waveCompleted(deadline: demoDeadline));
+      await pumpRide(tester, gateway, settle: false, waveInterval: interval, clock: () => now);
+      gateway.loadError = const ApiProblem(status: 403);
+      await tester.pump(interval);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text(fr.waveWaitingTitle), findsOneWidget);
+      final int loads = gateway.loaded.length;
+
+      now = demoDeadline;
+      await tester.pump(demoDeadline.difference(demoNow));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text(fr.waveNotReceivedTitle), findsOneWidget);
+      expect(find.text(fr.waveWaitingTitle), findsNothing);
+      expect(find.text(fr.rideLoadFailedTitle), findsOneWidget);
+      expect(find.text(fr.rideFailureForbidden), findsOneWidget);
+      expect(button(fr.waveCollectAmount(fr.offerAmountValue(formatXof(500)))), findsOneWidget);
+      expect(button(fr.rideRefresh), findsOneWidget);
+      expect(gateway.loaded, hasLength(loads));
+    });
+  });
+
   group('relecture arrêtée', () {
     for (final MapEntry<String, DriverRide> stage in stages.entries) {
       for (final int status in <int>[401, 403, 404]) {

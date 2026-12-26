@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chauffeur/features/offer/offer_models.dart' show OfferPaymentMethod;
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/ride_state.dart';
@@ -340,6 +341,140 @@ void main() {
     });
   });
 
+  group('échéance pendant la relecture arrêtée (issue #760)', () {
+    /// Délai entre l'ouverture de la course ([demoNow]) et son échéance ([demoDeadline]).
+    final Duration wait = demoDeadline.difference(demoNow);
+    const Duration second = Duration(seconds: 1);
+
+    final Map<int, RideFailure> causes = <int, RideFailure>{
+      401: RideFailure.sessionRequired,
+      403: RideFailure.forbidden,
+      404: RideFailure.notFound,
+    };
+    for (final MapEntry<int, RideFailure> cause in causes.entries) {
+      waveTest('${cause.key} : « non reçu » à l’échéance, message gardé, aucune lecture', (tester) async {
+        await stopWith(tester, cause.key);
+        final int loads = gateway.loaded.length;
+
+        await tester.pump(wait - interval - second);
+        expect(state().waveStage, RideWaveStage.waiting);
+
+        now = demoDeadline;
+        await tester.pump(second);
+
+        expect(state().waveStage, RideWaveStage.notReceived);
+        expect(state().waveStopCause, cause.value);
+        expect(state().phase, RidePhase.completed);
+        expect(state().ride!.amountDueXof, 500);
+
+        await tester.pump(interval * 6);
+        expect(gateway.loaded, hasLength(loads), reason: 'aucune relecture après le refus');
+      });
+    }
+
+    waveTest('refus lu par « Actualiser » : l’échéance reste suivie', (tester) async {
+      await openWith(tester, waveCompleted(deadline: demoDeadline));
+      gateway.loadError = const ApiProblem(status: 403);
+      await controller().reload();
+      expect(state().waveStopCause, RideFailure.forbidden);
+      final int loads = gateway.loaded.length;
+
+      now = demoDeadline;
+      await tester.pump(wait);
+
+      expect(state().waveStage, RideWaveStage.notReceived);
+      expect(state().waveStopCause, RideFailure.forbidden);
+      expect(gateway.loaded, hasLength(loads));
+    });
+
+    waveTest('course reçue en direct pendant l’arrêt : l’échéance reste suivie, sans relecture', (tester) async {
+      await stopWith(tester, 404);
+      final int loads = gateway.loaded.length;
+      controller().onLiveRide(waveCompleted(deadline: demoDeadline, revision: 6));
+
+      now = demoDeadline;
+      await tester.pump(wait);
+
+      expect(state().waveStage, RideWaveStage.notReceived);
+      expect(state().waveStopCause, RideFailure.notFound);
+      expect(gateway.loaded, hasLength(loads));
+    });
+
+    waveTest('arrière-plan pendant l’échéance : « non reçu » au retour, sans lecture', (tester) async {
+      await stopWith(tester, 404);
+      final int loads = gateway.loaded.length;
+
+      controller().suspendWave();
+      now = demoDeadline.add(const Duration(minutes: 1));
+      await tester.pump(wait);
+      expect(state().waveStage, RideWaveStage.waiting, reason: 'minuteur suspendu');
+
+      controller().resumeWave();
+      await tester.pump(Duration.zero);
+
+      expect(state().waveStage, RideWaveStage.notReceived);
+      expect(state().waveStopCause, RideFailure.notFound);
+      expect(gateway.loaded, hasLength(loads));
+    });
+
+    waveTest('écran fermé : l’échéance ne change plus rien', (tester) async {
+      await stopWith(tester, 404);
+
+      controller().stopWave();
+      now = demoDeadline;
+      await tester.pump(wait);
+
+      expect(state().waveStage, RideWaveStage.waiting);
+    });
+
+    waveTest('sans échéance : l’attente reste', (tester) async {
+      await stopWith(tester, 404, ride: waveCompleted());
+      final int loads = gateway.loaded.length;
+
+      now = demoNow.add(const Duration(days: 1));
+      await tester.pump(const Duration(days: 1));
+
+      expect(state().waveStage, RideWaveStage.waiting);
+      expect(state().waveReadStopped, isTrue);
+      expect(gateway.loaded, hasLength(loads));
+    });
+
+    waveTest('refus tardif de A après l’ouverture de B : seule l’échéance de B compte', (tester) async {
+      await openWith(tester, waveCompleted(deadline: demoDeadline));
+      final Completer<void> gate = Completer<void>();
+      gateway.loadGate = gate;
+      await tester.pump(interval);
+      gateway.loadGate = null;
+      final DateTime deadlineB = demoDeadline.add(const Duration(minutes: 10));
+      gateway.ride = DriverRide(
+        id: 'ride-b',
+        status: RideStatus.completed,
+        amountDueXof: 500,
+        paymentMethod: OfferPaymentMethod.wave,
+        mobilePaymentDeadlineAt: deadlineB,
+        revision: 5,
+      );
+      await controller().open('ride-b');
+      await tester.pump();
+
+      gateway.loadError = const ApiProblem(status: 404);
+      gate.complete();
+      await tester.pump();
+      gateway.loadError = null;
+
+      // Échéance de A : B attend toujours.
+      now = demoDeadline;
+      await tester.pump(wait);
+      expect(state().rideId, 'ride-b');
+      expect(state().waveStage, RideWaveStage.waiting);
+      expect(state().waveReadStopped, isFalse);
+
+      now = deadlineB;
+      await tester.pump(const Duration(minutes: 10));
+      expect(state().waveStage, RideWaveStage.notReceived);
+    });
+  });
+
   group('remises à zéro', () {
     waveTest('autre course ouverte : le message de la course précédente disparaît', (tester) async {
       await stopWith(tester, 404);
@@ -425,16 +560,6 @@ void main() {
 
       expect(state().waveReadStopped, isTrue);
       expect(gateway.loaded, hasLength(loads));
-    });
-
-    waveTest('échéance atteinte pendant l’arrêt : l’étape ne change pas sans lecture, le message reste', (tester) async {
-      await stopWith(tester, 404);
-
-      now = demoDeadline.add(const Duration(minutes: 1));
-      await tester.pump(const Duration(minutes: 30));
-
-      expect(state().waveReadStopped, isTrue);
-      expect(state().phase, RidePhase.completed);
     });
 
     waveTest('l’échéance atteinte, une lecture réussie donne « non reçu » sans message', (tester) async {
