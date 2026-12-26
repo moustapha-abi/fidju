@@ -28,12 +28,12 @@
         ic(m[1], 22) + '<span>' + m[2] + '</span>' + (badge ? '<em class="' + (badge.rouge ? 'rouge' : '') + '">' + badge.n + '</em>' : '') + '</button></li>';
     }).join('');
     return '<div class="bo">' +
-      '<aside class="bo-menu"><div class="bo-marque"><span class="marque marque-jaune">FIDJU</span><small>Exploitation · Ziguinchor</small></div>' +
+      '<aside class="bo-menu"><div class="bo-marque"><span class="bo-plaque"><img src="../logo/vectoriel/logo-fidju-sans-slogan.svg" alt="FIDJU" width="166" height="40"></span><small>Exploitation · Ziguinchor</small></div>' +
       '<ul>' + menu + '</ul>' +
       '<div class="bo-user"><span class="avatar petit">' + (o.initiales || 'OD') + '</span><div><b>' + (o.nom || 'Opérateur démo') + '</b><small>' + role + '</small></div></div></aside>' +
       '<main class="bo-main"><header class="bo-tete"><div><h1>' + o.titre + '</h1><span>' + (o.sousTitre || 'Jeudi 23 octobre 2026 · 10:24 · Ziguinchor') + '</span></div>' +
       '<div class="bo-tete-d">' + (o.enDirect !== false ? '<span class="direct"><span class="direct-pt"></span>En direct</span>' : '') +
-      (o.boutonCreer !== false ? '<button type="button" class="btn btn-p bo-btn" ' + (o.creer ? 'data-go="' + o.creer + '"' : 'data-toast="Disponible dans le parcours 2"') + '>' + ic('plus', 22) + 'Créer une course pour un client</button>' : '') +
+      (o.boutonCreer !== false ? '<button type="button" class="btn btn-p bo-btn" ' + (o.creer ? 'data-go="' + o.creer + '"' : 'data-toast="' + ui.esc(o.toastCreer || 'Disponible dans le parcours 2') + '"') + '>' + ic('plus', 22) + 'Créer une course pour un client</button>' : '') +
       '</div></header>' +
       (o.bandeau || '') +
       '<div class="bo-contenu">' + o.contenu + '</div></main>' +
@@ -41,11 +41,50 @@
       '</div>';
   }
 
-  function vehicule(v) {
-    var tons = { course: ['noir', 'En course'], dispo: ['vert', 'Disponible'], silence: ['gris', 'Tablette silencieuse'], hors: ['gris', 'Hors service'], alerte: ['rouge', 'Alerte de sécurité'], vers: ['jaune', 'Vers le client'] };
-    var t = tons[v.etat];
-    return '<li class="veh' + (v.mis ? ' mis' : '') + '"><span class="veh-n">' + v.n + '</span><div class="veh-c"><b>Tricycle ' + v.n + ' <span class="badge ' + t[0] + '">' + t[1] + '</span></b><span>' + v.qui + '</span>' +
+  var TONS = { course: 'noir', dispo: 'vert', silence: 'gris', hors: 'gris', alerte: 'rouge', vers: 'jaune' };
+  function vehicule(c, v) {
+    return '<li class="veh' + (v.mis ? ' mis' : '') + '"><span class="veh-n">' + v.n + '</span><div class="veh-c"><b>' + c.t('bo.flotte.tricycle', { n: v.n }) + ' <span class="badge ' + TONS[v.etat] + '">' + c.t('bo.flotte.etat.' + v.etat) + '</span></b><span>' + v.qui + '</span>' +
       (v.info ? '<small>' + v.info + '</small>' : '') + '</div>' + (v.action || '') + '</li>';
+  }
+
+  /* Flotte du pilote : huit tricycles, 01 à 08 (ADR 0061, qui remplace les trois de l'ADR 0002). Chauffeurs, lieux et heures fictifs.
+     Chaque écran part de cette situation et ne décrit que ce qui change : surcharge(n) → champs à remplacer. */
+  var FLOTTE = [
+    { n: '01', qui: 'Lamine DÉMO', etat: 'course', x: 560, y: 640, id: 'C-DEMO-1023', vers: 'Lyndiane', arrivee: '10:31', lieu: 'Santhiaba', depuis: '07:02' },
+    { n: '02', qui: 'Modou DÉMO', etat: 'dispo', x: 470, y: 487, id: 'C-DEMO-1024', vers: 'Boucotte', arrivee: '10:33', lieu: 'Boucotte', depuis: '07:04' },
+    { n: '03', qui: 'Pape DÉMO', etat: 'silence', x: 690, y: 256, lieu: 'Escale', vu: '10:18', age: '6 min', depuis: '07:01' },
+    { n: '04', qui: 'Ibou DÉMO', etat: 'course', x: 302, y: 612, id: 'C-DEMO-1019', vers: 'Néma', arrivee: '10:29', lieu: 'Néma', depuis: '07:03' },
+    { n: '05', qui: 'Fatou DÉMO', etat: 'dispo', x: 320, y: 400, id: 'C-DEMO-1020', vers: 'Santhiaba', arrivee: '10:35', lieu: 'Santhiaba', depuis: '07:05' },
+    { n: '06', qui: 'Sékou DÉMO', etat: 'course', x: 620, y: 300, id: 'C-DEMO-1021', vers: 'Tilène', arrivee: '10:27', lieu: 'Colobane', depuis: '07:00' },
+    { n: '07', qui: 'Ablaye DÉMO', etat: 'dispo', x: 700, y: 455, id: 'C-DEMO-1026', vers: 'Kandé', arrivee: '10:36', lieu: 'Tilène', depuis: '07:08' },
+    { n: '08', qui: 'Bakary DÉMO', etat: 'dispo', x: 690, y: 560, id: 'C-DEMO-1027', vers: 'Goumel', arrivee: '10:38', lieu: 'Kandé', depuis: '07:06' }
+  ];
+  function detail(c, v) {
+    if (v.etat === 'course') return c.t('bo.flotte.enCourse', { id: v.id, lieu: v.vers, heure: v.arrivee });
+    if (v.etat === 'silence') return c.t('bo.flotte.silence', { heure: v.vu || '10:18', age: v.age || '6 min', lieu: v.lieu });
+    return c.t('bo.flotte.dispo', { lieu: v.lieu, heure: v.depuis });
+  }
+  function flottePilote(c, surcharge, premier) {
+    var tous = FLOTTE.map(function (base) {
+      var v = {}, k, plus = (surcharge && surcharge(base)) || {};
+      for (k in base) v[k] = base[k];
+      for (k in plus) v[k] = plus[k];
+      if (v.info === undefined) v.info = detail(c, v);
+      if (v.etat === 'silence' && v.action === undefined) v.action = '<button type="button" class="btn btn-s bo-mini" data-toast="Appel de la tablette ou du chauffeur (fictif)">' + ic('telephone', 18) + 'Appeler</button>';
+      return v;
+    });
+    var liste = premier ? tous.filter(function (v) { return v.n === premier; }).concat(tous.filter(function (v) { return v.n !== premier; })) : tous;
+    return {
+      vehicules: liste,
+      tricycles: tous.filter(function (v) { return !v.sansMarqueur; }).map(function (v) {
+        return { x: v.x, y: v.y, n: v.n, etat: v.etat, fantome: v.etat === 'silence', halo: v.halo, label: v.label };
+      })
+    };
+  }
+  /* Aucun tricycle n'accepte : tous ceux qui répondent sont en course, la tablette 03 reste silencieuse */
+  function toutOccupe(v) {
+    if (v.n === '03') return null;
+    return v.n === '02' ? { etat: 'course', x: 545, y: 430 } : { etat: 'course' };
   }
 
   function legende() {
@@ -83,22 +122,15 @@
   /* Écran 5 — Flotte en direct (gabarit) */
   function flotte(c, d, o) {
     o = o || {};
-    var vehs = o.vehicules || [
-      { n: '01', etat: 'course', qui: 'Lamine DÉMO', info: 'C-DEMO-1023 · vers Lyndiane · arrivée 10:31' },
-      { n: '02', etat: 'dispo', qui: 'Modou DÉMO', info: 'Boucotte · en service depuis 07:04' },
-      { n: '03', etat: 'silence', qui: 'Pape DÉMO', info: 'Dernière position à 10:18 (il y a 6 min) · Escale', action: '<button type="button" class="btn btn-s bo-mini" data-toast="Appel de la tablette ou du chauffeur (fictif)">' + ic('telephone', 18) + 'Appeler</button>' }
-    ];
-    var tri = o.tricycles || [
-      { x: 560, y: 640, n: '01', etat: 'course' },
-      { x: 470, y: 487, n: '02', etat: 'dispo' },
-      { x: 690, y: 256, n: '03', etat: 'silence', fantome: true }
-    ];
+    var parc = o.parc || flottePilote(c);
+    var vehs = parc.vehicules;
+    var tri = o.tricycles || parc.tricycles;
     var carteHtml = carte({ w: 612, h: o.bandeau ? 400 : 476, vue: o.vue || [130, 150, 790, 614], tricycles: tri, reperes: o.reperes || ['marche', 'gare<', 'hopital'], trajets: o.trajets || [], depart: o.depart, arrivee: o.arrivee, extra: o.extra });
+    /* Comme dans le back-office livré, les demandes sans chauffeur sont en tête de colonne, au-dessus des huit véhicules */
     var contenu = '<div class="bo-rangee"><section class="bo-carte">' + carteHtml + legende() + (o.surCarte || '') + '</section>' +
       '<div class="bo-col">' +
-      (o.colHaut || '') +
-      '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>Véhicules</h2><span class="compte">3</span></div><ul class="vehs">' + vehs.map(vehicule).join('') + '</ul></section>' +
-      (o.colBas !== undefined ? o.colBas : sansChauffeur(o.sc)) +
+      (o.colHaut !== undefined ? o.colHaut : sansChauffeur(o.sc)) +
+      '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>' + c.t('bo.flotte.vehicules') + '</h2><span class="compte">' + vehs.length + '</span></div><ul class="vehs serre">' + vehs.map(function (v) { return vehicule(c, v); }).join('') + '</ul></section>' +
       '</div></div>' + (o.bas !== undefined ? o.bas : (o.bandeau || !voitCaisse(o.role) ? '' : remises(c, d)));
     return cadre(c, {
       titre: o.titre || 'Flotte en direct', contenu: contenu, boutonCreer: o.creer !== null, tiroir: o.tiroir, bandeau: o.bandeau, actif: o.actif, creer: o.creer,
@@ -109,8 +141,9 @@
   E.bo_flotte = function (c, d) { return flotte(c, d, { creer: 'bo-creer' }); };
 
   /* Parcours 2 — création d'une course pour un client qui appelle (L1-RID-02) */
-  E.bo_creer = function (c, d) {
-    var tiroir = '<div class="tiroir-tete"><div><h2>Nouvelle course pour un client</h2><small>Le client n\'a pas l\'application : il reçoit les étapes par SMS</small></div><button type="button" class="fermer" data-go="bo-flotte" aria-label="Fermer">' + ic('fermer', 22) + '</button></div>' +
+  function volet(c, d, inconnu) {
+    var fermer = inconnu ? 'bo-courses-inconnu' : 'bo-flotte';
+    var tiroir = '<div class="tiroir-tete"><div><h2>Nouvelle course pour un client</h2><small>Le client n\'a pas l\'application : il reçoit les étapes par SMS</small></div><button type="button" class="fermer" data-go="' + fermer + '" aria-label="Fermer">' + ic('fermer', 22) + '</button></div>' +
       '<div class="tiroir-corps">' +
       '<label class="lbl" for="tel">Téléphone du client</label><label class="champ champ-bo">' + ic('telephone', 20) + '<input id="tel" type="tel" value="77 000 00 12"></label>' +
       '<label class="lbl" for="dep">Départ</label><label class="champ champ-bo">' + ic('repere', 20) + '<input id="dep" type="text" value="Gare routière"></label>' +
@@ -119,9 +152,48 @@
       '<div class="tarif-bo"><div><small>Tarif unique en vigueur</small><b>' + f(500) + '</b></div><span>Prix annoncé au client avant validation · quel que soit le trajet (ADR 0007)</span></div>' +
       '<label class="lbl">Paiement</label><div class="choix-bo"><span class="on">' + ic('especes', 20) + 'Espèces au chauffeur</span><span class="off">' + ic('mobile', 20) + 'Wave · à confirmer</span></div>' +
       '<p class="aide-champ">Proposition L1-PAY-02 : espèces seulement pour une course saisie par l\'opérateur au lot 1. À confirmer par le product owner.</p>' +
-      '</div><div class="tiroir-pied"><button type="button" class="btn btn-s bo-btn" data-go="bo-flotte">Annuler</button><button type="button" class="btn btn-p bo-btn" data-go="bo-course-recherche">Créer la course · ' + f(500) + '</button></div>';
+      (inconnu ? '<p class="msg msg-attention" role="alert">' + ic('info', 18) + '<span>' + c.t('bo.courses.erreurReseau') + '</span></p>' : '') +
+      '</div><div class="tiroir-pied"><button type="button" class="btn btn-s bo-btn" data-go="' + fermer + '">Annuler</button><button type="button" class="btn btn-p bo-btn" data-go="bo-course-recherche">Créer la course · ' + f(500) + '</button></div>';
     return flotte(c, d, { tiroir: tiroir, creer: 'bo-creer', depart: { p: W.gare }, arrivee: { p: W.hopital }, trajets: [{ p: 'gareHopital', tirets: true }] });
-  };
+  }
+  E.bo_creer = function (c, d) { return volet(c, d, false); };
+  E.bo_creer_inconnu = function (c, d) { return volet(c, d, true); };
+
+  /* « Courses », où l'opérateur arrive après la création depuis la flotte (L1-RID-02, comme dans le back-office livré).
+     Textes repris mot pour mot de backoffice/src/app/i18n/fr.json, sauf le message d'issue inconnue (proposition 65). */
+  function courses(c, d, o) {
+    var nouvelle = { le: '23/10/2026 · 10:24', statut: 'recherche', origine: 'operateur', de: 'Gare routière', vers: 'Hôpital régional', tel: '+221 77 000 00 12' };
+    var lignes = [
+      { le: '23/10/2026 · 09:20', statut: 'payee', origine: 'app', de: 'Boucotte', vers: 'Marché Saint-Maur', nom: 'Awa DÉMO', tel: '+221 77 000 00 01', chauffeur: 'Modou DÉMO', plaque: 'DEMO-ZG-02', parc: '02', du: 400 },
+      { le: '23/10/2026 · 08:47', statut: 'payee', origine: 'app', de: 'Escale', vers: 'Gare routière', nom: 'Client DÉMO', tel: '+221 77 000 00 02', chauffeur: 'Modou DÉMO', plaque: 'DEMO-ZG-02', parc: '02' },
+      { le: '23/10/2026 · 07:31', statut: 'payee', origine: 'helee', de: 'Lyndiane', vers: 'Port', chauffeur: 'Modou DÉMO', plaque: 'DEMO-ZG-02', parc: '02' }
+    ];
+    if (o.enTete) lignes.unshift(nouvelle);
+    var tr = lignes.map(function (l) {
+      var cherche = l.statut === 'recherche';
+      return '<tr' + (cherche ? ' class="nouv"' : '') + '><th scope="row"><u>' + l.le + '</u></th>' +
+        '<td><span class="badge ' + (cherche ? 'gris' : 'vert') + '">' + c.t('bo.courses.statut.' + l.statut) + '</span>' +
+        (cherche ? '<button type="button" class="bo-lien" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('bo.courses.annuler') + '</button>' : '') + '</td>' +
+        '<td><span class="badge gris">' + c.t('bo.courses.origine.' + l.origine) + '</span></td>' +
+        '<td>' + l.de + '<small class="sous">→ ' + l.vers + '</small></td>' +
+        '<td>' + (l.tel ? (l.nom ? '<b>' + l.nom + '</b><small class="sous">' + l.tel + '</small>' : l.tel) : '—') + '</td>' +
+        '<td>' + (l.chauffeur ? '<b>' + l.chauffeur + '</b><small class="sous">' + l.plaque + ' · ' + c.t('bo.courses.parc', { n: l.parc }) + '</small>' : c.t('bo.courses.nonAttribuee')) + '</td>' +
+        '<td class="num"><b>' + f(500) + '</b>' + (l.du ? '<small class="sous">' + c.t('bo.courses.du', { montant: f(l.du) }) + '</small>' : '') + '</td></tr>';
+    }).join('');
+    var message = o.inconnu
+      ? '<div class="bo-notice attention" role="status"><div>' + ic('info', 22) + '<p><b>' + c.t('bo.courses.inconnuTitre') + '</b> ' + c.t('bo.courses.inconnuTexte') + '</p></div><span class="bo-proposition">' + c.t('proto.propositionPO') + '</span></div>'
+      : '<div class="bo-notice ok" role="status">' + c.t('bo.courses.creee') + '</div>';
+    var contenu = '<div class="bo-intro"><p>' + c.t('bo.courses.intro') + '</p><p><span class="badge vert">' + c.t('bo.courses.direct') + '</span> ' + c.t('bo.courses.directTexte') + '</p></div>' +
+      '<div class="bo-onglets"><span class="on">' + c.t('bo.courses.toutes') + '</span><span>' + c.t('bo.courses.nonPayees') + '</span></div>' + message +
+      '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>' + c.t('bo.courses.liste') + '</h2><small>' + c.t('bo.courses.lue', { n: lignes.length, le: '23/10/2026 · 10:24' }) + '</small>' +
+      '<button type="button" class="btn btn-s bo-mini bo-actualiser" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('bo.courses.actualiser') + '</button></div>' +
+      '<table class="bo-table"><thead><tr>' + ['creeeLe', 'statutCol', 'origineCol', 'trajet', 'client', 'chauffeurCol'].map(function (k) { return '<th scope="col">' + c.t('bo.courses.col.' + k) + '</th>'; }).join('') +
+      '<th scope="col" class="num">' + c.t('bo.courses.col.prix') + '</th></tr></thead><tbody>' + tr + '</tbody></table></section>';
+    return cadre(c, { titre: c.t('bo.courses.titre'), actif: 'courses', liens: { flotte: 'bo-flotte' }, toastCreer: c.t('proto.nonPrototype'), contenu: contenu });
+  }
+  E.bo_courses_creee = function (c, d) { return courses(c, d, { enTete: true }); };
+  E.bo_courses_inconnu = function (c, d) { return courses(c, d, { inconnu: true }); };
+  E.bo_courses_inconnu_presente = function (c, d) { return courses(c, d, { inconnu: true, enTete: true }); };
 
   function timeline(etapes) {
     return '<ol class="bo-tl">' + etapes.map(function (e) {
@@ -141,7 +213,7 @@
     var du = r ? r.du : 500, paye = r && r.recu != null ? r.recu : du;
     /* Course payée en deux parts (ADR 0081, décision 2) : Wave déclaré par le chauffeur + espèces ; le total est la somme des parts */
     var pw = r && r.partWave ? r.partWave : 0, deux = pw > 0, total = deux ? pw + paye : paye;
-    var tl = [['DEMANDEE', '10:24 · créée par Opérateur démo', 'fait'], ['RECHERCHE', '10:24 · proposée au tricycle 02', etat === 'recherche' ? 'cours' : 'fait']];
+    var tl = [['DEMANDEE', '10:24 · créée par Opérateur démo', 'fait'], ['RECHERCHE', '10:24 · proposée au tricycle 02', 'fait']];
     var smsL = [];
     if (etat === 'dispatch') tl = [['DEMANDEE', '10:24 · créée par Opérateur démo', 'fait'], ['RECHERCHE', '10:24 · aucun tricycle n\'a accepté', 'fait'], ['DISPATCH_OPERATEUR', '10:26 · attribuée à la main au tricycle 02', 'fait']];
     if (etat === 'acceptee' || etat === 'payee' || etat === 'dispatch') {
@@ -154,37 +226,34 @@
       /* Reçu par SMS au contenu minimal (issue #31) : numéro de reçu, date, montant et mode, sans trajet */
       if (!deux) smsL.push(['10:42', 'FIDJU : reçu C-DEMO-1025, ' + f(paye) + ' payés en espèces le 23/10/2026 à 10:42. Merci.']);
     }
-    var titre = { recherche: 'Recherche d\'un tricycle…', acceptee: 'Tricycle 02 en route', dispatch: 'Tricycle 02 en route', payee: 'Course payée' }[etat];
+    var titre = { acceptee: 'Tricycle 02 en route', dispatch: 'Tricycle 02 en route', payee: 'Course payée' }[etat];
     return '<div class="tiroir-tete"><div><h2>Course C-DEMO-1025 <span class="badge gris">Opérateur</span></h2><small>Gare routière → Hôpital régional · client 77 000 00 12</small></div><button type="button" class="fermer" data-go="bo-flotte" aria-label="Fermer">' + ic('fermer', 22) + '</button></div>' +
-      '<div class="tiroir-corps"><div class="etat-course ' + (etat === 'payee' ? 'ok' : '') + '">' + (etat === 'recherche' ? ui.spinner(26) : ic(etat === 'payee' ? 'valide' : 'tricycle', 26)) + '<b>' + titre + '</b><span>' + f(etat === 'payee' ? total : du) + ' · ' + (deux ? c.t('bo.course.modeDeux') : 'espèces') + '</span></div>' +
+      '<div class="tiroir-corps"><div class="etat-course ' + (etat === 'payee' ? 'ok' : '') + '">' + ic(etat === 'payee' ? 'valide' : 'tricycle', 26) + '<b>' + titre + '</b><span>' + f(etat === 'payee' ? total : du) + ' · ' + (deux ? c.t('bo.course.modeDeux') : 'espèces') + '</span></div>' +
       timeline(tl) + (smsL.length ? sms(smsL) : '<p class="aide-champ">Le client recevra un SMS à l\'acceptation et à l\'arrivée du tricycle.</p>') +
       (deux ? '<p class="aide-champ">' + c.t('bo.course.recuDeux') + '</p>' : '') + '</div>' +
       '<div class="tiroir-pied">' + (etat === 'payee' ? '<button type="button" class="btn btn-p bo-btn" data-go="fin">Fermer la course</button>' :
         '<button type="button" class="btn btn-s bo-btn" data-toast="L\'annulation informe le client par SMS (non prototypé)">Annuler et informer le client</button>') + '</div>';
   }
-  E.bo_course_recherche = function (c, d) {
-    return flotte(c, d, { tiroir: tiroirCourse(c, 'recherche'), creer: 'bo-creer', depart: { p: W.gare }, arrivee: { p: W.hopital }, trajets: [{ p: 'gareHopital', tirets: true }] });
-  };
   E.bo_course_acceptee = function (c, d) {
     return flotte(c, d, {
       tiroir: tiroirCourse(c, d.viaDispatch ? 'dispatch' : 'acceptee'), creer: 'bo-creer', depart: { p: W.gare }, arrivee: { p: W.hopital }, trajets: [{ p: 'approcheGare' }],
-      tricycles: [{ x: 560, y: 640, n: '01', etat: 'course' }, { x: 720, y: 560, n: '02', etat: 'course' }, { x: 690, y: 256, n: '03', etat: 'silence', fantome: true }]
+      parc: flottePilote(c, function (v) { return v.n === '02' ? { etat: 'course', x: 720, y: 560, info: c.t('bo.flotte.enCourse', { id: 'C-DEMO-1025', lieu: 'Hôpital régional', heure: '10:41' }) } : null; })
     });
   };
   E.bo_course_payee = function (c, d) {
-    return flotte(c, d, { tiroir: tiroirCourse(c, 'payee', d), creer: 'bo-creer', arrivee: { p: W.hopital }, tricycles: [{ x: 560, y: 640, n: '01', etat: 'course' }, { x: 410, y: 258, n: '02', etat: 'dispo' }, { x: 690, y: 256, n: '03', etat: 'silence', fantome: true }] });
+    return flotte(c, d, { tiroir: tiroirCourse(c, 'payee', d), creer: 'bo-creer', arrivee: { p: W.hopital }, parc: flottePilote(c, function (v) { return v.n === '02' ? { x: 410, y: 258, lieu: 'Santhiaba' } : null; }) });
   };
 
   /* Parcours 3 — la course hélée apparaît en direct (L1-RID-03) */
   E.bo_helee = function (c, d) {
     return flotte(c, d, {
       creer: null, sousTitre: 'Jeudi 23 octobre 2026 · 10:13 · Ziguinchor',
-      vehicules: [
-        { n: '02', etat: 'course', qui: 'Modou DÉMO', info: 'Course hélée C-DEMO-1030 · démarrée à 10:12 · Lyndiane · 500 FCFA', mis: true },
-        { n: '01', etat: 'dispo', qui: 'Lamine DÉMO', info: 'Escale · en service depuis 07:02' },
-        { n: '03', etat: 'silence', qui: 'Pape DÉMO', info: 'Dernière position à 10:05 · Escale' }
-      ],
-      tricycles: [{ x: 560, y: 760, n: '02', etat: 'course', label: 'Course hélée' }, { x: 560, y: 300, n: '01', etat: 'dispo' }, { x: 690, y: 256, n: '03', etat: 'silence', fantome: true }],
+      parc: flottePilote(c, function (v) {
+        if (v.n === '02') return { etat: 'course', x: 560, y: 690, label: 'Course hélée', info: 'Course hélée C-DEMO-1030 · démarrée à 10:12 · Lyndiane · 500 FCFA', mis: true };
+        if (v.n === '01') return { etat: 'dispo', x: 560, y: 300, lieu: 'Escale' };
+        if (v.n === '03') return { vu: '10:05', age: '8 min' };
+        return null;
+      }, '02'),
       trajets: [{ p: 'helee' }], depart: { p: [560, 640] }
     });
   };
@@ -193,12 +262,7 @@
   E.bo_sans_chauffeur = function (c, d) {
     return flotte(c, d, {
       creer: 'bo-creer', sc: { demande: true, mis: true }, depart: { p: W.gare }, arrivee: { p: W.hopital },
-      vehicules: [
-        { n: '01', etat: 'course', qui: 'Lamine DÉMO', info: 'C-DEMO-1023 · arrivée prévue 10:31' },
-        { n: '02', etat: 'course', qui: 'Modou DÉMO', info: 'C-DEMO-1024 · arrivée prévue 10:33' },
-        { n: '03', etat: 'silence', qui: 'Pape DÉMO', info: 'Dernière position à 10:18 · Escale' }
-      ],
-      tricycles: [{ x: 560, y: 640, n: '01', etat: 'course' }, { x: 545, y: 430, n: '02', etat: 'course' }, { x: 690, y: 256, n: '03', etat: 'silence', fantome: true }],
+      parc: flottePilote(c, toutOccupe),
       bandeau: '<div class="bo-bandeau jaune">' + ic('attente', 22) + '<b>1 demande sans chauffeur</b><span>Aucun tricycle n\'a accepté la course C-DEMO-1025. Attribuez-la à la main, rappelez le client ou annulez en l\'informant.</span></div>'
     });
   };
@@ -208,12 +272,15 @@
       '<ul class="choix-veh">' +
       '<li><button type="button" class="on" data-act="noop">' + '<span class="veh-n">02</span><div><b>Tricycle 02 · Modou DÉMO</b><span>En course · libre vers 10:33 · puis 6 min jusqu\'au client</span></div><span class="coche">' + ic('valide', 16) + '</span></button></li>' +
       '<li><button type="button" data-toast="Tricycle 01 : libre vers 10:31, plus loin du client">' + '<span class="veh-n">01</span><div><b>Tricycle 01 · Lamine DÉMO</b><span>En course · libre vers 10:31 · puis 12 min jusqu\'au client</span></div></button></li>' +
+      FLOTTE.slice(3).map(function (v) {
+        return '<li><button type="button" data-toast="' + ui.esc(c.t('bo.attribuer.libreVersToast', { n: v.n, heure: v.arrivee })) + '"><span class="veh-n">' + v.n + '</span><div><b>' + c.t('bo.flotte.tricycle', { n: v.n }) + ' · ' + v.qui + '</b><span>' + c.t('bo.attribuer.libreVers', { heure: v.arrivee }) + '</span></div></button></li>';
+      }).join('') +
       '<li><button type="button" disabled><span class="veh-n">03</span><div><b>Tricycle 03 · Pape DÉMO</b><span>Tablette silencieuse : attribution impossible</span></div></button></li></ul>' +
       '<label class="lbl" for="msgc">Message au client (SMS)</label><label class="champ champ-bo zone"><textarea id="msgc" rows="3">FIDJU : un tricycle va venir vous chercher à Gare routière vers 10:39. Nous vous prévenons à son arrivée.</textarea></label></div>' +
       '<div class="tiroir-pied"><button type="button" class="btn btn-s bo-btn" data-go="bo-sans-chauffeur">Annuler</button><button type="button" class="btn btn-p bo-btn" data-act="viaDispatch" data-go="' + (d.apresAttrib || 'c-offre') + '">Attribuer au tricycle 02</button></div>';
     return flotte(c, d, {
       tiroir: tiroir, sc: { demande: true }, depart: { p: W.gare }, arrivee: { p: W.hopital },
-      tricycles: [{ x: 560, y: 640, n: '01', etat: 'course' }, { x: 545, y: 430, n: '02', etat: 'course' }, { x: 690, y: 256, n: '03', etat: 'silence', fantome: true }]
+      parc: flottePilote(c, toutOccupe)
     });
   };
 
@@ -232,12 +299,9 @@
       '<div class="tiroir-pied"><button type="button" class="btn btn-p bo-btn" data-go="fin">Clore l\'alerte</button></div>' : null;
     return flotte(c, d, {
       bandeau: bandeau, tiroir: tiroir, creer: 'bo-creer',
-      tricycles: [{ x: 560, y: 640, n: '01', etat: 'course' }, { x: 500, y: 535, n: '02', etat: 'alerte', halo: true, label: 'Alerte' }, { x: 690, y: 256, n: '03', etat: 'silence', fantome: true }],
-      vehicules: [
-        { n: '02', etat: 'alerte', qui: 'Modou DÉMO · passagère Awa DÉMO', info: 'Course C-DEMO-1024 · Boucotte', mis: true },
-        { n: '01', etat: 'course', qui: 'Lamine DÉMO', info: 'C-DEMO-1023 · arrivée prévue 10:31' },
-        { n: '03', etat: 'silence', qui: 'Pape DÉMO', info: 'Dernière position à 10:18 · Escale' }
-      ]
+      parc: flottePilote(c, function (v) {
+        return v.n === '02' ? { etat: 'alerte', x: 500, y: 535, halo: true, label: 'Alerte', qui: 'Modou DÉMO · passagère Awa DÉMO', info: 'Course C-DEMO-1024 · Boucotte', mis: true } : null;
+      }, '02')
     });
   };
   E.bo_alerte_ack = E.bo_alerte;
@@ -312,13 +376,20 @@
   };
 
   /* Parcours 7 — circulation hors service (ADR 0011), visible du gestionnaire uniquement */
-  function hsVehicules(ferme) {
-    return [
-      { n: '01', etat: 'dispo', qui: 'Lamine DÉMO', info: 'En service depuis 15:10 · Boucotte' },
-      { n: '02', etat: 'course', qui: 'Modou DÉMO', info: 'C-DEMO-1031 · vers Néma' },
-      ferme ? { n: '03', etat: 'dispo', qui: 'Pape DÉMO', info: 'Service ouvert à 19:04 · alerte fermée automatiquement', mis: true }
-        : { n: '03', etat: 'hors', qui: 'Dernier service : Pape DÉMO, 11:00 – 18:05', info: 'Hors service · position non affichée en direct', mis: true }
-    ];
+  function hsParc(c, ferme) {
+    return flottePilote(c, function (v) {
+      if (v.n === '01') return { etat: 'dispo', x: 470, y: 487, info: c.t('bo.flotte.dispo', { lieu: 'Boucotte', heure: '15:10' }) };
+      if (v.n === '02') return { etat: 'course', x: 380, y: 590, info: c.t('bo.flotte.enCourse', { id: 'C-DEMO-1031', lieu: 'Néma', heure: '19:02' }) };
+      if (v.n === '03') return ferme ? { etat: 'dispo', x: 340, y: 560, info: 'Service ouvert à 19:04 · alerte fermée automatiquement', mis: true }
+        : { etat: 'hors', sansMarqueur: true, qui: 'Dernier service : Pape DÉMO, 11:00 – 18:05', info: 'Hors service · position non affichée en direct', mis: true };
+      var p = { depuis: '15:00' };
+      if (v.n === '04') { p.etat = 'dispo'; p.x = 420; p.y = 660; p.lieu = 'Lyndiane'; }
+      if (v.n === '05') { p.etat = 'dispo'; p.x = 545; p.y = 430; p.lieu = 'Colobane'; }
+      if (v.n === '06') { p.etat = 'course'; p.arrivee = '19:00'; }
+      if (v.n === '07') { p.etat = 'dispo'; }
+      if (v.n === '08') { p.etat = 'course'; p.arrivee = '19:05'; }
+      return p;
+    }, '03');
   }
   function blocAlertes(ferme) {
     return '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>Alertes flotte</h2><span class="compte ' + (ferme ? '' : 'rouge') + '">' + (ferme ? 0 : 1) + '</span></div>' +
@@ -329,8 +400,7 @@
   E.bo_hs = function (c, d) {
     return flotte(c, d, {
       role: 'Gestionnaire de flotte', nom: 'Gestionnaire démo', initiales: 'GD', sousTitre: 'Jeudi 23 octobre 2026 · 18:53 · heures d\'ouverture en cours', creer: null,
-      vehicules: hsVehicules(false), colHaut: blocAlertes(false), colBas: '',
-      tricycles: [{ x: 470, y: 487, n: '01', etat: 'dispo' }, { x: 380, y: 590, n: '02', etat: 'course' }],
+      parc: hsParc(c, false), colHaut: blocAlertes(false),
       surCarte: '<div class="carte-note">' + ic('info', 18) + '<span>Tricycle 03 hors service : sa position n\'est pas affichée en direct (ADR 0011).</span></div>',
       bas: '<section class="bo-carte-bloc note-bloc">' + ic('cadenas', 20) + '<p>Les alertes de circulation hors service et de prise de service hors planning ne sont visibles que du gestionnaire de flotte.</p></section>'
     });
@@ -349,30 +419,26 @@
       '<div class="tiroir-pied"><button type="button" class="btn btn-s bo-btn" data-toast="Appel de Pape DÉMO, 77 000 00 03 (fictif)">' + ic('telephone', 20) + 'Appeler le chauffeur</button><button type="button" class="btn btn-p bo-btn" data-toast="Note enregistrée et journalisée">Enregistrer la note</button></div>';
     return flotte(c, d, {
       role: 'Gestionnaire de flotte', nom: 'Gestionnaire démo', initiales: 'GD', sousTitre: 'Jeudi 23 octobre 2026 · 18:55', creer: null,
-      vehicules: hsVehicules(false), colHaut: blocAlertes(false), colBas: '', tiroir: tiroir,
-      tricycles: [{ x: 470, y: 487, n: '01', etat: 'dispo' }, { x: 380, y: 590, n: '02', etat: 'course' }],
+      parc: hsParc(c, false), colHaut: blocAlertes(false), tiroir: tiroir,
       bas: '<section class="bo-carte-bloc note-bloc">' + ic('cadenas', 20) + '<p>Les alertes de circulation hors service et de prise de service hors planning ne sont visibles que du gestionnaire de flotte.</p></section>'
     });
   };
   E.bo_hs_ferme = function (c, d) {
     return flotte(c, d, {
       role: 'Gestionnaire de flotte', nom: 'Gestionnaire démo', initiales: 'GD', sousTitre: 'Jeudi 23 octobre 2026 · 19:05', creer: null,
-      vehicules: hsVehicules(true), colHaut: blocAlertes(true), colBas: '',
+      parc: hsParc(c, true), colHaut: blocAlertes(true),
       bandeau: '<div class="bo-bandeau vert">' + ic('valide', 22) + '<b>Alerte fermée automatiquement</b><span>Pape DÉMO a ouvert un service sur le tricycle 03 à 19:04 · note du gestionnaire conservée</span></div>',
-      tricycles: [{ x: 470, y: 487, n: '01', etat: 'dispo' }, { x: 380, y: 590, n: '02', etat: 'course' }, { x: 340, y: 560, n: '03', etat: 'dispo' }],
       bas: '<div class="fin-bo"><button type="button" class="btn btn-p bo-btn" data-go="fin">Terminer le parcours</button></div>'
     });
   };
   E.bo_hs_nuit = function (c, d) {
     return flotte(c, d, {
-      role: 'Gestionnaire de flotte', nom: 'Gestionnaire démo', initiales: 'GD', sousTitre: 'Jeudi 23 octobre 2026 · 23:40 · en dehors des heures d\'ouverture', creer: null, colBas: '',
-      vehicules: [
-        { n: '01', etat: 'hors', qui: 'Dernier service : Lamine DÉMO, 15:10 – 21:00', info: 'Aucune position reçue en dehors des heures d\'ouverture' },
-        { n: '02', etat: 'hors', qui: 'Dernier service : Modou DÉMO, 15:00 – 21:02', info: 'Aucune position reçue en dehors des heures d\'ouverture' },
-        { n: '03', etat: 'hors', qui: 'Dernier service : Pape DÉMO, 19:04 – 21:00', info: 'Aucune position reçue en dehors des heures d\'ouverture' }
-      ],
+      role: 'Gestionnaire de flotte', nom: 'Gestionnaire démo', initiales: 'GD', sousTitre: 'Jeudi 23 octobre 2026 · 23:40 · en dehors des heures d\'ouverture', creer: null,
+      parc: flottePilote(c, function (v) {
+        var services = { '01': '15:10 – 21:00', '02': '15:00 – 21:02', '03': '19:04 – 21:00' };
+        return { etat: 'hors', sansMarqueur: true, qui: 'Dernier service : ' + v.qui + ', ' + (services[v.n] || '15:00 – 21:00'), info: 'Aucune position reçue en dehors des heures d\'ouverture' };
+      }),
       colHaut: '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>Alertes flotte</h2><span class="compte">0</span></div><p class="vide">' + ic('horloge', 20) + 'En dehors des heures d\'ouverture : les tablettes n\'envoient aucune position, aucune alerte de circulation hors service n\'est possible.</p></section>',
-      tricycles: [],
       bas: '<div class="fin-bo"><button type="button" class="btn btn-s bo-btn" data-go="bo-hs">' + ic('retour', 20) + 'Revenir à 18:53</button></div>'
     });
   };
