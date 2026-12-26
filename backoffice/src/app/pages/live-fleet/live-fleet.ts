@@ -4,6 +4,7 @@ import {
   computed,
   DestroyRef,
   effect,
+  ErrorHandler,
   inject,
   OnInit,
   signal,
@@ -193,6 +194,7 @@ export class LiveFleet implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly createdRide = inject(CreatedRideHandoff);
+  private readonly errorHandler = inject(ErrorHandler);
   private readonly translate = inject(TranslateService);
   private readonly document = inject(DOCUMENT);
   private readonly map = viewChild(FleetMap);
@@ -504,7 +506,19 @@ export class LiveFleet implements OnInit {
     this.outcomeUnknown = false;
     this.creating.set(false);
     this.createdRide.leave();
-    void this.router.navigate(['/courses']);
+    // Renvoi refusé ou en échec : « Courses » n'est pas affiché, le message n'est plus dû (il
+    // serait périmé à une ouverture ultérieure).
+    void this.router.navigate(['/courses']).then(
+      (arrived) => {
+        if (!arrived) {
+          this.createdRide.take();
+        }
+      },
+      (error: unknown) => {
+        this.createdRide.take();
+        this.errorHandler.handleError(error);
+      },
+    );
   }
 
   /**
