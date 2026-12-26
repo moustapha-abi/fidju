@@ -216,6 +216,111 @@ void main() {
     });
   });
 
+  group('service fermé ailleurs à solder, récapitulatif illisible, puis délai', () {
+    const ServiceContext closed = ServiceContext(
+      tablet: TabletInfo(vehicle: demoVehicle, lastOdometerKm: demoLastKm),
+    );
+
+    late FakeShiftGateway gateway;
+    late FakeCloseGateway close;
+    late FakeSignOut signOut;
+
+    setUp(() {
+      gateway = FakeShiftGateway(context: ServiceContext(openShift: demoShift()));
+      close = FakeCloseGateway()..summaryError = offline;
+      signOut = FakeSignOut();
+    });
+
+    Future<ProviderContainer> available() async {
+      final ProviderContainer c = serviceContainer(
+        gateway,
+        close: close,
+        signOut: signOut,
+        network: network,
+        clock: () => now,
+      );
+      c.read(serviceControllerProvider);
+      await pumpEventQueue();
+      expect(stateOf(c).phase, ServicePhase.available);
+      gateway.context = closed;
+      return c;
+    }
+
+    void expectUnreadHome(ProviderContainer c) {
+      expect(stateOf(c).phase, ServicePhase.offDuty);
+      expect(stateOf(c).contextUnavailable, isTrue);
+      expect(controllerOf(c).shiftToSettleId, demoShiftId);
+    }
+
+    /// Le récapitulatif redevient lisible : un solde lancé avant le terme mettrait fin à la session.
+    void summaryReadable() {
+      close
+        ..summaryError = null
+        ..summary = demoSummary();
+    }
+
+    /// « Prendre mon service » et « Actualiser » avant le terme : ni lecture, ni contrôle avant
+    /// service, ni solde.
+    Future<void> expectNothingBeforeTerm(ProviderContainer c) async {
+      final ServiceState known = stateOf(c);
+      final int loads = gateway.loadCount;
+      final int summaries = close.summaryReads;
+      now = demoNow.add(const Duration(seconds: 59));
+
+      expect(await controllerOf(c).requestStart(), StartOutcome.handled);
+      await reload(c);
+
+      expect(gateway.loadCount, loads);
+      expect(close.summaryReads, summaries);
+      expect(stateOf(c).phase, known.phase);
+      expect(stateOf(c).contextUnavailable, known.contextUnavailable);
+      expect(controllerOf(c).shiftToSettleId, demoShiftId);
+      expect(signOut.calls, 0);
+    }
+
+    Future<void> expectSettledAfterTerm(ProviderContainer c) async {
+      final int loads = gateway.loadCount;
+      final int summaries = close.summaryReads;
+      now = demoNow.add(wait);
+      gateway.loadError = null;
+
+      await reload(c);
+
+      expect(gateway.loadCount, loads + 1);
+      expect(close.summaryReads, summaries + 1);
+      expect(signOut.calls, 1);
+    }
+
+    test('« Actualiser » refusé avec un délai : rien avant le terme, puis le solde reprend', () async {
+      final ProviderContainer c = await available();
+      await controllerOf(c).recheckOpenShift();
+      await pumpEventQueue();
+      expectUnreadHome(c);
+
+      gateway.loadError = tooMany;
+      await reload(c);
+      expect(stateOf(c).phase, ServicePhase.loadFailed);
+      summaryReadable();
+
+      await expectNothingBeforeTerm(c);
+      await expectSettledAfterTerm(c);
+    });
+
+    test('délai reçu juste avant, accueil « Votre service » : rien avant le terme, puis le solde reprend', () async {
+      final ProviderContainer c = await available();
+      gateway.loadError = tooMany;
+      await controllerOf(c).recheckOpenShift();
+      // La fermeture est apprise par la relecture de la course en cours.
+      controllerOf(c).applyShiftRead(closed, shiftIdAtStart: demoShiftId);
+      await pumpEventQueue();
+      expectUnreadHome(c);
+      summaryReadable();
+
+      await expectNothingBeforeTerm(c);
+      await expectSettledAfterTerm(c);
+    });
+  });
+
   group('délai nul, négatif ou absent : rien ne change', () {
     for (final Duration? delay in <Duration?>[null, Duration.zero, const Duration(seconds: -5)]) {
       test('délai $delay : « Actualiser » relit tout de suite', () async {
