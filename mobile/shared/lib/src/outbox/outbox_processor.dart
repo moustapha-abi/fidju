@@ -114,8 +114,10 @@ class OutboxProcessor {
     if (userId == null) return outcomes;
 
     _heldAside = false;
-    final List<OutboxEntry> first = await _store.pendingFor(userId);
-    _notBefore.removeWhere((String key, _) => !first.any((OutboxEntry e) => e.idempotencyKey == key));
+    // Une attente n'est oubliée que si son action a quitté la base : une action à l'écart ou
+    // d'un autre compte garde la sienne pour la reconnexion de son auteur.
+    final Set<String> stored = await _store.keys();
+    _notBefore.removeWhere((String key, _) => !stored.contains(key));
     _serverDelayed.removeWhere((String key) => !_notBefore.containsKey(key));
     final Set<String> tried = <String>{};
     final Set<String> keptIndependent = <String>{};
