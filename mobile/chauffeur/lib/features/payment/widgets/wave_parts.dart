@@ -50,8 +50,13 @@ class WavePaymentCard extends StatelessWidget {
 
   /// Étiquette et montant sur une seule ligne, espaces resserrés autour : pour « non reçu » avec
   /// relecture arrêtée, où le bouton d'encaissement, plus haut, laisse moins de place au
-  /// message (issue #765).
+  /// message (issue #765). La ligne unique ne vaut que jusqu'à [maxInlineTextScale] ; au-delà,
+  /// l'étiquette repasse au-dessus du montant.
   final bool compactAmount;
+
+  /// Grossissement du texte jusqu'auquel l'étiquette et le montant partagent une ligne. Plus
+  /// grand, l'étiquette ne laisserait plus sa place au montant, qui rétrécirait sous elle.
+  static const double maxInlineTextScale = 1.5;
 
   /// Indication « Pas de réseau », avec son pictogramme ; absente quand le réseau répond.
   final String? offlineHint;
@@ -72,6 +77,10 @@ class WavePaymentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final TextTheme theme = FidjuTypography.of(context);
+    final double labelSize = theme.bodyMedium!.fontSize!;
+    final bool inlineAmount =
+        compactAmount &&
+        MediaQuery.textScalerOf(context).scale(labelSize) <= labelSize * maxInlineTextScale;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: RideOfflineStrip.background,
@@ -111,7 +120,7 @@ class WavePaymentCard extends StatelessWidget {
             ),
             if (amount != null) ...<Widget>[
               SizedBox(height: compactAmount ? FidjuSpacing.sm : FidjuSpacing.md),
-              if (compactAmount)
+              if (inlineAmount)
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.baseline,
                   textBaseline: TextBaseline.alphabetic,

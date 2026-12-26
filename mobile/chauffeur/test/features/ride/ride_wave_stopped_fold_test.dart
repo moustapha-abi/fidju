@@ -153,6 +153,20 @@ void main() {
     }
   }
 
+  // Au-delà de 150 %, plus de ligne unique : le montant rétrécirait sous son étiquette.
+  testWidgets('non reçu, relecture arrêtée à 200 % : étiquette au-dessus du montant', (tester) async {
+    final FakeRideGateway gateway = FakeRideGateway(
+      ride: waveCompleted(deadline: DateTime.utc(2026, 12, 5, 10, 0)),
+    );
+    await pumpRide(tester, gateway, settle: false, waveInterval: interval, textScale: 2.0);
+    await stopReading(tester, gateway, 403);
+
+    expect(find.text(fr.waveNotReceivedTitle), findsOneWidget);
+    expect(find.text(fr.rideLoadFailedTitle), findsOneWidget);
+    expectLabelAboveAmount(tester);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('attente normale à 130 % : montant en grand, consigne sous le montant, aucun message', (tester) async {
     await pumpWaiting(tester);
 
