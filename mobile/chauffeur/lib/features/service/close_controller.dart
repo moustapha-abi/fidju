@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:fidju_shared/fidju_shared.dart' show OutboxPendingAction;
+import 'package:fidju_shared/fidju_shared.dart' show ApiProblem, OutboxPendingAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../hailed/hailed_controller.dart' show hailedControllerProvider;
@@ -53,9 +53,16 @@ class CloseController extends Notifier<CloseState> {
 
   bool _current(int generation) => ref.mounted && generation == _generation;
 
+  /// Terme du dernier `Retry-After` reçu à une lecture du récapitulatif, et délai alors demandé.
+  /// Jusqu'à ce terme, aucune lecture du récapitulatif ne part ([_readBlocked]). Remis à zéro à
+  /// chaque reconstruction (fin de session).
+  DateTime? _readNotBefore;
+  Duration _readWait = Duration.zero;
+
   @override
   CloseState build() {
     _generation++;
+    _readNotBefore = null;
     // Rien du chauffeur d'avant ne survit à la reconstruction : ni son relevé confirmé,
     // ni la relecture du relevé qu'il avait lancée, ni le suivi de sa fermeture en file.
     _highReadingConfirmed = false;
@@ -84,6 +91,26 @@ class CloseController extends Notifier<CloseState> {
   }
 
   CloseGateway get _gateway => ref.read(closeGatewayProvider);
+
+  /// Le cœur a-t-il demandé d'attendre avant de relire un récapitulatif ? Le délai restant ne
+  /// dépasse jamais le délai demandé (horloge reculée).
+  bool get _readBlocked {
+    final DateTime? until = _readNotBefore;
+    if (until == null) return false;
+    final Duration left = until.difference(ref.read(serviceClockProvider)());
+    if (left > Duration.zero && left <= _readWait) return true;
+    _readNotBefore = null;
+    return false;
+  }
+
+  /// Note le `Retry-After` d'une lecture du récapitulatif refusée (positif seulement : nul,
+  /// négatif ou absent, il ne change rien).
+  void _noteReadProblem(ApiProblem problem) {
+    final Duration? wait = problem.retryAfter;
+    if (wait == null || wait <= Duration.zero) return;
+    _readWait = wait;
+    _readNotBefore = ref.read(serviceClockProvider)().add(wait);
+  }
 
   /// Reprend une fermeture restée en file avant un redémarrage : appelée quand
   /// l'écran « Disponible » s'affiche. Sans effet si une fermeture est en cours.
@@ -116,10 +143,13 @@ class CloseController extends Notifier<CloseState> {
   /// récapitulatif et fin de session. Sinon, ou sans lecture possible, rien ne change.
   Future<void> settleQueuedAtStart(String shiftId) async {
     final int generation = _generation;
-    if (state.phase != ClosePhase.idle || state.queuedAside) return;
+    if (state.phase != ClosePhase.idle || state.queuedAside || _readBlocked) return;
     final ShiftSummary? summary;
     try {
       summary = await _gateway.readSummary(shiftId);
+    } on ApiProblem catch (problem) {
+      if (_current(generation)) _noteReadProblem(problem);
+      return;
     } on Object {
       // Coupure ou refus : rien de nouveau, rien n'est affirmé.
       return;
@@ -168,9 +198,13 @@ class CloseController extends Notifier<CloseState> {
   /// (fermeture rejouée pendant le chargement), même chemin que le succès.
   Future<void> _reconcileClosed(Shift shift) async {
     final int generation = _generation;
+    if (_readBlocked) return;
     final ShiftSummary? summary;
     try {
       summary = await _gateway.readSummary(shift.id);
+    } on ApiProblem catch (problem) {
+      if (_current(generation)) _noteReadProblem(problem);
+      return;
     } on Object {
       // Coupure ou refus : rien de nouveau, l'écran « Disponible » reste proposé.
       return;
@@ -513,12 +547,18 @@ class CloseController extends Notifier<CloseState> {
   /// Lit le récapitulatif de [shiftId] : [summary] s'il est lu, concerne ce service et le dit fermé ;
   /// sinon `null`, avec [unreadable] faux seulement si un récapitulatif lisible de ce service le dit pas
   /// fermé. Une coupure, un refus du cœur, une réponse mal formée ou d'un autre service (`null` de
-  /// [CloseGateway.readSummary]) ne disent rien du service : [unreadable] est vrai.
+  /// [CloseGateway.readSummary]) ne disent rien du service : [unreadable] est vrai. Pendant un
+  /// `Retry-After`, rien n'est lu : [unreadable] est vrai.
   Future<({ShiftSummary? summary, bool unreadable})> _readSummary(String shiftId) async {
+    if (_readBlocked) return (summary: null, unreadable: true);
+    final int generation = _generation;
     try {
       final ShiftSummary? summary = await _gateway.readSummary(shiftId);
       if (summary == null || summary.shiftId != shiftId) return (summary: null, unreadable: true);
       return (summary: summary.closed ? summary : null, unreadable: false);
+    } on ApiProblem catch (problem) {
+      if (_current(generation)) _noteReadProblem(problem);
+      return (summary: null, unreadable: true);
     } on Object {
       return (summary: null, unreadable: true);
     }
@@ -543,7 +583,8 @@ class CloseController extends Notifier<CloseState> {
   /// par son récapitulatif ; sinon l'attente reste affichée. La file est lue avant
   /// le cœur : une action déjà partie (donc acceptée) est alors retrouvée par la
   /// lecture du service, et une action disparue sans résultat n'est jamais
-  /// confondue avec elle.
+  /// confondue avec elle. Sans effet pendant un `Retry-After` du récapitulatif :
+  /// l'attente reste affichée.
   Future<void> reload() async {
     final int generation = _generation;
     if (state.phase != ClosePhase.queued && state.phase != ClosePhase.uncertain) return;
@@ -557,7 +598,7 @@ class CloseController extends Notifier<CloseState> {
         // File illisible : sans cette lecture, rien n'est tranché.
         return;
       }
-      if (!_current(generation) || !_waiting) return;
+      if (!_current(generation) || !_waiting || _readBlocked) return;
       final ShiftSummary? summary = await _gateway.readSummary(shiftId);
       if (!_current(generation) || !_waiting || summary == null) return;
       if (summary.closed) {
@@ -588,6 +629,9 @@ class CloseController extends Notifier<CloseState> {
           state = state.copyWith(phase: ClosePhase.expired, clearFailure: true);
         }
       }
+    } on ApiProblem catch (problem) {
+      // L'attente reste affichée.
+      if (_current(generation)) _noteReadProblem(problem);
     } on Object {
       // Coupure ou refus de la lecture : rien de nouveau, l'attente reste affichée.
     }
