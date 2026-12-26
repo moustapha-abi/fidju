@@ -492,6 +492,8 @@ Les questions 100 et 101 sont à trancher avant que le cœur et l'app réalisent
     - **B** : signalement sous le jeton du prochain chauffeur connecté sur le téléphone (`DRIVER`) ; rien tant que personne ne se connecte.
     - **C** : aucun signalement ; l'arbitrage 3 de l'ADR 0014 n'est pas appliqué.
 
+    A réactive le compte de service des téléphones, écarté par l'ADR 0065 (conséquences) ; B et C le laissent désactivé.
+
     Recommandation de l'architecte : A (seule option qui prévient « dès le retour du réseau »). Sa réponse accepte ou écarte l'ADR 0092.
 101. **Fermeture de l'alerte `HELD_DRIVER_ACTIONS`.** Aucune source ne la fixe. Dans toutes les options, ni la fermeture du service, ni la désactivation du compte, ni la révocation du téléphone ne ferment l'alerte (les actions restent gardées).
     - **A** : fermeture automatique (`RESOLVED`) dès que le téléphone ne garde plus rien pour ce chauffeur, que les actions aient été renvoyées ou supprimées à 72 heures ; les actions supprimées restent lisibles dans l'alerte fermée.

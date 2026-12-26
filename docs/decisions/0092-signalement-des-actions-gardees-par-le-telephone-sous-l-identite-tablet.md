@@ -4,13 +4,14 @@
 - Date : 26 décembre 2026
 - Proposée par : l'architecte de l'équipe FIDJU
 - Complète : ADR 0040, point 5 (portée du rôle `TABLET`), dont elle ajoute une opération ; le reste de l'ADR 0040 est inchangé. Applique : ADR 0014, arbitrage 3.
+- Remplace en partie : ADR 0065, conséquences (compte de service des téléphones non activé). Le reste de l'ADR 0065 est inchangé.
 - Numérotation : 0092 était libre sur `main` et sur les branches distantes le 26 décembre 2026 (dernière ADR : 0091).
 - Issue : #64, partie 1 (signalement seulement ; le réglage de la collecte hors service n'est pas traité, ADR 0065). Suites : #677 (suite 1), #674.
 
 ## Contexte
 
 - ADR 0014, arbitrage 3 (23 octobre 2026) : les actions d'un chauffeur dont la session a expiré restent sur le téléphone jusqu'à sa reconnexion, 72 heures au plus. « Le gestionnaire est prévenu dès le retour du réseau qu'un service a des actions en attente d'un chauffeur déconnecté. » Le signalement est à ajouter au contrat avant la story du lot 1.
-- Quand la session du chauffeur a expiré, la seule identité du téléphone est celle de son compte de service (`TABLET`). L'écran de connexion s'en sert déjà pour `getTabletReportingConfig` (ADR 0055, décision 3).
+- Quand la session du chauffeur a expiré, la seule identité possible du téléphone est celle de son compte de service (`TABLET`). Aujourd'hui, aucun téléphone n'a d'identité `TABLET`, car son compte de service n'est pas activé (ADR 0065, conséquences ; `infra/scripts/enroler-tablette.sh`).
 - ADR 0040, point 5 (C11) : le rôle `TABLET` n'a accès qu'à `submitPositions` et `getTabletReportingConfig` ; le contrat ajoute que l'ouvrir à une autre opération demande une nouvelle décision.
 - `submitPositions` ne peut pas porter le signalement : sans service ouvert, le téléphone n'envoie aucune position pendant le pilote (ADR 0065, décision 1), et le cœur refuse aujourd'hui un lot `TABLET`.
 - Issue #677 : sans signalement, l'encaissement en espèces d'un compte désactivé disparaît à 72 heures sans que personne le sache.
@@ -34,4 +35,6 @@ Option A :
 - Contrat 3.28.0 : `reportHeldDriverActions`, alerte `HELD_DRIVER_ACTIONS` réservée au gestionnaire de flotte (`/topic/alerts/driver-activity`). L'opération n'est codée qu'après l'acceptation de cette ADR.
 - Back-end : route, contrôle des rôles par le client émetteur (`ClientRolePolicy`), tests du refus par défaut, colonnes d'alerte (migration Flyway).
 - App chauffeur : obtenir un jeton `TABLET` (flux client credentials de l'ADR 0040), aujourd'hui absent de l'app ; envoyer le signalement après chaque changement de ce qui est gardé.
+- DevOps : activer le compte de service des téléphones seulement après l'acceptation de cette ADR ; mettre à jour `infra/scripts/enroler-tablette.sh`, `infra/scripts/controler-clients-tablette.sh` et la procédure de révocation en cas de vol.
+- Risque résiduel de l'ADR 0040 (téléphone volé et allumé) : avec un jeton `TABLET`, le voleur accède aux positions et au signalement des actions gardées, et plus seulement aux positions.
 - Conformité : nouveau traitement de données d'activité du chauffeur (nombre d'actions gardées, heures), à inscrire au registre.
