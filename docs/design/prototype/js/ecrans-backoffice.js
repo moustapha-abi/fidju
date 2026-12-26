@@ -186,7 +186,7 @@
     var contenu = '<div class="bo-intro"><p>' + c.t('bo.courses.intro') + '</p><p><span class="badge vert">' + c.t('bo.courses.direct') + '</span> ' + c.t('bo.courses.directTexte') + '</p></div>' +
       '<div class="bo-onglets"><span class="on">' + c.t('bo.courses.toutes') + '</span><span>' + c.t('bo.courses.nonPayees') + '</span></div>' + message +
       '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>' + c.t('bo.courses.liste') + '</h2><small>' + c.t('bo.courses.lue', { n: lignes.length, le: '23/10/2026 · 10:24' }) + '</small>' +
-      '<button type="button" class="btn btn-s bo-mini" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('bo.courses.actualiser') + '</button></div>' +
+      '<button type="button" class="btn btn-s bo-mini bo-actualiser" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('bo.courses.actualiser') + '</button></div>' +
       '<table class="bo-table"><thead><tr>' + ['creeeLe', 'statutCol', 'origineCol', 'trajet', 'client', 'chauffeurCol'].map(function (k) { return '<th scope="col">' + c.t('bo.courses.col.' + k) + '</th>'; }).join('') +
       '<th scope="col" class="num">' + c.t('bo.courses.col.prix') + '</th></tr></thead><tbody>' + tr + '</tbody></table></section>';
     return cadre(c, { titre: c.t('bo.courses.titre'), actif: 'courses', liens: { flotte: 'bo-flotte' }, toastCreer: c.t('proto.nonPrototype'), contenu: contenu });
@@ -273,7 +273,7 @@
       '<li><button type="button" class="on" data-act="noop">' + '<span class="veh-n">02</span><div><b>Tricycle 02 · Modou DÉMO</b><span>En course · libre vers 10:33 · puis 6 min jusqu\'au client</span></div><span class="coche">' + ic('valide', 16) + '</span></button></li>' +
       '<li><button type="button" data-toast="Tricycle 01 : libre vers 10:31, plus loin du client">' + '<span class="veh-n">01</span><div><b>Tricycle 01 · Lamine DÉMO</b><span>En course · libre vers 10:31 · puis 12 min jusqu\'au client</span></div></button></li>' +
       FLOTTE.slice(3).map(function (v) {
-        return '<li><button type="button" data-toast="Tricycle ' + v.n + ' : libre vers ' + v.arrivee + '"><span class="veh-n">' + v.n + '</span><div><b>Tricycle ' + v.n + ' · ' + v.qui + '</b><span>En course · libre vers ' + v.arrivee + '</span></div></button></li>';
+        return '<li><button type="button" data-toast="' + ui.esc(c.t('bo.attribuer.libreVersToast', { n: v.n, heure: v.arrivee })) + '"><span class="veh-n">' + v.n + '</span><div><b>' + c.t('bo.flotte.tricycle', { n: v.n }) + ' · ' + v.qui + '</b><span>' + c.t('bo.attribuer.libreVers', { heure: v.arrivee }) + '</span></div></button></li>';
       }).join('') +
       '<li><button type="button" disabled><span class="veh-n">03</span><div><b>Tricycle 03 · Pape DÉMO</b><span>Tablette silencieuse : attribution impossible</span></div></button></li></ul>' +
       '<label class="lbl" for="msgc">Message au client (SMS)</label><label class="champ champ-bo zone"><textarea id="msgc" rows="3">FIDJU : un tricycle va venir vous chercher à Gare routière vers 10:39. Nous vous prévenons à son arrivée.</textarea></label></div>' +

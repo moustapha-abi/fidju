@@ -12,6 +12,8 @@ Prototype ouvert en local (`file://`) dans Chromium, écrans joués au clic, 128
 | `04-issue-inconnue-courses-1280x800.png` | Proposition : « Courses » avec l'avertissement, la course ne figure pas dans la liste |
 | `05-issue-inconnue-course-presente-1280x800.png` | Proposition : même avertissement, la course figure dans la liste |
 
+Sur « Courses », « Annuler la course » et « Actualiser » gardent une présentation compacte avec une zone tactile de 48 px de haut, mesurée par script (captures 02, 04 et 05).
+
 ## Limites de ces captures
 
 - La carte est le plan schématique du prototype, non à l'échelle ; le rendu du vrai back-office Angular n'est pas en cause ici.

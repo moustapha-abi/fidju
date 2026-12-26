@@ -643,6 +643,8 @@ window.I18N = {
     'bo.flotte.enCourse': '{id} · vers {lieu} · arrivée {heure}',
     'bo.flotte.dispo': '{lieu} · en service depuis {heure}',
     'bo.flotte.silence': 'Dernière position à {heure} (il y a {age}) · {lieu}',
+    'bo.attribuer.libreVers': 'En course · libre vers {heure}',
+    'bo.attribuer.libreVersToast': 'Tricycle {n} : libre vers {heure}',
     'bo.courses.titre': 'Courses',
     'bo.courses.intro': 'Toutes les courses, de la plus récente à la plus ancienne : commandées dans l\'app, saisies par l\'opérateur ou hélées dans la rue. Ouvrez une course par sa date pour voir son détail et, pour une course annulée, le motif. Les heures sont celles de Dakar.',
     'bo.courses.direct': 'En direct',

@@ -693,7 +693,9 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .bo-notice.attention > div { display: flex; align-items: flex-start; gap: 10px; }
 .bo-notice.attention .ic { flex: none; }
 .bo-proposition { display: inline-block; margin: 8px 0 0 32px; padding: 2px 10px; border: 1.5px dashed var(--noir); border-radius: 8px; font-size: 12px; font-weight: 600; }
-.bo-lien { display: block; margin-top: 6px; font-weight: 700; font-size: 13px; text-decoration: underline; }
+/* Actions de « Courses » : présentation compacte, zone tactile d'au moins 48 px (charte) */
+.bo-lien { display: flex; align-items: center; min-height: 48px; font-weight: 700; font-size: 13px; text-decoration: underline; }
+.bo-mini.bo-actualiser { height: 48px; }
 .msg-attention { background: var(--jaune-clair); color: var(--noir); }
 .bo-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .bo-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--gris-600); padding: 6px 10px; border-bottom: 1px solid var(--gris-200); }
