@@ -86,6 +86,12 @@ class ServiceController extends Notifier<ServiceState> {
   /// lance pas une autre. Remis à zéro à chaque reconstruction (fin de session).
   bool _rechecking = false;
 
+  /// Terme du dernier `Retry-After` reçu à une lecture du service, et délai alors demandé.
+  /// Jusqu'à ce terme, aucune lecture du service ne part ([_readBlocked]). Remis à zéro à
+  /// chaque reconstruction (fin de session).
+  DateTime? _readNotBefore;
+  Duration _readWait = Duration.zero;
+
   /// Service dont le cœur a dit qu'il n'est plus ouvert (fermé ailleurs) et dont la fin de session
   /// reste à faire : « service à solder ». Gardé en mémoire tant qu'une course est à l'écran ou qu'une
   /// action attend dans la file ; l'essai est relancé par les événements qui lèvent l'obstacle (course
@@ -112,6 +118,7 @@ class ServiceController extends Notifier<ServiceState> {
     _onlineDuringLoad = false;
     _onlineInFlow = false;
     _rechecking = false;
+    _readNotBefore = null;
     _settleInFlight = null;
     _clearSettle();
     // Rien du chauffeur d'avant ne survit à la reconstruction : ni son relevé confirmé,
@@ -138,6 +145,26 @@ class ServiceController extends Notifier<ServiceState> {
   }
 
   ShiftGateway get _gateway => ref.read(shiftGatewayProvider);
+
+  /// Le cœur a-t-il demandé d'attendre avant de relire le service ? Le délai restant ne
+  /// dépasse jamais le délai demandé (horloge reculée).
+  bool get _readBlocked {
+    final DateTime? until = _readNotBefore;
+    if (until == null) return false;
+    final Duration left = until.difference(ref.read(serviceClockProvider)());
+    if (left > Duration.zero && left <= _readWait) return true;
+    _readNotBefore = null;
+    return false;
+  }
+
+  /// Note le `Retry-After` d'une lecture du service refusée (positif seulement : nul, négatif
+  /// ou absent, il ne change rien).
+  void _noteReadProblem(ApiProblem problem) {
+    final Duration? wait = problem.retryAfter;
+    if (wait == null || wait <= Duration.zero) return;
+    _readWait = wait;
+    _readNotBefore = ref.read(serviceClockProvider)().add(wait);
+  }
 
   /// Lit le service ouvert, le véhicule et le dernier relevé.
   Future<void> _load() async {
@@ -236,13 +263,15 @@ class ServiceController extends Notifier<ServiceState> {
     final Shift? shown = state.shift;
     if (state.phase != ServicePhase.available || shown == null || state.shiftClosed) return;
     if (shiftId != null && shiftId != shown.id) return;
-    if (_rechecking) return;
+    if (_rechecking || _readBlocked) return;
     _rechecking = true;
     final int generation = _generation;
     try {
       final ServiceContext context = await _gateway.loadContext();
       if (!_current(generation)) return;
       applyShiftRead(context, shiftIdAtStart: shown.id);
+    } on ApiProblem catch (problem) {
+      if (_current(generation)) _noteReadProblem(problem);
     } on Object {
       // Lecture impossible : rien n'est affirmé sur le service.
     } finally {
@@ -604,7 +633,10 @@ class ServiceController extends Notifier<ServiceState> {
         _watchQueued(pendingKey);
       }
     } on ApiProblem catch (problem) {
-      if (!_current(generation) || _outcomeDuringLoad) return;
+      if (!_current(generation)) return;
+      // Le délai vaut même si le résultat de l'ouverture est arrivé entre-temps.
+      _noteReadProblem(problem);
+      if (_outcomeDuringLoad) return;
       _stopQueuedWatch();
       state = state.copyWith(
         phase: ServicePhase.loadFailed,
@@ -632,6 +664,9 @@ class ServiceController extends Notifier<ServiceState> {
     ServiceContext? again;
     try {
       again = await _gateway.loadContext();
+    } on ApiProblem catch (problem) {
+      // `again` reste vide, l'attente est conservée.
+      if (_current(generation)) _noteReadProblem(problem);
     } on Object {
       // Relecture impossible : `again` reste vide, l'attente est conservée.
     }
@@ -693,8 +728,10 @@ class ServiceController extends Notifier<ServiceState> {
   }
 
   /// Relit l'état : après un échec de lecture, ou pour savoir si une ouverture
-  /// restée en file a abouti.
+  /// restée en file a abouti. Sans effet pendant un `Retry-After` : l'écran garde
+  /// l'état connu, la lecture suivante (geste, retour du réseau) part après le terme.
   Future<void> reload() async {
+    if (_readBlocked) return;
     if (state.phase == ServicePhase.queued) {
       await _reloadQueued();
       return;
@@ -739,6 +776,9 @@ class ServiceController extends Notifier<ServiceState> {
         // Une autre ouverture attend sous une autre clé : c'est elle qu'on suit.
         if (pending != _queuedKey) _watchQueued(pending);
       }
+    } on ApiProblem catch (problem) {
+      // L'ouverture reste en attente.
+      if (_current(generation)) _noteReadProblem(problem);
     } on Object {
       // Rien de nouveau : l'ouverture reste en attente.
     }
@@ -808,8 +848,10 @@ class ServiceController extends Notifier<ServiceState> {
 
   /// Relit le dernier relevé à l'entrée de la saisie : il a pu changer depuis le
   /// démarrage (correction au back-office). Un échec réseau garde la valeur connue
-  /// du démarrage, sans rien afficher ; ne lève jamais.
+  /// du démarrage, sans rien afficher ; ne lève jamais. Pas de lecture pendant un
+  /// `Retry-After`.
   Future<void> _refreshReading() async {
+    if (_readBlocked) return;
     final int generation = _generation;
     // Cette lecture tient compte d'un retour du réseau déjà arrivé : un échec n'en réclame
     // pas une autre, le prochain retour du réseau en gardera une.
@@ -824,6 +866,8 @@ class ServiceController extends Notifier<ServiceState> {
         // Lecture réussie sans service ouvert, même si le chauffeur a quitté la saisie entre-temps.
         state = state.copyWith(context: fresh, contextUnavailable: false, clearShift: true);
       }
+    } on ApiProblem catch (problem) {
+      if (_current(generation)) _noteReadProblem(problem);
     } on Object {
       // Rien de nouveau : le relevé connu au démarrage reste affiché.
     }
