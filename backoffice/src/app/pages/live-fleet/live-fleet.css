@@ -28,7 +28,7 @@
 /*
  * Carte et liste côte à côte dès 1280 px (zone de contenu de 936 px) : la liste garde 336 px, la
  * carte prend le reste. La hauteur de la carte suit la fenêtre, entre 440 et 720 px : à 1280 × 800,
- * légende et carte tiennent sans défiler.
+ * la carte est visible sans défiler, et la légende suit sous elle.
  */
 .live-layout {
   --fj-fleet-map-height: clamp(440px, calc(100vh - 320px), 720px);
@@ -39,6 +39,8 @@
 }
 
 .map-block {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
 
@@ -50,18 +52,13 @@
   min-width: 0;
 }
 
-.map-notes {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
+/* Sous la carte à l'écran, avant elle dans la page (ordre de lecture). */
 .legend {
+  order: 1;
   display: flex;
   flex-wrap: wrap;
   gap: 6px 18px;
-  margin: 0;
+  margin: 10px 0 0;
   color: var(--fj-text-secondary);
   font-size: 0.875rem;
 }
@@ -122,7 +119,7 @@
 }
 
 .map-note {
-  margin: 0;
+  margin: 0 0 10px;
   padding: 10px 14px;
   border-radius: 12px;
   background: var(--fj-yellow-light);

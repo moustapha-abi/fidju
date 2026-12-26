@@ -75,53 +75,53 @@
     <h2 id="live-fleet-map-title" class="visually-hidden">
       {{ 'liveFleet.map.title' | translate }}
     </h2>
-    <!-- Légende au-dessus de la carte : visible dès 1280 × 800 sans défiler. -->
-    <div class="map-notes">
-      <p class="legend" data-testid="live-fleet-legend">
-        <span class="legend-item">
-          <span class="legend-disc legend-ON_RIDE" aria-hidden="true"></span>
-          {{ 'liveFleet.state.ON_RIDE' | translate }}
-        </span>
-        <span class="legend-item">
-          <span class="legend-disc legend-AVAILABLE" aria-hidden="true"></span>
-          {{ 'liveFleet.state.AVAILABLE' | translate }}
-        </span>
-        <span class="legend-item">
-          <span class="legend-disc legend-OFF_DUTY" aria-hidden="true"></span>
-          {{ 'liveFleet.legend.dimmed' | translate }}
-        </span>
-        <span class="legend-item">
-          <span class="legend-zone" aria-hidden="true"></span>
-          <!-- Nom de la zone ici plutôt qu'au centre de la carte, où il masquait les repères. -->
-          @if (zoneNames(); as names) {
-            <span data-testid="live-fleet-legend-zone">{{
-              'liveFleet.legend.zoneNamed' | translate: { names: names }
-            }}</span>
-          } @else {
-            <span data-testid="live-fleet-legend-zone">{{
-              'liveFleet.legend.zone' | translate
-            }}</span>
-          }
-        </span>
-        <span class="legend-item">
-          <span class="fj-alert-legend" aria-hidden="true"></span>
-          {{ 'liveFleet.legend.silent' | translate }}
-        </span>
-        <span class="legend-item">
-          <span class="fj-zone-legend" aria-hidden="true"></span>
-          {{ 'liveFleet.legend.zoneExit' | translate }}
-        </span>
-        <span class="legend-item">
-          <span class="fj-safety-legend" aria-hidden="true"></span>
-          {{ 'liveFleet.legend.safety' | translate }}
-        </span>
+    <!-- La légende se lit avant la carte, mais s'affiche dessous (`order` dans la feuille de
+         style) : la carte reste visible à 1280 × 800 sans défiler. Elle ne contient aucun élément
+         focalisable : l'ordre au clavier ne change pas. -->
+    <p class="legend" data-testid="live-fleet-legend">
+      <span class="legend-item">
+        <span class="legend-disc legend-ON_RIDE" aria-hidden="true"></span>
+        {{ 'liveFleet.state.ON_RIDE' | translate }}
+      </span>
+      <span class="legend-item">
+        <span class="legend-disc legend-AVAILABLE" aria-hidden="true"></span>
+        {{ 'liveFleet.state.AVAILABLE' | translate }}
+      </span>
+      <span class="legend-item">
+        <span class="legend-disc legend-OFF_DUTY" aria-hidden="true"></span>
+        {{ 'liveFleet.legend.dimmed' | translate }}
+      </span>
+      <span class="legend-item">
+        <span class="legend-zone" aria-hidden="true"></span>
+        <!-- Nom de la zone ici plutôt qu'au centre de la carte, où il masquait les repères. -->
+        @if (zoneNames(); as names) {
+          <span data-testid="live-fleet-legend-zone">{{
+            'liveFleet.legend.zoneNamed' | translate: { names: names }
+          }}</span>
+        } @else {
+          <span data-testid="live-fleet-legend-zone">{{
+            'liveFleet.legend.zone' | translate
+          }}</span>
+        }
+      </span>
+      <span class="legend-item">
+        <span class="fj-alert-legend" aria-hidden="true"></span>
+        {{ 'liveFleet.legend.silent' | translate }}
+      </span>
+      <span class="legend-item">
+        <span class="fj-zone-legend" aria-hidden="true"></span>
+        {{ 'liveFleet.legend.zoneExit' | translate }}
+      </span>
+      <span class="legend-item">
+        <span class="fj-safety-legend" aria-hidden="true"></span>
+        {{ 'liveFleet.legend.safety' | translate }}
+      </span>
+    </p>
+    @if (zonesFailed()) {
+      <p class="map-note" role="status" data-testid="live-fleet-zones-failed">
+        {{ 'liveFleet.zonesFailed' | translate }}
       </p>
-      @if (zonesFailed()) {
-        <p class="map-note" role="status" data-testid="live-fleet-zones-failed">
-          {{ 'liveFleet.zonesFailed' | translate }}
-        </p>
-      }
-    </div>
+    }
     <fj-fleet-map
       [zones]="zones()"
       [markers]="markers()"

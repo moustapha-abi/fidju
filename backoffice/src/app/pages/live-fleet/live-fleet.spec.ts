@@ -4,6 +4,7 @@ import {
   provideHttpClientTesting,
   TestRequest,
 } from '@angular/common/http/testing';
+import { ErrorHandler } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Observable } from 'rxjs';
 import {
@@ -453,6 +454,32 @@ describe('Flotte en direct', () => {
       expect(handoff.take()).toBe(false);
     });
 
+    it('renvoi vers « Courses » refusé : le message de création n’est plus dû', async () => {
+      await load();
+      const navigate = watchNavigation().mockResolvedValue(false);
+      const request = await sendRide();
+      request.flush(CREATED, { status: 201, statusText: 'Created' });
+      await settle();
+
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(TestBed.inject(CreatedRideHandoff).take()).toBe(false);
+    });
+
+    it('renvoi vers « Courses » en échec : le message n’est plus dû et l’erreur est signalée', async () => {
+      await load();
+      const failure = new Error('chargement de la page impossible');
+      watchNavigation().mockRejectedValue(failure);
+      const report = vi
+        .spyOn(TestBed.inject(ErrorHandler), 'handleError')
+        .mockImplementation(() => undefined);
+      const request = await sendRide();
+      request.flush(CREATED, { status: 201, statusText: 'Created' });
+      await settle();
+
+      expect(report).toHaveBeenCalledWith(failure);
+      expect(TestBed.inject(CreatedRideHandoff).take()).toBe(false);
+    });
+
     it('ne ferme pas le volet pendant l’envoi ; coupure : même clé au renvoi, puis « Courses » à la fermeture, sans envoi', async () => {
       await load();
       const navigate = watchNavigation();
@@ -592,6 +619,20 @@ describe('Flotte en direct', () => {
       expect(visible(root.querySelector('[data-testid="live-fleet-legend"]'))).not.toContain(
         'Zone interdite',
       );
+    });
+
+    it('garde la légende avant la carte dans la page (ordre de lecture), affichée dessous', async () => {
+      await render();
+      expectZones().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      expectPositions().flush({ items: [ON_RIDE], nextCursor: null });
+      await settle();
+
+      const block = root.querySelector('.map-block');
+      expect(
+        Array.from(block?.children ?? []).map(
+          (child) => child.getAttribute('data-testid') ?? child.tagName.toLowerCase(),
+        ),
+      ).toEqual(['h2', 'live-fleet-legend', 'live-fleet-zones-failed', 'fj-fleet-map']);
     });
 
     it('garde les tricycles si la zone de service ne se lit pas, et le dit', async () => {
