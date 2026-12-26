@@ -1,12 +1,8 @@
-/* En-tête de « Flotte en direct » : titre et « Créer une course pour un client », puis message de
-   page, comme sur « Courses ». Feuille à part : `live-fleet.css` dépasse déjà son budget. */
+/* En-tête de « Flotte en direct » : titre et « Créer une course pour un client », comme sur
+   « Courses ». Feuille à part : `live-fleet.css` dépasse déjà son budget. */
 .page-head-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-}
-
-.notice-zone:not(:empty) {
-  margin-bottom: 16px;
 }

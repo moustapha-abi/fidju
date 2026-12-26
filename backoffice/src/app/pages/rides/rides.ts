@@ -28,6 +28,7 @@ import { Drawer } from '../../shared/drawer';
 import { ErrorAlert } from '../../shared/error-alert';
 import { LiveMessage } from '../../shared/live-message';
 import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../shared/format.pipes';
+import { CreatedRideHandoff } from './created-ride-handoff';
 import { CancelRideForm } from './cancel-ride/cancel-ride-form';
 import { NewRideForm } from './new-ride/new-ride-form';
 import { RideDetail } from './ride-detail/ride-detail';
@@ -300,6 +301,11 @@ export class Rides implements OnInit {
   constructor() {
     const timer = setInterval(() => this.tick(), RIDES_REFRESH_SECONDS * 1000);
     this.openLive();
+    // Course créée depuis « Flotte en direct » : message écrit après le premier rendu, dans la zone
+    // annoncée déjà présente.
+    if (inject(CreatedRideHandoff).take()) {
+      afterNextRender(() => this.notice.set('rides.notice.created'));
+    }
     // Changement de mode annoncé une fois, sans annoncer le premier mode établi à l'ouverture de
     // la page (il est déjà dans l'introduction).
     effect(() => {

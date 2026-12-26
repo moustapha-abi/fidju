@@ -67,12 +67,6 @@
   }
 </p>
 
-<div class="notice-zone" role="status" aria-live="polite">
-  @if (notice(); as key) {
-    <div class="alert alert-success">{{ key | translate }}</div>
-  }
-</div>
-
 <!-- Alertes de sécurité : en tête de l'écran, avant la carte, tant qu'il y en a une à suivre. -->
 <fj-safety-alerts [now]="now()" [selectedId]="selectedAlertId()" (located)="locateAlert($event)" />
 
@@ -288,6 +282,7 @@
       (saved)="rideCreated()"
       (cancelled)="closeCreate()"
       (busy)="savingRide.set($event)"
+      (uncertain)="outcomeUnknown = true"
       (denied)="accessRefused($event)"
     />
   </fj-drawer>

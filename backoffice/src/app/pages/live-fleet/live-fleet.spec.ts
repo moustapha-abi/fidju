@@ -9,6 +9,7 @@ import { Observable } from 'rxjs';
 import {
   ActivatedRouteSnapshot,
   provideRouter,
+  Router,
   RouterStateSnapshot,
   UrlTree,
 } from '@angular/router';
@@ -53,6 +54,7 @@ import {
 } from './live-fleet';
 import { driverName, formatPositionTime, markerState, positionAge } from './live-fleet-format';
 import { PLACE_MAP_FACTORY } from '../rides/new-ride/place-map-adapter';
+import { CreatedRideHandoff } from '../rides/created-ride-handoff';
 import { expectBackHome } from '../../../testing/back-home';
 import { UNASSIGNED_REFRESH_SECONDS } from '../unassigned-rides/unassigned-rides';
 
@@ -346,6 +348,11 @@ describe('Flotte en direct', () => {
       });
     });
 
+    /** Espionne le renvoi, sans route dans ce test. */
+    function watchNavigation() {
+      return vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    }
+
     afterEach(() => {
       if (nativeScrollIntoView) {
         Object.defineProperty(Element.prototype, 'scrollIntoView', nativeScrollIntoView);
@@ -366,13 +373,6 @@ describe('Flotte en direct', () => {
         throw new Error(`Bouton du volet introuvable : ${label}`);
       }
       return found;
-    }
-
-    function notice(): string {
-      const zoneElement = root.querySelector('.notice-zone');
-      expect(zoneElement?.getAttribute('role')).toBe('status');
-      expect(zoneElement?.getAttribute('aria-live')).toBe('polite');
-      return text(zoneElement);
     }
 
     async function open() {
@@ -439,26 +439,23 @@ describe('Flotte en direct', () => {
       http.expectNone((r) => r.method === 'POST');
     });
 
-    it('après la création, ferme le volet, reste sur la flotte et affiche le message une fois', async () => {
+    it('après la création, ferme le volet et renvoie vers « Courses », sans rien de la course', async () => {
       await load();
+      const navigate = watchNavigation();
       const request = await sendRide();
       request.flush(CREATED, { status: 201, statusText: 'Created' });
       await settle();
 
       expect(drawer()).toBeNull();
-      expect(rows()).toHaveLength(3);
-      expect(notice()).toBe('Course créée. Elle apparaît en tête de la liste, sans filtre.');
-      expect(root.querySelectorAll('.alert-success')).toHaveLength(1);
-      expect(text(root)).not.toContain('77 000 00 00');
-      expect(document.activeElement).toBe(button(CREATE));
-
-      // Le message s'efface à la saisie suivante.
-      await open();
-      expect(notice()).toBe('');
+      expect(navigate.mock.calls).toEqual([[['/courses']]]);
+      const handoff = TestBed.inject(CreatedRideHandoff);
+      expect(handoff.take()).toBe(true);
+      expect(handoff.take()).toBe(false);
     });
 
-    it('ne ferme pas le volet pendant l’envoi ; coupure : même clé au renvoi, fermeture sans envoi', async () => {
+    it('ne ferme pas le volet pendant l’envoi ; coupure : même clé au renvoi, puis « Courses » à la fermeture, sans envoi', async () => {
       await load();
+      const navigate = watchNavigation();
       const first = await sendRide();
       expect(drawerButton('Fermer').disabled).toBe(true);
       drawer()?.dispatchEvent(new Event('cancel', { cancelable: true }));
@@ -474,12 +471,27 @@ describe('Flotte en direct', () => {
       );
       second.error(new ProgressEvent('error'), { status: 0, statusText: '' });
       await settle();
+      expect(navigate).not.toHaveBeenCalled();
 
       drawerButton('Fermer').click();
       await settle();
       expect(drawer()).toBeNull();
-      expect(notice()).toBe('');
+      expect(navigate.mock.calls).toEqual([[['/courses']]]);
+      expect(TestBed.inject(CreatedRideHandoff).take()).toBe(false);
       http.expectNone((r) => r.method === 'POST');
+    });
+
+    it('reste sur la flotte quand le volet se ferme après un refus sans issue inconnue', async () => {
+      await load();
+      const navigate = watchNavigation();
+      const request = await sendRide();
+      request.flush(problem(422, 'INVALID_PHONE_NUMBER'), { status: 422, statusText: 'Refus' });
+      await settle();
+
+      drawerButton('Fermer').click();
+      await settle();
+      expect(drawer()).toBeNull();
+      expect(navigate).not.toHaveBeenCalled();
     });
 
     it.each([401, 403])(

@@ -50,6 +50,7 @@ import { UnassignedSummary } from './unassigned-summary';
 import { UNASSIGNED_RIDE_ROLES } from '../unassigned-rides/unassigned-rides';
 import { NewRideForm } from '../rides/new-ride/new-ride-form';
 import { RIDE_CREATE_ROLES } from '../rides/rides';
+import { CreatedRideHandoff } from '../rides/created-ride-handoff';
 import { FleetAlertsStore } from './fleet-alerts-store';
 import { BackHome } from '../../shared/back-home';
 
@@ -159,8 +160,11 @@ function isAccessRefusal(error: ApiError | null): boolean {
  *
  * Course pour un client qui appelle (L1-RID-02, maquette 5) : bouton dans l'en-tête, pour
  * l'opérateur seul (`RIDE_CREATE_ROLES`), qui ouvre ici le volet « Nouvelle course » de « Courses »
- * (`NewRideForm`). La flotte reste affichée et relue dessous ; après la création, l'opérateur reste
- * sur cet écran. Un refus 401 ou 403, du volet ou de la lecture de la flotte, ferme le volet.
+ * (`NewRideForm`). La flotte reste affichée et relue dessous. Après la création, l'opérateur est
+ * renvoyé vers « Courses », qui affiche la course en tête et le message de création ; il y est
+ * aussi renvoyé à la fermeture du volet après un envoi d'issue inconnue, pour voir si la course
+ * existe avant de la ressaisir. Un refus 401 ou 403, du volet ou de la lecture de la flotte, ferme
+ * le volet.
  *
  * Hors de cet écran pour le moment (maquette 5) : remises de caisse, autres alertes et bouton
  * « Appeler ».
@@ -188,6 +192,7 @@ export class LiveFleet implements OnInit {
   private readonly zoneApi = inject(ZoneApi);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly createdRide = inject(CreatedRideHandoff);
   private readonly translate = inject(TranslateService);
   private readonly document = inject(DOCUMENT);
   private readonly map = viewChild(FleetMap);
@@ -239,8 +244,8 @@ export class LiveFleet implements OnInit {
   protected readonly creating = signal(false);
   /** Création en cours : le volet ne se ferme pas. */
   protected readonly savingRide = signal(false);
-  /** Message de page après la création d'une course. */
-  protected readonly notice = signal<string | null>(null);
+  /** Un envoi du volet ouvert a une issue inconnue : la course a pu être créée. */
+  protected outcomeUnknown = false;
   /** Accès refusé (401 ou 403) : la relecture est arrêtée, la ligne du mode ne l'annonce plus. */
   protected readonly refreshPaused = computed(() => isAccessRefusal(this.fleet().error));
   /** Annonce d'un changement de mode (zone `aria-live` polie de l'introduction). */
@@ -473,23 +478,33 @@ export class LiveFleet implements OnInit {
   }
 
   protected openCreate(): void {
-    this.notice.set(null);
     this.savingRide.set(false);
+    this.outcomeUnknown = false;
     this.creating.set(true);
   }
 
-  /** Fermeture refusée pendant la création. Le volet rend le focus au bouton. */
+  /**
+   * Fermeture refusée pendant la création. Le volet rend le focus au bouton, sauf après un envoi
+   * d'issue inconnue : renvoi vers « Courses », sans rien envoyer.
+   */
   protected closeCreate(): void {
-    if (!this.savingRide()) {
-      this.creating.set(false);
+    if (this.savingRide()) {
+      return;
+    }
+    this.creating.set(false);
+    if (this.outcomeUnknown) {
+      this.outcomeUnknown = false;
+      void this.router.navigate(['/courses']);
     }
   }
 
-  /** Course créée : volet fermé, message de page, sans le numéro du client. */
+  /** Course créée : volet fermé et renvoi vers « Courses », sans rien de la course dans l'URL. */
   protected rideCreated(): void {
     this.savingRide.set(false);
+    this.outcomeUnknown = false;
     this.creating.set(false);
-    this.notice.set('rides.notice.created');
+    this.createdRide.leave();
+    void this.router.navigate(['/courses']);
   }
 
   /**
@@ -763,7 +778,7 @@ export class LiveFleet implements OnInit {
       // Saisie du client abandonnée, jamais envoyée après un refus.
       this.creating.set(false);
       this.savingRide.set(false);
-      this.notice.set(null);
+      this.outcomeUnknown = false;
       // Plus aucune position ne doit être reçue ni gardée, ni aucune requête relancée par le direct.
       this.closeLive();
     }
