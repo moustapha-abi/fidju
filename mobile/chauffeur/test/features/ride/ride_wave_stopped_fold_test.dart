@@ -72,6 +72,50 @@ void main() {
     });
   }
 
+  // « Non reçu » atteint à l'échéance, relecture arrêtée (issue #765) : le bouton
+  // d'encaissement porte le montant sur plusieurs lignes et laisse moins de place au corps.
+  for (final double textScale in <double>[1.0, 1.3]) {
+    for (final MapEntry<int, String> cause in causes.entries) {
+      testWidgets('non reçu, refus ${cause.key} à ${(textScale * 100).round()} % : message entier sans défiler', (tester) async {
+        DateTime now = demoNow;
+        final FakeRideGateway gateway = FakeRideGateway(ride: waveCompleted(deadline: demoDeadline));
+        await pumpRide(
+          tester,
+          gateway,
+          settle: false,
+          waveInterval: interval,
+          textScale: textScale,
+          clock: () => now,
+        );
+        await stopReading(tester, gateway, cause.key);
+        now = demoDeadline;
+        await tester.pump(demoDeadline.difference(demoNow));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+        expect(find.text(fr.waveNotReceivedTitle), findsOneWidget);
+
+        final Rect body = tester.getRect(
+          find.ancestor(of: find.byType(WavePaymentCard), matching: find.byType(SingleChildScrollView)),
+        );
+        final Finder cashButton = button(fr.waveCollectAmount(fr.offerAmountValue(formatXof(500))));
+        final Rect cash = tester.getRect(cashButton);
+        for (final String text in <String>[fr.rideLoadFailedTitle, cause.value]) {
+          final Rect rect = tester.getRect(find.text(text));
+          expect(rect.top, greaterThanOrEqualTo(body.top), reason: text);
+          expect(rect.bottom, lessThanOrEqualTo(body.bottom - scrollHintHeight), reason: text);
+          expect(rect.bottom, lessThanOrEqualTo(cash.top), reason: text);
+        }
+        // Le montant et son étiquette restent visibles, au-dessus du message.
+        expect(find.text(fr.offerAmountLabel), findsOneWidget);
+        expect(tester.getRect(amount()).bottom, lessThan(tester.getRect(find.text(cause.value)).top));
+        expect(amountSize(tester), theme.headlineLarge!.fontSize);
+        expect(cash.height, greaterThanOrEqualTo(72));
+        expect(cash.bottom, lessThanOrEqualTo(800));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   testWidgets('attente normale à 130 % : montant en grand, consigne sous le montant, aucun message', (tester) async {
     await pumpWaiting(tester);
 

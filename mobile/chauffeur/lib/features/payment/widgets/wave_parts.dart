@@ -22,6 +22,7 @@ class WavePaymentCard extends StatelessWidget {
     this.offlineHint,
     this.stoppedTitle,
     this.stoppedText,
+    this.compactAmount = false,
   }) : assert((stoppedTitle == null) == (stoppedText == null));
 
   /// Attente en cours (anneau animé) ; sinon, paiement refusé (croix).
@@ -47,8 +48,26 @@ class WavePaymentCard extends StatelessWidget {
 
   bool get _stopped => stoppedTitle != null;
 
+  /// Étiquette et montant sur une seule ligne, espaces resserrés autour : pour « non reçu » avec
+  /// relecture arrêtée, où le bouton d'encaissement, plus haut, laisse moins de place au
+  /// message (issue #765).
+  final bool compactAmount;
+
   /// Indication « Pas de réseau », avec son pictogramme ; absente quand le réseau répond.
   final String? offlineHint;
+
+  Widget _amountLabel(TextTheme theme) =>
+      Text(amountLabel!, style: theme.bodyMedium!.copyWith(color: FidjuColors.gray200));
+
+  /// Un grand montant (10 000 FCFA) rétrécit plutôt que de déborder.
+  Widget _amountValue(TextTheme theme) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: AlignmentDirectional.centerStart,
+    child: Text(
+      amount!,
+      style: (_stopped ? theme.headlineLarge! : theme.displayLarge!).copyWith(color: FidjuColors.white),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -91,22 +110,26 @@ class WavePaymentCard extends StatelessWidget {
               ],
             ),
             if (amount != null) ...<Widget>[
-              const SizedBox(height: FidjuSpacing.md),
-              if (amountLabel != null)
-                Text(amountLabel!, style: theme.bodyMedium!.copyWith(color: FidjuColors.gray200)),
-              // Un grand montant (10 000 FCFA) rétrécit plutôt que de déborder.
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  amount!,
-                  style: (_stopped ? theme.headlineLarge! : theme.displayLarge!)
-                      .copyWith(color: FidjuColors.white),
-                ),
-              ),
+              SizedBox(height: compactAmount ? FidjuSpacing.sm : FidjuSpacing.md),
+              if (compactAmount)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: <Widget>[
+                    if (amountLabel != null) ...<Widget>[
+                      _amountLabel(theme),
+                      const SizedBox(width: FidjuSpacing.sm),
+                    ],
+                    Expanded(child: _amountValue(theme)),
+                  ],
+                )
+              else ...<Widget>[
+                if (amountLabel != null) _amountLabel(theme),
+                _amountValue(theme),
+              ],
             ],
             if (stoppedTitle != null && stoppedText != null) ...<Widget>[
-              const SizedBox(height: FidjuSpacing.md),
+              SizedBox(height: compactAmount ? FidjuSpacing.sm : FidjuSpacing.md),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[

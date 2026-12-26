@@ -667,6 +667,8 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
                   // Texte de la cause : session, accès, course introuvable, réseau ou lecture.
                   stoppedTitle: stopped ? l10n.rideLoadFailedTitle : null,
                   stoppedText: stopped ? failureText(l10n, state.waveStopCause) : null,
+                  // « Non reçu » : le bouton d'encaissement porte le montant sur plusieurs lignes.
+                  compactAmount: stopped && wave == RideWaveStage.notReceived,
                 ),
               ],
             ),
