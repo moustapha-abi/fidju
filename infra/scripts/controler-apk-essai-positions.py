@@ -8,11 +8,15 @@
    avec un faux « flutter » qui note ses arguments.
 3. Mêmes versions de Flutter, de Java et des build-tools de signature.
 4. L'essai ne se lance qu'à la main et ne peut pas déclencher la publication (apk-recette.yml).
+5. Listes fermées du workflow d'essai : l'environnement « recette-signature » dans le seul job
+   « signature », les deux secrets de la clé de signature dans ce seul job, aucune permission
+   d'écriture hors « actions: write » du job « nettoyer ».
 
 Usage : controler-apk-essai-positions.py [racine du dépôt]
 """
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -25,6 +29,11 @@ ESSAI = "apk-chauffeur-essai-positions.yml"
 ETAPE_RECETTE = "Compilation Android de débogage pour la recette"
 ETAPE_ESSAI = "Compilation Android de débogage pour l'essai"
 INTERVALLE_FACTICE = "30"  # valeur de contrôle seulement, jamais compilée
+# Listes fermées du workflow d'essai.
+JOB_SIGNATURE = "signature"
+ENVIRONNEMENT = "recette-signature"
+SECRETS = {"SIGNATURE_RECETTE_KEYSTORE_B64", "SIGNATURE_RECETTE_KEYSTORE_PASSWORD"}
+ECRITURES = {("nettoyer", "actions")}
 
 
 def echec(message):
@@ -49,6 +58,53 @@ def version_java(workflow, job):
         if str(e.get("uses", "")).startswith("actions/setup-java@"):
             return e["with"]["java-version"]
     echec(f"installation de Java introuvable dans le job « {job} ».")
+
+
+def expressions(noeud, cle=None):
+    """Toutes les expressions GitHub d'un nœud : « ${{ … }} » et valeurs des « if »."""
+    if isinstance(noeud, dict):
+        for k, v in noeud.items():
+            yield from expressions(v, k)
+    elif isinstance(noeud, list):
+        for v in noeud:
+            yield from expressions(v, cle)
+    elif isinstance(noeud, str):
+        if cle == "if":
+            yield noeud
+        else:
+            yield from re.findall(r"\$\{\{(.*?)\}\}", noeud, re.DOTALL)
+
+
+def controler_listes_fermees(essai):
+    # PyYAML lit la clé « on » comme le booléen True.
+    declencheurs = essai[True]
+    if not isinstance(declencheurs, dict) or set(declencheurs) != {"workflow_dispatch"}:
+        echec("le workflow d'essai ne doit se lancer qu'à la main (workflow_dispatch).")
+    if essai.get("permissions") != {}:
+        echec("le workflow d'essai doit déclarer « permissions: {} » en tête.")
+    hors_jobs = {k: v for k, v in essai.items() if k != "jobs"}
+    for nom, noeud in [(None, hors_jobs), *essai["jobs"].items()]:
+        for expression in expressions(noeud):
+            # Seule forme admise : secrets.NOM (ni secrets['…'], ni toJSON(secrets)).
+            for trouve in re.finditer(r"\bsecrets\b(\s*\.\s*([A-Za-z0-9_]+))?", expression, re.IGNORECASE):
+                if nom != JOB_SIGNATURE or trouve.group(2) not in SECRETS:
+                    echec(f"secret non admis dans le workflow d'essai : « {expression.strip()} ».")
+        if nom is None:
+            continue
+        if "uses" in noeud or "secrets" in noeud:
+            echec(f"job « {nom} » : aucun workflow appelé ni transmission de secrets.")
+        if "environment" in noeud:
+            environnement = noeud["environment"]
+            if isinstance(environnement, dict):
+                environnement = environnement.get("name")
+            if nom != JOB_SIGNATURE or environnement != ENVIRONNEMENT:
+                echec(f"job « {nom} » : environnement « {environnement} » non admis.")
+        droits = noeud.get("permissions", {})
+        if not isinstance(droits, dict):
+            echec(f"job « {nom} » : permissions à détailler, « {droits} » non admis.")
+        for portee, niveau in droits.items():
+            if niveau not in ("read", "none") and (nom, portee) not in ECRITURES:
+                echec(f"job « {nom} » : permission « {portee}: {niveau} » non admise.")
 
 
 def arguments_flutter(workflow, job, nom):
@@ -116,9 +172,7 @@ def main():
         if a != b:
             echec(f"version de {libelle} différente : {a} en recette, {b} pour l'essai.")
 
-    # PyYAML lit la clé « on » comme le booléen True.
-    if set(essai[True]) != {"workflow_dispatch"}:
-        echec("le workflow d'essai ne doit se lancer qu'à la main (workflow_dispatch).")
+    controler_listes_fermees(essai)
     surveilles = publication[True]["workflow_run"]["workflows"]
     if surveilles != [mobile["name"]] or essai["name"] in surveilles:
         echec("apk-recette.yml ne doit être déclenché que par le workflow « Mobile ».")

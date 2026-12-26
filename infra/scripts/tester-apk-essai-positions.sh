@@ -68,5 +68,20 @@ c="$(copie declencheur)"
 alterer "$c/.github/workflows/apk-recette.yml" "s/workflows: \[Mobile\]/workflows: [Mobile, \"APK chauffeur d'essai (positions)\"]/"
 attendre refus "publication déclenchée par l'essai" python3 "$controler" "$c"
 
+# Listes fermées : chaque altération du workflow d'essai doit être refusée.
+refuser_essai() { # refuser_essai <nom> <libellé> <expression sed>
+  local c
+  c="$(copie "$1")"
+  alterer "$c/$essai" "$3"
+  attendre refus "$2" python3 "$controler" "$c"
+}
+refuser_essai environnement "environnement « recette »" 's/^      name: recette-signature$/      name: recette/'
+refuser_essai hote "secret RECETTE_HOST" 's/secrets\.SIGNATURE_RECETTE_KEYSTORE_PASSWORD/secrets.RECETTE_HOST/'
+refuser_essai crochets "secret lu par secrets['…']" "s/secrets\.SIGNATURE_RECETTE_KEYSTORE_B64/secrets['RECETTE_SSH_KEY']/"
+refuser_essai ecriture "permission « contents: write »" 's/^      contents: read$/      contents: write/'
+refuser_essai tout "permissions « write-all »" 's/^permissions: {}$/permissions: write-all/'
+refuser_essai actions "« actions: write » hors du job de nettoyage" '0,/^      contents: read$/s//      actions: write/'
+refuser_essai declencheur2 "second déclencheur (push)" 's/^on:$/on:\n  push:/'
+
 [ "$echecs" -eq 0 ] || { echo "$echecs essai(s) en échec." >&2; exit 1; }
 echo "Tous les essais passent."

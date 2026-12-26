@@ -190,6 +190,7 @@ jobs:
           INTERVALLE_SECONDES: ${{ inputs.intervalle_secondes }}
         run: |
           set -euo pipefail
+          infra/scripts/valider-intervalle-positions.sh
           umask 077
           [ -f a-signer/app-debug.apk ] || { echo "APK à signer absent." >&2; exit 1; }
           export FIDJU_SIGNATURE_TMP="$RUNNER_TEMP/signature"
@@ -221,3 +222,29 @@ jobs:
       - name: Effacer le dossier de signature
         if: always()
         run: rm -rf "$RUNNER_TEMP/signature"
+
+  # L'APK intermédiaire (positions allumées, clé de débogage) ne sert qu'à la signature : supprimé
+  # dès qu'elle est finie, réussie ou non. Sans secret ni dépôt récupéré. Après un échec de la
+  # signature, relancer tous les jobs (« Re-run all jobs ») : l'intermédiaire n'existe plus.
+  nettoyer:
+    name: Supprimer l'APK intermédiaire
+    needs: [signature]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # suppression d'un artefact de cette exécution
+    steps:
+      - name: Supprimer l'artefact essai-positions-a-signer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ids="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name == "essai-positions-a-signer") | .id')"
+          [ -n "$ids" ] || { echo "Aucun APK intermédiaire à supprimer."; exit 0; }
+          while read -r id; do
+            [[ "$id" =~ ^[0-9]+$ ]] || { echo "Identifiant d'artefact illisible." >&2; exit 1; }
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}"
+            echo "APK intermédiaire ${id} supprimé."
+          done <<<"$ids"
