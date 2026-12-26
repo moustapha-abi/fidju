@@ -44,6 +44,8 @@ void main() {
 
   String defineOf(String setting) => '--dart-define=$setting=';
 
+  const String positionTrialWorkflow = 'apk-chauffeur-essai-positions.yml';
+
   test('le workflow existe et l\'étape de compilation de recette est lue', () {
     expect(workflow.existsSync(), isTrue);
     expect(buildStep().join('\n'), contains('flutter build apk --debug'));
@@ -97,12 +99,38 @@ void main() {
         .where((File f) => f.path.endsWith('.yml') || f.path.endsWith('.yaml'))
         .toList();
     expect(files, isNotEmpty);
-    for (final File file in files) {
+    // Seule exception (réponse « #731 B » du titulaire, issue #762) : l'APK d'essai à part, pour le
+    // téléphone de test, jamais publié sur /apk/. Ses garde-fous sont contrôlés par le test suivant.
+    for (final File file in files.where((File f) => f.uri.pathSegments.last != positionTrialWorkflow)) {
       expect(
         file.readAsStringSync(),
         isNot(contains(DriverPositionConfig.settingName)),
         reason: '${file.path} pose le réglage des positions : il faut l\'option A de C34 ou une décision écrite',
       );
+    }
+  });
+
+  test('le workflow d\'essai des positions ne part qu\'à la main et ne publie rien (#731 B, #762)', () {
+    final List<String> lines = File('../../.github/workflows/$positionTrialWorkflow')
+        .readAsLinesSync()
+        .where((String l) => l.trim().isNotEmpty && !l.trimLeft().startsWith('#'))
+        .toList();
+
+    // Bloc `on:` : de la clé à la prochaine clé de premier niveau. Un seul déclencheur, à la main.
+    final int on = lines.indexOf('on:');
+    expect(on, isNonNegative, reason: 'bloc « on: » attendu, sur plusieurs lignes');
+    final List<String> triggers = lines
+        .skip(on + 1)
+        .takeWhile((String l) => l.startsWith(' '))
+        .where((String l) => RegExp(r'^  \S').hasMatch(l))
+        .map((String l) => l.trim())
+        .toList();
+    expect(triggers, <String>['workflow_dispatch:']);
+
+    // Rien de ce qui sert à publier sur /apk/ (voir apk-recette.yml).
+    final String code = lines.join('\n');
+    for (final String marker in <String>['publier-apk', 'fidju-deploiement', 'RECETTE_SSH', 'ssh ']) {
+      expect(code, isNot(contains(marker)), reason: '« $marker » : le workflow d\'essai ne publie rien');
     }
   });
 }
