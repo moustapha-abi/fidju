@@ -638,10 +638,12 @@
     o['sig-perdu-paye-b'] = { app: 'chf', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Option B (choix 1) : avis sur « Course payée »', heure: h,
       set: Object.assign(perdu('non', 'c-annulee'), { sigPerduPaye: true }),
       note: 'Option B, non recommandée : l\'avis concerne la course d\'avant alors que l\'écran parle de la suivante ; il prend la place des compteurs et de « Signaler le passager » ; une proposition refusée ou expirée ne passe pas par cet écran.' };
-    o['sig-reprise'] = { app: 'chf', ecran: 'c_signaler', ref: 4, titre: 'Téléphone : refaire le signalement', heure: h, set: { sigReprise: true, sigDepuis: 'c-annulee' },
+    /* La saisie rouverte garde le statut de la course d'origine (payée ou annulée) ; « c-annulee » si rien n'est connu (étape ouverte directement). */
+    function reprise(d) { d.sigReprise = true; d.sigDepuis = (d.sigPerdu && d.sigPerdu.depuis) || d.sigDepuis || 'c-annulee'; }
+    o['sig-reprise'] = { app: 'chf', ecran: 'c_signaler', ref: 4, titre: 'Téléphone : refaire le signalement', heure: h, set: reprise,
       note: 'Même écran que la proposition 58, champ vide (rien n\'a été gardé). « Revenir à Disponible » remplace « Revenir à la course » et laisse l\'avis en place.',
       variantes: [{ label: 'Texte saisi', go: 'sig-reprise-saisi' }] };
-    o['sig-reprise-saisi'] = { app: 'chf', ecran: 'c_signaler', ref: 4, titre: 'Téléphone : signalement ressaisi', heure: h, set: { sigReprise: true, sigDepuis: 'c-annulee', sigTexte: 'Le passager a insulté le chauffeur pendant la course.' }, note: 'Texte d\'exemple fictif.' };
+    o['sig-reprise-saisi'] = { app: 'chf', ecran: 'c_signaler', ref: 4, titre: 'Téléphone : signalement ressaisi', heure: h, set: function (d) { reprise(d); d.sigTexte = 'Le passager a insulté le chauffeur pendant la course.'; }, note: 'Texte d\'exemple fictif.' };
     o['sig-reprise-envoi'] = { app: 'chf', ecran: 'c_signaler_envoi', ref: 4, titre: 'Téléphone : envoi du signalement refait', heure: h,
       set: function (d) { d.sigReprise = true; if (!(d.sigTexte || '').trim()) d.sigTexte = 'Le passager a insulté le chauffeur pendant la course.'; },
       note: 'Comme la proposition 58. Une course qui arrive ferme de nouveau l\'écran, et l\'avis revient.',

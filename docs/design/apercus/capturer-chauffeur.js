@@ -250,6 +250,7 @@ const CAPTURES = [
   { lot: 'signalement-perdu', f: '17-option-b-choix-1-sur-course-payee-texte-130', hash: 'p1/sig-perdu-paye-b', texte: 1.3, sansRouge: true },
   { lot: 'signalement-perdu', f: '18-option-b-choix-2-sans-reprise-texte-130', hash: 'p1/sig-perdu-sans-reprise', texte: 1.3, sansRouge: true },
   { lot: 'signalement-perdu', f: '19-refaire-saisie-texte-130', hash: 'p1/sig-reprise-saisi', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '20-refaire-saisie-course-payee', hash: 'p1/sig-perdu-payee', clics: ['[data-act="sigRefaire"]'], saisie: 'Le passager a insulté le chauffeur pendant la course.', sansRouge: true },
 
   // Signalement d'un passager par le chauffeur (L1-SAF-02, issue #635, proposition 58) : porte d'entrée sur « Course payée » et sur
   // « Disponible » après l'annulation, écran de saisie (vide, saisi, sans réseau), envoi en cours, enregistré, refus 409, 403 et 404,
