@@ -246,11 +246,15 @@
     },
     /* Signalement d'un passager (L1-SAF-02, issue #635) : la porte d'entrée pose l'écran d'origine ; sans réseau ou sans texte, rien ne part ;
        l'envoi passe par l'état « envoi en cours », dont la réponse (enregistré, 409, 403, 404) est jouée par le parcours */
-    sigOuvrir: function (v, d) { d.sigDepuis = v; d.sigTexte = ''; d.sigFait = false; return v === 'c-annulee' ? 'c-signaler-an' : 'c-signaler'; },
+    sigOuvrir: function (v, d) { d.sigDepuis = v; d.sigTexte = ''; d.sigFait = false; d.sigReprise = false; return v === 'c-annulee' ? 'c-signaler-an' : 'c-signaler'; },
     sigEnvoyer: function (v, d) {
       if (!S.online || !(d.sigTexte || '').trim()) return false;
+      if (d.sigReprise) return 'sig-reprise-envoi';
       return d.sigDepuis === 'c-annulee' ? 'c-signaler-an-envoi' : 'c-signaler-envoi';
     },
+    /* Avis « signalement non envoyé » (proposition 66) : refaire rouvre la saisie, vide ; l'abandon retire l'avis */
+    sigRefaire: function (v, d) { d.sigDepuis = d.sigPerdu.depuis; d.sigTexte = ''; d.sigFait = false; d.sigReprise = true; },
+    sigAbandon: function (v, d) { d.sigPerdu = null; d.sigReprise = false; d.sigPerduPaye = false; d.sigTexte = ''; },
     sigRetour: function (v, d) { d.sigTexte = ''; d.sigFait = false; },
     /* Annulation par le passager (L1-RID-04, issue #652, proposition 59) : la porte d'entrée pose l'étape d'origine (recherche, attente de
        l'opérateur, ACCEPTEE ou SUR_PLACE), efface les états d'une annulation précédente et ouvre la confirmation. Sans réseau ou sans
