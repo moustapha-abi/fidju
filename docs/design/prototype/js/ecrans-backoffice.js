@@ -295,7 +295,7 @@
     a1: { n: '02', heure: '10:33:12', age: { minutes: 0, s: 40 }, chauffeur: 'Modou DÉMO', passager: 'Awa DÉMO', position: '10:33:10', x: 500, y: 535 },
     a3: { n: '07', heure: '10:29:48', age: { minutes: 4 }, chauffeur: 'Ablaye DÉMO', passager: 'Moussa DÉMO', parChauffeur: true, position: null, sms: '10:32:30' },
     a2: { n: '05', heure: '10:26:05', age: { minutes: 7 }, chauffeur: 'Fatou DÉMO', passager: 'Binta DÉMO', parChauffeur: true, position: '10:26:02', x: 320, y: 400,
-      accuse: '10:27:30', commentaire: 'Chauffeuse rappelée, la course continue. Exemple fictif.' },
+      accuse: '10:27:30', commentaire: 'Chauffeur rappelé, la course continue. Exemple fictif.' },
     a4: { n: '04', heure: '10:14:20', age: { minutes: 19 }, chauffeur: 'Ibou DÉMO', passager: 'Ndèye DÉMO', position: '10:14:18', x: 302, y: 612, accuse: '10:15:02' }
   };
   /* Ordre de la liste : de la plus récente à la plus ancienne (inchangé) */
@@ -363,7 +363,7 @@
     var parc = flottePilote(c, function (v) {
       var a = liste.filter(function (x) { return x.n === v.n; })[0];
       if (!a) return null;
-      var s = { etat: 'alerte', qui: a.chauffeur + ' · ' + a.passager, info: c.t('bo.sa.since', { at: a.heure }) };
+      var s = { etat: 'alerte', qui: a.chauffeur, info: c.t('bo.sa.since', { at: a.heure }) };
       if (a.id === 'a1') { s.x = a.x; s.y = a.y; s.halo = !d.saSel; s.label = c.t('bo.sa.mapLabel'); s.mis = true; }
       else if (a.position) { s.x = a.x; s.y = a.y; }
       else s.sansMarqueur = true;

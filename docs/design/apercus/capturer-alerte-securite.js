@@ -77,7 +77,12 @@ const ETATS = [
         if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) coupes.push(el.className || el.tagName);
       });
       const main = boite('.bo-main'), mq = [...document.querySelectorAll('.sa-rangee .carte text')].find((t) => t.textContent === 'Alerte de sécurité'), m = mq && mq.getBoundingClientRect(), carte = boite('.sa-rangee .bo-carte'), zoom = boite('.sa-zoom'), liste = document.querySelector('.sa-liste');
+      /* Le nom d'un passager ne sort jamais du bandeau */
+      const hors = document.querySelector('.appareil').cloneNode(true);
+      hors.querySelectorAll('.sa').forEach((n) => n.remove());
+      const passagerHorsBandeau = /(Awa|Binta|Moussa|Ndèye) DÉMO/.test(hors.textContent);
       return {
+        passagerHorsBandeau,
         marqueurVisible: !!m && m.top >= carte.top && m.bottom <= carte.bottom,
         hauteurBandeau: Math.round(boite('.sa').height), hautCarte: Math.round(carte.top), carte: Math.round(carte.height),
         carteVisible: Math.round(Math.min(carte.bottom, main.bottom) - carte.top), zoomVisible: zoom.bottom <= main.bottom && zoom.top >= main.top,
@@ -86,7 +91,7 @@ const ETATS = [
     });
     const marqueur = r.marqueurVisible;
     await page.screenshot({ path: path.join(sortie, e.f + '.png') });
-    const ko = erreurs.length || r.petites.length || r.coupes.length || r.contrasteMin < 4.5 || !r.zoomVisible || (!e.depliee && r.carteVisible < r.carte) || !marqueur;
+    const ko = erreurs.length || r.petites.length || r.coupes.length || r.passagerHorsBandeau || r.contrasteMin < 4.5 || !r.zoomVisible || (!e.depliee && r.carteVisible < r.carte) || !marqueur;
     if (ko) echecs++;
     console.log(e.f, JSON.stringify(r), erreurs.length ? erreurs : '', ko ? 'ECHEC' : 'ok');
     await page.close();
