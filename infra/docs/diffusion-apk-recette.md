@@ -15,6 +15,8 @@ Après chaque fusion sur `main` qui touche `mobile/` ou le workflow `mobile.yml`
 - Les fichiers sont déposés tels quels (sans zip), conservés 30 jours. Pour les télécharger, il faut un compte GitHub ayant accès au dépôt : c'est le manque que les canaux ci-dessous comblent.
 - Les adresses sont publiques et les APK ne contiennent aucun secret.
 
+Ces deux APK ont les positions du chauffeur éteintes. L'APK d'essai qui les allume, réservé au téléphone de test, n'est jamais publié ici : `infra/docs/apk-chauffeur-essai-positions.md`.
+
 ## SMS et paiement en recette : état réel et état cible
 
 Ce n'est pas une garantie que le canal de diffusion apporte ; c'est à contrôler côté recette.

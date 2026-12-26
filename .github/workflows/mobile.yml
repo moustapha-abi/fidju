@@ -77,6 +77,12 @@ jobs:
       - name: Tester le choix des paquets
         run: mobile/scripts/tester-choisir-paquets.sh
 
+      # Issue #762 : l'APK chauffeur publié sur /apk/ garde les positions éteintes. Échec (donc pas
+      # d'APK de recette) si le réglage des positions apparaît hors du workflow d'essai, ou si
+      # celui-ci ne compile plus avec les mêmes réglages que le job « apk-recette ».
+      - name: Contrôler que l'APK de recette garde les positions éteintes
+        run: python3 infra/scripts/controler-apk-essai-positions.py
+
       - name: Choisir les paquets à vérifier
         id: choix
         env:
