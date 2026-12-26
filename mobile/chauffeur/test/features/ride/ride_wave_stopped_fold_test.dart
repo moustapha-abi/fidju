@@ -1,5 +1,6 @@
 import 'package:chauffeur/features/offer/offer_format.dart';
 import 'package:chauffeur/features/payment/widgets/wave_parts.dart';
+import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
@@ -39,6 +40,14 @@ void main() {
     await tester.pump();
   }
 
+  /// Étiquette « Montant dû » au-dessus du montant, les deux alignés au début.
+  void expectLabelAboveAmount(WidgetTester tester) {
+    final Rect label = tester.getRect(find.text(fr.offerAmountLabel));
+    final Rect value = tester.getRect(amount());
+    expect(label.bottom, lessThanOrEqualTo(value.top + 0.5));
+    expect(label.left, closeTo(value.left, 0.5));
+  }
+
   final Map<int, String> causes = <int, String>{
     401: fr.rideFailureSessionRequired,
     403: fr.rideFailureForbidden,
@@ -59,6 +68,7 @@ void main() {
         expect(rect.bottom, lessThanOrEqualTo(body.bottom - scrollHintHeight), reason: text);
         expect(rect.bottom, lessThanOrEqualTo(cash.top), reason: text);
       }
+      expectLabelAboveAmount(tester);
       // Le montant reste lui aussi visible, au-dessus du message.
       expect(tester.getRect(amount()).bottom, lessThan(tester.getRect(find.text(cause.value)).top));
       expect(amountSize(tester), theme.headlineLarge!.fontSize);
@@ -105,12 +115,39 @@ void main() {
           expect(rect.bottom, lessThanOrEqualTo(body.bottom - scrollHintHeight), reason: text);
           expect(rect.bottom, lessThanOrEqualTo(cash.top), reason: text);
         }
-        // Le montant et son étiquette restent visibles, au-dessus du message.
-        expect(find.text(fr.offerAmountLabel), findsOneWidget);
+        // « Montant dû » et le montant sur la même ligne : côte à côte, l'étiquette comprise
+        // dans la hauteur du montant (les deux sont alignés sur la ligne de base).
+        final Rect label = tester.getRect(find.text(fr.offerAmountLabel));
+        final Rect value = tester.getRect(amount());
+        expect(label.right, lessThanOrEqualTo(value.left));
+        expect(label.top, greaterThanOrEqualTo(value.top - 0.5));
+        expect(label.bottom, lessThanOrEqualTo(value.bottom + 0.5));
+        // Ils restent au-dessus du message.
         expect(tester.getRect(amount()).bottom, lessThan(tester.getRect(find.text(cause.value)).top));
         expect(amountSize(tester), theme.headlineLarge!.fontSize);
         expect(cash.height, greaterThanOrEqualTo(72));
         expect(cash.bottom, lessThanOrEqualTo(800));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  // Refusé et abandonné, relecture arrêtée : la disposition en une ligne est réservée à « non reçu ».
+  for (final (String name, RidePaymentStatus status, String title) in <(String, RidePaymentStatus, String)>[
+    ('refusé', RidePaymentStatus.failed, fr.waveRefusedTitle),
+    ('abandonné', RidePaymentStatus.cancelled, fr.waveAbandonedTitle),
+  ]) {
+    for (final double textScale in <double>[1.0, 1.3]) {
+      testWidgets('$name, relecture arrêtée à ${(textScale * 100).round()} % : étiquette au-dessus du montant', (tester) async {
+        final FakeRideGateway gateway = FakeRideGateway(
+          ride: waveCompleted(paymentStatus: status, deadline: demoDeadline),
+        );
+        await pumpRide(tester, gateway, settle: false, waveInterval: interval, textScale: textScale);
+        await stopReading(tester, gateway, 403);
+
+        expect(find.text(title), findsOneWidget);
+        expect(find.text(fr.rideLoadFailedTitle), findsOneWidget);
+        expectLabelAboveAmount(tester);
         expect(tester.takeException(), isNull);
       });
     }
