@@ -59,10 +59,16 @@ class CloseController extends Notifier<CloseState> {
   DateTime? _readNotBefore;
   Duration _readWait = Duration.zero;
 
+  /// Même règle que [_readNotBefore], pour la lecture du dernier relevé (autre point d'accès,
+  /// terme distinct).
+  DateTime? _lastReadingNotBefore;
+  Duration _lastReadingWait = Duration.zero;
+
   @override
   CloseState build() {
     _generation++;
     _readNotBefore = null;
+    _lastReadingNotBefore = null;
     // Rien du chauffeur d'avant ne survit à la reconstruction : ni son relevé confirmé,
     // ni la relecture du relevé qu'il avait lancée, ni le suivi de sa fermeture en file.
     _highReadingConfirmed = false;
@@ -110,6 +116,25 @@ class CloseController extends Notifier<CloseState> {
     if (wait == null || wait <= Duration.zero) return;
     _readWait = wait;
     _readNotBefore = ref.read(serviceClockProvider)().add(wait);
+  }
+
+  /// Le cœur a-t-il demandé d'attendre avant de relire le dernier relevé ? Le délai restant ne
+  /// dépasse jamais le délai demandé (horloge reculée).
+  bool get _lastReadingBlocked {
+    final DateTime? until = _lastReadingNotBefore;
+    if (until == null) return false;
+    final Duration left = until.difference(ref.read(serviceClockProvider)());
+    if (left > Duration.zero && left <= _lastReadingWait) return true;
+    _lastReadingNotBefore = null;
+    return false;
+  }
+
+  /// Note le `Retry-After` d'une lecture du dernier relevé refusée (positif seulement).
+  void _noteLastReadingProblem(ApiProblem problem) {
+    final Duration? wait = problem.retryAfter;
+    if (wait == null || wait <= Duration.zero) return;
+    _lastReadingWait = wait;
+    _lastReadingNotBefore = ref.read(serviceClockProvider)().add(wait);
   }
 
   /// Reprend une fermeture restée en file avant un redémarrage : appelée quand
@@ -223,11 +248,16 @@ class CloseController extends Notifier<CloseState> {
 
   /// Relit le dernier relevé du véhicule pour la saisie de fin. En cas d'échec, le
   /// kilométrage de début reste la référence et la saisie n'est jamais bloquée.
+  /// Pendant un `Retry-After`, rien n'est lu.
   Future<void> _loadLastReading(Shift shift) async {
     final int generation = _generation;
+    if (_lastReadingBlocked) return;
     final int? last;
     try {
       last = await _gateway.readLastOdometerKm();
+    } on ApiProblem catch (problem) {
+      if (_current(generation)) _noteLastReadingProblem(problem);
+      return;
     } on Object {
       return;
     }
