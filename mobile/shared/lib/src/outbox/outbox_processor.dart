@@ -65,8 +65,7 @@ class OutboxProcessor {
   final StreamController<OutboxOutcome> _outcomes = StreamController<OutboxOutcome>.broadcast();
   final Map<String, DateTime> _notBefore = <String, DateTime>{};
 
-  /// Clés dont l'attente vient du cœur (`Retry-After`, ou 409 et 429 sans cet en-tête) : jamais
-  /// sautée par `retryBackoffNow` ni par `retryIndependentNow`, seulement par `force`.
+  /// Clés dont l'attente vient d'un `Retry-After` du cœur : jamais sautée par `retryIndependentNow`.
   final Set<String> _serverDelayed = <String>{};
   final StreamController<String> _kept = StreamController<String>.broadcast();
   Future<void> _tail = Future<void>.value();
@@ -89,21 +88,14 @@ class OutboxProcessor {
   void resume() => _paused = false;
 
   /// Lance un cycle (les cycles s'enchaînent, jamais en parallèle) et rend les
-  /// résultats définitifs obtenus pendant ce cycle. [force] ignore toutes les attentes, délai
-  /// demandé par le cœur compris : geste explicite seulement. [retryBackoffNow] ignore l'attente
-  /// croissante de toutes les actions (retour du réseau, connexion), [retryIndependentNow] celle
-  /// des actions indépendantes seulement ; ni l'un ni l'autre ne saute un `Retry-After` reçu du cœur.
-  Future<List<OutboxOutcome>> process({
-    bool force = false,
-    bool retryBackoffNow = false,
-    bool retryIndependentNow = false,
-  }) {
+  /// résultats définitifs obtenus pendant ce cycle. [force] ignore les attentes
+  /// croissantes (retour du réseau). [retryIndependentNow] ignore l'attente croissante des
+  /// actions indépendantes seulement, jamais un `Retry-After` reçu du cœur.
+  Future<List<OutboxOutcome>> process({bool force = false, bool retryIndependentNow = false}) {
     final Completer<List<OutboxOutcome>> done = Completer<List<OutboxOutcome>>();
     _tail = _tail.then((_) async {
       try {
-        done.complete(
-          await _cycle(force: force, retryBackoffNow: retryBackoffNow, retryIndependentNow: retryIndependentNow),
-        );
+        done.complete(await _cycle(force: force, retryIndependentNow: retryIndependentNow));
       } on Object catch (error, stack) {
         done.completeError(error, stack);
       }
@@ -114,11 +106,7 @@ class OutboxProcessor {
   /// Purge les actions de plus de [OutboxConfig.maxAge] sans les envoyer.
   Future<int> purgeExpired() => _store.purgeCreatedBefore(_now().toUtc().subtract(config.maxAge));
 
-  Future<List<OutboxOutcome>> _cycle({
-    required bool force,
-    required bool retryBackoffNow,
-    required bool retryIndependentNow,
-  }) async {
+  Future<List<OutboxOutcome>> _cycle({required bool force, required bool retryIndependentNow}) async {
     final List<OutboxOutcome> outcomes = <OutboxOutcome>[];
     await purgeExpired();
     if (_paused) return outcomes;
@@ -127,7 +115,7 @@ class OutboxProcessor {
 
     _heldAside = false;
     // Une attente n'est oubliée que si son action a quitté la base : une action à l'écart ou
-    // d'un autre compte garde son `Retry-After` pour la reconnexion de son auteur.
+    // d'un autre compte garde la sienne pour la reconnexion de son auteur.
     final Set<String> stored = await _store.keys();
     _notBefore.removeWhere((String key, _) => !stored.contains(key));
     _serverDelayed.removeWhere((String key) => !_notBefore.containsKey(key));
@@ -141,7 +129,7 @@ class OutboxProcessor {
       final List<OutboxEntry> entries = await _store.pendingFor(userId);
       for (final OutboxEntry entry in entries.where(_isIndependent)) {
         if (!tried.add(entry.idempotencyKey)) continue;
-        final _Step step = await _step(entry, userId, force, retryBackoffNow, retryIndependentNow, outcomes);
+        final _Step step = await _step(entry, userId, force, retryIndependentNow, outcomes);
         if (step == _Step.stop) return outcomes;
         if (step == _Step.done) continue;
         keptIndependent.add(entry.idempotencyKey);
@@ -169,7 +157,7 @@ class OutboxProcessor {
         ];
         waitingIndependent.clear();
         for (final OutboxEntry entry in toRetry) {
-          final _Step step = await _step(entry, userId, force, retryBackoffNow, true, outcomes);
+          final _Step step = await _step(entry, userId, force, true, outcomes);
           if (step == _Step.stop) return outcomes;
           if (step == _Step.done) {
             keptIndependent.remove(entry.idempotencyKey);
@@ -180,7 +168,7 @@ class OutboxProcessor {
         if (toRetry.isNotEmpty) continue;
       }
       if (blockedBy >= 0 && blockedBy < ordinary) return outcomes;
-      final _Step step = await _step(entries[ordinary], userId, force, retryBackoffNow, retryIndependentNow, outcomes);
+      final _Step step = await _step(entries[ordinary], userId, force, retryIndependentNow, outcomes);
       if (step != _Step.done) return outcomes;
     }
   }
@@ -194,14 +182,12 @@ class OutboxProcessor {
     OutboxEntry entry,
     String userId,
     bool force,
-    bool retryBackoffNow,
     bool retryIndependentNow,
     List<OutboxOutcome> outcomes,
   ) async {
     final DateTime? notBefore = _notBefore[entry.idempotencyKey];
     final bool skipBackoff =
-        (retryBackoffNow || (retryIndependentNow && _isIndependent(entry))) &&
-        !_serverDelayed.contains(entry.idempotencyKey);
+        retryIndependentNow && _isIndependent(entry) && !_serverDelayed.contains(entry.idempotencyKey);
     if (!force && !skipBackoff && notBefore != null && _now().isBefore(notBefore)) {
       _kept.add(entry.idempotencyKey);
       return _Step.waiting;

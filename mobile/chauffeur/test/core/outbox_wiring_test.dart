@@ -315,10 +315,9 @@ void main() {
       expect(await phone.repository.pendingCount(), 0);
     });
 
-    test('encaissement en 429 : rien à la connexion ni au retour du réseau avant le Retry-After', () async {
-      final ProviderContainer c = await phone.start(
-        extra: <Override>[outboxClockProvider.overrideWithValue(() => phone.now)],
-      );
+    /// Encaissement retenu par un 429 `Retry-After: 120` ; le cœur est ensuite disponible et dix
+    /// secondes passent. Rend la clé de l'encaissement.
+    Future<String> holdCashPayment(ProviderContainer c) async {
       c.read(outboxLifecycleProvider);
       await phone.signIn('chauffeur-A');
       phone.holdCash = true;
@@ -328,21 +327,35 @@ void main() {
         body: <String, Object>{'rideId': 'ride-1', 'amountXof': 500},
       );
       expect(queued, isA<Queued>());
-      final String key = (queued as Queued).idempotencyKey!;
+      expect(phone.cashCalls, hasLength(1));
       phone.holdCash = false;
       phone.core.clear();
-
       phone.now = phone.now.add(const Duration(seconds: 10));
+      return (queued as Queued).idempotencyKey!;
+    }
+
+    test('encaissement en 429 : renvoyé dès le retour du réseau, un seul appel, même clé', () async {
+      final ProviderContainer c = await phone.start(
+        extra: <Override>[outboxClockProvider.overrideWithValue(() => phone.now)],
+      );
+      final String key = await holdCashPayment(c);
+
+      phone.network.changes.add(true);
+      await settle();
+
+      expect(phone.cashCalls, hasLength(1));
+      expect(_key(phone.cashCalls.single), key);
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('encaissement en 429 : renvoyé dès la reconnexion, un seul appel, même clé', () async {
+      final ProviderContainer c = await phone.start(
+        extra: <Override>[outboxClockProvider.overrideWithValue(() => phone.now)],
+      );
+      final String key = await holdCashPayment(c);
+
       await phone.session.endBecause(SessionEndReason.refreshRejected);
       final String renewed = await phone.signIn('chauffeur-A', marker: 'b');
-      await settle();
-      expect(phone.cashCalls, isEmpty);
-      phone.network.changes.add(true);
-      await settle();
-      expect(phone.cashCalls, isEmpty);
-
-      phone.now = phone.now.add(const Duration(seconds: 111));
-      phone.network.changes.add(true);
       await settle();
 
       expect(phone.cashCalls, hasLength(1));

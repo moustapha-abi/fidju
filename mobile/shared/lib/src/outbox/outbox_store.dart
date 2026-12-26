@@ -39,7 +39,7 @@ class OutboxStore {
     return <String>{for (final TypedResult row in await query.get()) row.read(_table.idempotencyKey)!};
   }
 
-  /// Toutes les lignes, isolées comprises (mise à l'écart, diagnostic et tests).
+  /// Toutes les lignes, isolées comprises (diagnostic et tests).
   Future<List<OutboxEntry>> all() =>
       (_db.select(_table)..orderBy(<OrderingTerm Function($OutboxActionsTable)>[
             ($OutboxActionsTable t) => OrderingTerm.asc(t.id),

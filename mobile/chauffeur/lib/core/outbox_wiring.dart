@@ -82,7 +82,7 @@ Future<void> _releaseFor(
     if (!stillCurrent()) return;
     try {
       await repository.onUserChanged(userId);
-      await repository.retryBackoffNow();
+      await repository.process(force: true);
       return;
     } on Object {
       // Rien n'est journalisé (aucune donnée d'action).

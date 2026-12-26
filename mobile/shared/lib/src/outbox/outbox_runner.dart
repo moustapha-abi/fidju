@@ -4,8 +4,7 @@ import 'outbox_repository.dart';
 import 'outbox_types.dart';
 
 /// Relance la file : au démarrage, au retour du réseau (sans attendre les
-/// attentes croissantes, mais pas avant le `Retry-After` du cœur) et à
-/// intervalle régulier.
+/// attentes croissantes) et à intervalle régulier.
 class OutboxRunner {
   OutboxRunner({
     required this._repository,
@@ -24,16 +23,16 @@ class OutboxRunner {
   /// écoute du réseau et cycles réguliers.
   void start() {
     if (_subscription != null) return;
-    unawaited(_run(networkBack: false));
+    unawaited(_run(force: false));
     _subscription = _network.onlineChanges.listen((bool online) {
-      if (online) unawaited(_run(networkBack: true));
+      if (online) unawaited(_run(force: true));
     });
-    _timer = Timer.periodic(_config.cycleInterval, (_) => unawaited(_run(networkBack: false)));
+    _timer = Timer.periodic(_config.cycleInterval, (_) => unawaited(_run(force: false)));
   }
 
-  Future<void> _run({required bool networkBack}) async {
+  Future<void> _run({required bool force}) async {
     try {
-      await (networkBack ? _repository.retryBackoffNow() : _repository.process());
+      await _repository.process(force: force);
     } on Object {
       // Une erreur de cycle ne doit pas arrêter la file ; rien n'est journalisé
       // (aucune donnée de requête dans les messages).

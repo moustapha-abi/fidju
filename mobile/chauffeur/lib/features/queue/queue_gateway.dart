@@ -11,8 +11,7 @@ abstract interface class QueueGateway {
   /// Résultats définitifs des actions (envoyée ou refusée).
   Stream<OutboxOutcome> get outcomes;
 
-  /// Geste du chauffeur : relance l'envoi de la file sans attendre aucun délai, `Retry-After`
-  /// du cœur compris (même clé, donc aucun doublon), et rend les
+  /// Relance l'envoi de la file sans attendre les attentes croissantes, et rend les
   /// résultats définitifs obtenus. Ne lève pas pour une coupure : les actions restent
   /// en file.
   Future<List<OutboxOutcome>> retry();

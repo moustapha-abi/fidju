@@ -471,27 +471,42 @@ void main() {
       expect(await phone.store.all(), hasLength(1));
     });
 
-    test('un Retry-After du cœur reste respecté à la connexion et au retour du réseau', () async {
-      final ProviderContainer c = await phone.start();
+    /// Alerte retenue par un 429 `Retry-After: 120` ; le cœur est ensuite disponible et dix
+    /// secondes passent. Rend la clé de l'alerte.
+    Future<String> holdAlert(ProviderContainer c) async {
       c.read(outboxLifecycleProvider);
       await phone.signIn(_userA);
       phone.alertProblem = (429, 'RATE_LIMITED', <String, String>{'retry-after': '120'});
       await phone.queue.send(_rideId);
       await settle();
+      final String key = _key(phone.alertCalls.single)!;
       phone.alertProblem = null;
       phone.core.clear();
-
       phone.now = phone.now.add(const Duration(seconds: 10));
+      return key;
+    }
+
+    test('alerte en 429 : renvoyée dès le retour du réseau, avec la même clé', () async {
+      final ProviderContainer c = await phone.start();
+      final String key = await holdAlert(c);
+
+      await phone.networkBack();
+
+      expect(phone.alertCalls, hasLength(1));
+      expect(_key(phone.alertCalls.single), key);
+      expect(await phone.store.all(), isEmpty);
+    });
+
+    test('alerte en 429 : renvoyée dès la reconnexion, avec la même clé', () async {
+      final ProviderContainer c = await phone.start();
+      final String key = await holdAlert(c);
+
       await phone.session.endBecause(SessionEndReason.refreshRejected);
       await phone.signIn(_userA, marker: 'b');
       await settle();
-      expect(phone.alertCalls, isEmpty);
-      await phone.networkBack();
-      expect(phone.alertCalls, isEmpty);
 
-      phone.now = phone.now.add(const Duration(seconds: 111));
-      await phone.networkBack();
       expect(phone.alertCalls, hasLength(1));
+      expect(_key(phone.alertCalls.single), key);
       expect(await phone.store.all(), isEmpty);
     });
 
