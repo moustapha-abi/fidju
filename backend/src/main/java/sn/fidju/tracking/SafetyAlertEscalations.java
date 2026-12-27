@@ -9,9 +9,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import sn.fidju.fleet.FleetErrorCode;
-import sn.fidju.fleet.FleetException;
 import sn.fidju.fleet.FleetService;
+import sn.fidju.fleet.Vehicle;
 import sn.fidju.tracking.AlertRepository.EscalationState;
 
 /**
@@ -55,20 +54,11 @@ class SafetyAlertEscalations implements AlertEscalations {
     @Transactional(readOnly = true)
     public Optional<String> fleetNumber(UUID alertId) {
         Objects.requireNonNull(alertId, "alertId");
-        Optional<UUID> vehicleId = alerts.findSafetyVehicleId(alertId);
-        if (vehicleId.isEmpty()) {
-            return Optional.empty();
-        }
-        try {
-            return Optional.ofNullable(fleet.getVehicle(vehicleId.get()).fleetNumber())
-                    .map(String::strip)
-                    .filter(number -> !number.isEmpty());
-        } catch (FleetException e) {
-            if (e.code() == FleetErrorCode.RESOURCE_NOT_FOUND) {
-                return Optional.empty();
-            }
-            throw e;
-        }
+        return alerts.findSafetyVehicleId(alertId)
+                .flatMap(fleet::findVehicle)
+                .map(Vehicle::fleetNumber)
+                .map(String::strip)
+                .filter(number -> !number.isEmpty());
     }
 
     @Override

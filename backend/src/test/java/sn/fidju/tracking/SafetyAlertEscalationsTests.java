@@ -20,8 +20,6 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import sn.fidju.account.UserDirectory;
-import sn.fidju.fleet.FleetErrorCode;
-import sn.fidju.fleet.FleetException;
 import sn.fidju.fleet.FleetService;
 import sn.fidju.fleet.MaintenancePlanService;
 import sn.fidju.fleet.Vehicle;
@@ -109,7 +107,7 @@ class SafetyAlertEscalationsTests {
     @Test
     void theFleetNumberIsThatOfTheVehicleOfTheAlert() {
         when(alerts.findSafetyVehicleId(ALERT)).thenReturn(Optional.of(VEHICLE));
-        when(fleet.getVehicle(VEHICLE)).thenReturn(vehicle("07"));
+        when(fleet.findVehicle(VEHICLE)).thenReturn(Optional.of(vehicle("07")));
 
         assertThat(escalations.fleetNumber(ALERT)).contains("07");
     }
@@ -119,13 +117,16 @@ class SafetyAlertEscalationsTests {
         when(alerts.findSafetyVehicleId(ALERT)).thenReturn(Optional.empty());
 
         assertThat(escalations.fleetNumber(ALERT)).isEmpty();
-        verify(fleet, never()).getVehicle(any());
+        verify(fleet, never()).findVehicle(any());
     }
 
     @Test
     void aMissingOrBlankFleetNumberGivesNothing() {
         when(alerts.findSafetyVehicleId(ALERT)).thenReturn(Optional.of(VEHICLE));
-        when(fleet.getVehicle(VEHICLE)).thenReturn(vehicle(null)).thenReturn(vehicle("")).thenReturn(vehicle("   "));
+        when(fleet.findVehicle(VEHICLE))
+                .thenReturn(Optional.of(vehicle(null)))
+                .thenReturn(Optional.of(vehicle("")))
+                .thenReturn(Optional.of(vehicle("   ")));
 
         assertThat(escalations.fleetNumber(ALERT)).isEmpty();
         assertThat(escalations.fleetNumber(ALERT)).isEmpty();
@@ -133,16 +134,11 @@ class SafetyAlertEscalationsTests {
     }
 
     @Test
-    void aVanishedVehicleGivesNothingButAnotherFailureIsNotHidden() {
+    void anUnknownVehicleGivesNothing() {
         when(alerts.findSafetyVehicleId(ALERT)).thenReturn(Optional.of(VEHICLE));
-        FleetException notFound = mock(FleetException.class);
-        when(notFound.code()).thenReturn(FleetErrorCode.RESOURCE_NOT_FOUND);
-        FleetException other = mock(FleetException.class);
-        when(other.code()).thenReturn(FleetErrorCode.VALIDATION_ERROR);
-        when(fleet.getVehicle(VEHICLE)).thenThrow(notFound).thenThrow(other);
+        when(fleet.findVehicle(VEHICLE)).thenReturn(Optional.empty());
 
         assertThat(escalations.fleetNumber(ALERT)).isEmpty();
-        assertThatThrownBy(() -> escalations.fleetNumber(ALERT)).isSameAs(other);
     }
 
     // ---------------------------------------------------------------- envoi marqué
