@@ -17,6 +17,7 @@ Back-office Angular (build de production), 1280 × 800 en densité 2, Chromium, 
 | `09-echeance-depassee-vehicule-inconnu-1280x800.png` | Échéance de 72 h dépassée, véhicule inconnu |
 | `10-panneau-vide-1280x800.png` | Aucune action gardée signalée |
 | `11-operateur-sans-panneau-1280x800.png` | Opérateur : ni panneau, ni place vide |
+| `12-reception-accusee-actions-gardees-1280x800.png` | Réception accusée, des actions encore gardées (page défilée) |
 
 ## Limites de ces captures
 

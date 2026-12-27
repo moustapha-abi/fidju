@@ -278,10 +278,15 @@ export class HeldActionsStore {
     const lines: ClosedLine[] = [];
     for (const old of removed) {
       const last = payloads.get(old.id);
+      // Après une relecture (`last` absent), seule la nouvelle alerte du même chauffeur le dit.
       const replaced =
         (last?.heldActions?.length ?? 0) > 0 ||
-        (hasExpiredActions(old) &&
-          added.some((next) => next.driver?.id === old.driver?.id && hasExpiredActions(next)));
+        added.some(
+          (next) =>
+            !!old.driver &&
+            next.driver?.id === old.driver.id &&
+            ((next.heldActions?.length ?? 0) > 0 || hasExpiredActions(next)),
+        );
       if (replaced) {
         continue;
       }

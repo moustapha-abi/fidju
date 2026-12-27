@@ -260,8 +260,9 @@ export class LiveFleet implements OnInit {
   protected readonly live = computed(() => this.mode() === 'live');
   /** Résumé des demandes sans chauffeur : rôles de `listUnassignedRides` seulement. */
   protected readonly canSeeUnassigned = computed(() => this.auth.hasAnyRole(UNASSIGNED_RIDE_ROLES));
-  /** Bouton « Créer une course pour un client » : rôles de `createOperatorRide` seulement. */
+  /** Panneau « Actions gardées sur un téléphone » : gestionnaire de flotte seulement. */
   protected readonly canSeeHeldActions = computed(() => this.auth.hasAnyRole(HELD_ACTIONS_ROLES));
+  /** Bouton « Créer une course pour un client » : rôles de `createOperatorRide` seulement. */
   protected readonly canCreate = computed(() => this.auth.hasAnyRole(RIDE_CREATE_ROLES));
   /** Volet « Nouvelle course » ouvert. */
   protected readonly creating = signal(false);

@@ -3,6 +3,7 @@ import {
   outOfZoneAlert,
   safetyAlert,
   silentAlert,
+  heldAlert,
 } from '../../testing/tracking-fixtures';
 import { Alert } from '../api/alert.models';
 import {
@@ -412,5 +413,22 @@ describe('AlertFeed : SMS d’escalade d’une alerte de sécurité', () => {
     const kept = feed.reconcile([RAISED], escalated ? [escalated] : []);
 
     expect(kept.map((alert) => alert.escalatedBySmsAt)).toEqual(['2026-11-05T10:44:00Z']);
+  });
+});
+
+describe('AlertFeed : actions gardées, mises à jour à statut égal', () => {
+  const kept = (count: number) => heldAlert({ heldActions: [{ type: 'CASH_PAYMENT', count }] });
+
+  it('applique le dernier message reçu, et pas une réponse d’action au même statut', () => {
+    const feed = new AlertFeed(['HELD_DRIVER_ACTIONS']);
+    expect(feed.accept(message(kept(1)))?.heldActions?.[0].count).toBe(1);
+    expect(feed.accept(message(kept(2), 'ALERT_UPDATED'))?.heldActions?.[0].count).toBe(2);
+    expect(feed.remember(kept(1))).toBeNull();
+  });
+
+  it('ignore un état d’un statut moins avancé', () => {
+    const feed = new AlertFeed(['HELD_DRIVER_ACTIONS']);
+    feed.accept(message({ ...kept(1), status: 'ACKNOWLEDGED' }));
+    expect(feed.accept(message(kept(2), 'ALERT_UPDATED'))).toBeNull();
   });
 });

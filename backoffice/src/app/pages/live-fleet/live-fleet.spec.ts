@@ -25,6 +25,7 @@ import { problem } from '../../../testing/fleet-fixtures';
 import { priceEstimate } from '../../../testing/pricing-fixtures';
 import { FakePlaceMap, ride } from '../../../testing/ride-fixtures';
 import {
+  heldAlert,
   FakeFleetMap,
   liveStatus,
   outOfZoneAlert,
@@ -47,6 +48,7 @@ import {
 } from '../../realtime/realtime.service';
 import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
 import { FLEET_MAP_FACTORY } from './fleet-map-adapter';
+import { HeldActionsStore } from './held-actions-store';
 import {
   LIVE_FLEET_LIVE_CHECK_SECONDS,
   LIVE_FLEET_READ_ROLES,
@@ -2928,6 +2930,30 @@ describe('Flotte en direct', () => {
       await load([ON_RIDE], ['FLEET_MANAGER']);
       expect(root.querySelector('.side')?.firstElementChild?.tagName.toLowerCase()).toBe(PANEL);
       expect(realtime.watched).toContain('/topic/alerts/driver-activity');
+    });
+
+    it('se désabonne et vide la liste quand le rôle est retiré en cours de session', async () => {
+      await render(['FLEET_MANAGER']);
+      expectZones().flush({ items: [SERVICE_ZONE], nextCursor: null });
+      expectPositions().flush({ items: [ON_RIDE], nextCursor: null });
+      expectAlerts().flush({ items: [], nextCursor: null });
+      http.expectOne((r) => r.url === ALERTS_URL).flush({ items: [heldAlert()], nextCursor: null });
+      await settle();
+      const store = fixture.debugElement.injector.get(HeldActionsStore);
+      expect(root.querySelectorAll('fj-held-actions li[data-alert]')).toHaveLength(1);
+      const listeners = realtime.listeners;
+      const sessionListeners = realtime.sessionListeners;
+
+      auth.signIn(['OPERATOR']);
+      await settle();
+      http
+        .match((r) => r.url === UNASSIGNED_URL)
+        .forEach((r) => r.flush({ items: [], nextCursor: null }));
+
+      expect(root.querySelector(PANEL)).toBeNull();
+      expect(store.state().items).toEqual([]);
+      expect(realtime.listeners).toBe(listeners - 1);
+      expect(realtime.sessionListeners).toBe(sessionListeners - 1);
     });
 
     it.each(BACKOFFICE_ROLES.filter((role) => role !== 'FLEET_MANAGER'))(

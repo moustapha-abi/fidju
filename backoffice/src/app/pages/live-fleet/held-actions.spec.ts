@@ -237,6 +237,23 @@ describe('Actions gardées sur un téléphone', () => {
     expect(await announced()).toBe('DEMO-ZG-03 : actions supprimées, réception à accuser');
   });
 
+  it('n’affirme rien quand le remplacement est appris par une relecture', async () => {
+    const handled = { ...MODOU, status: 'ACKNOWLEDGED' as const };
+    await render([handled]);
+    realtime.open();
+    await settle();
+    const replacement = {
+      ...MODOU,
+      id: 'h-3',
+      expiredActions: [{ type: 'CASH_PAYMENT' as const, count: 1 }],
+    };
+    expectList().flush({ items: [replacement], nextCursor: null });
+    await settle();
+    expect(cards()).toHaveLength(1);
+    expect(one('held-actions-closed')).toBeNull();
+    expect(await announced()).toBe('DEMO-ZG-02 : actions supprimées, réception à accuser');
+  });
+
   it('prend en charge par le volet commun : carte « Prise en charge », sans bouton', async () => {
     await render([MODOU]);
     one('held-ack-open')!.click();
