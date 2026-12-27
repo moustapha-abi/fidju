@@ -1,0 +1,235 @@
+<section class="alerts-block" aria-labelledby="held-actions-title" data-testid="held-actions">
+  <div class="alerts-head">
+    <h2 id="held-actions-title" class="block-title" tabindex="-1">
+      {{ 'liveFleet.held.title' | translate }}
+    </h2>
+    <div class="read-at" data-testid="held-actions-summary">
+      @if (store.state().kind === 'loaded' && store.readAt()) {
+        <p>
+          {{
+            readAtKey(store.state().items.length)
+              | translate: { count: store.state().items.length, at: readAtText() }
+          }}
+        </p>
+        @if (store.autoFailed()) {
+          <p class="read-at-warning" data-testid="held-actions-auto-failed">
+            {{ 'liveFleet.alerts.autoFailed' | translate }}
+          </p>
+        }
+      }
+    </div>
+  </div>
+
+  <!-- Ligne visible, qui nomme le chauffeur : volontairement hors de toute zone annoncée. -->
+  @for (line of store.closed(); track line.id) {
+    <p class="closed-line" data-testid="held-actions-closed">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m8 12.5 2.8 2.8L16.5 9.5" />
+      </svg>
+      <span>{{ line.key | translate: line.params }}</span>
+    </p>
+  }
+
+  <!-- Zone annoncée du panneau : plaque seule, jamais le nom du chauffeur. -->
+  <p class="visually-hidden" role="status" aria-live="polite" data-testid="held-actions-announce">
+    {{ store.announcement.current() }}
+  </p>
+
+  @let state = store.state();
+  @if (state.kind === 'loading') {
+    <div class="state state-loading">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'liveFleet.held.loading' | translate }}</p>
+    </div>
+  } @else if (state.kind === 'error' && state.error; as failure) {
+    <div class="state state-error" role="alert" data-testid="held-actions-error">
+      <p>{{ 'liveFleet.held.loadFailed' | translate }} {{ errorKey(failure) | translate }}</p>
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (failure.status !== 403) {
+        <button type="button" class="btn btn-secondary" (click)="reload()">
+          {{ 'common.retry' | translate }}
+        </button>
+      } @else {
+        <fj-back-home />
+      }
+    </div>
+  } @else if (state.items.length === 0) {
+    <div class="state state-empty" data-testid="held-actions-empty">
+      <p class="empty-title">{{ 'liveFleet.held.empty' | translate }}</p>
+      <p>{{ 'liveFleet.held.emptyHelp' | translate }}</p>
+    </div>
+  } @else {
+    <ul class="alert-list" data-testid="held-actions-list">
+      @for (alert of state.items; track alert.id) {
+        @let suppressed = expired(alert);
+        @let acknowledged = alert.status === 'ACKNOWLEDGED';
+        <li class="alert-item card" tabindex="-1" [attr.data-alert]="alert.id">
+          <div class="card-head">
+            <span
+              class="badge"
+              [class.badge-silent]="!acknowledged && !suppressed"
+              [class.badge-strong]="!acknowledged && suppressed"
+              [class.badge-neutral]="acknowledged"
+              data-testid="held-status"
+              >{{ statusKey(alert) | translate }}</span
+            >
+            <h3 class="driver" data-testid="held-driver">
+              @if (driverName(alert.driver); as name) {
+                <span class="visually-hidden">{{ 'liveFleet.driverLabel' | translate }}</span>
+                {{ name }}
+              } @else {
+                {{ 'liveFleet.alerts.noDriver' | translate }}
+              }
+            </h3>
+            <p class="vehicle" data-testid="held-vehicle">
+              @if (alert.vehicle; as vehicle) {
+                {{ vehicle.plateNumber }}
+                @if (vehicle.fleetNumber) {
+                  · {{ 'liveFleet.fleetNumber' | translate: { fleet: vehicle.fleetNumber } }}
+                }
+              } @else {
+                {{ 'liveFleet.alerts.unknownVehicle' | translate }}
+              }
+            </p>
+          </div>
+
+          @if (suppressed) {
+            <div class="box" data-testid="held-expired">
+              <p class="box-title">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3.5 2.5 20h19L12 3.5ZM12 10v4.5M12 17.2v.3" />
+                </svg>
+                <span>{{ 'liveFleet.held.expiredTitle' | translate }}</span>
+              </p>
+              <p>{{ 'liveFleet.held.expiredText' | translate }}</p>
+              <dl class="counts">
+                @for (entry of alert.expiredActions; track entry.type) {
+                  <div>
+                    <dt>{{ 'liveFleet.held.type.' + entry.type | translate }}</dt>
+                    <dd>{{ entry.count }}</dd>
+                  </div>
+                }
+              </dl>
+            </div>
+            @if (!acknowledged) {
+              <button
+                type="button"
+                class="btn btn-dark ack-button action"
+                data-testid="held-ack-open"
+                [attr.data-ack-alert]="alert.id"
+                [attr.aria-label]="
+                  'liveFleet.held.accuseLabel' | translate: { name: nameOf(alert) }
+                "
+                (click)="open(alert)"
+              >
+                {{ 'alertAck.submitSafety' | translate }}
+              </button>
+            }
+          }
+
+          @if (alert.heldActions?.length) {
+            <p class="sub-title">{{ 'liveFleet.held.kept' | translate }}</p>
+            <dl class="counts" data-testid="held-kept">
+              @for (entry of alert.heldActions; track entry.type) {
+                <div>
+                  <dt>{{ 'liveFleet.held.type.' + entry.type | translate }}</dt>
+                  <dd>{{ entry.count }}</dd>
+                </div>
+              }
+            </dl>
+            @let late = overdue(alert);
+            <dl class="dates" data-testid="held-dates">
+              @if (alert.heldSince) {
+                <div>
+                  <dt>{{ 'liveFleet.held.oldest' | translate }}</dt>
+                  <dd>
+                    {{ dateTime(alert.heldSince) }}
+                    @if (age(alert.heldSince); as since) {
+                      <small>{{ since.key | translate: since.params }}</small>
+                    }
+                  </dd>
+                </div>
+              }
+              @if (alert.heldExpiresAt && !late) {
+                <div class="deadline">
+                  <dt>{{ 'liveFleet.held.deadline' | translate }}</dt>
+                  <dd>{{ dateTime(alert.heldExpiresAt) }}</dd>
+                </div>
+              }
+            </dl>
+            @if (late) {
+              <div class="box" data-testid="held-overdue">
+                <p class="box-title">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5.5l3.5 2" />
+                  </svg>
+                  <span>{{ 'liveFleet.held.overdueTitle' | translate }}</span>
+                </p>
+                <p>{{ dateTime(alert.heldExpiresAt) }}</p>
+                <p>{{ 'liveFleet.held.overdueText' | translate }}</p>
+              </div>
+            } @else {
+              <p class="hint">{{ 'liveFleet.held.hint' | translate }}</p>
+            }
+          } @else {
+            <p class="hint" data-testid="held-nothing">
+              {{ 'liveFleet.held.nothingKept' | translate }}
+            </p>
+          }
+
+          @if (acknowledged) {
+            @let ack = ackLine(alert);
+            <p class="ack-line alert-line" data-testid="held-ack">
+              {{ ack.key | translate: ack.params }}
+            </p>
+            @if (comment(alert); as text) {
+              <div class="ack-comment-block">
+                <p class="ack-comment-label">{{ 'liveFleet.alerts.ackComment' | translate }}</p>
+                <!-- Texte libre : interpolation seule, jamais innerHTML. -->
+                <p class="ack-comment" data-testid="held-ack-comment">{{ text }}</p>
+              </div>
+            }
+            <p class="hint">{{ 'liveFleet.held.autoClose' | translate }}</p>
+          } @else if (!suppressed) {
+            <button
+              type="button"
+              class="btn btn-secondary ack-button action"
+              data-testid="held-ack-open"
+              [attr.data-ack-alert]="alert.id"
+              [attr.aria-label]="'liveFleet.held.handleLabel' | translate: { name: nameOf(alert) }"
+              (click)="open(alert)"
+            >
+              {{ 'liveFleet.alerts.acknowledge' | translate }}
+            </button>
+          }
+        </li>
+      }
+    </ul>
+  }
+
+  @if (acknowledging(); as target) {
+    <fj-drawer
+      [title]="(expired(target) ? 'alertAck.submitSafety' : 'alertAck.title') | translate"
+      [subtitle]="
+        'liveFleet.held.drawerSubtitle'
+          | translate: { plate: store.plateOf(target), name: nameOf(target) }
+      "
+      [busy]="busy()"
+      (closed)="close()"
+    >
+      <fj-alert-acknowledgement-form
+        [alert]="target"
+        (acknowledged)="acknowledged($event)"
+        (cancelled)="close()"
+        (busy)="busy.set($event)"
+        (stale)="stale()"
+        (uncertain)="uncertain()"
+      />
+    </fj-drawer>
+  }
+</section>

@@ -223,8 +223,14 @@ describe('Flotte en direct', () => {
     return http.expectOne((r) => r.method === 'GET' && r.url === ZONES_URL);
   }
 
+  /** Lecture des alertes de la flotte ; celle des actions gardées est testée à part. */
   function expectAlerts(): TestRequest {
-    return http.expectOne((r) => r.method === 'GET' && r.url === ALERTS_URL);
+    return http.expectOne(
+      (r) =>
+        r.method === 'GET' &&
+        r.url === ALERTS_URL &&
+        !r.params.getAll('type')?.includes('HELD_DRIVER_ACTIONS'),
+    );
   }
 
   async function load(
@@ -236,6 +242,10 @@ describe('Flotte en direct', () => {
     expectZones().flush({ items: [SERVICE_ZONE, FORBIDDEN_ZONE], nextCursor: null });
     expectPositions().flush({ items, nextCursor: null });
     expectAlerts().flush({ items: alerts, nextCursor: null });
+    // Actions gardées (gestionnaire de flotte) : aucune, testées à part.
+    http
+      .match((r) => r.url === ALERTS_URL)
+      .forEach((r) => r.flush({ items: [], nextCursor: null }));
     // Résumé des demandes sans chauffeur (opérateur) : aucune demande, testé à part.
     http
       .match((r) => r.method === 'GET' && r.url === UNASSIGNED_URL)
@@ -2907,6 +2917,26 @@ describe('Flotte en direct', () => {
         // Relectures de la flotte déjà dues : sans objet ici.
         http.match((r) => r.url === POSITIONS_URL || r.url === ZONES_URL);
         http.expectNone((r) => r.url === UNASSIGNED_URL);
+      },
+    );
+  });
+
+  describe('actions gardées sur un téléphone (rôle)', () => {
+    const PANEL = 'fj-held-actions';
+
+    it('montre le panneau au gestionnaire de flotte, en tête de la colonne de droite', async () => {
+      await load([ON_RIDE], ['FLEET_MANAGER']);
+      expect(root.querySelector('.side')?.firstElementChild?.tagName.toLowerCase()).toBe(PANEL);
+      expect(realtime.watched).toContain('/topic/alerts/driver-activity');
+    });
+
+    it.each(BACKOFFICE_ROLES.filter((role) => role !== 'FLEET_MANAGER'))(
+      'ni panneau, ni lecture, ni abonnement pour le rôle %s',
+      async (role) => {
+        await load([ON_RIDE], [role]);
+        expect(root.querySelector(PANEL)).toBeNull();
+        expect(realtime.watched).not.toContain('/topic/alerts/driver-activity');
+        http.expectNone((r) => !!r.params.getAll('type')?.includes('HELD_DRIVER_ACTIONS'));
       },
     );
   });
