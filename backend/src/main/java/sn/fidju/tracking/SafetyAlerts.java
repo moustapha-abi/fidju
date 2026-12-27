@@ -5,9 +5,15 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.shared.IdGenerator;
 import sn.fidju.tracking.AlertRepository.NewSafetyAlert;
 import sn.fidju.tracking.AlertRepository.Safety;
@@ -22,11 +28,13 @@ import sn.fidju.tracking.AlertRepository.StoredAlert;
  * {@code getAlert}. L'alerte naît {@code OPEN} : l'accusé de réception ({@code acknowledgeAlert}) et la lecture par
  * rôle ({@link AlertVisibility}) sont ceux de tous les types.
  *
- * <p>Rien n'est journalisé ici : ni position, ni nom, ni numéro. L'appelant ({@code safety}) journalise les
- * identifiants.
+ * <p>Ni position, ni nom, ni numéro dans les journaux. L'appelant ({@code safety}) journalise les identifiants de
+ * l'alerte ; ne sont journalisés ici que les échecs de la fermeture d'une alerte gardée, par leurs identifiants.
  */
 @Component
 class SafetyAlerts implements AlertRegistry {
+
+    private static final Logger LOG = LoggerFactory.getLogger(SafetyAlerts.class);
 
     private final AlertRepository alerts;
     private final AlertMessages messages;
@@ -35,6 +43,7 @@ class SafetyAlerts implements AlertRegistry {
     private final ObjectMapper mapper;
     private final IdGenerator ids;
     private final Clock clock;
+    private final TransactionTemplate savepoint;
 
     SafetyAlerts(
             AlertRepository alerts,
@@ -43,7 +52,8 @@ class SafetyAlerts implements AlertRegistry {
             HeldSafetyAlerts heldSafetyAlerts,
             ObjectMapper mapper,
             IdGenerator ids,
-            Clock clock) {
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
         this.alerts = alerts;
         this.messages = messages;
         this.views = views;
@@ -51,6 +61,8 @@ class SafetyAlerts implements AlertRegistry {
         this.mapper = mapper;
         this.ids = ids;
         this.clock = clock;
+        this.savepoint = new TransactionTemplate(transactionManager);
+        this.savepoint.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
     }
 
     @Override
@@ -76,12 +88,35 @@ class SafetyAlerts implements AlertRegistry {
         return new OpenedSafetyAlert(id, now, mapper.valueToTree(views.raiserView(stored)));
     }
 
+    /**
+     * Deux points de sauvegarde successifs, pour qu'un échec ne touche jamais la transaction de l'alerte réelle : le
+     * premier ferme l'alerte gardée, le second publie. Le message n'est donc enregistré qu'une fois la fermeture
+     * acquise : une fermeture annulée n'en laisse aucun.
+     */
     @Override
-    @Transactional
     public void closeHeldSafetyAlert(UUID tabletId, UUID driverId, UUID safetyAlertId) {
         Objects.requireNonNull(tabletId, "tabletId");
         Objects.requireNonNull(driverId, "driverId");
         Objects.requireNonNull(safetyAlertId, "safetyAlertId");
-        heldSafetyAlerts.received(tabletId, driverId, safetyAlertId, clock.instant().truncatedTo(ChronoUnit.MILLIS));
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        Optional<UUID> closed;
+        try {
+            closed = savepoint.execute(status -> heldSafetyAlerts.received(tabletId, driverId, safetyAlertId, now));
+        } catch (RuntimeException e) {
+            // Identifiants et classe de l'erreur seulement : son message peut reprendre des données.
+            LOG.error("Alerte gardée non fermée après l'alerte {} : téléphone {}, chauffeur {}, {}.",
+                    safetyAlertId, tabletId, driverId, e.getClass().getSimpleName());
+            return;
+        }
+        closed.ifPresent(alertId -> publishClosed(alertId));
+    }
+
+    private void publishClosed(UUID alertId) {
+        try {
+            savepoint.executeWithoutResult(status -> heldSafetyAlerts.publishClosed(alertId));
+        } catch (RuntimeException e) {
+            LOG.error("Alerte {} (alerte de sécurité gardée) fermée mais non publiée : {}.",
+                    alertId, e.getClass().getSimpleName());
+        }
     }
 }

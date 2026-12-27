@@ -28,6 +28,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import sn.fidju.account.DirectoryUser;
@@ -87,8 +88,8 @@ class SafetyAlertsTests {
             .addModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
             .build();
-    private final SafetyAlerts registry = new SafetyAlerts(
-            alerts, messages, views, mock(HeldSafetyAlerts.class), mapper, new IdGenerator(), clock);
+    private final SafetyAlerts registry = new SafetyAlerts(alerts, messages, views, mock(HeldSafetyAlerts.class),
+            mapper, new IdGenerator(), clock, mock(PlatformTransactionManager.class));
 
     private NewSafetyAlert written;
 

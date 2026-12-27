@@ -39,6 +39,9 @@ public interface AlertRegistry {
      * rien ne change et rien n'est publié ; les alertes en attente d'accusé ne sont pas touchées. Dans la transaction
      * de l'appelant, sous le verrou du téléphone que prennent aussi ses signalements.
      *
+     * <p>Ne fait jamais échouer l'appelant : la fermeture est isolée par un point de sauvegarde. Si elle échoue,
+     * l'alerte gardée reste ouverte, rien n'est publié et l'échec est journalisé.
+     *
      * <p>À appeler après {@link #openSafetyAlert} pour une création : les messages partent dans l'ordre des appels,
      * {@code ALERT_RAISED} avant {@code ALERT_UPDATED}.
      *

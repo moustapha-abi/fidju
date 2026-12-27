@@ -220,6 +220,7 @@ class AlertsWebSocketIntegrationTests {
     @AfterEach
     void closeSessions() {
         DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, null));
+        allowClosing();
         for (Connection connection : connections) {
             StompSession session = connection.connected.getNow(null);
             if (session != null && session.isConnected()) {
@@ -889,6 +890,52 @@ class AlertsWebSocketIntegrationTests {
         // L'action retirée du téléphone ne fait naître ni NO_LONGER_HELD ni message.
         reportHeldSafety(now.minusSeconds(30), 0);
         assertNothingElse(alerts);
+    }
+
+    /**
+     * La fermeture échoue en base : l'alerte {@code SAFETY} est créée quand même, l'alerte gardée reste ouverte et
+     * aucun {@code ALERT_UPDATED} ne part ; de même au rejeu. Une fois la cause levée, le rejeu la ferme.
+     */
+    @Test
+    void aFailedClosingNeverPreventsTheSafetyAlertNorPublishesAnything(CapturedOutput output) throws Exception {
+        Inbox alerts = subscribedInbox("OPERATOR");
+        UUID ride = activeRide();
+        reportHeldSafety(now.minusSeconds(50), 1);
+        String heldId = alertOf(alerts.next(ALERT_RAISED)).get("id").asText();
+        failClosing();
+
+        UUID key = UUID.randomUUID();
+        String safetyId = triggerSafety(key, ride);
+
+        assertThat(alertOf(alerts.next(ALERT_RAISED)).get("id").asText()).isEqualTo(safetyId);
+        assertThat(getAlert("OPERATOR", safetyId).get("status").asText()).isEqualTo("OPEN");
+        assertThat(triggerSafety(key, ride)).isEqualTo(safetyId);
+        assertNothingElse(alerts);
+        JsonNode held = getAlert("OPERATOR", heldId);
+        assertThat(held.get("status").asText()).isEqualTo("OPEN");
+        assertThat(held.path("heldSafetyOutcome").isNull() || held.path("heldSafetyOutcome").isMissingNode()).isTrue();
+        assertThat(output.getAll())
+                .contains("Alerte gardée non fermée après l'alerte " + safetyId)
+                .doesNotContain("+22177", DRIVER_PHONE, FIRST_NAME, LAST_NAME);
+
+        allowClosing();
+        assertThat(triggerSafety(key, ride)).isEqualTo(safetyId);
+        assertThat(alertOf(alerts.next(ALERT_UPDATED)).get("id").asText()).isEqualTo(heldId);
+    }
+
+    /** Erreur de la base à la fermeture seule : la transaction PostgreSQL est à annuler au point de sauvegarde. */
+    private static void failClosing() {
+        JdbcTemplate owner = TestDatabase.owner();
+        owner.execute("CREATE OR REPLACE FUNCTION fidju.test_fail_held_closing() RETURNS trigger LANGUAGE plpgsql"
+                + " AS 'BEGIN RAISE EXCEPTION ''echec provoque''; END'");
+        owner.execute("CREATE TRIGGER test_fail_held_closing BEFORE UPDATE OF safety_alert_id ON fidju.alerts"
+                + " FOR EACH ROW EXECUTE FUNCTION fidju.test_fail_held_closing()");
+    }
+
+    private static void allowClosing() {
+        JdbcTemplate owner = TestDatabase.owner();
+        owner.execute("DROP TRIGGER IF EXISTS test_fail_held_closing ON fidju.alerts");
+        owner.execute("DROP FUNCTION IF EXISTS fidju.test_fail_held_closing()");
     }
 
     private static Frame nextOfThisTest(Inbox inbox) throws Exception {

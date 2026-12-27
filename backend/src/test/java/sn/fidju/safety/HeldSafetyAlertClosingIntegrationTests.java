@@ -1,6 +1,7 @@
 package sn.fidju.safety;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -11,6 +12,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,12 +30,16 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
+import sn.fidju.ride.RideQueries;
+import sn.fidju.ride.RideQueries.RideParties;
+import sn.fidju.ride.RideStatus;
 
 /**
  * Fermeture de l'alerte de sécurité gardée ({@code HELD_SAFETY_ALERT}) à l'arrivée de l'alerte réelle, par création ou
@@ -57,8 +63,14 @@ class HeldSafetyAlertClosingIntegrationTests {
     private static final UUID BINTA = UUID.fromString("0190d0a0-0000-7000-8000-000000007922");
     private static final UUID SHIFT = UUID.fromString("0190d0a0-0000-7000-8000-000000007931");
 
+    private static final String FIRST_NAME = "Prénomgardefictif";
+    private static final String LAST_NAME = "Nomgardefictif";
+
     @Autowired
     private MockMvc mvc;
+
+    @MockitoSpyBean
+    private RideQueries rideQueries;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -106,8 +118,10 @@ class HeldSafetyAlertClosingIntegrationTests {
         UUID safety = created(trigger(UUID.randomUUID(), ride()));
 
         assertClosedBy(held, safety);
-        assertThat(output.getAll()).contains(
-                "Alerte " + held + " (alerte de sécurité gardée) fermée par l'alerte " + safety + ", auteur : cœur.");
+        assertThat(output.getAll())
+                .contains("Alerte " + held + " (alerte de sécurité gardée) fermée par l'alerte " + safety
+                        + ", auteur : cœur.")
+                .doesNotContain("+22177", "770007921", FIRST_NAME, LAST_NAME);
     }
 
     @ParameterizedTest
@@ -194,6 +208,47 @@ class HeldSafetyAlertClosingIntegrationTests {
 
         assertUntouched(otherPhone, "OPEN", null);
         assertUntouched(otherDriver, "OPEN", null);
+    }
+
+    @Test
+    void theReplayFromOnePhoneLeavesTheHeldAlertOfTheSameDriverOnAnotherPhone() throws Exception {
+        UUID ride = ride();
+        UUID key = UUID.randomUUID();
+        UUID safety = created(trigger(key, ride));
+        report(T1, AWA, 1);
+        report(T2, AWA, 1);
+        UUID onFirst = current(T1, AWA);
+        UUID onSecond = current(T2, AWA);
+
+        trigger(key, ride).andExpect(status().isCreated());
+
+        assertClosedBy(onFirst, safety);
+        assertUntouched(onSecond, "OPEN", null);
+    }
+
+    @Test
+    void anAlertRaisedByThePassengerClosesNothing() throws Exception {
+        UUID ride = ride();
+        UUID passenger = UUID.randomUUID();
+        doReturn(Optional.of(new RideParties(ride, RideStatus.EN_COURSE, passenger, AWA, V1, SHIFT)))
+                .when(rideQueries).findParties(ride);
+        report(T1, AWA, 1);
+        UUID held = current(T1, AWA);
+        UUID key = UUID.randomUUID();
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post(SAFETY)
+                            .header(HttpHeaders.AUTHORIZATION,
+                                    TestTokens.tokenFor("PASSENGER").subject(passenger.toString()).bearer())
+                            .header("Idempotency-Key", key.toString())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"rideId\":\"" + ride + "\"}"))
+                    .andExpect(status().isCreated());
+        }
+
+        assertUntouched(held, "OPEN", null);
+        jdbc.update("DELETE FROM fidju.alerts WHERE ride_id = ?", ride);
+        jdbc.update("DELETE FROM fidju.safety_idempotent_requests WHERE caller_id = ?", passenger);
     }
 
     // ---------------------------------------------------------------- outils
@@ -302,7 +357,7 @@ class HeldSafetyAlertClosingIntegrationTests {
     private void driver(UUID id, String phone) {
         jdbc.update("INSERT INTO fidju.users (id, phone_number, first_name, last_name, roles, enabled, created_at,"
                         + " created_by_id, updated_at, updated_by_id)"
-                        + " VALUES (?, ?, 'Prénom', 'Nom', ARRAY['DRIVER']::varchar(20)[], true, now(), ?, now(), ?)",
-                id, phone, id, id);
+                        + " VALUES (?, ?, ?, ?, ARRAY['DRIVER']::varchar(20)[], true, now(), ?, now(), ?)",
+                id, phone, FIRST_NAME, LAST_NAME, id, id);
     }
 }

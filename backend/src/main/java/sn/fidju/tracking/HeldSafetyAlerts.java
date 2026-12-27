@@ -2,6 +2,7 @@ package sn.fidju.tracking;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,15 +47,24 @@ class HeldSafetyAlerts {
     /**
      * Alerte réelle arrivée (ADR 0093, point 6) : ferme l'alerte en cours du couple, s'il y en a une. Prend le verrou
      * du téléphone, pour passer après un signalement en cours de traitement et voir l'alerte qu'il ouvre.
+     * Ne publie rien ({@link #publishClosed}).
+     *
+     * @return l'alerte fermée, vide si aucune ne l'a été
      */
-    void received(UUID tabletId, UUID driverId, UUID safetyAlertId, Instant now) {
+    Optional<UUID> received(UUID tabletId, UUID driverId, UUID safetyAlertId, Instant now) {
         alerts.lockHeldDriverActions(tabletId);
         UUID alertId = heldAlerts.currentAlertsByDriver(tabletId).get(driverId);
-        if (alertId != null && heldAlerts.closeReceived(alertId, safetyAlertId, now)) {
-            LOG.info("Alerte {} (alerte de sécurité gardée) fermée par l'alerte {}, auteur : cœur.",
-                    alertId, safetyAlertId);
-            messages.updated(alertId);
+        if (alertId == null || !heldAlerts.closeReceived(alertId, safetyAlertId, now)) {
+            return Optional.empty();
         }
+        LOG.info("Alerte {} (alerte de sécurité gardée) fermée par l'alerte {}, auteur : cœur.",
+                alertId, safetyAlertId);
+        return Optional.of(alertId);
+    }
+
+    /** {@code ALERT_UPDATED} d'une alerte fermée par {@link #received}. */
+    void publishClosed(UUID alertId) {
+        messages.updated(alertId);
     }
 
     /**
