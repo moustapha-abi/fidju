@@ -60,7 +60,7 @@ class ServiceScreen extends ConsumerWidget {
     final PositionProblem? positionProblem = ref.watch(positionProblemProvider).value;
     // Signalement resté sans suite, écrit sur « Disponible » (proposition 66).
     final LostReport? lostReport = ref.watch(lostReportProvider);
-    // « Disponible » dit la coupure (charte) ; le réseau n'est suivi que sur cet écran.
+    // « Disponible » dit la coupure (charte) ; lu seulement quand cet écran est affiché.
     final bool availableOffline =
         state.phase == ServicePhase.available && ref.watch(availableOnlineProvider).value == false;
 
