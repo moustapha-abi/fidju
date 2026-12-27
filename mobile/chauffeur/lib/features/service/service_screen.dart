@@ -19,6 +19,7 @@ import '../report/widgets/lost_report_card.dart';
 import '../report/widgets/report_entry.dart';
 import '../tracking/position_problem_view.dart';
 import '../tracking/tracking_providers.dart';
+import 'available_network.dart';
 import 'close_controller.dart';
 import 'close_gateway.dart';
 import 'close_screen.dart';
@@ -59,6 +60,9 @@ class ServiceScreen extends ConsumerWidget {
     final PositionProblem? positionProblem = ref.watch(positionProblemProvider).value;
     // Signalement resté sans suite, écrit sur « Disponible » (proposition 66).
     final LostReport? lostReport = ref.watch(lostReportProvider);
+    // « Disponible » dit la coupure (charte) ; lu seulement quand cet écran est affiché.
+    final bool availableOffline =
+        state.phase == ServicePhase.available && ref.watch(availableOnlineProvider).value == false;
 
     // Service non lu (coupure au démarrage) : aucun véhicule affiché, rien n'est lu.
     final bool serviceUnread = state.phase == ServicePhase.offDuty && state.contextUnavailable;
@@ -233,6 +237,7 @@ class ServiceScreen extends ConsumerWidget {
                   notice,
                   loadFailure,
                   lostReport,
+                  offline: availableOffline,
                 ),
         ),
       ),
@@ -735,8 +740,9 @@ Widget _available(
   VoidCallback onHailed,
   String? notice,
   Widget? loadFailure,
-  LostReport? lostReport,
-) {
+  LostReport? lostReport, {
+  required bool offline,
+}) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final TextTheme text = FidjuTypography.of(context);
   final Shift? shift = state.shift;
@@ -748,6 +754,8 @@ Widget _available(
   final bool largeText = MediaQuery.textScalerOf(context).scale(14) / 14 >= 1.15;
   return scaffold(
     dark: true,
+    // Sans réseau : bandeau à la place de la carte, comme sur les écrans de course.
+    offlineBanner: offline,
     // Texte agrandi : la zone centrale défile (message de fin, échec de lecture, bloc vert)
     // et un indice dit qu'il reste du contenu sous le bord.
     scrollHint: true,
@@ -815,14 +823,17 @@ Widget _available(
                 ? const EdgeInsets.symmetric(horizontal: FidjuSpacing.lg, vertical: FidjuSpacing.sm)
                 : const EdgeInsets.all(FidjuSpacing.xl),
             decoration: BoxDecoration(
-              color: FidjuColors.green,
+              // Sans réseau : gris foncé `--noir-3` de la charte.
+              color: offline ? _availableOfflineColor : FidjuColors.green,
               borderRadius: BorderRadius.circular(FidjuRadii.card),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                const ExcludeSemantics(
-                  child: Icon(Icons.radio_button_checked, size: 40, color: FidjuColors.white),
+                ExcludeSemantics(
+                  child: offline
+                      ? const Icon(Icons.wifi_off_outlined, size: 40, color: FidjuColors.yellow)
+                      : const Icon(Icons.radio_button_checked, size: 40, color: FidjuColors.white),
                 ),
                 const SizedBox(width: FidjuSpacing.lg),
                 Expanded(
@@ -838,20 +849,27 @@ Widget _available(
                           maxLines: 1,
                           style: text.displayLarge!.copyWith(
                             color: FidjuColors.white,
-                            fontSize: compact ? 28 : 40,
+                            fontSize: compact ? 28 : (offline ? 30 : 40),
                           ),
                         ),
                       ),
+                      // La conséquence de la coupure reste écrite, même avec l'avis : le corps
+                      // défile si la place manque.
+                      if (offline)
+                        Text(
+                          l10n.serviceAvailableOffline,
+                          style: text.bodyLarge!.copyWith(color: FidjuColors.white),
+                        ),
                       // Avis affiché et texte agrandi : l'icône et « Disponible » seuls, pour
                       // que rien ne passe sous le bord.
-                      if (!(compact && largeText))
+                      if (!offline && !(compact && largeText))
                         Text(
                           l10n.serviceAvailableWaiting,
                           style: (compact ? text.bodyLarge! : text.titleLarge!).copyWith(
                             color: FidjuColors.white,
                           ),
                         ),
-                      if (!compact)
+                      if (!offline && !compact)
                         Text(
                           l10n.serviceAvailableHint,
                           style: text.bodyLarge!.copyWith(color: FidjuColors.white),
@@ -873,6 +891,9 @@ Widget _available(
     ),
   );
 }
+
+/// Fond du bloc d'état de « Disponible » sans réseau (charte : `#3A3A3A`).
+const Color _availableOfflineColor = Color(0xFF3A3A3A);
 
 class _ChecklistTile extends StatelessWidget {
   const _ChecklistTile({

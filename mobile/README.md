@@ -413,7 +413,7 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 
 ## Actions en attente d'envoi (`mobile/chauffeur/lib/features/queue/`, L1-MOB, proposition 34 du design)
 
-- **Entrée** : le bandeau « Hors réseau » est touchable (« Voir ») sur les écrans de service, de fermeture, de course, de course hélée et d'encaissement. `openQueueScreen(context, fromRide:)` pose l'écran par-dessus l'origine ; « Revenir au service » ou « Revenir à la course » (`fromRide`) le ferme. Le bandeau de l'alerte reste informatif.
+- **Entrée** : le bandeau « Hors réseau » est touchable (« Voir ») sur les écrans de service, de fermeture, de course, de course hélée et d'encaissement. `openQueueScreen(context, fromRide:)` pose l'écran par-dessus l'origine ; « Revenir au service » ou « Revenir à la course » (`fromRide`) le ferme. Une proposition ou une course attribuée qui arrive ferme l'écran, et avec lui un écran d'origine poussé par-dessus l'accueil (même règle que le signalement, `lib/features/offer/offer_arrival.dart` ; test `test/features/queue/queue_offer_arrival_test.dart`). Le bandeau de l'alerte reste informatif.
 - **Lecture de la file** : `OutboxRepository.pendingActions()` et `watchPendingActions()` (`fidju_shared`) rendent les actions du compte courant, isolées exclues, en lecture seule (`OutboxPendingAction` : clé, méthode, chemin, heure de mise en file, corps décodé). Rien ne se supprime depuis l'écran.
 - **États d'une ligne** : « En attente » (encore dans la file), « Envoyée » (résultat `Sent` de la file), « Refusée » (résultat `Rejected`). Une ligne qui sort de la file sans résultat n'est jamais dite envoyée. Le sort d'une action refusée n'est pas affirmé (question ouverte de la proposition 34).
 - **Repère** : seul le montant d'un encaissement est lisible dans la file (`amountXof`). Le contrat ne donne pas de code de course lisible : les autres actions n'affichent que leur type et leur heure.
@@ -502,6 +502,11 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 - **Retrait** : un bouton de l'avis, une course suivante (après celle qui a fermé l'écran) acceptée ou hélée, l'envoi enregistré, la fermeture du service, la fin ou l'expiration de la session, le changement de chauffeur. Aucun délai.
 - **Confidentialité** : mémoire vive seulement (course, statut d'origine, repère de prise en charge), jamais le texte ; rien sur le disque ni dans les journaux ; un redémarrage perd l'avis.
 - **Tests et captures** : `test/features/report/lost_report_*` ; captures `lost_report_captures_test.dart` vers `docs/design/captures/2026-12-27-chauffeur-signalement-non-envoye-app/`, produites par l'action `captures-tests`.
+
+### « Disponible » hors réseau (L1-DRV-01)
+
+- Sans réseau, le bloc d'état passe en gris `#3A3A3A` et dit la conséquence, et le bandeau « Hors réseau » est posé au-dessus du panneau (`lib/features/service/available_network.dart`).
+- **Tests et captures** : `test/features/service/available_offline_test.dart` ; captures `available_offline_captures_test.dart` (360 × 800, 100 % et 130 %) vers `docs/design/captures/2026-12-27-chauffeur-disponible-hors-reseau/`, produites par l'action `captures-tests`.
 
 ## Traductions
 

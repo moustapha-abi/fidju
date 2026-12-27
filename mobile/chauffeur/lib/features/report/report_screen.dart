@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../offer/offer_arrival.dart';
 import '../offer/offer_controller.dart';
 import '../offer/offer_state.dart';
 import '../ride/ride_screen.dart' show RideDarkCard, RideStatusPill;
@@ -124,13 +125,8 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   /// l'écran se ferme et vide le texte, sauf pendant un envoi, dont la réponse est attendue
   /// avant de fermer ([_onState]). Seule cette route est retirée.
   void _onOffer(OfferState? previous, OfferState next) {
-    final bool arrived = next.isOffering || next.phase == OfferPhase.accepted;
     // Sur « Course payée », la course est déjà « acceptée » : une AUTRE course est une arrivée.
-    final bool already =
-        previous != null &&
-        (previous.isOffering ||
-            (previous.phase == OfferPhase.accepted && previous.rideId == next.rideId));
-    if (!arrived || already) return;
+    if (!offerArrivedInFront(previous, next)) return;
     _offerFirst = true;
     _closingRideId = next.isOffering ? next.offer?.rideId : next.rideId;
     _closeForOffer();
@@ -146,14 +142,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     final LostReport? lost = LostReport.of(report, closingRideId: _closingRideId);
     if (lost != null) ref.read(lostReportProvider.notifier).record(lost, retaken: _doubt);
     _text.clear();
-    // Retrait direct, comme `_CloseOnOffer` : aucune image à attendre, la proposition est
-    // montrée tout de suite (un post-frame que rien ne programme la laisserait cachée).
-    final NavigatorState navigator = Navigator.of(context);
-    final ModalRoute<Object?>? route = ModalRoute.of(context);
-    if (route != null && route.isActive) navigator.removeRoute(route);
-    // L'accueil (première route) n'est jamais retiré : il porte la course qui arrive.
-    final ModalRoute<Object?>? origin = widget.originRoute;
-    if (origin != null && origin.isActive && !origin.isFirst) navigator.removeRoute(origin);
+    removeRoutesForOffer(context, originRoute: widget.originRoute);
   }
 
   /// Le parcours a changé hors de la saisie : fin d'envoi, ou purge de session.

@@ -15,6 +15,7 @@ import 'package:chauffeur/features/ride/ride_models.dart';
 import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
+import 'package:fidju_shared/fidju_shared.dart' show NetworkStatus;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -84,7 +85,12 @@ class LostReportScenario {
   }
 
   /// La course [reportedRideId] acceptée, puis payée en espèces ou annulée par le chauffeur.
-  Future<void> start({bool paid = false, double textScale = 1.0, Key? boundaryKey}) async {
+  Future<void> start({
+    bool paid = false,
+    double textScale = 1.0,
+    Key? boundaryKey,
+    NetworkStatus? network,
+  }) async {
     final _RidesById rides = _RidesById(
       demoRide(
         id: reportedRideId,
@@ -103,6 +109,7 @@ class LostReportScenario {
       offers: offers,
       textScale: textScale,
       boundaryKey: boundaryKey,
+      network: network,
       extra: <Override>[
         offerClockProvider.overrideWithValue(() => offer_fakes.demoNow),
         offerTimerFactoryProvider.overrideWithValue(
