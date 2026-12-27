@@ -11,11 +11,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import sn.fidju.account.DirectoryUser;
 import sn.fidju.account.UserDirectory;
-import sn.fidju.fleet.FleetErrorCode;
-import sn.fidju.fleet.FleetException;
 import sn.fidju.fleet.FleetService;
 import sn.fidju.fleet.MaintenancePlanService;
-import sn.fidju.fleet.Vehicle;
 import sn.fidju.tracking.AlertRepository.StoredAlert;
 import sn.fidju.tracking.VehicleLiveStatus.DriverView;
 import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
@@ -173,15 +170,8 @@ class AlertViews {
     }
 
     private Optional<VehicleView> vehicle(UUID vehicleId) {
-        try {
-            Vehicle vehicle = fleet.getVehicle(vehicleId);
-            return Optional.of(new VehicleView(vehicle.id(), vehicle.plateNumber(), vehicle.fleetNumber()));
-        } catch (FleetException e) {
-            if (e.code() == FleetErrorCode.RESOURCE_NOT_FOUND) {
-                return Optional.empty();
-            }
-            throw e;
-        }
+        return fleet.findVehicle(vehicleId)
+                .map(vehicle -> new VehicleView(vehicle.id(), vehicle.plateNumber(), vehicle.fleetNumber()));
     }
 
     private Optional<DriverView> driver(UUID driverId) {

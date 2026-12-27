@@ -315,8 +315,9 @@ class SafetyAlertsTests {
                 .when(alerts)
                 .insertSafety(any(NewSafetyAlert.class));
         when(alerts.find(any(UUID.class))).thenAnswer(invocation -> Optional.of(stored(written)));
-        when(fleet.getVehicle(VEHICLE)).thenReturn(
-                new Vehicle(VEHICLE, "ZG-SAF-01", "2", "Modèle fictif", 3, 0, VehicleStatus.ACTIVE, null, NOW));
+        when(fleet.findVehicle(VEHICLE)).thenReturn(
+                Optional.of(new Vehicle(
+                        VEHICLE, "ZG-SAF-01", "2", "Modèle fictif", 3, 0, VehicleStatus.ACTIVE, null, NOW)));
         when(users.findById(DRIVER)).thenReturn(Optional.of(new DirectoryUser(
                 DRIVER, PhoneNumber.of("+221770009901"), DRIVER_FIRST, DRIVER_LAST, null, Set.of(Role.DRIVER), true,
                 null)));
