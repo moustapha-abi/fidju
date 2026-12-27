@@ -131,6 +131,13 @@ export class FleetAlertsStore {
    * silencieuse.
    */
   readonly urgent = new LiveMessage<AlertNotice>();
+  private readonly raised = signal<Alert | null>(null);
+  /**
+   * Dernière alerte de sécurité avec position apparue par un `ALERT_RAISED` sur la liste affichée :
+   * l'écran recentre la carte sur elle si son repère est hors de la vue (proposition 67). Jamais
+   * posée par une lecture de la liste ni par un `ALERT_UPDATED`.
+   */
+  readonly raisedSafety = this.raised.asReadonly();
   /** Annonce polie du panneau « Sorties de zone » (par immatriculation, sans coordonnée). */
   readonly zoneAnnouncement = new LiveMessage<AlertNotice>();
   /** Changements rapprochés (moins de `ANNOUNCE_DELAY_MS`) réunis en une annonce (#263). */
@@ -361,6 +368,14 @@ export class FleetAlertsStore {
       return;
     }
     this.current.set({ ...state, items: outcome.items });
+    if (
+      message.type === 'ALERT_RAISED' &&
+      outcome.change === 'added' &&
+      alert.type === SAFETY_ALERT_TYPE &&
+      alert.position
+    ) {
+      this.raised.set(alert);
+    }
     this.announceChanges(state.items, outcome.items);
   }
 
@@ -416,6 +431,7 @@ export class FleetAlertsStore {
    */
   private fail(error: ApiError): void {
     this.failed.set(false);
+    this.raised.set(null);
     this.current.set({ kind: 'error', items: [], error });
     this.announcement.set(null);
     this.zoneAnnouncement.set(null);

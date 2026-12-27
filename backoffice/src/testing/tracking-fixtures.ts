@@ -180,6 +180,19 @@ export class FakeFleetMap implements FleetMapView {
     this.centered.push(position);
   }
 
+  /** Réponse de `contains` : le repère demandé est-il dans la vue ? */
+  inView = true;
+  /** Recentrages sans changement de zoom, avec le nombre de redimensionnements déjà faits. */
+  readonly panned: { readonly position: Position; readonly resizes: number }[] = [];
+
+  contains(): boolean {
+    return this.inView;
+  }
+
+  panTo(position: Position): void {
+    this.panned.push({ position, resizes: this.resizes });
+  }
+
   destroy(): void {
     this.destroyed = true;
   }

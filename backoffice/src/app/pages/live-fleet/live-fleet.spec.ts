@@ -1439,6 +1439,85 @@ describe('Flotte en direct', () => {
       expect(map.selectedAlertId).toBe('s-1');
     });
 
+    describe('recentrage à l’arrivée d’une alerte de sécurité (proposition 67)', () => {
+      const NEW_ALERT = safetyAlert({ id: 's-2', createdAt: '2026-11-05T10:43:00Z' });
+
+      it('repère hors de la vue : carte recentrée après son redimensionnement, sans la choisir', async () => {
+        await load([ON_RIDE, AVAILABLE]);
+        map.inView = false;
+        const before = map.resizes;
+
+        realtime.pushAlert(NEW_ALERT);
+        await settle();
+
+        expect(map.panned.map((call) => call.position)).toEqual([[-16.2801, 12.5598]]);
+        expect(map.panned[0].resizes).toBeGreaterThan(before);
+        expect(map.centered).toEqual([]);
+        expect(map.selectedAlertId).toBeNull();
+      });
+
+      it('repère dans la vue : la carte ne bouge pas', async () => {
+        await load([ON_RIDE, AVAILABLE]);
+
+        realtime.pushAlert(NEW_ALERT);
+        await settle();
+
+        expect(map.alerts.map((marker) => marker.id)).toEqual(['s-2']);
+        expect(map.panned).toEqual([]);
+        expect(map.centered).toEqual([]);
+      });
+
+      it('alerte sans position : aucun recentrage', async () => {
+        await load([ON_RIDE, AVAILABLE]);
+        map.inView = false;
+
+        realtime.pushAlert({ ...NEW_ALERT, position: null, positionRecordedAt: null });
+        await settle();
+
+        expect(root.querySelectorAll('[data-safety-alert]')).toHaveLength(1);
+        expect(map.panned).toEqual([]);
+      });
+
+      it('mise à jour (ALERT_UPDATED), même d’une alerte encore inconnue : aucun recentrage', async () => {
+        await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [safetyAlert({ id: 's-1' })]);
+        map.inView = false;
+
+        realtime.pushAlert(
+          safetyAlert({ id: 's-1', escalatedBySmsAt: '2026-11-05T10:44:00Z' }),
+          'ALERT_UPDATED',
+        );
+        realtime.pushAlert(NEW_ALERT, 'ALERT_UPDATED');
+        await settle();
+
+        expect(root.querySelectorAll('[data-safety-alert]')).toHaveLength(2);
+        expect(map.panned).toEqual([]);
+      });
+
+      it('chargement initial et « Détails » : aucun recentrage', async () => {
+        await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [safetyAlert({ id: 's-1' })]);
+        map.inView = false;
+
+        root.querySelector<HTMLButtonElement>('[data-testid="safety-details"]')?.click();
+        await settle();
+
+        expect(map.panned).toEqual([]);
+      });
+
+      it('une seule fois par arrivée : ni au dépliage ni au redimensionnement de la fenêtre', async () => {
+        await load([ON_RIDE, AVAILABLE]);
+        map.inView = false;
+        realtime.pushAlert(NEW_ALERT);
+        await settle();
+
+        root.querySelector<HTMLButtonElement>('[data-testid="safety-details"]')?.click();
+        await settle();
+        window.dispatchEvent(new Event('resize'));
+        await settle();
+
+        expect(map.panned).toHaveLength(1);
+      });
+    });
+
     it('écrit « Dernière position inconnue » pour une alerte sans position, sans repère ni centrage', async () => {
       await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [WITHOUT_POSITION]);
 

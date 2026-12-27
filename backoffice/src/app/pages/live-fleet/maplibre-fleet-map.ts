@@ -146,6 +146,14 @@ export async function createMapLibreFleetMap(options: FleetMapOptions): Promise<
     centerOn(position): void {
       map.easeTo({ center: [...position], zoom: Math.max(map.getZoom(), CENTER_MIN_ZOOM) });
     },
+    contains(position): boolean {
+      return map.getBounds().contains([...position]);
+    },
+    panTo(position): void {
+      // Sans `essential` : MapLibre supprime l'animation avec `prefers-reduced-motion`, comme pour
+      // `centerOn`.
+      map.easeTo({ center: [...position] });
+    },
     resize(): void {
       map.resize();
     },

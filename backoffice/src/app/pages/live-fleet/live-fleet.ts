@@ -23,7 +23,7 @@ import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
 import { TrackingApi } from '../../api/tracking-api.service';
 import { VehicleLiveStatus } from '../../api/tracking.models';
 import { ZoneApi } from '../../api/zone-api.service';
-import { Zone } from '../../api/zone.models';
+import { Position, Zone } from '../../api/zone.models';
 import { AuthService } from '../../auth/auth.service';
 import { BACKOFFICE_ROLES, BackofficeRole } from '../../auth/roles';
 import { FLEET_POSITIONS_TOPIC, RealtimeService } from '../../realtime/realtime.service';
@@ -209,6 +209,10 @@ export class LiveFleet implements OnInit {
   private readonly safetyElement = viewChild(SafetyAlerts, { read: ElementRef<HTMLElement> });
   /** Hauteur de la carte pendant une alerte de sécurité ; `null` : sans bandeau, inchangée. */
   protected readonly mapHeight = signal<number | null>(null);
+  /** Position d'une alerte de sécurité arrivée, à montrer si elle est hors de la carte. */
+  protected readonly reveal = signal<Position | null>(null);
+  /** Dernière alerte arrivée déjà passée à la carte. */
+  private passedArrival: Alert | null = null;
   /** Alertes « tablette silencieuse » ouvertes ou prises en charge. */
   private readonly alerts = inject(FleetAlertsStore);
   private readonly realtime = inject(RealtimeService);
@@ -403,6 +407,9 @@ export class LiveFleet implements OnInit {
    * Carte à la hauteur restante de la fenêtre tant que le bandeau des alertes de sécurité est
    * affiché : remesurée après chaque changement qui peut déplacer son haut (alertes, dépliage,
    * texte du mode), à chaque changement de taille du haut de l'écran et de la fenêtre.
+   *
+   * La position d'une alerte arrivée (`raisedSafety`) est passée à la carte en même temps que la
+   * nouvelle hauteur : elle n'est comparée à la vue qu'après le redimensionnement.
    */
   private followMapHeight(): void {
     const measure = () => this.measureMapHeight();
@@ -412,7 +419,15 @@ export class LiveFleet implements OnInit {
       this.safetyBanner()?.expandedId();
       this.mode();
       this.zonesFailed();
-      untracked(measure);
+      const arrival = this.alerts.raisedSafety();
+      untracked(() => {
+        measure();
+        if (arrival !== this.passedArrival) {
+          this.passedArrival = arrival;
+          const position = arrival?.position;
+          this.reveal.set(position ? [position.lng, position.lat] : null);
+        }
+      });
     });
     const view = this.document.defaultView;
     view?.addEventListener('resize', measure);
