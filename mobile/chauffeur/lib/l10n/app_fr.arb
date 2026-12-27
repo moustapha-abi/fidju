@@ -2388,6 +2388,72 @@
   "@reportFailureRefusedUnconfirmed": {
     "description": "Refus sans code connu reçu au renvoi d’un envoi non confirmé : la clé et le texte sont gardés. Texte absent de la maquette, à valider par le design."
   },
+  "lostReportNotSentTitle": "Signalement non envoyé",
+  "@lostReportNotSentTitle": {
+    "description": "Titre de l’avis de Disponible quand une course a fermé l’écran avant tout envoi (clé d.sigp.titre, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportNotSentText": "Une nouvelle course a fermé l’écran. Le texte n’est pas gardé.",
+  "@lostReportNotSentText": {
+    "description": "Phrase de l’avis « non envoyé » (clé d.sigp.texte, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportUnconfirmedTitle": "Signalement non confirmé",
+  "@lostReportUnconfirmedTitle": {
+    "description": "Titre de l’avis quand la demande est partie sans réponse (clé d.sigp.titreDoute, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportUnconfirmedText": "Une nouvelle course a fermé l’écran avant la réponse. FIDJU l’a peut-être reçu. Le texte n’est pas gardé.",
+  "@lostReportUnconfirmedText": {
+    "description": "Phrase de l’avis « non confirmé » (clé d.sigp.texteDoute, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportRefusedTitle": "Signalement refusé",
+  "@lostReportRefusedTitle": {
+    "description": "Titre de l’avis quand le cœur a refusé l’envoi (clé d.sigp.titreRefus, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportRefusedText": "Une nouvelle course a fermé l’écran. FIDJU n’a pas accepté le signalement.",
+  "@lostReportRefusedText": {
+    "description": "Phrase de l’avis « refusé » (clé d.sigp.texteRefus, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportRideCancelled": "Course annulée",
+  "@lostReportRideCancelled": {
+    "description": "Ligne de la course de l’avis, course annulée sans repère connu (proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportRideCancelledAt": "Course annulée\u00a0· prise en charge\u00a0: {place}",
+  "@lostReportRideCancelledAt": {
+    "description": "Ligne de la course de l’avis, course annulée (clé d.sigp.courseAnnulee, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026.",
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "lostReportRidePaid": "Course payée",
+  "@lostReportRidePaid": {
+    "description": "Ligne de la course de l’avis, course payée sans repère connu (proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportRidePaidAt": "Course payée\u00a0· prise en charge\u00a0: {place}",
+  "@lostReportRidePaidAt": {
+    "description": "Ligne de la course de l’avis, course payée (clé d.sigp.coursePayee, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026.",
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "lostReportRetake": "Refaire le signalement",
+  "@lostReportRetake": {
+    "description": "Bouton de l’avis : rouvre la saisie, champ vide (clé d.sigp.refaire, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportDismiss": "Ne pas le refaire",
+  "@lostReportDismiss": {
+    "description": "Bouton de l’avis : le retire sans rien envoyer (clé d.sigp.non, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportUnderstood": "J’ai compris",
+  "@lostReportUnderstood": {
+    "description": "Seul bouton de l’avis sans reprise (clé d.sigp.compris, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
+  "lostReportBack": "Revenir à Disponible",
+  "@lostReportBack": {
+    "description": "Bouton secondaire de la saisie rouverte depuis l’avis, et de ses refus (clé d.sigp.retour, proposition 66 du design, L1-SAF-02). Texte validé par le titulaire le 27 décembre 2026."
+  },
   "localDatabaseErrorTitle": "Données du téléphone inaccessibles",
   "@localDatabaseErrorTitle": {
     "description": "Titre de l’écran plein affiché au démarrage quand la base chiffrée du téléphone ne s’ouvre pas (clé absente, Keystore illisible, base illisible). Texte à valider par le design et le product owner (issue #674, question 1)."

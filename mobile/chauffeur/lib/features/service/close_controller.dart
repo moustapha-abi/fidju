@@ -8,6 +8,7 @@ import '../hailed/hailed_state.dart' show HailedPhase;
 import '../offer/offer_controller.dart' show offerControllerProvider;
 import '../offer/offer_state.dart' show OfferPhase;
 import '../queue/queue_gateway.dart' show queueGatewayProvider;
+import '../report/lost_report.dart';
 
 import 'close_gateway.dart';
 import 'close_state.dart';
@@ -91,6 +92,11 @@ class CloseController extends Notifier<CloseState> {
           (previous.phase != next.phase || previous.queuedAside != next.queuedAside) &&
           ref.exists(serviceControllerProvider)) {
         ref.read(serviceControllerProvider.notifier).retrySettle();
+      }
+      // Fermeture du service enregistrée ou acceptée : l'avis d'un signalement resté sans
+      // suite est effacé (L1-SAF-02, proposition 66).
+      if (next.phase == ClosePhase.closed || next.phase == ClosePhase.queued) {
+        ref.read(lostReportProvider.notifier).clear();
       }
     });
     return const CloseState();

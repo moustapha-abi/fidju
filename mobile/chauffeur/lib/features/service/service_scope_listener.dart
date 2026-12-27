@@ -13,6 +13,7 @@ import '../payment/cash_reminder.dart';
 import '../payment/wave_qr_availability.dart';
 import '../payment/wave_qr_controller.dart';
 import '../queue/queue_controller.dart';
+import '../report/lost_report.dart';
 import '../report/report_controller.dart';
 import '../ride/ride_controller.dart';
 import 'close_controller.dart';
@@ -89,6 +90,8 @@ class ServiceScopeListener implements UserScopeListener {
       // d'idempotence et courses déjà signalées, en mémoire.
       ..invalidate(reportControllerProvider)
       ..invalidate(reportedRidesProvider)
+      // Avis d'un signalement resté sans suite : course et repère du compte d'avant.
+      ..invalidate(lostReportProvider)
       // Vue de la file : état en mémoire seulement, la file persistée reste intacte.
       ..invalidate(queueControllerProvider)
       // Rappel d'un encaissement en file : course et montant du compte d'avant, en mémoire.

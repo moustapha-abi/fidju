@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../report/lost_report.dart';
 import '../report/report_controller.dart';
 import '../report/report_state.dart' show ReportOrigin, ReportState;
 import '../ride/ride_controller.dart';
@@ -195,6 +196,14 @@ class OfferController extends Notifier<OfferState> {
     listenSelf((OfferState? previous, OfferState next) {
       if (previous != null && previous.phase != next.phase && ref.exists(serviceControllerProvider)) {
         ref.read(serviceControllerProvider.notifier).retrySettle();
+      }
+      // Course suivante acceptée ou attribuée : l'avis d'un signalement resté sans suite est
+      // retiré (L1-SAF-02, proposition 66). L'état initial n'est jamais « acceptée ».
+      final String? rideId = next.rideId;
+      if (next.phase == OfferPhase.accepted &&
+          rideId != null &&
+          (previous?.phase != OfferPhase.accepted || previous?.rideId != rideId)) {
+        ref.read(lostReportProvider.notifier).rideAccepted(rideId);
       }
     });
     ref.onDispose(_stopTimer);
