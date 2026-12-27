@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:chauffeur/features/ride/ride_controller.dart';
 import 'package:chauffeur/features/ride/ride_gateway.dart';
 import 'package:chauffeur/features/ride/ride_models.dart';
@@ -7,13 +9,29 @@ import 'package:chauffeur/features/ride/widgets/ride_button.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'ride_fakes.dart';
 import 'ride_map_fakes.dart';
 
+/// Police Outfit de l'app : la police de test, plus large, fausserait les hauteurs.
+Future<void> loadOutfit() async {
+  final FontLoader loader = FontLoader(FidjuTheme.fontFamily);
+  for (final int weight in <int>[400, 500, 600, 700, 800]) {
+    loader.addFont(
+      Future<ByteData>.value(
+        ByteData.sublistView(File('../shared/fonts/Outfit-$weight.ttf').readAsBytesSync()),
+      ),
+    );
+  }
+  await loader.load();
+}
+
 void main() {
+  setUpAll(loadOutfit);
+
   final AppLocalizations fr = frTexts();
   final Finder map = find.byKey(const ValueKey<String>('fake-ride-map'));
   final Finder marker = find.byKey(const ValueKey<String>('ride-map-marker'));
@@ -121,7 +139,12 @@ void main() {
       await reload(tester, container);
 
       final Rect strip = tester.getRect(find.byType(RideOfflineStrip));
+      final Rect room = tester.getRect(
+        find.ancestor(of: find.byType(RideOfflineStrip), matching: find.byType(SingleChildScrollView)),
+      );
       expect(strip.overlaps(tester.getRect(map)), isTrue);
+      // Bandeau entier (rien à faire défiler) et au-dessus du repère.
+      expect(strip.height, lessThanOrEqualTo(room.height));
       expect(strip.bottom, lessThanOrEqualTo(tester.getRect(marker).top + 4));
       expect(find.text(fr.rideMapAttribution), findsOneWidget);
       expect(
