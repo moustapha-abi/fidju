@@ -141,6 +141,16 @@ if [ "$app" = chauffeur ]; then
       '${1}        <service\n            android:name="com.baseflow.geolocator.GeolocatorLocationService"\n            tools:node="remove" />\n' \
       'tools:node="remove" />'
   fi
+  # Mode kiosque (ADR 0055 et 0056) : url_launcher_android, apporté par la dépendance maplibre,
+  # déclare une activité de navigateur intégré (WebViewActivity) que l'app n'ouvre jamais.
+  if ! grep -q 'urllauncher\.WebViewActivity' "$manifeste"; then
+    # ${1} est le groupe capturé par perl, pas une variable du shell.
+    # shellcheck disable=SC2016
+    remplacer "$manifeste" \
+      '(GeolocatorLocationService"\n            tools:node="remove" />\n)' \
+      '${1}        <activity\n            android:name="io.flutter.plugins.urllauncher.WebViewActivity"\n            tools:node="remove" />\n' \
+      'urllauncher\.WebViewActivity"\n            tools:node="remove" />'
+  fi
 fi
 
 # Localisation de l'app passager (ADR 0068, décision 2 et « Conséquences »). Lecture ponctuelle

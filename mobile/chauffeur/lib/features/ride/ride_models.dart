@@ -204,7 +204,7 @@ class DriverRide {
     required this.status,
     this.passengerName,
     this.pickupLabel,
-    this.pickupPoint,
+    RidePoint? pickupPoint,
     this.pickupEtaSeconds,
     this.dropoffLabel,
     this.amountDueXof,
@@ -215,7 +215,7 @@ class DriverRide {
     this.origin,
     this.cancelledBy,
     this.completedAt,
-  });
+  }) : pickupPoint = status == RideStatus.accepted ? pickupPoint : null;
 
   final String id;
   final RideStatus status;
@@ -229,7 +229,8 @@ class DriverRide {
   final String? pickupLabel;
 
   /// Point de prise en charge (`pickup.point`), pour la carte de « Vers le passager » ;
-  /// `null` s'il est absent ou illisible (course anonymisée) : aucune carte.
+  /// `null` s'il est absent ou illisible (course anonymisée) : aucune carte. Gardé au seul
+  /// statut `ACCEPTEE` : à tout autre statut le constructeur l'écarte, copies comprises.
   final RidePoint? pickupPoint;
 
   /// Temps d'arrivée estimé au départ, en secondes, calculé par le cœur
