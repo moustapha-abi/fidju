@@ -56,7 +56,7 @@ info:
     compte de service de son client Keycloak, qui sert uniquement à envoyer les positions hors
     service, à lire la configuration d'envoi, quand aucun chauffeur n'est connecté (ADR 0011,
     ADR 0040), et à signaler les actions gardées sur le téléphone pour un chauffeur déconnecté
-    (`reportHeldDriverActions`, ADR 0014, arbitrage 3 ; ADR 0092, proposée ; depuis 3.28.0).
+    (`reportHeldDriverActions`, ADR 0014, arbitrage 3 ; ADR 0092, acceptée ; depuis 3.28.0).
 
     **Identité de la tablette** (ADR 0040, points 1 à 5). Chaque tablette de la flotte a son propre
     client Keycloak confidentiel, nommé `fidju-tablette-<tabletId>`, où `<tabletId>` est
@@ -97,8 +97,8 @@ info:
 
     **Refus par défaut du rôle `TABLET`** (ADR 0040, point 5 ; C11). Le rôle `TABLET` n'est autorisé
     que par `submitPositions`, `getTabletReportingConfig` et, depuis 3.28.0,
-    `reportHeldDriverActions` (ADR 0092, **proposée** : cette troisième opération n'est réalisée
-    qu'après son acceptation, question 100 de `docs/api/README.md`). Toute autre opération le refuse
+    `reportHeldDriverActions` (ADR 0092, acceptée le 27 décembre 2026, question 100 de
+    `docs/api/README.md`). Toute autre opération le refuse
     (`403 FORBIDDEN`), y compris une opération ajoutée plus tard qui ne le déclare pas dans
     `x-roles`, et il n'ouvre aucune session WebSocket (`websocket.md`). Ajouter `TABLET` aux rôles
     d'une autre opération demande une nouvelle décision.
@@ -3206,10 +3206,10 @@ paths:
         véhicule auquel la tablette appelante est associée, pour l'afficher avant l'ouverture du
         service, y compris sur l'écran de connexion du chauffeur, où seule l'identité `TABLET`
         existerait si son compte de service était activé (ADR 0055, décision 3, point 1 ; ADR 0092,
-        proposée). Rendu aux deux rôles ; `null` si la tablette n'est associée à
+        acceptée). Rendu aux deux rôles ; `null` si la tablette n'est associée à
         aucun véhicule. Aucune route n'est ajoutée pour le rôle `TABLET` pour cet affichage : il reste
         limité à `submitPositions`, à cette opération et à `reportHeldDriverActions` (ADR 0040,
-        point 5 ; ADR 0092, proposée). Le service s'ouvre toujours sur ce véhicule,
+        point 5 ; ADR 0092, acceptée). Le service s'ouvre toujours sur ce véhicule,
         déduit du jeton (`openShift`).
 
         **Dernier relevé kilométrique** (`lastOdometerKm`, depuis 3.8.0, ADR 0060 décision 2) :
@@ -3245,8 +3245,8 @@ paths:
         des actions d'un chauffeur qui ne peut plus les envoyer lui-même, pour que le gestionnaire de
         flotte régularise au besoin (encaissements en espèces, fermeture du service). Source :
         ADR 0014, arbitrage 3 (décision du product owner titulaire du 23 octobre 2026) ; rôle
-        `TABLET` ouvert à cette opération par l'ADR 0092, **proposée** (question 100 de
-        `docs/api/README.md`) ; depuis 3.28.0.
+        `TABLET` ouvert à cette opération par l'ADR 0092, acceptée le 27 décembre 2026 (question 100
+        de `docs/api/README.md`, option A) ; depuis 3.28.0.
 
         **Actions gardées** : actions de la file locale d'un chauffeur qui n'a plus de session
         valable sur ce téléphone (session expirée, jetons illisibles, refus `403 ACCOUNT_DISABLED`,
@@ -3523,9 +3523,9 @@ paths:
         l'enregistrement de l'entretien ou à la désactivation du plan ; `DRIVER_LICENSE_EXPIRING` à
         l'enregistrement d'un permis dont l'expiration sort du préavis ; `HELD_DRIVER_ACTIONS` quand
         le téléphone ne garde plus aucune action du chauffeur, si aucune n'a été supprimée à
-        72 heures ou si l'alerte est déjà accusée (règle proposée, voir `AlertType`).
+        72 heures ou si l'alerte est déjà accusée (question 101, option B, voir `AlertType`).
 
-        **Exception, `HELD_DRIVER_ACTIONS`** (règle proposée, question 101 de `docs/api/README.md`) :
+        **Exception, `HELD_DRIVER_ACTIONS`** (question 101 de `docs/api/README.md`, option B) :
         l'accusé de réception d'une alerte `OPEN` dont au moins une action a été supprimée à
         72 heures, alors que le téléphone ne garde plus aucune action du chauffeur, la passe
         directement à `RESOLVED` (et non à `ACKNOWLEDGED`), avec le gestionnaire comme auteur. Dans
@@ -8826,11 +8826,11 @@ components:
         | `MAINTENANCE_DUE` | Entretien dû : échéance d'un plan d'entretien atteinte ou dans son préavis | `fleet` |
         | `DRIVER_LICENSE_EXPIRING` | Permis du chauffeur expiré ou expirant dans le préavis `licenseExpiryNoticeDays` ; visible de `FLEET_MANAGER` et `ADMIN` seulement | `driver` |
         | `OFF_SCHEDULE_SHIFT` | Prise de service hors planning ; visible de `FLEET_MANAGER` seulement | `driver` |
-        | `HELD_DRIVER_ACTIONS` | Actions gardées sur le téléphone d'un tricycle pour un chauffeur déconnecté (ADR 0014, arbitrage 3 ; depuis 3.28.0), signalées par `reportHeldDriverActions` ; visible de `FLEET_MANAGER` seulement. Une seule alerte non résolue par téléphone et par chauffeur : créée par le premier signalement qui nomme ce chauffeur avec des actions gardées ou une suppression nouvelle (excédent d'un total `expiredActionTotals`, description de `reportHeldDriverActions`) quand aucune alerte non résolue n'existe pour ce couple, mise à jour (`ALERT_UPDATED`) à chaque signalement qui change ses comptes. Porte `driver`, `shiftId` (ou `null`), `tabletId`, `vehicle` (véhicule du téléphone à la réception, ou `null`), `heldActions`, `heldSince`, `heldExpiresAt` et `expiredActions` ; `position`, `rideId` et `raisedBy` valent `null`. **Fermeture proposée** (question 101 de `docs/api/README.md`, option B) ; « plus rien n'est gardé » veut dire qu'un signalement du téléphone ne liste plus ce chauffeur ou le liste avec `heldActions` vide : (1) aucune action supprimée dans l'alerte (`Alert.expiredActions` vide, tout a été renvoyé) : `RESOLVED` dès que plus rien n'est gardé, que l'alerte soit `OPEN` ou `ACKNOWLEDGED` ; (2) au moins une action supprimée à 72 heures : `RESOLVED` seulement quand l'alerte est accusée par le gestionnaire **et** que plus rien n'est gardé, dans l'ordre où ces deux conditions se réalisent : accusée alors que plus rien n'est gardé, `acknowledgeAlert` la passe directement à `RESOLVED` ; accusée alors que des actions restent gardées, elle passe à `ACKNOWLEDGED`, puis le premier signalement où plus rien n'est gardé la passe à `RESOLVED` ; (3) une suppression nouvelle comptée alors que l'alerte est déjà `ACKNOWLEDGED` la passe à `RESOLVED` et crée une nouvelle alerte `OPEN`, qui porte ces seules nouvelles suppressions et les actions encore gardées, pour que chaque suppression soit accusée par le gestionnaire. Une fermeture par signalement est journalisée avec le téléphone comme auteur. Une alerte `RESOLVED` n'est jamais rouverte ni complétée : un signalement qui nomme de nouveau ce chauffeur avec des actions gardées ou une suppression nouvelle crée une nouvelle alerte. Ni la fermeture du service (`closeShift`, `closeShiftByManager`), ni la désactivation du compte, ni la révocation du téléphone ne la ferment | `tracking` |
+        | `HELD_DRIVER_ACTIONS` | Actions gardées sur le téléphone d'un tricycle pour un chauffeur déconnecté (ADR 0014, arbitrage 3 ; depuis 3.28.0), signalées par `reportHeldDriverActions` ; visible de `FLEET_MANAGER` seulement. Une seule alerte non résolue par téléphone et par chauffeur : créée par le premier signalement qui nomme ce chauffeur avec des actions gardées ou une suppression nouvelle (excédent d'un total `expiredActionTotals`, description de `reportHeldDriverActions`) quand aucune alerte non résolue n'existe pour ce couple, mise à jour (`ALERT_UPDATED`) à chaque signalement qui change ses comptes. Porte `driver`, `shiftId` (ou `null`), `tabletId`, `vehicle` (véhicule du téléphone à la réception, ou `null`), `heldActions`, `heldSince`, `heldExpiresAt` et `expiredActions` ; `position`, `rideId` et `raisedBy` valent `null`. **Fermeture** (question 101 de `docs/api/README.md`, tranchée le 27 décembre 2026, option B) ; « plus rien n'est gardé » veut dire qu'un signalement du téléphone ne liste plus ce chauffeur ou le liste avec `heldActions` vide : (1) aucune action supprimée dans l'alerte (`Alert.expiredActions` vide, tout a été renvoyé) : `RESOLVED` dès que plus rien n'est gardé, que l'alerte soit `OPEN` ou `ACKNOWLEDGED` ; (2) au moins une action supprimée à 72 heures : `RESOLVED` seulement quand l'alerte est accusée par le gestionnaire **et** que plus rien n'est gardé, dans l'ordre où ces deux conditions se réalisent : accusée alors que plus rien n'est gardé, `acknowledgeAlert` la passe directement à `RESOLVED` ; accusée alors que des actions restent gardées, elle passe à `ACKNOWLEDGED`, puis le premier signalement où plus rien n'est gardé la passe à `RESOLVED` ; (3) une suppression nouvelle comptée alors que l'alerte est déjà `ACKNOWLEDGED` la passe à `RESOLVED` et crée une nouvelle alerte `OPEN`, qui porte ces seules nouvelles suppressions et les actions encore gardées, pour que chaque suppression soit accusée par le gestionnaire. Une fermeture par signalement est journalisée avec le téléphone comme auteur. Une alerte `RESOLVED` n'est jamais rouverte ni complétée : un signalement qui nomme de nouveau ce chauffeur avec des actions gardées ou une suppression nouvelle crée une nouvelle alerte. Ni la fermeture du service (`closeShift`, `closeShiftByManager`), ni la désactivation du compte, ni la révocation du téléphone ne la ferment | `tracking` |
       enum: [TABLET_SILENT, OUT_OF_ZONE, OFF_DUTY_MOVEMENT, SAFETY, MAINTENANCE_DUE, DRIVER_LICENSE_EXPIRING, OFF_SCHEDULE_SHIFT, HELD_DRIVER_ACTIONS]
     AlertStatus:
       type: string
-      description: '`OPEN` : à traiter ; `ACKNOWLEDGED` : prise en charge ; `RESOLVED` : close automatiquement, ou, pour `HELD_DRIVER_ACTIONS` seulement, par l''accusé de réception (règle proposée depuis 3.28.0) ; voir `acknowledgeAlert` pour les cas de fermeture.'
+      description: '`OPEN` : à traiter ; `ACKNOWLEDGED` : prise en charge ; `RESOLVED` : close automatiquement, ou, pour `HELD_DRIVER_ACTIONS` seulement, par l''accusé de réception (depuis 3.28.0, question 101, option B) ; voir `acknowledgeAlert` pour les cas de fermeture.'
       enum: [OPEN, ACKNOWLEDGED, RESOLVED]
     Alert:
       type: object
