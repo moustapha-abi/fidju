@@ -120,7 +120,9 @@ class HeldDriverActionsApiIntegrationTests {
                 .andExpect(jsonPath("$.heldExpiresAt").value(now.minusSeconds(60).plus(72, ChronoUnit.HOURS).toString()))
                 .andExpect(jsonPath("$.expiredActions", hasSize(0)))
                 .andExpect(jsonPath("$.position").value(nullValue()))
-                .andExpect(jsonPath("$.rideId").value(nullValue()));
+                .andExpect(jsonPath("$.rideId").value(nullValue()))
+                .andExpect(jsonPath("$.raisedBy").value(nullValue()))
+                .andExpect(jsonPath("$.passenger").value(nullValue()));
 
         send(now.plusSeconds(1), entry(AWA, SHIFT, count("CASH_PAYMENT", 3), now.minusSeconds(60), ""));
         assertThat(only("status=OPEN")).isEqualTo(id);
@@ -248,6 +250,41 @@ class HeldDriverActionsApiIntegrationTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         assertThat(all("")).isEmpty();
+    }
+
+    @Test
+    void anOutOfRangeTimeIsRefusedAndNothingIsWritten() throws Exception {
+        Instant outOfRange = Instant.parse("+10000-01-01T00:00:00Z");
+        report(TABLET, UUID.randomUUID(), body(now, entry(AWA, null, count("OTHER", 1), outOfRange, "")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.errors[0].field").value("drivers[0].oldestHeldAt"));
+
+        for (String table : List.of("alerts", "held_action_tablet_reports", "held_action_expired_totals")) {
+            assertThat(jdbc.queryForObject(
+                            "SELECT count(*) FROM fidju." + table + " WHERE tablet_id = ?", Integer.class, TABLET))
+                    .as(table)
+                    .isZero();
+        }
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.tracking_idempotent_requests WHERE caller_id = ?",
+                        Integer.class, UUID.fromString(SERVICE_ACCOUNT)))
+                .isZero();
+    }
+
+    @Test
+    void theTabletRoleOnlyPuts() throws Exception {
+        mvc.perform(get(PATH).header(HttpHeaders.AUTHORIZATION, tablet(TABLET)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void aRevokedTabletIsRefused() throws Exception {
+        TestTablets.revoke(jdbc, TABLET);
+        report(TABLET, UUID.randomUUID(), body(now))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("TABLET_REVOKED"));
     }
 
     @ParameterizedTest

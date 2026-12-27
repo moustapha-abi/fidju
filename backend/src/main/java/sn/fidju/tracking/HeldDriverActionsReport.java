@@ -20,6 +20,11 @@ record HeldDriverActionsReport(Instant reportedAt, Instant countersStartedAt, Li
     /** {@code maxItems} des listes par type : un élément par type au plus. */
     static final int MAX_TYPES = 9;
 
+    /** Heures admises du téléphone, bornes comprises : au-delà, PostgreSQL ne peut pas les garder. */
+    static final Instant EARLIEST = Instant.parse("1970-01-01T00:00:00Z");
+
+    static final Instant LATEST = Instant.parse("9999-12-31T23:59:59Z");
+
     HeldDriverActionsReport {
         drivers = List.copyOf(drivers);
     }
@@ -70,7 +75,8 @@ record HeldDriverActionsReport(Instant reportedAt, Instant countersStartedAt, Li
         }
 
         /**
-         * @throws PositionException {@code VALIDATION_ERROR} : champ obligatoire absent, liste trop longue, chauffeur ou
+         * @throws PositionException {@code VALIDATION_ERROR} : champ obligatoire absent, heure hors de
+         *     {@link #EARLIEST} à {@link #LATEST}, liste trop longue, chauffeur ou
          *     type répété, compte nul ou négatif, {@code oldestHeldAt} incohérent avec {@code heldActions}, ou
          *     {@code countersStartedAt} postérieur à {@code reportedAt}
          */
@@ -78,6 +84,8 @@ record HeldDriverActionsReport(Instant reportedAt, Instant countersStartedAt, Li
             required(reportedAt, "reportedAt");
             required(countersStartedAt, "countersStartedAt");
             required(drivers, "drivers");
+            bounded(reportedAt, "reportedAt");
+            bounded(countersStartedAt, "countersStartedAt");
             // Deux heures de la même horloge, celle du téléphone, comparées avant tout ajustement.
             if (countersStartedAt.isAfter(reportedAt)) {
                 throw PositionException.invalid(
@@ -101,6 +109,9 @@ record HeldDriverActionsReport(Instant reportedAt, Instant countersStartedAt, Li
                     throw PositionException.invalid(
                             path + ".oldestHeldAt",
                             "Le champ oldestHeldAt est obligatoire si heldActions n'est pas vide, et absent sinon.");
+                }
+                if (driver.oldestHeldAt() != null) {
+                    bounded(driver.oldestHeldAt(), path + ".oldestHeldAt");
                 }
                 result.add(new Driver(
                         driver.driverId(),
@@ -129,6 +140,12 @@ record HeldDriverActionsReport(Instant reportedAt, Instant countersStartedAt, Li
                 }
             }
             return new HeldDriverActionCounts(counts);
+        }
+
+        private static void bounded(Instant value, String field) {
+            if (value.isBefore(EARLIEST) || value.isAfter(LATEST)) {
+                throw PositionException.invalid(field, "Le champ " + field + " est hors des dates admises.");
+            }
         }
 
         private static void required(Object value, String field) {

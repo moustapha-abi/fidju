@@ -30,6 +30,22 @@ class HeldDriverActionsReportTests {
     }
 
     @Test
+    void theReportTimeMustBeWithinTheAdmittedDates() {
+        rejected(new Request(HeldDriverActionsReport.LATEST.plusSeconds(1), AT, List.of()), "reportedAt");
+    }
+
+    @Test
+    void theCountersStartMustBeWithinTheAdmittedDates() {
+        rejected(new Request(AT, HeldDriverActionsReport.EARLIEST.minusNanos(1), List.of()), "countersStartedAt");
+    }
+
+    @Test
+    void theOldestHeldTimeMustBeWithinTheAdmittedDates() {
+        rejected(one(List.of(CASH), Instant.MAX, List.of()), "drivers[0].oldestHeldAt");
+        rejected(one(List.of(CASH), Instant.MIN, List.of()), "drivers[0].oldestHeldAt");
+    }
+
+    @Test
     void requiredFieldsAndListsAreChecked() {
         rejected(new Request(null, AT, List.of()), "reportedAt");
         rejected(new Request(AT, null, List.of()), "countersStartedAt");

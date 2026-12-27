@@ -574,7 +574,7 @@ class SecurityConfiguration {
                         // principe que C57) ; TABLET n'est pas encore réalisé.
                         .requestMatchers(POSITION_SUBMIT_PATHS).hasAnyRole(POSITION_SUBMIT_ROLES)
                         // Actions gardées : TABLET seul, avant toute lecture du corps ou de la clé.
-                        .requestMatchers(HELD_DRIVER_ACTIONS_PATH).hasRole(Role.TABLET.name())
+                        .requestMatchers(HttpMethod.PUT, HELD_DRIVER_ACTIONS_PATH).hasRole(Role.TABLET.name())
                         // Configuration de la tablette : DRIVER et TABLET seulement (ADR 0040, point 5), les autres
                         // rôles refusés au filtre ; les contrôles d'entrée de la tablette ont eu lieu avant.
                         .requestMatchers(HttpMethod.GET, TABLET_REPORTING_CONFIG_PATHS).hasAnyRole(TABLET_REPORTING_CONFIG_ROLES)
