@@ -1,4 +1,4 @@
-import 'package:chauffeur/features/hailed/hailed_controller.dart';
+import 'package:chauffeur/features/hailed/hailed_gateway.dart';
 import 'package:chauffeur/features/hailed/hailed_screen.dart';
 import 'package:chauffeur/features/service/shift_models.dart';
 import 'package:chauffeur/features/service/widgets/day_counters_view.dart';
