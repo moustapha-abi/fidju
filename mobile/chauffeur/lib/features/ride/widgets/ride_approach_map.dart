@@ -31,6 +31,12 @@ const double _markerAbove = _markerSize / 2 + _markerTip;
 /// Haut arrondi du panneau, qui chevauche la carte (charte, gabarit « course »).
 const double _panelOverlap = FidjuRadii.dialog;
 
+/// Marge haute et basse du texte de l'attribution dans son cartouche.
+const double _attributionPadding = 2;
+
+TextStyle _attributionStyle(BuildContext context) =>
+    FidjuTypography.of(context).bodySmall!.copyWith(color: FidjuColors.black);
+
 /// Ce que l'écran demande à la carte : le point de prise en charge, et rien d'autre. Ni
 /// position du tricycle, ni tracé : le GPS n'est pas lu pour la carte.
 class RideMapParams {
@@ -70,20 +76,21 @@ final FutureProvider<String> rideMapStyleProvider = FutureProvider<String>(
 );
 
 /// Carte du haut de « Vers le passager » (L1-RID-04) : fond de FIDJU centré sur la prise en
-/// charge, son repère, l'attribution OpenStreetMap (texte seul, qui n'ouvre rien) et le
-/// bandeau posé dessus. La carte ne prend aucun geste.
+/// charge, son repère et l'attribution OpenStreetMap (texte seul, qui n'ouvre rien). La carte
+/// ne prend aucun geste.
+///
+/// Le texte passe avant elle : sa place est ce que le panneau laisse, dite par ses
+/// contraintes (`maxHeight` la hauteur, `minHeight` la part du haut sous le bandeau). Sans
+/// place pour un repère entier au-dessus de l'attribution, rien n'est montré ni chargé.
 ///
 /// Le point reste en mémoire : il n'est ni journalisé ni enregistré.
 class RideApproachMap extends ConsumerStatefulWidget {
-  const RideApproachMap({super.key, required this.pickup, this.offline = false, this.banner});
+  const RideApproachMap({super.key, required this.pickup, this.offline = false});
 
   final RidePoint pickup;
 
   /// Vrai quand le cœur ne répond pas. Au retour du réseau, une carte en échec est réessayée.
   final bool offline;
-
-  /// Bandeau posé en haut de la carte.
-  final Widget? banner;
 
   @override
   ConsumerState<RideApproachMap> createState() => _RideApproachMapState();
@@ -113,17 +120,53 @@ class _RideApproachMapState extends ConsumerState<RideApproachMap> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  /// Hauteur de l'attribution dans une carte large de [width] (texte agrandi compris).
+  double _attributionHeight(BuildContext context, AppLocalizations l10n, double width) {
+    final TextStyle style = DefaultTextStyle.of(context).style.merge(_attributionStyle(context));
+    final double textWidth = math.max(0, width - 4 * FidjuSpacing.sm);
+    double height = 2 * _attributionPadding;
+    for (final String line in <String>[l10n.rideMapAttribution, l10n.rideMapAttributionAddress]) {
+      final TextPainter painter = TextPainter(
+        text: TextSpan(text: line, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout(maxWidth: textWidth);
+      height += painter.height;
+      painter.dispose();
+    }
+    return height;
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    // Lu ici : `ref.watch` n'a pas sa place dans le constructeur d'un [LayoutBuilder].
     final RideMapBuilder buildMap = ref.watch(rideMapBuilderProvider);
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final Size size = constraints.biggest;
+        final double covered = constraints.minHeight;
+        final double free =
+            size.height -
+            _panelOverlap -
+            _attributionHeight(context, l10n, size.width) -
+            FidjuSpacing.sm -
+            covered;
+        return SizedBox.fromSize(
+          size: size,
+          child: free < _markerBand ? null : _map(context, l10n, buildMap, covered),
+        );
+      },
+    );
+  }
+
+  Widget _map(BuildContext context, AppLocalizations l10n, RideMapBuilder buildMap, double covered) {
     final int attempt = _attempt;
-    final Widget? banner = widget.banner;
     return ClipRect(
       child: ColoredBox(
         color: rideMapBackground,
         child: CustomMultiChildLayout(
-          delegate: _MapLayout(),
+          delegate: _MapLayout(covered: covered),
           children: <Widget>[
             if (!_unavailable) ...<Widget>[
               LayoutId(
@@ -166,11 +209,6 @@ class _RideApproachMapState extends ConsumerState<RideApproachMap> {
                 id: _Slot.message,
                 child: _Unavailable(message: l10n.rideMapUnavailable),
               ),
-            if (banner != null)
-              LayoutId(
-                id: _Slot.banner,
-                child: SingleChildScrollView(child: banner),
-              ),
             LayoutId(
               id: _Slot.panelTop,
               child: const DecoratedBox(
@@ -187,11 +225,16 @@ class _RideApproachMapState extends ConsumerState<RideApproachMap> {
   }
 }
 
-enum _Slot { map, marker, attribution, message, banner, panelTop }
+enum _Slot { map, marker, attribution, message, panelTop }
 
-/// Place le bandeau en haut, l'attribution au-dessus du panneau, et le repère (donc le centre
-/// de la carte) dans la place libre entre les deux : le bandeau ne le cache jamais.
+/// Place l'attribution au-dessus du panneau, et le repère (donc le centre de la carte) dans la
+/// place libre entre le bandeau et elle : le bandeau ne le cache jamais.
 class _MapLayout extends MultiChildLayoutDelegate {
+  _MapLayout({required this.covered});
+
+  /// Hauteur du haut de la carte couverte par le bandeau.
+  final double covered;
+
   static const double _edge = FidjuSpacing.sm;
 
   @override
@@ -213,19 +256,7 @@ class _MapLayout extends MultiChildLayoutDelegate {
       freeBottom = math.max(0, bottom - attribution.height - _edge);
       positionChild(_Slot.attribution, Offset(_edge, freeBottom));
     }
-    double freeTop = 0;
-    if (hasChild(_Slot.banner)) {
-      const double side = FidjuSpacing.lg;
-      final Size banner = layoutChild(
-        _Slot.banner,
-        BoxConstraints.tightFor(width: math.max(0, width - 2 * side)).copyWith(
-          minHeight: 0,
-          maxHeight: math.max(0, freeBottom - _markerBand - _edge),
-        ),
-      );
-      positionChild(_Slot.banner, const Offset(side, _edge));
-      freeTop = _edge + banner.height;
-    }
+    final double freeTop = covered;
     // L'épingle monte de [_markerAbove] au-dessus de sa pointe : sur une carte basse, le centre
     // descend pour qu'elle reste entière sous le bandeau.
     final double middle = math.max((freeTop + freeBottom) / 2, freeTop + _markerAbove);
@@ -259,7 +290,7 @@ class _MapLayout extends MultiChildLayoutDelegate {
   }
 
   @override
-  bool shouldRelayout(_MapLayout oldDelegate) => false;
+  bool shouldRelayout(_MapLayout oldDelegate) => oldDelegate.covered != covered;
 }
 
 /// Attribution OpenStreetMap toujours visible (ADR 0068). Texte seul : le téléphone est en
@@ -270,7 +301,7 @@ class _Attribution extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final TextStyle style = FidjuTypography.of(context).bodySmall!.copyWith(color: FidjuColors.black);
+    final TextStyle style = _attributionStyle(context);
     return Align(
       alignment: AlignmentDirectional.bottomStart,
       widthFactor: 1,
@@ -281,7 +312,10 @@ class _Attribution extends StatelessWidget {
           borderRadius: BorderRadius.circular(FidjuRadii.small),
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: FidjuSpacing.sm, vertical: 2),
+          padding: const EdgeInsets.symmetric(
+            horizontal: FidjuSpacing.sm,
+            vertical: _attributionPadding,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

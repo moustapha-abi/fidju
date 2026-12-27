@@ -1,6 +1,10 @@
 import 'dart:io';
 
 import 'package:chauffeur/features/ride/ride_controller.dart';
+import 'package:chauffeur/features/ride/ride_gateway.dart';
+import 'package:chauffeur/features/ride/ride_models.dart';
+import 'package:chauffeur/features/ride/widgets/ride_button.dart';
+import 'package:chauffeur/l10n/generated/app_localizations.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -59,6 +63,7 @@ void main() {
   });
 
   const Key boundary = ValueKey<String>('capture');
+  final AppLocalizations fr = frTexts();
 
   Future<void> shoot(WidgetTester tester, String name) async {
     await tester.runAsync(() async {
@@ -80,10 +85,16 @@ void main() {
     bool failing = false,
     bool offline = false,
     double textScale = 1.0,
+    bool bars = false,
+    bool queued = false,
+    bool readFailure = false,
+    bool expired = false,
   }) async {
+    if (bars) useSystemBars(tester);
     final FakeRideGateway gateway = FakeRideGateway(
       ride: demoRide(point: point ? demoPickup : null),
     );
+    if (queued) gateway.answer = (RideAction _) => const RideActionQueued('k1');
     final FakeRideMap fake = FakeRideMap()..failing = failing;
     final ProviderContainer container = await pumpRide(
       tester,
@@ -97,10 +108,20 @@ void main() {
       await container.read(rideControllerProvider.notifier).reload();
       await tester.pumpAndSettle();
     }
+    if (queued) {
+      await tester.tap(find.widgetWithText(RideButton, fr.rideArrive));
+      await tester.pumpAndSettle();
+      if (readFailure) gateway.loadError = StateError('illisible');
+      if (expired) gateway.pending = null;
+      if (readFailure || expired) {
+        await tester.tap(find.widgetWithText(RideButton, fr.rideRefresh));
+        await tester.pumpAndSettle();
+      }
+    }
     await shoot(tester, name);
   }
 
-  testWidgets('capture carte', (tester) => scene(tester, '01-carte'), skip: !capture);
+  testWidgets('capture carte', (tester) => scene(tester, '01-carte', bars: true), skip: !capture);
   testWidgets(
     'capture carte indisponible',
     (tester) => scene(tester, '02-carte-indisponible', failing: true),
@@ -113,7 +134,7 @@ void main() {
   );
   testWidgets(
     'capture hors reseau',
-    (tester) => scene(tester, '04-hors-reseau', offline: true),
+    (tester) => scene(tester, '04-hors-reseau', offline: true, bars: true),
     skip: !capture,
   );
   testWidgets(
@@ -123,7 +144,7 @@ void main() {
   );
   testWidgets(
     'capture hors reseau texte 130',
-    (tester) => scene(tester, '06-hors-reseau-texte-130', offline: true, textScale: 1.3),
+    (tester) => scene(tester, '06-hors-reseau-texte-130', offline: true, textScale: 1.3, bars: true),
     skip: !capture,
   );
   testWidgets(
@@ -131,4 +152,28 @@ void main() {
     (tester) => scene(tester, '07-indisponible-hors-reseau', failing: true, offline: true),
     skip: !capture,
   );
+
+  for (final (String file, bool readFailure, bool expired, double scale)
+      in <(String, bool, bool, double)>[
+        ('08-arrivee-en-file', false, false, 1.0),
+        ('09-arrivee-en-file-texte-130', false, false, 1.3),
+        ('10-arrivee-en-file-echec-de-lecture', true, false, 1.0),
+        ('11-arrivee-en-file-echec-de-lecture-texte-130', true, false, 1.3),
+        ('12-arrivee-expiree', false, true, 1.0),
+        ('13-arrivee-expiree-texte-130', false, true, 1.3),
+      ]) {
+    testWidgets(
+      'capture $file',
+      (tester) => scene(
+        tester,
+        file,
+        bars: true,
+        queued: true,
+        readFailure: readFailure,
+        expired: expired,
+        textScale: scale,
+      ),
+      skip: !capture,
+    );
+  }
 }

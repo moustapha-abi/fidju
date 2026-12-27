@@ -247,6 +247,14 @@ void usePhonePortrait(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
+/// Barres système réalistes d'un téléphone : état en haut (30 dp), navigation en bas
+/// (48 dp). À poser avant [pumpRide], qui remet la vue à zéro après le test.
+void useSystemBars(WidgetTester tester) {
+  const FakeViewPadding bars = FakeViewPadding(top: 30, bottom: 48);
+  tester.view.padding = bars;
+  tester.view.viewPadding = bars;
+}
+
 /// Écran de course seul, sans bandeau de débogage, avec le thème « grandes
 /// tailles » de l'app chauffeur. Rend un état stable : la lecture est terminée.
 Future<ProviderContainer> pumpRide(

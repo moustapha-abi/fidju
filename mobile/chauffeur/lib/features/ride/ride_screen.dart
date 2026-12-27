@@ -314,7 +314,7 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       bool showOfflineStrip = true,
       bool scrollHint = false,
       String? offlineMessage,
-      Widget Function(Widget? banner)? map,
+      Widget? map,
     }) => RideScaffold(
       map: map,
       // Le bandeau de l'alerte prend de la place : sans indice, la carte coupée à 130 % passe
@@ -348,14 +348,13 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
         ride != null && ride.id == widget.rideId && ride.status == RideStatus.accepted
         ? ride.pickupPoint
         : null;
-    final Widget Function(Widget? banner)? approachMap = pickupPoint == null
+    final Widget? approachMap = pickupPoint == null
         ? null
-        : (Widget? banner) => RideApproachMap(
+        : RideApproachMap(
             // Autre course ou autre point : nouvelle carte, l'ancienne n'est plus montrée.
             key: ValueKey<(String, RidePoint)>((ride!.id, pickupPoint)),
             pickup: pickupPoint,
             offline: state.offline,
-            banner: banner,
           );
     final Widget refresh = RideButton(label: l10n.rideRefresh, onPressed: controller.reload);
     // Course gardée après un échec de lecture : « Actualiser » sous le geste principal.

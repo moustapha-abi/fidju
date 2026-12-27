@@ -909,11 +909,11 @@
   "@rideMapSemantics": {
     "description": "Nom accessible de la carte de « Vers le passager », centrée sur le lieu de prise en charge."
   },
-  "rideMapUnavailable": "La carte ne peut pas s'afficher pour le moment.",
+  "rideMapUnavailable": "La carte ne peut pas s’afficher pour le moment.",
   "@rideMapUnavailable": {
     "description": "Message neutre qui remplace la carte quand elle ne charge pas (réseau coupé sans fond gardé, fond indisponible)."
   },
-  "rideMapAttribution": "© les contributeurs d'OpenStreetMap",
+  "rideMapAttribution": "© les contributeurs d’OpenStreetMap",
   "@rideMapAttribution": {
     "description": "Attribution toujours visible sur la carte (ADR 0068). N'ouvre rien au toucher."
   },

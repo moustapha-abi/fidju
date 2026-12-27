@@ -83,7 +83,7 @@ void main() {
     final FakeRideGateway gateway = withPoint();
     await pump(tester, gateway, FakeRideMap());
 
-    expect(fr.rideMapAttribution, "© les contributeurs d'OpenStreetMap");
+    expect(fr.rideMapAttribution, "© les contributeurs d’OpenStreetMap");
     final Finder attribution = find.text(fr.rideMapAttribution);
     expect(attribution, findsOneWidget);
     expect(find.text(fr.rideMapAttributionAddress), findsOneWidget);
@@ -129,58 +129,161 @@ void main() {
     expect(map, findsOneWidget);
   });
 
-  for (final double scale in <double>[1.0, 1.3]) {
-    testWidgets('hors réseau à ${(scale * 100).round()} % : bandeau posé sur la carte, repère visible', (
-      tester,
-    ) async {
-      final FakeRideGateway gateway = withPoint();
-      final ProviderContainer container = await pump(tester, gateway, FakeRideMap(), textScale: scale);
-      gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
-      await reload(tester, container);
+  final Finder scrollHint = find.byKey(const ValueKey<String>('scroll-hint'));
 
-      final Rect strip = tester.getRect(find.byType(RideOfflineStrip));
-      final Rect room = tester.getRect(
-        find.ancestor(of: find.byType(RideOfflineStrip), matching: find.byType(SingleChildScrollView)),
-      );
-      expect(strip.overlaps(tester.getRect(map)), isTrue);
-      // Bandeau entier (rien à faire défiler) et au-dessus du repère.
-      expect(strip.height, lessThanOrEqualTo(room.height));
-      expect(strip.bottom, lessThanOrEqualTo(tester.getRect(marker).top + 4));
-      expect(find.text(fr.rideMapAttribution), findsOneWidget);
-      expect(
-        tester.getRect(marker).bottom - 4,
-        lessThanOrEqualTo(tester.getRect(find.text(fr.rideMapAttribution)).top),
-      );
-      expect(button(fr.rideArrive).hitTestable(), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('360 x 800 à ${(scale * 100).round()} % : gestes atteignables, 48 dp au moins', (
-      tester,
-    ) async {
-      await pump(tester, withPoint(), FakeRideMap(), textScale: scale);
-
-      expect(map, findsOneWidget);
-      for (final String label in <String>[fr.rideArrive, fr.cancelRideButton]) {
-        expect(button(label).hitTestable(), findsOneWidget);
-        final Size size = tester.getSize(button(label));
-        expect(size.height, greaterThanOrEqualTo(48));
-        expect(size.width, greaterThanOrEqualTo(48));
-      }
-      expect(tester.takeException(), isNull);
-    });
+  void expectNothingScrolls(WidgetTester tester) {
+    expect(scrollHint, findsNothing);
+    for (final ScrollableState scrollable in tester.stateList<ScrollableState>(
+      find.byType(Scrollable),
+    )) {
+      expect(scrollable.position.maxScrollExtent, moreOrLessEquals(0, epsilon: 0.5));
+    }
   }
 
-  testWidgets('arrivée en file (hors réseau) : la carte et le bandeau restent', (tester) async {
-    final FakeRideGateway gateway = withPoint()
-      ..answer = ((RideAction _) => const RideActionQueued('k1'));
+  Future<ProviderContainer> goOffline(
+    WidgetTester tester,
+    FakeRideGateway gateway, {
+    double textScale = 1.0,
+  }) async {
+    final ProviderContainer container = await pump(
+      tester,
+      gateway,
+      FakeRideMap(),
+      textScale: textScale,
+    );
+    gateway.loadError = const NetworkUnavailable(NetworkFailure.unreachable);
+    await reload(tester, container);
+    return container;
+  }
+
+  testWidgets('barres système, 100 % : carte, et rien ne défile', (tester) async {
+    useSystemBars(tester);
+    await pump(tester, withPoint(), FakeRideMap());
+
+    expect(map, findsOneWidget);
+    expect(marker, findsOneWidget);
+    expectNothingScrolls(tester);
+  });
+
+  testWidgets('barres système, hors réseau à 100 % : bandeau posé sur la carte, rien ne défile', (
+    tester,
+  ) async {
+    useSystemBars(tester);
+    await goOffline(tester, withPoint());
+
+    final Rect strip = tester.getRect(find.byType(RideOfflineStrip));
+    expect(strip.overlaps(tester.getRect(map)), isTrue);
+    expect(strip.bottom, lessThanOrEqualTo(tester.getRect(marker).top + 4));
+    expect(
+      tester.getRect(marker).bottom - 4,
+      lessThanOrEqualTo(tester.getRect(find.text(fr.rideMapAttribution)).top),
+    );
+    expectNothingScrolls(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('barres système, hors réseau à 130 % : le lieu reste entier sans défiler', (
+    tester,
+  ) async {
+    useSystemBars(tester);
+    await goOffline(tester, withPoint(), textScale: 1.3);
+
+    final Finder place = find.text('Boucotte, près de la pharmacie');
+    final Rect viewport = tester.getRect(
+      find.ancestor(of: place, matching: find.byType(SingleChildScrollView)).first,
+    );
+    // L'indice de défilement couvre les 24 dp du bas quand il est là.
+    final double visibleBottom = viewport.bottom - (scrollHint.evaluate().isEmpty ? 0 : 24);
+    for (final Finder text in <Finder>[find.text(fr.ridePickupTitle), place]) {
+      expect(tester.getRect(text).top, greaterThanOrEqualTo(viewport.top));
+      expect(tester.getRect(text).bottom, lessThanOrEqualTo(visibleBottom));
+    }
+    // La carte a cédé la place : le bandeau reste, entier, au-dessus du panneau.
+    expectNoMap();
+    expect(find.byType(RideOfflineStrip).hitTestable(), findsOneWidget);
+    expect(button(fr.rideArrive).hitTestable(), findsOneWidget);
+    expect(button(fr.cancelRideButton).hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final double scale in <double>[1.0, 1.3]) {
+    for (final bool bars in <bool>[false, true]) {
+      testWidgets(
+        '360 x 800 à ${(scale * 100).round()} %${bars ? ', barres système' : ''} : '
+        'gestes atteignables, 48 dp au moins',
+        (tester) async {
+          if (bars) useSystemBars(tester);
+          await pump(tester, withPoint(), FakeRideMap(), textScale: scale);
+
+          for (final String label in <String>[fr.rideArrive, fr.cancelRideButton]) {
+            expect(button(label).hitTestable(), findsOneWidget);
+            final Size size = tester.getSize(button(label));
+            expect(size.height, greaterThanOrEqualTo(48));
+            expect(size.width, greaterThanOrEqualTo(48));
+          }
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  /// Arrivée en file, puis échec de lecture ou sortie de la file (« expirée »).
+  Future<void> queueArrival(
+    WidgetTester tester,
+    FakeRideGateway gateway, {
+    bool readFailure = false,
+    bool expired = false,
+  }) async {
+    gateway.answer = (RideAction _) => const RideActionQueued('k1');
     await pump(tester, gateway, FakeRideMap());
     await tester.tap(button(fr.rideArrive));
     await tester.pumpAndSettle();
+    if (readFailure) gateway.loadError = StateError('illisible');
+    if (expired) gateway.pending = null;
+    if (readFailure || expired) {
+      await tester.tap(button(fr.rideRefresh));
+      await tester.pumpAndSettle();
+    }
+  }
 
-    expect(map, findsOneWidget);
-    expect(tester.getRect(find.byType(RideOfflineStrip)).overlaps(tester.getRect(map)), isTrue);
-    expect(tester.takeException(), isNull);
+  for (final (String name, bool readFailure, bool expired) in <(String, bool, bool)>[
+    ('arrivée en file', false, false),
+    ('arrivée en file, échec de lecture', true, false),
+    ('arrivée expirée', false, true),
+  ]) {
+    for (final bool bars in <bool>[false, true]) {
+      final String where = bars ? ', barres système' : '';
+      testWidgets('$name$where : le texte passe avant la carte, rien ne défile à 100 %', (
+        tester,
+      ) async {
+        if (bars) useSystemBars(tester);
+        await queueArrival(tester, withPoint(), readFailure: readFailure, expired: expired);
+
+        expectNothingScrolls(tester);
+        // La carte n'est là qu'avec un repère entier sous le bandeau.
+        if (marker.evaluate().isNotEmpty) {
+          final Finder strip = find.byType(RideOfflineStrip);
+          if (strip.evaluate().isNotEmpty) {
+            expect(tester.getRect(strip).bottom, lessThanOrEqualTo(tester.getRect(marker).top + 4));
+          }
+          expect(
+            tester.getRect(marker).bottom - 4,
+            lessThanOrEqualTo(tester.getRect(find.text(fr.rideMapAttribution)).top),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('arrivée en file sans place pour le repère : pas de carte, bandeau gardé', (
+    tester,
+  ) async {
+    useSystemBars(tester);
+    await queueArrival(tester, withPoint(), readFailure: true);
+
+    expectNoMap();
+    expect(find.byType(RideOfflineStrip).hitTestable(), findsOneWidget);
   });
 
   testWidgets('course sans point : aucune carte, aucun repère, aucune erreur', (tester) async {
