@@ -205,6 +205,24 @@ class FleetServiceTests {
     }
 
     @Test
+    void findVehicleGivesTheSameViewAsGetVehicle() {
+        when(vehicles.findById(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(tablets.findByVehicleId(VEHICLE_ID)).thenReturn(Optional.of(tabletOn(TABLET_ID, VEHICLE_ID)));
+
+        assertThat(service.findVehicle(VEHICLE_ID)).hasValueSatisfying(vehicle -> {
+            assertThat(vehicle).isEqualTo(service.getVehicle(VEHICLE_ID));
+            assertThat(vehicle.tabletId()).isEqualTo(TABLET_ID);
+        });
+    }
+
+    @Test
+    void findVehicleIsEmptyForAnUnknownVehicle() {
+        when(vehicles.findById(VEHICLE_ID)).thenReturn(Optional.empty());
+
+        assertThat(service.findVehicle(VEHICLE_ID)).isEmpty();
+    }
+
+    @Test
     void emptyVehicleListDoesNotLookUpTablets() {
         when(vehicles.findByStatus(any(), any())).thenReturn(List.of());
 

@@ -122,8 +122,18 @@ public class FleetService {
 
     @Transactional(readOnly = true)
     public Vehicle getVehicle(UUID vehicleId) {
-        VehicleEntity vehicle = vehicles.findById(vehicleId).orElseThrow(() -> notFound("Véhicule inconnu."));
-        return vehicle.toView(tabletIdOf(vehicleId));
+        return findVehicle(vehicleId).orElseThrow(() -> notFound("Véhicule inconnu."));
+    }
+
+    /**
+     * Même vue que {@link #getVehicle}, vide pour un véhicule inconnu.
+     *
+     * <p>À utiliser par un appelant qui tolère l'absence : aucune exception ne traverse la frontière transactionnelle,
+     * si bien que la transaction de l'appelant n'est pas marquée comme à annuler.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Vehicle> findVehicle(UUID vehicleId) {
+        return vehicles.findById(vehicleId).map(vehicle -> vehicle.toView(tabletIdOf(vehicleId)));
     }
 
     /** Véhicules triés par immatriculation, tous ou d'un seul statut ({@code status} {@code null} : tous). */
