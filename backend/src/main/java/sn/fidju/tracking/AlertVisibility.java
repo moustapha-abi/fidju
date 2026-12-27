@@ -13,7 +13,8 @@ import sn.fidju.account.Role;
  * <ul>
  *   <li>{@link AlertType#DRIVER_LICENSE_EXPIRING} (dossier chauffeur) : {@code FLEET_MANAGER} et {@code ADMIN} ;
  *   <li>{@link AlertType#OFF_DUTY_MOVEMENT} et {@link AlertType#OFF_SCHEDULE_SHIFT} (contrôle de l'activité des
- *       chauffeurs salariés, ADR 0011) : {@code FLEET_MANAGER} seulement ;
+ *       chauffeurs salariés, ADR 0011) et {@link AlertType#HELD_DRIVER_ACTIONS} (ADR 0014, arbitrage 3) :
+ *       {@code FLEET_MANAGER} seulement ;
  *   <li>les autres types : tout rôle de lecture des alertes ({@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT},
  *       {@code ADMIN}).
  * </ul>
@@ -53,7 +54,7 @@ final class AlertVisibility {
                 .filter(roles::contains)
                 .filter(role -> switch (type) {
                     case DRIVER_LICENSE_EXPIRING -> role == Role.FLEET_MANAGER || role == Role.ADMIN;
-                    case OFF_DUTY_MOVEMENT, OFF_SCHEDULE_SHIFT -> role == Role.FLEET_MANAGER;
+                    case OFF_DUTY_MOVEMENT, OFF_SCHEDULE_SHIFT, HELD_DRIVER_ACTIONS -> role == Role.FLEET_MANAGER;
                     case TABLET_SILENT, OUT_OF_ZONE, SAFETY, MAINTENANCE_DUE -> ACKNOWLEDGERS.contains(role);
                 })
                 .findFirst();
@@ -63,7 +64,7 @@ final class AlertVisibility {
     static boolean isVisible(AlertType type, Set<Role> roles) {
         return switch (type) {
             case DRIVER_LICENSE_EXPIRING -> roles.contains(Role.FLEET_MANAGER) || roles.contains(Role.ADMIN);
-            case OFF_DUTY_MOVEMENT, OFF_SCHEDULE_SHIFT -> roles.contains(Role.FLEET_MANAGER);
+            case OFF_DUTY_MOVEMENT, OFF_SCHEDULE_SHIFT, HELD_DRIVER_ACTIONS -> roles.contains(Role.FLEET_MANAGER);
             case TABLET_SILENT, OUT_OF_ZONE, SAFETY, MAINTENANCE_DUE -> roles.stream().anyMatch(READERS::contains);
         };
     }

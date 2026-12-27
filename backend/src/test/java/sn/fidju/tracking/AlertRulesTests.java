@@ -67,7 +67,8 @@ class AlertRulesTests {
     void adminSeesTheDriverLicenceButNotTheDriverActivity() {
         assertThat(AlertVisibility.visibleTypes(Set.of(Role.ADMIN)))
                 .contains(AlertType.TABLET_SILENT, AlertType.DRIVER_LICENSE_EXPIRING)
-                .doesNotContain(AlertType.OFF_DUTY_MOVEMENT, AlertType.OFF_SCHEDULE_SHIFT);
+                .doesNotContain(
+                        AlertType.OFF_DUTY_MOVEMENT, AlertType.OFF_SCHEDULE_SHIFT, AlertType.HELD_DRIVER_ACTIONS);
     }
 
     @Test
@@ -211,7 +212,8 @@ class AlertRulesTests {
         assertThat(AlertVisibility.acknowledgerRole(licence, Set.of(Role.FLEET_MANAGER))).contains(Role.FLEET_MANAGER);
         assertThat(AlertVisibility.acknowledgerRole(licence, Set.of(Role.ADMIN))).contains(Role.ADMIN);
 
-        for (AlertType activity : EnumSet.of(AlertType.OFF_DUTY_MOVEMENT, AlertType.OFF_SCHEDULE_SHIFT)) {
+        for (AlertType activity : EnumSet.of(
+                AlertType.OFF_DUTY_MOVEMENT, AlertType.OFF_SCHEDULE_SHIFT, AlertType.HELD_DRIVER_ACTIONS)) {
             assertThat(AlertVisibility.acknowledgerRole(activity, Set.of(Role.OPERATOR, Role.ADMIN))).isEmpty();
             assertThat(AlertVisibility.acknowledgerRole(activity, Set.of(Role.FLEET_MANAGER)))
                     .contains(Role.FLEET_MANAGER);

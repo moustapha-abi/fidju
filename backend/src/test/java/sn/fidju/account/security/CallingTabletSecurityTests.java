@@ -58,11 +58,12 @@ class CallingTabletSecurityTests {
     private static final UUID FREE_TABLET = UUID.fromString("0190d0a0-0000-7000-8000-000000000cf2");
 
     /**
-     * Routes qui admettent {@code TABLET} (contrat : {@code submitPositions} et {@code getTabletReportingConfig}).
-     * Aujourd'hui {@code getTabletReportingConfig} seule : l'envoi hors service n'est pas encore réalisé. Y ajouter une
-     * route demande une décision (ADR 0040, point 5).
+     * Routes qui admettent {@code TABLET} (contrat : {@code submitPositions}, {@code getTabletReportingConfig} et
+     * {@code reportHeldDriverActions}, ADR 0092). {@code submitPositions} n'y figure pas encore : l'envoi hors service
+     * n'est pas réalisé. Y ajouter une route demande une décision (ADR 0040, point 5).
      */
-    private static final Set<String> TABLET_ROUTES = Set.of("GET /api/v1/tracking/reporting-config");
+    private static final Set<String> TABLET_ROUTES =
+            Set.of("GET /api/v1/tracking/reporting-config", "PUT /api/v1/tracking/held-driver-actions");
 
     @Autowired
     private MockMvc mvc;
