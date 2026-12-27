@@ -104,10 +104,13 @@ class OutboxProcessor {
   }
 
   /// Purge les actions de plus de [OutboxConfig.maxAge] sans les envoyer.
-  Future<int> purgeExpired() => _store.purgeCreatedBefore(
-    _now().toUtc().subtract(config.maxAge),
-    countHeld: config.countExpiredHeldActions,
-  );
+  Future<int> purgeExpired() {
+    final DateTime now = _now().toUtc();
+    return _store.purgeCreatedBefore(
+      now.subtract(config.maxAge),
+      countHeldAt: config.countExpiredHeldActions ? now : null,
+    );
+  }
 
   Future<List<OutboxOutcome>> _cycle({required bool force, required bool retryIndependentNow}) async {
     final List<OutboxOutcome> outcomes = <OutboxOutcome>[];
@@ -201,7 +204,7 @@ class OutboxProcessor {
     // supprimée, jamais envoyée (la clé a pu expirer côté serveur, ADR 0014, point 7).
     if (entry.createdAt.toUtc().isBefore(_now().toUtc().subtract(config.maxAge))) {
       _notBefore.remove(entry.idempotencyKey);
-      await _store.expire(entry, countHeld: config.countExpiredHeldActions);
+      await _store.expire(entry, countHeldAt: config.countExpiredHeldActions ? _now().toUtc() : null);
       return _Step.done;
     }
     final OutboxOutcome? outcome = await _attempt(entry);

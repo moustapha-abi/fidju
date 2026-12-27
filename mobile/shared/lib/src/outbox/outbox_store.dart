@@ -50,14 +50,13 @@ class OutboxStore {
   Future<void> delete(String idempotencyKey) =>
       (_db.delete(_table)..where(($OutboxActionsTable t) => t.idempotencyKey.equals(idempotencyKey))).go();
 
-  /// Supprime, isolées comprises, les actions créées avant [cutoff]. Avec [countHeld],
-  /// celles qui ont été gardées s'ajoutent d'abord aux totaux des suppressions, dans la
-  /// même transaction.
-  Future<int> purgeCreatedBefore(DateTime cutoff, {bool countHeld = false}) {
-    Future<int> purge() =>
-        (_db.delete(_table)..where(($OutboxActionsTable t) => t.createdAt.isSmallerThanValue(cutoff))).go();
-    if (!countHeld) return purge();
-    return _db.transaction(() async {
+  /// Supprime, isolées comprises, les actions créées avant [cutoff], puis les marques
+  /// `outbox_held` sans action. Avec [countHeldAt] (heure de la suppression), les actions
+  /// supprimées qui ont été gardées s'ajoutent d'abord aux totaux, dans la même
+  /// transaction ; `null` : rien n'est compté.
+  Future<int> purgeCreatedBefore(DateTime cutoff, {DateTime? countHeldAt}) => _db.transaction(() async {
+    if (countHeldAt != null) {
+      await _startHeldCounters(countHeldAt);
       final Set<String> held = await _heldKeys();
       final List<OutboxEntry> old = await (_db.select(
         _table,
@@ -65,19 +64,20 @@ class OutboxStore {
       for (final OutboxEntry entry in old) {
         if (entry.isolated || held.contains(entry.idempotencyKey)) await _countExpired(entry);
       }
-      final int deleted = await purge();
-      await _db.customStatement(
-        'DELETE FROM outbox_held WHERE idempotency_key NOT IN (SELECT idempotency_key FROM outbox_actions)',
-      );
-      return deleted;
-    });
-  }
+    }
+    final int deleted = await (_db.delete(
+      _table,
+    )..where(($OutboxActionsTable t) => t.createdAt.isSmallerThanValue(cutoff))).go();
+    await _deleteOrphanHeldKeys();
+    return deleted;
+  });
 
-  /// Supprime l'action [entry], trop ancienne pour être envoyée. Avec [countHeld], elle
-  /// s'ajoute aux totaux des suppressions si elle a été gardée.
-  Future<void> expire(OutboxEntry entry, {required bool countHeld}) {
-    if (!countHeld) return delete(entry.idempotencyKey);
+  /// Supprime l'action [entry], trop ancienne pour être envoyée. Avec [countHeldAt] (heure
+  /// de la suppression), elle s'ajoute aux totaux si elle a été gardée.
+  Future<void> expire(OutboxEntry entry, {DateTime? countHeldAt}) {
+    if (countHeldAt == null) return delete(entry.idempotencyKey);
     return _db.transaction(() async {
+      await _startHeldCounters(countHeldAt);
       final bool held = (await _heldKeys()).contains(entry.idempotencyKey);
       final int deleted = await (_db.delete(
         _table,
@@ -86,6 +86,17 @@ class OutboxStore {
       if (deleted == 1 && held) await _countExpired(entry);
     });
   }
+
+  Future<void> _deleteOrphanHeldKeys() => _db.customStatement(
+    'DELETE FROM outbox_held WHERE idempotency_key NOT IN (SELECT idempotency_key FROM outbox_actions)',
+  );
+
+  /// Pose le départ des totaux s'il n'y en a pas : au plus tard à la première suppression
+  /// comptée, pour qu'il ne soit jamais postérieur à une suppression qu'il couvre.
+  Future<void> _startHeldCounters(DateTime now) => _db.customStatement(
+    'INSERT OR IGNORE INTO outbox_held_state (id, counters_started_at) VALUES (1, ?)',
+    <Object?>[now.toUtc().millisecondsSinceEpoch],
+  );
 
   Future<Set<String>> _heldKeys() async => <String>{
     for (final QueryRow row in await _db.customSelect('SELECT idempotency_key FROM outbox_held').get())
@@ -105,10 +116,7 @@ class OutboxStore {
   /// totaux des suppressions. [now] devient le départ des totaux s'il n'y en a pas encore.
   /// Ne lit aucun corps de requête.
   Future<HeldSnapshot> heldSnapshot({required DateTime now}) => _db.transaction(() async {
-    await _db.customStatement(
-      'INSERT OR IGNORE INTO outbox_held_state (id, counters_started_at) VALUES (1, ?)',
-      <Object?>[now.toUtc().millisecondsSinceEpoch],
-    );
+    await _startHeldCounters(now);
     final QueryRow state = await _db
         .customSelect('SELECT counters_started_at FROM outbox_held_state WHERE id = 1')
         .getSingle();

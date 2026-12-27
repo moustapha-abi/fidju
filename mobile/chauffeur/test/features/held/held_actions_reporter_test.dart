@@ -41,7 +41,7 @@ void main() {
     ),
   );
 
-  Future<int> purge() => store.purgeCreatedBefore(now.subtract(const Duration(hours: 72)), countHeld: true);
+  Future<int> purge() => store.purgeCreatedBefore(now.subtract(const Duration(hours: 72)), countHeldAt: now);
 
   setUp(() {
     now = DateTime.utc(2026, 12, 27, 8);
@@ -110,8 +110,8 @@ void main() {
     await store.isolate(driverA);
     await store.release(driverA);
     final OutboxEntry entry = (await store.all()).single;
-    await store.expire(entry, countHeld: true);
-    await store.expire(entry, countHeld: true);
+    await store.expire(entry, countHeldAt: now);
+    await store.expire(entry, countHeldAt: now);
     expect((await store.heldSnapshot(now: now)).expired.single.total, 1);
   });
 

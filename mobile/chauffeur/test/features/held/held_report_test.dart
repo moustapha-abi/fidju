@@ -102,6 +102,17 @@ void main() {
     expect(drivers(report).map((Map<String, Object?> d) => d['driverId']), <String>[driverA, driverB]);
   });
 
+  test('à égalité d\'ancienneté, l\'ordre suit driverId quel que soit l\'ordre de lecture', () {
+    final List<HeldAction> actions = <HeldAction>[
+      action(driverB, '/api/v1/payments/cash', 8),
+      action(driverA, '/api/v1/payments/cash', 8),
+    ];
+    final HeldReport first = build(actions: actions);
+    final HeldReport second = build(actions: actions.reversed.toList());
+    expect(drivers(first).map((Map<String, Object?> d) => d['driverId']), <String>[driverA, driverB]);
+    expect(first.sameContentAs(second), isTrue);
+  });
+
   group('suppressions à 72 heures', () {
     const HeldExpiredCount start72 = HeldExpiredCount(
       userId: driverA,

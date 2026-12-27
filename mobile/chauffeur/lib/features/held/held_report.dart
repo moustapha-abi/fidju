@@ -75,15 +75,7 @@ HeldReport buildHeldReport(HeldSnapshot snapshot, {required DateTime reportedAt}
   for (final HeldExpiredCount count in snapshot.expired) {
     expired.putIfAbsent(count.userId, () => <HeldExpiredCount>[]).add(count);
   }
-  final List<String> withActions = held.keys.toList()
-    ..sort((String a, String b) => _oldest(held[a]!)!.compareTo(_oldest(held[b]!)!));
-  final List<String> countsOnly = <String>[
-    for (final MapEntry<String, List<HeldExpiredCount>> entry in expired.entries)
-      if (!held.containsKey(entry.key) &&
-          entry.value.any((HeldExpiredCount count) => count.total > count.acknowledged))
-        entry.key,
-  ]..sort();
-  final List<String> drivers = <String>[...withActions, ...countsOnly].take(heldReportMaxDrivers).toList();
+  final List<String> drivers = _reportedDrivers(held, expired);
 
   return HeldReport(
     body: <String, Object?>{
@@ -96,6 +88,27 @@ HeldReport buildHeldReport(HeldSnapshot snapshot, {required DateTime reportedAt}
     },
     sentExpired: <HeldExpiredCount>[for (final String driverId in drivers) ...?expired[driverId]],
   );
+}
+
+/// Chauffeurs listés, dans l'ordre du signalement. SEUL ENDROIT de cet ordre : au-delà de
+/// [heldReportMaxDrivers], les derniers sont absents du signalement (choix ouvert, soumis
+/// au product owner titulaire).
+List<String> _reportedDrivers(Map<String, List<HeldAction>> held, Map<String, List<HeldExpiredCount>> expired) {
+  // Actions gardées : la plus ancienne en tête ; à égalité, par identifiant, pour que le même
+  // contenu donne le même corps (et garde sa clé).
+  final List<String> withActions = held.keys.toList()
+    ..sort((String a, String b) {
+      final int byAge = _oldest(held[a]!)!.compareTo(_oldest(held[b]!)!);
+      return byAge != 0 ? byAge : a.compareTo(b);
+    });
+  // Totaux pas encore reçus, sans action gardée.
+  final List<String> countsOnly = <String>[
+    for (final MapEntry<String, List<HeldExpiredCount>> entry in expired.entries)
+      if (!held.containsKey(entry.key) &&
+          entry.value.any((HeldExpiredCount count) => count.total > count.acknowledged))
+        entry.key,
+  ]..sort();
+  return <String>[...withActions, ...countsOnly].take(heldReportMaxDrivers).toList();
 }
 
 Map<String, Object?> _driver(String driverId, List<HeldAction> actions, List<HeldExpiredCount> expired) {
