@@ -464,10 +464,18 @@
   });
 
   /* ---------- Parcours 6 : incident ---------- */
+  /* Parcours 6, alertes gardées (proposition 69) : chaque étape fixe tout l'état du bandeau */
+  function gardee(o) {
+    var x = { saCas: 'aucune', alerteAck: false, alerteChauffeur: false, saOuvert: null, saSel: null, saVolet: null, saAcc: null, sg: [], sgAck: null, sgRole: null, sgRecue: false }, k;
+    for (k in o) x[k] = o[k];
+    return x;
+  }
+  function etape(titre, note, o) { return { app: 'bo', ecran: 'bo_alerte', ref: 5, titre: titre, heure: '10:33', note: note, set: gardee(o) }; }
+
   P.push({
     id: 'p6', num: 6, titre: 'Incident : bouton d\'alerte', acteur: 'Passager ou chauffeur, opérateur', appareils: ['tel', 'chf', 'bo'],
     resume: 'Le passager (ou le chauffeur) déclenche l\'alerte après confirmation ; l\'opérateur la reçoit avec la course, les personnes et la position.',
-    erreurs: ['Alerte sans réseau', 'Alerte du chauffeur'],
+    erreurs: ['Alerte sans réseau', 'Alerte du chauffeur', 'Alerte gardée sur le téléphone'],
     init: function () { return { dest: 'marche', paiement: 'wave', origine: 'app', service: matinee(), courseId: 'C-DEMO-1024' }; },
     chemin: ['suivi-encourse', 'alerte-confirm', 'alerte-envoyee', 'bo-alerte', 'bo-alerte-ack'],
     etapes: {
@@ -493,9 +501,38 @@
         hl: 'Partie 2, pas encore livrée : sans réseau, l\'écran dit « Alerte en attente d\'envoi », jamais « envoyée » ; l\'opérateur n\'a rien reçu et le chauffeur peut l\'appeler tout de suite. Ce que dit l\'écran quand le téléphone n\'a aucun signal n\'est pas décidé (proposition 30).',
         evt: { label: 'L\'opérateur reçoit l\'alerte', go: 'bo-alerte', set: { alerteChauffeur: true } },
         variantes: [{ label: 'Alerte en attente (partie 2)', net: false, go: 'c-alerte-envoyee', erreur: true }] },
-      'bo-alerte': { app: 'bo', ecran: 'bo_alerte', ref: 5, statut: 'EN_COURSE', titre: 'Alerte reçue au back-office', heure: '10:33',
+      'bo-gardee': { app: 'bo', ecran: 'bo_alerte', ref: 5, titre: 'Alerte de sécurité gardée sur le téléphone', heure: '10:33', set: gardee({ sg: ['g1'] }),
+        note: 'La session du chauffeur a expiré sans réseau : son téléphone garde une alerte de sécurité et le signale. La ligne, blanche à contour en tirets, donne le chauffeur, le véhicule, le nombre, la plus ancienne et l\'échéance. Ni position ni course : ni « Voir sur la carte », ni « Voir la course », ni marqueur. Pas de SMS (ADR 0093 ; README, proposition 69).',
+        evt: { label: 'Le chauffeur se reconnecte : l\'alerte de sécurité arrive', go: 'bo-gardee-recue' },
+        variantes: [
+          { label: 'Prise en charge', go: 'bo-gardee-pec' },
+          { label: 'Supprimée sur le téléphone, à accuser', go: 'bo-gardee-expiree' },
+          { label: 'Renvoi refusé ou plus gardée, à accuser', go: 'bo-gardee-refusee' },
+          { label: 'Plusieurs en attente pour un même chauffeur', go: 'bo-gardee-plusieurs' },
+          { label: 'Avec des alertes reçues (ordre)', go: 'bo-gardee-melange' },
+          { label: 'Au-delà de trois lignes', go: 'bo-gardee-six' },
+          { label: 'Heure inconnue, véhicule inconnu', go: 'bo-gardee-inconnue', erreur: true },
+          { label: 'Échéance de 72 h dépassée, sans nouveau signalement', go: 'bo-gardee-depassee', erreur: true },
+          { label: 'Rôle support : lecture sans accusé', go: 'bo-gardee-support' },
+          { label: 'Rôle gestionnaire de flotte', go: 'bo-gardee-gestionnaire' },
+          { label: 'Rôle administrateur', go: 'bo-gardee-admin' }
+        ] },
+      'bo-gardee-recue': etape('Alerte arrivée : la ligne gardée se ferme', 'L\'alerte de sécurité arrive d\'abord, puis l\'alerte gardée se ferme (SAFETY_ALERT_RECEIVED) : le bandeau ne se vide pas. Une ligne verte le dit, sans nom. L\'alerte reçue suit la proposition 67, avec son escalade par SMS.', { saCas: 'une', alerteChauffeur: true, sgRecue: true }),
+      'bo-gardee-pec': etape('Alerte gardée prise en charge', 'ACKNOWLEDGED : la ligne reste, avec l\'heure et le rôle. Elle se ferme quand l\'alerte arrive ; si elle est perdue, une nouvelle ligne demande un accusé.', { sg: ['g1'], sgAck: { g1: '10:34' } }),
+      'bo-gardee-expiree': etape('Supprimée sur le téléphone', 'EXPIRED_ON_PHONE : la ligne reste jusqu\'à l\'accusé de réception, qui la ferme.', { sg: ['g2'] }),
+      'bo-gardee-refusee': etape('Renvoi refusé ou plus gardée', 'NO_LONGER_HELD : la ligne reste jusqu\'à l\'accusé de réception. Si l\'alerte gardée avait été prise en charge, c\'est une nouvelle ligne à accuser.', { sg: ['g3'] }),
+      'bo-gardee-plusieurs': etape('Plusieurs alertes en attente pour un chauffeur', 'Chaque alerte perdue a sa ligne et son accusé ; une alerte en cours peut s\'y ajouter.', { sg: ['g2', 'g3'] }),
+      'bo-gardee-melange': etape('Avec des alertes reçues', 'Jusqu\'à trois lignes : les alertes reçues d\'abord, dans l\'ordre de la proposition 67, puis les alertes gardées.', { saCas: 'deux', sg: ['g2'] }),
+      'bo-gardee-six': etape('Au-delà de trois lignes', 'Tout ce qui est à accuser ou à prendre en charge reste affiché : les reçues, puis les gardées. Les lignes accusées ou prises en charge défilent, les reçues avant les gardées.', { saCas: 'quatre', sg: ['g1', 'g2', 'g4'], sgAck: { g4: '10:20' } }),
+      'bo-gardee-inconnue': etape('Heure et véhicule inconnus', 'heldSince null : « heure inconnue » pour la plus ancienne et l\'échéance. vehicle null : « Véhicule inconnu ».', { sg: ['g4'] }),
+      'bo-gardee-depassee': etape('Échéance dépassée, sans nouveau signalement', 'Le back-office ne sait pas si le téléphone a supprimé l\'alerte : il dit seulement que l\'échéance est passée (choix 3 de la proposition 68).', { sg: ['g1b'] }),
+      'bo-gardee-support': etape('Rôle support', 'Le support lit les alertes et ne les accuse pas : aucun bouton, ni sur la ligne reçue ni sur la ligne gardée.', { saCas: 'deux', sg: ['g1'], sgRole: 'support' }),
+      'bo-gardee-gestionnaire': etape('Rôle gestionnaire de flotte', 'Même bandeau, mêmes gestes. Son panneau des actions gardées se joue au parcours 9.', { sg: ['g1'], sgRole: 'gestionnaire' }),
+      'bo-gardee-admin': etape('Rôle administrateur', 'Même bandeau, mêmes gestes que l\'opérateur.', { sg: ['g1'], sgRole: 'admin' }),
+      'bo-alerte': { app: 'bo', ecran: 'bo_alerte', ref: 5, statut: 'EN_COURSE', titre: 'Alerte reçue au back-office', heure: '10:33', set: { sg: null, sgAck: null, sgRole: null, sgRecue: false },
         note: 'Bandeau compact au-dessus de la carte : une ligne par alerte, avec l\'auteur (passager ou chauffeur), l\'heure du SMS d\'escalade s\'il est parti et les trois gestes. « Détails » déplie les noms et la position. Au-delà de trois alertes, les alertes à accuser restent toutes affichées et seules les accusées défilent (L1-SAF-01, issue #771 ; README, proposition 67).',
         variantes: [
+          { label: 'Alerte de sécurité gardée sur le téléphone', go: 'bo-gardee' },
           { label: 'Une alerte à accuser', go: 'bo-alerte', set: { saCas: 'une', alerteAck: false, saOuvert: null, saSel: null, saVolet: null, saAcc: null } },
           { label: 'Alerte dépliée', go: 'bo-alerte', set: { saCas: 'une', alerteAck: false, saOuvert: 'a1', saSel: null, saVolet: null, saAcc: null } },
           { label: 'Une à accuser, une accusée', go: 'bo-alerte', set: { saCas: 'deux', alerteAck: false, saOuvert: null, saSel: null, saVolet: null, saAcc: null } },

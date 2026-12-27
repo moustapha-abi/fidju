@@ -1339,6 +1339,19 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .aaccuser .sa-plier { color: var(--blanc); box-shadow: inset 0 0 0 2px var(--blanc); }
 .sa-plier[aria-expanded="true"] .ic { transform: rotate(180deg); }
 .sa-actions { grid-area: actions; display: grid; grid-template-columns: 160px 148px 124px; align-items: center; justify-items: stretch; gap: 8px; }
+/* Alerte de sécurité gardée sur le téléphone (proposition 69) : fond blanc et contour noir en tirets, jamais le rouge plein d'une alerte reçue */
+.sa-carte.sg { display: flex; flex-wrap: wrap; background: var(--blanc); color: var(--noir); }
+.sa-carte.sg .sa-qui { flex: 1 1 420px; }
+.sa-carte.sg .sa-qui p { flex-wrap: wrap; white-space: normal; }
+.sa-carte.sg-ouverte { border: 2px dashed var(--noir); }
+.sa-carte.sg-pec { border: 2px dashed var(--gris-600); }
+.sg .sa-qui p .ic { flex: none; }
+.sg .sa-statut { background: var(--noir); color: var(--blanc); }
+.sg-pec .sa-statut { background: var(--blanc); color: var(--noir); box-shadow: inset 0 0 0 1px var(--gris-600); }
+.sg-btn { width: 160px; flex: none; margin-left: auto; }
+.sg-ack { flex: none; margin-left: auto; text-align: right; font-size: 13px; font-weight: 700; line-height: 18px; }
+.sg-recue { display: flex; align-items: center; gap: 8px; min-height: 34px; margin: 6px 0 0; padding: 4px 12px; border-radius: 10px; background: var(--vert-clair); color: var(--vert); font-size: 14px; font-weight: 700; }
+.sg-recue .ic { flex: none; }
 .sa-sanspos { text-align: center; font-size: 14px; font-weight: 700; white-space: nowrap; }
 .aaccuser :focus-visible, .sa-carte.aaccuser:focus-visible { outline-color: var(--blanc); }
 .sa-det { grid-area: det; display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 10px 0 2px; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
@@ -1434,6 +1447,12 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .ag-rien .ic { flex: none; }
 .ag-ack { font-size: 14px; font-weight: 700; }
 .ag-action { width: 100%; }
+/* Mise en avant de l'alerte de sécurité dans le panneau du gestionnaire (proposition 69) */
+.ag-secu { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--rouge-clair); box-shadow: inset 0 0 0 2px var(--rouge); font-size: 14px; line-height: 1.4; }
+.ag-secu p:first-child { display: flex; align-items: center; gap: 8px; color: var(--rouge); font-size: 15px; font-weight: 800; }
+.ag-secu .ic { flex: none; }
+.ag-secu p:first-child b:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
+.ag-bandeau { margin: 0 0 16px; }
 .ag-b-dark { background: var(--noir); color: #FFFFFF; }
 .ag-close { display: flex; gap: 8px; margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--vert-clair); color: var(--vert); font-size: 14px; font-weight: 600; line-height: 1.4; }
 .ag-close .ic { flex: none; }
