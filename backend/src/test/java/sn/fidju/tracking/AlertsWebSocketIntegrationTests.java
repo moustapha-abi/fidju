@@ -3,6 +3,7 @@ package sn.fidju.tracking;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -24,6 +25,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,9 +38,11 @@ import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -50,10 +54,12 @@ import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
@@ -66,6 +72,7 @@ import sn.fidju.TestTrackingSettings;
 import sn.fidju.account.Role;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
+import sn.fidju.fleet.FleetService;
 import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.GeoPoint;
 import sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert;
@@ -168,6 +175,12 @@ class AlertsWebSocketIntegrationTests {
     @Autowired
     private LoggingSystem loggingSystem;
 
+    @Autowired
+    private FailingParticipant participant;
+
+    @MockitoSpyBean
+    private FleetService fleet;
+
     private ThreadPoolTaskScheduler clientScheduler;
     private WebSocketStompClient client;
     private final List<Connection> connections = new ArrayList<>();
@@ -220,6 +233,7 @@ class AlertsWebSocketIntegrationTests {
     @AfterEach
     void closeSessions() {
         DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, null));
+        allowClosing();
         for (Connection connection : connections) {
             StompSession session = connection.connected.getNow(null);
             if (session != null && session.isConnected()) {
@@ -239,6 +253,8 @@ class AlertsWebSocketIntegrationTests {
         // ce test n'en suppose aucune.
         jdbc.update("DELETE FROM fidju.zones");
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
+        jdbc.update("DELETE FROM fidju.rides WHERE driver_id = ?", DRIVER);
+        jdbc.update("DELETE FROM fidju.safety_idempotent_requests WHERE caller_id = ?", DRIVER);
         jdbc.update("DELETE FROM fidju.vehicle_positions WHERE vehicle_id = ?", V1);
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL"
                 + " WHERE vehicle_id = ?", V1);
@@ -844,6 +860,197 @@ class AlertsWebSocketIntegrationTests {
         connections.add(connection);
         client.connectAsync("ws://localhost:" + port + "/ws", new WebSocketHttpHeaders(), headers, connection);
         return connection;
+    }
+
+    /**
+     * Alerte réelle arrivée (ADR 0093) : {@code ALERT_RAISED} de l'alerte {@code SAFETY} avant l'{@code ALERT_UPDATED}
+     * qui ferme l'alerte gardée ; au rejeu, seulement l'{@code ALERT_UPDATED} ; rien pour un rejeu sans alerte gardée.
+     */
+    @Test
+    void theRealSafetyAlertIsRaisedBeforeTheHeldOneIsClosed() throws Exception {
+        Inbox alerts = subscribedInbox("OPERATOR");
+        UUID ride = activeRide();
+
+        reportHeldSafety(now.minusSeconds(50), 1);
+        String heldId = alertOf(alerts.next(ALERT_RAISED)).get("id").asText();
+
+        UUID key = UUID.randomUUID();
+        String safetyId = triggerSafety(key, ride);
+        Frame first = nextOfThisTest(alerts);
+        Frame second = nextOfThisTest(alerts);
+        assertThat(JSON.readTree(first.body()).get("type").asText()).isEqualTo(ALERT_RAISED);
+        assertThat(alertOf(first).get("id").asText()).isEqualTo(safetyId);
+        assertThat(JSON.readTree(second.body()).get("type").asText()).isEqualTo(ALERT_UPDATED);
+        JsonNode closed = alertOf(second);
+        assertThat(closed.get("id").asText()).isEqualTo(heldId);
+        assertThat(closed.get("status").asText()).isEqualTo("RESOLVED");
+        assertThat(closed.get("heldSafetyOutcome").asText()).isEqualTo("SAFETY_ALERT_RECEIVED");
+        assertThat(closed.get("safetyAlertId").asText()).isEqualTo(safetyId);
+        assertThat(closed).isEqualTo(getAlert("OPERATOR", heldId));
+
+        assertThat(triggerSafety(key, ride)).isEqualTo(safetyId);
+        assertNothingElse(alerts);
+
+        reportHeldSafety(now.minusSeconds(40), 1);
+        String secondHeld = alertOf(alerts.next(ALERT_RAISED)).get("id").asText();
+        assertThat(triggerSafety(key, ride)).isEqualTo(safetyId);
+        Frame replayed = nextOfThisTest(alerts);
+        assertThat(JSON.readTree(replayed.body()).get("type").asText()).isEqualTo(ALERT_UPDATED);
+        assertThat(alertOf(replayed).get("id").asText()).isEqualTo(secondHeld);
+        assertThat(alertOf(replayed).get("safetyAlertId").asText()).isEqualTo(safetyId);
+        assertNothingElse(alerts);
+
+        // L'action retirée du téléphone ne fait naître ni NO_LONGER_HELD ni message.
+        reportHeldSafety(now.minusSeconds(30), 0);
+        assertNothingElse(alerts);
+    }
+
+    /**
+     * La fermeture échoue en base : l'alerte {@code SAFETY} est créée quand même, l'alerte gardée reste ouverte et
+     * aucun {@code ALERT_UPDATED} ne part ; de même au rejeu. Une fois la cause levée, le rejeu la ferme.
+     */
+    @Test
+    void aFailedClosingNeverPreventsTheSafetyAlertNorPublishesAnything(CapturedOutput output) throws Exception {
+        Inbox alerts = subscribedInbox("OPERATOR");
+        UUID ride = activeRide();
+        reportHeldSafety(now.minusSeconds(50), 1);
+        String heldId = alertOf(alerts.next(ALERT_RAISED)).get("id").asText();
+        failClosing();
+
+        UUID key = UUID.randomUUID();
+        String safetyId = triggerSafety(key, ride);
+
+        assertThat(alertOf(alerts.next(ALERT_RAISED)).get("id").asText()).isEqualTo(safetyId);
+        assertThat(getAlert("OPERATOR", safetyId).get("status").asText()).isEqualTo("OPEN");
+        assertThat(triggerSafety(key, ride)).isEqualTo(safetyId);
+        assertNothingElse(alerts);
+        JsonNode held = getAlert("OPERATOR", heldId);
+        assertThat(held.get("status").asText()).isEqualTo("OPEN");
+        assertThat(held.path("heldSafetyOutcome").isNull() || held.path("heldSafetyOutcome").isMissingNode()).isTrue();
+        assertThat(output.getAll())
+                .contains("Alerte gardée non fermée après l'alerte " + safetyId)
+                .doesNotContain("+22177", DRIVER_PHONE, FIRST_NAME, LAST_NAME);
+
+        allowClosing();
+        assertThat(triggerSafety(key, ride)).isEqualTo(safetyId);
+        assertThat(alertOf(alerts.next(ALERT_UPDATED)).get("id").asText()).isEqualTo(heldId);
+    }
+
+    /**
+     * La vue de l'alerte gardée échoue à travers un service {@code @Transactional}, qui marque à annuler la transaction
+     * où il participe : la publication étant faite après la validation, l'alerte {@code SAFETY} est créée et l'alerte
+     * gardée fermée, sans {@code ALERT_UPDATED}.
+     */
+    @Test
+    void aFailedViewOfTheClosedAlertLosesNeitherTheSafetyAlertNorTheClosing(CapturedOutput output) throws Exception {
+        Inbox alerts = subscribedInbox("OPERATOR");
+        UUID ride = activeRide();
+        reportHeldSafety(now.minusSeconds(50), 1);
+        String heldId = alertOf(alerts.next(ALERT_RAISED)).get("id").asText();
+        AtomicInteger failures = new AtomicInteger();
+        // La lecture du véhicule n'échoue que pour la vue construite une fois l'alerte gardée fermée.
+        doAnswer(invocation -> {
+                    String status = jdbc.queryForObject(
+                            "SELECT status FROM fidju.alerts WHERE id = ?::uuid", String.class, heldId);
+                    if ("RESOLVED".equals(status)) {
+                        failures.incrementAndGet();
+                        participant.fail();
+                    }
+                    return invocation.callRealMethod();
+                })
+                .when(fleet)
+                .getVehicle(V1);
+
+        String safetyId = triggerSafety(UUID.randomUUID(), ride);
+
+        assertThat(failures).hasValue(1);
+        assertThat(alertOf(alerts.next(ALERT_RAISED)).get("id").asText()).isEqualTo(safetyId);
+        assertNothingElse(alerts);
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.alerts WHERE id = ?::uuid AND type = 'SAFETY'",
+                        Integer.class, safetyId))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForMap(
+                        "SELECT status, held_safety_outcome, safety_alert_id::text AS safety FROM fidju.alerts"
+                                + " WHERE id = ?::uuid",
+                        heldId))
+                .containsEntry("status", "RESOLVED")
+                .containsEntry("held_safety_outcome", "SAFETY_ALERT_RECEIVED")
+                .containsEntry("safety", safetyId);
+        assertThat(output.getAll())
+                .contains("Alerte " + heldId + " (alerte de sécurité gardée) fermée mais non publiée")
+                .doesNotContain("+22177", DRIVER_PHONE, FIRST_NAME, LAST_NAME);
+    }
+
+    /** Service participant à la transaction en cours, qui échoue. */
+    static class FailingParticipant {
+
+        @Transactional
+        public void fail() {
+            throw new IllegalStateException("Échec provoqué.");
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FailingParticipantConfiguration {
+
+        @Bean
+        FailingParticipant failingParticipant() {
+            return new FailingParticipant();
+        }
+    }
+
+    /** Erreur de la base à la fermeture seule : la transaction PostgreSQL est à annuler au point de sauvegarde. */
+    private static void failClosing() {
+        JdbcTemplate owner = TestDatabase.owner();
+        owner.execute("CREATE OR REPLACE FUNCTION fidju.test_fail_held_closing() RETURNS trigger LANGUAGE plpgsql"
+                + " AS 'BEGIN RAISE EXCEPTION ''echec provoque''; END'");
+        owner.execute("CREATE TRIGGER test_fail_held_closing BEFORE UPDATE OF safety_alert_id ON fidju.alerts"
+                + " FOR EACH ROW EXECUTE FUNCTION fidju.test_fail_held_closing()");
+    }
+
+    private static void allowClosing() {
+        JdbcTemplate owner = TestDatabase.owner();
+        owner.execute("DROP TRIGGER IF EXISTS test_fail_held_closing ON fidju.alerts");
+        owner.execute("DROP FUNCTION IF EXISTS fidju.test_fail_held_closing()");
+    }
+
+    private static Frame nextOfThisTest(Inbox inbox) throws Exception {
+        long deadline = System.nanoTime() + WAIT.toNanos();
+        while (System.nanoTime() < deadline) {
+            Frame frame = inbox.frames.poll(100, TimeUnit.MILLISECONDS);
+            if (frame != null && concernsThisTest(frame)) {
+                return frame;
+            }
+        }
+        throw new AssertionError("Message attendu non reçu.");
+    }
+
+    /** Course en cours du chauffeur sur V1. */
+    private UUID activeRide() {
+        UUID id = UUID.randomUUID();
+        UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
+        jdbc.update("INSERT INTO fidju.rides (id, origin, status, version, revision, driver_id, vehicle_id, shift_id,"
+                        + " pickup_point, dropoff_point, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
+                        + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id,"
+                        + " created_at, started_at) VALUES (?, 'OPERATEUR', 'EN_COURSE', 1, 1, ?, ?, ?,"
+                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
+                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, 0, 500, 'CASH',"
+                        + " '+221700000007', 'Client Fictif', 'fr', ?, now(), now())",
+                id, DRIVER, V1, shift, fare, UUID.randomUUID());
+        return id;
+    }
+
+    private String triggerSafety(UUID key, UUID ride) throws Exception {
+        String response = mvc.perform(post("/api/v1/safety/alerts")
+                        .header(HttpHeaders.AUTHORIZATION,
+                                TestTokens.driverOn(T1).subject(DRIVER.toString()).bearer())
+                        .header("Idempotency-Key", key.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rideId\":\"" + ride + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return JSON.readTree(response).get("id").asText();
     }
 
     /** Signalement du téléphone de V1 : {@code held} actions gardées pour le chauffeur, plus aucune si zéro. */

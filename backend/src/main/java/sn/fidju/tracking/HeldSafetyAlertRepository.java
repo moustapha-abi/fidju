@@ -69,12 +69,50 @@ class HeldSafetyAlertRepository {
                 held(held).addValue("id", alertId));
     }
 
+    /**
+     * Point de sauvegarde de la fermeture, posé en SQL sur la connexion de la transaction en cours :
+     * {@code JpaTransactionManager} avec Hibernate n'en fournit pas ({@code PROPAGATION_NESTED} refusé). Sans effet sur
+     * le contexte JPA : à réserver à des écritures faites en SQL.
+     */
+    void savepoint() {
+        jdbc.getJdbcOperations().execute("SAVEPOINT held_safety_closing");
+    }
+
+    void releaseSavepoint() {
+        jdbc.getJdbcOperations().execute("RELEASE SAVEPOINT held_safety_closing");
+    }
+
+    /** Annule ce qui suit le point de sauvegarde, puis le libère ; la transaction redevient utilisable. */
+    void rollbackToSavepoint() {
+        jdbc.getJdbcOperations().execute("ROLLBACK TO SAVEPOINT held_safety_closing");
+        releaseSavepoint();
+    }
+
     /** Issue d'une alerte en cours, acquise une fois pour toutes ; les valeurs gardées restent. */
-    void recordOutcome(UUID alertId, HeldSafetyAlertOutcome outcome) {
-        jdbc.update(
-                "UPDATE alerts SET held_safety_outcome = :outcome"
-                        + " WHERE id = :id AND status <> 'RESOLVED' AND held_safety_outcome IS NULL",
-                new MapSqlParameterSource().addValue("id", alertId).addValue("outcome", outcome.name()));
+    boolean recordOutcome(UUID alertId, HeldSafetyAlertOutcome outcome) {
+        return jdbc.update(
+                        "UPDATE alerts SET held_safety_outcome = :outcome"
+                                + " WHERE id = :id AND status <> 'RESOLVED' AND held_safety_outcome IS NULL",
+                        new MapSqlParameterSource().addValue("id", alertId).addValue("outcome", outcome.name()))
+                == 1;
+    }
+
+    /**
+     * Ferme une alerte en cours, {@code OPEN} ou {@code ACKNOWLEDGED}, sur l'arrivée de l'alerte réelle : statut, issue
+     * et alerte désignée d'un seul tenant (contrainte {@code alerts_held_safety_outcome_ck}).
+     */
+    boolean closeReceived(UUID alertId, UUID safetyAlertId, Instant resolvedAt) {
+        return jdbc.update(
+                        "UPDATE alerts SET status = 'RESOLVED',"
+                                + " resolved_at = GREATEST(CAST(:resolvedAt AS timestamptz), created_at),"
+                                + " held_safety_outcome = 'SAFETY_ALERT_RECEIVED', safety_alert_id = :safetyAlertId"
+                                + " WHERE id = :id AND type = 'HELD_SAFETY_ALERT' AND status <> 'RESOLVED'"
+                                + " AND held_safety_outcome IS NULL",
+                        new MapSqlParameterSource()
+                                .addValue("id", alertId)
+                                .addValue("safetyAlertId", safetyAlertId)
+                                .addValue("resolvedAt", AlertRepository.utc(resolvedAt)))
+                == 1;
     }
 
     private static MapSqlParameterSource held(HeldSafetyAlertRules.Held held) {
