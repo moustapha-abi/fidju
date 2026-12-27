@@ -92,7 +92,7 @@ class AlertMessagesTests {
     @ParameterizedTest
     @EnumSource(
             value = AlertType.class,
-            names = {"DRIVER_LICENSE_EXPIRING", "OFF_DUTY_MOVEMENT", "OFF_SCHEDULE_SHIFT"})
+            names = {"DRIVER_LICENSE_EXPIRING", "OFF_DUTY_MOVEMENT", "OFF_SCHEDULE_SHIFT", "HELD_DRIVER_ACTIONS"})
     void theRestrictedAlertsAreNeverPublished(AlertType type) {
         assertThat(AlertMessages.destination(type)).isEmpty();
         StoredAlert restricted = stored(type, AlertStatus.ACKNOWLEDGED);

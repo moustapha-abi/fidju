@@ -167,9 +167,9 @@ import sn.fidju.fleet.TabletDirectory;
  * tablette identifiée par le client émetteur et sa révocation, et pose la tablette appelante sur la requête.
  *
  * <p><strong>Refus par défaut de {@code TABLET}</strong> (ADR 0040, point 5 ; C11) : la règle générale de
- * {@code /api/**} ne l'admet pas. Seules {@code submitPositions} et {@code getTabletReportingConfig} peuvent l'admettre,
- * par une règle explicite ; aujourd'hui seule {@code getTabletReportingConfig} l'admet ({@code submitPositions} n'est
- * réalisée que pour {@code DRIVER}). Une route ajoutée plus tard le refuse donc
+ * {@code /api/**} ne l'admet pas. Seules {@code submitPositions}, {@code getTabletReportingConfig} et
+ * {@code reportHeldDriverActions} (ADR 0092) peuvent l'admettre, par une règle explicite ; aujourd'hui les deux dernières
+ * l'admettent ({@code submitPositions} n'est réalisée que pour {@code DRIVER}). Une route ajoutée plus tard le refuse donc
  * d'elle-même ; l'ajouter à une autre route demande une nouvelle décision.
  *
  * <p>Sans état : aucune session HTTP, CSRF désactivé (l'API n'accepte que des jetons Bearer, jamais de cookie).
@@ -261,10 +261,13 @@ class SecurityConfiguration {
      */
     static final String[] POSITION_SUBMIT_ROLES = {Role.DRIVER.name()};
 
+    /** Signalement des actions gardées ({@code reportHeldDriverActions}, ADR 0092) : {@code TABLET} seul. */
+    static final String HELD_DRIVER_ACTIONS_PATH = "/api/v1/tracking/held-driver-actions";
+
     /** Configuration de la tablette ({@code getTabletReportingConfig}, tag {@code tracking}, L1-TRK-01). */
     static final String[] TABLET_REPORTING_CONFIG_PATHS = {"/api/v1/tracking/reporting-config"};
 
-    /** {@code x-roles} de {@code getTabletReportingConfig} : avec {@code submitPositions}, seule route qui admette {@code TABLET}. */
+    /** {@code x-roles} de {@code getTabletReportingConfig} : une des trois opérations de {@code TABLET}. */
     static final String[] TABLET_REPORTING_CONFIG_ROLES = {Role.DRIVER.name(), Role.TABLET.name()};
 
     /**
@@ -570,6 +573,8 @@ class SecurityConfiguration {
                         // Positions : refus au filtre, avant toute lecture du corps, pour tout rôle sauf DRIVER (même
                         // principe que C57) ; TABLET n'est pas encore réalisé.
                         .requestMatchers(POSITION_SUBMIT_PATHS).hasAnyRole(POSITION_SUBMIT_ROLES)
+                        // Actions gardées : TABLET seul, avant toute lecture du corps ou de la clé.
+                        .requestMatchers(HttpMethod.PUT, HELD_DRIVER_ACTIONS_PATH).hasRole(Role.TABLET.name())
                         // Configuration de la tablette : DRIVER et TABLET seulement (ADR 0040, point 5), les autres
                         // rôles refusés au filtre ; les contrôles d'entrée de la tablette ont eu lieu avant.
                         .requestMatchers(HttpMethod.GET, TABLET_REPORTING_CONFIG_PATHS).hasAnyRole(TABLET_REPORTING_CONFIG_ROLES)
