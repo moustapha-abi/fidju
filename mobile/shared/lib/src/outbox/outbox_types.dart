@@ -96,6 +96,7 @@ class OutboxConfig {
     required this.defaultRetryAfter,
     required this.cycleInterval,
     this.independentOperations = const <ApiOperation>[],
+    this.countExpiredHeldActions = false,
   });
 
   /// Âge maximal d'une action : au-delà, purgée sans renvoi (ADR 0014, arbitrage 1).
@@ -120,6 +121,11 @@ class OutboxConfig {
   /// en échec). Même méthode, même chemin exact. Ni sa clé, ni son compte, ni son âge maximal, ni
   /// ses règles d'erreur ne changent.
   final List<ApiOperation> independentOperations;
+
+  /// Vrai pour tenir les totaux des actions gardées supprimées à l'âge maximal, que le
+  /// téléphone du tricycle signale au cœur (`reportHeldDriverActions`, ADR 0092). Faux par
+  /// défaut : rien n'est compté.
+  final bool countExpiredHeldActions;
 }
 
 /// Tentative d'enregistrer une route qui ne doit jamais être mise en file
