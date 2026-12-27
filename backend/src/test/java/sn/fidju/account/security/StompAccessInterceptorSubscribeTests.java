@@ -39,9 +39,10 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * aussi la défense au {@code SUBSCRIBE}.
  *
  * <p>{@code /topic/alerts} (sections 3.3 et 4, L1-TRK-02) : mêmes quatre rôles admis, mêmes refus ; correspondance exacte
- * de la destination, les destinations réservées {@code /topic/alerts/driver-records} et
- * {@code /topic/alerts/driver-activity} (sections 3.7 et 3.8, pas encore servies) restent refusées, même aux rôles qui
- * les recevront.
+ * de la destination, la destination réservée {@code /topic/alerts/driver-records}
+ * (section 3.7, pas encore servie) reste refusée, même aux rôles qui la recevront.
+ *
+ * <p>{@code /topic/alerts/driver-activity} (section 3.8) : {@code FLEET_MANAGER} seul.
  */
 class StompAccessInterceptorSubscribeTests {
 
@@ -49,6 +50,7 @@ class StompAccessInterceptorSubscribeTests {
     private static final String FLEET_POSITIONS = "/topic/fleet/positions";
     private static final String FLEET_RIDES = "/topic/fleet/rides";
     private static final String ALERTS = "/topic/alerts";
+    private static final String DRIVER_ACTIVITY = "/topic/alerts/driver-activity";
 
     private final StompAccessInterceptor interceptor = new StompAccessInterceptor(
             token -> {
@@ -159,15 +161,33 @@ class StompAccessInterceptorSubscribeTests {
                 .containsExactlyInAnyOrder(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN);
     }
 
+    // ---------------------------------------------------------------- /topic/alerts/driver-activity
+
+    @Test
+    void theFleetManagerSubscribesToDriverActivityAlerts() {
+        Message<byte[]> subscribe = subscribe(Role.FLEET_MANAGER, DRIVER_ACTIVITY);
+
+        assertThat(interceptor.preSend(subscribe, mock(MessageChannel.class))).isSameAs(subscribe);
+        assertThat(StompAccessInterceptor.SUBSCRIBERS.get(DRIVER_ACTIVITY)).containsExactly(Role.FLEET_MANAGER);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"PASSENGER", "DRIVER", "TABLET", "OPERATOR", "SUPPORT", "ADMIN"})
+    void theOtherRolesCannotSubscribeToDriverActivityAlerts(Role role) {
+        assertThatThrownBy(() -> interceptor.preSend(subscribe(role, DRIVER_ACTIVITY), mock(MessageChannel.class)))
+                .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
+    }
+
     /**
-     * Destinations réservées des sections 3.7 et 3.8, pas encore servies, et toute destination voisine : refusées, même
+     * Destination réservée de la section 3.7, pas encore servie, et toute destination voisine : refusées, même
      * pour {@code FLEET_MANAGER} et {@code ADMIN} ; {@code /topic/alerts} ne vaut pas préfixe.
      */
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})
     void theReservedAndNeighbouringAlertDestinationsAreRefused(Role role) {
         for (String destination : List.of(
-                ALERTS + "/driver-records", ALERTS + "/driver-activity", ALERTS + "/", "/topic/alerts*", "/topic/alert",
+                ALERTS + "/driver-records", DRIVER_ACTIVITY + "/", DRIVER_ACTIVITY + "*", ALERTS + "/driver-*",
+                ALERTS + "/", ALERTS + "/*", ALERTS + "/**", "/topic/alerts*", "/topic/alert",
                 "/topic/alerts/" + UUID.randomUUID())) {
             assertThatThrownBy(() -> interceptor.preSend(subscribe(role, destination), mock(MessageChannel.class)))
                     .as(destination)
