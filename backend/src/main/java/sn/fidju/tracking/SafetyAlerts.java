@@ -45,7 +45,6 @@ class SafetyAlerts implements AlertRegistry {
     private final ObjectMapper mapper;
     private final IdGenerator ids;
     private final Clock clock;
-    private final TransactionTemplate savepoint;
     private final TransactionTemplate committedRead;
 
     SafetyAlerts(
@@ -64,8 +63,6 @@ class SafetyAlerts implements AlertRegistry {
         this.mapper = mapper;
         this.ids = ids;
         this.clock = clock;
-        this.savepoint = new TransactionTemplate(transactionManager);
-        this.savepoint.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
         // Nouvelle transaction obligatoire : après la validation, les ressources de la précédente restent liées.
         this.committedRead = new TransactionTemplate(transactionManager);
         this.committedRead.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -104,6 +101,7 @@ class SafetyAlerts implements AlertRegistry {
      * reste fermée en base sans {@code ALERT_UPDATED}, et {@code listAlerts} la rend fermée.
      */
     @Override
+    @Transactional
     public void closeHeldSafetyAlert(UUID tabletId, UUID driverId, UUID safetyAlertId) {
         Objects.requireNonNull(tabletId, "tabletId");
         Objects.requireNonNull(driverId, "driverId");
@@ -111,7 +109,7 @@ class SafetyAlerts implements AlertRegistry {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         Optional<UUID> closed;
         try {
-            closed = savepoint.execute(status -> heldSafetyAlerts.received(tabletId, driverId, safetyAlertId, now));
+            closed = heldSafetyAlerts.received(tabletId, driverId, safetyAlertId, now);
         } catch (RuntimeException e) {
             // Identifiants et classe de l'erreur seulement : son message peut reprendre des données.
             LOG.error("Alerte gardée non fermée après l'alerte {} : téléphone {}, chauffeur {}, {}.",

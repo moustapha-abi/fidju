@@ -69,6 +69,25 @@ class HeldSafetyAlertRepository {
                 held(held).addValue("id", alertId));
     }
 
+    /**
+     * Point de sauvegarde de la fermeture, posé en SQL sur la connexion de la transaction en cours :
+     * {@code JpaTransactionManager} avec Hibernate n'en fournit pas ({@code PROPAGATION_NESTED} refusé). Sans effet sur
+     * le contexte JPA : à réserver à des écritures faites en SQL.
+     */
+    void savepoint() {
+        jdbc.getJdbcOperations().execute("SAVEPOINT held_safety_closing");
+    }
+
+    void releaseSavepoint() {
+        jdbc.getJdbcOperations().execute("RELEASE SAVEPOINT held_safety_closing");
+    }
+
+    /** Annule ce qui suit le point de sauvegarde, puis le libère ; la transaction redevient utilisable. */
+    void rollbackToSavepoint() {
+        jdbc.getJdbcOperations().execute("ROLLBACK TO SAVEPOINT held_safety_closing");
+        releaseSavepoint();
+    }
+
     /** Issue d'une alerte en cours, acquise une fois pour toutes ; les valeurs gardées restent. */
     boolean recordOutcome(UUID alertId, HeldSafetyAlertOutcome outcome) {
         return jdbc.update(

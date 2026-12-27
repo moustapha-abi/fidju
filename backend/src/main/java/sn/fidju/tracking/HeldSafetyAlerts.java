@@ -49,9 +49,24 @@ class HeldSafetyAlerts {
      * du téléphone, pour passer après un signalement en cours de traitement et voir l'alerte qu'il ouvre.
      * Ne publie rien ({@link #publishClosed}).
      *
+     * <p>À appeler dans une transaction : la fermeture est isolée par un point de sauvegarde, auquel la transaction
+     * revient sur un échec, avant de le remonter ; les écritures de l'appelant restent validables.
+     *
      * @return l'alerte fermée, vide si aucune ne l'a été
      */
     Optional<UUID> received(UUID tabletId, UUID driverId, UUID safetyAlertId, Instant now) {
+        heldAlerts.savepoint();
+        try {
+            Optional<UUID> closed = close(tabletId, driverId, safetyAlertId, now);
+            heldAlerts.releaseSavepoint();
+            return closed;
+        } catch (RuntimeException e) {
+            heldAlerts.rollbackToSavepoint();
+            throw e;
+        }
+    }
+
+    private Optional<UUID> close(UUID tabletId, UUID driverId, UUID safetyAlertId, Instant now) {
         alerts.lockHeldDriverActions(tabletId);
         UUID alertId = heldAlerts.currentAlertsByDriver(tabletId).get(driverId);
         if (alertId == null || !heldAlerts.closeReceived(alertId, safetyAlertId, now)) {
