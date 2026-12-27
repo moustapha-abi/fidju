@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../offer/offer_arrival.dart';
+import '../offer/offer_controller.dart';
 import '../offer/offer_format.dart' show formatXof;
+import '../offer/offer_state.dart';
 import '../service/widgets/service_button.dart';
 import '../service/widgets/service_scaffold.dart';
 import 'queue_controller.dart';
@@ -16,12 +19,19 @@ import 'queue_state.dart';
 /// « Hors réseau » touché (« Voir »). [fromRide] : l'origine est une course en cours,
 /// le retour dit « Revenir à la course » au lieu de « Revenir au service ».
 ///
-/// Repart d'une liste neuve et la suit tant que l'écran est ouvert.
+/// Repart d'une liste neuve et la suit tant que l'écran est ouvert. Une proposition ou une
+/// course attribuée qui arrive ferme l'écran ([offerArrivedInFront]).
 Future<void> openQueueScreen(BuildContext context, {bool fromRide = false}) {
   final ProviderContainer container = ProviderScope.containerOf(context, listen: false);
   final QueueController controller = container.read(queueControllerProvider.notifier)..open();
+  // Écran d'origine : retiré avec la file si une course passe devant.
+  final ModalRoute<Object?>? originRoute = ModalRoute.of(context);
   return Navigator.of(context)
-      .push(MaterialPageRoute<void>(builder: (BuildContext _) => QueueScreen(fromRide: fromRide)))
+      .push(
+        MaterialPageRoute<void>(
+          builder: (BuildContext _) => QueueScreen(fromRide: fromRide, originRoute: originRoute),
+        ),
+      )
       .whenComplete(controller.close);
 }
 
@@ -32,13 +42,25 @@ Future<void> openQueueScreen(BuildContext context, {bool fromRide = false}) {
 /// Ne fait aucun appel réseau : tout passe par [QueueController]. Aucune action ne se
 /// supprime depuis cet écran.
 class QueueScreen extends ConsumerWidget {
-  const QueueScreen({super.key, this.fromRide = false});
+  const QueueScreen({super.key, this.fromRide = false, this.originRoute});
 
   /// Écran d'origine : une course en cours (« Revenir à la course »).
   final bool fromRide;
 
+  /// Route de l'écran d'origine ([removeRoutesForOffer]).
+  final ModalRoute<Object?>? originRoute;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Écouté seulement si le parcours des propositions existe : l'ouvrir d'ici lancerait une
+    // lecture au cœur, et cet écran ne fait aucun appel réseau.
+    if (ref.exists(offerControllerProvider)) {
+      ref.listen<OfferState>(offerControllerProvider, (OfferState? previous, OfferState next) {
+        if (offerArrivedInFront(previous, next)) {
+          removeRoutesForOffer(context, originRoute: originRoute);
+        }
+      });
+    }
     final QueueState state = ref.watch(queueControllerProvider);
     final QueueController controller = ref.read(queueControllerProvider.notifier);
     final AppLocalizations l10n = AppLocalizations.of(context);
