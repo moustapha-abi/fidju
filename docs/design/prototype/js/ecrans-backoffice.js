@@ -27,14 +27,17 @@
       return '<li><button type="button" class="' + (m[0] === (o.actif || 'flotte') ? 'on' : '') + '"' + (o.liens && o.liens[m[0]] ? ' data-go="' + o.liens[m[0]] + '"' : ' data-toast="Écran non prototypé à ce stade"') + '>' +
         ic(m[1], 22) + '<span>' + m[2] + '</span>' + (badge ? '<em class="' + (badge.rouge ? 'rouge' : '') + '">' + badge.n + '</em>' : '') + '</button></li>';
     }).join('');
-    return '<div class="bo">' +
+    var tete = o.reel
+      ? '<header class="bo-tete sa-compte"><span class="avatar petit">OD</span><div><b>Opérateur démo</b><span>' + OPERATEUR + '</span></div><button type="button" class="btn btn-s bo-btn" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('bo.sa.deconnexion') + '</button></header>'
+      : null;
+    return '<div class="bo' + (o.reel ? ' bo-reel' : '') + '">' +
       '<aside class="bo-menu"><div class="bo-marque"><span class="bo-plaque"><img src="../logo/vectoriel/logo-fidju-sans-slogan.svg" alt="FIDJU" width="166" height="40"></span><small>Exploitation · Ziguinchor</small></div>' +
       '<ul>' + menu + '</ul>' +
       '<div class="bo-user"><span class="avatar petit">' + (o.initiales || 'OD') + '</span><div><b>' + (o.nom || 'Opérateur démo') + '</b><small>' + role + '</small></div></div></aside>' +
-      '<main class="bo-main"><header class="bo-tete"><div><h1>' + o.titre + '</h1><span>' + (o.sousTitre || 'Jeudi 23 octobre 2026 · 10:24 · Ziguinchor') + '</span></div>' +
+      '<main class="bo-main">' + (tete || '<header class="bo-tete"><div><h1>' + o.titre + '</h1><span>' + (o.sousTitre || 'Jeudi 23 octobre 2026 · 10:24 · Ziguinchor') + '</span></div>' +
       '<div class="bo-tete-d">' + (o.enDirect !== false ? '<span class="direct"><span class="direct-pt"></span>En direct</span>' : '') +
       (o.boutonCreer !== false ? '<button type="button" class="btn btn-p bo-btn" ' + (o.creer ? 'data-go="' + o.creer + '"' : 'data-toast="' + ui.esc(o.toastCreer || 'Disponible dans le parcours 2') + '"') + '>' + ic('plus', 22) + 'Créer une course pour un client</button>' : '') +
-      '</div></header>' +
+      '</div></header>') +
       (o.bandeau || '') +
       '<div class="bo-contenu">' + o.contenu + '</div></main>' +
       (o.tiroir ? '<div class="bo-voile"></div><section class="bo-tiroir">' + o.tiroir + '</section>' : '') +
@@ -284,25 +287,123 @@
     });
   };
 
-  /* Parcours 6 — alerte de sécurité reçue par l'opérateur (L1-SAF-01) */
-  E.bo_alerte = function (c, d) {
-    var ack = !!d.alerteAck;
-    var qui = d.alerteChauffeur ? 'le chauffeur' : 'le passager';
-    var bandeau = '<div class="bo-bandeau rouge">' + ic('alerte', 24) + '<b>Alerte de sécurité · Tricycle 02</b><span>Déclenchée par ' + qui + ' à 10:33 · course C-DEMO-1024 · Boucotte, à 300 m du marché' + (ack ? ' · prise en charge par Opérateur démo à 10:33' : ' · SMS de secours à l\'équipe d\'astreinte si aucun accusé de réception sous [délai à fixer]') + '</span>' +
-      (ack ? '<span class="badge blanc">Prise en charge</span>' : '<button type="button" class="btn btn-blanc bo-mini" data-act="alerteAck" data-go="bo-alerte-ack">Accuser réception</button>') + '</div>';
-    var tiroir = ack ? '<div class="tiroir-tete"><div><h2>Alerte de sécurité <span class="badge rouge">En cours</span></h2><small>Course C-DEMO-1024 · Boucotte → Marché Saint-Maur</small></div></div>' +
-      '<div class="tiroir-corps">' +
-      '<div class="pers"><span class="avatar petit">AD</span><div><b>Passagère · Awa DÉMO</b><span>77 000 00 01 (fictif)</span></div><button type="button" class="btn btn-p bo-mini" data-toast="Appel au 77 000 00 01 (fictif)">' + ic('telephone', 18) + 'Appeler</button></div>' +
-      '<div class="pers"><span class="avatar petit">MD</span><div><b>Chauffeur · Modou DÉMO</b><span>Tricycle 02 · DEMO-ZG-02</span></div><button type="button" class="btn btn-s bo-mini" data-toast="Appel de la tablette du tricycle 02 (fictif)">' + ic('telephone', 18) + 'Appeler</button></div>' +
-      '<dl class="bo-dl"><div><dt>Position</dt><dd>Boucotte, à 300 m du Marché Saint-Maur · mise à jour il y a 4 s</dd></div><div><dt>Déclenchée</dt><dd>10:33 par ' + qui + ', après confirmation</dd></div><div><dt>Accusé de réception</dt><dd>10:33 · Opérateur démo</dd></div></dl>' +
-      '<label class="lbl" for="noteal">Compte rendu (obligatoire pour clore)</label><label class="champ champ-bo zone"><textarea id="noteal" rows="3">Passagère rappelée : malaise léger, course poursuivie jusqu\'au marché. Exemple fictif.</textarea></label></div>' +
-      '<div class="tiroir-pied"><button type="button" class="btn btn-p bo-btn" data-go="fin">Clore l\'alerte</button></div>' : null;
-    return flotte(c, d, {
-      bandeau: bandeau, tiroir: tiroir, creer: 'bo-creer',
-      parc: flottePilote(c, function (v) {
-        return v.n === '02' ? { etat: 'alerte', x: 500, y: 535, halo: true, label: 'Alerte', qui: 'Modou DÉMO · passagère Awa DÉMO', info: 'Course C-DEMO-1024 · Boucotte', mis: true } : null;
-      }, '02')
+  /* Parcours 6 — alerte de sécurité reçue par l'opérateur (L1-SAF-01, issue #771) : bandeau compact au-dessus de la carte.
+     L'écran reprend la géométrie du back-office livré (menu 264 px, barre du compte, introduction et mode, carte de
+     clamp(440px, hauteur - 320px, 720px), colonne de 336 px) pour montrer ce qui reste visible sans défiler.
+     Libellés du bandeau : ceux du back-office livré (clés bo.sa.*, copiées de fr.json). Données fictives. */
+  var ALERTES = {
+    a1: { n: '02', heure: '10:33:12', age: { minutes: 0, s: 40 }, chauffeur: 'Modou DÉMO', passager: 'Awa DÉMO', position: '10:33:10', x: 500, y: 535 },
+    a3: { n: '07', heure: '10:29:48', age: { minutes: 4 }, chauffeur: 'Ablaye DÉMO', passager: 'Moussa DÉMO', parChauffeur: true, position: null, sms: '10:32:30' },
+    a2: { n: '05', heure: '10:26:05', age: { minutes: 7 }, chauffeur: 'Fatou DÉMO', passager: 'Binta DÉMO', parChauffeur: true, position: '10:26:02', x: 320, y: 400,
+      accuse: '10:27:30', commentaire: 'Chauffeur rappelé, la course continue. Exemple fictif.' },
+    a4: { n: '04', heure: '10:14:20', age: { minutes: 19 }, chauffeur: 'Ibou DÉMO', passager: 'Ndèye DÉMO', position: '10:14:18', x: 302, y: 612, accuse: '10:15:02' },
+    a5: { n: '01', heure: '10:11:40', age: { minutes: 22 }, chauffeur: 'Lamine DÉMO', passager: 'Coumba DÉMO', position: '10:11:38', x: 612, y: 372, sms: '10:14:00', accuse: '10:14:45' },
+    a6: { n: '03', heure: '10:09:15', age: { minutes: 24 }, chauffeur: 'Pape DÉMO', passager: 'Sény DÉMO', position: '10:09:12', x: 668, y: 560, sms: '10:12:00' },
+    a7: { n: '06', heure: '10:06:30', age: { minutes: 27 }, chauffeur: 'Khady DÉMO', passager: 'Yaya DÉMO', parChauffeur: true, position: '10:06:28', x: 430, y: 300, sms: '10:09:00' },
+    a8: { n: '08', heure: '10:02:10', age: { minutes: 31 }, chauffeur: 'Sékou DÉMO', passager: 'Astou DÉMO', position: null, sms: '10:04:30' }
+  };
+  /* Ordre : de la plus récente à la plus ancienne. Au-delà de trois alertes, les alertes à accuser sont groupées
+     en tête (jamais dans une zone qui défile), les accusées suivent ; chaque groupe garde cet ordre. */
+  var CAS = { une: ['a1'], deux: ['a1', 'a2'], trois: ['a1', 'a3', 'a2'], quatre: ['a1', 'a3', 'a2', 'a4'],
+    cinq: ['a1', 'a2', 'a4', 'a5', 'a6'], cinqAccuser: ['a1', 'a3', 'a2', 'a6', 'a7', 'a8'] };
+
+  function alertes(d) {
+    return CAS[d.saCas || 'une'].map(function (id) {
+      var a = {}; for (var k in ALERTES[id]) a[k] = ALERTES[id][k];
+      a.id = id; a.plaque = 'DEMO-ZG-' + a.n;
+      if (id === 'a1') { a.parChauffeur = !!d.alerteChauffeur; if (d.alerteAck) a.accuse = '10:33:58'; }
+      else if (d.saAcc && d.saAcc[id]) a.accuse = '10:33:58';
+      a.aAccuser = !a.accuse;
+      return a;
     });
+  }
+
+  function carteAlerte(c, d, a) {
+    var v = { plate: a.plaque };
+    var ouvert = d.saOuvert === a.id;
+    var age = a.age.s ? c.t('bo.sa.age.secondes', { s: a.age.s }) : c.t('bo.sa.age.minutes', { m: a.age.minutes });
+    var qui = a.parChauffeur ? c.t('bo.sa.role.chauffeur') + ' · ' + a.chauffeur : c.t('bo.sa.role.passager') + ' · ' + a.passager;
+    var det = '<div class="sa-det" id="sa-det-' + a.id + '"' + (ouvert ? '' : ' hidden') + '>' +
+      '<dl class="sa-pers"><div><dt>' + c.t('bo.sa.raisedBy') + '</dt><dd>' + qui + '</dd></div><div><dt>' + c.t('bo.sa.passenger') + '</dt><dd>' + a.passager + '</dd></div><div><dt>' + c.t('bo.sa.driver') + '</dt><dd>' + a.chauffeur + '</dd></div></dl>' +
+      (a.position ? '<p class="sa-pos">' + c.t('bo.sa.positionAt', { at: a.position }) + '</p>' : '') +
+      (a.accuse ? '<p class="sa-fort">' + c.t('bo.sa.ackAtBy', { at: a.accuse, role: c.t('bo.sa.role.operateur') }) + '</p>' : '') +
+      (a.accuse && a.commentaire ? '<div class="sa-comm"><p>' + c.t('bo.sa.ackComment') + '</p><p>' + a.commentaire + '</p></div>' : '') +
+      '</div>';
+    var btn = function (cle, act, label, extra) {
+      return '<button type="button" class="sa-btn" data-act="' + act + '" data-v="' + a.id + '" aria-label="' + ui.esc(c.t(label, v)) + '"' + (extra || '') + '>' + c.t(cle) + '</button>';
+    };
+    return '<li class="sa-carte ' + (a.aAccuser ? 'aaccuser' : 'accusee') + (d.saSel === a.id ? ' choisie' : '') + (ouvert ? ' ouverte' : '') + '" tabindex="-1" data-alerte="' + a.id + '" aria-label="' + ui.esc(c.t('bo.sa.cardLabel', v)) + '">' +
+      '<div class="sa-qui"><p><b>' + a.plaque + '</b><span class="sa-num">' + c.t('bo.sa.fleetNumber', { n: a.n }) + '</span><span class="sa-statut">' + c.t(a.aAccuser ? 'bo.sa.status.OPEN' : 'bo.sa.status.ACKNOWLEDGED') + '</span></p>' +
+      '<p class="sa-heure">' + c.t('bo.sa.since', { at: a.heure }) + ' ' + c.t(a.parChauffeur ? 'bo.sa.par.chauffeur' : 'bo.sa.par.passager') + '</p>' +
+      '<p class="sa-heure">' + age + (a.sms ? ' · <span class="sa-sms">' + c.t('bo.sa.escalatedAt', { at: a.sms }) + '</span>' : '') + '</p></div>' +
+      '<button type="button" class="sa-btn sa-plier" data-act="saDetail" data-v="' + a.id + '" aria-expanded="' + ouvert + '" aria-controls="sa-det-' + a.id + '" aria-label="' + ui.esc(c.t('bo.sa.detailsLabel', v)) + '">' + c.t('bo.sa.details') + ic('bas', 18) + '</button>' +
+      det +
+      '<div class="sa-actions">' +
+      (a.aAccuser ? btn('bo.sa.acknowledge', 'saAccuser', 'bo.sa.acknowledgeLabel') : '<span></span>') +
+      (a.position ? btn('bo.sa.locate', 'saLocaliser', 'bo.sa.locateLabel', ' aria-pressed="' + (d.saSel === a.id) + '"') : '<span class="sa-sanspos">' + c.t('bo.sa.noPosition') + '</span>') +
+      '<button type="button" class="sa-btn" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '" aria-label="' + ui.esc(c.t('bo.sa.rideLabel', v)) + '">' + c.t('bo.sa.ride') + '</button>' +
+      '</div></li>';
+  }
+
+  /* Répartition des lignes du bandeau. Jusqu'à trois alertes : une seule liste, rien ne défile. Au-delà : toutes les
+     alertes à accuser sont affichées ; les accusées occupent ce qui reste des trois lignes (une au moins) et défilent. */
+  function repartition(liste) {
+    if (liste.length <= 3) return { fixes: liste, defilantes: [], visibles: 0, lignes: liste.length };
+    var fixes = liste.filter(function (a) { return a.aAccuser; });
+    var defilantes = liste.filter(function (a) { return !a.aAccuser; });
+    var visibles = Math.min(defilantes.length, Math.max(1, 3 - fixes.length));
+    return { fixes: fixes, defilantes: defilantes, visibles: visibles, lignes: fixes.length + visibles };
+  }
+
+  function bandeauAlertes(c, d, liste) {
+    var n = liste.filter(function (a) { return a.aAccuser; }).length;
+    var resume = n === 0 ? c.t('bo.sa.summaryNone') : n === 1 ? c.t('bo.sa.summaryOne') : c.t('bo.sa.summaryMany', { count: n });
+    var r = repartition(liste);
+    var ul = function (classe, items, style) {
+      return items.length ? '<ul class="sa-liste' + classe + '"' + (style || '') + '>' + items.map(function (a) { return carteAlerte(c, d, a); }).join('') + '</ul>' : '';
+    };
+    return '<section class="sa" aria-labelledby="sa-titre"><div class="sa-tete"><h2 id="sa-titre" tabindex="-1">' + c.t('bo.sa.title') + '</h2><p>' + resume + '</p>' +
+      (r.defilantes.length > r.visibles ? '<p class="sa-defiler">' + c.t('bo.sa.scroll', { n: liste.length }) + '</p>' : '') + '</div>' +
+      ul('', r.fixes) + ul(' bornee', r.defilantes, ' style="--sa-vis:' + r.visibles + '"') + '</section>';
+  }
+
+  /* Volet commun d'accusé de réception, tel que livré (AlertAcknowledgementForm) */
+  function voletAccuse(c, a) {
+    return '<div class="tiroir-tete"><div><h2>' + c.t('bo.sa.ackTitle') + '</h2><small>' + c.t('bo.sa.ackSubtitle', { plate: a.plaque, at: a.heure }) + '</small></div>' +
+      '<button type="button" class="fermer" data-act="saFermer" aria-label="' + c.t('bo.sa.fermer') + '">' + ic('fermer', 22) + '</button></div>' +
+      '<div class="tiroir-corps"><p>' + c.t('bo.sa.ackIntro') + '</p><label class="lbl" for="sa-comm">' + c.t('bo.sa.comment') + '</label><label class="champ champ-bo zone"><textarea id="sa-comm" rows="3" aria-describedby="sa-comm-aide"></textarea></label>' +
+      '<p class="aide" id="sa-comm-aide">' + c.t('bo.sa.commentHelp') + '</p><p class="aide">' + c.t('bo.sa.count') + '</p>' +
+      '<p class="aide">' + c.t('bo.sa.medicalHelp') + '</p></div>' +
+      '<div class="tiroir-pied"><button type="button" class="btn btn-s bo-btn" data-act="saFermer">' + c.t('bo.sa.annuler') + '</button>' +
+      '<button type="button" class="btn btn-p bo-btn" data-act="saEnvoyer" data-v="' + a.id + '">' + c.t('bo.sa.acknowledge') + '</button></div>';
+  }
+
+  E.bo_alerte = function (c, d) {
+    var liste = alertes(d);
+    var parc = flottePilote(c, function (v) {
+      var a = liste.filter(function (x) { return x.n === v.n; })[0];
+      if (!a) return null;
+      var s = { etat: 'alerte', qui: a.chauffeur, info: c.t('bo.sa.since', { at: a.heure }) };
+      if (a.id === 'a1') { s.x = a.x; s.y = a.y; s.halo = !d.saSel; s.label = c.t('bo.sa.mapLabel'); s.mis = true; }
+      else if (a.position) { s.x = a.x; s.y = a.y; }
+      else s.sansMarqueur = true;
+      if (d.saSel === a.id) { s.halo = true; s.label = c.t('bo.sa.mapLabel'); }
+      return s;
+    }, '02');
+    var choisie = liste.filter(function (a) { return a.id === d.saSel; })[0];
+    /* Tant qu'un bandeau est affiché, la carte prend la hauteur restante de la fenêtre (240 px au moins). Hauteur du
+       bandeau replié : 39 px et 70 px par ligne affichée ; déplier une alerte ne redimensionne pas la carte. */
+    var hBandeau = 39 + 70 * repartition(liste).lignes;
+    var carteHtml = carte({ w: 580, h: Math.max(240, 490 - hBandeau), vue: choisie ? [choisie.x - 372, choisie.y - 307, 744, 614] : [130, 150, 744, 614], tricycles: parc.tricycles, reperes: ['marche', 'gare<', 'hopital'] });
+    var zoom = '<div class="sa-zoom"><button type="button" aria-label="' + c.t('bo.sa.zoomIn') + '" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">+</button><button type="button" aria-label="' + c.t('bo.sa.zoomOut') + '" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">−</button></div>';
+    var volet = d.saVolet ? liste.filter(function (a) { return a.id === d.saVolet; })[0] : null;
+    var contenu = '<div class="bo-reel-page"><div class="sa-titre-page"><h1>' + c.t('bo.sa.pageTitle') + '</h1><button type="button" class="btn btn-p bo-btn" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('bo.sa.creer') + '</button></div>' +
+      '<p class="sa-intro">' + c.t('bo.sa.intro') + '</p><p class="sa-mode"><span>' + c.t('bo.sa.liveLabel') + '</span> ' + c.t('bo.sa.live') + '</p>' +
+      bandeauAlertes(c, d, liste) +
+      '<div class="sa-rangee" style="--sa-h:' + hBandeau + 'px"><section class="sa-bloc-carte" aria-label="' + c.t('bo.sa.mapTitle') + '"><div class="bo-carte">' + carteHtml + zoom + '</div>' + legende() + '</section>' +
+      '<div class="sa-col">' + sansChauffeur() +
+      '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>' + c.t('bo.flotte.vehicules') + '</h2><span class="compte">' + parc.vehicules.length + '</span></div><ul class="vehs serre">' + parc.vehicules.map(function (v) { return vehicule(c, v); }).join('') + '</ul></section></div></div></div>';
+    return cadre(c, { reel: true, contenu: contenu, tiroir: volet ? voletAccuse(c, volet) : null });
   };
   E.bo_alerte_ack = E.bo_alerte;
 
