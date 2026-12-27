@@ -57,7 +57,8 @@ class AlertRulesTests {
     @Test
     void operatorAndSupportDoNotSeeTheRestrictedTypes() {
         Set<AlertType> common = EnumSet.of(
-                AlertType.TABLET_SILENT, AlertType.OUT_OF_ZONE, AlertType.SAFETY, AlertType.MAINTENANCE_DUE);
+                AlertType.TABLET_SILENT, AlertType.OUT_OF_ZONE, AlertType.SAFETY, AlertType.MAINTENANCE_DUE,
+                AlertType.HELD_SAFETY_ALERT);
 
         assertThat(AlertVisibility.visibleTypes(Set.of(Role.OPERATOR))).isEqualTo(common);
         assertThat(AlertVisibility.visibleTypes(Set.of(Role.SUPPORT))).isEqualTo(common);
@@ -196,7 +197,8 @@ class AlertRulesTests {
     @Test
     void theAcknowledgerRoleFollowsTheTypeRestrictions() {
         for (AlertType common : EnumSet.of(
-                AlertType.TABLET_SILENT, AlertType.OUT_OF_ZONE, AlertType.SAFETY, AlertType.MAINTENANCE_DUE)) {
+                AlertType.TABLET_SILENT, AlertType.OUT_OF_ZONE, AlertType.SAFETY, AlertType.MAINTENANCE_DUE,
+                AlertType.HELD_SAFETY_ALERT)) {
             assertThat(AlertVisibility.acknowledgerRole(common, Set.of(Role.OPERATOR))).contains(Role.OPERATOR);
             assertThat(AlertVisibility.acknowledgerRole(common, Set.of(Role.FLEET_MANAGER)))
                     .contains(Role.FLEET_MANAGER);

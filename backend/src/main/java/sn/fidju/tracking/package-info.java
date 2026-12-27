@@ -23,7 +23,9 @@
  * partie 2) ; signalement des actions gardées sur un téléphone pour un chauffeur déconnecté
  * ({@code reportHeldDriverActions}, rôle {@code TABLET}, ADR 0092, L1-DRV-01) et alerte {@code HELD_DRIVER_ACTIONS},
  * visible de {@code FLEET_MANAGER} seulement (migration V57), avec ses messages {@code ALERT_RAISED} et
- * {@code ALERT_UPDATED} sur {@code /topic/alerts/driver-activity} ({@code websocket.md}, section 3.8). Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes.
+ * {@code ALERT_UPDATED} sur {@code /topic/alerts/driver-activity} ({@code websocket.md}, section 3.8) ; alerte {@code HELD_SAFETY_ALERT}
+ * (alerte de sécurité gardée, ADR 0093, migration V58), visible comme {@code SAFETY} sur {@code /topic/alerts}, fermée
+ * par l'accusé de réception quand l'alerte gardée est perdue. Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes.
  *
  * <p>API publique : {@link sn.fidju.tracking.ServiceZones} (appartenance d'un point à la zone de service), pour
  * l'estimation du prix ({@code pricing}) et la commande ({@code ride}) ; {@link sn.fidju.tracking.AlertRegistry}

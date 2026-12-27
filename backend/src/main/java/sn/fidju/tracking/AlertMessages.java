@@ -21,7 +21,7 @@ import sn.fidju.tracking.AlertRepository.StoredAlert;
  * </ul>
  *
  * <p><strong>Destination selon le type</strong> ({@link #destination}) : {@code TABLET_SILENT}, {@code OUT_OF_ZONE},
- * {@code SAFETY} et {@code MAINTENANCE_DUE} sur {@code /topic/alerts}, visibles des quatre rôles du back-office par
+ * {@code SAFETY}, {@code MAINTENANCE_DUE} et {@code HELD_SAFETY_ALERT} sur {@code /topic/alerts}, visibles des quatre rôles du back-office par
  * {@code listAlerts} et {@code getAlert} ({@link AlertVisibility}). Les types réservés à certains rôles ne passent
  * jamais par {@code /topic/alerts}. {@code HELD_DRIVER_ACTIONS} passe par
  * {@code /topic/alerts/driver-activity} (section 3.8, {@code FLEET_MANAGER} seul ; L1-DRV-01, issue #779). La section
@@ -71,6 +71,8 @@ class AlertMessages {
         return switch (type) {
             case TABLET_SILENT, OUT_OF_ZONE, SAFETY, MAINTENANCE_DUE -> Optional.of(ALERTS);
             case HELD_DRIVER_ACTIONS -> Optional.of(DRIVER_ACTIVITY);
+            // Mêmes lecteurs que SAFETY, donc même destination (ADR 0093).
+            case HELD_SAFETY_ALERT -> destination(AlertType.SAFETY);
             // Section 3.7 pas encore servie ; les deux autres types de la section 3.8 ne sont pas encore produits.
             // Jamais /topic/alerts.
             case DRIVER_LICENSE_EXPIRING, OFF_DUTY_MOVEMENT, OFF_SCHEDULE_SHIFT -> Optional.empty();

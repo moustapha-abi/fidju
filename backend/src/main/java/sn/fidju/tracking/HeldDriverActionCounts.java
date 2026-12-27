@@ -32,6 +32,11 @@ record HeldDriverActionCounts(Map<HeldDriverActionType, Integer> byType) {
         return byType.isEmpty();
     }
 
+    /** Nombre d'actions de ce type, zéro s'il n'y figure pas. */
+    int count(HeldDriverActionType type) {
+        return byType.getOrDefault(type, 0);
+    }
+
     /** Somme type par type, bornée au plus grand {@code int32} du contrat. */
     HeldDriverActionCounts plus(HeldDriverActionCounts other) {
         Map<HeldDriverActionType, Integer> sum = new EnumMap<>(HeldDriverActionType.class);

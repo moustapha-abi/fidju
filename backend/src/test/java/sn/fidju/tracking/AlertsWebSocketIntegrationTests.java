@@ -406,6 +406,65 @@ class AlertsWebSocketIntegrationTests {
         assertNothingElse(others);
     }
 
+    /**
+     * Alerte de sécurité gardée (ADR 0093) sur {@code /topic/alerts} : création, mise à jour, accusé, puis perte d'une
+     * alerte accusée ({@code ALERT_RAISED} de la nouvelle avant {@code ALERT_UPDATED} de l'ancienne) et accusé de
+     * celle-ci. Jamais de téléphone, de service, de position ni d'autre action.
+     */
+    @Test
+    void theHeldSafetyAlertIsPushedOnTopicAlertsWithoutAnyOtherData() throws Exception {
+        Inbox alerts = subscribedInbox("SUPPORT");
+
+        reportHeldSafety(now.minusSeconds(50), 1);
+        JsonNode raised = alertOf(alerts.next(ALERT_RAISED));
+        String alertId = raised.get("id").asText();
+        assertThat(raised.get("type").asText()).isEqualTo("HELD_SAFETY_ALERT");
+        assertThat(raised.get("driver").get("id").asText()).isEqualTo(DRIVER.toString());
+        assertThat(raised.get("vehicle").get("id").asText()).isEqualTo(V1.toString());
+        assertThat(raised.get("heldActions").toString()).isEqualTo("[{\"type\":\"SAFETY_ALERT\",\"count\":1}]");
+        for (String absent : List.of("tabletId", "shiftId", "rideId", "position", "positionRecordedAt", "passenger",
+                "raisedBy", "expiredActions", "escalatedBySmsAt", "heldSafetyOutcome", "safetyAlertId")) {
+            assertThat(raised.path(absent).isNull() || raised.path(absent).isMissingNode()).as(absent).isTrue();
+        }
+        assertThat(raised.toString()).doesNotContain(T1.toString(), shift.toString(), "SHIFT_CLOSE");
+        assertThat(raised).isEqualTo(getAlert("SUPPORT", alertId));
+
+        // Même alerte gardée : aucun message, même si les autres actions changent.
+        reportHeldSafety(now.minusSeconds(40), 1);
+        assertNothingElse(alerts);
+
+        reportHeldSafety(now.minusSeconds(30), 2);
+        assertThat(alertOf(alerts.next(ALERT_UPDATED))).isEqualTo(getAlert("SUPPORT", alertId));
+
+        JsonNode response = acknowledge("OPERATOR", alertId, null);
+        assertThat(alertOf(alerts.next(ALERT_UPDATED))).isEqualTo(response);
+
+        reportHeldSafety(now.minusSeconds(20), 0);
+        List<Frame> frames = new ArrayList<>();
+        await().atMost(WAIT).until(() -> {
+            Frame frame = alerts.frames.poll(100, TimeUnit.MILLISECONDS);
+            if (frame != null && concernsThisTest(frame)) {
+                frames.add(frame);
+            }
+            return frames.size() == 2;
+        });
+        assertThat(JSON.readTree(frames.get(0).body()).get("type").asText()).isEqualTo(ALERT_RAISED);
+        assertThat(JSON.readTree(frames.get(1).body()).get("type").asText()).isEqualTo(ALERT_UPDATED);
+        JsonNode replacement = alertOf(frames.get(0));
+        assertThat(replacement.get("status").asText()).isEqualTo("OPEN");
+        assertThat(replacement.get("heldSafetyOutcome").asText()).isEqualTo("NO_LONGER_HELD");
+        assertThat(replacement).isEqualTo(getAlert("SUPPORT", replacement.get("id").asText()));
+        JsonNode closed = alertOf(frames.get(1));
+        assertThat(closed.get("id").asText()).isEqualTo(alertId);
+        assertThat(closed.get("status").asText()).isEqualTo("RESOLVED");
+        assertThat(closed).isEqualTo(getAlert("SUPPORT", alertId));
+
+        JsonNode acknowledged = acknowledge("OPERATOR", replacement.get("id").asText(), null);
+        assertThat(acknowledged.get("status").asText()).isEqualTo("RESOLVED");
+        assertThat(alertOf(alerts.next(ALERT_UPDATED))).isEqualTo(acknowledged);
+        assertNothingElse(alerts);
+    }
+
     // ---------------------------------------------------------------- tablette silencieuse
 
     /**
@@ -800,6 +859,27 @@ class AlertsWebSocketIntegrationTests {
                 + now.minusSeconds(900) + "\",\"expiredActionTotals\":[" + expired + "]}";
         String body = "{\"reportedAt\":\"" + reportedAt + "\",\"countersStartedAt\":\""
                 + now.minus(1, ChronoUnit.DAYS) + "\",\"drivers\":[" + drivers + "]}";
+        mvc.perform(put(HELD_ACTIONS)
+                        .header(HttpHeaders.AUTHORIZATION,
+                                TestTokens.tabletAccount(T1).subject(UUID.randomUUID().toString()).bearer())
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isNoContent());
+    }
+
+    /**
+     * Signalement du téléphone de V1 : {@code safety} alertes de sécurité gardées pour le chauffeur, et une fermeture
+     * de service, toujours gardée.
+     */
+    private void reportHeldSafety(Instant reportedAt, int safety) throws Exception {
+        String held = "{\"type\":\"SHIFT_CLOSE\",\"count\":1}"
+                + (safety == 0 ? "" : ",{\"type\":\"SAFETY_ALERT\",\"count\":" + safety + "}");
+        String body = "{\"reportedAt\":\"" + reportedAt + "\",\"countersStartedAt\":\""
+                + now.minus(1, ChronoUnit.DAYS) + "\",\"drivers\":[{\"driverId\":\"" + DRIVER + "\",\"shiftId\":\""
+                + shift + "\",\"heldActions\":[" + held + "],\"oldestHeldAt\":\"" + now.minusSeconds(900) + "\""
+                + (safety == 0 ? "" : ",\"oldestHeldSafetyAlertAt\":\"" + now.minusSeconds(600) + "\"")
+                + ",\"expiredActionTotals\":[]}]}";
         mvc.perform(put(HELD_ACTIONS)
                         .header(HttpHeaders.AUTHORIZATION,
                                 TestTokens.tabletAccount(T1).subject(UUID.randomUUID().toString()).bearer())
