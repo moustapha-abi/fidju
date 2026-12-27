@@ -239,22 +239,41 @@
       '<span class="chf-rappel-voir"><span>' + c.t('d.rap.voir') + '</span>' + ic('suivant', 22) + '</span></button>';
   }
 
+  /* Signalement resté sans suite parce qu'une course est passée devant l'écran de saisie (issue #635, suite 1, proposition 66) :
+     avis sur « Disponible » au retour, sans texte du signalement ni identité du passager, seulement la course (statut et prise en
+     charge). d.sigPerdu.cas : 'non' (pas parti), 'doute' (réponse jamais reçue), 'refus' (refusé par le cœur) ;
+     d.sigPerdu.sansReprise : option B (l'avis seul). Aucun délai : l'avis reste jusqu'à un des boutons (option A). Pas de rouge. */
+  function avisPerdu(c, d) {
+    var p = d.sigPerdu, k = p.cas === 'doute' ? 'Doute' : p.cas === 'refus' ? 'Refus' : '';
+    var lieu = d.origine === 'operateur' ? c.t('d.lieu.gare') : c.t('p.departLieu');
+    var reprise = p.cas !== 'refus' && !p.sansReprise;
+    return '<div class="chf-retour" role="status"><div class="chf-retour-t">' + ic('info', 26) + '<div><b>' + c.t('d.sigp.titre' + k) + '</b>' +
+      '<span>' + c.t('d.sigp.texte' + k) + '</span><small>' + c.t(p.depuis === 'paye' ? 'd.sigp.coursePayee' : 'd.sigp.courseAnnulee', { l: lieu }) + '</small></div></div>' +
+      (reprise
+        ? '<button type="button" class="btn btn-contour-noir tab-btn2" data-act="sigRefaire" data-go="sig-reprise">' + c.t('d.sigp.refaire') + '</button>' +
+          '<button type="button" class="btn btn-contour-noir tab-btn2" data-act="sigAbandon" data-go="sig-abandon">' + c.t('d.sigp.non') + '</button>'
+        : '<button type="button" class="btn btn-contour-noir tab-btn2" data-act="sigAbandon" data-go="sig-abandon">' + c.t('d.sigp.compris') + '</button>') +
+      '</div>';
+  }
+
   /* Écran 4 (repos) — Disponible, en attente d'une course. Écran le plus vu : carte en haut, état en gros,
      geste clé « Course hélée » en 96 dp, fermeture du service en action secondaire. */
   function dispo(c, d, msg) {
     var rap = rappelEnc(c, d, false);
-    var h = rap ? (msg ? 120 : 190) : msg ? 250 : 340;
-    var vue = msg || rap ? window.carte.centre(580, 440, 1.0, 360, h, 180, h / 2) : window.carte.centre(560, 470, 1.15, 360, h, 180, 150);
+    /* Un message à la fois : l'avis du signalement attend que le message passager (8 s) soit parti */
+    var perdu = d.sigPerdu && !msg ? avisPerdu(c, d) : '';
+    var h = perdu ? 150 : rap ? (msg ? 120 : 190) : msg ? 250 : 340;
+    var vue = msg || rap || perdu ? window.carte.centre(580, 440, 1.0, 360, h, 180, h / 2) : window.carte.centre(560, 470, 1.15, 360, h, 180, 150);
     var etat = c.online
       ? '<div class="chf-etat" role="status"><span class="chf-etat-pt">' + '</span><div><b>' + c.t('d.st.dispo') + '</b><span>' + c.t('d.dispo.attente') + '</span><span>' + c.t('d.dispo.sous') + '</span></div></div>'
       : '<div class="chf-etat hl" role="status"><span class="chf-etat-ic">' + ic('horsreseau', 30) + '</span><div><b>' + c.t('d.st.dispo') + '</b><span>' + c.t('d.dispo.horsReseau') + '</span></div></div>';
-    return ui.barreChf(c) + '<div class="chf-dispo"><div class="chf-carte">' +
-      carte({ w: 360, h: h, vue: vue, tricycles: [{ x: 560, y: 470, n: '02', grand: true }], reperes: ['marche<'] }) + hl(c, d) + '</div>' +
+    return ui.barreChf(c) + '<div class="chf-dispo' + (perdu ? ' avec-retour' : '') + '"><div class="chf-carte">' +
+      carte({ w: 360, h: h, vue: vue, tricycles: [{ x: 560, y: 470, n: '02', grand: true }], reperes: ['marche<'] }) + hl(c, d, !!perdu) + '</div>' +
       '<div class="chf-pan">' +
       '<div class="chf-ident"><span class="avatar">MD</span><div><b>Modou DÉMO</b><span>' + c.t('d.tete.service', { n: '02', h: d.debut || '07:04' }) + '</span></div></div>' +
       (msg ? '<div class="msg-bloc"><p class="msg msg-info sombre" role="status">' + ic(msg.cle === 'd.sig.fait' ? 'valide' : 'info', 22) + '<span>' + c.t(msg.cle) + '</span></p>' +
         (msg.signaler ? '<button type="button" class="btn btn-contour-blanc chf-sig-lien" data-act="sigOuvrir" data-v="c-annulee">' + c.t('d.sig.entree') + '</button>' : '') + '</div>' : '') +
-      rap + etat + compteurs(c, d) +
+      perdu + rap + etat + compteurs(c, d) +
       '<button type="button" class="btn btn-p tres-grand" data-act="helee" data-go="helee">' + ic('tricycle', 36) + '<span class="chf-helee"><b>' + c.t('d.dispo.helee') + '</b><span>' + c.t('d.dispo.heleeSous') + '</span></span></button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="km-fin">' + ic('deconnexion', 24) + c.t('d.fermerService') + '</button>' +
       '</div></div>';
@@ -627,9 +646,12 @@
     }
     /* Signalement du passager (L1-SAF-02, proposition 58) : porte d'entrée secondaire sous « Je suis disponible », qui reste le geste principal.
        Une fois le signalement enregistré, la porte se change en message. */
-    corps += compteurs(c, d) +
+    /* Option B de la proposition 66 (d.sigPerduPaye) : avis sur « Course payée » ; il prend la place des compteurs et de la porte
+       « Signaler le passager » de la course affichée, pour ne jamais montrer deux boutons de signalement. */
+    var perduP = d.sigPerduPaye && d.sigPerdu;
+    corps += (perduP ? '' : compteurs(c, d)) +
       '<button type="button" class="btn btn-p tab-btn" data-go="' + (d.apresPaye || 'fin') + '">' + c.t(d.apresPaye === 'recap' ? 'd.paye.retourFin' : 'd.paye.retour') + '</button>' +
-      (d.sigOffert ? (d.sigFait
+      (perduP ? avisPerdu(c, d) : d.sigOffert ? (d.sigFait
         ? '<p class="msg msg-info sombre" role="status">' + ic('valide', 22) + '<span>' + c.t('d.sig.fait') + '</span></p>'
         : '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="sigOuvrir" data-v="paye">' + c.t('d.sig.entree') + '</button>') : '');
     return ecranCourse(c, d, { carte: carteArrivee(d, 250), corps: corps });
@@ -934,7 +956,7 @@
       '<p class="ann-compte" id="sig-compte">' + c.t('d.sig.compte', { n: texte.length }) + '</p>';
     var fixe = '<p class="chf-raison" id="sig-raison" role="status">' + ic(raison.ic, 22) + '<span>' + c.t(raison.t) + '</span></p>' +
       '<button type="button" class="btn btn-p tab-btn" data-sig-ok data-act="sigEnvoyer"' + (inactif ? ' disabled aria-disabled="true"' : '') + '>' + c.t(envoi ? 'd.sig.envoi' : 'd.sig.envoyer') + (envoi ? '…' : '') + '</button>' +
-      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="sigRetour" data-go="' + (d.sigDepuis || 'paye') + '"' + (envoi ? ' disabled aria-disabled="true"' : '') + '>' + c.t('d.ann.revenir') + '</button>';
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="sigRetour" data-go="' + (d.sigReprise ? 'sig-retour' : d.sigDepuis || 'paye') + '"' + (envoi ? ' disabled aria-disabled="true"' : '') + '>' + c.t(d.sigReprise ? 'd.sigp.retour' : 'd.ann.revenir') + '</button>';
     var corps = '<div class="chf-defwrap"><div class="chf-defile" data-defile>' + defile + '</div>' +
       '<div class="indice-defile" aria-hidden="true" hidden>' + ic('bas', 24) + '</div></div>' +
       '<div class="chf-fixe">' + fixe + '</div>';
@@ -954,7 +976,7 @@
     var corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('info', 36) + '</span>' +
       '<h1 class="chf-h1">' + c.t('d.sig.refus' + k + 'Titre') + '</h1><p class="chf-texte">' + c.t('d.sig.refus' + k + 'Texte') + '</p></div>' +
       '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.sig.refusSuite') + '</span></p>';
-    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="sigRetour" data-go="' + (d.sigDepuis || 'paye') + '">' + c.t('d.ann.revenir') + '</button>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="sigRetour" data-go="' + (d.sigReprise ? 'sig-abandon' : d.sigDepuis || 'paye') + '">' + c.t(d.sigReprise ? 'd.sigp.retour' : 'd.ann.revenir') + '</button>';
     return ecranChf(c, d, corps, actions);
   };
   /* Signalement enregistré : retour à l'écran d'origine (course payée, ou Disponible après l'annulation) avec un message */

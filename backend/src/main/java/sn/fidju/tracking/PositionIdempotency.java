@@ -3,6 +3,7 @@ package sn.fidju.tracking;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.NullNode;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -12,6 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -100,7 +102,9 @@ class PositionIdempotency {
             int responseStatus;
             JsonNode body;
             try {
-                body = mapper.valueToTree(action.get());
+                Object result = action.get();
+                // Réponse sans corps (204) : rien à restituer, le code seul est mémorisé.
+                body = result == null ? NullNode.getInstance() : mapper.valueToTree(result);
                 responseStatus = call.successStatus();
             } catch (PositionException e) {
                 body = mapper.valueToTree(PositionProblems.body(e, call.instance()));
@@ -115,6 +119,9 @@ class PositionIdempotency {
                     responseStatus,
                     body.toString(),
                     clock.instant().truncatedTo(ChronoUnit.MILLIS));
+            if (responseStatus == HttpStatus.NO_CONTENT.value()) {
+                return ResponseEntity.noContent().<JsonNode>build();
+            }
             return ResponseEntity.status(responseStatus)
                     .contentType(PositionProblems.contentType(responseStatus))
                     .body(body);
@@ -128,6 +135,9 @@ class PositionIdempotency {
                             PositionErrorCode.IDEMPOTENCY_KEY_REUSED,
                             "Cette clé d'idempotence a déjà servi pour une autre requête."),
                     instance);
+        }
+        if (stored.status() == HttpStatus.NO_CONTENT.value()) {
+            return ResponseEntity.noContent().header(REPLAYED_HEADER, "true").<JsonNode>build();
         }
         JsonNode body;
         try {

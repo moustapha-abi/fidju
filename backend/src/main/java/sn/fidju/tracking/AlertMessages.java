@@ -24,7 +24,7 @@ import sn.fidju.tracking.AlertRepository.StoredAlert;
  * {@code SAFETY} et {@code MAINTENANCE_DUE} sur {@code /topic/alerts}, visibles des quatre rôles du back-office par
  * {@code listAlerts} et {@code getAlert} ({@link AlertVisibility}). Les types réservés à certains rôles ne passent
  * jamais par {@code /topic/alerts} : {@code DRIVER_LICENSE_EXPIRING} (section 3.7, {@code /topic/alerts/driver-records})
- * et {@code OFF_DUTY_MOVEMENT}, {@code OFF_SCHEDULE_SHIFT} (section 3.8, {@code /topic/alerts/driver-activity}). Ces deux
+ * et {@code OFF_DUTY_MOVEMENT}, {@code OFF_SCHEDULE_SHIFT}, {@code HELD_DRIVER_ACTIONS} (section 3.8, {@code /topic/alerts/driver-activity}). Ces deux
  * destinations ne sont pas encore servies : aucun message n'est publié pour ces types. Le courtier en mémoire ne filtre
  * pas un sujet selon le rôle de l'abonné : seul ce qui est servi par REST à <em>tous</em> les abonnés admis de
  * {@code /topic/alerts} y est publié.
@@ -67,7 +67,8 @@ class AlertMessages {
         return switch (type) {
             case TABLET_SILENT, OUT_OF_ZONE, SAFETY, MAINTENANCE_DUE -> Optional.of(ALERTS);
             // Sections 3.7 et 3.8 : destinations réservées, pas encore servies ; jamais /topic/alerts.
-            case DRIVER_LICENSE_EXPIRING, OFF_DUTY_MOVEMENT, OFF_SCHEDULE_SHIFT -> Optional.empty();
+            case DRIVER_LICENSE_EXPIRING, OFF_DUTY_MOVEMENT, OFF_SCHEDULE_SHIFT, HELD_DRIVER_ACTIONS ->
+                    Optional.empty();
         };
     }
 

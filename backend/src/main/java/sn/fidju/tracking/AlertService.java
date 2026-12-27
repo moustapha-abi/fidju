@@ -58,6 +58,8 @@ class AlertService {
      *   <li>Alerte inconnue, ou que l'appelant ne peut pas accuser selon son type : {@code 404 RESOURCE_NOT_FOUND}, comme
      *       {@code getAlert}.
      *   <li>Alerte déjà {@code ACKNOWLEDGED} : {@code 409 ALERT_ALREADY_ACKNOWLEDGED}.
+     *   <li>{@code HELD_DRIVER_ACTIONS} avec une action supprimée et plus rien de gardé : accusée et close
+     *       ({@code RESOLVED}) dans le même geste.
      *   <li>Alerte {@code RESOLVED} : le contrat ne dit rien ; elle ne peut plus être accusée (le cycle de vie de V22 ne
      *       permet pas de revenir de {@code RESOLVED}), et le seul code du contrat pour ce refus est
      *       {@code 409 ALERT_ALREADY_ACKNOWLEDGED}, avec un {@code detail} propre. Question ouverte de la pull request.
@@ -92,6 +94,11 @@ class AlertService {
             // Statut relu sous le verrou (lecture validée) : un accusé concurrent a pu se terminer entre-temps.
             alert = alerts.find(alertId).orElseThrow(AlertException::notFound);
         }
+        if (alert.type() == AlertType.HELD_DRIVER_ACTIONS) {
+            // Même verrou que les signalements du téléphone : ses comptes ne changent pas pendant l'accusé.
+            alerts.lockHeldDriverActions(alert.heldDetail().tabletId());
+            alert = alerts.find(alertId).orElseThrow(AlertException::notFound);
+        }
         if (alert.status() != AlertStatus.OPEN) {
             throw AlertException.alreadyAcknowledged(alert.status());
         }
@@ -102,6 +109,12 @@ class AlertService {
                     alerts.find(alertId).map(StoredAlert::status).orElse(AlertStatus.ACKNOWLEDGED));
         }
         log.info("Alerte {} ({}) accusée par le compte {} ({}).", alertId, alert.type(), reader.userId(), role.name());
+        // Question 101, option B : suppression accusée et plus rien de gardé, l'accusé ferme l'alerte.
+        if (alert.heldDetail() != null && alert.heldDetail().held().isEmpty()
+                && !alert.heldDetail().expired().isEmpty()) {
+            alerts.resolve(alertId, now);
+            log.info("Alerte {} fermée par l'accusé de réception.", alertId);
+        }
         StoredAlert acknowledged = alerts.find(alertId).orElseThrow(AlertException::notFound);
         Alert view = views.view(acknowledged);
         // Même vue que la réponse, envoyée après la validation ; rien pour un type réservé (AlertMessages).

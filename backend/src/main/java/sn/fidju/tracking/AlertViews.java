@@ -1,5 +1,6 @@
 package sn.fidju.tracking;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -42,6 +43,9 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  */
 @Component
 class AlertViews {
+
+    /** Âge maximal d'une action gardée sur le téléphone (ADR 0014, arbitrage 1). */
+    static final Duration HELD_ACTIONS_MAX_AGE = Duration.ofHours(72);
 
     private final FleetService fleet;
     private final MaintenancePlanService plans;
@@ -128,6 +132,7 @@ class AlertViews {
             DriverView driver,
             String maintenancePlanLabel,
             String passengerName) {
+        var held = alert.heldDetail();
         return new Alert(
                 alert.id(),
                 alert.type(),
@@ -155,7 +160,12 @@ class AlertViews {
                         : new Alert.ActorView(alert.safety().raisedById(), alert.safety().raisedByRole(), null),
                 alert.safety() == null || alert.safety().passengerId() == null
                         ? null
-                        : new Alert.PassengerView(alert.safety().passengerId(), passengerName));
+                        : new Alert.PassengerView(alert.safety().passengerId(), passengerName),
+                held == null ? null : held.tabletId(),
+                held == null ? null : held.held().items(),
+                held == null ? null : held.heldSince(),
+                held == null || held.heldSince() == null ? null : held.heldSince().plus(HELD_ACTIONS_MAX_AGE),
+                held == null ? null : held.expired().items());
     }
 
     private Optional<VehicleView> vehicle(UUID vehicleId) {

@@ -595,13 +595,13 @@
     var HL = 'Sans réseau (question 3 de l\'issue #635, à valider) : option prudente, comme l\'annulation. « Envoyer le signalement » est inactif et l\'écran le dit. Le signalement n\'est pas gardé sur le téléphone, n\'apparaît pas dans « Actions en attente d\'envoi » et n\'est jamais présenté comme envoyé. L\'autre option, la mise en file comme l\'encaissement (clé d\'idempotence déjà exigée par le contrat), n\'est pas dessinée.';
     function jeu(an) {
       var dep = an ? 'c-annulee' : 'paye', k = an ? 'c-signaler-an' : 'c-signaler', st = an ? 'ANNULEE' : 'PAYEE', o = {};
-      var base = { sigDepuis: dep, sigFait: false, sigRefus: null };
+      var base = { sigDepuis: dep, sigFait: false, sigRefus: null, sigReprise: false, sigPerdu: null, sigPerduPaye: false };
       o[k] = { app: 'chf', ecran: 'c_signaler', ref: 4, statut: st, titre: 'Téléphone : signaler un passager' + (an ? ' (course annulée)' : ''), heure: h,
         set: Object.assign({ sigTexte: '' }, base), note: NOTE, hl: HL,
-        variantes: [{ label: 'Texte saisi', go: k + '-saisi', aide: 'Le bouton devient actif.' }, { label: 'Sans réseau', net: false, go: k + '-saisi', erreur: true }] };
+        variantes: [{ label: 'Texte saisi', go: k + '-saisi', aide: 'Le bouton devient actif.' }, { label: 'Sans réseau', net: false, go: k + '-saisi', erreur: true }, { label: 'Une nouvelle course arrive pendant la saisie', go: 'sig-offre', aide: 'Proposition 66.' }] };
       o[k + '-saisi'] = { app: 'chf', ecran: 'c_signaler', ref: 4, statut: st, titre: 'Téléphone : signalement saisi', heure: h,
         set: Object.assign({ sigTexte: EX }, base), note: 'Texte d\'exemple fictif. « Envoyer le signalement » envoie la demande et passe à « envoi en cours ».', hl: HL,
-        variantes: [{ label: 'Sans réseau', net: false, go: k + '-saisi', erreur: true }] };
+        variantes: [{ label: 'Sans réseau', net: false, go: k + '-saisi', erreur: true }, { label: 'Une nouvelle course arrive pendant la saisie', go: 'sig-offre', aide: 'Proposition 66.' }] };
       o[k + '-envoi'] = { app: 'chf', ecran: 'c_signaler_envoi', ref: 4, statut: st, titre: 'Téléphone : envoi du signalement en cours', heure: h,
         set: function (d) { Object.assign(d, base); if (!(d.sigTexte || '').trim()) d.sigTexte = EX; },
         note: 'Demande partie, réponse du cœur attendue : le champ est verrouillé, le bouton affiche « Envoi en cours… » et reste inactif, « Revenir à la course » aussi. Le bouton d\'événement du panneau joue la réponse « enregistré » ; les variantes jouent les refus du contrat.',
@@ -617,6 +617,54 @@
     }
     return Object.assign(jeu(false), jeu(true));
   }
+  /* Signalement resté sans suite parce qu'une course est passée devant l'écran de saisie (issue #635, suite 1, proposition 66).
+     Joué depuis la saisie (variante « Une nouvelle course arrive ») : proposition, puis retour à « Disponible » avec l'avis. */
+  function etapesSignalementPerdu(h) {
+    var NOTE = 'Proposition 66, textes à valider. Au premier retour à « Disponible » après la course qui a fermé l\'écran (proposition refusée, expirée ou retirée, course terminée puis « Je suis disponible », course annulée), un avis dit que le signalement n\'est pas parti. Le texte n\'est pas gardé (ADR 0085) : seule la course est rappelée (statut et prise en charge), sans identité du passager. « Course hélée » reste le geste principal. L\'avis reste jusqu\'à un de ses boutons : aucun délai nouveau, rien en file. Il attend que les messages de 8 secondes de « Disponible » soient partis : un seul message à la fois.';
+    var HL = 'Sans réseau : l\'avis reste, « Refaire le signalement » reste actif ; c\'est l\'écran de saisie qui dit que rien ne peut partir (proposition 58).';
+    function perdu(cas, depuis, plus) { return Object.assign({ sigPerdu: Object.assign({ cas: cas, depuis: depuis }, plus || {}), sigPerduPaye: false, sigReprise: false, sigFait: false, sigOffert: true, refusVers: null }); }
+    function av(titre, cas, depuis, note, plus) {
+      return { app: 'chf', ecran: 'c_dispo', ref: 4, titre: titre, heure: h, set: perdu(cas, depuis, plus), note: note || NOTE, hl: HL };
+    }
+    var o = {};
+    o['sig-offre'] = { app: 'chf', ecran: 'c_offre', ref: 4, statut: 'RECHERCHE', titre: 'Téléphone : une course passe devant la saisie', heure: h,
+      set: function (d) { Object.assign(d, { refusVers: d.sigDepuis === 'paye' ? 'sig-perdu-payee' : 'sig-perdu', sigPerdu: { cas: 'non', depuis: d.sigDepuis || 'c-annulee' }, sigReprise: false, expiree: false }); },
+      note: 'La proposition (ou la course attribuée) passe devant l\'écran de saisie, qui se ferme ; le texte est perdu (ADR 0085, choix 1). « Refuser » ramène à « Disponible » avec l\'avis.',
+      variantes: [{ label: 'Retour à « Disponible » après la course', go: 'sig-perdu', aide: 'Course terminée et payée, puis « Je suis disponible ».' }] };
+    o['sig-perdu'] = av('Disponible : signalement non envoyé', 'non', 'c-annulee');
+    o['sig-perdu'].variantes = [{ label: 'La course signalée était payée', go: 'sig-perdu-payee' },
+      { label: 'Envoi parti, réponse jamais reçue', go: 'sig-perdu-doute', erreur: true },
+      { label: 'Envoi refusé par FIDJU pendant que la course passait', go: 'sig-perdu-refus', erreur: true },
+      { label: 'Sans réseau', net: false, go: 'sig-perdu', erreur: true },
+      { label: 'Option B (choix 1) : avis sur « Course payée »', go: 'sig-perdu-paye-b', aide: 'Non recommandée.' },
+      { label: 'Option B (choix 2) : avis sans reprise', go: 'sig-perdu-sans-reprise', aide: 'Non recommandée.' }];
+    o['sig-perdu-payee'] = av('Disponible : signalement non envoyé (course payée)', 'non', 'paye');
+    o['sig-perdu-doute'] = av('Disponible : signalement non confirmé', 'doute', 'c-annulee', 'L\'envoi était parti quand la course est arrivée, et la réponse n\'a pas été reçue (réseau coupé, serveur occupé) : l\'écran ne dit ni « envoyé » ni « non envoyé ». Refaire peut créer un second signalement : suite connue de #635. ' + NOTE);
+    o['sig-perdu-refus'] = av('Disponible : signalement refusé', 'refus', 'c-annulee', 'Le cœur a refusé l\'envoi pendant que la course passait devant : pas de reprise, qui serait refusée de nouveau. Si le refus suit un envoi non confirmé, l\'avis « non confirmé » s\'affiche avec « J\'ai compris » seul (non dessiné).');
+    o['sig-perdu-sans-reprise'] = av('Option B (choix 2) : avis sans reprise', 'non', 'c-annulee', 'Option B, non recommandée : le chauffeur apprend que le signalement n\'est pas parti mais ne peut plus le refaire, les deux portes d\'entrée étant passées.', { sansReprise: true });
+    o['sig-perdu-paye-b'] = { app: 'chf', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Option B (choix 1) : avis sur « Course payée »', heure: h,
+      set: Object.assign(perdu('non', 'c-annulee'), { sigPerduPaye: true }),
+      note: 'Option B, non recommandée : l\'avis concerne la course d\'avant alors que l\'écran parle de la suivante ; il prend la place des compteurs et de « Signaler le passager » ; une proposition refusée ou expirée ne passe pas par cet écran.' };
+    /* La saisie rouverte garde le statut de la course d'origine (payée ou annulée) ; « c-annulee » si rien n'est connu (étape ouverte directement). */
+    function reprise(d) { d.sigReprise = true; d.sigDepuis = (d.sigPerdu && d.sigPerdu.depuis) || d.sigDepuis || 'c-annulee'; }
+    o['sig-reprise'] = { app: 'chf', ecran: 'c_signaler', ref: 4, titre: 'Téléphone : refaire le signalement', heure: h, set: reprise,
+      note: 'Même écran que la proposition 58, champ vide (rien n\'a été gardé). « Revenir à Disponible » remplace « Revenir à la course » et laisse l\'avis en place.',
+      variantes: [{ label: 'Texte saisi', go: 'sig-reprise-saisi' }] };
+    o['sig-reprise-saisi'] = { app: 'chf', ecran: 'c_signaler', ref: 4, titre: 'Téléphone : signalement ressaisi', heure: h, set: function (d) { reprise(d); d.sigTexte = 'Le passager a insulté le chauffeur pendant la course.'; }, note: 'Texte d\'exemple fictif.' };
+    o['sig-reprise-envoi'] = { app: 'chf', ecran: 'c_signaler_envoi', ref: 4, titre: 'Téléphone : envoi du signalement refait', heure: h,
+      set: function (d) { d.sigReprise = true; if (!(d.sigTexte || '').trim()) d.sigTexte = 'Le passager a insulté le chauffeur pendant la course.'; },
+      note: 'Comme la proposition 58. Une course qui arrive ferme de nouveau l\'écran, et l\'avis revient.',
+      evt: { label: 'Le cœur répond : signalement enregistré', go: 'sig-reprise-fait' },
+      variantes: [{ label: 'Refus 409 : statut non admis', go: 'sig-reprise-409', erreur: true }] };
+    o['sig-reprise-409'] = { app: 'chf', ecran: 'c_signaler_refus', ref: 4, titre: 'Téléphone : signalement refait refusé (409)', heure: h, set: { sigReprise: true, sigRefus: '409' }, note: 'Refus de la proposition 58 ; le bouton ramène à « Disponible », sans l\'avis.' };
+    o['sig-reprise-fait'] = { app: 'chf', ecran: 'c_annulee', ref: 4, titre: 'Téléphone : signalement refait et enregistré', heure: h,
+      set: { sigPerdu: null, sigReprise: false, sigFait: true }, note: 'Message existant « Signalement enregistré. FIDJU l\'a reçu. » ; l\'avis disparaît.' };
+    o['sig-retour'] = { app: 'chf', ecran: 'c_dispo', ref: 4, titre: 'Téléphone : disponible, l\'avis reste', heure: h, set: { sigReprise: false }, note: 'Après « Revenir à Disponible » depuis la saisie rouverte : rien n\'est envoyé, l\'avis reste.' };
+    o['sig-abandon'] = { app: 'chf', ecran: 'c_dispo', ref: 4, titre: 'Téléphone : disponible, avis retiré', heure: h, set: { sigPerdu: null, sigReprise: false }, note: 'Après « Ne pas le refaire » ou « J\'ai compris » : « Disponible » habituel, sans message.' };
+    return o;
+  }
+  Object.assign(P[0].etapes, etapesSignalementPerdu('10:58'));
+  Object.assign(P[1].etapes, etapesSignalementPerdu('10:58'));
   Object.assign(P[0].etapes, etapesSignalement('10:43'));
   Object.assign(P[1].etapes, etapesSignalement('10:43'));
   Object.assign(P[0].etapes, etapesAnnulation('10:26', '10:29'));

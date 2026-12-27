@@ -315,8 +315,8 @@ class SettleTrace {
   String? get raw => secure.values[SecureServiceToSettleStore.key];
 }
 
-/// Conteneur de test : faux accès au cœur, horloge fixe. Sans [offers], aucune proposition
-/// n'est en attente (`204`) : l'écran « Disponible » reste tel quel.
+/// Conteneur de test : faux accès au cœur, horloge fixe (ou [clock]). Sans [offers], aucune
+/// proposition n'est en attente (`204`) : l'écran « Disponible » reste tel quel.
 ProviderContainer serviceContainer(
   FakeShiftGateway gateway, {
   FakeCloseGateway? close,
@@ -329,6 +329,7 @@ ProviderContainer serviceContainer(
   QueueGateway? queue,
   SettleTrace? trace,
   ServiceToSettleStore? settleStore,
+  DateTime Function()? clock,
   List<Override> extra = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
@@ -343,7 +344,7 @@ ProviderContainer serviceContainer(
       shiftGatewayProvider.overrideWithValue(gateway),
       closeGatewayProvider.overrideWithValue(close ?? FakeCloseGateway()),
       driverSignOutProvider.overrideWithValue((signOut ?? FakeSignOut()).call),
-      serviceClockProvider.overrideWithValue(() => demoNow),
+      serviceClockProvider.overrideWithValue(clock ?? () => demoNow),
       // Le suivi n'est pas fourni aux tests de l'écran : aucun problème de position par défaut.
       positionProblemProvider.overrideWith((Ref ref) => positionProblems ?? Stream<PositionProblem?>.value(null)),
       if (positionRetry != null) positionRetryProvider.overrideWithValue(positionRetry),

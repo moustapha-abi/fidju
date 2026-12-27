@@ -20,7 +20,9 @@
  * {@code ALERT_UPDATED} ; paramètres de suivi ({@code getTrackingSettings} et {@code updateTrackingSettings},
  * {@code /api/v1/admin/tracking/settings}, L1-TRK-01, partie 1 : saisie et journal des modifications seulement ;
  * le cœur lit encore {@code fidju.tracking.*} pour la taille des lots et le délai de la tablette silencieuse, jusqu'à la
- * partie 2). Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes.
+ * partie 2) ; signalement des actions gardées sur un téléphone pour un chauffeur déconnecté
+ * ({@code reportHeldDriverActions}, rôle {@code TABLET}, ADR 0092, L1-DRV-01) et alerte {@code HELD_DRIVER_ACTIONS},
+ * visible de {@code FLEET_MANAGER} seulement (migration V57 ; message temps réel pas encore publié). Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes.
  *
  * <p>API publique : {@link sn.fidju.tracking.ServiceZones} (appartenance d'un point à la zone de service), pour
  * l'estimation du prix ({@code pricing}) et la commande ({@code ride}) ; {@link sn.fidju.tracking.AlertRegistry}
