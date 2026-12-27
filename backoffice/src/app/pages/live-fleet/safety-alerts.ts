@@ -41,7 +41,7 @@ export const RIDE_READ_ROLES: readonly BackofficeRole[] = ['OPERATOR', 'FLEET_MA
 export const SAFETY_VISIBLE_ROWS = 3;
 
 /** Marge basse ajoutée à une ligne dépliée (`.safety-card-expanded`, feuille de style). */
-const EXPANDED_PADDING_PX = 5;
+const EXPANDED_PADDING_PX = 3;
 
 /**
  * Bandeau compact « Alertes de sécurité » de la « Flotte en direct » (L1-SAF-01, issue #771,

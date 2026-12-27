@@ -12,7 +12,7 @@
   align-items: center;
   column-gap: 12px;
   min-height: 64px;
-  padding: 3px 12px;
+  padding: 5px 12px;
   border-radius: 12px;
   scroll-snap-align: start;
 }
@@ -50,7 +50,7 @@
 /* Contour de la ligne tracé à l'intérieur : la liste qui défile ne le rogne pas. */
 .safety-card:focus-visible {
   outline: 3px solid var(--fj-black);
-  outline-offset: -9px;
+  outline-offset: -3px;
 }
 
 .safety-card :focus-visible {
@@ -76,7 +76,7 @@
   align-items: center;
   gap: 0 8px;
   margin: 0;
-  line-height: 22px;
+  line-height: 20px;
 }
 
 .plate {
@@ -114,7 +114,7 @@
   margin: 0;
   font-size: 0.8125rem;
   font-weight: 600;
-  line-height: 18px;
+  line-height: 17px;
 }
 
 .card-strong {
