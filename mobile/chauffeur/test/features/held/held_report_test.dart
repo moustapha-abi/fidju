@@ -170,6 +170,51 @@ void main() {
     expect(report.sentExpired, isEmpty);
   });
 
+  group('alertes de sécurité gardées et limite de dix chauffeurs', () {
+    List<Object?> ids(HeldReport report) => drivers(report).map((Map<String, Object?> d) => d['driverId']).toList();
+
+    // Dix chauffeurs sans alerte, aux actions plus anciennes que celles des alertes.
+    final List<HeldAction> older = <HeldAction>[
+      for (int i = 0; i < 10; i++) action('driver-$i', '/api/v1/payments/cash', i),
+    ];
+
+    test('au-delà de dix, les chauffeurs avec une alerte passent d\'abord', () {
+      final HeldReport report = build(
+        actions: <HeldAction>[
+          ...older,
+          action('alert-c', '/api/v1/safety/alerts', 12),
+          // Plus ancienne action gardée de alert-z : elle le place avant les autres alertes,
+          // même si son alerte est la plus récente.
+          action('alert-z', '/api/v1/payments/cash', 11),
+          action('alert-z', '/api/v1/safety/alerts', 13),
+          action('alert-b', '/api/v1/safety/alerts', 12),
+        ],
+      );
+      expect(ids(report), <String>[
+        'alert-z',
+        'alert-b',
+        'alert-c',
+        for (int i = 0; i < 7; i++) 'driver-$i',
+      ]);
+    });
+
+    test('onze chauffeurs : celui à l\'alerte la plus récente est envoyé, ordre stable entre deux lectures', () {
+      final List<HeldAction> actions = <HeldAction>[...older, action('alert', '/api/v1/safety/alerts', 11)];
+      final HeldReport first = build(actions: actions);
+      final HeldReport second = build(actions: actions.reversed.toList());
+      expect(ids(first), <String>['alert', for (int i = 0; i < 9; i++) 'driver-$i']);
+      expect(ids(second), ids(first));
+      expect(first.sameContentAs(second), isTrue);
+    });
+
+    test('à dix chauffeurs, l\'ordre reste celui de l\'ancienneté', () {
+      final HeldReport report = build(
+        actions: <HeldAction>[...older.take(9), action('alert', '/api/v1/safety/alerts', 11)],
+      );
+      expect(ids(report), <String>[for (int i = 0; i < 9; i++) 'driver-$i', 'alert']);
+    });
+  });
+
   test('aucune donnée interdite dans le corps', () {
     final HeldReport report = build(
       actions: <HeldAction>[

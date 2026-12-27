@@ -64,8 +64,8 @@ class HeldReport {
 ///
 /// Un chauffeur est listé tant que le téléphone garde une de ses actions, ou tant qu'un de
 /// ses totaux n'a pas été reçu par le cœur (avec `heldActions` vide au besoin). Au-delà de
-/// [heldReportMaxDrivers] (limite du contrat), ceux dont des actions sont gardées passent
-/// d'abord, la plus ancienne en tête.
+/// [heldReportMaxDrivers] (limite du contrat), ceux dont une alerte de sécurité est gardée
+/// passent d'abord, puis les autres actions gardées (la plus ancienne en tête).
 HeldReport buildHeldReport(HeldSnapshot snapshot, {required DateTime reportedAt}) {
   final Map<String, List<HeldAction>> held = <String, List<HeldAction>>{};
   for (final HeldAction action in snapshot.actions) {
@@ -91,8 +91,9 @@ HeldReport buildHeldReport(HeldSnapshot snapshot, {required DateTime reportedAt}
 }
 
 /// Chauffeurs listés, dans l'ordre du signalement. SEUL ENDROIT de cet ordre : au-delà de
-/// [heldReportMaxDrivers], les derniers sont absents du signalement (choix ouvert, soumis
-/// au product owner titulaire).
+/// [heldReportMaxDrivers], les derniers sont absents du signalement ; les chauffeurs dont une
+/// `SAFETY_ALERT` est gardée passent alors en premier (option B retenue par le titulaire le
+/// 27 décembre 2026 (PR #795)).
 List<String> _reportedDrivers(Map<String, List<HeldAction>> held, Map<String, List<HeldExpiredCount>> expired) {
   // Actions gardées : la plus ancienne en tête ; à égalité, par identifiant, pour que le même
   // contenu donne le même corps (et garde sa clé).
@@ -108,8 +109,20 @@ List<String> _reportedDrivers(Map<String, List<HeldAction>> held, Map<String, Li
           entry.value.any((HeldExpiredCount count) => count.total > count.acknowledged))
         entry.key,
   ]..sort();
-  return <String>[...withActions, ...countsOnly].take(heldReportMaxDrivers).toList();
+  final List<String> ordered = <String>[...withActions, ...countsOnly];
+  if (ordered.length <= heldReportMaxDrivers) return ordered;
+  // Chaque groupe garde l'ordre ci-dessus.
+  final Set<String> alerting = <String>{
+    for (final String driverId in withActions)
+      if (held[driverId]!.any(_isSafetyAlert)) driverId,
+  };
+  return <String>[
+    ...ordered.where(alerting.contains),
+    ...ordered.where((String driverId) => !alerting.contains(driverId)),
+  ].take(heldReportMaxDrivers).toList();
 }
+
+bool _isSafetyAlert(HeldAction action) => heldActionTypeOf(action.method, action.path) == HeldActionType.safetyAlert;
 
 Map<String, Object?> _driver(String driverId, List<HeldAction> actions, List<HeldExpiredCount> expired) {
   final Map<HeldActionType, int> counts = <HeldActionType, int>{};
@@ -125,7 +138,7 @@ Map<String, Object?> _driver(String driverId, List<HeldAction> actions, List<Hel
   final DateTime? oldest = _oldest(actions);
   final DateTime? oldestAlert = _oldest(<HeldAction>[
     for (final HeldAction action in actions)
-      if (heldActionTypeOf(action.method, action.path) == HeldActionType.safetyAlert) action,
+      if (_isSafetyAlert(action)) action,
   ]);
   return <String, Object?>{
     'driverId': driverId,
