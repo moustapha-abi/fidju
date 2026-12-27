@@ -5,6 +5,9 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [
+      "DEMO-ZG-02 : actions gardées sur un téléphone"
+    ],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -17,6 +20,9 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [
+      "DEMO-ZG-02 : actions gardées mises à jour"
+    ],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -29,6 +35,7 @@
     "contrasteMin": 6.12,
     "contrasteMinTexte": "Encore gardées",
     "contrastesFaibles": [],
+    "annonces": [],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -41,6 +48,7 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -53,6 +61,9 @@
     "contrasteMin": 4.71,
     "contrasteMinTexte": "Alerte close · DEMO-ZG-02 : le télép",
     "contrastesFaibles": [],
+    "annonces": [
+      "DEMO-ZG-02 : alerte close"
+    ],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -65,6 +76,9 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [
+      "DEMO-ZG-03 : actions supprimées, réception à accuser"
+    ],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -77,6 +91,9 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [
+      "DEMO-ZG-03 : actions supprimées, réception à accuser"
+    ],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -89,6 +106,7 @@
     "contrasteMin": 6.12,
     "contrasteMinTexte": "Supprimées à 72 h",
     "contrastesFaibles": [],
+    "annonces": [],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -101,6 +119,7 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -109,10 +128,13 @@
   },
   {
     "fichier": "10-nouvelle-alerte-1280x800.png",
-    "note": "Suppression nouvelle après l’accusé : nouvelle alerte à accuser",
+    "note": "Le 28/12 à 10:24 : suppression nouvelle après l’accusé, nouvelle alerte à accuser",
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [
+      "DEMO-ZG-03 : actions supprimées, réception à accuser"
+    ],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -125,6 +147,7 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -137,6 +160,7 @@
     "contrasteMin": 6.12,
     "contrasteMinTexte": "Supprimées à 72 h",
     "contrastesFaibles": [],
+    "annonces": [],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -149,6 +173,9 @@
     "contrasteMin": 4.71,
     "contrasteMinTexte": "Réception accusée · DEMO-ZG-03 : l’a",
     "contrastesFaibles": [],
+    "annonces": [
+      "DEMO-ZG-03 : réception accusée, alerte close"
+    ],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -161,6 +188,7 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -173,6 +201,9 @@
     "contrasteMin": 6.12,
     "contrasteMinTexte": "Supprimées à 72 h",
     "contrastesFaibles": [],
+    "annonces": [
+      "La prise en charge n’est peut-être pas enregistrée : le serveur n’a pas répondu ou a rencontré une erreur. Réessayez : un nouvel essai ne l’enregistre pas deux fois."
+    ],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -185,6 +216,9 @@
     "contrasteMin": 6.12,
     "contrasteMinTexte": "Supprimées à 72 h",
     "contrastesFaibles": [],
+    "annonces": [
+      "Cette alerte n’est plus à traiter : elle a déjà été prise en charge, peut-être depuis un autre poste, ou elle s’est fermée automatiquement. Votre saisie n’a pas été enregistrée. La liste des alertes est relue."
+    ],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -197,6 +231,7 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -209,6 +244,9 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [
+      "Chargement des actions gardées…"
+    ],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -221,6 +259,9 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [
+      "Les actions gardées n’ont pas pu être lues.Réessayer"
+    ],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -233,6 +274,7 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -245,6 +287,7 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -257,6 +300,7 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],
@@ -269,6 +313,9 @@
     "contrasteMin": 5.43,
     "contrasteMinTexte": "En direct",
     "contrastesFaibles": [],
+    "annonces": [
+      "DEMO-ZG-03 : actions supprimées, réception à accuser"
+    ],
     "cibles": [],
     "debordements": [],
     "erreursConsole": [],

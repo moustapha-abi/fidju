@@ -29,7 +29,7 @@ const ETATS = [
   ['07-actions-supprimees-bas', 'ag-supprimees', 'Même écran défilé : la carte en entier, puis le début de la seconde alerte', { bas: true }],
   ['08-volet-accuser-reception', 'ag-volet-acc', 'Volet d’accusé de réception, des actions restent gardées'],
   ['09-reception-accusee', 'ag-accusee', 'ACKNOWLEDGED après suppression, des actions restent gardées', { bas: true }],
-  ['10-nouvelle-alerte', 'ag-nouvelle', 'Suppression nouvelle après l’accusé : nouvelle alerte à accuser'],
+  ['10-nouvelle-alerte', 'ag-nouvelle', 'Le 28/12 à 10:24 : suppression nouvelle après l’accusé, nouvelle alerte à accuser'],
   ['11-supprimees-plus-rien-garde', 'ag-supprimees-rien', 'Actions supprimées, plus rien de gardé'],
   ['12-volet-accuse-qui-ferme', 'ag-volet-rien', 'Volet : l’accusé ferme l’alerte'],
   ['13-close-par-l-accuse', 'ag-close-acc', 'RESOLVED par l’accusé de réception'],
@@ -100,6 +100,8 @@ function controlesDansLaPage() {
     const a = plan.getBoundingClientRect(), b = plan.closest('.ag-carte-geo').getBoundingClientRect();
     if (Math.abs(a.left - b.left) > 1 || Math.abs(a.top - b.top) > 1 || a.right > b.right + 1 || Math.abs(a.width - b.width) > 2) res.debordements.push('le plan sort de son cadre');
   }
+  /* Aucune zone annoncée ne porte le nom d'un chauffeur : la plaque seule */
+  res.annonces = [...racine.querySelectorAll('[role="status"], [role="alert"], [aria-live]')].map((el) => el.textContent.trim()).filter(Boolean);
   const panneau = racine.querySelector('.ag-panneau');
   res.panneau = panneau ? panneau.textContent : null;
   return res;
@@ -144,9 +146,10 @@ async function ouvrir(navigateur, w, h, etape, erreurs) {
     if (o.sansPanneau && c.panneau !== null) fautes.push('panneau présent pour un autre rôle');
     if (!o.sansPanneau && c.panneau === null) fautes.push('panneau absent');
     if (c.panneau && INTERDITS.test(c.panneau)) fautes.push('texte interdit dans le panneau');
+    if (c.annonces.some((a) => /DÉMO(?!-)/.test(a))) fautes.push('nom de chauffeur dans une zone annoncée');
     const ok = !c.debordements.length && !c.cibles.length && !faibles.length && !erreurs.length && !fautes.length;
     if (!ok) echecs++;
-    bilan.push({ fichier: `${f}-${w}x${h}.png`, note, contrasteMin: Number(pire.toFixed(2)), contrasteMinTexte: pireTxt, contrastesFaibles: faibles, cibles: c.cibles, debordements: c.debordements, erreursConsole: erreurs, fautes, ok });
+    bilan.push({ fichier: `${f}-${w}x${h}.png`, note, contrasteMin: Number(pire.toFixed(2)), contrasteMinTexte: pireTxt, contrastesFaibles: faibles, annonces: c.annonces, cibles: c.cibles, debordements: c.debordements, erreursConsole: erreurs, fautes, ok });
     console.log(`${ok ? 'OK ' : 'KO '} ${f} · contraste min ${pire.toFixed(2)} (${pireTxt}) · débordements ${c.debordements.length} · cibles ${c.cibles.length} · console ${erreurs.length} ${fautes.join(', ')}`);
     if (!ok) console.log(faibles, c.cibles, c.debordements, erreurs);
     await page.close();

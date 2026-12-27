@@ -22,8 +22,11 @@
     supprimees: [['CASH_PAYMENT', 2], ['RIDE_STATUS', 1]] };
   var PAPE_RIEN = vari(PAPE, { gardees: [], depuis: null, fin: null });
   var PAPE_ACC = vari(PAPE, { statut: 'ACKNOWLEDGED', ack: '10:27' });
-  /* Nouvelle alerte après une suppression nouvelle : les seules suppressions nouvelles, et les actions encore gardées */
+  /* Nouvelle alerte après une suppression nouvelle. L'instant est le 28/12/2026 à 10:24 : la plus ancienne action gardée par PAPE (25/12 08:05)
+     a atteint 72 heures le 28/12 à 08:05. Elle porte les seules suppressions nouvelles et les actions encore gardées. */
   var PAPE_NEUVE = vari(PAPE, { gardees: [['RIDE_STATUS', 1]], supprimees: [['CASH_PAYMENT', 1], ['RIDE_STATUS', 1]], depuis: '26/12/2026 · 12:30', age: ['j', 1], fin: '29/12/2026 · 12:30' });
+  /* L'autre alerte, au même instant (28/12 10:24) : mêmes actions, ancienneté d'un jour */
+  var MODOU_28 = vari(MODOU_2, { age: ['j', 1] });
   var SANS_VEHICULE = vari(MODOU, { plaque: null, parc: null });
 
   function vari(base, plus) { var o = {}, k; for (k in base) o[k] = base[k]; for (k in plus) o[k] = plus[k]; return o; }
@@ -77,10 +80,10 @@
     else if (o.kind === 'erreur') corps = '<div class="ag-etat ag-etat-err" role="alert"><p>' + ic('erreur', 20) + '<span>' + t('echecLecture') + '</span></p><button type="button" class="fsb-b fsb-b-s" data-go="ag-flotte">' + t('reessayer') + '</button></div>';
     else if (!alertes.length) corps = '<div class="ag-etat"><p><b>' + t('vide') + '</b></p><p>' + t('videAide') + '</p></div>';
     else corps = '<ul class="ag-liste">' + alertes.map(function (a) { return carteAlerte(a, o); }).join('') + '</ul>';
-    /* Annonce aux lecteurs d'écran : plaque seule, jamais de nom, comme les autres panneaux */
+    /* Annonce aux lecteurs d'écran : plaque seule, jamais de nom, comme les autres panneaux. La ligne visible de fermeture, qui nomme le chauffeur, n'est pas une zone annoncée */
     var annonce = o.annonce ? '<p class="fsb-cache" role="status">' + t('annonce.' + o.annonce[0], { plaque: o.annonce[1] }) + '</p>' : '';
     return '<section class="ag-bloc ag-panneau" aria-labelledby="ag-titre"><h2 id="ag-titre">' + t('titre') + '</h2><div class="ag-lu">' + lu + '</div>' +
-      (o.close ? '<p class="ag-close" role="status">' + ic('valide', 20) + '<span>' + o.close + '</span></p>' : '') + annonce + corps + '</section>';
+      (o.close ? '<p class="ag-close">' + ic('valide', 20) + '<span>' + o.close + '</span></p>' : '') + annonce + corps + '</section>';
   }
 
   /* ---------- Page « Flotte en direct » ---------- */
@@ -152,7 +155,7 @@
   def('ag_volet_pec', { alertes: [MODOU], drawer: [MODOU, { annule: 'ag-flotte', ok: 'ag-prise' }] });
   def('ag_volet_pec_2', { alertes: [MODOU_2], drawer: [MODOU_2, { annule: 'ag-nombres', ok: 'ag-prise' }] });
   def('ag_prise', { alertes: [MODOU_PEC] });
-  def('ag_close_auto', function () { return { alertes: [], close: close('closeAuto', MODOU)() }; });
+  def('ag_close_auto', function () { return { alertes: [], close: close('closeAuto', MODOU)(), annonce: ['close', MODOU.plaque] }; });
   def('ag_depassee', { alertes: [MODOU_DEPASSEE], volet: { modou: 'ag-volet-pec' } });
   def('ag_sans_vehicule', { alertes: [SANS_VEHICULE] });
   def('ag_supprimees', { alertes: [PAPE, MODOU_2], annonce: ['supprimees', PAPE.plaque], volet: { pape: 'ag-volet-acc', modou: 'ag-volet-pec-2' } });
@@ -160,13 +163,13 @@
   def('ag_volet_incertain', { alertes: [PAPE, MODOU_2], drawer: [PAPE, { annule: 'ag-supprimees', ok: 'ag-accusee', incertain: true }] });
   def('ag_volet_perime', { alertes: [PAPE_ACC, MODOU_2], drawer: [PAPE, { perime: true, ferme: 'ag-accusee' }] });
   def('ag_accusee', { alertes: [PAPE_ACC, MODOU_2], volet: { modou: 'ag-volet-pec-2' } });
-  def('ag_nouvelle', { alertes: [PAPE_NEUVE, MODOU_2], volet: { pape: 'ag-volet-neuve', modou: 'ag-volet-pec-2' } });
-  def('ag_volet_neuve', { alertes: [PAPE_NEUVE, MODOU_2], drawer: [PAPE_NEUVE, { annule: 'ag-nouvelle', ok: 'ag-accusee-2' }] });
-  def('ag_accusee_2', { alertes: [vari(PAPE_NEUVE, { statut: 'ACKNOWLEDGED', ack: '10:41' }), MODOU_2] });
+  def('ag_nouvelle', { alertes: [PAPE_NEUVE, MODOU_28], annonce: ['supprimees', PAPE.plaque], volet: { pape: 'ag-volet-neuve', modou: 'ag-volet-pec-2' } });
+  def('ag_volet_neuve', { alertes: [PAPE_NEUVE, MODOU_28], drawer: [PAPE_NEUVE, { annule: 'ag-nouvelle', ok: 'ag-accusee-2' }] });
+  def('ag_accusee_2', { alertes: [vari(PAPE_NEUVE, { statut: 'ACKNOWLEDGED', ack: '10:26' }), MODOU_28] });
   def('ag_supprimees_rien', { alertes: [PAPE_RIEN], volet: { pape: 'ag-volet-rien' } });
   def('ag_volet_rien', { alertes: [PAPE_RIEN], drawer: [PAPE_RIEN, { annule: 'ag-supprimees-rien', ok: 'ag-close-acc' }] });
-  def('ag_close_acc', function () { return { alertes: [], close: close('closeAccuse', PAPE)() }; });
-  def('ag_close_apres_accuse', function () { return { alertes: [MODOU_2], close: close('closeAuto', PAPE)(), volet: { modou: 'ag-volet-pec-2' } }; });
+  def('ag_close_acc', function () { return { alertes: [], close: close('closeAccuse', PAPE)(), annonce: ['closeAccuse', PAPE.plaque] }; });
+  def('ag_close_apres_accuse', function () { return { alertes: [MODOU_2], close: close('closeAuto', PAPE)(), annonce: ['close', PAPE.plaque], volet: { modou: 'ag-volet-pec-2' } }; });
   def('ag_vide', { alertes: [] });
   def('ag_chargement', { kind: 'chargement' });
   def('ag_erreur', { kind: 'erreur' });

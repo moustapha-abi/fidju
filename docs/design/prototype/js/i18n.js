@@ -733,6 +733,8 @@ window.I18N = {
     'bo.ag.annonce.nouvelle': '{plaque} : actions gardées sur un téléphone',
     'bo.ag.annonce.maj': '{plaque} : actions gardées mises à jour',
     'bo.ag.annonce.supprimees': '{plaque} : actions supprimées, réception à accuser',
+    'bo.ag.annonce.close': '{plaque} : alerte close',
+    'bo.ag.annonce.closeAccuse': '{plaque} : réception accusée, alerte close',
     'bo.ag.type.SHIFT_OPEN': 'Prise de service',
     'bo.ag.type.SHIFT_CLOSE': 'Fin de service',
     'bo.ag.type.RIDE_STATUS': 'Étape de course',
