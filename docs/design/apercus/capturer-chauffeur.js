@@ -1,7 +1,7 @@
 // Captures des écrans de l'app chauffeur en téléphone portrait (360 × 800), rendues depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|paye-en-file|annulation-incertaine|rappel-encaissement|signalement|course-annulee|mise-en-service|panne-connexion|tout] [--sans-outfit]
+//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|course|encaissement|wave-qr|alertes|position|alerte-decisions|paye-en-file|annulation-incertaine|rappel-encaissement|signalement|signalement-perdu|course-annulee|mise-en-service|panne-connexion|tout] [--sans-outfit]
 //
 // Lots : « connexion » (écran de connexion, PR #305), « service » (planning, contrôle, kilométrage, hors planning,
 // disponible, service fermé : deuxième pull request de l'issue #301), « course » (course proposée, refusée, vers le passager,
@@ -9,7 +9,7 @@
 // course payée, récapitulatif, fermetures refusées : quatrième pull request), « alertes » (alerte du chauffeur et états
 // d'exception : position indisponible, session expirée, téléphone désactivé, actions en attente d'envoi, rappel hors
 // service : cinquième et dernière pull request), « position » (écran de position du chauffeur selon les choix A2, B1 et C1,
-// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). « paye-en-file » (course payée dont l'encaissement ou la déclaration Wave est en file sans réseau, choix C du 9 décembre 2026, issue #562 ; une capture à 200 % de taille de texte), « annulation-incertaine » (annulation du chauffeur non confirmée et indice de défilement, issue #151 et #301 : états sans réseau, réseau de retour, en cours de traitement, renvoi, et trois captures à 200 % de taille de texte). « rappel-encaissement » (rappel d'un encaissement en espèces en file ou refusé sur « Disponible » et à la fermeture du service, issue #199 : douze captures dont quatre à 130 % de taille de texte). « course-annulee » (course annulée par le passager ou l'opérateur, bouton « Je suis disponible », issue #654 : neuf états à 100 % et quatre à 130 % de taille de texte, contrôle en plus qu'aucun rouge n'est utilisé). « mise-en-service » (écran de mise en service du téléphone de test, APK de recette seulement, ADR 0087, issue #641, proposition 61 : vingt et une captures dont huit à 130 % de taille de texte). « panne-connexion » (service de connexion en panne alors que le réseau marche : encaissement en espèces et déclaration Wave gardés, actions en attente d'envoi ; accueil « Hors service » après une coupure au démarrage, service non lu, options A et B, avec « Actualiser » : issue #699, proposition 63, vingt captures dont sept à 130 % ou 200 % de taille de texte). Sans --lot, tous les états sont joués.
+// message de fin de proposition, échec de lecture avec « Actualiser » : L1-TRK-01), « alerte-decisions » (alerte du chauffeur après les décisions du 6 décembre 2026, L1-SAF-01 : EN_COURSE seulement, envoi inactif sans réseau, seconde alerte). « paye-en-file » (course payée dont l'encaissement ou la déclaration Wave est en file sans réseau, choix C du 9 décembre 2026, issue #562 ; une capture à 200 % de taille de texte), « annulation-incertaine » (annulation du chauffeur non confirmée et indice de défilement, issue #151 et #301 : états sans réseau, réseau de retour, en cours de traitement, renvoi, et trois captures à 200 % de taille de texte). « rappel-encaissement » (rappel d'un encaissement en espèces en file ou refusé sur « Disponible » et à la fermeture du service, issue #199 : douze captures dont quatre à 130 % de taille de texte). « course-annulee » (course annulée par le passager ou l'opérateur, bouton « Je suis disponible », issue #654 : neuf états à 100 % et quatre à 130 % de taille de texte, contrôle en plus qu'aucun rouge n'est utilisé). « mise-en-service » (écran de mise en service du téléphone de test, APK de recette seulement, ADR 0087, issue #641, proposition 61 : vingt et une captures dont huit à 130 % de taille de texte). « panne-connexion » (service de connexion en panne alors que le réseau marche : encaissement en espèces et déclaration Wave gardés, actions en attente d'envoi ; accueil « Hors service » après une coupure au démarrage, service non lu, options A et B, avec « Actualiser » : issue #699, proposition 63, vingt captures dont sept à 130 % ou 200 % de taille de texte). « signalement-perdu » (signalement resté sans suite parce qu'une course est passée devant l'écran de saisie, issue #635, proposition 66 : états à 100 % et à 130 % de taille de texte, options B comprises). Sans --lot, tous les états sont joués.
 //
 // Le script ouvre docs/design/prototype/index.html (file://), joue chaque état listé dans CAPTURES, enregistre
 // l'écran du téléphone (360 × 800 dp, densité 2) puis contrôle l'écran : aucun élément ne déborde du cadre,
@@ -230,6 +230,28 @@ const CAPTURES = [
   { lot: 'rappel-encaissement', f: '11-disponible-sans-rappel-reference', hash: 'p3/dispo-apres', variante: 3 },
   { lot: 'rappel-encaissement', f: '12-disponible-sans-rappel-texte-130-reference', panneauDefile: true, hash: 'p3/dispo-apres', variante: 3, texte: 1.3 },
 
+  // Signalement resté sans suite parce qu'une course est passée devant (issue #635, proposition 66).
+  { lot: 'signalement-perdu', f: '01-non-envoye-course-annulee', hash: 'p1/sig-perdu', sansRouge: true },
+  { lot: 'signalement-perdu', f: '02-non-envoye-course-payee', hash: 'p1/sig-perdu-payee', sansRouge: true },
+  { lot: 'signalement-perdu', f: '03-non-confirme', hash: 'p1/sig-perdu-doute', sansRouge: true },
+  { lot: 'signalement-perdu', f: '04-refuse', hash: 'p1/sig-perdu-refus', sansRouge: true },
+  { lot: 'signalement-perdu', f: '05-non-envoye-sans-reseau', hash: 'p1/sig-perdu', horsLigne: true, sansRouge: true },
+  { lot: 'signalement-perdu', f: '06-refaire-saisie-vide', hash: 'p1/sig-perdu', clics: ['[data-act="sigRefaire"]'], sansRouge: true },
+  { lot: 'signalement-perdu', f: '07-refaire-enregistre', hash: 'p1/sig-reprise-fait', sansRouge: true },
+  { lot: 'signalement-perdu', f: '08-option-b-choix-1-sur-course-payee', hash: 'p1/sig-perdu-paye-b', sansRouge: true },
+  { lot: 'signalement-perdu', f: '09-option-b-choix-2-sans-reprise', hash: 'p1/sig-perdu-sans-reprise', sansRouge: true },
+  { lot: 'signalement-perdu', f: '10-parcours-course-passe-devant', hash: 'p1/c-signaler-an-saisi', clics: ['.pn-bloc .var:has-text("nouvelle course arrive")'], sansRouge: true },
+  { lot: 'signalement-perdu', f: '11-parcours-refus-puis-avis', hash: 'p1/c-signaler-an-saisi', clics: ['.pn-bloc .var:has-text("nouvelle course arrive")', '.appareil button[data-go="sig-perdu"]'], sansRouge: true },
+  { lot: 'signalement-perdu', f: '12-non-envoye-texte-130', hash: 'p1/sig-perdu', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '13-non-confirme-texte-130', hash: 'p1/sig-perdu-doute', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '14-refuse-texte-130', hash: 'p1/sig-perdu-refus', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '15-non-envoye-sans-reseau-texte-130', hash: 'p1/sig-perdu', horsLigne: true, texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '16-non-envoye-course-payee-operateur-texte-130', hash: 'p2/sig-perdu-payee', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '17-option-b-choix-1-sur-course-payee-texte-130', hash: 'p1/sig-perdu-paye-b', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '18-option-b-choix-2-sans-reprise-texte-130', hash: 'p1/sig-perdu-sans-reprise', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '19-refaire-saisie-texte-130', hash: 'p1/sig-reprise-saisi', texte: 1.3, sansRouge: true },
+  { lot: 'signalement-perdu', f: '20-refaire-saisie-course-payee', hash: 'p1/sig-perdu-payee', clics: ['[data-act="sigRefaire"]'], saisie: 'Le passager a insulté le chauffeur pendant la course.', sansRouge: true },
+
   // Signalement d'un passager par le chauffeur (L1-SAF-02, issue #635, proposition 58) : porte d'entrée sur « Course payée » et sur
   // « Disponible » après l'annulation, écran de saisie (vide, saisi, sans réseau), envoi en cours, enregistré, refus 409, 403 et 404,
   // et trois captures à 130 % de taille de texte.
@@ -348,6 +370,11 @@ function controleDansLaPage({ L, H, texte, indice }) {
   app.querySelectorAll('.chf-bas, .chf-cnx, .chf-pan, .chf-dispo, .chf-corps').forEach((z) => {
     if (!texte && z.scrollHeight > z.clientHeight + 1) pb.push('la zone ' + decrit(z) + ' défile (' + z.scrollHeight + ' > ' + z.clientHeight + ')');
   });
+  // Avis « signalement non envoyé » : tout tient sans défilement, à 100 % comme à 130 %
+  app.querySelectorAll('.chf-dispo.avec-retour .chf-pan').forEach((z) => {
+    if (z.scrollHeight > z.clientHeight + 1 || z.getBoundingClientRect().top < boite.top + 31 || z.getBoundingClientRect().bottom > boite.bottom + 0.5) pb.push('avis de signalement : le panneau dépasse ou défile (' + z.scrollHeight + ' / ' + z.clientHeight + ', haut ' + Math.round(z.getBoundingClientRect().top - boite.top) + ')');
+  });
+  app.querySelectorAll('.chf-dispo.avec-retour .btn').forEach((b) => { const r = b.getBoundingClientRect(); if (r.bottom > boite.bottom + 0.5 || r.top < boite.top) pb.push('bouton hors écran : ' + decrit(b)); });
   // Indice de défilement : visible exactement quand la zone qui défile a du contenu en dessous (et seulement alors), sans toucher ni lecture
   app.querySelectorAll('.chf-defile').forEach((z) => {
     const ind = z.parentElement.querySelector('.indice-defile');
@@ -458,6 +485,8 @@ function controleDansLaPage({ L, H, texte, indice }) {
         // Taille de texte à N × : chaque élément qui porte du texte voit sa taille multipliée (les boîtes de hauteur fixe restent)
         await page.evaluate((k) => {
           const app = document.querySelector('.appareil.app-chf');
+          // Texte agrandi : classe lue par le style (les compteurs se replient sous l'avis « signalement non envoyé », comme dans la maquette)
+          app.classList.add('texte-grand');
           // Annulation : au-delà de 130 %, la raison passe dans la zone qui défile, sous le compteur, comme dans l'app (seuls les boutons restent fixés)
           const raison = app.querySelector('.chf-ann .chf-fixe .chf-raison');
           if (raison && k > 1.3) app.querySelector('.chf-ann .chf-defile').appendChild(raison);
