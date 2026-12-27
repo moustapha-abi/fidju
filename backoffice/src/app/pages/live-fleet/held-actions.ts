@@ -15,7 +15,7 @@ import { DOCUMENT } from '@angular/common';
 import { Router } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
-import { Alert } from '../../api/alert.models';
+import { Alert, HeldActionCount } from '../../api/alert.models';
 import { errorMessageKey } from '../../api/problem';
 import { AuthService } from '../../auth/auth.service';
 import { BackHome } from '../../shared/back-home';
@@ -37,6 +37,10 @@ import { driverName, formatPositionTime, positionAge } from './live-fleet-format
  * 72 heures (`Africa/Dakar`). Ni montant, ni course, ni motif, ni passager, ni position : la carte
  * n'est pas cliquable. Sans suppression, « Prendre en charge » (bouton secondaire) ; avec des
  * actions supprimées, « Accuser réception », par le volet commun.
+ *
+ * Une alerte de sécurité gardée ou supprimée (proposition 69) est mise en avant en tête de la carte,
+ * dans un bloc rouge clair, et retirée de la liste des types. Son accusé ici ne vaut pas pour la
+ * ligne du bandeau des alertes de sécurité.
  */
 @Component({
   selector: 'fj-held-actions',
@@ -62,6 +66,16 @@ export class HeldActions {
   protected readonly driverName = driverName;
   protected readonly comment = acknowledgementComment;
   protected readonly expired = hasExpiredActions;
+
+  /** Alertes de sécurité parmi des nombres, mises en avant à part (proposition 69). */
+  protected safetyCount(counts: Alert['heldActions']): number {
+    return counts?.find((entry) => entry.type === 'SAFETY_ALERT')?.count ?? 0;
+  }
+
+  /** Autres types : l'alerte de sécurité n'y est pas comptée une seconde fois. */
+  protected others(counts: Alert['heldActions']): HeldActionCount[] {
+    return (counts ?? []).filter((entry) => entry.type !== 'SAFETY_ALERT');
+  }
   protected readonly dateTime = formatDakarDateTime;
 
   /** Alerte telle qu'elle était à l'ouverture du volet. */

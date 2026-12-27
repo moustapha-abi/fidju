@@ -429,6 +429,8 @@ export class LiveFleet implements OnInit {
     afterRenderEffect(() => {
       this.alerts.state();
       this.alerts.safety();
+      this.alerts.heldSafety();
+      this.alerts.heldReceived();
       this.safetyBanner()?.expandedId();
       this.mode();
       this.zonesFailed();

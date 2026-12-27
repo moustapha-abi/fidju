@@ -51,7 +51,7 @@
       formControlName="comment"
       [attr.aria-invalid]="fieldErrorKey() ? 'true' : null"
       [attr.aria-describedby]="
-        safety()
+        medical()
           ? 'alert-ack-comment-help alert-ack-comment-medical alert-ack-comment-count alert-ack-comment-error'
           : 'alert-ack-comment-help alert-ack-comment-count alert-ack-comment-error'
       "
@@ -60,7 +60,7 @@
     <p class="field-help" id="alert-ack-comment-help">
       {{ 'alertAck.commentHelp' | translate }}
     </p>
-    @if (safety()) {
+    @if (medical()) {
       <p class="field-help" id="alert-ack-comment-medical" data-testid="alert-ack-medical">
         {{ 'alertAck.medicalHelp' | translate }}
       </p>

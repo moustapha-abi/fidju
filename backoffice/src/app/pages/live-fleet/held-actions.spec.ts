@@ -355,4 +355,48 @@ describe('Actions gardées sur un téléphone', () => {
     await settle();
     expect(text(one('held-kept'))).toBe('Encaissement en espèces 9');
   });
+
+  describe('alerte de sécurité mise en avant (proposition 69)', () => {
+    const SECURE = heldAlert({
+      id: 'h-1',
+      heldActions: [
+        { type: 'SAFETY_ALERT', count: 1 },
+        { type: 'CASH_PAYMENT', count: 2 },
+      ],
+      expiredActions: [],
+    });
+
+    it('gardée : bloc en tête avec le nombre, retiré de la liste des types', async () => {
+      await render([SECURE]);
+
+      expect(text(one('held-safety-kept'))).toBe(
+        "Alerte de sécurité gardée 1 À suivre aussi dans les alertes de sécurité, en haut de l'écran.",
+      );
+      expect(text(one('held-kept'))).toBe('Encaissement en espèces 2');
+      expect(one('held-safety-expired')).toBeNull();
+    });
+
+    it('supprimée : second bloc, sans compter deux fois', async () => {
+      await render([
+        heldAlert({
+          id: 'h-1',
+          expiredActions: [
+            { type: 'SAFETY_ALERT', count: 1 },
+            { type: 'RIDE_STATUS', count: 1 },
+          ],
+        }),
+      ]);
+
+      expect(text(one('held-safety-expired'))).toBe('Alerte de sécurité supprimée 1');
+      expect(text(one('held-expired'))).not.toContain('Alerte de sécurité');
+      expect(one('held-safety-kept')).toBeNull();
+    });
+
+    it('sans alerte de sécurité : aucun bloc', async () => {
+      await render();
+
+      expect(one('held-safety-kept')).toBeNull();
+      expect(one('held-safety-expired')).toBeNull();
+    });
+  });
 });

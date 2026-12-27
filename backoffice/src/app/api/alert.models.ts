@@ -21,7 +21,11 @@ export type AlertType =
   | 'MAINTENANCE_DUE'
   | 'DRIVER_LICENSE_EXPIRING'
   | 'OFF_SCHEDULE_SHIFT'
-  | 'HELD_DRIVER_ACTIONS';
+  | 'HELD_DRIVER_ACTIONS'
+  | 'HELD_SAFETY_ALERT';
+
+/** `components.schemas.HeldSafetyAlertOutcome` : ce qu'est devenue l'alerte de sécurité gardée. */
+export type HeldSafetyOutcome = 'SAFETY_ALERT_RECEIVED' | 'EXPIRED_ON_PHONE' | 'NO_LONGER_HELD';
 
 /** `components.schemas.HeldDriverActionType` : une valeur inconnue est lue comme `OTHER`. */
 export const HELD_ACTION_TYPES = [
@@ -87,14 +91,19 @@ export interface Alert {
   /** Passager de la course, pour une alerte `SAFETY`. */
   passenger?: SafetyPassenger | null;
   createdAt: DateTimeUtc;
-  /** `HELD_DRIVER_ACTIONS` : actions encore gardées sur le téléphone. */
+  /**
+   * `HELD_DRIVER_ACTIONS` : actions encore gardées sur le téléphone. `HELD_SAFETY_ALERT` : la seule
+   * entrée `SAFETY_ALERT` (dernières valeurs connues une fois l'alerte perdue).
+   */
   heldActions?: HeldActionCount[] | null;
-  /** `HELD_DRIVER_ACTIONS` : heure de la plus ancienne action encore gardée. */
+  /** `HELD_DRIVER_ACTIONS`, `HELD_SAFETY_ALERT` : heure de la plus ancienne (alerte) gardée. */
   heldSince?: DateTimeUtc | null;
-  /** `HELD_DRIVER_ACTIONS` : `heldSince` plus 72 heures. */
+  /** `HELD_DRIVER_ACTIONS`, `HELD_SAFETY_ALERT` : `heldSince` plus 72 heures. */
   heldExpiresAt?: DateTimeUtc | null;
   /** `HELD_DRIVER_ACTIONS` : actions supprimées à 72 heures, cumulées. */
   expiredActions?: HeldActionCount[] | null;
+  /** `HELD_SAFETY_ALERT` : issue, `null` tant que l'alerte est en cours. */
+  heldSafetyOutcome?: HeldSafetyOutcome | null;
   acknowledgedAt?: DateTimeUtc | null;
   /**
    * Auteur de la prise en charge (`acknowledgeAlert`) : le back-office n'en affiche que le rôle,

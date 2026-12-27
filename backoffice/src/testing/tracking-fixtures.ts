@@ -235,3 +235,29 @@ export function heldAlert(overrides: Partial<Alert> = {}): Alert {
   };
   return { ...received, ...overrides };
 }
+
+/**
+ * Alerte de sécurité gardée sur le téléphone (`HELD_SAFETY_ALERT`) ouverte, en cours ; `tabletId`
+ * est au contrat mais n'est jamais lu.
+ */
+export function heldSafetyAlert(overrides: Partial<Alert> = {}): Alert {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000a9',
+    type: 'HELD_SAFETY_ALERT',
+    status: 'OPEN',
+    vehicle: {
+      id: '0193f0c2-0000-7000-8000-000000000002',
+      plateNumber: 'DEMO-ZG-02',
+      fleetNumber: '02',
+    },
+    driver: { id: '0193f0c2-0000-7000-8000-0000000000c2', firstName: 'Modou', lastName: 'DÉMO' },
+    heldActions: [{ type: 'SAFETY_ALERT', count: 1 }],
+    heldSince: '2026-12-27T09:12:00Z',
+    heldExpiresAt: '2026-12-30T09:12:00Z',
+    heldSafetyOutcome: null,
+    position: null,
+    rideId: null,
+    createdAt: '2026-12-27T09:20:00Z',
+    ...overrides,
+  };
+}

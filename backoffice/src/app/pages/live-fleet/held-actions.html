@@ -97,6 +97,30 @@
             </p>
           </div>
 
+          @if (safetyCount(alert.heldActions); as kept) {
+            <div class="security" data-testid="held-safety-kept">
+              <p class="security-title">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3.5 2.5 20h19L12 3.5ZM12 10v4.5M12 17.2v.3" />
+                </svg>
+                <span>{{ 'liveFleet.held.security.kept' | translate }}</span>
+                <span class="security-count">{{ kept }}</span>
+              </p>
+              <p>{{ 'liveFleet.held.security.banner' | translate }}</p>
+            </div>
+          }
+          @if (safetyCount(alert.expiredActions); as lost) {
+            <div class="security" data-testid="held-safety-expired">
+              <p class="security-title">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3.5 2.5 20h19L12 3.5ZM12 10v4.5M12 17.2v.3" />
+                </svg>
+                <span>{{ 'liveFleet.held.security.expired' | translate }}</span>
+                <span class="security-count">{{ lost }}</span>
+              </p>
+            </div>
+          }
+
           @if (suppressed) {
             <div class="box" data-testid="held-expired">
               <p class="box-title">
@@ -107,7 +131,7 @@
               </p>
               <p>{{ 'liveFleet.held.expiredText' | translate }}</p>
               <dl class="counts">
-                @for (entry of alert.expiredActions; track entry.type) {
+                @for (entry of others(alert.expiredActions); track entry.type) {
                   <div>
                     <dt>{{ 'liveFleet.held.type.' + entry.type | translate }}</dt>
                     <dd>{{ entry.count }}</dd>
@@ -134,7 +158,7 @@
           @if (alert.heldActions?.length) {
             <p class="sub-title">{{ 'liveFleet.held.kept' | translate }}</p>
             <dl class="counts" data-testid="held-kept">
-              @for (entry of alert.heldActions; track entry.type) {
+              @for (entry of others(alert.heldActions); track entry.type) {
                 <div>
                   <dt>{{ 'liveFleet.held.type.' + entry.type | translate }}</dt>
                   <dd>{{ entry.count }}</dd>

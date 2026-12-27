@@ -8,6 +8,7 @@ import { ApiError, toApiError } from '../../api/problem';
 import { AlertFeed, applyAlert } from '../../realtime/alert-feed';
 import { ALERTS_TOPIC, RealtimeEnvelope, RealtimeService } from '../../realtime/realtime.service';
 import { ListChangeAnnouncer, ListChanges, LiveMessage } from '../../shared/live-message';
+import { heldSafetyCount, isLostHeldSafety } from './held-safety';
 
 /** Type d'alerte du panneau « Tablettes silencieuses » (L1-TRK-02). */
 export const SILENT_TABLET_ALERT_TYPE: AlertType = 'TABLET_SILENT';
@@ -15,14 +16,18 @@ export const SILENT_TABLET_ALERT_TYPE: AlertType = 'TABLET_SILENT';
 /** Type d'alerte du bandeau « Alertes de sécurité » (L1-SAF-01, partie 3a). */
 export const SAFETY_ALERT_TYPE: AlertType = 'SAFETY';
 
+/** Alerte de sécurité gardée sur le téléphone, dans le même bandeau (L1-DRV-01, proposition 69). */
+export const HELD_SAFETY_ALERT_TYPE: AlertType = 'HELD_SAFETY_ALERT';
+
 /** Type d'alerte du panneau « Sorties de zone » (L1-TRK-03, partie 3b, ADR 0063). */
 export const OUT_OF_ZONE_ALERT_TYPE: AlertType = 'OUT_OF_ZONE';
 
-/** Types suivis par l'écran : une seule lecture et un seul abonnement pour les trois. */
+/** Types suivis par l'écran : une seule lecture et un seul abonnement pour les quatre. */
 export const FLEET_ALERT_TYPES: readonly AlertType[] = [
   SILENT_TABLET_ALERT_TYPE,
   SAFETY_ALERT_TYPE,
   OUT_OF_ZONE_ALERT_TYPE,
+  HELD_SAFETY_ALERT_TYPE,
 ];
 
 type AlertsKind = 'loading' | 'loaded' | 'error';
@@ -43,6 +48,30 @@ export interface SilentTabletAlertsState {
 export interface AlertNotice {
   readonly key: string;
   readonly params?: Record<string, string>;
+}
+
+/** Alerte gardée fermée par l'arrivée de l'alerte réelle : ligne verte du bandeau. */
+export interface HeldReceivedLine {
+  readonly id: string;
+  /** Immatriculation seule, jamais le nom du chauffeur. */
+  readonly plate: string;
+}
+
+/** Ce que le bandeau montre d'une alerte : un changement de l'un d'eux change sa liste. */
+function bannerContent(items: readonly Alert[]): string {
+  return items
+    .filter((alert) => alert.type === SAFETY_ALERT_TYPE || alert.type === HELD_SAFETY_ALERT_TYPE)
+    .map((alert) =>
+      [
+        alert.id,
+        alert.status,
+        alert.escalatedBySmsAt,
+        alert.heldSafetyOutcome,
+        alert.heldSince,
+        alert.type === HELD_SAFETY_ALERT_TYPE ? heldSafetyCount(alert) : '',
+      ].join(':'),
+    )
+    .join('|');
 }
 
 const INITIAL: SilentTabletAlertsState = { kind: 'loading', items: [], error: null };
@@ -152,6 +181,9 @@ export class FleetAlertsStore {
   private readonly safetyAnnouncer = new ListChangeAnnouncer<Alert, AlertNotice>(
     this.urgent,
     (changes) => this.safetyNotice(changes),
+    // Alerte gardée devenue perdue sous le même identifiant : réception à accuser.
+    (before, after) =>
+      !isLostHeldSafety(before) && isLostHeldSafety(after) && after.status === 'OPEN',
   );
 
   /** Tablettes silencieuses ouvertes ou prises en charge. */
@@ -162,6 +194,17 @@ export class FleetAlertsStore {
   readonly safety = computed(() =>
     this.current().items.filter((alert) => alert.type === SAFETY_ALERT_TYPE),
   );
+  /** Alertes de sécurité gardées sur un téléphone, à traiter ou prises en charge. */
+  readonly heldSafety = computed(() =>
+    this.current().items.filter((alert) => alert.type === HELD_SAFETY_ALERT_TYPE),
+  );
+  private readonly receivedLines = signal<readonly HeldReceivedLine[]>([]);
+  /**
+   * Alertes gardées fermées par l'arrivée de l'alerte réelle, jusqu'au changement suivant du
+   * bandeau. Connues par le message de fermeture seul : une fermeture découverte par une relecture
+   * n'en dit pas l'issue et ne fait pas de ligne.
+   */
+  readonly heldReceived = this.receivedLines.asReadonly();
   /**
    * Sorties de zone à traiter (`OPEN`), dans l'ordre d'arrivée de la liste : une sortie prise en
    * charge n'est plus affichée (ADR 0063, décision 4 : l'accusé la ferme).
@@ -236,6 +279,7 @@ export class FleetAlertsStore {
     this.resyncAfterRead = false;
     this.failed.set(false);
     this.current.set(INITIAL);
+    this.receivedLines.set([]);
     this.announcement.set(null);
     this.zoneAnnouncement.set(null);
     this.request?.unsubscribe();
@@ -339,6 +383,7 @@ export class FleetAlertsStore {
     const { items } = applyAlert(state.items, retained);
     if (items !== state.items) {
       this.current.set({ ...state, items });
+      this.followReceived(state.items, items, retained);
     }
   }
 
@@ -368,6 +413,7 @@ export class FleetAlertsStore {
       return;
     }
     this.current.set({ ...state, items: outcome.items });
+    this.followReceived(state.items, outcome.items, alert);
     if (
       message.type === 'ALERT_RAISED' &&
       outcome.change === 'added' &&
@@ -390,6 +436,29 @@ export class FleetAlertsStore {
       return;
     }
     this.refresh(true);
+  }
+
+  /**
+   * Ligne verte du bandeau : posée quand une alerte gardée affichée se ferme par l'arrivée de
+   * l'alerte réelle (`closing`), retirée au changement suivant du bandeau.
+   */
+  private followReceived(before: readonly Alert[], after: readonly Alert[], closing?: Alert): void {
+    if (bannerContent(before) === bannerContent(after)) {
+      return;
+    }
+    const arrived =
+      closing?.type === HELD_SAFETY_ALERT_TYPE &&
+      closing.status === 'RESOLVED' &&
+      closing.heldSafetyOutcome === 'SAFETY_ALERT_RECEIVED' &&
+      before.some((alert) => alert.id === closing.id);
+    this.receivedLines.set(arrived ? [{ id: closing.id, plate: this.heldPlate(closing) }] : []);
+  }
+
+  private heldPlate(alert: Alert): string {
+    return (
+      alert.vehicle?.plateNumber ||
+      (this.translate.instant('liveFleet.heldSafety.unknownVehicle') as string)
+    );
   }
 
   /** Lecture réussie : la resynchronisation n'est plus due si la lecture a suivi l'abonnement. */
@@ -418,7 +487,11 @@ export class FleetAlertsStore {
 
   /** Réponse fusionnée avec les messages déjà appliqués ou reçus pendant la lecture. */
   private loaded(response: readonly Alert[]): void {
-    const items = this.feed.reconcile(response, this.current().items);
+    const before = this.current();
+    const items = this.feed.reconcile(response, before.items);
+    if (before.kind === 'loaded') {
+      this.followReceived(before.items, items);
+    }
     this.lastRead.set(new Date());
     this.current.set({ kind: 'loaded', items, error: null });
     // Lecture réussie : le direct, fermé par un refus d'accès, est rouvert (une seule fois).
@@ -432,6 +505,7 @@ export class FleetAlertsStore {
   private fail(error: ApiError): void {
     this.failed.set(false);
     this.raised.set(null);
+    this.receivedLines.set([]);
     this.current.set({ kind: 'error', items: [], error });
     this.announcement.set(null);
     this.zoneAnnouncement.set(null);
@@ -465,7 +539,7 @@ export class FleetAlertsStore {
   }
 
   /**
-   * Alertes de sécurité à accuser (`OPEN`) présentes à la première liste affichée (lecture de
+   * Alertes de sécurité à accuser et alertes gardées à traiter (`OPEN`) présentes à la première liste affichée (lecture de
    * l'opérateur, ou relecture réussie après un échec du chargement) : reçues pendant la lecture,
    * que `receive` ne pouvait pas annoncer faute de liste, ou rendues par le serveur. Rien n'en a
    * été annoncé jusque-là : pas de doublon avec le flux. Résumé sans nom ni position ; rien si
@@ -474,6 +548,26 @@ export class FleetAlertsStore {
    */
   private announcePendingSafety(): void {
     const pending = this.safety().filter((alert) => alert.status === 'OPEN').length;
+    const held = this.heldSafety().filter((alert) => alert.status === 'OPEN').length;
+    if (held > 0) {
+      const t = (key: string, params?: Record<string, string>) =>
+        this.translate.instant(key, params) as string;
+      const parts = [
+        ...(pending === 0
+          ? []
+          : [
+              t(`liveFleet.safety.summary${pending === 1 ? 'One' : 'Many'}`, {
+                count: String(pending),
+              }),
+            ]),
+        t(`liveFleet.heldSafety.summary${held === 1 ? 'One' : 'Many'}`, { count: String(held) }),
+      ];
+      this.urgent.set({
+        key: 'liveFleet.safety.announce.changed',
+        params: { changes: parts.join(' ; ') },
+      });
+      return;
+    }
     if (pending === 0) {
       return;
     }
@@ -495,7 +589,10 @@ export class FleetAlertsStore {
     const only = (type: AlertType) => (list: readonly Alert[]) =>
       list.filter((alert) => alert.type === type);
     const silent = only(SILENT_TABLET_ALERT_TYPE);
-    const safety = only(SAFETY_ALERT_TYPE);
+    const safety = (list: readonly Alert[]) =>
+      list.filter(
+        (alert) => alert.type === SAFETY_ALERT_TYPE || alert.type === HELD_SAFETY_ALERT_TYPE,
+      );
     this.zoneAnnouncer.announce(before.filter(isOpenOutOfZone), after.filter(isOpenOutOfZone));
     this.safetyAnnouncer.announce(safety(before), safety(after));
     return this.changeAnnouncer.announce(silent(before), silent(after));
@@ -529,28 +626,60 @@ export class FleetAlertsStore {
 
   /**
    * Alertes de sécurité closes puis apparues, par immatriculation du véhicule : « Alerte de
-   * sécurité : DEMO-ZG-02, déclenchée par le passager. » Jamais de nom ni de coordonnée.
+   * sécurité : DEMO-ZG-02, déclenchée par le passager. » Jamais de nom ni de coordonnée. Une
+   * alerte gardée devenue perdue, sous le même identifiant ou remplacée par une nouvelle alerte en
+   * attente d'accusé, dit que sa réception est à accuser ; l'alerte remplacée n'est pas dite close.
    */
-  private safetyNotice({ raised, closed }: ListChanges<Alert>): AlertNotice {
+  private safetyNotice({ raised, closed, changed }: ListChanges<Alert>): AlertNotice {
     const t = (key: string, params?: Record<string, string>) =>
       this.translate.instant(key, params) as string;
     const plate = (alert: Alert) =>
       alert.vehicle?.plateNumber || t('liveFleet.alerts.unknownVehicle');
+    const held = (alert: Alert) => alert.type === HELD_SAFETY_ALERT_TYPE;
+    // Alerte gardée : immatriculation seule, comme les autres annonces.
+    const heldClosed = (alert: Alert) =>
+      this.receivedLines().some((line) => line.id === alert.id)
+        ? t('liveFleet.heldSafety.received', { plate: this.heldPlate(alert) })
+        : t('liveFleet.held.announce.closed', { plate: this.heldPlate(alert) });
+    const lost = (alert: Alert) => isLostHeldSafety(alert) && alert.status === 'OPEN';
+    const heldLost = (alert: Alert) =>
+      t('liveFleet.heldSafety.announceLost', { plate: this.heldPlate(alert) });
+    // Alerte gardée prise en charge puis perdue : le cœur la ferme et en ouvre une autre.
+    const replaced = (old: Alert) =>
+      held(old) &&
+      !isLostHeldSafety(old) &&
+      !this.receivedLines().some((line) => line.id === old.id) &&
+      raised.some((next) => lost(next) && !!old.driver && next.driver?.id === old.driver.id);
+    const gone = closed.filter((alert) => !replaced(alert));
     const changes = [
-      ...closed.map((alert) => t('liveFleet.safety.announce.closed', { plate: plate(alert) })),
-      ...raised.map((alert) =>
-        t(
+      ...gone.map((alert) =>
+        held(alert)
+          ? heldClosed(alert)
+          : t('liveFleet.safety.announce.closed', { plate: plate(alert) }),
+      ),
+      ...changed.map(heldLost),
+      ...raised.map((alert) => {
+        if (lost(alert)) {
+          return heldLost(alert);
+        }
+        if (held(alert)) {
+          return t('liveFleet.heldSafety.announce', { plate: this.heldPlate(alert) });
+        }
+        return t(
           alert.raisedBy?.role === 'DRIVER'
             ? 'liveFleet.safety.announce.raisedByDriver'
             : alert.raisedBy?.role === 'PASSENGER'
               ? 'liveFleet.safety.announce.raisedByPassenger'
               : 'liveFleet.safety.announce.raised',
           { plate: plate(alert) },
-        ),
-      ),
+        );
+      }),
     ];
     return {
-      key: 'liveFleet.safety.announce.changed',
+      // Alertes gardées seules : la phrase se lit sans le préfixe des alertes de sécurité.
+      key: [...gone, ...changed, ...raised].every(held)
+        ? 'liveFleet.heldSafety.announceOnly'
+        : 'liveFleet.safety.announce.changed',
       params: { changes: changes.join(' ; ') },
     };
   }
