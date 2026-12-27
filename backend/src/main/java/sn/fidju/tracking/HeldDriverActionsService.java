@@ -23,8 +23,9 @@ import sn.fidju.tracking.HeldDriverActionsRules.Current;
 import sn.fidju.tracking.HeldDriverActionsRules.Held;
 
 /**
- * {@code reportHeldDriverActions} (ADR 0014, arbitrage 3 ; ADR 0092 ; contrat 3.28.0) : applique le signalement complet
- * d'un téléphone à ses alertes {@code HELD_DRIVER_ACTIONS}. Une entrée d'un chauffeur inconnu et un service qui n'est
+ * {@code reportHeldDriverActions} (ADR 0014, arbitrage 3 ; ADR 0092 et 0093 ; contrat 3.29.0) : applique le signalement complet
+ * d'un téléphone à ses alertes {@code HELD_DRIVER_ACTIONS} et, pour les alertes de sécurité gardées, {@code HELD_SAFETY_ALERT}
+ * ({@link HeldSafetyAlerts}). Une entrée d'un chauffeur inconnu et un service qui n'est
  * pas le sien sont ignorés sans refus, pour ne rien révéler. Aucun événement publié.
  *
  * <p>Journal : identifiants techniques et heures de départ des totaux seulement.
@@ -35,6 +36,7 @@ class HeldDriverActionsService {
     private static final Logger LOG = LoggerFactory.getLogger(HeldDriverActionsService.class);
 
     private final HeldDriverActionsRepository reports;
+    private final HeldSafetyAlerts safetyAlerts;
     private final AlertRepository alerts;
     private final AlertMessages messages;
     private final UserDirectory users;
@@ -44,6 +46,7 @@ class HeldDriverActionsService {
 
     HeldDriverActionsService(
             HeldDriverActionsRepository reports,
+            HeldSafetyAlerts safetyAlerts,
             AlertRepository alerts,
             AlertMessages messages,
             UserDirectory users,
@@ -51,6 +54,7 @@ class HeldDriverActionsService {
             IdGenerator ids,
             Clock clock) {
         this.reports = reports;
+        this.safetyAlerts = safetyAlerts;
         this.alerts = alerts;
         this.messages = messages;
         this.users = users;
@@ -80,6 +84,7 @@ class HeldDriverActionsService {
                 stale ? previous.get().lastReportedAt() : reportedAt, countersStartedAt));
 
         Map<UUID, UUID> unresolved = reports.unresolvedAlertsByDriver(tabletId);
+        Map<UUID, UUID> currentSafety = safetyAlerts.currentByDriver(tabletId);
         Set<UUID> listed = new HashSet<>();
         for (HeldDriverActionsReport.Driver driver : report.drivers()) {
             UUID driverId = driver.driverId();
@@ -95,11 +100,24 @@ class HeldDriverActionsService {
                     driver.oldestHeldAt() == null ? null : driver.oldestHeldAt().truncatedTo(ChronoUnit.MILLIS));
             apply(tablet, driverId, shiftOf(tabletId, driverId, driver.shiftId()), unresolved.get(driverId), held,
                     newlyExpired, now);
+            if (!stale) {
+                Instant since = driver.oldestHeldSafetyAlertAt() == null
+                        ? null
+                        : driver.oldestHeldSafetyAlertAt().truncatedTo(ChronoUnit.MILLIS);
+                safetyAlerts.apply(tablet, driverId, currentSafety.get(driverId),
+                        new HeldSafetyAlertRules.Held(driver.held().count(HeldDriverActionType.SAFETY_ALERT), since),
+                        newlyExpired.count(HeldDriverActionType.SAFETY_ALERT), now);
+            }
         }
         if (!stale) {
             unresolved.forEach((driverId, alertId) -> {
                 if (!listed.contains(driverId)) {
                     apply(tablet, driverId, null, alertId, Held.NOTHING, HeldDriverActionCounts.NONE, now);
+                }
+            });
+            currentSafety.forEach((driverId, alertId) -> {
+                if (!listed.contains(driverId)) {
+                    safetyAlerts.apply(tablet, driverId, alertId, HeldSafetyAlertRules.Held.NOTHING, 0, now);
                 }
             });
         }

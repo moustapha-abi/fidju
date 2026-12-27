@@ -51,11 +51,11 @@ class HeldDriverActionsReportTests {
         rejected(new Request(AT, null, List.of()), "countersStartedAt");
         rejected(new Request(AT, AT, null), "drivers");
         rejected(of(Collections.singletonList(null)), "drivers[0]");
-        rejected(of(List.of(new DriverRequest(null, null, List.of(), null, List.of()))), "drivers[0].driverId");
+        rejected(of(List.of(new DriverRequest(null, null, List.of(), null, null, List.of()))), "drivers[0].driverId");
         rejected(one(null, null, List.of()), "drivers[0].heldActions");
         rejected(one(List.of(), null, null), "drivers[0].expiredActionTotals");
         rejected(of(IntStream.range(0, 11)
-                        .mapToObj(i -> new DriverRequest(UUID.randomUUID(), null, List.of(), null, List.of()))
+                        .mapToObj(i -> new DriverRequest(UUID.randomUUID(), null, List.of(), null, null, List.of()))
                         .toList()),
                 "drivers");
     }
@@ -63,7 +63,7 @@ class HeldDriverActionsReportTests {
     @Test
     void driversAndTypesAppearOnce() {
         UUID driver = UUID.randomUUID();
-        DriverRequest entry = new DriverRequest(driver, null, List.of(), null, List.of());
+        DriverRequest entry = new DriverRequest(driver, null, List.of(), null, null, List.of());
         rejected(of(List.of(entry, entry)), "drivers[1].driverId");
         rejected(one(List.of(CASH, CASH), AT, List.of()), "drivers[0].heldActions");
         rejected(one(List.of(), null, List.of(CASH, CASH)), "drivers[0].expiredActionTotals");
@@ -76,8 +76,37 @@ class HeldDriverActionsReportTests {
         rejected(one(List.of(), AT, List.of()), "drivers[0].oldestHeldAt");
     }
 
+    @Test
+    void theOldestSafetyAlertTimeGoesWithAHeldSafetyAlertButMayBeMissing() {
+        Item safety = new Item(HeldDriverActionType.SAFETY_ALERT, 1);
+        assertThat(one(List.of(safety), AT, List.of()).validated().drivers().get(0).oldestHeldSafetyAlertAt()).isNull();
+        assertThat(withSafetyTime(List.of(safety), AT).validated().drivers().get(0).oldestHeldSafetyAlertAt())
+                .isEqualTo(AT);
+        rejected(withSafetyTime(List.of(CASH), AT), "drivers[0].oldestHeldSafetyAlertAt");
+        rejected(withSafetyTime(List.of(safety), Instant.MAX), "drivers[0].oldestHeldSafetyAlertAt");
+        rejected(withSafetyTime(List.of(safety), Instant.MIN), "drivers[0].oldestHeldSafetyAlertAt");
+    }
+
+    @Test
+    void theFingerprintOnlyChangesWhenTheSafetyTimeIsSent() {
+        Item safety = new Item(HeldDriverActionType.SAFETY_ALERT, 1);
+        UUID driver = UUID.randomUUID();
+        String without = of(List.of(new DriverRequest(driver, null, List.of(safety), AT, null, List.of())))
+                .validated().fingerprint();
+        String with = of(List.of(new DriverRequest(driver, null, List.of(safety), AT, AT, List.of())))
+                .validated().fingerprint();
+
+        // Empreinte d'avant 3.29.0 inchangée : un rejeu à cheval sur le déploiement reste reconnu.
+        assertThat(without).endsWith("|" + AT + "|{}").isNotEqualTo(with);
+        assertThat(with).startsWith(without);
+    }
+
+    private static Request withSafetyTime(List<Item> held, Instant safetySince) {
+        return of(List.of(new DriverRequest(UUID.randomUUID(), null, held, AT, safetySince, List.of())));
+    }
+
     private static Request one(List<Item> held, Instant oldest, List<Item> expired) {
-        return of(List.of(new DriverRequest(UUID.randomUUID(), null, held, oldest, expired)));
+        return of(List.of(new DriverRequest(UUID.randomUUID(), null, held, oldest, null, expired)));
     }
 
     private static Request of(List<DriverRequest> drivers) {

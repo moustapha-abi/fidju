@@ -133,6 +133,8 @@ class AlertViews {
             String maintenancePlanLabel,
             String passengerName) {
         var held = alert.heldDetail();
+        // ADR 0093 : le téléphone d'une alerte de sécurité gardée reste au registre, il n'est jamais servi.
+        boolean tabletServed = held != null && alert.type() != AlertType.HELD_SAFETY_ALERT;
         return new Alert(
                 alert.id(),
                 alert.type(),
@@ -161,11 +163,13 @@ class AlertViews {
                 alert.safety() == null || alert.safety().passengerId() == null
                         ? null
                         : new Alert.PassengerView(alert.safety().passengerId(), passengerName),
-                held == null ? null : held.tabletId(),
+                tabletServed ? held.tabletId() : null,
                 held == null ? null : held.held().items(),
                 held == null ? null : held.heldSince(),
                 held == null || held.heldSince() == null ? null : held.heldSince().plus(HELD_ACTIONS_MAX_AGE),
-                held == null ? null : held.expired().items());
+                held == null || held.expired() == null ? null : held.expired().items(),
+                held == null ? null : held.safetyOutcome(),
+                held == null ? null : held.safetyAlertId());
     }
 
     private Optional<VehicleView> vehicle(UUID vehicleId) {

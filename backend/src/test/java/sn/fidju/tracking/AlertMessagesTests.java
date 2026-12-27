@@ -84,7 +84,8 @@ class AlertMessagesTests {
     // ---------------------------------------------------------------- destination selon le type
 
     @ParameterizedTest
-    @EnumSource(value = AlertType.class, names = {"TABLET_SILENT", "OUT_OF_ZONE", "SAFETY", "MAINTENANCE_DUE"})
+    @EnumSource(value = AlertType.class, names = {"TABLET_SILENT", "OUT_OF_ZONE", "SAFETY", "MAINTENANCE_DUE",
+            "HELD_SAFETY_ALERT"})
     void theAlertsOfTheBackOfficeGoToTopicAlerts(AlertType type) {
         assertThat(AlertMessages.destination(type)).contains("/topic/alerts");
     }

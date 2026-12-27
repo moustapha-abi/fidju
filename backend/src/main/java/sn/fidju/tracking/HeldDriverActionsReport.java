@@ -36,6 +36,10 @@ record HeldDriverActionsReport(Instant reportedAt, Instant countersStartedAt, Li
             text.append("\n").append(driver.driverId()).append('|').append(driver.shiftId()).append('|')
                     .append(driver.held().byType()).append('|').append(driver.oldestHeldAt()).append('|')
                     .append(driver.expiredTotals().byType());
+            // Ajoutée seulement si elle est envoyée : l'empreinte d'un signalement sans elle reste celle d'avant 3.29.0.
+            if (driver.oldestHeldSafetyAlertAt() != null) {
+                text.append('|').append(driver.oldestHeldSafetyAlertAt());
+            }
         }
         return text.toString();
     }
@@ -51,6 +55,8 @@ record HeldDriverActionsReport(Instant reportedAt, Instant countersStartedAt, Li
      *
      * @param shiftId service connu du téléphone, {@code null} sinon
      * @param oldestHeldAt {@code null} si et seulement si {@code held} est vide
+     * @param oldestHeldSafetyAlertAt {@code null} sans {@code SAFETY_ALERT} gardée, ou d'un téléphone qui ne l'envoie
+     *     pas encore
      * @param expiredTotals totaux cumulés des actions supprimées à 72 heures, pas un écart
      */
     record Driver(
@@ -58,6 +64,7 @@ record HeldDriverActionsReport(Instant reportedAt, Instant countersStartedAt, Li
             UUID shiftId,
             HeldDriverActionCounts held,
             Instant oldestHeldAt,
+            Instant oldestHeldSafetyAlertAt,
             HeldDriverActionCounts expiredTotals) {
 
         @Override
@@ -77,7 +84,8 @@ record HeldDriverActionsReport(Instant reportedAt, Instant countersStartedAt, Li
         /**
          * @throws PositionException {@code VALIDATION_ERROR} : champ obligatoire absent, heure hors de
          *     {@link #EARLIEST} à {@link #LATEST}, liste trop longue, chauffeur ou
-         *     type répété, compte nul ou négatif, {@code oldestHeldAt} incohérent avec {@code heldActions}, ou
+         *     type répété, compte nul ou négatif, {@code oldestHeldAt} incohérent avec {@code heldActions},
+         *     {@code oldestHeldSafetyAlertAt} sans {@code SAFETY_ALERT} dans {@code heldActions}, ou
          *     {@code countersStartedAt} postérieur à {@code reportedAt}
          */
         HeldDriverActionsReport validated() {
@@ -113,11 +121,21 @@ record HeldDriverActionsReport(Instant reportedAt, Instant countersStartedAt, Li
                 if (driver.oldestHeldAt() != null) {
                     bounded(driver.oldestHeldAt(), path + ".oldestHeldAt");
                 }
+                // Obligatoire avec une SAFETY_ALERT, mais son absence est admise (téléphone pas encore à jour).
+                if (driver.oldestHeldSafetyAlertAt() != null) {
+                    String field = path + ".oldestHeldSafetyAlertAt";
+                    if (held.count(HeldDriverActionType.SAFETY_ALERT) == 0) {
+                        throw PositionException.invalid(
+                                field, "Le champ oldestHeldSafetyAlertAt exige une SAFETY_ALERT dans heldActions.");
+                    }
+                    bounded(driver.oldestHeldSafetyAlertAt(), field);
+                }
                 result.add(new Driver(
                         driver.driverId(),
                         driver.shiftId(),
                         held,
                         driver.oldestHeldAt(),
+                        driver.oldestHeldSafetyAlertAt(),
                         counts(driver.expiredActionTotals(), path + ".expiredActionTotals")));
             }
             return new HeldDriverActionsReport(reportedAt, countersStartedAt, result);
@@ -161,6 +179,7 @@ record HeldDriverActionsReport(Instant reportedAt, Instant countersStartedAt, Li
             UUID shiftId,
             List<HeldDriverActionCounts.Item> heldActions,
             Instant oldestHeldAt,
+            Instant oldestHeldSafetyAlertAt,
             List<HeldDriverActionCounts.Item> expiredActionTotals) {
 
         @Override

@@ -32,7 +32,7 @@ class AlertRepository {
             + " acknowledged_at, acknowledged_by_id, acknowledged_by_role, acknowledgement_comment, resolved_at,"
             + " maintenance_plan_id, due_odometer_km, due_date, last_maintenance_record_id,"
             + " raised_by_id, raised_by_role, passenger_id, escalated_by_sms_at,"
-            + " tablet_id, held_actions, held_since, expired_actions";
+            + " tablet_id, held_actions, held_since, expired_actions, held_safety_outcome, safety_alert_id";
 
     /**
      * Alerte « entretien dû » ouverte, sauf si une alerte de ce type non résolue existe déjà pour le plan (index unique
@@ -124,7 +124,7 @@ class AlertRepository {
             Safety safety,
             HeldDetail heldDetail) {
 
-        /** Alerte qui n'est pas de type {@code HELD_DRIVER_ACTIONS}. */
+        /** Alerte qui n'est pas de type {@code HELD_DRIVER_ACTIONS} ni {@code HELD_SAFETY_ALERT}. */
         StoredAlert(
                 UUID id,
                 AlertType type,
@@ -179,9 +179,27 @@ class AlertRepository {
         }
     }
 
-    /** Téléphone et comptes d'une alerte {@code HELD_DRIVER_ACTIONS} (V57). */
+    /**
+     * Téléphone et comptes d'une alerte {@code HELD_DRIVER_ACTIONS} (V57) ou {@code HELD_SAFETY_ALERT} (V58).
+     *
+     * @param expired actions supprimées, {@code null} pour {@code HELD_SAFETY_ALERT}
+     * @param safetyOutcome issue d'une alerte {@code HELD_SAFETY_ALERT}, {@code null} tant qu'elle est en cours et pour
+     *     l'autre type
+     * @param safetyAlertId alerte {@code SAFETY} réelle, avec la seule issue {@code SAFETY_ALERT_RECEIVED}
+     */
     record HeldDetail(
-            UUID tabletId, HeldDriverActionCounts held, Instant heldSince, HeldDriverActionCounts expired) {}
+            UUID tabletId,
+            HeldDriverActionCounts held,
+            Instant heldSince,
+            HeldDriverActionCounts expired,
+            HeldSafetyAlertOutcome safetyOutcome,
+            UUID safetyAlertId) {
+
+        /** Alerte {@code HELD_DRIVER_ACTIONS}. */
+        HeldDetail(UUID tabletId, HeldDriverActionCounts held, Instant heldSince, HeldDriverActionCounts expired) {
+            this(tabletId, held, heldSince, expired, null, null);
+        }
+    }
 
     /**
      * Auteur du déclenchement et passager de la course d'une alerte {@code SAFETY} : identifiants de compte seulement,
@@ -731,7 +749,7 @@ class AlertRepository {
                 heldDetail(rs));
     }
 
-    /** Détail d'une alerte {@code HELD_DRIVER_ACTIONS}, {@code null} pour une alerte sans téléphone. */
+    /** Détail d'une alerte d'actions ou d'alerte de sécurité gardées, {@code null} pour une alerte sans téléphone. */
     private static HeldDetail heldDetail(ResultSet rs) throws SQLException {
         UUID tabletId = rs.getObject("tablet_id", UUID.class);
         if (tabletId == null) {
@@ -741,7 +759,13 @@ class AlertRepository {
                 tabletId,
                 HeldDriverActionCounts.fromJson(rs.getString("held_actions")),
                 instant(rs, "held_since"),
-                HeldDriverActionCounts.fromJson(rs.getString("expired_actions")));
+                rs.getString("expired_actions") == null
+                        ? null
+                        : HeldDriverActionCounts.fromJson(rs.getString("expired_actions")),
+                rs.getString("held_safety_outcome") == null
+                        ? null
+                        : HeldSafetyAlertOutcome.valueOf(rs.getString("held_safety_outcome")),
+                rs.getObject("safety_alert_id", UUID.class));
     }
 
     /** Auteur et passager d'une alerte {@code SAFETY}, {@code null} pour une alerte sans auteur. */
