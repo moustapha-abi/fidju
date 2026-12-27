@@ -693,10 +693,12 @@ window.I18N = {
     'bo.sa.medicalHelp': 'Ne notez aucun détail médical.',
     'bo.sa.annuler': 'Annuler',
     'bo.sa.fermer': 'Fermer',
-    /* Libellés nouveaux, proposés au product owner (README, proposition 66) */
+    /* Libellés nouveaux (README, proposition 67) */
     'bo.sa.details': 'Détails',
     'bo.sa.detailsLabel': 'Détails de l\'alerte de sécurité de {plate}',
-    'bo.sa.scroll': '{n} alertes : faites défiler la liste pour les voir toutes',
+    'bo.sa.par.passager': 'par le passager',
+    'bo.sa.par.chauffeur': 'par le chauffeur',
+    'bo.sa.scroll': '{n} alertes : faites défiler les alertes accusées pour les voir toutes',
     'bo.flotte.vehicules': 'Véhicules',
     'bo.flotte.tricycle': 'Tricycle {n}',
     'bo.flotte.etat.course': 'En course',

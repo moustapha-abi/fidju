@@ -5,7 +5,7 @@
 //
 // Ouvre docs/design/prototype/index.html (file://), rejoue l'étape « Alerte reçue au back-office » et ses cas,
 // enregistre l'écran seul à 1280 × 800 et 1440 × 900 (facteur d'échelle 2) et contrôle pour chaque état : carte et
-// boutons de zoom visibles sans défiler (carte entière, repère de l'alerte compris, tant qu'aucune alerte n'est dépliée), débordements, zones tactiles d'au moins 48 px et contraste AA dans le
+// boutons de zoom visibles sans défiler (carte entière, repère de l'alerte compris, tant qu'aucune alerte n'est dépliée ni trop d'alertes à accuser), alertes à accuser jamais cachées, débordements, zones tactiles d'au moins 48 px et contraste AA dans le
 // bandeau, erreurs de console. La police Outfit du site est chargée pour la capture. Données toutes fictives.
 // Code de retour 1 si un contrôle échoue.
 
@@ -22,7 +22,7 @@ const ETATS = [
   { f: '01-une-alerte-a-accuser-1280x800', gestes: [] },
   { f: '02-une-a-accuser-une-accusee-1280x800', gestes: [cas('Une à accuser, une accusée')] },
   { f: '03-trois-alertes-1280x800', gestes: [cas('Trois alertes, dont une sans position')] },
-  { f: '04-quatre-alertes-liste-defilante-1280x800', gestes: [cas('Quatre alertes')] },
+  { f: '04-quatre-alertes-accusees-defilantes-1280x800', gestes: [cas('Quatre alertes')] },
   { f: '05-alerte-depliee-1280x800', gestes: [{ clic: '[data-act="saDetail"][data-v="a1"]' }], depliee: true },
   { f: '06-accusee-depliee-avec-commentaire-1280x800', gestes: [cas('Une à accuser, une accusée'), { clic: '[data-act="saDetail"][data-v="a2"]' }], depliee: true },
   { f: '07-trois-alertes-depliee-sms-1280x800', gestes: [cas('Trois alertes, dont une sans position'), { clic: '[data-act="saDetail"][data-v="a3"]' }], depliee: true },
@@ -31,6 +31,10 @@ const ETATS = [
   { f: '10-reception-accusee-1280x800', gestes: [{ clic: '[data-act="saAccuser"][data-v="a1"]' }, { clic: '[data-act="saEnvoyer"]' }] },
   { f: '11-une-alerte-a-accuser-1440x900', gestes: [], grand: true },
   { f: '12-trois-alertes-1440x900', gestes: [cas('Trois alertes, dont une sans position')], grand: true },
+  { f: '13-cinq-alertes-dont-trois-accusees-1280x800', gestes: [cas('Cinq alertes')] },
+  { f: '14-cinq-alertes-accusees-defilees-1280x800', gestes: [cas('Cinq alertes')], defiler: true },
+  /* Plus d'alertes à accuser que la fenêtre n'en loge au-dessus de la carte : la carte passe en partie sous le pli */
+  { f: '15-six-alertes-cinq-a-accuser-1280x800', gestes: [cas('Six alertes')], deborde: true },
 ];
 
 (async () => {
@@ -61,6 +65,7 @@ const ETATS = [
     }, taille);
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(250);
+    if (e.defiler) await page.evaluate(() => { const l = document.querySelector('.sa-liste.bornee'); l.scrollTop = l.scrollHeight; });
     const r = await page.evaluate(() => {
       const boite = (s) => document.querySelector(s).getBoundingClientRect();
       const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
@@ -76,22 +81,24 @@ const ETATS = [
         if (el.tagName === 'BUTTON') { const b = el.getBoundingClientRect(); if (b.width < 48 || b.height < 48) petites.push(el.textContent); }
         if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) coupes.push(el.className || el.tagName);
       });
-      const main = boite('.bo-main'), mq = [...document.querySelectorAll('.sa-rangee .carte text')].find((t) => t.textContent === 'Alerte de sécurité'), m = mq && mq.getBoundingClientRect(), carte = boite('.sa-rangee .bo-carte'), zoom = boite('.sa-zoom'), liste = document.querySelector('.sa-liste');
+      const main = boite('.bo-main'), mq = [...document.querySelectorAll('.sa-rangee .carte text')].find((t) => t.textContent === 'Alerte de sécurité'), m = mq && mq.getBoundingClientRect(), carte = boite('.sa-rangee .bo-carte'), zoom = boite('.sa-zoom'), bornee = document.querySelector('.sa-liste.bornee');
+      /* Une alerte à accuser n'est jamais dans une zone qui défile et reste entière dans la fenêtre */
+      const cachees = [...document.querySelectorAll('.sa-carte.aaccuser')].filter((x) => { const b = x.getBoundingClientRect(); return x.closest('.bornee') || b.top < main.top || b.bottom > main.bottom; }).length;
       /* Le nom d'un passager ne sort jamais du bandeau */
       const hors = document.querySelector('.appareil').cloneNode(true);
       hors.querySelectorAll('.sa').forEach((n) => n.remove());
-      const passagerHorsBandeau = /(Awa|Binta|Moussa|Ndèye) DÉMO/.test(hors.textContent);
+      const passagerHorsBandeau = /(Awa|Binta|Moussa|Ndèye|Coumba|Sény|Yaya|Astou) DÉMO/.test(hors.textContent);
       return {
         passagerHorsBandeau,
         marqueurVisible: !!m && m.top >= carte.top && m.bottom <= carte.bottom,
         hauteurBandeau: Math.round(boite('.sa').height), hautCarte: Math.round(carte.top), carte: Math.round(carte.height),
         carteVisible: Math.round(Math.min(carte.bottom, main.bottom) - carte.top), zoomVisible: zoom.bottom <= main.bottom && zoom.top >= main.top,
-        contrasteMin: Math.round(Math.min(...contrastes) * 100) / 100, petites, coupes, listeDefile: liste.scrollHeight > liste.clientHeight,
+        contrasteMin: Math.round(Math.min(...contrastes) * 100) / 100, petites, coupes, cachees, accuseesDefilent: !!bornee && bornee.scrollHeight > bornee.clientHeight,
       };
     });
     const marqueur = r.marqueurVisible;
     await page.screenshot({ path: path.join(sortie, e.f + '.png') });
-    const ko = erreurs.length || r.petites.length || r.coupes.length || r.passagerHorsBandeau || r.contrasteMin < 4.5 || !r.zoomVisible || (!e.depliee && r.carteVisible < r.carte) || !marqueur;
+    const ko = erreurs.length || r.petites.length || r.coupes.length || r.passagerHorsBandeau || r.contrasteMin < 4.5 || r.cachees || (!e.deborde && (!r.zoomVisible || !marqueur || (!e.depliee && r.carteVisible < r.carte)));
     if (ko) echecs++;
     console.log(e.f, JSON.stringify(r), erreurs.length ? erreurs : '', ko ? 'ECHEC' : 'ok');
     await page.close();

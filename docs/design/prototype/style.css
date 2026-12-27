@@ -1314,22 +1314,26 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .sa-tete p { font-size: 14px; font-weight: 600; }
 .sa-tete .sa-defiler { margin-left: auto; }
 .sa-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.sa-liste.bornee { max-height: 204px; overflow-y: auto; scroll-snap-type: y mandatory; }
-.sa-liste.bornee:has(.ouverte) { max-height: 312px; }
-.sa-carte { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "qui plier actions" "det det det"; align-items: center; column-gap: 12px; flex: none; min-height: 64px; padding: 8px 12px; border-radius: 12px; scroll-snap-align: start; }
+.sa-liste + .sa-liste { margin-top: 6px; }
+/* Seules les alertes accusées défilent, au-delà de trois alertes */
+.sa-liste.bornee { max-height: calc(var(--sa-vis) * 70px - 6px); overflow-y: auto; scroll-snap-type: y mandatory; }
+.sa-liste.bornee:has(.ouverte) { max-height: calc(var(--sa-vis) * 70px + 102px); }
+.sa-carte { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "qui plier actions" "det det det"; align-items: center; column-gap: 12px; flex: none; min-height: 64px; padding: 3px 12px; border-radius: 12px; scroll-snap-align: start; }
 .sa-carte.aaccuser { background: var(--rouge); color: var(--blanc); }
 .sa-carte.accusee { background: var(--blanc); color: var(--noir); box-shadow: inset 0 0 0 3px var(--rouge); }
 .sa-carte.choisie { box-shadow: inset 0 0 0 4px var(--noir); }
 /* Accusée et choisie : le contour rouge de l'accusé reste, un anneau noir à l'intérieur marque la sélection */
 .sa-carte.accusee.choisie { box-shadow: inset 0 0 0 3px var(--rouge), inset 0 0 0 6px var(--noir); }
 .sa-qui { grid-area: qui; min-width: 0; font-variant-numeric: tabular-nums; }
-.sa-qui p { display: flex; align-items: center; gap: 8px; white-space: nowrap; line-height: 24px; }
+.sa-qui p { display: flex; align-items: center; gap: 8px; white-space: nowrap; line-height: 22px; }
 .sa-qui b { font-size: 17px; font-weight: 800; }
 .sa-num { font-size: 13px; }
 .sa-statut { padding: 0 9px; border-radius: 999px; font-size: 12.5px; line-height: 20px; font-weight: 700; }
 .aaccuser .sa-statut { background: var(--blanc); color: var(--rouge); }
 .accusee .sa-statut { background: var(--rouge); color: var(--blanc); }
-.sa-heure { font-size: 14px; font-weight: 600; }
+.sa-qui .sa-heure { display: block; font-size: 13px; line-height: 18px; font-weight: 600; }
+.sa-sms { font-weight: 800; }
+.sa-carte.ouverte { padding-bottom: 8px; }
 .sa-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; min-width: 48px; padding: 0 12px; border-radius: 12px; background: var(--blanc); color: var(--noir); box-shadow: inset 0 0 0 2px var(--noir); font-size: 14px; font-weight: 700; white-space: nowrap; }
 .sa-plier { grid-area: plier; background: transparent; }
 .aaccuser .sa-plier { color: var(--blanc); box-shadow: inset 0 0 0 2px var(--blanc); }

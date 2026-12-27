@@ -296,10 +296,16 @@
     a3: { n: '07', heure: '10:29:48', age: { minutes: 4 }, chauffeur: 'Ablaye DÉMO', passager: 'Moussa DÉMO', parChauffeur: true, position: null, sms: '10:32:30' },
     a2: { n: '05', heure: '10:26:05', age: { minutes: 7 }, chauffeur: 'Fatou DÉMO', passager: 'Binta DÉMO', parChauffeur: true, position: '10:26:02', x: 320, y: 400,
       accuse: '10:27:30', commentaire: 'Chauffeur rappelé, la course continue. Exemple fictif.' },
-    a4: { n: '04', heure: '10:14:20', age: { minutes: 19 }, chauffeur: 'Ibou DÉMO', passager: 'Ndèye DÉMO', position: '10:14:18', x: 302, y: 612, accuse: '10:15:02' }
+    a4: { n: '04', heure: '10:14:20', age: { minutes: 19 }, chauffeur: 'Ibou DÉMO', passager: 'Ndèye DÉMO', position: '10:14:18', x: 302, y: 612, accuse: '10:15:02' },
+    a5: { n: '01', heure: '10:11:40', age: { minutes: 22 }, chauffeur: 'Lamine DÉMO', passager: 'Coumba DÉMO', position: '10:11:38', x: 612, y: 372, sms: '10:14:00', accuse: '10:14:45' },
+    a6: { n: '03', heure: '10:09:15', age: { minutes: 24 }, chauffeur: 'Pape DÉMO', passager: 'Sény DÉMO', position: '10:09:12', x: 668, y: 560, sms: '10:12:00' },
+    a7: { n: '06', heure: '10:06:30', age: { minutes: 27 }, chauffeur: 'Khady DÉMO', passager: 'Yaya DÉMO', parChauffeur: true, position: '10:06:28', x: 430, y: 300, sms: '10:09:00' },
+    a8: { n: '08', heure: '10:02:10', age: { minutes: 31 }, chauffeur: 'Sékou DÉMO', passager: 'Astou DÉMO', position: null, sms: '10:04:30' }
   };
-  /* Ordre de la liste : de la plus récente à la plus ancienne (inchangé) */
-  var CAS = { une: ['a1'], deux: ['a1', 'a2'], trois: ['a1', 'a3', 'a2'], quatre: ['a1', 'a3', 'a2', 'a4'] };
+  /* Ordre : de la plus récente à la plus ancienne. Au-delà de trois alertes, les alertes à accuser sont groupées
+     en tête (jamais dans une zone qui défile), les accusées suivent ; chaque groupe garde cet ordre. */
+  var CAS = { une: ['a1'], deux: ['a1', 'a2'], trois: ['a1', 'a3', 'a2'], quatre: ['a1', 'a3', 'a2', 'a4'],
+    cinq: ['a1', 'a2', 'a4', 'a5', 'a6'], cinqAccuser: ['a1', 'a3', 'a2', 'a6', 'a7', 'a8'] };
 
   function alertes(d) {
     return CAS[d.saCas || 'une'].map(function (id) {
@@ -320,7 +326,6 @@
     var det = '<div class="sa-det" id="sa-det-' + a.id + '"' + (ouvert ? '' : ' hidden') + '>' +
       '<dl class="sa-pers"><div><dt>' + c.t('bo.sa.raisedBy') + '</dt><dd>' + qui + '</dd></div><div><dt>' + c.t('bo.sa.passenger') + '</dt><dd>' + a.passager + '</dd></div><div><dt>' + c.t('bo.sa.driver') + '</dt><dd>' + a.chauffeur + '</dd></div></dl>' +
       (a.position ? '<p class="sa-pos">' + c.t('bo.sa.positionAt', { at: a.position }) + '</p>' : '') +
-      (a.sms ? '<p class="sa-fort">' + c.t('bo.sa.escalatedAt', { at: a.sms }) + '</p>' : '') +
       (a.accuse ? '<p class="sa-fort">' + c.t('bo.sa.ackAtBy', { at: a.accuse, role: c.t('bo.sa.role.operateur') }) + '</p>' : '') +
       (a.accuse && a.commentaire ? '<div class="sa-comm"><p>' + c.t('bo.sa.ackComment') + '</p><p>' + a.commentaire + '</p></div>' : '') +
       '</div>';
@@ -329,7 +334,8 @@
     };
     return '<li class="sa-carte ' + (a.aAccuser ? 'aaccuser' : 'accusee') + (d.saSel === a.id ? ' choisie' : '') + (ouvert ? ' ouverte' : '') + '" tabindex="-1" data-alerte="' + a.id + '" aria-label="' + ui.esc(c.t('bo.sa.cardLabel', v)) + '">' +
       '<div class="sa-qui"><p><b>' + a.plaque + '</b><span class="sa-num">' + c.t('bo.sa.fleetNumber', { n: a.n }) + '</span><span class="sa-statut">' + c.t(a.aAccuser ? 'bo.sa.status.OPEN' : 'bo.sa.status.ACKNOWLEDGED') + '</span></p>' +
-      '<p class="sa-heure">' + c.t('bo.sa.since', { at: a.heure }) + ' · ' + age + '</p></div>' +
+      '<p class="sa-heure">' + c.t('bo.sa.since', { at: a.heure }) + ' ' + c.t(a.parChauffeur ? 'bo.sa.par.chauffeur' : 'bo.sa.par.passager') + '</p>' +
+      '<p class="sa-heure">' + age + (a.sms ? ' · <span class="sa-sms">' + c.t('bo.sa.escalatedAt', { at: a.sms }) + '</span>' : '') + '</p></div>' +
       '<button type="button" class="sa-btn sa-plier" data-act="saDetail" data-v="' + a.id + '" aria-expanded="' + ouvert + '" aria-controls="sa-det-' + a.id + '" aria-label="' + ui.esc(c.t('bo.sa.detailsLabel', v)) + '">' + c.t('bo.sa.details') + ic('bas', 18) + '</button>' +
       det +
       '<div class="sa-actions">' +
@@ -339,12 +345,26 @@
       '</div></li>';
   }
 
+  /* Répartition des lignes du bandeau. Jusqu'à trois alertes : une seule liste, rien ne défile. Au-delà : toutes les
+     alertes à accuser sont affichées ; les accusées occupent ce qui reste des trois lignes (une au moins) et défilent. */
+  function repartition(liste) {
+    if (liste.length <= 3) return { fixes: liste, defilantes: [], visibles: 0, lignes: liste.length };
+    var fixes = liste.filter(function (a) { return a.aAccuser; });
+    var defilantes = liste.filter(function (a) { return !a.aAccuser; });
+    var visibles = Math.min(defilantes.length, Math.max(1, 3 - fixes.length));
+    return { fixes: fixes, defilantes: defilantes, visibles: visibles, lignes: fixes.length + visibles };
+  }
+
   function bandeauAlertes(c, d, liste) {
     var n = liste.filter(function (a) { return a.aAccuser; }).length;
     var resume = n === 0 ? c.t('bo.sa.summaryNone') : n === 1 ? c.t('bo.sa.summaryOne') : c.t('bo.sa.summaryMany', { count: n });
+    var r = repartition(liste);
+    var ul = function (classe, items, style) {
+      return items.length ? '<ul class="sa-liste' + classe + '"' + (style || '') + '>' + items.map(function (a) { return carteAlerte(c, d, a); }).join('') + '</ul>' : '';
+    };
     return '<section class="sa" aria-labelledby="sa-titre"><div class="sa-tete"><h2 id="sa-titre" tabindex="-1">' + c.t('bo.sa.title') + '</h2><p>' + resume + '</p>' +
-      (liste.length > 3 ? '<p class="sa-defiler">' + c.t('bo.sa.scroll', { n: liste.length }) + '</p>' : '') + '</div>' +
-      '<ul class="sa-liste' + (liste.length > 3 ? ' bornee' : '') + '">' + liste.map(function (a) { return carteAlerte(c, d, a); }).join('') + '</ul></section>';
+      (r.defilantes.length > r.visibles ? '<p class="sa-defiler">' + c.t('bo.sa.scroll', { n: liste.length }) + '</p>' : '') + '</div>' +
+      ul('', r.fixes) + ul(' bornee', r.defilantes, ' style="--sa-vis:' + r.visibles + '"') + '</section>';
   }
 
   /* Volet commun d'accusé de réception, tel que livré (AlertAcknowledgementForm) */
@@ -372,9 +392,9 @@
     }, '02');
     var choisie = liste.filter(function (a) { return a.id === d.saSel; })[0];
     /* Tant qu'un bandeau est affiché, la carte prend la hauteur restante de la fenêtre (240 px au moins). Hauteur du
-       bandeau replié : 109, 179 ou 249 px pour une, deux, trois lignes et plus ; déplier une alerte ne redimensionne pas la carte. */
-    var hBandeau = 39 + 70 * Math.min(liste.length, 3);
-    var carteHtml = carte({ w: 580, h: 490 - hBandeau, vue: choisie ? [choisie.x - 372, choisie.y - 307, 744, 614] : [130, 150, 744, 614], tricycles: parc.tricycles, reperes: ['marche', 'gare<', 'hopital'] });
+       bandeau replié : 39 px et 70 px par ligne affichée ; déplier une alerte ne redimensionne pas la carte. */
+    var hBandeau = 39 + 70 * repartition(liste).lignes;
+    var carteHtml = carte({ w: 580, h: Math.max(240, 490 - hBandeau), vue: choisie ? [choisie.x - 372, choisie.y - 307, 744, 614] : [130, 150, 744, 614], tricycles: parc.tricycles, reperes: ['marche', 'gare<', 'hopital'] });
     var zoom = '<div class="sa-zoom"><button type="button" aria-label="' + c.t('bo.sa.zoomIn') + '" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">+</button><button type="button" aria-label="' + c.t('bo.sa.zoomOut') + '" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">−</button></div>';
     var volet = d.saVolet ? liste.filter(function (a) { return a.id === d.saVolet; })[0] : null;
     var contenu = '<div class="bo-reel-page"><div class="sa-titre-page"><h1>' + c.t('bo.sa.pageTitle') + '</h1><button type="button" class="btn btn-p bo-btn" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('bo.sa.creer') + '</button></div>' +
