@@ -329,6 +329,7 @@ window.I18N = {
     'd.origine.op': 'Opérateur',
     'd.lieu.gare': 'Gare routière · entrée principale',
 
+    'd.carte.indisponible': 'La carte ne peut pas s’afficher pour le moment.',
     'd.vers.prise': 'Prise en charge',
     'd.vers.passager': 'Passager : {p}',
     'd.vers.appeler': 'Appeler le passager',

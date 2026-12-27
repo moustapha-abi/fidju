@@ -293,7 +293,7 @@
 
   /* Gabarit « course » : carte (bandeau hors réseau et repère de distance posés dessus), puis panneau noir */
   function ecranCourse(c, d, o) {
-    return ui.barreChf(c) + '<div class="chf-dispo"><div class="chf-carte">' + o.carte + (o.sansHl ? '' : hl(c, d, o.hlSansPromesse)) + '</div>' +
+    return ui.barreChf(c) + '<div class="chf-dispo"><div class="chf-carte' + (o.clsCarte ? ' ' + o.clsCarte : '') + '">' + o.carte + (o.sansHl ? '' : hl(c, d, o.hlSansPromesse)) + '</div>' +
       '<div class="chf-pan chf-course' + (o.cls ? ' ' + o.cls : '') + '">' + o.corps + '</div></div>';
   }
   /* Distance et temps restants, en dernière ligne du bloc du lieu (valeurs d'exemple ; l'app les lit dans la course).
@@ -361,6 +361,13 @@
       '<button type="button" class="btn btn-p tab-btn" ' + (d.accepteVers ? 'data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"' : 'data-go="c-surplace"') + '>' + c.t('d.vers.arrive') + '</button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-toast="' + ui.esc(c.t('d.vers.appelToast')) + '">' + ic('telephone', 26) + c.t('d.vers.appeler') + '</button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" ' + (d.accepteVers ? 'data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"' : 'data-go="c-annuler"') + '>' + c.t('d.vers.annuler') + '</button>';
+    /* Carte réelle (charte, gabarit « course ») : indisponible, un message neutre ; course sans point, pas de carte
+       du tout (la place reste noire, sans repère). Le bandeau « Hors réseau » reste au même endroit. */
+    if (d.carteEtat === 'indisponible') {
+      var indispo = '<div class="chf-indispo" role="status">' + ic('carte', 32) + '<span>' + c.t('d.carte.indisponible') + '</span></div>';
+      return ecranCourse(c, d, { carte: indispo, corps: corps, clsCarte: 'indispo' });
+    }
+    if (d.carteEtat === 'sanspoint') return ecranCourse(c, d, { carte: '', corps: corps, clsCarte: 'sans-point' });
     return ecranCourse(c, d, { carte: carteApproche(operateur, 340), corps: corps });
   };
 
