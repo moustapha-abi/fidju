@@ -842,12 +842,15 @@ Widget _available(
                           ),
                         ),
                       ),
-                      Text(
-                        l10n.serviceAvailableWaiting,
-                        style: (compact ? text.bodyLarge! : text.titleLarge!).copyWith(
-                          color: FidjuColors.white,
+                      // Avis affiché et texte agrandi : l'icône et « Disponible » seuls, pour
+                      // que rien ne passe sous le bord.
+                      if (!(compact && largeText))
+                        Text(
+                          l10n.serviceAvailableWaiting,
+                          style: (compact ? text.bodyLarge! : text.titleLarge!).copyWith(
+                            color: FidjuColors.white,
+                          ),
                         ),
-                      ),
                       if (!compact)
                         Text(
                           l10n.serviceAvailableHint,

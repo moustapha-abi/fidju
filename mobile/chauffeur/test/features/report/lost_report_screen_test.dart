@@ -14,6 +14,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../ride/ride_captures_test.dart' show loadFonts;
 import 'lost_report_harness.dart';
 import 'report_fakes.dart';
 
@@ -21,6 +22,8 @@ import 'report_fakes.dart';
 /// fermé l'écran de saisie (L1-SAF-02, proposition 66 du design).
 void main() {
   setUpAll(DakarTime.ensureInitialized);
+  // Vraies polices : la police de test, plus large qu'Outfit, ferait défiler à 130 %.
+  setUpAll(loadFonts);
 
   const Key card = ValueKey<String>('avis-signalement-sans-suite');
 
@@ -40,9 +43,13 @@ void main() {
   }
 
   /// Envoi retenu, une proposition passe devant, puis le cœur rend [result].
-  Future<LostReportScenario> lostWhileSending(WidgetTester tester, ReportResult? result) async {
+  Future<LostReportScenario> lostWhileSending(
+    WidgetTester tester,
+    ReportResult? result, {
+    double textScale = 1.0,
+  }) async {
     final LostReportScenario s = LostReportScenario(tester);
-    await s.start();
+    await s.start(textScale: textScale);
     await s.openReport();
     await s.write();
     s.reports.gate = Completer<void>();
@@ -98,6 +105,7 @@ void main() {
     final LostReportScenario s = await lostBeforeSending(tester);
 
     expect(find.text(s.fr.serviceAvailableHint), findsNothing);
+    expect(find.text(s.fr.serviceAvailableWaiting), findsOneWidget);
     expect(find.byType(DayCountersView), findsOneWidget);
 
     await s.tapButton(s.fr.lostReportDismiss);
@@ -116,6 +124,23 @@ void main() {
     expect(tester.takeException(), isNull);
     await s.tapButton(s.fr.lostReportDismiss);
     expect(find.byType(DayCountersView), findsOneWidget);
+    await s.finish();
+  });
+
+  testWidgets('texte à 130 %, « non confirmé » : « Disponible » seul, rien à faire défiler', (
+    tester,
+  ) async {
+    final LostReportScenario s = await lostWhileSending(
+      tester,
+      const ReportRetry(offline: false, failure: ReportFailure.serverBusy),
+      textScale: 1.3,
+    );
+
+    expect(find.text(s.fr.lostReportUnconfirmedTitle), findsOneWidget);
+    expect(find.text(s.fr.serviceAvailableTitle), findsOneWidget);
+    expect(find.text(s.fr.serviceAvailableWaiting), findsNothing);
+    expect(find.byKey(const ValueKey<String>('scroll-hint')), findsNothing);
+    expect(tester.takeException(), isNull);
     await s.finish();
   });
 

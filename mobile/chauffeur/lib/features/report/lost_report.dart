@@ -118,6 +118,15 @@ class LostReportNotifier extends Notifier<LostReport?> {
       state = lost._as(LostReportKind.unconfirmed, canRetake: previous.canRetake);
       return;
     }
+    // Reprise refusée d'un envoi non confirmé : le premier a pu être reçu, l'avis ne devient
+    // pas « refusé », et la reprise n'est plus offerte.
+    if (previous != null &&
+        previous.rideId == lost.rideId &&
+        previous.kind == LostReportKind.unconfirmed &&
+        lost.kind == LostReportKind.refused) {
+      state = lost._as(LostReportKind.unconfirmed, canRetake: false);
+      return;
+    }
     state = lost;
   }
 

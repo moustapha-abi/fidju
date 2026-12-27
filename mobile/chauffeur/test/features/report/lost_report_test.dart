@@ -118,6 +118,20 @@ void main() {
     });
   });
 
+  group('reprise refusée', () {
+    test('après un envoi non confirmé : « non confirmé », sans reprise', () {
+      final ProviderContainer container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(lostReportProvider.notifier)
+        ..record(LostReport.of(report(textLocked: true), closingRideId: closing)!)
+        ..record(LostReport.of(report(failure: ReportFailure.refused), closingRideId: 'autre')!);
+
+      final LostReport lost = container.read(lostReportProvider)!;
+      expect(lost.kind, LostReportKind.unconfirmed);
+      expect(lost.canRetake, isFalse);
+    });
+  });
+
   group('course hélée', () {
     Future<LostReport?> hail(FakeHailedGateway gateway, FakeLocationReader reader) async {
       final ProviderContainer container = hailedContainer(gateway, reader: reader);
