@@ -29,8 +29,22 @@
   var MODOU_28 = vari(MODOU_2, { age: ['j', 1] });
   var SANS_VEHICULE = vari(MODOU, { plaque: null, parc: null });
 
+  /* Alerte de sécurité parmi les actions gardées, puis supprimée (proposition 69) */
+  var MODOU_SECU = vari(MODOU, { gardees: [['SAFETY_ALERT', 1], ['CASH_PAYMENT', 2], ['RIDE_STATUS', 3]], depuis: '27/12/2026 · 09:12', age: ['h', 1, 12], fin: '30/12/2026 · 09:12' });
+  var PAPE_SECU = vari(PAPE, { supprimees: [['SAFETY_ALERT', 1], ['CASH_PAYMENT', 2], ['RIDE_STATUS', 1]] });
+
   function vari(base, plus) { var o = {}, k; for (k in base) o[k] = base[k]; for (k in plus) o[k] = plus[k]; return o; }
   function plaque(a) { return a.plaque || T('bo.ag.vehiculeInconnu'); }
+
+  /* Alerte de sécurité d'abord, à part des autres types (proposition 69). Le nombre n'est pas répété dans la liste. */
+  var secu = function (l) { return l.filter(function (x) { return x[0] === 'SAFETY_ALERT'; })[0]; };
+  var autres = function (l) { return l.filter(function (x) { return x[0] !== 'SAFETY_ALERT'; }); };
+  function miseEnAvant(a) {
+    var g = secu(a.gardees), s = secu(a.supprimees), bloc = function (cle, n, plus) {
+      return '<div class="ag-secu"><p>' + ic('alerte', 20) + '<b>' + t('securite.' + cle) + '</b><b>' + n + '</b></p>' + plus + '</div>';
+    };
+    return (g ? bloc('gardee', g[1], '<p>' + t('securite.bandeau') + '</p>') : '') + (s ? bloc('supprimee', s[1], '') : '');
+  }
 
   /* ---------- Carte d'alerte ---------- */
   function nombres(liste) {
@@ -42,7 +56,7 @@
     var badge = acc ? '<span class="ag-badge ag-b-neutre">' + t(suppr ? 'accusee' : 'priseEnCharge') + '</span>'
       : '<span class="ag-badge ' + (suppr ? 'ag-b-fort' : 'ag-b-av') + '">' + t(suppr ? 'aAccuser' : 'aTraiter') + '</span>';
     var h = '<li class="ag-carte" data-alerte="' + a.id + '">' +
-      '<div class="ag-tete">' + badge + '<div><h3>' + ui.esc(a.nom) + '</h3><span class="ag-veh">' + ui.esc(plaque(a)) + (a.parc ? ' · ' + t('parc', { n: a.parc }) : '') + '</span></div></div>';
+      '<div class="ag-tete">' + badge + '<div><h3>' + ui.esc(a.nom) + '</h3><span class="ag-veh">' + ui.esc(plaque(a)) + (a.parc ? ' · ' + t('parc', { n: a.parc }) : '') + '</span></div></div>' + miseEnAvant(a);
     /* Le bouton suit ce qu'il concerne : sous les suppressions s'il y en a, sinon en fin de carte */
     var bouton = '';
     if (!acc) {
@@ -51,10 +65,10 @@
         ' aria-label="' + t(suppr ? 'accuserAria' : 'prendreAria', { nom: a.nom }) + '">' + t(suppr ? 'accuser' : 'prendre') + '</button>';
     }
     if (suppr) {
-      h += '<div class="ag-suppr"><p class="ag-suppr-t">' + ic('alerte', 20) + '<b>' + t('supprimeesTitre') + '</b></p><p>' + t('supprimeesTexte') + '</p>' + nombres(a.supprimees) + '</div>' + bouton;
+      h += '<div class="ag-suppr"><p class="ag-suppr-t">' + ic('alerte', 20) + '<b>' + t('supprimeesTitre') + '</b></p><p>' + t('supprimeesTexte') + '</p>' + nombres(autres(a.supprimees)) + '</div>' + bouton;
     }
     if (a.gardees.length) {
-      h += '<p class="ag-sous">' + t('gardees') + '</p>' + nombres(a.gardees) +
+      h += '<p class="ag-sous">' + t('gardees') + '</p>' + nombres(autres(a.gardees)) +
         '<dl class="ag-dates"><div><dt>' + t('ancienne') + '</dt><dd>' + a.depuis + '<small>' + age(a.age) + '</small></dd></div>' +
         (a.depassee ? '' : '<div class="ag-ech"><dt>' + t('echeance') + '</dt><dd>' + a.fin + '</dd></div>') + '</dl>' +
         (a.depassee ? '<div class="ag-depassee"><p>' + ic('horloge', 20) + '<b>' + t('depasseeTitre') + '</b></p><p>' + a.fin + '</p><p>' + t('depasseeTexte') + '</p></div>'
@@ -86,6 +100,9 @@
       (o.close ? '<p class="ag-close">' + ic('valide', 20) + '<span>' + o.close + '</span></p>' : '') + annonce + corps + '</section>';
   }
 
+  /* État du bandeau des alertes de sécurité : son accusé (d.sgAck, d.saVolet) est distinct de celui des cartes du panneau */
+  function bandeau(o) { return { sg: o.sg, sgRole: o.role || 'gestionnaire', sgAck: o.d.sgAck, saVolet: o.d.saVolet }; }
+
   /* ---------- Page « Flotte en direct » ---------- */
   var FLOTTE = [
     ['01', 'course', 'Lamine DÉMO', 560, 640, '10:23'], ['02', 'dispo', 'Awa DÉMO', 470, 487, '10:24'], ['03', 'hors', null, 690, 256, '26/12 21:02'],
@@ -109,6 +126,7 @@
       tricycles: FLOTTE.map(function (v) { return { x: v[3], y: v[4], n: v[0], etat: v[1], fantome: v[1] === 'hors' }; }) });
     var vide = function (titre, texte) { return '<section class="ag-bloc"><h2>' + t(titre) + '</h2><div class="ag-lu"><p>' + t('liveNone') + '</p></div><div class="ag-etat"><p>' + t(texte) + '</p></div></section>'; };
     return '<header class="fsb-entete ag-entete"><h1>' + t('titrePage') + '</h1><p>' + t('intro') + '</p><p class="ag-mode"><span class="ag-badge ag-v-dispo">' + t('modeBadge') + '</span> ' + t('mode') + '</p></header>' +
+      (o.sg ? '<div class="ag-bandeau">' + window.SABANDEAU(o.c, bandeau(o)) + '</div>' : '') +
       '<div class="ag-grille"><div>' + '<div class="ag-carte-geo">' + map + '</div>' + legende() + '</div><div class="ag-col">' +
       /* Le panneau n'existe que pour FLEET_MANAGER : ni message, ni place vide pour les autres rôles */
       (role === 'gestionnaire' ? panneau(o) : '') + vide('tablettes', 'tablettesVide') + vide('zone', 'zoneVide') + vehicules() + '</div></div>';
@@ -138,13 +156,13 @@
 
   function vue(o) {
     /* L'alerte du volet, et les panneaux derrière lui */
-    var html = window.FSB(o.c, { role: o.role, actif: 'flotte', contenu: page(o), volet: o.drawer ? volet(o.drawer[0], o.drawer[1]) : null });
+    var html = window.FSB(o.c, { role: o.role, actif: 'flotte', contenu: page(o), volet: o.drawer ? volet(o.drawer[0], o.drawer[1]) : o.sg ? window.SAVOLET(o.c, bandeau(o)) : null });
     return html;
   }
   function def(nom, o) {
     E[nom] = ecran(function (c, d) {
       var x = typeof o === 'function' ? o(c) : o;
-      var y = vari(x, { c: c });
+      var y = vari(x, { c: c, d: d });
       return vue(y);
     });
   }
@@ -170,6 +188,13 @@
   def('ag_volet_rien', { alertes: [PAPE_RIEN], drawer: [PAPE_RIEN, { annule: 'ag-supprimees-rien', ok: 'ag-close-acc' }] });
   def('ag_close_acc', function () { return { alertes: [], close: close('closeAccuse', PAPE)(), annonce: ['closeAccuse', PAPE.plaque] }; });
   def('ag_close_apres_accuse', function () { return { alertes: [MODOU_2], close: close('closeAuto', PAPE)(), annonce: ['close', PAPE.plaque], volet: { modou: 'ag-volet-pec-2' } }; });
+  def('ag_securite', { alertes: [MODOU_SECU], sg: ['g1'], volet: { modou: 'ag-volet-secu' } });
+  def('ag_volet_secu', { alertes: [MODOU_SECU], sg: ['g1'], drawer: [MODOU_SECU, { annule: 'ag-securite', ok: 'ag-securite-prise' }] });
+  def('ag_securite_supprimee', { alertes: [PAPE_SECU], sg: ['g2'], volet: { pape: 'ag-volet-secu-acc' } });
+  def('ag_volet_secu_acc', { alertes: [PAPE_SECU], sg: ['g2'], drawer: [PAPE_SECU, { annule: 'ag-securite-supprimee', ok: 'ag-securite-accusee' }] });
+  /* Après confirmation dans le panneau : la carte seule change, la ligne du bandeau garde son propre état */
+  def('ag_securite_prise', { alertes: [vari(MODOU_SECU, { statut: 'ACKNOWLEDGED', ack: '10:26' })], sg: ['g1'] });
+  def('ag_securite_accusee', { alertes: [vari(PAPE_SECU, { statut: 'ACKNOWLEDGED', ack: '10:27' })], sg: ['g2'] });
   def('ag_vide', { alertes: [] });
   def('ag_chargement', { kind: 'chargement' });
   def('ag_erreur', { kind: 'erreur' });

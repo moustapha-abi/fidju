@@ -22,13 +22,14 @@
 
   function cadre(c, o) {
     var role = o.role || OPERATEUR;
+    var compte = o.compte || ['OD', 'Opérateur démo'];
     var menu = MENU.filter(function (m) { return m[3] !== 'gestion' || voitCaisse(role); }).map(function (m) {
       var badge = (o.badges || {})[m[0]];
       return '<li><button type="button" class="' + (m[0] === (o.actif || 'flotte') ? 'on' : '') + '"' + (o.liens && o.liens[m[0]] ? ' data-go="' + o.liens[m[0]] + '"' : ' data-toast="Écran non prototypé à ce stade"') + '>' +
         ic(m[1], 22) + '<span>' + m[2] + '</span>' + (badge ? '<em class="' + (badge.rouge ? 'rouge' : '') + '">' + badge.n + '</em>' : '') + '</button></li>';
     }).join('');
     var tete = o.reel
-      ? '<header class="bo-tete sa-compte"><span class="avatar petit">OD</span><div><b>Opérateur démo</b><span>' + OPERATEUR + '</span></div><button type="button" class="btn btn-s bo-btn" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('bo.sa.deconnexion') + '</button></header>'
+      ? '<header class="bo-tete sa-compte"><span class="avatar petit">' + compte[0] + '</span><div><b>' + compte[1] + '</b><span>' + role + '</span></div><button type="button" class="btn btn-s bo-btn" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('bo.sa.deconnexion') + '</button></header>'
       : null;
     return '<div class="bo' + (o.reel ? ' bo-reel' : '') + '">' +
       '<aside class="bo-menu"><div class="bo-marque"><span class="bo-plaque"><img src="../logo/vectoriel/logo-fidju-sans-slogan.svg" alt="FIDJU" width="166" height="40"></span><small>Exploitation · Ziguinchor</small></div>' +
@@ -305,7 +306,51 @@
   /* Ordre : de la plus récente à la plus ancienne. Au-delà de trois alertes, les alertes à accuser sont groupées
      en tête (jamais dans une zone qui défile), les accusées suivent ; chaque groupe garde cet ordre. */
   var CAS = { une: ['a1'], deux: ['a1', 'a2'], trois: ['a1', 'a3', 'a2'], quatre: ['a1', 'a3', 'a2', 'a4'],
-    cinq: ['a1', 'a2', 'a4', 'a5', 'a6'], cinqAccuser: ['a1', 'a3', 'a2', 'a6', 'a7', 'a8'] };
+    cinq: ['a1', 'a2', 'a4', 'a5', 'a6'], cinqAccuser: ['a1', 'a3', 'a2', 'a6', 'a7', 'a8'], aucune: [] };
+
+  /* Alerte de sécurité gardée sur le téléphone (HELD_SAFETY_ALERT, ADR 0093, contrat 3.29.0 ; issue #783, proposition 69).
+     Champs de l'alerte seulement : driver, vehicle (ou null), nombre gardé, heldSince (ou null), heldExpiresAt,
+     heldSafetyOutcome. Ni contenu, ni course, ni position, ni passager. Données fictives. */
+  var GARDEES = {
+    g1: { chauffeur: 'Modou DÉMO', n: '02', nb: 1, depuis: '27/12/2026 · 09:12', fin: '30/12/2026 · 09:12' },
+    g1b: { chauffeur: 'Modou DÉMO', n: '02', nb: 1, depuis: '24/12/2026 · 09:10', fin: '27/12/2026 · 09:10', depassee: true },
+    g2: { chauffeur: 'Pape DÉMO', n: '03', nb: 1, depuis: '24/12/2026 · 08:05', fin: '27/12/2026 · 08:05', issue: 'EXPIRED_ON_PHONE' },
+    g3: { chauffeur: 'Pape DÉMO', n: '03', nb: 2, depuis: '26/12/2026 · 17:40', fin: '29/12/2026 · 17:40', issue: 'NO_LONGER_HELD' },
+    g4: { chauffeur: 'Ibou DÉMO', n: null, nb: 1, depuis: null, fin: null }
+  };
+  var ROLES = {
+    operateur: ['OD', 'Opérateur démo', OPERATEUR], gestionnaire: ['GD', 'Gestionnaire démo', 'Gestionnaire de flotte'],
+    support: ['SD', 'Support démo', 'Support'], admin: ['AD', 'Administrateur démo', 'Administrateur']
+  };
+  var peutAccuser = function (d) { return d.sgRole !== 'support'; };
+
+  /* Ordre reçu du serveur (la plus récente d'abord) ; une alerte perdue dont l'accusé est donné quitte le bandeau */
+  function gardees(d) {
+    return (d.sg || []).map(function (id) {
+      var a = {}, k; for (k in GARDEES[id]) a[k] = GARDEES[id][k];
+      a.id = id; a.gardee = true; a.plaque = a.n ? 'DEMO-ZG-' + a.n : null;
+      a.accuse = d.sgAck && d.sgAck[id];
+      a.aAccuser = !a.accuse;
+      return a;
+    }).filter(function (a) { return !(a.issue && a.accuse); });
+  }
+
+  function carteGardee(c, d, a) {
+    var plaque = a.plaque || c.t('bo.sg.vehiculeInconnu');
+    var badge = a.issue ? c.t('bo.sg.issue.' + a.issue) : c.t(a.accuse ? 'bo.sg.priseEnCharge' : 'bo.sg.aPrendre');
+    var dates = c.t('bo.sg.ancienne', { at: a.depuis || c.t('bo.sg.heureInconnue') }) + ' · ' +
+      (a.depassee ? c.t('bo.sg.depassee', { at: a.fin }) : c.t(a.issue ? 'bo.sg.echeance' : 'bo.sg.suppression', { at: a.fin || c.t('bo.sg.heureInconnue') }));
+    var droite = '';
+    if (a.accuse) droite = '<p class="sg-ack">' + c.t('bo.sg.priseA', { at: a.accuse }) + '<br>' + ROLES[d.sgRole || 'operateur'][2] + '</p>';
+    else if (peutAccuser(d)) {
+      var cle = a.issue ? 'bo.sg.accuser' : 'bo.sg.prendre';
+      droite = '<button type="button" class="sa-btn sg-btn" data-act="saAccuser" data-v="' + a.id + '" aria-label="' + ui.esc(c.t(cle + 'Aria', { plate: plaque, at: a.depuis || c.t('bo.sg.heureInconnue') })) + '">' + c.t(cle) + '</button>';
+    }
+    return '<li class="sa-carte sg ' + (a.accuse ? 'sg-pec' : 'sg-ouverte') + '" tabindex="-1" data-alerte="' + a.id + '" aria-label="' + ui.esc(c.t('bo.sg.cardLabel', { plate: plaque })) + '">' +
+      '<div class="sa-qui"><p>' + ic('telephone', 18) + '<b>' + c.t('bo.sg.titre') + '</b><span class="sa-statut">' + badge + '</span></p>' +
+      '<p class="sa-heure">' + a.chauffeur + ' · ' + plaque + (a.n ? ' · ' + c.t('bo.sa.fleetNumber', { n: a.n }) : '') + ' · ' + (a.nb === 1 ? c.t('bo.sg.nbUne') : c.t('bo.sg.nbPlusieurs', { n: a.nb })) + '</p>' +
+      '<p class="sa-heure">' + dates + '</p></div>' + droite + '</li>';
+  }
 
   function alertes(d) {
     return CAS[d.saCas || 'une'].map(function (id) {
@@ -319,6 +364,7 @@
   }
 
   function carteAlerte(c, d, a) {
+    if (a.gardee) return carteGardee(c, d, a);
     var v = { plate: a.plaque };
     var ouvert = d.saOuvert === a.id;
     var age = a.age.s ? c.t('bo.sa.age.secondes', { s: a.age.s }) : c.t('bo.sa.age.minutes', { m: a.age.minutes });
@@ -339,7 +385,7 @@
       '<button type="button" class="sa-btn sa-plier" data-act="saDetail" data-v="' + a.id + '" aria-expanded="' + ouvert + '" aria-controls="sa-det-' + a.id + '" aria-label="' + ui.esc(c.t('bo.sa.detailsLabel', v)) + '">' + c.t('bo.sa.details') + ic('bas', 18) + '</button>' +
       det +
       '<div class="sa-actions">' +
-      (a.aAccuser ? btn('bo.sa.acknowledge', 'saAccuser', 'bo.sa.acknowledgeLabel') : '<span></span>') +
+      (a.aAccuser && peutAccuser(d) ? btn('bo.sa.acknowledge', 'saAccuser', 'bo.sa.acknowledgeLabel') : '<span></span>') +
       (a.position ? btn('bo.sa.locate', 'saLocaliser', 'bo.sa.locateLabel', ' aria-pressed="' + (d.saSel === a.id) + '"') : '<span class="sa-sanspos">' + c.t('bo.sa.noPosition') + '</span>') +
       '<button type="button" class="sa-btn" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '" aria-label="' + ui.esc(c.t('bo.sa.rideLabel', v)) + '">' + c.t('bo.sa.ride') + '</button>' +
       '</div></li>';
@@ -351,35 +397,58 @@
     if (liste.length <= 3) return { fixes: liste, defilantes: [], visibles: 0, lignes: liste.length };
     var fixes = liste.filter(function (a) { return a.aAccuser; });
     var defilantes = liste.filter(function (a) { return !a.aAccuser; });
-    var visibles = Math.min(defilantes.length, Math.max(1, 3 - fixes.length));
+    var visibles = defilantes.length ? Math.min(defilantes.length, Math.max(1, 3 - fixes.length)) : 0;
     return { fixes: fixes, defilantes: defilantes, visibles: visibles, lignes: fixes.length + visibles };
   }
+  /* Proposition 69 : à accuser ou non, une alerte gardée ne passe jamais au-dessus d'une alerte réelle du même groupe
+     (jusqu'à trois lignes : après toutes les alertes réelles). liste reçoit les réelles puis les gardées. */
 
   function bandeauAlertes(c, d, liste) {
-    var n = liste.filter(function (a) { return a.aAccuser; }).length;
-    var resume = n === 0 ? c.t('bo.sa.summaryNone') : n === 1 ? c.t('bo.sa.summaryOne') : c.t('bo.sa.summaryMany', { count: n });
+    var n = liste.filter(function (a) { return a.aAccuser && !a.gardee; }).length;
+    var g = liste.filter(function (a) { return a.aAccuser && a.gardee; }).length;
+    /* Alertes réelles et alertes gardées sont comptées à part (proposition 69) */
+    var parts = [];
+    if (n) parts.push(n === 1 ? c.t('bo.sa.summaryOne') : c.t('bo.sa.summaryMany', { count: n }));
+    if (g) parts.push(g === 1 ? c.t('bo.sg.resumeUne') : c.t('bo.sg.resumePlusieurs', { n: g }));
+    var resume = parts.length ? parts.join(' · ') : c.t('bo.sa.summaryNone');
     var r = repartition(liste);
     var ul = function (classe, items, style) {
       return items.length ? '<ul class="sa-liste' + classe + '"' + (style || '') + '>' + items.map(function (a) { return carteAlerte(c, d, a); }).join('') + '</ul>' : '';
     };
     return '<section class="sa" aria-labelledby="sa-titre"><div class="sa-tete"><h2 id="sa-titre" tabindex="-1">' + c.t('bo.sa.title') + '</h2><p>' + resume + '</p>' +
       (r.defilantes.length > r.visibles ? '<p class="sa-defiler">' + c.t('bo.sa.scroll', { n: liste.length }) + '</p>' : '') + '</div>' +
-      ul('', r.fixes) + ul(' bornee', r.defilantes, ' style="--sa-vis:' + r.visibles + '"') + '</section>';
+      ul('', r.fixes) + ul(' bornee', r.defilantes, ' style="--sa-vis:' + r.visibles + '"') +
+      (d.sgRecue ? '<p class="sg-recue">' + ic('valide', 18) + '<span>' + c.t('bo.sg.recue', { plate: 'DEMO-ZG-02' }) + '</span></p>' : '') + '</section>';
   }
+  /* Bandeau des seules alertes gardées, repris sur la page du gestionnaire (parcours 9) */
+  window.SABANDEAU = function (c, d) { var l = gardees(d); return l.length ? bandeauAlertes(c, d, l) : ''; };
+  /* Volet ouvert depuis ce bandeau (d.saVolet) : celui du parcours 6, posé sur la page du gestionnaire ; null s'il est fermé */
+  window.SAVOLET = function (c, d) {
+    var a = gardees(d).filter(function (x) { return x.id === d.saVolet; })[0];
+    return a ? '<section class="bo-tiroir" role="dialog" aria-modal="true">' + voletAccuse(c, a) + '</section>' : null;
+  };
 
   /* Volet commun d'accusé de réception, tel que livré (AlertAcknowledgementForm) */
   function voletAccuse(c, a) {
-    return '<div class="tiroir-tete"><div><h2>' + c.t('bo.sa.ackTitle') + '</h2><small>' + c.t('bo.sa.ackSubtitle', { plate: a.plaque, at: a.heure }) + '</small></div>' +
+    var titre = c.t('bo.sa.ackTitle'), sous, intro = c.t('bo.sa.ackIntro'), action = c.t('bo.sa.acknowledge');
+    if (a.gardee) {
+      var plaque = a.plaque || c.t('bo.sg.vehiculeInconnu');
+      titre = c.t(a.issue ? 'bo.sg.volet.titreAccuser' : 'bo.sg.volet.titrePrendre');
+      sous = c.t('bo.sg.volet.sous', { plate: plaque, nom: a.chauffeur });
+      intro = c.t(a.issue ? 'bo.sg.volet.introPerdue' : 'bo.sg.volet.introEnCours');
+      action = c.t(a.issue ? 'bo.sg.accuser' : 'bo.sg.prendre');
+    } else sous = c.t('bo.sa.ackSubtitle', { plate: a.plaque, at: a.heure });
+    return '<div class="tiroir-tete"><div><h2>' + titre + '</h2><small>' + sous + '</small></div>' +
       '<button type="button" class="fermer" data-act="saFermer" aria-label="' + c.t('bo.sa.fermer') + '">' + ic('fermer', 22) + '</button></div>' +
-      '<div class="tiroir-corps"><p>' + c.t('bo.sa.ackIntro') + '</p><label class="lbl" for="sa-comm">' + c.t('bo.sa.comment') + '</label><label class="champ champ-bo zone"><textarea id="sa-comm" rows="3" aria-describedby="sa-comm-aide"></textarea></label>' +
+      '<div class="tiroir-corps"><p>' + intro + '</p><label class="lbl" for="sa-comm">' + c.t('bo.sa.comment') + '</label><label class="champ champ-bo zone"><textarea id="sa-comm" rows="3" aria-describedby="sa-comm-aide"></textarea></label>' +
       '<p class="aide" id="sa-comm-aide">' + c.t('bo.sa.commentHelp') + '</p><p class="aide">' + c.t('bo.sa.count') + '</p>' +
       '<p class="aide">' + c.t('bo.sa.medicalHelp') + '</p></div>' +
       '<div class="tiroir-pied"><button type="button" class="btn btn-s bo-btn" data-act="saFermer">' + c.t('bo.sa.annuler') + '</button>' +
-      '<button type="button" class="btn btn-p bo-btn" data-act="saEnvoyer" data-v="' + a.id + '">' + c.t('bo.sa.acknowledge') + '</button></div>';
+      '<button type="button" class="btn btn-p bo-btn" data-act="saEnvoyer" data-v="' + a.id + '">' + action + '</button></div>';
   }
 
   E.bo_alerte = function (c, d) {
-    var liste = alertes(d);
+    var liste = alertes(d), tout = liste.concat(gardees(d));
     var parc = flottePilote(c, function (v) {
       var a = liste.filter(function (x) { return x.n === v.n; })[0];
       if (!a) return null;
@@ -393,17 +462,18 @@
     var choisie = liste.filter(function (a) { return a.id === d.saSel; })[0];
     /* Tant qu'un bandeau est affiché, la carte prend la hauteur restante de la fenêtre (240 px au moins). Hauteur du
        bandeau replié : 39 px et 70 px par ligne affichée ; déplier une alerte ne redimensionne pas la carte. */
-    var hBandeau = 39 + 70 * repartition(liste).lignes;
+    var hBandeau = tout.length ? 39 + 70 * repartition(tout).lignes + (d.sgRecue ? 40 : 0) : 0;
     var carteHtml = carte({ w: 580, h: Math.max(240, 490 - hBandeau), vue: choisie ? [choisie.x - 372, choisie.y - 307, 744, 614] : [130, 150, 744, 614], tricycles: parc.tricycles, reperes: ['marche', 'gare<', 'hopital'] });
     var zoom = '<div class="sa-zoom"><button type="button" aria-label="' + c.t('bo.sa.zoomIn') + '" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">+</button><button type="button" aria-label="' + c.t('bo.sa.zoomOut') + '" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">−</button></div>';
-    var volet = d.saVolet ? liste.filter(function (a) { return a.id === d.saVolet; })[0] : null;
+    var volet = d.saVolet ? tout.filter(function (a) { return a.id === d.saVolet; })[0] : null;
     var contenu = '<div class="bo-reel-page"><div class="sa-titre-page"><h1>' + c.t('bo.sa.pageTitle') + '</h1><button type="button" class="btn btn-p bo-btn" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('bo.sa.creer') + '</button></div>' +
       '<p class="sa-intro">' + c.t('bo.sa.intro') + '</p><p class="sa-mode"><span>' + c.t('bo.sa.liveLabel') + '</span> ' + c.t('bo.sa.live') + '</p>' +
-      bandeauAlertes(c, d, liste) +
+      (tout.length ? bandeauAlertes(c, d, tout) : '') +
       '<div class="sa-rangee" style="--sa-h:' + hBandeau + 'px"><section class="sa-bloc-carte" aria-label="' + c.t('bo.sa.mapTitle') + '"><div class="bo-carte">' + carteHtml + zoom + '</div>' + legende() + '</section>' +
       '<div class="sa-col">' + sansChauffeur() +
       '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>' + c.t('bo.flotte.vehicules') + '</h2><span class="compte">' + parc.vehicules.length + '</span></div><ul class="vehs serre">' + parc.vehicules.map(function (v) { return vehicule(c, v); }).join('') + '</ul></section></div></div></div>';
-    return cadre(c, { reel: true, contenu: contenu, tiroir: volet ? voletAccuse(c, volet) : null });
+    var role = ROLES[d.sgRole || 'operateur'];
+    return cadre(c, { reel: true, role: role[2], compte: role, nom: role[1], initiales: role[0], contenu: contenu, tiroir: volet ? voletAccuse(c, volet) : null });
   };
   E.bo_alerte_ack = E.bo_alerte;
 
