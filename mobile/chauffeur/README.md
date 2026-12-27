@@ -197,3 +197,9 @@ Dossier `lib/features/service/` : `day_counters.dart` (contrôleur et état), `w
 - **Captures** : `test/features/service/day_counters_captures_test.dart`, dossier `docs/design/captures/2026-12-09-chauffeur-compteurs-du-jour/`, produites par l'action `captures-tests` du workflow `mobile-outillage.yml`.
 
 - Débogage de la vue web de connexion : coupé par défaut, y compris en `--debug` (APK de recette). Pour l'inspecter en développement : `flutter run --dart-define=FIDJU_WEBVIEW_DEBUG=true` (sans effet dans une version publiée). ADR 0055, règle 4 g.
+
+## Signalement des actions gardées (ADR 0092 et 0093, issue #779)
+
+Dossier `lib/features/held/`. **Partie 1 faite** : construction du signalement depuis la file locale (`buildHeldReport`), passerelle `reportHeldDriverActions` (`PUT /api/v1/tracking/held-driver-actions`) avec un fournisseur de jeton injecté (`TabletAccessTokenSource`) et `HeldActionsReporter` (même clé tant que le contenu ne change pas, totaux retenus comme reçus seulement après `204`). La file garde la marque des actions mises à l'écart et les totaux des suppressions à 72 heures (`OutboxStore.heldSnapshot`).
+
+**Partie 2 attendue avec le jeton `TABLET`** : fournisseur de jeton réel, branchement au démarrage, envoi après chaque changement de ce qui est gardé (et respect de `Retry-After`). Rien n'est envoyé aujourd'hui.

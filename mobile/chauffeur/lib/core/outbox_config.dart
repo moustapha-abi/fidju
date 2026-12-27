@@ -28,6 +28,9 @@ import '../features/alert/alert_gateway.dart' show triggerSafetyAlertOperation;
 /// actions créées après elle l'attendent : une fin de course ne double jamais une alerte en échec.
 /// Sa clé, son compte, son âge maximal et ses règles d'erreur sont ceux de la file.
 ///
+/// [OutboxConfig.countExpiredHeldActions] : les actions gardées supprimées à 72 heures sont
+/// comptées pour le signalement au gestionnaire de flotte (ADR 0092).
+///
 /// Le suivi des positions (`positionTrackerProvider`) reprend les mêmes attentes et le
 /// même âge maximal quand il sera branché.
 const OutboxConfig chauffeurOutboxConfig = OutboxConfig(
@@ -37,4 +40,5 @@ const OutboxConfig chauffeurOutboxConfig = OutboxConfig(
   defaultRetryAfter: Duration(seconds: 30),
   cycleInterval: Duration(seconds: 30),
   independentOperations: <ApiOperation>[triggerSafetyAlertOperation],
+  countExpiredHeldActions: true,
 );
