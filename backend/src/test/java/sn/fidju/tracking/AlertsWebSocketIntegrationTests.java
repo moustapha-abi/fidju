@@ -3,6 +3,7 @@ package sn.fidju.tracking;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -24,6 +25,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,9 +38,11 @@ import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -50,10 +54,12 @@ import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
@@ -66,6 +72,7 @@ import sn.fidju.TestTrackingSettings;
 import sn.fidju.account.Role;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
+import sn.fidju.fleet.FleetService;
 import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.GeoPoint;
 import sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert;
@@ -167,6 +174,12 @@ class AlertsWebSocketIntegrationTests {
 
     @Autowired
     private LoggingSystem loggingSystem;
+
+    @Autowired
+    private FailingParticipant participant;
+
+    @MockitoSpyBean
+    private FleetService fleet;
 
     private ThreadPoolTaskScheduler clientScheduler;
     private WebSocketStompClient client;
@@ -921,6 +934,70 @@ class AlertsWebSocketIntegrationTests {
         allowClosing();
         assertThat(triggerSafety(key, ride)).isEqualTo(safetyId);
         assertThat(alertOf(alerts.next(ALERT_UPDATED)).get("id").asText()).isEqualTo(heldId);
+    }
+
+    /**
+     * La vue de l'alerte gardée échoue à travers un service {@code @Transactional}, qui marque à annuler la transaction
+     * où il participe : la publication étant faite après la validation, l'alerte {@code SAFETY} est créée et l'alerte
+     * gardée fermée, sans {@code ALERT_UPDATED}.
+     */
+    @Test
+    void aFailedViewOfTheClosedAlertLosesNeitherTheSafetyAlertNorTheClosing(CapturedOutput output) throws Exception {
+        Inbox alerts = subscribedInbox("OPERATOR");
+        UUID ride = activeRide();
+        reportHeldSafety(now.minusSeconds(50), 1);
+        String heldId = alertOf(alerts.next(ALERT_RAISED)).get("id").asText();
+        AtomicInteger failures = new AtomicInteger();
+        // La lecture du véhicule n'échoue que pour la vue construite une fois l'alerte gardée fermée.
+        doAnswer(invocation -> {
+                    String status = jdbc.queryForObject(
+                            "SELECT status FROM fidju.alerts WHERE id = ?::uuid", String.class, heldId);
+                    if ("RESOLVED".equals(status)) {
+                        failures.incrementAndGet();
+                        participant.fail();
+                    }
+                    return invocation.callRealMethod();
+                })
+                .when(fleet)
+                .getVehicle(V1);
+
+        String safetyId = triggerSafety(UUID.randomUUID(), ride);
+
+        assertThat(failures).hasValue(1);
+        assertThat(alertOf(alerts.next(ALERT_RAISED)).get("id").asText()).isEqualTo(safetyId);
+        assertNothingElse(alerts);
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.alerts WHERE id = ?::uuid AND type = 'SAFETY'",
+                        Integer.class, safetyId))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForMap(
+                        "SELECT status, held_safety_outcome, safety_alert_id::text AS safety FROM fidju.alerts"
+                                + " WHERE id = ?::uuid",
+                        heldId))
+                .containsEntry("status", "RESOLVED")
+                .containsEntry("held_safety_outcome", "SAFETY_ALERT_RECEIVED")
+                .containsEntry("safety", safetyId);
+        assertThat(output.getAll())
+                .contains("Alerte " + heldId + " (alerte de sécurité gardée) fermée mais non publiée")
+                .doesNotContain("+22177", DRIVER_PHONE, FIRST_NAME, LAST_NAME);
+    }
+
+    /** Service participant à la transaction en cours, qui échoue. */
+    static class FailingParticipant {
+
+        @Transactional
+        public void fail() {
+            throw new IllegalStateException("Échec provoqué.");
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FailingParticipantConfiguration {
+
+        @Bean
+        FailingParticipant failingParticipant() {
+            return new FailingParticipant();
+        }
     }
 
     /** Erreur de la base à la fermeture seule : la transaction PostgreSQL est à annuler au point de sauvegarde. */

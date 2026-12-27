@@ -62,7 +62,7 @@ class HeldSafetyAlerts {
         return Optional.of(alertId);
     }
 
-    /** {@code ALERT_UPDATED} d'une alerte fermée par {@link #received}. */
+    /** {@code ALERT_UPDATED} d'une alerte fermée par {@link #received}, après validation de la fermeture. */
     void publishClosed(UUID alertId) {
         messages.updated(alertId);
     }

@@ -13,6 +13,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.shared.IdGenerator;
 import sn.fidju.tracking.AlertRepository.NewSafetyAlert;
@@ -44,6 +46,7 @@ class SafetyAlerts implements AlertRegistry {
     private final IdGenerator ids;
     private final Clock clock;
     private final TransactionTemplate savepoint;
+    private final TransactionTemplate committedRead;
 
     SafetyAlerts(
             AlertRepository alerts,
@@ -63,6 +66,10 @@ class SafetyAlerts implements AlertRegistry {
         this.clock = clock;
         this.savepoint = new TransactionTemplate(transactionManager);
         this.savepoint.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
+        // Nouvelle transaction obligatoire : après la validation, les ressources de la précédente restent liées.
+        this.committedRead = new TransactionTemplate(transactionManager);
+        this.committedRead.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.committedRead.setReadOnly(true);
     }
 
     @Override
@@ -89,9 +96,12 @@ class SafetyAlerts implements AlertRegistry {
     }
 
     /**
-     * Deux points de sauvegarde successifs, pour qu'un échec ne touche jamais la transaction de l'alerte réelle : le
-     * premier ferme l'alerte gardée, le second publie. Le message n'est donc enregistré qu'une fois la fermeture
-     * acquise : une fermeture annulée n'en laisse aucun.
+     * La fermeture, en SQL direct, est isolée par un point de sauvegarde ; son échec laisse l'alerte gardée ouverte et
+     * rien n'est publié. La publication n'a lieu qu'après la validation de la transaction de l'appelant : la vue est
+     * construite d'après l'état validé, dans une transaction distincte en lecture seule, et non figée dans la
+     * transaction comme le prévoit {@link AlertMessages}, pour qu'aucun service {@code @Transactional} lu par la vue ne
+     * puisse marquer à annuler la transaction de l'alerte {@code SAFETY}. Si la publication échoue, l'alerte gardée
+     * reste fermée en base sans {@code ALERT_UPDATED}, et {@code listAlerts} la rend fermée.
      */
     @Override
     public void closeHeldSafetyAlert(UUID tabletId, UUID driverId, UUID safetyAlertId) {
@@ -108,12 +118,26 @@ class SafetyAlerts implements AlertRegistry {
                     safetyAlertId, tabletId, driverId, e.getClass().getSimpleName());
             return;
         }
-        closed.ifPresent(alertId -> publishClosed(alertId));
+        closed.ifPresent(this::publishAfterCommit);
+    }
+
+    /** Enregistré après le message {@code ALERT_RAISED} de l'alerte {@code SAFETY} : il part donc après lui. */
+    private void publishAfterCommit(UUID alertId) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            publishClosed(alertId);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                publishClosed(alertId);
+            }
+        });
     }
 
     private void publishClosed(UUID alertId) {
         try {
-            savepoint.executeWithoutResult(status -> heldSafetyAlerts.publishClosed(alertId));
+            committedRead.executeWithoutResult(status -> heldSafetyAlerts.publishClosed(alertId));
         } catch (RuntimeException e) {
             LOG.error("Alerte {} (alerte de sécurité gardée) fermée mais non publiée : {}.",
                     alertId, e.getClass().getSimpleName());
