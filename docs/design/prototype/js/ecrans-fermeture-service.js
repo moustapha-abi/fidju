@@ -26,10 +26,12 @@
   /* Menu du back-office réel (backoffice/src/app/layout/navigation.ts), selon le rôle */
   var NAV = {
     gestionnaire: [['flotte', 'bo.fs.nav.flotte'], ['courses', 'bo.fs.nav.courses'], ['chauffeurs', 'bo.fs.nav.chauffeurs'], ['caisse', 'bo.fs.nav.caisse'], ['vehicules', 'bo.fs.nav.vehicules'], ['tarifs', 'bo.fs.nav.tarifs'], ['paiement', 'bo.fs.nav.paiement'], ['suivi', 'bo.fs.nav.suivi']],
+    operateur: [['flotte', 'bo.fs.nav.flotte'], ['demandes', 'bo.ag.navDemandes'], ['courses', 'bo.fs.nav.courses'], ['chauffeurs', 'bo.fs.nav.chauffeurs'], ['vehicules', 'bo.fs.nav.vehicules'], ['tarifs', 'bo.fs.nav.tarifs'], ['attribution', 'bo.fs.nav.attribution'], ['paiement', 'bo.fs.nav.paiement'], ['escalade', 'bo.fs.nav.escalade']],
     admin: [['flotte', 'bo.fs.nav.flotte'], ['chauffeurs', 'bo.fs.nav.chauffeurs'], ['caisse', 'bo.fs.nav.caisse'], ['vehicules', 'bo.fs.nav.vehicules'], ['tarifs', 'bo.fs.nav.tarifs'], ['attribution', 'bo.fs.nav.attribution'], ['paiement', 'bo.fs.nav.paiement'], ['escalade', 'bo.fs.nav.escalade'], ['suivi', 'bo.fs.nav.suivi'], ['comptes', 'bo.fs.nav.comptes']]
   };
   var ROLES = {
     gestionnaire: { nom: 'Gestionnaire démo', ini: 'GD', role: 'bo.fs.roleGestionnaire', nav: NAV.gestionnaire },
+    operateur: { nom: 'Opérateur démo', ini: 'OD', role: 'bo.ag.roleOperateur', nav: NAV.operateur },
     admin: { nom: 'Administrateur démo', ini: 'AD', role: 'bo.fs.roleAdmin', nav: NAV.admin }
   };
 
@@ -49,6 +51,9 @@
       '<main class="fsb-contenu" id="fsb-contenu">' + (o.bandeau || '') + o.contenu + '</main></div>' +
       (o.volet ? '<div class="fsb-voile"></div>' + o.volet : '') + '</div>';
   }
+
+  /* Coque reprise par les autres écrans du back-office réel (parcours 9) : mêmes menu, bandeau et volet */
+  window.FSB = function (c, o) { T = c.t; return coque(o); };
 
   /* ---------- Page « Chauffeurs et services » ---------- */
 
