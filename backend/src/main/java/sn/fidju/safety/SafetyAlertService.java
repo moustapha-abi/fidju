@@ -118,10 +118,10 @@ class SafetyAlertService {
     }
 
     /**
-     * Rejeu d'un succès mémorisé de {@code triggerSafetyAlert} (réponse perdue) : l'alerte {@code SAFETY} existe déjà, mais
-     * le téléphone la compte encore comme gardée. Si elle a été déclenchée par le chauffeur, ferme l'alerte gardée en
-     * cours de ce téléphone et de ce chauffeur, sans créer d'alerte, dans la transaction du rejeu, donc avant la réponse
-     * (ADR 0093, point 6).
+     * Rejeu d'un succès mémorisé de {@code triggerSafetyAlert} (réponse perdue) : l'alerte {@code SAFETY} existe déjà,
+     * mais le téléphone la compte encore comme gardée. Si elle a été déclenchée par le chauffeur, ferme l'alerte gardée
+     * en cours de ce téléphone et de ce chauffeur, sans créer d'alerte, dans la transaction du rejeu, donc avant la
+     * réponse (ADR 0093, point 6).
      *
      * @param stored réponse mémorisée de succès
      * @return la réponse à rejouer à cet appelant ({@link SafetyRules#replayedFor})

@@ -35,9 +35,9 @@ public interface AlertRegistry {
      * L'alerte {@code SAFETY} réelle d'un chauffeur est arrivée depuis un téléphone, créée ou rendue par un rejeu
      * idempotent (ADR 0093, point 6) : ferme l'alerte {@code HELD_SAFETY_ALERT} en cours de ce couple
      * ({@code RESOLVED}, {@code SAFETY_ALERT_RECEIVED}, {@code safetyAlertId}), qu'elle soit {@code OPEN} ou
-     * {@code ACKNOWLEDGED}, puis publie {@code ALERT_UPDATED} après validation. Sans alerte en cours pour ce couple, rien
-     * ne change et rien n'est publié ; les alertes en attente d'accusé ne sont pas touchées. Dans la transaction de
-     * l'appelant, sous le verrou du téléphone que prennent aussi ses signalements.
+     * {@code ACKNOWLEDGED}, puis publie {@code ALERT_UPDATED} après validation. Sans alerte en cours pour ce couple,
+     * rien ne change et rien n'est publié ; les alertes en attente d'accusé ne sont pas touchées. Dans la transaction
+     * de l'appelant, sous le verrou du téléphone que prennent aussi ses signalements.
      *
      * <p>À appeler après {@link #openSafetyAlert} pour une création : les messages partent dans l'ordre des appels,
      * {@code ALERT_RAISED} avant {@code ALERT_UPDATED}.

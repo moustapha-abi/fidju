@@ -44,8 +44,8 @@ class HeldSafetyAlerts {
     }
 
     /**
-     * Alerte réelle arrivée (ADR 0093, point 6) : ferme l'alerte en cours du couple, s'il y en a une. Prend le verrou du
-     * téléphone, pour passer après un signalement en cours de traitement et voir l'alerte qu'il ouvre.
+     * Alerte réelle arrivée (ADR 0093, point 6) : ferme l'alerte en cours du couple, s'il y en a une. Prend le verrou
+     * du téléphone, pour passer après un signalement en cours de traitement et voir l'alerte qu'il ouvre.
      */
     void received(UUID tabletId, UUID driverId, UUID safetyAlertId, Instant now) {
         alerts.lockHeldDriverActions(tabletId);
