@@ -60,7 +60,7 @@ Option A, retenue par le product owner titulaire le 27 décembre 2026, avec l'op
 - Limite du rejeu : si la session du chauffeur expire de nouveau avant le renvoi, une alerte gardée qui double une alerte déjà reçue reste ouverte jusqu'à sa reconnexion. Si le chauffeur ne se reconnecte pas, elle prend l'issue `EXPIRED_ON_PHONE` à 72 heures et attend l'accusé, alors que l'alerte réelle a été reçue et vue sous le type `SAFETY` : l'opérateur l'accuse. L'éviter demande une donnée nouvelle dans le signalement (question 4 ci-dessous).
 - Limite : l'opérateur n'est prévenu que lorsque le téléphone retrouve le réseau et un jeton `TABLET`. Sans réseau, rien n'arrive. Ce n'est pas la réception « immédiate » de L1-SAF-01, qui vise l'alerte réelle.
 - Charge de l'opérateur : chaque alerte de sécurité perdue demande un accusé, y compris une doublure d'une alerte déjà reçue (limite ci-dessus). C'est le prix voulu de la question 104 : aucune perte ne sort du bandeau sans être vue.
-- Conformité : le nom du chauffeur et l'heure d'une alerte qu'il a déclenchée hors ligne, une donnée d'activité du chauffeur, sont transmis à l'opérateur, au gestionnaire, au support et à l'administrateur (question 107, option A). Avis de l'agent `conformite` sur la pull request et inscription au registre attendus avant la fusion.
+- Conformité : le nom du chauffeur et l'heure d'une alerte qu'il a déclenchée hors ligne, une donnée d'activité du chauffeur, sont transmis à l'opérateur, au gestionnaire, au support et à l'administrateur (question 107, option A). Avis de l'agent `conformite` sur la pull request et inscription au registre attendus avant la mise en service.
 
 ## Questions ouvertes (règles métier non écrites, au titulaire)
 
