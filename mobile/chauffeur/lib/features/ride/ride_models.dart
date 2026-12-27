@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show immutable;
+
 import '../offer/offer_models.dart' show OfferPaymentMethod;
 
 /// Statut d'une course (`RideStatus` du contrat). Un statut inconnu de cette
@@ -162,6 +164,36 @@ enum RideCancelAuthor {
   }
 }
 
+/// Point WGS84 d'un lieu de la course (`Point` du contrat). Gardé en mémoire seulement ;
+/// [toString] ne donne aucune coordonnée (journaux, rapports d'erreur).
+@immutable
+class RidePoint {
+  const RidePoint({required this.lat, required this.lng});
+
+  final double lat;
+  final double lng;
+
+  /// Lit `{lat, lng}` ; `null` si la valeur est absente, mal typée, non finie ou hors des
+  /// bornes du contrat. Rien n'est deviné ni ramené dans les bornes.
+  static RidePoint? tryParse(Object? json) {
+    if (json is! Map<String, Object?>) return null;
+    final Object? lat = json['lat'];
+    final Object? lng = json['lng'];
+    if (lat is! num || lng is! num || !lat.isFinite || !lng.isFinite) return null;
+    if (lat.abs() > 90 || lng.abs() > 180) return null;
+    return RidePoint(lat: lat.toDouble(), lng: lng.toDouble());
+  }
+
+  @override
+  bool operator ==(Object other) => other is RidePoint && other.lat == lat && other.lng == lng;
+
+  @override
+  int get hashCode => Object.hash(lat, lng);
+
+  @override
+  String toString() => 'RidePoint(coordonnées masquées)';
+}
+
 /// Course vue par le chauffeur (`Ride` du contrat, vue `DRIVER`). Ne garde que ce
 /// que les écrans « Vers le passager », « Sur place », « En course » et « Course
 /// terminée » montrent : le contrat n'y sert pas l'identifiant du compte passager
@@ -172,6 +204,7 @@ class DriverRide {
     required this.status,
     this.passengerName,
     this.pickupLabel,
+    this.pickupPoint,
     this.pickupEtaSeconds,
     this.dropoffLabel,
     this.amountDueXof,
@@ -194,6 +227,10 @@ class DriverRide {
   /// Libellé du lieu de prise en charge (`pickup.label`) ; `null` s'il manque
   /// (course anonymisée, lieu sans libellé).
   final String? pickupLabel;
+
+  /// Point de prise en charge (`pickup.point`), pour la carte de « Vers le passager » ;
+  /// `null` s'il est absent ou illisible (course anonymisée) : aucune carte.
+  final RidePoint? pickupPoint;
 
   /// Temps d'arrivée estimé au départ, en secondes, calculé par le cœur
   /// (`pickupEtaSeconds`, de `ACCEPTEE` à `SUR_PLACE`).
@@ -256,6 +293,7 @@ class DriverRide {
       status: status,
       passengerName: passengerName,
       pickupLabel: pickupLabel,
+      pickupPoint: pickupPoint,
       pickupEtaSeconds: pickupEtaSeconds,
       dropoffLabel: dropoffLabel,
       amountDueXof: amountDueXof,
@@ -276,6 +314,7 @@ class DriverRide {
     status: RideStatus.paid,
     passengerName: passengerName,
     pickupLabel: pickupLabel,
+    pickupPoint: pickupPoint,
     pickupEtaSeconds: pickupEtaSeconds,
     dropoffLabel: dropoffLabel,
     amountDueXof: amountDueXof,
@@ -300,6 +339,7 @@ class DriverRide {
       status: status,
       passengerName: _text(_map(json['passenger'])?['displayName']),
       pickupLabel: _text(_map(json['pickup'])?['label']),
+      pickupPoint: RidePoint.tryParse(_map(json['pickup'])?['point']),
       pickupEtaSeconds: _seconds(json['pickupEtaSeconds']),
       dropoffLabel: _text(_map(json['dropoff'])?['label']),
       amountDueXof: _amount(json['amountDueXof']),

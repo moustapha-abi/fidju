@@ -35,11 +35,13 @@ DriverRide demoRide({
   RideOrigin? origin = RideOrigin.app,
   RideCancelAuthor? cancelledBy,
   DateTime? completedAt,
+  RidePoint? point,
 }) => DriverRide(
   id: id,
   status: status,
   passengerName: name,
   pickupLabel: label,
+  pickupPoint: point,
   pickupEtaSeconds: etaSeconds,
   dropoffLabel: dropoffLabel,
   amountDueXof: amountDueXof,
@@ -223,6 +225,7 @@ ProviderContainer rideContainer(
   DateTime Function()? clock,
   Duration? waveInterval,
   bool waveQrOffered = true,
+  List<Override> overrides = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
@@ -230,6 +233,7 @@ ProviderContainer rideContainer(
       rideGatewayProvider.overrideWithValue(gateway),
       rideClockProvider.overrideWithValue(clock ?? () => demoNow),
       if (waveInterval != null) waveRefreshIntervalProvider.overrideWithValue(waveInterval),
+      ...overrides,
     ],
   );
   addTearDown(container.dispose);
@@ -241,6 +245,14 @@ void usePhonePortrait(WidgetTester tester) {
   tester.view.devicePixelRatio = 1.0;
   tester.view.physicalSize = const Size(360, 800);
   addTearDown(tester.view.reset);
+}
+
+/// Barres système réalistes d'un téléphone : état en haut (30 dp), navigation en bas
+/// (48 dp). À poser avant [pumpRide], qui remet la vue à zéro après le test.
+void useSystemBars(WidgetTester tester) {
+  const FakeViewPadding bars = FakeViewPadding(top: 30, bottom: 48);
+  tester.view.padding = bars;
+  tester.view.viewPadding = bars;
 }
 
 /// Écran de course seul, sans bandeau de débogage, avec le thème « grandes
@@ -255,6 +267,7 @@ Future<ProviderContainer> pumpRide(
   Duration? waveInterval,
   VoidCallback? onAvailable,
   bool waveQrOffered = true,
+  List<Override> overrides = const <Override>[],
 }) async {
   usePhonePortrait(tester);
   final ProviderContainer container = rideContainer(
@@ -262,6 +275,7 @@ Future<ProviderContainer> pumpRide(
     clock: clock,
     waveInterval: waveInterval,
     waveQrOffered: waveQrOffered,
+    overrides: overrides,
   );
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,
