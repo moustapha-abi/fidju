@@ -89,12 +89,22 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   /// Course proposée ou attribuée qui ferme l'écran.
   String? _closingRideId;
 
+  /// Avis « non confirmé » de cette course à l'ouverture de l'écran ; `null` : aucun. Gardé
+  /// ici : un refus de la reprise ou une course attribuée peut l'effacer avant la fermeture.
+  LostReport? _doubt;
+
   @override
   void initState() {
     super.initState();
     _controller = ref.read(reportControllerProvider.notifier);
     _session = _controller.session;
     _text.text = ref.read(reportControllerProvider).text;
+    final LostReport? lost = ref.read(lostReportProvider);
+    if (lost != null &&
+        lost.kind == LostReportKind.unconfirmed &&
+        lost.rideId == ref.read(reportControllerProvider).rideId) {
+      _doubt = lost;
+    }
   }
 
   @override
@@ -134,7 +144,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     // Le chauffeur saura au retour sur « Disponible » ce qu'est devenu le signalement. Le
     // texte n'est pas repris.
     final LostReport? lost = LostReport.of(report, closingRideId: _closingRideId);
-    if (lost != null) ref.read(lostReportProvider.notifier).record(lost);
+    if (lost != null) ref.read(lostReportProvider.notifier).record(lost, retaken: _doubt);
     _text.clear();
     // Retrait direct, comme `_CloseOnOffer` : aucune image à attendre, la proposition est
     // montrée tout de suite (un post-frame que rien ne programme la laisserait cachée).

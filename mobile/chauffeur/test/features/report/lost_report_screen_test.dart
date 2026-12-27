@@ -273,6 +273,73 @@ void main() {
     await s.finish();
   });
 
+  /// Avis « non confirmé » repris, envoi retenu, [arrive] fait passer une course devant, puis
+  /// le cœur refuse la reprise.
+  Future<LostReportScenario> retakeDeclinedWhileCourseArrives(
+    WidgetTester tester,
+    ReportDecline decline,
+    void Function(LostReportScenario s) arrive,
+  ) async {
+    final LostReportScenario s = await lostWhileSending(
+      tester,
+      const ReportRetry(offline: false, failure: ReportFailure.serverBusy),
+    );
+    await s.tapButton(s.fr.lostReportRetake);
+    await s.write();
+    s.reports.gate = Completer<void>();
+    s.reports.results.add(ReportDeclined(decline));
+    await s.send();
+    arrive(s);
+    await tester.pump();
+    s.reports.gate!.complete();
+    s.reports.gate = null;
+    await s.settle();
+    expect(find.byType(ReportScreen), findsNothing);
+    return s;
+  }
+
+  void expectStillUnconfirmed(LostReportScenario s) {
+    expect(find.text(s.fr.lostReportUnconfirmedTitle), findsOneWidget);
+    expect(find.text(s.fr.lostReportRefusedTitle), findsNothing);
+    expect(s.button(s.fr.lostReportUnderstood), findsOneWidget);
+    expect(s.button(s.fr.lostReportRetake), findsNothing);
+    expect(s.button(s.fr.lostReportDismiss), findsNothing);
+    expect(s.reports.calls, hasLength(2));
+  }
+
+  for (final ReportDecline decline in ReportDecline.values) {
+    testWidgets('reprise d’un « non confirmé » refusée (${decline.name}) pendant une '
+        'proposition : toujours « non confirmé », sans reprise', (tester) async {
+      final LostReportScenario s = await retakeDeclinedWhileCourseArrives(
+        tester,
+        decline,
+        (LostReportScenario s) => s.offerController.onLiveOffer(
+          s.offer('0192b6f5-aaaa-7000-8000-00000000000b', nextRideId),
+        ),
+      );
+
+      await s.declineAndReturn();
+
+      expectStillUnconfirmed(s);
+      await s.finish();
+    });
+  }
+
+  testWidgets('reprise d’un « non confirmé » refusée pendant une course attribuée : toujours '
+      '« non confirmé »', (tester) async {
+    final LostReportScenario s = await retakeDeclinedWhileCourseArrives(
+      tester,
+      ReportDecline.notReportable,
+      (LostReportScenario s) => s.offerController.onLiveAssigned(nextRideId, 9),
+    );
+
+    await s.cancelRide();
+    await s.endNotice();
+
+    expectStillUnconfirmed(s);
+    await s.finish();
+  });
+
   testWidgets('enregistré pendant que la course passait : message seul, pas d’avis', (tester) async {
     final LostReportScenario s = await lostWhileSending(tester, null);
 

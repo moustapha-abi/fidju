@@ -107,8 +107,10 @@ class LostReportNotifier extends Notifier<LostReport?> {
   @override
   LostReport? build() => null;
 
-  void record(LostReport lost) {
-    final LostReport? previous = state;
+  /// Retient [lost]. [retaken] : avis « non confirmé » que l'écran fermé reprenait ; il
+  /// compte comme précédent même s'il a été effacé entre-temps.
+  void record(LostReport lost, {LostReport? retaken}) {
+    final LostReport? previous = retaken ?? state;
     // Reprise d'un envoi non confirmé, fermée à son tour avant tout envoi : le premier a pu
     // être reçu, l'avis ne devient pas « non envoyé ».
     if (previous != null &&
