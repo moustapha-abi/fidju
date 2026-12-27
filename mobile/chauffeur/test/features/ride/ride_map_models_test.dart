@@ -7,11 +7,13 @@ import 'package:maplibre/maplibre.dart';
 
 import 'ride_map_fakes.dart';
 
-DriverRide? parse(Object? pickup) => DriverRide.tryParse(<String, Object?>{
-  'id': 'r1',
-  'status': 'ACCEPTEE',
-  'pickup': pickup,
-});
+DriverRide? parse(Object? pickup, {RideStatus status = RideStatus.accepted}) =>
+    DriverRide.tryParse(<String, Object?>{'id': 'r1', 'status': status.wire, 'pickup': pickup});
+
+const Map<String, Object?> servedPickup = <String, Object?>{
+  'label': 'Boucotte',
+  'point': <String, Object?>{'lat': 12.5732, 'lng': -16.2681},
+};
 
 void main() {
   group('lecture de pickup.point', () {
@@ -60,17 +62,36 @@ void main() {
       });
     });
 
-    test('le point suit la course au passage à PAYEE et avec l\'origine gardée', () {
+    test('course acceptée : le point suit la copie qui garde l\'origine', () {
       final DriverRide known = DriverRide.tryParse(<String, Object?>{
         'id': 'r1',
         'status': 'ACCEPTEE',
         'origin': 'APP',
       })!;
-      final DriverRide ride = parse(<String, Object?>{
-        'point': <String, Object?>{'lat': 12.5732, 'lng': -16.2681},
-      })!;
-      expect(ride.keepingOriginOf(known).pickupPoint, demoPickup);
-      expect(ride.asPaid().pickupPoint, demoPickup);
+      final DriverRide ride = parse(servedPickup)!.keepingOriginOf(known);
+      expect(ride.origin, RideOrigin.app);
+      expect(ride.pickupPoint, demoPickup);
+    });
+
+    for (final RideStatus status in RideStatus.values) {
+      if (status == RideStatus.accepted) continue;
+      test('${status.wire} : le point n\'est pas gardé, le libellé reste', () {
+        final DriverRide ride = parse(servedPickup, status: status)!;
+        expect(ride.pickupPoint, isNull);
+        expect(ride.pickupLabel, 'Boucotte');
+
+        final DriverRide known = DriverRide.tryParse(<String, Object?>{
+          'id': 'r1',
+          'status': 'ACCEPTEE',
+          'origin': 'APP',
+          'pickup': servedPickup,
+        })!;
+        expect(ride.keepingOriginOf(known).pickupPoint, isNull);
+      });
+    }
+
+    test('copie au statut PAYEE (asPaid) : le point est écarté', () {
+      expect(parse(servedPickup)!.asPaid().pickupPoint, isNull);
     });
 
     test('aucune coordonnée dans le texte du point (journaux)', () {
@@ -115,7 +136,23 @@ void main() {
     });
   });
 
-  test('la carte ne lit pas le GPS et ne joint ni jeton ni service tiers', () {
+  test('la carte ne lit pas le GPS et ne joint ni jeton ni service tiers ; '
+      'aucun fichier de lib/ n\'importe url_launcher', () {
+    final List<File> sources = Directory('lib')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((File file) => file.path.endsWith('.dart'))
+        .toList();
+    expect(sources, isNotEmpty);
+    for (final File file in sources) {
+      // `package:url_launcher` couvre aussi les paquets de plateforme (`url_launcher_android`…).
+      expect(
+        file.readAsStringSync().contains('package:url_launcher'),
+        isFalse,
+        reason: '${file.path} importe url_launcher',
+      );
+    }
+
     for (final String path in <String>[
       'lib/features/ride/widgets/ride_approach_map.dart',
       'lib/features/ride/ride_map_health.dart',
@@ -125,7 +162,6 @@ void main() {
         'geolocator',
         'LocationReader',
         'features/tracking',
-        'url_launcher',
         'AccessTokenSource',
         'https://',
         'debugPrint',
@@ -135,5 +171,19 @@ void main() {
         expect(source.contains(forbidden), isFalse, reason: '$path contient $forbidden');
       }
     }
+  });
+
+  test('manifeste : l\'activité de navigateur de url_launcher_android est retirée', () {
+    final String manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    expect(manifest, contains('xmlns:tools="http://schemas.android.com/tools"'));
+    expect(
+      manifest,
+      matches(
+        RegExp(
+          r'<activity\s+android:name="io\.flutter\.plugins\.urllauncher\.WebViewActivity"'
+          r'\s+tools:node="remove"\s*/>',
+        ),
+      ),
+    );
   });
 }

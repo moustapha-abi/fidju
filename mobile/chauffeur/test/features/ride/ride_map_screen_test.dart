@@ -29,6 +29,25 @@ Future<void> loadOutfit() async {
   await loader.load();
 }
 
+/// Course anonymisée à la forme du contrat (`Ride`, « Course anonymisée ») : `pickup` absent,
+/// `dropoff`, nom, numéro et langue du client à `null`, `anonymizedAt` renseigné.
+DriverRide anonymizedRide({int revision = 3}) => DriverRide.tryParse(<String, Object?>{
+  'id': demoRideId,
+  'origin': 'APP',
+  'status': 'ACCEPTEE',
+  'version': 2,
+  'revision': revision,
+  'announcedPriceXof': 500,
+  'discountXof': 0,
+  'amountDueXof': 500,
+  'paymentMethod': 'CASH',
+  'createdAt': '2025-12-05T10:20:00Z',
+  'passenger': <String, Object?>{'displayName': null, 'phoneNumber': null},
+  'customerLanguage': null,
+  'dropoff': null,
+  'anonymizedAt': '2026-12-05T10:20:00Z',
+})!;
+
 void main() {
   setUpAll(loadOutfit);
 
@@ -44,8 +63,9 @@ void main() {
     double textScale = 1.0,
   }) => pumpRide(tester, gateway, textScale: textScale, overrides: fake.overrides);
 
-  FakeRideGateway withPoint({RideStatus status = RideStatus.accepted}) =>
-      FakeRideGateway(ride: demoRide(status: status, point: demoPickup));
+  FakeRideGateway withPoint({RideStatus status = RideStatus.accepted}) => FakeRideGateway(
+    ride: demoRide(status: status, point: demoPickup),
+  );
 
   Future<void> reload(WidgetTester tester, ProviderContainer container) async {
     await container.read(rideControllerProvider.notifier).reload();
@@ -69,9 +89,15 @@ void main() {
     expect(marker, findsOneWidget);
     expect(fake.last.pickup, demoPickup);
     // Carte au-dessus du panneau.
-    expect(tester.getCenter(marker).dy, lessThan(tester.getTopLeft(find.text(fr.rideStatusToPassenger)).dy));
+    expect(
+      tester.getCenter(marker).dy,
+      lessThan(tester.getTopLeft(find.text(fr.rideStatusToPassenger)).dy),
+    );
     // La pointe du repère est au centre de la carte, donc sur le point.
-    expect(tester.getCenter(marker).dy + 20, moreOrLessEquals(tester.getCenter(map).dy, epsilon: 1));
+    expect(
+      tester.getCenter(marker).dy + 20,
+      moreOrLessEquals(tester.getCenter(map).dy, epsilon: 1),
+    );
     expect(tester.getCenter(marker).dx, moreOrLessEquals(180, epsilon: 1));
     // Le temps d'arrivée reste celui du cœur, sans distance.
     expect(find.text(fr.rideEta(4)), findsOneWidget);
@@ -79,7 +105,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('attribution visible, texte du fichier de traduction, rien au toucher', (tester) async {
+  testWidgets('attribution visible, texte du fichier de traduction, rien au toucher', (
+    tester,
+  ) async {
     final FakeRideGateway gateway = withPoint();
     await pump(tester, gateway, FakeRideMap());
 
@@ -208,22 +236,19 @@ void main() {
 
   for (final double scale in <double>[1.0, 1.3]) {
     for (final bool bars in <bool>[false, true]) {
-      testWidgets(
-        '360 x 800 à ${(scale * 100).round()} %${bars ? ', barres système' : ''} : '
-        'gestes atteignables, 48 dp au moins',
-        (tester) async {
-          if (bars) useSystemBars(tester);
-          await pump(tester, withPoint(), FakeRideMap(), textScale: scale);
+      testWidgets('360 x 800 à ${(scale * 100).round()} %${bars ? ', barres système' : ''} : '
+          'gestes atteignables, 48 dp au moins', (tester) async {
+        if (bars) useSystemBars(tester);
+        await pump(tester, withPoint(), FakeRideMap(), textScale: scale);
 
-          for (final String label in <String>[fr.rideArrive, fr.cancelRideButton]) {
-            expect(button(label).hitTestable(), findsOneWidget);
-            final Size size = tester.getSize(button(label));
-            expect(size.height, greaterThanOrEqualTo(48));
-            expect(size.width, greaterThanOrEqualTo(48));
-          }
-          expect(tester.takeException(), isNull);
-        },
-      );
+        for (final String label in <String>[fr.rideArrive, fr.cancelRideButton]) {
+          expect(button(label).hitTestable(), findsOneWidget);
+          final Size size = tester.getSize(button(label));
+          expect(size.height, greaterThanOrEqualTo(48));
+          expect(size.width, greaterThanOrEqualTo(48));
+        }
+        expect(tester.takeException(), isNull);
+      });
     }
   }
 
@@ -307,25 +332,35 @@ void main() {
       final ProviderContainer container = await pump(tester, gateway, FakeRideMap());
       expect(map, findsOneWidget);
 
-      gateway.ride = demoRide(
-        status: status,
-        point: demoPickup,
-        revision: 9,
-        paymentMethod: null,
-      );
+      gateway.ride = demoRide(status: status, point: demoPickup, revision: 9, paymentMethod: null);
       await reload(tester, container);
 
       expectNoMap();
+      expect(container.read(rideControllerProvider).ride!.pickupPoint, isNull);
     });
   }
 
   testWidgets('point retiré par le cœur (anonymisation) : la carte disparaît', (tester) async {
     final FakeRideGateway gateway = withPoint();
     final ProviderContainer container = await pump(tester, gateway, FakeRideMap());
-    gateway.ride = demoRide(revision: 9);
+    gateway.ride = anonymizedRide(revision: 9);
     await reload(tester, container);
 
     expectNoMap();
+  });
+
+  testWidgets('course anonymisée à l\'ouverture : ni carte ni repère, course lisible', (
+    tester,
+  ) async {
+    final FakeRideMap fake = FakeRideMap();
+    final FakeRideGateway gateway = FakeRideGateway(ride: anonymizedRide());
+    await pump(tester, gateway, fake);
+
+    expectNoMap();
+    expect(fake.built, isEmpty);
+    expect(find.text(fr.rideStatusToPassenger), findsOneWidget);
+    expect(button(fr.rideArrive).hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('point corrigé par le cœur : la carte est recréée sur le nouveau', (tester) async {
