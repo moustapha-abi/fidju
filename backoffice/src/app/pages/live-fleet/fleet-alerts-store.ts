@@ -8,7 +8,7 @@ import { ApiError, toApiError } from '../../api/problem';
 import { AlertFeed, applyAlert } from '../../realtime/alert-feed';
 import { ALERTS_TOPIC, RealtimeEnvelope, RealtimeService } from '../../realtime/realtime.service';
 import { ListChangeAnnouncer, ListChanges, LiveMessage } from '../../shared/live-message';
-import { heldSafetyCount } from './held-safety';
+import { heldSafetyCount, isLostHeldSafety } from './held-safety';
 
 /** Type d'alerte du panneau « Tablettes silencieuses » (L1-TRK-02). */
 export const SILENT_TABLET_ALERT_TYPE: AlertType = 'TABLET_SILENT';
@@ -181,6 +181,9 @@ export class FleetAlertsStore {
   private readonly safetyAnnouncer = new ListChangeAnnouncer<Alert, AlertNotice>(
     this.urgent,
     (changes) => this.safetyNotice(changes),
+    // Alerte gardée devenue perdue sous le même identifiant : réception à accuser.
+    (before, after) =>
+      !isLostHeldSafety(before) && isLostHeldSafety(after) && after.status === 'OPEN',
   );
 
   /** Tablettes silencieuses ouvertes ou prises en charge. */
@@ -623,9 +626,11 @@ export class FleetAlertsStore {
 
   /**
    * Alertes de sécurité closes puis apparues, par immatriculation du véhicule : « Alerte de
-   * sécurité : DEMO-ZG-02, déclenchée par le passager. » Jamais de nom ni de coordonnée.
+   * sécurité : DEMO-ZG-02, déclenchée par le passager. » Jamais de nom ni de coordonnée. Une
+   * alerte gardée devenue perdue, sous le même identifiant ou remplacée par une nouvelle alerte en
+   * attente d'accusé, dit que sa réception est à accuser ; l'alerte remplacée n'est pas dite close.
    */
-  private safetyNotice({ raised, closed }: ListChanges<Alert>): AlertNotice {
+  private safetyNotice({ raised, closed, changed }: ListChanges<Alert>): AlertNotice {
     const t = (key: string, params?: Record<string, string>) =>
       this.translate.instant(key, params) as string;
     const plate = (alert: Alert) =>
@@ -636,13 +641,27 @@ export class FleetAlertsStore {
       this.receivedLines().some((line) => line.id === alert.id)
         ? t('liveFleet.heldSafety.received', { plate: this.heldPlate(alert) })
         : t('liveFleet.held.announce.closed', { plate: this.heldPlate(alert) });
+    const lost = (alert: Alert) => isLostHeldSafety(alert) && alert.status === 'OPEN';
+    const heldLost = (alert: Alert) =>
+      t('liveFleet.heldSafety.announceLost', { plate: this.heldPlate(alert) });
+    // Alerte gardée prise en charge puis perdue : le cœur la ferme et en ouvre une autre.
+    const replaced = (old: Alert) =>
+      held(old) &&
+      !isLostHeldSafety(old) &&
+      !this.receivedLines().some((line) => line.id === old.id) &&
+      raised.some((next) => lost(next) && !!old.driver && next.driver?.id === old.driver.id);
+    const gone = closed.filter((alert) => !replaced(alert));
     const changes = [
-      ...closed.map((alert) =>
+      ...gone.map((alert) =>
         held(alert)
           ? heldClosed(alert)
           : t('liveFleet.safety.announce.closed', { plate: plate(alert) }),
       ),
+      ...changed.map(heldLost),
       ...raised.map((alert) => {
+        if (lost(alert)) {
+          return heldLost(alert);
+        }
         if (held(alert)) {
           return t('liveFleet.heldSafety.announce', { plate: this.heldPlate(alert) });
         }
@@ -658,7 +677,7 @@ export class FleetAlertsStore {
     ];
     return {
       // Alertes gardées seules : la phrase se lit sans le préfixe des alertes de sécurité.
-      key: [...closed, ...raised].every(held)
+      key: [...gone, ...changed, ...raised].every(held)
         ? 'liveFleet.heldSafety.announceOnly'
         : 'liveFleet.safety.announce.changed',
       params: { changes: changes.join(' ; ') },

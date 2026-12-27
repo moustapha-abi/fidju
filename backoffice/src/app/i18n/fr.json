@@ -2173,6 +2173,7 @@
       "summaryMany": "{{count}} alertes gardées à traiter",
       "received": "Alerte gardée reçue par FIDJU · {{plate}} : elle figure dans les alertes de sécurité.",
       "announce": "{{plate}} : alerte de sécurité gardée sur le téléphone",
+      "announceLost": "{{plate}}\u00a0: alerte gardée perdue, réception à accuser",
       "announceOnly": "{{changes}}",
       "drawer": {
         "handleTitle": "Prendre en charge l'alerte gardée",

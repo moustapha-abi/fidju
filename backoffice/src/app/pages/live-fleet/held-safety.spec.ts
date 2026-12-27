@@ -260,6 +260,72 @@ describe('Alerte de sécurité gardée sur le téléphone', () => {
     );
   });
 
+  describe('alerte devenue perdue', () => {
+    const LOST_SAID = 'DEMO-ZG-02 : alerte gardée perdue, réception à accuser';
+
+    it.each(['EXPIRED_ON_PHONE', 'NO_LONGER_HELD'] as const)(
+      'annonce l’issue %s reçue sous le même identifiant, sans nom',
+      async (outcome) => {
+        await render([HELD]);
+
+        await push({ ...HELD, heldSafetyOutcome: outcome });
+
+        const said = await announced();
+        expect(said).toBe(LOST_SAID);
+        expect(said).not.toContain('Modou');
+      },
+    );
+
+    it('l’annonce aussi quand une relecture la découvre', async () => {
+      await render([HELD]);
+
+      host.store.refresh(true);
+      expectList().flush({
+        items: [{ ...HELD, heldSafetyOutcome: 'EXPIRED_ON_PHONE' }],
+        nextCursor: null,
+      });
+      await settle();
+
+      expect(await announced()).toBe(LOST_SAID);
+    });
+
+    it('nouvelle alerte après une prise en charge : une seule annonce, sans « close »', async () => {
+      const handled: Alert = { ...HELD, ...HANDLED_PATCH };
+      await render([handled]);
+
+      await push({ ...handled, status: 'RESOLVED', heldSafetyOutcome: 'NO_LONGER_HELD' });
+      await push({ ...HELD, id: 'h-9', heldSafetyOutcome: 'NO_LONGER_HELD' }, 'ALERT_RAISED');
+
+      const said = await announced();
+      expect(said).toBe(LOST_SAID);
+      expect(said).not.toContain('Modou');
+    });
+
+    it('n’est pas répétée par un message qui ne change pas l’issue', async () => {
+      await render([HELD]);
+      const lost: Alert = { ...HELD, heldSafetyOutcome: 'EXPIRED_ON_PHONE' };
+      await push(lost);
+      expect(await announced()).toBe(LOST_SAID);
+      const set = vi.spyOn(host.store.urgent, 'set');
+
+      await push({ ...lost, heldActions: [{ type: 'SAFETY_ALERT', count: 2 }] });
+
+      expect(field('h-1', 'safety-held-who')).toContain('2 alertes gardées');
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it('dit « Véhicule inconnu » sans véhicule', async () => {
+      const unknown: Alert = { ...HELD, vehicle: null };
+      await render([unknown]);
+
+      await push({ ...unknown, heldSafetyOutcome: 'EXPIRED_ON_PHONE' });
+
+      const said = await announced();
+      expect(said).toBe('Véhicule inconnu : alerte gardée perdue, réception à accuser');
+      expect(said).not.toContain('Modou');
+    });
+  });
+
   describe('arrivée de l’alerte réelle', () => {
     const CLOSED: Alert = {
       ...HELD,
