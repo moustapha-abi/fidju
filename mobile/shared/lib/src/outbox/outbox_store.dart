@@ -53,9 +53,19 @@ class OutboxStore {
   /// Supprime, isolées comprises, les actions créées avant [cutoff], puis les marques
   /// `outbox_held` sans action. Avec [countHeldAt] (heure de la suppression), les actions
   /// supprimées qui ont été gardées s'ajoutent d'abord aux totaux, dans la même
-  /// transaction ; `null` : rien n'est compté.
-  Future<int> purgeCreatedBefore(DateTime cutoff, {DateTime? countHeldAt}) => _db.transaction(() async {
-    if (countHeldAt != null) {
+  /// transaction ; `null` : rien n'est compté, et aucune transaction n'est ouverte (elle
+  /// allongerait chaque cycle de la file pour rien).
+  Future<int> purgeCreatedBefore(DateTime cutoff, {DateTime? countHeldAt}) {
+    Future<int> purge() async {
+      final int deleted = await (_db.delete(
+        _table,
+      )..where(($OutboxActionsTable t) => t.createdAt.isSmallerThanValue(cutoff))).go();
+      await _deleteOrphanHeldKeys();
+      return deleted;
+    }
+
+    if (countHeldAt == null) return purge();
+    return _db.transaction(() async {
       await _startHeldCounters(countHeldAt);
       final Set<String> held = await _heldKeys();
       final List<OutboxEntry> old = await (_db.select(
@@ -64,13 +74,9 @@ class OutboxStore {
       for (final OutboxEntry entry in old) {
         if (entry.isolated || held.contains(entry.idempotencyKey)) await _countExpired(entry);
       }
-    }
-    final int deleted = await (_db.delete(
-      _table,
-    )..where(($OutboxActionsTable t) => t.createdAt.isSmallerThanValue(cutoff))).go();
-    await _deleteOrphanHeldKeys();
-    return deleted;
-  });
+      return purge();
+    });
+  }
 
   /// Supprime l'action [entry], trop ancienne pour être envoyée. Avec [countHeldAt] (heure
   /// de la suppression), elle s'ajoute aux totaux si elle a été gardée.
@@ -83,7 +89,7 @@ class OutboxStore {
         _table,
       )..where(($OutboxActionsTable t) => t.idempotencyKey.equals(entry.idempotencyKey))).go();
       // Comptée seulement si c'est bien cet appel qui l'a supprimée : jamais deux fois.
-      if (deleted == 1 && held) await _countExpired(entry);
+      if (deleted == 1 && (held || entry.isolated)) await _countExpired(entry);
     });
   }
 
