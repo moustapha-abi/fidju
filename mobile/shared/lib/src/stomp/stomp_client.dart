@@ -113,7 +113,13 @@ typedef StompMessageHandler = void Function(StompMessage message);
 
 /// Abonnement à une destination, rendu par [StompClient.subscribe].
 class StompSubscription {
-  StompSubscription._(this.id, this.destination, this._handler, this._onRefused);
+  StompSubscription._(
+    this.id,
+    this.destination,
+    this._handler,
+    this._onRefused,
+    this._onOptionalRefused,
+  );
 
   /// Identifiant STOMP de l'abonnement (en-tête `id`).
   final String id;
@@ -125,6 +131,12 @@ class StompSubscription {
 
   /// Présent pour un abonnement « à l'essai » (`subscribe(onRefused:)`).
   final void Function()? _onRefused;
+
+  /// Présent pour un abonnement facultatif (`subscribeOptional`) : appelé au refus.
+  final void Function()? _onOptionalRefused;
+
+  /// Vrai pour un abonnement facultatif : il ne survit pas à la connexion qui l'a vu naître.
+  bool get _optional => _onOptionalRefused != null;
 
   /// Refus `FORBIDDEN` consécutifs attribués à cet abonnement.
   int _refused = 0;
@@ -292,9 +304,48 @@ class StompClient {
       destination,
       handler,
       onRefused,
+      null,
     );
     _subscriptions[subscription.id] = subscription;
     if (_status == StompStatus.connected) _sendSubscribe(subscription);
+    return subscription;
+  }
+
+  /// Nombre de refus `FORBIDDEN` consécutifs après lequel une app cesse de réessayer
+  /// une destination (réglage technique, [StompConfig.maxConsecutiveRefusals]).
+  int get maxConsecutiveRefusals => _config.maxConsecutiveRefusals;
+
+  /// Abonnement **facultatif**, pour une destination dont l'autorisation dépend de l'état
+  /// d'une course (`docs/api/websocket.md`, sections 3.5 et 5 : position du chauffeur côté
+  /// passager). Différences avec [subscribe] :
+  ///
+  /// - il part tout de suite, sur une connexion **ouverte** seulement ; sinon rien n'est
+  ///   enregistré et la méthode rend `null` (l'appelant réessaie après la resynchronisation
+  ///   de la prochaine connexion) ;
+  /// - il ne survit pas à la connexion : à la perte de la connexion, il est résilié, et le
+  ///   client ne le renvoie pas à `CONNECTED`. L'appelant se réabonne après avoir relu l'état
+  ///   de la course (section 5, étapes 4 et 7) ;
+  /// - un `FORBIDDEN` reçu après `CONNECTED` lui est attribué : il est résilié, [onRefused] est
+  ///   appelé une fois, et le client se reconnecte avec le délai croissant (étape 8) sans
+  ///   compter ce refus parmi ceux qui arrêtent la session. Le plafond de refus consécutifs
+  ///   est tenu par l'appelant ([maxConsecutiveRefusals]).
+  ///
+  /// Les abonnements ordinaires, dont l'app chauffeur se sert seule, ne changent pas.
+  StompSubscription? subscribeOptional(
+    String destination,
+    StompMessageHandler handler, {
+    required void Function() onRefused,
+  }) {
+    if (_disposed || _status != StompStatus.connected) return null;
+    final StompSubscription subscription = StompSubscription._(
+      'sub-${_nextSubscriptionId++}',
+      destination,
+      handler,
+      null,
+      onRefused,
+    );
+    _subscriptions[subscription.id] = subscription;
+    _sendSubscribe(subscription);
     return subscription;
   }
 
@@ -503,6 +554,7 @@ class StompClient {
       case 'TABLET_IDENTITY_REQUIRED':
         _haltTablet(used, SessionEndReason.tabletIdentityRequired);
       case 'FORBIDDEN':
+        if (_refuseOptionalSubscriptions()) return;
         if (_refuseTrialSubscription()) return;
         _refusals++;
         if (_refusals >= _config.maxConsecutiveRefusals) {
@@ -514,6 +566,28 @@ class StompClient {
         // `RATE_LIMITED`, erreur du serveur ou code inconnu : délai croissant.
         _scheduleRetry();
     }
+  }
+
+  /// `FORBIDDEN` reçu après `CONNECTED` alors qu'un abonnement facultatif est ouvert : le refus
+  /// lui est attribué. Il est résilié, son [StompSubscription._onOptionalRefused] est appelé,
+  /// et la session reprend avec le délai croissant. Faux sans abonnement facultatif.
+  bool _refuseOptionalSubscriptions() {
+    if (_status != StompStatus.connected) return false;
+    final List<void Function()> callbacks = <void Function()>[
+      for (final StompSubscription s in _subscriptions.values)
+        if (s._optional) s._onOptionalRefused!,
+    ];
+    if (callbacks.isEmpty) return false;
+    // La reprise résilie les abonnements facultatifs (voir `_closeTransport`).
+    _scheduleRetry();
+    for (final void Function() callback in callbacks) {
+      try {
+        callback();
+      } on Object catch (error, stackTrace) {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
+    }
+    return true;
   }
 
   /// `FORBIDDEN` reçu après `CONNECTED` alors qu'un abonnement à l'essai est ouvert : le refus
@@ -661,6 +735,12 @@ class StompClient {
   /// Ferme le canal et les minuteurs de la connexion en cours (pas celui de la
   /// nouvelle tentative).
   void _closeTransport() {
+    // Un abonnement facultatif appartient à la connexion qui se ferme.
+    for (final StompSubscription s in _subscriptions.values.toList()) {
+      if (!s._optional) continue;
+      s._active = false;
+      _subscriptions.remove(s.id);
+    }
     _connectTimer?.cancel();
     _connectTimer = null;
     _stableTimer?.cancel();

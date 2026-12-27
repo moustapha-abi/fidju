@@ -12,6 +12,9 @@ import 'features/alert/alert_host.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Base des fuseaux et formats français : l'heure de la position du chauffeur du suivi est
+  // écrite en heure de Dakar, quel que soit le fuseau du téléphone (ADR 0015).
+  await DakarTime.ensureInitialized();
   // Configuration lue avant runApp : https obligatoire hors debug, l'app refuse
   // de démarrer sans adresse valide (FIDJU_API_BASE_URL, FIDJU_KEYCLOAK_ISSUER).
   final ApiConfig api = ApiConfig.fromEnvironment();

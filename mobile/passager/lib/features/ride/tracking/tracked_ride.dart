@@ -1,3 +1,4 @@
+import '../destination/landmark.dart';
 import '../order/order_models.dart';
 import '../price/price_providers.dart';
 
@@ -105,6 +106,9 @@ class TrackedRide {
     required this.amountDueXof,
     required this.paymentMethod,
     this.destinationName,
+    this.pickupName,
+    this.pickupPoint,
+    this.dropoffPoint,
     this.driver,
     this.vehicle,
     this.anonymized = false,
@@ -142,6 +146,8 @@ class TrackedRide {
     if (payment == null) throw const FormatException('mode de paiement inattendu');
     final Object? dropoff = json['dropoff'];
     final Object? label = dropoff is Map<String, Object?> ? dropoff['label'] : null;
+    final Object? pickup = json['pickup'];
+    final Object? pickupLabel = pickup is Map<String, Object?> ? pickup['label'] : null;
     return TrackedRide(
       id: id,
       status: status,
@@ -149,6 +155,9 @@ class TrackedRide {
       amountDueXof: due,
       paymentMethod: payment,
       destinationName: label is String && label.isNotEmpty ? label : null,
+      pickupName: pickupLabel is String && pickupLabel.trim().isNotEmpty ? pickupLabel.trim() : null,
+      pickupPoint: _readPlacePoint(pickup),
+      dropoffPoint: _readPlacePoint(dropoff),
       driver: _readDriver(json['driver']),
       vehicle: _readVehicle(json['vehicle']),
       anonymized: json['anonymizedAt'] != null,
@@ -168,6 +177,17 @@ class TrackedRide {
       'OPERATOR' => CancellationAuthor.operator,
       _ => null,
     };
+  }
+
+  /// Point d'un `Place` du contrat ; `null` si le lieu est absent (course anonymisée, course
+  /// hélée sans destination) ou si son point est illisible : la carte se passe alors du repère.
+  static GeoPoint? _readPlacePoint(Object? place) {
+    if (place is! Map<String, Object?>) return null;
+    try {
+      return GeoPoint.fromJson(place['point']);
+    } on FormatException {
+      return null;
+    }
   }
 
   static TrackedDriver? _readDriver(Object? json) {
@@ -208,6 +228,17 @@ class TrackedRide {
   /// anonymisée).
   final String? destinationName;
 
+  /// Libellé du départ ; `null` quand le cœur n'en rend pas (course anonymisée).
+  final String? pickupName;
+
+  /// Point de départ, pour le repère de la carte ; `null` si absent (course anonymisée).
+  /// Gardé en mémoire seulement, comme tout le suivi.
+  final GeoPoint? pickupPoint;
+
+  /// Point d'arrivée, pour le repère de la carte ; `null` si absent (course hélée sans
+  /// destination, course anonymisée).
+  final GeoPoint? dropoffPoint;
+
   /// Chauffeur, quand le cœur le sert.
   final TrackedDriver? driver;
 
@@ -237,6 +268,21 @@ class TrackedRide {
 
   /// Vrai quand plus aucun changement n'est attendu : `PAYEE` ou `ANNULEE`.
   bool get isClosed => stage == TrackingStage.paid || stage == TrackingStage.cancelled;
+
+  /// Vrai de `ACCEPTEE` à `EN_COURSE` : seuls statuts où le cœur publie la position du
+  /// chauffeur au passager (`docs/api/websocket.md`, section 3.5).
+  bool get hasDriverPosition =>
+      stage == TrackingStage.accepted ||
+      stage == TrackingStage.arrived ||
+      stage == TrackingStage.inProgress;
+
+  /// Repère de la carte : le départ jusqu'à la prise en charge, l'arrivée ensuite (maquette
+  /// `p_suivi`) ; `null` s'il n'est pas servi.
+  GeoPoint? get mapTargetPoint =>
+      stage == TrackingStage.inProgress ? dropoffPoint : pickupPoint;
+
+  /// Libellé du repère de la carte, quand il est servi.
+  String? get mapTargetName => stage == TrackingStage.inProgress ? destinationName : pickupName;
 
   @override
   String toString() => 'TrackedRide($status)';
