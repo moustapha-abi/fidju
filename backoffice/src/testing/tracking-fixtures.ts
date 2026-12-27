@@ -150,6 +150,11 @@ export class FakeFleetMap implements FleetMapView {
   selectedAlertId: string | null = null;
   readonly centered: Position[] = [];
   destroyed = false;
+  resizes = 0;
+
+  resize(): void {
+    this.resizes += 1;
+  }
 
   showZones(zones: readonly Zone[]): void {
     this.zones = zones;
@@ -173,6 +178,19 @@ export class FakeFleetMap implements FleetMapView {
 
   centerOn(position: Position): void {
     this.centered.push(position);
+  }
+
+  /** Réponse de `contains` : le repère demandé est-il dans la vue ? */
+  inView = true;
+  /** Recentrages sans changement de zoom, avec le nombre de redimensionnements déjà faits. */
+  readonly panned: { readonly position: Position; readonly resizes: number }[] = [];
+
+  contains(): boolean {
+    return this.inView;
+  }
+
+  panTo(position: Position): void {
+    this.panned.push({ position, resizes: this.resizes });
   }
 
   destroy(): void {

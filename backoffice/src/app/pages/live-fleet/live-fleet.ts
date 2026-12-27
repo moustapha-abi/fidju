@@ -1,9 +1,11 @@
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
   effect,
+  ElementRef,
   ErrorHandler,
   inject,
   OnInit,
@@ -21,7 +23,7 @@ import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
 import { TrackingApi } from '../../api/tracking-api.service';
 import { VehicleLiveStatus } from '../../api/tracking.models';
 import { ZoneApi } from '../../api/zone-api.service';
-import { Zone } from '../../api/zone.models';
+import { Position, Zone } from '../../api/zone.models';
 import { AuthService } from '../../auth/auth.service';
 import { BACKOFFICE_ROLES, BackofficeRole } from '../../auth/roles';
 import { FLEET_POSITIONS_TOPIC, RealtimeService } from '../../realtime/realtime.service';
@@ -46,6 +48,7 @@ import {
 } from './live-fleet-format';
 import { OutOfZoneAlerts } from './out-of-zone-alerts';
 import { SafetyAlerts } from './safety-alerts';
+import { safetyMapHeight } from './safety-map-height';
 import { SilentTabletAlerts } from './silent-tablet-alerts';
 import { UnassignedSummary } from './unassigned-summary';
 import { UNASSIGNED_RIDE_ROLES } from '../unassigned-rides/unassigned-rides';
@@ -150,9 +153,11 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * la liste des véhicules ne les annonce plus, pour ne pas les dire deux fois. Chaque alerte à
  * traiter porte « Prendre en charge » (`acknowledgeAlert`), sauf pour le support.
  *
- * Alertes de sécurité (L1-SAF-01, partie 3a) : bandeau `SafetyAlerts` en tête de l'écran, alimenté
- * par le même `FleetAlertsStore` (mêmes messages de `/topic/alerts`, même lecture), position de
- * chaque alerte dessinée sur la carte par un repère rouge distinct, au-dessus des tricycles.
+ * Alertes de sécurité (L1-SAF-01, issue #771) : bandeau compact `SafetyAlerts` au-dessus de la
+ * carte, alimenté par le même `FleetAlertsStore` (mêmes messages de `/topic/alerts`, même lecture),
+ * position de chaque alerte dessinée sur la carte par un repère rouge distinct, au-dessus des
+ * tricycles. Tant que le bandeau est affiché, la carte prend la hauteur restante de la fenêtre
+ * (`safetyMapHeight`).
  *
  * Demandes sans chauffeur (L1-DSP-02, maquette 5) : résumé `UnassignedSummary` en tête de la colonne
  * de droite, pour l'opérateur seul (`UNASSIGNED_RIDE_ROLES`) : nombre de demandes en attente,
@@ -198,6 +203,16 @@ export class LiveFleet implements OnInit {
   private readonly translate = inject(TranslateService);
   private readonly document = inject(DOCUMENT);
   private readonly map = viewChild(FleetMap);
+  private readonly mapElement = viewChild(FleetMap, { read: ElementRef<HTMLElement> });
+  private readonly header = viewChild<ElementRef<HTMLElement>>('header');
+  private readonly safetyBanner = viewChild(SafetyAlerts);
+  private readonly safetyElement = viewChild(SafetyAlerts, { read: ElementRef<HTMLElement> });
+  /** Hauteur de la carte pendant une alerte de sécurité ; `null` : sans bandeau, inchangée. */
+  protected readonly mapHeight = signal<number | null>(null);
+  /** Position d'une alerte de sécurité arrivée, à montrer si elle est hors de la carte. */
+  protected readonly reveal = signal<Position | null>(null);
+  /** Dernière alerte arrivée déjà passée à la carte. */
+  private passedArrival: Alert | null = null;
   /** Alertes « tablette silencieuse » ouvertes ou prises en charge. */
   private readonly alerts = inject(FleetAlertsStore);
   private readonly realtime = inject(RealtimeService);
@@ -323,6 +338,7 @@ export class LiveFleet implements OnInit {
       }
     };
     this.document.addEventListener('visibilitychange', onVisibility);
+    this.followMapHeight();
     this.openLive();
     // Changement de mode annoncé une fois, sans annoncer le premier mode établi à l'ouverture de
     // la page (il est déjà dans l'introduction), comme « Courses ».
@@ -385,6 +401,72 @@ export class LiveFleet implements OnInit {
       this.request?.unsubscribe();
       this.zonesRequest?.unsubscribe();
     });
+  }
+
+  /**
+   * Carte à la hauteur restante de la fenêtre tant que le bandeau des alertes de sécurité est
+   * affiché : remesurée après chaque changement qui peut déplacer son haut (alertes, dépliage,
+   * texte du mode), à chaque changement de taille du haut de l'écran et de la fenêtre.
+   *
+   * La position d'une alerte arrivée (`raisedSafety`) est passée à la carte en même temps que la
+   * nouvelle hauteur : elle n'est comparée à la vue qu'après le redimensionnement.
+   */
+  private followMapHeight(): void {
+    const measure = () => this.measureMapHeight();
+    afterRenderEffect(() => {
+      this.alerts.state();
+      this.alerts.safety();
+      this.safetyBanner()?.expandedId();
+      this.mode();
+      this.zonesFailed();
+      const arrival = this.alerts.raisedSafety();
+      untracked(() => {
+        measure();
+        if (arrival !== this.passedArrival) {
+          this.passedArrival = arrival;
+          const position = arrival?.position;
+          this.reveal.set(position ? [position.lng, position.lat] : null);
+        }
+      });
+    });
+    const view = this.document.defaultView;
+    view?.addEventListener('resize', measure);
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => measure());
+    effect(() => {
+      for (const element of [this.header(), this.safetyElement()]) {
+        if (element) {
+          observer?.observe(element.nativeElement);
+        }
+      }
+    });
+    inject(DestroyRef).onDestroy(() => {
+      view?.removeEventListener('resize', measure);
+      observer?.disconnect();
+    });
+  }
+
+  private measureMapHeight(): void {
+    const view = this.document.defaultView;
+    const map = this.mapElement()?.nativeElement as HTMLElement | undefined;
+    const banner = this.safetyElement()?.nativeElement as HTMLElement | undefined;
+    if (!view || !map || !banner?.querySelector('[data-testid="safety-alerts"]')) {
+      this.mapHeight.set(null);
+      return;
+    }
+    const top = map.getBoundingClientRect().top + view.scrollY;
+    const extra = this.safetyBanner()?.expandedExtra() ?? 0;
+    this.mapHeight.set(safetyMapHeight(view.innerHeight, top, extra));
+  }
+
+  /**
+   * « Voir sur la carte » d'une alerte de sécurité : la carte est centrée, puis amenée à l'écran si
+   * le bandeau de plus de trois lignes l'a poussée sous le pli. Le focus ne bouge pas.
+   */
+  protected locateSafetyAlert(alert: Alert): void {
+    this.locateAlert(alert);
+    const map = this.mapElement()?.nativeElement as HTMLElement | undefined;
+    map?.scrollIntoView?.({ block: 'nearest' });
   }
 
   /**

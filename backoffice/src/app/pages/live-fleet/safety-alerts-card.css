@@ -1,0 +1,238 @@
+/*
+ * Ligne d'une alerte : 64 px au moins. À accuser : rouge plein, texte blanc (6,57:1, charte § 8),
+ * boutons blancs à texte noir (18,4:1). Accusée : fond blanc cerclé de rouge, texte noir.
+ */
+.safety-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'who toggle actions'
+    'details details details';
+  flex: none;
+  align-items: center;
+  column-gap: 12px;
+  min-height: 64px;
+  padding: 5px 12px;
+  border-radius: 12px;
+  scroll-snap-align: start;
+}
+
+.safety-card-expanded {
+  padding-bottom: 8px;
+}
+
+.safety-card-open {
+  background: var(--fj-red);
+  color: #ffffff;
+}
+
+.safety-card-handled {
+  background: var(--fj-surface);
+  color: var(--fj-text);
+  box-shadow: inset 0 0 0 3px var(--fj-red);
+}
+
+/* Ligne choisie par « Voir sur la carte » : contour noir, à l'intérieur du rouge si accusée. */
+.safety-card-selected {
+  box-shadow: inset 0 0 0 4px var(--fj-black);
+}
+
+.safety-card-handled.safety-card-selected {
+  box-shadow:
+    inset 0 0 0 3px var(--fj-red),
+    inset 0 0 0 6px var(--fj-black);
+}
+
+.safety-card:focus {
+  outline: none;
+}
+
+/* Contour de la ligne tracé à l'intérieur : la liste qui défile ne le rogne pas. */
+.safety-card:focus-visible {
+  outline: 3px solid var(--fj-black);
+  outline-offset: -3px;
+}
+
+.safety-card :focus-visible {
+  outline: 3px solid var(--fj-black);
+  outline-offset: 2px;
+}
+
+/* Focus blanc sur le rouge plein (6,57:1) ; le noir n'y fait que 3,2:1. */
+.safety-card-open:focus-visible,
+.safety-card-open :focus-visible {
+  outline-color: #ffffff;
+}
+
+.card-who {
+  grid-area: who;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin: 0;
+  line-height: 20px;
+}
+
+.plate {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 1.0625rem;
+  font-weight: 800;
+}
+
+.fleet-number {
+  font-size: 0.8125rem;
+}
+
+.badge {
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* À accuser : pastille blanche, texte rouge (6,57:1). Accusée : pastille rouge, texte blanc. */
+.safety-card-open .badge {
+  background: #ffffff;
+  color: var(--fj-red);
+}
+
+.safety-card-handled .badge {
+  background: var(--fj-red);
+  color: #ffffff;
+}
+
+.card-time {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 17px;
+}
+
+.card-strong {
+  font-weight: 800;
+}
+
+.card-toggle {
+  grid-area: toggle;
+  gap: 6px;
+  background: transparent;
+  color: inherit;
+  box-shadow: inset 0 0 0 2px currentcolor;
+}
+
+.chevron {
+  flex: none;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.5;
+}
+
+.card-toggle[aria-expanded='true'] .chevron {
+  transform: rotate(180deg);
+}
+
+/* Colonnes fixes : les trois gestes restent alignés d'une ligne à l'autre. */
+.card-actions {
+  grid-area: actions;
+  display: grid;
+  grid-template-columns: 160px 148px 124px;
+  align-items: center;
+  gap: 8px;
+}
+
+.action-ack {
+  grid-column: 1;
+}
+
+.action-locate {
+  grid-column: 2;
+}
+
+.action-ride {
+  grid-column: 3;
+}
+
+.card-button {
+  padding: 0 8px;
+  background: #ffffff;
+  color: var(--fj-black);
+  box-shadow: inset 0 0 0 2px var(--fj-black);
+}
+
+.card-button:hover {
+  background: var(--fj-field-bg);
+}
+
+.no-position {
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.card-details {
+  grid-area: details;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 0 2px;
+  font-size: 0.875rem;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-details[hidden] {
+  display: none;
+}
+
+.card-line {
+  margin: 0;
+}
+
+.card-people {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.person dt {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.person dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Commentaire libre : fond blanc, texte noir (18,4:1), retours à la ligne gardés. */
+.ack-comment-block {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text);
+}
+
+.ack-comment-label {
+  margin: 0 0 2px;
+  color: var(--fj-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.ack-comment {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
