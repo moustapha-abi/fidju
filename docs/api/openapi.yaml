@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.28.0
+  version: 3.29.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -471,6 +471,12 @@ tags:
       - L'alerte `HELD_DRIVER_ACTIONS` (actions gardées sur un téléphone pour un chauffeur
         déconnecté, `reportHeldDriverActions`, depuis 3.28.0) suit la même restriction : visible du
         seul `FLEET_MANAGER`, diffusée sur `/topic/alerts/driver-activity` seulement.
+      - Seule exception, l'alerte de sécurité gardée sur le téléphone (`HELD_SAFETY_ALERT`, depuis
+        3.29.0, ADR 0093 acceptée) : quand un signalement compte une `SAFETY_ALERT` gardée, le cœur
+        ouvre en plus une alerte à part, diffusée sur `/topic/alerts` et visible comme une alerte
+        `SAFETY` (même règle de visibilité), qui
+        ne porte que le chauffeur, le véhicule, le nombre d'alertes de sécurité gardées et les heures
+        (description de `AlertType`).
 
       **Paramètres de suivi** (`TrackingSettings`, depuis 3.18.0). Aucune valeur n'est fixée par le
       contrat (question ouverte 12 du README du contrat). Tant qu'aucun `updateTrackingSettings`
@@ -3308,6 +3314,17 @@ paths:
         sont pris en compte comme ci-dessous. Un `reportedAt` postérieur à l'heure de réception est
         ramené à celle-ci.
 
+        **Alerte de sécurité gardée** (depuis 3.29.0, ADR 0093 acceptée ; issue #783) : quand
+        `heldActions` compte une `SAFETY_ALERT` pour un chauffeur, le cœur ouvre ou met à jour, en
+        plus de l'alerte `HELD_DRIVER_ACTIONS`, une alerte `HELD_SAFETY_ALERT` par téléphone et par
+        chauffeur, lue par l'opérateur dans le bandeau des alertes de sécurité. Le téléphone y joint
+        `oldestHeldSafetyAlertAt`, l'heure de la plus ancienne alerte de sécurité gardée. Un
+        signalement qui ne compte plus de `SAFETY_ALERT` gardée ne ferme pas l'alerte : il lui donne
+        l'issue `EXPIRED_ON_PHONE` ou `NO_LONGER_HELD`, et elle attend l'accusé de réception
+        (question 104, option B). Seule l'arrivée de l'alerte réelle la ferme d'elle-même : création,
+        ou rejeu idempotent de `triggerSafetyAlert` après une réponse perdue (règle complète dans la
+        description de `AlertType`). Rien d'autre du signalement n'atteint l'opérateur.
+
         **Décompte des actions supprimées, sans double comptage** : le cœur retient, par téléphone,
         le `countersStartedAt` du dernier signalement appliqué et, pour ce départ, par chauffeur et
         par type, le plus haut total reçu. `countersStartedAt` est l'identifiant d'un départ, jamais
@@ -3431,6 +3448,11 @@ paths:
           depuis 3.28.0) : `FLEET_MANAGER` seulement, que l'ADR 0014 (arbitrage 3) charge de la
           régularisation, comme `closeShiftByManager` et `validateCashHandover`.
 
+        L'alerte `HELD_SAFETY_ALERT` (alerte de sécurité gardée sur le téléphone, depuis 3.29.0,
+        ADR 0093 acceptée, question 107, option A) a la visibilité de `SAFETY`, par une seule
+        règle : elle est rendue aux quatre rôles de l'opération (`OPERATOR`, `FLEET_MANAGER`,
+        `SUPPORT`, `ADMIN`), et tout changement de la visibilité de `SAFETY` s'applique à elle.
+
         Une alerte `MAINTENANCE_DUE` porte le véhicule, le plan (`maintenancePlanId`), la nature
         de l'entretien (`maintenancePlanLabel`) et l'échéance (`dueOdometerKm`, `dueDate`), pour
         tous les rôles qui la voient (L1-FLT-02).
@@ -3523,13 +3545,25 @@ paths:
         l'enregistrement de l'entretien ou à la désactivation du plan ; `DRIVER_LICENSE_EXPIRING` à
         l'enregistrement d'un permis dont l'expiration sort du préavis ; `HELD_DRIVER_ACTIONS` quand
         le téléphone ne garde plus aucune action du chauffeur, si aucune n'a été supprimée à
-        72 heures ou si l'alerte est déjà accusée (question 101, option B, voir `AlertType`).
+        72 heures ou si l'alerte est déjà accusée (question 101, option B, voir `AlertType`) ;
+        `HELD_SAFETY_ALERT` (depuis 3.29.0) à l'arrivée de l'alerte `SAFETY` réelle seulement, que
+        l'alerte soit accusée ou non (voir `AlertType`). Aucune escalade par SMS ne suit une alerte
+        `HELD_SAFETY_ALERT`.
 
         **Exception, `HELD_DRIVER_ACTIONS`** (question 101 de `docs/api/README.md`, option B) :
         l'accusé de réception d'une alerte `OPEN` dont au moins une action a été supprimée à
         72 heures, alors que le téléphone ne garde plus aucune action du chauffeur, la passe
         directement à `RESOLVED` (et non à `ACKNOWLEDGED`), avec le gestionnaire comme auteur. Dans
-        tous les autres cas, elle passe à `ACKNOWLEDGED` comme les autres types. `OUT_OF_ZONE` n'est jamais
+        tous les autres cas, elle passe à `ACKNOWLEDGED` comme les autres types.
+
+        **Exception, `HELD_SAFETY_ALERT`** (depuis 3.29.0 ; question 104, option B ; ADR 0093) :
+        l'accusé d'une alerte en attente d'accusé (`heldSafetyOutcome` `EXPIRED_ON_PHONE` ou
+        `NO_LONGER_HELD`, statut `OPEN`) la passe directement à `RESOLVED`, avec son auteur : c'est
+        la seule façon de la fermer. L'accusé d'une alerte encore en cours (`heldSafetyOutcome`
+        `null`) la passe à `ACKNOWLEDGED`, sans être exigé pour sa fermeture par l'alerte réelle.
+        Accusée par `OPERATOR`, `FLEET_MANAGER` ou `ADMIN` ; `SUPPORT` la lit sans l'accuser.
+
+        `OUT_OF_ZONE` n'est jamais
         fermée automatiquement : seul l'accusé de réception la ferme, et il permet une nouvelle
         alerte à la prochaine sortie du service (ADR 0063, décisions 2 et 4 ; voir `AlertType`).
       x-roles: [OPERATOR, FLEET_MANAGER, ADMIN]
@@ -6007,6 +6041,14 @@ paths:
         Réponse au chauffeur (y compris rejouée) : `passenger.id` absent, le prénom restant rendu
         (ADR 0069, section « Vue du chauffeur : identifiant du compte passager masqué »). La vue du
         back-office (`listAlerts`, `getAlert`, `/topic/alerts`) n'est pas touchée.
+
+        **Alerte de sécurité gardée** (depuis 3.29.0, ADR 0093 acceptée) : la création d'une alerte
+        par un chauffeur, depuis le téléphone qui garde pour lui une alerte `HELD_SAFETY_ALERT`
+        en cours (sans issue), ferme celle-ci. Le rejeu d'une clé déjà servie avec succès (`201`) la
+        ferme aussi, sans créer d'alerte, avant l'envoi de la réponse rejouée : issue
+        `SAFETY_ALERT_RECEIVED` et `safetyAlertId` de l'alerte rendue (description de `AlertType`).
+        Le rejeu d'un refus mémorisé ne ferme rien. Une alerte `HELD_SAFETY_ALERT` en attente
+        d'accusé (issue `EXPIRED_ON_PHONE` ou `NO_LONGER_HELD`) n'est ni fermée ni modifiée.
       x-roles: [PASSENGER, DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -8787,6 +8829,11 @@ components:
           type: [string, 'null']
           format: date-time
           description: Heure, sur le téléphone, de la mise en file de la plus ancienne action encore gardée. Obligatoire et non `null` si `heldActions` n'est pas vide ; `null` sinon.
+        oldestHeldSafetyAlertAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            Heure, sur le téléphone, de la mise en file de la plus ancienne alerte de sécurité (`SAFETY_ALERT`) encore gardée pour ce chauffeur (depuis 3.29.0, ADR 0093 acceptée). Le téléphone l'envoie, non `null`, dès que `heldActions` compte une `SAFETY_ALERT` ; `null` ou absent sinon. Champ facultatif : un signalement qui ne le porte pas est accepté, et l'alerte `HELD_SAFETY_ALERT` a alors `heldSince` et `heldExpiresAt` à `null` (heure inconnue) ; `oldestHeldAt` n'est jamais repris à sa place.
         expiredActionTotals:
           type: array
           maxItems: 9
@@ -8826,11 +8873,27 @@ components:
         | `MAINTENANCE_DUE` | Entretien dû : échéance d'un plan d'entretien atteinte ou dans son préavis | `fleet` |
         | `DRIVER_LICENSE_EXPIRING` | Permis du chauffeur expiré ou expirant dans le préavis `licenseExpiryNoticeDays` ; visible de `FLEET_MANAGER` et `ADMIN` seulement | `driver` |
         | `OFF_SCHEDULE_SHIFT` | Prise de service hors planning ; visible de `FLEET_MANAGER` seulement | `driver` |
-        | `HELD_DRIVER_ACTIONS` | Actions gardées sur le téléphone d'un tricycle pour un chauffeur déconnecté (ADR 0014, arbitrage 3 ; depuis 3.28.0), signalées par `reportHeldDriverActions` ; visible de `FLEET_MANAGER` seulement. Une seule alerte non résolue par téléphone et par chauffeur : créée par le premier signalement qui nomme ce chauffeur avec des actions gardées ou une suppression nouvelle (excédent d'un total `expiredActionTotals`, description de `reportHeldDriverActions`) quand aucune alerte non résolue n'existe pour ce couple, mise à jour (`ALERT_UPDATED`) à chaque signalement qui change ses comptes. Porte `driver`, `shiftId` (ou `null`), `tabletId`, `vehicle` (véhicule du téléphone à la réception, ou `null`), `heldActions`, `heldSince`, `heldExpiresAt` et `expiredActions` ; `position`, `rideId` et `raisedBy` valent `null`. **Fermeture** (question 101 de `docs/api/README.md`, tranchée le 27 décembre 2026, option B) ; « plus rien n'est gardé » veut dire qu'un signalement du téléphone ne liste plus ce chauffeur ou le liste avec `heldActions` vide : (1) aucune action supprimée dans l'alerte (`Alert.expiredActions` vide, tout a été renvoyé) : `RESOLVED` dès que plus rien n'est gardé, que l'alerte soit `OPEN` ou `ACKNOWLEDGED` ; (2) au moins une action supprimée à 72 heures : `RESOLVED` seulement quand l'alerte est accusée par le gestionnaire **et** que plus rien n'est gardé, dans l'ordre où ces deux conditions se réalisent : accusée alors que plus rien n'est gardé, `acknowledgeAlert` la passe directement à `RESOLVED` ; accusée alors que des actions restent gardées, elle passe à `ACKNOWLEDGED`, puis le premier signalement où plus rien n'est gardé la passe à `RESOLVED` ; (3) une suppression nouvelle comptée alors que l'alerte est déjà `ACKNOWLEDGED` la passe à `RESOLVED` et crée une nouvelle alerte `OPEN`, qui porte ces seules nouvelles suppressions et les actions encore gardées, pour que chaque suppression soit accusée par le gestionnaire. Une fermeture par signalement est journalisée avec le téléphone comme auteur. Une alerte `RESOLVED` n'est jamais rouverte ni complétée : un signalement qui nomme de nouveau ce chauffeur avec des actions gardées ou une suppression nouvelle crée une nouvelle alerte. Ni la fermeture du service (`closeShift`, `closeShiftByManager`), ni la désactivation du compte, ni la révocation du téléphone ne la ferment | `tracking` |
-      enum: [TABLET_SILENT, OUT_OF_ZONE, OFF_DUTY_MOVEMENT, SAFETY, MAINTENANCE_DUE, DRIVER_LICENSE_EXPIRING, OFF_SCHEDULE_SHIFT, HELD_DRIVER_ACTIONS]
+        | `HELD_DRIVER_ACTIONS` | Actions gardées sur le téléphone d'un tricycle pour un chauffeur déconnecté (ADR 0014, arbitrage 3 ; depuis 3.28.0), signalées par `reportHeldDriverActions` ; visible de `FLEET_MANAGER` seulement. Une seule alerte non résolue par téléphone et par chauffeur : créée par le premier signalement qui nomme ce chauffeur avec des actions gardées ou une suppression nouvelle (excédent d'un total `expiredActionTotals`, description de `reportHeldDriverActions`) quand aucune alerte non résolue n'existe pour ce couple, mise à jour (`ALERT_UPDATED`) à chaque signalement qui change ses comptes. Porte `driver`, `shiftId` (ou `null`), `tabletId`, `vehicle` (véhicule du téléphone à la réception, ou `null`), `heldActions`, `heldSince`, `heldExpiresAt` et `expiredActions` ; `position`, `rideId` et `raisedBy` valent `null`. **Fermeture** (question 101 de `docs/api/README.md`, tranchée le 27 décembre 2026, option B) ; « plus rien n'est gardé » veut dire qu'un signalement du téléphone ne liste plus ce chauffeur ou le liste avec `heldActions` vide : (1) aucune action supprimée dans l'alerte (`Alert.expiredActions` vide, tout a été renvoyé) : `RESOLVED` dès que plus rien n'est gardé, que l'alerte soit `OPEN` ou `ACKNOWLEDGED` ; (2) au moins une action supprimée à 72 heures : `RESOLVED` seulement quand l'alerte est accusée par le gestionnaire **et** que plus rien n'est gardé, dans l'ordre où ces deux conditions se réalisent : accusée alors que plus rien n'est gardé, `acknowledgeAlert` la passe directement à `RESOLVED` ; accusée alors que des actions restent gardées, elle passe à `ACKNOWLEDGED`, puis le premier signalement où plus rien n'est gardé la passe à `RESOLVED` ; (3) une suppression nouvelle comptée alors que l'alerte est déjà `ACKNOWLEDGED` la passe à `RESOLVED` et crée une nouvelle alerte `OPEN`, qui porte ces seules nouvelles suppressions et les actions encore gardées, pour que chaque suppression soit accusée par le gestionnaire. Une fermeture par signalement est journalisée avec le téléphone comme auteur. Une alerte `RESOLVED` n'est jamais rouverte ni complétée : un signalement qui nomme de nouveau ce chauffeur avec des actions gardées ou une suppression nouvelle crée une nouvelle alerte. Ni la fermeture du service (`closeShift`, `closeShiftByManager`), ni la désactivation du compte, ni la révocation du téléphone ne la ferment. Une `SAFETY_ALERT` comptée dans `heldActions` ouvre en plus une alerte `HELD_SAFETY_ALERT` (depuis 3.29.0) ; la règle de fermeture de l'une ne change pas celle de l'autre | `tracking` |
+        | `HELD_SAFETY_ALERT` | Alerte de sécurité gardée sur le téléphone d'un tricycle pour un chauffeur déconnecté (depuis 3.29.0 ; ADR 0093, acceptée le 27 décembre 2026 ; issue #783), signalée par `reportHeldDriverActions` ; visibilité de `SAFETY`, par une seule règle (question 107, option A) : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` et `ADMIN`, diffusée sur `/topic/alerts`. Une alerte est **en cours** tant qu'elle n'est pas résolue et que `heldSafetyOutcome` vaut `null` ; elle est **en attente d'accusé** quand elle a l'issue `EXPIRED_ON_PHONE` ou `NO_LONGER_HELD` sans être résolue. Au plus une alerte en cours par téléphone et par chauffeur (les alertes en attente d'accusé n'entrent pas dans cette limite) : créée (`OPEN`) par le premier signalement appliqué dont `heldActions` compte au moins une `SAFETY_ALERT` pour ce chauffeur, quand aucune alerte en cours n'existe pour ce couple ; mise à jour (`ALERT_UPDATED`) à chaque signalement qui change ce nombre ou `oldestHeldSafetyAlertAt`. Un signalement plus ancien que le dernier appliqué pour ce téléphone ne l'ouvre ni ne la change. Porte `driver`, `vehicle` (véhicule du téléphone à la réception, ou `null`), `heldActions` réduit à l'entrée `SAFETY_ALERT`, `heldSince` (d'après `oldestHeldSafetyAlertAt`, `null` si le téléphone ne l'a pas envoyé), `heldExpiresAt` (`heldSince` plus 72 heures, ou `null`) et, une fois son issue connue, `heldSafetyOutcome` et `safetyAlertId` ; `tabletId`, `shiftId`, `rideId`, `position`, `positionRecordedAt`, `passenger`, `raisedBy`, `expiredActions` et `escalatedBySmsAt` valent `null`. Jamais de contenu, de course, de position, de donnée du passager ni d'autre type d'action. À l'ouverture, le cœur ne cherche pas si une `SAFETY_ALERT` comptée correspond à une alerte `SAFETY` déjà reçue (le signalement ne porte rien qui les relie) : une alerte gardée qui double une alerte déjà reçue, après une réponse perdue, est ouverte puis fermée par le rejeu (cas 2). **Issue d'une alerte en cours**, au premier des cas suivants. **Alerte réelle arrivée, fermeture automatique** (`RESOLVED`, que l'alerte soit `OPEN` ou `ACKNOWLEDGED` ; seule issue qui ferme d'elle-même) : (1) création d'une alerte `SAFETY` déclenchée par ce chauffeur (`raisedBy.role` `DRIVER`) depuis ce téléphone (règle « Tablette appelante »), après l'ouverture de l'alerte gardée : issue `SAFETY_ALERT_RECEIVED`, `safetyAlertId` renseigné, `ALERT_RAISED` de l'alerte `SAFETY` publié avant l'`ALERT_UPDATED` de la fermeture ; (2) rejeu idempotent de `triggerSafetyAlert` par ce chauffeur depuis ce téléphone, dont la clé a déjà reçu un succès (`201`) : aucune alerte `SAFETY` n'est créée, l'alerte gardée en cours pour ce couple est fermée avant l'envoi de la réponse rejouée, quelle que soit l'heure de création de l'alerte rendue, avec l'issue `SAFETY_ALERT_RECEIVED` et `safetyAlertId` de l'alerte rendue (réponse perdue : le téléphone la comptait encore comme gardée) ; le rejeu d'un refus mémorisé ne ferme rien. **Alerte perdue, accusé exigé** (question 104 de `docs/api/README.md`, tranchée le 27 décembre 2026, option B ; même mécanique que l'option B de la question 101 pour `HELD_DRIVER_ACTIONS`) : (3) signalement appliqué qui ne compte plus de `SAFETY_ALERT` gardée pour ce chauffeur (chauffeur absent ou sans cette entrée) : issue `EXPIRED_ON_PHONE` si ce signalement compte une suppression nouvelle de `SAFETY_ALERT` (excédent de `expiredActionTotals`), `NO_LONGER_HELD` sinon. L'alerte ne se ferme pas : elle passe en attente d'accusé (`ALERT_UPDATED`), et `heldActions`, `heldSince` et `heldExpiresAt` gardent leurs dernières valeurs (ce qui a été perdu). Alerte `OPEN` : elle reste `OPEN`, et l'accusé de réception (`acknowledgeAlert`) la passe directement à `RESOLVED`. Alerte déjà `ACKNOWLEDGED` (accusée pendant qu'elle était gardée, donc sans que la perte ait été vue) : elle passe à `RESOLVED` avec cette issue, et le cœur crée une nouvelle alerte `OPEN` en attente d'accusé, avec le même chauffeur, le même véhicule, les mêmes `heldActions`, `heldSince` et `heldExpiresAt` et la même issue ; l'`ALERT_RAISED` de la nouvelle part avant l'`ALERT_UPDATED` de l'ancienne, et l'accusé de la nouvelle la passe directement à `RESOLVED`. Le téléphone ne retire une action qu'après la réponse du cœur : après un rejeu, le signalement qui ne compte plus l'alerte ne trouve aucune alerte gardée en cours, et l'issue reste `SAFETY_ALERT_RECEIVED`. **Alerte en attente d'accusé** : son issue est acquise, seul l'accusé la change. L'arrivée ensuite d'une alerte `SAFETY` réelle de ce chauffeur depuis ce téléphone (création ou rejeu réussi) ne la ferme pas et ne change pas son issue : rien ne relie l'alerte réelle à l'alerte perdue, qui peut en être une autre ; elle n'agit que sur l'alerte en cours du couple, s'il y en a une. Un signalement qui compte de nouveau une `SAFETY_ALERT` gardée ouvre une nouvelle alerte en cours et ne touche pas à l'alerte en attente : plusieurs alertes en attente d'accusé peuvent exister pour un même couple, chacune à accuser. Chaque issue et chaque fermeture sont journalisées, avec le cœur, le téléphone ou l'auteur de l'accusé. L'accusé d'une alerte en cours la passe à `ACKNOWLEDGED` et n'est pas exigé pour sa fermeture par l'alerte réelle ; aucune escalade par SMS. Une alerte `RESOLVED` n'est jamais rouverte : un signalement qui compte de nouveau une `SAFETY_ALERT` gardée crée une nouvelle alerte (par exemple, deux alertes gardées dont une seule est arrivée). Ni la fermeture du service, ni la désactivation du compte, ni la révocation du téléphone ne la ferment. Renvoi refusé après la course, escalade, téléphone révoqué et doublure d'une alerte déjà reçue : questions 105, 106, 108 et 109 de `docs/api/README.md` | `tracking` |
+      enum: [TABLET_SILENT, OUT_OF_ZONE, OFF_DUTY_MOVEMENT, SAFETY, MAINTENANCE_DUE, DRIVER_LICENSE_EXPIRING, OFF_SCHEDULE_SHIFT, HELD_DRIVER_ACTIONS, HELD_SAFETY_ALERT]
+    HeldSafetyAlertOutcome:
+      type: string
+      description: |
+        Issue d'une alerte `HELD_SAFETY_ALERT` (depuis 3.29.0, ADR 0093 acceptée). Seule
+        `SAFETY_ALERT_RECEIVED` ferme l'alerte d'elle-même (`RESOLVED`). Avec `EXPIRED_ON_PHONE` ou
+        `NO_LONGER_HELD`, l'alerte reste `OPEN`, en attente d'accusé, jusqu'à `acknowledgeAlert`, qui
+        la passe à `RESOLVED` (question 104, option B ; description de `AlertType`). Les clients
+        tolèrent une valeur inconnue.
+
+        | Valeur | Signification |
+        | --- | --- |
+        | `SAFETY_ALERT_RECEIVED` | L'alerte `SAFETY` réelle du chauffeur est arrivée au cœur depuis ce téléphone (`Alert.safetyAlertId`) : créée après l'ouverture de l'alerte gardée, ou déjà créée et rendue par un rejeu idempotent de `triggerSafetyAlert` (réponse perdue) |
+        | `EXPIRED_ON_PHONE` | Le téléphone a supprimé l'alerte de sécurité gardée à 72 heures, sans l'avoir envoyée ; accusé exigé pour la fermeture |
+        | `NO_LONGER_HELD` | Le téléphone ne la garde plus sans qu'une alerte `SAFETY` ait été créée ni rejouée (renvoi refusé, par exemple `409 RIDE_NOT_ACTIVE` après la fin de la course) ; accusé exigé pour la fermeture |
+      enum: [SAFETY_ALERT_RECEIVED, EXPIRED_ON_PHONE, NO_LONGER_HELD]
     AlertStatus:
       type: string
-      description: '`OPEN` : à traiter ; `ACKNOWLEDGED` : prise en charge ; `RESOLVED` : close automatiquement, ou, pour `HELD_DRIVER_ACTIONS` seulement, par l''accusé de réception (depuis 3.28.0, question 101, option B) ; voir `acknowledgeAlert` pour les cas de fermeture.'
+      description: '`OPEN` : à traiter ; `ACKNOWLEDGED` : prise en charge ; `RESOLVED` : close automatiquement, ou, pour `HELD_DRIVER_ACTIONS` (depuis 3.28.0, question 101, option B) et `HELD_SAFETY_ALERT` (depuis 3.29.0, question 104, option B) seulement, par l''accusé de réception ; voir `acknowledgeAlert` pour les cas de fermeture.'
       enum: [OPEN, ACKNOWLEDGED, RESOLVED]
     Alert:
       type: object
@@ -8928,25 +8991,28 @@ components:
         tabletId:
           type: [string, 'null']
           format: uuid
-          description: Téléphone (fiche `Tablet`) qui garde les actions, pour une alerte `HELD_DRIVER_ACTIONS` ; `null` pour les autres types (depuis 3.28.0).
+          description: Téléphone (fiche `Tablet`) qui garde les actions, pour une alerte `HELD_DRIVER_ACTIONS` ; `null` pour les autres types (depuis 3.28.0), y compris `HELD_SAFETY_ALERT` (depuis 3.29.0).
         heldActions:
           type: [array, 'null']
           items:
             $ref: '#/components/schemas/HeldDriverActionCount'
           description: |
             Pour une alerte `HELD_DRIVER_ACTIONS` : actions encore gardées sur le téléphone, par type,
-            d'après le dernier signalement appliqué ; liste vide quand plus rien n'est gardé. `null`
+            d'après le dernier signalement appliqué ; liste vide quand plus rien n'est gardé. Pour une
+            alerte `HELD_SAFETY_ALERT` (depuis 3.29.0) : la seule entrée `SAFETY_ALERT`, nombre
+            d'alertes de sécurité encore gardées ; une fois l'issue `EXPIRED_ON_PHONE` ou
+            `NO_LONGER_HELD` connue, dernière valeur reçue (nombre d'alertes perdues), figée. `null`
             pour les autres types (depuis 3.28.0). Aucun montant, aucune course, aucun contenu.
         heldSince:
           type: [string, 'null']
           format: date-time
           description: >-
-            Pour une alerte `HELD_DRIVER_ACTIONS` : heure, sur le téléphone, de la plus ancienne action encore gardée ; `null` quand plus rien n'est gardé, et pour les autres types (depuis 3.28.0).
+            Pour une alerte `HELD_DRIVER_ACTIONS` : heure, sur le téléphone, de la plus ancienne action encore gardée ; `null` quand plus rien n'est gardé, et pour les autres types (depuis 3.28.0). Pour une alerte `HELD_SAFETY_ALERT` (depuis 3.29.0) : heure, sur le téléphone, de la plus ancienne alerte de sécurité encore gardée (`oldestHeldSafetyAlertAt`) ; `null` si le téléphone ne l'a pas envoyée ; une fois l'issue `EXPIRED_ON_PHONE` ou `NO_LONGER_HELD` connue, dernière valeur reçue, figée.
         heldExpiresAt:
           type: [string, 'null']
           format: date-time
           description: >-
-            Pour une alerte `HELD_DRIVER_ACTIONS` : `heldSince` plus 72 heures, heure à laquelle la plus ancienne action gardée sera supprimée du téléphone si son auteur ne s'est pas reconnecté (ADR 0014, arbitrage 1). Calculée par le cœur ; `null` avec `heldSince` (depuis 3.28.0).
+            Pour une alerte `HELD_DRIVER_ACTIONS` : `heldSince` plus 72 heures, heure à laquelle la plus ancienne action gardée sera supprimée du téléphone si son auteur ne s'est pas reconnecté (ADR 0014, arbitrage 1). Calculée par le cœur ; `null` avec `heldSince` (depuis 3.28.0). Même calcul pour une alerte `HELD_SAFETY_ALERT`, sur la plus ancienne alerte de sécurité gardée, figée avec `heldSince` une fois l'issue connue (depuis 3.29.0).
         expiredActions:
           type: [array, 'null']
           items:
@@ -8956,7 +9022,19 @@ components:
             avoir été renvoyées, par type, cumulées depuis la création de l'alerte (issue #674), chaque
             suppression comptée une seule fois (excédent des totaux `expiredActionTotals`,
             description de `reportHeldDriverActions`) ; liste vide si aucune. `null` pour les autres
-            types (depuis 3.28.0).
+            types (depuis 3.28.0), y compris `HELD_SAFETY_ALERT`, dont la suppression se lit dans
+            `heldSafetyOutcome` (depuis 3.29.0).
+        heldSafetyOutcome:
+          oneOf:
+            - $ref: '#/components/schemas/HeldSafetyAlertOutcome'
+            - type: 'null'
+          description: >-
+            Pour une alerte `HELD_SAFETY_ALERT` : ce qu'est devenue l'alerte de sécurité gardée (description de `HeldSafetyAlertOutcome`), renseigné dès que l'issue est connue. `SAFETY_ALERT_RECEIVED` va avec `RESOLVED` ; `EXPIRED_ON_PHONE` ou `NO_LONGER_HELD` avec `OPEN` (en attente d'accusé) puis `RESOLVED` après l'accusé, ou avec `RESOLVED` d'emblée pour une alerte déjà `ACKNOWLEDGED`, remplacée par une nouvelle alerte en attente d'accusé (description de `AlertType`). `null` tant que l'alerte est en cours, et pour les autres types (depuis 3.29.0).
+        safetyAlertId:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            Pour une alerte `HELD_SAFETY_ALERT` fermée par l'arrivée de l'alerte réelle (`heldSafetyOutcome` `SAFETY_ALERT_RECEIVED`) : identifiant de l'alerte `SAFETY` créée, ou rendue par un rejeu idempotent de `triggerSafetyAlert`. `null` dans tous les autres cas (depuis 3.29.0).
     AlertAcknowledgement:
       type: object
       properties:
