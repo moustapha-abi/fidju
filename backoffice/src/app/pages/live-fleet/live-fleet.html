@@ -139,6 +139,11 @@
   </section>
 
   <div class="side">
+    <!-- Panneau du seul gestionnaire de flotte : ni message ni place vide pour les autres rôles. -->
+    @if (canSeeHeldActions()) {
+      <fj-held-actions [now]="now()" />
+    }
+
     @if (canSeeUnassigned()) {
       <fj-unassigned-summary [now]="now()" />
     }

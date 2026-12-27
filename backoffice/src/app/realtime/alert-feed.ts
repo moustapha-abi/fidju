@@ -1,4 +1,11 @@
-import { Alert, AlertStatus, AlertType } from '../api/alert.models';
+import {
+  Alert,
+  AlertStatus,
+  AlertType,
+  HELD_ACTION_TYPES,
+  HeldActionCount,
+  HeldActionType,
+} from '../api/alert.models';
 import { Actor } from '../api/fleet.models';
 import { RealtimeEnvelope } from './realtime.service';
 
@@ -30,6 +37,38 @@ const STATUS_RANK: Readonly<Record<AlertStatus, number>> = {
  */
 function rankOf(alert: Pick<Alert, 'status' | 'escalatedBySmsAt'>): number {
   return STATUS_RANK[alert.status] * 2 + (alert.escalatedBySmsAt ? 1 : 0);
+}
+
+/**
+ * Alerte dont le contenu change à statut égal : les nombres d'une alerte `HELD_DRIVER_ACTIONS`
+ * (`ALERT_UPDATED` à chaque signalement du téléphone, `websocket.md` § 3.8). Le contrat ne lui
+ * donne pas de `revision` : à statut égal, le dernier message reçu l'emporte (les doublons sont
+ * écartés par `messageId`).
+ */
+function updatedInPlace(alert: Pick<Alert, 'type'>): boolean {
+  return alert.type === 'HELD_DRIVER_ACTIONS';
+}
+
+/** Nombres par type ; `null` si la liste est absente. Entrée illisible écartée, type inconnu lu `OTHER`. */
+function heldCountsOf(value: unknown): HeldActionCount[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const counts = new Map<HeldActionType, number>();
+  for (const entry of value) {
+    if (!isRecord(entry) || !isNonEmptyString(entry['type'])) {
+      continue;
+    }
+    const count = entry['count'];
+    if (typeof count !== 'number' || !Number.isInteger(count) || count < 1) {
+      continue;
+    }
+    const type = (HELD_ACTION_TYPES as readonly string[]).includes(entry['type'])
+      ? (entry['type'] as HeldActionType)
+      : 'OTHER';
+    counts.set(type, (counts.get(type) ?? 0) + count);
+  }
+  return Array.from(counts, ([type, count]) => ({ type, count }));
 }
 
 /** Alerte encore à suivre (`OPEN` ou `ACKNOWLEDGED`). */
@@ -166,7 +205,10 @@ function acknowledgerOf(value: unknown): Alert['acknowledgedBy'] {
  * - `MAINTENANCE_DUE` : en plus, plan, nature de l'entretien et échéance ;
  * - `SAFETY` : en plus, chauffeur (prénom et nom), course, position avec son heure, auteur du
  *   déclenchement (rôle et nom d'affichage), passager (identifiant et nom d'affichage) et heure du
- *   SMS d'escalade.
+ *   SMS d'escalade ;
+ * - `HELD_DRIVER_ACTIONS` : en plus, chauffeur (prénom et nom), nombres d'actions gardées et
+ *   supprimées par type, heure de la plus ancienne et échéance ; ni service, ni téléphone (ADR
+ *   0092, point 2 : ni montant, ni course, ni motif, ni passager).
  *
  * Jamais gardés : numéro de téléphone du passager (`SAFETY`), identifiant du compte de l'auteur du
  * déclenchement, identifiant et nom de l'auteur de la prise en charge, service, fermeture. `null` si
@@ -210,6 +252,22 @@ export function projectAlert(value: unknown, types: readonly AlertType[]): Alert
       ...base,
       position: pointOf(value['position']),
       positionRecordedAt: optionalDate(value['positionRecordedAt']),
+    };
+  }
+  if (type === 'HELD_DRIVER_ACTIONS') {
+    const heldActions = heldCountsOf(value['heldActions']);
+    const expiredActions = heldCountsOf(value['expiredActions']);
+    // Listes obligatoires : sans elles, la carte affirmerait à tort que rien n'est gardé.
+    if (!heldActions || !expiredActions) {
+      return null;
+    }
+    return {
+      ...base,
+      driver: driverOf(value['driver']),
+      heldActions,
+      heldSince: optionalDate(value['heldSince']),
+      heldExpiresAt: optionalDate(value['heldExpiresAt']),
+      expiredActions,
     };
   }
   if (type === 'MAINTENANCE_DUE') {
@@ -337,7 +395,10 @@ export class AlertFeed {
       return null;
     }
     const known = this.ranks.get(alert.id);
-    if (known !== undefined && known >= rankOf(alert)) {
+    if (
+      known !== undefined &&
+      (updatedInPlace(alert) ? known > rankOf(alert) : known >= rankOf(alert))
+    ) {
       return null;
     }
     this.touch(alert.id, rankOf(alert));
@@ -355,7 +416,12 @@ export class AlertFeed {
       return null;
     }
     const known = this.ranks.get(alert.id);
-    if (known !== undefined && known > rankOf(alert)) {
+    // Contenu qui change à statut égal : un message déjà appliqué peut être plus récent que la
+    // réponse de l'action.
+    if (
+      known !== undefined &&
+      (updatedInPlace(alert) ? known >= rankOf(alert) : known > rankOf(alert))
+    ) {
       return null;
     }
     this.touch(alert.id, rankOf(alert));
@@ -394,8 +460,10 @@ export class AlertFeed {
       answered.add(alert.id);
       const known = this.ranks.get(alert.id);
       if (known === undefined || known <= rankOf(alert)) {
+        // Message reçu pendant la lecture, au même statut : gardé s'il porte d'autres nombres.
+        const pushed = updatedInPlace(alert) ? received.get(alert.id) : undefined;
         this.touch(alert.id, rankOf(alert));
-        kept.push(alert);
+        kept.push(pushed && rankOf(pushed) === rankOf(alert) ? pushed : alert);
         continue;
       }
       // Réponse plus ancienne qu'un état déjà appliqué : l'état appliqué reste.

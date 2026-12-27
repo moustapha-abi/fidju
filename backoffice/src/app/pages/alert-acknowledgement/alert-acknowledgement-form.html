@@ -1,6 +1,42 @@
 <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate data-testid="alert-ack-form">
   <p class="form-text" data-testid="alert-ack-intro">{{ introKey() | translate }}</p>
 
+  @if (held()) {
+    <dl class="recap" data-testid="alert-ack-recap">
+      @if (expired()) {
+        <div>
+          <dt>{{ 'alertAck.recap.expired' | translate }}</dt>
+          @for (entry of alert().expiredActions; track entry.type) {
+            <dd>
+              {{
+                'alertAck.recap.line'
+                  | translate
+                    : {
+                        type: ('liveFleet.held.type.' + entry.type | translate),
+                        count: entry.count,
+                      }
+              }}
+            </dd>
+          }
+        </div>
+      }
+      <div>
+        <dt>{{ 'alertAck.recap.held' | translate }}</dt>
+        @for (entry of alert().heldActions; track entry.type) {
+          <dd>
+            {{
+              'alertAck.recap.line'
+                | translate
+                  : { type: ('liveFleet.held.type.' + entry.type | translate), count: entry.count }
+            }}
+          </dd>
+        } @empty {
+          <dd>{{ 'alertAck.recap.none' | translate }}</dd>
+        }
+      </div>
+    </dl>
+  }
+
   <div class="field">
     <label class="field-label" for="alert-ack-comment">
       {{ 'alertAck.comment' | translate }}

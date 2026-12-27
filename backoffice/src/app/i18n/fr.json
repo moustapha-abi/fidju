@@ -2092,6 +2092,57 @@
         "closed": "alerte de sécurité de {{plate}} close",
         "acknowledged": "Alerte de sécurité de {{plate}}\u00a0: réception accusée."
       }
+    },
+    "held": {
+      "title": "Actions gardées sur un téléphone",
+      "loading": "Chargement des actions gardées…",
+      "loadFailed": "Les actions gardées n'ont pas pu être lues.",
+      "empty": "Aucune action gardée signalée",
+      "emptyHelp": "Un téléphone sans réseau ne peut rien signaler.",
+      "status": {
+        "toAccuse": "Réception à accuser",
+        "accused": "Réception accusée"
+      },
+      "kept": "Encore gardées sur le téléphone",
+      "nothingKept": "Le téléphone ne garde plus aucune action de ce chauffeur.",
+      "oldest": "Plus ancienne",
+      "deadline": "Suppression à 72\u00a0h",
+      "hint": "Elles seront envoyées si ce chauffeur se reconnecte sur ce téléphone avant cette heure.",
+      "overdueTitle": "Échéance de 72\u00a0h dépassée",
+      "overdueText": "Le téléphone n'a pas encore signalé ce que sont devenues ces actions.",
+      "expiredTitle": "Actions supprimées à 72\u00a0h",
+      "expiredText": "Le téléphone les a supprimées sans les avoir envoyées à FIDJU.",
+      "handleLabel": "Prendre en charge l'alerte des actions gardées de {{name}}",
+      "accuseLabel": "Accuser réception des actions supprimées de {{name}}",
+      "accusedAtBy": "Réception accusée à {{at}} · {{role}}",
+      "accusedAt": "Réception accusée à {{at}}",
+      "accusedBy": "Réception accusée · {{role}}",
+      "accusedNoTime": "Réception accusée, heure non indiquée",
+      "autoClose": "L'alerte se fermera d'elle-même quand le téléphone ne gardera plus rien.",
+      "closedByPhone": "Alerte close · {{plate}}\u00a0: le téléphone ne garde plus aucune action de {{name}}.",
+      "closedByAck": "Réception accusée · {{plate}}\u00a0: l'alerte de {{name}} est close.",
+      "thisDriver": "ce chauffeur",
+      "drawerSubtitle": "{{plate}} · {{name}} · actions gardées sur le téléphone",
+      "announce": {
+        "raised": "{{plate}}\u00a0: actions gardées sur un téléphone",
+        "updated": "{{plate}}\u00a0: actions gardées mises à jour",
+        "expired": "{{plate}}\u00a0: actions supprimées, réception à accuser",
+        "closed": "{{plate}}\u00a0: alerte close",
+        "closedByAck": "{{plate}}\u00a0: réception accusée, alerte close",
+        "handled": "{{plate}}\u00a0: alerte prise en charge",
+        "accused": "{{plate}}\u00a0: réception accusée"
+      },
+      "type": {
+        "SHIFT_OPEN": "Prise de service",
+        "SHIFT_CLOSE": "Fin de service",
+        "RIDE_STATUS": "Étape de course",
+        "HAILED_RIDE": "Course hélée",
+        "DISPATCH_RESPONSE": "Réponse à une proposition",
+        "CASH_PAYMENT": "Encaissement en espèces",
+        "WAVE_QR_DECLARATION": "Paiement Wave déclaré",
+        "SAFETY_ALERT": "Alerte de sécurité",
+        "OTHER": "Autre action"
+      }
     }
   },
   "alertAck": {
@@ -2101,7 +2152,10 @@
       "MAINTENANCE_DUE": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, à l'enregistrement de l'entretien ou à la désactivation du plan d'entretien.",
       "OUT_OF_ZONE": "La prise en charge est enregistrée avec votre compte et l'heure. Elle ferme cette alerte et la retire de la flotte en direct. Une nouvelle alerte n'est ouverte qu'à une nouvelle sortie de zone.",
       "other": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure.",
-      "SAFETY": "L'accusé de réception arrête l'escalade par SMS. Il est enregistré avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure."
+      "SAFETY": "L'accusé de réception arrête l'escalade par SMS. Il est enregistré avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure.",
+      "heldKept": "La prise en charge est enregistrée avec votre compte et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, quand le téléphone ne gardera plus rien.",
+      "heldExpiredOnly": "L'accusé de réception est enregistré avec votre compte et l'heure. Il ferme cette alerte et la retire de la flotte en direct.",
+      "heldExpiredKept": "L'accusé de réception est enregistré avec votre compte et l'heure. L'alerte reste affichée tant que le téléphone garde des actions. Une nouvelle suppression ouvre une nouvelle alerte."
     },
     "comment": "Commentaire",
     "commentHelp": "Notez seulement ce qui est utile au suivi de l'alerte. N'y écrivez ni numéro de téléphone ni autre donnée personnelle non nécessaire\u00a0: le commentaire est visible des autres comptes du back-office qui voient l'alerte. Laissé vide, aucun commentaire n'est enregistré.",
@@ -2126,7 +2180,13 @@
     },
     "titleSafety": "Accuser réception de l'alerte de sécurité",
     "medicalHelp": "Ne notez aucun détail médical.",
-    "submitSafety": "Accuser réception"
+    "submitSafety": "Accuser réception",
+    "recap": {
+      "expired": "Supprimées à 72\u00a0h",
+      "held": "Encore gardées",
+      "none": "aucune",
+      "line": "{{type}}\u00a0: {{count}}"
+    }
   },
   "cash": {
     "intro": "Remises de caisse créées par le système à la fermeture de chaque service. Le gestionnaire de flotte compare les espèces remises par le chauffeur au montant attendu.",

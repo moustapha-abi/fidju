@@ -56,6 +56,8 @@ import { NewRideForm } from '../rides/new-ride/new-ride-form';
 import { RIDE_CREATE_ROLES } from '../rides/rides';
 import { CreatedRideHandoff } from '../rides/created-ride-handoff';
 import { FleetAlertsStore } from './fleet-alerts-store';
+import { HeldActions } from './held-actions';
+import { HELD_ACTIONS_ROLES, HeldActionsStore } from './held-actions-store';
 import { BackHome } from '../../shared/back-home';
 
 /** Rôles du contrat (`x-roles`) de `listLatestVehiclePositions` : tous ceux du back-office. */
@@ -183,12 +185,13 @@ function isAccessRefusal(error: ApiError | null): boolean {
     NewRideForm,
     TranslatePipe,
     FleetMap,
+    HeldActions,
     OutOfZoneAlerts,
     SafetyAlerts,
     SilentTabletAlerts,
     UnassignedSummary,
   ],
-  providers: [FleetAlertsStore],
+  providers: [FleetAlertsStore, HeldActionsStore],
   templateUrl: './live-fleet.html',
   styleUrls: ['./live-fleet.css', './live-fleet-header.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -216,6 +219,8 @@ export class LiveFleet implements OnInit {
   /** Alertes « tablette silencieuse » ouvertes ou prises en charge. */
   private readonly alerts = inject(FleetAlertsStore);
   private readonly realtime = inject(RealtimeService);
+  /** Actions gardées sur un téléphone : démarré pour le seul gestionnaire de flotte. */
+  private readonly heldActions = inject(HeldActionsStore);
   private request?: Subscription;
   private zonesRequest?: Subscription;
   /** Lecture en cours lancée par le minuteur ou par une resynchronisation, pas par l'opérateur. */
@@ -255,6 +260,8 @@ export class LiveFleet implements OnInit {
   protected readonly live = computed(() => this.mode() === 'live');
   /** Résumé des demandes sans chauffeur : rôles de `listUnassignedRides` seulement. */
   protected readonly canSeeUnassigned = computed(() => this.auth.hasAnyRole(UNASSIGNED_RIDE_ROLES));
+  /** Panneau « Actions gardées sur un téléphone » : gestionnaire de flotte seulement. */
+  protected readonly canSeeHeldActions = computed(() => this.auth.hasAnyRole(HELD_ACTIONS_ROLES));
   /** Bouton « Créer une course pour un client » : rôles de `createOperatorRide` seulement. */
   protected readonly canCreate = computed(() => this.auth.hasAnyRole(RIDE_CREATE_ROLES));
   /** Volet « Nouvelle course » ouvert. */
@@ -340,6 +347,12 @@ export class LiveFleet implements OnInit {
     this.document.addEventListener('visibilitychange', onVisibility);
     this.followMapHeight();
     this.openLive();
+    // Ni lecture ni abonnement pour les autres rôles ; arrêt si le rôle est retiré en cours de
+    // session.
+    effect(() => {
+      const allowed = this.canSeeHeldActions();
+      untracked(() => (allowed ? this.heldActions.start() : this.heldActions.stop()));
+    });
     // Changement de mode annoncé une fois, sans annoncer le premier mode établi à l'ouverture de
     // la page (il est déjà dans l'introduction), comme « Courses ».
     effect(() => {
@@ -677,6 +690,7 @@ export class LiveFleet implements OnInit {
       return;
     }
     this.alerts.poll();
+    this.heldActions.poll();
     const current = this.fleet();
     const busy = current.kind === 'loading' || this.silentRequest || isAccessRefusal(current.error);
     if (busy) {

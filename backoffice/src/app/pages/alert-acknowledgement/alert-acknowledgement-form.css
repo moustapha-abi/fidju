@@ -20,3 +20,23 @@
 .form .alert {
   margin: 0;
 }
+
+/* Rappel des nombres (actions gardées sur un téléphone). */
+.recap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--fj-field-bg);
+  font-size: 0.875rem;
+}
+
+.recap dt {
+  font-weight: 800;
+}
+
+.recap dd {
+  margin: 2px 0 0;
+}

@@ -1,0 +1,140 @@
+/*
+ * Cartes des actions gardées (proposition 68) : cadre jaune d'avertissement des alertes, repris de
+ * `silent-tablet-alerts.css`. Jamais de rouge, réservé aux alertes de sécurité et aux erreurs.
+ */
+.card {
+  gap: 8px;
+  padding: 12px 14px 14px;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.card p,
+.card dl,
+.card dd,
+.card h3 {
+  margin: 0;
+}
+
+.card-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.driver {
+  font-size: 1.0625rem;
+  font-weight: 800;
+}
+
+/* #6E5200 sur #FEF3CD : 6,59:1. */
+.vehicle {
+  color: var(--fj-on-yellow-light);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.badge-strong {
+  background: var(--fj-black);
+  color: #ffffff;
+}
+
+.sub-title {
+  font-weight: 800;
+}
+
+.counts,
+.dates {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.counts div,
+.dates div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.counts dd {
+  font-weight: 800;
+}
+
+.dates {
+  padding-top: 8px;
+  border-top: 1px solid var(--fj-on-yellow-light);
+}
+
+.dates dd {
+  text-align: right;
+  font-weight: 700;
+}
+
+.dates small {
+  display: block;
+  color: var(--fj-on-yellow-light);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.deadline dt,
+.deadline dd {
+  font-weight: 800;
+}
+
+/* Actions supprimées et échéance dépassée : bloc blanc à contour noir. */
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--fj-surface);
+  box-shadow: inset 0 0 0 2px var(--fj-black);
+}
+
+.box-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9375rem;
+  font-weight: 800;
+}
+
+.icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.action {
+  width: 100%;
+}
+
+/* Vert #1B7A2E sur #E6F2E8 : 4,71:1. */
+.closed-line {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--fj-green-light);
+  color: var(--fj-green);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.state .empty-title {
+  color: var(--fj-text);
+  font-weight: 700;
+}
