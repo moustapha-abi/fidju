@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -71,13 +72,15 @@ import sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert;
 import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
 
 /**
- * Alertes du back-office sur {@code /topic/alerts} ({@code docs/api/websocket.md}, sections 3.3 et 4 ; L1-TRK-02, issue
- * #202) de bout en bout : vrai serveur sur un port aléatoire, client STOMP sur WebSocket natif, jetons signés localement
+ * Alertes du back-office sur {@code /topic/alerts} et {@code /topic/alerts/driver-activity}
+ * ({@code docs/api/websocket.md}, sections 3.3, 3.8 et 4 ; L1-TRK-02, issue #202 ; L1-DRV-01, issue #779) de bout en bout : vrai serveur sur un port aléatoire, client STOMP sur WebSocket natif, jetons signés localement
  * et contrôles réels de la sécurité, vraie base PostgreSQL avec TimescaleDB et PostGIS (Testcontainers).
  *
  * <p>Couvre : abonnement admis pour {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} et {@code ADMIN}, refusé
  * pour {@code PASSENGER} et {@code DRIVER} ({@code FORBIDDEN} au {@code SUBSCRIBE}) et pour {@code TABLET} (aucune
- * session), destinations réservées des sections 3.7 et 3.8 refusées (pas encore servies) ; {@code ALERT_RAISED} à la
+ * session), destination réservée de la section 3.7 refusée (pas encore servie), {@code /topic/alerts/driver-activity}
+ * réservée à {@code FLEET_MANAGER}, où passe seule l'alerte {@code HELD_DRIVER_ACTIONS} à sa création, à sa mise à jour
+ * et à sa fermeture ({@code reportHeldDriverActions}) ; {@code ALERT_RAISED} à la
  * création d'une alerte « tablette silencieuse » (détection appelée par le test, la tâche planifiée ne passe pas pendant
  * les tests) et {@code ALERT_UPDATED} à son accusé de réception ({@code acknowledgeAlert}) puis à sa fermeture
  * automatique au retour des positions ({@code submitPositions}), chaque fois égal à la vue de {@code getAlert} ;
@@ -106,7 +109,9 @@ import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
 class AlertsWebSocketIntegrationTests {
 
     private static final String ALERTS_TOPIC = "/topic/alerts";
+    private static final String DRIVER_ACTIVITY_TOPIC = "/topic/alerts/driver-activity";
     private static final String ALERTS = "/api/v1/alerts";
+    private static final String HELD_ACTIONS = "/api/v1/tracking/held-driver-actions";
     private static final String POSITIONS = "/api/v1/tracking/positions";
     private static final String ALERT_RAISED = "ALERT_RAISED";
     private static final String ALERT_UPDATED = "ALERT_UPDATED";
@@ -285,17 +290,120 @@ class AlertsWebSocketIntegrationTests {
         assertThat(connection.connected).isNotCompleted();
     }
 
-    /** Sections 3.7 et 3.8 : destinations réservées pas encore servies, refusées même au gestionnaire de flotte. */
-    @ParameterizedTest
-    @ValueSource(strings = {"/topic/alerts/driver-records", "/topic/alerts/driver-activity"})
-    void theReservedAlertDestinationsAreNotServedYet(String destination) throws Exception {
+    /** Section 3.7 : destination réservée pas encore servie, refusée même au gestionnaire de flotte. */
+    @Test
+    void theDriverRecordsDestinationIsNotServedYet() throws Exception {
         Connection connection = connect(TestTokens.tokenFor("FLEET_MANAGER").bearer());
         StompSession session = connection.session();
 
-        session.subscribe(destination, new Inbox());
+        session.subscribe("/topic/alerts/driver-records", new Inbox());
 
         assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
         awaitClosed(session);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"OPERATOR", "SUPPORT", "ADMIN", "PASSENGER", "DRIVER"})
+    void onlyTheFleetManagerSubscribesToDriverActivity(String role) throws Exception {
+        Connection connection = connect(TestTokens.tokenFor(role).bearer());
+        StompSession session = connection.session();
+
+        session.subscribe(DRIVER_ACTIVITY_TOPIC, new Inbox());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(session);
+    }
+
+    // ---------------------------------------------------------------- actions gardées (section 3.8)
+
+    /**
+     * Signalements du téléphone : création, mise à jour, accusé de réception puis fermeture sur
+     * {@code /topic/alerts/driver-activity}, chaque fois égaux à la vue de {@code getAlert} ; rien sur
+     * {@code /topic/alerts}, ni pour un signalement qui ne change rien.
+     */
+    @Test
+    void theHeldDriverActionsAlertIsPushedOnDriverActivityOnly() throws Exception {
+        Inbox activity = subscribedInbox("FLEET_MANAGER", DRIVER_ACTIVITY_TOPIC);
+        Inbox others = subscribedInbox("FLEET_MANAGER");
+        int publications = publicationCount();
+
+        reportHeld(now.minusSeconds(50), 2);
+        JsonNode raised = alertOf(activity.next(ALERT_RAISED));
+        String alertId = raised.get("id").asText();
+        assertThat(raised.get("type").asText()).isEqualTo("HELD_DRIVER_ACTIONS");
+        assertThat(raised.get("status").asText()).isEqualTo("OPEN");
+        assertThat(raised.get("tabletId").asText()).isEqualTo(T1.toString());
+        assertThat(raised.get("driver").get("id").asText()).isEqualTo(DRIVER.toString());
+        assertThat(raised.get("vehicle").get("id").asText()).isEqualTo(V1.toString());
+        assertThat(raised.get("shiftId").asText()).isEqualTo(shift.toString());
+        assertThat(raised.get("heldActions").size()).isEqualTo(1);
+        for (String absent : List.of("position", "positionRecordedAt", "rideId", "passenger", "raisedBy")) {
+            assertThat(raised.path(absent).isNull() || raised.path(absent).isMissingNode()).as(absent).isTrue();
+        }
+        assertThat(raised).isEqualTo(getAlert("FLEET_MANAGER", alertId));
+
+        // Même contenu sous une nouvelle clé : rien ne change, aucun message.
+        reportHeld(now.minusSeconds(40), 2);
+        assertNothingElse(activity);
+
+        reportHeld(now.minusSeconds(30), 3);
+        JsonNode updated = alertOf(activity.next(ALERT_UPDATED));
+        assertThat(updated.get("id").asText()).isEqualTo(alertId);
+        assertThat(updated).isEqualTo(getAlert("FLEET_MANAGER", alertId));
+
+        JsonNode response = acknowledge("FLEET_MANAGER", alertId, null);
+        assertThat(alertOf(activity.next(ALERT_UPDATED))).isEqualTo(response);
+
+        // Plus rien n'est gardé : fermeture.
+        reportHeld(now.minusSeconds(20), 0);
+        JsonNode resolved = alertOf(activity.next(ALERT_UPDATED));
+        assertThat(resolved.get("status").asText()).isEqualTo("RESOLVED");
+        assertThat(resolved).isEqualTo(getAlert("FLEET_MANAGER", alertId));
+
+        assertNothingElse(activity);
+        assertNothingElse(others);
+        assertThat(publicationCount()).isEqualTo(publications);
+    }
+
+    /**
+     * Nouvelle suppression sur une alerte accusée : {@code ALERT_UPDATED} de l'ancienne, close, puis
+     * {@code ALERT_RAISED} de la nouvelle.
+     */
+    @Test
+    void aNewDeletionReplacesTheAcknowledgedHeldDriverActionsAlert() throws Exception {
+        Inbox activity = subscribedInbox("FLEET_MANAGER", DRIVER_ACTIVITY_TOPIC);
+        Inbox others = subscribedInbox("FLEET_MANAGER");
+
+        reportHeld(now.minusSeconds(30), 2);
+        String firstId = alertOf(activity.next(ALERT_RAISED)).get("id").asText();
+        acknowledge("FLEET_MANAGER", firstId, null);
+        assertThat(alertOf(activity.next(ALERT_UPDATED)).get("status").asText()).isEqualTo("ACKNOWLEDGED");
+
+        reportHeld(now.minusSeconds(20), 2, 1);
+
+        // next() écarte les autres types : lecture dans l'ordre d'arrivée, témoins d'abonnement exclus.
+        List<Frame> frames = new ArrayList<>();
+        await().atMost(WAIT).until(() -> {
+            Frame frame = activity.frames.poll(100, TimeUnit.MILLISECONDS);
+            if (frame != null && concernsThisTest(frame)) {
+                frames.add(frame);
+            }
+            return frames.size() == 2;
+        });
+        assertThat(JSON.readTree(frames.get(0).body()).get("type").asText()).isEqualTo(ALERT_UPDATED);
+        assertThat(JSON.readTree(frames.get(1).body()).get("type").asText()).isEqualTo(ALERT_RAISED);
+        JsonNode closed = alertOf(frames.get(0));
+        assertThat(closed.get("id").asText()).isEqualTo(firstId);
+        assertThat(closed.get("status").asText()).isEqualTo("RESOLVED");
+        assertThat(closed).isEqualTo(getAlert("FLEET_MANAGER", firstId));
+        JsonNode replacement = alertOf(frames.get(1));
+        assertThat(replacement.get("id").asText()).isNotEqualTo(firstId);
+        assertThat(replacement.get("status").asText()).isEqualTo("OPEN");
+        assertThat(replacement.get("expiredActions").size()).isEqualTo(1);
+        assertThat(replacement).isEqualTo(getAlert("FLEET_MANAGER", replacement.get("id").asText()));
+
+        assertNothingElse(activity);
+        assertNothingElse(others);
     }
 
     // ---------------------------------------------------------------- tablette silencieuse
@@ -544,7 +652,7 @@ class AlertsWebSocketIntegrationTests {
      */
     private void assertNothingElse(Inbox inbox) throws Exception {
         String marker = UUID.randomUUID().toString();
-        broker.convertAndSend(ALERTS_TOPIC, Map.of("type", END, "marker", marker));
+        broker.convertAndSend(inbox.destination, Map.of("type", END, "marker", marker));
         long deadline = System.nanoTime() + WAIT.toNanos();
         while (System.nanoTime() < deadline) {
             Frame frame = inbox.frames.poll(200, TimeUnit.MILLISECONDS);
@@ -679,11 +787,37 @@ class AlertsWebSocketIntegrationTests {
         return connection;
     }
 
+    /** Signalement du téléphone de V1 : {@code held} actions gardées pour le chauffeur, plus aucune si zéro. */
+    private void reportHeld(Instant reportedAt, int held) throws Exception {
+        reportHeld(reportedAt, held, 0);
+    }
+
+    /** Idem, avec {@code expiredTotal} actions supprimées au total ; des actions gardées sont alors requises. */
+    private void reportHeld(Instant reportedAt, int held, int expiredTotal) throws Exception {
+        String expired = expiredTotal == 0 ? "" : "{\"type\":\"SHIFT_CLOSE\",\"count\":" + expiredTotal + "}";
+        String drivers = held == 0 ? "" : "{\"driverId\":\"" + DRIVER + "\",\"shiftId\":\"" + shift
+                + "\",\"heldActions\":[{\"type\":\"SHIFT_CLOSE\",\"count\":" + held + "}],\"oldestHeldAt\":\""
+                + now.minusSeconds(900) + "\",\"expiredActionTotals\":[" + expired + "]}";
+        String body = "{\"reportedAt\":\"" + reportedAt + "\",\"countersStartedAt\":\""
+                + now.minus(1, ChronoUnit.DAYS) + "\",\"drivers\":[" + drivers + "]}";
+        mvc.perform(put(HELD_ACTIONS)
+                        .header(HttpHeaders.AUTHORIZATION,
+                                TestTokens.tabletAccount(T1).subject(UUID.randomUUID().toString()).bearer())
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isNoContent());
+    }
+
     /** Session du rôle abonnée à {@code /topic/alerts}, abonnement effectif au courtier. */
     private Inbox subscribedInbox(String role) throws Exception {
+        return subscribedInbox(role, ALERTS_TOPIC);
+    }
+
+    private Inbox subscribedInbox(String role, String destination) throws Exception {
         StompSession session = connect(TestTokens.tokenFor(role).bearer()).session();
-        Inbox inbox = new Inbox();
-        session.subscribe(ALERTS_TOPIC, inbox);
+        Inbox inbox = new Inbox(destination);
+        session.subscribe(destination, inbox);
         awaitSubscribed(inbox);
         return inbox;
     }
@@ -691,7 +825,7 @@ class AlertsWebSocketIntegrationTests {
     /** Publie un message témoin sur la destination jusqu'à sa réception : l'abonnement est alors effectif. */
     private void awaitSubscribed(Inbox inbox) {
         await().atMost(WAIT).pollInterval(Duration.ofMillis(200)).until(() -> {
-            broker.convertAndSend(ALERTS_TOPIC, Map.of("type", PROBE));
+            broker.convertAndSend(inbox.destination, Map.of("type", PROBE));
             Frame frame = inbox.frames.poll(100, TimeUnit.MILLISECONDS);
             return frame != null && frame.body().contains(PROBE);
         });
@@ -757,6 +891,15 @@ class AlertsWebSocketIntegrationTests {
     private static final class Inbox implements StompFrameHandler {
 
         final BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
+        final String destination;
+
+        Inbox() {
+            this(ALERTS_TOPIC);
+        }
+
+        Inbox(String destination) {
+            this.destination = destination;
+        }
 
         @Override
         public Type getPayloadType(StompHeaders headers) {

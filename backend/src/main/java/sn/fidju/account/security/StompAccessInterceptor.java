@@ -77,7 +77,8 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * cache : compte désactivé, {@code ACCOUNT_DISABLED}. Puis d'après les rôles du jeton. Destinations servies
  * ({@link #SUBSCRIBERS}) : {@code /topic/fleet/rides}, pour {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT}
  * ({@code ADMIN} refusé) ; {@code /topic/fleet/positions}, pour {@code OPERATOR}, {@code FLEET_MANAGER},
- * {@code SUPPORT} et {@code ADMIN} ; {@code /topic/alerts}, pour les mêmes quatre rôles. Toute autre destination, y
+ * {@code SUPPORT} et {@code ADMIN} ; {@code /topic/alerts}, pour les mêmes quatre rôles ;
+ * {@code /topic/alerts/driver-activity}, pour {@code FLEET_MANAGER} seul. Toute autre destination, y
  * compris celles du document pas encore servies, est refusée ({@code FORBIDDEN}). L'abonnement du support est
  * journalisé (section 4).
  *
@@ -115,6 +116,9 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     /** Alertes du back-office ({@code websocket.md}, section 3.3). */
     static final String ALERTS = "/topic/alerts";
 
+    /** Alertes sur l'activité des chauffeurs salariés ({@code websocket.md}, section 3.8). */
+    static final String DRIVER_ACTIVITY_ALERTS = "/topic/alerts/driver-activity";
+
     /**
      * Propositions de course au chauffeur ({@code websocket.md}, section 3.6) : destination personnelle, résolue par le
      * nom du principal de la session (identifiant du compte, posé au {@code CONNECT}), si bien qu'un client ne reçoit
@@ -136,15 +140,18 @@ final class StompAccessInterceptor implements ChannelInterceptor {
      * {@code DRIVER} sont refusés ; {@code TABLET} n'ouvre aucune session.
      *
      * <p>{@code /topic/alerts} : les quatre rôles du back-office (sections 3.3 et 4), les rôles de lecture de
-     * {@code listAlerts} et {@code getAlert}. Seules y passent les alertes que ces quatre rôles voient par REST ; les
-     * destinations réservées {@code /topic/alerts/driver-records} et {@code /topic/alerts/driver-activity} (sections 3.7
-     * et 3.8) ne sont pas encore servies, donc refusées. La correspondance est exacte : une destination voisine
-     * ({@code /topic/alerts/...}) n'hérite pas des rôles de {@code /topic/alerts}.
+     * {@code listAlerts} et {@code getAlert}. Seules y passent les alertes que ces quatre rôles voient par REST.
+     *
+     * <p>{@code /topic/alerts/driver-activity} (section 3.8) : {@code FLEET_MANAGER} seul, comme la visibilité de ces
+     * alertes par REST. La destination réservée {@code /topic/alerts/driver-records} (section 3.7) n'est pas encore
+     * servie, donc refusée. La correspondance est exacte : une destination voisine ({@code /topic/alerts/...}) n'hérite
+     * pas des rôles de {@code /topic/alerts}.
      */
     static final Map<String, Set<Role>> SUBSCRIBERS = Map.of(
             FLEET_RIDES, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT),
             FLEET_POSITIONS, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN),
             ALERTS, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN),
+            DRIVER_ACTIVITY_ALERTS, EnumSet.of(Role.FLEET_MANAGER),
             DISPATCH_OFFERS, EnumSet.of(Role.DRIVER));
 
     /**
