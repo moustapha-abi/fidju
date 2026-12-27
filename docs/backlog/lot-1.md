@@ -274,6 +274,7 @@ Questions ouvertes
 - Liste des points du contrôle avant service (aujourd'hui : pneus et freins, feux et klaxon, cabine propre, téléphone fixé et alimenté) : à valider par le titulaire (ADR 0060). Non tranché.
 - Trace du contrôle avant service : aucune, simple (qui, quand, résultat) ou point par point. Une trace est une donnée personnelle du chauffeur : registre et note d'information à mettre à jour avant le premier service réel (ADR 0060). Non tranché.
 - Seuil de 300 km et contrôle côté cœur du relevé élevé : voir les questions ouvertes de L1-FLT-02 (ADR 0060). Non tranchés.
+- Signalement au gestionnaire des actions gardées sur le téléphone d'un chauffeur déconnecté (ADR 0014, arbitrage 3 ; issue #64) : contrat 3.28.0, `reportHeldDriverActions` et alerte `HELD_DRIVER_ACTIONS` ; ADR 0092 acceptée ; questions 100 et 101 de `docs/api/README.md` tranchées le 27 décembre 2026 par le product owner titulaire (option A, rôle `TABLET` ; option B, fermeture automatique si tout a été renvoyé, accusé de réception du gestionnaire après une suppression à 72 heures).
 
 ## Suivi des positions
 
