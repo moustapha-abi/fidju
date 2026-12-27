@@ -506,6 +506,8 @@
         evt: { label: 'Le chauffeur se reconnecte : l\'alerte de sécurité arrive', go: 'bo-gardee-recue' },
         variantes: [
           { label: 'Prise en charge', go: 'bo-gardee-pec' },
+          { label: 'Prise en charge, avec une alerte accusée', go: 'bo-gardee-pec-accusee' },
+          { label: 'Deux prises en charge, avec deux alertes accusées', go: 'bo-gardee-pec-plusieurs' },
           { label: 'Supprimée sur le téléphone, à accuser', go: 'bo-gardee-expiree' },
           { label: 'Renvoi refusé ou plus gardée, à accuser', go: 'bo-gardee-refusee' },
           { label: 'Plusieurs en attente pour un même chauffeur', go: 'bo-gardee-plusieurs' },
@@ -519,6 +521,8 @@
         ] },
       'bo-gardee-recue': etape('Alerte arrivée : la ligne gardée se ferme', 'L\'alerte de sécurité arrive d\'abord, puis l\'alerte gardée se ferme (SAFETY_ALERT_RECEIVED) : le bandeau ne se vide pas. Une ligne verte le dit, sans nom. L\'alerte reçue suit la proposition 67, avec son escalade par SMS.', { saCas: 'une', alerteChauffeur: true, sgRecue: true }),
       'bo-gardee-pec': etape('Alerte gardée prise en charge', 'ACKNOWLEDGED : la ligne reste, avec l\'heure et le rôle. Elle se ferme quand l\'alerte arrive ; si elle est perdue, une nouvelle ligne demande un accusé.', { sg: ['g1'], sgAck: { g1: '10:34' } }),
+      'bo-gardee-pec-accusee': etape('Une alerte accusée, une gardée prise en charge', 'Plus rien n\'attend un geste. Le résumé compte à part les réceptions accusées et les alertes gardées prises en charge (proposition 70).', { saCas: 'une', alerteAck: true, sg: ['g1'], sgAck: { g1: '10:34' } }),
+      'bo-gardee-pec-plusieurs': etape('Deux accusées, deux gardées prises en charge', 'Mêmes comptes au pluriel (proposition 70).', { saCas: 'deux', alerteAck: true, sg: ['g1', 'g4'], sgAck: { g1: '10:34', g4: '10:20' } }),
       'bo-gardee-expiree': etape('Supprimée sur le téléphone', 'EXPIRED_ON_PHONE : la ligne reste jusqu\'à l\'accusé de réception, qui la ferme.', { sg: ['g2'] }),
       'bo-gardee-refusee': etape('Renvoi refusé ou plus gardée', 'NO_LONGER_HELD : la ligne reste jusqu\'à l\'accusé de réception. Si l\'alerte gardée avait été prise en charge, c\'est une nouvelle ligne à accuser.', { sg: ['g3'] }),
       'bo-gardee-plusieurs': etape('Plusieurs alertes en attente pour un chauffeur', 'Chaque alerte perdue a sa ligne et son accusé ; une alerte en cours peut s\'y ajouter.', { sg: ['g2', 'g3'] }),
