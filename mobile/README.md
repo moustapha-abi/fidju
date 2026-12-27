@@ -503,6 +503,11 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 - **Confidentialité** : mémoire vive seulement (course, statut d'origine, repère de prise en charge), jamais le texte ; rien sur le disque ni dans les journaux ; un redémarrage perd l'avis.
 - **Tests et captures** : `test/features/report/lost_report_*` ; captures `lost_report_captures_test.dart` vers `docs/design/captures/2026-12-27-chauffeur-signalement-non-envoye-app/`, produites par l'action `captures-tests`.
 
+### « Disponible » hors réseau (L1-DRV-01)
+
+- Sans réseau, le bloc d'état passe en gris `#3A3A3A` et dit la conséquence, et le bandeau « Hors réseau » est posé au-dessus du panneau (`lib/features/service/available_network.dart`).
+- **Tests et captures** : `test/features/service/available_offline_test.dart` ; captures `available_offline_captures_test.dart` (360 × 800, 100 % et 130 %) vers `docs/design/captures/2026-12-27-chauffeur-disponible-hors-reseau/`, produites par l'action `captures-tests`.
+
 ## Traductions
 
 - Français seul (ADR 0057) : un seul fichier ARB dans `lib/l10n/` de chaque app, `app_fr.arb` (modèle). Configuration dans `l10n.yaml`. Aucun fichier `wo`, aucune bascule de langue.

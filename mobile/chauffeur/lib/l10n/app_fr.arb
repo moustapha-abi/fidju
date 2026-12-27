@@ -247,6 +247,10 @@
   "@serviceAvailableHint": {
     "description": "Ligne du bloc « Disponible »."
   },
+  "serviceAvailableOffline": "Pas de réseau : aucune nouvelle course pour le moment. La course hélée reste possible.",
+  "@serviceAvailableOffline": {
+    "description": "Bloc « Disponible » sans réseau (charte) : la conséquence de la coupure."
+  },
   "serviceAvailableSince": "{vehicle} · service depuis {time}",
   "@serviceAvailableSince": {
     "description": "Ligne sous l'état « Disponible » : véhicule et heure d'ouverture (heure de Dakar).",
