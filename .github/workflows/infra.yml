@@ -259,11 +259,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends apksigner aapt zipalign libandroid-23-java
 
       - name: Contrôler les scripts
-        run: shellcheck -x infra/scripts/signer-apk-recette.sh infra/scripts/tester-signer-apk-recette.sh infra/scripts/valider-intervalle-positions.sh infra/scripts/tester-apk-essai-positions.sh
+        run: shellcheck -x infra/scripts/signer-apk-recette.sh infra/scripts/tester-signer-apk-recette.sh infra/scripts/valider-intervalle-positions.sh infra/scripts/tester-apk-essai-positions.sh infra/scripts/tester-controler-manifeste-apk-chauffeur.sh
 
       # Issue #762 : validation de l'intervalle et garde des positions éteintes de l'APK publié.
       - name: Essayer les contrôles de l'APK chauffeur d'essai des positions
         run: infra/scripts/tester-apk-essai-positions.sh
+
+      # Issue #804 : contrôle du manifeste fusionné de l'APK chauffeur, sur des manifestes d'exemple.
+      - name: Essayer le contrôle du manifeste de l'APK chauffeur
+        run: infra/scripts/tester-controler-manifeste-apk-chauffeur.sh
 
       - name: Essayer la signature avec les outils d'Ubuntu et une clé jetable
         timeout-minutes: 5
