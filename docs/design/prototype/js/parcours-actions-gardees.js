@@ -7,11 +7,13 @@
     for (k in plus) o[k] = plus[k];
     return o;
   }
+  /* Entrée dans un état de sécurité : la ligne du bandeau repart non traitée, volet fermé */
+  var BANDEAU_NEUF = { sgAck: null, saVolet: null };
   var ETATS = [
     { label: 'Deux alertes, dont des actions supprimées', go: 'ag-supprimees' },
     { label: 'Actions supprimées, plus rien de gardé', go: 'ag-supprimees-rien' },
-    { label: 'Une alerte de sécurité gardée, mise en avant', go: 'ag-securite' },
-    { label: 'Une alerte de sécurité supprimée à 72 h', go: 'ag-securite-supprimee' },
+    { label: 'Une alerte de sécurité gardée, mise en avant', go: 'ag-securite', set: BANDEAU_NEUF },
+    { label: 'Une alerte de sécurité supprimée à 72 h', go: 'ag-securite-supprimee', set: BANDEAU_NEUF },
     { label: 'Échéance de 72 h dépassée, sans nouveau signalement', go: 'ag-depassee', erreur: true },
     { label: 'Téléphone associé à aucun véhicule', go: 'ag-sans-vehicule' },
     { label: 'Aucune alerte', go: 'ag-vide' },
@@ -25,7 +27,8 @@
     id: 'p9', num: 9, titre: 'Actions gardées sur un téléphone', acteur: 'Gestionnaire de flotte', appareils: ['bo'],
     resume: 'La session d’un chauffeur a expiré et son téléphone garde des actions. Le gestionnaire de flotte le voit sur « Flotte en direct » : les nombres changent, l’alerte se ferme d’elle-même quand tout est parti, ou demande un accusé de réception après une suppression à 72 heures.',
     erreurs: ['Actions supprimées à 72 heures', 'Échéance dépassée sans signalement', 'Alerte changée pendant la saisie', 'Accusé non confirmé', 'Lecture ou relecture en échec', 'Autres rôles : rien'],
-    init: function () { return {}; },
+    /* Heure portée par la ligne du bandeau à sa prise en charge (« maintenant » est 10:24 à ce parcours) */
+    init: function () { return { sgHeure: '10:26' }; },
     chemin: ['ag-flotte', 'ag-nombres', 'ag-supprimees', 'ag-volet-acc', 'ag-accusee', 'ag-nouvelle'],
     etapes: {
       'ag-flotte': e('ag_flotte', 'Flotte en direct : une alerte ouverte', 'Panneau en tête de la colonne de droite, pour le gestionnaire de flotte seul : chauffeur, véhicule, nombre d’actions gardées par type, heure de la plus ancienne et échéance à 72 heures. Aucun montant, course, motif, donnée du passager ni position. Rien n’a été supprimé : « Prendre en charge » est facultatif, l’alerte se ferme d’elle-même.',
@@ -40,8 +43,10 @@
       'ag-accusee': e('ag_accusee', 'Réception accusée, des actions restent gardées', 'ACKNOWLEDGED : la carte reste, avec l’heure et le rôle de l’auteur, jamais son nom. Elle se fermera quand le téléphone ne gardera plus rien.',
         { evt: { label: 'Le 28/12 : le téléphone supprime d’autres actions à 72 heures', go: 'ag-nouvelle' }, variantes: [{ label: 'Le téléphone ne garde plus rien', go: 'ag-close-auto-2' }] }),
       'ag-nouvelle': e('ag_nouvelle', 'Nouvelle alerte après une suppression nouvelle', 'Le 28/12 à 10:24, après l’échéance du 28/12 à 08:05. La carte accusée est close (RESOLVED) et une nouvelle alerte « Réception à accuser » la remplace : elle porte les seules suppressions nouvelles et les actions encore gardées.', {}),
-      'ag-securite': e('ag_securite', 'Alerte de sécurité gardée, mise en avant', 'L’entrée SAFETY_ALERT quitte la liste des types et passe en tête de la carte, en bloc rouge. Le gestionnaire reçoit aussi l’alerte HELD_SAFETY_ALERT : sa ligne est dans les alertes de sécurité, en haut (elle se joue au parcours 6). Deux accusés distincts (proposition 69).', {}),
+      'ag-securite': e('ag_securite', 'Alerte de sécurité gardée, mise en avant', 'L’entrée SAFETY_ALERT quitte la liste des types et passe en tête de la carte, en bloc rouge. Le gestionnaire reçoit aussi l’alerte HELD_SAFETY_ALERT : sa ligne est dans les alertes de sécurité, en haut, et se prend en charge ici aussi, dans le volet du parcours 6. Deux accusés distincts (proposition 69).', {}),
       'ag-securite-supprimee': e('ag_securite_supprimee', 'Alerte de sécurité supprimée à 72 heures', 'La suppression d’une alerte de sécurité est mise en avant à part. La ligne du bandeau, « Supprimée sur le téléphone », attend son propre accusé (proposition 69).', {}),
+      'ag-securite-prise': e('ag_securite_prise', 'Actions gardées prises en charge (alerte de sécurité)', 'La carte du panneau passe à ACKNOWLEDGED, avec l’heure et le rôle. La ligne du bandeau ne change pas : elle a son propre geste (proposition 69).', {}),
+      'ag-securite-accusee': e('ag_securite_accusee', 'Suppression accusée (alerte de sécurité)', 'La carte du panneau passe à « Réception accusée » ; des actions restent gardées, elle reste. La ligne « Supprimée sur le téléphone » du bandeau attend toujours son accusé, ou l’a déjà reçu à part (proposition 69).', {}),
       'ag-volet-secu': e('ag_volet_secu', 'Volet : prendre en charge les actions gardées', 'Volet de la proposition 68, inchangé : la ligne « Alerte de sécurité » reste dans le récapitulatif.', {}),
       'ag-volet-secu-acc': e('ag_volet_secu_acc', 'Volet : accuser réception des actions supprimées', 'Volet de la proposition 68, inchangé.', {}),
       'ag-volet-pec': e('ag_volet_pec', 'Volet : prendre en charge (rien de supprimé)', 'Même volet, sans suppression : la prise en charge ne ferme pas l’alerte.', {}),

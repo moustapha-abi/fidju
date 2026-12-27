@@ -100,6 +100,9 @@
       (o.close ? '<p class="ag-close">' + ic('valide', 20) + '<span>' + o.close + '</span></p>' : '') + annonce + corps + '</section>';
   }
 
+  /* État du bandeau des alertes de sécurité : son accusé (d.sgAck, d.saVolet) est distinct de celui des cartes du panneau */
+  function bandeau(o) { return { sg: o.sg, sgRole: o.role || 'gestionnaire', sgAck: o.d.sgAck, saVolet: o.d.saVolet }; }
+
   /* ---------- Page « Flotte en direct » ---------- */
   var FLOTTE = [
     ['01', 'course', 'Lamine DÉMO', 560, 640, '10:23'], ['02', 'dispo', 'Awa DÉMO', 470, 487, '10:24'], ['03', 'hors', null, 690, 256, '26/12 21:02'],
@@ -123,7 +126,7 @@
       tricycles: FLOTTE.map(function (v) { return { x: v[3], y: v[4], n: v[0], etat: v[1], fantome: v[1] === 'hors' }; }) });
     var vide = function (titre, texte) { return '<section class="ag-bloc"><h2>' + t(titre) + '</h2><div class="ag-lu"><p>' + t('liveNone') + '</p></div><div class="ag-etat"><p>' + t(texte) + '</p></div></section>'; };
     return '<header class="fsb-entete ag-entete"><h1>' + t('titrePage') + '</h1><p>' + t('intro') + '</p><p class="ag-mode"><span class="ag-badge ag-v-dispo">' + t('modeBadge') + '</span> ' + t('mode') + '</p></header>' +
-      (o.sg ? '<div class="ag-bandeau">' + window.SABANDEAU(o.c, { sg: o.sg, sgRole: role === 'gestionnaire' ? 'gestionnaire' : role }) + '</div>' : '') +
+      (o.sg ? '<div class="ag-bandeau">' + window.SABANDEAU(o.c, bandeau(o)) + '</div>' : '') +
       '<div class="ag-grille"><div>' + '<div class="ag-carte-geo">' + map + '</div>' + legende() + '</div><div class="ag-col">' +
       /* Le panneau n'existe que pour FLEET_MANAGER : ni message, ni place vide pour les autres rôles */
       (role === 'gestionnaire' ? panneau(o) : '') + vide('tablettes', 'tablettesVide') + vide('zone', 'zoneVide') + vehicules() + '</div></div>';
@@ -153,13 +156,13 @@
 
   function vue(o) {
     /* L'alerte du volet, et les panneaux derrière lui */
-    var html = window.FSB(o.c, { role: o.role, actif: 'flotte', contenu: page(o), volet: o.drawer ? volet(o.drawer[0], o.drawer[1]) : null });
+    var html = window.FSB(o.c, { role: o.role, actif: 'flotte', contenu: page(o), volet: o.drawer ? volet(o.drawer[0], o.drawer[1]) : o.sg ? window.SAVOLET(o.c, bandeau(o)) : null });
     return html;
   }
   function def(nom, o) {
     E[nom] = ecran(function (c, d) {
       var x = typeof o === 'function' ? o(c) : o;
-      var y = vari(x, { c: c });
+      var y = vari(x, { c: c, d: d });
       return vue(y);
     });
   }
@@ -186,9 +189,12 @@
   def('ag_close_acc', function () { return { alertes: [], close: close('closeAccuse', PAPE)(), annonce: ['closeAccuse', PAPE.plaque] }; });
   def('ag_close_apres_accuse', function () { return { alertes: [MODOU_2], close: close('closeAuto', PAPE)(), annonce: ['close', PAPE.plaque], volet: { modou: 'ag-volet-pec-2' } }; });
   def('ag_securite', { alertes: [MODOU_SECU], sg: ['g1'], volet: { modou: 'ag-volet-secu' } });
-  def('ag_volet_secu', { alertes: [MODOU_SECU], sg: ['g1'], drawer: [MODOU_SECU, { annule: 'ag-securite', ok: 'ag-securite' }] });
+  def('ag_volet_secu', { alertes: [MODOU_SECU], sg: ['g1'], drawer: [MODOU_SECU, { annule: 'ag-securite', ok: 'ag-securite-prise' }] });
   def('ag_securite_supprimee', { alertes: [PAPE_SECU], sg: ['g2'], volet: { pape: 'ag-volet-secu-acc' } });
-  def('ag_volet_secu_acc', { alertes: [PAPE_SECU], sg: ['g2'], drawer: [PAPE_SECU, { annule: 'ag-securite-supprimee', ok: 'ag-securite-supprimee' }] });
+  def('ag_volet_secu_acc', { alertes: [PAPE_SECU], sg: ['g2'], drawer: [PAPE_SECU, { annule: 'ag-securite-supprimee', ok: 'ag-securite-accusee' }] });
+  /* Après confirmation dans le panneau : la carte seule change, la ligne du bandeau garde son propre état */
+  def('ag_securite_prise', { alertes: [vari(MODOU_SECU, { statut: 'ACKNOWLEDGED', ack: '10:26' })], sg: ['g1'] });
+  def('ag_securite_accusee', { alertes: [vari(PAPE_SECU, { statut: 'ACKNOWLEDGED', ack: '10:27' })], sg: ['g2'] });
   def('ag_vide', { alertes: [] });
   def('ag_chargement', { kind: 'chargement' });
   def('ag_erreur', { kind: 'erreur' });

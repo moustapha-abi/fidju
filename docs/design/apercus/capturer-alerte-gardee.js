@@ -42,6 +42,9 @@ const ETATS = [
   ['18-zoom-200-bandeau', 'p6/bo-gardee', { zoom: true }],
   ['19-zoom-200-perdues', 'p6/bo-gardee-plusieurs', { zoom: true }],
   ['20-zoom-200-panneau', 'p9/ag-securite', { zoom: true, bas: true }],
+  ['21-gestionnaire-volet-du-bandeau', 'p9/ag-securite', { clics: [pec] }],
+  ['22-gestionnaire-carte-prise-en-charge', 'p9/ag-securite', { clics: [pec, '[data-act="saEnvoyer"]', '.ag-action', '.fsb-volet .fsb-b-p'], bas: true }],
+  ['23-gestionnaire-carte-accusee', 'p9/ag-securite-supprimee', { clics: ['.ag-action', '.fsb-volet .fsb-b-p'], bas: true }],
 ];
 
 function controles() {
@@ -129,6 +132,34 @@ function controles() {
     await page.evaluate(() => { location.hash = '#p6/bo-gardee-plusieurs'; }); await attend('p6/bo-gardee-plusieurs');
     for (const id of ['g2', 'g3']) { await page.click(`.sg-btn[data-v="${id}"]`); await page.click('[data-act="saEnvoyer"]'); }
     if (await page.locator('.appareil .sa').count()) erreurs.push('le bandeau reste après le dernier accusé');
+    /* Parcours 9 : le volet s'ouvre depuis le bandeau et depuis la carte, chacun confirme son état sans toucher à l'autre */
+    const exige = async (ok, quoi) => { if (!(await ok)) erreurs.push('parcours 9 : ' + quoi); };
+    const compte = (s) => page.locator('.appareil ' + s).count();
+    const texte = (s) => page.locator('.appareil ' + s).innerText();
+    const aller = async (h) => { await page.evaluate(() => { location.hash = '#accueil'; }); await page.waitForSelector('.appareil', { state: 'detached' }); await page.evaluate((x) => { location.hash = x; }, '#' + h); await attend(h); await page.waitForSelector('.appareil'); };
+    for (const [depart, fin, ligne, carteAvant, carteApres] of [
+      ['p9/ag-securite', 'p9/ag-securite-prise', 'g1', 'À traiter', 'Prise en charge à 10:26'],
+      ['p9/ag-securite-supprimee', 'p9/ag-securite-accusee', 'g2', 'Réception à accuser', 'Réception accusée à 10:27']]) {
+      for (const bandeauDabord of [true, false]) {
+        await aller(depart);
+        const geste = async () => {
+          const panneau = await texte('.ag-panneau');
+          await page.click(`.appareil .sg-btn[data-v="${ligne}"]`);
+          await exige((async () => (await compte('.bo-tiroir[role="dialog"]')) === 1)(), depart + ' : le volet du bandeau ne s\'ouvre pas');
+          await page.click('.appareil [data-act="saEnvoyer"]');
+          await exige((async () => (await texte('.ag-panneau')) === panneau)(), depart + ' : l\'accusé du bandeau change le panneau');
+        };
+        const confirme = async () => {
+          const avant = (await compte('.sa')) ? await texte('.sa') : '';
+          await exige((async () => (await texte('.ag-carte')).includes(carteAvant))(), depart + ' : carte sans « ' + carteAvant + ' »');
+          await page.click('.appareil .ag-action'); await page.click('.appareil .fsb-volet .fsb-b-p'); await attend(fin);
+          await exige((async () => (await texte('.ag-carte')).includes(carteApres) && !(await compte('.ag-action')))(), fin + ' : carte non confirmée');
+          await exige((async () => ((await compte('.sa')) ? await texte('.sa') : '') === avant)(), fin + ' : l\'accusé du panneau change le bandeau');
+        };
+        for (const g of bandeauDabord ? [geste, confirme] : [confirme, geste]) await g();
+        await exige((async () => ligne === 'g1' ? (await texte('.sg-pec')).includes('10:26') : !(await compte('.sa')))(), fin + ' : état du bandeau après les deux gestes');
+      }
+    }
     let n = 0;
     for (const p of ['p6', 'p9']) {
       for (const e of await page.evaluate((x) => Object.keys(window.PARCOURS.find((q) => q.id === x).etapes), p)) {

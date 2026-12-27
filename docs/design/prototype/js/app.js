@@ -218,7 +218,7 @@
     saEnvoyer: function (v, d) {
       d.saVolet = null;
       /* Alerte gardée (proposition 69) : prise en charge si elle est en cours ; l'accusé d'une alerte perdue la retire */
-      if (v.charAt(0) === 'g') { d.sgAck = d.sgAck || {}; d.sgAck[v] = '10:34'; return false; }
+      if (v.charAt(0) === 'g') { d.sgAck = d.sgAck || {}; d.sgAck[v] = d.sgHeure || '10:34'; return false; }
       if (v === 'a1') { d.alerteAck = true; return 'bo-alerte-ack'; }
       d.saAcc = d.saAcc || {}; d.saAcc[v] = true; return false;
     },

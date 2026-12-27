@@ -1453,6 +1453,9 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .ag-secu .ic { flex: none; }
 .ag-secu p:first-child b:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
 .ag-bandeau { margin: 0 0 16px; }
+/* Volet du bandeau repris chez le gestionnaire : mêmes corps de texte et bouton de fermeture qu'au parcours 6 */
+.fsb .bo-tiroir { font-size: 14px; }
+.fsb .bo-tiroir .fermer { width: 48px; height: 48px; }
 .ag-b-dark { background: var(--noir); color: #FFFFFF; }
 .ag-close { display: flex; gap: 8px; margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--vert-clair); color: var(--vert); font-size: 14px; font-weight: 600; line-height: 1.4; }
 .ag-close .ic { flex: none; }

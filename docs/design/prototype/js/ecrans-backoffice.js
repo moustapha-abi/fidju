@@ -421,7 +421,12 @@
       (d.sgRecue ? '<p class="sg-recue">' + ic('valide', 18) + '<span>' + c.t('bo.sg.recue', { plate: 'DEMO-ZG-02' }) + '</span></p>' : '') + '</section>';
   }
   /* Bandeau des seules alertes gardées, repris sur la page du gestionnaire (parcours 9) */
-  window.SABANDEAU = function (c, d) { return bandeauAlertes(c, d, gardees(d)); };
+  window.SABANDEAU = function (c, d) { var l = gardees(d); return l.length ? bandeauAlertes(c, d, l) : ''; };
+  /* Volet ouvert depuis ce bandeau (d.saVolet) : celui du parcours 6, posé sur la page du gestionnaire ; null s'il est fermé */
+  window.SAVOLET = function (c, d) {
+    var a = gardees(d).filter(function (x) { return x.id === d.saVolet; })[0];
+    return a ? '<section class="bo-tiroir" role="dialog" aria-modal="true">' + voletAccuse(c, a) + '</section>' : null;
+  };
 
   /* Volet commun d'accusé de réception, tel que livré (AlertAcknowledgementForm) */
   function voletAccuse(c, a) {
