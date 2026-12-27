@@ -28,6 +28,7 @@ import 'ride_format.dart';
 import 'ride_models.dart';
 import 'ride_state.dart';
 import 'widgets/offline_strip.dart';
+import 'widgets/ride_approach_map.dart';
 import 'widgets/ride_button.dart';
 import 'widgets/ride_scaffold.dart';
 
@@ -37,8 +38,9 @@ import 'widgets/ride_scaffold.dart';
 ///
 /// Prend l'identifiant de la course en paramètre : la réception de `RIDE_ASSIGNED`
 /// par le WebSocket, qui le donnera à l'app, vient dans une partie suivante. Ne
-/// fait aucun appel réseau : tout passe par [RideController]. Pas de carte ni d'appel
-/// du passager : parties suivantes. L'annulation par le chauffeur (L1-RID-04) est offerte en
+/// fait aucun appel réseau : tout passe par [RideController]. « Vers le passager » montre la
+/// carte de la prise en charge ([RideApproachMap]). Pas de position du tricycle, de tracé ni
+/// d'appel du passager : parties suivantes. L'annulation par le chauffeur (L1-RID-04) est offerte en
 /// `ACCEPTEE` et `SUR_PLACE` et ouvre `CancelScreen`.
 ///
 /// Course rendue `ANNULEE` par le cœur (passager, opérateur, autre) : « Course annulée » avec
@@ -312,7 +314,9 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       bool showOfflineStrip = true,
       bool scrollHint = false,
       String? offlineMessage,
+      Widget Function(Widget? banner)? map,
     }) => RideScaffold(
+      map: map,
       // Le bandeau de l'alerte prend de la place : sans indice, la carte coupée à 130 % passe
       // pour complète (charte).
       scrollHint: scrollHint || alertStrip != null,
@@ -338,6 +342,21 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
 
     final RideAction? action = state.action;
     final DriverRide? ride = state.ride;
+    // Carte de « Vers le passager » : seulement pour la course ouverte, `ACCEPTEE`, avec un
+    // point lisible. Jamais le point d'une autre course.
+    final RidePoint? pickupPoint =
+        ride != null && ride.id == widget.rideId && ride.status == RideStatus.accepted
+        ? ride.pickupPoint
+        : null;
+    final Widget Function(Widget? banner)? approachMap = pickupPoint == null
+        ? null
+        : (Widget? banner) => RideApproachMap(
+            // Autre course ou autre point : nouvelle carte, l'ancienne n'est plus montrée.
+            key: ValueKey<(String, RidePoint)>((ride!.id, pickupPoint)),
+            pickup: pickupPoint,
+            offline: state.offline,
+            banner: banner,
+          );
     final Widget refresh = RideButton(label: l10n.rideRefresh, onPressed: controller.reload);
     // Course gardée après un échec de lecture : « Actualiser » sous le geste principal.
     final Widget refreshSecondary = RideButton(
@@ -413,8 +432,9 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
             ? _dropoffRefusedMessage(l10n, dropoff)
             : null;
         return scaffold(
+          map: approachMap,
           // La consigne de l'échec de lecture peut dépasser l'écran (texte agrandi) : indice.
-          scrollHint: readFailed || dropoffRefused != null || canAddDropoff,
+          scrollHint: readFailed || dropoffRefused != null || canAddDropoff || approachMap != null,
           body: readFailed || dropoffRefused != null
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -481,6 +501,8 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
         final String? readFailure = queuedReadFailureText(l10n, state.failure);
         // Rien n'a été accepté : le statut reste celui du cœur, le texte dit la suite.
         return scaffold(
+          map: approachMap,
+          scrollHint: approachMap != null,
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
@@ -530,7 +552,8 @@ class _RideScreenState extends ConsumerState<RideScreen> with WidgetsBindingObse
       case RidePhase.expired:
         if (ride == null) return scaffold(body: const SizedBox.shrink());
         return scaffold(
-          scrollHint: state.readFailed,
+          map: approachMap,
+          scrollHint: state.readFailed || approachMap != null,
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[

@@ -35,11 +35,13 @@ DriverRide demoRide({
   RideOrigin? origin = RideOrigin.app,
   RideCancelAuthor? cancelledBy,
   DateTime? completedAt,
+  RidePoint? point,
 }) => DriverRide(
   id: id,
   status: status,
   passengerName: name,
   pickupLabel: label,
+  pickupPoint: point,
   pickupEtaSeconds: etaSeconds,
   dropoffLabel: dropoffLabel,
   amountDueXof: amountDueXof,
@@ -223,6 +225,7 @@ ProviderContainer rideContainer(
   DateTime Function()? clock,
   Duration? waveInterval,
   bool waveQrOffered = true,
+  List<Override> overrides = const <Override>[],
 }) {
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
@@ -230,6 +233,7 @@ ProviderContainer rideContainer(
       rideGatewayProvider.overrideWithValue(gateway),
       rideClockProvider.overrideWithValue(clock ?? () => demoNow),
       if (waveInterval != null) waveRefreshIntervalProvider.overrideWithValue(waveInterval),
+      ...overrides,
     ],
   );
   addTearDown(container.dispose);
@@ -255,6 +259,7 @@ Future<ProviderContainer> pumpRide(
   Duration? waveInterval,
   VoidCallback? onAvailable,
   bool waveQrOffered = true,
+  List<Override> overrides = const <Override>[],
 }) async {
   usePhonePortrait(tester);
   final ProviderContainer container = rideContainer(
@@ -262,6 +267,7 @@ Future<ProviderContainer> pumpRide(
     clock: clock,
     waveInterval: waveInterval,
     waveQrOffered: waveQrOffered,
+    overrides: overrides,
   );
   Widget app = MaterialApp(
     debugShowCheckedModeBanner: false,

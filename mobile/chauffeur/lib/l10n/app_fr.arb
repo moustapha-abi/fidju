@@ -905,6 +905,22 @@
   "@rideOfflineBanner": {
     "description": "Bandeau « Hors réseau » de la course, comme la maquette portrait."
   },
+  "rideMapSemantics": "Carte du lieu de prise en charge",
+  "@rideMapSemantics": {
+    "description": "Nom accessible de la carte de « Vers le passager », centrée sur le lieu de prise en charge."
+  },
+  "rideMapUnavailable": "La carte ne peut pas s'afficher pour le moment.",
+  "@rideMapUnavailable": {
+    "description": "Message neutre qui remplace la carte quand elle ne charge pas (réseau coupé sans fond gardé, fond indisponible)."
+  },
+  "rideMapAttribution": "© les contributeurs d'OpenStreetMap",
+  "@rideMapAttribution": {
+    "description": "Attribution toujours visible sur la carte (ADR 0068). N'ouvre rien au toucher."
+  },
+  "rideMapAttributionAddress": "openstreetmap.org/copyright",
+  "@rideMapAttributionAddress": {
+    "description": "Adresse de la page des droits, écrite en clair sous l'attribution (mode kiosque, sans navigateur, ADR 0068)."
+  },
   "rideRefresh": "Actualiser",
   "@rideRefresh": {
     "description": "Bouton : relire la course auprès du cœur."
