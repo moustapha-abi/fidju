@@ -2041,6 +2041,13 @@
     "safety": {
       "title": "Alertes de sécurité",
       "cardLabel": "Alerte de sécurité de {{plate}}",
+      "details": "Détails",
+      "detailsLabel": "Détails de l'alerte de sécurité de {{plate}}",
+      "by": {
+        "passenger": "par le passager",
+        "driver": "par le chauffeur"
+      },
+      "scroll": "{{count}}\u00a0alertes\u00a0: faites défiler les alertes accusées pour les voir toutes",
       "summaryNone": "Toutes les alertes de sécurité ont fait l'objet d'un accusé de réception.",
       "summaryOne": "1 alerte à accuser",
       "summaryMany": "{{count}} alertes à accuser",

@@ -1,4 +1,4 @@
-<header class="page-header">
+<header class="page-header" #header>
   <!-- Titre ciblable : le focus y revient quand le bandeau des alertes de sécurité se vide. -->
   <div class="page-head-row">
     <h1 id="live-fleet-title" class="page-title" tabindex="-1">{{ 'nav.fleet' | translate }}</h1>
@@ -68,7 +68,11 @@
 </p>
 
 <!-- Alertes de sécurité : en tête de l'écran, avant la carte, tant qu'il y en a une à suivre. -->
-<fj-safety-alerts [now]="now()" [selectedId]="selectedAlertId()" (located)="locateAlert($event)" />
+<fj-safety-alerts
+  [now]="now()"
+  [selectedId]="selectedAlertId()"
+  (located)="locateSafetyAlert($event)"
+/>
 
 <div class="live-layout">
   <section class="map-block" aria-labelledby="live-fleet-map-title">
@@ -128,6 +132,7 @@
       [selectedId]="selectedId()"
       [alerts]="alertMarkers()"
       [selectedAlertId]="selectedAlertId()"
+      [height]="mapHeight()"
       (vehicleClicked)="vehicleClicked($event)"
     />
   </section>

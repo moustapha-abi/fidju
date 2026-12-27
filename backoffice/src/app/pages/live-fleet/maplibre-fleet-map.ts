@@ -146,6 +146,9 @@ export async function createMapLibreFleetMap(options: FleetMapOptions): Promise<
     centerOn(position): void {
       map.easeTo({ center: [...position], zoom: Math.max(map.getZoom(), CENTER_MIN_ZOOM) });
     },
+    resize(): void {
+      map.resize();
+    },
     destroy(): void {
       markers.forEach((marker) => marker.remove());
       markers.clear();

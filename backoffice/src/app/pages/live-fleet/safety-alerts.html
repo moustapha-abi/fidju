@@ -22,157 +22,209 @@
       <p class="safety-summary" data-testid="safety-alerts-summary">
         {{ summaryKey() | translate: { count: toAcknowledgeCount() } }}
       </p>
+      @if (rows().scrollable.length > rows().visible) {
+        <p class="safety-scroll" data-testid="safety-alerts-scroll">
+          {{ 'liveFleet.safety.scroll' | translate: { count: items().length } }}
+        </p>
+      }
     </div>
 
-    <ul class="safety-list" data-testid="safety-alerts-list">
-      @for (alert of items(); track alert.id) {
-        @let open = alert.status === 'OPEN';
-        @let located = !!alert.position;
-        <li
-          class="safety-card"
-          [class.safety-card-open]="open"
-          [class.safety-card-handled]="!open"
-          [class.safety-card-selected]="selectedId() === alert.id"
-          tabindex="-1"
-          [attr.data-safety-alert]="alert.id"
-          [attr.aria-label]="'liveFleet.safety.cardLabel' | translate: { plate: plateOf(alert) }"
-          data-testid="safety-alert"
-        >
-          <div class="card-head">
-            <span class="card-plate">
-              <span class="plate" data-testid="safety-vehicle">{{ plateOf(alert) }}</span>
-              @if (alert.vehicle?.fleetNumber; as fleetNumber) {
-                <span class="fleet-number">{{
-                  'liveFleet.fleetNumber' | translate: { fleet: fleetNumber }
-                }}</span>
+    @if (rows().fixed.length > 0) {
+      <ul class="safety-list" data-testid="safety-alerts-list">
+        @for (alert of rows().fixed; track alert.id) {
+          <ng-container *ngTemplateOutlet="row; context: { $implicit: alert }" />
+        }
+      </ul>
+    }
+    @if (rows().scrollable.length > 0) {
+      <ul
+        class="safety-list safety-list-scrollable"
+        data-testid="safety-alerts-scrollable"
+        [style.--safety-visible]="rows().visible"
+        [style.max-height.px]="scrollableHeight()"
+      >
+        @for (alert of rows().scrollable; track alert.id) {
+          <ng-container *ngTemplateOutlet="row; context: { $implicit: alert }" />
+        }
+      </ul>
+    }
+  </section>
+}
+
+<ng-template #row let-alert>
+  @let open = alert.status === 'OPEN';
+  @let located = !!alert.position;
+  @let expanded = expandedId() === alert.id;
+  <li
+    class="safety-card"
+    [class.safety-card-open]="open"
+    [class.safety-card-handled]="!open"
+    [class.safety-card-selected]="selectedId() === alert.id"
+    [class.safety-card-expanded]="expanded"
+    tabindex="-1"
+    [attr.data-safety-alert]="alert.id"
+    [attr.aria-label]="'liveFleet.safety.cardLabel' | translate: { plate: plateOf(alert) }"
+    data-testid="safety-alert"
+  >
+    <div class="card-who">
+      <p class="card-head">
+        <span class="plate" data-testid="safety-vehicle">{{ plateOf(alert) }}</span>
+        @if (alert.vehicle?.fleetNumber; as fleetNumber) {
+          <span class="fleet-number">{{
+            'liveFleet.fleetNumber' | translate: { fleet: fleetNumber }
+          }}</span>
+        }
+        <span class="badge" data-testid="safety-status">{{
+          (open ? 'liveFleet.safety.status.OPEN' : 'liveFleet.safety.status.ACKNOWLEDGED')
+            | translate
+        }}</span>
+      </p>
+      <p class="card-time" data-testid="safety-since">
+        {{ 'liveFleet.safety.since' | translate: { at: time(alert.createdAt) } }}
+        @if (raisedByKey(alert); as by) {
+          {{ by | translate }}
+        }
+      </p>
+      <p class="card-time">
+        @let since = age(alert.createdAt);
+        @if (since) {
+          <span data-testid="safety-age">{{ since.key | translate: since.params }}</span>
+        }
+        @if (alert.escalatedBySmsAt; as escalated) {
+          @if (since) {
+            <span aria-hidden="true"> · </span>
+          }
+          <span class="card-strong" data-testid="safety-escalated">{{
+            'liveFleet.safety.escalatedAt' | translate: { at: time(escalated) }
+          }}</span>
+        }
+      </p>
+    </div>
+
+    <button
+      type="button"
+      class="btn btn-small card-toggle"
+      data-testid="safety-details-toggle"
+      [attr.aria-expanded]="expanded"
+      [attr.aria-controls]="'safety-details-' + alert.id"
+      [attr.aria-label]="'liveFleet.safety.detailsLabel' | translate: { plate: plateOf(alert) }"
+      (click)="toggleDetails(alert)"
+    >
+      {{ 'liveFleet.safety.details' | translate }}
+      <svg class="chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <path d="M6 9l6 6 6-6" />
+      </svg>
+    </button>
+
+    <!-- Les noms ne sont dans la page que dépliés ; le conteneur reste pour `aria-controls`. -->
+    <div class="card-details" [id]="'safety-details-' + alert.id" [hidden]="!expanded">
+      @if (expanded) {
+        <dl class="card-people">
+          <div class="person" data-testid="safety-raised-by">
+            <dt>{{ 'liveFleet.safety.raisedBy' | translate }}</dt>
+            <dd>
+              @if (alert.raisedBy; as raiser) {
+                {{ raisedByRole(alert) }}
+                @if (raiser.displayName) {
+                  · {{ raiser.displayName }}
+                }
+              } @else {
+                {{ 'liveFleet.safety.unknown' | translate }}
               }
-            </span>
-            <span class="badge" data-testid="safety-status">{{
-              (open ? 'liveFleet.safety.status.OPEN' : 'liveFleet.safety.status.ACKNOWLEDGED')
-                | translate
-            }}</span>
+            </dd>
           </div>
+          <div class="person" data-testid="safety-passenger">
+            <dt>{{ 'liveFleet.safety.passenger' | translate }}</dt>
+            <dd>
+              @if (alert.passenger?.displayName; as name) {
+                {{ name }}
+              } @else {
+                {{ 'liveFleet.safety.unknown' | translate }}
+              }
+            </dd>
+          </div>
+          <div class="person" data-testid="safety-driver">
+            <dt>{{ 'liveFleet.safety.driver' | translate }}</dt>
+            <dd>
+              @if (driverName(alert.driver); as name) {
+                {{ name }}
+              } @else {
+                {{ 'liveFleet.safety.unknown' | translate }}
+              }
+            </dd>
+          </div>
+        </dl>
 
-          <p class="card-time" data-testid="safety-since">
-            {{ 'liveFleet.safety.since' | translate: { at: time(alert.createdAt) } }}
-            @if (age(alert.createdAt); as since) {
-              <span>· {{ since.key | translate: since.params }}</span>
-            }
-          </p>
-
-          <dl class="card-people">
-            <div class="person" data-testid="safety-raised-by">
-              <dt>{{ 'liveFleet.safety.raisedBy' | translate }}</dt>
-              <dd>
-                @if (alert.raisedBy; as raiser) {
-                  {{ raisedByRole(alert) }}
-                  @if (raiser.displayName) {
-                    · {{ raiser.displayName }}
-                  }
-                } @else {
-                  {{ 'liveFleet.safety.unknown' | translate }}
-                }
-              </dd>
-            </div>
-            <div class="person" data-testid="safety-passenger">
-              <dt>{{ 'liveFleet.safety.passenger' | translate }}</dt>
-              <dd>
-                @if (alert.passenger?.displayName; as name) {
-                  {{ name }}
-                } @else {
-                  {{ 'liveFleet.safety.unknown' | translate }}
-                }
-              </dd>
-            </div>
-            <div class="person" data-testid="safety-driver">
-              <dt>{{ 'liveFleet.safety.driver' | translate }}</dt>
-              <dd>
-                @if (driverName(alert.driver); as name) {
-                  {{ name }}
-                } @else {
-                  {{ 'liveFleet.safety.unknown' | translate }}
-                }
-              </dd>
-            </div>
-          </dl>
-
+        @if (located) {
           <p class="card-line" data-testid="safety-position">
-            @if (!located) {
-              {{ 'liveFleet.safety.noPosition' | translate }}
-            } @else if (time(alert.positionRecordedAt); as at) {
+            @if (time(alert.positionRecordedAt); as at) {
               {{ 'liveFleet.safety.positionAt' | translate: { at: at } }}
             } @else {
               {{ 'liveFleet.safety.positionTimeUnknown' | translate }}
             }
           </p>
+        }
 
-          @if (alert.escalatedBySmsAt; as escalated) {
-            <p class="card-line card-strong" data-testid="safety-escalated">
-              {{ 'liveFleet.safety.escalatedAt' | translate: { at: time(escalated) } }}
-            </p>
+        @if (!open) {
+          @let ack = ackLine(alert);
+          <p class="card-line card-strong" data-testid="safety-ack">
+            {{ ack.key | translate: ack.params }}
+          </p>
+          @if (acknowledgementComment(alert); as comment) {
+            <div class="ack-comment-block">
+              <p class="ack-comment-label">{{ 'liveFleet.safety.ackComment' | translate }}</p>
+              <!-- Texte libre : interpolation seule, jamais innerHTML. -->
+              <p class="ack-comment" data-testid="safety-ack-comment">{{ comment }}</p>
+            </div>
           }
-
-          @if (!open) {
-            @let ack = ackLine(alert);
-            <p class="card-line card-strong" data-testid="safety-ack">
-              {{ ack.key | translate: ack.params }}
-            </p>
-            @if (acknowledgementComment(alert); as comment) {
-              <div class="ack-comment-block">
-                <p class="ack-comment-label">{{ 'liveFleet.safety.ackComment' | translate }}</p>
-                <!-- Texte libre : interpolation seule, jamais innerHTML. -->
-                <p class="ack-comment" data-testid="safety-ack-comment">{{ comment }}</p>
-              </div>
-            }
-          }
-
-          <div class="card-actions">
-            @if (open && canAcknowledge()) {
-              <button
-                type="button"
-                class="btn btn-small card-button"
-                data-testid="safety-ack-open"
-                [attr.aria-label]="
-                  'liveFleet.safety.acknowledgeLabel' | translate: { plate: plateOf(alert) }
-                "
-                (click)="openAcknowledgement(alert)"
-              >
-                {{ 'liveFleet.safety.acknowledge' | translate }}
-              </button>
-            }
-            @if (located) {
-              <button
-                type="button"
-                class="btn btn-small card-button"
-                data-testid="safety-locate"
-                [attr.aria-pressed]="selectedId() === alert.id"
-                [attr.aria-label]="
-                  'liveFleet.safety.locateLabel' | translate: { plate: plateOf(alert) }
-                "
-                (click)="locate(alert)"
-              >
-                {{ 'liveFleet.safety.locate' | translate }}
-              </button>
-            }
-            @if (alert.rideId && canReadRide()) {
-              <button
-                type="button"
-                class="btn btn-small card-button"
-                data-testid="safety-ride"
-                [attr.aria-label]="
-                  'liveFleet.safety.rideLabel' | translate: { plate: plateOf(alert) }
-                "
-                (click)="openRide(alert)"
-              >
-                {{ 'liveFleet.safety.ride' | translate }}
-              </button>
-            }
-          </div>
-        </li>
+        }
       }
-    </ul>
-  </section>
-}
+    </div>
+
+    <div class="card-actions">
+      @if (open && canAcknowledge()) {
+        <button
+          type="button"
+          class="btn btn-small card-button action-ack"
+          data-testid="safety-ack-open"
+          [attr.aria-label]="
+            'liveFleet.safety.acknowledgeLabel' | translate: { plate: plateOf(alert) }
+          "
+          (click)="openAcknowledgement(alert)"
+        >
+          {{ 'liveFleet.safety.acknowledge' | translate }}
+        </button>
+      }
+      @if (located) {
+        <button
+          type="button"
+          class="btn btn-small card-button action-locate"
+          data-testid="safety-locate"
+          [attr.aria-pressed]="selectedId() === alert.id"
+          [attr.aria-label]="'liveFleet.safety.locateLabel' | translate: { plate: plateOf(alert) }"
+          (click)="locate(alert)"
+        >
+          {{ 'liveFleet.safety.locate' | translate }}
+        </button>
+      } @else {
+        <span class="action-locate no-position" data-testid="safety-no-position">{{
+          'liveFleet.safety.noPosition' | translate
+        }}</span>
+      }
+      @if (alert.rideId && canReadRide()) {
+        <button
+          type="button"
+          class="btn btn-small card-button action-ride"
+          data-testid="safety-ride"
+          [attr.aria-label]="'liveFleet.safety.rideLabel' | translate: { plate: plateOf(alert) }"
+          (click)="openRide(alert)"
+        >
+          {{ 'liveFleet.safety.ride' | translate }}
+        </button>
+      }
+    </div>
+  </li>
+</ng-template>
 
 @if (acknowledging(); as target) {
   <fj-drawer

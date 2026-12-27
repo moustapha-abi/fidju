@@ -150,6 +150,11 @@ export class FakeFleetMap implements FleetMapView {
   selectedAlertId: string | null = null;
   readonly centered: Position[] = [];
   destroyed = false;
+  resizes = 0;
+
+  resize(): void {
+    this.resizes += 1;
+  }
 
   showZones(zones: readonly Zone[]): void {
     this.zones = zones;

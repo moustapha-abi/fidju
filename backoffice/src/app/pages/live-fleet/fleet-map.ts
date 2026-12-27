@@ -1,5 +1,6 @@
 import {
   afterNextRender,
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
@@ -35,6 +36,7 @@ type MapState = 'loading' | 'ready' | 'failed';
 @Component({
   selector: 'fj-fleet-map',
   imports: [TranslatePipe],
+  host: { '[style.--fj-fleet-map-height]': "height() === null ? null : height() + 'px'" },
   template: `
     <div class="map-frame">
       <div #container class="map-canvas" data-testid="fleet-map"></div>
@@ -120,6 +122,8 @@ export class FleetMap {
   /** Dernières positions connues des tablettes silencieuses. */
   readonly alerts = input<readonly AlertMapMarker[]>([]);
   readonly selectedAlertId = input<string | null>(null);
+  /** Hauteur imposée au cadre, en pixels ; `null` : celle de l'écran (`--fj-fleet-map-height`). */
+  readonly height = input<number | null>(null);
 
   readonly vehicleClicked = output<string>();
 
@@ -140,6 +144,12 @@ export class FleetMap {
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
       this.view()?.destroy();
+    });
+    // Après le rendu : le cadre a sa nouvelle hauteur quand la carte la lit.
+    afterRenderEffect(() => {
+      this.height();
+      const view = this.view();
+      untracked(() => view?.resize());
     });
     effect(() => {
       const view = this.view();

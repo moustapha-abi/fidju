@@ -124,6 +124,11 @@ describe('Alertes de sécurité', () => {
     return card(alertId).querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`);
   }
 
+  async function expand(alertId: string) {
+    button(alertId, 'safety-details-toggle')?.click();
+    await settle();
+  }
+
   function drawer(): HTMLElement | null {
     return root.querySelector<HTMLElement>('dialog.drawer');
   }
@@ -134,38 +139,41 @@ describe('Alertes de sécurité', () => {
     return text(root.querySelector('[data-testid="safety-alerts-announce"]'));
   }
 
-  describe('affichage', () => {
-    it('montre qui a déclenché, le passager, le chauffeur, le véhicule et l’heure de Dakar', async () => {
+  describe('ligne repliée', () => {
+    it('montre le véhicule, le statut, l’heure de Dakar avec le rôle de l’auteur et l’ancienneté', async () => {
       await render();
 
       expect(field('s-1', 'safety-vehicle')).toBe('DEMO-ZG-02');
       expect(text(card('s-1'))).toContain('N° 02');
-      expect(field('s-1', 'safety-raised-by')).toBe('Déclenchée par Passager · Aminata');
-      expect(field('s-1', 'safety-passenger')).toBe('Passager Aminata');
-      expect(field('s-1', 'safety-driver')).toBe('Chauffeur Fatou DÉMO');
-      expect(field('s-1', 'safety-since')).toBe('Déclenchée à 10:42:00 · il y a 5 s');
+      expect(field('s-1', 'safety-since')).toBe('Déclenchée à 10:42:00 par le passager');
+      expect(field('s-1', 'safety-age')).toBe('il y a 5 s');
       expect(field('s-1', 'safety-status')).toBe('À accuser');
+      expect(field('s-2', 'safety-since')).toBe('Déclenchée à 10:30:00 par le chauffeur');
     });
 
-    it('écrit l’auteur chauffeur par son rôle et son prénom', async () => {
+    it('n’écrit aucun nom avant « Détails »', async () => {
       await render();
 
-      expect(field('s-2', 'safety-raised-by')).toBe('Déclenchée par Chauffeur · Ibrahima');
+      for (const name of ['Aminata', 'Ibrahima', 'Fatou']) {
+        expect(root.textContent).not.toContain(name);
+      }
+      expect(button('s-1', 'safety-details-toggle')?.getAttribute('aria-expanded')).toBe('false');
     });
 
-    it('donne la position et son heure, sans coordonnée brute', async () => {
-      await render();
+    it('n’invente aucun auteur quand le serveur n’en sert pas', async () => {
+      await render(['OPERATOR'], [safetyAlert({ id: 's-1', raisedBy: null })]);
 
-      expect(field('s-1', 'safety-position')).toBe('Position relevée à 10:41:50');
-      expect(text(root)).not.toContain('12.5598');
-      expect(text(root)).not.toContain('16.2801');
+      expect(field('s-1', 'safety-since')).toBe('Déclenchée à 10:42:00');
+      expect(text(card('s-1'))).not.toContain('par le');
     });
 
-    it('dit une position inconnue quand le serveur n’en sert pas', async () => {
-      await render(['OPERATOR'], [safetyAlert({ id: 's-1', position: null })]);
+    it('tire le rôle de `raisedBy.role`, pas du nom', async () => {
+      await render(
+        ['OPERATOR'],
+        [safetyAlert({ id: 's-1', raisedBy: { role: 'DRIVER', displayName: null } })],
+      );
 
-      expect(field('s-1', 'safety-position')).toBe('Position inconnue');
-      expect(button('s-1', 'safety-locate')).toBeNull();
+      expect(field('s-1', 'safety-since')).toBe('Déclenchée à 10:42:00 par le chauffeur');
     });
 
     it('écrit « SMS d’escalade envoyé à HH:MM:SS » seulement si le serveur le sert', async () => {
@@ -173,6 +181,58 @@ describe('Alertes de sécurité', () => {
 
       expect(field('s-2', 'safety-escalated')).toBe("SMS d'escalade envoyé à 10:33:00");
       expect(card('s-1').querySelector('[data-testid="safety-escalated"]')).toBeNull();
+    });
+
+    it('écrit « Position inconnue » à la place de « Voir sur la carte »', async () => {
+      await render(['OPERATOR'], [safetyAlert({ id: 's-1', position: null })]);
+
+      expect(field('s-1', 'safety-no-position')).toBe('Position inconnue');
+      expect(button('s-1', 'safety-locate')).toBeNull();
+    });
+  });
+
+  describe('« Détails »', () => {
+    it('déplie l’auteur, le passager, le chauffeur et la position, puis les replie', async () => {
+      await render();
+
+      expect(button('s-1', 'safety-details-toggle')?.getAttribute('aria-label')).toBe(
+        "Détails de l'alerte de sécurité de DEMO-ZG-02",
+      );
+      await expand('s-1');
+
+      expect(field('s-1', 'safety-raised-by')).toBe('Déclenchée par Passager · Aminata');
+      expect(field('s-1', 'safety-passenger')).toBe('Passager Aminata');
+      expect(field('s-1', 'safety-driver')).toBe('Chauffeur Fatou DÉMO');
+      expect(field('s-1', 'safety-position')).toBe('Position relevée à 10:41:50');
+      expect(text(root)).not.toContain('12.5598');
+      const toggle = button('s-1', 'safety-details-toggle');
+      expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+      expect(card('s-1').querySelector(`#${toggle?.getAttribute('aria-controls')}`)).not.toBeNull();
+
+      await expand('s-1');
+      expect(card('s-1').textContent).not.toContain('Aminata');
+    });
+
+    it('ne garde qu’une alerte dépliée à la fois', async () => {
+      await render();
+
+      await expand('s-1');
+      await expand('s-2');
+
+      expect(card('s-1').querySelector('[data-testid="safety-passenger"]')).toBeNull();
+      expect(field('s-2', 'safety-raised-by')).toBe('Déclenchée par Chauffeur · Ibrahima');
+    });
+
+    it('écrit « Non indiqué » pour un passager ou un auteur absent', async () => {
+      await render(
+        ['OPERATOR'],
+        [safetyAlert({ id: 's-1', passenger: null, raisedBy: null, driver: null })],
+      );
+      await expand('s-1');
+
+      expect(field('s-1', 'safety-raised-by')).toBe('Déclenchée par Non indiqué');
+      expect(field('s-1', 'safety-passenger')).toBe('Passager Non indiqué');
+      expect(field('s-1', 'safety-driver')).toBe('Chauffeur Non indiqué');
     });
 
     it('n’affiche jamais de numéro de téléphone, même servi par erreur', async () => {
@@ -185,20 +245,10 @@ describe('Alertes de sécurité', () => {
           } as unknown as Alert,
         ],
       );
+      await expand('s-1');
 
       expect(root.textContent).not.toContain('221770000000');
       expect(root.textContent).not.toContain('770000000');
-    });
-
-    it('écrit « Non indiqué » pour un passager ou un auteur absent, sans casser la carte', async () => {
-      await render(
-        ['OPERATOR'],
-        [safetyAlert({ id: 's-1', passenger: null, raisedBy: null, driver: null })],
-      );
-
-      expect(field('s-1', 'safety-raised-by')).toBe('Déclenchée par Non indiqué');
-      expect(field('s-1', 'safety-passenger')).toBe('Passager Non indiqué');
-      expect(field('s-1', 'safety-driver')).toBe('Chauffeur Non indiqué');
     });
 
     it('rend les noms reçus en texte, jamais en HTML', async () => {
@@ -207,6 +257,7 @@ describe('Alertes de sécurité', () => {
         ['OPERATOR'],
         [safetyAlert({ id: 's-1', passenger: { id: 'p-1', displayName: hostile } })],
       );
+      await expand('s-1');
 
       expect(card('s-1').querySelector('img')).toBeNull();
       expect(field('s-1', 'safety-passenger')).toContain(hostile);
@@ -255,6 +306,7 @@ describe('Alertes de sécurité', () => {
 
     it('une alerte accusée garde son statut, l’auteur par son rôle, l’heure et le commentaire', async () => {
       await render();
+      await expand('s-2');
 
       expect(field('s-2', 'safety-status')).toBe('Réception accusée');
       expect(field('s-2', 'safety-ack')).toBe(
@@ -298,6 +350,7 @@ describe('Alertes de sécurité', () => {
         'ALERT_UPDATED',
       );
       await settle();
+      await expand('s-1');
 
       expect(field('s-1', 'safety-status')).toBe('Réception accusée');
       expect(field('s-1', 'safety-ack')).toBe(
@@ -338,6 +391,77 @@ describe('Alertes de sécurité', () => {
       expect(root.querySelector('[data-testid="safety-alerts"]')).toBeNull();
       expect(document.activeElement).toBe(root.querySelector('#live-fleet-title'));
       expect(document.activeElement).not.toBe(document.body);
+    });
+  });
+
+  describe('plus de trois alertes', () => {
+    const acked = (id: string, createdAt: string) => ({ ...HANDLED, id, createdAt });
+    const open = (id: string, createdAt: string) => safetyAlert({ id, createdAt });
+    /** De la plus récente à la plus ancienne : la dernière alerte à accuser est la plus ancienne. */
+    const FIVE = [
+      open('o-1', '2026-11-05T10:41:00Z'),
+      acked('h-1', '2026-11-05T10:40:00Z'),
+      acked('h-2', '2026-11-05T10:39:00Z'),
+      acked('h-3', '2026-11-05T10:38:00Z'),
+      open('o-2', '2026-11-05T10:20:00Z'),
+    ];
+
+    function ids(testId: string): string[] {
+      return Array.from(
+        root.querySelectorAll<HTMLElement>(`[data-testid="${testId}"] [data-safety-alert]`),
+      ).map((item) => item.dataset['safetyAlert'] ?? '');
+    }
+
+    function scrollSentence(): string {
+      return text(root.querySelector('[data-testid="safety-alerts-scroll"]'));
+    }
+
+    it('jusqu’à trois alertes : une seule liste, dans l’ordre reçu, sans défilement', async () => {
+      await render(['OPERATOR'], FIVE.slice(1, 4));
+
+      expect(ids('safety-alerts-list')).toEqual(['h-1', 'h-2', 'h-3']);
+      expect(root.querySelector('[data-testid="safety-alerts-scrollable"]')).toBeNull();
+      expect(scrollSentence()).toBe('');
+    });
+
+    it('les alertes à accuser sont toutes en tête, hors de la zone qui défile', async () => {
+      await render(['OPERATOR'], FIVE);
+
+      expect(ids('safety-alerts-list')).toEqual(['o-1', 'o-2']);
+      expect(ids('safety-alerts-scrollable')).toEqual(['h-1', 'h-2', 'h-3']);
+      expect(scrollSentence()).toBe(
+        '5 alertes : faites défiler les alertes accusées pour les voir toutes',
+      );
+    });
+
+    it('quatre alertes à accuser : aucune zone qui défile', async () => {
+      const four = [1, 2, 3, 4].map((i) => open(`o-${i}`, `2026-11-05T10:3${i}:00Z`));
+      await render(['OPERATOR'], four);
+
+      expect(ids('safety-alerts-list')).toHaveLength(4);
+      expect(root.querySelector('[data-testid="safety-alerts-scrollable"]')).toBeNull();
+      expect(scrollSentence()).toBe('');
+    });
+
+    it('trois à accuser et une accusée : la ligne accusée reste affichée, sans phrase', async () => {
+      await render(['OPERATOR'], [FIVE[0], FIVE[1], FIVE[4], open('o-3', '2026-11-05T10:19:00Z')]);
+
+      expect(ids('safety-alerts-list')).toEqual(['o-1', 'o-2', 'o-3']);
+      expect(ids('safety-alerts-scrollable')).toEqual(['h-1']);
+      expect(scrollSentence()).toBe('');
+    });
+
+    it('une alerte accusée rejoint les accusées ; le focus suit sa ligne', async () => {
+      await render(['OPERATOR'], FIVE);
+      button('o-2', 'safety-details-toggle')?.focus();
+      await settle();
+
+      realtime.pushAlert({ ...FIVE[4], status: 'ACKNOWLEDGED' }, 'ALERT_UPDATED');
+      await settle();
+
+      expect(ids('safety-alerts-list')).toEqual(['o-1']);
+      expect(ids('safety-alerts-scrollable')).toContain('o-2');
+      expect(document.activeElement).toBe(button('o-2', 'safety-details-toggle'));
     });
   });
 
@@ -504,6 +628,8 @@ describe('Alertes de sécurité', () => {
       await settle();
 
       expect(drawer()).toBeNull();
+      expect(document.activeElement).toBe(card('s-1'));
+      await expand('s-1');
       expect(field('s-1', 'safety-status')).toBe('Réception accusée');
       expect(field('s-1', 'safety-ack')).toBe(
         "Réception accusée à 10:42:30 · Opérateur d'exploitation",
@@ -513,7 +639,6 @@ describe('Alertes de sécurité', () => {
       expect(text(root.querySelector('[data-testid="safety-alerts-summary"]'))).toBe(
         "Toutes les alertes de sécurité ont fait l'objet d'un accusé de réception.",
       );
-      expect(document.activeElement).toBe(card('s-1'));
     });
 
     it('un refus 409 est dit en clair, sans texte du serveur', async () => {

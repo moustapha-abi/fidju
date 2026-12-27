@@ -1394,6 +1394,41 @@ describe('Flotte en direct', () => {
       expect(map.alerts.find((marker) => marker.id === 'a-1')?.kind).toBeUndefined();
     });
 
+    it('la carte prend la hauteur restante sous le bandeau et se redimensionne', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], []);
+      const host = root.querySelector<HTMLElement>('fj-fleet-map');
+      vi.spyOn(host as HTMLElement, 'getBoundingClientRect').mockReturnValue({
+        top: 500,
+      } as DOMRect);
+      const before = map.resizes;
+      expect(host?.style.getPropertyValue('--fj-fleet-map-height')).toBe('');
+
+      realtime.pushAlert(safetyAlert({ id: 's-1' }));
+      await settle();
+
+      // Fenêtre de jsdom (768 px) moins le haut de la carte (500) et la marge (12).
+      expect(host?.style.getPropertyValue('--fj-fleet-map-height')).toBe('256px');
+      expect(map.resizes).toBeGreaterThan(before);
+      const during = map.resizes;
+
+      realtime.pushAlert(safetyAlert({ id: 's-1', status: 'RESOLVED' }), 'ALERT_UPDATED');
+      await settle();
+
+      expect(host?.style.getPropertyValue('--fj-fleet-map-height')).toBe('');
+      expect(map.resizes).toBeGreaterThan(during);
+    });
+
+    it('« Voir sur la carte » amène la carte à l’écran', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [safetyAlert({ id: 's-1' })]);
+      const scroll = vi.fn();
+      (root.querySelector('fj-fleet-map') as HTMLElement).scrollIntoView = scroll;
+
+      root.querySelector<HTMLButtonElement>('[data-testid="safety-locate"]')?.click();
+      await settle();
+
+      expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+    });
+
     it('« Voir sur la carte » centre la carte sur l’alerte de sécurité', async () => {
       await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [safetyAlert({ id: 's-1' })]);
 

@@ -73,6 +73,8 @@ export interface FleetMapView {
   fitBounds(bounds: readonly [Position, Position]): void;
   /** Centre la carte sur une position (zoom rapproché si la carte est trop éloignée). */
   centerOn(position: Position): void;
+  /** Le cadre de la carte a changé de taille. */
+  resize(): void;
   destroy(): void;
 }
 
