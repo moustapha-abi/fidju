@@ -1317,6 +1317,8 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .sa-liste + .sa-liste { margin-top: 6px; }
 /* Seules les alertes accusées défilent, au-delà de trois alertes */
 .sa-liste.bornee { max-height: calc(var(--sa-vis) * 70px - 6px); overflow-y: auto; scroll-snap-type: y mandatory; }
+/* Les lignes d'alertes gardées font 68 px : avec elles, la hauteur des lignes visibles est calculée (proposition 70) */
+.sa-liste.bornee:has(.sg) { max-height: var(--sa-h); }
 .sa-liste.bornee:has(.ouverte) { max-height: calc(var(--sa-vis) * 70px + 102px); }
 .sa-carte { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "qui plier actions" "det det det"; align-items: center; column-gap: 12px; flex: none; min-height: 64px; padding: 3px 12px; border-radius: 12px; scroll-snap-align: start; }
 .sa-carte.aaccuser { background: var(--rouge); color: var(--blanc); }

@@ -403,6 +403,9 @@
   /* Proposition 69 : à accuser ou non, une alerte gardée ne passe jamais au-dessus d'une alerte réelle du même groupe
      (jusqu'à trois lignes : après toutes les alertes réelles). liste reçoit les réelles puis les gardées. */
 
+  /* Hauteur des premières lignes de la liste qui défile : 64 px, 68 px pour une alerte gardée, 6 px d'écart */
+  function hauteur(lignes) { return lignes.reduce(function (h, a) { return h + (a.gardee ? 68 : 64) + 6; }, -6); }
+
   function bandeauAlertes(c, d, liste) {
     var n = liste.filter(function (a) { return a.aAccuser && !a.gardee; }).length;
     var g = liste.filter(function (a) { return a.aAccuser && a.gardee; }).length;
@@ -410,6 +413,14 @@
     var parts = [];
     if (n) parts.push(n === 1 ? c.t('bo.sa.summaryOne') : c.t('bo.sa.summaryMany', { count: n }));
     if (g) parts.push(g === 1 ? c.t('bo.sg.resumeUne') : c.t('bo.sg.resumePlusieurs', { n: g }));
+    /* Proposition 70 : plus rien n'attend un geste. La phrase « Toutes… accusé de réception » ne vaut que sans alerte gardée ;
+       une alerte gardée prise en charge n'est pas accusée, elle est comptée pour ce qu'elle est. */
+    var pec = liste.filter(function (a) { return !a.aAccuser && a.gardee; }).length;
+    if (!parts.length && pec) {
+      var acc = liste.length - pec;
+      if (acc) parts.push(acc === 1 ? c.t('bo.sa.summaryAccOne') : c.t('bo.sa.summaryAccMany', { count: acc }));
+      parts.push(pec === 1 ? c.t('bo.sg.resumePecUne') : c.t('bo.sg.resumePecPlusieurs', { n: pec }));
+    }
     var resume = parts.length ? parts.join(' · ') : c.t('bo.sa.summaryNone');
     var r = repartition(liste);
     var ul = function (classe, items, style) {
@@ -417,7 +428,7 @@
     };
     return '<section class="sa" aria-labelledby="sa-titre"><div class="sa-tete"><h2 id="sa-titre" tabindex="-1">' + c.t('bo.sa.title') + '</h2><p>' + resume + '</p>' +
       (r.defilantes.length > r.visibles ? '<p class="sa-defiler">' + c.t('bo.sa.scroll', { n: liste.length }) + '</p>' : '') + '</div>' +
-      ul('', r.fixes) + ul(' bornee', r.defilantes, ' style="--sa-vis:' + r.visibles + '"') +
+      ul('', r.fixes) + ul(' bornee', r.defilantes, ' style="--sa-vis:' + r.visibles + ';--sa-h:' + hauteur(r.defilantes.slice(0, r.visibles)) + 'px"') +
       (d.sgRecue ? '<p class="sg-recue">' + ic('valide', 18) + '<span>' + c.t('bo.sg.recue', { plate: 'DEMO-ZG-02' }) + '</span></p>' : '') + '</section>';
   }
   /* Bandeau des seules alertes gardées, repris sur la page du gestionnaire (parcours 9) */

@@ -33,6 +33,13 @@
   var MODOU_SECU = vari(MODOU, { gardees: [['SAFETY_ALERT', 1], ['CASH_PAYMENT', 2], ['RIDE_STATUS', 3]], depuis: '27/12/2026 · 09:12', age: ['h', 1, 12], fin: '30/12/2026 · 09:12' });
   var PAPE_SECU = vari(PAPE, { supprimees: [['SAFETY_ALERT', 1], ['CASH_PAYMENT', 2], ['RIDE_STATUS', 1]] });
 
+  /* L'alerte de sécurité est la seule action gardée, ou la seule supprimée (proposition 70) */
+  var SEULE = vari(MODOU, { gardees: [['SAFETY_ALERT', 1]], depuis: '27/12/2026 · 09:12', age: ['h', 1, 12], fin: '30/12/2026 · 09:12' });
+  var SEULES = vari(SEULE, { gardees: [['SAFETY_ALERT', 2]] });
+  var SEULE_DEPASSEE = vari(SEULE, { depuis: '24/12/2026 · 09:10', age: ['j', 3], fin: '27/12/2026 · 09:10', depassee: true });
+  var PERDUE_SEULE = vari(PAPE, { gardees: [], depuis: null, fin: null, supprimees: [['SAFETY_ALERT', 1]] });
+  var PERDUE_ET_AUTRES = vari(PAPE, { supprimees: [['SAFETY_ALERT', 1]] });
+
   function vari(base, plus) { var o = {}, k; for (k in base) o[k] = base[k]; for (k in plus) o[k] = plus[k]; return o; }
   function plaque(a) { return a.plaque || T('bo.ag.vehiculeInconnu'); }
 
@@ -43,7 +50,9 @@
     var g = secu(a.gardees), s = secu(a.supprimees), bloc = function (cle, n, plus) {
       return '<div class="ag-secu"><p>' + ic('alerte', 20) + '<b>' + t('securite.' + cle) + '</b><b>' + n + '</b></p>' + plus + '</div>';
     };
-    return (g ? bloc('gardee', g[1], '<p>' + t('securite.bandeau') + '</p>') : '') + (s ? bloc('supprimee', s[1], '') : '');
+    /* Sans autre type supprimé, le bloc dit lui-même ce qui s'est passé : pas de bloc « Actions supprimées » à liste vide (proposition 70) */
+    var seule = s && !autres(a.supprimees).length ? '<p>' + t('securite.' + (s[1] === 1 ? 'supprimeeUne' : 'supprimeePlusieurs')) + '</p>' : '';
+    return (g ? bloc('gardee', g[1], '<p>' + t('securite.bandeau') + '</p>') : '') + (s ? bloc('supprimee', s[1], seule) : '');
   }
 
   /* ---------- Carte d'alerte ---------- */
@@ -53,6 +62,10 @@
   function age(a) { return a[0] === 'h' ? t('ilya', { h: a[1], m: a[2] }) : t('ilyaJ', { j: a[1] }); }
   function carteAlerte(a, o) {
     var suppr = a.supprimees.length > 0, acc = a.statut === 'ACKNOWLEDGED';
+    /* Proposition 70 : une liste des types n'est affichée que si elle a au moins une ligne */
+    var lignes = autres(a.gardees), lignesSuppr = autres(a.supprimees), nb = function (l) { return secu(l) ? secu(l)[1] : 0; };
+    var secuSeule = !lignes.length && nb(a.gardees) > 0, perdueSeule = !lignesSuppr.length && nb(a.supprimees) > 0;
+    var forme = function (n) { return n === 1 ? 'Une' : 'Plusieurs'; };
     var badge = acc ? '<span class="ag-badge ag-b-neutre">' + t(suppr ? 'accusee' : 'priseEnCharge') + '</span>'
       : '<span class="ag-badge ' + (suppr ? 'ag-b-fort' : 'ag-b-av') + '">' + t(suppr ? 'aAccuser' : 'aTraiter') + '</span>';
     var h = '<li class="ag-carte" data-alerte="' + a.id + '">' +
@@ -62,17 +75,17 @@
     if (!acc) {
       var go = o.volet && o.volet[a.id];
       bouton = '<button type="button" class="fsb-b ' + (suppr ? 'ag-b-dark' : 'fsb-b-s') + ' ag-action" ' + (go ? 'data-go="' + go + '"' : 'data-toast="' + ui.esc(T('proto.nonPrototype')) + '"') +
-        ' aria-label="' + t(suppr ? 'accuserAria' : 'prendreAria', { nom: a.nom }) + '">' + t(suppr ? 'accuser' : 'prendre') + '</button>';
+        ' aria-label="' + t(!suppr ? 'prendreAria' : perdueSeule ? 'securite.accuserAria' + forme(nb(a.supprimees)) : 'accuserAria', { nom: a.nom }) + '">' + t(suppr ? 'accuser' : 'prendre') + '</button>';
     }
     if (suppr) {
-      h += '<div class="ag-suppr"><p class="ag-suppr-t">' + ic('alerte', 20) + '<b>' + t('supprimeesTitre') + '</b></p><p>' + t('supprimeesTexte') + '</p>' + nombres(autres(a.supprimees)) + '</div>' + bouton;
+      h += (lignesSuppr.length ? '<div class="ag-suppr"><p class="ag-suppr-t">' + ic('alerte', 20) + '<b>' + t('supprimeesTitre') + '</b></p><p>' + t('supprimeesTexte') + '</p>' + nombres(lignesSuppr) + '</div>' : '') + bouton;
     }
     if (a.gardees.length) {
-      h += '<p class="ag-sous">' + t('gardees') + '</p>' + nombres(autres(a.gardees)) +
+      h += (lignes.length ? '<p class="ag-sous">' + t('gardees') + '</p>' + nombres(lignes) : '') +
         '<dl class="ag-dates"><div><dt>' + t('ancienne') + '</dt><dd>' + a.depuis + '<small>' + age(a.age) + '</small></dd></div>' +
         (a.depassee ? '' : '<div class="ag-ech"><dt>' + t('echeance') + '</dt><dd>' + a.fin + '</dd></div>') + '</dl>' +
-        (a.depassee ? '<div class="ag-depassee"><p>' + ic('horloge', 20) + '<b>' + t('depasseeTitre') + '</b></p><p>' + a.fin + '</p><p>' + t('depasseeTexte') + '</p></div>'
-          : '<p class="ag-consigne">' + t('consigne') + '</p>');
+        (a.depassee ? '<div class="ag-depassee"><p>' + ic('horloge', 20) + '<b>' + t('depasseeTitre') + '</b></p><p>' + a.fin + '</p><p>' + t(secuSeule ? 'securite.depassee' + forme(nb(a.gardees)) : 'depasseeTexte') + '</p></div>'
+          : '<p class="ag-consigne">' + t(secuSeule ? 'securite.consigne' + forme(nb(a.gardees)) : 'consigne') + '</p>');
     } else {
       h += '<p class="ag-rien">' + ic('info', 18) + '<span>' + t('plusRienGarde') + '</span></p>';
     }
@@ -195,6 +208,15 @@
   /* Après confirmation dans le panneau : la carte seule change, la ligne du bandeau garde son propre état */
   def('ag_securite_prise', { alertes: [vari(MODOU_SECU, { statut: 'ACKNOWLEDGED', ack: '10:26' })], sg: ['g1'] });
   def('ag_securite_accusee', { alertes: [vari(PAPE_SECU, { statut: 'ACKNOWLEDGED', ack: '10:27' })], sg: ['g2'] });
+  def('ag_seule', { alertes: [SEULE], sg: ['g1'], volet: { modou: 'ag-volet-seule' } });
+  def('ag_volet_seule', { alertes: [SEULE], sg: ['g1'], drawer: [SEULE, { annule: 'ag-seule', ok: 'ag-seule-prise' }] });
+  def('ag_seule_prise', { alertes: [vari(SEULE, { statut: 'ACKNOWLEDGED', ack: '10:26' })], sg: ['g1'] });
+  def('ag_seules', { alertes: [SEULES], sg: ['g1'] });
+  def('ag_seule_depassee', { alertes: [SEULE_DEPASSEE], sg: ['g1b'] });
+  def('ag_perdue_seule', { alertes: [PERDUE_SEULE], sg: ['g2'], volet: { pape: 'ag-volet-perdue-seule' } });
+  def('ag_volet_perdue_seule', { alertes: [PERDUE_SEULE], sg: ['g2'], drawer: [PERDUE_SEULE, { annule: 'ag-perdue-seule', ok: 'ag-close-perdue-seule' }] });
+  def('ag_close_perdue_seule', function () { return { alertes: [], sg: ['g2'], close: close('closeAccuse', PERDUE_SEULE)(), annonce: ['closeAccuse', PERDUE_SEULE.plaque] }; });
+  def('ag_perdue_autres', { alertes: [PERDUE_ET_AUTRES], sg: ['g2'] });
   def('ag_vide', { alertes: [] });
   def('ag_chargement', { kind: 'chargement' });
   def('ag_erreur', { kind: 'erreur' });
